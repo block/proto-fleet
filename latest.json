@@ -1,11 +1,11 @@
 {
-  "version": "nightly-20261128-69905ceccec5",
-  "tag": "nightly-20261128-69905ceccec5",
+  "version": "nightly-20261129-7625558dab14",
+  "tag": "nightly-20261129-7625558dab14",
   "release_repository": "block/proto-fleet",
-  "commit": "69905ceccec5c99083177db65ce4e24bf7574281",
-  "build_date": "2026-11-28T04:11:48Z",
-  "run_id": "46106390921",
-  "run_number": "217",
+  "commit": "7625558dab1491fa8a6d253efb883e64e698d860",
+  "build_date": "2026-11-29T04:13:08Z",
+  "run_id": "46223812519",
+  "run_number": "218",
   "run_attempt": "1",
-  "release_url": "https://github.com/block/proto-fleet/releases/tag/nightly-20261128-69905ceccec5"
+  "release_url": "https://github.com/block/proto-fleet/releases/tag/nightly-20261129-7625558dab14"
 }
