@@ -34,6 +34,21 @@ export const calendarDayStart = (day: string | undefined, timezone: string): Tim
   return instant ? timestampFromDate(instant) : undefined;
 };
 
+// The end of a monthly, quarterly or annual period. The server derives it by adding calendar months
+// to the start (Go's time.AddDate), which still yields an instant when clocks skip that midnight:
+// the wall time is resolved with the offset in force once the first guess is applied. Matching that
+// keeps such periods submittable.
+export const scheduledPeriodEnd = (day: string | undefined, timezone: string): Timestamp | undefined => {
+  const wall = day ? new Date(`${day}T00:00:00Z`).getTime() : NaN;
+  const offset = (instant: number) => {
+    const parts = getTimeZoneDateTimeParts(new Date(instant), timezone);
+    return parts ? Date.UTC(parts.year, parts.month - 1, parts.day, parts.hours, parts.minutes) - instant : undefined;
+  };
+  const guess = offset(wall);
+  const actual = guess === undefined ? undefined : offset(wall - guess);
+  return actual === undefined ? undefined : timestampFromDate(new Date(wall - actual));
+};
+
 export const calendarDay = (time: Timestamp | undefined, timezone: string) => {
   if (!time) return undefined;
   const parts = getTimeZoneDateTimeParts(new Date(Number(time.seconds) * 1000), timezone);

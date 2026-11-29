@@ -18,6 +18,7 @@ import {
   type CalendarRange,
   calendarRangeOf,
   calendarToday,
+  scheduledPeriodEnd,
   scheduledPeriodOptions,
 } from "../reportPeriodOptions";
 import { useAccountQuery } from "../useAccountQuery";
@@ -94,19 +95,26 @@ const PrepareReport = ({
   onPrepared: (id: string) => void;
 }) => {
   const username = useFleetStore((state) => state.auth.username);
+  const configuration = setup.input?.configuration;
+  // A draft prepared before the reporting timezone changed can only be recalculated in the current
+  // one, so it keeps its calendar days and takes new boundaries. A replacement keeps its period as is.
+  const stale = !!seed && !replacement && !!configuration?.timezone && seed.timezone !== configuration.timezone;
   const [period, setPeriod] = useState(() =>
     seed
-      ? create(ReportingPeriodSchema, { ...seed, ...(replacement ? { asOf: timestampFromDate(new Date()) } : {}) })
+      ? create(ReportingPeriodSchema, {
+          ...seed,
+          ...(replacement ? { asOf: timestampFromDate(new Date()) } : {}),
+          ...(stale ? { timezone: configuration.timezone } : {}),
+        })
       : create(ReportingPeriodSchema, {
           kind: request ? "ad_hoc" : "monthly",
-          timezone: setup.input?.configuration?.timezone ?? "",
+          timezone: configuration?.timezone ?? "",
           asOf: timestampFromDate(new Date()),
           requestRef: request?.requestId,
           requestReceivedAt: request?.receivedAt,
         }),
   );
   const zone = period.timezone || "UTC";
-  const configuration = setup.input?.configuration;
   const yearStart = { month: configuration?.reportingYearMonth || 1, day: configuration?.reportingYearDay || 1 };
   // Scheduled obligations step from the configured quarterly start, which need not match the reporting year.
   const quarterMonth =
@@ -120,12 +128,14 @@ const PrepareReport = ({
   const latestPeriod = (kind: string): Partial<CalendarRange> =>
     scheduledPeriodOptions(kind, calendarToday(zone), yearStart, quarterMonth)[0] ?? {};
   // Calendar days the user chose. Until they choose, a seeded period keeps its exact instants.
-  const [chosen, setChosen] = useState<Partial<CalendarRange> | undefined>(() =>
-    seed ? undefined : latestPeriod(period.kind),
-  );
+  const [chosen, setChosen] = useState<Partial<CalendarRange> | undefined>(() => {
+    if (!seed) return latestPeriod(period.kind);
+    return stale ? calendarRangeOf(seed.start, seed.end, seed.timezone || "UTC") : undefined;
+  });
   const range = chosen ?? calendarRangeOf(period.start, period.end, zone);
   const start = chosen ? calendarDayStart(chosen.start, zone) : period.start;
-  const end = chosen ? calendarDayStart(chosen.end, zone) : period.end;
+  const periodEnd = period.kind === "ad_hoc" ? calendarDayStart : scheduledPeriodEnd;
+  const end = chosen ? periodEnd(chosen.end, zone) : period.end;
   const [editingAsOf, setEditingAsOf] = useState(false);
   const [owner, setOwner] = useState(() => setup.owners.find((owner) => owner.username === username)?.userId ?? "");
   const [reason, setReason] = useState("");

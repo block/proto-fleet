@@ -820,6 +820,44 @@ const olderQueueItem = () =>
       },
     ],
   }).items[0];
+it("rebuilds a period seeded in an earlier reporting timezone in the current one", async () => {
+  const user = userEvent.setup();
+  mount(
+    true,
+    "draft",
+    {
+      input: create(HostReportingSetupSchema, {
+        input: { revision: 2n, configuration: { timezone: "Africa/Nairobi" } },
+      }).input,
+    },
+    [],
+    "/accounts/reports?account=client&queue=older-obligation",
+    [olderQueueItem()],
+  );
+  const prepare = vi
+    .spyOn(hostedAccountsClient, "prepareHostReport")
+    .mockResolvedValue(create(PrepareHostReportResponseSchema));
+  await user.click(await screen.findByRole("button", { name: "Create report" }));
+  const form = within(screen.getByRole("dialog", { name: "Create report" }));
+  expect(form.getByLabelText("Reporting timezone")).toHaveValue("Africa/Nairobi");
+  expect(form.getByRole("button", { name: "Reporting month" })).toHaveTextContent("August");
+  await user.click(form.getByRole("button", { name: "Accountable reporting owner" }));
+  await user.click(await screen.findByRole("option", { name: "Casey" }));
+  await user.click(form.getByRole("button", { name: "Create draft" }));
+  await waitFor(() =>
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({
+        period: expect.objectContaining({
+          timezone: "Africa/Nairobi",
+          start: expect.objectContaining({ seconds: 1785531600n }),
+          end: expect.objectContaining({ seconds: 1788210000n }),
+        }),
+      }),
+      expect.anything(),
+    ),
+  );
+});
+
 it("resolves a notification target beyond the first 50 rows without expanding visible pagination", async () => {
   const user = userEvent.setup();
   const recent = create(ListHostReportQueueResponseSchema, {

@@ -5,6 +5,7 @@ import {
   calendarDayStart,
   calendarRangeLabel,
   calendarRangeOf,
+  scheduledPeriodEnd,
   scheduledPeriodOptions,
 } from "./reportPeriodOptions";
 
@@ -86,6 +87,16 @@ describe("calendar days", () => {
     expect(calendarDayStart("2026-10-01", "Africa/Nairobi")?.seconds).toBe(1790802000n);
     expect(calendarDayStart("2026-10-01", "UTC")?.seconds).toBe(1790812800n);
     expect(calendarDayStart("2026-10-01", "Not/AZone")).toBeUndefined();
+  });
+
+  it("ends a scheduled period where the server does when clocks skip that midnight", () => {
+    // Asunción skipped midnight on 1 October 2023; Go's AddDate resolves it to 23:00 the day before.
+    expect(calendarDayStart("2023-10-01", "America/Asuncion")).toBeUndefined();
+    expect(scheduledPeriodEnd("2023-10-01", "America/Asuncion")?.seconds).toBe(1696129200n);
+    expect(scheduledPeriodEnd("2026-11-01", "Africa/Nairobi")?.seconds).toBe(1793480400n);
+    expect(scheduledPeriodEnd("2026-11-01", "America/New_York")?.seconds).toBe(1793505600n);
+    expect(scheduledPeriodEnd("2026-11-01", "Not/AZone")).toBeUndefined();
+    expect(scheduledPeriodEnd(undefined, "UTC")).toBeUndefined();
   });
 
   it("reads the calendar day of an instant in the reporting timezone", () => {
