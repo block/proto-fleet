@@ -13,6 +13,7 @@ import {
   reportWorkflow,
 } from "../reportFormat";
 import {
+  adHocDayStart,
   calendarDay,
   calendarDayStart,
   type CalendarRange,
@@ -133,16 +134,24 @@ const PrepareReport = ({
     return stale ? calendarRangeOf(seed.start, seed.end, seed.timezone || "UTC") : undefined;
   });
   const range = chosen ?? calendarRangeOf(period.start, period.end, zone);
-  const start = chosen ? calendarDayStart(chosen.start, zone) : period.start;
-  const periodEnd = period.kind === "ad_hoc" ? calendarDayStart : scheduledPeriodEnd;
-  const end = chosen ? periodEnd(chosen.end, zone) : period.end;
+  const adHoc = period.kind === "ad_hoc";
+  const start = chosen ? (adHoc ? adHocDayStart : calendarDayStart)(chosen.start, zone) : period.start;
+  const end = chosen ? (adHoc ? adHocDayStart : scheduledPeriodEnd)(chosen.end, zone) : period.end;
+  // Evidence cannot predate the end of the period. A seeded evidence time can fall short once the
+  // period is rebuilt or changed, so the field opens for correction.
+  const asOfEarly =
+    !!end &&
+    !!period.asOf &&
+    (period.asOf.seconds < end.seconds || (period.asOf.seconds === end.seconds && period.asOf.nanos < end.nanos));
   const [editingAsOf, setEditingAsOf] = useState(false);
+  if (asOfEarly && !editingAsOf) setEditingAsOf(true);
   const [owner, setOwner] = useState(() => setup.owners.find((owner) => owner.username === username)?.userId ?? "");
   const [reason, setReason] = useState("");
   const valid =
     !!start &&
     !!end &&
     !!period.asOf &&
+    !asOfEarly &&
     end.seconds > start.seconds &&
     !!period.timezone &&
     !!owner &&
@@ -210,13 +219,16 @@ const PrepareReport = ({
         </>
       )}
       {editingAsOf ? (
-        <ReportingDate
-          id="period-as-of"
-          timezone={zone}
-          label="Evidence as of"
-          value={period.asOf}
-          onChange={(asOf) => setPeriod({ ...period, asOf })}
-        />
+        <>
+          <ReportingDate
+            id="period-as-of"
+            timezone={zone}
+            label="Evidence as of"
+            value={period.asOf}
+            onChange={(asOf) => setPeriod({ ...period, asOf })}
+          />
+          {asOfEarly ? <p>Evidence must be dated at or after the end of the period, {reportTime(end, zone)}.</p> : null}
+        </>
       ) : (
         <div className="flex items-center justify-between gap-4">
           <p>Evidence as of {reportTime(period.asOf, zone)}</p>

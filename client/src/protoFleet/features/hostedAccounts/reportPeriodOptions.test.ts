@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  adHocDayStart,
   calendarDay,
   calendarDayStart,
   calendarRangeLabel,
@@ -87,6 +88,15 @@ describe("calendar days", () => {
     expect(calendarDayStart("2026-10-01", "Africa/Nairobi")?.seconds).toBe(1790802000n);
     expect(calendarDayStart("2026-10-01", "UTC")?.seconds).toBe(1790812800n);
     expect(calendarDayStart("2026-10-01", "Not/AZone")).toBeUndefined();
+  });
+
+  it("starts an ad hoc day at its first instant when clocks skip midnight", () => {
+    // Santiago skipped midnight on 7 September 2025, so that day starts at 01:00.
+    expect(calendarDayStart("2025-09-07", "America/Santiago")).toBeUndefined();
+    expect(adHocDayStart("2025-09-07", "America/Santiago")?.seconds).toBe(1757217600n);
+    expect(adHocDayStart("2026-10-01", "Africa/Nairobi")?.seconds).toBe(1790802000n);
+    expect(adHocDayStart("2026-10-01", "Not/AZone")).toBeUndefined();
+    expect(adHocDayStart(undefined, "UTC")).toBeUndefined();
   });
 
   it("ends a scheduled period where the server does when clocks skip that midnight", () => {

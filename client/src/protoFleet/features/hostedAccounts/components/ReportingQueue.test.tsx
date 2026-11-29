@@ -858,6 +858,48 @@ it("rebuilds a period seeded in an earlier reporting timezone in the current one
   );
 });
 
+it("asks for a later evidence time when a rebuilt period ends after the seeded one", async () => {
+  const user = userEvent.setup();
+  const item = olderQueueItem();
+  // Evidence dated exactly at the UTC month end falls before the same month's end in New York.
+  item.period!.asOf = item.period!.end;
+  mount(
+    true,
+    "draft",
+    {
+      input: create(HostReportingSetupSchema, {
+        input: { revision: 2n, configuration: { timezone: "America/New_York" } },
+      }).input,
+    },
+    [],
+    "/accounts/reports?account=client&queue=older-obligation",
+    [item],
+  );
+  const prepare = vi
+    .spyOn(hostedAccountsClient, "prepareHostReport")
+    .mockResolvedValue(create(PrepareHostReportResponseSchema));
+  await user.click(await screen.findByRole("button", { name: "Create report" }));
+  const form = within(screen.getByRole("dialog", { name: "Create report" }));
+  await user.click(form.getByRole("button", { name: "Accountable reporting owner" }));
+  await user.click(await screen.findByRole("option", { name: "Casey" }));
+  expect(form.getByText(/Evidence must be dated at or after the end of the period/)).toBeInTheDocument();
+  expect(form.getByRole("button", { name: "Create draft" })).toBeDisabled();
+  fireEvent.change(form.getByLabelText("Evidence as of (America/New_York)"), { target: { value: "2026-09-01T00:00" } });
+  expect(form.queryByText(/Evidence must be dated/)).not.toBeInTheDocument();
+  await user.click(form.getByRole("button", { name: "Create draft" }));
+  await waitFor(() =>
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({
+        period: expect.objectContaining({
+          end: expect.objectContaining({ seconds: 1788235200n }),
+          asOf: expect.objectContaining({ seconds: 1788235200n }),
+        }),
+      }),
+      expect.anything(),
+    ),
+  );
+});
+
 it("resolves a notification target beyond the first 50 rows without expanding visible pagination", async () => {
   const user = userEvent.setup();
   const recent = create(ListHostReportQueueResponseSchema, {
