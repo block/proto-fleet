@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import "./HashboardTemperature.css";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import clsx from "clsx";
 import AsicTable from "./Asic/AsicTableWrapper";
@@ -67,9 +68,9 @@ const HashboardRail = ({ rail, center, readings, temperatureUnit }: HashboardRai
   };
 
   return (
-    <div className={`${railChrome} justify-between`}>
+    <div className={`asic-board-rail ${railChrome} justify-between`}>
       <div className={`${railChip} pr-4`}>{endText(rail.left)}</div>
-      {center ? <div className={`${railChip} px-4`}>{center}</div> : null}
+      {center ? <div className={`asic-board-serial ${railChip} px-4`}>{center}</div> : null}
       <div className={`${railChip} pl-4`}>{endText(rail.right)}</div>
     </div>
   );
@@ -87,6 +88,9 @@ const HashboardTemperature = ({ serial, readingsStale = false, onClose, onSelect
   const temperatureUnit = useTemperatureUnit();
   const layout = useHashboardLayout();
   const [showPopover, setShowPopover] = useState<string | undefined>(undefined);
+  const boardView = useRef<HTMLDivElement>(null);
+  const chipGrid = useRef<HTMLDivElement>(null);
+  const [chipsEnlarged, setChipsEnlarged] = useState(false);
   const [selectedMetric, setSelectedMetric] = useState<SelectedMetric>("temperature");
 
   const navigate = useNavigate();
@@ -169,129 +173,223 @@ const HashboardTemperature = ({ serial, readingsStale = false, onClose, onSelect
     outlet: hashboard?.outletTemperature?.latest,
   };
 
+  useLayoutEffect(() => {
+    const view = boardView.current;
+    const header = view?.querySelector<HTMLElement>(".asic-board-header");
+    if (!view || !header) return;
+
+    // Keep keyboard focus below the header even when the buttons wrap.
+    const observer = new ResizeObserver(() => {
+      view.style.scrollPaddingBlockStart = `${header.offsetHeight}px`;
+    });
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [layout.fitBoardToScreen]);
+
+  useLayoutEffect(() => {
+    const view = boardView.current;
+    if (!view) return;
+    view.scrollTop = 0;
+    const focused = view.querySelector<HTMLElement>(":focus-visible");
+    if (focused && focused.getBoundingClientRect().top >= view.getBoundingClientRect().bottom) {
+      // Focus the region so the same Enter press cannot also activate a chip.
+      chipGrid.current?.focus({ preventScroll: true });
+    }
+  }, [chipsEnlarged, selectedMetric, serial]);
+
+  const toggleChipSize = () => {
+    setShowPopover(undefined);
+    setChipsEnlarged((enlarged) => !enlarged);
+  };
+
+  const statsSection = (
+    <div
+      className={clsx("max-w-screen overflow-visible overflow-x-auto", readingsStale && "opacity-50")}
+      data-testid="hashboard-stats"
+    >
+      <div className={`${pagePadX} phone:mx-6 phone:!px-0`}>
+        <Stats stats={stats} grid={layout.detailStatsGrid} size="medium" gap="gap-10" padding="pb-4" />
+      </div>
+    </div>
+  );
+
+  const topRail = (
+    <HashboardRail rail={layout.rails.top} center={serial} readings={railReadings} temperatureUnit={temperatureUnit} />
+  );
+  const table = (
+    <AsicMetricProvider selectedMetric={selectedMetric}>
+      <AsicTable hashboardSerialNumber={serial} showPopover={showPopover} setShowPopover={setShowPopover} />
+    </AsicMetricProvider>
+  );
+
   return (
-    <div className="min-h-[100vh] w-full bg-surface-base">
-      <Header
-        className="fixed top-0 z-10 h-16 items-center border-b border-border-5 bg-surface-base px-4"
-        centerButton={true}
-        icon={
-          layout.headerIcon === "back" ? <ArrowRight className="rotate-180" width="w-5" /> : <Dismiss width="w-3.5" />
-        }
-        iconAriaLabel={
-          layout.headerIcon === "back"
-            ? currentBoard?.moduleId
-              ? "Back to module"
-              : "Back to hashboards"
-            : "Close hashboards"
-        }
-        iconVariant="textOnly"
-        iconTextColor="text-text-primary"
-        iconOnClick={close}
-        inline={true}
-        title="Hashboards"
-        titleSize={layout.headerTitleSize}
-        buttons={[
-          {
-            text: "Done",
-            variant: "primary",
-            onClick: close,
-          },
-        ]}
-      />
-      <div className={`flex items-center gap-2 pt-24 pb-8 ${pagePadX}`}>
-        {topology?.kind === "container" && currentBoard ? (
-          <LocationBreadcrumb topology={topology} moduleId={currentBoard.moduleId} board={currentBoard} />
-        ) : null}
-        <div className="shrink-0">
-          <PopoverProvider>
-            <HashboardSelector
-              hashboardList={hashboardList}
-              currentHashboard={serial}
-              onSelect={onSelectBoard}
-              headingSize={topology?.kind === "container" ? "compact" : "base"}
-            />
-          </PopoverProvider>
-        </div>
-      </div>
-      {readingsStale ? (
-        <div role="alert" className={`pb-8 ${pagePadX}`}>
-          <Callout
-            intent="warning"
-            prefixIcon={<Alert />}
-            title="Could not refresh ASIC readings."
-            subtitle="Showing the last readings received. Retrying automatically."
+    <div
+      ref={layout.fitBoardToScreen ? boardView : undefined}
+      className={clsx("w-full bg-surface-base", layout.fitBoardToScreen ? "asic-board-view" : "min-h-screen")}
+    >
+      <div className={layout.fitBoardToScreen ? "asic-board-layout" : "contents"}>
+        <div className={layout.fitBoardToScreen ? "asic-board-tools" : "contents"}>
+          <Header
+            className={clsx(
+              "top-0 z-10 items-center border-b border-border-5 bg-surface-base px-4",
+              layout.fitBoardToScreen ? "asic-board-header sticky min-h-16" : "fixed h-16",
+            )}
+            stackButtonsOnPhone={!layout.fitBoardToScreen}
+            buttonsWrapperClassName={
+              layout.fitBoardToScreen ? "ml-auto! max-w-full shrink-0 [&>div]:flex-wrap" : undefined
+            }
+            centerButton={true}
+            icon={
+              layout.headerIcon === "back" ? (
+                <ArrowRight className="rotate-180" width="w-5" />
+              ) : (
+                <Dismiss width="w-3.5" />
+              )
+            }
+            iconAriaLabel={
+              layout.headerIcon === "back"
+                ? currentBoard?.moduleId
+                  ? "Back to module"
+                  : "Back to hashboards"
+                : "Close hashboards"
+            }
+            iconVariant="textOnly"
+            iconTextColor="text-text-primary"
+            iconOnClick={close}
+            inline={true}
+            title="Hashboards"
+            titleSize={layout.headerTitleSize}
+            buttons={[
+              ...(layout.fitBoardToScreen
+                ? [
+                    {
+                      text: chipsEnlarged ? "Fit board" : "Enlarge chips",
+                      variant: "secondary" as const,
+                      onClick: toggleChipSize,
+                    },
+                  ]
+                : []),
+              {
+                text: "Done",
+                variant: "primary",
+                onClick: close,
+              },
+            ]}
           />
-        </div>
-      ) : null}
-      <div
-        className={clsx("max-w-screen overflow-visible overflow-x-auto", readingsStale && "opacity-50")}
-        data-testid="hashboard-stats"
-      >
-        <div className={`${pagePadX} phone:mx-6 phone:!px-0`}>
-          <Stats stats={stats} grid={layout.detailStatsGrid} size="medium" gap="gap-10" padding="pb-4" />
-        </div>
-      </div>
-      <div className={`my-6 ${pagePadX}`}>
-        <SegmentedControl
-          segments={[
-            {
-              key: "temperature",
-              title: `Temperature (${temperatureDisplayUnit(temperatureUnit)})`,
-            },
-            {
-              key: "hashrate",
-              title: "Hashrate (GH/s)",
-            },
-            {
-              key: "frequency",
-              title: "Frequency (MHz)",
-            },
-            {
-              key: "voltage",
-              title: "Voltage (mV)",
-            },
-          ]}
-          onSelect={(metric) => setSelectedMetric(metric as SelectedMetric)}
-        />
-      </div>
-      <div className={clsx(readingsStale && "opacity-50")} data-testid="hashboard-readings">
-        <div className={`${pagePadX} pt-4`}>
-          {serial ? (
-            <HashboardRail
-              rail={layout.rails.top}
-              center={serial}
-              readings={railReadings}
-              temperatureUnit={temperatureUnit}
-            />
-          ) : null}
-        </div>
-        {serial ? (
-          <div className="scrollbar-hide max-w-screen overflow-x-auto">
-            <div className={`relative ${pageMarginX} mb-2 ${layout.grid.minWidth}`}>
-              <AsicMetricProvider selectedMetric={selectedMetric}>
-                <AsicTable hashboardSerialNumber={serial} showPopover={showPopover} setShowPopover={setShowPopover} />
-              </AsicMetricProvider>
+          <div
+            className={clsx(
+              "flex items-center gap-2",
+              pagePadX,
+              layout.fitBoardToScreen ? "asic-board-location pt-2 pb-1" : "pt-24 pb-8",
+            )}
+          >
+            {topology?.kind === "container" && currentBoard ? (
+              <div
+                className="asic-board-breadcrumb flex min-w-0 items-center gap-2"
+                role="group"
+                aria-label="Board location"
+                tabIndex={0}
+              >
+                <LocationBreadcrumb topology={topology} moduleId={currentBoard.moduleId} board={currentBoard} />
+              </div>
+            ) : null}
+            <div className="shrink-0">
+              <PopoverProvider>
+                <HashboardSelector
+                  hashboardList={hashboardList}
+                  currentHashboard={serial}
+                  onSelect={onSelectBoard}
+                  headingSize={topology?.kind === "container" ? "compact" : "base"}
+                />
+              </PopoverProvider>
             </div>
           </div>
-        ) : null}
-        {serial && layout.rails.bottom ? (
-          <div className={`${pagePadX} pt-4`}>
-            <HashboardRail rail={layout.rails.bottom} readings={railReadings} temperatureUnit={temperatureUnit} />
+          {readingsStale ? (
+            <div role="alert" className={`pb-8 ${pagePadX}`}>
+              <Callout
+                intent="warning"
+                prefixIcon={<Alert />}
+                title="Could not refresh ASIC readings."
+                subtitle="Showing the last readings received. Retrying automatically."
+              />
+            </div>
+          ) : null}
+          {layout.fitBoardToScreen ? null : statsSection}
+          <div
+            className={clsx(pagePadX, layout.fitBoardToScreen ? "asic-board-metrics my-1.5 overflow-x-auto" : "my-6")}
+          >
+            <SegmentedControl
+              segmentClassName={layout.fitBoardToScreen ? "whitespace-nowrap" : undefined}
+              segments={[
+                {
+                  key: "temperature",
+                  title: `Temperature (${temperatureDisplayUnit(temperatureUnit)})`,
+                },
+                {
+                  key: "hashrate",
+                  title: "Hashrate (GH/s)",
+                },
+                {
+                  key: "frequency",
+                  title: "Frequency (MHz)",
+                },
+                {
+                  key: "voltage",
+                  title: "Voltage (mV)",
+                },
+              ]}
+              onSelect={(metric) => setSelectedMetric(metric as SelectedMetric)}
+            />
           </div>
-        ) : null}
-      </div>
-      <div className={`${pagePadX} mb-5`}>
-        {hashboard?.board ? (
-          <div className={`${railChrome} justify-around`}>
-            <div className={`${railChip} px-4`}>{hashboard.board}</div>
-          </div>
-        ) : null}
-      </div>
-      {currentBoard?.identity.kind === "mac" ? (
-        <div className={`${pagePadX} pb-10`}>
-          <BoardHistorySection mac={currentBoard.identity.value} />
         </div>
-      ) : null}
+        <div className="asic-board-content min-w-0">
+          <div className={clsx("asic-board-readings", readingsStale && "opacity-50")} data-testid="hashboard-readings">
+            {serial ? (
+              <>
+                {layout.fitBoardToScreen ? null : <div className={`${pagePadX} pt-4`}>{topRail}</div>}
+                <div
+                  role="region"
+                  aria-label="ASIC grid"
+                  ref={chipGrid}
+                  tabIndex={layout.fitBoardToScreen ? 0 : undefined}
+                  className={clsx("overflow-x-auto", !chipsEnlarged && "scrollbar-hide")}
+                >
+                  {layout.fitBoardToScreen ? (
+                    <div className={clsx(pagePadX, "asic-board-canvas", chipsEnlarged && "asic-board-canvas-enlarged")}>
+                      {topRail}
+                      {table}
+                      {layout.rails.bottom ? (
+                        <div className="pt-2">
+                          <HashboardRail
+                            rail={layout.rails.bottom}
+                            readings={railReadings}
+                            temperatureUnit={temperatureUnit}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div className={`relative ${pageMarginX} mb-2 ${layout.grid.minWidth}`}>{table}</div>
+                  )}
+                </div>
+              </>
+            ) : null}
+          </div>
+          <div className={`${pagePadX} mb-5`}>
+            {hashboard?.board ? (
+              <div className={`${railChrome} justify-around`}>
+                <div className={`${railChip} px-4`}>{hashboard.board}</div>
+              </div>
+            ) : null}
+          </div>
+          {layout.fitBoardToScreen ? statsSection : null}
+          {currentBoard?.identity.kind === "mac" ? (
+            <div className={`${pagePadX} pb-10`}>
+              <BoardHistorySection mac={currentBoard.identity.value} />
+            </div>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 };

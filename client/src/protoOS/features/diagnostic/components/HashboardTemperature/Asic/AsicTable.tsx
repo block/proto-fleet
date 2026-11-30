@@ -60,7 +60,7 @@ const AsicGrid = ({ asics, hashboardSerialNumber, pending, showPopover, setShowP
   const close = useCallback(() => setShowPopover(undefined), [setShowPopover]);
 
   return (
-    <div className="relative mt-6 h-full">
+    <div className={clsx("relative", layout.fitBoardToScreen ? "mt-[var(--asic-row-gap,0.25rem)]" : "mt-6 h-full")}>
       {pending && !asics.length ? (
         <div className="flex justify-center py-10">
           <ProgressCircular indeterminate />
@@ -69,7 +69,15 @@ const AsicGrid = ({ asics, hashboardSerialNumber, pending, showPopover, setShowP
         <>
           <div className={layout.grid.frame}>
             {rows.map(({ row, asics: rowAsics }) => (
-              <div className={clsx("flex", layout.grid.row, layout.grid.rowClass(row))} key={`asic-${row}`}>
+              <div
+                className={clsx(
+                  "flex",
+                  layout.grid.row,
+                  layout.grid.rowClass(row),
+                  layout.fitBoardToScreen && "h-[var(--asic-enlarged-size,clamp(24px,4.5cqh,48px))] shrink-0",
+                )}
+                key={`asic-${row}`}
+              >
                 {rowAsics.map((asic) => (
                   <AsicButton
                     key={`asic-${asic.row}-${asic.column}`}

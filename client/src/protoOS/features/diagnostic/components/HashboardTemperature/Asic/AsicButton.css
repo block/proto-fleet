@@ -1,22 +1,29 @@
-/* Each cell responds to its own width without per-ASIC resize observers. */
+/* Each cell responds to its own size without per-ASIC resize observers. */
 .asic-cell-responsive {
-  container: asic-cell / inline-size;
+  container: asic-cell / size;
+  min-width: var(--asic-enlarged-size, 0px);
 }
 
-.asic-cell-responsive .asic-cell-label {
-  color: var(--color-text-primary);
+.asic-cell-responsive .asic-button {
+  display: block;
 }
 
-.asic-cell-responsive .asic-cell-metric {
-  display: none;
-}
-
-@container asic-cell (min-width: 56px) {
-  .asic-cell-responsive .asic-cell-label {
-    color: var(--color-text-primary-50);
+@container asic-cell (width < max(56px, 3.5rem)) or (height < max(36px, 2.25rem)) {
+  .asic-cell-label {
+    color: var(--color-text-primary);
   }
 
-  .asic-cell-responsive .asic-cell-metric {
-    display: block;
+  .asic-cell-metric {
+    display: none;
+  }
+}
+
+@container asic-cell (width < max(28px, 1.75rem)) or (height < max(16px, 1rem)) {
+  .asic-cell-label {
+    display: none;
+  }
+
+  .asic-button {
+    border-radius: 2px;
   }
 }
