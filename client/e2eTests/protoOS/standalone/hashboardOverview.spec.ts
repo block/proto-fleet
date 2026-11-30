@@ -38,6 +38,7 @@ test("fits all CT1 chips when the board opens", async ({ page, isMobile }) => {
 });
 
 for (const { width, height, rootFont } of [
+  { width: 393, height: 852, rootFont: 16 },
   { width: 667, height: 375, rootFont: 16 },
   { width: 568, height: 320, rootFont: 16 },
   { width: 320, height: 480, rootFont: 16 },

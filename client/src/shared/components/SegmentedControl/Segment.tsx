@@ -20,6 +20,7 @@ const Segment = ({ segmentRef, className, segment, selected = false, onSelect }:
   return (
     <button
       ref={segmentRef}
+      aria-pressed={selected}
       className={clsx("relative rounded-3xl", {
         "text-emphasis-200": selected,
         "text-200 text-text-primary-30": !selected,

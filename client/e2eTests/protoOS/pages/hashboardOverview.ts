@@ -52,13 +52,9 @@ export class HashboardOverviewPage {
   }
 
   async selectVoltage() {
-    const voltage = this.metric("Voltage (mV)");
     const strip = this.dialog().getByTestId("segmented-control").locator("..");
-    await strip.scrollIntoViewIfNeeded();
-    const distance = await this.horizontalOverflow(strip);
-    if (distance > 0) await this.wheelOver(strip, distance, 0);
-    await expect.poll(() => this.isCenterHittable(voltage)).toBe(true);
-    await voltage.tap();
+    await expect.poll(() => this.horizontalOverflow(strip)).toBe(0);
+    await this.metric("Voltage (mV)").tap();
   }
 
   enlarge() {

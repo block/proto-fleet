@@ -4,6 +4,7 @@ import SegmentComponent from "@/shared/components/SegmentedControl/Segment";
 import { type Segment } from "@/shared/components/SegmentedControl/types";
 
 interface SegmentedControlProps {
+  wrap?: boolean;
   className?: string;
   segmentClassName?: string;
   segments: Segment[];
@@ -12,6 +13,7 @@ interface SegmentedControlProps {
 }
 
 const SegmentedControl = ({
+  wrap = false,
   className,
   segmentClassName,
   segments,
@@ -24,6 +26,7 @@ const SegmentedControl = ({
   const [selectedSegment, setSelectedSegment] = useState<string | null>(initialSegmentKey ?? segments[0]?.key);
 
   useLayoutEffect(() => {
+    if (wrap) return;
     const calculateSliderStyle = () => {
       if (!selectedSegment) {
         return;
@@ -44,7 +47,7 @@ const SegmentedControl = ({
     return () => {
       clearTimeout(timeoutId);
     };
-  }, [segments, selectedSegment]);
+  }, [segments, selectedSegment, wrap]);
 
   const handleSelect = (selectedKey: string) => {
     setSelectedSegment(selectedKey);
@@ -62,16 +65,20 @@ const SegmentedControl = ({
     <div
       className={clsx(
         "relative isolate flex h-full w-fit flex-row gap-2 rounded-3xl bg-core-primary-5 p-[2px]",
+        wrap &&
+          "max-w-full flex-wrap [&>button[aria-pressed=true]]:bg-surface-elevated-base [&>button[aria-pressed=true]]:shadow-100",
         className,
       )}
       data-testid="segmented-control"
     >
-      <div
-        className={clsx(
-          "absolute h-[calc(100%-theme(spacing.1))] rounded-3xl bg-surface-elevated-base shadow-100 transition-all duration-200",
-        )}
-        style={sliderStyle}
-      />
+      {wrap ? null : (
+        <div
+          className={clsx(
+            "absolute h-[calc(100%-theme(spacing.1))] rounded-3xl bg-surface-elevated-base shadow-100 transition-all duration-200",
+          )}
+          style={sliderStyle}
+        />
+      )}
       {segments.map((segment) => (
         <SegmentComponent
           key={segment.key}

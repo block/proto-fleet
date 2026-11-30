@@ -315,27 +315,26 @@ const HashboardTemperature = ({ serial, readingsStale = false, onClose, onSelect
             </div>
           ) : null}
           {layout.fitBoardToScreen ? null : statsSection}
-          <div
-            className={clsx(pagePadX, layout.fitBoardToScreen ? "asic-board-metrics my-1.5 overflow-x-auto" : "my-6")}
-          >
+          <div className={clsx(pagePadX, layout.fitBoardToScreen ? "asic-board-metrics my-1.5" : "my-6")}>
             <SegmentedControl
-              segmentClassName={layout.fitBoardToScreen ? "whitespace-nowrap" : undefined}
+              wrap={layout.fitBoardToScreen}
+              className={layout.fitBoardToScreen ? "asic-board-metric-tabs" : undefined}
               segments={[
                 {
                   key: "temperature",
-                  title: `Temperature (${temperatureDisplayUnit(temperatureUnit)})`,
+                  title: `Temperature\n(${temperatureDisplayUnit(temperatureUnit)})`,
                 },
                 {
                   key: "hashrate",
-                  title: "Hashrate (GH/s)",
+                  title: "Hashrate\n(GH/s)",
                 },
                 {
                   key: "frequency",
-                  title: "Frequency (MHz)",
+                  title: "Frequency\n(MHz)",
                 },
                 {
                   key: "voltage",
-                  title: "Voltage (mV)",
+                  title: "Voltage\n(mV)",
                 },
               ]}
               onSelect={(metric) => setSelectedMetric(metric as SelectedMetric)}
