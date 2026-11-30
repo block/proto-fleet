@@ -153,6 +153,8 @@ const PrepareReport = ({
     !!period.asOf &&
     !asOfEarly &&
     end.seconds > start.seconds &&
+    // The server's limit; a clock change can stretch the longest pickable ad hoc span past it.
+    end.seconds - start.seconds <= 367n * 86400n &&
     !!period.timezone &&
     !!owner &&
     (!replacement || !!reason.trim()) &&

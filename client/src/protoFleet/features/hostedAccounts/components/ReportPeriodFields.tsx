@@ -17,6 +17,9 @@ const periodLabels: Record<string, string> = {
   annual: "Reporting year",
 };
 
+// The server accepts periods of up to 367 days.
+const maxAdHocDays = 367;
+
 // Scheduled reports cover one whole month, quarter or reporting year, so the user picks the period
 // (a year, then a month or quarter within it) rather than its boundaries. Ad hoc reports take a first and last day; every boundary is a
 // midnight in the reporting timezone.
@@ -50,7 +53,10 @@ const ReportPeriodFields = ({
           labelPlacement="floating"
           selectedDate={(range.start && parseDate(range.start)) || undefined}
           onSelectedDateChange={(date) => onChange({ ...range, start: day(date) })}
-          isDateDisabled={(date) => day(date) >= today || (!!lastDay && day(date) > lastDay)}
+          isDateDisabled={(date) =>
+            day(date) >= today ||
+            (!!lastDay && (day(date) > lastDay || day(date) < addDaysToDateValue(lastDay, -maxAdHocDays + 1)))
+          }
           popoverRenderMode="portal-scrolling"
           testId="period-first-day"
         />
@@ -60,7 +66,11 @@ const ReportPeriodFields = ({
           labelPlacement="floating"
           selectedDate={(lastDay && parseDate(lastDay)) || undefined}
           onSelectedDateChange={(date) => onChange({ ...range, end: addDaysToDateValue(day(date), 1) })}
-          isDateDisabled={(date) => day(date) >= today || (!!range.start && day(date) < range.start)}
+          isDateDisabled={(date) =>
+            day(date) >= today ||
+            (!!range.start &&
+              (day(date) < range.start || day(date) > addDaysToDateValue(range.start, maxAdHocDays - 1)))
+          }
           popoverRenderMode="portal-scrolling"
           testId="period-last-day"
         />

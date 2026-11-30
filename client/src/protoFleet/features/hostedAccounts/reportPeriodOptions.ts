@@ -41,12 +41,19 @@ const zoneOffset = (instant: number, timezone: string) => {
 };
 const wallMidnight = (day: string | undefined) => (day ? new Date(`${day}T00:00:00Z`).getTime() : NaN);
 
-// An ad hoc boundary need not be a midnight, so a day whose midnight the clocks skip starts at its
-// first instant: the moment of the clock change.
+// An ad hoc boundary is the first instant of its day, which is not always a single midnight. When
+// clocks go back across midnight the day starts at the earlier of the two; when they skip midnight
+// it starts at the moment of the clock change.
 export const adHocDayStart = (day: string | undefined, timezone: string): Timestamp | undefined => {
   const midnight = calendarDayStart(day, timezone);
-  if (midnight) return midnight;
   const wall = wallMidnight(day);
+  if (midnight) {
+    const instant = Number(midnight.seconds) * 1000;
+    const earlier = wall - (zoneOffset(instant - 60000, timezone) ?? NaN);
+    const parts = earlier < instant ? getTimeZoneDateTimeParts(new Date(earlier), timezone) : null;
+    const repeated = !!parts && formatDateParts(parts) === day && parts.hours === 0 && parts.minutes === 0;
+    return repeated ? timestampFromDate(new Date(earlier)) : midnight;
+  }
   const before = zoneOffset(wall - 86400000, timezone);
   return before === undefined ? undefined : timestampFromDate(new Date(wall - before));
 };

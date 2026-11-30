@@ -99,6 +99,13 @@ describe("calendar days", () => {
     expect(adHocDayStart(undefined, "UTC")).toBeUndefined();
   });
 
+  it("starts an ad hoc day at the earlier midnight when clocks repeat it", () => {
+    // Amman went back from 01:00 to 00:00 on 29 October 2021, so that midnight happened twice.
+    expect(calendarDayStart("2021-10-29", "Asia/Amman")?.seconds).toBe(1635458400n);
+    expect(adHocDayStart("2021-10-29", "Asia/Amman")?.seconds).toBe(1635454800n);
+    expect(adHocDayStart("2021-10-30", "Asia/Amman")?.seconds).toBe(1635544800n);
+  });
+
   it("ends a scheduled period where the server does when clocks skip that midnight", () => {
     // Asunción skipped midnight on 1 October 2023; Go's AddDate resolves it to 23:00 the day before.
     expect(calendarDayStart("2023-10-01", "America/Asuncion")).toBeUndefined();
