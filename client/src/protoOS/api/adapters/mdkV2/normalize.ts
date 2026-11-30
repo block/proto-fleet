@@ -24,8 +24,8 @@ import {
   V2PoolConnState,
   V2Severity,
 } from "./generated/generatedApi";
-import { normalizeModulePsu } from "./modulePsu";
-import { groupPsuErrors, isPsuFaultCause } from "./modulePsuErrors";
+import { modulePsuRef, normalizeModulePsu, psuThermalState } from "./modulePsu";
+import { groupPsuErrors, isPsuFaultCause, thermalFaultId } from "./modulePsuErrors";
 import {
   asAsicId,
   asComponentId,
@@ -52,6 +52,7 @@ import {
   type MetricTelemetry,
   type MetricUnit,
   type MinerError,
+  type MinerErrorObservations,
   type MiningStatus,
   type MiningTarget,
   type ModuleId,
@@ -73,7 +74,9 @@ import {
 import type { HashboardHardwareData } from "@/protoOS/store/types";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
 import { efficiencyValue } from "@/protoOS/store/utils/efficiency";
-import { observationTime, readingStatus } from "@/protoOS/store/utils/readingFreshness";
+import { psuRollupPower } from "@/protoOS/store/utils/psuFreshness";
+import { boardTemperatures, sourceObservationTime } from "@/protoOS/store/utils/readingFreshness";
+import { sensorReading } from "@/protoOS/store/utils/sensorReading";
 import { containerAsicPlacement } from "@/shared/utils/containerAsicLayout";
 
 export const CT1_COMMANDS: CommandCapabilities = {
@@ -105,7 +108,7 @@ const efficiencyMetric = (
   reported?: number,
 ): MetricTelemetry => {
   // Explicit null clears an earlier reading when a later snapshot lacks data.
-  return { latest: { value: efficiencyValue(power, hashrate, reported), units: "J/TH" } };
+  return sensorReading(efficiencyValue(power, hashrate, reported), "J/TH");
 };
 
 export const ct1DeviceId = (value: string | undefined) => asDeviceId(`device:${value || "ct1"}`);
@@ -164,7 +167,7 @@ const hasBoardOperatingFault = (board: V2Hashboard): boolean =>
 
 const healthState = (board: V2Hashboard): HealthState => {
   if (board.isolated) return "offline";
-  // Overall health includes PSU reports; board severity below excludes them.
+  // Overall health includes PSU reports owned by a module.
   if (hasBoardOperatingFault(board) || board.health?.errors?.length) return "fault";
   if (board.health?.warnings?.length) return "degraded";
   if (!board.miningState || board.miningState === V2MiningState.MINING_STATE_UNSPECIFIED) return "unknown";
@@ -353,10 +356,7 @@ const flattenBoards = (wire: V2GetContainerMapResponse, containerId: string): Bo
   return boards;
 };
 
-const boardRollup = (boards: BoardEntry[], power?: number): LevelRollup => {
-  const metric = (value: number | undefined, units: MetricUnit): MetricTelemetry => ({
-    latest: { value: value ?? null, units },
-  });
+const boardRollup = (boards: BoardEntry[], now: number): LevelRollup => {
   const sum = (read: (entry: BoardEntry) => number | undefined) => {
     if (!boards.length) return undefined;
     let total = 0;
@@ -369,14 +369,13 @@ const boardRollup = (boards: BoardEntry[], power?: number): LevelRollup => {
   };
   // A map response can retain old board health; only timestamped, current
   // readings contribute to live temperature summaries, as with PSU readings.
-  const now = Date.now();
-  const temps = boards
-    .flatMap(({ board }) => {
-      if (board.miningState === V2MiningState.MINING_STATE_DISCONNECTED) return [];
-      if (readingStatus(observationTime(board.health?.timestamp, 0, now), now) !== "current") return [];
-      return board.health?.temperatures ?? [];
-    })
-    .filter(Number.isFinite);
+  const samples = boards.flatMap(({ board }) => {
+    if (board.miningState === V2MiningState.MINING_STATE_DISCONNECTED) return [];
+    const at = Date.parse(board.health?.timestamp ?? "");
+    if (!Number.isFinite(at)) return [];
+    const values = board.health?.temperatures?.filter(Number.isFinite);
+    return values?.length ? [{ at, values }] : [];
+  });
   const asicTemps = boards.flatMap(({ board }) => {
     const value = board.health?.averageAsicTemperatureC;
     return typeof value === "number" && Number.isFinite(value) ? [value] : [];
@@ -388,14 +387,10 @@ const boardRollup = (boards: BoardEntry[], power?: number): LevelRollup => {
     ({ board }) => !board.isolated && board.miningState === V2MiningState.MINING_STATE_MINING,
   ).length;
   return {
-    hashrate: metric(hashrate, "TH/s"),
-    idealHashrate: metric(idealHashrate, "TH/s"),
-    power: metric(power, "W"),
-    efficiency: efficiencyMetric(power, hashrate),
-    temperature: metric(average(temps), "°C"),
-    averageAsicTemperature: metric(average(asicTemps), "°C"),
-    minimumTemperature: metric(temps.length ? Math.min(...temps) : undefined, "°C"),
-    maximumTemperature: metric(temps.length ? Math.max(...temps) : undefined, "°C"),
+    hashrate: sensorReading(hashrate, "TH/s"),
+    idealHashrate: sensorReading(idealHashrate, "TH/s"),
+    ...boardTemperatures(samples, now),
+    averageAsicTemperature: sensorReading(average(asicTemps), "°C"),
     miningStatus: onlineBoardCount === 0 ? "stopped" : onlineBoardCount === boards.length ? "mining" : "degradedMining",
     health:
       boards.length === 0
@@ -411,11 +406,6 @@ const boardRollup = (boards: BoardEntry[], power?: number): LevelRollup => {
                 : "degraded",
     boardCount: boards.length,
     onlineBoardCount,
-    powerCoverage: {
-      kind: power === undefined ? "unknown" : "complete",
-      includesNonHashboardLoads: true,
-      methods: ["topologyMapping"],
-    },
   };
 };
 
@@ -437,14 +427,15 @@ const toHashboardTelemetry = (entry: BoardEntry): HashboardTelemetry => ({
   isolated: entry.board.isolated ?? false,
   disconnected: entry.board.miningState === V2MiningState.MINING_STATE_DISCONNECTED,
   faultSeverity:
-    entry.board.health?.errors?.some((error) => !isPsuFaultCause(error.cause)) || hasBoardOperatingFault(entry.board)
+    entry.board.health?.errors?.some((error) => !entry.moduleId || !isPsuFaultCause(error.cause)) ||
+    hasBoardOperatingFault(entry.board)
       ? "critical"
-      : entry.board.health?.warnings?.some((warning) => !isPsuFaultCause(warning.cause))
+      : entry.board.health?.warnings?.some((warning) => !entry.moduleId || !isPsuFaultCause(warning.cause))
         ? "warning"
         : null,
   hashboardId: entry.hashboardId,
   health: healthState(entry.board),
-  healthObservedAt: observationTime(entry.board.health?.timestamp),
+  healthObservedAt: sourceObservationTime(entry.board.health?.timestamp)?.observedAt,
   miningStatus: boardMiningStatus(entry.board),
   reportedIssueCount: entry.board.health
     ? (entry.board.health.errors?.length ?? 0) + (entry.board.health.warnings?.length ?? 0)
@@ -518,10 +509,6 @@ const plantComponents = (containerId: string, wire: V2GetContainerHealthResponse
   };
   const plantId = asComponentId(`${containerId}:plant`);
   const plant = wire.plant;
-  // Missing or invalid sensors in a successful snapshot must clear the previous reading.
-  const sensorReading = (value: unknown, units: MetricUnit): MetricTelemetry => ({
-    latest: { value: typeof value === "number" && Number.isFinite(value) ? value : null, units },
-  });
   addPlantComponent(plantId, "plant", "Plant", {
     componentId: plantId,
     operatingState: plant?.operatingState,
@@ -670,6 +657,7 @@ export const toCanonicalContainer = (
   statusWire: V2GetMiningStatusResponse,
   telemetryWire: V2GetContainerHealthResponse,
   deviceIdValue: string,
+  controllerNow: number,
 ): { hardware: HardwareState; telemetry: TelemetrySnapshot } => {
   const normalizedDeviceId = ct1DeviceId(deviceIdValue);
   const containerId = ct1ContainerId(deviceIdValue);
@@ -780,6 +768,7 @@ export const toCanonicalContainer = (
     const psu = normalizeModulePsu(
       id,
       moduleBoards.map((entry) => entry.board),
+      controllerNow,
     );
     if (!psu) continue;
     hardware.psus.set(psu.id, psu.hardware);
@@ -787,26 +776,32 @@ export const toCanonicalContainer = (
     modules.get(id)?.psuIds.push(psu.id);
   }
   if (mapWire !== undefined) {
+    telemetry.containerModules = { containerId, moduleIds: [...modules.keys()], psus: hardware.psus };
     if (hardware.topology?.kind === "container")
       telemetry.containerInventory = { topology: hardware.topology, hashboards };
-    telemetry.containerModuleRollups = { containerId };
-    telemetry.modulePsus = { moduleIds: [...modules.keys()], hardware: hardware.psus };
   }
-  // Boards share a PSU: use its normalized, freshest input reading once per
-  // module. A missing module reading makes the aggregate unknown, not partial.
-  const moduleInputPower = (moduleIds: ModuleId[]): number | undefined => {
-    if (!moduleIds.length) return undefined;
-    let total = 0;
+  // Keep full snapshot membership even when the store has no topology yet.
+  const modulePsuInputIds = (moduleIds: ModuleId[]) => {
+    const inputs: ComponentId[] = [];
     for (const id of moduleIds) {
       const psuIds = modules.get(id)?.psuIds;
-      if (!psuIds?.length) return undefined;
-      for (const psuId of psuIds) {
-        const value = telemetry.psus.get(psuId)?.inputPower?.latest?.value;
-        if (value == null || !Number.isFinite(value)) return undefined;
-        total += value;
-      }
+      if (!psuIds?.length) return null;
+      inputs.push(...psuIds);
     }
-    return total;
+    return inputs.length ? inputs : null;
+  };
+  const scopedRollup = (entries: BoardEntry[], moduleIds: ModuleId[]): LevelRollup => {
+    const rollup = boardRollup(entries, controllerNow);
+    const psuInputIds = modulePsuInputIds(moduleIds);
+    return {
+      ...rollup,
+      psuInputIds,
+      ...psuRollupPower(
+        psuInputIds,
+        (id) => telemetry.psus.get(id)?.inputPower?.latest?.value,
+        rollup.hashrate?.latest?.value ?? undefined,
+      ),
+    };
   };
   const timestampMs = Date.parse(telemetryWire.timestamp ?? "");
   telemetry.resourceByScope.set(
@@ -816,7 +811,7 @@ export const toCanonicalContainer = (
   telemetry.plant = plant.telemetry;
   telemetry.containerPlant = { containerId, hardware: plant.hardware };
   telemetry.fans = plant.fanTelemetry;
-  const boardSummary = mapWire === undefined ? undefined : boardRollup(boards);
+  const boardSummary = mapWire === undefined ? undefined : boardRollup(boards, controllerNow);
   const containerRollup: LevelRollup = {
     ...boardSummary,
     // Home requests the bulk map: its board health is the live device rate.
@@ -842,13 +837,10 @@ export const toCanonicalContainer = (
   // container/tank entities directly.
   telemetry.rollupsByEntity.set(ROOT_MODULE_KEY, containerRollup);
   for (const [id, tank] of tanks) {
-    telemetry.rollupsByEntity.set(
-      asEntityKey(id),
-      boardRollup(boardsByTank.get(id) ?? [], moduleInputPower(tank.moduleIds)),
-    );
+    telemetry.rollupsByEntity.set(asEntityKey(id), scopedRollup(boardsByTank.get(id) ?? [], tank.moduleIds));
   }
   for (const [id] of modules) {
-    telemetry.rollupsByEntity.set(asEntityKey(id), boardRollup(boardsByModule.get(id) ?? [], moduleInputPower([id])));
+    telemetry.rollupsByEntity.set(asEntityKey(id), scopedRollup(boardsByModule.get(id) ?? [], [id]));
   }
   for (const entry of boards) {
     telemetry.hashboards.set(entry.hashboardId, toHashboardTelemetry(entry));
@@ -857,17 +849,18 @@ export const toCanonicalContainer = (
 };
 
 /** Active health arrays and plant alarms are snapshots; lastShutdownError is latched history. */
-export const toCanonicalErrors = (
+export const toErrorObservations = (
   wire: V2GetContainerMapResponse,
   deviceId: string,
   health: V2GetContainerHealthResponse = {},
-): MinerError[] => {
+): MinerErrorObservations => {
   const containerId = ct1ContainerId(deviceId);
   const boards = flattenBoards(wire, containerId);
   const errors: MinerError[] = [];
   for (const entry of boards) {
-    const owner = entry.moduleId
-      ? { kind: "module" as const, id: entry.moduleId }
+    const { moduleId } = entry;
+    const owner = moduleId
+      ? { kind: "module" as const, id: moduleId }
       : { kind: "container" as const, id: containerId };
     const component = { kind: "hashboard" as const, id: entry.hashboardId, owner };
     for (const [severity, issues] of [
@@ -876,7 +869,7 @@ export const toCanonicalErrors = (
     ] as const) {
       for (const [index, issue] of (issues ?? []).entries()) {
         const code = issue.cause ?? "HASHBOARD_ERROR_CAUSE_UNKNOWN_ERROR";
-        const psuFault = !!entry.moduleId && isPsuFaultCause(code);
+        const psuFault = moduleId !== undefined && isPsuFaultCause(code);
         const cause = code
           .replace(/^HASHBOARD_ERROR_CAUSE_/, "")
           .replaceAll("_", " ")
@@ -899,7 +892,7 @@ export const toCanonicalErrors = (
           code,
           message: details.join(" · "),
           owner,
-          component: psuFault ? { kind: "psu", id: asComponentId(`${entry.moduleId}:psu:1`), owner } : component,
+          component: psuFault ? modulePsuRef(moduleId) : component,
           source: psuFault ? { kind: "psu", slot: 1 } : { kind: "hashboard", slot: entry.slot },
           severity,
           ...(psuFault
@@ -922,13 +915,14 @@ export const toCanonicalErrors = (
       }
     }
   }
+  const thermal: MinerErrorObservations["thermal"] = [];
   for (const [moduleId, entries] of groupBoards(boards, (entry) => entry.moduleId)) {
     if (!moduleId) continue;
-    const psu = normalizeModulePsu(
-      moduleId,
-      entries.map((entry) => entry.board),
-    );
-    if (psu) errors.push(...psu.errors);
+    const samples = entries.flatMap(({ board }) => psuThermalState(board));
+    if (samples.some((sample) => sample.health === "fault" || sample.health === "degraded")) {
+      const component = modulePsuRef(moduleId);
+      thermal.push({ id: thermalFaultId(component.id), component, samples });
+    }
   }
   for (const [index, alarm] of (health.alarms ?? []).entries()) {
     const severity =
@@ -958,14 +952,15 @@ export const toCanonicalErrors = (
       severity,
     });
   }
-  return groupPsuErrors(errors);
+  return { reports: groupPsuErrors(errors), thermal };
 };
 
 export const toCanonicalContainerTelemetry = (
   statusWire: V2GetMiningStatusResponse,
   telemetryWire: V2GetContainerHealthResponse,
   deviceIdValue: string,
-) => toCanonicalContainer(undefined, statusWire, telemetryWire, deviceIdValue).telemetry;
+  controllerNow: number,
+) => toCanonicalContainer(undefined, statusWire, telemetryWire, deviceIdValue, controllerNow).telemetry;
 
 export const toCanonicalHashboards = (wire: V2GetContainerMapResponse): HashboardHardwareData[] =>
   flattenBoards(wire, "container:ct1").map(({ board, slot, module, hashboardId: id }) => ({

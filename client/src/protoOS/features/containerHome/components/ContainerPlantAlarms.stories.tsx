@@ -76,7 +76,7 @@ function Preview({ resetSupported = false, hosted = false, quiet = false, outcom
     return { adapter: new MdkV2Adapter(client as unknown as MdkV2Client, { deviceId: "ct1-story" }), health };
   }, [quiet, outcome]);
   useEffect(() => {
-    const fixture = toCanonicalContainer(map, {}, preview.health() as never, "ct1-story");
+    const fixture = toCanonicalContainer(map, {}, preview.health() as never, "ct1-story", NaN);
     const store = useMinerStore.getState();
     store.resetDeviceData();
     store.hardware.replaceHardware(fixture.hardware);

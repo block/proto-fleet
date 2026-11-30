@@ -64,6 +64,7 @@ describe("container summary", () => {
       {},
       {},
       "ct1",
+      NaN,
     );
     const grid = buildModuleGrid(hardware, telemetry, [], "/miners/ct1");
     expect(grid?.tanks.map((tank) => tank.slot)).toEqual([1, 3, 6]);
@@ -100,6 +101,7 @@ describe("container summary", () => {
       {},
       {},
       "ct1",
+      NaN,
     );
     const grid = buildModuleGrid(hardware, telemetry, [], "");
     expect(grid?.tanks[0].modules[0].state).toBe("unknown");
@@ -114,6 +116,7 @@ describe("container summary", () => {
       {},
       {},
       "ct1",
+      NaN,
     );
     if (hardware.topology?.kind !== "container") throw new Error("container topology expected");
     // A module needs three hashboards and a PSU before its state is known.
@@ -175,6 +178,7 @@ it("keeps unmapped positions blank but omitted positions unknown", () => {
     {},
     {},
     "ct1",
+    NaN,
   );
   const grid = buildModuleGrid(hardware, telemetry, [], "");
   expect(grid?.tanks[0].modules.map((module) => module.boards)).toEqual([
@@ -215,6 +219,7 @@ it.each([
     {},
     {},
     "ct1",
+    NaN,
   );
   [...telemetry.hashboards.values()].forEach((board, index) => {
     board.miningStatus = miningStatus;
@@ -252,6 +257,7 @@ it("uses board fault severity instead of overall health for board colors", () =>
     {},
     {},
     "ct1",
+    NaN,
   );
   [...telemetry.hashboards.values()].forEach((board, index) => {
     board.miningStatus = "mining";
@@ -289,6 +295,7 @@ it("does not mark a fully accounted-for partial module unknown", () => {
     {},
     {},
     "ct1",
+    NaN,
   );
   if (hardware.topology?.kind !== "container") throw new Error("container topology expected");
   const module = [...hardware.topology.modules.values()][0];
@@ -314,7 +321,8 @@ it.each([
   const module = [...topology.modules.values()][0];
   const errors: MinerError[] = [];
   if (source === "psu") {
-    telemetry.psus.get(module.psuIds[0])!.health = severity === "critical" ? "fault" : "degraded";
+    const states = telemetry.psus.get(module.psuIds[0])!.rawObservations!.thermalState;
+    for (const state of states) state.health = severity === "critical" ? "fault" : "degraded";
   } else {
     errors.push({
       id: "module-fault",

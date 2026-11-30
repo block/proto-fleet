@@ -276,7 +276,9 @@ Select **View hashboards** to search by MAC or serial number and page through
 the list. **Refresh mapping** opens the mapping dialog (**View progress** during a run).
 Select a board identity for its firmware and issue details. The modal has no
 module controls. Live inventory refreshes move boards into or out of the list
-when their reported location changes.
+when their reported location changes. ProtoOS uses controller time to check the
+age of board readings. It uses browser time to check when it last received the
+location map.
 
 ProtoFleet exposes the same modal from the container overview. Fleet retains
 accepted unlocated observations separately from physical installations. Old
@@ -433,6 +435,52 @@ Frigate's `UPDATE_*` codes are worded for both apps in
 `src/shared/features/frigateUpdate/codeText.ts`. The simulator
 (`CT1_HA_PAIR=1`) serves `ServerUpdateService` over Connect; see
 `server/fake-ct1/README.md` for its trusted-key and refusal faults.
+
+### CT1 health reading age
+
+ProtoOS uses `GetMiningStatus.current_measurements.evaluated_at` as controller
+time. The controller sets it when it evaluates board health for the request.
+Direct Connect and Fleet's proxied REST `GET /api/v2/mining/status` return this
+field in the response body. Each connection pairs it with the midpoint of the
+local request, measured with `performance.now()`. Elapsed time advances the
+estimate between polls, including when a poll fails. A round trip over ten
+seconds cannot establish a reference within the five-second tolerance. Older
+controllers that omit the field show age-dependent readings as unavailable.
+Fault polling returns board and plant reports while a clock request runs in
+the background. Concurrent checks share that request. On older firmware that
+omits the timestamp, regular mining-status polls can detect a firmware upgrade.
+After system sleep, the browser's monotonic clock can lose elapsed time. If
+the clocks disagree on resume, ProtoOS requires a new controller evaluation
+before it can confirm reading ages again. It also compares elapsed wall and
+monotonic time during each clock request, including the first, and discards
+samples from requests interrupted by sleep. A regular status poll that starts
+after wake can confirm the clock before the browser delivers its resume event.
+A one-second timer also checks for sleep when wall time advances faster than
+the monotonic clock. When a poll or the timer detects a forward gap, ProtoOS
+marks reading ages as unknown until the controller confirms the time. A backward
+wall-clock correction waits for a resume event or a regular status poll.
+On resume, a gap in either direction requires confirmation.
+
+Full board snapshots update the live temperature average, minimum, and maximum
+together. A concurrent summary or history request cannot replace these values.
+ProtoOS keeps the latest board and PSU observations while it checks the clock.
+After the clock recovers, it can show current samples without another map read.
+Overlapping requests keep each PSU identity with its telemetry. Module and tank
+power use the most recent retained PSU input, even when its age is unknown.
+If clock recovery changes which board supplied that input, ProtoOS updates
+module and tank power and efficiency from the same reading as the PSU card.
+When the clock is unknown, PSU details show the last reported thermal fault or
+warning with an unknown age. Health stays unknown. The active fault count
+includes a thermal reading only while the controller clock confirms it is
+current. An explicit board fault stays in the list and count even when its
+age is unknown or its thermal sample expires.
+
+| Consumer                                                             | Treatment of source observations                                                                                                                                                                                                          |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Container, tank and module board-sensor average, minimum and maximum | Exclude disconnected boards, invalid timestamps, and samples at least 120 seconds old or more than five seconds in the future. Remaining sensors still contribute, including real zeroes.                                                 |
+| Module PSU details and thermal health                                | Subtract each electrical, temperature or thermal-state sample age from its board observation time. Cards hide expired values and show an age notice. Expired thermal states give unknown health.                                          |
+| Board-reported PSU faults                                            | Keep the fault visible. Label stale reports and reports whose age is unknown.                                                                                                                                                             |
+| Power totals and other telemetry                                     | Module and tank power can include the retained PSU input reading. Facility power, hashrate, efficiency, ambient and fluid readings, ASIC temperatures, individual board temperatures and historical buckets keep their existing policies. |
 
 ### CT1 on-device standalone
 

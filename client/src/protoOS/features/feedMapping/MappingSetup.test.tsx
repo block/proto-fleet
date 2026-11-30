@@ -234,6 +234,7 @@ test("combines unlocated inventory and mapping into one callout with both action
     {},
     {},
     "ct1",
+    NaN,
   );
   useMinerStore.getState().hardware.replaceHardware(snapshot.hardware);
   const mapping = api();

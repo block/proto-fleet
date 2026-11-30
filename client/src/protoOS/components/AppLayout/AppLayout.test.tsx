@@ -130,6 +130,7 @@ describe("AppLayout", () => {
       {},
       {},
       "ct1",
+      NaN,
     );
     useMinerStore.getState().hardware.replaceHardware(snapshot.hardware);
     const mapping = {

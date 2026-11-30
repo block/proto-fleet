@@ -14,21 +14,24 @@ import {
 import {
   toCanonicalContainer,
   toCanonicalContainerTimeSeries,
-  toCanonicalErrors,
   toCanonicalHashboardStatus,
   toCanonicalOperationalStatus,
   toCanonicalPools,
   toCanonicalSystemInfo,
+  toErrorObservations,
 } from "./normalize";
-import { ROOT_MODULE_KEY } from "@/protoOS/store/contract";
+import { asHashboardId, ROOT_MODULE_KEY } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+
+const boardNow = Date.parse("2026-11-17T19:00:00Z");
+const boardTimestamp = new Date(boardNow).toISOString();
 
 test("preserves container controller details and hashboard serial separately from MAC identity", () => {
   const info = toCanonicalSystemInfo({
     info: { id: "ct1", controlBoard: { boardModel: "CB", serialNumber: "CB-001", machineName: "Primary" } },
   });
   expect(info.controlBoard).toEqual({ model: "CB", serialNumber: "CB-001", machineName: "Primary" });
-  const { hardware } = toCanonicalContainer(map, {}, {}, "ct1");
+  const { hardware } = toCanonicalContainer(map, {}, {}, "ct1", NaN);
   expect([...hardware.hashboards.values()][0]).toMatchObject({
     identity: { kind: "mac", value: "26:B0:3F:F0:D7:92" },
     serialNumber: "HB-1",
@@ -55,7 +58,7 @@ const map = {
                   health: {
                     hashrate: 2.5,
                     power: 40,
-                    timestamp: new Date().toISOString(),
+                    timestamp: boardTimestamp,
                     temperatures: [60, 64],
                     averageAsicTemperatureC: 66,
                     hashrailOk: true,
@@ -99,7 +102,7 @@ describe("CT1 hashboards without a location", () => {
   };
 
   test("does not create a tank or module for zero location numbers", () => {
-    const { hardware, telemetry } = toCanonicalContainer(mixedMap, {}, {}, "ct1-a");
+    const { hardware, telemetry } = toCanonicalContainer(mixedMap, {}, {}, "ct1-a", NaN);
     if (hardware.topology?.kind !== "container") throw new Error("expected container topology");
 
     expect([...hardware.topology.tanks.keys()]).toEqual(["container:ct1-a:tank:1"]);
@@ -113,7 +116,7 @@ describe("CT1 hashboards without a location", () => {
   });
 
   test("retains every unlocated board with its identity and telemetry", () => {
-    const { hardware, telemetry } = toCanonicalContainer(mixedMap, {}, {}, "ct1-a");
+    const { hardware, telemetry } = toCanonicalContainer(mixedMap, {}, {}, "ct1-a", NaN);
     if (hardware.topology?.kind !== "container") throw new Error("expected container topology");
 
     expect(hardware.hashboards.size).toBe(6);
@@ -140,7 +143,7 @@ describe("CT1 hashboards without a location", () => {
   });
 
   test("includes unlocated boards in container totals and health", () => {
-    const { telemetry } = toCanonicalContainer(mixedMap, {}, {}, "ct1-a");
+    const { telemetry } = toCanonicalContainer(mixedMap, {}, {}, "ct1-a", NaN);
 
     for (const id of ["container:ct1-a", ROOT_MODULE_KEY]) {
       expect(telemetry.rollupsByEntity.get(id as never)).toMatchObject({
@@ -153,7 +156,7 @@ describe("CT1 hashboards without a location", () => {
   });
 
   test("retains unlocated board errors under the container", () => {
-    const errors = toCanonicalErrors(mixedMap, "ct1-a");
+    const { reports: errors } = toErrorObservations(mixedMap, "ct1-a");
 
     expect(errors).toHaveLength(2);
     expect(errors).toEqual([
@@ -178,8 +181,34 @@ describe("CT1 hashboards without a location", () => {
     ]);
   });
 
+  test("keeps an unlocated PSU report with its board without creating a module PSU", () => {
+    const cause = V2HashboardErrorCause.HASHBOARD_ERROR_CAUSE_BOARD_POWER_SUPPLY;
+    const hashboard: V2Hashboard = {
+      ...unlocatedBoards[0],
+      health: {
+        timestamp: boardTimestamp,
+        errors: [{ cause }],
+        psuThermal: { thermalStateValid: true, overTemperatureFault: true },
+      },
+    };
+    const wire = { containerMap: { tanks: [{ id: 0, modules: [{ id: 0, slots: [{ hashboard }] }] }] } };
+    const { hardware, telemetry } = toCanonicalContainer(wire, {}, {}, "ct1-a", boardNow);
+    const { reports, thermal } = toErrorObservations(wire, "ct1-a");
+
+    expect(hardware.psus.size).toBe(0);
+    expect(telemetry.psus.size).toBe(0);
+    expect(thermal).toEqual([]);
+    const id = asHashboardId("mac:02:00:00:00:00:01");
+    expect(telemetry.hashboards.get(id)?.faultSeverity).toBe("critical");
+    expect(reports.find((error) => error.code === cause)).toMatchObject({
+      owner: { kind: "container", id: "container:ct1-a" },
+      component: { kind: "hashboard", id },
+      severity: "critical",
+    });
+  });
+
   test("preserves real modules and excludes unlocated boards from their totals", () => {
-    const { hardware, telemetry } = toCanonicalContainer(mixedMap, {}, {}, "ct1-a");
+    const { hardware, telemetry } = toCanonicalContainer(mixedMap, {}, {}, "ct1-a", boardNow);
     if (hardware.topology?.kind !== "container") throw new Error("expected container topology");
 
     expect(hardware.topology.modules.get("container:ct1-a:module:T1-M02" as never)).toMatchObject({
@@ -232,7 +261,7 @@ describe("MDK v2 CT1 normalization", () => {
     useMinerStore.getState().resetDeviceData();
     // A later missing reading must clear the previous complete total.
     for (const snapshot of [map, wire]) {
-      const { telemetry } = toCanonicalContainer(snapshot, { hashrate: 900 }, {}, "ct1");
+      const { telemetry } = toCanonicalContainer(snapshot, { hashrate: 900 }, {}, "ct1", NaN);
       useMinerStore.getState().telemetry.mergeTelemetry(telemetry);
     }
     expect(useMinerStore.getState().telemetry.rollupsByEntity.get(ROOT_MODULE_KEY)?.hashrate?.latest).toEqual({
@@ -266,6 +295,7 @@ describe("MDK v2 CT1 normalization", () => {
           {},
           {},
           "ct1-a",
+          NaN,
         );
         expect([...result.telemetry.hashboards.values()][0]).toMatchObject({
           health: expectedHealth,
@@ -308,6 +338,7 @@ describe("MDK v2 CT1 normalization", () => {
       {},
       {},
       "ct1-a",
+      NaN,
     );
     expect([...result.telemetry.hashboards.values()][0].health).toBe(expectedHealth);
   });
@@ -341,6 +372,7 @@ describe("MDK v2 CT1 normalization", () => {
       {},
       {},
       "ct1-a",
+      NaN,
     );
     expect([...result.telemetry.hashboards.values()].map((board) => board.reportedIssueCount)).toEqual([
       1,
@@ -366,13 +398,13 @@ describe("MDK v2 CT1 normalization", () => {
       const board = slots[0].hashboard!;
       board.health!.temperatures = [78];
       const health = board.health as NonNullable<V2Hashboard["health"]>;
-      health.timestamp = new Date(Date.now() - (reason === "expired" ? 120_000 : 0)).toISOString();
+      health.timestamp = new Date(boardNow - (reason === "expired" ? 120_000 : 0)).toISOString();
       if (reason === "missing") delete health.timestamp;
       if (reason === "invalid") health.timestamp = "invalid";
-      if (reason === "future") health.timestamp = new Date(Date.now() + 60_000).toISOString();
+      if (reason === "future") health.timestamp = new Date(boardNow + 60_000).toISOString();
       if (reason === "disconnected") board.miningState = V2MiningState.MINING_STATE_DISCONNECTED;
       const check = (expected: number | null) => {
-        const { telemetry } = toCanonicalContainer(wire, { averageHashboardTemperatureC: 78 }, {}, "ct1");
+        const { telemetry } = toCanonicalContainer(wire, { averageHashboardTemperatureC: 78 }, {}, "ct1", boardNow);
         for (const rollup of telemetry.rollupsByEntity.values()) {
           if (rollup.boardCount === 0) continue;
           expect(rollup.temperature?.latest?.value).toBe(expected);
@@ -386,7 +418,7 @@ describe("MDK v2 CT1 normalization", () => {
           ...board,
           macAddress: "current",
           miningState: V2MiningState.MINING_STATE_IDLE,
-          health: { ...board.health, timestamp: new Date().toISOString(), temperatures: [40] },
+          health: { ...board.health, timestamp: boardTimestamp, temperatures: [40] },
         } as typeof board,
         powerFeedId: "P1",
       });
@@ -413,6 +445,7 @@ describe("MDK v2 CT1 normalization", () => {
       {},
       {},
       "ct1-a",
+      boardNow,
     );
     if (result.hardware.topology?.kind !== "container") throw new Error("expected container");
     expect([...result.hardware.topology.tanks.values()][0].moduleLayout).toEqual({
@@ -435,7 +468,7 @@ describe("MDK v2 CT1 normalization", () => {
     const board = (id: string, temperature: unknown) => ({
       macAddress: id,
       health: {
-        timestamp: new Date().toISOString(),
+        timestamp: boardTimestamp,
         temperatures: [20, 30],
         averageAsicTemperatureC: temperature as number | undefined,
       },
@@ -458,6 +491,7 @@ describe("MDK v2 CT1 normalization", () => {
       {},
       {},
       "ct1-a",
+      boardNow,
     );
     expect(telemetry.rollupsByEntity.get("container:ct1-a:tank:1" as never)).toMatchObject({
       temperature: { latest: { value: 25, units: "°C" } },
@@ -469,7 +503,7 @@ describe("MDK v2 CT1 normalization", () => {
   });
 
   test("missing board measurements clear old rollups rather than becoming zero or retaining stale values", () => {
-    const populated = toCanonicalContainer(map, {}, {}, "ct1-a");
+    const populated = toCanonicalContainer(map, {}, {}, "ct1-a", boardNow);
     const empty = toCanonicalContainer(
       {
         containerMap: {
@@ -479,6 +513,7 @@ describe("MDK v2 CT1 normalization", () => {
       {},
       {},
       "ct1-a",
+      NaN,
     );
     useMinerStore.getState().resetDeviceData();
     useMinerStore.getState().telemetry.mergeTelemetry(populated.telemetry);
@@ -514,6 +549,7 @@ describe("MDK v2 CT1 normalization", () => {
       {},
       {},
       "ct1-a",
+      NaN,
     );
     expect([...result.telemetry.hashboards.values()][0]).toMatchObject({
       health: expectedHealth,
@@ -576,6 +612,7 @@ describe("MDK v2 CT1 normalization", () => {
       {},
       {},
       "ct1-a",
+      NaN,
     );
 
     expect(result.telemetry.rollupsByEntity.get("container:ct1-a:tank:1" as never)?.health).toBe("fault");
@@ -609,6 +646,7 @@ describe("MDK v2 CT1 normalization", () => {
       {},
       {},
       "ct1-a",
+      NaN,
     );
 
     expect(result.telemetry.rollupsByEntity.get("container:ct1-a:tank:1" as never)).toMatchObject({
@@ -703,6 +741,7 @@ describe("MDK v2 CT1 normalization", () => {
         powerFeeds: [{ powerFeedId: "P1", active: true, powerW: 21, voltageV: 415, currentA: 50 }],
       },
       "ct1-a",
+      boardNow,
     );
 
     expect(result.hardware.topology).toMatchObject({
@@ -797,6 +836,7 @@ describe("MDK v2 CT1 normalization", () => {
           },
         },
         "ct1-a",
+        NaN,
       );
       const plant = telemetry.plant.get("container:ct1-a:plant" as never)!;
       for (const metric of [
@@ -937,6 +977,7 @@ describe("MDK v2 CT1 normalization", () => {
       {},
       {},
       "ct1-a",
+      NaN,
     );
 
     if (result.hardware.topology?.kind !== "container") throw new Error("expected container topology");
@@ -971,7 +1012,7 @@ describe("MDK v2 CT1 normalization", () => {
   });
 
   test("preserves MAC identity and module ownership when ASIC detail enriches shared hardware", () => {
-    const normalized = toCanonicalContainer(map, {}, {}, "ct1-a");
+    const normalized = toCanonicalContainer(map, {}, {}, "ct1-a", NaN);
     const store = useMinerStore.getState();
     store.resetDeviceData();
     store.hardware.replaceHardware(normalized.hardware);
@@ -1012,6 +1053,7 @@ describe("plant component faults", () => {
         ],
       },
       "ct1-a",
+      NaN,
     );
     const health = (name: string) =>
       [...hardware.plant.entries()]
@@ -1025,7 +1067,7 @@ describe("plant component faults", () => {
 
 describe("cooling fan power telemetry", () => {
   const fans = (health: Parameters<typeof toCanonicalContainer>[2]) => [
-    ...toCanonicalContainer({ containerMap: { tanks: [] } }, {}, health, "ct1-a").telemetry.fans.values(),
+    ...toCanonicalContainer({ containerMap: { tanks: [] } }, {}, health, "ct1-a", NaN).telemetry.fans.values(),
   ];
 
   test("maps measured fan power with the snapshot observation time", () => {
@@ -1062,6 +1104,7 @@ describe("cooling fan power telemetry", () => {
         {},
         { coolingFans: [{ componentId: "dry-cooler-1", powerW }] },
         "ct1-a",
+        NaN,
       ).telemetry;
 
     store.telemetry.mergeTelemetry(snapshot(400));
@@ -1074,7 +1117,7 @@ describe("cooling fan power telemetry", () => {
 
 describe("plant alarm telemetry", () => {
   const plantTelemetry = (health: Parameters<typeof toCanonicalContainer>[2]) =>
-    [...toCanonicalContainer({ containerMap: { tanks: [] } }, {}, health, "ct1-a").telemetry.plant.values()][0];
+    [...toCanonicalContainer({ containerMap: { tanks: [] } }, {}, health, "ct1-a", NaN).telemetry.plant.values()][0];
 
   test("carries the alarm list, flags, mute narrowing and the controller observation time", () => {
     const plant = plantTelemetry({
@@ -1155,6 +1198,7 @@ test("preserves disconnection separately from faults and excludes PSU reports fr
     {},
     {},
     "ct1",
+    NaN,
   );
   expect([...telemetry.hashboards.values()]).toEqual([
     expect.objectContaining({ disconnected: true, faultSeverity: "critical" }),
@@ -1187,6 +1231,7 @@ test("keeps an explicit unspecified operating state unknown rather than a warnin
     {},
     {},
     "ct1",
+    NaN,
   );
   expect([...telemetry.hashboards.values()][0]).toMatchObject({
     health: "unknown",

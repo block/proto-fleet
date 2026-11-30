@@ -88,6 +88,7 @@ describe("container Home integration", () => {
     useMinerStore.getState().ui.setDuration("12h");
     useMinerStore.getState().ui.setFlowUnit("L/min");
     useMinerStore.getState().ui.setTemperatureUnit("C");
+    const now = Date.now();
     const fixture = toCanonicalContainer(
       {
         containerMap: {
@@ -102,7 +103,7 @@ describe("container Home integration", () => {
                       hashboard: {
                         serial: "HB-1",
                         health: {
-                          timestamp: new Date().toISOString(),
+                          timestamp: new Date(now).toISOString(),
                           hashrate: 100,
                           temperatures: [60, 70],
                           averageAsicTemperatureC: 75,
@@ -136,6 +137,7 @@ describe("container Home integration", () => {
         powerDistributions: [{ componentId: "pdu-west", activePowerW: 1500 }],
       },
       "ct1",
+      now,
     );
     useMinerStore.getState().hardware.replaceHardware(fixture.hardware);
     useMinerStore.getState().telemetry.mergeTelemetry(fixture.telemetry);
@@ -239,6 +241,7 @@ describe("container Home integration", () => {
         {},
         { plant: { coolantPumpSpeedHz: 0 }, coolingFans: [{ componentId: "fan-one" }] },
         "ct1",
+        NaN,
       );
       const store = useMinerStore.getState();
       store.resetDeviceData();
@@ -703,6 +706,7 @@ describe("container Home integration", () => {
 
   it("refreshes live module summaries with one bulk map call per poll and no board histories", async () => {
     vi.useFakeTimers();
+    const now = Date.now();
     const map = {
       containerMap: {
         tanks: [
@@ -716,7 +720,7 @@ describe("container Home integration", () => {
                     hashboard: {
                       serial: "HB-1",
                       health: {
-                        timestamp: new Date().toISOString(),
+                        timestamp: new Date(now).toISOString(),
                         temperatures: [20],
                         psuElectrical: { inputPower: 4000 },
                       },
@@ -729,11 +733,13 @@ describe("container Home integration", () => {
         ],
       },
     };
-    const fixture = toCanonicalContainer(map, {}, {}, "ct1");
+    const fixture = toCanonicalContainer(map, {}, {}, "ct1", now);
     useMinerStore.getState().hardware.replaceHardware(fixture.hardware);
     const client = {
       hashboardServiceGetContainerMap: vi.fn().mockResolvedValue({ data: map }),
-      miningServiceGetMiningStatus: vi.fn().mockResolvedValue({ data: {} }),
+      miningServiceGetMiningStatus: vi.fn(async () => ({
+        data: { currentMeasurements: { evaluatedAt: new Date().toISOString() } },
+      })),
       telemetryServiceGetContainerHealth: vi.fn().mockResolvedValue({ data: {} }),
       telemetryServiceQueryTimeSeries: vi.fn(),
     };
@@ -770,7 +776,7 @@ describe("container Home integration", () => {
         tanks: [{ id: 1, modules: [{ id: 1, slots: boards.map((hashboard) => ({ hashboard })) }] }],
       },
     };
-    const fixture = toCanonicalContainer(map, {}, {}, "ct1");
+    const fixture = toCanonicalContainer(map, {}, {}, "ct1", NaN);
     useMinerStore.getState().hardware.replaceHardware(fixture.hardware);
     const client = {
       hashboardServiceGetContainerMap: vi.fn().mockResolvedValue({ data: map }),
@@ -916,6 +922,7 @@ describe("container Home integration", () => {
       {},
       {},
       "ct1",
+      NaN,
     );
     useMinerStore.getState().hardware.replaceHardware(fixture.hardware);
     mocks.adapter.getCurrentTelemetry.mockResolvedValue(fixture.telemetry);
@@ -1104,6 +1111,7 @@ describe("container Home integration", () => {
       { hashrate: 100, power: 1500 },
       { plant: { totalPowerW: 1500 } },
       "ct1",
+      NaN,
     );
     useMinerStore.getState().resetDeviceData();
     useMinerStore.getState().hardware.replaceHardware(fixture.hardware);

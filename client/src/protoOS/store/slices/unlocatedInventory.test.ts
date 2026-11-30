@@ -30,6 +30,7 @@ const snapshot = (located: boolean) =>
     {},
     {},
     "ct1",
+    NaN,
   );
 
 beforeEach(() => useMinerStore.getState().resetDeviceData());

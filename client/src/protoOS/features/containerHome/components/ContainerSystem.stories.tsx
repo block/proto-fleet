@@ -88,7 +88,7 @@ function SystemPreview({
     };
     return {
       adapter: new MdkV2Adapter(client as unknown as MdkV2Client, { deviceId: "ct1-story" }),
-      fixture: toCanonicalContainer(map, {}, health(), "ct1-story"),
+      fixture: toCanonicalContainer(map, {}, health(), "ct1-story", NaN),
     };
   }, [unsupported, breaker]);
   useEffect(() => {
