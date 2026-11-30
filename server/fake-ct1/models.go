@@ -130,14 +130,17 @@ type ContainerState struct {
 	psuFirmware *simulatedPSUFirmware
 	mu          sync.RWMutex
 	// requests serializes API calls from every transport; see serve.
-	requests     sync.Mutex
-	metrics      operationMetrics
-	now          func() time.Time
-	sampleTime   time.Time
-	observedAt   time.Time
-	history      *simulationHistory
-	miningGroups *simulatedMiningGroups
-	pools        map[int64]simulatedPool
+	requests   sync.Mutex
+	metrics    operationMetrics
+	now        func() time.Time
+	sampleTime time.Time
+	observedAt time.Time
+	// Cumulative meter counters. See accumulateEnergy.
+	facilityEnergyKWh float64
+	pduEnergyKWh      map[string]float64
+	history           *simulationHistory
+	miningGroups      *simulatedMiningGroups
+	pools             map[int64]simulatedPool
 	// ha is non-nil when this controller is one member of a CT1_HA_PAIR.
 	ha                  *haInstance
 	nextPoolID          int64

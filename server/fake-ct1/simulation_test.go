@@ -313,3 +313,44 @@ func TestFiveDayBackfillAndRetention(t *testing.T) {
 		t.Fatal("invented expired samples")
 	}
 }
+
+func TestMeterEnergyCountersAccumulatePowerOverTime(t *testing.T) {
+	start := time.Date(2026, 9, 18, 0, 0, 0, 0, time.UTC)
+	s := newContainerState(testConfig(), start)
+	s.advance(start)
+	first := s.containerTelemetry()
+	if first.Plant.ActiveEnergyKWh != 0 {
+		t.Fatalf("facility counter starts at %g", first.Plant.ActiveEnergyKWh)
+	}
+	if first.Plant.FacilityPowerW <= 0 || len(first.PowerDistributions) == 0 {
+		t.Fatalf("no load to meter: %+v", first.Plant)
+	}
+
+	// An advance to the same sample must not add energy.
+	s.advance(start.Add(time.Second))
+	if got := s.containerTelemetry().Plant.ActiveEnergyKWh; got != 0 {
+		t.Fatalf("counter moved without elapsed sample time: %g", got)
+	}
+
+	s.advance(start.Add(time.Hour))
+	hour := s.containerTelemetry()
+	closeTo(t, "facility energy", hour.Plant.ActiveEnergyKWh, first.Plant.FacilityPowerW/1000, 1e-9)
+	for i, pdu := range hour.PowerDistributions {
+		closeTo(t, pdu.ComponentID+" energy", pdu.ActiveEnergyKWh, first.PowerDistributions[i].ActivePowerW/1000, 1e-9)
+	}
+
+	previous := hour
+	for _, elapsed := range []time.Duration{time.Hour + 5*time.Second, 2 * time.Hour, 26 * time.Hour} {
+		s.advance(start.Add(elapsed))
+		next := s.containerTelemetry()
+		if next.Plant.ActiveEnergyKWh <= previous.Plant.ActiveEnergyKWh {
+			t.Fatalf("facility counter did not increase at %s", elapsed)
+		}
+		for i, pdu := range next.PowerDistributions {
+			if pdu.ActiveEnergyKWh < previous.PowerDistributions[i].ActiveEnergyKWh {
+				t.Fatalf("%s counter went down at %s", pdu.ComponentID, elapsed)
+			}
+		}
+		previous = next
+	}
+}

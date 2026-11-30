@@ -147,6 +147,20 @@ type ContainerPlant struct {
 	AlarmActive                *bool     `json:"alarm_active,omitempty"`
 	CriticalAlarmActive        *bool     `json:"critical_alarm_active,omitempty"`
 	BuzzerActive               *bool     `json:"buzzer_active,omitempty"`
+	// ActiveEnergyKWh is the facility meter's cumulative counter, not energy
+	// used in an interval. It can go down when the meter resets or is replaced.
+	ActiveEnergyKWh *float64 `json:"active_energy_kwh,omitempty"`
+	// PowerDistributions share ObservedAt with the plant aggregate.
+	PowerDistributions []ContainerPowerDistribution `json:"power_distributions,omitempty"`
+}
+
+// ContainerPowerDistribution is one distribution unit's reading as the
+// controller reported it. ActiveEnergyKWh is a cumulative counter with the
+// semantics of ContainerPlant.ActiveEnergyKWh. Absent values are unavailable.
+type ContainerPowerDistribution struct {
+	ComponentID     string   `json:"component_id"`
+	ActivePowerW    *float64 `json:"active_power_w,omitempty"`
+	ActiveEnergyKWh *float64 `json:"active_energy_kwh,omitempty"`
 }
 
 // ContainerFan retains the controller's component identity and source timestamp.

@@ -30,7 +30,7 @@ func TestContainerSnapshotSurvivesTelemetryTransport(t *testing.T) {
 		{Occupancy: "unknown", IdentityClaims: []HashboardIdentityClaim{{MACAddress: "rejected"}}, UnavailableReason: HashboardIdentityConflict},
 	}
 	snapshot.Tanks[0].Modules[0].Hashboards[2].IdentityClaims = []HashboardIdentityClaim{{MACAddress: "rejected-mac", Serial: "rejected-serial"}}
-	snapshot.Plant = &ContainerPlant{ObservedAt: now, PUE: &pue, AlarmActive: new(true), CriticalAlarmActive: new(false), BuzzerActive: new(true), DryCoolerInletTemperatureC: &zero}
+	snapshot.Plant = &ContainerPlant{ObservedAt: now, PUE: &pue, AlarmActive: new(true), CriticalAlarmActive: new(false), BuzzerActive: new(true), DryCoolerInletTemperatureC: &zero, ActiveEnergyKWh: new(1234567.5), PowerDistributions: []ContainerPowerDistribution{{ComponentID: "pdu-1", ActivePowerW: &hashrate, ActiveEnergyKWh: &zero}, {ComponentID: "pdu-2"}}}
 	snapshot.Fans = []ContainerFan{{ComponentID: "fan-1", ObservedAt: now.Add(-time.Minute), SpeedPercent: &zero, AlarmActive: new(false)}, {ComponentID: "fan-2", ObservedAt: now}}
 	snapshot.Controls = &ContainerControls{ObservedAt: now, Supported: new(true), Controls: []ContainerControl{{Name: "dry_cooler", Enabled: new(false)}, {Name: "coolant_pump"}}, Setpoints: []ContainerSetpoint{{Name: "coolant_pump_speed_hz", Value: &zero, Unit: "Hz"}}, MainCircuitBreakerSupported: new(true)}
 	wire := deviceMetricsToProto(DeviceMetrics{DeviceID: "controller", Timestamp: now, Container: snapshot})
