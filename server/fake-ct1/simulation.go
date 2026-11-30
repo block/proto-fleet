@@ -30,9 +30,11 @@ func (s *ContainerState) advance(now time.Time) {
 }
 
 // Meter counters are the one reading that depends on elapsed time, as on real
-// meters: each advance adds the power at the previous sample for the time since
-// then. Advancing happens before a mutation, so a control change applies only
-// to later energy. The counters start at zero and never go down.
+// meters: each move of the sample clock adds the power at the previous sample
+// for the time since then. Every caller that moves s.sampleTime forward must
+// call this first, or that interval is not metered. Advancing happens before a
+// mutation, so a control change applies only to later energy. The counters
+// start at zero and never go down.
 func (s *ContainerState) accumulateEnergy(next time.Time) {
 	if !next.After(s.sampleTime) {
 		return

@@ -354,3 +354,39 @@ func TestMeterEnergyCountersAccumulatePowerOverTime(t *testing.T) {
 		previous = next
 	}
 }
+
+// Requests record history before they advance, and history also moves the
+// sample clock. Energy must include the time that history steps over.
+func TestMeterEnergyCountersIncludeTimeRecordedAsHistory(t *testing.T) {
+	srv, s := newTestServer(t)
+	at := func(minutes int) containerTelemetryResponse {
+		s.mu.Lock()
+		s.now = func() time.Time { return s.StartTime.Add(time.Duration(minutes) * time.Minute) }
+		s.mu.Unlock()
+		var result containerTelemetryResponse
+		getJSON(t, srv, "/api/v2/telemetry/container", &result)
+		return result
+	}
+	start := at(0)
+	if start.Plant.ActiveEnergyKWh != 0 || start.Plant.FacilityPowerW <= 0 {
+		t.Fatalf("start: %+v", start.Plant)
+	}
+
+	// Minute boundaries are the worst case: history steps over all of the time.
+	mining := at(60)
+	closeTo(t, "facility energy after one hour", mining.Plant.ActiveEnergyKWh, start.Plant.FacilityPowerW/1000, start.Plant.FacilityPowerW/1000*.05)
+	for i, pdu := range mining.PowerDistributions {
+		want := start.PowerDistributions[i].ActivePowerW / 1000
+		closeTo(t, pdu.ComponentID+" energy after one hour", pdu.ActiveEnergyKWh, want, want*.05)
+	}
+
+	postJSON(t, srv, "/api/v2/mining/stop", struct{}{}, nil)
+	idle := at(60)
+	if idle.Plant.FacilityPowerW >= mining.Plant.FacilityPowerW {
+		t.Fatalf("stop did not lower facility power: %g", idle.Plant.FacilityPowerW)
+	}
+	closeTo(t, "facility energy at the stop", idle.Plant.ActiveEnergyKWh, mining.Plant.ActiveEnergyKWh, 1e-9)
+	later := at(120)
+	want := idle.Plant.FacilityPowerW / 1000
+	closeTo(t, "facility energy for one hour after the stop", later.Plant.ActiveEnergyKWh-idle.Plant.ActiveEnergyKWh, want, want*.05)
+}
