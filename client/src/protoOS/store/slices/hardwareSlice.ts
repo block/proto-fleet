@@ -41,7 +41,7 @@ const unknownCommands = {
 
 export interface HardwareSlice extends HardwareState {
   reset: () => void;
-  replaceHardware: (hardware: HardwareState) => void;
+  replaceHardware: (hardware: HardwareState, requestId?: number) => void;
 
   // Compatibility writers/selectors for existing diagnostic stories and the
   // v1 hashboard-detail endpoint. Stored values remain contract types.
@@ -168,7 +168,7 @@ const upsertHashboard = (state: HardwareSlice, input: HashboardHardwareData) => 
     ...prior,
     id,
     identity: prior?.identity ?? { kind: "serial", value: input.serial },
-    moduleId: prior?.moduleId ?? ROOT_MODULE_ID,
+    moduleId: topology.kind === "container" ? prior?.moduleId : (prior?.moduleId ?? ROOT_MODULE_ID),
     asicIds: (input.asicIds ?? prior?.asicIds ?? []).map(asAsicId),
     location: {
       slot: input.slot ?? prior?.location?.slot,
@@ -228,23 +228,40 @@ const upsertFan = (state: HardwareSlice, item: FanHardwareData) => {
 
 export const containerPlantInventoryKey = (id: ContainerId) => `container-plant:${id}`;
 export const containerModuleInventoryKey = (id: ContainerId) => `container-modules:${id}`;
+export const containerTopologyKey = (id: ContainerId) => `container-inventory:${id}`;
 
 export function replaceHardwareSnapshot(state: MinerStore, hardware: HardwareState, requestId?: number) {
   const previous = state.hardware;
+  const { lastAppliedRequestByEntity: lastApplied, pendingContainerInventory } = state.telemetry;
+  let { topology: sourceTopology, hashboards } = hardware;
+  if (sourceTopology?.kind === "container" && requestId !== undefined) {
+    const { containerId } = sourceTopology;
+    const key = containerTopologyKey(containerId);
+    if (requestId < (lastApplied.get(key) ?? 0)) {
+      // Keep newer topology already installed by a telemetry poll. During the
+      // first hardware refresh, install the newest map for the same container.
+      if (previous.topology?.kind === "container" && previous.topology.containerId === containerId) return;
+      const pending = pendingContainerInventory.get(containerId);
+      if (pending) ({ topology: sourceTopology, hashboards } = pending);
+    } else {
+      lastApplied.set(key, requestId);
+    }
+    pendingContainerInventory.delete(containerId);
+  }
   const asics = new Map(hardware.asics);
   const preservedAsicIds = new Map<HashboardId, AsicId[]>();
   previous.asics.forEach((asic, id) => {
-    if (!hardware.hashboards.has(asic.hashboardId) || asics.has(id)) return;
+    if (!hashboards.has(asic.hashboardId) || asics.has(id)) return;
     asics.set(id, asic);
     const ids = preservedAsicIds.get(asic.hashboardId) ?? [];
     ids.push(id);
     preservedAsicIds.set(asic.hashboardId, ids);
   });
-  const topology = hardware.topology
+  const topology = sourceTopology
     ? ({
-        ...hardware.topology,
+        ...sourceTopology,
         hashboards: new Map(
-          [...hardware.topology.hashboards].map(([id, node]) => [
+          [...sourceTopology.hashboards].map(([id, node]) => [
             id,
             {
               ...node,
@@ -258,9 +275,7 @@ export function replaceHardwareSnapshot(state: MinerStore, hardware: HardwareSta
   let { psus, plant } = hardware;
   if (topology?.kind === "container" && requestId !== undefined) {
     const { containerId } = topology;
-    const lastApplied = state.telemetry.lastAppliedRequestByEntity;
-    // Hardware refreshes set tank, module, and hashboard membership. Keep PSU
-    // and plant inventory from newer telemetry polls when a refresh arrives late.
+    // Keep newer component inventory when a delayed refresh installs topology.
     if (requestId < (lastApplied.get(containerModuleInventoryKey(containerId)) ?? 0)) {
       const reported = state.telemetry.mapInventoryByContainer.get(containerId)?.psus;
       psus = new Map();
@@ -282,7 +297,7 @@ export function replaceHardwareSnapshot(state: MinerStore, hardware: HardwareSta
       topology.container = { ...topology.container, plantComponentIds: [...plant.keys()] };
     }
   }
-  Object.assign(state.hardware, { ...hardware, topology, asics, psus, plant });
+  Object.assign(state.hardware, { ...hardware, topology, hashboards, asics, psus, plant });
 }
 
 export const createHardwareSlice: StateCreator<MinerStore, [["zustand/immer", never]], [], HardwareSlice> = (
@@ -311,7 +326,7 @@ export const createHardwareSlice: StateCreator<MinerStore, [["zustand/immer", ne
         plant: new Map(),
       });
     }),
-  replaceHardware: (hardware) => set((state) => replaceHardwareSnapshot(state, hardware)),
+  replaceHardware: (hardware, requestId) => set((state) => replaceHardwareSnapshot(state, hardware, requestId)),
   setMiner: () => undefined,
   getMiner: () => {
     const state = get().hardware;

@@ -360,7 +360,7 @@ describe("module PSU telemetry", () => {
     },
   );
 
-  test("publishes a pending PSU only after its reported module joins the topology", () => {
+  test("moves a PSU to its reported module during polling and keeps it there after a delayed hardware refresh", () => {
     const reportedModuleId = "0011223344556677";
     const snapshot = (moduleId: string | undefined, model: string, inputPower: number) =>
       normalizeModules([
@@ -389,7 +389,8 @@ describe("module PSU telemetry", () => {
         const acceptPoll = beginStoreWrite("telemetry:current:hashboard,miner");
         expect(acceptPoll()).toBe(true);
         store().telemetry.mergeTelemetry(result.telemetry, acceptPoll.requestId);
-        expect(psuInventory()).toMatchObject([{ id: originalPsuId, serialNumber: "PSU-A" }]);
+        expect(psuInventory()).toMatchObject([{ id: reportedPsuId, serialNumber: "PSU-A" }]);
+        expect(store().hardware.psus.has(originalPsuId)).toBe(false);
         expect(store().telemetry.psus.get(reportedPsuId)?.inputPower?.latest?.value).toBe(power);
       }
 
@@ -432,7 +433,8 @@ describe("module PSU telemetry", () => {
       store().telemetry.mergeTelemetry(ready.telemetry, 1, ready.hardware);
       const inventory = containerInventory(store().hardware).find(({ name }) => name === "PSUs");
       expect(inventory?.items ?? []).toMatchObject(removed ? [] : [{ id, serialNumber: "PSU-A" }]);
-      expect([...store().hardware.topology!.modules.values()][0].psuIds).toEqual(removed ? [] : [id]);
+      expect([...store().hardware.topology!.modules.keys()]).toEqual(removed ? [] : [reportedModule]);
+      if (!removed) expect(store().hardware.topology!.modules.get(reportedModule)?.psuIds).toEqual([id]);
       expect(store().telemetry.psus.get(id)?.inputPower?.latest?.value).toBeNull();
       expect(moduleReadings()?.power?.latest?.value).toBeNull();
       expect(moduleReadings()?.temperature?.latest?.value).toBeNull();
@@ -459,15 +461,15 @@ describe("module PSU telemetry", () => {
       store().telemetry.mergeTelemetry(latest.telemetry, 3);
       store().telemetry.mergeTelemetry(delayed.telemetry, 2, delayed.hardware);
       expect(serials()).toEqual(["PSU-A"]);
-      const [first, second] = store().hardware.topology!.modules.values();
-      expect(first.psuIds).toEqual([firstPsuId]);
-      expect(second.psuIds).toEqual([]);
+      const modules = store().hardware.topology!.modules;
+      expect([...modules.keys()]).toEqual([...latest.hardware.topology!.modules.keys()]);
+      expect([...modules.values()][0].psuIds).toEqual([firstPsuId]);
     } finally {
       store().resetDeviceData();
     }
   });
 
-  test("a delayed map cannot restore a removed tank's readings", () => {
+  test("a delayed hardware bootstrap cannot restore a removed tank or its readings", () => {
     const ready = normalizeModules([[{ health: { temperatures: [42], psuElectrical: { inputPower: 5000 } } }]]);
     const empty = toCanonicalContainer({ containerMap: { tanks: [] } }, {}, {}, "ct1", NaN);
     const [module] = ready.hardware.topology!.modules.values();
@@ -481,6 +483,10 @@ describe("module PSU telemetry", () => {
       expect(tank()?.power?.latest?.value).toBe(5000);
       store().telemetry.mergeTelemetry(empty.telemetry, 3);
       store().telemetry.mergeTelemetry(ready.telemetry, 1, ready.hardware);
+      const topology = store().hardware.topology;
+      if (topology?.kind !== "container") throw new Error("Expected installed container topology");
+      expect(topology.tanks.size).toBe(0);
+      expect(topology.modules.size).toBe(0);
       expect(tank()?.temperature?.latest?.value).toBeNull();
       expect(tank()?.power?.latest?.value).toBeNull();
       expect(tank()?.miningStatus).toBe("unknown");

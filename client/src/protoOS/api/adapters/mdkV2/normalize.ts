@@ -75,7 +75,7 @@ import type { HashboardHardwareData } from "@/protoOS/store/types";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
 import { efficiencyValue } from "@/protoOS/store/utils/efficiency";
 import { psuRollupPower } from "@/protoOS/store/utils/psuFreshness";
-import { boardTemperatures } from "@/protoOS/store/utils/readingFreshness";
+import { boardTemperatures, sourceObservationTime } from "@/protoOS/store/utils/readingFreshness";
 import { sensorReading } from "@/protoOS/store/utils/sensorReading";
 import { containerAsicPlacement } from "@/shared/utils/containerAsicLayout";
 
@@ -167,7 +167,7 @@ const hasBoardOperatingFault = (board: V2Hashboard): boolean =>
 
 const healthState = (board: V2Hashboard): HealthState => {
   if (board.isolated) return "offline";
-  // Overall health includes PSU reports; board severity below excludes them.
+  // Overall health includes PSU reports owned by a module.
   if (hasBoardOperatingFault(board) || board.health?.errors?.length) return "fault";
   if (board.health?.warnings?.length) return "degraded";
   if (!board.miningState || board.miningState === V2MiningState.MINING_STATE_UNSPECIFIED) return "unknown";
@@ -317,7 +317,7 @@ type BoardEntry = {
   module: number;
   slot?: number;
   tankId: TankId;
-  moduleId: ModuleId;
+  moduleId?: ModuleId;
   hashboardId: HashboardId;
   powerFeedId?: string;
 };
@@ -335,7 +335,8 @@ const flattenBoards = (wire: V2GetContainerMapResponse, containerId: string): Bo
     for (const module of tank.modules ?? []) {
       const moduleNumber = module.id;
       if (moduleNumber === undefined) continue;
-      const normalizedModuleId = canonicalModuleId(containerId, tankNumber, module);
+      const located = tankNumber > 0 && moduleNumber > 0;
+      const normalizedModuleId = located ? canonicalModuleId(containerId, tankNumber, module) : undefined;
       for (const slot of module.slots ?? []) {
         const board = slot.hashboard;
         if (!board || (!board.macAddress && !board.serial)) continue;
@@ -343,7 +344,7 @@ const flattenBoards = (wire: V2GetContainerMapResponse, containerId: string): Bo
           board,
           tank: tankNumber,
           module: moduleNumber,
-          slot: numeric(board.location?.hashboardPosition),
+          slot: located ? numeric(board.location?.hashboardPosition) : undefined,
           tankId: tankId(containerId, tankNumber),
           moduleId: normalizedModuleId,
           hashboardId: hashboardId(board),
@@ -426,13 +427,15 @@ const toHashboardTelemetry = (entry: BoardEntry): HashboardTelemetry => ({
   isolated: entry.board.isolated ?? false,
   disconnected: entry.board.miningState === V2MiningState.MINING_STATE_DISCONNECTED,
   faultSeverity:
-    entry.board.health?.errors?.some((error) => !isPsuFaultCause(error.cause)) || hasBoardOperatingFault(entry.board)
+    entry.board.health?.errors?.some((error) => !entry.moduleId || !isPsuFaultCause(error.cause)) ||
+    hasBoardOperatingFault(entry.board)
       ? "critical"
-      : entry.board.health?.warnings?.some((warning) => !isPsuFaultCause(warning.cause))
+      : entry.board.health?.warnings?.some((warning) => !entry.moduleId || !isPsuFaultCause(warning.cause))
         ? "warning"
         : null,
   hashboardId: entry.hashboardId,
   health: healthState(entry.board),
+  healthObservedAt: sourceObservationTime(entry.board.health?.timestamp)?.observedAt,
   miningStatus: boardMiningStatus(entry.board),
   reportedIssueCount: entry.board.health
     ? (entry.board.health.errors?.length ?? 0) + (entry.board.health.warnings?.length ?? 0)
@@ -665,11 +668,11 @@ export const toCanonicalContainer = (
   const tanks = new Map<TankId, TankNode>();
 
   for (const wireTank of mapWire?.containerMap?.tanks ?? []) {
-    if (wireTank.id === undefined) continue;
+    if (wireTank.id === undefined || wireTank.id <= 0) continue;
     const id = tankId(containerId, wireTank.id);
     const tankModuleIds: ModuleId[] = [];
     for (const wireModule of wireTank.modules ?? []) {
-      if (wireModule.id === undefined) continue;
+      if (wireModule.id === undefined || wireModule.id <= 0) continue;
       const normalizedModuleId = canonicalModuleId(containerId, wireTank.id, wireModule);
       tankModuleIds.push(normalizedModuleId);
       modules.set(normalizedModuleId, {
@@ -702,7 +705,9 @@ export const toCanonicalContainer = (
   }
 
   for (const entry of boards) {
-    const owner = { kind: "module" as const, id: entry.moduleId };
+    const owner = entry.moduleId
+      ? { kind: "module" as const, id: entry.moduleId }
+      : { kind: "container" as const, id: containerId };
     const identity = entry.board.macAddress
       ? ({ kind: "mac", value: entry.board.macAddress } as const)
       : ({ kind: "serial", value: entry.board.serial! } as const);
@@ -725,7 +730,7 @@ export const toCanonicalContainer = (
       location: { slot: entry.slot },
       powerFeedId: entry.powerFeedId,
     });
-    modules.get(entry.moduleId)?.hashboardIds.push(entry.hashboardId);
+    if (entry.moduleId) modules.get(entry.moduleId)?.hashboardIds.push(entry.hashboardId);
   }
 
   const plant = plantComponents(containerId, telemetryWire);
@@ -759,6 +764,7 @@ export const toCanonicalContainer = (
 
   const telemetry: TelemetrySnapshot = createEmptyTelemetryState();
   for (const [id, moduleBoards] of boardsByModule) {
+    if (!id) continue;
     const psu = normalizeModulePsu(
       id,
       moduleBoards.map((entry) => entry.board),
@@ -771,6 +777,8 @@ export const toCanonicalContainer = (
   }
   if (mapWire !== undefined) {
     telemetry.containerModules = { containerId, moduleIds: [...modules.keys()], psus: hardware.psus };
+    if (hardware.topology?.kind === "container")
+      telemetry.containerInventory = { topology: hardware.topology, hashboards };
   }
   // Keep full snapshot membership even when the store has no topology yet.
   const modulePsuInputIds = (moduleIds: ModuleId[]) => {
@@ -850,7 +858,10 @@ export const toErrorObservations = (
   const boards = flattenBoards(wire, containerId);
   const errors: MinerError[] = [];
   for (const entry of boards) {
-    const owner = { kind: "module" as const, id: entry.moduleId };
+    const { moduleId } = entry;
+    const owner = moduleId
+      ? { kind: "module" as const, id: moduleId }
+      : { kind: "container" as const, id: containerId };
     const component = { kind: "hashboard" as const, id: entry.hashboardId, owner };
     for (const [severity, issues] of [
       ["critical", entry.board.health?.errors],
@@ -858,7 +869,7 @@ export const toErrorObservations = (
     ] as const) {
       for (const [index, issue] of (issues ?? []).entries()) {
         const code = issue.cause ?? "HASHBOARD_ERROR_CAUSE_UNKNOWN_ERROR";
-        const psuFault = isPsuFaultCause(code);
+        const psuFault = moduleId !== undefined && isPsuFaultCause(code);
         const cause = code
           .replace(/^HASHBOARD_ERROR_CAUSE_/, "")
           .replaceAll("_", " ")
@@ -881,7 +892,7 @@ export const toErrorObservations = (
           code,
           message: details.join(" · "),
           owner,
-          component: psuFault ? modulePsuRef(entry.moduleId) : component,
+          component: psuFault ? modulePsuRef(moduleId) : component,
           source: psuFault ? { kind: "psu", slot: 1 } : { kind: "hashboard", slot: entry.slot },
           severity,
           ...(psuFault
@@ -906,6 +917,7 @@ export const toErrorObservations = (
   }
   const thermal: MinerErrorObservations["thermal"] = [];
   for (const [moduleId, entries] of groupBoards(boards, (entry) => entry.moduleId)) {
+    if (!moduleId) continue;
     const samples = entries.flatMap(({ board }) => psuThermalState(board));
     if (samples.some((sample) => sample.health === "fault" || sample.health === "degraded")) {
       const component = modulePsuRef(moduleId);
@@ -954,7 +966,7 @@ export const toCanonicalHashboards = (wire: V2GetContainerMapResponse): Hashboar
   flattenBoards(wire, "container:ct1").map(({ board, slot, module, hashboardId: id }) => ({
     serial: board.macAddress ?? board.serial ?? id,
     slot,
-    bay: module,
+    bay: module > 0 ? module : undefined,
     board: board.hwRevision,
     chipId: board.chipId,
     miningAsicCount: numeric(board.observedAsicCount ?? board.expectedAsicCount),

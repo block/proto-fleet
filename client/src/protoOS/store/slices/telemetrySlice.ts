@@ -24,7 +24,12 @@ import { createEmptyTelemetryState } from "../utils/createEmptyTelemetryState";
 import { getFanId, getHashboardId, getPsuId } from "../utils/entityIds";
 import { projectPsuReadings, psuRollupPower } from "../utils/psuFreshness";
 import { boardTemperatures } from "../utils/readingFreshness";
-import { containerModuleInventoryKey, containerPlantInventoryKey, replaceHardwareSnapshot } from "./hardwareSlice";
+import {
+  containerModuleInventoryKey,
+  containerPlantInventoryKey,
+  containerTopologyKey,
+  replaceHardwareSnapshot,
+} from "./hardwareSlice";
 
 enableMapSet();
 
@@ -207,6 +212,8 @@ export interface TelemetrySlice extends TelemetryState {
   // per entity, independent of the caller's resource-key string. Not part of the
   // persisted/reset TelemetryState contract; cleared explicitly in clearAllData.
   lastAppliedRequestByEntity: Map<string, number>;
+  /** Latest complete topology for containers that are still waiting for hardware to load. */
+  pendingContainerInventory: Map<ContainerId, NonNullable<TelemetrySnapshot["containerInventory"]>>;
   /** Tank and module readings and PSU identities belong to the latest complete map. */
   mapInventoryByContainer: Map<ContainerId, { rollupKeys: EntityKey[]; psus: Map<ComponentId, PsuHardware> }>;
   /** A hardware fetch includes topology and telemetry from one snapshot. */
@@ -254,20 +261,80 @@ const clearMetricPart = (state: TelemetryState, part: "latest" | "timeSeries") =
   );
 };
 
+function mergeContainerInventory(
+  state: MinerStore,
+  inventory: NonNullable<TelemetrySnapshot["containerInventory"]>,
+  requestId?: number,
+) {
+  const { containerId } = inventory.topology;
+  const { lastAppliedRequestByEntity: lastApplied, pendingContainerInventory } = state.telemetry;
+  const key = containerTopologyKey(containerId);
+  if (requestId !== undefined) {
+    if (requestId < (lastApplied.get(key) ?? 0)) return;
+    lastApplied.set(key, requestId);
+  }
+
+  const previous = state.hardware.topology;
+  if (previous?.kind !== "container" || previous.containerId !== containerId) {
+    // A hardware refresh establishes which container to show. Save the newest
+    // map so that refresh can install it if the container ID matches.
+    if (requestId !== undefined) pendingContainerInventory.set(containerId, inventory);
+    return;
+  }
+  const { container, modules, hashboards } = inventory.topology;
+  const keepPlant =
+    requestId !== undefined && requestId < (lastApplied.get(containerPlantInventoryKey(containerId)) ?? 0);
+  state.hardware.topology = {
+    ...inventory.topology,
+    container: keepPlant ? { ...container, plantComponentIds: [...state.hardware.plant.keys()] } : container,
+    modules: new Map(
+      [...modules].map(([id, module]) => [id, { ...module, psuIds: [...(previous.modules.get(id)?.psuIds ?? [])] }]),
+    ),
+    hashboards: new Map(
+      [...hashboards].map(([id, board]) => [
+        id,
+        { ...board, asicIds: previous.hashboards.get(id)?.asicIds ?? board.asicIds },
+      ]),
+    ),
+  };
+  for (const [id, psu] of state.hardware.psus) {
+    if (psu.ref.owner.kind === "module" && !modules.has(psu.ref.owner.id)) state.hardware.psus.delete(id);
+  }
+  for (const id of state.hardware.hashboards.keys()) {
+    if (!inventory.hashboards.has(id)) state.hardware.hashboards.delete(id);
+  }
+  for (const [id, board] of inventory.hashboards) {
+    const previousBoard = state.hardware.hashboards.get(id);
+    // Preserve details that the map omits and the board detail endpoint supplies.
+    const merged = {
+      ...board,
+      apiVersion: board.apiVersion ?? previousBoard?.apiVersion,
+      temperatureSensorCount: board.temperatureSensorCount ?? previousBoard?.temperatureSensorCount,
+      ecLogsPath: board.ecLogsPath ?? previousBoard?.ecLogsPath,
+      bootloader: board.bootloader ?? previousBoard?.bootloader,
+    };
+    if (JSON.stringify(previousBoard) !== JSON.stringify(merged)) state.hardware.hashboards.set(id, merged);
+  }
+  state.hardware.resource = { status: "ready", updatedAtMs: Date.now() };
+}
+
 export const createTelemetrySlice: StateCreator<MinerStore, [["zustand/immer", never]], [], TelemetrySlice> = (
   set,
   get,
 ) => ({
   ...createEmptyTelemetryState(),
   lastAppliedRequestByEntity: new Map<string, number>(),
+  pendingContainerInventory: new Map(),
   mapInventoryByContainer: new Map(),
   mergeTelemetry: (incoming, requestId, hardware) =>
     set((state) => {
+      const previousTopology = state.hardware.topology;
       if (hardware) replaceHardwareSnapshot(state, hardware, requestId);
       const lastApplied = state.telemetry.lastAppliedRequestByEntity;
       const gate = (prefix: string): StalenessGate | undefined =>
         requestId === undefined ? undefined : { requestId, lastApplied, prefix };
       const rollups = new Map(incoming.rollupsByEntity);
+      if (incoming.containerInventory) mergeContainerInventory(state, incoming.containerInventory, requestId);
       const topology = state.hardware.topology;
       const plant = new Map(incoming.plant);
       if (incoming.containerPlant) {
@@ -301,10 +368,11 @@ export const createTelemetrySlice: StateCreator<MinerStore, [["zustand/immer", n
           if (requestId !== undefined) lastApplied.set(inventoryKey, requestId);
           const previousInventory = state.telemetry.mapInventoryByContainer.get(containerId);
           const reportedModules = new Set(moduleIds);
-          const installedKeys =
-            topology?.kind === "container" && topology.containerId === containerId
-              ? [...topology.tanks.keys(), ...topology.modules.keys()].map(asEntityKey)
-              : [];
+          const installedKeys = [previousTopology, topology].flatMap((source) =>
+            source?.kind === "container" && source.containerId === containerId
+              ? [...source.tanks.keys(), ...source.modules.keys()].map(asEntityKey)
+              : [],
+          );
           for (const key of new Set([...(previousInventory?.rollupKeys ?? []), ...installedKeys])) {
             if (rollups.has(key)) continue;
             const previous = state.telemetry.rollupsByEntity.get(key);
@@ -471,6 +539,7 @@ export const createTelemetrySlice: StateCreator<MinerStore, [["zustand/immer", n
     set((state) => {
       Object.assign(state.telemetry, createEmptyTelemetryState());
       state.telemetry.lastAppliedRequestByEntity.clear();
+      state.telemetry.pendingContainerInventory.clear();
       state.telemetry.mapInventoryByContainer.clear();
     }),
 });
