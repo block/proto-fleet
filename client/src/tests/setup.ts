@@ -23,16 +23,16 @@ afterAll(async () => {
 // that frame, most often on a busy CI worker. In tests, Motion applies each animation target at its first frame,
 // and that frame runs as a microtask, before a timer can run a query. Motion binds its frame scheduler when it
 // loads, so this factory loads it with the microtask scheduler in place, then restores the jsdom one for other
-// callers. The module is real Motion; the factory changes only its configuration.
+// callers.
 vi.mock("motion/react", async (importOriginal) => {
   const jsdomRequestAnimationFrame = globalThis.requestAnimationFrame;
-  const { setTimeout: realSetTimeout } = globalThis;
-  // A frame that always requests another frame must not hold the event loop.
+  const realSetTimeout = globalThis.setTimeout;
   const maxFramesPerTask = 50;
   let framesInThisTask = 0;
   globalThis.requestAnimationFrame = (callback) => {
     const runFrame = () => callback(performance.now());
-    if (framesInThisTask++ === 0) realSetTimeout(() => (framesInThisTask = 0), 0);
+    if (framesInThisTask === 0) realSetTimeout(() => (framesInThisTask = 0), 0);
+    framesInThisTask++;
     if (framesInThisTask > maxFramesPerTask) realSetTimeout(runFrame, 0);
     else queueMicrotask(runFrame);
     return 0;
