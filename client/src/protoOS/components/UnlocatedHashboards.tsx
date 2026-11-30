@@ -1,7 +1,8 @@
+import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import ContainerMappingSetup from "@/protoOS/features/feedMapping/MappingSetup";
 import { moduleStatusLabels } from "@/protoOS/features/modules/moduleListFilters";
 import { boardStatus } from "@/protoOS/features/tanks/tankView";
-import { usePsuObservationTime } from "@/protoOS/hooks/usePsuObservationTime";
+import { useObservationTime } from "@/protoOS/hooks/usePsuObservationTime";
 import { useDetailedErrors } from "@/protoOS/store/hooks/useMinerStatus";
 import { useTemperatureUnit } from "@/protoOS/store/hooks/useUI";
 import useMinerStore from "@/protoOS/store/useMinerStore";
@@ -26,7 +27,9 @@ export default function ContainerUnlocatedHashboards({
   const errors = useDetailedErrors();
   const unit = useTemperatureUnit();
   const topology = hardware.topology;
-  const controllerNow = usePsuObservationTime(topology?.kind === "container");
+  const { adapter } = useMinerHosting();
+  const browserNow = useObservationTime(topology?.kind === "container");
+  const controllerNow = adapter?.telemetryNow?.() ?? browserNow;
   const updatedAt = "updatedAtMs" in hardware.resource ? hardware.resource.updatedAtMs : undefined;
   if (topology?.kind !== "container") return null;
   const boards = [...topology.hashboards.values()]
@@ -55,7 +58,7 @@ export default function ContainerUnlocatedHashboards({
   const locationStale =
     stale ||
     updatedAt === undefined ||
-    Date.now() - updatedAt > 120_000 ||
+    browserNow - updatedAt > 120_000 ||
     hardware.resource.status === "stale" ||
     hardware.resource.status === "error";
   return (
