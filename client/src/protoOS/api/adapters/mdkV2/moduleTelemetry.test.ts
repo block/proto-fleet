@@ -8,7 +8,10 @@ import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
 
-const normalizeModules = (modules: V2Hashboard[][], health: V2GetContainerHealthResponse = {}, now?: number) =>
+const fixtureTime = Date.parse("2026-11-17T19:00:00Z");
+const fixtureTimestamp = new Date(fixtureTime).toISOString();
+
+const normalizeModules = (modules: V2Hashboard[][], health: V2GetContainerHealthResponse = {}, now = fixtureTime) =>
   toCanonicalContainer(
     {
       containerMap: {
@@ -21,7 +24,7 @@ const normalizeModules = (modules: V2Hashboard[][], health: V2GetContainerHealth
                 hashboard: {
                   macAddress: `T1-M${index + 1}-HB${slot + 1}`,
                   ...board,
-                  health: board.health ? { timestamp: new Date().toISOString(), ...board.health } : undefined,
+                  health: board.health ? { timestamp: fixtureTimestamp, ...board.health } : undefined,
                 },
               })),
             })),
@@ -55,7 +58,7 @@ describe("CT1 efficiency", () => {
     for (const [, rollup] of moduleAndTank) {
       expect(rollup.efficiency?.latest).toEqual({ value: expected, units: "J/TH" });
     }
-    const container = toCanonicalContainer(undefined, { power, hashrate }, {}, "ct1");
+    const container = toCanonicalContainer(undefined, { power, hashrate }, {}, "ct1", NaN);
     expect(container.telemetry.rollupsByEntity.get(ROOT_MODULE_KEY)?.efficiency?.latest).toEqual({
       value: expected,
       units: "J/TH",
@@ -63,7 +66,7 @@ describe("CT1 efficiency", () => {
   });
 
   test("prefers reported container efficiency when available", () => {
-    const result = toCanonicalContainer(undefined, { power: 1500, hashrate: 100, efficiency: 16 }, {}, "ct1");
+    const result = toCanonicalContainer(undefined, { power: 1500, hashrate: 100, efficiency: 16 }, {}, "ct1", NaN);
     expect(result.telemetry.rollupsByEntity.get(ROOT_MODULE_KEY)?.efficiency?.latest?.value).toBe(16);
   });
 
@@ -304,7 +307,7 @@ describe("module PSU telemetry", () => {
     expect(useMinerStore.getState().telemetry.psus.size).toBe(0);
     store.telemetry.mergeTelemetry(ready.telemetry, 3);
     const before = useMinerStore.getState();
-    store.telemetry.mergeTelemetry(toCanonicalContainer(undefined, {}, {}, "ct1").telemetry, 4);
+    store.telemetry.mergeTelemetry(toCanonicalContainer(undefined, {}, {}, "ct1", NaN).telemetry, 4);
     expect(useMinerStore.getState().hardware.psus).toBe(before.hardware.psus);
     expect(useMinerStore.getState().telemetry.psus).toBe(before.telemetry.psus);
   });
@@ -466,7 +469,7 @@ describe("module PSU telemetry", () => {
 
   test("a delayed map cannot restore a removed tank's readings", () => {
     const ready = normalizeModules([[{ health: { temperatures: [42], psuElectrical: { inputPower: 5000 } } }]]);
-    const empty = toCanonicalContainer({ containerMap: { tanks: [] } }, {}, {}, "ct1");
+    const empty = toCanonicalContainer({ containerMap: { tanks: [] } }, {}, {}, "ct1", NaN);
     const [module] = ready.hardware.topology!.modules.values();
     const key = asEntityKey(module.tankId!);
     const store = useMinerStore.getState;
@@ -616,7 +619,7 @@ test("retains explicit isolation separately from offline health", () => {
 });
 
 test("expires board-sensor summaries in every scope even if the next poll fails", () => {
-  const now = Date.now();
+  const now = fixtureTime;
   const snapshot = normalizeModules([
     [
       { health: { temperatures: [0], timestamp: new Date(now).toISOString() } },
@@ -628,7 +631,7 @@ test("expires board-sensor summaries in every scope even if the next poll fails"
   try {
     store().mergeTelemetry(snapshot.telemetry);
     // A summary poll supplies no new board observations.
-    const summary = toCanonicalContainer(undefined, { averageHashboardTemperatureC: 90 }, {}, "ct1").telemetry;
+    const summary = toCanonicalContainer(undefined, { averageHashboardTemperatureC: 90 }, {}, "ct1", NaN).telemetry;
     store().mergeTelemetry(summary);
     for (const [elapsed, average, minimum, maximum] of [
       [0, 30, 0, 50],
@@ -677,7 +680,7 @@ test.each([
   { state: "a cached board summary", cached: true },
 ])("applies a full board summary after a newer miner-only poll with $state", ({ cached }) => {
   const full = (temperatures: number[]) => normalizeModules([[{ health: { temperatures } }]]);
-  const summary = toCanonicalContainer(undefined, { averageHashboardTemperatureC: 90, power: 600 }, {}, "ct1");
+  const summary = toCanonicalContainer(undefined, { averageHashboardTemperatureC: 90, power: 600 }, {}, "ct1", NaN);
   const history = createEmptyTelemetryState();
   const timeSeries = { points: [{ timestampMs: 1, value: 100 }], units: "°C" as const };
   history.rollupsByEntity.set(ROOT_MODULE_KEY, { temperature: { timeSeries } });

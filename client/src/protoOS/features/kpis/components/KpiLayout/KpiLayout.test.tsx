@@ -62,6 +62,7 @@ describe("KpiLayout history selection", () => {
       {},
       {},
       "ct1",
+      NaN,
     );
     useMinerStore.getState().hardware.replaceHardware(hardware);
   });

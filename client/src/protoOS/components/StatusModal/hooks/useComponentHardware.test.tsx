@@ -33,6 +33,7 @@ const seedContainer = () => {
     {},
     {},
     "ct1",
+    NaN,
   );
   useMinerStore.getState().hardware.replaceHardware(snapshot.hardware);
   useMinerStore.getState().telemetry.mergeTelemetry(snapshot.telemetry);

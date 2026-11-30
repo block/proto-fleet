@@ -141,7 +141,7 @@ describe("Container diagnostics", () => {
     { plant: { insideAmbientTemperatureC: 30 }, unit: "C", expected: "—" },
   ] as const)("shows outdoor ambient temperature from $plant in $unit", ({ plant, unit, expected }) => {
     useMinerStore.getState().ui.setTemperatureUnit(unit);
-    useMinerStore.getState().telemetry.mergeTelemetry(toCanonicalContainerTelemetry({}, { plant }, "ct1"));
+    useMinerStore.getState().telemetry.mergeTelemetry(toCanonicalContainerTelemetry({}, { plant }, "ct1", NaN));
     render(<ContainerDiagnosticView />);
     expect(screen.getByText("Ambient temperature").nextElementSibling?.textContent).toBe(expected);
   });
@@ -159,7 +159,7 @@ describe("Container diagnostics", () => {
     },
     { plant: { pumpInletPressurePa: 68_947.57 }, expected: "—" },
   ])("shows pump pressure delta $expected from $plant", ({ plant, expected }) => {
-    useMinerStore.getState().telemetry.mergeTelemetry(toCanonicalContainerTelemetry({}, { plant }, "ct1"));
+    useMinerStore.getState().telemetry.mergeTelemetry(toCanonicalContainerTelemetry({}, { plant }, "ct1", NaN));
     render(<ContainerDiagnosticView />);
     expect(screen.getByText("Pressure delta").nextElementSibling?.textContent).toBe(expected);
   });
@@ -172,13 +172,14 @@ describe("Container diagnostics", () => {
           {},
           { plant: { outsideAmbientTemperatureC: 20, pumpPressureDiffPa: 68_947.57 } },
           "ct1",
+          NaN,
         ),
       );
     render(<ContainerDiagnosticView />);
     expect(screen.getByText("Ambient temperature").nextElementSibling).toHaveTextContent("20.0°C");
     expect(screen.getByText("Pressure delta").nextElementSibling).toHaveTextContent("10.0 psi");
     act(() => {
-      useMinerStore.getState().telemetry.mergeTelemetry(toCanonicalContainerTelemetry({}, { plant: {} }, "ct1"));
+      useMinerStore.getState().telemetry.mergeTelemetry(toCanonicalContainerTelemetry({}, { plant: {} }, "ct1", NaN));
     });
     expect(screen.getByText("Ambient temperature").nextElementSibling).toHaveTextContent("—");
     expect(screen.getByText("Pressure delta").nextElementSibling).toHaveTextContent("—");
@@ -321,6 +322,7 @@ describe("Container diagnostics", () => {
         },
       },
       "ct1",
+      NaN,
     );
     useMinerStore.getState().hardware.replaceHardware(initial.hardware);
     useMinerStore.getState().telemetry.mergeTelemetry(initial.telemetry);
@@ -335,7 +337,7 @@ describe("Container diagnostics", () => {
     ];
     for (const label of labels) expect(screen.getByText(label).nextElementSibling).not.toHaveTextContent("—");
     act(() => {
-      useMinerStore.getState().telemetry.mergeTelemetry(toCanonicalContainer({}, {}, {}, "ct1").telemetry);
+      useMinerStore.getState().telemetry.mergeTelemetry(toCanonicalContainer({}, {}, {}, "ct1", NaN).telemetry);
     });
     for (const label of labels) expect(screen.getByText(label).nextElementSibling).toHaveTextContent("—");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -490,6 +492,7 @@ describe("Container diagnostics", () => {
       {},
       { plant: { totalPowerW: 124_800, inletTemperatureC: 33.3, outletTemperatureC: 43.3 } },
       "ct1",
+      NaN,
     );
     useMinerStore.getState().hardware.replaceHardware(initial.hardware);
     useMinerStore.getState().telemetry.mergeTelemetry(initial.telemetry);
@@ -497,7 +500,7 @@ describe("Container diagnostics", () => {
     expect(screen.getByText("124.8 kW")).toBeInTheDocument();
     expect(screen.getByText("33.3°C → 43.3°C")).toBeInTheDocument();
     act(() => {
-      useMinerStore.getState().telemetry.mergeTelemetry(toCanonicalContainer({}, {}, {}, "ct1").telemetry);
+      useMinerStore.getState().telemetry.mergeTelemetry(toCanonicalContainer({}, {}, {}, "ct1", NaN).telemetry);
     });
     for (const label of ["Total power", "Inlet to outlet temperature", "Temperature delta"]) {
       expect(screen.getByText(label).nextElementSibling).toHaveTextContent("—");
@@ -510,6 +513,7 @@ describe("Container diagnostics", () => {
       {},
       { coolingFans: [{ componentId: "dry-cooler-fan-1", speedPercent: 85 }] },
       "ct1",
+      NaN,
     );
     useMinerStore.getState().hardware.replaceHardware(initial.hardware);
     useMinerStore.getState().telemetry.mergeTelemetry(initial.telemetry);
@@ -519,7 +523,7 @@ describe("Container diagnostics", () => {
       useMinerStore
         .getState()
         .telemetry.mergeTelemetry(
-          toCanonicalContainer({}, {}, { coolingFans: [{ componentId: "dry-cooler-fan-1" }] }, "ct1").telemetry,
+          toCanonicalContainer({}, {}, { coolingFans: [{ componentId: "dry-cooler-fan-1" }] }, "ct1", NaN).telemetry,
         );
     });
     expect(screen.getByRole("img", { name: "Fan 1 PWM: unavailable" })).toHaveTextContent("—");
@@ -528,8 +532,13 @@ describe("Container diagnostics", () => {
       useMinerStore
         .getState()
         .telemetry.mergeTelemetry(
-          toCanonicalContainer({}, {}, { coolingFans: [{ componentId: "dry-cooler-fan-1", speedPercent: 0 }] }, "ct1")
-            .telemetry,
+          toCanonicalContainer(
+            {},
+            {},
+            { coolingFans: [{ componentId: "dry-cooler-fan-1", speedPercent: 0 }] },
+            "ct1",
+            NaN,
+          ).telemetry,
         );
     });
     expect(screen.getByRole("img", { name: "Fan 1 PWM: 0%" })).not.toHaveTextContent("—");
@@ -547,6 +556,7 @@ describe("Container diagnostics", () => {
               {},
               { timestamp, coolingFans: [{ componentId: "dry-cooler-fan-1", speedPercent: 85, ...coolingFan }] },
               "ct1",
+              NaN,
             ).telemetry,
           );
       });
@@ -601,6 +611,7 @@ describe("Container diagnostics", () => {
               coolingFans: [{ componentId: "dry-cooler-fan-1", speedPercent: 85, powerW: 3_480 }],
             },
             "ct1",
+            NaN,
           ).telemetry,
         );
       });

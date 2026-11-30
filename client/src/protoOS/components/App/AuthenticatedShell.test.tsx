@@ -2,8 +2,10 @@ import { act, render } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import AuthenticatedShell from "./AuthenticatedShell";
-import { asComponentId, asModuleId, type MinerErrorObservations } from "@/protoOS/store/contract";
+import { asComponentId, asEntityKey, asModuleId, type MinerErrorObservations } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
+import { boardTemperatures } from "@/protoOS/store/utils/readingFreshness";
 
 const mocks = vi.hoisted(() => ({
   hashboardStatus: vi.fn(),
@@ -27,14 +29,18 @@ test("skips eager ASIC loading", () => {
   expect(mocks.hashboardStatus).not.toHaveBeenCalled();
 });
 
-test("rechecks CT1 time on resume and expires thermal faults while error polling is stopped", () => {
+test("refreshes CT1 board temperatures and PSU health on ticks and resume without polling", () => {
   vi.useFakeTimers();
-  let now = 119_999;
+  const observedAt = Date.parse("2026-11-25T18:00:00Z");
+  vi.setSystemTime(observedAt + 3_600_000);
   const adapter = {
-    telemetryNow: () => now,
+    now: observedAt + 117_999,
+    telemetryNow() {
+      return this.now;
+    },
     checkTelemetryClock: vi.fn(async () => {}),
     resumeTelemetryClock: vi.fn(async () => {
-      now = NaN;
+      adapter.now = NaN;
     }),
   };
   mocks.hosting.mockReturnValue({ adapter });
@@ -44,31 +50,70 @@ test("rechecks CT1 time on resume and expires thermal faults while error polling
     id: asComponentId("psu-1"),
     owner: { kind: "module", id: asModuleId("module-1") },
   } as const;
+  const moduleKey = asEntityKey(component.owner.id);
+  const sampleTime = { frameAt: observedAt, observedAt };
+  const inputPower = { latest: { value: 800, units: "W" } } as const;
   const observations: MinerErrorObservations = {
     reports: [],
-    thermal: [{ id: "thermal", component, samples: [{ frameAt: 0, observedAt: 0, health: "fault" }] }],
+    thermal: [{ id: "thermal", component, samples: [{ ...sampleTime, health: "fault" }] }],
+  };
+  const expectReadings = (temperature: number | null, health: "fault" | "unknown", faults: number) => {
+    const { telemetry, minerStatus } = useMinerStore.getState();
+    const module = telemetry.rollupsByEntity.get(moduleKey);
+    const psu = telemetry.psus.get(component.id);
+    expect(module?.temperature?.latest?.value).toBe(temperature);
+    expect(module?.power?.latest?.value).toBe(800);
+    expect(psu?.inputPower?.latest?.value).toBe(800);
+    expect(psu?.health).toBe(health);
+    expect(minerStatus.errorsByOwner.size).toBe(faults);
   };
   const { unmount } = render(<AuthenticatedShell reloadSystemInfo={vi.fn()} />);
   try {
-    store.minerStatus.setErrors(observations, now);
+    store.telemetry.mergeTelemetry({
+      ...createEmptyTelemetryState(),
+      rollupsByEntity: new Map([
+        [
+          moduleKey,
+          { ...boardTemperatures([{ at: observedAt, values: [25] }], adapter.now), psuInputIds: [component.id] },
+        ],
+      ]),
+      psus: new Map([
+        [
+          component.id,
+          {
+            componentId: component.id,
+            inputPower,
+            health: "fault",
+            observedAt: { electrical: observedAt, thermalState: observedAt },
+            rawObservations: {
+              electrical: [{ ...sampleTime, values: { inputPower } }],
+              temperatures: [],
+              thermalState: [{ ...sampleTime, health: "fault" }],
+            },
+          },
+        ],
+      ]),
+    });
+    store.minerStatus.setErrors(observations, adapter.now);
+    adapter.now = observedAt + 118_999;
     act(() => vi.advanceTimersByTime(1_000));
-    expect(useMinerStore.getState().minerStatus.errorsByOwner.size).toBe(1);
-    now = 120_000;
-    act(() => vi.advanceTimersByTime(1_000));
-    expect(useMinerStore.getState().minerStatus.errorsByOwner.size).toBe(0);
+    expectReadings(25, "fault", 1);
 
-    now = 100_000;
-    store.minerStatus.setErrors(observations, now);
-    window.dispatchEvent(new Event("focus"));
-    expect(adapter.checkTelemetryClock).toHaveBeenCalledTimes(2);
+    act(() => window.dispatchEvent(new Event("focus")));
     expect(adapter.resumeTelemetryClock).toHaveBeenCalledOnce();
-    expect(useMinerStore.getState().minerStatus.errorsByOwner.size).toBe(0);
-    now = 105_000;
+    expectReadings(null, "unknown", 0);
+
+    adapter.now = observedAt + 119_999;
     act(() => vi.advanceTimersByTime(1_000));
-    expect(useMinerStore.getState().minerStatus.errorsByOwner.size).toBe(1);
+    expectReadings(25, "fault", 1);
+
+    adapter.now = observedAt + 120_000;
+    act(() => vi.advanceTimersByTime(1_000));
+    expectReadings(null, "unknown", 0);
+    expect(adapter.checkTelemetryClock).toHaveBeenCalledTimes(3);
   } finally {
     unmount();
-    store.minerStatus.setErrors([]);
+    store.resetDeviceData();
     mocks.hosting.mockReturnValue({});
     vi.useRealTimers();
   }

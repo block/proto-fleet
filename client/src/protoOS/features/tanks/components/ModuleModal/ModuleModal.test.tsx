@@ -122,6 +122,7 @@ test("uses the action bar to select the installed boards and open either pool ac
     {},
     {},
     "ct1-story",
+    NaN,
   );
   const store = useMinerStore.getState();
   store.systemInfo.setSystemInfo(toCanonicalSystemInfo({ info: { id: "ct1-story", product: "CT1" } }));

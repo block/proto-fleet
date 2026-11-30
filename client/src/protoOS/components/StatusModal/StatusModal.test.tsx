@@ -20,9 +20,11 @@ vi.mock("@/protoOS/api/hooks/useHashboardStatus", () => ({ useHashboardStatus: (
 const wakeMiner = vi.hoisted(() => vi.fn());
 vi.mock("@/protoOS/hooks/useWakeMiner", () => ({ useWakeMiner: () => ({ wakeMiner }) }));
 vi.mock("@/protoOS/hooks/status", () => ({ useMinerStatusTitle: () => ({ title: "Miner" }) }));
-vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({ useMinerHosting: () => ({ minerRoot: "" }) }));
+const useMinerHosting = vi.hoisted(() => vi.fn());
+vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({ useMinerHosting }));
 
 beforeEach(() => {
+  useMinerHosting.mockReturnValue({ minerRoot: "" });
   wakeMiner.mockReset();
   useMinerStore.getState().resetDeviceData();
   vi.stubGlobal(
@@ -87,6 +89,21 @@ const seed = () => {
   store.telemetry.mergeTelemetry(fixture.telemetry);
   return fixture;
 };
+
+test("PSU details show the last reported thermal fault while controller time is unknown", () => {
+  useMinerHosting.mockReturnValue({ minerRoot: "", adapter: { telemetryNow: () => NaN } });
+  const fixture = seed();
+  const psu = [...fixture.hardware.psus.values()][0];
+  useMinerStore.setState((state) => {
+    const readings = state.telemetry.psus.get(psu.ref.id)!.rawObservations!;
+    for (const sample of readings.thermalState) sample.health = "fault";
+  });
+  render(<StatusModal componentAddress={psu.ref} onClose={() => {}} />);
+  const dialog = screen.getByRole("dialog", { name: /PSU status/ });
+  expect(dialog).toHaveTextContent("Last reported over-temperature fault (age unknown)");
+  expect(dialog).toHaveTextContent("Status unknown");
+});
+
 const fault = (component: MinerError["component"], message: string): MinerError => ({
   id: message,
   code: "fault",

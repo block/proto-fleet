@@ -66,6 +66,7 @@ const observe = (
       {},
       { timestamp: new Date(at).toISOString(), alarms, alarmMuteSupported, plant: flags } as never,
       "ct1-test",
+      at,
     );
     const store = useMinerStore.getState();
     store.hardware.replaceHardware(fixture.hardware);

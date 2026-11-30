@@ -15,8 +15,8 @@ interface AuthenticatedShellProps {
 const AuthenticatedShell = ({ reloadSystemInfo }: AuthenticatedShellProps) => {
   const { adapter } = useMinerHosting();
   useEffect(() => {
-    const now = adapter?.telemetryNow;
-    if (!now) return;
+    if (!adapter?.telemetryNow) return;
+    const readControllerTime = adapter.telemetryNow.bind(adapter);
     const controller = new AbortController();
     const { signal } = controller;
     const checkReadings = (resumed: boolean) => {
@@ -24,7 +24,7 @@ const AuthenticatedShell = ({ reloadSystemInfo }: AuthenticatedShellProps) => {
       void refresh?.catch((error) => {
         if (!signal.aborted) console.error("Could not refresh the controller clock", error);
       });
-      const currentTime = now();
+      const currentTime = readControllerTime();
       const { telemetry, minerStatus } = useMinerStore.getState();
       telemetry.refreshBoardTemperatures(currentTime);
       telemetry.refreshPsuReadings(currentTime);

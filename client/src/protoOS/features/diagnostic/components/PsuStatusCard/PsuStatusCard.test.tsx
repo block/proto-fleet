@@ -6,13 +6,20 @@ import { asComponentId, asHashboardId, asModuleId } from "@/protoOS/store/contra
 import useMinerStore from "@/protoOS/store/useMinerStore";
 
 vi.mock("@/protoOS/components/StatusModal", () => ({ ProtoOSStatusModal: () => null }));
-const { telemetryNow } = vi.hoisted(() => ({ telemetryNow: vi.fn(() => Date.now()) }));
-vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({ useMinerHosting: () => ({ adapter: { telemetryNow } }) }));
+const { adapter } = vi.hoisted(() => ({
+  adapter: {
+    now: vi.fn(() => Date.now()),
+    telemetryNow() {
+      return this.now();
+    },
+  },
+}));
+vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({ useMinerHosting: () => ({ adapter }) }));
 const ids = [asComponentId("module:a:psu:1"), asComponentId("module:b:psu:1")];
 
 beforeEach(() => {
   vi.useFakeTimers();
-  telemetryNow.mockImplementation(() => Date.now());
+  adapter.now.mockImplementation(() => Date.now());
   useMinerStore.getState().resetDeviceData();
   useMinerStore.setState((state) => {
     ids.forEach((id) =>
@@ -122,7 +129,7 @@ test.each([
   ["degraded", "warning"],
 ] as const)("shows the last reported %s until the controller clock recovers", (health, label) => {
   const observedAt = Date.now();
-  telemetryNow.mockReturnValue(NaN);
+  adapter.now.mockReturnValue(NaN);
   useMinerStore.setState((state) => {
     const psu = state.telemetry.psus.get(ids[0])!;
     psu.health = "unknown";
@@ -137,7 +144,7 @@ test.each([
   expect(screen.queryByText("0.0 kW")).not.toBeInTheDocument();
   expect(screen.queryByRole("img")).not.toBeInTheDocument();
 
-  telemetryNow.mockReturnValue(observedAt + 1_000);
+  adapter.now.mockReturnValue(observedAt + 1_000);
   act(() => vi.advanceTimersByTime(1_000));
   expect(screen.queryByText(`Last reported over-temperature ${label} (age unknown)`)).not.toBeInTheDocument();
   expect(screen.getByText("0.0 kW")).toBeInTheDocument();

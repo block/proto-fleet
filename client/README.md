@@ -451,9 +451,10 @@ power use the most recent retained PSU input, even when its age is unknown.
 If clock recovery changes which board supplied that input, ProtoOS updates
 module and tank power and efficiency from the same reading as the PSU card.
 When the clock is unknown, PSU details show the last reported thermal fault or
-warning with an unknown age. Health stays unknown. Thermal faults expire with
-their PSU sample. If a board also reported the fault, its message and severity
-still apply after the thermal sample expires.
+warning with an unknown age. Health stays unknown. The active fault count
+includes a thermal reading only while the controller clock confirms it is
+current. An explicit board fault stays in the list and count even when its
+age is unknown or its thermal sample expires.
 
 | Consumer                                                             | Treatment of source observations                                                                                                                                                                                                          |
 | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

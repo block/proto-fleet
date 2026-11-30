@@ -57,7 +57,7 @@ export function psuThermalState({ health }: V2Hashboard): PsuThermalObservation[
 }
 
 /** The three boards report snapshots of the same module-owned PSU. */
-export const normalizeModulePsu = (moduleId: ModuleId, boards: V2Hashboard[], now = Date.now()) => {
+export const normalizeModulePsu = (moduleId: ModuleId, boards: V2Hashboard[], controllerNow: number) => {
   const identity = boards.find((board) => board.psuIdentity)?.psuIdentity;
   const electrical = boards.flatMap(({ health }) => {
     if (!health?.psuElectrical) return [];
@@ -101,6 +101,6 @@ export const normalizeModulePsu = (moduleId: ModuleId, boards: V2Hashboard[], no
     fallbackTemperatures: temperatureMetrics(thermal[0]?.value),
     thermalState: boards.flatMap(psuThermalState),
   };
-  const telemetry = projectPsuReadings({ componentId: ref.id, rawObservations }, now);
+  const telemetry = projectPsuReadings({ componentId: ref.id, rawObservations }, controllerNow);
   return { id: ref.id, hardware, telemetry: { ...telemetry, rawObservations } };
 };

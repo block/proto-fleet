@@ -84,6 +84,7 @@ describe("container history", () => {
       { power: 1500, hashrate: 100 },
       { plant: { insideAmbientTemperatureC: 30, outsideAmbientTemperatureC: 20 } },
       "ct1",
+      NaN,
     );
     const plant = [...state.plant.values()][0];
     expect(plant.insideAmbientTemperature?.latest?.value).toBe(30);

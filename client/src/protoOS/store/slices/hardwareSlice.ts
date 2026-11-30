@@ -259,8 +259,8 @@ export function replaceHardwareSnapshot(state: MinerStore, hardware: HardwareSta
   if (topology?.kind === "container" && requestId !== undefined) {
     const { containerId } = topology;
     const lastApplied = state.telemetry.lastAppliedRequestByEntity;
-    // A delayed topology response can still install the topology. Keep
-    // inventory from any newer component poll and link it to the new nodes.
+    // Hardware refreshes set tank, module, and hashboard membership. Keep PSU
+    // and plant inventory from newer telemetry polls when a refresh arrives late.
     if (requestId < (lastApplied.get(containerModuleInventoryKey(containerId)) ?? 0)) {
       const reported = state.telemetry.mapInventoryByContainer.get(containerId)?.psus;
       psus = new Map();

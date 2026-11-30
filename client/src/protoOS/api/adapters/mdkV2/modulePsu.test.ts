@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import { normalizeModulePsu } from "./modulePsu";
 import { asModuleId } from "@/protoOS/store/contract";
 import { projectPsuReadings, psuFreshness, psuHealth } from "@/protoOS/store/utils/psuFreshness";
@@ -7,27 +7,28 @@ const moduleId = asModuleId("container:ct1:module:1");
 const now = Date.parse("2026-11-17T19:00:00Z");
 const timestamp = (age = 0) => new Date(now - age).toISOString();
 
-beforeEach(() => vi.useFakeTimers({ now }));
-afterEach(() => vi.useRealTimers());
-
 test("preserves PSU identity, individual temperatures and independent observation times", () => {
-  const psu = normalizeModulePsu(moduleId, [
-    {
-      psuIdentity: { vendor: "Vendor", model: "Model", serial: "PSU-1", revision: "R2", firmwareVersion: "1.2.3" },
-      health: {
-        timestamp: timestamp(1_000),
-        psuElectrical: { inputCurrent: 0, outputCurrent: 12.5, sampleAgeMs: 2_000 },
-        psuThermal: {
-          inletTemperature: 20,
-          srHeatsinkTemperature: 50,
-          pfcHeatsinkTemperature: 35,
-          temperaturesAgeMs: 3_000,
-          thermalStateValid: true,
-          thermalStateAgeMs: 4_000,
+  const psu = normalizeModulePsu(
+    moduleId,
+    [
+      {
+        psuIdentity: { vendor: "Vendor", model: "Model", serial: "PSU-1", revision: "R2", firmwareVersion: "1.2.3" },
+        health: {
+          timestamp: timestamp(1_000),
+          psuElectrical: { inputCurrent: 0, outputCurrent: 12.5, sampleAgeMs: 2_000 },
+          psuThermal: {
+            inletTemperature: 20,
+            srHeatsinkTemperature: 50,
+            pfcHeatsinkTemperature: 35,
+            temperaturesAgeMs: 3_000,
+            thermalStateValid: true,
+            thermalStateAgeMs: 4_000,
+          },
         },
       },
-    },
-  ])!;
+    ],
+    now,
+  )!;
   expect(psu.hardware).toMatchObject({
     manufacturer: "Vendor",
     model: "Model",
@@ -49,22 +50,26 @@ test("preserves PSU identity, individual temperatures and independent observatio
 });
 
 test("selects the newest actual PSU sample, not the smallest age on an older board report", () => {
-  const psu = normalizeModulePsu(moduleId, [
-    {
-      health: {
-        timestamp: timestamp(90_000),
-        psuElectrical: { inputPower: 999, sampleAgeMs: 0 },
-        psuThermal: { thermalStateValid: true, overTemperatureFault: true, thermalStateAgeMs: 0 },
+  const psu = normalizeModulePsu(
+    moduleId,
+    [
+      {
+        health: {
+          timestamp: timestamp(90_000),
+          psuElectrical: { inputPower: 999, sampleAgeMs: 0 },
+          psuThermal: { thermalStateValid: true, overTemperatureFault: true, thermalStateAgeMs: 0 },
+        },
       },
-    },
-    {
-      health: {
-        timestamp: timestamp(),
-        psuElectrical: { inputPower: 0, sampleAgeMs: 1_000 },
-        psuThermal: { thermalStateValid: true, thermalStateAgeMs: 1_000 },
+      {
+        health: {
+          timestamp: timestamp(),
+          psuElectrical: { inputPower: 0, sampleAgeMs: 1_000 },
+          psuThermal: { thermalStateValid: true, thermalStateAgeMs: 1_000 },
+        },
       },
-    },
-  ])!;
+    ],
+    now,
+  )!;
   expect(psu.telemetry.inputPower?.latest?.value).toBe(0);
   expect(psu.telemetry.health).toBe("ok");
 });
@@ -77,18 +82,22 @@ test.each([
   { timestamp: timestamp(), thermalStateAgeMs: -1 },
   { timestamp: timestamp(), thermalStateAgeMs: NaN },
 ])("does not claim thermal health from invalid or stale evidence: %j", (sample) => {
-  const psu = normalizeModulePsu(moduleId, [
-    {
-      health: {
-        timestamp: sample.timestamp,
-        psuThermal: {
-          thermalStateAgeMs: sample.thermalStateAgeMs,
-          thermalStateValid: true,
-          overTemperatureFault: true,
+  const psu = normalizeModulePsu(
+    moduleId,
+    [
+      {
+        health: {
+          timestamp: sample.timestamp,
+          psuThermal: {
+            thermalStateAgeMs: sample.thermalStateAgeMs,
+            thermalStateValid: true,
+            overTemperatureFault: true,
+          },
         },
       },
-    },
-  ])!;
+    ],
+    now,
+  )!;
   expect(psu.telemetry.health).toBe("unknown");
 });
 

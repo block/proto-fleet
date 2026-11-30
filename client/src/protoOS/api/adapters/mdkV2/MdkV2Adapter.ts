@@ -888,7 +888,7 @@ export class MdkV2Adapter implements MinerAdapter {
       this.readMiningStatus(decorated),
       this.client.telemetryServiceGetContainerHealth({}, decorated),
     ]);
-    return toCanonicalContainerTelemetry(status, telemetry.data, this.containerDeviceId());
+    return toCanonicalContainerTelemetry(status, telemetry.data, this.containerDeviceId(), this.telemetryNow());
   }
 
   async getTimeSeries(request: TimeSeriesQuery, params: AdapterRequestOptions = {}) {

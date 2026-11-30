@@ -36,6 +36,7 @@ const moduleReadings = (firstPower: number) =>
     {},
     {},
     "ct1",
+    NaN,
   );
 
 beforeEach(() => {

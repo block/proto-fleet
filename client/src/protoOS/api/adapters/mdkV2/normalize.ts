@@ -77,7 +77,6 @@ import { efficiencyValue } from "@/protoOS/store/utils/efficiency";
 import { psuRollupPower } from "@/protoOS/store/utils/psuFreshness";
 import { boardTemperatures } from "@/protoOS/store/utils/readingFreshness";
 import { sensorReading } from "@/protoOS/store/utils/sensorReading";
-import { visibleMinerErrors } from "@/protoOS/store/utils/visibleMinerErrors";
 import { containerAsicPlacement } from "@/shared/utils/containerAsicLayout";
 
 export const CT1_COMMANDS: CommandCapabilities = {
@@ -655,7 +654,7 @@ export const toCanonicalContainer = (
   statusWire: V2GetMiningStatusResponse,
   telemetryWire: V2GetContainerHealthResponse,
   deviceIdValue: string,
-  now = Date.now(),
+  controllerNow: number,
 ): { hardware: HardwareState; telemetry: TelemetrySnapshot } => {
   const normalizedDeviceId = ct1DeviceId(deviceIdValue);
   const containerId = ct1ContainerId(deviceIdValue);
@@ -763,7 +762,7 @@ export const toCanonicalContainer = (
     const psu = normalizeModulePsu(
       id,
       moduleBoards.map((entry) => entry.board),
-      now,
+      controllerNow,
     );
     if (!psu) continue;
     hardware.psus.set(psu.id, psu.hardware);
@@ -784,7 +783,7 @@ export const toCanonicalContainer = (
     return inputs.length ? inputs : null;
   };
   const scopedRollup = (entries: BoardEntry[], moduleIds: ModuleId[]): LevelRollup => {
-    const rollup = boardRollup(entries, now);
+    const rollup = boardRollup(entries, controllerNow);
     const psuInputIds = modulePsuInputIds(moduleIds);
     return {
       ...rollup,
@@ -804,7 +803,7 @@ export const toCanonicalContainer = (
   telemetry.plant = plant.telemetry;
   telemetry.containerPlant = { containerId, hardware: plant.hardware };
   telemetry.fans = plant.fanTelemetry;
-  const boardSummary = mapWire === undefined ? undefined : boardRollup(boards, now);
+  const boardSummary = mapWire === undefined ? undefined : boardRollup(boards, controllerNow);
   const containerRollup: LevelRollup = {
     ...boardSummary,
     // Home requests the bulk map: its board health is the live device rate.
@@ -944,18 +943,12 @@ export const toErrorObservations = (
   return { reports: groupPsuErrors(errors), thermal };
 };
 
-export const toCanonicalErrors = (
-  wire: V2GetContainerMapResponse,
-  deviceId: string,
-  health: V2GetContainerHealthResponse = {},
-  now = Date.now(),
-) => visibleMinerErrors(toErrorObservations(wire, deviceId, health), now);
-
 export const toCanonicalContainerTelemetry = (
   statusWire: V2GetMiningStatusResponse,
   telemetryWire: V2GetContainerHealthResponse,
   deviceIdValue: string,
-) => toCanonicalContainer(undefined, statusWire, telemetryWire, deviceIdValue).telemetry;
+  controllerNow: number,
+) => toCanonicalContainer(undefined, statusWire, telemetryWire, deviceIdValue, controllerNow).telemetry;
 
 export const toCanonicalHashboards = (wire: V2GetContainerMapResponse): HashboardHardwareData[] =>
   flattenBoards(wire, "container:ct1").map(({ board, slot, module, hashboardId: id }) => ({
