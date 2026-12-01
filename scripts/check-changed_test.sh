@@ -187,12 +187,19 @@ esac
 SH
 chmod +x "$client_init_fixture/bin/node" "$client_init_fixture/bin/npm"
 
+# Hermit's just wrapper resets PATH. Export the fixture commands from the
+# justfile so they take precedence after the wrapper starts the recipe.
+cp "$PWD/justfile" "$client_init_fixture/justfile"
+cat >> "$client_init_fixture/justfile" <<'JUST'
+
+export PATH := env("CLIENT_INIT_FIXTURE") + "/bin:" + env("PATH")
+JUST
+
 (
   unset COREPACK_NPM_REGISTRY
   export CLIENT_INIT_FIXTURE="$client_init_fixture"
   export FAKE_NODE_VERSION=v1.0.0 FAKE_NPM_VERSION=1.0.0 FAKE_NPM_CONFIG=default
   export FAKE_HOST_PLATFORM=linux FAKE_HOST_ARCH=x64 FAKE_HOST_LIBC=glibc
-  PATH="$client_init_fixture/bin:$PATH"
   client_init_tree="$client_init_fixture/tree"
   client_init_stamp="$client_init_tree/.cache/client-deps/install-inputs.hash"
   client_init_tree_lock="$client_init_tree/client/node_modules/.package-lock.json"
@@ -203,7 +210,7 @@ chmod +x "$client_init_fixture/bin/node" "$client_init_fixture/bin/npm"
 
   # Run the recipe. Fail unless the number of recorded installs is "$1".
   expect_client_installs() {
-    just --justfile "$PWD/justfile" --working-directory "$client_init_tree" \
+    just --justfile "$client_init_fixture/justfile" --working-directory "$client_init_tree" \
       _client-init >/dev/null
     if [ "$(wc -l < "$client_init_fixture/installs" | tr -d '[:space:]')" -ne "$1" ]; then
       echo "Client dependency cache: $2" >&2
