@@ -624,6 +624,10 @@ non-finite values before Fleet stores the sample. If one plant sample lists
 the same PDU more than one time, the entries count as one sample. That sample
 has a reading only when all its entries give the same reading.
 
+The hold keeps a PDU only when its component ID is at most 255 bytes. A PDU
+with a longer component ID has no row, and the status view does not list it.
+The facility meter and the other PDUs of the sample are not affected.
+
 ### How hours close
 
 The job `container_meter_reporting_hour_job` runs each 15 minutes. It closes
