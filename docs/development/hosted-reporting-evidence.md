@@ -638,7 +638,7 @@ each hour that ended at least `grace` ago, in sequence, and writes at most
 |---|---|---|
 | `enabled` | `true` | `false` makes each run do nothing. |
 | `grace` | 30 minutes | The time after the end of an hour before it closes. |
-| `lookback` | 28 days | The oldest hour that the closer reads. The maximum is 28 days, because the plant samples expire after 30 days. |
+| `lookback` | 28 days | The oldest hour that the closer reads. The maximum is 28 days, because the plant samples expire after 30 days. The minimum is one hour more than `grace`. |
 | `max_hours` | 24 | The most hours that one run closes. |
 
 If `closed_through` is older than the lookback, the closer writes one gap row
