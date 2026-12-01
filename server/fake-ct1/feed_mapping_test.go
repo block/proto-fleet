@@ -112,6 +112,14 @@ func TestFeedMappingLifecycleAcrossTransports(t *testing.T) {
 				}
 			}
 		}
+		if phase.step == 3 {
+			board := s.Modules[0].Slots[0].Board
+			response, err := mdk.NewHashboardServiceClient(conn).GetHashboard(ctx, &mdk.GetHashboardRequest{Identifier: board.MAC})
+			lastOnline := s.StartTime.Add(simulationSamplePeriod)
+			if err != nil || !response.GetHashboard().GetHealth().GetTimestamp().AsTime().Equal(lastOnline) {
+				t.Fatalf("second cut must retain the reading from the online phase at %v: %v, %v", lastOnline, response, err)
+			}
+		}
 	}
 	// Jump past all phases: completion must not depend on polling frequency.
 	advance(4 + len(plan.Msg.Plan.Feeds)*2)
@@ -171,6 +179,129 @@ func TestFeedMappingValidationAndCancellation(t *testing.T) {
 	_, err = api.GetFeedMappingRun(ctx, &mdk.GetFeedMappingRunRequest{RunId: "unknown"})
 	if status.Code(err) != codes.NotFound {
 		t.Fatalf("unknown run: %v", err)
+	}
+}
+
+func TestFeedMappingRetainsHealthAtPowerCut(t *testing.T) {
+	boot := time.Date(2026, 9, 18, 0, 0, 0, 0, time.UTC)
+	s := newContainerState(testConfig(), boot)
+	now := boot.Add(3 * time.Hour)
+	s.now = func() time.Time { return now }
+	idleModule := s.Modules[2]
+	for _, slot := range idleModule.Slots {
+		stopBoard(slot.Board)
+	}
+	s.advance(boot)
+	s.advance(now)
+	lastOnline := now
+	board := s.Modules[0].Slots[0].Board
+	before := s.hashboardDTO(board).Health
+	idleBoard := idleModule.Slots[0].Board
+	idleBefore := s.hashboardDTO(idleBoard).Health
+
+	api := &grpcAPI{state: s}
+	cfg := mappingConfig()
+	cfg.FeedIds = []string{s.Modules[1].Slots[0].PowerFeedID}
+	started, err := api.StartFeedMappingRun(t.Context(), &mdk.StartFeedMappingRunRequest{Config: cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The first read skips the isolation phase. It must keep the most recent
+	// reading from before the cut.
+	for _, elapsed := range []time.Duration{3 * mappingPhaseDuration, 4 * mappingPhaseDuration} {
+		now = lastOnline.Add(elapsed)
+		s.advance(now)
+		detail := s.hashboardDTO(board)
+		health := detail.Health
+		if detail.MiningState != miningStateDisconnected || !health.Timestamp.Equal(lastOnline) {
+			t.Fatalf("after %v, board state = %s and health timestamp = %v, want disconnected and %v", elapsed, detail.MiningState, health.Timestamp, lastOnline)
+		}
+		if health.Hashrate != before.Hashrate || health.Power != before.Power || health.Voltage != before.Voltage ||
+			health.AverageAsicTemperatureC != before.AverageAsicTemperatureC || health.Temperatures[0] != before.Temperatures[0] {
+			t.Fatalf("after %v, health readings changed during power loss: %+v", elapsed, health)
+		}
+		if health.PsuElectrical != before.PsuElectrical || health.PsuThermal != before.PsuThermal {
+			t.Fatalf("after %v, expected the last PSU readings with their original age and validity: %+v / %+v", elapsed, health.PsuElectrical, health.PsuThermal)
+		}
+		psuObservedAt := health.Timestamp.Add(-time.Duration(health.PsuElectrical.SampleAgeMs) * time.Millisecond)
+		if !psuObservedAt.Equal(lastOnline) {
+			t.Fatalf("after %v, PSU observation moved to %v, want %v", elapsed, psuObservedAt, lastOnline)
+		}
+		idleHealth := s.hashboardDTO(idleBoard).Health
+		if idleHealth.Temperatures[0] != idleBefore.Temperatures[0] || idleHealth.PsuThermal.SrHeatsinkTemperature != idleBefore.PsuThermal.SrHeatsinkTemperature {
+			t.Fatalf("after %v, expected cooled readings from before the cut: %+v", elapsed, idleHealth)
+		}
+		feed := s.containerTelemetry().PowerFeeds[0]
+		if feed.Active || feed.PowerW != 0 || feed.State != powerFeedStateDisabled {
+			t.Fatalf("after %v, expected the cut feed to be disabled with no load: %+v", elapsed, feed)
+		}
+		sample := s.recordSample()
+		for _, metric := range []string{timeSeriesMetricTemperature, timeSeriesMetricHashrate, timeSeriesMetricPower} {
+			if value, ok := sample.metric(metric, board.MAC, 0); ok {
+				t.Fatalf("after %v, recorded an unobserved %s reading: %v", elapsed, metric, value)
+			}
+		}
+		startBoard(board)
+		s.advance(now)
+		if board.State != miningStateDisconnected || !s.boardSample(board).Timestamp.Equal(lastOnline) {
+			t.Fatalf("after %v, the feed cut must still apply after a mining write", elapsed)
+		}
+	}
+
+	_, err = api.CancelFeedMappingRun(t.Context(), &mdk.CancelFeedMappingRunRequest{RunId: started.RunId})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if health := s.hashboardDTO(board).Health; !board.isMining() || !health.Timestamp.After(lastOnline) || board.DisconnectedSample != nil {
+		t.Fatalf("cancellation must restore mining and publish fresh health: %+v", health)
+	}
+}
+
+func TestFeedMappingCutSamplesDoNotDependOnPolling(t *testing.T) {
+	boot := time.Date(2026, 9, 18, 0, 0, 0, 0, time.UTC)
+	startedAt := boot.Add(3*time.Hour + 3*time.Second)
+	lastStep := 5
+	run := func(t *testing.T, pollEachPhase bool) [3]boardSample {
+		t.Helper()
+		s := newContainerState(testConfig(), boot)
+		s.now = func() time.Time { return startedAt }
+		for _, slot := range s.Modules[1].Slots {
+			stopBoard(slot.Board)
+		}
+		s.advance(boot)
+		s.advance(startedAt)
+		cfg := mappingConfig()
+		cfg.FeedIds = []string{s.Modules[0].Slots[0].PowerFeedID, s.Modules[1].Slots[0].PowerFeedID}
+		api := &grpcAPI{state: s}
+		if _, err := api.StartFeedMappingRun(t.Context(), &mdk.StartFeedMappingRunRequest{Config: cfg}); err != nil {
+			t.Fatal(err)
+		}
+		if pollEachPhase {
+			for step := 1; step < lastStep; step++ {
+				s.advance(startedAt.Add(time.Duration(step) * mappingPhaseDuration))
+			}
+		}
+		s.advance(startedAt.Add(time.Duration(lastStep) * mappingPhaseDuration))
+		var samples [3]boardSample
+		for i, module := range s.Modules[:len(samples)] {
+			board := module.Slots[0].Board
+			if board.State != miningStateDisconnected {
+				t.Fatalf("module %s is %s, want disconnected", module.ModuleID, board.State)
+			}
+			samples[i] = s.boardSample(board)
+		}
+		return samples
+	}
+	polled, skipped := run(t, true), run(t, false)
+	for i, want := range []time.Time{
+		startedAt.Add(2 * mappingPhaseDuration),
+		startedAt.Add(4 * mappingPhaseDuration),
+		startedAt.Add(mappingPhaseDuration).Truncate(simulationSamplePeriod),
+	} {
+		if polled[i] != skipped[i] || !polled[i].Timestamp.Equal(want) {
+			t.Errorf("feed %d, last sample must be at %v: poll each phase %+v, skip phases %+v", i, want, polled[i], skipped[i])
+		}
 	}
 }
 

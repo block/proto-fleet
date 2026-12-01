@@ -1,3 +1,4 @@
+import { Code } from "@connectrpc/connect";
 import {
   containerHistoryKey,
   type ContainerHistoryMetric,
@@ -37,6 +38,9 @@ const bucketSizes: Record<number, TelemetryServiceQueryTimeSeriesParams["bucketS
   900_000: "BUCKET_SIZE_15M",
   3_600_000: "BUCKET_SIZE_1H",
 };
+
+// Fake CT1 sends this message for a wholly expired board window over REST and Connect.
+const boardHistoryRetentionMessage = "board history window predates retention";
 
 /** Canonical units and explicit missing buckets, retaining firmware min/max/count. */
 export function normalizeContainerHistory(
@@ -107,11 +111,9 @@ export async function queryContainerHistory(
   const selections = [
     ...new Map(request.selections.map((selection) => [containerHistoryKey(selection), selection])).values(),
   ];
-  for (const selection of selections) {
-    if (
-      !metrics[selection.metric] ||
-      ((selection.metric === "distributionPower" || selection.metric === "fanPower") && !selection.identifier?.trim())
-    )
+  for (const { metric, identifier } of selections) {
+    const requiresIdentifier = metric === "distributionPower" || metric === "fanPower";
+    if (!metrics[metric] || (identifier === undefined ? requiresIdentifier : !identifier.trim()))
       throw new Error("Container component history requires a metric and identifier");
   }
   const results = await mapWithConcurrency(
@@ -132,15 +134,26 @@ export async function queryContainerHistory(
         );
         return { key, series: normalizeContainerHistory(response.data, selection.metric, request.intervalMs) };
       } catch (error) {
-        const status = (error as { status?: number })?.status;
+        const response = error as { status?: number; error?: { code?: number; message?: string } } | undefined;
+        const status = response?.status;
         if (params.signal?.aborted || isAbortError(error) || status === 401 || status === 403) throw error;
+        const { metric, identifier } = selection;
+        if (
+          identifier &&
+          (metric === "hashrate" || metric === "power" || metric === "temperature") &&
+          response?.error?.code === Code.OutOfRange &&
+          response.error.message === boardHistoryRetentionMessage
+        )
+          return { key, outOfRetention: true };
         return { key, series: undefined };
       }
     },
     params.signal ?? undefined,
   );
+  const outOfRetention = results.filter((result) => result.outOfRetention).map((result) => result.key);
   return {
     series: Object.fromEntries(results.flatMap(({ key, series }) => (series ? [[key, series]] : []))),
-    unavailable: results.filter((result) => !result.series).map((result) => result.key),
+    unavailable: results.filter((result) => !result.series && !result.outOfRetention).map((result) => result.key),
+    ...(outOfRetention.length ? { outOfRetention } : {}),
   };
 }

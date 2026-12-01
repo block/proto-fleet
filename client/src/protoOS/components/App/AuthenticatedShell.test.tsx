@@ -2,7 +2,13 @@ import { act, render } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import AuthenticatedShell from "./AuthenticatedShell";
-import { asComponentId, asEntityKey, asModuleId, type MinerErrorObservations } from "@/protoOS/store/contract";
+import {
+  asComponentId,
+  asEntityKey,
+  asHashboardId,
+  asModuleId,
+  type MinerErrorObservations,
+} from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
 import { boardTemperatures } from "@/protoOS/store/utils/readingFreshness";
@@ -29,7 +35,7 @@ test("skips eager ASIC loading", () => {
   expect(mocks.hashboardStatus).not.toHaveBeenCalled();
 });
 
-test("refreshes CT1 board temperatures and PSU health on ticks and resume without polling", () => {
+test("refreshes CT1 last-online evidence, board temperatures, and PSU health without polling", () => {
   vi.useFakeTimers();
   const observedAt = Date.parse("2026-11-25T18:00:00Z");
   vi.setSystemTime(observedAt + 3_600_000);
@@ -51,6 +57,7 @@ test("refreshes CT1 board temperatures and PSU health on ticks and resume withou
     owner: { kind: "module", id: asModuleId("module-1") },
   } as const;
   const moduleKey = asEntityKey(component.owner.id);
+  const hashboardId = asHashboardId("mac:02:00:00:00:00:01");
   const sampleTime = { frameAt: observedAt, observedAt };
   const inputPower = { latest: { value: 800, units: "W" } } as const;
   const observations: MinerErrorObservations = {
@@ -102,10 +109,18 @@ test("refreshes CT1 board temperatures and PSU health on ticks and resume withou
     act(() => window.dispatchEvent(new Event("focus")));
     expect(adapter.resumeTelemetryClock).toHaveBeenCalledOnce();
     expectReadings(null, "unknown", 0);
+    store.telemetry.mergeTelemetry({
+      ...createEmptyTelemetryState(),
+      hashboards: new Map([[hashboardId, { hashboardId, unverifiedLastOnlineAt: observedAt }]]),
+    });
+    const board = () => useMinerStore.getState().telemetry.hashboards.get(hashboardId);
+    expect(board()?.lastOnlineAt).toBeUndefined();
 
     adapter.now = observedAt + 119_999;
     act(() => vi.advanceTimersByTime(1_000));
     expectReadings(25, "fault", 1);
+    expect(board()?.lastOnlineAt).toBe(observedAt);
+    expect(board()?.unverifiedLastOnlineAt).toBeUndefined();
 
     adapter.now = observedAt + 120_000;
     act(() => vi.advanceTimersByTime(1_000));

@@ -178,7 +178,7 @@ func TestSlowDeterministicSamplesAndStaleDevices(t *testing.T) {
 	}
 	offline := a.modulesByID["T2-M06"].Slots[0].Board
 	stale := a.hashboardDTO(offline)
-	if stale.Health.HashrailOK || stale.Health.RefclksOK || stale.Health.PsuThermal.ThermalStateValid || stale.Health.PsuElectrical.SampleAgeMs != 600000 {
+	if stale.Health.HashrailOK || stale.Health.RefclksOK || stale.Health.PsuThermal.ThermalStateValid || stale.Health.PsuElectrical.SampleAgeMs != 0 || !stale.Health.Timestamp.Equal(start) {
 		t.Fatalf("offline validity: %+v", stale.Health)
 	}
 	sleeping := a.hashboardDTO(a.modulesByID["T2-M03"].Slots[0].Board)

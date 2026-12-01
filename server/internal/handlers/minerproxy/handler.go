@@ -919,6 +919,7 @@ var v2AllowlistedEndpoints = []v2Endpoint{
 	{method: http.MethodGet, rest: "pools", requiresAuth: false},
 	{method: http.MethodGet, rest: "pools/diagnostics", requiresAuth: false},
 	{method: http.MethodGet, rest: "power/container/controls", requiresAuth: false},
+	{method: http.MethodGet, rest: "hashboards/*", requiresAuth: false},
 	{method: http.MethodGet, rest: "hashboards/*/asics", requiresAuth: false},
 	{method: http.MethodPut, rest: "mining/target-power", requiresAuth: false, commandKind: new(commandtype.SetPowerTarget)},
 	{method: http.MethodPost, rest: "mining/start", requiresAuth: false, commandKind: new(commandtype.StartMining)},

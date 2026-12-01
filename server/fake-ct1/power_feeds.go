@@ -23,7 +23,7 @@ func (a *grpcAPI) ListPowerFeeds(ctx context.Context, _ *mdk.ListPowerFeedsReque
 
 	for _, feed := range feeds {
 		enabled := mdk.PowerFeedState_POWER_FEED_STATE_ENABLED
-		if feed.State == powerFeedStateDisabled || !a.state.mappingFeedEnabled(feed.PowerFeedID) {
+		if feed.State == powerFeedStateDisabled {
 			enabled = mdk.PowerFeedState_POWER_FEED_STATE_DISABLED
 		}
 		current := 0.0

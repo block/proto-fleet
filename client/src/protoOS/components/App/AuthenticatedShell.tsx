@@ -26,6 +26,7 @@ const AuthenticatedShell = ({ reloadSystemInfo }: AuthenticatedShellProps) => {
       });
       const currentTime = readControllerTime();
       const { telemetry, minerStatus } = useMinerStore.getState();
+      telemetry.refreshBoardOnlineTimes(currentTime);
       telemetry.refreshBoardTemperatures(currentTime);
       telemetry.refreshPsuReadings(currentTime);
       minerStatus.refreshThermalFaults(currentTime);

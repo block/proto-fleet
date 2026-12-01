@@ -426,6 +426,46 @@ describe("MDK v2 CT1 normalization", () => {
     },
   );
 
+  test.each([
+    { time: boardNow - 120_000, now: boardNow, confirmed: true },
+    { time: boardNow + 5_000, now: boardNow, confirmed: true },
+    { time: boardNow + 5_001, now: boardNow, confirmed: false },
+    { time: boardNow + 5_001, now: NaN, confirmed: false },
+    { time: undefined, now: boardNow, confirmed: false },
+  ])("validates the last-online frame at $time against controller time $now", ({ time, now, confirmed }) => {
+    const wire: V2GetContainerMapResponse = structuredClone(map);
+    const slots = wire.containerMap!.tanks![0].modules![0].slots!;
+    const hashboard = slots[0].hashboard!;
+    const timestamp = time === undefined ? "invalid" : new Date(time).toISOString();
+    hashboard.health = { ...hashboard.health, timestamp };
+    hashboard.miningState = V2MiningState.MINING_STATE_DISCONNECTED;
+    slots.push({ hashboard: { ...hashboard, macAddress: "", serial: "HB-2" }, powerFeedId: "P2" });
+
+    const { telemetry } = toCanonicalContainer(wire, {}, {}, "ct1", now);
+    const board = telemetry.hashboards.get(asHashboardId(`mac:${hashboard.macAddress}`));
+    expect(board?.healthObservedAt).toBe(time);
+    expect(board?.lastOnlineAt).toBe(confirmed ? time : undefined);
+    expect(board?.unverifiedLastOnlineAt).toBe(Number.isNaN(now) ? time : undefined);
+    const serialOnly = telemetry.hashboards.get(asHashboardId("serial:HB-2"));
+    expect(serialOnly?.lastOnlineAt).toBeUndefined();
+    expect(serialOnly?.unverifiedLastOnlineAt).toBeUndefined();
+  });
+
+  test("uses retained board health time across disconnected polls, even as the container timestamp advances", () => {
+    const wire: V2GetContainerMapResponse = structuredClone(map);
+    const slots = wire.containerMap!.tanks![0].modules![0].slots!;
+    const hashboard = slots[0].hashboard!;
+    hashboard.miningState = V2MiningState.MINING_STATE_DISCONNECTED;
+    const withoutHealth = "02:00:00:00:00:02";
+    slots.push({ hashboard: { ...hashboard, macAddress: withoutHealth, health: {} } });
+
+    for (const now of [boardNow + 5_000, boardNow + 60_000]) {
+      const { telemetry } = toCanonicalContainer(wire, {}, { timestamp: new Date(now).toISOString() }, "ct1", now);
+      expect(telemetry.hashboards.get(asHashboardId(`mac:${hashboard.macAddress}`))?.lastOnlineAt).toBe(boardNow);
+      expect(telemetry.hashboards.get(asHashboardId(`mac:${withoutHealth}`))?.lastOnlineAt).toBeUndefined();
+    }
+  });
+
   test("preserves tank layout and rolls up actual temperature extrema", () => {
     const result = toCanonicalContainer(
       {

@@ -10,6 +10,7 @@ import type {
   V2GetSystemStatusResponse,
   V2GetTargetPowerResponse,
   V2Hashboard,
+  V2HashboardHealthError,
   V2ListPoolsResponse,
   V2Module,
   V2ModuleLayout,
@@ -75,7 +76,7 @@ import type { HashboardHardwareData } from "@/protoOS/store/types";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
 import { efficiencyValue } from "@/protoOS/store/utils/efficiency";
 import { psuRollupPower } from "@/protoOS/store/utils/psuFreshness";
-import { boardTemperatures, sourceObservationTime } from "@/protoOS/store/utils/readingFreshness";
+import { boardOnlineTimes, boardTemperatures, sourceObservationTime } from "@/protoOS/store/utils/readingFreshness";
 import { sensorReading } from "@/protoOS/store/utils/sensorReading";
 import { containerAsicPlacement } from "@/shared/utils/containerAsicLayout";
 
@@ -423,29 +424,38 @@ const groupBoards = <K>(boards: BoardEntry[], key: (entry: BoardEntry) => K) => 
   return grouped;
 };
 
-const toHashboardTelemetry = (entry: BoardEntry): HashboardTelemetry => ({
-  isolated: entry.board.isolated ?? false,
-  disconnected: entry.board.miningState === V2MiningState.MINING_STATE_DISCONNECTED,
-  faultSeverity:
-    entry.board.health?.errors?.some((error) => !entry.moduleId || !isPsuFaultCause(error.cause)) ||
-    hasBoardOperatingFault(entry.board)
-      ? "critical"
-      : entry.board.health?.warnings?.some((warning) => !entry.moduleId || !isPsuFaultCause(warning.cause))
-        ? "warning"
-        : null,
-  hashboardId: entry.hashboardId,
-  health: healthState(entry.board),
-  healthObservedAt: sourceObservationTime(entry.board.health?.timestamp)?.observedAt,
-  miningStatus: boardMiningStatus(entry.board),
-  reportedIssueCount: entry.board.health
-    ? (entry.board.health.errors?.length ?? 0) + (entry.board.health.warnings?.length ?? 0)
-    : null,
-  hashrate: latest(entry.board.health?.hashrate, "TH/s"),
-  power: latest(entry.board.health?.power, "W"),
-  efficiency: efficiencyMetric(entry.board.health?.power, entry.board.health?.hashrate),
-  temperature: latest(average(entry.board.health?.temperatures ?? []), "°C"),
-  averageAsicTemperature: latest(entry.board.health?.averageAsicTemperatureC, "°C"),
-});
+const boardFaultSeverity = (board: V2Hashboard, moduleId?: ModuleId) => {
+  const belongsToBoard = (issue: V2HashboardHealthError) => !moduleId || !isPsuFaultCause(issue.cause);
+  if (board.health?.errors?.some(belongsToBoard) || hasBoardOperatingFault(board)) return "critical";
+  if (board.health?.warnings?.some(belongsToBoard)) return "warning";
+  return null;
+};
+
+const toHashboardTelemetry = (
+  { board, moduleId, hashboardId }: BoardEntry,
+  controllerNow: number,
+): HashboardTelemetry => {
+  const { health } = board;
+  // Frigate uses the stored firmware observation time, including after the board disconnects.
+  const healthObservedAt = sourceObservationTime(health?.timestamp)?.observedAt;
+  const onlineObservation = board.macAddress ? healthObservedAt : undefined;
+  return {
+    isolated: board.isolated ?? false,
+    disconnected: board.miningState === V2MiningState.MINING_STATE_DISCONNECTED,
+    faultSeverity: boardFaultSeverity(board, moduleId),
+    hashboardId,
+    health: healthState(board),
+    healthObservedAt,
+    ...boardOnlineTimes(onlineObservation, controllerNow),
+    miningStatus: boardMiningStatus(board),
+    reportedIssueCount: health ? (health.errors?.length ?? 0) + (health.warnings?.length ?? 0) : null,
+    hashrate: latest(health?.hashrate, "TH/s"),
+    power: latest(health?.power, "W"),
+    efficiency: efficiencyMetric(health?.power, health?.hashrate),
+    temperature: latest(average(health?.temperatures ?? []), "°C"),
+    averageAsicTemperature: latest(health?.averageAsicTemperatureC, "°C"),
+  };
+};
 
 const boardMiningStatus = (board: V2Hashboard): MiningStatus => {
   if (board.isolated || board.miningState === V2MiningState.MINING_STATE_DISCONNECTED) return "unknown";
@@ -776,6 +786,7 @@ export const toCanonicalContainer = (
     modules.get(id)?.psuIds.push(psu.id);
   }
   if (mapWire !== undefined) {
+    telemetry.boardHealthClockAt = controllerNow;
     telemetry.containerModules = { containerId, moduleIds: [...modules.keys()], psus: hardware.psus };
     if (hardware.topology?.kind === "container")
       telemetry.containerInventory = { topology: hardware.topology, hashboards };
@@ -843,7 +854,7 @@ export const toCanonicalContainer = (
     telemetry.rollupsByEntity.set(asEntityKey(id), scopedRollup(boardsByModule.get(id) ?? [], [id]));
   }
   for (const entry of boards) {
-    telemetry.hashboards.set(entry.hashboardId, toHashboardTelemetry(entry));
+    telemetry.hashboards.set(entry.hashboardId, toHashboardTelemetry(entry, controllerNow));
   }
   return { hardware, telemetry };
 };

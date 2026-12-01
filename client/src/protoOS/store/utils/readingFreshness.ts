@@ -1,4 +1,4 @@
-import type { BoardTemperatureSnapshot, PsuObservationTime } from "../contract";
+import type { BoardTemperatureSnapshot, HashboardTelemetry, PsuObservationTime } from "../contract";
 import { sensorReading } from "./sensorReading";
 
 // CT1 health observations expire after two minutes. Polling does not renew them.
@@ -12,6 +12,16 @@ export function readingStatus(at: number | undefined, now = Date.now()): Reading
   if (!Number.isFinite(now) || at === undefined || !Number.isFinite(at) || at > now + MAX_FUTURE_SKEW_MS)
     return "unavailable";
   return now - at >= HEALTH_MAX_AGE_MS ? "stale" : "current";
+}
+
+export function boardOnlineTimes(
+  at: number | undefined,
+  now: number,
+): Pick<HashboardTelemetry, "lastOnlineAt" | "unverifiedLastOnlineAt"> {
+  return {
+    lastOnlineAt: readingStatus(at, now) === "unavailable" ? undefined : at,
+    unverifiedLastOnlineAt: Number.isFinite(at) && !Number.isFinite(now) ? at : undefined,
+  };
 }
 
 /** Keep the enclosing frame and the adjusted sample time for later freshness checks. */

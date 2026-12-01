@@ -67,6 +67,7 @@ func TestPermissionsFor(t *testing.T) {
 		{name: "CT1 tank lights", method: http.MethodPost, proxyPath: "/api/v2/power/container/controls/tank_led_light", want: []string{authz.PermMinerBlinkLED}},
 		{name: "CT1 controls read", method: http.MethodGet, proxyPath: "/api/v2/power/container/controls", want: []string{authz.PermMinerRead}},
 		{name: "CT1 pool history read", method: http.MethodGet, proxyPath: "/api/v2/telemetry/shares/history", want: []string{authz.PermMinerRead}},
+		{name: "CT1 hashboard read", method: http.MethodGet, proxyPath: "/api/v2/hashboards/02:00:00:00:01:01", want: []string{authz.PermMinerRead}},
 		{
 			name:      "read endpoints require miner read",
 			method:    http.MethodGet,
@@ -702,6 +703,7 @@ func TestCT1SettingsPaths(t *testing.T) {
 		{http.MethodGet, "container/map"}, {http.MethodGet, "mining/status"},
 		{http.MethodGet, "telemetry/container"}, {http.MethodGet, "pools/diagnostics"},
 		{http.MethodGet, "telemetry/shares/history"},
+		{http.MethodGet, "hashboards/02:00:00:00:01:01"},
 		{http.MethodGet, "hashboards/02:00:00:00:01:01/asics"},
 		{http.MethodPut, "mining/target-power"}, {http.MethodPost, "modules/T1-M01/run-in"},
 		{http.MethodPost, "power/container/controls/coolant_pump"},
@@ -724,6 +726,9 @@ func TestCT1SettingsPaths(t *testing.T) {
 		{http.MethodPost, "modules/../run-in"}, {http.MethodPost, "modules//run-in"},
 		{http.MethodPost, "modules/T1-M01%2fextra/run-in"}, {http.MethodPost, "modules/T1-M01?x/run-in"},
 		{http.MethodGet, "hashboards/../asics"}, {http.MethodGet, "hashboards/one/two/asics"},
+		{http.MethodGet, "hashboards"}, {http.MethodGet, "hashboards/.."},
+		{http.MethodGet, "hashboards/02:00:00:00:01:01/events"}, {http.MethodGet, "hashboards/02:00:00:00:01:01%2fextra"},
+		{http.MethodPut, "hashboards/02:00:00:00:01:01"},
 	} {
 		t.Run(endpoint.method+endpoint.rest, func(t *testing.T) {
 			if _, ok := proxyPathFor("v2", endpoint.method, endpoint.rest); ok {

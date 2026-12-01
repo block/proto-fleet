@@ -340,6 +340,10 @@ export interface LevelRollup extends LevelTelemetry {
 export interface HashboardTelemetry extends LevelTelemetry {
   /** Source health observation time; polling does not renew this timestamp. */
   healthObservedAt?: number;
+  /** Most recent MAC-keyed board health frame verified against the controller clock. */
+  lastOnlineAt?: number;
+  /** Board health frame received while controller time was unavailable. */
+  unverifiedLastOnlineAt?: number;
   hashboardId: HashboardId;
   /** Explicit isolation reported by firmware; offline alone does not imply isolation. */
   isolated?: boolean;
@@ -522,6 +526,8 @@ export interface TelemetryState {
 
 /** A polling result may also discover hardware while reading component health. */
 export interface TelemetrySnapshot extends TelemetryState {
+  /** Controller clock used to verify health frames in a complete board map. */
+  boardHealthClockAt?: number;
   /** Current physical membership, including container-owned unlocated boards. */
   containerInventory?: { topology: ContainerTopology; hashboards: Map<HashboardId, HashboardHardware> };
   /** Complete plant observations for this container; omitted components have unavailable live readings. */

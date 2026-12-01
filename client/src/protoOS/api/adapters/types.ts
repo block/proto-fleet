@@ -352,6 +352,8 @@ export interface MinerAdapter {
   ): Promise<{ hardware: HardwareState; telemetry: TelemetryState }>;
   getHashboards(params?: AdapterRequestOptions): Promise<HashboardHardwareData[]>;
   getHashboardStatus(serials: string[], params?: AdapterRequestOptions): Promise<HashboardStatus[]>;
+  /** Latest retained health observation time in milliseconds for one CT1 board by MAC. */
+  getBoardLastOnline?(mac: string, params?: AdapterRequestOptions): Promise<number | undefined>;
   /**
    * Live ASIC readings for one hashboard, one status per controller frame, until `params.signal` aborts.
    * Adapters without a per-board stream omit this capability; callers poll getHashboardStatus instead.

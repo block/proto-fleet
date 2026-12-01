@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 
-import { asDeviceId, asHashboardId, asResourceKey, ROOT_MODULE_KEY } from "./contract";
+import { asDeviceId, asHashboardId, asResourceKey, type HashboardTelemetry, ROOT_MODULE_KEY } from "./contract";
 import useMinerStore from "./useMinerStore";
+import { createEmptyTelemetryState } from "./utils/createEmptyTelemetryState";
 import { getFanId, getPsuId } from "./utils/entityIds";
 import { getAsicId } from "./utils/getAsicId";
 
@@ -238,5 +239,176 @@ describe("partial normalized store updates", () => {
       value: 65,
       units: "°C",
     });
+  });
+});
+
+describe("last confirmed board online time", () => {
+  const mac = "02:00:00:00:00:01";
+  const hashboardId = asHashboardId(`mac:${mac}`);
+  const replacementId = asHashboardId("mac:02:00:00:00:00:02");
+  const telemetry = () => useMinerStore.getState().telemetry;
+  const board = (id = hashboardId) => telemetry().hashboards.get(id);
+  const retained = () => telemetry().retainedBoardOnlineTimes.get(hashboardId);
+  const poll = (requestId: number, fields: Partial<HashboardTelemetry>, id = hashboardId, now?: number) => {
+    const snapshot = { ...createEmptyTelemetryState(), boardHealthClockAt: now };
+    snapshot.hashboards.set(id, { hashboardId: id, ...fields });
+    telemetry().mergeTelemetry(snapshot, requestId);
+  };
+
+  beforeEach(() => useMinerStore.getState().resetDeviceData());
+
+  test("orders confirmed evidence by source time and keeps live fields in request order", () => {
+    poll(2, { healthObservedAt: 2_000, lastOnlineAt: 2_000 });
+    poll(1, { healthObservedAt: 3_000, lastOnlineAt: 3_000 });
+    expect(board()?.healthObservedAt).toBe(2_000);
+    expect(board()?.lastOnlineAt).toBe(3_000);
+
+    poll(3, { healthObservedAt: 1_000, lastOnlineAt: 1_000 });
+    poll(4, { healthObservedAt: 400_000 });
+    poll(5, { healthObservedAt: undefined, disconnected: true });
+    poll(6, { healthObservedAt: undefined }, replacementId);
+    expect(board()?.healthObservedAt).toBeUndefined();
+    expect(board()?.lastOnlineAt).toBe(3_000);
+    expect(board(replacementId)?.lastOnlineAt).toBeUndefined();
+  });
+
+  test("keeps confirmed evidence while the clock is unavailable and verifies a deferred frame on recovery", () => {
+    poll(1, { healthObservedAt: 1_000, lastOnlineAt: 1_000 });
+    poll(2, { healthObservedAt: 2_000, unverifiedLastOnlineAt: 2_000 });
+    poll(3, { healthObservedAt: undefined });
+    telemetry().refreshBoardOnlineTimes(NaN);
+    expect(board()).toMatchObject({ lastOnlineAt: 1_000, unverifiedLastOnlineAt: 2_000 });
+
+    telemetry().refreshBoardOnlineTimes(1_900);
+    expect(board()?.lastOnlineAt).toBe(2_000);
+    expect(board()?.unverifiedLastOnlineAt).toBeUndefined();
+  });
+
+  test("discards an unverified future frame on clock recovery without replacing confirmed evidence", () => {
+    poll(1, { healthObservedAt: 1_000, lastOnlineAt: 1_000 });
+    poll(2, { healthObservedAt: 8_000, unverifiedLastOnlineAt: 8_000 });
+    poll(3, { healthObservedAt: 20_000, unverifiedLastOnlineAt: 20_000 }, replacementId);
+    expect(board(replacementId)).toMatchObject({ unverifiedLastOnlineAt: 20_000 });
+
+    telemetry().refreshBoardOnlineTimes(2_999);
+    telemetry().refreshBoardOnlineTimes(20_000);
+    expect(board()?.lastOnlineAt).toBe(1_000);
+    expect(board()?.unverifiedLastOnlineAt).toBeUndefined();
+    expect(board(replacementId)?.lastOnlineAt).toBeUndefined();
+    expect(board(replacementId)?.unverifiedLastOnlineAt).toBeUndefined();
+  });
+
+  test("discards deferred evidence when a subsequent poll rejects the same frame", () => {
+    poll(1, { healthObservedAt: 8_000, unverifiedLastOnlineAt: 8_000 });
+    poll(2, { healthObservedAt: 8_000 });
+    telemetry().refreshBoardOnlineTimes(8_000);
+    expect(board()?.lastOnlineAt).toBeUndefined();
+    expect(board()?.unverifiedLastOnlineAt).toBeUndefined();
+  });
+
+  test("accepts a verified map frame after a backward clock correction invalidates the previous frame", () => {
+    poll(1, { healthObservedAt: 20_000, lastOnlineAt: 20_000 }, hashboardId, 20_000);
+    poll(2, { healthObservedAt: 10_000, lastOnlineAt: 10_000 }, hashboardId, 15_000);
+    expect(board()?.lastOnlineAt).toBe(20_000);
+
+    poll(3, { healthObservedAt: 10_001, lastOnlineAt: 10_001 }, hashboardId, 14_999);
+    expect(board()?.lastOnlineAt).toBe(10_001);
+  });
+
+  test("an older map cannot retract evidence using its earlier clock estimate", () => {
+    poll(2, { healthObservedAt: 20_000, lastOnlineAt: 20_000 }, hashboardId, 15_000);
+    poll(1, { healthObservedAt: 20_000 }, hashboardId, 14_999);
+    expect(board()?.lastOnlineAt).toBe(20_000);
+  });
+
+  test("a clock correction retracts future confirmed times even without any new health poll", () => {
+    poll(1, { healthObservedAt: 20_000, lastOnlineAt: 20_000 }, hashboardId, 20_000);
+    telemetry().recordBoardLastOnline(mac, 21_000, 20_000);
+    const before = telemetry();
+    const scan = vi.spyOn(Map.prototype, "forEach");
+    try {
+      telemetry().refreshBoardOnlineTimes(16_000);
+      expect(telemetry()).toBe(before);
+      expect(scan.mock.contexts).toContain(before.hashboards);
+      expect(scan.mock.contexts).toContain(before.retainedBoardOnlineTimes);
+
+      scan.mockClear();
+      telemetry().refreshBoardOnlineTimes(17_000);
+      telemetry().refreshBoardOnlineTimes(18_000);
+      expect(scan.mock.contexts).not.toContain(before.hashboards);
+      expect(scan.mock.contexts).not.toContain(before.retainedBoardOnlineTimes);
+
+      telemetry().refreshBoardOnlineTimes(17_500);
+      expect(scan.mock.contexts).toContain(before.hashboards);
+      expect(scan.mock.contexts).toContain(before.retainedBoardOnlineTimes);
+    } finally {
+      scan.mockRestore();
+    }
+
+    telemetry().refreshBoardOnlineTimes(15_000);
+    expect(board()?.lastOnlineAt).toBe(20_000);
+    expect(retained()).toBeUndefined();
+
+    telemetry().refreshBoardOnlineTimes(14_999);
+    telemetry().refreshBoardOnlineTimes(NaN);
+    expect(board()?.healthObservedAt).toBe(20_000);
+    expect(board()?.lastOnlineAt).toBeUndefined();
+    expect(retained()).toBeUndefined();
+  });
+
+  test("checks new board observations after skipping unchanged maps", () => {
+    telemetry().refreshBoardOnlineTimes(10_000);
+    telemetry().refreshBoardOnlineTimes(11_000);
+    poll(1, { healthObservedAt: 12_000, unverifiedLastOnlineAt: 12_000 }, hashboardId, NaN);
+    telemetry().recordBoardLastOnline(mac, 12_500, NaN);
+    telemetry().refreshBoardOnlineTimes(12_000);
+
+    expect(board()?.lastOnlineAt).toBe(12_000);
+    expect(retained()?.lastOnlineAt).toBe(12_500);
+  });
+
+  test("accepts a verified retained frame after a backward clock correction", () => {
+    telemetry().recordBoardLastOnline(mac, 20_000, 20_000);
+    telemetry().recordBoardLastOnline(mac, 10_000, 14_999);
+    expect(retained()?.lastOnlineAt).toBe(10_000);
+    expect(board()).toBeUndefined();
+  });
+
+  test.each([
+    { now: 14_999, expected: 10_000 },
+    { now: 15_000, expected: 20_000 },
+  ])("checks a lower deferred frame when controller time returns at $now", ({ now, expected }) => {
+    poll(1, { healthObservedAt: 20_000, lastOnlineAt: 20_000 }, hashboardId, 20_000);
+    poll(2, { healthObservedAt: 10_000, unverifiedLastOnlineAt: 10_000 }, hashboardId, NaN);
+    expect(board()).toMatchObject({ lastOnlineAt: 20_000, unverifiedLastOnlineAt: 10_000 });
+
+    telemetry().refreshBoardOnlineTimes(now);
+    expect(board()?.lastOnlineAt).toBe(expected);
+    expect(board()?.unverifiedLastOnlineAt).toBeUndefined();
+  });
+
+  test.each([
+    { at: 1_000, valid: true },
+    { at: 5_000, valid: true },
+    { at: 60_000, valid: false },
+  ])("checks both deferred sources when retained time is $at and the clock returns", ({ at, valid }) => {
+    poll(1, { healthObservedAt: 3_000, unverifiedLastOnlineAt: 3_000 }, hashboardId, NaN);
+    telemetry().recordBoardLastOnline(mac, at, NaN);
+    expect(board()?.unverifiedLastOnlineAt).toBe(3_000);
+    expect(retained()?.unverifiedLastOnlineAt).toBe(at);
+
+    telemetry().refreshBoardOnlineTimes(3_000);
+    expect(board()?.lastOnlineAt).toBe(3_000);
+    expect(retained()).toEqual(valid ? { lastOnlineAt: at } : undefined);
+  });
+
+  test("records retained evidence without adding a live board and clears it on a device reset", () => {
+    telemetry().recordBoardLastOnline(mac, 1_000, 2_000);
+    expect(retained()?.lastOnlineAt).toBe(1_000);
+    expect(telemetry().hashboards.size).toBe(0);
+
+    useMinerStore.getState().resetDeviceData();
+    expect(retained()).toBeUndefined();
+    expect(telemetry().hashboards.size).toBe(0);
   });
 });

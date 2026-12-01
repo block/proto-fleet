@@ -380,6 +380,44 @@ describe("container Home mapping", () => {
     expect(result.average).toBe("10.0 W");
   });
 
+  it("keeps the controller's timestamps when its buckets are offset from the window", () => {
+    expect(
+      historyPoints(
+        series([
+          [125_000, 0],
+          [5_000, 10],
+        ]),
+        [0, 180_000],
+      ),
+    ).toEqual([
+      { datetime: 5_000, value: 10 },
+      { datetime: 65_000, value: null },
+      { datetime: 125_000, value: 0 },
+    ]);
+  });
+
+  it("keeps a continuous line when adjacent reports fall on different sides of a minute boundary", () => {
+    const times = [100, 59_000, 61_000, 119_000, 181_000, 239_000];
+    const points = historyPoints(series(times.map((t) => [t, 0])), [0, 300_000], undefined, "board");
+    expect(points).toEqual(times.map((datetime) => ({ datetime, value: 0 })));
+  });
+
+  it("bounds missing markers for a long outage even with a mismatched interval", () => {
+    const source = {
+      ...series([
+        [0, 5],
+        [86_400_000, 7],
+      ]),
+      bucketSizeMs: 1,
+    };
+    expect(historyPoints(source, [0, 86_400_001], undefined, "board")).toEqual([
+      { datetime: 0, value: 5 },
+      { datetime: 1, value: null },
+      { datetime: 86_399_999, value: null },
+      { datetime: 86_400_000, value: 7 },
+    ]);
+  });
+
   it("uses the last completed bucket and excludes a point at the requested end", () => {
     const result = toHomeSeries(
       "power",
@@ -394,6 +432,20 @@ describe("container Home mapping", () => {
     );
     expect(result.points).toEqual([{ datetime: 120_000, value: 0 }]);
     expect(result.latest).toBe("0.0 W");
+  });
+
+  it("preserves the Home legend's final bucket and leaves empty board history empty", () => {
+    const window: [number, number] = [0, 180_000];
+    expect(historyPoints(series([]), window)).toEqual([{ datetime: 120_000, value: null }]);
+    expect(historyPoints(series([]), window, undefined, "board")).toEqual([]);
+  });
+
+  it("marks the beginning of a board outage even when its first available reading is zero", () => {
+    expect(historyPoints(series([[120_000, 0]]), [0, 180_000], undefined, "board")).toEqual([
+      { datetime: 0, value: null },
+      { datetime: 60_000, value: null },
+      { datetime: 120_000, value: 0 },
+    ]);
   });
 
   it("joins efficiency by timestamp and rejects missing or zero denominators", () => {

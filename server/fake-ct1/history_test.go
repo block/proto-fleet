@@ -5,6 +5,22 @@ import (
 	"testing"
 )
 
+func TestBoardHistoryDistinguishesOfflineFromRecordedZero(t *testing.T) {
+	_, state := newTestServer(t)
+	boards := state.eachBoard()
+	boards[0].State = miningStateDisconnected
+	boards[1].State = miningStateIdle
+	sample := state.recordSample()
+	for _, metric := range []string{timeSeriesMetricHashrate, timeSeriesMetricPower, timeSeriesMetricTemperature} {
+		if value, ok := sample.metric(metric, boards[0].MAC, 0); ok {
+			t.Errorf("offline board reported %s = %v", metric, value)
+		}
+	}
+	if value, ok := sample.metric(timeSeriesMetricHashrate, boards[1].MAC, 1); !ok || value != 0 {
+		t.Errorf("idle board hashrate = %v (available %v), want a recorded zero", value, ok)
+	}
+}
+
 func TestTemperatureHistoryUsesBoardSensorsIncludingSleepingBoards(t *testing.T) {
 	_, state := newTestServer(t)
 	boards := state.eachBoard()

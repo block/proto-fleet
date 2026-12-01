@@ -81,7 +81,9 @@ func TestPsuDiagnosticsAcrossTransports(t *testing.T) {
 				slot.Board.State = miningState
 			}
 			state.advance(state.StartTime)
-			state.now = func() time.Time { return state.StartTime.Add(10 * time.Minute) }
+			// The bulk map includes health through the two-minute freshness boundary.
+			const elapsed = 2 * time.Minute
+			state.now = func() time.Time { return state.StartTime.Add(elapsed) }
 
 			var raw json.RawMessage
 			getJSON(t, srv, "/api/v2/container/map", &raw)
@@ -136,12 +138,8 @@ func TestPsuDiagnosticsAcrossTransports(t *testing.T) {
 			if thermal.GetInletTemperature() <= 0 || thermal.GetSrHeatsinkTemperature() <= 0 || thermal.GetPfcHeatsinkTemperature() <= 0 {
 				t.Fatalf("missing individual temperatures: %v", thermal)
 			}
-			if miningState == miningStateDisconnected {
-				if thermal.GetThermalStateValid() || electrical.GetSampleAgeMs() != 600_000 || thermal.GetTemperaturesAgeMs() != 600_000 || thermal.GetThermalStateAgeMs() != 600_000 {
-					t.Fatalf("offline PSU must retain aged evidence: %v / %v", electrical, thermal)
-				}
-			} else if !thermal.GetThermalStateValid() || electrical.GetSampleAgeMs() != 0 {
-				t.Fatal("connected PSU must report fresh, valid evidence")
+			if !thermal.GetThermalStateValid() || electrical.GetSampleAgeMs() != 0 || thermal.GetTemperaturesAgeMs() != 0 || thermal.GetThermalStateAgeMs() != 0 {
+				t.Fatalf("PSU ages and validity must describe the board frame: %v / %v", electrical, thermal)
 			}
 			for transport, response := range responses {
 				for _, slot := range response.ContainerMap.Tanks[0].Modules[0].Slots {

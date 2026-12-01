@@ -10,6 +10,7 @@ import {
   type EntityKey,
   type FanTelemetry,
   type HardwareState,
+  type HashboardId,
   type LevelRollup,
   type Measurement,
   type MetricTelemetry,
@@ -23,7 +24,7 @@ import type { MinerStore } from "../useMinerStore";
 import { createEmptyTelemetryState } from "../utils/createEmptyTelemetryState";
 import { getFanId, getHashboardId, getPsuId } from "../utils/entityIds";
 import { projectPsuReadings, psuRollupPower } from "../utils/psuFreshness";
-import { boardTemperatures } from "../utils/readingFreshness";
+import { boardOnlineTimes, boardTemperatures, readingStatus } from "../utils/readingFreshness";
 import {
   containerModuleInventoryKey,
   containerPlantInventoryKey,
@@ -150,6 +151,64 @@ const mergeMap = <K, V extends object>(target: Map<K, V>, incoming: Map<K, V>, g
   });
 };
 
+type BoardOnlineTimes = ReturnType<typeof boardOnlineTimes>;
+
+const mergeBoardOnlineTimes = (
+  board: BoardOnlineTimes,
+  previous: BoardOnlineTimes | undefined,
+  observation: BoardOnlineTimes & { healthObservedAt?: number },
+  now: number | undefined,
+  preferCurrentPending: boolean,
+) => {
+  // Last online follows the time of the verified source frame, even when polls overlap.
+  const candidate = observation.lastOnlineAt ?? -Infinity;
+  // A clock correction can make the previous frame future-dated.
+  const previousAt = previous?.lastOnlineAt;
+  const previousIsFuture = Number.isFinite(now) && readingStatus(previousAt, now) === "unavailable";
+  const previousConfirmed = previousIsFuture ? -Infinity : (previousAt ?? -Infinity);
+  const confirmed = Number.isFinite(candidate) ? Math.max(candidate, previousConfirmed) : previousConfirmed;
+  if (Number.isFinite(confirmed)) board.lastOnlineAt = confirmed;
+  else delete board.lastOnlineAt;
+  const pending = preferCurrentPending
+    ? (previous?.unverifiedLastOnlineAt ?? observation.unverifiedLastOnlineAt)
+    : (observation.unverifiedLastOnlineAt ?? previous?.unverifiedLastOnlineAt);
+  // Remove the deferred copy once the controller clock has checked the same frame.
+  const checked =
+    !preferCurrentPending &&
+    pending === observation.healthObservedAt &&
+    observation.unverifiedLastOnlineAt === undefined;
+  if (pending !== undefined && pending !== confirmed && !checked) board.unverifiedLastOnlineAt = pending;
+  else delete board.unverifiedLastOnlineAt;
+};
+
+const boardOnlineTimeChanges = (boards: ReadonlyMap<HashboardId, BoardOnlineTimes>, now: number) => {
+  let changes: Map<HashboardId, number | undefined> | undefined;
+  boards.forEach(({ lastOnlineAt, unverifiedLastOnlineAt }, id) => {
+    const invalid = lastOnlineAt !== undefined && readingStatus(lastOnlineAt, now) === "unavailable";
+    if (!invalid && unverifiedLastOnlineAt === undefined) return;
+    const previous = invalid ? undefined : lastOnlineAt;
+    const pending = readingStatus(unverifiedLastOnlineAt, now) === "unavailable" ? undefined : unverifiedLastOnlineAt;
+    const confirmed = pending !== undefined && (previous === undefined || pending > previous) ? pending : previous;
+    (changes ??= new Map()).set(id, confirmed);
+  });
+  return changes;
+};
+
+const mergeHashboards = (
+  target: TelemetryState["hashboards"],
+  incoming: TelemetryState["hashboards"],
+  gate: StalenessGate | undefined,
+  now: number | undefined,
+) => {
+  for (const [id, observation] of incoming) {
+    const previous = target.get(id);
+    const stale = isStaleWrite(gate, id);
+    const board = mergeMetrics(previous, observation, stale);
+    mergeBoardOnlineTimes(board, previous, observation, stale ? undefined : now, stale);
+    target.set(id, board);
+  }
+};
+
 const boardTemperatureFields = ["temperature", "minimumTemperature", "maximumTemperature"] as const;
 
 const refreshPsuRollup = (rollup: LevelRollup, readPower: (id: ComponentId) => number | null | undefined) => {
@@ -216,6 +275,8 @@ export interface TelemetrySlice extends TelemetryState {
   pendingContainerInventory: Map<ContainerId, NonNullable<TelemetrySnapshot["containerInventory"]>>;
   /** Tank and module readings and PSU identities belong to the latest complete map. */
   mapInventoryByContainer: Map<ContainerId, { rollupKeys: EntityKey[]; psus: Map<ComponentId, PsuHardware> }>;
+  /** Retained health reads by MAC, separate from live board telemetry. */
+  retainedBoardOnlineTimes: Map<HashboardId, BoardOnlineTimes>;
   /** A hardware fetch includes topology and telemetry from one snapshot. */
   mergeTelemetry: (telemetry: TelemetrySnapshot, requestId?: number, hardware?: HardwareState) => void;
   updateHashboardTemperatures: (
@@ -232,6 +293,8 @@ export interface TelemetrySlice extends TelemetryState {
   clearOldData: (olderThanTimestamp: number) => void;
   clearTimeSeriesData: () => void;
   clearLatestData: () => void;
+  recordBoardLastOnline: (mac: string, observedAt: number, now: number) => void;
+  refreshBoardOnlineTimes: (now: number) => void;
   refreshBoardTemperatures: (now: number) => void;
   refreshPsuReadings: (now: number) => void;
   clearAllData: () => void;
@@ -318,12 +381,46 @@ function mergeContainerInventory(
   state.hardware.resource = { status: "ready", updatedAtMs: Date.now() };
 }
 
-export const createTelemetrySlice: StateCreator<MinerStore, [["zustand/immer", never]], [], TelemetrySlice> = (
-  set,
-  get,
-) => ({
+type TelemetrySliceCreator = StateCreator<MinerStore, [["zustand/immer", never]], [], TelemetrySlice>;
+
+const createBoardOnlineTimeRefresh = (set: Parameters<TelemetrySliceCreator>[0], get: () => MinerStore) => {
+  const checkedAt = new WeakMap<ReadonlyMap<HashboardId, BoardOnlineTimes>, number>();
+  const changesSinceCheck = (boards: ReadonlyMap<HashboardId, BoardOnlineTimes>, now: number) => {
+    const previousCheck = checkedAt.get(boards);
+    // An unchanged map verified at an earlier time has no deferred or future frames to check.
+    if (previousCheck === undefined || now < previousCheck) {
+      const changes = boardOnlineTimeChanges(boards, now);
+      if (changes) return changes;
+    }
+    checkedAt.set(boards, now);
+  };
+
+  return (now: number) => {
+    if (!Number.isFinite(now)) return;
+    const { hashboards, retainedBoardOnlineTimes } = get().telemetry;
+    const changedLive = changesSinceCheck(hashboards, now);
+    const changedRetained = changesSinceCheck(retainedBoardOnlineTimes, now);
+    if (!changedLive && !changedRetained) return;
+    set((state) => {
+      changedLive?.forEach((confirmed, id) => {
+        const board = state.telemetry.hashboards.get(id)!;
+        if (confirmed === undefined) delete board.lastOnlineAt;
+        else board.lastOnlineAt = confirmed;
+        delete board.unverifiedLastOnlineAt;
+      });
+      const retained = state.telemetry.retainedBoardOnlineTimes;
+      changedRetained?.forEach((confirmed, id) => {
+        if (confirmed === undefined) retained.delete(id);
+        else retained.set(id, { lastOnlineAt: confirmed });
+      });
+    });
+  };
+};
+
+export const createTelemetrySlice: TelemetrySliceCreator = (set, get) => ({
   ...createEmptyTelemetryState(),
   lastAppliedRequestByEntity: new Map<string, number>(),
+  retainedBoardOnlineTimes: new Map(),
   pendingContainerInventory: new Map(),
   mapInventoryByContainer: new Map(),
   mergeTelemetry: (incoming, requestId, hardware) =>
@@ -432,13 +529,31 @@ export const createTelemetrySlice: StateCreator<MinerStore, [["zustand/immer", n
         gate("rollup"),
         gate("board-temperature"),
       );
-      mergeMap(state.telemetry.hashboards, incoming.hashboards, gate("hashboard"));
+      mergeHashboards(state.telemetry.hashboards, incoming.hashboards, gate("hashboard"), incoming.boardHealthClockAt);
       mergeMap(state.telemetry.asics, incoming.asics, gate("asic"));
       mergeMap(state.telemetry.fans, incoming.fans, gate("fan"));
       mergeMap(state.telemetry.plant, plant, gate("plant"));
       incoming.coolingModeByOwner.forEach((value, key) => state.telemetry.coolingModeByOwner.set(key, value));
       incoming.asicLoadByHashboard.forEach((value, key) => state.telemetry.asicLoadByHashboard.set(key, value));
     }),
+  recordBoardLastOnline: (mac, observedAt, now) =>
+    set((state) => {
+      const id = getHashboardId(mac);
+      const retained = state.telemetry.retainedBoardOnlineTimes;
+      const previous = retained.get(id);
+      const board = { ...previous };
+      const previousPending = previous?.unverifiedLastOnlineAt;
+      mergeBoardOnlineTimes(
+        board,
+        previous,
+        { healthObservedAt: observedAt, ...boardOnlineTimes(observedAt, now) },
+        now,
+        previousPending !== undefined && previousPending > observedAt,
+      );
+      if (board.lastOnlineAt === undefined && board.unverifiedLastOnlineAt === undefined) retained.delete(id);
+      else if (!shallow(board, previous)) retained.set(id, board);
+    }),
+  refreshBoardOnlineTimes: createBoardOnlineTimeRefresh(set, get),
   refreshBoardTemperatures: (now) => {
     const changes: TelemetryState["rollupsByEntity"] = new Map();
     for (const [key, rollup] of get().telemetry.rollupsByEntity) {
@@ -539,6 +654,7 @@ export const createTelemetrySlice: StateCreator<MinerStore, [["zustand/immer", n
     set((state) => {
       Object.assign(state.telemetry, createEmptyTelemetryState());
       state.telemetry.lastAppliedRequestByEntity.clear();
+      state.telemetry.retainedBoardOnlineTimes.clear();
       state.telemetry.pendingContainerInventory.clear();
       state.telemetry.mapInventoryByContainer.clear();
     }),
