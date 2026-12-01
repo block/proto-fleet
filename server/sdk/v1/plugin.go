@@ -665,6 +665,9 @@ func (s *DriverGRPCServer) ReadMiningPools(ctx context.Context, req *pb.ReadMini
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("direct pool read canceled: %w", status.FromContextError(ctx.Err()).Err())
 		}
+		if errors.Is(err, ErrDeviceIdentityMismatch) {
+			return nil, grpcStatusError("direct pool read", codes.Unavailable, ErrDeviceIdentityMismatch.Error())
+		}
 		code := status.Code(sdkErrorToGRPCStatus(err))
 		return nil, grpcStatusError("direct pool read", code, "device read failed")
 	}

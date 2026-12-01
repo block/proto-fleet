@@ -891,40 +891,52 @@ func TestHandleMinerCommand_GetMiningPoolsReturnsPayload(t *testing.T) {
 
 type directPoolTestDriver struct {
 	sdk.Driver
-	pools []sdk.ConfiguredPool
-	err   error
-}
-
-func (d directPoolTestDriver) ReadMiningPools(context.Context, sdk.DeviceInfo, sdk.SecretBundle) ([]sdk.ConfiguredPool, error) {
-	return d.pools, d.err
+	sdk.DriverPoolReader
 }
 
 func TestHandleMinerCommand_UsesDirectProtoRigPoolRead(t *testing.T) {
+	const (
+		protoDriver = minermodels.DriverNameProto
+		rig         = commonpb.DeviceClass_DEVICE_CLASS_RIG
+		serial      = "proto-serial-1"
+	)
 	pools := []sdk.ConfiguredPool{{URL: "stratum+tcp://pool.example.com:3333", Username: "worker1"}}
 	for _, tc := range []struct {
-		name     string
-		err      error
-		fallback bool
-		wantCode pb.AckCode
+		name        string
+		driverName  string
+		deviceClass commonpb.DeviceClass
+		serial      string
+		direct      bool
+		fallback    bool
+		err         error
+		wantCode    pb.AckCode
 	}{
-		{name: "direct success", wantCode: pb.AckCode_ACK_CODE_OK},
-		{name: "older plugin", err: grpcstatus.Error(codes.Unimplemented, "unknown method"), fallback: true, wantCode: pb.AckCode_ACK_CODE_OK},
-		{name: "device rejects credentials", err: grpcstatus.Error(codes.Unauthenticated, "auth rejected"), wantCode: pb.AckCode_ACK_CODE_UNAUTHENTICATED},
+		{name: "direct success", driverName: protoDriver, deviceClass: rig, serial: serial, direct: true, wantCode: pb.AckCode_ACK_CODE_OK},
+		{name: "older plugin", driverName: protoDriver, deviceClass: rig, serial: serial, direct: true, fallback: true, err: grpcstatus.Error(codes.Unimplemented, "unknown method"), wantCode: pb.AckCode_ACK_CODE_OK},
+		{name: "device rejects credentials", driverName: protoDriver, deviceClass: rig, serial: serial, direct: true, err: grpcstatus.Error(codes.Unauthenticated, "auth rejected"), wantCode: pb.AckCode_ACK_CODE_UNAUTHENTICATED},
+		{name: "non-Proto driver", driverName: "virtual", deviceClass: rig, serial: serial, fallback: true, wantCode: pb.AckCode_ACK_CODE_OK},
+		{name: "non-rig class", driverName: protoDriver, deviceClass: commonpb.DeviceClass_DEVICE_CLASS_CONTAINER, serial: serial, fallback: true, wantCode: pb.AckCode_ACK_CODE_OK},
+		{name: "no saved identity", driverName: protoDriver, deviceClass: rig, fallback: true, wantCode: pb.AckCode_ACK_CODE_OK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			driver := mocks.NewMockDriver(ctrl)
+			reader := mocks.NewMockDriverPoolReader(ctrl)
+			if tc.direct {
+				info := sdk.DeviceInfo{Host: "10.0.0.5", Port: 4028, URLScheme: "http", DeviceClass: sdk.DeviceClassRig, SerialNumber: serial}
+				reader.EXPECT().ReadMiningPools(gomock.Any(), info, gomock.Any()).Return(pools, tc.err)
+			}
 			if tc.fallback {
 				dev := mocks.NewMockDevice(ctrl)
 				dev.EXPECT().GetMiningPools(gomock.Any()).Return(pools, nil)
 				dev.EXPECT().Close(gomock.Any()).Return(nil)
 				driver.EXPECT().NewDevice(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(sdk.NewDeviceResult{Device: dev}, nil)
 			}
-			r := &RunCmd{driverGetter: fakeDriverGetter{d: directPoolTestDriver{Driver: driver, pools: pools, err: tc.err}}, minerSecrets: nodeSecretProvider{}}
+			r := &RunCmd{driverGetter: fakeDriverGetter{d: directPoolTestDriver{Driver: driver, DriverPoolReader: reader}}, minerSecrets: nodeSecretProvider{}}
 			command := withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetMiningPools{GetMiningPools: &pb.GetMiningPoolsAction{}}})
-			command.Target.DriverName = minermodels.DriverNameProto
-			command.Target.DeviceClass = commonpb.DeviceClass_DEVICE_CLASS_RIG
-			command.Target.SerialNumber = "proto-serial-1"
+			command.Target.DriverName = tc.driverName
+			command.Target.DeviceClass = tc.deviceClass
+			command.Target.SerialNumber = tc.serial
 			ack := &captureAcker{}
 
 			r.handleMinerCommand(t.Context(), nil, ack, "cmd-1", command, discardLogger(t))

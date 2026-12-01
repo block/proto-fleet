@@ -139,15 +139,17 @@ func TestPairDevice_MissingCredentialsOrDefiniteRejectionReturnsSDKAuthError(t *
 func TestReadMiningPoolsUsesOnlyIdentityLoginAndPools(t *testing.T) {
 	directReadPaths := []string{"/api/v1/pairing/info", "/api/v1/auth/login", "/api/v1/pairing/info", "/api/v1/pools"}
 	for _, tc := range []struct {
-		name             string
-		wrongIdentity    bool
-		rejectLogin      bool
-		interleavedLogin bool
-		wantCode         codes.Code
-		wantPaths        []string
+		name                      string
+		wrongIdentity             bool
+		identityChangesAfterLogin bool
+		rejectLogin               bool
+		interleavedLogin          bool
+		wantCode                  codes.Code
+		wantPaths                 []string
 	}{
 		{name: "matching identity", wantCode: codes.OK, wantPaths: directReadPaths},
 		{name: "wrong identity", wrongIdentity: true, wantCode: codes.Unavailable, wantPaths: []string{"/api/v1/pairing/info"}},
+		{name: "identity changes after login", identityChangesAfterLogin: true, wantCode: codes.Unavailable, wantPaths: directReadPaths[:3]},
 		{name: "login rejects credentials", rejectLogin: true, wantCode: codes.Unauthenticated},
 		{name: "another login replaces the token", interleavedLogin: true, wantCode: codes.Unavailable},
 	} {
@@ -162,6 +164,10 @@ func TestReadMiningPoolsUsesOnlyIdentityLoginAndPools(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				switch r.URL.Path {
 				case "/api/v1/pairing/info":
+					if tc.identityChangesAfterLogin && tokenGeneration > 0 {
+						_, _ = w.Write([]byte(`{"cb_sn":"replacement-rig","mac":"00:11:22:33:44:55"}`))
+						return
+					}
 					_, _ = w.Write([]byte(`{"cb_sn":"proto-serial-1","mac":"00:11:22:33:44:55"}`))
 				case "/api/v1/auth/login":
 					if tc.rejectLogin {
@@ -204,6 +210,9 @@ func TestReadMiningPoolsUsesOnlyIdentityLoginAndPools(t *testing.T) {
 			})
 
 			require.Equal(t, tc.wantCode, grpcstatus.Code(err), "%v", err)
+			if tc.wrongIdentity || tc.identityChangesAfterLogin {
+				require.ErrorIs(t, err, sdk.ErrDeviceIdentityMismatch)
+			}
 			if tc.wantCode == codes.OK {
 				require.Equal(t, []sdk.ConfiguredPool{{URL: "stratum+tcp://pool.example:3333", Username: "worker"}}, pools)
 			} else {
@@ -218,7 +227,7 @@ func TestReadMiningPoolsUsesOnlyIdentityLoginAndPools(t *testing.T) {
 	}
 }
 
-func TestReadMiningPoolsRequiresUsableIdentity(t *testing.T) {
+func TestReadMiningPoolsWithoutUsableIdentityIsUnsupported(t *testing.T) {
 	driver, err := New(0)
 	require.NoError(t, err)
 	_, err = driver.ReadMiningPools(t.Context(), sdk.DeviceInfo{
@@ -226,5 +235,7 @@ func TestReadMiningPoolsRequiresUsableIdentity(t *testing.T) {
 		Host:        "127.0.0.1", Port: 1, URLScheme: "http",
 		SerialNumber: " ", MacAddress: "invalid",
 	}, sdk.SecretBundle{Kind: sdk.UsernamePassword{Password: "fixture-password"}})
-	require.Equal(t, codes.InvalidArgument, grpcstatus.Code(err))
+	var sdkErr sdk.SDKError
+	require.ErrorAs(t, err, &sdkErr)
+	require.Equal(t, sdk.ErrCodeUnsupportedCapability, sdkErr.Code)
 }

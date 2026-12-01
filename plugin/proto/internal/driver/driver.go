@@ -454,7 +454,7 @@ func (d *Driver) ReadMiningPools(ctx context.Context, info sdk.DeviceInfo, secre
 		return nil, sdk.NewErrUnsupportedCapability("direct pool reads require a Proto rig")
 	}
 	if !proto.HasDeviceIdentity(info.SerialNumber, info.MacAddress) {
-		return nil, fmt.Errorf("direct pool read: %w", grpcstatus.Error(codes.InvalidArgument, "rig identity is required"))
+		return nil, sdk.NewErrUnsupportedCapability("direct pool reads require a usable rig identity")
 	}
 	credentials, err := credentialsFromSecret(secret)
 	if err != nil {
