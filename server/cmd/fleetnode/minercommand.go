@@ -197,24 +197,11 @@ func (r *RunCmd) handleMinerCommand(ctx context.Context, client gatewayClient, s
 	if mc.GetContainerMining() != nil || mc.GetSetContainerControl() != nil || mc.GetSetTankMining() != nil || mc.GetSetModuleMining() != nil || mc.GetSetBoardIdentify() != nil || mc.GetRunContainerAlarmAction() != nil || mc.GetControllerRecords() != nil || mc.GetContainerPowerFeed() != nil || mc.GetMiningGroups() != nil || mc.GetStreamBoardAsicReadings() != nil || mc.GetFrigateUpdate() != nil {
 		deviceInfo.DeviceClass = sdk.DeviceClassContainer
 	}
-	if mc.GetGetMiningPools() != nil && target.GetDriverName() == minermodels.DriverNameProto &&
-		deviceInfo.DeviceClass == sdk.DeviceClassRig && (deviceInfo.SerialNumber != "" || deviceInfo.MacAddress != "") {
-		if reader, ok := driver.(sdk.DriverPoolReader); ok {
-			pools, err := reader.ReadMiningPools(cmdCtx, deviceInfo, bundle)
-			if grpcstatus.Code(err) != codes.Unimplemented {
-				defer lease.release()
-				var payload []byte
-				if err == nil {
-					payload, err = getMiningPoolsResultPayload(pools)
-				}
-				if err != nil {
-					code, msg := classifyMinerActionError("execute command", mc, err)
-					r.sendAckWithWriteEvidence(stream, commandID, code, msg, nil, sdk.WriteEvidence(err), logger)
-					return
-				}
-				r.sendAckWithPayload(stream, commandID, pb.AckCode_ACK_CODE_OK, "", payload, logger)
-				return
-			}
+	if mc.GetGetMiningPools() != nil {
+		if payload, handled, err := readProtoRigPools(cmdCtx, driver, target, deviceInfo, bundle); handled {
+			defer lease.release()
+			r.ackMinerAction(stream, commandID, mc, payload, err, logger)
+			return
 		}
 	}
 
@@ -263,12 +250,37 @@ func (r *RunCmd) handleMinerCommand(ctx context.Context, client gatewayClient, s
 	} else {
 		payload, err = runMinerAction(cmdCtx, client, commandID, r.firmwareTempRootForDownloads(), caps, dev, mc)
 	}
+	r.ackMinerAction(stream, commandID, mc, payload, err, logger)
+}
+
+func (r *RunCmd) ackMinerAction(stream acker, commandID string, mc *pb.MinerCommand, payload []byte, err error, logger *slog.Logger) {
 	if err != nil {
 		code, msg := classifyMinerActionError("execute command", mc, err)
 		r.sendAckWithWriteEvidence(stream, commandID, code, msg, nil, sdk.WriteEvidence(err), logger)
 		return
 	}
 	r.sendAckWithPayload(stream, commandID, pb.AckCode_ACK_CODE_OK, "", payload, logger)
+}
+
+// readProtoRigPools skips the NewDevice status poll. handled is false when the
+// command must fall back to NewDevice, including for plugins without the RPC.
+func readProtoRigPools(ctx context.Context, driver sdk.Driver, target *pb.MinerConnectionDescriptor, info sdk.DeviceInfo, secret sdk.SecretBundle) (payload []byte, handled bool, err error) {
+	if target.GetDriverName() != minermodels.DriverNameProto || info.DeviceClass != sdk.DeviceClassRig || (info.SerialNumber == "" && info.MacAddress == "") {
+		return nil, false, nil
+	}
+	reader, ok := driver.(sdk.DriverPoolReader)
+	if !ok {
+		return nil, false, nil
+	}
+	pools, err := reader.ReadMiningPools(ctx, info, secret)
+	if grpcstatus.Code(err) == codes.Unimplemented {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, true, err
+	}
+	payload, err = getMiningPoolsResultPayload(pools)
+	return payload, true, err
 }
 
 type poolConfigCommand struct {

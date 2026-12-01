@@ -169,18 +169,16 @@ func TestReadMiningPoolsUsesOnlyIdentityLoginAndPools(t *testing.T) {
 				}
 			}))
 			t.Cleanup(server.Close)
-			serverURL, err := url.Parse(server.URL)
+			host, portText, err := net.SplitHostPort(server.Listener.Addr().String())
 			require.NoError(t, err)
-			host, portText, err := net.SplitHostPort(serverURL.Host)
-			require.NoError(t, err)
-			port, err := strconv.ParseInt(portText, 10, 32)
+			port, err := sdk.ParsePort(portText)
 			require.NoError(t, err)
 
 			driver, err := New(0)
 			require.NoError(t, err)
 			info := sdk.DeviceInfo{
 				DeviceClass: sdk.DeviceClassRig,
-				Host:        host, Port: int32(port), URLScheme: "http",
+				Host:        host, Port: port, URLScheme: "http",
 				SerialNumber: "proto-serial-1",
 			}
 			if tc.wrongIdentity {
