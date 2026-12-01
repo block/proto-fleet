@@ -68,8 +68,6 @@ export interface HashboardLayout {
     fill: string;
     /** Innermost content column, which sets vertical padding. */
     content: string;
-    /** CT1 reveals values only when the cell has at least 56px of width. */
-    metricValueVisibility: "always" | "when-wide";
   };
 
   /** Presentation of the hashboard summary card in the diagnostics list. */
@@ -88,6 +86,7 @@ export interface HashboardLayout {
     metric: "maximumAsicTemperature" | "averageAsicTemperature" | "power" | "efficiency" | "hashrate";
     label: string;
   }[];
+  fitBoardToScreen: boolean;
   detailStatsGrid: string;
 
   /** Title size for the hashboard detail screen header. */

@@ -12,7 +12,8 @@ const ModuleHashboardOverlay = () => {
       dialogLabel="Hashboards"
       manageFocus
       onDismiss={() => navigate({ pathname: "..", search }, { relative: "path" })}
-      bodyClassName="p-0"
+      className="!p-0"
+      bodyClassName="h-full"
     >
       <HashboardTemperatureWrapper />
     </Modal>
