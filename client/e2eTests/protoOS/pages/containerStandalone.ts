@@ -237,10 +237,12 @@ export class ContainerStandalonePage {
   }
 
   tankLights() {
-    return this.page.getByRole("checkbox", { name: "Tank lights", exact: true });
+    return this.page
+      .getByRole("region", { name: "Tank lights controls", exact: true })
+      .getByRole("checkbox", { name: "Tank lights", exact: true });
   }
 
-  /** The Power section's Tank lights switch writes at once: no confirmation and no toast. */
+  /** The Power section's Tank lights card: the same confirmed, re-read write as the cooling cards. */
   async setTankLights(enabled: boolean) {
     const written = this.page.waitForResponse(
       (response) =>
@@ -251,10 +253,16 @@ export class ContainerStandalonePage {
     await expect(lights).toBeEnabled();
     await expect(lights).toBeChecked({ checked: !enabled });
     await lights.locator("..").click();
+    await this.page
+      .getByRole("dialog", { name: `${enabled ? "Turn on" : "Turn off"} Tank lights?`, exact: true })
+      .getByRole("button", { name: enabled ? "Turn on" : "Turn off", exact: true })
+      .click();
     const response = await written;
-    await expect(this.page.getByRole("dialog")).toHaveCount(0);
     await expect(lights).toBeChecked({ checked: enabled });
     await expect(lights).toBeEnabled();
+    await expect(
+      this.page.getByTestId("toast").filter({ hasText: `Tank lights turned ${enabled ? "on" : "off"}.` }),
+    ).toBeVisible();
     return response;
   }
 

@@ -248,7 +248,7 @@ systemTest(
         enabled: desired,
       });
     }
-    // Tank lights sits in the Power section and writes at once, with no confirmation or toast.
+    // Tank lights sits in the Power section and shares the cooling cards' confirmed write queue.
     const lights = desiredControl("tank_led_light");
     const lightsWrite = await dashboard.setTankLights(lights);
     expectDirectRequest(lightsWrite.request(), baseURL!);

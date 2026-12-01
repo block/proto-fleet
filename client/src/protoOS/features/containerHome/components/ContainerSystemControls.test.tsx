@@ -38,7 +38,12 @@ const Controls = () => {
   const { loaded, update } = useContainerSettings();
   if (!loaded) return <p role="status">Loading…</p>;
   return (
-    <ContainerSystemControls settings={loaded.settings} settingsRequestedAtMs={loaded.requestedAtMs} onRead={update} />
+    <ContainerSystemControls
+      settings={loaded.settings}
+      settingsRequestedAtMs={loaded.requestedAtMs}
+      settingsRequestId={loaded.requestId}
+      onRead={update}
+    />
   );
 };
 // The Systems page: Cooling and Power each render their own form from one read of the controls.
@@ -50,6 +55,7 @@ const SplitControls = ({ sections }: { sections: ControlSection[][] }) => {
       key={section.join()}
       settings={loaded.settings}
       settingsRequestedAtMs={loaded.requestedAtMs}
+      settingsRequestId={loaded.requestId}
       sections={section}
       onRead={update}
     />

@@ -36,8 +36,13 @@ interface ContainerControlWritesOptions {
   settings: ContainerSettings;
   /** When `settings` was requested. A newer read than this form's last one is adopted. */
   settingsRequestedAtMs: number;
-  /** Each confirmed read of the controls, so the host's `settings` stay current across remounts. */
-  onRead?: (settings: ContainerSettings, requestedAtMs: number) => void;
+  /** The store's request sequence number of `settings`; when given, it orders reads instead of time. */
+  settingsRequestId?: number;
+  /**
+   * Each confirmed read of the controls, so the host's `settings` stay current across remounts.
+   * `requestId` is the store's request sequence number taken when the read was sent.
+   */
+  onRead?: (settings: ContainerSettings, requestedAtMs: number, requestId?: number) => void;
 }
 
 /**
@@ -47,7 +52,12 @@ interface ContainerControlWritesOptions {
  * then follows the controller's reads, including reads another form on the page hands back
  * through `onRead`, so two forms over one controller never show it in two states.
  */
-export function useContainerControlWrites({ settings, settingsRequestedAtMs, onRead }: ContainerControlWritesOptions) {
+export function useContainerControlWrites({
+  settings,
+  settingsRequestedAtMs,
+  settingsRequestId,
+  onRead,
+}: ContainerControlWritesOptions) {
   const { adapter } = useMinerHosting();
   const authRetry = useAuthRetry();
   const unit = useTemperatureUnit();
@@ -88,7 +98,7 @@ export function useContainerControlWrites({ settings, settingsRequestedAtMs, onR
   const pendingControlCount = useRef(0);
   const requests = useRef(new Set<AbortController>());
   const needsRefresh = useRef(false);
-  const lastReadAtMs = useRef(settingsRequestedAtMs);
+  const lastRead = useRef({ atMs: settingsRequestedAtMs, requestId: settingsRequestId });
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -103,8 +113,8 @@ export function useContainerControlWrites({ settings, settingsRequestedAtMs, onR
     automatic === true ? "dry_cooler_auto_temp_c" : automatic === false ? "dry_cooler_manual_speed_percent" : undefined;
   const coolerSetpoints = settings.setpoints.filter((item) => item.name === coolerTarget);
   /** Shows a read of the controller, keeping edits that have not been saved yet. */
-  const adopt = (current: ContainerSettings, requestedAtMs: number) => {
-    lastReadAtMs.current = requestedAtMs;
+  const adopt = (current: ContainerSettings, requestedAtMs: number, requestId?: number) => {
+    lastRead.current = { atMs: requestedAtMs, requestId };
     saved.current = Object.fromEntries([
       ...controlStates(current),
       ...current.setpoints.map((item) => [item.name, item.value]),
@@ -121,18 +131,24 @@ export function useContainerControlWrites({ settings, settingsRequestedAtMs, onR
     needsRefresh.current = false;
     setStale(false);
   };
-  const applyRead = (current: ContainerSettings, requestedAtMs: number) => {
-    onRead?.(current, requestedAtMs);
-    adopt(current, requestedAtMs);
+  const applyRead = (current: ContainerSettings, requestedAtMs: number, requestId?: number) => {
+    onRead?.(current, requestedAtMs, requestId);
+    adopt(current, requestedAtMs, requestId);
   };
-  // A newer read from elsewhere on the page (another form's confirming read, or a remount's
-  // fresh load) is adopted between writes; during a write, the queue re-reads before writing.
+  // A newer reading from elsewhere on the page (another form's confirming read, a telemetry poll,
+  // or a remount's fresh load) is adopted between writes; during a write, the queue re-reads
+  // before writing. Readings are ordered by request sequence when they carry one, else by time.
   useEffect(() => {
-    if (settingsRequestedAtMs <= lastReadAtMs.current) return;
-    if (pendingCount.current === 0) adopt(settings, settingsRequestedAtMs);
+    const { atMs, requestId } = lastRead.current;
+    const newer =
+      settingsRequestId !== undefined && requestId !== undefined
+        ? settingsRequestId > requestId
+        : settingsRequestedAtMs > atMs;
+    if (!newer) return;
+    if (pendingCount.current === 0) adopt(settings, settingsRequestedAtMs, settingsRequestId);
     else needsRefresh.current = true;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `settings` travels with its timestamp.
-  }, [settingsRequestedAtMs]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `settings` travels with its sequence and time.
+  }, [settingsRequestedAtMs, settingsRequestId]);
   // The PLC owned the dry cooler during the run, so show what it reads now. A change still being
   // saved re-reads on its own; without a usable read, the next change re-reads before writing.
   const fanReversalSettled = (current: ContainerSettings | undefined, requestedAtMs: number) => {
@@ -182,11 +198,13 @@ export function useContainerControlWrites({ settings, settingsRequestedAtMs, onR
     };
     const refreshSettings = async () => {
       try {
+        // Sequenced with the telemetry polls, so the host can tell which reading is newer.
+        const { requestId } = useMinerStore.getState().beginStoreWrite();
         const requestedAtMs = Date.now();
         const current = await request((params) => adapter!.getContainerSettings!(params));
         if (!isCurrent()) return;
         if (!current || !hasControlSurface(current)) throw new Error("Controls are unavailable on this container.");
-        applyRead(current, requestedAtMs);
+        applyRead(current, requestedAtMs, requestId);
       } catch (error) {
         if (isCurrent()) {
           needsRefresh.current = true;

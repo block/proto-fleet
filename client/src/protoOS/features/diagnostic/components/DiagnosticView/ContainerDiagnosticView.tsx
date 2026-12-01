@@ -3,12 +3,12 @@ import clsx from "clsx";
 
 import ControllerDiagnostics from "./ControllerDiagnostics";
 import { Panel } from "./diagnosticLayout";
-import { useContainerControl } from "./useContainerControl";
 import { useControllerDiagnosticsSupported } from "./useControllerDiagnostics";
 import { usePowerFeeds } from "./usePowerFeeds";
 import { mappingRunActive } from "@/protoOS/api/adapters/feedMapping";
-import type { TelemetryLevel } from "@/protoOS/api/adapters/types";
+import type { ContainerSettings, TelemetryLevel } from "@/protoOS/api/adapters/types";
 import { useTelemetry } from "@/protoOS/api/hooks/useTelemetry";
+import { ContainerControlsContext } from "@/protoOS/features/containerHome/components/containerControlsContext";
 import ContainerPlantAlarms from "@/protoOS/features/containerHome/components/ContainerPlantAlarms";
 import { hasControlSurface, useContainerSettings } from "@/protoOS/features/containerHome/components/containerSettings";
 import ContainerSystemControls, {
@@ -19,6 +19,7 @@ import {
   buildCoolingFlowReadings,
   buildSystemSchematicProps,
 } from "@/protoOS/features/containerHome/components/systemSchematicProps";
+import { useContainerControlWrites } from "@/protoOS/features/containerHome/components/useContainerControlWrites";
 import { useFeedMappingState } from "@/protoOS/features/feedMapping/feedMappingContext";
 import { useObservationTime } from "@/protoOS/hooks/usePsuObservationTime";
 import { asEntityKey, type MetricTelemetry, type PlantHardware, type PlantTelemetry } from "@/protoOS/store/contract";
@@ -183,8 +184,29 @@ const COOLING_SECTIONS: ControlSection[] = ["pump", "cooler", "fanReversal", "ai
 // The card grid the plant controls share; a section with one card takes one column.
 const CONTROL_GRID = "grid gap-4 tablet:grid-cols-2 laptop:grid-cols-3";
 
-// The plant controls that act on the cooling loop, laid out under the schematic they affect.
 type SettingsState = ReturnType<typeof useContainerSettings>;
+const NO_SETTINGS: ContainerSettings = { supported: false, controls: [], setpoints: [] };
+
+// One form for every plant control on the page: the Cooling and Power cards share its write queue,
+// so a write waits for the previous one's confirming read whichever section sent it, and they show
+// the same read. It seeds empty and adopts the controls read when it lands.
+const PlantControlsProvider = ({
+  settings: { loaded, update },
+  children,
+}: {
+  settings: SettingsState;
+  children: ReactNode;
+}) => {
+  const form = useContainerControlWrites({
+    settings: loaded?.settings ?? NO_SETTINGS,
+    settingsRequestedAtMs: loaded?.requestedAtMs ?? 0,
+    settingsRequestId: loaded?.requestId ?? 0,
+    onRead: update,
+  });
+  return <ContainerControlsContext.Provider value={form}>{children}</ContainerControlsContext.Provider>;
+};
+
+// The plant controls that act on the cooling loop, laid out under the schematic they affect.
 
 const CoolingControls = ({ settings: { loaded, error, supported, update } }: { settings: SettingsState }) => {
   if (!supported) return null;
@@ -207,21 +229,28 @@ const CoolingControls = ({ settings: { loaded, error, supported, update } }: { s
         sections={COOLING_SECTIONS}
         settings={loaded.settings}
         settingsRequestedAtMs={loaded.requestedAtMs}
+        settingsRequestId={loaded.requestId}
         onRead={update}
       />
     </div>
   );
 };
 
-// The main circuit breaker acts on the whole container's power, so it sits with the power feeds.
-// The Cooling section reports the controls read's loading and errors; this only adds the card.
-const BreakerControls = ({ settings: { loaded, update } }: { settings: SettingsState }) => {
-  if (!loaded || loaded.settings.mainCircuitBreaker === undefined) return null;
+// The main circuit breaker acts on the whole container's power, and lighting is not part of the
+// cooling loop, so both sit with the power feeds. The Cooling section reports the controls read's
+// loading and errors; this only adds the cards.
+const WHOLE_CONTAINER_SECTIONS: ControlSection[] = ["breaker", "lights"];
+const WholeContainerControls = ({ settings: { loaded, update } }: { settings: SettingsState }) => {
+  if (!loaded) return null;
+  const { settings } = loaded;
+  if (settings.mainCircuitBreaker === undefined && !settings.controls.some((item) => item.name === "tank_led_light"))
+    return null;
   return (
     <ContainerSystemControls
-      sections={["breaker"]}
-      settings={loaded.settings}
+      sections={WHOLE_CONTAINER_SECTIONS}
+      settings={settings}
       settingsRequestedAtMs={loaded.requestedAtMs}
+      settingsRequestId={loaded.requestId}
       onRead={update}
     />
   );
@@ -407,31 +436,6 @@ const PowerRow = ({
     <td className={clsx(cell, "text-right")}>{children}</td>
   </tr>
 );
-
-// Lighting is not part of the cooling loop; it sits with the other on/off switches here.
-const TankLights = ({ plant }: { plant?: PlantTelemetry }) => {
-  const { setControl, pending, error, supported } = useContainerControl();
-  const control = plant?.controls?.find((item) => item.name === "tank_led_light");
-  if (!control) return null;
-  return (
-    <Panel>
-      <div className="flex items-center justify-between gap-5">
-        <span className="text-emphasis-300">Tank lights</span>
-        <Switch
-          ariaLabel="Tank lights"
-          checked={Boolean(control.enabled)}
-          disabled={!supported || !control.stateKnown || pending}
-          setChecked={() => void setControl("tank_led_light", !control.enabled)}
-        />
-      </div>
-      {error ? (
-        <p role="alert" className="mt-3 text-200 text-intent-critical-fill">
-          {error}
-        </p>
-      ) : null}
-    </Panel>
-  );
-};
 
 const PowerDiagnostics = ({ data, settings }: { data: ContainerDiagnostics; settings: SettingsState }) => {
   const power = usePowerFeeds();
@@ -627,8 +631,7 @@ const PowerDiagnostics = ({ data, settings }: { data: ContainerDiagnostics; sett
       </Panel>
       {/* The whole-container switches, under the feeds. `empty:hidden` drops the gap when there are none. */}
       <div className={clsx("mt-4 empty:hidden", CONTROL_GRID)}>
-        <BreakerControls settings={settings} />
-        <TankLights plant={plant} />
+        <WholeContainerControls settings={settings} />
       </div>
       {confirmation && confirmation.generation === generation ? (
         <Dialog
@@ -707,18 +710,20 @@ const ContainerDiagnosticView = ({ className }: { className?: string }) => {
         write in flight, its confirming read, and a pending re-read survive a tab change. The gap
         layout ignores hidden sections. The Controllers section only reads, so it mounts on demand.
       */}
-      <div className="flex flex-col gap-12">
-        <div hidden={!show("cooling")}>
-          <CoolingDiagnostics data={data} settings={settings} />
+      <PlantControlsProvider settings={settings}>
+        <div className="flex flex-col gap-12">
+          <div hidden={!show("cooling")}>
+            <CoolingDiagnostics data={data} settings={settings} />
+          </div>
+          <div hidden={!show("power")}>
+            <PowerDiagnostics data={data} settings={settings} />
+          </div>
+          <div hidden={!show("alarms")}>
+            <AlarmsDiagnostics settings={settings} />
+          </div>
+          {show("controllers") ? <ControllerDiagnostics /> : null}
         </div>
-        <div hidden={!show("power")}>
-          <PowerDiagnostics data={data} settings={settings} />
-        </div>
-        <div hidden={!show("alarms")}>
-          <AlarmsDiagnostics settings={settings} />
-        </div>
-        {show("controllers") ? <ControllerDiagnostics /> : null}
-      </div>
+      </PlantControlsProvider>
     </div>
   );
 };

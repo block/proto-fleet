@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import clsx from "clsx";
 import { useDryCoolerHold } from "../hooks/useFanReversalReadback";
+import { type ContainerControlsForm, useSharedContainerControls } from "./containerControlsContext";
 import ContainerFanReversal from "./ContainerFanReversal";
 import { DryCoolerManageModal, type Setpoint, SetpointManageModal } from "./ContainerManageModals";
 import { isTemperature, MAIN_BREAKER, setpointLabel, useContainerControlWrites } from "./useContainerControlWrites";
@@ -21,23 +22,37 @@ const panel = "rounded-xl bg-surface-elevated-base p-6 shadow-100";
 interface ContainerSystemControlsProps {
   settings: ContainerSettings;
   settingsRequestedAtMs: number;
+  /** The store's request sequence number of `settings`, which orders reads against telemetry polls. */
+  settingsRequestId?: number;
   /** Which equipment to show; everything by default. */
   sections?: ControlSection[];
   /** Each confirmed read of the controls, so the host's `settings` stay current across remounts. */
-  onRead?: (settings: ContainerSettings, requestedAtMs: number) => void;
+  onRead?: (settings: ContainerSettings, requestedAtMs: number, requestId?: number) => void;
 }
 
 /**
  * The container plant controls: one card per piece of equipment with its switch and current
  * setting, edited through a Manage modal. The cards join the host's grid. Changes save as they are
- * made; each write is confirmed by re-reading the controller before the next one is sent.
+ * made; each write is confirmed by re-reading the controller before the next one is sent. Under a
+ * `ContainerControlsContext` provider the cards use the page's shared form, so every section's
+ * writes go through one queue; otherwise this runs its own.
  */
-export default function ContainerSystemControls({
+export default function ContainerSystemControls(props: ContainerSystemControlsProps) {
+  const shared = useSharedContainerControls();
+  return shared ? <ContainerSystemControlCards {...props} form={shared} /> : <OwnedControls {...props} />;
+}
+
+const OwnedControls = ({ onRead, ...props }: ContainerSystemControlsProps) => {
+  const form = useContainerControlWrites({ ...props, onRead });
+  return <ContainerSystemControlCards {...props} form={form} />;
+};
+
+function ContainerSystemControlCards({
   settings,
   settingsRequestedAtMs,
   sections = ALL_SECTIONS,
-  onRead,
-}: ContainerSystemControlsProps) {
+  form,
+}: Omit<ContainerSystemControlsProps, "onRead"> & { form: ContainerControlsForm }) {
   const { adapter, isFleetHosted } = useMinerHosting();
   const unit = useTemperatureUnit();
   const {
@@ -56,7 +71,7 @@ export default function ContainerSystemControls({
     saveControl,
     refresh,
     fanReversalSettled,
-  } = useContainerControlWrites({ settings, settingsRequestedAtMs, onRead });
+  } = form;
   // Which card's Manage modal is open: a setpoint name, or "dry_cooler" for mode and its setting.
   const [managing, setManaging] = useState<string>();
   // The PLC runs the reversal on the dry cooler; its settings stay as they are until it ends.

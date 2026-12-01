@@ -28,15 +28,6 @@ const deferred = <T,>() => {
   return { promise, resolve };
 };
 
-const telemetryWithTarget = (value: number) => {
-  const telemetry = createEmptyTelemetryState();
-  telemetry.plant.set(plantId, {
-    componentId: plantId,
-    setpoints: [{ name: "dry_cooler_auto_temp_c", value, unit: "°C" }],
-  });
-  return telemetry;
-};
-
 const feedId = (name: string) => asComponentId(`container:ct1:power-feed:${name}`);
 
 /** Switches the Cooling section to its table and returns one reading's value cell. */
@@ -162,7 +153,8 @@ describe("Container diagnostics", () => {
     }
   });
 
-  test("shows the tabs for the remaining sections and switches among them", () => {
+  test("shows the tabs for the remaining sections and switches among them", async () => {
+    hosting.adapter = coolingAdapter();
     render(<ContainerDiagnosticView />);
     expect(
       within(screen.getAllByTestId("segmented-control")[0])
@@ -183,7 +175,7 @@ describe("Container diagnostics", () => {
     expect(screen.getByRole("heading", { name: "Power" })).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "PDU 1 power" })).toBeInTheDocument();
     // Lighting sits after the power table now that there is no Controls section.
-    expect(screen.getByRole("checkbox", { name: "Tank lights" })).toBeInTheDocument();
+    expect(await screen.findByRole("checkbox", { name: "Tank lights" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Cooling" })).not.toBeInTheDocument();
 
     fireEvent.mouseDown(screen.getByRole("button", { name: "Alarms" }));
@@ -873,83 +865,86 @@ describe("Container diagnostics", () => {
     expect(section.queryByRole("button", { name: "Reset alarms" })).not.toBeInTheDocument();
   });
 
-  test("writes supported controls and refreshes without optimistic state", async () => {
-    const command = deferred<void>();
-    const setContainerControl = vi.fn(() => command.promise);
-    hosting.adapter = {
-      setContainerControl,
-      getCurrentTelemetry: vi.fn().mockResolvedValue(createEmptyTelemetryState()),
-    } as unknown as MinerAdapter;
-    render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Tank lights" }));
-    expect(setContainerControl).toHaveBeenCalledWith("tank_led_light", true, expect.anything());
-    expect(screen.getByRole("checkbox", { name: "Tank lights" })).not.toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Tank lights" })).toBeDisabled();
-    await act(async () => command.resolve());
-    expect(hosting.adapter.getCurrentTelemetry).toHaveBeenCalledWith(["miner"]);
-  });
-
-  test("does not repeat a successful control command when refresh fails", async () => {
-    const setContainerControl = vi.fn().mockResolvedValue(undefined);
-    hosting.adapter = {
-      setContainerControl,
-      getCurrentTelemetry: vi.fn().mockRejectedValue(new Error("Refresh failed")),
-    } as unknown as MinerAdapter;
-    render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Tank lights" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Command sent.");
-    expect(setContainerControl).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("checkbox", { name: "Tank lights" })).toBeEnabled();
-  });
-
-  test("reports control failures without changing the displayed state", async () => {
-    hosting.adapter = {
-      setContainerControl: vi.fn().mockRejectedValue(new Error("Command rejected")),
-      getCurrentTelemetry: vi.fn(),
-    } as unknown as MinerAdapter;
-    render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Tank lights" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not change the control.");
-    expect(screen.getByRole("checkbox", { name: "Tank lights" })).not.toBeChecked();
-    expect(hosting.adapter.getCurrentTelemetry).not.toHaveBeenCalled();
-  });
-
-  test("does not refresh the previous device when a control completes after switching devices", async () => {
-    const command = deferred<void>();
-    const getCurrentTelemetry = vi.fn();
-    hosting.adapter = {
-      setContainerControl: vi.fn(() => command.promise),
-      getCurrentTelemetry,
-    } as unknown as MinerAdapter;
-    render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Tank lights" }));
-    await act(async () => {
-      useMinerStore.getState().resetDeviceData();
-      command.resolve();
+  test("switches the tank lights through the shared queue, confirming first and re-reading after", async () => {
+    const lightsOff = settings({
+      controls: settings().controls.map((item) =>
+        item.name === "tank_led_light" ? { ...item, enabled: false } : item,
+      ),
     });
-    expect(getCurrentTelemetry).not.toHaveBeenCalled();
-  });
-
-  test("discards control telemetry returned after switching devices", async () => {
-    const response = deferred<ReturnType<typeof createEmptyTelemetryState>>();
-    const getCurrentTelemetry = vi.fn(() => response.promise);
-    hosting.adapter = {
+    hosting.adapter = coolingAdapter({
+      getContainerSettings: vi.fn().mockResolvedValueOnce(settings()).mockResolvedValue(lightsOff),
       setContainerControl: vi.fn().mockResolvedValue(undefined),
-      getCurrentTelemetry,
-    } as unknown as MinerAdapter;
+    });
     render(<ContainerDiagnosticView />);
     fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Tank lights" }));
-    await waitFor(() => expect(getCurrentTelemetry).toHaveBeenCalled());
-    await act(async () => {
-      useMinerStore.getState().resetDeviceData();
-      response.resolve(telemetryWithTarget(19));
+    const lights = await screen.findByRole("checkbox", { name: "Tank lights" });
+    expect(lights).toBeChecked();
+    fireEvent.click(lights);
+    expect(hosting.adapter.setContainerControl).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: "Turn off Tank lights?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Turn off" }));
+
+    await waitFor(() =>
+      expect(hosting.adapter!.setContainerControl).toHaveBeenCalledWith("tank_led_light", false, expect.anything()),
+    );
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Tank lights" })).not.toBeChecked());
+    expect(hosting.adapter.getContainerSettings).toHaveBeenCalledTimes(2);
+    expect(pushToast).toHaveBeenCalledWith({ message: "Tank lights turned off.", status: "success" });
+  });
+
+  test("runs Cooling and Power writes through one queue", async () => {
+    hosting.isFleetHosted = false;
+    const reread = deferred<ContainerSettings>();
+    hosting.adapter = coolingAdapter({
+      getContainerSettings: vi
+        .fn()
+        .mockResolvedValueOnce(settings())
+        .mockImplementationOnce(() => reread.promise)
+        .mockResolvedValue(settings()),
+      setContainerControl: vi.fn().mockResolvedValue(undefined),
+      setMainCircuitBreakerState: vi.fn().mockResolvedValue(undefined),
     });
-    expect(useMinerStore.getState().telemetry.plant.size).toBe(0);
+    try {
+      render(<ContainerDiagnosticView />);
+      const breaker = await screen.findByLabelText("Main circuit breaker closed");
+      expect(breaker).toBeEnabled();
+      fireEvent.click(screen.getByRole("checkbox", { name: "Coolant pump power" }));
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Turn off" }));
+      await waitFor(() => expect(hosting.adapter!.setContainerControl).toHaveBeenCalledOnce());
+
+      // The pump write is still waiting for its confirming read, so the Power switches wait too.
+      expect(screen.getByLabelText("Main circuit breaker closed")).toBeDisabled();
+      expect(screen.getByRole("checkbox", { name: "Tank lights" })).toBeDisabled();
+      await act(async () => reread.resolve(settings()));
+      await waitFor(() => expect(screen.getByLabelText("Main circuit breaker closed")).toBeEnabled());
+    } finally {
+      hosting.isFleetHosted = true;
+    }
+  });
+
+  test("follows control states from a telemetry poll sent after the last read, not before it", async () => {
+    hosting.adapter = coolingAdapter();
+    // A poll already in flight when the page opened: its sequence number predates the controls read.
+    const earlier = useMinerStore.getState().beginStoreWrite();
+    render(<ContainerDiagnosticView />);
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    const pump = await screen.findByRole("checkbox", { name: "Coolant pump power" });
+    expect(pump).toBeChecked();
+    const poll = (enabled: boolean, requestId: number) =>
+      act(() => {
+        const telemetry = createEmptyTelemetryState();
+        telemetry.plant.set(plantId, {
+          componentId: plantId,
+          controls: [{ name: "coolant_pump", enabled, stateKnown: true }],
+        });
+        useMinerStore.getState().telemetry.mergeTelemetry(telemetry, requestId);
+      });
+
+    await poll(false, earlier.requestId);
+    expect(screen.getByRole("checkbox", { name: "Coolant pump power" })).toBeChecked();
+    await poll(false, useMinerStore.getState().beginStoreWrite().requestId);
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Coolant pump power" })).not.toBeChecked());
+    expect(hosting.adapter.setContainerControl).not.toHaveBeenCalled();
   });
 
   const addFeeds = (
