@@ -11,7 +11,9 @@ const psuEfficiency = 14.9 / 15.5
 // All endpoints use this sampling clock. Values are functions of time, seed,
 // location and controls, never of request order. Call while holding s.mu.
 func (s *ContainerState) advance(now time.Time) {
-	s.sampleTime = now.Truncate(5 * time.Second)
+	next := now.Truncate(5 * time.Second)
+	s.accumulateEnergy(next)
+	s.sampleTime = next
 	s.observedAt = now
 	s.advanceFeedMapping(now)
 	for _, b := range s.eachBoard() {
@@ -24,6 +26,27 @@ func (s *ContainerState) advance(now time.Time) {
 				b.DisconnectedSample = &sample
 			}
 		}
+	}
+}
+
+// Meter counters are the one reading that depends on elapsed time, as on real
+// meters: each move of the sample clock adds the power at the previous sample
+// for the time since then. Every caller that moves s.sampleTime forward must
+// call this first, or that interval is not metered. Advancing happens before a
+// mutation, so a control change applies only to later energy. The counters
+// start at zero and never go down.
+func (s *ContainerState) accumulateEnergy(next time.Time) {
+	if !next.After(s.sampleTime) {
+		return
+	}
+	hours := next.Sub(s.sampleTime).Hours()
+	t := s.containerTelemetry()
+	s.facilityEnergyKWh += t.Plant.FacilityPowerW * hours / 1000
+	if s.pduEnergyKWh == nil {
+		s.pduEnergyKWh = make(map[string]float64, len(t.PowerDistributions))
+	}
+	for _, pdu := range t.PowerDistributions {
+		s.pduEnergyKWh[pdu.ComponentID] += pdu.ActivePowerW * hours / 1000
 	}
 }
 
@@ -107,6 +130,7 @@ func (s *ContainerState) containerTelemetry() containerTelemetryResponse {
 	voltage := 480 + 5*s.wave(600, 300)
 	for _, tank := range s.Tanks {
 		pdu := powerDistribution{ComponentID: fmt.Sprintf("pdu-%d", tank.ID)}
+		pdu.ActiveEnergyKWh = s.pduEnergyKWh[pdu.ComponentID]
 		for _, m := range tank.Modules {
 			power := 0.0
 			for _, slot := range m.Slots {
@@ -229,6 +253,7 @@ func (s *ContainerState) containerTelemetry() containerTelemetryResponse {
 			TankALiquidLevelMm:            500 + 5*s.wave(704, 600), TankBLiquidLevelMm: 450 + 5*s.wave(705, 600),
 			TotalPowerW: ac, HeatRejectionPowerW: fanPower, FacilityPowerW: facility,
 			PowerFactor: pf, PUE: pue, FlowRateLpm: flow,
+			ActiveEnergyKWh: s.facilityEnergyKWh,
 		},
 	}
 }

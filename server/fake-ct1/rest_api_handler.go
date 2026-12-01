@@ -396,6 +396,7 @@ type powerDistribution struct {
 	ComponentID     string  `json:"componentId"`
 	ActiveFeedCount int     `json:"activeFeedCount"`
 	ActivePowerW    float64 `json:"activePowerW"`
+	ActiveEnergyKWh float64 `json:"activeEnergyKwh"`
 }
 
 const (
@@ -534,6 +535,7 @@ type plantTelemetry struct {
 	PowerFactor                   float64 `json:"powerFactor"`
 	PUE                           float64 `json:"pue"`
 	FlowRateLpm                   float64 `json:"flowRateLpm"`
+	ActiveEnergyKWh               float64 `json:"activeEnergyKwh"`
 }
 
 type asicsResponse struct {

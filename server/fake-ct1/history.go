@@ -51,6 +51,7 @@ func (s *ContainerState) recordUntil(now time.Time) {
 	samples := s.history.Samples
 	last := samples[len(samples)-1].At
 	for at := maxTime(last.Truncate(time.Minute).Add(time.Minute), now.Add(-historyRetention).Truncate(time.Minute)); !at.After(now); at = at.Add(time.Minute) {
+		s.accumulateEnergy(at)
 		s.sampleTime = at
 		s.history.Samples = append(s.history.Samples, s.recordSample())
 	}
