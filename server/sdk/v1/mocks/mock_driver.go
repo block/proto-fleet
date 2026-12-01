@@ -1104,6 +1104,45 @@ func (mr *MockDriverMockRecorder) PairDevice(ctx, device, access any) *gomock.Ca
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PairDevice", reflect.TypeOf((*MockDriver)(nil).PairDevice), ctx, device, access)
 }
 
+// MockDriverPoolReader is a mock of DriverPoolReader interface.
+type MockDriverPoolReader struct {
+	ctrl     *gomock.Controller
+	recorder *MockDriverPoolReaderMockRecorder
+	isgomock struct{}
+}
+
+// MockDriverPoolReaderMockRecorder is the mock recorder for MockDriverPoolReader.
+type MockDriverPoolReaderMockRecorder struct {
+	mock *MockDriverPoolReader
+}
+
+// NewMockDriverPoolReader creates a new mock instance.
+func NewMockDriverPoolReader(ctrl *gomock.Controller) *MockDriverPoolReader {
+	mock := &MockDriverPoolReader{ctrl: ctrl}
+	mock.recorder = &MockDriverPoolReaderMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockDriverPoolReader) EXPECT() *MockDriverPoolReaderMockRecorder {
+	return m.recorder
+}
+
+// ReadMiningPools mocks base method.
+func (m *MockDriverPoolReader) ReadMiningPools(ctx context.Context, info sdk.DeviceInfo, secret sdk.SecretBundle) ([]sdk.ConfiguredPool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadMiningPools", ctx, info, secret)
+	ret0, _ := ret[0].([]sdk.ConfiguredPool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadMiningPools indicates an expected call of ReadMiningPools.
+func (mr *MockDriverPoolReaderMockRecorder) ReadMiningPools(ctx, info, secret any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadMiningPools", reflect.TypeOf((*MockDriverPoolReader)(nil).ReadMiningPools), ctx, info, secret)
+}
+
 // MockScopedDeviceResolver is a mock of ScopedDeviceResolver interface.
 type MockScopedDeviceResolver struct {
 	ctrl     *gomock.Controller
