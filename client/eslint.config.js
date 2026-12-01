@@ -209,6 +209,21 @@ export default [
     },
   },
   {
+    // ProtoFleet and ProtoOS also run on HTTP, where browsers do not supply
+    // crypto.randomUUID(). crypto.getRandomValues() is available there.
+    files: ["src/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "MemberExpression[property.name='randomUUID']",
+          message:
+            "crypto.randomUUID() is not available on HTTP installations. Use createOperationID from @/protoFleet/utils/crypto or newUUID from @/protoOS/utils/uuid.",
+        },
+      ],
+    },
+  },
+  {
     files: ["e2eTests/**/*.ts"],
     languageOptions: {
       ecmaVersion: "latest",
