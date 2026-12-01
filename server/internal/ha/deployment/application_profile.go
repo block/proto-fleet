@@ -8,12 +8,14 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var fleetDeploymentEnvironmentKeys = []string{
 	"HTTP_TRUSTED_PROXY_CIDRS",
 	"FLEET_RUNTIME_METRICS_ENABLED",
 	"TIMESCALEDB_TRACK_TELEMETRY_FRESHNESS",
+	"TELEMETRY_METRIC_TIMEOUT",
 	"DD_API_KEY",
 	"DD_ENV",
 	"DD_SITE",
@@ -106,6 +108,12 @@ func fleetApplicationProfileFromValues(values map[string]string, defaultBetaAler
 			if _, err := netip.ParsePrefix(strings.TrimSpace(value)); err != nil {
 				return nil, fmt.Errorf("HTTP_TRUSTED_PROXY_CIDRS: %w", err)
 			}
+		}
+	}
+	if value, ok := profile["TELEMETRY_METRIC_TIMEOUT"]; ok {
+		timeout, err := time.ParseDuration(value)
+		if err != nil || timeout <= 0 {
+			return nil, errors.New("TELEMETRY_METRIC_TIMEOUT must be a positive duration")
 		}
 	}
 	betaAlerts, err := fleetFeatureFlagOrDefault(profile, "ENABLE_BETA_ALERTS", defaultBetaAlerts)

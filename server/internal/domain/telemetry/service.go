@@ -613,7 +613,7 @@ func (s *TelemetryService) RefreshDeviceTimeout() time.Duration {
 func (s *TelemetryService) refreshDeviceOperationTimeout() time.Duration {
 	metricTimeout := s.config.MetricTimeout
 	if metricTimeout <= 0 {
-		metricTimeout = 5 * time.Second
+		metricTimeout = defaultMetricTimeout
 	}
 	return metricTimeout + 5*time.Second
 }
