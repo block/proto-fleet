@@ -66,12 +66,23 @@ func (f *meterHourFixture) startHoldAt(at time.Time) {
 
 func (f *meterHourFixture) sample(at time.Time, plant *float64, pdus ...sdk.ContainerPowerDistribution) {
 	f.t.Helper()
+	f.sampleInSnapshot(at, at, plant, pdus...)
+}
+
+// sampleInSnapshot stores a plant sample whose meter time is not the snapshot
+// time. The store accepts a snapshot only when it is newer than the last one,
+// so a late plant sample must arrive in a new snapshot.
+func (f *meterHourFixture) sampleInSnapshot(snapshotAt, plantAt time.Time, plant *float64, pdus ...sdk.ContainerPowerDistribution) {
+	f.t.Helper()
 	require.NoError(f.t, f.store.StoreDeviceMetrics(f.t.Context(), modelsV2.DeviceMetrics{
 		DeviceIdentifier: f.device,
-		Timestamp:        at,
+		Timestamp:        snapshotAt,
 		Health:           modelsV2.HealthHealthyActive,
-		Container:        &sdk.ContainerSnapshot{ObservedAt: at, Plant: &sdk.ContainerPlant{ObservedAt: at, ActiveEnergyKWh: plant, PowerDistributions: pdus}},
+		Container:        &sdk.ContainerSnapshot{ObservedAt: snapshotAt, Plant: &sdk.ContainerPlant{ObservedAt: plantAt, ActiveEnergyKWh: plant, PowerDistributions: pdus}},
 	}))
+	var stored int
+	require.NoError(f.t, f.db.QueryRowContext(f.t.Context(), "SELECT count(*) FROM container_plant_metrics WHERE device_id=$1 AND time=$2", f.deviceID, plantAt).Scan(&stored))
+	require.Equal(f.t, 1, stored, "the store keeps the plant sample")
 }
 
 // close runs the closer without a grace period, so each hour that has ended is closed.
@@ -135,6 +146,7 @@ func TestContainerMeterHoursKeepCounterReadingsForEachClosedHour(t *testing.T) {
 		{Kind: "plant", Hour: next, Samples: 1, Readings: 1,
 			First: reading(0), Last: reading(0), Min: reading(0), Max: reading(0), FirstAt: readingAt(at(70)), LastAt: readingAt(at(70))},
 	}, f.rows())
+	closed := f.rows()
 
 	var closedThrough time.Time
 	var succeeded sql.NullTime
@@ -143,9 +155,34 @@ func TestContainerMeterHoursKeepCounterReadingsForEachClosedHour(t *testing.T) {
 	require.True(t, succeeded.Valid)
 
 	// A second run has no new hour, and a late sample does not change a closed hour.
-	f.sample(at(30), new(105.0))
+	f.sampleInSnapshot(at(75), at(30), new(105.0))
 	require.Zero(t, f.close())
-	require.Len(t, f.rows(), 4)
+	require.Equal(t, closed, f.rows())
+}
+
+func TestContainerMeterHoursCountARepeatedPDUAsOneSample(t *testing.T) {
+	f := newMeterHourFixture(t)
+	at := func(minutes int) time.Time { return f.hour.Add(time.Duration(minutes) * time.Minute) }
+
+	// pdu-1 is listed two times with one reading, then two times with
+	// readings that disagree, then one time. pdu-2 is listed with and
+	// without a reading in one sample.
+	f.sample(at(5), nil, pdu("pdu-1", new(10.0)), pdu("pdu-1", new(10.0)), pdu("pdu-2", new(7.0)), pdu("pdu-2", nil))
+	f.sample(at(20), nil, pdu("pdu-1", new(50.0)), pdu("pdu-1", new(2.0)))
+	f.sample(at(40), nil, pdu("pdu-1", new(12.0)))
+
+	f.close()
+	var pdus []meterHour
+	for _, r := range f.rows() {
+		if r.Kind == "pdu" {
+			pdus = append(pdus, r)
+		}
+	}
+	require.Equal(t, []meterHour{
+		{Kind: "pdu", Component: "pdu-1", Hour: f.hour, Samples: 3, Readings: 2,
+			First: reading(10), Last: reading(12), Min: reading(10), Max: reading(12), FirstAt: readingAt(at(5)), LastAt: readingAt(at(40))},
+		{Kind: "pdu", Component: "pdu-2", Hour: f.hour, Samples: 1},
+	}, pdus)
 }
 
 func TestContainerMeterHoursAreAppendOnly(t *testing.T) {

@@ -106,10 +106,18 @@ LANGUAGE sql STABLE AS $$
    THEN m.metrics->'power_distributions' ELSE '[]'::jsonb END) p(item)
   WHERE m.time>=from_bucket AND m.time<to_bucket
    AND jsonb_typeof(p.item)='object' AND COALESCE(p.item->>'component_id','')<>''
- ), sample AS (
-  SELECT l.device_id,l.time,l.meter_kind,l.component_id,time_bucket(INTERVAL '1 hour',l.time) AS bucket,
+ ), entry AS (
+  SELECT l.device_id,l.time,l.meter_kind,l.component_id,
    CASE WHEN jsonb_typeof(l.value)='number' AND l.value::text::double precision>=0 THEN l.value::text::double precision END AS reading
   FROM listed l
+ ), sample AS (
+  -- One plant sample can list the same PDU more than once. The entries have
+  -- one time, so they have no sequence. They count as one sample, and that
+  -- sample has a reading only when all its entries give the same reading.
+  SELECT e.device_id,e.time,e.meter_kind,e.component_id,time_bucket(INTERVAL '1 hour',e.time) AS bucket,
+   CASE WHEN count(*)=count(e.reading) AND min(e.reading)=max(e.reading) THEN min(e.reading) END AS reading
+  FROM entry e
+  GROUP BY e.device_id,e.time,e.meter_kind,e.component_id
  ), ordered AS (
   -- The partition includes whether the sample has a reading, so the lag is
   -- the previous reading and not a sample without one.
