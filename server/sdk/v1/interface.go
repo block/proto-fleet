@@ -612,6 +612,11 @@ type Driver interface {
 	NewDevice(ctx context.Context, deviceID string, deviceInfo DeviceInfo, secret SecretBundle) (NewDeviceResult, error)
 }
 
+// DriverPoolReader reads live pools without registering a device handle.
+type DriverPoolReader interface {
+	ReadMiningPools(ctx context.Context, info DeviceInfo, secret SecretBundle) ([]ConfiguredPool, error)
+}
+
 // ScopedDeviceResolver preserves an existing backend for an exact trusted
 // lifecycle scope and complete connection/secret configuration. NewDevice keeps
 // its unconditional replacement semantics.

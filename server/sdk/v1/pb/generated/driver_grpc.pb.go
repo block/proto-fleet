@@ -66,6 +66,7 @@ const (
 	Driver_BatchStatus_FullMethodName             = "/sdk.v1.Driver/BatchStatus"
 	Driver_Subscribe_FullMethodName               = "/sdk.v1.Driver/Subscribe"
 	Driver_GetErrors_FullMethodName               = "/sdk.v1.Driver/GetErrors"
+	Driver_ReadMiningPools_FullMethodName         = "/sdk.v1.Driver/ReadMiningPools"
 )
 
 // DriverClient is the client API for Driver service.
@@ -151,6 +152,8 @@ type DriverClient interface {
 	Subscribe(ctx context.Context, in *SubscribeRequest, opts ...grpc.CallOption) (Driver_SubscribeClient, error)
 	// CoreV1 - Error System - Required method
 	GetErrors(ctx context.Context, in *DeviceRef, opts ...grpc.CallOption) (*DeviceErrors, error)
+	// Optional read without a device registration or a telemetry poll.
+	ReadMiningPools(ctx context.Context, in *ReadMiningPoolsRequest, opts ...grpc.CallOption) (*ReadMiningPoolsResponse, error)
 }
 
 type driverClient struct {
@@ -612,6 +615,15 @@ func (c *driverClient) GetErrors(ctx context.Context, in *DeviceRef, opts ...grp
 	return out, nil
 }
 
+func (c *driverClient) ReadMiningPools(ctx context.Context, in *ReadMiningPoolsRequest, opts ...grpc.CallOption) (*ReadMiningPoolsResponse, error) {
+	out := new(ReadMiningPoolsResponse)
+	err := c.cc.Invoke(ctx, Driver_ReadMiningPools_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DriverServer is the server API for Driver service.
 // All implementations must embed UnimplementedDriverServer
 // for forward compatibility
@@ -695,6 +707,8 @@ type DriverServer interface {
 	Subscribe(*SubscribeRequest, Driver_SubscribeServer) error
 	// CoreV1 - Error System - Required method
 	GetErrors(context.Context, *DeviceRef) (*DeviceErrors, error)
+	// Optional read without a device registration or a telemetry poll.
+	ReadMiningPools(context.Context, *ReadMiningPoolsRequest) (*ReadMiningPoolsResponse, error)
 	mustEmbedUnimplementedDriverServer()
 }
 
@@ -836,6 +850,9 @@ func (UnimplementedDriverServer) Subscribe(*SubscribeRequest, Driver_SubscribeSe
 }
 func (UnimplementedDriverServer) GetErrors(context.Context, *DeviceRef) (*DeviceErrors, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetErrors not implemented")
+}
+func (UnimplementedDriverServer) ReadMiningPools(context.Context, *ReadMiningPoolsRequest) (*ReadMiningPoolsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ReadMiningPools not implemented")
 }
 func (UnimplementedDriverServer) mustEmbedUnimplementedDriverServer() {}
 
@@ -1666,6 +1683,24 @@ func _Driver_GetErrors_Handler(srv interface{}, ctx context.Context, dec func(in
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Driver_ReadMiningPools_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReadMiningPoolsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DriverServer).ReadMiningPools(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Driver_ReadMiningPools_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DriverServer).ReadMiningPools(ctx, req.(*ReadMiningPoolsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Driver_ServiceDesc is the grpc.ServiceDesc for Driver service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1844,6 +1879,10 @@ var Driver_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetErrors",
 			Handler:    _Driver_GetErrors_Handler,
+		},
+		{
+			MethodName: "ReadMiningPools",
+			Handler:    _Driver_ReadMiningPools_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

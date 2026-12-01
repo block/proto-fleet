@@ -20,11 +20,12 @@ const pairingInfoPath = "/api/v1/pairing/info"
 var ErrDeviceIdentity = errors.New("miner identity verification failed")
 
 type identityError struct {
-	reason string
+	cause error
 }
 
-func (e *identityError) Error() string { return ErrDeviceIdentity.Error() + ": " + e.reason }
-func (e *identityError) Unwrap() error { return ErrDeviceIdentity }
+func (e *identityError) Error() string        { return ErrDeviceIdentity.Error() + ": " + e.cause.Error() }
+func (e *identityError) Unwrap() error        { return e.cause }
+func (e *identityError) Is(target error) bool { return target == ErrDeviceIdentity }
 func (e *identityError) GRPCStatus() *grpcstatus.Status {
 	return grpcstatus.New(codes.Unavailable, e.Error())
 }
@@ -48,6 +49,11 @@ func newDeviceIdentity(serial, mac string) deviceIdentity {
 		mac = strings.ToUpper(hw.String())
 	}
 	return deviceIdentity{serial: strings.TrimSpace(serial), mac: mac}
+}
+
+// HasDeviceIdentity reports whether the serial number or MAC address can bind a client.
+func HasDeviceIdentity(serial, mac string) bool {
+	return newDeviceIdentity(serial, mac).usable()
 }
 
 func (i deviceIdentity) usable() bool { return i.serial != "" || i.mac != "" }
@@ -84,10 +90,10 @@ func (c *Client) BindDeviceIdentity(serial, mac string) {
 
 func (c *Client) acceptIdentityLocked(observed deviceIdentity) error {
 	if !observed.usable() {
-		return &identityError{reason: "endpoint reported no stable identity"}
+		return &identityError{cause: errors.New("endpoint reported no stable identity")}
 	}
 	if c.expectedIdentity.usable() && !c.expectedIdentity.matches(observed) {
-		return &identityError{reason: "endpoint does not match the expected miner"}
+		return &identityError{cause: sdk.ErrDeviceIdentityMismatch}
 	}
 	// Add newly observed evidence without replacing an established identifier.
 	if c.expectedIdentity.serial == "" {
@@ -118,7 +124,7 @@ func (c *Client) observeIdentityLocked(ctx context.Context) (pairingInfoResponse
 			// Do not classify an unavailable public identity endpoint as a rejected
 			// miner password, even if its response happens to be HTTP 401/403.
 			dialFailed := sdk.DeviceDialFailed(ctx, err)
-			err = &identityError{reason: "identity endpoint is unavailable or returned an invalid response"}
+			err = &identityError{cause: errors.New("identity endpoint is unavailable or returned an invalid response")}
 			if dialFailed {
 				err = sdk.WithDeviceProbeFailure(err)
 			}

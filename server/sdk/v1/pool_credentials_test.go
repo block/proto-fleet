@@ -232,3 +232,85 @@ func TestStoredPoolReadPreservesUnsupportedClassification(t *testing.T) {
 		})
 	}
 }
+
+type directPoolReaderTestDriver struct {
+	fakeDriver
+	read func(DeviceInfo, SecretBundle) ([]ConfiguredPool, error)
+}
+
+func (d directPoolReaderTestDriver) ReadMiningPools(_ context.Context, info DeviceInfo, secret SecretBundle) ([]ConfiguredPool, error) {
+	return d.read(info, secret)
+}
+
+func newDirectPoolTestClient(t *testing.T, impl Driver) pb.DriverClient {
+	t.Helper()
+	listener := bufconn.Listen(1024 * 1024)
+	server := grpc.NewServer()
+	pb.RegisterDriverServer(server, &DriverGRPCServer{Impl: impl})
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+
+	conn, err := grpc.NewClient("passthrough:///direct-pool-read",
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
+	return pb.NewDriverClient(conn)
+}
+
+func TestDirectMiningPoolReadGRPCTransport(t *testing.T) {
+	const private = "fixture-password"
+	pools := []ConfiguredPool{{URL: "stratum+tcp://pool.example.com:3333", Username: "worker"}}
+	info := DeviceInfo{DeviceClass: DeviceClassRig, Host: "127.0.0.1", Port: 8080, SerialNumber: "test-rig"}
+	auth := SecretBundle{Kind: UsernamePassword{Username: "admin", Password: private}}
+
+	for _, tc := range []struct {
+		name        string
+		readErr     error
+		wantCode    codes.Code
+		wantMessage string
+	}{
+		{name: "direct service", wantCode: codes.OK},
+		{name: "unsupported identity", readErr: NewErrUnsupportedCapability("usable identity required"), wantCode: codes.Unimplemented, wantMessage: "device read failed"},
+		{name: "private auth failure", readErr: status.Error(codes.Unauthenticated, private), wantCode: codes.Unauthenticated, wantMessage: "device read failed"},
+		{name: "identity mismatch", readErr: errors.Join(status.Error(codes.Unavailable, private), ErrDeviceIdentityMismatch), wantCode: codes.Unavailable, wantMessage: "endpoint does not match the expected miner"},
+		{name: "private firmware failure", readErr: status.Error(codes.Unavailable, private), wantCode: codes.Unavailable, wantMessage: "device read failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wire := newDirectPoolTestClient(t, directPoolReaderTestDriver{read: func(gotInfo DeviceInfo, gotAuth SecretBundle) ([]ConfiguredPool, error) {
+				assert.Equal(t, info, gotInfo)
+				assert.Equal(t, auth, gotAuth)
+				return pools, tc.readErr
+			}})
+
+			client := &DriverGRPCClient{client: wire}
+			got, err := client.ReadMiningPools(t.Context(), info, auth)
+			require.Equal(t, tc.wantCode, status.Code(err), "%v", err)
+			if err != nil {
+				require.Contains(t, status.Convert(err).Message(), tc.wantMessage)
+				require.NotContains(t, err.Error(), private)
+				require.Empty(t, got)
+				return
+			}
+			require.Equal(t, pools, got)
+		})
+	}
+}
+
+func TestDirectMiningPoolReadGRPCRejectsUnsupportedAndIncompleteRequests(t *testing.T) {
+	info := &pb.DeviceInfo{}
+	secret := &pb.SecretBundle{}
+	unsupported := newDirectPoolTestClient(t, fakeDriver{})
+	_, err := unsupported.ReadMiningPools(t.Context(), &pb.ReadMiningPoolsRequest{Info: info, Secret: secret})
+	require.Equal(t, codes.Unimplemented, status.Code(err))
+
+	supported := newDirectPoolTestClient(t, directPoolReaderTestDriver{read: func(DeviceInfo, SecretBundle) ([]ConfiguredPool, error) {
+		t.Error("the RPC must reject an incomplete request before it calls the driver")
+		return nil, nil
+	}})
+	for _, req := range []*pb.ReadMiningPoolsRequest{{Info: info}, {Secret: secret}} {
+		_, err := supported.ReadMiningPools(t.Context(), req)
+		require.Equal(t, codes.InvalidArgument, status.Code(err))
+	}
+}

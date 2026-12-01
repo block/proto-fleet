@@ -261,6 +261,11 @@ class DriverStub(object):
                 request_serializer=pb_dot_driver__pb2.DeviceRef.SerializeToString,
                 response_deserializer=pb_dot_driver__pb2.DeviceErrors.FromString,
                 _registered_method=True)
+        self.ReadMiningPools = channel.unary_unary(
+                '/sdk.v1.Driver/ReadMiningPools',
+                request_serializer=pb_dot_driver__pb2.ReadMiningPoolsRequest.SerializeToString,
+                response_deserializer=pb_dot_driver__pb2.ReadMiningPoolsResponse.FromString,
+                _registered_method=True)
 
 
 class DriverServicer(object):
@@ -571,6 +576,13 @@ class DriverServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ReadMiningPools(self, request, context):
+        """Optional read without a device registration or a telemetry poll.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_DriverServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -798,6 +810,11 @@ def add_DriverServicer_to_server(servicer, server):
                     servicer.GetErrors,
                     request_deserializer=pb_dot_driver__pb2.DeviceRef.FromString,
                     response_serializer=pb_dot_driver__pb2.DeviceErrors.SerializeToString,
+            ),
+            'ReadMiningPools': grpc.unary_unary_rpc_method_handler(
+                    servicer.ReadMiningPools,
+                    request_deserializer=pb_dot_driver__pb2.ReadMiningPoolsRequest.FromString,
+                    response_serializer=pb_dot_driver__pb2.ReadMiningPoolsResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -2016,6 +2033,33 @@ class Driver(object):
             '/sdk.v1.Driver/GetErrors',
             pb_dot_driver__pb2.DeviceRef.SerializeToString,
             pb_dot_driver__pb2.DeviceErrors.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ReadMiningPools(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/sdk.v1.Driver/ReadMiningPools',
+            pb_dot_driver__pb2.ReadMiningPoolsRequest.SerializeToString,
+            pb_dot_driver__pb2.ReadMiningPoolsResponse.FromString,
             options,
             channel_credentials,
             insecure,
