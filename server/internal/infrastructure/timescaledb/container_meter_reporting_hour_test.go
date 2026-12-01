@@ -1,10 +1,7 @@
 package timescaledb_test
 
 import (
-	"crypto/rand"
 	"database/sql"
-	"encoding/base64"
-	"strings"
 	"testing"
 	"time"
 
@@ -19,7 +16,6 @@ import (
 const meterHourDown = "current/001117_shared_container_meter_reporting_hours.down.sql"
 
 type meterHour struct {
-	Kind, Component          string
 	Hour                     time.Time
 	Samples, Readings, Drops int
 	First, Last, Min, Max    sql.NullFloat64
@@ -98,17 +94,17 @@ func (f *meterHourFixture) close() int {
 
 func (f *meterHourFixture) rows() []meterHour {
 	f.t.Helper()
-	rows, err := f.db.QueryContext(f.t.Context(), `SELECT meter_kind,component_id,bucket,sample_count,reading_count,decrease_count,
+	rows, err := f.db.QueryContext(f.t.Context(), `SELECT bucket,sample_count,reading_count,decrease_count,
 		first_reading_kwh,last_reading_kwh,min_reading_kwh,max_reading_kwh,first_reading_at,last_reading_at
 		FROM container_meter_reporting_hour
 		WHERE organization_id=$1 AND device_id=$2 AND device_identifier=$3 AND revision=1 AND capture_reason='closed'
-		ORDER BY bucket,meter_kind,component_id`, f.orgID, f.deviceID, f.device)
+		ORDER BY bucket`, f.orgID, f.deviceID, f.device)
 	require.NoError(f.t, err)
 	defer rows.Close()
 	var out []meterHour
 	for rows.Next() {
 		var r meterHour
-		require.NoError(f.t, rows.Scan(&r.Kind, &r.Component, &r.Hour, &r.Samples, &r.Readings, &r.Drops, &r.First, &r.Last, &r.Min, &r.Max, &r.FirstAt, &r.LastAt))
+		require.NoError(f.t, rows.Scan(&r.Hour, &r.Samples, &r.Readings, &r.Drops, &r.First, &r.Last, &r.Min, &r.Max, &r.FirstAt, &r.LastAt))
 		r.Hour, r.FirstAt.Time, r.LastAt.Time = r.Hour.UTC(), r.FirstAt.Time.UTC(), r.LastAt.Time.UTC()
 		out = append(out, r)
 	}
@@ -129,24 +125,22 @@ func TestContainerMeterHoursKeepCounterReadingsForEachClosedHour(t *testing.T) {
 	f := newMeterHourFixture(t)
 	at := func(minutes int) time.Time { return f.hour.Add(time.Duration(minutes) * time.Minute) }
 
-	// The facility counter rises and has one sample without a value. The
-	// pdu-1 counter goes down one time. pdu-2 has no counter.
-	f.sample(at(5), new(100.0), pdu("pdu-1", new(10.0)), pdu("pdu-2", nil))
-	f.sample(at(20), new(110.0), pdu("pdu-1", new(12.0)), pdu("pdu-2", nil))
-	f.sample(at(40), nil, pdu("pdu-1", new(3.0)), pdu("pdu-2", nil))
-	f.sample(at(55), new(120.0), pdu("pdu-1", new(5.0)), pdu("pdu-2", nil))
+	// The facility counter rises, has one sample without a value, and goes
+	// down one time. The hold does not keep the PDU counter.
+	f.sample(at(5), new(100.0), pdu("pdu-1", new(10.0)))
+	f.sample(at(20), new(110.0), pdu("pdu-1", new(12.0)))
+	f.sample(at(30), nil)
+	f.sample(at(40), new(90.0))
+	f.sample(at(55), new(120.0))
 	// In the next hour the facility counter is zero, which is a reading.
 	f.sample(at(70), new(0.0))
 
-	require.Equal(t, 4, f.close())
+	require.Equal(t, 2, f.close())
 	next := f.hour.Add(time.Hour)
 	require.Equal(t, []meterHour{
-		{Kind: "pdu", Component: "pdu-1", Hour: f.hour, Samples: 4, Readings: 4, Drops: 1,
-			First: reading(10), Last: reading(5), Min: reading(3), Max: reading(12), FirstAt: readingAt(at(5)), LastAt: readingAt(at(55))},
-		{Kind: "pdu", Component: "pdu-2", Hour: f.hour, Samples: 4},
-		{Kind: "plant", Hour: f.hour, Samples: 4, Readings: 3,
-			First: reading(100), Last: reading(120), Min: reading(100), Max: reading(120), FirstAt: readingAt(at(5)), LastAt: readingAt(at(55))},
-		{Kind: "plant", Hour: next, Samples: 1, Readings: 1,
+		{Hour: f.hour, Samples: 5, Readings: 4, Drops: 1,
+			First: reading(100), Last: reading(120), Min: reading(90), Max: reading(120), FirstAt: readingAt(at(5)), LastAt: readingAt(at(55))},
+		{Hour: next, Samples: 1, Readings: 1,
 			First: reading(0), Last: reading(0), Min: reading(0), Max: reading(0), FirstAt: readingAt(at(70)), LastAt: readingAt(at(70))},
 	}, f.rows())
 	closed := f.rows()
@@ -158,55 +152,9 @@ func TestContainerMeterHoursKeepCounterReadingsForEachClosedHour(t *testing.T) {
 	require.True(t, succeeded.Valid)
 
 	// A second run has no new hour, and a late sample does not change a closed hour.
-	f.sampleInSnapshot(at(75), at(30), new(105.0))
+	f.sampleInSnapshot(at(75), at(30).Add(time.Second), new(105.0))
 	require.Zero(t, f.close())
 	require.Equal(t, closed, f.rows())
-}
-
-func TestContainerMeterHoursCountARepeatedPDUAsOneSample(t *testing.T) {
-	f := newMeterHourFixture(t)
-	at := func(minutes int) time.Time { return f.hour.Add(time.Duration(minutes) * time.Minute) }
-
-	// pdu-1 is listed two times with one reading, then two times with
-	// readings that disagree, then one time. pdu-2 is listed with and
-	// without a reading in one sample.
-	f.sample(at(5), nil, pdu("pdu-1", new(10.0)), pdu("pdu-1", new(10.0)), pdu("pdu-2", new(7.0)), pdu("pdu-2", nil))
-	f.sample(at(20), nil, pdu("pdu-1", new(50.0)), pdu("pdu-1", new(2.0)))
-	f.sample(at(40), nil, pdu("pdu-1", new(12.0)))
-
-	f.close()
-	var pdus []meterHour
-	for _, r := range f.rows() {
-		if r.Kind == "pdu" {
-			pdus = append(pdus, r)
-		}
-	}
-	require.Equal(t, []meterHour{
-		{Kind: "pdu", Component: "pdu-1", Hour: f.hour, Samples: 3, Readings: 2,
-			First: reading(10), Last: reading(12), Min: reading(10), Max: reading(12), FirstAt: readingAt(at(5)), LastAt: readingAt(at(40))},
-		{Kind: "pdu", Component: "pdu-2", Hour: f.hour, Samples: 1},
-	}, pdus)
-}
-
-// A PDU identifier is device input without a length limit. An identifier that
-// is too long for the primary key index must not stop the closer.
-func TestContainerMeterHoursOmitAPDUWithAnOversizedIdentifier(t *testing.T) {
-	f := newMeterHourFixture(t)
-	at := f.hour.Add(5 * time.Minute)
-
-	// Random bytes do not compress, so the index entry keeps its full size.
-	raw := make([]byte, 6000)
-	_, err := rand.Read(raw)
-	require.NoError(t, err)
-	oversized := base64.StdEncoding.EncodeToString(raw)
-	longest := strings.Repeat("p", 255)
-	f.sample(at, new(100.0), pdu(oversized, new(1.0)), pdu(longest, new(2.0)), pdu(longest+"p", new(3.0)))
-
-	require.Equal(t, 2, f.close())
-	require.Equal(t, []meterHour{
-		{Kind: "pdu", Component: longest, Hour: f.hour, Samples: 1, Readings: 1, First: reading(2), Last: reading(2), Min: reading(2), Max: reading(2), FirstAt: readingAt(at), LastAt: readingAt(at)},
-		{Kind: "plant", Hour: f.hour, Samples: 1, Readings: 1, First: reading(100), Last: reading(100), Min: reading(100), Max: reading(100), FirstAt: readingAt(at), LastAt: readingAt(at)},
-	}, f.rows())
 }
 
 func TestContainerMeterHoursAreAppendOnly(t *testing.T) {
@@ -299,8 +247,8 @@ func TestContainerMeterHourRollbackWaitsForARunningCloser(t *testing.T) {
 		return err == nil && waiting > 0
 	}, 10*time.Second, 20*time.Millisecond, "the rollback waits for a lock")
 
-	_, err = closer.ExecContext(t.Context(), `INSERT INTO container_meter_reporting_hour(organization_id,device_id,device_identifier,meter_kind,component_id,
-		bucket,revision,capture_reason,sample_count,reading_count,decrease_count) VALUES($1,$2,$3,'plant','',$4,1,'closed',1,0,0)`, f.orgID, f.deviceID, f.device, f.hour)
+	_, err = closer.ExecContext(t.Context(), `INSERT INTO container_meter_reporting_hour(organization_id,device_id,device_identifier,
+		bucket,revision,capture_reason,sample_count,reading_count,decrease_count) VALUES($1,$2,$3,$4,1,'closed',1,0,0)`, f.orgID, f.deviceID, f.device, f.hour)
 	require.NoError(t, err, "the closer completes while the rollback waits")
 	require.NoError(t, closer.Commit())
 	require.ErrorContains(t, <-rollback, "container meter reporting evidence exists")

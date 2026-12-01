@@ -1,8 +1,8 @@
--- Hourly evidence of the cumulative energy counters that container meters
--- report. container_plant_metrics keeps each plant sample for 30 days only.
--- This hold keeps one small row for each meter and closed hour, without a
--- retention policy. It is provisional: it records what the stored samples
--- showed, and it does not certify metered energy.
+-- Hourly evidence of the cumulative energy counter that the facility meter
+-- of a container reports. container_plant_metrics keeps each plant sample
+-- for 30 days only. This hold keeps one small row for each container and
+-- closed hour, without a retention policy. It is provisional: it records
+-- what the stored samples showed, and it does not certify metered energy.
 
 -- Closer state. closed_through is an exclusive hour end: each hour with
 -- bucket < closed_through has its rows or a covering gap row. Hours before
@@ -21,26 +21,20 @@ CREATE TABLE container_meter_reporting_hour_control (
 INSERT INTO container_meter_reporting_hour_control(singleton,hold_started_at,closed_through)
 SELECT true,start,start FROM (SELECT time_bucket(INTERVAL '1 hour',clock_timestamp())+INTERVAL '1 hour' AS start) hold;
 
--- One row for each meter, closed hour and revision. A meter is the facility
--- meter of a container ('plant', empty component_id) or one of its PDUs.
+-- One row for each container, closed hour and revision. The meter is the
+-- facility meter of the container. The hold does not keep PDU counters.
 -- There is no foreign key to device: evidence must stay when a device is
 -- deleted, so the row carries the identity that applied at capture.
 --
 -- The readings are cumulative counters, not energy for the hour. A reader
 -- gets energy from the difference between readings, and must first check
 -- decrease_count and the readings of the adjacent hours for a reset.
--- A PDU identifier is device input without a length limit. The hold keeps a
--- PDU only when its identifier is at most 255 bytes, because a longer
--- identifier can be too large for the primary key index, and that error
--- would stop the closer for all meters.
--- sample_count is the number of stored samples that listed the meter.
+-- sample_count is the number of stored plant samples in the hour.
 -- reading_count is the number of those samples that had a counter value.
 CREATE TABLE container_meter_reporting_hour (
  organization_id bigint NOT NULL,
  device_id bigint NOT NULL,
  device_identifier text NOT NULL,
- meter_kind text NOT NULL CONSTRAINT ck_container_meter_reporting_hour_kind CHECK(meter_kind IN ('plant','pdu')),
- component_id text NOT NULL,
  bucket timestamptz NOT NULL CONSTRAINT ck_container_meter_reporting_hour_bucket CHECK(time_bucket(INTERVAL '1 hour',bucket)=bucket),
  revision integer NOT NULL CONSTRAINT ck_container_meter_reporting_hour_revision CHECK(revision>=1),
  captured_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -54,9 +48,7 @@ CREATE TABLE container_meter_reporting_hour (
  min_reading_kwh double precision,
  max_reading_kwh double precision,
  decrease_count integer NOT NULL CONSTRAINT ck_container_meter_reporting_hour_decreases CHECK(decrease_count>=0),
- CONSTRAINT pk_container_meter_reporting_hour PRIMARY KEY(device_id,meter_kind,component_id,bucket,revision),
- CONSTRAINT ck_container_meter_reporting_hour_component CHECK((meter_kind='plant')=(component_id='')),
- CONSTRAINT ck_container_meter_reporting_hour_component_length CHECK(octet_length(component_id)<=255),
+ CONSTRAINT pk_container_meter_reporting_hour PRIMARY KEY(device_id,bucket,revision),
  CONSTRAINT ck_container_meter_reporting_hour_readings CHECK(reading_count BETWEEN 0 AND sample_count
   AND CASE WHEN reading_count=0
    THEN num_nonnulls(first_reading_kwh,first_reading_at,last_reading_kwh,last_reading_at,min_reading_kwh,max_reading_kwh)=0
@@ -89,48 +81,30 @@ CREATE TRIGGER container_meter_reporting_hour_gap_immutable
  BEFORE UPDATE OR DELETE OR TRUNCATE ON container_meter_reporting_hour_gap
  FOR EACH STATEMENT EXECUTE FUNCTION reject_container_meter_reporting_mutation();
 
--- The meter-hours that the stored plant samples give for [from_bucket,
+-- The container-hours that the stored plant samples give for [from_bucket,
 -- to_bucket). A value counts as a reading only when it is a JSON number that
 -- is zero or more. Zero stays, because it shows a reset or a failed read.
--- A PDU with an identifier of more than 255 bytes is not in the result.
 -- decrease_count compares each reading with the reading before it in the same
 -- hour. A decrease across an hour boundary shows in the rows of the two hours.
 CREATE FUNCTION container_meter_reporting_hour_rows(from_bucket timestamptz,to_bucket timestamptz)
-RETURNS TABLE(organization_id bigint,device_id bigint,device_identifier text,meter_kind text,component_id text,bucket timestamptz,
+RETURNS TABLE(organization_id bigint,device_id bigint,device_identifier text,bucket timestamptz,
  sample_count integer,reading_count integer,first_reading_kwh double precision,first_reading_at timestamptz,
  last_reading_kwh double precision,last_reading_at timestamptz,min_reading_kwh double precision,max_reading_kwh double precision,
  decrease_count integer)
 LANGUAGE sql STABLE AS $$
- WITH listed AS (
-  SELECT m.device_id,m.time,'plant'::text AS meter_kind,''::text AS component_id,m.metrics->'active_energy_kwh' AS value
+ WITH sample AS (
+  SELECT m.device_id,m.time,time_bucket(INTERVAL '1 hour',m.time) AS bucket,
+   CASE WHEN jsonb_typeof(m.metrics->'active_energy_kwh')='number' AND (m.metrics->'active_energy_kwh')::text::double precision>=0
+    THEN (m.metrics->'active_energy_kwh')::text::double precision END AS reading
   FROM container_plant_metrics m
   WHERE m.time>=from_bucket AND m.time<to_bucket
-  UNION ALL
-  SELECT m.device_id,m.time,'pdu',p.item->>'component_id',p.item->'active_energy_kwh'
-  FROM container_plant_metrics m
-  CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(m.metrics->'power_distributions')='array'
-   THEN m.metrics->'power_distributions' ELSE '[]'::jsonb END) p(item)
-  WHERE m.time>=from_bucket AND m.time<to_bucket
-   AND jsonb_typeof(p.item)='object' AND octet_length(COALESCE(p.item->>'component_id','')) BETWEEN 1 AND 255
- ), entry AS (
-  SELECT l.device_id,l.time,l.meter_kind,l.component_id,
-   CASE WHEN jsonb_typeof(l.value)='number' AND l.value::text::double precision>=0 THEN l.value::text::double precision END AS reading
-  FROM listed l
- ), sample AS (
-  -- One plant sample can list the same PDU more than once. The entries have
-  -- one time, so they have no sequence. They count as one sample, and that
-  -- sample has a reading only when all its entries give the same reading.
-  SELECT e.device_id,e.time,e.meter_kind,e.component_id,time_bucket(INTERVAL '1 hour',e.time) AS bucket,
-   CASE WHEN count(*)=count(e.reading) AND min(e.reading)=max(e.reading) THEN min(e.reading) END AS reading
-  FROM entry e
-  GROUP BY e.device_id,e.time,e.meter_kind,e.component_id
  ), ordered AS (
   -- The partition includes whether the sample has a reading, so the lag is
   -- the previous reading and not a sample without one.
-  SELECT s.*,lag(s.reading) OVER (PARTITION BY s.device_id,s.meter_kind,s.component_id,s.bucket,(s.reading IS NULL) ORDER BY s.time) AS previous
+  SELECT s.*,lag(s.reading) OVER (PARTITION BY s.device_id,s.bucket,(s.reading IS NULL) ORDER BY s.time) AS previous
   FROM sample s
  )
- SELECT d.org_id,o.device_id,d.device_identifier,o.meter_kind,o.component_id,o.bucket,
+ SELECT d.org_id,o.device_id,d.device_identifier,o.bucket,
   count(*)::integer,count(o.reading)::integer,
   (array_agg(o.reading ORDER BY o.time) FILTER (WHERE o.reading IS NOT NULL))[1],
   min(o.time) FILTER (WHERE o.reading IS NOT NULL),
@@ -139,7 +113,7 @@ LANGUAGE sql STABLE AS $$
   min(o.reading),max(o.reading),
   (count(*) FILTER (WHERE o.reading<o.previous))::integer
  FROM ordered o JOIN device d ON d.id=o.device_id
- GROUP BY d.org_id,o.device_id,d.device_identifier,o.meter_kind,o.component_id,o.bucket
+ GROUP BY d.org_id,o.device_id,d.device_identifier,o.bucket
 $$;
 
 -- Close each hour that ended at least grace ago, at most max_hours in one
@@ -175,9 +149,9 @@ BEGIN
  END IF;
  target := LEAST(time_bucket(INTERVAL '1 hour',effective_at-grace),control.closed_through+max_hours*INTERVAL '1 hour');
  IF target>control.closed_through THEN
-  INSERT INTO container_meter_reporting_hour(organization_id,device_id,device_identifier,meter_kind,component_id,bucket,revision,capture_reason,
+  INSERT INTO container_meter_reporting_hour(organization_id,device_id,device_identifier,bucket,revision,capture_reason,
    sample_count,reading_count,first_reading_kwh,first_reading_at,last_reading_kwh,last_reading_at,min_reading_kwh,max_reading_kwh,decrease_count)
-  SELECT r.organization_id,r.device_id,r.device_identifier,r.meter_kind,r.component_id,r.bucket,1,'closed',
+  SELECT r.organization_id,r.device_id,r.device_identifier,r.bucket,1,'closed',
    r.sample_count,r.reading_count,r.first_reading_kwh,r.first_reading_at,r.last_reading_kwh,r.last_reading_at,r.min_reading_kwh,r.max_reading_kwh,r.decrease_count
   FROM container_meter_reporting_hour_rows(control.closed_through,target) r;
   GET DIAGNOSTICS written=ROW_COUNT;

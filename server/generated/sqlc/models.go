@@ -597,8 +597,6 @@ type ContainerMeterReportingHour struct {
 	OrganizationID   int64
 	DeviceID         int64
 	DeviceIdentifier string
-	MeterKind        string
-	ComponentID      string
 	Bucket           time.Time
 	Revision         int32
 	CapturedAt       time.Time
