@@ -254,10 +254,56 @@ func TestContainerMeterHourCloserRecordsAGapWhenSamplesHaveExpired(t *testing.T)
 		"SELECT container_meter_reporting_hour_close(clock_timestamp(),INTERVAL '-1 minute')",
 		"SELECT container_meter_reporting_hour_close(clock_timestamp(),INTERVAL '0',INTERVAL '29 days')",
 		"SELECT container_meter_reporting_hour_close(clock_timestamp(),INTERVAL '0',INTERVAL '28 days',0)",
+		// A lookback that is not an hour longer than the grace would record
+		// an hour as a gap before the hour can close.
+		"SELECT container_meter_reporting_hour_close(clock_timestamp(),INTERVAL '30 minutes',INTERVAL '15 minutes')",
+		"SELECT container_meter_reporting_hour_close(clock_timestamp(),INTERVAL '30 minutes',INTERVAL '89 minutes')",
 	} {
 		_, err := f.db.ExecContext(t.Context(), call)
 		require.Error(t, err, call)
 	}
+	var gaps int
+	require.NoError(t, f.db.QueryRowContext(t.Context(), "SELECT count(*) FROM container_meter_reporting_hour_gap").Scan(&gaps))
+	require.Equal(t, 1, gaps, "a rejected call records no gap")
+	_, err := f.db.ExecContext(t.Context(), "SELECT container_meter_reporting_hour_close(clock_timestamp(),INTERVAL '30 minutes',INTERVAL '90 minutes')")
+	require.NoError(t, err)
+}
+
+// The closer writes the gap table and then the hour table. A rollback that
+// locks the hour table first can deadlock with a closer that is between the
+// two. The rollback must wait for the closer.
+func TestContainerMeterHourRollbackWaitsForARunningCloser(t *testing.T) {
+	f := newMeterHourFixture(t)
+	down, err := migrations.Current.ReadFile(meterHourDown)
+	require.NoError(t, err)
+
+	// This transaction does the steps of a closer that is behind: it locks
+	// the control row, writes a gap, and then writes an hour.
+	closer, err := f.db.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	defer func() { _ = closer.Rollback() }()
+	_, err = closer.ExecContext(t.Context(), "SELECT 1 FROM container_meter_reporting_hour_control WHERE singleton FOR UPDATE")
+	require.NoError(t, err)
+	_, err = closer.ExecContext(t.Context(), "INSERT INTO container_meter_reporting_hour_gap(from_bucket,to_bucket,reason) VALUES($1,$2,'test')", f.hour.Add(-time.Hour), f.hour)
+	require.NoError(t, err)
+
+	rollback := make(chan error, 1)
+	go func() {
+		_, err := f.db.ExecContext(t.Context(), string(down))
+		rollback <- err
+	}()
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := f.db.QueryRowContext(t.Context(), `SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid=l.relation
+			WHERE NOT l.granted AND c.relname LIKE 'container_meter_reporting_hour%'`).Scan(&waiting)
+		return err == nil && waiting > 0
+	}, 10*time.Second, 20*time.Millisecond, "the rollback waits for a lock")
+
+	_, err = closer.ExecContext(t.Context(), `INSERT INTO container_meter_reporting_hour(organization_id,device_id,device_identifier,meter_kind,component_id,
+		bucket,revision,capture_reason,sample_count,reading_count,decrease_count) VALUES($1,$2,$3,'plant','',$4,1,'closed',1,0,0)`, f.orgID, f.deviceID, f.device, f.hour)
+	require.NoError(t, err, "the closer completes while the rollback waits")
+	require.NoError(t, closer.Commit())
+	require.ErrorContains(t, <-rollback, "container meter reporting evidence exists")
 }
 
 func TestContainerMeterHourJobIsScheduledAndCanBeDisabled(t *testing.T) {

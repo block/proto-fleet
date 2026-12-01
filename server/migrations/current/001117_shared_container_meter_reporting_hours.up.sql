@@ -145,7 +145,9 @@ $$;
 -- Close each hour that ended at least grace ago, at most max_hours in one
 -- call. Plant samples older than lookback are near their retention limit. If
 -- the closer is that far behind, it records the expired hours as one gap and
--- continues after them. Returns the number of rows written.
+-- continues after them. The lookback must be at least one hour more than
+-- the grace. With a shorter lookback, the closer would record an hour as a
+-- gap before that hour can close. Returns the number of rows written.
 CREATE FUNCTION container_meter_reporting_hour_close(as_of timestamptz,grace interval DEFAULT INTERVAL '30 minutes',
  lookback interval DEFAULT INTERVAL '28 days',max_hours integer DEFAULT 24)
 RETURNS integer LANGUAGE plpgsql AS $$
@@ -159,6 +161,9 @@ BEGIN
  IF grace IS NULL OR grace<INTERVAL '0' THEN RAISE EXCEPTION 'meter evidence grace must not be negative, got %',grace; END IF;
  IF lookback IS NULL OR lookback<=INTERVAL '0' OR lookback>INTERVAL '28 days' THEN
   RAISE EXCEPTION 'meter evidence lookback must be positive and at most 28 days, got %',lookback;
+ END IF;
+ IF lookback<grace+INTERVAL '1 hour' THEN
+  RAISE EXCEPTION 'meter evidence lookback must be at least 1 hour more than the grace, got lookback % and grace %',lookback,grace;
  END IF;
  IF max_hours IS NULL OR max_hours<1 THEN RAISE EXCEPTION 'meter evidence max_hours must be positive, got %',max_hours; END IF;
  SELECT * INTO STRICT control FROM container_meter_reporting_hour_control WHERE singleton FOR UPDATE;

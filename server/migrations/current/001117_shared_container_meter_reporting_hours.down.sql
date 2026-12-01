@@ -1,5 +1,9 @@
 -- Meter evidence has no other copy after the plant samples expire, so this
 -- rollback removes the hold only when it is empty.
+-- The closer locks the control row first, then writes the gap table and the
+-- hour table. This rollback locks the control table first, so it waits for a
+-- closer that is in progress and the two cannot deadlock.
+LOCK TABLE container_meter_reporting_hour_control IN ACCESS EXCLUSIVE MODE;
 LOCK TABLE container_meter_reporting_hour,container_meter_reporting_hour_gap IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
