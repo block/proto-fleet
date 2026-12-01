@@ -62,6 +62,21 @@ it("persists only recovery metadata before sending and replays the same ID after
   expect(useConfirmationRecovery.getState().attempts).toEqual([]);
 });
 
+it("confirms a review when randomUUID is unavailable", async () => {
+  const originalCrypto = globalThis.crypto;
+  vi.stubGlobal("crypto", { getRandomValues: originalCrypto.getRandomValues.bind(originalCrypto) });
+  try {
+    mocks.confirmReview.mockResolvedValueOnce(saved);
+    const view = renderHook(() => useReviewedConfirmation());
+
+    await act(async () => {
+      await expect(view.result.current.confirm(details, "secret")).resolves.toEqual(saved);
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("retains an in-flight attempt after unmount and stores it as unknown for reload", async () => {
   let reply!: (value: typeof saved) => void;
   mocks.confirmReview.mockReturnValueOnce(
