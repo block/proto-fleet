@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import {
   dismissFanReversalOutcome,
+  fanReversalAwaitsReading,
   fanReversalMessage,
-  fanReversalWaitingMessage,
   isFanReversalActive,
   recordFanReversalReadback,
   setFanReversalOutcome,
@@ -25,7 +25,9 @@ import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import Button, { variants } from "@/shared/components/Button";
 import Dialog from "@/shared/components/Dialog";
+import Modal from "@/shared/components/Modal";
 import Select from "@/shared/components/Select";
+import Stat from "@/shared/components/Stat";
 import { withDeadline } from "@/shared/utils/withDeadline";
 
 const dryCoolerMode = (settings?: Pick<ContainerSettings, "controls">) =>
@@ -35,14 +37,12 @@ interface ContainerFanReversalProps {
   settings: ContainerSettings;
   /** When `settings` was requested from the controller. */
   settingsRequestedAtMs: number;
-  /** True while a System controls change is still being saved; a run waits for it. */
+  /** True while a plant controls change is still being saved; a run waits for it. */
   settingsPending?: boolean;
-  /** Called once when a run settles, with the controller read taken after it (unset if it failed). */
-  onSettled?: (current: ContainerSettings | undefined) => void;
-  /** The dry cooler mode the System controls show now (`dry_cooler_auto`), unset when unknown. */
+  /** Called once when a run settles, with the controller read taken after it (unset if it failed) and when it was requested. */
+  onSettled?: (current: ContainerSettings | undefined, requestedAtMs: number) => void;
+  /** The dry cooler mode the controls show now (`dry_cooler_auto`), unset when unknown. */
   dryCoolerAuto?: boolean;
-  /** True while the confirmation is open, so the host can keep itself open. */
-  onBusyChange?: (busy: boolean) => void;
 }
 
 export default function ContainerFanReversal({
@@ -51,7 +51,6 @@ export default function ContainerFanReversal({
   settingsPending,
   dryCoolerAuto,
   onSettled,
-  onBusyChange,
 }: ContainerFanReversalProps) {
   const { adapter, isFleetHosted } = useMinerHosting();
   const authRetry = useAuthRetry();
@@ -60,7 +59,7 @@ export default function ContainerFanReversal({
     (state) => [...state.hardware.fans.values()].filter((fan) => fan.ref.owner.kind === "container").length,
   );
   const [confirming, setConfirming] = useState<{ durationMinutes: number; generation: number }>();
-  useEffect(() => onBusyChange?.(confirming !== undefined), [confirming, onBusyChange]);
+  const [managing, setManaging] = useState(false);
 
   // The settings this modal loaded are a reading too; keep whichever is newer.
   useEffect(() => {
@@ -76,7 +75,7 @@ export default function ContainerFanReversal({
   useEffect(() => {
     if (!postRun || postRun === handledPostRun.current) return;
     handledPostRun.current = postRun;
-    onSettled?.(postRun.settings);
+    onSettled?.(postRun.settings, postRun.requestedAtMs ?? Date.now());
   }, [postRun, onSettled]);
 
   const status = readback?.status;
@@ -127,8 +126,8 @@ export default function ContainerFanReversal({
     if (!isCurrent()) return;
     // A separate read, so a failed read can never replay the command.
     let current: ContainerSettings | undefined;
+    const requestedAtMs = Date.now();
     try {
-      const requestedAtMs = Date.now();
       current = adapter.getContainerSettings ? await readFanReversalSettings(adapter, authRetry, isCurrent) : undefined;
       if (!isCurrent()) return;
       recordFanReversalReadback(sendGeneration, toFanReversalReadback(current, requestedAtMs));
@@ -146,98 +145,136 @@ export default function ContainerFanReversal({
         modeAfter: current ? dryCoolerMode(current) : null,
         nowMs: Date.now(),
       }),
-      current,
+      { settings: current, requestedAtMs },
     );
   };
 
   const availability = fanReversalAvailability({ adapter, isFleetHosted, outcome, readback, settingsPending });
   const result = fanReversalMessage(outcome);
-  // The retained duration is the picker's default; only a run in progress needs it beside the state.
-  const stateLine = status
-    ? [FAN_REVERSAL_STATE_LABELS[status.state], active && status.durationMinutes && `${status.durationMinutes} min`]
-        .filter(Boolean)
-        .join(" · ")
-    : "Not reported";
-  const scope = fanCount > 0 ? `all ${fanCount} dry cooler fans` : "every dry cooler fan";
+  // While the procedure is away from standby the button carries the controller's state instead of
+  // the command. The retained duration is the picker's default; only a run in progress shows it.
+  const stateLabel = running
+    ? `Running · ${outcome.durationMinutes} min`
+    : status && active
+      ? [FAN_REVERSAL_STATE_LABELS[status.state], status.durationMinutes && `${status.durationMinutes} min`]
+          .filter(Boolean)
+          .join(" · ")
+      : !status || status.state === "unknown"
+        ? "Checking controller state"
+        : fanReversalAwaitsReading(outcome, readback)
+          ? "Waiting for a new reading"
+          : undefined;
 
+  const scope = fanCount > 0 ? `all ${fanCount} dry cooler fans` : "every dry cooler fan";
+  const durationSelect = (
+    <Select
+      id="system-fan-reversal-duration"
+      label="Duration"
+      options={FAN_REVERSAL_DURATIONS.map((minutes) => ({ value: String(minutes), label: `${minutes} min` }))}
+      value={String(selectedDuration)}
+      onChange={(value) => setDuration(Number(value))}
+    />
+  );
+  const runButton = (
+    <Button
+      variant="secondary"
+      size="compact"
+      text={stateLabel ?? "Run"}
+      ariaLabel={stateLabel ?? "Run fan reversal"}
+      loading={stateLabel !== undefined}
+      disabled={!availability.available}
+      onClick={() =>
+        setConfirming({
+          durationMinutes: selectedDuration,
+          generation: useMinerStore.getState().connectionGeneration,
+        })
+      }
+    />
+  );
+  const reason =
+    stateLabel === undefined && !availability.available && availability.reason ? (
+      <p className="text-200 text-text-primary-70">{availability.reason}</p>
+    ) : null;
+  const resultBlock = result ? (
+    <div className="flex items-start justify-between gap-4">
+      <p role={result.tone === "neutral" ? "status" : "alert"} className={`text-200 ${OUTCOME_TONES[result.tone]}`}>
+        {result.message}
+      </p>
+      <Button variant="textOnly" text="Dismiss" onClick={() => dismissFanReversalOutcome(generation)} />
+    </div>
+  ) : null;
+  const confirmation = confirming ? (
+    <Dialog
+      title={`Run fan reversal for ${confirming.durationMinutes} minutes?`}
+      subtitle={`Affects ${scope}: they run in reverse for ${confirming.durationMinutes} minutes, then the controller ends the procedure. ProtoOS cannot stop it early and does not change the dry cooler's power, Auto or Manual mode, or speed.`}
+      manageFocus
+      preventScroll
+      onDismiss={() => setConfirming(undefined)}
+      buttons={[
+        { text: "Cancel", variant: variants.secondary, onClick: () => setConfirming(undefined) },
+        {
+          text: "Run fan reversal",
+          variant: variants.primary,
+          disabled: !availability.available,
+          onClick: () => {
+            const { durationMinutes, generation: confirmedGeneration } = confirming;
+            setConfirming(undefined);
+            if (!availability.available) return;
+            void send(durationMinutes, confirmedGeneration);
+          },
+        },
+      ]}
+    />
+  ) : null;
+
+  const done = { text: "Done", variant: variants.primary, onClick: () => setManaging(false) };
   return (
     <section aria-label="Fan reversal" className="space-y-4">
-      <div>
-        <h2 className="text-heading-100">Fan reversal</h2>
-        <p className="text-200 text-text-primary-70">Runs {scope} in reverse to clear debris.</p>
+      <div className="flex items-center justify-between gap-5">
+        <h3 className="text-emphasis-300">Fan reversal</h3>
+        {/* The compact button is taller than the switches in the neighbouring cards; keep the row the same height. */}
+        <div className="-my-1 flex items-center">{runButton}</div>
       </div>
-      <dl className="grid grid-cols-3 gap-4">
-        <div>
-          <dt className="text-200 text-text-primary-70">Controller state</dt>
-          <dd className="text-emphasis-300" data-testid="fan-reversal-state">
-            {stateLine}
-          </dd>
-        </div>
-      </dl>
-      <div className="grid grid-cols-1 gap-6 tablet:grid-cols-2">
-        <Select
-          id="system-fan-reversal-duration"
+      <div className="flex items-end justify-between gap-5">
+        <Stat
+          size="small"
+          headingLevel={4}
           label="Duration"
-          options={FAN_REVERSAL_DURATIONS.map((minutes) => ({ value: String(minutes), label: `${minutes} min` }))}
-          value={String(selectedDuration)}
-          disabled={!availability.available}
-          onChange={(value) => setDuration(Number(value))}
+          value={`${selectedDuration} min`}
+          preformatted
+          valueClassName="tabular-nums"
         />
-      </div>
-      <div className="space-y-2">
         <Button
-          variant="secondary"
-          size="compact"
-          text="Run fan reversal"
-          loading={running}
-          disabled={!availability.available}
-          onClick={() =>
-            setConfirming({
-              durationMinutes: selectedDuration,
-              generation: useMinerStore.getState().connectionGeneration,
-            })
-          }
+          variant="textOnly"
+          text="Manage"
+          ariaLabel="Manage fan reversal"
+          ariaHasPopup="dialog"
+          onClick={() => setManaging(true)}
         />
-        {!availability.available && availability.reason ? (
-          <p className="text-200 text-text-primary-70">{availability.reason}</p>
-        ) : null}
       </div>
-      {outcome?.phase === "running" ? (
-        <p role="status" className="text-200 text-text-primary-70">
-          {fanReversalWaitingMessage(outcome.durationMinutes)}
-        </p>
-      ) : null}
-      {result ? (
-        <div className="flex items-start justify-between gap-4">
-          <p role={result.tone === "neutral" ? "status" : "alert"} className={`text-200 ${OUTCOME_TONES[result.tone]}`}>
-            {result.message}
-          </p>
-          <Button variant="textOnly" text="Dismiss" onClick={() => dismissFanReversalOutcome(generation)} />
-        </div>
-      ) : null}
-      {confirming ? (
-        <Dialog
-          title={`Run fan reversal for ${confirming.durationMinutes} minutes?`}
-          subtitle={`Affects ${scope}: they run in reverse for ${confirming.durationMinutes} minutes, then the controller ends the procedure. ProtoOS cannot stop it early and does not change the dry cooler's power, Auto or Manual mode, or speed.`}
+      {reason}
+      {resultBlock}
+      {managing ? (
+        <Modal
+          open
           manageFocus
-          preventScroll
-          onDismiss={() => setConfirming(undefined)}
-          buttons={[
-            { text: "Cancel", variant: variants.secondary, onClick: () => setConfirming(undefined) },
-            {
-              text: "Run fan reversal",
-              variant: variants.primary,
-              disabled: !availability.available,
-              onClick: () => {
-                const { durationMinutes, generation: confirmedGeneration } = confirming;
-                setConfirming(undefined);
-                if (!availability.available) return;
-                void send(durationMinutes, confirmedGeneration);
-              },
-            },
-          ]}
-        />
+          title="Manage fan reversal settings"
+          dialogLabel="Manage fan reversal settings"
+          divider={false}
+          onDismiss={() => setManaging(false)}
+          buttons={[done]}
+          phoneFooterButtons={[done]}
+          surfaceClassName="tablet:w-[min(calc(100vw-(--spacing(4))),728px)]"
+        >
+          <div className="space-y-8 text-text-primary">
+            <p className="text-200 text-text-primary-70">
+              The duration applies to the next run started from this page.
+            </p>
+            {durationSelect}
+          </div>
+        </Modal>
       ) : null}
+      {confirmation}
     </section>
   );
 }

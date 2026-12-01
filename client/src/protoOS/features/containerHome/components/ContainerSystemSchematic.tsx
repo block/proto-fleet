@@ -24,7 +24,11 @@ export interface SystemFanReading {
   id: string;
   label: string;
   speedPercent: number | null;
-  status?: "normal" | "critical";
+  status?: "normal" | "warning" | "critical";
+  /** Formatted measured draw, such as "3.5 kW"; unset when the source reports none. */
+  power?: string;
+  /** Spoken health, such as "Fault"; unset when the source reports none. */
+  health?: string;
 }
 
 export interface ContainerSystemSchematicProps {
@@ -37,7 +41,6 @@ export interface ContainerSystemSchematicProps {
   dryCoolerOutletPressure: string;
   pumpOutletPressure: string;
   className?: string;
-  actions?: ReactNode;
 }
 
 const COLD_BLUE = "#31a9df";
@@ -134,11 +137,21 @@ function TankBank({ bank, lower }: { bank: SystemTankBank; lower?: boolean }) {
 function FanGauge({ fan }: { fan: SystemFanReading }) {
   const value = fan.speedPercent === null ? 0 : Math.round(clampPercent(fan.speedPercent));
   const critical = fan.status === "critical";
+  const warning = fan.status === "warning";
+  const speech = [
+    fan.speedPercent === null ? "speed unavailable" : `${value}%`,
+    fan.power ? `power ${fan.power}` : undefined,
+    fan.health,
+    critical ? "critical" : undefined,
+  ]
+    .filter(Boolean)
+    .join(", ");
   return (
     <div
       role="img"
-      aria-label={`${fan.label}: ${fan.speedPercent === null ? "speed unavailable" : `${value}%`}${critical ? ", critical" : ""}`}
-      className="grid h-[68px] min-w-0 grid-cols-[40px] grid-rows-[24px_40px] justify-center justify-items-center gap-y-1"
+      aria-label={`${fan.label}: ${speech}`}
+      title={`Fan ${fan.label}${fan.health ? ` · ${fan.health}` : ""}`}
+      className="grid h-[84px] min-w-0 grid-cols-[40px] grid-rows-[24px_40px_16px] justify-center justify-items-center gap-y-1"
     >
       <NumberBadge>{fan.label}</NumberBadge>
       <RadialGauge
@@ -148,11 +161,20 @@ function FanGauge({ fan }: { fan: SystemFanReading }) {
         valueStrokeWidth={4}
         strokeLinecap="butt"
         trackOpacity={0.08}
-        colorClassName={critical ? "text-text-critical" : "text-text-primary"}
+        colorClassName={critical ? "text-text-critical" : warning ? "text-intent-warning-fill" : "text-text-primary"}
         centerText={fan.speedPercent === null ? "—" : `${value}%`}
         centerTextFontSize={12}
         centerTextClassName={clsx("font-mono", critical && "font-semibold")}
       />
+      <span
+        aria-hidden="true"
+        className={clsx(
+          "font-mono text-[10px] leading-4 whitespace-nowrap",
+          critical ? "text-text-critical" : "text-text-primary-70",
+        )}
+      >
+        {fan.power ?? "—"}
+      </span>
     </div>
   );
 }
@@ -161,7 +183,7 @@ function FanArray({ fans }: { fans: SystemFanReading[] }) {
   return (
     <section
       aria-label="Dry cooler fans"
-      className="absolute top-[170px] left-[650px] grid h-[200px] w-[430px] grid-cols-5 grid-rows-2 place-items-center gap-x-5 gap-y-3 rounded-3xl border border-border-10 bg-surface-base px-6 py-5"
+      className="absolute top-[150px] left-[650px] grid h-[230px] w-[430px] grid-cols-5 grid-rows-2 place-items-center gap-x-5 gap-y-2 rounded-3xl border border-border-10 bg-surface-base px-6 py-5"
     >
       <span className="absolute -top-7 left-0 text-[12px] font-semibold text-text-primary-70">Dry cooler</span>
       {fans.slice(0, 10).map((fan) => (
@@ -238,10 +260,9 @@ export default function ContainerSystemSchematic({
   dryCoolerOutletPressure,
   pumpOutletPressure,
   className,
-  actions,
 }: ContainerSystemSchematicProps) {
   return (
-    <ContainerSystemViewport className={className} actions={actions}>
+    <ContainerSystemViewport className={className}>
       <div className="relative h-[600px] w-[1120px] bg-surface-elevated-base text-text-primary">
         <Pipework />
         <TankBank bank={tankBanks[0]} />

@@ -42,7 +42,7 @@ export const fanReversalAvailability = ({
 }: {
   adapter?: Pick<MinerAdapter, "runDryCoolerFanReversal"> | null;
   isFleetHosted: boolean;
-  /** True while a System controls change is still being saved. */
+  /** True while a plant controls change is still being saved. */
   settingsPending?: boolean;
   outcome?: FanReversalOutcome;
   readback?: FanReversalReadback;

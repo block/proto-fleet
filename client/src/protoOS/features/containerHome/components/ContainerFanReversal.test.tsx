@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import ContainerSystemControlsModal from "./ContainerSystemControlsModal";
+import { useContainerSettings } from "./containerSettings";
+import ContainerSystemControls from "./ContainerSystemControls";
 import { FAN_REVERSAL_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/fanReversalMessages";
 import type { ContainerSettings, DryCoolerFanReversalStatus } from "@/protoOS/api/adapters/types";
 import { asComponentId, asContainerId } from "@/protoOS/store/contract";
@@ -33,6 +34,21 @@ const auth = vi.hoisted(() => ({
   }) => (error?.status === 401 ? onSuccess?.() : onError?.(error)),
 }));
 vi.mock("@/protoOS/store/hooks/useAuth", () => ({ useAuthErrors: () => auth }));
+
+// The Systems page Cooling section: reads the controls once, then renders the dry cooler and fan
+// reversal cards from that read, as `CoolingControls` does.
+const Cooling = () => {
+  const { loaded, update } = useContainerSettings();
+  if (!loaded) return <p role="status">Loading…</p>;
+  return (
+    <ContainerSystemControls
+      sections={["cooler", "fanReversal"]}
+      settings={loaded.settings}
+      settingsRequestedAtMs={loaded.requestedAtMs}
+      onRead={update}
+    />
+  );
+};
 
 const settings = (status?: DryCoolerFanReversalStatus, auto = true): ContainerSettings => ({
   supported: true,
@@ -76,8 +92,8 @@ test("names the duration and the affected fans before sending one dedicated comm
     .mockResolvedValue(settings({ state: "finished", durationMinutes: 7 }));
   let finish!: (status: DryCoolerFanReversalStatus) => void;
   mocks.adapter.runDryCoolerFanReversal.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
-  expect(await screen.findByTestId("fan-reversal-state")).toHaveTextContent("Stopped");
+  render(<Cooling />);
+  expect(await screen.findByRole("button", { name: "Run fan reversal" })).toBeEnabled();
 
   const dialog = await openConfirmation();
   expect(dialog).toHaveTextContent("Affects all 3 dry cooler fans: they run in reverse for 7 minutes");
@@ -87,7 +103,8 @@ test("names the duration and the affected fans before sending one dedicated comm
 
   const confirm = await openConfirmation();
   fireEvent.click(within(confirm).getByRole("button", { name: "Run fan reversal" }));
-  expect(await within(section()).findByRole("status")).toHaveTextContent("Fan reversal sent for 7 min");
+  // The button carries the run while it is away from standby.
+  expect(await within(section()).findByRole("button", { name: "Running · 7 min" })).toBeDisabled();
   // The PLC owns the cooler while the procedure runs.
   expect(screen.getByLabelText("Dry cooler power")).toBeDisabled();
   expect(screen.getByText("Dry cooler settings are locked while the fan reversal runs.")).toBeInTheDocument();
@@ -109,7 +126,7 @@ test("reports a controller refusal and sends nothing else", async () => {
     { writeOutcome: "refused" },
   );
   mocks.adapter.runDryCoolerFanReversal.mockRejectedValue(refusal);
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  render(<Cooling />);
   fireEvent.click(within(await openConfirmation()).getByRole("button", { name: "Run fan reversal" }));
 
   expect(await within(section()).findByRole("alert")).toHaveTextContent(refusal.message);
@@ -119,7 +136,7 @@ test("reports a controller refusal and sends nothing else", async () => {
 
 test("reports a run that stopped before finishing as failed", async () => {
   mocks.adapter.runDryCoolerFanReversal.mockResolvedValue({ state: "stopped", durationMinutes: 7 });
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  render(<Cooling />);
   fireEvent.click(within(await openConfirmation()).getByRole("button", { name: "Run fan reversal" }));
   expect(await within(section()).findByRole("alert")).toHaveTextContent(
     "The fan reversal stopped before the controller reported it finished.",
@@ -130,14 +147,13 @@ test("holds another run after an unknown outcome until a newer reading, and neve
   mocks.adapter.runDryCoolerFanReversal.mockRejectedValue(
     Object.assign(new Error(FAN_REVERSAL_OUTCOME_UNKNOWN), { writeOutcome: "unknown" }),
   );
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  render(<Cooling />);
   const dialog = await openConfirmation();
   vi.useFakeTimers({ shouldAdvanceTime: true });
   fireEvent.click(within(dialog).getByRole("button", { name: "Run fan reversal" }));
 
   expect(await within(section()).findByRole("alert")).toHaveTextContent(FAN_REVERSAL_OUTCOME_UNKNOWN);
-  expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeDisabled();
-  expect(screen.getByText("Waiting for a new controller reading before another run.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Waiting for a new reading" })).toBeDisabled();
   // The PLC may still be running the procedure, so the cooler stays locked on the same evidence.
   expect(screen.getByLabelText("Dry cooler power")).toBeDisabled();
 
@@ -151,7 +167,7 @@ test("re-sends once after a sign-in rejection that the token refresh recovers", 
   mocks.adapter.runDryCoolerFanReversal
     .mockRejectedValueOnce({ status: 401, error: { code: 16 } })
     .mockResolvedValueOnce({ state: "finished", durationMinutes: 7 });
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  render(<Cooling />);
   fireEvent.click(within(await openConfirmation()).getByRole("button", { name: "Run fan reversal" }));
   expect(await within(section()).findByText(/finished after 7 minutes/)).toBeInTheDocument();
   expect(mocks.adapter.runDryCoolerFanReversal).toHaveBeenCalledTimes(2);
@@ -159,7 +175,7 @@ test("re-sends once after a sign-in rejection that the token refresh recovers", 
 
 test("reports a second sign-in rejection as not started", async () => {
   mocks.adapter.runDryCoolerFanReversal.mockRejectedValue({ status: 401, error: { code: 16 } });
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  render(<Cooling />);
   fireEvent.click(within(await openConfirmation()).getByRole("button", { name: "Run fan reversal" }));
   expect(await within(section()).findByRole("alert")).toHaveTextContent(
     "Sign in again before trying again. The fan reversal did not start.",
@@ -169,7 +185,7 @@ test("reports a second sign-in rejection as not started", async () => {
 
 test("never re-sends a failure that is not a sign-in rejection", async () => {
   mocks.adapter.runDryCoolerFanReversal.mockRejectedValue({ status: 500, error: { code: 13 } });
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  render(<Cooling />);
   fireEvent.click(within(await openConfirmation()).getByRole("button", { name: "Run fan reversal" }));
   expect(await within(section()).findByRole("alert")).toHaveTextContent(FAN_REVERSAL_OUTCOME_UNKNOWN);
   expect(mocks.adapter.runDryCoolerFanReversal).toHaveBeenCalledOnce();
@@ -178,20 +194,18 @@ test("never re-sends a failure that is not a sign-in rejection", async () => {
 test("keeps reading until the controller reports a settled state", async () => {
   mocks.adapter.getContainerSettings.mockResolvedValueOnce(settings({ state: "unknown" })).mockResolvedValue(standby);
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
-  expect(await screen.findByTestId("fan-reversal-state")).toHaveTextContent("Unknown");
-  expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeDisabled();
+  render(<Cooling />);
+  expect(await screen.findByRole("button", { name: "Checking controller state" })).toBeDisabled();
 
   await act(() => vi.advanceTimersByTimeAsync(3_000));
-  await waitFor(() => expect(screen.getByTestId("fan-reversal-state")).toHaveTextContent("Stopped"));
-  expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeEnabled();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeEnabled());
 });
 
 test("keeps holding another run after the unknown outcome is dismissed", async () => {
   mocks.adapter.runDryCoolerFanReversal.mockRejectedValue(
     Object.assign(new Error(FAN_REVERSAL_OUTCOME_UNKNOWN), { writeOutcome: "unknown" }),
   );
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  render(<Cooling />);
   const dialog = await openConfirmation();
   vi.useFakeTimers({ shouldAdvanceTime: true });
   fireEvent.click(within(dialog).getByRole("button", { name: "Run fan reversal" }));
@@ -199,8 +213,7 @@ test("keeps holding another run after the unknown outcome is dismissed", async (
 
   fireEvent.click(within(section()).getByRole("button", { name: "Dismiss" }));
   expect(within(section()).queryByRole("alert")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeDisabled();
-  expect(screen.getByText("Waiting for a new controller reading before another run.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Waiting for a new reading" })).toBeDisabled();
 
   await act(() => vi.advanceTimersByTimeAsync(3_000));
   await waitFor(() => expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeEnabled());
@@ -210,11 +223,11 @@ test("keeps holding another run after the unknown outcome is dismissed", async (
 test("does not release the hold on a reading requested before the run settled", async () => {
   let fail!: (error: unknown) => void;
   mocks.adapter.runDryCoolerFanReversal.mockImplementation(() => new Promise((_resolve, reject) => (fail = reject)));
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  render(<Cooling />);
   const dialog = await openConfirmation();
   vi.useFakeTimers({ shouldAdvanceTime: true });
   fireEvent.click(within(dialog).getByRole("button", { name: "Run fan reversal" }));
-  await within(section()).findByRole("status");
+  await within(section()).findByRole("button", { name: "Running · 7 min" });
 
   // A poll goes out while the run is open and is answered only after the run settles.
   let answerPoll!: (value: ContainerSettings) => void;
@@ -224,16 +237,15 @@ test("does not release the hold on a reading requested before the run settled", 
   await within(section()).findByRole("alert");
   await act(async () => answerPoll(standby));
 
-  expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeDisabled();
-  expect(screen.getByText("Waiting for a new controller reading before another run.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Waiting for a new reading" })).toBeDisabled();
   await act(() => vi.advanceTimersByTimeAsync(3_000));
   await waitFor(() => expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeEnabled());
 });
 
-test("holds a run while a System controls change is being saved", async () => {
+test("holds a run while a plant controls change is being saved", async () => {
   mocks.adapter.setContainerControl.mockImplementation(() => new Promise(() => {}));
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
-  await screen.findByTestId("fan-reversal-state");
+  render(<Cooling />);
+  await screen.findByRole("button", { name: "Run fan reversal" });
   fireEvent.click(screen.getByLabelText("Dry cooler power"));
   fireEvent.click(
     within(await screen.findByRole("dialog", { name: /^Turn off/ })).getByRole("button", { name: "Turn off" }),
@@ -249,35 +261,34 @@ test("warns when the dry cooler mode reads differently after the run", async () 
     .mockResolvedValueOnce(standby)
     .mockResolvedValue(settings({ state: "finished", durationMinutes: 7 }, false));
   mocks.adapter.runDryCoolerFanReversal.mockResolvedValue({ state: "finished", durationMinutes: 7 });
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  render(<Cooling />);
   fireEvent.click(within(await openConfirmation()).getByRole("button", { name: "Run fan reversal" }));
   expect(await within(section()).findByRole("alert")).toHaveTextContent(
     "The dry cooler mode now reads Manual; it was Auto before the run.",
   );
-  // The form shows the mode the controller reads now, so the next change starts from it.
-  await waitFor(() => expect(screen.getByLabelText("Mode")).toHaveTextContent("Manual"));
+  // The card shows the mode the controller reads now, so the next change starts from it.
+  const cooler = screen.getByRole("region", { name: "Dry cooler controls" });
+  await waitFor(() => expect(within(cooler).getByText("Manual")).toBeInTheDocument());
 });
 
 test("keeps the procedure read-only while the controller reports it running", async () => {
   mocks.adapter.getContainerSettings.mockResolvedValue(settings({ state: "inProgress", durationMinutes: 4 }));
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
-  expect(await screen.findByTestId("fan-reversal-state")).toHaveTextContent("Running · 4 min");
-  expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeDisabled();
-  expect(screen.getByText("The controller reports a fan reversal running.")).toBeInTheDocument();
+  render(<Cooling />);
+  expect(await screen.findByRole("button", { name: "Running · 4 min" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Run fan reversal" })).not.toBeInTheDocument();
   expect(screen.getByLabelText("Dry cooler power")).toBeDisabled();
 });
 
 test("shows the readback but no command when the miner is hosted in Fleet", async () => {
   mocks.isFleetHosted = true;
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
-  expect(await screen.findByTestId("fan-reversal-state")).toHaveTextContent("Stopped");
-  expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeDisabled();
+  render(<Cooling />);
+  expect(await screen.findByRole("button", { name: "Run fan reversal" })).toBeDisabled();
   expect(screen.getByText(/needs a direct connection to the controller/)).toBeInTheDocument();
 });
 
 test("hides the procedure unless the controller advertises it", async () => {
   mocks.adapter.getContainerSettings.mockResolvedValue({ ...standby, dryCoolerFanReversal: undefined });
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  render(<Cooling />);
   await screen.findByLabelText("Dry cooler power");
   expect(screen.queryByRole("region", { name: "Fan reversal" })).not.toBeInTheDocument();
 });

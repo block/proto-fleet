@@ -1,15 +1,14 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import clsx from "clsx";
 import {
   acknowledgedOutcome,
-  OUTCOME_TONES,
-  outcomeMessage,
   type PlantAlarmOutcome,
   setPlantAlarmOutcome,
   useNow,
   usePlantAlarmReadback,
 } from "../hooks/usePlantAlarmOutcome";
+import { alarmKey, useAlarmFirstSeen } from "../utils/alarmFirstSeen";
 import {
-  ALARM_READBACK_WINDOW_MS,
   type AlarmAction,
   alarmActionAvailability,
   hasAlarmEvidence,
@@ -17,23 +16,18 @@ import {
 } from "../utils/plantAlarms";
 import { ALARM_MUTE_OUTCOME_UNKNOWN, ALARM_RESET_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/alarmMessages";
 import type { AdapterRequestOptions, ContainerSettings } from "@/protoOS/api/adapters/types";
-import { useTelemetry } from "@/protoOS/api/hooks/useTelemetry";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
-import {
-  formatAge,
-  observationState,
-} from "@/protoOS/features/diagnostic/components/DiagnosticView/controllerObservation";
+import { observationState } from "@/protoOS/features/diagnostic/components/DiagnosticView/controllerObservation";
 import type { PlantAlarm } from "@/protoOS/store/contract";
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import Button, { variants } from "@/shared/components/Button";
 import Dialog from "@/shared/components/Dialog";
 import StatusCircle, { type StatusCircleProps } from "@/shared/components/StatusCircle";
+import { getRelativeTimeFromEpoch } from "@/shared/utils/datetime";
 import { withDeadline } from "@/shared/utils/withDeadline";
 
 const WRITE_TIMEOUT_MS = 30_000;
-const READBACK_POLL_MS = 3_000;
-const READBACK_LEVELS = ["miner" as const];
 
 const COPY: Record<AlarmAction, { button: string; title: string; subtitle: string; unknown: string; sent: string }> = {
   mute: {
@@ -54,17 +48,26 @@ const COPY: Record<AlarmAction, { button: string; title: string; subtitle: strin
   },
 };
 
-const SEVERITY: Record<PlantAlarm["severity"], { label: string; status: StatusCircleProps["status"] }> = {
-  critical: { label: "Critical", status: "error" },
-  error: { label: "Error", status: "error" },
-  warning: { label: "Warning", status: "warning" },
-  info: { label: "Info", status: "pending" },
-  unknown: { label: "Severity unknown", status: "inactive" },
+const SEVERITY: Record<
+  PlantAlarm["severity"],
+  { label: string; status: StatusCircleProps["status"]; className: string }
+> = {
+  critical: { label: "Critical", status: "error", className: "text-text-critical" },
+  error: { label: "Error", status: "error", className: "text-text-critical" },
+  warning: { label: "Warning", status: "warning", className: "text-intent-warning-fill" },
+  info: { label: "Info", status: "pending", className: "text-text-primary" },
+  unknown: { label: "Severity unknown", status: "inactive", className: "text-text-primary-70" },
 };
 
-// Plain proto3-style flags: absent means the controller did not report them.
-const flag = (value: boolean | undefined, on: string, off: string) =>
-  value === undefined ? "Unknown" : value ? on : off;
+const BUZZER_OFF_LABEL = "Buzzer off";
+const formatSeenAt = (atMs: number) =>
+  new Date(atMs).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+  });
 
 const failure = (action: AlarmAction, error: unknown): Extract<PlantAlarmOutcome, { phase: "failed" }> => {
   const failed = error as
@@ -87,30 +90,24 @@ const failure = (action: AlarmAction, error: unknown): Extract<PlantAlarmOutcome
 
 interface ContainerPlantAlarmsProps {
   settings: Pick<ContainerSettings, "alarmMute" | "alarmReset">;
-  /** True while a command is being sent or confirmed, so the host can keep itself open. */
-  onBusyChange?: (busy: boolean) => void;
 }
 
-export default function ContainerPlantAlarms({ settings, onBusyChange }: ContainerPlantAlarmsProps) {
+/**
+ * The Systems page Alarms section: the active plant alarms and the mute and reset commands. A
+ * command's progress and result are the app-level toast's; this section only shows the state.
+ */
+export default function ContainerPlantAlarms({ settings }: ContainerPlantAlarmsProps) {
   const { adapter, isFleetHosted } = useMinerHosting();
   const authRetry = useAuthRetry();
   const nowMs = useNow();
   const [confirming, setConfirming] = useState<{ action: AlarmAction; generation: number }>();
   // The outcome outlives this section, and an in-flight write is never aborted, so its result is
-  // still recorded after the modal closes.
-  const { generation: currentGeneration, outcome, readback, plant } = usePlantAlarmReadback(nowMs);
+  // still recorded after the section closes. The app-level command tracking re-reads the controller,
+  // settles the result, and reports progress in a toast; this section only shows the state.
+  const { outcome, readback, plant } = usePlantAlarmReadback(nowMs);
   const waiting = readback?.state === "waiting";
-  // Re-read quickly while the result is open, instead of waiting for the next Home poll.
-  useTelemetry({
-    level: READBACK_LEVELS,
-    enabled: outcome?.phase === "sent" && nowMs - outcome.acknowledgedAtMs < ALARM_READBACK_WINDOW_MS,
-    poll: true,
-    pollIntervalMs: READBACK_POLL_MS,
-  });
   const sendingAction = outcome?.phase === "sending" ? outcome.action : undefined;
   const sending = sendingAction !== undefined;
-  const busy = sending || confirming !== undefined;
-  useEffect(() => onBusyChange?.(busy), [busy, onBusyChange]);
 
   const send = async (action: AlarmAction, generation: number) => {
     if (useMinerStore.getState().connectionGeneration !== generation) return;
@@ -151,22 +148,20 @@ export default function ContainerPlantAlarms({ settings, onBusyChange }: Contain
     );
   };
 
-  // Results stay until dismissed; only "no newer reading yet" can still be resolved by a reading.
-  const result = outcomeMessage(outcome, readback);
   const evidence = hasAlarmEvidence(plant);
   const observed = observationState(
     { freshness: "fresh", observedAtMs: plant?.observedAtMs },
     nowMs,
     PLANT_OBSERVATION_STALE_MS,
   );
-  const freshness =
-    plant?.observedAtMs === undefined
-      ? "Observation time not reported"
-      : observed === "unknown"
-        ? "Observation time unreliable"
-        : `Observed ${formatAge(plant.observedAtMs, nowMs)}${observed === "stale" ? " · Stale" : ""}`;
   const alarms = plant?.alarms ?? [];
-  const actions = (["mute", "reset"] as const).map((action) => ({
+  const deviceId = useMinerStore((state) => state.systemInfo.data?.identity.deviceId);
+  const firstSeen = useAlarmFirstSeen(deviceId, plant?.alarms);
+  // Mute is a pulse on the controller; there is no unmute. Once the buzzer is silent the action is spent.
+  const buzzerOff = plant?.buzzerActive === false;
+  // A controller that cannot reset alarms (real CT1 hardware) simply has no Reset button.
+  const offered = settings.alarmReset === true ? (["mute", "reset"] as const) : (["mute"] as const);
+  const actions = offered.map((action) => ({
     action,
     availability: alarmActionAvailability(action, { settings, plant, adapter, isFleetHosted }),
   }));
@@ -175,110 +170,155 @@ export default function ContainerPlantAlarms({ settings, onBusyChange }: Contain
     ...new Set(actions.flatMap(({ availability }) => (availability.available ? [] : [availability.reason]))),
   ];
 
+  const dialog = confirming ? (
+    <Dialog
+      title={COPY[confirming.action].title}
+      subtitle={COPY[confirming.action].subtitle}
+      manageFocus
+      preventScroll
+      onDismiss={() => setConfirming(undefined)}
+      buttons={[
+        { text: "Cancel", variant: variants.secondary, onClick: () => setConfirming(undefined) },
+        {
+          text: COPY[confirming.action].button,
+          variant: variants.primary,
+          onClick: () => {
+            const { action, generation } = confirming;
+            setConfirming(undefined);
+            void send(action, generation);
+          },
+        },
+      ]}
+    />
+  ) : null;
+
+  const emptyMessage =
+    alarms.length > 0
+      ? undefined
+      : plant?.alarmActive === true || plant?.criticalAlarmActive === true
+        ? "The controller reports an active alarm but does not list it."
+        : plant?.alarmActive === false
+          ? "No active alarms."
+          : "Alarm state not reported.";
+  const actionButtons = evidence ? (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        {actions.map(({ action, availability }) => (
+          <Button
+            key={action}
+            variant="secondary"
+            size="compact"
+            text={action === "mute" && buzzerOff ? BUZZER_OFF_LABEL : COPY[action].button}
+            loading={sendingAction === action}
+            disabled={!availability.available || sending || waiting || (action === "mute" && buzzerOff)}
+            onClick={() => setConfirming({ action, generation: useMinerStore.getState().connectionGeneration })}
+          />
+        ))}
+      </div>
+      {unavailableReasons.map((reason) => (
+        <p key={reason} className="text-200 text-text-primary-70">
+          {reason}
+        </p>
+      ))}
+    </div>
+  ) : null;
+
+  // A clear state is only as current as the sample behind it: a poll can succeed with an old
+  // observation, or one with no usable time, so the qualifier stays in every state.
+  const freshnessNote =
+    observed === "stale"
+      ? "The latest report is stale."
+      : observed === "unknown"
+        ? "The latest report's age is unknown."
+        : undefined;
+  // With nothing active and nothing to act on, the card is just the quiet state.
+  if (alarms.length === 0 && !evidence) {
+    return (
+      <section
+        aria-label="Container alarms"
+        className="flex min-h-24 flex-col items-center justify-center gap-2 text-center"
+      >
+        <p className="text-emphasis-300 text-text-primary">{emptyMessage?.replace(/\.$/, "")}</p>
+        {freshnessNote ? (
+          <p className="text-300 text-text-primary-70" data-observation={observed}>
+            {freshnessNote}
+          </p>
+        ) : null}
+        {dialog}
+      </section>
+    );
+  }
+  const headerCell = "px-3 py-2 text-left font-normal text-text-primary-70";
+  const cell = "px-3 py-3 align-middle";
   return (
     <section aria-label="Container alarms" className="space-y-4">
-      <div>
-        <h2 className="text-heading-100">Container alarms</h2>
-        <p className="text-200 text-text-primary-70" data-observation={observed}>
-          {freshness}
-        </p>
-      </div>
-      <dl className="grid grid-cols-3 gap-4">
-        {[
-          ["Alarm", flag(plant?.alarmActive, "Active", "Clear")],
-          ["Critical alarm", flag(plant?.criticalAlarmActive, "Active", "Clear")],
-          ["Buzzer", flag(plant?.buzzerActive, "Sounding", "Silent")],
-        ].map(([label, value]) => (
-          <div key={label}>
-            <dt className="text-200 text-text-primary-70">{label}</dt>
-            <dd className="text-emphasis-300">{value}</dd>
-          </div>
-        ))}
-      </dl>
-      {alarms.length > 0 ? (
-        <ul className="space-y-2">
-          {alarms.map((alarm, index) => (
-            <li
-              key={`${alarm.id ?? alarm.name}:${alarm.componentId ?? ""}:${index}`}
-              className="flex items-start gap-2"
-            >
-              <StatusCircle status={SEVERITY[alarm.severity].status} variant="simple" width="w-2" removeMargin />
-              <span>
-                <span className="text-emphasis-300">{alarm.name}</span>
-                <span className="block text-200 text-text-primary-70">
-                  {[SEVERITY[alarm.severity].label, alarm.componentId].filter(Boolean).join(" · ")}
-                </span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : plant?.alarmActive === true || plant?.criticalAlarmActive === true ? (
-        <p className="text-200 text-text-primary-70">The controller reports an active alarm but does not list it.</p>
-      ) : (
-        <p className="text-200 text-text-primary-70">
-          {plant?.alarmActive === false ? "No active alarms." : "Alarm state not reported."}
-        </p>
-      )}
-      {evidence ? (
-        <div className="space-y-2">
-          <div className="flex flex-wrap gap-2">
-            {actions.map(({ action, availability }) => (
-              <Button
-                key={action}
-                variant="secondary"
-                size="compact"
-                text={COPY[action].button}
-                loading={sendingAction === action}
-                disabled={!availability.available || sending || waiting}
-                onClick={() => setConfirming({ action, generation: useMinerStore.getState().connectionGeneration })}
-              />
-            ))}
-          </div>
-          {unavailableReasons.map((reason) => (
-            <p key={reason} className="text-200 text-text-primary-70">
-              {reason}
-            </p>
-          ))}
-        </div>
-      ) : null}
-      {outcome?.phase === "sent" && waiting ? (
-        <p role="status" className="text-200 text-text-primary-70">
-          Sent; waiting for the controller to report…
-        </p>
-      ) : null}
-      {result ? (
-        <div className="flex items-start justify-between gap-4">
-          <p role={result.tone === "neutral" ? "status" : "alert"} className={`text-200 ${OUTCOME_TONES[result.tone]}`}>
-            {result.message}
+      <div className="flex flex-col gap-4 laptop:flex-row laptop:items-start laptop:justify-between">
+        <div className="min-w-0">
+          <h3 className="text-emphasis-300">Active plant alarms</h3>
+          <p className="text-300 text-text-primary-70" data-observation={observed}>
+            An alarm clears here only after a fresh observation reports its condition ended.
+            {freshnessNote ? ` ${freshnessNote}` : ""}
           </p>
-          <Button
-            variant="textOnly"
-            text="Dismiss"
-            onClick={() => setPlantAlarmOutcome(currentGeneration, undefined)}
-          />
         </div>
-      ) : null}
-      {confirming ? (
-        <Dialog
-          title={COPY[confirming.action].title}
-          subtitle={COPY[confirming.action].subtitle}
-          manageFocus
-          preventScroll
-          onDismiss={() => setConfirming(undefined)}
-          buttons={[
-            { text: "Cancel", variant: variants.secondary, onClick: () => setConfirming(undefined) },
-            {
-              text: COPY[confirming.action].button,
-              variant: variants.primary,
-              onClick: () => {
-                const { action, generation } = confirming;
-                setConfirming(undefined);
-                void send(action, generation);
-              },
-            },
-          ]}
-        />
-      ) : null}
+        <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3">{actionButtons}</div>
+      </div>
+      {alarms.length > 0 ? (
+        <div className="-mx-3 overflow-x-auto">
+          <table className="w-full text-300">
+            <thead>
+              <tr className="border-b border-border-10">
+                <th scope="col" className={clsx(headerCell, "tablet:w-40")}>
+                  Severity
+                </th>
+                <th scope="col" className={headerCell}>
+                  Alarm
+                </th>
+                <th scope="col" className={headerCell}>
+                  Component
+                </th>
+                <th scope="col" className={clsx(headerCell, "hidden tablet:table-cell")}>
+                  First seen
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {alarms.map((alarm, index) => (
+                <tr
+                  key={`${alarm.id ?? alarm.name}:${alarm.componentId ?? ""}:${index}`}
+                  className="border-b border-border-5 last:border-b-0"
+                >
+                  <td className={clsx(cell, "whitespace-nowrap")}>
+                    <span className={clsx("flex items-center gap-2", SEVERITY[alarm.severity].className)}>
+                      <StatusCircle
+                        status={SEVERITY[alarm.severity].status}
+                        variant="simple"
+                        width="w-2"
+                        removeMargin
+                      />
+                      {SEVERITY[alarm.severity].label}
+                    </span>
+                  </td>
+                  <td className={cell}>{alarm.name}</td>
+                  <td className={cell}>{alarm.componentId ?? "—"}</td>
+                  <td className={clsx(cell, "hidden whitespace-nowrap tablet:table-cell")}>
+                    {firstSeen[alarmKey(alarm)] !== undefined ? (
+                      <>
+                        <span className="block">{getRelativeTimeFromEpoch(firstSeen[alarmKey(alarm)])}</span>
+                        <span className="block text-text-primary-70">{formatSeenAt(firstSeen[alarmKey(alarm)])}</span>
+                      </>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="text-200 text-text-primary-70">{emptyMessage}</p>
+      )}
+      {dialog}
     </section>
   );
 }

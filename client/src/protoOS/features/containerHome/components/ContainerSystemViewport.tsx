@@ -4,15 +4,7 @@ import { useSchematicViewport } from "../hooks/useSchematicViewport";
 import { MAX_ZOOM, minimumScale, SCHEMATIC_HEIGHT, SCHEMATIC_WIDTH } from "./systemDiagramView";
 import Button from "@/shared/components/Button";
 
-export default function ContainerSystemViewport({
-  children,
-  className,
-  actions,
-}: {
-  children: ReactNode;
-  className?: string;
-  actions?: ReactNode;
-}) {
+export default function ContainerSystemViewport({ children, className }: { children: ReactNode; className?: string }) {
   const { view, size, dragging, viewportRef, fit, zoomIn, zoomOut } = useSchematicViewport();
   const helpId = useId();
   const ready = size.width > 0;
@@ -23,7 +15,6 @@ export default function ContainerSystemViewport({
       className={clsx("min-w-0 overflow-hidden rounded-xl bg-surface-elevated-base shadow-100", className)}
     >
       <div className="flex flex-wrap items-center justify-end gap-3 px-4 pt-3">
-        {actions ? <div className="mr-auto">{actions}</div> : null}
         <div role="group" aria-label="Diagram view" className="flex items-center gap-1.5">
           <Button
             variant="secondary"

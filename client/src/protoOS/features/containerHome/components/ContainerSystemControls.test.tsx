@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import ContainerSystemControlsModal from "./ContainerSystemControlsModal";
+import { useContainerSettings } from "./containerSettings";
+import ContainerSystemControls, { type ControlSection } from "./ContainerSystemControls";
 import { BREAKER_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/breakerMessages";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 
@@ -32,6 +33,35 @@ vi.mock("@/protoOS/store/hooks/useAuthRetry", () => {
   return { useAuthRetry: () => retry };
 });
 
+// A Systems page section: reads the controls once, then renders every card from that read.
+const Controls = () => {
+  const { loaded, update } = useContainerSettings();
+  if (!loaded) return <p role="status">Loading…</p>;
+  return (
+    <ContainerSystemControls
+      settings={loaded.settings}
+      settingsRequestedAtMs={loaded.requestedAtMs}
+      settingsRequestId={loaded.requestId}
+      onRead={update}
+    />
+  );
+};
+// The Systems page: Cooling and Power each render their own form from one read of the controls.
+const SplitControls = ({ sections }: { sections: ControlSection[][] }) => {
+  const { loaded, update } = useContainerSettings();
+  if (!loaded) return <p role="status">Loading…</p>;
+  return sections.map((section) => (
+    <ContainerSystemControls
+      key={section.join()}
+      settings={loaded.settings}
+      settingsRequestedAtMs={loaded.requestedAtMs}
+      settingsRequestId={loaded.requestId}
+      sections={section}
+      onRead={update}
+    />
+  ));
+};
+
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.changeConnectionAfterSuccess = false;
@@ -47,18 +77,102 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const openPumpSpeed = async () => {
+  fireEvent.click(await screen.findByRole("button", { name: "Manage coolant pump" }));
+  const modal = within(screen.getByRole("dialog", { name: "Manage pump speed settings" }));
+  return { modal, input: modal.getByLabelText("Pump speed (Hz)") };
+};
+const savePumpSpeed = (modal: ReturnType<typeof within>, input: HTMLElement, value: string) => {
+  fireEvent.change(input, { target: { value } });
+  fireEvent.click(modal.getAllByRole("button", { name: "Save" })[0]);
+};
+
 test("does not refresh the old adapter when the connection changes after write success", async () => {
-  const dismiss = vi.fn();
-  render(<ContainerSystemControlsModal onDismiss={dismiss} />);
-  const input = await screen.findByLabelText("Pump speed (Hz)");
+  render(<Controls />);
+  const { modal, input } = await openPumpSpeed();
   const generation = useMinerStore.getState().connectionGeneration;
   mocks.changeConnectionAfterSuccess = true;
-  fireEvent.change(input, { target: { value: "45" } });
-  fireEvent.keyDown(input, { key: "Enter" });
+  savePumpSpeed(modal, input, "45");
   await waitFor(() => expect(useMinerStore.getState().connectionGeneration).toBeGreaterThan(generation));
   await act(async () => {});
   expect(mocks.adapter.getCurrentTelemetry).not.toHaveBeenCalled();
-  expect(dismiss).not.toHaveBeenCalled();
+  expect(mocks.adapter.setContainerSetpoint).toHaveBeenCalledOnce();
+  // The write outlived its connection, but the controls must not stay locked behind it.
+  await waitFor(() => {
+    const save = screen.queryAllByRole("button", { name: "Save" })[0];
+    if (save) expect(save).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Manage coolant pump" })).toBeEnabled();
+  });
+});
+
+test("keeps a setpoint write's outcome when the state cannot be re-read", async () => {
+  mocks.adapter.getContainerSettings
+    .mockResolvedValueOnce({
+      supported: true,
+      controls: [],
+      setpoints: [{ name: "coolant_pump_speed_hz", value: 50, unit: "Hz" }],
+    })
+    .mockRejectedValueOnce(new Error("Failed to fetch"));
+  mocks.adapter.setContainerSetpoint.mockResolvedValue(undefined);
+  render(<Controls />);
+  const { modal, input } = await openPumpSpeed();
+  savePumpSpeed(modal, input, "45");
+
+  const notice = (await screen.findAllByText(/accepted the change, but the current state could not be re-read/))[0];
+  expect(notice).not.toHaveTextContent("Could not save");
+  expect(screen.queryByText(/Could not save/)).not.toBeInTheDocument();
+  expect(mocks.adapter.setContainerSetpoint).toHaveBeenCalledOnce();
+});
+
+test("keeps the Manage modal open and holds the mode when a target write cannot be confirmed", async () => {
+  const cooler = (auto: boolean) => ({
+    supported: true,
+    controls: [{ name: "dry_cooler_auto", enabled: auto }],
+    setpoints: [
+      { name: "dry_cooler_auto_temp_c", value: 30, unit: "C" },
+      { name: "dry_cooler_manual_speed_percent", value: 50, unit: "%" },
+    ],
+  });
+  mocks.adapter.getContainerSettings
+    .mockResolvedValueOnce(cooler(true))
+    .mockRejectedValueOnce(new Error("Failed to fetch"));
+  mocks.adapter.setContainerSetpoint.mockResolvedValue(undefined);
+  mocks.adapter.setContainerControl.mockResolvedValue(undefined);
+  render(<Controls />);
+  fireEvent.click(await screen.findByRole("button", { name: "Manage dry cooler" }));
+  const modal = within(screen.getByRole("dialog", { name: "Manage dry cooler settings" }));
+  fireEvent.mouseDown(modal.getByRole("button", { name: "Manual" }));
+  fireEvent.change(modal.getByLabelText("Fan speed (%)"), { target: { value: "65" } });
+  fireEvent.click(modal.getAllByRole("button", { name: "Save" })[0]);
+
+  await modal.findByText(/accepted the change, but the current state could not be re-read/);
+  await act(async () => {});
+  // The fan speed was accepted but never confirmed, so the mode that depends on it is not written.
+  expect(mocks.adapter.setContainerSetpoint).toHaveBeenCalledOnce();
+  expect(mocks.adapter.setContainerControl).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog", { name: "Manage dry cooler settings" })).toBeInTheDocument();
+});
+
+test("follows a read made by another controls form on the page", async () => {
+  const plant = (closed: boolean) => ({
+    supported: true,
+    controls: [{ name: "coolant_pump", enabled: true }],
+    setpoints: [{ name: "coolant_pump_speed_hz", value: 50, unit: "Hz" }],
+    mainCircuitBreaker: { closed },
+  });
+  mocks.adapter.getContainerSettings.mockResolvedValueOnce(plant(true)).mockResolvedValue(plant(false));
+  mocks.adapter.setContainerSetpoint.mockResolvedValue(undefined);
+  render(<SplitControls sections={[["pump"], ["breaker"]]} />);
+  const breaker = await screen.findByRole("region", { name: "Main circuit breaker controls" });
+  expect(within(breaker).getByText("Closed")).toBeInTheDocument();
+  const { modal, input } = await openPumpSpeed();
+  savePumpSpeed(modal, input, "45");
+
+  // The pump form's confirming read saw the breaker open; the breaker form shows that read.
+  await waitFor(() => expect(within(breaker).getByText("Open")).toBeInTheDocument());
+  expect(within(breaker).getByLabelText("Main circuit breaker closed")).not.toBeChecked();
+  expect(mocks.adapter.setMainCircuitBreakerState).not.toHaveBeenCalled();
+  expect(mocks.adapter.getContainerSettings).toHaveBeenCalledTimes(2);
 });
 
 const breakerOnly = (closed?: boolean) => ({
@@ -70,12 +184,12 @@ const breakerOnly = (closed?: boolean) => ({
 
 test("shows the dedicated breaker when ordinary plant controls are unsupported", async () => {
   mocks.adapter.getContainerSettings.mockResolvedValue(breakerOnly(true));
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  render(<Controls />);
   const breaker = await screen.findByRole("region", { name: "Main circuit breaker controls" });
   expect(within(breaker).getByText("Closed")).toBeInTheDocument();
+  expect(within(breaker).getByText("Affects the whole container.")).toBeInTheDocument();
   expect(within(breaker).getByLabelText("Main circuit breaker closed")).toBeChecked();
-  expect(screen.queryByText("Controls are unavailable on this container.")).not.toBeInTheDocument();
-  expect(screen.queryByText("No controls are available on this container.")).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: /^(Coolant pump|Dry cooler|Tank lights) controls$/ })).toBeNull();
 });
 
 test("hides the breaker unless the controller advertises it", async () => {
@@ -84,14 +198,14 @@ test("hides the breaker unless the controller advertises it", async () => {
     controls: [{ name: "air_conditioner_1", enabled: true }],
     setpoints: [],
   });
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  render(<Controls />);
   await screen.findByLabelText("Air conditioner 1 power");
   expect(screen.queryByRole("region", { name: "Main circuit breaker controls" })).not.toBeInTheDocument();
 });
 
 test("disables the breaker while its state is unknown", async () => {
   mocks.adapter.getContainerSettings.mockResolvedValue(breakerOnly(undefined));
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  render(<Controls />);
   const breaker = await screen.findByRole("region", { name: "Main circuit breaker controls" });
   expect(within(breaker).getByText("Unavailable")).toBeInTheDocument();
   expect(within(breaker).getByLabelText("Main circuit breaker closed")).toBeDisabled();
@@ -100,7 +214,7 @@ test("disables the breaker while its state is unknown", async () => {
 test("confirms whole-container scope and writes only the dedicated breaker command", async () => {
   mocks.adapter.getContainerSettings.mockResolvedValueOnce(breakerOnly(true)).mockResolvedValue(breakerOnly(false));
   mocks.adapter.setMainCircuitBreakerState.mockResolvedValue(undefined);
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  render(<Controls />);
   fireEvent.click(await screen.findByLabelText("Main circuit breaker closed"));
 
   const dialog = await screen.findByRole("dialog", { name: "Open the main circuit breaker?" });
@@ -124,7 +238,7 @@ test("reports a failed breaker write without replaying it", async () => {
   // The controller closed the breaker even though the write call failed.
   mocks.adapter.getContainerSettings.mockResolvedValueOnce(breakerOnly(false)).mockResolvedValue(breakerOnly(true));
   mocks.adapter.setMainCircuitBreakerState.mockRejectedValue(new Error(BREAKER_OUTCOME_UNKNOWN));
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  render(<Controls />);
   await confirmBreakerChange("Close breaker");
 
   const breaker = screen.getByRole("region", { name: "Main circuit breaker controls" });
@@ -137,7 +251,7 @@ test("reports a failed breaker write without replaying it", async () => {
 
 test("reports a stalled breaker write as an unknown outcome without replaying it", async () => {
   mocks.adapter.getContainerSettings.mockResolvedValue(breakerOnly(false));
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  render(<Controls />);
   const toggle = await screen.findByLabelText("Main circuit breaker closed");
   vi.useFakeTimers();
   mocks.adapter.setMainCircuitBreakerState.mockImplementation(() => new Promise(() => {}));
@@ -156,7 +270,7 @@ test("keeps the breaker write outcome when the state cannot be re-read", async (
     .mockResolvedValueOnce(breakerOnly(false))
     .mockRejectedValueOnce(new Error("Failed to fetch"));
   mocks.adapter.setMainCircuitBreakerState.mockRejectedValue(new Error(BREAKER_OUTCOME_UNKNOWN));
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  render(<Controls />);
   await confirmBreakerChange("Close breaker");
 
   const breaker = screen.getByRole("region", { name: "Main circuit breaker controls" });
@@ -167,12 +281,35 @@ test("keeps the breaker write outcome when the state cannot be re-read", async (
   expect(mocks.adapter.setMainCircuitBreakerState).toHaveBeenCalledOnce();
 });
 
+test("re-reads the breaker on demand after a failed confirming read, without another command", async () => {
+  mocks.adapter.getContainerSettings
+    .mockResolvedValueOnce(breakerOnly(false))
+    .mockRejectedValueOnce(new Error("Failed to fetch"))
+    .mockResolvedValue(breakerOnly(true));
+  mocks.adapter.setMainCircuitBreakerState.mockResolvedValue(undefined);
+  render(<Controls />);
+  await confirmBreakerChange("Close breaker");
+
+  const breaker = screen.getByRole("region", { name: "Main circuit breaker controls" });
+  await within(breaker).findByRole("alert");
+  expect(within(breaker).getByText("Unavailable")).toBeInTheDocument();
+  expect(within(breaker).getByLabelText("Main circuit breaker closed")).toBeDisabled();
+  fireEvent.click(within(breaker).getByRole("button", { name: "Refresh main circuit breaker" }));
+
+  await waitFor(() => expect(within(breaker).getByText("Closed")).toBeInTheDocument());
+  expect(within(breaker).getByLabelText("Main circuit breaker closed")).toBeEnabled();
+  expect(within(breaker).queryByRole("alert")).not.toBeInTheDocument();
+  expect(within(breaker).queryByRole("button", { name: "Refresh main circuit breaker" })).not.toBeInTheDocument();
+  expect(mocks.adapter.setMainCircuitBreakerState).toHaveBeenCalledOnce();
+  expect(mocks.adapter.getContainerSettings).toHaveBeenCalledTimes(3);
+});
+
 test("does not report a confirmed breaker write as failed when the state cannot be re-read", async () => {
   mocks.adapter.getContainerSettings
     .mockResolvedValueOnce(breakerOnly(true))
     .mockRejectedValueOnce(new Error("Failed to fetch"));
   mocks.adapter.setMainCircuitBreakerState.mockResolvedValue(undefined);
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  render(<Controls />);
   await confirmBreakerChange("Open breaker");
 
   const breaker = screen.getByRole("region", { name: "Main circuit breaker controls" });
@@ -186,36 +323,9 @@ test("does not report a confirmed breaker write as failed when the state cannot 
 test("keeps the breaker read-only when the miner is hosted in Fleet", async () => {
   mocks.isFleetHosted = true;
   mocks.adapter.getContainerSettings.mockResolvedValue(breakerOnly(true));
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  render(<Controls />);
   const breaker = await screen.findByRole("region", { name: "Main circuit breaker controls" });
   expect(within(breaker).getByText("Closed")).toBeInTheDocument();
   expect(within(breaker).getByLabelText("Main circuit breaker closed")).toBeDisabled();
   expect(within(breaker).getByText(/needs a direct connection to the controller/)).toBeInTheDocument();
-});
-
-test("shows plant alarms when the controller advertises alarm commands without plant controls", async () => {
-  mocks.adapter.getContainerSettings.mockResolvedValue({
-    supported: false,
-    controls: [],
-    setpoints: [],
-    alarmMute: true,
-    alarmReset: false,
-  });
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
-  expect(await screen.findByRole("region", { name: "Container alarms" })).toBeInTheDocument();
-  expect(screen.queryByText("Controls are unavailable on this container.")).not.toBeInTheDocument();
-  expect(screen.queryByText("No controls are available on this container.")).not.toBeInTheDocument();
-});
-
-test("hides plant alarms unless the controller advertises an alarm command", async () => {
-  mocks.adapter.getContainerSettings.mockResolvedValue({
-    supported: true,
-    controls: [{ name: "air_conditioner_1", enabled: true }],
-    setpoints: [],
-    alarmMute: false,
-    alarmReset: false,
-  });
-  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
-  await screen.findByLabelText("Air conditioner 1 power");
-  expect(screen.queryByRole("region", { name: "Container alarms" })).not.toBeInTheDocument();
 });
