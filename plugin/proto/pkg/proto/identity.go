@@ -50,6 +50,11 @@ func newDeviceIdentity(serial, mac string) deviceIdentity {
 	return deviceIdentity{serial: strings.TrimSpace(serial), mac: mac}
 }
 
+// HasDeviceIdentity reports whether the serial number or MAC address can bind a client.
+func HasDeviceIdentity(serial, mac string) bool {
+	return newDeviceIdentity(serial, mac).usable()
+}
+
 func (i deviceIdentity) usable() bool { return i.serial != "" || i.mac != "" }
 
 // matches follows Fleet recovery's stable-identity rule: at least one shared

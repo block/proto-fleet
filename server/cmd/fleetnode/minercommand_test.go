@@ -889,6 +889,59 @@ func TestHandleMinerCommand_GetMiningPoolsReturnsPayload(t *testing.T) {
 	assert.Equal(t, "worker4", result.GetPools()[1].GetUsername())
 }
 
+type directPoolTestDriver struct {
+	sdk.Driver
+	pools []sdk.ConfiguredPool
+	err   error
+}
+
+func (d directPoolTestDriver) ReadMiningPools(context.Context, sdk.DeviceInfo, sdk.SecretBundle) ([]sdk.ConfiguredPool, error) {
+	return d.pools, d.err
+}
+
+func TestHandleMinerCommand_UsesDirectProtoRigPoolRead(t *testing.T) {
+	pools := []sdk.ConfiguredPool{{URL: "stratum+tcp://pool.example.com:3333", Username: "worker1"}}
+	for _, tc := range []struct {
+		name     string
+		err      error
+		fallback bool
+		wantCode pb.AckCode
+	}{
+		{name: "direct success", wantCode: pb.AckCode_ACK_CODE_OK},
+		{name: "older plugin", err: grpcstatus.Error(codes.Unimplemented, "unknown method"), fallback: true, wantCode: pb.AckCode_ACK_CODE_OK},
+		{name: "device read fails", err: grpcstatus.Error(codes.Unavailable, "read failed"), wantCode: pb.AckCode_ACK_CODE_INTERNAL},
+		{name: "device rejects credentials", err: grpcstatus.Error(codes.Unauthenticated, "auth rejected"), wantCode: pb.AckCode_ACK_CODE_UNAUTHENTICATED},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			driver := mocks.NewMockDriver(ctrl)
+			if tc.fallback {
+				dev := mocks.NewMockDevice(ctrl)
+				dev.EXPECT().GetMiningPools(gomock.Any()).Return(pools, nil)
+				dev.EXPECT().Close(gomock.Any()).Return(nil)
+				driver.EXPECT().NewDevice(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(sdk.NewDeviceResult{Device: dev}, nil)
+			}
+			r := &RunCmd{driverGetter: fakeDriverGetter{d: directPoolTestDriver{Driver: driver, pools: pools, err: tc.err}}, minerSecrets: nodeSecretProvider{}}
+			command := withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetMiningPools{GetMiningPools: &pb.GetMiningPoolsAction{}}})
+			command.Target.DriverName = minermodels.DriverNameProto
+			command.Target.DeviceClass = commonpb.DeviceClass_DEVICE_CLASS_RIG
+			command.Target.SerialNumber = "proto-serial-1"
+			ack := &captureAcker{}
+
+			r.handleMinerCommand(t.Context(), nil, ack, "cmd-1", command, discardLogger(t))
+
+			got := ack.only(t)
+			require.Equal(t, tc.wantCode, got.GetCode())
+			if tc.wantCode == pb.AckCode_ACK_CODE_OK {
+				var result pb.GetMiningPoolsResult
+				require.NoError(t, proto.Unmarshal(got.GetPayload(), &result))
+				require.Len(t, result.GetPools(), 1)
+				require.Equal(t, pools[0].Username, result.GetPools()[0].GetUsername())
+			}
+		})
+	}
+}
+
 func TestHandleMinerCommand_GetErrorsReturnsPayload(t *testing.T) {
 	// Arrange
 	ctrl := gomock.NewController(t)

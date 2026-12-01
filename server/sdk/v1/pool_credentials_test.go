@@ -232,3 +232,70 @@ func TestStoredPoolReadPreservesUnsupportedClassification(t *testing.T) {
 		})
 	}
 }
+
+type directPoolReaderTestDriver struct {
+	fakeDriver
+	read func(DeviceInfo, SecretBundle) ([]ConfiguredPool, error)
+}
+
+func (d directPoolReaderTestDriver) ReadMiningPools(_ context.Context, info DeviceInfo, secret SecretBundle) ([]ConfiguredPool, error) {
+	return d.read(info, secret)
+}
+
+func TestDirectMiningPoolReadGRPCTransport(t *testing.T) {
+	pools := []ConfiguredPool{{URL: "stratum+tcp://pool.example.com:3333", Username: "worker"}}
+	info := DeviceInfo{DeviceClass: DeviceClassRig, Host: "127.0.0.1", Port: 8080, SerialNumber: "test-rig"}
+	auth := SecretBundle{Kind: UsernamePassword{Username: "admin", Password: "fixture-password"}}
+
+	for _, tc := range []struct {
+		name     string
+		legacy   bool
+		readErr  error
+		wantCode codes.Code
+	}{
+		{name: "direct service", wantCode: codes.OK},
+		{name: "legacy service", legacy: true, wantCode: codes.Unimplemented},
+		{name: "private auth failure", readErr: status.Error(codes.Unauthenticated, "fixture-password"), wantCode: codes.Unauthenticated},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listener := bufconn.Listen(1024 * 1024)
+			server := grpc.NewServer()
+			impl := &DriverGRPCServer{Impl: directPoolReaderTestDriver{read: func(gotInfo DeviceInfo, gotAuth SecretBundle) ([]ConfiguredPool, error) {
+				assert.Equal(t, info, gotInfo)
+				assert.Equal(t, auth, gotAuth)
+				return pools, tc.readErr
+			}}}
+			if tc.legacy {
+				legacy := pb.Driver_ServiceDesc
+				legacy.Methods = nil
+				for _, method := range pb.Driver_ServiceDesc.Methods {
+					if method.MethodName != "ReadMiningPools" {
+						legacy.Methods = append(legacy.Methods, method)
+					}
+				}
+				server.RegisterService(&legacy, impl)
+			} else {
+				pb.RegisterDriverServer(server, impl)
+			}
+			go func() { _ = server.Serve(listener) }()
+			t.Cleanup(server.Stop)
+
+			conn, err := grpc.NewClient("passthrough:///direct-pool-read",
+				grpc.WithTransportCredentials(insecure.NewCredentials()),
+				grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
+			)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, conn.Close()) })
+
+			client := &DriverGRPCClient{client: pb.NewDriverClient(conn)}
+			got, err := client.ReadMiningPools(t.Context(), info, auth)
+			require.Equal(t, tc.wantCode, status.Code(err), "%v", err)
+			if err != nil {
+				require.NotContains(t, err.Error(), "fixture-password")
+				require.Empty(t, got)
+				return
+			}
+			require.Equal(t, pools, got)
+		})
+	}
+}

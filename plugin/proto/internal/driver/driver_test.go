@@ -8,12 +8,15 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	grpcstatus "google.golang.org/grpc/status"
 )
 
 func TestPairDevice_MissingCredentialsOrDefiniteRejectionReturnsSDKAuthError(t *testing.T) {
@@ -130,4 +133,97 @@ func TestPairDevice_MissingCredentialsOrDefiniteRejectionReturnsSDKAuthError(t *
 			}
 		})
 	}
+}
+
+func TestReadMiningPoolsUsesOnlyIdentityLoginAndPools(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		wrongIdentity   bool
+		poolsRejectAuth bool
+	}{
+		{name: "matching identity"},
+		{name: "wrong identity", wrongIdentity: true},
+		{name: "pool endpoint rejects refreshed token", poolsRejectAuth: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var paths []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				paths = append(paths, r.URL.Path)
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/v1/pairing/info":
+					_, _ = w.Write([]byte(`{"cb_sn":"proto-serial-1","mac":"00:11:22:33:44:55"}`))
+				case "/api/v1/auth/login":
+					_, _ = w.Write([]byte(`{"access_token":"test-token"}`))
+				case "/api/v1/pools":
+					if tc.poolsRejectAuth || r.Header.Get("Authorization") != "Bearer test-token" {
+						http.Error(w, "authentication required", http.StatusUnauthorized)
+						return
+					}
+					_, _ = w.Write([]byte(`{"pools":[{"id":0,"url":"stratum+tcp://pool.example:3333","user":"worker"}]}`))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(server.Close)
+			serverURL, err := url.Parse(server.URL)
+			require.NoError(t, err)
+			host, portText, err := net.SplitHostPort(serverURL.Host)
+			require.NoError(t, err)
+			port, err := strconv.ParseInt(portText, 10, 32)
+			require.NoError(t, err)
+
+			driver, err := New(0)
+			require.NoError(t, err)
+			info := sdk.DeviceInfo{
+				DeviceClass: sdk.DeviceClassRig,
+				Host:        host, Port: int32(port), URLScheme: "http",
+				SerialNumber: "proto-serial-1",
+			}
+			if tc.wrongIdentity {
+				info.SerialNumber = "different-rig"
+			}
+			pools, err := driver.ReadMiningPools(t.Context(), info, sdk.SecretBundle{
+				Kind: sdk.UsernamePassword{Username: "admin", Password: "fixture-password"},
+			})
+			mu.Lock()
+			defer mu.Unlock()
+			if tc.wrongIdentity {
+				require.Error(t, err)
+				require.Empty(t, pools)
+				require.Equal(t, []string{"/api/v1/pairing/info"}, paths)
+				return
+			}
+			if tc.poolsRejectAuth {
+				require.Equal(t, codes.Unauthenticated, grpcstatus.Code(err))
+				require.Empty(t, pools)
+				require.Equal(t, []string{
+					"/api/v1/pairing/info", "/api/v1/auth/login", "/api/v1/pairing/info", "/api/v1/pools",
+					"/api/v1/pairing/info", "/api/v1/auth/login", "/api/v1/pairing/info", "/api/v1/pools",
+				}, paths)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, []sdk.ConfiguredPool{
+				{URL: "stratum+tcp://pool.example:3333", Username: "worker"},
+			}, pools)
+			require.Equal(t, []string{
+				"/api/v1/pairing/info", "/api/v1/auth/login", "/api/v1/pairing/info", "/api/v1/pools",
+			}, paths)
+		})
+	}
+}
+
+func TestReadMiningPoolsRequiresUsableIdentity(t *testing.T) {
+	driver, err := New(0)
+	require.NoError(t, err)
+	_, err = driver.ReadMiningPools(t.Context(), sdk.DeviceInfo{
+		DeviceClass: sdk.DeviceClassRig,
+		Host:        "127.0.0.1", Port: 1, URLScheme: "http",
+		SerialNumber: " ", MacAddress: "invalid",
+	}, sdk.SecretBundle{Kind: sdk.UsernamePassword{Password: "fixture-password"}})
+	require.Equal(t, codes.InvalidArgument, grpcstatus.Code(err))
 }

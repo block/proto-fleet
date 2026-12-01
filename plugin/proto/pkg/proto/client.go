@@ -1021,7 +1021,11 @@ func (c *Client) checkNeedsMiningPool(ctx context.Context) (bool, error) {
 // GetPools retrieves the currently configured pools from the miner.
 func (c *Client) GetPools(ctx context.Context) ([]sdk.ConfiguredPool, error) {
 	var resp poolsList
-	if err := c.doGet(ctx, "/api/v1/pools", &resp); err != nil {
+	statusCode, err := c.doGetWithStatus(ctx, "/api/v1/pools", &resp)
+	if err != nil {
+		if statusCode == http.StatusUnauthorized {
+			return nil, fmt.Errorf("failed to get pools: %w", grpcstatus.Error(codes.Unauthenticated, "credentials were rejected"))
+		}
 		return nil, fmt.Errorf("failed to get pools: %w", err)
 	}
 

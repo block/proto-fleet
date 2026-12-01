@@ -1050,6 +1050,13 @@ impl Driver for DriverService {
         Ok(Response::new(()))
     }
 
+    async fn read_mining_pools(
+        &self,
+        _req: Request<pb::ReadMiningPoolsRequest>,
+    ) -> Result<Response<pb::ReadMiningPoolsResponse>, Status> {
+        Err(Status::unimplemented("direct pool reads are unavailable"))
+    }
+
     async fn get_mining_pools(
         &self,
         req: Request<pb::GetMiningPoolsRequest>,

@@ -1828,3 +1828,17 @@ class FrigateInstanceProgress(_message.Message):
     manifest_sha256: str
     contact_stale: bool
     def __init__(self, instance_id: _Optional[str] = ..., phase: _Optional[str] = ..., last_contact: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., running_version: _Optional[str] = ..., migration_executed: bool = ..., error_code: _Optional[str] = ..., error_message: _Optional[str] = ..., manifest_sha256: _Optional[str] = ..., contact_stale: bool = ...) -> None: ...
+
+class ReadMiningPoolsRequest(_message.Message):
+    __slots__ = ("info", "secret")
+    INFO_FIELD_NUMBER: _ClassVar[int]
+    SECRET_FIELD_NUMBER: _ClassVar[int]
+    info: DeviceInfo
+    secret: SecretBundle
+    def __init__(self, info: _Optional[_Union[DeviceInfo, _Mapping]] = ..., secret: _Optional[_Union[SecretBundle, _Mapping]] = ...) -> None: ...
+
+class ReadMiningPoolsResponse(_message.Message):
+    __slots__ = ("pools",)
+    POOLS_FIELD_NUMBER: _ClassVar[int]
+    pools: _containers.RepeatedCompositeFieldContainer[ConfiguredPool]
+    def __init__(self, pools: _Optional[_Iterable[_Union[ConfiguredPool, _Mapping]]] = ...) -> None: ...

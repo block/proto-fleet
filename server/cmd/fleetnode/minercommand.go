@@ -182,9 +182,6 @@ func (r *RunCmd) handleMinerCommand(ctx context.Context, client gatewayClient, s
 		return
 	}
 
-	// SDK IDs own a registration, not a physical miner. Concurrent commands and
-	// telemetry must not replace or close each other's device handles.
-	handleID := "command-" + uuid.NewString()
 	deviceInfo := sdk.DeviceInfo{
 		DeviceClass:  sdk.DeviceClass(target.GetDeviceClass()),
 		Host:         target.GetIpAddress(),
@@ -200,6 +197,30 @@ func (r *RunCmd) handleMinerCommand(ctx context.Context, client gatewayClient, s
 	if mc.GetContainerMining() != nil || mc.GetSetContainerControl() != nil || mc.GetSetTankMining() != nil || mc.GetSetModuleMining() != nil || mc.GetSetBoardIdentify() != nil || mc.GetRunContainerAlarmAction() != nil || mc.GetControllerRecords() != nil || mc.GetContainerPowerFeed() != nil || mc.GetMiningGroups() != nil || mc.GetStreamBoardAsicReadings() != nil || mc.GetFrigateUpdate() != nil {
 		deviceInfo.DeviceClass = sdk.DeviceClassContainer
 	}
+	if mc.GetGetMiningPools() != nil && target.GetDriverName() == minermodels.DriverNameProto &&
+		deviceInfo.DeviceClass == sdk.DeviceClassRig && (deviceInfo.SerialNumber != "" || deviceInfo.MacAddress != "") {
+		if reader, ok := driver.(sdk.DriverPoolReader); ok {
+			pools, err := reader.ReadMiningPools(cmdCtx, deviceInfo, bundle)
+			if grpcstatus.Code(err) != codes.Unimplemented {
+				defer lease.release()
+				var payload []byte
+				if err == nil {
+					payload, err = getMiningPoolsResultPayload(pools)
+				}
+				if err != nil {
+					code, msg := classifyMinerActionError("execute command", mc, err)
+					r.sendAckWithWriteEvidence(stream, commandID, code, msg, nil, sdk.WriteEvidence(err), logger)
+					return
+				}
+				r.sendAckWithPayload(stream, commandID, pb.AckCode_ACK_CODE_OK, "", payload, logger)
+				return
+			}
+		}
+	}
+
+	// SDK IDs own a registration, not a physical miner. Concurrent commands and
+	// telemetry must not replace or close each other's device handles.
+	handleID := "command-" + uuid.NewString()
 	result, err := driver.NewDevice(cmdCtx, handleID, deviceInfo, bundle)
 	if err != nil {
 		lease.releaseAfterFailedCreation(cmdCtx, driver, handleID, err)
