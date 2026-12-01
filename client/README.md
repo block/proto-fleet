@@ -583,17 +583,19 @@ npm run storybook
 ### ProtoOS container Home
 
 The container Home overview includes a live cooling schematic using its existing
-telemetry poll. The diagram toolbar's System controls launcher opens a shared
-modal for pump power/speed, dry-cooler power and auto/manual targets, both air
-conditioners' power and target temperatures, and tank lights. It loads the
-controller's supported controls when opened. Each power switch stays in its own
-row; equipment groups sit side by side on larger screens and stack on phones.
-Power and mode save immediately, while numeric values save on Enter or blur.
-Each write is followed by settings readback before a success toast; errors retain
-the draft. Requests have deadlines, and connection changes cancel pending work.
-Temperature inputs follow the display preference and write Celsius to MDKv2.
-Flow and pressures remain readings. Fluid levels are reported per bank in mm;
-the schematic does not infer individual tank fill percentages.
+telemetry poll. Plant controls live on the Systems page. The Cooling section shows
+one card per piece of equipment (pump power and speed, dry-cooler power with its
+Auto/Manual mode and target, fan reversal, and each air conditioner's power and
+target temperature); numeric settings are edited in each card's Manage modal. The
+Power section carries the main circuit breaker and tank lights beside the PDU
+feeds, and the Alarms section lists active plant alarms with mute and reset. The
+page loads the controller's supported controls once per visit. Power and mode save
+immediately; numeric values save from the Manage modal. Each write is followed by
+settings readback before a success toast; errors retain the draft. Requests have
+deadlines, and connection changes cancel pending work. Temperature inputs follow
+the display preference and write Celsius to MDKv2. Flow and pressures remain
+readings. Fluid levels are reported per bank in mm; the schematic does not infer
+individual tank fill percentages.
 
 The Power page shows facility total, mining power, each reported PDU, and combined
 fan history as separate lines over the selected period. These measurements overlap

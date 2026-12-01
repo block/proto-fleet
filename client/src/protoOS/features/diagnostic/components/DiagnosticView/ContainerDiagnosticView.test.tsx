@@ -441,6 +441,21 @@ describe("Container diagnostics", () => {
     expect(screen.queryByText("Changes save automatically.")).not.toBeInTheDocument();
   });
 
+  test("shows the main circuit breaker beside the tank lights in the Power section", async () => {
+    hosting.adapter = coolingAdapter();
+    render(<ContainerDiagnosticView />);
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    const power = within(screen.getByRole("region", { name: "Power" }));
+    const breaker = within(await power.findByRole("region", { name: "Main circuit breaker controls" }));
+    expect(breaker.getByText("Closed")).toBeInTheDocument();
+    expect(breaker.getByText(/^Affects the whole container\./)).toBeInTheDocument();
+    expect(breaker.getByLabelText("Main circuit breaker closed")).toBeChecked();
+    expect(power.getByRole("checkbox", { name: "Tank lights" })).toBeInTheDocument();
+    // The breaker is not a cooling control.
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    expect(screen.queryByRole("region", { name: "Main circuit breaker controls" })).not.toBeInTheDocument();
+  });
+
   test("saves a setting from its Manage modal, confirms it by re-reading, and shows it on the card", async () => {
     const getContainerSettings = vi
       .fn()

@@ -17,7 +17,7 @@ const LIVE_LEVELS: TelemetryLevel[] = ["miner", "hashboard"];
 
 export default function ContainerHomeLayout({ callout }: ContentLayoutProps) {
   const { minerRoot } = useMinerHosting();
-  const { pathname, search } = useLocation();
+  const { pathname } = useLocation();
   const duration = useDuration();
   const setDuration = useSetDuration();
   const pools = usePoolsInfo();
@@ -28,12 +28,10 @@ export default function ContainerHomeLayout({ callout }: ContentLayoutProps) {
     efficiency: `${minerRoot}/efficiency`,
     power: `${minerRoot}/power-usage`,
     temperature: `${minerRoot}/temperature`,
-    system: `${minerRoot}/?view=system`,
   };
-  const pathTab =
+  const tab =
     (Object.keys(links) as HomeTab[]).find((key) => links[key].replace(/\/$/, "") === pathname.replace(/\/$/, "")) ??
     "overview";
-  const tab = pathTab === "overview" && new URLSearchParams(search).get("view") === "system" ? "system" : pathTab;
   const poolsCallout = useNoPoolsCalloutState(pools, pathname);
   return (
     <ErrorBoundary>

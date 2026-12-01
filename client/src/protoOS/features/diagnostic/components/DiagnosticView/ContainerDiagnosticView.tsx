@@ -180,6 +180,8 @@ const useContainerDiagnostics = () => {
 type ContainerDiagnostics = NonNullable<ReturnType<typeof useContainerDiagnostics>>;
 
 const COOLING_SECTIONS: ControlSection[] = ["pump", "cooler", "fanReversal", "airConditioners"];
+// The card grid the plant controls share; a section with one card takes one column.
+const CONTROL_GRID = "grid gap-4 tablet:grid-cols-2 laptop:grid-cols-3";
 
 // The plant controls that act on the cooling loop, laid out under the schematic they affect.
 type SettingsState = ReturnType<typeof useContainerSettings>;
@@ -200,9 +202,24 @@ const CoolingControls = ({ settings: { loaded, error, supported, update } }: { s
     );
   if (!hasControlSurface(loaded.settings)) return null;
   return (
+    <div className={CONTROL_GRID}>
+      <ContainerSystemControls
+        sections={COOLING_SECTIONS}
+        settings={loaded.settings}
+        settingsRequestedAtMs={loaded.requestedAtMs}
+        onRead={update}
+      />
+    </div>
+  );
+};
+
+// The main circuit breaker acts on the whole container's power, so it sits with the power feeds.
+// The Cooling section reports the controls read's loading and errors; this only adds the card.
+const BreakerControls = ({ settings: { loaded, update } }: { settings: SettingsState }) => {
+  if (!loaded || loaded.settings.mainCircuitBreaker === undefined) return null;
+  return (
     <ContainerSystemControls
-      layout="cards"
-      sections={COOLING_SECTIONS}
+      sections={["breaker"]}
       settings={loaded.settings}
       settingsRequestedAtMs={loaded.requestedAtMs}
       onRead={update}
@@ -397,29 +414,26 @@ const TankLights = ({ plant }: { plant?: PlantTelemetry }) => {
   const control = plant?.controls?.find((item) => item.name === "tank_led_light");
   if (!control) return null;
   return (
-    // Same grid as the cooling cards, so the single card takes one column.
-    <div className="mt-4 grid gap-4 tablet:grid-cols-2 laptop:grid-cols-3">
-      <Panel>
-        <div className="flex items-center justify-between gap-5">
-          <span className="text-emphasis-300">Tank lights</span>
-          <Switch
-            ariaLabel="Tank lights"
-            checked={Boolean(control.enabled)}
-            disabled={!supported || !control.stateKnown || pending}
-            setChecked={() => void setControl("tank_led_light", !control.enabled)}
-          />
-        </div>
-        {error ? (
-          <p role="alert" className="mt-3 text-200 text-intent-critical-fill">
-            {error}
-          </p>
-        ) : null}
-      </Panel>
-    </div>
+    <Panel>
+      <div className="flex items-center justify-between gap-5">
+        <span className="text-emphasis-300">Tank lights</span>
+        <Switch
+          ariaLabel="Tank lights"
+          checked={Boolean(control.enabled)}
+          disabled={!supported || !control.stateKnown || pending}
+          setChecked={() => void setControl("tank_led_light", !control.enabled)}
+        />
+      </div>
+      {error ? (
+        <p role="alert" className="mt-3 text-200 text-intent-critical-fill">
+          {error}
+        </p>
+      ) : null}
+    </Panel>
   );
 };
 
-const PowerDiagnostics = ({ data }: { data: ContainerDiagnostics }) => {
+const PowerDiagnostics = ({ data, settings }: { data: ContainerDiagnostics; settings: SettingsState }) => {
   const power = usePowerFeeds();
   const [confirmation, setConfirmation] = useState<FeedConfirmation>();
   const generation = useMinerStore((state) => state.connectionGeneration);
@@ -611,7 +625,11 @@ const PowerDiagnostics = ({ data }: { data: ContainerDiagnostics }) => {
           </table>
         </div>
       </Panel>
-      <TankLights plant={plant} />
+      {/* The whole-container switches, under the feeds. `empty:hidden` drops the gap when there are none. */}
+      <div className={clsx("mt-4 empty:hidden", CONTROL_GRID)}>
+        <BreakerControls settings={settings} />
+        <TankLights plant={plant} />
+      </div>
       {confirmation && confirmation.generation === generation ? (
         <Dialog
           title={`${confirmation.on ? "Power on" : "Power off"} ${confirmation.label}?`}
@@ -650,7 +668,7 @@ const AlarmsDiagnostics = ({ settings }: { settings: SettingsState }) => {
         Alarms
       </h2>
       <Panel>
-        <ContainerPlantAlarms variant="table" settings={settings.loaded?.settings ?? {}} />
+        <ContainerPlantAlarms settings={settings.loaded?.settings ?? {}} />
       </Panel>
     </section>
   );
@@ -694,7 +712,7 @@ const ContainerDiagnosticView = ({ className }: { className?: string }) => {
           <CoolingDiagnostics data={data} settings={settings} />
         </div>
         <div hidden={!show("power")}>
-          <PowerDiagnostics data={data} />
+          <PowerDiagnostics data={data} settings={settings} />
         </div>
         <div hidden={!show("alarms")}>
           <AlarmsDiagnostics settings={settings} />

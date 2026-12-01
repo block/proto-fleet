@@ -2,11 +2,11 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { usePlantAlarmCommandTracking } from "../hooks/usePlantAlarmCommandTracking";
 import ContainerPlantAlarms from "./ContainerPlantAlarms";
-import PlantAlarmOutcomeNotice from "./PlantAlarmOutcomeNotice";
 import { ALARM_MUTE_OUTCOME_UNKNOWN, ALARM_RESET_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/alarmMessages";
 import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
 import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { removeToast } from "@/shared/features/toaster";
 
 const mocks = vi.hoisted(() => ({
   isFleetHosted: false,
@@ -109,6 +109,10 @@ const confirm = async (open: string, confirmName = open) => {
   await act(async () => {});
 };
 const lastTelemetry = () => mocks.telemetry[mocks.telemetry.length - 1];
+// The command's progress and result are reported only through the app-level toast.
+const toast = () => mocks.toasts[mocks.toasts.length - 1];
+const expectToast = (message: string, status: "loading" | "success" | "error") =>
+  expect(toast()).toMatchObject({ message: expect.stringContaining(message), status });
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 beforeEach(() => {
@@ -129,17 +133,18 @@ afterEach(() => {
 });
 
 describe("evidence", () => {
-  test("lists active alarms and shows the flags and freshness before any action", async () => {
+  test("lists active alarms with their severity and component before any action", async () => {
     await observe(active({ at: START - 12_000 }));
     renderAlarms();
     const section = screen.getByRole("region", { name: "Container alarms" });
-    expect(within(section).getByText("Coolant low pressure")).toBeInTheDocument();
-    expect(within(section).getByText("Warning · pump-1")).toBeInTheDocument();
-    expect(within(section).getByText("Tank B over temperature")).toBeInTheDocument();
-    expect(within(section).getByText("Critical")).toBeInTheDocument();
-    expect(within(section).getByText("Sounding")).toBeInTheDocument();
-    expect(within(section).getAllByText("Active")).toHaveLength(2);
-    expect(within(section).getByText("Observed 12s ago")).toBeInTheDocument();
+    expect(within(section).getByText("Active plant alarms")).toBeInTheDocument();
+    const [, warning, critical] = within(section).getAllByRole("row");
+    expect(within(warning).getByText("Warning")).toBeInTheDocument();
+    expect(within(warning).getByText("Coolant low pressure")).toBeInTheDocument();
+    expect(within(warning).getByText("pump-1")).toBeInTheDocument();
+    expect(within(critical).getByText("Critical")).toBeInTheDocument();
+    expect(within(critical).getByText("Tank B over temperature")).toBeInTheDocument();
+    expect(screen.queryByText(/The latest report is stale\./)).not.toBeInTheDocument();
     expect(button("Mute buzzer")).toBeEnabled();
     expect(button("Reset alarms")).toBeEnabled();
   });
@@ -147,13 +152,14 @@ describe("evidence", () => {
   test("marks an old observation stale", async () => {
     await observe(active({ at: START - 2 * 60_000 }));
     renderAlarms();
-    expect(screen.getByText("Observed 2m ago · Stale")).toBeInTheDocument();
+    const freshness = screen.getByText(/The latest report is stale\./);
+    expect(freshness).toHaveAttribute("data-observation", "stale");
   });
 
   test("offers no actions when nothing is active and the buzzer is silent", async () => {
     await observe({ alarmActive: false, criticalAlarmActive: false, buzzerActive: false });
     renderAlarms();
-    expect(screen.getByText("No active alarms.")).toBeInTheDocument();
+    expect(screen.getByText("No active alarms")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mute buzzer" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reset alarms" })).not.toBeInTheDocument();
   });
@@ -161,8 +167,8 @@ describe("evidence", () => {
   test("treats unreported flags as unknown, never as clear", async () => {
     await observe({});
     renderAlarms();
-    expect(screen.getAllByText("Unknown")).toHaveLength(3);
-    expect(screen.getByText("Alarm state not reported.")).toBeInTheDocument();
+    expect(screen.getByText("Alarm state not reported")).toBeInTheDocument();
+    expect(screen.queryByText("No active alarms")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mute buzzer" })).not.toBeInTheDocument();
   });
 
@@ -274,7 +280,7 @@ describe("readback", () => {
     renderAlarms();
     expect(lastTelemetry()?.enabled).toBe(false);
     await confirm("Mute buzzer");
-    expect(screen.getByRole("status")).toHaveTextContent("Sent; waiting for the controller to report…");
+    expectToast("Sent; waiting for the controller to report…", "loading");
     expect(lastTelemetry()).toMatchObject({ enabled: true, pollIntervalMs: 3_000 });
     expect(button("Mute buzzer")).toBeDisabled();
   });
@@ -286,9 +292,9 @@ describe("readback", () => {
     await advance(2_000);
     // The same observation is not new: it cannot confirm anything.
     await observe(active({ at: START - 1_000, buzzerActive: false }));
-    expect(screen.getByRole("status")).toHaveTextContent("Sent; waiting for the controller to report…");
+    expectToast("Sent; waiting for the controller to report…", "loading");
     await observe(active({ at: START + 1_000, buzzerActive: false }));
-    expect(screen.getByRole("status")).toHaveTextContent("Buzzer muted. Alarms stay active until their cause clears.");
+    expectToast("Buzzer muted. Alarms stay active until their cause clears.", "success");
     expect(screen.getByText("Coolant low pressure")).toBeInTheDocument();
     expect(lastTelemetry()?.enabled).toBe(false);
     expect(mocks.adapter.muteContainerAlarm).toHaveBeenCalledOnce();
@@ -300,7 +306,7 @@ describe("readback", () => {
     renderAlarms();
     await confirm("Mute buzzer");
     await observe(active({ at: START - 590_000, buzzerActive: false }));
-    expect(screen.getByRole("status")).toHaveTextContent("Buzzer muted.");
+    expectToast("Buzzer muted.", "success");
   });
 
   test("reports a buzzer that is still sounding only after the settle window", async () => {
@@ -308,15 +314,15 @@ describe("readback", () => {
     renderAlarms();
     await confirm("Mute buzzer");
     await observe(active({ at: START + 1_000 }));
-    expect(screen.getByRole("status")).toHaveTextContent("Sent; waiting");
+    expectToast("Sent; waiting", "loading");
     await advance(6_000);
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Mute sent, but the controller still reports the buzzer sounding.",
-    );
+    expectToast("Mute sent, but the controller still reports the buzzer sounding.", "error");
     expect(lastTelemetry()?.enabled).toBe(false);
     // The first decisive result is kept: a later reading cannot say what this command did.
+    const count = mocks.toasts.length;
     await observe(active({ at: START + 9_000, buzzerActive: false }));
-    expect(screen.getByRole("alert")).toHaveTextContent("still reports the buzzer sounding");
+    expect(mocks.toasts).toHaveLength(count);
+    expectToast("still reports the buzzer sounding", "error");
   });
 
   test("keeps a confirmed mute when an unrelated alarm sounds the buzzer later", async () => {
@@ -324,11 +330,11 @@ describe("readback", () => {
     renderAlarms();
     await confirm("Mute buzzer");
     await observe(active({ at: START + 1_000, buzzerActive: false }));
-    expect(screen.getByRole("status")).toHaveTextContent("Buzzer muted.");
+    expectToast("Buzzer muted.", "success");
     await advance(10_000);
     await observe(active({ at: START + 11_000, buzzerActive: true }));
-    expect(screen.getByRole("status")).toHaveTextContent("Buzzer muted.");
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expectToast("Buzzer muted.", "success");
+    expect(mocks.toasts.some(({ status }) => status === "error")).toBe(false);
   });
 
   test("does not confirm from a reading requested before the command was acknowledged", async () => {
@@ -341,9 +347,9 @@ describe("readback", () => {
     const inFlight = startRequest();
     await act(async () => finish());
     await observe(active({ at: START + 500, buzzerActive: false }), inFlight);
-    expect(screen.getByRole("status")).toHaveTextContent("Sent; waiting");
+    expectToast("Sent; waiting", "loading");
     await observe(active({ at: START + 1_000, buzzerActive: false }));
-    expect(screen.getByRole("status")).toHaveTextContent("Buzzer muted.");
+    expectToast("Buzzer muted.", "success");
   });
 
   test("cannot confirm a mute when the controller does not report the buzzer", async () => {
@@ -352,9 +358,7 @@ describe("readback", () => {
     await confirm("Mute buzzer");
     await observe(active({ at: START + 1_000, buzzerActive: undefined }));
     await advance(6_000);
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Mute sent. This controller does not report buzzer state, so the result cannot be confirmed.",
-    );
+    expectToast("Mute sent. This controller does not report buzzer state, so the result cannot be confirmed.", "error");
   });
 
   test("confirms a reset when a newer observation shows no alarms", async () => {
@@ -362,7 +366,7 @@ describe("readback", () => {
     renderAlarms();
     await confirm("Reset alarms");
     await observe({ at: START + 1_000, alarmActive: false, criticalAlarmActive: false, buzzerActive: false });
-    expect(screen.getByRole("status")).toHaveTextContent("Alarms reset. The controller reports no active alarms.");
+    expectToast("Alarms reset. The controller reports no active alarms.", "success");
     expect(screen.queryByRole("button", { name: "Reset alarms" })).not.toBeInTheDocument();
     expect(mocks.adapter.resetContainerAlarm).toHaveBeenCalledOnce();
   });
@@ -372,11 +376,10 @@ describe("readback", () => {
     renderAlarms();
     await confirm("Reset alarms");
     await observe({ at: START + 1_000, alarmActive: false, buzzerActive: false });
-    expect(screen.queryByText(/Alarms reset\./)).not.toBeInTheDocument();
+    expect(toast().message).not.toContain("Alarms reset.");
+    expectToast("Sent; waiting", "loading");
     await advance(6_000);
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Reset sent. This controller does not report alarm state, so the result cannot be confirmed.",
-    );
+    expectToast("Reset sent. This controller does not report alarm state, so the result cannot be confirmed.", "error");
   });
 
   test("reports alarms that remain after a reset without calling it a failure", async () => {
@@ -391,11 +394,11 @@ describe("readback", () => {
       buzzerActive: false,
     });
     await advance(6_000);
-    const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent(
+    expectToast(
       "Reset sent, but the controller still reports 1 active alarm. An alarm whose cause is still present stays active.",
+      "error",
     );
-    expect(alert).not.toHaveTextContent(ALARM_RESET_OUTCOME_UNKNOWN);
+    expect(toast().message).not.toContain(ALARM_RESET_OUTCOME_UNKNOWN);
     expect(screen.getByText("Tank B over temperature")).toBeInTheDocument();
   });
 
@@ -404,32 +407,30 @@ describe("readback", () => {
     renderAlarms();
     await confirm("Mute buzzer");
     await advance(119_000);
-    expect(screen.getByRole("status")).toHaveTextContent("Sent; waiting");
+    expectToast("Sent; waiting", "loading");
     await advance(2_000);
-    expect(screen.getByRole("alert")).toHaveTextContent(
+    expectToast(
       "Mute sent, but the controller has not reported since. Check the current alarm state before trying again.",
+      "error",
     );
     expect(lastTelemetry()?.enabled).toBe(false);
     // Nothing is replayed, and the operator may decide to try again.
     expect(mocks.adapter.muteContainerAlarm).toHaveBeenCalledOnce();
     expect(button("Mute buzzer")).toBeEnabled();
-    fireEvent.click(button("Dismiss"));
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    // Closing the result toast dismisses it; a fresh command then starts its own toast.
+    const count = mocks.toasts.length;
+    act(() => toast().onClose?.());
+    expect(mocks.toasts).toHaveLength(count);
+    await confirm("Mute buzzer");
+    expect(mocks.toasts).toHaveLength(count + 1);
+    expectToast("Sent; waiting", "loading");
   });
 });
 
 describe("command tracking toasts", () => {
-  const renderTable = () =>
-    render(
-      <>
-        <Tracking />
-        <ContainerPlantAlarms variant="table" settings={settings} />
-      </>,
-    );
-
   test("hiding the progress toast keeps the command in flight and its readback running", async () => {
     await observe(active({ at: START - 1_000 }));
-    renderTable();
+    renderAlarms();
     await confirm("Mute buzzer");
     expect(mocks.toasts).toHaveLength(1);
     expect(mocks.toasts[0]).toMatchObject({ status: "loading" });
@@ -457,7 +458,7 @@ describe("command tracking toasts", () => {
     let finish: () => void = () => {};
     mocks.adapter.muteContainerAlarm = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
     render(<Tracking />);
-    const section = render(<ContainerPlantAlarms variant="table" settings={settings} />);
+    const section = render(<ContainerPlantAlarms settings={settings} />);
     await confirm("Mute buzzer");
     expect(mocks.toasts).toHaveLength(1);
     expect(mocks.toasts[0]).toMatchObject({ message: "Muting the alarm buzzer…", status: "loading" });
@@ -483,7 +484,7 @@ describe("command tracking toasts", () => {
 
   test("closing a result toast dismisses the result", async () => {
     await observe(active({ at: START - 1_000 }));
-    renderTable();
+    renderAlarms();
     await confirm("Mute buzzer");
     await observe(active({ at: START + 1_000, buzzerActive: false }));
     const result = mocks.toasts[mocks.toasts.length - 1];
@@ -506,17 +507,19 @@ describe("failures", () => {
     );
     renderAlarms();
     await confirm("Mute buzzer");
-    const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent(
-      "The controller refused the request: not primary. The alarm state was not changed.",
-    );
-    expect(alert).not.toHaveTextContent("did not confirm");
+    expectToast("The controller refused the request: not primary. The alarm state was not changed.", "error");
+    expect(toast().message).not.toContain("did not confirm");
+    const count = mocks.toasts.length;
+    const result = toast().message;
     await advance(30_000);
-    expect(screen.getByRole("alert")).toBe(alert);
+    expect(mocks.toasts).toHaveLength(count);
+    expect(toast()).toMatchObject({ message: result, status: "error" });
     expect(mocks.adapter.muteContainerAlarm).toHaveBeenCalledOnce();
     expect(lastTelemetry()?.enabled).toBe(false);
-    fireEvent.click(button("Dismiss"));
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    act(() => toast().onClose?.());
+    // Dismissed: nothing new is reported and the action is offered again.
+    expect(mocks.toasts).toHaveLength(count);
+    expect(button("Mute buzzer")).toBeEnabled();
   });
 
   test.each([
@@ -527,9 +530,11 @@ describe("failures", () => {
     mocks.adapter[method] = vi.fn().mockRejectedValue(Object.assign(new Error(unknown), { writeOutcome: "unknown" }));
     renderAlarms();
     await confirm(label);
-    expect(screen.getByRole("alert")).toHaveTextContent(unknown);
+    expectToast(unknown, "error");
+    const count = mocks.toasts.length;
     await advance(60_000);
-    expect(screen.getByRole("alert")).toHaveTextContent(unknown);
+    expect(mocks.toasts).toHaveLength(count);
+    expectToast(unknown, "error");
     expect(mocks.adapter[method]).toHaveBeenCalledOnce();
   });
 
@@ -538,7 +543,7 @@ describe("failures", () => {
     mocks.adapter.muteContainerAlarm = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
     renderAlarms();
     await confirm("Mute buzzer");
-    expect(screen.getByRole("alert")).toHaveTextContent(ALARM_MUTE_OUTCOME_UNKNOWN);
+    expectToast(ALARM_MUTE_OUTCOME_UNKNOWN, "error");
   });
 
   test("treats a stalled request as an unknown outcome", async () => {
@@ -547,7 +552,7 @@ describe("failures", () => {
     renderAlarms();
     await confirm("Mute buzzer");
     await advance(30_000);
-    expect(screen.getByRole("alert")).toHaveTextContent(ALARM_MUTE_OUTCOME_UNKNOWN);
+    expectToast(ALARM_MUTE_OUTCOME_UNKNOWN, "error");
     expect(mocks.adapter.muteContainerAlarm).toHaveBeenCalledOnce();
   });
 
@@ -556,9 +561,7 @@ describe("failures", () => {
     mocks.adapter.muteContainerAlarm = vi.fn().mockRejectedValue({ status: 401, error: { code: 16 } });
     renderAlarms();
     await confirm("Mute buzzer");
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Sign in again before trying again. The alarm state was not changed.",
-    );
+    expectToast("Sign in again before trying again. The alarm state was not changed.", "error");
     expect(mocks.adapter.muteContainerAlarm).toHaveBeenCalledTimes(2);
   });
 
@@ -571,7 +574,7 @@ describe("failures", () => {
     renderAlarms();
     await confirm("Mute buzzer");
     expect(mocks.adapter.muteContainerAlarm).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole("status")).toHaveTextContent("Sent; waiting");
+    expectToast("Sent; waiting", "loading");
   });
 
   test("never re-sends a failure that is not a sign-in rejection", async () => {
@@ -579,39 +582,22 @@ describe("failures", () => {
     mocks.adapter.muteContainerAlarm = vi.fn().mockRejectedValue({ status: 500, error: { code: 13 } });
     renderAlarms();
     await confirm("Mute buzzer");
-    expect(screen.getByRole("alert")).toHaveTextContent(ALARM_MUTE_OUTCOME_UNKNOWN);
+    expectToast(ALARM_MUTE_OUTCOME_UNKNOWN, "error");
     expect(mocks.adapter.muteContainerAlarm).toHaveBeenCalledOnce();
   });
 
-  test("keeps the host open while a command is in flight", async () => {
-    await observe(active());
-    let finish: () => void = () => {};
-    mocks.adapter.muteContainerAlarm = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
-    const busy = vi.fn();
-    render(
-      <>
-        <Tracking />
-        <ContainerPlantAlarms settings={settings} onBusyChange={busy} />
-      </>,
-    );
-    fireEvent.click(button("Mute buzzer"));
-    await act(async () => {});
-    expect(busy).toHaveBeenLastCalledWith(true);
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Mute buzzer" }));
-    await act(async () => {});
-    expect(busy).toHaveBeenLastCalledWith(true);
-    finish();
-    await act(async () => {});
-    expect(busy).toHaveBeenLastCalledWith(false);
-  });
   test("keeps an unknown outcome visible after the section is closed and reopened", async () => {
     await observe(active());
     mocks.adapter.muteContainerAlarm = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
-    const first = renderAlarms();
+    render(<Tracking />);
+    const first = render(<ContainerPlantAlarms settings={settings} />);
     await confirm("Mute buzzer");
+    expectToast(ALARM_MUTE_OUTCOME_UNKNOWN, "error");
+    const count = mocks.toasts.length;
     first.unmount();
-    renderAlarms();
-    expect(screen.getByRole("alert")).toHaveTextContent(ALARM_MUTE_OUTCOME_UNKNOWN);
+    render(<ContainerPlantAlarms settings={settings} />);
+    expect(mocks.toasts).toHaveLength(count);
+    expectToast(ALARM_MUTE_OUTCOME_UNKNOWN, "error");
     expect(mocks.adapter.muteContainerAlarm).toHaveBeenCalledOnce();
   });
 
@@ -626,38 +612,32 @@ describe("failures", () => {
           finish = resolve;
         }),
     );
-    const first = renderAlarms();
+    render(<Tracking />);
+    const first = render(<ContainerPlantAlarms settings={settings} />);
     await confirm("Mute buzzer");
+    expectToast("Muting the alarm buzzer…", "loading");
     first.unmount();
     expect(signal?.aborted).toBe(false);
     await act(async () => finish());
-    renderAlarms();
-    expect(screen.getByRole("status")).toHaveTextContent("Sent; waiting");
+    render(<ContainerPlantAlarms settings={settings} />);
+    expect(mocks.toasts).toHaveLength(1);
+    expectToast("Sent; waiting", "loading");
     expect(button("Mute buzzer")).toBeDisabled();
-  });
-
-  test("shows the outcome beside the controls while the section is closed, and settles it there", async () => {
-    await observe(active({ at: START - 1_000 }));
-    const first = renderAlarms();
-    await confirm("Mute buzzer");
-    first.unmount();
-    render(<PlantAlarmOutcomeNotice />);
-    expect(screen.getByRole("status")).toHaveTextContent("Alarm command sent; waiting for the controller to report…");
-    await observe(active({ at: START + 1_000, buzzerActive: false }));
-    expect(screen.getByRole("status")).toHaveTextContent("Buzzer muted.");
-    fireEvent.click(button("Dismiss"));
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   test("forgets the outcome when the controller connection changes", async () => {
     await observe(active());
     mocks.adapter.muteContainerAlarm = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
-    const first = renderAlarms();
+    render(<Tracking />);
+    const first = render(<ContainerPlantAlarms settings={settings} />);
     await confirm("Mute buzzer");
+    expectToast(ALARM_MUTE_OUTCOME_UNKNOWN, "error");
     first.unmount();
     act(() => useMinerStore.getState().resetDeviceData());
     await observe(active());
-    renderAlarms();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    render(<ContainerPlantAlarms settings={settings} />);
+    // The new connection has no outcome: the old result toast is taken down and the action is offered again.
+    expect(removeToast).toHaveBeenCalledWith(1);
+    expect(button("Mute buzzer")).toBeEnabled();
   });
 });

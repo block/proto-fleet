@@ -21,7 +21,7 @@ export interface FanReversalReadback {
   readAtMs: number;
 }
 
-// The outcome outlives the System controls modal: a run lasts minutes, and closing the modal must
+// The outcome outlives the Cooling section: a run lasts minutes, and leaving the section must
 // not hide it or abort the request. Both are scoped to the controller connection they came from.
 const useFanReversalStore = create<{
   generation?: number;

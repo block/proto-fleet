@@ -15,7 +15,6 @@ const tabs: { id: HomeTab; label: string }[] = [
   { id: "efficiency", label: "Efficiency" },
   { id: "power", label: "Power" },
   { id: "temperature", label: "Temperature" },
-  { id: "system", label: "System" },
 ];
 
 export default function ContainerHomeToolbar({ tab, links, duration, onDurationChange }: Props) {
@@ -33,10 +32,8 @@ export default function ContainerHomeToolbar({ tab, links, duration, onDurationC
           />
         ))}
       </nav>
-      {/* System is live-only; Overview scopes the period to its history card. */}
-      {tab === "system" || tab === "overview" ? null : (
-        <DurationSelector duration={duration} onSelect={onDurationChange} />
-      )}
+      {/* Overview scopes the period to its history card. */}
+      {tab === "overview" ? null : <DurationSelector duration={duration} onSelect={onDurationChange} />}
     </div>
   );
 }

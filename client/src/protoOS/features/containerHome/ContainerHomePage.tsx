@@ -2,7 +2,6 @@ import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import ContainerMetricView from "./components/ContainerMetricView";
 import ContainerOverviewView from "./components/ContainerOverviewView";
-import ContainerSystemView from "./components/ContainerSystemView";
 import { useContainerHistory } from "./hooks/useContainerHistory";
 import type { HomeChartMode, HomeHistory, HomeTab } from "./types";
 import {
@@ -88,7 +87,6 @@ export default function ContainerHomePage({ tab }: { tab: HomeTab }) {
     [hardware.plant],
   );
   const selections = useMemo<ContainerHistorySelection[]>(() => {
-    if (tab === "system") return [];
     if (tab === "hashrate") return [{ metric: "hashrate" }];
     if (tab === "efficiency") return [{ metric: "hashrate" }, { metric: "facilityPower" }];
     if (tab === "overview") return [{ metric: "hashrate" }, { metric: "facilityPower" }, { metric: "temperature" }];
@@ -239,8 +237,6 @@ export default function ContainerHomePage({ tab }: { tab: HomeTab }) {
       </>
     );
   }
-
-  if (tab === "system") return <ContainerSystemView plant={live.plant} fans={fans} power={live.power} />;
 
   if (tab === "power") {
     const series = [

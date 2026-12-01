@@ -37,19 +37,12 @@ interface ContainerFanReversalProps {
   settings: ContainerSettings;
   /** When `settings` was requested from the controller. */
   settingsRequestedAtMs: number;
-  /** True while a System controls change is still being saved; a run waits for it. */
+  /** True while a plant controls change is still being saved; a run waits for it. */
   settingsPending?: boolean;
   /** Called once when a run settles, with the controller read taken after it (unset if it failed) and when it was requested. */
   onSettled?: (current: ContainerSettings | undefined, requestedAtMs: number) => void;
-  /** The dry cooler mode the System controls show now (`dry_cooler_auto`), unset when unknown. */
+  /** The dry cooler mode the controls show now (`dry_cooler_auto`), unset when unknown. */
   dryCoolerAuto?: boolean;
-  /** True while the confirmation is open, so the host can keep itself open. */
-  onBusyChange?: (busy: boolean) => void;
-  /**
-   * `section` stands alone with its duration picker inline; `card` is one row with the duration
-   * behind a Manage modal, for a card grid.
-   */
-  variant?: "section" | "card";
 }
 
 export default function ContainerFanReversal({
@@ -58,8 +51,6 @@ export default function ContainerFanReversal({
   settingsPending,
   dryCoolerAuto,
   onSettled,
-  onBusyChange,
-  variant = "section",
 }: ContainerFanReversalProps) {
   const { adapter, isFleetHosted } = useMinerHosting();
   const authRetry = useAuthRetry();
@@ -69,7 +60,6 @@ export default function ContainerFanReversal({
   );
   const [confirming, setConfirming] = useState<{ durationMinutes: number; generation: number }>();
   const [managing, setManaging] = useState(false);
-  useEffect(() => onBusyChange?.(confirming !== undefined), [confirming, onBusyChange]);
 
   // The settings this modal loaded are a reading too; keep whichever is newer.
   useEffect(() => {
@@ -182,7 +172,6 @@ export default function ContainerFanReversal({
       label="Duration"
       options={FAN_REVERSAL_DURATIONS.map((minutes) => ({ value: String(minutes), label: `${minutes} min` }))}
       value={String(selectedDuration)}
-      disabled={variant === "section" ? !availability.available : false}
       onChange={(value) => setDuration(Number(value))}
     />
   );
@@ -238,67 +227,53 @@ export default function ContainerFanReversal({
     />
   ) : null;
 
-  if (variant === "card") {
-    const done = { text: "Done", variant: variants.primary, onClick: () => setManaging(false) };
-    return (
-      <section aria-label="Fan reversal" className="space-y-4">
-        <div className="flex items-center justify-between gap-5">
-          <h3 className="text-emphasis-300">Fan reversal</h3>
-          {/* The compact button is taller than the switches in the neighbouring cards; keep the row the same height. */}
-          <div className="-my-1 flex items-center">{runButton}</div>
-        </div>
-        <div className="flex items-end justify-between gap-5">
-          <Stat
-            size="small"
-            headingLevel={4}
-            label="Duration"
-            value={`${selectedDuration} min`}
-            preformatted
-            valueClassName="tabular-nums"
-          />
-          <Button
-            variant="textOnly"
-            text="Manage"
-            ariaLabel="Manage fan reversal"
-            ariaHasPopup="dialog"
-            onClick={() => setManaging(true)}
-          />
-        </div>
-        {reason}
-        {resultBlock}
-        {managing ? (
-          <Modal
-            open
-            manageFocus
-            title="Manage fan reversal settings"
-            dialogLabel="Manage fan reversal settings"
-            divider={false}
-            onDismiss={() => setManaging(false)}
-            buttons={[done]}
-            phoneFooterButtons={[done]}
-            surfaceClassName="tablet:w-[min(calc(100vw-(--spacing(4))),728px)]"
-          >
-            <div className="space-y-8 text-text-primary">
-              <p className="text-200 text-text-primary-70">
-                The duration applies to the next run started from this page.
-              </p>
-              {durationSelect}
-            </div>
-          </Modal>
-        ) : null}
-        {confirmation}
-      </section>
-    );
-  }
+  const done = { text: "Done", variant: variants.primary, onClick: () => setManaging(false) };
   return (
     <section aria-label="Fan reversal" className="space-y-4">
-      <h3 className="text-heading-100">Fan reversal</h3>
-      <div className="grid grid-cols-1 gap-6 tablet:grid-cols-2">{durationSelect}</div>
-      <div className="space-y-2">
-        {runButton}
-        {reason}
+      <div className="flex items-center justify-between gap-5">
+        <h3 className="text-emphasis-300">Fan reversal</h3>
+        {/* The compact button is taller than the switches in the neighbouring cards; keep the row the same height. */}
+        <div className="-my-1 flex items-center">{runButton}</div>
       </div>
+      <div className="flex items-end justify-between gap-5">
+        <Stat
+          size="small"
+          headingLevel={4}
+          label="Duration"
+          value={`${selectedDuration} min`}
+          preformatted
+          valueClassName="tabular-nums"
+        />
+        <Button
+          variant="textOnly"
+          text="Manage"
+          ariaLabel="Manage fan reversal"
+          ariaHasPopup="dialog"
+          onClick={() => setManaging(true)}
+        />
+      </div>
+      {reason}
       {resultBlock}
+      {managing ? (
+        <Modal
+          open
+          manageFocus
+          title="Manage fan reversal settings"
+          dialogLabel="Manage fan reversal settings"
+          divider={false}
+          onDismiss={() => setManaging(false)}
+          buttons={[done]}
+          phoneFooterButtons={[done]}
+          surfaceClassName="tablet:w-[min(calc(100vw-(--spacing(4))),728px)]"
+        >
+          <div className="space-y-8 text-text-primary">
+            <p className="text-200 text-text-primary-70">
+              The duration applies to the next run started from this page.
+            </p>
+            {durationSelect}
+          </div>
+        </Modal>
+      ) : null}
       {confirmation}
     </section>
   );

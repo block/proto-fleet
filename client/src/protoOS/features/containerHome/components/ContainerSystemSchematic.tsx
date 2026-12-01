@@ -41,7 +41,6 @@ export interface ContainerSystemSchematicProps {
   dryCoolerOutletPressure: string;
   pumpOutletPressure: string;
   className?: string;
-  actions?: ReactNode;
 }
 
 const COLD_BLUE = "#31a9df";
@@ -261,10 +260,9 @@ export default function ContainerSystemSchematic({
   dryCoolerOutletPressure,
   pumpOutletPressure,
   className,
-  actions,
 }: ContainerSystemSchematicProps) {
   return (
-    <ContainerSystemViewport className={className} actions={actions}>
+    <ContainerSystemViewport className={className}>
       <div className="relative h-[600px] w-[1120px] bg-surface-elevated-base text-text-primary">
         <Pipework />
         <TankBank bank={tankBanks[0]} />

@@ -2,7 +2,6 @@ import { type ComponentType, useEffect, useMemo, useState } from "react";
 import { userEvent, within } from "storybook/test";
 import { resetFanReversalOutcome } from "../hooks/useFanReversalOutcome";
 import ContainerFanReversal from "./ContainerFanReversal";
-import FanReversalOutcomeNotice from "./FanReversalOutcomeNotice";
 import { FAN_REVERSAL_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/fanReversalMessages";
 import type { ContainerSettings, DryCoolerFanReversalStatus, MinerAdapter } from "@/protoOS/api/adapters/types";
 import MinerHostingContext from "@/protoOS/contexts/MinerHostingContext/MinerHostingContext";
@@ -65,8 +64,6 @@ function Preview({ state = "stopped", answer = "finished", hosted = false }: Pre
     >
       <div className="max-w-xl space-y-6 bg-surface-base p-6 text-text-primary">
         <ContainerFanReversal settings={settingsFor(state)} settingsRequestedAtMs={requestedAtMs} dryCoolerAuto />
-        {/* The notice shown beside System controls while the modal is closed. */}
-        <FanReversalOutcomeNotice />
       </div>
     </MinerHostingContext.Provider>
   );
