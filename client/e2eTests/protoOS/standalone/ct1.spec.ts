@@ -73,7 +73,7 @@ const scope = {
   ],
 };
 
-test("diagram view fits, zooms below Fit, and keeps its view across system controls", async ({ page }) => {
+test("diagram view fits, zooms below Fit, and keeps its view across a Manage modal", async ({ page }) => {
   const dashboard = new ContainerStandalonePage(page);
   const writes: string[] = [];
   page.on("request", (request) => {
@@ -101,8 +101,8 @@ test("diagram view fits, zooms below Fit, and keeps its view across system contr
   await expect.poll(() => dashboard.diagramTransform()).not.toBe(beforeDrag);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const inspected = await dashboard.diagramTransform();
-  await dashboard.openEquipmentSettings("Coolant pump");
-  await dashboard.closeEquipmentSettings("Coolant pump");
+  await dashboard.openManage("Coolant pump");
+  await dashboard.closeManage("Coolant pump");
   expect(await dashboard.diagramTransform()).toBe(inspected);
   await canvas.focus();
   await canvas.press("0");
@@ -181,7 +181,7 @@ const systemTest = test.extend<{ systemBaseline: V2GetContainerControlsResponse 
 });
 
 systemTest(
-  "schematic pump and dry-cooler settings round trip through native MDKv2",
+  "Systems page pump and dry-cooler settings round trip through native MDKv2",
   async ({ page, request, baseURL, systemBaseline }) => {
     expect(systemBaseline.supported).toBe(true);
     const dashboard = new ContainerStandalonePage(page);
@@ -190,10 +190,10 @@ systemTest(
     await page
       .getByRole("region", { name: "Container cooling system schematic" })
       .screenshot({ path: test.info().outputPath("system-overview.png") });
-    await dashboard.openEquipmentSettings("Coolant pump");
-    await expect(
-      dashboard.equipmentSettings("Coolant pump").getByRole("button", { name: "Apply", exact: true }),
-    ).toHaveCount(0);
+    const pump = dashboard.equipmentCard("Coolant pump");
+    await expect(dashboard.equipmentPower("Coolant pump")).toBeEnabled();
+    // Settings are edited in the Manage modal, not inline on the card.
+    await expect(pump.getByLabel("Pump speed (Hz)", { exact: true })).toHaveCount(0);
     const cancelledRequests: Request[] = [];
     const captureRequest = (request: Request) => {
       cancelledRequests.push(request);
@@ -214,30 +214,33 @@ systemTest(
     });
     await dashboard.setEquipmentPower("Coolant pump", true);
     await page.screenshot({ path: test.info().outputPath("pump-settings.png") });
-    const pumpWrite = await dashboard.applyPumpSpeed(45);
+    const pumpWrite = await dashboard.savePumpSpeed(45);
     expect(pumpWrite.ok()).toBe(true);
     expectDirectRequest(pumpWrite.request(), baseURL!);
     expect(fromBinary(SetContainerSetpointRequestSchema, pumpWrite.request().postDataBuffer()!)).toMatchObject({
       name: "coolant_pump_speed_hz",
       value: 45,
     });
-    await dashboard.closeEquipmentSettings("Coolant pump");
-    await dashboard.openEquipmentSettings("Coolant pump");
-    await expect(
-      dashboard.equipmentSettings("Coolant pump").getByLabel("Pump speed (Hz)", { exact: true }),
-    ).toHaveValue("45");
-    await dashboard.closeEquipmentSettings("Coolant pump");
+    await expect(pump.getByText("45 Hz", { exact: true })).toBeVisible();
+    const pumpDialog = await dashboard.openManage("Coolant pump");
+    await expect(pumpDialog.getByLabel("Pump speed (Hz)", { exact: true })).toHaveValue("45");
+    await dashboard.closeManage("Coolant pump");
 
-    await dashboard.openEquipmentSettings("Dry cooler");
-    await expect(
-      dashboard.equipmentSettings("Dry cooler").getByLabel("Target inlet temperature (°C)", { exact: true }),
-    ).toBeVisible();
-    const fanWrite = await dashboard.applyManualFanSpeed(65);
+    const coolerDialog = await dashboard.openManage("Dry cooler");
+    await expect(coolerDialog.getByLabel("Target inlet temperature (°C)", { exact: true })).toBeVisible();
+    await dashboard.closeManage("Dry cooler");
+    const { setpoint: fanWrite, mode: modeWrite } = await dashboard.saveManualFanSpeed(65);
     expect(fanWrite.ok()).toBe(true);
     expectDirectRequest(fanWrite.request(), baseURL!);
     expect(fromBinary(SetContainerSetpointRequestSchema, fanWrite.request().postDataBuffer()!)).toMatchObject({
       name: "dry_cooler_manual_speed_percent",
       value: 65,
+    });
+    expect(modeWrite.ok()).toBe(true);
+    expectDirectRequest(modeWrite.request(), baseURL!);
+    expect(fromBinary(SetContainerControlRequestSchema, modeWrite.request().postDataBuffer()!)).toMatchObject({
+      name: "dry_cooler_auto",
+      enabled: false,
     });
     const settings = (await (
       await request.get("/api/v2/power/container/controls")
@@ -250,39 +253,42 @@ systemTest(
       value: 65,
       unit: "%",
     });
-    await dashboard.closeEquipmentSettings("Dry cooler");
-    await dashboard.openEquipmentSettings("Dry cooler");
-    await expect(dashboard.equipmentSettings("Dry cooler").getByLabel("Fan speed (%)", { exact: true })).toHaveValue(
-      "65",
-    );
+    await expect(dashboard.equipmentCard("Dry cooler").getByText("Manual · 65%", { exact: true })).toBeVisible();
+    await dashboard.openManage("Dry cooler");
+    await expect(dashboard.manualFanSpeed()).toHaveValue("65");
     await page.screenshot({ path: test.info().outputPath("cooler-settings.png") });
   },
 );
 
 systemTest(
-  "central controls expose air conditioning and lighting with responsive equipment groups",
+  "Systems page exposes air conditioning and lighting with responsive equipment cards",
   async ({ page, baseURL, systemBaseline }, testInfo) => {
     const dashboard = new ContainerStandalonePage(page);
     await dashboard.openSystem();
-    await dashboard.openEquipmentSettings("Coolant pump");
     await dashboard.expectResponsiveControls(testInfo.project.name === "desktop");
-    for (const [name, label] of [
-      ["air_conditioner_1", "Air conditioner 1 power"],
-      ["air_conditioner_2", "Air conditioner 2 power"],
-      ["tank_led_light", "Tank lights"],
-    ]) {
-      const desired = !systemBaseline.controls!.find((item) => item.name === name)!.enabled;
-      const response = await dashboard.setSystemControl(name, label, desired);
+    const desiredControl = (name: string) => !systemBaseline.controls!.find((item) => item.name === name)!.enabled;
+    for (const number of [1, 2] as const) {
+      const name = `air_conditioner_${number}`;
+      const desired = desiredControl(name);
+      const response = await dashboard.setEquipmentPower(`Air conditioner ${number}`, desired);
       expectDirectRequest(response.request(), baseURL!);
       expect(fromBinary(SetContainerControlRequestSchema, response.request().postDataBuffer()!)).toMatchObject({
         name,
         enabled: desired,
       });
     }
+    // Tank lights sits in the Power section and writes at once, with no confirmation or toast.
+    const lights = desiredControl("tank_led_light");
+    const lightsWrite = await dashboard.setTankLights(lights);
+    expectDirectRequest(lightsWrite.request(), baseURL!);
+    expect(fromBinary(SetContainerControlRequestSchema, lightsWrite.request().postDataBuffer()!)).toMatchObject({
+      name: "tank_led_light",
+      enabled: lights,
+    });
     for (const number of [1, 2] as const) {
       const desired =
         systemBaseline.setpoints!.find((item) => item.name === `air_conditioner_${number}_temp_c`)!.value! + 1;
-      const response = await dashboard.applyAirConditionerTemperature(number, desired);
+      const response = await dashboard.saveAirConditionerTemperature(number, desired);
       expectDirectRequest(response.request(), baseURL!);
       expect(fromBinary(SetContainerSetpointRequestSchema, response.request().postDataBuffer()!)).toMatchObject({
         name: `air_conditioner_${number}_temp_c`,
@@ -293,65 +299,66 @@ systemTest(
   },
 );
 
-systemTest("numeric blur preserves a single Mode click and waits for target readback", async ({ page }) => {
-  const dashboard = new ContainerStandalonePage(page);
-  await dashboard.openSystem();
-  await dashboard.openEquipmentSettings("Dry cooler");
-  await dashboard.coolerMode().click();
-  await dashboard.coolerModeOption("Manual").click();
-  await expect(page.getByTestId("toast").filter({ hasText: "Mode set to Manual." })).toBeVisible();
-  await expect(dashboard.manualFanSpeed()).toBeEnabled();
-  const desired = Number(await dashboard.manualFanSpeed().inputValue()) - 1;
-  const setpoints: Request[] = [];
-  const controls: Request[] = [];
-  page.on("request", (request) => {
-    const path = new URL(request.url()).pathname;
-    if (path.endsWith("/SetContainerSetpoint")) setpoints.push(request);
-    if (path.endsWith("/SetContainerControl")) controls.push(request);
-  });
-  let releaseReadback!: () => void;
-  const heldReadback = new Promise<void>((resolve) => {
-    releaseReadback = resolve;
-  });
-  await page.route(
-    "**/mdk.v2.PowerService/GetContainerControls",
-    async (route) => {
-      const response = await route.fetch();
-      await heldReadback;
-      await route.fulfill({ response });
-    },
-    { times: 1 },
-  );
-  try {
-    await dashboard.manualFanSpeed().fill(String(desired));
-    await dashboard.coolerMode().click();
-    await expect(dashboard.coolerModeOption("Auto")).toBeVisible();
-    await expect.poll(() => setpoints.length).toBe(1);
-    await dashboard.coolerModeOption("Auto").click();
-    expect(controls).toHaveLength(0);
-  } finally {
-    releaseReadback();
-  }
-  await expect(page.getByTestId("toast").filter({ hasText: "Mode set to Auto." })).toBeVisible();
-  expect(controls).toHaveLength(1);
-  expect(setpoints).toHaveLength(1);
-  expect(fromBinary(SetContainerSetpointRequestSchema, setpoints[0].postDataBuffer()!)).toMatchObject({
-    name: "dry_cooler_manual_speed_percent",
-    value: desired,
-  });
-  expect(fromBinary(SetContainerControlRequestSchema, controls[0].postDataBuffer()!)).toMatchObject({
-    name: "dry_cooler_auto",
-    enabled: true,
-  });
-});
+systemTest(
+  "dry cooler Save writes the setting, waits for its readback, then writes the mode once",
+  async ({ page }) => {
+    const dashboard = new ContainerStandalonePage(page);
+    await dashboard.openSystem();
+    const dialog = await dashboard.openManage("Dry cooler");
+    await dashboard.selectCoolerMode("Manual");
+    await expect(dashboard.manualFanSpeed()).toBeEnabled();
+    const desired = Number(await dashboard.manualFanSpeed().inputValue()) - 1;
+    const setpoints: Request[] = [];
+    const controls: Request[] = [];
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith("/SetContainerSetpoint")) setpoints.push(request);
+      if (path.endsWith("/SetContainerControl")) controls.push(request);
+    });
+    let releaseReadback!: () => void;
+    const heldReadback = new Promise<void>((resolve) => {
+      releaseReadback = resolve;
+    });
+    await page.route(
+      "**/mdk.v2.PowerService/GetContainerControls",
+      async (route) => {
+        const response = await route.fetch();
+        await heldReadback;
+        await route.fulfill({ response });
+      },
+      { times: 1 },
+    );
+    try {
+      await dashboard.manualFanSpeed().fill(String(desired));
+      await dashboard.manageSave("Dry cooler").click();
+      await expect.poll(() => setpoints.length).toBe(1);
+      // The mode is written only after the setting's confirming read, which is held here.
+      expect(controls).toHaveLength(0);
+      await expect(dialog).toBeVisible();
+    } finally {
+      releaseReadback();
+    }
+    await expect(page.getByTestId("toast").filter({ hasText: "Mode set to Manual." })).toBeVisible();
+    await expect(dialog).toBeHidden();
+    expect(controls).toHaveLength(1);
+    expect(setpoints).toHaveLength(1);
+    expect(fromBinary(SetContainerSetpointRequestSchema, setpoints[0].postDataBuffer()!)).toMatchObject({
+      name: "dry_cooler_manual_speed_percent",
+      value: desired,
+    });
+    expect(fromBinary(SetContainerControlRequestSchema, controls[0].postDataBuffer()!)).toMatchObject({
+      name: "dry_cooler_auto",
+      enabled: false,
+    });
+  },
+);
 
 systemTest(
-  "autosave reports rejected writes inline and in a toast, then retries on Enter",
+  "Manage modal reports a rejected setpoint write inline and in a toast, then retries on Save",
   async ({ page, request }) => {
     const dashboard = new ContainerStandalonePage(page);
     await dashboard.openSystem();
-    await dashboard.openEquipmentSettings("Coolant pump");
-    const dialog = dashboard.equipmentSettings("Coolant pump");
+    const dialog = await dashboard.openManage("Coolant pump");
     const input = dialog.getByLabel("Pump speed (Hz)", { exact: true });
     const original = await input.inputValue();
     const desired = Number(original) + 1;
@@ -366,9 +373,10 @@ systemTest(
       { times: 1 },
     );
     await input.fill(String(desired));
-    await input.press("Enter");
+    await dashboard.manageSave("Coolant pump").click();
     await expect(dialog.getByText(/Simulated command rejection/)).toBeVisible();
     await expect(page.getByTestId("toast").filter({ hasText: /Could not save pump speed/ })).toBeVisible();
+    await expect(dialog).toBeVisible();
     await expect(input).toHaveAttribute("aria-invalid", "true");
     await expect(input).toHaveValue(String(desired));
     const settings = (await (
@@ -376,12 +384,12 @@ systemTest(
     ).json()) as V2GetContainerControlsResponse;
     expect(settings.setpoints!.find((item) => item.name === "coolant_pump_speed_hz")!.value).toBe(Number(original));
     await expect(input).toBeEnabled();
-    await input.press("Enter");
+    await dashboard.manageSave("Coolant pump").click();
     await expect(page.getByTestId("toast").filter({ hasText: "Pump speed saved." })).toBeVisible();
-    await expect(input).not.toHaveAttribute("aria-invalid", "true");
-    await dashboard.closeEquipmentSettings("Coolant pump");
-    await dashboard.openEquipmentSettings("Coolant pump");
+    await expect(dialog).toBeHidden();
+    await dashboard.openManage("Coolant pump");
     await expect(dialog.getByLabel("Pump speed (Hz)", { exact: true })).toHaveValue(String(desired));
+    await expect(dialog.getByLabel("Pump speed (Hz)", { exact: true })).not.toHaveAttribute("aria-invalid", "true");
   },
 );
 

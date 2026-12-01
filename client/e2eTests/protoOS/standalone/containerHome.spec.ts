@@ -4,22 +4,19 @@ import { TimeSeriesMetric } from "../../../src/protoOS/api/adapters/mdkV2/genera
 import { QueryTimeSeriesRequestSchema } from "../../../src/protoOS/api/adapters/mdkV2/generated/proto/mdk/v2/telemetry_pb";
 
 test.describe("Container Home", () => {
-  test("System, metric modes and durations use aggregate requests", async ({ page }) => {
+  test("metric modes and durations use aggregate requests", async ({ page }) => {
     const histories: { metric: TimeSeriesMetric; identifier: string }[] = [];
     page.on("request", (request) => {
       const url = new URL(request.url());
       if (url.pathname === "/mdk.v2.TelemetryService/QueryTimeSeries")
         histories.push(fromBinary(QueryTimeSeriesRequestSchema, request.postDataBuffer()!));
     });
-    await page.goto("/?view=system");
+    await page.goto("/hashrate");
     const navigation = page.getByRole("navigation", { name: "Container Home" });
-    await expect(navigation.getByRole("link", { name: "System" })).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { name: "Container system" })).toBeAttached();
-    await expect(page.getByRole("region", { name: "Container cooling system schematic" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Live readings" })).toContainText("Container power");
-    await expect(page.getByRole("figure")).toHaveCount(0);
-    expect(histories).toHaveLength(0);
-    await navigation.getByRole("link", { name: "Hashrate", exact: true }).click();
+    await expect(navigation.getByRole("link", { name: "Hashrate", exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     await expect(page.locator(".recharts-line-curve")).toHaveCount(1);
     await page.getByRole("button", { name: "48h" }).click();
     await expect(page.getByRole("button", { name: "48h" })).toHaveAttribute("aria-pressed", "true");
