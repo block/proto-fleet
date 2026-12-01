@@ -1,7 +1,10 @@
 package timescaledb_test
 
 import (
+	"crypto/rand"
 	"database/sql"
+	"encoding/base64"
+	"strings"
 	"testing"
 	"time"
 
@@ -183,6 +186,27 @@ func TestContainerMeterHoursCountARepeatedPDUAsOneSample(t *testing.T) {
 			First: reading(10), Last: reading(12), Min: reading(10), Max: reading(12), FirstAt: readingAt(at(5)), LastAt: readingAt(at(40))},
 		{Kind: "pdu", Component: "pdu-2", Hour: f.hour, Samples: 1},
 	}, pdus)
+}
+
+// A PDU identifier is device input without a length limit. An identifier that
+// is too long for the primary key index must not stop the closer.
+func TestContainerMeterHoursOmitAPDUWithAnOversizedIdentifier(t *testing.T) {
+	f := newMeterHourFixture(t)
+	at := f.hour.Add(5 * time.Minute)
+
+	// Random bytes do not compress, so the index entry keeps its full size.
+	raw := make([]byte, 6000)
+	_, err := rand.Read(raw)
+	require.NoError(t, err)
+	oversized := base64.StdEncoding.EncodeToString(raw)
+	longest := strings.Repeat("p", 255)
+	f.sample(at, new(100.0), pdu(oversized, new(1.0)), pdu(longest, new(2.0)), pdu(longest+"p", new(3.0)))
+
+	require.Equal(t, 2, f.close())
+	require.Equal(t, []meterHour{
+		{Kind: "pdu", Component: longest, Hour: f.hour, Samples: 1, Readings: 1, First: reading(2), Last: reading(2), Min: reading(2), Max: reading(2), FirstAt: readingAt(at), LastAt: readingAt(at)},
+		{Kind: "plant", Hour: f.hour, Samples: 1, Readings: 1, First: reading(100), Last: reading(100), Min: reading(100), Max: reading(100), FirstAt: readingAt(at), LastAt: readingAt(at)},
+	}, f.rows())
 }
 
 func TestContainerMeterHoursAreAppendOnly(t *testing.T) {

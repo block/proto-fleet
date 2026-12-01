@@ -29,6 +29,10 @@ SELECT true,start,start FROM (SELECT time_bucket(INTERVAL '1 hour',clock_timesta
 -- The readings are cumulative counters, not energy for the hour. A reader
 -- gets energy from the difference between readings, and must first check
 -- decrease_count and the readings of the adjacent hours for a reset.
+-- A PDU identifier is device input without a length limit. The hold keeps a
+-- PDU only when its identifier is at most 255 bytes, because a longer
+-- identifier can be too large for the primary key index, and that error
+-- would stop the closer for all meters.
 -- sample_count is the number of stored samples that listed the meter.
 -- reading_count is the number of those samples that had a counter value.
 CREATE TABLE container_meter_reporting_hour (
@@ -52,6 +56,7 @@ CREATE TABLE container_meter_reporting_hour (
  decrease_count integer NOT NULL CONSTRAINT ck_container_meter_reporting_hour_decreases CHECK(decrease_count>=0),
  CONSTRAINT pk_container_meter_reporting_hour PRIMARY KEY(device_id,meter_kind,component_id,bucket,revision),
  CONSTRAINT ck_container_meter_reporting_hour_component CHECK((meter_kind='plant')=(component_id='')),
+ CONSTRAINT ck_container_meter_reporting_hour_component_length CHECK(octet_length(component_id)<=255),
  CONSTRAINT ck_container_meter_reporting_hour_readings CHECK(reading_count BETWEEN 0 AND sample_count
   AND CASE WHEN reading_count=0
    THEN num_nonnulls(first_reading_kwh,first_reading_at,last_reading_kwh,last_reading_at,min_reading_kwh,max_reading_kwh)=0
@@ -87,6 +92,7 @@ CREATE TRIGGER container_meter_reporting_hour_gap_immutable
 -- The meter-hours that the stored plant samples give for [from_bucket,
 -- to_bucket). A value counts as a reading only when it is a JSON number that
 -- is zero or more. Zero stays, because it shows a reset or a failed read.
+-- A PDU with an identifier of more than 255 bytes is not in the result.
 -- decrease_count compares each reading with the reading before it in the same
 -- hour. A decrease across an hour boundary shows in the rows of the two hours.
 CREATE FUNCTION container_meter_reporting_hour_rows(from_bucket timestamptz,to_bucket timestamptz)
@@ -105,7 +111,7 @@ LANGUAGE sql STABLE AS $$
   CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(m.metrics->'power_distributions')='array'
    THEN m.metrics->'power_distributions' ELSE '[]'::jsonb END) p(item)
   WHERE m.time>=from_bucket AND m.time<to_bucket
-   AND jsonb_typeof(p.item)='object' AND COALESCE(p.item->>'component_id','')<>''
+   AND jsonb_typeof(p.item)='object' AND octet_length(COALESCE(p.item->>'component_id','')) BETWEEN 1 AND 255
  ), entry AS (
   SELECT l.device_id,l.time,l.meter_kind,l.component_id,
    CASE WHEN jsonb_typeof(l.value)='number' AND l.value::text::double precision>=0 THEN l.value::text::double precision END AS reading
