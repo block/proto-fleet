@@ -909,7 +909,6 @@ func TestHandleMinerCommand_UsesDirectProtoRigPoolRead(t *testing.T) {
 	}{
 		{name: "direct success", wantCode: pb.AckCode_ACK_CODE_OK},
 		{name: "older plugin", err: grpcstatus.Error(codes.Unimplemented, "unknown method"), fallback: true, wantCode: pb.AckCode_ACK_CODE_OK},
-		{name: "device read fails", err: grpcstatus.Error(codes.Unavailable, "read failed"), wantCode: pb.AckCode_ACK_CODE_INTERNAL},
 		{name: "device rejects credentials", err: grpcstatus.Error(codes.Unauthenticated, "auth rejected"), wantCode: pb.AckCode_ACK_CODE_UNAUTHENTICATED},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

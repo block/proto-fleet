@@ -1024,7 +1024,12 @@ func (c *Client) GetPools(ctx context.Context) ([]sdk.ConfiguredPool, error) {
 	statusCode, err := c.doGetWithStatus(ctx, "/api/v1/pools", &resp)
 	if err != nil {
 		if statusCode == http.StatusUnauthorized {
-			return nil, fmt.Errorf("failed to get pools: %w", grpcstatus.Error(codes.Unauthenticated, "credentials were rejected"))
+			// A rejected login fails before this point, so with credentials set the
+			// refreshed token was valid and another client's login replaced it.
+			if c.hasCredentials() {
+				return nil, fmt.Errorf("failed to get pools: %w", grpcstatus.Error(codes.Unavailable, "access token was replaced"))
+			}
+			return nil, fmt.Errorf("failed to get pools: %w", grpcstatus.Error(codes.Unauthenticated, "credentials are required"))
 		}
 		return nil, fmt.Errorf("failed to get pools: %w", err)
 	}

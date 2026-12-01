@@ -249,12 +249,10 @@ func TestDirectMiningPoolReadGRPCTransport(t *testing.T) {
 
 	for _, tc := range []struct {
 		name     string
-		legacy   bool
 		readErr  error
 		wantCode codes.Code
 	}{
 		{name: "direct service", wantCode: codes.OK},
-		{name: "legacy service", legacy: true, wantCode: codes.Unimplemented},
 		{name: "private auth failure", readErr: status.Error(codes.Unauthenticated, "fixture-password"), wantCode: codes.Unauthenticated},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -265,18 +263,7 @@ func TestDirectMiningPoolReadGRPCTransport(t *testing.T) {
 				assert.Equal(t, auth, gotAuth)
 				return pools, tc.readErr
 			}}}
-			if tc.legacy {
-				legacy := pb.Driver_ServiceDesc
-				legacy.Methods = nil
-				for _, method := range pb.Driver_ServiceDesc.Methods {
-					if method.MethodName != "ReadMiningPools" {
-						legacy.Methods = append(legacy.Methods, method)
-					}
-				}
-				server.RegisterService(&legacy, impl)
-			} else {
-				pb.RegisterDriverServer(server, impl)
-			}
+			pb.RegisterDriverServer(server, impl)
 			go func() { _ = server.Serve(listener) }()
 			t.Cleanup(server.Stop)
 

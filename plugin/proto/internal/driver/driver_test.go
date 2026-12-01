@@ -3,6 +3,7 @@ package driver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -136,30 +137,44 @@ func TestPairDevice_MissingCredentialsOrDefiniteRejectionReturnsSDKAuthError(t *
 }
 
 func TestReadMiningPoolsUsesOnlyIdentityLoginAndPools(t *testing.T) {
+	directReadPaths := []string{"/api/v1/pairing/info", "/api/v1/auth/login", "/api/v1/pairing/info", "/api/v1/pools"}
 	for _, tc := range []struct {
-		name            string
-		wrongIdentity   bool
-		poolsRejectAuth bool
+		name             string
+		wrongIdentity    bool
+		rejectLogin      bool
+		interleavedLogin bool
+		wantCode         codes.Code
+		wantPaths        []string
 	}{
-		{name: "matching identity"},
-		{name: "wrong identity", wrongIdentity: true},
-		{name: "pool endpoint rejects refreshed token", poolsRejectAuth: true},
+		{name: "matching identity", wantCode: codes.OK, wantPaths: directReadPaths},
+		{name: "wrong identity", wrongIdentity: true, wantCode: codes.Unavailable, wantPaths: []string{"/api/v1/pairing/info"}},
+		{name: "login rejects credentials", rejectLogin: true, wantCode: codes.Unauthenticated},
+		{name: "another login replaces the token", interleavedLogin: true, wantCode: codes.Unavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var mu sync.Mutex
 			var paths []string
+			var tokenGeneration int
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				mu.Lock()
+				defer mu.Unlock()
 				paths = append(paths, r.URL.Path)
-				mu.Unlock()
 				w.Header().Set("Content-Type", "application/json")
 				switch r.URL.Path {
 				case "/api/v1/pairing/info":
 					_, _ = w.Write([]byte(`{"cb_sn":"proto-serial-1","mac":"00:11:22:33:44:55"}`))
 				case "/api/v1/auth/login":
-					_, _ = w.Write([]byte(`{"access_token":"test-token"}`))
+					if tc.rejectLogin {
+						http.Error(w, "invalid password", http.StatusUnauthorized)
+						return
+					}
+					tokenGeneration++
+					_, _ = fmt.Fprintf(w, `{"access_token":"token-%d"}`, tokenGeneration)
 				case "/api/v1/pools":
-					if tc.poolsRejectAuth || r.Header.Get("Authorization") != "Bearer test-token" {
+					if tc.interleavedLogin {
+						tokenGeneration++
+					}
+					if r.Header.Get("Authorization") != fmt.Sprintf("Bearer token-%d", tokenGeneration) {
 						http.Error(w, "authentication required", http.StatusUnauthorized)
 						return
 					}
@@ -187,30 +202,18 @@ func TestReadMiningPoolsUsesOnlyIdentityLoginAndPools(t *testing.T) {
 			pools, err := driver.ReadMiningPools(t.Context(), info, sdk.SecretBundle{
 				Kind: sdk.UsernamePassword{Username: "admin", Password: "fixture-password"},
 			})
-			mu.Lock()
-			defer mu.Unlock()
-			if tc.wrongIdentity {
-				require.Error(t, err)
+
+			require.Equal(t, tc.wantCode, grpcstatus.Code(err), "%v", err)
+			if tc.wantCode == codes.OK {
+				require.Equal(t, []sdk.ConfiguredPool{{URL: "stratum+tcp://pool.example:3333", Username: "worker"}}, pools)
+			} else {
 				require.Empty(t, pools)
-				require.Equal(t, []string{"/api/v1/pairing/info"}, paths)
-				return
 			}
-			if tc.poolsRejectAuth {
-				require.Equal(t, codes.Unauthenticated, grpcstatus.Code(err))
-				require.Empty(t, pools)
-				require.Equal(t, []string{
-					"/api/v1/pairing/info", "/api/v1/auth/login", "/api/v1/pairing/info", "/api/v1/pools",
-					"/api/v1/pairing/info", "/api/v1/auth/login", "/api/v1/pairing/info", "/api/v1/pools",
-				}, paths)
-				return
+			if tc.wantPaths != nil {
+				mu.Lock()
+				defer mu.Unlock()
+				require.Equal(t, tc.wantPaths, paths)
 			}
-			require.NoError(t, err)
-			require.Equal(t, []sdk.ConfiguredPool{
-				{URL: "stratum+tcp://pool.example:3333", Username: "worker"},
-			}, pools)
-			require.Equal(t, []string{
-				"/api/v1/pairing/info", "/api/v1/auth/login", "/api/v1/pairing/info", "/api/v1/pools",
-			}, paths)
 		})
 	}
 }
