@@ -105,7 +105,7 @@ test("selects Board 3 without scrolling the chooser in a short landscape viewpor
 });
 
 test("enlarges chips from board history and pans the rails with the grid", async ({ page, isMobile }) => {
-  await page.setViewportSize({ width: isMobile ? 393 : 1280, height: 720 });
+  await page.setViewportSize(isMobile ? { width: 320, height: 568 } : { width: 1280, height: 720 });
   const overview = new HashboardOverviewPage(page);
 
   await test.step("open board history and select Enlarge chips with a 12 px root font", async () => {

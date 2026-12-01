@@ -18,7 +18,8 @@
 }
 
 .asic-board-canvas-enlarged {
-  --asic-enlarged-size: max(56px, 3.5rem);
+  --asic-row-height: var(--asic-enlarged-size);
+  --asic-cell-min-width: var(--asic-enlarged-size);
   width: max-content;
   min-width: 100%;
 }
@@ -29,7 +30,7 @@
   padding-block: 0.5rem;
 }
 
-.asic-board-header > :first-child {
+.asic-board-header-heading {
   flex: 1 1 11rem;
 }
 
@@ -45,9 +46,12 @@
     gap: 0;
   }
 
-  .asic-board-metric-tabs button > div {
+  .asic-board-metric-segment {
     padding-inline: 0.125rem;
-    white-space: pre-line;
+  }
+
+  .asic-board-metric-unit {
+    display: block;
   }
 }
 
@@ -63,7 +67,7 @@
     padding: 0.25rem;
   }
 
-  .asic-board-header button {
+  .asic-board-header-button {
     padding-inline: 0.5rem;
   }
 
@@ -75,7 +79,7 @@
     overflow-x: auto;
   }
 
-  .asic-board-breadcrumb nav {
+  .asic-board-breadcrumb-nav {
     flex-shrink: 0;
     flex-wrap: nowrap;
     white-space: nowrap;
@@ -86,11 +90,12 @@
     padding-inline: 0.5rem;
   }
 
-  .asic-board-rail > div {
+  .asic-board-rail-chip {
     padding-inline: 0;
   }
 
   .asic-board-canvas {
+    --asic-table-top-gap: 0px;
     --asic-row-gap: 0px;
     --asic-bank-gap: 2px;
     padding-inline: 0.5rem;
@@ -128,7 +133,7 @@
     order: -3;
   }
 
-  .asic-board-tools > [role="alert"] {
+  .asic-board-stale-alert {
     order: -2;
   }
 

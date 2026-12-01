@@ -54,7 +54,9 @@ export class HashboardOverviewPage {
   async selectVoltage() {
     const strip = this.dialog().getByTestId("segmented-control").locator("..");
     await expect.poll(() => this.horizontalOverflow(strip)).toBe(0);
-    await this.metric("Voltage (mV)").tap();
+    const voltage = this.metric("Voltage (mV)");
+    await voltage.tap();
+    await expect(voltage).toHaveAttribute("aria-pressed", "true");
   }
 
   enlarge() {

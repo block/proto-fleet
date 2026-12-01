@@ -68,9 +68,9 @@ export const CONTAINER_MODULE_LAYOUT: HashboardLayout = {
     },
   },
   grid: {
-    frame: "flex w-full flex-col gap-y-[var(--asic-row-gap,0.125rem)]",
-    row: "gap-0.5",
-    rowClass: (row) => (row > 0 && row % 2 === 0 ? "mt-[var(--asic-bank-gap,0.25rem)]" : ""),
+    frame: "asic-table-grid flex w-full flex-col",
+    row: "asic-table-row shrink-0 gap-0.5",
+    rowClass: (row) => (row > 0 && row % 2 === 0 ? "asic-table-bank-start" : ""),
     minWidth: "",
   },
   // Cells grow to fill the row; compact cells keep their values in the popover.

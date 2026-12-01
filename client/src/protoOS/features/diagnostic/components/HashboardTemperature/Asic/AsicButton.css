@@ -1,7 +1,11 @@
-/* Each cell responds to its own size without per-ASIC resize observers. */
 .asic-cell-responsive {
-  container: asic-cell / size;
-  min-width: var(--asic-enlarged-size, 0px);
+  container-type: size;
+  min-width: var(--asic-cell-min-width);
+}
+
+/* Fit mode adjusts the readings to the cell size. Enlarged cells show all readings. */
+.asic-cell-responsive:not(.asic-board-canvas-enlarged *) {
+  container-name: asic-cell;
 }
 
 .asic-cell-responsive .asic-button {
