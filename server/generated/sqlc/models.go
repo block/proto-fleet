@@ -597,8 +597,6 @@ type ContainerMeterReportingCaptureStatus struct {
 	OrganizationID         int64
 	DeviceID               int64
 	DeviceIdentifier       string
-	MeterKind              string
-	ComponentID            string
 	HoldStartedAt          time.Time
 	ClosedThrough          time.Time
 	CloserLastSuccessAt    sql.NullTime

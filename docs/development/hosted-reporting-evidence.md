@@ -567,9 +567,9 @@ publication with the deadline or size error; nothing is truncated.
 
 ## Meter energy counters
 
-A second hold keeps the cumulative energy counters that a CT1 controller
-reports for the facility meter of a container and for each PDU. It is
-independent of the hold above: it has its own tables, closer and job, and it
+A second hold keeps the cumulative energy counter that a CT1 controller
+reports for the facility meter of a container. It does not keep the PDU
+counters. It is independent of the hold above: it has its own tables, closer and job, and it
 does not use allocation intervals. It is provisional in the same way. It
 records what the stored plant samples showed, and it does not certify metered
 energy.
@@ -578,30 +578,28 @@ No report, API response or client screen uses these rows yet.
 
 ### What is preserved
 
-The CT1 plugin sends the counters in each plant sample. Fleet stores the
+The CT1 plugin sends the counter in each plant sample. Fleet stores the
 sample as JSON in `container_plant_metrics`, which keeps it for 30 days. A
-scheduled job closes each hour and writes one row for each meter that the
-samples of that hour listed.
+scheduled job closes each hour and writes one row for each container that
+has a sample in that hour.
 
 | Object | Contents |
 |---|---|
-| `container_meter_reporting_hour` | One row for each meter, closed hour and revision. Append-only. |
+| `container_meter_reporting_hour` | One row for each container, closed hour and revision. Append-only. |
 | `container_meter_reporting_hour_gap` | Hour ranges that the closer will never write. Append-only. |
 | `container_meter_reporting_hour_control` | The single closer state row: `hold_started_at`, `closed_through`, `last_success_at`. |
-| `container_meter_reporting_capture_status` | Internal operations view: one row for each meter of each current container. |
+| `container_meter_reporting_capture_status` | Internal operations view: one row for each current container. |
 
 The hold starts at `hold_started_at`, the first full UTC hour after the
 migration. Nothing earlier is backfilled.
 
-A meter is identified by `device_id`, `meter_kind` and `component_id`.
-`meter_kind` is `plant` for the facility meter, with an empty `component_id`,
-or `pdu` with the component ID that the controller reports. The row also
-keeps `organization_id` and `device_identifier` as they were at capture. There
+The facility meter is identified by the `device_id` of its container. The
+row also keeps `organization_id` and `device_identifier` as they were at capture. There
 is no foreign key to the device, so a row stays when the device is removed.
 
 | Column | Meaning |
 |---|---|
-| `sample_count` | Stored plant samples in the hour that listed the meter. |
+| `sample_count` | Stored plant samples in the hour. |
 | `reading_count` | Those samples that had a counter reading. |
 | `first_reading_kwh`, `first_reading_at` | The earliest reading in the hour and its time. |
 | `last_reading_kwh`, `last_reading_at` | The latest reading in the hour and its time. |
@@ -620,13 +618,7 @@ readings. Before you do, check for a reset:
   controller.
 
 A reading is a number that is zero or more. The plugin drops negative and
-non-finite values before Fleet stores the sample. If one plant sample lists
-the same PDU more than one time, the entries count as one sample. That sample
-has a reading only when all its entries give the same reading.
-
-The hold keeps a PDU only when its component ID is at most 255 bytes. A PDU
-with a longer component ID has no row, and the status view does not list it.
-The facility meter and the other PDUs of the sample are not affected.
+non-finite values before Fleet stores the sample.
 
 ### How hours close
 
@@ -676,45 +668,45 @@ ORDER BY start_time DESC
 LIMIT 20;
 ```
 
-Meters that need attention:
+Containers that need attention:
 
 ```sql
-SELECT organization_id, device_identifier, meter_kind, component_id,
+SELECT organization_id, device_identifier,
        has_reading, last_reading_bucket, last_closed_bucket,
        missing_hours, hours_without_reading, hours_with_decrease, gap_hours
 FROM container_meter_reporting_capture_status
 WHERE NOT has_reading OR missing_hours > 0 OR hours_without_reading > 0
       OR hours_with_decrease > 0 OR gap_hours > 0
-ORDER BY organization_id, device_identifier, meter_kind, component_id;
+ORDER BY organization_id, device_identifier;
 ```
 
-The view lists the facility meter of each current container, and each PDU that
-has an hour row in the last 28 days. A container that never sent a plant
+The view lists each current container. A container that never sent a plant
 sample is thus listed with `has_reading` set to `false`.
 
 The hour counts cover the checked hours, from `checked_from` to
 `closed_through`. `checked_from` is the latest of the hold start, the start of
-the last 28 days, and the first hour row of the meter.
+the last 28 days, and the first hour row of the container.
 
 - `closer_lag_seconds`, `closed_through`, `closer_last_success_at`: the closer
   state, repeated on each row.
 - `has_reading`, `last_reading_bucket`, `last_reading_at`, `last_reading_kwh`:
   the newest checked hour that has a reading.
 - `last_closed_bucket`, `last_closed_sample_count`,
-  `last_closed_reading_count`: the newest hour row of the meter.
+  `last_closed_reading_count`: the newest hour row of the container.
 - `missing_hours`: checked hours that have no row and no gap. The container
-  sent no plant sample that listed the meter in those hours.
+  sent no plant sample in those hours.
 - `hours_without_reading`: checked hours that have a row but no reading.
 - `hours_with_decrease`: checked hours where the counter went down in the
   hour, or went down from the last earlier checked hour that has a reading.
-- `gap_hours`: gap hours after the first hour row of the meter, at any age.
+- `gap_hours`: gap hours after the first hour row of the container, at any
+  age.
 
-Hours of one meter (replace the identifier):
+Hours of one container (replace the identifier):
 
 ```sql
 SELECT DISTINCT ON (bucket) *
 FROM container_meter_reporting_hour
-WHERE device_identifier = 'ct1-example' AND meter_kind = 'plant'
+WHERE device_identifier = 'ct1-example'
   AND bucket >= now() - INTERVAL '1 day'
 ORDER BY bucket, revision DESC;
 ```
@@ -743,16 +735,14 @@ an hour row or a gap row exists. Export the two tables before you remove them.
 
 ### Known limits of the meter hold
 
-- A row exists only when a stored plant sample listed the meter in that hour.
-  An hour without a sample has no row.
+- A row exists only when the container has a stored plant sample in that
+  hour. An hour without a sample has no row.
 - A sample that Fleet stores after its hour closed is not included. The
   30-minute grace time is the only allowance for late data.
 - The closer reads the organization from the device row. If the device row is
   removed before the hour closes, that hour has no row.
-- The view does not list a removed container, or a PDU that has no row in the
-  last 28 days. The evidence rows stay.
-- The view cannot tell a sample without a reading from a sample whose
-  duplicate PDU entries disagree. The two have no reading.
+- The view does not list a removed container. The evidence rows stay.
+- The hold does not keep PDU counters.
 - The hold starts when the migration runs. Earlier hours are not available.
 - Evidence rows never expire.
 
