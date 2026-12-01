@@ -49,7 +49,7 @@ test("keeps only numeric times from a stored record", () => {
   });
 });
 
-test("keeps the earlier time when another tab recorded the alarm first", () => {
+test("takes another tab's record over its own cache, whichever is earlier", () => {
   recordAlarmsSeen("ct1", [pump], 3_000);
   // Another tab saw the alarm earlier and wrote its record behind this tab's cache.
   localStorage.setItem("proto-os:plant-alarms:first-seen:ct1", JSON.stringify({ "coolant-low-pressure": 1_000 }));
@@ -57,6 +57,28 @@ test("keeps the earlier time when another tab recorded the alarm first", () => {
     "coolant-low-pressure": 1_000,
     "Tank B over temperature:tank-b": 5_000,
   });
+  // Another tab saw the alarm clear and come back: the new occurrence must not inherit the old time.
+  localStorage.setItem("proto-os:plant-alarms:first-seen:ct1", JSON.stringify({ "coolant-low-pressure": 8_000 }));
+  expect(recordAlarmsSeen("ct1", [pump], 9_000)).toEqual({ "coolant-low-pressure": 8_000 });
+});
+
+test("follows another tab's writes while the record is on screen", () => {
+  const key = "proto-os:plant-alarms:first-seen:ct1";
+  const { result } = renderHook(() => useAlarmFirstSeen("ct1", undefined));
+  act(() => void recordAlarmsSeen("ct1", [pump], 1_000));
+  const writeElsewhere = (value: string | null) =>
+    act(() => {
+      if (value === null) localStorage.clear();
+      else localStorage.setItem(key, value);
+      window.dispatchEvent(new StorageEvent("storage", { key: value === null ? null : key, newValue: value }));
+    });
+  // The other tab saw the alarm clear and come back.
+  writeElsewhere(JSON.stringify({ "coolant-low-pressure": 4_000 }));
+  expect(result.current).toEqual({ "coolant-low-pressure": 4_000 });
+  expect(recordAlarmsSeen("ct1", [pump], 5_000)).toEqual({ "coolant-low-pressure": 4_000 });
+  // The other tab cleared storage altogether.
+  writeElsewhere(null);
+  expect(result.current).toEqual({});
 });
 
 test("still serves the session when storage cannot be written", () => {

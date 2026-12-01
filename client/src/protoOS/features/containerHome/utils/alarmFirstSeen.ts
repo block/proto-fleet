@@ -10,9 +10,11 @@ import type { PlantAlarm } from "@/protoOS/store/contract";
 export type AlarmFirstSeen = Readonly<Record<string, number>>;
 
 const EMPTY: AlarmFirstSeen = Object.freeze({});
-const storageKey = (deviceId: string) => `proto-os:plant-alarms:first-seen:${encodeURIComponent(deviceId)}`;
+const KEY_PREFIX = "proto-os:plant-alarms:first-seen:";
+const storageKey = (deviceId: string) => `${KEY_PREFIX}${encodeURIComponent(deviceId)}`;
 const memory = new Map<string, AlarmFirstSeen>();
 const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((listener) => listener());
 
 export const alarmKey = (alarm: PlantAlarm) => alarm.id || `${alarm.name}:${alarm.componentId ?? ""}`;
 
@@ -39,16 +41,30 @@ const load = (deviceId: string): AlarmFirstSeen => {
   return stored;
 };
 
+// Another tab on the same controller writes the same key. Its record replaces this tab's cache, so an
+// alarm it saw clear and come back cannot be restored from here as one long occurrence.
+const onStorage = (event: StorageEvent) => {
+  if (event.key === null) {
+    memory.clear();
+  } else if (event.key.startsWith(KEY_PREFIX)) {
+    const deviceId = decodeURIComponent(event.key.slice(KEY_PREFIX.length));
+    memory.set(deviceId, readStored(deviceId));
+  } else {
+    return;
+  }
+  notify();
+};
+if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
+
 /** Records the alarms a reading lists. Pass only readings that carry the list; an absent list is unknown. */
 export const recordAlarmsSeen = (deviceId: string, alarms: readonly PlantAlarm[], nowMs = Date.now()) => {
   const previous = load(deviceId);
-  // Another tab on the same controller writes the same key; take the earlier of the two records.
+  // Storage is the shared record and wins; the cache only stands in when storage could not be written.
   const stored = readStored(deviceId);
   const next: Record<string, number> = {};
   for (const alarm of alarms) {
     const key = alarmKey(alarm);
-    const known = [previous[key], stored[key]].filter((value): value is number => value !== undefined);
-    next[key] = known.length > 0 ? Math.min(...known) : nowMs;
+    next[key] = stored[key] ?? previous[key] ?? nowMs;
   }
   const keys = Object.keys(next);
   const unchanged = keys.length === Object.keys(previous).length && keys.every((key) => previous[key] === next[key]);
@@ -59,7 +75,7 @@ export const recordAlarmsSeen = (deviceId: string, alarms: readonly PlantAlarm[]
   } catch {
     // Storage can be full or blocked; the in-memory record still serves this session.
   }
-  listeners.forEach((listener) => listener());
+  notify();
   return next;
 };
 

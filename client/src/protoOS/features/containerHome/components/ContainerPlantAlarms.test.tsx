@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { usePlantAlarmCommandTracking } from "../hooks/usePlantAlarmCommandTracking";
 import ContainerPlantAlarms from "./ContainerPlantAlarms";
 import PlantAlarmOutcomeNotice from "./PlantAlarmOutcomeNotice";
 import { ALARM_MUTE_OUTCOME_UNKNOWN, ALARM_RESET_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/alarmMessages";
@@ -88,8 +89,18 @@ const active = (extra: Observation = {}): Observation => ({
 });
 
 const settings = { alarmMute: true, alarmReset: true };
+// The app mounts the command tracking once at its root; the section relies on it for readback.
+const Tracking = () => {
+  usePlantAlarmCommandTracking();
+  return null;
+};
 const renderAlarms = (value: Partial<typeof settings> = settings) =>
-  render(<ContainerPlantAlarms settings={{ ...settings, ...value }} />);
+  render(
+    <>
+      <Tracking />
+      <ContainerPlantAlarms settings={{ ...settings, ...value }} />
+    </>,
+  );
 const button = (name: string) => screen.getByRole("button", { name });
 const confirm = async (open: string, confirmName = open) => {
   fireEvent.click(button(open));
@@ -407,8 +418,14 @@ describe("readback", () => {
   });
 });
 
-describe("table variant toasts", () => {
-  const renderTable = () => render(<ContainerPlantAlarms variant="table" settings={settings} />);
+describe("command tracking toasts", () => {
+  const renderTable = () =>
+    render(
+      <>
+        <Tracking />
+        <ContainerPlantAlarms variant="table" settings={settings} />
+      </>,
+    );
 
   test("hiding the progress toast keeps the command in flight and its readback running", async () => {
     await observe(active({ at: START - 1_000 }));
@@ -433,6 +450,35 @@ describe("table variant toasts", () => {
     });
     expect(lastTelemetry()?.enabled).toBe(false);
     expect(mocks.adapter.muteContainerAlarm).toHaveBeenCalledOnce();
+  });
+
+  test("keeps the toast and readback going after the alarms section unmounts", async () => {
+    await observe(active({ at: START - 1_000 }));
+    let finish: () => void = () => {};
+    mocks.adapter.muteContainerAlarm = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    render(<Tracking />);
+    const section = render(<ContainerPlantAlarms variant="table" settings={settings} />);
+    await confirm("Mute buzzer");
+    expect(mocks.toasts).toHaveLength(1);
+    expect(mocks.toasts[0]).toMatchObject({ message: "Muting the alarm buzzer…", status: "loading" });
+
+    // The operator moves to another tab while the controller still works on the command.
+    section.unmount();
+    await act(async () => finish());
+    expect(mocks.toasts).toHaveLength(1);
+    expect(mocks.toasts[0]).toMatchObject({
+      message: "Sent; waiting for the controller to report…",
+      status: "loading",
+    });
+    expect(lastTelemetry()).toMatchObject({ enabled: true, pollIntervalMs: 3_000 });
+
+    await observe(active({ at: START + 1_000, buzzerActive: false }));
+    expect(mocks.toasts).toHaveLength(1);
+    expect(mocks.toasts[0]).toMatchObject({
+      message: "Buzzer muted. Alarms stay active until their cause clears.",
+      status: "success",
+    });
+    expect(lastTelemetry()?.enabled).toBe(false);
   });
 
   test("closing a result toast dismisses the result", async () => {
@@ -542,7 +588,12 @@ describe("failures", () => {
     let finish: () => void = () => {};
     mocks.adapter.muteContainerAlarm = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
     const busy = vi.fn();
-    render(<ContainerPlantAlarms settings={settings} onBusyChange={busy} />);
+    render(
+      <>
+        <Tracking />
+        <ContainerPlantAlarms settings={settings} onBusyChange={busy} />
+      </>,
+    );
     fireEvent.click(button("Mute buzzer"));
     await act(async () => {});
     expect(busy).toHaveBeenLastCalledWith(true);

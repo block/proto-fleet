@@ -684,10 +684,21 @@ const ContainerDiagnosticView = ({ className }: { className?: string }) => {
           />
         </div>
       </div>
-      <div className="space-y-12">
-        {show("cooling") ? <CoolingDiagnostics data={data} settings={settings} /> : null}
-        {show("power") ? <PowerDiagnostics data={data} /> : null}
-        {show("alarms") ? <AlarmsDiagnostics settings={settings} /> : null}
+      {/*
+        The sections that write to the controller stay mounted and are only hidden by the tabs, so a
+        write in flight, its confirming read, and a pending re-read survive a tab change. The gap
+        layout ignores hidden sections. The Controllers section only reads, so it mounts on demand.
+      */}
+      <div className="flex flex-col gap-12">
+        <div hidden={!show("cooling")}>
+          <CoolingDiagnostics data={data} settings={settings} />
+        </div>
+        <div hidden={!show("power")}>
+          <PowerDiagnostics data={data} />
+        </div>
+        <div hidden={!show("alarms")}>
+          <AlarmsDiagnostics settings={settings} />
+        </div>
         {show("controllers") ? <ControllerDiagnostics /> : null}
       </div>
     </div>

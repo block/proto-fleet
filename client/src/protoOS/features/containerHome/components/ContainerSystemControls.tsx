@@ -384,9 +384,9 @@ export default function ContainerSystemControls({
     const coolerManageable = (hasControl("dry_cooler_auto") || coolerSetpoint) && automatic !== undefined;
     const saveCooler = async (auto: boolean, item: Setpoint | undefined, text: string | undefined) => {
       if (item && text !== undefined && !(await saveSetpoint(item, text))) return false;
-      if (hasControl("dry_cooler_auto") && auto !== controls.dry_cooler_auto)
-        return save("dry_cooler_auto", auto, "Mode");
-      return true;
+      // Always offered to `save`: it compares against the latest read, which the setpoint's confirming
+      // read may just have changed, where this closure still holds the mode from before the save.
+      return hasControl("dry_cooler_auto") ? save("dry_cooler_auto", auto, "Mode") : true;
     };
     const manageModal =
       managing === "dry_cooler" ? (

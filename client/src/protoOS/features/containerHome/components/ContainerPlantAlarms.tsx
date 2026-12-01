@@ -9,10 +9,10 @@ import {
   setPlantAlarmOutcome,
   useNow,
   usePlantAlarmReadback,
+  WAITING_MESSAGE,
 } from "../hooks/usePlantAlarmOutcome";
 import { alarmKey, useAlarmFirstSeen } from "../utils/alarmFirstSeen";
 import {
-  ALARM_READBACK_WINDOW_MS,
   type AlarmAction,
   alarmActionAvailability,
   hasAlarmEvidence,
@@ -20,7 +20,6 @@ import {
 } from "../utils/plantAlarms";
 import { ALARM_MUTE_OUTCOME_UNKNOWN, ALARM_RESET_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/alarmMessages";
 import type { AdapterRequestOptions, ContainerSettings } from "@/protoOS/api/adapters/types";
-import { useTelemetry } from "@/protoOS/api/hooks/useTelemetry";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import {
   formatAge,
@@ -32,18 +31,12 @@ import useMinerStore from "@/protoOS/store/useMinerStore";
 import Button, { variants } from "@/shared/components/Button";
 import Dialog from "@/shared/components/Dialog";
 import StatusCircle, { type StatusCircleProps } from "@/shared/components/StatusCircle";
-import { pushToast, removeToast, updateToast } from "@/shared/features/toaster";
 import { getRelativeTimeFromEpoch } from "@/shared/utils/datetime";
 import { withDeadline } from "@/shared/utils/withDeadline";
 
 const WRITE_TIMEOUT_MS = 30_000;
-const READBACK_POLL_MS = 3_000;
-const READBACK_LEVELS = ["miner" as const];
 
-const COPY: Record<
-  AlarmAction,
-  { button: string; title: string; subtitle: string; unknown: string; sent: string; sending: string }
-> = {
+const COPY: Record<AlarmAction, { button: string; title: string; subtitle: string; unknown: string; sent: string }> = {
   mute: {
     button: "Mute buzzer",
     title: "Mute alarm buzzer?",
@@ -51,7 +44,6 @@ const COPY: Record<
       "Silences the alarm buzzer. Alarms stay active until their cause clears. Muting does not fix or clear a hardware fault.",
     unknown: ALARM_MUTE_OUTCOME_UNKNOWN,
     sent: "Mute",
-    sending: "Muting the alarm buzzer…",
   },
   reset: {
     button: "Reset alarms",
@@ -60,7 +52,6 @@ const COPY: Record<
       "Asks the controller to clear latched alarms. An alarm whose cause is still present stays active. Resetting does not fix or clear a hardware fault.",
     unknown: ALARM_RESET_OUTCOME_UNKNOWN,
     sent: "Reset",
-    sending: "Resetting alarms…",
   },
 };
 
@@ -84,17 +75,6 @@ const formatSeenAt = (atMs: number) =>
     minute: "2-digit",
     second: "2-digit",
   });
-
-const WAITING_MESSAGE = "Sent; waiting for the controller to report…";
-const OUTCOME_TOAST_TTL_MS = 5_000;
-
-// The table layout reports command progress in a toast. One toast follows the outcome from sending
-// to its result; it is module-level so a remount while a command is in flight does not add another.
-let outcomeToastId: number | undefined;
-// Whether the toast shows a result (dismissable) or the command's progress (only hideable).
-let outcomeToastShowsResult = false;
-// Set when the operator closes a progress toast; the command's result still gets its own toast.
-let progressToastHidden = false;
 
 // Plain proto3-style flags: absent means the controller did not report them.
 const flag = (value: boolean | undefined, on: string, off: string) =>
@@ -123,7 +103,10 @@ interface ContainerPlantAlarmsProps {
   settings: Pick<ContainerSettings, "alarmMute" | "alarmReset">;
   /** True while a command is being sent or confirmed, so the host can keep itself open. */
   onBusyChange?: (busy: boolean) => void;
-  /** `stack` is the compact list used inside the Home controls modal; `table` is the Systems page section. */
+  /**
+   * `stack` is the compact list used inside the Home controls modal, with the command's outcome
+   * inline; `table` is the Systems page section, which leaves the outcome to the app-level toast.
+   */
   variant?: "stack" | "table";
 }
 
@@ -133,16 +116,10 @@ export default function ContainerPlantAlarms({ settings, onBusyChange, variant =
   const nowMs = useNow();
   const [confirming, setConfirming] = useState<{ action: AlarmAction; generation: number }>();
   // The outcome outlives this section, and an in-flight write is never aborted, so its result is
-  // still recorded after the modal closes.
+  // still recorded after the section closes. The app-level command tracking re-reads the controller,
+  // settles the result, and reports progress in a toast; this section only shows the state.
   const { generation: currentGeneration, outcome, readback, plant } = usePlantAlarmReadback(nowMs);
   const waiting = readback?.state === "waiting";
-  // Re-read quickly while the result is open, instead of waiting for the next Home poll.
-  useTelemetry({
-    level: READBACK_LEVELS,
-    enabled: outcome?.phase === "sent" && nowMs - outcome.acknowledgedAtMs < ALARM_READBACK_WINDOW_MS,
-    poll: true,
-    pollIntervalMs: READBACK_POLL_MS,
-  });
   const sendingAction = outcome?.phase === "sending" ? outcome.action : undefined;
   const sending = sendingAction !== undefined;
   const busy = sending || confirming !== undefined;
@@ -216,48 +193,6 @@ export default function ContainerPlantAlarms({ settings, onBusyChange, variant =
   const unavailableReasons = [
     ...new Set(actions.flatMap(({ availability }) => (availability.available ? [] : [availability.reason]))),
   ];
-
-  const resultMessage = result?.message;
-  const resultTone = result?.tone;
-  useEffect(() => {
-    if (variant !== "table") return;
-    if (!outcome) {
-      if (outcomeToastId !== undefined) removeToast(outcomeToastId);
-      outcomeToastId = undefined;
-      progressToastHidden = false;
-      return;
-    }
-    if (!resultMessage && progressToastHidden) return;
-    outcomeToastShowsResult = Boolean(resultMessage);
-    const toast = resultMessage
-      ? {
-          message: resultMessage,
-          status: resultTone === "neutral" ? ("success" as const) : ("error" as const),
-          // A confirmed result can time out; anything the operator may need to act on stays.
-          ttl: resultTone === "neutral" ? OUTCOME_TOAST_TTL_MS : (false as const),
-        }
-      : {
-          message: outcome.phase === "sending" ? COPY[outcome.action].sending : WAITING_MESSAGE,
-          status: "loading" as const,
-          ttl: false as const,
-        };
-    if (outcomeToastId !== undefined) {
-      updateToast(outcomeToastId, toast);
-      return;
-    }
-    progressToastHidden = false;
-    outcomeToastId = pushToast({
-      ...toast,
-      // Closing a result, by hand or by timeout, is the dismissal the inline notice offers. The
-      // shared toaster also lets a progress toast be dismissed; that only hides it, since the
-      // command is still in flight and its readback must keep running.
-      onClose: () => {
-        outcomeToastId = undefined;
-        if (outcomeToastShowsResult) clearPlantAlarmOutcome(currentGeneration);
-        else progressToastHidden = true;
-      },
-    });
-  }, [variant, outcome, resultMessage, resultTone, currentGeneration]);
 
   const outcomeNotice = (
     <>

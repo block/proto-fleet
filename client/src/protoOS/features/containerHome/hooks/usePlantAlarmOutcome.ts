@@ -66,15 +66,27 @@ export const acknowledgedOutcome = (action: AlarmAction): Extract<PlantAlarmOutc
   };
 };
 
-// Keeps observation ages and the readback windows current between polls.
-export const useNow = () => {
+// Keeps observation ages and the readback windows current between polls. While disabled the clock
+// stands still; a host that only needs it for a sent command can leave it off the rest of the time.
+export const useNow = (enabled = true) => {
   const [nowMs, setNowMs] = useState(Date.now);
   useEffect(() => {
+    if (!enabled) return;
     const id = setInterval(() => setNowMs(Date.now()), 1_000);
     return () => clearInterval(id);
-  }, []);
+  }, [enabled]);
   return nowMs;
 };
+
+export const WAITING_MESSAGE = "Sent; waiting for the controller to report…";
+const SENDING_MESSAGE: Record<AlarmAction, string> = {
+  mute: "Muting the alarm buzzer…",
+  reset: "Resetting alarms…",
+};
+
+/** The progress line for a command that has no result yet. */
+export const progressMessage = (outcome: PlantAlarmOutcome) =>
+  outcome.phase === "sending" ? SENDING_MESSAGE[outcome.action] : WAITING_MESSAGE;
 
 /**
  * Judges a sent command from later plant readings and latches the first decisive result, so every

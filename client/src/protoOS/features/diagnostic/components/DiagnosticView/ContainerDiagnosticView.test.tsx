@@ -509,13 +509,96 @@ describe("Container diagnostics", () => {
     fireEvent.click(modal.getAllByRole("button", { name: "Save" })[0]);
     await waitFor(() => expect(pump.getByText("45 Hz")).toBeInTheDocument());
 
-    // The section unmounts on the Power tab; coming back must not fall back to the first read.
+    // The section is hidden on the Power tab; coming back must not fall back to the first read.
     fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
     expect(screen.queryByRole("region", { name: "Coolant pump controls" })).not.toBeInTheDocument();
     fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
     const reopened = within(await screen.findByRole("region", { name: "Coolant pump controls" }));
     expect(reopened.getByText("45 Hz")).toBeInTheDocument();
     expect(getContainerSettings).toHaveBeenCalledTimes(2);
+  });
+
+  test("keeps a cooling write and its confirming read alive across a tab change", async () => {
+    const write = deferred<void>();
+    let signal: AbortSignal | undefined;
+    const getContainerSettings = vi
+      .fn()
+      .mockResolvedValueOnce(settings())
+      .mockResolvedValue(
+        settings({
+          controls: settings().controls.map((control) =>
+            control.name === "coolant_pump" ? { ...control, enabled: false } : control,
+          ),
+        }),
+      );
+    hosting.adapter = coolingAdapter({
+      getContainerSettings,
+      setContainerControl: vi.fn((_name: string, _value: boolean, params?: { signal?: AbortSignal }) => {
+        signal = params?.signal;
+        return write.promise;
+      }),
+    });
+    render(<ContainerDiagnosticView />);
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    const pump = within(await screen.findByRole("region", { name: "Coolant pump controls" }));
+    fireEvent.click(pump.getByRole("checkbox", { name: "Coolant pump power" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "Turn off Coolant pump?" })).getByRole("button", { name: "Turn off" }),
+    );
+    await waitFor(() => expect(hosting.adapter!.setContainerControl).toHaveBeenCalledOnce());
+
+    // Leaving for Power while the controller still works on the write neither cancels it nor loses
+    // its confirming read.
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    expect(screen.queryByRole("checkbox", { name: "Coolant pump power" })).not.toBeInTheDocument();
+    expect(signal?.aborted).toBe(false);
+    await act(async () => write.resolve());
+    await waitFor(() => expect(getContainerSettings).toHaveBeenCalledTimes(2));
+    expect(pushToast).toHaveBeenCalledWith({ message: "Coolant pump power turned off.", status: "success" });
+
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    expect(screen.getByRole("checkbox", { name: "Coolant pump power" })).not.toBeChecked();
+    expect(hosting.adapter.setContainerControl).toHaveBeenCalledOnce();
+  });
+
+  test("writes the chosen dry cooler mode even when the target's confirming read shows another mode", async () => {
+    const initial = settings();
+    const withTarget = (value: number) =>
+      initial.setpoints.map((item) => (item.name === "dry_cooler_auto_temp_c" ? { ...item, value } : item));
+    const getContainerSettings = vi
+      .fn()
+      .mockResolvedValueOnce(initial)
+      // Another operator switched the cooler to Manual while the target was being saved.
+      .mockResolvedValueOnce(
+        settings({
+          controls: initial.controls.map((item) =>
+            item.name === "dry_cooler_auto" ? { ...item, enabled: false } : item,
+          ),
+          setpoints: withTarget(20),
+        }),
+      )
+      .mockResolvedValue(settings({ setpoints: withTarget(20) }));
+    hosting.adapter = coolingAdapter({
+      getContainerSettings,
+      setContainerSetpoint: vi.fn().mockResolvedValue(undefined),
+      setContainerControl: vi.fn().mockResolvedValue(undefined),
+    });
+    render(<ContainerDiagnosticView />);
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    const cooler = within(await screen.findByRole("region", { name: "Dry cooler controls" }));
+    fireEvent.click(cooler.getByRole("button", { name: "Manage dry cooler" }));
+    const modal = within(screen.getByRole("dialog", { name: "Manage dry cooler settings" }));
+    fireEvent.change(modal.getByLabelText("Target inlet temperature (°C)"), { target: { value: "20" } });
+    fireEvent.click(modal.getAllByRole("button", { name: "Save" })[0]);
+
+    // The operator saved Auto, so Auto is written back even though the form was already showing it.
+    await waitFor(() =>
+      expect(hosting.adapter!.setContainerControl).toHaveBeenCalledWith("dry_cooler_auto", true, expect.anything()),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Manage dry cooler settings" })).not.toBeInTheDocument(),
+    );
+    expect(cooler.getByText("Auto · 20°C")).toBeInTheDocument();
   });
 
   test("switches the dry cooler to manual from its Manage modal, writing the fan speed before the mode", async () => {
