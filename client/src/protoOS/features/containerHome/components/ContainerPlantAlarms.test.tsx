@@ -10,6 +10,7 @@ import useMinerStore from "@/protoOS/store/useMinerStore";
 const mocks = vi.hoisted(() => ({
   isFleetHosted: false,
   telemetry: [] as { enabled?: boolean; pollIntervalMs?: number }[],
+  toasts: [] as { message?: string; status?: string; onClose?: () => void }[],
   adapter: { muteContainerAlarm: vi.fn(), resetContainerAlarm: vi.fn() } as Record<string, unknown>,
 }));
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
@@ -17,6 +18,12 @@ vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
 }));
 vi.mock("@/protoOS/api/hooks/useTelemetry", () => ({
   useTelemetry: (props: { enabled?: boolean; pollIntervalMs?: number }) => mocks.telemetry.push(props),
+}));
+// Toasts are tracked by id; an update rewrites the toast in place as the real toaster does.
+vi.mock("@/shared/features/toaster", () => ({
+  pushToast: vi.fn((toast: { onClose?: () => void }) => mocks.toasts.push(toast)),
+  updateToast: vi.fn((id: number, toast: object) => Object.assign(mocks.toasts[id - 1], toast)),
+  removeToast: vi.fn(),
 }));
 // The real useAuthRetry runs; only the token refresh is stubbed, and it always succeeds.
 vi.mock("@/protoOS/store/hooks/useAuth", () => ({
@@ -99,6 +106,7 @@ beforeEach(() => {
   vi.setSystemTime(START);
   mocks.isFleetHosted = false;
   mocks.telemetry = [];
+  mocks.toasts = [];
   mocks.adapter = {
     muteContainerAlarm: vi.fn().mockResolvedValue(undefined),
     resetContainerAlarm: vi.fn().mockResolvedValue(undefined),
@@ -396,6 +404,49 @@ describe("readback", () => {
     expect(button("Mute buzzer")).toBeEnabled();
     fireEvent.click(button("Dismiss"));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("table variant toasts", () => {
+  const renderTable = () => render(<ContainerPlantAlarms variant="table" settings={settings} />);
+
+  test("hiding the progress toast keeps the command in flight and its readback running", async () => {
+    await observe(active({ at: START - 1_000 }));
+    renderTable();
+    await confirm("Mute buzzer");
+    expect(mocks.toasts).toHaveLength(1);
+    expect(mocks.toasts[0]).toMatchObject({ status: "loading" });
+    expect(lastTelemetry()).toMatchObject({ enabled: true, pollIntervalMs: 3_000 });
+
+    // The shared toaster lets a loading toast be dismissed. That is not a cancellation.
+    act(() => mocks.toasts[0].onClose?.());
+    expect(button("Mute buzzer")).toBeDisabled();
+    expect(lastTelemetry()).toMatchObject({ enabled: true });
+    expect(mocks.toasts).toHaveLength(1);
+
+    // The result still arrives as its own toast once the controller reports.
+    await observe(active({ at: START + 1_000, buzzerActive: false }));
+    expect(mocks.toasts).toHaveLength(2);
+    expect(mocks.toasts[1]).toMatchObject({
+      message: "Buzzer muted. Alarms stay active until their cause clears.",
+      status: "success",
+    });
+    expect(lastTelemetry()?.enabled).toBe(false);
+    expect(mocks.adapter.muteContainerAlarm).toHaveBeenCalledOnce();
+  });
+
+  test("closing a result toast dismisses the result", async () => {
+    await observe(active({ at: START - 1_000 }));
+    renderTable();
+    await confirm("Mute buzzer");
+    await observe(active({ at: START + 1_000, buzzerActive: false }));
+    const result = mocks.toasts[mocks.toasts.length - 1];
+    expect(result).toMatchObject({ status: "success" });
+    act(() => result.onClose?.());
+    // The spent mute stays spent; a fresh command would start its own toast.
+    expect(button("Buzzer off")).toBeDisabled();
+    await observe(active({ at: START + 2_000 }));
+    expect(button("Mute buzzer")).toBeEnabled();
   });
 });
 

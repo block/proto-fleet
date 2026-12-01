@@ -26,6 +26,10 @@ const useOutcomeStore = create<{ generation?: number; outcome?: PlantAlarmOutcom
 export const setPlantAlarmOutcome = (generation: number, outcome: PlantAlarmOutcome | undefined) =>
   useOutcomeStore.setState({ generation, outcome });
 
+/** Dismisses the outcome shown for `generation`; a newer connection's outcome is left alone. */
+export const clearPlantAlarmOutcome = (generation: number) =>
+  useOutcomeStore.setState((state) => (state.generation === generation ? { outcome: undefined } : state));
+
 export function usePlantAlarmOutcome() {
   const generation = useMinerStore((state) => state.connectionGeneration);
   const outcome = useOutcomeStore((state) => (state.generation === generation ? state.outcome : undefined));

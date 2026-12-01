@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import clsx from "clsx";
 import {
   acknowledgedOutcome,
+  clearPlantAlarmOutcome,
   OUTCOME_TONES,
   outcomeMessage,
   type PlantAlarmOutcome,
@@ -90,6 +91,10 @@ const OUTCOME_TOAST_TTL_MS = 5_000;
 // The table layout reports command progress in a toast. One toast follows the outcome from sending
 // to its result; it is module-level so a remount while a command is in flight does not add another.
 let outcomeToastId: number | undefined;
+// Whether the toast shows a result (dismissable) or the command's progress (only hideable).
+let outcomeToastShowsResult = false;
+// Set when the operator closes a progress toast; the command's result still gets its own toast.
+let progressToastHidden = false;
 
 // Plain proto3-style flags: absent means the controller did not report them.
 const flag = (value: boolean | undefined, on: string, off: string) =>
@@ -219,8 +224,11 @@ export default function ContainerPlantAlarms({ settings, onBusyChange, variant =
     if (!outcome) {
       if (outcomeToastId !== undefined) removeToast(outcomeToastId);
       outcomeToastId = undefined;
+      progressToastHidden = false;
       return;
     }
+    if (!resultMessage && progressToastHidden) return;
+    outcomeToastShowsResult = Boolean(resultMessage);
     const toast = resultMessage
       ? {
           message: resultMessage,
@@ -237,12 +245,16 @@ export default function ContainerPlantAlarms({ settings, onBusyChange, variant =
       updateToast(outcomeToastId, toast);
       return;
     }
+    progressToastHidden = false;
     outcomeToastId = pushToast({
       ...toast,
-      // Closing the toast, by hand or by timeout, is the dismissal the inline notice offers.
+      // Closing a result, by hand or by timeout, is the dismissal the inline notice offers. The
+      // shared toaster also lets a progress toast be dismissed; that only hides it, since the
+      // command is still in flight and its readback must keep running.
       onClose: () => {
         outcomeToastId = undefined;
-        setPlantAlarmOutcome(currentGeneration, undefined);
+        if (outcomeToastShowsResult) clearPlantAlarmOutcome(currentGeneration);
+        else progressToastHidden = true;
       },
     });
   }, [variant, outcome, resultMessage, resultTone, currentGeneration]);
@@ -259,11 +271,7 @@ export default function ContainerPlantAlarms({ settings, onBusyChange, variant =
           <p role={result.tone === "neutral" ? "status" : "alert"} className={`text-200 ${OUTCOME_TONES[result.tone]}`}>
             {result.message}
           </p>
-          <Button
-            variant="textOnly"
-            text="Dismiss"
-            onClick={() => setPlantAlarmOutcome(currentGeneration, undefined)}
-          />
+          <Button variant="textOnly" text="Dismiss" onClick={() => clearPlantAlarmOutcome(currentGeneration)} />
         </div>
       ) : null}
     </>
