@@ -1,3 +1,4 @@
+import "./AsicTable.css";
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef } from "react";
 import clsx from "clsx";
 import { useAsicMetric } from "../AsicMetricContext";
@@ -60,7 +61,7 @@ const AsicGrid = ({ asics, hashboardSerialNumber, pending, showPopover, setShowP
   const close = useCallback(() => setShowPopover(undefined), [setShowPopover]);
 
   return (
-    <div className="relative mt-6 h-full">
+    <div className={clsx("relative", layout.fitBoardToScreen ? "asic-table-responsive" : "mt-6 h-full")}>
       {pending && !asics.length ? (
         <div className="flex justify-center py-10">
           <ProgressCircular indeterminate />

@@ -27,18 +27,21 @@ const AsicButton = memo(function AsicButton({
   const name = layout.labelCell(asic, totalAsicCount);
   return (
     <div
-      className={clsx("relative rounded-xl shadow-[0_0_0_3px]", layout.cell.frame, {
-        "asic-cell-responsive": layout.cell.metricValueVisibility === "when-wide",
-        "shadow-transparent": !isOpen,
-        "shadow-intent-info-fill": isOpen,
-      })}
+      className={clsx(
+        "relative rounded-xl",
+        layout.cell.frame,
+        layout.fitBoardToScreen ? "asic-cell-responsive" : isOpen && "shadow-[0_0_0_3px] shadow-intent-info-fill",
+      )}
     >
       <button
         type="button"
         style={{ backgroundColor }}
         className={clsx(
-          "asic-button w-full cursor-pointer truncate rounded-lg border border-border-5 text-center font-mono text-mono-text-50 text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-intent-info-fill",
+          "asic-button w-full cursor-pointer truncate rounded-lg border border-border-5 text-center font-mono text-mono-text-50 text-text-primary focus-visible:outline-2 focus-visible:outline-intent-info-fill",
           layout.cell.fill,
+          layout.fitBoardToScreen
+            ? "focus-visible:-outline-offset-2 aria-expanded:inset-ring-2 aria-expanded:inset-ring-intent-info-fill"
+            : "focus-visible:outline-offset-2",
         )}
         aria-label={`ASIC ${name}, ${accessibleReading}`}
         aria-expanded={isOpen}
