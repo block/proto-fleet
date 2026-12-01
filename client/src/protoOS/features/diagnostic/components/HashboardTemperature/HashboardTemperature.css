@@ -1,4 +1,6 @@
 .asic-board-view {
+  /* Keep positioned descendants from extending the parent dialog's scroll area. */
+  position: relative;
   height: 100dvh;
   max-height: 100%;
   overflow-y: auto;

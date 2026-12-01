@@ -81,8 +81,9 @@ func (s *ContainerState) boardSample(b *Hashboard) boardSample {
 	if b.State == miningStateDisconnected && b.DisconnectedSample != nil {
 		return *b.DisconnectedSample
 	}
-	at := maxTime(s.sampleTime, b.StateChangedAt)
-	if b.State == miningStateDisconnected {
+	at := s.sampleTime
+	// The pre-start history uses its own sample times before any live state changes.
+	if !at.Before(s.StartTime) && (b.State == miningStateDisconnected || b.StateChangedAt.After(at)) {
 		at = b.StateChangedAt
 	}
 	return s.simulateBoardSample(b, at, b.State)

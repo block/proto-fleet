@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -240,12 +241,13 @@ func TestRequiresMinerAuthentication(t *testing.T) {
 func TestV2AllowlistDrivesProxyAndAuth(t *testing.T) {
 	for _, e := range v2AllowlistedEndpoints {
 		t.Run(e.method+" "+e.rest, func(t *testing.T) {
-			got, ok := proxyPathFor("v2", e.method, e.rest)
+			rest := strings.NewReplacer(macOctetPattern, "aF", "*", "slot-1").Replace(e.rest)
+			got, ok := proxyPathFor("v2", e.method, rest)
 			if !ok {
-				t.Fatalf("proxyPathFor(v2, %q, %q) ok=false, want true", e.method, e.rest)
+				t.Fatalf("proxyPathFor(v2, %q, %q) ok=false, want true", e.method, rest)
 			}
-			if got != e.proxyPath() {
-				t.Fatalf("proxyPathFor(v2, %q, %q) = %q, want %q", e.method, e.rest, got, e.proxyPath())
+			if want := "/api/v2/" + rest; got != want {
+				t.Fatalf("proxyPathFor(v2, %q, %q) = %q, want %q", e.method, rest, got, want)
 			}
 			if requiresMinerAuthentication(got) != e.requiresAuth {
 				t.Fatalf("requiresMinerAuthentication(%q) = %v, want %v",
@@ -727,6 +729,7 @@ func TestCT1SettingsPaths(t *testing.T) {
 		{http.MethodPost, "modules/T1-M01%2fextra/run-in"}, {http.MethodPost, "modules/T1-M01?x/run-in"},
 		{http.MethodGet, "hashboards/../asics"}, {http.MethodGet, "hashboards/one/two/asics"},
 		{http.MethodGet, "hashboards"}, {http.MethodGet, "hashboards/.."},
+		{http.MethodGet, "hashboards/board-1"}, {http.MethodGet, "hashboards/02:00:00:00:01:GG"},
 		{http.MethodGet, "hashboards/02:00:00:00:01:01/events"}, {http.MethodGet, "hashboards/02:00:00:00:01:01%2fextra"},
 		{http.MethodPut, "hashboards/02:00:00:00:01:01"},
 	} {
