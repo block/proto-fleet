@@ -296,12 +296,15 @@ func TestContainerMeterHourJobIsScheduledAndCanBeDisabled(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, f.rows(), 1)
 
-	// An empty hold can be rolled back.
+	// An empty hold can be rolled back. The status view goes first, as in
+	// the migration sequence.
 	empty := newMeterHourFixture(t)
-	down, err := migrations.Current.ReadFile(meterHourDown)
-	require.NoError(t, err)
-	_, err = empty.db.ExecContext(t.Context(), string(down))
-	require.NoError(t, err)
+	for _, file := range []string{meterStatusDown, meterHourDown} {
+		down, err := migrations.Current.ReadFile(file)
+		require.NoError(t, err)
+		_, err = empty.db.ExecContext(t.Context(), string(down))
+		require.NoError(t, err, file)
+	}
 	var remains bool
 	require.NoError(t, empty.db.QueryRowContext(t.Context(), "SELECT to_regclass('container_meter_reporting_hour') IS NOT NULL").Scan(&remains))
 	require.False(t, remains)
