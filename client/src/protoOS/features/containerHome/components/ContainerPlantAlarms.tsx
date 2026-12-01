@@ -223,11 +223,27 @@ export default function ContainerPlantAlarms({ settings }: ContainerPlantAlarmsP
     </div>
   ) : null;
 
+  // A clear state is only as current as the sample behind it: a poll can succeed with an old
+  // observation, or one with no usable time, so the qualifier stays in every state.
+  const freshnessNote =
+    observed === "stale"
+      ? "The latest report is stale."
+      : observed === "unknown"
+        ? "The latest report's age is unknown."
+        : undefined;
   // With nothing active and nothing to act on, the card is just the quiet state.
   if (alarms.length === 0 && !evidence) {
     return (
-      <section aria-label="Container alarms" className="flex min-h-24 items-center justify-center">
+      <section
+        aria-label="Container alarms"
+        className="flex min-h-24 flex-col items-center justify-center gap-2 text-center"
+      >
         <p className="text-emphasis-300 text-text-primary">{emptyMessage?.replace(/\.$/, "")}</p>
+        {freshnessNote ? (
+          <p className="text-300 text-text-primary-70" data-observation={observed}>
+            {freshnessNote}
+          </p>
+        ) : null}
         {dialog}
       </section>
     );
@@ -241,7 +257,7 @@ export default function ContainerPlantAlarms({ settings }: ContainerPlantAlarmsP
           <h3 className="text-emphasis-300">Active plant alarms</h3>
           <p className="text-300 text-text-primary-70" data-observation={observed}>
             An alarm clears here only after a fresh observation reports its condition ended.
-            {observed === "stale" ? " The latest report is stale." : ""}
+            {freshnessNote ? ` ${freshnessNote}` : ""}
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3">{actionButtons}</div>

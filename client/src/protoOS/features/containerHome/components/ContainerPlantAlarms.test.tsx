@@ -164,6 +164,14 @@ describe("evidence", () => {
     expect(screen.queryByRole("button", { name: "Reset alarms" })).not.toBeInTheDocument();
   });
 
+  test("keeps the freshness warning when a stale report says nothing is active", async () => {
+    await observe({ alarmActive: false, criticalAlarmActive: false, buzzerActive: false, at: START - 2 * 60_000 });
+    renderAlarms();
+    expect(screen.getByText("No active alarms")).toBeInTheDocument();
+    expect(screen.getByText("The latest report is stale.")).toHaveAttribute("data-observation", "stale");
+    expect(screen.queryByRole("button", { name: "Mute buzzer" })).not.toBeInTheDocument();
+  });
+
   test("treats unreported flags as unknown, never as clear", async () => {
     await observe({});
     renderAlarms();
