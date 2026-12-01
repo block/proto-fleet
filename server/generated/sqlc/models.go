@@ -593,6 +593,42 @@ type ContainerLatestMetric struct {
 	SourceTimes           json.RawMessage
 }
 
+type ContainerMeterReportingHour struct {
+	OrganizationID   int64
+	DeviceID         int64
+	DeviceIdentifier string
+	MeterKind        string
+	ComponentID      string
+	Bucket           time.Time
+	Revision         int32
+	CapturedAt       time.Time
+	CaptureReason    string
+	SampleCount      int32
+	ReadingCount     int32
+	FirstReadingKwh  sql.NullFloat64
+	FirstReadingAt   sql.NullTime
+	LastReadingKwh   sql.NullFloat64
+	LastReadingAt    sql.NullTime
+	MinReadingKwh    sql.NullFloat64
+	MaxReadingKwh    sql.NullFloat64
+	DecreaseCount    int32
+}
+
+type ContainerMeterReportingHourControl struct {
+	Singleton     bool
+	HoldStartedAt time.Time
+	ClosedThrough time.Time
+	LastSuccessAt sql.NullTime
+}
+
+type ContainerMeterReportingHourGap struct {
+	GapID      int64
+	FromBucket time.Time
+	ToBucket   time.Time
+	Reason     string
+	RecordedAt time.Time
+}
+
 type ContainerMetricsDaily struct {
 	Bucket               interface{}
 	DeviceIdentifier     string
