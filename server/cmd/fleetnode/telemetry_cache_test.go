@@ -120,9 +120,11 @@ func TestTelemetryCacheExpiresWithoutPollingAndBoundsRetainedHandles(t *testing.
 			lease.release()
 		}
 		// Reuse must not extend the absolute lifetime.
-		time.Sleep(45 * time.Second)
+		time.Sleep(telemetryDeviceTTL - 15*time.Second)
+		created := impl.created.Load()
 		_, err := fetcher.Fetch(t.Context(), handleTestTelemetryRequest())
 		require.NoError(t, err)
+		require.Equal(t, created, impl.created.Load())
 		time.Sleep(16 * time.Second)
 		synctest.Wait()
 		require.Empty(t, pool.slots)
