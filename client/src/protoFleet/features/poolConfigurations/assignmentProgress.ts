@@ -11,6 +11,7 @@ import type {
 } from "@/protoFleet/api/generated/poolconfigurations/v1/poolconfigurations_pb";
 import { ACCOUNT_READ_TIMEOUT_MS } from "@/protoFleet/features/hostedAccounts/api";
 import { useFleetStore } from "@/protoFleet/store";
+import { createOperationID } from "@/protoFleet/utils/crypto";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 
 // Only accepted operations enter this session-scoped progress store.
@@ -194,7 +195,7 @@ export async function trackPoolOperation(
   const generation = useFleetStore.getState().auth.sessionGeneration;
   const current = () => !signal?.aborted && useFleetStore.getState().auth.sessionGeneration === generation;
   if (!current()) return;
-  const id = crypto.randomUUID();
+  const id = createOperationID();
   usePoolAssignmentProgress.setState(({ jobs }) => ({
     jobs: [
       ...jobs,
