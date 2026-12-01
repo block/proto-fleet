@@ -1,33 +1,11 @@
 import { fromBinary } from "@bufbuild/protobuf";
-import { type APIRequestContext, expect, type Request, type Response, test } from "@playwright/test";
-import type { V2GetContainerMapResponse } from "../../../src/protoOS/api/adapters/mdkV2/generated/generatedApi";
+import { expect, type Request, type Response, test } from "@playwright/test";
 import type { V2GetContainerControlsResponse } from "../../../src/protoOS/api/adapters/mdkV2/generated/generatedApi";
 import {
   SetContainerControlRequestSchema,
   SetContainerSetpointRequestSchema,
 } from "../../../src/protoOS/api/adapters/mdkV2/generated/proto/mdk/v2/power_pb";
 import { ContainerStandalonePage } from "../pages/containerStandalone";
-
-async function miningStates(request: APIRequestContext) {
-  const response = await request.get("/api/v2/container/map");
-  expect(response.ok()).toBe(true);
-  const map = (await response.json()) as V2GetContainerMapResponse;
-  const tanks = map.containerMap?.tanks;
-  expect(tanks).toHaveLength(2);
-  return tanks!.flatMap((tank) => {
-    expect(tank.id).toBeDefined();
-    expect(tank.modules).toHaveLength(2);
-    return tank.modules!.flatMap((module) => {
-      expect(module.id).toBeDefined();
-      expect(module.slots).toHaveLength(3);
-      return module.slots!.map(({ hashboard }) => {
-        expect(hashboard?.macAddress).toBeTruthy();
-        expect(hashboard?.miningState).toBeDefined();
-        return { tank: tank.id!, module: module.id!, mac: hashboard!.macAddress!, state: hashboard!.miningState! };
-      });
-    });
-  });
-}
 
 function expectDirectRequest(request: Request, baseURL: string) {
   expect(new URL(request.url()).origin).toBe(new URL(baseURL).origin);
@@ -65,13 +43,6 @@ function reattributeEntryAssets(
     }
   }
 }
-
-const scope = {
-  modules: [
-    { tank: 1, module: 1 },
-    { tank: 1, module: 2 },
-  ],
-};
 
 test("diagram view fits, zooms below Fit, and keeps its view across a Manage modal", async ({ page }) => {
   const dashboard = new ContainerStandalonePage(page);
@@ -466,11 +437,11 @@ test("production bundle probes CT1 and survives Systems and module deep-link ref
   expect(apiRequests.some((request) => new URL(request.url()).pathname.endsWith("/QueryTimeSeries"))).toBe(false);
   await dashboard.openHashrate();
 
-  await dashboard.openTank(1);
-  await expect(dashboard.tank(1).getByRole("group", { name: "Module 1", exact: true })).toBeVisible();
+  await dashboard.openSystem();
+  await expect(dashboard.equipmentPower("Coolant pump")).toBeEnabled();
   await page.reload();
-  await expect(dashboard.power(1)).toBeEnabled();
-  await expect(dashboard.power(1)).toBeChecked();
+  await expect(dashboard.equipmentCard("Dry cooler")).toBeVisible();
+  await expect(dashboard.equipmentPower("Coolant pump")).toBeEnabled();
   await dashboard.expectNoLogin();
 
   await dashboard.openModule();
@@ -563,35 +534,9 @@ test("production bundle probes CT1 and survives Systems and module deep-link ref
   expect(errors).toEqual([]);
 });
 
-const scopedTest = test.extend<{ tankBaseline: Awaited<ReturnType<typeof miningStates>> }>({
-  tankBaseline: [
-    async ({ playwright, baseURL }, provide) => {
-      // Fixture teardown owns a separate deadline and request context, even
-      // when the browser scenario consumes its entire test timeout.
-      const cleanup = await playwright.request.newContext({ baseURL, timeout: 10_000 });
-      try {
-        const before = await miningStates(cleanup);
-        try {
-          await provide(before);
-        } finally {
-          const restored = await cleanup.post("/api/v2/mining/scoped/start", {
-            headers: { "X-Frigate-Actor": "proto-os" },
-            data: { scope },
-          });
-          expect(restored.ok()).toBe(true);
-          expect(await miningStates(cleanup)).toEqual(before);
-        }
-      } finally {
-        await cleanup.dispose();
-      }
-    },
-    { timeout: 30_000 },
-  ],
-});
-
-scopedTest(
-  "actor-only scoped tank stop/start changes visible state and leaves the other tank untouched",
-  async ({ page, request, baseURL, tankBaseline: before }) => {
+systemTest(
+  "a returning user with stored v1 credentials reaches Systems and writes with actor-only decoration",
+  async ({ page, baseURL }) => {
     // Cover returning users separately: the boot/deep-link scenario above uses
     // genuinely empty storage so valid v1 credentials cannot mask a login gate.
     await page.addInitScript(() => {
@@ -626,52 +571,12 @@ scopedTest(
       if (pathname === "/api/v2/system/info" && !initialProbe) initialProbe = request;
     });
     const dashboard = new ContainerStandalonePage(page);
-    expect(before).toHaveLength(12);
-    expect(before.every((board) => board.state === "MINING_STATE_MINING")).toBe(true);
-    await dashboard.openTank(1);
-    await expect(dashboard.power(1)).toBeChecked();
-
-    await test.step("stop only Tank 1", async () => {
-      const response = page.waitForResponse(
-        (response) => new URL(response.url()).pathname === "/mdk.v2.MiningService/StopMiningScoped",
-      );
-      await dashboard.setTankPower(1, false);
-      const stopped = await response;
-      expect(stopped.ok()).toBe(true);
-      expectDirectRequest(stopped.request(), baseURL!);
-      await expect(dashboard.power(1)).not.toBeChecked();
-      await expect(
-        dashboard
-          .tank(1)
-          .getByRole("group", { name: "Module 1", exact: true })
-          .getByRole("img", { name: "left hashboard: Sleeping", exact: true }),
-      ).toBeVisible();
-      await expect(dashboard.power(2)).toBeChecked();
-      const after = await miningStates(request);
-      expect(after.filter((board) => board.tank === 1).every((board) => board.state === "MINING_STATE_IDLE")).toBe(
-        true,
-      );
-      expect(after.filter((board) => board.tank === 2)).toEqual(before.filter((board) => board.tank === 2));
-    });
-
-    await test.step("start Tank 1 again", async () => {
-      const response = page.waitForResponse(
-        (response) => new URL(response.url()).pathname === "/mdk.v2.MiningService/StartMiningScoped",
-      );
-      await dashboard.setTankPower(1, true);
-      const started = await response;
-      expect(started.ok()).toBe(true);
-      expectDirectRequest(started.request(), baseURL!);
-      await expect(dashboard.power(1)).toBeChecked();
-      await expect(
-        dashboard
-          .tank(1)
-          .getByRole("group", { name: "Module 1", exact: true })
-          .getByRole("img", { name: "left hashboard: Healthy", exact: true }),
-      ).toBeVisible();
-      expect(await miningStates(request)).toEqual(before);
-      await dashboard.expectNoLogin();
-    });
+    await dashboard.openSystem();
+    const powerWrite = await dashboard.setEquipmentPower("Coolant pump", false);
+    expect(powerWrite.ok()).toBe(true);
+    expectDirectRequest(powerWrite.request(), baseURL!);
+    await dashboard.setEquipmentPower("Coolant pump", true);
+    await dashboard.expectNoLogin();
 
     expect(initialProbe).toBeDefined();
     expect(new URL(initialProbe!.url()).origin).toBe(new URL(baseURL!).origin);
@@ -680,9 +585,6 @@ scopedTest(
     const adapterReads = browserReads.filter((request) => request !== initialProbe);
     expect(
       adapterReads.some((request) => new URL(request.url()).pathname === "/mdk.v2.SystemService/GetSystemInfo"),
-    ).toBe(true);
-    expect(
-      adapterReads.some((request) => new URL(request.url()).pathname === "/mdk.v2.HashboardService/GetContainerMap"),
     ).toBe(true);
     for (const request of adapterReads) {
       expect(new URL(request.url()).pathname).toMatch(/^\/mdk\.v2\./);

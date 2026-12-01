@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useContainerSettings } from "./containerSettings";
-import ContainerSystemControls from "./ContainerSystemControls";
+import ContainerSystemControls, { type ControlSection } from "./ContainerSystemControls";
 import { BREAKER_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/breakerMessages";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 
@@ -40,6 +40,20 @@ const Controls = () => {
   return (
     <ContainerSystemControls settings={loaded.settings} settingsRequestedAtMs={loaded.requestedAtMs} onRead={update} />
   );
+};
+// The Systems page: Cooling and Power each render their own form from one read of the controls.
+const SplitControls = ({ sections }: { sections: ControlSection[][] }) => {
+  const { loaded, update } = useContainerSettings();
+  if (!loaded) return <p role="status">Loading…</p>;
+  return sections.map((section) => (
+    <ContainerSystemControls
+      key={section.join()}
+      settings={loaded.settings}
+      settingsRequestedAtMs={loaded.requestedAtMs}
+      sections={section}
+      onRead={update}
+    />
+  ));
 };
 
 beforeEach(() => {
@@ -102,6 +116,57 @@ test("keeps a setpoint write's outcome when the state cannot be re-read", async 
   expect(notice).not.toHaveTextContent("Could not save");
   expect(screen.queryByText(/Could not save/)).not.toBeInTheDocument();
   expect(mocks.adapter.setContainerSetpoint).toHaveBeenCalledOnce();
+});
+
+test("keeps the Manage modal open and holds the mode when a target write cannot be confirmed", async () => {
+  const cooler = (auto: boolean) => ({
+    supported: true,
+    controls: [{ name: "dry_cooler_auto", enabled: auto }],
+    setpoints: [
+      { name: "dry_cooler_auto_temp_c", value: 30, unit: "C" },
+      { name: "dry_cooler_manual_speed_percent", value: 50, unit: "%" },
+    ],
+  });
+  mocks.adapter.getContainerSettings
+    .mockResolvedValueOnce(cooler(true))
+    .mockRejectedValueOnce(new Error("Failed to fetch"));
+  mocks.adapter.setContainerSetpoint.mockResolvedValue(undefined);
+  mocks.adapter.setContainerControl.mockResolvedValue(undefined);
+  render(<Controls />);
+  fireEvent.click(await screen.findByRole("button", { name: "Manage dry cooler" }));
+  const modal = within(screen.getByRole("dialog", { name: "Manage dry cooler settings" }));
+  fireEvent.mouseDown(modal.getByRole("button", { name: "Manual" }));
+  fireEvent.change(modal.getByLabelText("Fan speed (%)"), { target: { value: "65" } });
+  fireEvent.click(modal.getAllByRole("button", { name: "Save" })[0]);
+
+  await modal.findByText(/accepted the change, but the current state could not be re-read/);
+  await act(async () => {});
+  // The fan speed was accepted but never confirmed, so the mode that depends on it is not written.
+  expect(mocks.adapter.setContainerSetpoint).toHaveBeenCalledOnce();
+  expect(mocks.adapter.setContainerControl).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog", { name: "Manage dry cooler settings" })).toBeInTheDocument();
+});
+
+test("follows a read made by another controls form on the page", async () => {
+  const plant = (closed: boolean) => ({
+    supported: true,
+    controls: [{ name: "coolant_pump", enabled: true }],
+    setpoints: [{ name: "coolant_pump_speed_hz", value: 50, unit: "Hz" }],
+    mainCircuitBreaker: { closed },
+  });
+  mocks.adapter.getContainerSettings.mockResolvedValueOnce(plant(true)).mockResolvedValue(plant(false));
+  mocks.adapter.setContainerSetpoint.mockResolvedValue(undefined);
+  render(<SplitControls sections={[["pump"], ["breaker"]]} />);
+  const breaker = await screen.findByRole("region", { name: "Main circuit breaker controls" });
+  expect(within(breaker).getByText("Closed")).toBeInTheDocument();
+  const { modal, input } = await openPumpSpeed();
+  savePumpSpeed(modal, input, "45");
+
+  // The pump form's confirming read saw the breaker open; the breaker form shows that read.
+  await waitFor(() => expect(within(breaker).getByText("Open")).toBeInTheDocument());
+  expect(within(breaker).getByLabelText("Main circuit breaker closed")).not.toBeChecked();
+  expect(mocks.adapter.setMainCircuitBreakerState).not.toHaveBeenCalled();
+  expect(mocks.adapter.getContainerSettings).toHaveBeenCalledTimes(2);
 });
 
 const breakerOnly = (closed?: boolean) => ({
@@ -208,6 +273,29 @@ test("keeps the breaker write outcome when the state cannot be re-read", async (
   expect(alert).toHaveTextContent("The current state could not be re-read.");
   expect(within(breaker).getByText("Unavailable")).toBeInTheDocument();
   expect(mocks.adapter.setMainCircuitBreakerState).toHaveBeenCalledOnce();
+});
+
+test("re-reads the breaker on demand after a failed confirming read, without another command", async () => {
+  mocks.adapter.getContainerSettings
+    .mockResolvedValueOnce(breakerOnly(false))
+    .mockRejectedValueOnce(new Error("Failed to fetch"))
+    .mockResolvedValue(breakerOnly(true));
+  mocks.adapter.setMainCircuitBreakerState.mockResolvedValue(undefined);
+  render(<Controls />);
+  await confirmBreakerChange("Close breaker");
+
+  const breaker = screen.getByRole("region", { name: "Main circuit breaker controls" });
+  await within(breaker).findByRole("alert");
+  expect(within(breaker).getByText("Unavailable")).toBeInTheDocument();
+  expect(within(breaker).getByLabelText("Main circuit breaker closed")).toBeDisabled();
+  fireEvent.click(within(breaker).getByRole("button", { name: "Refresh main circuit breaker" }));
+
+  await waitFor(() => expect(within(breaker).getByText("Closed")).toBeInTheDocument());
+  expect(within(breaker).getByLabelText("Main circuit breaker closed")).toBeEnabled();
+  expect(within(breaker).queryByRole("alert")).not.toBeInTheDocument();
+  expect(within(breaker).queryByRole("button", { name: "Refresh main circuit breaker" })).not.toBeInTheDocument();
+  expect(mocks.adapter.setMainCircuitBreakerState).toHaveBeenCalledOnce();
+  expect(mocks.adapter.getContainerSettings).toHaveBeenCalledTimes(3);
 });
 
 test("does not report a confirmed breaker write as failed when the state cannot be re-read", async () => {

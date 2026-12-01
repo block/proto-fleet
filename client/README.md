@@ -529,9 +529,9 @@ npx playwright install chromium # once per browser version
 npm run test:e2e:ct1
 ```
 
-This builds protoOS, starts its own `fake-ct1` on port 18081 serving `dist/protoOS`, and checks desktop/mobile boot, Systems and module deep-link reloads, no login gate, and scoped tank stop/start with actor-only decoration and untouched neighboring tank state. It refuses to reuse an existing server and restores the touched simulator scope. See [the E2E guide](e2eTests/protoOS/README.md) for focused commands. The simulator preview does not replace the MDK v2 host's artifact verification or an on-hardware deployment check.
+This builds protoOS, starts its own `fake-ct1` on port 18081 serving `dist/protoOS`, and checks desktop/mobile boot, Systems and module deep-link reloads, no login gate, and Systems control writes with actor-only decoration confirmed by readback. It refuses to reuse an existing server and restores the touched simulator settings. See [the E2E guide](e2eTests/protoOS/README.md) for focused commands. The simulator preview does not replace the MDK v2 host's artifact verification or an on-hardware deployment check.
 
-For rollout, select a published validated tarball, advance the MDK v2 host's release pin in a separate change, and run its package/image verification. On an authorized controller, check root, Systems, and module refreshes, reads, and a narrowly scoped stop/start round trip on the management network. This repository's browser smoke does not install a package, update the host's pin, or validate a physical controller.
+For rollout, select a published validated tarball, advance the MDK v2 host's release pin in a separate change, and run its package/image verification. On an authorized controller, check root, Systems, and module refreshes, reads, and one confirmed Systems control write round trip on the management network. This repository's browser smoke does not install a package, update the host's pin, or validate a physical controller.
 
 ## Testing
 

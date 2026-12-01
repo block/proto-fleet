@@ -47,14 +47,16 @@ export default function ContainerSystemControls({
     setErrors,
     pending,
     controlPending,
+    stale,
     automatic,
     coolerTarget,
     coolerSetpoints,
     save,
     saveSetpoint,
     saveControl,
+    refresh,
     fanReversalSettled,
-  } = useContainerControlWrites({ settings, onRead });
+  } = useContainerControlWrites({ settings, settingsRequestedAtMs, onRead });
   // Which card's Manage modal is open: a setpoint name, or "dry_cooler" for mode and its setting.
   const [managing, setManaging] = useState<string>();
   // The PLC runs the reversal on the dry cooler; its settings stay as they are until it ends.
@@ -111,6 +113,11 @@ export default function ContainerSystemControls({
         {errors[name]}
       </p>
     ) : null;
+  // A failed confirming read leaves a switch unknown and locked; a read on its own recovers it.
+  const unknownAfterFailedRead = (names: string[]) =>
+    stale
+      ? names.find((name) => (name === MAIN_BREAKER ? hasBreaker : hasControl(name)) && controls[name] === undefined)
+      : undefined;
   const breakerClosed = controls[MAIN_BREAKER];
   const breakerSwitch = (
     <div className="flex items-center gap-4">
@@ -233,6 +240,15 @@ export default function ContainerSystemControls({
       ) : null}
       {body.note ? <p className="text-200 text-text-primary-70">{body.note}</p> : null}
       {names.map(errorLine)}
+      {unknownAfterFailedRead(names) ? (
+        <Button
+          variant="textOnly"
+          text="Refresh"
+          ariaLabel={`Refresh ${label.toLowerCase()}`}
+          disabled={pending}
+          onClick={() => refresh(unknownAfterFailedRead(names)!)}
+        />
+      ) : null}
     </section>
   );
   const pumpSpeed = setpoint("coolant_pump_speed_hz");
@@ -245,6 +261,7 @@ export default function ContainerSystemControls({
       : [automatic ? "Auto" : "Manual", settingText(coolerTarget)].filter(Boolean).join(" · ");
   const coolerManageable = (hasControl("dry_cooler_auto") || coolerSetpoint) && automatic !== undefined;
   const saveCooler = async (auto: boolean, item: Setpoint | undefined, text: string | undefined) => {
+    // The mode follows only a confirmed target; an accepted but unread save keeps the modal open.
     if (item && text !== undefined && !(await saveSetpoint(item, text))) return false;
     // Always offered to `save`: it compares against the latest read, which the setpoint's confirming
     // read may just have changed, where this closure still holds the mode from before the save.

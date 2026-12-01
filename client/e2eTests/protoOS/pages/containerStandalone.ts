@@ -152,12 +152,6 @@ export class ContainerStandalonePage {
     await expect(readings.getByText("12/12 hashboards hashing", { exact: true })).toBeVisible();
   }
 
-  async openTank(tank: number) {
-    await this.page.goto("/systems");
-    await expect(this.tank(tank)).toBeVisible();
-    await expect(this.power(tank)).toBeEnabled();
-  }
-
   equipmentCard(equipment: Equipment) {
     return this.page.getByRole("region", { name: `${equipment} controls`, exact: true });
   }
@@ -330,21 +324,6 @@ export class ContainerStandalonePage {
     await expect(dialog).toBeHidden();
     await expect(this.page.getByTestId("toast").filter({ hasText: `${saved} saved.` })).toBeVisible();
     return response;
-  }
-
-  tank(tank: number) {
-    return this.page.getByRole("article", { name: `Tank ${tank}`, exact: true });
-  }
-
-  power(tank: number) {
-    return this.tank(tank).getByRole("checkbox", { name: `Tank ${tank} power`, exact: true });
-  }
-
-  async setTankPower(tank: number, on: boolean) {
-    await this.power(tank).locator("..").click();
-    const action = on ? "Turn on" : "Turn off";
-    await expect(this.page.getByText(`${action} Tank ${tank}?`, { exact: true })).toBeVisible();
-    await this.page.getByRole("button", { name: action, exact: true }).click();
   }
 
   async openModule(reload = false) {
