@@ -252,7 +252,8 @@ const ModuleModal = ({
           dialogLabel="Hashboards"
           manageFocus
           onDismiss={() => setSelectedBoard(undefined)}
-          bodyClassName="p-0"
+          className="!p-0"
+          bodyClassName="h-full"
         >
           <HashboardTemperatureWrapper
             serial={selectedBoard}
