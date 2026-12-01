@@ -35,11 +35,12 @@ export function usePlantAlarmOutcome() {
 const plantId = (state: ReturnType<typeof useMinerStore.getState>) =>
   [...state.hardware.plant.values()].find((component) => component.kind === "plant")?.ref.id;
 
-export const usePlant = (): PlantTelemetry | undefined =>
-  useMinerStore((state) => {
-    const id = plantId(state);
-    return id ? state.telemetry.plant.get(id) : undefined;
-  });
+export const selectPlant = (state: ReturnType<typeof useMinerStore.getState>): PlantTelemetry | undefined => {
+  const id = plantId(state);
+  return id ? state.telemetry.plant.get(id) : undefined;
+};
+
+export const usePlant = (): PlantTelemetry | undefined => useMinerStore(selectPlant);
 
 /** The request that produced the current plant reading, from the store's per-entity write gate. */
 const usePlantReadingRequestId = (): number | undefined =>

@@ -257,6 +257,8 @@ export const routerConfig: CustomRouteObject[] = [
   createRoute("systems", <DiagnosticView />, {
     title: "Systems",
     hideErrors: true,
+    // Full width with the page's own padding, like Home and Pools.
+    ContentLayout: FullScreenContentLayout,
   }),
   createRoute("systems/:serial", <HashboardTemperature />, {
     title: "Systems",

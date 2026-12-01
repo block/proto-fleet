@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { formatAge, observationState, observationSummary } from "./controllerObservation";
+import { observationState, STALE_LABELS } from "./controllerObservation";
 import { Panel, Stat } from "./diagnosticLayout";
 import { useControllerDiagnostics } from "./useControllerDiagnostics";
 import type {
@@ -67,7 +67,7 @@ const recoverySummary = (recovery: ControllerRecovery | undefined) => {
   return parts.join(" · ");
 };
 
-// Keeps observation ages current between polls.
+// Observations age into stale between polls, so the state needs a live clock even without a counter.
 const useNow = () => {
   const [nowMs, setNowMs] = useState(Date.now);
   useEffect(() => {
@@ -94,7 +94,7 @@ const ObservedValue = ({
   const state = observationState(observation, nowMs);
   return (
     <>
-      <span className="flex items-center gap-2">
+      <span className="flex items-center gap-2" data-observation={state}>
         <StatusCircle
           status={state === "fresh" ? health : state === "stale" ? "warning" : "inactive"}
           variant="simple"
@@ -104,9 +104,9 @@ const ObservedValue = ({
         />
         {value}
       </span>
-      <span className="mt-1 block text-200 text-text-primary-70" data-observation={state}>
-        {observationSummary(observation, state, nowMs)}
-      </span>
+      {state !== "fresh" ? (
+        <span className="mt-1 block text-200 text-text-primary-70">{STALE_LABELS[state]}</span>
+      ) : null}
       {observation?.detail ? (
         <span className="mt-1 block text-200 text-text-primary-70">{observation.detail}</span>
       ) : null}
@@ -216,7 +216,7 @@ const ControllerCard = ({
   );
 };
 
-const ClusterSummary = ({ result, nowMs }: { result: ControllerDiagnosticsResult; nowMs: number }) => {
+const ClusterSummary = ({ result }: { result: ControllerDiagnosticsResult }) => {
   const { ha, status } = result;
   const haReported = ha.status === "reported" ? ha : undefined;
   const haState =
@@ -229,7 +229,7 @@ const ClusterSummary = ({ result, nowMs }: { result: ControllerDiagnosticsResult
         : "Unavailable";
   return (
     <Panel>
-      <dl className="grid grid-cols-2 gap-8 tablet:grid-cols-3 desktop:grid-cols-6">
+      <dl className="grid grid-cols-2 gap-8 tablet:grid-cols-3 desktop:grid-cols-5">
         <Stat label="High availability" value={haState} />
         <Stat
           label="Cluster identity"
@@ -238,10 +238,6 @@ const ClusterSummary = ({ result, nowMs }: { result: ControllerDiagnosticsResult
         <Stat
           label="Identity inventory"
           value={haReported?.enabled ? (haReported.inventoryReady ? "Loaded" : "Not loaded") : NOT_REPORTED}
-        />
-        <Stat
-          label="HA report"
-          value={haReported?.observedAtMs === undefined ? NOT_REPORTED : formatAge(haReported.observedAtMs, nowMs)}
         />
         <Stat
           label="Database"
@@ -288,9 +284,9 @@ const ControllerDiagnostics = () => {
         </p>
       ) : null}
       {result ? (
-        <div className="space-y-1">
-          <ClusterSummary result={result} nowMs={nowMs} />
-          <div className="grid gap-1 tablet:grid-cols-2">
+        <div className="space-y-4">
+          <ClusterSummary result={result} />
+          <div className="grid gap-4 tablet:grid-cols-2">
             {result.controllers.map((controller, index) => (
               <ControllerCard
                 key={controller.id ?? `${controller.local ? "local" : "peer"}-${index}`}

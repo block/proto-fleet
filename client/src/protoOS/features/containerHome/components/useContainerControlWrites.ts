@@ -1,0 +1,348 @@
+import { useEffect, useRef, useState } from "react";
+import { dryCoolerWriteHold } from "../hooks/useFanReversalOutcome";
+import { hasControlSurface } from "./containerSettings";
+import { BREAKER_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/breakerMessages";
+import type { AdapterRequestOptions, ContainerSettings } from "@/protoOS/api/adapters/types";
+import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
+import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
+import { useTemperatureUnit } from "@/protoOS/store/hooks/useUI";
+import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
+import useMinerStore from "@/protoOS/store/useMinerStore";
+import { pushToast } from "@/shared/features/toaster";
+import { convertCtoF, convertFtoC } from "@/shared/utils/telemetryFormat";
+import { withDeadline } from "@/shared/utils/withDeadline";
+
+const message = (error: unknown) =>
+  error instanceof Error
+    ? error.message
+    : ((error as { error?: { message?: string } })?.error?.message ?? "The request did not complete.");
+export const isTemperature = (unit?: string) => unit === "C" || unit === "°C";
+export const MAIN_BREAKER = "main_circuit_breaker";
+// The dedicated breaker is tracked with the boolean controls but never written through them.
+const controlStates = (settings: ContainerSettings) => {
+  const states = settings.controls.map((item): [string, boolean | undefined] => [item.name, item.enabled]);
+  if (settings.mainCircuitBreaker) states.push([MAIN_BREAKER, settings.mainCircuitBreaker.closed]);
+  return states;
+};
+const isTimeout = (error: unknown) => error instanceof DOMException && error.name === "TimeoutError";
+export const setpointLabel = (name: string) => {
+  if (name === "coolant_pump_speed_hz") return "Pump speed";
+  if (name === "dry_cooler_manual_speed_percent") return "Fan speed";
+  if (name === "dry_cooler_auto_temp_c") return "Target inlet temperature";
+  return "Target temperature";
+};
+
+interface ContainerControlWritesOptions {
+  settings: ContainerSettings;
+  /** Each confirmed read of the controls, so the host's `settings` stay current across remounts. */
+  onRead?: (settings: ContainerSettings, requestedAtMs: number) => void;
+}
+
+/**
+ * The container plant controls' write queue. Changes save as they are made; each write is
+ * confirmed by re-reading the controller before the next one is sent, and a failed re-read makes
+ * the next change re-read first instead of writing blind. Form state seeds from `settings` once
+ * and then follows the controller's reads.
+ */
+export function useContainerControlWrites({ settings, onRead }: ContainerControlWritesOptions) {
+  const { adapter } = useMinerHosting();
+  const authRetry = useAuthRetry();
+  const unit = useTemperatureUnit();
+  const [controls, setControls] = useState<Record<string, boolean | undefined>>(() =>
+    Object.fromEntries(controlStates(settings)),
+  );
+  const saved = useRef<Record<string, boolean | number | undefined>>(
+    Object.fromEntries([...controlStates(settings), ...settings.setpoints.map((item) => [item.name, item.value])]),
+  );
+  const display = (value: number, settingUnit?: string) =>
+    isTemperature(settingUnit) && unit === "F" ? convertCtoF(value) : value;
+  /** The documented range is validation only; it is spelled out when a value falls outside it. */
+  const rangeMessage = (item: ContainerSettings["setpoints"][number]) => {
+    const suffix = isTemperature(item.unit) ? ` °${unit}` : item.unit ? ` ${item.unit}` : "";
+    const min = item.min === undefined ? undefined : display(item.min, item.unit);
+    const max = item.max === undefined ? undefined : display(item.max, item.unit);
+    if (min !== undefined && max !== undefined) return `Enter a value from ${min}–${max}${suffix}.`;
+    if (min !== undefined) return `Enter a value of at least ${min}${suffix}.`;
+    return `Enter a value of at most ${max}${suffix}.`;
+  };
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      settings.setpoints.map((item) => [
+        item.name,
+        item.value === undefined ? "" : String(display(item.value, item.unit)),
+      ]),
+    ),
+  );
+  const [pending, setPending] = useState(false);
+  const [controlPending, setControlPending] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string | undefined>>({});
+  const dirty = useRef(new Set<string>());
+  const queue = useRef<Promise<boolean>>(Promise.resolve(true));
+  const pendingWrites = useRef(new Map<string, { value: boolean | number; result: Promise<boolean> }>());
+  const pendingCount = useRef(0);
+  const pendingControlCount = useRef(0);
+  const requests = useRef(new Set<AbortController>());
+  const needsRefresh = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    const activeRequests = requests.current;
+    return () => {
+      mounted.current = false;
+      activeRequests.forEach((controller) => controller.abort());
+    };
+  }, []);
+  const automatic = controls.dry_cooler_auto ?? saved.current.dry_cooler_auto;
+  const coolerTarget =
+    automatic === true ? "dry_cooler_auto_temp_c" : automatic === false ? "dry_cooler_manual_speed_percent" : undefined;
+  const coolerSetpoints = settings.setpoints.filter((item) => item.name === coolerTarget);
+  const applyRead = (current: ContainerSettings, requestedAtMs: number) => {
+    onRead?.(current, requestedAtMs);
+    saved.current = Object.fromEntries([
+      ...controlStates(current),
+      ...current.setpoints.map((item) => [item.name, item.value]),
+    ]);
+    setControls(Object.fromEntries(controlStates(current)));
+    setValues((previous) => ({
+      ...previous,
+      ...Object.fromEntries(
+        current.setpoints
+          .filter((item) => !dirty.current.has(item.name))
+          .map((item) => [item.name, item.value === undefined ? "" : String(display(item.value, item.unit))]),
+      ),
+    }));
+    needsRefresh.current = false;
+  };
+  // The PLC owned the dry cooler during the run, so show what it reads now. A change still being
+  // saved re-reads on its own; without a usable read, the next change re-reads before writing.
+  const fanReversalSettled = (current: ContainerSettings | undefined, requestedAtMs: number) => {
+    if (!mounted.current) return;
+    if (current && hasControlSurface(current) && pendingCount.current === 0) applyRead(current, requestedAtMs);
+    else needsRefresh.current = true;
+  };
+  const matches = (name: string, value: boolean | number) => {
+    const observed = saved.current[name];
+    return typeof value === "number" && typeof observed === "number"
+      ? Math.fround(observed) === Math.fround(value)
+      : observed === value;
+  };
+
+  const save = (name: string, value: boolean | number, label: string, prerequisite?: Promise<boolean>) => {
+    const existing = pendingWrites.current.get(name);
+    if (existing?.value === value) return existing.result;
+    if (!needsRefresh.current && !existing && matches(name, value)) {
+      dirty.current.delete(name);
+      setErrors((previous) => ({ ...previous, [name]: undefined }));
+      return Promise.resolve(true);
+    }
+    // Checked where the write is sent, after the no-op cases, so an unchanged value still closes
+    // under the hold and a confirmation opened before the hold cannot still send.
+    const held = dryCoolerWriteHold(name);
+    if (held) {
+      setErrors((previous) => ({ ...previous, [name]: held }));
+      return Promise.resolve(false);
+    }
+    const generation = useMinerStore.getState().connectionGeneration;
+    const isCurrent = () => mounted.current && useMinerStore.getState().connectionGeneration === generation;
+    pendingCount.current++;
+    setPending(true);
+    if (typeof value === "boolean") {
+      pendingControlCount.current++;
+      setControlPending(true);
+    }
+    setErrors((previous) => ({ ...previous, [name]: undefined }));
+
+    const request = async <T>(run: (params: AdapterRequestOptions) => Promise<T>, timeoutMs = 15_000) => {
+      const controller = new AbortController();
+      requests.current.add(controller);
+      let result: T | undefined;
+      let failure: unknown;
+      const canRequest = () => isCurrent() && !controller.signal.aborted;
+      try {
+        await withDeadline(
+          () =>
+            authRetry({
+              signal: controller.signal,
+              shouldRetry: canRequest,
+              request: (params) => (canRequest() ? run(params) : Promise.resolve(undefined)),
+              onSuccess: (value) => {
+                if (canRequest()) result = value;
+              },
+              onError: (error) => {
+                if (canRequest()) failure = error;
+              },
+            }),
+          controller,
+          timeoutMs,
+        );
+        if (failure) throw failure;
+        return result;
+      } finally {
+        requests.current.delete(controller);
+      }
+    };
+    const refreshSettings = async () => {
+      try {
+        const requestedAtMs = Date.now();
+        const current = await request((params) => adapter!.getContainerSettings!(params));
+        if (!isCurrent()) return;
+        if (!current || !hasControlSurface(current)) throw new Error("Controls are unavailable on this container.");
+        applyRead(current, requestedAtMs);
+      } catch (error) {
+        if (isCurrent()) {
+          needsRefresh.current = true;
+          setControls((previous) => Object.fromEntries(Object.keys(previous).map((key) => [key, undefined])));
+        }
+        throw Object.assign(new Error(`Could not refresh settings: ${message(error)}`), { cause: error });
+      }
+    };
+
+    const result = queue.current
+      .then(async () => {
+        try {
+          if (!isCurrent()) return false;
+          if (prerequisite && !(await prerequisite)) throw new Error("Save the current setting before changing mode.");
+          if (!isCurrent()) return false;
+          if (needsRefresh.current) await refreshSettings();
+          if (!isCurrent()) return false;
+          if (!matches(name, value)) {
+            let writeError: unknown;
+            try {
+              await request(
+                (params) =>
+                  typeof value !== "boolean"
+                    ? adapter!.setContainerSetpoint!(name, value, params)
+                    : name === MAIN_BREAKER
+                      ? adapter!.setMainCircuitBreakerState!(value, params)
+                      : adapter!.setContainerControl!(name, value, params),
+                30_000,
+              );
+            } catch (error) {
+              writeError =
+                name === MAIN_BREAKER && isTimeout(error)
+                  ? Object.assign(new Error(BREAKER_OUTCOME_UNKNOWN), { cause: error })
+                  : error;
+            }
+            if (!isCurrent()) return false;
+            // Read separately so a failed read can never replay the write. A failed read leaves
+            // needsRefresh set, so the next change re-reads first instead of writing blind, and
+            // the write's own outcome stays visible instead of being reported as a failed save.
+            let rereadError: unknown;
+            try {
+              await refreshSettings();
+            } catch (error) {
+              rereadError = error;
+            }
+            if (!isCurrent()) return false;
+            if (writeError) {
+              // A timed-out write may still have applied after this read.
+              needsRefresh.current = true;
+              if (!rereadError) throw writeError;
+              throw Object.assign(new Error(`${message(writeError)} The current state could not be re-read.`), {
+                cause: writeError,
+              });
+            }
+            if (rereadError) {
+              const detail = "The controller accepted the change, but the current state could not be re-read.";
+              setErrors((previous) => ({ ...previous, [name]: `${detail} Check it before changing it again.` }));
+              pushToast({ message: `${label}: ${detail}`, status: "error" });
+              return true;
+            }
+            if (!matches(name, value)) throw new Error("The device did not confirm the requested value.");
+          }
+          if (typeof value === "number") {
+            dirty.current.delete(name);
+            const setting = settings.setpoints.find((item) => item.name === name);
+            const observed = saved.current[name] as number;
+            setValues((previous) => ({ ...previous, [name]: String(display(observed, setting?.unit)) }));
+          }
+          let refreshFailed = false;
+          try {
+            const accept = beginStoreWrite("telemetry:current:hashboard,miner");
+            const telemetry = await request((params) => adapter!.getCurrentTelemetry(["miner", "hashboard"], params));
+            if (isCurrent() && telemetry && accept())
+              useMinerStore.getState().telemetry.mergeTelemetry(telemetry, accept.requestId);
+          } catch {
+            refreshFailed = true;
+          }
+          if (!isCurrent()) return false;
+          const success =
+            typeof value !== "boolean"
+              ? `${label} saved.`
+              : name === "dry_cooler_auto"
+                ? `Mode set to ${value ? "Auto" : "Manual"}.`
+                : name === MAIN_BREAKER
+                  ? `${label} ${value ? "closed" : "opened"}.`
+                  : `${label} turned ${value ? "on" : "off"}.`;
+          pushToast({
+            message: refreshFailed ? `${success} Live readings could not be refreshed.` : success,
+            status: refreshFailed ? "error" : "success",
+          });
+          return true;
+        } catch (error) {
+          if (isCurrent()) {
+            const detail = message(error);
+            setErrors((previous) => ({ ...previous, [name]: detail }));
+            pushToast({ message: `Could not save ${label.toLowerCase()}: ${detail}`, status: "error" });
+          }
+          return false;
+        }
+      })
+      .finally(() => {
+        if (pendingWrites.current.get(name)?.result === result) pendingWrites.current.delete(name);
+        pendingCount.current--;
+        if (typeof value === "boolean") pendingControlCount.current--;
+        // The counts are refs, so a write that outlived its connection must still release the form.
+        if (mounted.current) {
+          setPending(pendingCount.current > 0);
+          setControlPending(pendingControlCount.current > 0);
+        }
+      });
+    queue.current = result;
+    pendingWrites.current.set(name, { value, result });
+    return result;
+  };
+
+  const saveSetpoint = (
+    item: ContainerSettings["setpoints"][number],
+    text: string,
+    label = setpointLabel(item.name),
+  ) => {
+    const value = isTemperature(item.unit) && unit === "F" ? convertFtoC(Number(text)) : Number(text);
+    const invalid = !text.trim() || !Number.isFinite(Math.fround(value));
+    const outOfRange = (item.min !== undefined && value < item.min) || (item.max !== undefined && value > item.max);
+    if (invalid || outOfRange) {
+      setErrors((previous) => ({ ...previous, [item.name]: invalid ? "Enter a valid number." : rangeMessage(item) }));
+      return Promise.resolve(false);
+    }
+    return save(item.name, value, label);
+  };
+  const saveControl = (name: string, value: boolean, label: string) => {
+    const prerequisite =
+      name === "dry_cooler_auto"
+        ? Promise.all(
+            coolerSetpoints
+              .filter((item) => dirty.current.has(item.name))
+              .map((item) => saveSetpoint(item, values[item.name])),
+          ).then((results) => results.every(Boolean))
+        : undefined;
+    void save(name, value, label, prerequisite);
+  };
+  return {
+    controls,
+    values,
+    setValues,
+    errors,
+    setErrors,
+    pending,
+    controlPending,
+    dirty,
+    automatic,
+    coolerTarget,
+    coolerSetpoints,
+    save,
+    saveSetpoint,
+    saveControl,
+    fanReversalSettled,
+  };
+}

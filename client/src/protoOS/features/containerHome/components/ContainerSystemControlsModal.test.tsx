@@ -59,6 +59,51 @@ test("does not refresh the old adapter when the connection changes after write s
   await act(async () => {});
   expect(mocks.adapter.getCurrentTelemetry).not.toHaveBeenCalled();
   expect(dismiss).not.toHaveBeenCalled();
+  // The write outlived its connection, but the form must not stay locked behind it.
+  await waitFor(() => expect(input).toBeEnabled());
+});
+
+test("keeps a setpoint write's outcome when the state cannot be re-read", async () => {
+  mocks.adapter.getContainerSettings
+    .mockResolvedValueOnce({
+      supported: true,
+      controls: [],
+      setpoints: [{ name: "coolant_pump_speed_hz", value: 50, unit: "Hz" }],
+    })
+    .mockRejectedValueOnce(new Error("Failed to fetch"));
+  mocks.adapter.setContainerSetpoint.mockResolvedValue(undefined);
+  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  const input = await screen.findByLabelText("Pump speed (Hz)");
+  fireEvent.change(input, { target: { value: "45" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+
+  const notice = await screen.findByText(/accepted the change, but the current state could not be re-read/);
+  expect(notice).not.toHaveTextContent("Could not save");
+  expect(screen.queryByText(/Could not save/)).not.toBeInTheDocument();
+  expect(mocks.adapter.setContainerSetpoint).toHaveBeenCalledOnce();
+});
+
+test("names the documented range only when a value falls outside it", async () => {
+  mocks.adapter.getContainerSettings.mockResolvedValue({
+    supported: true,
+    controls: [],
+    setpoints: [{ name: "coolant_pump_speed_hz", value: 50, unit: "Hz", min: 20, max: 60 }],
+  });
+  render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
+  const input = await screen.findByLabelText("Pump speed (Hz)");
+  expect(screen.queryByText(/20–60/)).not.toBeInTheDocument();
+
+  fireEvent.change(input, { target: { value: "65" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(await screen.findByText("Enter a value from 20–60 Hz.")).toBeInTheDocument();
+  expect(mocks.adapter.setContainerSetpoint).not.toHaveBeenCalled();
+
+  fireEvent.change(input, { target: { value: "55" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() =>
+    expect(mocks.adapter.setContainerSetpoint).toHaveBeenCalledWith("coolant_pump_speed_hz", 55, expect.anything()),
+  );
+  expect(screen.queryByText(/20–60/)).not.toBeInTheDocument();
 });
 
 const breakerOnly = (closed?: boolean) => ({

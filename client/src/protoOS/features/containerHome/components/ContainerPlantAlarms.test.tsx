@@ -153,6 +153,14 @@ describe("evidence", () => {
     expect(button("Mute buzzer")).toBeEnabled();
   });
 
+  test("spends the mute action once the buzzer is silent, since mute is a pulse with no unmute", async () => {
+    await observe(active({ buzzerActive: false }));
+    renderAlarms();
+    expect(screen.queryByRole("button", { name: "Mute buzzer" })).not.toBeInTheDocument();
+    expect(button("Buzzer off")).toBeDisabled();
+    expect(button("Reset alarms")).toBeEnabled();
+  });
+
   test("says when an active alarm is not listed", async () => {
     await observe({ alarmActive: true, buzzerActive: false });
     renderAlarms();
@@ -161,16 +169,12 @@ describe("evidence", () => {
 });
 
 describe("capability", () => {
-  test("reads reset as unsupported on real CT1 hardware while mute stays available", async () => {
+  test("offers no Reset button on real CT1 hardware, which cannot reset alarms, while mute stays available", async () => {
     await observe(active());
     renderAlarms({ alarmReset: false });
     expect(button("Mute buzzer")).toBeEnabled();
-    expect(button("Reset alarms")).toBeDisabled();
-    expect(
-      screen.getByText(
-        "This controller does not support resetting alarms. Alarms clear on their own once their cause clears.",
-      ),
-    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reset alarms" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/does not support resetting alarms/)).not.toBeInTheDocument();
   });
 
   test("disables mute when the controller does not advertise it", async () => {

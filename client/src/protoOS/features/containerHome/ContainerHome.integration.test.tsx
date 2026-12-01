@@ -617,7 +617,13 @@ describe("container Home integration", () => {
     fireEvent.change(input, { target: { value: "45" } });
     fireEvent.keyDown(input, { key: "Enter" });
     fireEvent.blur(input);
-    expect(await screen.findByText("Could not refresh settings: Connection interrupted")).toBeInTheDocument();
+    // The write went through; only the re-read failed, so it is not reported as a failed save.
+    expect(
+      await screen.findByText(
+        "The controller accepted the change, but the current state could not be re-read. Check it before changing it again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Could not save/)).not.toBeInTheDocument();
     await waitFor(() => expect(input).toBeEnabled());
     expect(mocks.pushToast).not.toHaveBeenCalledWith(expect.objectContaining({ status: "success" }));
     fireEvent.keyDown(input, { key: "Enter" });
@@ -661,7 +667,13 @@ describe("container Home integration", () => {
     mocks.adapter.getContainerSettings.mockRejectedValueOnce(new Error("Connection interrupted"));
     fireEvent.change(input, { target: { value: "65" } });
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(await screen.findByText("Could not refresh settings: Connection interrupted")).toBeInTheDocument();
+    // The write went through; only the re-read failed, so it is not reported as a failed save.
+    expect(
+      await screen.findByText(
+        "The controller accepted the change, but the current state could not be re-read. Check it before changing it again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Could not save/)).not.toBeInTheDocument();
     expect(input).toHaveValue("65");
     await waitFor(() => expect(input).toBeEnabled());
     fireEvent.keyDown(input, { key: "Enter" });

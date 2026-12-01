@@ -28,7 +28,7 @@ const useFanReversalStore = create<{
   outcome?: FanReversalOutcome;
   readback?: FanReversalReadback;
   /** The controller read taken after the last run settled; `settings` is unset when it failed. */
-  postRun?: { settings?: ContainerSettings };
+  postRun?: { settings?: ContainerSettings; requestedAtMs?: number };
 }>(() => ({}));
 
 export const setFanReversalOutcome = (generation: number, outcome: FanReversalOutcome | undefined) =>
@@ -40,9 +40,13 @@ export const setFanReversalOutcome = (generation: number, outcome: FanReversalOu
   }));
 
 /** Records a run's outcome with the controller read taken after it. */
-export const settleFanReversal = (generation: number, outcome: FanReversalOutcome, settings?: ContainerSettings) => {
+export const settleFanReversal = (
+  generation: number,
+  outcome: FanReversalOutcome,
+  postRun: { settings?: ContainerSettings; requestedAtMs?: number } = {},
+) => {
   setFanReversalOutcome(generation, outcome);
-  useFanReversalStore.setState({ postRun: { settings } });
+  useFanReversalStore.setState({ postRun });
 };
 
 /** Hides the outcome's message. An uncertain run keeps holding another run until a newer reading. */

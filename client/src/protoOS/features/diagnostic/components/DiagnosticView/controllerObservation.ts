@@ -29,26 +29,9 @@ export const formatAge = (atMs: number, nowMs: number) => {
   return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
 };
 
-const stateLabels: Record<ObservationState, string> = {
-  fresh: "Fresh",
+/** Shown beside a value whose observation is not fresh. Fresh values carry no qualifier. */
+export const STALE_LABELS: Record<Exclude<ObservationState, "fresh">, string> = {
   stale: "Stale",
   unknown: "Freshness unknown",
   missing: "Not observed",
-};
-
-export const observationSummary = (
-  observation: ControllerObservation | undefined,
-  state: ObservationState,
-  nowMs: number,
-) => {
-  const parts = [stateLabels[state]];
-  const observedAtMs = observation?.observedAtMs;
-  if (observedAtMs !== undefined && observedAtMs <= nowMs + CLOCK_SKEW_MS) {
-    parts.push(`observed ${formatAge(observedAtMs, nowMs)}`);
-  }
-  const lastSuccessfulAtMs = observation?.lastSuccessfulAtMs;
-  if (state !== "fresh" && lastSuccessfulAtMs !== undefined && lastSuccessfulAtMs !== observedAtMs) {
-    parts.push(`last success ${formatAge(lastSuccessfulAtMs, nowMs)}`);
-  }
-  return parts.join(" · ");
 };

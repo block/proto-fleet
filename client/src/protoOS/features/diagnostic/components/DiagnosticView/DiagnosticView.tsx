@@ -10,6 +10,7 @@ import HashboardStatusCard from "../HashboardStatusCard";
 import PsuStatusCard from "../PsuStatusCard";
 import ContainerDiagnosticView from "./ContainerDiagnosticView";
 import { TOTAL_FAN_SLOTS, TOTAL_PSU_SLOTS, useCoolingStatus, useHashboardStatus, useTelemetry } from "@/protoOS/api";
+import DefaultContentLayout from "@/protoOS/components/ContentLayout/DefaultContentLayout";
 import {
   useBayCount,
   useControlBoard,
@@ -236,7 +237,15 @@ function ModuleDiagnosticView({ className }: DiagnosticViewProps) {
 
 function DiagnosticView(props: DiagnosticViewProps) {
   const deviceType = useDeviceType();
-  return deviceType === "container" ? <ContainerDiagnosticView {...props} /> : <ModuleDiagnosticView {...props} />;
+  // The route is full width for the container page, which pads itself like Home and Pools.
+  // The module page keeps the default centred column.
+  return deviceType === "container" ? (
+    <ContainerDiagnosticView {...props} />
+  ) : (
+    <DefaultContentLayout>
+      <ModuleDiagnosticView {...props} />
+    </DefaultContentLayout>
+  );
 }
 
 export default DiagnosticView;

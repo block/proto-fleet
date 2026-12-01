@@ -77,7 +77,7 @@ test("names the duration and the affected fans before sending one dedicated comm
   let finish!: (status: DryCoolerFanReversalStatus) => void;
   mocks.adapter.runDryCoolerFanReversal.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
   render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
-  expect(await screen.findByTestId("fan-reversal-state")).toHaveTextContent("Stopped");
+  expect(await screen.findByRole("button", { name: "Run fan reversal" })).toBeEnabled();
 
   const dialog = await openConfirmation();
   expect(dialog).toHaveTextContent("Affects all 3 dry cooler fans: they run in reverse for 7 minutes");
@@ -87,7 +87,8 @@ test("names the duration and the affected fans before sending one dedicated comm
 
   const confirm = await openConfirmation();
   fireEvent.click(within(confirm).getByRole("button", { name: "Run fan reversal" }));
-  expect(await within(section()).findByRole("status")).toHaveTextContent("Fan reversal sent for 7 min");
+  // The button carries the run while it is away from standby.
+  expect(await within(section()).findByRole("button", { name: "Running · 7 min" })).toBeDisabled();
   // The PLC owns the cooler while the procedure runs.
   expect(screen.getByLabelText("Dry cooler power")).toBeDisabled();
   expect(screen.getByText("Dry cooler settings are locked while the fan reversal runs.")).toBeInTheDocument();
@@ -136,8 +137,7 @@ test("holds another run after an unknown outcome until a newer reading, and neve
   fireEvent.click(within(dialog).getByRole("button", { name: "Run fan reversal" }));
 
   expect(await within(section()).findByRole("alert")).toHaveTextContent(FAN_REVERSAL_OUTCOME_UNKNOWN);
-  expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeDisabled();
-  expect(screen.getByText("Waiting for a new controller reading before another run.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Waiting for a new reading" })).toBeDisabled();
   // The PLC may still be running the procedure, so the cooler stays locked on the same evidence.
   expect(screen.getByLabelText("Dry cooler power")).toBeDisabled();
 
@@ -179,12 +179,10 @@ test("keeps reading until the controller reports a settled state", async () => {
   mocks.adapter.getContainerSettings.mockResolvedValueOnce(settings({ state: "unknown" })).mockResolvedValue(standby);
   vi.useFakeTimers({ shouldAdvanceTime: true });
   render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
-  expect(await screen.findByTestId("fan-reversal-state")).toHaveTextContent("Unknown");
-  expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeDisabled();
+  expect(await screen.findByRole("button", { name: "Checking controller state" })).toBeDisabled();
 
   await act(() => vi.advanceTimersByTimeAsync(3_000));
-  await waitFor(() => expect(screen.getByTestId("fan-reversal-state")).toHaveTextContent("Stopped"));
-  expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeEnabled();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeEnabled());
 });
 
 test("keeps holding another run after the unknown outcome is dismissed", async () => {
@@ -199,8 +197,7 @@ test("keeps holding another run after the unknown outcome is dismissed", async (
 
   fireEvent.click(within(section()).getByRole("button", { name: "Dismiss" }));
   expect(within(section()).queryByRole("alert")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeDisabled();
-  expect(screen.getByText("Waiting for a new controller reading before another run.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Waiting for a new reading" })).toBeDisabled();
 
   await act(() => vi.advanceTimersByTimeAsync(3_000));
   await waitFor(() => expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeEnabled());
@@ -214,7 +211,7 @@ test("does not release the hold on a reading requested before the run settled", 
   const dialog = await openConfirmation();
   vi.useFakeTimers({ shouldAdvanceTime: true });
   fireEvent.click(within(dialog).getByRole("button", { name: "Run fan reversal" }));
-  await within(section()).findByRole("status");
+  await within(section()).findByRole("button", { name: "Running · 7 min" });
 
   // A poll goes out while the run is open and is answered only after the run settles.
   let answerPoll!: (value: ContainerSettings) => void;
@@ -224,8 +221,7 @@ test("does not release the hold on a reading requested before the run settled", 
   await within(section()).findByRole("alert");
   await act(async () => answerPoll(standby));
 
-  expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeDisabled();
-  expect(screen.getByText("Waiting for a new controller reading before another run.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Waiting for a new reading" })).toBeDisabled();
   await act(() => vi.advanceTimersByTimeAsync(3_000));
   await waitFor(() => expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeEnabled());
 });
@@ -233,7 +229,7 @@ test("does not release the hold on a reading requested before the run settled", 
 test("holds a run while a System controls change is being saved", async () => {
   mocks.adapter.setContainerControl.mockImplementation(() => new Promise(() => {}));
   render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
-  await screen.findByTestId("fan-reversal-state");
+  await screen.findByRole("button", { name: "Run fan reversal" });
   fireEvent.click(screen.getByLabelText("Dry cooler power"));
   fireEvent.click(
     within(await screen.findByRole("dialog", { name: /^Turn off/ })).getByRole("button", { name: "Turn off" }),
@@ -261,17 +257,15 @@ test("warns when the dry cooler mode reads differently after the run", async () 
 test("keeps the procedure read-only while the controller reports it running", async () => {
   mocks.adapter.getContainerSettings.mockResolvedValue(settings({ state: "inProgress", durationMinutes: 4 }));
   render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
-  expect(await screen.findByTestId("fan-reversal-state")).toHaveTextContent("Running · 4 min");
-  expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeDisabled();
-  expect(screen.getByText("The controller reports a fan reversal running.")).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Running · 4 min" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Run fan reversal" })).not.toBeInTheDocument();
   expect(screen.getByLabelText("Dry cooler power")).toBeDisabled();
 });
 
 test("shows the readback but no command when the miner is hosted in Fleet", async () => {
   mocks.isFleetHosted = true;
   render(<ContainerSystemControlsModal onDismiss={vi.fn()} />);
-  expect(await screen.findByTestId("fan-reversal-state")).toHaveTextContent("Stopped");
-  expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeDisabled();
+  expect(await screen.findByRole("button", { name: "Run fan reversal" })).toBeDisabled();
   expect(screen.getByText(/needs a direct connection to the controller/)).toBeInTheDocument();
 });
 
