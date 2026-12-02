@@ -6,17 +6,17 @@ import type { GetUpdateStatusResponse } from "@/protoFleet/api/generated/instanc
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { isAuthOrPermissionError, isPermissionDeniedError } from "@/protoFleet/api/requestErrors";
 import { getSettingsLandingPath } from "@/protoFleet/config/navItems";
-import AvailableUpdateAnimation from "@/protoFleet/features/settings/components/AvailableUpdateAnimation";
-import ManualInstallModal from "@/protoFleet/features/settings/components/ManualInstallModal";
 import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
 import SettingsPageHeader from "@/protoFleet/features/settings/components/SettingsPageHeader";
-import UpgradeOperationModal from "@/protoFleet/features/settings/components/UpgradeOperationModal";
-import { getUpgradeProgressCopy } from "@/protoFleet/features/settings/components/upgradeProgressCopy";
 import {
   getUpgradeOperationOutcomeKey,
   isUpgradeActive,
   useUpgradeOperation,
 } from "@/protoFleet/features/updates/api/useUpgradeOperation";
+import AvailableUpdateAnimation from "@/protoFleet/features/updates/components/AvailableUpdateAnimation";
+import ManualInstallModal from "@/protoFleet/features/updates/components/ManualInstallModal";
+import UpgradeOperationModal from "@/protoFleet/features/updates/components/UpgradeOperationModal";
+import { getUpgradeProgressCopy } from "@/protoFleet/features/updates/components/upgradeProgressCopy";
 import {
   useAuthErrors,
   useFleetStore,
