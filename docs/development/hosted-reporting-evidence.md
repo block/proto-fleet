@@ -636,6 +636,8 @@ day of the reporting time zone in the period:
   the day.
 - If an hour of the day has no row or no reading, the quality is `missing`.
 - If a reading decreases in the day, the quality is `reset`.
+- If the first reading of the next day is lower than the last reading of the
+  day, the quality of the day is `reset`.
 - A day with no rows in the hold gets no interval.
 
 An imported meter interval has precedence. If an imported interval for the

@@ -96,6 +96,30 @@ func TestFleetMeterIntervals(t *testing.T) {
 		require.Len(t, derive(config, boards, nil, hours(day, 1000, 48)), 2)
 	})
 
+	t.Run("a counter that goes down between two days makes the earlier day reset", func(t *testing.T) {
+		held := append(hours(day, 1000, 24), hours(day.Add(24*time.Hour), 5, 24)...)
+		out := derive(config, coverage, nil, held)
+		require.Len(t, out, 2)
+		require.Equal(t, "reset", out[0].Quality)
+		require.Empty(t, out[0].KWh)
+		require.Equal(t, "measured", out[1].Quality)
+		require.Equal(t, "239.000", out[1].KWh)
+	})
+
+	t.Run("a clock change that skips midnight does not stop the days", func(t *testing.T) {
+		// In America/Santiago, 2026-09-06 starts at 01:00: the clock goes from 23:59:59 to 01:00.
+		santiago := Configuration{Timezone: "America/Santiago", Sources: config.Sources}
+		start := time.Date(2026, 9, 5, 4, 0, 0, 0, time.UTC) // Midnight on 2026-09-05.
+		early := []CoverageSegment{{ID: "c1", SiteID: 3, ContainerID: container, OrderID: "o1", Start: start}}
+		out, err := FleetMeterIntervals(santiago, start, start.Add(47*time.Hour), early, nil, hours(start, 1000, 47))
+		require.NoError(t, err)
+		require.Len(t, out, 2)
+		require.Equal(t, start.Add(24*time.Hour), out[0].End)
+		require.Equal(t, "240.000", out[0].KWh)
+		require.Equal(t, start.Add(47*time.Hour), out[1].End)
+		require.Equal(t, "229.000", out[1].KWh)
+	})
+
 	t.Run("days follow the reporting timezone", func(t *testing.T) {
 		chicago := Configuration{Timezone: "America/Chicago", Sources: config.Sources}
 		start := time.Date(2026, 11, 1, 5, 0, 0, 0, time.UTC) // Midnight on the day that daylight saving time ends.

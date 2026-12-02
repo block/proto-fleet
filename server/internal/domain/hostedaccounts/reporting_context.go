@@ -20,6 +20,9 @@ type reportingContext struct {
 	Revision int64
 	Inputs   reporting.Inputs
 	metadata []reportingFactMetadata
+	// fleetMeters are the meter intervals that Fleet derived from the facility
+	// meter hold. They are in Inputs.Meters but are not stored facts.
+	fleetMeters []reporting.MeterInterval
 }
 
 func latestReportInput(ctx context.Context, q sqlc.Querier, a reportingAccess, revision int64, period reporting.Period) (reportingContext, error) {
@@ -118,8 +121,13 @@ func loadReportingContext(ctx context.Context, q sqlc.Querier, org, account int6
 	if err != nil {
 		return out, err
 	}
+	stored := len(out.Inputs.Meters)
 	out.Inputs.Meters, err = withFleetMeterIntervals(ctx, q, org, out.Inputs, start, p.End, p.AsOf)
-	return out, err
+	if err != nil {
+		return out, err
+	}
+	out.fleetMeters = out.Inputs.Meters[stored:]
+	return out, nil
 }
 
 // withFleetMeterIntervals adds the meter intervals that Fleet derives from the
@@ -181,6 +189,22 @@ func writeReportingContextSource(ctx context.Context, w io.Writer, q sqlc.Querie
 		for last < len(in.metadata) && in.metadata[last].kind == kind {
 			last++
 		}
-		return streamReportingContextFacts(ctx, q, org, account, in.metadata[first:last], func(f reporting.Fact) error { return yield(f.Payload) })
+		if err := streamReportingContextFacts(ctx, q, org, account, in.metadata[first:last], func(f reporting.Fact) error { return yield(f.Payload) }); err != nil {
+			return err
+		}
+		if kind != reporting.FactMeter {
+			return nil
+		}
+		// The frozen inputs must give the same calculation without the hold.
+		for _, m := range in.fleetMeters {
+			payload, err := json.Marshal(m)
+			if err != nil {
+				return fmt.Errorf("encode fleet meter interval: %w", err)
+			}
+			if err := yield(payload); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }

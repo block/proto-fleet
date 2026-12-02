@@ -77,3 +77,31 @@ func TestAccountAnalysisEnergyUsesTheFacilityMeterHoldOfADeclaredContainer(t *te
 	require.Equal(t, "489", total)
 	require.Equal(t, 2, details)
 }
+
+func TestPublishedSourceInputsHoldTheFleetMeterIntervals(t *testing.T) {
+	f, account, owner, in, p := reportContextFixture(t)
+	c := in.Coverage[0]
+	_, err := f.db.ExecContext(t.Context(), `INSERT INTO container_meter_reporting_hour(organization_id,device_id,device_identifier,bucket,captured_at,
+		sample_count,reading_count,first_reading_kwh,first_reading_at,last_reading_kwh,last_reading_at,min_reading_kwh,max_reading_kwh,decrease_count)
+		SELECT $1,d.id,d.device_identifier,$3::timestamptz+n*INTERVAL '1 hour',$3::timestamptz+(n+1)*INTERVAL '1 hour',2,2,
+		 1000+n*10,$3::timestamptz+n*INTERVAL '1 hour',1009+n*10,$3::timestamptz+n*INTERVAL '1 hour'+INTERVAL '59 minutes',1000+n*10,1009+n*10,0
+		FROM device d CROSS JOIN generate_series(0,24) n WHERE d.id=$2`, f.org, c.ContainerID, p.Start)
+	require.NoError(t, err)
+	source := fmt.Sprintf("%s%d", reporting.FleetMeterSourcePrefix, c.ContainerID)
+	in.Configuration.Sources = append(in.Configuration.Sources, reporting.Source{ID: source, Metric: "meter", SourceRef: "commissioning record"})
+	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "declared facility meter", in)
+	require.NoError(t, err)
+	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner})
+	require.NoError(t, err)
+	issued, err := f.svc.PublishReport(t.Context(), f.host, f.org, account.AccountID, draft.ReportID, draft.Revision, "reviewed source")
+	require.NoError(t, err)
+
+	// The frozen inputs give the same calculation without the hold.
+	meters := decodedContextSource(t, f, account, issued).Meters
+	// The hold has one hour of the second day, so that day is missing.
+	require.Len(t, meters, 2)
+	require.Equal(t, "missing", meters[1].Quality)
+	require.Equal(t, source, meters[0].SourceID)
+	require.Equal(t, "240.000", meters[0].KWh)
+	require.Equal(t, p.Start, meters[0].Start.UTC())
+}
