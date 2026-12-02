@@ -666,6 +666,35 @@ Preparation waits for a closer run that is in progress, so the report and its
 publication read the same rows. Only a report whose inputs declare a meter
 waits.
 
+### Estimated equipment energy
+
+The energy usage analysis also shows an estimate for each covered asset, for
+example each hashboard. The equipment reports power, not an energy counter.
+For each whole hour that the coverage of an asset has in the selected range,
+Fleet takes the mean sampled power from `hosted_account_reporting_hour` and
+counts it for one hour.
+
+- An hour with no power sample adds nothing. The table shows the hours with
+  power data and the hours in the range, so a low figure is visible.
+- An hour where a part of the asset did not report power is counted, and the
+  table shows the number of these partial hours.
+- The mean of the available samples counts for the full hour. Thus an hour
+  with few samples can be too high or too low. For example, a miner that
+  draws 6 kW for ten minutes and reports power only while it runs gets
+  6 kWh for that hour, although it used 1 kWh. A missing part of an asset
+  makes the hour too low.
+- Coverage records that touch for the same allocation and placement count as
+  one period, so an hour that two records share is counted one time.
+- Module power is measured at the power supply input, so a module estimate
+  includes conversion losses. Miner and hashboard power is the value that
+  the equipment reports.
+- An asset has one line for each site and container that held it in the range.
+- The estimate exists only for assets that have commercial coverage.
+- The analysis shows the sum of the lines beside the metered energy. It does
+  not show an overhead ratio. The container meter includes cooling and other
+  equipment, and all power supply losses, so the two figures are different.
+- Official reports do not use the estimate.
+
 ### How hours close
 
 The job `container_meter_reporting_hour_job` runs each 15 minutes. It closes

@@ -3,6 +3,7 @@ package hostedaccounts_test
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
@@ -42,6 +43,10 @@ func TestAccountAnalysisEnergyUsesTheFacilityMeterHoldOfADeclaredContainer(t *te
 		FROM device d CROSS JOIN generate_series(0,47) n WHERE d.id=$2`, f.org, container, start)
 	require.NoError(t, err)
 
+	// The module has power samples in each hour of the first day: a mean of 1 kW.
+	reportingHourSnapshot(t, f, interval)
+	reportingPowerHours(t, f, interval, start, 24, `0,0,0,2,2,2000,n>=6`)
+
 	inputs := reportingInputs(t, f, a.AccountID, f.host)
 	inputs.Configuration.Prerequisites = []reporting.Prerequisite{{Key: "G3", Ready: true, Owner: "Meter owner", SourceRef: "signed meter validation"}}
 	inputs.Orders = []reporting.Order{{ID: "order", Name: "Order", Start: start, SourceRef: "order"}}
@@ -55,6 +60,10 @@ func TestAccountAnalysisEnergyUsesTheFacilityMeterHoldOfADeclaredContainer(t *te
 		request.RequestId = uuid.NewString()
 		generated, err := f.svc.GenerateAnalysis(ctx, f.user, f.org, request)
 		require.NoError(t, err)
+		// The estimate does not depend on a meter source.
+		require.Equal(t, []string{"Estimated equipment energy", "24.000", "kWh", "Estimate from sampled power; 24 of 48 asset hours have data, 6 of them partial"}, generated.Tables[0].Rows[1].Cells)
+		require.Len(t, generated.Tables[2].Rows, 1)
+		require.Equal(t, []string{"Module", strconv.FormatInt(module, 10), strconv.FormatInt(site, 10), strconv.FormatInt(container, 10), "24.000", "24", "6", "48"}, generated.Tables[2].Rows[0].Cells)
 		return generated.Tables[0].Rows[0].Cells[1], len(generated.Tables[1].Rows)
 	}
 
@@ -105,6 +114,44 @@ func TestPublishedSourceInputsHoldTheFleetMeterIntervals(t *testing.T) {
 	require.Equal(t, source, meters[0].SourceID)
 	require.Equal(t, "240.000", meters[0].KWh)
 	require.Equal(t, p.Start, meters[0].Start.UTC())
+}
+
+func TestAccountAnalysisEnergyDoesNotCallAMinerHourPartialWhenOnlyHashrateIsMissing(t *testing.T) {
+	f, account, _, in, p := reportContextFixture(t)
+	c := in.Coverage[0]
+	_, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "miner coverage", in)
+	require.NoError(t, err)
+	// Three hours have power in each report but no hashrate, so the paired flag
+	// power_complete is false. One hour has a report with no power value.
+	reportingHourSnapshot(t, f, c.AllocationIntervalID)
+	reportingPowerHours(t, f, c.AllocationIntervalID, p.Start, 4, `2,0,0,2,CASE WHEN n=3 THEN 1 ELSE 2 END,CASE WHEN n=3 THEN 3000 ELSE 6000 END,false`)
+
+	request := analysisRequest(account.AccountID, "energy_usage")
+	request.Start, request.End = timestamppb.New(p.Start), timestamppb.New(p.Start.Add(24*time.Hour))
+	generated, err := f.svc.GenerateAnalysis(analysisContext(t, f, f.user, account.AccountID), f.user, f.org, request)
+	require.NoError(t, err)
+	require.Len(t, generated.Tables[2].Rows, 1)
+	require.Equal(t, []string{"Miner", strconv.FormatInt(c.AssetID, 10), strconv.FormatInt(c.SiteID, 10), strconv.FormatInt(c.ContainerID, 10), "12.000", "4", "1", "24"}, generated.Tables[2].Rows[0].Cells)
+}
+
+func TestAccountAnalysisEnergyCountsAnHourOnceAcrossAdjacentCoverageRecords(t *testing.T) {
+	f, account, _, in, p := reportContextFixture(t)
+	first, second := in.Coverage[0], in.Coverage[0]
+	first.End = p.Start.Add(90 * time.Minute)
+	second.ID, second.Start = "later-coverage", first.End
+	in.Coverage = []reporting.CoverageSegment{first, second}
+	_, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "split miner coverage", in)
+	require.NoError(t, err)
+	// The hour at 01:00 is in the two records. Each of four hours has 3 kW.
+	reportingHourSnapshot(t, f, first.AllocationIntervalID)
+	reportingPowerHours(t, f, first.AllocationIntervalID, p.Start, 4, `2,2,2,2,2,6000,true`)
+
+	request := analysisRequest(account.AccountID, "energy_usage")
+	request.Start, request.End = timestamppb.New(p.Start), timestamppb.New(p.Start.Add(24*time.Hour))
+	generated, err := f.svc.GenerateAnalysis(analysisContext(t, f, f.user, account.AccountID), f.user, f.org, request)
+	require.NoError(t, err)
+	require.Len(t, generated.Tables[2].Rows, 1)
+	require.Equal(t, []string{"Miner", strconv.FormatInt(first.AssetID, 10), strconv.FormatInt(first.SiteID, 10), strconv.FormatInt(first.ContainerID, 10), "12.000", "4", "0", "24"}, generated.Tables[2].Rows[0].Cells)
 }
 
 func TestReportPreparationWaitsForTheMeterCloserOnlyWithADeclaredMeter(t *testing.T) {
@@ -262,4 +309,20 @@ func TestReportQueueStopsCalculatingAPeriodAgainOnceTheMeterHoldIsFinal(t *testi
 		FROM device d WHERE d.id=$2`, f.org, c.ContainerID, end.Add(-time.Hour), end.Add(3*time.Hour))
 	require.NoError(t, err)
 	require.Contains(t, reasons(end.Add(4*time.Hour)), "meter_missing")
+}
+
+// reportingPowerHours inserts closed hours for an interval from start. The
+// values are SQL for the hashrate report count, hashrate count, positive
+// hashrate count, power report count, power count, power sum and power
+// completeness of hour n.
+func reportingPowerHours(t *testing.T, f fixture, interval int64, start time.Time, hours int, values string) {
+	t.Helper()
+	//nolint:gosec // the values are constants of the tests
+	query := `INSERT INTO hosted_account_reporting_hour(interval_id,bucket,revision,capture_reason,no_source_data,
+		window_start,window_end,hashrate_report_count,hashrate_count,hashrate_positive_count,power_report_count,power_count,power_sum,power_complete,
+		temperature_report_count,temperature_count,state_report_count,state_count)
+		SELECT $1,$2::timestamptz+n*INTERVAL '1 hour',1,'closed',false,$2::timestamptz+n*INTERVAL '1 hour',$2::timestamptz+(n+1)*INTERVAL '1 hour',
+		 ` + values + `,0,0,0,0 FROM generate_series(0,$3::int-1) n`
+	_, err := f.db.ExecContext(t.Context(), query, interval, start, hours)
+	require.NoError(t, err)
 }
