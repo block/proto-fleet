@@ -245,27 +245,22 @@ describe("focus trap of Dialog: rules that Modal does not have", () => {
   });
 });
 
-describe("focus after a layer closes while focus is outside it", () => {
+describe.each(layers)("focus after $name closes while focus is outside it", (layer) => {
   // A second layer can take the focus before the first layer closes. The
   // first layer must then not move the focus.
-  const closeWithFocusOutside = (layer: (typeof layers)[number]) => {
+  it("leaves the focus where it is", () => {
     const other = document.createElement("input");
     document.body.append(other);
-    const { unmount } = render(layer.render({ children: <input aria-label="First" /> }));
-    act(() => other.focus());
-    unmount();
-    const hasFocus = document.activeElement === other;
-    other.remove();
-    return hasFocus;
-  };
+    try {
+      const { unmount } = render(layer.render({ children: <input aria-label="First" /> }));
+      act(() => other.focus());
 
-  it("Modal leaves the focus where it is", () => {
-    expect(closeWithFocusOutside(layers[0])).toBe(true);
-    expect(opener).not.toHaveFocus();
-  });
+      unmount();
 
-  it("Dialog returns the focus to the opener", () => {
-    expect(closeWithFocusOutside(layers[1])).toBe(false);
-    expect(opener).toHaveFocus();
+      expect(other).toHaveFocus();
+      expect(opener).not.toHaveFocus();
+    } finally {
+      other.remove();
+    }
   });
 });

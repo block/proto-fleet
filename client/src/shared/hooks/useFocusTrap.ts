@@ -32,16 +32,6 @@ interface UseFocusTrapOptions {
    * @default false
    */
   holdFocusWhenEmpty?: boolean;
-  /**
-   * When the trap ends, the focus returns to the element that had it before
-   * the trap started.
-   *
-   * - `"ifFocusInside"`: only if the focus is in the container or on the
-   *   document body. A layer that opened later can have the focus, and the
-   *   focus then stays there.
-   * - `"always"`: in each case.
-   */
-  restoreFocus: "ifFocusInside" | "always";
 }
 
 /**
@@ -52,14 +42,16 @@ interface UseFocusTrapOptions {
  *   back. They do not leave the container.
  * - Only the last dialog in the document handles the Tab key. Thus a dialog
  *   that a later dialog covers does not take the focus back.
- * - When the trap ends, the focus returns to the element that had it before.
+ * - When the trap ends, the focus returns to the element that had it before
+ *   the trap started. This occurs only if the focus is still in the container
+ *   or on the document body. A layer that opened later can have the focus,
+ *   and the focus then stays there.
  */
 export const useFocusTrap = ({
   enabled,
   getContainer,
   initialFocus = "firstControl",
   holdFocusWhenEmpty = false,
-  restoreFocus,
 }: UseFocusTrapOptions) => {
   useEffect(() => {
     if (!enabled) return;
@@ -91,13 +83,15 @@ export const useFocusTrap = ({
 
     return () => {
       document.removeEventListener("keydown", trapFocus);
-      if (!(previous instanceof HTMLElement) || !previous.isConnected) return;
       // A replacement dialog may already have focused its first input. Preserve
       // that focus when handing off instead of returning to the original opener.
-      const focusIsInside = document.activeElement === document.body || container.contains(document.activeElement);
-      if (restoreFocus === "always" || focusIsInside) {
+      if (
+        previous instanceof HTMLElement &&
+        previous.isConnected &&
+        (document.activeElement === document.body || container.contains(document.activeElement))
+      ) {
         previous.focus({ preventScroll: true });
       }
     };
-  }, [enabled, getContainer, initialFocus, holdFocusWhenEmpty, restoreFocus]);
+  }, [enabled, getContainer, initialFocus, holdFocusWhenEmpty]);
 };

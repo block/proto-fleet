@@ -57,12 +57,7 @@ const Dialog = ({
 }: DialogProps) => {
   const dialogRef = useRef<HTMLDivElement>(null);
   const getDialog = useCallback(() => dialogRef.current, []);
-  useFocusTrap({
-    enabled: manageFocus && open !== false,
-    getContainer: getDialog,
-    holdFocusWhenEmpty: true,
-    restoreFocus: "always",
-  });
+  useFocusTrap({ enabled: manageFocus && open !== false, getContainer: getDialog, holdFocusWhenEmpty: true });
   const slideUpAnimation = useSlideUpAnimation();
   const footerConfig = getDialogFooterConfig(buttons, buttonGroupVariant);
   const footerButtons = footerConfig.stacked

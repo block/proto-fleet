@@ -126,7 +126,6 @@ const Modal = ({
     enabled: manageFocus && open !== false,
     getContainer: getDialog,
     initialFocus: initialFocus === "dialog" ? "container" : "firstControl",
-    restoreFocus: "ifFocusInside",
   });
 
   const dismissModal = useCallback(() => {
