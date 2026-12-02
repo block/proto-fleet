@@ -13,30 +13,6 @@ export const ERROR_COMPONENT_TO_SHARED: Partial<Record<ErrorComponentType, Compo
 };
 
 /**
- * Component display titles
- */
-export const COMPONENT_TITLES: Record<ComponentType, string> = {
-  fan: "Fan status",
-  hashboard: "Hashboard status",
-  psu: "PSU status",
-  controlBoard: "Control board status",
-  tank: "Tank status",
-  other: "Needs attention",
-};
-
-/**
- * Component names (without "status")
- */
-export const COMPONENT_NAMES: Record<ComponentType, string> = {
-  fan: "Fan",
-  hashboard: "Hashboard",
-  psu: "PSU",
-  controlBoard: "Control board",
-  tank: "Tank",
-  other: "Needs attention",
-};
-
-/**
  * Set of component types that are supported in the UI
  * Components not in this set (like EEPROM, IO_MODULE) will be ignored since they are not yet accommodated in the UI
  *

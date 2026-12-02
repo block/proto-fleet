@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { ButtonProps } from "@/shared/components/ButtonGroup";
+import type { ComponentType } from "@/shared/constants/componentVocabulary";
 
 // Component address type for navigation (used in stories/tests)
 // Implementers should provide their own address type via generics
@@ -41,7 +42,7 @@ export type MinerStatusModalProps = {
 /**
  * Types for ComponentStatusModalContent
  */
-export type ComponentType = "hashboard" | "psu" | "fan" | "controlBoard" | "tank" | "other";
+export type { ComponentType };
 
 // Component details for displaying metrics, visualization, and metadata
 export interface ComponentMetric {
