@@ -863,7 +863,8 @@ func (s *Service) IsSameDevice(ctx context.Context, newDiscoveredDevice *discove
 					"device_identifier", pairedDevice.DeviceIdentifier)
 			}
 		}
-		slog.Debug("failed to get new discovered device info", "error", err)
+		slog.Debug("failed to get new discovered device info",
+			"device_identifier", pairedDeviceIdentifier, "error_code", fleeterror.CodeOf(err).String())
 		return false
 	}
 
