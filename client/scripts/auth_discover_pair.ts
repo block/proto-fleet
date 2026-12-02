@@ -2,13 +2,15 @@
  * Fleet Onboarding, Discovery, and Pairing Script
  *
  * End-to-end script that bootstraps a Fleet instance by:
- * 1. Authenticating (creating an admin user via REST if needed)
- * 2. Resolving a discovery target subnet (from env or the NetworkInfo REST endpoint)
+ * 1. Authenticating (creating an admin user if needed)
+ * 2. Resolving a discovery target subnet (from env or the NetworkInfo service)
  * 3. Running network scan-based device discovery via Connect-RPC streaming
  * 4. Pairing newly discovered devices (all or Proto-only, based on env config)
  * 5. Reporting the final fleet inventory
  *
- * Auth and onboarding use the REST API; discovery and pairing use Connect-RPC.
+ * Auth, onboarding, and NetworkInfo are Connect unary RPCs called with a plain
+ * JSON `fetch`, which lets the script read the session cookie. Discovery,
+ * pairing, and the inventory report use the generated Connect client.
  *
  * Environment variables:
  *   FLEET_API_URL            – server base URL (default: http://localhost:4000)
@@ -140,7 +142,7 @@ function normalizeSubnetCIDR(value: string): string {
   return `${normalizedOctets.join(".")}/${prefix}`;
 }
 
-// Step 1: Authenticate — reuse an existing cookie, or onboard + login via REST
+// Step 1: Authenticate — reuse an existing cookie, or onboard + login via JSON POST
 async function ensureSessionCookie(): Promise<string> {
   if (requestedSessionCookie) {
     const cookie = formatSessionCookie(requestedSessionCookie);
@@ -175,7 +177,7 @@ async function ensureSessionCookie(): Promise<string> {
   return sessionCookie;
 }
 
-// Step 2: Resolve subnet — use the env override or query the NetworkInfo REST endpoint
+// Step 2: Resolve subnet — use the env override or query the NetworkInfo service
 async function getDiscoveryTarget(sessionCookie: string): Promise<string> {
   if (requestedDiscoveryTarget) {
     return requestedDiscoveryTarget;

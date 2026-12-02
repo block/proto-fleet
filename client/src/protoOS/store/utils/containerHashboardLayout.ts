@@ -10,8 +10,8 @@
  * per letter:
  *   - top sub-row, left -> right:    F1, F2, ... F{N}
  *   - bottom sub-row, left -> right: F{2N}, F{2N-1}, ... F{N+1}
- * so for N = 28 columns the top sub-row is F1..F28 and the bottom sub-row is
- * F56 (col 0) .. F29 (col 27).
+ * so for the default N = 26 columns the top sub-row is F1..F26 and the bottom
+ * sub-row is F52 (col 0) .. F27 (col 25).
  *
  * These helpers are position-based (display row + column), which matches the
  * `row`/`column` fields already carried on `AsicData` and consumed by
@@ -30,8 +30,8 @@ export { CONTAINER_HASHBOARD_COLUMNS };
 export const CONTAINER_HASHBOARD_ROWS = CONTAINER_HASHBOARD_ROW_LETTERS.length * 2;
 
 /**
- * Serpentine ASIC label for a grid position, e.g. (row 0, col 0) -> "F1",
- * (row 1, col 0, 28 cols) -> "F56", (row 1, col 27, 28 cols) -> "F29".
+ * Serpentine ASIC label for a grid position. With the default 26 columns:
+ * (row 0, col 0) -> "F1", (row 1, col 0) -> "F52", (row 1, col 25) -> "F27".
  * Returns "" if the position is out of range.
  */
 export const getContainerAsicLabel = (row: number, col: number, columns = CONTAINER_HASHBOARD_COLUMNS): string => {

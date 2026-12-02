@@ -1,6 +1,3 @@
-import type { Duration } from "@/shared/components/DurationSelector";
-import type { FlowUnit, TemperatureUnit, Theme, ThemeColor } from "@/shared/features/preferences/types";
-
 // Nominal ("branded") type helper: tags a primitive with a phantom name so
 // structurally-identical ids (DeviceId vs HashboardId, etc.) can't be swapped.
 type Brand<T, Name extends string> = T & { readonly __brand: Name };
@@ -710,20 +707,6 @@ export type AuthState =
   | { mode: "bearer"; status: "error"; accessToken?: AuthToken; refreshToken?: AuthToken; error: StoreError }
   | { mode: "actorHeader"; status: "ready"; actor?: string }
   | { mode: "fleetProxy"; status: "delegated" };
-
-export interface UIState {
-  duration: Duration;
-  activeChartLines: string[];
-  theme: Theme;
-  deviceTheme: Theme;
-  temperatureUnit: TemperatureUnit;
-  flowUnit: FlowUnit;
-  themeColor?: ThemeColor;
-  firmwareUpdateDismissed: boolean;
-  showLoginModal: boolean;
-  dismissedLoginModal: boolean;
-  pausedAuthAction: string | null;
-}
 
 export interface StoreWriteToken {
   connectionGeneration: number;

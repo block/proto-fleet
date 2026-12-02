@@ -16,16 +16,12 @@ export const useAuthTokens = () => {
   const session = useMinerStore((state) => state.auth.session);
   return useMemo(() => authTokensView(session), [session]);
 };
-export const useRefreshToken = () => useAuthTokens().refreshToken;
-export const useAuthLoading = () =>
-  useMinerStore((state) => state.auth.session?.status === "loading" || state.auth.session?.status === "refreshing");
 
 // =============================================================================
 // Auth Action Selectors
 // =============================================================================
 
 export const useSetAuthTokens = () => useMinerStore((state) => state.auth.setAuthTokens);
-export const useSetAuthLoading = () => useMinerStore((state) => state.auth.setLoading);
 export const useLogout = () => useMinerStore((state) => state.auth.logout);
 
 // =============================================================================

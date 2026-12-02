@@ -103,10 +103,6 @@ export const dryCoolerWriteHold = (name: string) => {
   return dryCoolerHoldReason(state.outcome, state.readback);
 };
 
-/** Shown wherever a run this session sent is still open. */
-export const fanReversalWaitingMessage = (durationMinutes: number) =>
-  `Fan reversal sent for ${durationMinutes} min. Waiting for the controller to report that it ended…`;
-
 /** The message for a settled outcome, or undefined when none is shown or the run is still going. */
 export const fanReversalMessage = (
   outcome: FanReversalOutcome | undefined,

@@ -52,5 +52,3 @@ export const createSystemInfoSlice: StateCreator<MinerStore, [["zustand/immer", 
       state.systemInfo.resource = idleResource();
     }),
 });
-
-export type { DeviceType } from "../contract";

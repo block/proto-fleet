@@ -4,7 +4,7 @@ export type ModalFilterChipProps = {
   filterValue: string;
   /** Left-side pill — the filter category name (e.g. "Hashrate"). Matches FilterChip layout. */
   typeLabel: string;
-  /** Middle text — describes the active condition (e.g. "≥ 50 TH/s AND ≤ 200 TH/s"). */
+  /** Middle text — describes the active condition (e.g. "50 TH/s - 200 TH/s"). */
   condition: string;
   onEdit: () => void;
   onClear: () => void;

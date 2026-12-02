@@ -1,7 +1,7 @@
 import { matchPath } from "react-router-dom";
 
 import { isActivePool } from "@/protoOS/api/adapters/poolStatistics";
-import { settingsRouteMetadata } from "@/protoOS/routeAuth";
+import { normalizePathname, settingsRouteMetadata } from "@/protoOS/routeAuth";
 
 type PoolCalloutInfo = {
   status?: string;
@@ -15,11 +15,6 @@ const poolEmptyStateRoutePatterns = [
   `/miners/:id/settings/${settingsRouteMetadata.miningPools.path}`,
 ];
 
-const normalizePathname = (pathname: string) => {
-  const normalized = pathname.trim().replace(/\/+$/, "");
-  return normalized || "/";
-};
-
 const hasLivePool = (poolsInfo?: readonly PoolCalloutInfo[]) => poolsInfo?.some(isActivePool) ?? false;
 
 const hasNoLivePools = (poolsInfo?: readonly PoolCalloutInfo[]) => {
@@ -31,7 +26,7 @@ const hasConfiguredPools = (poolsInfo?: readonly PoolCalloutInfo[]) => {
 };
 
 const hasPoolEmptyState = (pathname: string) => {
-  const normalizedPathname = normalizePathname(pathname);
+  const normalizedPathname = normalizePathname(pathname.trim());
 
   return poolEmptyStateRoutePatterns.some((path) =>
     matchPath({ path, caseSensitive: false, end: true }, normalizedPathname),

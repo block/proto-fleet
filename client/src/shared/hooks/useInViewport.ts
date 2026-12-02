@@ -16,6 +16,12 @@ interface UseInViewportOptions {
   once?: boolean;
 }
 
+// Environments without IO default to visible so gated work still
+// runs. Resolved at module load — checking `typeof IntersectionObserver`
+// inside an effect would force a synchronous setState that the React 19
+// lint forbids.
+const HAS_INTERSECTION_OBSERVER = typeof IntersectionObserver !== "undefined";
+
 /**
  * Reports whether the supplied element is intersecting the viewport.
  *
@@ -24,12 +30,6 @@ interface UseInViewportOptions {
  * stampede the API every poll tick. Cards below the fold report
  * `false`; flipping into view resumes their work.
  */
-// SSR / older browsers without IO default to visible so gated work still
-// runs. Resolved at module load — checking `typeof IntersectionObserver`
-// inside an effect would force a synchronous setState that the React 19
-// lint forbids.
-const HAS_INTERSECTION_OBSERVER = typeof IntersectionObserver !== "undefined";
-
 export const useInViewport = (
   ref: RefObject<Element | null>,
   { rootMargin = "200px", once = false }: UseInViewportOptions = {},

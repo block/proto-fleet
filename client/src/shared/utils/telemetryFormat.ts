@@ -39,11 +39,12 @@ const TH_PER_PH = 1_000;
 const TH_PER_EH = 1_000_000;
 const GH_PER_TH = 1_000;
 
-// Picks the smallest unit (GH/TH/PH/EH) that keeps the displayed value in
-// [1, 1000) for non-zero inputs. Zero stays in TH/s as the conventional
-// "no signal" default. Used directly by surfaces that need both the value
-// and unit (HashRateValue, AsicPopover); higher-level helpers like
-// `formatHashrate` compose this with separator + decimal rules.
+// Scales TH/s to GH/S (below 1), PH/S (above 1,000), or EH/S (above
+// 1,000,000). The boundaries are exclusive, so 1000 TH/s stays in TH/S. Zero
+// stays in TH/s as the conventional "no signal" default. Used directly by
+// surfaces that need both the value and unit (for example HashRateValue);
+// higher-level helpers like `formatHashrate` compose this with separator +
+// decimal rules.
 export const formatHashrateWithUnit = (value: number = 0) => {
   // NaN/Infinity guard. Bad upstream data (corrupted telemetry, division
   // by zero in an aggregation) shouldn't propagate `NaN TH/s` to the UI;
@@ -54,9 +55,8 @@ export const formatHashrateWithUnit = (value: number = 0) => {
   if (value <= 0) {
     return { value: 0, unit: "TH/S" };
   }
-  // Strict `>` boundaries keep prior callers (AsicPopover, HashRateValue)
-  // rendering 1000 TH/s as "1000 TH/S" instead of "1 PH/S"; same rule
-  // applies one step up at the EH boundary.
+  // Strict `>` boundaries render 1000 TH/s as "1000 TH/S" instead of
+  // "1 PH/S"; same rule applies one step up at the EH boundary.
   if (value > TH_PER_EH) {
     return { value: value / TH_PER_EH, unit: "EH/S" };
   }

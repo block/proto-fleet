@@ -66,9 +66,9 @@ const FULL_RANGE_REGEX = /^(\d{1,3}(?:\.\d{1,3}){3})\s*-\s*(\d{1,3}(?:\.\d{1,3})
 const CIDR_REGEX = /^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})$/;
 const IPV4_LIKE_REGEX = /^\d{1,3}(?:\.\d{1,3}){3}\.?$/;
 
-// True when a token uses the discovery IP-range syntax (short `.10-21` or full
-// `.10-.20`), regardless of whether the endpoints are valid. Callers use this
-// to route a token to parseIpRange before other IP/CIDR checks.
+// True when a token uses the discovery IP-range syntax (short `10.0.0.10-20` or
+// full `10.0.0.10-10.0.0.20`), regardless of whether the endpoints are valid.
+// Callers use this to route a token to parseIpRange before other IP/CIDR checks.
 export const looksLikeIpRange = (value: string): boolean =>
   SHORT_RANGE_REGEX.test(value) || FULL_RANGE_REGEX.test(value);
 

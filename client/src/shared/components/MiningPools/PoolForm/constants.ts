@@ -23,7 +23,8 @@ interface PoolURLValidationOptions {
   standaloneV2AuthorityKey?: boolean;
 }
 
-// Mirror of the Fleet server's pools.v1 CEL rule so Fleet forms fail fast.
+// Mirrors the scheme list of the Fleet server's `poolconfigurations.v1.PoolInput.url`
+// pattern (proto/poolconfigurations/v1/poolconfigurations.proto) so Fleet forms fail fast.
 const legacyAcceptedSchemes = ["stratum+tcp://", "stratum+ssl://", "stratum+ws://", "stratum2+tcp://"] as const;
 const standaloneAcceptedSchemes = ["stratum+tcp://", "stratum2+tcp://"] as const;
 const sv2Prefix = "stratum2+tcp://";

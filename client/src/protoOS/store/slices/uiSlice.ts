@@ -27,9 +27,6 @@ export interface UISlice {
   // Dialog State
   wakeDialog: WakeDialog;
 
-  // Firmware Update State
-  firmwareUpdateDismissed: boolean;
-
   // Auth UI State
   showLoginModal: boolean;
   dismissedLoginModal: boolean;
@@ -38,7 +35,6 @@ export interface UISlice {
   // Chart Actions
   setDuration: (duration: Duration) => void;
   setActiveChartLines: (lines: string[]) => void;
-  toggleActiveChartLine: (line: string) => void;
 
   // Preference Actions
   setTheme: (theme: Theme) => void;
@@ -49,9 +45,6 @@ export interface UISlice {
   // Dialog Actions
   showWakeDialog: (onConfirm: () => void, onClose: () => void) => void;
   hideWakeDialog: () => void;
-
-  // Firmware Update Actions
-  setFirmwareUpdateDismissed: (dismissed: boolean) => void;
 
   // Auth UI Actions
   setShowLoginModal: (show: boolean) => void;
@@ -81,9 +74,6 @@ export const createUISlice: StateCreator<MinerStore, [["zustand/immer", never]],
     onClose: () => {},
   },
 
-  // Firmware Update Initial State
-  firmwareUpdateDismissed: false,
-
   // Auth UI Initial State
   showLoginModal: false,
   dismissedLoginModal: false,
@@ -98,16 +88,6 @@ export const createUISlice: StateCreator<MinerStore, [["zustand/immer", never]],
   setActiveChartLines: (lines) =>
     set((state) => {
       state.ui.activeChartLines = lines;
-    }),
-
-  toggleActiveChartLine: (line) =>
-    set((state) => {
-      const index = state.ui.activeChartLines.indexOf(line);
-      if (index === -1) {
-        state.ui.activeChartLines.push(line);
-      } else {
-        state.ui.activeChartLines.splice(index, 1);
-      }
     }),
 
   // Preference Actions
@@ -148,12 +128,6 @@ export const createUISlice: StateCreator<MinerStore, [["zustand/immer", never]],
         onConfirm: () => {},
         onClose: () => {},
       };
-    }),
-
-  // Firmware Update Actions
-  setFirmwareUpdateDismissed: (dismissed) =>
-    set((state) => {
-      state.ui.firmwareUpdateDismissed = dismissed;
     }),
 
   // Auth UI Actions

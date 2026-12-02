@@ -6,8 +6,8 @@
  */
 
 import { useMemo } from "react";
-import type { ComponentStatusSummary, GroupedStatusErrors, MinerStatusSummary, StatusComponentType } from "./types";
-import { analyzeErrors, computeComponentStatusTitle, getComponentDisplayName, getComponentSingularName } from "./utils";
+import type { GroupedStatusErrors, MinerStatusSummary, StatusComponentType } from "./types";
+import { analyzeErrors, getComponentDisplayName, getComponentSingularName } from "./utils";
 
 /**
  * Core miner status types (used for Status column in ProtoFleet)
@@ -54,10 +54,13 @@ export function useMinerStatus(isOffline: boolean, isSleeping: boolean, needsAtt
  * Priority (matches status modal priority):
  * 1. Authentication required (must be resolved first)
  * 2. Pool configuration required (only relevant after authentication)
- * 3. Hardware errors (only if no auth/pool issues):
+ * 3. Firmware update in progress → "Updating firmware"
+ * 4. Reboot required → "Reboot required"
+ * 5. Hardware errors (only if none of the above applies):
  *    - Multiple component types → "Multiple failures"
  *    - Multiple errors on one component → "Multiple [component] failures"
  *    - Single error → "[Component] failure"
+ *    - Errors of type "other" only → "1 issue" / "N issues"
  *
  * Note: Authentication is prioritized over pool because you must authenticate
  * before you can configure a mining pool. This matches the behavior of useMinerStatusSummary.
@@ -65,6 +68,8 @@ export function useMinerStatus(isOffline: boolean, isSleeping: boolean, needsAtt
  * @param needsAuthentication - Device needs authentication
  * @param needsMiningPool - Device needs mining pool configured
  * @param groupedErrors - Hardware errors grouped by component type
+ * @param isUpdating - Device is updating firmware (defaults to false)
+ * @param isRebootRequired - Device needs a reboot (defaults to false)
  * @returns MinerIssues object with summary text and hasIssues flag
  */
 export function useMinerIssues(
@@ -110,7 +115,7 @@ export function useMinerIssues(
  *
  * Returns a unified Summary object with condensed, title, and subtitle fields.
  *
- * Priority for condensed (when no errors):
+ * Priority for condensed:
  * 1. isOffline → "Offline"
  * 2. needsAuthentication → "Needs Authentication"
  * 3. isSleeping → "Sleeping"
@@ -132,7 +137,7 @@ export function useMinerIssues(
  *
  * // ProtoFleet - check offline and sleeping
  * const summary = useMinerStatusSummary(groupedErrors, false, true);
- * // { condensed: "Offline", title: "All systems are operational", subtitle: undefined }
+ * // { condensed: "Offline", title: "Miner is offline", subtitle: undefined }
  */
 export function useMinerStatusSummary(
   groupedErrors: GroupedStatusErrors,
@@ -220,38 +225,4 @@ function computeErrorTitle(
   const error = errors[0];
   const displayName = getComponentDisplayName(type, error.slot);
   return `${displayName} failure`;
-}
-
-/**
- * Computes the complete component status summary
- *
- * Returns a unified Summary object with title and subtitle fields.
- *
- * @param componentType - The component type being viewed
- * @param slot - The specific component slot (1-based)
- * @param errorCount - Number of errors for this specific component
- * @returns Memoized ComponentStatusSummary object
- *
- * @example
- * const summary = useComponentStatusSummary("hashboard", 1, 0);
- * // { title: "All systems are operational", subtitle: undefined }
- *
- * const summary = useComponentStatusSummary("hashboard", 1, 1);
- * // { title: null, subtitle: undefined } // null = show error message instead
- *
- * const summary = useComponentStatusSummary("hashboard", 1, 3);
- * // { title: "Hashboard 1 has multiple issues", subtitle: undefined }
- */
-export function useComponentStatusSummary(
-  componentType: StatusComponentType,
-  slot: number | undefined,
-  errorCount: number,
-): ComponentStatusSummary {
-  return useMemo(
-    () => ({
-      title: computeComponentStatusTitle(componentType, slot, errorCount),
-      subtitle: undefined,
-    }),
-    [componentType, slot, errorCount],
-  );
 }

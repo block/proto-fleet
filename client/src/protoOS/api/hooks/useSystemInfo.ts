@@ -24,7 +24,7 @@ interface UseSystemInfoProps {
  * API hook for fetching system info.
  *
  * Manages fetching system info from the API and updates the centralized Zustand store.
- * Use this hook with polling in AppWrapper to keep system info up to date.
+ * `App` uses this hook with polling to keep system info up to date.
  *
  * For accessing system info data, use the store hooks directly:
  *   import { useSystemInfo, useIsProtoRig, etc. } from "@/protoOS/store";

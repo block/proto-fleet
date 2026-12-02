@@ -21,7 +21,8 @@ const sizeClasses: Record<keyof typeof sizes, string> = {
 
 const DEFAULT_FULLSCREEN_MAX_WIDTH = "1920px";
 
-// optional prop to delay close modal on clicking button and allow animations to finish
+// A primary button dismisses the modal on click. Set `dismissModalOnClick: false`
+// to keep the modal open; the caller then closes it.
 interface ModalButtonProps extends ButtonProps {
   dismissModalOnClick?: boolean;
 }

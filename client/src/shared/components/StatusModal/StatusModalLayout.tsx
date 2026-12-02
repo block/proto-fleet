@@ -33,7 +33,7 @@ export interface StatusModalLayoutProps {
 
 /**
  * Shared layout component for status modals
- * Provides consistent structure for both MinerStatusModal and ComponentStatusModal
+ * Provides consistent structure for both MinerStatusModalContent and ComponentStatusModalContent
  */
 const StatusModalLayout = ({
   icon,
