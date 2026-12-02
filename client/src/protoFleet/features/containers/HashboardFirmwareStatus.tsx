@@ -1,7 +1,7 @@
 import { isCurrentJsonObservation } from "./moduleDetail";
 import type { HashboardReading } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
-import { useNow } from "@/protoFleet/features/alerts/lib/useNow";
 import ComponentMetadata from "@/shared/components/StatusModal/ComponentMetadata";
+import { useNow } from "@/shared/hooks/useNow";
 import { clamp } from "@/shared/utils/math";
 
 const labels: Record<string, string> = {
