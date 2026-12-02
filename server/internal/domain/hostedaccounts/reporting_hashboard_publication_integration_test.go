@@ -12,7 +12,7 @@ import (
 func TestHostedReportCurrentBoardEvidencePublishesAndStaysFrozen(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Board reports", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	_, reviewer := reportActors(t, f, client.AccountID)
 	input, _, board := currentBoardReportingInputs(t, f, client.AccountID)
 	period := reportPeriod()
 	historyEpoch(t, f, period.Start)
@@ -29,7 +29,7 @@ func TestHostedReportCurrentBoardEvidencePublishesAndStaysFrozen(t *testing.T) {
 	reportEvidenceHours(t, f.db, f, input.Coverage[0].AllocationIntervalID, observed, 1, 1, 100e12)
 	savedReportInputs(t, f, client.AccountID, reviewer, input, 0)
 	period.AsOf = reportAsOf(t, f)
-	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: period, InputRevision: 1, OwnerUserID: owner})
+	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: period, InputRevision: 1})
 	require.NoError(t, err)
 	require.Equal(t, "100000000000000", draft.Result.Metrics["hashrate_performance_hs"].Value)
 	require.Equal(t, reporting.Unavailable, draft.Result.Metrics["backlog_offline_month_end"].Status)

@@ -61,7 +61,7 @@ func TestHostedReportStreamRechecksRevocationBeforeEveryStoredChunk(t *testing.T
 			reportID := uuid.NewString()
 			var input int64
 			require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO hosted_reporting_inputs(organization_id,account_id,revision,updated_by,source_ref,configuration,site_ids) VALUES($1,$2,1,$3,'fixture','{}',ARRAY[$4::bigint,$5::bigint]) RETURNING revision`, f.org, account.ID, f.host, sites[0], sites[1]).Scan(&input))
-			require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,owner_id,status,evidence_cutoff) VALUES($1,$2,$3,$1,1,'monthly','2026-09-01','2026-10-01',now(),'UTC','{}',$4,'{}',ARRAY[$6::bigint,$7::bigint],$5,$5,'draft',now()) RETURNING id`, reportID, f.org, account.ID, input, f.host, sites[0], sites[1]).Scan(&reportInternal))
+			require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,status,evidence_cutoff) VALUES($1,$2,$3,$1,1,'monthly','2026-09-01','2026-10-01',now(),'UTC','{}',$4,'{}',ARRAY[$6::bigint,$7::bigint],$5,'draft',now()) RETURNING id`, reportID, f.org, account.ID, input, f.host, sites[0], sites[1]).Scan(&reportInternal))
 			var artifact int64
 			media := "application/json"
 			if file == "report.html" {

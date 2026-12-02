@@ -11,7 +11,6 @@ const notificationLabels: Record<string, string> = {
   failed: "Delivery failed",
   unrouted: "No destination accepted the notification",
   exhausted: "Automatic retries stopped",
-  blocked: "Blocked by reporting permissions",
   acknowledged: "Acknowledged",
   quiet: "No notification needed",
   superseded: "Superseded",
@@ -80,10 +79,6 @@ const ReportingActivity = ({
             <dd>
               <Target target={item.deadlines?.internal} />
             </dd>
-          </div>
-          <div>
-            <dt className="mb-1 text-emphasis-300">Owner</dt>
-            <dd>{item.ownerUsername || "—"}</dd>
           </div>
           <div>
             <dt className="mb-1 text-emphasis-300">Internal notification</dt>

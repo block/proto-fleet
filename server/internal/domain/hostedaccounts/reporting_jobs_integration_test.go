@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -39,7 +40,7 @@ func scheduledReportingFixture(t *testing.T) (fixture, hostedaccounts.Account, s
 	t.Helper()
 	f := setup(t)
 	client := f.client(t, "Scheduled reports", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	hostUUID, reviewer := reportActors(t, f, client.AccountID)
 	miner := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
 	var site int64
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO site(org_id,name,slug) VALUES($1,'Schedule site','schedule-site') RETURNING id`, f.org).Scan(&site))
@@ -54,10 +55,10 @@ func scheduledReportingFixture(t *testing.T) (fixture, hostedaccounts.Account, s
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT id FROM hosted_account_asset_interval WHERE kind=5 AND asset_id=$1`, miner).Scan(&allocation))
 	input := reportingInputs(t, f, client.AccountID, f.host)
 	input.Configuration.ContractRef = "signed reporting agreement"
-	input.Configuration.Schedule = &reporting.Schedule{OwnerUserID: owner, SourceRef: "reviewed calendar", MonthlyStart: start, QuarterlyStart: start, AnnualStart: start}
+	input.Configuration.Schedule = &reporting.Schedule{SourceRef: "reviewed calendar", MonthlyStart: start, QuarterlyStart: start, AnnualStart: start}
 	input.Orders = []reporting.Order{{ID: "order", Name: "Signed order", Start: start, SourceRef: "signed order"}}
 	input.Coverage = []reporting.CoverageSegment{{ID: "covered", AllocationIntervalID: allocation, Kind: 5, AssetID: miner, SiteID: site, ContainerID: miner, OrderID: "order", Start: start, CapacityTHS: "100", SourceRef: "signed commissioning"}}
-	return f, client, owner, reviewer, input
+	return f, client, hostUUID, reviewer, input
 }
 func TestHostedReportingJobsMaterializeExplicitPeriodsOnce(t *testing.T) {
 	f, client, _, reviewer, input := scheduledReportingFixture(t)
@@ -69,13 +70,6 @@ func TestHostedReportingJobsMaterializeExplicitPeriodsOnce(t *testing.T) {
 	require.NoError(t, err)
 	rows := rowsPage.Items
 	require.Empty(t, rows, "unsaved schedules never invent due obligations")
-	originalOwner := input.Configuration.Schedule.OwnerUserID
-	var unassigned string
-	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT user_id FROM "user" WHERE id=$1`, f.user).Scan(&unassigned))
-	input.Configuration.Schedule.OwnerUserID = unassigned
-	_, err = saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, client.AccountID, 0, "calendar source", input)
-	require.Error(t, err, "ordinary membership cannot be the scheduled reporting owner")
-	input.Configuration.Schedule.OwnerUserID = originalOwner
 	input.Configuration.ContractRef = ""
 	savedReportInputs(t, f, client.AccountID, reviewer, input, 0)
 	require.NoError(t, jobs.Tick(t.Context(), now))
@@ -141,9 +135,9 @@ func TestHostedReportingJobsMaterializeExplicitPeriodsOnce(t *testing.T) {
 func TestHostedReportingQueueFailureAcknowledgementAndDeliveryTransitions(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Queue client", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	_, reviewer := reportActors(t, f, client.AccountID)
 	savedReportInputs(t, f, client.AccountID, reviewer, reportingInputs(t, f, client.AccountID, f.host), 0)
-	report, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, OwnerUserID: owner})
+	report, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1})
 	require.NoError(t, err)
 	notifier := &reportingTestNotifier{fail: true}
 	jobs := hostedaccounts.NewReportingJobs(f.svc, notifier)
@@ -165,7 +159,7 @@ func TestHostedReportingQueueFailureAcknowledgementAndDeliveryTransitions(t *tes
 	require.Error(t, f.svc.RetryReportQueueNotification(t.Context(), f.host, f.org, client.AccountID, row.QueueID, row.Generation+1, "stale"))
 	require.NoError(t, f.svc.RetryReportQueueNotification(t.Context(), f.host, f.org, client.AccountID, row.QueueID, row.Generation, "destination repaired"))
 	notifier.fail = false
-	report, err = f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, OwnerUserID: owner, ReportID: report.ReportID, ExpectedRevision: report.Revision})
+	report, err = f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, ReportID: report.ReportID, ExpectedRevision: report.Revision})
 	require.NoError(t, err)
 	require.NoError(t, jobs.Tick(t.Context(), now.Add(11*time.Minute)))
 	require.NoError(t, jobs.Tick(t.Context(), now.Add(12*time.Minute)))
@@ -209,9 +203,9 @@ func TestHostedReportingQueueFailureAcknowledgementAndDeliveryTransitions(t *tes
 func TestHostedReportingQueueLeaseFencesConcurrentAndStaleClaims(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Lease client", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	_, reviewer := reportActors(t, f, client.AccountID)
 	savedReportInputs(t, f, client.AccountID, reviewer, reportingInputs(t, f, client.AccountID, f.host), 0)
-	_, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, OwnerUserID: owner})
+	_, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1})
 	require.NoError(t, err)
 	now := time.Now().UTC().Round(time.Microsecond)
 	require.NoError(t, hostedaccounts.NewReportingJobs(f.svc, nil).Tick(t.Context(), now))
@@ -234,9 +228,9 @@ func TestHostedReportingQueueLeaseFencesConcurrentAndStaleClaims(t *testing.T) {
 func TestHostedReportingQueueAdHocScopeAndRetrySurviveRestart(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Request queue", f.user, hostedaccounts.AllCapabilities)
-	owner, _ := reportActors(t, f, client.AccountID)
+	host, _ := reportActors(t, f, client.AccountID)
 	now := time.Now().UTC().Round(time.Microsecond)
-	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: now.AddDate(0, 0, -31), SourceRef: "client request", Requester: "Authorized contact", Scope: "Written operational explanation", OwnerUserID: owner, Limitations: "Reviewed evidence only"})
+	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: now.AddDate(0, 0, -31), SourceRef: "client request", Requester: "Authorized contact", Scope: "Written operational explanation", Limitations: "Reviewed evidence only"})
 	require.NoError(t, err)
 	require.NoError(t, hostedaccounts.NewReportingJobs(f.svc, nil).Tick(t.Context(), now))
 	rowsPage, err := f.svc.HostReportQueue(t.Context(), f.host, f.org, 100, "")
@@ -247,14 +241,14 @@ func TestHostedReportingQueueAdHocScopeAndRetrySurviveRestart(t *testing.T) {
 	require.True(t, rows[0].Deadlines.Internal.ReasonableEfforts)
 	require.Equal(t, reporting.Unavailable, rows[0].Deadlines.Contract.Status)
 	require.Contains(t, rows[0].Reasons, "request_target_overdue")
-	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportingAuthority{UserID: owner, CanCreate: true}, 1))
+	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportingAuthority{UserID: host, CanCreate: true}, 1))
 	rowsPage, err = f.svc.HostReportQueue(t.Context(), f.host, f.org, 100, "")
 	require.NoError(t, err)
 	rows = rowsPage.Items
 	require.Empty(t, rows, "unscoped ad hoc request requires full account site authority")
 	notifier := &reportingTestNotifier{}
 	require.NoError(t, hostedaccounts.NewReportingJobs(f.svc, notifier).Tick(t.Context(), now.Add(time.Minute)))
-	require.Zero(t, notifier.count(), "a revoked owner scope must not trigger notification sending")
+	require.Equal(t, 1, notifier.count(), "the organization's destinations are notified whoever can view the item")
 }
 
 func TestHostedReportingJobsIsolateInvalidCalendarAndDrainOutbox(t *testing.T) {
@@ -263,10 +257,10 @@ func TestHostedReportingJobsIsolateInvalidCalendarAndDrainOutbox(t *testing.T) {
 	input.Configuration.Schedule.AnnualStart = time.Time{}
 	savedReportInputs(t, f, broken.AccountID, reviewer, input, 0)
 	healthy := f.client(t, "Healthy reporting account", f.user, hostedaccounts.AllCapabilities)
-	owner, _ := reportActors(t, f, healthy.AccountID)
+	reportActors(t, f, healthy.AccountID)
 	now := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
 	createRequest := func() {
-		_, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, healthy.AccountID, hostedaccounts.ReportRequest{ReceivedAt: now.Add(-time.Hour), SourceRef: "client request", Requester: "Client", Scope: "Written explanation", OwnerUserID: owner})
+		_, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, healthy.AccountID, hostedaccounts.ReportRequest{ReceivedAt: now.Add(-time.Hour), SourceRef: "client request", Requester: "Client", Scope: "Written explanation"})
 		require.NoError(t, err)
 	}
 	createRequest()
@@ -291,12 +285,12 @@ func TestHostedReportingJobsIsolateInvalidCalendarAndDrainOutbox(t *testing.T) {
 func TestHostedReportingQueueRetiresRegeneratedPeriodAndFencesOldClaim(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Regenerated report", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	_, reviewer := reportActors(t, f, client.AccountID)
 	savedReportInputs(t, f, client.AccountID, reviewer, reportingInputs(t, f, client.AccountID, f.host), 0)
 	p := reportPeriod()
 	p.Start = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	p.End = p.Start.AddDate(0, 1, 0)
-	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: 1, OwnerUserID: owner})
+	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: 1})
 	require.NoError(t, err)
 	now := time.Now().UTC().Round(time.Microsecond)
 	jobs := hostedaccounts.NewReportingJobs(f.svc, nil)
@@ -310,7 +304,7 @@ func TestHostedReportingQueueRetiresRegeneratedPeriodAndFencesOldClaim(t *testin
 	claim, err := q.ClaimHostedReportQueueNotification(t.Context(), sqlc.ClaimHostedReportQueueNotificationParams{NowAt: now, ClaimToken: sql.NullString{String: "old-period", Valid: true}, LeaseUntil: sql.NullTime{Time: now.Add(time.Minute), Valid: true}})
 	require.NoError(t, err)
 	p.Start, p.End = p.End, p.End.AddDate(0, 1, 0)
-	_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{ReportID: draft.ReportID, ExpectedRevision: draft.Revision, Period: p, InputRevision: 1, OwnerUserID: owner})
+	_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{ReportID: draft.ReportID, ExpectedRevision: draft.Revision, Period: p, InputRevision: 1})
 	require.NoError(t, err)
 	require.NoError(t, jobs.Tick(t.Context(), now.Add(time.Second)))
 	rowsPage, err = f.svc.HostReportQueue(t.Context(), f.host, f.org, 100, "")
@@ -370,9 +364,7 @@ func TestHostedReportingQueueRetiresVersionsReplacedByIssuedCorrection(t *testin
 	require.NoError(t, jobs.Tick(t.Context(), now))
 	require.Contains(t, active()[original.ReportID], "delivery_failed")
 
-	var owner string
-	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT user_id FROM "user" WHERE id=$1`, f.host).Scan(&owner))
-	correction, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, OwnerUserID: owner, CorrectionOf: original.ReportID, CorrectionReason: "late evidence"})
+	correction, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, CorrectionOf: original.ReportID, CorrectionReason: "late evidence"})
 	require.NoError(t, err)
 	require.NoError(t, jobs.Tick(t.Context(), now.Add(time.Minute)))
 	items := active()
@@ -400,9 +392,9 @@ func TestHostedReportingRequestQueueUsesCurrentAccountAndSiteAuthority(t *testin
 		t.Run(narrowing, func(t *testing.T) {
 			f := setup(t)
 			client := f.client(t, "Private queue request", f.user, hostedaccounts.AllCapabilities)
-			owner, reviewer := reportActors(t, f, client.AccountID)
+			_, reviewer := reportActors(t, f, client.AccountID)
 			now := time.Now().UTC().Round(time.Microsecond)
-			_, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: now.Add(-time.Hour), SourceRef: "request receipt", Requester: "Client", Scope: "Private account-wide narrative", OwnerUserID: owner})
+			_, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: now.Add(-time.Hour), SourceRef: "request receipt", Requester: "Client", Scope: "Private account-wide narrative"})
 			require.NoError(t, err)
 			require.NoError(t, hostedaccounts.NewReportingJobs(f.svc, nil).Tick(t.Context(), now))
 			rowsPage, err := f.svc.HostReportQueue(t.Context(), f.host, f.org, 100, "")
@@ -410,14 +402,12 @@ func TestHostedReportingRequestQueueUsesCurrentAccountAndSiteAuthority(t *testin
 			rows := rowsPage.Items
 			require.Len(t, rows, 1)
 			requestQueue := rows[0]
-			// A distinct owner's report remains deliverable while this request's
-			// owner loses account-wide authority.
+			// Another account's report is queued while the preparer loses
+			// account-wide authority over this request.
 			healthy := f.client(t, "Healthy notification", f.user, hostedaccounts.AllCapabilities)
 			_, otherReviewer := reportActors(t, f, healthy.AccountID)
 			savedReportInputs(t, f, healthy.AccountID, otherReviewer, reportingInputs(t, f, healthy.AccountID, f.host), 0)
-			var healthyOwner string
-			require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT user_id FROM "user" WHERE id=$1`, otherReviewer).Scan(&healthyOwner))
-			_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, healthy.AccountID, hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, OwnerUserID: healthyOwner})
+			_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, healthy.AccountID, hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1})
 			require.NoError(t, err)
 			var site int64
 			require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO site(name,org_id,slug) VALUES('Scoped queue site',$1,'scoped-queue-site') RETURNING id`, f.org).Scan(&site))
@@ -444,8 +434,10 @@ func TestHostedReportingRequestQueueUsesCurrentAccountAndSiteAuthority(t *testin
 			}
 			notifier := &reportingTestNotifier{}
 			require.NoError(t, hostedaccounts.NewReportingJobs(f.svc, notifier).Tick(t.Context(), now.Add(time.Minute)))
-			require.Equal(t, 1, notifier.count(), "restricted request owner cannot block a healthy owner's report")
-			require.Contains(t, notifier.batches[0][0].Annotations["action_path"], healthy.AccountID)
+			require.Equal(t, 2, notifier.count(), "notifications go to the organization's destinations whatever the preparer's authority")
+			paths := []string{notifier.batches[0][0].Annotations["action_path"], notifier.batches[1][0].Annotations["action_path"]}
+			require.True(t, slices.ContainsFunc(paths, func(path string) bool { return strings.Contains(path, healthy.AccountID) }))
+			require.True(t, slices.ContainsFunc(paths, func(path string) bool { return strings.Contains(path, client.AccountID) }))
 			rowsPage, err = f.svc.HostReportQueue(t.Context(), reviewer, f.org, 100, "")
 			require.NoError(t, err)
 			rows = rowsPage.Items
@@ -459,9 +451,9 @@ func TestHostedReportingRequestQueueUsesCurrentAccountAndSiteAuthority(t *testin
 func TestHostedReportingJobsStopPromptlyWhenCanceledDuringMaterialization(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Canceled reporting job", f.user, hostedaccounts.AllCapabilities)
-	owner, _ := reportActors(t, f, client.AccountID)
+	reportActors(t, f, client.AccountID)
 	now := time.Now().UTC().Round(time.Microsecond)
-	_, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: now.Add(-time.Hour), SourceRef: "client request", Requester: "Client", Scope: "Written explanation", OwnerUserID: owner})
+	_, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: now.Add(-time.Hour), SourceRef: "client request", Requester: "Client", Scope: "Written explanation"})
 	require.NoError(t, err)
 	barrier, err := f.db.BeginTx(t.Context(), nil)
 	require.NoError(t, err)
@@ -493,9 +485,9 @@ func TestHostedReportingJobsStopPromptlyWhenCanceledDuringMaterialization(t *tes
 func TestHostedReportingJobsShareOrganizationAdmissionAndSerializePerAccount(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Shared reporting admission", f.user, hostedaccounts.AllCapabilities)
-	owner, _ := reportActors(t, f, client.AccountID)
+	reportActors(t, f, client.AccountID)
 	now := time.Now().UTC().Round(time.Microsecond)
-	_, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: now.Add(-time.Hour), SourceRef: "client request", Requester: "Client", Scope: "Written explanation", OwnerUserID: owner})
+	_, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: now.Add(-time.Hour), SourceRef: "client request", Requester: "Client", Scope: "Written explanation"})
 	require.NoError(t, err)
 	queued := func() (count int) {
 		require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT count(*) FROM hosted_report_queue WHERE account_id=$1`, client.ID).Scan(&count))
@@ -515,7 +507,7 @@ func TestHostedReportingJobsShareOrganizationAdmissionAndSerializePerAccount(t *
 
 	// Another worker on the same account holds the account lock; this one waits
 	// for it while the organization's readers stay admitted.
-	_, err = f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: now.Add(-time.Minute), SourceRef: "second client request", Requester: "Client", Scope: "Follow-up explanation", OwnerUserID: owner})
+	_, err = f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: now.Add(-time.Minute), SourceRef: "second client request", Requester: "Client", Scope: "Follow-up explanation"})
 	require.NoError(t, err)
 	_, err = reader.ExecContext(t.Context(), `SELECT pg_advisory_xact_lock(hashtextextended('hosted-report-queue:' || $1::bigint::text, 0))`, client.ID)
 	require.NoError(t, err)
@@ -542,11 +534,11 @@ func TestHostedReportingJobsShareOrganizationAdmissionAndSerializePerAccount(t *
 
 func TestHostedReportingJobsScanMultipleMetadataPages(t *testing.T) {
 	f, client, _, draft := draftReportFixture(t)
-	_, err := f.db.ExecContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,owner_id)
+	_, err := f.db.ExecContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by)
  SELECT gen_random_uuid()::text,organization_id,account_id,gen_random_uuid()::text,1,kind,
  period_start+make_interval(months=>n),period_end+make_interval(months=>n),as_of+make_interval(months=>n),timezone,
  jsonb_set(jsonb_set(period,'{start}',to_jsonb(period_start+make_interval(months=>n))),'{end}',to_jsonb(period_end+make_interval(months=>n))),input_revision,
- jsonb_set(result,'{metrics,large}',jsonb_build_object('sources',jsonb_build_array(repeat('x',65536)))),site_ids,created_by,owner_id
+ jsonb_set(result,'{metrics,large}',jsonb_build_object('sources',jsonb_build_array(repeat('x',65536)))),site_ids,created_by
  FROM hosted_report CROSS JOIN generate_series(1,101) n WHERE id=$1`, draft.ID)
 	require.NoError(t, err)
 	require.NoError(t, hostedaccounts.NewReportingJobs(f.svc, nil).Tick(t.Context(), time.Now().UTC()))
@@ -555,58 +547,12 @@ func TestHostedReportingJobsScanMultipleMetadataPages(t *testing.T) {
 	require.Equal(t, 102, count, "the worker must scan beyond its first 100 bounded summaries")
 }
 
-func TestReportingScheduleOwnerChecksCompleteFinalSiteSet(t *testing.T) {
-	f, account, _, reviewer, input := scheduledReportingFixture(t)
-	var owner string
-	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT user_id FROM "user" WHERE id=$1`, reviewer).Scan(&owner))
-	input.Configuration.Schedule.OwnerUserID = owner
-	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "schedule sources", input)
-	require.NoError(t, err)
-	c := input.Coverage[0]
-	var otherSite int64
-	require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO site(org_id,name,slug) VALUES($1,'Other schedule site','other-schedule') RETURNING id`, f.org).Scan(&otherSite))
-	otherContainer := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
-	_, err = f.db.ExecContext(t.Context(), `UPDATE device SET site_id=$1 WHERE id=$2`, otherSite, otherContainer)
-	require.NoError(t, err)
-	grant := hostedaccounts.ReportingAuthority{UserID: owner, CanCreate: true, SiteIDs: []int64{c.SiteID}}
-	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, account.AccountID, grant, 1))
-	fee := reporting.FeeLine{ID: "other-site-fee", SiteID: otherSite, ContainerID: otherContainer, OrderID: c.OrderID, Start: c.Start, End: c.Start.Add(time.Hour), Amount: "1", Currency: "USD", SourceRef: "reviewed other site fee"}
-	var auditBefore int64
-	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT count(*) FROM activity_log WHERE event_type='save_reporting_inputs'`).Scan(&auditBefore))
-	_, err = f.svc.MutateReportingInputs(t.Context(), f.host, f.org, account.AccountID, saved.Revision, "new site", nil, []reporting.FactMutation{reportingUpsertForTest(t, fee)})
-	require.ErrorContains(t, err, "account access denied", "an unchanged schedule must cover sites introduced by a bounded fact batch")
-	current, err := f.svc.ReportingInputsMetadata(t.Context(), f.host, f.org, account.AccountID)
-	require.NoError(t, err)
-	require.Equal(t, saved.Revision, current.Revision)
-	require.Equal(t, []int64{c.SiteID}, current.SiteIDs)
-	require.Zero(t, current.RegisterCounts[reporting.FactFee])
-	var auditAfter int64
-	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT count(*) FROM activity_log WHERE event_type='save_reporting_inputs'`).Scan(&auditAfter))
-	require.Equal(t, auditBefore, auditAfter, "schedule failure rolls back facts, revision, scope and audit")
-	grant.AllSites, grant.SiteIDs = true, nil
-	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, account.AccountID, grant, 2))
-	current, err = f.svc.MutateReportingInputs(t.Context(), f.host, f.org, account.AccountID, saved.Revision, "authorized new site", nil, []reporting.FactMutation{reportingUpsertForTest(t, fee)})
-	require.NoError(t, err)
-	grant.AllSites, grant.SiteIDs = false, []int64{c.SiteID}
-	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, account.AccountID, grant, 3))
-	input.Configuration.ContractRef = "updated signed reporting agreement"
-	_, err = f.svc.MutateReportingInputs(t.Context(), f.host, f.org, account.AccountID, current.Revision, "configuration edit", &input.Configuration, nil)
-	require.ErrorContains(t, err, "account access denied", "configuration-only edits check retained sites outside this request")
-	current, err = f.svc.MutateReportingInputs(t.Context(), f.host, f.org, account.AccountID, current.Revision, "remove unsupported schedule site", nil, []reporting.FactMutation{{Kind: reporting.FactFee, ID: fee.ID, Delete: true}})
-	require.NoError(t, err, "owner authority applies to the final site set after deletions")
-	require.Equal(t, []int64{c.SiteID}, current.SiteIDs)
-	grant.CanCreate = false
-	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, account.AccountID, grant, 4))
-	_, err = f.svc.MutateReportingInputs(t.Context(), f.host, f.org, account.AccountID, current.Revision, "revoked schedule owner", &input.Configuration, nil)
-	require.ErrorContains(t, err, "account access denied", "schedule owner create authority is checked fresh on every mutation")
-}
-
 func TestHostedReportingJobDiscoveryTimesOutAndRecovers(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Discovery recovery", f.user, hostedaccounts.AllCapabilities)
-	owner, _ := reportActors(t, f, client.AccountID)
+	reportActors(t, f, client.AccountID)
 	now := time.Now().UTC().Round(time.Microsecond)
-	_, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: now.Add(-time.Hour), SourceRef: "Client receipt", Requester: "Client", Scope: "Recovery report", OwnerUserID: owner})
+	_, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: now.Add(-time.Hour), SourceRef: "Client receipt", Requester: "Client", Scope: "Recovery report"})
 	require.NoError(t, err)
 	gate, err := f.db.BeginTx(t.Context(), nil)
 	require.NoError(t, err)

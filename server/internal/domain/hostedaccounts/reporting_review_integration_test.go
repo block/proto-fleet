@@ -14,15 +14,15 @@ import (
 func TestHostedReportAdHocAssociationUsesSameAccountRecordedReceipt(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Ad hoc client", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	_, reviewer := reportActors(t, f, client.AccountID)
 	savedReportInputs(t, f, client.AccountID, reviewer, reportingInputs(t, f, client.AccountID, f.host), 0)
-	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: time.Now().UTC().Add(-time.Hour), SourceRef: "received client request", Requester: "Client representative", Scope: "September readings", OwnerUserID: owner})
+	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: time.Now().UTC().Add(-time.Hour), SourceRef: "received client request", Requester: "Client representative", Scope: "September readings"})
 	require.NoError(t, err)
 	p := reportPeriod()
 	p.Kind = "ad_hoc"
 	p.RequestRef = request.RequestID
 	p.RequestReceivedAt = request.ReceivedAt
-	options := hostedaccounts.DraftReportOptions{Period: p, InputRevision: 1, OwnerUserID: owner}
+	options := hostedaccounts.DraftReportOptions{Period: p, InputRevision: 1}
 	report, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, options)
 	require.NoError(t, err)
 	require.Equal(t, request.RequestID, report.Period.RequestRef)
@@ -47,8 +47,8 @@ func TestHostedReportRequestsRequireFullAccountAndSiteAuthority(t *testing.T) {
 		t.Run(narrowing, func(t *testing.T) {
 			f := setup(t)
 			client := f.client(t, "Private request client", f.user, hostedaccounts.AllCapabilities)
-			owner, reviewer := reportActors(t, f, client.AccountID)
-			request := hostedaccounts.ReportRequest{ReceivedAt: time.Now().UTC().Add(-time.Hour), SourceRef: "request receipt", Requester: "Private requester", Scope: "Account-wide client scope", OwnerUserID: owner}
+			hostUUID, reviewer := reportActors(t, f, client.AccountID)
+			request := hostedaccounts.ReportRequest{ReceivedAt: time.Now().UTC().Add(-time.Hour), SourceRef: "request receipt", Requester: "Private requester", Scope: "Account-wide client scope"}
 			receipt, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, request)
 			require.NoError(t, err)
 			savedReportInputs(t, f, client.AccountID, reviewer, reportingInputs(t, f, client.AccountID, f.host), 0)
@@ -56,7 +56,7 @@ func TestHostedReportRequestsRequireFullAccountAndSiteAuthority(t *testing.T) {
 			period.Kind = "ad_hoc"
 			period.RequestRef = receipt.RequestID
 			period.RequestReceivedAt = receipt.ReceivedAt
-			report, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: period, InputRevision: 1, OwnerUserID: owner})
+			report, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: period, InputRevision: 1})
 			require.NoError(t, err)
 			report, err = f.svc.HostReport(t.Context(), reviewer, f.org, client.AccountID, report.ReportID)
 			require.NoError(t, err)
@@ -66,7 +66,7 @@ func TestHostedReportRequestsRequireFullAccountAndSiteAuthority(t *testing.T) {
 			require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO site(name,org_id,slug) VALUES('Scoped site',$1,'scoped-report-site') RETURNING id`, f.org).Scan(&site))
 			switch narrowing {
 			case "reporting_grant":
-				require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportingAuthority{UserID: owner, CanCreate: true, SiteIDs: []int64{site}}, 1))
+				require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportingAuthority{UserID: hostUUID, CanCreate: true, SiteIDs: []int64{site}}, 1))
 			case "site_role":
 				var role int64
 				require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT id FROM role WHERE organization_id=$1 AND builtin_key='FIELD_TECH'`, f.org).Scan(&role))

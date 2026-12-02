@@ -6986,18 +6986,6 @@ func (q *retryingQuerier) HostedReportPublicID(ctx context.Context, id int64) (s
 	return result, err
 }
 
-func (q *retryingQuerier) HostedReportingUserUUID(ctx context.Context, id int64) (string, error) {
-	var result string
-	err := q.retrier.RetryQuery(ctx, "HostedReportingUserUUID", func() error {
-		callResult, callErr := q.next.HostedReportingUserUUID(ctx, id)
-		if callErr == nil {
-			result = callResult
-		}
-		return callErr
-	})
-	return result, err
-}
-
 func (q *retryingQuerier) InitializeDeviceWorkerName(ctx context.Context, arg InitializeDeviceWorkerNameParams) (int64, error) {
 	var result int64
 	err := q.retrier.RetryQuery(ctx, "InitializeDeviceWorkerName", func() error {

@@ -94,8 +94,8 @@ the timezone or reporting-year boundary needs no source reference; any
 configuration holding contract evidence, and every register change, does.
 Record the agreement reference, holidays, source identities and representative
 evidence. Schedule starts are explicit first
-required monthly, quarterly and annual periods, with a reporting owner and
-supporting calendar reference. An omitted cadence is not inferred from an
+required monthly, quarterly and annual periods, each with a supporting calendar
+reference. An omitted cadence is not inferred from an
 allocation date. Check each configuration revision against its source before saving.
 Only account team managers can select or change authorized representatives.
 Report creators can preserve those recipients while editing other settings.
@@ -225,7 +225,7 @@ views also show pending drafts. Earlier publications are available in the
 secondary **Publication history** section when a replacement exists. The stored
 correction relationship and publication numbers remain unchanged internally.
 
-Ad hoc requests retain their receipt time, requester, scope, owner, target,
+Ad hoc requests retain their receipt time, requester, scope, target,
 limitations and communication/delivery references. Requested drafts retain the
 canonical request identity and original receipt. A confirmed delivery of a linked
 issued report fulfills that request. For packages delivered outside Fleet,

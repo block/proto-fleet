@@ -12,14 +12,14 @@ import (
 )
 
 func TestReportingSourceStreamLaterChunkFailureRollsBackPublication(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	c := in.Coverage[0]
 	for i := range 100 {
 		in.Fees = append(in.Fees, reporting.FeeLine{ID: fmt.Sprintf("fee-%03d", i), SiteID: c.SiteID, ContainerID: c.ContainerID, OrderID: c.OrderID, Start: p.Start, End: p.End, Amount: "1.000000000000000001", Currency: "USD", SourceRef: strings.Repeat("s", 1000)})
 	}
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "source values", in)
 	require.NoError(t, err)
-	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner})
+	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision})
 	require.NoError(t, err)
 	_, err = f.db.ExecContext(t.Context(), `CREATE FUNCTION fail_later_source_chunk() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.sequence=1 THEN RAISE EXCEPTION 'later source chunk failed'; END IF; RETURN NEW; END $$; CREATE TRIGGER fail_source_chunk BEFORE INSERT ON hosted_report_artifact_chunk FOR EACH ROW EXECUTE FUNCTION fail_later_source_chunk()`)
 	require.NoError(t, err)

@@ -89,7 +89,7 @@ func TestAccountAnalysisEnergyUsesTheFacilityMeterHoldOfADeclaredContainer(t *te
 }
 
 func TestPublishedSourceInputsHoldTheFleetMeterIntervals(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	c := in.Coverage[0]
 	_, err := f.db.ExecContext(t.Context(), `INSERT INTO container_meter_reporting_hour(organization_id,device_id,device_identifier,bucket,captured_at,
 		sample_count,reading_count,first_reading_kwh,first_reading_at,last_reading_kwh,last_reading_at,min_reading_kwh,max_reading_kwh,decrease_count)
@@ -101,7 +101,7 @@ func TestPublishedSourceInputsHoldTheFleetMeterIntervals(t *testing.T) {
 	in.Configuration.Sources = append(in.Configuration.Sources, reporting.Source{ID: source, Metric: "meter", SourceRef: "commissioning record"})
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "declared facility meter", in)
 	require.NoError(t, err)
-	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner})
+	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision})
 	require.NoError(t, err)
 	issued, err := f.svc.PublishReport(t.Context(), f.host, f.org, account.AccountID, draft.ReportID, draft.Revision, "reviewed source")
 	require.NoError(t, err)
@@ -155,7 +155,7 @@ func TestAccountAnalysisEnergyCountsAnHourOnceAcrossAdjacentCoverageRecords(t *t
 }
 
 func TestReportPreparationWaitsForTheMeterCloserOnlyWithADeclaredMeter(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	c := in.Coverage[0]
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "no meter source", in)
 	require.NoError(t, err)
@@ -168,7 +168,7 @@ func TestReportPreparationWaitsForTheMeterCloserOnlyWithADeclaredMeter(t *testin
 	require.NoError(t, err)
 
 	// An account without a declared meter does not read the hold, so it does not wait.
-	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision}
 	opts.Period.AsOf = reportAsOf(t, f)
 	quick, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -222,7 +222,7 @@ func TestReportPreparationWaitsForTheMeterCloserOnlyWithADeclaredMeter(t *testin
 }
 
 func TestReportPreparationReadsTheMeterHoldAsOfTheEvidenceCutoff(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	c := in.Coverage[0]
 	// The request uses the clock skew allowance, thus its as-of time is after
 	// the evidence cutoff. The closer captures these hours between the two.
@@ -236,7 +236,7 @@ func TestReportPreparationReadsTheMeterHoldAsOfTheEvidenceCutoff(t *testing.T) {
 	in.Configuration.Sources = append(in.Configuration.Sources, reporting.Source{ID: fmt.Sprintf("%s%d", reporting.FleetMeterSourcePrefix, c.ContainerID), Metric: "meter", SourceRef: "commissioning record"})
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "declared facility meter", in)
 	require.NoError(t, err)
-	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner})
+	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision})
 	require.NoError(t, err)
 	issued, err := f.svc.PublishReport(t.Context(), f.host, f.org, account.AccountID, draft.ReportID, draft.Revision, "reviewed source")
 	require.NoError(t, err)
