@@ -96,25 +96,9 @@ export default [
           groups: ["external", "builtin", "internal", "parent", "sibling", "index"],
           pathGroups: [
             {
-              pattern: "assets",
-              group: "internal",
-            },
-            {
-              pattern: "common",
-              group: "internal",
-            },
-            {
-              pattern: "components",
-              group: "internal",
-            },
-            {
               pattern: "motion/react",
               group: "external",
               position: "before",
-            },
-            {
-              pattern: "pages",
-              group: "internal",
             },
             {
               pattern: "react",
