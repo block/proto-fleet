@@ -2,6 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRe
 import { clone, create } from "@bufbuild/protobuf";
 
 import { useBuildings } from "@/protoFleet/api/buildings";
+import { FLEET_SELECTABLE_PAIRING_STATUSES } from "@/protoFleet/api/fleetVisiblePairingFilter";
 import {
   SortConfigSchema,
   SortDirection as SortDirectionProto,
@@ -21,7 +22,6 @@ import useFleet from "@/protoFleet/api/useFleet";
 import MinerSearchInput from "@/protoFleet/components/MinerSearchInput";
 import type { SiteFilterFields } from "@/protoFleet/components/PageHeader/SitePicker";
 import { INACTIVE_PLACEHOLDER } from "@/protoFleet/features/fleetManagement/components/MinerList/constants";
-import { FLEET_SELECTABLE_PAIRING_STATUSES } from "@/protoFleet/features/fleetManagement/utils/fleetVisiblePairingFilter";
 import {
   getMinerBuildingId,
   getMinerBuildingLabel,

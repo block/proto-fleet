@@ -1,9 +1,14 @@
 import { useMemo, useState } from "react";
 import { action } from "storybook/actions";
-import { DeviceAction, deviceActions, PerformanceAction, performanceActions } from "../MinerActionsMenu/constants";
 import { BulkAction } from "./types";
 import { BulkActionsPopover } from ".";
 import BulkActionsWidgetComponent from ".";
+import {
+  DeviceAction,
+  deviceActions,
+  PerformanceAction,
+  performanceActions,
+} from "@/protoFleet/constants/minerActions";
 import { ArrowLeftCompact, Curtail, LEDIndicator, Rectangle } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";
 import { variants } from "@/shared/components/Button";

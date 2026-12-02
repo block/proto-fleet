@@ -2,13 +2,13 @@ import { Fragment, type ReactNode } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
-import { deviceActions, groupActions, performanceActions, settingsActions } from "./constants";
 import MinerActionsMenu from "./MinerActionsMenu";
 import {
   MinerListFilterSchema,
   MinerStateSnapshotSchema,
   PairingStatus,
 } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
+import { deviceActions, groupActions, performanceActions, settingsActions } from "@/protoFleet/constants/minerActions";
 
 // Use vi.hoisted to properly hoist mock variable declarations
 const {

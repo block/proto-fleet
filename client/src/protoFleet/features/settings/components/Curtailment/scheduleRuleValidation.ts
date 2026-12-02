@@ -1,10 +1,6 @@
 import type { ResponseProfile, ScheduleRuleFormValues } from "@/protoFleet/api/curtailmentTypes";
 import { resolveScheduleTime } from "@/protoFleet/features/settings/components/Curtailment/scheduleWindowTiming";
-import {
-  formatDateParts,
-  getTimeZoneDateTimeParts,
-  parseDate,
-} from "@/protoFleet/features/settings/utils/scheduleDateUtils";
+import { formatDateParts, getTimeZoneDateTimeParts, parseDate } from "@/protoFleet/utils/scheduleDateUtils";
 
 const maxOneTimeDurationMs = 7 * 24 * 60 * 60 * 1000;
 

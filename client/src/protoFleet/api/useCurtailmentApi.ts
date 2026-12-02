@@ -29,6 +29,10 @@ import {
   mapCurtailmentHistoryEvent,
 } from "@/protoFleet/api/curtailmentMappers";
 import {
+  buildStartCurtailmentRequest,
+  buildUpdateCurtailmentEventRequest,
+} from "@/protoFleet/api/curtailmentRequestBuilders";
+import {
   type ActiveCurtailmentEvent,
   type CurtailmentEventState,
   type CurtailmentHistoryEvent,
@@ -47,10 +51,6 @@ import {
 } from "@/protoFleet/api/generated/curtailment/v1/curtailment_pb";
 import { assertNotAborted, isAbortError, isAuthOrPermissionError, toError } from "@/protoFleet/api/requestErrors";
 import type { SiteNameById } from "@/protoFleet/api/siteNames";
-import {
-  buildStartCurtailmentRequest,
-  buildUpdateCurtailmentEventRequest,
-} from "@/protoFleet/features/energy/curtailmentRequestBuilders";
 import { useAuthErrors } from "@/protoFleet/store";
 
 export interface RefreshCurtailmentOptions {

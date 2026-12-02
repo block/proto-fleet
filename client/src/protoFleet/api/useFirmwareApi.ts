@@ -3,8 +3,8 @@ import { API_PROXY_BASE } from "@/protoFleet/api/constants";
 import { fetchSessionJson } from "@/protoFleet/api/fetchSessionJson";
 import { PSU_FIRMWARE_COMPONENT } from "@/protoFleet/api/firmwareComponent";
 import { extractFetchError, useFileUpload } from "@/protoFleet/api/useFileUpload";
-import { minerTargetKey } from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/minerTarget";
 import { useLogout } from "@/protoFleet/store";
+import { minerTargetKey } from "@/protoFleet/utils/minerTarget";
 
 export { computeSha256 } from "@/protoFleet/utils/crypto";
 

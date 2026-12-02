@@ -4,7 +4,7 @@ import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useTankHistory } from "./useTankHistory";
 import { MeasurementType, MetricSchema } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
-import { getGranularityForDuration } from "@/protoFleet/features/dashboard/utils/granularity";
+import { getGranularityForDuration } from "@/protoFleet/utils/granularity";
 import { fleetDurations, getFleetDurationMs } from "@/shared/components/DurationSelector";
 
 const api = vi.hoisted(() => ({ getTankHistory: vi.fn() }));

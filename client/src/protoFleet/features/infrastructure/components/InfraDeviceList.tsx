@@ -5,6 +5,13 @@ import AddInfraDeviceModal from "./AddInfraDevice/AddInfraDeviceModal";
 import InfraDeviceDetailModal from "./InfraDeviceDetail/InfraDeviceDetailModal";
 import ManageColumnsModal, { type InfraColumnPreference } from "./ManageColumnsModal";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
+import type {
+  InfraBuildingOption,
+  InfraDeviceDraft,
+  InfraDeviceItem,
+  InfraDevicePatch,
+  InfraRackOption,
+} from "@/protoFleet/api/infrastructureTypes";
 import { PAGE_SCROLL_CHROME_WIDTH } from "@/protoFleet/constants/layout";
 import { formatDeviceType } from "@/protoFleet/features/infrastructure/deviceType";
 import { summarizeDriverConfig } from "@/protoFleet/features/infrastructure/driverForms";
@@ -13,13 +20,6 @@ import {
   infraRackOptionsFromDevices,
   uniqueSortedLocationNames,
 } from "@/protoFleet/features/infrastructure/locationOptions";
-import type {
-  InfraBuildingOption,
-  InfraDeviceDraft,
-  InfraDeviceItem,
-  InfraDevicePatch,
-  InfraRackOption,
-} from "@/protoFleet/features/infrastructure/types";
 import { ChevronDown, Plus, Slider } from "@/shared/assets/icons";
 import Button, { sizes as buttonSizes, variants } from "@/shared/components/Button";
 import Dialog from "@/shared/components/Dialog";

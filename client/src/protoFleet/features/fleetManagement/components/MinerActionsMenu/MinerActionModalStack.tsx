@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useRef } from "react";
 
-import { deviceActions, groupActions, performanceActions, settingsActions } from "./constants";
 import CoolingModeModal from "./CoolingModeModal";
 import FirmwareUpdateModal from "./FirmwareUpdateModal";
 import ManagePowerModal from "./ManagePowerModal";
 import { ManageSecurityModal, UpdateMinerPasswordModal } from "./ManageSecurity";
 import { type useMinerActions } from "./useMinerActions";
+import { applyFleetVisiblePairingStatuses } from "@/protoFleet/api/fleetVisiblePairingFilter";
 import type { MinerListFilter } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import { useDeviceSets } from "@/protoFleet/api/useDeviceSets";
 import ParentPickerModal from "@/protoFleet/components/ParentPickerModal";
+import { deviceActions, groupActions, performanceActions, settingsActions } from "@/protoFleet/constants/minerActions";
 import AuthenticateFleetModal from "@/protoFleet/features/auth/components/AuthenticateFleetModal";
-import { applyFleetVisiblePairingStatuses } from "@/protoFleet/features/fleetManagement/utils/fleetVisiblePairingFilter";
 import { resolveAllModeIds } from "@/protoFleet/features/fleetManagement/utils/resolveAllModeMiners";
 import { type SelectionMode } from "@/shared/components/List";
 import { pushToast, removeToast, STATUSES, updateToast } from "@/shared/features/toaster";

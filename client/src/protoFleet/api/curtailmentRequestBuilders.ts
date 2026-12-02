@@ -1,5 +1,10 @@
 import { create } from "@bufbuild/protobuf";
 import {
+  curtailmentNumericFieldLimits,
+  getOptionalUint32Setting,
+  parseOptionalUint32Field,
+} from "@/protoFleet/api/curtailmentNumericFields";
+import {
   buildCurtailmentScopes,
   curtailmentScopeSchemaVersion,
   type CurtailmentScopeSelection,
@@ -20,11 +25,6 @@ import {
   type UpdateCurtailmentEventRequest,
   UpdateCurtailmentEventRequestSchema,
 } from "@/protoFleet/api/generated/curtailment/v1/curtailment_pb";
-import {
-  curtailmentNumericFieldLimits,
-  getOptionalUint32Setting,
-  parseOptionalUint32Field,
-} from "@/protoFleet/features/energy/curtailmentNumericFields";
 
 type OptionalUint32FieldOptions = Parameters<typeof parseOptionalUint32Field>[1];
 

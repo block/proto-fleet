@@ -8,7 +8,7 @@ import {
   ListInventoryRequestSchema,
 } from "./generated/fleetinventory/v1/fleetinventory_pb";
 import { type MinerListFilter, MinerListFilterSchema } from "./generated/fleetmanagement/v1/fleetmanagement_pb";
-import { FLEET_VISIBLE_PAIRING_STATUSES } from "@/protoFleet/features/fleetManagement/utils/fleetVisiblePairingFilter";
+import { FLEET_VISIBLE_PAIRING_STATUSES } from "@/protoFleet/api/fleetVisiblePairingFilter";
 
 export function inventorySort(sort?: SortConfig): InventorySort {
   const fields: Partial<Record<SortField, InventorySort>> = {

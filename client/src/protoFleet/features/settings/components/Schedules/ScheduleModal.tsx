@@ -37,11 +37,8 @@ import {
 } from "@/protoFleet/features/settings/components/Schedules/scheduleValidation";
 import SiteSelectionModal from "@/protoFleet/features/settings/components/Schedules/SiteSelectionModal";
 import WeekdaySelect from "@/protoFleet/features/settings/components/Schedules/WeekdaySelect";
-import {
-  formatDateValue,
-  parseDate as parseScheduleDate,
-} from "@/protoFleet/features/settings/utils/scheduleDateUtils";
 import { useHasPermission } from "@/protoFleet/store";
+import { formatDateValue, parseDate as parseScheduleDate } from "@/protoFleet/utils/scheduleDateUtils";
 import { variants } from "@/shared/components/Button";
 import { DatePickerField } from "@/shared/components/DatePicker";
 import FullScreenTwoPaneModal from "@/shared/components/FullScreenTwoPaneModal";

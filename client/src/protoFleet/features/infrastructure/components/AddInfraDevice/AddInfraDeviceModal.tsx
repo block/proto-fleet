@@ -2,12 +2,8 @@ import { useCallback, useState } from "react";
 
 import ManualAddStep, { type ManualAddStepState } from "./ManualAddStep";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
+import type { InfraBuildingOption, InfraDeviceDraft, InfraRackOption } from "@/protoFleet/api/infrastructureTypes";
 import ActionErrorBanner from "@/protoFleet/features/infrastructure/components/ActionErrorBanner";
-import type {
-  InfraBuildingOption,
-  InfraDeviceDraft,
-  InfraRackOption,
-} from "@/protoFleet/features/infrastructure/types";
 import { variants } from "@/shared/components/Button";
 import Modal from "@/shared/components/Modal";
 

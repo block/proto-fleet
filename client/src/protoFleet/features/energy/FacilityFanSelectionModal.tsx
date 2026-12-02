@@ -1,10 +1,7 @@
 import { useMemo, useState } from "react";
 
+import { curtailmentNumericFieldLimits, parseOptionalUint32Field } from "@/protoFleet/api/curtailmentNumericFields";
 import { formatScopeCount } from "@/protoFleet/api/curtailmentScopes";
-import {
-  curtailmentNumericFieldLimits,
-  parseOptionalUint32Field,
-} from "@/protoFleet/features/energy/curtailmentNumericFields";
 import {
   maxFacilityFanDeviceSelections,
   selectAllFacilityFanDeviceIds,

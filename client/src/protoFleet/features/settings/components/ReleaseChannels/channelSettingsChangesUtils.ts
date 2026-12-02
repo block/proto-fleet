@@ -12,7 +12,7 @@ import { sameSelection, scopeSelectionFields } from "./scopeUtils";
 import { type RolloutBehavior, RolloutMethod } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
 import { gatesAfterBatch, hasSampledLimit } from "@/protoFleet/api/rolloutBehavior";
 import type { ReleaseChannelDraft } from "@/protoFleet/api/useReleaseChannels";
-import { trimMinerTarget } from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/minerTarget";
+import { trimMinerTarget } from "@/protoFleet/utils/minerTarget";
 
 // Keep the normal duration vocabulary while making sub-minute differences
 // visible even when the shared formatter rounds them to the same minute.

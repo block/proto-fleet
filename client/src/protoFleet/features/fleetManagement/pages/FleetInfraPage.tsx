@@ -4,6 +4,7 @@ import { Navigate } from "react-router-dom";
 import { useBuildings } from "@/protoFleet/api/buildings";
 import type { BuildingWithCounts } from "@/protoFleet/api/generated/buildings/v1/buildings_pb";
 import type { DeviceSet } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
+import type { InfraDeviceDraft, InfraDeviceItem, InfraDevicePatch } from "@/protoFleet/api/infrastructureTypes";
 import { buildKnownSiteIds } from "@/protoFleet/api/sites";
 import { useDeviceSets } from "@/protoFleet/api/useDeviceSets";
 import useInfrastructureDevices from "@/protoFleet/api/useInfrastructureDevices";
@@ -15,7 +16,6 @@ import {
   uniqueInfraRackOptions,
   uniqueSortedLocationNames,
 } from "@/protoFleet/features/infrastructure/locationOptions";
-import type { InfraDeviceDraft, InfraDeviceItem, InfraDevicePatch } from "@/protoFleet/features/infrastructure/types";
 import { useHasPermission } from "@/protoFleet/store";
 
 interface FleetInfraPageProps {

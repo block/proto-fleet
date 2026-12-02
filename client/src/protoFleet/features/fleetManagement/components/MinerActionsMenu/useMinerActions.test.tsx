@@ -1,7 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create as createProto } from "@bufbuild/protobuf";
-import { deviceActions, performanceActions, settingsActions, type SupportedAction } from "./constants";
 import { useMinerActions } from "./useMinerActions";
 import { CoolingMode } from "@/protoFleet/api/generated/common/v1/cooling_pb";
 import {
@@ -15,6 +14,12 @@ import {
   PerformanceMode,
 } from "@/protoFleet/api/generated/minercommand/v1/command_pb";
 import { DeviceStatus } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
+import {
+  deviceActions,
+  performanceActions,
+  settingsActions,
+  type SupportedAction,
+} from "@/protoFleet/constants/minerActions";
 import { Settings } from "@/shared/assets/icons";
 import * as toaster from "@/shared/features/toaster";
 

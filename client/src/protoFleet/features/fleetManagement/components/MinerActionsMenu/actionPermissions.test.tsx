@@ -3,7 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import { type BulkAction } from "../BulkActions/types";
 import { ACTION_PERMISSIONS, usePermittedActions } from "./actionPermissions";
-import { deviceActions, performanceActions, settingsActions, type SupportedAction } from "./constants";
+import {
+  deviceActions,
+  performanceActions,
+  settingsActions,
+  type SupportedAction,
+} from "@/protoFleet/constants/minerActions";
 
 vi.mock("@/protoFleet/store", () => ({
   usePermissions: vi.fn(),

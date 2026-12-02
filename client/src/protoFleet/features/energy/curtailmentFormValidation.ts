@@ -1,4 +1,11 @@
 import { getValidSiteScopeIds, withDefaultSiteScope, withResponseProfileScope } from "./curtailmentFormScope";
+
+import {
+  curtailmentNumericFieldLimits,
+  nonAdminBatchIntervalMax,
+  parseOptionalUint32Field,
+} from "@/protoFleet/api/curtailmentNumericFields";
+import { customResponseProfileId } from "@/protoFleet/api/curtailmentRequestBuilders";
 import type {
   CurtailmentFormErrors,
   CurtailmentFormValues,
@@ -6,13 +13,6 @@ import type {
   CurtailmentStartModalMode,
   CurtailmentStartModalVariant,
 } from "@/protoFleet/api/curtailmentTypes";
-
-import {
-  curtailmentNumericFieldLimits,
-  nonAdminBatchIntervalMax,
-  parseOptionalUint32Field,
-} from "@/protoFleet/features/energy/curtailmentNumericFields";
-import { customResponseProfileId } from "@/protoFleet/features/energy/curtailmentRequestBuilders";
 
 export const defaultValues: CurtailmentFormValues = {
   scopeType: "wholeOrg",

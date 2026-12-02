@@ -15,6 +15,10 @@ import {
   getBulkRenameSuccessMessage,
 } from "./bulkRenameToastMessages";
 import { fleetManagementClient } from "@/protoFleet/api/clients";
+import {
+  applyFleetSelectablePairingStatuses,
+  isFleetSelectablePairingStatus,
+} from "@/protoFleet/api/fleetVisiblePairingFilter";
 import { DeviceIdentifierListSchema } from "@/protoFleet/api/generated/common/v1/device_selector_pb";
 import {
   type SortConfig,
@@ -28,10 +32,6 @@ import {
   type MinerStateSnapshot,
 } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import useRenameMiners from "@/protoFleet/api/useRenameMiners";
-import {
-  applyFleetSelectablePairingStatuses,
-  isFleetSelectablePairingStatus,
-} from "@/protoFleet/features/fleetManagement/utils/fleetVisiblePairingFilter";
 import { useAuthErrors, useBulkRenamePreferences, useSetBulkRenamePreferences } from "@/protoFleet/store";
 import {
   type BulkRenamePreferences,

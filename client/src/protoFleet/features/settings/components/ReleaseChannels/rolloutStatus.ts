@@ -22,7 +22,7 @@ import type {
   ChannelView,
   ChannelModelGroupView as ReleaseChannelModelGroup,
 } from "@/protoFleet/api/useReleaseChannels";
-import { minerTargetKey } from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/minerTarget";
+import { minerTargetKey } from "@/protoFleet/utils/minerTarget";
 import type { Segment } from "@/shared/components/CompositionBar";
 import type { TemperatureUnit } from "@/shared/features/preferences";
 import { getDisplayValue } from "@/shared/utils/stringUtils";

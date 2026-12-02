@@ -7,7 +7,7 @@ import {
   type ReportPeriodOption,
   scheduledPeriodOptions,
 } from "../reportPeriodOptions";
-import { addDaysToDateValue, formatDateValue, parseDate } from "@/protoFleet/features/settings/utils/scheduleDateUtils";
+import { addDaysToDateValue, formatDateValue, parseDate } from "@/protoFleet/utils/scheduleDateUtils";
 import { DatePickerField } from "@/shared/components/DatePicker";
 import Select from "@/shared/components/Select";
 
