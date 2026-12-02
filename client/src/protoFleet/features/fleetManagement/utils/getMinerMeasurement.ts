@@ -2,7 +2,7 @@ import type { Measurement } from "@/protoFleet/api/generated/common/v1/measureme
 import type { MinerStateSnapshot } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import { PairingStatus } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import { DeviceStatus } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
-import { getLatestMeasurementWithData } from "@/shared/utils/measurementUtils";
+import { getLatestMeasurementWithData } from "@/protoFleet/utils/measurementUtils";
 
 // Stable reference for empty measurement array (prevents infinite re-renders when used in components)
 const EMPTY_MEASUREMENT: Measurement[] = [];

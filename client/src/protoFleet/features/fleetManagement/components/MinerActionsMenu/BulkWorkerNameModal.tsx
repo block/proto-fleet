@@ -35,6 +35,7 @@ import {
   useFleetStore,
   useSetBulkWorkerNamePreferences,
 } from "@/protoFleet/store";
+import { getLatestMeasurementWithData } from "@/protoFleet/utils/measurementUtils";
 import {
   bulkRenameModes,
   type BulkRenamePreferences,
@@ -48,7 +49,6 @@ import BulkWorkerNameEditor from "@/shared/components/BulkRename/BulkWorkerNameE
 import { type SelectionMode } from "@/shared/components/List";
 import { pushToast, removeToast, STATUSES as TOAST_STATUSES, updateToast } from "@/shared/features/toaster";
 import { useWindowDimensions } from "@/shared/hooks/useWindowDimensions";
-import { getLatestMeasurementWithData } from "@/shared/utils/measurementUtils";
 
 interface BulkWorkerNameModalProps {
   open: boolean;

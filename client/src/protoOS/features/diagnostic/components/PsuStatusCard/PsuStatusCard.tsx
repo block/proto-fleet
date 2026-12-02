@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ProtoOSStatusModal as StatusModal } from "@/protoOS/components/StatusModal";
+import TemperatureValue from "@/protoOS/components/TemperatureValue";
 import { usePsuObservationTime } from "@/protoOS/hooks/usePsuObservationTime";
 import { useMinerStore } from "@/protoOS/store";
 import type { ComponentId, MetricTelemetry } from "@/protoOS/store/contract";
@@ -17,7 +18,6 @@ import { Alert, PsuIndicatorV2 as PsuIndicator } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";
 import PowerValue from "@/shared/components/PowerValue";
 import PsuCard from "@/shared/components/PsuCard";
-import TemperatureValue from "@/shared/components/TemperatureValue";
 import VoltageValue from "@/shared/components/VoltageValue";
 
 type PsuStatusCardProps = ({ slot: number; componentId?: never } | { componentId: ComponentId; slot?: never }) & {
