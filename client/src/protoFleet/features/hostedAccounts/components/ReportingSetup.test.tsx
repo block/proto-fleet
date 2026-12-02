@@ -127,7 +127,6 @@ const memberSetup = (canManageRepresentatives: boolean) =>
     canCreate: true,
     canAdminister: true,
     canManageRepresentatives,
-    owners: [{ userId: "preparer", username: "Preparer" }],
     authorities: [{ userId: "publisher", username: "Publisher" }],
     input: {
       revision: 3n,
@@ -161,7 +160,6 @@ it("uses only the selected account members for representative choices", async ()
   const choices = form.getAllByRole("button", { name: "Representative" });
   await user.click(choices[1]);
   expect(await screen.findByRole("option", { name: "Account teammate" })).toBeInTheDocument();
-  expect(screen.queryByRole("option", { name: "Preparer" })).not.toBeInTheDocument();
   expect(screen.queryByRole("option", { name: "Publisher" })).not.toBeInTheDocument();
 });
 it("preserves representatives while a preparer without team management edits other configuration", async () => {

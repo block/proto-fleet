@@ -12,6 +12,7 @@ import {
   ExportHostReportResponseSchema,
   GetHostReportingSetupResponseSchema,
   GetHostReportResponseSchema,
+  HostReportingAuthoritySchema,
   type HostReportingSetup,
   HostReportingSetupSchema,
   type HostReportQueueItem,
@@ -63,7 +64,6 @@ function mount(
     canCreate: true,
     canReadRequests: true,
     canCreateRequests: true,
-    owners: [{ userId: "operator", username: "Casey" }],
     input: {
       revision: 2n,
       configuration: { timezone: "UTC", reportingYearMonth: 1, reportingYearDay: 1 },
@@ -207,8 +207,6 @@ describe("host report publication", () => {
     expect(form.queryByRole("button", { name: "Reporting month" })).not.toBeInTheDocument();
     expect(form.getByRole("button", { name: "Create draft" })).toBeDisabled();
     await user.type(form.getByLabelText("Replacement reason (visible to client)"), "Reviewed late meter evidence");
-    await user.click(form.getByRole("button", { name: "Accountable reporting owner" }));
-    await user.click(await screen.findByRole("option", { name: "Casey" }));
     await user.click(form.getByRole("button", { name: "Create draft" }));
     await waitFor(() =>
       expect(prepare).toHaveBeenCalledWith(
@@ -409,7 +407,14 @@ describe("reporting access and recorded requests", () => {
       canCreate: false,
       canReadRequests: false,
       canCreateRequests: false,
-      authorities: [],
+      authorities: [
+        create(HostReportingAuthoritySchema, {
+          userId: "operator",
+          username: "Casey",
+          canCreate: true,
+          allSites: true,
+        }),
+      ],
     });
     const reports = vi
       .mocked(hostedAccountsClient.listHostReports)
@@ -425,7 +430,7 @@ describe("reporting access and recorded requests", () => {
     const form = within(screen.getByRole("dialog", { name: "Reporting permissions" }));
     await user.click(form.getByRole("button", { name: "Operator" }));
     await user.click(await screen.findByRole("option", { name: "Casey" }));
-    // An owner without a stored grant is a manager with implicit all-site authority.
+    // A manager without a stored grant is listed with implicit all-site authority.
     expect(form.getByLabelText("Create reports")).toBeChecked();
     expect(form.getByRole("radio", { name: "All account sites" })).toBeChecked();
     await user.click(form.getByRole("radio", { name: "Specific sites" }));
@@ -547,8 +552,6 @@ describe("reporting access and recorded requests", () => {
     fireEvent.click(screen.getByTestId("period-last-day-trigger"));
     fireEvent.click(screen.getByTestId("period-last-day-calendar-prev-month"));
     fireEvent.click(screen.getByTestId("period-last-day-calendar-day-31"));
-    await user.click(form.getByRole("button", { name: "Accountable reporting owner" }));
-    await user.click(await screen.findByRole("option", { name: "Casey" }));
     await user.click(form.getByRole("button", { name: "Create draft" }));
     await waitFor(() =>
       expect(prepare).toHaveBeenCalledWith(
@@ -655,21 +658,20 @@ it.each([
         {
           accountId: "client",
           accountName: "Northstar",
-          ownerUsername: "Casey",
           queueId: "queue",
           report: { report: { reportId: "report", status } },
         },
       ],
     }).items,
   );
-  await screen.findByRole("cell", { name: view === "queue" ? "Casey" : "Required information missing" });
+  await screen.findByRole("cell", { name: view === "queue" ? "Northstar" : "Required information missing" });
   expect(screen.queryByRole("columnheader", { name: "Next action" })).not.toBeInTheDocument();
   for (const row of screen.getAllByRole("row")) {
     expect(within(row).queryByRole("button")).not.toBeInTheDocument();
     expect(within(row).queryByRole("link")).not.toBeInTheDocument();
   }
   await user.click(
-    await screen.findByRole("cell", { name: view === "queue" ? "Casey" : "Required information missing" }),
+    await screen.findByRole("cell", { name: view === "queue" ? "Northstar" : "Required information missing" }),
   );
   await screen.findByRole("navigation", { name: "Report sheets" });
   expect(get).toHaveBeenCalledWith({ accountId: "client", reportId: "report" }, expect.anything());
@@ -784,8 +786,6 @@ it("prepares official calendar periods in the approved reporting timezone", asyn
     "November",
   ]);
   await user.click(await screen.findByRole("option", { name: "October" }));
-  await user.click(form.getByRole("button", { name: "Accountable reporting owner" }));
-  await user.click(await screen.findByRole("option", { name: "Casey" }));
   await user.click(form.getByRole("button", { name: "Create draft" }));
   await waitFor(() =>
     expect(prepare).toHaveBeenCalledWith(
@@ -871,8 +871,6 @@ it.each([
     expect(options.slice(-1)[0]).toBe(pick);
     await user.click(screen.getByRole("option", { name: pick }));
   } else expect(form.getByRole("button", { name: "Year" })).toHaveTextContent("2026");
-  await user.click(form.getByRole("button", { name: "Accountable reporting owner" }));
-  await user.click(await screen.findByRole("option", { name: "Casey" }));
   await user.click(form.getByRole("button", { name: "Create draft" }));
   await waitFor(() =>
     expect(prepare).toHaveBeenCalledWith(
@@ -909,8 +907,6 @@ it("rebuilds a period seeded in an earlier reporting timezone in the current one
   const form = within(screen.getByRole("dialog", { name: "Create report" }));
   expect(form.getByLabelText("Reporting timezone")).toHaveValue("Africa/Nairobi");
   expect(form.getByRole("button", { name: "Reporting month" })).toHaveTextContent("August");
-  await user.click(form.getByRole("button", { name: "Accountable reporting owner" }));
-  await user.click(await screen.findByRole("option", { name: "Casey" }));
   await user.click(form.getByRole("button", { name: "Create draft" }));
   await waitFor(() =>
     expect(prepare).toHaveBeenCalledWith(
@@ -948,8 +944,6 @@ it("asks for a later evidence time when a rebuilt period ends after the seeded o
     .mockResolvedValue(create(PrepareHostReportResponseSchema));
   await user.click(await screen.findByRole("button", { name: "Create report" }));
   const form = within(screen.getByRole("dialog", { name: "Create report" }));
-  await user.click(form.getByRole("button", { name: "Accountable reporting owner" }));
-  await user.click(await screen.findByRole("option", { name: "Casey" }));
   expect(form.getByText(/Evidence must be dated at or after the end of the period/)).toBeInTheDocument();
   expect(form.getByRole("button", { name: "Create draft" })).toBeDisabled();
   fireEvent.change(form.getByLabelText("Evidence as of (America/New_York)"), { target: { value: "2026-09-01T00:00" } });

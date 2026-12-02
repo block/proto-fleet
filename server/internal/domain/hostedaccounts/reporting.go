@@ -39,7 +39,6 @@ type ReportRecord struct {
 	Result           reporting.Result   `json:"result"`
 	Status           string             `json:"status"`
 	CreatedBy        int64              `json:"createdBy"`
-	OwnerID          int64              `json:"ownerId"`
 	IssuedAt         *time.Time         `json:"issuedAt,omitempty"`
 	IssuedBy         int64              `json:"issuedBy,omitempty"`
 	CorrectionOf     string             `json:"correctionOf,omitempty"`
@@ -56,7 +55,6 @@ type DraftReportOptions struct {
 	ExpectedRevision int64
 	CorrectionOf     string
 	CorrectionReason string
-	OwnerUserID      string
 }
 type DeliveryEvidence struct {
 	ID              int64      `json:"id,omitempty"`
@@ -83,7 +81,7 @@ func decodeReport(row sqlc.HostedReport) (ReportRecord, error) {
 	if len(row.Result) > reporting.MaxResultJSONBytes {
 		return ReportRecord{}, fleeterror.NewFailedPreconditionError("report result exceeds supported byte limit")
 	}
-	out := ReportRecord{ID: row.ID, ReportID: row.ReportID, SeriesID: row.SeriesID, Number: row.Number, Revision: row.Revision, InputRevision: row.InputRevision, Status: row.Status, CreatedBy: row.CreatedBy, OwnerID: row.OwnerID, IssuedAt: reportTime(row.IssuedAt), IssuedBy: row.IssuedBy.Int64, CorrectionReason: row.CorrectionReason, Exception: row.IncompleteException, SiteIDs: row.SiteIds}
+	out := ReportRecord{ID: row.ID, ReportID: row.ReportID, SeriesID: row.SeriesID, Number: row.Number, Revision: row.Revision, InputRevision: row.InputRevision, Status: row.Status, CreatedBy: row.CreatedBy, IssuedAt: reportTime(row.IssuedAt), IssuedBy: row.IssuedBy.Int64, CorrectionReason: row.CorrectionReason, Exception: row.IncompleteException, SiteIDs: row.SiteIds}
 	if err := json.Unmarshal(row.Period, &out.Period); err != nil {
 		return out, fmt.Errorf("decode report period: %w", err)
 	}
@@ -142,8 +140,8 @@ func (s *Service) PrepareReport(ctx context.Context, actorID, orgID int64, accou
 	if err := opts.Period.Validate(); err != nil {
 		return zero, fleeterror.NewInvalidArgumentError(err.Error())
 	}
-	if opts.InputRevision < 0 || opts.ExpectedRevision < 0 || opts.OwnerUserID == "" || (opts.ReportID != "" && (opts.ExpectedRevision == 0 || opts.CorrectionOf != "")) || (opts.ReportID == "" && opts.ExpectedRevision != 0) || (opts.CorrectionOf == "") != (strings.TrimSpace(opts.CorrectionReason) == "") || len(opts.CorrectionReason) > 2000 {
-		return zero, fleeterror.NewInvalidArgumentError("invalid report identity, correction, owner or revision")
+	if opts.InputRevision < 0 || opts.ExpectedRevision < 0 || (opts.ReportID != "" && (opts.ExpectedRevision == 0 || opts.CorrectionOf != "")) || (opts.ReportID == "" && opts.ExpectedRevision != 0) || (opts.CorrectionOf == "") != (strings.TrimSpace(opts.CorrectionReason) == "") || len(opts.CorrectionReason) > 2000 {
+		return zero, fleeterror.NewInvalidArgumentError("invalid report identity, correction or revision")
 	}
 	// Admit the actor before taking the cutoff, so a caller without reporting
 	// authority never share-locks the control row that every account's evidence
@@ -222,10 +220,6 @@ func (s *Service) PrepareReport(ctx context.Context, actorID, orgID int64, accou
 			}
 			correctionParent = &original
 		}
-		owner, err := q.GetReportingUser(ctx, sqlc.GetReportingUserParams{UserID: opts.OwnerUserID, OrganizationID: orgID})
-		if err != nil {
-			return zero, accessError(err)
-		}
 		if opts.Period.Kind == "ad_hoc" {
 			if !a.accountWideRequestsAllowed() {
 				return zero, denied()
@@ -299,7 +293,7 @@ func (s *Service) PrepareReport(ctx context.Context, actorID, orgID int64, accou
 					return zero, fleeterror.NewFailedPreconditionError("open a correction of the latest issued report")
 				}
 			}
-			row, err = q.RegenerateHostedReport(ctx, sqlc.RegenerateHostedReportParams{ID: previous.ID, Revision: opts.ExpectedRevision, OrganizationID: orgID, Period: periodJSON, PeriodStart: opts.Period.Start, PeriodEnd: opts.Period.End, AsOf: opts.Period.AsOf, Timezone: opts.Period.Timezone, Kind: opts.Period.Kind, InputRevision: inputRevision, Result: resultJSON, SiteIds: sites, CreatedBy: actorID, OwnerID: owner, EvidenceCutoff: evidenceCutoff})
+			row, err = q.RegenerateHostedReport(ctx, sqlc.RegenerateHostedReportParams{ID: previous.ID, Revision: opts.ExpectedRevision, OrganizationID: orgID, Period: periodJSON, PeriodStart: opts.Period.Start, PeriodEnd: opts.Period.End, AsOf: opts.Period.AsOf, Timezone: opts.Period.Timezone, Kind: opts.Period.Kind, InputRevision: inputRevision, Result: resultJSON, SiteIds: sites, CreatedBy: actorID, EvidenceCutoff: evidenceCutoff})
 			if errors.Is(err, sql.ErrNoRows) {
 				return zero, reportingConflict()
 			}
@@ -323,7 +317,7 @@ func (s *Service) PrepareReport(ctx context.Context, actorID, orgID int64, accou
 				}
 				correction = sql.NullInt64{Int64: correctionParent.ID, Valid: true}
 			}
-			row, err = q.CreateHostedReport(ctx, sqlc.CreateHostedReportParams{ReportID: uuid.NewString(), OrganizationID: orgID, AccountID: a.account.ID, SeriesID: series, Number: number, CorrectionOf: correction, CorrectionReason: strings.TrimSpace(opts.CorrectionReason), Kind: opts.Period.Kind, PeriodStart: opts.Period.Start, PeriodEnd: opts.Period.End, AsOf: opts.Period.AsOf, Timezone: opts.Period.Timezone, Period: periodJSON, InputRevision: inputRevision, Result: resultJSON, SiteIds: sites, CreatedBy: actorID, OwnerID: owner, EvidenceCutoff: evidenceCutoff})
+			row, err = q.CreateHostedReport(ctx, sqlc.CreateHostedReportParams{ReportID: uuid.NewString(), OrganizationID: orgID, AccountID: a.account.ID, SeriesID: series, Number: number, CorrectionOf: correction, CorrectionReason: strings.TrimSpace(opts.CorrectionReason), Kind: opts.Period.Kind, PeriodStart: opts.Period.Start, PeriodEnd: opts.Period.End, AsOf: opts.Period.AsOf, Timezone: opts.Period.Timezone, Period: periodJSON, InputRevision: inputRevision, Result: resultJSON, SiteIds: sites, CreatedBy: actorID, EvidenceCutoff: evidenceCutoff})
 			if err != nil {
 				return zero, err
 			}
@@ -504,7 +498,7 @@ func (s *Service) reportList(ctx context.Context, actorID, orgID int64, accountI
 	})
 }
 func reportSummaryRecord(account Account, row sqlc.ListHostedReportSummariesRow) (ReportRecord, error) {
-	record := ReportRecord{ID: row.ID, ReportID: row.ReportID, SeriesID: row.SeriesID, Number: row.Number, Revision: row.Revision, InputRevision: row.InputRevision, Status: row.Status, SiteIDs: row.SiteIds, CreatedBy: row.CreatedBy, OwnerID: row.OwnerID, IssuedAt: reportTime(row.IssuedAt), CorrectionOf: row.CorrectionOf, CorrectionReason: row.CorrectionReason, Exception: row.IncompleteException, DeliveryStatus: row.DeliveryStatus, AccountID: account.AccountID, AccountName: account.Name}
+	record := ReportRecord{ID: row.ID, ReportID: row.ReportID, SeriesID: row.SeriesID, Number: row.Number, Revision: row.Revision, InputRevision: row.InputRevision, Status: row.Status, SiteIDs: row.SiteIds, CreatedBy: row.CreatedBy, IssuedAt: reportTime(row.IssuedAt), CorrectionOf: row.CorrectionOf, CorrectionReason: row.CorrectionReason, Exception: row.IncompleteException, DeliveryStatus: row.DeliveryStatus, AccountID: account.AccountID, AccountName: account.Name}
 	record.Result.Complete = row.Complete
 	if err := json.Unmarshal(row.Period, &record.Period); err != nil {
 		return record, fmt.Errorf("decode report period summary: %w", err)
@@ -644,7 +638,6 @@ type ReportRequest struct {
 	SourceRef        string     `json:"sourceRef"`
 	Requester        string     `json:"requester"`
 	Scope            string     `json:"scope"`
-	OwnerUserID      string     `json:"ownerUserId"`
 	TargetAt         time.Time  `json:"targetAt"`
 	Limitations      string     `json:"limitations"`
 	CommunicationRef string     `json:"communicationRef"`
@@ -657,8 +650,8 @@ func (s *Service) CreateReportRequest(ctx context.Context, actorID, orgID int64,
 	if r.ReceivedAt.After(reportingEvidenceTimeLimit()) {
 		return ReportRequest{}, fleeterror.NewInvalidArgumentError("request receipt cannot be in the future")
 	}
-	if r.ReceivedAt.IsZero() || strings.TrimSpace(r.SourceRef) == "" || strings.TrimSpace(r.Requester) == "" || strings.TrimSpace(r.Scope) == "" || r.OwnerUserID == "" || (!r.TargetAt.IsZero() && r.TargetAt.Before(r.ReceivedAt)) || len(r.SourceRef) > 2000 || len(r.Requester) > 2000 || len(r.Scope) > 8000 || len(r.Limitations) > 8000 || len(r.CommunicationRef) > 2000 || len(r.DeliveryRef) > 2000 {
-		return ReportRequest{}, fleeterror.NewInvalidArgumentError("request receipt, source, requester, scope and owner required")
+	if r.ReceivedAt.IsZero() || strings.TrimSpace(r.SourceRef) == "" || strings.TrimSpace(r.Requester) == "" || strings.TrimSpace(r.Scope) == "" || (!r.TargetAt.IsZero() && r.TargetAt.Before(r.ReceivedAt)) || len(r.SourceRef) > 2000 || len(r.Requester) > 2000 || len(r.Scope) > 8000 || len(r.Limitations) > 8000 || len(r.CommunicationRef) > 2000 || len(r.DeliveryRef) > 2000 {
+		return ReportRequest{}, fleeterror.NewInvalidArgumentError("request receipt, source, requester and scope required")
 	}
 	if r.TargetAt.IsZero() {
 		r.TargetAt = r.ReceivedAt.AddDate(0, 0, 30)
@@ -676,15 +669,11 @@ func (s *Service) CreateReportRequest(ctx context.Context, actorID, orgID int64,
 		if !a.accountWideRequestsAllowed() {
 			return zero, denied()
 		}
-		owner, err := q.GetReportingUser(ctx, sqlc.GetReportingUserParams{UserID: r.OwnerUserID, OrganizationID: orgID})
-		if err != nil {
-			return zero, accessError(err)
-		}
-		_, err = q.CreateHostedReportRequest(ctx, sqlc.CreateHostedReportRequestParams{RequestID: r.RequestID, OrganizationID: orgID, AccountID: a.account.ID, ReceivedAt: r.ReceivedAt, SourceRef: r.SourceRef, Requester: r.Requester, Scope: r.Scope, OwnerID: owner, TargetAt: r.TargetAt, Limitations: r.Limitations, CommunicationRef: r.CommunicationRef, DeliveryRef: r.DeliveryRef, ActorID: actorID})
+		_, err = q.CreateHostedReportRequest(ctx, sqlc.CreateHostedReportRequestParams{RequestID: r.RequestID, OrganizationID: orgID, AccountID: a.account.ID, ReceivedAt: r.ReceivedAt, SourceRef: r.SourceRef, Requester: r.Requester, Scope: r.Scope, TargetAt: r.TargetAt, Limitations: r.Limitations, CommunicationRef: r.CommunicationRef, DeliveryRef: r.DeliveryRef, ActorID: actorID})
 		if err != nil {
 			return zero, err
 		}
-		if err = audit(ctx, q, a.actor, a.account, "create_report_request", map[string]any{"request_id": r.RequestID, "received_at": r.ReceivedAt, "source_ref": r.SourceRef, "scope": r.Scope, "owner_id": owner, "target_at": r.TargetAt, "limitations": r.Limitations, "communication_ref": r.CommunicationRef, "delivery_ref": r.DeliveryRef}); err != nil {
+		if err = audit(ctx, q, a.actor, a.account, "create_report_request", map[string]any{"request_id": r.RequestID, "received_at": r.ReceivedAt, "source_ref": r.SourceRef, "scope": r.Scope, "target_at": r.TargetAt, "limitations": r.Limitations, "communication_ref": r.CommunicationRef, "delivery_ref": r.DeliveryRef}); err != nil {
 			return zero, err
 		}
 		return r, nil
@@ -745,7 +734,7 @@ func (s *Service) ReportRequests(ctx context.Context, actorID, orgID int64, acco
 			out.NextPageToken = base64.RawURLEncoding.EncodeToString(payload)
 		}
 		for _, row := range rows {
-			out.Requests = append(out.Requests, ReportRequest{RequestID: row.RequestID, ReceivedAt: row.ReceivedAt, SourceRef: row.SourceRef, Requester: row.Requester, Scope: row.Scope, OwnerUserID: row.OwnerUserID, TargetAt: row.TargetAt, Limitations: row.Limitations, CommunicationRef: row.CommunicationRef, DeliveryRef: row.DeliveryRef, FulfilledAt: requestFulfilledAt(row.FulfilledAt), FulfillmentRef: row.FulfillmentRef})
+			out.Requests = append(out.Requests, ReportRequest{RequestID: row.RequestID, ReceivedAt: row.ReceivedAt, SourceRef: row.SourceRef, Requester: row.Requester, Scope: row.Scope, TargetAt: row.TargetAt, Limitations: row.Limitations, CommunicationRef: row.CommunicationRef, DeliveryRef: row.DeliveryRef, FulfilledAt: requestFulfilledAt(row.FulfilledAt), FulfillmentRef: row.FulfillmentRef})
 		}
 		return out, nil
 	})

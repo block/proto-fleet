@@ -18,9 +18,9 @@ func draftReportFixture(t *testing.T) (fixture, hostedaccounts.Account, int64, h
 	t.Helper()
 	f := setup(t)
 	client := f.client(t, "Reports client", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	_, reviewer := reportActors(t, f, client.AccountID)
 	savedReportInputs(t, f, client.AccountID, reviewer, reportingInputs(t, f, client.AccountID, f.host), 0)
-	report, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, OwnerUserID: owner})
+	report, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1})
 	require.NoError(t, err)
 	report, err = f.svc.HostReport(t.Context(), reviewer, f.org, client.AccountID, report.ReportID)
 	require.NoError(t, err)
@@ -112,9 +112,7 @@ func TestHostedReportSharedCorrectionMustFollowLatestIssuedParent(t *testing.T) 
 	f, client, reviewer, draft := draftReportFixture(t)
 	original, err := f.svc.PublishReport(t.Context(), reviewer, f.org, client.AccountID, draft.ReportID, draft.Revision, "reviewed exception")
 	require.NoError(t, err)
-	var owner string
-	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT user_id FROM "user" WHERE id=$1`, f.host).Scan(&owner))
-	options := hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, OwnerUserID: owner, CorrectionOf: original.ReportID, CorrectionReason: "late evidence"}
+	options := hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, CorrectionOf: original.ReportID, CorrectionReason: "late evidence"}
 	first, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, options)
 	require.NoError(t, err)
 	second, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, options)
@@ -191,8 +189,8 @@ func TestHostedReportPublicationRejectsLegacyDuplicateOriginal(t *testing.T) {
 	f, client, reviewer, first := draftReportFixture(t)
 	duplicate := uuid.NewString()
 	// Model two originals retained from before the preparation guard existed.
-	_, err := f.db.ExecContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,owner_id)
- SELECT $1,organization_id,account_id,$2,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,owner_id FROM hosted_report WHERE id=$3`, duplicate, uuid.NewString(), first.ID)
+	_, err := f.db.ExecContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by)
+ SELECT $1,organization_id,account_id,$2,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by FROM hosted_report WHERE id=$3`, duplicate, uuid.NewString(), first.ID)
 	require.NoError(t, err)
 	_, err = f.svc.PublishReport(t.Context(), reviewer, f.org, client.AccountID, first.ReportID, first.Revision, "reviewed source limitations")
 	require.NoError(t, err)
@@ -234,7 +232,7 @@ func TestHostedReportPublicationDeadlineRollsBackArtifacts(t *testing.T) {
 }
 
 func TestHostedReportPreparationDeadlineLeavesNoDraft(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "inputs", in)
 	require.NoError(t, err)
 	barrier, err := f.db.BeginTx(t.Context(), nil)
@@ -244,7 +242,7 @@ func TestHostedReportPreparationDeadlineLeavesNoDraft(t *testing.T) {
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
 	defer cancel()
-	_, err = f.svc.PrepareReport(ctx, f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner})
+	_, err = f.svc.PrepareReport(ctx, f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision})
 	require.True(t, fleeterror.IsFailedPreconditionError(err), "%v", err)
 	require.ErrorContains(t, err, "execution time budget")
 	var reports int

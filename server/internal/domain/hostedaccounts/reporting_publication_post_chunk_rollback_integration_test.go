@@ -28,12 +28,10 @@ func TestHostedReportPublicationRollsBackAfterWrittenChunk(t *testing.T) {
 		require.NotEmpty(t, oldBytes[name], name)
 	}
 
-	var owner string
-	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT user_id FROM "user" WHERE id=$1`, f.host).Scan(&owner))
 	period := oldDraft.Period
 	period.Start = period.Start.AddDate(0, -1, 0)
 	period.End = oldDraft.Period.Start
-	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: period, InputRevision: oldDraft.InputRevision, OwnerUserID: owner})
+	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: period, InputRevision: oldDraft.InputRevision})
 	require.NoError(t, err)
 	require.Equal(t, "draft", draft.Status)
 

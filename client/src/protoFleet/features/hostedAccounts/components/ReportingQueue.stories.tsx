@@ -5,13 +5,7 @@ import { spyOn, userEvent, within } from "storybook/test";
 
 import { hostedAccountsClient } from "../api";
 import ReportingQueue from "./ReportingQueue";
-import {
-  reportFixture,
-  reportingStoryAccount,
-  reportingStoryUser,
-  setupFixture,
-  summaryFixture,
-} from "./reportingStoryFixtures";
+import { reportFixture, reportingStoryAccount, setupFixture, summaryFixture } from "./reportingStoryFixtures";
 import {
   AcknowledgeHostReportQueueResponseSchema,
   CreateHostReportRequestResponseSchema,
@@ -62,8 +56,6 @@ const meta = {
               accountName: setup.name,
               kind: "monthly",
               period: report.period,
-              ownerUserId: reportingStoryUser,
-              ownerUsername: "Casey",
               reasons: ["delivery_failed", "incomplete_inputs"],
               deliveryStatus: "failed",
               notificationStatus: "pending",

@@ -1320,7 +1320,6 @@ type Querier interface {
 	// timestamps only select candidates; overlap uses each segment's original bounds.
 	HostedReportEvidenceSites(ctx context.Context, id int64) ([]sql.NullInt64, error)
 	HostedReportPublicID(ctx context.Context, id int64) (string, error)
-	HostedReportingUserUUID(ctx context.Context, id int64) (string, error)
 	InitializeDeviceWorkerName(ctx context.Context, arg InitializeDeviceWorkerNameParams) (int64, error)
 	// Activation inherits the applied controller input only when the physical
 	// board has no explicit choice. An explicit empty name must survive relocation.

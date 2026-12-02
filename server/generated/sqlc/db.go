@@ -1878,9 +1878,6 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.hostedReportPublicIDStmt, err = db.PrepareContext(ctx, hostedReportPublicID); err != nil {
 		return nil, fmt.Errorf("error preparing query HostedReportPublicID: %w", err)
 	}
-	if q.hostedReportingUserUUIDStmt, err = db.PrepareContext(ctx, hostedReportingUserUUID); err != nil {
-		return nil, fmt.Errorf("error preparing query HostedReportingUserUUID: %w", err)
-	}
 	if q.initializeDeviceWorkerNameStmt, err = db.PrepareContext(ctx, initializeDeviceWorkerName); err != nil {
 		return nil, fmt.Errorf("error preparing query InitializeDeviceWorkerName: %w", err)
 	}
@@ -7163,11 +7160,6 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing hostedReportPublicIDStmt: %w", cerr)
 		}
 	}
-	if q.hostedReportingUserUUIDStmt != nil {
-		if cerr := q.hostedReportingUserUUIDStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing hostedReportingUserUUIDStmt: %w", cerr)
-		}
-	}
 	if q.initializeDeviceWorkerNameStmt != nil {
 		if cerr := q.initializeDeviceWorkerNameStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing initializeDeviceWorkerNameStmt: %w", cerr)
@@ -11470,7 +11462,6 @@ type Queries struct {
 	hostedReportDeliveryStatusStmt                              *sql.Stmt
 	hostedReportEvidenceSitesStmt                               *sql.Stmt
 	hostedReportPublicIDStmt                                    *sql.Stmt
-	hostedReportingUserUUIDStmt                                 *sql.Stmt
 	initializeDeviceWorkerNameStmt                              *sql.Stmt
 	initializeHashboardWorkerNameStmt                           *sql.Stmt
 	initializeReportingInputsStmt                               *sql.Stmt
@@ -12824,7 +12815,6 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		hostedReportDeliveryStatusStmt:                              q.hostedReportDeliveryStatusStmt,
 		hostedReportEvidenceSitesStmt:                               q.hostedReportEvidenceSitesStmt,
 		hostedReportPublicIDStmt:                                    q.hostedReportPublicIDStmt,
-		hostedReportingUserUUIDStmt:                                 q.hostedReportingUserUUIDStmt,
 		initializeDeviceWorkerNameStmt:                              q.initializeDeviceWorkerNameStmt,
 		initializeHashboardWorkerNameStmt:                           q.initializeHashboardWorkerNameStmt,
 		initializeReportingInputsStmt:                               q.initializeReportingInputsStmt,

@@ -16,7 +16,7 @@ import (
 func TestHostedCurtailmentCaptureUsesOneSnapshotForAtomicRestoration(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Control snapshot client", f.user, hostedaccounts.AllCapabilities)
-	owner, _ := reportActors(t, f, client.AccountID)
+	reportActors(t, f, client.AccountID)
 	device := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
 	controlSite(t, f, device)
 	require.NoError(t, f.allocate(t, f.host, f.root, client.AccountID, 1, selected(5, device, 0)))
@@ -25,7 +25,7 @@ func TestHostedCurtailmentCaptureUsesOneSnapshotForAtomicRestoration(t *testing.
 	addSnapshotControlConfirmations(t, f, 200)
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, client.AccountID, 0, "Control configuration", reportingInputs(t, f, client.AccountID, f.host))
 	require.NoError(t, err)
-	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: start.Add(-time.Hour), SourceRef: "Client receipt", Requester: "Client", Scope: "Atomic control cohort", OwnerUserID: owner})
+	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: start.Add(-time.Hour), SourceRef: "Client receipt", Requester: "Client", Scope: "Atomic control cohort"})
 	require.NoError(t, err)
 
 	var first int64
@@ -66,7 +66,7 @@ func TestHostedCurtailmentCaptureUsesOneSnapshotForAtomicRestoration(t *testing.
 	require.NoError(t, f.db.QueryRowContext(ctx, `SELECT clock_timestamp()`).Scan(&asOf))
 	// PrepareReport rounds as-of to PostgreSQL microsecond precision. Reading the
 	// database clock after the restore INSERT keeps every capture before it.
-	opts := hostedaccounts.DraftReportOptions{Period: reporting.Period{Kind: "ad_hoc", Start: start.Add(-time.Hour), End: asOf, AsOf: asOf, Timezone: "UTC", RequestRef: request.RequestID, RequestReceivedAt: request.ReceivedAt}, InputRevision: saved.Revision, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: reporting.Period{Kind: "ad_hoc", Start: start.Add(-time.Hour), End: asOf, AsOf: asOf, Timezone: "UTC", RequestRef: request.RequestID, RequestReceivedAt: request.ReceivedAt}, InputRevision: saved.Revision}
 	type prepared struct {
 		report hostedaccounts.ReportRecord
 		err    error
@@ -137,7 +137,7 @@ func TestHostedCurtailmentCaptureBudgetsFailWithoutSavingPartialReport(t *testin
 		t.Run(tc.name, func(t *testing.T) {
 			f := setup(t)
 			client := f.client(t, "Bounded control client", f.user, hostedaccounts.AllCapabilities)
-			owner, _ := reportActors(t, f, client.AccountID)
+			reportActors(t, f, client.AccountID)
 			device := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
 			controlSite(t, f, device)
 			require.NoError(t, f.allocate(t, f.host, f.root, client.AccountID, 1, selected(5, device, 0)))
@@ -146,11 +146,11 @@ func TestHostedCurtailmentCaptureBudgetsFailWithoutSavingPartialReport(t *testin
 			addSnapshotControlConfirmations(t, f, tc.windows-1)
 			saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, client.AccountID, 0, "Control configuration", reportingInputs(t, f, client.AccountID, f.host))
 			require.NoError(t, err)
-			request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: start.Add(-time.Hour), SourceRef: "Client receipt", Requester: "Client", Scope: "Control resource budgets", OwnerUserID: owner})
+			request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: start.Add(-time.Hour), SourceRef: "Client receipt", Requester: "Client", Scope: "Control resource budgets"})
 			require.NoError(t, err)
 			var asOf time.Time
 			require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT clock_timestamp()`).Scan(&asOf))
-			opts := hostedaccounts.DraftReportOptions{Period: reporting.Period{Kind: "ad_hoc", Start: start.Add(-time.Hour), End: asOf, AsOf: asOf, Timezone: "UTC", RequestRef: request.RequestID, RequestReceivedAt: request.ReceivedAt}, InputRevision: saved.Revision, OwnerUserID: owner}
+			opts := hostedaccounts.DraftReportOptions{Period: reporting.Period{Kind: "ad_hoc", Start: start.Add(-time.Hour), End: asOf, AsOf: asOf, Timezone: "UTC", RequestRef: request.RequestID, RequestReceivedAt: request.ReceivedAt}, InputRevision: saved.Revision}
 			_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, opts)
 			require.ErrorContains(t, err, tc.error)
 			var reports int
