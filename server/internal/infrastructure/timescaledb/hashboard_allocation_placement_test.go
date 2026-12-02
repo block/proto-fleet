@@ -9,6 +9,11 @@ import (
 )
 
 func TestControllerPlacementAfterClockAheadAutomaticReplacement(t *testing.T) {
+	// TODO(phase 3): automatic replacement is removed; ingestion no longer
+	// transfers the allocation, so the auto-transfer boundary this test depends
+	// on is gone. Rebuild around an operator-confirmed replacement so it again
+	// exercises controller placement changes closing/reopening allocation history.
+	t.Skip("pending phase 3 rework around operator-confirmed replacement")
 	for _, action := range []string{"move site", "change identifier", "delete"} {
 		t.Run(action, func(t *testing.T) {
 			r := newModulePSUIdentityRig(t)

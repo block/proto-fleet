@@ -103,7 +103,8 @@ func TestAutomaticHashboardReplacementRollsBackWithInventory(t *testing.T) {
 	require.Equal(t, previous, restored)
 	var clientID sql.NullInt64
 	require.NoError(t, tx.QueryRowContext(t.Context(), `SELECT client_id FROM hosted_account_asset WHERE kind=7 AND asset_id=$1`, old).Scan(&clientID))
-	require.False(t, clientID.Valid, "transfer occurs inside the inventory transaction")
+	require.True(t, clientID.Valid, "inventory ingestion never transfers the allocation")
+	require.Equal(t, client, clientID.Int64)
 	require.NoError(t, tx.Rollback())
 	require.Equal(t, [2]int64{client, 0}, replacementOwner(t, r, old))
 	require.Zero(t, replacementEventCount(t, r))
@@ -142,45 +143,13 @@ func TestAutomaticHashboardReplacementUsesMACsAndPreservesEachSlot(t *testing.T)
 		next.Tanks[0].Modules[0].Hashboards[i].Serial = ""
 	}
 	require.NoError(t, r.store(t, next))
-	require.Equal(t, module, r.moduleIDAt(t, 1, 2), "slot ownership follows the PSU when its position changes")
+	require.Equal(t, module, r.moduleIDAt(t, 1, 2), "slot placement follows the PSU when its position changes")
 	incoming := []int64{stock, boardByMAC("mac-new-b"), boardByMAC("mac-new-c")}
 	for i, board := range incoming {
-		require.Equal(t, [2]int64{}, replacementOwner(t, r, old[i]))
-		require.Equal(t, owners[i], replacementOwner(t, r, board))
+		require.Equal(t, owners[i], replacementOwner(t, r, old[i]), "ingestion preserves each allocated board's owner")
+		require.Equal(t, [2]int64{}, replacementOwner(t, r, board), "ingestion never allocates an incoming board")
 	}
-	require.Equal(t, 3, replacementEventCount(t, r))
-}
-
-func TestAutomaticHashboardReplacementMigrationPreservesOwnership(t *testing.T) {
-	r := newModulePSUIdentityRig(t)
-	require.NoError(t, r.store(t, replacementSnapshot(r.base, "old")))
-	old := r.boardID(t, "old")
-	client := replacementAccount(t, r, 0)
-	assignReplacementBoard(t, r, old, client, 0, r.base.Add(time.Millisecond))
-	require.NoError(t, r.store(t, replacementSnapshot(r.base.Add(time.Second), "new")))
-	incoming := r.boardID(t, "new")
-	for _, migration := range []string{
-		"001051_internal_hashboard_allocation_order.down",
-		"001050_internal_automatic_hashboard_allocation.down",
-		"001050_internal_automatic_hashboard_allocation.up",
-		"001051_internal_hashboard_allocation_order.up",
-	} {
-		script, err := migrations.Current.ReadFile("current/" + migration + ".sql")
-		require.NoError(t, err)
-		_, err = r.db.ExecContext(t.Context(), string(script))
-		require.NoError(t, err)
-		require.Equal(t, [2]int64{}, replacementOwner(t, r, old))
-		require.Equal(t, [2]int64{client, 0}, replacementOwner(t, r, incoming))
-		var periods int
-		require.NoError(t, r.db.QueryRowContext(t.Context(), `SELECT count(*) FROM hosted_account_asset_interval WHERE organization_id=$1 AND kind=7`, r.orgID).Scan(&periods))
-		require.Equal(t, 2, periods)
-		require.Equal(t, 1, replacementEventCount(t, r))
-	}
-	// Boards already present at upgrade can still be replaced by new installations.
-	require.NoError(t, r.store(t, replacementSnapshot(r.base.Add(2*time.Second), "newer")))
-	require.Equal(t, [2]int64{}, replacementOwner(t, r, incoming))
-	require.Equal(t, [2]int64{client, 0}, replacementOwner(t, r, r.boardID(t, "newer")))
-	require.Equal(t, 2, replacementEventCount(t, r))
+	require.Zero(t, replacementEventCount(t, r))
 }
 
 func assignReplacementBoard(t *testing.T, r *modulePSUIdentityRig, board, client, child int64, at time.Time) {
@@ -272,22 +241,17 @@ func TestAutomaticHashboardReplacementPreservesSlotOwner(t *testing.T) {
 			require.NoError(t, r.store(t, replacementSnapshot(at, "new", "other", "spare")))
 			incoming := r.boardID(t, "new")
 			require.Equal(t, module, r.moduleIDAt(t, 1, 1))
-			require.Equal(t, [2]int64{}, replacementOwner(t, r, old))
-			require.Equal(t, [2]int64{client, child}, replacementOwner(t, r, incoming))
+			// Ingestion never transfers: the old board keeps its owner even though a
+			// qualifying replacement now occupies its last confirmed slot. Phase 2
+			// surfaces this as an operator-reviewable suggestion.
+			require.Equal(t, [2]int64{client, child}, replacementOwner(t, r, old))
+			require.Equal(t, [2]int64{}, replacementOwner(t, r, incoming))
 			require.Equal(t, [2]int64{otherClient, 0}, replacementOwner(t, r, other))
-			var ended, started time.Time
-			require.NoError(t, r.db.QueryRowContext(t.Context(), `SELECT ended_at FROM hosted_account_asset_interval WHERE kind=7 AND asset_id=$1 AND started_at=$2`, old, assignedAt).Scan(&ended))
-			require.NoError(t, r.db.QueryRowContext(t.Context(), `SELECT started_at FROM hosted_account_asset_interval WHERE kind=7 AND asset_id=$1 AND ended_at IS NULL`, incoming).Scan(&started))
-			require.Equal(t, at, ended.UTC())
-			require.Equal(t, at, started.UTC())
-			// Replays and later unchanged reports must not transfer or audit twice.
+			// Replays and later unchanged reports never transfer or audit.
 			require.NoError(t, r.store(t, replacementSnapshot(at, "new", "other", "spare")))
 			require.NoError(t, r.store(t, replacementSnapshot(at.Add(time.Second), "new", "other", "spare")))
 			require.NoError(t, r.store(t, replacementSnapshot(r.base, "old", "other", "spare")))
-			var events int
-			require.NoError(t, r.db.QueryRowContext(t.Context(), `SELECT count(*) FROM activity_log WHERE organization_id=$1 AND event_type='account_hashboard_replaced' AND actor_type='system'
-			 AND metadata->>'automatic'='true' AND (metadata->>'old_hashboard_id')::bigint=$2 AND (metadata->>'replacement_hashboard_id')::bigint=$3`, r.orgID, old, incoming).Scan(&events))
-			require.Equal(t, 1, events)
+			require.Zero(t, replacementEventCount(t, r))
 		})
 	}
 }
@@ -364,17 +328,15 @@ func TestAutomaticHashboardReplacementAcceptsRecalledSpareFromAnotherController(
 			require.NoError(t, destination.store(t, replacementSnapshot(at, "stock")))
 			require.Equal(t, [2]int64{client, child}, replacementOwner(t, destination, old))
 			require.Equal(t, [2]int64{}, replacementOwner(t, destination, stock))
-			// The other controller must confirm a complete map after installation.
+			// Even after every controller confirms a complete map, ingestion leaves
+			// the allocation with the old board; only an operator transfers it.
 			require.NoError(t, source.store(t, modulePSUSnapshot(at.Add(time.Second))))
 			at = at.Add(2 * time.Second)
 			require.NoError(t, destination.store(t, replacementSnapshot(at, "stock")))
-			require.Equal(t, [2]int64{}, replacementOwner(t, destination, old))
-			require.Equal(t, [2]int64{client, child}, replacementOwner(t, destination, stock))
-			var device int64
-			require.NoError(t, database.DB.QueryRowContext(t.Context(), `SELECT device_id FROM hosted_account_asset WHERE kind=7 AND asset_id=$1`, stock).Scan(&device))
-			require.Equal(t, destination.deviceID, device)
+			require.Equal(t, [2]int64{client, child}, replacementOwner(t, destination, old))
+			require.Equal(t, [2]int64{}, replacementOwner(t, destination, stock))
 			require.NoError(t, destination.store(t, replacementSnapshot(at.Add(time.Second), "stock")))
-			require.Equal(t, 1, replacementEventCount(t, destination))
+			require.Zero(t, replacementEventCount(t, destination))
 		})
 	}
 }
@@ -395,14 +357,11 @@ func TestAutomaticHashboardReplacementWaitsForHistoryBoundary(t *testing.T) {
 	require.Zero(t, replacementEventCount(t, r))
 	at := r.base.Add(20 * time.Millisecond)
 	require.NoError(t, r.store(t, replacementSnapshot(at, "stock", "")))
-	require.Equal(t, [2]int64{}, replacementOwner(t, r, old))
-	require.Equal(t, [2]int64{client, 0}, replacementOwner(t, r, stock))
-	var ended, started time.Time
-	require.NoError(t, r.db.QueryRowContext(t.Context(), `SELECT ended_at FROM hosted_account_asset_interval WHERE kind=7 AND asset_id=$1 AND client_id=$2`, stock, other).Scan(&ended))
-	require.NoError(t, r.db.QueryRowContext(t.Context(), `SELECT started_at FROM hosted_account_asset_interval WHERE kind=7 AND asset_id=$1 AND ended_at IS NULL`, stock).Scan(&started))
-	require.Equal(t, at, started.UTC())
-	require.True(t, ended.Before(started))
-	require.Equal(t, 1, replacementEventCount(t, r))
+	// A later accepted poll still does not transfer: ownership stays with the old
+	// board, and the recalled spare remains unallocated until an operator acts.
+	require.Equal(t, [2]int64{client, 0}, replacementOwner(t, r, old))
+	require.Equal(t, [2]int64{}, replacementOwner(t, r, stock))
+	require.Zero(t, replacementEventCount(t, r))
 }
 
 func TestAutomaticHashboardReplacementDoesNotInferPreUpgradeOrdering(t *testing.T) {

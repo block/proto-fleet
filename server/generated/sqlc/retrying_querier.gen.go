@@ -11990,12 +11990,6 @@ func (q *retryingQuerier) ReconcileDefaultPasswordPairingStatusByIdentifier(ctx 
 	return result, err
 }
 
-func (q *retryingQuerier) ReconcileHostedHashboardReplacements(ctx context.Context, arg ReconcileHostedHashboardReplacementsParams) error {
-	return q.retrier.RetryQuery(ctx, "ReconcileHostedHashboardReplacements", func() error {
-		return q.next.ReconcileHostedHashboardReplacements(ctx, arg)
-	})
-}
-
 func (q *retryingQuerier) ReconcilePoolLifecycleOperations(ctx context.Context) error {
 	return q.retrier.RetryQuery(ctx, "ReconcilePoolLifecycleOperations", func() error {
 		return q.next.ReconcilePoolLifecycleOperations(ctx)

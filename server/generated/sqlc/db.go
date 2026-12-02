@@ -3246,9 +3246,6 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.reconcileDefaultPasswordPairingStatusByIdentifierStmt, err = db.PrepareContext(ctx, reconcileDefaultPasswordPairingStatusByIdentifier); err != nil {
 		return nil, fmt.Errorf("error preparing query ReconcileDefaultPasswordPairingStatusByIdentifier: %w", err)
 	}
-	if q.reconcileHostedHashboardReplacementsStmt, err = db.PrepareContext(ctx, reconcileHostedHashboardReplacements); err != nil {
-		return nil, fmt.Errorf("error preparing query ReconcileHostedHashboardReplacements: %w", err)
-	}
 	if q.reconcilePoolLifecycleOperationsStmt, err = db.PrepareContext(ctx, reconcilePoolLifecycleOperations); err != nil {
 		return nil, fmt.Errorf("error preparing query ReconcilePoolLifecycleOperations: %w", err)
 	}
@@ -9452,11 +9449,6 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing reconcileDefaultPasswordPairingStatusByIdentifierStmt: %w", cerr)
 		}
 	}
-	if q.reconcileHostedHashboardReplacementsStmt != nil {
-		if cerr := q.reconcileHostedHashboardReplacementsStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing reconcileHostedHashboardReplacementsStmt: %w", cerr)
-		}
-	}
 	if q.reconcilePoolLifecycleOperationsStmt != nil {
 		if cerr := q.reconcilePoolLifecycleOperationsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing reconcilePoolLifecycleOperationsStmt: %w", cerr)
@@ -11950,7 +11942,6 @@ type Queries struct {
 	reconcileContainerModulesStmt                               *sql.Stmt
 	reconcileContainerTanksStmt                                 *sql.Stmt
 	reconcileDefaultPasswordPairingStatusByIdentifierStmt       *sql.Stmt
-	reconcileHostedHashboardReplacementsStmt                    *sql.Stmt
 	reconcilePoolLifecycleOperationsStmt                        *sql.Stmt
 	reconcileRebootRequiredStatusStmt                           *sql.Stmt
 	recordCurtailPendingDispatchStmt                            *sql.Stmt
@@ -13307,7 +13298,6 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		reconcileContainerModulesStmt:                               q.reconcileContainerModulesStmt,
 		reconcileContainerTanksStmt:                                 q.reconcileContainerTanksStmt,
 		reconcileDefaultPasswordPairingStatusByIdentifierStmt:       q.reconcileDefaultPasswordPairingStatusByIdentifierStmt,
-		reconcileHostedHashboardReplacementsStmt:                    q.reconcileHostedHashboardReplacementsStmt,
 		reconcilePoolLifecycleOperationsStmt:                        q.reconcilePoolLifecycleOperationsStmt,
 		reconcileRebootRequiredStatusStmt:                           q.reconcileRebootRequiredStatusStmt,
 		recordCurtailPendingDispatchStmt:                            q.recordCurtailPendingDispatchStmt,

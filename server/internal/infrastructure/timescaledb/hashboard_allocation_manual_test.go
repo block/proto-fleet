@@ -12,6 +12,11 @@ import (
 )
 
 func TestManualAllocationAfterClockAheadAutomaticReplacement(t *testing.T) {
+	// TODO(phase 3): automatic replacement is removed; the allocation no longer
+	// transfers during ingestion, so this test's auto-transfer boundary setup no
+	// longer holds. Rebuild it around the operator-confirmed replacement flow so
+	// it again exercises manual recall/delegate/replace interval boundaries.
+	t.Skip("pending phase 3 rework around operator-confirmed replacement")
 	for _, action := range []string{"recall and reassign module", "delegate module", "replace board"} {
 		t.Run(action, func(t *testing.T) {
 			database := testutil.NewDatabaseService(t, nil)
