@@ -63,7 +63,8 @@ Each metric field is a `MetricTelemetry`. It can hold the latest measurement (`l
 `types.ts` has two groups of types:
 
 - Legacy view types, for example `HashboardHardwareData`, `AsicHardwareData`, `PsuHardwareData`, and `MinerError`.
-  The `get*` selectors of the `hardware` slice make these types from the contract types.
+  The `get*` selectors of the `hardware` slice make the hardware types from the contract types. `toLegacyError` in
+  `hooks/useMinerStatus.ts` makes `MinerError` from the normalized contract error.
 - Display types. `DisplayMetricUnit` adds the display-only units `°F`, `kW`, `MW`, `mV`, `mA`, and `GHz` to the
   contract units. `Measurement` in `types.ts` is a value with a display unit.
 
@@ -99,8 +100,8 @@ Production code writes hardware and telemetry with these actions:
 - The `refresh*` actions calculate the readings again as time passes. `AuthenticatedShell` calls them each second
   with the controller time.
 
-Some writers of the `hardware` and `telemetry` slices take legacy view types, for example `setHashboards`, `addPsu`,
-and `updateFanTelemetry`. Only tests and stories call these writers to put data in the store.
+Some writers of the `hardware` slice take legacy view types, for example `setHashboards` and `addPsu`. Only tests and
+stories call these writers to put data in the store.
 
 ## Read data
 
