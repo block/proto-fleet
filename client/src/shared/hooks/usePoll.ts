@@ -113,9 +113,9 @@ const usePoll = ({
       try {
         await fetchDataRef.current(fetchController.signal);
       } catch (error) {
-        // An abort from our own cleanup is the expected teardown path, not a
+        // An abort from our own cleanup or from `refetch` is expected, not a
         // failure. Everything else is handled inside fetchData; log the rest.
-        if (!isAbortError(error)) console.error("Poll request failed:", error);
+        if (!isAbortError(error, fetchController.signal)) console.error("Poll request failed:", error);
       }
       // `refetch` cancelled this fetch. The fetch that replaced it schedules the next one.
       if (fetchController !== controller) return;

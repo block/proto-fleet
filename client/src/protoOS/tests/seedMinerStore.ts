@@ -7,6 +7,7 @@ import {
   ROOT_MODULE_ID,
   type TelemetryState,
 } from "@/protoOS/store/contract";
+import { ensureTopology } from "@/protoOS/store/slices/hardwareSlice";
 import type {
   ControlBoardHardwareData,
   FanHardwareData,
@@ -39,7 +40,7 @@ export const seedHashboard = (hashboard: HashboardHardwareData) =>
 export const seedHashboards = (hashboards: HashboardHardwareData[]) => {
   useMinerStore.setState((state) => {
     state.hardware.hashboards.clear();
-    state.hardware.topology?.hashboards.clear();
+    ensureTopology(state.hardware).hashboards.clear();
   });
   useMinerStore.getState().hardware.batchAddHashboards(hashboards);
 };

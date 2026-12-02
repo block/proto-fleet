@@ -59,7 +59,7 @@ export interface HardwareSlice extends HardwareState {
   getAllFans: () => FanHardwareData[];
 }
 
-const ensureTopology = (state: HardwareSlice) => {
+export const ensureTopology = (state: HardwareSlice) => {
   if (state.topology) return state.topology;
   state.topology = {
     kind: "directModule",

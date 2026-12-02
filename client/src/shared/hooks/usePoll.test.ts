@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { Code, ConnectError } from "@connectrpc/connect";
 
 import { usePoll } from "./usePoll";
 
@@ -116,6 +117,47 @@ describe("usePoll timing", () => {
     setPageHidden(true);
     await advance(INTERVAL_MS * 2);
     expect(fetchData).toHaveBeenCalledTimes(3);
+  });
+
+  describe("failed fetches", () => {
+    test("logs a failure one time and schedules the next fetch", async () => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+      const failure = new Error("offline");
+      const fetchData = vi.fn().mockRejectedValueOnce(failure).mockResolvedValue(undefined);
+      renderHook(() => usePoll({ fetchData, poll: true, pollIntervalMs: INTERVAL_MS }));
+      await advance(0);
+      expect(consoleError).toHaveBeenCalledExactlyOnceWith("Poll request failed:", failure);
+
+      await advance(INTERVAL_MS);
+      expect(fetchData).toHaveBeenCalledTimes(2);
+      expect(consoleError).toHaveBeenCalledOnce();
+    });
+
+    test.each([
+      ["an AbortError", () => new DOMException("The operation was aborted.", "AbortError")],
+      ["a Connect canceled error", () => new ConnectError("The operation was aborted.", Code.Canceled)],
+    ])("does not log %s from a fetch that refetch cancels, and adds no timer", async (_name, abortError) => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+      const resolvers: (() => void)[] = [];
+      const fetchData = vi.fn(
+        (signal: AbortSignal) =>
+          new Promise<void>((resolve, reject) => {
+            resolvers.push(resolve);
+            signal.addEventListener("abort", () => reject(abortError()));
+          }),
+      );
+      const { result } = renderHook(() => usePoll({ fetchData, poll: true, pollIntervalMs: INTERVAL_MS }));
+
+      act(() => result.current.refetch());
+      await advance(0);
+      expect(consoleError).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+
+      // Only the fetch that replaced the cancelled one schedules the next fetch.
+      await act(async () => resolvers[1]());
+      await advance(INTERVAL_MS);
+      expect(fetchData).toHaveBeenCalledTimes(3);
+    });
   });
 
   describe("immediate: false", () => {
