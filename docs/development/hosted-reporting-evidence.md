@@ -619,6 +619,30 @@ readings. Before you do, check for a reset:
 A reading is a number that is zero or more. The plugin drops negative and
 non-finite values before Fleet stores the sample.
 
+### Metered energy in reports
+
+Fleet uses the hold for the metered energy of a container only when the
+reporting configuration declares it. Add a source with the metric `meter` and
+the ID `fleet_facility_meter:<container device ID>`. The source reference
+must name the record that shows which physical meter the controller reads.
+
+For each declared container, Fleet makes one meter interval for each local
+day of the reporting time zone in the period:
+
+- The day must have exactly one order whose coverage of the container is
+  continuous for the full day. If not, Fleet makes no interval.
+- The energy is the first reading of the next day minus the first reading of
+  the day. If the next hour is not in the hold, Fleet uses the last reading of
+  the day.
+- If an hour of the day has no row or no reading, the quality is `missing`.
+- If a reading decreases in the day, the quality is `reset`.
+- A day with no rows in the hold gets no interval.
+
+An imported meter interval has precedence. If an imported interval for the
+same container touches a day, Fleet does not make an interval for that day.
+Use an import to correct a day, or to supply a day that the hold does not
+have.
+
 ### How hours close
 
 The job `container_meter_reporting_hour_job` runs each 15 minutes. It closes

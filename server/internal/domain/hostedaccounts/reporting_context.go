@@ -115,7 +115,40 @@ func loadReportingContext(ctx context.Context, q sqlc.Querier, org, account int6
 		}
 		return nil
 	})
+	if err != nil {
+		return out, err
+	}
+	out.Inputs.Meters, err = withFleetMeterIntervals(ctx, q, org, out.Inputs, start, p.End, p.AsOf)
 	return out, err
+}
+
+// withFleetMeterIntervals adds the meter intervals that Fleet derives from the
+// facility meter hold for the containers that the configuration declares.
+// asOf is the evidence cutoff: the hold is append-only, so a later call with
+// the same cutoff reads the same rows.
+func withFleetMeterIntervals(ctx context.Context, q sqlc.Querier, org int64, in reporting.Inputs, start, end, asOf time.Time) ([]reporting.MeterInterval, error) {
+	containers := reporting.FleetMeterContainers(in.Configuration)
+	if len(containers) == 0 {
+		return in.Meters, nil
+	}
+	// The hour after the window gives the counter at the end of the last day.
+	rows, err := q.ListContainerMeterReportingHours(ctx, sqlc.ListContainerMeterReportingHoursParams{OrganizationID: org, DeviceIds: containers, WindowStart: start, WindowEnd: end.Add(time.Hour), AsOf: asOf})
+	if err != nil {
+		return nil, fmt.Errorf("list container meter hours: %w", err)
+	}
+	hours := make([]reporting.ContainerMeterHour, 0, len(rows))
+	for _, r := range rows {
+		hour := reporting.ContainerMeterHour{ContainerID: r.DeviceID, Hour: r.Bucket, Decreases: r.DecreaseCount}
+		if r.FirstReadingKwh.Valid && r.LastReadingKwh.Valid {
+			hour.First, hour.Last = &r.FirstReadingKwh.Float64, &r.LastReadingKwh.Float64
+		}
+		hours = append(hours, hour)
+	}
+	derived, err := reporting.FleetMeterIntervals(in.Configuration, start, end, in.Coverage, in.Meters, hours)
+	if err != nil {
+		return nil, err
+	}
+	return append(in.Meters, derived...), nil
 }
 
 func streamReportingContextFacts(ctx context.Context, q sqlc.Querier, org, account int64, meta []reportingFactMetadata, yield func(reporting.Fact) error) error {

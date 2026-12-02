@@ -7862,6 +7862,18 @@ func (q *retryingQuerier) ListCompletedTickets(ctx context.Context, arg ListComp
 	return result, err
 }
 
+func (q *retryingQuerier) ListContainerMeterReportingHours(ctx context.Context, arg ListContainerMeterReportingHoursParams) ([]ListContainerMeterReportingHoursRow, error) {
+	var result []ListContainerMeterReportingHoursRow
+	err := q.retrier.RetryQuery(ctx, "ListContainerMeterReportingHours", func() error {
+		callResult, callErr := q.next.ListContainerMeterReportingHours(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListContainerModuleHistory(ctx context.Context, arg ListContainerModuleHistoryParams) ([]ListContainerModuleHistoryRow, error) {
 	var result []ListContainerModuleHistoryRow
 	err := q.retrier.RetryQuery(ctx, "ListContainerModuleHistory", func() error {

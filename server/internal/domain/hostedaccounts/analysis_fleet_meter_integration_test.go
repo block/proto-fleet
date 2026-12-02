@@ -1,0 +1,79 @@
+package hostedaccounts_test
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/block/proto-fleet/server/internal/domain/hostedaccounts"
+	"github.com/block/proto-fleet/server/internal/domain/hostedaccounts/reporting"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+func TestAccountAnalysisEnergyUsesTheFacilityMeterHoldOfADeclaredContainer(t *testing.T) {
+	f := setup(t)
+	a := f.client(t, "Customer", f.user, hostedaccounts.AllCapabilities)
+	ctx := analysisContext(t, f, f.user, a.AccountID)
+	request := analysisRequest(a.AccountID, "energy_usage")
+	start := time.Now().UTC().Truncate(24 * time.Hour).Add(-72 * time.Hour)
+	end := start.Add(48 * time.Hour)
+	request.Start, request.End = timestamppb.New(start), timestamppb.New(end)
+	reportActors(t, f, a.AccountID)
+	module, container := f.miningModule(t)
+	var site, interval int64
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO site(org_id,name,slug) VALUES($1,'Meter site','meter-site') RETURNING id`, f.org).Scan(&site))
+	_, err := f.db.ExecContext(t.Context(), `UPDATE device SET site_id=$1 WHERE id=$2`, site, container)
+	require.NoError(t, err)
+	f.observeModuleAtCurrentSite(t, module, container)
+	require.NoError(t, f.allocate(t, f.host, f.root, a.AccountID, 1, selected(6, module, 0)))
+	f.legacyModuleHistory(t)
+	_, err = f.db.ExecContext(t.Context(), `UPDATE hosted_account_asset_interval SET started_at=$1,ended_at=$2 WHERE asset_id=$3 AND kind=6`, start, end, module)
+	require.NoError(t, err)
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT id FROM hosted_account_asset_interval WHERE asset_id=$1 AND kind=6`, module).Scan(&interval))
+
+	// The hold has each hour of the two days. The counter rises 10 kWh in an hour.
+	_, err = f.db.ExecContext(t.Context(), `INSERT INTO container_meter_reporting_hour(organization_id,device_id,device_identifier,bucket,revision,capture_reason,
+		sample_count,reading_count,first_reading_kwh,first_reading_at,last_reading_kwh,last_reading_at,min_reading_kwh,max_reading_kwh,decrease_count)
+		SELECT $1,d.id,d.device_identifier,$3::timestamptz+n*INTERVAL '1 hour',1,'closed',2,2,
+		 1000+n*10,$3::timestamptz+n*INTERVAL '1 hour',1009+n*10,$3::timestamptz+n*INTERVAL '1 hour'+INTERVAL '59 minutes',1000+n*10,1009+n*10,0
+		FROM device d CROSS JOIN generate_series(0,47) n WHERE d.id=$2`, f.org, container, start)
+	require.NoError(t, err)
+
+	inputs := reportingInputs(t, f, a.AccountID, f.host)
+	inputs.Configuration.Prerequisites = []reporting.Prerequisite{{Key: "G3", Ready: true, Owner: "Meter owner", SourceRef: "signed meter validation"}}
+	inputs.Orders = []reporting.Order{{ID: "order", Name: "Order", Start: start, SourceRef: "order"}}
+	inputs.Coverage = []reporting.CoverageSegment{{ID: "coverage", AllocationIntervalID: interval, Kind: 6, AssetID: module, SiteID: site, ContainerID: container, OrderID: "order", Start: start, End: end, CapacityTHS: "100", SourceRef: "allocation worksheet"}}
+	revision := int64(0)
+	generate := func(note string) (total string, details int) {
+		t.Helper()
+		_, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, a.AccountID, revision, note, inputs)
+		require.NoError(t, err)
+		revision++
+		request.RequestId = uuid.NewString()
+		generated, err := f.svc.GenerateAnalysis(ctx, f.user, f.org, request)
+		require.NoError(t, err)
+		return generated.Tables[0].Rows[0].Cells[1], len(generated.Tables[1].Rows)
+	}
+
+	// Without the declaration, Fleet does not use the hold.
+	total, details := generate("No meter source")
+	require.Equal(t, "Unavailable", total)
+	require.Zero(t, details)
+
+	// The first day ends at the first reading of the next day: 240 kWh.
+	// The second day ends at its last reading: 239 kWh.
+	inputs.Configuration.Sources = []reporting.Source{{ID: fmt.Sprintf("%s%d", reporting.FleetMeterSourcePrefix, container), Metric: "meter", SourceRef: "commissioning record"}}
+	total, details = generate("Declared facility meter")
+	require.Equal(t, "479", total)
+	require.Equal(t, 2, details)
+
+	// An imported reading replaces the Fleet figure for the day that it touches.
+	inputs.Configuration.Sources = append(inputs.Configuration.Sources, reporting.Source{ID: "meter", Metric: "meter", SourceRef: "utility statement"})
+	inputs.Meters = []reporting.MeterInterval{{ID: "manual", MeterID: "revenue meter", SourceID: "meter", SiteID: site, ContainerID: container, OrderID: "order",
+		Start: start, End: start.Add(24 * time.Hour), KWh: "250", Quality: "measured", SourceRef: "manual reading"}}
+	total, details = generate("Manual reading for the first day")
+	require.Equal(t, "489", total)
+	require.Equal(t, 2, details)
+}

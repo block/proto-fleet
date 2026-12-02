@@ -9,7 +9,71 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/lib/pq"
 )
+
+const listContainerMeterReportingHours = `-- name: ListContainerMeterReportingHours :many
+SELECT DISTINCT ON (h.device_id,h.bucket) h.device_id,h.bucket,h.decrease_count,h.first_reading_kwh,h.last_reading_kwh
+FROM container_meter_reporting_hour h
+WHERE h.organization_id=$1 AND h.device_id=ANY($2::bigint[])
+ AND h.bucket>=$3::timestamptz AND h.bucket<$4::timestamptz
+ AND h.captured_at<=$5::timestamptz
+ORDER BY h.device_id,h.bucket,h.revision DESC
+`
+
+type ListContainerMeterReportingHoursParams struct {
+	OrganizationID int64
+	DeviceIds      []int64
+	WindowStart    time.Time
+	WindowEnd      time.Time
+	AsOf           time.Time
+}
+
+type ListContainerMeterReportingHoursRow struct {
+	DeviceID        int64
+	Bucket          time.Time
+	DecreaseCount   int32
+	FirstReadingKwh sql.NullFloat64
+	LastReadingKwh  sql.NullFloat64
+}
+
+// The newest revision of each closed hour that the hold captured at or before
+// the evidence cutoff. Rows are append-only, so one cutoff gives one result.
+func (q *Queries) ListContainerMeterReportingHours(ctx context.Context, arg ListContainerMeterReportingHoursParams) ([]ListContainerMeterReportingHoursRow, error) {
+	rows, err := q.query(ctx, q.listContainerMeterReportingHoursStmt, listContainerMeterReportingHours,
+		arg.OrganizationID,
+		pq.Array(arg.DeviceIds),
+		arg.WindowStart,
+		arg.WindowEnd,
+		arg.AsOf,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListContainerMeterReportingHoursRow
+	for rows.Next() {
+		var i ListContainerMeterReportingHoursRow
+		if err := rows.Scan(
+			&i.DeviceID,
+			&i.Bucket,
+			&i.DecreaseCount,
+			&i.FirstReadingKwh,
+			&i.LastReadingKwh,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const listReportingContextMetadata = `-- name: ListReportingContextMetadata :many
 WITH base AS NOT MATERIALIZED (

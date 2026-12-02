@@ -1,0 +1,160 @@
+package reporting
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// FleetMeterSourcePrefix starts the source ID of the facility meter that the
+// controller of a container reports. A meter source with the ID
+// "fleet_facility_meter:<container device ID>" in the configuration declares
+// that the account takes all the energy of that meter. Fleet derives meter
+// intervals for a container only with that declaration, because the hold
+// cannot tell a container with empty positions from a shared container.
+const FleetMeterSourcePrefix = "fleet_facility_meter:"
+
+// ContainerMeterHour is one closed hour of the facility meter hold. First and
+// Last are cumulative counter readings, and are nil when the hour has none.
+type ContainerMeterHour struct {
+	ContainerID int64
+	Hour        time.Time
+	Decreases   int32
+	First, Last *float64
+}
+
+// FleetMeterContainers returns the containers whose facility meter the
+// configuration declares for the account.
+func FleetMeterContainers(c Configuration) []int64 {
+	out := []int64{}
+	for _, s := range c.Sources {
+		text, ok := strings.CutPrefix(s.ID, FleetMeterSourcePrefix)
+		if !ok || s.Metric != "meter" {
+			continue
+		}
+		if id, err := strconv.ParseInt(text, 10, 64); err == nil && id > 0 && strconv.FormatInt(id, 10) == text && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// FleetMeterIntervals derives one meter interval for each container and
+// local day in [start, end) from the facility meter hold.
+//
+// A day has an interval only when the hold has a row in that day, one order
+// covers the container for the full day, and no imported interval of the
+// container overlaps the day. An imported interval thus replaces the Fleet
+// figure for the days that it touches.
+//
+// The interval is measured when each hour of the day has a reading and the
+// counter did not go down. Its energy is the counter at the end of the day
+// less the counter at the start. The interval is reset when the counter went
+// down, and missing when an hour has no reading.
+func FleetMeterIntervals(c Configuration, start, end time.Time, coverage []CoverageSegment, imported []MeterInterval, hours []ContainerMeterHour) ([]MeterInterval, error) {
+	containers := FleetMeterContainers(c)
+	if len(containers) == 0 {
+		return nil, nil
+	}
+	loc, err := time.LoadLocation(c.Timezone)
+	if err != nil {
+		return nil, fmt.Errorf("fleet meter timezone: %w", err)
+	}
+	type hourKey struct {
+		container int64
+		hour      int64
+	}
+	held := make(map[hourKey]ContainerMeterHour, len(hours))
+	for _, h := range hours {
+		held[hourKey{h.ContainerID, h.Hour.Unix()}] = h
+	}
+	out := []MeterInterval{}
+	for _, container := range containers {
+		for a := start; a.Before(end); {
+			local := a.In(loc)
+			b := time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 0, 0, loc)
+			if b.After(end) {
+				b = end
+			}
+			day := window{a.UTC(), b.UTC()}
+			a = b
+			if !day.start.Equal(day.start.Truncate(time.Hour)) || !day.end.Equal(day.end.Truncate(time.Hour)) {
+				continue
+			}
+			site, order, ok := fleetMeterOrder(coverage, container, day)
+			if !ok || slices.ContainsFunc(imported, func(m MeterInterval) bool {
+				return m.ContainerID == container && overlaps(day.start, day.end, m.Start, m.End)
+			}) {
+				continue
+			}
+			var rows []ContainerMeterHour
+			present, complete := false, true
+			for h := day.start; h.Before(day.end); h = h.Add(time.Hour) {
+				row, ok := held[hourKey{container, h.Unix()}]
+				present = present || ok
+				complete = complete && ok && row.First != nil && row.Last != nil
+				rows = append(rows, row)
+			}
+			if !present {
+				continue
+			}
+			interval := MeterInterval{
+				ID:          fmt.Sprintf("fleet-meter:%d:%s", container, day.start.Format(time.RFC3339)),
+				MeterID:     fmt.Sprintf("fleet-facility-meter:%d", container),
+				SourceID:    FleetMeterSourcePrefix + strconv.FormatInt(container, 10),
+				SiteID:      site,
+				ContainerID: container,
+				OrderID:     order,
+				Start:       day.start,
+				End:         day.end,
+				Quality:     "missing",
+				SourceRef:   fmt.Sprintf("container_meter_reporting_hour device %d %s/%s", container, day.start.Format(time.RFC3339), day.end.Format(time.RFC3339)),
+			}
+			if complete {
+				last := *rows[len(rows)-1].Last
+				// The first reading of the next hour is nearer to the end of
+				// the day than the last reading of the day.
+				if next, ok := held[hourKey{container, day.end.Unix()}]; ok && next.First != nil && *next.First >= last {
+					last = *next.First
+				}
+				interval.Quality = "measured"
+				interval.KWh = strconv.FormatFloat(last-*rows[0].First, 'f', 3, 64)
+				for i, row := range rows {
+					if row.Decreases > 0 || *row.Last < *row.First || (i > 0 && *row.First < *rows[i-1].Last) {
+						interval.Quality, interval.KWh = "reset", ""
+						break
+					}
+				}
+			}
+			out = append(out, interval)
+		}
+	}
+	return out, nil
+}
+
+// fleetMeterOrder returns the one site and order whose coverage of the
+// container includes the full day.
+func fleetMeterOrder(coverage []CoverageSegment, container int64, day window) (int64, string, bool) {
+	type attribution struct {
+		site  int64
+		order string
+	}
+	windows := map[attribution][]window{}
+	for _, c := range coverage {
+		if c.ContainerID == container && overlaps(day.start, day.end, c.Start, c.End) {
+			key := attribution{c.SiteID, c.OrderID}
+			windows[key] = append(windows[key], window{c.Start, boundedEnd(c.End, day.end)})
+		}
+	}
+	if len(windows) != 1 {
+		return 0, "", false
+	}
+	for key, ws := range windows {
+		if covers(union(ws), day) {
+			return key.site, key.order, true
+		}
+	}
+	return 0, "", false
+}

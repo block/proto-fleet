@@ -191,3 +191,13 @@ SELECT EXISTS (
    +COALESCE(('0.'||substring(payload->>'end' FROM '[.]([0-9]+)'))::numeric,0))
    >(sqlc.arg(start_seconds)::bigint::numeric+sqlc.arg(start_nanos)::bigint::numeric/1000000000)))
 )::boolean;
+
+-- name: ListContainerMeterReportingHours :many
+-- The newest revision of each closed hour that the hold captured at or before
+-- the evidence cutoff. Rows are append-only, so one cutoff gives one result.
+SELECT DISTINCT ON (h.device_id,h.bucket) h.device_id,h.bucket,h.decrease_count,h.first_reading_kwh,h.last_reading_kwh
+FROM container_meter_reporting_hour h
+WHERE h.organization_id=sqlc.arg(organization_id) AND h.device_id=ANY(sqlc.arg(device_ids)::bigint[])
+ AND h.bucket>=sqlc.arg(window_start)::timestamptz AND h.bucket<sqlc.arg(window_end)::timestamptz
+ AND h.captured_at<=sqlc.arg(as_of)::timestamptz
+ORDER BY h.device_id,h.bucket,h.revision DESC;
