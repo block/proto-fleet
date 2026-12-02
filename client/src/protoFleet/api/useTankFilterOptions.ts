@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { fleetInventoryClient } from "./clients";
+import type { FilterLabelSource } from "@/protoFleet/api/filterLabelSource";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
-import type { FilterLabelSource } from "@/protoFleet/features/fleetManagement/views/viewSummary";
 import { usePoll } from "@/shared/hooks/usePoll";
 
 const EMPTY_OPTIONS: FilterLabelSource[] = [];

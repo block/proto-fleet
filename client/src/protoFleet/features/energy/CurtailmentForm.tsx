@@ -29,6 +29,7 @@ import type { CurtailmentModalShell, CurtailmentStartModalProps } from "./curtai
 import { useCurtailmentForm } from "./useCurtailmentForm";
 import { responseProfileExecutionConflictMessage } from "@/protoFleet/api/curtailmentProfileErrors";
 
+import { customResponseProfileId, supportsAllPairedTargeting } from "@/protoFleet/api/curtailmentRequestBuilders";
 import type {
   CurtailmentFormErrors,
   CurtailmentFormValues,
@@ -48,10 +49,6 @@ import {
   type MinerSelectionValue,
   RackSelectionModal,
 } from "@/protoFleet/components/TargetSelectionModal";
-import {
-  customResponseProfileId,
-  supportsAllPairedTargeting,
-} from "@/protoFleet/features/energy/curtailmentRequestBuilders";
 import FacilityFanSelectionModal, {
   type FacilityFanSelectionValue,
 } from "@/protoFleet/features/energy/FacilityFanSelectionModal";

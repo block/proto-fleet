@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { useScheduleApiContext } from "@/protoFleet/api/ScheduleApiContext";
 import type { ScheduleListItem } from "@/protoFleet/api/useScheduleApi";
+import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import {
   activeScheduleCols,
   formatClientTimezoneLabel,
@@ -22,14 +23,13 @@ import {
 import type { ScheduleColumn } from "@/protoFleet/features/settings/components/Schedules/constants";
 import createScheduleColConfig from "@/protoFleet/features/settings/components/Schedules/scheduleColConfig";
 import ScheduleModal from "@/protoFleet/features/settings/components/Schedules/ScheduleModal";
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
-import SettingsPageHeader from "@/protoFleet/features/settings/components/SettingsPageHeader";
 import { Edit, Pause, Play, Trash } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import List from "@/shared/components/List";
 import type { ActiveFilters } from "@/shared/components/List/Filters/types";
 import type { ListAction, SortDirection } from "@/shared/components/List/types";
 import ProgressCircular from "@/shared/components/ProgressCircular";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 
 const defaultActiveFilters: ActiveFilters = {

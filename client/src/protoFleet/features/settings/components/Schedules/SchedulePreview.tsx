@@ -7,11 +7,7 @@ import {
   validateSchedule,
   weekdayOptions,
 } from "@/protoFleet/features/settings/components/Schedules/scheduleValidation";
-import {
-  addDaysToDateValue,
-  buildDateInTimeZone,
-  parseDate,
-} from "@/protoFleet/features/settings/utils/scheduleDateUtils";
+import { addDaysToDateValue, buildDateInTimeZone, parseDate } from "@/protoFleet/utils/scheduleDateUtils";
 
 type PreviewFormatters = {
   date: Intl.DateTimeFormat;

@@ -22,6 +22,7 @@ import {
 } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import ListPagination from "@/protoFleet/components/ListPagination";
 import ListSearchInput from "@/protoFleet/components/ListSearchInput";
+import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import { hasMiningGroupPermissions } from "@/protoFleet/features/containers/miningGroupPermissions";
 import ReturnHashboardsToDefaultDialog from "@/protoFleet/features/containers/ReturnHashboardsToDefaultDialog";
@@ -36,8 +37,6 @@ import {
 } from "@/protoFleet/features/fleetManagement/components/MinerList/sortConfig";
 import { ConfigurationSelector } from "@/protoFleet/features/poolConfigurations/ConfigurationSelector";
 import { PoolAssignments } from "@/protoFleet/features/poolConfigurations/PoolAssignments";
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
-import SettingsPageHeader from "@/protoFleet/features/settings/components/SettingsPageHeader";
 import { useFleetStore, usePermissions } from "@/protoFleet/store";
 import { ChevronDown, Slider } from "@/shared/assets/icons";
 import { ActionBarSelectionControls } from "@/shared/components/ActionBar";
@@ -50,6 +49,7 @@ import type { ColConfig, SortDirection } from "@/shared/components/List/types";
 import ManageColumnsModal from "@/shared/components/ManageColumnsModal";
 import Modal, { ModalSelectAllFooter } from "@/shared/components/Modal";
 import Select from "@/shared/components/Select";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import TabStrip, { TabStripItem } from "@/shared/components/Tab/TabStrip";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 

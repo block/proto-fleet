@@ -10,12 +10,12 @@ import { AccountState } from "./AccountState";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import DashboardPerformance from "@/protoFleet/features/dashboard/components/DashboardPerformance";
 import FleetHealthMetrics from "@/protoFleet/features/dashboard/components/FleetHealthMetrics";
-import { getGranularityForDuration } from "@/protoFleet/features/dashboard/utils/granularity";
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
 import { useTemperatureUnit } from "@/protoFleet/store";
+import { getGranularityForDuration } from "@/protoFleet/utils/granularity";
 import Button, { sizes } from "@/shared/components/Button";
 import { type FleetDuration, getFleetDurationMs } from "@/shared/components/DurationSelector";
 import FilterChipsBar, { type FilterChipsBarFilter } from "@/shared/components/List/Filters/FilterChipsBar";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import Stats from "@/shared/components/Stats";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 import {

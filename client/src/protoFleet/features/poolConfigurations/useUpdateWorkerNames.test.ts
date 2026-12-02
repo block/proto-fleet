@@ -3,8 +3,8 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 
-import { fleetManagementClient } from "./clients";
 import useUpdateWorkerNames from "./useUpdateWorkerNames";
+import { fleetManagementClient } from "@/protoFleet/api/clients";
 import { DeviceIdentifierListSchema } from "@/protoFleet/api/generated/common/v1/device_selector_pb";
 import { SortConfigSchema, SortDirection, SortField } from "@/protoFleet/api/generated/common/v1/sort_pb";
 import {
@@ -20,7 +20,7 @@ import {
 } from "@/protoFleet/features/poolConfigurations/WorkerNameReview";
 import { useFleetStore } from "@/protoFleet/store";
 
-vi.mock("./clients", () => ({ fleetManagementClient: { reviewWorkerNames: vi.fn() } }));
+vi.mock("@/protoFleet/api/clients", () => ({ fleetManagementClient: { reviewWorkerNames: vi.fn() } }));
 vi.mock("@/protoFleet/features/poolConfigurations/WorkerNameReview", () => ({ WorkerNameReview: vi.fn(() => null) }));
 const mockHandleAuthErrors = vi.fn();
 vi.mock("@/protoFleet/store", async (importOriginal) => ({

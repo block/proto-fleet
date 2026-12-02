@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  buildDateInTimeZone,
-  formatDateValue,
-  parseDate,
-} from "@/protoFleet/features/settings/utils/scheduleDateUtils";
+import { buildDateInTimeZone, formatDateValue, parseDate } from "@/protoFleet/utils/scheduleDateUtils";
 
 describe("scheduleDateUtils", () => {
   it("formats date objects as yyyy-mm-dd values", () => {

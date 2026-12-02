@@ -1,5 +1,6 @@
 import { createElement } from "react";
 import type { ComponentHardware, ComponentTelemetry } from "./hooks";
+import TemperatureValue from "@/protoOS/components/TemperatureValue";
 import type {
   ComponentRef,
   ControlBoardHardware,
@@ -29,7 +30,6 @@ import type {
   ComponentType,
   ErrorData,
 } from "@/shared/components/StatusModal/types";
-import TemperatureValue from "@/shared/components/TemperatureValue";
 
 /**
  * Get the display title for a component type

@@ -7,7 +7,7 @@ import {
   UpgradeOperationSchema,
   UpgradePhase,
 } from "@/protoFleet/api/generated/instance/v1/updates_pb";
-import UpgradeOperationModal from "@/protoFleet/features/settings/components/UpgradeOperationModal";
+import UpgradeOperationModal from "@/protoFleet/features/updates/components/UpgradeOperationModal";
 
 const release = (version = "v1.3.0", prerelease = false) =>
   create(ReleaseInfoSchema, {

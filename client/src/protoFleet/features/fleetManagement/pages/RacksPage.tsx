@@ -26,11 +26,6 @@ import {
 } from "@/protoFleet/components/DeviceSetList/sortConfig";
 import NoFilterResultsEmptyState from "@/protoFleet/components/NoFilterResultsEmptyState";
 import NullState from "@/protoFleet/components/NullState";
-import {
-  intersectSiteFilters,
-  siteFilterFromActive,
-  useActiveSite,
-} from "@/protoFleet/components/PageHeader/SitePicker";
 import ParentPickerModal from "@/protoFleet/components/ParentPickerModal";
 import { PAGE_SCROLL_CHROME_WIDTH } from "@/protoFleet/constants/layout";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
@@ -73,7 +68,9 @@ import {
   type TelemetryFilterKey,
 } from "@/protoFleet/features/fleetManagement/utils/telemetryFilterBounds";
 import { useDeviceSetListState } from "@/protoFleet/hooks/useDeviceSetListState";
+import { intersectSiteFilters, siteFilterFromActive } from "@/protoFleet/routing/siteFilter";
 import { isPathScopable } from "@/protoFleet/routing/siteScope";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { useHasPermission } from "@/protoFleet/store";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 

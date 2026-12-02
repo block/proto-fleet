@@ -3,7 +3,9 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { create } from "@bufbuild/protobuf";
 import { POLL_INTERVAL_MS } from "./constants";
 import { useBuildings } from "@/protoFleet/api/buildings";
+import type { FilterLabelSource } from "@/protoFleet/api/filterLabelSource";
 import { miningInventoryRequest } from "@/protoFleet/api/fleetInventory";
+import { FLEET_VISIBLE_PAIRING_STATUSES } from "@/protoFleet/api/fleetVisiblePairingFilter";
 import {
   type SortConfig,
   SortConfigSchema,
@@ -23,12 +25,6 @@ import { useDeviceSets } from "@/protoFleet/api/useDeviceSets";
 import useExportMinerListCsv from "@/protoFleet/api/useExportMinerListCsv";
 import useFleet from "@/protoFleet/api/useFleet";
 import { useTankFilterOptions } from "@/protoFleet/api/useTankFilterOptions";
-import {
-  intersectSiteFilters,
-  isMatchNoneSiteFilter,
-  siteFilterFromActive,
-  useActiveSite,
-} from "@/protoFleet/components/PageHeader/SitePicker";
 import { useFleetOutletContext } from "@/protoFleet/features/fleetManagement/components/FleetLayout";
 import MinerList from "@/protoFleet/features/fleetManagement/components/MinerList";
 import { type MinerColumn } from "@/protoFleet/features/fleetManagement/components/MinerList/constants";
@@ -40,12 +36,12 @@ import {
 import { useBatchOperations } from "@/protoFleet/features/fleetManagement/hooks/useBatchOperations";
 import { hasReachedExpectedStatus } from "@/protoFleet/features/fleetManagement/utils/batchStatusCheck";
 import { parseFilterFromURL } from "@/protoFleet/features/fleetManagement/utils/filterUrlParams";
-import { FLEET_VISIBLE_PAIRING_STATUSES } from "@/protoFleet/features/fleetManagement/utils/fleetVisiblePairingFilter";
 import { inventoryAncestorsFromURL } from "@/protoFleet/features/fleetManagement/utils/inventoryFilterUrl";
 import { encodeSortToURL, parseSortFromURL } from "@/protoFleet/features/fleetManagement/utils/sortUrlParams";
-import type { FilterLabelSource } from "@/protoFleet/features/fleetManagement/views/viewSummary";
 import Miners from "@/protoFleet/features/onboarding/components/Miners";
+import { intersectSiteFilters, isMatchNoneSiteFilter, siteFilterFromActive } from "@/protoFleet/routing/siteFilter";
 import { isPathScopable } from "@/protoFleet/routing/siteScope";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { useHasPermission } from "@/protoFleet/store";
 import ErrorBoundary from "@/shared/components/ErrorBoundary";
 import { SORT_ASC, SORT_DESC } from "@/shared/components/List/types";

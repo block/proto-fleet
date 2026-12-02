@@ -1,5 +1,5 @@
-import { deviceActions, settingsActions, statusColumnLoadingMessages } from "../components/MinerActionsMenu/constants";
 import { DeviceStatus } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
+import { deviceActions, settingsActions, statusColumnLoadingMessages } from "@/protoFleet/constants/minerActions";
 import type { BatchOperation } from "@/protoFleet/features/fleetManagement/hooks/useBatchOperations";
 
 const statusChangingBatchActions = new Set<string>([

@@ -1,9 +1,9 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { usePlantAlarmCommandTracking } from "../hooks/usePlantAlarmCommandTracking";
 import ContainerPlantAlarms from "./ContainerPlantAlarms";
 import { ALARM_MUTE_OUTCOME_UNKNOWN, ALARM_RESET_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/alarmMessages";
 import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
+import { usePlantAlarmCommandTracking } from "@/protoOS/features/containerHome/hooks/usePlantAlarmCommandTracking";
 import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { removeToast } from "@/shared/features/toaster";

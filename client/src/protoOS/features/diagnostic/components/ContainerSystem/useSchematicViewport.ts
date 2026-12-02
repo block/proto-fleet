@@ -11,7 +11,7 @@ import {
   type View,
   type ViewportSize,
   zoomView,
-} from "../components/systemDiagramView";
+} from "./systemDiagramView";
 
 type Gesture =
   | { kind: "pan"; pointer: Point; view: View; scrollElement: Element; scrollTop: number }

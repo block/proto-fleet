@@ -1,10 +1,6 @@
 import { type Timestamp, timestampFromDate } from "@bufbuild/protobuf/wkt";
 
-import {
-  buildDateInTimeZone,
-  formatDateParts,
-  getTimeZoneDateTimeParts,
-} from "@/protoFleet/features/settings/utils/scheduleDateUtils";
+import { buildDateInTimeZone, formatDateParts, getTimeZoneDateTimeParts } from "@/protoFleet/utils/scheduleDateUtils";
 
 // Calendar days (YYYY-MM-DD) in the reporting timezone. `end` is the day after the last covered day.
 export interface CalendarRange {

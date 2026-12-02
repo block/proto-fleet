@@ -4,8 +4,8 @@ import { fleetInventoryClient } from "@/protoFleet/api/clients";
 import type { Metric } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
-import { getGranularityForDuration } from "@/protoFleet/features/dashboard/utils/granularity";
 import { useAuthErrors } from "@/protoFleet/store";
+import { getGranularityForDuration } from "@/protoFleet/utils/granularity";
 import { type FleetDuration, getFleetDurationMs } from "@/shared/components/DurationSelector";
 import { usePoll } from "@/shared/hooks/usePoll";
 

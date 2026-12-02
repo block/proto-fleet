@@ -1,21 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
-import {
-  deviceActions,
-  getFailureMessage,
-  getLoadingMessage,
-  getSuccessMessage,
-  groupActions,
-  loadingMessages,
-  minersMessage,
-  performanceActions,
-  settingsActions,
-  successMessages,
-  SupportedAction,
-} from "./constants";
-import { type FirmwareUpdateTarget, minerTargetKey } from "./minerTarget";
 import { useFleetAuthentication } from "./useFleetAuthentication";
 import { useManageSecurityFlow } from "./useManageSecurityFlow";
+import { createDeviceSelector } from "@/protoFleet/api/deviceSelector";
+import { applyFleetVisiblePairingStatuses } from "@/protoFleet/api/fleetVisiblePairingFilter";
 import { CoolingMode } from "@/protoFleet/api/generated/common/v1/cooling_pb";
 import { DeviceIdentifierListSchema } from "@/protoFleet/api/generated/common/v1/device_selector_pb";
 import {
@@ -53,13 +41,25 @@ import useMinerCoolingMode from "@/protoFleet/api/useMinerCoolingMode";
 import useMinerModelGroups from "@/protoFleet/api/useMinerModelGroups";
 import useRenameMiners from "@/protoFleet/api/useRenameMiners";
 import {
+  deviceActions,
+  getFailureMessage,
+  getLoadingMessage,
+  getSuccessMessage,
+  groupActions,
+  loadingMessages,
+  minersMessage,
+  performanceActions,
+  settingsActions,
+  successMessages,
+  SupportedAction,
+} from "@/protoFleet/constants/minerActions";
+import {
   BulkAction,
   type UnsupportedMinersInfo,
 } from "@/protoFleet/features/fleetManagement/components/BulkActions/types";
 import type { BatchOperationInput } from "@/protoFleet/features/fleetManagement/hooks/useBatchOperations";
 import { isStatusChangingBatchAction } from "@/protoFleet/features/fleetManagement/utils/batchStatusCheck";
-import { createDeviceSelector } from "@/protoFleet/features/fleetManagement/utils/deviceSelector";
-import { applyFleetVisiblePairingStatuses } from "@/protoFleet/features/fleetManagement/utils/fleetVisiblePairingFilter";
+import { type FirmwareUpdateTarget, minerTargetKey } from "@/protoFleet/utils/minerTarget";
 import {
   Fan,
   LEDIndicator,

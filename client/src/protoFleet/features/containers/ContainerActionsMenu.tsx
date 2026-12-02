@@ -22,14 +22,11 @@ import type { UpdateJob } from "@/protoFleet/api/generated/frigateupdate/v1/frig
 import { FirmwareUpdateRequestSchema } from "@/protoFleet/api/generated/minercommand/v1/command_pb";
 import { CT1_FIRMWARE_TARGET, PSU_FIRMWARE_COMPONENT } from "@/protoFleet/api/useFirmwareApi";
 import { useMinerCommand } from "@/protoFleet/api/useMinerCommand";
+import { deviceActions, settingsActions } from "@/protoFleet/constants/minerActions";
 import {
   ACTION_PERMISSIONS,
   hasAllRequired,
 } from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/actionPermissions";
-import {
-  deviceActions,
-  settingsActions,
-} from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/constants";
 import FirmwareUpdateModal from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/FirmwareUpdateModal";
 import { ConfigurationSelector } from "@/protoFleet/features/poolConfigurations/ConfigurationSelector";
 import { usePermissions } from "@/protoFleet/store";

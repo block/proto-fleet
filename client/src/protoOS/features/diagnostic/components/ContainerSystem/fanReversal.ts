@@ -1,11 +1,17 @@
-import type { FanReversalOutcome, FanReversalReadback } from "../hooks/useFanReversalOutcome";
-import { fanReversalAwaitsReading, isFanReversalActive } from "../hooks/useFanReversalOutcome";
 import {
   FAN_REVERSAL_MAX_MINUTES,
   FAN_REVERSAL_MIN_MINUTES,
   FAN_REVERSAL_OUTCOME_UNKNOWN,
 } from "@/protoOS/api/adapters/fanReversalMessages";
 import type { DryCoolerFanReversalStatus, MinerAdapter } from "@/protoOS/api/adapters/types";
+import type {
+  FanReversalOutcome,
+  FanReversalReadback,
+} from "@/protoOS/features/containerHome/hooks/useFanReversalOutcome";
+import {
+  fanReversalAwaitsReading,
+  isFanReversalActive,
+} from "@/protoOS/features/containerHome/hooks/useFanReversalOutcome";
 
 export const FAN_REVERSAL_DURATIONS = Array.from(
   { length: FAN_REVERSAL_MAX_MINUTES - FAN_REVERSAL_MIN_MINUTES + 1 },

@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  DEFAULT_FAN_REVERSAL_MINUTES,
+  FAN_REVERSAL_DURATIONS,
+  FAN_REVERSAL_STATE_LABELS,
+  fanReversalAvailability,
+  fanReversalDeadlineMs,
+  fanReversalOutcome,
+} from "./fanReversal";
+import type { AdapterRequestOptions, ContainerSettings, MinerAdapter } from "@/protoOS/api/adapters/types";
+import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
+import {
   dismissFanReversalOutcome,
   fanReversalAwaitsReading,
   fanReversalMessage,
@@ -8,19 +18,13 @@ import {
   setFanReversalOutcome,
   settleFanReversal,
   useFanReversalOutcome,
-} from "../hooks/useFanReversalOutcome";
-import { readFanReversalSettings, toFanReversalReadback, useDryCoolerHold } from "../hooks/useFanReversalReadback";
-import { OUTCOME_TONES } from "../hooks/usePlantAlarmOutcome";
+} from "@/protoOS/features/containerHome/hooks/useFanReversalOutcome";
 import {
-  DEFAULT_FAN_REVERSAL_MINUTES,
-  FAN_REVERSAL_DURATIONS,
-  FAN_REVERSAL_STATE_LABELS,
-  fanReversalAvailability,
-  fanReversalDeadlineMs,
-  fanReversalOutcome,
-} from "../utils/fanReversal";
-import type { AdapterRequestOptions, ContainerSettings, MinerAdapter } from "@/protoOS/api/adapters/types";
-import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
+  readFanReversalSettings,
+  toFanReversalReadback,
+  useDryCoolerHold,
+} from "@/protoOS/features/containerHome/hooks/useFanReversalReadback";
+import { OUTCOME_TONES } from "@/protoOS/features/containerHome/hooks/usePlantAlarmOutcome";
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import Button, { variants } from "@/shared/components/Button";

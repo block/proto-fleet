@@ -1,4 +1,4 @@
-import type { InfraBuildingOption, InfraDeviceItem, InfraRackOption } from "@/protoFleet/features/infrastructure/types";
+import type { InfraBuildingOption, InfraDeviceItem, InfraRackOption } from "@/protoFleet/api/infrastructureTypes";
 
 export const uniqueSortedLocationNames = (values: string[]) => [...new Set(values.filter(Boolean))].sort();
 

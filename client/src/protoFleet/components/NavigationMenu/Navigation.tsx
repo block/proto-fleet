@@ -4,7 +4,6 @@ import { Link, useLocation } from "react-router-dom";
 import clsx from "clsx";
 import type { NavigationRail } from "./useNavigationRail";
 import { useLogoutAction } from "@/protoFleet/api/useLogout";
-import { useActiveSite } from "@/protoFleet/components/PageHeader/SitePicker";
 import {
   getActiveSecondaryNavPath,
   isNavItemAllowedByPermissions,
@@ -12,10 +11,11 @@ import {
   secondaryNavItems,
 } from "@/protoFleet/config/navItems";
 import { useHostedAccounts } from "@/protoFleet/features/hostedAccounts/HostedAccountsContext";
-import { formatRole } from "@/protoFleet/features/settings/utils/formatRole";
 import { useNavFeatureEnabled } from "@/protoFleet/hooks/useNavFeatureEnabled";
 import { scopedPath, unscopedScopablePath } from "@/protoFleet/routing/siteScope";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { usePermissions, useRole, useUsername } from "@/protoFleet/store";
+import { formatRole } from "@/protoFleet/utils/formatRole";
 import { ArrowLeftCompact, LogoAlt } from "@/shared/assets/icons";
 import MorphingPlusMinus from "@/shared/components/MorphingPlusMinus";
 import useCssVariable from "@/shared/hooks/useCssVariable";

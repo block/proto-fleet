@@ -1,12 +1,12 @@
 import { type ReactNode, useState } from "react";
 import clsx from "clsx";
-import { useDryCoolerHold } from "../hooks/useFanReversalReadback";
 import { type ContainerControlsForm, useSharedContainerControls } from "./containerControlsContext";
 import ContainerFanReversal from "./ContainerFanReversal";
 import { DryCoolerManageModal, type Setpoint, SetpointManageModal } from "./ContainerManageModals";
 import { isTemperature, MAIN_BREAKER, setpointLabel, useContainerControlWrites } from "./useContainerControlWrites";
 import type { ContainerSettings } from "@/protoOS/api/adapters/types";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
+import { useDryCoolerHold } from "@/protoOS/features/containerHome/hooks/useFanReversalReadback";
 import { useTemperatureUnit } from "@/protoOS/store/hooks/useUI";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import Button, { variants } from "@/shared/components/Button";

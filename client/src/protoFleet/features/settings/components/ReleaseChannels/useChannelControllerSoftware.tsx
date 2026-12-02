@@ -5,7 +5,7 @@ import { type ControllerSoftwareApi, controllerSoftwareVersionKey } from "./cont
 import { modelKey, modelLabel } from "./rolloutStatus";
 import { useRefreshingRead } from "./useRefreshingRead";
 import type { ReleaseChannelControllerSoftware } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
-import { trimMinerTarget } from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/minerTarget";
+import { trimMinerTarget } from "@/protoFleet/utils/minerTarget";
 import { variants } from "@/shared/components/Button";
 import Dialog from "@/shared/components/Dialog";
 import { pushToast, STATUSES } from "@/shared/features/toaster";

@@ -1,6 +1,12 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
+import type {
+  InfraBuildingOption,
+  InfraDeviceItem,
+  InfraDevicePatch,
+  InfraRackOption,
+} from "@/protoFleet/api/infrastructureTypes";
 import ActionErrorBanner from "@/protoFleet/features/infrastructure/components/ActionErrorBanner";
 import InfraLocationFields from "@/protoFleet/features/infrastructure/components/InfraLocationFields";
 import { formatDeviceType } from "@/protoFleet/features/infrastructure/deviceType";
@@ -10,12 +16,6 @@ import {
   getDriverTypeLabel,
   summarizeDriverConfig,
 } from "@/protoFleet/features/infrastructure/driverForms";
-import type {
-  InfraBuildingOption,
-  InfraDeviceItem,
-  InfraDevicePatch,
-  InfraRackOption,
-} from "@/protoFleet/features/infrastructure/types";
 import { variants } from "@/shared/components/Button";
 import Divider from "@/shared/components/Divider";
 import Input from "@/shared/components/Input";

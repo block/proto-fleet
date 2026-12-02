@@ -127,7 +127,7 @@ vi.mock("@/protoFleet/features/buildings/hooks/useBuildingModals", () => ({
   }),
 }));
 
-vi.mock("@/protoFleet/features/groupManagement/components/DeviceSetPerformanceSection", () => ({
+vi.mock("@/protoFleet/components/DeviceSetPerformanceSection", () => ({
   DeviceSetPerformanceSection: () => <div>Performance section</div>,
 }));
 

@@ -1,6 +1,6 @@
-import { formatReading, latest, temperatureValue } from "../utils/buildContainerHome";
-import { PLANT_OBSERVATION_STALE_MS } from "../utils/plantAlarms";
 import type { ContainerSystemSchematicProps, SystemFanReading } from "./ContainerSystemSchematic";
+import { formatReading, latest, temperatureValue } from "@/protoOS/features/containerHome/utils/buildContainerHome";
+import { PLANT_OBSERVATION_STALE_MS } from "@/protoOS/features/containerHome/utils/plantAlarms";
 import { tankSide } from "@/protoOS/features/tanks/tankSide";
 import type {
   ComponentId,

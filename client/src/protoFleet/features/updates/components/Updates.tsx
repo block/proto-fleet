@@ -5,18 +5,17 @@ import { ReleaseChannel, UpgradePhase } from "@/protoFleet/api/generated/instanc
 import type { GetUpdateStatusResponse } from "@/protoFleet/api/generated/instance/v1/updates_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { isAuthOrPermissionError, isPermissionDeniedError } from "@/protoFleet/api/requestErrors";
+import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import { getSettingsLandingPath } from "@/protoFleet/config/navItems";
-import AvailableUpdateAnimation from "@/protoFleet/features/settings/components/AvailableUpdateAnimation";
-import ManualInstallModal from "@/protoFleet/features/settings/components/ManualInstallModal";
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
-import SettingsPageHeader from "@/protoFleet/features/settings/components/SettingsPageHeader";
-import UpgradeOperationModal from "@/protoFleet/features/settings/components/UpgradeOperationModal";
-import { getUpgradeProgressCopy } from "@/protoFleet/features/settings/components/upgradeProgressCopy";
 import {
   getUpgradeOperationOutcomeKey,
   isUpgradeActive,
   useUpgradeOperation,
 } from "@/protoFleet/features/updates/api/useUpgradeOperation";
+import AvailableUpdateAnimation from "@/protoFleet/features/updates/components/AvailableUpdateAnimation";
+import ManualInstallModal from "@/protoFleet/features/updates/components/ManualInstallModal";
+import UpgradeOperationModal from "@/protoFleet/features/updates/components/UpgradeOperationModal";
+import { getUpgradeProgressCopy } from "@/protoFleet/features/updates/components/upgradeProgressCopy";
 import {
   useAuthErrors,
   useFleetStore,
@@ -30,6 +29,7 @@ import { Info, Success } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import Row from "@/shared/components/Row";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import SkeletonBar from "@/shared/components/SkeletonBar";
 import Switch from "@/shared/components/Switch";
 import { pushToast, STATUSES } from "@/shared/features/toaster";

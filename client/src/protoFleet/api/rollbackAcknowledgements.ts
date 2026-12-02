@@ -1,6 +1,6 @@
 import { type Rollout, RolloutCancelReason, RolloutState, RolloutStatus } from "./generated/rollout/v1/rollout_pb";
 
-import { minerTargetKey } from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/minerTarget";
+import { minerTargetKey } from "@/protoFleet/utils/minerTarget";
 
 type RolloutAssignment = Pick<Rollout, "channelId" | "manufacturer" | "model" | "assignmentGeneration"> & {
   component?: string;

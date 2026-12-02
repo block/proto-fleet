@@ -21,7 +21,7 @@ import {
   formatDateParts,
   getTimeZoneDateTimeParts,
   parseDate,
-} from "@/protoFleet/features/settings/utils/scheduleDateUtils";
+} from "@/protoFleet/utils/scheduleDateUtils";
 import type { SelectOption } from "@/shared/components/Select";
 
 export type ScheduleFormAction = "setPowerTarget" | "reboot" | "sleep";

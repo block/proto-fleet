@@ -20,13 +20,13 @@ import {
   type UpdateScheduleRequest,
 } from "@/protoFleet/api/generated/schedule/v1/schedule_pb";
 import { emitSchedulesChanged } from "@/protoFleet/api/scheduleEvents";
+import { useAuthErrors } from "@/protoFleet/store";
 import {
   addDaysToDateValue,
   buildDateInTimeZone,
   formatTimeZoneDateParts,
   getTimeZoneDateTimeParts,
-} from "@/protoFleet/features/settings/utils/scheduleDateUtils";
-import { useAuthErrors } from "@/protoFleet/store";
+} from "@/protoFleet/utils/scheduleDateUtils";
 
 export type ScheduleAction = "setPowerTarget" | "reboot" | "sleep";
 export type ScheduleStatus = "running" | "active" | "paused" | "completed";

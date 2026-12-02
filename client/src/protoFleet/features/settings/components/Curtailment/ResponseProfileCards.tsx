@@ -2,10 +2,10 @@ import { type ReactElement } from "react";
 
 import { isEditableResponseProfile, type ResponseProfile } from "@/protoFleet/api/curtailmentTypes";
 
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import Card, { cardType } from "@/shared/components/Card";
 import ProgressCircular from "@/shared/components/ProgressCircular";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import "./CurtailmentSettingsPage.css";
 
 export function ResponseProfilesEmptyState(): ReactElement {

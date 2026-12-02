@@ -931,6 +931,9 @@ Strict import boundaries:
 - `src/shared/` must never import from `src/protoOS` or `src/protoFleet`
 - `src/protoOS` must never import from `src/protoFleet`, and vice versa
 
+ESLint enforces these boundaries with `no-restricted-imports` rules in `eslint.config.js`. The ProtoFleet
+shell has three documented exceptions, because it hosts the ProtoOS single-miner view.
+
 ### Component Organization
 
 Components follow a feature-based structure:

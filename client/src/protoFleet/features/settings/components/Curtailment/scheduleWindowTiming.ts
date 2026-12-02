@@ -1,6 +1,6 @@
 import type { CurtailmentScheduleDefinition } from "@/protoFleet/api/curtailmentTypes";
 import type { CurtailmentScheduleDayOfWeek } from "@/protoFleet/api/generated/curtailment/v1/curtailment_pb";
-import { parseDate } from "@/protoFleet/features/settings/utils/scheduleDateUtils";
+import { parseDate } from "@/protoFleet/utils/scheduleDateUtils";
 
 const minuteMs = 60 * 1000;
 const dayMs = 24 * 60 * minuteMs;

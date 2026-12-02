@@ -2,7 +2,6 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react
 import { useNavigate, useSearchParams } from "react-router-dom";
 import clsx from "clsx";
 import ViewModal, { type ViewModalState } from "./ViewModal";
-import { useActiveSite } from "@/protoFleet/components/PageHeader/SitePicker";
 import {
   buildUrlForView,
   canonicalizeSearchParams,
@@ -23,6 +22,7 @@ import {
   summarizeSort,
 } from "@/protoFleet/features/fleetManagement/views/viewSummary";
 import { scopedPath } from "@/protoFleet/routing/siteScope";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { ChevronDown, Dismiss, Edit, Ellipsis, Plus, Reboot, Trash } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";
 import Button, { sizes, variants } from "@/shared/components/Button";

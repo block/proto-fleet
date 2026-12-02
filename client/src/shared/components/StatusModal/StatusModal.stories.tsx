@@ -151,7 +151,7 @@ const mockHashboardStatus: ComponentStatusData = {
     metrics: [
       {
         label: "Temperature",
-        value: <TemperatureValue value={95} />,
+        value: <TemperatureValue value={95} temperatureUnit="C" />,
       },
       {
         label: "Hashrate",

@@ -1,3 +1,4 @@
+import { immediateRestoreBatchSizeInputValue } from "@/protoFleet/api/curtailmentNumericFields";
 import { normalizeResponseProfileSiteFields } from "@/protoFleet/api/curtailmentResponseProfileUtils";
 import { type CurtailmentScopeSelection } from "@/protoFleet/api/curtailmentScopes";
 
@@ -12,7 +13,6 @@ import {
 
 import type { CurtailmentResponseProfileOption, EditableResponseProfile } from "@/protoFleet/api/curtailmentTypes";
 import type { SiteWithCounts } from "@/protoFleet/api/generated/sites/v1/sites_pb";
-import { immediateRestoreBatchSizeInputValue } from "@/protoFleet/features/energy/curtailmentNumericFields";
 
 export function createSiteOptions(sites: SiteWithCounts[]): CurtailmentSiteOption[] {
   return sites

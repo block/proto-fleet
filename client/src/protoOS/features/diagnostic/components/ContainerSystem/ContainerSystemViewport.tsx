@@ -1,7 +1,7 @@
 import { type ReactNode, useId } from "react";
 import clsx from "clsx";
-import { useSchematicViewport } from "../hooks/useSchematicViewport";
 import { MAX_ZOOM, minimumScale, SCHEMATIC_HEIGHT, SCHEMATIC_WIDTH } from "./systemDiagramView";
+import { useSchematicViewport } from "./useSchematicViewport";
 import Button from "@/shared/components/Button";
 
 export default function ContainerSystemViewport({ children, className }: { children: ReactNode; className?: string }) {

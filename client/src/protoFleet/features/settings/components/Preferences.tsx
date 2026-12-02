@@ -1,5 +1,5 @@
 import { useState } from "react";
-import SettingsPageHeader from "@/protoFleet/features/settings/components/SettingsPageHeader";
+import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import { useSetTemperatureUnit, useSetTheme, useTemperatureUnit, useTheme } from "@/protoFleet/store";
 import Button from "@/shared/components/Button";
 import Header from "@/shared/components/Header";

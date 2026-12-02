@@ -67,10 +67,7 @@ import type {
   ChannelModelGroupView as ReleaseChannelModelGroup,
   ReleaseChannelsApi,
 } from "@/protoFleet/api/useReleaseChannels";
-import {
-  minerTargetKey,
-  trimMinerTarget,
-} from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/minerTarget";
+import { minerTargetKey, trimMinerTarget } from "@/protoFleet/utils/minerTarget";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import Dialog from "@/shared/components/Dialog";
 import Input from "@/shared/components/Input";

@@ -1,14 +1,14 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type TeamInvitation, TeamInvitationStatus } from "@/protoFleet/api/generated/invitation/v1/invitation_pb";
 import { useTeamInvitations } from "@/protoFleet/api/useTeamInvitations";
-import { PageControls } from "@/protoFleet/features/hostedAccounts/components/PageControls";
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
-import { formatRole } from "@/protoFleet/features/settings/utils/formatRole";
+import { formatRole } from "@/protoFleet/utils/formatRole";
 import { Alert, Trash } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
 import Dialog, { DialogIcon } from "@/shared/components/Dialog";
 import List from "@/shared/components/List";
 import { ColConfig, ColTitles } from "@/shared/components/List/types";
+import { PageControls } from "@/shared/components/PageControls";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 

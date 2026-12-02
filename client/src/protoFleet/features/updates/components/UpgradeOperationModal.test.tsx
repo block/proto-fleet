@@ -10,7 +10,7 @@ import {
 } from "@/protoFleet/api/generated/instance/v1/updates_pb";
 import UpgradeOperationModal, {
   type UpgradeOperationModalProps,
-} from "@/protoFleet/features/settings/components/UpgradeOperationModal";
+} from "@/protoFleet/features/updates/components/UpgradeOperationModal";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 import { copyToClipboard } from "@/shared/utils/utility";
 

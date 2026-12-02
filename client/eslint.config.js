@@ -152,6 +152,24 @@ export default [
     },
   },
   {
+    files: ["src/shared/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              // The `**/` globs match the `@/` alias and relative paths (../../protoOS/…).
+              group: ["**/protoOS", "**/protoOS/**", "**/protoFleet", "**/protoFleet/**"],
+              message:
+                "shared must not import from protoOS or protoFleet. Pass app data through props, or move the code into the app.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ["src/protoFleet/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": [

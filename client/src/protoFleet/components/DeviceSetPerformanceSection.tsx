@@ -3,13 +3,13 @@ import clsx from "clsx";
 
 import { AggregationType, MeasurementType, type Metric } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import LineChart from "@/protoFleet/components/LineChart";
-import { padChartDataWithNulls } from "@/protoFleet/features/dashboard/utils/chartDataPadding";
+import { useTemperatureUnit } from "@/protoFleet/store";
+import { padChartDataWithNulls } from "@/protoFleet/utils/chartDataPadding";
 import {
   normalizeEfficiencyToJTH,
   normalizeHashrateToTHs,
   normalizePowerToKW,
-} from "@/protoFleet/features/dashboard/utils/metricNormalization";
-import { useTemperatureUnit } from "@/protoFleet/store";
+} from "@/protoFleet/utils/metricNormalization";
 import ChartWidget from "@/shared/components/ChartWidget";
 import { FleetDuration } from "@/shared/components/DurationSelector";
 import type { ChartData } from "@/shared/components/LineChart/types";
