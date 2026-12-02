@@ -20,6 +20,7 @@ import Button, { sizes } from "@/shared/components/Button";
 import List from "@/shared/components/List";
 import Search from "@/shared/components/Search";
 import Select from "@/shared/components/Select";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 const AccountReportDetail = ({ reportId, onSelect }: { reportId: string; onSelect: (id: string) => void }) => {
   const scope = useRequiredAccountScope();
@@ -193,7 +194,7 @@ const AccountReportsList = () => {
       period: reportDateRange(analysis),
       date: reportDate(analysis.createdAt, analysis.timezone),
       seconds: analysis.createdAt?.seconds ?? 0n,
-      quality: analysis.limitations.length ? "See limitations" : "—",
+      quality: analysis.limitations.length ? "See limitations" : INACTIVE_PLACEHOLDER,
     })),
   ].sort((a, b) => (a.seconds > b.seconds ? -1 : a.seconds < b.seconds ? 1 : 0));
   const filtered = rows.filter(

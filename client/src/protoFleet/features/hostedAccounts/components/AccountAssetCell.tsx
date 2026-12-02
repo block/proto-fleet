@@ -9,6 +9,7 @@ import { BoardPoolConfigurationCell } from "@/protoFleet/features/poolConfigurat
 import { PoolConfigurationCell } from "@/protoFleet/features/poolConfigurations/PoolConfigurationCell";
 import { useTemperatureUnit } from "@/protoFleet/store";
 import StatusCircle from "@/shared/components/StatusCircle";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { convertCtoF } from "@/shared/utils/telemetryFormat";
 
 export function AccountAssetCell({ asset, column }: { asset: AccountAsset; column: AssetColumn }) {
@@ -21,12 +22,12 @@ export function AccountAssetCell({ asset, column }: { asset: AccountAsset; colum
     ) : (
       <BoardPoolConfigurationCell moduleId={asset.id} />
     );
-  if (column === "model") return <span>{asset.model || "—"}</span>;
+  if (column === "model") return <span>{asset.model || INACTIVE_PLACEHOLDER}</span>;
   if (column === "kind") return <span>{assetKindLabel(asset.kind)}</span>;
   if (column === "container")
     return (
       <span className="block truncate" title={asset.containerName || undefined}>
-        {asset.containerName || "—"}
+        {asset.containerName || INACTIVE_PLACEHOLDER}
       </span>
     );
   if (column === "status" && (asset.outsidePolicy || !asset.available))

@@ -20,6 +20,7 @@ import Dialog, { DialogIcon } from "@/shared/components/Dialog";
 import Input from "@/shared/components/Input";
 import List from "@/shared/components/List";
 import Select from "@/shared/components/Select";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { newUUID } from "@/shared/utils/uuid";
 
 export const GenerateAnalysis = ({
@@ -238,7 +239,7 @@ export const AccountAnalysisDetail = ({
                         {
                           width: "min-w-36",
                           allowWrap: true,
-                          component: (row: { cells: string[] }) => row.cells[index] || "—",
+                          component: (row: { cells: string[] }) => row.cells[index] || INACTIVE_PLACEHOLDER,
                         },
                       ]),
                     )}

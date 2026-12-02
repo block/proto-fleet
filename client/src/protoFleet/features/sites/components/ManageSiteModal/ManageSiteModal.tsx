@@ -21,6 +21,7 @@ import Callout from "@/shared/components/Callout";
 import FullScreenTwoPaneModal from "@/shared/components/FullScreenTwoPaneModal";
 import Header from "@/shared/components/Header";
 import PlaceholderBlock from "@/shared/components/PlaceholderBlock";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { useEscapeDismiss } from "@/shared/hooks/useEscapeDismiss";
 
 // One building shown in the modal's list. Seeded from the server fetch and
@@ -231,8 +232,8 @@ const ManageSiteModal = ({
   }, [entries, containers, site.id]);
 
   const previewTitle = (site.name || draft.name || "Untitled site").trim();
-  const previewLocation = useMemo(() => formatSiteAddress(draft) || "—", [draft]);
-  const previewCapacity = draft.powerCapacityMw > 0 ? `${draft.powerCapacityMw} MW` : "—";
+  const previewLocation = useMemo(() => formatSiteAddress(draft) || INACTIVE_PLACEHOLDER, [draft]);
+  const previewCapacity = draft.powerCapacityMw > 0 ? `${draft.powerCapacityMw} MW` : INACTIVE_PLACEHOLDER;
   const buildingCount = sortedEntries?.length ?? 0;
   const currentBuildingIds = useMemo(() => (entries ?? []).map((e) => e.buildingId), [entries]);
   // The inline building-create dropdown is always locked to this site, so a
@@ -436,11 +437,12 @@ const ManageSiteModal = ({
             {/* Negative ml escapes wrapper laptop:pl-6 → labels land 20px from pane edge. */}
             <div className="flex shrink-0 items-start justify-between gap-4 pt-5 pr-5 pl-5 laptop:-ml-6 laptop:pl-5">
               <span className="min-w-0 truncate text-300 text-text-primary-50">
-                {[previewTitle, previewLocation].filter((s) => s && s !== "—").join(", ") || previewTitle}
+                {[previewTitle, previewLocation].filter((s) => s && s !== INACTIVE_PLACEHOLDER).join(", ") ||
+                  previewTitle}
               </span>
               <span className="shrink-0 truncate text-300 text-text-primary-50">
                 {[previewCapacity, `${buildingCount} ${buildingCount === 1 ? "building" : "buildings"}`]
-                  .filter((s) => s && s !== "—")
+                  .filter((s) => s && s !== INACTIVE_PLACEHOLDER)
                   .join(", ")}
               </span>
             </div>

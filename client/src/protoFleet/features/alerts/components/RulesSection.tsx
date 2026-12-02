@@ -15,6 +15,7 @@ import Button, { sizes, variants } from "@/shared/components/Button";
 import Header from "@/shared/components/Header";
 import List from "@/shared/components/List";
 import type { ColConfig, ColTitles, ListAction } from "@/shared/components/List/types";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 import { useNow } from "@/shared/hooks/useNow";
 
@@ -69,7 +70,7 @@ const formatRuleDelivery = (rule: Rule): string => {
     case "default":
       return "All destinations";
     default:
-      return "—";
+      return INACTIVE_PLACEHOLDER;
   }
 };
 
@@ -243,7 +244,7 @@ const RulesSection = () => {
         component: (rule) => (
           <div className="flex min-w-0 flex-col gap-1">
             <span className="truncate text-text-primary">{formatRuleCondition(rule)}</span>
-            <span className="truncate text-200 text-text-primary-70">{rule.severity || "—"}</span>
+            <span className="truncate text-200 text-text-primary-70">{rule.severity || INACTIVE_PLACEHOLDER}</span>
           </div>
         ),
         width: "w-96",

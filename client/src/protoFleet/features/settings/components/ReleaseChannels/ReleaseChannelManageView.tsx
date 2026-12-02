@@ -73,6 +73,7 @@ import Dialog from "@/shared/components/Dialog";
 import Input from "@/shared/components/Input";
 import Modal from "@/shared/components/Modal";
 import Textarea from "@/shared/components/Textarea";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 
 const MAX_FIRMWARE_ASSIGNMENTS = 100;
@@ -1117,7 +1118,7 @@ const ReleaseChannelManageView = ({
                         {acknowledged ? (
                           <span className="text-text-primary-50">Refreshing update status</span>
                         ) : !live ? (
-                          <span className="text-text-primary-50">—</span>
+                          <span className="text-text-primary-50">{INACTIVE_PLACEHOLDER}</span>
                         ) : activeRollout ? (
                           <RolloutProgressIndicator
                             group={group}

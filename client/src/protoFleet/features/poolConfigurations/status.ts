@@ -1,4 +1,5 @@
 import type { OperationTarget } from "@/protoFleet/api/generated/poolconfigurations/v1/poolconfigurations_pb";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 type Result = Pick<OperationTarget, "state" | "resultCode">;
 
@@ -9,7 +10,7 @@ export const poolUpdateStatus = ({ state, resultCode }: Result): string => {
   if (resultCode === "interrupted") return "Update failed";
   return (
     {
-      cleared: "—",
+      cleared: INACTIVE_PLACEHOLDER,
       recoverable: "Recovery available",
       placement_pending: "Assignment pending",
       uncertain: "Not verified",
@@ -22,7 +23,7 @@ export const poolUpdateStatus = ({ state, resultCode }: Result): string => {
       applied_unverified: "Not verified",
       different: "Settings differ",
       failed: "Update failed",
-      "": "—",
+      "": INACTIVE_PLACEHOLDER,
     }[state] ?? "Unavailable"
   );
 };
@@ -101,7 +102,7 @@ export const poolRemovalOutcome = (state: string, keep: boolean, resultCode?: st
   }
   if (state === "completed")
     return {
-      status: keep ? "Assignment removed" : "—",
+      status: keep ? "Assignment removed" : INACTIVE_PLACEHOLDER,
       message: keep
         ? "Fleet assignment removed. Device pool settings were preserved."
         : "Device pools cleared and Fleet assignment removed.",

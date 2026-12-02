@@ -10,6 +10,7 @@ import List from "@/shared/components/List";
 import { ColConfig, ColTitles } from "@/shared/components/List/types";
 import { PageControls } from "@/shared/components/PageControls";
 import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 
@@ -43,7 +44,7 @@ const deletable = (invitation: TeamInvitation) =>
   invitation.status === TeamInvitationStatus.REVOKED || invitation.status === TeamInvitationStatus.EXPIRED;
 
 const timestampCell = (timestamp?: { seconds: bigint }) => (
-  <span>{timestamp ? formatTimestamp(timestampToSeconds(timestamp)) : "—"}</span>
+  <span>{timestamp ? formatTimestamp(timestampToSeconds(timestamp)) : INACTIVE_PLACEHOLDER}</span>
 );
 
 interface TeamInvitationsProps {

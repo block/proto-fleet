@@ -9,6 +9,7 @@ import { variants } from "@/shared/components/Button";
 import Callout from "@/shared/components/Callout";
 import Modal from "@/shared/components/Modal";
 import Stats from "@/shared/components/Stats";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { containerAsicPlacement } from "@/shared/utils/containerAsicLayout";
 import { convertCtoF, formatHashrateOrDash } from "@/shared/utils/telemetryFormat";
 
@@ -67,7 +68,7 @@ export default function BoardAsicReadingsDialog({
   const stale = !!frame && (!!error || (freshAt !== undefined && now - freshAt > BOARD_ASIC_STALE_MS));
   const observed = frame?.observedAt ? timestampToMilliseconds(frame.observedAt, "milliseconds") : freshAt;
   const temperature = (value: number | undefined) =>
-    value === undefined ? "—" : `${(unit === "F" ? convertCtoF(value) : value).toFixed(1)} °${unit}`;
+    value === undefined ? INACTIVE_PLACEHOLDER : `${(unit === "F" ? convertCtoF(value) : value).toFixed(1)} °${unit}`;
   const status = !frame
     ? error
       ? undefined
@@ -113,7 +114,7 @@ export default function BoardAsicReadingsDialog({
                 { label: "Hashrate", value: formatHashrateOrDash(summary.hashrateTh), preformatted: true },
                 {
                   label: "Quarantined",
-                  value: summary.quarantined === undefined ? "—" : String(summary.quarantined),
+                  value: summary.quarantined === undefined ? INACTIVE_PLACEHOLDER : String(summary.quarantined),
                   preformatted: true,
                 },
               ]}

@@ -20,6 +20,7 @@ import Button, { sizes, variants } from "@/shared/components/Button";
 import List from "@/shared/components/List";
 import { ColConfig, ColTitles } from "@/shared/components/List/types";
 import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 import { usePoll } from "@/shared/hooks/usePoll";
 import { getRelativeTimeFromEpoch } from "@/shared/utils/datetime";
@@ -51,7 +52,7 @@ const activeCols: NodeColumns[] = ["name", "ipAddresses", "ranges", "role", "sta
 // the details modal lists the rest.
 const NodeIpAddresses = ({ ipAddresses }: { ipAddresses: string[] }) => {
   const [primary, ...others] = ipAddresses;
-  if (!primary) return <span>—</span>;
+  if (!primary) return <span>{INACTIVE_PLACEHOLDER}</span>;
   return (
     <span className="inline-flex max-w-full items-center gap-1.5">
       <span className="min-w-0 break-all" title={ipAddresses.join(", ")}>

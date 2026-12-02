@@ -4,6 +4,7 @@ import SectionHeading from "@/protoFleet/features/dashboard/components/SectionHe
 import { timestampToDate } from "@/protoFleet/utils/timestamp";
 import Button from "@/shared/components/Button";
 import Stats from "@/shared/components/Stats";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 interface MarketDataPanelProps {
   data?: GetMarketDataResponse;
@@ -28,7 +29,7 @@ export default function MarketDataPanel({ data, error, now, onRetry }: MarketDat
     const stale = available && (error || metric.stale || age >= staleAfterMs);
     return {
       label,
-      value: available ? format(metric.value) : "—",
+      value: available ? format(metric.value) : INACTIVE_PLACEHOLDER,
       units: available ? units : undefined,
       text: !available ? (
         "Unavailable"

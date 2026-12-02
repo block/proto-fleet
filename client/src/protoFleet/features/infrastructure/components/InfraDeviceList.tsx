@@ -30,6 +30,7 @@ import { SORT_ASC, type SortDirection } from "@/shared/components/List/types";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import RowActionsMenu, { type RowAction } from "@/shared/components/RowActionsMenu";
 import Switch from "@/shared/components/Switch";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 
 const infraCols = {
@@ -278,7 +279,7 @@ const InfraDeviceList = ({
           const summary = getConnectionSummary(device);
           return (
             <span className="text-300 text-text-primary" title={summary ?? undefined}>
-              {summary ?? "—"}
+              {summary ?? INACTIVE_PLACEHOLDER}
             </span>
           );
         },

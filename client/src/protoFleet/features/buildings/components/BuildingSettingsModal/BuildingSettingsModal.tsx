@@ -27,6 +27,7 @@ import Input from "@/shared/components/Input";
 import Modal from "@/shared/components/Modal";
 import SegmentedControl from "@/shared/components/SegmentedControl";
 import Select from "@/shared/components/Select";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 // Create vs. edit drives the CTA shape: create gets Cancel + Save, edit gets
 // Delete + Save (mirroring RackSettingsModal's Continue-vs-Save split and
@@ -96,7 +97,7 @@ const LAYOUT_DIMENSION_MAX = 100;
 
 // Building type is not exposed by the proto. A disabled dropdown keeps the
 // design intent visible without storing a value.
-const BUILDING_TYPE_OPTIONS = [{ value: "", label: "—" }];
+const BUILDING_TYPE_OPTIONS = [{ value: "", label: INACTIVE_PLACEHOLDER }];
 
 // Create-mode variants. "single" is the original one-building form; "multiple"
 // swaps the per-building fields for generated names + a read-only preview.

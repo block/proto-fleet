@@ -48,12 +48,13 @@ import Callout, { intents } from "@/shared/components/Callout";
 import CompositionBar from "@/shared/components/CompositionBar";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import RowActionsMenu, { type RowAction } from "@/shared/components/RowActionsMenu";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 
 const millisecondsPerSecond = 1000;
 
 const formatRolloutTimestamp = (timestamp?: Timestamp): string =>
-  timestamp ? formatTimestamp(timestampToSeconds(timestamp)) : "—";
+  timestamp ? formatTimestamp(timestampToSeconds(timestamp)) : INACTIVE_PLACEHOLDER;
 
 // Ticks once per second so the elapsed readout moves between polling
 // snapshots (same pattern as the curtailment card).

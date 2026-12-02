@@ -1,5 +1,4 @@
 import { ColTitles } from "@/shared/components/List/types";
-export { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 export const MINERS_PAGE_SIZE = 50;
 

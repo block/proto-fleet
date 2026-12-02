@@ -5,6 +5,7 @@ import { EntityKind, type InventoryItem } from "@/protoFleet/api/generated/fleet
 import { HealthBar } from "@/protoFleet/components/HealthBar";
 import { BoardPoolConfigurationCell } from "@/protoFleet/features/poolConfigurations/BoardPoolConfigurationCell";
 import { useTemperatureUnit } from "@/protoFleet/store";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { getDisplayValue } from "@/shared/utils/stringUtils";
 import {
   convertCtoF,
@@ -30,7 +31,7 @@ export function InventoryCell({
   const unit = useTemperatureUnit();
   const stats = item.listStats;
   const metricValue = (metric: TankMetric, value: string) => {
-    const coverage = !showCoverage || value === "—" ? undefined : tankMetricCoverage(item, metric);
+    const coverage = !showCoverage || value === INACTIVE_PLACEHOLDER ? undefined : tankMetricCoverage(item, metric);
     return (
       <span>
         <span className="block">{value}</span>
@@ -43,7 +44,7 @@ export function InventoryCell({
       return item.ref?.kind === EntityKind.MODULE ? (
         <BoardPoolConfigurationCell moduleId={item.ref.id} />
       ) : (
-        <span>—</span>
+        <span>{INACTIVE_PLACEHOLDER}</span>
       );
     case "name":
       return (
@@ -52,13 +53,17 @@ export function InventoryCell({
         </span>
       );
     case "workerName":
-      return <span>{item.ref?.kind === EntityKind.MODULE ? item.workerNameSummary || "—" : "—"}</span>;
+      return (
+        <span>
+          {item.ref?.kind === EntityKind.MODULE ? item.workerNameSummary || INACTIVE_PLACEHOLDER : INACTIVE_PLACEHOLDER}
+        </span>
+      );
     case "site":
-      return <span>{item.siteName || "—"}</span>;
+      return <span>{item.siteName || INACTIVE_PLACEHOLDER}</span>;
     case "rack":
-      return <span>{item.groupName || "—"}</span>;
+      return <span>{item.groupName || INACTIVE_PLACEHOLDER}</span>;
     case "building":
-      return <span>{item.facilityName || "—"}</span>;
+      return <span>{item.facilityName || INACTIVE_PLACEHOLDER}</span>;
     case "miners":
       return <span>{item.assetCount.toString()}</span>;
     case "hashrate":
@@ -80,17 +85,19 @@ export function InventoryCell({
         const mean = item.minTemperatureC;
         return metricValue(
           "temperature",
-          mean === undefined ? "—" : `${getDisplayValue(unit === "F" ? convertCtoF(mean) : mean)} °${unit}`,
+          mean === undefined
+            ? INACTIVE_PLACEHOLDER
+            : `${getDisplayValue(unit === "F" ? convertCtoF(mean) : mean)} °${unit}`,
         );
       }
       return metricValue(
         "temperature",
         item.minTemperatureC === undefined || item.maxTemperatureC === undefined
-          ? "—"
+          ? INACTIVE_PLACEHOLDER
           : formatTempRange(item.minTemperatureC, item.maxTemperatureC, unit),
       );
     case "issues":
-      return item.ref?.kind === EntityKind.MODULE ? <ModuleIssues item={item} /> : <span>—</span>;
+      return item.ref?.kind === EntityKind.MODULE ? <ModuleIssues item={item} /> : <span>{INACTIVE_PLACEHOLDER}</span>;
     case "status":
       return <ModuleStatus state={item.state} />;
     case "health":
@@ -102,9 +109,9 @@ export function InventoryCell({
           sleeping={stats.sleepingCount}
         />
       ) : (
-        <span>—</span>
+        <span>{INACTIVE_PLACEHOLDER}</span>
       );
     default:
-      return <span>—</span>;
+      return <span>{INACTIVE_PLACEHOLDER}</span>;
   }
 }

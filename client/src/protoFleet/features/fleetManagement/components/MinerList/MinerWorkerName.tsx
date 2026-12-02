@@ -1,10 +1,9 @@
-import { INACTIVE_PLACEHOLDER } from "./constants";
 import {
   type MinerStateSnapshot,
   PairingStatus,
 } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import Tooltip from "@/shared/components/Tooltip";
-import { positions } from "@/shared/constants";
+import { INACTIVE_PLACEHOLDER, positions } from "@/shared/constants";
 
 type MinerWorkerNameProps = {
   miner: MinerStateSnapshot;

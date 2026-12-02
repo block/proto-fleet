@@ -17,6 +17,7 @@ import { useModuleHashboards } from "@/protoFleet/api/useModuleHashboards";
 import { useTemperatureUnit } from "@/protoFleet/store";
 import Button from "@/shared/components/Button";
 import Stats from "@/shared/components/Stats";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import {
   convertCtoF,
   formatEfficiencyOrDash,
@@ -72,7 +73,7 @@ export default function ModuleDetails({
           ? module.minTemperatureC === module.maxTemperatureC
             ? `${(unit === "F" ? convertCtoF(module.minTemperatureC) : module.minTemperatureC).toFixed(1)} °${unit}`
             : formatTempRange(module.minTemperatureC, module.maxTemperatureC, unit)
-          : "—",
+          : INACTIVE_PLACEHOLDER,
       text: !stale ? tankMetricCoverage(module, "temperature") : undefined,
     },
   ];

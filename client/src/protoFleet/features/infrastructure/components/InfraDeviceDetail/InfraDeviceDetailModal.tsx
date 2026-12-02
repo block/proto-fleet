@@ -22,6 +22,7 @@ import Input from "@/shared/components/Input";
 import Modal from "@/shared/components/Modal";
 import Row from "@/shared/components/Row";
 import Switch from "@/shared/components/Switch";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 interface InfraDeviceDetailModalProps {
   device: InfraDeviceItem;
@@ -232,7 +233,9 @@ const InfraDeviceDetailModal = ({
             <Row compact>
               <div className="flex w-full items-center justify-between gap-4">
                 <span className="text-text-primary-70">Connection</span>
-                <span className="truncate text-300 text-text-primary-70">{connectionSummary ?? "—"}</span>
+                <span className="truncate text-300 text-text-primary-70">
+                  {connectionSummary ?? INACTIVE_PLACEHOLDER}
+                </span>
               </div>
             </Row>
           ) : null}

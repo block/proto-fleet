@@ -10,6 +10,7 @@ import {
 import { useTemperatureUnit } from "@/protoFleet/store";
 import { Alert } from "@/shared/assets/icons";
 import HashboardCard from "@/shared/components/HashboardCard";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import {
   convertCtoF,
   formatEfficiencyOrDash,
@@ -55,7 +56,7 @@ export default function ModuleHashboardCard({
   const temperature = (value: unknown) =>
     typeof value === "number" && Number.isFinite(value)
       ? `${(unit === "F" ? convertCtoF(value) : value).toFixed(1)} °${unit}`
-      : "—";
+      : INACTIVE_PLACEHOLDER;
   const metrics = [
     {
       label: "Efficiency",

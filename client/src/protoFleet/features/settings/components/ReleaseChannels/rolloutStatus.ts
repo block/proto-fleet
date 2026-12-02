@@ -25,6 +25,7 @@ import type {
 import { minerTargetKey } from "@/protoFleet/utils/minerTarget";
 import { timestampToDate, timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 import type { Segment } from "@/shared/components/CompositionBar";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import type { TemperatureUnit } from "@/shared/features/preferences";
 import { pluralize } from "@/shared/utils/countLabel";
 import { getDisplayValue } from "@/shared/utils/stringUtils";
@@ -709,7 +710,7 @@ export function rollbackLabel(rollout: Rollout): string {
 // assigned version once every miner reports it.
 export const modelFirmwareLabel = (group: ReleaseChannelModelGroup): string => {
   if (group.rollbackPending) return "Refreshing assignment";
-  if (group.firmwareVersion === "") return "—";
+  if (group.firmwareVersion === "") return INACTIVE_PLACEHOLDER;
   const behind = group.reportedVersions.filter((version) => version !== group.firmwareVersion);
   if (behind.length === 0) return group.firmwareVersion;
   const current = behind.length === 1 ? behind[0] || "Unknown" : "Mixed";
@@ -724,7 +725,7 @@ const HS_PER_TH = 1e12;
 
 // Server hashrates are in H/s; the shared formatter takes TH/s.
 export function formatHashRateHs(hashRateHs: number): string {
-  return formatHashrate(hashRateHs / HS_PER_TH) ?? "—";
+  return formatHashrate(hashRateHs / HS_PER_TH) ?? INACTIVE_PLACEHOLDER;
 }
 
 export function formatPercentChange(percent: number): string {
@@ -759,7 +760,7 @@ export function formatMetricValue(kind: MetricKind, value: number, temperatureUn
     case "power":
       return formatPowerKwOrDash(value / 1000);
     case "efficiency":
-      return formatEfficiency(value) ?? "—";
+      return formatEfficiency(value) ?? INACTIVE_PLACEHOLDER;
     case "temperature": {
       const shown = temperatureUnit === "F" ? convertCtoF(value) : value;
       return `${getDisplayValue(shown)} °${temperatureUnit}`;
@@ -787,7 +788,7 @@ export function metricDisplay(
   const label = metricLabels[kind];
   const current = metric?.current;
   const baseline = metric?.baseline;
-  if (current === undefined) return { label, value: "—", deltaIntent: "neutral" };
+  if (current === undefined) return { label, value: INACTIVE_PLACEHOLDER, deltaIntent: "neutral" };
   const value = formatMetricValue(kind, current, temperatureUnit);
   if (baseline === undefined) return { label, value, deltaIntent: "neutral" };
   if (kind === "temperature") {

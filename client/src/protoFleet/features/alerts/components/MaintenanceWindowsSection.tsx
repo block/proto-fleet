@@ -12,6 +12,7 @@ import Button, { sizes, variants } from "@/shared/components/Button";
 import Header from "@/shared/components/Header";
 import List from "@/shared/components/List";
 import type { ColConfig, ColTitles, ListAction } from "@/shared/components/List/types";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 import { useNow } from "@/shared/hooks/useNow";
 
@@ -38,7 +39,7 @@ const formatWindow = (maintenanceWindow: MaintenanceWindowWithActive): string =>
   const start = new Date(maintenanceWindow.starts_at).toLocaleString(undefined, periodDateTimeOptions);
   const end = maintenanceWindow.ends_at
     ? new Date(maintenanceWindow.ends_at).toLocaleString(undefined, periodDateTimeOptions)
-    : "—";
+    : INACTIVE_PLACEHOLDER;
   return `${start} → ${end}`;
 };
 

@@ -3,6 +3,7 @@ import { type Timestamp, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import type { ReportingPeriod, ReportingTarget } from "@/protoFleet/api/generated/hosted/v1/reporting_pb";
 import { buildDateInTimeZone, getTimeZoneDateTimeParts } from "@/protoFleet/utils/scheduleDateUtils";
 import { timestampToDate } from "@/protoFleet/utils/timestamp";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 export const analysisTypes: Record<string, string> = {
   miner_performance: "Miner performance",
@@ -97,10 +98,10 @@ export const reportPeriod = (period?: ReportingPeriod) => {
 };
 
 export const reportPeriodSummary = (period?: ReportingPeriod) => {
-  if (!period?.start || !period.end) return "—";
+  if (!period?.start || !period.end) return INACTIVE_PLACEHOLDER;
   const start = timestampToDate(period.start);
   const end = new Date(Number(period.end.seconds - (period.end.nanos === 0 ? 1n : 0n)) * 1000);
-  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end < start) return "—";
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end < start) return INACTIVE_PLACEHOLDER;
   const format = (timezone: string) => {
     const first = getTimeZoneDateTimeParts(start, timezone);
     const last = getTimeZoneDateTimeParts(end, timezone);
@@ -174,4 +175,6 @@ export const parseReportTime = (value: string, timezone: string) => {
 };
 
 export const reportDueDate = (target?: ReportingTarget) =>
-  target?.status === "authoritative" && !target.reasonableEfforts ? target.date || "—" : "—";
+  target?.status === "authoritative" && !target.reasonableEfforts
+    ? target.date || INACTIVE_PLACEHOLDER
+    : INACTIVE_PLACEHOLDER;

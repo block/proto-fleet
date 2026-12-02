@@ -21,6 +21,7 @@ import Callout from "@/shared/components/Callout";
 import List from "@/shared/components/List";
 import type { ColConfig, ColTitles } from "@/shared/components/List/types";
 import Modal from "@/shared/components/Modal";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 
 type Column = "firmware" | "channel" | "outcome" | "attempts" | "verifiedAt" | "view";
@@ -84,7 +85,9 @@ export function MinerFirmwareHistoryModalView({
       allowWrap: true,
       component: (entry) => (
         <span title={entry.firmwareChecksum}>
-          {[firmwareComponentLabel(entry.component), entry.firmwareVersion || "—"].filter(Boolean).join(" ")}
+          {[firmwareComponentLabel(entry.component), entry.firmwareVersion || INACTIVE_PLACEHOLDER]
+            .filter(Boolean)
+            .join(" ")}
         </span>
       ),
     },
@@ -95,7 +98,7 @@ export function MinerFirmwareHistoryModalView({
       width: "w-[180px]",
       allowWrap: true,
       component: (entry) => {
-        if (!entry.verifiedAt) return "—";
+        if (!entry.verifiedAt) return INACTIVE_PLACEHOLDER;
         const verifiedAt = timestampToMilliseconds(entry.verifiedAt, "milliseconds");
         return (
           <time dateTime={new Date(verifiedAt).toISOString()}>{formatTimestamp(Math.floor(verifiedAt / 1000))}</time>

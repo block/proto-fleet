@@ -12,7 +12,7 @@ import List from "@/shared/components/List";
 import { ColConfig, ColTitles } from "@/shared/components/List/types";
 import Popover, { PopoverProvider, popoverSizes, usePopover } from "@/shared/components/Popover";
 import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
-import { positions } from "@/shared/constants";
+import { INACTIVE_PLACEHOLDER, positions } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 import { classNameToSelectors } from "@/shared/utils/cssUtils";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
@@ -161,7 +161,9 @@ const Roles = ({ embedded = false, filtersClassName }: RolesProps) => {
       },
       updatedAt: {
         component: (role) => (
-          <span>{role.updatedAt ? formatTimestamp(Math.floor(role.updatedAt.getTime() / 1000)) : "—"}</span>
+          <span>
+            {role.updatedAt ? formatTimestamp(Math.floor(role.updatedAt.getTime() / 1000)) : INACTIVE_PLACEHOLDER}
+          </span>
         ),
         width: "w-40",
       },

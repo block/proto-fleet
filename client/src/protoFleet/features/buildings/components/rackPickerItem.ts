@@ -7,6 +7,7 @@
 // surfaces.
 
 import { type DeviceSet } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 export interface RackPickerItem {
   id: string;
@@ -74,10 +75,10 @@ export const buildRackPickerItem = (
   // A seeded reparent still carries its old buildingId; show THIS building's
   // label so the Building column agrees with the in-this-building status.
   const buildingLabel = seeded
-    ? (buildingLabels[currentBuildingId.toString()] ?? "—")
+    ? (buildingLabels[currentBuildingId.toString()] ?? INACTIVE_PLACEHOLDER)
     : buildingId === undefined || buildingId === 0n
-      ? "—"
-      : (buildingLabels[buildingId.toString()] ?? "—");
+      ? INACTIVE_PLACEHOLDER
+      : (buildingLabels[buildingId.toString()] ?? INACTIVE_PLACEHOLDER);
   return {
     id: rack.id.toString(),
     label: rack.label,

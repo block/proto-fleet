@@ -13,6 +13,7 @@ import type { HashboardSlot } from "@/protoFleet/api/generated/fleetinventory/v1
 import { BoardPoolConfigurationCell } from "@/protoFleet/features/poolConfigurations/BoardPoolConfigurationCell";
 import { useTemperatureUnit } from "@/protoFleet/store";
 import ComponentMetadata from "@/shared/components/StatusModal/ComponentMetadata";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { formatEfficiencyOrDash, formatHashrateOrDash, formatPowerKwOrDash } from "@/shared/utils/telemetryFormat";
 
 const unavailableReasons: Record<string, string> = {
@@ -98,7 +99,7 @@ export function HashboardCell({
       return slot.board?.hashboardId ? (
         <BoardPoolConfigurationCell hashboardId={slot.board.hashboardId} />
       ) : (
-        <span>—</span>
+        <span>{INACTIVE_PLACEHOLDER}</span>
       );
     case "name":
       return (
@@ -142,17 +143,19 @@ export function HashboardCell({
       const celsius = board?.temperatureC;
       return (
         <span>
-          {celsius === undefined ? "—" : `${Math.round(unit === "F" ? celsius * 1.8 + 32 : celsius)} °${unit}`}
+          {celsius === undefined
+            ? INACTIVE_PLACEHOLDER
+            : `${Math.round(unit === "F" ? celsius * 1.8 + 32 : celsius)} °${unit}`}
         </span>
       );
     }
     case "macAddress":
-      return <span>{board?.macAddress || "—"}</span>;
+      return <span>{board?.macAddress || INACTIVE_PLACEHOLDER}</span>;
     case "workerName":
-      return <span>{board?.workerName || "—"}</span>;
+      return <span>{board?.workerName || INACTIVE_PLACEHOLDER}</span>;
     case "issues":
       return board ? <HashboardIssues board={board} position={slot.position} name={name} /> : null;
     default:
-      return <span>—</span>;
+      return <span>{INACTIVE_PLACEHOLDER}</span>;
   }
 }

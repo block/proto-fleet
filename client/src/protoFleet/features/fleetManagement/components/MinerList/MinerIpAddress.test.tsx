@@ -1,8 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { INACTIVE_PLACEHOLDER } from "./constants";
 import MinerIpAddress from "./MinerIpAddress";
 import type { MinerStateSnapshot } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 function createMockMiner(overrides: Partial<MinerStateSnapshot> = {}): MinerStateSnapshot {
   return {

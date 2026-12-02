@@ -6,6 +6,7 @@
 
 import { type BuildingWithCounts } from "@/protoFleet/api/generated/buildings/v1/buildings_pb";
 import type { ContainerPlacement } from "@/protoFleet/api/generated/containers/v1/containers_pb";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 export interface BuildingPickerItem {
   id: string;
@@ -21,10 +22,10 @@ const sitePlacement = (
   siteId: bigint | undefined,
   currentSiteId: bigint,
   siteLabels: Record<string, string>,
-  fallbackLabel = "—",
+  fallbackLabel = INACTIVE_PLACEHOLDER,
 ) => {
   if (siteId === undefined || siteId === 0n) {
-    return { siteLabel: "—", statusLabel: "Unassigned", disabled: false };
+    return { siteLabel: INACTIVE_PLACEHOLDER, statusLabel: "Unassigned", disabled: false };
   }
   const inThisSite = siteId === currentSiteId;
   return {

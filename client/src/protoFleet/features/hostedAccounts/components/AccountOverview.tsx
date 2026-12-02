@@ -18,6 +18,7 @@ import { type FleetDuration, getFleetDurationMs } from "@/shared/components/Dura
 import FilterChipsBar, { type FilterChipsBarFilter } from "@/shared/components/List/Filters/FilterChipsBar";
 import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import Stats from "@/shared/components/Stats";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 import {
   convertCtoF,
@@ -199,14 +200,15 @@ const AccountOverview = () => {
                   label: "Temperature",
                   value:
                     summary.temperatureC === undefined
-                      ? "—"
+                      ? INACTIVE_PLACEHOLDER
                       : `${(temperatureUnit === "F" ? convertCtoF(summary.temperatureC) : summary.temperatureC).toFixed(1)} °${temperatureUnit}`,
                   preformatted: true,
                   text: reportingCoverage(summary.temperatureReportingCount, summary),
                 },
                 {
                   label: "Hashing availability",
-                  value: summary.uptimePercent === undefined ? "—" : `${summary.uptimePercent.toFixed(1)}%`,
+                  value:
+                    summary.uptimePercent === undefined ? INACTIVE_PLACEHOLDER : `${summary.uptimePercent.toFixed(1)}%`,
                   preformatted: true,
                   text: reportingCoverage(summary.uptimeReportingCount, summary),
                 },

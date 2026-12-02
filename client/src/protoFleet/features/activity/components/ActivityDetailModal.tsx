@@ -25,6 +25,7 @@ import Modal from "@/shared/components/Modal";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import { StatusLabel } from "@/shared/components/StatusCircle";
 import SummaryRow from "@/shared/components/SummaryRow";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { formatActivityTimestamp } from "@/shared/utils/formatTimestamp";
 
 interface ActivityDetailModalProps {
@@ -93,7 +94,7 @@ const ActivityDetailModal = ({ entry, onDismiss }: ActivityDetailModalProps) => 
           <SummaryRow label="Scope">
             {formatScope(entry.scopeType, entry.scopeLabel, entry.scopeCount || undefined)}
           </SummaryRow>
-          <SummaryRow label="User">{entry.username ?? "—"}</SummaryRow>
+          <SummaryRow label="User">{entry.username ?? INACTIVE_PLACEHOLDER}</SummaryRow>
           <SummaryRow label="Result" divider={hasErrorMessage}>
             <StatusLabel status={batchInProgress ? "pending" : isFailed ? "error" : "normal"}>
               {resultLabel}
@@ -217,7 +218,9 @@ function getDeviceResultDescription(result: CommandBatchDeviceResult) {
 function BatchDeviceResultRow({ result }: { result: CommandBatchDeviceResult }) {
   const identifiers = [result.macAddress, result.ipAddress].filter(Boolean);
   const description = getDeviceResultDescription(result) ?? "Couldn't complete";
-  const timestamp = result.updatedAt ? formatActivityTimestamp(timestampToSeconds(result.updatedAt)) : "—";
+  const timestamp = result.updatedAt
+    ? formatActivityTimestamp(timestampToSeconds(result.updatedAt))
+    : INACTIVE_PLACEHOLDER;
 
   return (
     <section className="py-3">

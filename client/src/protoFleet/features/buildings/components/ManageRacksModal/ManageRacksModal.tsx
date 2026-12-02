@@ -16,6 +16,7 @@ import type { ColConfig, ColTitles } from "@/shared/components/List/types";
 import Modal, { ModalSelectAllFooter } from "@/shared/components/Modal";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import Switch from "@/shared/components/Switch";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 
 type RackPickerColumn = "name" | "building" | "status";
@@ -367,7 +368,7 @@ const ManageRacksModal = ({
       acc.set(key, {
         id: key,
         label: "",
-        buildingLabel: "—",
+        buildingLabel: INACTIVE_PLACEHOLDER,
         statusLabel: "",
         disabled: false,
         reassignment: false,
