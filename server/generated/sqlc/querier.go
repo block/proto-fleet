@@ -1428,6 +1428,8 @@ type Querier interface {
 	ListAccountAnalysisEnergyContextMetadata(ctx context.Context, arg ListAccountAnalysisEnergyContextMetadataParams) ([]ListAccountAnalysisEnergyContextMetadataRow, error)
 	// The mean sampled power of each hour for a set of allocation intervals, as
 	// watt-hours. Each interval has its own window of whole hours.
+	// The mean of the available samples counts for the full hour, so an hour with
+	// few samples can be too high or too low.
 	// partial_hours counts the hours where a part of the asset did not report power.
 	// For a module (kind 6) that is the power completeness of its topology. For a
 	// miner or a hashboard, power_complete is also false when only the hashrate is

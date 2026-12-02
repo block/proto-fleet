@@ -89,47 +89,74 @@ type equipmentEnergyLine struct {
 	Asset, Site, Container int64
 	Hours, PowerHours      int64
 	// PartialHours are hours with power data where a part of the asset did
-	// not report, so the estimate for those hours is low.
+	// not report. The estimate for those hours can be too high or too low.
 	PartialHours int64
 	WattHours    float64
 }
 
 // analysisEquipmentEnergy estimates energy from the mean sampled power of each
-// whole hour that a coverage segment has in the range. An hour with no power
-// sample adds nothing, so the estimate is a lower bound when hours are missing.
+// whole hour that the coverage of an asset has in the range. The mean of the
+// available samples counts for the full hour, so an hour with few samples can
+// be too high or too low. An hour with no power sample adds nothing.
 func analysisEquipmentEnergy(ctx context.Context, q sqlc.Querier, org, account int64, coverage []reporting.CoverageSegment, start, end, asOf time.Time) ([]equipmentEnergyLine, error) {
 	type key struct {
 		kind                   int32
 		asset, site, container int64
 	}
+	type window struct {
+		key
+		interval int64
+		from, to time.Time
+	}
+	windows := make([]window, 0, len(coverage))
+	for _, c := range coverage {
+		w := window{key{c.Kind, c.AssetID, c.SiteID, c.ContainerID}, c.AllocationIntervalID, c.Start, end}
+		if w.from.Before(start) {
+			w.from = start
+		}
+		if !c.End.IsZero() && c.End.Before(w.to) {
+			w.to = c.End
+		}
+		if w.to.After(w.from) {
+			windows = append(windows, w)
+		}
+	}
+	// Coverage records that touch for the same allocation and placement are one
+	// window. Rounding each record alone would drop the hour that they share.
+	slices.SortFunc(windows, func(a, b window) int {
+		return cmp.Or(cmp.Compare(a.interval, b.interval), cmp.Compare(a.site, b.site), cmp.Compare(a.container, b.container),
+			cmp.Compare(a.kind, b.kind), cmp.Compare(a.asset, b.asset), a.from.Compare(b.from))
+	})
+	merged := windows[:0]
+	for _, w := range windows {
+		if n := len(merged) - 1; n >= 0 && merged[n].interval == w.interval && merged[n].key == w.key && !w.from.After(merged[n].to) {
+			if w.to.After(merged[n].to) {
+				merged[n].to = w.to
+			}
+			continue
+		}
+		merged = append(merged, w)
+	}
 	lines := []equipmentEnergyLine{}
 	index := map[key]int{}
 	args := sqlc.ListAccountAnalysisPowerHoursParams{OrganizationID: org, AccountID: account, AsOf: asOf}
-	for _, c := range coverage {
-		from, to := c.Start, end
-		if from.Before(start) {
-			from = start
-		}
-		if !c.End.IsZero() && c.End.Before(to) {
-			to = c.End
-		}
+	for _, w := range merged {
+		from, to := w.from, w.to.Truncate(time.Hour)
 		if hour := from.Truncate(time.Hour); hour.Before(from) {
 			from = hour.Add(time.Hour)
 		}
-		to = to.Truncate(time.Hour)
 		if !to.After(from) {
 			continue
 		}
-		k := key{c.Kind, c.AssetID, c.SiteID, c.ContainerID}
-		i, ok := index[k]
+		i, ok := index[w.key]
 		if !ok {
 			i = len(lines)
-			index[k] = i
-			lines = append(lines, equipmentEnergyLine{Kind: c.Kind, Asset: c.AssetID, Site: c.SiteID, Container: c.ContainerID})
+			index[w.key] = i
+			lines = append(lines, equipmentEnergyLine{Kind: w.kind, Asset: w.asset, Site: w.site, Container: w.container})
 		}
 		lines[i].Hours += int64(to.Sub(from) / time.Hour)
 		args.Ordinals = append(args.Ordinals, int32(i)) //nolint:gosec // bounded by the selected energy input budget
-		args.IntervalIds = append(args.IntervalIds, c.AllocationIntervalID)
+		args.IntervalIds = append(args.IntervalIds, w.interval)
 		args.WindowStarts = append(args.WindowStarts, from)
 		args.WindowEnds = append(args.WindowEnds, to)
 	}

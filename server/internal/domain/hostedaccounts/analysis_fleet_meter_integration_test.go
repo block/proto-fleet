@@ -144,6 +144,31 @@ func TestAccountAnalysisEnergyDoesNotCallAMinerHourPartialWhenOnlyHashrateIsMiss
 	require.Equal(t, []string{"Miner", strconv.FormatInt(c.AssetID, 10), strconv.FormatInt(c.SiteID, 10), strconv.FormatInt(c.ContainerID, 10), "12.000", "4", "1", "24"}, generated.Tables[2].Rows[0].Cells)
 }
 
+func TestAccountAnalysisEnergyCountsAnHourOnceAcrossAdjacentCoverageRecords(t *testing.T) {
+	f, account, _, in, p := reportContextFixture(t)
+	first, second := in.Coverage[0], in.Coverage[0]
+	first.End = p.Start.Add(90 * time.Minute)
+	second.ID, second.Start = "later-coverage", first.End
+	in.Coverage = []reporting.CoverageSegment{first, second}
+	_, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "split miner coverage", in)
+	require.NoError(t, err)
+	// The hour at 01:00 is in the two records. Each of four hours has 3 kW.
+	reportingHourSnapshot(t, f, first.AllocationIntervalID)
+	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hosted_account_reporting_hour(interval_id,bucket,revision,capture_reason,no_source_data,
+		window_start,window_end,hashrate_report_count,hashrate_count,hashrate_positive_count,power_report_count,power_count,power_sum,power_complete,
+		temperature_report_count,temperature_count,state_report_count,state_count)
+		SELECT $1,$2::timestamptz+n*INTERVAL '1 hour',1,'closed',false,$2::timestamptz+n*INTERVAL '1 hour',$2::timestamptz+(n+1)*INTERVAL '1 hour',
+		 2,2,2,2,2,6000,true,0,0,0,0 FROM generate_series(0,3) n`, first.AllocationIntervalID, p.Start)
+	require.NoError(t, err)
+
+	request := analysisRequest(account.AccountID, "energy_usage")
+	request.Start, request.End = timestamppb.New(p.Start), timestamppb.New(p.Start.Add(24*time.Hour))
+	generated, err := f.svc.GenerateAnalysis(analysisContext(t, f, f.user, account.AccountID), f.user, f.org, request)
+	require.NoError(t, err)
+	require.Len(t, generated.Tables[2].Rows, 1)
+	require.Equal(t, []string{"Miner", strconv.FormatInt(first.AssetID, 10), strconv.FormatInt(first.SiteID, 10), strconv.FormatInt(first.ContainerID, 10), "12.000", "4", "0", "24"}, generated.Tables[2].Rows[0].Cells)
+}
+
 func TestReportPreparationWaitsForTheMeterCloserOnlyWithADeclaredMeter(t *testing.T) {
 	f, account, owner, in, p := reportContextFixture(t)
 	c := in.Coverage[0]
