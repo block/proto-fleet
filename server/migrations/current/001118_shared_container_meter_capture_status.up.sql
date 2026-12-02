@@ -44,15 +44,13 @@ CROSS JOIN LATERAL (
 LEFT JOIN LATERAL (
  SELECT h.bucket,h.sample_count,h.reading_count FROM container_meter_reporting_hour h
  WHERE h.device_id=d.id
- ORDER BY h.bucket DESC,h.revision DESC LIMIT 1
+ ORDER BY h.bucket DESC LIMIT 1
 ) closed ON true
 LEFT JOIN LATERAL (
  SELECT h.bucket,h.last_reading_at,h.last_reading_kwh FROM container_meter_reporting_hour h
  WHERE h.device_id=d.id
   AND h.bucket>=checked.from_hour AND h.bucket<checked.to_hour
   AND h.reading_count>0
-  AND h.revision=(SELECT max(r.revision) FROM container_meter_reporting_hour r
-   WHERE r.device_id=h.device_id AND r.bucket=h.bucket)
  ORDER BY h.bucket DESC LIMIT 1
 ) reading ON true
 CROSS JOIN LATERAL (
@@ -62,11 +60,10 @@ CROSS JOIN LATERAL (
  FROM (
   SELECT l.*,lag(l.last_reading_kwh) OVER (PARTITION BY (l.reading_count>0) ORDER BY l.bucket) AS previous_last
   FROM (
-   SELECT DISTINCT ON (h.bucket) h.bucket,h.reading_count,h.decrease_count,h.first_reading_kwh,h.last_reading_kwh
+   SELECT h.bucket,h.reading_count,h.decrease_count,h.first_reading_kwh,h.last_reading_kwh
    FROM container_meter_reporting_hour h
    WHERE h.device_id=d.id
     AND h.bucket>=checked.from_hour AND h.bucket<checked.to_hour
-   ORDER BY h.bucket,h.revision DESC
   ) l
  ) o
 ) stats

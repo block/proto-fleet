@@ -585,7 +585,7 @@ has a sample in that hour.
 
 | Object | Contents |
 |---|---|
-| `container_meter_reporting_hour` | One row for each container, closed hour and revision. Append-only. |
+| `container_meter_reporting_hour` | One row for each container and closed hour. Append-only. |
 | `container_meter_reporting_hour_gap` | Hour ranges that the closer will never write. Append-only. |
 | `container_meter_reporting_hour_control` | The single closer state row: `hold_started_at`, `closed_through`, `last_success_at`. |
 | `container_meter_reporting_capture_status` | Internal operations view: one row for each current container. |
@@ -605,7 +605,6 @@ is no foreign key to the device, so a row stays when the device is removed.
 | `last_reading_kwh`, `last_reading_at` | The latest reading in the hour and its time. |
 | `min_reading_kwh`, `max_reading_kwh` | The lowest and highest readings in the hour. |
 | `decrease_count` | The number of times a reading was lower than the reading before it in the same hour. |
-| `revision`, `capture_reason` | Each row is revision 1 with the reason `closed`. |
 
 The readings are counters, not energy for the hour. To get energy, subtract
 readings. Before you do, check for a reset:
@@ -704,11 +703,11 @@ the last 28 days, and the first hour row of the container.
 Hours of one container (replace the identifier):
 
 ```sql
-SELECT DISTINCT ON (bucket) *
+SELECT *
 FROM container_meter_reporting_hour
 WHERE device_identifier = 'ct1-example'
   AND bucket >= now() - INTERVAL '1 day'
-ORDER BY bucket, revision DESC;
+ORDER BY bucket;
 ```
 
 ### Disable and enable the job
