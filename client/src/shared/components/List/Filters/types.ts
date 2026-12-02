@@ -95,10 +95,9 @@ export type NestedFilterDropdownItem = BaseFilterItem & {
 export type NestedFilterChildItem = DropdownFilterItem | NumericRangeFilterItem | TextareaListFilterItem;
 
 // Top-level filters. Button and dropdown items render as inline controls.
-// `numericRange` and `textareaList` items render only as `nestedFilterDropdown`
-// children; `Filters` does not render them at the top level.
-export type FilterItem =
-  ButtonFilterItem | DropdownFilterItem | NestedFilterDropdownItem | NumericRangeFilterItem | TextareaListFilterItem;
+// `numericRange` and `textareaList` items are only children of a
+// `nestedFilterDropdown` item (`NestedFilterChildItem`).
+export type FilterItem = ButtonFilterItem | DropdownFilterItem | NestedFilterDropdownItem;
 
 /**
  * Submenu category passed into `NestedDropdownFilter`. Discriminated by
