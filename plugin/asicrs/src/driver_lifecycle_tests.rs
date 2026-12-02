@@ -2,7 +2,7 @@ use super::*;
 
 fn service() -> Arc<DriverService> {
     Arc::new(DriverService::new(
-        serde_yaml_ng::from_str("plugin: {}\nminers: {}\n").unwrap(),
+        PluginConfig::from_yaml("plugin: {}\nminers: {}\n").unwrap(),
     ))
 }
 

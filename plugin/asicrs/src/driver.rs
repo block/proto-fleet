@@ -1240,7 +1240,7 @@ mod tests {
 
     /// Build a minimal PluginConfig from a YAML snippet for use in tests.
     fn config_from_yaml(yaml: &str) -> PluginConfig {
-        serde_yaml_ng::from_str(yaml).expect("invalid test config YAML")
+        PluginConfig::from_yaml(yaml).expect("invalid test config YAML")
     }
 
     fn make_request(
