@@ -3,8 +3,7 @@ import { Copy, Lock, Success } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import { groupVariants } from "@/shared/components/ButtonGroup/constants";
 import Dialog, { ConfirmDialog, DialogIcon } from "@/shared/components/Dialog";
-import { pushToast, STATUSES } from "@/shared/features/toaster";
-import { copyToClipboard } from "@/shared/utils/utility";
+import { copyToClipboardWithToast } from "@/shared/features/toaster/copyToClipboardWithToast";
 
 interface ResetPasswordModalProps {
   open?: boolean;
@@ -25,19 +24,10 @@ const ResetPasswordModal = ({
 }: ResetPasswordModalProps) => {
   const handleCopyPassword = useCallback(() => {
     if (temporaryPassword) {
-      copyToClipboard(temporaryPassword)
-        .then(() => {
-          pushToast({
-            message: "Password copied to clipboard",
-            status: STATUSES.success,
-          });
-        })
-        .catch(() => {
-          pushToast({
-            message: "Failed to copy password",
-            status: STATUSES.error,
-          });
-        });
+      void copyToClipboardWithToast(temporaryPassword, {
+        copied: "Password copied to clipboard",
+        failed: "Failed to copy password",
+      });
     }
   }, [temporaryPassword]);
 

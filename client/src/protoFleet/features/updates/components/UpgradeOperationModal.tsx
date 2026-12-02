@@ -10,8 +10,7 @@ import type { ButtonProps } from "@/shared/components/ButtonGroup";
 import Callout from "@/shared/components/Callout";
 import Dialog from "@/shared/components/Dialog";
 import ProgressCircular from "@/shared/components/ProgressCircular";
-import { pushToast, STATUSES } from "@/shared/features/toaster";
-import { copyToClipboard } from "@/shared/utils/utility";
+import { copyToClipboardWithToast } from "@/shared/features/toaster/copyToClipboardWithToast";
 
 export interface UpgradeOperationModalProps {
   connectionLost: boolean;
@@ -59,19 +58,10 @@ const ActiveUpgradePanel = ({ connectionLost, phase }: ActiveUpgradePanelProps) 
 );
 
 const copyRecoveryCommand = (recoveryCommand: string) => {
-  void copyToClipboard(recoveryCommand)
-    .then(() => {
-      pushToast({
-        message: "Recovery command copied to clipboard",
-        status: STATUSES.success,
-      });
-    })
-    .catch(() => {
-      pushToast({
-        message: "Couldn't copy recovery command",
-        status: STATUSES.error,
-      });
-    });
+  void copyToClipboardWithToast(recoveryCommand, {
+    copied: "Recovery command copied to clipboard",
+    failed: "Couldn't copy recovery command",
+  });
 };
 
 const FailedUpgradePanel = ({ operation }: { operation: UpgradeOperation }) => {

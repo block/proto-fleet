@@ -8,9 +8,8 @@ import { Copy } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import Modal from "@/shared/components/Modal";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
-import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { copyToClipboardWithToast } from "@/shared/features/toaster/copyToClipboardWithToast";
 import { getRelativeTimeFromEpoch } from "@/shared/utils/datetime";
-import { copyToClipboard } from "@/shared/utils/utility";
 
 interface NodeDetailsModalProps {
   node: FleetNodeItem;
@@ -36,9 +35,10 @@ const CopyableIdentity = ({ label, value }: { label: string; value: string }) =>
         prefixIcon={<Copy />}
         ariaLabel={`Copy ${label.toLowerCase()}`}
         onClick={() => {
-          void copyToClipboard(value)
-            .then(() => pushToast({ message: `${label} copied to clipboard`, status: STATUSES.success }))
-            .catch(() => pushToast({ message: `Failed to copy ${label.toLowerCase()}`, status: STATUSES.error }));
+          void copyToClipboardWithToast(value, {
+            copied: `${label} copied to clipboard`,
+            failed: `Failed to copy ${label.toLowerCase()}`,
+          });
         }}
       />
     ) : null}
