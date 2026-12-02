@@ -18,7 +18,7 @@ func TestHostedReportingOwnerRemovalRequeuesBlockedNotifications(t *testing.T) {
 	cfg, err := testutil.GetTestConfig()
 	require.NoError(t, err)
 	database := testutil.NewDatabaseService(t, cfg)
-	down, err := migrations.Current.ReadFile("current/001119_shared_drop_hosted_reporting_owner.down.sql")
+	down, err := migrations.Current.ReadFile("current/001120_shared_drop_hosted_reporting_owner.down.sql")
 	require.NoError(t, err)
 	_, err = database.DB.ExecContext(t.Context(), string(down))
 	require.NoError(t, err)
@@ -36,7 +36,7 @@ func TestHostedReportingOwnerRemovalRequeuesBlockedNotifications(t *testing.T) {
  FROM hosted_account a WHERE a.organization_id=$1 AND a.depth=0`, actor.OrganizationID, actor.DatabaseID)
 	require.NoError(t, err)
 
-	up, err := migrations.Current.ReadFile("current/001119_shared_drop_hosted_reporting_owner.up.sql")
+	up, err := migrations.Current.ReadFile("current/001120_shared_drop_hosted_reporting_owner.up.sql")
 	require.NoError(t, err)
 	_, err = database.DB.ExecContext(t.Context(), string(up))
 	require.NoError(t, err)
