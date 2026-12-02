@@ -5,7 +5,7 @@ import { computeRackSelectionDelta, type RackSelectionDelta } from "./rackSelect
 import { useBuildings } from "@/protoFleet/api/buildings";
 import { useSites } from "@/protoFleet/api/sites";
 import { useDeviceSets } from "@/protoFleet/api/useDeviceSets";
-import { type SiteFilterFields } from "@/protoFleet/components/PageHeader/SitePicker";
+import { type SiteFilterFields } from "@/protoFleet/routing/siteFilter";
 import { useHasPermission } from "@/protoFleet/store";
 import { Alert, ChevronDown, Info, Plus } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";

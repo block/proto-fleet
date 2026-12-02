@@ -9,7 +9,6 @@ import {
 import { useDeviceSets } from "@/protoFleet/api/useDeviceSets";
 import useFleet from "@/protoFleet/api/useFleet";
 import type { ScheduleListItem } from "@/protoFleet/api/useScheduleApi";
-import { siteFilterFromActive, useActiveSite } from "@/protoFleet/components/PageHeader/SitePicker";
 import TargetSelectButton, { getTargetButtonLabel } from "@/protoFleet/components/TargetSelectButton";
 import BuildingSelectionModal from "@/protoFleet/features/settings/components/Schedules/BuildingSelectionModal";
 import {
@@ -37,6 +36,8 @@ import {
 } from "@/protoFleet/features/settings/components/Schedules/scheduleValidation";
 import SiteSelectionModal from "@/protoFleet/features/settings/components/Schedules/SiteSelectionModal";
 import WeekdaySelect from "@/protoFleet/features/settings/components/Schedules/WeekdaySelect";
+import { siteFilterFromActive } from "@/protoFleet/routing/siteFilter";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { useHasPermission } from "@/protoFleet/store";
 import { formatDateValue, parseDate as parseScheduleDate } from "@/protoFleet/utils/scheduleDateUtils";
 import { variants } from "@/shared/components/Button";

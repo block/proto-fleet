@@ -32,7 +32,6 @@ import useCurtailmentAutomationRules from "@/protoFleet/api/useCurtailmentAutoma
 import useCurtailmentResponseProfiles from "@/protoFleet/api/useCurtailmentResponseProfiles";
 import useInfrastructureDevices from "@/protoFleet/api/useInfrastructureDevices";
 import useMqttCurtailmentSources from "@/protoFleet/api/useMqttCurtailmentSources";
-import { useActiveSite } from "@/protoFleet/components/PageHeader/SitePicker";
 import {
   createCurtailmentFormValuesFromResponseProfile,
   createResponseProfileFormValuesFromCurtailmentValues,
@@ -52,6 +51,7 @@ import {
 import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
 import SettingsPageHeader from "@/protoFleet/features/settings/components/SettingsPageHeader";
 import { scopedPath } from "@/protoFleet/routing/siteScope";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { useHasPermission, useRole } from "@/protoFleet/store";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 import { Info } from "@/shared/assets/icons";

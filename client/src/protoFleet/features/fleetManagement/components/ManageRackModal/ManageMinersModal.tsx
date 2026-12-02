@@ -6,7 +6,7 @@ import MinerSelectionList, {
   type MinerEligibility,
   type MinerSelectionListHandle,
 } from "@/protoFleet/components/MinerSelectionList";
-import type { SiteFilterFields } from "@/protoFleet/components/PageHeader/SitePicker";
+import type { SiteFilterFields } from "@/protoFleet/routing/siteFilter";
 
 import { Alert } from "@/shared/assets/icons";
 import Callout from "@/shared/components/Callout";

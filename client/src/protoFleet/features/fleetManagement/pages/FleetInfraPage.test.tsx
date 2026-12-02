@@ -43,8 +43,8 @@ vi.mock("@/protoFleet/features/infrastructure/components/InfraDeviceList", async
 
 // Keep the real siteFilterFromActive and only stub useActiveSite so the
 // scope-to-filter translation stays under test.
-vi.mock("@/protoFleet/components/PageHeader/SitePicker", async (importActual) => {
-  const actual = await importActual<typeof import("@/protoFleet/components/PageHeader/SitePicker")>();
+vi.mock("@/protoFleet/routing/useActiveSite", async (importActual) => {
+  const actual = await importActual<typeof import("@/protoFleet/routing/useActiveSite")>();
 
   return {
     ...actual,

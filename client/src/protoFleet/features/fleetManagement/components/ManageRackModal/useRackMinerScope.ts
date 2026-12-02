@@ -1,10 +1,7 @@
 import { useMemo } from "react";
 
-import {
-  type SiteFilterFields,
-  siteFilterFromActive,
-  useActiveSite,
-} from "@/protoFleet/components/PageHeader/SitePicker";
+import { type SiteFilterFields, siteFilterFromActive } from "@/protoFleet/routing/siteFilter";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 
 /** Header SitePicker scope for the rack miner-selection pickers (Manage Miners /
  *  Search Miners). Forwarded as `scope` so the pickers list only the scoped

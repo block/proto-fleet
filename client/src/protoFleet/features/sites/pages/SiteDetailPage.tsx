@@ -12,7 +12,6 @@ import { useSitesContext } from "@/protoFleet/api/SitesContext";
 import { useContainers } from "@/protoFleet/api/useContainers";
 import { useSiteStats } from "@/protoFleet/api/useSiteStats";
 import { useTelemetryMetrics } from "@/protoFleet/api/useTelemetryMetrics";
-import { useActiveSite } from "@/protoFleet/components/PageHeader/SitePicker";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import BuildingModals from "@/protoFleet/features/buildings/components/BuildingModals";
 import BuildingSummaryCard from "@/protoFleet/features/buildings/components/BuildingSummaryCard";
@@ -20,6 +19,7 @@ import { useBuildingModals } from "@/protoFleet/features/buildings/hooks/useBuil
 import ContainerCard from "@/protoFleet/features/containers/ContainerCard";
 import { DeviceSetPerformanceSection } from "@/protoFleet/features/groupManagement/components/DeviceSetPerformanceSection";
 import { entityScopeTarget, useSyncScopeToEntity } from "@/protoFleet/hooks/useSyncScopeToEntity";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { useDuration, useHasPermission, useSetDuration } from "@/protoFleet/store";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 import { Alert } from "@/shared/assets/icons";

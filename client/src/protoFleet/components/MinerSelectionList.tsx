@@ -20,7 +20,6 @@ import { useSites } from "@/protoFleet/api/sites";
 import { useDeviceSets } from "@/protoFleet/api/useDeviceSets";
 import useFleet from "@/protoFleet/api/useFleet";
 import MinerSearchInput from "@/protoFleet/components/MinerSearchInput";
-import type { SiteFilterFields } from "@/protoFleet/components/PageHeader/SitePicker";
 import { INACTIVE_PLACEHOLDER } from "@/protoFleet/features/fleetManagement/components/MinerList/constants";
 import {
   getMinerBuildingId,
@@ -33,6 +32,7 @@ import {
   isPlacementIneligible,
   type MinerEligibility,
 } from "@/protoFleet/features/fleetManagement/utils/minerPlacement";
+import type { SiteFilterFields } from "@/protoFleet/routing/siteFilter";
 import { useHasPermission } from "@/protoFleet/store";
 
 import { Alert, ChevronDown, Info, Plus } from "@/shared/assets/icons";

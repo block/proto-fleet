@@ -8,7 +8,6 @@ import type { InfraDeviceDraft, InfraDeviceItem, InfraDevicePatch } from "@/prot
 import { buildKnownSiteIds } from "@/protoFleet/api/sites";
 import { useDeviceSets } from "@/protoFleet/api/useDeviceSets";
 import useInfrastructureDevices from "@/protoFleet/api/useInfrastructureDevices";
-import { siteFilterFromActive, useActiveSite } from "@/protoFleet/components/PageHeader/SitePicker";
 import { useOptionalFleetOutletContext } from "@/protoFleet/features/fleetManagement/components/FleetLayout/outletContext";
 import InfraDeviceList from "@/protoFleet/features/infrastructure/components/InfraDeviceList";
 import {
@@ -16,6 +15,8 @@ import {
   uniqueInfraRackOptions,
   uniqueSortedLocationNames,
 } from "@/protoFleet/features/infrastructure/locationOptions";
+import { siteFilterFromActive } from "@/protoFleet/routing/siteFilter";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { useHasPermission } from "@/protoFleet/store";
 
 interface FleetInfraPageProps {

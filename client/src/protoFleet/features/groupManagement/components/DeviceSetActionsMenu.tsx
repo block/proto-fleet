@@ -3,7 +3,6 @@ import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } fro
 import { fetchAllMinerSnapshots } from "@/protoFleet/api/fetchAllMinerSnapshots";
 import type { MinerStateSnapshot } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import { useDeviceSets } from "@/protoFleet/api/useDeviceSets";
-import { siteFilterFromActive } from "@/protoFleet/components/PageHeader/SitePicker";
 import {
   deviceActions,
   groupActions,
@@ -25,6 +24,7 @@ import {
 } from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/ManageSecurity";
 import { useMinerActions } from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/useMinerActions";
 import { useBatchActions } from "@/protoFleet/features/fleetManagement/hooks/useBatchOperations";
+import { siteFilterFromActive } from "@/protoFleet/routing/siteFilter";
 import type { ActiveSite } from "@/protoFleet/store/types/activeSite";
 import { ArrowRight, Edit, Ellipsis } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";

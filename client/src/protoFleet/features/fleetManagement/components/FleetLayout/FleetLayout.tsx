@@ -6,7 +6,6 @@ import { type FleetOutletContext } from "./outletContext";
 import { buildKnownSiteIds } from "@/protoFleet/api/sites";
 import { useSitesContext, useSitesPolling } from "@/protoFleet/api/SitesContext";
 import useSiteMapCsv from "@/protoFleet/api/useSiteMapCsv";
-import { useActiveSite } from "@/protoFleet/components/PageHeader/SitePicker";
 import { PAGE_SCROLL_CHROME_WIDTH } from "@/protoFleet/constants/layout";
 import { useFleetCreateFlow } from "@/protoFleet/features/fleetManagement/components/FleetCreateFlow/context";
 import FleetCreateFlowProvider from "@/protoFleet/features/fleetManagement/components/FleetCreateFlow/FleetCreateFlowProvider";
@@ -17,6 +16,7 @@ import useFleetViews from "@/protoFleet/features/fleetManagement/views/useFleetV
 import { type FilterSummaryContext } from "@/protoFleet/features/fleetManagement/views/viewSummary";
 import CompleteSetup from "@/protoFleet/features/onboarding/components/CompleteSetup/CompleteSetup";
 import { activeSiteFromScopablePath, scopedPath, unscopedScopablePath } from "@/protoFleet/routing/siteScope";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { useHasPermission, useUsername } from "@/protoFleet/store";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import ResponsiveActionGroup, { type ResponsiveActionButton } from "@/shared/components/ResponsiveActionGroup";

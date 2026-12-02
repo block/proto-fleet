@@ -5,7 +5,7 @@ import { useSitesContext } from "@/protoFleet/api/SitesContext";
 import useFleetCounts from "@/protoFleet/api/useFleetCounts";
 import { useOnboardedStatus } from "@/protoFleet/api/useOnboardedStatus";
 import { useTelemetryMetrics } from "@/protoFleet/api/useTelemetryMetrics";
-import SitePicker, { siteFilterFromActive, useActiveSite } from "@/protoFleet/components/PageHeader/SitePicker";
+import SitePicker from "@/protoFleet/components/PageHeader/SitePicker";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import DashboardPerformance from "@/protoFleet/features/dashboard/components/DashboardPerformance";
 import FleetHealthMetrics from "@/protoFleet/features/dashboard/components/FleetHealthMetrics";
@@ -14,7 +14,9 @@ import SitesSection from "@/protoFleet/features/dashboard/components/SitesSectio
 import MarketDataSection from "@/protoFleet/features/marketData/MarketDataSection";
 import { MinersPage } from "@/protoFleet/features/onboarding";
 import { CompleteSetup } from "@/protoFleet/features/onboarding/components/CompleteSetup";
+import { siteFilterFromActive } from "@/protoFleet/routing/siteFilter";
 import { useRouteSiteScope } from "@/protoFleet/routing/siteScope";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { useDuration, useHasPermission, useSetDuration } from "@/protoFleet/store";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import { buildVersionInfo } from "@/shared/utils/version";

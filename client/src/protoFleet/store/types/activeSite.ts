@@ -11,6 +11,8 @@ export const DEFAULT_ACTIVE_SITE: ActiveSite = { kind: "all" };
 const SITE_ID_RE = /^[1-9]\d*$/;
 const SITE_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
+export const isSiteSlug = (slug: string): boolean => SITE_SLUG_RE.test(slug) && !slug.includes("--");
+
 // Runtime guard used by the Zustand persist merge step to reject malformed
 // localStorage payloads (older schema, manual tampering, partial writes).
 export const isActiveSite = (v: unknown): v is ActiveSite => {
@@ -20,13 +22,7 @@ export const isActiveSite = (v: unknown): v is ActiveSite => {
   if (kind === "site") {
     const id = (v as { id?: unknown }).id;
     const slug = (v as { slug?: unknown }).slug;
-    return (
-      typeof id === "string" &&
-      SITE_ID_RE.test(id) &&
-      typeof slug === "string" &&
-      SITE_SLUG_RE.test(slug) &&
-      !slug.includes("--")
-    );
+    return typeof id === "string" && SITE_ID_RE.test(id) && typeof slug === "string" && isSiteSlug(slug);
   }
   return false;
 };

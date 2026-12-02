@@ -4,13 +4,12 @@ import { Navigate, Outlet, useParams } from "react-router-dom";
 import { Code } from "@connectrpc/connect";
 
 import { useSites } from "@/protoFleet/api/sites";
-import { DEFAULT_ACTIVE_SITE } from "@/protoFleet/store/types/activeSite";
+import { DEFAULT_ACTIVE_SITE, isSiteSlug } from "@/protoFleet/store/types/activeSite";
 import type { ActiveSite } from "@/protoFleet/store/types/activeSite";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 
 const UNASSIGNED_SEGMENT = "unassigned";
 const SLUG_RESOLUTION_RETRY_MS = 2000;
-const SITE_SLUG_SEGMENT_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const NUMERIC_SEGMENT_RE = /^[1-9]\d*$/;
 const SCOPABLE_ROOT_SEGMENTS = new Set(["dashboard", "fleet", "groups", "energy", "activity"]);
 
@@ -159,7 +158,7 @@ export const unscopedScopablePath = (pathname: string): string => {
 
 const isSiteSlugSegment = (segment: string | undefined): segment is string => {
   if (!segment) return false;
-  return !NUMERIC_SEGMENT_RE.test(segment) && SITE_SLUG_SEGMENT_RE.test(segment) && !segment.includes("--");
+  return !NUMERIC_SEGMENT_RE.test(segment) && isSiteSlug(segment);
 };
 
 const isScopeSegment = (segment: string | undefined): boolean => {
