@@ -26,8 +26,9 @@ import {
   SetCurtailmentAutomationRuleEnabledRequestSchema,
   UpdateCurtailmentAutomationRuleRequestSchema,
 } from "@/protoFleet/api/generated/curtailment/v1/curtailment_pb";
-import { assertNotAborted, isAbortError, toError } from "@/protoFleet/api/requestErrors";
+import { assertNotAborted, toError } from "@/protoFleet/api/requestErrors";
 import { useAuthErrors } from "@/protoFleet/store";
+import { isAbortError } from "@/shared/utils/abort";
 
 const responseProfileRevisionConflictMessage =
   "curtailment response profile changed before automation rule save; retry";

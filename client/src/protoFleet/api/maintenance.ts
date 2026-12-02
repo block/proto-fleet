@@ -24,8 +24,8 @@ import {
   WarrantyStatus,
 } from "@/protoFleet/api/generated/maintenance/v1/maintenance_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { isAbortError } from "@/protoFleet/api/requestErrors";
 import { useAuthErrors } from "@/protoFleet/store";
+import { isAbortError } from "@/shared/utils/abort";
 
 type Callbacks<T> = {
   signal?: AbortSignal;

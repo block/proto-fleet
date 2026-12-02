@@ -25,8 +25,8 @@ import {
   type RackType,
 } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { isAbortError } from "@/protoFleet/api/requestErrors";
 import { useAuthErrors } from "@/protoFleet/store";
+import { isAbortError } from "@/shared/utils/abort";
 
 interface CreateGroupProps {
   label: string;

@@ -8,8 +8,8 @@ import type {
   TeamInvitation,
 } from "@/protoFleet/api/generated/invitation/v1/invitation_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { isAbortError } from "@/protoFleet/api/requestErrors";
 import { useAuthErrors } from "@/protoFleet/store";
+import { isAbortError } from "@/shared/utils/abort";
 
 interface CreateTeamInvitationProps {
   roleId: CreateTeamInvitationRequest["roleId"];
