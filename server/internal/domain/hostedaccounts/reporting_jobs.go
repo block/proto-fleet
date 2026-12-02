@@ -2,10 +2,8 @@ package hostedaccounts
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -150,9 +148,25 @@ func (j *ReportingJobs) Tick(ctx context.Context, now time.Time) error {
 		}
 		deliveredChannels := append([]int64{}, claim.DeliveredChannelIds...)
 		// Alerts go to the organization's destinations and carry no client
-		// data, so every live claim is sent. A claim superseded or expired
-		// since it was taken is not sent.
+		// data, so no user authority admits them. A claim is not sent when its
+		// account path was suspended, or the claim was superseded or expired,
+		// since it was taken.
 		current, err := db.WithTransactionTimeout(ctx, j.service.conn, miningTransactionTimeout, func(q sqlc.Querier) (bool, error) {
+			// The shared lock excludes a concurrent suspension until the check commits.
+			if _, err := q.LockHostedAccountOrganizationForShare(ctx, claim.OrganizationID); err != nil {
+				return false, err
+			}
+			account, err := q.GetReportingJobAccount(ctx, sqlc.GetReportingJobAccountParams{OrganizationID: claim.OrganizationID, ID: claim.AccountID})
+			if err != nil {
+				return false, err
+			}
+			path, err := loadPath(ctx, q, claim.OrganizationID, account.AccountID)
+			if err != nil {
+				return false, err
+			}
+			if slices.ContainsFunc(path, func(member sqlc.HostedAccount) bool { return member.Suspended }) {
+				return false, nil
+			}
 			row, err := q.GetHostedReportQueue(ctx, sqlc.GetHostedReportQueueParams{OrganizationID: claim.OrganizationID, AccountID: claim.AccountID, QueueID: claim.QueueID})
 			if err != nil {
 				return false, err
@@ -463,12 +477,11 @@ func persistQueue(ctx context.Context, q sqlc.Querier, account Account, key stri
 	if err != nil {
 		return fmt.Errorf("encode reporting queue state: %w", err)
 	}
-	digest := sha256.Sum256(append(raw, []byte(fmt.Sprint(sites))...))
 	status := "pending"
 	if len(state.Reasons) == 0 {
 		status = "quiet"
 	}
-	row, err := q.UpsertHostedReportQueue(ctx, sqlc.UpsertHostedReportQueueParams{QueueID: uuid.NewString(), OrganizationID: account.OrganizationID, AccountID: account.ID, WorkKey: key, SiteIds: sites, Projection: raw, Fingerprint: hex.EncodeToString(digest[:]), NotificationStatus: status, NowAt: now})
+	row, err := q.UpsertHostedReportQueue(ctx, sqlc.UpsertHostedReportQueueParams{QueueID: uuid.NewString(), OrganizationID: account.OrganizationID, AccountID: account.ID, WorkKey: key, SiteIds: sites, Projection: raw, NotificationStatus: status, NowAt: now})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

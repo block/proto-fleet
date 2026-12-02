@@ -582,7 +582,8 @@ func (q *Queries) RetryHostedReportQueueNotification(ctx context.Context, arg Re
 
 const upsertHostedReportQueue = `-- name: UpsertHostedReportQueue :one
 INSERT INTO hosted_report_queue(queue_id,organization_id,account_id,work_key,site_ids,projection,fingerprint,notification_status,retry_at)
-VALUES($1,$2,$3,$4,$5::bigint[],$6,$7,$8,$9)
+VALUES($1,$2,$3,$4,$5::bigint[],$6::jsonb,
+ hosted_report_queue_fingerprint($6::jsonb,$5::bigint[]),$7,$8)
 ON CONFLICT(organization_id,account_id,work_key) DO UPDATE
 SET site_ids=EXCLUDED.site_ids,projection=EXCLUDED.projection,fingerprint=EXCLUDED.fingerprint,
  generation=hosted_report_queue.generation+1,notification_status=EXCLUDED.notification_status,retry_at=EXCLUDED.retry_at,
@@ -598,7 +599,6 @@ type UpsertHostedReportQueueParams struct {
 	WorkKey            string
 	SiteIds            []int64
 	Projection         json.RawMessage
-	Fingerprint        string
 	NotificationStatus string
 	NowAt              time.Time
 }
@@ -611,7 +611,6 @@ func (q *Queries) UpsertHostedReportQueue(ctx context.Context, arg UpsertHostedR
 		arg.WorkKey,
 		pq.Array(arg.SiteIds),
 		arg.Projection,
-		arg.Fingerprint,
 		arg.NotificationStatus,
 		arg.NowAt,
 	)

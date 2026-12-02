@@ -10,7 +10,8 @@ SELECT pg_advisory_xact_lock(hashtextextended('hosted-report-queue:' || sqlc.arg
 
 -- name: UpsertHostedReportQueue :one
 INSERT INTO hosted_report_queue(queue_id,organization_id,account_id,work_key,site_ids,projection,fingerprint,notification_status,retry_at)
-VALUES(sqlc.arg(queue_id),sqlc.arg(organization_id),sqlc.arg(account_id),sqlc.arg(work_key),sqlc.arg(site_ids)::bigint[],sqlc.arg(projection),sqlc.arg(fingerprint),sqlc.arg(notification_status),sqlc.arg(now_at))
+VALUES(sqlc.arg(queue_id),sqlc.arg(organization_id),sqlc.arg(account_id),sqlc.arg(work_key),sqlc.arg(site_ids)::bigint[],sqlc.arg(projection)::jsonb,
+ hosted_report_queue_fingerprint(sqlc.arg(projection)::jsonb,sqlc.arg(site_ids)::bigint[]),sqlc.arg(notification_status),sqlc.arg(now_at))
 ON CONFLICT(organization_id,account_id,work_key) DO UPDATE
 SET site_ids=EXCLUDED.site_ids,projection=EXCLUDED.projection,fingerprint=EXCLUDED.fingerprint,
  generation=hosted_report_queue.generation+1,notification_status=EXCLUDED.notification_status,retry_at=EXCLUDED.retry_at,
