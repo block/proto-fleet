@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactElement, type ReactNode, useId, useState } from "react";
 import clsx from "clsx";
 import { type Timestamp } from "@bufbuild/protobuf/wkt";
 
@@ -49,6 +49,7 @@ import CompositionBar from "@/shared/components/CompositionBar";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import RowActionsMenu, { type RowAction } from "@/shared/components/RowActionsMenu";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { useNow } from "@/shared/hooks/useNow";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 
 const millisecondsPerSecond = 1000;
@@ -59,11 +60,7 @@ const formatRolloutTimestamp = (timestamp?: Timestamp): string =>
 // Ticks once per second so the elapsed readout moves between polling
 // snapshots (same pattern as the curtailment card).
 function ElapsedValue({ sinceMs }: { sinceMs: number }): ReactElement {
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    const intervalId = setInterval(() => setNowMs(Date.now()), millisecondsPerSecond);
-    return () => clearInterval(intervalId);
-  }, []);
+  const nowMs = useNow(millisecondsPerSecond);
   return <span>{`${formatElapsed(Math.max((nowMs - sinceMs) / millisecondsPerSecond, 0))} elapsed`}</span>;
 }
 

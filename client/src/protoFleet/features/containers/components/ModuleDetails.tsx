@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode } from "react";
 import { create } from "@bufbuild/protobuf";
 import MiningActionsMenu from "../MiningActionsMenu";
 import { isCurrentObservation } from "../moduleDetail";
@@ -18,6 +18,7 @@ import { useTemperatureUnit } from "@/protoFleet/store";
 import Button from "@/shared/components/Button";
 import Stats from "@/shared/components/Stats";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { useNow } from "@/shared/hooks/useNow";
 import {
   convertCtoF,
   formatEfficiencyOrDash,
@@ -40,11 +41,7 @@ export default function ModuleDetails({
   header: ReactNode;
 }) {
   const unit = useTemperatureUnit();
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 5000);
-    return () => clearInterval(timer);
-  }, []);
+  const now = useNow(5000);
   const boards = useModuleHashboards(enabled ? [module.ref!.id] : [], String(module.ref!.id));
   const result = enabled ? boards.modules[String(module.ref!.id)] : undefined;
   const stale = unavailable || !isCurrentObservation(module.observedAt, now);
