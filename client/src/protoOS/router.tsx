@@ -40,12 +40,6 @@ import { settingsRouteMetadata } from "@/protoOS/routeAuth";
 import { useSystemInfo, useSystemInfoError } from "@/protoOS/store";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 
-// Custom route type with requiresAuth property
-export type CustomRouteObject = RouteObject & {
-  requiresAuth?: boolean;
-  children?: CustomRouteObject[];
-};
-
 // Route import factories live in `routePrefetch.ts` so consumers can
 // import the tier arrays from there without a cycle through this file.
 
@@ -82,7 +76,7 @@ const RigSettingsRoute = ({
   const systemInfo = useSystemInfo();
   const systemInfoError = useSystemInfoError();
   const { minerRoot } = useMinerHosting();
-  // Password recovery must remain reachable before a rig can return authenticated system info.
+  // Password recovery must remain reachable before system info loads.
   if (!systemInfo && allowUnknownDevice) return children;
   if (!systemInfo && !systemInfoError) return <ProgressCircular indeterminate />;
   if (!systemInfo || systemInfo.identity.deviceType === "container") {
@@ -181,7 +175,7 @@ const createRoute = (path: string, children: ReactNode, options: CreateRouteOpti
   ),
 });
 
-const kpiRoutes: CustomRouteObject[] = [
+const kpiRoutes: RouteObject[] = [
   {
     path: "hashrate",
     element: (
@@ -216,13 +210,12 @@ const kpiRoutes: CustomRouteObject[] = [
   },
 ];
 
-export const routerConfig: CustomRouteObject[] = [
+export const routerConfig: RouteObject[] = [
   {
     ...createRoute("", <Outlet />, {
       title: "Home",
       ContentLayout: HomeContentLayout,
     }),
-    requiresAuth: false,
     children: [
       {
         index: true,
@@ -328,7 +321,6 @@ export const routerConfig: CustomRouteObject[] = [
       {
         path: settingsRouteMetadata.miningPools.path,
         element: <SettingsMiningPools />,
-        requiresAuth: settingsRouteMetadata.miningPools.requiresAuth,
       },
       {
         path: settingsRouteMetadata.hardware.path,
@@ -341,7 +333,6 @@ export const routerConfig: CustomRouteObject[] = [
             <SettingsCooling />
           </RigSettingsRoute>
         ),
-        requiresAuth: settingsRouteMetadata.cooling.requiresAuth,
       },
     ],
   },
