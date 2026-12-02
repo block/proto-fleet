@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fetchAllSelectableMinerIds } from "./fetchAllSelectableMinerIds";
+import { FLEET_VISIBLE_PAIRING_STATUSES } from "@/protoFleet/api/fleetVisiblePairingFilter";
 import type { MinerStateSnapshot } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
-import { FLEET_VISIBLE_PAIRING_STATUSES } from "@/protoFleet/features/fleetManagement/utils/fleetVisiblePairingFilter";
 
 const mockFetchAllMinerSnapshots = vi.fn();
 vi.mock("@/protoFleet/api/fetchAllMinerSnapshots", () => ({

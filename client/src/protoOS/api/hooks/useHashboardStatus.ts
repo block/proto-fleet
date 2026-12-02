@@ -19,7 +19,7 @@ interface UseHashboardStatusProps {
   stream?: boolean;
 }
 
-// Reconnect delays after a stream fails or closes. A frame resets the delay.
+// Reconnect delays after a stream fails or closes. A new sample resets the delay.
 export const HASHBOARD_STREAM_RETRY_MS = 2_000;
 export const HASHBOARD_STREAM_MAX_RETRY_MS = 30_000;
 // A stream with no new sample for this long is reported stale and reopened.
@@ -27,9 +27,6 @@ export const HASHBOARD_STREAM_MAX_RETRY_MS = 30_000;
 export const HASHBOARD_STREAM_STALL_MS = 10_000;
 const STALLED_MESSAGE = "The controller stopped sending new ASIC readings.";
 
-// TODO: [STORE_REFACTOR] We only use this hook to fill in gaps that our useHardware doesnt currently provide
-// - hashboard.asicIds
-// - asic rows and columns
 const useHashboardStatus = ({ hashboardSerialNumbers, poll, stream }: UseHashboardStatusProps) => {
   const { adapter } = useMinerHosting();
   const authRetry = useAuthRetry();
@@ -97,8 +94,9 @@ const useHashboardStatus = ({ hashboardSerialNumbers, poll, stream }: UseHashboa
     let timer: ReturnType<typeof setTimeout> | undefined;
     let watchdog: ReturnType<typeof setTimeout> | undefined;
     let endStalledAttempt: (() => void) | undefined;
-    // Both are kept across attempts, so a reopened stream that resends the old
-    // sample does not read as current, however it ends.
+    // The watchdog and the last sample time are kept across attempts, so a
+    // reopened stream that resends the old sample does not read as current,
+    // however it ends.
     let lastObservedAt: string | undefined;
     // Covers the wait for the first sample and every gap between new ones.
     // Only a new sample pushes the deadline back.
@@ -195,9 +193,7 @@ const useHashboardStatus = ({ hashboardSerialNumbers, poll, stream }: UseHashboa
       );
 
       // Collect ASIC info with positional data for batch processing. Always merge
-      // onto any existing entry: useTelemetry may have created one without
-      // positional data, and skipping the update leaves the ASIC table unable to
-      // render rows.
+      // onto any existing entry.
       for (const asic of hashboard.asics) {
         const existingAsic = useMinerStore.getState().hardware.getAsic(asic.id);
         asicsToAdd.push({ ...existingAsic, ...asic });

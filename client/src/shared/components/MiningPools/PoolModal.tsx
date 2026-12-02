@@ -255,8 +255,8 @@ const PoolModal = ({
       hasError = true;
     }
 
-    // Check for duplicate (URL + username) combination in other pools
-    // Backend constraint: UNIQUE(org_id, url, username) - same URL with different username is allowed
+    // Check for duplicate (URL + username) combination in other pools.
+    // The same URL with a different username is allowed.
     const currentUrlLower = pool?.url?.trim().toLowerCase();
     const currentUsernameLower = pool?.username?.trim().toLowerCase();
     if (currentUrlLower && currentUsernameLower) {

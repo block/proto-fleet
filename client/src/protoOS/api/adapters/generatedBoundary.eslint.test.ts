@@ -64,7 +64,7 @@ describe("generated-client adapter boundary (eslint no-restricted-imports)", () 
 
   it("allows importing through the adapter's public barrel", async () => {
     const violations = await boundaryViolations(
-      `import { Api } from "@/protoOS/api/adapters/mdkV1";\n`,
+      `import { MetricUnit } from "@/protoOS/api/adapters/mdkV1";\n`,
       "src/protoOS/api/hooks/__boundaryProbe__.ts",
     );
     expect(violations).toHaveLength(0);

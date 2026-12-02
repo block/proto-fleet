@@ -16,7 +16,7 @@ export interface AsicTablePreviewProps {
     normal: string; // Default: var(--color-intent-info-fill)
     warning: string; // Default: var(--color-intent-warning-fill)
     critical: string; // Default: var(--color-intent-critical-fill)
-    empty: string; // Default: var(--color-core-primary-5)
+    empty: string; // Default: var(--color-surface-5)
   };
 
   // Fixed pixel height for each ASIC cell/row. Defaults to the compact 6px bar

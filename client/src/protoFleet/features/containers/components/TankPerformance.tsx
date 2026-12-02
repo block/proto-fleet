@@ -1,5 +1,5 @@
 import { useTankHistory } from "../hooks/useTankHistory";
-import { DeviceSetPerformanceSection } from "@/protoFleet/features/groupManagement/components/DeviceSetPerformanceSection";
+import { DeviceSetPerformanceSection } from "@/protoFleet/components/DeviceSetPerformanceSection";
 import { useDuration, useSetDuration } from "@/protoFleet/store";
 import Button, { variants } from "@/shared/components/Button";
 import DurationSelector, { fleetDurations } from "@/shared/components/DurationSelector";

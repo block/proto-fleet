@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 import BulkActionsWidget from "./BulkActionsWidget";
 import { type BulkAction } from "./types";
 import { BulkActionsPopover } from ".";
-import { deviceActions } from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/constants";
+import { deviceActions } from "@/protoFleet/constants/minerActions";
 import Button, { variants } from "@/shared/components/Button";
 import { PopoverProvider } from "@/shared/components/Popover";
 

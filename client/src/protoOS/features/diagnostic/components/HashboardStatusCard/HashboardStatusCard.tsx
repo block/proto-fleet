@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ProtoOSStatusModal as StatusModal } from "@/protoOS/components/StatusModal";
+import TemperatureValue from "@/protoOS/components/TemperatureValue";
 import { useHashboardLayout } from "@/protoOS/features/diagnostic/hashboardLayout";
 import {
   useAsicDataTransform,
@@ -22,7 +23,6 @@ import HashboardCard from "@/shared/components/HashboardCard";
 import HashRateValue from "@/shared/components/HashRateValue";
 import PowerValue from "@/shared/components/PowerValue";
 import RowActionsMenu, { type RowAction } from "@/shared/components/RowActionsMenu";
-import TemperatureValue from "@/shared/components/TemperatureValue";
 
 interface HashboardStatusCardProps {
   /** Board identity value: CT1 MAC address or R2 serial number. */

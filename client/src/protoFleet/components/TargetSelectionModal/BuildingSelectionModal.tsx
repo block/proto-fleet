@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useBuildings } from "@/protoFleet/api/buildings";
 import type { BuildingWithCounts } from "@/protoFleet/api/generated/buildings/v1/buildings_pb";
-import type { SiteFilterFields } from "@/protoFleet/components/PageHeader/SitePicker";
+import type { SiteFilterFields } from "@/protoFleet/routing/siteFilter";
 import Checkbox from "@/shared/components/Checkbox";
 import Modal from "@/shared/components/Modal";
 import ModalSelectAllFooter from "@/shared/components/Modal/ModalSelectAllFooter";

@@ -2,11 +2,10 @@
 //
 // These render the REAL production components for a container module
 // (26x12 serpentine ASIC grid) so the module-specific layout can be reviewed
-// alongside the rig path. Everything device-specific comes from one layout
-// descriptor, resolved from the seeded `model: "CU1"` exactly as it is in
-// production:
-//   - HashboardStatusCard / AsicTablePreview → icon-less card, 16px rows
-//   - AsicTable / AsicButton                 → rigid grid, 4px gutters
+// alongside the rig path. The seeded `moduleModel: "ct1"` selects the container
+// module layout descriptor, as in production:
+//   - HashboardStatusCard / AsicTablePreview → 3-slot indicator, 16px rows
+//   - AsicTable / AsicButton                 → cells that fill the row
 //   - AsicPopover                            → serpentine ASIC label (on click)
 //
 // The seed decorator resets the store on unmount so sibling rig stories start
@@ -60,8 +59,8 @@ const SeedStore = ({ children, hotCluster = false }: { children: ReactNode; hotC
   useEffect(() => {
     const store = useMinerStore.getState();
 
-    // Module identity. `model` drives the layout descriptor, so seeding it is
-    // what puts these stories on the container path.
+    // Module identity. `moduleModel` selects the layout descriptor, so seeding it
+    // is what puts these stories on the container path.
     store.systemInfo.setSystemInfo({
       identity: {
         deviceId: asDeviceId("device:CU1-CB-0001"),
@@ -157,8 +156,8 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 // Board-card heatmaps framed in the real Diagnostics "Hashboards" section
-// (ComponentSection + HashboardStatusCard + AsicTablePreview): icon-less cards
-// with 16px ASIC rows.
+// (ComponentSection + HashboardStatusCard + AsicTablePreview): cards with a
+// 3-slot indicator and 16px ASIC rows.
 export const BoardCards: Story = {
   render: () => (
     <div className="min-h-screen bg-surface-base p-8">
@@ -181,7 +180,7 @@ export const BoardCards: Story = {
 
 // Expanded grid framed in the real module-detail chrome: the full-screen
 // HashboardTemperature screen (header, hashboard selector, Stats, metric
-// SegmentedControl, front/rear rails) wrapping the rigid AsicTable grid.
+// SegmentedControl, top and bottom rails) wrapping the AsicTable grid.
 // Click any cell to see the serpentine ASIC label in the popover.
 export const ExpandedGrid: Story = {
   render: () => <HashboardTemperature serial="CU1-HB-3" />,

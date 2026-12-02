@@ -1,4 +1,5 @@
 import type { Configuration, PoolInput } from "@/protoFleet/api/generated/poolconfigurations/v1/poolconfigurations_pb";
+import { createOperationID } from "@/protoFleet/utils/crypto";
 import type { ConfigurationChange } from "@/shared/components/PoolConfigurations/ConfigurationChanges";
 import { poolSlotLabel } from "@/shared/components/PoolConfigurations/types";
 
@@ -12,7 +13,7 @@ export type PoolDraft = Omit<PoolInput, "$typeName" | "password"> & {
   preservePassword: boolean;
 };
 export const blankPool = (): PoolDraft => ({
-  key: crypto.randomUUID(),
+  key: createOperationID(),
   slotId: "",
   url: "",
   username: "",

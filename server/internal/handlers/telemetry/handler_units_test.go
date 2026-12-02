@@ -1,6 +1,7 @@
 package telemetry
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -224,9 +225,21 @@ func createTestHandler(ctrl *gomock.Controller, mockStore *mock.MockTelemetryDat
 	// to fall through without asserting on its arguments.
 	mockDeviceStore.EXPECT().GetMinerStateCounts(gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(&telemetryv1.MinerStateCounts{}, nil).AnyTimes()
+	expectSelectedDevicesOwned(mockDeviceStore)
 	mockErrorPoller := mock.NewMockErrorPoller(ctrl)
 
 	service := telemetry.NewTelemetryService(config, mockStore, mockMinerGetter, mockScheduler, mockDeviceStore, mockErrorPoller)
 
 	return NewHandler(service)
+}
+
+// expectSelectedDevicesOwned makes the mock device store report each explicitly
+// selected device as a device of the caller's org.
+func expectSelectedDevicesOwned(deviceStore *storesMocks.MockDeviceStore) {
+	deviceStore.EXPECT().
+		FilterDeviceIdentifiersByOrg(gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, identifiers []string, _ int64) ([]string, error) {
+			return identifiers, nil
+		}).
+		AnyTimes()
 }

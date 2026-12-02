@@ -1,6 +1,12 @@
 package sdk
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
+
+// ErrDeviceIdentityMismatch reports that the endpoint belongs to a different miner.
+var ErrDeviceIdentityMismatch = errors.New("endpoint does not match the expected miner")
 
 type ErrorCode string
 

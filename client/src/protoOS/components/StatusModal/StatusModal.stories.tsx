@@ -5,8 +5,8 @@ import { ProtoOSStatusModal } from "./index";
 /**
  * ProtoOS StatusModal component stories
  *
- * Note: This component integrates with the ProtoOS store which is mocked in stories.
- * In production, it automatically fetches data from the store and handles all state management.
+ * Note: This component reads the ProtoOS store. These stories do not seed the store,
+ * so they show the default (empty) store state.
  */
 const meta = {
   title: "Proto OS/StatusModal",
@@ -138,8 +138,7 @@ export const Interactive: Story = {
 };
 
 /**
- * Example with mocked store data showing errors
- * Note: In production, the component automatically fetches this from the store
+ * Open modal with the default (empty) store state. The story does not seed errors.
  */
 export const WithMockedErrors: Story = {
   args: {
@@ -150,16 +149,11 @@ export const WithMockedErrors: Story = {
     docs: {
       description: {
         story:
-          "Example with mocked store data showing component errors. " +
-          "In production, error data is automatically fetched from the ProtoOS store.",
+          "Open modal with the default (empty) store state. " +
+          "In production, the component reads error data from the ProtoOS store.",
       },
     },
   },
-  // Note: To properly mock store data for stories, you would need to:
-  // 1. Use a store provider wrapper
-  // 2. Mock the store hooks (useErrors, useMinerStatusTitle, etc.)
-  // 3. Provide test data through the mocked store
-  // For now, this story will show the default store state
 };
 
 /**

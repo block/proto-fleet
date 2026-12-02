@@ -24,7 +24,7 @@ measurements = "0.11"
 
 # config
 serde = { version = "1", features = ["derive"] }
-serde_yaml_ng = "0.10"
+serde-saphyr = { version = "2.2", default-features = false, features = ["deserialize"] }
 
 # logging
 tracing = "0.1"

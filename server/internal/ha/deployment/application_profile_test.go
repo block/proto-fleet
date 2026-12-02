@@ -80,6 +80,9 @@ func TestFleetApplicationProfileRejectsInvalidFeatureCombinations(t *testing.T) 
 	}{
 		{name: "invalid boolean", environment: "ENABLE_TRACING=maybe\n", error: "must be true or false"},
 		{name: "invalid market data boolean", environment: "MARKET_DATA_ENABLED=maybe\n", error: "must be true or false"},
+		{name: "invalid telemetry timeout", environment: "TELEMETRY_METRIC_TIMEOUT=invalid\n", error: "must be a positive duration"},
+		{name: "zero telemetry timeout", environment: "TELEMETRY_METRIC_TIMEOUT=0s\n", error: "must be a positive duration"},
+		{name: "negative telemetry timeout", environment: "TELEMETRY_METRIC_TIMEOUT=-1s\n", error: "must be a positive duration"},
 		{name: "monitoring without alerts", environment: "ENABLE_BETA_ALERTS=false\nENABLE_SYSTEM_MONITORING=true\n", error: "requires ENABLE_BETA_ALERTS"},
 		{name: "tracing without API key", environment: "ENABLE_TRACING=true\n", error: "requires DD_API_KEY"},
 		{name: "unapproved Datadog site", environment: "DD_SITE=example.com\n", error: "official Datadog site"},
@@ -146,6 +149,20 @@ func TestFleetApplicationProfileTelemetryFreshness(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFleetApplicationProfilePreservesTelemetryMetricTimeout(t *testing.T) {
+	const key = "TELEMETRY_METRIC_TIMEOUT"
+	profile, err := fleetApplicationEnvironment(func(name string) (string, bool) {
+		return "12s", name == key
+	})
+	require.NoError(t, err)
+	require.Equal(t, "12s", profile[key])
+
+	contents := renderFleetDeploymentEnvironment(profile)
+	reloaded, err := parseFleetDeploymentEnvironment(contents)
+	require.NoError(t, err)
+	require.Equal(t, profile, reloaded)
 }
 
 func TestRenderedFleetDeploymentEnvironmentNormalizesFeatureFlags(t *testing.T) {

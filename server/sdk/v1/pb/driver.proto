@@ -857,6 +857,9 @@ service Driver {
 
   // CoreV1 - Error System - Required method
   rpc GetErrors(DeviceRef) returns (DeviceErrors);
+
+  // Optional read without a device registration or a telemetry poll.
+  rpc ReadMiningPools(ReadMiningPoolsRequest) returns (ReadMiningPoolsResponse);
 }
 
 // Container topology and health are observations, not independently paired miners.
@@ -1378,4 +1381,14 @@ message FrigateInstanceProgress {
   string error_message = 7;
   string manifest_sha256 = 8;
   bool contact_stale = 9;
+}
+
+// Read live pools for a device without creating a registered handle.
+message ReadMiningPoolsRequest {
+  DeviceInfo info = 1;
+  SecretBundle secret = 2;
+}
+
+message ReadMiningPoolsResponse {
+  repeated ConfiguredPool pools = 1;
 }

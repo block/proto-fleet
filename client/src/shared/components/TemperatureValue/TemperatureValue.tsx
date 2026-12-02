@@ -1,14 +1,13 @@
-import useMinerStore from "@/protoOS/store/useMinerStore";
 import SkeletonBar from "@/shared/components/SkeletonBar";
+import type { TemperatureUnit } from "@/shared/features/preferences/types";
 import { convertCtoF } from "@/shared/utils/telemetryFormat";
 
 interface TemperatureValueProps {
   value: number | undefined | null;
+  temperatureUnit: TemperatureUnit;
 }
 
-function TemperatureValue({ value }: TemperatureValueProps) {
-  const temperatureUnit = useMinerStore((state) => state.ui.temperatureUnit);
-
+function TemperatureValue({ value, temperatureUnit }: TemperatureValueProps) {
   if (value === null) {
     return <>N/A</>;
   }

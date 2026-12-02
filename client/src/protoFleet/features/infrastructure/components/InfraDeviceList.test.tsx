@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 
 import InfraDeviceList from "./InfraDeviceList";
+import type { InfraDeviceItem } from "@/protoFleet/api/infrastructureTypes";
 import { PAGE_SCROLL_CHROME_WIDTH } from "@/protoFleet/constants/layout";
-import type { InfraDeviceItem } from "@/protoFleet/features/infrastructure/types";
 import { pushToast } from "@/shared/features/toaster";
 
 vi.mock("@/shared/features/toaster", () => ({

@@ -231,7 +231,6 @@ const LegacyMiningPools = () => {
           "mb-10!": createPoolsError?.error?.message !== undefined,
         })}
         icon={<Alert />}
-        // TODO intent here has no effect, because callout doesn't have a header
         intent={intents.danger}
         show={createPoolsError?.error?.message !== undefined}
         title={createPoolsError?.error?.message ?? "An error occurred"}

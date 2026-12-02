@@ -2,7 +2,7 @@ import { useEffect } from "react";
 
 import { type SiteWithCounts } from "@/protoFleet/api/generated/sites/v1/sites_pb";
 import { buildSiteSlugById } from "@/protoFleet/api/sites";
-import { useActiveSite } from "@/protoFleet/components/PageHeader/SitePicker";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 
 // The scope an opened entity implies: either its own site (id + canonical slug)
 // or the unassigned bucket when it has no site. Never "all" — an entity always

@@ -21,14 +21,14 @@ export interface FanReversalReadback {
   readAtMs: number;
 }
 
-// The outcome outlives the System controls modal: a run lasts minutes, and closing the modal must
+// The outcome outlives the Cooling section: a run lasts minutes, and leaving the section must
 // not hide it or abort the request. Both are scoped to the controller connection they came from.
 const useFanReversalStore = create<{
   generation?: number;
   outcome?: FanReversalOutcome;
   readback?: FanReversalReadback;
   /** The controller read taken after the last run settled; `settings` is unset when it failed. */
-  postRun?: { settings?: ContainerSettings };
+  postRun?: { settings?: ContainerSettings; requestedAtMs?: number };
 }>(() => ({}));
 
 export const setFanReversalOutcome = (generation: number, outcome: FanReversalOutcome | undefined) =>
@@ -40,9 +40,13 @@ export const setFanReversalOutcome = (generation: number, outcome: FanReversalOu
   }));
 
 /** Records a run's outcome with the controller read taken after it. */
-export const settleFanReversal = (generation: number, outcome: FanReversalOutcome, settings?: ContainerSettings) => {
+export const settleFanReversal = (
+  generation: number,
+  outcome: FanReversalOutcome,
+  postRun: { settings?: ContainerSettings; requestedAtMs?: number } = {},
+) => {
   setFanReversalOutcome(generation, outcome);
-  useFanReversalStore.setState({ postRun: { settings } });
+  useFanReversalStore.setState({ postRun });
 };
 
 /** Hides the outcome's message. An uncertain run keeps holding another run until a newer reading. */
@@ -98,10 +102,6 @@ export const dryCoolerWriteHold = (name: string) => {
   if (state.generation !== useMinerStore.getState().connectionGeneration) return undefined;
   return dryCoolerHoldReason(state.outcome, state.readback);
 };
-
-/** Shown wherever a run this session sent is still open. */
-export const fanReversalWaitingMessage = (durationMinutes: number) =>
-  `Fan reversal sent for ${durationMinutes} min. Waiting for the controller to report that it ended…`;
 
 /** The message for a settled outcome, or undefined when none is shown or the run is still going. */
 export const fanReversalMessage = (

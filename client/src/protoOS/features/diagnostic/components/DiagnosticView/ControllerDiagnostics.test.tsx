@@ -96,7 +96,7 @@ describe("ControllerDiagnostics", () => {
     expect(within(peer).getByText("Peer controller")).toBeInTheDocument();
     expect(within(peer).getByText("Unreachable")).toBeInTheDocument();
     // Role and write authority share one observation, so both read as stale.
-    expect(within(peer).getAllByText("Stale · observed 5m ago")).toHaveLength(2);
+    expect(within(peer).getAllByText("Stale")).toHaveLength(2);
     expect(within(peer).getByText("Not observed")).toBeInTheDocument();
     // A stale or missing observation never borrows the healthy colour of its last value.
     expect(within(peer).getByTestId("controller-role-status")).toHaveAttribute("data-status", "warning");
@@ -161,7 +161,7 @@ describe("ControllerDiagnostics", () => {
     const former = card("ct1-a");
     expect(within(former).getByText("Authorized")).toBeInTheDocument();
     expect(within(former).getByTestId("controller-writes-status")).toHaveAttribute("data-status", "warning");
-    expect(within(former).getAllByText("Stale · observed 2m ago")).toHaveLength(2);
+    expect(within(former).getAllByText("Stale")).toHaveLength(2);
 
     const unobserved = card("ct1-c");
     expect(within(unobserved).getByTestId("controller-writes-status")).toHaveAttribute("data-status", "inactive");
@@ -188,7 +188,7 @@ describe("ControllerDiagnostics", () => {
     expect(screen.queryByText("Not observed")).not.toBeInTheDocument();
   });
 
-  test("keeps the last result on screen and keeps ageing it when a refresh fails", async () => {
+  test("keeps the last result on screen and lets it go stale when a refresh fails", async () => {
     vi.useFakeTimers();
     const observedAtMs = Date.now();
     const getControllerDiagnostics = vi
@@ -221,11 +221,13 @@ describe("ControllerDiagnostics", () => {
     expect(getControllerDiagnostics).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("alert")).toHaveTextContent("Could not reach this controller.");
     expect(screen.getByRole("heading", { name: "ct1-a" })).toBeInTheDocument();
-    expect(screen.getAllByText("Fresh · observed 6s ago")).toHaveLength(3);
+    expect(document.querySelectorAll('[data-observation="fresh"]')).toHaveLength(3);
+    expect(screen.queryByText("Stale")).not.toBeInTheDocument();
 
     // Past the 15-second limit the retained observations read as stale.
     await act(() => vi.advanceTimersByTimeAsync(10_000));
-    expect(screen.getAllByText("Stale · observed 16s ago")).toHaveLength(3);
+    expect(document.querySelectorAll('[data-observation="stale"]')).toHaveLength(3);
+    expect(screen.getAllByText("Stale")).toHaveLength(3);
   });
 
   test("reports a failed first load", async () => {

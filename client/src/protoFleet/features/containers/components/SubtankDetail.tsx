@@ -1,10 +1,10 @@
 import { type ReactNode, useState } from "react";
 
 import type { Metric } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
+import { DeviceSetPerformanceSection } from "@/protoFleet/components/DeviceSetPerformanceSection";
 import type { ModuleActionType } from "@/protoFleet/features/containers/components/moduleActions";
 import TankHealthModule from "@/protoFleet/features/containers/components/TankHealthModule";
 import type { ModuleSlot, TankModuleState } from "@/protoFleet/features/containers/components/TankModuleGrid";
-import { DeviceSetPerformanceSection } from "@/protoFleet/features/groupManagement/components/DeviceSetPerformanceSection";
 import Breadcrumb, { type BreadcrumbSegment } from "@/shared/components/Breadcrumb";
 import { sizes, variants } from "@/shared/components/Button";
 import DurationSelector, { type FleetDuration, fleetDurations } from "@/shared/components/DurationSelector";

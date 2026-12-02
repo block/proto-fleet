@@ -96,25 +96,9 @@ export default [
           groups: ["external", "builtin", "internal", "parent", "sibling", "index"],
           pathGroups: [
             {
-              pattern: "assets",
-              group: "internal",
-            },
-            {
-              pattern: "common",
-              group: "internal",
-            },
-            {
-              pattern: "components",
-              group: "internal",
-            },
-            {
               pattern: "motion/react",
               group: "external",
               position: "before",
-            },
-            {
-              pattern: "pages",
-              group: "internal",
             },
             {
               pattern: "react",
@@ -168,6 +152,24 @@ export default [
     },
   },
   {
+    files: ["src/shared/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              // The `**/` globs match the `@/` alias and relative paths (../../protoOS/…).
+              group: ["**/protoOS", "**/protoOS/**", "**/protoFleet", "**/protoFleet/**"],
+              message:
+                "shared must not import from protoOS or protoFleet. Pass app data through props, or move the code into the app.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ["src/protoFleet/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": [
@@ -204,6 +206,21 @@ export default [
                 "Generated MDK clients are private to their adapter. Import through the adapter barrel (e.g. @/protoOS/api/adapters/mdkV1), not its generated/ folder.",
             },
           ],
+        },
+      ],
+    },
+  },
+  {
+    // ProtoFleet and ProtoOS also run on HTTP, where browsers do not supply
+    // crypto.randomUUID(). crypto.getRandomValues() is available there.
+    files: ["src/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "MemberExpression[property.name='randomUUID']",
+          message:
+            "crypto.randomUUID() is not available on HTTP installations. Use createOperationID from @/protoFleet/utils/crypto or newUUID from @/protoOS/utils/uuid.",
         },
       ],
     },

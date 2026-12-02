@@ -1,7 +1,7 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import type { Metric } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import { metricAverage } from "@/protoFleet/features/dashboard/utils/metricAverage";
-import { normalizeHashrateToTHs } from "@/protoFleet/features/dashboard/utils/metricNormalization";
+import { normalizeHashrateToTHs } from "@/protoFleet/utils/metricNormalization";
 import type { ChartData } from "@/shared/components/LineChart/types";
 import { TH_TO_PH_DIVISOR, TH_TO_PH_THRESHOLD } from "@/shared/utils/telemetryFormat";
 

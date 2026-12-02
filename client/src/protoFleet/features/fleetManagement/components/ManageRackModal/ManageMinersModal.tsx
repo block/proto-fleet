@@ -1,12 +1,12 @@
 import { useCallback, useRef, useState } from "react";
 
+import { FLEET_VISIBLE_PAIRING_STATUSES } from "@/protoFleet/api/fleetVisiblePairingFilter";
 import { type MinerListFilter } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import MinerSelectionList, {
   type MinerEligibility,
   type MinerSelectionListHandle,
 } from "@/protoFleet/components/MinerSelectionList";
-import type { SiteFilterFields } from "@/protoFleet/components/PageHeader/SitePicker";
-import { FLEET_VISIBLE_PAIRING_STATUSES } from "@/protoFleet/features/fleetManagement/utils/fleetVisiblePairingFilter";
+import type { SiteFilterFields } from "@/protoFleet/routing/siteFilter";
 
 import { Alert } from "@/shared/assets/icons";
 import Callout from "@/shared/components/Callout";

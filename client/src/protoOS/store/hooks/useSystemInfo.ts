@@ -6,7 +6,6 @@ const resourceError = (resource: ReturnType<typeof useMinerStore.getState>["syst
 
 export const useSystemInfo = () => useMinerStore((state) => state.systemInfo.data);
 export const useProductName = () => useMinerStore((state) => state.systemInfo.data?.identity.productName);
-export const useSerialNumber = () => useMinerStore((state) => state.systemInfo.data?.identity.serialNumber);
 export const useOSVersion = () => useMinerStore((state) => state.systemInfo.data?.operatingSystem?.version);
 export const useFwUpdateStatus = () => useMinerStore((state) => state.systemInfo.data?.firmwareUpdate);
 export const useSystemTagValue = () => useMinerStore((state) => state.systemInfo.systemTag);
@@ -24,8 +23,6 @@ export const useIsWebServerRunning = () =>
   });
 export const useIsMiningDriverRunning = () =>
   useMinerStore((state) => state.systemInfo.data?.miningDriver?.health === "running");
-export const useHasFirmwareUpdate = () =>
-  useMinerStore((state) => state.systemInfo.data?.firmwareUpdate?.status === "available");
 export const useFirmwareUpdateInstalling = () =>
   useMinerStore((state) => {
     const status = state.systemInfo.data?.firmwareUpdate?.status;

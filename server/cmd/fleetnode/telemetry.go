@@ -28,8 +28,8 @@ import (
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
 
-// Keep node-side plugin work below TelemetryService's default 5s MetricTimeout so
-// a successful near-deadline sample still has slack to marshal and return its ack.
+// Requests without a timeout use the original node budget. Current Fleet
+// servers send a timeout that reserves time for the acknowledgement.
 var telemetryCommandTimeout = 4 * time.Second
 
 // Give context-aware plugins a small window to observe fetchCtx cancellation and

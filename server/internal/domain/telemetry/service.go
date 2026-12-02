@@ -613,7 +613,7 @@ func (s *TelemetryService) RefreshDeviceTimeout() time.Duration {
 func (s *TelemetryService) refreshDeviceOperationTimeout() time.Duration {
 	metricTimeout := s.config.MetricTimeout
 	if metricTimeout <= 0 {
-		metricTimeout = 5 * time.Second
+		metricTimeout = defaultMetricTimeout
 	}
 	return metricTimeout + 5*time.Second
 }
@@ -1959,6 +1959,18 @@ func (s *TelemetryService) fetchCombinedMetrics(ctx context.Context, query model
 		}
 		query.DeviceIDs = scoped
 		query.DeviceListFromSiteScope = !hadExplicitDevices
+	} else if hadExplicitDevices {
+		// The store reads an explicit device list by identifier only. The site
+		// branch above resolves devices inside the org; this branch must limit
+		// the list to the org itself.
+		owned, err := s.ownedDeviceIDs(ctx, query.OrganizationID, query.DeviceIDs)
+		if err != nil {
+			return models.CombinedMetric{}, err
+		}
+		if len(owned) == 0 {
+			return models.CombinedMetric{}, nil
+		}
+		query.DeviceIDs = owned
 	}
 
 	// Returns raw values (H/s, W, J/H) - conversion to display units happens in the handler layer
@@ -2135,6 +2147,22 @@ func deviceIDsKeyHash(ids []models.DeviceIdentifier) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// ownedDeviceIDs returns the explicitly selected devices that belong to the
+// org. A device of another org is omitted exactly like an unknown one, so a
+// response does not show that the device exists. Callers must return an empty
+// result when nothing is owned: an empty device list selects all devices.
+func (s *TelemetryService) ownedDeviceIDs(ctx context.Context, orgID int64, deviceIDs []models.DeviceIdentifier) ([]models.DeviceIdentifier, error) {
+	identifiers := make([]string, len(deviceIDs))
+	for i, id := range deviceIDs {
+		identifiers[i] = string(id)
+	}
+	owned, err := s.deviceStore.FilterDeviceIdentifiersByOrg(ctx, identifiers, orgID)
+	if err != nil {
+		return nil, err
+	}
+	return models.ToDeviceIdentifiers(owned), nil
+}
+
 func minerFilterForDeviceIDs(deviceIDs []models.DeviceIdentifier) *stores.MinerFilter {
 	if len(deviceIDs) == 0 {
 		return nil
@@ -2218,6 +2246,28 @@ func (s *TelemetryService) sendCombinedMetricUpdate(ctx context.Context, updateC
 		PageSize:         defaultCombinedMetricsPageSize,
 		OrganizationID:   query.OrganizationID,
 	}
+	send := func(update models.CombinedMetric) error {
+		select {
+		case updateChan <- update:
+			return nil
+		case <-ctx.Done():
+			return fmt.Errorf("context cancelled: %w", ctx.Err())
+		}
+	}
+
+	// The store reads an explicit device list by identifier only, so limit the
+	// list to the org. Each update checks again, because a device can leave the
+	// org while the stream is open.
+	if len(combinedQuery.DeviceIDs) > 0 {
+		owned, err := s.ownedDeviceIDs(ctx, query.OrganizationID, combinedQuery.DeviceIDs)
+		if err != nil {
+			return fmt.Errorf("failed to resolve the selected devices: %w", err)
+		}
+		if len(owned) == 0 {
+			return send(models.CombinedMetric{Metrics: []models.Metric{}})
+		}
+		combinedQuery.DeviceIDs = owned
+	}
 
 	now := time.Now()
 
@@ -2260,15 +2310,10 @@ func (s *TelemetryService) sendCombinedMetricUpdate(ctx context.Context, updateC
 	}
 
 	if models.ShouldIncludeUptimeStatusCounts(query.MeasurementTypes) {
-		s.appendLiveUptimeBar(ctx, query.OrganizationID, query.DeviceIDs, &combinedMetrics)
+		s.appendLiveUptimeBar(ctx, query.OrganizationID, combinedQuery.DeviceIDs, &combinedMetrics)
 	}
 
-	select {
-	case updateChan <- combinedMetrics:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("context cancelled: %w", ctx.Err())
-	}
+	return send(combinedMetrics)
 }
 
 // GetLatestDeviceMetrics retrieves the latest telemetry metrics for a batch of devices.

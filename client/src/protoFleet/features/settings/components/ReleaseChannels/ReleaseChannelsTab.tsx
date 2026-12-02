@@ -13,7 +13,6 @@ import { useFirmwareApi } from "@/protoFleet/api/useFirmwareApi";
 import { useFrigatePackages } from "@/protoFleet/api/useFrigatePackages";
 import type { ChannelView } from "@/protoFleet/api/useReleaseChannels";
 import type { ReleaseChannelsApi } from "@/protoFleet/api/useReleaseChannels";
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
 import {
   useFleetStore,
   useHasPermission,
@@ -25,6 +24,7 @@ import { Alert } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import Callout, { intents } from "@/shared/components/Callout";
 import Dialog, { DialogIcon } from "@/shared/components/Dialog";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 
 const FIRMWARE_REFRESH_INTERVAL_MS = 30_000;

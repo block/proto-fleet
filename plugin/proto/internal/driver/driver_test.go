@@ -3,17 +3,21 @@ package driver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	grpcstatus "google.golang.org/grpc/status"
 )
 
 func TestPairDevice_MissingCredentialsOrDefiniteRejectionReturnsSDKAuthError(t *testing.T) {
@@ -130,4 +134,108 @@ func TestPairDevice_MissingCredentialsOrDefiniteRejectionReturnsSDKAuthError(t *
 			}
 		})
 	}
+}
+
+func TestReadMiningPoolsUsesOnlyIdentityLoginAndPools(t *testing.T) {
+	directReadPaths := []string{"/api/v1/pairing/info", "/api/v1/auth/login", "/api/v1/pairing/info", "/api/v1/pools"}
+	for _, tc := range []struct {
+		name                      string
+		wrongIdentity             bool
+		identityChangesAfterLogin bool
+		rejectLogin               bool
+		interleavedLogin          bool
+		wantCode                  codes.Code
+		wantPaths                 []string
+	}{
+		{name: "matching identity", wantCode: codes.OK, wantPaths: directReadPaths},
+		{name: "wrong identity", wrongIdentity: true, wantCode: codes.Unavailable, wantPaths: []string{"/api/v1/pairing/info"}},
+		{name: "identity changes after login", identityChangesAfterLogin: true, wantCode: codes.Unavailable, wantPaths: directReadPaths[:3]},
+		{name: "login rejects credentials", rejectLogin: true, wantCode: codes.Unauthenticated},
+		{name: "another login replaces the token", interleavedLogin: true, wantCode: codes.Unavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var paths []string
+			var tokenGeneration int
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				paths = append(paths, r.URL.Path)
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/v1/pairing/info":
+					if tc.identityChangesAfterLogin && tokenGeneration > 0 {
+						_, _ = w.Write([]byte(`{"cb_sn":"replacement-rig","mac":"00:11:22:33:44:55"}`))
+						return
+					}
+					_, _ = w.Write([]byte(`{"cb_sn":"proto-serial-1","mac":"00:11:22:33:44:55"}`))
+				case "/api/v1/auth/login":
+					if tc.rejectLogin {
+						http.Error(w, "invalid password", http.StatusUnauthorized)
+						return
+					}
+					tokenGeneration++
+					_, _ = fmt.Fprintf(w, `{"access_token":"token-%d"}`, tokenGeneration)
+				case "/api/v1/pools":
+					if tc.interleavedLogin {
+						tokenGeneration++
+					}
+					if r.Header.Get("Authorization") != fmt.Sprintf("Bearer token-%d", tokenGeneration) {
+						http.Error(w, "authentication required", http.StatusUnauthorized)
+						return
+					}
+					_, _ = w.Write([]byte(`{"pools":[{"id":0,"url":"stratum+tcp://pool.example:3333","user":"worker"}]}`))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(server.Close)
+			host, portText, err := net.SplitHostPort(server.Listener.Addr().String())
+			require.NoError(t, err)
+			port, err := sdk.ParsePort(portText)
+			require.NoError(t, err)
+
+			driver, err := New(0)
+			require.NoError(t, err)
+			info := sdk.DeviceInfo{
+				DeviceClass: sdk.DeviceClassRig,
+				Host:        host, Port: port, URLScheme: "http",
+				SerialNumber: "proto-serial-1",
+			}
+			if tc.wrongIdentity {
+				info.SerialNumber = "different-rig"
+			}
+			pools, err := driver.ReadMiningPools(t.Context(), info, sdk.SecretBundle{
+				Kind: sdk.UsernamePassword{Username: "admin", Password: "fixture-password"},
+			})
+
+			require.Equal(t, tc.wantCode, grpcstatus.Code(err), "%v", err)
+			if tc.wrongIdentity || tc.identityChangesAfterLogin {
+				require.ErrorIs(t, err, sdk.ErrDeviceIdentityMismatch)
+			}
+			if tc.wantCode == codes.OK {
+				require.Equal(t, []sdk.ConfiguredPool{{URL: "stratum+tcp://pool.example:3333", Username: "worker"}}, pools)
+			} else {
+				require.Empty(t, pools)
+			}
+			if tc.wantPaths != nil {
+				mu.Lock()
+				defer mu.Unlock()
+				require.Equal(t, tc.wantPaths, paths)
+			}
+		})
+	}
+}
+
+func TestReadMiningPoolsWithoutUsableIdentityIsUnsupported(t *testing.T) {
+	driver, err := New(0)
+	require.NoError(t, err)
+	_, err = driver.ReadMiningPools(t.Context(), sdk.DeviceInfo{
+		DeviceClass: sdk.DeviceClassRig,
+		Host:        "127.0.0.1", Port: 1, URLScheme: "http",
+		SerialNumber: " ", MacAddress: "invalid",
+	}, sdk.SecretBundle{Kind: sdk.UsernamePassword{Password: "fixture-password"}})
+	var sdkErr sdk.SDKError
+	require.ErrorAs(t, err, &sdkErr)
+	require.Equal(t, sdk.ErrCodeUnsupportedCapability, sdkErr.Code)
 }

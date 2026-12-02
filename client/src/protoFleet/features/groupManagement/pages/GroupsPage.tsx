@@ -12,7 +12,6 @@ import {
 } from "@/protoFleet/components/DeviceSetList";
 import NoFilterResultsEmptyState from "@/protoFleet/components/NoFilterResultsEmptyState";
 import NullState from "@/protoFleet/components/NullState";
-import { type SiteFilterFields, siteFilterFromActive } from "@/protoFleet/components/PageHeader/SitePicker";
 import { PAGE_SCROLL_CHROME_WIDTH } from "@/protoFleet/constants/layout";
 import { useOptionalFleetOutletContext } from "@/protoFleet/features/fleetManagement/components/FleetLayout/outletContext";
 import {
@@ -29,6 +28,7 @@ import {
 import GroupModal from "@/protoFleet/features/groupManagement/components/GroupModal";
 import GroupNameCell from "@/protoFleet/features/groupManagement/components/GroupsTable/GroupNameCell";
 import { useDeviceSetListState } from "@/protoFleet/hooks/useDeviceSetListState";
+import { type SiteFilterFields, siteFilterFromActive } from "@/protoFleet/routing/siteFilter";
 import { scopedPath, useRouteSiteScope } from "@/protoFleet/routing/siteScope";
 import { DEFAULT_ACTIVE_SITE } from "@/protoFleet/store/types/activeSite";
 

@@ -7,6 +7,12 @@ import { normalizeResponseProfileSiteFields } from "./curtailmentResponseProfile
 
 import { curtailmentClient } from "@/protoFleet/api/clients";
 import {
+  curtailmentNumericFieldLimits,
+  getOptionalUint32Setting,
+  immediateRestoreBatchSize,
+  parseOptionalUint32Field,
+} from "@/protoFleet/api/curtailmentNumericFields";
+import {
   getResponseProfileScopeSummary,
   getSelectedResponseProfileSiteIds,
 } from "@/protoFleet/api/curtailmentResponseProfileUtils";
@@ -41,12 +47,6 @@ import {
 } from "@/protoFleet/api/generated/curtailment/v1/curtailment_pb";
 import { assertNotAborted, createErrorWithCause, isAbortError, toError } from "@/protoFleet/api/requestErrors";
 import { getSiteDisplayName, type SiteNameById } from "@/protoFleet/api/siteNames";
-import {
-  curtailmentNumericFieldLimits,
-  getOptionalUint32Setting,
-  immediateRestoreBatchSize,
-  parseOptionalUint32Field,
-} from "@/protoFleet/features/energy/curtailmentNumericFields";
 import { useAuthErrors } from "@/protoFleet/store";
 
 const defaultResponseDeadlineMinutes: string = "";

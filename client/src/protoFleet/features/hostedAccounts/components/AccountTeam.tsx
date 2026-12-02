@@ -7,14 +7,14 @@ import { roleLabel, roleOptions } from "../capabilities";
 import { useAccountQuery } from "../useAccountQuery";
 import { AccountState } from "./AccountState";
 import { ActionModal } from "./ActionModal";
-import { PageControls } from "./PageControls";
 import { ShareInvitationModal } from "./ShareInvitationModal";
 import { AccountRole, type Invitation, type Member } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
-import SettingsPageHeader from "@/protoFleet/features/settings/components/SettingsPageHeader";
+import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import Button, { sizes } from "@/shared/components/Button";
 import List from "@/shared/components/List";
+import { PageControls } from "@/shared/components/PageControls";
 import Select from "@/shared/components/Select";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 
 const invitationState = (invitation: Invitation) =>

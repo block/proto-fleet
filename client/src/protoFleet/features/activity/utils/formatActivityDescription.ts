@@ -2,7 +2,7 @@ import type { ActivityEntry } from "@/protoFleet/api/generated/activity/v1/activ
 import { ALERT_FIRING_EVENT_TYPE, ALERT_RESOLVED_EVENT_TYPE } from "@/protoFleet/features/activity/utils/alertEntries";
 import { baseEventType, isCompletedEvent } from "@/protoFleet/features/activity/utils/eventType";
 import { formatLabel } from "@/protoFleet/features/activity/utils/formatLabel";
-import { formatRole } from "@/protoFleet/features/settings/utils/formatRole";
+import { formatRole } from "@/protoFleet/utils/formatRole";
 
 type ActivityMetadata = Record<string, unknown>;
 

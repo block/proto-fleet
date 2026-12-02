@@ -3,8 +3,8 @@ import { timestampDate } from "@bufbuild/protobuf/wkt";
 
 import { usePoolConfigurationClient } from "./api";
 import { ACCOUNT_READ_TIMEOUT_MS } from "@/protoFleet/features/hostedAccounts/api";
-import { PageControls } from "@/protoFleet/features/hostedAccounts/components/PageControls";
 import { useAccountQuery } from "@/protoFleet/features/hostedAccounts/useAccountQuery";
+import { PageControls } from "@/shared/components/PageControls";
 import { ConfigurationUpdateRow } from "@/shared/components/PoolConfigurations/ConfigurationUpdateRow";
 
 export const ConfigurationUpdates = ({

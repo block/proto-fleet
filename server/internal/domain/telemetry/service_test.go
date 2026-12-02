@@ -1527,6 +1527,7 @@ func TestTelemetryService_StreamCombinedMetrics(t *testing.T) {
 		mockMinerGetter := mock.NewMockCachedMinerGetter(ctrl)
 		mockScheduler := mock.NewMockUpdateScheduler(ctrl)
 		mockDeviceStore := storesMocks.NewMockDeviceStore(ctrl)
+		expectSelectedDevicesOwned(mockDeviceStore)
 
 		mockDeviceStore.EXPECT().GetMinerStateCounts(gomock.Any(), gomock.Any(), gomock.Any()).
 			Return(&telemetryv1.MinerStateCounts{}, nil).AnyTimes()
@@ -1605,6 +1606,7 @@ func TestTelemetryService_StreamCombinedMetrics(t *testing.T) {
 		mockMinerGetter := mock.NewMockCachedMinerGetter(ctrl)
 		mockScheduler := mock.NewMockUpdateScheduler(ctrl)
 		mockDeviceStore := storesMocks.NewMockDeviceStore(ctrl)
+		expectSelectedDevicesOwned(mockDeviceStore)
 
 		mockDeviceStore.EXPECT().GetMinerStateCounts(gomock.Any(), gomock.Any(), gomock.Any()).
 			Return(&telemetryv1.MinerStateCounts{}, nil).AnyTimes()
@@ -1650,6 +1652,7 @@ func TestTelemetryService_StreamCombinedMetrics(t *testing.T) {
 		mockMinerGetter := mock.NewMockCachedMinerGetter(ctrl)
 		mockScheduler := mock.NewMockUpdateScheduler(ctrl)
 		mockDeviceStore := storesMocks.NewMockDeviceStore(ctrl)
+		expectSelectedDevicesOwned(mockDeviceStore)
 
 		mockDeviceStore.EXPECT().GetMinerStateCounts(gomock.Any(), gomock.Any(), gomock.Any()).
 			Return(&telemetryv1.MinerStateCounts{}, nil).AnyTimes()
@@ -1726,6 +1729,7 @@ func TestTelemetryService_StreamCombinedMetrics(t *testing.T) {
 		mockMinerGetter := mock.NewMockCachedMinerGetter(ctrl)
 		mockScheduler := mock.NewMockUpdateScheduler(ctrl)
 		mockDeviceStore := storesMocks.NewMockDeviceStore(ctrl)
+		expectSelectedDevicesOwned(mockDeviceStore)
 
 		mockDeviceStore.EXPECT().GetMinerStateCounts(gomock.Any(), gomock.Any(), gomock.Any()).
 			Return(&telemetryv1.MinerStateCounts{}, nil).AnyTimes()
@@ -3831,6 +3835,7 @@ func TestService_GetCombinedMetrics_ReturnsRawValues(t *testing.T) {
 			mockMinerGetter := mock.NewMockCachedMinerGetter(ctrl)
 			mockScheduler := mock.NewMockUpdateScheduler(ctrl)
 			mockDeviceStore := storesMocks.NewMockDeviceStore(ctrl)
+			expectSelectedDevicesOwned(mockDeviceStore)
 
 			// Store returns raw values
 			mockDataStore.EXPECT().GetCombinedMetrics(gomock.Any(), gomock.Any()).
@@ -3873,6 +3878,7 @@ func TestService_GetCombinedMetrics_GatesLiveUptimeBar(t *testing.T) {
 
 		mockDataStore := mock.NewMockTelemetryDataStore(ctrl)
 		mockDeviceStore := storesMocks.NewMockDeviceStore(ctrl)
+		expectSelectedDevicesOwned(mockDeviceStore)
 		service := NewTelemetryService(Config{}, mockDataStore, nil, nil, mockDeviceStore, mock.NewMockErrorPoller(ctrl))
 
 		mockDataStore.EXPECT().
@@ -3898,6 +3904,7 @@ func TestService_GetCombinedMetrics_GatesLiveUptimeBar(t *testing.T) {
 
 		mockDataStore := mock.NewMockTelemetryDataStore(ctrl)
 		mockDeviceStore := storesMocks.NewMockDeviceStore(ctrl)
+		expectSelectedDevicesOwned(mockDeviceStore)
 		service := NewTelemetryService(Config{}, mockDataStore, nil, nil, mockDeviceStore, mock.NewMockErrorPoller(ctrl))
 
 		deviceIDs := []models.DeviceIdentifier{"device-a"}
@@ -4009,6 +4016,7 @@ func TestSendCombinedMetricUpdate_DeviceScopedMinerStateCounts(t *testing.T) {
 
 		mockDataStore := mock.NewMockTelemetryDataStore(ctrl)
 		mockDeviceStore := storesMocks.NewMockDeviceStore(ctrl)
+		expectSelectedDevicesOwned(mockDeviceStore)
 
 		service := NewTelemetryService(Config{
 			StalenessThreshold: 1 * time.Minute,
@@ -4103,6 +4111,7 @@ func TestSendCombinedMetricUpdate_DeviceScopedMinerStateCounts(t *testing.T) {
 
 		mockDataStore := mock.NewMockTelemetryDataStore(ctrl)
 		mockDeviceStore := storesMocks.NewMockDeviceStore(ctrl)
+		expectSelectedDevicesOwned(mockDeviceStore)
 
 		service := NewTelemetryService(Config{
 			StalenessThreshold: 1 * time.Minute,
@@ -4909,6 +4918,17 @@ func combinedMetricsQueryAt(org int64, endOffset time.Duration) models.CombinedM
 		TimeRange:        models.TimeRange{StartTime: &start, EndTime: &end},
 		SlideInterval:    &slide,
 	}
+}
+
+// expectSelectedDevicesOwned makes the mock device store report each explicitly
+// selected device as a device of the caller's org.
+func expectSelectedDevicesOwned(deviceStore *storesMocks.MockDeviceStore) {
+	deviceStore.EXPECT().
+		FilterDeviceIdentifiersByOrg(gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, identifiers []string, _ int64) ([]string, error) {
+			return identifiers, nil
+		}).
+		AnyTimes()
 }
 
 func newCombinedMetricsTestService(t *testing.T) (*TelemetryService, *mock.MockTelemetryDataStore) {

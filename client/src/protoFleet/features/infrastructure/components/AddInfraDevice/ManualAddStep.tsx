@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 
+import type {
+  InfraBuildingOption,
+  InfraDeviceDraft,
+  InfraDeviceKind,
+  InfraRackOption,
+} from "@/protoFleet/api/infrastructureTypes";
 import InfraLocationFields from "@/protoFleet/features/infrastructure/components/InfraLocationFields";
 import {
   DEFAULT_DRIVER_TYPE,
@@ -7,12 +13,6 @@ import {
   driverTypeOptions,
   getDriverFormModule,
 } from "@/protoFleet/features/infrastructure/driverForms";
-import type {
-  InfraBuildingOption,
-  InfraDeviceDraft,
-  InfraDeviceKind,
-  InfraRackOption,
-} from "@/protoFleet/features/infrastructure/types";
 import Input from "@/shared/components/Input";
 import Select from "@/shared/components/Select";
 

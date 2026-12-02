@@ -1,5 +1,5 @@
 import type { ModuleHistorySample } from "./hooks/useModuleHistory";
-import { getGranularityForDuration } from "@/protoFleet/features/dashboard/utils/granularity";
+import { getGranularityForDuration } from "@/protoFleet/utils/granularity";
 import type { FleetDuration } from "@/shared/components/DurationSelector";
 import type { ChartData } from "@/shared/components/LineChart/types";
 

@@ -3,8 +3,8 @@ import { MinerMetricValue } from "./MinerMeasurement";
 import type { MinerStateSnapshot } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import { getMinerMeasurement } from "@/protoFleet/features/fleetManagement/utils/getMinerMeasurement";
 import { useTemperatureUnit } from "@/protoFleet/store";
+import { getLatestMeasurementWithData } from "@/protoFleet/utils/measurementUtils";
 import SkeletonBar from "@/shared/components/SkeletonBar";
-import { getLatestMeasurementWithData } from "@/shared/utils/measurementUtils";
 import { convertCtoF } from "@/shared/utils/telemetryFormat";
 
 type MinerTemperatureProps = {

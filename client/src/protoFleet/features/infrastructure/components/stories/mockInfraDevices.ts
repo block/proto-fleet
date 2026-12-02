@@ -1,4 +1,4 @@
-import type { InfraDeviceItem } from "../../types";
+import type { InfraDeviceItem } from "@/protoFleet/api/infrastructureTypes";
 
 const modbusConfig = (endpoint: string, port: number, unitId: number, registerAddress: number, writeMode: string) =>
   JSON.stringify({

@@ -1,7 +1,7 @@
 import { type Timestamp, timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 import type { ReportingPeriod, ReportingTarget } from "@/protoFleet/api/generated/hosted/v1/reporting_pb";
-import { buildDateInTimeZone, getTimeZoneDateTimeParts } from "@/protoFleet/features/settings/utils/scheduleDateUtils";
+import { buildDateInTimeZone, getTimeZoneDateTimeParts } from "@/protoFleet/utils/scheduleDateUtils";
 
 export const analysisTypes: Record<string, string> = {
   miner_performance: "Miner performance",

@@ -29,18 +29,8 @@ export const useMiningTargetError = () =>
   });
 
 // Action Selectors
-export const useSetMiningTargetValue = () => useMinerStore((state) => state.miningTarget.setValue);
-
-export const useSetMiningTargetDefault = () => useMinerStore((state) => state.miningTarget.setDefault);
-
-export const useSetMiningTargetPerformanceMode = () => useMinerStore((state) => state.miningTarget.setPerformanceMode);
-
-export const useSetMiningTargetBounds = () => useMinerStore((state) => state.miningTarget.setBounds);
-
 export const useSetMiningTargetPending = () => useMinerStore((state) => state.miningTarget.setPending);
 
 export const useSetMiningTargetError = () => useMinerStore((state) => state.miningTarget.setError);
 
 export const useSetMiningTargetFromResponse = () => useMinerStore((state) => state.miningTarget.setFromResponse);
-
-export const useResetMiningTarget = () => useMinerStore((state) => state.miningTarget.reset);

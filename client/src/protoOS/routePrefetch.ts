@@ -56,6 +56,8 @@ export const settingsRoutePrefetch: readonly RouteImporter[] = [
   importSettingsCooling,
 ];
 
+// Container destinations. App.tsx adds this tier to the global tier at
+// idle when the device is a container.
 export const containerRoutePrefetch: readonly RouteImporter[] = [
   importContainerHome,
   importContainerModules,
@@ -65,8 +67,9 @@ export const containerRoutePrefetch: readonly RouteImporter[] = [
 
 // Section tier for protoFleet — embeds this router under /miners/:id/*.
 // SingleMinerWrapper triggers this on mount so KPI tabs, Logs,
-// Systems, and per-miner Settings are warm. Composes global +
-// settings tiers so new entries flow through automatically.
+// Systems, and per-miner Settings are warm. Composes the global,
+// container, and settings tiers plus the hashboard detail screen, so
+// new tier entries flow through automatically.
 export const singleMinerRoutePrefetch: readonly RouteImporter[] = [
   ...globalRoutePrefetch,
   ...containerRoutePrefetch,

@@ -12,7 +12,7 @@ vi.mock("@/protoFleet/store", () => ({
   usePermissions: () => permissionsMock.current,
 }));
 
-vi.mock("@/protoFleet/components/PageHeader/SitePicker", () => ({
+vi.mock("@/protoFleet/routing/useActiveSite", () => ({
   useActiveSite: () => ({ activeSite: activeSiteMock.current, setActiveSite: vi.fn() }),
 }));
 

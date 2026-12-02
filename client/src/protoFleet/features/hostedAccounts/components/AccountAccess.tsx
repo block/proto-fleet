@@ -10,16 +10,16 @@ import AccountDetails from "./AccountDetails";
 import { AccountState } from "./AccountState";
 import { ActionModal } from "./ActionModal";
 import { CapabilityFields } from "./CapabilityFields";
-import { PageControls } from "./PageControls";
 import { SecretModal } from "./SecretModal";
 import type { AccountKey, AncestorGrant } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
-import SettingsPageHeader from "@/protoFleet/features/settings/components/SettingsPageHeader";
+import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import Button, { sizes } from "@/shared/components/Button";
 import Checkbox from "@/shared/components/Checkbox";
 import Input from "@/shared/components/Input";
 import List from "@/shared/components/List";
+import { PageControls } from "@/shared/components/PageControls";
 import Select from "@/shared/components/Select";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 
 const AccountAccess = ({ title = "Access" }: { title?: string }) => {

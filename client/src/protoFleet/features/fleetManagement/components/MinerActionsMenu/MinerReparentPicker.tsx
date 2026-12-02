@@ -3,6 +3,7 @@ import { create } from "@bufbuild/protobuf";
 
 import { useBuildings } from "@/protoFleet/api/buildings";
 import { fleetManagementClient } from "@/protoFleet/api/clients";
+import { applyFleetVisiblePairingStatuses } from "@/protoFleet/api/fleetVisiblePairingFilter";
 import { PerDeviceBuildingConflictReason } from "@/protoFleet/api/generated/buildings/v1/buildings_pb";
 import { type DeviceSet } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
 import {
@@ -14,18 +15,13 @@ import { useSites } from "@/protoFleet/api/sites";
 import { useDeviceSets } from "@/protoFleet/api/useDeviceSets";
 import ParentPickerModal from "@/protoFleet/components/ParentPickerModal";
 import { useFleetCreateFlow } from "@/protoFleet/features/fleetManagement/components/FleetCreateFlow/context";
-import { applyFleetVisiblePairingStatuses } from "@/protoFleet/features/fleetManagement/utils/fleetVisiblePairingFilter";
-import {
-  getMinerBuildingLabel,
-  getMinerRackLabel,
-  getMinerSiteLabel,
-} from "@/protoFleet/features/fleetManagement/utils/minerPlacement";
 import {
   MAX_MINERS,
   MAX_SNAPSHOT_PAGES,
   resolveAllModeIds,
   SNAPSHOT_PAGE_SIZE,
 } from "@/protoFleet/features/fleetManagement/utils/resolveAllModeMiners";
+import { getMinerBuildingLabel, getMinerRackLabel, getMinerSiteLabel } from "@/protoFleet/utils/minerPlacement";
 import { variants } from "@/shared/components/Button";
 import Dialog from "@/shared/components/Dialog";
 import { pushToast, removeToast, STATUSES, updateToast } from "@/shared/features/toaster";

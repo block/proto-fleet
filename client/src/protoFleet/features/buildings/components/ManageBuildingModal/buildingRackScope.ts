@@ -1,4 +1,4 @@
-import { type SiteFilterFields } from "@/protoFleet/components/PageHeader/SitePicker";
+import { type SiteFilterFields } from "@/protoFleet/routing/siteFilter";
 
 /** Rack list-filter scope for the building-side rack pickers (Manage racks /
  *  Search racks). Derived from the building's *own* site rather than the header

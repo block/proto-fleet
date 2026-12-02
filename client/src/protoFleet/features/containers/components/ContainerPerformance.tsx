@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 import { AggregationType, MeasurementType } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import { useTelemetryMetrics } from "@/protoFleet/api/useTelemetryMetrics";
+import { DeviceSetPerformanceSection } from "@/protoFleet/components/DeviceSetPerformanceSection";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
-import { DeviceSetPerformanceSection } from "@/protoFleet/features/groupManagement/components/DeviceSetPerformanceSection";
 import { useDuration, useSetDuration } from "@/protoFleet/store";
 import DurationSelector, { fleetDurations } from "@/shared/components/DurationSelector";
 

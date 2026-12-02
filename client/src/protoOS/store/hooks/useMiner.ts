@@ -1,16 +1,9 @@
 import { useMemo } from "react";
-import {
-  asAsicId,
-  asEntityKey,
-  type ComponentId,
-  ROOT_MODULE_KEY,
-  type Topology,
-  type ViewSelection,
-} from "../contract";
+import { asAsicId, asEntityKey, ROOT_MODULE_KEY, type Topology, type ViewSelection } from "../contract";
 import type { HardwareSlice } from "../slices/hardwareSlice";
-import type { AsicData, FanData, HashboardData, MinerData, PsuData } from "../types";
+import type { AsicData, FanData, HashboardData, MinerData } from "../types";
 import useMinerStore from "../useMinerStore";
-import { getFanId, getHashboardId, getPsuId } from "../utils/entityIds";
+import { getFanId, getHashboardId } from "../utils/entityIds";
 import { buildKpiChartData, type KpiChartResult, type KpiMetricName } from "./kpiChartData";
 import type { AsicData as AsicTableData } from "@/shared/components/AsicTablePreview";
 
@@ -84,47 +77,6 @@ export const useMinerHashboard = (serial: string | null): HashboardData | null =
 };
 
 /**
- * Get all combined hashboards for the miner
- */
-export const useMinerHashboards = (): HashboardData[] => {
-  const hardwareHashboards = useMinerStore((state) => state.hardware.hashboards);
-  const telemetryHashboards = useMinerStore((state) => state.telemetry.hashboards);
-
-  return useMemo(() => {
-    const hashboards = Array.from(hardwareHashboards.values())
-      .map((board) => useMinerStore.getState().hardware.getHashboard(board.identity.value))
-      .filter((board) => board !== undefined);
-
-    return hashboards.map((hardware) => {
-      const telemetry = telemetryHashboards.get(getHashboardId(hardware.serial));
-
-      return {
-        ...hardware,
-        ...telemetry,
-      };
-    });
-  }, [hardwareHashboards, telemetryHashboards]);
-};
-
-/**
- * Get combined ASIC data combining hardware info + telemetry
- */
-export const useMinerAsic = (asicId: string): AsicData | null => {
-  const hardwareState = useMinerStore((state) => state.hardware);
-  const telemetry = useMinerStore((state) => state.telemetry.asics.get(asAsicId(asicId)));
-
-  return useMemo(() => {
-    const hardware = hardwareState.getAsic(asicId);
-    if (!hardware) return null;
-
-    return {
-      ...hardware,
-      ...telemetry,
-    };
-  }, [asicId, hardwareState, telemetry]);
-};
-
-/**
  * Get all combined ASICs for a specific hashboard
  */
 export const useMinerHashboardAsics = (hashboardSerial: string): AsicData[] => {
@@ -152,58 +104,6 @@ export const useMinerHashboardAsics = (hashboardSerial: string): AsicData[] => {
 };
 
 /**
- * Get combined PSU data combining hardware info + telemetry
- */
-export const useMinerPsu = (slot: number): PsuData | null => useMinerPsuById(getPsuId(slot));
-
-export const useMinerPsuById = (id: ComponentId): PsuData | null => {
-  const hardware = useMinerStore((state) => state.hardware.psus.get(id));
-  const telemetry = useMinerStore((state) => state.telemetry.psus.get(id));
-  return useMemo(
-    () =>
-      hardware
-        ? {
-            id: hardware.slot ?? 1,
-            slot: hardware.slot,
-            serial: hardware.serialNumber,
-            manufacturer: hardware.manufacturer,
-            model: hardware.model,
-            hwRevision: hardware.hardwareRevision,
-            firmware: hardware.firmware
-              ? {
-                  appVersion: hardware.firmware.application?.version,
-                  bootloaderVersion: hardware.firmware.bootloader?.version,
-                }
-              : undefined,
-            ...telemetry,
-          }
-        : null,
-    [hardware, telemetry],
-  );
-};
-
-/**
- * Get all combined PSUs for the miner
- */
-export const useMinerPsus = (): PsuData[] => {
-  const hardware = useMinerStore((state) => state.hardware);
-  const telemetryPsus = useMinerStore((state) => state.telemetry.psus);
-
-  return useMemo(() => {
-    const psus = hardware.getAllPsus();
-
-    return psus.map((hardware) => {
-      const telemetry = telemetryPsus.get(getPsuId(hardware.id));
-
-      return {
-        ...hardware,
-        ...telemetry,
-      };
-    });
-  }, [hardware, telemetryPsus]);
-};
-
-/**
  * Get combined Fan data combining hardware info + telemetry
  */
 export const useMinerFan = (id: number): FanData | null => {
@@ -221,27 +121,6 @@ export const useMinerFan = (id: number): FanData | null => {
   }, [hardwareState, id, telemetry]);
 };
 
-/**
- * Get all combined Fans for the miner
- */
-export const useMinerFans = (): FanData[] => {
-  const hardware = useMinerStore((state) => state.hardware);
-  const telemetryFans = useMinerStore((state) => state.telemetry.fans);
-
-  return useMemo(() => {
-    const fans = hardware.getAllFans();
-
-    return fans.map((hardware) => {
-      const telemetry = telemetryFans.get(getFanId(hardware.slot));
-
-      return {
-        ...hardware,
-        ...telemetry,
-      };
-    });
-  }, [hardware, telemetryFans]);
-};
-
 // =============================================================================
 // Chart Data Hooks
 // =============================================================================
@@ -251,7 +130,6 @@ export const useMinerFans = (): FanData[] => {
  * Transforms telemetry store data into chart-ready format
  */
 export const useChartDataForMetric = (metricName: KpiMetricName): KpiChartResult => {
-  // Select primitive values and lastUpdated to trigger re-render when data clears
   const rollups = useMinerStore((state) => state.telemetry.rollupsByEntity);
   const hashboardsTelemetry = useMinerStore((state) => state.telemetry.hashboards);
   const hardware = useMinerStore((state) => state.hardware);

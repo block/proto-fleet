@@ -68,7 +68,7 @@ vi.mock("@/protoFleet/api/sites", () => {
 // Mock useActiveSite so each test can pin the SitePicker selection without
 // driving the Zustand store. The hook returns { activeSite, setActiveSite }.
 const activeSiteMock = vi.hoisted(() => ({ current: { kind: "all" } as ActiveSite }));
-vi.mock("@/protoFleet/components/PageHeader/SitePicker", () => ({
+vi.mock("@/protoFleet/routing/useActiveSite", () => ({
   useActiveSite: () => ({
     activeSite: activeSiteMock.current,
     setActiveSite: vi.fn(),
