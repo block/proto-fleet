@@ -38,6 +38,7 @@ import {
 } from "@/protoFleet/api/generated/minercommand/v1/command_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
+import { isAbortError } from "@/shared/utils/abort";
 
 interface BlinkLEDProps {
   blinkLEDRequest: BlinkLEDRequest;
@@ -197,10 +198,7 @@ const useMinerCommand = () => {
           onStreamData(updateResponse);
         }
       } catch (error) {
-        if (
-          (error instanceof DOMException && error.name === "AbortError") ||
-          (streamAbortController && streamAbortController.signal.aborted)
-        ) {
+        if (isAbortError(error, streamAbortController?.signal)) {
           // The stream was aborted, do nothing
           return;
         } else if (error instanceof ConnectError) {

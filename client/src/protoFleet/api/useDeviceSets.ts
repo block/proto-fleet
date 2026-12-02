@@ -1015,8 +1015,7 @@ const useDeviceSets = () => {
         }
         onSuccess?.(response.racks);
       } catch (err) {
-        if (signal?.aborted) return;
-        reportRpcError(err, { onError: () => onError?.(getDeviceSetErrorMessage(err, "rack"), []) });
+        reportRpcError(err, { signal, onError: () => onError?.(getDeviceSetErrorMessage(err, "rack"), []) });
       } finally {
         onFinally?.();
       }

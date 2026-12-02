@@ -4,6 +4,7 @@ import { pairingClient } from "@/protoFleet/api/clients";
 import { Device, DiscoverRequest, PairRequest } from "@/protoFleet/api/generated/pairing/v1/pairing_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
+import { isAbortError } from "@/shared/utils/abort";
 
 interface DiscoverMinersProps {
   discoverRequest: DiscoverRequest;
@@ -43,10 +44,7 @@ const useMinerPairing = () => {
           }
         }
       } catch (error) {
-        if (
-          (error instanceof DOMException && error.name === "AbortError") ||
-          (discoverAbortController && discoverAbortController.signal.aborted)
-        ) {
+        if (isAbortError(error, discoverAbortController?.signal)) {
           // The discovery was aborted, do nothing
           return;
         } else if (error instanceof ConnectError) {

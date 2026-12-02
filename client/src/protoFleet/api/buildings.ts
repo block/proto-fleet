@@ -219,8 +219,7 @@ const useBuildings = () => {
         if (signal?.aborted) return;
         onSuccess?.(response.buildings);
       } catch (err) {
-        if (signal?.aborted) return;
-        reportRpcError(err, { onError });
+        reportRpcError(err, { signal, onError });
       } finally {
         onFinally?.();
       }
@@ -256,8 +255,7 @@ const useBuildings = () => {
         if (signal?.aborted) return;
         onSuccess?.(response.buildings);
       } catch (err) {
-        if (signal?.aborted) return;
-        reportRpcError(err, { onError });
+        reportRpcError(err, { signal, onError });
       } finally {
         onFinally?.();
       }
@@ -288,8 +286,7 @@ const useBuildings = () => {
         if (signal?.aborted) return;
         onSuccess?.(response.buildings);
       } catch (err) {
-        if (signal?.aborted) return;
-        reportRpcError(err, { onError });
+        reportRpcError(err, { signal, onError });
       } finally {
         onFinally?.();
       }
@@ -309,12 +306,13 @@ const useBuildings = () => {
         if (signal?.aborted) return;
         onSuccess?.(response.building);
       } catch (err) {
-        if (signal?.aborted) return;
         if (err instanceof ConnectError && err.code === Code.NotFound) {
-          onSuccess?.(undefined);
+          // "Not found" is a result of this function, not a failure. An
+          // aborted request reports no result.
+          if (!signal?.aborted) onSuccess?.(undefined);
           return;
         }
-        reportRpcError(err, { onError });
+        reportRpcError(err, { signal, onError });
       } finally {
         onFinally?.();
       }
@@ -344,8 +342,7 @@ const useBuildings = () => {
         } while (pageToken !== "");
         onSuccess?.(rows);
       } catch (err) {
-        if (signal?.aborted) return;
-        reportRpcError(err, { onError });
+        reportRpcError(err, { signal, onError });
       } finally {
         onFinally?.();
       }
@@ -412,8 +409,7 @@ const useBuildings = () => {
           reassignedDeviceCount: response.reassignedDeviceCount,
         });
       } catch (err) {
-        if (signal?.aborted) return;
-        reportRpcError(err, { onError: (message) => onError?.(message, []) });
+        reportRpcError(err, { signal, onError: (message) => onError?.(message, []) });
       } finally {
         onFinally?.();
       }
@@ -453,8 +449,7 @@ const useBuildings = () => {
         }
         onSuccess?.(response.buildings);
       } catch (err) {
-        if (signal?.aborted) return;
-        reportRpcError(err, { onError: (message) => onError?.(message, []) });
+        reportRpcError(err, { signal, onError: (message) => onError?.(message, []) });
       } finally {
         onFinally?.();
       }
@@ -486,8 +481,7 @@ const useBuildings = () => {
         if (signal?.aborted) return;
         if (response.building) onSuccess?.(response.building);
       } catch (err) {
-        if (signal?.aborted) return;
-        reportRpcError(err, { onError });
+        reportRpcError(err, { signal, onError });
       } finally {
         onFinally?.();
       }
@@ -502,8 +496,7 @@ const useBuildings = () => {
         if (signal?.aborted) return;
         onSuccess?.(response.unassignedRackCount);
       } catch (err) {
-        if (signal?.aborted) return;
-        reportRpcError(err, { onError });
+        reportRpcError(err, { signal, onError });
       } finally {
         onFinally?.();
       }
@@ -528,8 +521,7 @@ const useBuildings = () => {
         if (signal?.aborted) return;
         onSuccess?.(response.siteReassignedDeviceCount);
       } catch (err) {
-        if (signal?.aborted) return;
-        reportRpcError(err, { onError });
+        reportRpcError(err, { signal, onError });
       } finally {
         onFinally?.();
       }
@@ -574,8 +566,7 @@ const useBuildings = () => {
         }
         onSuccess?.(response.reassignedCount, response.siteReassignedDeviceCount);
       } catch (err) {
-        if (signal?.aborted) return;
-        reportRpcError(err, { onError: (message) => onError?.(message, []) });
+        reportRpcError(err, { signal, onError: (message) => onError?.(message, []) });
       } finally {
         onFinally?.();
       }

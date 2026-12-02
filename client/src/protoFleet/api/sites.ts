@@ -233,8 +233,8 @@ const useSites = () => {
           onError?.("Site not found", Code.NotFound);
         }
       } catch (err) {
-        if (signal?.aborted) return;
         reportRpcError(err, {
+          signal,
           onError: (message) => onError?.(message, err instanceof ConnectError ? err.code : undefined),
         });
       } finally {
@@ -266,8 +266,8 @@ const useSites = () => {
         if (signal?.aborted) return;
         onSuccess?.(response.sites);
       } catch (err) {
-        if (signal?.aborted) return;
         reportRpcError(err, {
+          signal,
           onError: (message) => onError?.(message, err instanceof ConnectError ? err.code : undefined),
         });
       } finally {
@@ -330,8 +330,7 @@ const useSites = () => {
           reassignedDeviceCount: response.reassignedDeviceCount,
         });
       } catch (err) {
-        if (signal?.aborted) return;
-        reportRpcError(err, { onError: (message) => onError?.(message, []) });
+        reportRpcError(err, { signal, onError: (message) => onError?.(message, []) });
       } finally {
         onFinally?.();
       }
@@ -365,8 +364,7 @@ const useSites = () => {
         }
         onSuccess?.(response.site, response.networkConfigWarnings);
       } catch (err) {
-        if (signal?.aborted) return;
-        reportRpcError(err, { onError });
+        reportRpcError(err, { signal, onError });
       } finally {
         onFinally?.();
       }
@@ -386,8 +384,7 @@ const useSites = () => {
           deletedInfrastructureDeviceCount: response.deletedInfrastructureDeviceCount,
         });
       } catch (err) {
-        if (signal?.aborted) return;
-        reportRpcError(err, { onError });
+        reportRpcError(err, { signal, onError });
       } finally {
         onFinally?.();
       }
@@ -421,8 +418,7 @@ const useSites = () => {
         }
         onSuccess?.(response.reassignedCount);
       } catch (err) {
-        if (signal?.aborted) return;
-        reportRpcError(err, { onError: (message) => onError?.(message, []) });
+        reportRpcError(err, { signal, onError: (message) => onError?.(message, []) });
       } finally {
         onFinally?.();
       }
@@ -443,8 +439,7 @@ const useSites = () => {
         if (signal?.aborted) return;
         onSuccess?.(response.reassignedRackCount, response.reassignedDeviceCount);
       } catch (err) {
-        if (signal?.aborted) return;
-        reportRpcError(err, { onError });
+        reportRpcError(err, { signal, onError });
       } finally {
         onFinally?.();
       }
@@ -465,8 +460,7 @@ const useSites = () => {
         if (signal?.aborted) return;
         onSuccess?.(response.reassignedDeviceCount, response.clearedBuildingCount);
       } catch (err) {
-        if (signal?.aborted) return;
-        reportRpcError(err, { onError });
+        reportRpcError(err, { signal, onError });
       } finally {
         onFinally?.();
       }
