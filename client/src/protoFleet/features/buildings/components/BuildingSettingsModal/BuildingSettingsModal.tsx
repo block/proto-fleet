@@ -28,6 +28,7 @@ import Modal from "@/shared/components/Modal";
 import SegmentedControl from "@/shared/components/SegmentedControl";
 import Select from "@/shared/components/Select";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { countLabel } from "@/shared/utils/countLabel";
 
 // Create vs. edit drives the CTA shape: create gets Cancel + Save, edit gets
 // Delete + Save (mirroring RackSettingsModal's Continue-vs-Save split and
@@ -623,7 +624,7 @@ const BuildingSettingsModal = (props: BuildingSettingsModalProps) => {
                 wants different names changes the properties above. */}
             <section className="flex flex-col gap-2" data-testid="building-settings-bulk-preview">
               <span className="text-emphasis-300 text-text-primary">
-                {bulkNames.length} {bulkNames.length === 1 ? "building" : "buildings"} to create
+                {countLabel(bulkNames.length, "building")} to create
               </span>
               {bulkNames.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-border-5 p-4 text-center text-300 text-text-primary-50">

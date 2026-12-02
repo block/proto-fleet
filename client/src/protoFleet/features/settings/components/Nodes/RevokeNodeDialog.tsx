@@ -4,6 +4,7 @@ import type { FleetNodeItem } from "@/protoFleet/api/useFleetNodes";
 import { Alert } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
 import Dialog, { DialogIcon } from "@/shared/components/Dialog";
+import { pluralize } from "@/shared/utils/countLabel";
 
 interface RevokeNodeDialogProps {
   open?: boolean;
@@ -104,7 +105,7 @@ const RevokeNodeDialog = ({
             {groupedHardware.map(([key, { label, count }]) => {
               return (
                 <li key={key}>
-                  {count} paired {label} {count === 1 ? "miner" : "miners"} will lose connection.
+                  {count} paired {label} {pluralize(count, "miner")} will lose connection.
                 </li>
               );
             })}

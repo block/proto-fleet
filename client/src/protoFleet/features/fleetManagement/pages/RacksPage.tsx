@@ -87,6 +87,7 @@ import SegmentedControl from "@/shared/components/SegmentedControl";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 import { useMountedCallback } from "@/shared/hooks/useMountedCallback";
 import { useNavigate } from "@/shared/hooks/useNavigate";
+import { countLabel, pluralize } from "@/shared/utils/countLabel";
 import type { NumericRangeValue } from "@/shared/utils/filterValidation";
 
 const RACK_COLUMNS_FLEET: DeviceSetColumn[] = [
@@ -119,7 +120,7 @@ const RACK_COLUMNS_STANDALONE: DeviceSetColumn[] = [
 // confirm. Falls back to a generic message when no building resolved or
 // the set is partial (unresolved) — naming a partial set would mislead.
 const siteClearSubtitle = (labels: string[], rackCount: number, unresolved: boolean): string => {
-  const rackNoun = rackCount === 1 ? "rack" : "racks";
+  const rackNoun = pluralize(rackCount, "rack");
   const isAre = rackCount === 1 ? "is" : "are";
   if (labels.length === 0 || unresolved) {
     return `${rackCount} of the selected ${rackNoun} ${isAre} in a building that may belong to a different site. Continuing will remove ${rackCount === 1 ? "it" : "them"} from ${rackCount === 1 ? "that building" : "their buildings"} before moving to the selected site.`;
@@ -1636,7 +1637,7 @@ const RacksPage = () => {
                   resolve();
                   return;
                 }
-                const subjectLabel = `${rackIds.length} ${rackIds.length === 1 ? "rack" : "racks"}`;
+                const subjectLabel = countLabel(rackIds.length, "rack");
                 const dispatch = buildingMode
                   ? dispatchRackBuildingAssign(rackIds, parentId, subjectLabel)
                   : dispatchRackSiteAssign(rackIds, parentId, subjectLabel);
@@ -1662,7 +1663,7 @@ const RacksPage = () => {
             sourceLabel={reparentTarget.rack.label || "rack"}
             description={
               reparentTarget.rack.deviceCount > 0
-                ? `${reparentTarget.rack.deviceCount} ${reparentTarget.rack.deviceCount === 1 ? "miner" : "miners"} will move with this rack.`
+                ? `${countLabel(reparentTarget.rack.deviceCount, "miner")} will move with this rack.`
                 : undefined
             }
             currentParentId={

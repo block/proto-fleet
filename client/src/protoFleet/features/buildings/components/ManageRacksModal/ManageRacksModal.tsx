@@ -18,6 +18,7 @@ import ProgressCircular from "@/shared/components/ProgressCircular";
 import Switch from "@/shared/components/Switch";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { countLabel } from "@/shared/utils/countLabel";
 
 type RackPickerColumn = "name" | "building" | "status";
 
@@ -819,7 +820,7 @@ const ManageRacksModal = ({
             </div>
             <div className="shrink-0">
               <ModalSelectAllFooter
-                label={`${selectedItems.length} ${selectedItems.length === 1 ? "rack" : "racks"} selected`}
+                label={`${countLabel(selectedItems.length, "rack")} selected`}
                 // Hide "Select all" while ineligible (reassignment) racks are in
                 // the fetch — a bulk select-all can't sweep them into a reparent.
                 // Also hide it under a placement-facet conflict, where the

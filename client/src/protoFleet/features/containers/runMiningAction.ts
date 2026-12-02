@@ -2,6 +2,7 @@ import { awaitEquipmentCommand } from "./awaitEquipmentCommand";
 import { containersClient } from "@/protoFleet/api/clients";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { pushToast, STATUSES, updateToast } from "@/shared/features/toaster";
+import { pluralize } from "@/shared/utils/countLabel";
 
 export async function runMiningAction(
   ids: bigint[],
@@ -10,7 +11,7 @@ export async function runMiningAction(
   onRefresh: () => void,
   onActionComplete?: () => void,
 ) {
-  const noun = ids.length === 1 ? kind : `${kind}s`;
+  const noun = pluralize(ids.length, kind);
   const toastId = pushToast({
     message: `${mining ? "Starting" : "Stopping"} mining on ${ids.length} ${noun}`,
     status: STATUSES.loading,

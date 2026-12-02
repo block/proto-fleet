@@ -13,6 +13,7 @@ import {
   UptimeStatusCountSchema,
 } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
+import { pluralize } from "@/shared/utils/countLabel";
 
 export const reportingCoverage = (count: bigint, summary: MiningSummary) => {
   const { minerCount, moduleCount, hashboardCount } = summary;
@@ -24,7 +25,7 @@ export const reportingCoverage = (count: bigint, summary: MiningSummary) => {
   } else if (hashboardCount > 0n && minerCount === 0n && moduleCount === 0n) {
     label = "hashboard";
   }
-  return `${count.toLocaleString()} of ${summary.assetCount.toLocaleString()} ${label}${summary.assetCount === 1n ? "" : "s"} reporting`;
+  return `${count.toLocaleString()} of ${summary.assetCount.toLocaleString()} ${pluralize(summary.assetCount, label)} reporting`;
 };
 
 // Temperature and uptime chart status distributions, so only the averaged metrics become series.

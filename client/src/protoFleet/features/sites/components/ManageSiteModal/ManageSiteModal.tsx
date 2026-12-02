@@ -23,6 +23,7 @@ import Header from "@/shared/components/Header";
 import PlaceholderBlock from "@/shared/components/PlaceholderBlock";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { useEscapeDismiss } from "@/shared/hooks/useEscapeDismiss";
+import { countLabel } from "@/shared/utils/countLabel";
 
 // One building shown in the modal's list. Seeded from the server fetch and
 // re-synced after each membership write (the picker's Save and the row-level
@@ -111,10 +112,7 @@ const BuildingRow = ({
     >
       <div className="min-w-0 flex-1">
         <div className="truncate text-300 text-text-primary">{label || "(unnamed building)"}</div>
-        <div className="truncate text-300 text-text-primary-50">
-          {rackCount.toString()} {rackLabel}
-          {rackCount === 1n ? "" : "s"}
-        </div>
+        <div className="truncate text-300 text-text-primary-50">{countLabel(rackCount, rackLabel)}</div>
       </div>
 
       <div className="relative shrink-0" ref={menuRef}>
@@ -371,10 +369,7 @@ const ManageSiteModal = ({
         primaryPane={
           <div className="flex flex-col gap-6 pr-6 pb-6 laptop:pr-10 laptop:pb-10">
             <section className="flex flex-col gap-3" data-testid="manage-site-modal-buildings-section">
-              <Header
-                title={`${buildingCount} ${buildingCount === 1 ? "building" : "buildings"}`}
-                titleSize="text-heading-100"
-              />
+              <Header title={countLabel(buildingCount, "building")} titleSize="text-heading-100" />
               {sortedEntries === undefined ? (
                 <div className="text-300 text-text-primary-50">
                   {containerLoadError ? "Buildings unavailable" : "Loading…"}
@@ -409,12 +404,12 @@ const ManageSiteModal = ({
               )}
               {unassignedRackCount ? (
                 <p className="text-200 text-text-primary-50" data-testid="manage-site-unassigned-racks">
-                  {unassignedRackCount} {unassignedRackCount === 1 ? "rack" : "racks"} unassigned to a building
+                  {countLabel(unassignedRackCount, "rack")} unassigned to a building
                 </p>
               ) : null}
               {unassignedMinerCount ? (
                 <p className="text-200 text-text-primary-50" data-testid="manage-site-unassigned-miners">
-                  {unassignedMinerCount} {unassignedMinerCount === 1 ? "miner" : "miners"} unassigned to a building
+                  {countLabel(unassignedMinerCount, "miner")} unassigned to a building
                 </p>
               ) : null}
             </section>
@@ -441,7 +436,7 @@ const ManageSiteModal = ({
                   previewTitle}
               </span>
               <span className="shrink-0 truncate text-300 text-text-primary-50">
-                {[previewCapacity, `${buildingCount} ${buildingCount === 1 ? "building" : "buildings"}`]
+                {[previewCapacity, countLabel(buildingCount, "building")]
                   .filter((s) => s && s !== INACTIVE_PLACEHOLDER)
                   .join(", ")}
               </span>

@@ -1,5 +1,6 @@
 import type { MeasurementCoverage } from "@/protoFleet/api/generated/common/v1/equipment_coverage_pb";
 import { EntityKind, type InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export type TankMetric = "hashrate" | "power" | "temperature" | "efficiency";
 
@@ -32,16 +33,13 @@ export function tankMetricCoverage(item: InventoryItem, metric: TankMetric): str
   const count = counts[metric];
   if (count === undefined) return undefined;
   const reporting = BigInt(count);
-  return reporting < item.assetCount
-    ? `${reporting}/${item.assetCount} ${item.assetCount === 1n ? "module" : "modules"} reporting`
-    : undefined;
+  return reporting < item.assetCount ? `${reporting}/${countLabel(item.assetCount, "module")} reporting` : undefined;
 }
 
 export function measurementCoverage(coverage: MeasurementCoverage | undefined, unit: string): string | undefined {
   if (!coverage) return undefined;
-  if (!coverage.topologyComplete)
-    return `${coverage.reporting} ${unit}${coverage.reporting === 1 ? "" : "s"} reporting · topology incomplete`;
+  if (!coverage.topologyComplete) return `${countLabel(coverage.reporting, unit)} reporting · topology incomplete`;
   return coverage.reporting < coverage.expected
-    ? `${coverage.reporting}/${coverage.expected} ${unit}${coverage.expected === 1 ? "" : "s"} reporting`
+    ? `${coverage.reporting}/${countLabel(coverage.expected, unit)} reporting`
     : undefined;
 }

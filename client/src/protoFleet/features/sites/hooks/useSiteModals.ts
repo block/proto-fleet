@@ -15,6 +15,7 @@ import { scopeCurrentOrDashboardPath, useRouteSiteScope } from "@/protoFleet/rou
 import type { ActiveSite } from "@/protoFleet/store/types/activeSite";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { countLabel } from "@/shared/utils/countLabel";
 
 // Modal-stack state. deleteConfirm lives in a parallel field (not this union)
 // so the cascade dialog renders as a sibling that overlays the stacked
@@ -441,7 +442,7 @@ const useSiteModals = ({ refetchSites, refetchBuildings }: UseSiteModalsOptions)
           buildings,
           onSuccess: (buildings) => {
             pushToast({
-              message: `${buildings.length} ${buildings.length === 1 ? "building" : "buildings"} created`,
+              message: `${countLabel(buildings.length, "building")} created`,
               status: STATUSES.success,
             });
             // Site catalog only — the modal injects the new rows locally so
@@ -546,7 +547,7 @@ const useSiteModals = ({ refetchSites, refetchBuildings }: UseSiteModalsOptions)
       }
       const count = delta.added.length + delta.removed.length;
       pushToast({
-        message: `${count} ${count === 1 ? "building" : "buildings"} updated`,
+        message: `${countLabel(count, "building")} updated`,
         status: STATUSES.success,
       });
       refetchSites();

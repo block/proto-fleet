@@ -2,6 +2,7 @@ import type {
   DashboardAudience,
   SegmentedBarChartData,
 } from "@/protoFleet/features/dashboard/components/SegmentedMetricPanel/types";
+import { pluralize } from "@/shared/utils/countLabel";
 
 /**
  * Generate temperature-specific headline based on processed data
@@ -28,7 +29,7 @@ export const generateTemperatureHeadline = (
 
   if (outsideSafeRange > 0) {
     // There are miners outside safe range
-    const minerText = outsideSafeRange === 1 ? assetLabel : `${assetLabel}s`;
+    const minerText = pluralize(outsideSafeRange, assetLabel);
     return `${outsideSafeRange} ${minerText} outside of safe range`;
   }
 

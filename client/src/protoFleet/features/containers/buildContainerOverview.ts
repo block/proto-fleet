@@ -4,6 +4,7 @@ import type { ContainerOverviewData } from "./hooks/useContainerOverview";
 import { tankMetricCoverage } from "./tankMetricCoverage";
 import { EntityKind, type EntityRef } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { pluralize } from "@/shared/utils/countLabel";
 import {
   formatEfficiencyOrDash,
   formatHashrateOrDash,
@@ -70,7 +71,7 @@ export function buildContainerOverview(data: ContainerOverviewData, unit: "C" | 
       const complete =
         children.length === Number(tank.assetCount) && children.every((module) => !!states[module.state]);
       const hashingCount = children.filter((module) => module.state === "active").length;
-      const moduleUnit = tank.assetCount === 1n ? "module" : "modules";
+      const moduleUnit = pluralize(tank.assetCount, "module");
       const hashingLabel = hashingCount === children.length ? `${hashingCount}` : `${hashingCount}/${children.length}`;
       let moduleSummary = `${tank.assetCount} ${moduleUnit}`;
       if (stale || !complete) {

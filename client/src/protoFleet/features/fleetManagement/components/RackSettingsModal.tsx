@@ -32,6 +32,7 @@ import Modal from "@/shared/components/Modal";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import SegmentedControl from "@/shared/components/SegmentedControl";
 import Select, { type SelectOption } from "@/shared/components/Select";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export type { RackFormData };
 
@@ -460,7 +461,7 @@ const RackSettingsModal = ({
   const rackTypeOptions: SelectOption[] = useMemo(() => {
     const opts: SelectOption[] = rackTypes.map((rt) => ({
       value: `${rt.columns}x${rt.rows}`,
-      label: `${rt.columns}x${rt.rows} (${rt.rackCount} ${rt.rackCount === 1 ? "rack" : "racks"})`,
+      label: `${rt.columns}x${rt.rows} (${countLabel(rt.rackCount, "rack")})`,
     }));
     opts.push({ value: "new", label: "New Layout" });
     return opts;
@@ -969,7 +970,7 @@ const RackSettingsModal = ({
             // different labels changes the properties above.
             <section className="flex flex-col gap-2" data-testid="rack-bulk-preview">
               <span className="text-emphasis-300 text-text-primary">
-                {bulkLabels.length} {bulkLabels.length === 1 ? "rack" : "racks"} to create
+                {countLabel(bulkLabels.length, "rack")} to create
               </span>
               {bulkLabels.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-border-5 p-4 text-center text-300 text-text-primary-50">

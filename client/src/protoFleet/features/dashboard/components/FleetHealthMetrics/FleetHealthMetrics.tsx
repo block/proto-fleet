@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import Stats from "@/shared/components/Stats";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { pluralize } from "@/shared/utils/countLabel";
 
 // undefined = still loading (skeleton), null = loaded but no data (em-dash),
 // number = render the value. Mirrors the convention used by FleetHealth.
@@ -32,7 +33,7 @@ const FleetHealthMetrics = ({
   grid = "grid-cols-5 phone:grid-cols-2 phone:gap-y-6",
   assetLabel = "miner",
 }: FleetHealthMetricsProps) => {
-  const minersLabel = (count: number) => (count === 1 ? assetLabel : `${assetLabel}s`);
+  const minersLabel = (count: number) => pluralize(count, assetLabel);
   const counts = [fleetSize, healthyMiners, needsAttentionMiners, offlineMiners, sleepingMiners];
   const isLoading = counts.some((c) => c === undefined);
 

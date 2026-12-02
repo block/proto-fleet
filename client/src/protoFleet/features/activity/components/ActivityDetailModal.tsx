@@ -26,6 +26,7 @@ import ProgressCircular from "@/shared/components/ProgressCircular";
 import { StatusLabel } from "@/shared/components/StatusCircle";
 import SummaryRow from "@/shared/components/SummaryRow";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { countLabel } from "@/shared/utils/countLabel";
 import { formatActivityTimestamp } from "@/shared/utils/formatTimestamp";
 
 interface ActivityDetailModalProps {
@@ -39,7 +40,7 @@ const formatBatchResult = (data: GetCommandBatchDeviceResultsResponse): string =
 
   if (totalCount === 0) return "Completed";
 
-  return `${completedCount}/${totalCount} ${totalCount === 1 ? "miner" : "miners"} completed`;
+  return `${completedCount}/${countLabel(totalCount, "miner")} completed`;
 };
 
 const ActivityDetailModal = ({ entry, onDismiss }: ActivityDetailModalProps) => {

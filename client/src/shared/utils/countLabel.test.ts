@@ -17,6 +17,14 @@ describe("pluralize", () => {
     expect(pluralize(1, "entry", "entries")).toBe("entry");
     expect(pluralize(3, "entry", "entries")).toBe("entries");
   });
+
+  test.each([
+    [1n, "miner"],
+    [0n, "miners"],
+    [2n, "miners"],
+  ])("gives the noun for the bigint count %s", (count, expected) => {
+    expect(pluralize(count, "miner")).toBe(expected);
+  });
 });
 
 describe("countLabel", () => {
@@ -31,5 +39,10 @@ describe("countLabel", () => {
 
   test("uses the supplied plural", () => {
     expect(countLabel(2, "entry", "entries")).toBe("2 entries");
+  });
+
+  test("writes a bigint count with no suffix", () => {
+    expect(countLabel(1n, "module")).toBe("1 module");
+    expect(countLabel(12n, "module")).toBe("12 modules");
   });
 });

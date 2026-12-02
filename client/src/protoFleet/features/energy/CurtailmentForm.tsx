@@ -68,6 +68,7 @@ import Popover, { PopoverProvider, popoverSizes, usePopover } from "@/shared/com
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import Select from "@/shared/components/Select";
 import { positions } from "@/shared/constants";
+import { countLabel } from "@/shared/utils/countLabel";
 
 interface SectionProps {
   title: string;
@@ -1532,8 +1533,8 @@ export function CurtailmentForm({
               <ModalSelectAllFooter
                 label={
                   selectableSiteIds.length > 0 && draftSelectedSiteIds.length === selectableSiteIds.length
-                    ? `All ${selectableSiteIds.length} ${selectableSiteIds.length === 1 ? "site" : "sites"} selected`
-                    : `${draftSelectedSiteIds.length} ${draftSelectedSiteIds.length === 1 ? "site" : "sites"} selected`
+                    ? `All ${countLabel(selectableSiteIds.length, "site")} selected`
+                    : `${countLabel(draftSelectedSiteIds.length, "site")} selected`
                 }
                 onSelectAll={() => setDraftSelectedSiteIds(selectableSiteIds)}
                 onSelectNone={() => setDraftSelectedSiteIds([])}

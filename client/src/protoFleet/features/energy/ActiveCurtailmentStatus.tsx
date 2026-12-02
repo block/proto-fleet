@@ -27,6 +27,7 @@ import Button, { sizes, variants } from "@/shared/components/Button";
 import CompositionBar, { type Segment } from "@/shared/components/CompositionBar";
 import Header from "@/shared/components/Header";
 import ProgressCircular from "@/shared/components/ProgressCircular";
+import { pluralize } from "@/shared/utils/countLabel";
 
 interface ActiveCurtailmentStatusProps {
   event: ActiveCurtailmentEvent;
@@ -586,7 +587,7 @@ function formatIncompleteSiteCoverageWarning(coverage?: ActiveCurtailmentTargetS
   }
 
   const unknownCount = coverage.unknownTargetCount;
-  const targetLabel = unknownCount === 1 ? "target" : "targets";
+  const targetLabel = pluralize(unknownCount, "target");
   const verb = unknownCount === 1 ? "maps" : "map";
   if (unknownCount > 0) {
     return `${unknownCount.toLocaleString()} ${targetLabel} no longer ${verb} to a known site. Org admins can still restore or abort this event.`;

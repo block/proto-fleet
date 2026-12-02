@@ -49,6 +49,7 @@ import BulkWorkerNameEditor from "@/shared/components/BulkRename/BulkWorkerNameE
 import { type SelectionMode } from "@/shared/components/List";
 import { pushToast, removeToast, STATUSES as TOAST_STATUSES, updateToast } from "@/shared/features/toaster";
 import { useWindowDimensions } from "@/shared/hooks/useWindowDimensions";
+import { countLabel, pluralize } from "@/shared/utils/countLabel";
 
 interface BulkWorkerNameModalProps {
   open: boolean;
@@ -111,11 +112,11 @@ function getPreviewRows(previewMiners: BulkRenamePreviewMiner[], previewNames: s
 }
 
 function formatMinerCount(count: number): string {
-  return `${count} miner${count === 1 ? "" : "s"}`;
+  return countLabel(count, "miner");
 }
 
 function getBulkWorkerNameLoadingMessage(selectionCount: number): string {
-  return selectionCount === 1 ? "Updating worker name" : "Updating worker names";
+  return pluralize(selectionCount, "Updating worker name");
 }
 
 function getBulkWorkerNameSuccessMessage(updatedCount: number, unchangedCount: number): string {
@@ -135,7 +136,7 @@ function getBulkWorkerNameFailureMessage(failedCount: number): string {
 }
 
 function getBulkWorkerNameRequestFailureMessage(selectionCount: number): string {
-  return selectionCount === 1 ? "Failed to update worker name" : "Failed to update worker names";
+  return pluralize(selectionCount, "Failed to update worker name");
 }
 
 function getVisibleSuccessfulWorkerNameDeviceIds(

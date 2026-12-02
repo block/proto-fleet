@@ -9,6 +9,7 @@ import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 import { variants } from "@/shared/components/Button";
 import Dialog from "@/shared/components/Dialog";
+import { countLabel } from "@/shared/utils/countLabel";
 
 type Outcome =
   { status: "pending" } | { status: "confirmed"; blinkingUntil?: number } | { status: "failed"; message: string };
@@ -126,7 +127,7 @@ export default function BoardIdentifyDialog({
     <Dialog
       open
       loading={loading}
-      title={options ? `${action} on ${boards.length} ${boards.length === 1 ? "board" : "boards"}?` : `${action}?`}
+      title={options ? `${action} on ${countLabel(boards.length, "board")}?` : `${action}?`}
       subtitle={
         blink
           ? "The identification LED on each listed board will blink for about 15 minutes."

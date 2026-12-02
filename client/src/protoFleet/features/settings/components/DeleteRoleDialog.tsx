@@ -1,6 +1,7 @@
 import { Alert } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
 import Dialog, { DialogIcon } from "@/shared/components/Dialog";
+import { pluralize } from "@/shared/utils/countLabel";
 
 interface DeleteRoleDialogProps {
   open?: boolean;
@@ -50,8 +51,8 @@ const DeleteRoleDialog = ({
         {hasMembers ? (
           <>
             <span className="text-text-primary">{roleName}</span> is assigned to {memberCount}{" "}
-            {memberCount === 1 ? "member" : "members"}. Reassign {memberCount === 1 ? "them" : "those members"} to
-            another role before deleting it.
+            {pluralize(memberCount, "member")}. Reassign {memberCount === 1 ? "them" : "those members"} to another role
+            before deleting it.
           </>
         ) : (
           <>

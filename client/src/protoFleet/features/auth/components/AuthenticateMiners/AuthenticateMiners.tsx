@@ -21,6 +21,7 @@ import Modal, { ModalSelectAllFooter } from "@/shared/components/Modal";
 
 import Switch from "@/shared/components/Switch";
 import { pushToast, STATUSES as TOAST_STATUSES } from "@/shared/features/toaster";
+import { countLabel } from "@/shared/utils/countLabel";
 
 const activeCols = ["model", "ipAddress", "username", "password"] as (keyof UnauthenticatedMiner)[];
 
@@ -387,7 +388,7 @@ const AuthenticateMiners = ({
         onClose();
       } else if (allSucceeded) {
         pushToast({
-          message: `${successCount} ${successCount === 1 ? "miner" : "miners"} authenticated.`,
+          message: `${countLabel(successCount, "miner")} authenticated.`,
           status: TOAST_STATUSES.success,
         });
       } else if (allFailed) {
@@ -502,9 +503,7 @@ const AuthenticateMiners = ({
         <div className="flex w-full flex-col gap-4">
           <div>
             <div className="text-emphasis-300">Bulk authenticate</div>
-            <div className="text-300">
-              {totalMiners} {totalMiners === 1 ? "miner" : "miners"} remaining
-            </div>
+            <div className="text-300">{countLabel(totalMiners, "miner")} remaining</div>
           </div>
           <Input
             id={ids.username}

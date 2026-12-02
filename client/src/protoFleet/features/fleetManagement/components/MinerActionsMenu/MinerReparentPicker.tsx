@@ -25,6 +25,7 @@ import { getMinerBuildingLabel, getMinerRackLabel, getMinerSiteLabel } from "@/p
 import { variants } from "@/shared/components/Button";
 import Dialog from "@/shared/components/Dialog";
 import { pushToast, removeToast, STATUSES, updateToast } from "@/shared/features/toaster";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export type ReparentKind = "rack" | "site" | "building";
 
@@ -66,7 +67,7 @@ const rackOverflowMessage = (rack: DeviceSet, currentMembers: Set<string>, ids: 
   const available = Math.max(0, totalSlots - rack.deviceCount);
   if (newAdditions <= available) return null;
   const label = rack.label || "rack";
-  return `Can't add ${newAdditions} miners to "${label}" — only ${available} slot${available === 1 ? "" : "s"} available (${rack.deviceCount}/${totalSlots} full).`;
+  return `Can't add ${newAdditions} miners to "${label}" — only ${countLabel(available, "slot")} available (${rack.deviceCount}/${totalSlots} full).`;
 };
 
 // Paginate listMinerStateSnapshots filtered to the target rack so the
