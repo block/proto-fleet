@@ -598,9 +598,7 @@ type ContainerMeterReportingHour struct {
 	DeviceID         int64
 	DeviceIdentifier string
 	Bucket           time.Time
-	Revision         int32
 	CapturedAt       time.Time
-	CaptureReason    string
 	SampleCount      int32
 	ReadingCount     int32
 	FirstReadingKwh  sql.NullFloat64

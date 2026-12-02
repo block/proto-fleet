@@ -21,8 +21,8 @@ CREATE TABLE container_meter_reporting_hour_control (
 INSERT INTO container_meter_reporting_hour_control(singleton,hold_started_at,closed_through)
 SELECT true,start,start FROM (SELECT time_bucket(INTERVAL '1 hour',clock_timestamp())+INTERVAL '1 hour' AS start) hold;
 
--- One row for each container, closed hour and revision. The meter is the
--- facility meter of the container. The hold does not keep PDU counters.
+-- One row for each container and closed hour. The meter is the facility
+-- meter of the container. The hold does not keep PDU counters.
 -- There is no foreign key to device: evidence must stay when a device is
 -- deleted, so the row carries the identity that applied at capture.
 --
@@ -36,9 +36,7 @@ CREATE TABLE container_meter_reporting_hour (
  device_id bigint NOT NULL,
  device_identifier text NOT NULL,
  bucket timestamptz NOT NULL CONSTRAINT ck_container_meter_reporting_hour_bucket CHECK(time_bucket(INTERVAL '1 hour',bucket)=bucket),
- revision integer NOT NULL CONSTRAINT ck_container_meter_reporting_hour_revision CHECK(revision>=1),
  captured_at timestamptz NOT NULL DEFAULT clock_timestamp(),
- capture_reason text NOT NULL CONSTRAINT ck_container_meter_reporting_hour_reason CHECK(capture_reason IN ('closed')),
  sample_count integer NOT NULL CONSTRAINT ck_container_meter_reporting_hour_samples CHECK(sample_count>=1),
  reading_count integer NOT NULL,
  first_reading_kwh double precision,
@@ -48,7 +46,7 @@ CREATE TABLE container_meter_reporting_hour (
  min_reading_kwh double precision,
  max_reading_kwh double precision,
  decrease_count integer NOT NULL CONSTRAINT ck_container_meter_reporting_hour_decreases CHECK(decrease_count>=0),
- CONSTRAINT pk_container_meter_reporting_hour PRIMARY KEY(device_id,bucket,revision),
+ CONSTRAINT pk_container_meter_reporting_hour PRIMARY KEY(device_id,bucket),
  CONSTRAINT ck_container_meter_reporting_hour_readings CHECK(reading_count BETWEEN 0 AND sample_count
   AND CASE WHEN reading_count=0
    THEN num_nonnulls(first_reading_kwh,first_reading_at,last_reading_kwh,last_reading_at,min_reading_kwh,max_reading_kwh)=0
@@ -149,9 +147,9 @@ BEGIN
  END IF;
  target := LEAST(time_bucket(INTERVAL '1 hour',effective_at-grace),control.closed_through+max_hours*INTERVAL '1 hour');
  IF target>control.closed_through THEN
-  INSERT INTO container_meter_reporting_hour(organization_id,device_id,device_identifier,bucket,revision,capture_reason,
+  INSERT INTO container_meter_reporting_hour(organization_id,device_id,device_identifier,bucket,
    sample_count,reading_count,first_reading_kwh,first_reading_at,last_reading_kwh,last_reading_at,min_reading_kwh,max_reading_kwh,decrease_count)
-  SELECT r.organization_id,r.device_id,r.device_identifier,r.bucket,1,'closed',
+  SELECT r.organization_id,r.device_id,r.device_identifier,r.bucket,
    r.sample_count,r.reading_count,r.first_reading_kwh,r.first_reading_at,r.last_reading_kwh,r.last_reading_at,r.min_reading_kwh,r.max_reading_kwh,r.decrease_count
   FROM container_meter_reporting_hour_rows(control.closed_through,target) r;
   GET DIAGNOSTICS written=ROW_COUNT;

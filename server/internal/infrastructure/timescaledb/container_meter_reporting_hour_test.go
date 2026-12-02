@@ -97,7 +97,7 @@ func (f *meterHourFixture) rows() []meterHour {
 	rows, err := f.db.QueryContext(f.t.Context(), `SELECT bucket,sample_count,reading_count,decrease_count,
 		first_reading_kwh,last_reading_kwh,min_reading_kwh,max_reading_kwh,first_reading_at,last_reading_at
 		FROM container_meter_reporting_hour
-		WHERE organization_id=$1 AND device_id=$2 AND device_identifier=$3 AND revision=1 AND capture_reason='closed'
+		WHERE organization_id=$1 AND device_id=$2 AND device_identifier=$3
 		ORDER BY bucket`, f.orgID, f.deviceID, f.device)
 	require.NoError(f.t, err)
 	defer rows.Close()
@@ -248,7 +248,7 @@ func TestContainerMeterHourRollbackWaitsForARunningCloser(t *testing.T) {
 	}, 10*time.Second, 20*time.Millisecond, "the rollback waits for a lock")
 
 	_, err = closer.ExecContext(t.Context(), `INSERT INTO container_meter_reporting_hour(organization_id,device_id,device_identifier,
-		bucket,revision,capture_reason,sample_count,reading_count,decrease_count) VALUES($1,$2,$3,$4,1,'closed',1,0,0)`, f.orgID, f.deviceID, f.device, f.hour)
+		bucket,sample_count,reading_count,decrease_count) VALUES($1,$2,$3,$4,1,0,0)`, f.orgID, f.deviceID, f.device, f.hour)
 	require.NoError(t, err, "the closer completes while the rollback waits")
 	require.NoError(t, closer.Commit())
 	require.ErrorContains(t, <-rollback, "container meter reporting evidence exists")
