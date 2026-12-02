@@ -80,24 +80,15 @@ describe("container history", () => {
     }
   });
 
-  it("distinguishes a board retention boundary from a successful empty series and other errors", async () => {
+  it("keeps a successful empty board series distinct from a rejected query", async () => {
     const query = vi
       .fn()
-      .mockRejectedValueOnce({
-        status: 400,
-        error: { code: Code.OutOfRange, message: "board history window predates retention" },
-      })
       .mockResolvedValueOnce({ data: { unit: "W", buckets: [] } })
       .mockRejectedValueOnce({ status: 400, error: { code: Code.OutOfRange, message: "maximum range exceeded" } });
     const client = { telemetryServiceQueryTimeSeries: query } as unknown as MdkV2Client;
     const board = "02:00:00:00:00:0a";
     const boardRequest = { ...request, selections: [{ metric: "power" as const, identifier: board }] };
     const key = `power:${board}`;
-    await expect(queryContainerHistory(client, boardRequest, {})).resolves.toEqual({
-      series: {},
-      unavailable: [],
-      outOfRetention: [key],
-    });
     await expect(queryContainerHistory(client, boardRequest, {})).resolves.toMatchObject({
       series: { [key]: { points: [] } },
       unavailable: [],

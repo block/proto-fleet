@@ -17,19 +17,27 @@ const metrics: { value: BoardHistoryMetric; label: string; units: string }[] = [
   { value: "temperature", label: "Board temperature", units: "°C" },
 ];
 
+const HOUR_MS = 3_600_000;
+const RAW_HISTORY_RETENTION_MS = 90 * 24 * HOUR_MS;
+
 export default function BoardPerformanceHistory({ mac }: { mac: string }) {
   const temperatureUnit = useTemperatureUnit();
   const [metric, setMetric] = useState(metrics[0]);
   const [duration, setDuration] = useState<Duration>("24h");
   const [page, setPage] = useState<{ latestEnd: number; pagesBack: number }>();
+  const durationMs = getDurationMs(duration);
+  const endTime = page ? page.latestEnd - page.pagesBack * durationMs : undefined;
+  // Frigate rounds the raw cutoff down to a UTC hour. The 5d view uses hourly history.
+  const rawCutoff =
+    page && duration !== "5d" ? Math.floor((page.latestEnd - RAW_HISTORY_RETENTION_MS) / HOUR_MS) * HOUR_MS : undefined;
   const selection = { metric: metric.value, identifier: mac };
   const history = useContainerHistory(duration, [selection], {
-    endTime: page ? page.latestEnd - page.pagesBack * getDurationMs(duration) : undefined,
+    startTime: endTime !== undefined && rawCutoff !== undefined ? Math.max(endTime - durationMs, rawCutoff) : undefined,
+    endTime,
     requireControllerTime: true,
   });
-  const selectionKey = containerHistoryKey(selection);
-  const series = history.result?.series[selectionKey];
-  const outsideRetention = history.result?.outOfRetention?.includes(selectionKey);
+  const series = history.result?.series[containerHistoryKey(selection)];
+  const atRawCutoff = rawCutoff !== undefined && history.window?.[0] === rawCutoff;
   const showFahrenheit = metric.value === "temperature" && temperatureUnit === "F";
   const units = showFahrenheit ? "°F" : metric.units;
   const window = history.window ?? [0, 0];
@@ -79,7 +87,7 @@ export default function BoardPerformanceHistory({ mac }: { mac: string }) {
             size="compact"
             variant="secondary"
             text="Earlier"
-            disabled={!history.window || (history.pending && !history.result) || outsideRetention}
+            disabled={!history.window || (history.pending && !history.result) || atRawCutoff}
             onClick={() => {
               if (history.window)
                 setPage({ latestEnd: page?.latestEnd ?? history.window[1], pagesBack: (page?.pagesBack ?? 0) + 1 });
@@ -107,9 +115,9 @@ export default function BoardPerformanceHistory({ mac }: { mac: string }) {
       {hasReadings && line.points.some(({ value }) => value === null) ? (
         <p className="text-200 text-text-primary-70">Gaps show periods with missing readings.</p>
       ) : null}
-      {outsideRetention ? (
+      {atRawCutoff ? (
         <p role="status" className="text-300 text-text-primary-70">
-          This window is older than the history on this controller.
+          This is the oldest window in the 90-day history. Select 5d for older hourly history.
         </p>
       ) : null}
       {empty ? (

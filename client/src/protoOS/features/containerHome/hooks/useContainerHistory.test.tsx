@@ -87,10 +87,10 @@ describe("container history lifecycle", () => {
     expect(result.current.pending).toBe(false);
   });
 
-  it("uses browser time for aggregate history while the controller clock is unavailable", async () => {
+  it("keeps aggregate history on browser time when the controller clock becomes available", async () => {
     const telemetryNow = vi.fn().mockReturnValue(NaN);
     const resumeTelemetryClock = vi.fn().mockResolvedValue(undefined);
-    vi.setSystemTime(new Date("2026-12-01T00:00:01Z"));
+    vi.setSystemTime(new Date("2026-12-01T00:00:45Z"));
     mocks.adapter.telemetryNow = telemetryNow;
     mocks.adapter.resumeTelemetryClock = resumeTelemetryClock;
     mocks.adapter.getContainerHistory.mockResolvedValue(history(10));
@@ -106,9 +106,10 @@ describe("container history lifecycle", () => {
     telemetryNow.mockReturnValue(Date.parse("2026-11-16T00:00:01Z"));
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(mocks.adapter.getContainerHistory).toHaveBeenLastCalledWith(
-      expect.objectContaining({ endTime: "2026-11-16T00:00:00.000Z" }),
+      expect.objectContaining({ endTime: "2026-12-01T00:01:00.000Z" }),
       expect.anything(),
     );
+    expect(telemetryNow).not.toHaveBeenCalled();
   });
 
   it("waits for the controller clock before requesting the latest board history", async () => {
@@ -180,18 +181,23 @@ describe("container history lifecycle", () => {
     expect(result.current.result).toEqual(history(10));
   });
 
-  it("loads a fixed window once during a controller clock outage", async () => {
+  it("loads a partial fixed window once during a controller clock outage", async () => {
     const telemetryNow = vi.fn().mockReturnValue(NaN);
     mocks.adapter.telemetryNow = telemetryNow;
     mocks.adapter.getContainerHistory.mockResolvedValue(history(10));
     const end = "2026-11-15T16:05:00.000Z";
+    const start = "2026-11-15T16:00:00.000Z";
     const { result } = renderHook(() =>
-      useContainerHistory("24h", [{ metric: "power" }], { endTime: Date.parse(end), requireControllerTime: true }),
+      useContainerHistory("24h", [{ metric: "power" }], {
+        startTime: Date.parse(start),
+        endTime: Date.parse(end),
+        requireControllerTime: true,
+      }),
     );
     await act(async () => {});
     expect(telemetryNow).not.toHaveBeenCalled();
     expect(mocks.adapter.getContainerHistory).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ startTime: "2026-11-14T16:05:00.000Z", endTime: end }),
+      expect.objectContaining({ startTime: start, endTime: end }),
       expect.anything(),
     );
     expect(result.current.result).toEqual(history(10));

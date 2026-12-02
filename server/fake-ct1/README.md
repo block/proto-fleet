@@ -149,9 +149,8 @@ memory. Samples are advanced lazily before each request, so idle polling periods
 are filled using the settings that actually applied. Changes never rewrite older
 samples. Buckets report measured min/max/average and sample counts, with at most
 300 buckets per general-history query. Choose 1h buckets for a five-day view.
-If a board query falls entirely before the seven-day window, the simulator
-returns `OUT_OF_RANGE` with the message `board history window predates retention`.
-A query that overlaps the window returns the available readings.
+Buckets before the seven-day window have no samples. A query that overlaps
+the window returns the available readings.
 Board identifiers, `pdu-1` through `pdu-6`, `dry-cooler-fan-1` through
 `dry-cooler-fan-10`, `PHASE_A/B/C`, and `pdu-1-outlet-01` style feed IDs scope the
 corresponding metrics. Unknown components are rejected. Startup backfill is

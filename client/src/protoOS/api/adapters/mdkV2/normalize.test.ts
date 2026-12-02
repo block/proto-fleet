@@ -442,13 +442,15 @@ describe("MDK v2 CT1 normalization", () => {
     slots.push({ hashboard: { ...hashboard, macAddress: "", serial: "HB-2" }, powerFeedId: "P2" });
 
     const { telemetry } = toCanonicalContainer(wire, {}, {}, "ct1", now);
-    const board = telemetry.hashboards.get(asHashboardId(`mac:${hashboard.macAddress}`));
-    expect(board?.healthObservedAt).toBe(time);
-    expect(board?.lastOnlineAt).toBe(confirmed ? time : undefined);
-    expect(board?.unverifiedLastOnlineAt).toBe(Number.isNaN(now) ? time : undefined);
-    const serialOnly = telemetry.hashboards.get(asHashboardId("serial:HB-2"));
-    expect(serialOnly?.lastOnlineAt).toBeUndefined();
-    expect(serialOnly?.unverifiedLastOnlineAt).toBeUndefined();
+    const id = asHashboardId(`mac:${hashboard.macAddress}`);
+    expect(telemetry.hashboards.get(id)?.healthObservedAt).toBe(time);
+    useMinerStore.getState().resetDeviceData();
+    useMinerStore.getState().telemetry.mergeTelemetry(telemetry);
+    const { boardOnline } = useMinerStore.getState().telemetry;
+    expect(boardOnline.get(id)?.polledAt).toBe(confirmed ? time : undefined);
+    expect(boardOnline.get(id)?.deferredPollAt).toBe(Number.isNaN(now) ? time : undefined);
+    expect(boardOnline.has(asHashboardId("serial:HB-2"))).toBe(false);
+    useMinerStore.getState().resetDeviceData();
   });
 
   test("uses retained board health time across disconnected polls, even as the container timestamp advances", () => {
@@ -461,8 +463,8 @@ describe("MDK v2 CT1 normalization", () => {
 
     for (const now of [boardNow + 5_000, boardNow + 60_000]) {
       const { telemetry } = toCanonicalContainer(wire, {}, { timestamp: new Date(now).toISOString() }, "ct1", now);
-      expect(telemetry.hashboards.get(asHashboardId(`mac:${hashboard.macAddress}`))?.lastOnlineAt).toBe(boardNow);
-      expect(telemetry.hashboards.get(asHashboardId(`mac:${withoutHealth}`))?.lastOnlineAt).toBeUndefined();
+      expect(telemetry.hashboards.get(asHashboardId(`mac:${hashboard.macAddress}`))?.healthObservedAt).toBe(boardNow);
+      expect(telemetry.hashboards.get(asHashboardId(`mac:${withoutHealth}`))?.healthObservedAt).toBeUndefined();
     }
   });
 

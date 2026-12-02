@@ -24,9 +24,9 @@ const hashboardId = getHashboardId(MAC);
 
 const store = () => useMinerStore.getState();
 const board = () => store().telemetry.hashboards.get(hashboardId);
-const retained = () => store().telemetry.retainedBoardOnlineTimes.get(hashboardId);
-const report = (fields: Partial<HashboardTelemetry>) => {
-  const snapshot = createEmptyTelemetryState();
+const online = () => store().telemetry.boardOnline.get(hashboardId);
+const report = (fields: Partial<HashboardTelemetry>, clockAt = mocks.telemetryNow()) => {
+  const snapshot = { ...createEmptyTelemetryState(), boardHealthClockAt: clockAt };
   snapshot.hashboards.set(hashboardId, { hashboardId, ...fields });
   store().telemetry.mergeTelemetry(snapshot);
 };
@@ -39,7 +39,7 @@ describe("LastOnline", () => {
     mocks.getBoardLastOnline.mockResolvedValue(Date.parse(RETAINED_AT));
   });
 
-  it.each([{ disconnected: true }, { disconnected: true, unverifiedLastOnlineAt: NOW + 60_000 }])(
+  it.each([{ disconnected: true }, { disconnected: true, healthObservedAt: NOW + 60_000 }])(
     "loads retained health for an offline board without usable evidence",
     async (telemetry) => {
       report(telemetry);
@@ -48,7 +48,7 @@ describe("LastOnline", () => {
       expect(mocks.getBoardLastOnline).toHaveBeenCalledWith(MAC, { signal: expect.any(AbortSignal) });
       expect(await screen.findByRole("time")).toHaveAttribute("datetime", RETAINED_AT);
       expect(screen.getByText(/Last confirmed online/)).toHaveTextContent("stale reading");
-      expect(board()?.healthObservedAt).toBeUndefined();
+      expect(board()?.healthObservedAt).toBe(telemetry.healthObservedAt);
     },
   );
 
@@ -57,7 +57,7 @@ describe("LastOnline", () => {
     expect(await screen.findByRole("time")).toHaveAttribute("datetime", RETAINED_AT);
     expect(board()).toBeUndefined();
 
-    act(() => report({ lastOnlineAt: NOW, healthObservedAt: NOW, disconnected: false }));
+    act(() => report({ healthObservedAt: NOW, disconnected: false }));
     expect(screen.getByRole("time")).toHaveAttribute("datetime", new Date(NOW).toISOString());
     expect(mocks.getBoardLastOnline).toHaveBeenCalledTimes(1);
 
@@ -99,7 +99,7 @@ describe("LastOnline", () => {
 
     await act(async () => finish(Date.parse(RETAINED_AT)));
     expect(board()).toBeUndefined();
-    expect(retained()).toBeUndefined();
+    expect(online()).toBeUndefined();
     expect(screen.queryByRole("time")).toBeNull();
     expect(screen.getByText(/Last confirmed online/)).toHaveTextContent("Unknown");
   });
@@ -118,7 +118,7 @@ describe("LastOnline", () => {
     });
     expect(signal?.aborted).toBe(true);
     expect(board()).toBeUndefined();
-    expect(retained()).toBeUndefined();
+    expect(online()).toBeUndefined();
     expect(screen.queryByRole("time")).toBeNull();
   });
 
@@ -131,13 +131,13 @@ describe("LastOnline", () => {
     const { rerender } = render(<LastOnline mac={MAC} />);
     expect(await screen.findByRole("time")).toHaveAttribute("datetime", new Date(timestamp).toISOString());
     expect(screen.getByText(/Last confirmed online/)).toHaveTextContent("age unknown");
-    expect(retained()?.unverifiedLastOnlineAt).toBe(timestamp);
+    expect(online()?.deferredRetainedAt).toBe(timestamp);
     expect(board()).toBeUndefined();
 
     mocks.telemetryNow.mockReturnValue(NOW);
     act(() => store().telemetry.refreshBoardOnlineTimes(NOW));
-    expect(retained()?.unverifiedLastOnlineAt).toBeUndefined();
-    expect(retained()?.lastOnlineAt).toBe(valid ? timestamp : undefined);
+    expect(online()?.deferredRetainedAt).toBeUndefined();
+    expect(online()?.retainedAt).toBe(valid ? timestamp : undefined);
 
     mocks.telemetryNow.mockReturnValue(NaN);
     rerender(<LastOnline mac={MAC} />);
@@ -151,9 +151,9 @@ describe("LastOnline", () => {
   ])("selects the newest valid live or retained frame when the clock returns", async ({ live, detail, expected }) => {
     mocks.telemetryNow.mockReturnValue(NaN);
     mocks.getBoardLastOnline.mockResolvedValue(detail);
-    report({ disconnected: true, healthObservedAt: live, unverifiedLastOnlineAt: live });
+    report({ disconnected: true, healthObservedAt: live });
     render(<LastOnline mac={MAC} />);
-    await waitFor(() => expect(retained()?.unverifiedLastOnlineAt).toBe(detail));
+    await waitFor(() => expect(online()?.deferredRetainedAt).toBe(detail));
     expect(screen.getByRole("time")).toHaveAttribute("datetime", new Date(Math.max(live, detail)).toISOString());
 
     mocks.telemetryNow.mockReturnValue(NOW);
@@ -166,9 +166,9 @@ describe("LastOnline", () => {
     const unchecked = NOW - 30_000;
     mocks.telemetryNow.mockReturnValue(NaN);
     mocks.getBoardLastOnline.mockResolvedValue(unchecked);
-    report({ disconnected: true, lastOnlineAt: verified });
+    report({ disconnected: true, healthObservedAt: verified }, NOW);
     render(<LastOnline mac={MAC} />);
-    await waitFor(() => expect(retained()?.unverifiedLastOnlineAt).toBe(unchecked));
+    await waitFor(() => expect(online()?.deferredRetainedAt).toBe(unchecked));
     expect(screen.getByRole("time")).toHaveAttribute("datetime", new Date(verified).toISOString());
 
     mocks.telemetryNow.mockReturnValue(NOW);
@@ -177,9 +177,9 @@ describe("LastOnline", () => {
   });
 
   it("keeps the valid retained fallback after a correction and a later clock loss", async () => {
-    report({ disconnected: true, healthObservedAt: NOW, lastOnlineAt: NOW });
+    report({ disconnected: true, healthObservedAt: NOW });
     const { rerender } = render(<LastOnline mac={MAC} />);
-    await waitFor(() => expect(retained()?.lastOnlineAt).toBe(Date.parse(RETAINED_AT)));
+    await waitFor(() => expect(online()?.retainedAt).toBe(Date.parse(RETAINED_AT)));
     expect(screen.getByRole("time")).toHaveAttribute("datetime", new Date(NOW).toISOString());
 
     mocks.telemetryNow.mockReturnValue(NOW - 60_000);

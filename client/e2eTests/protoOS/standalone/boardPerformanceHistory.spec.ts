@@ -50,7 +50,7 @@ test("reads each board's performance by MAC and can inspect the period before an
     await expect(history.getByRole("figure", { name: /History in TH\/s/ })).toBeVisible();
   });
 
-  await test.step("stop at the simulator's retention limit and return to the oldest available readings", async () => {
+  await test.step("keep Earlier available in an empty hourly window and return to recorded readings", async () => {
     const earlier = history.getByRole("button", { name: "Earlier" });
     const later = history.getByRole("button", { name: "Later" });
     const chart = history.getByRole("figure", { name: /History in TH\/s/ });
@@ -61,8 +61,8 @@ test("reads each board's performance by MAC and can inspect the period before an
     await expect(later).toBeEnabled();
     await expect(chart).toBeVisible();
     await earlier.click();
-    await expect(history.getByText("This window is older than the history on this controller.")).toBeVisible();
-    await expect(earlier).toBeDisabled();
+    await expect(history.getByText("No readings recorded in this window.")).toBeVisible();
+    await expect(earlier).toBeEnabled();
     await expect(chart).toHaveCount(0);
     await later.click();
     await expect(chart).toBeVisible();

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 
@@ -97,12 +97,11 @@ describe("Board history section", () => {
     );
   });
 
-  it("pages through gaps and stops only at an explicit retention boundary", async () => {
+  it("pages through sparse observations and returns to the current window", async () => {
     const now = Date.parse("2026-11-16T00:00:00Z");
     const telemetryNow = vi.fn().mockReturnValue(now);
     const getContainerHistory = vi.fn(async ({ endTime, selections }: ContainerHistoryRequest) => {
       const key = containerHistoryKey(selections[0]);
-      if (endTime === "2026-11-13T00:00:00.000Z") return { series: {}, unavailable: [], outOfRetention: [key] };
       const interval = 15 * 60_000;
       const points =
         endTime === "2026-11-15T00:00:00.000Z" ? [] : [{ timestampMs: Date.parse(endTime) - interval, value: 75 }];
@@ -128,11 +127,6 @@ describe("Board history section", () => {
       expect.anything(),
     );
 
-    await user.click(earlier);
-    expect(await performance.findByText("This window is older than the history on this controller.")).toBeVisible();
-    expect(earlier).toBeDisabled();
-    await user.click(later);
-    expect(await performance.findByRole("figure")).toBeVisible();
     await user.click(later);
     expect(await performance.findByText("No readings recorded in this window.")).toBeVisible();
     await user.click(later);
@@ -140,6 +134,47 @@ describe("Board history section", () => {
     expect(later).toBeDisabled();
     expect(getContainerHistory).toHaveBeenLastCalledWith(
       expect.objectContaining({ endTime: "2026-11-16T01:00:00.000Z" }),
+      expect.anything(),
+    );
+  });
+
+  it("includes a partial last raw window and directs users to older hourly history", async () => {
+    const now = Date.parse("2026-11-16T10:22:00Z");
+    const cutoff = "2026-08-18T10:00:00.000Z";
+    const getContainerHistory = vi.fn(async ({ startTime, intervalMs, selections }: ContainerHistoryRequest) => {
+      const key = containerHistoryKey(selections[0]);
+      const points = startTime === cutoff ? [{ timestampMs: Date.parse(cutoff), value: 75 }] : [];
+      return { series: { [key]: { units: "TH/s", points, bucketSizeMs: intervalMs } }, unavailable: [] };
+    });
+    mocks.adapter = { getContainerHistory, telemetryNow: () => now } as unknown as MinerAdapter;
+    render(<BoardHistorySection mac={MAC} />);
+    const performance = within(screen.getByRole("region", { name: "Board performance history" }));
+    const earlier = performance.getByRole("button", { name: "Earlier" });
+    await performance.findByText("No readings recorded in this window.");
+
+    for (let index = 0; index < 90; index++) {
+      expect(earlier).toBeEnabled();
+      await act(async () => {
+        fireEvent.click(earlier);
+      });
+    }
+
+    expect(getContainerHistory).toHaveBeenLastCalledWith(
+      expect.objectContaining({ startTime: cutoff, endTime: "2026-08-18T10:15:00.000Z", intervalMs: 900_000 }),
+      expect.anything(),
+    );
+    expect(performance.getByRole("list", { name: "Latest series values" })).toHaveTextContent("75.0 TH/s");
+    expect(performance.getByText(/Select 5d for older hourly history/)).toBeVisible();
+    expect(earlier).toBeDisabled();
+    expect(performance.getByRole("button", { name: "Later" })).toBeEnabled();
+
+    await act(async () => {
+      fireEvent.click(performance.getByRole("button", { name: "5d" }));
+    });
+    expect(earlier).toBeEnabled();
+    expect(performance.queryByText(/Select 5d for older hourly history/)).toBeNull();
+    expect(getContainerHistory).toHaveBeenLastCalledWith(
+      expect.objectContaining({ intervalMs: 3_600_000 }),
       expect.anything(),
     );
   });

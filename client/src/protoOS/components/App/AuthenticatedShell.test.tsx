@@ -111,16 +111,17 @@ test("refreshes CT1 last-online evidence, board temperatures, and PSU health wit
     expectReadings(null, "unknown", 0);
     store.telemetry.mergeTelemetry({
       ...createEmptyTelemetryState(),
-      hashboards: new Map([[hashboardId, { hashboardId, unverifiedLastOnlineAt: observedAt }]]),
+      boardHealthClockAt: NaN,
+      hashboards: new Map([[hashboardId, { hashboardId, healthObservedAt: observedAt }]]),
     });
-    const board = () => useMinerStore.getState().telemetry.hashboards.get(hashboardId);
-    expect(board()?.lastOnlineAt).toBeUndefined();
+    const boardTime = () => useMinerStore.getState().telemetry.boardOnline.get(hashboardId);
+    expect(boardTime()?.deferredPollAt).toBe(observedAt);
 
     adapter.now = observedAt + 119_999;
     act(() => vi.advanceTimersByTime(1_000));
     expectReadings(25, "fault", 1);
-    expect(board()?.lastOnlineAt).toBe(observedAt);
-    expect(board()?.unverifiedLastOnlineAt).toBeUndefined();
+    expect(boardTime()?.observedAt).toBe(observedAt);
+    expect(boardTime()?.deferredPollAt).toBeUndefined();
 
     adapter.now = observedAt + 120_000;
     act(() => vi.advanceTimersByTime(1_000));

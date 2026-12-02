@@ -31,8 +31,6 @@ export interface ContainerHistoryResult {
   series: Partial<Record<string, MetricTimeSeries>>;
   /** A failed metric must not hide successful siblings or become a zero series. */
   unavailable: string[];
-  /** Board metrics whose whole window predates retained history. */
-  outOfRetention?: string[];
 }
 
 export const containerHistoryKey = (selection: ContainerHistorySelection) =>

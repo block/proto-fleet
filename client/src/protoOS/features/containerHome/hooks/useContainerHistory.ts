@@ -12,6 +12,7 @@ const historyErrors = {
 };
 
 interface HistoryOptions {
+  startTime?: number;
   endTime?: number;
   requireControllerTime?: boolean;
 }
@@ -35,14 +36,14 @@ interface Snapshot {
 export function useContainerHistory(
   duration: Duration,
   selections: ContainerHistorySelection[],
-  { endTime, requireControllerTime = false }: HistoryOptions = {},
+  { startTime, endTime, requireControllerTime = false }: HistoryOptions = {},
 ) {
   const { adapter } = useMinerHosting();
   const authRetry = useAuthRetry();
   const selectionKey = JSON.stringify(selections);
   const query = useMemo<HistoryQuery>(
-    () => ({ duration, selections: JSON.parse(selectionKey), endTime, requireControllerTime }),
-    [duration, selectionKey, endTime, requireControllerTime],
+    () => ({ duration, selections: JSON.parse(selectionKey), startTime, endTime, requireControllerTime }),
+    [duration, selectionKey, startTime, endTime, requireControllerTime],
   );
   const params = useMemo(() => ({ adapter, query }), [adapter, query]);
   const [snapshot, setSnapshot] = useState<Snapshot>();
@@ -57,7 +58,7 @@ export function useContainerHistory(
       const accept = beginStoreWrite(`container-home:history:${JSON.stringify(query)}`);
       let end = query.endTime;
       if (end === undefined) {
-        let now = adapter.telemetryNow?.() ?? NaN;
+        let now = query.requireControllerTime ? (adapter.telemetryNow?.() ?? NaN) : Date.now();
         if (query.requireControllerTime && !Number.isFinite(now)) {
           // Share any clock refresh already started by the app or by live telemetry.
           await adapter.resumeTelemetryClock?.({ signal }).catch(() => undefined);
@@ -68,9 +69,9 @@ export function useContainerHistory(
             return;
           }
         }
-        end = Math.floor((Number.isFinite(now) ? now : Date.now()) / intervalMs) * intervalMs;
+        end = Math.floor(now / intervalMs) * intervalMs;
       }
-      const window: [number, number] = [end - getDurationMs(query.duration), end];
+      const window: [number, number] = [query.startTime ?? end - getDurationMs(query.duration), end];
       // Keep the displayed period and stale warning until fresh data arrives.
       setSnapshot((previous) => {
         const current = snapshotForQuery(previous);

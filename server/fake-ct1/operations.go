@@ -41,11 +41,6 @@ func invalidArgument(message string) error {
 func writeAPIError(w http.ResponseWriter, err error) {
 	var rejected *apiError
 	if errors.As(err, &rejected) {
-		if rejected.code == codes.OutOfRange {
-			// Match the gateway code so clients can identify a retention boundary on either transport.
-			writeJSON(w, rejected.httpStatus, errorResponse{Code: int(rejected.code), Message: rejected.message})
-			return
-		}
 		writeError(w, rejected.httpStatus, rejected.message)
 		return
 	}
@@ -250,9 +245,6 @@ func (s *ContainerState) timeSeries(metric, identifier string, start, end time.T
 			return timeSeriesResponse{}, notFoundf("%s", err)
 		}
 		return timeSeriesResponse{}, invalidArgument(err.Error())
-	}
-	if boardIndex >= 0 && !end.After(s.sampleTime.Add(-historyRetention)) {
-		return timeSeriesResponse{}, &apiError{http.StatusBadRequest, codes.OutOfRange, "board history window predates retention"}
 	}
 	if strings.Contains(metric, "_FAN_") || strings.Contains(metric, "_DISTRIBUTION_") || strings.Contains(metric, "_PHASE_") || strings.HasPrefix(metric, "TIME_SERIES_METRIC_POWER_FEED_") {
 		if _, ok := s.recordSample().metric(metric, identifier, boardIndex); !ok {

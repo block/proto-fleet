@@ -23,36 +23,21 @@ const ageLabels = {
   unavailable: " (age unknown)",
 };
 
-function latestUsableTime(times: Array<number | undefined>, now: number) {
-  let latest: number | undefined;
-  for (const time of times) {
-    if (time === undefined || !Number.isFinite(time)) continue;
-    if (Number.isFinite(now) && readingStatus(time, now) === "unavailable") continue;
-    if (latest === undefined || time > latest) latest = time;
-  }
-  return latest;
-}
-
 export default function LastOnline({ mac }: { mac: string }) {
   const { adapter } = useMinerHosting();
   const telemetry = useHashboardTelemetry(mac);
-  const retained = useMinerStore((state) => state.telemetry.retainedBoardOnlineTimes.get(getHashboardId(mac)));
+  const observedAt = useMinerStore((state) => state.telemetry.boardOnline.get(getHashboardId(mac))?.observedAt);
   const generation = useMinerStore((state) => state.connectionGeneration);
   const [failed, setFailed] = useState<FailedRead>();
   const [attempt, retry] = useReducer((previous: number) => previous + 1, 0);
   const failure =
     failed?.adapter === adapter && failed.mac === mac && failed.generation === generation ? failed : undefined;
-  const confirmed = [telemetry?.lastOnlineAt, retained?.lastOnlineAt];
-  const deferred = [telemetry?.unverifiedLastOnlineAt, retained?.unverifiedLastOnlineAt];
-  const times = [...confirmed, ...deferred];
   const now = useObservationTime(
-    times.some((time) => time !== undefined) || telemetry?.healthObservedAt !== undefined,
+    observedAt !== undefined || telemetry?.healthObservedAt !== undefined,
     () => adapter?.telemetryNow?.() ?? NaN,
   );
-  const observedAt = Number.isFinite(now)
-    ? latestUsableTime(times, now)
-    : (latestUsableTime(confirmed, now) ?? latestUsableTime(deferred, now));
   const status = readingStatus(observedAt, now);
+  const showTime = observedAt !== undefined && (status !== "unavailable" || !Number.isFinite(now));
   const disconnected = telemetry?.disconnected ?? false;
   const hasCurrentHealth = !disconnected && readingStatus(telemetry?.healthObservedAt, now) === "current";
 
@@ -79,13 +64,13 @@ export default function LastOnline({ mac }: { mac: string }) {
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <p className="text-300 text-text-primary-70">
         Last confirmed online:{" "}
-        {observedAt === undefined ? (
-          "Unknown"
-        ) : (
+        {showTime ? (
           <>
             <time dateTime={new Date(observedAt).toISOString()}>{formatActivityTimestamp(observedAt / 1000)}</time>
             {ageLabels[status]}
           </>
+        ) : (
+          "Unknown"
         )}
       </p>
       {!hasCurrentHealth && failure ? (

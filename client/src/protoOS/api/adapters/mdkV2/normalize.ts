@@ -76,7 +76,7 @@ import type { HashboardHardwareData } from "@/protoOS/store/types";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
 import { efficiencyValue } from "@/protoOS/store/utils/efficiency";
 import { psuRollupPower } from "@/protoOS/store/utils/psuFreshness";
-import { boardOnlineTimes, boardTemperatures, sourceObservationTime } from "@/protoOS/store/utils/readingFreshness";
+import { boardTemperatures, sourceObservationTime } from "@/protoOS/store/utils/readingFreshness";
 import { sensorReading } from "@/protoOS/store/utils/sensorReading";
 import { containerAsicPlacement } from "@/shared/utils/containerAsicLayout";
 
@@ -431,14 +431,10 @@ const boardFaultSeverity = (board: V2Hashboard, moduleId?: ModuleId) => {
   return null;
 };
 
-const toHashboardTelemetry = (
-  { board, moduleId, hashboardId }: BoardEntry,
-  controllerNow: number,
-): HashboardTelemetry => {
+const toHashboardTelemetry = ({ board, moduleId, hashboardId }: BoardEntry): HashboardTelemetry => {
   const { health } = board;
   // Frigate uses the stored firmware observation time, including after the board disconnects.
   const healthObservedAt = sourceObservationTime(health?.timestamp)?.observedAt;
-  const onlineObservation = board.macAddress ? healthObservedAt : undefined;
   return {
     isolated: board.isolated ?? false,
     disconnected: board.miningState === V2MiningState.MINING_STATE_DISCONNECTED,
@@ -446,7 +442,6 @@ const toHashboardTelemetry = (
     hashboardId,
     health: healthState(board),
     healthObservedAt,
-    ...boardOnlineTimes(onlineObservation, controllerNow),
     miningStatus: boardMiningStatus(board),
     reportedIssueCount: health ? (health.errors?.length ?? 0) + (health.warnings?.length ?? 0) : null,
     hashrate: latest(health?.hashrate, "TH/s"),
@@ -854,7 +849,7 @@ export const toCanonicalContainer = (
     telemetry.rollupsByEntity.set(asEntityKey(id), scopedRollup(boardsByModule.get(id) ?? [], [id]));
   }
   for (const entry of boards) {
-    telemetry.hashboards.set(entry.hashboardId, toHashboardTelemetry(entry, controllerNow));
+    telemetry.hashboards.set(entry.hashboardId, toHashboardTelemetry(entry));
   }
   return { hardware, telemetry };
 };

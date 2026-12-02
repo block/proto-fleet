@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"math"
 	"net"
 	"net/http"
@@ -42,7 +41,7 @@ func newConnectTestServerWithWebRoot(t *testing.T, webRoot string) (*httptest.Se
 	return srv, state
 }
 
-func TestBoardTimeSeriesReportsOnlyWholeExpiredWindows(t *testing.T) {
+func TestBoardTimeSeriesReturnsEmptyBucketsBeforeRetention(t *testing.T) {
 	srv, state := newConnectTestServer(t)
 	board := state.Tanks[0].Modules[0].Slots[0].Board
 	cutoff := state.StartTime.Add(-historyRetention)
@@ -54,24 +53,19 @@ func TestBoardTimeSeriesReportsOnlyWholeExpiredWindows(t *testing.T) {
 		BucketSize: mdk.BucketSize_BUCKET_SIZE_1H,
 		Range:      &mdk.TimeRange{Start: timestamppb.New(start), End: timestamppb.New(cutoff)},
 	}
-	var connectErr *connect.Error
-	_, err := client.QueryTimeSeries(t.Context(), connect.NewRequest(query))
-	if !errors.As(err, &connectErr) || connectErr.Code() != connect.CodeOutOfRange {
-		t.Fatalf("expired Connect window: %v", err)
-	}
-	path := srv.URL + "/api/v2/telemetry/timeseries?metric=TIME_SERIES_METRIC_HASHRATE&bucketSize=BUCKET_SIZE_1H" +
-		"&identifier=" + board.MAC + "&range.start=" + start.Format(time.RFC3339) + "&range.end=" + cutoff.Format(time.RFC3339)
-	resp, err := http.Get(path)
+	expired, err := client.QueryTimeSeries(t.Context(), connect.NewRequest(query))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
-	var rejection errorResponse
-	if err := json.NewDecoder(resp.Body).Decode(&rejection); err != nil {
-		t.Fatal(err)
+	if buckets := expired.Msg.Buckets; len(buckets) != 1 || buckets[0].Count != 0 {
+		t.Fatalf("expired Connect window: %v", buckets)
 	}
-	if resp.StatusCode != http.StatusBadRequest || rejection.Code != int(connect.CodeOutOfRange) || rejection.Message != connectErr.Message() {
-		t.Fatalf("expired REST window: status %d, body %+v", resp.StatusCode, rejection)
+	path := "/api/v2/telemetry/timeseries?metric=TIME_SERIES_METRIC_HASHRATE&bucketSize=BUCKET_SIZE_1H" +
+		"&identifier=" + board.MAC + "&range.start=" + start.Format(time.RFC3339) + "&range.end=" + cutoff.Format(time.RFC3339)
+	var response timeSeriesResponse
+	getJSON(t, srv, path, &response)
+	if len(response.Buckets) != 1 || response.Buckets[0].Count != 0 {
+		t.Fatalf("expired REST window: %v", response.Buckets)
 	}
 
 	query.Range.End = timestamppb.New(cutoff.Add(time.Hour))
