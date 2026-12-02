@@ -25,7 +25,7 @@ export default function ContainerCard({
         <span className="truncate text-emphasis-300">{container.name}</span>
         <span className="text-200 text-text-primary-70">Container</span>
       </div>
-      <div className="text-200 text-text-primary-70">{container.site?.label ?? "Unassigned"}</div>
+      {container.site?.label ? <div className="text-200 text-text-primary-70">{container.site.label}</div> : null}
       <div className="my-6 flex flex-wrap justify-center gap-1" aria-label="Tank health">
         {container.tanks.map((tank, index) => {
           const state = states[index];
