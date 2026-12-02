@@ -627,7 +627,7 @@ each hour that ended at least `grace` ago, in sequence, and writes at most
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `enabled` | `true` | `false` makes each run do nothing. |
+| `enabled` | `true` | When `false` or missing, each run returns without doing anything. Thus change a setting with `config \|\| ...`. Do not replace the config. |
 | `grace` | 30 minutes | The time after the end of an hour before it closes. |
 | `lookback` | 28 days | The oldest hour that the closer reads. The maximum is 28 days, because the plant samples expire after 30 days. The minimum is one hour more than `grace`. |
 | `max_hours` | 24 | The most hours that one run closes. |
@@ -665,6 +665,39 @@ FROM timescaledb_information.job_errors
 WHERE proc_name = 'container_meter_reporting_hour_job'
 ORDER BY start_time DESC
 LIMIT 20;
+```
+
+When the closer lags, look at `job_errors` and the job state. A job that is
+not scheduled, or a config where `enabled` is `false` or missing, gives lag
+with no error: each run reports success. Correct the config, then run the job:
+
+```sql
+SELECT config FROM timescaledb_information.jobs
+WHERE proc_name = 'container_meter_reporting_hour_job';
+
+SELECT alter_job(job_id, config => config || '{"enabled":true}'::jsonb)
+FROM timescaledb_information.jobs
+WHERE proc_name = 'container_meter_reporting_hour_job';
+
+DO $$
+DECLARE id integer;
+BEGIN
+  SELECT job_id INTO STRICT id FROM timescaledb_information.jobs
+  WHERE proc_name = 'container_meter_reporting_hour_job';
+  CALL run_job(id);
+END $$;
+```
+
+A closer that stays behind for more than the lookback writes a permanent gap.
+
+Gaps. The status view counts only the gap hours after the first hour row of a
+container. A gap that ended before that row, for example because the job was
+off from the start of the hold, is only in this table:
+
+```sql
+SELECT from_bucket, to_bucket, reason, recorded_at
+FROM container_meter_reporting_hour_gap
+ORDER BY from_bucket;
 ```
 
 Containers that need attention:

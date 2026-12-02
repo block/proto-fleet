@@ -60,7 +60,7 @@ func TestContainerMeterCaptureStatusShowsEachContainer(t *testing.T) {
 	f.sample(at(5), new(100.0))
 	f.sample(at(50), new(110.0))
 	f.sample(at(70), new(50.0))
-	f.close()
+	f.closeAt(f.hour.Add(2 * time.Hour))
 
 	next := f.hour.Add(time.Hour)
 	hour := func(at time.Time) sql.NullTime { return sql.NullTime{Time: at, Valid: true} }
@@ -80,6 +80,41 @@ func TestContainerMeterCaptureStatusShowsEachContainer(t *testing.T) {
 	require.Len(t, f.rows(), 2)
 }
 
+func TestContainerMeterCaptureStatusCountsHoursWithoutReadingAndDecreases(t *testing.T) {
+	f := newMeterHourFixture(t)
+	start := f.hour.Add(-time.Hour)
+	f.startHoldAt(start)
+
+	// Hour A: the counter decreases in the hour. Hour B: no reading.
+	// Hour C: the first reading is lower than the last reading of hour A.
+	f.sample(start.Add(5*time.Minute), new(100.0))
+	f.sample(start.Add(50*time.Minute), new(90.0))
+	f.sample(f.hour.Add(10*time.Minute), nil)
+	f.sample(f.hour.Add(70*time.Minute), new(80.0))
+	f.closeAt(f.hour.Add(2 * time.Hour))
+
+	status := f.status()
+	require.Len(t, status, 1)
+	require.True(t, status[0].HasReading)
+	require.Equal(t, reading(80), status[0].LastReading)
+	require.Zero(t, status[0].Missing)
+	require.Equal(t, 1, status[0].WithoutReading)
+	require.Equal(t, 2, status[0].WithDecrease, "hour C is compared with hour A, the last hour that has a reading")
+
+	// A container whose samples have no reading has rows but no reading.
+	f = newMeterHourFixture(t)
+	f.sample(f.hour.Add(5*time.Minute), nil)
+	f.closeAt(f.hour.Add(2 * time.Hour))
+	status = f.status()
+	require.Len(t, status, 1)
+	require.False(t, status[0].HasReading)
+	require.True(t, status[0].LastClosedHour.Time.Equal(f.hour))
+	require.Equal(t, sql.NullInt32{Int32: 0, Valid: true}, status[0].LastClosedReadings)
+	require.Equal(t, 1, status[0].WithoutReading)
+	require.Equal(t, 1, status[0].Missing)
+	require.Zero(t, status[0].WithDecrease)
+}
+
 func TestContainerMeterCaptureStatusCountsMissingHoursAndGaps(t *testing.T) {
 	f := newMeterHourFixture(t)
 	start := f.hour.Add(-3 * time.Hour)
@@ -88,7 +123,7 @@ func TestContainerMeterCaptureStatusCountsMissingHoursAndGaps(t *testing.T) {
 	// Five hours close. The container sends a sample in the first and the last.
 	f.sample(start.Add(time.Minute), new(1.0))
 	f.sample(f.hour.Add(time.Hour+time.Minute), new(2.0))
-	f.close()
+	f.closeAt(f.hour.Add(2 * time.Hour))
 
 	status := f.status()
 	require.Len(t, status, 1)

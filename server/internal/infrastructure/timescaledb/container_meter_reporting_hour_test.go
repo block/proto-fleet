@@ -92,6 +92,14 @@ func (f *meterHourFixture) close() int {
 	return written
 }
 
+// closeAt closes the hours that ended at or before asOf, so the result does not
+// depend on the time of the call.
+func (f *meterHourFixture) closeAt(asOf time.Time) {
+	f.t.Helper()
+	_, err := f.db.ExecContext(f.t.Context(), "SELECT container_meter_reporting_hour_close($1,INTERVAL '0')", asOf)
+	require.NoError(f.t, err)
+}
+
 func (f *meterHourFixture) rows() []meterHour {
 	f.t.Helper()
 	rows, err := f.db.QueryContext(f.t.Context(), `SELECT bucket,sample_count,reading_count,decrease_count,
