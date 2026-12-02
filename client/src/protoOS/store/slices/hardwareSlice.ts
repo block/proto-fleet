@@ -43,9 +43,9 @@ export interface HardwareSlice extends HardwareState {
   reset: () => void;
   replaceHardware: (hardware: HardwareState, requestId?: number) => void;
 
-  // Compatibility writers/selectors for existing diagnostic stories and the
-  // v1 hashboard-detail endpoint. Stored values remain contract types.
-  setMiner: (miner: MinerHardwareData) => void;
+  // Legacy-view selectors and writers. The selectors convert the stored contract
+  // types to the legacy hardware view types. Stories and tests also seed the
+  // store through the writers.
   getMiner: () => MinerHardwareData | null;
   setControlBoard: (controlBoard: ControlBoardHardwareData) => void;
   getControlBoard: () => ControlBoardHardwareData | null;
@@ -53,24 +53,15 @@ export interface HardwareSlice extends HardwareState {
   addHashboard: (hashboard: HashboardHardwareData) => void;
   batchAddHashboards: (hashboards: HashboardHardwareData[]) => void;
   getHashboard: (serial: string) => HashboardHardwareData | undefined;
-  getHashboardBySlot: (slot: number) => HashboardHardwareData | undefined;
-  getHashboardsByBay: (bay: number) => HashboardHardwareData[];
   getBayCount: () => number;
   getSlotByHbSn: (serial: string) => number | undefined;
-  getBayByHbSn: (serial: string) => number | undefined;
-  setAsics: (asics: AsicHardwareData[]) => void;
-  addAsic: (asic: AsicHardwareData) => void;
   batchAddAsics: (asics: AsicHardwareData[]) => void;
   getAsic: (id: string) => AsicHardwareData | undefined;
   getAsicsByHashboard: (serial: string) => AsicHardwareData[];
-  getAsicPosition: (id: string) => { row?: number; column?: number } | undefined;
   getAsicRowsByHashboard: (serial: string) => number[];
   linkAsicToHashboard: (asicId: string, serial: string) => void;
-  setPsus: (psus: PsuHardwareData[]) => void;
   addPsu: (psu: PsuHardwareData) => void;
-  getPsu: (id: number) => PsuHardwareData | undefined;
   getAllPsus: () => PsuHardwareData[];
-  setFans: (fans: FanHardwareData[]) => void;
   addFan: (fan: FanHardwareData) => void;
   getFan: (slot: number) => FanHardwareData | undefined;
   getAllFans: () => FanHardwareData[];
@@ -327,7 +318,6 @@ export const createHardwareSlice: StateCreator<MinerStore, [["zustand/immer", ne
       });
     }),
   replaceHardware: (hardware, requestId) => set((state) => replaceHardwareSnapshot(state, hardware, requestId)),
-  setMiner: () => undefined,
   getMiner: () => {
     const state = get().hardware;
     const serials = [...state.hashboards.values()].map((board) => board.identity.value);
@@ -389,22 +379,6 @@ export const createHardwareSlice: StateCreator<MinerStore, [["zustand/immer", ne
   addHashboard: (item) => set((state) => upsertHashboard(state.hardware, item)),
   batchAddHashboards: (items) => set((state) => items.forEach((item) => upsertHashboard(state.hardware, item))),
   getHashboard: (serial) => hashboardView(get().hardware, serial),
-  getHashboardBySlot: (slot) => {
-    const state = get().hardware;
-    const node = state.topology
-      ? [...state.topology.hashboards.values()].find((item) => item.location?.slot === slot)
-      : undefined;
-    return node ? hashboardView(state, node.identity.value) : undefined;
-  },
-  getHashboardsByBay: (bay) => {
-    const state = get().hardware;
-    return state.topology
-      ? [...state.topology.hashboards.values()]
-          .filter((node) => node.location?.bay === bay)
-          .map((node) => hashboardView(state, node.identity.value))
-          .filter((item): item is HashboardHardwareData => !!item)
-      : [];
-  },
   getBayCount: () =>
     Math.max(
       0,
@@ -413,13 +387,6 @@ export const createHardwareSlice: StateCreator<MinerStore, [["zustand/immer", ne
       ),
     ),
   getSlotByHbSn: (serial) => nodeForSerial(get().hardware, serial)?.location?.slot,
-  getBayByHbSn: (serial) => nodeForSerial(get().hardware, serial)?.location?.bay,
-  setAsics: (items) =>
-    set((state) => {
-      state.hardware.asics.clear();
-      items.forEach((item) => upsertAsic(state.hardware, item));
-    }),
-  addAsic: (item) => set((state) => upsertAsic(state.hardware, item)),
   batchAddAsics: (items) =>
     set((state) => {
       const hashboardIds = new Map(
@@ -439,10 +406,6 @@ export const createHardwareSlice: StateCreator<MinerStore, [["zustand/immer", ne
       .filter((asic) => asic.hashboardId === hashboardId)
       .map((asic) => asicView(state, asic));
   },
-  getAsicPosition: (id) => {
-    const asic = get().hardware.asics.get(asAsicId(id));
-    return asic ? { row: asic.row, column: asic.column } : undefined;
-  },
   getAsicRowsByHashboard: (serial) => {
     const state = get().hardware;
     const hashboardId = hashboardIdForSerial(state, serial);
@@ -461,28 +424,7 @@ export const createHardwareSlice: StateCreator<MinerStore, [["zustand/immer", ne
       const id = asAsicId(asicId);
       if (node && !node.asicIds.includes(id)) node.asicIds.push(id);
     }),
-  setPsus: (items) =>
-    set((state) => {
-      state.hardware.psus.clear();
-      items.forEach((item) => upsertPsu(state.hardware, item));
-    }),
   addPsu: (item) => set((state) => upsertPsu(state.hardware, item)),
-  getPsu: (slot) => {
-    const item = [...get().hardware.psus.values()].find((psu) => psu.slot === slot);
-    return item
-      ? {
-          id: slot,
-          slot,
-          serial: item.serialNumber,
-          manufacturer: item.manufacturer,
-          model: item.model,
-          hwRevision: item.hardwareRevision,
-          firmware: item.firmware
-            ? { appVersion: item.firmware.application?.version, bootloaderVersion: item.firmware.bootloader?.version }
-            : undefined,
-        }
-      : undefined;
-  },
   getAllPsus: () =>
     [...get().hardware.psus.values()].map((item) => ({
       id: item.slot ?? 0,
@@ -495,11 +437,6 @@ export const createHardwareSlice: StateCreator<MinerStore, [["zustand/immer", ne
         ? { appVersion: item.firmware.application?.version, bootloaderVersion: item.firmware.bootloader?.version }
         : undefined,
     })),
-  setFans: (items) =>
-    set((state) => {
-      state.hardware.fans.clear();
-      items.forEach((item) => upsertFan(state.hardware, item));
-    }),
   addFan: (item) => set((state) => upsertFan(state.hardware, item)),
   getFan: (slot) => {
     const item = [...get().hardware.fans.values()].find((fan) => fan.slot === slot);

@@ -4,7 +4,6 @@ import { useTelemetry } from "./useTelemetry";
 import { moduleFixture } from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { useAuthErrors } from "@/protoOS/store/hooks/useAuth";
-import { useMinerPsuById } from "@/protoOS/store/hooks/useMiner";
 import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
@@ -55,7 +54,7 @@ describe("useTelemetry", () => {
     mockGetCurrentTelemetry.mockResolvedValue(ready.telemetry);
     const { result } = renderHook(() => {
       useTelemetry({ level: ["hashboard"], poll: false });
-      return useMinerPsuById(id);
+      return useMinerStore((state) => (state.hardware.psus.has(id) ? state.telemetry.psus.get(id) : null));
     });
     expect(result.current).toBeNull();
     await act(async () => {

@@ -31,7 +31,6 @@ vi.mock("../useMinerStore", () => ({
           },
           logout: mockLogout,
           setAuthTokens: vi.fn(),
-          setLoading: vi.fn(),
         },
         ui: {
           setShowLoginModal: mockSetShowLoginModal,
