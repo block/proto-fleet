@@ -1,0 +1,120 @@
+package hostedaccounts_test
+
+import (
+	"testing"
+
+	pb "github.com/block/proto-fleet/server/generated/grpc/hosted/v1"
+	"github.com/block/proto-fleet/server/internal/domain/hostedaccounts"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+)
+
+// replaceBoard physically swaps the allocated board out of its slot and installs
+// a fresh, unallocated board in its last confirmed position, so the view can
+// suggest the new board as a replacement. It returns the replacement board.
+func (f fixture) replaceBoard(t *testing.T, module, controller, oldBoard int64, position int) int64 {
+	t.Helper()
+	// Bind the board evidence to the controller and make its current inventory
+	// fresh and complete, the only state that can confirm a board is gone.
+	_, err := f.db.ExecContext(t.Context(), `UPDATE hashboard_installation SET device_id=$2 WHERE module_id=$1`, module, controller)
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(t.Context(), `UPDATE container_module SET identity_confirmed=true, retired_at=NULL WHERE id=$1`, module)
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(t.Context(), `UPDATE container_tank SET present=true WHERE device_id=$1`, controller)
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(t.Context(), `UPDATE container_inventory SET hashboard_inventory_complete=true, observed_at=now() WHERE device_id=$1`, controller)
+	require.NoError(t, err)
+
+	// The allocated board is no longer observed or installed anywhere.
+	_, err = f.db.ExecContext(t.Context(), `UPDATE hashboard_observation SET released_at=now() WHERE hashboard_id=$1`, oldBoard)
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(t.Context(), `UPDATE hashboard_installation SET removed_at=now() WHERE hashboard_id=$1`, oldBoard)
+	require.NoError(t, err)
+
+	var newBoard int64
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO hashboard(org_id,first_seen_at,last_seen_at) VALUES($1,now(),now()) RETURNING id`, f.org).Scan(&newBoard))
+	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hashboard_observation(hashboard_id,device_id,last_seen_at) VALUES($1,$2,now())`, newBoard, controller)
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hashboard_installation(hashboard_id,module_id,position,device_id,installed_at,last_seen_at) VALUES($1,$2,$3,$4,now(),now())`, newBoard, module, position, controller)
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(t.Context(), `UPDATE hashboard_slot SET hashboard_id=$2, occupancy='occupied', unavailable_reason='', observed_at=now() WHERE module_id=$1 AND position=$3`, module, newBoard, position)
+	require.NoError(t, err)
+	return newBoard
+}
+
+func TestListAssetDiscrepanciesHostReviewAndCountParity(t *testing.T) {
+	f := setup(t)
+	client := f.client(t, "Client", f.user, hostedaccounts.AllCapabilities)
+	module, controller := f.miningModule(t)
+	var oldBoard int64
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT hashboard_id FROM hashboard_installation WHERE module_id=$1 AND position=1`, module).Scan(&oldBoard))
+	require.NoError(t, f.allocate(t, f.host, f.root, client.AccountID, pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selected(7, oldBoard, 0)))
+	newBoard := f.replaceBoard(t, module, controller, oldBoard, 1)
+
+	// The view and the two consumers must agree on the classification.
+	var condition string
+	var candidate int64
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT condition, candidate_board_id FROM hosted_hashboard_allocation_discrepancy WHERE organization_id=$1 AND board_id=$2`, f.org, oldBoard).Scan(&condition, &candidate))
+	require.Equal(t, "replacement_suggested", condition, "fixture must produce the intended scenario")
+	require.Equal(t, newBoard, candidate)
+
+	resp, err := f.svc.ListAssetDiscrepancies(t.Context(), f.host, f.org, &pb.ListAccountAssetDiscrepanciesRequest{AccountId: f.root})
+	require.NoError(t, err)
+	require.True(t, resp.InventoryAvailable)
+	require.True(t, resp.CanManage)
+	require.Len(t, resp.Discrepancies, 1)
+	d := resp.Discrepancies[0]
+	require.Equal(t, pb.AssetDiscrepancyCondition_ASSET_DISCREPANCY_CONDITION_REPLACEMENT_SUGGESTED, d.Condition)
+	require.NotNil(t, d.OldBoard)
+	require.Equal(t, oldBoard, d.OldBoard.Id)
+	require.NotNil(t, d.SuggestedBoard)
+	require.Equal(t, newBoard, d.SuggestedBoard.Id)
+	require.Equal(t, client.AccountID, d.OwnerAccountId)
+	require.Equal(t, "Client", d.OwnerAccountName)
+	require.NotNil(t, d.EvidenceTime)
+
+	// The per-client badge count is classified identically to the detail row.
+	children, err := f.svc.ListChildren(t.Context(), f.host, f.org, f.root)
+	require.NoError(t, err)
+	var summary *hostedaccounts.ClientManagementSummary
+	for _, row := range children {
+		if row.AccountID == client.AccountID {
+			summary = row.ManagementSummary
+		}
+	}
+	require.NotNil(t, summary)
+	require.EqualValues(t, 1, summary.AssetDiscrepancyCount)
+	require.True(t, summary.InventoryAvailable)
+
+	// Narrowing to the client returns the same affected board.
+	scoped, err := f.svc.ListAssetDiscrepancies(t.Context(), f.host, f.org, &pb.ListAccountAssetDiscrepanciesRequest{AccountId: f.root, ClientAccountId: &client.AccountID})
+	require.NoError(t, err)
+	require.Len(t, scoped.Discrepancies, 1)
+	require.Equal(t, oldBoard, scoped.Discrepancies[0].OldBoard.Id)
+}
+
+func TestListAssetDiscrepanciesAuthorizationBoundaries(t *testing.T) {
+	f := setup(t)
+	client := f.client(t, "Client", f.user, hostedaccounts.AllCapabilities)
+
+	// Review is host-only: a client administrator without host delegation cannot
+	// read the host's allocation discrepancies.
+	_, err := f.svc.ListAssetDiscrepancies(t.Context(), f.user, f.org, &pb.ListAccountAssetDiscrepanciesRequest{AccountId: f.root})
+	require.Error(t, err, "a non-host actor cannot review host discrepancies")
+
+	// The request account must be the host root, never a client workspace.
+	_, err = f.svc.ListAssetDiscrepancies(t.Context(), f.host, f.org, &pb.ListAccountAssetDiscrepanciesRequest{AccountId: client.AccountID})
+	require.Error(t, err, "discrepancy review is scoped to the host root account")
+
+	// An unknown client filter is rejected rather than silently returning all.
+	unknown := uuid.NewString()
+	_, err = f.svc.ListAssetDiscrepancies(t.Context(), f.host, f.org, &pb.ListAccountAssetDiscrepanciesRequest{AccountId: f.root, ClientAccountId: &unknown})
+	require.Error(t, err, "an unrecognized client filter is an invalid argument")
+
+	// A clean host root returns an empty, verified-complete result.
+	resp, err := f.svc.ListAssetDiscrepancies(t.Context(), f.host, f.org, &pb.ListAccountAssetDiscrepanciesRequest{AccountId: f.root})
+	require.NoError(t, err)
+	require.Empty(t, resp.Discrepancies)
+	require.True(t, resp.InventoryAvailable)
+	require.True(t, resp.CanManage)
+}

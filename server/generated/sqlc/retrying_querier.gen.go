@@ -8642,6 +8642,18 @@ func (q *retryingQuerier) ListHostReportingAccounts(ctx context.Context, arg Lis
 	return result, err
 }
 
+func (q *retryingQuerier) ListHostedAccountAllocationDiscrepancies(ctx context.Context, arg ListHostedAccountAllocationDiscrepanciesParams) ([]ListHostedAccountAllocationDiscrepanciesRow, error) {
+	var result []ListHostedAccountAllocationDiscrepanciesRow
+	err := q.retrier.RetryQuery(ctx, "ListHostedAccountAllocationDiscrepancies", func() error {
+		callResult, callErr := q.next.ListHostedAccountAllocationDiscrepancies(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListHostedAccountAncestorGrants(ctx context.Context, arg ListHostedAccountAncestorGrantsParams) ([]HostedAccountAncestorGrant, error) {
 	var result []HostedAccountAncestorGrant
 	err := q.retrier.RetryQuery(ctx, "ListHostedAccountAncestorGrants", func() error {

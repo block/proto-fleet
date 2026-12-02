@@ -18,6 +18,18 @@ func (h *Handler) ReplaceAccountHashboard(ctx context.Context, request *connect.
 	return connect.NewResponse(&pb.ReplaceAccountHashboardResponse{}), nil
 }
 
+func (h *Handler) ListAccountAssetDiscrepancies(ctx context.Context, request *connect.Request[pb.ListAccountAssetDiscrepanciesRequest]) (*connect.Response[pb.ListAccountAssetDiscrepanciesResponse], error) {
+	info, err := principal(ctx, request.Msg.AccountId)
+	if err != nil {
+		return nil, err
+	}
+	result, err := h.accounts.ListAssetDiscrepancies(ctx, info.UserID, info.OrganizationID, request.Msg)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(result), nil
+}
+
 func (h *Handler) GetAccountMiningSummary(ctx context.Context, request *connect.Request[pb.GetAccountMiningSummaryRequest]) (*connect.Response[pb.GetAccountMiningSummaryResponse], error) {
 	info, err := principal(ctx, request.Msg.AccountId)
 	if err != nil {

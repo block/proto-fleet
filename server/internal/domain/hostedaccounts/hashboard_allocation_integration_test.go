@@ -351,6 +351,10 @@ func TestHashboardAllocationMigrationPreservesLegacyBoundaries(t *testing.T) {
 			// Reconstruct the pre-hashboard schema without later lifecycle triggers.
 			_, err = f.db.ExecContext(t.Context(), `DROP TRIGGER hosted_allocation_pool_transition ON hosted_account_asset; DROP TRIGGER device_pairing_pool_transition ON device_pairing`)
 			require.NoError(t, err)
+			// Remove the later discrepancy view before exercising the older schema;
+			// it depends on columns these down migrations drop.
+			_, err = f.db.ExecContext(t.Context(), `DROP VIEW IF EXISTS hosted_hashboard_allocation_discrepancy`)
+			require.NoError(t, err)
 			for _, name := range []string{
 				"001098_internal_activation_pool_inventory",
 				"001052_internal_hashboard_allocation_consumers",

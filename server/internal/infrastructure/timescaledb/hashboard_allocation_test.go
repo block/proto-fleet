@@ -373,6 +373,10 @@ func TestAutomaticHashboardReplacementDoesNotInferPreUpgradeOrdering(t *testing.
 	pending := replacementSnapshot(r.base.Add(time.Second), "new")
 	pending.Tanks[0].Modules[0].IdentityConfirmed = false
 	require.NoError(t, r.store(t, pending))
+	// Remove the later discrepancy view before exercising the older schema; it
+	// depends on columns this down migration drops.
+	_, err := r.db.ExecContext(t.Context(), "DROP VIEW IF EXISTS hosted_hashboard_allocation_discrepancy")
+	require.NoError(t, err)
 	// Reapply the migration with an existing pending replacement. It cannot
 	// reconstruct which manual decisions followed its installation or removal.
 	for _, direction := range []string{"down", "up"} {

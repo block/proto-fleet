@@ -225,6 +225,7 @@ func requiresSelectedAccount(procedure string) bool {
 		hostedv1connect.HostedAccountServiceGetAccountAssetDetailProcedure,
 		hostedv1connect.HostedAccountServiceGetAccountMiningSummaryProcedure,
 		hostedv1connect.HostedAccountServiceListAccountAssetsProcedure,
+		hostedv1connect.HostedAccountServiceListAccountAssetDiscrepanciesProcedure,
 		hostedv1connect.HostedAccountServiceAssignAccountAssetsProcedure,
 		hostedv1connect.HostedAccountServiceReplaceAccountHashboardProcedure:
 		return true
@@ -293,6 +294,7 @@ func allowsSelectedAccount(procedure string) bool {
 		hostedv1connect.HostedAccountServiceGetAccountAssetDetailProcedure,
 		hostedv1connect.HostedAccountServiceGetAccountMiningSummaryProcedure,
 		hostedv1connect.HostedAccountServiceListAccountAssetsProcedure,
+		hostedv1connect.HostedAccountServiceListAccountAssetDiscrepanciesProcedure,
 		hostedv1connect.HostedAccountServiceAssignAccountAssetsProcedure,
 		hostedv1connect.HostedAccountServiceReplaceAccountHashboardProcedure,
 		hostedv1connect.HostedAccountServiceCreateAccountKeyProcedure,

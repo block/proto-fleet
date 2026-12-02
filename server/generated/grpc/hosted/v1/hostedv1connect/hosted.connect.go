@@ -151,6 +151,9 @@ const (
 	// HostedAccountServiceReplaceAccountHashboardProcedure is the fully-qualified name of the
 	// HostedAccountService's ReplaceAccountHashboard RPC.
 	HostedAccountServiceReplaceAccountHashboardProcedure = "/hosted.v1.HostedAccountService/ReplaceAccountHashboard"
+	// HostedAccountServiceListAccountAssetDiscrepanciesProcedure is the fully-qualified name of the
+	// HostedAccountService's ListAccountAssetDiscrepancies RPC.
+	HostedAccountServiceListAccountAssetDiscrepanciesProcedure = "/hosted.v1.HostedAccountService/ListAccountAssetDiscrepancies"
 	// HostedAccountServiceListAccountsProcedure is the fully-qualified name of the
 	// HostedAccountService's ListAccounts RPC.
 	HostedAccountServiceListAccountsProcedure = "/hosted.v1.HostedAccountService/ListAccounts"
@@ -254,6 +257,7 @@ type HostedAccountServiceClient interface {
 	ListAccountAssets(context.Context, *connect.Request[v1.ListAccountAssetsRequest]) (*connect.Response[v1.ListAccountAssetsResponse], error)
 	AssignAccountAssets(context.Context, *connect.Request[v1.AssignAccountAssetsRequest]) (*connect.Response[v1.AssignAccountAssetsResponse], error)
 	ReplaceAccountHashboard(context.Context, *connect.Request[v1.ReplaceAccountHashboardRequest]) (*connect.Response[v1.ReplaceAccountHashboardResponse], error)
+	ListAccountAssetDiscrepancies(context.Context, *connect.Request[v1.ListAccountAssetDiscrepanciesRequest]) (*connect.Response[v1.ListAccountAssetDiscrepanciesResponse], error)
 	ListAccounts(context.Context, *connect.Request[v1.ListAccountsRequest]) (*connect.Response[v1.ListAccountsResponse], error)
 	GetAccount(context.Context, *connect.Request[v1.GetAccountRequest]) (*connect.Response[v1.GetAccountResponse], error)
 	ListChildren(context.Context, *connect.Request[v1.ListChildrenRequest]) (*connect.Response[v1.ListChildrenResponse], error)
@@ -481,6 +485,11 @@ func NewHostedAccountServiceClient(httpClient connect.HTTPClient, baseURL string
 			baseURL+HostedAccountServiceReplaceAccountHashboardProcedure,
 			opts...,
 		),
+		listAccountAssetDiscrepancies: connect.NewClient[v1.ListAccountAssetDiscrepanciesRequest, v1.ListAccountAssetDiscrepanciesResponse](
+			httpClient,
+			baseURL+HostedAccountServiceListAccountAssetDiscrepanciesProcedure,
+			opts...,
+		),
 		listAccounts: connect.NewClient[v1.ListAccountsRequest, v1.ListAccountsResponse](
 			httpClient,
 			baseURL+HostedAccountServiceListAccountsProcedure,
@@ -625,6 +634,7 @@ type hostedAccountServiceClient struct {
 	listAccountAssets                  *connect.Client[v1.ListAccountAssetsRequest, v1.ListAccountAssetsResponse]
 	assignAccountAssets                *connect.Client[v1.AssignAccountAssetsRequest, v1.AssignAccountAssetsResponse]
 	replaceAccountHashboard            *connect.Client[v1.ReplaceAccountHashboardRequest, v1.ReplaceAccountHashboardResponse]
+	listAccountAssetDiscrepancies      *connect.Client[v1.ListAccountAssetDiscrepanciesRequest, v1.ListAccountAssetDiscrepanciesResponse]
 	listAccounts                       *connect.Client[v1.ListAccountsRequest, v1.ListAccountsResponse]
 	getAccount                         *connect.Client[v1.GetAccountRequest, v1.GetAccountResponse]
 	listChildren                       *connect.Client[v1.ListChildrenRequest, v1.ListChildrenResponse]
@@ -844,6 +854,11 @@ func (c *hostedAccountServiceClient) ReplaceAccountHashboard(ctx context.Context
 	return c.replaceAccountHashboard.CallUnary(ctx, req)
 }
 
+// ListAccountAssetDiscrepancies calls hosted.v1.HostedAccountService.ListAccountAssetDiscrepancies.
+func (c *hostedAccountServiceClient) ListAccountAssetDiscrepancies(ctx context.Context, req *connect.Request[v1.ListAccountAssetDiscrepanciesRequest]) (*connect.Response[v1.ListAccountAssetDiscrepanciesResponse], error) {
+	return c.listAccountAssetDiscrepancies.CallUnary(ctx, req)
+}
+
 // ListAccounts calls hosted.v1.HostedAccountService.ListAccounts.
 func (c *hostedAccountServiceClient) ListAccounts(ctx context.Context, req *connect.Request[v1.ListAccountsRequest]) (*connect.Response[v1.ListAccountsResponse], error) {
 	return c.listAccounts.CallUnary(ctx, req)
@@ -985,6 +1000,7 @@ type HostedAccountServiceHandler interface {
 	ListAccountAssets(context.Context, *connect.Request[v1.ListAccountAssetsRequest]) (*connect.Response[v1.ListAccountAssetsResponse], error)
 	AssignAccountAssets(context.Context, *connect.Request[v1.AssignAccountAssetsRequest]) (*connect.Response[v1.AssignAccountAssetsResponse], error)
 	ReplaceAccountHashboard(context.Context, *connect.Request[v1.ReplaceAccountHashboardRequest]) (*connect.Response[v1.ReplaceAccountHashboardResponse], error)
+	ListAccountAssetDiscrepancies(context.Context, *connect.Request[v1.ListAccountAssetDiscrepanciesRequest]) (*connect.Response[v1.ListAccountAssetDiscrepanciesResponse], error)
 	ListAccounts(context.Context, *connect.Request[v1.ListAccountsRequest]) (*connect.Response[v1.ListAccountsResponse], error)
 	GetAccount(context.Context, *connect.Request[v1.GetAccountRequest]) (*connect.Response[v1.GetAccountResponse], error)
 	ListChildren(context.Context, *connect.Request[v1.ListChildrenRequest]) (*connect.Response[v1.ListChildrenResponse], error)
@@ -1208,6 +1224,11 @@ func NewHostedAccountServiceHandler(svc HostedAccountServiceHandler, opts ...con
 		svc.ReplaceAccountHashboard,
 		opts...,
 	)
+	hostedAccountServiceListAccountAssetDiscrepanciesHandler := connect.NewUnaryHandler(
+		HostedAccountServiceListAccountAssetDiscrepanciesProcedure,
+		svc.ListAccountAssetDiscrepancies,
+		opts...,
+	)
 	hostedAccountServiceListAccountsHandler := connect.NewUnaryHandler(
 		HostedAccountServiceListAccountsProcedure,
 		svc.ListAccounts,
@@ -1388,6 +1409,8 @@ func NewHostedAccountServiceHandler(svc HostedAccountServiceHandler, opts ...con
 			hostedAccountServiceAssignAccountAssetsHandler.ServeHTTP(w, r)
 		case HostedAccountServiceReplaceAccountHashboardProcedure:
 			hostedAccountServiceReplaceAccountHashboardHandler.ServeHTTP(w, r)
+		case HostedAccountServiceListAccountAssetDiscrepanciesProcedure:
+			hostedAccountServiceListAccountAssetDiscrepanciesHandler.ServeHTTP(w, r)
 		case HostedAccountServiceListAccountsProcedure:
 			hostedAccountServiceListAccountsHandler.ServeHTTP(w, r)
 		case HostedAccountServiceGetAccountProcedure:
@@ -1591,6 +1614,10 @@ func (UnimplementedHostedAccountServiceHandler) AssignAccountAssets(context.Cont
 
 func (UnimplementedHostedAccountServiceHandler) ReplaceAccountHashboard(context.Context, *connect.Request[v1.ReplaceAccountHashboardRequest]) (*connect.Response[v1.ReplaceAccountHashboardResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hosted.v1.HostedAccountService.ReplaceAccountHashboard is not implemented"))
+}
+
+func (UnimplementedHostedAccountServiceHandler) ListAccountAssetDiscrepancies(context.Context, *connect.Request[v1.ListAccountAssetDiscrepanciesRequest]) (*connect.Response[v1.ListAccountAssetDiscrepanciesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("hosted.v1.HostedAccountService.ListAccountAssetDiscrepancies is not implemented"))
 }
 
 func (UnimplementedHostedAccountServiceHandler) ListAccounts(context.Context, *connect.Request[v1.ListAccountsRequest]) (*connect.Response[v1.ListAccountsResponse], error) {

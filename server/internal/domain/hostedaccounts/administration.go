@@ -40,6 +40,12 @@ type ClientManagementSummary struct {
 	HashboardCount int64
 	ContainerCount int64
 	LoginCount     int64
+	// AssetDiscrepancyCount is the number of the client's allocated boards that
+	// are currently a discrepancy. InventoryAvailable is false when current
+	// inventory for one or more of those boards cannot be read, so the count
+	// understates the true total and must not be shown as a verified clean result.
+	AssetDiscrepancyCount int64
+	InventoryAvailable    bool
 }
 
 type Member struct {
@@ -96,6 +102,7 @@ func (s *Service) listAccountSummaries(ctx context.Context, actorID, orgID int64
 			item.ManagementSummary = &ClientManagementSummary{
 				MinerCount: row.MinerCount, ModuleCount: row.ModuleCount, HashboardCount: row.HashboardCount,
 				ContainerCount: row.ContainerCount, LoginCount: row.LoginCount,
+				AssetDiscrepancyCount: row.AssetDiscrepancyCount, InventoryAvailable: row.InventoryAvailable,
 			}
 		}
 		result = append(result, item)

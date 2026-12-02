@@ -2334,6 +2334,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listHostReportingAccountsStmt, err = db.PrepareContext(ctx, listHostReportingAccounts); err != nil {
 		return nil, fmt.Errorf("error preparing query ListHostReportingAccounts: %w", err)
 	}
+	if q.listHostedAccountAllocationDiscrepanciesStmt, err = db.PrepareContext(ctx, listHostedAccountAllocationDiscrepancies); err != nil {
+		return nil, fmt.Errorf("error preparing query ListHostedAccountAllocationDiscrepancies: %w", err)
+	}
 	if q.listHostedAccountAncestorGrantsStmt, err = db.PrepareContext(ctx, listHostedAccountAncestorGrants); err != nil {
 		return nil, fmt.Errorf("error preparing query ListHostedAccountAncestorGrants: %w", err)
 	}
@@ -7929,6 +7932,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listHostReportingAccountsStmt: %w", cerr)
 		}
 	}
+	if q.listHostedAccountAllocationDiscrepanciesStmt != nil {
+		if cerr := q.listHostedAccountAllocationDiscrepanciesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listHostedAccountAllocationDiscrepanciesStmt: %w", cerr)
+		}
+	}
 	if q.listHostedAccountAncestorGrantsStmt != nil {
 		if cerr := q.listHostedAccountAncestorGrantsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listHostedAccountAncestorGrantsStmt: %w", cerr)
@@ -11638,6 +11646,7 @@ type Queries struct {
 	listHashboardPoolIntentsStmt                                *sql.Stmt
 	listHostMiningGroupPoolRevisionsStmt                        *sql.Stmt
 	listHostReportingAccountsStmt                               *sql.Stmt
+	listHostedAccountAllocationDiscrepanciesStmt                *sql.Stmt
 	listHostedAccountAncestorGrantsStmt                         *sql.Stmt
 	listHostedAccountAssetChildrenStmt                          *sql.Stmt
 	listHostedAccountAssetFilterOptionsStmt                     *sql.Stmt
@@ -12994,6 +13003,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listHashboardPoolIntentsStmt:                                q.listHashboardPoolIntentsStmt,
 		listHostMiningGroupPoolRevisionsStmt:                        q.listHostMiningGroupPoolRevisionsStmt,
 		listHostReportingAccountsStmt:                               q.listHostReportingAccountsStmt,
+		listHostedAccountAllocationDiscrepanciesStmt:                q.listHostedAccountAllocationDiscrepanciesStmt,
 		listHostedAccountAncestorGrantsStmt:                         q.listHostedAccountAncestorGrantsStmt,
 		listHostedAccountAssetChildrenStmt:                          q.listHostedAccountAssetChildrenStmt,
 		listHostedAccountAssetFilterOptionsStmt:                     q.listHostedAccountAssetFilterOptionsStmt,
