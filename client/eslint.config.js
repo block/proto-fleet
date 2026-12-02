@@ -159,7 +159,8 @@ export default [
         {
           patterns: [
             {
-              group: ["@/protoOS", "@/protoOS/**", "@/protoFleet", "@/protoFleet/**"],
+              // The `**/` globs match the `@/` alias and relative paths (../../protoOS/…).
+              group: ["**/protoOS", "**/protoOS/**", "**/protoFleet", "**/protoFleet/**"],
               message:
                 "shared must not import from protoOS or protoFleet. Pass app data through props, or move the code into the app.",
             },

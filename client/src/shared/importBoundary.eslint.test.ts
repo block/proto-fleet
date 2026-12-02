@@ -43,20 +43,26 @@ describe("shared layer boundary (eslint no-restricted-imports)", () => {
     });
   });
 
-  it.each(["@/protoOS/store", "@/protoOS", "@/protoFleet/api/useOnboardedStatus", "@/protoFleet"])(
-    "rejects a shared import of %s",
-    async (specifier) => {
-      const violations = await boundaryViolations(
-        `import value from "${specifier}";\n`,
-        "src/shared/components/__boundaryProbe__.tsx",
-      );
-      expect(violations).toHaveLength(1);
-    },
-  );
-
-  it("allows a shared import of shared code", async () => {
+  it.each([
+    "@/protoOS/store",
+    "@/protoOS",
+    "@/protoFleet/api/useOnboardedStatus",
+    "@/protoFleet",
+    "../../protoOS/store",
+    "../../protoOS",
+    "../../protoFleet/api/useOnboardedStatus",
+    "../../protoFleet",
+  ])("rejects a shared import of %s", async (specifier) => {
     const violations = await boundaryViolations(
-      `import Button from "@/shared/components/Button";\n`,
+      `import value from "${specifier}";\n`,
+      "src/shared/components/__boundaryProbe__.tsx",
+    );
+    expect(violations).toHaveLength(1);
+  });
+
+  it.each(["@/shared/components/Button", "../Button"])("allows a shared import of %s", async (specifier) => {
+    const violations = await boundaryViolations(
+      `import Button from "${specifier}";\n`,
       "src/shared/components/__boundaryProbe__.tsx",
     );
     expect(violations).toHaveLength(0);
