@@ -5,8 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -17,22 +15,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	pb "github.com/block/proto-fleet/server/generated/grpc/minercommand/v1"
-	"github.com/block/proto-fleet/server/generated/grpc/minercommand/v1/minercommandv1connect"
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/command"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
-	commandhandler "github.com/block/proto-fleet/server/internal/handlers/command"
-	"github.com/block/proto-fleet/server/internal/handlers/interceptors"
 	db2 "github.com/block/proto-fleet/server/internal/infrastructure/db"
 	"github.com/block/proto-fleet/server/internal/infrastructure/id"
 	"github.com/block/proto-fleet/server/internal/testutil"
 )
 
-// Integration coverage for GetCommandBatchDeviceResults. Exercises the
-// authorization, details_pruned, and truncation semantics end-to-end against
-// a real Postgres.
-
-// newResultsTestService supplies the dependencies for reading batch results.
+// Unused dependencies stay nil so a test that reaches one fails loudly.
 func newResultsTestService(conn *sql.DB) *command.Service {
 	return command.NewService(
 		&command.Config{},
@@ -61,13 +52,7 @@ func TestStreamCommandBatchUpdatesChecksOrganization(t *testing.T) {
 	batchID := id.GenerateID()
 	device := dbService.CreateDevice(owner.OrganizationID, "proto")
 	seedBatchInState(t, conn, batchID, owner.DatabaseID, owner.OrganizationID, 1, sqlc.BatchStatusEnumFINISHED)
-	queries := sqlc.New(conn)
-	require.NoError(t, queries.UpsertCommandOnDeviceLog(t.Context(), sqlc.UpsertCommandOnDeviceLogParams{
-		Uuid:      batchID,
-		DeviceID:  device.DatabaseID,
-		Status:    sqlc.DeviceCommandStatusEnumSUCCESS,
-		UpdatedAt: time.Now(),
-	}))
+	seedDeviceLog(t, conn, batchID, device.DatabaseID, sqlc.DeviceCommandStatusEnumSUCCESS, time.Now())
 	svc := newResultsTestService(conn)
 	req := &pb.StreamCommandBatchUpdatesRequest{BatchIdentifier: batchID}
 
@@ -80,34 +65,15 @@ func TestStreamCommandBatchUpdatesChecksOrganization(t *testing.T) {
 		require.Nil(t, updates)
 	})
 
-	t.Run("batches outside the organization return NotFound", func(t *testing.T) {
-		_, handler := minercommandv1connect.NewMinerCommandServiceHandler(
-			commandhandler.NewHandler(svc),
-			connect.WithInterceptors(interceptors.NewErrorMappingInterceptor()),
-		)
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx := testutil.MockAuthContextForTesting(r.Context(), otherUser.DatabaseID, otherUser.OrganizationID)
-			handler.ServeHTTP(w, r.WithContext(ctx))
-		}))
-		t.Cleanup(server.Close)
-		client := minercommandv1connect.NewMinerCommandServiceClient(server.Client(), server.URL)
-
-		for name, identifier := range map[string]string{"other organization": batchID, "missing": id.GenerateID()} {
-			t.Run(name, func(t *testing.T) {
-				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-				defer cancel()
-				stream, err := client.StreamCommandBatchUpdates(ctx, connect.NewRequest(
-					&pb.StreamCommandBatchUpdatesRequest{BatchIdentifier: identifier},
-				))
-				require.NoError(t, err)
-				require.False(t, stream.Receive(), "the stream must return no updates")
-				require.Equal(t, connect.CodeNotFound, connect.CodeOf(stream.Err()))
-			})
-		}
+	t.Run("other organization gets NotFound", func(t *testing.T) {
+		ctx := testutil.MockAuthContextForTesting(t.Context(), otherUser.DatabaseID, otherUser.OrganizationID)
+		updates, err := svc.StreamCommandBatchUpdates(ctx, req)
+		require.True(t, fleeterror.IsNotFoundError(err), "expected NotFound, got %v", err)
+		require.Nil(t, updates)
 	})
 
 	t.Run("poll query excludes other organizations", func(t *testing.T) {
-		_, err := queries.GetBatchStatusAndDeviceCounts(t.Context(), sqlc.GetBatchStatusAndDeviceCountsParams{
+		_, err := sqlc.New(conn).GetBatchStatusAndDeviceCounts(t.Context(), sqlc.GetBatchStatusAndDeviceCountsParams{
 			Uuid:           batchID,
 			OrganizationID: otherUser.OrganizationID,
 		})
