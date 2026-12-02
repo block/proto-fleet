@@ -21,12 +21,10 @@ export interface Rail {
 }
 
 /**
- * Everything about rendering a hashboard that varies by device type.
+ * The hashboard rendering settings that vary by module model.
  *
- * One descriptor is resolved per device (see `layouts.ts`) and read through
- * `useHashboardLayout()`, so the components below it hold no device
- * conditionals. Supporting a new device type means adding a descriptor, not
- * editing components.
+ * `layouts.ts` has one descriptor for each module model, and components read
+ * the applicable one through `useHashboardLayout()`.
  */
 export interface HashboardLayout {
   /**
@@ -74,7 +72,7 @@ export interface HashboardLayout {
   card: {
     title: (slot: number | undefined) => string;
     showEfficiency: boolean;
-    /** Rigs show a slot-position indicator; container modules do not. */
+    /** Shows the slot-position indicator for `totalSlots` slots on the summary card. */
     showSlotIndicator: boolean;
     totalSlots: number;
     /** Pixel height per ASIC row in the preview heatmap; undefined = default. */

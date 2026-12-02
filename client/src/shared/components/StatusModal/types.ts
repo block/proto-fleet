@@ -56,7 +56,7 @@ export interface ComponentMetadata {
   };
 }
 
-// Props for the ComponentStatusModal
+// Props for ComponentStatusModalContent
 export interface ComponentStatusModalProps {
   summary?: string; // e.g., "Hashboard 3 has multiple errors"
   /** Qualifies readings separately from the fault title. */

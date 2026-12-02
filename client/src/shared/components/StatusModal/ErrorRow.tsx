@@ -16,7 +16,7 @@ export interface ErrorRowProps {
 
 /**
  * Generic error row component used in status modals
- * Handles consistent layout for both MinerStatusModal and ComponentStatusModal
+ * Handles consistent layout for both MinerStatusModalContent and ComponentStatusModalContent
  */
 const ErrorRow = ({ icon, title, subtitle, onClick, action, divider = true }: ErrorRowProps) => {
   const content = (

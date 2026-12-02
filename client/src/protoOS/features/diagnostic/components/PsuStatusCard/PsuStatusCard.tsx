@@ -21,9 +21,8 @@ import TemperatureValue from "@/shared/components/TemperatureValue";
 import VoltageValue from "@/shared/components/VoltageValue";
 
 type PsuStatusCardProps = ({ slot: number; componentId?: never } | { componentId: ComponentId; slot?: never }) & {
-  // Container modules group the single PSU with the controllers under one
-  // "Hardware" section, where the slot-position indicator is meaningless clutter.
-  // Rigs omit this prop, so the indicator renders exactly as before.
+  // Shows the slot-position indicator. The default shows it only for a PSU that
+  // is addressed by slot.
   showComponentIcon?: boolean;
 };
 

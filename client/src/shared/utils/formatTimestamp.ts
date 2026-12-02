@@ -30,7 +30,8 @@ export const formatTimestamp = (timestamp?: number, options: FormatTimestampOpti
 };
 
 /**
- * Format timestamp as "MM/DD/YY h:mm:ss PM" with zero-padded month/day.
+ * Format timestamp in the browser locale with 2-digit month, day, and year, and
+ * with seconds (en-US: "MM/DD/YY, h:mm:ss PM").
  * Used by the Activity page for a more compact display format.
  *
  * @param timestamp - Unix timestamp in seconds

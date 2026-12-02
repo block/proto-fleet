@@ -1,9 +1,11 @@
 import { ErrorProps } from "@/protoOS/api/apiResponseTypes";
 
-// Mirrors the firmware default-password contract encoded in
-// `server/sdk/v1/errors.go` (see TestDefaultPasswordContract). If the markers
-// below drift from the SDK constants, default-password detection silently
-// breaks on the client. Keep them in sync; the Go contract test is authoritative.
+// Mirrors the Proto firmware default-password markers in
+// `plugin/proto/pkg/proto/client.go` (`defaultPasswordMessageMarker`,
+// `defaultPasswordCodeMarker`), which TestProtoDefaultPasswordContract pins.
+// If the markers below drift from those constants, default-password detection
+// silently breaks on the client. Keep them in sync; the Go contract test is
+// authoritative.
 export const DEFAULT_PASSWORD_CODE = "default_password_active";
 export const DEFAULT_PASSWORD_MESSAGE_MARKER = "default password must be changed";
 
