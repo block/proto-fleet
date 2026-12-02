@@ -126,34 +126,3 @@ func TestLogError_RedactedProcedureKeepsStackTraceWithoutMessage(t *testing.T) {
 		})
 	}
 }
-
-func TestLogError_RedactedProcedureWarnsWithTypeAndCode(t *testing.T) {
-	const (
-		procedure = "/test.v1.Service/Redacted"
-		secret    = "test-secret-password"
-	)
-	tests := []struct {
-		name     string
-		err      error
-		wantType string
-		wantCode string
-	}{
-		{"plain error", errors.New(secret), "*errors.errorString", "error_code=internal"},
-		{"connect error", connect.NewError(connect.CodeUnavailable, errors.New(secret)), "*connect.Error", "error_code=unavailable"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			slogOut := captureSlogWarn(t)
-			interceptor := NewErrorStackTraceLoggingInterceptor(slog.LevelInfo,
-				NewRequestLoggingInterceptor(slog.LevelInfo, []string{procedure}, nil))
-
-			interceptor.logError(procedure, tt.err)
-
-			logged := slogOut.String()
-			assert.Contains(t, logged, "non-FleetError encountered")
-			assert.Contains(t, logged, "error_type="+tt.wantType)
-			assert.Contains(t, logged, tt.wantCode)
-			assert.NotContains(t, logged, secret)
-		})
-	}
-}

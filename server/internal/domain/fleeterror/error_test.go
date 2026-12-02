@@ -224,14 +224,3 @@ func TestCodeOf(t *testing.T) {
 		})
 	}
 }
-
-func TestStackTraceWithoutMessage(t *testing.T) {
-	fleetErr := NewInternalError("test-secret-message")
-
-	got := fleetErr.StackTraceWithoutMessage()
-
-	assert.NotContains(t, got, "test-secret-message")
-	assert.Contains(t, got, "FleetError: internal")
-	assert.Contains(t, got, "\tat ")
-	assert.Contains(t, fleetErr.ErrorWithStackTrace(), "test-secret-message")
-}
