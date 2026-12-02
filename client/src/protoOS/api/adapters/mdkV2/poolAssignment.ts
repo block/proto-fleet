@@ -42,7 +42,7 @@ import { poolRecoveryFingerprint } from "./poolRecoveryEvidence";
 import { slotPosition } from "./slotPosition";
 import { CONTAINER_REFUSAL_CODES, containerWriteError } from "./writeErrors";
 import { macKey } from "@/protoOS/utils/macAddress";
-import { newUUID } from "@/protoOS/utils/uuid";
+import { newUUID } from "@/shared/utils/uuid";
 
 const LOCAL_REF = "proto-os:pools:";
 const TIMEOUT = 10_000;

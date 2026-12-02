@@ -2,7 +2,6 @@ import type { StateCreator } from "zustand";
 
 import {
   asAsicId,
-  asComponentId,
   asDeviceId,
   type AsicHardware,
   type AsicId,
@@ -24,7 +23,7 @@ import type {
   PsuHardwareData,
 } from "../types";
 import type { MinerStore } from "../useMinerStore";
-import { getFanId, getHashboardId, getPsuId } from "../utils/entityIds";
+import { getHashboardId } from "../utils/entityIds";
 
 const owner = { kind: "module" as const, id: ROOT_MODULE_ID };
 const unknownCommands = {
@@ -41,16 +40,12 @@ const unknownCommands = {
 
 export interface HardwareSlice extends HardwareState {
   reset: () => void;
-  replaceHardware: (hardware: HardwareState, requestId?: number) => void;
 
   // Legacy-view selectors and writers. The selectors convert the stored contract
-  // types to the legacy hardware view types. Stories and tests also seed the
-  // store through the writers.
+  // types to the legacy hardware view types. `useHashboardStatus` adds hashboard
+  // and ASIC data through the two writers.
   getMiner: () => MinerHardwareData | null;
-  setControlBoard: (controlBoard: ControlBoardHardwareData) => void;
   getControlBoard: () => ControlBoardHardwareData | null;
-  setHashboards: (hashboards: HashboardHardwareData[]) => void;
-  addHashboard: (hashboard: HashboardHardwareData) => void;
   batchAddHashboards: (hashboards: HashboardHardwareData[]) => void;
   getHashboard: (serial: string) => HashboardHardwareData | undefined;
   getBayCount: () => number;
@@ -59,15 +54,12 @@ export interface HardwareSlice extends HardwareState {
   getAsic: (id: string) => AsicHardwareData | undefined;
   getAsicsByHashboard: (serial: string) => AsicHardwareData[];
   getAsicRowsByHashboard: (serial: string) => number[];
-  linkAsicToHashboard: (asicId: string, serial: string) => void;
-  addPsu: (psu: PsuHardwareData) => void;
   getAllPsus: () => PsuHardwareData[];
-  addFan: (fan: FanHardwareData) => void;
   getFan: (slot: number) => FanHardwareData | undefined;
   getAllFans: () => FanHardwareData[];
 }
 
-const ensureTopology = (state: HardwareSlice) => {
+export const ensureTopology = (state: HardwareSlice) => {
   if (state.topology) return state.topology;
   state.topology = {
     kind: "directModule",
@@ -193,30 +185,6 @@ const upsertAsic = (state: HardwareSlice, item: AsicHardwareData, hashboardIds?:
   });
 };
 
-const upsertPsu = (state: HardwareSlice, item: PsuHardwareData) => {
-  const slot = item.slot ?? item.id;
-  const id = getPsuId(slot);
-  state.psus.set(id, {
-    ref: { id, kind: "psu", owner },
-    slot,
-    serialNumber: item.serial,
-    manufacturer: item.manufacturer,
-    model: item.model,
-    hardwareRevision: item.hwRevision,
-    firmware: item.firmware
-      ? {
-          application: { version: item.firmware.appVersion },
-          bootloader: { version: item.firmware.bootloaderVersion },
-        }
-      : undefined,
-  });
-};
-
-const upsertFan = (state: HardwareSlice, item: FanHardwareData) => {
-  const id = getFanId(item.slot);
-  state.fans.set(id, { ref: { id, kind: "fan", owner }, slot: item.slot, name: item.name });
-};
-
 export const containerPlantInventoryKey = (id: ContainerId) => `container-plant:${id}`;
 export const containerModuleInventoryKey = (id: ContainerId) => `container-modules:${id}`;
 export const containerTopologyKey = (id: ContainerId) => `container-inventory:${id}`;
@@ -317,7 +285,6 @@ export const createHardwareSlice: StateCreator<MinerStore, [["zustand/immer", ne
         plant: new Map(),
       });
     }),
-  replaceHardware: (hardware, requestId) => set((state) => replaceHardwareSnapshot(state, hardware, requestId)),
   getMiner: () => {
     const state = get().hardware;
     const serials = [...state.hashboards.values()].map((board) => board.identity.value);
@@ -325,29 +292,6 @@ export const createHardwareSlice: StateCreator<MinerStore, [["zustand/immer", ne
       ? { hashboardSerials: serials, controlBoardSerial: [...state.controlBoards.values()][0]?.serialNumber }
       : null;
   },
-  setControlBoard: (input) =>
-    set((state) => {
-      const id = asComponentId(`${ROOT_MODULE_ID}:controlBoard:1`);
-      state.hardware.controlBoards.set(id, {
-        ref: { id, kind: "controlBoard", owner },
-        role: "primary",
-        serialNumber: input.serial,
-        boardId: input.boardId,
-        machineName: input.machineName,
-        firmware: input.firmware,
-        cpu: input.mpu
-          ? {
-              modelName: input.mpu.modelName,
-              architecture: input.mpu.cpuArchitecture?.toString(),
-              hardware: input.mpu.hardware,
-              revision: input.mpu.revision,
-              implementer: input.mpu.cpuImplementer,
-              part: input.mpu.cpuPart,
-              variant: input.mpu.cpuVariant,
-            }
-          : undefined,
-      });
-    }),
   getControlBoard: () => {
     const board = [...get().hardware.controlBoards.values()][0];
     return board
@@ -370,13 +314,6 @@ export const createHardwareSlice: StateCreator<MinerStore, [["zustand/immer", ne
         }
       : null;
   },
-  setHashboards: (items) =>
-    set((state) => {
-      state.hardware.hashboards.clear();
-      ensureTopology(state.hardware).hashboards.clear();
-      items.forEach((item) => upsertHashboard(state.hardware, item));
-    }),
-  addHashboard: (item) => set((state) => upsertHashboard(state.hardware, item)),
   batchAddHashboards: (items) => set((state) => items.forEach((item) => upsertHashboard(state.hardware, item))),
   getHashboard: (serial) => hashboardView(get().hardware, serial),
   getBayCount: () =>
@@ -418,13 +355,6 @@ export const createHardwareSlice: StateCreator<MinerStore, [["zustand/immer", ne
       ),
     ].sort((a, b) => a - b);
   },
-  linkAsicToHashboard: (asicId, serial) =>
-    set((state) => {
-      const node = nodeForSerial(state.hardware, serial);
-      const id = asAsicId(asicId);
-      if (node && !node.asicIds.includes(id)) node.asicIds.push(id);
-    }),
-  addPsu: (item) => set((state) => upsertPsu(state.hardware, item)),
   getAllPsus: () =>
     [...get().hardware.psus.values()].map((item) => ({
       id: item.slot ?? 0,
@@ -437,7 +367,6 @@ export const createHardwareSlice: StateCreator<MinerStore, [["zustand/immer", ne
         ? { appVersion: item.firmware.application?.version, bootloaderVersion: item.firmware.bootloader?.version }
         : undefined,
     })),
-  addFan: (item) => set((state) => upsertFan(state.hardware, item)),
   getFan: (slot) => {
     const item = [...get().hardware.fans.values()].find((fan) => fan.slot === slot);
     return item ? { slot, name: item.name } : undefined;

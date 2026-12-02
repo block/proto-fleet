@@ -54,16 +54,6 @@ export const releaseChannelsApi = (): Mocked<ReleaseChannelsApi> => ({
   retryFailedDevices: vi.fn().mockResolvedValue(undefined),
 });
 
-export function deferred<T = void>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
-
 export function openChannelSettings() {
   if (!screen.queryByTestId("channel-settings-modal")) {
     fireEvent.click(screen.getByTestId("channel-settings"));

@@ -1,5 +1,3 @@
-import { useEffect, useState } from "react";
-
 import { observationState, STALE_LABELS } from "./controllerObservation";
 import { Panel, Stat } from "./diagnosticLayout";
 import { useControllerDiagnostics } from "./useControllerDiagnostics";
@@ -13,6 +11,7 @@ import type {
 } from "@/protoOS/api/adapters/controllerDiagnostics";
 import StatusCircle from "@/shared/components/StatusCircle";
 import type { StatusCircleStatus } from "@/shared/components/StatusCircle/constants";
+import { useNow } from "@/shared/hooks/useNow";
 
 const NOT_REPORTED = "Not reported";
 
@@ -65,16 +64,6 @@ const recoverySummary = (recovery: ControllerRecovery | undefined) => {
     parts.push(`${recovery.reconciledBoards ?? 0} of ${recovery.expectedBoards} boards`);
   }
   return parts.join(" · ");
-};
-
-// Observations age into stale between polls, so the state needs a live clock even without a counter.
-const useNow = () => {
-  const [nowMs, setNowMs] = useState(Date.now);
-  useEffect(() => {
-    const id = setInterval(() => setNowMs(Date.now()), 1_000);
-    return () => clearInterval(id);
-  }, []);
-  return nowMs;
 };
 
 /** A last-reported value qualified by its own observation age. */
@@ -270,7 +259,8 @@ const ClusterSummary = ({ result }: { result: ControllerDiagnosticsResult }) => 
 
 const ControllerDiagnostics = () => {
   const { supported, result, error } = useControllerDiagnostics();
-  const nowMs = useNow();
+  // Observations age into stale between polls, so the state needs a live clock even without a counter.
+  const nowMs = useNow(1_000);
   if (!supported) return null;
 
   return (

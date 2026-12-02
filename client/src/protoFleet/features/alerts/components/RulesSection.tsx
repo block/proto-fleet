@@ -6,8 +6,8 @@ import StatusDot from "./StatusDot";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { useAlertsContext } from "@/protoFleet/features/alerts/api/AlertsContext";
 import { isMaintenanceWindowActive, isRuleFullyMuted } from "@/protoFleet/features/alerts/api/useAlerts";
+import { MAINTENANCE_WINDOW_CLOCK_INTERVAL_MS } from "@/protoFleet/features/alerts/lib/maintenanceWindowOptions";
 import { scopePartLabels } from "@/protoFleet/features/alerts/lib/scopeLabels";
-import { useNow } from "@/protoFleet/features/alerts/lib/useNow";
 import type { Rule } from "@/protoFleet/features/alerts/types";
 import { useHasPermission } from "@/protoFleet/store";
 import { Edit, Notification, Pause, Play, Stop, Trash } from "@/shared/assets/icons";
@@ -16,6 +16,7 @@ import Header from "@/shared/components/Header";
 import List from "@/shared/components/List";
 import type { ColConfig, ColTitles, ListAction } from "@/shared/components/List/types";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { useNow } from "@/shared/hooks/useNow";
 
 type RuleColumns = "name" | "condition" | "scope" | "delivery" | "status";
 
@@ -86,7 +87,7 @@ const RulesSection = () => {
   const [editingRule, setEditingRule] = useState<Rule | null>(null);
   const [deliveryRule, setDeliveryRule] = useState<Rule | null>(null);
 
-  const now = useNow();
+  const now = useNow(MAINTENANCE_WINDOW_CLOCK_INTERVAL_MS);
   const { mutedRuleIds, liftableWindowIdsByRule } = useMemo(() => {
     const activeWindows = maintenanceWindows.filter((w) => isMaintenanceWindowActive(w, now));
     // Lifting from a rule row only deletes windows scoped to exactly that rule,

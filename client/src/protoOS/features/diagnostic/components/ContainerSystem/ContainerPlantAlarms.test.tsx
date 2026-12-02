@@ -6,6 +6,7 @@ import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
 import { usePlantAlarmCommandTracking } from "@/protoOS/features/containerHome/hooks/usePlantAlarmCommandTracking";
 import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 import { removeToast } from "@/shared/features/toaster";
 
 const mocks = vi.hoisted(() => ({
@@ -77,7 +78,7 @@ const observe = (
       at,
     );
     const store = useMinerStore.getState();
-    store.hardware.replaceHardware(fixture.hardware);
+    seedHardware(fixture.hardware);
     store.telemetry.mergeTelemetry(fixture.telemetry, request.requestId);
   });
 const active = (extra: Observation = {}): Observation => ({

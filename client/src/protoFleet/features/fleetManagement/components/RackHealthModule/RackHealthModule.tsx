@@ -18,6 +18,7 @@ import { type ActiveSite, DEFAULT_ACTIVE_SITE } from "@/protoFleet/store/types/a
 import { Triangle } from "@/shared/assets/icons";
 import SkeletonBar from "@/shared/components/SkeletonBar";
 import { useNavigate } from "@/shared/hooks/useNavigate";
+import { countLabel } from "@/shared/utils/countLabel";
 
 interface RackHealthModuleProps {
   rows: number;
@@ -42,10 +43,6 @@ function buildFilterUrl(statuses: DeviceStatus[], rackFilterParam: string | unde
   }
   return scopedPath(`/fleet/miners?${params.toString()}`, activeSite);
 }
-
-const formatCount = (count: number): string => {
-  return `${count} ${count === 1 ? "miner" : "miners"}`;
-};
 
 export const RackHealthModule = ({
   rows,
@@ -82,7 +79,7 @@ export const RackHealthModule = ({
         key: "healthy",
         color: "--color-text-primary",
         label: "Healthy",
-        percentageLabel: formatCount(hashing),
+        percentageLabel: countLabel(hashing, "miner"),
         count: hashing,
         showButton: true,
         buttonVariant: "secondary",
@@ -92,7 +89,7 @@ export const RackHealthModule = ({
         key: "sleeping",
         color: "--color-core-primary-20",
         label: "Sleeping",
-        percentageLabel: formatCount(sleeping),
+        percentageLabel: countLabel(sleeping, "miner"),
         count: sleeping,
         showButton: true,
         buttonVariant: "secondary",
@@ -103,7 +100,7 @@ export const RackHealthModule = ({
         color: "--color-intent-critical-fill",
         label: "Needs Attention",
         icon: <Triangle className="h-3 w-3" />,
-        percentageLabel: formatCount(needsAttention),
+        percentageLabel: countLabel(needsAttention, "miner"),
         count: needsAttention,
         showButton: true,
         buttonVariant: "secondary",
@@ -120,7 +117,7 @@ export const RackHealthModule = ({
         key: "offline",
         color: "--color-core-accent-fill",
         label: "Offline",
-        percentageLabel: formatCount(offline),
+        percentageLabel: countLabel(offline, "miner"),
         count: offline,
         showButton: true,
         buttonVariant: "secondary",

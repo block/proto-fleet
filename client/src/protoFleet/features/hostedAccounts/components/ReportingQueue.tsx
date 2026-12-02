@@ -43,7 +43,6 @@ import {
 } from "@/protoFleet/api/generated/hosted/v1/reporting_pb";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import { useFleetStore } from "@/protoFleet/store";
-import { createOperationID } from "@/protoFleet/utils/crypto";
 import Breadcrumb from "@/shared/components/Breadcrumb";
 import Button, { sizes } from "@/shared/components/Button";
 import ButtonGroup, { type ButtonProps as GroupButtonProps } from "@/shared/components/ButtonGroup";
@@ -54,6 +53,7 @@ import Search from "@/shared/components/Search";
 import Select from "@/shared/components/Select";
 import TabStrip, { TabStripItem } from "@/shared/components/Tab/TabStrip";
 import Textarea from "@/shared/components/Textarea";
+import { newUUID } from "@/shared/utils/uuid";
 
 const useReportingLifetime = () => {
   const [lifetime] = useState(() => {
@@ -376,7 +376,7 @@ const HostReportDetail = ({
   const [sourceRef, setSourceRef] = useState("");
   const [failureCategory, setFailureCategory] = useState("unconfirmed");
   const [evidence, setEvidence] = useState("");
-  const [deliveryRequestId, setDeliveryRequestId] = useState(() => createOperationID());
+  const [deliveryRequestId, setDeliveryRequestId] = useState(() => newUUID());
   const [denied, setDenied] = useState(false);
   const load = useCallback(
     async (requestSignal: AbortSignal) => {
@@ -426,7 +426,7 @@ const HostReportDetail = ({
     setReason("");
     setActionReport(detail);
     if (nextAction === "delivery") {
-      setDeliveryRequestId(createOperationID());
+      setDeliveryRequestId(newUUID());
       setDeliveryStatus("attempted");
       setSentAt(undefined);
       setReceivedAt(undefined);
@@ -682,7 +682,7 @@ const RequestFulfillmentForm = ({
   onDismiss: () => void;
   onChanged: () => void;
 }) => {
-  const [entryKey] = useState(() => createOperationID());
+  const [entryKey] = useState(() => newUUID());
   const [deliveredAt, setDeliveredAt] = useState<HostReportRequest["fulfilledAt"]>();
   const [deliveryRef, setDeliveryRef] = useState("");
   const [communicationRef, setCommunicationRef] = useState("");

@@ -4,7 +4,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { instanceUpdateClient } from "@/protoFleet/api/clients";
 import { type UpgradeOperation, UpgradePhase } from "@/protoFleet/api/generated/instance/v1/updates_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { createOperationID } from "@/protoFleet/utils/crypto";
+import { newUUID } from "@/shared/utils/uuid";
 
 const ACTIVE_POLL_INTERVAL_MS = 2_000;
 const IDLE_POLL_INTERVAL_MS = 60_000;
@@ -522,7 +522,7 @@ export function useUpgradeOperation({
       // Ignore every status request that began before this mutation. Its
       // snapshot can only describe the pre-trigger host state.
       statusRequestEpochRef.current += 1;
-      const operationId = createOperationID();
+      const operationId = newUUID();
       const nextPendingSubmission = { id: operationId, targetVersion };
       setTriggerError(null);
       try {

@@ -8,6 +8,7 @@ import { ROOT_MODULE_KEY } from "@/protoOS/store/contract";
 import type { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
+import { seedHashboards } from "@/protoOS/tests/seedMinerStore";
 import type { Duration } from "@/shared/components/DurationSelector";
 
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({ useMinerHosting: vi.fn() }));
@@ -24,7 +25,7 @@ const getTimeSeries = vi.fn();
 const adapter = { getTimeSeries };
 const setAdapter = (value: typeof adapter | undefined) =>
   vi.mocked(useMinerHosting).mockReturnValue({ adapter: value } as unknown as ReturnType<typeof useMinerHosting>);
-const loadHardware = () => useMinerStore.getState().hardware.setHashboards([{ serial: "board-1", slot: 1 }]);
+const loadHardware = () => seedHashboards([{ serial: "board-1", slot: 1 }]);
 const levels: TimeSeriesLevel[] = [{ type: "miner", fields: ["hashrate"] }];
 const history = (value: number) => {
   const telemetry = createEmptyTelemetryState();

@@ -9,6 +9,7 @@ import {
   type PoolConfigurationService,
 } from "@/protoFleet/api/generated/poolconfigurations/v1/poolconfigurations_pb";
 import { useFleetStore } from "@/protoFleet/store";
+import { createDeferred } from "@/tests/deferred";
 
 const readDevicePools = vi.fn();
 const client = { readDevicePools } as unknown as Client<typeof PoolConfigurationService>;
@@ -25,13 +26,6 @@ const reply = (targets: Target[], state = "device_configuration") => ({
     }),
   })),
 });
-const deferred = () => {
-  let resolve!: (response: ReturnType<typeof reply>) => void;
-  const promise = new Promise<ReturnType<typeof reply>>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-};
 const deviceTarget = (id: bigint): Target => ({ kind: "device", targetId: id });
 beforeEach(() => {
   readDevicePools.mockReset();
@@ -41,7 +35,7 @@ beforeEach(() => {
 it("retains later batches while each device refresh is pending", async () => {
   const { result } = renderHook(() => useDevicePoolReadings(client, "", assigned, true));
   await waitFor(() => expect(Object.keys(result.current.readings)).toHaveLength(5));
-  const later = deferred();
+  const later = createDeferred<ReturnType<typeof reply>>();
   readDevicePools.mockImplementation(({ targets }: { targets: Target[] }) =>
     targets[0].targetId === 5n ? later.promise : Promise.resolve(reply(targets, "")),
   );
@@ -73,7 +67,7 @@ it.each(["failure", "missing"])(
     const { result } = renderHook(() => useDevicePoolReadings(client, "", assigned, true));
     await waitFor(() => expect(Object.keys(result.current.readings)).toHaveLength(5));
     expect(result.current.readings["device:1"].reported).toHaveLength(1);
-    const later = deferred();
+    const later = createDeferred<ReturnType<typeof reply>>();
     readDevicePools.mockImplementation(({ targets }: { targets: Target[] }) => {
       if (targets[0].targetId === 5n) return later.promise;
       return outcome === "failure" ? Promise.reject(new Error("offline")) : Promise.resolve({ readings: [] });
@@ -99,7 +93,7 @@ it.each(["account", "route", "disabled", "session", "clear"])(
       { initialProps: initial },
     );
     await waitFor(() => expect(result.current.readings[key]?.state).toBe("device_configuration"));
-    const old = deferred();
+    const old = createDeferred<ReturnType<typeof reply>>();
     // Later reads return a different state, so the test can tell a new reading from the old one.
     readDevicePools
       .mockImplementationOnce(() => old.promise)

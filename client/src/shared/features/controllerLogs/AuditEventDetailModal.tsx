@@ -3,6 +3,7 @@ import { formatControllerTime } from "./coverage";
 import Modal from "@/shared/components/Modal";
 import { StatusLabel } from "@/shared/components/StatusCircle";
 import SummaryRow from "@/shared/components/SummaryRow";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import type { AuditEvent } from "@/shared/features/controllerLogs/types";
 
 interface AuditEventDetailModalProps {
@@ -18,18 +19,18 @@ const AuditEventDetailModal = ({ event, onDismiss }: AuditEventDetailModalProps)
     <Modal title={title} dialogLabel={title} manageFocus onDismiss={onDismiss}>
       <div className="flex flex-col gap-4">
         <div className="flex flex-col">
-          <SummaryRow label="Time">{formatControllerTime(event.time) || "—"}</SummaryRow>
+          <SummaryRow label="Time">{formatControllerTime(event.time) || INACTIVE_PLACEHOLDER}</SummaryRow>
           <SummaryRow label="Actor" className="break-words">
-            {event.actor || "—"}
+            {event.actor || INACTIVE_PLACEHOLDER}
           </SummaryRow>
           <SummaryRow label="Source" className="font-mono break-all">
-            {event.source || "—"}
+            {event.source || INACTIVE_PLACEHOLDER}
           </SummaryRow>
           <SummaryRow label="Controller" className="font-mono break-all">
-            {event.node || "—"}
+            {event.node || INACTIVE_PLACEHOLDER}
           </SummaryRow>
           <SummaryRow label="Target" className="break-words">
-            {event.target || "—"}
+            {event.target || INACTIVE_PLACEHOLDER}
           </SummaryRow>
           <SummaryRow label="Result" divider={Boolean(event.error)}>
             <StatusLabel status={auditResultStatus(event.result)}>{auditResultLabel(event.result)}</StatusLabel>

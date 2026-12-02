@@ -4,11 +4,12 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { useResetDeviceStateOnMinerChange } from "./useResetDeviceStateOnMinerChange";
 import { ROOT_MODULE_KEY } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedFanTelemetry, seedHashboards } from "@/protoOS/tests/seedMinerStore";
 
 const seedPools = () => useMinerStore.getState().pools.setPoolsInfo([{ url: "stratum+tcp://a" }] as never);
-const seedHardware = () => useMinerStore.getState().hardware.setHashboards([{ serial: "HB-A-1" }] as never);
+const seedHardware = () => seedHashboards([{ serial: "HB-A-1" }] as never);
 const seedCooling = () => {
-  useMinerStore.getState().telemetry.updateFanTelemetry(0, { rpm: 4200 } as never);
+  seedFanTelemetry(0, { rpm: 4200 } as never);
   useMinerStore.getState().telemetry.updateCoolingMode("automatic");
 };
 const poolsCount = () => useMinerStore.getState().pools.byOwner.get(ROOT_MODULE_KEY)?.length ?? 0;

@@ -14,7 +14,8 @@ import {
   ListActiveCurtailmentsRequestSchema,
   type CurtailmentEvent as ProtoCurtailmentEvent,
 } from "@/protoFleet/api/generated/curtailment/v1/curtailment_pb";
-import { assertNotAborted, isAbortError, isAuthOrPermissionError } from "@/protoFleet/api/requestErrors";
+import { assertNotAborted, isAuthOrPermissionError } from "@/protoFleet/api/requestErrors";
+import { isAbortError } from "@/shared/utils/abort";
 
 export interface ActiveCurtailmentSnapshot {
   event: ProtoCurtailmentEvent | undefined;

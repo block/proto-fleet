@@ -1,9 +1,10 @@
 import { type ReactNode } from "react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import Team from "./Team";
+import { LocationProbe } from "@/tests/LocationProbe";
 
 const permissionsMock = vi.hoisted(() => ({ current: [] as string[] }));
 const listUsersMock = vi.hoisted(() => vi.fn());
@@ -88,11 +89,6 @@ vi.mock("@/shared/features/toaster", () => ({
   pushToast: vi.fn(),
   STATUSES: { error: "error", success: "success" },
 }));
-
-const LocationProbe = () => {
-  const location = useLocation();
-  return <div data-testid="location-probe">{`${location.pathname}${location.search}`}</div>;
-};
 
 const renderTeam = (initialEntry = "/settings/team") =>
   render(

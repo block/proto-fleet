@@ -24,6 +24,7 @@ import { useUpgradeOperation } from "@/protoFleet/features/updates/api/useUpgrad
 import { useHasPermission } from "@/protoFleet/store";
 import { pushToast } from "@/shared/features/toaster";
 import { copyToClipboard } from "@/shared/utils/utility";
+import { createDeferred } from "@/tests/deferred";
 
 const permissionsMock = vi.hoisted(() => ({
   current: ["instance:update", "fleet:read"],
@@ -165,16 +166,6 @@ const RC_CHECKBOX_NAME = "Include release candidates";
 const UPDATE_STATUS_REQUEST_TIMEOUT_MS = 10_000;
 const RELEASE_CHANNEL_SAVE_TIMEOUT_MS = 30_000;
 const PERMISSION_REVOKED_MESSAGE = "You no longer have permission to update this instance";
-
-const createDeferred = <T,>() => {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-};
 
 beforeEach(() => {
   vi.clearAllMocks();
