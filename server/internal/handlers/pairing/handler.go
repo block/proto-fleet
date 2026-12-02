@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -486,7 +487,10 @@ func (h *Handler) pairFleetNodeDevices(ctx context.Context, orgID, userID int64,
 			item := &work[i]
 			defer func() {
 				if r := recover(); r != nil {
-					slog.Error("panic in fleet node pairing worker", "fleet_node_id", item.nodeID, "panic", r)
+					slog.Error("panic in fleet node pairing worker",
+						"fleet_node_id", item.nodeID,
+						"panic_type", fmt.Sprintf("%T", r),
+						"stack", string(debug.Stack()))
 					if item.route.remoteErr == nil {
 						item.route.remoteErr = fleeterror.NewInternalError("fleet node pairing worker panicked")
 					}
@@ -494,7 +498,7 @@ func (h *Handler) pairFleetNodeDevices(ctx context.Context, orgID, userID int64,
 			}()
 			if allDevicesFilter != nil {
 				if err := h.pairAllMatchingFleetNodeDevices(ctx, item.nodeID, orgID, userID, allDevicesFilter, req, &item.route, item.failed); err != nil {
-					slog.Warn("fleet node pair-all stopped", "fleet_node_id", item.nodeID, "error", err)
+					slog.Warn("fleet node pair-all stopped", "fleet_node_id", item.nodeID, "error_code", fleeterror.CodeOf(err).String())
 					item.route.allDevices = true
 					if item.route.remoteErr == nil {
 						item.route.remoteErr = err
@@ -508,7 +512,7 @@ func (h *Handler) pairFleetNodeDevices(ctx context.Context, orgID, userID int64,
 					return
 				}
 				if err := h.pairFleetNodeTargetBatch(ctx, item.nodeID, orgID, userID, req, targets, false, &item.route, item.failed); err != nil {
-					slog.Warn("fleet node pairing command failed; returning failed targets in pair response", "fleet_node_id", item.nodeID, "error", err)
+					slog.Warn("fleet node pairing command failed; returning failed targets in pair response", "fleet_node_id", item.nodeID, "error_code", fleeterror.CodeOf(err).String())
 					if item.route.remoteErr == nil {
 						item.route.remoteErr = err
 					}
@@ -619,18 +623,18 @@ func handleAllDevicesCloudPairError(resp *pb.PairResponse, route fleetNodePairRo
 	if isNoCloudPairTargetsError(err) {
 		if route.remoteSucceeded {
 			slog.Warn("cloud pairing matched no devices after fleet node pairing succeeded; returning partial fleet node result",
-				"error", err)
+				"error_code", fleeterror.CodeOf(err).String())
 			return connect.NewResponse(resp), nil
 		}
 		if routedTargetsFailed(resp, route, route.routedAllDevices) {
 			slog.Warn("cloud pairing matched no devices after all fleet node pairing attempts failed",
-				"error", err)
+				"error_code", fleeterror.CodeOf(err).String())
 			return nil, fleeterror.NewInternalError("Failed to pair any devices")
 		}
 	}
 	if route.remoteSucceeded {
 		slog.Warn("cloud pairing failed after fleet node pairing succeeded",
-			"error", err)
+			"error_code", fleeterror.CodeOf(err).String())
 		return nil, err
 	}
 	return nil, err
