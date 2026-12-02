@@ -43,8 +43,6 @@ export function getComponentSingularName(componentType: StatusComponentType): st
 /**
  * Pure function to compute component status title
  *
- * Used by useComponentStatusTitle hook and can be called directly from non-hook functions.
- *
  * @param componentType - The component type being viewed
  * @param slot - The specific component slot (1-based)
  * @param errorCount - Number of errors for this specific component

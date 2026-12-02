@@ -2,8 +2,8 @@ import { renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { GroupedStatusErrors } from "./types";
-import { useComponentStatusSummary, useMinerIssues, useMinerStatus, useMinerStatusSummary } from "./useStatusSummary";
-import { getComponentDisplayName, getComponentSingularName } from "./utils";
+import { useMinerIssues, useMinerStatus, useMinerStatusSummary } from "./useStatusSummary";
+import { computeComponentStatusTitle, getComponentDisplayName, getComponentSingularName } from "./utils";
 
 const emptyErrors: GroupedStatusErrors = {
   hashboard: [],
@@ -198,54 +198,36 @@ describe("useMinerStatusSummary", () => {
   });
 });
 
-describe("useComponentStatusSummary", () => {
+describe("computeComponentStatusTitle", () => {
   describe("no errors", () => {
-    it('should return title="All systems are operational"', () => {
-      const { result } = renderHook(() => useComponentStatusSummary("hashboard", 1, 0));
-      expect(result.current.title).toBe("All systems are operational");
-      expect(result.current.subtitle).toBeUndefined();
+    it('should return "All systems are operational"', () => {
+      expect(computeComponentStatusTitle("hashboard", 1, 0)).toBe("All systems are operational");
     });
 
-    it('should return title="All systems are operational" for any component type', () => {
-      const { result: psu } = renderHook(() => useComponentStatusSummary("psu", 2, 0));
-      expect(psu.current.title).toBe("All systems are operational");
-
-      const { result: fan } = renderHook(() => useComponentStatusSummary("fan", undefined, 0));
-      expect(fan.current.title).toBe("All systems are operational");
+    it('should return "All systems are operational" for any component type', () => {
+      expect(computeComponentStatusTitle("psu", 2, 0)).toBe("All systems are operational");
+      expect(computeComponentStatusTitle("fan", undefined, 0)).toBe("All systems are operational");
     });
   });
 
   describe("single error", () => {
-    it("should return title=null to indicate UI should show error message instead", () => {
-      const { result: hashboard } = renderHook(() => useComponentStatusSummary("hashboard", 1, 1));
-      expect(hashboard.current.title).toBeNull();
-
-      const { result: psu } = renderHook(() => useComponentStatusSummary("psu", 2, 1));
-      expect(psu.current.title).toBeNull();
-
-      const { result: fan } = renderHook(() => useComponentStatusSummary("fan", 3, 1));
-      expect(fan.current.title).toBeNull();
-
-      const { result: controlBoard } = renderHook(() => useComponentStatusSummary("controlBoard", undefined, 1));
-      expect(controlBoard.current.title).toBeNull();
+    it("should return null to indicate UI should show error message instead", () => {
+      expect(computeComponentStatusTitle("hashboard", 1, 1)).toBeNull();
+      expect(computeComponentStatusTitle("psu", 2, 1)).toBeNull();
+      expect(computeComponentStatusTitle("fan", 3, 1)).toBeNull();
+      expect(computeComponentStatusTitle("controlBoard", undefined, 1)).toBeNull();
     });
   });
 
   describe("multiple errors", () => {
-    it('should return title="[Component] [slot] has multiple failures" with slot', () => {
-      const { result: hashboard } = renderHook(() => useComponentStatusSummary("hashboard", 1, 3));
-      expect(hashboard.current.title).toBe("Hashboard 1 has multiple failures");
-
-      const { result: psu } = renderHook(() => useComponentStatusSummary("psu", 2, 2));
-      expect(psu.current.title).toBe("PSU 2 has multiple failures");
-
-      const { result: fan } = renderHook(() => useComponentStatusSummary("fan", 3, 5));
-      expect(fan.current.title).toBe("Fan 3 has multiple failures");
+    it('should return "[Component] [slot] has multiple failures" with slot', () => {
+      expect(computeComponentStatusTitle("hashboard", 1, 3)).toBe("Hashboard 1 has multiple failures");
+      expect(computeComponentStatusTitle("psu", 2, 2)).toBe("PSU 2 has multiple failures");
+      expect(computeComponentStatusTitle("fan", 3, 5)).toBe("Fan 3 has multiple failures");
     });
 
-    it('should return title="[Component] has multiple failures" without index', () => {
-      const { result } = renderHook(() => useComponentStatusSummary("controlBoard", undefined, 2));
-      expect(result.current.title).toBe("Control board has multiple failures");
+    it('should return "[Component] has multiple failures" without index', () => {
+      expect(computeComponentStatusTitle("controlBoard", undefined, 2)).toBe("Control board has multiple failures");
     });
   });
 });

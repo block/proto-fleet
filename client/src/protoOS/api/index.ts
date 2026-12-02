@@ -6,7 +6,6 @@ import { useEditPool } from "./hooks/useEditPool";
 import { useErrors } from "./hooks/useErrors";
 import { useFirmwareUpdate } from "./hooks/useFirmwareUpdate";
 import { useHardware } from "./hooks/useHardware";
-import { useHashboards } from "./hooks/useHashboards";
 import { useHashboardStatus } from "./hooks/useHashboardStatus";
 import { useLocateSystem } from "./hooks/useLocateSystem";
 import { useLogin } from "./hooks/useLogin";
@@ -39,7 +38,6 @@ export {
   useEditPool,
   useErrors,
   useFirmwareUpdate,
-  useHashboards,
   useHashboardStatus,
   useHardware,
   useLocateSystem,

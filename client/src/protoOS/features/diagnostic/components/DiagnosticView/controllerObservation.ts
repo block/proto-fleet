@@ -20,15 +20,6 @@ export const observationState = (
   return freshness === "stale" || nowMs - observedAtMs > maxAgeMs ? "stale" : "fresh";
 };
 
-export const formatAge = (atMs: number, nowMs: number) => {
-  const seconds = Math.max(0, Math.floor((nowMs - atMs) / 1_000));
-  if (seconds < 60) return `${seconds}s ago`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
-};
-
 /** Shown beside a value whose observation is not fresh. Fresh values carry no qualifier. */
 export const STALE_LABELS: Record<Exclude<ObservationState, "fresh">, string> = {
   stale: "Stale",

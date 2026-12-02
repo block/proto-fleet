@@ -1,10 +1,3 @@
-export const performanceModes = {
-  MaximumHashrate: "maximumHashrate",
-  Efficiency: "efficiency",
-} as const;
-
-export type PerformanceMode = (typeof performanceModes)[keyof typeof performanceModes];
-
 export const powerTargetModes = {
   default: "default",
   max: "max",
