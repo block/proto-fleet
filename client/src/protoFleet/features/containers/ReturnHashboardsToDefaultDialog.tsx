@@ -7,10 +7,10 @@ import type { DefaultReturnReview } from "@/protoFleet/api/generated/mininggroup
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { refreshPoolAssignments } from "@/protoFleet/features/poolConfigurations/assignmentProgress";
 import { useFleetStore, usePermissions } from "@/protoFleet/store";
-import { createOperationID } from "@/protoFleet/utils/crypto";
 import { Circle } from "@/shared/assets/icons";
 import Modal from "@/shared/components/Modal";
 import ProgressCircular from "@/shared/components/ProgressCircular";
+import { newUUID } from "@/shared/utils/uuid";
 
 type Props = {
   deviceIdentifier?: string;
@@ -138,7 +138,7 @@ export default function ReturnHashboardsToDefaultDialog({
         if (!current()) return;
         let submission = submissionsRef.current[review.deviceIdentifier];
         if (submission?.operationId) continue;
-        submission ??= { requestId: createOperationID() };
+        submission ??= { requestId: newUUID() };
         updateSubmissions({ ...submissionsRef.current, [review.deviceIdentifier]: submission });
         try {
           const result = await miningGroupsClient.returnToDefault({

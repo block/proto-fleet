@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { useFleetStore } from "@/protoFleet/store";
-import { createOperationID } from "@/protoFleet/utils/crypto";
+import { newUUID } from "@/shared/utils/uuid";
 
 // Only recovery identifiers and display/selection metadata belong here. Never
 // retain passwords, pool slots, or the full review/confirmation request.
@@ -37,7 +37,7 @@ export const startConfirmationAttempt = (username: string, accountId: string, de
     id,
     username,
     accountId,
-    requestId: createOperationID(),
+    requestId: newUUID(),
     status: "submitting",
     reviewId: details.reviewId,
     configurationId: details.configurationId,

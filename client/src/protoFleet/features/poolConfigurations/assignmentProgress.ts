@@ -11,9 +11,9 @@ import type {
 } from "@/protoFleet/api/generated/poolconfigurations/v1/poolconfigurations_pb";
 import { ACCOUNT_READ_TIMEOUT_MS } from "@/protoFleet/features/hostedAccounts/api";
 import { useFleetStore } from "@/protoFleet/store";
-import { createOperationID } from "@/protoFleet/utils/crypto";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 import { sleep } from "@/shared/utils/sleep";
+import { newUUID } from "@/shared/utils/uuid";
 
 // Only accepted operations enter this session-scoped progress store.
 // Uncertain confirmations are recovered separately by their review IDs.
@@ -196,7 +196,7 @@ export async function trackPoolOperation(
   const generation = useFleetStore.getState().auth.sessionGeneration;
   const current = () => !signal?.aborted && useFleetStore.getState().auth.sessionGeneration === generation;
   if (!current()) return;
-  const id = createOperationID();
+  const id = newUUID();
   usePoolAssignmentProgress.setState(({ jobs }) => ({
     jobs: [
       ...jobs,

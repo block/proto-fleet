@@ -14,13 +14,13 @@ import { ReportingError } from "./ReportingError";
 import { ReportingForm } from "./ReportingForm";
 import { ReportingRows } from "./ReportingRows";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
-import { createOperationID } from "@/protoFleet/utils/crypto";
 import { Alert } from "@/shared/assets/icons";
 import Button, { variants } from "@/shared/components/Button";
 import Dialog, { DialogIcon } from "@/shared/components/Dialog";
 import Input from "@/shared/components/Input";
 import List from "@/shared/components/List";
 import Select from "@/shared/components/Select";
+import { newUUID } from "@/shared/utils/uuid";
 
 export const GenerateAnalysis = ({
   onDismiss,
@@ -34,7 +34,7 @@ export const GenerateAnalysis = ({
   const { account, client, signal, readOnly } = useRequiredAccountScope();
   const [kind, setKind] = useState("miner_performance");
   const [openedAt] = useState(() => Date.now());
-  const [requestId] = useState(() => createOperationID());
+  const [requestId] = useState(() => newUUID());
   const [name, setName] = useState("Miner performance");
   const [startDate, setStart] = useState(() => new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10));
   const [endDate, setEnd] = useState(() => new Date(Date.now() - 86400000).toISOString().slice(0, 10));

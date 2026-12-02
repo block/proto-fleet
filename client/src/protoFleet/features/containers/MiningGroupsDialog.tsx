@@ -9,8 +9,8 @@ import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { refreshPoolAssignments } from "@/protoFleet/features/poolConfigurations/assignmentProgress";
 import { ConfigurationSelector } from "@/protoFleet/features/poolConfigurations/ConfigurationSelector";
 import { usePermissions } from "@/protoFleet/store";
-import { createOperationID } from "@/protoFleet/utils/crypto";
 import Modal from "@/shared/components/Modal";
+import { newUUID } from "@/shared/utils/uuid";
 
 const defaultWakeMessage = "Choose Wake default mining group from the Fleet container menu.";
 
@@ -113,7 +113,7 @@ function MiningGroupsForm({ deviceIdentifier, onClose, mode = "activate" }: Mini
       if (canResume) {
         requestId.current = state.operationId;
         setSubmitted(false);
-      } else requestId.current ??= createOperationID();
+      } else requestId.current ??= newUUID();
       const changeMode = deactivating ? miningGroupsClient.deactivate : miningGroupsClient.activate;
       await changeMode({
         deviceIdentifier,
