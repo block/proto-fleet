@@ -1,7 +1,7 @@
-import { timestampMs } from "@bufbuild/protobuf/wkt";
 import type { Metric } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import { metricAverage } from "@/protoFleet/features/dashboard/utils/metricAverage";
 import { normalizeEfficiencyToJTH } from "@/protoFleet/utils/metricNormalization";
+import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 import type { ChartData } from "@/shared/components/LineChart/types";
 
 /**
@@ -19,7 +19,7 @@ export function transformEfficiencyMetricsToChartData(metrics: Metric[]): ChartD
     const normalizedEfficiency = avgValue !== undefined ? normalizeEfficiencyToJTH(avgValue) : null;
 
     return {
-      datetime: metric.openTime ? timestampMs(metric.openTime) : 0,
+      datetime: metric.openTime ? timestampToMilliseconds(metric.openTime, "milliseconds") : 0,
       efficiency: normalizedEfficiency,
     };
   });

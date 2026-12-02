@@ -1,5 +1,4 @@
 import { create } from "@bufbuild/protobuf";
-import { timestampMs } from "@bufbuild/protobuf/wkt";
 import {
   type AccountDashboardReading,
   type MiningSummary,
@@ -13,6 +12,7 @@ import {
   TemperatureStatusCountSchema,
   UptimeStatusCountSchema,
 } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
+import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 
 export const reportingCoverage = (count: bigint, summary: MiningSummary) => {
   const { minerCount, moduleCount, hashboardCount } = summary;
@@ -46,7 +46,7 @@ export const accountDashboardData = (readings: AccountDashboardReading[]) => {
       ],
       [MeasurementType.EFFICIENCY, summary.efficiencyJTh, summary.pairedReportingCount],
     ];
-    const timestamp = timestampMs(time);
+    const timestamp = timestampToMilliseconds(time, "milliseconds");
     for (const [measurementType, value, reporting] of values) {
       metrics.push(
         create(MetricSchema, {

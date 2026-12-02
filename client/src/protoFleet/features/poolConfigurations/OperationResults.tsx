@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { create } from "@bufbuild/protobuf";
-import { type Timestamp, timestampDate } from "@bufbuild/protobuf/wkt";
+import { type Timestamp } from "@bufbuild/protobuf/wkt";
 import { Code } from "@connectrpc/connect";
 
 import { usePoolConfigurationClient, usePoolConfigurationPermissions } from "./api";
@@ -16,6 +16,7 @@ import {
 import { ACCOUNT_READ_TIMEOUT_MS } from "@/protoFleet/features/hostedAccounts/api";
 import { useAccountMutation } from "@/protoFleet/features/hostedAccounts/useAccountMutation";
 import { useAccountQuery } from "@/protoFleet/features/hostedAccounts/useAccountQuery";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
 import { Alert } from "@/shared/assets/icons";
 import Button from "@/shared/components/Button";
 import Callout from "@/shared/components/Callout";
@@ -258,8 +259,8 @@ export const OperationResults = ({
             configurationName={row.configurationId ? assignment?.name || row.name : undefined}
             status={status}
             explanation={explanation}
-            requestedAt={row.createdAt ? timestampDate(row.createdAt) : undefined}
-            verifiedAt={lastVerified ? timestampDate(lastVerified) : undefined}
+            requestedAt={row.createdAt ? timestampToDate(row.createdAt, "milliseconds") : undefined}
+            verifiedAt={lastVerified ? timestampToDate(lastVerified, "milliseconds") : undefined}
             comparison={
               readable && check ? (
                 <div className="flex flex-col gap-2">
@@ -270,7 +271,7 @@ export const OperationResults = ({
                   />
                   {check.checkedAt ? (
                     <p className="text-200 text-text-primary-50">
-                      Last checked: {timestampDate(check.checkedAt).toLocaleString()}
+                      Last checked: {timestampToDate(check.checkedAt, "milliseconds").toLocaleString()}
                     </p>
                   ) : null}
                 </div>

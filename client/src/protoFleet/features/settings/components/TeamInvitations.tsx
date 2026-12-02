@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { type TeamInvitation, TeamInvitationStatus } from "@/protoFleet/api/generated/invitation/v1/invitation_pb";
 import { useTeamInvitations } from "@/protoFleet/api/useTeamInvitations";
 import { formatRole } from "@/protoFleet/utils/formatRole";
+import { timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import { Alert, Trash } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
 import Dialog, { DialogIcon } from "@/shared/components/Dialog";
@@ -42,7 +43,7 @@ const deletable = (invitation: TeamInvitation) =>
   invitation.status === TeamInvitationStatus.REVOKED || invitation.status === TeamInvitationStatus.EXPIRED;
 
 const timestampCell = (timestamp?: { seconds: bigint }) => (
-  <span>{timestamp ? formatTimestamp(Number(timestamp.seconds)) : "—"}</span>
+  <span>{timestamp ? formatTimestamp(timestampToSeconds(timestamp)) : "—"}</span>
 );
 
 interface TeamInvitationsProps {

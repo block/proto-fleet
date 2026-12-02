@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { type Timestamp, timestampMs } from "@bufbuild/protobuf/wkt";
+import { type Timestamp } from "@bufbuild/protobuf/wkt";
 
 import { firmwareComponentLabel } from "@/protoFleet/api/firmwareComponent";
 import {
@@ -23,6 +23,7 @@ import type {
   ChannelModelGroupView as ReleaseChannelModelGroup,
 } from "@/protoFleet/api/useReleaseChannels";
 import { minerTargetKey } from "@/protoFleet/utils/minerTarget";
+import { timestampToDate, timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 import type { Segment } from "@/shared/components/CompositionBar";
 import type { TemperatureUnit } from "@/shared/features/preferences";
 import { pluralize } from "@/shared/utils/countLabel";
@@ -453,7 +454,7 @@ export function activeRolloutForGroup(
 
 const shortDate = (timestamp?: Timestamp): string =>
   timestamp
-    ? new Date(timestampMs(timestamp)).toLocaleDateString(undefined, {
+    ? timestampToDate(timestamp, "milliseconds").toLocaleDateString(undefined, {
         month: "short",
         day: "numeric",
         year: "numeric",
@@ -639,7 +640,11 @@ export function lastFinishedByChannelAssignment(rollouts: Rollout[]): Map<string
     if (!finished || !rollout.finishedAt) continue;
     const key = channelAssignmentKey(rollout.channelId, rollout);
     const current = latest.get(key);
-    if (!current?.finishedAt || timestampMs(rollout.finishedAt) > timestampMs(current.finishedAt)) {
+    if (
+      !current?.finishedAt ||
+      timestampToMilliseconds(rollout.finishedAt, "milliseconds") >
+        timestampToMilliseconds(current.finishedAt, "milliseconds")
+    ) {
       latest.set(key, rollout);
     }
   }

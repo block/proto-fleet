@@ -1,4 +1,4 @@
-import { type Timestamp, timestampDate } from "@bufbuild/protobuf/wkt";
+import { type Timestamp } from "@bufbuild/protobuf/wkt";
 
 import type {
   InventoryInsightsItem,
@@ -22,8 +22,9 @@ import {
   TicketStatus,
   WarrantyStatus,
 } from "@/protoFleet/api/generated/maintenance/v1/maintenance_pb";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
 
-const dateOrNull = (value?: Timestamp): Date | null => (value ? timestampDate(value) : null);
+const dateOrNull = (value?: Timestamp): Date | null => (value ? timestampToDate(value, "milliseconds") : null);
 const stringOrNull = (value?: string): string | null => value || null;
 const idOrNull = (value?: bigint): string | null => (value === undefined ? null : value.toString());
 

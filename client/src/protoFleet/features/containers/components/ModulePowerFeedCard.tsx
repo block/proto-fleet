@@ -2,6 +2,7 @@ import { type ComponentProps, type ReactNode, useState } from "react";
 import { useModulePowerFeed } from "../hooks/useModulePowerFeed";
 import { modulePowerFeedControl, modulePowerFeedView } from "../modulePowerFeed";
 import PowerFeedActionDialog from "../PowerFeedActionDialog";
+import { timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import { Play, Power, Reboot } from "@/shared/assets/icons";
 import Button from "@/shared/components/Button";
 import PowerFeedCard, { type PowerFeedAction, powerFeedActionLabels } from "@/shared/components/PowerFeedCard";
@@ -71,7 +72,7 @@ function ModulePowerFeedBody({
     ) : null;
   // Read on demand, so say when the reading was taken.
   const readAt = data.observedAt
-    ? formatTimestamp(Number(data.observedAt.seconds), { includeSeconds: true })
+    ? formatTimestamp(timestampToSeconds(data.observedAt), { includeSeconds: true })
     : undefined;
   return (
     <PowerFeedCard

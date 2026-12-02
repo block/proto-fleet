@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { type BoardAsicStreamTarget, type OpenBoardAsicStream, useBoardAsicStream } from "./useBoardAsicStream";
 import type { StreamBoardASICReadingsResponse } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { useTemperatureUnit } from "@/protoFleet/store";
+import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 import { Alert } from "@/shared/assets/icons";
 import AsicTablePreview, { type AsicData } from "@/shared/components/AsicTablePreview";
 import { variants } from "@/shared/components/Button";
@@ -65,7 +65,7 @@ export default function BoardAsicReadingsDialog({
   const summary = useMemo(() => (frame ? summarize(frame) : undefined), [frame]);
   const cells = useMemo(() => (frame ? heatmap(frame) : []), [frame]);
   const stale = !!frame && (!!error || (freshAt !== undefined && now - freshAt > BOARD_ASIC_STALE_MS));
-  const observed = frame?.observedAt ? timestampMs(frame.observedAt) : freshAt;
+  const observed = frame?.observedAt ? timestampToMilliseconds(frame.observedAt, "milliseconds") : freshAt;
   const temperature = (value: number | undefined) =>
     value === undefined ? "—" : `${(unit === "F" ? convertCtoF(value) : value).toFixed(1)} °${unit}`;
   const status = !frame

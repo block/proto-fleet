@@ -4,6 +4,7 @@ import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { useFrigatePackages } from "@/protoFleet/api/useFrigatePackages";
 import { FirmwareArtifactSection } from "@/protoFleet/features/settings/components/FirmwareSections";
 import FrigatePackageUploadDialog from "@/protoFleet/features/settings/components/FrigatePackageUploadDialog";
+import { timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import { Alert, Trash } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import Dialog, { DialogIcon } from "@/shared/components/Dialog";
@@ -87,7 +88,7 @@ function toRow(item: FrigatePackage): PackageRow {
     sha256: item.sha256,
     releaseKeyId: item.releaseKeyId,
     sizeBytes: Number(item.sizeBytes),
-    uploadedAt: item.uploadedAt ? Number(item.uploadedAt.seconds) : 0,
+    uploadedAt: item.uploadedAt ? timestampToSeconds(item.uploadedAt) : 0,
     storedOnThisHost: item.storedOnThisHost,
   };
 }

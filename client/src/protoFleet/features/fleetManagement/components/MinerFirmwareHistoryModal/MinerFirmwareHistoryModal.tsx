@@ -1,5 +1,4 @@
 import { useNavigate } from "react-router-dom";
-import { timestampMs } from "@bufbuild/protobuf/wkt";
 
 import { firmwareComponentLabel } from "@/protoFleet/api/firmwareComponent";
 import {
@@ -15,6 +14,7 @@ import {
 } from "@/protoFleet/features/settings/components/ReleaseChannels/rolloutStatus";
 import StatusChip from "@/protoFleet/features/settings/components/ReleaseChannels/StatusChip";
 import { linkedRolloutPath } from "@/protoFleet/features/settings/components/ReleaseChannels/useLinkedRollout";
+import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 import { Alert } from "@/shared/assets/icons";
 import Button from "@/shared/components/Button";
 import Callout from "@/shared/components/Callout";
@@ -96,7 +96,7 @@ export function MinerFirmwareHistoryModalView({
       allowWrap: true,
       component: (entry) => {
         if (!entry.verifiedAt) return "—";
-        const verifiedAt = timestampMs(entry.verifiedAt);
+        const verifiedAt = timestampToMilliseconds(entry.verifiedAt, "milliseconds");
         return (
           <time dateTime={new Date(verifiedAt).toISOString()}>{formatTimestamp(Math.floor(verifiedAt / 1000))}</time>
         );

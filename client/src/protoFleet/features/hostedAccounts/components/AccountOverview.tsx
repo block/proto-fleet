@@ -12,6 +12,7 @@ import DashboardPerformance from "@/protoFleet/features/dashboard/components/Das
 import FleetHealthMetrics from "@/protoFleet/features/dashboard/components/FleetHealthMetrics";
 import { useTemperatureUnit } from "@/protoFleet/store";
 import { getGranularityForDuration } from "@/protoFleet/utils/granularity";
+import { timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import Button, { sizes } from "@/shared/components/Button";
 import { type FleetDuration, getFleetDurationMs } from "@/shared/components/DurationSelector";
 import FilterChipsBar, { type FilterChipsBarFilter } from "@/shared/components/List/Filters/FilterChipsBar";
@@ -170,7 +171,7 @@ const AccountOverview = () => {
           <section aria-label="Current readings">
             <p className="mb-3 text-200 text-text-primary-70">
               {query.data?.generatedAt
-                ? `Dashboard generated ${formatTimestamp(Number(query.data.generatedAt.seconds))}. `
+                ? `Dashboard generated ${formatTimestamp(timestampToSeconds(query.data.generatedAt))}. `
                 : ""}
               Aggregate source-time freshness is unavailable.
             </p>

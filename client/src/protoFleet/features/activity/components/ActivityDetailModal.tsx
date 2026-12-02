@@ -19,6 +19,7 @@ import {
   formatActivityErrorSummary,
 } from "@/protoFleet/features/activity/utils/formatActivityDescription";
 import { formatScope } from "@/protoFleet/features/activity/utils/formatScope";
+import { timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import { Alert, Info } from "@/shared/assets/icons";
 import Modal from "@/shared/components/Modal";
 import ProgressCircular from "@/shared/components/ProgressCircular";
@@ -216,7 +217,7 @@ function getDeviceResultDescription(result: CommandBatchDeviceResult) {
 function BatchDeviceResultRow({ result }: { result: CommandBatchDeviceResult }) {
   const identifiers = [result.macAddress, result.ipAddress].filter(Boolean);
   const description = getDeviceResultDescription(result) ?? "Couldn't complete";
-  const timestamp = result.updatedAt ? formatActivityTimestamp(Number(result.updatedAt.seconds)) : "—";
+  const timestamp = result.updatedAt ? formatActivityTimestamp(timestampToSeconds(result.updatedAt)) : "—";
 
   return (
     <section className="py-3">

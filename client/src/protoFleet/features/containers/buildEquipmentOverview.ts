@@ -1,7 +1,7 @@
-import { timestampDate } from "@bufbuild/protobuf/wkt";
 import type { ContainerToggleControl } from "./components/ContainerControls";
 import type { ContainerFan } from "./components/ContainerOverviewLayout";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
+import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 import { convertCtoF } from "@/shared/utils/telemetryFormat";
 
 const controlNames: Record<string, string> = {
@@ -27,7 +27,7 @@ export function buildEquipmentOverview(container: Container, failed = false, uni
     `${(unit === "F" ? convertCtoF(celsius) : celsius).toLocaleString(undefined, { maximumFractionDigits: 1 })}°${unit}`;
   const fresh = (at: Container["observedAt"]) => {
     if (!at) return false;
-    const age = Date.now() - timestampDate(at).getTime();
+    const age = Date.now() - timestampToMilliseconds(at, "milliseconds");
     return age >= -5000 && age <= 120_000;
   };
   const dryCoolerReadings: string[] = [];

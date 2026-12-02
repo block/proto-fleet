@@ -1,5 +1,4 @@
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { timestampMs } from "@bufbuild/protobuf/wkt";
 
 import ActiveUpdateBanners from "./ActiveUpdateBanners";
 import RolloutDetailModal from "./RolloutDetailModal";
@@ -13,6 +12,7 @@ import {
   isRolloutSuperseded,
 } from "@/protoFleet/api/rollbackAcknowledgements";
 import type { ReleaseChannelsApi } from "@/protoFleet/api/useReleaseChannels";
+import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 import { Alert } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
 import Dialog, { DialogIcon } from "@/shared/components/Dialog";
@@ -102,7 +102,11 @@ const ActiveUpdatesMonitor = ({
     () =>
       rollouts
         .filter(isActive)
-        .sort((a, b) => (b.createdAt ? timestampMs(b.createdAt) : 0) - (a.createdAt ? timestampMs(a.createdAt) : 0)),
+        .sort(
+          (a, b) =>
+            (b.createdAt ? timestampToMilliseconds(b.createdAt, "milliseconds") : 0) -
+            (a.createdAt ? timestampToMilliseconds(a.createdAt, "milliseconds") : 0),
+        ),
     [rollouts],
   );
   const byId = (id: bigint | null | undefined) =>
