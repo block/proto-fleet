@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -485,8 +486,11 @@ func (h *Handler) pairFleetNodeDevices(ctx context.Context, orgID, userID int64,
 			defer wg.Done()
 			item := &work[i]
 			defer func() {
-				if recover() != nil {
-					slog.Error("panic in fleet node pairing worker", "fleet_node_id", item.nodeID)
+				if r := recover(); r != nil {
+					slog.Error("panic in fleet node pairing worker",
+						"fleet_node_id", item.nodeID,
+						"panic_type", fmt.Sprintf("%T", r),
+						"stack", string(debug.Stack()))
 					if item.route.remoteErr == nil {
 						item.route.remoteErr = fleeterror.NewInternalError("fleet node pairing worker panicked")
 					}

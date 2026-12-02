@@ -7,15 +7,15 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
+	"github.com/block/proto-fleet/server/generated/grpc/hosted/v1/hostedv1connect"
 	pairingpb "github.com/block/proto-fleet/server/generated/grpc/pairing/v1"
 	"github.com/block/proto-fleet/server/generated/grpc/pairing/v1/pairingv1connect"
 	poolpb "github.com/block/proto-fleet/server/generated/grpc/poolconfigurations/v1"
@@ -35,15 +35,7 @@ func TestCredentialRPCLogs(t *testing.T) {
 			previous := slog.Default()
 			slog.SetDefault(slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: level})))
 			t.Cleanup(func() { slog.SetDefault(previous) })
-			stderrPath := filepath.Join(t.TempDir(), "stderr.log")
-			stderr, err := os.Create(stderrPath)
-			require.NoError(t, err)
-			oldStderr := os.Stderr
-			os.Stderr = stderr
-			t.Cleanup(func() {
-				os.Stderr = oldStderr
-				assert.NoError(t, stderr.Close())
-			})
+			readStderr := captureStderr(t)
 
 			logging := NewRequestLoggingInterceptor(level, RedactedRequestProcedures, RedactedResponseProcedures)
 			options := connect.WithInterceptors(
@@ -112,7 +104,11 @@ func TestCredentialRPCLogs(t *testing.T) {
 
 			logged := out.String()
 			assert.NotContains(t, logged, password)
-			assert.Equal(t, 3, strings.Count(logged, "error_code=internal"))
+			assert.Equal(t, 3, strings.Count(logged, "incoming unary request failed"))
+			assert.Equal(t, 5, strings.Count(logged, "error_code=internal"))
+			assert.Equal(t, 2, strings.Count(logged, "non-FleetError encountered"))
+			assert.Contains(t, logged, "error_type=*errors.errorString")
+			assert.Contains(t, logged, "error_type=*connect.Error")
 			if level == slog.LevelDebug {
 				assert.Equal(t, 2, strings.Count(logged, "procedure="+pairProcedure+" "))
 				assert.Equal(t, 2, strings.Count(logged, "procedure="+reviewProcedure+" "))
@@ -124,9 +120,9 @@ func TestCredentialRPCLogs(t *testing.T) {
 				assert.Equal(t, 1, strings.Count(logged, "procedure="+accountReviewProcedure+" "))
 			}
 
-			stderrLogs, err := os.ReadFile(stderrPath)
-			require.NoError(t, err)
-			assert.NotContains(t, string(stderrLogs), password)
+			stderrLogs := readStderr()
+			assert.Contains(t, stderrLogs, "\tat ")
+			assert.NotContains(t, stderrLogs, password)
 		})
 	}
 }
@@ -172,3 +168,94 @@ type failingStreamingConn struct {
 func (c *failingStreamingConn) Spec() connect.Spec { return connect.Spec{Procedure: c.procedure} }
 func (c *failingStreamingConn) Receive(any) error  { return c.err }
 func (c *failingStreamingConn) Send(any) error     { return c.err }
+
+func TestStreamBodiesRespectRedactionDirection(t *testing.T) {
+	const (
+		requestProcedure   = "/test.v1.Service/RequestRedacted"
+		responseProcedure  = "/test.v1.Service/ResponseRedacted"
+		openProcedure      = "/test.v1.Service/Open"
+		requestBody        = "test-request-body"
+		responseBody       = "test-response-body"
+		sensitiveProcedure = hostedv1connect.HostedAccountServiceListAccountReportsProcedure
+	)
+	require.True(t, SensitiveBodyProcedures[sensitiveProcedure])
+	tests := []struct {
+		name         string
+		procedure    string
+		wantRequest  bool
+		wantResponse bool
+	}{
+		{"request redacted", requestProcedure, false, true},
+		{"response redacted", responseProcedure, true, false},
+		{"sensitive body", sensitiveProcedure, false, false},
+		{"not redacted", openProcedure, true, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := captureSlogWarn(t)
+			logging := NewRequestLoggingInterceptor(slog.LevelDebug, []string{requestProcedure}, []string{responseProcedure})
+			handler := logging.WrapStreamingHandler(func(_ context.Context, conn connect.StreamingHandlerConn) error {
+				require.NoError(t, conn.Receive(wrapperspb.String(requestBody)))
+				require.NoError(t, conn.Send(wrapperspb.String(responseBody)))
+				return nil
+			})
+
+			require.NoError(t, handler(t.Context(), &okStreamingConn{procedure: tt.procedure}))
+
+			logged := out.String()
+			assert.Contains(t, logged, "incoming streaming request received a message")
+			assert.Contains(t, logged, "incoming streaming request sent a message")
+			assert.Equal(t, tt.wantRequest, strings.Contains(logged, requestBody))
+			assert.Equal(t, tt.wantResponse, strings.Contains(logged, responseBody))
+		})
+	}
+}
+
+func TestUnaryErrorsRespectResponseOnlyRedaction(t *testing.T) {
+	const (
+		procedure = "/test.v1.Service/Unary"
+		errorText = "test-unary-error-text"
+	)
+	for _, redact := range []bool{false, true} {
+		name := "regular"
+		var redactedResponses []string
+		if redact {
+			name = "response redacted"
+			redactedResponses = []string{procedure}
+		}
+		t.Run(name, func(t *testing.T) {
+			out := captureSlogWarn(t)
+			logging := NewRequestLoggingInterceptor(slog.LevelDebug, nil, redactedResponses)
+			mux := http.NewServeMux()
+			mux.Handle(procedure, connect.NewUnaryHandler(procedure,
+				func(context.Context, *connect.Request[wrapperspb.StringValue]) (*connect.Response[wrapperspb.StringValue], error) {
+					return nil, fleeterror.NewInternalError(errorText)
+				}, connect.WithInterceptors(logging)))
+			server := httptest.NewServer(mux)
+			defer server.Close()
+			client := connect.NewClient[wrapperspb.StringValue, wrapperspb.StringValue](server.Client(), server.URL+procedure)
+
+			_, err := client.CallUnary(t.Context(), connect.NewRequest(wrapperspb.String("test-request")))
+			require.Error(t, err)
+			server.Close()
+
+			logged := out.String()
+			assert.Contains(t, logged, "incoming unary request failed")
+			if redact {
+				assert.Contains(t, logged, "error_code=internal")
+				assert.NotContains(t, logged, errorText)
+			} else {
+				assert.Contains(t, logged, errorText)
+			}
+		})
+	}
+}
+
+type okStreamingConn struct {
+	connect.StreamingHandlerConn
+	procedure string
+}
+
+func (c *okStreamingConn) Spec() connect.Spec { return connect.Spec{Procedure: c.procedure} }
+func (c *okStreamingConn) Receive(any) error  { return nil }
+func (c *okStreamingConn) Send(any) error     { return nil }

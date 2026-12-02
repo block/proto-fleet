@@ -835,6 +835,47 @@ func TestPairDevices(t *testing.T) {
 		_, err = service.PairDevices(ctx, request)
 		require.ErrorContains(t, err, "Failed to pair any devices")
 		assert.Contains(t, logs.String(), "error_code=unauthenticated")
+		assert.Contains(t, logs.String(), "stage=driver")
+		assert.NotContains(t, logs.String(), password)
+	})
+
+	t.Run("logs the panic type and stack without the panic value", func(t *testing.T) {
+		testContext := testutil.InitializeDBServiceInfrastructure(t)
+		adminUser := testContext.DatabaseService.CreateSuperAdminUser()
+		host, port := "192.0.2.22", "80"
+		device := createMockDevice(host, port, "antminer")
+		device.MacAddress = "AA:BB:CC:DD:EE:00"
+		discoverer := &MockDiscoverer{}
+		discoverer.On("Discover", mock.Anything, host, port).Return(device, nil)
+
+		password := "test-panic-pairing-password"
+		pairer := pairingMocks.NewMockPairer(gomock.NewController(t))
+		pairer.EXPECT().PairDevice(gomock.Any(), gomock.Any(), gomock.Any()).
+			DoAndReturn(func(context.Context, *discoverymodels.DiscoveredDevice, *pb.Credentials) error {
+				panic(password)
+			})
+
+		service, ctx := setupTestService(t, testContext, adminUser, pairer, discoverer)
+		results, err := service.DiscoverWithIPList(ctx, &pb.IPListModeRequest{IpAddresses: []string{host}, Ports: []string{port}})
+		require.NoError(t, err)
+		var devices []*pb.Device
+		for result := range results {
+			devices = append(devices, result.Devices...)
+		}
+		require.Len(t, devices, 1)
+
+		var logs bytes.Buffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+		t.Cleanup(func() { slog.SetDefault(previous) })
+
+		request := createPairRequest([]string{devices[0].DeviceIdentifier})
+		request.Credentials = &pb.Credentials{Username: "test-user", Password: &password}
+		_, err = service.PairDevices(ctx, request)
+		require.ErrorContains(t, err, "Failed to pair any devices")
+		assert.Contains(t, logs.String(), "panic in pairing worker")
+		assert.Contains(t, logs.String(), "panic_type=string")
+		assert.Contains(t, logs.String(), "service.go")
 		assert.NotContains(t, logs.String(), password)
 	})
 

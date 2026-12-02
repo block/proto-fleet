@@ -205,3 +205,33 @@ func TestErrorCodePredicates(t *testing.T) {
 		}
 	}
 }
+
+func TestCodeOf(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want connect.Code
+	}{
+		{"fleet error", NewNotFoundError("missing"), connect.CodeNotFound},
+		{"wrapped fleet error", fmt.Errorf("op: %w", NewUnauthenticatedError("denied")), connect.CodeUnauthenticated},
+		{"connect error", connect.NewError(connect.CodeInvalidArgument, errors.New("bad")), connect.CodeInvalidArgument},
+		{"wrapped connect error", fmt.Errorf("op: %w", connect.NewError(connect.CodeUnavailable, errors.New("down"))), connect.CodeUnavailable},
+		{"plain error", errors.New("boom"), connect.CodeInternal},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, CodeOf(tt.err))
+		})
+	}
+}
+
+func TestStackTraceWithoutMessage(t *testing.T) {
+	fleetErr := NewInternalError("test-secret-message")
+
+	got := fleetErr.StackTraceWithoutMessage()
+
+	assert.NotContains(t, got, "test-secret-message")
+	assert.Contains(t, got, "FleetError: internal")
+	assert.Contains(t, got, "\tat ")
+	assert.Contains(t, fleetErr.ErrorWithStackTrace(), "test-secret-message")
+}

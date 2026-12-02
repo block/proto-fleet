@@ -3,12 +3,18 @@ package interceptors
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 )
 
 // captureSlogWarn redirects slog to a buffer and returns it.
@@ -19,6 +25,25 @@ func captureSlogWarn(t *testing.T) *bytes.Buffer {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	t.Cleanup(func() { slog.SetDefault(old) })
 	return &buf
+}
+
+// captureStderr redirects os.Stderr to a file and returns a reader for it.
+func captureStderr(t *testing.T) func() string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "stderr.log")
+	file, err := os.Create(path)
+	require.NoError(t, err)
+	previous := os.Stderr
+	os.Stderr = file
+	t.Cleanup(func() {
+		os.Stderr = previous
+		assert.NoError(t, file.Close())
+	})
+	return func() string {
+		contents, err := os.ReadFile(path)
+		require.NoError(t, err)
+		return string(contents)
+	}
 }
 
 func TestLogError_DoesNotWarnOnExpectedConnectError(t *testing.T) {
@@ -65,4 +90,70 @@ func TestLogError_StillWarnsOnPlainError(t *testing.T) {
 		"a non-connect, non-FleetError must still surface the warning")
 	assert.True(t, strings.Contains(out.String(), "bare error from somewhere"),
 		"underlying error message must appear in the WARN output")
+}
+
+func TestLogError_RedactedProcedureKeepsStackTraceWithoutMessage(t *testing.T) {
+	const (
+		redactedProcedure = "/test.v1.Service/Redacted"
+		openProcedure     = "/test.v1.Service/Open"
+		secret            = "test-secret-password"
+	)
+	fleetErr := fleeterror.NewInternalError(secret)
+	tests := []struct {
+		name       string
+		procedure  string
+		err        error
+		wantSecret bool
+	}{
+		{"redacted fleet error", redactedProcedure, fleetErr, false},
+		{"redacted wrapped fleet error", redactedProcedure, fmt.Errorf("wrapped %s: %w", secret, fleetErr), false},
+		{"regular fleet error", openProcedure, fleetErr, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			slogOut := captureSlogWarn(t)
+			readStderr := captureStderr(t)
+			interceptor := NewErrorStackTraceLoggingInterceptor(slog.LevelInfo,
+				NewRequestLoggingInterceptor(slog.LevelInfo, []string{redactedProcedure}, nil))
+
+			interceptor.logError(tt.procedure, tt.err)
+
+			stderr := readStderr()
+			assert.Contains(t, stderr, "FleetError: internal")
+			assert.Contains(t, stderr, "\tat ")
+			assert.Equal(t, tt.wantSecret, strings.Contains(stderr, secret))
+			assert.NotContains(t, slogOut.String(), secret)
+		})
+	}
+}
+
+func TestLogError_RedactedProcedureWarnsWithTypeAndCode(t *testing.T) {
+	const (
+		procedure = "/test.v1.Service/Redacted"
+		secret    = "test-secret-password"
+	)
+	tests := []struct {
+		name     string
+		err      error
+		wantType string
+		wantCode string
+	}{
+		{"plain error", errors.New(secret), "*errors.errorString", "error_code=internal"},
+		{"connect error", connect.NewError(connect.CodeUnavailable, errors.New(secret)), "*connect.Error", "error_code=unavailable"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			slogOut := captureSlogWarn(t)
+			interceptor := NewErrorStackTraceLoggingInterceptor(slog.LevelInfo,
+				NewRequestLoggingInterceptor(slog.LevelInfo, nil, []string{procedure}))
+
+			interceptor.logError(procedure, tt.err)
+
+			logged := slogOut.String()
+			assert.Contains(t, logged, "non-FleetError encountered")
+			assert.Contains(t, logged, "error_type="+tt.wantType)
+			assert.Contains(t, logged, tt.wantCode)
+			assert.NotContains(t, logged, secret)
+		})
+	}
 }

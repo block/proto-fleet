@@ -111,6 +111,12 @@ func (e FleetError) ErrorWithStackTrace() string {
 	return e.Error() + "\n" + e.StackTrace.String()
 }
 
+// StackTraceWithoutMessage formats the codes and the stack frames without
+// DebugMessage, for procedures whose error text can hold credentials.
+func (e FleetError) StackTraceWithoutMessage() string {
+	return fmt.Sprintf("FleetError: %s (%s: %d)\n%s", e.GRPCCode.String(), e.FleetErrorCodeType.String(), e.FleetErrorCode, e.StackTrace.String())
+}
+
 func New(
 	debugMessage string,
 	grpcCode connect.Code,

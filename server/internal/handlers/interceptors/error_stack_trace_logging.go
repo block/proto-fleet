@@ -53,23 +53,24 @@ func (e ErrorStackTraceLoggingInterceptor) WrapStreamingHandler(next connect.Str
 }
 
 func (e ErrorStackTraceLoggingInterceptor) logError(procedure string, err error) {
-	if err == nil {
+	if err == nil || fleeterror.IsCanceledError(err) {
 		return
 	}
-	// The request logger records the code for redacted procedures.
-	if e.requestLogging.redactsError(procedure) || fleeterror.IsCanceledError(err) {
-		return
-	}
+	redact := e.requestLogging.redactsError(procedure)
 
 	var fleetErr fleeterror.FleetError
 	if errors.As(err, &fleetErr) {
+		trace := fleetErr.ErrorWithStackTrace
+		if redact {
+			trace = fleetErr.StackTraceWithoutMessage
+		}
 		if fleetErr.IsExpected() {
 			if e.logLevel <= slog.LevelDebug {
-				_, _ = fmt.Fprint(os.Stderr, fleetErr.ErrorWithStackTrace())
+				_, _ = fmt.Fprint(os.Stderr, trace())
 			}
 		} else {
 			if e.logLevel <= slog.LevelWarn {
-				_, _ = fmt.Fprint(os.Stderr, fleetErr.ErrorWithStackTrace())
+				_, _ = fmt.Fprint(os.Stderr, trace())
 			}
 		}
 		return
@@ -84,5 +85,11 @@ func (e ErrorStackTraceLoggingInterceptor) logError(procedure string, err error)
 		return
 	}
 
+	if redact {
+		slog.Warn("non-FleetError encountered - possible missing error wrapping",
+			"error_type", fmt.Sprintf("%T", err),
+			"error_code", fleeterror.CodeOf(err).String())
+		return
+	}
 	slog.Warn("non-FleetError encountered - possible missing error wrapping", "error", err.Error())
 }
