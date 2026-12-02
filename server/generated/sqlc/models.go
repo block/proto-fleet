@@ -593,6 +593,28 @@ type ContainerLatestMetric struct {
 	SourceTimes           json.RawMessage
 }
 
+type ContainerMeterReportingCaptureStatus struct {
+	OrganizationID         int64
+	DeviceID               int64
+	DeviceIdentifier       string
+	HoldStartedAt          time.Time
+	ClosedThrough          time.Time
+	CloserLastSuccessAt    sql.NullTime
+	CloserLagSeconds       float64
+	HasReading             bool
+	LastReadingBucket      time.Time
+	LastReadingAt          sql.NullTime
+	LastReadingKwh         sql.NullFloat64
+	LastClosedBucket       time.Time
+	LastClosedSampleCount  int32
+	LastClosedReadingCount int32
+	CheckedFrom            time.Time
+	MissingHours           int32
+	HoursWithoutReading    int32
+	HoursWithDecrease      int32
+	GapHours               int32
+}
+
 type ContainerMeterReportingHour struct {
 	OrganizationID   int64
 	DeviceID         int64

@@ -92,6 +92,14 @@ func (f *meterHourFixture) close() int {
 	return written
 }
 
+// closeAt closes the hours that ended at or before asOf, so the result does not
+// depend on the time of the call.
+func (f *meterHourFixture) closeAt(asOf time.Time) {
+	f.t.Helper()
+	_, err := f.db.ExecContext(f.t.Context(), "SELECT container_meter_reporting_hour_close($1,INTERVAL '0')", asOf)
+	require.NoError(f.t, err)
+}
+
 func (f *meterHourFixture) rows() []meterHour {
 	f.t.Helper()
 	rows, err := f.db.QueryContext(f.t.Context(), `SELECT bucket,sample_count,reading_count,decrease_count,
@@ -296,12 +304,15 @@ func TestContainerMeterHourJobIsScheduledAndCanBeDisabled(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, f.rows(), 1)
 
-	// An empty hold can be rolled back.
+	// An empty hold can be rolled back. The status view goes first, as in
+	// the migration sequence.
 	empty := newMeterHourFixture(t)
-	down, err := migrations.Current.ReadFile(meterHourDown)
-	require.NoError(t, err)
-	_, err = empty.db.ExecContext(t.Context(), string(down))
-	require.NoError(t, err)
+	for _, file := range []string{meterStatusDown, meterHourDown} {
+		down, err := migrations.Current.ReadFile(file)
+		require.NoError(t, err)
+		_, err = empty.db.ExecContext(t.Context(), string(down))
+		require.NoError(t, err, file)
+	}
 	var remains bool
 	require.NoError(t, empty.db.QueryRowContext(t.Context(), "SELECT to_regclass('container_meter_reporting_hour') IS NOT NULL").Scan(&remains))
 	require.False(t, remains)

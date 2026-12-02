@@ -1,0 +1,78 @@
+-- Internal operations view of the meter evidence hold: one row for each
+-- current container. It shows whether the closer is current and whether the
+-- facility meter of the container gives counter readings.
+--
+-- Each current container is listed, so a container that never sent a plant
+-- sample is visible.
+--
+-- The hour counts cover the checked hours: from checked_from to
+-- closed_through. checked_from is the latest of the hold start, the start of
+-- the last 28 days, which is the lookback of the closer, and the first hour
+-- row of the container. Hours before the first row of a container are not
+-- counted, because the meter was not known then.
+CREATE VIEW container_meter_reporting_capture_status AS
+SELECT d.org_id AS organization_id,d.id AS device_id,d.device_identifier,
+ control.hold_started_at,control.closed_through,control.last_success_at AS closer_last_success_at,
+ extract(epoch FROM now()-control.closed_through)::double precision AS closer_lag_seconds,
+ (reading.bucket IS NOT NULL)::boolean AS has_reading,
+ reading.bucket AS last_reading_bucket,reading.last_reading_at,reading.last_reading_kwh,
+ closed.bucket AS last_closed_bucket,closed.sample_count AS last_closed_sample_count,closed.reading_count AS last_closed_reading_count,
+ checked.from_hour::timestamptz AS checked_from,
+ -- A checked hour without a row and without a gap: the container sent no
+ -- plant sample.
+ GREATEST(checked.hours-stats.closed_hours-gap.checked_hours,0)::integer AS missing_hours,
+ stats.hours_without_reading,
+ -- The counter went down in the hour, or between the hour and the last
+ -- earlier checked hour that has a reading.
+ stats.hours_with_decrease,
+ gap.hours AS gap_hours
+FROM device d
+JOIN discovered_device dd ON dd.id=d.discovered_device_id AND dd.org_id=d.org_id
+CROSS JOIN container_meter_reporting_hour_control control
+CROSS JOIN LATERAL (SELECT time_bucket(INTERVAL '1 hour',now()-INTERVAL '28 days') AS floor) recent
+CROSS JOIN LATERAL (
+ SELECT min(h.bucket) AS bucket FROM container_meter_reporting_hour h
+ WHERE h.device_id=d.id
+) first
+-- Checked hours: [from_hour, to_hour). A container without a row has none.
+CROSS JOIN LATERAL (
+ SELECT span.from_hour,span.to_hour,
+  CASE WHEN span.to_hour>span.from_hour THEN (extract(epoch FROM span.to_hour-span.from_hour)/3600)::integer ELSE 0 END AS hours
+ FROM (SELECT CASE WHEN first.bucket IS NOT NULL THEN GREATEST(control.hold_started_at,recent.floor,first.bucket) END AS from_hour,
+  CASE WHEN first.bucket IS NOT NULL THEN control.closed_through END AS to_hour) span
+) checked
+LEFT JOIN LATERAL (
+ SELECT h.bucket,h.sample_count,h.reading_count FROM container_meter_reporting_hour h
+ WHERE h.device_id=d.id
+ ORDER BY h.bucket DESC LIMIT 1
+) closed ON true
+LEFT JOIN LATERAL (
+ SELECT h.bucket,h.last_reading_at,h.last_reading_kwh FROM container_meter_reporting_hour h
+ WHERE h.device_id=d.id
+  AND h.bucket>=checked.from_hour AND h.bucket<checked.to_hour
+  AND h.reading_count>0
+ ORDER BY h.bucket DESC LIMIT 1
+) reading ON true
+CROSS JOIN LATERAL (
+ SELECT count(*)::integer AS closed_hours,
+  (count(*) FILTER (WHERE o.reading_count=0))::integer AS hours_without_reading,
+  (count(*) FILTER (WHERE o.decrease_count>0 OR o.first_reading_kwh<o.previous_last))::integer AS hours_with_decrease
+ FROM (
+  SELECT l.*,lag(l.last_reading_kwh) OVER (PARTITION BY (l.reading_count>0) ORDER BY l.bucket) AS previous_last
+  FROM (
+   SELECT h.bucket,h.reading_count,h.decrease_count,h.first_reading_kwh,h.last_reading_kwh
+   FROM container_meter_reporting_hour h
+   WHERE h.device_id=d.id
+    AND h.bucket>=checked.from_hour AND h.bucket<checked.to_hour
+  ) l
+ ) o
+) stats
+-- Gap hours from the first row of the container, at any age, and the part of
+-- them that is in the checked hours.
+CROSS JOIN LATERAL (
+ SELECT COALESCE(sum(GREATEST(extract(epoch FROM LEAST(g.to_bucket,control.closed_through)-GREATEST(g.from_bucket,first.bucket))/3600,0)),0)::integer AS hours,
+  COALESCE(sum(GREATEST(extract(epoch FROM LEAST(g.to_bucket,checked.to_hour)-GREATEST(g.from_bucket,checked.from_hour))/3600,0)),0)::integer AS checked_hours
+ FROM container_meter_reporting_hour_gap g
+ WHERE first.bucket IS NOT NULL AND g.to_bucket>first.bucket
+) gap
+WHERE d.deleted_at IS NULL AND dd.deleted_at IS NULL AND dd.device_class=2;
