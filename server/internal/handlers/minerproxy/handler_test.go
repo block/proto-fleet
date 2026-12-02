@@ -705,6 +705,7 @@ func TestCT1SettingsPaths(t *testing.T) {
 		{http.MethodGet, "container/map"}, {http.MethodGet, "mining/status"},
 		{http.MethodGet, "telemetry/container"}, {http.MethodGet, "pools/diagnostics"},
 		{http.MethodGet, "telemetry/shares/history"},
+		{http.MethodGet, "telemetry/container/alarms"}, {http.MethodGet, "telemetry/container/events"},
 		{http.MethodGet, "hashboards/02:00:00:00:01:01"},
 		{http.MethodGet, "hashboards/02:00:00:00:01:01/asics"},
 		{http.MethodPut, "mining/target-power"}, {http.MethodPost, "modules/T1-M01/run-in"},
@@ -720,6 +721,7 @@ func TestCT1SettingsPaths(t *testing.T) {
 	}
 	for _, endpoint := range []struct{ method, rest string }{
 		{http.MethodPut, "pools/1"}, {http.MethodPost, "pools"}, {http.MethodDelete, "pools/1"},
+		{http.MethodPost, "telemetry/container/alarms"}, {http.MethodPost, "telemetry/container/events"},
 		{http.MethodPost, "telemetry/shares/history"}, {http.MethodPut, "telemetry/shares/history"},
 		{http.MethodDelete, "telemetry/shares/history"}, {http.MethodGet, "telemetry/shares/history/extra"},
 		{http.MethodPost, "system/reboot"}, {http.MethodPost, "power/container/main-circuit-breaker"},

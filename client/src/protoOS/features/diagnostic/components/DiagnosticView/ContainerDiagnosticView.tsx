@@ -18,6 +18,7 @@ import ContainerSystemControls, {
   type ControlSection,
 } from "@/protoOS/features/diagnostic/components/ContainerSystem/ContainerSystemControls";
 import ContainerSystemSchematic from "@/protoOS/features/diagnostic/components/ContainerSystem/ContainerSystemSchematic";
+import PlantHistory from "@/protoOS/features/diagnostic/components/ContainerSystem/PlantHistory";
 import {
   buildCoolingFlowReadings,
   buildSystemSchematicProps,
@@ -675,6 +676,7 @@ const AlarmsDiagnostics = ({ settings }: { settings: SettingsState }) => {
       </h2>
       <Panel>
         <ContainerPlantAlarms settings={settings.loaded?.settings ?? {}} />
+        <PlantHistory />
       </Panel>
     </section>
   );

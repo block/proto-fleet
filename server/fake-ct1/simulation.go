@@ -232,9 +232,12 @@ func (s *ContainerState) containerTelemetry() containerTelemetryResponse {
 	for _, point := range containerSetpointDefaults {
 		setpoints = append(setpoints, s.containerSetpoint(point.Name))
 	}
+	faults, componentAlarms := s.plantComponentTelemetryAt(s.sampleTime)
+	alarms := append(s.plantAlarmsDTO(), componentAlarms...)
 	return containerTelemetryResponse{
 		Timestamp:          s.sampleTime,
-		Alarms:             s.plantAlarmsDTO(),
+		Alarms:             alarms,
+		Faults:             faults,
 		AlarmMuteSupported: true,
 		Phases:             phases,
 		CoolingFans:        fans,
@@ -254,7 +257,7 @@ func (s *ContainerState) containerTelemetry() containerTelemetryResponse {
 			InletTemperatureC: inlet, OutletTemperatureC: outlet,
 			OutletATemperatureC: outletA, OutletBTemperatureC: outletB,
 			AmbientTemperatureC: ambient, OutsideAmbientTemperatureC: ambient,
-			AlarmActive:               len(s.plantAlarms) > 0,
+			AlarmActive:               len(alarms) > 0,
 			CriticalAlarmActive:       s.criticalAlarmActive(),
 			BuzzerActive:              s.buzzerActive,
 			InsideAmbientTemperatureC: 27 + s.wave(703, 900),

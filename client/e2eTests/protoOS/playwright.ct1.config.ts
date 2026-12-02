@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 const simulatorDirectory = fileURLToPath(new URL("../../../server/fake-ct1/", import.meta.url));
 const webRoot = fileURLToPath(new URL("../../dist/protoOS/", import.meta.url));
 const baseURL = "http://127.0.0.1:18081";
+const plantHistoryPort = 18085;
 const reportDirectory = fileURLToPath(new URL("./playwright-report/ct1/", import.meta.url));
 
 // This suite owns its simulator. Never reuse a running miner or a Vite proxy.
@@ -60,9 +61,10 @@ export default defineConfig({
         CT1_SLOTS_PER_MODULE: "3",
         CT1_DEMO_MODULE_STATES: "false",
         CT1_VERSION: "9.0.0",
+        CT1_DEMO_PLANT_ALARMS: "false",
       },
     },
-    ...[18083, 18084].map((port) => ({
+    ...[18083, 18084, plantHistoryPort].map((port) => ({
       command: `go run . --web-root "${webRoot}"`,
       cwd: simulatorDirectory,
       url: `http://127.0.0.1:${port}`,
@@ -76,7 +78,8 @@ export default defineConfig({
         CT1_MODULES_PER_TANK: "2",
         CT1_SLOTS_PER_MODULE: "3",
         CT1_DEMO_MODULE_STATES: "false",
-        CT1_UNLOCATED_BOARDS: "all",
+        CT1_UNLOCATED_BOARDS: port === plantHistoryPort ? "0" : "all",
+        CT1_DEMO_PLANT_ALARMS: port === plantHistoryPort ? "true" : "false",
       },
     })),
   ],

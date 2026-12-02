@@ -162,6 +162,7 @@ type ContainerState struct {
 	ContainerSetpoints map[string]float64
 
 	plantAlarms  []simulatedPlantAlarm
+	plantEvents  []*mdk.ContainerPlantEvent
 	buzzerActive bool
 	fanReverse   simulatedFanReverse
 	feedMapping  simulatedFeedMapping
@@ -291,6 +292,7 @@ func newContainerState(cfg ContainerConfig, now time.Time) *ContainerState {
 	if cfg.DemoPlantAlarms {
 		s.plantAlarms = demoPlantAlarms()
 		s.buzzerActive = true
+		s.seedPlantHistory()
 	}
 
 	s.initPools()

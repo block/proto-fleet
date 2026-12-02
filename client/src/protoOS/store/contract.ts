@@ -495,6 +495,8 @@ export interface PlantTelemetry {
   buzzerActive?: boolean;
   /** Complete active-alarm list from the same observation as the flags above. */
   alarms?: PlantAlarm[];
+  operatingParameters?: { name: string; boundary?: string; value?: number; unit?: string }[];
+  faults?: { componentId: string; code: number; errorBitmap?: number }[];
   /** Live narrowing of mute support; absent on older controllers, which keeps mute assumed supported. */
   alarmMuteSupported?: boolean;
   /** Oldest contributing source observation behind this snapshot, never receipt time. */
