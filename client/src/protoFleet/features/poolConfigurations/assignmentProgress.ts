@@ -13,6 +13,7 @@ import { ACCOUNT_READ_TIMEOUT_MS } from "@/protoFleet/features/hostedAccounts/ap
 import { useFleetStore } from "@/protoFleet/store";
 import { createOperationID } from "@/protoFleet/utils/crypto";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { sleep } from "@/shared/utils/sleep";
 
 // Only accepted operations enter this session-scoped progress store.
 // Uncertain confirmations are recovered separately by their review IDs.
@@ -90,7 +91,7 @@ const terminal = new Set([
   "completed",
   "uncertain",
 ]);
-const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 3000));
+const POLL_PAUSE_MS = 3000;
 type PoolClient = Client<typeof PoolConfigurationService>;
 const notify = (id: string, message: string, status: (typeof STATUSES)[keyof typeof STATUSES]) =>
   pushToast({
@@ -129,7 +130,7 @@ export async function* pollPoolOperation(
       )
         throw error;
     }
-    if (poll + 1 < maxPolls) await pause();
+    if (poll + 1 < maxPolls) await sleep(POLL_PAUSE_MS);
   }
 }
 

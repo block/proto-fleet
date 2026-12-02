@@ -25,6 +25,7 @@ import type {
 import { minerTargetKey } from "@/protoFleet/utils/minerTarget";
 import type { Segment } from "@/shared/components/CompositionBar";
 import type { TemperatureUnit } from "@/shared/features/preferences";
+import { pluralize } from "@/shared/utils/countLabel";
 import { getDisplayValue } from "@/shared/utils/stringUtils";
 import { convertCtoF, formatEfficiency, formatHashrate, formatPowerKwOrDash } from "@/shared/utils/telemetryFormat";
 
@@ -563,7 +564,7 @@ export function mixedDeviceNouns(
 
 /** "1 miner" or "2,000 devices": a count worded with the given nouns. */
 export const nounCountLabel = (nouns: DeviceNouns, count: number): string =>
-  `${count.toLocaleString()} ${count === 1 ? nouns.singular : nouns.plural}`;
+  `${count.toLocaleString()} ${pluralize(count, nouns.singular, nouns.plural)}`;
 
 /** "1 miner" or "2,000 containers": a count of one model pair's devices. */
 export const deviceCountLabel = (pair: { manufacturer: string; model: string }, count: number): string =>

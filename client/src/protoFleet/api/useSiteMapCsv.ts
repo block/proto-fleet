@@ -10,11 +10,10 @@ import type { ImportSiteMapCsvResponse } from "@/protoFleet/api/generated/sitema
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { useAuthErrors } from "@/protoFleet/store";
 import { pushToast, STATUSES as TOAST_STATUSES } from "@/shared/features/toaster";
+import { sleep } from "@/shared/utils/sleep";
 import { downloadBlob, getFileName } from "@/shared/utils/utility";
 
 const MIN_LOADING_MS = 400;
-
-const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
 type ImportSiteMapCsvOptions = {
   file: File;

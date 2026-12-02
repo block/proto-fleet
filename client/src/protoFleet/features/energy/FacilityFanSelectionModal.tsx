@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 
 import { curtailmentNumericFieldLimits, parseOptionalUint32Field } from "@/protoFleet/api/curtailmentNumericFields";
-import { formatScopeCount } from "@/protoFleet/api/curtailmentScopes";
 import {
   maxFacilityFanDeviceSelections,
   selectAllFacilityFanDeviceIds,
@@ -11,6 +10,7 @@ import Checkbox from "@/shared/components/Checkbox";
 import Input from "@/shared/components/Input";
 import Modal, { ModalSelectAllFooter } from "@/shared/components/Modal";
 import ProgressCircular from "@/shared/components/ProgressCircular";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export interface FacilityFanDeviceOption {
   id: string;
@@ -50,9 +50,7 @@ interface DeviceGroup {
 
 function formatDeviceKind(device: FacilityFanDeviceOption): string {
   if (device.deviceKind === "fan_group") {
-    return device.fanCount && device.fanCount > 1
-      ? `Fan group · ${formatScopeCount(device.fanCount, "fan")}`
-      : "Fan group";
+    return device.fanCount && device.fanCount > 1 ? `Fan group · ${countLabel(device.fanCount, "fan")}` : "Fan group";
   }
 
   return "Single fan";
@@ -171,14 +169,14 @@ function FacilityFanSelectionModal({
       open
       onDismiss={onDismiss}
       title="Fan behavior during curtailment"
-      description={`${formatScopeCount(devices.length, "device")} in scope`}
+      description={`${countLabel(devices.length, "device")} in scope`}
       surfaceClassName="!w-[min(calc(100vw-(--spacing(4))),600px)]"
       testId="facility-fan-selection-modal"
       divider={false}
       fixedFooter={
         !isLoading && !loadError && devices.length > 0 ? (
           <ModalSelectAllFooter
-            label={`${formatScopeCount(selectedDeviceIdsInScope.length, "device")} selected${hasReachedSelectionLimit ? " (maximum)" : ""}`}
+            label={`${countLabel(selectedDeviceIdsInScope.length, "device")} selected${hasReachedSelectionLimit ? " (maximum)" : ""}`}
             onSelectAll={() =>
               setSelectedDeviceIds(selectAllFacilityFanDeviceIds(selectedDeviceIdsInScope, selectableDeviceIds))
             }
