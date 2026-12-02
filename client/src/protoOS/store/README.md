@@ -1,8 +1,11 @@
 # ProtoOS store
 
-The ProtoOS client keeps its state in one Zustand store, `useMinerStore`. The store has one slice for each data
-area. This document gives the structure of the store and the rules to read and write it. The source files are the
-source of truth for the types and the slice members.
+`useMinerStore` is the main Zustand store of the ProtoOS client. The store has one slice for each data area. This
+document gives the structure of the store and the rules to read and write it. The source files are the source of
+truth for the types and the slice members.
+
+Some feature modules also keep the state of an operation in a small Zustand store of their own. This document does
+not include those stores.
 
 ## Structure
 
@@ -10,33 +13,36 @@ source of truth for the types and the slice members.
 client/src/protoOS/store/
 ├── useMinerStore.ts      # Store definition, persistence, and subscriptions
 ├── index.ts              # Public exports
-├── contract.ts           # Normalized contract types that the slices hold
-├── types.ts              # Legacy view types and display types
+├── contract.ts           # Normalized contract types
+├── types.ts              # Legacy view types, display types, and other types (see "Types")
 ├── storeWriteGuard.ts    # Guard that rejects stale asynchronous writes
 ├── slices/               # One file for each slice
 ├── hooks/                # Hooks that read and write the slices
-└── utils/                # Helpers for identifiers, units, freshness, and layout
+└── utils/                # Helpers, for example for identifiers, units, and reading freshness
 ```
 
 ## Slices
 
 `MinerStore` in `useMinerStore.ts` has these slices:
 
-| Slice          | Contents                                                            |
-| -------------- | ------------------------------------------------------------------- |
-| `hardware`     | Topology and hardware inventory (`HardwareState` in `contract.ts`)  |
-| `telemetry`    | Rollups and component telemetry (`TelemetryState` in `contract.ts`) |
-| `ui`           | Chart duration, visible chart lines, preferences, and dialog state  |
-| `minerStatus`  | Operational status, errors, and the onboarding and password flags   |
-| `pools`        | Pool list and pool configuration mode                               |
-| `systemInfo`   | System information and its request state                            |
-| `networkInfo`  | Network interfaces and their request state                          |
-| `auth`         | Authentication session                                              |
-| `miningTarget` | Power target and its request state                                  |
+| Slice          | Contents                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------ |
+| `hardware`     | Topology and hardware inventory (`HardwareState` in `contract.ts`)                         |
+| `telemetry`    | Rollups and component telemetry (`TelemetryState` in `contract.ts`)                        |
+| `ui`           | Chart duration, visible chart lines, preferences, wake dialog state, and login modal state |
+| `minerStatus`  | Operational status, errors, and the onboarding and password flags                          |
+| `pools`        | Pool list, its request state, and the pool configuration mode                              |
+| `systemInfo`   | System information, its request state, and the system tag                                  |
+| `networkInfo`  | Network interfaces and their request state                                                 |
+| `auth`         | Authentication session                                                                     |
+| `miningTarget` | Mining target settings, for example the power target, and their request state              |
 
-`MinerStore` also has `beginStoreWrite`, `acceptStoreWrite`, and `resetDeviceData`. `resetDeviceData` clears the data
-of the current device. It keeps the UI preferences, the authentication session, and the onboarding and password
-flags.
+`MinerStore` also has `resetDeviceData` and the members of the write guard. These members are the actions
+`beginStoreWrite` and `acceptStoreWrite` and the fields `connectionGeneration`, `requestSequence`, and
+`lastAcceptedRequestByResource`.
+
+`resetDeviceData` clears the device data. It keeps the `ui` slice, the `auth` slice, and the onboarding and password
+flags. It also increases `connectionGeneration`.
 
 ### Persistence
 
@@ -52,31 +58,42 @@ When `ui.duration` changes, the store calls `telemetry.clearTimeSeriesData()`. T
 
 ## Types
 
-The `hardware` and `telemetry` slices hold the normalized contract types from `contract.ts`. The adapters in
-`client/src/protoOS/api/adapters/` convert the responses of the miner API to these types. Maps hold the entities.
-The keys are typed identifiers (`HashboardId`, `AsicId`, `ComponentId`, `EntityKey`). The helpers in
-`utils/entityIds.ts` (`getHashboardId`, `getPsuId`, `getFanId`) make an identifier from a serial number or a slot.
+Each slice except `ui` extends or holds a state type from `contract.ts`, for example `HardwareState` and
+`TelemetryState`. The adapters in `client/src/protoOS/api/adapters/` convert the responses of the miner API to the
+contract types.
+
+In the `hardware` and `telemetry` slices, maps hold the entities. The keys are typed identifiers, for example
+`HashboardId`, `AsicId`, `ComponentId`, and `EntityKey`. The helpers in `utils/entityIds.ts` make identifiers.
+`getHashboardId` makes one from a serial number or a MAC address. `getPsuId` and `getFanId` make one from a slot
+number and an optional module identifier.
 
 Each metric field is a `MetricTelemetry`. It can hold the latest measurement (`latest`) and a time series
 (`timeSeries`).
 
-`types.ts` has two groups of types:
+`types.ts` has these groups of types:
 
 - Legacy view types, for example `HashboardHardwareData`, `AsicHardwareData`, `PsuHardwareData`, and `MinerError`.
   The `get*` selectors of the `hardware` slice make the hardware types from the contract types. `toLegacyError` in
   `hooks/useMinerStatus.ts` makes `MinerError` from the normalized contract error.
+- Combined types: `MinerData`, `HashboardData`, `AsicData`, and `FanData`. Each type adds contract telemetry to a
+  legacy hardware type. The hooks in `hooks/useMiner.ts` make these types.
 - Display types. `DisplayMetricUnit` adds the display-only units `°F`, `kW`, `MW`, `mV`, `mA`, and `GHz` to the
   contract units. `Measurement` in `types.ts` is a value with a display unit.
+- `AUTH_ACTIONS` and `AuthAction`, the names of the actions that can wait for a login. `ui.pausedAuthAction` holds
+  the action that waits.
+- The preference types `Theme`, `ThemeColor`, `TemperatureUnit`, and `FlowUnit`. `types.ts` exports them again from
+  `@/shared/features/preferences/types`.
 
 ## Write data
 
-The API hooks in `client/src/protoOS/api/hooks/` get data through the adapter that `MinerHostingContext` supplies.
-Then they write the result to the store. Obey these rules:
+Many API hooks in `client/src/protoOS/api/hooks/` get device data through the adapter that `MinerHostingContext`
+supplies. Then they write the result to the store. Some feature modules do the same. Obey these rules for such a
+write:
 
 1. Call `beginStoreWrite(resourceName)` from `storeWriteGuard.ts` before the request starts.
 2. Call the returned `accept()` function when the response arrives. If `accept()` returns `false`, do not write the
-   result. This occurs when the store accepted a newer request for the same resource, or when the device connection
-   changed.
+   result. This occurs when the store accepted a newer request for the same resource, or when `resetDeviceData` ran
+   after the request started.
 3. Write the result with a slice action.
 
 Example from `useHardware`:
@@ -84,28 +101,40 @@ Example from `useHardware`:
 ```typescript
 const accept = beginStoreWrite("hardware");
 // ...
-onSuccess: ({ hardware, telemetry }) => {
+onSuccess: ({ hardware: normalized, telemetry }) => {
   if (!accept()) return;
-  useMinerStore.getState().telemetry.mergeTelemetry(telemetry, accept.requestId, hardware);
+  useMinerStore.getState().telemetry.mergeTelemetry(telemetry, accept.requestId, normalized);
 },
 ```
 
 Production code writes hardware and telemetry with these actions:
 
-- `telemetry.mergeTelemetry(snapshot, requestId, hardware)` merges a telemetry snapshot. When the call includes
-  `hardware`, the action also replaces the hardware inventory.
+- `telemetry.mergeTelemetry(snapshot, requestId, hardware)` merges a telemetry snapshot. The action uses `requestId`
+  for the rollups, the component telemetry, and the container inventory: the data of an older request does not
+  replace the data of a newer request. When the call includes `hardware`, the action also replaces the topology and
+  the hardware inventory, but it keeps the ASIC entries of the hashboards that stay. A snapshot of a container can
+  include inventory (`containerInventory`, `containerPlant`, `containerModules`). Then the action can also update the
+  `hardware` slice from that inventory.
 - `hardware.batchAddHashboards` and `hardware.batchAddAsics` add the hashboard and ASIC data that
   `useHashboardStatus` reads.
 - `telemetry.updateCoolingMode` and `telemetry.replaceFanLiveTelemetry` write the result of `useCoolingStatus`.
-- The `refresh*` actions calculate the readings again as time passes. `AuthenticatedShell` calls them each second
-  with the controller time.
+- `telemetry.refreshBoardTemperatures` and `telemetry.refreshPsuReadings` calculate the readings again as the samples
+  age. When the adapter supplies the controller time (`telemetryNow`), `AuthenticatedShell` calls them each second
+  with that time.
 
-Some writers of the `hardware` slice take legacy view types, for example `setHashboards` and `addPsu`. Only tests and
-stories call these writers to put data in the store.
+`useHashboardStatus` is an exception. It does not use the write guard, and it writes the ASIC telemetry directly with
+`useMinerStore.setState`, in one transaction.
+
+Tests and stories also put data in the store with writers that production code does not call:
+
+- `hardware.setControlBoard`, `setHashboards`, `addHashboard`, `addPsu`, and `addFan`. These writers take legacy view
+  types.
+- `hardware.replaceHardware`, `hardware.linkAsicToHashboard`, and the `telemetry` writers
+  `updateHashboardTemperatures`, `updatePsuTelemetry`, and `updateFanTelemetry`.
 
 ## Read data
 
-Use the hooks that `index.ts` exports. Each hook selects one part of the store.
+Use the hooks in `hooks/`. `index.ts` exports most of them. Import the others from their files.
 
 ```typescript
 import { useBayCount, useChartDataForMetric, useDuration, useFansTelemetry, useMinerHashboard } from "@/protoOS/store";
@@ -117,8 +146,8 @@ const duration = useDuration();
 const chartData = useChartDataForMetric("hashrate");
 ```
 
-If no hook gives the data, read `useMinerStore` with a selector. Use `useShallow` from Zustand when the selector
-makes a new array or object.
+If no hook gives the data, read `useMinerStore` with a selector. Use `useShallow` from `zustand/react/shallow` when
+the selector makes a new array or object.
 
 ## Format values
 
