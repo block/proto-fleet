@@ -5,6 +5,7 @@ import SchedulesPage from "./SchedulesPage";
 import type { Schedule } from "@/protoFleet/api/generated/schedule/v1/schedule_pb";
 import { useScheduleApiContext } from "@/protoFleet/api/ScheduleApiContext";
 import type { ScheduleListItem } from "@/protoFleet/api/useScheduleApi";
+import { createDeferred } from "@/tests/deferred";
 
 const mockPushToast = vi.fn();
 const mockScheduleModal = vi.fn<(props: { open: boolean }) => ReactElement | null>(() => null);
@@ -54,17 +55,6 @@ const createScheduleApiContextValue = (
   reorderSchedules: vi.fn().mockResolvedValue(undefined),
   ...overrides,
 });
-
-const createDeferred = <T,>() => {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-
-  return { promise, resolve, reject };
-};
 
 describe("SchedulesPage", () => {
   beforeEach(() => {

@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 
-import { closeChannelSettings, deferred, manageViewProps, openChannelSettings } from "./__tests__/helpers";
+import { closeChannelSettings, manageViewProps, openChannelSettings } from "./__tests__/helpers";
 import ReleaseChannelManageView from "./ReleaseChannelManageView";
 import {
   ReleaseChannelModelGroupSchema,
@@ -15,6 +15,7 @@ import {
 } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
 import type { FirmwareFileInfo } from "@/protoFleet/api/useFirmwareApi";
 import type { AssignmentDraft, ChannelView } from "@/protoFleet/api/useReleaseChannels";
+import { createDeferred } from "@/tests/deferred";
 
 vi.mock("@/protoFleet/components/TargetSelectionModal", () => ({
   SiteSelectionModal: () => null,
@@ -524,7 +525,7 @@ describe("acknowledged firmware assignments before read recovery", () => {
     async (newer) => {
       const channel = channelFor();
       const { onApply, update } = renderManage(channel);
-      const write = deferred<Rollout[]>();
+      const write = createDeferred<Rollout[]>();
       onApply.mockReturnValueOnce(write.promise);
       chooseFile("next");
       await startApply();
@@ -542,7 +543,7 @@ describe("acknowledged firmware assignments before read recovery", () => {
 
   it("preserves unavailable newer choices and their recovery guard after an earlier Apply", async () => {
     const { onApply, update } = renderManage(channelFor(), true);
-    const write = deferred<Rollout[]>();
+    const write = createDeferred<Rollout[]>();
     onApply.mockReturnValueOnce(write.promise);
     chooseFile("next");
     await startApply();
@@ -595,7 +596,7 @@ describe("acknowledged firmware assignments before read recovery", () => {
     const { onApply, update } = renderManage(channel, true);
     chooseFile("next");
     await startApply();
-    const write = deferred<Rollout[]>();
+    const write = createDeferred<Rollout[]>();
     onApply.mockReturnValueOnce(write.promise);
     chooseFile("second-next", "Other");
     await startApply();

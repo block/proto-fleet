@@ -2,10 +2,10 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 
-import { deferred } from "./__tests__/helpers";
 import { useChannelHistory } from "./useChannelHistory";
 import { type Rollout, RolloutSchema, RolloutStatus } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
 import { useFleetStore } from "@/protoFleet/store";
+import { createDeferred } from "@/tests/deferred";
 
 const initialAuth = useFleetStore.getState().auth;
 beforeEach(() =>
@@ -18,7 +18,7 @@ afterEach(() => {
   useFleetStore.setState({ auth: initialAuth });
 });
 const flush = () => act(async () => {});
-const pendingHistory = deferred<Rollout[]>;
+const pendingHistory = createDeferred<Rollout[]>;
 const historical = create(RolloutSchema, {
   id: 10n,
   channelId: 1n,

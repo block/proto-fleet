@@ -14,19 +14,12 @@ import { asComponentId, asEntityKey, type PlantTelemetry } from "@/protoOS/store
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
 import { pushToast } from "@/shared/features/toaster";
+import { createDeferred } from "@/tests/deferred";
 
 const hosting = vi.hoisted(() => ({ adapter: null as MinerAdapter | null, isFleetHosted: true }));
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({ useMinerHosting: () => hosting }));
 vi.mock("@/protoOS/api/hooks/useTelemetry", () => ({ useTelemetry: vi.fn() }));
 vi.mock("@/shared/features/toaster", () => ({ pushToast: vi.fn(() => 1), updateToast: vi.fn() }));
-
-const deferred = <T,>() => {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-};
 
 const feedId = (name: string) => asComponentId(`container:ct1:power-feed:${name}`);
 
@@ -526,7 +519,7 @@ describe("Container diagnostics", () => {
   });
 
   test("keeps a cooling write and its confirming read alive across a tab change", async () => {
-    const write = deferred<void>();
+    const write = createDeferred<void>();
     let signal: AbortSignal | undefined;
     const getContainerSettings = vi
       .fn()
@@ -894,7 +887,7 @@ describe("Container diagnostics", () => {
 
   test("runs Cooling and Power writes through one queue", async () => {
     hosting.isFleetHosted = false;
-    const reread = deferred<ContainerSettings>();
+    const reread = createDeferred<ContainerSettings>();
     hosting.adapter = coolingAdapter({
       getContainerSettings: vi
         .fn()

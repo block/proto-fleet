@@ -2,10 +2,10 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 
-import { deferred } from "./__tests__/helpers";
 import { useChannelHistory } from "./useChannelHistory";
 import { type Rollout, RolloutSchema, RolloutStatus } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
 import { useFleetStore } from "@/protoFleet/store";
+import { createDeferred } from "@/tests/deferred";
 
 const initialAuth = useFleetStore.getState().auth;
 beforeEach(() =>
@@ -19,9 +19,10 @@ afterEach(() => {
 });
 
 function pendingLoader() {
-  const requests: { channelId: bigint; signal: AbortSignal; result: ReturnType<typeof deferred<Rollout[]>> }[] = [];
+  const requests: { channelId: bigint; signal: AbortSignal; result: ReturnType<typeof createDeferred<Rollout[]>> }[] =
+    [];
   const load = vi.fn((channelId: bigint, signal?: AbortSignal) => {
-    const result = deferred<Rollout[]>();
+    const result = createDeferred<Rollout[]>();
     requests.push({ channelId, signal: signal!, result });
     return result.promise;
   });
