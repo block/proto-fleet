@@ -12,14 +12,16 @@ import (
 )
 
 type ErrorStackTraceLoggingInterceptor struct {
-	logLevel slog.Level
+	logLevel       slog.Level
+	requestLogging *RequestLoggingInterceptor
 }
 
 var _ connect.Interceptor = &ErrorStackTraceLoggingInterceptor{}
 
-func NewErrorStackTraceLoggingInterceptor(level slog.Level) *ErrorStackTraceLoggingInterceptor {
+func NewErrorStackTraceLoggingInterceptor(level slog.Level, requestLogging *RequestLoggingInterceptor) *ErrorStackTraceLoggingInterceptor {
 	return &ErrorStackTraceLoggingInterceptor{
-		logLevel: level,
+		logLevel:       level,
+		requestLogging: requestLogging,
 	}
 }
 
@@ -30,7 +32,7 @@ func (e ErrorStackTraceLoggingInterceptor) WrapUnary(next connect.UnaryFunc) con
 	) (connect.AnyResponse, error) {
 		result, err := next(ctx, request)
 
-		e.logError(err)
+		e.logError(request.Spec().Procedure, err)
 
 		return result, err
 	}
@@ -44,17 +46,18 @@ func (e ErrorStackTraceLoggingInterceptor) WrapStreamingHandler(next connect.Str
 	return func(ctx context.Context, conn connect.StreamingHandlerConn) error {
 		err := next(ctx, conn)
 
-		e.logError(err)
+		e.logError(conn.Spec().Procedure, err)
 
 		return err
 	}
 }
 
-func (e ErrorStackTraceLoggingInterceptor) logError(err error) {
+func (e ErrorStackTraceLoggingInterceptor) logError(procedure string, err error) {
 	if err == nil {
 		return
 	}
-	if fleeterror.IsCanceledError(err) {
+	// The request logger records the code for redacted procedures.
+	if e.requestLogging.redactsError(procedure) || fleeterror.IsCanceledError(err) {
 		return
 	}
 

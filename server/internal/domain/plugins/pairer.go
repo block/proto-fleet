@@ -97,7 +97,7 @@ func (p *Pairer) GetDeviceInfo(ctx context.Context, device *discoverymodels.Disc
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pairerDeviceCloseTimeout)
 		defer cancel()
 		if closeErr := result.Device.Close(closeCtx); closeErr != nil {
-			slog.Debug("failed to close identity probe", "probe_id", probeID, "error", closeErr)
+			slog.Debug("failed to close identity probe", "probe_id", probeID, "error_code", status.Code(closeErr).String())
 		}
 	}()
 
@@ -201,7 +201,7 @@ func (p *Pairer) pairWithDefaultCredentials(ctx context.Context, plugin *LoadedP
 			if deviceInfo, err := p.GetDeviceInfo(ctx, discoveredDevice, credentials); err != nil {
 				slog.Warn("Failed to get device info after auto-auth pairing",
 					"device_identifier", discoveredDevice.DeviceIdentifier,
-					"error", err)
+					"error_code", fleeterror.CodeOf(err).String())
 			} else {
 				discoveredDevice.FirmwareVersion = deviceInfo.FirmwareVersion
 			}

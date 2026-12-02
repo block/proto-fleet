@@ -413,6 +413,20 @@ func IsResourceExhaustedError(err error) bool {
 	return false
 }
 
+// CodeOf returns the RPC code of an error without formatting its message.
+// Fleet maps errors without an RPC code to Internal.
+func CodeOf(err error) connect.Code {
+	var fleetErr FleetError
+	if errors.As(err, &fleetErr) {
+		return fleetErr.GRPCCode
+	}
+	var connectErr *connect.Error
+	if errors.As(err, &connectErr) {
+		return connectErr.Code()
+	}
+	return connect.CodeInternal
+}
+
 // IsCanceledError checks if an error is a cancellation error (e.g., client disconnect)
 func IsCanceledError(err error) bool {
 	if err == nil {

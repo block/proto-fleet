@@ -17,6 +17,7 @@ import (
 	"github.com/block/proto-fleet/server/generated/grpc/invitation/v1/invitationv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/minercommand/v1/minercommandv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/onboarding/v1/onboardingv1connect"
+	"github.com/block/proto-fleet/server/generated/grpc/pairing/v1/pairingv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/poolconfigurations/v1/poolconfigurationsv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/serverlog/v1/serverlogv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/sitemap/v1/sitemapv1connect"
@@ -25,8 +26,10 @@ import (
 
 // RedactedRequestProcedures lists procedures whose requests contain secrets
 // (passwords, pool credentials, provider attestations) and must not be
-// logged at debug level.
+// logged at debug level. Error logs record the RPC code for these procedures.
 var RedactedRequestProcedures = []string{
+	pairingv1connect.PairingServicePairProcedure,
+	poolconfigurationsv1connect.PoolConfigurationServiceAuthorizeReviewsProcedure,
 	poolconfigurationsv1connect.PoolConfigurationServiceAuthorizeWorkerNameReviewsProcedure,
 	poolconfigurationsv1connect.PoolConfigurationServiceConfirmReviewProcedure,
 	poolconfigurationsv1connect.PoolConfigurationServiceCreateConfigurationProcedure,

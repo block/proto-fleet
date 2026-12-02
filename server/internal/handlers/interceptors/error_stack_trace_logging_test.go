@@ -25,11 +25,11 @@ func TestLogError_DoesNotWarnOnExpectedConnectError(t *testing.T) {
 	// Arrange -- protovalidate emits *connect.Error with InvalidArgument; that
 	// is in fleeterror.isExpectedCode and should be classified as expected.
 	out := captureSlogWarn(t)
-	interceptor := NewErrorStackTraceLoggingInterceptor(slog.LevelInfo)
+	interceptor := NewErrorStackTraceLoggingInterceptor(slog.LevelInfo, NewRequestLoggingInterceptor(slog.LevelInfo, nil, nil))
 	err := connect.NewError(connect.CodeInvalidArgument, errors.New("validation error: url: does not match regex pattern"))
 
 	// Act
-	interceptor.logError(err)
+	interceptor.logError("/test.v1.Service/Call", err)
 
 	// Assert
 	assert.NotContains(t, out.String(), "non-FleetError encountered",
@@ -40,11 +40,11 @@ func TestLogError_StillWarnsOnUnexpectedConnectError(t *testing.T) {
 	// Arrange -- Internal-class connect.Error is genuinely unexpected and should
 	// still be flagged so a developer wraps it as FleetError.
 	out := captureSlogWarn(t)
-	interceptor := NewErrorStackTraceLoggingInterceptor(slog.LevelInfo)
+	interceptor := NewErrorStackTraceLoggingInterceptor(slog.LevelInfo, NewRequestLoggingInterceptor(slog.LevelInfo, nil, nil))
 	err := connect.NewError(connect.CodeInternal, errors.New("oops"))
 
 	// Act
-	interceptor.logError(err)
+	interceptor.logError("/test.v1.Service/Call", err)
 
 	// Assert
 	assert.Contains(t, out.String(), "non-FleetError encountered",
@@ -54,11 +54,11 @@ func TestLogError_StillWarnsOnUnexpectedConnectError(t *testing.T) {
 func TestLogError_StillWarnsOnPlainError(t *testing.T) {
 	// Arrange
 	out := captureSlogWarn(t)
-	interceptor := NewErrorStackTraceLoggingInterceptor(slog.LevelInfo)
+	interceptor := NewErrorStackTraceLoggingInterceptor(slog.LevelInfo, NewRequestLoggingInterceptor(slog.LevelInfo, nil, nil))
 	err := errors.New("bare error from somewhere")
 
 	// Act
-	interceptor.logError(err)
+	interceptor.logError("/test.v1.Service/Call", err)
 
 	// Assert
 	assert.Contains(t, out.String(), "non-FleetError encountered",

@@ -1067,8 +1067,8 @@ func (s *Service) pairDevices(ctx context.Context, r *pb.PairRequest, allowAllFa
 				defer wg.Done()
 				defer func() { <-semaphore }()
 				defer func() {
-					if r := recover(); r != nil {
-						slog.Error("panic in pairing worker", "device_identifier", id, "panic", r)
+					if recover() != nil {
+						slog.Error("panic in pairing worker", "device_identifier", id)
 						mu.Lock()
 						failedIDs = append(failedIDs, id)
 						mu.Unlock()
@@ -1080,7 +1080,7 @@ func (s *Service) pairDevices(ctx context.Context, r *pb.PairRequest, allowAllFa
 
 				persistedDeviceID, err := s.pairDevice(deviceCtx, id, info.OrganizationID, credentials)
 				if err != nil {
-					slog.Error("failed to pair device", "error", err)
+					slog.Error("failed to pair device", "device_identifier", id, "error_code", fleeterror.CodeOf(err).String())
 					mu.Lock()
 					failedIDs = append(failedIDs, id)
 					mu.Unlock()
@@ -1372,7 +1372,7 @@ func (s *Service) pairDevice(ctx context.Context, deviceID string, orgID int64, 
 		if infoErr != nil {
 			slog.Warn("failed to get device info after pairing, continuing without firmware version",
 				"device_identifier", discoveredDevice.DeviceIdentifier,
-				"error", infoErr)
+				"error_code", fleeterror.CodeOf(infoErr).String())
 		}
 		if updatedDeviceInfo != nil {
 			discoveredDevice.FirmwareVersion = updatedDeviceInfo.FirmwareVersion
