@@ -77,7 +77,7 @@ import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 import { Alert, ArrowRight, ChevronDown, Edit, Plus, Racks } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import Callout from "@/shared/components/Callout";
-import Dialog from "@/shared/components/Dialog";
+import { ConfirmDialog } from "@/shared/components/Dialog";
 import DropdownFilter from "@/shared/components/List/Filters/DropdownFilter";
 import FilterChipsBar, { type FilterChipsBarNumericFilter } from "@/shared/components/List/Filters/FilterChipsBar";
 import { formatListCountLabel } from "@/shared/components/List/listCountLabel";
@@ -1743,7 +1743,7 @@ const RacksPage = () => {
           />
         ) : null}
         {siteClearConfirmation ? (
-          <Dialog
+          <ConfirmDialog
             open
             title="Move racks between sites?"
             subtitle={siteClearSubtitle(
@@ -1751,27 +1751,13 @@ const RacksPage = () => {
               siteClearConfirmation.affectedRackCount,
               siteClearConfirmation.unresolved,
             )}
-            onDismiss={() => {
-              if (siteClearInFlight) return;
-              cancelSiteClearConfirmation();
+            confirmText="Continue"
+            busy={siteClearInFlight}
+            whileBusy="locked"
+            onConfirm={() => {
+              void siteClearConfirmation.onConfirm();
             }}
-            buttons={[
-              {
-                text: "Cancel",
-                variant: variants.secondary,
-                onClick: cancelSiteClearConfirmation,
-                disabled: siteClearInFlight,
-              },
-              {
-                text: "Continue",
-                variant: variants.primary,
-                onClick: () => {
-                  void siteClearConfirmation.onConfirm();
-                },
-                loading: siteClearInFlight,
-                disabled: siteClearInFlight,
-              },
-            ]}
+            onDismiss={cancelSiteClearConfirmation}
           />
         ) : null}
       </div>

@@ -69,7 +69,7 @@ import type {
 } from "@/protoFleet/api/useReleaseChannels";
 import { minerTargetKey, trimMinerTarget } from "@/protoFleet/utils/minerTarget";
 import Button, { sizes, variants } from "@/shared/components/Button";
-import Dialog from "@/shared/components/Dialog";
+import { ConfirmDialog } from "@/shared/components/Dialog";
 import Input from "@/shared/components/Input";
 import Modal from "@/shared/components/Modal";
 import Textarea from "@/shared/components/Textarea";
@@ -1232,30 +1232,18 @@ const ReleaseChannelManageView = ({
 
       {controllerSoftwareState.dialogs}
 
-      <Dialog
+      <ConfirmDialog
         open={showApplyDialog}
         inert={minerScopePreview !== null}
         title={applyPreview.title}
         subtitle={applyPreview.summary}
         testId="apply-firmware-dialog"
-        onDismiss={() => {
-          if (!isApplying) closeApplyDialog();
-        }}
-        buttons={[
-          {
-            text: "Cancel",
-            variant: variants.secondary,
-            onClick: () => closeApplyDialog(),
-            disabled: isApplying,
-          },
-          {
-            text: applyPreview.button,
-            variant: variants.primary,
-            onClick: handleApply,
-            disabled: !canApply,
-            loading: isApplying,
-          },
-        ]}
+        confirmText={applyPreview.button}
+        busy={isApplying}
+        whileBusy="locked"
+        confirmDisabled={!canApply}
+        onConfirm={handleApply}
+        onDismiss={closeApplyDialog}
       >
         <p role="status" className="mb-4 text-200 text-text-primary-70">
           {countLabel(applyPreview.count, "change")} pending
@@ -1308,7 +1296,7 @@ const ReleaseChannelManageView = ({
             <ChangePreviewTable label="Firmware changes" subject="Model" rows={applyPreview.firmwareRows} />
           </section>
         ) : null}
-      </Dialog>
+      </ConfirmDialog>
       {showApplyDialog && minerScopePreview ? (
         <MinerScopeChangesModal changes={minerScopePreview} onClose={() => setMinerScopePreview(null)} />
       ) : null}

@@ -7,7 +7,7 @@ import FrigatePackageUploadDialog from "@/protoFleet/features/settings/component
 import { timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import { Alert, Trash } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
-import Dialog, { DialogIcon } from "@/shared/components/Dialog";
+import { ConfirmDialog, DialogIcon } from "@/shared/components/Dialog";
 import { formatFileSize } from "@/shared/components/FileSizeValue";
 import List from "@/shared/components/List";
 import { ColConfig, ColTitles } from "@/shared/components/List/types";
@@ -213,22 +213,21 @@ const FrigatePackages = () => {
         }}
       />
 
-      <Dialog
+      <ConfirmDialog
         open={toDelete !== null}
         title="Delete controller software package?"
         testId="delete-frigate-package-dialog"
-        onDismiss={() => {
-          if (!isDeleting) setToDelete(null);
-        }}
         icon={
           <DialogIcon intent="critical">
             <Alert />
           </DialogIcon>
         }
-        buttons={[
-          { text: "Cancel", onClick: () => setToDelete(null), variant: variants.secondary, disabled: isDeleting },
-          { text: "Delete", onClick: () => void confirmDelete(), variant: variants.danger, loading: isDeleting },
-        ]}
+        confirmText="Delete"
+        confirmVariant={variants.danger}
+        busy={isDeleting}
+        whileBusy="locked"
+        onConfirm={() => void confirmDelete()}
+        onDismiss={() => setToDelete(null)}
       >
         <div className="text-300 text-text-primary-70">
           This deletes "{toDelete?.filename}" for every site. Past updates keep their history. It can't be deleted while
@@ -239,7 +238,7 @@ const FrigatePackages = () => {
             {deleteError}
           </p>
         ) : null}
-      </Dialog>
+      </ConfirmDialog>
     </FirmwareArtifactSection>
   );
 };

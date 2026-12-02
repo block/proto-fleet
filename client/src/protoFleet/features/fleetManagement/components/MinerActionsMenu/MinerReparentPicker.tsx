@@ -22,8 +22,7 @@ import {
   SNAPSHOT_PAGE_SIZE,
 } from "@/protoFleet/features/fleetManagement/utils/resolveAllModeMiners";
 import { getMinerBuildingLabel, getMinerRackLabel, getMinerSiteLabel } from "@/protoFleet/utils/minerPlacement";
-import { variants } from "@/shared/components/Button";
-import Dialog from "@/shared/components/Dialog";
+import { ConfirmDialog } from "@/shared/components/Dialog";
 import { pushToast, removeToast, STATUSES, updateToast } from "@/shared/features/toaster";
 import { countLabel } from "@/shared/utils/countLabel";
 
@@ -751,87 +750,45 @@ const MinerReparentPicker = ({
         }}
       />
       {siteMoveConfirmation ? (
-        <Dialog
+        <ConfirmDialog
           open
           title="Move miners between sites?"
           subtitle={`${conflictCount} of the selected miners are currently in ${conflictRacksSummary}${conflictRacksMore}, which belong${conflictRackLabels.length === 1 ? "s" : ""} to a different site. Continuing will unassign them from those rack${conflictRackLabels.length === 1 ? "" : "s"} before moving them to the selected site.`}
-          onDismiss={() => {
-            if (siteMoveInFlight) return;
-            handleDialogCancel();
+          confirmText="Continue"
+          busy={siteMoveInFlight}
+          whileBusy="locked"
+          onConfirm={() => {
+            void handleDialogConfirm();
           }}
-          buttons={[
-            {
-              text: "Cancel",
-              variant: variants.secondary,
-              onClick: handleDialogCancel,
-              disabled: siteMoveInFlight,
-            },
-            {
-              text: "Continue",
-              variant: variants.primary,
-              onClick: () => {
-                void handleDialogConfirm();
-              },
-              loading: siteMoveInFlight,
-              disabled: siteMoveInFlight,
-            },
-          ]}
+          onDismiss={handleDialogCancel}
         />
       ) : null}
       {buildingMoveConfirmation ? (
-        <Dialog
+        <ConfirmDialog
           open
           title="Move miners between buildings?"
           subtitle={`${buildingMoveConfirmation.conflictCount} of the selected miner${buildingMoveConfirmation.conflictCount === 1 ? " is" : "s are"} currently in a rack that belongs to a different building. Continuing will unassign ${buildingMoveConfirmation.conflictCount === 1 ? "it" : "them"} from those racks before moving to the selected building.`}
-          onDismiss={() => {
-            if (buildingMoveInFlight) return;
-            handleBuildingDialogCancel();
+          confirmText="Continue"
+          busy={buildingMoveInFlight}
+          whileBusy="locked"
+          onConfirm={() => {
+            void handleBuildingDialogConfirm();
           }}
-          buttons={[
-            {
-              text: "Cancel",
-              variant: variants.secondary,
-              onClick: handleBuildingDialogCancel,
-              disabled: buildingMoveInFlight,
-            },
-            {
-              text: "Continue",
-              variant: variants.primary,
-              onClick: () => {
-                void handleBuildingDialogConfirm();
-              },
-              loading: buildingMoveInFlight,
-              disabled: buildingMoveInFlight,
-            },
-          ]}
+          onDismiss={handleBuildingDialogCancel}
         />
       ) : null}
       {rackSiteStripConfirmation ? (
-        <Dialog
+        <ConfirmDialog
           open
           title="Move miners to an unassigned rack?"
           subtitle={`This rack has no site or building, so ${rackSiteStripConfirmation.conflictCount} of the selected miner${rackSiteStripConfirmation.conflictCount === 1 ? " is" : "s are"} currently assigned to one. Continuing will clear ${rackSiteStripConfirmation.conflictCount === 1 ? "its site/building assignment" : "their site/building assignments"} to match the rack.`}
-          onDismiss={() => {
-            if (rackStripInFlight) return;
-            handleRackStripDialogCancel();
+          confirmText="Continue"
+          busy={rackStripInFlight}
+          whileBusy="locked"
+          onConfirm={() => {
+            void handleRackStripDialogConfirm();
           }}
-          buttons={[
-            {
-              text: "Cancel",
-              variant: variants.secondary,
-              onClick: handleRackStripDialogCancel,
-              disabled: rackStripInFlight,
-            },
-            {
-              text: "Continue",
-              variant: variants.primary,
-              onClick: () => {
-                void handleRackStripDialogConfirm();
-              },
-              loading: rackStripInFlight,
-              disabled: rackStripInFlight,
-            },
-          ]}
+          onDismiss={handleRackStripDialogCancel}
         />
       ) : null}
     </>

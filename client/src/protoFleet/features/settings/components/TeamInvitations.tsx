@@ -5,7 +5,7 @@ import { formatRole } from "@/protoFleet/utils/formatRole";
 import { timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import { Alert, Trash } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
-import Dialog, { DialogIcon } from "@/shared/components/Dialog";
+import { ConfirmDialog, DialogIcon } from "@/shared/components/Dialog";
 import List from "@/shared/components/List";
 import { ColConfig, ColTitles } from "@/shared/components/List/types";
 import { PageControls } from "@/shared/components/PageControls";
@@ -244,24 +244,25 @@ const TeamInvitations = ({ refreshKey, headerControls, filtersClassName }: TeamI
           loadPage({ page: view.page + 1, pageTokens: [...view.pageTokens.slice(0, view.page + 1), nextPageToken] })
         }
       />
-      <Dialog
+      <ConfirmDialog
         open={Boolean(revoking)}
         title="Revoke invitation?"
-        onDismiss={isRevoking ? undefined : () => setRevoking(null)}
         icon={
           <DialogIcon intent="critical">
             <Alert />
           </DialogIcon>
         }
-        buttons={[
-          { text: "Cancel", onClick: () => setRevoking(null), variant: variants.secondary, disabled: isRevoking },
-          { text: "Revoke", onClick: handleRevokeConfirm, variant: variants.danger, loading: isRevoking },
-        ]}
+        confirmText="Revoke"
+        confirmVariant={variants.danger}
+        busy={isRevoking}
+        whileBusy="locked"
+        onConfirm={handleRevokeConfirm}
+        onDismiss={() => setRevoking(null)}
       >
         <div className="text-300 text-text-primary-70">
           The {revoking ? formatRole(revoking.roleName) : ""} invitation code will stop working immediately.
         </div>
-      </Dialog>
+      </ConfirmDialog>
     </>
   );
 };

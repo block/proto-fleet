@@ -1,6 +1,6 @@
 import { Alert } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
-import Dialog, { DialogIcon } from "@/shared/components/Dialog";
+import { ConfirmDialog, DialogIcon } from "@/shared/components/Dialog";
 import { pluralize } from "@/shared/utils/countLabel";
 
 interface DeleteRoleDialogProps {
@@ -23,29 +23,21 @@ const DeleteRoleDialog = ({
   const hasMembers = memberCount > 0;
 
   return (
-    <Dialog
+    <ConfirmDialog
       open={open}
       title="Delete role?"
-      onDismiss={onDismiss}
       icon={
         <DialogIcon intent="critical">
           <Alert />
         </DialogIcon>
       }
-      buttons={[
-        {
-          text: "Cancel",
-          onClick: onDismiss,
-          variant: variants.secondary,
-        },
-        {
-          text: "Delete role",
-          onClick: onConfirm,
-          variant: variants.danger,
-          loading: isSubmitting,
-          disabled: hasMembers,
-        },
-      ]}
+      confirmText="Delete role"
+      confirmVariant={variants.danger}
+      busy={isSubmitting}
+      whileBusy="dismissible"
+      confirmDisabled={hasMembers}
+      onConfirm={onConfirm}
+      onDismiss={onDismiss}
     >
       <div className="text-300 text-text-primary-70">
         {hasMembers ? (
@@ -61,7 +53,7 @@ const DeleteRoleDialog = ({
           </>
         )}
       </div>
-    </Dialog>
+    </ConfirmDialog>
   );
 };
 

@@ -1,6 +1,6 @@
 import { Alert } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
-import Dialog, { DialogIcon } from "@/shared/components/Dialog";
+import { ConfirmDialog, DialogIcon } from "@/shared/components/Dialog";
 
 interface DeleteAllFirmwareDialogProps {
   open?: boolean;
@@ -18,35 +18,27 @@ const DeleteAllFirmwareDialog = ({
   isSubmitting,
 }: DeleteAllFirmwareDialogProps) => {
   return (
-    <Dialog
+    <ConfirmDialog
       open={open}
       title="Delete all firmware files?"
       testId="delete-all-firmware-dialog"
-      onDismiss={onDismiss}
       icon={
         <DialogIcon intent="critical">
           <Alert />
         </DialogIcon>
       }
-      buttons={[
-        {
-          text: "Cancel",
-          onClick: onDismiss,
-          variant: variants.secondary,
-        },
-        {
-          text: "Delete all",
-          onClick: onConfirm,
-          variant: variants.danger,
-          loading: isSubmitting,
-        },
-      ]}
+      confirmText="Delete all"
+      confirmVariant={variants.danger}
+      busy={isSubmitting}
+      whileBusy="dismissible"
+      onConfirm={onConfirm}
+      onDismiss={onDismiss}
     >
       <div className="text-300 text-text-primary-70">
         This will permanently delete {fileCount === 1 ? "1 firmware file" : `all ${fileCount} firmware files`}. This
         action cannot be undone.
       </div>
-    </Dialog>
+    </ConfirmDialog>
   );
 };
 

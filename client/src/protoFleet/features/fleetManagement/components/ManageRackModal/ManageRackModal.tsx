@@ -31,7 +31,7 @@ import { useHasPermission } from "@/protoFleet/store";
 import { DismissCircle } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
 import Callout from "@/shared/components/Callout";
-import Dialog from "@/shared/components/Dialog";
+import { ConfirmDialog } from "@/shared/components/Dialog";
 import FullScreenTwoPaneModal from "@/shared/components/FullScreenTwoPaneModal";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
@@ -1139,31 +1139,23 @@ export default function ManageRackModal({
       ) : null}
 
       {showDeleteConfirm && onDelete ? (
-        <Dialog
+        <ConfirmDialog
           title={`Delete "${rackSettings.label}"?`}
           subtitle="This action cannot be undone. The miners in this rack will not be affected."
+          confirmText="Delete"
+          confirmVariant={variants.danger}
+          busy={isDeleting}
+          whileBusy="dismissible"
+          onConfirm={async () => {
+            setIsDeleting(true);
+            try {
+              await onDelete();
+            } catch {
+              setIsDeleting(false);
+              setShowDeleteConfirm(false);
+            }
+          }}
           onDismiss={() => setShowDeleteConfirm(false)}
-          buttons={[
-            {
-              text: "Cancel",
-              onClick: () => setShowDeleteConfirm(false),
-              variant: variants.secondary,
-            },
-            {
-              text: "Delete",
-              onClick: async () => {
-                setIsDeleting(true);
-                try {
-                  await onDelete();
-                } catch {
-                  setIsDeleting(false);
-                  setShowDeleteConfirm(false);
-                }
-              },
-              variant: variants.danger,
-              loading: isDeleting,
-            },
-          ]}
         />
       ) : null}
     </>

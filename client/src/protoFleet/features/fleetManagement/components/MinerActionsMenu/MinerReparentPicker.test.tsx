@@ -90,7 +90,10 @@ vi.mock("@/protoFleet/components/ParentPickerModal", () => ({
 
 // Dialog: render the title and its buttons so the test can assert the
 // confirm dialog appeared and click Continue.
-vi.mock("@/shared/components/Dialog", () => ({
+// The confirm dialogs of the picker use the real `ConfirmDialog`. The other
+// dialogs use this double of `Dialog`.
+vi.mock("@/shared/components/Dialog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/shared/components/Dialog")>()),
   default: ({ title, buttons }: { title: string; buttons: { text: string; onClick: () => void }[] }) => (
     <div>
       <span>{title}</span>

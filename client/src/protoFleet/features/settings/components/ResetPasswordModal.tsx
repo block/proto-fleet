@@ -2,7 +2,7 @@ import { useCallback } from "react";
 import { Copy, Lock, Success } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import { groupVariants } from "@/shared/components/ButtonGroup/constants";
-import Dialog, { DialogIcon } from "@/shared/components/Dialog";
+import Dialog, { ConfirmDialog, DialogIcon } from "@/shared/components/Dialog";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 import { copyToClipboard } from "@/shared/utils/utility";
 
@@ -44,34 +44,25 @@ const ResetPasswordModal = ({
   // Step 1: Confirmation
   if (!temporaryPassword) {
     return (
-      <Dialog
+      <ConfirmDialog
         open={open}
         testId="modal"
         title="Reset member password?"
-        onDismiss={onDismiss}
         icon={
           <DialogIcon>
             <Lock />
           </DialogIcon>
         }
-        buttons={[
-          {
-            text: "Cancel",
-            onClick: onDismiss,
-            variant: variants.secondary,
-          },
-          {
-            text: "Reset member password",
-            onClick: onConfirm,
-            variant: variants.primary,
-            loading: isResetting,
-          },
-        ]}
+        confirmText="Reset member password"
+        busy={isResetting}
+        whileBusy="dismissible"
+        onConfirm={onConfirm}
+        onDismiss={onDismiss}
       >
         <div className="text-300 text-text-primary-70">
           Fleet generates a temporary password for you to share so they can log in and set a new one.
         </div>
-      </Dialog>
+      </ConfirmDialog>
     );
   }
 
