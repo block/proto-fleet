@@ -89,7 +89,7 @@ export const createBuildingColConfig = (
   hashrate: {
     component: (item) =>
       item.kind === "container" && item.inventory ? (
-        <InventoryCell item={item.inventory} column="hashrate" />
+        <InventoryCell item={item.inventory} column="hashrate" showCoverage={false} />
       ) : (
         <span>
           {formatHashrateOrDash(
@@ -109,7 +109,7 @@ export const createBuildingColConfig = (
     component: (item) => {
       if (item.kind === "container")
         return item.inventory ? (
-          <InventoryCell item={item.inventory} column="efficiency" />
+          <InventoryCell item={item.inventory} column="efficiency" showCoverage={false} />
         ) : (
           <span>{INACTIVE_PLACEHOLDER}</span>
         );
@@ -125,7 +125,7 @@ export const createBuildingColConfig = (
   power: {
     component: (item) =>
       item.kind === "container" && item.inventory ? (
-        <InventoryCell item={item.inventory} column="power" />
+        <InventoryCell item={item.inventory} column="power" showCoverage={false} />
       ) : (
         <span>
           {formatPowerMwOrDash(
@@ -144,7 +144,7 @@ export const createBuildingColConfig = (
   temperature: {
     component: (item) => {
       if (item.kind === "container") {
-        if (item.inventory) return <InventoryCell item={item.inventory} column="temperature" />;
+        if (item.inventory) return <InventoryCell item={item.inventory} column="temperature" showCoverage={false} />;
         const value = item.container.temperatureC;
         return (
           <span>
