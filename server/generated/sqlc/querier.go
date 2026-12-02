@@ -1539,8 +1539,8 @@ type Querier interface {
 	ListClearedBoardPoolIntents(ctx context.Context, arg ListClearedBoardPoolIntentsParams) ([]ListClearedBoardPoolIntentsRow, error)
 	ListCompletedTicketAssignees(ctx context.Context, arg ListCompletedTicketAssigneesParams) ([]ListCompletedTicketAssigneesRow, error)
 	ListCompletedTickets(ctx context.Context, arg ListCompletedTicketsParams) ([]ListCompletedTicketsRow, error)
-	// The newest revision of each closed hour that the hold captured at or before
-	// the evidence cutoff. Rows are append-only, so one cutoff gives one result.
+	// Each closed hour that the hold captured at or before the evidence cutoff.
+	// Rows are append-only, so one cutoff gives one result.
 	ListContainerMeterReportingHours(ctx context.Context, arg ListContainerMeterReportingHoursParams) ([]ListContainerMeterReportingHoursRow, error)
 	// Raw reads retain the original nullable fields; older/longer windows return
 	// source-bucket averages, with authorization before combining topology versions.

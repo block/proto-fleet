@@ -193,8 +193,8 @@ SELECT EXISTS (
 )::boolean;
 
 -- name: ListContainerMeterReportingHours :many
--- The newest revision of each closed hour that the hold captured at or before
--- the evidence cutoff. Rows are append-only, so one cutoff gives one result.
+-- Each closed hour that the hold captured at or before the evidence cutoff.
+-- Rows are append-only, so one cutoff gives one result.
 SELECT h.device_id,h.bucket,h.decrease_count,h.first_reading_kwh,h.last_reading_kwh
 FROM container_meter_reporting_hour h
 WHERE h.organization_id=sqlc.arg(organization_id) AND h.device_id=ANY(sqlc.arg(device_ids)::bigint[])
