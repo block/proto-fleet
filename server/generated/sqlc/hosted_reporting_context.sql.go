@@ -14,12 +14,12 @@ import (
 )
 
 const listContainerMeterReportingHours = `-- name: ListContainerMeterReportingHours :many
-SELECT DISTINCT ON (h.device_id,h.bucket) h.device_id,h.bucket,h.decrease_count,h.first_reading_kwh,h.last_reading_kwh
+SELECT h.device_id,h.bucket,h.decrease_count,h.first_reading_kwh,h.last_reading_kwh
 FROM container_meter_reporting_hour h
 WHERE h.organization_id=$1 AND h.device_id=ANY($2::bigint[])
  AND h.bucket>=$3::timestamptz AND h.bucket<$4::timestamptz
  AND h.captured_at<=$5::timestamptz
-ORDER BY h.device_id,h.bucket,h.revision DESC
+ORDER BY h.device_id,h.bucket
 `
 
 type ListContainerMeterReportingHoursParams struct {

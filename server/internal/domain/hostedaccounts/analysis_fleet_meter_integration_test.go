@@ -34,9 +34,9 @@ func TestAccountAnalysisEnergyUsesTheFacilityMeterHoldOfADeclaredContainer(t *te
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT id FROM hosted_account_asset_interval WHERE asset_id=$1 AND kind=6`, module).Scan(&interval))
 
 	// The hold has each hour of the two days. The counter rises 10 kWh in an hour.
-	_, err = f.db.ExecContext(t.Context(), `INSERT INTO container_meter_reporting_hour(organization_id,device_id,device_identifier,bucket,revision,capture_reason,
+	_, err = f.db.ExecContext(t.Context(), `INSERT INTO container_meter_reporting_hour(organization_id,device_id,device_identifier,bucket,
 		sample_count,reading_count,first_reading_kwh,first_reading_at,last_reading_kwh,last_reading_at,min_reading_kwh,max_reading_kwh,decrease_count)
-		SELECT $1,d.id,d.device_identifier,$3::timestamptz+n*INTERVAL '1 hour',1,'closed',2,2,
+		SELECT $1,d.id,d.device_identifier,$3::timestamptz+n*INTERVAL '1 hour',2,2,
 		 1000+n*10,$3::timestamptz+n*INTERVAL '1 hour',1009+n*10,$3::timestamptz+n*INTERVAL '1 hour'+INTERVAL '59 minutes',1000+n*10,1009+n*10,0
 		FROM device d CROSS JOIN generate_series(0,47) n WHERE d.id=$2`, f.org, container, start)
 	require.NoError(t, err)
