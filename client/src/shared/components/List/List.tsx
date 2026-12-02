@@ -130,9 +130,10 @@ type ControlledSelectionModeProps<ItemKeyValueType> = {
   customSetSelectedItems: (selected: ItemKeyValueType[]) => void;
   /**
    * Callback when selection mode changes.
-   * "all": every selectable row is selected, no filter is active, and neither
-   * `pageScopedSelection` nor `preserveOffPageSelection` is set.
-   * "subset": any other selection that is not empty.
+   * "all": Select All with no row hidden by a client-side filter, or a row
+   * change that selects every selectable row. Both also need `hasActiveFilters`
+   * to be false and `pageScopedSelection` and `preserveOffPageSelection` unset.
+   * "subset": any other change that leaves a selection.
    * "none": the selection is empty.
    */
   onSelectionModeChange: (mode: SelectionMode) => void;
@@ -149,9 +150,10 @@ type UncontrolledSelectionModeProps<ItemKeyValueType> = {
   customSetSelectedItems?: (selected: ItemKeyValueType[]) => void;
   /**
    * Callback when selection mode changes.
-   * "all": every selectable row is selected, no filter is active, and neither
-   * `pageScopedSelection` nor `preserveOffPageSelection` is set.
-   * "subset": any other selection that is not empty.
+   * "all": Select All with no row hidden by a client-side filter, or a row
+   * change that selects every selectable row. Both also need `hasActiveFilters`
+   * to be false and `pageScopedSelection` and `preserveOffPageSelection` unset.
+   * "subset": any other change that leaves a selection.
    * "none": the selection is empty.
    */
   onSelectionModeChange?: (mode: SelectionMode) => void;

@@ -48,10 +48,10 @@ type PopoverProps = PopoverContentProps & {
  * To supply a trigger element, use the `usePopover` hook together with `PopoverProvider`.
  *
  * The render mode of the provider sets where the popover renders. `inline` (the default) renders
- * the popover as a child of the trigger element. `portal-fixed` and `portal-scrolling` render it
- * into `document.body`. `portal-scrolling` follows the trigger with scroll listeners.
- * `freezePosition` forces `portal-fixed`. On phones, the popover renders as a bottom sheet in
- * `document.body`.
+ * the popover in place, so the caller puts it inside the trigger element. `portal-fixed` and
+ * `portal-scrolling` render it into `document.body`. `portal-scrolling` follows the trigger with
+ * scroll listeners. `freezePosition` forces `portal-fixed`. On phones, the popover renders as a
+ * bottom sheet in `document.body`.
  *
  * @param {Object} props - The properties object.
  * @param {keyof typeof groupVariants} [props.buttonGroupVariant=groupVariants.fill] - The variant of the button group.

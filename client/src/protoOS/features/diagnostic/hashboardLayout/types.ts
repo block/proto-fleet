@@ -23,8 +23,8 @@ export interface Rail {
 /**
  * The hashboard rendering settings that vary by module model.
  *
- * `layouts.ts` has one descriptor for each module model, and components read
- * the applicable one through `useHashboardLayout()`.
+ * `layouts.ts` maps each module model to a descriptor, and components read the
+ * applicable one through `useHashboardLayout()`.
  */
 export interface HashboardLayout {
   /**
