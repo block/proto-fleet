@@ -6,8 +6,8 @@ import type {
   ModuleVoltageWriteResult,
 } from "@/protoOS/api/adapters/moduleVoltage";
 import type { MinerAdapter } from "@/protoOS/api/adapters/types";
-import MinerHostingContext from "@/protoOS/contexts/MinerHostingContext/MinerHostingContext";
 import type { ModuleNode } from "@/protoOS/store/contract";
+import { MinerHostingStub } from "@/protoOS/tests/MinerHostingStub";
 
 const WIRE_ID = "0011223344556677";
 const module = {
@@ -64,20 +64,11 @@ const VoltageStory = ({
     } as unknown as MinerAdapter;
   }, [initial, write]);
   return (
-    <MinerHostingContext.Provider
-      value={{
-        adapter,
-        resolution: { status: "ready", adapterId: "mdk-v2", adapter },
-        minerRoot: "",
-        closeButton: null,
-        mode: "direct",
-        metadata: {},
-      }}
-    >
+    <MinerHostingStub adapter={adapter}>
       <div className="mx-auto max-w-240 p-6 text-text-primary">
         <ModuleVoltageSection module={module} />
       </div>
-    </MinerHostingContext.Provider>
+    </MinerHostingStub>
   );
 };
 

@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 import ModulePowerFeed from "./ModulePowerFeed";
 import { MdkV2Adapter, type MdkV2Client } from "@/protoOS/api/adapters/mdkV2";
-import MinerHostingContext from "@/protoOS/contexts/MinerHostingContext/MinerHostingContext";
 import type { ModuleNode, TankNode } from "@/protoOS/store/contract";
+import { MinerHostingStub } from "@/protoOS/tests/MinerHostingStub";
 
 const FEED = "pdu-1-outlet-05";
 const ENABLED = "POWER_FEED_STATE_ENABLED";
@@ -115,20 +115,11 @@ function Preview({ hosted, ...scenario }: Scenario) {
     [wiring, shared, feed, snapshotReady, cycle, mapFails],
   );
   return (
-    <MinerHostingContext.Provider
-      value={{
-        adapter,
-        resolution: { status: "ready", adapterId: "mdk-v2", adapter },
-        minerRoot: "",
-        closeButton: null,
-        mode: hosted ? "fleet" : "direct",
-        metadata: {},
-      }}
-    >
+    <MinerHostingStub adapter={adapter} fleetHosted={hosted}>
       <div className="max-w-6xl bg-surface-base p-6 text-text-primary">
         <ModulePowerFeed module={module} tank={tank} />
       </div>
-    </MinerHostingContext.Provider>
+    </MinerHostingStub>
   );
 }
 
