@@ -254,6 +254,30 @@ func TestContainerMeterHourRollbackWaitsForARunningCloser(t *testing.T) {
 	require.ErrorContains(t, <-rollback, "container meter reporting evidence exists")
 }
 
+func TestContainerMeterHourStaysOpenForTheDefaultGrace(t *testing.T) {
+	f := newMeterHourFixture(t)
+	closeAt := func(asOf time.Time) int {
+		t.Helper()
+		var written int
+		require.NoError(t, f.db.QueryRowContext(t.Context(), "SELECT container_meter_reporting_hour_close($1)", asOf).Scan(&written))
+		return written
+	}
+	f.sample(f.hour.Add(5*time.Minute), new(100.0))
+
+	// Ten minutes after the end of the hour, the hour is not closed.
+	require.Zero(t, closeAt(f.hour.Add(70*time.Minute)))
+	require.Empty(t, f.rows())
+
+	// A sample for the hour arrives late. After 30 minutes the hour closes with it.
+	f.sampleInSnapshot(f.hour.Add(75*time.Minute), f.hour.Add(55*time.Minute), new(130.0))
+	require.Zero(t, closeAt(f.hour.Add(89*time.Minute)))
+	require.Equal(t, 1, closeAt(f.hour.Add(91*time.Minute)))
+	rows := f.rows()
+	require.Len(t, rows, 1)
+	require.Equal(t, 2, rows[0].Readings)
+	require.Equal(t, reading(130), rows[0].Last)
+}
+
 func TestContainerMeterHourJobIsScheduledAndCanBeDisabled(t *testing.T) {
 	f := newMeterHourFixture(t)
 	var enabled bool
@@ -267,7 +291,8 @@ func TestContainerMeterHourJobIsScheduledAndCanBeDisabled(t *testing.T) {
 	_, err := f.db.ExecContext(t.Context(), `CALL container_meter_reporting_hour_job(0,'{"enabled":false,"grace":"0"}')`)
 	require.NoError(t, err)
 	require.Empty(t, f.rows())
-	_, err = f.db.ExecContext(t.Context(), `CALL container_meter_reporting_hour_job(0,'{"enabled":true,"grace":"0"}')`)
+	// A config with no grace uses the default. The hour ended more than one hour ago.
+	_, err = f.db.ExecContext(t.Context(), `CALL container_meter_reporting_hour_job(0,'{"enabled":true}')`)
 	require.NoError(t, err)
 	require.Len(t, f.rows(), 1)
 
