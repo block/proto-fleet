@@ -78,8 +78,12 @@ func getStatus(sqlcStatus sqlc.BatchStatusEnum) pb.CommandBatchUpdateStatus_Comm
 	}
 }
 
-func (ss *StatusService) StreamCommandBatchUpdates(ctx context.Context, batchIdentifier string) (<-chan *pb.StreamCommandBatchUpdatesResponse, error) {
+func (ss *StatusService) StreamCommandBatchUpdates(ctx context.Context, batchIdentifier string, organizationID int64) (<-chan *pb.StreamCommandBatchUpdatesResponse, error) {
 	channel := make(chan *pb.StreamCommandBatchUpdatesResponse, 100)
+	params := sqlc.GetBatchStatusAndDeviceCountsParams{
+		Uuid:           batchIdentifier,
+		OrganizationID: organizationID,
+	}
 
 	go func() {
 		defer close(channel)
@@ -93,7 +97,7 @@ func (ss *StatusService) StreamCommandBatchUpdates(ctx context.Context, batchIde
 				return
 			case <-ticker.C:
 				statusAndCount, err := db.WithTransaction[sqlc.GetBatchStatusAndDeviceCountsRow](ctx, ss.conn, func(q sqlc.Querier) (sqlc.GetBatchStatusAndDeviceCountsRow, error) {
-					return q.GetBatchStatusAndDeviceCounts(ctx, batchIdentifier)
+					return q.GetBatchStatusAndDeviceCounts(ctx, params)
 				})
 				if err != nil {
 					slog.Error("error querying DB", "error", err)
