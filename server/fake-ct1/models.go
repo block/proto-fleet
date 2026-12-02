@@ -230,12 +230,13 @@ type Hashboard struct {
 	IdentifyExpiresAt time.Time
 
 	// Location.
-	TankID      int
-	ModuleNum   int
-	ModuleID    string
-	SlotIndex   int
-	BreakerID   string
-	PowerFeedID string
+	inventoryNumber int
+	TankID          int
+	ModuleNum       int
+	ModuleID        string
+	SlotIndex       int
+	BreakerID       string
+	PowerFeedID     string
 
 	// Power target (watts). ScopedWatts overrides the default when set.
 	PowerTargetW    float64
@@ -345,6 +346,7 @@ func newContainerState(cfg ContainerConfig, now time.Time) *ContainerState {
 
 func newHashboard(cfg ContainerConfig, tank, moduleNum int, moduleID string, slot, globalBoard int, now time.Time) *Hashboard {
 	return &Hashboard{
+		inventoryNumber: globalBoard,
 		MAC:             boardMAC(cfg, globalBoard),
 		Serial:          fmt.Sprintf("CT1-%s-%04d", cfg.InstanceID, globalBoard),
 		HWRevision:      "rev-c",

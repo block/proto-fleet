@@ -164,6 +164,14 @@ func (s *ContainerState) setContainerSetpoint(name string, value float64) error 
 	return nil
 }
 
+func (s *ContainerState) getHashboard(identifier string) (hashboardResponse, error) {
+	board := s.findBoard(identifier)
+	if board == nil {
+		return hashboardResponse{}, notFoundf("unknown hashboard %q", identifier)
+	}
+	return hashboardResponse{Hashboard: s.hashboardDTO(board)}, nil
+}
+
 func (s *ContainerState) hashboardASICs(identifier string) (asicsResponse, error) {
 	board := s.findBoard(identifier)
 	if board == nil {

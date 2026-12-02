@@ -36,21 +36,24 @@ type psuThermalHealth struct {
 func (s *ContainerState) modulePsu(b *Hashboard) (psuIdentity, psuElectricalHealth, psuThermalHealth) {
 	m := s.modulesByID[b.ModuleID]
 	power, warning, valid := 0.0, false, true
+	frameAt := s.boardSample(b).Timestamp
 	age := 0
 	for _, slot := range m.Slots {
 		if slot.Board == nil {
 			continue
 		}
 		sample := s.boardSample(slot.Board)
+		// Board health carries the last PSU observation. Feed telemetry reports live load.
 		power += sample.Power
-		age = max(age, int(math.Max(0, s.observedAt.Sub(sample.Timestamp).Seconds()*1000)))
-		valid = valid && slot.Board.State != miningStateDisconnected
-		warning = warning || (s.Config.DemoModuleStates && m.TankID == demoFaultTank && m.ID == demoAttentionModule && slot.Board.State == miningStateError)
+		// Firmware reports PSU ages at the time of the board frame.
+		age = max(age, int(frameAt.Sub(sample.Timestamp).Milliseconds()))
+		valid = valid && sample.State != miningStateDisconnected
+		warning = warning || (s.Config.DemoModuleStates && m.TankID == demoFaultTank && m.ID == demoAttentionModule && sample.State == miningStateError)
 	}
 	sample := s.boardSample(m.Slots[0].Board)
 	inlet, sr, pfc := 29.0, 51.0, 45.0
 	if power == 0 {
-		decay := math.Exp(-math.Max(0, sample.Timestamp.Sub(m.Slots[0].Board.StateChangedAt).Seconds()) / 300)
+		decay := math.Exp(-math.Max(0, sample.Timestamp.Sub(sample.StateChangedAt).Seconds()) / 300)
 		sr = 29 + (sr-29)*decay
 		pfc = 29 + (pfc-29)*decay
 	}

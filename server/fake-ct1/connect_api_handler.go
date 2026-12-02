@@ -96,6 +96,10 @@ func (a *connectAPI) GetContainerMap(ctx context.Context, req *connect.Request[m
 	return connectResult(a.native.GetContainerMap(ctx, req.Msg))
 }
 
+func (a *connectAPI) GetHashboard(ctx context.Context, req *connect.Request[mdk.GetHashboardRequest]) (*connect.Response[mdk.GetHashboardResponse], error) {
+	return connectResult(a.native.GetHashboard(ctx, req.Msg))
+}
+
 func (a *connectAPI) GetHashboardASICs(ctx context.Context, req *connect.Request[mdk.GetHashboardASICsRequest]) (*connect.Response[mdk.GetHashboardASICsResponse], error) {
 	return connectResult(a.native.GetHashboardASICs(ctx, req.Msg))
 }

@@ -449,6 +449,12 @@ const rpcTable: [
       c.hashboardServiceSetIdentifyLed({ scope, mode: V2HashboardIdentifyLEDMode.HASHBOARD_IDENTIFY_LED_MODE_BLINK }),
   ],
   [
+    "hashboardServiceGetHashboard",
+    "mdk.v2.HashboardService/GetHashboard",
+    { identifier: "02:00:00:00:00:01" },
+    (c) => c.hashboardServiceGetHashboard({ identifier: "02:00:00:00:00:01" }),
+  ],
+  [
     "hashboardServiceGetHashboardAsiCs",
     "mdk.v2.HashboardService/GetHashboardASICs",
     { identifier: "02:00:00:00:00:01" },

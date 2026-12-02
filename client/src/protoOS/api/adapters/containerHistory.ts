@@ -1,9 +1,8 @@
 import type { MetricTimeSeries } from "@/protoOS/store/contract";
 
-export type ContainerHistoryMetric =
-  | "hashrate"
-  | "power"
-  | "temperature"
+export type BoardHistoryMetric = "hashrate" | "power" | "temperature";
+
+type ContainerWideMetric =
   | "plantPower"
   | "facilityPower"
   | "heatRejectionPower"
@@ -12,13 +11,14 @@ export type ContainerHistoryMetric =
   | "inletTemperature"
   | "outletTemperature"
   | "outletATemperature"
-  | "outletBTemperature"
-  | "distributionPower"
-  | "fanPower";
+  | "outletBTemperature";
 
 export type ContainerHistorySelection =
+  | { metric: BoardHistoryMetric; identifier?: string }
   | { metric: "distributionPower" | "fanPower"; identifier: string }
-  | { metric: Exclude<ContainerHistoryMetric, "distributionPower" | "fanPower">; identifier?: never };
+  | { metric: ContainerWideMetric; identifier?: never };
+
+export type ContainerHistoryMetric = ContainerHistorySelection["metric"];
 
 export interface ContainerHistoryRequest {
   startTime: string;

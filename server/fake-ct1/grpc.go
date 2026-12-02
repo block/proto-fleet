@@ -380,6 +380,13 @@ func (a *grpcAPI) ClearModuleFixedVoltage(ctx context.Context, in *mdk.ClearModu
 	return project(dto, err, new(mdk.ClearModuleFixedVoltageResponse))
 }
 
+func (a *grpcAPI) GetHashboard(_ context.Context, in *mdk.GetHashboardRequest) (*mdk.GetHashboardResponse, error) {
+	a.state.mu.RLock()
+	dto, err := a.state.getHashboard(in.GetIdentifier())
+	a.state.mu.RUnlock()
+	return project(dto, err, new(mdk.GetHashboardResponse))
+}
+
 func (a *grpcAPI) GetHashboardASICs(_ context.Context, in *mdk.GetHashboardASICsRequest) (*mdk.GetHashboardASICsResponse, error) {
 	a.state.mu.RLock()
 	dto, err := a.state.hashboardASICs(in.GetIdentifier())

@@ -13,6 +13,8 @@ import (
 	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
 )
 
+const containerMapHealthMaxAge = 2 * time.Minute
+
 // Live telemetry and history expose the same simulated fan inventory.
 var dryCoolerFanIDs = []string{
 	"dry-cooler-fan-1", "dry-cooler-fan-2", "dry-cooler-fan-3", "dry-cooler-fan-4", "dry-cooler-fan-5",
@@ -87,6 +89,7 @@ func (h *RESTApiHandler) RegisterRoutes(mux *http.ServeMux) {
 	register("GET /api/v2/mining/modules/voltage", h.handleListModuleVoltageSettings)
 	register("PUT /api/v2/mining/modules/{moduleId}/voltage/fixed", h.handleModuleFixedVoltage)
 	register("DELETE /api/v2/mining/modules/{moduleId}/voltage/fixed", h.handleModuleFixedVoltage)
+	register("GET /api/v2/hashboards/{identifier}", h.handleHashboard)
 	register("GET /api/v2/hashboards/{identifier}/asics", h.handleHashboardAsics)
 	register("POST /api/v2/modules/{moduleId}/run-in", h.handleModuleRunIn)
 
@@ -228,26 +231,30 @@ type slotDTO struct {
 }
 
 type hashboardDTO struct {
-	PsuIdentity         psuIdentity     `json:"psuIdentity"`
-	PsuType             string          `json:"psuType"`
-	MACAddress          string          `json:"macAddress"`
-	Serial              string          `json:"serial"`
-	HWRevision          string          `json:"hwRevision"`
-	MiningState         string          `json:"miningState"`
-	Location            hashboardLoc    `json:"location"`
-	Health              hashboardHealth `json:"health"`
-	OwnerServerID       string          `json:"ownerServerId"`
-	Source              string          `json:"source"`
-	ModuleID            string          `json:"moduleId"`
-	Isolated            bool            `json:"isolated"`
-	FirmwareVersion     string          `json:"firmwareVersion"`
-	FirmwareGitHash     string          `json:"firmwareGitHash"`
-	PowerTargetMinWatts float64         `json:"powerTargetMinWatts"`
-	PowerTargetMaxWatts float64         `json:"powerTargetMaxWatts"`
-	ChipID              string          `json:"chipId"`
-	AsicModel           string          `json:"asicModel"`
-	ExpectedAsicCount   int64str        `json:"expectedAsicCount"`
-	ObservedAsicCount   int64str        `json:"observedAsicCount"`
+	PsuIdentity         psuIdentity      `json:"psuIdentity"`
+	PsuType             string           `json:"psuType"`
+	MACAddress          string           `json:"macAddress"`
+	Serial              string           `json:"serial"`
+	HWRevision          string           `json:"hwRevision"`
+	MiningState         string           `json:"miningState"`
+	Location            hashboardLoc     `json:"location"`
+	Health              *hashboardHealth `json:"health,omitempty"`
+	OwnerServerID       string           `json:"ownerServerId"`
+	Source              string           `json:"source"`
+	ModuleID            string           `json:"moduleId"`
+	Isolated            bool             `json:"isolated"`
+	FirmwareVersion     string           `json:"firmwareVersion"`
+	FirmwareGitHash     string           `json:"firmwareGitHash"`
+	PowerTargetMinWatts float64          `json:"powerTargetMinWatts"`
+	PowerTargetMaxWatts float64          `json:"powerTargetMaxWatts"`
+	ChipID              string           `json:"chipId"`
+	AsicModel           string           `json:"asicModel"`
+	ExpectedAsicCount   int64str         `json:"expectedAsicCount"`
+	ObservedAsicCount   int64str         `json:"observedAsicCount"`
+}
+
+type hashboardResponse struct {
+	Hashboard *hashboardDTO `json:"hashboard"`
 }
 
 type hashboardLoc struct {
@@ -678,10 +685,6 @@ func (h *RESTApiHandler) handleContainerMap(w http.ResponseWriter, r *http.Reque
 func (s *ContainerState) containerMapDTO() containerMapResponse {
 	cm := containerMap{}
 	unlocated := []slotDTO{}
-	remaining := s.Config.UnlocatedBoards
-	if remaining < 0 {
-		remaining = s.BoardCount()
-	}
 	for _, tank := range s.Tanks {
 		td := tankDTO{ID: tank.ID, ModuleLayout: &moduleLayoutDTO{Rows: 1, Columns: s.Config.ModulesPerTank}}
 		for _, module := range tank.Modules {
@@ -695,16 +698,13 @@ func (s *ContainerState) containerMapDTO() containerMapResponse {
 				}
 				if slot.Board != nil {
 					sd.Hashboard = s.hashboardDTO(slot.Board)
-					unknown := remaining > 0
-					if unknown {
-						remaining--
+					// Match Frigate's current health window. GetHashboard retains the last sample.
+					observedAt := sd.Hashboard.Health.Timestamp
+					age := s.observedAt.Sub(observedAt)
+					if observedAt.IsZero() || age < -containerMapHealthMaxAge || age > containerMapHealthMaxAge {
+						sd.Hashboard.Health = nil
 					}
-					if unknown && !s.feedMapping.mappedFeeds[slot.PowerFeedID] {
-						// Project unknown wiring without changing simulated hardware,
-						// identity, or telemetry. No physical slot is claimed twice.
-						sd.Hashboard.Location = hashboardLoc{}
-						sd.Hashboard.ModuleID = ""
-						sd.Hashboard.Source = "HASHBOARD_SOURCE_INVENTORY"
+					if sd.Hashboard.Source == "HASHBOARD_SOURCE_INVENTORY" {
 						sd.BreakerID, sd.PowerFeedID = "", ""
 						sd.ConfiguredLocation = nil
 						unlocated = append(unlocated, sd)
@@ -1066,6 +1066,17 @@ func (h *RESTApiHandler) handleModuleFixedVoltage(w http.ResponseWriter, r *http
 	writeJSON(w, http.StatusOK, resp)
 }
 
+func (h *RESTApiHandler) handleHashboard(w http.ResponseWriter, r *http.Request) {
+	h.state.mu.RLock()
+	resp, err := h.state.getHashboard(r.PathValue("identifier"))
+	h.state.mu.RUnlock()
+	if err != nil {
+		writeAPIError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
 // handleHashboardAsics serves GET /api/v2/hashboards/{identifier}/asics, where
 // identifier is a MAC address (CT1) or serial (R2).
 func (h *RESTApiHandler) handleHashboardAsics(w http.ResponseWriter, r *http.Request) {
@@ -1176,7 +1187,7 @@ func (s *ContainerState) hashboardDTO(b *Hashboard) *hashboardDTO {
 		sort.Slice(errors, func(i, j int) bool { return errors[i].Cause < errors[j].Cause })
 	}
 
-	return &hashboardDTO{
+	board := &hashboardDTO{
 		PsuIdentity: identity,
 		PsuType:     identity.PsuType,
 		MACAddress:  b.MAC,
@@ -1190,7 +1201,7 @@ func (s *ContainerState) hashboardDTO(b *Hashboard) *hashboardDTO {
 			PowerFeedID:       b.PowerFeedID,
 			HashboardPosition: int64str(b.SlotIndex + 1),
 		},
-		Health: hashboardHealth{
+		Health: &hashboardHealth{
 			PsuElectrical:             electrical,
 			PsuThermal:                thermal,
 			Errors:                    errors,
@@ -1221,6 +1232,12 @@ func (s *ContainerState) hashboardDTO(b *Hashboard) *hashboardDTO {
 		ExpectedAsicCount:   int64str(s.Config.AsicsPerBoard),
 		ObservedAsicCount:   int64str(s.Config.AsicsPerBoard),
 	}
+	if (s.Config.UnlocatedBoards < 0 || b.inventoryNumber <= s.Config.UnlocatedBoards) && !s.feedMapping.mappedFeeds[b.PowerFeedID] {
+		board.Location = hashboardLoc{}
+		board.ModuleID = ""
+		board.Source = "HASHBOARD_SOURCE_INVENTORY"
+	}
+	return board
 }
 
 // Keep the summary and ASIC detail feed on the same simulated readings and precision.

@@ -25,9 +25,9 @@ A full container is a **Tank → Module → Slot → Hashboard** tree:
   model (`P = √3 × V × I`); DC uses `P = V × I`. These are simulation assumptions;
   Frigate forwards the PSU's measured electrical snapshot. Revision `SIM-R1` and
   firmware `sim-1.0.0` identify simulated hardware, independent of hashboard firmware.
-  Stopped modules report zero current/power; disconnected samples retain their ages
-  and invalid thermal status. Tank 2 module 11 reports a PSU thermal warning while
-  in its error state.
+  Stopped modules report zero current and power. Disconnected modules retain the
+  last PSU snapshot. PSU ages are relative to the board health timestamp. Tank 2
+  module 11 reports a PSU thermal warning while in its error state.
 - Fault previews: **Tank 2 / Module 11 / Board 3** reports a PSU power-supply fault
   alongside the module's thermal warning; **Tank 3 / Module 8 / Board 1** reports
   only board overcurrent. Their upstream power feeds report no fault. Feed faults
@@ -149,6 +149,8 @@ memory. Samples are advanced lazily before each request, so idle polling periods
 are filled using the settings that actually applied. Changes never rewrite older
 samples. Buckets report measured min/max/average and sample counts, with at most
 300 buckets per general-history query. Choose 1h buckets for a five-day view.
+Buckets before the seven-day window have no samples. A query that overlaps
+the window returns the available readings.
 Board identifiers, `pdu-1` through `pdu-6`, `dry-cooler-fan-1` through
 `dry-cooler-fan-10`, `PHASE_A/B/C`, and `pdu-1-outlet-01` style feed IDs scope the
 corresponding metrics. Unknown components are rejected. Startup backfill is
@@ -585,8 +587,9 @@ them.
   bounds, not qualified hardware limits. Below 3 kW, constant nominal efficiency
   is an uncalibrated extrapolation.
 - Sleeping/error temperatures decay toward fluid temperature. Disconnected
-  board samples freeze, PSU ages increase, and live-status flags become invalid.
-  The demo PSU warning remains 80/88/85°C. Run-in remains queued-only.
+  board and PSU readings retain their last sample time. The live feed reports
+  zero load after a cut. The demo PSU warning remains 80/88/85°C. Run-in remains
+  queued-only.
 
 ## Contract fidelity
 

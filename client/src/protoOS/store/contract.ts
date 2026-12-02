@@ -519,6 +519,8 @@ export interface TelemetryState {
 
 /** A polling result may also discover hardware while reading component health. */
 export interface TelemetrySnapshot extends TelemetryState {
+  /** Controller clock used to verify health frames in a complete board map. */
+  boardHealthClockAt?: number;
   /** Current physical membership, including container-owned unlocated boards. */
   containerInventory?: { topology: ContainerTopology; hashboards: Map<HashboardId, HashboardHardware> };
   /** Complete plant observations for this container; omitted components have unavailable live readings. */

@@ -10,6 +10,7 @@ import {
   type EntityKey,
   type FanTelemetry,
   type HardwareState,
+  type HashboardId,
   type LevelRollup,
   type Measurement,
   type MetricTelemetry,
@@ -23,7 +24,7 @@ import type { MinerStore } from "../useMinerStore";
 import { createEmptyTelemetryState } from "../utils/createEmptyTelemetryState";
 import { getFanId, getHashboardId, getPsuId } from "../utils/entityIds";
 import { projectPsuReadings, psuRollupPower } from "../utils/psuFreshness";
-import { boardTemperatures } from "../utils/readingFreshness";
+import { boardTemperatures, readingStatus } from "../utils/readingFreshness";
 import {
   containerModuleInventoryKey,
   containerPlantInventoryKey,
@@ -150,6 +151,82 @@ const mergeMap = <K, V extends object>(target: Map<K, V>, incoming: Map<K, V>, g
   });
 };
 
+interface BoardOnlineEvidence {
+  observedAt?: number;
+  // Keep one candidate per source so a clock correction can reject one and keep the other.
+  polledAt?: number;
+  retainedAt?: number;
+  deferredPollAt?: number;
+  deferredRetainedAt?: number;
+}
+
+type BoardObservation = { source: "poll" | "retained"; at?: number; clockAt: number; stalePoll?: boolean };
+
+const later = (first?: number, second?: number) =>
+  first !== undefined && second !== undefined ? Math.max(first, second) : (first ?? second);
+
+const usable = (at: number | undefined, now: number) => (readingStatus(at, now) === "unavailable" ? undefined : at);
+
+const resolveBoardOnline = (previous: BoardOnlineEvidence | undefined, now: number, observation?: BoardObservation) => {
+  const next = { ...previous };
+  if (Number.isFinite(now)) {
+    next.polledAt = later(usable(next.polledAt, now), usable(next.deferredPollAt, now));
+    next.retainedAt = later(usable(next.retainedAt, now), usable(next.deferredRetainedAt, now));
+    next.deferredPollAt = undefined;
+    next.deferredRetainedAt = undefined;
+  }
+
+  if (observation && Number.isFinite(observation.at)) {
+    const { at, clockAt, source, stalePoll } = observation;
+    if (Number.isFinite(clockAt)) {
+      const field = source === "poll" ? "polledAt" : "retainedAt";
+      next[field] = later(next[field], usable(at, clockAt));
+    } else if (source === "retained") {
+      next.deferredRetainedAt = later(next.deferredRetainedAt, at);
+    } else if (!stalePoll || next.deferredPollAt === undefined) {
+      next.deferredPollAt = at;
+    }
+  }
+
+  next.observedAt = later(next.polledAt, next.retainedAt) ?? later(next.deferredPollAt, next.deferredRetainedAt);
+  return next.observedAt === undefined ? undefined : next;
+};
+
+const recordBoardOnline = (
+  boards: Map<HashboardId, BoardOnlineEvidence>,
+  id: HashboardId,
+  observation: BoardObservation,
+) => {
+  const previous = boards.get(id);
+  if (!previous && observation.at === undefined) return;
+  // An older poll can contribute a verified observation, but its clock estimate cannot retract existing evidence.
+  const next = resolveBoardOnline(previous, observation.stalePoll ? NaN : observation.clockAt, observation);
+  if (next === undefined) boards.delete(id);
+  else if (!shallow(previous, next)) boards.set(id, next);
+};
+
+const mergeHashboards = (
+  target: TelemetryState["hashboards"],
+  incoming: TelemetryState["hashboards"],
+  boardOnline: Map<HashboardId, BoardOnlineEvidence>,
+  gate: StalenessGate | undefined,
+  now: number | undefined,
+) => {
+  for (const [id, observation] of incoming) {
+    const previous = target.get(id);
+    const stale = isStaleWrite(gate, id);
+    target.set(id, mergeMetrics(previous, observation, stale));
+    if (now !== undefined && id.startsWith("mac:")) {
+      recordBoardOnline(boardOnline, id, {
+        source: "poll",
+        at: observation.healthObservedAt,
+        clockAt: now,
+        stalePoll: stale,
+      });
+    }
+  }
+};
+
 const boardTemperatureFields = ["temperature", "minimumTemperature", "maximumTemperature"] as const;
 
 const refreshPsuRollup = (rollup: LevelRollup, readPower: (id: ComponentId) => number | null | undefined) => {
@@ -216,6 +293,8 @@ export interface TelemetrySlice extends TelemetryState {
   pendingContainerInventory: Map<ContainerId, NonNullable<TelemetrySnapshot["containerInventory"]>>;
   /** Tank and module readings and PSU identities belong to the latest complete map. */
   mapInventoryByContainer: Map<ContainerId, { rollupKeys: EntityKey[]; psus: Map<ComponentId, PsuHardware> }>;
+  /** Last-online evidence by MAC, separate from live board telemetry. */
+  boardOnline: Map<HashboardId, BoardOnlineEvidence>;
   /** A hardware fetch includes topology and telemetry from one snapshot. */
   mergeTelemetry: (telemetry: TelemetrySnapshot, requestId?: number, hardware?: HardwareState) => void;
   updateHashboardTemperatures: (
@@ -232,6 +311,8 @@ export interface TelemetrySlice extends TelemetryState {
   clearOldData: (olderThanTimestamp: number) => void;
   clearTimeSeriesData: () => void;
   clearLatestData: () => void;
+  recordBoardLastOnline: (mac: string, observedAt: number, now: number) => void;
+  refreshBoardOnlineTimes: (now: number) => void;
   refreshBoardTemperatures: (now: number) => void;
   refreshPsuReadings: (now: number) => void;
   clearAllData: () => void;
@@ -318,12 +399,45 @@ function mergeContainerInventory(
   state.hardware.resource = { status: "ready", updatedAtMs: Date.now() };
 }
 
-export const createTelemetrySlice: StateCreator<MinerStore, [["zustand/immer", never]], [], TelemetrySlice> = (
-  set,
-  get,
-) => ({
+type TelemetrySliceCreator = StateCreator<MinerStore, [["zustand/immer", never]], [], TelemetrySlice>;
+
+const createBoardOnlineTimeRefresh = (set: Parameters<TelemetrySliceCreator>[0], get: () => MinerStore) => {
+  const checkedAt = new WeakMap<ReadonlyMap<HashboardId, BoardOnlineEvidence>, number>();
+
+  return (now: number) => {
+    if (!Number.isFinite(now)) return;
+    const { boardOnline } = get().telemetry;
+    const previousCheck = checkedAt.get(boardOnline);
+    // An unchanged map verified at an earlier time has no deferred or future frames to check.
+    let changes: Map<HashboardId, BoardOnlineEvidence | undefined> | undefined;
+    if (previousCheck === undefined || now < previousCheck) {
+      boardOnline.forEach((evidence, id) => {
+        if (
+          evidence.deferredPollAt !== undefined ||
+          evidence.deferredRetainedAt !== undefined ||
+          usable(evidence.observedAt, now) === undefined
+        ) {
+          (changes ??= new Map()).set(id, resolveBoardOnline(evidence, now));
+        }
+      });
+    }
+    if (!changes) {
+      checkedAt.set(boardOnline, now);
+      return;
+    }
+    set((state) => {
+      changes?.forEach((evidence, id) => {
+        if (evidence === undefined) state.telemetry.boardOnline.delete(id);
+        else state.telemetry.boardOnline.set(id, evidence);
+      });
+    });
+  };
+};
+
+export const createTelemetrySlice: TelemetrySliceCreator = (set, get) => ({
   ...createEmptyTelemetryState(),
   lastAppliedRequestByEntity: new Map<string, number>(),
+  boardOnline: new Map(),
   pendingContainerInventory: new Map(),
   mapInventoryByContainer: new Map(),
   mergeTelemetry: (incoming, requestId, hardware) =>
@@ -432,13 +546,28 @@ export const createTelemetrySlice: StateCreator<MinerStore, [["zustand/immer", n
         gate("rollup"),
         gate("board-temperature"),
       );
-      mergeMap(state.telemetry.hashboards, incoming.hashboards, gate("hashboard"));
+      mergeHashboards(
+        state.telemetry.hashboards,
+        incoming.hashboards,
+        state.telemetry.boardOnline,
+        gate("hashboard"),
+        incoming.boardHealthClockAt,
+      );
       mergeMap(state.telemetry.asics, incoming.asics, gate("asic"));
       mergeMap(state.telemetry.fans, incoming.fans, gate("fan"));
       mergeMap(state.telemetry.plant, plant, gate("plant"));
       incoming.coolingModeByOwner.forEach((value, key) => state.telemetry.coolingModeByOwner.set(key, value));
       incoming.asicLoadByHashboard.forEach((value, key) => state.telemetry.asicLoadByHashboard.set(key, value));
     }),
+  recordBoardLastOnline: (mac, observedAt, now) =>
+    set((state) => {
+      recordBoardOnline(state.telemetry.boardOnline, getHashboardId(mac), {
+        source: "retained",
+        at: observedAt,
+        clockAt: now,
+      });
+    }),
+  refreshBoardOnlineTimes: createBoardOnlineTimeRefresh(set, get),
   refreshBoardTemperatures: (now) => {
     const changes: TelemetryState["rollupsByEntity"] = new Map();
     for (const [key, rollup] of get().telemetry.rollupsByEntity) {
@@ -539,6 +668,7 @@ export const createTelemetrySlice: StateCreator<MinerStore, [["zustand/immer", n
     set((state) => {
       Object.assign(state.telemetry, createEmptyTelemetryState());
       state.telemetry.lastAppliedRequestByEntity.clear();
+      state.telemetry.boardOnline.clear();
       state.telemetry.pendingContainerInventory.clear();
       state.telemetry.mapInventoryByContainer.clear();
     }),

@@ -384,6 +384,7 @@ export class ContainerStandalonePage {
       await expect.poll(async () => Number(await cell.getAttribute("data-value"))).toBeGreaterThan(0);
     }
     await expect(dialog.getByRole("alert")).toHaveCount(0);
+    return targets;
   }
 
   async expectNoLogin() {

@@ -387,6 +387,65 @@ describe("MdkV2Adapter", () => {
     }
   });
 
+  test.each(["first", "second"] as const)("keeps a shared clock check when the %s caller leaves", async (leaving) => {
+    vi.useFakeTimers();
+    try {
+      const pending = pendingMiningStatus();
+      const getStatus = vi.fn<MdkV2Client["miningServiceGetMiningStatus"]>(() => pending.promise);
+      const adapter = new MdkV2Adapter(client({ miningServiceGetMiningStatus: getStatus }));
+      const callers = { first: new AbortController(), second: new AbortController() };
+      const checks = {
+        first: adapter.resumeTelemetryClock({ signal: callers.first.signal }),
+        second: adapter.resumeTelemetryClock({ signal: callers.second.signal }),
+      };
+      expect(getStatus).toHaveBeenCalledTimes(1);
+
+      const cancelled = vi.fn();
+      void checks[leaving].catch(cancelled);
+      callers[leaving].abort();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(cancelled).toHaveBeenCalledWith(callers[leaving].signal.reason);
+      expect(getStatus.mock.calls[0][0]?.signal?.aborted).toBe(false);
+
+      const evaluatedAt = new Date();
+      pending.resolve({ data: { currentMeasurements: { evaluatedAt: evaluatedAt.toISOString() } } });
+      await expect(checks[leaving === "first" ? "second" : "first"]).resolves.toBeUndefined();
+      expect(adapter.telemetryNow()).toBe(evaluatedAt.getTime());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("replaces an in-flight clock check after another clock gap", async () => {
+    vi.useFakeTimers();
+    try {
+      const at = Date.now();
+      const afterSleep = at + 180_000;
+      const before = pendingMiningStatus();
+      const after = pendingMiningStatus();
+      const getStatus = vi
+        .fn<MdkV2Client["miningServiceGetMiningStatus"]>()
+        .mockReturnValueOnce(before.promise)
+        .mockReturnValueOnce(after.promise);
+      const adapter = new MdkV2Adapter(client({ miningServiceGetMiningStatus: getStatus }));
+      const oldCheck = adapter.resumeTelemetryClock();
+
+      vi.setSystemTime(afterSleep);
+      const newCheck = adapter.resumeTelemetryClock();
+      expect(getStatus).toHaveBeenCalledTimes(2);
+      expect(getStatus.mock.calls[0][0]?.signal?.aborted).toBe(true);
+      before.resolve({ data: { currentMeasurements: { evaluatedAt: new Date(at).toISOString() } } });
+      await oldCheck;
+      expect(adapter.telemetryNow()).toBeNaN();
+
+      after.resolve({ data: { currentMeasurements: { evaluatedAt: new Date(afterSleep).toISOString() } } });
+      await newCheck;
+      expect(adapter.telemetryNow()).toBe(afterSleep);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("confirms a forward wall-clock adjustment and keeps the clock after a backward adjustment", async () => {
     const controllerMs = Date.parse("2026-11-25T18:00:00Z");
     const dateNow = vi.spyOn(Date, "now").mockReturnValue(controllerMs);

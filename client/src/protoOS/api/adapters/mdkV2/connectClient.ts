@@ -53,6 +53,7 @@ import type {
   V2GetFirmwareUpdateResponse,
   V2GetHashboardASICsResponse,
   V2GetHashboardEventsResponse,
+  V2GetHashboardResponse,
   V2GetHAStatusResponse,
   V2GetLogsResponse,
   V2GetMiningGroupCapabilityResponse,
@@ -290,6 +291,10 @@ export interface MdkV2Client {
   miningServiceStartMining(params?: AdapterRequestOptions): HttpResponse<unknown>;
   miningServiceStopMining(params?: AdapterRequestOptions): HttpResponse<unknown>;
   hashboardServiceGetContainerMap(params?: AdapterRequestOptions): HttpResponse<V2GetContainerMapResponse>;
+  hashboardServiceGetHashboard(
+    path: { identifier: string },
+    params?: AdapterRequestOptions,
+  ): HttpResponse<V2GetHashboardResponse>;
   hashboardServiceSetIdentifyLed(
     data: V2SetIdentifyLEDRequest,
     params?: AdapterRequestOptions,
@@ -745,6 +750,8 @@ export const createMdkV2Client = (transport: Transport): MdkV2Client => {
     miningServiceStartMining: (params) => unary(transport, mining.startMining, {}, params),
     miningServiceStopMining: (params) => unary(transport, mining.stopMining, {}, params),
     hashboardServiceGetContainerMap: (params) => unary(transport, hashboard.getContainerMap, {}, params),
+    hashboardServiceGetHashboard: ({ identifier }, params) =>
+      unary(transport, hashboard.getHashboard, { identifier }, params),
     hashboardServiceSetIdentifyLed: (data, params) => unary(transport, hashboard.setIdentifyLED, data, params),
     hashboardServiceGetHashboardAsiCs: ({ identifier }, params) =>
       unary(transport, hashboard.getHashboardASICs, { identifier }, params),

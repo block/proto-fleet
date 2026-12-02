@@ -121,34 +121,49 @@ export function buildContainerLive(hardware: HardwareState, telemetry: Telemetry
   };
 }
 
-/** Fill omitted buckets with null so the chart cannot bridge a telemetry outage. */
+type GapMarkers = "home" | "board";
+
+/** Mark outages without moving the controller's readings onto a fixed time grid. */
 export function historyPoints(
   series: MetricTimeSeries | undefined,
   window: [number, number],
   convert: (value: number) => number = (value) => value,
+  gapMarkers: GapMarkers = "home",
 ) {
   if (!series) return [];
-  const points = [...series.points]
+  const points = series.points
     .filter((point) => point.timestampMs >= window[0] && point.timestampMs < window[1])
-    .sort((a, b) => a.timestampMs - b.timestampMs);
-  const result: HomeSeries["points"] = [];
+    .map(({ timestampMs, value }) => ({
+      datetime: timestampMs,
+      value: value === null || !Number.isFinite(value) ? null : convert(value),
+    }))
+    .sort((a, b) => a.datetime - b.datetime);
   const step = series.bucketSizeMs;
-  for (const point of points) {
-    const previous = result[result.length - 1];
-    if (previous && step && point.timestampMs - previous.datetime > step * 1.5)
-      result.push({ datetime: previous.datetime + step, value: null });
-    result.push({
-      datetime: point.timestampMs,
-      value: point.value === null || !Number.isFinite(point.value) ? null : convert(point.value),
-    });
+  if (!step || !Number.isSafeInteger(step) || step <= 0) return points;
+
+  const result: HomeSeries["points"] = [];
+  // The board chart also marks the far edge so hovering in a long outage shows a gap.
+  const markGap = (first: number, last: number) => {
+    result.push({ datetime: first, value: null });
+    if (gapMarkers === "board" && last - first >= step / 2) result.push({ datetime: last, value: null });
+  };
+  const first = points[0]?.datetime;
+  if (gapMarkers === "board" && first !== undefined && first - window[0] >= step) markGap(window[0], first - step);
+  for (const [index, point] of points.entries()) {
+    const previous = points[index - 1];
+    if (previous && point.datetime - previous.datetime > step * 1.5) {
+      markGap(previous.datetime + step, point.datetime - step);
+    }
+    result.push(point);
   }
-  // Buckets are start-stamped and the requested end is exclusive.
-  // A trailing outage must not leave an older sample as the legend's latest value.
-  if (step && step > 0) {
-    const lastBucket = window[1] - step;
-    const lastPoint = result[result.length - 1];
-    if (lastBucket >= window[0] && (!lastPoint || lastPoint.datetime < lastBucket))
+  const last = points[points.length - 1]?.datetime;
+  const lastBucket = window[1] - step;
+  if (gapMarkers === "home") {
+    // Home uses the final bucket for its latest-value legend, even for an empty series.
+    if (lastBucket >= window[0] && (last === undefined || last < lastBucket))
       result.push({ datetime: lastBucket, value: null });
+  } else if (last !== undefined && window[1] - last > step * 1.5) {
+    markGap(last + step, lastBucket);
   }
   return result;
 }
@@ -161,8 +176,9 @@ export function toHomeSeries(
   window: [number, number],
   units: string,
   convert: (value: number) => number = (value) => value,
+  gapMarkers: GapMarkers = "home",
 ): HomeSeries {
-  const points = historyPoints(series, window, convert);
+  const points = historyPoints(series, window, convert, gapMarkers);
   // The latest bucket may be missing; do not silently substitute an older value.
   const value = points[points.length - 1]?.value ?? null;
   const stat = (key: "min" | "max" | "avg") => {

@@ -7,7 +7,7 @@ export class HashboardOverviewPage {
   constructor(private readonly page: Page) {}
 
   async open(rootFont?: number) {
-    await new ContainerStandalonePage(this.page).openModule();
+    const boards = await new ContainerStandalonePage(this.page).openModule();
     if (rootFont !== undefined) {
       await this.page.addStyleTag({ content: `html { font-size: ${rootFont}px !important; }` });
       await expect(this.page.locator("html")).toHaveCSS("font-size", `${rootFont}px`);
@@ -17,6 +17,7 @@ export class HashboardOverviewPage {
       .getByRole("article", { name: "Board 1", exact: true })
       .getByRole("button", { name: "View", exact: true })
       .click();
+    return boards;
   }
 
   dialog() {
@@ -81,6 +82,15 @@ export class HashboardOverviewPage {
 
   async isBoardChoiceHittable(board: number) {
     return this.isCenterHittable(this.boardChoice(board));
+  }
+
+  performanceHistory() {
+    return this.dialog().getByRole("region", { name: "Board performance history", exact: true });
+  }
+
+  async selectHistoryMetric(name: string) {
+    await this.performanceHistory().getByRole("button", { name: "Metric", exact: true }).click();
+    await this.page.getByRole("option", { name, exact: true }).click();
   }
 
   history() {
