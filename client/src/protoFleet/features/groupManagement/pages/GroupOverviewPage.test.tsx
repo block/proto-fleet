@@ -67,7 +67,7 @@ vi.mock("@/protoFleet/features/groupManagement/components/DeviceSetActionsMenu",
   default: () => <div />,
 }));
 
-vi.mock("@/protoFleet/features/groupManagement/components/DeviceSetPerformanceSection", () => ({
+vi.mock("@/protoFleet/components/DeviceSetPerformanceSection", () => ({
   DeviceSetPerformanceSection: () => <div>Performance section</div>,
 }));
 

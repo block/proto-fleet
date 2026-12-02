@@ -2,10 +2,10 @@ import { useState } from "react";
 import ContainerStatusModal from "./ContainerStatusModal";
 import TankPowerConfirmationDialog from "./TankPowerConfirmationDialog";
 import type { Metric } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
+import { DeviceSetPerformanceSection } from "@/protoFleet/components/DeviceSetPerformanceSection";
 import ContainerOverviewLayout, {
   type ContainerOverviewLayoutProps,
 } from "@/protoFleet/features/containers/components/ContainerOverviewLayout";
-import { DeviceSetPerformanceSection } from "@/protoFleet/features/groupManagement/components/DeviceSetPerformanceSection";
 import DurationSelector, { type FleetDuration, fleetDurations } from "@/shared/components/DurationSelector";
 
 export interface ContainerOverviewProps extends ContainerOverviewLayoutProps {

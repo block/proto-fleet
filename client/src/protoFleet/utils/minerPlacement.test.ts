@@ -5,7 +5,7 @@ import {
   isMinerSnapshotIneligible,
   isPlacementIneligible,
   type MinerEligibility,
-} from "@/protoFleet/features/fleetManagement/utils/minerPlacement";
+} from "@/protoFleet/utils/minerPlacement";
 
 // Target rack: id 1, in building 100 / site 10.
 const TARGET: MinerEligibility = { rackId: 1n, buildingId: 100n, siteId: 10n };

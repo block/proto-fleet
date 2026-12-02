@@ -8,12 +8,12 @@ import AccountChildren from "./components/AccountChildren";
 import { AccountState } from "./components/AccountState";
 import { useHostedAccounts } from "./HostedAccountsContext";
 import type { Account } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
-import SettingsPageHeader from "@/protoFleet/features/settings/components/SettingsPageHeader";
+import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import { useFleetStore } from "@/protoFleet/store";
 import { Groups } from "@/shared/assets/icons";
 import Button from "@/shared/components/Button";
 import List from "@/shared/components/List";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 
 const ClientDirectory = ({ root }: { root: Account }) => {
   const directory = useHostedAccounts()!;

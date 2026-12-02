@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { type RoleItem, useRoleManagement } from "@/protoFleet/api/useRoleManagement";
 import { useTeamInvitations } from "@/protoFleet/api/useTeamInvitations";
 import { ShareInvitationModal } from "@/protoFleet/features/hostedAccounts/components/ShareInvitationModal";
-import { formatRole } from "@/protoFleet/features/settings/utils/formatRole";
+import { formatRole } from "@/protoFleet/utils/formatRole";
 import { Alert } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
 import Callout from "@/shared/components/Callout";

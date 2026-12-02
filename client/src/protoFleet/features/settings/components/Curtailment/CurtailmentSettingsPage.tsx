@@ -32,6 +32,7 @@ import useCurtailmentAutomationRules from "@/protoFleet/api/useCurtailmentAutoma
 import useCurtailmentResponseProfiles from "@/protoFleet/api/useCurtailmentResponseProfiles";
 import useInfrastructureDevices from "@/protoFleet/api/useInfrastructureDevices";
 import useMqttCurtailmentSources from "@/protoFleet/api/useMqttCurtailmentSources";
+import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import {
   createCurtailmentFormValuesFromResponseProfile,
   createResponseProfileFormValuesFromCurtailmentValues,
@@ -48,8 +49,6 @@ import {
   InfoToggleContent,
   SectionHeader,
 } from "@/protoFleet/features/settings/components/Curtailment/CurtailmentSection";
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
-import SettingsPageHeader from "@/protoFleet/features/settings/components/SettingsPageHeader";
 import { scopedPath } from "@/protoFleet/routing/siteScope";
 import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { useHasPermission, useRole } from "@/protoFleet/store";
@@ -60,6 +59,7 @@ import Callout, { intents } from "@/shared/components/Callout";
 import { PopoverProvider } from "@/shared/components/Popover";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import type { SelectOption } from "@/shared/components/Select";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 import "./CurtailmentSettingsPage.css";
 

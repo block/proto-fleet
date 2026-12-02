@@ -16,16 +16,12 @@ import { useDeviceSets } from "@/protoFleet/api/useDeviceSets";
 import ParentPickerModal from "@/protoFleet/components/ParentPickerModal";
 import { useFleetCreateFlow } from "@/protoFleet/features/fleetManagement/components/FleetCreateFlow/context";
 import {
-  getMinerBuildingLabel,
-  getMinerRackLabel,
-  getMinerSiteLabel,
-} from "@/protoFleet/features/fleetManagement/utils/minerPlacement";
-import {
   MAX_MINERS,
   MAX_SNAPSHOT_PAGES,
   resolveAllModeIds,
   SNAPSHOT_PAGE_SIZE,
 } from "@/protoFleet/features/fleetManagement/utils/resolveAllModeMiners";
+import { getMinerBuildingLabel, getMinerRackLabel, getMinerSiteLabel } from "@/protoFleet/utils/minerPlacement";
 import { variants } from "@/shared/components/Button";
 import Dialog from "@/shared/components/Dialog";
 import { pushToast, removeToast, STATUSES, updateToast } from "@/shared/features/toaster";

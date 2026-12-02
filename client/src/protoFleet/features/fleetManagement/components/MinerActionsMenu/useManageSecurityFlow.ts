@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { create } from "@bufbuild/protobuf";
 import { type MinerGroup } from "./ManageSecurity";
+import { createDeviceSelector } from "@/protoFleet/api/deviceSelector";
 import {
   type MinerListFilter,
   type MinerModelGroup,
@@ -19,7 +20,6 @@ import {
   SupportedAction,
 } from "@/protoFleet/constants/minerActions";
 import { minerTypes } from "@/protoFleet/features/fleetManagement/components/MinerList/constants";
-import { createDeviceSelector } from "@/protoFleet/features/fleetManagement/utils/deviceSelector";
 import { type SelectionMode } from "@/shared/components/List";
 import { pushToast, STATUSES as TOAST_STATUSES } from "@/shared/features/toaster";
 

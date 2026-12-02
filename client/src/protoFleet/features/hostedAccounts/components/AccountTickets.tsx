@@ -8,7 +8,6 @@ import { useAccountMutation } from "../useAccountMutation";
 import { useAccountQuery } from "../useAccountQuery";
 import { AccountState } from "./AccountState";
 import { ActionModal } from "./ActionModal";
-import { PageControls } from "./PageControls";
 import type { AccountTicketDetail } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import {
   type RepairTicket,
@@ -25,6 +24,7 @@ import { useFleetStore } from "@/protoFleet/store";
 import Button, { sizes } from "@/shared/components/Button";
 import List from "@/shared/components/List";
 import Modal from "@/shared/components/Modal";
+import { PageControls } from "@/shared/components/PageControls";
 import Select from "@/shared/components/Select";
 import Textarea from "@/shared/components/Textarea";
 

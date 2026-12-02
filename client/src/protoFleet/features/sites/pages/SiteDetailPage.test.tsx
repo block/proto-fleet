@@ -69,7 +69,7 @@ vi.mock("@/protoFleet/api/useSiteStats", () => ({
   useSiteStats: (options: unknown) => useSiteStatsMock(options),
 }));
 
-vi.mock("@/protoFleet/features/groupManagement/components/DeviceSetPerformanceSection", () => ({
+vi.mock("@/protoFleet/components/DeviceSetPerformanceSection", () => ({
   DeviceSetPerformanceSection: () => <div data-testid="device-set-performance-section">Performance charts</div>,
 }));
 

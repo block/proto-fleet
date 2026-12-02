@@ -1,7 +1,7 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import type { Metric } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import { metricAverage } from "@/protoFleet/features/dashboard/utils/metricAverage";
-import { normalizeEfficiencyToJTH } from "@/protoFleet/features/dashboard/utils/metricNormalization";
+import { normalizeEfficiencyToJTH } from "@/protoFleet/utils/metricNormalization";
 import type { ChartData } from "@/shared/components/LineChart/types";
 
 /**

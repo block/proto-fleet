@@ -5,9 +5,8 @@ import { ReleaseChannel, UpgradePhase } from "@/protoFleet/api/generated/instanc
 import type { GetUpdateStatusResponse } from "@/protoFleet/api/generated/instance/v1/updates_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { isAuthOrPermissionError, isPermissionDeniedError } from "@/protoFleet/api/requestErrors";
+import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import { getSettingsLandingPath } from "@/protoFleet/config/navItems";
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
-import SettingsPageHeader from "@/protoFleet/features/settings/components/SettingsPageHeader";
 import {
   getUpgradeOperationOutcomeKey,
   isUpgradeActive,
@@ -30,6 +29,7 @@ import { Info, Success } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import Row from "@/shared/components/Row";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import SkeletonBar from "@/shared/components/SkeletonBar";
 import Switch from "@/shared/components/Switch";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
