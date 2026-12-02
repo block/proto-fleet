@@ -2,6 +2,7 @@ import { type ReactNode } from "react";
 import clsx from "clsx";
 
 import SkeletonBar from "@/shared/components/SkeletonBar";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 // `default` is the large standalone metric (text-heading-300, roomy gap).
 // `compact` is the tighter variant for dense cards and metric rows: a
@@ -38,7 +39,7 @@ const Metric = ({ label, value, valueSize, variant = "default", testId, classNam
         {value === undefined ? (
           <SkeletonBar className={clsx("w-24", compact ? "h-4" : "h-7")} />
         ) : value === null ? (
-          <span>—</span>
+          <span>{INACTIVE_PLACEHOLDER}</span>
         ) : (
           value
         )}

@@ -5,6 +5,7 @@ import Callout from "@/shared/components/Callout";
 import List from "@/shared/components/List";
 import Modal from "@/shared/components/Modal";
 import Search from "@/shared/components/Search";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 export interface UnlocatedHashboard {
   id: string;
@@ -169,17 +170,18 @@ export default function UnlocatedHashboards({
                   },
                   hashrate: {
                     width: "w-32",
-                    component: (board) => (stale || board.readingsUnavailable ? "—" : board.hashrate),
+                    component: (board) => (stale || board.readingsUnavailable ? INACTIVE_PLACEHOLDER : board.hashrate),
                   },
                   temperature: {
                     width: "w-32",
-                    component: (board) => (stale || board.readingsUnavailable ? "—" : board.temperature),
+                    component: (board) =>
+                      stale || board.readingsUnavailable ? INACTIVE_PLACEHOLDER : board.temperature,
                   },
                   issues: {
                     width: "w-24",
                     component: (board) =>
                       stale || board.readingsUnavailable || board.issues === undefined
-                        ? "—"
+                        ? INACTIVE_PLACEHOLDER
                         : String(board.issues.length),
                   },
                 }}
@@ -204,11 +206,13 @@ export default function UnlocatedHashboards({
               <h3 className="text-emphasis-300">{selected.identity}</h3>
               <p>Location unknown</p>
               {!stale && selected.readingsUnavailable ? <p role="status">Current readings are unavailable.</p> : null}
-              <p>Hashrate: {stale || selected.readingsUnavailable ? "—" : selected.hashrate}</p>
-              <p>Temperature: {stale || selected.readingsUnavailable ? "—" : selected.temperature}</p>
-              {selected.power ? <p>Power: {stale || selected.readingsUnavailable ? "—" : selected.power}</p> : null}
+              <p>Hashrate: {stale || selected.readingsUnavailable ? INACTIVE_PLACEHOLDER : selected.hashrate}</p>
+              <p>Temperature: {stale || selected.readingsUnavailable ? INACTIVE_PLACEHOLDER : selected.temperature}</p>
+              {selected.power ? (
+                <p>Power: {stale || selected.readingsUnavailable ? INACTIVE_PLACEHOLDER : selected.power}</p>
+              ) : null}
               {selected.efficiency ? (
-                <p>Efficiency: {stale || selected.readingsUnavailable ? "—" : selected.efficiency}</p>
+                <p>Efficiency: {stale || selected.readingsUnavailable ? INACTIVE_PLACEHOLDER : selected.efficiency}</p>
               ) : null}
               {selected.serial ? <p>Serial number: {selected.serial}</p> : null}
               {selected.firmware ? <p>Firmware: {selected.firmware}</p> : null}

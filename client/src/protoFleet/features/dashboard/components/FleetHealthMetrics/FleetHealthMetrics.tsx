@@ -1,5 +1,6 @@
 import clsx from "clsx";
 import Stats from "@/shared/components/Stats";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 // undefined = still loading (skeleton), null = loaded but no data (em-dash),
 // number = render the value. Mirrors the convention used by FleetHealth.
@@ -16,8 +17,6 @@ export interface FleetHealthMetricsProps {
   grid?: string;
   assetLabel?: "miner" | "asset";
 }
-
-const EMDASH = "—";
 
 // The flat fleet-health metric tiles shared by both dashboard modes:
 // All Sites renders them bare; a single site wraps them in the Fleet
@@ -43,7 +42,7 @@ const FleetHealthMetrics = ({
 
   const statusStat = (label: string, count: MinerCount) => {
     if (isLoading) return { label, value: undefined };
-    if (count === null || count === undefined) return { label, value: EMDASH };
+    if (count === null || count === undefined) return { label, value: INACTIVE_PLACEHOLDER };
     const pct = Math.round((count / total) * 100);
     return { label, value: `${pct}%`, text: `${count} ${minersLabel(count)}` };
   };
@@ -51,7 +50,7 @@ const FleetHealthMetrics = ({
   const fleetStat = isLoading
     ? { label: "Your fleet", value: undefined }
     : fleetSize === null || fleetSize === undefined
-      ? { label: "Your fleet", value: EMDASH }
+      ? { label: "Your fleet", value: INACTIVE_PLACEHOLDER }
       : { label: "Your fleet", value: `${fleetSize} ${minersLabel(fleetSize)}` };
 
   return (

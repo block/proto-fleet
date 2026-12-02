@@ -1,5 +1,6 @@
 import type { TankModuleState } from "@/protoFleet/features/containers/components/TankModuleGrid";
 import type { ComponentStatusModalProps } from "@/shared/components/StatusModal/types";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 /**
  * Minimal tank shape the status glance needs — a structural subset of
@@ -23,8 +24,6 @@ export interface TankStatusInput {
   /** Power readout mirroring the card footer, e.g. "12.3 kW". */
   powerLabel?: string;
 }
-
-const EMPTY = "—";
 
 /** Summarize the rendered module slots; missing health and power state remain unknown. */
 export function toTankComponentStatus(tank: TankStatusInput): ComponentStatusModalProps {
@@ -68,8 +67,8 @@ export function toTankComponentStatus(tank: TankStatusInput): ComponentStatusMod
     metrics: [
       { label: "Modules online", value: `${online}/${total}` },
       { label: "Needs attention", value: `${needsAttention}` },
-      { label: "Temperature", value: off ? EMPTY : (tank.tempLabel ?? EMPTY) },
-      { label: "Power", value: off ? `0.0 kW` : (tank.powerLabel ?? EMPTY) },
+      { label: "Temperature", value: off ? INACTIVE_PLACEHOLDER : (tank.tempLabel ?? INACTIVE_PLACEHOLDER) },
+      { label: "Power", value: off ? `0.0 kW` : (tank.powerLabel ?? INACTIVE_PLACEHOLDER) },
     ],
     metadata: {
       status: {

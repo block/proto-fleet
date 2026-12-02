@@ -8,6 +8,7 @@ import { HealthBar } from "@/protoFleet/components/HealthBar";
 import { InventoryCell } from "@/protoFleet/features/containers/InventoryCell";
 import type { ActiveSite } from "@/protoFleet/store/types/activeSite";
 import { type ColConfig } from "@/shared/components/List/types";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import type { TemperatureUnit } from "@/shared/features/preferences";
 import {
   formatEfficiencyOrDash,
@@ -15,8 +16,6 @@ import {
   formatPowerMwOrDash,
   formatTempRange,
 } from "@/shared/utils/telemetryFormat";
-
-const INACTIVE_PLACEHOLDER = "—";
 
 const stopRowClick = (event: MouseEvent) => event.stopPropagation();
 
