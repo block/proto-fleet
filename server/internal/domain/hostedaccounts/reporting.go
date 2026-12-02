@@ -157,6 +157,9 @@ func (s *Service) PrepareReport(ctx context.Context, actorID, orgID int64, accou
 	// briefly share-locks the evidence writers' control row, and the preparation
 	// below must not hold that lock. A regenerated draft takes a new cutoff.
 	cutoff, err := db.WithTransactionTimeout(ctx, s.conn, reportEvidenceCutoffTimeout, func(q sqlc.Querier) (time.Time, error) {
+		if err := q.WaitForContainerMeterHourCloser(ctx); err != nil {
+			return time.Time{}, err
+		}
 		return q.SelectHostedReportEvidenceCutoff(ctx, opts.Period.AsOf)
 	})
 	if err != nil {

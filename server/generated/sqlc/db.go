@@ -4065,6 +4065,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.useHostedAccountHistoryCustomPlanStmt, err = db.PrepareContext(ctx, useHostedAccountHistoryCustomPlan); err != nil {
 		return nil, fmt.Errorf("error preparing query UseHostedAccountHistoryCustomPlan: %w", err)
 	}
+	if q.waitForContainerMeterHourCloserStmt, err = db.PrepareContext(ctx, waitForContainerMeterHourCloser); err != nil {
+		return nil, fmt.Errorf("error preparing query WaitForContainerMeterHourCloser: %w", err)
+	}
 	if q.withdrawContainerModuleIdentitiesStmt, err = db.PrepareContext(ctx, withdrawContainerModuleIdentities); err != nil {
 		return nil, fmt.Errorf("error preparing query WithdrawContainerModuleIdentities: %w", err)
 	}
@@ -10811,6 +10814,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing useHostedAccountHistoryCustomPlanStmt: %w", cerr)
 		}
 	}
+	if q.waitForContainerMeterHourCloserStmt != nil {
+		if cerr := q.waitForContainerMeterHourCloserStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing waitForContainerMeterHourCloserStmt: %w", cerr)
+		}
+	}
 	if q.withdrawContainerModuleIdentitiesStmt != nil {
 		if cerr := q.withdrawContainerModuleIdentitiesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing withdrawContainerModuleIdentitiesStmt: %w", cerr)
@@ -12207,6 +12215,7 @@ type Queries struct {
 	upsertReleaseChannelFirmwareStmt                            *sql.Stmt
 	upsertReleaseChannelSettingStmt                             *sql.Stmt
 	useHostedAccountHistoryCustomPlanStmt                       *sql.Stmt
+	waitForContainerMeterHourCloserStmt                         *sql.Stmt
 	withdrawContainerModuleIdentitiesStmt                       *sql.Stmt
 	withdrawHashboardReadingsStmt                               *sql.Stmt
 }
@@ -13562,6 +13571,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		upsertReleaseChannelFirmwareStmt:                            q.upsertReleaseChannelFirmwareStmt,
 		upsertReleaseChannelSettingStmt:                             q.upsertReleaseChannelSettingStmt,
 		useHostedAccountHistoryCustomPlanStmt:                       q.useHostedAccountHistoryCustomPlanStmt,
+		waitForContainerMeterHourCloserStmt:                         q.waitForContainerMeterHourCloserStmt,
 		withdrawContainerModuleIdentitiesStmt:                       q.withdrawContainerModuleIdentitiesStmt,
 		withdrawHashboardReadingsStmt:                               q.withdrawHashboardReadingsStmt,
 	}

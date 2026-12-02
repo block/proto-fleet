@@ -3317,6 +3317,11 @@ type Querier interface {
 	// Generic plans misestimate the allocation array and retained/raw UNION branches.
 	// Keep this setting local to the dashboard transaction.
 	UseHostedAccountHistoryCustomPlan(ctx context.Context) error
+	// Waits for a meter hour closer that is in progress. Run with the evidence
+	// cutoff, outside the preparation transaction. The closer holds the control
+	// row while it writes, so after this lock no hold row with an earlier capture
+	// time is uncommitted, and preparation and publication read the same rows.
+	WaitForContainerMeterHourCloser(ctx context.Context) error
 	// A contradictory claim withdraws command eligibility without assigning either
 	// position to that identity. Source watermarks survive for a corrected report.
 	WithdrawContainerModuleIdentities(ctx context.Context, moduleIds []int64) error

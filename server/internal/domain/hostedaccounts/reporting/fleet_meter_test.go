@@ -23,7 +23,7 @@ func TestFleetMeterIntervals(t *testing.T) {
 		return out
 	}
 	derive := func(c Configuration, cs []CoverageSegment, imported []MeterInterval, held []ContainerMeterHour) []MeterInterval {
-		out, err := FleetMeterIntervals(c, day, day.Add(48*time.Hour), cs, imported, held)
+		out, err := FleetMeterIntervals(c, container, day, day.Add(48*time.Hour), cs, imported, held)
 		require.NoError(t, err)
 		return out
 	}
@@ -41,10 +41,17 @@ func TestFleetMeterIntervals(t *testing.T) {
 		}
 	})
 
-	t.Run("no declared source gives no interval", func(t *testing.T) {
-		for _, sources := range [][]Source{nil, {{ID: "fleet_facility_meter:7", Metric: "hashrate"}}, {{ID: "fleet_facility_meter:07", Metric: "meter"}}, {{ID: "fleet_facility_meter:8", Metric: "meter"}}} {
-			require.Empty(t, derive(Configuration{Timezone: "UTC", Sources: sources}, coverage, nil, hours(day, 1000, 48)), fmt.Sprint(sources))
+	t.Run("only a meter source with a canonical container ID declares a container", func(t *testing.T) {
+		for _, sources := range [][]Source{nil, {{ID: "fleet_facility_meter:7", Metric: "hashrate"}}, {{ID: "fleet_facility_meter:07", Metric: "meter"}}} {
+			require.Empty(t, FleetMeterContainers(Configuration{Sources: sources}), fmt.Sprint(sources))
 		}
+		require.Equal(t, []int64{container}, FleetMeterContainers(config))
+	})
+
+	t.Run("a part of a day at the start or the end of the range has no interval", func(t *testing.T) {
+		out, err := FleetMeterIntervals(config, container, day.Add(12*time.Hour), day.Add(36*time.Hour), coverage, nil, hours(day, 1000, 48))
+		require.NoError(t, err)
+		require.Empty(t, out)
 	})
 
 	t.Run("an hour without a reading makes the day missing", func(t *testing.T) {
@@ -111,7 +118,7 @@ func TestFleetMeterIntervals(t *testing.T) {
 		santiago := Configuration{Timezone: "America/Santiago", Sources: config.Sources}
 		start := time.Date(2026, 9, 5, 4, 0, 0, 0, time.UTC) // Midnight on 2026-09-05.
 		early := []CoverageSegment{{ID: "c1", SiteID: 3, ContainerID: container, OrderID: "o1", Start: start}}
-		out, err := FleetMeterIntervals(santiago, start, start.Add(47*time.Hour), early, nil, hours(start, 1000, 47))
+		out, err := FleetMeterIntervals(santiago, container, start, start.Add(47*time.Hour), early, nil, hours(start, 1000, 47))
 		require.NoError(t, err)
 		require.Len(t, out, 2)
 		require.Equal(t, start.Add(24*time.Hour), out[0].End)
@@ -123,13 +130,13 @@ func TestFleetMeterIntervals(t *testing.T) {
 	t.Run("days follow the reporting timezone", func(t *testing.T) {
 		chicago := Configuration{Timezone: "America/Chicago", Sources: config.Sources}
 		start := time.Date(2026, 11, 1, 5, 0, 0, 0, time.UTC) // Midnight on the day that daylight saving time ends.
-		out, err := FleetMeterIntervals(chicago, start, start.Add(25*time.Hour), coverage, nil, hours(start, 1000, 26))
+		out, err := FleetMeterIntervals(chicago, container, start, start.Add(25*time.Hour), coverage, nil, hours(start, 1000, 26))
 		require.NoError(t, err)
 		require.Len(t, out, 1)
 		require.Equal(t, start.Add(25*time.Hour), out[0].End)
 		require.Equal(t, "250.000", out[0].KWh)
 		// A window that does not start on an hour has no first interval.
-		out, err = FleetMeterIntervals(config, day.Add(30*time.Minute), day.Add(48*time.Hour), coverage, nil, hours(day, 1000, 48))
+		out, err = FleetMeterIntervals(config, container, day.Add(30*time.Minute), day.Add(48*time.Hour), coverage, nil, hours(day, 1000, 48))
 		require.NoError(t, err)
 		require.Len(t, out, 1)
 		require.Equal(t, day.Add(24*time.Hour), out[0].Start)

@@ -46,6 +46,13 @@ WHERE id=$1 AND revision=$2 AND status='draft' RETURNING *;
 -- Run as its own statement, outside the preparation transaction.
 SELECT hosted_report_evidence_cutoff(sqlc.arg(as_of)::timestamptz)::timestamptz AS evidence_cutoff;
 
+-- Waits for a meter hour closer that is in progress. Run with the evidence
+-- cutoff, outside the preparation transaction. The closer holds the control
+-- row while it writes, so after this lock no hold row with an earlier capture
+-- time is uncommitted, and preparation and publication read the same rows.
+-- name: WaitForContainerMeterHourCloser :exec
+SELECT 1 FROM container_meter_reporting_hour_control WHERE singleton FOR SHARE;
+
 -- Sites of the report's monitoring evidence: allocated intervals of the account
 -- with an hourly row inside the period and a coverage segment, captured by the
 -- cutoff. Gap hours carry no observation and add no site. Stored coverage

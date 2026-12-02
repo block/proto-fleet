@@ -41,8 +41,8 @@ func FleetMeterContainers(c Configuration) []int64 {
 	return out
 }
 
-// FleetMeterIntervals derives one meter interval for each container and
-// local day in [start, end) from the facility meter hold.
+// FleetMeterIntervals derives one meter interval for each full local day of
+// one declared container in [start, end) from the facility meter hold.
 //
 // A day has an interval only when the hold has a row in that day, one order
 // covers the container for the full day, and no imported interval of the
@@ -55,98 +55,103 @@ func FleetMeterContainers(c Configuration) []int64 {
 // down, and missing when an hour has no reading. A counter that went down
 // between the last reading of a day and the first reading of the next day
 // makes the earlier day reset.
-func FleetMeterIntervals(c Configuration, start, end time.Time, coverage []CoverageSegment, imported []MeterInterval, hours []ContainerMeterHour) ([]MeterInterval, error) {
-	containers := FleetMeterContainers(c)
-	if len(containers) == 0 {
-		return nil, nil
-	}
+func FleetMeterIntervals(c Configuration, container int64, start, end time.Time, coverage []CoverageSegment, imported []MeterInterval, hours []ContainerMeterHour) ([]MeterInterval, error) {
 	loc, err := time.LoadLocation(c.Timezone)
 	if err != nil {
 		return nil, fmt.Errorf("fleet meter timezone: %w", err)
 	}
-	type hourKey struct {
-		container int64
-		hour      int64
-	}
-	held := make(map[hourKey]ContainerMeterHour, len(hours))
+	held := make(map[int64]ContainerMeterHour, len(hours))
 	for _, h := range hours {
-		held[hourKey{h.ContainerID, h.Hour.Unix()}] = h
-	}
-	out := []MeterInterval{}
-	for _, container := range containers {
-		for a := start; a.Before(end); {
-			local := a.In(loc)
-			b := time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 0, 0, loc)
-			// Where a clock change skips midnight, time.Date can give a time
-			// that is still in the same local day. The next day then starts
-			// at the first hour that exists.
-			for next := b.In(loc); !b.After(a) || (next.Year() == local.Year() && next.YearDay() == local.YearDay()); next = b.In(loc) {
-				b = b.Add(time.Hour)
-			}
-			if b.After(end) {
-				b = end
-			}
-			day := window{a.UTC(), b.UTC()}
-			a = b
-			if !day.start.Equal(day.start.Truncate(time.Hour)) || !day.end.Equal(day.end.Truncate(time.Hour)) {
-				continue
-			}
-			site, order, ok := fleetMeterOrder(coverage, container, day)
-			if !ok || slices.ContainsFunc(imported, func(m MeterInterval) bool {
-				return m.ContainerID == container && overlaps(day.start, day.end, m.Start, m.End)
-			}) {
-				continue
-			}
-			var rows []ContainerMeterHour
-			present, complete := false, true
-			for h := day.start; h.Before(day.end); h = h.Add(time.Hour) {
-				row, ok := held[hourKey{container, h.Unix()}]
-				present = present || ok
-				complete = complete && ok && row.First != nil && row.Last != nil
-				rows = append(rows, row)
-			}
-			if !present {
-				continue
-			}
-			interval := MeterInterval{
-				ID:          fmt.Sprintf("fleet-meter:%d:%s", container, day.start.Format(time.RFC3339)),
-				MeterID:     fmt.Sprintf("fleet-facility-meter:%d", container),
-				SourceID:    FleetMeterSourcePrefix + strconv.FormatInt(container, 10),
-				SiteID:      site,
-				ContainerID: container,
-				OrderID:     order,
-				Start:       day.start,
-				End:         day.end,
-				Quality:     "missing",
-				SourceRef:   fmt.Sprintf("container_meter_reporting_hour device %d %s/%s", container, day.start.Format(time.RFC3339), day.end.Format(time.RFC3339)),
-			}
-			if complete {
-				last := *rows[len(rows)-1].Last
-				// The first reading of the next hour is nearer to the end of
-				// the day than the last reading of the day.
-				next, ok := held[hourKey{container, day.end.Unix()}]
-				after := ok && next.First != nil
-				if after && *next.First >= last {
-					last = *next.First
-				}
-				interval.Quality = meterQualityMeasured
-				interval.KWh = strconv.FormatFloat(last-*rows[0].First, 'f', 3, 64)
-				// A counter that is lower at the start of the next day went
-				// down at the end of this day.
-				if after && *next.First < *rows[len(rows)-1].Last {
-					interval.Quality, interval.KWh = "reset", ""
-				}
-				for i, row := range rows {
-					if row.Decreases > 0 || *row.Last < *row.First || (i > 0 && *row.First < *rows[i-1].Last) {
-						interval.Quality, interval.KWh = "reset", ""
-						break
-					}
-				}
-			}
-			out = append(out, interval)
+		if h.ContainerID == container {
+			held[h.Hour.Unix()] = h
 		}
 	}
+	out := []MeterInterval{}
+	for a := start; a.Before(end); {
+		local := a.In(loc)
+		b := time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 0, 0, loc)
+		// Where a clock change skips midnight, time.Date can give a time
+		// that is still in the same local day. The next day then starts
+		// at the first hour that exists.
+		for next := b.In(loc); !b.After(a) || (next.Year() == local.Year() && next.YearDay() == local.YearDay()); next = b.In(loc) {
+			b = b.Add(time.Hour)
+		}
+		// Only a full local day gives an interval. A part of a day at the
+		// start or the end of the range needs an imported interval.
+		full := a.Equal(localDayStart(local)) && !b.After(end)
+		if b.After(end) {
+			b = end
+		}
+		day := window{a.UTC(), b.UTC()}
+		a = b
+		if !full || !day.start.Equal(day.start.Truncate(time.Hour)) || !day.end.Equal(day.end.Truncate(time.Hour)) {
+			continue
+		}
+		site, order, ok := fleetMeterOrder(coverage, container, day)
+		if !ok || slices.ContainsFunc(imported, func(m MeterInterval) bool {
+			return m.ContainerID == container && overlaps(day.start, day.end, m.Start, m.End)
+		}) {
+			continue
+		}
+		var rows []ContainerMeterHour
+		present, complete := false, true
+		for h := day.start; h.Before(day.end); h = h.Add(time.Hour) {
+			row, ok := held[h.Unix()]
+			present = present || ok
+			complete = complete && ok && row.First != nil && row.Last != nil
+			rows = append(rows, row)
+		}
+		if !present {
+			continue
+		}
+		interval := MeterInterval{
+			ID:          fmt.Sprintf("fleet-meter:%d:%s", container, day.start.Format(time.RFC3339)),
+			MeterID:     fmt.Sprintf("fleet-facility-meter:%d", container),
+			SourceID:    FleetMeterSourcePrefix + strconv.FormatInt(container, 10),
+			SiteID:      site,
+			ContainerID: container,
+			OrderID:     order,
+			Start:       day.start,
+			End:         day.end,
+			Quality:     "missing",
+			SourceRef:   fmt.Sprintf("container_meter_reporting_hour device %d %s/%s", container, day.start.Format(time.RFC3339), day.end.Format(time.RFC3339)),
+		}
+		if complete {
+			last := *rows[len(rows)-1].Last
+			// The first reading of the next hour is nearer to the end of
+			// the day than the last reading of the day.
+			next, ok := held[day.end.Unix()]
+			after := ok && next.First != nil
+			if after && *next.First >= last {
+				last = *next.First
+			}
+			interval.Quality = meterQualityMeasured
+			interval.KWh = strconv.FormatFloat(last-*rows[0].First, 'f', 3, 64)
+			// A counter that is lower at the start of the next day went
+			// down at the end of this day.
+			if after && *next.First < *rows[len(rows)-1].Last {
+				interval.Quality, interval.KWh = "reset", ""
+			}
+			for i, row := range rows {
+				if row.Decreases > 0 || *row.Last < *row.First || (i > 0 && *row.First < *rows[i-1].Last) {
+					interval.Quality, interval.KWh = "reset", ""
+					break
+				}
+			}
+		}
+		out = append(out, interval)
+	}
 	return out, nil
+}
+
+// localDayStart returns the first time of the local day of t. Where a clock
+// change skips midnight, that is the first hour that exists.
+func localDayStart(t time.Time) time.Time {
+	s := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+	for s.Year() != t.Year() || s.YearDay() != t.YearDay() {
+		s = s.Add(time.Hour)
+	}
+	return s
 }
 
 // fleetMeterOrder returns the one site and order whose coverage of the

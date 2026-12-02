@@ -626,9 +626,11 @@ reporting configuration declares it. Add a source with the metric `meter` and
 the ID `fleet_facility_meter:<container device ID>`. The source reference
 must name the record that shows which physical meter the controller reads.
 
-For each declared container, Fleet makes one meter interval for each local
-day of the reporting time zone in the period:
+For each declared container, Fleet makes one meter interval for each full
+local day of the reporting time zone in the period:
 
+- A period that starts or ends in the middle of a local day gets no interval
+  for that part of a day. Import an interval for it.
 - The day must have exactly one order whose coverage of the container is
   continuous for the full day. If not, Fleet makes no interval.
 - The energy is the first reading of the next day minus the first reading of

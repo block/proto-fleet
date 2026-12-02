@@ -14420,6 +14420,12 @@ func (q *retryingQuerier) UseHostedAccountHistoryCustomPlan(ctx context.Context)
 	})
 }
 
+func (q *retryingQuerier) WaitForContainerMeterHourCloser(ctx context.Context) error {
+	return q.retrier.RetryQuery(ctx, "WaitForContainerMeterHourCloser", func() error {
+		return q.next.WaitForContainerMeterHourCloser(ctx)
+	})
+}
+
 func (q *retryingQuerier) WithdrawContainerModuleIdentities(ctx context.Context, moduleIds []int64) error {
 	return q.retrier.RetryQuery(ctx, "WithdrawContainerModuleIdentities", func() error {
 		return q.next.WithdrawContainerModuleIdentities(ctx, moduleIds)
