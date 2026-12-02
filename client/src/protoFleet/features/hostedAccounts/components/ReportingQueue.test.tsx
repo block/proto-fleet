@@ -927,10 +927,11 @@ it("rebuilds a period seeded in an earlier reporting timezone in the current one
 });
 
 it("asks for a later evidence time when a rebuilt period ends after the seeded one", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  // The form opens after the UTC month end but before the same month's end in New York.
+  vi.setSystemTime(new Date("2026-09-01T02:00:00Z"));
   const user = userEvent.setup();
   const item = olderQueueItem();
-  // Evidence dated exactly at the UTC month end falls before the same month's end in New York.
-  item.period!.asOf = item.period!.end;
   mount(
     true,
     "draft",
@@ -961,6 +962,44 @@ it("asks for a later evidence time when a rebuilt period ends after the seeded o
         period: expect.objectContaining({
           end: expect.objectContaining({ seconds: 1788235200n }),
           asOf: expect.objectContaining({ seconds: 1788235200n }),
+        }),
+      }),
+      expect.anything(),
+    ),
+  );
+});
+
+it("dates the evidence of a queue period at the current time, not at the period end", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-09-03T12:00:00Z"));
+  const user = userEvent.setup();
+  mount(
+    true,
+    "draft",
+    {
+      input: create(HostReportingSetupSchema, {
+        input: { revision: 2n, configuration: { timezone: "UTC" } },
+      }).input,
+    },
+    [],
+    "/accounts/reports?account=client&queue=older-obligation",
+    [olderQueueItem()],
+  );
+  const prepare = vi
+    .spyOn(hostedAccountsClient, "prepareHostReport")
+    .mockResolvedValue(create(PrepareHostReportResponseSchema));
+  await user.click(await screen.findByRole("button", { name: "Create report" }));
+  const form = within(screen.getByRole("dialog", { name: "Create report" }));
+  await user.click(form.getByRole("button", { name: "Accountable reporting owner" }));
+  await user.click(await screen.findByRole("option", { name: "Casey" }));
+  await user.click(form.getByRole("button", { name: "Create draft" }));
+  // The closers capture the last hour of the period after the period end.
+  await waitFor(() =>
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({
+        period: expect.objectContaining({
+          end: expect.objectContaining({ seconds: 1788220800n }),
+          asOf: expect.objectContaining({ seconds: 1788436800n }),
         }),
       }),
       expect.anything(),

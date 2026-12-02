@@ -647,6 +647,12 @@ same container touches a day, Fleet does not make an interval for that day.
 Use an import to correct a day, or to supply a day that the hold does not
 have.
 
+A report reads the hold as of its evidence cutoff. The closer captures an hour
+after the hour ends and the grace time passes. Thus a report with an as-of time
+at the period end has no row for the last hour, and its last day is `missing`.
+The **Create report** form of the report queue sets the as-of time to the
+current time. The report queue reads the hold as of the current time.
+
 ### How hours close
 
 The job `container_meter_reporting_hour_job` runs each 15 minutes. It closes
