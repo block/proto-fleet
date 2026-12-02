@@ -8,7 +8,6 @@ import Firmware from "./Firmware";
 import {
   releaseChannelsApi as apiFor,
   closeChannelSettings,
-  deferred,
   openChannelSettings,
 } from "./ReleaseChannels/__tests__/helpers";
 import {
@@ -21,6 +20,7 @@ import {
 import { ReleaseChannelSchema } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
 import { useFleetStore } from "@/protoFleet/store";
 import { pushToast } from "@/shared/features/toaster";
+import { createDeferred } from "@/tests/deferred";
 
 const { mockUseReleaseChannels, mockListFirmwareFiles } = vi.hoisted(() => ({
   mockUseReleaseChannels: vi.fn(),
@@ -382,7 +382,7 @@ describe("update detail Manage navigation", () => {
     "waits for a settings write before $surface Manage navigation after $result",
     async ({ surface, result }) => {
       const api = navigationApi(surface === "inline" ? productionRollout : undefined);
-      const saved = deferred<undefined>();
+      const saved = createDeferred<undefined>();
       api.updateChannel.mockReturnValueOnce(saved.promise);
       render(page());
       fireEvent.click(screen.getByTestId("manage-channel-Canary"));
@@ -419,7 +419,7 @@ describe("update detail Manage navigation", () => {
 
   it.each(["inline", "banner"])("waits for firmware application before %s Manage navigation", async (surface) => {
     const api = navigationApi(surface === "inline" ? productionRollout : undefined);
-    const applied = deferred<[]>();
+    const applied = createDeferred<[]>();
     api.applyFirmware.mockReturnValueOnce(applied.promise);
     render(page());
     fireEvent.click(screen.getByTestId("manage-channel-Canary"));
@@ -466,7 +466,7 @@ describe("release-channel load errors", () => {
       expect(warningSurface.getByRole("alert")).toHaveTextContent("Showing the last loaded data");
       expect(detail.getByTestId(`${prefix}rollout-performance`)).toBeInTheDocument();
 
-      const retry = deferred();
+      const retry = createDeferred();
       api.refresh.mockReturnValueOnce(retry.promise);
       fireEvent.click(warningSurface.getByRole("button", { name: "Retry" }));
       expect(warningSurface.getByRole("alert")).toHaveAttribute("aria-busy", "true");
@@ -581,7 +581,7 @@ describe("release-channel load errors", () => {
 
   it("does not offer to resave an unchanged committed update while its refresh has failed", async () => {
     const api = { ...apiFor(), channels: [canaryChannel] };
-    const update = deferred<undefined>();
+    const update = createDeferred<undefined>();
     api.updateChannel.mockReturnValue(update.promise);
     mockUseReleaseChannels.mockReturnValue(api);
     const { rerender } = render(page());

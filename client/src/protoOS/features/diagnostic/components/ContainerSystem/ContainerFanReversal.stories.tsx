@@ -3,8 +3,8 @@ import { userEvent, within } from "storybook/test";
 import ContainerFanReversal from "./ContainerFanReversal";
 import { FAN_REVERSAL_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/fanReversalMessages";
 import type { ContainerSettings, DryCoolerFanReversalStatus, MinerAdapter } from "@/protoOS/api/adapters/types";
-import MinerHostingContext from "@/protoOS/contexts/MinerHostingContext/MinerHostingContext";
 import { resetFanReversalOutcome } from "@/protoOS/features/containerHome/hooks/useFanReversalOutcome";
+import { MinerHostingStub } from "@/protoOS/tests/MinerHostingStub";
 
 /** How the controller answers a run. `open` never answers, as during a real run. */
 type Answer = "finished" | "stopped" | "refused" | "unknown" | "open";
@@ -52,20 +52,11 @@ function Preview({ state = "stopped", answer = "finished", hosted = false }: Pre
     return resetFanReversalOutcome;
   }, [adapter]);
   return (
-    <MinerHostingContext.Provider
-      value={{
-        adapter,
-        resolution: { status: "ready", adapterId: "mdk-v2", adapter },
-        minerRoot: "",
-        closeButton: null,
-        mode: hosted ? "fleet" : "direct",
-        metadata: {},
-      }}
-    >
+    <MinerHostingStub adapter={adapter} fleetHosted={hosted}>
       <div className="max-w-xl space-y-6 bg-surface-base p-6 text-text-primary">
         <ContainerFanReversal settings={settingsFor(state)} settingsRequestedAtMs={requestedAtMs} dryCoolerAuto />
       </div>
-    </MinerHostingContext.Provider>
+    </MinerHostingStub>
   );
 }
 

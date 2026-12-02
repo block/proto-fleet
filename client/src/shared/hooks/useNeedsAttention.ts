@@ -11,6 +11,18 @@ import { useMemo } from "react";
  * @param hasFirmwareStatus - Whether the device is in UPDATING or REBOOT_REQUIRED state
  * @returns true if the miner needs attention, false otherwise
  */
+export function computeNeedsAttention(
+  needsAuthentication: boolean,
+  needsMiningPool: boolean,
+  errors: unknown[] | undefined,
+  hasDeviceError: boolean = false,
+  hasFirmwareStatus: boolean = false,
+): boolean {
+  const hasHardwareErrors = !!errors && errors.length > 0;
+  return needsAuthentication || needsMiningPool || hasHardwareErrors || hasDeviceError || hasFirmwareStatus;
+}
+
+/** Memoized `computeNeedsAttention`. */
 export function useNeedsAttention(
   needsAuthentication: boolean,
   needsMiningPool: boolean,
@@ -18,8 +30,8 @@ export function useNeedsAttention(
   hasDeviceError: boolean = false,
   hasFirmwareStatus: boolean = false,
 ): boolean {
-  return useMemo(() => {
-    const hasHardwareErrors = !!errors && errors.length > 0;
-    return needsAuthentication || needsMiningPool || hasHardwareErrors || hasDeviceError || hasFirmwareStatus;
-  }, [needsAuthentication, needsMiningPool, errors, hasDeviceError, hasFirmwareStatus]);
+  return useMemo(
+    () => computeNeedsAttention(needsAuthentication, needsMiningPool, errors, hasDeviceError, hasFirmwareStatus),
+    [needsAuthentication, needsMiningPool, errors, hasDeviceError, hasFirmwareStatus],
+  );
 }

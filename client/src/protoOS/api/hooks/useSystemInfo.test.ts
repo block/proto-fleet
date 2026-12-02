@@ -7,6 +7,7 @@ import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { useIsWebServerRunning } from "@/protoOS/store/hooks/useSystemInfo";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { usePoll } from "@/shared/hooks/usePoll";
+import { createDeferred } from "@/tests/deferred";
 
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
   useMinerHosting: vi.fn(),
@@ -15,16 +16,6 @@ vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
 vi.mock("@/shared/hooks/usePoll", () => ({
   usePoll: vi.fn(),
 }));
-
-const deferredSystemInfo = () => {
-  let resolve!: (value: ReturnType<typeof toCanonicalSystemInfo>) => void;
-  let reject!: (reason: Error) => void;
-  const promise = new Promise<ReturnType<typeof toCanonicalSystemInfo>>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-};
 
 describe("useSystemInfo", () => {
   beforeEach(() => {
@@ -46,8 +37,8 @@ describe("useSystemInfo", () => {
   });
 
   test("ignores an older request failure after a newer request succeeds", async () => {
-    const older = deferredSystemInfo();
-    const newer = deferredSystemInfo();
+    const older = createDeferred<ReturnType<typeof toCanonicalSystemInfo>>();
+    const newer = createDeferred<ReturnType<typeof toCanonicalSystemInfo>>();
     const adapter = { getSystemInfo: vi.fn().mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise) };
     (useMinerHosting as Mock).mockReturnValue({ adapter });
     const { result } = renderHook(() => ({
@@ -69,8 +60,8 @@ describe("useSystemInfo", () => {
   });
 
   test("keeps a newer failure authoritative when an older request succeeds later", async () => {
-    const older = deferredSystemInfo();
-    const newer = deferredSystemInfo();
+    const older = createDeferred<ReturnType<typeof toCanonicalSystemInfo>>();
+    const newer = createDeferred<ReturnType<typeof toCanonicalSystemInfo>>();
     const adapter = { getSystemInfo: vi.fn().mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise) };
     (useMinerHosting as Mock).mockReturnValue({ adapter });
     useMinerStore.getState().systemInfo.setSystemInfo(toCanonicalSystemInfo({}));
@@ -93,7 +84,7 @@ describe("useSystemInfo", () => {
   });
 
   test("ignores a failure from the previous device after a reset", async () => {
-    const previous = deferredSystemInfo();
+    const previous = createDeferred<ReturnType<typeof toCanonicalSystemInfo>>();
     (useMinerHosting as Mock).mockReturnValue({ adapter: { getSystemInfo: () => previous.promise } });
     const { result } = renderHook(() => ({
       request: useSystemInfo({ poll: false }),

@@ -3,19 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { usePoolsInfo } from "./usePoolsInfo";
 import { asPoolId, type PoolInfo, ROOT_MODULE_KEY } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { createDeferred } from "@/tests/deferred";
 
 const mocks = vi.hoisted(() => ({ adapter: { getPools: vi.fn() } }));
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
   useMinerHosting: () => ({ adapter: mocks.adapter, isFleetHosted: true }),
 }));
 
-const deferred = () => {
-  let resolve!: (pools: PoolInfo[]) => void;
-  const promise = new Promise<PoolInfo[]>((yes) => {
-    resolve = yes;
-  });
-  return { promise, resolve };
-};
 const pools = (name: string): PoolInfo[] => [{ id: asPoolId("pool:1"), priority: 0, name }];
 
 describe("shared pool requests", () => {
@@ -25,8 +19,8 @@ describe("shared pool requests", () => {
   });
 
   it.each([true, false])("clears each caller's loading state when older finishes first: %s", async (olderFirst) => {
-    const older = deferred(),
-      newer = deferred();
+    const older = createDeferred<PoolInfo[]>(),
+      newer = createDeferred<PoolInfo[]>();
     mocks.adapter.getPools.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
     const settings = renderHook(() => usePoolsInfo());
     const shell = renderHook(() => usePoolsInfo({ poll: true }));
@@ -48,8 +42,8 @@ describe("shared pool requests", () => {
   });
 
   it("does not clear loading while a newer request from the same caller is still pending", async () => {
-    const older = deferred(),
-      newer = deferred();
+    const older = createDeferred<PoolInfo[]>(),
+      newer = createDeferred<PoolInfo[]>();
     mocks.adapter.getPools.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
     const { result } = renderHook(() => usePoolsInfo());
     let refresh!: Promise<void> | undefined;

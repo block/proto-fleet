@@ -4,6 +4,7 @@ import { buildModuleRows } from "./moduleListModel";
 import { useModuleActions } from "./useModuleActions";
 import { tanksFixture } from "@/protoOS/features/tanks/Tanks.fixtures";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 const mocks = vi.hoisted(() => ({ command: vi.fn(), telemetry: vi.fn(), authErrors: vi.fn() }));
 const adapter = { runHashboardAction: mocks.command, getCurrentTelemetry: mocks.telemetry };
@@ -24,7 +25,7 @@ test.each(["timeout", "device change"])("%s during auth refresh prevents a late 
   const fixture = tanksFixture(1, 1);
   const state = useMinerStore.getState();
   state.resetDeviceData();
-  state.hardware.replaceHardware(fixture.hardware);
+  seedHardware(fixture.hardware);
   state.telemetry.mergeTelemetry(fixture.telemetry);
   const rows = buildModuleRows(fixture.topology, fixture.telemetry);
   const { result } = renderHook(() => useModuleActions(rows, fixture.topology));

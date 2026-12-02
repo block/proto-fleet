@@ -5,6 +5,7 @@ import type { PoolHistoryResult } from "@/protoOS/api/adapters/poolHistory";
 import { usePoolsInfo as useFetchPoolsInfo } from "@/protoOS/api/hooks/usePoolsInfo";
 import { asPoolId } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { createDeferred } from "@/tests/deferred";
 
 const mocks = vi.hoisted(() => ({
   adapter: {
@@ -20,13 +21,6 @@ const history = (accepted: number): PoolHistoryResult => ({
   byPool: { [asPoolId("pool:1")]: { accepted, rejected: 0, acceptanceRate: 1, partial: false } },
   unavailable: [],
 });
-const deferred = () => {
-  let resolve!: (value: PoolHistoryResult) => void;
-  const promise = new Promise<PoolHistoryResult>((accept) => {
-    resolve = accept;
-  });
-  return { promise, resolve };
-};
 
 describe("pool statistics lifecycle", () => {
   beforeEach(() => {
@@ -149,7 +143,7 @@ describe("pool statistics lifecycle", () => {
 
   it("waits for shared pools and updates live diagnostics without restarting history", async () => {
     useMinerStore.getState().pools.setPoolsInfo(undefined);
-    const pending = deferred();
+    const pending = createDeferred<PoolHistoryResult>();
     mocks.adapter.getPoolHistory.mockReturnValue(pending.promise);
     const { result } = renderHook(() => usePoolStatistics("1h"));
     await act(async () => {});
@@ -168,7 +162,7 @@ describe("pool statistics lifecycle", () => {
   });
 
   it("cancels old pool selections and miner snapshots", async () => {
-    const pending = deferred();
+    const pending = createDeferred<PoolHistoryResult>();
     mocks.adapter.getPoolHistory.mockReturnValue(pending.promise);
     const { result, rerender } = renderHook(() => usePoolStatistics("1h"));
     await act(async () => {});
@@ -194,8 +188,8 @@ describe("pool statistics lifecycle", () => {
   });
 
   it("aborts old ranges, ignores late responses, and stops polling on unmount", async () => {
-    const old = deferred(),
-      current = deferred();
+    const old = createDeferred<PoolHistoryResult>(),
+      current = createDeferred<PoolHistoryResult>();
     mocks.adapter.getPoolHistory.mockReturnValueOnce(old.promise).mockReturnValue(current.promise);
     const { result, rerender, unmount } = renderHook(
       ({ duration }: { duration: PoolDuration }) => usePoolStatistics(duration),
@@ -219,7 +213,7 @@ describe("pool statistics lifecycle", () => {
   });
 
   it("retains the current period with an explicit error when refreshing fails", async () => {
-    const recovery = deferred();
+    const recovery = createDeferred<PoolHistoryResult>();
     mocks.adapter.getPoolHistory
       .mockResolvedValueOnce(history(10))
       .mockRejectedValueOnce(new Error("offline"))

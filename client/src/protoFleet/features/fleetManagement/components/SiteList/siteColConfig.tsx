@@ -6,6 +6,7 @@ import type { SiteColumn, SiteListItem } from "./SiteList";
 import StatCell from "@/protoFleet/components/DeviceSetList/StatCell";
 import { HealthBar } from "@/protoFleet/components/HealthBar";
 import { type ColConfig } from "@/shared/components/List/types";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import type { TemperatureUnit } from "@/shared/features/preferences";
 import {
   formatEfficiencyOrDash,
@@ -13,8 +14,6 @@ import {
   formatPowerUsedCapacity,
   formatTempRange,
 } from "@/shared/utils/telemetryFormat";
-
-const INACTIVE_PLACEHOLDER = "—";
 
 const stopRowClick = (event: MouseEvent) => event.stopPropagation();
 

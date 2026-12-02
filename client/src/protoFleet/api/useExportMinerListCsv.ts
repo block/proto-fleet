@@ -8,6 +8,7 @@ import {
 } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import { useAuthErrors, useTemperatureUnit } from "@/protoFleet/store";
 import { pushToast, STATUSES as TOAST_STATUSES } from "@/shared/features/toaster";
+import { sleep } from "@/shared/utils/sleep";
 import { downloadBlob, getFileName } from "@/shared/utils/utility";
 
 type UseExportMinerListCsvOptions = {
@@ -16,8 +17,6 @@ type UseExportMinerListCsvOptions = {
 };
 
 const MIN_EXPORT_LOADING_MS = 400;
-
-const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
 const useExportMinerListCsv = ({ filter, enabled = true }: UseExportMinerListCsvOptions) => {
   const [isExporting, setIsExporting] = useState(false);

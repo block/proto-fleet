@@ -3,11 +3,10 @@ import { activityClient } from "@/protoFleet/api/clients";
 import type { ActivityFilter } from "@/protoFleet/api/generated/activity/v1/activity_pb";
 import { useAuthErrors } from "@/protoFleet/store";
 import { pushToast, STATUSES as TOAST_STATUSES } from "@/shared/features/toaster";
+import { sleep } from "@/shared/utils/sleep";
 import { downloadBlob, getFileName } from "@/shared/utils/utility";
 
 const MIN_EXPORT_LOADING_MS = 400;
-
-const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
 export function useExportActivity() {
   const [isExporting, setIsExporting] = useState(false);

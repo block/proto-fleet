@@ -11,6 +11,7 @@ import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
 import type { ContainerSettings } from "@/protoOS/api/adapters/types";
 import { containerRoutePrefetch, importContainerHome, singleMinerRoutePrefetch } from "@/protoOS/routePrefetch";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 const mocks = vi.hoisted(() => ({
   pushToast: vi.fn(),
@@ -116,7 +117,7 @@ describe("container Home integration", () => {
       "ct1",
       now,
     );
-    useMinerStore.getState().hardware.replaceHardware(fixture.hardware);
+    seedHardware(fixture.hardware);
     useMinerStore.getState().telemetry.mergeTelemetry(fixture.telemetry);
     mocks.adapter.getCurrentTelemetry.mockResolvedValue(fixture.telemetry);
     configureSettings({
@@ -228,7 +229,7 @@ describe("container Home integration", () => {
       },
     };
     const fixture = toCanonicalContainer(map, {}, {}, "ct1", now);
-    useMinerStore.getState().hardware.replaceHardware(fixture.hardware);
+    seedHardware(fixture.hardware);
     const client = {
       hashboardServiceGetContainerMap: vi.fn().mockResolvedValue({ data: map }),
       miningServiceGetMiningStatus: vi.fn(async () => ({
@@ -283,7 +284,7 @@ describe("container Home integration", () => {
     const fixture = moduleFixture();
     const store = useMinerStore.getState();
     store.systemInfo.setSystemInfo(toCanonicalSystemInfo({ info: { id: "ct1", product: "CT1" } }));
-    store.hardware.replaceHardware(fixture.hardware);
+    seedHardware(fixture.hardware);
     store.telemetry.mergeTelemetry(fixture.telemetry);
     mocks.adapter.getCurrentTelemetry.mockResolvedValue(fixture.telemetry);
     const router = createMemoryRouter(routes, { initialEntries: ["/miners/ct1/?keep=value"] });
@@ -338,20 +339,20 @@ describe("container Home integration", () => {
     const modules = new Map([[nextId, { ...originalModule, id: nextId }]]);
     const tanks = new Map([...topology.tanks].map(([id, tank]) => [id, { ...tank, moduleIds: [nextId] }]));
     act(() =>
-      useMinerStore.getState().hardware.replaceHardware({
+      seedHardware({
         ...hardware,
         topology: { ...topology, modules, tanks },
       }),
     );
     expect(screen.getByRole("dialog", { name: "Modules" })).toBeInTheDocument();
     act(() =>
-      useMinerStore.getState().hardware.replaceHardware({
+      seedHardware({
         ...hardware,
         topology: { ...topology, modules: new Map() },
       }),
     );
     expect(screen.queryByRole("dialog", { name: "Modules" })).not.toBeInTheDocument();
-    act(() => useMinerStore.getState().hardware.replaceHardware(hardware));
+    act(() => seedHardware(hardware));
     expect(screen.queryByRole("dialog", { name: "Modules" })).not.toBeInTheDocument();
   });
 
@@ -375,7 +376,7 @@ describe("container Home integration", () => {
       "ct1",
       NaN,
     );
-    useMinerStore.getState().hardware.replaceHardware(fixture.hardware);
+    seedHardware(fixture.hardware);
     mocks.adapter.getCurrentTelemetry.mockResolvedValue(fixture.telemetry);
     const router = createMemoryRouter(routes, { initialEntries: ["/miners/ct1/"] });
     render(<RouterProvider router={router} />);
@@ -565,7 +566,7 @@ describe("container Home integration", () => {
       NaN,
     );
     useMinerStore.getState().resetDeviceData();
-    useMinerStore.getState().hardware.replaceHardware(fixture.hardware);
+    seedHardware(fixture.hardware);
     useMinerStore.getState().telemetry.mergeTelemetry(fixture.telemetry);
     mocks.adapter.getCurrentTelemetry.mockResolvedValue(fixture.telemetry);
     mocks.adapter.getContainerHistory.mockResolvedValue({ series: {}, unavailable: ["facilityPower:"] });

@@ -7,6 +7,7 @@ import { asEntityKey, ROOT_MODULE_KEY } from "@/protoOS/store/contract";
 import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 const fixtureTime = Date.parse("2026-11-17T19:00:00Z");
 const fixtureTimestamp = new Date(fixtureTime).toISOString();
@@ -247,7 +248,7 @@ describe("module PSU telemetry", () => {
         },
       ],
     ]);
-    store.hardware.replaceHardware(initial.hardware);
+    seedHardware(initial.hardware);
     const id = [...initial.telemetry.psus.keys()][0];
     initial.telemetry.psus.get(id)!.inputPower!.timeSeries = { points: [{ timestampMs: 1, value: 5000 }], units: "W" };
     store.telemetry.mergeTelemetry(initial.telemetry, 1);
@@ -276,7 +277,7 @@ describe("module PSU telemetry", () => {
     const store = useMinerStore.getState();
     store.resetDeviceData();
     const initial = normalizeModules([[{}], [{}]]);
-    store.hardware.replaceHardware(initial.hardware);
+    seedHardware(initial.hardware);
     store.telemetry.mergeTelemetry(initial.telemetry, 1);
     const hardwareBefore = useMinerStore.getState().hardware;
     const ready = normalizeModules([
@@ -299,7 +300,7 @@ describe("module PSU telemetry", () => {
     const store = useMinerStore.getState();
     store.resetDeviceData();
     const empty = normalizeModules([[{}]]);
-    store.hardware.replaceHardware(empty.hardware);
+    seedHardware(empty.hardware);
     store.telemetry.mergeTelemetry(empty.telemetry, 2);
     const ready = normalizeModules([[{ health: { psuElectrical: { inputPower: 5000 } } }]]);
     store.telemetry.mergeTelemetry(ready.telemetry, 1);
@@ -318,7 +319,7 @@ describe("module PSU telemetry", () => {
       const store = useMinerStore.getState;
       store().resetDeviceData();
       try {
-        if (ready) store().hardware.replaceHardware(normalizeModules([[{}], [{}]]).hardware);
+        if (ready) seedHardware(normalizeModules([[{}], [{}]]).hardware);
         const acceptHardware = beginStoreWrite("hardware");
         const acceptTelemetry = beginStoreWrite("telemetry:current:hashboard,miner");
         const older = normalizeModules(

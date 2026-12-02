@@ -619,6 +619,53 @@ readings. Before you do, check for a reset:
 A reading is a number that is zero or more. The plugin drops negative and
 non-finite values before Fleet stores the sample.
 
+### Metered energy in reports
+
+Fleet uses the hold for the metered energy of a container only when the
+reporting configuration declares it. Add a source with the metric `meter` and
+the ID `fleet_facility_meter:<container device ID>`. The source reference
+must name the record that shows which physical meter the controller reads.
+
+The declaration means that the account takes all the energy of the meter.
+Declare a container only when that is true. For a container that two accounts
+share, use imported meter intervals.
+
+For each declared container, Fleet makes one meter interval for each full
+local day of the reporting time zone in the period:
+
+- A period that starts or ends in the middle of a local day gets no interval
+  for that part of a day. Import an interval for it.
+- The day must have exactly one order whose coverage of the container is
+  continuous for the full day. If not, Fleet makes no interval.
+- The energy is the first reading of the next day minus the first reading of
+  the day. If the next hour is not in the hold, Fleet uses the last reading of
+  the day.
+- If an hour of the day has no row or no reading, the quality is `missing`.
+- The hold keeps whole UTC hours. In a time zone where local midnight is not
+  on a UTC hour, for example Asia/Kolkata, the quality of each day is
+  `missing`. Import the intervals for such an account.
+- If a reading decreases in the day, the quality is `reset`.
+- If the first reading of the next day is lower than the last reading of the
+  day, the quality of the day is `reset`.
+- A day with no rows in the hold gets no interval.
+
+An imported meter interval has precedence. If an imported interval for the
+same container touches a day, Fleet does not make an interval for that day.
+Use an import to correct a day, or to supply a day that the hold does not
+have.
+
+A report reads the hold as of its evidence cutoff. The closer captures an hour
+after the hour ends and the grace time passes. Thus a report with an as-of time
+at the period end has no row for the last hour, and its last day is `missing`.
+The **Create report** form of the report queue sets the as-of time to the
+current time. The report queue reads the hold as of the current time. It
+calculates an incomplete period again on each run until the closer has closed
+the hour after the period end. After that, the hold cannot change the period.
+
+Preparation waits for a closer run that is in progress, so the report and its
+publication read the same rows. Only a report whose inputs declare a meter
+waits.
+
 ### How hours close
 
 The job `container_meter_reporting_hour_job` runs each 15 minutes. It closes

@@ -22,6 +22,7 @@ import { downloadLogs } from "@/shared/components/Logs/utility";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import Select from "@/shared/components/Select";
 import { StatusLabel } from "@/shared/components/StatusCircle";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { getFileName } from "@/shared/utils/utility";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -48,13 +49,13 @@ const colTitles: ColTitles<AuditColumn> = {
 
 // Source, controller, error and details are in the row's detail modal.
 const colConfig: ColConfig<AuditEvent, string, AuditColumn> = {
-  time: { width: "w-[190px]", component: (event) => formatControllerTime(event.time) || "—" },
-  actor: { width: "w-[160px]", component: (event) => event.actor || "—" },
+  time: { width: "w-[190px]", component: (event) => formatControllerTime(event.time) || INACTIVE_PLACEHOLDER },
+  actor: { width: "w-[160px]", component: (event) => event.actor || INACTIVE_PLACEHOLDER },
   action: {
     width: "w-[220px]",
-    component: (event) => <span className="font-mono text-mono-text-50">{event.action || "—"}</span>,
+    component: (event) => <span className="font-mono text-mono-text-50">{event.action || INACTIVE_PLACEHOLDER}</span>,
   },
-  target: { width: "w-[160px]", component: (event) => event.target || "—" },
+  target: { width: "w-[160px]", component: (event) => event.target || INACTIVE_PLACEHOLDER },
   result: {
     width: "w-[140px]",
     component: (event) => (

@@ -10,8 +10,8 @@ import {
   type InventoryPart,
 } from "@/protoFleet/api/generated/inventory/v1/inventory_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { isAbortError } from "@/protoFleet/api/requestErrors";
 import { useAuthErrors } from "@/protoFleet/store";
+import { isAbortError } from "@/shared/utils/abort";
 
 type Callbacks<T> = {
   signal?: AbortSignal;

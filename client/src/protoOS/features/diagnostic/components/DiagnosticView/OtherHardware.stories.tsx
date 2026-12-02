@@ -6,6 +6,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { OtherHardwareSection } from "./DiagnosticView";
 import { asDeviceId } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedPsu, seedPsuTelemetry } from "@/protoOS/tests/seedMinerStore";
 
 // One PSU per container module (design shows a single "Other hardware" PSU).
 const PSU_SLOT = 1;
@@ -30,7 +31,7 @@ const SeedStore = ({ children }: { children: ReactNode }) => {
     });
 
     // PSU hardware + telemetry (mirrors PsuStatusCard.stories seeding).
-    store.hardware.addPsu({
+    seedPsu({
       id: PSU_SLOT,
       slot: PSU_SLOT,
       serial: "PSU-000001",
@@ -44,7 +45,7 @@ const SeedStore = ({ children }: { children: ReactNode }) => {
       units,
       points: [],
     });
-    store.telemetry.updatePsuTelemetry(PSU_SLOT, {
+    seedPsuTelemetry(PSU_SLOT, {
       inputVoltage: { latest: { value: 220.0, units: "V" }, timeSeries: series("V") },
       outputVoltage: { latest: { value: 12.5, units: "V" }, timeSeries: series("V") },
       inputPower: { latest: { value: 3200, units: "W" }, timeSeries: series("W") },

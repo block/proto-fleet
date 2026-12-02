@@ -6,6 +6,7 @@ import List from "@/shared/components/List";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import Radio from "@/shared/components/Radio";
 import { InfoTooltip } from "@/shared/components/Tooltip/InfoTooltip";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 interface PoolConfigurationOption {
   configurationId: string;
@@ -15,7 +16,7 @@ interface PoolConfigurationOption {
 
 const BackupPools = ({ configuration }: { configuration: PoolConfigurationOption }) => {
   const backups = configuration.pools.slice(1);
-  if (!backups.length) return <span>—</span>;
+  if (!backups.length) return <span>{INACTIVE_PLACEHOLDER}</span>;
   if (backups.length === 1) return <span className="break-all">{backups[0].url}</span>;
   return (
     <div className="flex items-center gap-1.5">
@@ -74,7 +75,9 @@ const ConfigurationOptions = <T extends PoolConfigurationOption>({
       primary: {
         width: "w-1/3 min-w-40 phone:min-w-24",
         allowWrap: true,
-        component: (configuration) => <span className="break-all">{configuration.pools[0]?.url || "—"}</span>,
+        component: (configuration) => (
+          <span className="break-all">{configuration.pools[0]?.url || INACTIVE_PLACEHOLDER}</span>
+        ),
       },
       backups: {
         width: "w-1/3 min-w-40 phone:min-w-24",

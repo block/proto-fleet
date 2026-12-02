@@ -2,18 +2,12 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { useAccountQuery } from "./useAccountQuery";
+import { createDeferred } from "@/tests/deferred";
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((r) => {
-    resolve = r;
-  });
-  return { promise, resolve };
-}
 describe("account query isolation", () => {
   it("clears old data immediately and ignores a late response from the old account", async () => {
-    const old = deferred<string>(),
-      fresh = deferred<string>();
+    const old = createDeferred<string>(),
+      fresh = createDeferred<string>();
     let oldSignal!: AbortSignal;
     const loadA = vi.fn((signal: AbortSignal) => {
       oldSignal = signal;
@@ -34,7 +28,7 @@ describe("account query isolation", () => {
     expect(result.current.data).toBe("private account B");
   });
   it("does not let a background poll abort a load that is still running", async () => {
-    const slow = deferred<string>();
+    const slow = createDeferred<string>();
     const signals: AbortSignal[] = [];
     const load = vi.fn((signal: AbortSignal) => {
       signals.push(signal);
@@ -52,7 +46,7 @@ describe("account query isolation", () => {
     await waitFor(() => expect(result.current.data).toBe("next poll"));
   });
   it("retains same-account forms during background refresh but invalidation clears them", async () => {
-    const next = deferred<string>();
+    const next = createDeferred<string>();
     const load = vi.fn().mockResolvedValueOnce("account data").mockReturnValue(next.promise);
     const { result } = renderHook(() => useAccountQuery<string>(load, true, true));
     await waitFor(() => expect(result.current.data).toBe("account data"));

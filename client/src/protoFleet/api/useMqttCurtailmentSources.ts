@@ -22,8 +22,9 @@ import {
   type UpdateMqttCurtailmentSourceRequest,
   UpdateMqttCurtailmentSourceRequestSchema,
 } from "@/protoFleet/api/generated/curtailment/v1/curtailment_pb";
-import { assertNotAborted, isAbortError, toError } from "@/protoFleet/api/requestErrors";
+import { assertNotAborted, toError } from "@/protoFleet/api/requestErrors";
 import { useAuthErrors } from "@/protoFleet/store";
+import { isAbortError } from "@/shared/utils/abort";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 
 const DEFAULT_BROKER_TRANSPORT = "tcp";

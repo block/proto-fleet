@@ -4,7 +4,7 @@
  */
 
 import { TELEMETRY_FILTER_BOUNDS } from "@/protoFleet/features/fleetManagement/utils/telemetryFilterBounds";
-import { createOperationID } from "@/protoFleet/utils/crypto";
+import { newUUID } from "@/shared/utils/uuid";
 
 const STORAGE_KEY_PREFIX = "proto-fleet-miner-views";
 
@@ -222,7 +222,7 @@ export const findActiveView = (
 };
 
 export const createUserView = (input: { name: string; tab: FleetTabId; searchParams: string }): SavedView => ({
-  id: createOperationID(),
+  id: newUUID(),
   name: input.name,
   tab: input.tab,
   searchParams: canonicalizeSearchParams(input.searchParams, input.tab),

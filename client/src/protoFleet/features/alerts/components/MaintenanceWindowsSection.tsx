@@ -4,7 +4,7 @@ import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { useAlertsContext } from "@/protoFleet/features/alerts/api/AlertsContext";
 import { isMaintenanceWindowActive } from "@/protoFleet/features/alerts/api/useAlerts";
 import { countLabel } from "@/protoFleet/features/alerts/lib/alertCountLabels";
-import { useNow } from "@/protoFleet/features/alerts/lib/useNow";
+import { MAINTENANCE_WINDOW_CLOCK_INTERVAL_MS } from "@/protoFleet/features/alerts/lib/maintenanceWindowOptions";
 import type { MaintenanceWindowWithActive } from "@/protoFleet/features/alerts/types";
 import { useHasPermission } from "@/protoFleet/store";
 import { Edit, Stop } from "@/shared/assets/icons";
@@ -13,6 +13,7 @@ import Header from "@/shared/components/Header";
 import List from "@/shared/components/List";
 import type { ColConfig, ColTitles, ListAction } from "@/shared/components/List/types";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { useNow } from "@/shared/hooks/useNow";
 
 type MaintenanceWindowColumns = "alerts" | "channels" | "window" | "reason";
 
@@ -56,7 +57,7 @@ const MaintenanceWindowsSection = () => {
 
   // Recompute active against a ticking clock so the badge/sort flip at the window's
   // start/end boundary instead of freezing at the value computed when it was loaded.
-  const now = useNow();
+  const now = useNow(MAINTENANCE_WINDOW_CLOCK_INTERVAL_MS);
   const sortedMaintenanceWindows = useMemo<MaintenanceWindowWithActive[]>(() => {
     // Order active first, then upcoming/scheduled, then expired, so a future window
     // isn't buried among old history and mistaken for one that was never created.

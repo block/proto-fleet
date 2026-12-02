@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import ContainerHealthModal from "./ContainerHealthModal";
 import { useComponentHardware, useComponentTelemetry } from "./hooks";
 import type { ComponentAddress, ProtoOSStatusModalProps } from "./types";
-import { buildComponentStatusProps, getComponentTitle, transformErrorsForModal } from "./utils";
+import { buildComponentStatusProps, transformErrorsForModal } from "./utils";
 import { useCoolingStatus } from "@/protoOS/api/hooks/useCoolingStatus";
 import { useErrors as useRefreshErrors } from "@/protoOS/api/hooks/useErrors";
 import { useTelemetry } from "@/protoOS/api/hooks/useTelemetry";
@@ -16,6 +16,7 @@ import { componentName, resolveComponentAddress } from "@/protoOS/store/utils/co
 import { variants } from "@/shared/components/Button";
 import { StatusModal as SharedStatusModal } from "@/shared/components/StatusModal";
 import type { ComponentStatusData, MinerStatusData } from "@/shared/components/StatusModal/types";
+import { getComponentTitle } from "@/shared/constants/componentVocabulary";
 
 /**
  * Status modal for a rig. It connects the ProtoOS store to the shared

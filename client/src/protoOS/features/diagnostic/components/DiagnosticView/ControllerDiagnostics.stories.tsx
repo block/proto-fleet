@@ -2,7 +2,7 @@ import { useMemo } from "react";
 
 import ControllerDiagnostics from "./ControllerDiagnostics";
 import { MdkV2Adapter, type MdkV2Client } from "@/protoOS/api/adapters/mdkV2";
-import MinerHostingContext from "@/protoOS/contexts/MinerHostingContext/MinerHostingContext";
+import { MinerHostingStub } from "@/protoOS/tests/MinerHostingStub";
 
 type Scenario = "healthy" | "peerUnreachable" | "haUnsupported" | "refreshFails";
 
@@ -109,22 +109,13 @@ const ControllersPreview = ({ scenario }: { scenario: Scenario }) => {
   }, [scenario]);
 
   return (
-    <MinerHostingContext.Provider
-      value={{
-        adapter,
-        resolution: { status: "ready", adapterId: "mdk-v2", adapter },
-        minerRoot: "",
-        closeButton: null,
-        mode: "direct",
-        metadata: {},
-      }}
-    >
+    <MinerHostingStub adapter={adapter}>
       <div className="min-h-screen bg-surface-base p-6 text-text-primary laptop:p-10">
         <div className="mx-auto max-w-[1100px]">
           <ControllerDiagnostics />
         </div>
       </div>
-    </MinerHostingContext.Provider>
+    </MinerHostingStub>
   );
 };
 

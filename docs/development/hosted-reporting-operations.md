@@ -41,7 +41,8 @@ The client report library also contains **Generate report** analyses for miner
 performance, energy usage and issues/repairs. These immutable account-shared
 snapshots have CSV exports and do not enter the official report publication or cadence
 workflow. Performance uses historical allocation-authorized readings; energy
-uses saved whole meter intervals; repair activity uses client-visible tickets
+uses saved whole meter intervals and, for a declared container, the Fleet
+facility meter hold; repair activity uses client-visible tickets
 and labels status as current at generation. Performance calls positive-hash
 sample percentage **Observed hashing availability**, not contractual uptime;
 intentional curtailment can lower it. Existing saved snapshots and CSVs retain

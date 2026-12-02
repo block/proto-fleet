@@ -2,7 +2,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 
-import { deferred } from "./__tests__/helpers";
 import {
   activeRigRollout,
   completedRigRollout,
@@ -21,6 +20,7 @@ import {
   RolloutStatus,
 } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
 import { useFleetStore } from "@/protoFleet/store";
+import { createDeferred } from "@/tests/deferred";
 
 const initialAuth = useFleetStore.getState().auth;
 beforeEach(() =>
@@ -51,7 +51,7 @@ describe.each(["success", "failure"] as const)("overflow actions during lifecycl
     { action: "pause", callback: "onPause", rollout: activeRigRollout },
     { action: "resume", callback: "onResume", rollout: pausedRigRollout },
   ] as const)("blocks cancel and rollback until $action settles", async ({ action, callback, rollout }) => {
-    const pending = deferred();
+    const pending = createDeferred();
     const reportedError = vi.fn();
     const props = { ...propsFor(rollout), currentGeneration: rollout.assignmentGeneration };
     // ActiveUpdatesMonitor reports mutation failures and settles the callback.

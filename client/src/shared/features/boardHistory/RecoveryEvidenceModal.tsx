@@ -17,6 +17,7 @@ import Modal from "@/shared/components/Modal";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import { StatusLabel } from "@/shared/components/StatusCircle";
 import SummaryRow from "@/shared/components/SummaryRow";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { formatControllerTime } from "@/shared/features/controllerLogs/coverage";
 import ReadNotices from "@/shared/features/controllerLogs/ReadNotices";
 import { usePolledRead } from "@/shared/features/controllerLogs/usePolledRead";
@@ -31,10 +32,13 @@ const colTitles: ColTitles<EvidenceColumn> = {
   complete: "Contents",
 };
 
-const causesText = (causes: string[]) => (causes.length ? causes.map(causeLabel).join(", ") : "—");
+const causesText = (causes: string[]) => (causes.length ? causes.map(causeLabel).join(", ") : INACTIVE_PLACEHOLDER);
 
 const colConfig: ColConfig<RecoveryEvidenceSummary, string, EvidenceColumn> = {
-  capturedAt: { width: "w-[190px]", component: (summary) => formatControllerTime(summary.capturedAt) || "—" },
+  capturedAt: {
+    width: "w-[190px]",
+    component: (summary) => formatControllerTime(summary.capturedAt) || INACTIVE_PLACEHOLDER,
+  },
   trigger: { width: "w-[200px]", component: (summary) => triggerLabel(summary.trigger) },
   causes: { width: "w-[220px]", component: (summary) => causesText(summary.causes) },
   complete: {
@@ -59,16 +63,16 @@ const EvidenceDetail = ({ record }: { record: RecoveryEvidenceRecord }) => {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col">
-        <SummaryRow label="Captured">{formatControllerTime(summary.capturedAt) || "—"}</SummaryRow>
+        <SummaryRow label="Captured">{formatControllerTime(summary.capturedAt) || INACTIVE_PLACEHOLDER}</SummaryRow>
         <SummaryRow label="Trigger">{triggerLabel(summary.trigger)}</SummaryRow>
         <SummaryRow label="Causes" className="break-words">
           {causesText(summary.causes)}
         </SummaryRow>
         <SummaryRow label="Captured by" className="font-mono break-all">
-          {summary.capturedBy || "—"}
+          {summary.capturedBy || INACTIVE_PLACEHOLDER}
         </SummaryRow>
         <SummaryRow label="Episode" className="font-mono break-all">
-          {summary.episodeId || "—"}
+          {summary.episodeId || INACTIVE_PLACEHOLDER}
         </SummaryRow>
         <SummaryRow label="Evidence ID" className="font-mono break-all" divider={false}>
           {summary.id}

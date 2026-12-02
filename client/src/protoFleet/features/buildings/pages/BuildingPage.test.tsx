@@ -1,4 +1,4 @@
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
@@ -15,6 +15,7 @@ import { SiteSchema, type SiteWithCounts, SiteWithCountsSchema } from "@/protoFl
 import { MeasurementType } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import { DEFAULT_ACTIVE_SITE } from "@/protoFleet/store/types/activeSite";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
+import { LocationProbe } from "@/tests/LocationProbe";
 
 const getBuildingMock = vi.hoisted(() => vi.fn());
 const listAllBuildingsMock = vi.hoisted(() => vi.fn());
@@ -141,11 +142,6 @@ vi.mock("@/shared/hooks/useStickyState", () => ({
     },
   }),
 }));
-
-const LocationProbe = () => {
-  const location = useLocation();
-  return <div data-testid="location-probe">{`${location.pathname}${location.search}`}</div>;
-};
 
 const installLocalStorageMock = () => {
   const storage = new Map<string, string>();

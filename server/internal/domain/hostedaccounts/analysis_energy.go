@@ -75,5 +75,6 @@ func loadAnalysisEnergyContext(ctx context.Context, q sqlc.Querier, org int64, e
 		}
 		return out, err
 	}
-	return out, nil
+	out.Meters, err = withFleetMeterIntervals(ctx, q, org, out, p.Start, p.End, p.AsOf)
+	return out, err
 }

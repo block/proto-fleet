@@ -2,11 +2,12 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 
-import { closeChannelSettings, deferred, manageViewProps, openChannelSettings } from "./__tests__/helpers";
+import { closeChannelSettings, manageViewProps, openChannelSettings } from "./__tests__/helpers";
 import ReleaseChannelManageView from "./ReleaseChannelManageView";
 import { canaryChannel, firmwareFiles } from "./ReleaseChannels.fixtures";
 import { type ReleaseChannelScope, ReleaseChannelScopeSchema } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
 import { pushToast } from "@/shared/features/toaster";
+import { createDeferred } from "@/tests/deferred";
 
 vi.mock("./ScopeEditor", () => ({
   default: ({ scope, onChange }: { scope: ReleaseChannelScope; onChange: (scope: ReleaseChannelScope) => void }) => (
@@ -110,8 +111,8 @@ describe("safe combined channel changes", () => {
 
   it("keeps the reviewed settings and firmware visible while the second write is pending", async () => {
     const props = { ...manageViewProps(), channel, firmwareFiles };
-    const save = deferred<void>();
-    const apply = deferred<void>();
+    const save = createDeferred<void>();
+    const apply = createDeferred<void>();
     props.onSave.mockReturnValueOnce(save.promise);
     props.onApply.mockReturnValueOnce(apply.promise);
     render(<ReleaseChannelManageView {...props} />);
@@ -140,7 +141,7 @@ describe("safe combined channel changes", () => {
       firmwareFiles,
       minerNames: { old: "Original rig", new: "Target rig" },
     };
-    const apply = deferred<void>();
+    const apply = createDeferred<void>();
     props.onApply.mockReturnValueOnce(apply.promise);
     const { rerender } = render(<ReleaseChannelManageView {...props} />);
     chooseFirmware();
@@ -207,7 +208,7 @@ describe("safe combined channel changes", () => {
 
   it("reports the partial result when the editor closes between the two writes", async () => {
     const props = { ...manageViewProps(), channel, firmwareFiles };
-    const save = deferred<void>();
+    const save = createDeferred<void>();
     props.onSave.mockReturnValueOnce(save.promise);
     const { unmount } = render(<ReleaseChannelManageView {...props} />);
     chooseFirmware();

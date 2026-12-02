@@ -146,15 +146,26 @@ func (s *Service) PrepareReport(ctx context.Context, actorID, orgID int64, accou
 	// Admit the actor before taking the cutoff, so a caller without reporting
 	// authority never share-locks the control row that every account's evidence
 	// writers use. Preparation admits again under its own locks.
-	if _, err := db.WithTransactionTimeout(ctx, s.conn, miningTransactionTimeout, func(q sqlc.Querier) (reportingAccess, error) {
-		return reportingHostReadAdmission(ctx, q, actorID, orgID, accountID, "prepare")
-	}); err != nil {
+	meterDeclared, err := db.WithTransactionTimeout(ctx, s.conn, miningTransactionTimeout, func(q sqlc.Querier) (bool, error) {
+		a, err := reportingHostReadAdmission(ctx, q, actorID, orgID, accountID, "prepare")
+		if err != nil {
+			return false, err
+		}
+		return fleetMeterDeclared(ctx, q, a, opts.InputRevision)
+	})
+	if err != nil {
 		return zero, reportExecutionError(ctx, err)
 	}
 	// Freeze monitoring evidence by time, in a transaction of its own: the cutoff
 	// briefly share-locks the evidence writers' control row, and the preparation
 	// below must not hold that lock. A regenerated draft takes a new cutoff.
 	cutoff, err := db.WithTransactionTimeout(ctx, s.conn, reportEvidenceCutoffTimeout, func(q sqlc.Querier) (time.Time, error) {
+		// Only a report that reads the meter hold waits for its closer.
+		if meterDeclared {
+			if err := q.WaitForContainerMeterHourCloser(ctx); err != nil {
+				return time.Time{}, err
+			}
+		}
 		return q.SelectHostedReportEvidenceCutoff(ctx, opts.Period.AsOf)
 	})
 	if err != nil {
@@ -322,7 +333,7 @@ func (s *Service) PrepareReport(ctx context.Context, actorID, orgID int64, accou
 				return zero, err
 			}
 		}
-		input, err := latestReportInput(ctx, q, a, inputRevision, opts.Period)
+		input, err := latestReportInput(ctx, q, a, inputRevision, opts.Period, cutoff)
 		if err != nil {
 			return zero, err
 		}

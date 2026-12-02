@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { Meta, StoryObj } from "@storybook/react";
 import FanStatusCard from "./FanStatusCard";
-import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedFan, seedFanTelemetry } from "@/protoOS/tests/seedMinerStore";
 
 // Configuration for different stories
 const storyConfigs: Record<number, { slot: number; rpm: number; pwm: number }> = {
@@ -16,8 +16,6 @@ const StoreDecorator = (Story: any, context: any) => {
   const slot = context.args.slot;
 
   useEffect(() => {
-    const store = useMinerStore.getState();
-
     // Get config for this slot
     const config = storyConfigs[slot] || {
       slot: 1,
@@ -26,13 +24,13 @@ const StoreDecorator = (Story: any, context: any) => {
     };
 
     // Mock fan hardware data
-    store.hardware.addFan({
+    seedFan({
       slot: slot,
       name: `Fan ${config.slot}`,
     });
 
     // Mock fan telemetry data
-    store.telemetry.updateFanTelemetry(slot, {
+    seedFanTelemetry(slot, {
       rpm: {
         latest: { value: config.rpm, units: "RPM" },
         timeSeries: {

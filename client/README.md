@@ -549,6 +549,13 @@ npx vitest watch <test-file-name>
 npx vitest run src/protoOS/features/kpis
 ```
 
+Use the shared test helpers. Do not write a local copy:
+
+- `src/tests/deferred.ts` has `createDeferred`. It makes a promise that the test settles by hand.
+- `src/tests/LocationProbe.tsx` shows the router location, so that a test can examine a navigation.
+- `src/protoOS/tests/MinerHostingStub.tsx` supplies the miner hosting context to a ProtoOS story or test.
+- `src/protoOS/tests/seedMinerStore.ts` puts device data in the ProtoOS store. Refer to `src/protoOS/store/README.md`.
+
 ## Code Quality
 
 ```bash
@@ -571,7 +578,7 @@ npm run storybook
 
 **ProtoOS** uses Zustand with a slice-based architecture (`useMinerStore`):
 
-- Hardware, Telemetry, UI, Auth, Miner Status, Mining Target, Network Info, System Info slices
+- Hardware, Telemetry, UI, Miner Status, Pools, System Info, Network Info, Auth, Mining Target slices
 - Key data types: `Measurement`, `MetricTelemetry`, `MetricTimeSeries`
 - See `src/protoOS/store/README.md` for comprehensive documentation
 

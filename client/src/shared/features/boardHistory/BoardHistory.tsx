@@ -8,6 +8,7 @@ import List from "@/shared/components/List";
 import type { ColConfig, ColTitles } from "@/shared/components/List/types";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import Select from "@/shared/components/Select";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { formatControllerTime } from "@/shared/features/controllerLogs/coverage";
 import { RefreshControl } from "@/shared/features/controllerLogs/ReadControls";
 import ReadNotices from "@/shared/features/controllerLogs/ReadNotices";
@@ -29,10 +30,10 @@ const colTitles: ColTitles<EventColumn> = {
 };
 
 const colConfig: ColConfig<BoardEvent, string, EventColumn> = {
-  time: { width: "w-[190px]", component: (event) => formatControllerTime(event.time) || "—" },
+  time: { width: "w-[190px]", component: (event) => formatControllerTime(event.time) || INACTIVE_PLACEHOLDER },
   event: { width: "w-[320px]", component: eventLabel },
-  lastSeen: { width: "w-[190px]", component: (event) => formatControllerTime(event.lastSeen) || "—" },
-  samples: { width: "w-[100px]", component: (event) => event.samples ?? "—" },
+  lastSeen: { width: "w-[190px]", component: (event) => formatControllerTime(event.lastSeen) || INACTIVE_PLACEHOLDER },
+  samples: { width: "w-[100px]", component: (event) => event.samples ?? INACTIVE_PLACEHOLDER },
 };
 const activeCols = Object.keys(colTitles) as EventColumn[];
 const listPadding = { phone: "0px", tablet: "0px", laptop: "0px", desktop: "0px" };

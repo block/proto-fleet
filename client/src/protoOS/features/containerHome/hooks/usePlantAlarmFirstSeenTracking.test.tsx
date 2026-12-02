@@ -5,6 +5,7 @@ import { toCanonicalContainer, toCanonicalSystemInfo } from "@/protoOS/api/adapt
 import { resetAlarmFirstSeenForTests } from "@/protoOS/features/containerHome/utils/alarmFirstSeen";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 const map = { containerMap: { tanks: [{ id: 1 }] } };
 const alarm = { id: "coolant-low-pressure", name: "Coolant low pressure", severity: "SEVERITY_WARNING" };
@@ -21,7 +22,7 @@ const observe = (alarms?: object[]) =>
       NaN,
     );
     const store = useMinerStore.getState();
-    store.hardware.replaceHardware(fixture.hardware);
+    seedHardware(fixture.hardware);
     store.telemetry.mergeTelemetry(fixture.telemetry);
   });
 

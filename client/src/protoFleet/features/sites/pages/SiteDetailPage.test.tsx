@@ -1,4 +1,4 @@
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
@@ -15,6 +15,7 @@ import { ListContainersResponseSchema } from "@/protoFleet/api/generated/contain
 import { SiteSchema, type SiteWithCounts, SiteWithCountsSchema } from "@/protoFleet/api/generated/sites/v1/sites_pb";
 import { DEFAULT_ACTIVE_SITE } from "@/protoFleet/store/types/activeSite";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
+import { LocationProbe } from "@/tests/LocationProbe";
 
 const listBuildingsBySiteMock = vi.hoisted(() => vi.fn());
 const listSitesMock = vi.hoisted(() => vi.fn());
@@ -98,11 +99,6 @@ vi.mock("@/protoFleet/features/buildings/hooks/useBuildingModals", () => ({
     openDetailsEdit: vi.fn(),
   }),
 }));
-
-const LocationProbe = () => {
-  const location = useLocation();
-  return <div data-testid="location-probe">{`${location.pathname}${location.search}`}</div>;
-};
 
 const installLocalStorageMock = () => {
   const storage = new Map<string, string>();

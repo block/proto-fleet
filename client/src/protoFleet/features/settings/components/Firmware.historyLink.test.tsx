@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import Firmware from "./Firmware";
-import { deferred, releaseChannelsApi } from "./ReleaseChannels/__tests__/helpers";
+import { releaseChannelsApi } from "./ReleaseChannels/__tests__/helpers";
 import { apiWithBanners } from "./ReleaseChannels/__tests__/monitorHelpers";
 import {
   activeRigRollout,
@@ -15,6 +15,7 @@ import { LINKED_ROLLOUT_PARAM, linkedRolloutPath } from "./ReleaseChannels/useLi
 import type { Rollout } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
 import { RELEASE_CHANNELS_PATH } from "@/protoFleet/components/PageHeader/RolloutPill";
 import { useFleetStore } from "@/protoFleet/store";
+import { createDeferred } from "@/tests/deferred";
 
 const { getRollout, useChannels, listFirmwareFiles } = vi.hoisted(() => ({
   getRollout: vi.fn(),
@@ -118,7 +119,7 @@ describe("firmware history links", () => {
   it("opens a retry successor even when channel polling rerenders the history link", async () => {
     const observed = completedWithFailuresRigRollout;
     const successor = { ...activeRigRollout, id: 200n, assignmentGeneration: observed.assignmentGeneration };
-    const pending = deferred<typeof successor>();
+    const pending = createDeferred<typeof successor>();
     const api = releaseChannelsApi();
     api.channels = [
       {
@@ -163,7 +164,7 @@ describe("firmware history links", () => {
   });
 
   it("does not open a deleted channel's update and retries the channel scan once at a time", async () => {
-    const scan = deferred();
+    const scan = createDeferred();
     const api = { ...releaseChannelsApi(), channels: [], rollouts: [] };
     api.refresh.mockReturnValue(scan.promise);
     useChannels.mockReturnValue(api);
@@ -184,7 +185,7 @@ describe("firmware history links", () => {
     ["View channel update", true],
     ["Roll back channel update", false],
   ])("lets %s from the channels tab replace a pending link", async (action, opensDetail) => {
-    const pending = deferred<{ rollout: typeof historical }>();
+    const pending = createDeferred<{ rollout: typeof historical }>();
     getRollout.mockReturnValueOnce(pending.promise);
     render(page());
     await waitFor(() => expect(getRollout).toHaveBeenCalledOnce());
@@ -196,7 +197,7 @@ describe("firmware history links", () => {
   });
 
   it("keeps an update opened from a banner when a pending link resolves later", async () => {
-    const pending = deferred<{ rollout: typeof historical }>();
+    const pending = createDeferred<{ rollout: typeof historical }>();
     getRollout.mockReturnValueOnce(pending.promise);
     useChannels.mockReturnValue(apiWithBanners(activeRigRollout));
     render(page());
@@ -213,7 +214,7 @@ describe("firmware history links", () => {
   });
 
   it("ignores late responses when navigation selects a different update", async () => {
-    const old = deferred<{ rollout: typeof historical }>();
+    const old = createDeferred<{ rollout: typeof historical }>();
     getRollout.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ rollout: { ...historical, id: 123n } });
     render(page());
     fireEvent.click(screen.getByRole("button", { name: "Another update" }));

@@ -8,6 +8,7 @@ import { CONTAINER_MODULE_LAYOUT } from "@/protoOS/features/diagnostic/hashboard
 import { tanksFixture } from "@/protoOS/features/tanks/Tanks.fixtures";
 import { asEntityKey } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 const mocks = vi.hoisted(() => ({
   minerRoot: "",
@@ -77,7 +78,7 @@ beforeEach(() => {
   fixture = tanksFixture(2, 12);
   const store = useMinerStore.getState();
   store.resetDeviceData();
-  store.hardware.replaceHardware(fixture.hardware);
+  seedHardware(fixture.hardware);
   store.telemetry.mergeTelemetry(fixture.telemetry);
 });
 

@@ -7,6 +7,7 @@ import type { AdapterRequestOptions, HashboardStatus } from "@/protoOS/api/adapt
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { useHashboardSerialsByBay } from "@/protoOS/store/hooks/useHardware";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHashboard } from "@/protoOS/tests/seedMinerStore";
 
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({ useMinerHosting: vi.fn() }));
 vi.mock("@/protoOS/store/hooks/useAuth", () => ({
@@ -55,7 +56,7 @@ describe("useHashboardStatus request lifecycle", () => {
       isFleetHosted: true,
     } as unknown as ReturnType<typeof useMinerHosting>);
     useMinerStore.getState().resetDeviceData();
-    useMinerStore.getState().hardware.addHashboard({ serial: "HB-1", bay: 1, slot: 1 });
+    seedHashboard({ serial: "HB-1", bay: 1, slot: 1 });
   });
 
   afterEach(() => {
@@ -71,7 +72,7 @@ describe("useHashboardStatus request lifecycle", () => {
     expect(useMinerStore.getState().hardware.getHashboard("HB-1")?.asicIds).toHaveLength(1);
     expect(getHashboardStatus).toHaveBeenCalledTimes(1);
 
-    act(() => useMinerStore.getState().hardware.addHashboard({ serial: "HB-1", bay: 1, slot: 1 }));
+    act(() => seedHashboard({ serial: "HB-1", bay: 1, slot: 1 }));
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(getHashboardStatus).toHaveBeenCalledTimes(1);
   });

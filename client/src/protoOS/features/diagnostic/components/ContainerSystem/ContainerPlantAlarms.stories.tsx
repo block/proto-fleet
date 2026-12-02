@@ -3,8 +3,9 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import ContainerPlantAlarms from "./ContainerPlantAlarms";
 import { MdkV2Adapter, type MdkV2Client } from "@/protoOS/api/adapters/mdkV2";
 import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
-import MinerHostingContext from "@/protoOS/contexts/MinerHostingContext/MinerHostingContext";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { MinerHostingStub } from "@/protoOS/tests/MinerHostingStub";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 type Outcome = "accepted" | "unknown" | "refused";
 
@@ -79,25 +80,16 @@ function Preview({ resetSupported = false, hosted = false, quiet = false, outcom
     const fixture = toCanonicalContainer(map, {}, preview.health() as never, "ct1-story", NaN);
     const store = useMinerStore.getState();
     store.resetDeviceData();
-    store.hardware.replaceHardware(fixture.hardware);
+    seedHardware(fixture.hardware);
     store.telemetry.mergeTelemetry(fixture.telemetry);
     return () => useMinerStore.getState().resetDeviceData();
   }, [preview]);
   return (
-    <MinerHostingContext.Provider
-      value={{
-        adapter: preview.adapter,
-        resolution: { status: "ready", adapterId: "mdk-v2", adapter: preview.adapter },
-        minerRoot: "",
-        closeButton: null,
-        mode: hosted ? "fleet" : "direct",
-        metadata: {},
-      }}
-    >
+    <MinerHostingStub adapter={preview.adapter} fleetHosted={hosted}>
       <div className="max-w-xl bg-surface-base p-6 text-text-primary">
         <ContainerPlantAlarms settings={{ alarmMute: true, alarmReset: resetSupported }} />
       </div>
-    </MinerHostingContext.Provider>
+    </MinerHostingStub>
   );
 }
 

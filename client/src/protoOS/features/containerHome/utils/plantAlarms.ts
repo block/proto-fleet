@@ -1,5 +1,6 @@
 import type { ContainerSettings, MinerAdapter } from "@/protoOS/api/adapters/types";
 import type { PlantTelemetry } from "@/protoOS/store/contract";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export type AlarmAction = "mute" | "reset";
 
@@ -65,8 +66,6 @@ export type AlarmReadback =
   | { state: "confirmed"; message: string }
   | { state: "unconfirmed"; message: string }
   | { state: "unreported"; message: string };
-
-const plural = (count: number) => `${count} active alarm${count === 1 ? "" : "s"}`;
 
 /**
  * Reads the outcome of an accepted command from the plant observation, never from the write
@@ -134,7 +133,7 @@ export const alarmReadback = ({
   if (hasActiveAlarm(plant)) {
     return {
       state: "unconfirmed",
-      message: `Reset sent, but the controller still reports ${listed > 0 ? plural(listed) : "an active alarm"}. An alarm whose cause is still present stays active.`,
+      message: `Reset sent, but the controller still reports ${listed > 0 ? countLabel(listed, "active alarm") : "an active alarm"}. An alarm whose cause is still present stays active.`,
     };
   }
   return {

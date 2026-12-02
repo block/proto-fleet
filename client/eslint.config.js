@@ -219,8 +219,7 @@ export default [
         "error",
         {
           selector: "MemberExpression[property.name='randomUUID']",
-          message:
-            "crypto.randomUUID() is not available on HTTP installations. Use createOperationID from @/protoFleet/utils/crypto or newUUID from @/protoOS/utils/uuid.",
+          message: "crypto.randomUUID() is not available on HTTP installations. Use newUUID from @/shared/utils/uuid.",
         },
       ],
     },
