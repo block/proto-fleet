@@ -666,6 +666,25 @@ Preparation waits for a closer run that is in progress, so the report and its
 publication read the same rows. Only a report whose inputs declare a meter
 waits.
 
+### Estimated equipment energy
+
+The energy usage analysis also shows an estimate for each covered asset, for
+example each hashboard. The equipment reports power, not an energy counter.
+For each whole hour that the coverage of an asset has in the selected range,
+Fleet takes the mean sampled power from `hosted_account_reporting_hour` and
+counts it for one hour.
+
+- An hour with no power sample adds nothing. The table shows the hours with
+  power data and the hours in the range, so a low figure is visible.
+- An hour where a part of the asset did not report power is counted, and the
+  table shows the number of these partial hours. The estimate for them is low.
+- An asset has one line for each site and container that held it in the range.
+- The estimate exists only for assets that have commercial coverage.
+- The analysis shows the sum of the lines beside the metered energy. It does
+  not show an overhead ratio. The container meter includes cooling, power
+  supply losses and other equipment, so the two figures are different.
+- Official reports do not use the estimate.
+
 ### How hours close
 
 The job `container_meter_reporting_hour_job` runs each 15 minutes. It closes

@@ -98,7 +98,8 @@ export const GenerateAnalysis = ({
       {!validRange ? <p role="alert">Choose a period of up to 366 days ending today or earlier.</p> : null}
       {kind === "energy_usage" ? (
         <p className="text-200 text-text-primary-70">
-          Uses recorded meter records. Missing or partial intervals remain unavailable.
+          Metered energy uses recorded meter records. Missing or partial intervals remain unavailable. Equipment energy
+          is an estimate from sampled power.
         </p>
       ) : null}
     </ReportingForm>

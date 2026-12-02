@@ -1426,6 +1426,13 @@ type Querier interface {
 	LinkRepairTicketToHashboardObligations(ctx context.Context, arg LinkRepairTicketToHashboardObligationsParams) error
 	ListAccountAnalyses(ctx context.Context, arg ListAccountAnalysesParams) ([]ListAccountAnalysesRow, error)
 	ListAccountAnalysisEnergyContextMetadata(ctx context.Context, arg ListAccountAnalysisEnergyContextMetadataParams) ([]ListAccountAnalysisEnergyContextMetadataRow, error)
+	// The mean sampled power of each hour for a set of allocation intervals, as
+	// watt-hours. Each interval has its own window of whole hours.
+	// partial_hours counts the hours where a part of the asset did not report power.
+	// For a module (kind 6) that is the power completeness of its topology. For a
+	// miner or a hashboard, power_complete is also false when only the hashrate is
+	// missing, so the count uses the power reports that have no power value.
+	ListAccountAnalysisPowerHours(ctx context.Context, arg ListAccountAnalysisPowerHoursParams) ([]ListAccountAnalysisPowerHoursRow, error)
 	ListAccountRepairTicketComments(ctx context.Context, arg ListAccountRepairTicketCommentsParams) ([]ListAccountRepairTicketCommentsRow, error)
 	ListAccountRepairTicketTargets(ctx context.Context, arg ListAccountRepairTicketTargetsParams) ([]RepairTicketTarget, error)
 	ListAccountRepairTickets(ctx context.Context, arg ListAccountRepairTicketsParams) ([]RepairTicket, error)

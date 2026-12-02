@@ -2040,6 +2040,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listAccountAnalysisEnergyContextMetadataStmt, err = db.PrepareContext(ctx, listAccountAnalysisEnergyContextMetadata); err != nil {
 		return nil, fmt.Errorf("error preparing query ListAccountAnalysisEnergyContextMetadata: %w", err)
 	}
+	if q.listAccountAnalysisPowerHoursStmt, err = db.PrepareContext(ctx, listAccountAnalysisPowerHours); err != nil {
+		return nil, fmt.Errorf("error preparing query ListAccountAnalysisPowerHours: %w", err)
+	}
 	if q.listAccountRepairTicketCommentsStmt, err = db.PrepareContext(ctx, listAccountRepairTicketComments); err != nil {
 		return nil, fmt.Errorf("error preparing query ListAccountRepairTicketComments: %w", err)
 	}
@@ -7442,6 +7445,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listAccountAnalysisEnergyContextMetadataStmt: %w", cerr)
 		}
 	}
+	if q.listAccountAnalysisPowerHoursStmt != nil {
+		if cerr := q.listAccountAnalysisPowerHoursStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listAccountAnalysisPowerHoursStmt: %w", cerr)
+		}
+	}
 	if q.listAccountRepairTicketCommentsStmt != nil {
 		if cerr := q.listAccountRepairTicketCommentsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listAccountRepairTicketCommentsStmt: %w", cerr)
@@ -11548,6 +11556,7 @@ type Queries struct {
 	linkRepairTicketToHashboardObligationsStmt                  *sql.Stmt
 	listAccountAnalysesStmt                                     *sql.Stmt
 	listAccountAnalysisEnergyContextMetadataStmt                *sql.Stmt
+	listAccountAnalysisPowerHoursStmt                           *sql.Stmt
 	listAccountRepairTicketCommentsStmt                         *sql.Stmt
 	listAccountRepairTicketTargetsStmt                          *sql.Stmt
 	listAccountRepairTicketsStmt                                *sql.Stmt
@@ -12905,6 +12914,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		linkRepairTicketToHashboardObligationsStmt:                  q.linkRepairTicketToHashboardObligationsStmt,
 		listAccountAnalysesStmt:                                     q.listAccountAnalysesStmt,
 		listAccountAnalysisEnergyContextMetadataStmt:                q.listAccountAnalysisEnergyContextMetadataStmt,
+		listAccountAnalysisPowerHoursStmt:                           q.listAccountAnalysisPowerHoursStmt,
 		listAccountRepairTicketCommentsStmt:                         q.listAccountRepairTicketCommentsStmt,
 		listAccountRepairTicketTargetsStmt:                          q.listAccountRepairTicketTargetsStmt,
 		listAccountRepairTicketsStmt:                                q.listAccountRepairTicketsStmt,

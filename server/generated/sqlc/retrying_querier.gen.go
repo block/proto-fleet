@@ -7466,6 +7466,18 @@ func (q *retryingQuerier) ListAccountAnalysisEnergyContextMetadata(ctx context.C
 	return result, err
 }
 
+func (q *retryingQuerier) ListAccountAnalysisPowerHours(ctx context.Context, arg ListAccountAnalysisPowerHoursParams) ([]ListAccountAnalysisPowerHoursRow, error) {
+	var result []ListAccountAnalysisPowerHoursRow
+	err := q.retrier.RetryQuery(ctx, "ListAccountAnalysisPowerHours", func() error {
+		callResult, callErr := q.next.ListAccountAnalysisPowerHours(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListAccountRepairTicketComments(ctx context.Context, arg ListAccountRepairTicketCommentsParams) ([]ListAccountRepairTicketCommentsRow, error) {
 	var result []ListAccountRepairTicketCommentsRow
 	err := q.retrier.RetryQuery(ctx, "ListAccountRepairTicketComments", func() error {

@@ -42,7 +42,8 @@ performance, energy usage and issues/repairs. These immutable account-shared
 snapshots have CSV exports and do not enter the official report publication or cadence
 workflow. Performance uses historical allocation-authorized readings; energy
 uses saved whole meter intervals and, for a declared container, the Fleet
-facility meter hold; repair activity uses client-visible tickets
+facility meter hold. It also shows an estimate of the energy of each covered
+asset from its sampled power. The estimate is not metered energy; repair activity uses client-visible tickets
 and labels status as current at generation. Performance calls positive-hash
 sample percentage **Observed hashing availability**, not contractual uptime;
 intentional curtailment can lower it. Existing saved snapshots and CSVs retain
@@ -287,7 +288,8 @@ credit calculations, episode continuity and backlog conventions. A readiness
 flag cannot supply a missing formula or source. Reviewed external
 calculation results remain explicitly provisional, with their supporting
 reference. Missing contractual definitions produce unavailable values. Power is
-not metered energy, positive hashrate is not contractual uptime or pool reporting,
+not metered energy (the equipment energy estimate of the energy analysis is
+labelled as an estimate and does not enter official reports), positive hashrate is not contractual uptime or pool reporting,
 and runtime-job health is not dashboard availability. Dashboard availability
 remains unavailable without independent client-visible probe evidence.
 

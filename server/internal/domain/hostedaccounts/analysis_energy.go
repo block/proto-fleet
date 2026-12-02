@@ -1,9 +1,12 @@
 package hostedaccounts
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"time"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
@@ -77,4 +80,73 @@ func loadAnalysisEnergyContext(ctx context.Context, q sqlc.Querier, org int64, e
 	}
 	out.Meters, err = withFleetMeterIntervals(ctx, q, org, out, p.Start, p.End, p.AsOf)
 	return out, err
+}
+
+// equipmentEnergyLine is the estimated energy of one covered asset in one
+// site and container. Hours is the number of whole covered hours in the range.
+type equipmentEnergyLine struct {
+	Kind                   int32
+	Asset, Site, Container int64
+	Hours, PowerHours      int64
+	// PartialHours are hours with power data where a part of the asset did
+	// not report, so the estimate for those hours is low.
+	PartialHours int64
+	WattHours    float64
+}
+
+// analysisEquipmentEnergy estimates energy from the mean sampled power of each
+// whole hour that a coverage segment has in the range. An hour with no power
+// sample adds nothing, so the estimate is a lower bound when hours are missing.
+func analysisEquipmentEnergy(ctx context.Context, q sqlc.Querier, org, account int64, coverage []reporting.CoverageSegment, start, end, asOf time.Time) ([]equipmentEnergyLine, error) {
+	type key struct {
+		kind                   int32
+		asset, site, container int64
+	}
+	lines := []equipmentEnergyLine{}
+	index := map[key]int{}
+	args := sqlc.ListAccountAnalysisPowerHoursParams{OrganizationID: org, AccountID: account, AsOf: asOf}
+	for _, c := range coverage {
+		from, to := c.Start, end
+		if from.Before(start) {
+			from = start
+		}
+		if !c.End.IsZero() && c.End.Before(to) {
+			to = c.End
+		}
+		if hour := from.Truncate(time.Hour); hour.Before(from) {
+			from = hour.Add(time.Hour)
+		}
+		to = to.Truncate(time.Hour)
+		if !to.After(from) {
+			continue
+		}
+		k := key{c.Kind, c.AssetID, c.SiteID, c.ContainerID}
+		i, ok := index[k]
+		if !ok {
+			i = len(lines)
+			index[k] = i
+			lines = append(lines, equipmentEnergyLine{Kind: c.Kind, Asset: c.AssetID, Site: c.SiteID, Container: c.ContainerID})
+		}
+		lines[i].Hours += int64(to.Sub(from) / time.Hour)
+		args.Ordinals = append(args.Ordinals, int32(i)) //nolint:gosec // bounded by the selected energy input budget
+		args.IntervalIds = append(args.IntervalIds, c.AllocationIntervalID)
+		args.WindowStarts = append(args.WindowStarts, from)
+		args.WindowEnds = append(args.WindowEnds, to)
+	}
+	if len(lines) == 0 {
+		return lines, nil
+	}
+	rows, err := q.ListAccountAnalysisPowerHours(ctx, args)
+	if err != nil {
+		return nil, fmt.Errorf("list account power hours: %w", err)
+	}
+	for _, r := range rows {
+		lines[r.Ordinal].PowerHours += r.PowerHours
+		lines[r.Ordinal].PartialHours += r.PartialHours
+		lines[r.Ordinal].WattHours += r.WattHours
+	}
+	slices.SortFunc(lines, func(a, b equipmentEnergyLine) int {
+		return cmp.Or(cmp.Compare(a.Site, b.Site), cmp.Compare(a.Container, b.Container), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Asset, b.Asset))
+	})
+	return lines, nil
 }
