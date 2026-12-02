@@ -1,9 +1,8 @@
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 
-import { minimalMargin } from "@/shared/components/Popover/constants";
+import { DROPDOWN_VIEWPORT_PADDING as POPOVER_VIEWPORT_PADDING } from "@/shared/hooks/useDropdownPlacement";
 import { useWindowDimensions } from "@/shared/hooks/useWindowDimensions";
 
-export const POPOVER_VIEWPORT_PADDING = minimalMargin * 2;
 // Width budget for the nested side-anchored popover. Matches Popover's `popoverSizes.small` (w-60 = 240px).
 export const NESTED_POPOVER_WIDTH = 240;
 export const NESTED_GAP = 2;

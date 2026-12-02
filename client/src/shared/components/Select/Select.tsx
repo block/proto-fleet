@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 
 import { ChevronDown } from "@/shared/assets/icons";
@@ -6,9 +6,8 @@ import Button from "@/shared/components/Button";
 import Popover, { PopoverProvider, usePopover } from "@/shared/components/Popover";
 import { minimalMargin } from "@/shared/components/Popover/constants";
 import Radio from "@/shared/components/Radio";
-import { type Position, positions } from "@/shared/constants";
-
-const popoverViewportPadding = minimalMargin * 2;
+import { positions } from "@/shared/constants";
+import { useDropdownPlacement } from "@/shared/hooks/useDropdownPlacement";
 
 interface SelectOption {
   value: string;
@@ -69,7 +68,6 @@ const SelectContent = ({
 }: SelectProps) => {
   const [open, setOpen] = useState(false);
   const { triggerRef, setPopoverRenderMode } = usePopover();
-  const [popoverPosition, setPopoverPosition] = useState<Position>(positions["bottom right"]);
   const listboxRef = useRef<HTMLDivElement>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLDivElement>(null);
@@ -147,48 +145,14 @@ const SelectContent = ({
   const displayLabel = selectedLabel || placeholder || "";
   const hasDisplayValue = displayLabel.length > 0;
 
-  // Track trigger width so the portal-rendered popover matches
-  const [triggerWidth, setTriggerWidth] = useState<number | undefined>();
-  const [popoverMaxHeight, setPopoverMaxHeight] = useState<number | undefined>();
-
-  // useLayoutEffect (not useEffect) so the popover's max-height is applied
-  // before the first paint. Otherwise the popover renders at its natural
-  // height for one frame, Popover's overflow detector measures that height,
-  // and a forceBelow request can still flip to the top.
-  useLayoutEffect(() => {
-    if (!open || !triggerRef.current) {
-      // Reset on close so the next open recomputes against fresh trigger
-      // coordinates instead of reusing stale state from the prior open.
-      setPopoverMaxHeight(undefined);
-      return;
-    }
-
-    const updatePopoverLayout = () => {
-      if (!triggerRef.current) {
-        return;
-      }
-
-      const triggerRect = triggerRef.current.getBoundingClientRect();
-      const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
-      const spaceAbove = triggerRect.top - popoverViewportPadding;
-      const spaceBelow = viewportHeight - triggerRect.bottom - popoverViewportPadding;
-      const shouldOpenAbove = !forceBelow && spaceAbove > spaceBelow;
-
-      setTriggerWidth(triggerRect.width);
-      setPopoverPosition(shouldOpenAbove ? positions["top right"] : positions["bottom right"]);
-      setPopoverMaxHeight(Math.max(Math.floor(shouldOpenAbove ? spaceAbove : spaceBelow), 0));
-    };
-
-    updatePopoverLayout();
-
-    window.addEventListener("resize", updatePopoverLayout);
-    window.visualViewport?.addEventListener("resize", updatePopoverLayout);
-
-    return () => {
-      window.removeEventListener("resize", updatePopoverLayout);
-      window.visualViewport?.removeEventListener("resize", updatePopoverLayout);
-    };
-  }, [open, triggerRef, forceBelow]);
+  // The hook measures before the first paint, so the popover has its height
+  // limit when Popover's overflow detector measures it. If not, a forceBelow
+  // request can still flip to the top. The popover is in a portal, so it gets
+  // the width of the trigger.
+  const placement = useDropdownPlacement({ open, triggerRef, forceBelow });
+  const popoverPosition = placement?.position ?? positions["bottom right"];
+  const triggerWidth = placement?.triggerWidth;
+  const popoverMaxHeight = placement ? Math.max(Math.floor(placement.availableHeight), 0) : undefined;
 
   useEffect(() => {
     if (!open || !listboxRef.current) {
