@@ -844,6 +844,10 @@ type Querier interface {
 	GetConnectedPostgresIdentity(ctx context.Context) (ConnectedPostgresIdentity, error)
 	// Class metadata excludes known containers without live capability discovery.
 	GetContainerIdentifiersForCommands(ctx context.Context, arg GetContainerIdentifiersForCommandsParams) ([]string, error)
+	// Each hour before closed_through has its rows. The closer run that ended at
+	// last_success_at wrote them, so each of them has a capture time at or before
+	// last_success_at.
+	GetContainerMeterReportingHourClosure(ctx context.Context) (GetContainerMeterReportingHourClosureRow, error)
 	GetContainerMiningTarget(ctx context.Context, arg GetContainerMiningTargetParams) (GetContainerMiningTargetRow, error)
 	GetContainerModuleIdentities(ctx context.Context, arg GetContainerModuleIdentitiesParams) ([]GetContainerModuleIdentitiesRow, error)
 	GetContainerModuleScope(ctx context.Context, arg GetContainerModuleScopeParams) (GetContainerModuleScopeRow, error)
@@ -1539,6 +1543,9 @@ type Querier interface {
 	ListClearedBoardPoolIntents(ctx context.Context, arg ListClearedBoardPoolIntentsParams) ([]ListClearedBoardPoolIntentsRow, error)
 	ListCompletedTicketAssignees(ctx context.Context, arg ListCompletedTicketAssigneesParams) ([]ListCompletedTicketAssigneesRow, error)
 	ListCompletedTickets(ctx context.Context, arg ListCompletedTicketsParams) ([]ListCompletedTicketsRow, error)
+	// Each closed hour that the hold captured at or before the evidence cutoff.
+	// Rows are append-only, so one cutoff gives one result.
+	ListContainerMeterReportingHours(ctx context.Context, arg ListContainerMeterReportingHoursParams) ([]ListContainerMeterReportingHoursRow, error)
 	// Raw reads retain the original nullable fields; older/longer windows return
 	// source-bucket averages, with authorization before combining topology versions.
 	// Read raw samples once, authorizing their recorded sites before pagination.
@@ -3314,6 +3321,11 @@ type Querier interface {
 	// Generic plans misestimate the allocation array and retained/raw UNION branches.
 	// Keep this setting local to the dashboard transaction.
 	UseHostedAccountHistoryCustomPlan(ctx context.Context) error
+	// Waits for a meter hour closer that is in progress. Run with the evidence
+	// cutoff, outside the preparation transaction. The closer holds the control
+	// row while it writes, so after this lock no hold row with an earlier capture
+	// time is uncommitted, and preparation and publication read the same rows.
+	WaitForContainerMeterHourCloser(ctx context.Context) error
 	// A contradictory claim withdraws command eligibility without assigning either
 	// position to that identity. Source watermarks survive for a corrected report.
 	WithdrawContainerModuleIdentities(ctx context.Context, moduleIds []int64) error

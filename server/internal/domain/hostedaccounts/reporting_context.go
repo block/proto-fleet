@@ -2,7 +2,9 @@ package hostedaccounts
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -20,9 +22,14 @@ type reportingContext struct {
 	Revision int64
 	Inputs   reporting.Inputs
 	metadata []reportingFactMetadata
+	// fleetMeters are the meter intervals that Fleet derived from the facility
+	// meter hold. They are in Inputs.Meters but are not stored facts.
+	fleetMeters []reporting.MeterInterval
 }
 
-func latestReportInput(ctx context.Context, q sqlc.Querier, a reportingAccess, revision int64, period reporting.Period) (reportingContext, error) {
+// latestReportInput loads the inputs of a report. meterCutoff is the evidence
+// cutoff of the report: a clock skew allowance can put period.AsOf after it.
+func latestReportInput(ctx context.Context, q sqlc.Querier, a reportingAccess, revision int64, period reporting.Period, meterCutoff time.Time) (reportingContext, error) {
 	ctx, cancel := context.WithTimeout(ctx, selectedReportContextTimeout)
 	defer cancel()
 	var zero reportingContext
@@ -46,14 +53,15 @@ func latestReportInput(ctx context.Context, q sqlc.Querier, a reportingAccess, r
 	if err = json.Unmarshal(row.Configuration, &config); err != nil {
 		return zero, fmt.Errorf("decode reporting configuration: %w", err)
 	}
-	out, err := loadReportingContext(ctx, q, row.OrganizationID, row.AccountID, config, period)
+	out, err := loadReportingContext(ctx, q, row.OrganizationID, row.AccountID, config, period, meterCutoff)
 	out.Revision = row.Revision
 	return out, err
 }
 
 // loadReportingContext requires its caller to hold the shared input header lock.
 // Admission is the caller's responsibility; this helper performs no actor checks.
-func loadReportingContext(ctx context.Context, q sqlc.Querier, org, account int64, config reporting.Configuration, p reporting.Period) (reportingContext, error) {
+// It reads the facility meter hold as of meterCutoff, not as of p.AsOf.
+func loadReportingContext(ctx context.Context, q sqlc.Querier, org, account int64, config reporting.Configuration, p reporting.Period, meterCutoff time.Time) (reportingContext, error) {
 	var out reportingContext
 	out.Inputs.Configuration = config
 	start := p.Start
@@ -115,7 +123,78 @@ func loadReportingContext(ctx context.Context, q sqlc.Querier, org, account int6
 		}
 		return nil
 	})
-	return out, err
+	if err != nil {
+		return out, err
+	}
+	stored := len(out.Inputs.Meters)
+	out.Inputs.Meters, err = withFleetMeterIntervals(ctx, q, org, out.Inputs, start, p.End, meterCutoff)
+	if err != nil {
+		return out, err
+	}
+	out.fleetMeters = out.Inputs.Meters[stored:]
+	return out, nil
+}
+
+// fleetMeterDeclared reports whether the inputs at revision declare a Fleet
+// meter. Preparation rejects any other revision, so the answer holds for the
+// report. An unknown revision gives true, and preparation then fails.
+func fleetMeterDeclared(ctx context.Context, q sqlc.Querier, a reportingAccess, revision int64) (bool, error) {
+	row, err := q.GetReportingInputs(ctx, sqlc.GetReportingInputsParams{OrganizationID: a.account.OrganizationID, AccountID: a.account.ID})
+	if errors.Is(err, sql.ErrNoRows) {
+		// Assumed default inputs declare no meter.
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read reporting inputs: %w", err)
+	}
+	if row.Revision != revision {
+		return true, nil
+	}
+	var config reporting.Configuration
+	if err := json.Unmarshal(row.Configuration, &config); err != nil {
+		return false, fmt.Errorf("decode reporting configuration: %w", err)
+	}
+	return len(reporting.FleetMeterContainers(config)) > 0, nil
+}
+
+// fleetMeterHoldEnd is the exclusive end of the hold hours that the Fleet
+// meter intervals of a window ending at end read. The hour after the window
+// gives the counter at the end of the last day.
+func fleetMeterHoldEnd(end time.Time) time.Time {
+	return end.Add(time.Hour)
+}
+
+// withFleetMeterIntervals adds the meter intervals that Fleet derives from the
+// facility meter hold for the containers that the configuration declares.
+// asOf is the evidence cutoff: the hold is append-only, so a later call with
+// the same cutoff reads the same rows.
+func withFleetMeterIntervals(ctx context.Context, q sqlc.Querier, org int64, in reporting.Inputs, start, end, asOf time.Time) ([]reporting.MeterInterval, error) {
+	out := in.Meters
+	// One container at a time keeps the hold rows in memory small: a year of
+	// one container is 8,760 rows.
+	for _, container := range reporting.FleetMeterContainers(in.Configuration) {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("list container meter hours: %w", err)
+		}
+		rows, err := q.ListContainerMeterReportingHours(ctx, sqlc.ListContainerMeterReportingHoursParams{OrganizationID: org, DeviceIds: []int64{container}, WindowStart: start, WindowEnd: fleetMeterHoldEnd(end), AsOf: asOf})
+		if err != nil {
+			return nil, fmt.Errorf("list container meter hours: %w", err)
+		}
+		hours := make([]reporting.ContainerMeterHour, 0, len(rows))
+		for _, r := range rows {
+			hour := reporting.ContainerMeterHour{ContainerID: r.DeviceID, Hour: r.Bucket, Decreases: r.DecreaseCount}
+			if r.FirstReadingKwh.Valid && r.LastReadingKwh.Valid {
+				hour.First, hour.Last = &r.FirstReadingKwh.Float64, &r.LastReadingKwh.Float64
+			}
+			hours = append(hours, hour)
+		}
+		derived, err := reporting.FleetMeterIntervals(in.Configuration, container, start, end, in.Coverage, in.Meters, hours)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, derived...)
+	}
+	return out, nil
 }
 
 func streamReportingContextFacts(ctx context.Context, q sqlc.Querier, org, account int64, meta []reportingFactMetadata, yield func(reporting.Fact) error) error {
@@ -148,6 +227,22 @@ func writeReportingContextSource(ctx context.Context, w io.Writer, q sqlc.Querie
 		for last < len(in.metadata) && in.metadata[last].kind == kind {
 			last++
 		}
-		return streamReportingContextFacts(ctx, q, org, account, in.metadata[first:last], func(f reporting.Fact) error { return yield(f.Payload) })
+		if err := streamReportingContextFacts(ctx, q, org, account, in.metadata[first:last], func(f reporting.Fact) error { return yield(f.Payload) }); err != nil {
+			return err
+		}
+		if kind != reporting.FactMeter {
+			return nil
+		}
+		// The frozen inputs must give the same calculation without the hold.
+		for _, m := range in.fleetMeters {
+			payload, err := json.Marshal(m)
+			if err != nil {
+				return fmt.Errorf("encode fleet meter interval: %w", err)
+			}
+			if err := yield(payload); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }

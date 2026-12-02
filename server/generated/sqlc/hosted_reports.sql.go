@@ -1058,3 +1058,16 @@ func (q *Queries) SetHostedReportContext(ctx context.Context, arg SetHostedRepor
 	)
 	return i, err
 }
+
+const waitForContainerMeterHourCloser = `-- name: WaitForContainerMeterHourCloser :exec
+SELECT 1 FROM container_meter_reporting_hour_control WHERE singleton FOR SHARE
+`
+
+// Waits for a meter hour closer that is in progress. Run with the evidence
+// cutoff, outside the preparation transaction. The closer holds the control
+// row while it writes, so after this lock no hold row with an earlier capture
+// time is uncommitted, and preparation and publication read the same rows.
+func (q *Queries) WaitForContainerMeterHourCloser(ctx context.Context) error {
+	_, err := q.exec(ctx, q.waitForContainerMeterHourCloserStmt, waitForContainerMeterHourCloser)
+	return err
+}

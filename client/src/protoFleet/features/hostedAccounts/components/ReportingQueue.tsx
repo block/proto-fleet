@@ -104,7 +104,10 @@ const PrepareReport = ({
     seed
       ? create(ReportingPeriodSchema, {
           ...seed,
-          ...(replacement ? { asOf: timestampFromDate(new Date()) } : {}),
+          // A queue period is dated at its end, but the closers capture its last hour after
+          // that. A new or replacement report thus takes evidence as of now. A recalculated
+          // draft keeps the evidence time that its owner chose.
+          ...(existing ? {} : { asOf: timestampFromDate(new Date()) }),
           ...(stale ? { timezone: configuration.timezone } : {}),
         })
       : create(ReportingPeriodSchema, {
