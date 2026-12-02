@@ -3560,10 +3560,10 @@ func (q *retryingQuerier) GetBatchLog(ctx context.Context, argUuid string) (GetB
 	return result, err
 }
 
-func (q *retryingQuerier) GetBatchStatusAndDeviceCounts(ctx context.Context, argUuid string) (GetBatchStatusAndDeviceCountsRow, error) {
+func (q *retryingQuerier) GetBatchStatusAndDeviceCounts(ctx context.Context, arg GetBatchStatusAndDeviceCountsParams) (GetBatchStatusAndDeviceCountsRow, error) {
 	var result GetBatchStatusAndDeviceCountsRow
 	err := q.retrier.RetryQuery(ctx, "GetBatchStatusAndDeviceCounts", func() error {
-		callResult, callErr := q.next.GetBatchStatusAndDeviceCounts(ctx, argUuid)
+		callResult, callErr := q.next.GetBatchStatusAndDeviceCounts(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}

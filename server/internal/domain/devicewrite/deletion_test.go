@@ -85,7 +85,9 @@ func TestFleetDeletionPreparationUsesBoundedSQLCalls(t *testing.T) {
 	require.Equal(t, 4000, epochs)
 	require.Equal(t, 4000, canceled)
 	require.Equal(t, 4000, permits)
-	counts, err := q.GetBatchStatusAndDeviceCounts(t.Context(), "deletion-batch")
+	counts, err := q.GetBatchStatusAndDeviceCounts(t.Context(), sqlc.GetBatchStatusAndDeviceCountsParams{
+		Uuid: "deletion-batch", OrganizationID: user.OrganizationID,
+	})
 	require.NoError(t, err)
 	require.Equal(t, int64(4000), counts.FailedDevices)
 	require.Zero(t, counts.SuccessfulDevices)

@@ -200,7 +200,9 @@ func TestReservationRecordsCanceledCommandResults(t *testing.T) {
 				require.Equal(t, sqlc.QueueStatusEnumPENDING, row.Status)
 			}
 		}
-		counts, err := q.GetBatchStatusAndDeviceCounts(t.Context(), batch)
+		counts, err := q.GetBatchStatusAndDeviceCounts(t.Context(), sqlc.GetBatchStatusAndDeviceCountsParams{
+			Uuid: batch, OrganizationID: orgID,
+		})
 		require.NoError(t, err)
 		require.Equal(t, int64(1), counts.FailedDevices)
 		require.Zero(t, counts.SuccessfulDevices)
@@ -224,7 +226,9 @@ func TestReservationRecordsCanceledCommandResults(t *testing.T) {
 	results, err := q.ListBatchDeviceResults(t.Context(), sqlc.ListBatchDeviceResultsParams{Uuid: processing.BatchLogUUID, MaxRows: 10})
 	require.NoError(t, err)
 	require.Empty(t, results, "reservation cannot publish a result for a processing command")
-	counts, err := q.GetBatchStatusAndDeviceCounts(t.Context(), terminalBatch)
+	counts, err := q.GetBatchStatusAndDeviceCounts(t.Context(), sqlc.GetBatchStatusAndDeviceCountsParams{
+		Uuid: terminalBatch, OrganizationID: orgID,
+	})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), counts.SuccessfulDevices)
 	require.Zero(t, counts.FailedDevices)
