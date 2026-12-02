@@ -186,6 +186,34 @@ export default [
     },
   },
   {
+    // The ProtoFleet `api` and `store` layers are below the features. The options
+    // of this object replace the options of the ProtoFleet object above, so this
+    // object repeats the protoOS pattern.
+    files: ["src/protoFleet/api/**/*.{ts,tsx}", "src/protoFleet/store/**/*.{ts,tsx}"],
+    // This test renders a feature component to examine how the hook and the
+    // component work together.
+    ignores: ["src/protoFleet/api/useReleaseChannels.test.tsx"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@/protoOS", "@/protoOS/**"],
+              message: "protoFleet must not import from protoOS. Move shared code into src/shared.",
+            },
+            {
+              // Matches the `@/` alias and relative paths (../features/…).
+              regex: "^(@/protoFleet/|(\\.\\./)+)features(/|$)",
+              message:
+                "The protoFleet api and store layers must not import from features. Move the code down to api, utils, or constants.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ["src/protoOS/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": [
