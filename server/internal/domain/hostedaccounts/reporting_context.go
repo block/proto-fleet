@@ -25,7 +25,9 @@ type reportingContext struct {
 	fleetMeters []reporting.MeterInterval
 }
 
-func latestReportInput(ctx context.Context, q sqlc.Querier, a reportingAccess, revision int64, period reporting.Period) (reportingContext, error) {
+// latestReportInput loads the inputs of a report. meterCutoff is the evidence
+// cutoff of the report: a clock skew allowance can put period.AsOf after it.
+func latestReportInput(ctx context.Context, q sqlc.Querier, a reportingAccess, revision int64, period reporting.Period, meterCutoff time.Time) (reportingContext, error) {
 	ctx, cancel := context.WithTimeout(ctx, selectedReportContextTimeout)
 	defer cancel()
 	var zero reportingContext
@@ -49,14 +51,15 @@ func latestReportInput(ctx context.Context, q sqlc.Querier, a reportingAccess, r
 	if err = json.Unmarshal(row.Configuration, &config); err != nil {
 		return zero, fmt.Errorf("decode reporting configuration: %w", err)
 	}
-	out, err := loadReportingContext(ctx, q, row.OrganizationID, row.AccountID, config, period)
+	out, err := loadReportingContext(ctx, q, row.OrganizationID, row.AccountID, config, period, meterCutoff)
 	out.Revision = row.Revision
 	return out, err
 }
 
 // loadReportingContext requires its caller to hold the shared input header lock.
 // Admission is the caller's responsibility; this helper performs no actor checks.
-func loadReportingContext(ctx context.Context, q sqlc.Querier, org, account int64, config reporting.Configuration, p reporting.Period) (reportingContext, error) {
+// It reads the facility meter hold as of meterCutoff, not as of p.AsOf.
+func loadReportingContext(ctx context.Context, q sqlc.Querier, org, account int64, config reporting.Configuration, p reporting.Period, meterCutoff time.Time) (reportingContext, error) {
 	var out reportingContext
 	out.Inputs.Configuration = config
 	start := p.Start
@@ -122,7 +125,7 @@ func loadReportingContext(ctx context.Context, q sqlc.Querier, org, account int6
 		return out, err
 	}
 	stored := len(out.Inputs.Meters)
-	out.Inputs.Meters, err = withFleetMeterIntervals(ctx, q, org, out.Inputs, start, p.End, p.AsOf)
+	out.Inputs.Meters, err = withFleetMeterIntervals(ctx, q, org, out.Inputs, start, p.End, meterCutoff)
 	if err != nil {
 		return out, err
 	}

@@ -105,3 +105,54 @@ func TestPublishedSourceInputsHoldTheFleetMeterIntervals(t *testing.T) {
 	require.Equal(t, "240.000", meters[0].KWh)
 	require.Equal(t, p.Start, meters[0].Start.UTC())
 }
+
+func TestReportPreparationReadsTheMeterHoldAsOfTheEvidenceCutoff(t *testing.T) {
+	f, account, owner, in, p := reportContextFixture(t)
+	c := in.Coverage[0]
+	// The request uses the clock skew allowance, thus its as-of time is after
+	// the evidence cutoff. The closer captures these hours between the two.
+	p.AsOf = time.Now().UTC().Add(4 * time.Second).Round(time.Microsecond)
+	_, err := f.db.ExecContext(t.Context(), `INSERT INTO container_meter_reporting_hour(organization_id,device_id,device_identifier,bucket,captured_at,
+		sample_count,reading_count,first_reading_kwh,first_reading_at,last_reading_kwh,last_reading_at,min_reading_kwh,max_reading_kwh,decrease_count)
+		SELECT $1,d.id,d.device_identifier,$3::timestamptz+n*INTERVAL '1 hour',$4,2,2,
+		 1000+n*10,$3::timestamptz+n*INTERVAL '1 hour',1009+n*10,$3::timestamptz+n*INTERVAL '1 hour'+INTERVAL '59 minutes',1000+n*10,1009+n*10,0
+		FROM device d CROSS JOIN generate_series(0,24) n WHERE d.id=$2`, f.org, c.ContainerID, p.Start, p.AsOf.Add(-time.Second))
+	require.NoError(t, err)
+	in.Configuration.Sources = append(in.Configuration.Sources, reporting.Source{ID: fmt.Sprintf("%s%d", reporting.FleetMeterSourcePrefix, c.ContainerID), Metric: "meter", SourceRef: "commissioning record"})
+	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "declared facility meter", in)
+	require.NoError(t, err)
+	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner})
+	require.NoError(t, err)
+	issued, err := f.svc.PublishReport(t.Context(), f.host, f.org, account.AccountID, draft.ReportID, draft.Revision, "reviewed source")
+	require.NoError(t, err)
+	require.Empty(t, decodedContextSource(t, f, account, issued).Meters)
+}
+
+func TestReportQueueReadsTheMeterHoldThatTheCloserCapturesAfterThePeriod(t *testing.T) {
+	f, client, _, reviewer, input := scheduledReportingFixture(t)
+	c := input.Coverage[0]
+	start := input.Configuration.Schedule.MonthlyStart
+	end := start.AddDate(0, 1, 0)
+	input.Configuration.Schedule.QuarterlyStart, input.Configuration.Schedule.AnnualStart = time.Time{}, time.Time{}
+	input.Configuration.Sources = append(input.Configuration.Sources, reporting.Source{ID: fmt.Sprintf("%s%d", reporting.FleetMeterSourcePrefix, c.ContainerID), Metric: "meter", SourceRef: "commissioning record"})
+	// The closer captures each hour 90 minutes after the hour starts.
+	_, err := f.db.ExecContext(t.Context(), `INSERT INTO container_meter_reporting_hour(organization_id,device_id,device_identifier,bucket,captured_at,
+		sample_count,reading_count,first_reading_kwh,first_reading_at,last_reading_kwh,last_reading_at,min_reading_kwh,max_reading_kwh,decrease_count)
+		SELECT $1,d.id,d.device_identifier,$3::timestamptz+n*INTERVAL '1 hour',$3::timestamptz+n*INTERVAL '1 hour'+INTERVAL '90 minutes',2,2,
+		 1000+n*10,$3::timestamptz+n*INTERVAL '1 hour',1009+n*10,$3::timestamptz+n*INTERVAL '1 hour'+INTERVAL '59 minutes',1000+n*10,1009+n*10,0
+		FROM device d CROSS JOIN generate_series(0,$4::int) n WHERE d.id=$2`, f.org, c.ContainerID, start, int(end.Sub(start)/time.Hour))
+	require.NoError(t, err)
+	savedReportInputs(t, f, client.AccountID, reviewer, input, 0)
+	reasons := func(now time.Time) []string {
+		t.Helper()
+		require.NoError(t, hostedaccounts.NewReportingJobs(f.svc, nil).Tick(t.Context(), now))
+		page, err := f.svc.HostReportQueue(t.Context(), f.host, f.org, 100, "")
+		require.NoError(t, err)
+		require.Len(t, page.Items, 1)
+		return page.Items[0].Reasons
+	}
+	// The last hour of the period is not captured yet.
+	require.Contains(t, reasons(end.Add(10*time.Minute)), "meter_missing")
+	// The same input revision gives a new result after the capture.
+	require.NotContains(t, reasons(end.Add(3*time.Hour)), "meter_missing")
+}

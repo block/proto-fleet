@@ -331,7 +331,7 @@ func (s *Service) PrepareReport(ctx context.Context, actorID, orgID int64, accou
 				return zero, err
 			}
 		}
-		input, err := latestReportInput(ctx, q, a, inputRevision, opts.Period)
+		input, err := latestReportInput(ctx, q, a, inputRevision, opts.Period, cutoff)
 		if err != nil {
 			return zero, err
 		}
