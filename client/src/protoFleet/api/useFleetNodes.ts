@@ -13,6 +13,7 @@ import type {
 import type { Credentials, DiscoverRequest, DiscoverResponse } from "@/protoFleet/api/generated/pairing/v1/pairing_pb";
 import { toError } from "@/protoFleet/api/requestErrors";
 import { useAuthErrors } from "@/protoFleet/store";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
 
 export interface FleetNodeItem {
   discoveryRanges?: string[];
@@ -47,7 +48,7 @@ export interface EnrollmentCode {
 }
 
 const toDate = (timestamp?: Timestamp): Date | null =>
-  timestamp && timestamp.seconds > 0 ? new Date(Number(timestamp.seconds) * 1000) : null;
+  timestamp && timestamp.seconds > 0 ? timestampToDate(timestamp) : null;
 
 function toFleetNodeItem(summary: FleetNodeSummary): FleetNodeItem {
   return {

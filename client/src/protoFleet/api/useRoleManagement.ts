@@ -1,9 +1,9 @@
 import { useCallback } from "react";
-import { timestampDate } from "@bufbuild/protobuf/wkt";
 
 import { authzClient } from "@/protoFleet/api/clients";
 import { BuiltinKey, type Role } from "@/protoFleet/api/generated/authz/v1/authz_pb";
 import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
 
 /** Stable identifier code uses for a built-in role. Mirrors authz.BuiltinKey on the server. */
 export type BuiltinRoleKey = "SUPER_ADMIN" | "ADMIN" | "FIELD_TECH";
@@ -75,7 +75,7 @@ const pbToRoleItem = (pb: Role): RoleItem => ({
   builtin: pb.builtin,
   builtinKey: builtinKeyToString(pb.builtinKey),
   memberCount: pb.memberCount,
-  updatedAt: pb.updatedAt ? timestampDate(pb.updatedAt) : null,
+  updatedAt: pb.updatedAt ? timestampToDate(pb.updatedAt, "milliseconds") : null,
 });
 
 const useRoleManagement = () => {

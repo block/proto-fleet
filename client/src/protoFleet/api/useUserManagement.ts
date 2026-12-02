@@ -7,6 +7,7 @@ import type {
   UpdateUserRoleRequest,
 } from "@/protoFleet/api/generated/auth/v1/auth_pb";
 import { type RpcCallbacks, useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
 
 interface ListUsersProps {
   onSuccess?: (
@@ -49,12 +50,9 @@ const useUserManagement = () => {
             username: user.username,
             passwordUpdatedAt:
               user.passwordUpdatedAt && user.passwordUpdatedAt.seconds > 0
-                ? new Date(Number(user.passwordUpdatedAt.seconds) * 1000)
+                ? timestampToDate(user.passwordUpdatedAt)
                 : null,
-            lastLoginAt:
-              user.lastLoginAt && user.lastLoginAt.seconds > 0
-                ? new Date(Number(user.lastLoginAt.seconds) * 1000)
-                : null,
+            lastLoginAt: user.lastLoginAt && user.lastLoginAt.seconds > 0 ? timestampToDate(user.lastLoginAt) : null,
             role: user.role,
             requiresPasswordChange: user.requiresPasswordChange,
           }));

@@ -4,6 +4,7 @@ import { apiKeyClient } from "@/protoFleet/api/clients";
 import type { ApiKeyInfo } from "@/protoFleet/api/generated/apikey/v1/apikey_pb";
 import { type RpcCallbacks, useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 import { useAuthErrors } from "@/protoFleet/store";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
 
 export interface ApiKeyItem {
   keyId: string;
@@ -31,10 +32,9 @@ function toApiKeyItem(info: ApiKeyInfo): ApiKeyItem {
     keyId: info.keyId,
     name: info.name,
     prefix: info.prefix,
-    createdAt: info.createdAt && info.createdAt.seconds > 0 ? new Date(Number(info.createdAt.seconds) * 1000) : null,
-    expiresAt: info.expiresAt && info.expiresAt.seconds > 0 ? new Date(Number(info.expiresAt.seconds) * 1000) : null,
-    lastUsedAt:
-      info.lastUsedAt && info.lastUsedAt.seconds > 0 ? new Date(Number(info.lastUsedAt.seconds) * 1000) : null,
+    createdAt: info.createdAt && info.createdAt.seconds > 0 ? timestampToDate(info.createdAt) : null,
+    expiresAt: info.expiresAt && info.expiresAt.seconds > 0 ? timestampToDate(info.expiresAt) : null,
+    lastUsedAt: info.lastUsedAt && info.lastUsedAt.seconds > 0 ? timestampToDate(info.lastUsedAt) : null,
     createdBy: info.createdBy,
   };
 }

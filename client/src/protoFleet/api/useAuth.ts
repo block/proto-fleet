@@ -5,6 +5,7 @@ import { UpdatePasswordRequest, UpdateUsernameRequest } from "@/protoFleet/api/g
 import { CreateAdminLoginRequest } from "@/protoFleet/api/generated/onboarding/v1/onboarding_pb";
 import { type RpcCallbacks, useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 import { useAuthErrors, useSetSessionExpiry, useSetUsername } from "@/protoFleet/store";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
 
 interface SetPasswordProps extends RpcCallbacks {
   setPasswordRequest: CreateAdminLoginRequest;
@@ -48,9 +49,7 @@ const useAuth = () => {
       const response = await authClient.getUserAuditInfo({});
 
       if (response.info?.passwordUpdatedAt && response.info.passwordUpdatedAt.seconds > 0) {
-        const seconds = Number(response.info.passwordUpdatedAt.seconds);
-        const date = new Date(seconds * 1000);
-        setPasswordLastUpdatedAt(date);
+        setPasswordLastUpdatedAt(timestampToDate(response.info.passwordUpdatedAt));
       } else {
         setPasswordLastUpdatedAt(null);
       }
