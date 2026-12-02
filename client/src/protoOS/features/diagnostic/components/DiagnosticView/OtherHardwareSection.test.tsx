@@ -6,6 +6,7 @@ import { OtherHardwareSection } from "./DiagnosticView";
 import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedControlBoard } from "@/protoOS/tests/seedMinerStore";
 
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({ useMinerHosting: vi.fn() }));
 
@@ -51,7 +52,7 @@ beforeEach(() => {
 });
 
 test("container PSU cards expose status details without fetching mining status on mount", () => {
-  useMinerStore.getState().hardware.setControlBoard({ serial: "container-controller", boardId: "1" });
+  seedControlBoard({ serial: "container-controller", boardId: "1" });
   render(
     <MemoryRouter>
       <OtherHardwareSection />

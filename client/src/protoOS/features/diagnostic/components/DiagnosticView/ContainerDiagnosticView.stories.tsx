@@ -14,6 +14,7 @@ import {
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
 import { MinerHostingStub } from "@/protoOS/tests/MinerHostingStub";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 const reading = (value: number, units: MetricUnit): MetricTelemetry => ({ latest: { value, units } });
 
@@ -184,7 +185,7 @@ const DiagnosticsStory = ({ missingReadings = false }) => {
     const store = useMinerStore.getState();
     store.resetDeviceData();
     store.systemInfo.setSystemInfo(toCanonicalSystemInfo({ info: { id: "ct1-story", product: "CT1" } }));
-    store.hardware.replaceHardware({ ...hardware, plant });
+    seedHardware({ ...hardware, plant });
     store.telemetry.mergeTelemetry(telemetry);
     return () => useMinerStore.getState().resetDeviceData();
   }, [missingReadings]);

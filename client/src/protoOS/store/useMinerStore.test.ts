@@ -4,6 +4,7 @@ import { asDeviceId, asHashboardId, asResourceKey, ROOT_MODULE_KEY } from "./con
 import useMinerStore from "./useMinerStore";
 import { getFanId, getPsuId } from "./utils/entityIds";
 import { getAsicId } from "./utils/getAsicId";
+import { seedFanTelemetry, seedHardware, seedHashboards, seedPsuTelemetry } from "@/protoOS/tests/seedMinerStore";
 
 const systemInfo = (model: string, deviceType: "rig" | "container" = "rig") => ({
   identity: {
@@ -55,8 +56,8 @@ describe("useMinerStore.resetDeviceData", () => {
   test("clears every device slice", () => {
     const s = useMinerStore.getState();
     s.pools.setPoolsInfo([{ url: "stratum+tcp://a" }] as never);
-    s.hardware.setHashboards([{ serial: "HB-A-1" }] as never);
-    s.telemetry.updateFanTelemetry(0, { rpm: 4200 } as never);
+    seedHashboards([{ serial: "HB-A-1" }] as never);
+    seedFanTelemetry(0, { rpm: 4200 } as never);
     s.telemetry.updateCoolingMode("automatic");
     s.systemInfo.setSystemInfo(systemInfo("Rig"));
     s.networkInfo.setNetworkInfo(new Map([["primary", { id: "primary", macAddress: "AA:BB", isPrimary: true }]]));
@@ -112,13 +113,12 @@ describe("partial normalized store updates", () => {
   });
 
   test("preserves fan calibration fields when a cooling poll only updates live values", () => {
-    const telemetry = useMinerStore.getState().telemetry;
-    telemetry.updateFanTelemetry(1, {
+    seedFanTelemetry(1, {
       minimumRpm: { latest: { value: 1_200, units: "RPM" } },
       maximumRpm: { latest: { value: 6_000, units: "RPM" } },
     });
 
-    telemetry.updateFanTelemetry(1, {
+    seedFanTelemetry(1, {
       rpm: { latest: { value: 4_800, units: "RPM" } },
       speedPercent: { latest: { value: 75, units: "%" } },
     });
@@ -140,18 +140,17 @@ describe("partial normalized store updates", () => {
     expect(useMinerStore.getState().telemetry.fans.get(id)?.power).toBeUndefined();
   });
 
-  test("persists timeSeries through the PSU/fan writers, not just latest", () => {
-    const telemetry = useMinerStore.getState().telemetry;
+  test("keeps the time series of PSU and fan telemetry, not only the latest value", () => {
     const psuPoints = [{ timestampMs: 1_000, value: 3_000 }];
     const fanPoints = [{ timestampMs: 1_000, value: 4_800 }];
 
-    telemetry.updatePsuTelemetry(2, {
+    seedPsuTelemetry(2, {
       inputPower: {
         latest: { value: 3_000, units: "W" },
         timeSeries: { points: psuPoints, bucketSizeMs: 1_000, units: "W" },
       },
     });
-    telemetry.updateFanTelemetry(3, {
+    seedFanTelemetry(3, {
       rpm: {
         latest: { value: 4_800, units: "RPM" },
         timeSeries: { points: fanPoints, bucketSizeMs: 1_000, units: "RPM" },
@@ -180,13 +179,12 @@ describe("partial normalized store updates", () => {
 
   test("preserves ASIC enrichment when refreshing the same hardware inventory", () => {
     const hardware = useMinerStore.getState().hardware;
-    hardware.setHashboards([{ serial: "HB-1" }]);
     const asicId = getAsicId("HB-1", 0);
+    seedHashboards([{ serial: "HB-1", asicIds: [asicId] }]);
     hardware.batchAddAsics([{ id: asicId, hashboardSerial: "HB-1", index: 0, row: 2, column: 3 }]);
-    hardware.linkAsicToHashboard(asicId, "HB-1");
 
     const current = useMinerStore.getState().hardware;
-    hardware.replaceHardware({
+    seedHardware({
       resource: { status: "ready", updatedAtMs: Date.now() },
       topology: current.topology
         ? {

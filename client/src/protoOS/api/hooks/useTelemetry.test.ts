@@ -7,6 +7,7 @@ import { useAuthErrors } from "@/protoOS/store/hooks/useAuth";
 import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 import { usePoll } from "@/shared/hooks/usePoll";
 
 const mockGetCurrentTelemetry = vi.fn();
@@ -46,7 +47,7 @@ describe("useTelemetry", () => {
     const store = useMinerStore.getState();
     store.resetDeviceData();
     const initial = moduleFixture("noPsu");
-    store.hardware.replaceHardware(initial.hardware);
+    seedHardware(initial.hardware);
     store.telemetry.mergeTelemetry(initial.telemetry);
     const ready = moduleFixture("healthy");
     const module = [...ready.hardware.topology!.modules.values()][0];

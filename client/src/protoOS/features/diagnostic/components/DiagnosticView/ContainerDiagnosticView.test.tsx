@@ -13,6 +13,7 @@ import { tanksFixture } from "@/protoOS/features/tanks/Tanks.fixtures";
 import { asComponentId, asEntityKey, type PlantTelemetry } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 import { pushToast } from "@/shared/features/toaster";
 import { createDeferred } from "@/tests/deferred";
 
@@ -117,7 +118,7 @@ describe("Container diagnostics", () => {
 
     useMinerStore.getState().resetDeviceData();
     useMinerStore.getState().systemInfo.setSystemInfo(toCanonicalSystemInfo({ info: { id: "ct1", product: "CT1" } }));
-    useMinerStore.getState().hardware.replaceHardware(fixture.hardware);
+    seedHardware(fixture.hardware);
     useMinerStore.getState().telemetry.mergeTelemetry(fixture.telemetry);
     vi.mocked(useTelemetry).mockReturnValue({
       pending: false,
@@ -958,7 +959,7 @@ describe("Container diagnostics", () => {
         ...readings[index],
       });
     });
-    state.hardware.replaceHardware({ ...state.hardware, plant });
+    seedHardware({ ...state.hardware, plant });
     state.telemetry.mergeTelemetry(telemetry);
   };
 
@@ -995,7 +996,7 @@ describe("Container diagnostics", () => {
     const hashboards = new Map(topology.hashboards);
     hashboards.set(boardId, { ...hashboards.get(boardId)!, powerFeedId: "PDU 1-outlet-01" });
     const hardware = useMinerStore.getState().hardware;
-    hardware.replaceHardware({ ...hardware, topology: { ...topology, hashboards } });
+    seedHardware({ ...hardware, topology: { ...topology, hashboards } });
     render(<ContainerDiagnosticView />);
     fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
     // One table: the container, then each PDU, with power, current, and voltage before the switch.
@@ -1044,7 +1045,7 @@ describe("Container diagnostics", () => {
         voltage: { latest: { value: 277.4, units: "V" } },
       });
     }
-    state.hardware.replaceHardware({ ...state.hardware, plant });
+    seedHardware({ ...state.hardware, plant });
     state.telemetry.mergeTelemetry(telemetry);
     render(<ContainerDiagnosticView />);
     fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));

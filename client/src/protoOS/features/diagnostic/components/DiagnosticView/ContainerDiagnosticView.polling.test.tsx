@@ -5,6 +5,7 @@ import ContainerDiagnosticView from "./ContainerDiagnosticView";
 import { tanksFixture } from "@/protoOS/features/tanks/Tanks.fixtures";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 const mocks = vi.hoisted(() => ({ getCurrentTelemetry: vi.fn() }));
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
@@ -16,7 +17,7 @@ beforeEach(() => {
   mocks.getCurrentTelemetry.mockReset().mockResolvedValue(createEmptyTelemetryState());
   const fixture = tanksFixture(6);
   useMinerStore.getState().resetDeviceData();
-  useMinerStore.getState().hardware.replaceHardware(fixture.hardware);
+  seedHardware(fixture.hardware);
   useMinerStore.getState().telemetry.mergeTelemetry(fixture.telemetry);
 });
 
