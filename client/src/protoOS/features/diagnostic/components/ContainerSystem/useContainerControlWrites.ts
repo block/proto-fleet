@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { dryCoolerWriteHold } from "../hooks/useFanReversalOutcome";
 import { hasControlSurface } from "./containerSettings";
 import { BREAKER_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/breakerMessages";
 import type { AdapterRequestOptions, ContainerSettings } from "@/protoOS/api/adapters/types";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
+import { dryCoolerWriteHold } from "@/protoOS/features/containerHome/hooks/useFanReversalOutcome";
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import { useTemperatureUnit } from "@/protoOS/store/hooks/useUI";
 import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";

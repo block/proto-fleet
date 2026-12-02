@@ -1,22 +1,22 @@
 import { useState } from "react";
 import clsx from "clsx";
+import { ALARM_MUTE_OUTCOME_UNKNOWN, ALARM_RESET_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/alarmMessages";
+import type { AdapterRequestOptions, ContainerSettings } from "@/protoOS/api/adapters/types";
+import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import {
   acknowledgedOutcome,
   type PlantAlarmOutcome,
   setPlantAlarmOutcome,
   useNow,
   usePlantAlarmReadback,
-} from "../hooks/usePlantAlarmOutcome";
-import { alarmKey, useAlarmFirstSeen } from "../utils/alarmFirstSeen";
+} from "@/protoOS/features/containerHome/hooks/usePlantAlarmOutcome";
+import { alarmKey, useAlarmFirstSeen } from "@/protoOS/features/containerHome/utils/alarmFirstSeen";
 import {
   type AlarmAction,
   alarmActionAvailability,
   hasAlarmEvidence,
   PLANT_OBSERVATION_STALE_MS,
-} from "../utils/plantAlarms";
-import { ALARM_MUTE_OUTCOME_UNKNOWN, ALARM_RESET_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/alarmMessages";
-import type { AdapterRequestOptions, ContainerSettings } from "@/protoOS/api/adapters/types";
-import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
+} from "@/protoOS/features/containerHome/utils/plantAlarms";
 import { observationState } from "@/protoOS/features/diagnostic/components/DiagnosticView/controllerObservation";
 import type { PlantAlarm } from "@/protoOS/store/contract";
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";

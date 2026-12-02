@@ -8,18 +8,21 @@ import { usePowerFeeds } from "./usePowerFeeds";
 import { mappingRunActive } from "@/protoOS/api/adapters/feedMapping";
 import type { ContainerSettings, TelemetryLevel } from "@/protoOS/api/adapters/types";
 import { useTelemetry } from "@/protoOS/api/hooks/useTelemetry";
-import { ContainerControlsContext } from "@/protoOS/features/containerHome/components/containerControlsContext";
-import ContainerPlantAlarms from "@/protoOS/features/containerHome/components/ContainerPlantAlarms";
-import { hasControlSurface, useContainerSettings } from "@/protoOS/features/containerHome/components/containerSettings";
+import { ContainerControlsContext } from "@/protoOS/features/diagnostic/components/ContainerSystem/containerControlsContext";
+import ContainerPlantAlarms from "@/protoOS/features/diagnostic/components/ContainerSystem/ContainerPlantAlarms";
+import {
+  hasControlSurface,
+  useContainerSettings,
+} from "@/protoOS/features/diagnostic/components/ContainerSystem/containerSettings";
 import ContainerSystemControls, {
   type ControlSection,
-} from "@/protoOS/features/containerHome/components/ContainerSystemControls";
-import ContainerSystemSchematic from "@/protoOS/features/containerHome/components/ContainerSystemSchematic";
+} from "@/protoOS/features/diagnostic/components/ContainerSystem/ContainerSystemControls";
+import ContainerSystemSchematic from "@/protoOS/features/diagnostic/components/ContainerSystem/ContainerSystemSchematic";
 import {
   buildCoolingFlowReadings,
   buildSystemSchematicProps,
-} from "@/protoOS/features/containerHome/components/systemSchematicProps";
-import { useContainerControlWrites } from "@/protoOS/features/containerHome/components/useContainerControlWrites";
+} from "@/protoOS/features/diagnostic/components/ContainerSystem/systemSchematicProps";
+import { useContainerControlWrites } from "@/protoOS/features/diagnostic/components/ContainerSystem/useContainerControlWrites";
 import { useFeedMappingState } from "@/protoOS/features/feedMapping/feedMappingContext";
 import { useObservationTime } from "@/protoOS/hooks/usePsuObservationTime";
 import { asEntityKey, type MetricTelemetry, type PlantHardware, type PlantTelemetry } from "@/protoOS/store/contract";
