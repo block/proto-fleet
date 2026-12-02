@@ -6,7 +6,7 @@ import type {
   ResetUserPasswordRequest,
   UpdateUserRoleRequest,
 } from "@/protoFleet/api/generated/auth/v1/auth_pb";
-import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
+import { type RpcCallbacks, useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 
 interface ListUsersProps {
   onSuccess?: (
@@ -23,26 +23,17 @@ interface ListUsersProps {
   onFinally?: () => void;
 }
 
-interface ResetUserPasswordProps {
+interface ResetUserPasswordProps extends RpcCallbacks<string> {
   userId: ResetUserPasswordRequest["userId"];
-  onSuccess?: (tempPassword: string) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface DeactivateUserProps {
+interface DeactivateUserProps extends RpcCallbacks {
   userId: DeactivateUserRequest["userId"];
-  onSuccess?: () => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface UpdateUserRoleProps {
+interface UpdateUserRoleProps extends RpcCallbacks {
   userId: UpdateUserRoleRequest["userId"];
   roleId: UpdateUserRoleRequest["roleId"];
-  onSuccess?: () => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
 const useUserManagement = () => {

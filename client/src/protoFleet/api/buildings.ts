@@ -11,50 +11,30 @@ import {
 } from "@/protoFleet/api/generated/buildings/v1/buildings_pb";
 import type { FleetListTelemetryRangeFilter } from "@/protoFleet/api/generated/common/v1/fleet_list_stats_pb";
 import type { ComponentType } from "@/protoFleet/api/generated/errors/v1/errors_pb";
-import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
+import { type AbortableRpcCallbacks, useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 
-interface ListBuildingsBySiteProps {
+interface ListBuildingsBySiteProps extends AbortableRpcCallbacks<BuildingWithCounts[]> {
   siteId: bigint;
-  signal?: AbortSignal;
-  onSuccess?: (buildings: BuildingWithCounts[]) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface ListBuildingsProps {
+interface ListBuildingsProps extends AbortableRpcCallbacks<BuildingWithCounts[]> {
   siteIds?: bigint[];
   includeUnassigned?: boolean;
-  signal?: AbortSignal;
   errorComponentTypes?: ComponentType[];
   telemetryRanges?: FleetListTelemetryRangeFilter[];
-  onSuccess?: (buildings: BuildingWithCounts[]) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface ListAllBuildingsProps {
-  signal?: AbortSignal;
+interface ListAllBuildingsProps extends AbortableRpcCallbacks<BuildingWithCounts[]> {
   errorComponentTypes?: ComponentType[];
   telemetryRanges?: FleetListTelemetryRangeFilter[];
-  onSuccess?: (buildings: BuildingWithCounts[]) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface GetBuildingProps {
+interface GetBuildingProps extends AbortableRpcCallbacks<Building | undefined> {
   id: bigint;
-  signal?: AbortSignal;
-  onSuccess?: (building: Building | undefined) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface ListBuildingRacksProps {
+interface ListBuildingRacksProps extends AbortableRpcCallbacks<BuildingRack[]> {
   buildingId: bigint;
-  signal?: AbortSignal;
-  onSuccess?: (racks: BuildingRack[]) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
 // CreateBuildingResult is the success payload: the created building plus the
@@ -120,21 +100,13 @@ interface CreateBuildingsProps {
   onFinally?: () => void;
 }
 
-interface UpdateBuildingProps {
+interface UpdateBuildingProps extends AbortableRpcCallbacks<Building> {
   id: bigint;
   values: BuildingFormValues;
-  signal?: AbortSignal;
-  onSuccess?: (building: Building) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface DeleteBuildingProps {
+interface DeleteBuildingProps extends AbortableRpcCallbacks<bigint> {
   id: bigint;
-  signal?: AbortSignal;
-  onSuccess?: (unassignedRackCount: bigint) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
 // RackPlacementInput is one rack's slot in an AssignRacksToBuilding
@@ -146,15 +118,11 @@ export interface RackPlacementInput {
   positionInAisle?: number;
 }
 
-interface AssignRacksToBuildingProps {
+interface AssignRacksToBuildingProps extends AbortableRpcCallbacks<bigint> {
   // Bulk-friendly. Pass a single-element array for the singular case.
   racks: RackPlacementInput[];
   // Unset = unassign every rack in the batch from any building.
   targetBuildingId?: bigint;
-  signal?: AbortSignal;
-  onSuccess?: (siteReassignedDeviceCount: bigint) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
 // AssignDevicesToBuildingConflict carries server-reported per-device

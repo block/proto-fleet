@@ -2,7 +2,7 @@ import { useCallback } from "react";
 
 import { apiKeyClient } from "@/protoFleet/api/clients";
 import type { ApiKeyInfo } from "@/protoFleet/api/generated/apikey/v1/apikey_pb";
-import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
+import { type RpcCallbacks, useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 import { useAuthErrors } from "@/protoFleet/store";
 
 export interface ApiKeyItem {
@@ -20,17 +20,10 @@ interface CreateApiKeyProps {
   expiresAt?: Date;
 }
 
-interface ListApiKeysProps {
-  onSuccess?: (keys: ApiKeyItem[]) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
-}
+type ListApiKeysProps = RpcCallbacks<ApiKeyItem[]>;
 
-interface RevokeApiKeyProps {
+interface RevokeApiKeyProps extends RpcCallbacks {
   keyId: string;
-  onSuccess?: () => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
 function toApiKeyItem(info: ApiKeyInfo): ApiKeyItem {

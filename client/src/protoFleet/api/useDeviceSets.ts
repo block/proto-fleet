@@ -25,33 +25,27 @@ import {
   type RackType,
 } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
+import {
+  type AbortableRpcCallbacks,
+  type RpcCallbacks,
+  useRpcErrorReporter,
+} from "@/protoFleet/api/useRpcErrorReporter";
 
-interface CreateGroupProps {
+interface CreateGroupProps extends AbortableRpcCallbacks<DeviceSet> {
   label: string;
   deviceIdentifiers?: string[];
   allDevices?: boolean;
-  signal?: AbortSignal;
-  onSuccess?: (deviceSet: DeviceSet) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface UpdateGroupProps {
+interface UpdateGroupProps extends RpcCallbacks<DeviceSet> {
   deviceSetId: bigint;
   label?: string;
   deviceIdentifiers?: string[];
   allDevices?: boolean;
-  onSuccess?: (deviceSet: DeviceSet) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface DeleteGroupProps {
+interface DeleteGroupProps extends RpcCallbacks {
   deviceSetId: bigint;
-  onSuccess?: () => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
 export interface ListDeviceSetsProps {
@@ -74,76 +68,47 @@ export interface ListDeviceSetsProps {
   onFinally?: () => void;
 }
 
-interface AddDevicesToGroupProps {
+interface AddDevicesToGroupProps extends AbortableRpcCallbacks<bigint> {
   targetGroupId: bigint;
   deviceIdentifiers?: string[];
   allDevices?: boolean;
-  signal?: AbortSignal;
-  onSuccess?: (addedCount: bigint) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface GetDeviceSetProps {
+interface GetDeviceSetProps extends RpcCallbacks<DeviceSet> {
   deviceSetId: bigint;
-  onSuccess?: (deviceSet: DeviceSet) => void;
   onNotFound?: () => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface GetDeviceSetStatsProps {
+interface GetDeviceSetStatsProps extends RpcCallbacks<DeviceSetStats[]> {
   deviceSetIds: bigint[];
-  onSuccess?: (stats: DeviceSetStats[]) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface CreateRackProps {
+interface CreateRackProps extends RpcCallbacks<DeviceSet> {
   label: string;
   zone: string;
   rows: number;
   columns: number;
   orderIndex: RackOrderIndex;
   coolingType: RackCoolingType;
-  onSuccess?: (deviceSet: DeviceSet) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface ListRackZonesProps {
-  onSuccess?: (zones: string[]) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
-}
+type ListRackZonesProps = RpcCallbacks<string[]>;
 
-interface ListRackTypesProps {
-  onSuccess?: (rackTypes: RackType[]) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
-}
+type ListRackTypesProps = RpcCallbacks<RackType[]>;
 
-interface ListGroupMembersProps {
+interface ListGroupMembersProps extends AbortableRpcCallbacks<string[]> {
   deviceSetId: bigint;
   siteIds?: bigint[];
   includeUnassigned?: boolean;
-  signal?: AbortSignal;
-  onSuccess?: (deviceIdentifiers: string[]) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface RemoveDevicesFromGroupProps {
+interface RemoveDevicesFromGroupProps extends AbortableRpcCallbacks<bigint> {
   targetGroupId: bigint;
   deviceIdentifiers?: string[];
   allDevices?: boolean;
-  signal?: AbortSignal;
-  onSuccess?: (removedCount: bigint) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface UpdateRackProps {
+interface UpdateRackProps extends RpcCallbacks<DeviceSet> {
   deviceSetId: bigint;
   label?: string;
   zone?: string;
@@ -158,33 +123,21 @@ interface UpdateRackProps {
   // save that must not move the rack.
   siteId?: bigint;
   buildingId?: bigint;
-  onSuccess?: (deviceSet: DeviceSet) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface GetRackSlotsProps {
+interface GetRackSlotsProps extends RpcCallbacks<RackSlot[]> {
   deviceSetId: bigint;
-  onSuccess?: (slots: RackSlot[]) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface SetRackSlotPositionProps {
+interface SetRackSlotPositionProps extends RpcCallbacks<RackSlot> {
   deviceSetId: bigint;
   deviceIdentifier: string;
   position: RackSlotPosition;
-  onSuccess?: (slot: RackSlot) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface ClearRackSlotPositionProps {
+interface ClearRackSlotPositionProps extends RpcCallbacks {
   deviceSetId: bigint;
   deviceIdentifier: string;
-  onSuccess?: () => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
 interface AssignDevicesToRackProps {

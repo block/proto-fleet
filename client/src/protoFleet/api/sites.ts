@@ -10,7 +10,7 @@ import {
   type Site,
   type SiteWithCounts,
 } from "@/protoFleet/api/generated/sites/v1/sites_pb";
-import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
+import { type AbortableRpcCallbacks, useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 
 interface ListSitesProps {
   signal?: AbortSignal;
@@ -166,12 +166,8 @@ interface DeleteSiteCounts {
   deletedInfrastructureDeviceCount: bigint;
 }
 
-interface DeleteSiteProps {
+interface DeleteSiteProps extends AbortableRpcCallbacks<DeleteSiteCounts> {
   id: bigint;
-  signal?: AbortSignal;
-  onSuccess?: (counts: DeleteSiteCounts) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
 interface AssignDevicesToSiteProps {

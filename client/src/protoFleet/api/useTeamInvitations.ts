@@ -7,15 +7,12 @@ import type {
   RevokeTeamInvitationRequest,
   TeamInvitation,
 } from "@/protoFleet/api/generated/invitation/v1/invitation_pb";
-import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
+import { type RpcCallbacks, useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 
-interface CreateTeamInvitationProps {
+interface CreateTeamInvitationProps extends RpcCallbacks<string> {
   roleId: CreateTeamInvitationRequest["roleId"];
   // Zero uses the server default of 24 hours, which is also the maximum.
   expiresInSeconds: CreateTeamInvitationRequest["expiresInSeconds"];
-  onSuccess?: (token: string) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
 interface ListTeamInvitationsProps {
@@ -26,18 +23,12 @@ interface ListTeamInvitationsProps {
   onFinally?: () => void;
 }
 
-interface RevokeTeamInvitationProps {
+interface RevokeTeamInvitationProps extends RpcCallbacks {
   invitationId: RevokeTeamInvitationRequest["invitationId"];
-  onSuccess?: () => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface DeleteTeamInvitationProps {
+interface DeleteTeamInvitationProps extends RpcCallbacks {
   invitationId: DeleteTeamInvitationRequest["invitationId"];
-  onSuccess?: () => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
 const TEAM_INVITATION_PAGE_SIZE = 50;

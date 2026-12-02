@@ -3,28 +3,19 @@ import { useCallback, useEffect, useState } from "react";
 import { authClient, onboardingClient } from "@/protoFleet/api/clients";
 import { UpdatePasswordRequest, UpdateUsernameRequest } from "@/protoFleet/api/generated/auth/v1/auth_pb";
 import { CreateAdminLoginRequest } from "@/protoFleet/api/generated/onboarding/v1/onboarding_pb";
-import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
+import { type RpcCallbacks, useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 import { useAuthErrors, useSetSessionExpiry, useSetUsername } from "@/protoFleet/store";
 
-interface SetPasswordProps {
-  onError?: (message: string) => void;
-  onFinally?: () => void;
-  onSuccess?: () => void;
+interface SetPasswordProps extends RpcCallbacks {
   setPasswordRequest: CreateAdminLoginRequest;
 }
-interface UpdatePasswordProps {
-  onError?: (message: string) => void;
-  onFinally?: () => void;
-  onSuccess?: () => void;
+interface UpdatePasswordProps extends RpcCallbacks {
   currentPassword: UpdatePasswordRequest["currentPassword"];
   newPassword: UpdatePasswordRequest["newPassword"];
 }
 
-interface UpdateUsernameProps {
+interface UpdateUsernameProps extends RpcCallbacks {
   username: UpdateUsernameRequest["username"];
-  onSuccess?: () => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
 const useAuth = () => {
