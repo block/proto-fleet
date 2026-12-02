@@ -13,7 +13,7 @@ import ProgressCircular from "@/shared/components/ProgressCircular";
 import { useEscapeDismiss } from "@/shared/hooks/useEscapeDismiss";
 import useSlideUpAnimation from "@/shared/hooks/useSlideUpAnimation";
 
-interface DialogProps {
+export interface DialogProps {
   className?: string;
   children?: ReactNode;
   icon?: ReactNode;
