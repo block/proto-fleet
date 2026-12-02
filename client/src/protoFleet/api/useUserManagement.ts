@@ -6,8 +6,7 @@ import type {
   ResetUserPasswordRequest,
   UpdateUserRoleRequest,
 } from "@/protoFleet/api/generated/auth/v1/auth_pb";
-import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { useAuthErrors } from "@/protoFleet/store";
+import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 
 interface ListUsersProps {
   onSuccess?: (
@@ -47,7 +46,7 @@ interface UpdateUserRoleProps {
 }
 
 const useUserManagement = () => {
-  const { handleAuthErrors } = useAuthErrors();
+  const reportRpcError = useRpcErrorReporter();
 
   const listUsers = useCallback(
     async ({ onSuccess, onError, onFinally }: ListUsersProps) => {
@@ -71,18 +70,13 @@ const useUserManagement = () => {
           onSuccess?.(users);
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           onFinally?.();
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const resetUserPassword = useCallback(
@@ -93,18 +87,13 @@ const useUserManagement = () => {
           onSuccess?.(response.temporaryPassword);
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           onFinally?.();
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const deactivateUser = useCallback(
@@ -115,18 +104,13 @@ const useUserManagement = () => {
           onSuccess?.();
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           onFinally?.();
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const updateUserRole = useCallback(
@@ -137,18 +121,13 @@ const useUserManagement = () => {
           onSuccess?.();
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           onFinally?.();
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   return {

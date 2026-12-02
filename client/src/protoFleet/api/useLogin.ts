@@ -4,6 +4,7 @@ import { resetActiveCurtailmentData } from "@/protoFleet/api/activeCurtailmentDa
 import { authClient } from "@/protoFleet/api/clients";
 import type { AuthenticateRequest } from "@/protoFleet/api/generated/auth/v1/auth_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
+import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 import {
   useSetAuthLoading,
   useSetIsAuthenticated,
@@ -12,7 +13,6 @@ import {
   useSetSessionExpiry,
   useSetUsername,
 } from "@/protoFleet/store";
-import { useAuthErrors } from "@/protoFleet/store/hooks/useAuth";
 
 interface LoginProps {
   onError?: (message: string) => void;
@@ -36,7 +36,7 @@ const useLogin = () => {
   const setRole = useSetRole();
   const setPermissions = useSetPermissions();
   const setAuthLoading = useSetAuthLoading();
-  const { handleAuthErrors } = useAuthErrors();
+  const reportRpcError = useRpcErrorReporter();
 
   const login = useCallback(
     async ({ loginRequest, onSuccess, onError, onFinally, skipLogoutOnError, signal }: LoginProps) => {
@@ -71,18 +71,13 @@ const useLogin = () => {
             return;
           }
 
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           if (!signal?.aborted) onFinally?.();
         });
     },
-    [setSessionExpiry, setIsAuthenticated, setUsername, setRole, setPermissions, setAuthLoading, handleAuthErrors],
+    [setSessionExpiry, setIsAuthenticated, setUsername, setRole, setPermissions, setAuthLoading, reportRpcError],
   );
 
   return login;

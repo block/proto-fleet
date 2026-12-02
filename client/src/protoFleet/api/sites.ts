@@ -10,8 +10,7 @@ import {
   type Site,
   type SiteWithCounts,
 } from "@/protoFleet/api/generated/sites/v1/sites_pb";
-import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { useAuthErrors } from "@/protoFleet/store";
+import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 
 interface ListSitesProps {
   signal?: AbortSignal;
@@ -225,7 +224,7 @@ interface AssignRacksToSiteProps {
 }
 
 const useSites = () => {
-  const { handleAuthErrors } = useAuthErrors();
+  const reportRpcError = useRpcErrorReporter();
 
   const resolveSiteBySlug = useCallback(
     async ({ slug, signal, onSuccess, onError, onFinally }: ResolveSiteBySlugProps) => {
@@ -239,18 +238,14 @@ const useSites = () => {
         }
       } catch (err) {
         if (signal?.aborted) return;
-        handleAuthErrors({
-          error: err,
-          onError: (error) => {
-            const code = error instanceof ConnectError ? error.code : undefined;
-            onError?.(getErrorMessage(error), code);
-          },
+        reportRpcError(err, {
+          onError: (message) => onError?.(message, err instanceof ConnectError ? err.code : undefined),
         });
       } finally {
         onFinally?.();
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const listSites = useCallback(
@@ -276,18 +271,14 @@ const useSites = () => {
         onSuccess?.(response.sites);
       } catch (err) {
         if (signal?.aborted) return;
-        handleAuthErrors({
-          error: err,
-          onError: (error) => {
-            const code = error instanceof ConnectError ? error.code : undefined;
-            onError?.(getErrorMessage(error), code);
-          },
+        reportRpcError(err, {
+          onError: (message) => onError?.(message, err instanceof ConnectError ? err.code : undefined),
         });
       } finally {
         onFinally?.();
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   // createSite creates the site and — when a seed is supplied — assigns its
@@ -344,17 +335,12 @@ const useSites = () => {
         });
       } catch (err) {
         if (signal?.aborted) return;
-        handleAuthErrors({
-          error: err,
-          onError: (error) => {
-            onError?.(getErrorMessage(error), []);
-          },
-        });
+        reportRpcError(err, { onError: (message) => onError?.(message, []) });
       } finally {
         onFinally?.();
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const updateSite = useCallback(
@@ -384,17 +370,12 @@ const useSites = () => {
         onSuccess?.(response.site, response.networkConfigWarnings);
       } catch (err) {
         if (signal?.aborted) return;
-        handleAuthErrors({
-          error: err,
-          onError: (error) => {
-            onError?.(getErrorMessage(error));
-          },
-        });
+        reportRpcError(err, { onError });
       } finally {
         onFinally?.();
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const deleteSite = useCallback(
@@ -410,17 +391,12 @@ const useSites = () => {
         });
       } catch (err) {
         if (signal?.aborted) return;
-        handleAuthErrors({
-          error: err,
-          onError: (error) => {
-            onError?.(getErrorMessage(error));
-          },
-        });
+        reportRpcError(err, { onError });
       } finally {
         onFinally?.();
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const assignDevicesToSite = useCallback(
@@ -450,17 +426,12 @@ const useSites = () => {
         onSuccess?.(response.reassignedCount);
       } catch (err) {
         if (signal?.aborted) return;
-        handleAuthErrors({
-          error: err,
-          onError: (error) => {
-            onError?.(getErrorMessage(error), []);
-          },
-        });
+        reportRpcError(err, { onError: (message) => onError?.(message, []) });
       } finally {
         onFinally?.();
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const assignBuildingsToSite = useCallback(
@@ -477,17 +448,12 @@ const useSites = () => {
         onSuccess?.(response.reassignedRackCount, response.reassignedDeviceCount);
       } catch (err) {
         if (signal?.aborted) return;
-        handleAuthErrors({
-          error: err,
-          onError: (error) => {
-            onError?.(getErrorMessage(error));
-          },
-        });
+        reportRpcError(err, { onError });
       } finally {
         onFinally?.();
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const assignRacksToSite = useCallback(
@@ -504,17 +470,12 @@ const useSites = () => {
         onSuccess?.(response.reassignedDeviceCount, response.clearedBuildingCount);
       } catch (err) {
         if (signal?.aborted) return;
-        handleAuthErrors({
-          error: err,
-          onError: (error) => {
-            onError?.(getErrorMessage(error));
-          },
-        });
+        reportRpcError(err, { onError });
       } finally {
         onFinally?.();
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   return {

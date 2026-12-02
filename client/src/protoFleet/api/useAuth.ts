@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { authClient, onboardingClient } from "@/protoFleet/api/clients";
 import { UpdatePasswordRequest, UpdateUsernameRequest } from "@/protoFleet/api/generated/auth/v1/auth_pb";
 import { CreateAdminLoginRequest } from "@/protoFleet/api/generated/onboarding/v1/onboarding_pb";
-import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
+import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 import { useAuthErrors, useSetSessionExpiry, useSetUsername } from "@/protoFleet/store";
 
 interface SetPasswordProps {
@@ -31,6 +31,7 @@ const useAuth = () => {
   const setUsername = useSetUsername();
   const setSessionExpiry = useSetSessionExpiry();
   const { handleAuthErrors } = useAuthErrors();
+  const reportRpcError = useRpcErrorReporter();
   const [passwordLastUpdatedAt, setPasswordLastUpdatedAt] = useState<Date | null>(null);
 
   const setPassword = useCallback(
@@ -42,18 +43,13 @@ const useAuth = () => {
           onSuccess?.();
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           onFinally?.();
         });
     },
-    [setUsername, handleAuthErrors],
+    [setUsername, reportRpcError],
   );
 
   const fetchLastUpdatedPasswordDate = useCallback(async () => {
@@ -87,18 +83,13 @@ const useAuth = () => {
           fetchLastUpdatedPasswordDate();
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           onFinally?.();
         });
     },
-    [fetchLastUpdatedPasswordDate, handleAuthErrors, setSessionExpiry],
+    [fetchLastUpdatedPasswordDate, reportRpcError, setSessionExpiry],
   );
 
   const updateUsername = useCallback(
@@ -110,18 +101,13 @@ const useAuth = () => {
           onSuccess?.();
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           onFinally?.();
         });
     },
-    [setUsername, handleAuthErrors],
+    [setUsername, reportRpcError],
   );
 
   useEffect(() => {

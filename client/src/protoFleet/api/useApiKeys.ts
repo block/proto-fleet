@@ -2,7 +2,7 @@ import { useCallback } from "react";
 
 import { apiKeyClient } from "@/protoFleet/api/clients";
 import type { ApiKeyInfo } from "@/protoFleet/api/generated/apikey/v1/apikey_pb";
-import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
+import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 import { useAuthErrors } from "@/protoFleet/store";
 
 export interface ApiKeyItem {
@@ -48,6 +48,7 @@ function toApiKeyItem(info: ApiKeyInfo): ApiKeyItem {
 
 const useApiKeys = () => {
   const { handleAuthErrors } = useAuthErrors();
+  const reportRpcError = useRpcErrorReporter();
 
   const createApiKey = useCallback(
     async ({ name, expiresAt }: CreateApiKeyProps): Promise<string> => {
@@ -78,18 +79,13 @@ const useApiKeys = () => {
           onSuccess?.(response.apiKeys.map(toApiKeyItem));
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           onFinally?.();
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const revokeApiKey = useCallback(
@@ -100,18 +96,13 @@ const useApiKeys = () => {
           onSuccess?.();
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           onFinally?.();
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   return { createApiKey, listApiKeys, revokeApiKey };

@@ -3,8 +3,7 @@ import { timestampDate } from "@bufbuild/protobuf/wkt";
 
 import { authzClient } from "@/protoFleet/api/clients";
 import { BuiltinKey, type Role } from "@/protoFleet/api/generated/authz/v1/authz_pb";
-import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { useAuthErrors } from "@/protoFleet/store";
+import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 
 /** Stable identifier code uses for a built-in role. Mirrors authz.BuiltinKey on the server. */
 export type BuiltinRoleKey = "SUPER_ADMIN" | "ADMIN" | "FIELD_TECH";
@@ -80,7 +79,7 @@ const pbToRoleItem = (pb: Role): RoleItem => ({
 });
 
 const useRoleManagement = () => {
-  const { handleAuthErrors } = useAuthErrors();
+  const reportRpcError = useRpcErrorReporter();
 
   const listRoles = useCallback(
     async ({ onSuccess, onError, onFinally }: ListRolesProps) => {
@@ -90,16 +89,13 @@ const useRoleManagement = () => {
           onSuccess?.(response.roles.map(pbToRoleItem));
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => onError?.(getErrorMessage(err)),
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           onFinally?.();
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const createRole = useCallback(
@@ -114,16 +110,13 @@ const useRoleManagement = () => {
           onSuccess?.(pbToRoleItem(response.role));
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => onError?.(getErrorMessage(err)),
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           onFinally?.();
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const updateRole = useCallback(
@@ -138,16 +131,13 @@ const useRoleManagement = () => {
           onSuccess?.(pbToRoleItem(response.role));
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => onError?.(getErrorMessage(err)),
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           onFinally?.();
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const deleteRole = useCallback(
@@ -158,16 +148,13 @@ const useRoleManagement = () => {
           onSuccess?.();
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => onError?.(getErrorMessage(err)),
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           onFinally?.();
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   return { listRoles, createRole, updateRole, deleteRole };

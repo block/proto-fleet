@@ -10,25 +10,25 @@ import {
   type ImportFromForemanResponse,
 } from "@/protoFleet/api/generated/foremanimport/v1/foremanimport_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { useAuthErrors } from "@/protoFleet/store";
+import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 
 const buildCredentials = (apiKey: string, clientId: string) => create(ForemanCredentialsSchema, { apiKey, clientId });
 
 const useForemanImport = () => {
-  const { handleAuthErrors } = useAuthErrors();
+  const reportRpcError = useRpcErrorReporter();
   const [importPending, setImportPending] = useState(false);
 
   const handleRpcError = useCallback(
     (error: unknown, onError?: (m: string) => void) => {
       if (error instanceof ConnectError) {
-        handleAuthErrors({ error, onError: () => onError?.(getErrorMessage(error, "An unexpected error occurred")) });
+        reportRpcError(error, { onError, fallback: "An unexpected error occurred" });
       } else if (error instanceof Error) {
         onError?.(error.message);
       } else {
         onError?.(getErrorMessage(error));
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const importFromForeman = useCallback(

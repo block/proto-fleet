@@ -11,8 +11,7 @@ import {
 } from "@/protoFleet/api/generated/buildings/v1/buildings_pb";
 import type { FleetListTelemetryRangeFilter } from "@/protoFleet/api/generated/common/v1/fleet_list_stats_pb";
 import type { ComponentType } from "@/protoFleet/api/generated/errors/v1/errors_pb";
-import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { useAuthErrors } from "@/protoFleet/store";
+import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 
 interface ListBuildingsBySiteProps {
   siteId: bigint;
@@ -236,7 +235,7 @@ export const buildingFormValuesFromBuilding = (building: Building): BuildingForm
 });
 
 const useBuildings = () => {
-  const { handleAuthErrors } = useAuthErrors();
+  const reportRpcError = useRpcErrorReporter();
 
   // Lists buildings under a specific site. Thin wrapper over the generic
   // listBuildings that passes a single-element site_ids array.
@@ -253,17 +252,12 @@ const useBuildings = () => {
         onSuccess?.(response.buildings);
       } catch (err) {
         if (signal?.aborted) return;
-        handleAuthErrors({
-          error: err,
-          onError: (error) => {
-            onError?.(getErrorMessage(error));
-          },
-        });
+        reportRpcError(err, { onError });
       } finally {
         onFinally?.();
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   // Generic list: optionally scope to one or more sites and/or the
@@ -295,17 +289,12 @@ const useBuildings = () => {
         onSuccess?.(response.buildings);
       } catch (err) {
         if (signal?.aborted) return;
-        handleAuthErrors({
-          error: err,
-          onError: (error) => {
-            onError?.(getErrorMessage(error));
-          },
-        });
+        reportRpcError(err, { onError });
       } finally {
         onFinally?.();
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   // Lists every building visible to the caller in one round-trip. Used by
@@ -332,17 +321,12 @@ const useBuildings = () => {
         onSuccess?.(response.buildings);
       } catch (err) {
         if (signal?.aborted) return;
-        handleAuthErrors({
-          error: err,
-          onError: (error) => {
-            onError?.(getErrorMessage(error));
-          },
-        });
+        reportRpcError(err, { onError });
       } finally {
         onFinally?.();
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   // Fetches a single building by id. NotFound responses map to onSuccess with
@@ -362,17 +346,12 @@ const useBuildings = () => {
           onSuccess?.(undefined);
           return;
         }
-        handleAuthErrors({
-          error: err,
-          onError: (error) => {
-            onError?.(getErrorMessage(error));
-          },
-        });
+        reportRpcError(err, { onError });
       } finally {
         onFinally?.();
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const listBuildingRacks = useCallback(
@@ -398,17 +377,12 @@ const useBuildings = () => {
         onSuccess?.(rows);
       } catch (err) {
         if (signal?.aborted) return;
-        handleAuthErrors({
-          error: err,
-          onError: (error) => {
-            onError?.(getErrorMessage(error));
-          },
-        });
+        reportRpcError(err, { onError });
       } finally {
         onFinally?.();
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   // createBuilding creates the building and — when a seed is supplied — assigns
@@ -471,17 +445,12 @@ const useBuildings = () => {
         });
       } catch (err) {
         if (signal?.aborted) return;
-        handleAuthErrors({
-          error: err,
-          onError: (error) => {
-            onError?.(getErrorMessage(error), []);
-          },
-        });
+        reportRpcError(err, { onError: (message) => onError?.(message, []) });
       } finally {
         onFinally?.();
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   // createBuildings creates every building in the batch against one site in a
@@ -517,17 +486,12 @@ const useBuildings = () => {
         onSuccess?.(response.buildings);
       } catch (err) {
         if (signal?.aborted) return;
-        handleAuthErrors({
-          error: err,
-          onError: (error) => {
-            onError?.(getErrorMessage(error), []);
-          },
-        });
+        reportRpcError(err, { onError: (message) => onError?.(message, []) });
       } finally {
         onFinally?.();
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const updateBuilding = useCallback(
@@ -555,17 +519,12 @@ const useBuildings = () => {
         if (response.building) onSuccess?.(response.building);
       } catch (err) {
         if (signal?.aborted) return;
-        handleAuthErrors({
-          error: err,
-          onError: (error) => {
-            onError?.(getErrorMessage(error));
-          },
-        });
+        reportRpcError(err, { onError });
       } finally {
         onFinally?.();
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const deleteBuilding = useCallback(
@@ -576,17 +535,12 @@ const useBuildings = () => {
         onSuccess?.(response.unassignedRackCount);
       } catch (err) {
         if (signal?.aborted) return;
-        handleAuthErrors({
-          error: err,
-          onError: (error) => {
-            onError?.(getErrorMessage(error));
-          },
-        });
+        reportRpcError(err, { onError });
       } finally {
         onFinally?.();
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   // assignRacksToBuilding wraps the bulk rack-positioning RPC.
@@ -607,17 +561,12 @@ const useBuildings = () => {
         onSuccess?.(response.siteReassignedDeviceCount);
       } catch (err) {
         if (signal?.aborted) return;
-        handleAuthErrors({
-          error: err,
-          onError: (error) => {
-            onError?.(getErrorMessage(error));
-          },
-        });
+        reportRpcError(err, { onError });
       } finally {
         onFinally?.();
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   // assignDevicesToBuilding wraps the atomic device→building reassignment
@@ -658,17 +607,12 @@ const useBuildings = () => {
         onSuccess?.(response.reassignedCount, response.siteReassignedDeviceCount);
       } catch (err) {
         if (signal?.aborted) return;
-        handleAuthErrors({
-          error: err,
-          onError: (error) => {
-            onError?.(getErrorMessage(error), []);
-          },
-        });
+        reportRpcError(err, { onError: (message) => onError?.(message, []) });
       } finally {
         onFinally?.();
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   return {
