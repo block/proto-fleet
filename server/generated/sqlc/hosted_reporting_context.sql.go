@@ -13,6 +13,25 @@ import (
 	"github.com/lib/pq"
 )
 
+const getContainerMeterReportingHourClosure = `-- name: GetContainerMeterReportingHourClosure :one
+SELECT closed_through,last_success_at FROM container_meter_reporting_hour_control WHERE singleton
+`
+
+type GetContainerMeterReportingHourClosureRow struct {
+	ClosedThrough time.Time
+	LastSuccessAt sql.NullTime
+}
+
+// Each hour before closed_through has its rows. The closer run that ended at
+// last_success_at wrote them, so each of them has a capture time at or before
+// last_success_at.
+func (q *Queries) GetContainerMeterReportingHourClosure(ctx context.Context) (GetContainerMeterReportingHourClosureRow, error) {
+	row := q.queryRow(ctx, q.getContainerMeterReportingHourClosureStmt, getContainerMeterReportingHourClosure)
+	var i GetContainerMeterReportingHourClosureRow
+	err := row.Scan(&i.ClosedThrough, &i.LastSuccessAt)
+	return i, err
+}
+
 const listContainerMeterReportingHours = `-- name: ListContainerMeterReportingHours :many
 SELECT h.device_id,h.bucket,h.decrease_count,h.first_reading_kwh,h.last_reading_kwh
 FROM container_meter_reporting_hour h

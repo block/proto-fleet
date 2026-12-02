@@ -3692,6 +3692,18 @@ func (q *retryingQuerier) GetContainerIdentifiersForCommands(ctx context.Context
 	return result, err
 }
 
+func (q *retryingQuerier) GetContainerMeterReportingHourClosure(ctx context.Context) (GetContainerMeterReportingHourClosureRow, error) {
+	var result GetContainerMeterReportingHourClosureRow
+	err := q.retrier.RetryQuery(ctx, "GetContainerMeterReportingHourClosure", func() error {
+		callResult, callErr := q.next.GetContainerMeterReportingHourClosure(ctx)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) GetContainerMiningTarget(ctx context.Context, arg GetContainerMiningTargetParams) (GetContainerMiningTargetRow, error) {
 	var result GetContainerMiningTargetRow
 	err := q.retrier.RetryQuery(ctx, "GetContainerMiningTarget", func() error {

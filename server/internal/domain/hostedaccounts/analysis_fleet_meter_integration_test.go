@@ -1,6 +1,7 @@
 package hostedaccounts_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -106,6 +107,73 @@ func TestPublishedSourceInputsHoldTheFleetMeterIntervals(t *testing.T) {
 	require.Equal(t, p.Start, meters[0].Start.UTC())
 }
 
+func TestReportPreparationWaitsForTheMeterCloserOnlyWithADeclaredMeter(t *testing.T) {
+	f, account, owner, in, p := reportContextFixture(t)
+	c := in.Coverage[0]
+	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "no meter source", in)
+	require.NoError(t, err)
+
+	// A closer run holds the control row from before its first insert until it commits.
+	writer, err := f.db.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	defer func() { _ = writer.Rollback() }()
+	_, err = writer.ExecContext(t.Context(), `SELECT 1 FROM container_meter_reporting_hour_control WHERE singleton FOR UPDATE`)
+	require.NoError(t, err)
+
+	// An account without a declared meter does not read the hold, so it does not wait.
+	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner}
+	opts.Period.AsOf = reportAsOf(t, f)
+	quick, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	first, err := f.svc.PrepareReport(quick, f.host, f.org, account.AccountID, opts)
+	require.NoError(t, err, "a report without a declared meter must not wait for the meter closer")
+
+	in.Configuration.Sources = append(in.Configuration.Sources, reporting.Source{ID: fmt.Sprintf("%s%d", reporting.FleetMeterSourcePrefix, c.ContainerID), Metric: "meter", SourceRef: "commissioning record"})
+	saved, err = saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, saved.Revision, "declared facility meter", in)
+	require.NoError(t, err)
+	_, err = writer.ExecContext(t.Context(), `INSERT INTO container_meter_reporting_hour(organization_id,device_id,device_identifier,bucket,
+		sample_count,reading_count,first_reading_kwh,first_reading_at,last_reading_kwh,last_reading_at,min_reading_kwh,max_reading_kwh,decrease_count)
+		SELECT $1,d.id,d.device_identifier,$3::timestamptz+n*INTERVAL '1 hour',2,2,
+		 1000+n*10,$3::timestamptz+n*INTERVAL '1 hour',1009+n*10,$3::timestamptz+n*INTERVAL '1 hour'+INTERVAL '59 minutes',1000+n*10,1009+n*10,0
+		FROM device d CROSS JOIN generate_series(0,24) n WHERE d.id=$2`, f.org, c.ContainerID, p.Start)
+	require.NoError(t, err)
+
+	// A recalculated draft with a declared meter waits for the closer. Its
+	// cutoff is then after the capture of the closer's rows.
+	opts.InputRevision, opts.Period.AsOf = saved.Revision, reportAsOf(t, f)
+	opts.ReportID, opts.ExpectedRevision = first.ReportID, first.Revision
+	type prepared struct {
+		report hostedaccounts.ReportRecord
+		err    error
+	}
+	done := make(chan prepared, 1)
+	go func() {
+		report, err := f.svc.PrepareReport(context.WithoutCancel(t.Context()), f.host, f.org, account.AccountID, opts)
+		done <- prepared{report, err}
+	}()
+	require.Eventually(t, func() bool {
+		var waiting int
+		require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'
+			AND query LIKE '%container_meter_reporting_hour_control%FOR SHARE%'`).Scan(&waiting))
+		return waiting == 1
+	}, 10*time.Second, 20*time.Millisecond, "preparation must wait for the meter closer")
+	select {
+	case result := <-done:
+		t.Fatalf("report prepared while the meter closer was in flight: %+v", result.err)
+	default:
+	}
+	require.NoError(t, writer.Commit())
+	draft := <-done
+	require.NoError(t, draft.err)
+
+	// Publication reads the same rows: the first day is measured.
+	issued, err := f.svc.PublishReport(t.Context(), f.host, f.org, account.AccountID, draft.report.ReportID, draft.report.Revision, "reviewed source")
+	require.NoError(t, err)
+	meters := decodedContextSource(t, f, account, issued).Meters
+	require.Len(t, meters, 2)
+	require.Equal(t, "240.000", meters[0].KWh)
+}
+
 func TestReportPreparationReadsTheMeterHoldAsOfTheEvidenceCutoff(t *testing.T) {
 	f, account, owner, in, p := reportContextFixture(t)
 	c := in.Coverage[0]
@@ -155,4 +223,43 @@ func TestReportQueueReadsTheMeterHoldThatTheCloserCapturesAfterThePeriod(t *test
 	require.Contains(t, reasons(end.Add(10*time.Minute)), "meter_missing")
 	// The same input revision gives a new result after the capture.
 	require.NotContains(t, reasons(end.Add(3*time.Hour)), "meter_missing")
+}
+
+func TestReportQueueStopsCalculatingAPeriodAgainOnceTheMeterHoldIsFinal(t *testing.T) {
+	f, client, _, reviewer, input := scheduledReportingFixture(t)
+	c := input.Coverage[0]
+	start := input.Configuration.Schedule.MonthlyStart
+	end := start.AddDate(0, 1, 0)
+	input.Configuration.Schedule.QuarterlyStart, input.Configuration.Schedule.AnnualStart = time.Time{}, time.Time{}
+	input.Configuration.Sources = append(input.Configuration.Sources, reporting.Source{ID: fmt.Sprintf("%s%d", reporting.FleetMeterSourcePrefix, c.ContainerID), Metric: "meter", SourceRef: "commissioning record"})
+	// The hold has no row for the last hour of the period, and the closer has
+	// closed each hour that the period reads.
+	_, err := f.db.ExecContext(t.Context(), `INSERT INTO container_meter_reporting_hour(organization_id,device_id,device_identifier,bucket,captured_at,
+		sample_count,reading_count,first_reading_kwh,first_reading_at,last_reading_kwh,last_reading_at,min_reading_kwh,max_reading_kwh,decrease_count)
+		SELECT $1,d.id,d.device_identifier,$3::timestamptz+n*INTERVAL '1 hour',$3::timestamptz+n*INTERVAL '1 hour'+INTERVAL '90 minutes',2,2,
+		 1000+n*10,$3::timestamptz+n*INTERVAL '1 hour',1009+n*10,$3::timestamptz+n*INTERVAL '1 hour'+INTERVAL '59 minutes',1000+n*10,1009+n*10,0
+		FROM device d CROSS JOIN generate_series(0,$4::int) n WHERE d.id=$2`, f.org, c.ContainerID, start, int(end.Sub(start)/time.Hour)-2)
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(t.Context(), `UPDATE container_meter_reporting_hour_control SET hold_started_at=$1,closed_through=$2,last_success_at=$3 WHERE singleton`,
+		start, end.Add(time.Hour), end.Add(2*time.Hour))
+	require.NoError(t, err)
+	savedReportInputs(t, f, client.AccountID, reviewer, input, 0)
+	reasons := func(now time.Time) []string {
+		t.Helper()
+		require.NoError(t, hostedaccounts.NewReportingJobs(f.svc, nil).Tick(t.Context(), now))
+		page, err := f.svc.HostReportQueue(t.Context(), f.host, f.org, 100, "")
+		require.NoError(t, err)
+		require.Len(t, page.Items, 1)
+		return page.Items[0].Reasons
+	}
+	require.Contains(t, reasons(end.Add(3*time.Hour)), "meter_missing")
+
+	// The closer never adds a row to a closed hour. This row only shows that
+	// the queue keeps its result and does not read the hold again.
+	_, err = f.db.ExecContext(t.Context(), `INSERT INTO container_meter_reporting_hour(organization_id,device_id,device_identifier,bucket,captured_at,
+		sample_count,reading_count,first_reading_kwh,first_reading_at,last_reading_kwh,last_reading_at,min_reading_kwh,max_reading_kwh,decrease_count)
+		SELECT $1,d.id,d.device_identifier,$3::timestamptz,$4,2,2,2000,$3::timestamptz,2009,$3::timestamptz+INTERVAL '59 minutes',2000,2009,0
+		FROM device d WHERE d.id=$2`, f.org, c.ContainerID, end.Add(-time.Hour), end.Add(3*time.Hour))
+	require.NoError(t, err)
+	require.Contains(t, reasons(end.Add(4*time.Hour)), "meter_missing")
 }

@@ -626,6 +626,10 @@ reporting configuration declares it. Add a source with the metric `meter` and
 the ID `fleet_facility_meter:<container device ID>`. The source reference
 must name the record that shows which physical meter the controller reads.
 
+The declaration means that the account takes all the energy of the meter.
+Declare a container only when that is true. For a container that two accounts
+share, use imported meter intervals.
+
 For each declared container, Fleet makes one meter interval for each full
 local day of the reporting time zone in the period:
 
@@ -637,6 +641,9 @@ local day of the reporting time zone in the period:
   the day. If the next hour is not in the hold, Fleet uses the last reading of
   the day.
 - If an hour of the day has no row or no reading, the quality is `missing`.
+- The hold keeps whole UTC hours. In a time zone where local midnight is not
+  on a UTC hour, for example Asia/Kolkata, the quality of each day is
+  `missing`. Import the intervals for such an account.
 - If a reading decreases in the day, the quality is `reset`.
 - If the first reading of the next day is lower than the last reading of the
   day, the quality of the day is `reset`.
@@ -651,7 +658,13 @@ A report reads the hold as of its evidence cutoff. The closer captures an hour
 after the hour ends and the grace time passes. Thus a report with an as-of time
 at the period end has no row for the last hour, and its last day is `missing`.
 The **Create report** form of the report queue sets the as-of time to the
-current time. The report queue reads the hold as of the current time.
+current time. The report queue reads the hold as of the current time. It
+calculates an incomplete period again on each run until the closer has closed
+the hour after the period end. After that, the hold cannot change the period.
+
+Preparation waits for a closer run that is in progress, so the report and its
+publication read the same rows. Only a report whose inputs declare a meter
+waits.
 
 ### How hours close
 

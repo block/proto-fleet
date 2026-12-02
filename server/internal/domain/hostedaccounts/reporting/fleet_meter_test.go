@@ -135,6 +135,20 @@ func TestFleetMeterIntervals(t *testing.T) {
 		require.Len(t, out, 1)
 		require.Equal(t, start.Add(25*time.Hour), out[0].End)
 		require.Equal(t, "250.000", out[0].KWh)
+		// In Asia/Kolkata, local midnight is at 18:30 UTC. No hour gives the
+		// counter at the ends of the day, so each day is missing.
+		kolkata := Configuration{Timezone: "Asia/Kolkata", Sources: config.Sources}
+		start = time.Date(2026, 10, 31, 18, 30, 0, 0, time.UTC)
+		out, err = FleetMeterIntervals(kolkata, container, start, start.Add(48*time.Hour), coverage, nil, hours(start.Truncate(time.Hour), 1000, 50))
+		require.NoError(t, err)
+		require.Len(t, out, 2)
+		for _, interval := range out {
+			require.Equal(t, "missing", interval.Quality)
+			require.Empty(t, interval.KWh)
+			require.Contains(t, interval.SourceRef, "local midnight is not on a UTC hour")
+			require.NoError(t, ValidateFactFields(interval))
+		}
+		require.Equal(t, start, out[0].Start)
 		// A window that does not start on an hour has no first interval.
 		out, err = FleetMeterIntervals(config, container, day.Add(30*time.Minute), day.Add(48*time.Hour), coverage, nil, hours(day, 1000, 48))
 		require.NoError(t, err)

@@ -24,15 +24,18 @@ import (
 
 // ReportQueueState contains workflow facts only; alert payloads never contain report contents.
 type ReportQueueState struct {
-	ActionPath     string              `json:"actionPath"`
-	Kind           string              `json:"kind"`
-	Period         reporting.Period    `json:"period"`
-	OwnerUserID    string              `json:"ownerUserId"`
-	ReportID       string              `json:"reportId,omitempty"`
-	InputRevision  int64               `json:"inputRevision"`
-	ReportRevision int64               `json:"reportRevision,omitempty"`
-	ReportStatus   string              `json:"reportStatus,omitempty"`
-	Complete       bool                `json:"complete"`
+	ActionPath     string           `json:"actionPath"`
+	Kind           string           `json:"kind"`
+	Period         reporting.Period `json:"period"`
+	OwnerUserID    string           `json:"ownerUserId"`
+	ReportID       string           `json:"reportId,omitempty"`
+	InputRevision  int64            `json:"inputRevision"`
+	ReportRevision int64            `json:"reportRevision,omitempty"`
+	ReportStatus   string           `json:"reportStatus,omitempty"`
+	Complete       bool             `json:"complete"`
+	// MeterFinal is true when the meter hold had closed each hour that the
+	// period reads before the result was calculated.
+	MeterFinal     bool                `json:"meterFinal,omitempty"`
 	Request        *ReportRequest      `json:"request,omitempty"`
 	Deadlines      reporting.Deadlines `json:"deadlines"`
 	Reasons        []string            `json:"reasons"`
@@ -720,8 +723,9 @@ func missingReportState(ctx context.Context, q sqlc.Querier, account Account, ke
 			return state, fmt.Errorf("decode cached reporting period: %w", err)
 		}
 		// Meter capture does not change the input revision. Thus an incomplete
-		// period with a Fleet meter is calculated again.
-		meterPending := !state.Complete && len(reporting.FleetMeterContainers(config)) > 0
+		// period with a Fleet meter is calculated again until the hold is final
+		// for the period.
+		meterPending := !state.Complete && !state.MeterFinal && len(reporting.FleetMeterContainers(config)) > 0
 		if state.InputRevision == input.Revision && state.ReportID == "" && !meterPending {
 			state.Reasons = slices.DeleteFunc(state.Reasons, func(reason string) bool {
 				return strings.HasSuffix(reason, "_due") || strings.HasSuffix(reason, "_overdue")
@@ -730,6 +734,17 @@ func missingReportState(ctx context.Context, q sqlc.Querier, account Account, ke
 		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return state, fmt.Errorf("read cached reporting period: %w", err)
+	}
+	// The hold rows are append-only, so once the closer has closed each hour
+	// that the period reads, a later read gives the same result. Read the
+	// closure before the rows: a row that the closure counts is then visible.
+	final := false
+	if len(reporting.FleetMeterContainers(config)) > 0 {
+		closure, err := q.GetContainerMeterReportingHourClosure(ctx)
+		if err != nil {
+			return state, fmt.Errorf("read meter hold closure: %w", err)
+		}
+		final = !closure.ClosedThrough.Before(fleetMeterHoldEnd(p.End)) && closure.LastSuccessAt.Valid && !closure.LastSuccessAt.Time.After(now)
 	}
 	// The closer captures the last hour of a period after the period ends,
 	// thus the meter hold is read as of now, not as of the period end.
@@ -741,7 +756,7 @@ func missingReportState(ctx context.Context, q sqlc.Querier, account Account, ke
 	if err != nil {
 		return state, err
 	}
-	state = ReportQueueState{Kind: p.Kind, Period: p, InputRevision: input.Revision, OwnerUserID: owner, Complete: result.Complete, Deadlines: result.Deadlines, DeliveryStatus: "not_issued", Reasons: []string{"report_missing"}}
+	state = ReportQueueState{Kind: p.Kind, Period: p, InputRevision: input.Revision, OwnerUserID: owner, Complete: result.Complete, MeterFinal: final, Deadlines: result.Deadlines, DeliveryStatus: "not_issued", Reasons: []string{"report_missing"}}
 	if !result.Complete {
 		state.Reasons = append(state.Reasons, "incomplete_inputs")
 	}

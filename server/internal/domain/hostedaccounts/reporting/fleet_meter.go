@@ -52,7 +52,8 @@ func FleetMeterContainers(c Configuration) []int64 {
 // The interval is measured when each hour of the day has a reading and the
 // counter did not go down. Its energy is the counter at the end of the day
 // less the counter at the start. The interval is reset when the counter went
-// down, and missing when an hour has no reading. A counter that went down
+// down, and missing when an hour has no reading or when local midnight is not
+// on a UTC hour. A counter that went down
 // between the last reading of a day and the first reading of the next day
 // makes the earlier day reset.
 func FleetMeterIntervals(c Configuration, container int64, start, end time.Time, coverage []CoverageSegment, imported []MeterInterval, hours []ContainerMeterHour) ([]MeterInterval, error) {
@@ -84,7 +85,7 @@ func FleetMeterIntervals(c Configuration, container int64, start, end time.Time,
 		}
 		day := window{a.UTC(), b.UTC()}
 		a = b
-		if !full || !day.start.Equal(day.start.Truncate(time.Hour)) || !day.end.Equal(day.end.Truncate(time.Hour)) {
+		if !full {
 			continue
 		}
 		site, order, ok := fleetMeterOrder(coverage, container, day)
@@ -93,9 +94,13 @@ func FleetMeterIntervals(c Configuration, container int64, start, end time.Time,
 		}) {
 			continue
 		}
+		// The hold keeps whole UTC hours. Where local midnight is not on a UTC
+		// hour, as in Asia/Kolkata, no hour gives the counter at the ends of
+		// the day, so the day is missing.
+		aligned := day.start.Equal(day.start.Truncate(time.Hour)) && day.end.Equal(day.end.Truncate(time.Hour))
 		var rows []ContainerMeterHour
-		present, complete := false, true
-		for h := day.start; h.Before(day.end); h = h.Add(time.Hour) {
+		present, complete := false, aligned
+		for h := day.start.Truncate(time.Hour); h.Before(day.end); h = h.Add(time.Hour) {
 			row, ok := held[h.Unix()]
 			present = present || ok
 			complete = complete && ok && row.First != nil && row.Last != nil
@@ -115,6 +120,9 @@ func FleetMeterIntervals(c Configuration, container int64, start, end time.Time,
 			End:         day.end,
 			Quality:     "missing",
 			SourceRef:   fmt.Sprintf("container_meter_reporting_hour device %d %s/%s", container, day.start.Format(time.RFC3339), day.end.Format(time.RFC3339)),
+		}
+		if !aligned {
+			interval.SourceRef += "; local midnight is not on a UTC hour"
 		}
 		if complete {
 			last := *rows[len(rows)-1].Last

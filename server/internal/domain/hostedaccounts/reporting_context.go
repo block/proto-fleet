@@ -2,7 +2,9 @@ package hostedaccounts
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -133,6 +135,35 @@ func loadReportingContext(ctx context.Context, q sqlc.Querier, org, account int6
 	return out, nil
 }
 
+// fleetMeterDeclared reports whether the inputs at revision declare a Fleet
+// meter. Preparation rejects any other revision, so the answer holds for the
+// report. An unknown revision gives true, and preparation then fails.
+func fleetMeterDeclared(ctx context.Context, q sqlc.Querier, a reportingAccess, revision int64) (bool, error) {
+	row, err := q.GetReportingInputs(ctx, sqlc.GetReportingInputsParams{OrganizationID: a.account.OrganizationID, AccountID: a.account.ID})
+	if errors.Is(err, sql.ErrNoRows) {
+		// Assumed default inputs declare no meter.
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read reporting inputs: %w", err)
+	}
+	if row.Revision != revision {
+		return true, nil
+	}
+	var config reporting.Configuration
+	if err := json.Unmarshal(row.Configuration, &config); err != nil {
+		return false, fmt.Errorf("decode reporting configuration: %w", err)
+	}
+	return len(reporting.FleetMeterContainers(config)) > 0, nil
+}
+
+// fleetMeterHoldEnd is the exclusive end of the hold hours that the Fleet
+// meter intervals of a window ending at end read. The hour after the window
+// gives the counter at the end of the last day.
+func fleetMeterHoldEnd(end time.Time) time.Time {
+	return end.Add(time.Hour)
+}
+
 // withFleetMeterIntervals adds the meter intervals that Fleet derives from the
 // facility meter hold for the containers that the configuration declares.
 // asOf is the evidence cutoff: the hold is append-only, so a later call with
@@ -145,8 +176,7 @@ func withFleetMeterIntervals(ctx context.Context, q sqlc.Querier, org int64, in 
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("list container meter hours: %w", err)
 		}
-		// The hour after the window gives the counter at the end of the last day.
-		rows, err := q.ListContainerMeterReportingHours(ctx, sqlc.ListContainerMeterReportingHoursParams{OrganizationID: org, DeviceIds: []int64{container}, WindowStart: start, WindowEnd: end.Add(time.Hour), AsOf: asOf})
+		rows, err := q.ListContainerMeterReportingHours(ctx, sqlc.ListContainerMeterReportingHoursParams{OrganizationID: org, DeviceIds: []int64{container}, WindowStart: start, WindowEnd: fleetMeterHoldEnd(end), AsOf: asOf})
 		if err != nil {
 			return nil, fmt.Errorf("list container meter hours: %w", err)
 		}

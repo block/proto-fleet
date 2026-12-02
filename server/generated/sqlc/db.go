@@ -1056,6 +1056,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getContainerIdentifiersForCommandsStmt, err = db.PrepareContext(ctx, getContainerIdentifiersForCommands); err != nil {
 		return nil, fmt.Errorf("error preparing query GetContainerIdentifiersForCommands: %w", err)
 	}
+	if q.getContainerMeterReportingHourClosureStmt, err = db.PrepareContext(ctx, getContainerMeterReportingHourClosure); err != nil {
+		return nil, fmt.Errorf("error preparing query GetContainerMeterReportingHourClosure: %w", err)
+	}
 	if q.getContainerMiningTargetStmt, err = db.PrepareContext(ctx, getContainerMiningTarget); err != nil {
 		return nil, fmt.Errorf("error preparing query GetContainerMiningTarget: %w", err)
 	}
@@ -5797,6 +5800,11 @@ func (q *Queries) Close() error {
 	if q.getContainerIdentifiersForCommandsStmt != nil {
 		if cerr := q.getContainerIdentifiersForCommandsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getContainerIdentifiersForCommandsStmt: %w", cerr)
+		}
+	}
+	if q.getContainerMeterReportingHourClosureStmt != nil {
+		if cerr := q.getContainerMeterReportingHourClosureStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getContainerMeterReportingHourClosureStmt: %w", cerr)
 		}
 	}
 	if q.getContainerMiningTargetStmt != nil {
@@ -11212,6 +11220,7 @@ type Queries struct {
 	getCancelledEnrollmentByFleetNodeStmt                       *sql.Stmt
 	getConnectedPostgresIdentityStmt                            *sql.Stmt
 	getContainerIdentifiersForCommandsStmt                      *sql.Stmt
+	getContainerMeterReportingHourClosureStmt                   *sql.Stmt
 	getContainerMiningTargetStmt                                *sql.Stmt
 	getContainerModuleIdentitiesStmt                            *sql.Stmt
 	getContainerModuleScopeStmt                                 *sql.Stmt
@@ -12568,6 +12577,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getCancelledEnrollmentByFleetNodeStmt:                       q.getCancelledEnrollmentByFleetNodeStmt,
 		getConnectedPostgresIdentityStmt:                            q.getConnectedPostgresIdentityStmt,
 		getContainerIdentifiersForCommandsStmt:                      q.getContainerIdentifiersForCommandsStmt,
+		getContainerMeterReportingHourClosureStmt:                   q.getContainerMeterReportingHourClosureStmt,
 		getContainerMiningTargetStmt:                                q.getContainerMiningTargetStmt,
 		getContainerModuleIdentitiesStmt:                            q.getContainerModuleIdentitiesStmt,
 		getContainerModuleScopeStmt:                                 q.getContainerModuleScopeStmt,
