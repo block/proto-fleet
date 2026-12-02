@@ -38,9 +38,8 @@ func NewRequestLoggingInterceptor(level slog.Level, redactRequestProcedures, red
 }
 
 func (e *RequestLoggingInterceptor) redactsError(procedure string) bool {
-	_, redactRequest := e.redactRequestForProc[procedure]
-	_, redactResponse := e.redactResponseForProc[procedure]
-	return redactRequest || redactResponse || SensitiveBodyProcedures[procedure]
+	_, redact := e.redactRequestForProc[procedure]
+	return redact
 }
 
 func requestErrorAttr(err error, redact bool) slog.Attr {

@@ -211,29 +211,37 @@ func TestStreamBodiesRespectRedactionDirection(t *testing.T) {
 	}
 }
 
-func TestUnaryErrorsRespectResponseOnlyRedaction(t *testing.T) {
+func TestUnaryErrorsRedactOnlyForRequestRedactedProcedures(t *testing.T) {
 	const (
 		procedure = "/test.v1.Service/Unary"
 		errorText = "test-unary-error-text"
 	)
-	for _, redact := range []bool{false, true} {
-		name := "regular"
-		var redactedResponses []string
-		if redact {
-			name = "response redacted"
-			redactedResponses = []string{procedure}
-		}
-		t.Run(name, func(t *testing.T) {
+	sensitiveProcedure := hostedv1connect.HostedAccountServiceListAccountReportsProcedure
+	require.True(t, SensitiveBodyProcedures[sensitiveProcedure])
+	tests := []struct {
+		name      string
+		procedure string
+		requests  []string
+		responses []string
+		redact    bool
+	}{
+		{"regular", procedure, nil, nil, false},
+		{"request redacted", procedure, []string{procedure}, nil, true},
+		{"response redacted", procedure, nil, []string{procedure}, false},
+		{"sensitive body", sensitiveProcedure, nil, nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			out := captureSlogWarn(t)
-			logging := NewRequestLoggingInterceptor(slog.LevelDebug, nil, redactedResponses)
+			logging := NewRequestLoggingInterceptor(slog.LevelDebug, tt.requests, tt.responses)
 			mux := http.NewServeMux()
-			mux.Handle(procedure, connect.NewUnaryHandler(procedure,
+			mux.Handle(tt.procedure, connect.NewUnaryHandler(tt.procedure,
 				func(context.Context, *connect.Request[wrapperspb.StringValue]) (*connect.Response[wrapperspb.StringValue], error) {
 					return nil, fleeterror.NewInternalError(errorText)
 				}, connect.WithInterceptors(logging)))
 			server := httptest.NewServer(mux)
 			defer server.Close()
-			client := connect.NewClient[wrapperspb.StringValue, wrapperspb.StringValue](server.Client(), server.URL+procedure)
+			client := connect.NewClient[wrapperspb.StringValue, wrapperspb.StringValue](server.Client(), server.URL+tt.procedure)
 
 			_, err := client.CallUnary(t.Context(), connect.NewRequest(wrapperspb.String("test-request")))
 			require.Error(t, err)
@@ -241,7 +249,7 @@ func TestUnaryErrorsRespectResponseOnlyRedaction(t *testing.T) {
 
 			logged := out.String()
 			assert.Contains(t, logged, "incoming unary request failed")
-			if redact {
+			if tt.redact {
 				assert.Contains(t, logged, "error_code=internal")
 				assert.NotContains(t, logged, errorText)
 			} else {

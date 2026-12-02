@@ -145,7 +145,7 @@ func TestLogError_RedactedProcedureWarnsWithTypeAndCode(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			slogOut := captureSlogWarn(t)
 			interceptor := NewErrorStackTraceLoggingInterceptor(slog.LevelInfo,
-				NewRequestLoggingInterceptor(slog.LevelInfo, nil, []string{procedure}))
+				NewRequestLoggingInterceptor(slog.LevelInfo, []string{procedure}, nil))
 
 			interceptor.logError(procedure, tt.err)
 

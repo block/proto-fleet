@@ -26,7 +26,8 @@ import (
 
 // RedactedRequestProcedures lists procedures whose requests contain secrets
 // (passwords, pool credentials, provider attestations) and must not be
-// logged at debug level. Error logs record the RPC code for these procedures.
+// logged at debug level. Errors can echo request input, so error logs record
+// only the RPC code for these procedures.
 var RedactedRequestProcedures = []string{
 	pairingv1connect.PairingServicePairProcedure,
 	poolconfigurationsv1connect.PoolConfigurationServiceAuthorizeReviewsProcedure,
@@ -59,6 +60,8 @@ var RedactedRequestProcedures = []string{
 	// ImportSiteMapCsv carries fleet topology plus miner identifiers, IPs, and
 	// MAC addresses in the request body.
 	sitemapv1connect.SiteMapServiceImportSiteMapCsvProcedure,
+	foremanimportv1connect.ForemanImportServiceImportFromForemanProcedure,
+	foremanimportv1connect.ForemanImportServiceCompleteImportProcedure,
 	alertsv1connect.ChannelServiceCreateChannelProcedure,
 	alertsv1connect.ChannelServiceUpdateChannelProcedure,
 	alertsv1connect.ChannelServiceTestChannelProcedure,
