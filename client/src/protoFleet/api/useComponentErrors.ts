@@ -9,6 +9,7 @@ import {
   type Summary,
 } from "@/protoFleet/api/generated/errors/v1/errors_pb";
 import { useAuthErrors, useFleetStore } from "@/protoFleet/store";
+import { usePoll } from "@/shared/hooks/usePoll";
 
 interface ComponentErrorCounts {
   controlBoardErrors: number;
@@ -201,16 +202,18 @@ export const useComponentErrors = (options?: UseComponentErrorsOptions): UseComp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authLoading, deviceIdentifiersKey]);
 
-  // Polling
-  useEffect(() => {
-    if (!options?.pollIntervalMs || authLoading || !enabled) return;
-
-    const intervalId = setInterval(() => {
+  // The effect above makes the first fetch. `fetchData` returns nothing, so
+  // the rate is fixed. The poll starts again when `fetchComponentErrors` changes.
+  usePoll({
+    fetchData: () => {
       void fetchComponentErrors();
-    }, options.pollIntervalMs);
-
-    return () => clearInterval(intervalId);
-  }, [options?.pollIntervalMs, authLoading, enabled, fetchComponentErrors]);
+    },
+    params: fetchComponentErrors,
+    poll: true,
+    pollIntervalMs: options?.pollIntervalMs,
+    enabled: !!options?.pollIntervalMs && !authLoading && enabled,
+    immediate: false,
+  });
 
   return {
     ...errorCounts,

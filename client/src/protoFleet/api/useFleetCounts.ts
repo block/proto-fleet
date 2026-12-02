@@ -4,6 +4,7 @@ import { fleetManagementClient } from "@/protoFleet/api/clients";
 import { GetMinerStateCountsRequestSchema } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import { MinerStateCounts } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import { useAuthErrors } from "@/protoFleet/store";
+import { usePoll } from "@/shared/hooks/usePoll";
 
 // Stable empty default so an absent siteIds option doesn't change scopeKey
 // identity between renders.
@@ -137,16 +138,18 @@ const useFleetCounts = (options?: UseFleetCountsOptions): UseFleetCountsReturn =
     void fetchCounts();
   }, [fetchCounts, scopeKey]);
 
-  // Polling
-  useEffect(() => {
-    if (!options?.pollIntervalMs || !enabled) return;
-
-    const intervalId = setInterval(() => {
+  // The effect above makes the first fetch. `fetchData` returns nothing, so
+  // the rate is fixed. The poll starts again when `fetchCounts` changes.
+  usePoll({
+    fetchData: () => {
       void fetchCounts();
-    }, options.pollIntervalMs);
-
-    return () => clearInterval(intervalId);
-  }, [options?.pollIntervalMs, enabled, fetchCounts]);
+    },
+    params: fetchCounts,
+    poll: true,
+    pollIntervalMs: options?.pollIntervalMs,
+    enabled: !!options?.pollIntervalMs && enabled,
+    immediate: false,
+  });
 
   const refetch = useCallback(() => {
     void fetchCounts();
