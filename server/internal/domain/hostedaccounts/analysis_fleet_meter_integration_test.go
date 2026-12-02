@@ -45,12 +45,7 @@ func TestAccountAnalysisEnergyUsesTheFacilityMeterHoldOfADeclaredContainer(t *te
 
 	// The module has power samples in each hour of the first day: a mean of 1 kW.
 	reportingHourSnapshot(t, f, interval)
-	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hosted_account_reporting_hour(interval_id,bucket,revision,capture_reason,no_source_data,
-		window_start,window_end,hashrate_report_count,hashrate_count,hashrate_positive_count,power_report_count,power_count,power_sum,power_complete,
-		temperature_report_count,temperature_count,state_report_count,state_count)
-		SELECT $1,$2::timestamptz+n*INTERVAL '1 hour',1,'closed',false,$2::timestamptz+n*INTERVAL '1 hour',$2::timestamptz+(n+1)*INTERVAL '1 hour',
-		 0,0,0,2,2,2000,n>=6,0,0,0,0 FROM generate_series(0,23) n`, interval, start)
-	require.NoError(t, err)
+	reportingPowerHours(t, f, interval, start, 24, `0,0,0,2,2,2000,n>=6`)
 
 	inputs := reportingInputs(t, f, a.AccountID, f.host)
 	inputs.Configuration.Prerequisites = []reporting.Prerequisite{{Key: "G3", Ready: true, Owner: "Meter owner", SourceRef: "signed meter validation"}}
@@ -129,12 +124,7 @@ func TestAccountAnalysisEnergyDoesNotCallAMinerHourPartialWhenOnlyHashrateIsMiss
 	// Three hours have power in each report but no hashrate, so the paired flag
 	// power_complete is false. One hour has a report with no power value.
 	reportingHourSnapshot(t, f, c.AllocationIntervalID)
-	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hosted_account_reporting_hour(interval_id,bucket,revision,capture_reason,no_source_data,
-		window_start,window_end,hashrate_report_count,hashrate_count,hashrate_positive_count,power_report_count,power_count,power_sum,power_complete,
-		temperature_report_count,temperature_count,state_report_count,state_count)
-		SELECT $1,$2::timestamptz+n*INTERVAL '1 hour',1,'closed',false,$2::timestamptz+n*INTERVAL '1 hour',$2::timestamptz+(n+1)*INTERVAL '1 hour',
-		 2,0,0,2,CASE WHEN n=3 THEN 1 ELSE 2 END,CASE WHEN n=3 THEN 3000 ELSE 6000 END,false,0,0,0,0 FROM generate_series(0,3) n`, c.AllocationIntervalID, p.Start)
-	require.NoError(t, err)
+	reportingPowerHours(t, f, c.AllocationIntervalID, p.Start, 4, `2,0,0,2,CASE WHEN n=3 THEN 1 ELSE 2 END,CASE WHEN n=3 THEN 3000 ELSE 6000 END,false`)
 
 	request := analysisRequest(account.AccountID, "energy_usage")
 	request.Start, request.End = timestamppb.New(p.Start), timestamppb.New(p.Start.Add(24*time.Hour))
@@ -154,12 +144,7 @@ func TestAccountAnalysisEnergyCountsAnHourOnceAcrossAdjacentCoverageRecords(t *t
 	require.NoError(t, err)
 	// The hour at 01:00 is in the two records. Each of four hours has 3 kW.
 	reportingHourSnapshot(t, f, first.AllocationIntervalID)
-	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hosted_account_reporting_hour(interval_id,bucket,revision,capture_reason,no_source_data,
-		window_start,window_end,hashrate_report_count,hashrate_count,hashrate_positive_count,power_report_count,power_count,power_sum,power_complete,
-		temperature_report_count,temperature_count,state_report_count,state_count)
-		SELECT $1,$2::timestamptz+n*INTERVAL '1 hour',1,'closed',false,$2::timestamptz+n*INTERVAL '1 hour',$2::timestamptz+(n+1)*INTERVAL '1 hour',
-		 2,2,2,2,2,6000,true,0,0,0,0 FROM generate_series(0,3) n`, first.AllocationIntervalID, p.Start)
-	require.NoError(t, err)
+	reportingPowerHours(t, f, first.AllocationIntervalID, p.Start, 4, `2,2,2,2,2,6000,true`)
 
 	request := analysisRequest(account.AccountID, "energy_usage")
 	request.Start, request.End = timestamppb.New(p.Start), timestamppb.New(p.Start.Add(24*time.Hour))
@@ -324,4 +309,20 @@ func TestReportQueueStopsCalculatingAPeriodAgainOnceTheMeterHoldIsFinal(t *testi
 		FROM device d WHERE d.id=$2`, f.org, c.ContainerID, end.Add(-time.Hour), end.Add(3*time.Hour))
 	require.NoError(t, err)
 	require.Contains(t, reasons(end.Add(4*time.Hour)), "meter_missing")
+}
+
+// reportingPowerHours inserts closed hours for an interval from start. The
+// values are SQL for the hashrate report count, hashrate count, positive
+// hashrate count, power report count, power count, power sum and power
+// completeness of hour n.
+func reportingPowerHours(t *testing.T, f fixture, interval int64, start time.Time, hours int, values string) {
+	t.Helper()
+	//nolint:gosec // the values are constants of the tests
+	query := `INSERT INTO hosted_account_reporting_hour(interval_id,bucket,revision,capture_reason,no_source_data,
+		window_start,window_end,hashrate_report_count,hashrate_count,hashrate_positive_count,power_report_count,power_count,power_sum,power_complete,
+		temperature_report_count,temperature_count,state_report_count,state_count)
+		SELECT $1,$2::timestamptz+n*INTERVAL '1 hour',1,'closed',false,$2::timestamptz+n*INTERVAL '1 hour',$2::timestamptz+(n+1)*INTERVAL '1 hour',
+		 ` + values + `,0,0,0,0 FROM generate_series(0,$3::int-1) n`
+	_, err := f.db.ExecContext(t.Context(), query, interval, start, hours)
+	require.NoError(t, err)
 }

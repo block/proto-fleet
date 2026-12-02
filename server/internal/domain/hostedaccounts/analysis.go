@@ -354,13 +354,16 @@ func analysisEnergy(ctx context.Context, q sqlc.Querier, org int64, e miningEsta
 	if err != nil {
 		return nil, err
 	}
+	// The lines do not count the same power twice: an allocation is for a miner
+	// or a hashboard, and a hashboard is not a part of a miner. A module line
+	// comes only from coverage that ended before its hashboards had allocations.
 	var wattHours float64
 	var hours, powerHours, partialHours int64
 	for _, line := range lines {
 		kind := map[int32]string{reporting.AssetKindMiner: "Miner", reporting.AssetKindModule: "Module", reporting.AssetKindHashboard: "Hashboard"}[line.Kind]
 		reading := analysisUnavailable
 		if line.PowerHours > 0 {
-			reading = strconv.FormatFloat(line.WattHours/1000, 'f', 3, 64)
+			reading = analysisKilowattHours(line.WattHours)
 		}
 		analysisRow(equipment, kind, analysisCount(line.Asset), analysisCount(line.Site), analysisCount(line.Container), reading, analysisCount(line.PowerHours), analysisCount(line.PartialHours), analysisCount(line.Hours))
 		wattHours, hours, powerHours, partialHours = wattHours+line.WattHours, hours+line.Hours, powerHours+line.PowerHours, partialHours+line.PartialHours
@@ -368,7 +371,7 @@ func analysisEnergy(ctx context.Context, q sqlc.Querier, org int64, e miningEsta
 	if powerHours == 0 {
 		analysisRow(summary, "Estimated equipment energy", analysisUnavailable, "kWh", "No sampled power")
 	} else {
-		analysisRow(summary, "Estimated equipment energy", strconv.FormatFloat(wattHours/1000, 'f', 3, 64), "kWh", fmt.Sprintf("Estimate from sampled power; %d of %d asset hours have data, %d of them partial", powerHours, hours, partialHours))
+		analysisRow(summary, "Estimated equipment energy", analysisKilowattHours(wattHours), "kWh", fmt.Sprintf("Estimate from sampled power; %d of %d asset hours have data, %d of them partial", powerHours, hours, partialHours))
 	}
 	meterLabels := map[string]string{}
 	for _, c := range inputs.Coverage {
@@ -721,4 +724,9 @@ func analysisCSV(result *pb.AccountAnalysis) ([]byte, error) {
 	}
 	w.Flush()
 	return buffer.Bytes(), w.Error()
+}
+
+// analysisKilowattHours shows watt-hours as kWh with three decimal places.
+func analysisKilowattHours(wattHours float64) string {
+	return strconv.FormatFloat(wattHours/1000, 'f', 3, 64)
 }
