@@ -36,7 +36,7 @@ func (h *Handler) GetAssignments(ctx context.Context, req *connect.Request[pb.Ge
 			}
 			response.SelectedCount += miners.SelectedCount
 			for _, row := range miners.Assignments {
-				response.Assignments = append(response.Assignments, &pb.EquipmentAssignment{DeviceId: row.DeviceID, DeviceIdentifier: row.DeviceIdentifier, DeviceName: fleetmanagement.ComposeDeviceName(row.CustomName, row.Manufacturer, row.Model), MacAddress: row.MacAddress, ConfigurationId: row.ConfigurationID, Name: row.Name, OperationId: row.OperationID, State: row.State, ResultCode: row.ResultCode, UpdatedAt: timestamppb.New(row.UpdatedAt)})
+				response.Assignments = append(response.Assignments, &pb.EquipmentAssignment{DeviceId: row.DeviceID, DeviceIdentifier: row.DeviceIdentifier, DeviceName: fleetmanagement.ComposeDeviceName(row.CustomName, row.Manufacturer, row.Model), MacAddress: row.MacAddress, ConfigurationId: row.ConfigurationID, Name: row.Name, OperationId: row.OperationID, State: row.State, ResultCode: row.ResultCode, UpdatedAt: timestamppb.New(row.UpdatedAt), Sv2Translated: row.Sv2Translated, Sv2BridgeEligible: miners.BridgeEligible[row.DeviceID]})
 			}
 		}
 		return connect.NewResponse(response), nil
@@ -47,7 +47,7 @@ func (h *Handler) GetAssignments(ctx context.Context, req *connect.Request[pb.Ge
 	}
 	response := &pb.GetAssignmentsResponse{SelectedCount: result.SelectedCount}
 	for _, row := range result.Assignments {
-		response.Assignments = append(response.Assignments, &pb.EquipmentAssignment{DeviceId: row.DeviceID, DeviceIdentifier: row.DeviceIdentifier, DeviceName: fleetmanagement.ComposeDeviceName(row.CustomName, row.Manufacturer, row.Model), MacAddress: row.MacAddress, ConfigurationId: row.ConfigurationID, Name: row.Name, OperationId: row.OperationID, State: row.State, ResultCode: row.ResultCode, UpdatedAt: timestamppb.New(row.UpdatedAt)})
+		response.Assignments = append(response.Assignments, &pb.EquipmentAssignment{DeviceId: row.DeviceID, DeviceIdentifier: row.DeviceIdentifier, DeviceName: fleetmanagement.ComposeDeviceName(row.CustomName, row.Manufacturer, row.Model), MacAddress: row.MacAddress, ConfigurationId: row.ConfigurationID, Name: row.Name, OperationId: row.OperationID, State: row.State, ResultCode: row.ResultCode, UpdatedAt: timestamppb.New(row.UpdatedAt), Sv2Translated: row.Sv2Translated, Sv2BridgeEligible: result.BridgeEligible[row.DeviceID]})
 	}
 	return connect.NewResponse(response), nil
 }
@@ -155,6 +155,9 @@ func reviewDTO(review domain.Review) *pb.ReviewEditResponse {
 		}
 	}
 	for _, equipment := range review.Equipment {
+		if equipment.Kind == domain.TargetDevice && equipment.SV2Bridge {
+			result.TranslatedMiners++
+		}
 		result.Equipment = append(result.Equipment, &pb.ReviewedEquipment{Kind: equipment.Kind, TargetId: equipment.ID, Label: equipment.Label, DeviceIdentifier: equipment.DeviceIdentifier})
 	}
 	return result
@@ -209,7 +212,7 @@ func (h *Handler) ReviewAssignment(ctx context.Context, req *connect.Request[pb.
 		return nil, err
 	}
 	result := reviewDTO(review)
-	return connect.NewResponse(&pb.ReviewAssignmentResponse{ReviewId: result.ReviewId, Configuration: result.Configuration, AffectedMiners: result.AffectedMiners, AffectedHashboards: result.AffectedHashboards, ExpiresAt: result.ExpiresAt, Equipment: result.Equipment}), nil
+	return connect.NewResponse(&pb.ReviewAssignmentResponse{ReviewId: result.ReviewId, Configuration: result.Configuration, AffectedMiners: result.AffectedMiners, AffectedHashboards: result.AffectedHashboards, ExpiresAt: result.ExpiresAt, Equipment: result.Equipment, TranslatedMiners: result.TranslatedMiners}), nil
 }
 func (h *Handler) GetOperation(ctx context.Context, req *connect.Request[pb.GetOperationRequest]) (*connect.Response[pb.GetOperationResponse], error) {
 	operation, err := h.service.GetOperation(ctx, req.Msg.AccountId, req.Msg.OperationId)
@@ -218,7 +221,7 @@ func (h *Handler) GetOperation(ctx context.Context, req *connect.Request[pb.GetO
 	}
 	result := &pb.GetOperationResponse{Kind: operation.Kind, OperationId: operation.ID, ConfigurationId: operation.ConfigurationID, ConfigurationName: operation.Name, CreatedAt: timestamppb.New(operation.CreatedAt)}
 	for _, target := range operation.Targets {
-		result.Targets = append(result.Targets, &pb.OperationTarget{Kind: target.Kind, TargetId: target.ID, State: target.State, ResultCode: target.ResultCode, Label: target.Label, MacAddress: target.MACAddress, DeviceIdentifier: target.DeviceIdentifier, UpdatedAt: timestamppb.New(target.UpdatedAt)})
+		result.Targets = append(result.Targets, &pb.OperationTarget{Kind: target.Kind, TargetId: target.ID, State: target.State, ResultCode: target.ResultCode, Label: target.Label, MacAddress: target.MACAddress, DeviceIdentifier: target.DeviceIdentifier, UpdatedAt: timestamppb.New(target.UpdatedAt), Sv2Translated: target.SV2Bridge})
 	}
 	return connect.NewResponse(result), nil
 }
@@ -236,7 +239,7 @@ func (h *Handler) ReviewRetry(ctx context.Context, req *connect.Request[pb.Revie
 		return nil, err
 	}
 	result := reviewDTO(review)
-	return connect.NewResponse(&pb.ReviewRetryResponse{ReviewId: result.ReviewId, Configuration: result.Configuration, AffectedMiners: result.AffectedMiners, AffectedHashboards: result.AffectedHashboards, ExpiresAt: result.ExpiresAt, Equipment: result.Equipment}), nil
+	return connect.NewResponse(&pb.ReviewRetryResponse{ReviewId: result.ReviewId, Configuration: result.Configuration, AffectedMiners: result.AffectedMiners, AffectedHashboards: result.AffectedHashboards, ExpiresAt: result.ExpiresAt, Equipment: result.Equipment, TranslatedMiners: result.TranslatedMiners}), nil
 }
 
 func (h *Handler) ListOperations(ctx context.Context, req *connect.Request[pb.ListOperationsRequest]) (*connect.Response[pb.ListOperationsResponse], error) {
@@ -291,7 +294,7 @@ func checkResponse(result domain.CheckResult) *pb.CheckConfigurationResponse {
 	} // #nosec G115 -- bounded pool priorities.
 	for _, p := range result.Reported {
 		if p.Priority >= 0 {
-			response.Reported = append(response.Reported, &pb.ReportedPool{Priority: uint32(p.Priority), Url: p.URL, Username: p.Username})
+			response.Reported = append(response.Reported, &pb.ReportedPool{Priority: uint32(p.Priority), Url: p.URL, Username: p.Username, Sv2Translated: p.SV2Translated})
 		}
 	} // #nosec G115 -- nonnegative int32 priority.
 	return response

@@ -21,6 +21,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/miner/interfaces"
 	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
 	"github.com/block/proto-fleet/server/internal/domain/session"
+	"github.com/block/proto-fleet/server/internal/domain/sv2"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
@@ -45,13 +46,20 @@ type BoardApplications interface {
 	ExecutePoolConfiguration(ctx context.Context, orgID int64, operationID string, deviceID int64) error
 }
 
+type SV2RouteProvider interface {
+	EnsureRoute(ctx context.Context, organizationID int64, upstreamURL, username, minerIP string) (localURL, localPassword string, err error)
+}
+
 func (w *Worker) WithBoardApplications(boards BoardApplications) *Worker { w.boards = boards; return w }
 
 func (w *Worker) WithRemovals(c *Checker) *Worker { w.removals = c; return w }
 
+func (w *Worker) WithSV2Bridge(bridge SV2RouteProvider) *Worker { w.sv2Bridge = bridge; return w }
+
 type Worker struct {
 	removals   *Checker
 	boards     BoardApplications
+	sv2Bridge  SV2RouteProvider
 	conn       *sql.DB
 	queries    sqlc.Querier
 	repository *poolconfigurations.Repository
@@ -306,7 +314,21 @@ func (w *Worker) Execute(ctx context.Context, orgID int64, operationID string, t
 					if err != nil {
 						return fleeterror.NewInternalError("read approved pool credential failed")
 					}
-					desired[i] = dto.MiningPool{Priority: uint32(i), URL: slot.URL, Username: binding.Usernames[i], Password: string(password)} // #nosec G115 -- at most three slots.
+					pool := dto.MiningPool{Priority: uint32(i), URL: slot.URL, Username: binding.Usernames[i], Password: string(password)} // #nosec G115 -- at most three slots.
+					if binding.SV2Bridge && sv2.IsSV2URL(slot.URL) {
+						if w.sv2Bridge == nil {
+							code = codeUnavailable
+							return devicewrite.NotDispatched(fleeterror.NewUnavailableErrorf("Stratum V2 translation bridge is unavailable"))
+						}
+						localURL, localPassword, routeErr := w.sv2Bridge.EnsureRoute(ctx, orgID, slot.URL, slot.Username, string(miner.GetConnectionInfo().IPAddress))
+						if routeErr != nil {
+							code = codeUnavailable
+							return devicewrite.NotDispatched(routeErr)
+						}
+						pool.URL = localURL
+						pool.Password = localPassword
+					}
+					desired[i] = pool
 				}
 				payload := dto.UpdateMiningPoolsPayload{DefaultPool: desired[0]}
 				if len(desired) > 1 {
