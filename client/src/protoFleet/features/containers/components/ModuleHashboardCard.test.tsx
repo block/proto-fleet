@@ -4,6 +4,8 @@ import { create } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import ModuleHashboardCard from "./ModuleHashboardCard";
 import { HashboardSlotSchema } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
+import { EquipmentAssignmentSchema } from "@/protoFleet/api/generated/poolconfigurations/v1/poolconfigurations_pb";
+import { PoolAssignmentsContext } from "@/protoFleet/features/poolConfigurations/assignmentContext";
 
 const settings = vi.hoisted(() => ({ unit: "C" }));
 vi.mock("@/protoFleet/store", async (importOriginal) => ({
@@ -13,6 +15,54 @@ vi.mock("@/protoFleet/store", async (importOriginal) => ({
 beforeEach(() => {
   settings.unit = "C";
 });
+
+it.each([false, true])("shows current board telemetry without pool configuration (assigned: %s)", (assigned) => {
+  const now = Date.now();
+  const slot = create(HashboardSlotSchema, {
+    position: 1,
+    occupancy: "occupied",
+    observedAt: timestampFromMs(now),
+    board: {
+      hashboardId: 11n,
+      installationId: 21n,
+      state: "active",
+      observedAt: timestampFromMs(now),
+      stateObservedAt: timestampFromMs(now),
+      hashrateHs: 200e12,
+    },
+  });
+  render(
+    <PoolAssignmentsContext.Provider
+      value={
+        assigned
+          ? {
+              byIdentifier: new Map(),
+              byId: new Map(),
+              boards: [
+                create(EquipmentAssignmentSchema, {
+                  hashboardId: 11n,
+                  installationId: 21n,
+                  configurationId: "config-1",
+                  name: "Production",
+                  state: "verified",
+                }),
+              ],
+              readable: true,
+              loading: false,
+              error: null,
+              refresh: vi.fn(),
+            }
+          : null
+      }
+    >
+      <ModuleHashboardCard slot={slot} now={now} />
+    </PoolAssignmentsContext.Provider>,
+  );
+  expect(screen.getByText("200.0 TH/s")).toBeInTheDocument();
+  expect(screen.queryByText("Unavailable")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Production" })).not.toBeInTheDocument();
+});
+
 it("expires board measurements separately from state and keeps installed hardware identity", () => {
   const now = Date.now();
   const slot = create(HashboardSlotSchema, {
