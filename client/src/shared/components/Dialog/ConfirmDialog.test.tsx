@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { type ConfirmBusyRule, getConfirmActions } from "./confirmActions";
 import ConfirmDialog from "./ConfirmDialog";
 import { variants } from "@/shared/components/Button";
+import Modal from "@/shared/components/Modal";
 import { useEscapeDismiss } from "@/shared/hooks/useEscapeDismiss";
 
 const pressEscape = () => fireEvent.keyDown(document, { key: "Escape" });
@@ -141,6 +142,23 @@ describe("getConfirmActions", () => {
     expect(getConfirmActions({ ...options, busy: true }).onDismiss).toBeUndefined();
     expect(getConfirmActions({ ...options, busy: true, whileBusy: "escapeOnly" }).onDismiss).toBe(options.onDismiss);
     expect(getConfirmActions({ ...options, busy: true, whileBusy: "dismissible" }).onDismiss).toBe(options.onDismiss);
+  });
+
+  it("gives buttons that do not close a Modal on a click", () => {
+    const onConfirm = vi.fn();
+    const onDismiss = vi.fn();
+    const modalDismiss = vi.fn();
+    const { buttons } = getConfirmActions({ ...options, onConfirm, onDismiss });
+    render(
+      <Modal title="Save changes?" dialogLabel="Save changes?" onDismiss={modalDismiss} buttons={buttons}>
+        Content
+      </Modal>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(modalDismiss).not.toHaveBeenCalled();
   });
 
   it("calls the handlers with no argument", () => {

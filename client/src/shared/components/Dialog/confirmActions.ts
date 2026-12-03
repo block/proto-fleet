@@ -31,9 +31,13 @@ export interface ConfirmActionsOptions {
   onDismiss: () => void;
 }
 
+// A `Modal` closes on a click of a primary button unless the button sets
+// `dismissModalOnClick: false`. The confirm flow must stay open while busy.
+type ConfirmButtonProps = ButtonProps & { dismissModalOnClick: false };
+
 interface ConfirmActions {
-  /** The cancel button, then the confirm button. */
-  buttons: ButtonProps[];
+  /** The cancel button, then the confirm button. They work in a `Dialog` and in a `Modal`. */
+  buttons: ConfirmButtonProps[];
   /** The `onDismiss` value for the dialog or the modal. It is `undefined` while the dismissal is locked. */
   onDismiss: (() => void) | undefined;
 }
@@ -63,6 +67,7 @@ export const getConfirmActions = ({
         variant: variants.secondary,
         onClick: () => onDismiss(),
         disabled: cancelLocked,
+        dismissModalOnClick: false,
       },
       {
         text: confirmText,
@@ -70,6 +75,7 @@ export const getConfirmActions = ({
         onClick: () => onConfirm(),
         loading: busy,
         disabled: confirmDisabled,
+        dismissModalOnClick: false,
       },
     ],
     onDismiss: dismissLocked ? undefined : onDismiss,

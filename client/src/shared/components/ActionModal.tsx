@@ -72,7 +72,7 @@ export const ActionModal = ({
       onDismiss={dismiss}
       manageFocus
       initialFocus={initialFocus}
-      buttons={buttons.map((button) => ({ ...button, dismissModalOnClick: false }))}
+      buttons={buttons}
     >
       {content}
     </Modal>
