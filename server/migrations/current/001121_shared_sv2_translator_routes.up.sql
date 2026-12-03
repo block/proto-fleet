@@ -6,14 +6,20 @@ ALTER TABLE pool_configuration_operation_target
 
 UPDATE pool_configuration_operation_target
 SET applied_at = updated_at
-WHERE state IN ('verified', 'applied_unverified')
-  AND applied_at IS NULL;
+WHERE applied_at IS NULL
+  AND (
+      state IN ('verified', 'applied_unverified')
+      OR (state = 'different' AND NULLIF(reviewed_binding, '') IS NOT NULL AND (reviewed_binding::jsonb ->> 'sv2_bridge') = 'true')
+  );
 
 CREATE FUNCTION preserve_pool_target_applied_at() RETURNS trigger AS $$
 BEGIN
     IF TG_OP = 'UPDATE' AND OLD.applied_at IS NOT NULL THEN
         NEW.applied_at := OLD.applied_at;
-    ELSIF NEW.state IN ('verified', 'applied_unverified') AND NEW.applied_at IS NULL THEN
+    ELSIF NEW.applied_at IS NULL AND (
+        NEW.state IN ('verified', 'applied_unverified')
+        OR (NEW.state = 'different' AND NULLIF(NEW.reviewed_binding, '') IS NOT NULL AND (NEW.reviewed_binding::jsonb ->> 'sv2_bridge') = 'true')
+    ) THEN
         NEW.applied_at := clock_timestamp();
     END IF;
     RETURN NEW;

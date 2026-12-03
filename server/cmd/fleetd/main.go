@@ -855,7 +855,11 @@ func start(config *Config) (result error) {
 			sv2Cfg.Enabled = false
 		}
 	}
-	sv2Bridge, err := sv2translator.NewManager(sv2Cfg, sv2translator.NewSQLRouteStore(conn))
+	sv2Store, err := sv2translator.NewSQLRouteStoreWithPortRange(conn, sv2Cfg.PortMin, sv2Cfg.PortMax)
+	if err != nil {
+		return fmt.Errorf("initialize SV2 translator route store: %w", err)
+	}
+	sv2Bridge, err := sv2translator.NewManager(sv2Cfg, sv2Store)
 	if err != nil {
 		return fmt.Errorf("initialize SV2 translator bridge: %w", err)
 	}
