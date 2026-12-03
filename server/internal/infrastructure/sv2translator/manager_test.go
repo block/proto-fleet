@@ -519,8 +519,10 @@ func TestManagerSuperviseHandlesRestartFailureAndCancelWithoutPanic(t *testing.T
 
 func TestExecProcessStarterBroadcastsExitToWaitAndStop(t *testing.T) {
 	// Spawn a lightweight shell script that traps SIGTERM and exits immediately.
+	// Using background sleep + wait ensures POSIX sh handles SIGTERM immediately
+	// instead of deferring trap execution until a foreground sleep completes.
 	scriptPath := filepath.Join(t.TempDir(), "fake-translator.sh")
-	err := os.WriteFile(scriptPath, []byte("#!/bin/sh\ntrap 'exit 0' TERM\nwhile true; do sleep 1; done\n"), 0o700)
+	err := os.WriteFile(scriptPath, []byte("#!/bin/sh\ntrap 'kill $pid 2>/dev/null; exit 0' TERM\nsleep 30 &\npid=$!\nwait $pid\n"), 0o700)
 	require.NoError(t, err)
 
 	wait, stop, err := execProcessStarter(scriptPath, "unused.toml")
@@ -548,4 +550,117 @@ func TestExecProcessStarterBroadcastsExitToWaitAndStop(t *testing.T) {
 	// Subsequent stop() and wait() calls remain safe and non-blocking.
 	stop()
 	_ = wait()
+}
+
+func TestManagerAddressFamilyValidation(t *testing.T) {
+	store := newMemoryRouteStore(reserveFreePort(t))
+
+	// Explicit IPv6 advertise host is incompatible with IPv4 wildcard listener.
+	_, err := newManager(Config{
+		Enabled:       true,
+		BinaryPath:    "translator_sv2",
+		DataDir:       t.TempDir(),
+		ListenAddress: "0.0.0.0",
+		AdvertiseHost: "fd00::1",
+	}, store, tcpFakeStarter(t, nil))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "address family")
+
+	// Explicit IPv4 advertise host is incompatible with IPv6 wildcard listener.
+	_, err = newManager(Config{
+		Enabled:       true,
+		BinaryPath:    "translator_sv2",
+		DataDir:       t.TempDir(),
+		ListenAddress: "::",
+		AdvertiseHost: "192.168.10.5",
+	}, store, tcpFakeStarter(t, nil))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "address family")
+
+	// IPv4 listener rejects IPv6 miners during auto-detection.
+	mgrV4, err := newManager(Config{
+		Enabled:       true,
+		BinaryPath:    "translator_sv2",
+		DataDir:       t.TempDir(),
+		ListenAddress: "0.0.0.0",
+	}, store, tcpFakeStarter(t, nil))
+	require.NoError(t, err)
+
+	_, err = mgrV4.advertiseHostForMiner("fd00::10")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "address family")
+
+	_, err = mgrV4.advertiseHostForMiner("::1")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "address family")
+
+	// IPv6 wildcard listener rejects IPv4 miners and resolves IPv6 loopback.
+	mgrV6, err := newManager(Config{
+		Enabled:       true,
+		BinaryPath:    "translator_sv2",
+		DataDir:       t.TempDir(),
+		ListenAddress: "::",
+	}, store, tcpFakeStarter(t, nil))
+	require.NoError(t, err)
+
+	_, err = mgrV6.advertiseHostForMiner("127.0.0.1")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "address family")
+
+	hostV6, err := mgrV6.advertiseHostForMiner("::1")
+	require.NoError(t, err)
+	assert.Equal(t, "::1", hostV6)
+}
+
+func TestManagerAutoAdvertiseSubnets(t *testing.T) {
+	store := newMemoryRouteStore(reserveFreePort(t))
+
+	// Invalid CIDR fails fast at startup.
+	_, err := newManager(Config{
+		Enabled:              true,
+		BinaryPath:           "translator_sv2",
+		DataDir:              t.TempDir(),
+		ListenAddress:        "0.0.0.0",
+		AutoAdvertiseSubnets: "not-a-cidr",
+	}, store, tcpFakeStarter(t, nil))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "SV2_TRANSLATOR_AUTO_ADVERTISE_SUBNETS")
+
+	// Dev bridge subnet guard blocks LAN miners when AdvertiseHost is unset,
+	// while still allowing loopback and simulated bridge-network miners.
+	mgr, err := newManager(Config{
+		Enabled:              true,
+		BinaryPath:           "translator_sv2",
+		DataDir:              t.TempDir(),
+		ListenAddress:        "0.0.0.0",
+		AutoAdvertiseSubnets: "192.168.2.0/24",
+	}, store, tcpFakeStarter(t, nil))
+	require.NoError(t, err)
+
+	host, err := mgr.advertiseHostForMiner("127.0.0.1")
+	require.NoError(t, err)
+	assert.Equal(t, "127.0.0.1", host)
+
+	_, err = mgr.advertiseHostForMiner("192.168.1.6")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "SV2_TRANSLATOR_ADVERTISE_HOST")
+
+	_, err = mgr.advertiseHostForMiner("")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "SV2_TRANSLATOR_ADVERTISE_HOST")
+
+	// Explicit AdvertiseHost overrides the subnet guard for physical LAN miners.
+	mgrExplicit, err := newManager(Config{
+		Enabled:              true,
+		BinaryPath:           "translator_sv2",
+		DataDir:              t.TempDir(),
+		ListenAddress:        "0.0.0.0",
+		AdvertiseHost:        "192.168.1.66",
+		AutoAdvertiseSubnets: "192.168.2.0/24",
+	}, store, tcpFakeStarter(t, nil))
+	require.NoError(t, err)
+
+	host, err = mgrExplicit.advertiseHostForMiner("192.168.1.6")
+	require.NoError(t, err)
+	assert.Equal(t, "192.168.1.66", host)
 }

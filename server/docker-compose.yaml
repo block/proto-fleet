@@ -46,6 +46,11 @@ services:
       PLUGINS_ENABLED: "true"
       # Use the driver defaults: R2 HTTP(S) plus CT1 native gRPC on 9095.
       PROTO_MINER_PORT: "0"
+      # fleet-api runs on the isolated Docker bridge fleet-network (192.168.2.0/24).
+      # Allow auto-detection only for simulated miners on that bridge so physical LAN
+      # miners are never written an unreachable container IP without an explicit
+      # SV2_TRANSLATOR_ADVERTISE_HOST.
+      SV2_TRANSLATOR_AUTO_ADVERTISE_SUBNETS: "${SV2_TRANSLATOR_AUTO_ADVERTISE_SUBNETS:-192.168.2.0/24}"
     depends_on:
       timescaledb:
         condition: service_healthy
