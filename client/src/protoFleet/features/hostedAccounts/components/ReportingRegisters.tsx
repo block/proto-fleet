@@ -582,6 +582,7 @@ export const ReportingRegisters = (props: Props) => {
       </h3>
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
         <SelectRowList
+          aria-labelledby="reporting-facts"
           type={selectTypes.radio}
           selectRows={reportingRegisters.map((value) => ({
             id: value,

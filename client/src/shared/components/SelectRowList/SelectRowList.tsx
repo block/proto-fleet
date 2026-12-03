@@ -1,22 +1,35 @@
+import { useId } from "react";
 import clsx from "clsx";
 
 import SelectRow, { SelectRowProps } from "./SelectRow";
-import { SelectType } from "@/shared/constants";
+import { SelectType, selectTypes } from "@/shared/constants";
 
 interface SelectRows extends Omit<SelectRowProps, "onChange" | "type"> {
   id: string;
 }
 
 interface SelectRowListProps {
+  "aria-labelledby"?: string;
   className?: string;
   onChange: (id: string, isSelected: boolean) => void;
   selectRows: SelectRows[];
   type: SelectType;
 }
 
-const SelectRowList = ({ className, onChange, selectRows, type }: SelectRowListProps) => {
+const SelectRowList = ({
+  "aria-labelledby": labelledBy,
+  className,
+  onChange,
+  selectRows,
+  type,
+}: SelectRowListProps) => {
+  const name = useId();
   return (
-    <div className={clsx(className)}>
+    <div
+      role={type === selectTypes.radio ? "radiogroup" : "group"}
+      aria-labelledby={labelledBy}
+      className={clsx(className)}
+    >
       {selectRows.map((selectRow, index) => {
         const handleChange = (isSelected: boolean) => {
           onChange(selectRow.id, isSelected);
@@ -31,6 +44,7 @@ const SelectRowList = ({ className, onChange, selectRows, type }: SelectRowListP
               data-testid={selectRow["data-testid"]}
               disabled={selectRow.disabled}
               isSelected={selectRow.isSelected}
+              name={name}
               onChange={handleChange}
               prefixIcon={selectRow.prefixIcon}
               type={type}
