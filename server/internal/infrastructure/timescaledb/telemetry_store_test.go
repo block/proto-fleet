@@ -1689,6 +1689,128 @@ func TestTelemetryStore_GetCombinedMetrics_OrgDailyTailMergesHourlyBucketsLikeDa
 	assert.Zero(t, result.TemperatureStatusCounts[0].CriticalCount, "exclude devices from other organizations")
 }
 
+func TestTelemetryStore_GetCombinedMetrics_YearTailKeepsOnePointPerChartBucket(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
+	// Arrange: a 1y request asks for 32850s buckets, so the hourly tail
+	// merges hours into 10h buckets. Points sit in the first two merged
+	// buckets and in the last three hours, where the 1h raw tail would put
+	// several points into one chart bucket. All hours are materialized.
+	db := testutil.GetTestDB(t)
+	store, err := timescaledb.NewTelemetryStore(db, timescaledb.DefaultConfig())
+	require.NoError(t, err)
+	identifier := fmt.Sprintf("year-tail-device-%d", time.Now().UnixNano())
+	t.Cleanup(func() { cleanupDeviceMetrics(t, db, identifier) })
+
+	const day = 24 * time.Hour
+	end := time.Now().UTC().Truncate(time.Second)
+	start := end.Add(-365 * day)
+	tailBoundary := end.Add(-48 * time.Hour).Truncate(day)
+	insertTestMetrics(t, db, identifier, tailBoundary.Add(30*time.Minute), 100, 60)
+	insertTestMetrics(t, db, identifier, tailBoundary.Add(11*time.Hour), 200, 60)
+	rawTailBoundary := end.Add(-2 * time.Hour).Truncate(time.Hour)
+	for _, offset := range []time.Duration{10 * time.Minute, 70 * time.Minute} {
+		insertTestMetrics(t, db, identifier, rawTailBoundary.Add(offset), 900, 60)
+	}
+	refreshMetricsHourlyAggregate(t, db, tailBoundary.Add(-day), end.Truncate(time.Hour))
+	refreshStatusHourlyAggregate(t, db, tailBoundary.Add(-day), end.Truncate(time.Hour))
+
+	granularity := 32850 * time.Second
+
+	// Act
+	result, err := store.GetCombinedMetrics(t.Context(), models.CombinedMetricsQuery{
+		DeviceIDs:        []models.DeviceIdentifier{models.DeviceIdentifier(identifier)},
+		MeasurementTypes: []models.MeasurementType{models.MeasurementTypeHashrate, models.MeasurementTypeTemperature},
+		TimeRange:        models.TimeRange{StartTime: &start, EndTime: &end},
+		SlideInterval:    &granularity,
+	})
+
+	// Assert: only the merged 10h buckets, which end at the raw tail
+	// boundary, and no two points in one client chart bucket
+	// (chartDataPadding.ts floors epoch milliseconds to the granularity).
+	require.NoError(t, err)
+	var openTimes []time.Time
+	for _, m := range result.Metrics {
+		if m.MeasurementType == models.MeasurementTypeHashrate {
+			openTimes = append(openTimes, m.OpenTime)
+		}
+	}
+	require.Len(t, openTimes, 2)
+	assert.True(t, openTimes[0].Equal(tailBoundary), "got %s", openTimes[0])
+	assert.True(t, openTimes[1].Equal(tailBoundary.Add(10*time.Hour)), "got %s", openTimes[1])
+
+	chartBucket := func(at time.Time) int64 { return at.UnixMilli() / granularity.Milliseconds() }
+	seen := make(map[int64]time.Time)
+	for _, at := range openTimes {
+		previous, ok := seen[chartBucket(at)]
+		assert.False(t, ok, "%s and %s share a chart bucket", previous, at)
+		seen[chartBucket(at)] = at
+	}
+	statusSeen := make(map[int64]bool)
+	for _, count := range result.TemperatureStatusCounts {
+		assert.False(t, statusSeen[chartBucket(count.Timestamp)], "temperature counts share a chart bucket at %s", count.Timestamp)
+		statusSeen[chartBucket(count.Timestamp)] = true
+	}
+}
+
+func TestTelemetryStore_GetCombinedMetrics_DailyTailPowerMatchesDailyAggregateWithMissingReadings(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
+	// Arrange: one hour has a single power reading among three samples, the
+	// next has three readings. A 24h slide merges the whole first tail day
+	// into one bucket, which must equal the daily aggregate for that day.
+	db := testutil.GetTestDB(t)
+	store, err := timescaledb.NewTelemetryStore(db, timescaledb.DefaultConfig())
+	require.NoError(t, err)
+	identifier := fmt.Sprintf("daily-tail-power-device-%d", time.Now().UnixNano())
+	t.Cleanup(func() { cleanupDeviceMetrics(t, db, identifier) })
+
+	const day = 24 * time.Hour
+	end := time.Now().UTC().Truncate(time.Second)
+	start := end.Add(-30 * day)
+	tailBoundary := end.Add(-48 * time.Hour).Truncate(day)
+	for i, power := range []sql.NullFloat64{
+		{Float64: 1000, Valid: true}, {}, {},
+		{Float64: 2000, Valid: true}, {Float64: 2000, Valid: true}, {Float64: 2000, Valid: true},
+	} {
+		at := tailBoundary.Add(time.Duration(i/3)*time.Hour + time.Duration(i%3+1)*10*time.Minute)
+		_, err := db.ExecContext(t.Context(),
+			`INSERT INTO device_metrics (time, device_identifier, hash_rate_hs, temp_c, power_w) VALUES ($1, $2, 100, 60, $3)`,
+			at, identifier, power)
+		require.NoError(t, err)
+	}
+	dayEnd := tailBoundary.Add(day)
+	testutil.RefreshContinuousAggregate(t, db, "device_metrics_daily", &tailBoundary, &dayEnd)
+	refreshMetricsHourlyAggregate(t, db, tailBoundary, dayEnd)
+
+	var dailyPower float64
+	require.NoError(t, db.QueryRowContext(t.Context(),
+		`SELECT avg_power FROM device_metrics_daily WHERE device_identifier = $1 AND bucket = $2`,
+		identifier, tailBoundary,
+	).Scan(&dailyPower))
+	require.InDelta(t, 1750, dailyPower, 1e-9, "daily AVG skips samples without power")
+
+	slide := day
+
+	// Act
+	result, err := store.GetCombinedMetrics(t.Context(), models.CombinedMetricsQuery{
+		DeviceIDs:        []models.DeviceIdentifier{models.DeviceIdentifier(identifier)},
+		MeasurementTypes: []models.MeasurementType{models.MeasurementTypePower},
+		TimeRange:        models.TimeRange{StartTime: &start, EndTime: &end},
+		SlideInterval:    &slide,
+	})
+
+	// Assert: the merged tail bucket weights each hour by its power readings
+	require.NoError(t, err)
+	require.Len(t, result.Metrics, 1)
+	assert.True(t, result.Metrics[0].OpenTime.Equal(tailBoundary), "expected merged bucket at %s, got %s", tailBoundary, result.Metrics[0].OpenTime)
+	assert.InDelta(t, dailyPower, aggValues(result.Metrics[0].AggregatedValues)[models.AggregationTypeAverage], 1e-9)
+}
+
 func TestTelemetryStore_GetCombinedMetrics_UptimeSurvivesEmptyHourlyBodyAndCoversRequestEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping integration test in short mode")

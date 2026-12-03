@@ -126,6 +126,47 @@ func TestMergeHourlyMetricRows(t *testing.T) {
 	})
 }
 
+func TestHourlySampleWeight(t *testing.T) {
+	valid := func(v float64) sql.NullFloat64 { return sql.NullFloat64{Float64: v, Valid: true} }
+
+	// Power derives its reading count from SUM/AVG
+	assert.Equal(t, int64(1), hourlySampleWeight(sqlc.DeviceMetricsHourly{DataPoints: 60, AvgPower: 1000, TotalPower: valid(1000)}, models.MeasurementTypePower))
+	assert.Equal(t, int64(60), hourlySampleWeight(sqlc.DeviceMetricsHourly{DataPoints: 60, AvgPower: 2000, TotalPower: valid(120_000)}, models.MeasurementTypePower))
+	// Without a usable SUM/AVG, and for other measurements, use COUNT(*)
+	assert.Equal(t, int64(60), hourlySampleWeight(sqlc.DeviceMetricsHourly{DataPoints: 60, AvgPower: 1000}, models.MeasurementTypePower))
+	assert.Equal(t, int64(60), hourlySampleWeight(sqlc.DeviceMetricsHourly{DataPoints: 60, TotalPower: valid(0)}, models.MeasurementTypePower))
+	assert.Equal(t, int64(60), hourlySampleWeight(sqlc.DeviceMetricsHourly{DataPoints: 60, AvgTemp: 60}, models.MeasurementTypeTemperature))
+}
+
+func TestMergeHourlyMetricRowsWithMissingReadings(t *testing.T) {
+	origin := time.Date(2026, time.January, 10, 0, 0, 0, 0, time.UTC)
+	valid := func(v float64) sql.NullFloat64 { return sql.NullFloat64{Float64: v, Valid: true} }
+	// Each hour has 60 samples. The first hour has one power and one
+	// temperature reading, the second has sixty of each.
+	rows := []sqlc.DeviceMetricsHourly{
+		{
+			Bucket: origin, DeviceIdentifier: "a", DataPoints: 60,
+			AvgPower: 1000, TotalPower: valid(1000),
+			AvgTemp: 60, MinTemp: valid(60), MaxTemp: valid(60),
+		},
+		{
+			Bucket: origin.Add(time.Hour), DeviceIdentifier: "a", DataPoints: 60,
+			AvgPower: 2000, TotalPower: valid(120_000),
+			AvgTemp: 90, MinTemp: valid(90), MaxTemp: valid(90),
+		},
+	}
+
+	// Act
+	merged := mergeHourlyMetricRows(rows, origin, 3*time.Hour)
+
+	// Assert
+	require.Len(t, merged, 1)
+	assert.InDelta(t, 121_000.0/61, merged[0].AvgPower, 1e-9, "power weights hours by readings")
+	// Known limitation: the hourly aggregate has no temperature reading
+	// count, so hours weigh by all samples. The exact value is 89.5.
+	assert.InDelta(t, 75, merged[0].AvgTemp, 1e-9)
+}
+
 func TestMergeHourlyStatusRows(t *testing.T) {
 	origin := time.Date(2026, time.January, 10, 0, 0, 0, 0, time.UTC)
 	rows := []sqlc.DeviceStatusHourly{

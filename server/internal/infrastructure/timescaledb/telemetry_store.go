@@ -1097,14 +1097,23 @@ func (s *TimescaleTelemetryStore) getCombinedMetricsFromDaily(ctx context.Contex
 // merge keeps the daily body's per-device semantics, so averages and fleet
 // sums agree across the seam. Metric failures propagate for the same reason
 // as in appendHourlyRawTail.
+//
+// The raw tail is at most an hour wide per bucket and covers two to three
+// hours. When the merged buckets are wider than an hour (90d and 1y charts),
+// several raw points and the last merged bucket can share one chart bucket,
+// and the chart keeps only one of them. Raw rows are fleet totals per bucket,
+// so they cannot join the per-device merge. Those requests therefore end at
+// the raw tail boundary: the newest data is at most hourlyRawTailCoverage plus
+// one hour old, which is less than one requested bucket at 1y and about one
+// at 90d.
 func (s *TimescaleTelemetryStore) appendDailyTail(ctx context.Context, query models.CombinedMetricsQuery, body *models.CombinedMetric, tailStart, endTime time.Time) error {
 	rawTailStart := endTime.Add(-hourlyRawTailCoverage).Truncate(time.Hour)
 	if rawTailStart.Before(tailStart) {
 		rawTailStart = tailStart
 	}
+	width := dailyTailBucketDuration(query.SlideInterval)
 
 	if hourStart, hourEnd, ok := normalizeCompleteBucketRange(tailStart, rawTailStart, hourlyBucketDuration); ok {
-		width := dailyTailBucketDuration(query.SlideInterval)
 		rows, err := s.hourlyMetricRows(ctx, query, hourStart, hourEnd)
 		if err != nil {
 			return fmt.Errorf("daily tail: %w", err)
@@ -1123,6 +1132,9 @@ func (s *TimescaleTelemetryStore) appendDailyTail(ctx context.Context, query mod
 		}
 	}
 
+	if width > hourlyBucketDuration {
+		return nil
+	}
 	if err := s.appendHourlyRawTail(ctx, query, body, rawTailStart, endTime); err != nil {
 		return fmt.Errorf("daily tail: %w", err)
 	}
@@ -1189,11 +1201,31 @@ type tailDeviceBucket struct {
 	device string
 }
 
+// hourlySampleWeight is the number of samples behind an hourly average of mt.
+// device_metrics_hourly stores no per-measurement counts: data_points is
+// COUNT(*), while each avg_* is AVG(column), which skips NULL readings. Power
+// alone has an exact count, SUM(power_w)/AVG(power_w). The other measurements
+// fall back to data_points, so their merged average is exact only when every
+// sample in the merged hours reports the measurement, or when each hour lacks
+// it in the same share of samples. Otherwise an hour with few readings gets
+// too much weight, and the result can differ from the daily aggregate, which
+// averages raw readings directly. Exact counts need new aggregate columns.
+func hourlySampleWeight(row sqlc.DeviceMetricsHourly, mt models.MeasurementType) int64 {
+	if mt == models.MeasurementTypePower && row.TotalPower.Valid && row.AvgPower > 0 {
+		if samples := math.Round(row.TotalPower.Float64 / row.AvgPower); samples >= 1 {
+			return int64(samples)
+		}
+	}
+	return row.DataPoints
+}
+
 // mergeHourlyMetricRows folds each device's hourly rows into width-wide
 // buckets on a grid anchored at origin. A measurement averages only the hours
-// that report it (extractHourlyValues), weighted by data_points, which gives
-// the raw-sample average that the daily aggregate stores. Min and max stay
-// real only when every contributing hour has them.
+// that report it (extractHourlyValues), weighted by hourlySampleWeight, to
+// approximate the raw-reading average that the daily aggregate stores. The
+// merged data_points is the sum of COUNT(*), equal to the daily aggregate's
+// value, so fleet weighting across devices matches the daily body. Min and
+// max stay real only when every contributing hour has them.
 func mergeHourlyMetricRows(rows []sqlc.DeviceMetricsHourly, origin time.Time, width time.Duration) []sqlc.DeviceMetricsHourly {
 	if width <= hourlyBucketDuration {
 		return rows
@@ -1225,7 +1257,7 @@ func mergeHourlyMetricRows(rows []sqlc.DeviceMetricsHourly, origin time.Time, wi
 		}
 		for _, measure := range measures {
 			if avg, minVal, maxVal, hasRealMinMax, ok := extractHourlyValues(row, measure.mt); ok {
-				measure.sum.add(avg, minVal, maxVal, hasRealMinMax, row.DataPoints)
+				measure.sum.add(avg, minVal, maxVal, hasRealMinMax, hourlySampleWeight(row, measure.mt))
 			}
 		}
 	}
