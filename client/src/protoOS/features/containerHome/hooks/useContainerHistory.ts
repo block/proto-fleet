@@ -124,7 +124,10 @@ export function useContainerHistory(
     [adapter, authRetry, query, cached],
   );
   const current = enabled && snapshot?.query === query && snapshot.adapter === adapter ? snapshot : cached;
-  const loadedFixedWindow = query.endTime !== undefined && current?.result !== undefined && !current.pending;
+  // A fixed window stops polling only after a successful load. A failed refresh of
+  // cached history keeps polling, so a transient failure cannot leave it stale.
+  const loadedFixedWindow =
+    query.endTime !== undefined && current?.result !== undefined && !current.pending && !current.error;
   usePoll({
     fetchData,
     params,

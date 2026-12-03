@@ -164,6 +164,31 @@ describe("container history lifecycle", () => {
     expect(result.current.pending).toBe(false);
   });
 
+  it("keeps polling a stale cached fixed window after a failed refresh", async () => {
+    const window = { startTime: Date.parse("2026-11-15T22:00:00Z"), endTime: Date.parse("2026-11-15T23:00:00Z") };
+    mocks.adapter.getContainerHistory.mockResolvedValueOnce(history(10));
+    const first = renderHook(() => useContainerHistory("1h", [{ metric: "power" }], window));
+    await act(async () => {});
+    expect(first.result.current.result).toEqual(history(10));
+    first.unmount();
+
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    mocks.adapter.getContainerHistory.mockRejectedValueOnce(new Error("offline")).mockResolvedValue(history(20));
+    const { result } = renderHook(() => useContainerHistory("1h", [{ metric: "power" }], window));
+    expect(result.current.result).toEqual(history(10));
+    await act(async () => {});
+    expect(mocks.adapter.getContainerHistory).toHaveBeenCalledTimes(2);
+    expect(result.current.result).toEqual(history(10));
+    expect(result.current.error).toContain("out of date");
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(mocks.adapter.getContainerHistory).toHaveBeenCalledTimes(3);
+    expect(result.current.result).toEqual(history(20));
+    expect(result.current.error).toBeUndefined();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(mocks.adapter.getContainerHistory).toHaveBeenCalledTimes(3);
+  });
+
   it("requests the latest history as soon as the controller clock calibrates", async () => {
     const telemetryNow = vi.fn().mockReturnValue(NaN);
     mocks.adapter.telemetryNow = telemetryNow;
