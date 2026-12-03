@@ -2,8 +2,9 @@ import type { ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useMiningStatus } from "./useMiningStatus";
 import { MdkV1Adapter } from "@/protoOS/api/adapters/mdkV1/MdkV1Adapter";
-import type { OperationalStatus } from "@/protoOS/store/contract";
+import { type OperationalStatus, ROOT_MODULE_KEY } from "@/protoOS/store/contract";
 import { __resetRefreshInFlightForTest } from "@/protoOS/store/hooks/useAuth";
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import { authTokensFromSlice } from "@/protoOS/store/slices/authSlice";
@@ -195,6 +196,46 @@ describe("the authentication recovery with the real MDK v1 adapter", () => {
     expect(miner.paths()).toEqual([`GET ${MINING_PATH}`, `POST ${REFRESH_PATH}`, `GET ${MINING_PATH}`]);
     expect(onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 401 }));
     expect(onSuccess).not.toHaveBeenCalled();
+    expect(store().auth.session.status).toBe("authenticated");
+  });
+});
+
+describe("the mining status hook with the real MDK v1 adapter", () => {
+  const storedMiningStatus = () => store().minerStatus.operationalByOwner.get(ROOT_MODULE_KEY)?.miningStatus;
+
+  const renderMiningStatus = () =>
+    renderHook(() => useMiningStatus({ poll: false }), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <MinerHostingStub adapter={adapter} adapterId="mdk-v1">
+          {children}
+        </MinerHostingStub>
+      ),
+    });
+
+  beforeEach(() => act(() => store().resetDeviceData()));
+
+  it("stores the mining status after it refreshes the token", async () => {
+    const miner = stubMiner({ validToken: "access-2", refresh: () => json(200, { access_token: "access-2" }) });
+    expect(storedMiningStatus()).toBeUndefined();
+
+    const { result } = renderMiningStatus();
+
+    await waitFor(() => expect(storedMiningStatus()).toBe("mining"));
+    expect(miner.paths()).toEqual([`GET ${MINING_PATH}`, `POST ${REFRESH_PATH}`, `GET ${MINING_PATH}`]);
+    expect(miner.sent[0].authorization).toBe("Bearer access-1");
+    expect(miner.sent[2].authorization).toBe("Bearer access-2");
+    await waitFor(() => expect(result.current.pending).toBe(false));
+    expect(result.current.error).toBeUndefined();
+  });
+
+  it("shows the message of the miner and sends no second request when the refresh fails", async () => {
+    const miner = stubMiner({ validToken: "access-2", refresh: () => json(500, { message: "Server error" }) });
+
+    const { result } = renderMiningStatus();
+
+    await waitFor(() => expect(result.current.error).toBe("Unauthorized"));
+    expect(miner.paths()).toEqual([`GET ${MINING_PATH}`, `POST ${REFRESH_PATH}`]);
+    expect(storedMiningStatus()).toBeUndefined();
     expect(store().auth.session.status).toBe("authenticated");
   });
 });

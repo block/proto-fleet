@@ -62,13 +62,22 @@ const wrapper =
     </MinerHostingStub>
   );
 
+/** A test sets `enabled` to false to make the hook cancel its request. */
+interface HookProps {
+  enabled: boolean;
+}
+const initialProps: HookProps = { enabled: true };
+
 interface Harness {
   name: string;
   request: ReturnType<typeof vi.fn>;
   response: unknown;
   /** The text that the hook shows for a failure that has no message. */
   fallback: string;
-  render: (fleetHosted?: boolean) => { result: { current: { error?: string; pending: boolean } } };
+  render: (fleetHosted?: boolean) => {
+    result: { current: { error?: string; pending: boolean } };
+    rerender: (props: HookProps) => void;
+  };
   isStored: () => boolean;
 }
 
@@ -80,11 +89,11 @@ const harnesses: Harness[] = [
     fallback: "An error occurred",
     render: (fleetHosted = false) =>
       renderHook(
-        () => {
-          const { error, pending } = useMiningStatus({ poll: false });
+        ({ enabled }: HookProps) => {
+          const { error, pending } = useMiningStatus({ enabled, poll: false });
           return { error, pending };
         },
-        { wrapper: wrapper(fleetHosted) },
+        { wrapper: wrapper(fleetHosted), initialProps },
       ),
     isStored: () => store().minerStatus.operationalByOwner.get(ROOT_MODULE_KEY)?.miningStatus === "mining",
   },
@@ -95,11 +104,11 @@ const harnesses: Harness[] = [
     fallback: "An error occurred",
     render: (fleetHosted = false) =>
       renderHook(
-        () => {
-          const { error, pending } = useErrors({ poll: false });
+        ({ enabled }: HookProps) => {
+          const { error, pending } = useErrors({ enabled, poll: false });
           return { error, pending };
         },
-        { wrapper: wrapper(fleetHosted) },
+        { wrapper: wrapper(fleetHosted), initialProps },
       ),
     isStored: () => [...store().minerStatus.errorsByOwner.values()].flat().some((error) => error.id === "psu-fault"),
   },
@@ -110,11 +119,11 @@ const harnesses: Harness[] = [
     fallback: "Unknown error occurred",
     render: (fleetHosted = false) =>
       renderHook(
-        () => {
-          const { error, pending } = useTelemetry({ level: ["hashboard"], poll: false });
+        ({ enabled }: HookProps) => {
+          const { error, pending } = useTelemetry({ enabled, level: ["hashboard"], poll: false });
           return { error, pending };
         },
-        { wrapper: wrapper(fleetHosted) },
+        { wrapper: wrapper(fleetHosted), initialProps },
       ),
     isStored: () => store().telemetry.psus.get(psuId)?.inputPower?.latest?.value === 4282,
   },
@@ -241,6 +250,63 @@ describe.each(harnesses)("$name", ({ request, response, fallback, render, isStor
     expect(store().ui.showLoginModal).toBe(false);
   });
 
+  it("sends the request again one time after the refresh, and stores that response", async () => {
+    request.mockRejectedValueOnce(unauthorized).mockResolvedValue(response);
+    adapterCalls.refreshAccessToken.mockResolvedValue({ accessToken: "access-2" });
+
+    const { result } = render();
+    await settled(result);
+
+    await waitFor(() => expect(isStored()).toBe(true));
+    expect(result.current.error).toBeUndefined();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(adapterCalls.refreshAccessToken).toHaveBeenCalledOnce();
+  });
+
+  it("is pending until the second request is complete", async () => {
+    let finishRefresh!: (reply: { accessToken: string }) => void;
+    adapterCalls.refreshAccessToken.mockImplementation(() => new Promise((resolve) => (finishRefresh = resolve)));
+    request.mockRejectedValueOnce(unauthorized).mockResolvedValue(response);
+
+    const { result } = render();
+    await waitFor(() => expect(adapterCalls.refreshAccessToken).toHaveBeenCalled());
+
+    expect(result.current.pending).toBe(true);
+    expect(request).toHaveBeenCalledOnce();
+
+    await act(async () => finishRefresh({ accessToken: "access-2" }));
+    await waitFor(() => expect(result.current.pending).toBe(false));
+    expect(isStored()).toBe(true);
+  });
+
+  it("shows the message of the second failure, and sends no third request", async () => {
+    request.mockRejectedValueOnce(unauthorized).mockRejectedValue({ status: 500, error: { message: "Server error" } });
+    adapterCalls.refreshAccessToken.mockResolvedValue({ accessToken: "access-2" });
+
+    const { result } = render();
+    await settled(result);
+
+    await waitFor(() => expect(result.current.error).toBe("Server error"));
+    expect(isStored()).toBe(false);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(adapterCalls.refreshAccessToken).toHaveBeenCalledOnce();
+    expect(store().auth.session.status).toBe("authenticated");
+  });
+
+  it("keeps the session when the second request also gets a 401", async () => {
+    request.mockRejectedValue(unauthorized);
+    adapterCalls.refreshAccessToken.mockResolvedValue({ accessToken: "access-2" });
+
+    const { result } = render();
+    await settled(result);
+
+    await waitFor(() => expect(result.current.error).toBe("Unauthorized"));
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(adapterCalls.refreshAccessToken).toHaveBeenCalledOnce();
+    expect(store().auth.session.status).toBe("authenticated");
+    expect(store().ui.showLoginModal).toBe(false);
+  });
+
   it("logs out and shows the login modal when the refresh also gets a 401", async () => {
     request.mockRejectedValue(unauthorized);
     adapterCalls.refreshAccessToken.mockRejectedValue({ status: 401, error: { message: "Refresh token expired" } });
@@ -252,6 +318,7 @@ describe.each(harnesses)("$name", ({ request, response, fallback, render, isStor
     expect(store().ui.showLoginModal).toBe(true);
     await waitFor(() => expect(result.current.error).toBe("Unauthorized"));
     expect(adapterCalls.refreshAccessToken).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledOnce();
   });
 
   it("keeps the session when the refresh has a failure that is not a 401", async () => {
@@ -265,5 +332,67 @@ describe.each(harnesses)("$name", ({ request, response, fallback, render, isStor
     expect(store().auth.session.status).toBe("authenticated");
     expect(store().ui.showLoginModal).toBe(false);
     expect(sessionAccessToken()).toBe("access-1");
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  describe("after the hook cancelled its request", () => {
+    // Starts the hook, then disables it while the request is in flight. The
+    // poll then aborts the signal of the request.
+    const cancelDuringRequest = async () => {
+      let failRequest!: (failure: unknown) => void;
+      request.mockImplementation(() => new Promise((_resolve, reject) => (failRequest = reject)));
+      const { result, rerender } = render();
+      await waitFor(() => expect(request).toHaveBeenCalled());
+      // The request options are the last argument of each adapter method.
+      const requestArguments = request.mock.calls[0];
+      const { signal } = requestArguments[requestArguments.length - 1] as { signal: AbortSignal };
+
+      rerender({ enabled: false });
+
+      expect(signal.aborted).toBe(true);
+      return { result, failRequest };
+    };
+
+    it("ignores a failure of that request", async () => {
+      const { result, failRequest } = await cancelDuringRequest();
+
+      await act(async () => failRequest({ status: 500, error: { message: "Server error" } }));
+
+      await waitFor(() => expect(result.current.pending).toBe(false));
+      expect(result.current.error).toBeUndefined();
+    });
+
+    it("sends no refresh request for a 401 of that request", async () => {
+      adapterCalls.refreshAccessToken.mockResolvedValue({ accessToken: "access-2" });
+      const { result, failRequest } = await cancelDuringRequest();
+
+      await act(async () => failRequest(unauthorized));
+
+      await waitFor(() => expect(result.current.pending).toBe(false));
+      expect(adapterCalls.refreshAccessToken).not.toHaveBeenCalled();
+      expect(request).toHaveBeenCalledOnce();
+      expect(sessionAccessToken()).toBe("access-1");
+    });
+  });
+});
+
+describe("a caller of fetchData of useMiningStatus", () => {
+  it("gets the mining status after the refresh", async () => {
+    adapterCalls.getMiningStatus.mockResolvedValue(miningStatus);
+    const { result } = renderHook(() => useMiningStatus({ poll: false }), { wrapper: wrapper(false) });
+    await waitFor(() => expect(adapterCalls.getMiningStatus).toHaveBeenCalledOnce());
+    await waitFor(() => expect(result.current.pending).toBe(false));
+    const stopped: OperationalStatus = { ...miningStatus, miningStatus: "stopped" };
+    adapterCalls.getMiningStatus.mockReset().mockRejectedValueOnce(unauthorized).mockResolvedValue(stopped);
+    adapterCalls.refreshAccessToken.mockResolvedValue({ accessToken: "access-2" });
+    const onSuccess = vi.fn();
+
+    await act(async () => {
+      await result.current.fetchData({ onSuccess });
+    });
+
+    expect(onSuccess).toHaveBeenCalledExactlyOnceWith(stopped);
+    expect(adapterCalls.getMiningStatus).toHaveBeenCalledTimes(2);
+    expect(store().minerStatus.operationalByOwner.get(ROOT_MODULE_KEY)?.miningStatus).toBe("stopped");
   });
 });
