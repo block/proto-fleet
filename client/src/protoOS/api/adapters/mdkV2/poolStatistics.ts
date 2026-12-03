@@ -4,7 +4,7 @@ import type { PoolConfigurationReadings, PoolConfigurationStatisticsService } fr
 import type { AdapterRequestOptions } from "../types";
 import { mapWithConcurrency } from "../utils/async";
 import type { MdkV2Client } from "./connectClient";
-import { withDeadline } from "./controllerRecords";
+import { withControllerDeadline } from "./controllerRecords";
 import { groupStamp } from "./miningGroupRecords";
 import { toCanonicalPoolRecordedShares, toCanonicalPools } from "./normalize";
 import { readDefaultPools } from "./poolEdits";
@@ -24,7 +24,7 @@ export function createPoolStatistics(
   const read = <T>(
     params: AdapterRequestOptions | undefined,
     request: (options: AdapterRequestOptions) => Promise<T>,
-  ) => withDeadline(decorate(params), 10_000, request);
+  ) => withControllerDeadline(decorate(params), 10_000, request);
 
   const readCapability = async (options: AdapterRequestOptions) => {
     const response = await client.miningGroupServiceGetMiningGroupCapability(options).catch((cause: unknown) => {

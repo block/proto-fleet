@@ -35,7 +35,7 @@ import { getRecoveryEvidence, listRecoveryEvidence, readBoardEvents } from "./bo
 import { createMdkV2Client, type MdkV2Client } from "./connectClient";
 import { queryContainerHistory } from "./containerHistory";
 import { toCanonicalControllerDiagnostics } from "./controllerDiagnostics";
-import { listControllerAuditEvents, readControllerLogs, withDeadline } from "./controllerRecords";
+import { listControllerAuditEvents, readControllerLogs, withControllerDeadline } from "./controllerRecords";
 import { toFanReversalStatus } from "./fanReversal";
 import { createFeedMapping } from "./feedMapping";
 import { createHashboardFirmware } from "./firmware";
@@ -368,10 +368,10 @@ export class MdkV2Adapter implements MinerAdapter {
     // Each read has its own deadline, so one stalled source cannot hide the
     // other's answer or hold up the next poll.
     const [ha, status] = await Promise.allSettled([
-      withDeadline(decorated, CONTROLLER_DIAGNOSTICS_TIMEOUT_MS, (options) =>
+      withControllerDeadline(decorated, CONTROLLER_DIAGNOSTICS_TIMEOUT_MS, (options) =>
         this.client.systemServiceGetHaStatus(options).then(({ data }) => data),
       ),
-      withDeadline(decorated, CONTROLLER_DIAGNOSTICS_TIMEOUT_MS, (options) =>
+      withControllerDeadline(decorated, CONTROLLER_DIAGNOSTICS_TIMEOUT_MS, (options) =>
         this.client.systemServiceGetSystemStatus(options).then(({ data }) => data),
       ),
     ]);
@@ -399,7 +399,7 @@ export class MdkV2Adapter implements MinerAdapter {
   private async refreshTelemetryClock(params: AdapterRequestOptions) {
     // Regular mining-status polls will discover a firmware upgrade on this connection.
     if (this.clock.supportsEvaluationTime === false) return;
-    await withDeadline(params, MAX_CLOCK_ROUND_TRIP_MS, (options) => this.readMiningStatus(options)).catch(
+    await withControllerDeadline(params, MAX_CLOCK_ROUND_TRIP_MS, (options) => this.readMiningStatus(options)).catch(
       () => undefined,
     );
   }
@@ -494,19 +494,19 @@ export class MdkV2Adapter implements MinerAdapter {
   }
 
   getPlantHistory(request: PlantHistoryRequest, params: AdapterRequestOptions = {}): Promise<PlantHistoryPage> {
-    return withDeadline(this.decorate(params), PLANT_HISTORY_READ_TIMEOUT_MS, (options) =>
+    return withControllerDeadline(this.decorate(params), PLANT_HISTORY_READ_TIMEOUT_MS, (options) =>
       readPlantHistory(this.client, request, options),
     );
   }
 
   getPoolHistory(request: PoolHistoryRequest, params: AdapterRequestOptions = {}) {
-    return withDeadline(this.decorate(params), POOL_READ_TIMEOUT_MS, (options) =>
+    return withControllerDeadline(this.decorate(params), POOL_READ_TIMEOUT_MS, (options) =>
       queryPoolHistory(this.client, request, options),
     );
   }
 
   async getPoolSettings(params: AdapterRequestOptions = {}) {
-    const { data } = await withDeadline(this.decorate(params), POOL_READ_TIMEOUT_MS, (options) =>
+    const { data } = await withControllerDeadline(this.decorate(params), POOL_READ_TIMEOUT_MS, (options) =>
       this.client.poolServiceListPools(options),
     );
     return (data.pools ?? [])
@@ -839,7 +839,9 @@ export class MdkV2Adapter implements MinerAdapter {
   async getModulePowerFeed(target: ModulePowerFeedTarget, params: AdapterRequestOptions = {}) {
     const decorated = this.decorate(params);
     const read = <T>(request: (options: AdapterRequestOptions) => Promise<{ data: T }>) =>
-      withDeadline(decorated, POWER_FEED_READ_TIMEOUT_MS, (options) => request(options).then(({ data }) => data));
+      withControllerDeadline(decorated, POWER_FEED_READ_TIMEOUT_MS, (options) =>
+        request(options).then(({ data }) => data),
+      );
     // Read together, like Fleet's plugin, so one inspection reflects one moment.
     // Each read has its own deadline, so a stalled one cannot hold the others.
     const [map, feeds, cycle] = await Promise.allSettled([
@@ -1056,7 +1058,7 @@ export class MdkV2Adapter implements MinerAdapter {
 
   async getBoardLastOnline(mac: string, params: AdapterRequestOptions = {}) {
     if (!isMacAddress(mac)) throw new Error("The hashboard MAC address is invalid.");
-    const { data } = await withDeadline(this.decorate(params), BOARD_LAST_ONLINE_TIMEOUT_MS, (options) =>
+    const { data } = await withControllerDeadline(this.decorate(params), BOARD_LAST_ONLINE_TIMEOUT_MS, (options) =>
       this.client.hashboardServiceGetHashboard({ identifier: mac }, options),
     );
     const board = data?.hashboard;
