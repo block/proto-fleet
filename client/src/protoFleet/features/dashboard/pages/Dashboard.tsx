@@ -161,7 +161,7 @@ const Dashboard = () => {
                   {...healthCounts}
                 />
               ) : (
-                <FleetHealthMetrics {...healthCounts} />
+                <FleetHealthMetrics {...healthCounts} activeSite={activeSite} />
               )}
             </div>
           </section>

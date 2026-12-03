@@ -48,6 +48,22 @@ describe("FleetHealthSection", () => {
     expect(screen.getByTestId("dashboard-fleet-health-view-miners")).toHaveAttribute("href", "/austin/fleet/miners");
   });
 
+  it("links the status counts to the miner list scoped to the active site", () => {
+    renderSection();
+    expect(screen.getByRole("link", { name: "10 miners" })).toHaveAttribute(
+      "href",
+      "/austin/fleet/miners?status=needs-attention",
+    );
+    expect(screen.getByRole("link", { name: "6 miners" })).toHaveAttribute(
+      "href",
+      "/austin/fleet/miners?status=offline",
+    );
+    expect(screen.getByRole("link", { name: "4 miners" })).toHaveAttribute(
+      "href",
+      "/austin/fleet/miners?status=sleeping",
+    );
+  });
+
   it("builds the performance subheading from the site roll-up", () => {
     mockStats.current = {
       totalHashrateThs: 922_600,
