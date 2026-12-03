@@ -1,4 +1,4 @@
-import { ChangeEvent, ReactNode, useCallback, useId, useMemo } from "react";
+import { ChangeEvent, ReactNode, useCallback, useMemo } from "react";
 import clsx from "clsx";
 
 import { Checkmark } from "@/shared/assets/icons";
@@ -9,8 +9,6 @@ export interface SelectRowProps {
   "data-testid"?: string;
   disabled?: boolean;
   isSelected: boolean;
-  /** Groups the inputs of one list, so radios move with the arrow keys. */
-  name?: string;
   onChange: (isSelected: boolean) => void;
   prefixIcon?: ReactNode;
   subtext?: string;
@@ -24,7 +22,6 @@ const SelectRow = ({
   "data-testid": dataTestId,
   disabled,
   isSelected,
-  name,
   onChange,
   prefixIcon,
   subtext,
@@ -34,7 +31,6 @@ const SelectRow = ({
 }: SelectRowProps) => {
   const isCheckbox = useMemo(() => type === selectTypes.checkbox, [type]);
   const isRadio = useMemo(() => type === selectTypes.radio, [type]);
-  const id = useId();
 
   const handleChange = useCallback(
     (e: ChangeEvent<HTMLInputElement>) => {
@@ -44,7 +40,7 @@ const SelectRow = ({
   );
 
   return (
-    <label
+    <button
       data-testid={dataTestId}
       className={clsx(
         "flex w-full items-center justify-between py-3 text-left select-none",
@@ -56,16 +52,15 @@ const SelectRow = ({
         },
         className,
       )}
+      disabled={disabled}
+      onClick={() => onChange(!isSelected)}
     >
       <div className="flex items-center">
         {prefixIcon}
         <div className={clsx({ "ml-4": prefixIcon })}>
-          <div id={`${id}-text`} className="text-emphasis-300">
-            {text}
-          </div>
+          <div className="text-emphasis-300">{text}</div>
           {subtext ? (
             <div
-              id={`${id}-subtext`}
               className={clsx("text-200", {
                 "text-text-primary-70": !disabled,
                 "text-text-primary-50": disabled,
@@ -77,11 +72,7 @@ const SelectRow = ({
         </div>
       </div>
       <div className="flex items-center gap-4">
-        {sideText ? (
-          <div id={`${id}-side`} className="text-right text-300">
-            {sideText}
-          </div>
-        ) : null}
+        {sideText ? <div className="text-right text-300">{sideText}</div> : null}
         <div className="relative flex">
           <input
             className={clsx("peer relative h-[20px] w-[20px] appearance-none", {
@@ -89,19 +80,12 @@ const SelectRow = ({
               rounded: isCheckbox,
               "cursor-pointer": !disabled,
               "cursor-not-allowed opacity-[0.4]": disabled,
-              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-core-accent-fill":
-                !disabled,
               "border border-border-20": isRadio && !isSelected,
               "bg-core-accent-fill": isRadio && isSelected,
             })}
             disabled={disabled}
             type={type}
-            name={name}
             checked={isSelected}
-            aria-labelledby={`${id}-text`}
-            aria-describedby={
-              [subtext && `${id}-subtext`, sideText && `${id}-side`].filter(Boolean).join(" ") || undefined
-            }
             onChange={handleChange}
           />
           <div
@@ -116,7 +100,7 @@ const SelectRow = ({
           />
         </div>
       </div>
-    </label>
+    </button>
   );
 };
 

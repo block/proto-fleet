@@ -141,18 +141,15 @@ it("lists every register with its row count and loads the one chosen", async () 
       onChanged={vi.fn()}
     />,
   );
-  const facts = within(screen.getByRole("radiogroup", { name: "Reporting facts" }));
-  expect(facts.getByRole("radio", { name: "Coverage" })).toBeChecked();
-  expect(facts.getByRole("radio", { name: "Coverage" })).toHaveAccessibleDescription("340 rows");
-  expect(facts.getByRole("radio", { name: "Fees" })).toHaveAccessibleDescription("1 row");
-  expect(facts.getByRole("radio", { name: "Orders" })).toHaveAccessibleDescription("0 rows");
+  const facts = within(screen.getByRole("group", { name: "Reporting facts" }));
+  expect(facts.getByRole("button", { name: "Coverage 340" })).toHaveAttribute("aria-pressed", "true");
+  expect(facts.getByRole("button", { name: "Fees 1" })).toHaveAttribute("aria-pressed", "false");
+  expect(facts.getByRole("button", { name: "Orders 0" })).toBeInTheDocument();
   expect(await screen.findByText("No fact rows recorded.")).toBeInTheDocument();
 
-  // Coverage → Module repair coverage → Meters → Fees.
-  facts.getByRole("radio", { name: "Coverage" }).focus();
-  await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}");
-  expect(facts.getByRole("radio", { name: "Fees" })).toBeChecked();
-  expect(facts.getByRole("radio", { name: "Fees" })).toHaveFocus();
+  await user.click(facts.getByRole("button", { name: "Fees 1" }));
+  expect(facts.getByRole("button", { name: "Fees 1" })).toHaveAttribute("aria-pressed", "true");
+  expect(facts.getByRole("button", { name: "Coverage 340" })).toHaveAttribute("aria-pressed", "false");
   expect(await screen.findByText("fee-0")).toBeInTheDocument();
   expect(page).toHaveBeenLastCalledWith(expect.objectContaining({ kind: ReportingFactKind.FEE }), expect.anything());
 });

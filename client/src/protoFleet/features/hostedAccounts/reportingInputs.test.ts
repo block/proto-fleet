@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { importReportingRows, reportingFactID, reportingImportBatches, reportingTemplate } from "./reportingInputs";
+import {
+  importReportingRows,
+  reportingFactID,
+  reportingFieldDisplay,
+  reportingFieldLabel,
+  reportingImportBatches,
+  reportingTemplate,
+} from "./reportingInputs";
 
 describe("reporting fact imports", () => {
   it("imports quoted CSV without losing exact decimals", () => {
@@ -68,4 +75,23 @@ it("shortens batches for encoded bytes, including HTML characters", () => {
   const batches = reportingImportBatches("fees", facts);
   expect(batches.length).toBeGreaterThan(1);
   expect(batches.flat()).toHaveLength(200);
+});
+
+describe("reporting fact fields", () => {
+  it.each([
+    ["id", "ID"],
+    ["assetId", "Asset ID"],
+    ["capacityThs", "Capacity (TH/s)"],
+    ["sourceRef", "Source reference"],
+    ["commissionedAt", "Commissioned at"],
+  ])("labels %s as %s", (key, label) => {
+    expect(reportingFieldLabel(key)).toBe(label);
+  });
+
+  it("names asset kinds and joins lists", () => {
+    expect(reportingFieldDisplay("kind", 5)).toBe("Miner");
+    expect(reportingFieldDisplay("kind", 7)).toBe("Hashboard");
+    expect(reportingFieldDisplay("kind", 9)).toBe("9");
+    expect(reportingFieldDisplay("boardCoverageIds", ["b1", "b2"])).toBe("b1; b2");
+  });
 });

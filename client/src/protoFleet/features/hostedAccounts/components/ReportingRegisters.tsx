@@ -11,6 +11,8 @@ import {
   reportingColumns,
   reportingFactID,
   reportingFactJSON,
+  reportingFieldDisplay,
+  reportingFieldLabel,
   reportingFieldValue,
   reportingKinds,
   type ReportingRegister,
@@ -35,10 +37,8 @@ import { useFleetStore } from "@/protoFleet/store";
 import Button, { sizes } from "@/shared/components/Button";
 import Input from "@/shared/components/Input";
 import Modal from "@/shared/components/Modal";
+import SegmentedControl from "@/shared/components/SegmentedControl";
 import Select from "@/shared/components/Select";
-import SelectRowList from "@/shared/components/SelectRowList";
-import { selectTypes } from "@/shared/constants";
-import { countLabel } from "@/shared/utils/countLabel";
 import { downloadBlob } from "@/shared/utils/utility";
 
 type Props = { setup: HostReportingSetup; signal: AbortSignal; onChanged: () => void };
@@ -118,11 +118,11 @@ const FactDetails = ({ facts, actions }: { facts: ReportingFact[]; actions?: (fa
   <>
     {facts.map((fact) => (
       <div key={reportingFactID(fact)} className="border-b border-border-20 py-3">
-        <dl className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)]">
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1 text-300">
           {Object.entries(reportingFactJSON(fact)).map(([key, value]) => (
             <div key={key} className="contents">
-              <dt>{reportLabel(key)}</dt>
-              <dd className="break-words">{Array.isArray(value) ? value.join("; ") : String(value)}</dd>
+              <dt className="text-text-primary-70">{reportingFieldLabel(key)}</dt>
+              <dd className="break-words">{reportingFieldDisplay(key, value)}</dd>
             </div>
           ))}
         </dl>
@@ -214,7 +214,7 @@ const FactEditor = ({
               <Select
                 key={key}
                 id={`fact-${key}`}
-                label={reportLabel(key)}
+                label={reportingFieldLabel(key)}
                 value={fields[key]}
                 options={[
                   { value: "", label: "Unspecified" },
@@ -227,7 +227,7 @@ const FactEditor = ({
               <Input
                 key={key}
                 id={`fact-${key}`}
-                label={reportLabel(key)}
+                label={reportingFieldLabel(key)}
                 initValue={fields[key]}
                 disabled={Boolean(fact && key === "id")}
                 onChange={(value) => setFields({ ...fields, [key]: value })}
@@ -580,22 +580,18 @@ export const ReportingRegisters = (props: Props) => {
       <h3 id="reporting-facts" className="text-heading-100">
         Reporting facts
       </h3>
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
-        <SelectRowList
-          aria-labelledby="reporting-facts"
-          type={selectTypes.radio}
-          selectRows={reportingRegisters.map((value) => ({
-            id: value,
-            text: reportLabel(value),
-            sideText: countLabel(counts.find((item) => item.kind === reportingKinds[value])?.count ?? 0n, "row"),
-            isSelected: value === register,
+      <div role="group" aria-labelledby="reporting-facts">
+        <SegmentedControl
+          variant="wrapping"
+          initialSegmentKey={register}
+          segments={reportingRegisters.map((value) => ({
+            key: value,
+            title: `${reportingFieldLabel(value)} ${counts.find((item) => item.kind === reportingKinds[value])?.count ?? 0n}`,
           }))}
-          onChange={(value) => setRegister(value as ReportingRegister)}
+          onSelect={(value) => setRegister(value as ReportingRegister)}
         />
-        <div className="flex min-w-0 flex-col gap-4">
-          <RegisterPage key={`${props.setup.accountId}:${register}`} {...props} register={register} />
-        </div>
       </div>
+      <RegisterPage key={`${props.setup.accountId}:${register}`} {...props} register={register} />
     </section>
   );
 };
