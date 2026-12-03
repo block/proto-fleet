@@ -32,8 +32,9 @@ export const SitesProvider = ({ children }: { children: ReactNode }) => {
   // refetchSites() and a sitesRevision bump, and the 15s poll can overlap a
   // manual refetch — so without sequencing a slow older response could land
   // after a newer one and resurrect a deleted site or revert a rename.
-  // Aborting the previous request before starting a new one (listSites skips
-  // onSuccess/onError once its signal aborts) keeps state monotonic.
+  // Aborting the previous request before starting a new one keeps state
+  // monotonic: listSites skips onSuccess once its signal aborts, and the
+  // error callback below ignores a superseded request.
   const abortRef = useRef<AbortController | null>(null);
 
   const fetchSites = useCallback(() => {
@@ -50,6 +51,10 @@ export const SitesProvider = ({ children }: { children: ReactNode }) => {
         setSitesPermissionDenied(false);
       },
       onError: (msg, code) => {
+        // listSites ignores the abort error of an aborted request, but it
+        // reports a server error also after an abort. Such an error must not
+        // replace the state of the request that superseded this one.
+        if (controller.signal.aborted) return;
         setSitesError(msg);
         setSitesSettled(true);
         if (code === Code.PermissionDenied) {
