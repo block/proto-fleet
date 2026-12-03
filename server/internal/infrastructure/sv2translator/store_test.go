@@ -692,6 +692,94 @@ func TestSQLRouteStoreRespectsConfiguredPortRange(t *testing.T) {
 	assert.Contains(t, err.Error(), "34000-34001")
 }
 
+func TestSQLRouteStoreInterruptedBridgedWriteSurvivesSupersession(t *testing.T) {
+	cfg, err := testutil.GetTestConfig()
+	require.NoError(t, err)
+	database := testutil.NewDatabaseService(t, cfg)
+	ctx := t.Context()
+	conn := database.DB
+	q := sqlc.New(conn)
+
+	user := database.CreateSuperAdminUser()
+	orgID := user.OrganizationID
+	userID := user.DatabaseID
+	device := database.CreateDevice(orgID, "antminer")
+	target := poolconfigurations.AssignmentTarget{
+		Kind:     poolconfigurations.TargetDevice,
+		ID:       device.DatabaseID,
+		DeviceID: device.DatabaseID,
+	}
+
+	cipher, err := encrypt.NewService(&encrypt.Config{
+		ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	})
+	require.NoError(t, err)
+	repo := poolconfigurations.NewRepository(cipher)
+	scope := poolconfigurations.Scope{OrganizationID: orgID}
+
+	const sv2URL = "stratum2+tcp://v2.interrupted.example.com:3333/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72"
+	const sv2User = "int-alice"
+	const sv1URL = "stratum+tcp://v1.interrupted.example.com:3333"
+
+	store := NewSQLRouteStore(conn)
+	sv2Route, err := store.GetOrCreate(ctx, orgID, sv2URL, sv2User)
+	require.NoError(t, err)
+
+	sv2Cfg, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, q, scope, poolconfigurations.RevisionOptions{
+			Name:  "SV2 Interrupted Pool",
+			Slots: []poolconfigurations.SlotOptions{{URL: sv2URL, Username: sv2User}},
+		})
+	})
+	require.NoError(t, err)
+	sv1Cfg, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, q, scope, poolconfigurations.RevisionOptions{
+			Name:  "SV1 Replacement Pool",
+			Slots: []poolconfigurations.SlotOptions{{URL: sv1URL, Username: "bob"}},
+		})
+	})
+	require.NoError(t, err)
+
+	// 1. Bridged write is interrupted after admission -> state = 'failed', result_code = 'interrupted'.
+	op1, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, q, scope, userID, sv2Cfg.ID, sv2Cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ExpectedVersion: 0,
+			ReviewedBinding: `{"sv2_bridge":true}`,
+		}})
+	})
+	require.NoError(t, err)
+	att1, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (int32, error) {
+		return repo.ClaimTarget(ctx, q, scope, op1.ID, target)
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+		return repo.FinishTarget(ctx, q, scope, op1.ID, target, att1, "failed", "interrupted")
+	}))
+
+	// 2. Non-bridged replacement supersedes op1 while pending; interrupted bridge must stay active.
+	_, err = db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, q, scope, userID, sv1Cfg.ID, sv1Cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ExpectedVersion: 1,
+			ReviewedBinding: `{"sv2_bridge":false}`,
+		}})
+	})
+	require.NoError(t, err)
+
+	active, err := store.ListActive(ctx)
+	require.NoError(t, err)
+	require.Len(t, active, 1, "interrupted bridged write must stay active across supersession")
+	assert.Equal(t, sv2Route.ListenPort, active[0].ListenPort)
+
+	bridged, err := q.IsDeviceLastAppliedPoolSV2Bridged(ctx, sqlc.IsDeviceLastAppliedPoolSV2BridgedParams{
+		OrganizationID: orgID,
+		DeviceID:       device.DatabaseID,
+	})
+	require.NoError(t, err)
+	assert.True(t, bridged)
+}
+
 func completeTestClear(
 	t *testing.T,
 	conn *sql.DB,
