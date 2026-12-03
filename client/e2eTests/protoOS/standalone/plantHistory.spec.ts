@@ -125,10 +125,11 @@ test("inspects CT1 alarm episodes and component transitions", async ({ page }) =
 
   await test.step("read fan fault details and a recorded PDU code change", async () => {
     await history.getByRole("button", { name: "Faults" }).click();
-    await expect(history.getByText("Fan 2 · Fault code 4 · Error flags unavailable")).toBeVisible();
-    await expect(
-      history.getByText("Power distribution unit 1 · No active fault code · Error flags unavailable"),
-    ).toBeVisible();
+    const fan = history.getByRole("listitem").filter({ hasText: "Fan 2 · Fault detected" });
+    await fan.getByText("Fan 2 · Fault detected", { exact: true }).click();
+    await expect(fan.getByText("Fault code: 4")).toBeVisible();
+    await expect(fan.getByText("Error flags: Unavailable")).toBeVisible();
+    await expect(history.getByText("Power distribution unit 1 · Fault status unknown")).toBeVisible();
     await expect(history.getByText("Fault code · Power distribution unit 1")).toBeVisible();
     await expect(history.getByText("Code 7 cleared")).toBeVisible();
     await history.getByRole("button", { name: "Older faults" }).click();
@@ -216,7 +217,12 @@ test.describe("plant history from the simulator", () => {
 
     await test.step("read the fault code returning to zero", async () => {
       await history.getByRole("button", { name: "Faults" }).click();
-      await expect(history.getByText("Air conditioner 2 · Fault code 7 · Errors present (flags 0x8)")).toBeVisible();
+      const component = history.getByRole("listitem").filter({ hasText: "Air conditioner 2 · Low-pressure alarm" });
+      const flags = component.getByText("Error flags: 0x8");
+      await expect(flags).toBeHidden();
+      await component.getByText("Air conditioner 2 · Low-pressure alarm", { exact: true }).click();
+      await expect(component.getByText("Fault code: 7")).toBeVisible();
+      await expect(flags).toBeVisible();
       await expect(history.getByText("Air conditioner 1 · No faults reported")).toBeVisible();
       await expect(history.getByText("Controller reported errors (flags 0x8)")).toBeVisible();
       await expect(history.getByText("Errors cleared (previous flags 0x4)")).toBeVisible();

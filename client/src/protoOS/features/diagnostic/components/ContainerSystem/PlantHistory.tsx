@@ -13,6 +13,7 @@ import { usePlant } from "@/protoOS/features/containerHome/hooks/usePlantAlarmOu
 import { PLANT_OBSERVATION_STALE_MS } from "@/protoOS/features/containerHome/utils/plantAlarms";
 import { withAuthRetry } from "@/protoOS/features/controllerLogs/controllerRecordsSource";
 import { observationState } from "@/protoOS/features/diagnostic/components/DiagnosticView/controllerObservation";
+import type { PlantAlarm, PlantTelemetry } from "@/protoOS/store/contract";
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { plantComponentLabel, plantControlState, plantName, plantSettingLabel } from "@/protoOS/utils/plantLabels";
@@ -192,12 +193,14 @@ function PlantObservationTime({ observedAtMs }: { observedAtMs?: number }) {
   );
 }
 
-function faultReadingLabel(fault: { code: number; errorBitmap?: number }) {
-  if (fault.code === 0 && fault.errorBitmap === 0) return "No faults reported";
-  const code = fault.code ? `Fault code ${fault.code}` : "No active fault code";
-  if (fault.errorBitmap === undefined) return `${code} · Error flags unavailable`;
-  if (fault.errorBitmap === 0) return `${code} · No error flags`;
-  return `${code} · Errors present (flags ${flagValue(fault.errorBitmap)})`;
+function faultSummary(fault: NonNullable<PlantTelemetry["faults"]>[number], alarms: PlantAlarm[]) {
+  if (fault.code === 0 && !fault.errorBitmap) {
+    return fault.errorBitmap === 0 ? "No faults reported" : "Fault status unknown";
+  }
+  const names = alarms
+    .filter((alarm) => alarm.componentId === fault.componentId && alarm.name !== alarm.id)
+    .map((alarm) => plantName(alarm.name));
+  return [...new Set(names)].join(", ") || "Fault detected";
 }
 
 function LatestFaults() {
@@ -211,7 +214,13 @@ function LatestFaults() {
           <ul>
             {rowsWithKeys(plant.faults, (fault) => [fault.componentId]).map(({ row: fault, key }) => (
               <li key={key}>
-                {plantComponentLabel(fault.componentId)} · {faultReadingLabel(fault)}
+                <details>
+                  <summary className="cursor-pointer py-1">
+                    {plantComponentLabel(fault.componentId)} · {faultSummary(fault, plant.alarms ?? [])}
+                  </summary>
+                  <p>Fault code: {fault.code}</p>
+                  <p>Error flags: {fault.errorBitmap === undefined ? "Unavailable" : flagValue(fault.errorBitmap)}</p>
+                </details>
               </li>
             ))}
           </ul>
