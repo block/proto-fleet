@@ -57,16 +57,17 @@ type activeRoute struct {
 }
 
 type Manager struct {
-	cfg            Config
-	routes         RouteStore
-	binaryPath     string
-	dataDir        string
-	listenAddress  string
-	advertiseHost  string
-	idleGrace      time.Duration
-	portQuarantine time.Duration
-	restartDelay   time.Duration
-	starter        ProcessStarter
+	cfg               Config
+	routes            RouteStore
+	binaryPath        string
+	dataDir           string
+	listenAddress     string
+	advertiseHost     string
+	autoAdvertiseNets []*net.IPNet
+	idleGrace         time.Duration
+	portQuarantine    time.Duration
+	restartDelay      time.Duration
+	starter           ProcessStarter
 
 	mu      sync.Mutex
 	stopped bool
@@ -113,6 +114,14 @@ func newManager(cfg Config, routes RouteStore, starter ProcessStarter) (*Manager
 		} else if advertiseHost != listenAddress {
 			return nil, fmt.Errorf("SV2_TRANSLATOR_ADVERTISE_HOST (%q) must match non-wildcard SV2_TRANSLATOR_LISTEN_ADDRESS (%q)", advertiseHost, listenAddress)
 		}
+	} else if advertiseHost != "" {
+		if advIP := net.ParseIP(advertiseHost); advIP != nil && (advIP.To4() != nil) != (listenIP.To4() != nil) {
+			return nil, fmt.Errorf("SV2_TRANSLATOR_ADVERTISE_HOST (%q) address family does not match SV2_TRANSLATOR_LISTEN_ADDRESS (%q)", advertiseHost, listenAddress)
+		}
+	}
+	autoAdvertiseNets, err := parseAutoAdvertiseSubnets(cfg.AutoAdvertiseSubnets)
+	if err != nil {
+		return nil, err
 	}
 	var binaryPath string
 	if cfg.Enabled {
@@ -137,17 +146,18 @@ func newManager(cfg Config, routes RouteStore, starter ProcessStarter) (*Manager
 		starter = execProcessStarter
 	}
 	return &Manager{
-		cfg:            cfg,
-		routes:         routes,
-		binaryPath:     binaryPath,
-		dataDir:        dataDir,
-		listenAddress:  listenAddress,
-		advertiseHost:  advertiseHost,
-		idleGrace:      defaultIdleGrace,
-		portQuarantine: defaultPortQuarantine,
-		restartDelay:   restartBackoff,
-		starter:        starter,
-		active:         make(map[int32]*activeRoute),
+		cfg:               cfg,
+		routes:            routes,
+		binaryPath:        binaryPath,
+		dataDir:           dataDir,
+		listenAddress:     listenAddress,
+		advertiseHost:     advertiseHost,
+		autoAdvertiseNets: autoAdvertiseNets,
+		idleGrace:         defaultIdleGrace,
+		portQuarantine:    defaultPortQuarantine,
+		restartDelay:      restartBackoff,
+		starter:           starter,
+		active:            make(map[int32]*activeRoute),
 	}, nil
 }
 
@@ -517,10 +527,25 @@ func (m *Manager) advertiseHostForMiner(minerIP string) (string, error) {
 	if m.advertiseHost != "" {
 		return m.advertiseHost, nil
 	}
+	listenIP := net.ParseIP(m.listenAddress)
+	wantV4 := listenIP == nil || listenIP.To4() != nil
+
 	trimmed := strings.Trim(strings.TrimSpace(minerIP), "[]")
-	if ip := net.ParseIP(trimmed); ip != nil {
+	ip := net.ParseIP(trimmed)
+	if len(m.autoAdvertiseNets) > 0 {
+		if ip == nil {
+			return "", fmt.Errorf("cannot auto-detect SV2 translator advertise host for miner %q; set SV2_TRANSLATOR_ADVERTISE_HOST to a host address reachable by the miner", minerIP)
+		}
+		if !ip.IsLoopback() && !ipInSubnets(ip, m.autoAdvertiseNets) {
+			return "", fmt.Errorf("miner %q is outside auto-advertised subnets (%s); set SV2_TRANSLATOR_ADVERTISE_HOST to a host address reachable by the miner", minerIP, m.cfg.AutoAdvertiseSubnets)
+		}
+	}
+	if ip != nil {
+		if (ip.To4() != nil) != wantV4 {
+			return "", fmt.Errorf("miner address %q address family does not match SV2 translator listen address %q", minerIP, m.listenAddress)
+		}
 		if ip.IsLoopback() {
-			if ip.To4() != nil {
+			if wantV4 {
 				return "127.0.0.1", nil
 			}
 			return "::1", nil
@@ -529,7 +554,7 @@ func (m *Manager) advertiseHostForMiner(minerIP string) (string, error) {
 		if err == nil {
 			localAddr, ok := conn.LocalAddr().(*net.UDPAddr)
 			_ = conn.Close()
-			if ok && localAddr.IP != nil && !localAddr.IP.IsUnspecified() {
+			if ok && localAddr.IP != nil && !localAddr.IP.IsUnspecified() && (localAddr.IP.To4() != nil) == wantV4 {
 				return localAddr.IP.String(), nil
 			}
 		}
@@ -538,13 +563,44 @@ func (m *Manager) advertiseHostForMiner(minerIP string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("auto-detect SV2 translator advertise address: %w", err)
 	}
-	if info.LocalIP != "" {
-		return info.LocalIP, nil
+	if wantV4 {
+		if info.LocalIP != "" {
+			return info.LocalIP, nil
+		}
+		return "", fmt.Errorf("auto-detect SV2 translator advertise address: no usable IPv4 address for listen address %q", m.listenAddress)
 	}
 	if info.LocalIPv6 != "" {
 		return info.LocalIPv6, nil
 	}
-	return "", errors.New("auto-detect SV2 translator advertise address: no usable local address")
+	return "", fmt.Errorf("auto-detect SV2 translator advertise address: no usable IPv6 address for listen address %q", m.listenAddress)
+}
+
+func parseAutoAdvertiseSubnets(raw string) ([]*net.IPNet, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var nets []*net.IPNet
+	for part := range strings.SplitSeq(raw, ",") {
+		cidr := strings.TrimSpace(part)
+		if cidr == "" {
+			continue
+		}
+		_, ipNet, err := net.ParseCIDR(cidr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid SV2_TRANSLATOR_AUTO_ADVERTISE_SUBNETS entry %q: %w", cidr, err)
+		}
+		nets = append(nets, ipNet)
+	}
+	return nets, nil
+}
+
+func ipInSubnets(ip net.IP, nets []*net.IPNet) bool {
+	for _, n := range nets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Manager) configPath(listenPort int32) string {
