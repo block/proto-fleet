@@ -48,7 +48,8 @@ export function miningInventoryRequest(
       })
     : original;
   // Native miner statuses include authentication/error semantics that do not
-  // correspond one-to-one to module states. Keep them in the native filter.
+  // correspond one-to-one to module states. Keep them in the native filter;
+  // the server matches modules on their state when no miner-only field is set.
   const specific =
     f.models.length ||
     f.firmwareVersions.length ||
