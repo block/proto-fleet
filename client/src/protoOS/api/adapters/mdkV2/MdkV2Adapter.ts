@@ -3,6 +3,7 @@ import { createConnectTransport } from "@connectrpc/connect-web";
 import { ALARM_MUTE_OUTCOME_UNKNOWN, ALARM_RESET_OUTCOME_UNKNOWN } from "../alarmMessages";
 import { BREAKER_OUTCOME_UNKNOWN } from "../breakerMessages";
 import type { ContainerHistoryRequest } from "../containerHistory";
+import { httpStatus, isMissingEndpointStatus } from "../errors";
 import {
   FAN_REVERSAL_MAX_MINUTES,
   FAN_REVERSAL_MIN_MINUTES,
@@ -460,8 +461,7 @@ export class MdkV2Adapter implements MinerAdapter {
       this.client.telemetryServiceGetContainerHealth({}, decorated).catch((error) => {
         // A mixed-version CT1 deployment may not expose plant health yet.
         // Preserve the existing board/PSU errors in that case.
-        const status = (error as { status?: number })?.status;
-        if (status === 404 || status === 405 || status === 501) return { data: {} };
+        if (isMissingEndpointStatus(httpStatus(error))) return { data: {} };
         throw error;
       }),
     ]);
@@ -487,8 +487,8 @@ export class MdkV2Adapter implements MinerAdapter {
     } catch (error) {
       // Older Frigate versions reject the unknown query field at the REST
       // gateway. Keep the supplemental result absent during a rolling upgrade.
-      const status = (error as { status?: number })?.status;
-      if (status === 400 || status === 404 || status === 405 || status === 501) return {};
+      const status = httpStatus(error);
+      if (status === 400 || isMissingEndpointStatus(status)) return {};
       throw error;
     }
   }
