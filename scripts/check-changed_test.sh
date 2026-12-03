@@ -500,7 +500,7 @@ fi
 
 reset_test_db_logs
 run_test_db prune 2>/dev/null
-if ! grep -qx 'compose -p fleet-test-db-gone down --volumes' "$test_db_fixture/docker.log" ||
+if ! grep -qx 'compose -p fleet-test-db-gone -f docker-compose.test-db.yaml down --volumes --rmi local --remove-orphans' "$test_db_fixture/docker.log" ||
   [ "$(grep -c ' down ' "$test_db_fixture/docker.log")" -ne 1 ]; then
   echo "test-db.sh prune must remove only fleet-test-db projects whose compose file is gone" >&2
   exit 1

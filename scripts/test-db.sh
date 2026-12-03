@@ -13,7 +13,9 @@ prune() {
   while IFS=$'\t' read -r name config; do
     [[ -n "$name" && -n "$config" && ! -e "$config" ]] || continue
     echo "Removing $name, because $config no longer exists." >&2
-    docker compose -p "$name" down --volumes
+    # The removed worktree's file is gone. This worktree's file defines the
+    # same service and volume, so down finds them without orphans.
+    docker compose -p "$name" -f docker-compose.test-db.yaml down --volumes --rmi local --remove-orphans
   done <<<"$projects"
 }
 
