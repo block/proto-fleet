@@ -12,6 +12,7 @@ import (
 	"connectrpc.com/connect"
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	"github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1/fleetnodegatewayv1connect"
+	"github.com/block/proto-fleet/server/internal/domain/apikey"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/auth"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/control"
 	"github.com/block/proto-fleet/server/internal/domain/miner"
@@ -61,6 +62,9 @@ func TestDispatchSaturationPreservesSessionAuthAndFirmwareDownload(t *testing.T)
 	require.NoError(t, err)
 	const bearer = "pool-firmware-node-session"
 	authStore := sqlstores.NewSQLFleetNodeAuthStore(conn)
+	keys := apikey.NewService(sqlstores.NewSQLApiKeyStore(conn), nil)
+	_, _, err = keys.CreateFleetNode(t.Context(), node, 1, "Pool test", nil)
+	require.NoError(t, err)
 	require.NoError(t, authStore.UpsertSession(t.Context(), auth.SessionFingerprint(bearer), node, time.Now().Add(time.Hour)))
 	authService := auth.NewService(authStore, sqlstores.NewSQLFleetNodeEnrollmentStore(conn), nil)
 	payload := []byte("firmware payload downloaded while physical dispatches hold connections")

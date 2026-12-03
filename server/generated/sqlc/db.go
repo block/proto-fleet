@@ -741,6 +741,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.deleteFleetMetricRollupsForWindowStmt, err = db.PrepareContext(ctx, deleteFleetMetricRollupsForWindow); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteFleetMetricRollupsForWindow: %w", err)
 	}
+	if q.deleteFleetNodeCredentialsStmt, err = db.PrepareContext(ctx, deleteFleetNodeCredentials); err != nil {
+		return nil, fmt.Errorf("error preparing query DeleteFleetNodeCredentials: %w", err)
+	}
 	if q.deleteFleetNodeDevicePairingsStmt, err = db.PrepareContext(ctx, deleteFleetNodeDevicePairings); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteFleetNodeDevicePairings: %w", err)
 	}
@@ -5275,6 +5278,11 @@ func (q *Queries) Close() error {
 	if q.deleteFleetMetricRollupsForWindowStmt != nil {
 		if cerr := q.deleteFleetMetricRollupsForWindowStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing deleteFleetMetricRollupsForWindowStmt: %w", cerr)
+		}
+	}
+	if q.deleteFleetNodeCredentialsStmt != nil {
+		if cerr := q.deleteFleetNodeCredentialsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing deleteFleetNodeCredentialsStmt: %w", cerr)
 		}
 	}
 	if q.deleteFleetNodeDevicePairingsStmt != nil {
@@ -11115,6 +11123,7 @@ type Queries struct {
 	deleteEmptyReportingFactSitesStmt                           *sql.Stmt
 	deleteExpiredSessionsStmt                                   *sql.Stmt
 	deleteFleetMetricRollupsForWindowStmt                       *sql.Stmt
+	deleteFleetNodeCredentialsStmt                              *sql.Stmt
 	deleteFleetNodeDevicePairingsStmt                           *sql.Stmt
 	deleteFleetNodeHAPairForNodeStmt                            *sql.Stmt
 	deleteHostedAccountSitesStmt                                *sql.Stmt
@@ -12472,6 +12481,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		deleteEmptyReportingFactSitesStmt:                           q.deleteEmptyReportingFactSitesStmt,
 		deleteExpiredSessionsStmt:                                   q.deleteExpiredSessionsStmt,
 		deleteFleetMetricRollupsForWindowStmt:                       q.deleteFleetMetricRollupsForWindowStmt,
+		deleteFleetNodeCredentialsStmt:                              q.deleteFleetNodeCredentialsStmt,
 		deleteFleetNodeDevicePairingsStmt:                           q.deleteFleetNodeDevicePairingsStmt,
 		deleteFleetNodeHAPairForNodeStmt:                            q.deleteFleetNodeHAPairForNodeStmt,
 		deleteHostedAccountSitesStmt:                                q.deleteHostedAccountSitesStmt,

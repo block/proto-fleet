@@ -600,6 +600,7 @@ type Querier interface {
 	// models.FleetMetricRollupBucketDuration and the client dashboard's shortest
 	// fleet granularity.
 	DeleteFleetMetricRollupsForWindow(ctx context.Context, arg DeleteFleetMetricRollupsForWindowParams) error
+	DeleteFleetNodeCredentials(ctx context.Context, fleetNodeID int64) error
 	// Deletes fleet-node ownership rows for devices that are being removed from the fleet.
 	DeleteFleetNodeDevicePairings(ctx context.Context, arg DeleteFleetNodeDevicePairingsParams) (int64, error)
 	// Pending installation may still execute after a server timeout. Keep the
@@ -2807,7 +2808,7 @@ type Querier interface {
 	RetryUndispatchedPoolLifecycleRemoval(ctx context.Context, transitionID uuid.UUID) error
 	RevertScheduleToActive(ctx context.Context, id int64) error
 	RevokeAllSessionsByUserID(ctx context.Context, arg RevokeAllSessionsByUserIDParams) error
-	RevokeApiKey(ctx context.Context, arg RevokeApiKeyParams) (int64, error)
+	RevokeApiKey(ctx context.Context, arg RevokeApiKeyParams) (sql.NullInt64, error)
 	RevokeApiKeysByFleetNodeID(ctx context.Context, arg RevokeApiKeysByFleetNodeIDParams) ([]string, error)
 	RevokeHostedAccountAncestorGrant(ctx context.Context, arg RevokeHostedAccountAncestorGrantParams) error
 	RevokeHostedAccountInvitation(ctx context.Context, arg RevokeHostedAccountInvitationParams) (int64, error)
@@ -3296,8 +3297,12 @@ type Querier interface {
 	// A web-only scan cannot erase a saved native RPC route.
 	UpsertDiscoveredDeviceFromFleetNode(ctx context.Context, arg UpsertDiscoveredDeviceFromFleetNodeParams) (UpsertDiscoveredDeviceFromFleetNodeRow, error)
 	UpsertFleetMetricRollups(ctx context.Context, arg UpsertFleetMetricRollupsParams) error
-	UpsertFleetNodeAuthChallenge(ctx context.Context, arg UpsertFleetNodeAuthChallengeParams) error
-	UpsertFleetNodeSession(ctx context.Context, arg UpsertFleetNodeSessionParams) error
+	// An active key implies a confirmed Node. The key row lock orders this write
+	// with key revocation: a write that waits sees the revoked key and inserts
+	// nothing, and revocation deletes a write that commits first.
+	UpsertFleetNodeAuthChallenge(ctx context.Context, arg UpsertFleetNodeAuthChallengeParams) (int64, error)
+	// Locks the key as UpsertFleetNodeAuthChallenge does.
+	UpsertFleetNodeSession(ctx context.Context, arg UpsertFleetNodeSessionParams) (int64, error)
 	UpsertHashboardInstallations(ctx context.Context, arg UpsertHashboardInstallationsParams) error
 	// The org lock serializes these accepted claims, including boards with no installation.
 	UpsertHashboardObservations(ctx context.Context, arg UpsertHashboardObservationsParams) error

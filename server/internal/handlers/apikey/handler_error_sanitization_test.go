@@ -28,7 +28,7 @@ type apiKeyStoreStub struct {
 	createFn         func(context.Context, *interfaces.ApiKey) error
 	getByHashFn      func(context.Context, string) (*interfaces.ApiKey, error)
 	listFn           func(context.Context, int64) ([]interfaces.ApiKey, error)
-	revokeFn         func(context.Context, string, int64, time.Time) (int64, error)
+	revokeFn         func(context.Context, string, int64, time.Time) (*int64, error)
 	updateLastUsedFn func(context.Context, int64, time.Time) error
 }
 
@@ -64,11 +64,11 @@ func (s apiKeyStoreStub) ListApiKeysByOrganization(ctx context.Context, orgID in
 	return nil, nil
 }
 
-func (s apiKeyStoreStub) RevokeApiKey(ctx context.Context, keyID string, orgID int64, revokedAt time.Time) (int64, error) {
+func (s apiKeyStoreStub) RevokeApiKey(ctx context.Context, keyID string, orgID int64, revokedAt time.Time) (*int64, error) {
 	if s.revokeFn != nil {
 		return s.revokeFn(ctx, keyID, orgID, revokedAt)
 	}
-	return 0, nil
+	return nil, nil
 }
 
 func (s apiKeyStoreStub) UpdateApiKeyLastUsed(ctx context.Context, id int64, lastUsedAt time.Time) error {
@@ -164,8 +164,8 @@ func TestAPIKeyHandler_SanitizesInternalErrors(t *testing.T) {
 		{
 			name: "revoke api key",
 			store: apiKeyStoreStub{
-				revokeFn: func(context.Context, string, int64, time.Time) (int64, error) {
-					return 0, errors.New(rawErr)
+				revokeFn: func(context.Context, string, int64, time.Time) (*int64, error) {
+					return nil, errors.New(rawErr)
 				},
 			},
 			call: func(t *testing.T, client apikeyv1connect.ApiKeyServiceClient) error {
