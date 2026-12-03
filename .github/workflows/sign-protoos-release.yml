@@ -132,20 +132,20 @@ jobs:
       # sure that the commit is on main, so the signing script is a reviewed
       # copy that agrees with the package of the same commit.
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       # Sign the package this run built, not bytes read back from the draft,
       # which anyone with write access could replace in the meantime.
       - name: Download ProtoOS artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: actions/download-artifact@v8.0.2
         with:
           name: proto-os-artifact
           path: ${{ runner.temp }}/protoos-signing
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        uses: aws-actions/configure-aws-credentials@v6.3.1
         with:
           role-to-assume: ${{ env.SIGNING_ROLE_ARN }}
           aws-region: ${{ env.KMS_REGION }}

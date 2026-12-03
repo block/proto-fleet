@@ -33,13 +33,13 @@ jobs:
         working-directory: server
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
 
       - name: Setup Hermit
-        uses: ./.github/actions/hermit-setup
+        uses: $/.github/actions/hermit-setup
 
       - name: Configure Go cache
-        uses: ./.github/actions/go-cache-setup
+        uses: $/.github/actions/go-cache-setup
 
       - name: Check formatting
         run: golangci-lint fmt --diff -c .golangci.yaml
@@ -64,13 +64,13 @@ jobs:
         working-directory: server/fake-antminer
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
 
       - name: Setup Hermit
-        uses: ./.github/actions/hermit-setup
+        uses: $/.github/actions/hermit-setup
 
       - name: Configure Go cache
-        uses: ./.github/actions/go-cache-setup
+        uses: $/.github/actions/go-cache-setup
 
       - name: Build
         run: GOWORK=off go build ./...
@@ -89,13 +89,13 @@ jobs:
         working-directory: server/fake-proto-rig
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
 
       - name: Setup Hermit
-        uses: ./.github/actions/hermit-setup
+        uses: $/.github/actions/hermit-setup
 
       - name: Configure Go cache
-        uses: ./.github/actions/go-cache-setup
+        uses: $/.github/actions/go-cache-setup
 
       - name: Build
         run: GOWORK=off go build ./...
@@ -114,13 +114,13 @@ jobs:
         working-directory: server/fake-ct1
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
 
       - name: Setup Hermit
-        uses: ./.github/actions/hermit-setup
+        uses: $/.github/actions/hermit-setup
 
       - name: Configure Go cache
-        uses: ./.github/actions/go-cache-setup
+        uses: $/.github/actions/go-cache-setup
 
       - name: Build
         run: GOWORK=off go build ./...
@@ -139,13 +139,13 @@ jobs:
         working-directory: sdk/mdk
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
 
       - name: Setup Hermit
-        uses: ./.github/actions/hermit-setup
+        uses: $/.github/actions/hermit-setup
 
       - name: Configure Go cache
-        uses: ./.github/actions/go-cache-setup
+        uses: $/.github/actions/go-cache-setup
 
       - name: Build
         run: GOWORK=off go build ./...
@@ -168,7 +168,7 @@ jobs:
         working-directory: server
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
 
       # Match the E2E runner cleanup: this Go/Docker job uses Hermit, not
       # the hosted mobile/.NET/Haskell SDKs. Keep room for Postgres and Go.
@@ -181,10 +181,10 @@ jobs:
           df -h /
 
       - name: Setup Hermit
-        uses: ./.github/actions/hermit-setup
+        uses: $/.github/actions/hermit-setup
 
       - name: Configure Go cache
-        uses: ./.github/actions/go-cache-setup
+        uses: $/.github/actions/go-cache-setup
         with:
           build-cache-scope: server-test-${{ matrix.shard }}
           build-cache-restore-scope: ${{ startsWith(matrix.shard, 'domain') && 'server-test-domain' || 'workspace' }}
@@ -211,7 +211,7 @@ jobs:
       # the step). Cache the built image (same approach as the E2E build job)
       # and load it first so `docker compose up` finds it and skips the build.
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        uses: docker/setup-buildx-action@v4.4.1
 
       # Rotate the cache weekly (ISO year-week) so a cache hit still rebuilds
       # against fresh upstream base images and packages (ubuntu, PostgreSQL,
@@ -318,7 +318,7 @@ jobs:
 
       - name: Upload test timings
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: server-test-results-${{ matrix.shard }}
           path: ${{ runner.temp }}/server-test-results.jsonl
