@@ -130,11 +130,11 @@ func TestControlLoop_AcksAndReports(t *testing.T) {
 			wantErrSubstr: "at most",
 		},
 		{
-			name:          "mdns rejected",
+			name:          "mDNS requires a service type and timeout",
 			request:       &pairingpb.DiscoverRequest{Mode: &pairingpb.DiscoverRequest_Mdns{Mdns: &pairingpb.MDNSModeRequest{}}},
 			wantSucceeded: false,
-			wantCode:      pb.AckCode_ACK_CODE_AGENT_INCAPABLE,
-			wantErrSubstr: "mdns",
+			wantCode:      pb.AckCode_ACK_CODE_BAD_REQUEST,
+			wantErrSubstr: "mDNS",
 		},
 		{
 			name:          "network scan port-range bypass rejected",

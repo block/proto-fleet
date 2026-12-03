@@ -285,7 +285,10 @@ func ValidateRequest(in *pairingpb.DiscoverRequest) error {
 		}
 		return nil
 	case *pairingpb.DiscoverRequest_Mdns:
-		return fleeterror.NewInvalidArgumentError("mdns discovery is not supported on fleet nodes")
+		if m.Mdns.GetServiceType() == "" || m.Mdns.GetTimeoutSeconds() <= 0 {
+			return fleeterror.NewInvalidArgumentError("mDNS discovery requires a service type and a positive timeout")
+		}
+		return nil
 	default:
 		return fleeterror.NewInvalidArgumentError("discover request mode is required")
 	}

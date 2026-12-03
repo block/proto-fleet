@@ -9,10 +9,13 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/grandcat/zeroconf"
+	"github.com/stretchr/testify/require"
+
 	gatewaypb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	pairingpb "github.com/block/proto-fleet/server/generated/grpc/pairing/v1"
+	"github.com/block/proto-fleet/server/internal/domain/discoveryranges"
 	"github.com/block/proto-fleet/server/internal/domain/netscan"
-	"github.com/stretchr/testify/require"
 )
 
 // scopeRecordingDiscoverer records the actual plugin boundary, including probes
@@ -114,6 +117,26 @@ func TestDiscoverForCommandEnforcesLocalRangesBeforeScanningAndProbing(t *testin
 			}
 		})
 	}
+}
+
+func TestMDNSProbesOnlyAddressesInConfiguredRanges(t *testing.T) {
+	discoverer := &scopeRecordingDiscoverer{stubDiscoverer: &stubDiscoverer{probes: map[string]*gatewaypb.DiscoveredDeviceReport{
+		"10.0.0.2|4028": {DeviceIdentifier: "miner-2", DriverName: "virtual", UrlScheme: "http"},
+	}}}
+	r := &RunCmd{discoverer: discoverer}
+	scope, err := discoveryranges.Parse([]string{"10.0.0.2"})
+	require.NoError(t, err)
+	entries := make(chan *zeroconf.ServiceEntry, 2)
+	entries <- &zeroconf.ServiceEntry{Port: 4028, AddrIPv4: []net.IP{net.ParseIP("10.0.0.1"), net.ParseIP("10.0.0.2")}}
+	entries <- &zeroconf.ServiceEntry{Port: 4028, AddrIPv4: []net.IP{net.ParseIP("10.0.0.3")}}
+	close(entries)
+
+	reports, truncated := r.probeMDNSEntries(t.Context(), scope, entries, discardLogger(t))
+
+	require.Equal(t, []string{"10.0.0.2|4028"}, discoverer.probed)
+	require.Len(t, reports, 1)
+	require.Equal(t, "10.0.0.2", reports[0].GetIpAddress())
+	require.False(t, truncated)
 }
 
 func TestDiscoverForCommandAutomaticScanUsesEffectiveRanges(t *testing.T) {

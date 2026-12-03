@@ -404,7 +404,7 @@ func repeatString(s string, n int) []string {
 	return out
 }
 
-func TestDiscoverOnFleetNode_RejectsMDNSMode(t *testing.T) {
+func TestDiscoverOnFleetNode_RejectsMissingMDNSSettings(t *testing.T) {
 	// Arrange
 	h := newPairingHarness(t)
 	fleetNodeID := h.createFleetNode(t, "admin-discover-mdns")

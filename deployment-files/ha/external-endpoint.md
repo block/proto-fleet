@@ -10,6 +10,16 @@ Public endpoint availability never grants leadership: etcd/Patroni observations
 and the database lease still fence every active runtime. Passive and stale hosts
 must reject application requests even if a load balancer sends them traffic.
 
+Fleet Nodes do all miner discovery and pairing in this profile. Connect a Fleet
+Node and configure its private IPv4 discovery ranges before you discover miners.
+mDNS discovery requires a Fleet Node release that supports it.
+
+Before you retry authentication for an existing server-discovered miner, ask an
+administrator with `fleetnode:manage` to assign the miner to a connected Node
+with the `PairDeviceToFleetNode` RPC and the miner's numeric `device_id`. The
+Node's configured ranges must contain the miner's addresses. Then retry
+authentication with the existing miner record.
+
 ## Prepare and install
 
 Use the `fleet-ha` binary from the same verified release that will be installed.

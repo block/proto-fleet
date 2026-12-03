@@ -7,6 +7,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
+	"google.golang.org/protobuf/proto"
 
 	gatewaypb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	pb "github.com/block/proto-fleet/server/generated/grpc/pairing/v1"
@@ -17,6 +18,82 @@ import (
 	pairingdomain "github.com/block/proto-fleet/server/internal/domain/pairing"
 	pairingmocks "github.com/block/proto-fleet/server/internal/domain/pairing/mocks"
 )
+
+func TestDiscover_NodeOnly(t *testing.T) {
+	requests := map[string]*pb.DiscoverRequest{
+		"IP list": {Mode: &pb.DiscoverRequest_IpList{IpList: &pb.IPListModeRequest{
+			IpAddresses: []string{"192.168.1.10"},
+		}}},
+		"IP range": {Mode: &pb.DiscoverRequest_IpRange{IpRange: &pb.IPRangeModeRequest{
+			StartIp: "192.168.1.10", EndIp: "192.168.1.11",
+		}}},
+		"network scan": {Mode: &pb.DiscoverRequest_NetworkScan{NetworkScan: &pb.NetworkScanModeRequest{
+			Target: "192.168.1.0/24",
+		}}},
+		"automatic network scan": {Mode: &pb.DiscoverRequest_NetworkScan{NetworkScan: &pb.NetworkScanModeRequest{
+			UseFleetNodeLocalSubnet: true,
+		}}},
+		"mDNS": {Mode: &pb.DiscoverRequest_Mdns{Mdns: &pb.MDNSModeRequest{
+			ServiceType: "_fleet._tcp", TimeoutSeconds: 1,
+		}}},
+	}
+	for name, req := range requests {
+		t.Run(name, func(t *testing.T) {
+			// The server has a pairing-state store but no scan dependencies.
+			h := &Handler{
+				pairingSvc:        pairingdomain.NewService(nil, &alreadyPairedLookupStore{}, nil, nil, nil, nil, nil, nil, nil),
+				nodeOnlyDiscovery: true,
+			}
+			for _, nodeIDs := range [][]int64{{7}, nil} {
+				runner := &stubFleetNodeDiscoveryRunner{nodeIDs: nodeIDs}
+				h.discovery = runner
+				client := discoveryClientForHandler(t, h)
+				stream, err := client.Discover(t.Context(), connect.NewRequest(req))
+				require.NoError(t, err)
+				var devices []*pb.Device
+				for stream.Receive() {
+					require.Empty(t, stream.Msg().GetWarning())
+					devices = append(devices, stream.Msg().GetDevices()...)
+				}
+				if len(nodeIDs) == 0 {
+					require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(stream.Err()))
+					require.ErrorContains(t, stream.Err(), "connect a Fleet Node")
+					require.Empty(t, devices)
+				} else {
+					require.NoError(t, stream.Err())
+					require.Len(t, devices, 2)
+					require.Len(t, runner.requests, 1)
+				}
+			}
+		})
+	}
+}
+
+func TestDiscover_NodeOnlyKeepsPrivateEntriesInMixedIPLists(t *testing.T) {
+	runner := &stubFleetNodeDiscoveryRunner{nodeIDs: []int64{7}}
+	client := discoveryClientForHandler(t, &Handler{
+		pairingSvc:        pairingdomain.NewService(nil, &alreadyPairedLookupStore{}, nil, nil, nil, nil, nil, nil, nil),
+		discovery:         runner,
+		nodeOnlyDiscovery: true,
+	})
+	req := &pb.DiscoverRequest{Mode: &pb.DiscoverRequest_IpList{IpList: &pb.IPListModeRequest{
+		IpAddresses: []string{"192.168.1.10", "203.0.113.10", "miner.lan"}, Ports: []string{"4028"},
+	}}}
+	stream, err := client.Discover(t.Context(), connect.NewRequest(req))
+	require.NoError(t, err)
+	var warnings []string
+	for stream.Receive() {
+		if warning := stream.Msg().GetWarning(); warning != "" {
+			warnings = append(warnings, warning)
+		}
+	}
+	require.NoError(t, stream.Err())
+	require.Equal(t, []string{"Fleet Nodes can only discover private addresses. Skipped non-private IP addresses."}, warnings)
+	require.Len(t, runner.requests, 1)
+	want := proto.CloneOf(req)
+	want.GetIpList().IpAddresses = []string{"192.168.1.10", "miner.lan"}
+	require.True(t, proto.Equal(want, runner.requests[0]))
+}
 
 func TestDiscover_RejectsNonPrivateDirectServerTarget(t *testing.T) {
 	for _, target := range []string{"169.254.169.254", "8.8.8.8", "127.0.0.1"} {

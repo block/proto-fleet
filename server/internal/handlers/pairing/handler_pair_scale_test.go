@@ -9,16 +9,21 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 	"google.golang.org/protobuf/proto"
 
 	fleetmanagementv1 "github.com/block/proto-fleet/server/generated/grpc/fleetmanagement/v1"
 	gatewaypb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	minercommandv1 "github.com/block/proto-fleet/server/generated/grpc/minercommand/v1"
 	pb "github.com/block/proto-fleet/server/generated/grpc/pairing/v1"
+	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/control"
 	fleetnodepairing "github.com/block/proto-fleet/server/internal/domain/fleetnode/pairing"
+	domainpairing "github.com/block/proto-fleet/server/internal/domain/pairing"
+	storemocks "github.com/block/proto-fleet/server/internal/domain/stores/interfaces/mocks"
 )
 
 type nodePairTargetStore struct {
@@ -481,6 +486,35 @@ func TestPairFleetNodeDevicesAllDevicesReportsErrorWhenNoNodeCanPair(t *testing.
 	assert.True(t, got.route.allDevices, "the node error must flow through the all-devices route")
 	assert.False(t, got.route.remoteSucceeded)
 	assert.Error(t, got.route.remoteErr)
+}
+
+func TestPair_NodeOnlyAllDevicesReportsUnroutedMatches(t *testing.T) {
+	targets := &nodePairTargetStore{devices: map[int64][]fleetnodepairing.FleetNodeDiscoveredDevice{}}
+	paired := addNodeDevices(targets, 7, "connected", "10.0.0.1", 1, 1)[0]
+	nodes := newPairTestNodes(t, targets, 7)
+	store := storemocks.NewMockDeviceStore(gomock.NewController(t))
+	store.EXPECT().GetDeviceIdentifiersByOrgWithFilter(gomock.Any(), int64(1), gomock.Any()).
+		Return([]string{paired, "offline"}, nil)
+	nodes.handler.nodeOnlyDiscovery = true
+	nodes.handler.pairingSvc = domainpairing.NewService(nil, store, nil, nil, nil, nil, nil, nil, nil)
+	done := make(chan pairFanOutResult, 1)
+	go func() {
+		resp, err := nodes.handler.Pair(ctxWithPerms(authz.PermMinerPair), connect.NewRequest(&pb.PairRequest{
+			DeviceSelector: allUnpairedSelector(),
+		}))
+		result := pairFanOutResult{err: err}
+		if resp != nil {
+			result.resp = resp.Msg
+		}
+		done <- result
+	}()
+
+	cmd, batch := nodes.nextCommand(t, 7)
+	nodes.publishPaired(7, cmd, batch)
+	nodes.ack(7, cmd)
+	result := awaitPairResult(t, done)
+	require.NoError(t, result.err)
+	require.Equal(t, []string{"offline"}, result.resp.GetFailedDeviceIds())
 }
 
 func TestPairFleetNodeDevicesAllDevicesStopsPaginationOnCancellation(t *testing.T) {

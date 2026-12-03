@@ -235,7 +235,7 @@ func TestResolveDeviceIdentifiers_AllDevicesPassesFullFilter(t *testing.T) {
 			return []string{"mac:cloud"}, nil
 		})
 
-	ids, err := service.resolveDeviceIdentifiers(ctx, selector, 42)
+	ids, err := service.ResolveDeviceIdentifiers(ctx, selector, 42)
 
 	require.NoError(t, err)
 	require.Equal(t, []string{"mac:cloud"}, ids)

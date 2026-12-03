@@ -18,7 +18,9 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/discovery"
 	fleetnodepairing "github.com/block/proto-fleet/server/internal/domain/fleetnode/pairing"
+	"github.com/block/proto-fleet/server/internal/domain/netscan"
 	"github.com/block/proto-fleet/server/internal/handlers/middleware"
+	"google.golang.org/protobuf/proto"
 
 	"connectrpc.com/connect"
 	pb "github.com/block/proto-fleet/server/generated/grpc/pairing/v1"
@@ -28,7 +30,8 @@ import (
 
 // Handler handles the Connect-RPC endpoints
 type Handler struct {
-	pairingSvc *pairing.Service
+	pairingSvc        *pairing.Service
+	nodeOnlyDiscovery bool
 	// discovery fans supported requests out to eligible fleet nodes; nil keeps
 	// discovery server-only.
 	discovery fleetNodeDiscoveryRunner
@@ -66,16 +69,20 @@ type fleetNodePairRoute struct {
 }
 
 // NewHandler creates a new instance of Handler
-func NewHandler(pairingSvc *pairing.Service, discoverySvc *discovery.Service, fleetNodePairingSvc *fleetnodepairing.Service) *Handler {
-	return &Handler{
-		pairingSvc:       pairingSvc,
-		discovery:        discoverySvc,
-		fleetNodePairing: fleetNodePairingSvc,
+func NewHandler(pairingSvc *pairing.Service, discoverySvc *discovery.Service, fleetNodePairingSvc *fleetnodepairing.Service, nodeOnlyDiscovery bool) *Handler {
+	h := &Handler{
+		pairingSvc:        pairingSvc,
+		fleetNodePairing:  fleetNodePairingSvc,
+		nodeOnlyDiscovery: nodeOnlyDiscovery,
 	}
+	if discoverySvc != nil {
+		h.discovery = discoverySvc
+	}
+	return h
 }
 
-// Discover implements pairingv1connect.PairingServiceHandler. Supported requests
-// fan out to the server and every eligible fleet node, and merge into one stream.
+// Discover streams results from eligible Fleet Nodes and, when enabled, from
+// the server.
 func (h *Handler) Discover(ctx context.Context, r *connect.Request[pb.DiscoverRequest], s *connect.ServerStream[pb.DiscoverResponse]) error {
 	info, err := middleware.RequirePermission(ctx, authz.PermMinerPair, authz.ResourceContext{})
 	if err != nil {
@@ -103,25 +110,39 @@ func (h *Handler) Discover(ctx context.Context, r *connect.Request[pb.DiscoverRe
 	)
 
 	var resultChan <-chan *pb.DiscoverResponse
-	switch r.Msg.Mode.(type) {
-	case *pb.DiscoverRequest_IpList:
-		resultChan, err = h.pairingSvc.DiscoverWithIPList(streamCtx, r.Msg.GetIpList())
-	case *pb.DiscoverRequest_IpRange:
-		resultChan, err = h.pairingSvc.DiscoverWithIPRange(streamCtx, r.Msg.GetIpRange())
-	case *pb.DiscoverRequest_NetworkScan:
-		if h.discovery != nil && discovery.ScansLocalSubnet(r.Msg.GetNetworkScan()) {
-			err = discovery.ValidateRequest(r.Msg)
-		} else {
-			resultChan, err = h.pairingSvc.DiscoverWithNetworkScan(streamCtx, r.Msg.GetNetworkScan())
-		}
-	case *pb.DiscoverRequest_Mdns:
-		resultChan, err = h.pairingSvc.DiscoverWithMDNS(streamCtx, r.Msg.GetMdns())
-	default:
-		return fleeterror.NewInternalError("unsupported mode")
-	}
-	if err != nil {
-		if err := reportServerScanError(streamCtx, fwd, err); err != nil {
+	if h.nodeOnlyDiscovery {
+		nodeReq = withoutPublicDiscoveryIPs(r.Msg)
+		if err := discovery.ValidateRequest(nodeReq); err != nil {
 			return err
+		}
+		if nodeReq != r.Msg {
+			if err := fwd.forward(streamCtx, &pb.DiscoverResponse{
+				Warning: "Fleet Nodes can only discover private addresses. Skipped non-private IP addresses.",
+			}); err != nil {
+				return err
+			}
+		}
+	} else {
+		switch mode := r.Msg.GetMode().(type) {
+		case *pb.DiscoverRequest_IpList:
+			resultChan, err = h.pairingSvc.DiscoverWithIPList(streamCtx, mode.IpList)
+		case *pb.DiscoverRequest_IpRange:
+			resultChan, err = h.pairingSvc.DiscoverWithIPRange(streamCtx, mode.IpRange)
+		case *pb.DiscoverRequest_NetworkScan:
+			if h.discovery != nil && discovery.ScansLocalSubnet(mode.NetworkScan) {
+				err = discovery.ValidateRequest(r.Msg)
+			} else {
+				resultChan, err = h.pairingSvc.DiscoverWithNetworkScan(streamCtx, mode.NetworkScan)
+			}
+		case *pb.DiscoverRequest_Mdns:
+			resultChan, err = h.pairingSvc.DiscoverWithMDNS(streamCtx, mode.Mdns)
+		default:
+			return fleeterror.NewInternalError("unsupported mode")
+		}
+		if err != nil {
+			if err := reportServerScanError(streamCtx, fwd, err); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -174,11 +195,14 @@ func (h *Handler) forwardDiscoverySources(
 
 	forwardServer(serverResults)
 
+	if h.nodeOnlyDiscovery && h.discovery == nil {
+		return fleeterror.NewFailedPreconditionError("connect a Fleet Node to discover miners")
+	}
 	if nodeReq != nil && h.discovery != nil {
 		nodeIDs, err := h.discovery.DiscoveryNodeIDs(ctx, organizationID)
 		if err != nil {
 			if ctx.Err() == nil {
-				if discovery.IsCallerError(err) {
+				if h.nodeOnlyDiscovery || discovery.IsCallerError(err) {
 					fail(err)
 				} else {
 					slog.Warn("skipping fleet node discovery fan-out", "error", err)
@@ -187,7 +211,10 @@ func (h *Handler) forwardDiscoverySources(
 				}
 			}
 		} else {
-			if serverResults == nil && len(nodeIDs) == 0 && nodeReq.GetNetworkScan() != nil &&
+			if len(nodeIDs) == 0 && h.nodeOnlyDiscovery {
+				return fleeterror.NewFailedPreconditionError("connect a Fleet Node to discover miners")
+			}
+			if len(nodeIDs) == 0 && serverResults == nil && nodeReq.GetNetworkScan() != nil &&
 				discovery.ScansLocalSubnet(nodeReq.GetNetworkScan()) {
 				results, scanErr := h.pairingSvc.DiscoverWithNetworkScan(ctx, nodeReq.GetNetworkScan())
 				if scanErr == nil {
@@ -341,6 +368,23 @@ func fleetNodeDiscoveryRequest(req *pb.DiscoverRequest) *pb.DiscoverRequest {
 	}
 }
 
+func withoutPublicDiscoveryIPs(req *pb.DiscoverRequest) *pb.DiscoverRequest {
+	ips := req.GetIpList().GetIpAddresses()
+	if len(ips) < 2 || len(ips) > discoverylimits.MaxScanTargets {
+		return req
+	}
+	kept := slices.DeleteFunc(slices.Clone(ips), func(ip string) bool {
+		target, err := netscan.ParseAddrTarget(ip)
+		return err == nil && !target.IsPrivate()
+	})
+	if len(kept) == 0 || len(kept) == len(ips) {
+		return req
+	}
+	out := proto.CloneOf(req)
+	out.GetIpList().IpAddresses = kept
+	return out
+}
+
 // Pair implements pairingv1connect.PairingServiceHandler.
 func (h *Handler) Pair(ctx context.Context, r *connect.Request[pb.PairRequest]) (*connect.Response[pb.PairResponse], error) {
 	info, err := middleware.RequirePermission(ctx, authz.PermMinerPair, authz.ResourceContext{})
@@ -348,9 +392,33 @@ func (h *Handler) Pair(ctx context.Context, r *connect.Request[pb.PairRequest]) 
 		return nil, err
 	}
 
-	if resp, route, err := h.pairFleetNodeDevices(ctx, info.OrganizationID, info.UserID, r.Msg); err != nil {
+	resp, route, err := h.pairFleetNodeDevices(ctx, info.OrganizationID, info.UserID, r.Msg)
+	if err != nil {
 		return nil, err
-	} else if route.allDevices {
+	}
+	if h.nodeOnlyDiscovery {
+		if !route.remoteSucceeded {
+			if route.remoteErr != nil {
+				return nil, route.remoteErr
+			}
+			if len(resp.FailedDeviceIds) > 0 {
+				return nil, fleeterror.NewInternalError("Fleet Nodes could not pair the selected miners")
+			}
+			return nil, fleeterror.NewFailedPreconditionError("discover the selected miners through a Fleet Node or ask an administrator to assign existing miners to a Fleet Node")
+		}
+		selector := r.Msg.GetDeviceSelector()
+		if route.allDevices {
+			matchingIDs, err := h.pairingSvc.ResolveDeviceIdentifiers(ctx, selector, info.OrganizationID)
+			if err != nil {
+				return nil, err
+			}
+			resp.FailedDeviceIds = mergeAllDevicesPairFailures(resp.GetFailedDeviceIds(), matchingIDs, route)
+		} else if remaining := remainingSelectedDeviceIdentifiers(selector, route.routedExplicit); len(remaining) > 0 {
+			resp.FailedDeviceIds = sortedKeys(setFromSlice(append(resp.FailedDeviceIds, remaining...)))
+		}
+		return connect.NewResponse(resp), nil
+	}
+	if route.allDevices {
 		var (
 			cloudResp *pb.PairResponse
 			err       error
@@ -396,7 +464,7 @@ func (h *Handler) Pair(ctx context.Context, r *connect.Request[pb.PairRequest]) 
 		return connect.NewResponse(resp), nil
 	}
 
-	resp, err := h.pairingSvc.PairDevices(ctx, r.Msg)
+	resp, err = h.pairingSvc.PairDevices(ctx, r.Msg)
 	if err != nil {
 		return nil, err
 	}
@@ -429,6 +497,9 @@ func (h *Handler) pairFleetNodeDevices(ctx context.Context, orgID, userID int64,
 
 	nodeIDs, err := h.discovery.DiscoveryNodeIDs(ctx, orgID)
 	if err != nil {
+		if h.nodeOnlyDiscovery {
+			return nil, route, err
+		}
 		slog.Warn("skipping fleet node pairing route", "error", err)
 		return resp, route, nil
 	}

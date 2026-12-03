@@ -52,6 +52,10 @@ func buildReportScope(req *pairingpb.DiscoverRequest) control.ReportScope {
 		return func(ip, port string) bool {
 			return inPort(port) && inTarget(ip)
 		}
+	case *pairingpb.DiscoverRequest_Mdns:
+		// The multicast response supplies the endpoint. The configured Node
+		// range check in RunOnNode still applies to every reported address.
+		return func(string, string) bool { return true }
 	default:
 		// ValidateRequest rejects other modes; fail closed.
 		return func(string, string) bool { return false }

@@ -711,7 +711,7 @@ func (r *RunCmd) discoverForCommand(ctx context.Context, req *pairingpb.Discover
 		}
 		return r.scanAndProbe(ctx, targets, ports, logger)
 	case *pairingpb.DiscoverRequest_Mdns:
-		return nil, false, cmdErr(pb.AckCode_ACK_CODE_AGENT_INCAPABLE, "mdns mode is not supported on the fleet node agent")
+		return r.discoverMDNS(ctx, m.Mdns, logger)
 	default:
 		return nil, false, cmdErr(pb.AckCode_ACK_CODE_AGENT_INCAPABLE, "agent does not support requested discover mode")
 	}
