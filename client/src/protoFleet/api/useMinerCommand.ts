@@ -37,7 +37,8 @@ import {
   UpdateMinerPasswordResponse,
 } from "@/protoFleet/api/generated/minercommand/v1/command_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { useAuthErrors } from "@/protoFleet/store";
+import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
+import { isAbortError } from "@/shared/utils/abort";
 
 interface BlinkLEDProps {
   blinkLEDRequest: BlinkLEDRequest;
@@ -126,7 +127,7 @@ interface GetCommandBatchLogBundleProps {
 }
 
 const useMinerCommand = () => {
-  const { handleAuthErrors } = useAuthErrors();
+  const reportRpcError = useRpcErrorReporter();
 
   const blinkLED = useCallback(
     async ({ blinkLEDRequest, onSuccess, onError }: BlinkLEDProps) => {
@@ -134,15 +135,10 @@ const useMinerCommand = () => {
         .blinkLED(blinkLEDRequest)
         .then((response) => onSuccess(response))
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const startMining = useCallback(
@@ -151,15 +147,10 @@ const useMinerCommand = () => {
         .startMining(startMiningRequest)
         .then((response) => onSuccess(response))
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const stopMining = useCallback(
@@ -168,15 +159,10 @@ const useMinerCommand = () => {
         .stopMining(stopMiningRequest)
         .then((response) => onSuccess(response))
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const deleteMiners = useCallback(
@@ -185,15 +171,10 @@ const useMinerCommand = () => {
         .deleteMiners(deleteMinersRequest)
         .then((response) => onSuccess(response))
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const reboot = useCallback(
@@ -202,15 +183,10 @@ const useMinerCommand = () => {
         .reboot(rebootRequest)
         .then((response) => onSuccess(response))
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const streamCommandBatchUpdates = useCallback(
@@ -222,19 +198,11 @@ const useMinerCommand = () => {
           onStreamData(updateResponse);
         }
       } catch (error) {
-        if (
-          (error instanceof DOMException && error.name === "AbortError") ||
-          (streamAbortController && streamAbortController.signal.aborted)
-        ) {
+        if (isAbortError(error, streamAbortController?.signal)) {
           // The stream was aborted, do nothing
           return;
         } else if (error instanceof ConnectError) {
-          handleAuthErrors({
-            error,
-            onError: () => {
-              onError?.(getErrorMessage(error, "An unexpected error occurred"));
-            },
-          });
+          reportRpcError(error, { onError, fallback: "An unexpected error occurred" });
         } else if (typeof error === "string") {
           onError?.(error);
         } else {
@@ -242,7 +210,7 @@ const useMinerCommand = () => {
         }
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const setPowerTarget = useCallback(
@@ -256,15 +224,10 @@ const useMinerCommand = () => {
         .setPowerTarget(setPowerTargetRequest)
         .then((response) => onSuccess(response))
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const setCoolingMode = useCallback(
@@ -278,15 +241,10 @@ const useMinerCommand = () => {
         .setCoolingMode(setCoolingModeRequest)
         .then((response) => onSuccess(response))
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const checkCommandCapabilities = useCallback(
@@ -300,15 +258,10 @@ const useMinerCommand = () => {
         .checkCommandCapabilities(request)
         .then((response) => onSuccess(response))
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const updateMinerPassword = useCallback(
@@ -333,15 +286,10 @@ const useMinerCommand = () => {
         .updateMinerPassword(request)
         .then((response) => onSuccess(response))
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const downloadLogs = useCallback(
@@ -350,15 +298,10 @@ const useMinerCommand = () => {
         .downloadLogs(downloadLogsRequest)
         .then((response) => onSuccess(response))
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const firmwareUpdate = useCallback(
@@ -367,15 +310,10 @@ const useMinerCommand = () => {
         .firmwareUpdate(firmwareUpdateRequest)
         .then((response) => onSuccess(response))
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const getCommandBatchLogBundle = useCallback(
@@ -384,15 +322,10 @@ const useMinerCommand = () => {
         .getCommandBatchLogBundle(request)
         .then((response) => onSuccess(response))
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   return useMemo(

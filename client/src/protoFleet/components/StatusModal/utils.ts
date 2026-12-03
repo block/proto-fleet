@@ -1,8 +1,8 @@
-import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { ERROR_COMPONENT_TO_SHARED, SUPPORTED_COMPONENT_TYPES } from "./constants";
 import { ComponentType as ErrorComponentType } from "@/protoFleet/api/generated/errors/v1/errors_pb";
 import type { ErrorMessage } from "@/protoFleet/api/generated/errors/v1/errors_pb";
 import type { MinerStateSnapshot } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
+import { timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import type {
   ComponentMetadata,
   ComponentMetric,
@@ -121,7 +121,7 @@ export function transformErrorsForModal(
     // Handle timestamp conversion - convert to seconds for shared formatters
     let timestamp: number | undefined;
     if (error.lastSeenAt) {
-      timestamp = Math.floor(timestampMs(error.lastSeenAt) / 1000);
+      timestamp = timestampToSeconds(error.lastSeenAt);
     }
 
     // Create ErrorData object with the expected structure
@@ -168,7 +168,7 @@ export function buildComponentStatusProps(
     // Handle timestamp conversion - convert to seconds for shared formatters
     let timestamp: number | undefined;
     if (error.lastSeenAt) {
-      timestamp = Math.floor(timestampMs(error.lastSeenAt) / 1000);
+      timestamp = timestampToSeconds(error.lastSeenAt);
     }
 
     return {

@@ -7,6 +7,7 @@ import {
   useFirmwareApi,
   validateFirmwareFile,
 } from "./useFirmwareApi";
+import { useFleetStore } from "@/protoFleet/store";
 import { createDeferred } from "@/tests/deferred";
 
 // The default poll interval is 50 ms. That interval is most of the run time of this file.
@@ -14,12 +15,18 @@ const waitFor: typeof waitForDefault = (callback, options) => waitForDefault(cal
 
 const mockLogout = vi.fn();
 const mockUpload = vi.fn();
-const auth = { username: "operator", sessionGeneration: 1, isAuthenticated: true };
+// The hook reads the session of the real store, so that these tests examine
+// the real session guard.
+const setAuth = (auth: { username?: string; sessionGeneration?: number; isAuthenticated?: boolean }) =>
+  useFleetStore.setState((state) => {
+    Object.assign(state.auth, auth);
+  });
+const startNewSession = () => setAuth({ sessionGeneration: useFleetStore.getState().auth.sessionGeneration + 1 });
 const firmwareTarget = { targetManufacturer: "Proto", targetModel: "Rig", firmwareVersion: "v2.0.0" };
 
-vi.mock("@/protoFleet/store", () => ({
+vi.mock("@/protoFleet/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/protoFleet/store")>()),
   useLogout: () => mockLogout,
-  useFleetStore: { getState: () => ({ auth }) },
 }));
 
 vi.mock("@/protoFleet/api/useFileUpload", async (importOriginal) => ({
@@ -124,7 +131,7 @@ describe("CT1 PSU firmware", () => {
 describe("useFirmwareApi", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    Object.assign(auth, { username: "operator", sessionGeneration: 1, isAuthenticated: true });
+    setAuth({ username: "operator", sessionGeneration: 1, isAuthenticated: true });
     _resetConfigCache();
   });
 
@@ -447,8 +454,7 @@ describe("useFirmwareApi", () => {
 
     it("reports session expiry even when logging out changes the current session", async () => {
       mockLogout.mockImplementationOnce(() => {
-        auth.username = "";
-        auth.isAuthenticated = false;
+        setAuth({ username: "", isAuthenticated: false });
       });
       vi.stubGlobal(
         "fetch",
@@ -480,9 +486,9 @@ describe("useFirmwareApi", () => {
     });
 
     it.each([
-      { name: "same user logs in again", change: () => auth.sessionGeneration++ },
-      { name: "user changes", change: () => (auth.username = "replacement") },
-      { name: "user logs out", change: () => (auth.isAuthenticated = false) },
+      { name: "same user logs in again", change: () => startNewSession() },
+      { name: "user changes", change: () => setAuth({ username: "replacement" }) },
+      { name: "user logs out", change: () => setAuth({ isAuthenticated: false }) },
     ])("does not log out the current session when $name before an old 401 arrives", async ({ change }) => {
       const response = createDeferred<Response>();
       vi.stubGlobal("fetch", vi.fn().mockReturnValue(response.promise));
@@ -502,7 +508,7 @@ describe("useFirmwareApi", () => {
       const { result, rerender } = renderHook(() => useFirmwareApi());
       const listFiles = result.current.listFirmwareFiles;
       const rejected = expect(listFiles()).rejects.toThrow("Your session changed");
-      auth.sessionGeneration++;
+      startNewSession();
       response.resolve(Response.json({ files: [{ id: "old-session-file" }] }));
       await rejected;
       rerender();
@@ -598,7 +604,7 @@ describe("useFirmwareApi", () => {
         const rejected = expect(request).rejects.toThrow();
         // The fetch continuation has started body parsing, before it settles.
         await waitFor(() => expect(readBody).toHaveBeenCalledOnce());
-        if (change === "session changes") auth.sessionGeneration++;
+        if (change === "session changes") startNewSession();
         else controller.abort();
         body.resolve({ files: [{ id: "obsolete-body" }] });
         await rejected;
@@ -620,7 +626,7 @@ describe("useFirmwareApi", () => {
             ? expect(request).rejects.toThrow("Your session changed")
             : expect(request).rejects.toMatchObject({ name: "AbortError" });
         await waitFor(() => expect(readBody).toHaveBeenCalledOnce());
-        if (change === "session changes") auth.sessionGeneration++;
+        if (change === "session changes") startNewSession();
         else controller.abort();
         body.resolve({ error: "Failure from the abandoned request" });
         await rejected;
@@ -652,7 +658,7 @@ describe("useFirmwareApi", () => {
             ? expect(request).rejects.toThrow("Your session changed")
             : expect(request).rejects.toMatchObject({ name: "AbortError" });
       await waitFor(() => expect(stage === "fetch" ? fetchMock : readBody).toHaveBeenCalledOnce());
-      if (change === "session changes") auth.sessionGeneration++;
+      if (change === "session changes") startNewSession();
       else if (change === "request is canceled") controller.abort();
       if (stage === "fetch") transport.reject(failure);
       else body.reject(failure);
@@ -676,7 +682,7 @@ describe("useFirmwareApi", () => {
         change === "session changes"
           ? expect(request).rejects.toThrow("Your session changed")
           : expect(request).rejects.toMatchObject({ name: "AbortError" });
-      if (change === "session changes") auth.sessionGeneration++;
+      if (change === "session changes") startNewSession();
       else controller.abort();
       transport.resolve(response);
       await rejected;

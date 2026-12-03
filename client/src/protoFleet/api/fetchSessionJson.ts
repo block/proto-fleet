@@ -1,5 +1,5 @@
 import { extractFetchError } from "./useFileUpload";
-import { useFleetStore } from "@/protoFleet/store";
+import { captureSession } from "@/protoFleet/store";
 
 interface SessionJsonOptions {
   signal?: AbortSignal;
@@ -19,15 +19,10 @@ export async function fetchSessionJson<T>(
   url: string,
   { signal, logout, errorMessage }: SessionJsonOptions,
 ): Promise<T> {
-  const { username, sessionGeneration, isAuthenticated } = useFleetStore.getState().auth;
+  const isCurrentSession = captureSession();
   const assertCurrentRequest = () => {
     signal?.throwIfAborted();
-    const auth = useFleetStore.getState().auth;
-    if (
-      auth.username !== username ||
-      auth.sessionGeneration !== sessionGeneration ||
-      auth.isAuthenticated !== isAuthenticated
-    ) {
+    if (!isCurrentSession()) {
       throw new Error("Your session changed. Refresh the page before trying again.");
     }
   };

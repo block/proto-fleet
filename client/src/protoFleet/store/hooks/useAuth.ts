@@ -10,6 +10,25 @@ export const useSessionExpiry = () => useFleetStore((state) => state.auth.sessio
 
 export const useSessionGeneration = () => useFleetStore((state) => state.auth.sessionGeneration);
 
+/**
+ * Records the session at the time of the call. The returned function tells if
+ * the store still has that session: the same user name, the same login
+ * (`sessionGeneration`), and the same authentication state. Call the function
+ * after each `await`, so that the result of a request does not reach a
+ * different session.
+ */
+export const captureSession = (): (() => boolean) => {
+  const { username, sessionGeneration, isAuthenticated } = useFleetStore.getState().auth;
+  return () => {
+    const auth = useFleetStore.getState().auth;
+    return (
+      auth.username === username &&
+      auth.sessionGeneration === sessionGeneration &&
+      auth.isAuthenticated === isAuthenticated
+    );
+  };
+};
+
 export const useIsAuthenticated = () => useFleetStore((state) => state.auth.isAuthenticated);
 
 export const useUsername = () => useFleetStore((state) => state.auth.username);

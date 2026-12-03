@@ -3,7 +3,8 @@ import { ConnectError } from "@connectrpc/connect";
 import { pairingClient } from "@/protoFleet/api/clients";
 import { Device, DiscoverRequest, PairRequest } from "@/protoFleet/api/generated/pairing/v1/pairing_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { useAuthErrors } from "@/protoFleet/store";
+import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
+import { isAbortError } from "@/shared/utils/abort";
 
 interface DiscoverMinersProps {
   discoverRequest: DiscoverRequest;
@@ -20,7 +21,7 @@ interface PairMinersProps {
 }
 
 const useMinerPairing = () => {
-  const { handleAuthErrors } = useAuthErrors();
+  const reportRpcError = useRpcErrorReporter();
 
   const [discoverPending, setDiscoverPending] = useState(false);
   const [pairingPending, setPairingPending] = useState(false);
@@ -43,19 +44,11 @@ const useMinerPairing = () => {
           }
         }
       } catch (error) {
-        if (
-          (error instanceof DOMException && error.name === "AbortError") ||
-          (discoverAbortController && discoverAbortController.signal.aborted)
-        ) {
+        if (isAbortError(error, discoverAbortController?.signal)) {
           // The discovery was aborted, do nothing
           return;
         } else if (error instanceof ConnectError) {
-          handleAuthErrors({
-            error: error,
-            onError: () => {
-              onError?.(getErrorMessage(error, "An unexpected error occurred"));
-            },
-          });
+          reportRpcError(error, { onError, fallback: "An unexpected error occurred" });
         } else if (typeof error === "string") {
           onError?.(error);
         } else {
@@ -65,7 +58,7 @@ const useMinerPairing = () => {
         setDiscoverPending(false);
       }
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const pair = useCallback(
@@ -77,18 +70,13 @@ const useMinerPairing = () => {
           onSuccess(response.failedDeviceIds || []);
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           setPairingPending(false);
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   return useMemo(

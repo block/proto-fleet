@@ -6,8 +6,8 @@ import type {
   ResetUserPasswordRequest,
   UpdateUserRoleRequest,
 } from "@/protoFleet/api/generated/auth/v1/auth_pb";
-import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { useAuthErrors } from "@/protoFleet/store";
+import { type RpcCallbacks, useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
 
 interface ListUsersProps {
   onSuccess?: (
@@ -24,30 +24,21 @@ interface ListUsersProps {
   onFinally?: () => void;
 }
 
-interface ResetUserPasswordProps {
+interface ResetUserPasswordProps extends RpcCallbacks<string> {
   userId: ResetUserPasswordRequest["userId"];
-  onSuccess?: (tempPassword: string) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface DeactivateUserProps {
+interface DeactivateUserProps extends RpcCallbacks {
   userId: DeactivateUserRequest["userId"];
-  onSuccess?: () => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface UpdateUserRoleProps {
+interface UpdateUserRoleProps extends RpcCallbacks {
   userId: UpdateUserRoleRequest["userId"];
   roleId: UpdateUserRoleRequest["roleId"];
-  onSuccess?: () => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
 const useUserManagement = () => {
-  const { handleAuthErrors } = useAuthErrors();
+  const reportRpcError = useRpcErrorReporter();
 
   const listUsers = useCallback(
     async ({ onSuccess, onError, onFinally }: ListUsersProps) => {
@@ -59,30 +50,22 @@ const useUserManagement = () => {
             username: user.username,
             passwordUpdatedAt:
               user.passwordUpdatedAt && user.passwordUpdatedAt.seconds > 0
-                ? new Date(Number(user.passwordUpdatedAt.seconds) * 1000)
+                ? timestampToDate(user.passwordUpdatedAt)
                 : null,
-            lastLoginAt:
-              user.lastLoginAt && user.lastLoginAt.seconds > 0
-                ? new Date(Number(user.lastLoginAt.seconds) * 1000)
-                : null,
+            lastLoginAt: user.lastLoginAt && user.lastLoginAt.seconds > 0 ? timestampToDate(user.lastLoginAt) : null,
             role: user.role,
             requiresPasswordChange: user.requiresPasswordChange,
           }));
           onSuccess?.(users);
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           onFinally?.();
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const resetUserPassword = useCallback(
@@ -93,18 +76,13 @@ const useUserManagement = () => {
           onSuccess?.(response.temporaryPassword);
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           onFinally?.();
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const deactivateUser = useCallback(
@@ -115,18 +93,13 @@ const useUserManagement = () => {
           onSuccess?.();
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           onFinally?.();
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const updateUserRole = useCallback(
@@ -137,18 +110,13 @@ const useUserManagement = () => {
           onSuccess?.();
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           onFinally?.();
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   return {
