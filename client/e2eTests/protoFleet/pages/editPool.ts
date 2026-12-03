@@ -29,7 +29,11 @@ export class EditPoolPage extends BasePage {
             const body = await response.json();
             return body.totalMiners ?? 0;
           }),
-        { timeout: DEFAULT_TIMEOUT * 4, intervals: [DEFAULT_INTERVAL] },
+        {
+          message: "Paired miners still report a missing pool",
+          timeout: DEFAULT_TIMEOUT * 4,
+          intervals: [DEFAULT_INTERVAL],
+        },
       )
       .toBe(0);
   }

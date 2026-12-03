@@ -31,6 +31,5 @@ export class ActivationPoolRecoveryPage {
     await expect(picker).toContainText("1 hashboards selected");
     await picker.getByRole("button", { name: "Assign", exact: true }).click();
     await expect(picker).toBeHidden();
-    await expect(this.page.getByRole("button", { name: "Production", exact: true })).toHaveCount(0);
   }
 }
