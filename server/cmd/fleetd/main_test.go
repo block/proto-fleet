@@ -143,6 +143,8 @@ http:
   trusted-proxy-cidrs: "127.0.0.1/32,::1/128"
   write-byte-timeout: "45s"
   suppress-cors: true
+ipscanner:
+  enabled: false
 logging:
   json: true
 `)
@@ -161,6 +163,7 @@ logging:
 	require.Equal(t, "127.0.0.1/32,::1/128", config.HTTP.TrustedProxyCIDRs)
 	require.Equal(t, 45*time.Second, config.HTTP.WriteByteTimeout)
 	require.True(t, config.HTTP.SuppressCors)
+	require.False(t, config.IPScanner.EnableServerScanning)
 	require.Equal(t, "db.internal:5432", config.DB.Address)
 	require.True(t, config.Log.JSON)
 	require.Equal(t, "test-client-secret", config.Auth.ClientToken.SecretKey)
@@ -202,12 +205,14 @@ logging:
 		"--http-address=127.0.0.1:8081",
 		"--http-write-byte-timeout=1m",
 		"--logging-json=false",
+		"--ipscanner-enabled=false",
 	}))
 	require.NoError(t, err)
 	require.Equal(t, "server", ctx.Command())
 	require.Equal(t, "127.0.0.1:8081", cli.Server.HTTP.Address)
 	require.Equal(t, time.Minute, cli.Server.HTTP.WriteByteTimeout)
 	require.False(t, cli.Server.Log.JSON)
+	require.False(t, cli.Server.IPScanner.EnableServerScanning)
 }
 
 func TestFleetdLoadsExplicitDBDSNFromEnv(t *testing.T) {

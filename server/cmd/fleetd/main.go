@@ -575,7 +575,7 @@ func start(config *Config) (result error) {
 
 	// Initialize IP scanner service
 	if config.NodeOnlyDiscovery {
-		config.IPScanner.Enabled = false
+		config.IPScanner.EnableServerScanning = false
 	}
 	ipScannerService := ipscanner.NewIPScannerService(
 		config.IPScanner,
