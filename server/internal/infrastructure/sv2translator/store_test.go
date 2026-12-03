@@ -257,6 +257,202 @@ func TestSQLRouteStoreActiveRouteViewLifecycle(t *testing.T) {
 	assert.False(t, bridged)
 }
 
+func TestSQLRouteStoreActiveRouteRetainsAcrossMiningGroupActivation(t *testing.T) {
+	cfg, err := testutil.GetTestConfig()
+	require.NoError(t, err)
+	database := testutil.NewDatabaseService(t, cfg)
+	ctx := t.Context()
+	conn := database.DB
+	q := sqlc.New(conn)
+
+	user := database.CreateSuperAdminUser()
+	orgID := user.OrganizationID
+	userID := user.DatabaseID
+
+	// Create a CT1 container device (device_class = 2) via sqlc.
+	containerIdent := uuid.NewString()
+	discoveredID, err := q.UpsertDiscoveredDevice(ctx, sqlc.UpsertDiscoveredDeviceParams{
+		OrgID:            orgID,
+		DeviceIdentifier: containerIdent,
+		Model:            sql.NullString{String: "CT1", Valid: true},
+		Manufacturer:     sql.NullString{String: "Proto", Valid: true},
+		IpAddress:        "127.0.9.10",
+		Port:             "8080",
+		UrlScheme:        "https",
+		IsActive:         true,
+		DriverName:       "proto",
+		DeviceClass:      2,
+	})
+	require.NoError(t, err)
+	containerID, err := q.InsertDevice(ctx, sqlc.InsertDeviceParams{
+		OrgID:              orgID,
+		DiscoveredDeviceID: discoveredID,
+		DeviceIdentifier:   containerIdent,
+		MacAddress:         "00-1A-2B-3C-4D-99",
+	})
+	require.NoError(t, err)
+	container := testutil.DeviceIdentification{DatabaseID: containerID, ID: containerIdent}
+
+	cipher, err := encrypt.NewService(&encrypt.Config{
+		ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	})
+	require.NoError(t, err)
+	repo := poolconfigurations.NewRepository(cipher)
+	scope := poolconfigurations.Scope{OrganizationID: orgID}
+
+	const sv2URL = "stratum2+tcp://v2.ct1.example.com:3333/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72"
+	const sv2User = "ct1-alice"
+
+	store := NewSQLRouteStore(conn)
+	sv2Route, err := store.GetOrCreate(ctx, orgID, sv2URL, sv2User)
+	require.NoError(t, err)
+
+	sv2Cfg, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, q, scope, poolconfigurations.RevisionOptions{
+			Name:  "CT1 SV2 Pool",
+			Slots: []poolconfigurations.SlotOptions{{URL: sv2URL, Username: sv2User}},
+		})
+	})
+	require.NoError(t, err)
+
+	// Reconcile one container inventory, tank, module, hashboard, and installation via sqlc.
+	observedAt := time.Now().UTC().Truncate(time.Microsecond)
+	_, err = q.AdvanceContainerInventory(ctx, sqlc.AdvanceContainerInventoryParams{
+		DeviceIdentifier: container.ID,
+		ObservedAt:       observedAt,
+	})
+	require.NoError(t, err)
+	require.NoError(t, q.ReconcileContainerTanks(ctx, sqlc.ReconcileContainerTanksParams{
+		DeviceID:   container.DatabaseID,
+		ObservedAt: observedAt,
+		Tanks:      json.RawMessage(`[{"position":1}]`),
+	}))
+	require.NoError(t, q.ReconcileContainerModules(ctx, sqlc.ReconcileContainerModulesParams{
+		DeviceID:   container.DatabaseID,
+		ObservedAt: observedAt,
+		Modules:    json.RawMessage(`[{"tank_position":1,"position":1,"reported_id":"mod-1","identity_confirmed":true,"state":"active","observed_at":"` + observedAt.Format(time.RFC3339Nano) + `"}]`),
+	}))
+	modules, err := q.ListHashboardModules(ctx, container.DatabaseID)
+	require.NoError(t, err)
+	require.Len(t, modules, 1)
+
+	boards, err := q.EnsureHashboards(ctx, sqlc.EnsureHashboardsParams{
+		OrgID:      orgID,
+		ObservedAt: observedAt,
+		Boards:     json.RawMessage(`[{"mac_address":"aa:bb:cc:dd:ee:11","serial":"HB-001"}]`),
+	})
+	require.NoError(t, err)
+	require.Len(t, boards, 1)
+
+	installPayload, err := json.Marshal([]map[string]any{{
+		"board_id":  boards[0].ID,
+		"module_id": modules[0].ID,
+		"position":  1,
+		"metadata":  map[string]any{"macAddress": "aa:bb:cc:dd:ee:11"},
+	}})
+	require.NoError(t, err)
+	require.NoError(t, q.UpsertHashboardInstallations(ctx, sqlc.UpsertHashboardInstallationsParams{
+		ObservedAt: observedAt,
+		Boards:     installPayload,
+	}))
+	installs, err := q.GetHashboardInstallations(ctx, sqlc.GetHashboardInstallationsParams{
+		OrgID:    orgID,
+		DeviceID: container.DatabaseID,
+		BoardIds: []int64{boards[0].ID},
+	})
+	require.NoError(t, err)
+	require.Len(t, installs, 1)
+	installationID := installs[0].ID
+
+	// 1. Apply bridged whole-container assignment and verify it.
+	deviceTarget := poolconfigurations.AssignmentTarget{
+		Kind:     poolconfigurations.TargetDevice,
+		ID:       container.DatabaseID,
+		DeviceID: container.DatabaseID,
+	}
+	op, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, q, scope, userID, sv2Cfg.ID, sv2Cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          deviceTarget,
+			ExpectedVersion: 0,
+			ReviewedBinding: `{"sv2_bridge":true}`,
+		}})
+	})
+	require.NoError(t, err)
+	attempt, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (int32, error) {
+		return repo.ClaimTarget(ctx, q, scope, op.ID, deviceTarget)
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+		return repo.FinishTarget(ctx, q, scope, op.ID, deviceTarget, attempt, "verified", "")
+	}))
+
+	// 2. Simulate mining-group activation handoff: retire the whole-device
+	// assignment and adopt the hashboard assignment + board intent without
+	// rewriting the container's Default pools.
+	snapshotID := uuid.NewString()
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+		rev, revErr := q.GetPoolConfigurationRevision(ctx, sqlc.GetPoolConfigurationRevisionParams{
+			OrganizationID:  orgID,
+			ConfigurationID: sv2Cfg.ID,
+			RevisionID:      sv2Cfg.RevisionID,
+		})
+		if revErr != nil {
+			return revErr
+		}
+		if err := q.CreatePoolGroupSnapshot(ctx, sqlc.CreatePoolGroupSnapshotParams{
+			SnapshotID:      snapshotID,
+			OrganizationID:  orgID,
+			DeviceID:        container.DatabaseID,
+			ConfigurationID: sv2Cfg.ID,
+			RevisionID:      sv2Cfg.RevisionID,
+			Slots:           rev.Slots,
+		}); err != nil {
+			return err
+		}
+		if err := repo.RetireAssignment(ctx, q, scope, deviceTarget, 1); err != nil {
+			return err
+		}
+		if _, err := q.AdoptPoolConfigurationAssignment(ctx, sqlc.AdoptPoolConfigurationAssignmentParams{
+			OrganizationID:  orgID,
+			TargetKind:      poolconfigurations.TargetInstallation,
+			TargetID:        installationID,
+			DeviceID:        container.DatabaseID,
+			ConfigurationID: sv2Cfg.ID,
+			RevisionID:      sv2Cfg.RevisionID,
+		}); err != nil {
+			return err
+		}
+		return q.AdoptPoolGroupIntent(ctx, sqlc.AdoptPoolGroupIntentParams{
+			OrganizationID:  orgID,
+			InstallationID:  installationID,
+			GroupSnapshotID: snapshotID,
+		})
+	}))
+
+	// The inherited bridged route MUST stay active after device retirement.
+	active, err := store.ListActive(ctx)
+	require.NoError(t, err)
+	require.Len(t, active, 1, "bridged route must stay active while adopted board intent exists")
+	assert.Equal(t, sv2Route.ListenPort, active[0].ListenPort)
+
+	require.NoError(t, store.PruneIdle(ctx, time.Now().Add(time.Minute), time.Now().Add(time.Hour)))
+	_, ok, err := store.Get(ctx, orgID, sv2URL, sv2User)
+	require.NoError(t, err)
+	assert.True(t, ok, "route retained by adopted board intent must not be pruned")
+
+	// 3. Once physical board pools are replaced/returned and the adopted intent
+	// is cleared, the route is no longer active.
+	require.NoError(t, q.DeleteDefaultReturnBoardIntents(ctx, sqlc.DeleteDefaultReturnBoardIntentsParams{
+		OrganizationID:  orgID,
+		DeviceID:        container.DatabaseID,
+		InstallationIds: []int64{installationID},
+	}))
+
+	active, err = store.ListActive(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, active)
+}
+
 func completeTestClear(
 	t *testing.T,
 	conn *sql.DB,
