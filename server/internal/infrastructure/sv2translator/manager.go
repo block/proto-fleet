@@ -64,6 +64,9 @@ type Manager struct {
 	listenAddress     string
 	advertiseHost     string
 	autoAdvertiseNets []*net.IPNet
+	portMin           int32
+	portMax           int32
+	enforcePortRange  bool
 	idleGrace         time.Duration
 	portQuarantine    time.Duration
 	restartDelay      time.Duration
@@ -123,6 +126,11 @@ func newManager(cfg Config, routes RouteStore, starter ProcessStarter) (*Manager
 	if err != nil {
 		return nil, err
 	}
+	portMin, portMax, err := resolvePortRange(cfg.PortMin, cfg.PortMax)
+	if err != nil {
+		return nil, err
+	}
+	enforcePortRange := cfg.PortMin != 0 || cfg.PortMax != 0
 	var binaryPath string
 	if cfg.Enabled {
 		rawBin := strings.TrimSpace(cfg.BinaryPath)
@@ -153,6 +161,9 @@ func newManager(cfg Config, routes RouteStore, starter ProcessStarter) (*Manager
 		listenAddress:     listenAddress,
 		advertiseHost:     advertiseHost,
 		autoAdvertiseNets: autoAdvertiseNets,
+		portMin:           portMin,
+		portMax:           portMax,
+		enforcePortRange:  enforcePortRange,
 		idleGrace:         defaultIdleGrace,
 		portQuarantine:    defaultPortQuarantine,
 		restartDelay:      restartBackoff,
@@ -188,6 +199,9 @@ func (m *Manager) EnsureRoute(
 	route, err := m.routes.GetOrCreate(ctx, organizationID, upstreamURL, username)
 	if err != nil {
 		return "", "", fmt.Errorf("allocate SV2 translator route: %w", err)
+	}
+	if m.enforcePortRange && (route.ListenPort < m.portMin || route.ListenPort > m.portMax) {
+		return "", "", fmt.Errorf("allocated SV2 translator port %d is outside configured range %d-%d", route.ListenPort, m.portMin, m.portMax)
 	}
 	if err := m.ensureRouteProcess(ctx, route); err != nil {
 		return "", "", err

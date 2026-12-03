@@ -51,6 +51,9 @@ services:
       # miners are never written an unreachable container IP without an explicit
       # SV2_TRANSLATOR_ADVERTISE_HOST.
       SV2_TRANSLATOR_AUTO_ADVERTISE_SUBNETS: "${SV2_TRANSLATOR_AUTO_ADVERTISE_SUBNETS:-192.168.2.0/24}"
+      # Match the published host port range below so allocated routes are always reachable.
+      SV2_TRANSLATOR_PORT_MIN: "${SV2_TRANSLATOR_PORT_MIN:-34000}"
+      SV2_TRANSLATOR_PORT_MAX: "${SV2_TRANSLATOR_PORT_MAX:-34049}"
     depends_on:
       timescaledb:
         condition: service_healthy

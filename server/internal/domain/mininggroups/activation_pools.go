@@ -14,6 +14,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/poolapplications"
 	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
+	"github.com/block/proto-fleet/server/internal/domain/sv2"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/google/uuid"
 )
@@ -93,6 +94,11 @@ func (s *Service) captureActivationPools(ctx context.Context, q sqlc.Querier, ro
 		if err != nil {
 			return capture, err
 		}
+		for _, slot := range slots {
+			if sv2.IsSV2URL(slot.URL) {
+				return capture, fleeterror.NewFailedPreconditionError("Cannot enable mining groups while the container uses a Stratum V2 pool configuration; assign a Stratum V1 pool configuration or clear container pools first.")
+			}
+		}
 		var usernames []string
 		if source.OperationID.Valid {
 			work, err := q.GetPoolConfigurationWork(ctx, sqlc.GetPoolConfigurationWorkParams{OrganizationID: row.OrganizationID, OperationID: source.OperationID.String, TargetKind: poolconfigurations.TargetDevice, TargetID: row.DeviceID})
@@ -105,6 +111,21 @@ func (s *Service) captureActivationPools(ctx context.Context, q sqlc.Querier, ro
 			var binding poolapplications.Binding
 			if err := decode([]byte(work.ReviewedBinding), &binding); err != nil {
 				return capture, err
+			}
+			if binding.SV2Bridge {
+				return capture, fleeterror.NewFailedPreconditionError("Cannot enable mining groups while the container uses a Stratum V2 pool configuration; assign a Stratum V1 pool configuration or clear container pools first.")
+			}
+			if work.State != "verified" {
+				prevBridged, err := q.IsDeviceLastAppliedPoolSV2Bridged(ctx, sqlc.IsDeviceLastAppliedPoolSV2BridgedParams{
+					OrganizationID: row.OrganizationID,
+					DeviceID:       row.DeviceID,
+				})
+				if err != nil {
+					return capture, err
+				}
+				if prevBridged {
+					return capture, fleeterror.NewFailedPreconditionError("Cannot enable mining groups while the container still has a Stratum V2 bridged pool applied; verify a Stratum V1 pool configuration or clear container pools first.")
+				}
 			}
 			if !sameActivationPoolOwner(binding.Ownership, capture.Ownership) || !slices.Equal(binding.Device.IdentityKeys, capture.Runtime.IdentityKeys) || len(binding.Usernames) != len(slots) {
 				return capture, fleeterror.NewFailedPreconditionError(activationPoolRecovery)

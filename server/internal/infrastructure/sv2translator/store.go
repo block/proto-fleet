@@ -4,11 +4,17 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
+)
+
+const (
+	DefaultPortMin int32 = 34000
+	DefaultPortMax int32 = 38999
 )
 
 type Route struct {
@@ -26,14 +32,44 @@ type RouteStore interface {
 }
 
 type SQLRouteStore struct {
-	conn *sql.DB
+	conn    *sql.DB
+	minPort int32
+	maxPort int32
 }
 
 func NewSQLRouteStore(conn *sql.DB) *SQLRouteStore {
-	return &SQLRouteStore{conn: conn}
+	return &SQLRouteStore{conn: conn, minPort: DefaultPortMin, maxPort: DefaultPortMax}
+}
+
+func NewSQLRouteStoreWithPortRange(conn *sql.DB, minPort, maxPort int32) (*SQLRouteStore, error) {
+	resolvedMin, resolvedMax, err := resolvePortRange(minPort, maxPort)
+	if err != nil {
+		return nil, err
+	}
+	return &SQLRouteStore{conn: conn, minPort: resolvedMin, maxPort: resolvedMax}, nil
+}
+
+func resolvePortRange(minPort, maxPort int32) (int32, int32, error) {
+	if minPort == 0 {
+		minPort = DefaultPortMin
+	}
+	if maxPort == 0 {
+		maxPort = DefaultPortMax
+	}
+	if minPort < DefaultPortMin || maxPort > DefaultPortMax || minPort > maxPort {
+		return 0, 0, fmt.Errorf("SV2 translator port range %d-%d must lie within %d-%d", minPort, maxPort, DefaultPortMin, DefaultPortMax)
+	}
+	return minPort, maxPort, nil
 }
 
 func (s *SQLRouteStore) GetOrCreate(ctx context.Context, organizationID int64, upstreamURL, username string) (Route, error) {
+	minPort, maxPort := s.minPort, s.maxPort
+	if minPort == 0 {
+		minPort = DefaultPortMin
+	}
+	if maxPort == 0 {
+		maxPort = DefaultPortMax
+	}
 	row, err := db.WithTransaction(ctx, s.conn, func(q sqlc.Querier) (sqlc.GetOrCreateSV2TranslatorRouteRow, error) {
 		if lockErr := q.LockSV2TranslatorRouteAllocation(ctx); lockErr != nil {
 			return sqlc.GetOrCreateSV2TranslatorRouteRow{}, lockErr
@@ -42,10 +78,12 @@ func (s *SQLRouteStore) GetOrCreate(ctx context.Context, organizationID int64, u
 			OrganizationID: organizationID,
 			UpstreamUrl:    upstreamURL,
 			Username:       username,
+			MinPort:        minPort,
+			MaxPort:        maxPort,
 		})
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return Route{}, fleeterror.NewFailedPreconditionError("no free Stratum V2 translation bridge ports are available")
+		return Route{}, fleeterror.NewFailedPreconditionErrorf("no free Stratum V2 translation bridge ports are available in range %d-%d", minPort, maxPort)
 	}
 	if err != nil {
 		return Route{}, err

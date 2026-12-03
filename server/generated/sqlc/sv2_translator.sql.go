@@ -54,6 +54,7 @@ WITH revived AS (
     WHERE r.organization_id = $1
       AND r.upstream_url = $2
       AND r.username = $3
+      AND r.listen_port BETWEEN $4::integer AND $5::integer
     RETURNING r.organization_id, r.upstream_url, r.username, r.listen_port, r.created_at, r.released_at
 ),
 allocated AS (
@@ -63,14 +64,17 @@ allocated AS (
         $2,
         $3,
         candidate.port
-    FROM generate_series(34000, 38999) AS candidate(port)
+    FROM generate_series($4::integer, $5::integer) AS candidate(port)
     WHERE NOT EXISTS (SELECT 1 FROM revived)
       AND NOT EXISTS (
           SELECT 1 FROM sv2_translator_route r
           WHERE r.listen_port = candidate.port
       )
     ORDER BY CASE
-        WHEN candidate.port > COALESCE((SELECT MAX(listen_port) FROM sv2_translator_route), 33999) THEN 0
+        WHEN candidate.port > COALESCE((
+            SELECT MAX(listen_port) FROM sv2_translator_route
+            WHERE listen_port BETWEEN $4::integer AND $5::integer
+        ), $4::integer - 1) THEN 0
         ELSE 1
     END,
     candidate.port
@@ -86,6 +90,8 @@ type GetOrCreateSV2TranslatorRouteParams struct {
 	OrganizationID int64
 	UpstreamUrl    string
 	Username       string
+	MinPort        int32
+	MaxPort        int32
 }
 
 type GetOrCreateSV2TranslatorRouteRow struct {
@@ -102,7 +108,13 @@ type GetOrCreateSV2TranslatorRouteRow struct {
 // Reclaims an existing (possibly tombstoned) route for the same key by clearing
 // released_at, or allocates forward past the highest port currently in the table.
 func (q *Queries) GetOrCreateSV2TranslatorRoute(ctx context.Context, arg GetOrCreateSV2TranslatorRouteParams) (GetOrCreateSV2TranslatorRouteRow, error) {
-	row := q.queryRow(ctx, q.getOrCreateSV2TranslatorRouteStmt, getOrCreateSV2TranslatorRoute, arg.OrganizationID, arg.UpstreamUrl, arg.Username)
+	row := q.queryRow(ctx, q.getOrCreateSV2TranslatorRouteStmt, getOrCreateSV2TranslatorRoute,
+		arg.OrganizationID,
+		arg.UpstreamUrl,
+		arg.Username,
+		arg.MinPort,
+		arg.MaxPort,
+	)
 	var i GetOrCreateSV2TranslatorRouteRow
 	err := row.Scan(
 		&i.OrganizationID,
