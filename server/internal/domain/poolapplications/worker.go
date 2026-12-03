@@ -36,6 +36,7 @@ const (
 	codeReadbackUnavailable = "readback_unavailable"
 	codeSettingsDiffer      = "settings_differ"
 	codeWriteFailed         = "write_failed"
+	codeWriteUncertain      = "write_uncertain"
 )
 
 type MinerGetter interface {
@@ -378,7 +379,7 @@ func (w *Worker) Execute(ctx context.Context, orgID int64, operationID string, t
 			case devicewrite.IsCompleted(err):
 				code = codeWriteFailed
 			default:
-				code = "write_uncertain"
+				code = codeWriteUncertain
 			}
 		}
 	}

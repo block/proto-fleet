@@ -330,7 +330,7 @@ func (q *Queries) ListPoolConfigurationAssignmentsForBoards(ctx context.Context,
 }
 
 const listPoolGroupAttemptTargets = `-- name: ListPoolGroupAttemptTargets :many
-SELECT t.organization_id, t.operation_id, t.target_kind, t.target_id, t.assignment_version, t.state, t.attempts, t.result_code, t.updated_at, t.reviewed_binding, t.physical_attempt_id, t.group_snapshot_id,a.device_id,c.account_id,o.actor_id,COALESCE(account.account_id,'')::text AS external_account_id
+SELECT t.organization_id, t.operation_id, t.target_kind, t.target_id, t.assignment_version, t.state, t.attempts, t.result_code, t.updated_at, t.reviewed_binding, t.physical_attempt_id, t.group_snapshot_id, t.applied_at,a.device_id,c.account_id,o.actor_id,COALESCE(account.account_id,'')::text AS external_account_id
 FROM pool_configuration_operation_target t
 JOIN pool_configuration_operation o ON o.organization_id=t.organization_id AND o.operation_id=t.operation_id
 JOIN pool_configuration c ON c.organization_id=o.organization_id AND c.configuration_id=o.configuration_id
@@ -357,6 +357,7 @@ type ListPoolGroupAttemptTargetsRow struct {
 	ReviewedBinding   string
 	PhysicalAttemptID uuid.NullUUID
 	GroupSnapshotID   sql.NullString
+	AppliedAt         sql.NullTime
 	DeviceID          int64
 	AccountID         sql.NullInt64
 	ActorID           int64
@@ -385,6 +386,7 @@ func (q *Queries) ListPoolGroupAttemptTargets(ctx context.Context, arg ListPoolG
 			&i.ReviewedBinding,
 			&i.PhysicalAttemptID,
 			&i.GroupSnapshotID,
+			&i.AppliedAt,
 			&i.DeviceID,
 			&i.AccountID,
 			&i.ActorID,

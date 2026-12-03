@@ -244,7 +244,7 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 				if result.State != resultDifferent {
 					result.State = resultUnverified
 				}
-				result.ResultCode = "write_uncertain"
+				result.ResultCode = codeWriteUncertain
 			}
 			if result.ResultCode == codeReadbackUnavailable {
 				result.ResultCode = "check_unavailable"

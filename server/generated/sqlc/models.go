@@ -3155,6 +3155,7 @@ type PoolConfigurationOperationTarget struct {
 	ReviewedBinding   string
 	PhysicalAttemptID uuid.NullUUID
 	GroupSnapshotID   sql.NullString
+	AppliedAt         sql.NullTime
 }
 
 type PoolConfigurationReview struct {

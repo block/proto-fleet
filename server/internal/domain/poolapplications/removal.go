@@ -123,12 +123,16 @@ func (c *Checker) removalBinding(ctx context.Context, q sqlc.Querier, p poolconf
 			return a, binding, fleeterror.NewFailedPreconditionError("wait for the pool configuration update to finish before removing it")
 		}
 		var workBinding Binding
-		if json.Unmarshal([]byte(work.ReviewedBinding), &workBinding) == nil {
-			sv2Bridge = workBinding.SV2Bridge
+		if json.Unmarshal([]byte(work.ReviewedBinding), &workBinding) == nil && workBinding.SV2Bridge {
+			// A failed write that was never uncertain did not put the device on
+			// the bridge; check prior hardware history below instead.
+			if work.State != "failed" || work.ResultCode == codeWriteUncertain {
+				sv2Bridge = true
+			}
 		}
-		// If the current operation failed or ended different, the device may
-		// still be hashing through the previous bridged route.
-		if !sv2Bridge && target.Kind == poolconfigurations.TargetDevice && (work.State == "failed" || work.State == resultDifferent) {
+		// If the current operation did not verify a non-bridged write, the
+		// device may still be hashing through a previously applied bridge.
+		if !sv2Bridge && target.Kind == poolconfigurations.TargetDevice && work.State != "verified" {
 			prevBridged, err := q.IsDeviceLastAppliedPoolSV2Bridged(ctx, sqlc.IsDeviceLastAppliedPoolSV2BridgedParams{
 				OrganizationID: p.Scope.OrganizationID,
 				DeviceID:       a.DeviceID,
@@ -362,9 +366,11 @@ func (c *Checker) EnqueueRemoval(ctx context.Context, q sqlc.Querier, p poolconf
 	if binding.RetainedRecovery && !keep {
 		return fleeterror.NewFailedPreconditionError("Keep device settings to remove this retained container assignment.")
 	}
-	if binding.SV2Bridge && keep && !binding.ActivationHandoff && !binding.RetainedRecovery &&
-		row.ClearSupported && (row.VerificationState == "verified" || row.VerificationState == "different") {
-		return fleeterror.NewFailedPreconditionError("cannot keep device settings for a Stratum V2 bridged assignment because Fleet stops unused local translation bridges; clear device pools or assign a different pool configuration first")
+	if binding.SV2Bridge && keep && !binding.ActivationHandoff && !binding.RetainedRecovery {
+		if row.ClearSupported {
+			return fleeterror.NewFailedPreconditionError("cannot keep device settings for a Stratum V2 bridged assignment because Fleet stops unused local translation bridges; clear device pools or assign a different pool configuration first")
+		}
+		return fleeterror.NewFailedPreconditionError("cannot keep device settings for a Stratum V2 bridged assignment because Fleet stops unused local translation bridges; assign a different pool configuration first")
 	}
 	if !keep && (!row.ClearSupported || (row.VerificationState != "verified" && row.VerificationState != "different")) {
 		return fleeterror.NewFailedPreconditionError("recheck verification or keep the device settings to remove only the assignment")
