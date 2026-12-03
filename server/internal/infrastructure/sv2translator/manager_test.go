@@ -745,3 +745,121 @@ func TestWaitUntilListeningRejectsUnrelatedListenerWhenProcessExits(t *testing.T
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "exited during startup")
 }
+
+func TestManagerEnsureRouteRejectsCrashedRouteWhenRestartFails(t *testing.T) {
+	port := reserveFreePort(t)
+	store := newMemoryRouteStore(port)
+	upstreamURL := "stratum2+tcp://v2.pool.example.com:3336/" + testAuthorityKey
+
+	var attempts atomic.Int32
+	crashFirst := make(chan struct{})
+	restartFailed := make(chan struct{})
+	baseStarter := tcpFakeStarter(t, nil)
+	starter := func(bin, cfg string) (func() error, func(), error) {
+		n := attempts.Add(1)
+		if n == 1 {
+			wait, stop, err := baseStarter(bin, cfg)
+			if err != nil {
+				return nil, nil, err
+			}
+			go func() {
+				<-crashFirst
+				stop()
+			}()
+			return wait, stop, nil
+		}
+		if n == 2 {
+			close(restartFailed)
+		}
+		return nil, nil, errors.New("restart failed: binary missing")
+	}
+
+	mgr, err := newManager(Config{
+		Enabled:       true,
+		BinaryPath:    "translator_sv2",
+		DataDir:       t.TempDir(),
+		ListenAddress: "127.0.0.1",
+		StartTimeout:  2 * time.Second,
+	}, store, starter)
+	require.NoError(t, err)
+	mgr.restartDelay = 50 * time.Millisecond
+	t.Cleanup(mgr.stopAll)
+
+	// Initial startup succeeds.
+	_, _, err = mgr.EnsureRoute(t.Context(), 1, upstreamURL, "alice", "127.0.0.1")
+	require.NoError(t, err)
+
+	// Force crash and wait until restart fails.
+	close(crashFirst)
+	<-restartFailed
+	time.Sleep(15 * time.Millisecond)
+
+	// EnsureRoute must NOT return cached nil while no process is listening.
+	_, _, err = mgr.EnsureRoute(t.Context(), 1, upstreamURL, "alice", "127.0.0.1")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "restart failed")
+}
+
+func TestManagerEnsureRouteWaitsForRestartedListener(t *testing.T) {
+	port := reserveFreePort(t)
+	store := newMemoryRouteStore(port)
+	upstreamURL := "stratum2+tcp://v2.pool.example.com:3336/" + testAuthorityKey
+
+	var attempts atomic.Int32
+	crashFirst := make(chan struct{})
+	secondListening := make(chan struct{})
+	baseStarter := tcpFakeStarter(t, nil)
+	starter := func(bin, cfg string) (func() error, func(), error) {
+		n := attempts.Add(1)
+		wait, stop, err := baseStarter(bin, cfg)
+		if err != nil {
+			return nil, nil, err
+		}
+		if n == 1 {
+			go func() {
+				<-crashFirst
+				stop()
+			}()
+		} else if n == 2 {
+			close(secondListening)
+		}
+		return wait, stop, nil
+	}
+
+	mgr, err := newManager(Config{
+		Enabled:       true,
+		BinaryPath:    "translator_sv2",
+		DataDir:       t.TempDir(),
+		ListenAddress: "127.0.0.1",
+		StartTimeout:  2 * time.Second,
+	}, store, starter)
+	require.NoError(t, err)
+	mgr.restartDelay = 120 * time.Millisecond
+	t.Cleanup(mgr.stopAll)
+
+	_, _, err = mgr.EnsureRoute(t.Context(), 1, upstreamURL, "alice", "127.0.0.1")
+	require.NoError(t, err)
+
+	// Crash first process and wait briefly so supervisor invalidates readyState.
+	close(crashFirst)
+	require.Eventually(t, func() bool {
+		conn, dialErr := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 10*time.Millisecond)
+		if dialErr == nil {
+			_ = conn.Close()
+			return false
+		}
+		return true
+	}, time.Second, 5*time.Millisecond)
+
+	// EnsureRoute must wait until the restarted process is actually listening.
+	_, _, err = mgr.EnsureRoute(t.Context(), 1, upstreamURL, "alice", "127.0.0.1")
+	require.NoError(t, err)
+	select {
+	case <-secondListening:
+	default:
+		t.Fatal("EnsureRoute returned before the restarted process started listening")
+	}
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second)
+	require.NoError(t, err)
+	_ = conn.Close()
+}

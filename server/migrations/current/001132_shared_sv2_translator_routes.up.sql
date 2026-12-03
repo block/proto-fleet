@@ -17,7 +17,14 @@ SET applied_at = updated_at,
 WHERE applied_at IS NULL
   AND (
       state IN ('verified', 'applied_unverified')
-      OR (state = 'different' AND NULLIF(reviewed_binding, '') IS NOT NULL AND (reviewed_binding::jsonb ->> 'sv2_bridge') = 'true')
+      OR (
+          NULLIF(reviewed_binding, '') IS NOT NULL
+          AND (reviewed_binding::jsonb ->> 'sv2_bridge') = 'true'
+          AND (
+              state = 'different'
+              OR (state = 'failed' AND result_code IN ('write_uncertain', 'interrupted'))
+          )
+      )
   );
 
 CREATE FUNCTION preserve_pool_target_applied_at() RETURNS trigger AS $$
@@ -26,7 +33,14 @@ BEGIN
         NEW.applied_at := OLD.applied_at;
     ELSIF NEW.applied_at IS NULL AND (
         NEW.state IN ('verified', 'applied_unverified')
-        OR (NEW.state = 'different' AND NULLIF(NEW.reviewed_binding, '') IS NOT NULL AND (NEW.reviewed_binding::jsonb ->> 'sv2_bridge') = 'true')
+        OR (
+            NULLIF(NEW.reviewed_binding, '') IS NOT NULL
+            AND (NEW.reviewed_binding::jsonb ->> 'sv2_bridge') = 'true'
+            AND (
+                NEW.state = 'different'
+                OR (NEW.state = 'failed' AND NEW.result_code IN ('write_uncertain', 'interrupted'))
+            )
+        )
     ) THEN
         NEW.applied_at := clock_timestamp();
     END IF;

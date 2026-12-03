@@ -46,15 +46,30 @@ const (
 // ProcessStarter launches a translator_sv2 process for configPath and returns wait/stop callbacks.
 type ProcessStarter func(binaryPath, configPath string) (wait func() error, stop func(), err error)
 
+type readyState struct {
+	ch   chan struct{}
+	err  error
+	once sync.Once
+}
+
+func newReadyState() *readyState {
+	return &readyState{ch: make(chan struct{})}
+}
+
+func (r *readyState) finish(err error) {
+	r.once.Do(func() {
+		r.err = err
+		close(r.ch)
+	})
+}
+
 type activeRoute struct {
-	route     Route
-	checksum  string
-	ready     chan struct{}
-	startErr  error
-	stopped   chan struct{}
-	cancel    context.CancelFunc
-	lastUsed  time.Time
-	startupOK bool
+	route      Route
+	checksum   string
+	readyState *readyState
+	stopped    chan struct{}
+	cancel     context.CancelFunc
+	lastUsed   time.Time
 }
 
 type Manager struct {
@@ -369,8 +384,9 @@ func (m *Manager) ensureRouteProcess(ctx context.Context, route Route) error {
 	}
 	if existing != nil && existing.checksum == checksum {
 		existing.lastUsed = time.Now()
+		rs := existing.readyState
 		m.mu.Unlock()
-		return waitRouteReady(ctx, existing)
+		return waitRouteReady(ctx, rs)
 	}
 	if existing != nil {
 		delete(m.active, route.ListenPort)
@@ -385,13 +401,14 @@ func (m *Manager) ensureRouteProcess(ctx context.Context, route Route) error {
 	}
 
 	supCtx, cancel := context.WithCancel(context.Background())
+	initialReady := newReadyState()
 	entry := &activeRoute{
-		route:    route,
-		checksum: checksum,
-		ready:    make(chan struct{}),
-		stopped:  make(chan struct{}),
-		cancel:   cancel,
-		lastUsed: time.Now(),
+		route:      route,
+		checksum:   checksum,
+		readyState: initialReady,
+		stopped:    make(chan struct{}),
+		cancel:     cancel,
+		lastUsed:   time.Now(),
 	}
 	m.active[route.ListenPort] = entry
 	m.mu.Unlock()
@@ -401,21 +418,24 @@ func (m *Manager) ensureRouteProcess(ctx context.Context, route Route) error {
 		<-existing.stopped
 	}
 
-	go m.superviseRoute(supCtx, entry, configPath, cfgBytes)
-	return waitRouteReady(ctx, entry)
+	go m.superviseRoute(supCtx, entry, initialReady, configPath, cfgBytes)
+	return waitRouteReady(ctx, initialReady)
 }
 
-func waitRouteReady(ctx context.Context, entry *activeRoute) error {
+func waitRouteReady(ctx context.Context, rs *readyState) error {
 	select {
-	case <-entry.ready:
-		return entry.startErr
+	case <-rs.ch:
+		return rs.err
 	case <-ctx.Done():
 		return fmt.Errorf("waiting for SV2 translation bridge startup: %w", ctx.Err())
 	}
 }
 
-func (m *Manager) superviseRoute(supCtx context.Context, entry *activeRoute, configPath string, cfgBytes []byte) {
+func (m *Manager) superviseRoute(supCtx context.Context, entry *activeRoute, rs *readyState, configPath string, cfgBytes []byte) {
 	defer close(entry.stopped)
+	defer func() {
+		rs.finish(errors.New("SV2 translation bridge supervisor stopped"))
+	}()
 	defer func() {
 		m.mu.Lock()
 		if m.active[entry.route.ListenPort] == entry {
@@ -423,19 +443,6 @@ func (m *Manager) superviseRoute(supCtx context.Context, entry *activeRoute, con
 		}
 		m.mu.Unlock()
 	}()
-
-	if err := m.checkPortAvailable(entry.route.ListenPort); err != nil {
-		entry.startErr = err
-		close(entry.ready)
-		return
-	}
-
-	wait, stop, err := m.starter(m.binaryPath, configPath)
-	if err != nil {
-		entry.startErr = fmt.Errorf("start translator_sv2 on port %d: %w", entry.route.ListenPort, err)
-		close(entry.ready)
-		return
-	}
 
 	startWaiter := func(waitFn func() error) <-chan error {
 		ch := make(chan error, 1)
@@ -446,33 +453,55 @@ func (m *Manager) superviseRoute(supCtx context.Context, entry *activeRoute, con
 		return ch
 	}
 
-	exitCh := startWaiter(wait)
-
-	if readyErr := m.waitUntilListening(supCtx, entry.route.ListenPort, exitCh); readyErr != nil {
-		if stop != nil {
-			stop()
+	launch := func() (func(), <-chan error, error) {
+		if err := m.checkPortAvailable(entry.route.ListenPort); err != nil {
+			return nil, nil, err
 		}
-		<-exitCh
-		entry.startErr = readyErr
-		close(entry.ready)
-		return
-	}
-	entry.startupOK = true
-	close(entry.ready)
-
-	for {
-		select {
-		case <-supCtx.Done():
-			if stop != nil {
-				stop()
+		wait, stopFn, err := m.starter(m.binaryPath, configPath)
+		if err != nil {
+			return nil, nil, fmt.Errorf("start translator_sv2 on port %d: %w", entry.route.ListenPort, err)
+		}
+		exitCh := startWaiter(wait)
+		if readyErr := m.waitUntilListening(supCtx, entry.route.ListenPort, exitCh); readyErr != nil {
+			if stopFn != nil {
+				stopFn()
 			}
 			<-exitCh
-			return
-		case exitErr := <-exitCh:
-			if supCtx.Err() != nil {
+			return nil, nil, readyErr
+		}
+		return stopFn, exitCh, nil
+	}
+
+	stop, exitCh, err := launch()
+	if err != nil {
+		rs.finish(err)
+		return
+	}
+	rs.finish(nil)
+
+	wasLive := true
+	for {
+		if wasLive {
+			select {
+			case <-supCtx.Done():
+				if stop != nil {
+					stop()
+				}
+				<-exitCh
 				return
+			case exitErr := <-exitCh:
+				if supCtx.Err() != nil {
+					return
+				}
+				slog.Warn("translator_sv2 exited unexpectedly; restarting", "port", entry.route.ListenPort, "error", exitErr)
+				// Invalidate cached readiness immediately so EnsureRoute cannot
+				// return stale success while the route is down.
+				rs = newReadyState()
+				m.mu.Lock()
+				entry.readyState = rs
+				m.mu.Unlock()
+				wasLive = false
 			}
-			slog.Warn("translator_sv2 exited unexpectedly; restarting", "port", entry.route.ListenPort, "error", exitErr)
 		}
 
 		timer := time.NewTimer(m.restartDelay)
@@ -483,29 +512,35 @@ func (m *Manager) superviseRoute(supCtx context.Context, entry *activeRoute, con
 		case <-timer.C:
 		}
 
+		// When retrying after a previously failed restart, publish a fresh
+		// pending readyState for the new attempt.
+		select {
+		case <-rs.ch:
+			rs = newReadyState()
+			m.mu.Lock()
+			entry.readyState = rs
+			m.mu.Unlock()
+		default:
+		}
+
 		// Ensure the route config file still exists on disk before restarting.
 		if writeErr := writeConfigAtomically(m.dataDir, configPath, cfgBytes, entry.checksum); writeErr != nil {
 			slog.Warn("failed to rewrite translator_sv2 config before restart", "port", entry.route.ListenPort, "error", writeErr)
 			stop = nil
-			failedCh := make(chan error, 1)
-			failedCh <- writeErr
-			close(failedCh)
-			exitCh = failedCh
+			rs.finish(writeErr)
 			continue
 		}
 
-		nextWait, nextStop, restartErr := m.starter(m.binaryPath, configPath)
+		nextStop, nextExitCh, restartErr := launch()
 		if restartErr != nil {
 			slog.Warn("failed to restart translator_sv2", "port", entry.route.ListenPort, "error", restartErr)
 			stop = nil
-			failedCh := make(chan error, 1)
-			failedCh <- restartErr
-			close(failedCh)
-			exitCh = failedCh
+			rs.finish(restartErr)
 			continue
 		}
-		wait, stop = nextWait, nextStop
-		exitCh = startWaiter(wait)
+		stop, exitCh = nextStop, nextExitCh
+		rs.finish(nil)
+		wasLive = true
 	}
 }
 
