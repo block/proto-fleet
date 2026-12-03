@@ -102,8 +102,8 @@ is a write unless its `google.api.http` binding is a GET.
 | GET | `/api/v2/pools` · `/pools/diagnostics` | primary pool plus two standby backups and live connection state |
 | GET | `/api/v2/telemetry/shares/history` | deterministic demo history for pools 1–3; explicit pool filter + total grouping, aligned hour/day buckets, up to seven days |
 | GET | `/api/v2/telemetry/container` | plant (PUE), phase, fan, distribution, and feed telemetry |
-| GET | `/api/v2/telemetry/container/alarms` | active and cleared alarm episodes, newest first, with filters and paging |
-| GET | `/api/v2/telemetry/container/events` | recorded plant alarm and component fault transitions, newest first |
+| GET | `/api/v2/telemetry/container/alarms` | active and cleared alarms, newest first. Results support filters and multiple pages. |
+| GET | `/api/v2/telemetry/container/events` | changes to plant alarms and component faults, newest first |
 | GET | `/api/v2/power/container/controls` | six supported boolean controls and current known states, plus setpoints; dedicated main breaker unsupported |
 | POST | `/api/v2/power/feeds/{powerFeedId}/state` | enable or disable one PDU outlet; a disabled outlet reports no load and `POWER_FEED_STATE_DISABLED` |
 | POST | `/api/v2/power/container/controls/{name}` | explicit desired state; subsequent equipment and telemetry reads return the same state |
@@ -423,7 +423,7 @@ update, a programming failure, and its recovery against the built simulator.
 | `CT1_ASICS_PER_BOARD`    | ASICs reported per board                                                                                                                       | `312`             |
 | `CT1_DEMO_MODULE_STATES` | Set to `true` for mixed failures in tank 2, a single-board fault in tank 3, and sleeping/offline modules in tank 4 (tanks 1, 5, and 6 healthy) | `true`            |
 | `CT1_DEMO_ALL_BOARD_FAULTS` | Report every current MDK fault cause on every board to exercise telemetry payload limits; use with `CT1_DEMO_MODULE_STATES=false` | `false` |
-| `CT1_DEMO_PLANT_ALARMS` | Start with two PLC alarms raised, the buzzer sounding, and one active air conditioner fault (see [Plant alarms](#plant-alarms)) | `false` |
+| `CT1_DEMO_PLANT_ALARMS` | Start with two controller alarms, an active buzzer, and one air conditioner fault (see [Plant alarms](#plant-alarms)) | `false` |
 | `CT1_ALARM_RESET_SUPPORTED` | Set to `false` to mimic real CT1 hardware: `GetContainerControls` advertises `alarm_reset_supported=false` and `ResetContainerAlarm` returns Unimplemented. Mute stays supported. | `true` |
 | `CT1_FAN_REVERSE_SUPPORTED` | Set to `false` to omit the dry-cooler fan reversal: `GetContainerControls` reports `dry_cooler_fan_reverse_supported=false` and `RunDryCoolerFanReverse` returns Unimplemented | `true` |
 | `CT1_FAN_REVERSE_MINUTE` | Wall time of one simulated fan-reversal minute, as a positive Go duration (see [Dry-cooler fan reversal](#dry-cooler-fan-reversal)) | `2s` |
@@ -457,12 +457,13 @@ state; a controller without `CT1_DEMO_PLANT_ALARMS` reports none. Over REST the 
 - Both commands succeed with an empty response and carry no readback. Confirm the result from a
   later `GetContainerHealth` observation, as ProtoOS does.
 
-With the demo enabled, history includes the two startup PLC alarms and two air conditioner
-faults. Air conditioner 1 has recovered. Air conditioner 2 has an active low-pressure alarm.
+The demo records two controller alarms at startup and two air conditioner faults.
+Air conditioner 1 has recovered. Air conditioner 2 has an active low-pressure alarm.
 `GetContainerHealth` reports the latest fault codes and error bitmaps from the recorded changes.
-An active component alarm sets `plant.alarm_active`. The critical and buzzer flags follow the PLC.
-Reset adds a clear event for the PLC warning and keeps its episode in history. REST, Connect,
-and native gRPC share this history in memory. A restart resets it.
+An active component alarm sets `plant.alarm_active`. Only controller alarms set the critical alarm
+and buzzer flags. When you reset the controller warning, the simulator records when it cleared.
+REST, Connect, and native gRPC use the same history. The simulator starts with the demo records
+each time it restarts.
 
 ```bash
 CT1_DEMO_PLANT_ALARMS=true just dev-ct1

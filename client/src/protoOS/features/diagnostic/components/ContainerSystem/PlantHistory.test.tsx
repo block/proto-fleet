@@ -13,7 +13,7 @@ const { adapter, plant } = vi.hoisted(() => ({
     getPlantHistory: vi.fn<NonNullable<MinerAdapter["getPlantHistory"]>>(),
     telemetryNow: vi.fn<() => number>(),
   },
-  plant: { observedAtMs: Date.parse("2026-11-20T12:00:00Z") },
+  plant: { observedAtMs: Date.parse("2026-11-20T12:00:00Z"), faults: [{ componentId: "fan-2", code: 7 }] },
 }));
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
   useMinerHosting: () => ({ adapter, isFleetHosted: true }),
@@ -27,7 +27,7 @@ const observedTime = formatActivityTimestamp(plant.observedAtMs / 1000);
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 async function openHistory() {
-  fireEvent.click(screen.getByText("Plant diagnostics history"));
+  fireEvent.click(screen.getByText("Plant history"));
   await advance(0);
 }
 
@@ -58,12 +58,26 @@ afterEach(() => vi.useRealTimers());
 test("uses the controller time at each successful alarm read", async () => {
   render(<PlantHistory />);
   await openHistory();
-  expect(screen.getByText("Active at last read · Controller time unavailable")).toBeInTheDocument();
+  expect(screen.getByText("Last check time unknown.")).toBeInTheDocument();
 
   adapter.telemetryNow.mockReturnValue(plant.observedAtMs);
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
   await advance(0);
-  expect(screen.getByText(`Active at last read · ${observedTime}`)).toBeInTheDocument();
+  expect(screen.getByText(`Last checked ${observedTime}`)).toBeInTheDocument();
+});
+
+test("shows the check time once and distinguishes a missing start time from an earlier start", async () => {
+  const first = { name: "Pressure alarm", active: true, firstSeenTruncated: true, severity: "warning" as const };
+  adapter.getPlantHistory.mockResolvedValue({
+    episodes: [first, { ...first, name: "Pump alarm", firstSeenTruncated: false }],
+  });
+  adapter.telemetryNow.mockReturnValue(plant.observedAtMs);
+  render(<PlantHistory />);
+  await openHistory();
+  expect(screen.getByText(`Last checked ${observedTime}`)).toBeInTheDocument();
+  expect(screen.getAllByText("Active at last check")).toHaveLength(2);
+  expect(screen.getByText("Already active when records began")).toBeInTheDocument();
+  expect(screen.getByText("Start time unknown")).toBeInTheDocument();
 });
 
 test("pages fault events using the boundary returned by the controller", async () => {
@@ -75,17 +89,17 @@ test("pages fault events using the boundary returned by the controller", async (
   });
   render(<PlantHistory />);
   await openHistory();
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Component faults" }));
+  fireEvent.mouseDown(screen.getByRole("button", { name: "Faults" }));
   await advance(0);
   expect(screen.getByText("Newer fault · Component unknown")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Older events" }));
+  fireEvent.click(screen.getByRole("button", { name: "Older faults" }));
   await advance(0);
   expect(screen.getByText("Older fault · Component unknown")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Older events" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Newer events" }));
+  expect(screen.queryByRole("button", { name: "Older faults" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Newer faults" }));
   await advance(0);
   expect(screen.getByText("Newer fault · Component unknown")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Newer events" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Newer faults" })).not.toBeInTheDocument();
 });
 
 test("keeps undated events visible when the controller cannot supply the next page", async () => {
@@ -95,11 +109,11 @@ test("keeps undated events visible when the controller cannot supply the next pa
   });
   render(<PlantHistory />);
   await openHistory();
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Plant events" }));
+  fireEvent.mouseDown(screen.getByRole("button", { name: "Events" }));
   await advance(0);
   expect(screen.getByText("Pump stopped · Component unknown")).toBeInTheDocument();
-  expect(screen.getByText("Time unknown")).toBeInTheDocument();
-  expect(screen.getByText("Could not confirm whether older events are available.")).toBeInTheDocument();
+  expect(screen.getByText("Event time unknown")).toBeInTheDocument();
+  expect(screen.getByText("Could not check for older events.")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Older events" })).not.toBeInTheDocument();
 });
 
@@ -112,7 +126,7 @@ test("shows every event when older firmware repeats or omits identifiers", async
     });
     render(<PlantHistory />);
     await openHistory();
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Plant events" }));
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Events" }));
     await advance(0);
     expect(screen.getAllByText("Fault · pump")).toHaveLength(2);
     expect(screen.getAllByText("Other · Component unknown")).toHaveLength(2);
@@ -135,9 +149,9 @@ test.each([404, 405, 501])("keeps HTTP %s error detail and retries the read", as
   await openHistory();
   expect(screen.getByRole("alert")).toHaveTextContent(fleetError);
 
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Plant events" }));
+  fireEvent.mouseDown(screen.getByRole("button", { name: "Events" }));
   await advance(0);
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Alarm history" }));
+  fireEvent.mouseDown(screen.getByRole("button", { name: "Alarms" }));
   await advance(0);
   expect(screen.getByText("Valve interlock")).toBeInTheDocument();
   expect(adapter.getPlantHistory).toHaveBeenCalledTimes(3);
@@ -149,27 +163,27 @@ test("shares an unsupported event read across views and keeps live readings and 
   adapter.getPlantHistory.mockRejectedValueOnce(
     new PlantHistoryHttpError(501, "rest", "unimplemented", "No transition journal."),
   );
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Component faults" }));
+  fireEvent.mouseDown(screen.getByRole("button", { name: "Faults" }));
   await advance(0);
   expect(screen.getByRole("alert")).toHaveTextContent(
-    "Plant event history is unavailable on this connection. No transition journal.",
+    "This connection does not provide event history. No transition journal.",
   );
-  expect(screen.getByRole("heading", { name: "Latest component fault readings" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Latest fault readings" })).toBeInTheDocument();
 
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Plant events" }));
+  fireEvent.mouseDown(screen.getByRole("button", { name: "Events" }));
   await advance(0);
-  expect(screen.getByText("Plant operating context")).toBeInTheDocument();
+  expect(screen.getByText("Operating settings")).toBeInTheDocument();
   expect(screen.getByRole("alert")).toHaveTextContent("No transition journal.");
   expect(adapter.getPlantHistory).toHaveBeenCalledTimes(2);
 
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Alarm history" }));
+  fireEvent.mouseDown(screen.getByRole("button", { name: "Alarms" }));
   await advance(0);
   expect(screen.getByText("Valve interlock")).toBeInTheDocument();
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Plant events" }));
+  fireEvent.mouseDown(screen.getByRole("button", { name: "Events" }));
   await advance(0);
   expect(adapter.getPlantHistory).toHaveBeenCalledTimes(3);
 
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await advance(0);
   expect(screen.getByText("No recorded events.")).toBeInTheDocument();
   expect(adapter.getPlantHistory).toHaveBeenCalledTimes(4);
@@ -181,19 +195,19 @@ test("shows one notice and both live sections when neither history method is sup
   render(<PlantHistory />);
   expect(adapter.getPlantHistory).not.toHaveBeenCalled();
   await openHistory();
-  expect(screen.getByRole("alert")).toHaveTextContent("Alarm history is unavailable on this connection.");
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Plant events" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("This connection does not provide alarm history.");
+  fireEvent.mouseDown(screen.getByRole("button", { name: "Events" }));
   await advance(0);
 
-  expect(screen.queryByRole("button", { name: "Alarm history" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Component faults" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Plant events" })).not.toBeInTheDocument();
-  expect(screen.getByRole("alert")).toHaveTextContent("Plant history is unavailable on this connection.");
-  expect(screen.getByRole("heading", { name: "Latest component fault readings" })).toBeInTheDocument();
-  expect(screen.getByText("Plant operating context")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Alarms" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Faults" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Events" })).not.toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("This connection does not provide plant history.");
+  expect(screen.getByRole("heading", { name: "Latest fault readings" })).toBeInTheDocument();
+  expect(screen.getByText("Operating settings")).toBeInTheDocument();
   expect(adapter.getPlantHistory).toHaveBeenCalledTimes(2);
 
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await advance(0);
   expect(screen.getByText("No recorded events.")).toBeInTheDocument();
   expect(adapter.getPlantHistory).toHaveBeenCalledTimes(3);
@@ -205,7 +219,7 @@ test("checks history again after a device reset and ignores a failure from the o
   adapter.getPlantHistory.mockRejectedValueOnce(unavailable);
   render(<PlantHistory />);
   await openHistory();
-  expect(screen.getByRole("alert")).toHaveTextContent("Alarm history is unavailable");
+  expect(screen.getByRole("alert")).toHaveTextContent("This connection does not provide alarm history");
   act(() => {
     useMinerStore.getState().resetDeviceData();
     useMinerStore.getState().systemInfo.setPlantHistoryFailures(oldGeneration, { alarms: "Old failure" });
@@ -224,21 +238,21 @@ test("updates the observation when freshness changes and keeps it steady between
     </Profiler>,
   );
   await openHistory();
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Component faults" }));
+  fireEvent.mouseDown(screen.getByRole("button", { name: "Faults" }));
   await advance(0);
-  expect(screen.getByText(`Observed ${observedTime} · Freshness unknown`)).toBeInTheDocument();
+  expect(screen.getByText(`Last reading ${observedTime}. The age of this reading is unknown.`)).toBeInTheDocument();
 
   adapter.telemetryNow.mockImplementation(() => plant.observedAtMs + (Date.now() - BROWSER_TIME));
   await advance(1_000);
-  expect(screen.getByText(`Observed ${observedTime}`)).toBeInTheDocument();
+  expect(screen.getByText(`Last reading ${observedTime}`)).toBeInTheDocument();
 
   onRender.mockClear();
   await advance(PLANT_OBSERVATION_STALE_MS - 1_000);
   expect(onRender).not.toHaveBeenCalled();
   await advance(1_000);
-  expect(screen.getByText(`Observed ${observedTime} · Stale`)).toBeInTheDocument();
+  expect(screen.getByText(`Last reading ${observedTime}. This reading is out of date.`)).toBeInTheDocument();
 
   adapter.telemetryNow.mockReturnValue(NaN);
   fireEvent(window, new Event("pageshow"));
-  expect(screen.getByText(`Observed ${observedTime} · Freshness unknown`)).toBeInTheDocument();
+  expect(screen.getByText(`Last reading ${observedTime}. The age of this reading is unknown.`)).toBeInTheDocument();
 });

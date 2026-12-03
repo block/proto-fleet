@@ -12,12 +12,10 @@ import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { usePlant } from "@/protoOS/features/containerHome/hooks/usePlantAlarmOutcome";
 import { PLANT_OBSERVATION_STALE_MS } from "@/protoOS/features/containerHome/utils/plantAlarms";
 import { withAuthRetry } from "@/protoOS/features/controllerLogs/controllerRecordsSource";
-import {
-  observationState,
-  STALE_LABELS,
-} from "@/protoOS/features/diagnostic/components/DiagnosticView/controllerObservation";
+import { observationState } from "@/protoOS/features/diagnostic/components/DiagnosticView/controllerObservation";
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { plantComponentLabel, plantControlState, plantName, plantSettingLabel } from "@/protoOS/utils/plantLabels";
 import Button from "@/shared/components/Button";
 import SegmentedControl from "@/shared/components/SegmentedControl";
 import { formatControllerTime } from "@/shared/features/controllerLogs/coverage";
@@ -25,13 +23,29 @@ import { usePolledRead } from "@/shared/features/controllerLogs/usePolledRead";
 import { formatActivityTimestamp } from "@/shared/utils/formatTimestamp";
 
 const views = [
-  { key: "alarms", title: "Alarm history" },
-  { key: "faults", title: "Component faults" },
-  { key: "events", title: "Plant events" },
+  { key: "alarms", title: "Alarms" },
+  { key: "faults", title: "Faults" },
+  { key: "events", title: "Events" },
 ];
 
-function timeLabel(iso?: string) {
-  return formatControllerTime(iso) || "Time unknown";
+const severityLabels: Record<PlantAlarmEpisode["severity"], string> = {
+  info: "Information",
+  warning: "Warning",
+  error: "Error",
+  critical: "Critical",
+  unknown: "Severity unknown",
+};
+
+function alarmStart(episode: PlantAlarmEpisode) {
+  const time = formatControllerTime(episode.startedAt);
+  if (episode.firstSeenTruncated) return time ? `Already active by ${time}` : "Already active when records began";
+  return time ? `Started ${time}` : "Start time unknown";
+}
+
+function alarmEnd(episode: PlantAlarmEpisode) {
+  if (episode.active) return "Active at last check";
+  const time = formatControllerTime(episode.clearedAt);
+  return time ? `Cleared ${time}` : "Cleared. End time unknown.";
 }
 
 const readingNumber = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 12, useGrouping: false });
@@ -58,46 +72,62 @@ function AlarmRows({ episodes, readAtMs }: { episodes: PlantAlarmEpisode[]; read
   if (!episodes.length) return <p>No recorded alarms.</p>;
   const lastReadTime = formatActivityTimestamp(readAtMs === undefined ? undefined : readAtMs / 1000);
   return (
-    <ul className="divide-y divide-core-primary-10">
-      {rowsWithKeys(episodes, (episode) => [
-        episode.openingEventId,
-        episode.id,
-        episode.componentId,
-        episode.startedAt,
-      ]).map(({ row: episode, key }) => (
-        <li key={key} className="py-3">
-          <p className="text-emphasis-300">{episode.name}</p>
-          <p>
-            {episode.componentId || "Component unknown"} ·{" "}
-            {episode.severity === "unknown" ? "Severity unknown" : episode.severity}
-          </p>
-          <p>
-            {episode.firstSeenTruncated ? "Already active at" : "Started"} {timeLabel(episode.startedAt)}
-          </p>
-          <p>
-            {episode.active
-              ? `Active at last read · ${lastReadTime || "Controller time unavailable"}`
-              : `Cleared · ${timeLabel(episode.clearedAt)}`}
-          </p>
-        </li>
-      ))}
-    </ul>
+    <>
+      {episodes.some((episode) => episode.active) ? (
+        <p>{lastReadTime ? `Last checked ${lastReadTime}` : "Last check time unknown."}</p>
+      ) : null}
+      <ul className="divide-y divide-core-primary-10">
+        {rowsWithKeys(episodes, (episode) => [
+          episode.openingEventId,
+          episode.id,
+          episode.componentId,
+          episode.startedAt,
+        ]).map(({ row: episode, key }) => (
+          <li key={key} className="py-3">
+            <p className="text-emphasis-300">{plantName(episode.name)}</p>
+            <p>
+              {episode.componentId ? plantComponentLabel(episode.componentId) : "Component unknown"} ·{" "}
+              {severityLabels[episode.severity]}
+            </p>
+            <p>{alarmStart(episode)}</p>
+            <p>{alarmEnd(episode)}</p>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
+function flagValue(flags: number) {
+  return `0x${flags.toString(16).toUpperCase()}`;
+}
+
 function transitionLabel(event: PlantTransition) {
-  const isAlarm = isPlantAlarmEvent(event.category);
-  const label = (value: PlantTransition["value"]) => {
-    if (isAlarm && typeof value === "boolean") return value ? "Active" : "Cleared";
-    return valueLabel(value, event.unit);
-  };
-  if (event.previous === undefined) return label(event.value);
-  const change = `${label(event.previous)} → ${label(event.value)}`;
-  if (event.category === "fault" && typeof event.previous === "number" && event.previous !== 0 && event.value === 0) {
-    if (event.name === "fault_code") return `${change} (fault code cleared)`;
-    if (event.name === "error_bitmap") return `${change} (error bits cleared)`;
+  if (isPlantAlarmEvent(event.category) && typeof event.value === "boolean") {
+    if (event.previous === false && event.value) return "Alarm started";
+    return event.value ? "Alarm active" : "Alarm cleared";
   }
-  return change;
+  if (event.category === "fault" && event.name === "error_bitmap" && typeof event.value === "number") {
+    if (event.value === 0) {
+      if (typeof event.previous === "number" && event.previous !== 0) {
+        return `Errors cleared (previous flags ${flagValue(event.previous)})`;
+      }
+      return "No error flags";
+    }
+    if (typeof event.previous === "number" && event.previous !== 0 && event.previous !== event.value) {
+      return `Error flags changed from ${flagValue(event.previous)} to ${flagValue(event.value)}`;
+    }
+    return `Controller reported errors (flags ${flagValue(event.value)})`;
+  }
+  if (event.category === "fault" && event.name === "fault_code" && typeof event.value === "number") {
+    if (event.value !== 0 && event.previous === 0) return `Controller reported code ${event.value}`;
+    if (event.value === 0 && typeof event.previous === "number" && event.previous !== 0) {
+      return `Code ${event.previous} cleared`;
+    }
+  }
+  const current = valueLabel(event.value, event.unit);
+  if (event.previous === undefined) return current;
+  return `Changed from ${valueLabel(event.previous, event.unit)} to ${current}`;
 }
 
 function TransitionRows({ events }: { events: PlantTransition[] }) {
@@ -108,11 +138,14 @@ function TransitionRows({ events }: { events: PlantTransition[] }) {
         ({ row: event, key }) => (
           <li key={key} className="py-3">
             <p className="text-emphasis-300">
-              {event.name.replaceAll("_", " ")} · {event.component || "Component unknown"}
+              {event.name === "error_bitmap" ? "Error flags" : plantSettingLabel(event.name)} ·{" "}
+              {event.component ? plantComponentLabel(event.component) : "Component unknown"}
             </p>
             <p>
-              {timeLabel(event.observedAt)}
-              {event.category ? ` · ${event.category.replaceAll("_", " ")}` : null}
+              {formatControllerTime(event.observedAt) || "Event time unknown"}
+              {event.category && !isPlantAlarmEvent(event.category) && event.category !== "fault"
+                ? ` · ${plantName(event.category)}`
+                : null}
             </p>
             <p>{transitionLabel(event)}</p>
           </li>
@@ -149,32 +182,42 @@ function PlantObservationTime({ observedAtMs }: { observedAtMs?: number }) {
         : "unknown";
     },
   );
-  if (observedAtMs === undefined) return <p>Observation time unknown.</p>;
+  if (observedAtMs === undefined) return <p>Reading time unknown.</p>;
   return (
     <p>
-      Observed {formatActivityTimestamp(observedAtMs / 1000)}
-      {state === "fresh" ? null : ` · ${STALE_LABELS[state]}`}
+      Last reading {formatActivityTimestamp(observedAtMs / 1000)}
+      {state === "stale" ? ". This reading is out of date." : null}
+      {state === "unknown" ? ". The age of this reading is unknown." : null}
     </p>
   );
+}
+
+function faultReadingLabel(fault: { code: number; errorBitmap?: number }) {
+  if (fault.code === 0 && fault.errorBitmap === 0) return "No faults reported";
+  const code = fault.code ? `Fault code ${fault.code}` : "No active fault code";
+  if (fault.errorBitmap === undefined) return `${code} · Error flags unavailable`;
+  if (fault.errorBitmap === 0) return `${code} · No error flags`;
+  return `${code} · Errors present (flags ${flagValue(fault.errorBitmap)})`;
 }
 
 function LatestFaults() {
   const plant = usePlant();
   return (
     <div>
-      <h4 className="text-emphasis-300">Latest component fault readings</h4>
-      <PlantObservationTime observedAtMs={plant?.observedAtMs} />
+      <h4 className="text-emphasis-300">Latest fault readings</h4>
       {plant?.faults?.length ? (
-        <ul>
-          {rowsWithKeys(plant.faults, (fault) => [fault.componentId]).map(({ row: fault, key }) => (
-            <li key={key}>
-              {fault.componentId} · Fault code {fault.code} · Error bitmap{" "}
-              {fault.errorBitmap === undefined ? "unavailable" : `0x${fault.errorBitmap.toString(16).toUpperCase()}`}
-            </li>
-          ))}
-        </ul>
+        <>
+          <PlantObservationTime observedAtMs={plant.observedAtMs} />
+          <ul>
+            {rowsWithKeys(plant.faults, (fault) => [fault.componentId]).map(({ row: fault, key }) => (
+              <li key={key}>
+                {plantComponentLabel(fault.componentId)} · {faultReadingLabel(fault)}
+              </li>
+            ))}
+          </ul>
+        </>
       ) : (
-        <p>No component fault details reported.</p>
+        <p>The controller did not report fault readings.</p>
       )}
     </div>
   );
@@ -184,35 +227,43 @@ function PlantOperatingContext() {
   const plant = usePlant();
   const groups = [
     {
-      title: "Control states",
+      title: "Controls",
       readings: plant?.controls?.map((control) => ({
         id: control.name,
-        label: control.description || control.name.replaceAll("_", " "),
-        value: valueLabel(control.stateKnown ? control.enabled : undefined),
+        label: control.description || plantSettingLabel(control.name),
+        value:
+          control.stateKnown && control.enabled !== undefined
+            ? plantControlState(control.name, control.enabled)
+            : "Unknown",
       })),
     },
     {
-      title: "Setpoints",
+      title: "Target values",
       readings: plant?.setpoints?.map((point) => ({
         id: point.name,
-        label: point.description || point.name.replaceAll("_", " "),
+        label: point.description || plantSettingLabel(point.name),
         value: valueLabel(point.value, point.unit),
       })),
     },
     {
-      title: "Operating thresholds",
+      title: "Operating limits",
       readings: plant?.operatingParameters?.map((parameter) => ({
         id: JSON.stringify([parameter.name, parameter.boundary]),
-        label: [parameter.name, parameter.boundary].filter(Boolean).join(" · "),
+        label: [plantSettingLabel(parameter.name), parameter.boundary && plantName(parameter.boundary)]
+          .filter(Boolean)
+          .join(" · "),
         value: valueLabel(parameter.value, parameter.unit),
       })),
     },
   ];
   return (
     <details>
-      <summary className="cursor-pointer text-emphasis-300">Plant operating context</summary>
-      <PlantObservationTime observedAtMs={plant?.observedAtMs} />
-      {groups.some((group) => group.readings?.length) ? null : <p>No operating settings reported.</p>}
+      <summary className="cursor-pointer text-emphasis-300">Operating settings</summary>
+      {groups.some((group) => group.readings?.length) ? (
+        <PlantObservationTime observedAtMs={plant?.observedAtMs} />
+      ) : (
+        <p>The controller did not report operating settings.</p>
+      )}
       {groups.map(({ title, readings }) =>
         readings?.length ? (
           <div key={title} className="mt-3">
@@ -266,33 +317,31 @@ function HistoryRecords({ view, getPlantHistory }: HistoryRecordsProps) {
   });
   const { data: page, error, reading, loading, refresh } = usePolledRead(selection, read);
   const next = page && ("episodes" in page ? page.nextPageToken : page.nextBefore);
-  const pageLabel = view === "alarms" ? "alarms" : "events";
+
   return (
     <div className="space-y-3 text-300 [overflow-wrap:anywhere] text-text-primary">
       {view === "faults" ? <LatestFaults /> : null}
       {view === "events" ? <PlantOperatingContext /> : null}
       {view !== "alarms" ? (
-        <h4 className="text-emphasis-300">{view === "faults" ? "Fault event history" : "Plant event history"}</h4>
+        <h4 className="text-emphasis-300">{view === "faults" ? "Fault changes" : "Recorded events"}</h4>
       ) : null}
       {loading ? <p role="status">Loading history…</p> : null}
       {error ? (
         <p role="alert">
-          {page ? "Could not refresh. Showing the last recorded results. " : ""}
+          {page ? "Showing previous results. " : ""}
           {error}
         </p>
       ) : null}
       {page && "episodes" in page ? <AlarmRows episodes={page.episodes} readAtMs={page.readAtMs} /> : null}
       {page && "events" in page ? <TransitionRows events={page.events} /> : null}
       {page && "events" in page && page.timestampGroupMayContinue ? (
-        <p>The controller reached its limit for this timestamp. Additional events at this time may be unavailable.</p>
+        <p>Some events from the same time may be missing.</p>
       ) : null}
-      {page && "events" in page && page.eventPagingUnavailable ? (
-        <p>Could not confirm whether older events are available.</p>
-      ) : null}
+      {page && "events" in page && page.eventPagingUnavailable ? <p>Could not check for older events.</p> : null}
       <div className="flex flex-wrap gap-2">
         {tokens.length > 0 ? (
           <Button
-            text={`Newer ${pageLabel}`}
+            text={`Newer ${view}`}
             variant="secondary"
             size="compact"
             onClick={() => setTokens(tokens.slice(0, -1))}
@@ -300,14 +349,14 @@ function HistoryRecords({ view, getPlantHistory }: HistoryRecordsProps) {
         ) : null}
         {next ? (
           <Button
-            text={`Older ${pageLabel}`}
+            text={`Older ${view}`}
             variant="secondary"
             size="compact"
             onClick={() => setTokens([...tokens, next])}
           />
         ) : null}
         <Button
-          text={error ? "Retry" : "Refresh"}
+          text={error ? "Try again" : "Refresh"}
           disabled={reading || loading}
           variant="secondary"
           size="compact"
@@ -336,16 +385,16 @@ export default function PlantHistory() {
       className="mt-5 border-t border-core-primary-10 pt-4"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="cursor-pointer text-emphasis-300">Plant diagnostics history</summary>
+      <summary className="cursor-pointer text-emphasis-300">Plant history</summary>
       {open ? (
-        <div className="mt-4 space-y-4">
+        <div className="@container mt-4 space-y-4">
           {historyUnavailable ? (
             <div className="space-y-3 text-300 [overflow-wrap:anywhere] text-text-primary">
-              <p role="alert">Plant history is unavailable on this connection.</p>
+              <p role="alert">This connection does not provide plant history.</p>
               <LatestFaults />
               <PlantOperatingContext />
               <Button
-                text="Retry"
+                text="Try again"
                 variant="secondary"
                 size="compact"
                 onClick={() =>
@@ -359,6 +408,8 @@ export default function PlantHistory() {
             <>
               <SegmentedControl
                 variant="wrapping"
+                className="@max-sm:w-full @max-sm:flex-nowrap @max-sm:gap-0 @max-sm:[&>button]:min-h-11 @max-sm:[&>button]:flex-auto @max-sm:[&>button[aria-pressed=false]]:text-text-primary-70"
+                segmentClassName="@max-sm:whitespace-nowrap @max-sm:px-2"
                 segments={views}
                 initialSegmentKey={view}
                 onSelect={(value) => setView(value as PlantHistoryView)}

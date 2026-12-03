@@ -87,21 +87,21 @@ test("inspects CT1 alarm episodes and component transitions", async ({ page }) =
 
   await new ContainerStandalonePage(page).openSystem();
   await page.getByRole("button", { name: "Alarms", exact: true }).click();
-  const history = page.locator("details").filter({ has: page.getByText("Plant diagnostics history", { exact: true }) });
-  await history.getByText("Plant diagnostics history", { exact: true }).click();
+  const history = page.locator("details").filter({ has: page.getByText("Plant history", { exact: true }) });
+  await history.getByText("Plant history", { exact: true }).click();
 
   await test.step("read a truncated start and page to an alarm that already cleared", async () => {
     await expect(history.getByText("Coolant low pressure", { exact: true })).toBeVisible();
-    await expect(history.getByText(/Already active at/)).toBeVisible();
+    await expect(history.getByText(/Already active by/)).toBeVisible();
     await history.getByRole("button", { name: "Older alarms" }).click();
     await expect(history.getByText("Fan overload")).toBeVisible();
-    await expect(history.getByText(/Cleared ·/)).toBeVisible();
+    await expect(history.getByText(/Cleared \d/)).toBeVisible();
     await history.getByRole("button", { name: "Newer alarms" }).click();
     await expect(history.getByText("Coolant low pressure", { exact: true })).toBeVisible();
   });
 
   await test.step("refresh the open history after the pressure alarm clears", async () => {
-    const lastRead = history.getByText(/Active at last read · .*\d/);
+    const lastRead = history.getByText(/Last checked .*\d/);
     await expect(lastRead).toBeVisible();
     const previousStatus = await lastRead.innerText();
     interlockClearedAt = { seconds: end.seconds + 60n, nanos: 0 };
@@ -115,35 +115,37 @@ test("inspects CT1 alarm episodes and component transitions", async ({ page }) =
       { times: 1 },
     );
     await history.getByRole("button", { name: "Refresh" }).click();
-    await expect(history.getByRole("alert")).toContainText("Showing the last recorded results.");
+    await expect(history.getByRole("alert")).toContainText("Showing previous results.");
     await expect(lastRead).toHaveText(previousStatus);
-    await history.getByRole("button", { name: "Retry" }).click();
+    await history.getByRole("button", { name: "Try again" }).click();
     const episode = history.getByRole("listitem").filter({ hasText: "Coolant low pressure" });
-    await expect(episode.getByText(/Cleared ·/)).toBeVisible();
-    await expect(history.getByText(/Active at last read/)).toHaveCount(0);
+    await expect(episode.getByText(/Cleared \d/)).toBeVisible();
+    await expect(history.getByText(/Active at last check/)).toHaveCount(0);
   });
 
   await test.step("read fan fault details and a recorded PDU code change", async () => {
-    await history.getByRole("button", { name: "Component faults" }).click();
-    await expect(history.getByText("fan-2 · Fault code 4 · Error bitmap unavailable")).toBeVisible();
-    await expect(history.getByText("pdu-1 · Fault code 0 · Error bitmap unavailable")).toBeVisible();
-    await expect(history.getByText("fault code · pdu-1")).toBeVisible();
-    await expect(history.getByText("7 → 0 (fault code cleared)")).toBeVisible();
-    await history.getByRole("button", { name: "Older events" }).click();
-    await expect(history.getByText("fault code · pdu-2", { exact: true })).toHaveCount(1);
-    await expect(history.getByRole("button", { name: "Older events" })).toHaveCount(0);
-    await history.getByRole("button", { name: "Newer events" }).click();
-    await expect(history.getByText("fault code · pdu-1", { exact: true })).toBeVisible();
-    await expect(history.getByText(/Observed .* · Stale/)).toBeVisible();
+    await history.getByRole("button", { name: "Faults" }).click();
+    await expect(history.getByText("Fan 2 · Fault code 4 · Error flags unavailable")).toBeVisible();
+    await expect(
+      history.getByText("Power distribution unit 1 · No active fault code · Error flags unavailable"),
+    ).toBeVisible();
+    await expect(history.getByText("Fault code · Power distribution unit 1")).toBeVisible();
+    await expect(history.getByText("Code 7 cleared")).toBeVisible();
+    await history.getByRole("button", { name: "Older faults" }).click();
+    await expect(history.getByText("Fault code · Power distribution unit 2", { exact: true })).toHaveCount(1);
+    await expect(history.getByRole("button", { name: "Older faults" })).toHaveCount(0);
+    await history.getByRole("button", { name: "Newer faults" }).click();
+    await expect(history.getByText("Fault code · Power distribution unit 1", { exact: true })).toBeVisible();
+    await expect(history.getByText(/Last reading .*out of date/)).toBeVisible();
   });
 
   await test.step("read the pump setpoint and reported alarm transition", async () => {
-    await history.getByRole("button", { name: "Plant events" }).click();
-    await history.getByText("Plant operating context", { exact: true }).click();
-    await expect(history.getByText("coolant pump speed hz · 49.9 Hz")).toBeVisible();
-    await expect(history.getByText("Coolant low pressure · coolant-pump")).toBeVisible();
-    await expect(history.getByText("Active → Cleared")).toBeVisible();
-    await expect(history.getByText(/Observed .* · Stale/)).toBeVisible();
+    await history.getByRole("button", { name: "Events" }).click();
+    await history.getByText("Operating settings", { exact: true }).click();
+    await expect(history.getByText("Coolant pump speed · 49.9 Hz")).toBeVisible();
+    await expect(history.getByText("Coolant low pressure · Coolant pump")).toBeVisible();
+    await expect(history.getByText("Alarm cleared")).toBeVisible();
+    await expect(history.getByText(/Last reading .*out of date/)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 
@@ -157,11 +159,11 @@ test("inspects CT1 alarm episodes and component transitions", async ({ page }) =
         }),
       { times: 1 },
     );
-    await history.getByRole("button", { name: "Alarm history" }).click();
+    await history.getByRole("button", { name: "Alarms", exact: true }).click();
     await expect(history.getByRole("alert")).toContainText("The device is no longer paired.");
-    await history.getByRole("button", { name: "Retry" }).click();
+    await history.getByRole("button", { name: "Try again" }).click();
     await expect(history.getByText("Coolant low pressure", { exact: true })).toBeVisible();
-    await history.getByRole("button", { name: "Plant events" }).click();
+    await history.getByRole("button", { name: "Events" }).click();
   });
 
   await test.step("keep the active alarm panel usable when older firmware has no history route", async () => {
@@ -173,15 +175,15 @@ test("inspects CT1 alarm episodes and component transitions", async ({ page }) =
         body: "404 page not found\n",
       }),
     );
-    await history.getByRole("button", { name: "Alarm history" }).click();
-    await expect(history.getByRole("alert")).toHaveText("Alarm history is unavailable on this connection.");
+    await history.getByRole("button", { name: "Alarms", exact: true }).click();
+    await expect(history.getByRole("alert")).toHaveText("This connection does not provide alarm history.");
     await expect(page.getByRole("region", { name: "Container alarms", exact: true })).toBeVisible();
 
     await page.unroute(historyRpc);
     await page.route(historyRpc, (route) =>
       route.fulfill(protoResponse(ListContainerPlantAlarmEpisodesResponseSchema)),
     );
-    await history.getByRole("button", { name: "Retry" }).click();
+    await history.getByRole("button", { name: "Try again" }).click();
     await expect(history.getByText("No recorded alarms.")).toBeVisible();
     await expect(history.getByRole("alert")).toHaveCount(0);
   });
@@ -193,30 +195,39 @@ test.describe("plant history from the simulator", () => {
   test("reads retained alarms, component faults and operating settings", async ({ page }) => {
     await new ContainerStandalonePage(page).openSystem();
     await page.getByRole("button", { name: "Alarms", exact: true }).click();
-    const history = page
-      .locator("details")
-      .filter({ has: page.getByText("Plant diagnostics history", { exact: true }) });
+    const history = page.locator("details").filter({ has: page.getByText("Plant history", { exact: true }) });
+
+    await test.step("show all three history views in one row", async () => {
+      await history.getByText("Plant history", { exact: true }).click();
+      const buttons = history.getByRole("button", { name: /^(Alarms|Faults|Events)$/ });
+      await expect(buttons).toHaveCount(3);
+      const rows = await buttons.evaluateAll(
+        (tabs) => new Set(tabs.map((tab) => tab.getBoundingClientRect().top)).size,
+      );
+      expect(rows).toBe(1);
+    });
 
     await test.step("read active and cleared episodes from the simulator", async () => {
-      await history.getByText("Plant diagnostics history", { exact: true }).click();
       const active = history.getByRole("listitem").filter({ hasText: "Tank B outlet over temperature" });
-      await expect(active.getByText(/Active at last read/)).toBeVisible();
-      const cleared = history.getByRole("listitem").filter({ hasText: "high-pressure alarm" });
-      await expect(cleared.getByText(/Cleared ·/)).toBeVisible();
+      await expect(active.getByText(/Active at last check/)).toBeVisible();
+      const cleared = history.getByRole("listitem").filter({ hasText: "High-pressure alarm" });
+      await expect(cleared.getByText(/Cleared \d/)).toBeVisible();
     });
 
     await test.step("read the fault code returning to zero", async () => {
-      await history.getByRole("button", { name: "Component faults" }).click();
-      await expect(history.getByText("air-conditioner-2 · Fault code 7 · Error bitmap 0x8")).toBeVisible();
-      await expect(history.getByText("air-conditioner-1 · Fault code 0 · Error bitmap 0x0")).toBeVisible();
-      await expect(history.getByText("7 → 0 (fault code cleared)")).toBeVisible();
+      await history.getByRole("button", { name: "Faults" }).click();
+      await expect(history.getByText("Air conditioner 2 · Fault code 7 · Errors present (flags 0x8)")).toBeVisible();
+      await expect(history.getByText("Air conditioner 1 · No faults reported")).toBeVisible();
+      await expect(history.getByText("Controller reported errors (flags 0x8)")).toBeVisible();
+      await expect(history.getByText("Errors cleared (previous flags 0x4)")).toBeVisible();
+      await expect(history.getByText("Code 7 cleared")).toBeVisible();
     });
 
     await test.step("inspect operating settings alongside the event history", async () => {
-      await history.getByRole("button", { name: "Plant events" }).click();
-      await expect(history.getByText("Active → Cleared")).toBeVisible();
-      await history.getByText("Plant operating context", { exact: true }).click();
-      await expect(history.getByText("coolant pump speed hz · 50 Hz")).toBeVisible();
+      await history.getByRole("button", { name: "Events" }).click();
+      await expect(history.getByText("Alarm cleared")).toBeVisible();
+      await history.getByText("Operating settings", { exact: true }).click();
+      await expect(history.getByText("Coolant pump speed · 50 Hz")).toBeVisible();
     });
   });
 });

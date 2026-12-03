@@ -503,7 +503,7 @@ export const toPlantTransition = (event: V2ContainerPlantEvent): PlantTransition
   id: event.id,
   // For alarms the source ID identifies the alarm register, not the affected equipment.
   component: event.affectedComponentId || (isPlantAlarmEvent(event.category) ? undefined : event.componentId),
-  name: event.name || event.componentId || "Unknown event",
+  name: event.name || (isPlantAlarmEvent(event.category) && event.componentId) || "Unnamed event",
   category: event.category,
   observedAt: event.observedAt,
   previous: event.previousBoolValue ?? event.previousNumberValue ?? event.previousTextValue,

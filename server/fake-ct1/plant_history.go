@@ -128,11 +128,11 @@ func plantHistoryRange(window *mdk.TimeRange) (time.Time, time.Time, error) {
 		return time.Time{}, time.Time{}, nil
 	}
 	if !window.GetStart().IsValid() || !window.GetEnd().IsValid() {
-		return time.Time{}, time.Time{}, invalidArgument("valid time range start and end are required")
+		return time.Time{}, time.Time{}, invalidArgument("Enter a valid start time and end time.")
 	}
 	start, end := window.GetStart().AsTime(), window.GetEnd().AsTime()
 	if !end.After(start) {
-		return time.Time{}, time.Time{}, invalidArgument("time range end must follow start")
+		return time.Time{}, time.Time{}, invalidArgument("The end time must be after the start time.")
 	}
 	return start, end, nil
 }
@@ -184,14 +184,14 @@ func (s *ContainerState) listPlantAlarmEpisodes(req *mdk.ListContainerPlantAlarm
 	}
 	for _, severity := range req.GetSeverities() {
 		if severity < mdk.Severity_SEVERITY_INFO || severity > mdk.Severity_SEVERITY_CRITICAL {
-			return nil, invalidArgument("alarm severity must be info, warning, error, or critical")
+			return nil, invalidArgument("Choose an alarm severity from SEVERITY_INFO, SEVERITY_WARNING, SEVERITY_ERROR, or SEVERITY_CRITICAL.")
 		}
 	}
 	var cursor plantAlarmPageToken
 	if token := strings.TrimSpace(req.GetPageToken()); token != "" {
 		decoded, err := base64.RawURLEncoding.DecodeString(token)
 		if err != nil || json.Unmarshal(decoded, &cursor) != nil || cursor.StartedAt.IsZero() || cursor.EventID <= 0 {
-			return nil, invalidArgument("invalid alarm page token")
+			return nil, invalidArgument("The alarm page token is invalid. Request the first page again.")
 		}
 	}
 	s.mu.RLock()

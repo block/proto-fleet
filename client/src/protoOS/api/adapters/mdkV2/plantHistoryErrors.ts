@@ -13,7 +13,7 @@ export class PlantHistoryHttpError extends Error {
     readonly backendMessage?: string,
     code?: string | number,
   ) {
-    super(backendMessage ?? `HTTP ${status}`);
+    super(backendMessage ?? `Could not load history (status ${status}).`);
     this.error = { code, message: backendMessage };
   }
 }

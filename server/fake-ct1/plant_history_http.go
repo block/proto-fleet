@@ -20,7 +20,7 @@ func plantHistoryQuery(query url.Values) (*mdk.TimeRange, uint32, error) {
 		var err error
 		limit, err = strconv.ParseUint(query.Get("limit"), 10, 32)
 		if err != nil {
-			return nil, 0, invalidArgument("limit must be an unsigned integer")
+			return nil, 0, invalidArgument("Use a whole number from 0 to 4294967295 for limit.")
 		}
 	}
 	if !query.Has("range.start") && !query.Has("range.end") {
@@ -29,7 +29,7 @@ func plantHistoryQuery(query url.Values) (*mdk.TimeRange, uint32, error) {
 	start, startErr := time.Parse(time.RFC3339Nano, query.Get("range.start"))
 	end, endErr := time.Parse(time.RFC3339Nano, query.Get("range.end"))
 	if startErr != nil || endErr != nil {
-		return nil, 0, invalidArgument("valid time range start and end are required")
+		return nil, 0, invalidArgument("Enter a valid start time and end time.")
 	}
 	return &mdk.TimeRange{Start: timestamppb.New(start), End: timestamppb.New(end)}, uint32(limit), nil
 }
@@ -60,7 +60,7 @@ func (h *RESTApiHandler) handlePlantAlarmEpisodes(w http.ResponseWriter, r *http
 	if query.Has("active") {
 		active, err := strconv.ParseBool(query.Get("active"))
 		if err != nil {
-			writeAPIError(w, invalidArgument("active must be a boolean"))
+			writeAPIError(w, invalidArgument("Use true or false for active."))
 			return
 		}
 		req.Active = &active
@@ -73,7 +73,7 @@ func (h *RESTApiHandler) handlePlantAlarmEpisodes(w http.ResponseWriter, r *http
 		if !ok {
 			numeric, err := strconv.ParseInt(value, 10, 32)
 			if err != nil {
-				writeAPIError(w, invalidArgument(fmt.Sprintf("invalid alarm severity %q: expected an enum name or a 32-bit integer", value)))
+				writeAPIError(w, invalidArgument(fmt.Sprintf("Invalid alarm severity %q. Use a severity name such as SEVERITY_WARNING or its number, 2.", value)))
 				return
 			}
 			number = int32(numeric)

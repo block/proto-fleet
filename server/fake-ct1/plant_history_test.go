@@ -194,7 +194,7 @@ func TestRESTPlantAlarmSeverityParsing(t *testing.T) {
 		err = json.NewDecoder(resp.Body).Decode(&body)
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusBadRequest || err != nil ||
-			!strings.Contains(body.Message, "invalid alarm severity") || !strings.Contains(body.Message, value) {
+			!strings.Contains(body.Message, "Invalid alarm severity") || !strings.Contains(body.Message, value) {
 			t.Errorf("invalid severity %q returned %d, %v, decode error %v", value, resp.StatusCode, body, err)
 		}
 	}
