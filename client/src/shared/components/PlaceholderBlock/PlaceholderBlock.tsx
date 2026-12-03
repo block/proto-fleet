@@ -16,12 +16,15 @@ interface PlaceholderBlockProps {
 const PlaceholderBlock = ({ label, className }: PlaceholderBlockProps) => (
   <div
     className={clsx(
-      "flex items-center justify-center rounded-xl border border-dashed border-border-5 bg-surface-base text-200 text-text-primary-50",
+      "flex items-center justify-center rounded-xl border border-dashed border-border-5 bg-surface-base p-3 text-200 text-text-primary-50",
       className,
     )}
+    // Small tiles clamp long labels (for example "Container <serial>"), so
+    // keep the full label available on hover.
+    title={label}
     data-testid="placeholder-block"
   >
-    {label}
+    <span className="line-clamp-2 text-center wrap-anywhere">{label}</span>
   </div>
 );
 
