@@ -1,5 +1,6 @@
 import { useState } from "react";
 import clsx from "clsx";
+import PlantAlarmSeverity from "./PlantAlarmSeverity";
 import { ALARM_MUTE_OUTCOME_UNKNOWN, ALARM_RESET_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/alarmMessages";
 import type { AdapterRequestOptions, ContainerSettings } from "@/protoOS/api/adapters/types";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
@@ -18,12 +19,11 @@ import {
   PLANT_OBSERVATION_STALE_MS,
 } from "@/protoOS/features/containerHome/utils/plantAlarms";
 import { observationState } from "@/protoOS/features/diagnostic/components/DiagnosticView/controllerObservation";
-import type { PlantAlarm } from "@/protoOS/store/contract";
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { plantComponentLabel, plantName } from "@/protoOS/utils/plantLabels";
 import Button, { variants } from "@/shared/components/Button";
 import Dialog from "@/shared/components/Dialog";
-import StatusCircle, { type StatusCircleProps } from "@/shared/components/StatusCircle";
 import { getRelativeTimeFromEpoch } from "@/shared/utils/datetime";
 import { withDeadline } from "@/shared/utils/withDeadline";
 
@@ -46,17 +46,6 @@ const COPY: Record<AlarmAction, { button: string; title: string; subtitle: strin
     unknown: ALARM_RESET_OUTCOME_UNKNOWN,
     sent: "Reset",
   },
-};
-
-const SEVERITY: Record<
-  PlantAlarm["severity"],
-  { label: string; status: StatusCircleProps["status"]; className: string }
-> = {
-  critical: { label: "Critical", status: "error", className: "text-text-critical" },
-  error: { label: "Error", status: "error", className: "text-text-critical" },
-  warning: { label: "Warning", status: "warning", className: "text-intent-warning-fill" },
-  info: { label: "Info", status: "pending", className: "text-text-primary" },
-  unknown: { label: "Severity unknown", status: "inactive", className: "text-text-primary-70" },
 };
 
 const BUZZER_OFF_LABEL = "Buzzer off";
@@ -288,18 +277,12 @@ export default function ContainerPlantAlarms({ settings }: ContainerPlantAlarmsP
                   className="border-b border-border-5 last:border-b-0"
                 >
                   <td className={clsx(cell, "whitespace-nowrap")}>
-                    <span className={clsx("flex items-center gap-2", SEVERITY[alarm.severity].className)}>
-                      <StatusCircle
-                        status={SEVERITY[alarm.severity].status}
-                        variant="simple"
-                        width="w-2"
-                        removeMargin
-                      />
-                      {SEVERITY[alarm.severity].label}
-                    </span>
+                    <PlantAlarmSeverity severity={alarm.severity} />
                   </td>
-                  <td className={cell}>{alarm.name}</td>
-                  <td className={cell}>{alarm.componentId ?? "—"}</td>
+                  <td className={cell}>{plantName(alarm.name)}</td>
+                  <td className={cell}>
+                    {alarm.componentId ? plantComponentLabel(alarm.componentId) : "Component unknown"}
+                  </td>
                   <td className={clsx(cell, "hidden whitespace-nowrap tablet:table-cell")}>
                     {firstSeen[alarmKey(alarm)] !== undefined ? (
                       <>

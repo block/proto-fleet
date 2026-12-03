@@ -13,11 +13,10 @@ import Button from "@/shared/components/Button";
 import Input from "@/shared/components/Input";
 import Modal from "@/shared/components/Modal";
 import Row from "@/shared/components/Row";
-import { convertCtoF, convertFtoC } from "@/shared/utils/telemetryFormat";
+import { convertCtoF, convertFtoC, isCelsiusUnit } from "@/shared/utils/telemetryFormat";
 
 const unavailableControls = Object.keys(controlLabels).map((name) => ({ name }));
 const unavailableSetpoints = Object.keys(setpointLabels).map((name) => ({ name }));
-const isTemperature = (unit?: string) => unit === "C" || unit === "°C";
 type Selection =
   | { kind: "control"; setting: ContainerSettings["controls"][number] }
   | { kind: "setpoint"; setting: ContainerSettings["setpoints"][number] };
@@ -26,8 +25,8 @@ const ContainerCooling = () => {
   const { adapter } = useMinerHosting();
   const temperatureUnit = useTemperatureUnit();
   const displayValue = (value: number, unit?: string) =>
-    isTemperature(unit) && temperatureUnit === "F" ? convertCtoF(value) : value;
-  const displayUnit = (unit?: string) => (isTemperature(unit) ? `°${temperatureUnit}` : unit);
+    isCelsiusUnit(unit) && temperatureUnit === "F" ? convertCtoF(value) : value;
+  const displayUnit = (unit?: string) => (isCelsiusUnit(unit) ? `°${temperatureUnit}` : unit);
   const [settings, setSettings] = useState<ContainerSettings>();
   const [selection, setSelection] = useState<Selection>();
   const [value, setValue] = useState("");
@@ -104,7 +103,7 @@ const ContainerCooling = () => {
         if (!adapter?.setContainerSetpoint || !value.trim() || !Number.isFinite(Number(value)))
           throw new Error("Enter a number");
         const wireValue =
-          isTemperature(selection.setting.unit) && temperatureUnit === "F" ? convertFtoC(Number(value)) : Number(value);
+          isCelsiusUnit(selection.setting.unit) && temperatureUnit === "F" ? convertFtoC(Number(value)) : Number(value);
         await adapter.setContainerSetpoint(selection.setting.name, wireValue);
       }
       setSelection(undefined);

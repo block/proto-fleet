@@ -1,4 +1,5 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
+import PlantAlarmSeverity from "./PlantAlarmSeverity";
 import { plantHistoryUnavailable } from "./plantHistoryAvailability";
 import {
   isPlantAlarmEvent,
@@ -15,27 +16,22 @@ import { withAuthRetry } from "@/protoOS/features/controllerLogs/controllerRecor
 import { observationState } from "@/protoOS/features/diagnostic/components/DiagnosticView/controllerObservation";
 import type { PlantAlarm, PlantTelemetry } from "@/protoOS/store/contract";
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
+import { useTemperatureUnit } from "@/protoOS/store/hooks/useUI";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { plantComponentLabel, plantControlState, plantName, plantSettingLabel } from "@/protoOS/utils/plantLabels";
 import Button from "@/shared/components/Button";
 import SegmentedControl from "@/shared/components/SegmentedControl";
 import { formatControllerTime } from "@/shared/features/controllerLogs/coverage";
 import { usePolledRead } from "@/shared/features/controllerLogs/usePolledRead";
+import type { TemperatureUnit } from "@/shared/features/preferences";
 import { formatActivityTimestamp } from "@/shared/utils/formatTimestamp";
+import { convertCtoF, isCelsiusUnit } from "@/shared/utils/telemetryFormat";
 
 const views = [
   { key: "alarms", title: "Alarms" },
   { key: "faults", title: "Faults" },
   { key: "events", title: "Events" },
 ];
-
-const severityLabels: Record<PlantAlarmEpisode["severity"], string> = {
-  info: "Information",
-  warning: "Warning",
-  error: "Error",
-  critical: "Critical",
-  unknown: "Severity unknown",
-};
 
 function alarmStart(episode: PlantAlarmEpisode) {
   const time = formatControllerTime(episode.startedAt);
@@ -51,9 +47,13 @@ function alarmEnd(episode: PlantAlarmEpisode) {
 
 const readingNumber = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 12, useGrouping: false });
 
-function valueLabel(value: PlantTransition["value"], unit?: string) {
+function valueLabel(value: PlantTransition["value"], unit?: string, temperatureUnit?: TemperatureUnit) {
   if (value === undefined || value === "") return "Unknown";
   if (typeof value === "boolean") return value ? "On" : "Off";
+  if (temperatureUnit && typeof value === "number" && isCelsiusUnit(unit)) {
+    const degrees = temperatureUnit === "F" ? convertCtoF(value) : value;
+    return `${readingNumber.format(degrees)} °${temperatureUnit}`;
+  }
   const text = typeof value === "number" ? readingNumber.format(value) : value;
   return unit ? `${text} ${unit}` : text;
 }
@@ -86,9 +86,9 @@ function AlarmRows({ episodes, readAtMs }: { episodes: PlantAlarmEpisode[]; read
         ]).map(({ row: episode, key }) => (
           <li key={key} className="py-3">
             <p className="text-emphasis-300">{plantName(episode.name)}</p>
-            <p>
-              {episode.componentId ? plantComponentLabel(episode.componentId) : "Component unknown"} ·{" "}
-              {severityLabels[episode.severity]}
+            <p className="flex flex-wrap items-center gap-x-3">
+              <span>{episode.componentId ? plantComponentLabel(episode.componentId) : "Component unknown"}</span>
+              <PlantAlarmSeverity severity={episode.severity} />
             </p>
             <p>{alarmStart(episode)}</p>
             <p>{alarmEnd(episode)}</p>
@@ -103,14 +103,14 @@ function flagValue(flags: number) {
   return `0x${flags.toString(16).toUpperCase()}`;
 }
 
-function transitionLabel(event: PlantTransition) {
+function transitionLabel(event: PlantTransition, temperatureUnit: TemperatureUnit) {
   if (isPlantAlarmEvent(event.category) && typeof event.value === "boolean") {
     if (event.previous === false && event.value) return "Alarm started";
     return event.value ? "Alarm active" : "Alarm cleared";
   }
-  const current = valueLabel(event.value, event.unit);
+  const current = valueLabel(event.value, event.unit, temperatureUnit);
   if (event.previous === undefined) return current;
-  return `Changed from ${valueLabel(event.previous, event.unit)} to ${current}`;
+  return `Changed from ${valueLabel(event.previous, event.unit, temperatureUnit)} to ${current}`;
 }
 
 function isFaultReading(event: PlantTransition) {
@@ -160,6 +160,7 @@ function faultDetail(event: PlantTransition) {
 }
 
 function TransitionRows({ events }: { events: PlantTransition[] }) {
+  const temperatureUnit = useTemperatureUnit();
   if (!events.length) return <p>No recorded events.</p>;
   return (
     <ul className="divide-y divide-core-primary-10 [&>li:first-child]:pt-0">
@@ -177,16 +178,18 @@ function TransitionRows({ events }: { events: PlantTransition[] }) {
           const change = faultChange(event);
           const summary = row.every((reading) => faultChange(reading) === change) ? change : "Fault readings changed";
           return (
-            <li key={key} className="py-3">
+            <li key={key} className="group/fault">
               <details>
-                <summary className="cursor-pointer text-emphasis-300">
-                  {component} · {summary}
+                <summary className="min-h-11 cursor-pointer py-2.5 group-first/fault:pt-0">
+                  <span className="text-emphasis-300">
+                    {component} · {summary}
+                  </span>
+                  <span className="block text-200 text-text-primary-70">{time}</span>
                 </summary>
                 {rowsWithKeys(row, (reading) => [reading.id, reading.name]).map(({ row: reading, key: readingKey }) => (
                   <p key={readingKey}>{faultDetail(reading)}</p>
                 ))}
               </details>
-              <p>{time}</p>
             </li>
           );
         }
@@ -201,7 +204,7 @@ function TransitionRows({ events }: { events: PlantTransition[] }) {
                 ? ` · ${plantName(event.category)}`
                 : null}
             </p>
-            <p>{transitionLabel(event)}</p>
+            <p>{transitionLabel(event, temperatureUnit)}</p>
           </li>
         );
       })}
@@ -268,7 +271,7 @@ function LatestFaults() {
             {rowsWithKeys(plant.faults, (fault) => [fault.componentId]).map(({ row: fault, key }) => (
               <li key={key}>
                 <details>
-                  <summary className="cursor-pointer py-1">
+                  <summary className="min-h-11 cursor-pointer py-2.5">
                     {plantComponentLabel(fault.componentId)} · {faultSummary(fault, plant.alarms ?? [])}
                   </summary>
                   <p>Fault code: {fault.code}</p>
@@ -286,6 +289,7 @@ function LatestFaults() {
 }
 
 function PlantOperatingContext() {
+  const temperatureUnit = useTemperatureUnit();
   const plant = usePlant();
   const groups = [
     {
@@ -304,7 +308,7 @@ function PlantOperatingContext() {
       readings: plant?.setpoints?.map((point) => ({
         id: point.name,
         label: point.description || plantSettingLabel(point.name),
-        value: valueLabel(point.value, point.unit),
+        value: valueLabel(point.value, point.unit, temperatureUnit),
       })),
     },
     {
@@ -314,13 +318,13 @@ function PlantOperatingContext() {
         label: [plantSettingLabel(parameter.name), parameter.boundary && plantName(parameter.boundary)]
           .filter(Boolean)
           .join(" · "),
-        value: valueLabel(parameter.value, parameter.unit),
+        value: valueLabel(parameter.value, parameter.unit, temperatureUnit),
       })),
     },
   ];
   return (
     <details>
-      <summary className="cursor-pointer text-emphasis-300">Operating settings</summary>
+      <summary className="min-h-11 cursor-pointer py-2.5 text-emphasis-300">Operating settings</summary>
       {groups.some((group) => group.readings?.length) ? (
         <PlantObservationTime observedAtMs={plant?.observedAtMs} />
       ) : (
@@ -330,13 +334,14 @@ function PlantOperatingContext() {
         readings?.length ? (
           <div key={title} className="mt-3">
             <h4 className="text-emphasis-300">{title}</h4>
-            <ul>
+            <dl className="divide-y divide-border-5">
               {rowsWithKeys(readings, (reading) => [reading.id]).map(({ row, key }) => (
-                <li key={key}>
-                  {row.label} · {row.value}
-                </li>
+                <div key={key} className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
+                  <dt className="min-w-0 text-text-primary-70">{row.label}</dt>
+                  <dd className="max-w-1/2 text-right text-emphasis-300 tabular-nums">{row.value}</dd>
+                </div>
               ))}
-            </ul>
+            </dl>
           </div>
         ) : null,
       )}
@@ -419,7 +424,8 @@ function HistoryRecords({ view, getPlantHistory }: HistoryRecordsProps) {
         ) : null}
         <Button
           text={error ? "Try again" : "Refresh"}
-          disabled={reading || loading}
+          loading={reading}
+          disabled={loading}
           variant="secondary"
           size="compact"
           onClick={() => {
@@ -444,12 +450,12 @@ export default function PlantHistory() {
   if (!getPlantHistory) return null;
   return (
     <details
-      className="mt-5 border-t border-core-primary-10 pt-4"
+      className="mt-5 border-t border-core-primary-10 pt-1.5"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="cursor-pointer text-emphasis-300">Plant history</summary>
+      <summary className="min-h-11 cursor-pointer py-2.5 text-emphasis-300">Plant history</summary>
       {open ? (
-        <div className="@container mt-4 space-y-4">
+        <div className="@container mt-1.5 space-y-4">
           {historyUnavailable ? (
             <div className="space-y-3 text-300 [overflow-wrap:anywhere] text-text-primary">
               <p role="alert">This connection does not provide plant history.</p>
@@ -469,6 +475,7 @@ export default function PlantHistory() {
           ) : (
             <>
               <SegmentedControl
+                ariaLabel="Plant history views"
                 variant="wrapping"
                 className="@max-sm:w-full @max-sm:flex-nowrap @max-sm:gap-0 @max-sm:[&>button]:min-h-11 @max-sm:[&>button]:flex-auto @max-sm:[&>button[aria-pressed=false]]:text-text-primary-70"
                 segmentClassName="@max-sm:whitespace-nowrap @max-sm:px-2"

@@ -18,6 +18,8 @@ export const convertMegahashSecToTerahashSec = (value?: number | null) => (value
 export const convertGigahashSecToTerahashSec = (value?: number | null) => (value ?? 0) / 1_000;
 export const convertWtoKW = (value?: number | null) => (value ?? 0) / 1_000;
 
+export const isCelsiusUnit = (unit?: string) => unit === "C" || unit === "°C";
+
 export const convertCtoF = (value: number = 0) => (value * 9) / 5 + 32;
 export const convertFtoC = (value: number = 0) => ((value - 32) * 5) / 9;
 

@@ -13,7 +13,12 @@ const { adapter, plant } = vi.hoisted(() => ({
     getPlantHistory: vi.fn<NonNullable<MinerAdapter["getPlantHistory"]>>(),
     telemetryNow: vi.fn<() => number>(),
   },
-  plant: { observedAtMs: Date.parse("2026-11-20T12:00:00Z"), faults: [{ componentId: "fan-2", code: 7 }] },
+  plant: {
+    observedAtMs: Date.parse("2026-11-20T12:00:00Z"),
+    faults: [{ componentId: "fan-2", code: 7 }],
+    setpoints: [{ name: "dry_cooler_auto_temp_c", value: 32, unit: "°C" }],
+    operatingParameters: [{ name: "temperature", boundary: "maximum", value: 40, unit: "C" }],
+  },
 }));
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
   useMinerHosting: () => ({ adapter, isFleetHosted: true }),
@@ -100,6 +105,29 @@ test("pages fault events using the boundary returned by the controller", async (
   await advance(0);
   expect(screen.getByText("Newer fault · Component unknown")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Newer faults" })).not.toBeInTheDocument();
+});
+
+test("uses the selected temperature unit for targets, limits, and both values of a change", async () => {
+  adapter.getPlantHistory.mockResolvedValue({ events: [{ name: "Temperature", unit: "°C", previous: 0, value: 32 }] });
+  const ui = useMinerStore.getState().ui;
+  const original = ui.temperatureUnit;
+  try {
+    ui.setTemperatureUnit("F");
+    render(<PlantHistory />);
+    await openHistory();
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Events" }));
+    await advance(0);
+    fireEvent.click(screen.getByText("Operating settings"));
+    expect(screen.getByText("89.6 °F")).toBeVisible();
+    expect(screen.getByText("104 °F")).toBeVisible();
+    expect(screen.getByText("Changed from 32 °F to 89.6 °F")).toBeVisible();
+    act(() => ui.setTemperatureUnit("C"));
+    expect(screen.getByText("32 °C")).toBeVisible();
+    expect(screen.getByText("40 °C")).toBeVisible();
+    expect(screen.getByText("Changed from 0 °C to 32 °C")).toBeVisible();
+  } finally {
+    act(() => ui.setTemperatureUnit(original));
+  }
 });
 
 test("keeps undated events visible when the controller cannot supply the next page", async () => {

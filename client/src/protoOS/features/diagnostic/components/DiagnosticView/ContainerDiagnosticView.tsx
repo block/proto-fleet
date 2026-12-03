@@ -704,6 +704,7 @@ const ContainerDiagnosticView = ({ className }: { className?: string }) => {
         <h1 className="text-heading-300">Systems</h1>
         <div className="max-w-full overflow-x-auto">
           <SegmentedControl
+            ariaLabel="Systems sections"
             segments={controllersSupported ? tabs : tabs.filter((tab) => tab.key !== "controllers")}
             initialSegmentKey="all"
             onSelect={(key) => setSelectedTab(key as DiagnosticTab)}

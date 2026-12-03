@@ -86,12 +86,20 @@ test("inspects CT1 alarm episodes and component transitions", async ({ page }) =
   });
 
   await new ContainerStandalonePage(page).openSystem();
-  await page.getByRole("button", { name: "Alarms", exact: true }).click();
+  await page
+    .getByRole("group", { name: "Systems sections" })
+    .getByRole("button", { name: "Alarms", exact: true })
+    .click();
   const history = page.locator("details").filter({ has: page.getByText("Plant history", { exact: true }) });
   await history.getByText("Plant history", { exact: true }).click();
 
   await test.step("read a truncated start and page to an alarm that already cleared", async () => {
     await expect(history.getByText("Coolant low pressure", { exact: true })).toBeVisible();
+    await expect(
+      history
+        .getByRole("group", { name: "Plant history views" })
+        .getByRole("button", { name: "Alarms", pressed: true }),
+    ).toBeVisible();
     await expect(history.getByText(/Already active by/)).toBeVisible();
     await history.getByRole("button", { name: "Older alarms" }).click();
     await expect(history.getByText("Fan overload")).toBeVisible();
@@ -144,7 +152,9 @@ test("inspects CT1 alarm episodes and component transitions", async ({ page }) =
   await test.step("read the pump setpoint and reported alarm transition", async () => {
     await history.getByRole("button", { name: "Events" }).click();
     await history.getByText("Operating settings", { exact: true }).click();
-    await expect(history.getByText("Coolant pump speed · 49.9 Hz")).toBeVisible();
+    await expect(
+      history.getByRole("term").filter({ hasText: "Coolant pump speed" }).locator("..").getByRole("definition"),
+    ).toHaveText("49.9 Hz");
     await expect(history.getByText("Coolant low pressure · Coolant pump")).toBeVisible();
     await expect(history.getByText("Alarm cleared")).toBeVisible();
     await expect(history.getByText(/Last reading .*out of date/)).toBeVisible();
@@ -200,7 +210,9 @@ test.describe("plant history from the simulator", () => {
     const history = page.locator("details").filter({ has: page.getByText("Plant history", { exact: true }) });
 
     await test.step("show all three history views in one row", async () => {
-      await history.getByText("Plant history", { exact: true }).click();
+      const disclosure = history.getByText("Plant history", { exact: true });
+      expect(await disclosure.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+      await disclosure.click();
       const buttons = history.getByRole("button", { name: /^(Alarms|Faults|Events)$/ });
       await expect(buttons).toHaveCount(3);
       const rows = await buttons.evaluateAll(
@@ -242,7 +254,9 @@ test.describe("plant history from the simulator", () => {
       await expect(detected.getByText("Error flags: 0x0 to 0x8")).toBeVisible();
       await expect(history.getByText("Alarm cleared")).toBeVisible();
       await history.getByText("Operating settings", { exact: true }).click();
-      await expect(history.getByText("Coolant pump speed · 50 Hz")).toBeVisible();
+      await expect(
+        history.getByRole("term").filter({ hasText: "Coolant pump speed" }).locator("..").getByRole("definition"),
+      ).toHaveText("50 Hz");
     });
   });
 });
