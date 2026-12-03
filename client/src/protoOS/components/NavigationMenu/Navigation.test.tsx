@@ -47,6 +47,32 @@ describe("Navigation", () => {
     expect(getByText(macValue)).toBeInTheDocument();
   });
 
+  test("omits the mac row when no address is reported", () => {
+    const { queryByTestId } = render(
+      <Navigation macInfo={{ loading: false, value: undefined }} type={navigationMenuTypes.app} />,
+    );
+
+    expect(queryByTestId("mac-address-info-item")).not.toBeInTheDocument();
+  });
+
+  test("keeps the mac row while the address loads", () => {
+    const { getByTestId } = render(<Navigation macInfo={{ loading: true }} type={navigationMenuTypes.app} />);
+
+    expect(getByTestId("mac-address-info-item")).toBeInTheDocument();
+  });
+
+  test.each([
+    ["rig", "Miner"],
+    ["container", "Container"],
+  ])("labels the device name for a %s", (deviceType, label) => {
+    (useDeviceType as Mock).mockReturnValue(deviceType);
+    const { getByTestId } = render(
+      <Navigation minerNameInfo={{ value: "Device name" }} type={navigationMenuTypes.app} />,
+    );
+
+    expect(within(getByTestId("miner-name-info-item")).getByText(label)).toBeInTheDocument();
+  });
+
   test("renders version info", () => {
     const { getByTestId } = render(
       <Navigation versionInfo={{ loading: false, value: versionValue }} type={navigationMenuTypes.app} />,

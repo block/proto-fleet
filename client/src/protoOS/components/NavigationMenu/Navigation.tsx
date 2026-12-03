@@ -18,6 +18,7 @@ import { AppNavigationItems, OnboardingNavigationItems } from "./NavigationItems
 import { NavigationItemValue, NavigationMenuType } from "./types";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { useDeviceType } from "@/protoOS/store";
+import { deviceLabel } from "@/protoOS/utils/deviceDisplay";
 import { Logo } from "@/shared/assets/icons";
 import { useNavigate } from "@/shared/hooks/useNavigate";
 import { buildVersionInfo } from "@/shared/utils/version";
@@ -97,7 +98,7 @@ const Navigation = ({
       </div>
 
       <div className="px-3 pb-3">
-        <MinerNameInfo loading={minerNameInfo?.loading} value={minerNameInfo?.value} />
+        <MinerNameInfo label={deviceLabel(deviceType)} loading={minerNameInfo?.loading} value={minerNameInfo?.value} />
 
         {locationInfo ? <LocationInfo loading={locationInfo.loading} values={locationInfo.values} /> : null}
 
@@ -113,7 +114,8 @@ const Navigation = ({
           testId="protoos-version-info-item"
         />
 
-        <MacAddressInfo loading={macInfo?.loading} value={macInfo?.value} />
+        {/* Containers report no MAC address, so the row is omitted rather than left empty. */}
+        {macInfo?.loading || macInfo?.value ? <MacAddressInfo loading={macInfo.loading} value={macInfo.value} /> : null}
       </div>
     </div>
   );

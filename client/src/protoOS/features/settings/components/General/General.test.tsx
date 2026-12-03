@@ -94,12 +94,18 @@ describe("General system-tag flow", () => {
     expect(mockCheckAccess).not.toHaveBeenCalled();
   });
 
+  test("miner shows its reported product name as the model", () => {
+    const { getByText } = render(<General />);
+    expect(getByText("Model").parentElement).toHaveTextContent("Rig Alpha");
+    expect(getByText("Miner ID")).toBeInTheDocument();
+  });
+
   test("container reuses preferences and shows its identity and network without rig-only actions", () => {
     vi.mocked(useSystemInfo).mockReturnValue({
       identity: {
         deviceType: "container",
         deviceId: "device:CT1-01",
-        productName: "Proto Container",
+        productName: "CT1",
         serialNumber: "controller-serial",
       },
       operatingSystem: { version: "2.0.0" },
@@ -107,6 +113,7 @@ describe("General system-tag flow", () => {
     const setFlowUnit = vi.fn();
     vi.mocked(useSetFlowUnit).mockReturnValue(setFlowUnit);
     const { getByText, getByTestId, queryByTestId, getByRole, queryByRole } = render(<General />);
+    expect(getByText("Model").parentElement).toHaveTextContent("Proto Container");
     expect(getByText("Container ID")).toBeInTheDocument();
     expect(getByText("CT1-01")).toBeInTheDocument();
     expect(getByText("192.168.1.100")).toBeInTheDocument();

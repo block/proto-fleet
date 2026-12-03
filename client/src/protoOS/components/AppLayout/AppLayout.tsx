@@ -9,6 +9,7 @@ import PageHeader from "@/protoOS/components/PageHeader";
 import ContainerUnlocatedHashboards from "@/protoOS/components/UnlocatedHashboards";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import {
+  useDeviceType,
   useIpAddress,
   useMacAddress,
   useNetworkInfoPending,
@@ -16,6 +17,7 @@ import {
   useProductName,
   useSystemInfoPending,
 } from "@/protoOS/store";
+import { deviceDisplayName } from "@/protoOS/utils/deviceDisplay";
 import ErrorBoundary from "@/shared/components/ErrorBoundary";
 
 interface AppLayoutProps {
@@ -39,6 +41,7 @@ const AppLayout = ({
   // Read system info from store
   const osVersion = useOSVersion();
   const productName = useProductName();
+  const deviceType = useDeviceType();
   const pendingSystemInfo = useSystemInfoPending();
 
   // Read network info from store
@@ -74,7 +77,7 @@ const AppLayout = ({
             loading: isFleetHosted ? !metadata.ipAddress && pendingNetworkInfo : pendingNetworkInfo,
           }}
           minerNameInfo={{
-            value: isFleetHosted ? metadata.minerName : productName,
+            value: isFleetHosted ? metadata.minerName : deviceDisplayName(deviceType, productName),
             loading: isFleetHosted ? false : pendingSystemInfo,
           }}
           type={type}

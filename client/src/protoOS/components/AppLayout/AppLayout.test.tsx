@@ -3,7 +3,11 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import AppLayout from "./AppLayout";
-import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
+import {
+  toCanonicalContainer,
+  toCanonicalNetworkInfo,
+  toCanonicalSystemInfo,
+} from "@/protoOS/api/adapters/mdkV2/normalize";
 import DefaultContentLayout from "@/protoOS/components/ContentLayout/DefaultContentLayout";
 import FullScreenContentLayout from "@/protoOS/components/ContentLayout/FullScreenContentLayout";
 import ListContentLayout from "@/protoOS/components/ContentLayout/ListContentLayout";
@@ -37,6 +41,42 @@ describe("AppLayout", () => {
           ["primary", { id: "primary", ipAddress: "192.168.2.14", macAddress: "02:00:00:07:3A:11", isPrimary: true }],
         ]),
       );
+  });
+
+  const renderDirect = () =>
+    render(
+      <MemoryRouter>
+        <MinerHostingProvider mode="direct">
+          <AppLayout title="Home" type={navigationMenuTypes.app} customHeaderButtons={<div />}>
+            <div>Content</div>
+          </AppLayout>
+        </MinerHostingProvider>
+      </MemoryRouter>,
+    );
+
+  it("shows the miner label, product name, and MAC address for a directly connected miner", () => {
+    renderDirect();
+
+    const nameItem = within(screen.getByTestId("miner-name-info-item"));
+    expect(nameItem.getByText("Miner")).toBeInTheDocument();
+    expect(nameItem.getByText("Proto Rig")).toBeInTheDocument();
+    expect(within(screen.getByTestId("mac-address-info-item")).getByText("02:00:00:07:3A:11")).toBeInTheDocument();
+  });
+
+  it("names a directly connected container and omits its MAC address row", () => {
+    const wire = { info: { id: "ct1", product: "CT1", ipAddresses: ["10.0.0.5"] } };
+    useMinerStore.getState().systemInfo.setSystemInfo(toCanonicalSystemInfo(wire));
+    useMinerStore.getState().networkInfo.setNetworkInfo(toCanonicalNetworkInfo(wire).interfaces);
+
+    renderDirect();
+
+    const nameItem = within(screen.getByTestId("miner-name-info-item"));
+    expect(nameItem.getByText("Container")).toBeInTheDocument();
+    expect(nameItem.getByText("Proto Container")).toBeInTheDocument();
+    expect(nameItem.queryByText("CT1")).not.toBeInTheDocument();
+    expect(nameItem.queryByText("Miner")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("ip-address-info-item")).getByText("10.0.0.5")).toBeInTheDocument();
+    expect(screen.queryByTestId("mac-address-info-item")).not.toBeInTheDocument();
   });
 
   it("uses host metadata for the navigation info panel in fleet-hosted mode", () => {
