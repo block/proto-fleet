@@ -549,12 +549,23 @@ message AssignAccountAssetsRequest {
 }
 message AssignAccountAssetsResponse {}
 
+// One confirmed replacement: an allocated board and the board that takes over its
+// client/subclient allocation. Both carry their expected revision as a precondition.
+message HashboardReplacementPair {
+  HashboardAllocationSelection old_board = 1 [(buf.validate.field).required = true];
+  HashboardAllocationSelection replacement_board = 2 [(buf.validate.field).required = true];
+}
+
 // Host-only manual replacement; transfers the full client/subclient allocation.
 // The old board keeps its past history. The new board is authorized from transfer.
+// A single pair and a batch share one atomic transfer: either set old_board and
+// replacement_board, or supply pairs, but not both. Source and destination boards
+// must be unique across a batch.
 message ReplaceAccountHashboardRequest {
   string account_id = 1 [(buf.validate.field).string.uuid = true];
-  HashboardAllocationSelection old_board = 2 [(buf.validate.field).required = true];
-  HashboardAllocationSelection replacement_board = 3 [(buf.validate.field).required = true];
+  HashboardAllocationSelection old_board = 2;
+  HashboardAllocationSelection replacement_board = 3;
+  repeated HashboardReplacementPair pairs = 4 [(buf.validate.field).repeated.max_items = 500];
 }
 message ReplaceAccountHashboardResponse {}
 
