@@ -8,6 +8,7 @@ import {
   FAN_REVERSAL_MIN_MINUTES,
   FAN_REVERSAL_OUTCOME_UNKNOWN,
 } from "../fanReversalMessages";
+import type { PlantHistoryPage, PlantHistoryRequest } from "../plantHistory";
 import type { PoolAssignmentService } from "../poolAssignment";
 import type { PoolHistoryRequest } from "../poolHistory";
 import type { PoolConfigurationStatisticsService } from "../poolStatistics";
@@ -70,6 +71,8 @@ import {
   toCanonicalSystemInfo,
   toErrorObservations,
 } from "./normalize";
+import { readPlantHistory } from "./plantHistory";
+import { plantHistoryFetch } from "./plantHistoryErrors";
 import { createPoolAssignment } from "./poolAssignment";
 import {
   POOL_READ_TIMEOUT_MS,
@@ -108,6 +111,7 @@ export const CONTROLLER_DIAGNOSTICS_TIMEOUT_MS = 8_000;
 // Fleet's plugin gives the same reads ten seconds in all.
 export const POWER_FEED_READ_TIMEOUT_MS = 10_000;
 const BOARD_LAST_ONLINE_TIMEOUT_MS = 10_000;
+const PLANT_HISTORY_READ_TIMEOUT_MS = 10_000;
 const SERIES_METRICS: Record<ContainerSeriesField, TelemetryServiceQueryTimeSeriesParams["metric"]> = {
   hashrate: "TIME_SERIES_METRIC_HASHRATE",
   temperature: "TIME_SERIES_METRIC_TEMPERATURE",
@@ -301,9 +305,28 @@ export class MdkV2Adapter implements MinerAdapter {
    * class directly with a mock client.
    */
   static fromConfig(config: { baseUrl: string; protocol: MdkV2Protocol }, match: AdapterProbeMatch = {}): MdkV2Adapter {
-    if (config.protocol === "rest") return new MdkV2Adapter(new Api({ baseUrl: config.baseUrl }).api, match);
-    const transport = createConnectTransport({ baseUrl: config.baseUrl, useBinaryFormat: true });
-    return new MdkV2Adapter(createMdkV2Client(transport), match, createClient(ServerUpdateService, transport), true);
+    const { baseUrl } = config;
+    // Only history reads need to distinguish a missing HTTP route from an RPC error.
+    if (config.protocol === "rest") {
+      const { api } = new Api({ baseUrl });
+      const { telemetryServiceListContainerPlantAlarmEpisodes, telemetryServiceListContainerPlantEvents } = new Api({
+        baseUrl,
+        customFetch: plantHistoryFetch("rest"),
+      }).api;
+      return new MdkV2Adapter(
+        { ...api, telemetryServiceListContainerPlantAlarmEpisodes, telemetryServiceListContainerPlantEvents },
+        match,
+      );
+    }
+    const options = { baseUrl, useBinaryFormat: true };
+    const transport = createConnectTransport(options);
+    const history = createConnectTransport({ ...options, fetch: plantHistoryFetch("connect") });
+    return new MdkV2Adapter(
+      createMdkV2Client(transport, history),
+      match,
+      createClient(ServerUpdateService, transport),
+      true,
+    );
   }
 
   private containerDeviceId(context?: { deviceId: string }) {
@@ -466,6 +489,12 @@ export class MdkV2Adapter implements MinerAdapter {
       if (status === 400 || status === 404 || status === 405 || status === 501) return {};
       throw error;
     }
+  }
+
+  getPlantHistory(request: PlantHistoryRequest, params: AdapterRequestOptions = {}): Promise<PlantHistoryPage> {
+    return withDeadline(this.decorate(params), PLANT_HISTORY_READ_TIMEOUT_MS, (options) =>
+      readPlantHistory(this.client, request, options),
+    );
   }
 
   getPoolHistory(request: PoolHistoryRequest, params: AdapterRequestOptions = {}) {

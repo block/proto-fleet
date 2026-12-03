@@ -18,6 +18,7 @@ import ContainerSystemControls, {
   type ControlSection,
 } from "@/protoOS/features/diagnostic/components/ContainerSystem/ContainerSystemControls";
 import ContainerSystemSchematic from "@/protoOS/features/diagnostic/components/ContainerSystem/ContainerSystemSchematic";
+import PlantHistory from "@/protoOS/features/diagnostic/components/ContainerSystem/PlantHistory";
 import {
   buildCoolingFlowReadings,
   buildSystemSchematicProps,
@@ -675,6 +676,7 @@ const AlarmsDiagnostics = ({ settings }: { settings: SettingsState }) => {
       </h2>
       <Panel>
         <ContainerPlantAlarms settings={settings.loaded?.settings ?? {}} />
+        <PlantHistory />
       </Panel>
     </section>
   );
@@ -702,6 +704,7 @@ const ContainerDiagnosticView = ({ className }: { className?: string }) => {
         <h1 className="text-heading-300">Systems</h1>
         <div className="max-w-full overflow-x-auto">
           <SegmentedControl
+            ariaLabel="Systems sections"
             segments={controllersSupported ? tabs : tabs.filter((tab) => tab.key !== "controllers")}
             initialSegmentKey="all"
             onSelect={(key) => setSelectedTab(key as DiagnosticTab)}

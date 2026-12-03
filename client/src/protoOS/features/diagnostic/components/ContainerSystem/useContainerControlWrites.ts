@@ -9,14 +9,13 @@ import { useTemperatureUnit } from "@/protoOS/store/hooks/useUI";
 import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { pushToast } from "@/shared/features/toaster";
-import { convertCtoF, convertFtoC } from "@/shared/utils/telemetryFormat";
+import { convertCtoF, convertFtoC, isCelsiusUnit } from "@/shared/utils/telemetryFormat";
 import { withDeadline } from "@/shared/utils/withDeadline";
 
 const message = (error: unknown) =>
   error instanceof Error
     ? error.message
     : ((error as { error?: { message?: string } })?.error?.message ?? "The request did not complete.");
-export const isTemperature = (unit?: string) => unit === "C" || unit === "°C";
 export const MAIN_BREAKER = "main_circuit_breaker";
 // The dedicated breaker is tracked with the boolean controls but never written through them.
 const controlStates = (settings: ContainerSettings) => {
@@ -68,10 +67,10 @@ export function useContainerControlWrites({
     Object.fromEntries([...controlStates(settings), ...settings.setpoints.map((item) => [item.name, item.value])]),
   );
   const display = (value: number, settingUnit?: string) =>
-    isTemperature(settingUnit) && unit === "F" ? convertCtoF(value) : value;
+    isCelsiusUnit(settingUnit) && unit === "F" ? convertCtoF(value) : value;
   /** The documented range is validation only; it is spelled out when a value falls outside it. */
   const rangeMessage = (item: ContainerSettings["setpoints"][number]) => {
-    const suffix = isTemperature(item.unit) ? ` °${unit}` : item.unit ? ` ${item.unit}` : "";
+    const suffix = isCelsiusUnit(item.unit) ? ` °${unit}` : item.unit ? ` ${item.unit}` : "";
     const min = item.min === undefined ? undefined : display(item.min, item.unit);
     const max = item.max === undefined ? undefined : display(item.max, item.unit);
     if (min !== undefined && max !== undefined) return `Enter a value from ${min}–${max}${suffix}.`;
@@ -378,7 +377,7 @@ export function useContainerControlWrites({
     text: string,
     label = setpointLabel(item.name),
   ) => {
-    const value = isTemperature(item.unit) && unit === "F" ? convertFtoC(Number(text)) : Number(text);
+    const value = isCelsiusUnit(item.unit) && unit === "F" ? convertFtoC(Number(text)) : Number(text);
     const invalid = !text.trim() || !Number.isFinite(Math.fround(value));
     const outOfRange = (item.min !== undefined && value < item.min) || (item.max !== undefined && value > item.max);
     if (invalid || outOfRange) {

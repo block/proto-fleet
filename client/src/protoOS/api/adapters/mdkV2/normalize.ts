@@ -1,6 +1,9 @@
+import { isPlantAlarmEvent, type PlantAlarmEpisode, type PlantTransition } from "../plantHistory";
 import type { PoolRecordedShares } from "../poolHistory";
 import type { AsicTelemetrySample, HashboardStatus } from "../types";
 import type {
+  V2ContainerPlantAlarmEpisode,
+  V2ContainerPlantEvent,
   V2GetContainerHealthResponse,
   V2GetContainerMapResponse,
   V2GetHashboardASICsResponse,
@@ -487,6 +490,27 @@ const toPlantAlarm = (alarm: V2PlantAlarm): PlantAlarm => ({
   componentId: alarm.componentId || undefined,
 });
 
+export const toPlantAlarmEpisode = (episode: V2ContainerPlantAlarmEpisode): PlantAlarmEpisode => ({
+  ...toPlantAlarm({ ...episode, id: episode.alarmId }),
+  openingEventId: episode.openingEventId,
+  startedAt: episode.startedAt,
+  clearedAt: episode.clearedAt,
+  active: episode.active === true,
+  firstSeenTruncated: episode.firstSeenTruncated === true,
+});
+
+export const toPlantTransition = (event: V2ContainerPlantEvent): PlantTransition => ({
+  id: event.id,
+  // For alarms the source ID identifies the alarm register, not the affected equipment.
+  component: event.affectedComponentId || (isPlantAlarmEvent(event.category) ? undefined : event.componentId),
+  name: event.name || (isPlantAlarmEvent(event.category) && event.componentId) || "Unnamed event",
+  category: event.category,
+  observedAt: event.observedAt,
+  previous: event.previousBoolValue ?? event.previousNumberValue ?? event.previousTextValue,
+  value: event.boolValue ?? event.numberValue ?? event.textValue,
+  unit: event.unit,
+});
+
 // The envelope time is the oldest contributing source observation. A missing or
 // unparseable time stays unknown: receipt time must not stand in for it.
 const observationMs = (timestamp: string | undefined) => {
@@ -500,14 +524,17 @@ const plantComponents = (containerId: string, wire: V2GetContainerHealthResponse
   const telemetry = new Map<ComponentId, PlantTelemetry>();
   const fanHardware = new Map<ComponentId, FanHardware>();
   const fanTelemetry = new Map<ComponentId, FanTelemetry>();
-  // The controller sends a record for each component in every snapshot. A zero
-  // code and a zero error bitmap mean that the component has no fault.
+  // PlantFault.code has an implicit protobuf default of zero. The bitmap has explicit presence.
+  const faults = (wire.faults ?? []).flatMap((fault) => {
+    if (!fault.componentId) return [];
+    const code = numeric(fault.code) ?? 0;
+    const errorBitmap = numeric(fault.errorBitmap ?? fault.errorCode);
+    return [{ componentId: fault.componentId, code, errorBitmap }];
+  });
   const faultedComponents = new Set(
-    (wire.faults ?? [])
-      .filter((fault) => Number(fault.code ?? 0) !== 0 || Number(fault.errorBitmap ?? fault.errorCode ?? 0) !== 0)
-      .map((fault) => fault.componentId)
-      .filter(Boolean),
+    faults.filter((fault) => fault.code || fault.errorBitmap).map((fault) => fault.componentId),
   );
+  const hasComponentFault = (id?: string) => id !== undefined && faultedComponents.has(id);
   const addPlantComponent = (id: ComponentId, kind: PlantHardware["kind"], name: string, value: PlantTelemetry) => {
     hardware.set(id, { ref: { id, kind: "plant", owner }, kind, name });
     telemetry.set(id, value);
@@ -547,6 +574,12 @@ const plantComponents = (containerId: string, wire: V2GetContainerHealthResponse
     criticalAlarmActive: plant?.criticalAlarmActive,
     buzzerActive: plant?.buzzerActive,
     alarms: (wire.alarms ?? []).map(toPlantAlarm),
+    faults,
+    operatingParameters: (wire.operatingParameters ?? []).flatMap((parameter) =>
+      parameter.code
+        ? [{ name: parameter.code, boundary: parameter.boundary, value: parameter.value, unit: parameter.unit }]
+        : [],
+    ),
     alarmMuteSupported: wire.alarmMuteSupported,
     observedAtMs: observationMs(wire.timestamp),
     controls: (wire.controls ?? []).flatMap((control) =>
@@ -592,7 +625,7 @@ const plantComponents = (containerId: string, wire: V2GetContainerHealthResponse
     const id = asComponentId(`${containerId}:distribution:${reportedId}`);
     addPlantComponent(id, "distribution", reportedId, {
       componentId: id,
-      health: faultedComponents.has(distribution.componentId) ? "fault" : "ok",
+      health: hasComponentFault(distribution.componentId) ? "fault" : "ok",
       activeFeedCount: distribution.activeFeedCount,
       totalPower: sensorReading(distribution.activePowerW, "W"),
       voltageAb: latest(distribution.voltageAbV, "V"),
@@ -611,7 +644,7 @@ const plantComponents = (containerId: string, wire: V2GetContainerHealthResponse
       componentId: id,
       operatingState: feed.state,
       powered: feed.active,
-      health: feed.faulted || faultedComponents.has(feed.powerFeedId) ? "fault" : feed.active ? "ok" : "offline",
+      health: feed.faulted || hasComponentFault(feed.powerFeedId) ? "fault" : feed.active ? "ok" : "offline",
       phase: feed.phase,
       totalPower: latest(feed.powerW, "W"),
       voltage: latest(feed.voltageV, "V"),
@@ -633,7 +666,7 @@ const plantComponents = (containerId: string, wire: V2GetContainerHealthResponse
       observedAtMs: observationMs(wire.timestamp),
       power: sensorReading(fan.powerW, "W"),
       speedPercent: sensorReading(fan.speedPercent, "%"),
-      health: fan.alarmActive || faultedComponents.has(fan.componentId) ? "fault" : "ok",
+      health: fan.alarmActive || hasComponentFault(fan.componentId) ? "fault" : "ok",
     });
   }
   return { hardware, telemetry, fanHardware, fanTelemetry };

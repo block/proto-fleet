@@ -45,3 +45,52 @@ func TestDirectContainerProxyPreservesViewsAndMenuActions(t *testing.T) {
 		})
 	}
 }
+
+func TestDirectContainerProxyForwardsPlantHistory(t *testing.T) {
+	database, _, deviceID, h, target := proxyFenceFixture(t)
+	for _, endpoint := range []struct {
+		name, path, query, body, contentType string
+		status                               int
+	}{
+		{
+			name: "alarms", path: "alarms", status: http.StatusOK, contentType: "application/json",
+			query: "limit=50&pageToken=eyJzdGFydGVkX2F0IjoiMjAyNi0xMS0yNVQxODowMDowMFoiLCJldmVudF9pZCI6MTF9",
+			body:  `{"episodes":[{"openingEventId":"10","alarmId":"pump_overload","active":true}],"nextPageToken":"older"}`,
+		},
+		{
+			name: "events", path: "events", status: http.StatusOK, contentType: "application/json",
+			query: "limit=51&category=fault&range.start=0001-01-01T00%3A00%3A00Z&range.end=2026-11-25T18%3A00%3A00.123456789Z",
+			body:  `{"events":[{"id":"2","category":"fault","name":"fault_code","numberValue":0}]}`,
+		},
+		{
+			name: "missing history route", path: "alarms", status: http.StatusNotFound,
+			contentType: "text/plain; charset=utf-8", body: "404 page not found\n",
+		},
+	} {
+		t.Run(endpoint.name, func(t *testing.T) {
+			rest := "telemetry/container/" + endpoint.path
+			h.httpClient = &http.Client{Transport: proxyRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				require.Equal(t, http.MethodGet, r.Method)
+				require.Equal(t, "/api/v2/"+rest, r.URL.Path)
+				require.Equal(t, endpoint.query, r.URL.RawQuery)
+				require.Empty(t, r.Header.Get("Cookie"))
+				require.Empty(t, r.Header.Get("Authorization"))
+				return &http.Response{
+					StatusCode: endpoint.status,
+					Header:     http.Header{"Content-Type": {endpoint.contentType}},
+					Body:       io.NopCloser(strings.NewReader(endpoint.body)),
+				}, nil
+			})}
+			source := authenticatedProxyRequest(t, database, h, target)
+			source.SetPathValue("rest", rest)
+			source.URL.RawQuery = endpoint.query
+			source.Header.Set("Authorization", "Bearer fleet-token")
+			response := newDeadlineProxyRecorder()
+			h.ServeHTTP(response, source)
+			require.Equal(t, endpoint.status, response.Code, response.Body.String())
+			require.Equal(t, endpoint.contentType, response.Header().Get("Content-Type"))
+			require.Equal(t, endpoint.body, response.Body.String())
+			assertNoProxyAttempt(t, database, deviceID)
+		})
+	}
+}

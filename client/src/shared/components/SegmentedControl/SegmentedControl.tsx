@@ -4,6 +4,7 @@ import SegmentComponent from "@/shared/components/SegmentedControl/Segment";
 import type { Segment, SegmentedControlVariant } from "@/shared/components/SegmentedControl/types";
 
 interface SegmentedControlProps {
+  ariaLabel?: string;
   variant?: SegmentedControlVariant;
   className?: string;
   segmentClassName?: string;
@@ -13,6 +14,7 @@ interface SegmentedControlProps {
 }
 
 const SegmentedControl = ({
+  ariaLabel,
   variant = "sliding",
   className,
   segmentClassName,
@@ -68,6 +70,8 @@ const SegmentedControl = ({
         variant === "wrapping" && "max-w-full flex-wrap",
         className,
       )}
+      role={ariaLabel ? "group" : undefined}
+      aria-label={ariaLabel}
       data-testid="segmented-control"
     >
       {variant === "sliding" ? (

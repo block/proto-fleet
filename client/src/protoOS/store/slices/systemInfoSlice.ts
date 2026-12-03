@@ -2,7 +2,11 @@ import type { StateCreator } from "zustand";
 import type { ResourceState, SystemInfoData, SystemInfoState } from "../contract";
 import type { MinerStore } from "../useMinerStore";
 
+type PlantHistoryFailures = Partial<Record<"alarms" | "events", string>>;
+
 export interface SystemInfoSlice extends SystemInfoState {
+  plantHistoryFailures: PlantHistoryFailures;
+  setPlantHistoryFailures: (generation: number, failures: PlantHistoryFailures) => void;
   setSystemInfo: (systemInfo: SystemInfoData | undefined) => void;
   setSystemTag: (systemTag: string) => void;
   setError: (error: string | undefined) => void;
@@ -18,6 +22,12 @@ export const createSystemInfoSlice: StateCreator<MinerStore, [["zustand/immer", 
   resource: idleResource(),
   data: undefined,
   systemTag: undefined,
+  plantHistoryFailures: {},
+
+  setPlantHistoryFailures: (generation, failures) =>
+    set((state) => {
+      if (state.connectionGeneration === generation) Object.assign(state.systemInfo.plantHistoryFailures, failures);
+    }),
 
   setSystemInfo: (systemInfo) =>
     set((state) => {
@@ -49,6 +59,7 @@ export const createSystemInfoSlice: StateCreator<MinerStore, [["zustand/immer", 
     set((state) => {
       state.systemInfo.data = undefined;
       state.systemInfo.systemTag = undefined;
+      state.systemInfo.plantHistoryFailures = {};
       state.systemInfo.resource = idleResource();
     }),
 });

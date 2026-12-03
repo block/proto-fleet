@@ -847,9 +847,9 @@ describe("Container diagnostics", () => {
         .map((cell) => cell.textContent),
     );
     expect(cells.map((row) => row.slice(0, 3))).toEqual([
-      ["Error", "air conditioner #1 fault", "air-conditioner-1"],
-      ["Error", "power supply over-limit alarm", "air-conditioner-2"],
-      ["Warning", "PDU 5 outlet 01 circuit breaker open", "—"],
+      ["Error", "Air conditioner #1 fault", "Air conditioner 1"],
+      ["Error", "Power supply over-limit alarm", "Air conditioner 2"],
+      ["Warning", "PDU 5 outlet 01 circuit breaker open", "Component unknown"],
     ]);
     // The controller does not say when an alarm was raised; the column is when this browser first saw it.
     expect(section.getByRole("columnheader", { name: "First seen" })).toBeInTheDocument();

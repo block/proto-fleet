@@ -27,6 +27,7 @@ import type {
   SystemServiceGetLogsParams,
   SystemServiceListAuditEventsParams,
   TelemetryServiceGetContainerHealthParams,
+  TelemetryServiceListContainerPlantEventsParams,
   TelemetryServiceQueryShareQualityHistoryParams,
   TelemetryServiceQueryTimeSeriesParams,
   V2AbortFirmwareArtifactUploadResponse,
@@ -68,6 +69,8 @@ import type {
   V2GetTargetPowerResponse,
   V2HashboardRunInConfig,
   V2ListAuditEventsResponse,
+  V2ListContainerPlantAlarmEpisodesResponse,
+  V2ListContainerPlantEventsResponse,
   V2ListFirmwareUpdatesResponse,
   V2ListMiningGroupMembershipsResponse,
   V2ListMiningGroupPoolsResponse,
@@ -123,6 +126,7 @@ import { PowerService } from "./generated/proto/mdk/v2/power_pb";
 import { RunInService } from "./generated/proto/mdk/v2/runin_pb";
 import { SystemService } from "./generated/proto/mdk/v2/system_pb";
 import { TelemetryService } from "./generated/proto/mdk/v2/telemetry_pb";
+import { PlantHistoryHttpError } from "./plantHistoryErrors";
 
 type HttpResponse<T> = Promise<{ data: T }>;
 
@@ -380,6 +384,14 @@ export interface MdkV2Client {
     query?: TelemetryServiceGetContainerHealthParams,
     params?: AdapterRequestOptions,
   ): HttpResponse<V2GetContainerHealthResponse>;
+  telemetryServiceListContainerPlantAlarmEpisodes(
+    query: { limit: number; pageToken?: string },
+    params?: AdapterRequestOptions,
+  ): HttpResponse<V2ListContainerPlantAlarmEpisodesResponse>;
+  telemetryServiceListContainerPlantEvents(
+    query: TelemetryServiceListContainerPlantEventsParams,
+    params?: AdapterRequestOptions,
+  ): HttpResponse<V2ListContainerPlantEventsResponse>;
   telemetryServiceQueryTimeSeries(
     query: TelemetryServiceQueryTimeSeriesParams,
     params?: AdapterRequestOptions,
@@ -421,6 +433,11 @@ const toGatewayError = (error: unknown) => {
     status: httpStatusByCode[connectError.code],
     error: { code: connectError.code, message: connectError.rawMessage },
   });
+};
+
+const toPlantHistoryError = (error: unknown) => {
+  const source = error instanceof ConnectError ? error.cause : error;
+  return source instanceof PlantHistoryHttpError ? source : toGatewayError(error);
 };
 
 const withoutUndefined = (value: unknown): unknown => {
@@ -469,6 +486,7 @@ const unary = async <I extends DescMessage, O extends DescMessage, T>(
   method: DescMethodUnary<I, O>,
   request: unknown,
   params: AdapterRequestOptions = {},
+  mapError: (error: unknown) => unknown = toGatewayError,
 ): HttpResponse<T> => {
   // Unknown fields throw so a request shaped for the REST path cannot silently lose data.
   const input = fromJson(method.input, withoutUndefined(request) as JsonValue);
@@ -481,7 +499,7 @@ const unary = async <I extends DescMessage, O extends DescMessage, T>(
   } catch (error) {
     // fetch rejects with the abort reason; callers use that to ignore cancellations.
     if (signal?.aborted) throw signal.reason;
-    throw toGatewayError(error);
+    throw mapError(error);
   }
 };
 
@@ -661,7 +679,7 @@ const eventWindow = <Q extends { "window.start"?: string; "window.end"?: string 
   ...query
 }: Q) => ({ ...query, window: { start, end } });
 
-export const createMdkV2Client = (transport: Transport): MdkV2Client => {
+export const createMdkV2Client = (transport: Transport, plantHistoryTransport = transport): MdkV2Client => {
   const system = SystemService.method;
   const mining = MiningService.method;
   const miningGroup = MiningGroupService.method;
@@ -788,6 +806,16 @@ export const createMdkV2Client = (transport: Transport): MdkV2Client => {
       serverStream(transport, telemetry.streamASICHealth, { identifier }, params),
     telemetryServiceGetContainerHealth: (query = {}, params) =>
       unary(transport, telemetry.getContainerHealth, query, params),
+    telemetryServiceListContainerPlantAlarmEpisodes: (query, params) =>
+      unary(plantHistoryTransport, telemetry.listContainerPlantAlarmEpisodes, query, params, toPlantHistoryError),
+    telemetryServiceListContainerPlantEvents: (query, params) =>
+      unary(
+        plantHistoryTransport,
+        telemetry.listContainerPlantEvents,
+        query["range.start"] === undefined && query["range.end"] === undefined ? query : timeRange(query),
+        params,
+        toPlantHistoryError,
+      ),
     telemetryServiceQueryTimeSeries: (query, params) =>
       unary(transport, telemetry.queryTimeSeries, timeRange(query), params),
     telemetryServiceQueryShareQualityHistory: (query, params) =>
