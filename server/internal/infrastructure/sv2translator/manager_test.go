@@ -516,3 +516,36 @@ func TestManagerSuperviseHandlesRestartFailureAndCancelWithoutPanic(t *testing.T
 	// Cancelling while stop is nil after a failed restart must not panic or deadlock.
 	mgr.stopAll()
 }
+
+func TestExecProcessStarterBroadcastsExitToWaitAndStop(t *testing.T) {
+	// Spawn a lightweight shell script that traps SIGTERM and exits immediately.
+	scriptPath := filepath.Join(t.TempDir(), "fake-translator.sh")
+	err := os.WriteFile(scriptPath, []byte("#!/bin/sh\ntrap 'exit 0' TERM\nwhile true; do sleep 1; done\n"), 0o700)
+	require.NoError(t, err)
+
+	wait, stop, err := execProcessStarter(scriptPath, "unused.toml")
+	require.NoError(t, err)
+
+	waitDone := make(chan error, 1)
+	go func() {
+		waitDone <- wait()
+	}()
+
+	// Give the shell a moment to register its SIGTERM trap.
+	time.Sleep(50 * time.Millisecond)
+
+	start := time.Now()
+	stop()
+	elapsed := time.Since(start)
+	assert.Less(t, elapsed, stopGracePeriod/2, "stop() must observe process exit immediately without waiting out the full grace period")
+
+	select {
+	case <-waitDone:
+	case <-time.After(time.Second):
+		t.Fatal("wait() deadlocked after stop() returned")
+	}
+
+	// Subsequent stop() and wait() calls remain safe and non-blocking.
+	stop()
+	_ = wait()
+}

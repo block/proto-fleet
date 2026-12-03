@@ -17,10 +17,10 @@ SELECT COALESCE((
       AND prev.target_kind = 'device'
       AND prev.target_id = sqlc.arg(device_id)
       AND (
-          (prev_op.kind = 'apply' AND prev.state IN ('verified', 'applied_unverified'))
+          (prev_op.kind = 'apply' AND prev.applied_at IS NOT NULL)
           OR (prev_op.kind = 'clear' AND prev.state = 'completed')
       )
-    ORDER BY prev.assignment_version DESC, prev.updated_at DESC
+    ORDER BY prev.assignment_version DESC, COALESCE(prev.applied_at, prev.updated_at) DESC
     LIMIT 1
 ), FALSE)::boolean;
 

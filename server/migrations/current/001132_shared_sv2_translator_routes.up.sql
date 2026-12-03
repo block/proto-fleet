@@ -1,3 +1,29 @@
+-- Preserve immutable evidence of when a pool target successfully wrote to
+-- hardware so later supersession or retry transitions cannot erase prior bridge
+-- state.
+ALTER TABLE pool_configuration_operation_target
+    ADD COLUMN applied_at timestamptz;
+
+UPDATE pool_configuration_operation_target
+SET applied_at = updated_at
+WHERE state IN ('verified', 'applied_unverified')
+  AND applied_at IS NULL;
+
+CREATE FUNCTION preserve_pool_target_applied_at() RETURNS trigger AS $$
+BEGIN
+    IF TG_OP = 'UPDATE' AND OLD.applied_at IS NOT NULL THEN
+        NEW.applied_at := OLD.applied_at;
+    ELSIF NEW.state IN ('verified', 'applied_unverified') AND NEW.applied_at IS NULL THEN
+        NEW.applied_at := clock_timestamp();
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER pool_target_preserve_applied_at
+    BEFORE INSERT OR UPDATE ON pool_configuration_operation_target
+    FOR EACH ROW EXECUTE FUNCTION preserve_pool_target_applied_at();
+
 -- Stable local Stratum V1 listener ports for Stratum V2 translation routes.
 -- Idle routes are tombstoned with released_at and quarantined before their port
 -- can be allocated to another route, preventing stale miners from connecting to
@@ -18,8 +44,10 @@ CREATE TABLE sv2_translator_route (
 -- tombstoned or pruned:
 --   1. Non-retired bridged device assignments on live devices.
 --   2. Pending or applying bridged device operation targets.
---   3. Live devices whose current non-retired assignment ended failed/different
---      and whose most recent applied/cleared hardware state was a bridged apply.
+--   3. Live devices whose current non-retired assignment has not yet replaced
+--      hardware (pending, applying, uncertain, failed, or different) and whose
+--      most recent hardware apply/clear was a bridged apply (including targets
+--      later marked superseded after an applied_unverified write).
 CREATE VIEW sv2_translator_active_route AS
 SELECT r.organization_id, r.upstream_url, r.username, r.listen_port, r.created_at, r.released_at
 FROM sv2_translator_route r
@@ -67,10 +95,10 @@ OR EXISTS (
           AND prev.target_kind = 'device'
           AND prev.target_id = a.target_id
           AND (
-              (prev_op.kind = 'apply' AND prev.state IN ('verified', 'applied_unverified'))
+              (prev_op.kind = 'apply' AND prev.applied_at IS NOT NULL)
               OR (prev_op.kind = 'clear' AND prev.state = 'completed')
           )
-        ORDER BY prev.assignment_version DESC, prev.updated_at DESC
+        ORDER BY prev.assignment_version DESC, COALESCE(prev.applied_at, prev.updated_at) DESC
         LIMIT 1
     ) last_hw ON TRUE
     JOIN pool_configuration_operation prev_op ON prev_op.organization_id = a.organization_id
@@ -81,7 +109,7 @@ OR EXISTS (
     WHERE a.organization_id = r.organization_id
       AND a.target_kind = 'device'
       AND a.retired_at IS NULL
-      AND cur.state IN ('failed', 'different')
+      AND cur.state IN ('pending', 'applying', 'uncertain', 'failed', 'different')
       AND last_hw.op_kind = 'apply'
       AND (last_hw.reviewed_binding::jsonb ->> 'sv2_bridge') = 'true'
       AND prev_rev.slots @> jsonb_build_array(jsonb_build_object('url', r.upstream_url, 'username', r.username))

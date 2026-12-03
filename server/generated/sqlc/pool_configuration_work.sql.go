@@ -15,7 +15,7 @@ import (
 )
 
 const getPoolConfigurationWork = `-- name: GetPoolConfigurationWork :one
-SELECT t.organization_id, t.operation_id, t.target_kind, t.target_id, t.assignment_version, t.state, t.attempts, t.result_code, t.updated_at, t.reviewed_binding, t.physical_attempt_id, t.group_snapshot_id,a.device_id,o.configuration_id,o.revision_id,o.actor_id,o.kind AS operation_kind,o.lifecycle_id,c.account_id,
+SELECT t.organization_id, t.operation_id, t.target_kind, t.target_id, t.assignment_version, t.state, t.attempts, t.result_code, t.updated_at, t.reviewed_binding, t.physical_attempt_id, t.group_snapshot_id, t.applied_at,a.device_id,o.configuration_id,o.revision_id,o.actor_id,o.kind AS operation_kind,o.lifecycle_id,c.account_id,
  COALESCE(account.account_id,'')::text AS external_account_id,COALESCE(u.username,'')::text AS username,COALESCE(u.user_id,'')::text AS user_id,
  r.slots
 FROM pool_configuration_operation_target t
@@ -49,6 +49,7 @@ type GetPoolConfigurationWorkRow struct {
 	ReviewedBinding   string
 	PhysicalAttemptID uuid.NullUUID
 	GroupSnapshotID   sql.NullString
+	AppliedAt         sql.NullTime
 	DeviceID          int64
 	ConfigurationID   string
 	RevisionID        string
@@ -83,6 +84,7 @@ func (q *Queries) GetPoolConfigurationWork(ctx context.Context, arg GetPoolConfi
 		&i.ReviewedBinding,
 		&i.PhysicalAttemptID,
 		&i.GroupSnapshotID,
+		&i.AppliedAt,
 		&i.DeviceID,
 		&i.ConfigurationID,
 		&i.RevisionID,

@@ -254,7 +254,7 @@ func (q stubRemovalQuerier) GetPoolRemoval(context.Context, sqlc.GetPoolRemovalP
 	return q.row, nil
 }
 
-func TestEnqueueRemovalRejectsKeepSettingsForClearableSV2BridgedTarget(t *testing.T) {
+func TestEnqueueRemovalRejectsKeepSettingsForSV2BridgedTarget(t *testing.T) {
 	bindingBytes, err := json.Marshal(Binding{Version: 1, SV2Bridge: true})
 	require.NoError(t, err)
 
@@ -262,20 +262,33 @@ func TestEnqueueRemovalRejectsKeepSettingsForClearableSV2BridgedTarget(t *testin
 	checker := &Checker{}
 	principal := poolconfigurations.Principal{Scope: poolconfigurations.Scope{OrganizationID: 1}, ActorID: 7}
 
-	for _, state := range []string{"verified", "different"} {
-		t.Run("rejects keep_device_settings when clearable and "+state, func(t *testing.T) {
+	cases := []struct {
+		name           string
+		clearSupported bool
+		state          string
+		wantSubstr     string
+	}{
+		{"clearable verified", true, "verified", "clear device pools or assign a different pool configuration first"},
+		{"clearable different", true, "different", "clear device pools or assign a different pool configuration first"},
+		{"non-clearable verified (stock antminer)", false, "verified", "assign a different pool configuration first"},
+		{"non-clearable unavailable (offline antminer)", false, "unavailable", "assign a different pool configuration first"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
 			q := stubRemovalQuerier{
 				row: sqlc.GetPoolRemovalRow{
 					RemovalID:         removalID,
 					State:             "reviewed",
 					ReviewedBinding:   string(bindingBytes),
-					ClearSupported:    true,
-					VerificationState: state,
+					ClearSupported:    tc.clearSupported,
+					VerificationState: tc.state,
 				},
 			}
 			err := checker.EnqueueRemoval(t.Context(), q, principal, removalID.String(), true)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "Stratum V2 bridged assignment")
+			assert.Contains(t, err.Error(), tc.wantSubstr)
 		})
 	}
 }
