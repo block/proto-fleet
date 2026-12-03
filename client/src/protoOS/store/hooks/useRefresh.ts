@@ -1,23 +1,26 @@
 import { useCallback } from "react";
 
-import { RefreshRequest } from "@/protoOS/api/adapters/mdkV1";
-import { ErrorProps } from "@/protoOS/api/apiResponseTypes";
-
+import { authTokensFromSlice } from "../slices/authSlice";
+import useMinerStore from "../useMinerStore";
+import type { ErrorProps } from "@/protoOS/api/apiResponseTypes";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
-import { useMinerStore, useSetAuthTokens } from "@/protoOS/store";
-import { authTokensFromSlice } from "@/protoOS/store/slices/authSlice";
-
 import { accessTokenExpiryTime } from "@/shared/utils/utility";
 
 interface RefreshProps {
   onError?: (err: ErrorProps) => void;
   onSuccess?: (accessToken: string) => void | Promise<void>;
-  refreshToken: RefreshRequest["refresh_token"];
+  refreshToken: string;
 }
 
+/**
+ * Returns the function that gets a new access token with a refresh token and
+ * writes it to the session. The module is in the store, because the
+ * authentication hooks of the store are its only callers. Thus the store does
+ * not import a hook of the `api` layer.
+ */
 const useRefresh = () => {
   const { adapter } = useMinerHosting();
-  const setAuthTokens = useSetAuthTokens();
+  const setAuthTokens = useMinerStore((state) => state.auth.setAuthTokens);
 
   const refresh = useCallback(
     async ({ refreshToken, onSuccess, onError }: RefreshProps) => {

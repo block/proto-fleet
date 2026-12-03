@@ -10,7 +10,7 @@ const mockUseMinerHosting = vi.hoisted(() => vi.fn());
 const mockSetDefaultPasswordActive = vi.fn();
 const mockGetState = vi.fn();
 
-vi.mock("@/protoOS/api/hooks/useRefresh", () => ({
+vi.mock("./useRefresh", () => ({
   useRefresh: () => mockRefresh,
 }));
 

@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { authTokensFromSlice, authTokensView } from "../slices/authSlice";
 import useMinerStore from "../useMinerStore";
+import { useRefresh } from "./useRefresh";
 import { ErrorProps } from "@/protoOS/api/apiResponseTypes";
 import { isDefaultPasswordActiveError } from "@/protoOS/api/defaultPasswordContract";
-import { useRefresh } from "@/protoOS/api/hooks/useRefresh";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { isAuthRequiredPath } from "@/protoOS/routeAuth";
 
