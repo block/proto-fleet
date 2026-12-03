@@ -30,8 +30,7 @@ import (
 
 // Handler handles the Connect-RPC endpoints
 type Handler struct {
-	pairingSvc        *pairing.Service
-	nodeOnlyDiscovery bool
+	pairingSvc *pairing.Service
 	// discovery fans supported requests out to eligible fleet nodes; nil keeps
 	// discovery server-only.
 	discovery fleetNodeDiscoveryRunner
@@ -39,6 +38,8 @@ type Handler struct {
 	// fleet-node-discovered devices through ControlStream while keeping clients
 	// agnostic to the pairing mechanism.
 	fleetNodePairing *fleetnodepairing.Service
+
+	nodeOnlyDiscovery bool
 }
 
 type fleetNodeDiscoveryRunner interface {
@@ -61,12 +62,12 @@ const (
 var pairFleetNodeDeadline = 45 * time.Minute
 
 type fleetNodePairRoute struct {
-	allDevices             bool
-	discoveredAllDeviceIDs []string
-	routedExplicit         map[string]struct{}
-	routedAllDevices       map[string]struct{}
-	remoteSucceeded        bool
-	remoteErr              error
+	allDevices       bool
+	allDiscoveredIDs []string
+	routedExplicit   map[string]struct{}
+	routedAllDevices map[string]struct{}
+	remoteSucceeded  bool
+	remoteErr        error
 }
 
 // NewHandler creates a new instance of Handler
@@ -110,7 +111,6 @@ func (h *Handler) Discover(ctx context.Context, r *connect.Request[pb.DiscoverRe
 		cancel,
 	)
 
-	var resultChan <-chan *pb.DiscoverResponse
 	if h.nodeOnlyDiscovery {
 		nodeReq = withoutPublicDiscoveryIPs(r.Msg)
 		if err := discovery.ValidateRequest(nodeReq); err != nil {
@@ -123,31 +123,36 @@ func (h *Handler) Discover(ctx context.Context, r *connect.Request[pb.DiscoverRe
 				return err
 			}
 		}
-	} else {
-		switch r.Msg.GetMode().(type) {
-		case *pb.DiscoverRequest_IpList:
-			resultChan, err = h.pairingSvc.DiscoverWithIPList(streamCtx, r.Msg.GetIpList())
-		case *pb.DiscoverRequest_IpRange:
-			resultChan, err = h.pairingSvc.DiscoverWithIPRange(streamCtx, r.Msg.GetIpRange())
-		case *pb.DiscoverRequest_NetworkScan:
-			if h.discovery != nil && discovery.ScansLocalSubnet(r.Msg.GetNetworkScan()) {
-				err = discovery.ValidateRequest(r.Msg)
-			} else {
-				resultChan, err = h.pairingSvc.DiscoverWithNetworkScan(streamCtx, r.Msg.GetNetworkScan())
-			}
-		case *pb.DiscoverRequest_Mdns:
-			resultChan, err = h.pairingSvc.DiscoverWithMDNS(streamCtx, r.Msg.GetMdns())
-		default:
-			return fleeterror.NewInternalError("unsupported mode")
-		}
-		if err != nil {
-			if err := reportServerScanError(streamCtx, fwd, err); err != nil {
-				return err
-			}
-		}
+		return h.streamDiscoveryResults(ctx, streamCtx, info.OrganizationID, nil, nodeReq, fwd)
 	}
 
-	sourceErr := h.forwardDiscoverySources(streamCtx, info.OrganizationID, resultChan, nodeReq, fwd)
+	var resultChan <-chan *pb.DiscoverResponse
+	switch r.Msg.GetMode().(type) {
+	case *pb.DiscoverRequest_IpList:
+		resultChan, err = h.pairingSvc.DiscoverWithIPList(streamCtx, r.Msg.GetIpList())
+	case *pb.DiscoverRequest_IpRange:
+		resultChan, err = h.pairingSvc.DiscoverWithIPRange(streamCtx, r.Msg.GetIpRange())
+	case *pb.DiscoverRequest_NetworkScan:
+		if h.discovery != nil && discovery.ScansLocalSubnet(r.Msg.GetNetworkScan()) {
+			err = discovery.ValidateRequest(r.Msg)
+		} else {
+			resultChan, err = h.pairingSvc.DiscoverWithNetworkScan(streamCtx, r.Msg.GetNetworkScan())
+		}
+	case *pb.DiscoverRequest_Mdns:
+		resultChan, err = h.pairingSvc.DiscoverWithMDNS(streamCtx, r.Msg.GetMdns())
+	default:
+		return fleeterror.NewInternalError("unsupported mode")
+	}
+	if err != nil {
+		if err := reportServerScanError(streamCtx, fwd, err); err != nil {
+			return err
+		}
+	}
+	return h.streamDiscoveryResults(ctx, streamCtx, info.OrganizationID, resultChan, nodeReq, fwd)
+}
+
+func (h *Handler) streamDiscoveryResults(ctx, streamCtx context.Context, organizationID int64, serverResults <-chan *pb.DiscoverResponse, nodeReq *pb.DiscoverRequest, fwd *dedupForwarder) error {
+	sourceErr := h.forwardDiscoverySources(streamCtx, organizationID, serverResults, nodeReq, fwd)
 	if err := fwd.failure(); err != nil {
 		return err
 	}
@@ -215,7 +220,7 @@ func (h *Handler) forwardDiscoverySources(
 			if len(nodeIDs) == 0 && h.nodeOnlyDiscovery {
 				return fleeterror.NewFailedPreconditionError("connect a Fleet Node to discover miners")
 			}
-			if len(nodeIDs) == 0 && serverResults == nil && nodeReq.GetNetworkScan() != nil &&
+			if serverResults == nil && len(nodeIDs) == 0 && nodeReq.GetNetworkScan() != nil &&
 				discovery.ScansLocalSubnet(nodeReq.GetNetworkScan()) {
 				results, scanErr := h.pairingSvc.DiscoverWithNetworkScan(ctx, nodeReq.GetNetworkScan())
 				if scanErr == nil {
@@ -414,7 +419,7 @@ func (h *Handler) Pair(ctx context.Context, r *connect.Request[pb.PairRequest]) 
 			if err != nil {
 				return nil, err
 			}
-			matchingIDs = append(matchingIDs, route.discoveredAllDeviceIDs...)
+			matchingIDs = append(matchingIDs, route.allDiscoveredIDs...)
 			routedIDs = route.routedAllDevices
 		}
 		resp.FailedDeviceIds = mergePairFailures(resp.GetFailedDeviceIds(), matchingIDs, routedIDs)
@@ -515,7 +520,7 @@ func (h *Handler) pairFleetNodeDevices(ctx context.Context, orgID, userID int64,
 
 	if h.nodeOnlyDiscovery && allDevicesFilter != nil {
 		// Capture discovery matches before pairing can change their status.
-		route.discoveredAllDeviceIDs, err = h.fleetNodePairing.ListDiscoveredPairCandidateIDs(ctx, orgID, allDevicesFilter, req.GetCredentials())
+		route.allDiscoveredIDs, err = h.fleetNodePairing.ListDiscoveredPairCandidateIDs(ctx, orgID, allDevicesFilter, req.GetCredentials())
 		if err != nil {
 			return nil, route, err
 		}
