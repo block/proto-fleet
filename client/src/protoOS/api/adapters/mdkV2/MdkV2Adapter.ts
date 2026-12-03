@@ -891,11 +891,6 @@ export class MdkV2Adapter implements MinerAdapter {
     return this.containerState(this.containerDeviceId(context), params);
   }
 
-  async getHashboards(params: AdapterRequestOptions = {}) {
-    const response = await this.client.hashboardServiceGetContainerMap(this.decorate(params));
-    return toCanonicalHashboards(response.data);
-  }
-
   async getHashboardStatus(identifiers: string[], params: AdapterRequestOptions = {}): Promise<HashboardStatus[]> {
     const decorated = this.decorate(params);
     return mapWithConcurrency(
