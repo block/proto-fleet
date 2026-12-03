@@ -15,13 +15,13 @@ var _ interfaces.ApiKeyStore = &SQLApiKeyStore{}
 
 // SQLApiKeyStore implements interfaces.ApiKeyStore using SQL database.
 type SQLApiKeyStore struct {
-	*SQLTransactor
+	SQLTransactor
 }
 
 // NewSQLApiKeyStore creates a new SQL-backed API key store.
 func NewSQLApiKeyStore(conn *sql.DB) *SQLApiKeyStore {
 	return &SQLApiKeyStore{
-		SQLTransactor: NewSQLTransactor(conn),
+		SQLTransactor: *NewSQLTransactor(conn),
 	}
 }
 
@@ -128,7 +128,7 @@ func (s *SQLApiKeyStore) RevokeApiKey(ctx context.Context, keyID string, orgID i
 			OrganizationID: orgID,
 		})
 		if errors.Is(err, sql.ErrNoRows) {
-			return fleeterror.NewNotFoundError("api key not found or already revoked")
+			return nil
 		}
 		if err != nil {
 			return err
@@ -141,8 +141,8 @@ func (s *SQLApiKeyStore) RevokeApiKey(ctx context.Context, keyID string, orgID i
 			}
 		}
 		key = interfaces.RevokedAPIKey{
-			FleetNodeID:    nullInt64ToPtr(row.FleetNodeID),
-			AlreadyRevoked: row.AlreadyRevoked,
+			FleetNodeID: nullInt64ToPtr(row.FleetNodeID),
+			RevokedNow:  row.RevokedNow,
 		}
 		return nil
 	})

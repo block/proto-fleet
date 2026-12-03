@@ -57,10 +57,11 @@ func (k *ApiKey) AsFleetNode() (int64, bool) {
 	return 0, false
 }
 
-// RevokedAPIKey identifies the affected Node and whether the key was already revoked.
+// RevokedAPIKey identifies the affected Node. RevokedNow is false when no
+// active key matched.
 type RevokedAPIKey struct {
-	FleetNodeID    *int64
-	AlreadyRevoked bool
+	FleetNodeID *int64
+	RevokedNow  bool
 }
 
 // ApiKeyStore handles API key persistence operations.

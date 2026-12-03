@@ -34,9 +34,9 @@ WITH revoked AS (
       AND k.revoked_at IS NULL AND k.subject_kind <> 'account'
     RETURNING k.fleet_node_id
 )
-SELECT fleet_node_id, false AS already_revoked FROM revoked
+SELECT fleet_node_id, true AS revoked_now FROM revoked
 UNION ALL
-SELECT k.fleet_node_id, true AS already_revoked
+SELECT k.fleet_node_id, false AS revoked_now
 FROM api_key k
 WHERE k.key_id = sqlc.arg(key_id) AND k.organization_id = sqlc.arg(organization_id)
   AND k.revoked_at IS NOT NULL AND k.subject_kind <> 'account';

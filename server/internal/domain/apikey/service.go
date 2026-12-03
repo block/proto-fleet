@@ -227,19 +227,11 @@ func (s *Service) RevokeForFleetNode(ctx context.Context, fleetNodeID, orgID int
 // exist, is already revoked, or belongs to a different organization.
 func (s *Service) Revoke(ctx context.Context, keyID string, orgID int64, externalUserID, username string) error {
 	key, err := s.store.RevokeApiKey(ctx, keyID, orgID, time.Now().UTC())
-	if fleeterror.IsNotFoundError(err) {
-		return fleeterror.NewNotFoundErrorf("api key '%s' not found or already revoked", keyID)
-	}
 	if err != nil {
 		return logInternalError("failed to revoke api key", revokeAPIKeyClientError, err, "key_id", keyID, "org_id", orgID)
 	}
-	if key.FleetNodeID != nil && s.invalidateControlStream != nil {
-		evictStream := func() { s.invalidateControlStream(*key.FleetNodeID) }
-		if !db.AfterCommit(ctx, evictStream) {
-			evictStream()
-		}
-	}
-	if key.AlreadyRevoked {
+	s.evictControlStream(ctx, key.FleetNodeID)
+	if !key.RevokedNow {
 		return fleeterror.NewNotFoundErrorf("api key '%s' not found or already revoked", keyID)
 	}
 
@@ -256,6 +248,16 @@ func (s *Service) Revoke(ctx context.Context, keyID string, orgID int64, externa
 	})
 
 	return nil
+}
+
+func (s *Service) evictControlStream(ctx context.Context, fleetNodeID *int64) {
+	if fleetNodeID == nil || s.invalidateControlStream == nil {
+		return
+	}
+	evict := func() { s.invalidateControlStream(*fleetNodeID) }
+	if !db.AfterCommit(ctx, evict) {
+		evict()
+	}
 }
 
 func (s *Service) logActivity(ctx context.Context, event activitymodels.Event) {
