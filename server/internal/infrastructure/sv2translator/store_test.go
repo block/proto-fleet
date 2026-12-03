@@ -453,6 +453,124 @@ func TestSQLRouteStoreActiveRouteRetainsAcrossMiningGroupActivation(t *testing.T
 	assert.Empty(t, active)
 }
 
+func TestSQLRouteStoreBridgedDifferentWriteSurvivesSupersession(t *testing.T) {
+	cfg, err := testutil.GetTestConfig()
+	require.NoError(t, err)
+	database := testutil.NewDatabaseService(t, cfg)
+	ctx := t.Context()
+	conn := database.DB
+	q := sqlc.New(conn)
+
+	user := database.CreateSuperAdminUser()
+	orgID := user.OrganizationID
+	userID := user.DatabaseID
+	device := database.CreateDevice(orgID, "antminer")
+	target := poolconfigurations.AssignmentTarget{
+		Kind:     poolconfigurations.TargetDevice,
+		ID:       device.DatabaseID,
+		DeviceID: device.DatabaseID,
+	}
+
+	cipher, err := encrypt.NewService(&encrypt.Config{
+		ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	})
+	require.NoError(t, err)
+	repo := poolconfigurations.NewRepository(cipher)
+	scope := poolconfigurations.Scope{OrganizationID: orgID}
+
+	const sv2URL = "stratum2+tcp://v2.diff.example.com:3333/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72"
+	const sv2User = "diff-alice"
+	const sv1URL = "stratum+tcp://v1.diff.example.com:3333"
+
+	store := NewSQLRouteStore(conn)
+	sv2Route, err := store.GetOrCreate(ctx, orgID, sv2URL, sv2User)
+	require.NoError(t, err)
+
+	sv2Cfg, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, q, scope, poolconfigurations.RevisionOptions{
+			Name:  "SV2 Diff Pool",
+			Slots: []poolconfigurations.SlotOptions{{URL: sv2URL, Username: sv2User}},
+		})
+	})
+	require.NoError(t, err)
+	sv1Cfg, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, q, scope, poolconfigurations.RevisionOptions{
+			Name:  "SV1 Replacement",
+			Slots: []poolconfigurations.SlotOptions{{URL: sv1URL, Username: "bob"}},
+		})
+	})
+	require.NoError(t, err)
+
+	// 1. First bridged write succeeds on hardware, but backup slot differs -> state = 'different'.
+	op1, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, q, scope, userID, sv2Cfg.ID, sv2Cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ExpectedVersion: 0,
+			ReviewedBinding: `{"sv2_bridge":true}`,
+		}})
+	})
+	require.NoError(t, err)
+	attempt1, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (int32, error) {
+		return repo.ClaimTarget(ctx, q, scope, op1.ID, target)
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+		return repo.FinishTarget(ctx, q, scope, op1.ID, target, attempt1, "different", "settings_differ")
+	}))
+
+	// 2. Non-bridged replacement supersedes op1 (different -> superseded) while pending.
+	_, err = db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, q, scope, userID, sv1Cfg.ID, sv1Cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ExpectedVersion: 1,
+			ReviewedBinding: `{"sv2_bridge":false}`,
+		}})
+	})
+	require.NoError(t, err)
+
+	active, err := store.ListActive(ctx)
+	require.NoError(t, err)
+	require.Len(t, active, 1, "superseded bridged write with readback diff must keep primary bridge active")
+	assert.Equal(t, sv2Route.ListenPort, active[0].ListenPort)
+
+	bridged, err := q.IsDeviceLastAppliedPoolSV2Bridged(ctx, sqlc.IsDeviceLastAppliedPoolSV2BridgedParams{
+		OrganizationID: orgID,
+		DeviceID:       device.DatabaseID,
+	})
+	require.NoError(t, err)
+	assert.True(t, bridged)
+}
+
+func TestSQLRouteStoreRespectsConfiguredPortRange(t *testing.T) {
+	conn := dbtest.GetTestDB(t)
+	ctx := t.Context()
+	q := sqlc.New(conn)
+
+	orgID, err := q.CreateOrganization(ctx, sqlc.CreateOrganizationParams{OrgID: uuid.NewString(), Name: "SV2 Port Range Org"})
+	require.NoError(t, err)
+
+	_, err = NewSQLRouteStoreWithPortRange(conn, 33999, 34049)
+	require.Error(t, err)
+	_, err = NewSQLRouteStoreWithPortRange(conn, 34050, 34049)
+	require.Error(t, err)
+
+	store, err := NewSQLRouteStoreWithPortRange(conn, 34000, 34001)
+	require.NoError(t, err)
+
+	r1, err := store.GetOrCreate(ctx, orgID, "stratum2+tcp://p1.example.com:3333/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72", "u1")
+	require.NoError(t, err)
+	assert.Equal(t, int32(34000), r1.ListenPort)
+
+	r2, err := store.GetOrCreate(ctx, orgID, "stratum2+tcp://p2.example.com:3333/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72", "u2")
+	require.NoError(t, err)
+	assert.Equal(t, int32(34001), r2.ListenPort)
+
+	// 3rd distinct route must fail cleanly instead of allocating unpublished port 34002.
+	_, err = store.GetOrCreate(ctx, orgID, "stratum2+tcp://p3.example.com:3333/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72", "u3")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "34000-34001")
+}
+
 func completeTestClear(
 	t *testing.T,
 	conn *sql.DB,

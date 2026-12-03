@@ -38,6 +38,7 @@ WITH revived AS (
     WHERE r.organization_id = sqlc.arg(organization_id)
       AND r.upstream_url = sqlc.arg(upstream_url)
       AND r.username = sqlc.arg(username)
+      AND r.listen_port BETWEEN sqlc.arg(min_port)::integer AND sqlc.arg(max_port)::integer
     RETURNING r.organization_id, r.upstream_url, r.username, r.listen_port, r.created_at, r.released_at
 ),
 allocated AS (
@@ -47,14 +48,17 @@ allocated AS (
         sqlc.arg(upstream_url),
         sqlc.arg(username),
         candidate.port
-    FROM generate_series(34000, 38999) AS candidate(port)
+    FROM generate_series(sqlc.arg(min_port)::integer, sqlc.arg(max_port)::integer) AS candidate(port)
     WHERE NOT EXISTS (SELECT 1 FROM revived)
       AND NOT EXISTS (
           SELECT 1 FROM sv2_translator_route r
           WHERE r.listen_port = candidate.port
       )
     ORDER BY CASE
-        WHEN candidate.port > COALESCE((SELECT MAX(listen_port) FROM sv2_translator_route), 33999) THEN 0
+        WHEN candidate.port > COALESCE((
+            SELECT MAX(listen_port) FROM sv2_translator_route
+            WHERE listen_port BETWEEN sqlc.arg(min_port)::integer AND sqlc.arg(max_port)::integer
+        ), sqlc.arg(min_port)::integer - 1) THEN 0
         ELSE 1
     END,
     candidate.port

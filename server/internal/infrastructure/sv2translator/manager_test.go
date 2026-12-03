@@ -664,3 +664,17 @@ func TestManagerAutoAdvertiseSubnets(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "192.168.1.66", host)
 }
+
+func TestManagerRejectsInvalidPortRange(t *testing.T) {
+	store := newMemoryRouteStore(reserveFreePort(t))
+
+	_, err := newManager(Config{
+		Enabled:    true,
+		BinaryPath: "translator_sv2",
+		DataDir:    t.TempDir(),
+		PortMin:    34050,
+		PortMax:    34049,
+	}, store, tcpFakeStarter(t, nil))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "port range")
+}
