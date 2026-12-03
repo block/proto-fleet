@@ -115,6 +115,43 @@ it("loads only the selected register and follows the server's byte-shortened cur
   expect(page.mock.calls[1][0]).toMatchObject({ cursor: "short-page" });
 });
 
+it("lists every register with its row count and loads the one chosen", async () => {
+  const user = userEvent.setup();
+  const page = vi.spyOn(hostedAccountsClient, "listHostReportingFacts").mockImplementation(async (request) =>
+    create(ListHostReportingFactsResponseSchema, {
+      revision: 1n,
+      facts: request.kind === ReportingFactKind.FEE ? [{ value: { case: "fee", value: { id: "fee-0" } } }] : [],
+    }),
+  );
+  render(
+    <ReportingSetup
+      setup={create(HostReportingSetupSchema, {
+        accountId: "account",
+        canCreate: true,
+        input: {
+          revision: 1n,
+          configuration: { timezone: "UTC" },
+          registerCounts: [
+            { kind: ReportingFactKind.COVERAGE, count: 340n },
+            { kind: ReportingFactKind.FEE, count: 1n },
+          ],
+        },
+      })}
+      signal={new AbortController().signal}
+      onChanged={vi.fn()}
+    />,
+  );
+  const facts = within(screen.getByRole("region", { name: "Reporting facts" }));
+  expect(facts.getByRole("button", { name: /Coverage\s*340 rows/ })).toBeInTheDocument();
+  expect(facts.getByRole("button", { name: /Fees\s*1 row$/ })).toBeInTheDocument();
+  expect(facts.getByRole("button", { name: /Orders\s*0 rows/ })).toBeInTheDocument();
+  expect(await screen.findByText("No fact rows recorded.")).toBeInTheDocument();
+
+  await user.click(facts.getByRole("button", { name: /Fees/ }));
+  expect(await screen.findByText("fee-0")).toBeInTheDocument();
+  expect(page).toHaveBeenLastCalledWith(expect.objectContaining({ kind: ReportingFactKind.FEE }), expect.anything());
+});
+
 const initialPermissions = useFleetStore.getState().auth.permissions;
 afterEach(() => {
   vi.restoreAllMocks();

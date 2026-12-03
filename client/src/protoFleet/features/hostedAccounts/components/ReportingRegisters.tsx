@@ -36,6 +36,9 @@ import Button, { sizes } from "@/shared/components/Button";
 import Input from "@/shared/components/Input";
 import Modal from "@/shared/components/Modal";
 import Select from "@/shared/components/Select";
+import SelectRowList from "@/shared/components/SelectRowList";
+import { selectTypes } from "@/shared/constants";
+import { countLabel } from "@/shared/utils/countLabel";
 import { downloadBlob } from "@/shared/utils/utility";
 
 type Props = { setup: HostReportingSetup; signal: AbortSignal; onChanged: () => void };
@@ -571,16 +574,27 @@ const RegisterPage = ({ register, setup, signal, onChanged }: { register: Report
 
 export const ReportingRegisters = (props: Props) => {
   const [register, setRegister] = useState<ReportingRegister>("coverage");
+  const counts = props.setup.input?.registerCounts ?? [];
   return (
-    <section aria-label="Reporting facts" className="flex flex-col gap-4">
-      <Select
-        id="fact-register"
-        label="Fact register"
-        value={register}
-        options={reportingRegisters.map((value) => ({ value, label: reportLabel(value) }))}
-        onChange={(value) => setRegister(value as ReportingRegister)}
-      />
-      <RegisterPage key={`${props.setup.accountId}:${register}`} {...props} register={register} />
+    <section aria-labelledby="reporting-facts" className="flex flex-col gap-4">
+      <h3 id="reporting-facts" className="text-heading-100">
+        Reporting facts
+      </h3>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
+        <SelectRowList
+          type={selectTypes.radio}
+          selectRows={reportingRegisters.map((value) => ({
+            id: value,
+            text: reportLabel(value),
+            sideText: countLabel(counts.find((item) => item.kind === reportingKinds[value])?.count ?? 0n, "row"),
+            isSelected: value === register,
+          }))}
+          onChange={(value) => setRegister(value as ReportingRegister)}
+        />
+        <div className="flex min-w-0 flex-col gap-4">
+          <RegisterPage key={`${props.setup.accountId}:${register}`} {...props} register={register} />
+        </div>
+      </div>
     </section>
   );
 };
