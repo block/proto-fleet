@@ -246,6 +246,29 @@ describe("MinerList", () => {
     }));
   });
 
+  it("omits coverage from module rows with partial metrics", () => {
+    const module = create(InventoryItemSchema, {
+      ref: { kind: EntityKind.MODULE, id: 42n },
+      name: "Partial inventory",
+      deviceIdentifier: "42",
+      hashrateThs: 600,
+      powerKw: 18,
+      efficiencyJth: 30,
+      minTemperatureC: 62,
+      maxTemperatureC: 62,
+      coverage: {
+        hashrate: { reporting: 2, expected: 3, topologyComplete: true },
+        power: { reporting: 2, expected: 3, topologyComplete: true },
+        temperature: { reporting: 2, expected: 3, topologyComplete: true },
+      },
+    });
+    renderMinerList({ onAddMiners: vi.fn(), minerIds: [], totalMiners: 1, inventoryItems: [module] });
+    expect(screen.getByTestId("list-body")).toHaveTextContent(/600/);
+    expect(screen.getByTestId("list-body")).toHaveTextContent(/30/);
+    expect(screen.getByTestId("list-body")).not.toHaveTextContent(/reporting|coverage/i);
+    expect(screen.queryByRole("button", { name: /reporting|coverage/i })).not.toBeInTheDocument();
+  });
+
   it("opens the native module route from the Miners list", () => {
     renderMinerList(
       {

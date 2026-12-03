@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 
 import { buildingTabHref } from "../../utils/fleetTabLinks";
 import type { BuildingColumn, BuildingListItem } from "./BuildingList";
-import StatCell from "@/protoFleet/components/DeviceSetList/StatCell";
 import { HealthBar } from "@/protoFleet/components/HealthBar";
 import { InventoryCell } from "@/protoFleet/features/containers/InventoryCell";
 import type { ActiveSite } from "@/protoFleet/store/types/activeSite";
@@ -114,11 +113,7 @@ export const createBuildingColConfig = (
           <span>{INACTIVE_PLACEHOLDER}</span>
         );
       if (!item.stats || item.stats.efficiencyReportingCount === 0) return <span>{INACTIVE_PLACEHOLDER}</span>;
-      return (
-        <StatCell metricReportingCount={item.stats.efficiencyReportingCount} deviceCount={item.stats.deviceCount}>
-          <span>{formatEfficiencyOrDash(item.stats.avgEfficiencyJth)}</span>
-        </StatCell>
-      );
+      return <span>{formatEfficiencyOrDash(item.stats.avgEfficiencyJth)}</span>;
     },
     width: "min-w-28",
   },

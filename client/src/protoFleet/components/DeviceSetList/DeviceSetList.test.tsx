@@ -156,16 +156,14 @@ describe("DeviceSetList", () => {
     expect(onSort).toHaveBeenCalledWith("issues", "desc");
   });
 
-  it("shows the reporting tooltip when the stat cell info button has focus", () => {
+  it("shows partial rack metrics without reporting indicators", () => {
     const deviceSet = createMockDeviceSet(1n, "Group A");
-    const stats = { ...createMockStats(1n), efficiencyReportingCount: 3 };
+    const stats = { ...createMockStats(1n), efficiencyReportingCount: 3, powerReportingCount: 3 };
     render(<DeviceSetList {...defaultProps} deviceSets={[deviceSet]} statsMap={new Map([[1n, stats]])} />);
-
-    const info = screen.getByRole("button", { name: "3 of 5 miners reporting" });
-    fireEvent.focus(info);
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Some devices do not make this data available.");
-    fireEvent.keyDown(info, { key: "Escape" });
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    expect(screen.getByText("25.0 J/TH")).toBeInTheDocument();
+    expect(screen.getByText("10.0 kW")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /reporting/ })).not.toBeInTheDocument();
+    expect(screen.getByTestId("list-body")).not.toHaveTextContent(/reporting/);
   });
 
   it("shows controlled row checkboxes when selection props are supplied", () => {
@@ -285,4 +283,27 @@ describe("DeviceSetList", () => {
       expect(screen.queryByLabelText("Next page")).not.toBeInTheDocument();
     });
   });
+});
+
+it("omits coverage from tank rows with partial metrics", () => {
+  const tank = create(InventoryItemSchema, {
+    ref: { kind: EntityKind.TANK, id: 42n },
+    name: "Partial inventory",
+    deviceIdentifier: "42",
+    hashrateThs: 600,
+    powerKw: 18,
+    efficiencyJth: 30,
+    minTemperatureC: 62,
+    maxTemperatureC: 62,
+    coverage: {
+      hashrate: { reporting: 2, expected: 3, topologyComplete: true },
+      power: { reporting: 2, expected: 3, topologyComplete: true },
+      temperature: { reporting: 2, expected: 3, topologyComplete: true },
+    },
+  });
+  render(<DeviceSetList {...defaultProps} deviceSets={[]} statsMap={new Map()} inventoryItems={[tank]} />);
+  expect(screen.getByTestId("list-body")).toHaveTextContent(/600/);
+  expect(screen.getByTestId("list-body")).toHaveTextContent(/30/);
+  expect(screen.getByTestId("list-body")).not.toHaveTextContent(/reporting|coverage/i);
+  expect(screen.queryByRole("button", { name: /reporting|coverage/i })).not.toBeInTheDocument();
 });
