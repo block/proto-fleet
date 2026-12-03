@@ -20,21 +20,6 @@ the new sequence against it.
 
 ## Existing databases
 
-### Fleet Node key revocation (1121)
-
-Upgrade both Fleet servers before you rely on immediate control stream closure
-across failover. An updated server removes stored sessions and challenges when
-you revoke their issuing key. An earlier active server uses its earlier
-revocation behavior. After migration 1121, start servers with a release that
-supports checkpoint 1121.
-
-Existing sessions can continue if the server can identify one issuing key for
-the Node and that key is still valid. A Node must restart a handshake that
-began before the upgrade. It must also start a new handshake if the server
-cannot identify one issuing key for its session. On rollback, the migration
-clears pending challenges and removes sessions without a verifiable active key
-before it drops the key bindings.
-
 ### Repository consolidation (1115)
 
 Stop application and scheduled database writers. Take a coordinated backup of
