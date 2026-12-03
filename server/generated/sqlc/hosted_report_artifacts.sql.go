@@ -148,7 +148,7 @@ func (q *Queries) GetHostedReportArtifactScope(ctx context.Context, arg GetHoste
 }
 
 const latestIssuedHostedReport = `-- name: LatestIssuedHostedReport :one
-SELECT id, report_id, organization_id, account_id, series_id, number, correction_of, correction_reason, kind, period_start, period_end, as_of, timezone, period, input_revision, result, site_ids, created_by, owner_id, status, revision, issued_at, issued_by, incomplete_exception, created_at, updated_at, evidence_cutoff FROM hosted_report WHERE organization_id=$1 AND account_id=$2 AND series_id=$3 AND status='issued' ORDER BY number DESC LIMIT 1
+SELECT id, report_id, organization_id, account_id, series_id, number, correction_of, correction_reason, kind, period_start, period_end, as_of, timezone, period, input_revision, result, site_ids, created_by, status, revision, issued_at, issued_by, incomplete_exception, created_at, updated_at, evidence_cutoff FROM hosted_report WHERE organization_id=$1 AND account_id=$2 AND series_id=$3 AND status='issued' ORDER BY number DESC LIMIT 1
 `
 
 type LatestIssuedHostedReportParams struct {
@@ -179,7 +179,6 @@ func (q *Queries) LatestIssuedHostedReport(ctx context.Context, arg LatestIssued
 		&i.Result,
 		pq.Array(&i.SiteIds),
 		&i.CreatedBy,
-		&i.OwnerID,
 		&i.Status,
 		&i.Revision,
 		&i.IssuedAt,

@@ -73,7 +73,7 @@ func TestReportingConversionRejectsMalformedNestedTimestamps(t *testing.T) {
 }
 
 func TestClientReportDTOExcludesDraftAndHostMetadata(t *testing.T) {
-	record := domain.ReportRecord{ReportID: "public-report", Status: "draft", CreatedBy: 918273, OwnerID: 817263, InputRevision: 123, Deliveries: []domain.DeliveryEvidence{{Evidence: "private-delivery-evidence"}}}
+	record := domain.ReportRecord{ReportID: "public-report", Status: "draft", CreatedBy: 918273, InputRevision: 123, Deliveries: []domain.DeliveryEvidence{{Evidence: "private-delivery-evidence"}}}
 	if accountReportDTO(record) != nil || accountReportSummaryDTO(record) != nil {
 		t.Fatal("draft entered client projection")
 	}
@@ -83,7 +83,7 @@ func TestClientReportDTOExcludesDraftAndHostMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{"918273", "817263", "private-delivery-evidence", "private-host-ticket", "createdBy", "ownerId", "inputRevision"} {
+	for _, secret := range []string{"918273", "private-delivery-evidence", "private-host-ticket", "createdBy", "inputRevision"} {
 		if strings.Contains(string(payload), secret) {
 			t.Fatalf("host metadata %q leaked in client report", secret)
 		}

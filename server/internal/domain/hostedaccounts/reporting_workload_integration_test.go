@@ -44,7 +44,7 @@ func TestHostedReportingWorkloadLifecycle(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := setup(t)
 			client := f.client(t, "Synthetic workload client", f.user, hostedaccounts.AllCapabilities)
-			owner, _ := reportActors(t, f, client.AccountID)
+			reportActors(t, f, client.AccountID)
 			p := reportPeriod()
 			if annual {
 				p.Kind = "annual"
@@ -76,7 +76,7 @@ func TestHostedReportingWorkloadLifecycle(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT clock_timestamp()`).Scan(&p.AsOf))
 			start = time.Now()
-			draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner})
+			draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision})
 			prepareTime := time.Since(start)
 			t.Logf("prepare=%s (60s transaction budget)", prepareTime)
 			require.NoError(t, err)
@@ -416,7 +416,7 @@ func TestHostedReportingLargeAccountLifecycle(t *testing.T) {
 			name, total = "relevant_fee_stream", 10201
 		}
 		t.Run(name, func(t *testing.T) {
-			f, account, owner, in, p := reportContextFixture(t)
+			f, account, _, in, p := reportContextFixture(t)
 			saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "baseline", in)
 			require.NoError(t, err)
 			baseline, err := reporting.CalculateContext(t.Context(), p, in)
@@ -470,7 +470,7 @@ func TestHostedReportingLargeAccountLifecycle(t *testing.T) {
 			require.Greater(t, canonicalBytes, 8<<20)
 			t.Logf("complete_register_traversal pages=%d canonical_bytes=%d", pages, canonicalBytes)
 			start = time.Now()
-			draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: revision, OwnerUserID: owner})
+			draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: revision})
 			require.NoError(t, err)
 			t.Logf("prepare=%s", time.Since(start))
 			if relevant {

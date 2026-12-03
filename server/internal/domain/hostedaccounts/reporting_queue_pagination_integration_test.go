@@ -14,12 +14,12 @@ func TestHostedReportingQueuePaginationAcrossAccountsIsBoundedAndStable(t *testi
 	second := f.client(t, "Second queue", f.user, hostedaccounts.AllCapabilities)
 	reportActors(t, f, first.AccountID)
 	reportActors(t, f, second.AccountID)
-	_, err := f.db.ExecContext(t.Context(), `INSERT INTO hosted_report_queue(queue_id,organization_id,account_id,work_key,owner_id,site_ids,projection,fingerprint)
- SELECT gen_random_uuid()::text,$1,CASE WHEN n%2=0 THEN $2::bigint ELSE $3::bigint END,'page-'||n,$4,'{}','{"kind":"monthly","reasons":["report_missing"]}',n::text FROM generate_series(1,125) n`, f.org, first.ID, second.ID, f.host)
+	_, err := f.db.ExecContext(t.Context(), `INSERT INTO hosted_report_queue(queue_id,organization_id,account_id,work_key,site_ids,projection,fingerprint)
+ SELECT gen_random_uuid()::text,$1,CASE WHEN n%2=0 THEN $2::bigint ELSE $3::bigint END,'page-'||n,'{}','{"kind":"monthly","reasons":["report_missing"]}',n::text FROM generate_series(1,125) n`, f.org, first.ID, second.ID)
 	require.NoError(t, err)
-	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hosted_report_queue(queue_id,organization_id,account_id,work_key,owner_id,site_ids,projection,fingerprint,notification_status)
- VALUES(gen_random_uuid()::text,$1,$2,'quiet',$3,'{}','{"reasons":[]}','quiet','quiet'),
- (gen_random_uuid()::text,$1,$2,'superseded',$3,'{}','{"reasons":["superseded"]}','superseded','pending')`, f.org, first.ID, f.host)
+	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hosted_report_queue(queue_id,organization_id,account_id,work_key,site_ids,projection,fingerprint,notification_status)
+ VALUES(gen_random_uuid()::text,$1,$2,'quiet','{}','{"reasons":[]}','quiet','quiet'),
+ (gen_random_uuid()::text,$1,$2,'superseded','{}','{"reasons":["superseded"]}','superseded','pending')`, f.org, first.ID)
 	require.NoError(t, err)
 	page, err := f.svc.HostReportQueue(t.Context(), f.host, f.org, 0, "")
 	require.NoError(t, err)
@@ -38,8 +38,8 @@ func TestHostedReportingQueuePaginationAcrossAccountsIsBoundedAndStable(t *testi
 	check(page)
 	// An insertion above the cursor must not shift or repeat older pages.
 	newest := uuid.NewString()
-	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hosted_report_queue(queue_id,organization_id,account_id,work_key,owner_id,site_ids,projection,fingerprint)
- VALUES($1,$2,$3,'later-insert',$4,'{}','{"reasons":["report_missing"]}','new')`, newest, f.org, first.ID, f.host)
+	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hosted_report_queue(queue_id,organization_id,account_id,work_key,site_ids,projection,fingerprint)
+ VALUES($1,$2,$3,'later-insert','{}','{"reasons":["report_missing"]}','new')`, newest, f.org, first.ID)
 	require.NoError(t, err)
 	page, err = f.svc.HostReportQueue(t.Context(), f.host, f.org, 50, page.NextPageToken)
 	require.NoError(t, err)
@@ -69,14 +69,14 @@ func TestHostedReportingQueuePaginationAcrossAccountsIsBoundedAndStable(t *testi
 func TestHostedReportingQueueCursorAdvancesPastFilteredRawPage(t *testing.T) {
 	f := setup(t)
 	account := f.client(t, "Scoped queue", f.user, hostedaccounts.AllCapabilities)
-	owner, _ := reportActors(t, f, account.AccountID)
+	hostUUID, _ := reportActors(t, f, account.AccountID)
 	var site int64
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO site(org_id,name,slug) VALUES($1,'Queue site','queue-site') RETURNING id`, f.org).Scan(&site))
-	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.ReportingAuthority{UserID: owner, CanCreate: true, SiteIDs: []int64{site}}, 1))
+	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.ReportingAuthority{UserID: hostUUID, CanCreate: true, SiteIDs: []int64{site}}, 1))
 	// The newest raw row is outside the actor's current site authority.
-	_, err := f.db.ExecContext(t.Context(), `INSERT INTO hosted_report_queue(queue_id,organization_id,account_id,work_key,owner_id,site_ids,projection,fingerprint)
- VALUES(gen_random_uuid()::text,$1,$2,'visible',$3,'{}','{"reasons":["draft"]}','visible'),
- (gen_random_uuid()::text,$1,$2,'filtered',$3,ARRAY[$4]::bigint[],'{"reasons":["draft"]}','filtered')`, f.org, account.ID, f.host, site+100)
+	_, err := f.db.ExecContext(t.Context(), `INSERT INTO hosted_report_queue(queue_id,organization_id,account_id,work_key,site_ids,projection,fingerprint)
+ VALUES(gen_random_uuid()::text,$1,$2,'visible','{}','{"reasons":["draft"]}','visible'),
+ (gen_random_uuid()::text,$1,$2,'filtered',ARRAY[$3]::bigint[],'{"reasons":["draft"]}','filtered')`, f.org, account.ID, site+100)
 	require.NoError(t, err)
 	page, err := f.svc.HostReportQueue(t.Context(), f.host, f.org, 1, "")
 	require.NoError(t, err)

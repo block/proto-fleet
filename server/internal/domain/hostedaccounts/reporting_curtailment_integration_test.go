@@ -208,7 +208,7 @@ func TestHostedCurtailmentSharedCohortAndFrozenReport(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Client", f.user, hostedaccounts.AllCapabilities)
 	other := f.client(t, "Private other client", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	hostUUID, reviewer := reportActors(t, f, client.AccountID)
 	module, device := f.miningModule(t)
 	site := controlSite(t, f, device)
 	f.observeModuleAtCurrentSite(t, module, device)
@@ -237,10 +237,10 @@ func TestHostedCurtailmentSharedCohortAndFrozenReport(t *testing.T) {
 	require.Len(t, otherRows, 1)
 	require.Equal(t, boards[1], otherRows[0].AssetID)
 	savedReportInputs(t, f, client.AccountID, reviewer, reportingInputs(t, f, client.AccountID, f.host), 0)
-	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: start.Add(-time.Hour), SourceRef: "client receipt", Requester: "Client", Scope: "Control evidence", OwnerUserID: owner})
+	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: start.Add(-time.Hour), SourceRef: "client receipt", Requester: "Client", Scope: "Control evidence"})
 	require.NoError(t, err)
 	periodEnd := time.Now().UTC().Truncate(time.Microsecond)
-	opts := hostedaccounts.DraftReportOptions{Period: reporting.Period{Kind: "ad_hoc", Start: start.Add(-time.Hour), End: periodEnd, AsOf: time.Now().UTC(), Timezone: "UTC", RequestRef: request.RequestID, RequestReceivedAt: request.ReceivedAt}, InputRevision: 1, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: reporting.Period{Kind: "ad_hoc", Start: start.Add(-time.Hour), End: periodEnd, AsOf: time.Now().UTC(), Timezone: "UTC", RequestRef: request.RequestID, RequestReceivedAt: request.ReceivedAt}, InputRevision: 1}
 	report, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, opts)
 	require.NoError(t, err)
 	require.Equal(t, []int64{site}, report.SiteIDs)
@@ -281,7 +281,7 @@ func TestHostedCurtailmentSharedCohortAndFrozenReport(t *testing.T) {
 	require.NotContains(t, string(encoded), "Private host reason")
 	require.NotContains(t, string(encoded), c.identifier)
 	// Frozen source sites participate in normal read authorization.
-	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportingAuthority{UserID: owner, CanCreate: true, SiteIDs: []int64{}}, 1))
+	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportingAuthority{UserID: hostUUID, CanCreate: true, SiteIDs: []int64{}}, 1))
 	_, err = f.svc.HostReport(t.Context(), f.host, f.org, client.AccountID, report.ReportID)
 	require.Error(t, err)
 }
@@ -449,7 +449,7 @@ func TestHostedCurtailmentTopologyRestoreClosesWindowBeforeGlobalRestore(t *test
 func TestHostedCurtailmentPagesTiedObservationsAndIgnoresRetainedInputHistory(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Paged control client", f.user, hostedaccounts.AllCapabilities)
-	owner, _ := reportActors(t, f, client.AccountID)
+	reportActors(t, f, client.AccountID)
 	device := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
 	controlSite(t, f, device)
 	require.NoError(t, f.allocate(t, f.host, f.root, client.AccountID, 1, selected(5, device, 0)))
@@ -465,10 +465,10 @@ func TestHostedCurtailmentPagesTiedObservationsAndIgnoresRetainedInputHistory(t 
 	require.NoError(t, err)
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, client.AccountID, 0, "Control configuration", reportingInputs(t, f, client.AccountID, f.host))
 	require.NoError(t, err)
-	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: start.Add(-time.Hour), SourceRef: "Client receipt", Requester: "Client", Scope: "Paged controls", OwnerUserID: owner})
+	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: start.Add(-time.Hour), SourceRef: "Client receipt", Requester: "Client", Scope: "Paged controls"})
 	require.NoError(t, err)
 	asOf := time.Now().UTC().Truncate(time.Microsecond)
-	opts := hostedaccounts.DraftReportOptions{Period: reporting.Period{Kind: "ad_hoc", Start: start.Add(-time.Hour), End: asOf, AsOf: asOf, Timezone: "UTC", RequestRef: request.RequestID, RequestReceivedAt: request.ReceivedAt}, InputRevision: saved.Revision, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: reporting.Period{Kind: "ad_hoc", Start: start.Add(-time.Hour), End: asOf, AsOf: asOf, Timezone: "UTC", RequestRef: request.RequestID, RequestReceivedAt: request.ReceivedAt}, InputRevision: saved.Revision}
 	baseline, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, opts)
 	require.NoError(t, err)
 	require.Len(t, baseline.Result.Interruptions, 201, "same-start confirmations cross the page cursor without omissions")

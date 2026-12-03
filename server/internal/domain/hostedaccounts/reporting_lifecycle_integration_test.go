@@ -13,9 +13,9 @@ import (
 
 func reportActors(t *testing.T, f fixture, account string) (string, int64) {
 	t.Helper()
-	var owner string
-	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT user_id FROM "user" WHERE id=$1`, f.host).Scan(&owner))
-	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, account, hostedaccounts.ReportingAuthority{UserID: owner, CanCreate: true, AllSites: true}, 0))
+	var hostUUID string
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT user_id FROM "user" WHERE id=$1`, f.host).Scan(&hostUUID))
+	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, account, hostedaccounts.ReportingAuthority{UserID: hostUUID, CanCreate: true, AllSites: true}, 0))
 	reviewer := addUser(t, f.db, f.org)
 	var role int64
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT id FROM role WHERE organization_id=$1 AND builtin_key='SUPER_ADMIN'`, f.org).Scan(&role))
@@ -24,7 +24,7 @@ func reportActors(t *testing.T, f fixture, account string) (string, int64) {
 	var reviewerUUID string
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT user_id FROM "user" WHERE id=$1`, reviewer).Scan(&reviewerUUID))
 	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, account, hostedaccounts.ReportingAuthority{UserID: reviewerUUID, CanCreate: true, AllSites: true}, 0))
-	return owner, reviewer
+	return hostUUID, reviewer
 }
 func reportPeriod() reporting.Period {
 	start := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
@@ -39,9 +39,9 @@ func savedReportInputs(t *testing.T, f fixture, account string, actor int64, inp
 func TestHostedReportDraftUsesLatestSavedInputsAndPublishesWithoutReview(t *testing.T) {
 	f := setup(t)
 	account := f.client(t, "Reports client", f.user, hostedaccounts.AllCapabilities)
-	owner, _ := reportActors(t, f, account.AccountID)
+	reportActors(t, f, account.AccountID)
 	input := reportingInputs(t, f, account.AccountID, f.host)
-	opts := hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1}
 	_, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, opts)
 	require.Error(t, err, "inputs must exist before generation")
 	savedReportInputs(t, f, account.AccountID, f.host, input, 0)
@@ -85,9 +85,9 @@ func issueStoredReport(t *testing.T, f fixture, r hostedaccounts.ReportRecord, r
 func TestHostedReportCorrectionsDeliveryAndIssuedHistory(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Reports client", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	hostUUID, reviewer := reportActors(t, f, client.AccountID)
 	savedReportInputs(t, f, client.AccountID, reviewer, reportingInputs(t, f, client.AccountID, f.host), 0)
-	opts := hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1}
 	r, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, opts)
 	require.NoError(t, err)
 	issueStoredReport(t, f, r, f.host)
@@ -137,7 +137,7 @@ func TestHostedReportCorrectionsDeliveryAndIssuedHistory(t *testing.T) {
 	require.Len(t, r.Deliveries, 2)
 	require.Equal(t, "failed", r.Deliveries[0].Status)
 	require.Equal(t, "confirmed", r.Deliveries[1].Status)
-	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportingAuthority{UserID: owner}, 1))
+	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportingAuthority{UserID: hostUUID}, 1))
 	_, err = f.svc.HostReport(t.Context(), f.host, f.org, client.AccountID, r.ReportID)
 	require.Error(t, err, "revoked authority cannot read stored reports")
 }
@@ -145,11 +145,11 @@ func TestHostedReportCorrectionsDeliveryAndIssuedHistory(t *testing.T) {
 func TestHostedReportLifecycleAuditFailureRollsBack(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Reports client", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	_, reviewer := reportActors(t, f, client.AccountID)
 	savedReportInputs(t, f, client.AccountID, reviewer, reportingInputs(t, f, client.AccountID, f.host), 0)
 	_, err := f.db.ExecContext(t.Context(), `CREATE FUNCTION fail_report_lifecycle_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.event_type IN ('prepare_report','record_report_delivery') THEN RAISE EXCEPTION 'audit rejected'; END IF; RETURN NEW; END $$; CREATE TRIGGER report_lifecycle_audit_failure BEFORE INSERT ON activity_log FOR EACH ROW EXECUTE FUNCTION fail_report_lifecycle_audit()`)
 	require.NoError(t, err)
-	opts := hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1}
 	_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, opts)
 	require.Error(t, err)
 	var n int
@@ -170,9 +170,9 @@ func TestHostedReportLifecycleAuditFailureRollsBack(t *testing.T) {
 func TestHostedReportRejectsFutureEvidenceTimes(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Reports client", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	_, reviewer := reportActors(t, f, client.AccountID)
 	savedReportInputs(t, f, client.AccountID, reviewer, reportingInputs(t, f, client.AccountID, f.host), 0)
-	opts := hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1}
 	opts.Period.AsOf = time.Now().Add(time.Minute)
 	_, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, opts)
 	require.ErrorContains(t, err, "as-of cannot be in the future")
@@ -188,16 +188,16 @@ func TestHostedReportRejectsFutureEvidenceTimes(t *testing.T) {
 		d.RequestKey, d.Channel, d.Status, d.SourceRef, d.Evidence = uuid.NewString(), "email", "confirmed", "receipt", "provider receipt"
 		require.ErrorContains(t, f.svc.RecordReportDelivery(t.Context(), f.host, f.org, client.AccountID, r.ReportID, d), "timestamps cannot be in the future")
 	}
-	_, err = f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: future, SourceRef: "request email", Requester: "client", Scope: "energy export", OwnerUserID: owner})
+	_, err = f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: future, SourceRef: "request email", Requester: "client", Scope: "energy export"})
 	require.ErrorContains(t, err, "receipt cannot be in the future")
-	_, err = f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: sent, TargetAt: future, SourceRef: "request email", Requester: "client", Scope: "energy export", OwnerUserID: owner})
+	_, err = f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: sent, TargetAt: future, SourceRef: "request email", Requester: "client", Scope: "energy export"})
 	require.NoError(t, err, "planned request targets may be in the future")
 }
 
 func TestHostedReportOfficialPeriodHasOneOriginal(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Reports client", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	_, reviewer := reportActors(t, f, client.AccountID)
 	savedReportInputs(t, f, client.AccountID, reviewer, reportingInputs(t, f, client.AccountID, f.host), 0)
 	for _, kind := range []string{"monthly", "quarterly", "annual", "ad_hoc"} {
 		t.Run(kind, func(t *testing.T) {
@@ -210,10 +210,10 @@ func TestHostedReportOfficialPeriodHasOneOriginal(t *testing.T) {
 				period.Start = time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 				period.End = period.Start.AddDate(1, 0, 0)
 			}
-			opts := hostedaccounts.DraftReportOptions{Period: period, InputRevision: 1, OwnerUserID: owner}
+			opts := hostedaccounts.DraftReportOptions{Period: period, InputRevision: 1}
 			if kind == "ad_hoc" {
 				for range 2 {
-					request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: period.Start.Add(-time.Hour), SourceRef: "client request receipt", Requester: "Client representative", Scope: "Independent operational response", OwnerUserID: owner})
+					request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: period.Start.Add(-time.Hour), SourceRef: "client request receipt", Requester: "Client representative", Scope: "Independent operational response"})
 					require.NoError(t, err)
 					opts.Period.RequestRef = request.RequestID
 					opts.Period.RequestReceivedAt = request.ReceivedAt

@@ -40,7 +40,8 @@ message ReportingRegisterCompleteness {
 }
 
 message ReportingSchedule {
- string owner_user_id = 1 [(buf.validate.field).string.uuid = true];
+ reserved 1;
+ reserved "owner_user_id";
  string source_ref = 2 [(buf.validate.field).string = {min_len: 1, max_len: 2000}];
  google.protobuf.Timestamp monthly_start = 3;
  google.protobuf.Timestamp quarterly_start = 4;
@@ -399,10 +400,6 @@ message HostReportingCaptureStream {
   google.protobuf.Timestamp oldest_capture = 5;
   google.protobuf.Timestamp oldest_source = 6;
 }
-message HostReportingOwner {
- string user_id = 1;
- string username = 2;
-}
 message HostReportingSetup {
   string account_id = 1;
   string name = 2;
@@ -411,7 +408,8 @@ message HostReportingSetup {
   repeated HostReportingAuthority authorities = 5;
   HostReportingInputsMetadata input = 6;
   repeated HostReportingCaptureStream capture = 7;
-  repeated HostReportingOwner owners = 8;
+  reserved 8;
+  reserved "owners";
   bool can_read_requests = 9;
   bool can_create_requests = 10;
   bool can_manage_representatives = 11;
@@ -435,7 +433,8 @@ message AccountReport {
 message HostReport {
   AccountReport report = 1;
   int64 created_by = 2;
-  int64 owner_id = 3;
+  reserved 3;
+  reserved "owner_id";
   int64 input_revision = 4;
   bool can_publish = 5;
   repeated HostReportDelivery deliveries = 6;
@@ -490,7 +489,8 @@ message PrepareHostReportRequest {
   int64 expected_revision = 5 [(buf.validate.field).int64.gte = 0];
   optional string correction_of = 6 [(buf.validate.field).string.uuid = true];
   string correction_reason = 7 [(buf.validate.field).string.max_len = 2000];
-  string owner_user_id = 8 [(buf.validate.field).string.uuid = true];
+  reserved 8;
+  reserved "owner_user_id";
 }
 message PrepareHostReportResponse {
   HostReport report = 1;
@@ -607,7 +607,8 @@ message ReportSummary {
 message HostReportSummary {
   ReportSummary report = 1;
   int64 created_by = 2;
-  int64 owner_id = 3;
+  reserved 3;
+  reserved "owner_id";
   int64 input_revision = 4;
   bool can_publish = 5;
 }
@@ -641,7 +642,8 @@ message HostReportRequest {
   string source_ref = 3 [(buf.validate.field).string = {min_len: 1, max_len: 2000}];
   string requester = 4 [(buf.validate.field).string = {min_len: 1, max_len: 2000}];
   string scope = 5 [(buf.validate.field).string = {min_len: 1, max_len: 4000}];
-  string owner_user_id = 6 [(buf.validate.field).string.uuid = true];
+  reserved 6;
+  reserved "owner_user_id";
   google.protobuf.Timestamp target_at = 7;
   string limitations = 8 [(buf.validate.field).string.max_len = 4000];
   string communication_ref = 9 [(buf.validate.field).string.max_len = 2000];
@@ -654,7 +656,8 @@ message HostReportRequestInput {
   string source_ref = 2 [(buf.validate.field).string = {min_len: 1, max_len: 2000}];
   string requester = 3 [(buf.validate.field).string = {min_len: 1, max_len: 2000}];
   string scope = 4 [(buf.validate.field).string = {min_len: 1, max_len: 4000}];
-  string owner_user_id = 5 [(buf.validate.field).string.uuid = true];
+  reserved 5;
+  reserved "owner_user_id";
   google.protobuf.Timestamp target_at = 6;
   string limitations = 7 [(buf.validate.field).string.max_len = 4000];
   string communication_ref = 8 [(buf.validate.field).string.max_len = 2000];
@@ -689,7 +692,8 @@ message HostReportQueueItem {
  string account_name = 3;
  string kind = 4;
  ReportingPeriod period = 5;
- string owner_user_id = 6;
+ reserved 6;
+ reserved "owner_user_id";
  HostReportSummary report = 7;
  HostReportRequest request = 8;
  ReportingDeadlines deadlines = 9;
@@ -701,7 +705,8 @@ message HostReportQueueItem {
  bool can_acknowledge = 15;
  bool can_retry = 16;
  int64 attempts = 17;
- string owner_username = 18;
+ reserved 18;
+ reserved "owner_username";
 }
 // Lists active work in descending creation order. Quiet and superseded rows remain retained as history.
 message ListHostReportQueueRequest {

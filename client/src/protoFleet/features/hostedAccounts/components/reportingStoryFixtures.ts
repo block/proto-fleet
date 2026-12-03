@@ -115,7 +115,6 @@ export const summaryFixture = (complete = false, corrected = true) => {
 };
 export const setupFixture = () =>
   create(HostReportingSetupSchema, {
-    owners: [{ userId: reportingStoryUser, username: "Casey" }],
     accountId: reportingStoryAccount,
     name: "Northstar Mining",
     canCreate: true,

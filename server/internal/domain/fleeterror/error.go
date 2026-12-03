@@ -111,6 +111,12 @@ func (e FleetError) ErrorWithStackTrace() string {
 	return e.Error() + "\n" + e.StackTrace.String()
 }
 
+// StackTraceWithoutMessage formats the codes and the stack frames without
+// DebugMessage, for procedures whose error text can hold credentials.
+func (e FleetError) StackTraceWithoutMessage() string {
+	return fmt.Sprintf("FleetError: %s (%s: %d)\n%s", e.GRPCCode.String(), e.FleetErrorCodeType.String(), e.FleetErrorCode, e.StackTrace.String())
+}
+
 func New(
 	debugMessage string,
 	grpcCode connect.Code,
@@ -411,6 +417,20 @@ func IsResourceExhaustedError(err error) bool {
 	}
 
 	return false
+}
+
+// CodeOf returns the RPC code of an error without formatting its message.
+// Fleet maps errors without an RPC code to Internal.
+func CodeOf(err error) connect.Code {
+	var fleetErr FleetError
+	if errors.As(err, &fleetErr) {
+		return fleetErr.GRPCCode
+	}
+	var connectErr *connect.Error
+	if errors.As(err, &connectErr) {
+		return connectErr.Code()
+	}
+	return connect.CodeInternal
 }
 
 // IsCanceledError checks if an error is a cancellation error (e.g., client disconnect)

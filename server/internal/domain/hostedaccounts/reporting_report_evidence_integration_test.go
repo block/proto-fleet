@@ -90,12 +90,12 @@ func observationColumn(t *testing.T, rows [][]string, name string) []string {
 }
 
 func TestHostedReportEvidenceCutoffWaitsForWritersAndExcludesLaterRevisions(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	interval, hour := in.Coverage[0].AllocationIntervalID, p.Start.Add(5*time.Hour)
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "cutoff", in)
 	require.NoError(t, err)
 	reportEvidenceHours(t, f.db, f, interval, hour, 1, 1, 100e12)
-	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision}
 	opts.Period.AsOf = reportAsOf(t, f)
 	first, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, opts)
 	require.NoError(t, err)
@@ -114,7 +114,7 @@ func TestHostedReportEvidenceCutoffWaitsForWritersAndExcludesLaterRevisions(t *t
 	// A report prepared now waits for that writer instead of freezing a cutoff
 	// that its row could later satisfy.
 	opts.Period.Kind, opts.Period.AsOf = "ad_hoc", reportAsOf(t, f)
-	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.ReportRequest{ReceivedAt: time.Now().UTC().Add(-time.Hour), SourceRef: "cutoff request receipt", Requester: "Client", Scope: "Cutoff package", OwnerUserID: owner})
+	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.ReportRequest{ReceivedAt: time.Now().UTC().Add(-time.Hour), SourceRef: "cutoff request receipt", Requester: "Client", Scope: "Cutoff package"})
 	require.NoError(t, err)
 	opts.Period.RequestReceivedAt, opts.Period.RequestRef = request.ReceivedAt, request.RequestID
 	type prepared struct {
@@ -154,7 +154,7 @@ func TestHostedReportEvidenceCutoffWaitsForWritersAndExcludesLaterRevisions(t *t
 }
 
 func TestHostedReportEvidenceCutoffAdmitsAWriterStepWhole(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	interval, hour := in.Coverage[0].AllocationIntervalID, p.Start.Add(5*time.Hour)
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "writer step", in)
 	require.NoError(t, err)
@@ -179,7 +179,7 @@ func TestHostedReportEvidenceCutoffAdmitsAWriterStepWhole(t *testing.T) {
 	require.True(t, captured.Equal(recorded), "one step's rows share a capture time: %s and %s", captured, recorded)
 	require.False(t, captured.After(asOf))
 
-	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision}
 	opts.Period.AsOf = asOf
 	report, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, opts)
 	require.NoError(t, err)
@@ -190,7 +190,7 @@ func TestHostedReportEvidenceCutoffAdmitsAWriterStepWhole(t *testing.T) {
 }
 
 func TestHostedReportEvidenceKeepsCoverageEndingWithinAMicrosecondOfThePeriod(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	// The segment overlaps the report by 100 ns; its stored end_at, at microsecond
 	// precision, equals the period start.
 	c := &in.Coverage[0]
@@ -202,7 +202,7 @@ func TestHostedReportEvidenceKeepsCoverageEndingWithinAMicrosecondOfThePeriod(t 
 	require.True(t, storedEnd.Equal(p.Start), "stored end %s", storedEnd)
 	reportEvidenceHours(t, f.db, f, c.AllocationIntervalID, p.Start, 2, 1, 100e12)
 
-	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision}
 	opts.Period.AsOf = reportAsOf(t, f)
 	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, opts)
 	require.NoError(t, err)
@@ -218,12 +218,12 @@ func TestHostedReportEvidenceKeepsCoverageEndingWithinAMicrosecondOfThePeriod(t 
 }
 
 func TestHostedReportCorrectionReadsLaterRevisionAndGaps(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	interval, hour := in.Coverage[0].AllocationIntervalID, p.Start.Add(5*time.Hour)
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "correction", in)
 	require.NoError(t, err)
 	reportEvidenceHours(t, f.db, f, interval, hour, 2, 1, 100e12)
-	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision}
 	opts.Period.AsOf = reportAsOf(t, f)
 	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, opts)
 	require.NoError(t, err)
@@ -256,7 +256,7 @@ func TestHostedReportCorrectionReadsLaterRevisionAndGaps(t *testing.T) {
 }
 
 func TestHostedReportEvidenceExportsGapsOfAnAllocationWithoutCapturedHours(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	interval := in.Coverage[0].AllocationIntervalID
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "gap-only allocation", in)
 	require.NoError(t, err)
@@ -269,7 +269,7 @@ func TestHostedReportEvidenceExportsGapsOfAnAllocationWithoutCapturedHours(t *te
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT count(*) FROM hosted_account_reporting_allocation_snapshot WHERE interval_id=$1`, interval).Scan(&snapshots))
 	require.Zero(t, snapshots)
 
-	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision}
 	opts.Period.AsOf = reportAsOf(t, f)
 	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, opts)
 	require.NoError(t, err)
@@ -286,7 +286,7 @@ func TestHostedReportEvidenceExportsGapsOfAnAllocationWithoutCapturedHours(t *te
 }
 
 func TestHostedReportEvidenceCountsAnHourOncePerIntervalAndRollsUpByDay(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	first, second := in.Coverage[0], in.Coverage[0]
 	first.End = p.Start.Add(90 * time.Minute)
 	second.ID, second.Start = "later-coverage", first.End
@@ -300,7 +300,7 @@ func TestHostedReportEvidenceCountsAnHourOncePerIntervalAndRollsUpByDay(t *testi
 	reportEvidenceHours(t, f.db, f, first.AllocationIntervalID, p.Start.Add(30*time.Hour), 1, 2, 300e12)
 	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hosted_account_reporting_hour_gap(from_bucket,to_bucket,reason) VALUES($1,$2,'closer fell behind past the correction window')`, p.Start.Add(-48*time.Hour), p.Start.Add(-time.Hour))
 	require.NoError(t, err)
-	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision}
 	opts.Period.AsOf = reportAsOf(t, f)
 	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, opts)
 	require.NoError(t, err)
@@ -372,7 +372,7 @@ func (p reportEvidencePlan) visited(relation string) float64 {
 }
 
 func TestHostedReportEvidenceReadsOnlyThePeriodOfItsOwnIntervals(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	c := in.Coverage[0]
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "evidence plan", in)
 	require.NoError(t, err)
@@ -386,7 +386,7 @@ func TestHostedReportEvidenceReadsOnlyThePeriodOfItsOwnIntervals(t *testing.T) {
 	require.NoError(t, err)
 	_, err = f.db.ExecContext(t.Context(), `ANALYZE hosted_account_reporting_hour; ANALYZE hosted_account_reporting_allocation_snapshot; ANALYZE hosted_report; ANALYZE hosted_reporting_fact`)
 	require.NoError(t, err)
-	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision}
 	opts.Period.AsOf = reportAsOf(t, f)
 	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, opts)
 	require.NoError(t, err)
@@ -430,7 +430,7 @@ func TestHostedReportEvidenceReadsOnlyThePeriodOfItsOwnIntervals(t *testing.T) {
 }
 
 func TestHostedReportPreparationAdmitsBeforeTakingTheEvidenceCutoff(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "admission", in)
 	require.NoError(t, err)
 	// An evidence writer holds the control row, so any cutoff would wait.
@@ -441,7 +441,7 @@ func TestHostedReportPreparationAdmitsBeforeTakingTheEvidenceCutoff(t *testing.T
 	require.NoError(t, err)
 
 	outsider := addUser(t, f.db, f.org)
-	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision}
 	opts.Period.AsOf = reportAsOf(t, f)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()

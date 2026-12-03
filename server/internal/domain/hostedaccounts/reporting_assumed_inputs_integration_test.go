@@ -25,11 +25,11 @@ func (f fixture) allocateAtSite(t *testing.T, account, slug, state string) int64
 func TestReportingAssumesDefaultsForAccountsWithoutSavedInputs(t *testing.T) {
 	f := setup(t)
 	account := f.client(t, "Assumed client", f.user, hostedaccounts.AllCapabilities)
-	owner, _ := reportActors(t, f, account.AccountID)
+	reportActors(t, f, account.AccountID)
 	chicago, err := time.LoadLocation("America/Chicago")
 	require.NoError(t, err)
 	start := time.Date(2026, 9, 1, 0, 0, 0, 0, chicago)
-	opts := hostedaccounts.DraftReportOptions{Period: reporting.Period{Kind: "monthly", Start: start, End: start.AddDate(0, 1, 0), AsOf: time.Now().UTC(), Timezone: "America/Chicago"}, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: reporting.Period{Kind: "monthly", Start: start, End: start.AddDate(0, 1, 0), AsOf: time.Now().UTC(), Timezone: "America/Chicago"}}
 
 	workspace, err := f.svc.HostReportingSetup(t.Context(), f.host, f.org, account.AccountID)
 	require.NoError(t, err)
@@ -77,12 +77,12 @@ func TestReportingAssumesNoTimezoneWhenSitesDisagree(t *testing.T) {
 func TestReportingAssumedInputsRollBackWithTheReport(t *testing.T) {
 	f := setup(t)
 	account := f.client(t, "Rollback client", f.user, hostedaccounts.AllCapabilities)
-	owner, _ := reportActors(t, f, account.AccountID)
+	reportActors(t, f, account.AccountID)
 	f.allocateAtSite(t, account.AccountID, "dallas", "TX")
 	denver, err := time.LoadLocation("America/Denver")
 	require.NoError(t, err)
 	start := time.Date(2026, 9, 1, 0, 0, 0, 0, denver)
-	opts := hostedaccounts.DraftReportOptions{Period: reporting.Period{Kind: "monthly", Start: start, End: start.AddDate(0, 1, 0), AsOf: time.Now().UTC(), Timezone: "America/Denver"}, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: reporting.Period{Kind: "monthly", Start: start, End: start.AddDate(0, 1, 0), AsOf: time.Now().UTC(), Timezone: "America/Denver"}}
 	_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, opts)
 	require.ErrorContains(t, err, "reporting history changed", "a period prepared against another assumed timezone must refresh")
 

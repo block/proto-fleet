@@ -12,13 +12,12 @@ import (
 )
 
 // Account managers can grant themselves reporting authority, so they hold it
-// implicitly: no stored grant is needed to prepare reports, own them and
-// receive their notifications.
+// implicitly: no stored grant is needed to prepare reports.
 func TestAccountManagersHoldImplicitReportingAuthority(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Implicit authority", f.user, hostedaccounts.AllCapabilities)
-	var hostUUID, hostUsername string
-	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT user_id,username FROM "user" WHERE id=$1`, f.host).Scan(&hostUUID, &hostUsername))
+	var hostUUID string
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT user_id FROM "user" WHERE id=$1`, f.host).Scan(&hostUUID))
 
 	accounts, err := f.svc.HostReportingAccounts(t.Context(), f.host, f.org)
 	require.NoError(t, err)
@@ -29,12 +28,12 @@ func TestAccountManagersHoldImplicitReportingAuthority(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, reportingSetup.CanCreate)
 	require.True(t, reportingSetup.CanReadRequests)
-	require.True(t, slices.ContainsFunc(reportingSetup.Owners, func(owner hostedaccounts.ReportingAuthority) bool {
-		return owner.UserID == hostUUID
-	}), "managers are offered as report owners")
+	require.True(t, slices.ContainsFunc(reportingSetup.Authorities, func(authority hostedaccounts.ReportingAuthority) bool {
+		return authority.UserID == hostUUID && authority.CanCreate && authority.AllSites && authority.Revision == 0
+	}), "administrators see implicit manager authority with no stored revision")
 
 	savedReportInputs(t, f, client.AccountID, f.host, reportingInputs(t, f, client.AccountID, f.host), 0)
-	_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, OwnerUserID: hostUUID})
+	_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1})
 	require.NoError(t, err)
 	var grants int
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT count(*) FROM hosted_reporting_authority WHERE organization_id=$1`, f.org).Scan(&grants))
@@ -43,11 +42,10 @@ func TestAccountManagersHoldImplicitReportingAuthority(t *testing.T) {
 	now := time.Now().UTC().Round(time.Microsecond)
 	require.NoError(t, hostedaccounts.NewReportingJobs(f.svc, nil).Tick(t.Context(), now))
 	_, err = sqlc.New(f.db).ClaimHostedReportQueueNotification(t.Context(), sqlc.ClaimHostedReportQueueNotificationParams{NowAt: now, ClaimToken: sql.NullString{String: "manager", Valid: true}, LeaseUntil: sql.NullTime{Time: now.Add(time.Minute), Valid: true}})
-	require.NoError(t, err, "a manager-owned queue item routes its notification")
+	require.NoError(t, err, "a manager's report queues its notification")
 	queue, err := f.svc.HostReportQueue(t.Context(), f.host, f.org, 100, "")
 	require.NoError(t, err)
 	require.NotEmpty(t, queue.Items)
-	require.Equal(t, hostUsername, queue.Items[0].OwnerUsername)
 
 	// Users without account management still need an explicit grant.
 	other := addUser(t, f.db, f.org)
@@ -59,7 +57,7 @@ func TestAccountManagersHoldImplicitReportingAuthority(t *testing.T) {
 	reportingSetup, err = f.svc.HostReportingSetup(t.Context(), f.host, f.org, client.AccountID)
 	require.NoError(t, err)
 	require.False(t, reportingSetup.CanCreate)
-	require.False(t, slices.ContainsFunc(reportingSetup.Owners, func(owner hostedaccounts.ReportingAuthority) bool {
-		return owner.UserID == hostUUID
-	}), "a revoked manager is no longer offered as an owner")
+	require.True(t, slices.ContainsFunc(reportingSetup.Authorities, func(authority hostedaccounts.ReportingAuthority) bool {
+		return authority.UserID == hostUUID && !authority.CanCreate && authority.Revision == 1
+	}), "administrators see the stored grant in place of implicit authority")
 }

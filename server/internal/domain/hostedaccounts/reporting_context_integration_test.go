@@ -20,7 +20,7 @@ func reportContextFixture(t *testing.T) (fixture, hostedaccounts.Account, string
 	t.Helper()
 	f := setup(t)
 	account := f.client(t, "Context report", f.user, hostedaccounts.AllCapabilities)
-	owner, _ := reportActors(t, f, account.AccountID)
+	hostUUID, _ := reportActors(t, f, account.AccountID)
 	miner := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
 	var site int64
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO site(org_id,name,slug) VALUES($1,'Context','context') RETURNING id`, f.org).Scan(&site))
@@ -38,7 +38,7 @@ func reportContextFixture(t *testing.T) (fixture, hostedaccounts.Account, string
 	in := reportingInputs(t, f, account.AccountID, f.host)
 	in.Orders = []reporting.Order{{ID: "order", Name: "Commercial order", Start: start, SourceRef: "signed"}}
 	in.Coverage = []reporting.CoverageSegment{{ID: "coverage", AllocationIntervalID: interval, Kind: 5, AssetID: miner, SiteID: site, ContainerID: miner, OrderID: "order", Start: start, CapacityTHS: "100", SourceRef: "coverage"}}
-	return f, account, owner, in, p
+	return f, account, hostUUID, in, p
 }
 
 func decodedContextSource(t *testing.T, f fixture, account hostedaccounts.Account, report hostedaccounts.ReportRecord) reporting.Inputs {
@@ -54,7 +54,7 @@ func decodedContextSource(t *testing.T, f fixture, account hostedaccounts.Accoun
 }
 
 func TestReportingContextLatestPoolAndGlobalS3Parity(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	c := in.Coverage[0]
 	module, controller := f.miningModule(t)
 	_, err := f.db.ExecContext(t.Context(), `UPDATE device SET site_id=$1 WHERE id=$2`, c.SiteID, controller)
@@ -112,7 +112,7 @@ func TestReportingContextLatestPoolAndGlobalS3Parity(t *testing.T) {
 	require.NoError(t, err)
 	want, err := reporting.CalculateContext(t.Context(), p, in)
 	require.NoError(t, err)
-	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner})
+	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision})
 	require.NoError(t, err)
 	requireReportingResultEqual(t, want, draft.Result)
 	issued, err := f.svc.PublishReport(t.Context(), f.host, f.org, account.AccountID, draft.ReportID, draft.Revision, "reviewed incomplete context")
@@ -127,7 +127,7 @@ func TestReportingContextLatestPoolAndGlobalS3Parity(t *testing.T) {
 }
 
 func TestReportingContextIgnoresAccumulatedHistoryAndStreamsRelevantFacts(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "baseline", in)
 	require.NoError(t, err)
 	revision := saved.Revision
@@ -150,7 +150,7 @@ func TestReportingContextIgnoresAccumulatedHistoryAndStreamsRelevantFacts(t *tes
 	var stored int64
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT sum(payload_bytes) FROM hosted_reporting_fact WHERE account_id=$1`, account.ID).Scan(&stored))
 	require.Greater(t, stored, int64(8<<20))
-	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: revision, OwnerUserID: owner})
+	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: revision})
 	require.NoError(t, err)
 	want, err := reporting.CalculateContext(t.Context(), p, in)
 	require.NoError(t, err)
@@ -169,7 +169,7 @@ func TestReportingContextIgnoresAccumulatedHistoryAndStreamsRelevantFacts(t *tes
 	runtime.GC()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	draft, err = f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: revision, OwnerUserID: owner, ReportID: draft.ReportID, ExpectedRevision: draft.Revision})
+	draft, err = f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: revision, ReportID: draft.ReportID, ExpectedRevision: draft.Revision})
 	require.NoError(t, err)
 	runtime.ReadMemStats(&after)
 	allocated := after.TotalAlloc - before.TotalAlloc
@@ -183,7 +183,7 @@ func TestReportingContextIgnoresAccumulatedHistoryAndStreamsRelevantFacts(t *tes
 	require.Equal(t, "1", selected.Fees[0].Amount)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err = f.svc.PrepareReport(ctx, f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: revision, OwnerUserID: owner})
+	_, err = f.svc.PrepareReport(ctx, f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: revision})
 	require.Error(t, err)
 }
 
@@ -197,7 +197,7 @@ func requireReportingResultEqual(t *testing.T, want, got reporting.Result) {
 }
 
 func TestReportingContextAnnualCalendarAndFullSupportParity(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	p.Kind = "annual"
 	p.Start = time.Date(2025, 1, 1, 0, 0, 0, 0, time.FixedZone("local", 5*3600+45*60))
 	p.End = p.Start.AddDate(1, 0, 0)
@@ -223,7 +223,7 @@ func TestReportingContextAnnualCalendarAndFullSupportParity(t *testing.T) {
 	require.NoError(t, err)
 	want, err := reporting.CalculateContext(t.Context(), p, in)
 	require.NoError(t, err)
-	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner})
+	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision})
 	require.NoError(t, err)
 	requireReportingResultEqual(t, want, draft.Result)
 	issued, err := f.svc.PublishReport(t.Context(), f.host, f.org, account.AccountID, draft.ReportID, draft.Revision, "reviewed annual comparison")
@@ -236,7 +236,7 @@ func TestReportingContextAnnualCalendarAndFullSupportParity(t *testing.T) {
 }
 
 func TestReportingContextByteBudgetRejectsBeforeDraftMutation(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "base", in)
 	require.NoError(t, err)
 	revision := saved.Revision
@@ -250,7 +250,7 @@ func TestReportingContextByteBudgetRejectsBeforeDraftMutation(t *testing.T) {
 	runtime.GC()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: revision, OwnerUserID: owner})
+	_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: revision})
 	require.ErrorContains(t, err, "selected report input exceeds byte or heap budget")
 	runtime.ReadMemStats(&after)
 	require.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(8<<20), "metadata rejection must not decode the oversized selected payload")
@@ -277,20 +277,20 @@ func TestReportingContextByteBudgetRejectsBeforeDraftMutation(t *testing.T) {
 }
 
 func TestReportingContextChecksStoredScopeBeforeRevision(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, hostUUID, in, p := reportContextFixture(t)
 	_, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "reviewed inputs", in)
 	require.NoError(t, err)
 	var otherSite int64
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO site(org_id,name,slug) VALUES($1,'Other scope','other-scope') RETURNING id`, f.org).Scan(&otherSite))
-	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.ReportingAuthority{UserID: owner, CanCreate: true, SiteIDs: []int64{otherSite}}, 1))
-	_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: 999, OwnerUserID: owner})
+	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.ReportingAuthority{UserID: hostUUID, CanCreate: true, SiteIDs: []int64{otherSite}}, 1))
+	_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: 999})
 	require.ErrorContains(t, err, "account access denied")
 }
 
 func TestReportingContextPoolSelectionUsesExactPeriodProbe(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	p.Kind = "ad_hoc"
-	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.ReportRequest{ReceivedAt: time.Now().UTC().Add(-time.Hour), SourceRef: "exact period request receipt", Requester: "Client", Scope: "Exact period package", OwnerUserID: owner})
+	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.ReportRequest{ReceivedAt: time.Now().UTC().Add(-time.Hour), SourceRef: "exact period request receipt", Requester: "Client", Scope: "Exact period package"})
 	require.NoError(t, err)
 	p.RequestRef, p.RequestReceivedAt = request.RequestID, request.ReceivedAt
 	p.End = p.End.Add(900 * time.Nanosecond)
@@ -299,7 +299,7 @@ func TestReportingContextPoolSelectionUsesExactPeriodProbe(t *testing.T) {
 	in.PoolObservations = []reporting.PoolObservation{{ID: "inactive-at-probe", Kind: c.Kind, AssetID: c.AssetID, SourceID: "pool", SourceAt: p.End.Add(-time.Hour), ReceivedAt: p.End, State: "reporting", SourceRef: "earlier point"}}
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "exact period source", in)
 	require.NoError(t, err)
-	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner})
+	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision})
 	require.NoError(t, err)
 	issued, err := f.svc.PublishReport(t.Context(), f.host, f.org, account.AccountID, draft.ReportID, draft.Revision, "reviewed exact period")
 	require.NoError(t, err)
@@ -308,7 +308,7 @@ func TestReportingContextPoolSelectionUsesExactPeriodProbe(t *testing.T) {
 }
 
 func TestReportingPreparationPreflightsCoverageBeforeTakingEvidence(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	early, current := in.Coverage[0], in.Coverage[0]
 	early.End = p.Start.Add(time.Hour)
 	early.SourceRef = "https://evidence.example/report?token=private"
@@ -318,7 +318,7 @@ func TestReportingPreparationPreflightsCoverageBeforeTakingEvidence(t *testing.T
 	require.NoError(t, err)
 	reportEvidenceHours(t, f.db, f, early.AllocationIntervalID, p.Start, 2, 1, 100e12)
 	p.AsOf = reportAsOf(t, f)
-	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision}
 	_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, opts)
 	require.ErrorContains(t, err, "credential-bearing")
 	var reports, audits int

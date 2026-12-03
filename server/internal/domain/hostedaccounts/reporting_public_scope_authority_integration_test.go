@@ -24,7 +24,7 @@ func TestHostedReportPublicScopeRevokedAuthorityIsAtomic(t *testing.T) {
 		t.Run(narrowing, func(t *testing.T) {
 			f := setup(t)
 			client := f.client(t, "Multi-site reporting client", f.user, hostedaccounts.AllCapabilities)
-			owner, publisher := reportActors(t, f, client.AccountID)
+			_, publisher := reportActors(t, f, client.AccountID)
 			var publisherUUID string
 			require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT user_id FROM "user" WHERE id=$1`, publisher).Scan(&publisherUUID))
 
@@ -86,13 +86,13 @@ func TestHostedReportPublicScopeRevokedAuthorityIsAtomic(t *testing.T) {
 			period := reporting.Period{Kind: "monthly", Start: start, End: start.AddDate(0, 1, 0), AsOf: reportAsOf(t, f), Timezone: "UTC"}
 			oldPeriod := period
 			oldPeriod.Start, oldPeriod.End = start.AddDate(0, -1, 0), start
-			oldDraft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: oldPeriod, InputRevision: 1, OwnerUserID: owner})
+			oldDraft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: oldPeriod, InputRevision: 1})
 			require.NoError(t, err)
 			old, err := f.svc.PublishReport(t.Context(), publisher, f.org, client.AccountID, oldDraft.ReportID, oldDraft.Revision, "reviewed incomplete sources")
 			require.NoError(t, err, "the scoped publisher must be authorized before revocation")
 			before := downloadReportArtifact(t, f, f.user, client.AccountID, old.ReportID, "evidence.zip")
 			require.NotEmpty(t, before)
-			draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: period, InputRevision: 1, OwnerUserID: owner})
+			draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: period, InputRevision: 1})
 			require.NoError(t, err)
 			require.ElementsMatch(t, sites, draft.SiteIDs)
 			_, err = f.svc.HostReport(t.Context(), publisher, f.org, client.AccountID, draft.ReportID)

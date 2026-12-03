@@ -822,7 +822,7 @@ type Querier interface {
 	// history) are intentionally invisible to this query.
 	GetBatchHeaderForOrg(ctx context.Context, arg GetBatchHeaderForOrgParams) (GetBatchHeaderForOrgRow, error)
 	GetBatchLog(ctx context.Context, argUuid string) (GetBatchLogRow, error)
-	GetBatchStatusAndDeviceCounts(ctx context.Context, argUuid string) (GetBatchStatusAndDeviceCountsRow, error)
+	GetBatchStatusAndDeviceCounts(ctx context.Context, arg GetBatchStatusAndDeviceCountsParams) (GetBatchStatusAndDeviceCountsRow, error)
 	GetBlockingFrigateUpdateJobForDevice(ctx context.Context, deviceID int64) (FrigateUpdateJob, error)
 	GetBoardPoolRemovalAttempt(ctx context.Context, arg GetBoardPoolRemovalAttemptParams) (GetBoardPoolRemovalAttemptRow, error)
 	GetBuilding(ctx context.Context, arg GetBuildingParams) (GetBuildingRow, error)
@@ -844,6 +844,10 @@ type Querier interface {
 	GetConnectedPostgresIdentity(ctx context.Context) (ConnectedPostgresIdentity, error)
 	// Class metadata excludes known containers without live capability discovery.
 	GetContainerIdentifiersForCommands(ctx context.Context, arg GetContainerIdentifiersForCommandsParams) ([]string, error)
+	// Each hour before closed_through has its rows. The closer run that ended at
+	// last_success_at wrote them, so each of them has a capture time at or before
+	// last_success_at.
+	GetContainerMeterReportingHourClosure(ctx context.Context) (GetContainerMeterReportingHourClosureRow, error)
 	GetContainerMiningTarget(ctx context.Context, arg GetContainerMiningTargetParams) (GetContainerMiningTargetRow, error)
 	GetContainerModuleIdentities(ctx context.Context, arg GetContainerModuleIdentitiesParams) ([]GetContainerModuleIdentitiesRow, error)
 	GetContainerModuleScope(ctx context.Context, arg GetContainerModuleScopeParams) (GetContainerModuleScopeRow, error)
@@ -1320,7 +1324,6 @@ type Querier interface {
 	// timestamps only select candidates; overlap uses each segment's original bounds.
 	HostedReportEvidenceSites(ctx context.Context, id int64) ([]sql.NullInt64, error)
 	HostedReportPublicID(ctx context.Context, id int64) (string, error)
-	HostedReportingUserUUID(ctx context.Context, id int64) (string, error)
 	InitializeDeviceWorkerName(ctx context.Context, arg InitializeDeviceWorkerNameParams) (int64, error)
 	// Activation inherits the applied controller input only when the physical
 	// board has no explicit choice. An explicit empty name must survive relocation.
@@ -1422,6 +1425,15 @@ type Querier interface {
 	LinkRepairTicketToHashboardObligations(ctx context.Context, arg LinkRepairTicketToHashboardObligationsParams) error
 	ListAccountAnalyses(ctx context.Context, arg ListAccountAnalysesParams) ([]ListAccountAnalysesRow, error)
 	ListAccountAnalysisEnergyContextMetadata(ctx context.Context, arg ListAccountAnalysisEnergyContextMetadataParams) ([]ListAccountAnalysisEnergyContextMetadataRow, error)
+	// The mean sampled power of each hour for a set of allocation intervals, as
+	// watt-hours. Each interval has its own window of whole hours.
+	// The mean of the available samples counts for the full hour, so an hour with
+	// few samples can be too high or too low.
+	// partial_hours counts the hours where a part of the asset did not report power.
+	// For a module (kind 6) that is the power completeness of its topology. For a
+	// miner or a hashboard, power_complete is also false when only the hashrate is
+	// missing, so the count uses the power reports that have no power value.
+	ListAccountAnalysisPowerHours(ctx context.Context, arg ListAccountAnalysisPowerHoursParams) ([]ListAccountAnalysisPowerHoursRow, error)
 	ListAccountRepairTicketComments(ctx context.Context, arg ListAccountRepairTicketCommentsParams) ([]ListAccountRepairTicketCommentsRow, error)
 	ListAccountRepairTicketTargets(ctx context.Context, arg ListAccountRepairTicketTargetsParams) ([]RepairTicketTarget, error)
 	ListAccountRepairTickets(ctx context.Context, arg ListAccountRepairTicketsParams) ([]RepairTicket, error)
@@ -1539,6 +1551,9 @@ type Querier interface {
 	ListClearedBoardPoolIntents(ctx context.Context, arg ListClearedBoardPoolIntentsParams) ([]ListClearedBoardPoolIntentsRow, error)
 	ListCompletedTicketAssignees(ctx context.Context, arg ListCompletedTicketAssigneesParams) ([]ListCompletedTicketAssigneesRow, error)
 	ListCompletedTickets(ctx context.Context, arg ListCompletedTicketsParams) ([]ListCompletedTicketsRow, error)
+	// Each closed hour that the hold captured at or before the evidence cutoff.
+	// Rows are append-only, so one cutoff gives one result.
+	ListContainerMeterReportingHours(ctx context.Context, arg ListContainerMeterReportingHoursParams) ([]ListContainerMeterReportingHoursRow, error)
 	// Raw reads retain the original nullable fields; older/longer windows return
 	// source-bucket averages, with authorization before combining topology versions.
 	// Read raw samples once, authorizing their recorded sites before pagination.
@@ -3314,6 +3329,11 @@ type Querier interface {
 	// Generic plans misestimate the allocation array and retained/raw UNION branches.
 	// Keep this setting local to the dashboard transaction.
 	UseHostedAccountHistoryCustomPlan(ctx context.Context) error
+	// Waits for a meter hour closer that is in progress. Run with the evidence
+	// cutoff, outside the preparation transaction. The closer holds the control
+	// row while it writes, so after this lock no hold row with an earlier capture
+	// time is uncommitted, and preparation and publication read the same rows.
+	WaitForContainerMeterHourCloser(ctx context.Context) error
 	// A contradictory claim withdraws command eligibility without assigning either
 	// position to that identity. Source watermarks survive for a corrected report.
 	WithdrawContainerModuleIdentities(ctx context.Context, moduleIds []int64) error

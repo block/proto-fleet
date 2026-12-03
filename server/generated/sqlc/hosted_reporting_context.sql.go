@@ -9,7 +9,167 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/lib/pq"
 )
+
+const getContainerMeterReportingHourClosure = `-- name: GetContainerMeterReportingHourClosure :one
+SELECT closed_through,last_success_at FROM container_meter_reporting_hour_control WHERE singleton
+`
+
+type GetContainerMeterReportingHourClosureRow struct {
+	ClosedThrough time.Time
+	LastSuccessAt sql.NullTime
+}
+
+// Each hour before closed_through has its rows. The closer run that ended at
+// last_success_at wrote them, so each of them has a capture time at or before
+// last_success_at.
+func (q *Queries) GetContainerMeterReportingHourClosure(ctx context.Context) (GetContainerMeterReportingHourClosureRow, error) {
+	row := q.queryRow(ctx, q.getContainerMeterReportingHourClosureStmt, getContainerMeterReportingHourClosure)
+	var i GetContainerMeterReportingHourClosureRow
+	err := row.Scan(&i.ClosedThrough, &i.LastSuccessAt)
+	return i, err
+}
+
+const listAccountAnalysisPowerHours = `-- name: ListAccountAnalysisPowerHours :many
+WITH scope AS (
+ SELECT unnest($4::int[]) AS ordinal,unnest($5::bigint[]) AS interval_id,
+  unnest($6::timestamptz[]) AS window_start,unnest($7::timestamptz[]) AS window_end
+)
+SELECT s.ordinal::int AS ordinal,count(*)::bigint AS power_hours,
+ (count(*) FILTER (WHERE CASE WHEN a.kind=6 THEN h.power_complete IS NOT TRUE ELSE h.power_count<h.power_report_count END))::bigint AS partial_hours,sum(h.power_sum/h.power_count)::float8 AS watt_hours
+FROM scope s JOIN hosted_account_reporting_allocation_snapshot a ON a.interval_id=s.interval_id
+ AND a.organization_id=$1 AND (a.client_id=$2 OR a.subclient_id=$2)
+JOIN hosted_account_reporting_hour h ON h.interval_id=s.interval_id AND h.bucket>=s.window_start AND h.bucket<s.window_end
+ AND h.captured_at<=$3::timestamptz AND h.power_count>0 AND h.power_sum IS NOT NULL
+WHERE NOT EXISTS(SELECT 1 FROM hosted_account_reporting_hour n
+ WHERE n.interval_id=h.interval_id AND n.bucket=h.bucket AND n.revision>h.revision AND n.captured_at<=$3::timestamptz)
+GROUP BY s.ordinal
+`
+
+type ListAccountAnalysisPowerHoursParams struct {
+	OrganizationID int64
+	AccountID      int64
+	AsOf           time.Time
+	Ordinals       []int32
+	IntervalIds    []int64
+	WindowStarts   []time.Time
+	WindowEnds     []time.Time
+}
+
+type ListAccountAnalysisPowerHoursRow struct {
+	Ordinal      int32
+	PowerHours   int64
+	PartialHours int64
+	WattHours    float64
+}
+
+// The mean sampled power of each hour for a set of allocation intervals, as
+// watt-hours. Each interval has its own window of whole hours.
+// The mean of the available samples counts for the full hour, so an hour with
+// few samples can be too high or too low.
+// partial_hours counts the hours where a part of the asset did not report power.
+// For a module (kind 6) that is the power completeness of its topology. For a
+// miner or a hashboard, power_complete is also false when only the hashrate is
+// missing, so the count uses the power reports that have no power value.
+func (q *Queries) ListAccountAnalysisPowerHours(ctx context.Context, arg ListAccountAnalysisPowerHoursParams) ([]ListAccountAnalysisPowerHoursRow, error) {
+	rows, err := q.query(ctx, q.listAccountAnalysisPowerHoursStmt, listAccountAnalysisPowerHours,
+		arg.OrganizationID,
+		arg.AccountID,
+		arg.AsOf,
+		pq.Array(arg.Ordinals),
+		pq.Array(arg.IntervalIds),
+		pq.Array(arg.WindowStarts),
+		pq.Array(arg.WindowEnds),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAccountAnalysisPowerHoursRow
+	for rows.Next() {
+		var i ListAccountAnalysisPowerHoursRow
+		if err := rows.Scan(
+			&i.Ordinal,
+			&i.PowerHours,
+			&i.PartialHours,
+			&i.WattHours,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listContainerMeterReportingHours = `-- name: ListContainerMeterReportingHours :many
+SELECT h.device_id,h.bucket,h.decrease_count,h.first_reading_kwh,h.last_reading_kwh
+FROM container_meter_reporting_hour h
+WHERE h.organization_id=$1 AND h.device_id=ANY($2::bigint[])
+ AND h.bucket>=$3::timestamptz AND h.bucket<$4::timestamptz
+ AND h.captured_at<=$5::timestamptz
+ORDER BY h.device_id,h.bucket
+`
+
+type ListContainerMeterReportingHoursParams struct {
+	OrganizationID int64
+	DeviceIds      []int64
+	WindowStart    time.Time
+	WindowEnd      time.Time
+	AsOf           time.Time
+}
+
+type ListContainerMeterReportingHoursRow struct {
+	DeviceID        int64
+	Bucket          time.Time
+	DecreaseCount   int32
+	FirstReadingKwh sql.NullFloat64
+	LastReadingKwh  sql.NullFloat64
+}
+
+// Each closed hour that the hold captured at or before the evidence cutoff.
+// Rows are append-only, so one cutoff gives one result.
+func (q *Queries) ListContainerMeterReportingHours(ctx context.Context, arg ListContainerMeterReportingHoursParams) ([]ListContainerMeterReportingHoursRow, error) {
+	rows, err := q.query(ctx, q.listContainerMeterReportingHoursStmt, listContainerMeterReportingHours,
+		arg.OrganizationID,
+		pq.Array(arg.DeviceIds),
+		arg.WindowStart,
+		arg.WindowEnd,
+		arg.AsOf,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListContainerMeterReportingHoursRow
+	for rows.Next() {
+		var i ListContainerMeterReportingHoursRow
+		if err := rows.Scan(
+			&i.DeviceID,
+			&i.Bucket,
+			&i.DecreaseCount,
+			&i.FirstReadingKwh,
+			&i.LastReadingKwh,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const listReportingContextMetadata = `-- name: ListReportingContextMetadata :many
 WITH base AS NOT MATERIALIZED (

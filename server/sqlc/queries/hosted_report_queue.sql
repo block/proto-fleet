@@ -9,10 +9,11 @@ ORDER BY a.organization_id,a.id;
 SELECT pg_advisory_xact_lock(hashtextextended('hosted-report-queue:' || sqlc.arg('account_id')::bigint::text, 0));
 
 -- name: UpsertHostedReportQueue :one
-INSERT INTO hosted_report_queue(queue_id,organization_id,account_id,work_key,owner_id,site_ids,projection,fingerprint,notification_status,retry_at)
-VALUES(sqlc.arg(queue_id),sqlc.arg(organization_id),sqlc.arg(account_id),sqlc.arg(work_key),sqlc.arg(owner_id),sqlc.arg(site_ids)::bigint[],sqlc.arg(projection),sqlc.arg(fingerprint),sqlc.arg(notification_status),sqlc.arg(now_at))
+INSERT INTO hosted_report_queue(queue_id,organization_id,account_id,work_key,site_ids,projection,fingerprint,notification_status,retry_at)
+VALUES(sqlc.arg(queue_id),sqlc.arg(organization_id),sqlc.arg(account_id),sqlc.arg(work_key),sqlc.arg(site_ids)::bigint[],sqlc.arg(projection)::jsonb,
+ hosted_report_queue_fingerprint(sqlc.arg(projection)::jsonb,sqlc.arg(site_ids)::bigint[]),sqlc.arg(notification_status),sqlc.arg(now_at))
 ON CONFLICT(organization_id,account_id,work_key) DO UPDATE
-SET owner_id=EXCLUDED.owner_id,site_ids=EXCLUDED.site_ids,projection=EXCLUDED.projection,fingerprint=EXCLUDED.fingerprint,
+SET site_ids=EXCLUDED.site_ids,projection=EXCLUDED.projection,fingerprint=EXCLUDED.fingerprint,
  generation=hosted_report_queue.generation+1,notification_status=EXCLUDED.notification_status,retry_at=EXCLUDED.retry_at,
  attempts=0,delivered_channel_ids='{}',claim_token=NULL,lease_until=NULL,updated_at=EXCLUDED.retry_at
 WHERE hosted_report_queue.fingerprint<>EXCLUDED.fingerprint
@@ -41,19 +42,6 @@ WITH candidate AS (
  SELECT q.id FROM hosted_report_queue q JOIN hosted_account a ON a.id=q.account_id AND a.organization_id=q.organization_id
  WHERE q.notification_status IN ('pending','failed') AND q.attempts<5 AND q.retry_at<=sqlc.arg(now_at)
  AND (q.lease_until IS NULL OR q.lease_until<=sqlc.arg(now_at)) AND NOT a.suspended
- AND EXISTS(SELECT 1 FROM "user" u JOIN user_organization membership ON membership.user_id=u.id
-  WHERE u.id=q.owner_id AND membership.organization_id=q.organization_id AND u.deleted_at IS NULL AND membership.deleted_at IS NULL
-  AND (EXISTS(SELECT 1 FROM hosted_reporting_authority grant_row
-    WHERE grant_row.user_id=u.id AND grant_row.organization_id=q.organization_id AND grant_row.account_id=q.account_id
-    AND grant_row.can_create AND (grant_row.all_sites OR q.site_ids<@grant_row.site_ids)
-    AND (q.projection->'request' IS NULL OR grant_row.all_sites))
-   -- Without a stored grant, account managers hold implicit all-site authority.
-   OR (NOT EXISTS(SELECT 1 FROM hosted_reporting_authority stored
-    WHERE stored.user_id=u.id AND stored.organization_id=q.organization_id AND stored.account_id=q.account_id)
-   AND EXISTS(SELECT 1 FROM user_organization_role uor JOIN role r ON r.id=uor.role_id AND r.organization_id=uor.organization_id
-    JOIN role_permission rp ON rp.role_id=r.id JOIN permission p ON p.id=rp.permission_id
-    WHERE uor.user_id=u.id AND uor.organization_id=q.organization_id AND uor.scope_type='org'
-    AND uor.deleted_at IS NULL AND r.deleted_at IS NULL AND p.key='account:manage'))))
  AND NOT EXISTS(SELECT 1 FROM hosted_account parent WHERE parent.organization_id=a.organization_id AND parent.suspended AND (parent.id=a.parent_id OR parent.depth=0))
  ORDER BY q.retry_at,q.id FOR UPDATE OF q SKIP LOCKED LIMIT 1
 )
@@ -81,7 +69,7 @@ WHERE id=$1 AND generation=$2 AND notification_status<>'acknowledged';
 
 -- name: RetryHostedReportQueueNotification :execrows
 UPDATE hosted_report_queue SET notification_status='pending',attempts=0,retry_at=$3,claim_token=NULL,lease_until=NULL,updated_at=$3
-WHERE id=$1 AND generation=$2 AND notification_status IN ('failed','acknowledged','sent','unrouted','exhausted','blocked');
+WHERE id=$1 AND generation=$2 AND notification_status IN ('failed','acknowledged','sent','unrouted','exhausted');
 
 -- name: GetReportingJobAccount :one
 SELECT * FROM hosted_account WHERE organization_id=$1 AND id=$2;
@@ -101,7 +89,7 @@ SELECT projection FROM hosted_report_queue WHERE organization_id=$1 AND account_
 
 -- name: ListHostedReportWorkSummaries :many
 SELECT r.id,r.report_id,r.kind,r.period_start,r.period_end,r.series_id,r.number,r.created_at,
- r.correction_of,r.owner_id,r.revision,r.status,r.site_ids,r.period,
+ r.correction_of,r.revision,r.status,r.site_ids,r.period,
  jsonb_build_object('complete',r.result->'complete','deadlines',r.result->'deadlines',
  'metrics',COALESCE((SELECT jsonb_object_agg(key,jsonb_build_object('causes',value->'causes')) FROM jsonb_each(r.result->'metrics')),'{}'::jsonb))::jsonb AS result,
  COALESCE((SELECT CASE WHEN bool_or(d.status='confirmed') THEN 'confirmed' WHEN bool_or(d.status='failed') THEN 'failed' ELSE 'unconfirmed' END

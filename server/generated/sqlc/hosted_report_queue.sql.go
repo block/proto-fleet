@@ -64,24 +64,11 @@ WITH candidate AS (
  SELECT q.id FROM hosted_report_queue q JOIN hosted_account a ON a.id=q.account_id AND a.organization_id=q.organization_id
  WHERE q.notification_status IN ('pending','failed') AND q.attempts<5 AND q.retry_at<=$3
  AND (q.lease_until IS NULL OR q.lease_until<=$3) AND NOT a.suspended
- AND EXISTS(SELECT 1 FROM "user" u JOIN user_organization membership ON membership.user_id=u.id
-  WHERE u.id=q.owner_id AND membership.organization_id=q.organization_id AND u.deleted_at IS NULL AND membership.deleted_at IS NULL
-  AND (EXISTS(SELECT 1 FROM hosted_reporting_authority grant_row
-    WHERE grant_row.user_id=u.id AND grant_row.organization_id=q.organization_id AND grant_row.account_id=q.account_id
-    AND grant_row.can_create AND (grant_row.all_sites OR q.site_ids<@grant_row.site_ids)
-    AND (q.projection->'request' IS NULL OR grant_row.all_sites))
-   -- Without a stored grant, account managers hold implicit all-site authority.
-   OR (NOT EXISTS(SELECT 1 FROM hosted_reporting_authority stored
-    WHERE stored.user_id=u.id AND stored.organization_id=q.organization_id AND stored.account_id=q.account_id)
-   AND EXISTS(SELECT 1 FROM user_organization_role uor JOIN role r ON r.id=uor.role_id AND r.organization_id=uor.organization_id
-    JOIN role_permission rp ON rp.role_id=r.id JOIN permission p ON p.id=rp.permission_id
-    WHERE uor.user_id=u.id AND uor.organization_id=q.organization_id AND uor.scope_type='org'
-    AND uor.deleted_at IS NULL AND r.deleted_at IS NULL AND p.key='account:manage'))))
  AND NOT EXISTS(SELECT 1 FROM hosted_account parent WHERE parent.organization_id=a.organization_id AND parent.suspended AND (parent.id=a.parent_id OR parent.depth=0))
  ORDER BY q.retry_at,q.id FOR UPDATE OF q SKIP LOCKED LIMIT 1
 )
 UPDATE hosted_report_queue q SET claim_token=$1,lease_until=$2,attempts=q.attempts+1
-FROM candidate WHERE q.id=candidate.id RETURNING q.id, q.queue_id, q.organization_id, q.account_id, q.work_key, q.owner_id, q.site_ids, q.projection, q.fingerprint, q.generation, q.notification_status, q.attempts, q.retry_at, q.claim_token, q.lease_until, q.created_at, q.updated_at, q.delivered_channel_ids
+FROM candidate WHERE q.id=candidate.id RETURNING q.id, q.queue_id, q.organization_id, q.account_id, q.work_key, q.site_ids, q.projection, q.fingerprint, q.generation, q.notification_status, q.attempts, q.retry_at, q.claim_token, q.lease_until, q.created_at, q.updated_at, q.delivered_channel_ids
 `
 
 type ClaimHostedReportQueueNotificationParams struct {
@@ -99,7 +86,6 @@ func (q *Queries) ClaimHostedReportQueueNotification(ctx context.Context, arg Cl
 		&i.OrganizationID,
 		&i.AccountID,
 		&i.WorkKey,
-		&i.OwnerID,
 		pq.Array(&i.SiteIds),
 		&i.Projection,
 		&i.Fingerprint,
@@ -188,7 +174,7 @@ func (q *Queries) ExhaustExpiredHostedReportQueueNotifications(ctx context.Conte
 }
 
 const getHostedReportQueue = `-- name: GetHostedReportQueue :one
-SELECT id, queue_id, organization_id, account_id, work_key, owner_id, site_ids, projection, fingerprint, generation, notification_status, attempts, retry_at, claim_token, lease_until, created_at, updated_at, delivered_channel_ids FROM hosted_report_queue WHERE organization_id=$1 AND account_id=$2 AND queue_id=$3 FOR UPDATE
+SELECT id, queue_id, organization_id, account_id, work_key, site_ids, projection, fingerprint, generation, notification_status, attempts, retry_at, claim_token, lease_until, created_at, updated_at, delivered_channel_ids FROM hosted_report_queue WHERE organization_id=$1 AND account_id=$2 AND queue_id=$3 FOR UPDATE
 `
 
 type GetHostedReportQueueParams struct {
@@ -206,7 +192,6 @@ func (q *Queries) GetHostedReportQueue(ctx context.Context, arg GetHostedReportQ
 		&i.OrganizationID,
 		&i.AccountID,
 		&i.WorkKey,
-		&i.OwnerID,
 		pq.Array(&i.SiteIds),
 		&i.Projection,
 		&i.Fingerprint,
@@ -273,7 +258,7 @@ func (q *Queries) GetReportingJobAccount(ctx context.Context, arg GetReportingJo
 }
 
 const listHostedReportQueue = `-- name: ListHostedReportQueue :many
-SELECT q.id, q.queue_id, q.organization_id, q.account_id, q.work_key, q.owner_id, q.site_ids, q.projection, q.fingerprint, q.generation, q.notification_status, q.attempts, q.retry_at, q.claim_token, q.lease_until, q.created_at, q.updated_at, q.delivered_channel_ids FROM hosted_report_queue q JOIN hosted_account a ON a.id=q.account_id AND a.organization_id=q.organization_id
+SELECT q.id, q.queue_id, q.organization_id, q.account_id, q.work_key, q.site_ids, q.projection, q.fingerprint, q.generation, q.notification_status, q.attempts, q.retry_at, q.claim_token, q.lease_until, q.created_at, q.updated_at, q.delivered_channel_ids FROM hosted_report_queue q JOIN hosted_account a ON a.id=q.account_id AND a.organization_id=q.organization_id
 WHERE q.organization_id=$1 AND a.account_id=ANY($2::text[])
  AND q.notification_status<>'quiet' AND NOT(COALESCE(q.projection->'reasons','[]'::jsonb) ? 'superseded')
  AND ($3::bigint=0 OR q.id<$3)
@@ -307,7 +292,6 @@ func (q *Queries) ListHostedReportQueue(ctx context.Context, arg ListHostedRepor
 			&i.OrganizationID,
 			&i.AccountID,
 			&i.WorkKey,
-			&i.OwnerID,
 			pq.Array(&i.SiteIds),
 			&i.Projection,
 			&i.Fingerprint,
@@ -384,7 +368,7 @@ func (q *Queries) ListHostedReportQueueEvents(ctx context.Context, queueInternal
 
 const listHostedReportWorkSummaries = `-- name: ListHostedReportWorkSummaries :many
 SELECT r.id,r.report_id,r.kind,r.period_start,r.period_end,r.series_id,r.number,r.created_at,
- r.correction_of,r.owner_id,r.revision,r.status,r.site_ids,r.period,
+ r.correction_of,r.revision,r.status,r.site_ids,r.period,
  jsonb_build_object('complete',r.result->'complete','deadlines',r.result->'deadlines',
  'metrics',COALESCE((SELECT jsonb_object_agg(key,jsonb_build_object('causes',value->'causes')) FROM jsonb_each(r.result->'metrics')),'{}'::jsonb))::jsonb AS result,
  COALESCE((SELECT CASE WHEN bool_or(d.status='confirmed') THEN 'confirmed' WHEN bool_or(d.status='failed') THEN 'failed' ELSE 'unconfirmed' END
@@ -410,7 +394,6 @@ type ListHostedReportWorkSummariesRow struct {
 	Number         int64
 	CreatedAt      time.Time
 	CorrectionOf   sql.NullInt64
-	OwnerID        int64
 	Revision       int64
 	Status         string
 	SiteIds        []int64
@@ -438,7 +421,6 @@ func (q *Queries) ListHostedReportWorkSummaries(ctx context.Context, arg ListHos
 			&i.Number,
 			&i.CreatedAt,
 			&i.CorrectionOf,
-			&i.OwnerID,
 			&i.Revision,
 			&i.Status,
 			pq.Array(&i.SiteIds),
@@ -523,7 +505,7 @@ SET projection=jsonb_set(projection,'{reasons}','["superseded"]'::jsonb),
 WHERE organization_id=$2 AND account_id=$3
  AND NOT(work_key=ANY($4::text[]))
  AND projection->'reasons' IS DISTINCT FROM '["superseded"]'::jsonb
-RETURNING id, queue_id, organization_id, account_id, work_key, owner_id, site_ids, projection, fingerprint, generation, notification_status, attempts, retry_at, claim_token, lease_until, created_at, updated_at, delivered_channel_ids
+RETURNING id, queue_id, organization_id, account_id, work_key, site_ids, projection, fingerprint, generation, notification_status, attempts, retry_at, claim_token, lease_until, created_at, updated_at, delivered_channel_ids
 `
 
 type RetireHostedReportQueueParams struct {
@@ -553,7 +535,6 @@ func (q *Queries) RetireHostedReportQueue(ctx context.Context, arg RetireHostedR
 			&i.OrganizationID,
 			&i.AccountID,
 			&i.WorkKey,
-			&i.OwnerID,
 			pq.Array(&i.SiteIds),
 			&i.Projection,
 			&i.Fingerprint,
@@ -582,7 +563,7 @@ func (q *Queries) RetireHostedReportQueue(ctx context.Context, arg RetireHostedR
 
 const retryHostedReportQueueNotification = `-- name: RetryHostedReportQueueNotification :execrows
 UPDATE hosted_report_queue SET notification_status='pending',attempts=0,retry_at=$3,claim_token=NULL,lease_until=NULL,updated_at=$3
-WHERE id=$1 AND generation=$2 AND notification_status IN ('failed','acknowledged','sent','unrouted','exhausted','blocked')
+WHERE id=$1 AND generation=$2 AND notification_status IN ('failed','acknowledged','sent','unrouted','exhausted')
 `
 
 type RetryHostedReportQueueNotificationParams struct {
@@ -600,14 +581,15 @@ func (q *Queries) RetryHostedReportQueueNotification(ctx context.Context, arg Re
 }
 
 const upsertHostedReportQueue = `-- name: UpsertHostedReportQueue :one
-INSERT INTO hosted_report_queue(queue_id,organization_id,account_id,work_key,owner_id,site_ids,projection,fingerprint,notification_status,retry_at)
-VALUES($1,$2,$3,$4,$5,$6::bigint[],$7,$8,$9,$10)
+INSERT INTO hosted_report_queue(queue_id,organization_id,account_id,work_key,site_ids,projection,fingerprint,notification_status,retry_at)
+VALUES($1,$2,$3,$4,$5::bigint[],$6::jsonb,
+ hosted_report_queue_fingerprint($6::jsonb,$5::bigint[]),$7,$8)
 ON CONFLICT(organization_id,account_id,work_key) DO UPDATE
-SET owner_id=EXCLUDED.owner_id,site_ids=EXCLUDED.site_ids,projection=EXCLUDED.projection,fingerprint=EXCLUDED.fingerprint,
+SET site_ids=EXCLUDED.site_ids,projection=EXCLUDED.projection,fingerprint=EXCLUDED.fingerprint,
  generation=hosted_report_queue.generation+1,notification_status=EXCLUDED.notification_status,retry_at=EXCLUDED.retry_at,
  attempts=0,delivered_channel_ids='{}',claim_token=NULL,lease_until=NULL,updated_at=EXCLUDED.retry_at
 WHERE hosted_report_queue.fingerprint<>EXCLUDED.fingerprint
-RETURNING id, queue_id, organization_id, account_id, work_key, owner_id, site_ids, projection, fingerprint, generation, notification_status, attempts, retry_at, claim_token, lease_until, created_at, updated_at, delivered_channel_ids
+RETURNING id, queue_id, organization_id, account_id, work_key, site_ids, projection, fingerprint, generation, notification_status, attempts, retry_at, claim_token, lease_until, created_at, updated_at, delivered_channel_ids
 `
 
 type UpsertHostedReportQueueParams struct {
@@ -615,10 +597,8 @@ type UpsertHostedReportQueueParams struct {
 	OrganizationID     int64
 	AccountID          int64
 	WorkKey            string
-	OwnerID            int64
 	SiteIds            []int64
 	Projection         json.RawMessage
-	Fingerprint        string
 	NotificationStatus string
 	NowAt              time.Time
 }
@@ -629,10 +609,8 @@ func (q *Queries) UpsertHostedReportQueue(ctx context.Context, arg UpsertHostedR
 		arg.OrganizationID,
 		arg.AccountID,
 		arg.WorkKey,
-		arg.OwnerID,
 		pq.Array(arg.SiteIds),
 		arg.Projection,
-		arg.Fingerprint,
 		arg.NotificationStatus,
 		arg.NowAt,
 	)
@@ -643,7 +621,6 @@ func (q *Queries) UpsertHostedReportQueue(ctx context.Context, arg UpsertHostedR
 		&i.OrganizationID,
 		&i.AccountID,
 		&i.WorkKey,
-		&i.OwnerID,
 		pq.Array(&i.SiteIds),
 		&i.Projection,
 		&i.Fingerprint,

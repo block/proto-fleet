@@ -1056,6 +1056,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getContainerIdentifiersForCommandsStmt, err = db.PrepareContext(ctx, getContainerIdentifiersForCommands); err != nil {
 		return nil, fmt.Errorf("error preparing query GetContainerIdentifiersForCommands: %w", err)
 	}
+	if q.getContainerMeterReportingHourClosureStmt, err = db.PrepareContext(ctx, getContainerMeterReportingHourClosure); err != nil {
+		return nil, fmt.Errorf("error preparing query GetContainerMeterReportingHourClosure: %w", err)
+	}
 	if q.getContainerMiningTargetStmt, err = db.PrepareContext(ctx, getContainerMiningTarget); err != nil {
 		return nil, fmt.Errorf("error preparing query GetContainerMiningTarget: %w", err)
 	}
@@ -1878,9 +1881,6 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.hostedReportPublicIDStmt, err = db.PrepareContext(ctx, hostedReportPublicID); err != nil {
 		return nil, fmt.Errorf("error preparing query HostedReportPublicID: %w", err)
 	}
-	if q.hostedReportingUserUUIDStmt, err = db.PrepareContext(ctx, hostedReportingUserUUID); err != nil {
-		return nil, fmt.Errorf("error preparing query HostedReportingUserUUID: %w", err)
-	}
 	if q.initializeDeviceWorkerNameStmt, err = db.PrepareContext(ctx, initializeDeviceWorkerName); err != nil {
 		return nil, fmt.Errorf("error preparing query InitializeDeviceWorkerName: %w", err)
 	}
@@ -2037,6 +2037,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listAccountAnalysisEnergyContextMetadataStmt, err = db.PrepareContext(ctx, listAccountAnalysisEnergyContextMetadata); err != nil {
 		return nil, fmt.Errorf("error preparing query ListAccountAnalysisEnergyContextMetadata: %w", err)
 	}
+	if q.listAccountAnalysisPowerHoursStmt, err = db.PrepareContext(ctx, listAccountAnalysisPowerHours); err != nil {
+		return nil, fmt.Errorf("error preparing query ListAccountAnalysisPowerHours: %w", err)
+	}
 	if q.listAccountRepairTicketCommentsStmt, err = db.PrepareContext(ctx, listAccountRepairTicketComments); err != nil {
 		return nil, fmt.Errorf("error preparing query ListAccountRepairTicketComments: %w", err)
 	}
@@ -2138,6 +2141,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.listCompletedTicketsStmt, err = db.PrepareContext(ctx, listCompletedTickets); err != nil {
 		return nil, fmt.Errorf("error preparing query ListCompletedTickets: %w", err)
+	}
+	if q.listContainerMeterReportingHoursStmt, err = db.PrepareContext(ctx, listContainerMeterReportingHours); err != nil {
+		return nil, fmt.Errorf("error preparing query ListContainerMeterReportingHours: %w", err)
 	}
 	if q.listContainerModuleHistoryStmt, err = db.PrepareContext(ctx, listContainerModuleHistory); err != nil {
 		return nil, fmt.Errorf("error preparing query ListContainerModuleHistory: %w", err)
@@ -4062,6 +4068,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.useHostedAccountHistoryCustomPlanStmt, err = db.PrepareContext(ctx, useHostedAccountHistoryCustomPlan); err != nil {
 		return nil, fmt.Errorf("error preparing query UseHostedAccountHistoryCustomPlan: %w", err)
 	}
+	if q.waitForContainerMeterHourCloserStmt, err = db.PrepareContext(ctx, waitForContainerMeterHourCloser); err != nil {
+		return nil, fmt.Errorf("error preparing query WaitForContainerMeterHourCloser: %w", err)
+	}
 	if q.withdrawContainerModuleIdentitiesStmt, err = db.PrepareContext(ctx, withdrawContainerModuleIdentities); err != nil {
 		return nil, fmt.Errorf("error preparing query WithdrawContainerModuleIdentities: %w", err)
 	}
@@ -5793,6 +5802,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getContainerIdentifiersForCommandsStmt: %w", cerr)
 		}
 	}
+	if q.getContainerMeterReportingHourClosureStmt != nil {
+		if cerr := q.getContainerMeterReportingHourClosureStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getContainerMeterReportingHourClosureStmt: %w", cerr)
+		}
+	}
 	if q.getContainerMiningTargetStmt != nil {
 		if cerr := q.getContainerMiningTargetStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getContainerMiningTargetStmt: %w", cerr)
@@ -7163,11 +7177,6 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing hostedReportPublicIDStmt: %w", cerr)
 		}
 	}
-	if q.hostedReportingUserUUIDStmt != nil {
-		if cerr := q.hostedReportingUserUUIDStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing hostedReportingUserUUIDStmt: %w", cerr)
-		}
-	}
 	if q.initializeDeviceWorkerNameStmt != nil {
 		if cerr := q.initializeDeviceWorkerNameStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing initializeDeviceWorkerNameStmt: %w", cerr)
@@ -7428,6 +7437,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listAccountAnalysisEnergyContextMetadataStmt: %w", cerr)
 		}
 	}
+	if q.listAccountAnalysisPowerHoursStmt != nil {
+		if cerr := q.listAccountAnalysisPowerHoursStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listAccountAnalysisPowerHoursStmt: %w", cerr)
+		}
+	}
 	if q.listAccountRepairTicketCommentsStmt != nil {
 		if cerr := q.listAccountRepairTicketCommentsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listAccountRepairTicketCommentsStmt: %w", cerr)
@@ -7596,6 +7610,11 @@ func (q *Queries) Close() error {
 	if q.listCompletedTicketsStmt != nil {
 		if cerr := q.listCompletedTicketsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listCompletedTicketsStmt: %w", cerr)
+		}
+	}
+	if q.listContainerMeterReportingHoursStmt != nil {
+		if cerr := q.listContainerMeterReportingHoursStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listContainerMeterReportingHoursStmt: %w", cerr)
 		}
 	}
 	if q.listContainerModuleHistoryStmt != nil {
@@ -10803,6 +10822,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing useHostedAccountHistoryCustomPlanStmt: %w", cerr)
 		}
 	}
+	if q.waitForContainerMeterHourCloserStmt != nil {
+		if cerr := q.waitForContainerMeterHourCloserStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing waitForContainerMeterHourCloserStmt: %w", cerr)
+		}
+	}
 	if q.withdrawContainerModuleIdentitiesStmt != nil {
 		if cerr := q.withdrawContainerModuleIdentitiesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing withdrawContainerModuleIdentitiesStmt: %w", cerr)
@@ -11196,6 +11220,7 @@ type Queries struct {
 	getCancelledEnrollmentByFleetNodeStmt                       *sql.Stmt
 	getConnectedPostgresIdentityStmt                            *sql.Stmt
 	getContainerIdentifiersForCommandsStmt                      *sql.Stmt
+	getContainerMeterReportingHourClosureStmt                   *sql.Stmt
 	getContainerMiningTargetStmt                                *sql.Stmt
 	getContainerModuleIdentitiesStmt                            *sql.Stmt
 	getContainerModuleScopeStmt                                 *sql.Stmt
@@ -11470,7 +11495,6 @@ type Queries struct {
 	hostedReportDeliveryStatusStmt                              *sql.Stmt
 	hostedReportEvidenceSitesStmt                               *sql.Stmt
 	hostedReportPublicIDStmt                                    *sql.Stmt
-	hostedReportingUserUUIDStmt                                 *sql.Stmt
 	initializeDeviceWorkerNameStmt                              *sql.Stmt
 	initializeHashboardWorkerNameStmt                           *sql.Stmt
 	initializeReportingInputsStmt                               *sql.Stmt
@@ -11523,6 +11547,7 @@ type Queries struct {
 	linkRepairTicketToHashboardObligationsStmt                  *sql.Stmt
 	listAccountAnalysesStmt                                     *sql.Stmt
 	listAccountAnalysisEnergyContextMetadataStmt                *sql.Stmt
+	listAccountAnalysisPowerHoursStmt                           *sql.Stmt
 	listAccountRepairTicketCommentsStmt                         *sql.Stmt
 	listAccountRepairTicketTargetsStmt                          *sql.Stmt
 	listAccountRepairTicketsStmt                                *sql.Stmt
@@ -11557,6 +11582,7 @@ type Queries struct {
 	listClearedBoardPoolIntentsStmt                             *sql.Stmt
 	listCompletedTicketAssigneesStmt                            *sql.Stmt
 	listCompletedTicketsStmt                                    *sql.Stmt
+	listContainerMeterReportingHoursStmt                        *sql.Stmt
 	listContainerModuleHistoryStmt                              *sql.Stmt
 	listContainerPlacementsStmt                                 *sql.Stmt
 	listContainerSiteStatsStmt                                  *sql.Stmt
@@ -12198,6 +12224,7 @@ type Queries struct {
 	upsertReleaseChannelFirmwareStmt                            *sql.Stmt
 	upsertReleaseChannelSettingStmt                             *sql.Stmt
 	useHostedAccountHistoryCustomPlanStmt                       *sql.Stmt
+	waitForContainerMeterHourCloserStmt                         *sql.Stmt
 	withdrawContainerModuleIdentitiesStmt                       *sql.Stmt
 	withdrawHashboardReadingsStmt                               *sql.Stmt
 }
@@ -12550,6 +12577,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getCancelledEnrollmentByFleetNodeStmt:                       q.getCancelledEnrollmentByFleetNodeStmt,
 		getConnectedPostgresIdentityStmt:                            q.getConnectedPostgresIdentityStmt,
 		getContainerIdentifiersForCommandsStmt:                      q.getContainerIdentifiersForCommandsStmt,
+		getContainerMeterReportingHourClosureStmt:                   q.getContainerMeterReportingHourClosureStmt,
 		getContainerMiningTargetStmt:                                q.getContainerMiningTargetStmt,
 		getContainerModuleIdentitiesStmt:                            q.getContainerModuleIdentitiesStmt,
 		getContainerModuleScopeStmt:                                 q.getContainerModuleScopeStmt,
@@ -12824,7 +12852,6 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		hostedReportDeliveryStatusStmt:                              q.hostedReportDeliveryStatusStmt,
 		hostedReportEvidenceSitesStmt:                               q.hostedReportEvidenceSitesStmt,
 		hostedReportPublicIDStmt:                                    q.hostedReportPublicIDStmt,
-		hostedReportingUserUUIDStmt:                                 q.hostedReportingUserUUIDStmt,
 		initializeDeviceWorkerNameStmt:                              q.initializeDeviceWorkerNameStmt,
 		initializeHashboardWorkerNameStmt:                           q.initializeHashboardWorkerNameStmt,
 		initializeReportingInputsStmt:                               q.initializeReportingInputsStmt,
@@ -12877,6 +12904,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		linkRepairTicketToHashboardObligationsStmt:                  q.linkRepairTicketToHashboardObligationsStmt,
 		listAccountAnalysesStmt:                                     q.listAccountAnalysesStmt,
 		listAccountAnalysisEnergyContextMetadataStmt:                q.listAccountAnalysisEnergyContextMetadataStmt,
+		listAccountAnalysisPowerHoursStmt:                           q.listAccountAnalysisPowerHoursStmt,
 		listAccountRepairTicketCommentsStmt:                         q.listAccountRepairTicketCommentsStmt,
 		listAccountRepairTicketTargetsStmt:                          q.listAccountRepairTicketTargetsStmt,
 		listAccountRepairTicketsStmt:                                q.listAccountRepairTicketsStmt,
@@ -12911,6 +12939,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listClearedBoardPoolIntentsStmt:                             q.listClearedBoardPoolIntentsStmt,
 		listCompletedTicketAssigneesStmt:                            q.listCompletedTicketAssigneesStmt,
 		listCompletedTicketsStmt:                                    q.listCompletedTicketsStmt,
+		listContainerMeterReportingHoursStmt:                        q.listContainerMeterReportingHoursStmt,
 		listContainerModuleHistoryStmt:                              q.listContainerModuleHistoryStmt,
 		listContainerPlacementsStmt:                                 q.listContainerPlacementsStmt,
 		listContainerSiteStatsStmt:                                  q.listContainerSiteStatsStmt,
@@ -13552,6 +13581,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		upsertReleaseChannelFirmwareStmt:                            q.upsertReleaseChannelFirmwareStmt,
 		upsertReleaseChannelSettingStmt:                             q.upsertReleaseChannelSettingStmt,
 		useHostedAccountHistoryCustomPlanStmt:                       q.useHostedAccountHistoryCustomPlanStmt,
+		waitForContainerMeterHourCloserStmt:                         q.waitForContainerMeterHourCloserStmt,
 		withdrawContainerModuleIdentitiesStmt:                       q.withdrawContainerModuleIdentitiesStmt,
 		withdrawHashboardReadingsStmt:                               q.withdrawHashboardReadingsStmt,
 	}

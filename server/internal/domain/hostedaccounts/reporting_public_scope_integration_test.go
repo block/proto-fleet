@@ -24,7 +24,7 @@ import (
 func TestHostedReportPublicEvidencePeriodScopeAndFrozenHistory(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Scoped evidence client", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	_, reviewer := reportActors(t, f, client.AccountID)
 	miner := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
 	var site int64
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO site(org_id,name,slug) VALUES($1,'Scoped evidence site','scoped-evidence-site') RETURNING id`, f.org).Scan(&site))
@@ -64,7 +64,7 @@ func TestHostedReportPublicEvidencePeriodScopeAndFrozenHistory(t *testing.T) {
 	savedReportInputs(t, f, client.AccountID, reviewer, input, 0)
 	publish := func(period reporting.Period, revision int64) hostedaccounts.ReportRecord {
 		t.Helper()
-		draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: period, InputRevision: revision, OwnerUserID: owner})
+		draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: period, InputRevision: revision})
 		require.NoError(t, err)
 		issued, err := f.svc.PublishReport(t.Context(), reviewer, f.org, client.AccountID, draft.ReportID, draft.Revision, "reviewed incomplete sources")
 		require.NoError(t, err)
@@ -82,7 +82,7 @@ func TestHostedReportPublicEvidencePeriodScopeAndFrozenHistory(t *testing.T) {
 	observed := start.AddDate(0, 5, 0)
 	reportEvidenceHours(t, f.db, f, interval, observed, 1, 1, 100e12)
 	annual := reporting.Period{Kind: "annual", Start: start, End: end, AsOf: reportAsOf(t, f), Timezone: "UTC"}
-	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: annual, InputRevision: 2, OwnerUserID: owner})
+	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: annual, InputRevision: 2})
 	require.NoError(t, err)
 	held := []string{fmt.Sprintf("%d %s closed 1", interval, observed.Format(time.RFC3339))}
 	require.Equal(t, held, frozenReportEvidence(t, f, draft.ID))

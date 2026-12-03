@@ -68,8 +68,14 @@ func runCommand(ctx context.Context, sender Sender, fleetNodeID int64, minimumCo
 			recordCommandAck(span, ev.Ack)
 			// Let discovery describe incomplete results; pairing ignores ACK-only events.
 			if ev.Ack.GetCode() == gatewaypb.AckCode_ACK_CODE_PARTIAL {
+				var detail slog.Attr
+				if kind == ReportKindPair {
+					detail = slog.String("ack_code", ev.Ack.GetCode().String())
+				} else {
+					detail = slog.String("detail", ev.Ack.GetErrorMessage())
+				}
 				slog.Warn("fleet node command completed partially",
-					"fleet_node_id", fleetNodeID, "command", noun, "detail", ev.Ack.GetErrorMessage())
+					slog.Int64("fleet_node_id", fleetNodeID), slog.String("command", noun), detail)
 				_, err := onData(ev)
 				return true, err
 			}

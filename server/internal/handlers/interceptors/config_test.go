@@ -19,6 +19,7 @@ import (
 	"github.com/block/proto-fleet/server/generated/grpc/fleetmanagement/v1/fleetmanagementv1connect"
 	fleetnodeadmin "github.com/block/proto-fleet/server/generated/grpc/fleetnodeadmin/v1"
 	"github.com/block/proto-fleet/server/generated/grpc/fleetnodeadmin/v1/fleetnodeadminv1connect"
+	"github.com/block/proto-fleet/server/generated/grpc/foremanimport/v1/foremanimportv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/infrastructure/v1/infrastructurev1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/instance/v1/instancev1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/invitation/v1/invitationv1connect"
@@ -406,4 +407,16 @@ func TestWorkerNameBatchAuthorizationRequiresSessionAndRedactsPasswords(t *testi
 	assert.True(t, SensitiveBodyProcedures[procedure])
 	assert.False(t, allowsSelectedAccount(procedure))
 	assert.False(t, allowsAccountKey(procedure))
+}
+
+func TestCredentialRequestProceduresRedactErrors(t *testing.T) {
+	logging := NewRequestLoggingInterceptor(slog.LevelInfo, RedactedRequestProcedures, RedactedResponseProcedures)
+	for _, procedure := range []string{
+		fleetnodeadminv1connect.FleetNodeAdminServicePairDiscoveredDevicesOnFleetNodeProcedure,
+		foremanimportv1connect.ForemanImportServiceImportFromForemanProcedure,
+		foremanimportv1connect.ForemanImportServiceCompleteImportProcedure,
+		authv1connect.AuthServiceAuthenticateProcedure,
+	} {
+		assert.True(t, logging.redactsError(procedure), procedure)
+	}
 }

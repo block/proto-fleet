@@ -41,7 +41,9 @@ The client report library also contains **Generate report** analyses for miner
 performance, energy usage and issues/repairs. These immutable account-shared
 snapshots have CSV exports and do not enter the official report publication or cadence
 workflow. Performance uses historical allocation-authorized readings; energy
-uses saved whole meter intervals; repair activity uses client-visible tickets
+uses saved whole meter intervals and, for a declared container, the Fleet
+facility meter hold. It also shows an estimate of the energy of each covered
+asset from its sampled power. The estimate is not metered energy; repair activity uses client-visible tickets
 and labels status as current at generation. Performance calls positive-hash
 sample percentage **Observed hashing availability**, not contractual uptime;
 intentional curtailment can lower it. Existing saved snapshots and CSVs retain
@@ -92,8 +94,8 @@ the timezone or reporting-year boundary needs no source reference; any
 configuration holding contract evidence, and every register change, does.
 Record the agreement reference, holidays, source identities and representative
 evidence. Schedule starts are explicit first
-required monthly, quarterly and annual periods, with a reporting owner and
-supporting calendar reference. An omitted cadence is not inferred from an
+required monthly, quarterly and annual periods, each with a supporting calendar
+reference. An omitted cadence is not inferred from an
 allocation date. Check each configuration revision against its source before saving.
 Only account team managers can select or change authorized representatives.
 Report creators can preserve those recipients while editing other settings.
@@ -223,7 +225,7 @@ views also show pending drafts. Earlier publications are available in the
 secondary **Publication history** section when a replacement exists. The stored
 correction relationship and publication numbers remain unchanged internally.
 
-Ad hoc requests retain their receipt time, requester, scope, owner, target,
+Ad hoc requests retain their receipt time, requester, scope, target,
 limitations and communication/delivery references. Requested drafts retain the
 canonical request identity and original receipt. A confirmed delivery of a linked
 issued report fulfills that request. For packages delivered outside Fleet,
@@ -286,7 +288,8 @@ credit calculations, episode continuity and backlog conventions. A readiness
 flag cannot supply a missing formula or source. Reviewed external
 calculation results remain explicitly provisional, with their supporting
 reference. Missing contractual definitions produce unavailable values. Power is
-not metered energy, positive hashrate is not contractual uptime or pool reporting,
+not metered energy (the equipment energy estimate of the energy analysis is
+labelled as an estimate and does not enter official reports), positive hashrate is not contractual uptime or pool reporting,
 and runtime-job health is not dashboard availability. Dashboard availability
 remains unavailable without independent client-visible probe evidence.
 
