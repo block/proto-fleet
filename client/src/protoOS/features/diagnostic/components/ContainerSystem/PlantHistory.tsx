@@ -108,50 +108,103 @@ function transitionLabel(event: PlantTransition) {
     if (event.previous === false && event.value) return "Alarm started";
     return event.value ? "Alarm active" : "Alarm cleared";
   }
-  if (event.category === "fault" && event.name === "error_bitmap" && typeof event.value === "number") {
-    if (event.value === 0) {
-      if (typeof event.previous === "number" && event.previous !== 0) {
-        return `Errors cleared (previous flags ${flagValue(event.previous)})`;
-      }
-      return "No error flags";
-    }
-    if (typeof event.previous === "number" && event.previous !== 0 && event.previous !== event.value) {
-      return `Error flags changed from ${flagValue(event.previous)} to ${flagValue(event.value)}`;
-    }
-    return `Controller reported errors (flags ${flagValue(event.value)})`;
-  }
-  if (event.category === "fault" && event.name === "fault_code" && typeof event.value === "number") {
-    if (event.value !== 0 && event.previous === 0) return `Controller reported code ${event.value}`;
-    if (event.value === 0 && typeof event.previous === "number" && event.previous !== 0) {
-      return `Code ${event.previous} cleared`;
-    }
-  }
   const current = valueLabel(event.value, event.unit);
   if (event.previous === undefined) return current;
   return `Changed from ${valueLabel(event.previous, event.unit)} to ${current}`;
+}
+
+function isFaultReading(event: PlantTransition) {
+  return (
+    (!event.category || event.category === "fault") && (event.name === "fault_code" || event.name === "error_bitmap")
+  );
+}
+
+function groupTransitions(events: PlantTransition[]) {
+  const rows: PlantTransition[][] = [];
+  const faultGroups = new Map<string, PlantTransition[]>();
+  for (const event of events) {
+    if (isFaultReading(event) && event.component && event.observedAt && Number.isFinite(Date.parse(event.observedAt))) {
+      // Keep the original timestamp precision. Separate changes can occur within one millisecond.
+      const key = JSON.stringify([event.component, event.observedAt]);
+      const group = faultGroups.get(key);
+      if (group) {
+        group.push(event);
+        continue;
+      }
+      const readings = [event];
+      faultGroups.set(key, readings);
+      rows.push(readings);
+    } else {
+      rows.push([event]);
+    }
+  }
+  return rows;
+}
+
+function faultChange(event: PlantTransition) {
+  if (typeof event.value !== "number") return "Fault reading updated";
+  if (event.value === 0) {
+    return typeof event.previous === "number" && event.previous !== 0 ? "Fault cleared" : "No fault in this reading";
+  }
+  if (typeof event.previous === "number" && event.previous !== 0 && event.previous !== event.value)
+    return "Fault changed";
+  return "Fault detected";
+}
+
+function faultDetail(event: PlantTransition) {
+  const format = (value: PlantTransition["value"]) =>
+    event.name === "error_bitmap" && typeof value === "number" ? flagValue(value) : valueLabel(value, event.unit);
+  const name = event.name === "error_bitmap" ? "Error flags" : "Fault code";
+  if (event.previous === undefined) return `${name}: ${format(event.value)}`;
+  return `${name}: ${format(event.previous)} to ${format(event.value)}`;
 }
 
 function TransitionRows({ events }: { events: PlantTransition[] }) {
   if (!events.length) return <p>No recorded events.</p>;
   return (
     <ul className="divide-y divide-core-primary-10">
-      {rowsWithKeys(events, (event) => [event.id, event.observedAt, event.component, event.category, event.name]).map(
-        ({ row: event, key }) => (
+      {rowsWithKeys(groupTransitions(events), ([event]) => [
+        event.id,
+        event.observedAt,
+        event.component,
+        event.category,
+        event.name,
+      ]).map(({ row, key }) => {
+        const event = row[0];
+        const component = event.component ? plantComponentLabel(event.component) : "Component unknown";
+        const time = formatControllerTime(event.observedAt) || "Event time unknown";
+        if (isFaultReading(event)) {
+          const change = faultChange(event);
+          const summary = row.every((reading) => faultChange(reading) === change) ? change : "Fault readings changed";
+          return (
+            <li key={key} className="py-3">
+              <details>
+                <summary className="cursor-pointer text-emphasis-300">
+                  {component} · {summary}
+                </summary>
+                {rowsWithKeys(row, (reading) => [reading.id, reading.name]).map(({ row: reading, key: readingKey }) => (
+                  <p key={readingKey}>{faultDetail(reading)}</p>
+                ))}
+              </details>
+              <p>{time}</p>
+            </li>
+          );
+        }
+        return (
           <li key={key} className="py-3">
             <p className="text-emphasis-300">
-              {event.name === "error_bitmap" ? "Error flags" : plantSettingLabel(event.name)} ·{" "}
-              {event.component ? plantComponentLabel(event.component) : "Component unknown"}
+              {plantSettingLabel(event.name)} · {component}
             </p>
             <p>
-              {formatControllerTime(event.observedAt) || "Event time unknown"}
+              {time}
               {event.category && !isPlantAlarmEvent(event.category) && event.category !== "fault"
                 ? ` · ${plantName(event.category)}`
                 : null}
             </p>
             <p>{transitionLabel(event)}</p>
           </li>
-        ),
-      )}
+        );
+      })}
     </ul>
   );
 }

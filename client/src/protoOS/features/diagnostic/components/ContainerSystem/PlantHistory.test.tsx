@@ -117,6 +117,20 @@ test("keeps undated events visible when the controller cannot supply the next pa
   expect(screen.queryByRole("button", { name: "Older events" })).not.toBeInTheDocument();
 });
 
+test("keeps undated faults separate and summarizes mixed readings without claiming the fault cleared", async () => {
+  const code = { component: "fan-2", name: "fault_code", previous: 7, value: 0 };
+  const observedAt = "2026-11-20T12:00:00Z";
+  adapter.getPlantHistory.mockResolvedValue({
+    events: [code, code, { ...code, observedAt }, { ...code, observedAt, name: "error_bitmap", previous: 0, value: 8 }],
+  });
+  render(<PlantHistory />);
+  await openHistory();
+  fireEvent.mouseDown(screen.getByRole("button", { name: "Events" }));
+  await advance(0);
+  expect(screen.getAllByText("Fan 2 · Fault cleared")).toHaveLength(2);
+  expect(screen.getByText("Fan 2 · Fault readings changed")).toBeInTheDocument();
+});
+
 test("shows every event when older firmware repeats or omits identifiers", async () => {
   const errors = vi.spyOn(console, "error");
   try {

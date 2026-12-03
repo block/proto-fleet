@@ -130,13 +130,14 @@ test("inspects CT1 alarm episodes and component transitions", async ({ page }) =
     await expect(fan.getByText("Fault code: 4")).toBeVisible();
     await expect(fan.getByText("Error flags: Unavailable")).toBeVisible();
     await expect(history.getByText("Power distribution unit 1 · Fault status unknown")).toBeVisible();
-    await expect(history.getByText("Fault code · Power distribution unit 1")).toBeVisible();
-    await expect(history.getByText("Code 7 cleared")).toBeVisible();
+    await expect(history.getByText("Power distribution unit 1 · Fault cleared")).toBeVisible();
+    await history.getByText("Power distribution unit 1 · Fault cleared", { exact: true }).click();
+    await expect(history.getByText("Fault code: 7 to 0")).toBeVisible();
     await history.getByRole("button", { name: "Older faults" }).click();
-    await expect(history.getByText("Fault code · Power distribution unit 2", { exact: true })).toHaveCount(1);
+    await expect(history.getByText("Power distribution unit 2 · Fault detected", { exact: true })).toHaveCount(1);
     await expect(history.getByRole("button", { name: "Older faults" })).toHaveCount(0);
     await history.getByRole("button", { name: "Newer faults" }).click();
-    await expect(history.getByText("Fault code · Power distribution unit 1", { exact: true })).toBeVisible();
+    await expect(history.getByText("Power distribution unit 1 · Fault cleared", { exact: true })).toBeVisible();
     await expect(history.getByText(/Last reading .*out of date/)).toBeVisible();
   });
 
@@ -224,13 +225,21 @@ test.describe("plant history from the simulator", () => {
       await expect(component.getByText("Fault code: 7")).toBeVisible();
       await expect(flags).toBeVisible();
       await expect(history.getByText("Air conditioner 1 · No faults reported")).toBeVisible();
-      await expect(history.getByText("Controller reported errors (flags 0x8)")).toBeVisible();
-      await expect(history.getByText("Errors cleared (previous flags 0x4)")).toBeVisible();
-      await expect(history.getByText("Code 7 cleared")).toBeVisible();
+      const cleared = history.getByRole("listitem").filter({ hasText: "Air conditioner 1 · Fault cleared" });
+      await expect(cleared).toHaveCount(1);
+      await expect(cleared.getByText("Error flags: 0x4 to 0x0")).toBeHidden();
+      await cleared.getByText("Air conditioner 1 · Fault cleared", { exact: true }).click();
+      await expect(cleared.getByText("Error flags: 0x4 to 0x0")).toBeVisible();
+      await expect(cleared.getByText("Fault code: 7 to 0")).toBeVisible();
     });
 
     await test.step("inspect operating settings alongside the event history", async () => {
       await history.getByRole("button", { name: "Events" }).click();
+      const detected = history.getByRole("listitem").filter({ hasText: "Air conditioner 2 · Fault detected" });
+      await expect(detected).toHaveCount(1);
+      await expect(detected.getByText("Error flags: 0x0 to 0x8")).toBeHidden();
+      await detected.getByText("Air conditioner 2 · Fault detected", { exact: true }).click();
+      await expect(detected.getByText("Error flags: 0x0 to 0x8")).toBeVisible();
       await expect(history.getByText("Alarm cleared")).toBeVisible();
       await history.getByText("Operating settings", { exact: true }).click();
       await expect(history.getByText("Coolant pump speed · 50 Hz")).toBeVisible();
