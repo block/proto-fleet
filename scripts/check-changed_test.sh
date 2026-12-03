@@ -398,4 +398,15 @@ if [ "$("${ui_test_compose[@]}" config --format json \
   exit 1
 fi
 
+# The test database must coexist with the dev stack and with other worktrees.
+docker compose -p fleet-test-check -f server/docker-compose.test-db.yaml config --format json |
+  jq -e '
+    (.services | keys == ["test-db"]) and
+    (.services."test-db".environment.POSTGRES_PASSWORD == "fleet-test-check") and
+    (.services."test-db".ports | length == 1) and
+    (.services."test-db".ports[0] | .host_ip == "127.0.0.1" and .target == 5432 and .published == null) and
+    (.volumes."timescaledb-data".name == "fleet-test-check_timescaledb-data") and
+    (.networks."fleet-network" | .name == "fleet-test-check_fleet-network" and .ipam.config == null)
+  ' >/dev/null || { echo "Test database resources must be isolated per worktree" >&2; exit 1; }
+
 echo "developer workflow configuration and agent skill parity passed"
