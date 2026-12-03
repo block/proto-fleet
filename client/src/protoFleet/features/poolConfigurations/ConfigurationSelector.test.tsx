@@ -50,3 +50,44 @@ it("does not offer removal or assignment when the container assignment is alread
   expect(api.removal).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "Assign" })).not.toBeInTheDocument();
 });
+
+it("shows Stratum V2 translation bridge notice only when selecting an SV2 pool for SV1 firmware", async () => {
+  const sv2Config = {
+    configurationId: "cfg-sv2",
+    name: "SV2 Pool",
+    version: 1n,
+    pools: [
+      {
+        slotId: "s1",
+        url: "stratum2+tcp://v2.pool.example.com:3336/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72",
+        username: "alice",
+        workerTemplate: "{miner_name}",
+        hasPassword: false,
+      },
+    ],
+  };
+  const sv1Config = {
+    configurationId: "cfg-sv1",
+    name: "SV1 Pool",
+    version: 1n,
+    pools: [{ slotId: "s2", url: "stratum+tcp://pool.example.com:3333", username: "alice", workerTemplate: "" }],
+  };
+  api.listConfigurations.mockResolvedValue({ configurations: [sv2Config, sv1Config], nextPageToken: "" });
+  api.getAssignments.mockResolvedValue({
+    assignments: [
+      { configurationId: "cfg-sv2", deviceId: 1n, deviceIdentifier: "miner-1", sv2BridgeEligible: true },
+      { configurationId: "cfg-sv2", deviceId: 2n, deviceIdentifier: "miner-2", sv2BridgeEligible: false },
+    ],
+    selectedCount: 2n,
+  });
+
+  render(<ConfigurationSelector deviceIdentifiers={["miner-1", "miner-2"]} onDismiss={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Authenticate" }));
+
+  const callout = await screen.findByTestId("sv2-bridge-callout");
+  expect(callout).toHaveTextContent("1 miner without native Stratum V2 firmware");
+
+  // Switching to an SV1 configuration hides the bridge notice.
+  fireEvent.click(screen.getByText("SV1 Pool"));
+  expect(screen.queryByTestId("sv2-bridge-callout")).not.toBeInTheDocument();
+});

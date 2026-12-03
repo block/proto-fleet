@@ -9,8 +9,9 @@ import (
 )
 
 type EquipmentAssignments struct {
-	Assignments   []sqlc.ListPoolEquipmentAssignmentsRow
-	SelectedCount int64
+	Assignments    []sqlc.ListPoolEquipmentAssignmentsRow
+	BridgeEligible map[int64]bool
+	SelectedCount  int64
 }
 
 // GetAssignments reads current intent without requiring write permission or
@@ -48,12 +49,28 @@ func (s *Service) GetAssignments(ctx context.Context, accountID string, identifi
 		if err != nil {
 			return EquipmentAssignments{}, err
 		}
-		result := EquipmentAssignments{SelectedCount: int64(len(identifiers) + len(deviceIDs))}
+		result := EquipmentAssignments{SelectedCount: int64(len(identifiers) + len(deviceIDs)), BridgeEligible: make(map[int64]bool, len(rows))}
+		type modelEligibilityKey struct {
+			driver, manufacturer, model string
+			fleetNodePaired             bool
+		}
+		eligibilityCache := make(map[modelEligibilityKey]bool)
 		seen := make(map[int64]bool, len(rows))
 		for _, row := range rows {
 			if visible(row.SiteID) {
 				applyDeviceLifecycleStatus(&row, events)
 				result.Assignments = append(result.Assignments, row)
+				if s.sv2BridgeEligibleFn != nil {
+					k := modelEligibilityKey{driver: row.DriverName, manufacturer: row.Manufacturer, model: row.Model, fleetNodePaired: row.FleetNodePaired}
+					eligible, cached := eligibilityCache[k]
+					if !cached {
+						eligible = s.sv2BridgeEligibleFn(ctx, row.DriverName, row.Manufacturer, row.Model, row.FleetNodePaired)
+						eligibilityCache[k] = eligible
+					}
+					if eligible {
+						result.BridgeEligible[row.DeviceID] = true
+					}
+				}
 				seen[row.DeviceID] = true
 			}
 		}

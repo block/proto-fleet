@@ -64,6 +64,10 @@ message EquipmentAssignment {
   google.protobuf.Timestamp updated_at = 11;
   string device_name = 12;
   string mac_address = 13;
+  // True when the active assignment routes this equipment through Fleet's local Stratum V2 translation bridge.
+  bool sv2_translated = 14;
+  // True when this equipment lacks native Stratum V2 support and can use Fleet's local translation bridge.
+  bool sv2_bridge_eligible = 15;
 }
 message GetAssignmentsResponse {
   // Visible equipment owned by this scope, including equipment without assignments.
@@ -187,6 +191,8 @@ message ReviewEditResponse {
   int64 affected_hashboards = 5;
   google.protobuf.Timestamp expires_at = 6;
   repeated ReviewedEquipment equipment = 7;
+  // Number of affected miners whose firmware uses Fleet's local Stratum V2 translation bridge. The server derives this count.
+  int64 translated_miners = 8 [(buf.validate.field).int64.gte = 0];
 }
 message ReviewedEquipment {
   string kind = 1;
@@ -274,6 +280,8 @@ message OperationTarget {
   string device_identifier = 6;
   google.protobuf.Timestamp updated_at = 7;
   string mac_address = 8;
+  // True when Fleet routes this target through the local Stratum V2 translation bridge.
+  bool sv2_translated = 9;
 }
 message GetOperationResponse {
   // apply, clear, or unassign
@@ -293,6 +301,8 @@ message ReviewAssignmentResponse {
   int64 affected_hashboards = 4;
   google.protobuf.Timestamp expires_at = 5;
   repeated ReviewedEquipment equipment = 6;
+  // Number of affected miners whose firmware uses Fleet's local Stratum V2 translation bridge. The server derives this count.
+  int64 translated_miners = 8 [(buf.validate.field).int64.gte = 0];
 }
 
 message RetryTarget {
@@ -311,6 +321,8 @@ message ReviewRetryResponse {
   int64 affected_hashboards = 4;
   google.protobuf.Timestamp expires_at = 5;
   repeated ReviewedEquipment equipment = 6;
+  // Number of affected miners whose firmware uses Fleet's local Stratum V2 translation bridge. The server derives this count.
+  int64 translated_miners = 7 [(buf.validate.field).int64.gte = 0];
 }
 
 message ListOperationsRequest {
@@ -341,6 +353,8 @@ message ReportedPool {
   uint32 priority = 1;
   string url = 2;
   string username = 3;
+  // True when the reported Stratum V1 endpoint is Fleet's local Stratum V2 translation bridge for the expected pool.
+  bool sv2_translated = 4;
 }
 message CheckConfigurationResponse {
   string state = 1;

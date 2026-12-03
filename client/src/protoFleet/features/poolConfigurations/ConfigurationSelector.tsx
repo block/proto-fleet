@@ -5,6 +5,7 @@ import { trackPoolOperation } from "./assignmentProgress";
 import { ConfigurationEditor } from "./ConfigurationEditor";
 import type { ConfigurationReviewData } from "./ConfigurationReview";
 import { RemoveConfigurationDialog } from "./RemoveConfigurationDialog";
+import { SV2BridgeNotice } from "./SV2BridgeNotice";
 import { ConfirmationError, useReviewedConfirmation } from "./useReviewedConfirmation";
 import type { MinerListFilter } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import type {
@@ -20,6 +21,7 @@ import { useFleetStore } from "@/protoFleet/store";
 import { Alert } from "@/shared/assets/icons";
 import Button from "@/shared/components/Button";
 import Callout from "@/shared/components/Callout";
+import { isStratumV2URL } from "@/shared/components/MiningPools/PoolForm/constants";
 import { PoolConfigurationPicker } from "@/shared/components/PoolConfigurations/PoolConfigurationPicker";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import { countLabel } from "@/shared/utils/countLabel";
@@ -259,6 +261,7 @@ const ConfigurationPicker = ({
       >
         {selectionDescription ? <p>{selectionDescription}</p> : null}
         <p>Assign {review.configuration?.name ?? "this configuration"}? Pool changes may briefly interrupt mining.</p>
+        <SV2BridgeNotice count={review.translatedMiners ?? 0n} />
       </ActionModal>
     );
   }
@@ -272,6 +275,10 @@ const ConfigurationPicker = ({
         }}
       />
     );
+  const selectedHasSV2 = Boolean(selected?.pools.some((pool) => isStratumV2URL(pool.url)));
+  const bridgeEligibleCount = selectedHasSV2
+    ? (current?.assignments.filter((a) => a.sv2BridgeEligible).length ?? 0)
+    : 0;
   return (
     <ActionModal
       title="Edit pool"
@@ -340,6 +347,7 @@ const ConfigurationPicker = ({
         selected={selected}
         onSelect={setSelected}
       />
+      <SV2BridgeNotice count={bridgeEligibleCount} />
     </ActionModal>
   );
 };

@@ -3581,6 +3581,24 @@ type Site struct {
 	InfrastructureControlSubnets string
 }
 
+type Sv2TranslatorActiveRoute struct {
+	OrganizationID int64
+	UpstreamUrl    string
+	Username       string
+	ListenPort     int32
+	CreatedAt      time.Time
+	ReleasedAt     sql.NullTime
+}
+
+type Sv2TranslatorRoute struct {
+	OrganizationID int64
+	UpstreamUrl    string
+	Username       string
+	ListenPort     int32
+	CreatedAt      time.Time
+	ReleasedAt     sql.NullTime
+}
+
 type TelemetryFreshness struct {
 	DeviceID         int64
 	ObservedAt       sql.NullTime

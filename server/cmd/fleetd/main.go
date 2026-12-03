@@ -39,6 +39,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/handlers/health"
 
 	"github.com/block/proto-fleet/server/internal/infrastructure/queue"
+	"github.com/block/proto-fleet/server/internal/infrastructure/sv2translator"
 	"github.com/block/proto-fleet/server/internal/infrastructure/sysmon"
 	"github.com/block/proto-fleet/server/internal/infrastructure/timescaledb"
 
@@ -845,14 +846,27 @@ func start(config *Config) (result error) {
 	if config.Updates.Enabled {
 		releaseCheckerJob = releaseChecker
 	}
+	sv2Cfg := config.SV2Translator
+	if config.HA.Enabled && strings.TrimSpace(sv2Cfg.AdvertiseHost) == "" {
+		if config.HA.EndpointMode == "vip" && strings.TrimSpace(config.HA.EndpointIP) != "" {
+			sv2Cfg.AdvertiseHost = config.HA.EndpointIP
+		} else if sv2Cfg.Enabled {
+			slog.Warn("SV2 translation bridge disabled in external-endpoint HA mode: set SV2_TRANSLATOR_ADVERTISE_HOST to a failover-capable address")
+			sv2Cfg.Enabled = false
+		}
+	}
+	sv2Bridge, err := sv2translator.NewManager(sv2Cfg, sv2translator.NewSQLRouteStore(conn))
+	if err != nil {
+		return fmt.Errorf("initialize SV2 translator bridge: %w", err)
+	}
 	poolRepository := poolconfigurationsDomain.NewRepository(encryptSvc)
-	poolReviewer := poolapplications.NewReviewer(hostedPoolsSvc, pluginService)
+	poolReviewer := poolapplications.NewReviewer(hostedPoolsSvc, pluginService).WithSV2Bridge(sv2Bridge)
 	poolReadiness := poolapplications.NewReadiness(conn, poolReviewer, minerService)
-	poolChecker := poolapplications.NewChecker(conn, poolReviewer, minerService, encryptSvc, hostedPoolsSvc)
-	poolConfigurationsSvc := poolconfigurationsDomain.NewService(conn, poolRepository, hostedPoolsSvc, poolReviewer).WithDeviceSelector(fleetMgmtSvc).WithReadiness(poolReadiness).WithConnectionTester(poolsSvc).WithChecker(poolChecker)
+	poolChecker := poolapplications.NewChecker(conn, poolReviewer, minerService, encryptSvc, hostedPoolsSvc).WithSV2Bridge(sv2Bridge)
+	poolConfigurationsSvc := poolconfigurationsDomain.NewService(conn, poolRepository, hostedPoolsSvc, poolReviewer).WithDeviceSelector(fleetMgmtSvc).WithReadiness(poolReadiness).WithConnectionTester(poolsSvc).WithChecker(poolChecker).WithSV2BridgeEligibility(poolReviewer.BridgeEligible)
 	foremanImportSvc := foremanImportDomain.NewService(poolConfigurationsSvc, collectionSvc, deviceStore)
 
-	poolWorker := poolapplications.NewWorker(conn, poolRepository, poolReviewer, minerService, encryptSvc)
+	poolWorker := poolapplications.NewWorker(conn, poolRepository, poolReviewer, minerService, encryptSvc).WithSV2Bridge(sv2Bridge)
 	fleetMgmtSvc.WithWorkerNameReviews(poolConfigurationsSvc)
 	groupsSvc := mininggroupsDomain.NewService(conn, minerService, hostedPoolsSvc, encryptSvc).WithPoolConfigurations(poolRepository, poolReviewer).WithPoolRemovals(poolChecker)
 	poolWorker.WithBoardApplications(groupsSvc).WithRemovals(poolChecker)
@@ -906,6 +920,7 @@ func start(config *Config) (result error) {
 		haReadiness:               haReadiness,
 		releaseChecker:            releaseCheckerJob,
 		hostedReporting:           newBackgroundLoop(hostedaccountsDomain.NewReportingJobs(hostedaccountsSvc, alertsDeliverer).Run),
+		sv2Translator:             newBackgroundLoop(sv2Bridge.Run),
 	})
 	if err != nil {
 		return err

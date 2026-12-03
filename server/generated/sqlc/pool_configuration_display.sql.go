@@ -15,7 +15,10 @@ import (
 
 const listPoolEquipmentAssignments = `-- name: ListPoolEquipmentAssignments :many
 SELECT d.id AS device_id, d.device_identifier, d.site_id,
+ COALESCE(dd.driver_name,'')::text AS driver_name,
  COALESCE(d.custom_name,'')::text AS custom_name, COALESCE(dd.manufacturer,'')::text AS manufacturer, COALESCE(dd.model,'')::text AS model,d.mac_address,
+ EXISTS (SELECT 1 FROM fleet_node_device fnd WHERE fnd.org_id=d.org_id AND fnd.device_id=d.id)::boolean AS fleet_node_paired,
+ COALESCE((t.reviewed_binding::jsonb ->> 'sv2_bridge') = 'true', false)::boolean AS sv2_translated,
  COALESCE(c.configuration_id,'')::text AS configuration_id, COALESCE(c.name,'')::text AS name, COALESCE(a.operation_id,'')::text AS operation_id,
  COALESCE(ob.state,t.state,CASE WHEN c.configuration_id IS NULL THEN 'unavailable' ELSE 'adopted' END)::text AS state, COALESCE(ob.result_code,t.result_code,'')::text AS result_code,
  COALESCE(ob.observed_at,t.updated_at,a.updated_at,d.created_at)::timestamptz AS updated_at
@@ -56,10 +59,13 @@ type ListPoolEquipmentAssignmentsRow struct {
 	DeviceID         int64
 	DeviceIdentifier string
 	SiteID           sql.NullInt64
+	DriverName       string
 	CustomName       string
 	Manufacturer     string
 	Model            string
 	MacAddress       string
+	FleetNodePaired  bool
+	Sv2Translated    bool
 	ConfigurationID  string
 	Name             string
 	OperationID      string
@@ -86,10 +92,13 @@ func (q *Queries) ListPoolEquipmentAssignments(ctx context.Context, arg ListPool
 			&i.DeviceID,
 			&i.DeviceIdentifier,
 			&i.SiteID,
+			&i.DriverName,
 			&i.CustomName,
 			&i.Manufacturer,
 			&i.Model,
 			&i.MacAddress,
+			&i.FleetNodePaired,
+			&i.Sv2Translated,
 			&i.ConfigurationID,
 			&i.Name,
 			&i.OperationID,

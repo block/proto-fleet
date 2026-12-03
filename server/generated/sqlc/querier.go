@@ -366,6 +366,8 @@ type Querier interface {
 	// Clears an assigned pair, advancing its generation; the row stays so the
 	// generation survives. Returns nothing when the pair was not assigned.
 	ClearReleaseChannelFirmware(ctx context.Context, arg ClearReleaseChannelFirmwareParams) (ReleaseChannelFirmware, error)
+	// Caller must hold LockSV2TranslatorRouteAllocation in the same transaction.
+	ClearReleasedOnActiveSV2TranslatorRoutes(ctx context.Context) error
 	// Wholesale removal. Used by the role-edit handler when replacing a
 	// role's full permission set in a single transaction (delete-then-
 	// insert inside one tx so there is no zero-permission window).
@@ -619,6 +621,8 @@ type Querier interface {
 	// Revoke soft-deletes the fleet_node row, so ON DELETE CASCADE doesn't fire.
 	DeletePairingsForFleetNode(ctx context.Context, arg DeletePairingsForFleetNodeParams) (int64, error)
 	DeletePool(ctx context.Context, id int64) error
+	// Caller must hold LockSV2TranslatorRouteAllocation in the same transaction.
+	DeleteQuarantinedSV2TranslatorRoutes(ctx context.Context, quarantineBefore sql.NullTime) error
 	DeleteReleaseChannel(ctx context.Context, arg DeleteReleaseChannelParams) (int64, error)
 	DeleteReleaseChannelControllerSoftware(ctx context.Context, arg DeleteReleaseChannelControllerSoftwareParams) (int64, error)
 	DeleteReleaseChannelTargets(ctx context.Context, channelID int64) error
@@ -1115,6 +1119,11 @@ type Querier interface {
 	// per-node batches in memory. Credentials remain the Fleet Node-encrypted
 	// blobs stored during pairing.
 	GetOfflineFleetNodeDevices(ctx context.Context) ([]GetOfflineFleetNodeDevicesRow, error)
+	// Caller must hold LockSV2TranslatorRouteAllocation in the same transaction so
+	// this statement starts with a fresh snapshot after any concurrent insert commits.
+	// Reclaims an existing (possibly tombstoned) route for the same key by clearing
+	// released_at, or allocates forward past the highest port currently in the table.
+	GetOrCreateSV2TranslatorRoute(ctx context.Context, arg GetOrCreateSV2TranslatorRouteParams) (GetOrCreateSV2TranslatorRouteRow, error)
 	// Resolves caller-supplied identifiers within one organization. Identifiers
 	// owned by another organization are omitted exactly like unknown ones.
 	GetOrgDeviceIDsWithIdentifiers(ctx context.Context, arg GetOrgDeviceIDsWithIdentifiersParams) ([]GetOrgDeviceIDsWithIdentifiersRow, error)
@@ -1248,6 +1257,7 @@ type Querier interface {
 	// record.
 	GetRoleByIDForUpdate(ctx context.Context, id int64) (Role, error)
 	GetRunningPowerTargetScheduleOverlaps(ctx context.Context, arg GetRunningPowerTargetScheduleOverlapsParams) ([]GetRunningPowerTargetScheduleOverlapsRow, error)
+	GetSV2TranslatorRoute(ctx context.Context, arg GetSV2TranslatorRouteParams) (Sv2TranslatorRoute, error)
 	GetSchedule(ctx context.Context, arg GetScheduleParams) (GetScheduleRow, error)
 	GetScheduleByIDForProcessor(ctx context.Context, id int64) (Schedule, error)
 	// GetScheduleForUpdate is the row-locking variant used by ResumeSchedule
@@ -1410,6 +1420,10 @@ type Querier interface {
 	IsBatchFinished(ctx context.Context, commandBatchLogUuid string) (bool, error)
 	IsContainerMetricSelector(ctx context.Context, identifier string) (bool, error)
 	IsDeletionUnpairIdentityCurrent(ctx context.Context, arg IsDeletionUnpairIdentityCurrentParams) (bool, error)
+	IsDeviceFleetNodePaired(ctx context.Context, arg IsDeviceFleetNodePairedParams) (bool, error)
+	// Reports whether the device's most recent hardware pool change (apply or clear)
+	// left the device configured with a Fleet-managed SV2 translation bridge.
+	IsDeviceLastAppliedPoolSV2Bridged(ctx context.Context, arg IsDeviceLastAppliedPoolSV2BridgedParams) (bool, error)
 	IsDeviceWriteFenceDrained(ctx context.Context, arg IsDeviceWriteFenceDrainedParams) (bool, error)
 	IsFleetNodeHAStandby(ctx context.Context, arg IsFleetNodeHAStandbyParams) (bool, error)
 	IsRetiredDeviceWriteDrained(ctx context.Context, identityKeys []string) (bool, error)
@@ -1485,6 +1499,7 @@ type Querier interface {
 	ListActiveOrganizationIDs(ctx context.Context) ([]int64, error)
 	ListActivePoolAssignmentsForTargets(ctx context.Context, arg ListActivePoolAssignmentsForTargetsParams) ([]ListActivePoolAssignmentsForTargetsRow, error)
 	ListActivePoolRemovals(ctx context.Context, arg ListActivePoolRemovalsParams) ([]ListActivePoolRemovalsRow, error)
+	ListActiveSV2TranslatorRoutes(ctx context.Context) ([]Sv2TranslatorActiveRoute, error)
 	// Array filter contract: the Go store layer must pass nil (not empty slice)
 	// for the narg text[] filters below. An empty non-nil array
 	// (pq.Array([]string{})) produces '{}' which matches nothing via ANY, leading
@@ -2430,6 +2445,7 @@ type Querier interface {
 	LockReportingInputsForReport(ctx context.Context, arg LockReportingInputsForReportParams) (HostedReportingInput, error)
 	LockReportingInputsForShare(ctx context.Context, arg LockReportingInputsForShareParams) (HostedReportingInput, error)
 	LockReportingInputsForUpdate(ctx context.Context, arg LockReportingInputsForUpdateParams) (HostedReportingInput, error)
+	LockSV2TranslatorRouteAllocation(ctx context.Context) error
 	LockSchedulePriority(ctx context.Context, dollar_1 string) error
 	// Row-locks the site so concurrent DeleteSite can't soft-delete it
 	// between the existence check and the cascade write. Returns the
@@ -2451,6 +2467,8 @@ type Querier interface {
 	MarkFleetNodeHAStandbyReady(ctx context.Context, arg MarkFleetNodeHAStandbyReadyParams) (int64, error)
 	MarkFrigateUpdateActionLocal(ctx context.Context, arg MarkFrigateUpdateActionLocalParams) error
 	MarkFrigateUpdateCleanupAttempted(ctx context.Context, arg MarkFrigateUpdateCleanupAttemptedParams) error
+	// Caller must hold LockSV2TranslatorRouteAllocation in the same transaction.
+	MarkIdleSV2TranslatorRoutes(ctx context.Context, idleBefore time.Time) error
 	// Commit before controller I/O, separately from the binding transaction. A
 	// failed read or transaction must not restore cached allocation authority.
 	MarkMiningGroupObservationPending(ctx context.Context, arg MarkMiningGroupObservationPendingParams) error

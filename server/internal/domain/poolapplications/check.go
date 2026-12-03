@@ -13,6 +13,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/miner/dto"
 	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
+	"github.com/block/proto-fleet/server/internal/domain/sv2"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
@@ -21,8 +22,13 @@ import (
 const stateApplying = "applying"
 const codeUnavailable = "unavailable"
 
+type SV2EndpointResolver interface {
+	ExpectedEndpoint(ctx context.Context, organizationID int64, upstreamURL, username, minerIP string) (localURL, localPassword string, ok bool, err error)
+}
+
 type Checker struct {
 	boardRemovals BoardRemovalCoordinator
+	sv2Bridge     SV2EndpointResolver
 	conn          *sql.DB
 	reviewer      *Reviewer
 	miners        MinerGetter
@@ -33,6 +39,11 @@ type Checker struct {
 
 func NewChecker(conn *sql.DB, reviewer *Reviewer, miners MinerGetter, secrets *encrypt.Service, library poolconfigurations.Authority) *Checker {
 	return &Checker{conn: conn, reviewer: reviewer, miners: miners, secrets: secrets, library: library, writes: devicewrite.NewService(conn)}
+}
+
+func (c *Checker) WithSV2Bridge(bridge SV2EndpointResolver) *Checker {
+	c.sv2Bridge = bridge
+	return c
 }
 
 // CheckConfiguration observes current hardware without changing settings or
@@ -103,6 +114,7 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 				}
 			}
 			var desired []dto.MiningPool
+			var checkedSlots []poolconfigurations.StoredSlot
 			if configID != "" {
 				revision, err := q.GetPoolConfigurationRevision(ctx, sqlc.GetPoolConfigurationRevisionParams{OrganizationID: p.Scope.OrganizationID, AccountID: a.AccountID, ConfigurationID: a.ConfigurationID, RevisionID: a.RevisionID})
 				if err != nil {
@@ -124,6 +136,7 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 						}
 					}
 				}
+				checkedSlots = slots
 				workerID, workerName, err := c.reviewer.WorkerInputs(ctx, q, p.Scope, target, runtime)
 				if err != nil {
 					return err
@@ -169,7 +182,9 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 							slices.SortFunc(result.Reported, func(a, b poolconfigurations.PoolReading) int { return int(a.Priority) - int(b.Priority) })
 						}
 					} else {
-						result.State, result.ResultCode, result.Reported = readPools(ctx, miner, desired)
+						verifyDesired, translatedURLs := c.resolveSV2Desired(ctx, p.Scope.OrganizationID, runtime, string(miner.GetConnectionInfo().IPAddress), checkedSlots, desired)
+						result.State, result.ResultCode, result.Reported = readPools(ctx, miner, verifyDesired)
+						markSV2TranslatedReadings(result.Reported, translatedURLs)
 						result.ReadbackAvailable = result.State != resultUnverified || len(result.Reported) > 0
 					}
 					return nil
@@ -296,4 +311,35 @@ func reportedBoardPools(observed sdk.MiningGroupResult, mac string) boardPoolRea
 	slices.SortFunc(result.Pools, func(a, b poolconfigurations.PoolReading) int { return int(a.Priority) - int(b.Priority) })
 	result.Available = found == 1
 	return result
+}
+
+func (c *Checker) resolveSV2Desired(ctx context.Context, orgID int64, runtime sqlc.GetPoolConfigurationRuntimeRow, minerIP string, slots []poolconfigurations.StoredSlot, desired []dto.MiningPool) ([]dto.MiningPool, map[int]string) {
+	verifyDesired := slices.Clone(desired)
+	if c.sv2Bridge == nil || c.reviewer == nil || c.reviewer.capabilities == nil {
+		return verifyDesired, nil
+	}
+	caps := c.reviewer.capabilities.GetRawCapabilitiesForDevice(ctx, runtime.DriverName, runtime.Manufacturer, runtime.Model)
+	if caps[sdk.CapabilityNativeStratumV2] {
+		return verifyDesired, nil
+	}
+	translatedURLs := make(map[int]string)
+	for i, slot := range slots {
+		if sv2.IsSV2URL(slot.URL) {
+			localURL, localPass, ok, err := c.sv2Bridge.ExpectedEndpoint(ctx, orgID, slot.URL, slot.Username, minerIP)
+			if err == nil && ok {
+				verifyDesired[i].URL = localURL
+				verifyDesired[i].Password = localPass
+				translatedURLs[i] = localURL
+			}
+		}
+	}
+	return verifyDesired, translatedURLs
+}
+
+func markSV2TranslatedReadings(reported []poolconfigurations.PoolReading, translatedURLs map[int]string) {
+	for i := range reported {
+		if localURL, ok := translatedURLs[int(reported[i].Priority)]; ok && reported[i].URL == localURL {
+			reported[i].SV2Translated = true
+		}
+	}
 }

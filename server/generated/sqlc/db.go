@@ -348,6 +348,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.clearReleaseChannelFirmwareStmt, err = db.PrepareContext(ctx, clearReleaseChannelFirmware); err != nil {
 		return nil, fmt.Errorf("error preparing query ClearReleaseChannelFirmware: %w", err)
 	}
+	if q.clearReleasedOnActiveSV2TranslatorRoutesStmt, err = db.PrepareContext(ctx, clearReleasedOnActiveSV2TranslatorRoutes); err != nil {
+		return nil, fmt.Errorf("error preparing query ClearReleasedOnActiveSV2TranslatorRoutes: %w", err)
+	}
 	if q.clearRolePermissionsStmt, err = db.PrepareContext(ctx, clearRolePermissions); err != nil {
 		return nil, fmt.Errorf("error preparing query ClearRolePermissions: %w", err)
 	}
@@ -770,6 +773,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.deletePoolStmt, err = db.PrepareContext(ctx, deletePool); err != nil {
 		return nil, fmt.Errorf("error preparing query DeletePool: %w", err)
+	}
+	if q.deleteQuarantinedSV2TranslatorRoutesStmt, err = db.PrepareContext(ctx, deleteQuarantinedSV2TranslatorRoutes); err != nil {
+		return nil, fmt.Errorf("error preparing query DeleteQuarantinedSV2TranslatorRoutes: %w", err)
 	}
 	if q.deleteReleaseChannelStmt, err = db.PrepareContext(ctx, deleteReleaseChannel); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteReleaseChannel: %w", err)
@@ -1530,6 +1536,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getOfflineFleetNodeDevicesStmt, err = db.PrepareContext(ctx, getOfflineFleetNodeDevices); err != nil {
 		return nil, fmt.Errorf("error preparing query GetOfflineFleetNodeDevices: %w", err)
 	}
+	if q.getOrCreateSV2TranslatorRouteStmt, err = db.PrepareContext(ctx, getOrCreateSV2TranslatorRoute); err != nil {
+		return nil, fmt.Errorf("error preparing query GetOrCreateSV2TranslatorRoute: %w", err)
+	}
 	if q.getOrgDeviceIDsWithIdentifiersStmt, err = db.PrepareContext(ctx, getOrgDeviceIDsWithIdentifiers); err != nil {
 		return nil, fmt.Errorf("error preparing query GetOrgDeviceIDsWithIdentifiers: %w", err)
 	}
@@ -1733,6 +1742,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.getRunningPowerTargetScheduleOverlapsStmt, err = db.PrepareContext(ctx, getRunningPowerTargetScheduleOverlaps); err != nil {
 		return nil, fmt.Errorf("error preparing query GetRunningPowerTargetScheduleOverlaps: %w", err)
+	}
+	if q.getSV2TranslatorRouteStmt, err = db.PrepareContext(ctx, getSV2TranslatorRoute); err != nil {
+		return nil, fmt.Errorf("error preparing query GetSV2TranslatorRoute: %w", err)
 	}
 	if q.getScheduleStmt, err = db.PrepareContext(ctx, getSchedule); err != nil {
 		return nil, fmt.Errorf("error preparing query GetSchedule: %w", err)
@@ -2004,6 +2016,12 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.isDeletionUnpairIdentityCurrentStmt, err = db.PrepareContext(ctx, isDeletionUnpairIdentityCurrent); err != nil {
 		return nil, fmt.Errorf("error preparing query IsDeletionUnpairIdentityCurrent: %w", err)
 	}
+	if q.isDeviceFleetNodePairedStmt, err = db.PrepareContext(ctx, isDeviceFleetNodePaired); err != nil {
+		return nil, fmt.Errorf("error preparing query IsDeviceFleetNodePaired: %w", err)
+	}
+	if q.isDeviceLastAppliedPoolSV2BridgedStmt, err = db.PrepareContext(ctx, isDeviceLastAppliedPoolSV2Bridged); err != nil {
+		return nil, fmt.Errorf("error preparing query IsDeviceLastAppliedPoolSV2Bridged: %w", err)
+	}
 	if q.isDeviceWriteFenceDrainedStmt, err = db.PrepareContext(ctx, isDeviceWriteFenceDrained); err != nil {
 		return nil, fmt.Errorf("error preparing query IsDeviceWriteFenceDrained: %w", err)
 	}
@@ -2090,6 +2108,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.listActivePoolRemovalsStmt, err = db.PrepareContext(ctx, listActivePoolRemovals); err != nil {
 		return nil, fmt.Errorf("error preparing query ListActivePoolRemovals: %w", err)
+	}
+	if q.listActiveSV2TranslatorRoutesStmt, err = db.PrepareContext(ctx, listActiveSV2TranslatorRoutes); err != nil {
+		return nil, fmt.Errorf("error preparing query ListActiveSV2TranslatorRoutes: %w", err)
 	}
 	if q.listActivityLogsStmt, err = db.PrepareContext(ctx, listActivityLogs); err != nil {
 		return nil, fmt.Errorf("error preparing query ListActivityLogs: %w", err)
@@ -3066,6 +3087,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.lockReportingInputsForUpdateStmt, err = db.PrepareContext(ctx, lockReportingInputsForUpdate); err != nil {
 		return nil, fmt.Errorf("error preparing query LockReportingInputsForUpdate: %w", err)
 	}
+	if q.lockSV2TranslatorRouteAllocationStmt, err = db.PrepareContext(ctx, lockSV2TranslatorRouteAllocation); err != nil {
+		return nil, fmt.Errorf("error preparing query LockSV2TranslatorRouteAllocation: %w", err)
+	}
 	if q.lockSchedulePriorityStmt, err = db.PrepareContext(ctx, lockSchedulePriority); err != nil {
 		return nil, fmt.Errorf("error preparing query LockSchedulePriority: %w", err)
 	}
@@ -3101,6 +3125,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.markFrigateUpdateCleanupAttemptedStmt, err = db.PrepareContext(ctx, markFrigateUpdateCleanupAttempted); err != nil {
 		return nil, fmt.Errorf("error preparing query MarkFrigateUpdateCleanupAttempted: %w", err)
+	}
+	if q.markIdleSV2TranslatorRoutesStmt, err = db.PrepareContext(ctx, markIdleSV2TranslatorRoutes); err != nil {
+		return nil, fmt.Errorf("error preparing query MarkIdleSV2TranslatorRoutes: %w", err)
 	}
 	if q.markMiningGroupObservationPendingStmt, err = db.PrepareContext(ctx, markMiningGroupObservationPending); err != nil {
 		return nil, fmt.Errorf("error preparing query MarkMiningGroupObservationPending: %w", err)
@@ -4622,6 +4649,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing clearReleaseChannelFirmwareStmt: %w", cerr)
 		}
 	}
+	if q.clearReleasedOnActiveSV2TranslatorRoutesStmt != nil {
+		if cerr := q.clearReleasedOnActiveSV2TranslatorRoutesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing clearReleasedOnActiveSV2TranslatorRoutesStmt: %w", cerr)
+		}
+	}
 	if q.clearRolePermissionsStmt != nil {
 		if cerr := q.clearRolePermissionsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing clearRolePermissionsStmt: %w", cerr)
@@ -5325,6 +5357,11 @@ func (q *Queries) Close() error {
 	if q.deletePoolStmt != nil {
 		if cerr := q.deletePoolStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing deletePoolStmt: %w", cerr)
+		}
+	}
+	if q.deleteQuarantinedSV2TranslatorRoutesStmt != nil {
+		if cerr := q.deleteQuarantinedSV2TranslatorRoutesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing deleteQuarantinedSV2TranslatorRoutesStmt: %w", cerr)
 		}
 	}
 	if q.deleteReleaseChannelStmt != nil {
@@ -6592,6 +6629,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getOfflineFleetNodeDevicesStmt: %w", cerr)
 		}
 	}
+	if q.getOrCreateSV2TranslatorRouteStmt != nil {
+		if cerr := q.getOrCreateSV2TranslatorRouteStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getOrCreateSV2TranslatorRouteStmt: %w", cerr)
+		}
+	}
 	if q.getOrgDeviceIDsWithIdentifiersStmt != nil {
 		if cerr := q.getOrgDeviceIDsWithIdentifiersStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getOrgDeviceIDsWithIdentifiersStmt: %w", cerr)
@@ -6930,6 +6972,11 @@ func (q *Queries) Close() error {
 	if q.getRunningPowerTargetScheduleOverlapsStmt != nil {
 		if cerr := q.getRunningPowerTargetScheduleOverlapsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getRunningPowerTargetScheduleOverlapsStmt: %w", cerr)
+		}
+	}
+	if q.getSV2TranslatorRouteStmt != nil {
+		if cerr := q.getSV2TranslatorRouteStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getSV2TranslatorRouteStmt: %w", cerr)
 		}
 	}
 	if q.getScheduleStmt != nil {
@@ -7382,6 +7429,16 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing isDeletionUnpairIdentityCurrentStmt: %w", cerr)
 		}
 	}
+	if q.isDeviceFleetNodePairedStmt != nil {
+		if cerr := q.isDeviceFleetNodePairedStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing isDeviceFleetNodePairedStmt: %w", cerr)
+		}
+	}
+	if q.isDeviceLastAppliedPoolSV2BridgedStmt != nil {
+		if cerr := q.isDeviceLastAppliedPoolSV2BridgedStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing isDeviceLastAppliedPoolSV2BridgedStmt: %w", cerr)
+		}
+	}
 	if q.isDeviceWriteFenceDrainedStmt != nil {
 		if cerr := q.isDeviceWriteFenceDrainedStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing isDeviceWriteFenceDrainedStmt: %w", cerr)
@@ -7525,6 +7582,11 @@ func (q *Queries) Close() error {
 	if q.listActivePoolRemovalsStmt != nil {
 		if cerr := q.listActivePoolRemovalsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listActivePoolRemovalsStmt: %w", cerr)
+		}
+	}
+	if q.listActiveSV2TranslatorRoutesStmt != nil {
+		if cerr := q.listActiveSV2TranslatorRoutesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listActiveSV2TranslatorRoutesStmt: %w", cerr)
 		}
 	}
 	if q.listActivityLogsStmt != nil {
@@ -9152,6 +9214,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing lockReportingInputsForUpdateStmt: %w", cerr)
 		}
 	}
+	if q.lockSV2TranslatorRouteAllocationStmt != nil {
+		if cerr := q.lockSV2TranslatorRouteAllocationStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing lockSV2TranslatorRouteAllocationStmt: %w", cerr)
+		}
+	}
 	if q.lockSchedulePriorityStmt != nil {
 		if cerr := q.lockSchedulePriorityStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing lockSchedulePriorityStmt: %w", cerr)
@@ -9210,6 +9277,11 @@ func (q *Queries) Close() error {
 	if q.markFrigateUpdateCleanupAttemptedStmt != nil {
 		if cerr := q.markFrigateUpdateCleanupAttemptedStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing markFrigateUpdateCleanupAttemptedStmt: %w", cerr)
+		}
+	}
+	if q.markIdleSV2TranslatorRoutesStmt != nil {
+		if cerr := q.markIdleSV2TranslatorRoutesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing markIdleSV2TranslatorRoutesStmt: %w", cerr)
 		}
 	}
 	if q.markMiningGroupObservationPendingStmt != nil {
@@ -10984,6 +11056,7 @@ type Queries struct {
 	clearRackPlacementForSoftDeleteStmt                         *sql.Stmt
 	clearRackSlotPositionStmt                                   *sql.Stmt
 	clearReleaseChannelFirmwareStmt                             *sql.Stmt
+	clearReleasedOnActiveSV2TranslatorRoutesStmt                *sql.Stmt
 	clearRolePermissionsStmt                                    *sql.Stmt
 	closeHashboardInstallationsStmt                             *sql.Stmt
 	closeStaleErrorsStmt                                        *sql.Stmt
@@ -11125,6 +11198,7 @@ type Queries struct {
 	deleteOrganizationInvitationStmt                            *sql.Stmt
 	deletePairingsForFleetNodeStmt                              *sql.Stmt
 	deletePoolStmt                                              *sql.Stmt
+	deleteQuarantinedSV2TranslatorRoutesStmt                    *sql.Stmt
 	deleteReleaseChannelStmt                                    *sql.Stmt
 	deleteReleaseChannelControllerSoftwareStmt                  *sql.Stmt
 	deleteReleaseChannelTargetsStmt                             *sql.Stmt
@@ -11378,6 +11452,7 @@ type Queries struct {
 	getModuleRollupWatermarksStmt                               *sql.Stmt
 	getOfflineDevicesStmt                                       *sql.Stmt
 	getOfflineFleetNodeDevicesStmt                              *sql.Stmt
+	getOrCreateSV2TranslatorRouteStmt                           *sql.Stmt
 	getOrgDeviceIDsWithIdentifiersStmt                          *sql.Stmt
 	getOrgDeviceMetricsDailyAggregatesStmt                      *sql.Stmt
 	getOrgDeviceMetricsHourlyAggregatesStmt                     *sql.Stmt
@@ -11446,6 +11521,7 @@ type Queries struct {
 	getRoleByIDStmt                                             *sql.Stmt
 	getRoleByIDForUpdateStmt                                    *sql.Stmt
 	getRunningPowerTargetScheduleOverlapsStmt                   *sql.Stmt
+	getSV2TranslatorRouteStmt                                   *sql.Stmt
 	getScheduleStmt                                             *sql.Stmt
 	getScheduleByIDForProcessorStmt                             *sql.Stmt
 	getScheduleForUpdateStmt                                    *sql.Stmt
@@ -11536,6 +11612,8 @@ type Queries struct {
 	isBatchFinishedStmt                                         *sql.Stmt
 	isContainerMetricSelectorStmt                               *sql.Stmt
 	isDeletionUnpairIdentityCurrentStmt                         *sql.Stmt
+	isDeviceFleetNodePairedStmt                                 *sql.Stmt
+	isDeviceLastAppliedPoolSV2BridgedStmt                       *sql.Stmt
 	isDeviceWriteFenceDrainedStmt                               *sql.Stmt
 	isFleetNodeHAStandbyStmt                                    *sql.Stmt
 	isRetiredDeviceWriteDrainedStmt                             *sql.Stmt
@@ -11565,6 +11643,7 @@ type Queries struct {
 	listActiveOrganizationIDsStmt                               *sql.Stmt
 	listActivePoolAssignmentsForTargetsStmt                     *sql.Stmt
 	listActivePoolRemovalsStmt                                  *sql.Stmt
+	listActiveSV2TranslatorRoutesStmt                           *sql.Stmt
 	listActivityLogsStmt                                        *sql.Stmt
 	listAlertChannelsStmt                                       *sql.Stmt
 	listAlertMaintenanceWindowsStmt                             *sql.Stmt
@@ -11890,6 +11969,7 @@ type Queries struct {
 	lockReportingInputsForReportStmt                            *sql.Stmt
 	lockReportingInputsForShareStmt                             *sql.Stmt
 	lockReportingInputsForUpdateStmt                            *sql.Stmt
+	lockSV2TranslatorRouteAllocationStmt                        *sql.Stmt
 	lockSchedulePriorityStmt                                    *sql.Stmt
 	lockSiteForWriteStmt                                        *sql.Stmt
 	lockTelemetrySeedMaintenanceStmt                            *sql.Stmt
@@ -11902,6 +11982,7 @@ type Queries struct {
 	markFleetNodeHAStandbyReadyStmt                             *sql.Stmt
 	markFrigateUpdateActionLocalStmt                            *sql.Stmt
 	markFrigateUpdateCleanupAttemptedStmt                       *sql.Stmt
+	markIdleSV2TranslatorRoutesStmt                             *sql.Stmt
 	markMiningGroupObservationPendingStmt                       *sql.Stmt
 	markMiningGroupStepDispatchStmt                             *sql.Stmt
 	markRepairTicketPartsConsumedStmt                           *sql.Stmt
@@ -12341,6 +12422,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		clearRackPlacementForSoftDeleteStmt:                         q.clearRackPlacementForSoftDeleteStmt,
 		clearRackSlotPositionStmt:                                   q.clearRackSlotPositionStmt,
 		clearReleaseChannelFirmwareStmt:                             q.clearReleaseChannelFirmwareStmt,
+		clearReleasedOnActiveSV2TranslatorRoutesStmt:                q.clearReleasedOnActiveSV2TranslatorRoutesStmt,
 		clearRolePermissionsStmt:                                    q.clearRolePermissionsStmt,
 		closeHashboardInstallationsStmt:                             q.closeHashboardInstallationsStmt,
 		closeStaleErrorsStmt:                                        q.closeStaleErrorsStmt,
@@ -12482,6 +12564,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		deleteOrganizationInvitationStmt:                            q.deleteOrganizationInvitationStmt,
 		deletePairingsForFleetNodeStmt:                              q.deletePairingsForFleetNodeStmt,
 		deletePoolStmt:                                              q.deletePoolStmt,
+		deleteQuarantinedSV2TranslatorRoutesStmt:                    q.deleteQuarantinedSV2TranslatorRoutesStmt,
 		deleteReleaseChannelStmt:                                    q.deleteReleaseChannelStmt,
 		deleteReleaseChannelControllerSoftwareStmt:                  q.deleteReleaseChannelControllerSoftwareStmt,
 		deleteReleaseChannelTargetsStmt:                             q.deleteReleaseChannelTargetsStmt,
@@ -12735,6 +12818,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getModuleRollupWatermarksStmt:                               q.getModuleRollupWatermarksStmt,
 		getOfflineDevicesStmt:                                       q.getOfflineDevicesStmt,
 		getOfflineFleetNodeDevicesStmt:                              q.getOfflineFleetNodeDevicesStmt,
+		getOrCreateSV2TranslatorRouteStmt:                           q.getOrCreateSV2TranslatorRouteStmt,
 		getOrgDeviceIDsWithIdentifiersStmt:                          q.getOrgDeviceIDsWithIdentifiersStmt,
 		getOrgDeviceMetricsDailyAggregatesStmt:                      q.getOrgDeviceMetricsDailyAggregatesStmt,
 		getOrgDeviceMetricsHourlyAggregatesStmt:                     q.getOrgDeviceMetricsHourlyAggregatesStmt,
@@ -12803,6 +12887,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getRoleByIDStmt:                                             q.getRoleByIDStmt,
 		getRoleByIDForUpdateStmt:                                    q.getRoleByIDForUpdateStmt,
 		getRunningPowerTargetScheduleOverlapsStmt:                   q.getRunningPowerTargetScheduleOverlapsStmt,
+		getSV2TranslatorRouteStmt:                                   q.getSV2TranslatorRouteStmt,
 		getScheduleStmt:                                             q.getScheduleStmt,
 		getScheduleByIDForProcessorStmt:                             q.getScheduleByIDForProcessorStmt,
 		getScheduleForUpdateStmt:                                    q.getScheduleForUpdateStmt,
@@ -12893,6 +12978,8 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		isBatchFinishedStmt:                                         q.isBatchFinishedStmt,
 		isContainerMetricSelectorStmt:                               q.isContainerMetricSelectorStmt,
 		isDeletionUnpairIdentityCurrentStmt:                         q.isDeletionUnpairIdentityCurrentStmt,
+		isDeviceFleetNodePairedStmt:                                 q.isDeviceFleetNodePairedStmt,
+		isDeviceLastAppliedPoolSV2BridgedStmt:                       q.isDeviceLastAppliedPoolSV2BridgedStmt,
 		isDeviceWriteFenceDrainedStmt:                               q.isDeviceWriteFenceDrainedStmt,
 		isFleetNodeHAStandbyStmt:                                    q.isFleetNodeHAStandbyStmt,
 		isRetiredDeviceWriteDrainedStmt:                             q.isRetiredDeviceWriteDrainedStmt,
@@ -12922,6 +13009,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listActiveOrganizationIDsStmt:                               q.listActiveOrganizationIDsStmt,
 		listActivePoolAssignmentsForTargetsStmt:                     q.listActivePoolAssignmentsForTargetsStmt,
 		listActivePoolRemovalsStmt:                                  q.listActivePoolRemovalsStmt,
+		listActiveSV2TranslatorRoutesStmt:                           q.listActiveSV2TranslatorRoutesStmt,
 		listActivityLogsStmt:                                        q.listActivityLogsStmt,
 		listAlertChannelsStmt:                                       q.listAlertChannelsStmt,
 		listAlertMaintenanceWindowsStmt:                             q.listAlertMaintenanceWindowsStmt,
@@ -13247,6 +13335,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		lockReportingInputsForReportStmt:                            q.lockReportingInputsForReportStmt,
 		lockReportingInputsForShareStmt:                             q.lockReportingInputsForShareStmt,
 		lockReportingInputsForUpdateStmt:                            q.lockReportingInputsForUpdateStmt,
+		lockSV2TranslatorRouteAllocationStmt:                        q.lockSV2TranslatorRouteAllocationStmt,
 		lockSchedulePriorityStmt:                                    q.lockSchedulePriorityStmt,
 		lockSiteForWriteStmt:                                        q.lockSiteForWriteStmt,
 		lockTelemetrySeedMaintenanceStmt:                            q.lockTelemetrySeedMaintenanceStmt,
@@ -13259,6 +13348,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		markFleetNodeHAStandbyReadyStmt:                             q.markFleetNodeHAStandbyReadyStmt,
 		markFrigateUpdateActionLocalStmt:                            q.markFrigateUpdateActionLocalStmt,
 		markFrigateUpdateCleanupAttemptedStmt:                       q.markFrigateUpdateCleanupAttemptedStmt,
+		markIdleSV2TranslatorRoutesStmt:                             q.markIdleSV2TranslatorRoutesStmt,
 		markMiningGroupObservationPendingStmt:                       q.markMiningGroupObservationPendingStmt,
 		markMiningGroupStepDispatchStmt:                             q.markMiningGroupStepDispatchStmt,
 		markRepairTicketPartsConsumedStmt:                           q.markRepairTicketPartsConsumedStmt,

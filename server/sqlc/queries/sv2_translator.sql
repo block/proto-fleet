@@ -1,0 +1,115 @@
+-- name: IsDeviceFleetNodePaired :one
+SELECT EXISTS (
+    SELECT 1 FROM fleet_node_device fnd
+    WHERE fnd.org_id = sqlc.arg(org_id)
+      AND fnd.device_id = sqlc.arg(device_id)
+)::boolean;
+
+-- name: IsDeviceLastAppliedPoolSV2Bridged :one
+-- Reports whether the device's most recent hardware pool change (apply or clear)
+-- left the device configured with a Fleet-managed SV2 translation bridge.
+SELECT COALESCE((
+    SELECT prev_op.kind = 'apply' AND (prev.reviewed_binding::jsonb ->> 'sv2_bridge') = 'true'
+    FROM pool_configuration_operation_target prev
+    JOIN pool_configuration_operation prev_op ON prev_op.organization_id = prev.organization_id
+     AND prev_op.operation_id = prev.operation_id
+    WHERE prev.organization_id = sqlc.arg(organization_id)
+      AND prev.target_kind = 'device'
+      AND prev.target_id = sqlc.arg(device_id)
+      AND (
+          (prev_op.kind = 'apply' AND prev.state IN ('verified', 'applied_unverified'))
+          OR (prev_op.kind = 'clear' AND prev.state = 'completed')
+      )
+    ORDER BY prev.assignment_version DESC, prev.updated_at DESC
+    LIMIT 1
+), FALSE)::boolean;
+
+-- name: LockSV2TranslatorRouteAllocation :exec
+SELECT pg_advisory_xact_lock(782019441);
+
+-- name: GetOrCreateSV2TranslatorRoute :one
+-- Caller must hold LockSV2TranslatorRouteAllocation in the same transaction so
+-- this statement starts with a fresh snapshot after any concurrent insert commits.
+-- Reclaims an existing (possibly tombstoned) route for the same key by clearing
+-- released_at, or allocates forward past the highest port currently in the table.
+WITH revived AS (
+    UPDATE sv2_translator_route r
+    SET released_at = NULL
+    WHERE r.organization_id = sqlc.arg(organization_id)
+      AND r.upstream_url = sqlc.arg(upstream_url)
+      AND r.username = sqlc.arg(username)
+    RETURNING r.organization_id, r.upstream_url, r.username, r.listen_port, r.created_at, r.released_at
+),
+allocated AS (
+    INSERT INTO sv2_translator_route (organization_id, upstream_url, username, listen_port)
+    SELECT
+        sqlc.arg(organization_id),
+        sqlc.arg(upstream_url),
+        sqlc.arg(username),
+        candidate.port
+    FROM generate_series(34000, 38999) AS candidate(port)
+    WHERE NOT EXISTS (SELECT 1 FROM revived)
+      AND NOT EXISTS (
+          SELECT 1 FROM sv2_translator_route r
+          WHERE r.listen_port = candidate.port
+      )
+    ORDER BY CASE
+        WHEN candidate.port > COALESCE((SELECT MAX(listen_port) FROM sv2_translator_route), 33999) THEN 0
+        ELSE 1
+    END,
+    candidate.port
+    LIMIT 1
+    RETURNING organization_id, upstream_url, username, listen_port, created_at, released_at
+)
+SELECT organization_id, upstream_url, username, listen_port, created_at, released_at FROM revived
+UNION ALL
+SELECT organization_id, upstream_url, username, listen_port, created_at, released_at FROM allocated;
+
+-- name: GetSV2TranslatorRoute :one
+SELECT organization_id, upstream_url, username, listen_port, created_at, released_at
+FROM sv2_translator_route
+WHERE organization_id = sqlc.arg(organization_id)
+  AND upstream_url = sqlc.arg(upstream_url)
+  AND username = sqlc.arg(username);
+
+-- name: ListActiveSV2TranslatorRoutes :many
+SELECT organization_id, upstream_url, username, listen_port, created_at, released_at
+FROM sv2_translator_active_route
+ORDER BY listen_port;
+
+-- name: ClearReleasedOnActiveSV2TranslatorRoutes :exec
+-- Caller must hold LockSV2TranslatorRouteAllocation in the same transaction.
+UPDATE sv2_translator_route r
+SET released_at = NULL
+WHERE r.released_at IS NOT NULL
+  AND EXISTS (
+      SELECT 1 FROM sv2_translator_active_route a
+      WHERE a.organization_id = r.organization_id
+        AND a.upstream_url = r.upstream_url
+        AND a.username = r.username
+  );
+
+-- name: MarkIdleSV2TranslatorRoutes :exec
+-- Caller must hold LockSV2TranslatorRouteAllocation in the same transaction.
+UPDATE sv2_translator_route r
+SET released_at = clock_timestamp()
+WHERE r.released_at IS NULL
+  AND r.created_at < sqlc.arg(idle_before)
+  AND NOT EXISTS (
+      SELECT 1 FROM sv2_translator_active_route a
+      WHERE a.organization_id = r.organization_id
+        AND a.upstream_url = r.upstream_url
+        AND a.username = r.username
+  );
+
+-- name: DeleteQuarantinedSV2TranslatorRoutes :exec
+-- Caller must hold LockSV2TranslatorRouteAllocation in the same transaction.
+DELETE FROM sv2_translator_route r
+WHERE r.released_at IS NOT NULL
+  AND r.released_at < sqlc.arg(quarantine_before)
+  AND NOT EXISTS (
+      SELECT 1 FROM sv2_translator_active_route a
+      WHERE a.organization_id = r.organization_id
+        AND a.upstream_url = r.upstream_url
+        AND a.username = r.username
+  );

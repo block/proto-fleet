@@ -1202,6 +1202,12 @@ func (q *retryingQuerier) ClearReleaseChannelFirmware(ctx context.Context, arg C
 	return result, err
 }
 
+func (q *retryingQuerier) ClearReleasedOnActiveSV2TranslatorRoutes(ctx context.Context) error {
+	return q.retrier.RetryQuery(ctx, "ClearReleasedOnActiveSV2TranslatorRoutes", func() error {
+		return q.next.ClearReleasedOnActiveSV2TranslatorRoutes(ctx)
+	})
+}
+
 func (q *retryingQuerier) ClearRolePermissions(ctx context.Context, roleID int64) error {
 	return q.retrier.RetryQuery(ctx, "ClearRolePermissions", func() error {
 		return q.next.ClearRolePermissions(ctx, roleID)
@@ -2639,6 +2645,12 @@ func (q *retryingQuerier) DeletePairingsForFleetNode(ctx context.Context, arg De
 func (q *retryingQuerier) DeletePool(ctx context.Context, id int64) error {
 	return q.retrier.RetryQuery(ctx, "DeletePool", func() error {
 		return q.next.DeletePool(ctx, id)
+	})
+}
+
+func (q *retryingQuerier) DeleteQuarantinedSV2TranslatorRoutes(ctx context.Context, quarantineBefore sql.NullTime) error {
+	return q.retrier.RetryQuery(ctx, "DeleteQuarantinedSV2TranslatorRoutes", func() error {
+		return q.next.DeleteQuarantinedSV2TranslatorRoutes(ctx, quarantineBefore)
 	})
 }
 
@@ -5588,6 +5600,18 @@ func (q *retryingQuerier) GetOfflineFleetNodeDevices(ctx context.Context) ([]Get
 	return result, err
 }
 
+func (q *retryingQuerier) GetOrCreateSV2TranslatorRoute(ctx context.Context, arg GetOrCreateSV2TranslatorRouteParams) (GetOrCreateSV2TranslatorRouteRow, error) {
+	var result GetOrCreateSV2TranslatorRouteRow
+	err := q.retrier.RetryQuery(ctx, "GetOrCreateSV2TranslatorRoute", func() error {
+		callResult, callErr := q.next.GetOrCreateSV2TranslatorRoute(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) GetOrgDeviceIDsWithIdentifiers(ctx context.Context, arg GetOrgDeviceIDsWithIdentifiersParams) ([]GetOrgDeviceIDsWithIdentifiersRow, error) {
 	var result []GetOrgDeviceIDsWithIdentifiersRow
 	err := q.retrier.RetryQuery(ctx, "GetOrgDeviceIDsWithIdentifiers", func() error {
@@ -6396,6 +6420,18 @@ func (q *retryingQuerier) GetRunningPowerTargetScheduleOverlaps(ctx context.Cont
 	var result []GetRunningPowerTargetScheduleOverlapsRow
 	err := q.retrier.RetryQuery(ctx, "GetRunningPowerTargetScheduleOverlaps", func() error {
 		callResult, callErr := q.next.GetRunningPowerTargetScheduleOverlaps(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) GetSV2TranslatorRoute(ctx context.Context, arg GetSV2TranslatorRouteParams) (Sv2TranslatorRoute, error) {
+	var result Sv2TranslatorRoute
+	err := q.retrier.RetryQuery(ctx, "GetSV2TranslatorRoute", func() error {
+		callResult, callErr := q.next.GetSV2TranslatorRoute(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}
@@ -7334,6 +7370,30 @@ func (q *retryingQuerier) IsDeletionUnpairIdentityCurrent(ctx context.Context, a
 	return result, err
 }
 
+func (q *retryingQuerier) IsDeviceFleetNodePaired(ctx context.Context, arg IsDeviceFleetNodePairedParams) (bool, error) {
+	var result bool
+	err := q.retrier.RetryQuery(ctx, "IsDeviceFleetNodePaired", func() error {
+		callResult, callErr := q.next.IsDeviceFleetNodePaired(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) IsDeviceLastAppliedPoolSV2Bridged(ctx context.Context, arg IsDeviceLastAppliedPoolSV2BridgedParams) (bool, error) {
+	var result bool
+	err := q.retrier.RetryQuery(ctx, "IsDeviceLastAppliedPoolSV2Bridged", func() error {
+		callResult, callErr := q.next.IsDeviceLastAppliedPoolSV2Bridged(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) IsDeviceWriteFenceDrained(ctx context.Context, arg IsDeviceWriteFenceDrainedParams) (bool, error) {
 	var result bool
 	err := q.retrier.RetryQuery(ctx, "IsDeviceWriteFenceDrained", func() error {
@@ -7662,6 +7722,18 @@ func (q *retryingQuerier) ListActivePoolRemovals(ctx context.Context, arg ListAc
 	var result []ListActivePoolRemovalsRow
 	err := q.retrier.RetryQuery(ctx, "ListActivePoolRemovals", func() error {
 		callResult, callErr := q.next.ListActivePoolRemovals(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) ListActiveSV2TranslatorRoutes(ctx context.Context) ([]Sv2TranslatorActiveRoute, error) {
+	var result []Sv2TranslatorActiveRoute
+	err := q.retrier.RetryQuery(ctx, "ListActiveSV2TranslatorRoutes", func() error {
+		callResult, callErr := q.next.ListActiveSV2TranslatorRoutes(ctx)
 		if callErr == nil {
 			result = callResult
 		}
@@ -11420,6 +11492,12 @@ func (q *retryingQuerier) LockReportingInputsForUpdate(ctx context.Context, arg 
 	return result, err
 }
 
+func (q *retryingQuerier) LockSV2TranslatorRouteAllocation(ctx context.Context) error {
+	return q.retrier.RetryQuery(ctx, "LockSV2TranslatorRouteAllocation", func() error {
+		return q.next.LockSV2TranslatorRouteAllocation(ctx)
+	})
+}
+
 func (q *retryingQuerier) LockSchedulePriority(ctx context.Context, dollar_1 string) error {
 	return q.retrier.RetryQuery(ctx, "LockSchedulePriority", func() error {
 		return q.next.LockSchedulePriority(ctx, dollar_1)
@@ -11519,6 +11597,12 @@ func (q *retryingQuerier) MarkFrigateUpdateActionLocal(ctx context.Context, arg 
 func (q *retryingQuerier) MarkFrigateUpdateCleanupAttempted(ctx context.Context, arg MarkFrigateUpdateCleanupAttemptedParams) error {
 	return q.retrier.RetryQuery(ctx, "MarkFrigateUpdateCleanupAttempted", func() error {
 		return q.next.MarkFrigateUpdateCleanupAttempted(ctx, arg)
+	})
+}
+
+func (q *retryingQuerier) MarkIdleSV2TranslatorRoutes(ctx context.Context, idleBefore time.Time) error {
+	return q.retrier.RetryQuery(ctx, "MarkIdleSV2TranslatorRoutes", func() error {
+		return q.next.MarkIdleSV2TranslatorRoutes(ctx, idleBefore)
 	})
 }
 

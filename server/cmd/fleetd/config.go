@@ -28,6 +28,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/infrastructure/metrics"
 	"github.com/block/proto-fleet/server/internal/infrastructure/queue"
 	"github.com/block/proto-fleet/server/internal/infrastructure/runtimemetrics"
+	"github.com/block/proto-fleet/server/internal/infrastructure/sv2translator"
 	"github.com/block/proto-fleet/server/internal/infrastructure/sysmon"
 	"github.com/block/proto-fleet/server/internal/infrastructure/timescaledb"
 )
@@ -64,6 +65,7 @@ type Config struct {
 	Auth           token.Config                 `embed:"" prefix:"auth-" envprefix:"AUTH_"`
 	Session        session.Config               `embed:"" prefix:"session-" envprefix:"SESSION_"`
 	Pools          pools.Config                 `embed:"" prefix:"pools-" envprefix:"POOLS_"`
+	SV2Translator  sv2translator.Config         `embed:"" prefix:"sv2-translator-" envprefix:"SV2_TRANSLATOR_"`
 	Encrypt        encrypt.Config               `embed:"" prefix:"encrypt-" envprefix:"ENCRYPT_"`
 	Command        command.Config               `embed:"" prefix:"fleet-command-" envprefix:"FLEET_COMMAND_"`
 	Curtailment    curtailmentReconciler.Config `embed:"" prefix:"curtailment-" envprefix:"CURTAILMENT_"`

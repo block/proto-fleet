@@ -18,6 +18,7 @@ const MaxReadbackControllers = 4
 type PoolReading struct {
 	Priority      int32
 	URL, Username string
+	SV2Translated bool
 }
 type CheckResult struct {
 	ReadbackAvailable  bool

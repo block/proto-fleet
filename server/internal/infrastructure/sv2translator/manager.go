@@ -1,0 +1,708 @@
+package sv2translator
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/block/proto-fleet/server/internal/domain/sv2"
+	"github.com/block/proto-fleet/server/internal/infrastructure/networking"
+)
+
+const (
+	localPoolPassword       = "x"
+	defaultListenAddress    = "0.0.0.0"
+	defaultStartWait        = 10 * time.Second
+	defaultReconcile        = 30 * time.Second
+	defaultIdleGrace        = 2 * time.Minute
+	defaultPortQuarantine   = 7 * 24 * time.Hour
+	pollInterval            = 25 * time.Millisecond
+	restartBackoff          = 2 * time.Second
+	stopGracePeriod         = 2 * time.Second
+	maxConcurrentRouteStart = 8
+
+	// Braiins Pool requires aggregated translator channels on a single upstream
+	// SV2 connection; other SV2 pools use non-aggregated per-miner channels so
+	// per-worker identities work even when extension 0x0002 is unsupported.
+	braiinsPoolAddress      = "stratum.braiins.com"
+	braiinsPoolAuthorityKey = "9awtMD5KQgvRUh2yFbjVeT7b6hjipWcAsQHd6wEhgtDT9soosna"
+)
+
+// ProcessStarter launches a translator_sv2 process for configPath and returns wait/stop callbacks.
+type ProcessStarter func(binaryPath, configPath string) (wait func() error, stop func(), err error)
+
+type activeRoute struct {
+	route     Route
+	checksum  string
+	ready     chan struct{}
+	startErr  error
+	stopped   chan struct{}
+	cancel    context.CancelFunc
+	lastUsed  time.Time
+	startupOK bool
+}
+
+type Manager struct {
+	cfg            Config
+	routes         RouteStore
+	binaryPath     string
+	dataDir        string
+	listenAddress  string
+	advertiseHost  string
+	idleGrace      time.Duration
+	portQuarantine time.Duration
+	restartDelay   time.Duration
+	starter        ProcessStarter
+
+	mu      sync.Mutex
+	stopped bool
+	active  map[int32]*activeRoute
+}
+
+func NewManager(cfg Config, routes RouteStore) (*Manager, error) {
+	return newManager(cfg, routes, nil)
+}
+
+func newManager(cfg Config, routes RouteStore, starter ProcessStarter) (*Manager, error) {
+	if routes == nil {
+		return nil, errors.New("SV2 translator route store is required")
+	}
+	if cfg.StartTimeout <= 0 {
+		cfg.StartTimeout = defaultStartWait
+	}
+	if cfg.ReconcileInterval <= 0 {
+		cfg.ReconcileInterval = defaultReconcile
+	}
+	dataDir := strings.TrimSpace(cfg.DataDir)
+	if dataDir == "" {
+		dataDir = filepath.Join(os.TempDir(), "proto-fleet-sv2-translator")
+	}
+	listenAddress := strings.Trim(strings.TrimSpace(cfg.ListenAddress), "[]")
+	if listenAddress == "" {
+		listenAddress = defaultListenAddress
+	}
+	listenIP := net.ParseIP(listenAddress)
+	if listenIP == nil {
+		return nil, fmt.Errorf("SV2 translator listen address %q must be a valid IP address", cfg.ListenAddress)
+	}
+	var advertiseHost string
+	if strings.TrimSpace(cfg.AdvertiseHost) != "" {
+		var err error
+		advertiseHost, err = normalizeHost(cfg.AdvertiseHost)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if !listenIP.IsUnspecified() {
+		if advertiseHost == "" {
+			advertiseHost = listenAddress
+		} else if advertiseHost != listenAddress {
+			return nil, fmt.Errorf("SV2_TRANSLATOR_ADVERTISE_HOST (%q) must match non-wildcard SV2_TRANSLATOR_LISTEN_ADDRESS (%q)", advertiseHost, listenAddress)
+		}
+	}
+	var binaryPath string
+	if cfg.Enabled {
+		rawBin := strings.TrimSpace(cfg.BinaryPath)
+		if rawBin == "" {
+			rawBin = "translator_sv2"
+		}
+		if starter != nil {
+			binaryPath = rawBin
+		} else if resolved, err := exec.LookPath(rawBin); err == nil {
+			binaryPath = resolved
+		} else {
+			slog.Info("SV2 translation bridge disabled: translator_sv2 executable not found", "binary", rawBin)
+		}
+	}
+	if binaryPath != "" {
+		if err := os.MkdirAll(dataDir, 0o750); err != nil {
+			return nil, fmt.Errorf("create SV2 translator data directory: %w", err)
+		}
+	}
+	if starter == nil {
+		starter = execProcessStarter
+	}
+	return &Manager{
+		cfg:            cfg,
+		routes:         routes,
+		binaryPath:     binaryPath,
+		dataDir:        dataDir,
+		listenAddress:  listenAddress,
+		advertiseHost:  advertiseHost,
+		idleGrace:      defaultIdleGrace,
+		portQuarantine: defaultPortQuarantine,
+		restartDelay:   restartBackoff,
+		starter:        starter,
+		active:         make(map[int32]*activeRoute),
+	}, nil
+}
+
+// Available reports whether on-demand SV1-to-SV2 translation is ready on this server.
+func (m *Manager) Available() bool {
+	return m != nil && m.cfg.Enabled && m.binaryPath != ""
+}
+
+// EnsureRoute allocates or reuses a stable local SV1 port for (orgID, upstreamURL, username),
+// ensures SRI translator_sv2 is listening on it, and returns the miner-reachable SV1 URL.
+func (m *Manager) EnsureRoute(
+	ctx context.Context,
+	organizationID int64,
+	upstreamURL string,
+	username string,
+	minerIP string,
+) (string, string, error) {
+	if !m.Available() {
+		return "", "", errors.New("Stratum V2 translation bridge is unavailable")
+	}
+	if err := sv2.ValidatePoolURL(upstreamURL); err != nil {
+		return "", "", err
+	}
+	host, err := m.advertiseHostForMiner(minerIP)
+	if err != nil {
+		return "", "", err
+	}
+	route, err := m.routes.GetOrCreate(ctx, organizationID, upstreamURL, username)
+	if err != nil {
+		return "", "", fmt.Errorf("allocate SV2 translator route: %w", err)
+	}
+	if err := m.ensureRouteProcess(ctx, route); err != nil {
+		return "", "", err
+	}
+	return formatLocalURL(host, route.ListenPort), localPoolPassword, nil
+}
+
+// ExpectedEndpoint returns the local SV1 endpoint previously allocated for an SV2 route,
+// allowing pool verification and CheckConfiguration to validate SV1 miner readback.
+func (m *Manager) ExpectedEndpoint(
+	ctx context.Context,
+	organizationID int64,
+	upstreamURL string,
+	username string,
+	minerIP string,
+) (string, string, bool, error) {
+	if m == nil || !sv2.IsSV2URL(upstreamURL) {
+		return "", "", false, nil
+	}
+	route, ok, err := m.routes.Get(ctx, organizationID, upstreamURL, username)
+	if err != nil || !ok {
+		return "", "", false, err
+	}
+	host, err := m.advertiseHostForMiner(minerIP)
+	if err != nil {
+		return "", "", false, err
+	}
+	return formatLocalURL(host, route.ListenPort), localPoolPassword, true, nil
+}
+
+// Run reconciles active and idle translator_sv2 child processes until ctx is canceled.
+func (m *Manager) Run(ctx context.Context) {
+	if !m.Available() {
+		<-ctx.Done()
+		return
+	}
+	m.mu.Lock()
+	m.stopped = false
+	m.mu.Unlock()
+
+	m.reconcile(ctx)
+	ticker := time.NewTicker(m.cfg.ReconcileInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			m.stopAll()
+			return
+		case <-ticker.C:
+			m.reconcile(ctx)
+		}
+	}
+}
+
+func (m *Manager) reconcile(ctx context.Context) {
+	desiredRoutes, err := m.routes.ListActive(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.WarnContext(ctx, "failed to list active SV2 translator routes", "error", err)
+		}
+		return
+	}
+	desiredByPort := make(map[int32]Route, len(desiredRoutes))
+	for _, r := range desiredRoutes {
+		desiredByPort[r.ListenPort] = r
+	}
+
+	if len(desiredRoutes) > 0 {
+		sem := make(chan struct{}, min(maxConcurrentRouteStart, len(desiredRoutes)))
+		var wg sync.WaitGroup
+		for _, r := range desiredRoutes {
+			if ctx.Err() != nil {
+				break
+			}
+			sem <- struct{}{}
+			wg.Add(1)
+			go func(route Route) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				if startErr := m.ensureRouteProcess(ctx, route); startErr != nil && ctx.Err() == nil {
+					slog.WarnContext(ctx, "failed to start active SV2 translator route", "port", route.ListenPort, "error", startErr)
+				}
+			}(r)
+		}
+		wg.Wait()
+	}
+
+	now := time.Now()
+	var stale []*activeRoute
+	var stalePorts []int32
+	m.mu.Lock()
+	for port, entry := range m.active {
+		if _, needed := desiredByPort[port]; needed {
+			entry.lastUsed = now
+			continue
+		}
+		if now.Sub(entry.lastUsed) < m.idleGrace {
+			continue
+		}
+		delete(m.active, port)
+		stale = append(stale, entry)
+		stalePorts = append(stalePorts, port)
+	}
+	m.mu.Unlock()
+
+	for i, entry := range stale {
+		entry.cancel()
+		<-entry.stopped
+		port := stalePorts[i]
+		// Hold m.mu across the check and removal so an EnsureRoute call that
+		// just re-activated this port cannot lose its config file on disk.
+		m.mu.Lock()
+		if _, reactivated := m.active[port]; !reactivated {
+			_ = os.Remove(m.configPath(port))
+		}
+		m.mu.Unlock()
+	}
+
+	if ctx.Err() == nil {
+		if pruneErr := m.routes.PruneIdle(ctx, now.Add(-m.idleGrace), now.Add(-m.portQuarantine)); pruneErr != nil && ctx.Err() == nil {
+			slog.WarnContext(ctx, "failed to prune idle SV2 translator routes", "error", pruneErr)
+		}
+	}
+}
+
+func (m *Manager) stopAll() {
+	m.mu.Lock()
+	m.stopped = true
+	entries := make([]*activeRoute, 0, len(m.active))
+	for port, entry := range m.active {
+		entries = append(entries, entry)
+		delete(m.active, port)
+	}
+	m.mu.Unlock()
+
+	for _, entry := range entries {
+		entry.cancel()
+		<-entry.stopped
+	}
+}
+
+func (m *Manager) ensureRouteProcess(ctx context.Context, route Route) error {
+	cfgBytes, err := renderConfig(route, m.listenAddress)
+	if err != nil {
+		return err
+	}
+	checksum := configChecksum(cfgBytes)
+	configPath := m.configPath(route.ListenPort)
+
+	m.mu.Lock()
+	if m.stopped {
+		m.mu.Unlock()
+		return errors.New("SV2 translator manager is stopping")
+	}
+	existing := m.active[route.ListenPort]
+	if existing != nil {
+		select {
+		case <-existing.stopped:
+			delete(m.active, route.ListenPort)
+			existing = nil
+		default:
+		}
+	}
+	if existing != nil && existing.checksum == checksum {
+		existing.lastUsed = time.Now()
+		m.mu.Unlock()
+		return waitRouteReady(ctx, existing)
+	}
+	if existing != nil {
+		delete(m.active, route.ListenPort)
+	}
+	if writeErr := writeConfigAtomically(m.dataDir, configPath, cfgBytes, checksum); writeErr != nil {
+		m.mu.Unlock()
+		if existing != nil {
+			existing.cancel()
+			<-existing.stopped
+		}
+		return writeErr
+	}
+
+	supCtx, cancel := context.WithCancel(context.Background())
+	entry := &activeRoute{
+		route:    route,
+		checksum: checksum,
+		ready:    make(chan struct{}),
+		stopped:  make(chan struct{}),
+		cancel:   cancel,
+		lastUsed: time.Now(),
+	}
+	m.active[route.ListenPort] = entry
+	m.mu.Unlock()
+
+	if existing != nil {
+		existing.cancel()
+		<-existing.stopped
+	}
+
+	go m.superviseRoute(supCtx, entry, configPath, cfgBytes)
+	return waitRouteReady(ctx, entry)
+}
+
+func waitRouteReady(ctx context.Context, entry *activeRoute) error {
+	select {
+	case <-entry.ready:
+		return entry.startErr
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for SV2 translation bridge startup: %w", ctx.Err())
+	}
+}
+
+func (m *Manager) superviseRoute(supCtx context.Context, entry *activeRoute, configPath string, cfgBytes []byte) {
+	defer close(entry.stopped)
+	defer func() {
+		m.mu.Lock()
+		if m.active[entry.route.ListenPort] == entry {
+			delete(m.active, entry.route.ListenPort)
+		}
+		m.mu.Unlock()
+	}()
+
+	wait, stop, err := m.starter(m.binaryPath, configPath)
+	if err != nil {
+		entry.startErr = fmt.Errorf("start translator_sv2 on port %d: %w", entry.route.ListenPort, err)
+		close(entry.ready)
+		return
+	}
+
+	startWaiter := func(waitFn func() error) <-chan error {
+		ch := make(chan error, 1)
+		go func() {
+			ch <- waitFn()
+			close(ch)
+		}()
+		return ch
+	}
+
+	exitCh := startWaiter(wait)
+
+	if readyErr := m.waitUntilListening(supCtx, entry.route.ListenPort, exitCh); readyErr != nil {
+		if stop != nil {
+			stop()
+		}
+		<-exitCh
+		entry.startErr = readyErr
+		close(entry.ready)
+		return
+	}
+	entry.startupOK = true
+	close(entry.ready)
+
+	for {
+		select {
+		case <-supCtx.Done():
+			if stop != nil {
+				stop()
+			}
+			<-exitCh
+			return
+		case exitErr := <-exitCh:
+			if supCtx.Err() != nil {
+				return
+			}
+			slog.Warn("translator_sv2 exited unexpectedly; restarting", "port", entry.route.ListenPort, "error", exitErr)
+		}
+
+		timer := time.NewTimer(m.restartDelay)
+		select {
+		case <-supCtx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+
+		// Ensure the route config file still exists on disk before restarting.
+		if writeErr := writeConfigAtomically(m.dataDir, configPath, cfgBytes, entry.checksum); writeErr != nil {
+			slog.Warn("failed to rewrite translator_sv2 config before restart", "port", entry.route.ListenPort, "error", writeErr)
+			stop = nil
+			failedCh := make(chan error, 1)
+			failedCh <- writeErr
+			close(failedCh)
+			exitCh = failedCh
+			continue
+		}
+
+		nextWait, nextStop, restartErr := m.starter(m.binaryPath, configPath)
+		if restartErr != nil {
+			slog.Warn("failed to restart translator_sv2", "port", entry.route.ListenPort, "error", restartErr)
+			stop = nil
+			failedCh := make(chan error, 1)
+			failedCh <- restartErr
+			close(failedCh)
+			exitCh = failedCh
+			continue
+		}
+		wait, stop = nextWait, nextStop
+		exitCh = startWaiter(wait)
+	}
+}
+
+func (m *Manager) waitUntilListening(supCtx context.Context, port int32, exitCh <-chan error) error {
+	deadline := time.NewTimer(m.cfg.StartTimeout)
+	defer deadline.Stop()
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
+
+	probeHost := m.listenAddress
+	switch probeHost {
+	case "", "0.0.0.0":
+		probeHost = "127.0.0.1"
+	case "::":
+		probeHost = "::1"
+	}
+	addr := net.JoinHostPort(probeHost, strconv.Itoa(int(port)))
+	for {
+		conn, dialErr := net.DialTimeout("tcp", addr, pollInterval)
+		if dialErr == nil {
+			_ = conn.Close()
+			return nil
+		}
+		select {
+		case <-supCtx.Done():
+			return fmt.Errorf("SV2 translation bridge startup canceled: %w", supCtx.Err())
+		case exitErr := <-exitCh:
+			if exitErr != nil {
+				return fmt.Errorf("Stratum V2 translation bridge on port %d exited during startup: %w", port, exitErr)
+			}
+			return fmt.Errorf("Stratum V2 translation bridge on port %d exited before listening", port)
+		case <-deadline.C:
+			return fmt.Errorf("Stratum V2 translation bridge on port %d did not become ready within %s", port, m.cfg.StartTimeout)
+		case <-ticker.C:
+		}
+	}
+}
+
+func (m *Manager) advertiseHostForMiner(minerIP string) (string, error) {
+	if m.advertiseHost != "" {
+		return m.advertiseHost, nil
+	}
+	trimmed := strings.Trim(strings.TrimSpace(minerIP), "[]")
+	if ip := net.ParseIP(trimmed); ip != nil {
+		if ip.IsLoopback() {
+			if ip.To4() != nil {
+				return "127.0.0.1", nil
+			}
+			return "::1", nil
+		}
+		conn, err := net.Dial("udp", net.JoinHostPort(ip.String(), "80"))
+		if err == nil {
+			localAddr, ok := conn.LocalAddr().(*net.UDPAddr)
+			_ = conn.Close()
+			if ok && localAddr.IP != nil && !localAddr.IP.IsUnspecified() {
+				return localAddr.IP.String(), nil
+			}
+		}
+	}
+	info, err := networking.GetLocalNetworkInfo()
+	if err != nil {
+		return "", fmt.Errorf("auto-detect SV2 translator advertise address: %w", err)
+	}
+	if info.LocalIP != "" {
+		return info.LocalIP, nil
+	}
+	if info.LocalIPv6 != "" {
+		return info.LocalIPv6, nil
+	}
+	return "", errors.New("auto-detect SV2 translator advertise address: no usable local address")
+}
+
+func (m *Manager) configPath(listenPort int32) string {
+	return filepath.Join(m.dataDir, fmt.Sprintf("route-%d.toml", listenPort))
+}
+
+func renderConfig(route Route, listenAddress string) ([]byte, error) {
+	if route.ListenPort < 1 || route.ListenPort > 65535 {
+		return nil, fmt.Errorf("invalid SV2 translator listen port %d", route.ListenPort)
+	}
+	if listenAddress == "" {
+		listenAddress = defaultListenAddress
+	}
+	u, err := url.Parse(route.UpstreamURL)
+	if err != nil {
+		return nil, fmt.Errorf("parse SV2 pool URL: %w", err)
+	}
+	port, err := strconv.ParseUint(u.Port(), 10, 16)
+	if err != nil || port == 0 {
+		return nil, fmt.Errorf("SV2 pool URL %q has an invalid port", route.UpstreamURL)
+	}
+	authorityKey, err := sv2.CanonicalAuthorityPublicKeyFromURL(route.UpstreamURL)
+	if err != nil {
+		return nil, fmt.Errorf("normalize SV2 authority key: %w", err)
+	}
+	downstreamAddr, err := tomlString(listenAddress)
+	if err != nil {
+		return nil, err
+	}
+	address, err := tomlString(u.Hostname())
+	if err != nil {
+		return nil, err
+	}
+	authority, err := tomlString(authorityKey)
+	if err != nil {
+		return nil, err
+	}
+	identity, err := tomlString(route.Username)
+	if err != nil {
+		return nil, err
+	}
+
+	aggregateChannels := shouldAggregateChannels(u.Hostname(), authorityKey)
+
+	config := fmt.Sprintf(`# Generated by Proto Fleet. Managed automatically.
+downstream_address = %s
+downstream_port = %d
+max_supported_version = 2
+min_supported_version = 2
+downstream_extranonce2_size = 4
+verify_payout = false
+aggregate_channels = %t
+supported_extensions = [0x0002]
+required_extensions = []
+
+[downstream_difficulty_config]
+min_individual_miner_hashrate = 500_000_000_000.0
+shares_per_minute = 6.0
+enable_vardiff = true
+job_keepalive_interval_secs = 60
+
+[[upstreams]]
+address = %s
+port = %d
+authority_pubkey = %s
+user_identity = %s
+`, downstreamAddr, route.ListenPort, aggregateChannels, address, port, authority, identity)
+	return []byte(config), nil
+}
+
+func shouldAggregateChannels(hostname, authorityKey string) bool {
+	return strings.EqualFold(strings.TrimSpace(hostname), braiinsPoolAddress) &&
+		authorityKey == braiinsPoolAuthorityKey
+}
+
+func tomlString(value string) (string, error) {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return "", fmt.Errorf("encode translator config string: %w", err)
+	}
+	return string(encoded), nil
+}
+
+func configChecksum(config []byte) string {
+	sum := sha256.Sum256(config)
+	return hex.EncodeToString(sum[:])
+}
+
+func writeConfigAtomically(dir, targetPath string, content []byte, checksum string) error {
+	existing, err := os.ReadFile(targetPath)
+	if err == nil && configChecksum(existing) == checksum {
+		return nil
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read translator config: %w", err)
+	}
+	tmp, err := os.CreateTemp(dir, ".route-*.toml")
+	if err != nil {
+		return fmt.Errorf("create temporary translator config: %w", err)
+	}
+	tmpPath := tmp.Name()
+	defer func() { _ = os.Remove(tmpPath) }()
+
+	if _, err := tmp.Write(content); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("write translator config: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close translator config: %w", err)
+	}
+	if err := os.Rename(tmpPath, targetPath); err != nil {
+		return fmt.Errorf("publish translator config: %w", err)
+	}
+	return nil
+}
+
+func formatLocalURL(host string, port int32) string {
+	return "stratum+tcp://" + net.JoinHostPort(host, strconv.Itoa(int(port)))
+}
+
+func normalizeHost(raw string) (string, error) {
+	host := strings.Trim(strings.TrimSpace(raw), "[]")
+	if host == "" {
+		return "", errors.New("SV2 translator advertise host cannot be empty")
+	}
+	if strings.ContainsAny(host, "/?#[] \t\r\n") || (strings.Contains(host, ":") && net.ParseIP(host) == nil) {
+		return "", fmt.Errorf("SV2 translator advertise host %q is invalid", raw)
+	}
+	return host, nil
+}
+
+func execProcessStarter(binaryPath, configPath string) (func() error, func(), error) {
+	cmd := exec.Command(binaryPath, "-c", configPath)
+	if err := cmd.Start(); err != nil {
+		return nil, nil, fmt.Errorf("exec %s: %w", binaryPath, err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- cmd.Wait()
+	}()
+	var once sync.Once
+	stop := func() {
+		once.Do(func() {
+			if cmd.Process == nil {
+				return
+			}
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			timer := time.NewTimer(stopGracePeriod)
+			defer timer.Stop()
+			select {
+			case <-done:
+			case <-timer.C:
+				_ = cmd.Process.Kill()
+			}
+		})
+	}
+	wait := func() error {
+		return <-done
+	}
+	return wait, stop, nil
+}

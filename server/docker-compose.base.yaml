@@ -35,6 +35,8 @@ services:
       # CURTAILMENT_CONFIRMATION_FAST_PATH_ENABLED=false on the host to fall
       # back to tick-only confirmation in any stack extending this file.
       CURTAILMENT_CONFIRMATION_FAST_PATH_ENABLED: "${CURTAILMENT_CONFIRMATION_FAST_PATH_ENABLED:-true}"
+      SV2_TRANSLATOR_LISTEN_ADDRESS: "${SV2_TRANSLATOR_LISTEN_ADDRESS:-0.0.0.0}"
+      SV2_TRANSLATOR_ADVERTISE_HOST: "${SV2_TRANSLATOR_ADVERTISE_HOST:-}"
       # HTTP_PPROF_ADDR: "0.0.0.0:6060"  # Uncomment to enable pprof debug server; port mapping below restricts access to host loopback only
       # ports:
       #   - "127.0.0.1:6060:6060"  # pprof debug server (requires HTTP_PPROF_ADDR=0.0.0.0:6060)
