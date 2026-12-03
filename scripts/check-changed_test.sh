@@ -399,14 +399,111 @@ if [ "$("${ui_test_compose[@]}" config --format json \
 fi
 
 # The test database must coexist with the dev stack and with other worktrees.
+# It uses the default bridge network, so it does not take a subnet per worktree.
 docker compose -p fleet-test-check -f server/docker-compose.test-db.yaml config --format json |
   jq -e '
     (.services | keys == ["test-db"]) and
     (.services."test-db".environment.POSTGRES_PASSWORD == "fleet-test-check") and
     (.services."test-db".ports | length == 1) and
     (.services."test-db".ports[0] | .host_ip == "127.0.0.1" and .target == 5432 and .published == null) and
-    (.volumes."timescaledb-data".name == "fleet-test-check_timescaledb-data") and
-    (.networks."fleet-network" | .name == "fleet-test-check_fleet-network" and .ipam.config == null)
+    (.services."test-db".network_mode == "bridge") and
+    (.services."test-db".networks == null) and
+    (.networks == null) and
+    (.services."test-db".healthcheck.test | index("127.0.0.1") != null) and
+    (.volumes."timescaledb-data".name == "fleet-test-check_timescaledb-data")
   ' >/dev/null || { echo "Test database resources must be isolated per worktree" >&2; exit 1; }
+
+# scripts/test-db.sh runs with stub docker and go commands.
+test_db_fixture="$test_tmp/test-db"
+mkdir -p "$test_db_fixture/bin" "$test_db_fixture/caller" "$test_db_fixture/kept"
+touch "$test_db_fixture/kept/docker-compose.test-db.yaml"
+cat >"$test_db_fixture/bin/docker" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$DOCKER_LOG"
+case " $* " in
+  *" port "*) printf '%s\n' "${STUB_PORT:-127.0.0.1:55432}" ;;
+  *" ls "*)
+    printf '[{"Name":"fleet-test-db-kept","ConfigFiles":"%s/kept/docker-compose.test-db.yaml"},' "$STUB_ROOT"
+    printf '{"Name":"fleet-test-db-gone","ConfigFiles":"%s/gone/docker-compose.test-db.yaml"},' "$STUB_ROOT"
+    printf '{"Name":"other","ConfigFiles":"%s/gone/compose.yaml"}]\n' "$STUB_ROOT"
+    ;;
+esac
+STUB
+cat >"$test_db_fixture/bin/go" <<'STUB'
+#!/usr/bin/env bash
+printf '%s|%s\n' "$*" "$PWD" >>"$GO_LOG"
+[ "$1" != test ] || env >"$GO_ENV"
+STUB
+chmod +x "$test_db_fixture/bin/docker" "$test_db_fixture/bin/go"
+test_db_caller="$(cd "$test_db_fixture/caller" && pwd -P)"
+test_db_repo="$(pwd -P)"
+run_test_db() {
+  (
+    cd "$test_db_caller"
+    PATH="$test_db_fixture/bin:$PATH" \
+      DOCKER_LOG="$test_db_fixture/docker.log" GO_LOG="$test_db_fixture/go.log" \
+      GO_ENV="$test_db_fixture/go.env" STUB_ROOT="$test_db_fixture" \
+      DB_DSN=inherited PGSERVICE=inherited PGSERVICEFILE=inherited PGHOSTADDR=inherited \
+      bash "$test_db_repo/scripts/test-db.sh" "$@"
+  )
+}
+reset_test_db_logs() {
+  rm -f "$test_db_fixture"/go.env
+  : >"$test_db_fixture/docker.log"
+  : >"$test_db_fixture/go.log"
+}
+
+reset_test_db_logs
+run_test_db test ./internal/example -run '^TestX$' 2>/dev/null
+run_test_db test ./internal/example -run '^TestX$' 2>/dev/null
+if grep -qvE '^compose -p fleet-test-db-[0-9a-f]{16} -f docker-compose\.test-db\.yaml ' "$test_db_fixture/docker.log"; then
+  echo "test-db.sh must pass a project named fleet-test-db-<16 hex digits> to each compose call" >&2
+  exit 1
+fi
+if [ "$(awk '{ print $3 }' "$test_db_fixture/docker.log" | sort -u | wc -l)" -ne 1 ]; then
+  echo "test-db.sh must use the same project for the same worktree" >&2
+  exit 1
+fi
+test_db_project="$(awk 'NR == 1 { print $3 }' "$test_db_fixture/docker.log")"
+if grep -qE '^(DB_DSN|PGSERVICE|PGSERVICEFILE|PGHOSTADDR)=' "$test_db_fixture/go.env" ||
+  ! grep -qx 'DB_ADDRESS=127.0.0.1:55432' "$test_db_fixture/go.env" ||
+  ! grep -qx "DB_PASSWORD=$test_db_project" "$test_db_fixture/go.env"; then
+  echo "test-db.sh must clear inherited database settings and set the worktree login" >&2
+  exit 1
+fi
+if ! grep -qxF "test ./internal/example -run ^TestX\$|$test_db_caller" "$test_db_fixture/go.log"; then
+  echo "test-db.sh must run go test in the caller's directory" >&2
+  exit 1
+fi
+
+reset_test_db_logs
+test_db_status=0
+STUB_PORT=0.0.0.0:5432 run_test_db test ./internal/example 2>/dev/null || test_db_status=$?
+if [ "$test_db_status" -ne 1 ] || grep -q '^test ' "$test_db_fixture/go.log"; then
+  echo "test-db.sh must stop before go test when the database port is not on loopback" >&2
+  exit 1
+fi
+
+reset_test_db_logs
+run_test_db down 2>/dev/null
+if ! grep -qE ' down --volumes --rmi local$' "$test_db_fixture/docker.log"; then
+  echo "test-db.sh down must remove the volume and the local image" >&2
+  exit 1
+fi
+
+test_db_status=0
+test_db_usage="$(run_test_db 2>&1)" || test_db_status=$?
+if [ "$test_db_status" -ne 2 ] || [[ "$test_db_usage" != *'Usage: '* ]]; then
+  echo "test-db.sh without an argument must exit 2 with a usage line" >&2
+  exit 1
+fi
+
+reset_test_db_logs
+run_test_db prune 2>/dev/null
+if ! grep -qx 'compose -p fleet-test-db-gone down --volumes' "$test_db_fixture/docker.log" ||
+  [ "$(grep -c ' down ' "$test_db_fixture/docker.log")" -ne 1 ]; then
+  echo "test-db.sh prune must remove only fleet-test-db projects whose compose file is gone" >&2
+  exit 1
+fi
 
 echo "developer workflow configuration and agent skill parity passed"

@@ -43,14 +43,18 @@ stop:
 test:
     DB_PASSWORD="${DB_PASSWORD:-fleet}" go test ./... -skip ./generated/...
 
-# run selected Go tests with this worktree's TimescaleDB
-[positional-arguments]
+# run selected Go tests with this worktree's TimescaleDB, from the current directory
+[no-cd, positional-arguments]
 test-db +args:
-    @bash ../scripts/test-db.sh test "$@"
+    @bash "{{justfile_directory()}}/../scripts/test-db.sh" test "$@"
 
 # remove this worktree's test database and volume
 test-db-down:
     @bash ../scripts/test-db.sh down
+
+# remove test databases of worktrees that no longer exist
+test-db-prune:
+    @bash ../scripts/test-db.sh prune
 
 # run e2e plugin integration test
 test-plugin-integration:

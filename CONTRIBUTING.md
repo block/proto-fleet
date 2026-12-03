@@ -261,7 +261,9 @@ Compose 2.24.4 or later. Each worktree gets its own container, volume, and
 loopback port. The first run builds the image and starts PostgreSQL. Later
 runs reuse the database. Pass ordinary `go test` arguments, including
 `-race`, `-count=1`, or `-json`. Use `just test-db-down` from `server/`
-to remove that worktree's test database when you finish.
+to remove that worktree's test database when you finish. If you removed a
+worktree before you ran `just test-db-down`, use `just test-db-prune` to
+remove the databases of all removed worktrees.
 
 For tests that do not use a database, run `go test <package> -run <pattern>`.
 

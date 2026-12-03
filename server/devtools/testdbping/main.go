@@ -11,6 +11,12 @@ import (
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 )
 
+const (
+	readyTimeout   = 15 * time.Second
+	attemptTimeout = 3 * time.Second
+	retryDelay     = 250 * time.Millisecond
+)
+
 func main() {
 	if err := ping(); err != nil {
 		log.Fatal(err)
@@ -31,10 +37,19 @@ func ping() error {
 	}
 	defer conn.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), readyTimeout)
 	defer cancel()
-	if err := conn.PingContext(ctx); err != nil {
-		return fmt.Errorf("cannot log in to the test database at %s: %w", config.Address, err)
+	for {
+		attemptCtx, attemptCancel := context.WithTimeout(ctx, attemptTimeout)
+		err = conn.PingContext(attemptCtx)
+		attemptCancel()
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("cannot log in to the test database at %s: %w", config.Address, err)
+		case <-time.After(retryDelay):
+		}
 	}
-	return nil
 }
