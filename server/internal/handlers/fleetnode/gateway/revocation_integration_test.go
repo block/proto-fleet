@@ -35,7 +35,7 @@ func TestNodeRevocationRejectsExistingCredentials(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires PostgreSQL")
 	}
-	for _, mode := range []string{"key only", "already revoked key", "full node", "concurrent key revocation", "concurrent issuance"} {
+	for _, mode := range []string{"key only", "already revoked key", "full node", "concurrent key revocation", "concurrent challenge", "concurrent issuance"} {
 		t.Run(mode, func(t *testing.T) {
 			db := testutil.GetTestDB(t)
 			_, err := db.ExecContext(t.Context(), `INSERT INTO organization (id, org_id, name) VALUES (1, 'test-org', 'Test Org')`)
@@ -83,7 +83,7 @@ func TestNodeRevocationRejectsExistingCredentials(t *testing.T) {
 			}
 			challenge, err := begin()
 			require.NoError(t, err)
-			if mode == "concurrent key revocation" {
+			if mode == "concurrent key revocation" || mode == "concurrent challenge" {
 				tx, err := db.BeginTx(t.Context(), nil)
 				require.NoError(t, err)
 				defer func() { _ = tx.Rollback() }()
@@ -94,7 +94,12 @@ func TestNodeRevocationRejectsExistingCredentials(t *testing.T) {
 
 				result := make(chan error, 1)
 				go func() {
-					_, err := complete(challenge.Msg.GetChallenge())
+					var err error
+					if mode == "concurrent challenge" {
+						_, err = begin()
+					} else {
+						_, err = complete(challenge.Msg.GetChallenge())
+					}
 					result <- err
 				}()
 				waitForCredentialWriteLock(t, db, revokerPID)
@@ -149,6 +154,9 @@ func TestNodeRevocationRejectsExistingCredentials(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
+			stream, accepted, err := openStream(ctx)
+			require.NoError(t, err)
+			require.NotNil(t, accepted.GetAccepted())
 			if mode == "already revoked key" {
 				// An earlier server could revoke the key without deleting the session.
 				_, err := db.ExecContext(t.Context(), "UPDATE api_key SET revoked_at = now() WHERE id = $1", keyInfo.ID)
@@ -158,11 +166,11 @@ func TestNodeRevocationRejectsExistingCredentials(t *testing.T) {
 				err = keys.Revoke(t.Context(), keyInfo.KeyID, 1, "operator", "op")
 				require.True(t, fleeterror.IsNotFoundError(err), "repeat revocation: %v", err)
 				requireNoStoredCredentials(t, db, node.ID)
+				_, err = stream.Receive()
+				require.ErrorIs(t, err, io.EOF, "repeat revocation must close the established control stream")
+				require.NoError(t, ctx.Err(), "the server must close the stream before the client deadline")
 				return
 			}
-			stream, accepted, err := openStream(ctx)
-			require.NoError(t, err)
-			require.NotNil(t, accepted.GetAccepted())
 			pendingChallenge, err := begin()
 			require.NoError(t, err)
 

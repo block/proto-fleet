@@ -1,5 +1,7 @@
 -- name: UpsertFleetNodeAuthChallenge :execrows
--- Enrollment issues one API key per Node. Lock the Node before its key.
+-- Enrollment issues one API key per Node. The key row lock orders this write
+-- with key revocation: a write that waits sees the revoked key and inserts
+-- nothing, and revocation deletes a write that commits first.
 WITH confirmed_node AS MATERIALIZED (
     SELECT id, org_id
     FROM fleet_node
@@ -32,7 +34,7 @@ DELETE FROM fleet_node_auth_challenge
 WHERE expires_at < $1;
 
 -- name: UpsertFleetNodeSession :execrows
--- Take the Node lock before the key lock, as full Node revocation does.
+-- Takes the same locks as UpsertFleetNodeAuthChallenge.
 WITH confirmed_node AS MATERIALIZED (
     SELECT id, org_id
     FROM fleet_node

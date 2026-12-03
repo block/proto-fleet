@@ -24,8 +24,8 @@ const (
 	defaultSessionTTL   = 24 * time.Hour
 
 	clientErrAuth      = "fleet node authentication failed"
-	clientErrChallenge = "challenge expired or not found"
 	component          = "fleet node auth"
+	authRejectedResult = "credential_rejected"
 )
 
 type Store interface {
@@ -96,7 +96,7 @@ func (s *Service) observeAuth(ctx context.Context, operation string, err error, 
 			case "complete_handshake":
 				result = "challenge_rejected"
 			default:
-				result = "credential_rejected"
+				result = authRejectedResult
 			}
 			if len(rejection) > 0 && rejection[0] != "" {
 				result = rejection[0]
@@ -172,7 +172,7 @@ func (s *Service) CompleteHandshake(ctx context.Context, challenge, signature []
 	agentID, err := s.store.ConsumeChallenge(ctx, challenge, now)
 	if err != nil {
 		if fleeterror.IsNotFoundError(err) {
-			return "", time.Time{}, 0, fleeterror.NewUnauthenticatedError(clientErrChallenge)
+			return "", time.Time{}, 0, fleeterror.NewUnauthenticatedError("challenge expired or not found")
 		}
 		return "", time.Time{}, 0, logInternal("consume challenge", clientErrAuth, err)
 	}
@@ -185,7 +185,7 @@ func (s *Service) CompleteHandshake(ctx context.Context, challenge, signature []
 		return "", time.Time{}, 0, logInternal("fleet node lookup", clientErrAuth, err)
 	}
 	if !ed25519.Verify(agent.IdentityPubkey, challenge, signature) {
-		rejection = "credential_rejected"
+		rejection = authRejectedResult
 		return "", time.Time{}, 0, fleeterror.NewUnauthenticatedError("signature verification failed")
 	}
 
@@ -200,7 +200,8 @@ func (s *Service) CompleteHandshake(ctx context.Context, challenge, signature []
 	// re-authentication rotates the bearer token instead of accumulating.
 	if err := s.store.UpsertSession(ctx, SessionFingerprint(plaintext), agentID, expiresAt); err != nil {
 		if fleeterror.IsNotFoundError(err) {
-			return "", time.Time{}, 0, fleeterror.NewUnauthenticatedError(clientErrChallenge)
+			rejection = authRejectedResult
+			return "", time.Time{}, 0, fleeterror.NewUnauthenticatedError("invalid api key")
 		}
 		return "", time.Time{}, 0, logInternal("store session", clientErrAuth, err)
 	}

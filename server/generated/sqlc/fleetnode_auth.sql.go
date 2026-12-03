@@ -147,7 +147,9 @@ type UpsertFleetNodeAuthChallengeParams struct {
 	FleetNodeID int64
 }
 
-// Enrollment issues one API key per Node. Lock the Node before its key.
+// Enrollment issues one API key per Node. The key row lock orders this write
+// with key revocation: a write that waits sees the revoked key and inserts
+// nothing, and revocation deletes a write that commits first.
 func (q *Queries) UpsertFleetNodeAuthChallenge(ctx context.Context, arg UpsertFleetNodeAuthChallengeParams) (int64, error) {
 	result, err := q.exec(ctx, q.upsertFleetNodeAuthChallengeStmt, upsertFleetNodeAuthChallenge, arg.Challenge, arg.ExpiresAt, arg.FleetNodeID)
 	if err != nil {
@@ -186,7 +188,7 @@ type UpsertFleetNodeSessionParams struct {
 	FleetNodeID int64
 }
 
-// Take the Node lock before the key lock, as full Node revocation does.
+// Takes the same locks as UpsertFleetNodeAuthChallenge.
 func (q *Queries) UpsertFleetNodeSession(ctx context.Context, arg UpsertFleetNodeSessionParams) (int64, error) {
 	result, err := q.exec(ctx, q.upsertFleetNodeSessionStmt, upsertFleetNodeSession, arg.TokenHash, arg.ExpiresAt, arg.FleetNodeID)
 	if err != nil {
