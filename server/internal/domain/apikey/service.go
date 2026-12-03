@@ -226,14 +226,14 @@ func (s *Service) RevokeForFleetNode(ctx context.Context, fleetNodeID, orgID int
 // Revoke permanently revokes an API key. Returns NotFound if the key does not
 // exist, is already revoked, or belongs to a different organization.
 func (s *Service) Revoke(ctx context.Context, keyID string, orgID int64, externalUserID, username string) error {
-	key, err := s.store.RevokeApiKey(ctx, keyID, orgID, time.Now().UTC())
+	fleetNodeID, err := s.store.RevokeApiKey(ctx, keyID, orgID, time.Now().UTC())
+	if fleeterror.IsNotFoundError(err) {
+		return fleeterror.NewNotFoundErrorf("api key '%s' not found or already revoked", keyID)
+	}
 	if err != nil {
 		return logInternalError("failed to revoke api key", revokeAPIKeyClientError, err, "key_id", keyID, "org_id", orgID)
 	}
-	s.evictControlStream(ctx, key.FleetNodeID)
-	if !key.RevokedNow {
-		return fleeterror.NewNotFoundErrorf("api key '%s' not found or already revoked", keyID)
-	}
+	s.evictControlStream(ctx, fleetNodeID)
 
 	// Evict from debounce cache so revoked keys don't accumulate
 	s.ForgetRevokedKey(keyID)

@@ -12722,8 +12722,8 @@ func (q *retryingQuerier) RevokeAllSessionsByUserID(ctx context.Context, arg Rev
 	})
 }
 
-func (q *retryingQuerier) RevokeApiKey(ctx context.Context, arg RevokeApiKeyParams) (RevokeApiKeyRow, error) {
-	var result RevokeApiKeyRow
+func (q *retryingQuerier) RevokeApiKey(ctx context.Context, arg RevokeApiKeyParams) (sql.NullInt64, error) {
+	var result sql.NullInt64
 	err := q.retrier.RetryQuery(ctx, "RevokeApiKey", func() error {
 		callResult, callErr := q.next.RevokeApiKey(ctx, arg)
 		if callErr == nil {

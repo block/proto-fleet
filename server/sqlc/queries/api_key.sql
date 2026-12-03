@@ -27,19 +27,10 @@ WHERE ak.organization_id = $1
 ORDER BY ak.created_at DESC;
 
 -- name: RevokeApiKey :one
-WITH revoked AS (
-    UPDATE api_key k
-    SET revoked_at = sqlc.arg(revoked_at)
-    WHERE k.key_id = sqlc.arg(key_id) AND k.organization_id = sqlc.arg(organization_id)
-      AND k.revoked_at IS NULL AND k.subject_kind <> 'account'
-    RETURNING k.fleet_node_id
-)
-SELECT fleet_node_id, true AS revoked_now FROM revoked
-UNION ALL
-SELECT k.fleet_node_id, false AS revoked_now
-FROM api_key k
-WHERE k.key_id = sqlc.arg(key_id) AND k.organization_id = sqlc.arg(organization_id)
-  AND k.revoked_at IS NOT NULL AND k.subject_kind <> 'account';
+UPDATE api_key
+SET revoked_at = $1
+WHERE key_id = $2 AND organization_id = $3 AND revoked_at IS NULL AND subject_kind <> 'account'
+RETURNING fleet_node_id;
 
 -- name: RevokeApiKeysByFleetNodeID :many
 UPDATE api_key

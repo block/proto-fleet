@@ -184,19 +184,10 @@ func (q *Queries) ListApiKeysByOrganization(ctx context.Context, organizationID 
 }
 
 const revokeApiKey = `-- name: RevokeApiKey :one
-WITH revoked AS (
-    UPDATE api_key k
-    SET revoked_at = $1
-    WHERE k.key_id = $2 AND k.organization_id = $3
-      AND k.revoked_at IS NULL AND k.subject_kind <> 'account'
-    RETURNING k.fleet_node_id
-)
-SELECT fleet_node_id, true AS revoked_now FROM revoked
-UNION ALL
-SELECT k.fleet_node_id, false AS revoked_now
-FROM api_key k
-WHERE k.key_id = $2 AND k.organization_id = $3
-  AND k.revoked_at IS NOT NULL AND k.subject_kind <> 'account'
+UPDATE api_key
+SET revoked_at = $1
+WHERE key_id = $2 AND organization_id = $3 AND revoked_at IS NULL AND subject_kind <> 'account'
+RETURNING fleet_node_id
 `
 
 type RevokeApiKeyParams struct {
@@ -205,16 +196,11 @@ type RevokeApiKeyParams struct {
 	OrganizationID int64
 }
 
-type RevokeApiKeyRow struct {
-	FleetNodeID sql.NullInt64
-	RevokedNow  bool
-}
-
-func (q *Queries) RevokeApiKey(ctx context.Context, arg RevokeApiKeyParams) (RevokeApiKeyRow, error) {
+func (q *Queries) RevokeApiKey(ctx context.Context, arg RevokeApiKeyParams) (sql.NullInt64, error) {
 	row := q.queryRow(ctx, q.revokeApiKeyStmt, revokeApiKey, arg.RevokedAt, arg.KeyID, arg.OrganizationID)
-	var i RevokeApiKeyRow
-	err := row.Scan(&i.FleetNodeID, &i.RevokedNow)
-	return i, err
+	var fleet_node_id sql.NullInt64
+	err := row.Scan(&fleet_node_id)
+	return fleet_node_id, err
 }
 
 const revokeApiKeysByFleetNodeID = `-- name: RevokeApiKeysByFleetNodeID :many

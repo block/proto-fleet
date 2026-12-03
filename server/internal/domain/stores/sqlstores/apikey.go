@@ -118,35 +118,32 @@ func (s *SQLApiKeyStore) ListApiKeysByOrganization(ctx context.Context, orgID in
 	return keys, nil
 }
 
-func (s *SQLApiKeyStore) RevokeApiKey(ctx context.Context, keyID string, orgID int64, revokedAt time.Time) (interfaces.RevokedAPIKey, error) {
-	var key interfaces.RevokedAPIKey
+func (s *SQLApiKeyStore) RevokeApiKey(ctx context.Context, keyID string, orgID int64, revokedAt time.Time) (*int64, error) {
+	var fleetNodeID *int64
 	err := s.RunInTx(ctx, func(ctx context.Context) error {
 		q := s.getQueries(ctx)
-		row, err := q.RevokeApiKey(ctx, sqlc.RevokeApiKeyParams{
+		nodeID, err := q.RevokeApiKey(ctx, sqlc.RevokeApiKeyParams{
 			RevokedAt:      sql.NullTime{Time: revokedAt, Valid: true},
 			KeyID:          keyID,
 			OrganizationID: orgID,
 		})
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil
+			return fleeterror.NewNotFoundError("api key not found or already revoked")
 		}
 		if err != nil {
 			return err
 		}
-		if row.FleetNodeID.Valid {
+		if nodeID.Valid {
 			// A separate statement sees credential writes that committed while
 			// the revocation waited to lock the key.
-			if err := q.DeleteFleetNodeCredentials(ctx, row.FleetNodeID.Int64); err != nil {
+			if err := q.DeleteFleetNodeCredentials(ctx, nodeID.Int64); err != nil {
 				return err
 			}
 		}
-		key = interfaces.RevokedAPIKey{
-			FleetNodeID: nullInt64ToPtr(row.FleetNodeID),
-			RevokedNow:  row.RevokedNow,
-		}
+		fleetNodeID = nullInt64ToPtr(nodeID)
 		return nil
 	})
-	return key, err
+	return fleetNodeID, err
 }
 
 func (s *SQLApiKeyStore) RevokeApiKeysByFleetNodeID(ctx context.Context, fleetNodeID, orgID int64, revokedAt time.Time) ([]string, error) {
