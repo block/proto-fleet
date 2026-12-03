@@ -2,14 +2,18 @@ package poolapplications
 
 import (
 	"context"
+	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"testing"
 
-	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/miner/dto"
 	"github.com/block/proto-fleet/server/internal/domain/miner/interfaces"
 	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
+	"github.com/block/proto-fleet/server/internal/infrastructure/db"
+	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
+	"github.com/block/proto-fleet/server/internal/testutil"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -55,139 +59,96 @@ func (stubAuthority) AuthorizePoolEquipment(context.Context, sqlc.Querier, poolc
 	return "org", nil
 }
 
-type stubReviewQuerier struct {
-	sqlc.Querier
-	fleetNodePaired bool
-	deviceClass     commonpb.DeviceClass
-}
-
-func (q stubReviewQuerier) LockPoolEquipmentOrganization(context.Context, int64) (int64, error) {
-	return 1, nil
-}
-
-func (q stubReviewQuerier) ListPoolEquipmentIdentities(_ context.Context, p sqlc.ListPoolEquipmentIdentitiesParams) ([]sqlc.ListPoolEquipmentIdentitiesRow, error) {
-	rows := make([]sqlc.ListPoolEquipmentIdentitiesRow, len(p.DeviceIds))
-	for i, id := range p.DeviceIds {
-		rows[i] = sqlc.ListPoolEquipmentIdentitiesRow{ID: id, IdentityKeys: []string{"serial:1"}}
-	}
-	return rows, nil
-}
-
-func (q stubReviewQuerier) IsRetiredDeviceWriteDrained(context.Context, []string) (bool, error) {
-	return true, nil
-}
-
-func (q stubReviewQuerier) LockDeviceWriteIdentities(context.Context, []string) error { return nil }
-func (q stubReviewQuerier) LockMinerBindingDevice(context.Context, int64) (int64, error) {
-	return 10, nil
-}
-func (q stubReviewQuerier) LockMinerBindingDiscovery(context.Context, int64) (int64, error) {
-	return 10, nil
-}
-func (q stubReviewQuerier) LockMinerBindingPairing(context.Context, int64) ([]int64, error) {
-	return nil, nil
-}
-func (q stubReviewQuerier) LockMinerBindingCredentials(context.Context, int64) ([]int64, error) {
-	return nil, nil
-}
-func (q stubReviewQuerier) LockMinerBindingRoutes(context.Context, int64) ([]int64, error) {
-	return nil, nil
-}
-func (q stubReviewQuerier) GetDeviceWriteIdentityKeys(context.Context, int64) ([]string, error) {
-	return []string{"serial:1"}, nil
-}
-func (q stubReviewQuerier) EnsureDeviceWriteFences(context.Context, []int64) error { return nil }
-func (q stubReviewQuerier) LockDeviceWriteFences(_ context.Context, ids []int64) ([]sqlc.DeviceWriteFence, error) {
-	fences := make([]sqlc.DeviceWriteFence, len(ids))
-	for i, id := range ids {
-		fences[i] = sqlc.DeviceWriteFence{DeviceID: id, OrganizationID: 1, State: "host"}
-	}
-	return fences, nil
-}
-func (q stubReviewQuerier) HasRetainedContainerPoolHandoff(context.Context, sqlc.HasRetainedContainerPoolHandoffParams) (bool, error) {
-	return false, nil
-}
-func (q stubReviewQuerier) ListUnresolvedDeviceWriteAttempts(context.Context, sqlc.ListUnresolvedDeviceWriteAttemptsParams) ([]sqlc.DeviceWriteAttempt, error) {
-	return nil, nil
-}
-func (q stubReviewQuerier) ListActivePoolRemovals(context.Context, sqlc.ListActivePoolRemovalsParams) ([]sqlc.ListActivePoolRemovalsRow, error) {
-	return nil, nil
-}
-func (q stubReviewQuerier) ListUnfinishedDeviceWriteCommands(context.Context, sqlc.ListUnfinishedDeviceWriteCommandsParams) ([]string, error) {
-	return nil, nil
-}
-func (q stubReviewQuerier) GetPoolConfigurationRuntime(_ context.Context, p sqlc.GetPoolConfigurationRuntimeParams) (sqlc.GetPoolConfigurationRuntimeRow, error) {
-	cls := q.deviceClass
-	if cls == 0 {
-		cls = commonpb.DeviceClass_DEVICE_CLASS_RIG
-	}
-	return sqlc.GetPoolConfigurationRuntimeRow{
-		ID:               p.ID,
-		DeviceIdentifier: "miner-1",
-		WorkerName:       "rig-01",
-		WorkerNameSet:    true,
-		DriverName:       "antminer",
-		Manufacturer:     "Bitmain",
-		Model:            "Antminer S19",
-		DeviceClass:      int32(cls),
-		State:            "host",
-		IdentityKeys:     []string{"serial:1"},
-	}, nil
-}
-func (q stubReviewQuerier) IsDeviceFleetNodePaired(context.Context, sqlc.IsDeviceFleetNodePairedParams) (bool, error) {
-	return q.fleetNodePaired, nil
-}
-
 func TestReviewerSV2BridgeSelectionAndGates(t *testing.T) {
 	const sv2URL = "stratum2+tcp://v2.pool.example.com:3336/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72"
-	scope := poolconfigurations.Scope{OrganizationID: 1}
-	targets := []poolconfigurations.AssignmentTarget{{Kind: poolconfigurations.TargetDevice, ID: 42, DeviceID: 42}}
+	cfg, err := testutil.GetTestConfig()
+	require.NoError(t, err)
+	database := testutil.NewDatabaseService(t, cfg)
+	ctx := t.Context()
+	conn := database.DB
+
+	user := database.CreateSuperAdminUser()
+	orgID := user.OrganizationID
+	actorID := user.DatabaseID
+	device := database.CreateDevice(orgID, "antminer")
+
+	scope := poolconfigurations.Scope{OrganizationID: orgID}
+	targets := []poolconfigurations.AssignmentTarget{{
+		Kind:     poolconfigurations.TargetDevice,
+		ID:       device.DatabaseID,
+		DeviceID: device.DatabaseID,
+	}}
 	slots := []poolconfigurations.Endpoint{{ID: "s1", URL: sv2URL, Username: "alice", WorkerTemplate: "{miner_name}"}}
 
 	t.Run("activates SV2 bridge for local SV1 firmware", func(t *testing.T) {
 		caps := stubCapabilities{sdk.CapabilityPoolConfig: true, sdk.CapabilityNativeStratumV2: false}
 		reviewer := NewReviewer(stubAuthority{}, caps).WithSV2Bridge(stubSV2Bridge{available: true})
-		assert.True(t, reviewer.BridgeEligible(t.Context(), "antminer", "Bitmain", "Antminer S19", false))
+		assert.True(t, reviewer.BridgeEligible(ctx, "antminer", "Bitmain", "Antminer S19", false))
 
-		approvals, err := reviewer.ReviewTargets(t.Context(), stubReviewQuerier{}, scope, 7, targets, slots)
-		require.NoError(t, err)
+		approvals, reviewErr := db.WithTransaction(ctx, conn, func(q sqlc.Querier) ([]poolconfigurations.TargetApproval, error) {
+			return reviewer.ReviewTargets(ctx, q, scope, actorID, targets, slots)
+		})
+		require.NoError(t, reviewErr)
 		require.Len(t, approvals, 1)
 
 		var b Binding
 		require.NoError(t, json.Unmarshal([]byte(approvals[0].Binding), &b))
 		assert.True(t, b.SV2Bridge)
-		assert.Equal(t, []string{"alice.rig-01"}, b.Usernames)
+		assert.Len(t, b.Usernames, 1)
+		assert.Contains(t, b.Usernames[0], "alice.")
 	})
 
 	t.Run("skips SV2 bridge when firmware supports native Stratum V2", func(t *testing.T) {
 		caps := stubCapabilities{sdk.CapabilityPoolConfig: true, sdk.CapabilityNativeStratumV2: true}
 		reviewer := NewReviewer(stubAuthority{}, caps).WithSV2Bridge(stubSV2Bridge{available: true})
-		assert.False(t, reviewer.BridgeEligible(t.Context(), "asicrs", "Braiins", "Antminer S21", false))
+		assert.False(t, reviewer.BridgeEligible(ctx, "asicrs", "Braiins", "Antminer S21", false))
 
-		approvals, err := reviewer.ReviewTargets(t.Context(), stubReviewQuerier{}, scope, 7, targets, slots)
-		require.NoError(t, err)
+		approvals, reviewErr := db.WithTransaction(ctx, conn, func(q sqlc.Querier) ([]poolconfigurations.TargetApproval, error) {
+			return reviewer.ReviewTargets(ctx, q, scope, actorID, targets, slots)
+		})
+		require.NoError(t, reviewErr)
 		var b Binding
 		require.NoError(t, json.Unmarshal([]byte(approvals[0].Binding), &b))
 		assert.False(t, b.SV2Bridge)
-	})
-
-	t.Run("rejects Fleet Node-paired SV1 miners with clear message", func(t *testing.T) {
-		caps := stubCapabilities{sdk.CapabilityPoolConfig: true, sdk.CapabilityNativeStratumV2: false}
-		reviewer := NewReviewer(stubAuthority{}, caps).WithSV2Bridge(stubSV2Bridge{available: true})
-		assert.False(t, reviewer.BridgeEligible(t.Context(), "antminer", "Bitmain", "Antminer S19", true))
-
-		_, err := reviewer.ReviewTargets(t.Context(), stubReviewQuerier{fleetNodePaired: true}, scope, 7, targets, slots)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "Fleet Node miners")
 	})
 
 	t.Run("rejects SV1 firmware when bridge is unavailable", func(t *testing.T) {
 		caps := stubCapabilities{sdk.CapabilityPoolConfig: true, sdk.CapabilityNativeStratumV2: false}
 		reviewer := NewReviewer(stubAuthority{}, caps).WithSV2Bridge(stubSV2Bridge{available: false})
 
-		_, err := reviewer.ReviewTargets(t.Context(), stubReviewQuerier{}, scope, 7, targets, slots)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "native Stratum V2")
+		_, reviewErr := db.WithTransaction(ctx, conn, func(q sqlc.Querier) ([]poolconfigurations.TargetApproval, error) {
+			return reviewer.ReviewTargets(ctx, q, scope, actorID, targets, slots)
+		})
+		require.Error(t, reviewErr)
+		assert.Contains(t, reviewErr.Error(), "native Stratum V2")
+	})
+
+	t.Run("rejects Fleet Node-paired SV1 miners with clear message", func(t *testing.T) {
+		q := sqlc.New(conn)
+		node, nodeErr := q.CreateFleetNode(ctx, sqlc.CreateFleetNodeParams{
+			OrgID:            orgID,
+			Name:             "edge-node-1",
+			IdentityPubkey:   make([]byte, 32),
+			EncryptionPubkey: make([]byte, 32),
+		})
+		require.NoError(t, nodeErr)
+		_, pairErr := q.PairDeviceToFleetNode(ctx, sqlc.PairDeviceToFleetNodeParams{
+			FleetNodeID: node.ID,
+			OrgID:       orgID,
+			AssignedBy:  sql.NullInt64{Int64: actorID, Valid: true},
+			DeviceID:    device.DatabaseID,
+		})
+		require.NoError(t, pairErr)
+
+		caps := stubCapabilities{sdk.CapabilityPoolConfig: true, sdk.CapabilityNativeStratumV2: false}
+		reviewer := NewReviewer(stubAuthority{}, caps).WithSV2Bridge(stubSV2Bridge{available: true})
+		assert.False(t, reviewer.BridgeEligible(ctx, "antminer", "Bitmain", "Antminer S19", true))
+
+		_, reviewErr := db.WithTransaction(ctx, conn, func(q sqlc.Querier) ([]poolconfigurations.TargetApproval, error) {
+			return reviewer.ReviewTargets(ctx, q, scope, actorID, targets, slots)
+		})
+		require.Error(t, reviewErr)
+		assert.Contains(t, reviewErr.Error(), "Fleet Node miners")
 	})
 }
 
@@ -245,50 +206,104 @@ func TestCheckerSV2ReadbackVerification(t *testing.T) {
 	assert.False(t, reported[1].SV2Translated)
 }
 
-type stubRemovalQuerier struct {
-	sqlc.Querier
-	row sqlc.GetPoolRemovalRow
-}
-
-func (q stubRemovalQuerier) GetPoolRemoval(context.Context, sqlc.GetPoolRemovalParams) (sqlc.GetPoolRemovalRow, error) {
-	return q.row, nil
-}
-
 func TestEnqueueRemovalRejectsKeepSettingsForSV2BridgedTarget(t *testing.T) {
-	bindingBytes, err := json.Marshal(Binding{Version: 1, SV2Bridge: true})
+	cfg, err := testutil.GetTestConfig()
+	require.NoError(t, err)
+	database := testutil.NewDatabaseService(t, cfg)
+	ctx := t.Context()
+	conn := database.DB
+
+	user := database.CreateSuperAdminUser()
+	orgID := user.OrganizationID
+	actorID := user.DatabaseID
+	device := database.CreateDevice(orgID, "antminer")
+
+	cipher, err := encrypt.NewService(&encrypt.Config{
+		ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	})
+	require.NoError(t, err)
+	repo := poolconfigurations.NewRepository(cipher)
+	scope := poolconfigurations.Scope{OrganizationID: orgID}
+
+	sv2Cfg, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, q, scope, poolconfigurations.RevisionOptions{
+			Name: "Bridged Removal Test Pool",
+			Slots: []poolconfigurations.SlotOptions{{
+				URL:      "stratum2+tcp://v2.removal.example.com:3336/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72",
+				Username: "alice",
+			}},
+		})
+	})
 	require.NoError(t, err)
 
-	removalID := uuid.New()
-	checker := &Checker{}
-	principal := poolconfigurations.Principal{Scope: poolconfigurations.Scope{OrganizationID: 1}, ActorID: 7}
+	rev, err := sqlc.New(conn).GetPoolConfigurationRevision(ctx, sqlc.GetPoolConfigurationRevisionParams{
+		OrganizationID:  orgID,
+		ConfigurationID: sv2Cfg.ID,
+		RevisionID:      sv2Cfg.RevisionID,
+	})
+	require.NoError(t, err)
+
+	target := poolconfigurations.AssignmentTarget{
+		Kind:     poolconfigurations.TargetDevice,
+		ID:       device.DatabaseID,
+		DeviceID: device.DatabaseID,
+	}
+	checker := &Checker{conn: conn}
+	principal := poolconfigurations.Principal{Scope: scope, ActorID: actorID}
 
 	cases := []struct {
-		name           string
-		clearSupported bool
-		state          string
-		wantSubstr     string
+		name             string
+		retainedRecovery bool
+		clearSupported   bool
+		state            string
+		wantSubstr       string
 	}{
-		{"clearable verified", true, "verified", "clear device pools or assign a different pool configuration first"},
-		{"clearable different", true, "different", "clear device pools or assign a different pool configuration first"},
-		{"non-clearable verified (stock antminer)", false, "verified", "assign a different pool configuration first"},
-		{"non-clearable unavailable (offline antminer)", false, "unavailable", "assign a different pool configuration first"},
+		{"clearable verified", false, true, "verified", "clear device pools or assign a different pool configuration first"},
+		{"clearable different", false, true, "different", "clear device pools or assign a different pool configuration first"},
+		{"non-clearable verified (stock antminer)", false, false, "verified", "assign a different pool configuration first"},
+		{"non-clearable unavailable (offline antminer)", false, false, "unavailable", "assign a different pool configuration first"},
+		{"retained container recovery", true, false, "verified", "restore container module membership"},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			q := stubRemovalQuerier{
-				row: sqlc.GetPoolRemovalRow{
-					RemovalID:         removalID,
-					State:             "reviewed",
-					ReviewedBinding:   string(bindingBytes),
-					ClearSupported:    tc.clearSupported,
-					VerificationState: tc.state,
-				},
-			}
-			err := checker.EnqueueRemoval(t.Context(), q, principal, removalID.String(), true)
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), "Stratum V2 bridged assignment")
-			assert.Contains(t, err.Error(), tc.wantSubstr)
+			bindingBytes, marshalErr := json.Marshal(Binding{
+				Version:          1,
+				SV2Bridge:        true,
+				RetainedRecovery: tc.retainedRecovery,
+			})
+			require.NoError(t, marshalErr)
+
+			reviewID := uuid.NewString()
+			targetsJSON, marshalErr := json.Marshal([]poolconfigurations.RemovalReviewTarget{{
+				Change:            poolconfigurations.AssignmentChange{Target: target, ExpectedVersion: 1},
+				Binding:           string(bindingBytes),
+				RevisionID:        sv2Cfg.RevisionID,
+				VerificationState: tc.state,
+				ClearSupported:    tc.clearSupported,
+			}})
+			require.NoError(t, marshalErr)
+
+			enqueueErr := db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+				if _, createErr := q.CreatePoolConfigurationReview(ctx, sqlc.CreatePoolConfigurationReviewParams{
+					ReviewID:             reviewID,
+					OrganizationID:       orgID,
+					ConfigurationID:      sv2Cfg.ID,
+					ActorID:              actorID,
+					ConfigurationVersion: sv2Cfg.Version,
+					AssignmentVersion:    1,
+					Name:                 sv2Cfg.Name,
+					Slots:                rev.Slots,
+					Targets:              targetsJSON,
+					Kind:                 "remove",
+				}); createErr != nil {
+					return createErr
+				}
+				return checker.EnqueueRemoval(ctx, q, principal, reviewID, true)
+			})
+			require.Error(t, enqueueErr)
+			assert.Contains(t, enqueueErr.Error(), "Stratum V2 bridged")
+			assert.Contains(t, enqueueErr.Error(), tc.wantSubstr)
 		})
 	}
 }

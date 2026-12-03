@@ -3187,6 +3187,7 @@ type PoolConfigurationOperationTarget struct {
 	PhysicalAttemptID uuid.NullUUID
 	GroupSnapshotID   sql.NullString
 	AppliedAt         sql.NullTime
+	ConfirmedAt       sql.NullTime
 }
 
 type PoolConfigurationReview struct {

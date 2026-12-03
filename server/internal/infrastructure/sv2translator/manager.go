@@ -31,6 +31,7 @@ const (
 	defaultIdleGrace        = 2 * time.Minute
 	defaultPortQuarantine   = 7 * 24 * time.Hour
 	pollInterval            = 25 * time.Millisecond
+	startupConfirmWindow    = 25 * time.Millisecond
 	restartBackoff          = 2 * time.Second
 	stopGracePeriod         = 2 * time.Second
 	maxConcurrentRouteStart = 8
@@ -423,6 +424,12 @@ func (m *Manager) superviseRoute(supCtx context.Context, entry *activeRoute, con
 		m.mu.Unlock()
 	}()
 
+	if err := m.checkPortAvailable(entry.route.ListenPort); err != nil {
+		entry.startErr = err
+		close(entry.ready)
+		return
+	}
+
 	wait, stop, err := m.starter(m.binaryPath, configPath)
 	if err != nil {
 		entry.startErr = fmt.Errorf("start translator_sv2 on port %d: %w", entry.route.ListenPort, err)
@@ -502,6 +509,23 @@ func (m *Manager) superviseRoute(supCtx context.Context, entry *activeRoute, con
 	}
 }
 
+func (m *Manager) checkPortAvailable(port int32) error {
+	addr := net.JoinHostPort(m.listenAddress, strconv.Itoa(int(port)))
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("SV2 translator port %d on %s is already in use or unavailable: %w", port, m.listenAddress, err)
+	}
+	_ = ln.Close()
+	return nil
+}
+
+func routeExitedDuringStartupErr(port int32, exitErr error) error {
+	if exitErr != nil {
+		return fmt.Errorf("Stratum V2 translation bridge on port %d exited during startup: %w", port, exitErr)
+	}
+	return fmt.Errorf("Stratum V2 translation bridge on port %d exited before listening", port)
+}
+
 func (m *Manager) waitUntilListening(supCtx context.Context, port int32, exitCh <-chan error) error {
 	deadline := time.NewTimer(m.cfg.StartTimeout)
 	defer deadline.Stop()
@@ -517,19 +541,37 @@ func (m *Manager) waitUntilListening(supCtx context.Context, port int32, exitCh 
 	}
 	addr := net.JoinHostPort(probeHost, strconv.Itoa(int(port)))
 	for {
+		// Always check cancellation and process exit before probing so an
+		// already-failed translator can never be masked by an unrelated listener.
+		select {
+		case <-supCtx.Done():
+			return fmt.Errorf("SV2 translation bridge startup canceled: %w", supCtx.Err())
+		case exitErr := <-exitCh:
+			return routeExitedDuringStartupErr(port, exitErr)
+		default:
+		}
 		conn, dialErr := net.DialTimeout("tcp", addr, pollInterval)
 		if dialErr == nil {
 			_ = conn.Close()
-			return nil
+			// Confirm the started translator stays alive instead of exiting
+			// (for example with EADDRINUSE) while an unrelated listener answered.
+			confirm := time.NewTimer(startupConfirmWindow)
+			select {
+			case <-supCtx.Done():
+				confirm.Stop()
+				return fmt.Errorf("SV2 translation bridge startup canceled: %w", supCtx.Err())
+			case exitErr := <-exitCh:
+				confirm.Stop()
+				return routeExitedDuringStartupErr(port, exitErr)
+			case <-confirm.C:
+				return nil
+			}
 		}
 		select {
 		case <-supCtx.Done():
 			return fmt.Errorf("SV2 translation bridge startup canceled: %w", supCtx.Err())
 		case exitErr := <-exitCh:
-			if exitErr != nil {
-				return fmt.Errorf("Stratum V2 translation bridge on port %d exited during startup: %w", port, exitErr)
-			}
-			return fmt.Errorf("Stratum V2 translation bridge on port %d exited before listening", port)
+			return routeExitedDuringStartupErr(port, exitErr)
 		case <-deadline.C:
 			return fmt.Errorf("Stratum V2 translation bridge on port %d did not become ready within %s", port, m.cfg.StartTimeout)
 		case <-ticker.C:

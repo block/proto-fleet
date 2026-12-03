@@ -293,6 +293,7 @@ func TestManagerReconcilePreservesConfigWhenReusedDuringStop(t *testing.T) {
 
 	stopGate := make(chan struct{})
 	stopStarted := make(chan struct{})
+	stopFinished := make(chan struct{})
 	var call atomic.Int32
 	baseStarter := tcpFakeStarter(t, nil)
 	racyStarter := func(bin, cfg string) (func() error, func(), error) {
@@ -305,6 +306,7 @@ func TestManagerReconcilePreservesConfigWhenReusedDuringStop(t *testing.T) {
 			close(stopStarted)
 			<-stopGate
 			stop()
+			close(stopFinished)
 		}
 		return wait, wrappedStop, nil
 	}
@@ -334,6 +336,7 @@ func TestManagerReconcilePreservesConfigWhenReusedDuringStop(t *testing.T) {
 	// While the old process is stopping, re-activate the same route on a new port listener.
 	// Release the old listener first so the port is free, then verify config survives reconcile.
 	close(stopGate)
+	<-stopFinished
 	_, _, err = mgr.EnsureRoute(t.Context(), 1, upstreamURL, "alice", "127.0.0.1")
 	require.NoError(t, err)
 	<-reconcileDone
@@ -677,4 +680,68 @@ func TestManagerRejectsInvalidPortRange(t *testing.T) {
 	}, store, tcpFakeStarter(t, nil))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "port range")
+}
+
+func TestManagerRejectsOccupiedPortBeforeStart(t *testing.T) {
+	// Occupy a local TCP port with an unrelated listener.
+	occupied, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = occupied.Close() }()
+	occupiedAddr, ok := occupied.Addr().(*net.TCPAddr)
+	require.True(t, ok)
+	port := int32(occupiedAddr.Port) // #nosec G115 -- TCP port is in [1, 65535].
+
+	var started atomic.Bool
+	mgr, err := newManager(Config{
+		Enabled:       true,
+		BinaryPath:    "translator_sv2",
+		DataDir:       t.TempDir(),
+		ListenAddress: "127.0.0.1",
+		StartTimeout:  time.Second,
+	}, newMemoryRouteStore(port), func(_, _ string) (func() error, func(), error) {
+		started.Store(true)
+		return func() error { return errors.New("address already in use") }, func() {}, nil
+	})
+	require.NoError(t, err)
+	t.Cleanup(mgr.stopAll)
+
+	_, _, err = mgr.EnsureRoute(t.Context(), 1, "stratum2+tcp://v2.pool.example.com:3336/"+testAuthorityKey, "alice", "127.0.0.1")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "already in use")
+	assert.False(t, started.Load(), "translator must not start on an already-occupied port")
+}
+
+func TestWaitUntilListeningRejectsUnrelatedListenerWhenProcessExits(t *testing.T) {
+	unrelated, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = unrelated.Close() }()
+	unrelatedAddr, ok := unrelated.Addr().(*net.TCPAddr)
+	require.True(t, ok)
+	port := int32(unrelatedAddr.Port) // #nosec G115 -- TCP port is in [1, 65535].
+
+	mgr, err := newManager(Config{
+		Enabled:       true,
+		BinaryPath:    "translator_sv2",
+		DataDir:       t.TempDir(),
+		ListenAddress: "127.0.0.1",
+		StartTimeout:  time.Second,
+	}, newMemoryRouteStore(port), tcpFakeStarter(t, nil))
+	require.NoError(t, err)
+
+	// Already-failed exitCh must win even though an unrelated listener answers TCP dials.
+	exitCh := make(chan error, 1)
+	exitCh <- errors.New("bind: address already in use")
+	err = mgr.waitUntilListening(t.Context(), port, exitCh)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "exited during startup")
+
+	// A process that exits immediately after a dial race must also be rejected.
+	delayedExit := make(chan error, 1)
+	go func() {
+		time.Sleep(5 * time.Millisecond)
+		delayedExit <- errors.New("bind: address already in use")
+	}()
+	err = mgr.waitUntilListening(t.Context(), port, delayedExit)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "exited during startup")
 }

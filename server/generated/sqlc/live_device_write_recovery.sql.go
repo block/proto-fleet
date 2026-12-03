@@ -189,7 +189,7 @@ WITH workflow AS MATERIALIZED (
  SELECT d.step_key, d.attempt_id, d.dispatch_started, d.dispatch_token FROM mining_group_step_dispatch d JOIN workflow w ON w.step_key=d.step_key AND w.attempt_id=d.attempt_id
  ORDER BY d.step_key FOR UPDATE OF d
 ), targets AS MATERIALIZED (
- SELECT t.organization_id, t.operation_id, t.target_kind, t.target_id, t.assignment_version, t.state, t.attempts, t.result_code, t.updated_at, t.reviewed_binding, t.physical_attempt_id, t.group_snapshot_id, t.applied_at FROM pool_configuration_operation_target t
+ SELECT t.organization_id, t.operation_id, t.target_kind, t.target_id, t.assignment_version, t.state, t.attempts, t.result_code, t.updated_at, t.reviewed_binding, t.physical_attempt_id, t.group_snapshot_id, t.applied_at, t.confirmed_at FROM pool_configuration_operation_target t
  WHERE t.organization_id=$1 AND t.physical_attempt_id=$3::uuid
  ORDER BY t.operation_id,t.target_kind,t.target_id FOR UPDATE
 ), lifecycle AS MATERIALIZED (

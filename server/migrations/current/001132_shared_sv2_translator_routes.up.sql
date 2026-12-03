@@ -1,11 +1,19 @@
 -- Preserve immutable evidence of when a pool target successfully wrote to
 -- hardware so later supersession or retry transitions cannot erase prior bridge
--- state.
+-- state. applied_at latches on any successful write that may have placed the
+-- device on a bridge (including a bridged write whose readback ended
+-- 'different'); confirmed_at latches only on 'verified' or 'applied_unverified'
+-- writes that establish a full pool replacement boundary.
 ALTER TABLE pool_configuration_operation_target
-    ADD COLUMN applied_at timestamptz;
+    ADD COLUMN applied_at timestamptz,
+    ADD COLUMN confirmed_at timestamptz;
 
 UPDATE pool_configuration_operation_target
-SET applied_at = updated_at
+SET applied_at = updated_at,
+    confirmed_at = CASE
+        WHEN state IN ('verified', 'applied_unverified') THEN updated_at
+        ELSE confirmed_at
+    END
 WHERE applied_at IS NULL
   AND (
       state IN ('verified', 'applied_unverified')
@@ -21,6 +29,11 @@ BEGIN
         OR (NEW.state = 'different' AND NULLIF(NEW.reviewed_binding, '') IS NOT NULL AND (NEW.reviewed_binding::jsonb ->> 'sv2_bridge') = 'true')
     ) THEN
         NEW.applied_at := clock_timestamp();
+    END IF;
+    IF TG_OP = 'UPDATE' AND OLD.confirmed_at IS NOT NULL THEN
+        NEW.confirmed_at := OLD.confirmed_at;
+    ELSIF NEW.confirmed_at IS NULL AND NEW.state IN ('verified', 'applied_unverified') THEN
+        NEW.confirmed_at := COALESCE(NEW.applied_at, clock_timestamp());
     END IF;
     RETURN NEW;
 END;
@@ -50,13 +63,13 @@ CREATE TABLE sv2_translator_route (
 -- tombstoned or pruned:
 --   1. Non-retired bridged device assignments on live devices.
 --   2. Pending or applying bridged device operation targets.
---   3. Live devices whose current non-retired assignment has not yet replaced
---      hardware (pending, applying, uncertain, failed, or different) and whose
---      most recent hardware apply/clear was a bridged apply (including targets
---      later marked superseded after an applied_unverified write).
---   4. Live containers with adopted hashboard intents created during
---      mining-group activation whose inherited device pools were bridged, until
---      those board pools are physically replaced or cleared.
+--   3. Live devices with a non-retired assignment whose current target has not
+--      confirmed replacement (pending, applying, uncertain, failed, or
+--      different) and that still have an unreplaced prior bridged apply
+--      (no strictly newer confirmed apply or completed clear).
+--   4. Live containers with active adopted hashboard assignments whose
+--      inherited device pools still have an unreplaced bridged apply, until
+--      those board assignments are confirmed replaced or retired.
 CREATE VIEW sv2_translator_active_route AS
 SELECT r.organization_id, r.upstream_url, r.username, r.listen_port, r.created_at, r.released_at
 FROM sv2_translator_route r
@@ -95,23 +108,11 @@ OR EXISTS (
     JOIN pool_configuration_operation_target cur ON cur.organization_id = a.organization_id
      AND cur.operation_id = a.operation_id AND cur.target_kind = a.target_kind
      AND cur.target_id = a.target_id AND cur.assignment_version = a.version
-    JOIN LATERAL (
-        SELECT prev.operation_id, prev.reviewed_binding, prev_op.kind AS op_kind
-        FROM pool_configuration_operation_target prev
-        JOIN pool_configuration_operation prev_op ON prev_op.organization_id = prev.organization_id
-         AND prev_op.operation_id = prev.operation_id
-        WHERE prev.organization_id = a.organization_id
-          AND prev.target_kind = 'device'
-          AND prev.target_id = a.target_id
-          AND (
-              (prev_op.kind = 'apply' AND prev.applied_at IS NOT NULL)
-              OR (prev_op.kind = 'clear' AND prev.state = 'completed')
-          )
-        ORDER BY prev.assignment_version DESC, COALESCE(prev.applied_at, prev.updated_at) DESC
-        LIMIT 1
-    ) last_hw ON TRUE
-    JOIN pool_configuration_operation prev_op ON prev_op.organization_id = a.organization_id
-     AND prev_op.operation_id = last_hw.operation_id
+    JOIN pool_configuration_operation_target prev ON prev.organization_id = a.organization_id
+     AND prev.target_kind = 'device'
+     AND prev.target_id = a.target_id
+    JOIN pool_configuration_operation prev_op ON prev_op.organization_id = prev.organization_id
+     AND prev_op.operation_id = prev.operation_id
     JOIN pool_configuration_revision prev_rev ON prev_rev.organization_id = prev_op.organization_id
      AND prev_rev.configuration_id = prev_op.configuration_id
      AND prev_rev.revision_id = prev_op.revision_id
@@ -119,37 +120,72 @@ OR EXISTS (
       AND a.target_kind = 'device'
       AND a.retired_at IS NULL
       AND cur.state IN ('pending', 'applying', 'uncertain', 'failed', 'different')
-      AND last_hw.op_kind = 'apply'
-      AND (last_hw.reviewed_binding::jsonb ->> 'sv2_bridge') = 'true'
+      AND prev_op.kind = 'apply'
+      AND prev.applied_at IS NOT NULL
+      AND (prev.reviewed_binding::jsonb ->> 'sv2_bridge') = 'true'
       AND prev_rev.slots @> jsonb_build_array(jsonb_build_object('url', r.upstream_url, 'username', r.username))
+      AND NOT EXISTS (
+          SELECT 1
+          FROM pool_configuration_operation_target newer
+          JOIN pool_configuration_operation newer_op ON newer_op.organization_id = newer.organization_id
+           AND newer_op.operation_id = newer.operation_id
+          WHERE newer.organization_id = prev.organization_id
+            AND newer.target_kind = 'device'
+            AND newer.target_id = prev.target_id
+            AND (
+                (newer_op.kind = 'apply' AND newer.confirmed_at IS NOT NULL)
+                OR (newer_op.kind = 'clear' AND newer.state = 'completed')
+            )
+            AND (newer.assignment_version, COALESCE(newer.confirmed_at, newer.updated_at))
+              > (prev.assignment_version, COALESCE(prev.applied_at, prev.updated_at))
+      )
 )
 OR EXISTS (
     SELECT 1
-    FROM pool_configuration_board_intent p
-    JOIN device d ON d.id = p.device_id AND d.org_id = p.organization_id AND d.deleted_at IS NULL
-    JOIN LATERAL (
-        SELECT prev.operation_id, prev.reviewed_binding, prev_op.kind AS op_kind
-        FROM pool_configuration_operation_target prev
-        JOIN pool_configuration_operation prev_op ON prev_op.organization_id = prev.organization_id
-         AND prev_op.operation_id = prev.operation_id
-        WHERE prev.organization_id = p.organization_id
-          AND prev.target_kind = 'device'
-          AND prev.target_id = p.device_id
-          AND (
-              (prev_op.kind = 'apply' AND prev.applied_at IS NOT NULL)
-              OR (prev_op.kind = 'clear' AND prev.state = 'completed')
-          )
-        ORDER BY prev.assignment_version DESC, COALESCE(prev.applied_at, prev.updated_at) DESC
-        LIMIT 1
-    ) last_hw ON TRUE
-    JOIN pool_configuration_operation prev_op ON prev_op.organization_id = p.organization_id
-     AND prev_op.operation_id = last_hw.operation_id
+    FROM pool_configuration_assignment a
+    JOIN device d ON d.id = a.device_id AND d.org_id = a.organization_id AND d.deleted_at IS NULL
+    JOIN pool_configuration_operation_target prev ON prev.organization_id = a.organization_id
+     AND prev.target_kind = 'device'
+     AND prev.target_id = a.device_id
+    JOIN pool_configuration_operation prev_op ON prev_op.organization_id = prev.organization_id
+     AND prev_op.operation_id = prev.operation_id
     JOIN pool_configuration_revision prev_rev ON prev_rev.organization_id = prev_op.organization_id
      AND prev_rev.configuration_id = prev_op.configuration_id
      AND prev_rev.revision_id = prev_op.revision_id
-    WHERE p.organization_id = r.organization_id
-      AND p.adopted_at IS NOT NULL
-      AND last_hw.op_kind = 'apply'
-      AND (last_hw.reviewed_binding::jsonb ->> 'sv2_bridge') = 'true'
+    WHERE a.organization_id = r.organization_id
+      AND a.target_kind = 'hashboard_installation'
+      AND a.retired_at IS NULL
+      AND a.adopted_at IS NOT NULL
+      AND (
+          a.operation_id IS NULL
+          OR EXISTS (
+              SELECT 1
+              FROM pool_configuration_operation_target cur
+              WHERE cur.organization_id = a.organization_id
+                AND cur.operation_id = a.operation_id
+                AND cur.target_kind = a.target_kind
+                AND cur.target_id = a.target_id
+                AND cur.assignment_version = a.version
+                AND cur.confirmed_at IS NULL
+          )
+      )
+      AND prev_op.kind = 'apply'
+      AND prev.applied_at IS NOT NULL
+      AND (prev.reviewed_binding::jsonb ->> 'sv2_bridge') = 'true'
       AND prev_rev.slots @> jsonb_build_array(jsonb_build_object('url', r.upstream_url, 'username', r.username))
+      AND NOT EXISTS (
+          SELECT 1
+          FROM pool_configuration_operation_target newer
+          JOIN pool_configuration_operation newer_op ON newer_op.organization_id = newer.organization_id
+           AND newer_op.operation_id = newer.operation_id
+          WHERE newer.organization_id = prev.organization_id
+            AND newer.target_kind = 'device'
+            AND newer.target_id = prev.target_id
+            AND (
+                (newer_op.kind = 'apply' AND newer.confirmed_at IS NOT NULL)
+                OR (newer_op.kind = 'clear' AND newer.state = 'completed')
+            )
+            AND (newer.assignment_version, COALESCE(newer.confirmed_at, newer.updated_at))
+              > (prev.assignment_version, COALESCE(prev.applied_at, prev.updated_at))
+      )
 );
