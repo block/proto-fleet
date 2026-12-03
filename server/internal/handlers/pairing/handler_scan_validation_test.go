@@ -37,33 +37,42 @@ func TestDiscover_NodeOnly(t *testing.T) {
 	for name, req := range requests {
 		t.Run(name, func(t *testing.T) {
 			// The server has a pairing-state store but no scan dependencies.
-			h := &Handler{
+			runner := &stubFleetNodeDiscoveryRunner{nodeIDs: []int64{7}}
+			client := discoveryClientForHandler(t, &Handler{
 				pairingSvc:        pairingdomain.NewService(nil, &alreadyPairedLookupStore{}, nil, nil, nil, nil, nil, nil, nil),
+				discovery:         runner,
 				nodeOnlyDiscovery: true,
+			})
+			stream, err := client.Discover(t.Context(), connect.NewRequest(req))
+			require.NoError(t, err)
+			var devices []*pb.Device
+			for stream.Receive() {
+				require.Empty(t, stream.Msg().GetWarning())
+				devices = append(devices, stream.Msg().GetDevices()...)
 			}
-			for _, nodeIDs := range [][]int64{{7}, nil} {
-				runner := &stubFleetNodeDiscoveryRunner{nodeIDs: nodeIDs}
-				h.discovery = runner
-				client := discoveryClientForHandler(t, h)
-				stream, err := client.Discover(t.Context(), connect.NewRequest(req))
-				require.NoError(t, err)
-				var devices []*pb.Device
-				for stream.Receive() {
-					require.Empty(t, stream.Msg().GetWarning())
-					devices = append(devices, stream.Msg().GetDevices()...)
-				}
-				if len(nodeIDs) == 0 {
-					require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(stream.Err()))
-					require.ErrorContains(t, stream.Err(), "connect a Fleet Node")
-					require.Empty(t, devices)
-				} else {
-					require.NoError(t, stream.Err())
-					require.Len(t, devices, 2)
-					require.Len(t, runner.requests, 1)
-				}
-			}
+			require.NoError(t, stream.Err())
+			require.Len(t, devices, 2)
+			require.Len(t, runner.requests, 1)
 		})
 	}
+}
+
+func TestDiscover_NodeOnlyWithoutEligibleNodes(t *testing.T) {
+	client := discoveryClientForHandler(t, &Handler{
+		pairingSvc:        pairingdomain.NewService(nil, &alreadyPairedLookupStore{}, nil, nil, nil, nil, nil, nil, nil),
+		discovery:         &stubFleetNodeDiscoveryRunner{},
+		nodeOnlyDiscovery: true,
+	})
+	// With server scanning enabled, an automatic scan can fall back to the server.
+	req := &pb.DiscoverRequest{Mode: &pb.DiscoverRequest_NetworkScan{NetworkScan: &pb.NetworkScanModeRequest{
+		UseFleetNodeLocalSubnet: true,
+	}}}
+
+	stream, err := client.Discover(t.Context(), connect.NewRequest(req))
+	require.NoError(t, err)
+	require.False(t, stream.Receive())
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(stream.Err()))
+	require.ErrorContains(t, stream.Err(), "connect a Fleet Node")
 }
 
 func TestDiscover_NodeOnlyRejectsMDNS(t *testing.T) {
