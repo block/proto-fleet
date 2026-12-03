@@ -185,6 +185,22 @@ func (mr *MockDeviceStoreMockRecorder) GetComponentErrorCounts(ctx, orgID, scope
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetComponentErrorCounts", reflect.TypeOf((*MockDeviceStore)(nil).GetComponentErrorCounts), ctx, orgID, scope)
 }
 
+// GetContainerModuleStateCounts mocks base method.
+func (m *MockDeviceStore) GetContainerModuleStateCounts(ctx context.Context, orgID int64, filter *interfaces.MinerFilter) (int64, *telemetryv1.MinerStateCounts, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetContainerModuleStateCounts", ctx, orgID, filter)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(*telemetryv1.MinerStateCounts)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// GetContainerModuleStateCounts indicates an expected call of GetContainerModuleStateCounts.
+func (mr *MockDeviceStoreMockRecorder) GetContainerModuleStateCounts(ctx, orgID, filter any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetContainerModuleStateCounts", reflect.TypeOf((*MockDeviceStore)(nil).GetContainerModuleStateCounts), ctx, orgID, filter)
+}
+
 // GetDeviceByDeviceIdentifier mocks base method.
 func (m *MockDeviceStore) GetDeviceByDeviceIdentifier(ctx context.Context, identifier string, orgID int64) (*pairingv1.Device, error) {
 	m.ctrl.T.Helper()

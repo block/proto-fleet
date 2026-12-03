@@ -230,6 +230,11 @@ type DeviceStore interface {
 	GetTelemetryEligibleDeviceIdentifiers(ctx context.Context, deviceIDs []models.DeviceIdentifier) ([]models.DeviceIdentifier, error)
 	GetDeviceOrgDriverAndSite(ctx context.Context, deviceIdentifier models.DeviceIdentifier) (int64, string, int64, error)
 	GetMinerStateCounts(ctx context.Context, orgID int64, filter *MinerFilter) (*tm.MinerStateCounts, error)
+	// GetContainerModuleStateCounts returns the number of current CT1 modules
+	// and their state buckets for the filter's site scope. Only SiteIDs and
+	// IncludeUnassigned apply; a nil filter is org-wide. The buckets match the
+	// site stats, so a module in the unknown state is in the total only.
+	GetContainerModuleStateCounts(ctx context.Context, orgID int64, filter *MinerFilter) (int64, *tm.MinerStateCounts, error)
 	GetAvailableModels(ctx context.Context, orgID int64) ([]string, error)
 	GetAvailableFirmwareVersions(ctx context.Context, orgID int64) ([]string, error)
 	GetMinerModelGroups(ctx context.Context, orgID int64, filter *MinerFilter) ([]MinerModelGroupResult, error)

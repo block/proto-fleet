@@ -4,19 +4,26 @@ import { create } from "@bufbuild/protobuf";
 import { useCardCarousel } from "./useCardCarousel";
 import { useBuildings } from "@/protoFleet/api/buildings";
 import { type BuildingWithCounts } from "@/protoFleet/api/generated/buildings/v1/buildings_pb";
+import { type DeviceSet } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
+import { EntityKind, type InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { MinerListFilterSchema } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import { DeviceStatus } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import { useComponentErrors } from "@/protoFleet/api/useComponentErrors";
+import { useContainers } from "@/protoFleet/api/useContainers";
 import { useDeviceSets } from "@/protoFleet/api/useDeviceSets";
+import { useInventoryRacks } from "@/protoFleet/api/useInventoryRacks";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import BuildingCard from "@/protoFleet/features/buildings/components/BuildingCard";
+import { tankPath } from "@/protoFleet/features/containers/buildTankOverview";
+import ContainerCard from "@/protoFleet/features/containers/ContainerCard";
+import TankInventoryCard from "@/protoFleet/features/containers/TankInventoryCard";
 import { RackCard } from "@/protoFleet/features/fleetManagement/components/RackCard";
 import { encodeFilterToURL } from "@/protoFleet/features/fleetManagement/utils/filterUrlParams";
 import { mapRackToCardProps } from "@/protoFleet/features/fleetManagement/utils/rackCardMapper";
 import FleetErrors from "@/protoFleet/features/kpis/components/FleetErrors";
 import { type DeviceSetSiteFilter, useDeviceSetListState } from "@/protoFleet/hooks/useDeviceSetListState";
 import { scopedPath } from "@/protoFleet/routing/siteScope";
-import { useTemperatureUnit } from "@/protoFleet/store";
+import { useHasPermission, useTemperatureUnit } from "@/protoFleet/store";
 import { type ActiveSite } from "@/protoFleet/store/types/activeSite";
 import { ChevronDown } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
@@ -86,12 +93,42 @@ const SiteResourcePanel = ({ siteId, activeSite }: SiteResourcePanelProps) => {
     return () => controller.abort();
   }, [tab, siteId, fetchBuildings]);
 
+  // CT1 containers sit beside buildings, as on the site detail page.
+  const {
+    containers,
+    loading: containersLoading,
+    error: containersError,
+    refetch: refetchContainers,
+  } = useContainers([siteId], false, tab === "Buildings" && siteId !== 0n);
+  const facilities = useMemo(() => {
+    if (buildings === undefined || containersLoading) return undefined;
+    const buildingCards = buildings.map((building) => ({
+      key: `building:${building.building?.id ?? 0n}`,
+      label: building.building?.name ?? "",
+      content: <BuildingCard building={building} showMetrics={false} />,
+    }));
+    const containerCards = containers.map((container) => ({
+      key: `container:${container.deviceIdentifier}`,
+      label: container.name,
+      content: <ContainerCard container={container} onUnpaired={refetchContainers} />,
+    }));
+    return [...buildingCards, ...containerCards].sort((a, b) => a.label.localeCompare(b.label));
+  }, [buildings, containers, containersLoading, refetchContainers]);
+
   // Racks — gated via the site filter: an inactive tab resolves to matchNone,
-  // which short-circuits the fetch inside useDeviceSetListState.
+  // which short-circuits the fetch inside useDeviceSetListState. Like the Fleet
+  // Racks page, readers with the inventory permissions get the equipment-group
+  // inventory, which also holds CT1 tanks.
+  const racksActive = tab === "Racks";
+  const canReadSiteCatalog = useHasPermission("site:read");
+  const canReadInventoryFleet = useHasPermission("fleet:read");
+  const canReadInventoryMiners = useHasPermission("miner:read");
+  const useInventory = canReadSiteCatalog && canReadInventoryFleet && canReadInventoryMiners;
+  const inventory = useInventoryRacks(useInventory && racksActive);
   const { listRacks } = useDeviceSets();
   const getSiteFilter = useCallback<() => DeviceSetSiteFilter>(
-    () => (tab === "Racks" ? { siteIds: [siteId], includeUnassigned: false } : MATCH_NONE),
-    [tab, siteId],
+    () => (racksActive ? { siteIds: [siteId], includeUnassigned: false } : MATCH_NONE),
+    [racksActive, siteId],
   );
   const {
     deviceSets: racks,
@@ -99,21 +136,35 @@ const SiteResourcePanel = ({ siteId, activeSite }: SiteResourcePanelProps) => {
     isLoading: racksFetching,
     error: racksError,
     resetAndFetch: refetchRacks,
-  } = useDeviceSetListState(listRacks, RACKS_PAGE_SIZE, undefined, undefined, undefined, getSiteFilter);
+  } = useDeviceSetListState(
+    useInventory ? inventory.listRacks : listRacks,
+    RACKS_PAGE_SIZE,
+    undefined,
+    undefined,
+    undefined,
+    getSiteFilter,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    !useInventory,
+  );
+  const rackEntries: (InventoryItem | DeviceSet)[] = useInventory ? inventory.items : racks;
+  const rackStats = useInventory ? inventory.statsMap : statsMap;
 
   // useDeviceSetListState keeps its matchNone "completed/empty" state for the
   // first render after we switch to Racks (its refetch fires in an effect), so
   // gate on the real fetch having actually started — otherwise a site that has
   // racks briefly flashes "No racks in this site yet." `racksFetchStarted`
   // flips true once the hook reports loading and resets when we leave the tab.
-  const racksActive = tab === "Racks";
   const [racksFetchStarted, setRacksFetchStarted] = useState(false);
   if (!racksActive && racksFetchStarted) setRacksFetchStarted(false);
   else if (racksActive && racksFetching && !racksFetchStarted) setRacksFetchStarted(true);
   // Loading while the real fetch is running, or while the list is empty and the
   // real fetch hasn't started yet (the stale matchNone frame). An empty list
   // only reads as "no racks" once a real fetch has actually started.
-  const racksLoading = racksActive && (racksFetching || (racks.length === 0 && !racksFetchStarted));
+  const racksLoading = racksActive && (racksFetching || (rackEntries.length === 0 && !racksFetchStarted));
 
   // Component errors — fetched only while the Components tab is active.
   const {
@@ -134,7 +185,9 @@ const SiteResourcePanel = ({ siteId, activeSite }: SiteResourcePanelProps) => {
   // Re-key the carousel whenever the visible row changes so it re-measures and
   // resets to the start.
   const galleryKey =
-    tab === "Buildings" ? `buildings:${buildings?.length ?? "loading"}` : `racks:${racks.length}:${racksLoading}`;
+    tab === "Buildings"
+      ? `buildings:${facilities?.length ?? "loading"}`
+      : `racks:${rackEntries.length}:${racksLoading}`;
   const carousel = useCardCarousel(galleryKey);
 
   // "View all" target per tab — the fleet page for buildings/racks, and the
@@ -148,35 +201,51 @@ const SiteResourcePanel = ({ siteId, activeSite }: SiteResourcePanelProps) => {
 
   const renderGallery = () => {
     if (tab === "Buildings") {
-      if (buildings === undefined) {
-        return buildingsError ? (
-          <GalleryError label="Couldn't load buildings." onRetry={() => fetchBuildings()} />
-        ) : (
-          <GallerySkeleton itemClassName="h-44 w-[300px]" />
-        );
+      if (buildings === undefined && buildingsError) {
+        return <GalleryError label="Couldn't load buildings." onRetry={() => fetchBuildings()} />;
       }
-      if (buildings.length === 0) return <GalleryEmpty label="No buildings in this site yet." />;
-      return buildings.map((building) => (
-        <div key={(building.building?.id ?? 0n).toString()} className="w-[300px] shrink-0">
-          <BuildingCard building={building} showMetrics={false} />
+      // A failed container fetch returns no rows, so show a retry rather than
+      // a list that reads as complete.
+      if (containersError) return <GalleryError label="Couldn't load containers." onRetry={refetchContainers} />;
+      if (facilities === undefined) return <GallerySkeleton itemClassName="h-44 w-[300px]" />;
+      if (facilities.length === 0) return <GalleryEmpty label="No buildings in this site yet." />;
+      return facilities.map((facility) => (
+        <div key={facility.key} className="w-[300px] shrink-0">
+          {facility.content}
         </div>
       ));
     }
     // Racks. Error takes precedence over the (error-induced) loading state so a
     // failed fetch surfaces a retry instead of a permanent skeleton.
-    if (racksError && racks.length === 0) return <GalleryError label="Couldn't load racks." onRetry={refetchRacks} />;
+    if (racksError && rackEntries.length === 0)
+      return <GalleryError label="Couldn't load racks." onRetry={refetchRacks} />;
     if (racksLoading) return <GallerySkeleton itemClassName="h-44 w-[300px]" />;
-    if (racks.length === 0) return <GalleryEmpty label="No racks in this site yet." />;
-    return racks.map((rack) => (
-      <div key={rack.id.toString()} className="w-[300px] shrink-0">
-        <RackCard
-          label={rack.label}
-          {...mapRackToCardProps(rack, statsMap.get(rack.id), temperatureUnit)}
-          showMetrics={false}
-          onClick={() => navigate(`/racks/${rack.id}`)}
-        />
-      </div>
-    ));
+    if (rackEntries.length === 0) return <GalleryEmpty label="No racks in this site yet." />;
+    return rackEntries.map((entry) => {
+      if ("ref" in entry && entry.ref?.kind === EntityKind.TANK) {
+        const tankId = entry.ref.id;
+        return (
+          <div key={`tank:${tankId}`} className="w-[300px] shrink-0">
+            <TankInventoryCard
+              item={entry}
+              onClick={() => navigate(tankPath(entry.deviceIdentifier, tankId.toString()))}
+            />
+          </div>
+        );
+      }
+      const rack = "details" in entry ? (entry.details.case === "rack" ? entry.details.value : undefined) : entry;
+      if (!rack) return null;
+      return (
+        <div key={rack.id.toString()} className="w-[300px] shrink-0">
+          <RackCard
+            label={rack.label}
+            {...mapRackToCardProps(rack, rackStats.get(rack.id), temperatureUnit)}
+            showMetrics={false}
+            onClick={() => navigate(`/racks/${rack.id}`)}
+          />
+        </div>
+      );
+    });
   };
 
   return (

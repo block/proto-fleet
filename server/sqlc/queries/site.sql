@@ -607,6 +607,7 @@ WHERE dd.id=d.discovered_device_id AND dd.org_id=d.org_id AND dd.device_class=2
 
 -- name: ListContainerSiteStats :many
 -- Match the unified Miners list: count observed modules, not controllers as miners.
+-- Keep the state buckets in step with CountContainerModulesByState.
 SELECT s.id AS site_id,
  (SELECT count(*)::int FROM device d JOIN discovered_device dd ON dd.id=d.discovered_device_id AND dd.org_id=d.org_id
   WHERE d.site_id=s.id AND d.org_id=s.org_id AND d.deleted_at IS NULL AND dd.deleted_at IS NULL AND dd.device_class=2) AS container_count,
@@ -630,3 +631,23 @@ SELECT s.id AS site_id,
 FROM site s LEFT JOIN fleet_mining_asset a ON a.kind=6 AND a.org_id=s.org_id AND a.site_id=s.id
 WHERE s.org_id=sqlc.arg('org_id') AND s.id=ANY(sqlc.arg('site_ids')::bigint[]) AND s.deleted_at IS NULL
 GROUP BY s.id,s.org_id;
+
+-- name: CountContainerModulesByState :one
+-- Current CT1 modules for the fleet-health counts. Keep the state buckets in
+-- step with ListContainerSiteStats so a site card and the single-site home
+-- view agree. A module in the 'unknown' state counts in module_count only.
+-- The site filter matches GetTotalPairedMiners: site_ids is an OR across
+-- sites, include_unassigned adds site_id IS NULL rows, and the empty + false
+-- case applies no site restriction.
+SELECT count(*)::bigint AS module_count,
+ count(*) FILTER (WHERE a.state='active')::bigint AS hashing_count,
+ count(*) FILTER (WHERE a.state IN ('error','needs_mining_pool','updating','reboot_required'))::bigint AS broken_count,
+ count(*) FILTER (WHERE a.state='offline')::bigint AS offline_count,
+ count(*) FILTER (WHERE a.state IN ('inactive','maintenance'))::bigint AS sleeping_count
+FROM fleet_mining_asset a
+WHERE a.kind=6 AND a.org_id=sqlc.arg('org_id')
+  AND (
+       (cardinality(COALESCE(sqlc.arg('site_ids')::bigint[], '{}')) = 0 AND NOT sqlc.arg('include_unassigned')::boolean)
+    OR a.site_id = ANY(COALESCE(sqlc.arg('site_ids')::bigint[], '{}'))
+    OR (sqlc.arg('include_unassigned')::boolean AND a.site_id IS NULL)
+  );

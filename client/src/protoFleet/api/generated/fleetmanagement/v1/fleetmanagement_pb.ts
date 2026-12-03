@@ -838,14 +838,16 @@ export const GetMinerStateCountsRequestSchema: GenMessage<GetMinerStateCountsReq
  */
 export type GetMinerStateCountsResponse = Message<"fleetmanagement.v1.GetMinerStateCountsResponse"> & {
   /**
-   * Total number of miners matching the filter
+   * Total number of miners matching the filter. Includes the current CT1
+   * modules in the requested scope; the container controller is not a miner.
    *
    * @generated from field: int32 total_miners = 1;
    */
   totalMiners: number;
 
   /**
-   * Counts of miners in different states
+   * Counts of miners in different states. CT1 modules use the site stats
+   * buckets; a module in the unknown state is in total_miners only.
    *
    * @generated from field: telemetry.v1.MinerStateCounts state_counts = 2;
    */

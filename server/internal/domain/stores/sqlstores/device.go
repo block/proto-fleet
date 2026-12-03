@@ -546,6 +546,31 @@ func (s *SQLDeviceStore) GetMinerStateCounts(ctx context.Context, orgID int64, f
 	}, nil
 }
 
+func (s *SQLDeviceStore) GetContainerModuleStateCounts(ctx context.Context, orgID int64, filter *stores.MinerFilter) (int64, *tm.MinerStateCounts, error) {
+	var siteIDs []int64
+	includeUnassigned := false
+	if filter != nil {
+		siteIDs = filter.SiteIDs
+		includeUnassigned = filter.IncludeUnassigned
+	}
+
+	row, err := s.getQueries(ctx).CountContainerModulesByState(ctx, sqlc.CountContainerModulesByStateParams{
+		OrgID:             orgID,
+		SiteIds:           siteIDs,
+		IncludeUnassigned: includeUnassigned,
+	})
+	if err != nil {
+		return 0, nil, fleeterror.NewInternalErrorf("failed to count container modules by state: %v", err)
+	}
+
+	return row.ModuleCount, &tm.MinerStateCounts{
+		HashingCount:  int32(row.HashingCount),  //nolint:gosec // Module counts bounded by fleet size (<millions)
+		BrokenCount:   int32(row.BrokenCount),   //nolint:gosec // Module counts bounded by fleet size (<millions)
+		OfflineCount:  int32(row.OfflineCount),  //nolint:gosec // Module counts bounded by fleet size (<millions)
+		SleepingCount: int32(row.SleepingCount), //nolint:gosec // Module counts bounded by fleet size (<millions)
+	}, nil
+}
+
 func (s *SQLDeviceStore) GetAvailableModels(ctx context.Context, orgID int64) ([]string, error) {
 	nullModels, err := s.getQueries(ctx).GetAvailableModels(ctx, orgID)
 	if err != nil {

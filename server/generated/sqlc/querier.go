@@ -423,6 +423,13 @@ type Querier interface {
 	CountCompletedTickets(ctx context.Context, arg CountCompletedTicketsParams) (int32, error)
 	// Counts distinct (device_id, component_type, component_id) tuples that have errors matching filter criteria.
 	CountComponentsWithErrors(ctx context.Context, arg CountComponentsWithErrorsParams) (int64, error)
+	// Current CT1 modules for the fleet-health counts. Keep the state buckets in
+	// step with ListContainerSiteStats so a site card and the single-site home
+	// view agree. A module in the 'unknown' state counts in module_count only.
+	// The site filter matches GetTotalPairedMiners: site_ids is an OR across
+	// sites, include_unassigned adds site_id IS NULL rows, and the empty + false
+	// case applies no site restriction.
+	CountContainerModulesByState(ctx context.Context, arg CountContainerModulesByStateParams) (CountContainerModulesByStateRow, error)
 	CountCurtailmentAutomationRulesByMQTTSource(ctx context.Context, arg CountCurtailmentAutomationRulesByMQTTSourceParams) (int64, error)
 	CountCurtailmentAutomationRulesByResponseProfile(ctx context.Context, arg CountCurtailmentAutomationRulesByResponseProfileParams) (int64, error)
 	CountCurtailmentFanClaims(ctx context.Context, arg CountCurtailmentFanClaimsParams) (int64, error)
@@ -1561,6 +1568,7 @@ type Querier interface {
 	// Membership lists need identity and topology counts, never telemetry.
 	ListContainerPlacements(ctx context.Context, orgID int64) ([]ListContainerPlacementsRow, error)
 	// Match the unified Miners list: count observed modules, not controllers as miners.
+	// Keep the state buckets in step with CountContainerModulesByState.
 	ListContainerSiteStats(ctx context.Context, arg ListContainerSiteStatsParams) ([]ListContainerSiteStatsRow, error)
 	// Reuse the inventory state projection so cards agree with module lists about
 	// freshness, retained partial topology, and retired/replaced hardware.

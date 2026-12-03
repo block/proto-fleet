@@ -3,6 +3,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import SiteResourcePanel from "./SiteResourcePanel";
 import { type BuildingWithCounts } from "@/protoFleet/api/generated/buildings/v1/buildings_pb";
+import { type Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
+import { EntityKind, type InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { type ActiveSite } from "@/protoFleet/store/types/activeSite";
 
 // Controllable fixtures shared by the mocked data hooks.
@@ -12,8 +14,13 @@ const data = vi.hoisted(() => ({
   racks: [] as { id: bigint; label: string }[],
   racksError: null as string | null,
   componentsError: null as Error | null,
+  containers: [] as { deviceIdentifier: string; name: string }[],
+  containersError: undefined as string | undefined,
+  canReadInventory: false,
+  inventoryItems: [] as unknown[],
 }));
 const refetchRacks = vi.hoisted(() => vi.fn());
+const refetchContainers = vi.hoisted(() => vi.fn());
 const refetchComponents = vi.hoisted(() => vi.fn());
 
 vi.mock("@/protoFleet/api/buildings", () => ({
@@ -33,6 +40,17 @@ vi.mock("@/protoFleet/api/buildings", () => ({
 }));
 vi.mock("@/protoFleet/api/useDeviceSets", () => ({
   useDeviceSets: () => ({ listRacks: () => Promise.resolve() }),
+}));
+vi.mock("@/protoFleet/api/useContainers", () => ({
+  useContainers: () => ({
+    containers: data.containers,
+    loading: false,
+    error: data.containersError,
+    refetch: refetchContainers,
+  }),
+}));
+vi.mock("@/protoFleet/api/useInventoryRacks", () => ({
+  useInventoryRacks: () => ({ items: data.inventoryItems, listRacks: () => Promise.resolve(), statsMap: new Map() }),
 }));
 vi.mock("@/protoFleet/hooks/useDeviceSetListState", () => ({
   useDeviceSetListState: () => ({
@@ -68,6 +86,7 @@ vi.mock("@/protoFleet/api/useComponentErrors", () => ({
 vi.mock("@/protoFleet/store", async (importActual) => ({
   ...(await importActual<typeof import("@/protoFleet/store")>()),
   useTemperatureUnit: () => "C",
+  useHasPermission: () => data.canReadInventory,
 }));
 // Card internals (their own stats hooks) aren't under test here — stub to a
 // label so we can assert which gallery is rendered.
@@ -75,6 +94,12 @@ vi.mock("@/protoFleet/features/buildings/components/BuildingCard", () => ({
   default: ({ building }: { building: BuildingWithCounts }) => (
     <div data-testid="building-card">{building.building?.name}</div>
   ),
+}));
+vi.mock("@/protoFleet/features/containers/ContainerCard", () => ({
+  default: ({ container }: { container: Container }) => <div data-testid="container-card">{container.name}</div>,
+}));
+vi.mock("@/protoFleet/features/containers/TankInventoryCard", () => ({
+  default: ({ item }: { item: InventoryItem }) => <div data-testid="tank-card">{item.name}</div>,
 }));
 vi.mock("@/protoFleet/features/fleetManagement/components/RackCard", () => ({
   RackCard: ({ label }: { label: string }) => <div data-testid="rack-card">{label}</div>,
@@ -99,7 +124,12 @@ describe("SiteResourcePanel", () => {
     data.racks = [{ id: 10n, label: "Rack A" }];
     data.racksError = null;
     data.componentsError = null;
+    data.containers = [];
+    data.containersError = undefined;
+    data.canReadInventory = false;
+    data.inventoryItems = [];
     refetchRacks.mockClear();
+    refetchContainers.mockClear();
     refetchComponents.mockClear();
   });
 
@@ -129,6 +159,50 @@ describe("SiteResourcePanel", () => {
     data.buildings = [];
     renderPanel();
     expect(screen.getByText("No buildings in this site yet.")).toBeInTheDocument();
+  });
+
+  it("shows the containers of a site that has no buildings instead of the empty state", () => {
+    data.buildings = [];
+    data.containers = [{ deviceIdentifier: "ct1", name: "Container 1" }];
+    renderPanel();
+    expect(screen.getByTestId("container-card")).toHaveTextContent("Container 1");
+    expect(screen.queryByText("No buildings in this site yet.")).not.toBeInTheDocument();
+  });
+
+  it("orders buildings and containers together by name", () => {
+    data.buildings = [{ building: { id: 1n, name: "North Hall" } }];
+    data.containers = [{ deviceIdentifier: "ct1", name: "Container 1" }];
+    renderPanel();
+    const cards = screen.getAllByTestId(/^(building|container)-card$/);
+    expect(cards.map((card) => card.textContent)).toEqual(["Container 1", "North Hall"]);
+  });
+
+  it("surfaces a container-list error with a working retry", () => {
+    data.buildings = [];
+    data.containersError = "boom";
+    renderPanel();
+    expect(screen.getByTestId("site-resource-error")).toHaveTextContent("Couldn't load containers.");
+    expect(screen.queryByText("No buildings in this site yet.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Retry"));
+    expect(refetchContainers).toHaveBeenCalled();
+  });
+
+  it("shows the tanks of a site that has no racks from the equipment-group inventory", () => {
+    data.canReadInventory = true;
+    data.racks = [];
+    data.inventoryItems = [
+      { name: "Container 1 T1", deviceIdentifier: "ct1", ref: { kind: EntityKind.TANK, id: 5n }, details: {} },
+      {
+        name: "Rack B",
+        ref: { kind: EntityKind.RACK, id: 11n },
+        details: { case: "rack", value: { id: 11n, label: "Rack B" } },
+      },
+    ];
+    renderPanel();
+    fireEvent.click(screen.getByText("Racks"));
+    expect(screen.getByTestId("tank-card")).toHaveTextContent("Container 1 T1");
+    expect(screen.getByTestId("rack-card")).toHaveTextContent("Rack B");
+    expect(screen.queryByText("No racks in this site yet.")).not.toBeInTheDocument();
   });
 
   it("surfaces a building-list error with retry instead of an empty state", () => {
