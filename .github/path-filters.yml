@@ -16,6 +16,8 @@
 global: &global
   - .github/path-filters.yml
   - .github/workflows/pr-gate.yml
+  # Each job runs the action versions that this lockfile pins.
+  - .github/workflows/actions.lock
   - .github/actions/hermit-setup/**
   - bin/**
   - hermit-packages/**
