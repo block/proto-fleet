@@ -1,9 +1,8 @@
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 
-import { minimalMargin } from "@/shared/components/Popover/constants";
+import { DROPDOWN_VIEWPORT_PADDING } from "@/shared/hooks/useDropdownPlacement";
 import { useWindowDimensions } from "@/shared/hooks/useWindowDimensions";
 
-export const POPOVER_VIEWPORT_PADDING = minimalMargin * 2;
 // Width budget for the nested side-anchored popover. Matches Popover's `popoverSizes.small` (w-60 = 240px).
 export const NESTED_POPOVER_WIDTH = 240;
 export const NESTED_GAP = 2;
@@ -39,18 +38,18 @@ export const computeNestedPosition = (
   viewportHeight: number,
 ): NestedPopoverPosition => {
   const desiredLeft = parentRect.right + NESTED_GAP;
-  const fitsRight = desiredLeft + NESTED_POPOVER_WIDTH <= viewportWidth - POPOVER_VIEWPORT_PADDING;
+  const fitsRight = desiredLeft + NESTED_POPOVER_WIDTH <= viewportWidth - DROPDOWN_VIEWPORT_PADDING;
   const left = fitsRight
     ? desiredLeft
-    : Math.max(POPOVER_VIEWPORT_PADDING, parentRect.left - NESTED_GAP - NESTED_POPOVER_WIDTH);
+    : Math.max(DROPDOWN_VIEWPORT_PADDING, parentRect.left - NESTED_GAP - NESTED_POPOVER_WIDTH);
 
-  const availableHeight = Math.max(0, viewportHeight - 2 * POPOVER_VIEWPORT_PADDING);
+  const availableHeight = Math.max(0, viewportHeight - 2 * DROPDOWN_VIEWPORT_PADDING);
   const naturalHeight = contentHeight ?? NESTED_MIN_HEIGHT;
   const renderedHeight = Math.min(naturalHeight, availableHeight);
 
   // Shift top upward so the rendered panel fits inside the viewport.
-  const maxTopForFit = viewportHeight - POPOVER_VIEWPORT_PADDING - renderedHeight;
-  const top = Math.max(POPOVER_VIEWPORT_PADDING, Math.min(rowRect.top, maxTopForFit));
+  const maxTopForFit = viewportHeight - DROPDOWN_VIEWPORT_PADDING - renderedHeight;
+  const top = Math.max(DROPDOWN_VIEWPORT_PADDING, Math.min(rowRect.top, maxTopForFit));
 
   // Only constrain max-height when the natural content actually exceeds the viewport.
   const maxHeight = contentHeight !== null && contentHeight > availableHeight ? availableHeight : undefined;

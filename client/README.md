@@ -977,6 +977,16 @@ Reusable components in `src/shared/components/` include:
 
 Most shared components have Storybook stories. All support light/dark themes and include TypeScript prop types.
 
+Use these shared helpers for overlays. Do not write the same logic again in a feature:
+
+| Helper                 | Location                      | Use                                                                                                                                                                                                                                                       |
+| ---------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ConfirmDialog`        | `shared/components/Dialog`    | A dialog that asks the user to confirm an action and then shows a spinner during the request. The required property `whileBusy` selects if the user can close the dialog during the request. `getConfirmActions` gives the same two buttons to a `Modal`. |
+| `useFocusTrap`         | `shared/hooks`                | The focus trap of `Modal` and `Dialog`. Set `manageFocus` on these components. Call the hook directly only for a new type of dialog.                                                                                                                      |
+| `useClickOutside`      | `shared/hooks`                | Closes an element on a press outside it. Use `mode: "layered"` for an overlay that can nest, so that one press closes only the top overlay. `useEscapeDismiss` has the same rule for the Escape key.                                                      |
+| `useDropdownPlacement` | `shared/hooks`                | Selects the side of its trigger on which a dropdown opens, and gives the height that it has there.                                                                                                                                                        |
+| `PreferenceModal`      | `shared/features/preferences` | A modal in which the user selects one value of a preference.                                                                                                                                                                                              |
+
 ### Storybook organization
 
 Use these exact top-level names in story metadata `title` values. The sidebar

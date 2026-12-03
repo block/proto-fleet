@@ -10,7 +10,7 @@ import {
 } from "./rolloutStatus";
 import type { Rollout } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
 import type { ChannelModelGroupView } from "@/protoFleet/api/useReleaseChannels";
-import { useClickOutsideDismiss } from "@/shared/hooks/useClickOutsideDismiss";
+import { useClickOutside } from "@/shared/hooks/useClickOutside";
 import { useEscapeDismiss } from "@/shared/hooks/useEscapeDismiss";
 
 interface RolloutProgressIndicatorProps {
@@ -46,7 +46,11 @@ const RolloutProgressIndicator = ({ group, rollout, testId }: RolloutProgressInd
     setPinned(false);
   };
   useEscapeDismiss(showTooltip ? dismissTooltip : undefined);
-  useClickOutsideDismiss({ ref: containerRef, onDismiss: showTooltip ? dismissTooltip : undefined });
+  useClickOutside({
+    ref: containerRef,
+    onClickOutside: showTooltip ? dismissTooltip : undefined,
+    mode: "layered",
+  });
 
   return (
     <span
