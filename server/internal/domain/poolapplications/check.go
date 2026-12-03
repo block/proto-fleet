@@ -182,7 +182,11 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 							slices.SortFunc(result.Reported, func(a, b poolconfigurations.PoolReading) int { return int(a.Priority) - int(b.Priority) })
 						}
 					} else {
-						verifyDesired, translatedURLs := c.resolveSV2Desired(ctx, p.Scope.OrganizationID, runtime, string(miner.GetConnectionInfo().IPAddress), checkedSlots, desired)
+						var minerIP string
+						if c.sv2Bridge != nil && hasSV2StoredSlot(checkedSlots) {
+							minerIP = string(miner.GetConnectionInfo().IPAddress)
+						}
+						verifyDesired, translatedURLs := c.resolveSV2Desired(ctx, p.Scope.OrganizationID, runtime, minerIP, checkedSlots, desired)
 						result.State, result.ResultCode, result.Reported = readPools(ctx, miner, verifyDesired)
 						markSV2TranslatedReadings(result.Reported, translatedURLs)
 						result.ReadbackAvailable = result.State != resultUnverified || len(result.Reported) > 0
@@ -311,6 +315,15 @@ func reportedBoardPools(observed sdk.MiningGroupResult, mac string) boardPoolRea
 	slices.SortFunc(result.Pools, func(a, b poolconfigurations.PoolReading) int { return int(a.Priority) - int(b.Priority) })
 	result.Available = found == 1
 	return result
+}
+
+func hasSV2StoredSlot(slots []poolconfigurations.StoredSlot) bool {
+	for _, slot := range slots {
+		if sv2.IsSV2URL(slot.URL) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Checker) resolveSV2Desired(ctx context.Context, orgID int64, runtime sqlc.GetPoolConfigurationRuntimeRow, minerIP string, slots []poolconfigurations.StoredSlot, desired []dto.MiningPool) ([]dto.MiningPool, map[int]string) {

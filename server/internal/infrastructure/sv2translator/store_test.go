@@ -440,12 +440,14 @@ func TestSQLRouteStoreActiveRouteRetainsAcrossMiningGroupActivation(t *testing.T
 	require.NoError(t, err)
 	assert.True(t, ok, "route retained by adopted board intent must not be pruned")
 
-	// 3. Once physical board pools are replaced/returned and the adopted intent
-	// is cleared, the route is no longer active.
-	require.NoError(t, q.DeleteDefaultReturnBoardIntents(ctx, sqlc.DeleteDefaultReturnBoardIntentsParams{
-		OrganizationID:  orgID,
-		DeviceID:        container.DatabaseID,
-		InstallationIds: []int64{installationID},
+	// 3. Once the adopted board assignment is retired/cleared, the route is no
+	// longer active.
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+		return repo.RetireAssignment(ctx, q, scope, poolconfigurations.AssignmentTarget{
+			Kind:     poolconfigurations.TargetInstallation,
+			ID:       installationID,
+			DeviceID: container.DatabaseID,
+		}, 1)
 	}))
 
 	active, err = store.ListActive(ctx)
@@ -539,6 +541,125 @@ func TestSQLRouteStoreBridgedDifferentWriteSurvivesSupersession(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.True(t, bridged)
+}
+
+func TestSQLRouteStoreRetainsPriorBridgeWhenReplacementBridgeDiffers(t *testing.T) {
+	cfg, err := testutil.GetTestConfig()
+	require.NoError(t, err)
+	database := testutil.NewDatabaseService(t, cfg)
+	ctx := t.Context()
+	conn := database.DB
+
+	user := database.CreateSuperAdminUser()
+	orgID := user.OrganizationID
+	userID := user.DatabaseID
+	device := database.CreateDevice(orgID, "antminer")
+	target := poolconfigurations.AssignmentTarget{
+		Kind:     poolconfigurations.TargetDevice,
+		ID:       device.DatabaseID,
+		DeviceID: device.DatabaseID,
+	}
+
+	cipher, err := encrypt.NewService(&encrypt.Config{
+		ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	})
+	require.NoError(t, err)
+	repo := poolconfigurations.NewRepository(cipher)
+	scope := poolconfigurations.Scope{OrganizationID: orgID}
+
+	const bridgeAURL = "stratum2+tcp://v2-a.example.com:3333/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72"
+	const bridgeBURL = "stratum2+tcp://v2-b.example.com:3333/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72"
+	const sv1URL = "stratum+tcp://v1.final.example.com:3333"
+
+	store := NewSQLRouteStore(conn)
+	routeA, err := store.GetOrCreate(ctx, orgID, bridgeAURL, "alice-a")
+	require.NoError(t, err)
+	routeB, err := store.GetOrCreate(ctx, orgID, bridgeBURL, "alice-b")
+	require.NoError(t, err)
+
+	cfgA, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, q, scope, poolconfigurations.RevisionOptions{
+			Name:  "Bridge A",
+			Slots: []poolconfigurations.SlotOptions{{URL: bridgeAURL, Username: "alice-a"}},
+		})
+	})
+	require.NoError(t, err)
+	cfgB, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, q, scope, poolconfigurations.RevisionOptions{
+			Name:  "Bridge B",
+			Slots: []poolconfigurations.SlotOptions{{URL: bridgeBURL, Username: "alice-b"}},
+		})
+	})
+	require.NoError(t, err)
+	cfgSV1, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, q, scope, poolconfigurations.RevisionOptions{
+			Name:  "SV1 Final",
+			Slots: []poolconfigurations.SlotOptions{{URL: sv1URL, Username: "bob"}},
+		})
+	})
+	require.NoError(t, err)
+
+	// 1. Bridge A applied and verified.
+	opA, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, q, scope, userID, cfgA.ID, cfgA.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ExpectedVersion: 0,
+			ReviewedBinding: `{"sv2_bridge":true}`,
+		}})
+	})
+	require.NoError(t, err)
+	attA, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (int32, error) {
+		return repo.ClaimTarget(ctx, q, scope, opA.ID, target)
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+		return repo.FinishTarget(ctx, q, scope, opA.ID, target, attA, "verified", "")
+	}))
+
+	// 2. Replacing Bridge A with Bridge B ends 'different' (miner may still be on Bridge A).
+	opB, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, q, scope, userID, cfgB.ID, cfgB.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ExpectedVersion: 1,
+			ReviewedBinding: `{"sv2_bridge":true}`,
+		}})
+	})
+	require.NoError(t, err)
+	attB, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (int32, error) {
+		return repo.ClaimTarget(ctx, q, scope, opB.ID, target)
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+		return repo.FinishTarget(ctx, q, scope, opB.ID, target, attB, "different", "settings_differ")
+	}))
+
+	// BOTH Bridge A and Bridge B must stay active until replacement is confirmed.
+	active, err := store.ListActive(ctx)
+	require.NoError(t, err)
+	require.Len(t, active, 2, "both prior Bridge A and unconfirmed Bridge B must remain active")
+	ports := []int32{active[0].ListenPort, active[1].ListenPort}
+	assert.ElementsMatch(t, []int32{routeA.ListenPort, routeB.ListenPort}, ports)
+
+	// 3. Confirmed SV1 replacement releases both Bridge A and Bridge B.
+	opSV1, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, q, scope, userID, cfgSV1.ID, cfgSV1.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ExpectedVersion: 2,
+			ReviewedBinding: `{"sv2_bridge":false}`,
+		}})
+	})
+	require.NoError(t, err)
+	attSV1, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (int32, error) {
+		return repo.ClaimTarget(ctx, q, scope, opSV1.ID, target)
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+		return repo.FinishTarget(ctx, q, scope, opSV1.ID, target, attSV1, "verified", "")
+	}))
+
+	active, err = store.ListActive(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, active)
 }
 
 func TestSQLRouteStoreRespectsConfiguredPortRange(t *testing.T) {

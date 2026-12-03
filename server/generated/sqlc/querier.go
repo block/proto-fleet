@@ -1421,8 +1421,8 @@ type Querier interface {
 	IsContainerMetricSelector(ctx context.Context, identifier string) (bool, error)
 	IsDeletionUnpairIdentityCurrent(ctx context.Context, arg IsDeletionUnpairIdentityCurrentParams) (bool, error)
 	IsDeviceFleetNodePaired(ctx context.Context, arg IsDeviceFleetNodePairedParams) (bool, error)
-	// Reports whether the device's most recent hardware pool change (apply or clear)
-	// left the device configured with a Fleet-managed SV2 translation bridge.
+	// Reports whether the device still has an unreplaced Fleet-managed SV2
+	// translation bridge applied (no strictly newer confirmed apply or completed clear).
 	IsDeviceLastAppliedPoolSV2Bridged(ctx context.Context, arg IsDeviceLastAppliedPoolSV2BridgedParams) (bool, error)
 	IsDeviceWriteFenceDrained(ctx context.Context, arg IsDeviceWriteFenceDrainedParams) (bool, error)
 	IsFleetNodeHAStandby(ctx context.Context, arg IsFleetNodeHAStandbyParams) (bool, error)

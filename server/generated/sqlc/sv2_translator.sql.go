@@ -176,21 +176,33 @@ func (q *Queries) IsDeviceFleetNodePaired(ctx context.Context, arg IsDeviceFleet
 }
 
 const isDeviceLastAppliedPoolSV2Bridged = `-- name: IsDeviceLastAppliedPoolSV2Bridged :one
-SELECT COALESCE((
-    SELECT prev_op.kind = 'apply' AND (prev.reviewed_binding::jsonb ->> 'sv2_bridge') = 'true'
+SELECT EXISTS (
+    SELECT 1
     FROM pool_configuration_operation_target prev
     JOIN pool_configuration_operation prev_op ON prev_op.organization_id = prev.organization_id
      AND prev_op.operation_id = prev.operation_id
     WHERE prev.organization_id = $1
       AND prev.target_kind = 'device'
       AND prev.target_id = $2
-      AND (
-          (prev_op.kind = 'apply' AND prev.applied_at IS NOT NULL)
-          OR (prev_op.kind = 'clear' AND prev.state = 'completed')
+      AND prev_op.kind = 'apply'
+      AND prev.applied_at IS NOT NULL
+      AND (prev.reviewed_binding::jsonb ->> 'sv2_bridge') = 'true'
+      AND NOT EXISTS (
+          SELECT 1
+          FROM pool_configuration_operation_target newer
+          JOIN pool_configuration_operation newer_op ON newer_op.organization_id = newer.organization_id
+           AND newer_op.operation_id = newer.operation_id
+          WHERE newer.organization_id = prev.organization_id
+            AND newer.target_kind = 'device'
+            AND newer.target_id = prev.target_id
+            AND (
+                (newer_op.kind = 'apply' AND newer.confirmed_at IS NOT NULL)
+                OR (newer_op.kind = 'clear' AND newer.state = 'completed')
+            )
+            AND (newer.assignment_version, COALESCE(newer.confirmed_at, newer.updated_at))
+              > (prev.assignment_version, COALESCE(prev.applied_at, prev.updated_at))
       )
-    ORDER BY prev.assignment_version DESC, COALESCE(prev.applied_at, prev.updated_at) DESC
-    LIMIT 1
-), FALSE)::boolean
+)::boolean
 `
 
 type IsDeviceLastAppliedPoolSV2BridgedParams struct {
@@ -198,8 +210,8 @@ type IsDeviceLastAppliedPoolSV2BridgedParams struct {
 	DeviceID       int64
 }
 
-// Reports whether the device's most recent hardware pool change (apply or clear)
-// left the device configured with a Fleet-managed SV2 translation bridge.
+// Reports whether the device still has an unreplaced Fleet-managed SV2
+// translation bridge applied (no strictly newer confirmed apply or completed clear).
 func (q *Queries) IsDeviceLastAppliedPoolSV2Bridged(ctx context.Context, arg IsDeviceLastAppliedPoolSV2BridgedParams) (bool, error) {
 	row := q.queryRow(ctx, q.isDeviceLastAppliedPoolSV2BridgedStmt, isDeviceLastAppliedPoolSV2Bridged, arg.OrganizationID, arg.DeviceID)
 	var column_1 bool

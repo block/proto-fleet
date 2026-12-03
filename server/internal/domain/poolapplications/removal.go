@@ -366,7 +366,10 @@ func (c *Checker) EnqueueRemoval(ctx context.Context, q sqlc.Querier, p poolconf
 	if binding.RetainedRecovery && !keep {
 		return fleeterror.NewFailedPreconditionError("Keep device settings to remove this retained container assignment.")
 	}
-	if binding.SV2Bridge && keep && !binding.ActivationHandoff && !binding.RetainedRecovery {
+	if binding.SV2Bridge && keep && !binding.ActivationHandoff {
+		if binding.RetainedRecovery {
+			return fleeterror.NewFailedPreconditionError("cannot keep device settings for a Stratum V2 bridged container assignment because Fleet stops unused local translation bridges; restore container module membership and assign a Stratum V1 pool configuration or clear pools first")
+		}
 		if row.ClearSupported {
 			return fleeterror.NewFailedPreconditionError("cannot keep device settings for a Stratum V2 bridged assignment because Fleet stops unused local translation bridges; clear device pools or assign a different pool configuration first")
 		}
