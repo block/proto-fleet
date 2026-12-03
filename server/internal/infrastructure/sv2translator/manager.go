@@ -681,9 +681,13 @@ func execProcessStarter(binaryPath, configPath string) (func() error, func(), er
 	if err := cmd.Start(); err != nil {
 		return nil, nil, fmt.Errorf("exec %s: %w", binaryPath, err)
 	}
-	done := make(chan error, 1)
+	done := make(chan struct{})
+	var waitErr error
 	go func() {
-		done <- cmd.Wait()
+		if err := cmd.Wait(); err != nil {
+			waitErr = fmt.Errorf("translator_sv2 exited: %w", err)
+		}
+		close(done)
 	}()
 	var once sync.Once
 	stop := func() {
@@ -698,11 +702,13 @@ func execProcessStarter(binaryPath, configPath string) (func() error, func(), er
 			case <-done:
 			case <-timer.C:
 				_ = cmd.Process.Kill()
+				<-done
 			}
 		})
 	}
 	wait := func() error {
-		return <-done
+		<-done
+		return waitErr
 	}
 	return wait, stop, nil
 }

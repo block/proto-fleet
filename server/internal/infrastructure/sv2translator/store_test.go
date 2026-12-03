@@ -2,12 +2,17 @@ package sv2translator
 
 import (
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
+	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
+	"github.com/block/proto-fleet/server/internal/infrastructure/db"
+	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
+	"github.com/block/proto-fleet/server/internal/testutil"
 	"github.com/block/proto-fleet/server/internal/testutil/dbtest"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -93,86 +98,152 @@ func TestSQLRouteStoreConcurrentGetOrCreateAndQuarantine(t *testing.T) {
 }
 
 func TestSQLRouteStoreActiveRouteViewLifecycle(t *testing.T) {
-	conn := dbtest.GetTestDB(t)
+	cfg, err := testutil.GetTestConfig()
+	require.NoError(t, err)
+	database := testutil.NewDatabaseService(t, cfg)
 	ctx := t.Context()
+	conn := database.DB
 	q := sqlc.New(conn)
 
-	orgID, err := q.CreateOrganization(ctx, sqlc.CreateOrganizationParams{OrgID: uuid.NewString(), Name: "SV2 Lifecycle Org"})
-	require.NoError(t, err)
-	userID, err := q.CreateUser(ctx, sqlc.CreateUserParams{
-		UserID:       uuid.NewString(),
-		Username:     "sv2-op",
-		PasswordHash: "hash",
-		CreatedAt:    time.Now(),
+	user := database.CreateSuperAdminUser()
+	orgID := user.OrganizationID
+	userID := user.DatabaseID
+	device := database.CreateDevice(orgID, "antminer")
+	target := poolconfigurations.AssignmentTarget{
+		Kind:     poolconfigurations.TargetDevice,
+		ID:       device.DatabaseID,
+		DeviceID: device.DatabaseID,
+	}
+
+	cipher, err := encrypt.NewService(&encrypt.Config{
+		ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
 	})
 	require.NoError(t, err)
-	deviceID := insertTestDevice(t, conn, orgID)
+	repo := poolconfigurations.NewRepository(cipher)
+	scope := poolconfigurations.Scope{OrganizationID: orgID}
+
+	const sv2URL = "stratum2+tcp://v2.lifecycle.example.com:3333/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72"
+	const sv2User = "alice"
+	const sv1URL = "stratum+tcp://v1.lifecycle.example.com:3333"
 
 	store := NewSQLRouteStore(conn)
-	const sv2URL = "stratum2+tcp://v2.pool.example.com:3333/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72"
-	const sv1URL = "stratum+tcp://v1.pool.example.com:3333"
-
-	sv2Route, err := store.GetOrCreate(ctx, orgID, sv2URL, "alice")
+	sv2Route, err := store.GetOrCreate(ctx, orgID, sv2URL, sv2User)
 	require.NoError(t, err)
 
-	sv2CfgID, sv2RevID := insertTestPoolRevision(t, conn, orgID, "SV2 Pool", sv2URL, "alice")
-	sv1CfgID, sv1RevID := insertTestPoolRevision(t, conn, orgID, "SV1 Pool", sv1URL, "alice")
+	sv2Cfg, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, q, scope, poolconfigurations.RevisionOptions{
+			Name:  "SV2 Pool",
+			Slots: []poolconfigurations.SlotOptions{{URL: sv2URL, Username: sv2User}},
+		})
+	})
+	require.NoError(t, err)
 
-	// 1. Pending bridged target keeps route active.
-	op1 := insertTestOperation(t, conn, orgID, userID, sv2CfgID, sv2RevID, "apply")
-	upsertTestAssignment(t, conn, orgID, deviceID, sv2CfgID, sv2RevID, op1, 1, false)
-	insertTestOpTarget(t, conn, orgID, op1, deviceID, 1, "pending", true)
+	sv1Cfg, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, q, scope, poolconfigurations.RevisionOptions{
+			Name:  "SV1 Pool",
+			Slots: []poolconfigurations.SlotOptions{{URL: sv1URL, Username: "bob"}},
+		})
+	})
+	require.NoError(t, err)
+
+	bridgedBinding := `{"sv2_bridge":true}`
+	sv1Binding := `{"sv2_bridge":false}`
+
+	assign := func(cfg poolconfigurations.Configuration, expectedVersion int64, binding string) poolconfigurations.Operation {
+		t.Helper()
+		op, assignErr := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Operation, error) {
+			return repo.Assign(ctx, q, scope, userID, cfg.ID, cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+				Target:          target,
+				ExpectedVersion: expectedVersion,
+				ReviewedBinding: binding,
+			}})
+		})
+		require.NoError(t, assignErr)
+		return op
+	}
+	claim := func(opID string) int32 {
+		t.Helper()
+		attempt, claimErr := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (int32, error) {
+			return repo.ClaimTarget(ctx, q, scope, opID, target)
+		})
+		require.NoError(t, claimErr)
+		return attempt
+	}
+	finish := func(opID string, attempt int32, state, code string) {
+		t.Helper()
+		require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+			return repo.FinishTarget(ctx, q, scope, opID, target, attempt, state, code)
+		}))
+	}
+
+	// 1. Pending bridged target keeps the route active and safe from pruning.
+	op1 := assign(sv2Cfg, 0, bridgedBinding)
 
 	active, err := store.ListActive(ctx)
 	require.NoError(t, err)
 	require.Len(t, active, 1)
 	assert.Equal(t, sv2Route.ListenPort, active[0].ListenPort)
 
-	// PruneIdle must never delete or tombstone an active route.
-	future := time.Now().Add(24 * time.Hour)
-	require.NoError(t, store.PruneIdle(ctx, future, future))
-	_, ok, err := store.Get(ctx, orgID, sv2URL, "alice")
+	require.NoError(t, store.PruneIdle(ctx, time.Now().Add(time.Minute), time.Now().Add(time.Hour)))
+	_, ok, err := store.Get(ctx, orgID, sv2URL, sv2User)
 	require.NoError(t, err)
-	require.True(t, ok)
+	assert.True(t, ok, "active pending route must not be pruned")
 
-	// 2. Mark bridged apply verified -> still active.
-	updateTestOpTargetState(t, conn, op1, deviceID, "verified")
-	active, err = store.ListActive(ctx)
-	require.NoError(t, err)
-	require.Len(t, active, 1)
-
-	// 3. Re-apply to SV1 ends failed -> previous bridged route stays active.
-	op2 := insertTestOperation(t, conn, orgID, userID, sv1CfgID, sv1RevID, "apply")
-	upsertTestAssignment(t, conn, orgID, deviceID, sv1CfgID, sv1RevID, op2, 2, false)
-	insertTestOpTarget(t, conn, orgID, op2, deviceID, 2, "failed", false)
+	// 2. Bridged apply finishes as applied_unverified (write succeeded, readback unavailable).
+	attempt1 := claim(op1.ID)
+	finish(op1.ID, attempt1, "applied_unverified", "readback_unavailable")
 
 	active, err = store.ListActive(ctx)
 	require.NoError(t, err)
 	require.Len(t, active, 1)
+
+	// 3. Re-assigning to SV1 calls SupersedePoolConfigurationTarget, overwriting
+	// op1's state from applied_unverified -> superseded while op2 is pending.
+	// Both pending/applying replacement work AND superseded applied_unverified
+	// history must keep the previous bridged route alive.
+	op2 := assign(sv1Cfg, 1, sv1Binding)
+
+	active, err = store.ListActive(ctx)
+	require.NoError(t, err)
+	require.Len(t, active, 1, "previous bridged route must stay active while replacement SV1 apply is pending")
 	assert.Equal(t, sv2Route.ListenPort, active[0].ListenPort)
 
 	bridged, err := q.IsDeviceLastAppliedPoolSV2Bridged(ctx, sqlc.IsDeviceLastAppliedPoolSV2BridgedParams{
 		OrganizationID: orgID,
-		DeviceID:       deviceID,
+		DeviceID:       device.DatabaseID,
 	})
 	require.NoError(t, err)
-	assert.True(t, bridged)
+	assert.True(t, bridged, "superseded applied_unverified bridged write must remain visible")
 
-	// 4. Re-apply to SV1 ends different -> previous bridged route still stays active.
-	updateTestOpTargetState(t, conn, op2, deviceID, "different")
+	// 4. Replacement SV1 apply is applying -> previous bridged route still stays active.
+	attempt2 := claim(op2.ID)
+	active, err = store.ListActive(ctx)
+	require.NoError(t, err)
+	require.Len(t, active, 1, "previous bridged route must stay active while replacement SV1 apply is applying")
+
+	// 5. Replacement SV1 apply ends failed -> previous bridged route stays active.
+	finish(op2.ID, attempt2, "failed", "write_failed")
 	active, err = store.ListActive(ctx)
 	require.NoError(t, err)
 	require.Len(t, active, 1)
 
-	// 5. Completed clear supersedes prior bridged apply; a subsequent failed SV1 apply
-	// must NOT keep the old bridged route pinned.
-	opClear := insertTestOperation(t, conn, orgID, userID, sv1CfgID, sv1RevID, "clear")
-	upsertTestAssignment(t, conn, orgID, deviceID, sv1CfgID, sv1RevID, opClear, 3, true)
-	insertTestOpTarget(t, conn, orgID, opClear, deviceID, 3, "completed", false)
+	// 6. Retry SV1 apply and end different -> previous bridged route stays active.
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+		return repo.RetryTarget(ctx, q, scope, op2.ID, target)
+	}))
+	attempt2Retry := claim(op2.ID)
+	finish(op2.ID, attempt2Retry, "different", "settings_differ")
+	active, err = store.ListActive(ctx)
+	require.NoError(t, err)
+	require.Len(t, active, 1)
 
-	op4 := insertTestOperation(t, conn, orgID, userID, sv1CfgID, sv1RevID, "apply")
-	upsertTestAssignment(t, conn, orgID, deviceID, sv1CfgID, sv1RevID, op4, 4, false)
-	insertTestOpTarget(t, conn, orgID, op4, deviceID, 4, "failed", false)
+	// 7. Completed clear via sqlc removal queries supersedes prior bridged apply;
+	// a subsequent failed SV1 apply must NOT keep the old bridged route pinned.
+	completeTestClear(t, conn, repo, scope, userID, sv1Cfg, target, 2, sv1Binding)
+
+	op4 := assign(sv1Cfg, 3, sv1Binding)
+	attempt4 := claim(op4.ID)
+	finish(op4.ID, attempt4, "failed", "write_failed")
 
 	active, err = store.ListActive(ctx)
 	require.NoError(t, err)
@@ -180,108 +251,73 @@ func TestSQLRouteStoreActiveRouteViewLifecycle(t *testing.T) {
 
 	bridged, err = q.IsDeviceLastAppliedPoolSV2Bridged(ctx, sqlc.IsDeviceLastAppliedPoolSV2BridgedParams{
 		OrganizationID: orgID,
-		DeviceID:       deviceID,
+		DeviceID:       device.DatabaseID,
 	})
 	require.NoError(t, err)
 	assert.False(t, bridged)
 }
 
-func insertTestDevice(t *testing.T, conn *sql.DB, orgID int64) int64 {
+func completeTestClear(
+	t *testing.T,
+	conn *sql.DB,
+	repo *poolconfigurations.Repository,
+	scope poolconfigurations.Scope,
+	actorID int64,
+	cfg poolconfigurations.Configuration,
+	target poolconfigurations.AssignmentTarget,
+	expectedVersion int64,
+	binding string,
+) {
 	t.Helper()
-	devIdent := uuid.NewString()
-	var discoveredID int64
-	require.NoError(t, conn.QueryRowContext(t.Context(), `
-		INSERT INTO discovered_device (org_id, device_identifier, ip_address, port, url_scheme, driver_name, is_active)
-		VALUES ($1, $2, '192.168.10.20', '80', 'http', 'antminer', true)
-		RETURNING id
-	`, orgID, devIdent).Scan(&discoveredID))
-	var id int64
-	require.NoError(t, conn.QueryRowContext(t.Context(), `
-		INSERT INTO device (org_id, device_identifier, mac_address, discovered_device_id)
-		VALUES ($1, $2, 'aa:bb:cc:dd:ee:01', $3)
-		RETURNING id
-	`, orgID, devIdent, discoveredID).Scan(&id))
-	return id
-}
-
-func insertTestPoolRevision(t *testing.T, conn *sql.DB, orgID int64, name, poolURL, username string) (string, string) {
-	t.Helper()
-	cfgID := uuid.NewString()
-	revID := uuid.NewString()
-	slots, err := json.Marshal([]map[string]any{{
-		"id":                  "slot-1",
-		"url":                 poolURL,
-		"username":            username,
-		"worker_template":     "{miner_name}",
-		"has_password":        false,
-		"password_ciphertext": "enc",
+	ctx := t.Context()
+	reviewID := uuid.New()
+	targetsJSON, err := json.Marshal([]poolconfigurations.RemovalReviewTarget{{
+		Change:            poolconfigurations.AssignmentChange{Target: target, ExpectedVersion: expectedVersion},
+		Binding:           binding,
+		RevisionID:        cfg.RevisionID,
+		VerificationState: "verified",
+		ClearSupported:    true,
 	}})
 	require.NoError(t, err)
-	_, err = conn.ExecContext(t.Context(), `
-		INSERT INTO pool_configuration (organization_id, configuration_id, name, version, current_revision_id)
-		VALUES ($1, $2, $3, 1, NULL)
-	`, orgID, cfgID, name)
-	require.NoError(t, err)
-	_, err = conn.ExecContext(t.Context(), `
-		INSERT INTO pool_configuration_revision (organization_id, configuration_id, revision_id, number, slots)
-		VALUES ($1, $2, $3, 1, $4::jsonb)
-	`, orgID, cfgID, revID, string(slots))
-	require.NoError(t, err)
-	_, err = conn.ExecContext(t.Context(), `
-		UPDATE pool_configuration SET current_revision_id = $3
-		WHERE organization_id = $1 AND configuration_id = $2
-	`, orgID, cfgID, revID)
-	require.NoError(t, err)
-	return cfgID, revID
-}
 
-func insertTestOperation(t *testing.T, conn *sql.DB, orgID, userID int64, cfgID, revID, kind string) string {
-	t.Helper()
-	opID := uuid.NewString()
-	_, err := conn.ExecContext(t.Context(), `
-		INSERT INTO pool_configuration_operation (operation_id, organization_id, configuration_id, revision_id, actor_id, kind)
-		VALUES ($1, $2, $3, $4, $5, $6)
-	`, opID, orgID, cfgID, revID, userID, kind)
-	require.NoError(t, err)
-	return opID
-}
-
-func upsertTestAssignment(t *testing.T, conn *sql.DB, orgID, deviceID int64, cfgID, revID, opID string, version int64, retired bool) {
-	t.Helper()
-	var retiredAt any
-	if retired {
-		retiredAt = time.Now()
-	}
-	_, err := conn.ExecContext(t.Context(), `
-		INSERT INTO pool_configuration_assignment (organization_id, target_kind, target_id, device_id, configuration_id, revision_id, operation_id, version, retired_at)
-		VALUES ($1, 'device', $2, $2, $3, $4, $5, $6, $7)
-		ON CONFLICT (organization_id, target_kind, target_id) DO UPDATE
-		SET configuration_id = EXCLUDED.configuration_id,
-		    revision_id = EXCLUDED.revision_id,
-		    operation_id = EXCLUDED.operation_id,
-		    version = EXCLUDED.version,
-		    retired_at = EXCLUDED.retired_at
-	`, orgID, deviceID, cfgID, revID, opID, version, retiredAt)
-	require.NoError(t, err)
-}
-
-func insertTestOpTarget(t *testing.T, conn *sql.DB, orgID int64, opID string, deviceID, version int64, state string, sv2Bridge bool) {
-	t.Helper()
-	binding, err := json.Marshal(map[string]any{"Version": 1, "sv2_bridge": sv2Bridge})
-	require.NoError(t, err)
-	_, err = conn.ExecContext(t.Context(), `
-		INSERT INTO pool_configuration_operation_target (organization_id, operation_id, target_kind, target_id, assignment_version, state, reviewed_binding)
-		VALUES ($1, $2, 'device', $3, $4, $5, $6)
-	`, orgID, opID, deviceID, version, state, string(binding))
-	require.NoError(t, err)
-}
-
-func updateTestOpTargetState(t *testing.T, conn *sql.DB, opID string, deviceID int64, state string) {
-	t.Helper()
-	_, err := conn.ExecContext(t.Context(), `
-		UPDATE pool_configuration_operation_target
-		SET state = $3, updated_at = clock_timestamp()
-		WHERE operation_id = $1 AND target_kind = 'device' AND target_id = $2
-	`, opID, deviceID, state)
-	require.NoError(t, err)
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+		rev, revErr := q.GetPoolConfigurationRevision(ctx, sqlc.GetPoolConfigurationRevisionParams{
+			OrganizationID:  scope.OrganizationID,
+			ConfigurationID: cfg.ID,
+			RevisionID:      cfg.RevisionID,
+		})
+		if revErr != nil {
+			return revErr
+		}
+		if _, err := q.CreatePoolConfigurationReview(ctx, sqlc.CreatePoolConfigurationReviewParams{
+			ReviewID:             reviewID.String(),
+			OrganizationID:       scope.OrganizationID,
+			ConfigurationID:      cfg.ID,
+			ActorID:              actorID,
+			ConfigurationVersion: cfg.Version,
+			AssignmentVersion:    expectedVersion,
+			Name:                 cfg.Name,
+			Slots:                rev.Slots,
+			Targets:              targetsJSON,
+			Kind:                 "remove",
+		}); err != nil {
+			return err
+		}
+		if _, err := q.EnqueuePoolRemoval(ctx, sqlc.EnqueuePoolRemovalParams{
+			ReviewID:           reviewID.String(),
+			KeepDeviceSettings: false,
+		}); err != nil {
+			return err
+		}
+		if _, err := q.AcceptPoolRemoval(ctx, sqlc.AcceptPoolRemovalParams{RemovalID: reviewID}); err != nil {
+			return err
+		}
+		if _, err := q.FinishPoolRemoval(ctx, sqlc.FinishPoolRemovalParams{
+			RemovalID: reviewID,
+			State:     "completed",
+		}); err != nil {
+			return err
+		}
+		return repo.RetireAssignment(ctx, q, scope, target, expectedVersion)
+	}))
 }
