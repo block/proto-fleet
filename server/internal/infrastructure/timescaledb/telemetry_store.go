@@ -1219,9 +1219,23 @@ func hourlySampleWeight(row sqlc.DeviceMetricsHourly, mt models.MeasurementType)
 	return row.DataPoints
 }
 
+// hourlyMergeValues is extractHourlyValues for the tail merge. The daily
+// aggregate averages zero-watt readings with the rest of the day, so a merged
+// hour at 0 W must count too. extractHourlyValues treats avg_power 0 as no
+// reading; SUM(power_w) is non-NULL whenever the hour has a power reading,
+// so the merge uses it instead. A 0 W hour has no SUM/AVG count and weighs by
+// data_points. Fan speed and efficiency have no such column, so a 0 average
+// still reads as no reading for them.
+func hourlyMergeValues(row sqlc.DeviceMetricsHourly, mt models.MeasurementType) (avg, minVal, maxVal float64, hasRealMinMax, ok bool) {
+	if mt == models.MeasurementTypePower {
+		return row.AvgPower, 0, 0, false, row.TotalPower.Valid
+	}
+	return extractHourlyValues(row, mt)
+}
+
 // mergeHourlyMetricRows folds each device's hourly rows into width-wide
 // buckets on a grid anchored at origin. A measurement averages only the hours
-// that report it (extractHourlyValues), weighted by hourlySampleWeight, to
+// that report it (hourlyMergeValues), weighted by hourlySampleWeight, to
 // approximate the raw-reading average that the daily aggregate stores. The
 // merged data_points is the sum of COUNT(*), equal to the daily aggregate's
 // value, so fleet weighting across devices matches the daily body. Min and
@@ -1256,7 +1270,7 @@ func mergeHourlyMetricRows(rows []sqlc.DeviceMetricsHourly, origin time.Time, wi
 			{models.MeasurementTypeEfficiency, &acc.efficiency},
 		}
 		for _, measure := range measures {
-			if avg, minVal, maxVal, hasRealMinMax, ok := extractHourlyValues(row, measure.mt); ok {
+			if avg, minVal, maxVal, hasRealMinMax, ok := hourlyMergeValues(row, measure.mt); ok {
 				measure.sum.add(avg, minVal, maxVal, hasRealMinMax, hourlySampleWeight(row, measure.mt))
 			}
 		}

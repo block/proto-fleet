@@ -61,7 +61,7 @@ func TestMergeHourlyMetricRows(t *testing.T) {
 			Bucket: origin, DeviceIdentifier: "a", DataPoints: 2,
 			AvgHashRate: 100, MinHashRate: valid(90), MaxHashRate: valid(110),
 			AvgTemp: 60, MinTemp: valid(55), MaxTemp: valid(65),
-			AvgPower: 1000,
+			AvgPower: 1000, TotalPower: valid(2000),
 		},
 		// An hour without hashrate or power readings must not dilute their averages
 		{
@@ -72,7 +72,7 @@ func TestMergeHourlyMetricRows(t *testing.T) {
 			Bucket: origin.Add(2 * time.Hour), DeviceIdentifier: "a", DataPoints: 1,
 			AvgHashRate: 400, MinHashRate: valid(400), MaxHashRate: valid(400),
 			AvgTemp: 30, MinTemp: valid(30), MaxTemp: valid(30),
-			AvgPower: 2000,
+			AvgPower: 2000, TotalPower: valid(2000),
 		},
 		{Bucket: origin.Add(time.Hour), DeviceIdentifier: "b", DataPoints: 1, AvgHashRate: 50},
 		{Bucket: origin.Add(3 * time.Hour), DeviceIdentifier: "a", DataPoints: 1, AvgHashRate: 700},
@@ -165,6 +165,24 @@ func TestMergeHourlyMetricRowsWithMissingReadings(t *testing.T) {
 	// Known limitation: the hourly aggregate has no temperature reading
 	// count, so hours weigh by all samples. The exact value is 89.5.
 	assert.InDelta(t, 75, merged[0].AvgTemp, 1e-9)
+}
+
+func TestMergeHourlyMetricRowsKeepsZeroWattHours(t *testing.T) {
+	origin := time.Date(2026, time.January, 10, 0, 0, 0, 0, time.UTC)
+	valid := func(v float64) sql.NullFloat64 { return sql.NullFloat64{Float64: v, Valid: true} }
+	rows := []sqlc.DeviceMetricsHourly{
+		{Bucket: origin, DeviceIdentifier: "a", DataPoints: 60, AvgPower: 0, TotalPower: valid(0)},
+		{Bucket: origin.Add(time.Hour), DeviceIdentifier: "a", DataPoints: 60, AvgPower: 1000, TotalPower: valid(60_000)},
+		// No power reading at all: SUM is NULL
+		{Bucket: origin.Add(2 * time.Hour), DeviceIdentifier: "a", DataPoints: 60, AvgTemp: 60},
+	}
+
+	// Act
+	merged := mergeHourlyMetricRows(rows, origin, 3*time.Hour)
+
+	// Assert: like AVG(power_w), zero-watt readings count and missing ones do not
+	require.Len(t, merged, 1)
+	assert.InDelta(t, 500, merged[0].AvgPower, 1e-9)
 }
 
 func TestMergeHourlyStatusRows(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1755,60 +1756,74 @@ func TestTelemetryStore_GetCombinedMetrics_YearTailKeepsOnePointPerChartBucket(t
 	}
 }
 
-func TestTelemetryStore_GetCombinedMetrics_DailyTailPowerMatchesDailyAggregateWithMissingReadings(t *testing.T) {
+func TestTelemetryStore_GetCombinedMetrics_DailyTailPowerMatchesDailyBody(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping integration test in short mode")
 	}
 
-	// Arrange: one hour has a single power reading among three samples, the
-	// next has three readings. A 24h slide merges the whole first tail day
-	// into one bucket, which must equal the daily aggregate for that day.
-	db := testutil.GetTestDB(t)
-	store, err := timescaledb.NewTelemetryStore(db, timescaledb.DefaultConfig())
-	require.NoError(t, err)
-	identifier := fmt.Sprintf("daily-tail-power-device-%d", time.Now().UnixNano())
-	t.Cleanup(func() { cleanupDeviceMetrics(t, db, identifier) })
-
-	const day = 24 * time.Hour
-	end := time.Now().UTC().Truncate(time.Second)
-	start := end.Add(-30 * day)
-	tailBoundary := end.Add(-48 * time.Hour).Truncate(day)
-	for i, power := range []sql.NullFloat64{
-		{Float64: 1000, Valid: true}, {}, {},
-		{Float64: 2000, Valid: true}, {Float64: 2000, Valid: true}, {Float64: 2000, Valid: true},
-	} {
-		at := tailBoundary.Add(time.Duration(i/3)*time.Hour + time.Duration(i%3+1)*10*time.Minute)
-		_, err := db.ExecContext(t.Context(),
-			`INSERT INTO device_metrics (time, device_identifier, hash_rate_hs, temp_c, power_w) VALUES ($1, $2, 100, 60, $3)`,
-			at, identifier, power)
-		require.NoError(t, err)
+	valid := func(v float64) sql.NullFloat64 { return sql.NullFloat64{Float64: v, Valid: true} }
+	testCases := []struct {
+		name      string
+		firstHour []sql.NullFloat64
+		want      float64
+	}{
+		// AVG skips the samples without power: (1000 + 3*2000) / 4
+		{"missing readings", []sql.NullFloat64{valid(1000), {}, {}}, 1750},
+		// AVG keeps zero-watt readings: (3*0 + 3*2000) / 6
+		{"zero-watt readings", []sql.NullFloat64{valid(0), valid(0), valid(0)}, 1000},
 	}
-	dayEnd := tailBoundary.Add(day)
-	testutil.RefreshContinuousAggregate(t, db, "device_metrics_daily", &tailBoundary, &dayEnd)
-	refreshMetricsHourlyAggregate(t, db, tailBoundary, dayEnd)
 
-	var dailyPower float64
-	require.NoError(t, db.QueryRowContext(t.Context(),
-		`SELECT avg_power FROM device_metrics_daily WHERE device_identifier = $1 AND bucket = $2`,
-		identifier, tailBoundary,
-	).Scan(&dailyPower))
-	require.InDelta(t, 1750, dailyPower, 1e-9, "daily AVG skips samples without power")
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange: the same samples on the last daily-body day and on the
+			// first tail day. The first hour holds the case's power samples,
+			// the next hour three 2000 W readings. A 24h slide merges the tail
+			// day into one bucket, which must equal the body's bucket.
+			db := testutil.GetTestDB(t)
+			store, err := timescaledb.NewTelemetryStore(db, timescaledb.DefaultConfig())
+			require.NoError(t, err)
+			identifier := fmt.Sprintf("daily-tail-power-device-%d", time.Now().UnixNano())
+			t.Cleanup(func() { cleanupDeviceMetrics(t, db, identifier) })
 
-	slide := day
+			const day = 24 * time.Hour
+			end := time.Now().UTC().Truncate(time.Second)
+			start := end.Add(-30 * day)
+			tailBoundary := end.Add(-48 * time.Hour).Truncate(day)
+			bodyDay := tailBoundary.Add(-day)
+			samples := append(slices.Clone(tc.firstHour), valid(2000), valid(2000), valid(2000))
+			for _, dayStart := range []time.Time{bodyDay, tailBoundary} {
+				for i, power := range samples {
+					at := dayStart.Add(time.Duration(i/3)*time.Hour + time.Duration(i%3+1)*10*time.Minute)
+					_, err := db.ExecContext(t.Context(),
+						`INSERT INTO device_metrics (time, device_identifier, hash_rate_hs, temp_c, power_w) VALUES ($1, $2, 100, 60, $3)`,
+						at, identifier, power)
+					require.NoError(t, err)
+				}
+			}
+			dayEnd := tailBoundary.Add(day)
+			testutil.RefreshContinuousAggregate(t, db, "device_metrics_daily", &bodyDay, &dayEnd)
+			refreshMetricsHourlyAggregate(t, db, bodyDay, dayEnd)
+			slide := day
 
-	// Act
-	result, err := store.GetCombinedMetrics(t.Context(), models.CombinedMetricsQuery{
-		DeviceIDs:        []models.DeviceIdentifier{models.DeviceIdentifier(identifier)},
-		MeasurementTypes: []models.MeasurementType{models.MeasurementTypePower},
-		TimeRange:        models.TimeRange{StartTime: &start, EndTime: &end},
-		SlideInterval:    &slide,
-	})
+			// Act
+			result, err := store.GetCombinedMetrics(t.Context(), models.CombinedMetricsQuery{
+				DeviceIDs:        []models.DeviceIdentifier{models.DeviceIdentifier(identifier)},
+				MeasurementTypes: []models.MeasurementType{models.MeasurementTypePower},
+				TimeRange:        models.TimeRange{StartTime: &start, EndTime: &end},
+				SlideInterval:    &slide,
+			})
 
-	// Assert: the merged tail bucket weights each hour by its power readings
-	require.NoError(t, err)
-	require.Len(t, result.Metrics, 1)
-	assert.True(t, result.Metrics[0].OpenTime.Equal(tailBoundary), "expected merged bucket at %s, got %s", tailBoundary, result.Metrics[0].OpenTime)
-	assert.InDelta(t, dailyPower, aggValues(result.Metrics[0].AggregatedValues)[models.AggregationTypeAverage], 1e-9)
+			// Assert: the daily body bucket shows the day's AVG(power_w), and
+			// the merged tail bucket for the same samples matches it
+			require.NoError(t, err)
+			require.Len(t, result.Metrics, 2)
+			body, tail := result.Metrics[0], result.Metrics[1]
+			require.True(t, body.OpenTime.Equal(bodyDay), "expected daily body bucket at %s, got %s", bodyDay, body.OpenTime)
+			require.InDelta(t, tc.want, aggValues(body.AggregatedValues)[models.AggregationTypeAverage], 1e-9)
+			assert.True(t, tail.OpenTime.Equal(tailBoundary), "expected merged bucket at %s, got %s", tailBoundary, tail.OpenTime)
+			assert.InDelta(t, tc.want, aggValues(tail.AggregatedValues)[models.AggregationTypeAverage], 1e-9)
+		})
+	}
 }
 
 func TestTelemetryStore_GetCombinedMetrics_UptimeSurvivesEmptyHourlyBodyAndCoversRequestEnd(t *testing.T) {
