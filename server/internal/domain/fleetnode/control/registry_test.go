@@ -16,6 +16,21 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 )
 
+func TestRegistry_RevokedKeyCannotRegisterAnAlreadyAuthenticatedStream(t *testing.T) {
+	registry := NewRegistry()
+	const nodeID, revokedKeyID, activeKeyID = 7, 4, 5
+	const protocol = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V1
+
+	registry.RevokeAPIKey(nodeID, revokedKeyID)
+	_, err := registry.RegisterAuthenticated(nodeID, "old", protocol, WithAPIKeyID(revokedKeyID))
+	require.ErrorIs(t, err, errSessionInvalidated)
+
+	stream, err := registry.RegisterAuthenticated(nodeID, "new", protocol, WithAPIKeyID(activeKeyID))
+	require.NoError(t, err)
+	t.Cleanup(stream.Unregister)
+	require.NotNil(t, stream)
+}
+
 func TestRegistry_ReRegisterEvictsPriorStream(t *testing.T) {
 	// Arrange
 	r := NewRegistry()

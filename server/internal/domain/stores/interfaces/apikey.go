@@ -57,13 +57,20 @@ func (k *ApiKey) AsFleetNode() (int64, bool) {
 	return 0, false
 }
 
+// RevokedAPIKey identifies the affected key and its Node, if it belongs to one.
+type RevokedAPIKey struct {
+	ID             int64
+	FleetNodeID    *int64
+	AlreadyRevoked bool
+}
+
 // ApiKeyStore handles API key persistence operations.
 type ApiKeyStore interface {
 	CreateApiKey(ctx context.Context, key *ApiKey) error
 	CreateFleetNodeApiKey(ctx context.Context, key *ApiKey) error
 	GetApiKeyByHash(ctx context.Context, keyHash string) (*ApiKey, error)
 	ListApiKeysByOrganization(ctx context.Context, orgID int64) ([]ApiKey, error)
-	RevokeApiKey(ctx context.Context, keyID string, orgID int64, revokedAt time.Time) (int64, error)
+	RevokeApiKey(ctx context.Context, keyID string, orgID int64, revokedAt time.Time) (RevokedAPIKey, error)
 	// RevokeApiKeysByFleetNodeID returns the key_ids that were revoked so
 	// callers can evict them from in-memory caches.
 	RevokeApiKeysByFleetNodeID(ctx context.Context, fleetNodeID, orgID int64, revokedAt time.Time) ([]string, error)

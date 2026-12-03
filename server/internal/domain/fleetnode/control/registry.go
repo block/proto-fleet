@@ -181,6 +181,8 @@ type artifactExpectation struct {
 // connection is the server's view of one agent ControlStream. It can hold many
 // concurrent in-flight commands keyed by command_id. Fields guarded by Registry.mu.
 type connection struct {
+	apiKeyID                  int64
+	interruptWrite            func()
 	discoveryConfig           *gatewaypb.DiscoveryConfig
 	outgoing                  chan *gatewaypb.ControlCommand // commands to the ControlStream handler (buffered, never closed)
 	cancels                   chan string                    // command_ids to cancel on the node (buffered, never closed)
@@ -234,6 +236,7 @@ type Registry struct {
 	mu                       sync.Mutex
 	conns                    map[int64]*connection
 	sessionFences            map[int64]sessionFence
+	revokedAPIKeys           map[int64]struct{}
 	commandArtifactUploads   map[int64]int
 	commandArtifactDownloads map[int64]int
 	started                  time.Time
@@ -250,6 +253,7 @@ func NewRegistry() *Registry {
 		minerWebSlots:            make(chan struct{}, MaxConcurrentMinerWebRequests),
 		conns:                    make(map[int64]*connection),
 		sessionFences:            make(map[int64]sessionFence),
+		revokedAPIKeys:           make(map[int64]struct{}),
 		commandArtifactUploads:   make(map[int64]int),
 		commandArtifactDownloads: make(map[int64]int),
 		started:                  time.Now(),
@@ -379,6 +383,9 @@ func (r *Registry) checkDispatchProtocol(fleetNodeID int64, minimum gatewaypb.Co
 // Registry.mu and must then remove/replace the conn so teardown can't run twice.
 func teardown(conn *connection) {
 	close(conn.done)
+	if conn.interruptWrite != nil {
+		go conn.interruptWrite()
+	}
 	for id, c := range conn.cmds {
 		close(c.done)
 		delete(conn.cmds, id)

@@ -23,16 +23,17 @@ const (
 	defaultChallengeTTL = 30 * time.Second
 	defaultSessionTTL   = 24 * time.Hour
 
-	clientErrAuth = "fleet node authentication failed"
-	component     = "fleet node auth"
+	clientErrAuth      = "fleet node authentication failed"
+	clientErrChallenge = "challenge expired or not found"
+	component          = "fleet node auth"
 )
 
 type Store interface {
-	UpsertChallenge(ctx context.Context, challenge []byte, fleetNodeID int64, expiresAt time.Time) error
-	ConsumeChallenge(ctx context.Context, challenge []byte, now time.Time) (fleetNodeID int64, err error)
+	UpsertChallenge(ctx context.Context, challenge []byte, fleetNodeID, apiKeyID int64, expiresAt time.Time) error
+	ConsumeChallenge(ctx context.Context, challenge []byte, now time.Time) (fleetNodeID, apiKeyID int64, err error)
 	SweepExpiredChallenges(ctx context.Context, now time.Time) (int64, error)
 
-	UpsertSession(ctx context.Context, tokenHash string, fleetNodeID int64, expiresAt time.Time) error
+	UpsertSession(ctx context.Context, tokenHash string, fleetNodeID, apiKeyID int64, expiresAt time.Time) error
 	GetSessionFleetNode(ctx context.Context, tokenHash string, now time.Time) (*ResolvedFleetNode, error)
 	SweepExpiredSessions(ctx context.Context, now time.Time) (int64, error)
 }
@@ -40,6 +41,7 @@ type Store interface {
 // ResolvedFleetNode is the join of a fleet_node_session and its fleet_node row.
 type ResolvedFleetNode struct {
 	FleetNodeID        int64
+	APIKeyID           int64
 	OrgID              int64
 	Name               string
 	IdentityPubkey     []byte
@@ -152,7 +154,10 @@ func (s *Service) BeginHandshake(ctx context.Context, apiKeyPlaintext string, id
 	// UpsertChallenge atomically replaces any prior row for this fleet node (one
 	// challenge per fleet node enforced by uq_fleet_node_auth_challenge_fleet_node_id), so
 	// concurrent BeginHandshakes can't leave multiple valid challenges.
-	if err := s.store.UpsertChallenge(ctx, challenge, agent.ID, expiresAt); err != nil {
+	if err := s.store.UpsertChallenge(ctx, challenge, agent.ID, apiKey.ID, expiresAt); err != nil {
+		if fleeterror.IsNotFoundError(err) {
+			return nil, time.Time{}, fleeterror.NewUnauthenticatedError("invalid api key")
+		}
 		return nil, time.Time{}, logInternal("store challenge", clientErrAuth, err)
 	}
 	s.apiKeySvc.RecordSuccessfulUse(ctx, apiKey)
@@ -165,10 +170,10 @@ func (s *Service) CompleteHandshake(ctx context.Context, challenge, signature []
 	now := time.Now().UTC()
 	// ConsumeChallenge is DELETE ... RETURNING; a replayed challenge finds
 	// nothing and returns NotFound.
-	agentID, err := s.store.ConsumeChallenge(ctx, challenge, now)
+	agentID, apiKeyID, err := s.store.ConsumeChallenge(ctx, challenge, now)
 	if err != nil {
 		if fleeterror.IsNotFoundError(err) {
-			return "", time.Time{}, 0, fleeterror.NewUnauthenticatedError("challenge expired or not found")
+			return "", time.Time{}, 0, fleeterror.NewUnauthenticatedError(clientErrChallenge)
 		}
 		return "", time.Time{}, 0, logInternal("consume challenge", clientErrAuth, err)
 	}
@@ -194,7 +199,10 @@ func (s *Service) CompleteHandshake(ctx context.Context, challenge, signature []
 	// UpsertSession atomically replaces any prior session for this fleet node
 	// (one session per fleet node enforced by uq_fleet_node_session_fleet_node_id), so
 	// re-authentication rotates the bearer token instead of accumulating.
-	if err := s.store.UpsertSession(ctx, SessionFingerprint(plaintext), agentID, expiresAt); err != nil {
+	if err := s.store.UpsertSession(ctx, SessionFingerprint(plaintext), agentID, apiKeyID, expiresAt); err != nil {
+		if fleeterror.IsNotFoundError(err) {
+			return "", time.Time{}, 0, fleeterror.NewUnauthenticatedError(clientErrChallenge)
+		}
 		return "", time.Time{}, 0, logInternal("store session", clientErrAuth, err)
 	}
 	return plaintext, expiresAt, agentID, nil

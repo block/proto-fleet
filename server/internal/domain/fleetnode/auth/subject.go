@@ -11,6 +11,7 @@ import (
 // Subject is the fleet node identity placed on ctx by FleetNodeAuthInterceptor.
 type Subject struct {
 	FleetNodeID         int64
+	APIKeyID            int64
 	OrgID               int64
 	Name                string
 	IdentityFingerprint string

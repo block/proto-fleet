@@ -16,11 +16,11 @@ type fleetNodeSessionStore struct {
 	resolved *auth.ResolvedFleetNode
 }
 
-func (s fleetNodeSessionStore) UpsertChallenge(context.Context, []byte, int64, time.Time) error {
+func (s fleetNodeSessionStore) UpsertChallenge(context.Context, []byte, int64, int64, time.Time) error {
 	panic("not used")
 }
 
-func (s fleetNodeSessionStore) ConsumeChallenge(context.Context, []byte, time.Time) (int64, error) {
+func (s fleetNodeSessionStore) ConsumeChallenge(context.Context, []byte, time.Time) (int64, int64, error) {
 	panic("not used")
 }
 
@@ -28,7 +28,7 @@ func (s fleetNodeSessionStore) SweepExpiredChallenges(context.Context, time.Time
 	panic("not used")
 }
 
-func (s fleetNodeSessionStore) UpsertSession(context.Context, string, int64, time.Time) error {
+func (s fleetNodeSessionStore) UpsertSession(context.Context, string, int64, int64, time.Time) error {
 	panic("not used")
 }
 

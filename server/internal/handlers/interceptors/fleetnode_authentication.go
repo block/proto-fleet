@@ -82,6 +82,7 @@ func (i *FleetNodeAuthInterceptor) authenticate(ctx context.Context, authHeader 
 	}
 	return authn.SetInfo(ctx, &auth.Subject{
 		FleetNodeID:         resolved.FleetNodeID,
+		APIKeyID:            resolved.APIKeyID,
 		OrgID:               resolved.OrgID,
 		Name:                resolved.Name,
 		IdentityFingerprint: enrollment.IdentityFingerprint(resolved.IdentityPubkey),

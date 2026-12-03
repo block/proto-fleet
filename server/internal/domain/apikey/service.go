@@ -36,8 +36,9 @@ const (
 
 // Service provides API key management operations.
 type Service struct {
-	store       interfaces.ApiKeyStore
-	activitySvc *activity.Service
+	store         interfaces.ApiKeyStore
+	activitySvc   *activity.Service
+	revokeNodeKey func(fleetNodeID, apiKeyID int64)
 	// lastUsedCache debounces last_used_at DB writes. Key: API key public ID string (keyID), Value: time.Time of last DB write.
 	lastUsedCache sync.Map
 }
@@ -45,6 +46,11 @@ type Service struct {
 // NewService creates a new API key service.
 func NewService(store interfaces.ApiKeyStore, activitySvc *activity.Service) *Service {
 	return &Service{store: store, activitySvc: activitySvc}
+}
+
+// WithNodeKeyRevoker sets the stream eviction callback before the service is shared.
+func (s *Service) WithNodeKeyRevoker(revoke func(fleetNodeID, apiKeyID int64)) {
+	s.revokeNodeKey = revoke
 }
 
 // Create generates a new API key and stores its hash. The full key is returned
@@ -220,11 +226,20 @@ func (s *Service) RevokeForFleetNode(ctx context.Context, fleetNodeID, orgID int
 // Revoke permanently revokes an API key. Returns NotFound if the key does not
 // exist, is already revoked, or belongs to a different organization.
 func (s *Service) Revoke(ctx context.Context, keyID string, orgID int64, externalUserID, username string) error {
-	rowsAffected, err := s.store.RevokeApiKey(ctx, keyID, orgID, time.Now().UTC())
+	key, err := s.store.RevokeApiKey(ctx, keyID, orgID, time.Now().UTC())
+	if fleeterror.IsNotFoundError(err) {
+		return fleeterror.NewNotFoundErrorf("api key '%s' not found or already revoked", keyID)
+	}
 	if err != nil {
 		return logInternalError("failed to revoke api key", revokeAPIKeyClientError, err, "key_id", keyID, "org_id", orgID)
 	}
-	if rowsAffected == 0 {
+	if key.FleetNodeID != nil && s.revokeNodeKey != nil {
+		evictStream := func() { s.revokeNodeKey(*key.FleetNodeID, key.ID) }
+		if !db.AfterCommit(ctx, evictStream) {
+			evictStream()
+		}
+	}
+	if key.AlreadyRevoked {
 		return fleeterror.NewNotFoundErrorf("api key '%s' not found or already revoked", keyID)
 	}
 
