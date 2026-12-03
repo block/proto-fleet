@@ -5,6 +5,7 @@ import type { FrigateServerUpdate } from "./frigateServerUpdate";
 import type { HashboardFirmware } from "./hashboardFirmware";
 import type { ChangePasswordRequest } from "./mdkV1";
 import type { ModuleVoltageSetting, ModuleVoltageWriteResult } from "./moduleVoltage";
+import type { PlantHistoryPage, PlantHistoryRequest } from "./plantHistory";
 import type { PoolAssignmentService } from "./poolAssignment";
 import type { ContainerPoolConfiguration, MiningGroupPoolSettings } from "./poolConfiguration";
 import type { PoolHistoryRequest, PoolHistoryResult, PoolRecordedShares } from "./poolHistory";
@@ -321,6 +322,8 @@ export interface MinerAdapter {
   setContainerSetpoint?(name: string, value: number, params?: AdapterRequestOptions): Promise<void>;
   /** Resolves only when controller readback matches the requested state. */
   setMainCircuitBreakerState?(closed: boolean, params?: AdapterRequestOptions): Promise<void>;
+  /** Reads records in controller order. */
+  getPlantHistory?(request: PlantHistoryRequest, params?: AdapterRequestOptions): Promise<PlantHistoryPage>;
   /**
    * One call, never retried. Resolves when the controller accepted the command, which carries no
    * readback: confirm from a later plant observation.

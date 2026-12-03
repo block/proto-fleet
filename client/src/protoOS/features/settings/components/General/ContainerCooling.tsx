@@ -8,36 +8,15 @@ import {
 import { useDryCoolerHold } from "@/protoOS/features/containerHome/hooks/useFanReversalReadback";
 import { useTemperatureUnit } from "@/protoOS/store";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { controlLabels, plantControlState, plantSettingLabel, setpointLabels } from "@/protoOS/utils/plantLabels";
 import Button from "@/shared/components/Button";
 import Input from "@/shared/components/Input";
 import Modal from "@/shared/components/Modal";
 import Row from "@/shared/components/Row";
-import { convertCtoF, convertFtoC } from "@/shared/utils/telemetryFormat";
+import { convertCtoF, convertFtoC, isCelsiusUnit } from "@/shared/utils/telemetryFormat";
 
-const controlLabels = {
-  coolant_pump: "Coolant pump",
-  dry_cooler: "Dry cooler",
-  dry_cooler_auto: "Dry cooler mode",
-  tank_led_light: "Tank lights",
-  air_conditioner_1: "Air conditioner 1",
-  air_conditioner_2: "Air conditioner 2",
-};
-
-const setpointLabels = {
-  coolant_pump_speed_hz: "Coolant pump speed",
-  dry_cooler_auto_temp_c: "Dry cooler target inlet temperature",
-  dry_cooler_manual_speed_percent: "Dry cooler manual speed",
-  air_conditioner_1_temp_c: "Air conditioner 1 target temperature",
-  air_conditioner_2_temp_c: "Air conditioner 2 target temperature",
-};
-
-const labels: Record<string, string> = { ...controlLabels, ...setpointLabels };
 const unavailableControls = Object.keys(controlLabels).map((name) => ({ name }));
 const unavailableSetpoints = Object.keys(setpointLabels).map((name) => ({ name }));
-const labelFor = (name: string) => labels[name] ?? name.replaceAll("_", " ");
-const stateLabel = (name: string, enabled: boolean) =>
-  name === "dry_cooler_auto" ? (enabled ? "Auto" : "Manual") : enabled ? "On" : "Off";
-const isTemperature = (unit?: string) => unit === "C" || unit === "°C";
 type Selection =
   | { kind: "control"; setting: ContainerSettings["controls"][number] }
   | { kind: "setpoint"; setting: ContainerSettings["setpoints"][number] };
@@ -46,8 +25,8 @@ const ContainerCooling = () => {
   const { adapter } = useMinerHosting();
   const temperatureUnit = useTemperatureUnit();
   const displayValue = (value: number, unit?: string) =>
-    isTemperature(unit) && temperatureUnit === "F" ? convertCtoF(value) : value;
-  const displayUnit = (unit?: string) => (isTemperature(unit) ? `°${temperatureUnit}` : unit);
+    isCelsiusUnit(unit) && temperatureUnit === "F" ? convertCtoF(value) : value;
+  const displayUnit = (unit?: string) => (isCelsiusUnit(unit) ? `°${temperatureUnit}` : unit);
   const [settings, setSettings] = useState<ContainerSettings>();
   const [selection, setSelection] = useState<Selection>();
   const [value, setValue] = useState("");
@@ -124,7 +103,7 @@ const ContainerCooling = () => {
         if (!adapter?.setContainerSetpoint || !value.trim() || !Number.isFinite(Number(value)))
           throw new Error("Enter a number");
         const wireValue =
-          isTemperature(selection.setting.unit) && temperatureUnit === "F" ? convertFtoC(Number(value)) : Number(value);
+          isCelsiusUnit(selection.setting.unit) && temperatureUnit === "F" ? convertFtoC(Number(value)) : Number(value);
         await adapter.setContainerSetpoint(selection.setting.name, wireValue);
       }
       setSelection(undefined);
@@ -145,17 +124,17 @@ const ContainerCooling = () => {
       <>
         {controls.map((setting) => (
           <Row key={setting.name} className="flex items-center justify-between gap-4">
-            <h4>{labelFor(setting.name)}</h4>
+            <h4>{plantSettingLabel(setting.name)}</h4>
             <div className="flex items-center gap-4">
               <span>
-                {unavailable || setting.enabled === undefined ? "—" : stateLabel(setting.name, setting.enabled)}
+                {unavailable || setting.enabled === undefined ? "—" : plantControlState(setting.name, setting.enabled)}
               </span>
               {canEdit ? (
                 <Button
                   variant="secondary"
                   size="compact"
                   text="Edit"
-                  ariaLabel={`Edit ${labelFor(setting.name)}`}
+                  ariaLabel={`Edit ${plantSettingLabel(setting.name)}`}
                   disabled={unavailable || busy || held(setting.name)}
                   onClick={() => edit({ kind: "control", setting })}
                 />
@@ -165,7 +144,7 @@ const ContainerCooling = () => {
         ))}
         {setpoints.map((setting) => (
           <Row key={setting.name} className="flex items-center justify-between gap-4">
-            <h4>{labelFor(setting.name)}</h4>
+            <h4>{plantSettingLabel(setting.name)}</h4>
             <div className="flex items-center gap-4">
               <span>
                 {unavailable || setting.value === undefined
@@ -177,7 +156,7 @@ const ContainerCooling = () => {
                   variant="secondary"
                   size="compact"
                   text="Edit"
-                  ariaLabel={`Edit ${labelFor(setting.name)}`}
+                  ariaLabel={`Edit ${plantSettingLabel(setting.name)}`}
                   disabled={unavailable || busy || held(setting.name)}
                   onClick={() => edit({ kind: "setpoint", setting })}
                 />
@@ -189,8 +168,8 @@ const ContainerCooling = () => {
       {selection ? (
         <Modal
           open
-          title={labelFor(selection.setting.name)}
-          dialogLabel={labelFor(selection.setting.name)}
+          title={plantSettingLabel(selection.setting.name)}
+          dialogLabel={plantSettingLabel(selection.setting.name)}
           manageFocus
           onDismiss={() => {
             if (!busy) setSelection(undefined);
@@ -222,14 +201,14 @@ const ContainerCooling = () => {
             <div className="flex gap-3" role="group" aria-label="Control state">
               <Button
                 variant={enabled === true ? "primary" : "secondary"}
-                text={stateLabel(selection.setting.name, true)}
+                text={plantControlState(selection.setting.name, true)}
                 ariaPressed={enabled === true}
                 disabled={busy}
                 onClick={() => setEnabled(true)}
               />
               <Button
                 variant={enabled === false ? "primary" : "secondary"}
-                text={stateLabel(selection.setting.name, false)}
+                text={plantControlState(selection.setting.name, false)}
                 ariaPressed={enabled === false}
                 disabled={busy}
                 onClick={() => setEnabled(false)}
@@ -239,7 +218,7 @@ const ContainerCooling = () => {
             <>
               <Input
                 id="container-setpoint"
-                label={`${labelFor(selection.setting.name)}${selection.setting.unit ? ` (${displayUnit(selection.setting.unit)})` : ""}`}
+                label={`${plantSettingLabel(selection.setting.name)}${selection.setting.unit ? ` (${displayUnit(selection.setting.unit)})` : ""}`}
                 initValue={value}
                 onChange={setValue}
                 disabled={busy}

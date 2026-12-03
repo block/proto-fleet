@@ -472,12 +472,12 @@ const ScopedMinerListBody = ({
                 </span>
               </button>
               <div className="min-w-0 flex-1">
-                <InventoryCell item={item.row} column={column} />
+                <InventoryCell item={item.row} column={column} showCoverage={false} />
               </div>
               <MiningActionsMenu kind="module" items={[item.row]} onRefresh={onRefetchMiners} />
             </div>
           ) : (
-            <InventoryCell item={item.row} column={column} />
+            <InventoryCell item={item.row} column={column} showCoverage={false} />
           ),
       };
     }

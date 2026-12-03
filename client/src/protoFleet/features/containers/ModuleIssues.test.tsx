@@ -171,3 +171,24 @@ it("shows fresh faults alongside stale board evidence and expires each cause ind
     vi.useRealTimers();
   }
 });
+
+it.each(["observation", "warning", "fault"])("uses the correct modal icon for a hashboard %s", (severity) => {
+  const value = create(InventoryItemSchema, {
+    name: "Board 1",
+    moduleIssues: {
+      complete: true,
+      observedAt: timestampFromDate(new Date()),
+      items: [{ component: "hashboard", cause: "BOARD_STATE", severity, observedAt: timestampFromDate(new Date()) }],
+    },
+  });
+  render(<ModuleIssues item={value} hashboardPosition={1} />);
+  fireEvent.click(screen.getByRole("button"));
+  const modal = screen.getByTestId("module-issues");
+  if (severity === "observation") {
+    expect(within(modal).queryByTestId("alert-icon")).not.toBeInTheDocument();
+    expect(modal.querySelector(".text-text-primary-30")).toBeInTheDocument();
+    expect(modal).toHaveTextContent("Observation");
+  } else {
+    expect(within(modal).getByTestId("alert-icon").parentElement).toHaveClass("text-intent-critical-fill");
+  }
+});

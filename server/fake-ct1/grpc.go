@@ -415,6 +415,14 @@ func (a *grpcAPI) QueryShareQualityHistory(_ context.Context, in *mdk.QueryShare
 	return project(dto, err, new(mdk.QueryShareQualityHistoryResponse))
 }
 
+func (a *grpcAPI) ListContainerPlantEvents(_ context.Context, in *mdk.ListContainerPlantEventsRequest) (*mdk.ListContainerPlantEventsResponse, error) {
+	return a.state.listPlantEvents(in)
+}
+
+func (a *grpcAPI) ListContainerPlantAlarmEpisodes(_ context.Context, in *mdk.ListContainerPlantAlarmEpisodesRequest) (*mdk.ListContainerPlantAlarmEpisodesResponse, error) {
+	return a.state.listPlantAlarmEpisodes(in)
+}
+
 func (a *grpcAPI) StartModuleRunIn(_ context.Context, in *mdk.StartModuleRunInRequest) (*mdk.StartModuleRunInResponse, error) {
 	if in.GetConfig() == nil {
 		return nil, status.Error(codes.InvalidArgument, "config is required")

@@ -142,7 +142,7 @@ const DeviceSetList = ({
             config.component?.(item.row, selected)
           ) : (
             <div className="flex items-center justify-between gap-3">
-              <InventoryCell item={item.row} column={column} />
+              <InventoryCell item={item.row} column={column} showCoverage={false} />
               {column === "name" ? renderTankActions?.(item.row) : null}
             </div>
           ),

@@ -3,7 +3,7 @@ import clsx from "clsx";
 import { type ContainerControlsForm, useSharedContainerControls } from "./containerControlsContext";
 import ContainerFanReversal from "./ContainerFanReversal";
 import { DryCoolerManageModal, type Setpoint, SetpointManageModal } from "./ContainerManageModals";
-import { isTemperature, MAIN_BREAKER, setpointLabel, useContainerControlWrites } from "./useContainerControlWrites";
+import { MAIN_BREAKER, setpointLabel, useContainerControlWrites } from "./useContainerControlWrites";
 import type { ContainerSettings } from "@/protoOS/api/adapters/types";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { useDryCoolerHold } from "@/protoOS/features/containerHome/hooks/useFanReversalReadback";
@@ -13,6 +13,7 @@ import Button, { variants } from "@/shared/components/Button";
 import Dialog from "@/shared/components/Dialog";
 import Stat from "@/shared/components/Stat";
 import Switch from "@/shared/components/Switch";
+import { isCelsiusUnit } from "@/shared/utils/telemetryFormat";
 
 export type ControlSection = "breaker" | "pump" | "cooler" | "fanReversal" | "airConditioners" | "lights";
 const ALL_SECTIONS: ControlSection[] = ["breaker", "pump", "cooler", "fanReversal", "airConditioners", "lights"];
@@ -171,7 +172,7 @@ function ContainerSystemControlCards({
       />
     ) : null;
   const setpoint = (name: string) => settings.setpoints.find((item) => item.name === name);
-  const suffixFor = (item: Setpoint) => (isTemperature(item.unit) ? `°${unit}` : item.unit);
+  const suffixFor = (item: Setpoint) => (isCelsiusUnit(item.unit) ? `°${unit}` : item.unit);
   const fieldLabel = (item: Setpoint) => {
     const suffix = suffixFor(item);
     return `${setpointLabel(item.name)}${suffix ? ` (${suffix})` : ""}`;

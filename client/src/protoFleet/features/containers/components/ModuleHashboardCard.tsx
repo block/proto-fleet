@@ -85,7 +85,7 @@ export default function ModuleHashboardCard({
         ) : null
       }
     >
-      {deviceIdentifier ? (
+      {board && deviceIdentifier ? (
         <div className="flex justify-end">
           <HashboardPoolAction deviceIdentifier={deviceIdentifier} slot={slot} />
         </div>
@@ -97,7 +97,7 @@ export default function ModuleHashboardCard({
           </p>
         ) : null
       ) : (
-        <div className="text-200 text-text-primary-70">
+        <div className="flex flex-1 items-center justify-center text-center text-200 text-text-primary-70">
           <HashboardCell
             slot={{
               ...slot,

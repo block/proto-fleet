@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 
 import { deviceSetCols, type DeviceSetColumn } from "./constants";
 import type { DeviceSetListItem } from "./DeviceSetList";
-import StatCell from "./StatCell";
 import { HealthBar } from "@/protoFleet/components/HealthBar";
 import { type ColConfig } from "@/shared/components/List/types";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
@@ -75,22 +74,14 @@ const createDeviceSetColConfig = ({
   [deviceSetCols.efficiency]: {
     component: (item: DeviceSetListItem) => {
       if (!item.stats || item.stats.efficiencyReportingCount === 0) return <span>{INACTIVE_PLACEHOLDER}</span>;
-      return (
-        <StatCell metricReportingCount={item.stats.efficiencyReportingCount} deviceCount={item.stats.deviceCount}>
-          <span>{getDisplayValue(item.stats.avgEfficiencyJth)} J/TH</span>
-        </StatCell>
-      );
+      return <span>{getDisplayValue(item.stats.avgEfficiencyJth)} J/TH</span>;
     },
     width: "min-w-28",
   },
   [deviceSetCols.power]: {
     component: (item: DeviceSetListItem) => {
       if (!item.stats || item.stats.powerReportingCount === 0) return <span>{INACTIVE_PLACEHOLDER}</span>;
-      return (
-        <StatCell metricReportingCount={item.stats.powerReportingCount} deviceCount={item.stats.deviceCount}>
-          <span>{getDisplayValue(item.stats.totalPowerKw)} kW</span>
-        </StatCell>
-      );
+      return <span>{getDisplayValue(item.stats.totalPowerKw)} kW</span>;
     },
     width: "min-w-24",
   },

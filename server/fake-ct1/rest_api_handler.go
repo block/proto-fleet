@@ -59,6 +59,8 @@ func (h *RESTApiHandler) RegisterRoutes(mux *http.ServeMux) {
 	// Container topology and telemetry.
 	register("GET /api/v2/container/map", h.handleContainerMap)
 	register("GET /api/v2/telemetry/container", h.handleContainerTelemetry)
+	register("GET /api/v2/telemetry/container/alarms", h.handlePlantAlarmEpisodes)
+	register("GET /api/v2/telemetry/container/events", h.handlePlantEvents)
 	register("GET /api/v2/telemetry/timeseries", h.handleTimeSeries)
 	register("GET /api/v2/power/container/controls", h.handleContainerControls)
 	register("POST /api/v2/power/container/controls/{name}", h.handleContainerControl)
@@ -347,8 +349,15 @@ type containerTelemetryResponse struct {
 	PowerDistributions []powerDistribution `json:"powerDistributions"`
 	PowerFeeds         []powerFeed         `json:"powerFeeds"`
 	Alarms             []plantAlarm        `json:"alarms"`
+	Faults             []plantFault        `json:"faults,omitempty"`
 	// AlarmMuteSupported is live health narrowing of the controls capability.
 	AlarmMuteSupported bool `json:"alarmMuteSupported"`
+}
+
+type plantFault struct {
+	ComponentID string  `json:"componentId"`
+	Code        uint32  `json:"code"`
+	ErrorBitmap *uint32 `json:"errorBitmap,omitempty"`
 }
 
 type containerControl struct {

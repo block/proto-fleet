@@ -19,6 +19,7 @@ import {
   toCanonicalPools,
   toCanonicalSystemInfo,
   toErrorObservations,
+  toPlantTransition,
 } from "./normalize";
 import { asHashboardId, ROOT_MODULE_KEY } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
@@ -1079,7 +1080,31 @@ describe("MDK v2 CT1 normalization", () => {
   });
 });
 
+test.each(["alarm", "component_alarm"])("keeps a %s register separate from the affected equipment", (category) => {
+  const event = { category, componentId: "register-2-bit-4" };
+  expect(toPlantTransition(event).component).toBeUndefined();
+  expect(toPlantTransition({ ...event, affectedComponentId: "pdu-1" }).component).toBe("pdu-1");
+});
+
 describe("plant component faults", () => {
+  test("reads quoted REST numbers and the protobuf default for an omitted code", async () => {
+    const wire = await Response.json({
+      coolingFans: [{ componentId: "fan-a" }, { componentId: "fan-b" }, { componentId: "fan-c" }],
+      faults: [
+        { componentId: "fan-a", code: "0", errorBitmap: "0" },
+        { componentId: "fan-b", errorBitmap: "16" },
+        { componentId: "fan-c", code: "7" },
+      ],
+    }).json();
+    const { telemetry } = toCanonicalContainer({ containerMap: { tanks: [] } }, {}, wire, "ct1", NaN);
+    expect([...telemetry.fans.values()].map((fan) => fan.health)).toEqual(["ok", "fault", "fault"]);
+    expect([...telemetry.plant.values()].find((item) => item.faults)?.faults).toEqual([
+      { componentId: "fan-a", code: 0, errorBitmap: 0 },
+      { componentId: "fan-b", code: 0, errorBitmap: 16 },
+      { componentId: "fan-c", code: 7, errorBitmap: undefined },
+    ]);
+  });
+
   test("reports a fault only for a non-zero code or error bitmap", () => {
     const { hardware, telemetry } = toCanonicalContainer(
       { containerMap: { tanks: [] } },
@@ -1092,7 +1117,7 @@ describe("plant component faults", () => {
           { componentId: "pdu-2", code: 7 },
           { componentId: "pdu-3", code: 0, errorBitmap: 4 },
           { componentId: "heat-rejection-fan-1", code: 0, errorBitmap: 0 },
-          { componentId: "heat-rejection-fan-2", code: 3 },
+          { componentId: "heat-rejection-fan-2", code: 0, errorCode: 16 },
         ],
       },
       "ct1-a",
@@ -1103,6 +1128,13 @@ describe("plant component faults", () => {
         .filter(([, component]) => component.name === name)
         .map(([id]) => telemetry.plant.get(id)?.health)[0];
 
+    expect([...telemetry.plant.values()].find((item) => item.faults)?.faults).toEqual([
+      { componentId: "pdu-1", code: 0, errorBitmap: undefined },
+      { componentId: "pdu-2", code: 7, errorBitmap: undefined },
+      { componentId: "pdu-3", code: 0, errorBitmap: 4 },
+      { componentId: "heat-rejection-fan-1", code: 0, errorBitmap: 0 },
+      { componentId: "heat-rejection-fan-2", code: 0, errorBitmap: 16 },
+    ]);
     expect(["pdu-1", "pdu-2", "pdu-3"].map(health)).toEqual(["ok", "fault", "fault"]);
     expect([...telemetry.fans.values()].map((fan) => fan.health)).toEqual(["ok", "fault"]);
   });

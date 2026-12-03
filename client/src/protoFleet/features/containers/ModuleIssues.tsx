@@ -88,6 +88,8 @@ export function ModuleIssues({
       : issues.some((issue) => issue.severity === "warning")
         ? "warning"
         : "info";
+  const modalIntent =
+    hashboardPosition !== undefined && issues.some((issue) => issue.severity !== "observation") ? "critical" : intent;
   const grouped: GroupedStatusErrors = { hashboard: [], psu: [], fan: [], controlBoard: [], other: [] };
   for (const issue of issues) {
     const componentType =
@@ -158,8 +160,8 @@ export function ModuleIssues({
         >
           <StatusModalLayout
             icon={
-              <StatusModalIcon intent={intent}>
-                {intent === "info" ? <Info width={iconSizes.xLarge} /> : <Alert width={iconSizes.xLarge} />}
+              <StatusModalIcon intent={modalIntent}>
+                {modalIntent === "info" ? <Info width={iconSizes.xLarge} /> : <Alert width={iconSizes.xLarge} />}
               </StatusModalIcon>
             }
             title={

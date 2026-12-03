@@ -7,10 +7,9 @@ import (
 	"google.golang.org/grpc/codes"
 )
 
-// Plant alarms model the controller's PLC: an alarm latches when raised and the
-// buzzer sounds. Mute only silences the buzzer. Reset clears latched alarms whose
-// condition has cleared, and keeps those whose cause is still present. A newly
-// raised alarm sounds the buzzer again.
+// PLC alarms can latch and sound the buzzer in the simulator. Mute silences
+// the buzzer. Reset clears only PLC alarms whose conditions have cleared.
+// Component alarms follow their reported fault bits.
 
 const (
 	severityWarning  = "SEVERITY_WARNING"
@@ -69,7 +68,13 @@ func (s *ContainerState) resetContainerAlarm() error {
 	if s.Config.AlarmResetUnsupported {
 		return &apiError{http.StatusNotImplemented, codes.Unimplemented, "alarm reset is not supported by this controller: alarms clear when their cause clears"}
 	}
-	s.plantAlarms = slices.DeleteFunc(s.plantAlarms, func(alarm simulatedPlantAlarm) bool { return !alarm.ConditionPresent })
+	s.plantAlarms = slices.DeleteFunc(s.plantAlarms, func(alarm simulatedPlantAlarm) bool {
+		if alarm.ConditionPresent {
+			return false
+		}
+		s.recordPlantAlarmEvent(s.observedAt, plantAlarmCategory, alarm, false, new(true))
+		return true
+	})
 	if len(s.plantAlarms) == 0 {
 		s.buzzerActive = false
 	}

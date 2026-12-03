@@ -3,6 +3,7 @@ import { Code } from "@connectrpc/connect";
 import { ALARM_MUTE_OUTCOME_UNKNOWN, ALARM_RESET_OUTCOME_UNKNOWN } from "../alarmMessages";
 import { BREAKER_OUTCOME_UNKNOWN } from "../breakerMessages";
 import { FAN_REVERSAL_OUTCOME_UNKNOWN } from "../fanReversalMessages";
+import { PLANT_HISTORY_MAX_TIMESTAMP_GROUP_EVENTS, PLANT_HISTORY_PAGE_SIZE } from "../plantHistory";
 
 import { LOG_TAIL_DEADLINE_MS } from "./connectClient";
 import { AUDIT_READ_TIMEOUT_MS } from "./controllerRecords";
@@ -66,7 +67,255 @@ const pendingMiningStatus = () => {
   return { promise, resolve };
 };
 
+const plantEvent = (id: number, observedAt: string) => ({ id: String(id), observedAt, name: "fault_code" });
+
+const plantEventsAtDistinctTimes = (count: number) =>
+  Array.from({ length: count }, (_, index) =>
+    plantEvent(index + 1, `2026-11-25T18:00:00.${String(count - index).padStart(6, "0")}Z`),
+  );
+
+const plantEventAdapter = (
+  events: ReturnType<typeof plantEvent>[],
+  toWire: (event: ReturnType<typeof plantEvent>) => { observedAt?: string } = (event) => event,
+) => {
+  const readEvents = vi.fn<MdkV2Client["telemetryServiceListContainerPlantEvents"]>(
+    async ({ limit, "range.end": end }) => ({
+      data: {
+        events: events
+          .filter(({ observedAt }) => end === undefined || observedAt < end)
+          .slice(0, limit)
+          .map((event) => ({ ...event, ...toWire(event) })),
+      },
+    }),
+  );
+  const adapter = new MdkV2Adapter(client({ telemetryServiceListContainerPlantEvents: readEvents }));
+  return { adapter, readEvents };
+};
+
 describe("MdkV2Adapter", () => {
+  test("passes the alarm page token through and keeps controller order", async () => {
+    const startedAt = "2026-11-25T18:00:00.000001Z";
+    const readAlarms = vi.fn().mockResolvedValue({
+      data: {
+        episodes: [
+          { openingEventId: "10", alarmId: "pump_overload", startedAt },
+          { openingEventId: "9", alarmId: "fan_overload", startedAt },
+        ],
+        nextPageToken: "eyJldmVudF9pZCI6OX0",
+      },
+    });
+    const adapter = new MdkV2Adapter(client({ telemetryServiceListContainerPlantAlarmEpisodes: readAlarms }));
+
+    const page = await adapter.getPlantHistory({ view: "alarms", pageToken: "eyJldmVudF9pZCI6MTF9" });
+
+    expect(readAlarms).toHaveBeenCalledExactlyOnceWith(
+      { limit: PLANT_HISTORY_PAGE_SIZE, pageToken: "eyJldmVudF9pZCI6MTF9" },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(page).toEqual({
+      episodes: [expect.objectContaining({ openingEventId: "10" }), expect.objectContaining({ openingEventId: "9" })],
+      nextPageToken: "eyJldmVudF9pZCI6OX0",
+    });
+  });
+
+  test.each([
+    ["events", undefined],
+    ["faults", "fault"],
+  ] as const)("reads exactly 50 %s in controller order without offering an empty page", async (view, category) => {
+    const events = plantEventsAtDistinctTimes(PLANT_HISTORY_PAGE_SIZE);
+    const { adapter, readEvents } = plantEventAdapter(events);
+
+    const page = await adapter.getPlantHistory({ view });
+
+    expect(readEvents).toHaveBeenCalledExactlyOnceWith(
+      { limit: PLANT_HISTORY_PAGE_SIZE + 1, category },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(page).toEqual({ events: events.map((event) => expect.objectContaining(event)) });
+  });
+
+  test("keeps events with the same timestamp together at the page boundary", async () => {
+    const newer = plantEventsAtDistinctTimes(48);
+    const sharedTime = "2026-11-25T18:00:00.000000Z";
+    const oldest = [plantEvent(52, sharedTime), plantEvent(51, sharedTime), plantEvent(50, sharedTime)];
+    const { adapter, readEvents } = plantEventAdapter([...newer, ...oldest]);
+    const before = newer[newer.length - 1].observedAt;
+
+    await expect(adapter.getPlantHistory({ view: "events" })).resolves.toEqual({
+      events: newer.map((event) => expect.objectContaining(event)),
+      nextBefore: before,
+    });
+    await expect(adapter.getPlantHistory({ view: "events", before })).resolves.toEqual({
+      events: oldest.map((event) => expect.objectContaining(event)),
+    });
+    expect(readEvents).toHaveBeenLastCalledWith(
+      { limit: 51, category: undefined, "range.start": "0001-01-01T00:00:00Z", "range.end": before },
+      expect.anything(),
+    );
+  });
+
+  test.each([
+    [49, undefined, 48],
+    [50, "2026-02-30T18:00:00Z", 49],
+  ] as const)(
+    "keeps an event with an unusable timestamp at position %i reachable",
+    async (index, observedAt, split) => {
+      const events = plantEventsAtDistinctTimes(53);
+      const { adapter } = plantEventAdapter(events, (event) => (event === events[index] ? { observedAt } : event));
+      const before = events[split - 1].observedAt;
+
+      await expect(adapter.getPlantHistory({ view: "faults" })).resolves.toEqual({
+        events: events.slice(0, split).map((event) => expect.objectContaining(event)),
+        nextBefore: before,
+      });
+      await expect(adapter.getPlantHistory({ view: "faults", before })).resolves.toEqual({
+        events: events.slice(split).map((event) => expect.objectContaining({ id: event.id })),
+      });
+    },
+  );
+
+  test("returns usable events when missing times leave no safe continuation at the controller limit", async () => {
+    const cap = PLANT_HISTORY_MAX_TIMESTAMP_GROUP_EVENTS;
+    const events = plantEventsAtDistinctTimes(cap + 1);
+    const { adapter, readEvents } = plantEventAdapter(events, (event) =>
+      event === events[0] ? event : { observedAt: undefined },
+    );
+
+    await expect(adapter.getPlantHistory({ view: "events" })).resolves.toEqual({
+      events: events.slice(0, cap).map((event) => expect.objectContaining({ id: event.id })),
+      eventPagingUnavailable: true,
+    });
+    expect(readEvents.mock.calls.map(([query]) => query.limit)).toEqual([51, cap]);
+  });
+
+  test("uses an exact exclusive boundary for a valid RFC3339 timestamp with an offset", async () => {
+    const events = plantEventsAtDistinctTimes(51);
+    const before = "2026-11-25T13:00:00.000002-05:00";
+    const { adapter } = plantEventAdapter(events, (event) => (event === events[49] ? { observedAt: before } : event));
+
+    await expect(adapter.getPlantHistory({ view: "events" })).resolves.toEqual({
+      events: events.slice(0, 50).map((event) => expect.objectContaining({ id: event.id })),
+      nextBefore: before,
+    });
+  });
+
+  test("expands a leading timestamp group past 50 rows and stops at the next group", async () => {
+    const sharedTime = "2026-11-25T18:00:00.000002Z";
+    const tiedEvents = Array.from({ length: 56 }, (_, index) => plantEvent(57 - index, sharedTime));
+    const older = plantEvent(1, "2026-11-25T18:00:00.000001Z");
+    const { adapter, readEvents } = plantEventAdapter([...tiedEvents, older]);
+
+    await expect(adapter.getPlantHistory({ view: "faults" })).resolves.toEqual({
+      events: tiedEvents.map((event) => expect.objectContaining(event)),
+      nextBefore: sharedTime,
+    });
+    expect(readEvents.mock.calls.map(([query]) => query.limit)).toEqual([51, 1001]);
+    await expect(adapter.getPlantHistory({ view: "faults", before: sharedTime })).resolves.toEqual({
+      events: [expect.objectContaining(older)],
+    });
+  });
+
+  test.each([
+    [1_000, false],
+    [1_000, true],
+    [1_001, false],
+    [1_001, true],
+    [1_002, true],
+  ] as const)("reads %i events at one instant with older events present: %s", async (count, hasOlder) => {
+    const sharedTime = "2026-11-25T18:00:00.000002Z";
+    const tiedEvents = Array.from({ length: count }, (_, index) => plantEvent(count + 1 - index, sharedTime));
+    const older = plantEvent(1, "2026-11-25T18:00:00.000001Z");
+    const { adapter, readEvents } = plantEventAdapter(hasOlder ? [...tiedEvents, older] : tiedEvents);
+    const atControllerLimit = count >= PLANT_HISTORY_MAX_TIMESTAMP_GROUP_EVENTS;
+
+    const page = await adapter.getPlantHistory({ view: "events" });
+
+    expect(page).toEqual({
+      events: tiedEvents
+        .slice(0, PLANT_HISTORY_MAX_TIMESTAMP_GROUP_EVENTS)
+        .map((event) => expect.objectContaining(event)),
+      nextBefore: hasOlder ? sharedTime : undefined,
+      timestampGroupMayContinue: atControllerLimit ? true : undefined,
+    });
+    expect(readEvents.mock.calls.map(([query]) => query.limit)).toEqual([51, 1001, ...(atControllerLimit ? [1] : [])]);
+    if (hasOlder) {
+      await expect(adapter.getPlantHistory({ view: "events", before: sharedTime })).resolves.toEqual({
+        events: [expect.objectContaining(older)],
+      });
+    }
+  });
+
+  test.each([502, 401, 403, "abort"] as const)("handles a failed older-event probe (%s)", async (failure) => {
+    const count = PLANT_HISTORY_MAX_TIMESTAMP_GROUP_EVENTS;
+    const sharedTime = "2026-11-25T18:00:00.000002Z";
+    const tiedEvents = Array.from({ length: count }, (_, index) => plantEvent(count - index, sharedTime));
+    const { adapter, readEvents } = plantEventAdapter(tiedEvents);
+    const read = readEvents.getMockImplementation()!;
+    const error =
+      failure === "abort"
+        ? new DOMException("Canceled", "AbortError")
+        : Object.assign(new Error("Probe failed"), { status: failure });
+    readEvents.mockImplementation((query, params) => (query.limit === 1 ? Promise.reject(error) : read(query, params)));
+
+    const page = adapter.getPlantHistory({ view: "events" });
+
+    if (failure === 502) {
+      await expect(page).resolves.toEqual({
+        events: tiedEvents.map((event) => expect.objectContaining(event)),
+        timestampGroupMayContinue: true,
+        eventPagingUnavailable: true,
+      });
+    } else {
+      await expect(page).rejects.toBe(error);
+    }
+    expect(readEvents.mock.calls.map(([query]) => query.limit)).toEqual([51, 1001, 1]);
+  });
+
+  test("pages through more than 1,000 events across distinct timestamps", async () => {
+    const events = plantEventsAtDistinctTimes(PLANT_HISTORY_MAX_TIMESTAMP_GROUP_EVENTS + PLANT_HISTORY_PAGE_SIZE);
+    const { adapter, readEvents } = plantEventAdapter(events);
+    const ids: (string | undefined)[] = [];
+    let before: string | undefined;
+    const pageCount = Math.ceil(events.length / PLANT_HISTORY_PAGE_SIZE);
+
+    for (let index = 0; index < pageCount; index++) {
+      const page = await adapter.getPlantHistory({ view: "events", before });
+      if (!("events" in page)) throw new Error("Expected an event page");
+      ids.push(...page.events.map((event) => event.id));
+      before = page.nextBefore;
+    }
+
+    expect(ids).toEqual(events.map((event) => event.id));
+    expect(before).toBeUndefined();
+    expect(readEvents).toHaveBeenCalledTimes(pageCount);
+  });
+
+  test("sends the exact exclusive event timestamp in the Fleet REST query", async () => {
+    const before = "2026-11-25T18:00:00.123456789Z";
+    const older = plantEvent(12, "2026-11-25T18:00:00.123456788Z");
+    const fetchEvents = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ events: [older] }));
+    vi.stubGlobal("fetch", fetchEvents);
+    try {
+      const adapter = MdkV2Adapter.fromConfig({ baseUrl: "https://fleet.example/miners/ct1", protocol: "rest" });
+
+      await expect(adapter.getPlantHistory({ view: "faults", before })).resolves.toEqual({
+        events: [expect.objectContaining(older)],
+      });
+
+      const [url] = fetchEvents.mock.calls[0];
+      const request = new URL(String(url));
+      expect(request.pathname).toBe("/miners/ct1/api/v2/telemetry/container/events");
+      expect(Object.fromEntries(request.searchParams)).toEqual({
+        category: "fault",
+        limit: "51",
+        "range.start": "0001-01-01T00:00:00Z",
+        "range.end": before,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test.each([-180_000, 180_000])("uses controller time with browser skew of %i ms", async (skew) => {
     const controllerMs = Date.parse("2026-11-25T18:00:00Z");
     const observation = new Date(controllerMs - 10_000).toISOString();

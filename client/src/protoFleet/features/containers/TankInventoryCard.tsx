@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { InventoryCell } from "./InventoryCell";
-import { tankMetricCoverage } from "./tankMetricCoverage";
 import type { InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 
 export default function TankInventoryCard({
@@ -12,20 +11,6 @@ export default function TankInventoryCard({
   onClick: () => void;
   actions?: ReactNode;
 }) {
-  const hashrateCoverage = Number.isFinite(item.hashrateThs) ? tankMetricCoverage(item, "hashrate") : undefined;
-  const powerCoverage = Number.isFinite(item.powerKw) ? tankMetricCoverage(item, "power") : undefined;
-  const summary = [`${item.assetCount} ${item.assetCount === 1n ? "module" : "modules"}`];
-  if (hashrateCoverage && hashrateCoverage === powerCoverage) {
-    if (item.coverage) {
-      summary.push(hashrateCoverage);
-    } else {
-      summary[0] = hashrateCoverage;
-    }
-  } else {
-    if (hashrateCoverage) summary.push(`Hashrate: ${hashrateCoverage}`);
-    if (powerCoverage) summary.push(`Power: ${powerCoverage}`);
-  }
-
   return (
     <div className="relative h-full rounded-2xl bg-surface-overlay" data-testid="tank-inventory-card">
       <button
@@ -36,10 +21,8 @@ export default function TankInventoryCard({
         <div className="w-full pr-8">
           <InventoryCell item={item} column="name" />
         </div>
-        <div className="py-3 text-200 text-text-primary-70" data-testid="tank-inventory-coverage">
-          {summary.map((line) => (
-            <p key={line}>{line}</p>
-          ))}
+        <div className="py-3 text-200 text-text-primary-70">
+          {item.assetCount.toString()} {item.assetCount === 1n ? "module" : "modules"}
         </div>
         <div className="w-full">
           <InventoryCell item={item} column="health" />

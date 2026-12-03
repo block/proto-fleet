@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 
 import { buildingTabHref } from "../../utils/fleetTabLinks";
 import type { BuildingColumn, BuildingListItem } from "./BuildingList";
-import StatCell from "@/protoFleet/components/DeviceSetList/StatCell";
 import { HealthBar } from "@/protoFleet/components/HealthBar";
 import { InventoryCell } from "@/protoFleet/features/containers/InventoryCell";
 import type { ActiveSite } from "@/protoFleet/store/types/activeSite";
@@ -89,7 +88,7 @@ export const createBuildingColConfig = (
   hashrate: {
     component: (item) =>
       item.kind === "container" && item.inventory ? (
-        <InventoryCell item={item.inventory} column="hashrate" />
+        <InventoryCell item={item.inventory} column="hashrate" showCoverage={false} />
       ) : (
         <span>
           {formatHashrateOrDash(
@@ -109,23 +108,19 @@ export const createBuildingColConfig = (
     component: (item) => {
       if (item.kind === "container")
         return item.inventory ? (
-          <InventoryCell item={item.inventory} column="efficiency" />
+          <InventoryCell item={item.inventory} column="efficiency" showCoverage={false} />
         ) : (
           <span>{INACTIVE_PLACEHOLDER}</span>
         );
       if (!item.stats || item.stats.efficiencyReportingCount === 0) return <span>{INACTIVE_PLACEHOLDER}</span>;
-      return (
-        <StatCell metricReportingCount={item.stats.efficiencyReportingCount} deviceCount={item.stats.deviceCount}>
-          <span>{formatEfficiencyOrDash(item.stats.avgEfficiencyJth)}</span>
-        </StatCell>
-      );
+      return <span>{formatEfficiencyOrDash(item.stats.avgEfficiencyJth)}</span>;
     },
     width: "min-w-28",
   },
   power: {
     component: (item) =>
       item.kind === "container" && item.inventory ? (
-        <InventoryCell item={item.inventory} column="power" />
+        <InventoryCell item={item.inventory} column="power" showCoverage={false} />
       ) : (
         <span>
           {formatPowerMwOrDash(
@@ -144,7 +139,7 @@ export const createBuildingColConfig = (
   temperature: {
     component: (item) => {
       if (item.kind === "container") {
-        if (item.inventory) return <InventoryCell item={item.inventory} column="temperature" />;
+        if (item.inventory) return <InventoryCell item={item.inventory} column="temperature" showCoverage={false} />;
         const value = item.container.temperatureC;
         return (
           <span>

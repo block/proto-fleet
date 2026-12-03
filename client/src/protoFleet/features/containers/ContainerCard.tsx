@@ -60,7 +60,7 @@ export default function ContainerCard({
       <div className="mt-3 flex justify-between gap-2 border-t border-border-5 pt-3 text-200">
         <span>
           {inventory ? (
-            <InventoryCell item={inventory} column="hashrate" />
+            <InventoryCell item={inventory} column="hashrate" showCoverage={false} />
           ) : !container.stale && container.hashrateHs !== undefined ? (
             `${(container.hashrateHs / 1e12).toLocaleString(undefined, { maximumFractionDigits: 1 })} TH/s`
           ) : (
@@ -69,7 +69,7 @@ export default function ContainerCard({
         </span>
         <span>
           {inventory ? (
-            <InventoryCell item={inventory} column="power" />
+            <InventoryCell item={inventory} column="power" showCoverage={false} />
           ) : !container.stale && container.powerW !== undefined ? (
             `${(container.powerW / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} kW`
           ) : (
