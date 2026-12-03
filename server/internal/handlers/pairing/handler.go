@@ -124,19 +124,19 @@ func (h *Handler) Discover(ctx context.Context, r *connect.Request[pb.DiscoverRe
 			}
 		}
 	} else {
-		switch mode := r.Msg.GetMode().(type) {
+		switch r.Msg.GetMode().(type) {
 		case *pb.DiscoverRequest_IpList:
-			resultChan, err = h.pairingSvc.DiscoverWithIPList(streamCtx, mode.IpList)
+			resultChan, err = h.pairingSvc.DiscoverWithIPList(streamCtx, r.Msg.GetIpList())
 		case *pb.DiscoverRequest_IpRange:
-			resultChan, err = h.pairingSvc.DiscoverWithIPRange(streamCtx, mode.IpRange)
+			resultChan, err = h.pairingSvc.DiscoverWithIPRange(streamCtx, r.Msg.GetIpRange())
 		case *pb.DiscoverRequest_NetworkScan:
-			if h.discovery != nil && discovery.ScansLocalSubnet(mode.NetworkScan) {
+			if h.discovery != nil && discovery.ScansLocalSubnet(r.Msg.GetNetworkScan()) {
 				err = discovery.ValidateRequest(r.Msg)
 			} else {
-				resultChan, err = h.pairingSvc.DiscoverWithNetworkScan(streamCtx, mode.NetworkScan)
+				resultChan, err = h.pairingSvc.DiscoverWithNetworkScan(streamCtx, r.Msg.GetNetworkScan())
 			}
 		case *pb.DiscoverRequest_Mdns:
-			resultChan, err = h.pairingSvc.DiscoverWithMDNS(streamCtx, mode.Mdns)
+			resultChan, err = h.pairingSvc.DiscoverWithMDNS(streamCtx, r.Msg.GetMdns())
 		default:
 			return fleeterror.NewInternalError("unsupported mode")
 		}
@@ -408,16 +408,16 @@ func (h *Handler) Pair(ctx context.Context, r *connect.Request[pb.PairRequest]) 
 			return nil, fleeterror.NewFailedPreconditionError("discover the selected miners through a Fleet Node or ask an administrator to assign existing miners to a Fleet Node")
 		}
 		selector := r.Msg.GetDeviceSelector()
+		matchingIDs, routedIDs := selectedDeviceIdentifiers(selector), route.routedExplicit
 		if route.allDevices {
-			matchingIDs, err := h.pairingSvc.ResolveDeviceIdentifiers(ctx, selector, info.OrganizationID)
+			matchingIDs, err = h.pairingSvc.ResolveDeviceIdentifiers(ctx, selector, info.OrganizationID)
 			if err != nil {
 				return nil, err
 			}
 			matchingIDs = append(matchingIDs, route.discoveredAllDeviceIDs...)
-			resp.FailedDeviceIds = mergeAllDevicesPairFailures(resp.GetFailedDeviceIds(), matchingIDs, route)
-		} else if remaining := remainingSelectedDeviceIdentifiers(selector, route.routedExplicit); len(remaining) > 0 {
-			resp.FailedDeviceIds = sortedKeys(setFromSlice(append(resp.FailedDeviceIds, remaining...)))
+			routedIDs = route.routedAllDevices
 		}
+		resp.FailedDeviceIds = mergePairFailures(resp.GetFailedDeviceIds(), matchingIDs, routedIDs)
 		return connect.NewResponse(resp), nil
 	}
 	if route.allDevices {
@@ -433,7 +433,7 @@ func (h *Handler) Pair(ctx context.Context, r *connect.Request[pb.PairRequest]) 
 		if err != nil {
 			return handleAllDevicesCloudPairError(resp, route, err)
 		}
-		resp.FailedDeviceIds = mergeAllDevicesPairFailures(resp.GetFailedDeviceIds(), cloudResp.GetFailedDeviceIds(), route)
+		resp.FailedDeviceIds = mergePairFailures(resp.GetFailedDeviceIds(), cloudResp.GetFailedDeviceIds(), route.routedAllDevices)
 		return connect.NewResponse(resp), nil
 	} else if len(route.routedExplicit) > 0 {
 		remaining := remainingSelectedDeviceIdentifiers(r.Msg.GetDeviceSelector(), route.routedExplicit)
@@ -683,15 +683,12 @@ func (h *Handler) pairFleetNodeTargetBatch(ctx context.Context, nodeID, orgID, u
 	})
 }
 
-func mergeAllDevicesPairFailures(remoteFailedIDs, matchingIDs []string, route fleetNodePairRoute) []string {
+func mergePairFailures(remoteFailedIDs, matchingIDs []string, routedIDs map[string]struct{}) []string {
 	failed := setFromSlice(remoteFailedIDs)
 	for _, id := range matchingIDs {
-		if _, routed := route.routedAllDevices[id]; routed {
-			if _, remoteFailed := failed[id]; !remoteFailed {
-				continue
-			}
+		if _, routed := routedIDs[id]; !routed {
+			failed[id] = struct{}{}
 		}
-		failed[id] = struct{}{}
 	}
 	return sortedKeys(failed)
 }
