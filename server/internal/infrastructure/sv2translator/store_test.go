@@ -780,6 +780,130 @@ func TestSQLRouteStoreInterruptedBridgedWriteSurvivesSupersession(t *testing.T) 
 	assert.True(t, bridged)
 }
 
+func TestSQLRouteStoreSupersededApplyingBridgedWriteRetainsRoute(t *testing.T) {
+	cfg, err := testutil.GetTestConfig()
+	require.NoError(t, err)
+	database := testutil.NewDatabaseService(t, cfg)
+	ctx := t.Context()
+	conn := database.DB
+	q := sqlc.New(conn)
+
+	user := database.CreateSuperAdminUser()
+	orgID := user.OrganizationID
+	userID := user.DatabaseID
+	device := database.CreateDevice(orgID, "antminer")
+	target := poolconfigurations.AssignmentTarget{
+		Kind:     poolconfigurations.TargetDevice,
+		ID:       device.DatabaseID,
+		DeviceID: device.DatabaseID,
+	}
+
+	cipher, err := encrypt.NewService(&encrypt.Config{
+		ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	})
+	require.NoError(t, err)
+	repo := poolconfigurations.NewRepository(cipher)
+	scope := poolconfigurations.Scope{OrganizationID: orgID}
+
+	const sv2URL = "stratum2+tcp://v2.applying.example.com:3333/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72"
+	const sv2User = "app-alice"
+	const sv1URL = "stratum+tcp://v1.applying.example.com:3333"
+
+	store := NewSQLRouteStore(conn)
+	sv2Route, err := store.GetOrCreate(ctx, orgID, sv2URL, sv2User)
+	require.NoError(t, err)
+
+	sv2Cfg, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, q, scope, poolconfigurations.RevisionOptions{
+			Name:  "SV2 Applying Pool",
+			Slots: []poolconfigurations.SlotOptions{{URL: sv2URL, Username: sv2User}},
+		})
+	})
+	require.NoError(t, err)
+	sv1Cfg, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, q, scope, poolconfigurations.RevisionOptions{
+			Name:  "SV1 Superseding Pool",
+			Slots: []poolconfigurations.SlotOptions{{URL: sv1URL, Username: "bob"}},
+		})
+	})
+	require.NoError(t, err)
+
+	// 1. Bridged write claims target, links a physical write attempt that
+	// completes on hardware, but finish() fails so target remains 'applying'.
+	op1, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, q, scope, userID, sv2Cfg.ID, sv2Cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ExpectedVersion: 0,
+			ReviewedBinding: `{"sv2_bridge":true}`,
+		}})
+	})
+	require.NoError(t, err)
+
+	attemptID := uuid.New()
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+		if fenceErr := q.EnsureDeviceWriteFences(ctx, []int64{device.DatabaseID}); fenceErr != nil {
+			return fenceErr
+		}
+		if createErr := q.CreateDeviceWriteAttempt(ctx, sqlc.CreateDeviceWriteAttemptParams{
+			AttemptID:       attemptID,
+			DeviceID:        device.DatabaseID,
+			OrganizationID:  orgID,
+			Epoch:           0,
+			OwnerInstanceID: uuid.New(),
+			OperationKind:   "mutation",
+			IdentityKeys:    []string{"serial:applying-test"},
+			CommandType:     "UpdateMiningPools",
+		}); createErr != nil {
+			return createErr
+		}
+		att, claimErr := repo.ClaimTarget(ctx, q, scope, op1.ID, target)
+		if claimErr != nil {
+			return claimErr
+		}
+		changed, linkErr := q.LinkPoolConfigurationAttempt(ctx, sqlc.LinkPoolConfigurationAttemptParams{
+			OrganizationID: orgID,
+			OperationID:    op1.ID,
+			TargetKind:     target.Kind,
+			TargetID:       target.ID,
+			Attempt:        att,
+			AttemptID:      uuid.NullUUID{UUID: attemptID, Valid: true},
+		})
+		if linkErr != nil {
+			return linkErr
+		}
+		require.Equal(t, int64(1), changed)
+		_, finishErr := q.FinishDeviceWriteAttempt(ctx, sqlc.FinishDeviceWriteAttemptParams{
+			AttemptID:    attemptID,
+			Status:       "complete",
+			WriteOutcome: json.RawMessage(`{}`),
+		})
+		return finishErr
+	}))
+
+	// 2. Before RecoverSettledPoolConfigurationWork runs, Assign() supersedes the
+	// applying bridged target directly (applying -> superseded) with a pending SV1 replacement.
+	_, err = db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, q, scope, userID, sv1Cfg.ID, sv1Cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ExpectedVersion: 1,
+			ReviewedBinding: `{"sv2_bridge":false}`,
+		}})
+	})
+	require.NoError(t, err)
+
+	active, err := store.ListActive(ctx)
+	require.NoError(t, err)
+	require.Len(t, active, 1, "superseded applying bridged write with physical attempt must retain bridge route")
+	assert.Equal(t, sv2Route.ListenPort, active[0].ListenPort)
+
+	bridged, err := q.IsDeviceLastAppliedPoolSV2Bridged(ctx, sqlc.IsDeviceLastAppliedPoolSV2BridgedParams{
+		OrganizationID: orgID,
+		DeviceID:       device.DatabaseID,
+	})
+	require.NoError(t, err)
+	assert.True(t, bridged)
+}
+
 func completeTestClear(
 	t *testing.T,
 	conn *sql.DB,

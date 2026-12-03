@@ -23,6 +23,7 @@ WHERE applied_at IS NULL
           AND (
               state = 'different'
               OR (state = 'failed' AND result_code IN ('write_uncertain', 'interrupted'))
+              OR (state = 'superseded' AND physical_attempt_id IS NOT NULL)
           )
       )
   );
@@ -39,6 +40,7 @@ BEGIN
             AND (
                 NEW.state = 'different'
                 OR (NEW.state = 'failed' AND NEW.result_code IN ('write_uncertain', 'interrupted'))
+                OR (TG_OP = 'UPDATE' AND OLD.state = 'applying' AND NEW.state = 'superseded' AND NEW.physical_attempt_id IS NOT NULL)
             )
         )
     ) THEN
