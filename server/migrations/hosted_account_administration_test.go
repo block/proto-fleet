@@ -14,6 +14,7 @@ import (
 func TestHostedAdministrationMigrationRoundTripAndRolelessAffiliation(t *testing.T) {
 	conn := dbtest.GetTestDB(t)
 	ctx := t.Context()
+	dropLaterDiscrepancyView(t, conn)
 	var org, user int64
 	require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO organization (org_id, name) VALUES ($1, 'Host') RETURNING id`, uuid.NewString()).Scan(&org))
 	require.NoError(t, authz.Reconcile(ctx, conn))
@@ -70,6 +71,7 @@ func TestHostedAncestorGrantsRejectSiblingAndForeignAccounts(t *testing.T) {
 func TestHostedAdministrationRollbackPreservesSoleAncestorAdministrator(t *testing.T) {
 	conn := dbtest.GetTestDB(t)
 	ctx := t.Context()
+	dropLaterDiscrepancyView(t, conn)
 	var org, user, root, customer int64
 	require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO organization (org_id, name) VALUES ($1, 'Host') RETURNING id`, uuid.NewString()).Scan(&org))
 	require.NoError(t, authz.Reconcile(ctx, conn))
