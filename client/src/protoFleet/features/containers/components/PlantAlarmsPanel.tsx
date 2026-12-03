@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { timestampDate } from "@bufbuild/protobuf/wkt";
 import type { AlarmNotice } from "../hooks/usePlantAlarmAction";
 import {
   type AlarmActionName,
@@ -11,6 +10,7 @@ import {
 } from "../plantAlarms";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { Severity } from "@/protoFleet/api/generated/errors/v1/errors_pb";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import Dialog from "@/shared/components/Dialog";
 import ProgressCircular from "@/shared/components/ProgressCircular";
@@ -87,7 +87,7 @@ export default function PlantAlarmsPanel({
 }: PlantAlarmsPanelProps) {
   const [confirming, setConfirming] = useState<AlarmActionName>();
   const plant = container.plant;
-  const observed = plant?.observedAt ? timestampDate(plant.observedAt) : undefined;
+  const observed = plant?.observedAt ? timestampToDate(plant.observedAt, "milliseconds") : undefined;
   const stale = !plant || plant.stale || !isFreshObservation(plant.observedAt) || !!refreshFailed;
   const evidenceActive = alarmEvidenceActive(plant);
   const canControl = container.canControlEquipment === true;

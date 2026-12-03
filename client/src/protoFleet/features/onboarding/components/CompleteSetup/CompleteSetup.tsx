@@ -8,6 +8,7 @@ import PoolSelectionPageWrapper from "@/protoFleet/features/fleetManagement/comp
 import { Alert, Dismiss, MiningPools } from "@/shared/assets/icons";
 import Button from "@/shared/components/Button";
 import { useReactiveLocalStorage } from "@/shared/hooks/useReactiveLocalStorage";
+import { countLabel } from "@/shared/utils/countLabel";
 
 type TaskCardProps = {
   icon: ReactNode;
@@ -77,7 +78,7 @@ const AuthenticateMinersCard = ({
       <TaskCard
         icon={<Alert className="text-text-critical" />}
         title="Authenticate miners"
-        description={`${count} miner${count === 1 ? "" : "s"} ${count === 1 ? "needs" : "need"} attention`}
+        description={`${countLabel(count, "miner")} ${count === 1 ? "needs" : "need"} attention`}
         actionText="Authenticate"
         onActionClick={() => setShowAuthMinersModal(true)}
       />
@@ -112,7 +113,7 @@ const ConfigurePoolCard = ({
     <TaskCard
       icon={<MiningPools className="text-text-primary" />}
       title="Configure pools"
-      description={`${count} ${count === 1 ? "miner" : "miners"}`}
+      description={countLabel(count, "miner")}
       actionText="Configure"
       onActionClick={onConfigureClick}
       skippable

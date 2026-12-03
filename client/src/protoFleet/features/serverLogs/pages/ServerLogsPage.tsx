@@ -1,8 +1,8 @@
 import { useCallback, useRef, useState } from "react";
-import { timestampDate } from "@bufbuild/protobuf/wkt";
 
 import { serverLogClient } from "@/protoFleet/api/clients";
 import { type LogEntry, LogLevel } from "@/protoFleet/api/generated/serverlog/v1/serverlog_pb";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
 import { Alert } from "@/shared/assets/icons";
 import Callout from "@/shared/components/Callout";
 import Header from "@/shared/components/Header";
@@ -30,7 +30,9 @@ function levelToString(level: LogLevel): StructuredLogEntry["level"] {
 }
 
 function entryToStructured(entry: LogEntry): StructuredLogEntry {
-  const ts = entry.time ? timestampDate(entry.time).toISOString().replace("T", " ").split(".")[0] : null;
+  const ts = entry.time
+    ? timestampToDate(entry.time, "milliseconds").toISOString().replace("T", " ").split(".")[0]
+    : null;
   const source = entry.source || "fleetd";
   const attrSuffix = entry.attrs.length ? " " + entry.attrs.map((a) => `${a.key}=${a.value}`).join(" ") : "";
   return {

@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import type { InventoryItem, ModuleIssue } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
+import { timestampToDate, timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 import { Alert, Hashboard, Info, LightningAlt } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";
 import { variants } from "@/shared/components/Button";
@@ -21,7 +22,7 @@ const causeName = (cause: string) => {
   return name.charAt(0).toUpperCase() + name.slice(1);
 };
 const issueName = (issue: ModuleIssue) => `${componentName(issue)} · ${causeName(issue.cause)}`;
-const timestampMs = (at: ModuleIssue["observedAt"]) => (at ? Number(at.seconds) * 1000 + at.nanos / 1e6 : undefined);
+const timestampMs = (at: ModuleIssue["observedAt"]) => (at ? timestampToMilliseconds(at, "exact") : undefined);
 const componentIcon = (issue: ModuleIssue, width?: string) =>
   issue.component === "hashboard" ? (
     <Hashboard width={width} />
@@ -184,9 +185,7 @@ export function ModuleIssues({
               subtitle: [
                 issue.component === "hashboard" && issue.componentId ? `MAC address: ${issue.componentId}` : undefined,
                 issue.severity === "observation" ? "Observation" : issue.severity === "warning" ? "Warning" : "Fault",
-                issue.observedAt
-                  ? `Observed ${new Date(Number(issue.observedAt.seconds) * 1000).toLocaleString()}`
-                  : undefined,
+                issue.observedAt ? `Observed ${timestampToDate(issue.observedAt).toLocaleString()}` : undefined,
               ]
                 .filter(Boolean)
                 .join(" · "),

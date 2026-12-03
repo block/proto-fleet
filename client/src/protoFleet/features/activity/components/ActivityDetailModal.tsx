@@ -19,11 +19,14 @@ import {
   formatActivityErrorSummary,
 } from "@/protoFleet/features/activity/utils/formatActivityDescription";
 import { formatScope } from "@/protoFleet/features/activity/utils/formatScope";
+import { timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import { Alert, Info } from "@/shared/assets/icons";
 import Modal from "@/shared/components/Modal";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import { StatusLabel } from "@/shared/components/StatusCircle";
 import SummaryRow from "@/shared/components/SummaryRow";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { countLabel } from "@/shared/utils/countLabel";
 import { formatActivityTimestamp } from "@/shared/utils/formatTimestamp";
 
 interface ActivityDetailModalProps {
@@ -37,7 +40,7 @@ const formatBatchResult = (data: GetCommandBatchDeviceResultsResponse): string =
 
   if (totalCount === 0) return "Completed";
 
-  return `${completedCount}/${totalCount} ${totalCount === 1 ? "miner" : "miners"} completed`;
+  return `${completedCount}/${countLabel(totalCount, "miner")} completed`;
 };
 
 const ActivityDetailModal = ({ entry, onDismiss }: ActivityDetailModalProps) => {
@@ -92,7 +95,7 @@ const ActivityDetailModal = ({ entry, onDismiss }: ActivityDetailModalProps) => 
           <SummaryRow label="Scope">
             {formatScope(entry.scopeType, entry.scopeLabel, entry.scopeCount || undefined)}
           </SummaryRow>
-          <SummaryRow label="User">{entry.username ?? "—"}</SummaryRow>
+          <SummaryRow label="User">{entry.username ?? INACTIVE_PLACEHOLDER}</SummaryRow>
           <SummaryRow label="Result" divider={hasErrorMessage}>
             <StatusLabel status={batchInProgress ? "pending" : isFailed ? "error" : "normal"}>
               {resultLabel}
@@ -216,7 +219,9 @@ function getDeviceResultDescription(result: CommandBatchDeviceResult) {
 function BatchDeviceResultRow({ result }: { result: CommandBatchDeviceResult }) {
   const identifiers = [result.macAddress, result.ipAddress].filter(Boolean);
   const description = getDeviceResultDescription(result) ?? "Couldn't complete";
-  const timestamp = result.updatedAt ? formatActivityTimestamp(Number(result.updatedAt.seconds)) : "—";
+  const timestamp = result.updatedAt
+    ? formatActivityTimestamp(timestampToSeconds(result.updatedAt))
+    : INACTIVE_PLACEHOLDER;
 
   return (
     <section className="py-3">

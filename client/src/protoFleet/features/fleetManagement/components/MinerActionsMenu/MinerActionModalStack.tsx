@@ -14,6 +14,7 @@ import AuthenticateFleetModal from "@/protoFleet/features/auth/components/Authen
 import { resolveAllModeIds } from "@/protoFleet/features/fleetManagement/utils/resolveAllModeMiners";
 import { type SelectionMode } from "@/shared/components/List";
 import { pushToast, removeToast, STATUSES, updateToast } from "@/shared/features/toaster";
+import { countLabel } from "@/shared/utils/countLabel";
 
 type MinerActions = ReturnType<typeof useMinerActions>;
 
@@ -57,7 +58,7 @@ const MinerActionModalStack = ({
 
   const allMode = selectionMode === "all";
   const minerCount = allMode ? (displayCount ?? selectedMinerIds.length) : selectedMinerIds.length;
-  const sourceLabel = `${minerCount} ${minerCount === 1 ? "miner" : "miners"}`;
+  const sourceLabel = countLabel(minerCount, "miner");
   const addToGroupOpen =
     minerActions.currentAction === groupActions.addToGroup ? minerActions.showAddToGroupModal : false;
 

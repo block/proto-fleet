@@ -5,10 +5,8 @@ import { DayOfWeek } from "@/protoFleet/api/generated/schedule/v1/schedule_pb";
 import { ChevronDown } from "@/shared/assets/icons";
 import Checkbox from "@/shared/components/Checkbox";
 import Popover, { PopoverProvider, usePopover } from "@/shared/components/Popover";
-import { minimalMargin } from "@/shared/components/Popover/constants";
-import { type Position, positions } from "@/shared/constants";
-
-const popoverViewportPadding = minimalMargin * 2;
+import { positions } from "@/shared/constants";
+import { useDropdownPlacement } from "@/shared/hooks/useDropdownPlacement";
 
 const weekdayMenuOptions: Array<{ value: DayOfWeek; label: string; shortLabel: string }> = [
   { value: DayOfWeek.SUNDAY, label: "Sunday", shortLabel: "Sun" },
@@ -49,47 +47,16 @@ const WeekdaySelectContent = ({ id, value, onChange, error }: WeekdaySelectProps
   const [open, setOpen] = useState(false);
   const { triggerRef, setPopoverRenderMode } = usePopover();
   const listboxRef = useRef<HTMLDivElement>(null);
-  const [popoverPosition, setPopoverPosition] = useState<Position>(positions["bottom right"]);
-  const [triggerWidth, setTriggerWidth] = useState<number | undefined>();
-  const [popoverMaxHeight, setPopoverMaxHeight] = useState<number | undefined>();
+  const placement = useDropdownPlacement({ open, triggerRef });
+  const popoverPosition = placement?.position ?? positions["bottom right"];
+  const triggerWidth = placement?.triggerWidth;
+  const popoverMaxHeight = placement ? Math.max(Math.floor(placement.availableHeight), 0) : undefined;
   const selectedLabel = formatSelectedDays(value);
   const hasValue = value.length > 0;
 
   useEffect(() => {
     setPopoverRenderMode("portal-scrolling");
   }, [setPopoverRenderMode]);
-
-  useEffect(() => {
-    if (!open || !triggerRef.current) {
-      return;
-    }
-
-    const updatePopoverLayout = () => {
-      if (!triggerRef.current) {
-        return;
-      }
-
-      const triggerRect = triggerRef.current.getBoundingClientRect();
-      const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
-      const spaceAbove = triggerRect.top - popoverViewportPadding;
-      const spaceBelow = viewportHeight - triggerRect.bottom - popoverViewportPadding;
-      const shouldOpenAbove = spaceAbove > spaceBelow;
-
-      setTriggerWidth(triggerRect.width);
-      setPopoverPosition(shouldOpenAbove ? positions["top right"] : positions["bottom right"]);
-      setPopoverMaxHeight(Math.max(Math.floor(shouldOpenAbove ? spaceAbove : spaceBelow), 0));
-    };
-
-    updatePopoverLayout();
-
-    window.addEventListener("resize", updatePopoverLayout);
-    window.visualViewport?.addEventListener("resize", updatePopoverLayout);
-
-    return () => {
-      window.removeEventListener("resize", updatePopoverLayout);
-      window.visualViewport?.removeEventListener("resize", updatePopoverLayout);
-    };
-  }, [open, triggerRef]);
 
   useEffect(() => {
     if (!open || !listboxRef.current) {

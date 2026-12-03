@@ -2,6 +2,7 @@ import type { JsonObject } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { isCurrentObservation } from "./moduleDetail";
 import type { HashboardSlot } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
+import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 
 const object = (value: unknown): JsonObject | undefined =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as JsonObject) : undefined;
@@ -30,7 +31,7 @@ export function modulePsu(slots: HashboardSlot[], moduleId: bigint, now: number)
         const value = object(board.health?.[field]);
         const age = number(value?.[ageField] ?? 0);
         if (!value || age === undefined || age < 0) return [];
-        const at = Number(board.observedAt!.seconds) * 1000 + board.observedAt!.nanos / 1e6 - age;
+        const at = timestampToMilliseconds(board.observedAt!, "exact") - age;
         return isCurrentObservation(timestampFromMs(at), now) ? [{ value, at }] : [];
       })
       .sort((a, b) => b.at - a.at)[0]?.value;

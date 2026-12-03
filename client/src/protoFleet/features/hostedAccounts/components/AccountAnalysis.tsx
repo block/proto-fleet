@@ -16,10 +16,11 @@ import { ReportingRows } from "./ReportingRows";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import { Alert } from "@/shared/assets/icons";
 import Button, { variants } from "@/shared/components/Button";
-import Dialog, { DialogIcon } from "@/shared/components/Dialog";
+import { ConfirmDialog, DialogIcon } from "@/shared/components/Dialog";
 import Input from "@/shared/components/Input";
 import List from "@/shared/components/List";
 import Select from "@/shared/components/Select";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { newUUID } from "@/shared/utils/uuid";
 
 export const GenerateAnalysis = ({
@@ -238,7 +239,7 @@ export const AccountAnalysisDetail = ({
                         {
                           width: "min-w-36",
                           allowWrap: true,
-                          component: (row: { cells: string[] }) => row.cells[index] || "—",
+                          component: (row: { cells: string[] }) => row.cells[index] || INACTIVE_PLACEHOLDER,
                         },
                       ]),
                     )}
@@ -251,7 +252,7 @@ export const AccountAnalysisDetail = ({
         </>
       ) : null}
       {deleting && canManage && !denied && !scope.signal.aborted ? (
-        <Dialog
+        <ConfirmDialog
           open
           manageFocus
           title="Delete saved report?"
@@ -260,17 +261,13 @@ export const AccountAnalysisDetail = ({
               <Alert />
             </DialogIcon>
           }
-          onDismiss={mutation.busy ? undefined : () => setDeleting(null)}
-          buttons={[
-            { text: "Cancel", variant: variants.secondary, disabled: mutation.busy, onClick: () => setDeleting(null) },
-            {
-              text: "Permanently delete",
-              variant: variants.danger,
-              loading: mutation.busy,
-              disabled: deleteDenied,
-              onClick: () => void confirmDelete(),
-            },
-          ]}
+          confirmText="Permanently delete"
+          confirmVariant={variants.danger}
+          busy={mutation.busy}
+          whileBusy="locked"
+          confirmDisabled={deleteDenied}
+          onConfirm={() => void confirmDelete()}
+          onDismiss={() => setDeleting(null)}
         >
           <div className="flex flex-col gap-4">
             <p>
@@ -279,7 +276,7 @@ export const AccountAnalysisDetail = ({
             </p>
             {mutation.error ? <ReportingError error={mutation.error} /> : null}
           </div>
-        </Dialog>
+        </ConfirmDialog>
       ) : null}
     </section>
   );

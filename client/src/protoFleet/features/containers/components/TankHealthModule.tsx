@@ -8,6 +8,7 @@ import {
   type StatusBreakdownItem,
   StatusBreakdownPanel,
 } from "@/protoFleet/features/dashboard/components/StatusBreakdownPanel";
+import { countLabel } from "@/shared/utils/countLabel";
 
 interface TankHealthModuleProps {
   /** Module-bar grid dimensions. A 16-module tank reads as 8 × 2. */
@@ -68,7 +69,7 @@ const TankHealthModule = ({
         label: stateLabel,
         count,
         icon: <TankStatusMarker state={key} />,
-        percentageLabel: `${count} ${count === 1 ? "module" : "modules"}`,
+        percentageLabel: countLabel(count, "module"),
       };
     })
     .filter((item) => slots || item.count > 0 || ["healthy", "attention", "offline"].includes(item.key));
@@ -133,7 +134,7 @@ const TankHealthModule = ({
         {unknownCount > 0 ? (
           <p className="flex items-center gap-2 px-6 pb-6 text-200 text-text-primary-70 laptop:px-10 laptop:pb-10">
             <TankStatusMarker state="unknown" />
-            {unknownCount} {unknownCount === 1 ? "module" : "modules"} unknown
+            {countLabel(unknownCount, "module")} unknown
           </p>
         ) : null}
       </div>

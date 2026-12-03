@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import MiniRackGrid from "./MiniRackGrid";
 import type { SlotStatus } from "./types";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 export interface StatusSegment {
   color: string;
@@ -115,13 +116,15 @@ const RackCard = ({
       {showMetrics ? (
         <div className="grid grid-cols-2 border-t border-border-5">
           <span className="border-r border-b border-border-5 px-4 py-3.5 text-300 text-text-primary-70">
-            {hashrate ?? "—"}
+            {hashrate ?? INACTIVE_PLACEHOLDER}
           </span>
           <span className="border-b border-border-5 px-4 py-3.5 text-300 text-text-primary-70">
-            {efficiency ?? "—"}
+            {efficiency ?? INACTIVE_PLACEHOLDER}
           </span>
-          <span className="border-r border-border-5 px-4 py-3.5 text-300 text-text-primary-70">{power ?? "—"}</span>
-          <span className="px-4 py-3.5 text-300 text-text-primary-70">{temperature ?? "—"}</span>
+          <span className="border-r border-border-5 px-4 py-3.5 text-300 text-text-primary-70">
+            {power ?? INACTIVE_PLACEHOLDER}
+          </span>
+          <span className="px-4 py-3.5 text-300 text-text-primary-70">{temperature ?? INACTIVE_PLACEHOLDER}</span>
         </div>
       ) : null}
     </div>

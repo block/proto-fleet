@@ -15,6 +15,7 @@ import {
   scopeCounts,
 } from "@/protoFleet/features/settings/components/ReleaseChannels/rolloutStatus";
 import CompositionBar from "@/shared/components/CompositionBar";
+import { pluralize } from "@/shared/utils/countLabel";
 
 export const RELEASE_CHANNELS_PATH = "/settings/firmware?tab=release-channels";
 
@@ -51,9 +52,7 @@ function triggerLabel(rollouts: Rollout[], attentionCount: number, pausedCount: 
     .map(({ count, label }, index) => {
       if (index > 0) return `${count} ${label}`;
       const subject =
-        count === 1 && states.length === 1
-          ? "Firmware update"
-          : `${count} firmware ${count === 1 ? "update" : "updates"}`;
+        count === 1 && states.length === 1 ? "Firmware update" : `${count} firmware ${pluralize(count, "update")}`;
       return `${subject} ${label}`;
     })
     .join(", ");

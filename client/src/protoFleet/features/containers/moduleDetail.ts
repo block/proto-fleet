@@ -3,6 +3,7 @@ import { type Timestamp, TimestampSchema } from "@bufbuild/protobuf/wkt";
 import { tankPath } from "./buildTankOverview";
 import type { ContainerOverviewData } from "./hooks/useContainerOverview";
 import { EntityKind, type InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
+import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 
 export function modulePath(item: InventoryItem): string | undefined {
   const tank = item.ancestors.find((parent) => parent.kind === EntityKind.TANK);
@@ -31,7 +32,7 @@ export function resolveModule(data: ContainerOverviewData, tankId: string, modul
 
 export function isCurrentObservation(at: Timestamp | undefined, now = Date.now()) {
   if (!at) return false;
-  const age = now - (Number(at.seconds) * 1000 + at.nanos / 1e6);
+  const age = now - timestampToMilliseconds(at, "exact");
   return age >= -5000 && age < 120_000;
 }
 

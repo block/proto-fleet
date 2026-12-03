@@ -34,6 +34,7 @@ import { PopoverProvider, usePopover } from "@/shared/components/Popover";
 import { positions } from "@/shared/constants";
 import { pushToast, STATUSES as TOAST_STATUSES } from "@/shared/features/toaster";
 import { useClickOutside } from "@/shared/hooks/useClickOutside";
+import { countLabel } from "@/shared/utils/countLabel";
 
 type DeviceSetActionType = SupportedAction | "edit-group" | "view-group";
 type DeviceSetType = "group" | "rack";
@@ -359,7 +360,7 @@ const DeviceSetActionsMenuInner = ({
     const scopeLabel = activeSite?.kind === "unassigned" ? "unassigned miners" : `miners in ${siteScopeLabel}`;
     const countSummary =
       scopedCount === totalCount
-        ? `all ${scopedCount} ${scopedCount === 1 ? "miner" : "miners"} in ${groupLabel}`
+        ? `all ${countLabel(scopedCount, "miner")} in ${groupLabel}`
         : `${scopedCount} of the ${totalCount} miners in ${groupLabel}`;
     return `This action only applies to ${scopeLabel}, ${countSummary}`;
   }, [
@@ -540,7 +541,7 @@ const DeviceSetActionsMenuInner = ({
         ...action,
         requiresConfirmation: true,
         confirmation: {
-          title: `${action.title} ${actionMemberDeviceIds.length} ${actionMemberDeviceIds.length === 1 ? "miner" : "miners"}?`,
+          title: `${action.title} ${countLabel(actionMemberDeviceIds.length, "miner")}?`,
           subtitle: scopedActionSubtitle(),
           confirmAction: {
             title: action.title,

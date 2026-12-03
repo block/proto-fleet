@@ -1,6 +1,7 @@
 import type { TankModuleState } from "@/protoFleet/features/containers/components/TankModuleGrid";
 import type { ComponentStatusModalProps } from "@/shared/components/StatusModal/types";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { countLabel, pluralize } from "@/shared/utils/countLabel";
 
 /**
  * Minimal tank shape the status glance needs — a structural subset of
@@ -51,13 +52,13 @@ export function toTankComponentStatus(tank: TankStatusInput): ComponentStatusMod
     : tank.on === undefined
       ? `${tank.label} power state is unavailable`
       : needsAttention > 0
-        ? `${tank.label} has ${needsAttention} ${needsAttention === 1 ? "module" : "modules"} needing attention`
+        ? `${tank.label} has ${countLabel(needsAttention, "module")} needing attention`
         : offline > 0
-          ? `${tank.label} has ${offline} offline ${offline === 1 ? "module" : "modules"}`
+          ? `${tank.label} has ${offline} offline ${pluralize(offline, "module")}`
           : unknown || total === 0
             ? `${tank.label} has incomplete module readings`
             : sleeping > 0
-              ? `${tank.label} has ${sleeping} sleeping ${sleeping === 1 ? "module" : "modules"}`
+              ? `${tank.label} has ${sleeping} sleeping ${pluralize(sleeping, "module")}`
               : `${tank.label} is operating normally`;
 
   return {

@@ -2,6 +2,8 @@ import { type Timestamp, timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 import type { ReportingPeriod, ReportingTarget } from "@/protoFleet/api/generated/hosted/v1/reporting_pb";
 import { buildDateInTimeZone, getTimeZoneDateTimeParts } from "@/protoFleet/utils/scheduleDateUtils";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 export const analysisTypes: Record<string, string> = {
   miner_performance: "Miner performance",
@@ -57,7 +59,7 @@ export const reportMetricLabel = (key: string) =>
   reportLabel(key);
 const formatReportTime = (time: Timestamp | undefined, timezone: string, options: Intl.DateTimeFormatOptions) => {
   if (!time) return "Unavailable";
-  const date = new Date(Number(time.seconds) * 1000);
+  const date = timestampToDate(time);
   if (!Number.isFinite(date.getTime())) return "Unavailable";
   const zone = timezone || "UTC";
   try {
@@ -70,8 +72,8 @@ export const reportTime = (time?: Timestamp, timezone = "UTC") =>
   formatReportTime(time, timezone, { dateStyle: "medium", timeStyle: "short" });
 export const reportPeriod = (period?: ReportingPeriod) => {
   if (!period?.start || !period.end) return "Reporting period unavailable";
-  const start = new Date(Number(period.start.seconds) * 1000);
-  const end = new Date(Number(period.end.seconds) * 1000);
+  const start = timestampToDate(period.start);
+  const end = timestampToDate(period.end);
   if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end < start)
     return "Reporting period unavailable";
   const format = (timezone: string) => {
@@ -96,10 +98,10 @@ export const reportPeriod = (period?: ReportingPeriod) => {
 };
 
 export const reportPeriodSummary = (period?: ReportingPeriod) => {
-  if (!period?.start || !period.end) return "—";
-  const start = new Date(Number(period.start.seconds) * 1000);
+  if (!period?.start || !period.end) return INACTIVE_PLACEHOLDER;
+  const start = timestampToDate(period.start);
   const end = new Date(Number(period.end.seconds - (period.end.nanos === 0 ? 1n : 0n)) * 1000);
-  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end < start) return "—";
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end < start) return INACTIVE_PLACEHOLDER;
   const format = (timezone: string) => {
     const first = getTimeZoneDateTimeParts(start, timezone);
     const last = getTimeZoneDateTimeParts(end, timezone);
@@ -144,7 +146,7 @@ export const reportDateRange = (period?: Pick<ReportingPeriod, "start" | "end" |
 
 export const reportTimeInput = (time: Timestamp | undefined, timezone: string) => {
   if (!time) return "";
-  const parts = getTimeZoneDateTimeParts(new Date(Number(time.seconds) * 1000), timezone);
+  const parts = getTimeZoneDateTimeParts(timestampToDate(time), timezone);
   if (!parts) return "";
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}T${pad(parts.hours)}:${pad(parts.minutes)}`;
@@ -173,4 +175,6 @@ export const parseReportTime = (value: string, timezone: string) => {
 };
 
 export const reportDueDate = (target?: ReportingTarget) =>
-  target?.status === "authoritative" && !target.reasonableEfforts ? target.date || "—" : "—";
+  target?.status === "authoritative" && !target.reasonableEfforts
+    ? target.date || INACTIVE_PLACEHOLDER
+    : INACTIVE_PLACEHOLDER;

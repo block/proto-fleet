@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import BoardAsicReadingsDialog from "./BoardAsicReadingsDialog";
 import BoardIdentifyDialog from "./BoardIdentifyDialog";
 import EditHashboardPoolDialog from "./EditHashboardPoolDialog";
@@ -11,6 +11,7 @@ import { usePermissions } from "@/protoFleet/store";
 import { Asic, LEDIndicator, MiningPools } from "@/shared/assets/icons";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import RowActionsMenu from "@/shared/components/RowActionsMenu";
+import { useNow } from "@/shared/hooks/useNow";
 
 export default function HashboardPoolAction({
   deviceIdentifier,
@@ -20,11 +21,7 @@ export default function HashboardPoolAction({
   slot: HashboardSlot;
 }) {
   const permissions = usePermissions();
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 4000);
-    return () => clearInterval(timer);
-  }, []);
+  const now = useNow(4000);
   const [selectedBoardID, setSelectedBoardID] = useState<bigint>();
   const [identify, setIdentify] = useState<{ hashboardId: bigint; blink: boolean }>();
   const [workerBoardID, setWorkerBoardID] = useState<bigint>();

@@ -10,6 +10,7 @@ import {
 } from "@/protoFleet/features/settings/components/Schedules/constants";
 import { Grip } from "@/shared/assets/icons";
 import type { ColConfig } from "@/shared/components/List/types";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 const createScheduleColConfig = (): ColConfig<ScheduleListItem, string, ScheduleColumn> => ({
   [scheduleCols.priority]: {
@@ -33,7 +34,9 @@ const createScheduleColConfig = (): ColConfig<ScheduleListItem, string, Schedule
     component: (schedule) => (
       <div className="flex min-w-0 flex-col gap-1">
         <span className="truncate text-text-primary">{schedule.scheduleSummary}</span>
-        <span className="truncate text-200 text-text-primary-70">{schedule.nextRunSummary ?? "—"}</span>
+        <span className="truncate text-200 text-text-primary-70">
+          {schedule.nextRunSummary ?? INACTIVE_PLACEHOLDER}
+        </span>
       </div>
     ),
     width: "w-[30%] phone:w-auto",

@@ -1,10 +1,10 @@
-import { timestampDate } from "@bufbuild/protobuf/wkt";
 import {
   type GetModulePowerFeedResponse,
   PowerFeedAction,
   PowerFeedMappingConfidence,
   PowerFeedState,
 } from "@/protoFleet/api/generated/containers/v1/containers_pb";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
 import type {
   PowerFeedAction as PowerFeedActionName,
   PowerFeedConfidence,
@@ -54,7 +54,7 @@ export function modulePowerFeedView(response: GetModulePowerFeedResponse): Power
         ? {
             phase: cycle.phase,
             outletIds: cycle.outletIds,
-            restoreAfter: cycle.restoreAfter ? timestampDate(cycle.restoreAfter) : undefined,
+            restoreAfter: cycle.restoreAfter ? timestampToDate(cycle.restoreAfter, "milliseconds") : undefined,
             lastError: cycle.lastError,
           }
         : null,

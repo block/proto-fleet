@@ -8,6 +8,7 @@ import Modal from "@/shared/components/Modal/Modal";
 import SelectRow from "@/shared/components/SelectRow";
 import { selectTypes } from "@/shared/constants";
 import { COOLING_MODES, type CoolingModeOption } from "@/shared/constants/cooling";
+import { pluralize } from "@/shared/utils/countLabel";
 
 interface CoolingModeModalProps {
   open?: boolean;
@@ -113,7 +114,7 @@ const CoolingModeModal = ({ open, minerCount, initialCoolingMode, onConfirm, onD
     setSelectedOption(id as CoolingModeOption);
   };
 
-  const minerText = minerCount === 1 ? "miner" : "miners";
+  const minerText = pluralize(minerCount, "miner");
   const hasSelection = selectedOption !== undefined;
 
   return (

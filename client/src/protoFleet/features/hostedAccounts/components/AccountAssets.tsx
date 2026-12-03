@@ -51,6 +51,7 @@ import Modal, { ModalSelectAllFooter } from "@/shared/components/Modal";
 import Select from "@/shared/components/Select";
 import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import TabStrip, { TabStripItem } from "@/shared/components/Tab/TabStrip";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 
 const ASSETS_PAGE_SIZE = MINERS_PAGE_SIZE;
@@ -343,7 +344,9 @@ const AccountAssets = ({
       width: assetColumnWidths[column],
       component: (asset) => {
         if (column === "assignedAccount") {
-          return asset.ownerAccountId === account.accountId ? "This account" : asset.ownerAccountName || "—";
+          return asset.ownerAccountId === account.accountId
+            ? "This account"
+            : asset.ownerAccountName || INACTIVE_PLACEHOLDER;
         }
         let cell = <AccountAssetCell asset={asset} column={column} />;
         if (column === "name" && account.depth > 0 && asset.available && !asset.outsidePolicy) {
@@ -641,7 +644,9 @@ const AccountAssets = ({
                     if (!board) continue;
                     if (column === "assignedAccount") {
                       cells[column] =
-                        board.ownerAccountId === account.accountId ? "This account" : board.ownerAccountName || "—";
+                        board.ownerAccountId === account.accountId
+                          ? "This account"
+                          : board.ownerAccountName || INACTIVE_PLACEHOLDER;
                     } else {
                       cells[column] = (
                         <div className={column === "name" ? "pl-8" : undefined}>

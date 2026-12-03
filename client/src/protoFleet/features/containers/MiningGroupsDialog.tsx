@@ -10,6 +10,7 @@ import { refreshPoolAssignments } from "@/protoFleet/features/poolConfigurations
 import { ConfigurationSelector } from "@/protoFleet/features/poolConfigurations/ConfigurationSelector";
 import { usePermissions } from "@/protoFleet/store";
 import Modal from "@/shared/components/Modal";
+import { useNow } from "@/shared/hooks/useNow";
 import { newUUID } from "@/shared/utils/uuid";
 
 const defaultWakeMessage = "Choose Wake default mining group from the Fleet container menu.";
@@ -40,11 +41,7 @@ function MiningGroupsForm({ deviceIdentifier, onClose, mode = "activate" }: Mini
   const deactivating = mode === "deactivate";
   const actionLabel = deactivating ? "Disable mining groups" : "Enable mining groups";
   const permissions = usePermissions();
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 4000);
-    return () => clearInterval(timer);
-  }, []);
+  const now = useNow(4000);
   const [state, setState] = useState<GetStateResponse>();
   const [error, setError] = useState("");
   const [observationError, setObservationError] = useState("");

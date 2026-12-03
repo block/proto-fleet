@@ -83,6 +83,7 @@ import {
   type ToastStatusType,
   updateToast,
 } from "@/shared/features/toaster";
+import { countLabel, pluralize } from "@/shared/utils/countLabel";
 import { downloadBlob } from "@/shared/utils/utility";
 
 export interface MinerSelection {
@@ -235,7 +236,7 @@ const buildUnpairConfirmationSubtitle = (
   // In "all" mode we may not have full miner data loaded — use a generic message
   if (selectionMode === "all") {
     if (hasActiveFilter(currentFilter)) {
-      return `${displayCount} matching ${displayCount === 1 ? "miner" : "miners"} will be removed from your fleet. You can re-discover and pair them again later.`;
+      return `${displayCount} matching ${pluralize(displayCount, "miner")} will be removed from your fleet. You can re-discover and pair them again later.`;
     }
     return `All ${displayCount} miners will be removed from your fleet. You can re-discover and pair them again later.`;
   }
@@ -1163,7 +1164,7 @@ export const useMinerActions = ({
             onSuccess: (value: DeleteMinersResponse) => {
               completeBatchOperation(unpairBatchId);
               updateToast(unpairToastId, {
-                message: `${successMessages[deviceActions.unpair]} ${value.deletedCount} ${value.deletedCount === 1 ? "miner" : "miners"}`,
+                message: `${successMessages[deviceActions.unpair]} ${countLabel(value.deletedCount, "miner")}`,
                 status: TOAST_STATUSES.success,
               });
               onRefetchMiners?.();
@@ -1329,7 +1330,7 @@ export const useMinerActions = ({
                   });
                   if (failureCount > 0) {
                     pushToast({
-                      message: `Failed to retrieve logs from ${failureCount} ${failureCount === 1 ? "miner" : "miners"}`,
+                      message: `Failed to retrieve logs from ${countLabel(failureCount, "miner")}`,
                       status: TOAST_STATUSES.error,
                       longRunning: true,
                     });
@@ -1521,7 +1522,7 @@ export const useMinerActions = ({
       actionHandler: handleShutDown,
       requiresConfirmation: true,
       confirmation: {
-        title: `Sleep ${displayCount} ${displayCount === 1 ? "miner" : "miners"}?`,
+        title: `Sleep ${countLabel(displayCount, "miner")}?`,
         subtitle: `${displayCount === 1 ? "This miner" : "These miners"} will go to sleep and stop hashing.`,
         confirmAction: {
           title: "Sleep",
@@ -1538,7 +1539,7 @@ export const useMinerActions = ({
       actionHandler: handleWakeUp,
       requiresConfirmation: true,
       confirmation: {
-        title: `Wake up ${displayCount} ${displayCount === 1 ? "miner" : "miners"}?`,
+        title: `Wake up ${countLabel(displayCount, "miner")}?`,
         subtitle: `${displayCount === 1 ? "This miner" : "These miners"} will wake up and start hashing.`,
         confirmAction: {
           title: "Wake up",
@@ -1566,7 +1567,7 @@ export const useMinerActions = ({
         actionHandler: handleReboot,
         requiresConfirmation: true,
         confirmation: {
-          title: `Reboot ${displayCount} ${displayCount === 1 ? "miner" : "miners"}?`,
+          title: `Reboot ${countLabel(displayCount, "miner")}?`,
           subtitle: `${displayCount === 1 ? "This miner" : "These miners"} will temporarily go offline but will resume hashing automatically after they reboot.`,
           confirmAction: {
             title: "Reboot",
@@ -1648,7 +1649,7 @@ export const useMinerActions = ({
         actionHandler: handleUnpair,
         requiresConfirmation: true,
         confirmation: {
-          title: `Unpair ${displayCount} ${displayCount === 1 ? "miner" : "miners"}?`,
+          title: `Unpair ${countLabel(displayCount, "miner")}?`,
           subtitle: unpairConfirmationSubtitle,
           confirmAction: {
             title: "Unpair",

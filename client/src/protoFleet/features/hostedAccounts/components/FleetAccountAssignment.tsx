@@ -12,6 +12,7 @@ import { useFleetStore } from "@/protoFleet/store";
 import { ChevronDown, Groups } from "@/shared/assets/icons";
 import RowActionsMenu from "@/shared/components/RowActionsMenu";
 import Select from "@/shared/components/Select";
+import { countLabel } from "@/shared/utils/countLabel";
 
 const AssignmentDialog = ({
   assets,
@@ -40,8 +41,8 @@ const AssignmentDialog = ({
   return (
     <ActionModal
       presentation="dialog"
-      title={`Allocate ${assets.length} ${assets.length === 1 ? "asset" : "assets"}?`}
-      confirm={`Allocate ${assets.length} ${assets.length === 1 ? "asset" : "assets"}`}
+      title={`Allocate ${countLabel(assets.length, "asset")}?`}
+      confirm={`Allocate ${countLabel(assets.length, "asset")}`}
       valid={
         !!inventory.root && !!inventory.data?.canManageAssignments && eligible && !stale
           ? destinations.some((child) => child.accountId === target)

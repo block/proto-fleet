@@ -16,8 +16,8 @@ import Modal from "@/shared/components/Modal";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import Select from "@/shared/components/Select";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { copyToClipboardWithToast } from "@/shared/features/toaster/copyToClipboardWithToast";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
-import { copyToClipboard } from "@/shared/utils/utility";
 
 // Poll faster while the modal waits for registration.
 const REGISTRATION_POLL_INTERVAL_MS = 3000;
@@ -37,9 +37,10 @@ const isStandbyTarget = (node: FleetNodeItem) =>
 
 const CopyableValue = ({ value, copyLabel }: { value: string; copyLabel: string }) => {
   const handleCopy = useCallback(() => {
-    copyToClipboard(value)
-      .then(() => pushToast({ message: `${copyLabel} copied to clipboard`, status: STATUSES.success }))
-      .catch(() => pushToast({ message: `Failed to copy ${copyLabel.toLowerCase()}`, status: STATUSES.error }));
+    void copyToClipboardWithToast(value, {
+      copied: `${copyLabel} copied to clipboard`,
+      failed: `Failed to copy ${copyLabel.toLowerCase()}`,
+    });
   }, [value, copyLabel]);
 
   return (

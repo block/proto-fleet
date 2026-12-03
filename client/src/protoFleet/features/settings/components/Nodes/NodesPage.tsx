@@ -20,10 +20,11 @@ import Button, { sizes, variants } from "@/shared/components/Button";
 import List from "@/shared/components/List";
 import { ColConfig, ColTitles } from "@/shared/components/List/types";
 import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { copyToClipboardWithToast } from "@/shared/features/toaster/copyToClipboardWithToast";
 import { usePoll } from "@/shared/hooks/usePoll";
 import { getRelativeTimeFromEpoch } from "@/shared/utils/datetime";
-import { copyToClipboard } from "@/shared/utils/utility";
 
 type NodeColumns = "name" | "ipAddresses" | "ranges" | "role" | "status" | "version" | "miners" | "lastSeen";
 type NodeTableItem = FleetNodeItem & { endsGroup: boolean };
@@ -51,7 +52,7 @@ const activeCols: NodeColumns[] = ["name", "ipAddresses", "ranges", "role", "sta
 // the details modal lists the rest.
 const NodeIpAddresses = ({ ipAddresses }: { ipAddresses: string[] }) => {
   const [primary, ...others] = ipAddresses;
-  if (!primary) return <span>—</span>;
+  if (!primary) return <span>{INACTIVE_PLACEHOLDER}</span>;
   return (
     <span className="inline-flex max-w-full items-center gap-1.5">
       <span className="min-w-0 break-all" title={ipAddresses.join(", ")}>
@@ -67,9 +68,10 @@ const NodeIpAddresses = ({ ipAddresses }: { ipAddresses: string[] }) => {
         ariaLabel={`Copy IP address ${primary}`}
         className="-m-1 shrink-0 p-1"
         onClick={() => {
-          void copyToClipboard(primary)
-            .then(() => pushToast({ message: "IP address copied to clipboard", status: STATUSES.success }))
-            .catch(() => pushToast({ message: "Failed to copy IP address", status: STATUSES.error }));
+          void copyToClipboardWithToast(primary, {
+            copied: "IP address copied to clipboard",
+            failed: "Failed to copy IP address",
+          });
         }}
       />
     </span>

@@ -42,6 +42,7 @@ import List from "@/shared/components/List";
 import { ColConfig, ColTitles } from "@/shared/components/List/types";
 import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { countLabel } from "@/shared/utils/countLabel";
 import { formatTimestamp, isoToEpochSeconds } from "@/shared/utils/formatTimestamp";
 
 type FirmwareFileData = {
@@ -354,7 +355,7 @@ const FirmwareFilesSection = ({
     deleteAllFirmwareFiles()
       .then((result) => {
         pushToast({
-          message: `Deleted ${result.deleted_count} firmware file${result.deleted_count === 1 ? "" : "s"}`,
+          message: `Deleted ${countLabel(result.deleted_count, "firmware file")}`,
           status: STATUSES.success,
         });
         setShowDeleteAllDialog(false);

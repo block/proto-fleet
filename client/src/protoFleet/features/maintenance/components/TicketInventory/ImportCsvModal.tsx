@@ -5,6 +5,7 @@ import Button, { sizes as buttonSizes, variants } from "@/shared/components/Butt
 import Callout from "@/shared/components/Callout";
 import Modal from "@/shared/components/Modal";
 import ProgressCircular from "@/shared/components/ProgressCircular";
+import { countLabel } from "@/shared/utils/countLabel";
 
 interface Props {
   onDismiss: () => void;
@@ -55,9 +56,7 @@ const ImportCsvModal = ({ onDismiss, onPreview, onConfirm, onSuccess }: Props) =
     else onSuccess(count);
   };
 
-  const validLabel = preview
-    ? `${preview.validCount} ${preview.validCount === 1 ? "part" : "parts"} ready to import`
-    : "";
+  const validLabel = preview ? `${countLabel(preview.validCount, "part")} ready to import` : "";
   const invalidRows = preview?.rows.filter((row) => row.error) ?? [];
 
   return (
@@ -75,7 +74,7 @@ const ImportCsvModal = ({ onDismiss, onPreview, onConfirm, onSuccess }: Props) =
                 disabled: confirming,
               },
               {
-                text: `Import ${preview.validCount} ${preview.validCount === 1 ? "part" : "parts"}`,
+                text: `Import ${countLabel(preview.validCount, "part")}`,
                 variant: variants.primary,
                 onClick: () => void confirm(),
                 disabled: preview.errorCount > 0,

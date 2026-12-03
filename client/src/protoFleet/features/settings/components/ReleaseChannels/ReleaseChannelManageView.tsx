@@ -69,11 +69,13 @@ import type {
 } from "@/protoFleet/api/useReleaseChannels";
 import { minerTargetKey, trimMinerTarget } from "@/protoFleet/utils/minerTarget";
 import Button, { sizes, variants } from "@/shared/components/Button";
-import Dialog from "@/shared/components/Dialog";
+import { ConfirmDialog } from "@/shared/components/Dialog";
 import Input from "@/shared/components/Input";
 import Modal from "@/shared/components/Modal";
 import Textarea from "@/shared/components/Textarea";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { countLabel } from "@/shared/utils/countLabel";
 
 const MAX_FIRMWARE_ASSIGNMENTS = 100;
 const assignmentLimitMessage =
@@ -687,10 +689,10 @@ const ReleaseChannelManageView = ({
         : "Review the channel settings below."
       : "",
     assignmentCount > 0
-      ? `Assign firmware for ${assignmentCount} ${assignmentCount === 1 ? "model" : "models"} in ${effectiveSettings?.name}. Updates start where needed. Pacing: ${pacingSummary(effectiveSettings?.behavior).toLowerCase()}.`
+      ? `Assign firmware for ${countLabel(assignmentCount, "model")} in ${effectiveSettings?.name}. Updates start where needed. Pacing: ${pacingSummary(effectiveSettings?.behavior).toLowerCase()}.`
       : "",
     clearCount > 0
-      ? `Clear firmware assignments for ${clearCount} ${clearCount === 1 ? "model" : "models"} in ${effectiveSettings?.name}. Clearing stops enforcement and cancels remaining updates for these models; updates already dispatched may finish.`
+      ? `Clear firmware assignments for ${countLabel(clearCount, "model")} in ${effectiveSettings?.name}. Clearing stops enforcement and cancels remaining updates for these models; updates already dispatched may finish.`
       : "",
     assignsPsuFirmware
       ? "PSU firmware updates one module per controller at a time. A module stops mining while its PSU updates, and a container's update stops if a PSU is left needing recovery."
@@ -962,7 +964,7 @@ const ReleaseChannelManageView = ({
           <div className="flex items-center gap-2 text-200 text-text-primary-50">
             <span>{channelMembersLabel(channel.minerCount, liveGroups)}</span>
             <span>·</span>
-            <span>{modelCount(liveGroups) === 1 ? "1 model" : `${modelCount(liveGroups)} models`}</span>
+            <span>{countLabel(modelCount(liveGroups), "model")}</span>
           </div>
         </div>
         <div className="flex gap-2 phone:flex-col phone:items-stretch">
@@ -1117,7 +1119,7 @@ const ReleaseChannelManageView = ({
                         {acknowledged ? (
                           <span className="text-text-primary-50">Refreshing update status</span>
                         ) : !live ? (
-                          <span className="text-text-primary-50">—</span>
+                          <span className="text-text-primary-50">{INACTIVE_PLACEHOLDER}</span>
                         ) : activeRollout ? (
                           <RolloutProgressIndicator
                             group={group}
@@ -1230,33 +1232,21 @@ const ReleaseChannelManageView = ({
 
       {controllerSoftwareState.dialogs}
 
-      <Dialog
+      <ConfirmDialog
         open={showApplyDialog}
         inert={minerScopePreview !== null}
         title={applyPreview.title}
         subtitle={applyPreview.summary}
         testId="apply-firmware-dialog"
-        onDismiss={() => {
-          if (!isApplying) closeApplyDialog();
-        }}
-        buttons={[
-          {
-            text: "Cancel",
-            variant: variants.secondary,
-            onClick: () => closeApplyDialog(),
-            disabled: isApplying,
-          },
-          {
-            text: applyPreview.button,
-            variant: variants.primary,
-            onClick: handleApply,
-            disabled: !canApply,
-            loading: isApplying,
-          },
-        ]}
+        confirmText={applyPreview.button}
+        busy={isApplying}
+        whileBusy="locked"
+        confirmDisabled={!canApply}
+        onConfirm={handleApply}
+        onDismiss={closeApplyDialog}
       >
         <p role="status" className="mb-4 text-200 text-text-primary-70">
-          {applyPreview.count} {applyPreview.count === 1 ? "change" : "changes"} pending
+          {countLabel(applyPreview.count, "change")} pending
         </p>
         {scopeAndFirmwareWarning}
         {applyError ? (
@@ -1306,7 +1296,7 @@ const ReleaseChannelManageView = ({
             <ChangePreviewTable label="Firmware changes" subject="Model" rows={applyPreview.firmwareRows} />
           </section>
         ) : null}
-      </Dialog>
+      </ConfirmDialog>
       {showApplyDialog && minerScopePreview ? (
         <MinerScopeChangesModal changes={minerScopePreview} onClose={() => setMinerScopePreview(null)} />
       ) : null}

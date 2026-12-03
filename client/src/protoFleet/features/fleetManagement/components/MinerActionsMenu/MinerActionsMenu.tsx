@@ -24,6 +24,7 @@ import Button, { sizes, variants } from "@/shared/components/Button";
 import { type SelectionMode } from "@/shared/components/List";
 import { PopoverProvider } from "@/shared/components/Popover";
 import { useWindowDimensions } from "@/shared/hooks/useWindowDimensions";
+import { countLabel } from "@/shared/utils/countLabel";
 
 // Manage security's "all"-mode selector is a thin model/manufacturer/status
 // DeviceFilter that can't carry the rich MinerListFilter (MinerListFilter has no
@@ -414,8 +415,8 @@ const MinerActionsMenu = ({
           miners={miners}
           sourceLabel={
             selectionMode === "all" && totalCount !== undefined
-              ? `${totalCount} ${totalCount === 1 ? "miner" : "miners"}`
-              : `${selectedMiners.length} ${selectedMiners.length === 1 ? "miner" : "miners"}`
+              ? countLabel(totalCount, "miner")
+              : countLabel(selectedMiners.length, "miner")
           }
           successMessage={(count, target) => {
             if (target === "site") return `Moved ${count} miners to selected site.`;

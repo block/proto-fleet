@@ -1,7 +1,9 @@
-const formatMinerCount = (count: number): string => `${count} miner${count === 1 ? "" : "s"}`;
+import { countLabel, pluralize } from "@/shared/utils/countLabel";
+
+const formatMinerCount = (count: number): string => countLabel(count, "miner");
 
 export const getBulkRenameLoadingMessage = (selectionCount: number): string =>
-  selectionCount === 1 ? "Renaming miner" : "Renaming miners";
+  pluralize(selectionCount, "Renaming miner");
 
 export const getBulkRenameSuccessMessage = (renamedCount: number, unchangedCount: number): string => {
   if (unchangedCount === 0) {
@@ -19,4 +21,4 @@ export const getBulkRenameFailureMessage = (failedCount: number): string =>
   `Failed to rename ${formatMinerCount(failedCount)}`;
 
 export const getBulkRenameRequestFailureMessage = (selectionCount: number): string =>
-  selectionCount === 1 ? "Failed to rename miner" : "Failed to rename miners";
+  pluralize(selectionCount, "Failed to rename miner");

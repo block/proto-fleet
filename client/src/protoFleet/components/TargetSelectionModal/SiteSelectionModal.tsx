@@ -9,6 +9,7 @@ import ModalSelectAllFooter from "@/shared/components/Modal/ModalSelectAllFooter
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import Row from "@/shared/components/Row";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { countLabel } from "@/shared/utils/countLabel";
 
 // allSelected lets callers persist "all sites" as a live selection (covering future
 // sites) instead of materializing today's list; id-only callers ignore it.
@@ -196,7 +197,7 @@ const SiteSelectionModal = ({
           })}
 
           <ModalSelectAllFooter
-            label={`${selectedSiteCount} ${selectedSiteCount === 1 ? "site" : "sites"} selected`}
+            label={`${countLabel(selectedSiteCount, "site")} selected`}
             onSelectAll={() => {
               setAllSitesIntent(true);
               setDraftSelection(new Set(selectableSiteIds));

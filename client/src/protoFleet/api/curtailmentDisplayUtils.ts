@@ -616,7 +616,7 @@ export function formatCurtailmentTargetVsActual(event: CurtailmentTargetKwEvent)
 }
 
 function formatSelectedScopeLabel(count: number, singular: string): string {
-  return count === 1 ? `from 1 selected ${singular}` : `from ${count} selected ${singular}s`;
+  return `from ${count} selected ${pluralize(count, singular)}`;
 }
 
 function formatSelectedMinerScopeLabel(count: number): string {
@@ -727,7 +727,7 @@ export function formatCurtailmentDuration(
       .map(([value, unit]) => {
         const magnitude =
           style === "long" || (style === "elapsed" && unit === "hour") ? value.toLocaleString() : String(value);
-        return style === "elapsed" ? `${magnitude}${unit[0]}` : `${magnitude} ${unit}${value === 1 ? "" : "s"}`;
+        return style === "elapsed" ? `${magnitude}${unit[0]}` : `${magnitude} ${pluralize(value, unit)}`;
       })
       .join(style === "long" ? ", " : " ")
   );

@@ -10,6 +10,7 @@ import { Triangle } from "@/shared/assets/icons";
 import ChartWidget from "@/shared/components/ChartWidget";
 import CompositionBar, { type Segment } from "@/shared/components/CompositionBar";
 import SkeletonBar from "@/shared/components/SkeletonBar";
+import { pluralize } from "@/shared/utils/countLabel";
 
 const FleetHealthSkeleton = ({ title = "Your fleet" }: { title?: string }) => (
   <ChartWidget
@@ -177,7 +178,7 @@ const FleetHealth = ({
     () =>
       segmentsWithFilters.map((segment) => {
         // Pluralization helper
-        const minerText = segment.count === 1 ? "miner" : "miners";
+        const minerText = pluralize(segment.count, "miner");
 
         // Determine if this segment should have a link
         const shouldHaveLink = segment.clickable && (segment.count ?? 0) > 0;

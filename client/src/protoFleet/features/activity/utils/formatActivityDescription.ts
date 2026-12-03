@@ -3,6 +3,7 @@ import { ALERT_FIRING_EVENT_TYPE, ALERT_RESOLVED_EVENT_TYPE } from "@/protoFleet
 import { baseEventType, isCompletedEvent } from "@/protoFleet/features/activity/utils/eventType";
 import { formatLabel } from "@/protoFleet/features/activity/utils/formatLabel";
 import { formatRole } from "@/protoFleet/utils/formatRole";
+import { countLabel } from "@/shared/utils/countLabel";
 
 type ActivityMetadata = Record<string, unknown>;
 
@@ -60,9 +61,6 @@ const quotedTarget = (description: string): string | undefined => {
   return match?.[1]?.trim() || undefined;
 };
 
-const countLabel = (count: number, singular: string, plural = `${singular}s`): string =>
-  `${count} ${count === 1 ? singular : plural}`;
-
 const minerCountLabel = (count: number): string => countLabel(count, "miner");
 
 const withTarget = (label: string, target?: string): string => (target ? `${label}: ${target}` : label);
@@ -93,7 +91,7 @@ const formatCompletedCommand = (entry: ActivityEntry, normalizedEventType: strin
   const totalCount = successCount + failureCount;
   if (totalCount === 0) return label;
 
-  return `${label}: ${successCount}/${totalCount} ${totalCount === 1 ? "miner" : "miners"} completed`;
+  return `${label}: ${successCount}/${countLabel(totalCount, "miner")} completed`;
 };
 
 const formatDeletedSite = (entry: ActivityEntry): string | undefined => {

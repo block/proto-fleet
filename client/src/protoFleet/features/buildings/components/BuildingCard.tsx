@@ -8,6 +8,7 @@ import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import RowActionsMenu from "@/shared/components/RowActionsMenu";
 import SkeletonBar from "@/shared/components/SkeletonBar";
 import { useInViewport } from "@/shared/hooks/useInViewport";
+import { countLabel } from "@/shared/utils/countLabel";
 import { formatEfficiencyOrDash, formatHashrateOrDash, formatPowerMwOrDash } from "@/shared/utils/telemetryFormat";
 
 interface BuildingCardProps {
@@ -163,7 +164,7 @@ const BuildingCard = ({ building, showMetrics = true }: BuildingCardProps) => {
   const summarySegments: string[] = [];
   if (stats) {
     if (stats.brokenCount > 0) {
-      summarySegments.push(`${stats.brokenCount} ${stats.brokenCount === 1 ? "issue" : "issues"}`);
+      summarySegments.push(countLabel(stats.brokenCount, "issue"));
     }
     if (stats.offlineCount > 0) {
       summarySegments.push(`${stats.offlineCount} offline`);

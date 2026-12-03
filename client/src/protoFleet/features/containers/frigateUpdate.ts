@@ -7,6 +7,7 @@ import {
   InstanceStageState,
   type InstanceSupport,
 } from "@/protoFleet/api/generated/frigateupdate/v1/frigateupdate_pb";
+import { timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import { ETCD_UNHEALTHY, FRIGATE_UPDATE_MESSAGES_BY_CODE } from "@/shared/features/frigateUpdate/codeText";
 
 export const FRIGATE_UPDATE_PERMISSION = "controller:software_update";
@@ -135,7 +136,7 @@ const STAGE_LABELS: Partial<Record<InstanceStageState, string>> = {
 export const frigateStageLabel = (state: InstanceStageState) => STAGE_LABELS[state] ?? "";
 
 export function timestampSeconds(timestamp: Timestamp | undefined): number | undefined {
-  return timestamp ? Number(timestamp.seconds) : undefined;
+  return timestamp ? timestampToSeconds(timestamp) : undefined;
 }
 
 /** What is wrong with one controller, from the fields GetSupport reports for it. */

@@ -11,6 +11,7 @@ import {
 } from "@/protoFleet/api/generated/maintenance/v1/maintenance_pb";
 import { useMaintenanceApi } from "@/protoFleet/api/maintenance";
 import ListPagination from "@/protoFleet/components/ListPagination";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import List from "@/shared/components/List";
 import type { ColConfig, ColTitles } from "@/shared/components/List/types";
@@ -98,7 +99,7 @@ const HistoryTab = () => {
                     resolution: resolutionLabels[summary.ticket.resolution] ?? "Unknown",
                     assigneeName: summary.ticket.assigneeName || null,
                     completedAt: summary.ticket.completedAt
-                      ? new Date(Number(summary.ticket.completedAt.seconds) * 1000).toLocaleString()
+                      ? timestampToDate(summary.ticket.completedAt).toLocaleString()
                       : "",
                     siteName: summary.ticket.siteName,
                     buildingName: summary.ticket.buildingName,

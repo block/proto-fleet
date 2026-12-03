@@ -1,9 +1,10 @@
-import { timestampDate } from "@bufbuild/protobuf/wkt";
 import MarketDataInfoPopover from "./MarketDataInfoPopover";
 import type { GetMarketDataResponse, MarketMetric } from "@/protoFleet/api/generated/marketdata/v1/marketdata_pb";
 import SectionHeading from "@/protoFleet/features/dashboard/components/SectionHeading";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
 import Button from "@/shared/components/Button";
 import Stats from "@/shared/components/Stats";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 interface MarketDataPanelProps {
   data?: GetMarketDataResponse;
@@ -21,14 +22,14 @@ export default function MarketDataPanel({ data, error, now, onRetry }: MarketDat
   if (!data?.enabled) return null;
   const staleAfterMs = 2 * (data.refreshIntervalSeconds || 60) * 1000;
   const stat = (label: string, metric: MarketMetric | undefined, format: (value: number) => string, units: string) => {
-    const retrieved = metric?.retrievedAt ? timestampDate(metric.retrievedAt) : undefined;
+    const retrieved = metric?.retrievedAt ? timestampToDate(metric.retrievedAt, "milliseconds") : undefined;
     const age = retrieved ? Math.max(0, now - retrieved.getTime()) : Infinity;
     const available =
       metric && retrieved && Number.isFinite(metric.value) && metric.value > 0 && age < MAX_SAMPLE_AGE_MS;
     const stale = available && (error || metric.stale || age >= staleAfterMs);
     return {
       label,
-      value: available ? format(metric.value) : "—",
+      value: available ? format(metric.value) : INACTIVE_PLACEHOLDER,
       units: available ? units : undefined,
       text: !available ? (
         "Unavailable"

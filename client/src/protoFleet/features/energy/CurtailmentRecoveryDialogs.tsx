@@ -8,7 +8,7 @@ import {
 } from "@/protoFleet/api/useCurtailmentApi";
 import { Alert } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
-import Dialog, { DialogIcon } from "@/shared/components/Dialog";
+import { ConfirmDialog, DialogIcon } from "@/shared/components/Dialog";
 import Radio from "@/shared/components/Radio";
 import Textarea from "@/shared/components/Textarea";
 
@@ -55,32 +55,21 @@ export function CurtailmentRecoveryTerminateDialog({
     setReasonError(null);
     onConfirm({ reason: trimmedReason, targetState });
   }, [onConfirm, reason, targetState]);
-  const dismissDialog = isSubmitting ? undefined : onCancel;
-
   return (
-    <Dialog
+    <ConfirmDialog
       open={open}
       title="Stop restore?"
-      onDismiss={dismissDialog}
       icon={
         <DialogIcon intent="critical">
           <Alert />
         </DialogIcon>
       }
-      buttons={[
-        {
-          text: "Cancel",
-          variant: variants.secondary,
-          onClick: onCancel,
-          disabled: isSubmitting,
-        },
-        {
-          text: "Stop restore",
-          variant: variants.danger,
-          onClick: confirmTerminate,
-          loading: isSubmitting,
-        },
-      ]}
+      confirmText="Stop restore"
+      confirmVariant={variants.danger}
+      busy={isSubmitting}
+      whileBusy="locked"
+      onConfirm={confirmTerminate}
+      onDismiss={onCancel}
     >
       <div className="grid gap-4 text-300 text-text-primary">
         <p className="text-text-primary-70">
@@ -119,7 +108,7 @@ export function CurtailmentRecoveryTerminateDialog({
           }}
         />
       </div>
-    </Dialog>
+    </ConfirmDialog>
   );
 }
 
@@ -150,32 +139,21 @@ export function CurtailmentForceReleaseDialog({
     setReasonError(null);
     onConfirm({ reason: trimmedReason });
   }, [onConfirm, reason]);
-  const dismissDialog = isSubmitting ? undefined : onCancel;
-
   return (
-    <Dialog
+    <ConfirmDialog
       open={open}
       title={title}
-      onDismiss={dismissDialog}
       icon={
         <DialogIcon intent="critical">
           <Alert />
         </DialogIcon>
       }
-      buttons={[
-        {
-          text: "Cancel",
-          variant: variants.secondary,
-          onClick: onCancel,
-          disabled: isSubmitting,
-        },
-        {
-          text: confirmText,
-          variant: variants.danger,
-          onClick: confirmRelease,
-          loading: isSubmitting,
-        },
-      ]}
+      confirmText={confirmText}
+      confirmVariant={variants.danger}
+      busy={isSubmitting}
+      whileBusy="locked"
+      onConfirm={confirmRelease}
+      onDismiss={onCancel}
     >
       <div className="grid gap-4 text-300 text-text-primary">
         <p className="text-text-primary-70">{body}</p>
@@ -195,6 +173,6 @@ export function CurtailmentForceReleaseDialog({
           }}
         />
       </div>
-    </Dialog>
+    </ConfirmDialog>
   );
 }

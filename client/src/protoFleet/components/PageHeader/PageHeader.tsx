@@ -29,6 +29,7 @@ import { Alert, Menu } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import { useReactiveLocalStorage } from "@/shared/hooks/useReactiveLocalStorage";
 import { useWindowDimensions } from "@/shared/hooks/useWindowDimensions";
+import { countLabel } from "@/shared/utils/countLabel";
 
 interface PageHeaderProps {
   activeAlertsPillData?: UseActiveAlertsPillDataResult;
@@ -134,7 +135,7 @@ function HeaderWidgets({
             return fleetNodeUpgradePill ? (
               <Button
                 key={widget}
-                ariaLabel={`Open node settings for ${fleetNodeUpgradePill.nodeCount} ${fleetNodeUpgradePill.nodeCount === 1 ? "Fleet Node" : "Fleet Nodes"} with upgrades ${fleetNodeUpgradePill.required ? "required" : "recommended"}`}
+                ariaLabel={`Open node settings for ${countLabel(fleetNodeUpgradePill.nodeCount, "Fleet Node")} with upgrades ${fleetNodeUpgradePill.required ? "required" : "recommended"}`}
                 className="max-w-full min-w-0 overflow-hidden"
                 prefixIcon={
                   <Alert

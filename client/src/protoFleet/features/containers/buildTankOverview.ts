@@ -2,6 +2,7 @@ import { buildContainerOverview } from "./buildContainerOverview";
 import type { ContainerOverviewData } from "./hooks/useContainerOverview";
 import { tankMetricCoverage } from "./tankMetricCoverage";
 import { EntityKind, type InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import {
   formatEfficiencyOrDash,
   formatHashrateOrDash,
@@ -34,7 +35,7 @@ export function buildTankOverview(data: ContainerOverviewData, tankId: string, u
   const temperature =
     !view.stale && tank.minTemperatureC !== undefined && tank.maxTemperatureC !== undefined
       ? formatTempRange(tank.minTemperatureC, tank.maxTemperatureC, unit)
-      : "—";
+      : INACTIVE_PLACEHOLDER;
   const incompleteCoverage = tank.coverage
     ? [tank.coverage.hashrate, tank.coverage.power, tank.coverage.temperature].some(
         (coverage) =>
@@ -52,7 +53,7 @@ export function buildTankOverview(data: ContainerOverviewData, tankId: string, u
       incompleteCoverage ||
       hashrate === undefined ||
       power === undefined ||
-      temperature === "—" ||
+      temperature === INACTIVE_PLACEHOLDER ||
       view.tanks[0].modules.includes("unknown"),
     kpis: [
       {
@@ -75,7 +76,7 @@ export function buildTankOverview(data: ContainerOverviewData, tankId: string, u
       },
       {
         label: "Temperature",
-        text: temperature !== "—" ? tankMetricCoverage(tank, "temperature") : undefined,
+        text: temperature !== INACTIVE_PLACEHOLDER ? tankMetricCoverage(tank, "temperature") : undefined,
         value: temperature,
         preformatted: true,
         valueClassName: "block whitespace-normal",

@@ -11,6 +11,7 @@ import Button, { sizes, variants } from "@/shared/components/Button";
 import List from "@/shared/components/List";
 import { ColConfig, ColTitles } from "@/shared/components/List/types";
 import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 
@@ -118,7 +119,9 @@ const ApiKeys = () => {
       },
       createdAt: {
         component: (key: ApiKeyItem) => (
-          <span>{key.createdAt ? formatTimestamp(Math.floor(key.createdAt.getTime() / 1000)) : "—"}</span>
+          <span>
+            {key.createdAt ? formatTimestamp(Math.floor(key.createdAt.getTime() / 1000)) : INACTIVE_PLACEHOLDER}
+          </span>
         ),
         width: "w-40",
       },
