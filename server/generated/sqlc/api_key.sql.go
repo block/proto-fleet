@@ -189,11 +189,11 @@ WITH revoked AS (
     SET revoked_at = $1
     WHERE k.key_id = $2 AND k.organization_id = $3
       AND k.revoked_at IS NULL AND k.subject_kind <> 'account'
-    RETURNING k.id, k.fleet_node_id
+    RETURNING k.fleet_node_id
 )
-SELECT id, fleet_node_id, false AS already_revoked FROM revoked
+SELECT fleet_node_id, false AS already_revoked FROM revoked
 UNION ALL
-SELECT k.id, k.fleet_node_id, true AS already_revoked
+SELECT k.fleet_node_id, true AS already_revoked
 FROM api_key k
 WHERE k.key_id = $2 AND k.organization_id = $3
   AND k.revoked_at IS NOT NULL AND k.subject_kind <> 'account'
@@ -206,7 +206,6 @@ type RevokeApiKeyParams struct {
 }
 
 type RevokeApiKeyRow struct {
-	ID             int64
 	FleetNodeID    sql.NullInt64
 	AlreadyRevoked bool
 }
@@ -214,7 +213,7 @@ type RevokeApiKeyRow struct {
 func (q *Queries) RevokeApiKey(ctx context.Context, arg RevokeApiKeyParams) (RevokeApiKeyRow, error) {
 	row := q.queryRow(ctx, q.revokeApiKeyStmt, revokeApiKey, arg.RevokedAt, arg.KeyID, arg.OrganizationID)
 	var i RevokeApiKeyRow
-	err := row.Scan(&i.ID, &i.FleetNodeID, &i.AlreadyRevoked)
+	err := row.Scan(&i.FleetNodeID, &i.AlreadyRevoked)
 	return i, err
 }
 

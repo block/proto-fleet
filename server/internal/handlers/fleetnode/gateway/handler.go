@@ -797,13 +797,10 @@ func (h *Handler) ControlStream(ctx context.Context, stream *connect.BidiStream[
 		config.Ranges = scope.Strings()
 	}
 
-	writer := controlStreamWriter{controller: controlStreamResponseController(ctx)}
 	regHandle, err := h.registry.RegisterAuthenticated(
 		subject.FleetNodeID,
 		subject.SessionFingerprint,
 		hello.GetMaxCommandProtocolVersion(),
-		control.WithAPIKeyID(subject.APIKeyID),
-		control.WithWriteInterrupt(writer.interrupt),
 		control.WithDiscoveryConfig(hello.GetDiscoveryConfig()),
 	)
 	if err != nil {
@@ -831,22 +828,8 @@ func (h *Handler) ControlStream(ctx context.Context, stream *connect.BidiStream[
 		})
 		defer watchdog.Stop()
 	}
-	exit := func(err error) error {
-		select {
-		case <-regHandle.Done:
-			err = nil
-			if silent.Load() {
-				err = fleeterror.NewUnavailableErrorf("control stream silent for %s", silence)
-			}
-		default:
-		}
-		return controlStreamExitError(ctx, err)
-	}
-	send := func(response *pb.ControlStreamResponse) error {
-		return writer.send(regHandle.Done, stream.Send, response)
-	}
-	if err := sendControlStreamAccepted(ctx, send, keepalive); err != nil {
-		return exit(err)
+	if err := sendControlStreamAccepted(ctx, stream.Send, keepalive); err != nil {
+		return err
 	}
 	liveness := time.NewTicker(livenessInterval)
 	defer liveness.Stop()
@@ -870,7 +853,7 @@ func (h *Handler) ControlStream(ctx context.Context, stream *connect.BidiStream[
 
 	sendCommand := func(cmd *pb.ControlCommand) error {
 		observeSend := regHandle.ObserveCommandSend(ctx, cmd)
-		err := sendControlCommand(send, cmd)
+		err := sendControlCommand(stream.Send, cmd)
 		observeSend(err)
 		return err
 	}
@@ -880,18 +863,23 @@ func (h *Handler) ControlStream(ctx context.Context, stream *connect.BidiStream[
 		case <-ctx.Done():
 			return controlStreamExitError(ctx, nil)
 		case <-regHandle.Done:
-			return exit(nil)
+			// Newest-wins eviction, Unregister, or the keepalive watchdog fired;
+			// let the handler exit so connect-go closes the stream.
+			if silent.Load() {
+				return controlStreamExitError(ctx, fleeterror.NewUnavailableErrorf("control stream silent for %s", silence))
+			}
+			return controlStreamExitError(ctx, nil)
 		case <-liveness.C:
-			if err := sendControlStreamAccepted(ctx, send, keepalive); err != nil {
-				return exit(err)
+			if err := sendControlStreamAccepted(ctx, stream.Send, keepalive); err != nil {
+				return err
 			}
 		case cmd := <-regHandle.Outgoing:
 			if sendErr := sendCommand(cmd); sendErr != nil {
-				return exit(fleeterror.NewInternalErrorf("%v", sendErr))
+				return controlStreamExitError(ctx, fleeterror.NewInternalErrorf("%v", sendErr))
 			}
 		case commandID := <-regHandle.Cancels:
-			if sendErr := sendControlCancel(send, sendCommand, regHandle.Outgoing, commandID); sendErr != nil {
-				return exit(fleeterror.NewInternalErrorf("%v", sendErr))
+			if sendErr := sendControlCancel(stream.Send, sendCommand, regHandle.Outgoing, commandID); sendErr != nil {
+				return controlStreamExitError(ctx, fleeterror.NewInternalErrorf("%v", sendErr))
 			}
 		case r := <-incoming:
 			if r.err != nil {

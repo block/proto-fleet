@@ -57,9 +57,8 @@ func (k *ApiKey) AsFleetNode() (int64, bool) {
 	return 0, false
 }
 
-// RevokedAPIKey identifies the affected key and its Node, if it belongs to one.
+// RevokedAPIKey identifies the affected Node and whether the key was already revoked.
 type RevokedAPIKey struct {
-	ID             int64
 	FleetNodeID    *int64
 	AlreadyRevoked bool
 }

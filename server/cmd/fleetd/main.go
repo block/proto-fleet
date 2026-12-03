@@ -387,7 +387,7 @@ func start(config *Config) (result error) {
 		return fmt.Errorf("observe node connections: %w", err)
 	}
 	fleetNodeEnrollmentSvc.WithControlStreamInvalidator(fleetNodeControlRegistry.RevokeSession)
-	apiKeySvc.WithNodeKeyRevoker(fleetNodeControlRegistry.RevokeAPIKey)
+	apiKeySvc.WithControlStreamInvalidator(fleetNodeControlRegistry.RevokeSession)
 	fleetNodeDiscoverySvc := fleetnodediscovery.NewService(fleetNodeControlRegistry, fleetNodeEnrollmentSvc)
 	fleetNodeAuthStore := sqlstores.NewSQLFleetNodeAuthStore(conn)
 	fleetNodeAuthSvc := fleetnodeauth.NewService(fleetNodeAuthStore, fleetNodeEnrollmentStore, apiKeySvc).WithOperationalMetrics(nodeMetrics)
@@ -1029,14 +1029,13 @@ func start(config *Config) (result error) {
 		li,
 		connect.WithReadMaxBytes(sitemapDomain.MaxImportBytes+1024),
 	))
-	nodeGatewayPath, nodeGatewayHTTP := fleetnodegatewayv1connect.NewFleetNodeGatewayServiceHandler(
+	mux.Handle(fleetnodegatewayv1connect.NewFleetNodeGatewayServiceHandler(
 		gateway.NewHandler(fleetNodeEnrollmentSvc, fleetNodeAuthSvc, fleetNodePairingSvc, fleetNodeControlRegistry, filesService).
 			WithControllerSoftwarePackages(frigatePackageStore),
 		li,
 		gateway.CommandArtifactUploadReadLimitOption(),
 		gateway.BootstrapRateLimitOption(),
-	)
-	mux.Handle(nodeGatewayPath, gateway.WithControlStreamWriteInterrupt(nodeGatewayHTTP))
+	))
 	mux.Handle(fleetnodeadminv1connect.NewFleetNodeAdminServiceHandler(admin.NewHandler(fleetNodeEnrollmentSvc, fleetNodePairingSvc, fleetNodeDiscoverySvc, fleetNodeControlRegistry, fleetNodeHASvc, pairingSvc), li))
 	mux.Handle(collectionv1connect.NewDeviceCollectionServiceHandler(collectionHandler.NewHandler(collectionSvc), li))
 	mux.Handle(device_setv1connect.NewDeviceSetServiceHandler(devicesetHandler.NewHandler(collectionSvc), li))

@@ -7,14 +7,13 @@ package sqlc
 
 import (
 	"context"
-	"database/sql"
 	"time"
 )
 
 const consumeFleetNodeAuthChallenge = `-- name: ConsumeFleetNodeAuthChallenge :one
 DELETE FROM fleet_node_auth_challenge
 WHERE challenge = $1 AND expires_at >= $2
-RETURNING fleet_node_id, api_key_id
+RETURNING challenge, fleet_node_id, expires_at, created_at
 `
 
 type ConsumeFleetNodeAuthChallengeParams struct {
@@ -22,55 +21,44 @@ type ConsumeFleetNodeAuthChallengeParams struct {
 	ExpiresAt time.Time
 }
 
-type ConsumeFleetNodeAuthChallengeRow struct {
-	FleetNodeID int64
-	ApiKeyID    sql.NullInt64
-}
-
-func (q *Queries) ConsumeFleetNodeAuthChallenge(ctx context.Context, arg ConsumeFleetNodeAuthChallengeParams) (ConsumeFleetNodeAuthChallengeRow, error) {
+func (q *Queries) ConsumeFleetNodeAuthChallenge(ctx context.Context, arg ConsumeFleetNodeAuthChallengeParams) (FleetNodeAuthChallenge, error) {
 	row := q.queryRow(ctx, q.consumeFleetNodeAuthChallengeStmt, consumeFleetNodeAuthChallenge, arg.Challenge, arg.ExpiresAt)
-	var i ConsumeFleetNodeAuthChallengeRow
-	err := row.Scan(&i.FleetNodeID, &i.ApiKeyID)
+	var i FleetNodeAuthChallenge
+	err := row.Scan(
+		&i.Challenge,
+		&i.FleetNodeID,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+	)
 	return i, err
 }
 
-const deleteFleetNodeCredentialsByAPIKey = `-- name: DeleteFleetNodeCredentialsByAPIKey :exec
+const deleteFleetNodeCredentials = `-- name: DeleteFleetNodeCredentials :exec
 WITH cleared_sessions AS (
-    DELETE FROM fleet_node_session s
-    WHERE s.fleet_node_id = $1
-      AND (s.api_key_id = $2::bigint OR s.api_key_id IS NULL)
+    DELETE FROM fleet_node_session s WHERE s.fleet_node_id = $1
 )
-DELETE FROM fleet_node_auth_challenge c
-WHERE c.fleet_node_id = $1
-  AND (c.api_key_id = $2::bigint OR c.api_key_id IS NULL)
+DELETE FROM fleet_node_auth_challenge c WHERE c.fleet_node_id = $1
 `
 
-type DeleteFleetNodeCredentialsByAPIKeyParams struct {
-	FleetNodeID int64
-	ApiKeyID    int64
-}
-
-func (q *Queries) DeleteFleetNodeCredentialsByAPIKey(ctx context.Context, arg DeleteFleetNodeCredentialsByAPIKeyParams) error {
-	_, err := q.exec(ctx, q.deleteFleetNodeCredentialsByAPIKeyStmt, deleteFleetNodeCredentialsByAPIKey, arg.FleetNodeID, arg.ApiKeyID)
+func (q *Queries) DeleteFleetNodeCredentials(ctx context.Context, fleetNodeID int64) error {
+	_, err := q.exec(ctx, q.deleteFleetNodeCredentialsStmt, deleteFleetNodeCredentials, fleetNodeID)
 	return err
 }
 
 const getFleetNodeSessionByTokenHash = `-- name: GetFleetNodeSessionByTokenHash :one
 SELECT s.token_hash, s.fleet_node_id, s.expires_at, s.created_at,
-       a.org_id, a.name, a.identity_pubkey, k.id AS api_key_id
+       a.org_id, a.name, a.identity_pubkey
 FROM fleet_node_session s
 JOIN fleet_node a ON s.fleet_node_id = a.id
-JOIN api_key k ON k.id = COALESCE(s.api_key_id, (
-    SELECT min(legacy.id)
-    FROM api_key legacy
-    WHERE legacy.fleet_node_id = s.fleet_node_id AND legacy.organization_id = a.org_id
-    HAVING count(*) = 1
-)) AND k.fleet_node_id = a.id AND k.organization_id = a.org_id
-  AND k.revoked_at IS NULL
 WHERE s.token_hash = $1
   AND s.expires_at >= $2
   AND a.deleted_at IS NULL
   AND a.enrollment_status = 'CONFIRMED'
+  AND EXISTS (
+      SELECT 1 FROM api_key k
+      WHERE k.fleet_node_id = a.id AND k.organization_id = a.org_id
+        AND k.revoked_at IS NULL
+  )
 `
 
 type GetFleetNodeSessionByTokenHashParams struct {
@@ -86,11 +74,8 @@ type GetFleetNodeSessionByTokenHashRow struct {
 	OrgID          int64
 	Name           string
 	IdentityPubkey []byte
-	ApiKeyID       int64
 }
 
-// A session from an older server has no key ID. Accept it only if the
-// node has exactly one possible issuing key.
 func (q *Queries) GetFleetNodeSessionByTokenHash(ctx context.Context, arg GetFleetNodeSessionByTokenHashParams) (GetFleetNodeSessionByTokenHashRow, error) {
 	row := q.queryRow(ctx, q.getFleetNodeSessionByTokenHashStmt, getFleetNodeSessionByTokenHash, arg.TokenHash, arg.ExpiresAt)
 	var i GetFleetNodeSessionByTokenHashRow
@@ -102,7 +87,6 @@ func (q *Queries) GetFleetNodeSessionByTokenHash(ctx context.Context, arg GetFle
 		&i.OrgID,
 		&i.Name,
 		&i.IdentityPubkey,
-		&i.ApiKeyID,
 	)
 	return i, err
 }
@@ -137,20 +121,22 @@ const upsertFleetNodeAuthChallenge = `-- name: UpsertFleetNodeAuthChallenge :exe
 WITH confirmed_node AS MATERIALIZED (
     SELECT id, org_id
     FROM fleet_node
-    WHERE id = $4::bigint
+    WHERE id = $3::bigint
       AND deleted_at IS NULL
       AND enrollment_status = 'CONFIRMED'
     FOR KEY SHARE
 )
-INSERT INTO fleet_node_auth_challenge (challenge, fleet_node_id, api_key_id, expires_at)
-SELECT $1, n.id, k.id, $2
+INSERT INTO fleet_node_auth_challenge (challenge, fleet_node_id, expires_at)
+SELECT $1, n.id, $2
 FROM confirmed_node n
-JOIN api_key k ON k.fleet_node_id = n.id AND k.organization_id = n.org_id
-WHERE k.id = $3::bigint AND k.revoked_at IS NULL
-FOR SHARE OF k
+WHERE EXISTS (
+    SELECT 1 FROM api_key k
+    WHERE k.fleet_node_id = n.id AND k.organization_id = n.org_id
+      AND k.revoked_at IS NULL
+    FOR SHARE
+)
 ON CONFLICT (fleet_node_id) DO UPDATE
 SET challenge = EXCLUDED.challenge,
-    api_key_id = EXCLUDED.api_key_id,
     expires_at = EXCLUDED.expires_at,
     created_at = CURRENT_TIMESTAMP
 `
@@ -158,18 +144,12 @@ SET challenge = EXCLUDED.challenge,
 type UpsertFleetNodeAuthChallengeParams struct {
 	Challenge   []byte
 	ExpiresAt   time.Time
-	ApiKeyID    int64
 	FleetNodeID int64
 }
 
-// Take the Node lock before the key lock, as full Node revocation does.
+// Enrollment issues one API key per Node. Lock the Node before its key.
 func (q *Queries) UpsertFleetNodeAuthChallenge(ctx context.Context, arg UpsertFleetNodeAuthChallengeParams) (int64, error) {
-	result, err := q.exec(ctx, q.upsertFleetNodeAuthChallengeStmt, upsertFleetNodeAuthChallenge,
-		arg.Challenge,
-		arg.ExpiresAt,
-		arg.ApiKeyID,
-		arg.FleetNodeID,
-	)
+	result, err := q.exec(ctx, q.upsertFleetNodeAuthChallengeStmt, upsertFleetNodeAuthChallenge, arg.Challenge, arg.ExpiresAt, arg.FleetNodeID)
 	if err != nil {
 		return 0, err
 	}
@@ -180,20 +160,22 @@ const upsertFleetNodeSession = `-- name: UpsertFleetNodeSession :execrows
 WITH confirmed_node AS MATERIALIZED (
     SELECT id, org_id
     FROM fleet_node
-    WHERE id = $4::bigint
+    WHERE id = $3::bigint
       AND deleted_at IS NULL
       AND enrollment_status = 'CONFIRMED'
     FOR KEY SHARE
 )
-INSERT INTO fleet_node_session (token_hash, fleet_node_id, api_key_id, expires_at)
-SELECT $1, n.id, k.id, $2
+INSERT INTO fleet_node_session (token_hash, fleet_node_id, expires_at)
+SELECT $1, n.id, $2
 FROM confirmed_node n
-JOIN api_key k ON k.fleet_node_id = n.id AND k.organization_id = n.org_id
-WHERE k.id = $3::bigint AND k.revoked_at IS NULL
-FOR SHARE OF k
+WHERE EXISTS (
+    SELECT 1 FROM api_key k
+    WHERE k.fleet_node_id = n.id AND k.organization_id = n.org_id
+      AND k.revoked_at IS NULL
+    FOR SHARE
+)
 ON CONFLICT (fleet_node_id) DO UPDATE
 SET token_hash = EXCLUDED.token_hash,
-    api_key_id = EXCLUDED.api_key_id,
     expires_at = EXCLUDED.expires_at,
     created_at = CURRENT_TIMESTAMP
 `
@@ -201,18 +183,12 @@ SET token_hash = EXCLUDED.token_hash,
 type UpsertFleetNodeSessionParams struct {
 	TokenHash   string
 	ExpiresAt   time.Time
-	ApiKeyID    int64
 	FleetNodeID int64
 }
 
 // Take the Node lock before the key lock, as full Node revocation does.
 func (q *Queries) UpsertFleetNodeSession(ctx context.Context, arg UpsertFleetNodeSessionParams) (int64, error) {
-	result, err := q.exec(ctx, q.upsertFleetNodeSessionStmt, upsertFleetNodeSession,
-		arg.TokenHash,
-		arg.ExpiresAt,
-		arg.ApiKeyID,
-		arg.FleetNodeID,
-	)
+	result, err := q.exec(ctx, q.upsertFleetNodeSessionStmt, upsertFleetNodeSession, arg.TokenHash, arg.ExpiresAt, arg.FleetNodeID)
 	if err != nil {
 		return 0, err
 	}

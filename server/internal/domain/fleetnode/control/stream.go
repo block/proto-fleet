@@ -32,9 +32,7 @@ type Stream struct {
 func (r *Registry) Register(fleetNodeID int64) *Stream {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.registerLocked(fleetNodeID, &connection{
-		maxCommandProtocolVersion: gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V1,
-	})
+	return r.registerLocked(fleetNodeID, gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V1)
 }
 
 // RegisterAuthenticated installs a connection only if its bearer session has
@@ -53,46 +51,38 @@ func (r *Registry) RegisterAuthenticated(
 	if exists && (fence.revoked || fence.fingerprint != sessionFingerprint) {
 		return nil, errSessionInvalidated
 	}
-	conn := &connection{maxCommandProtocolVersion: maxCommandProtocolVersion}
-	for _, opt := range opts {
-		opt(conn)
-	}
-	if _, revoked := r.revokedAPIKeys[conn.apiKeyID]; revoked {
-		return nil, errSessionInvalidated
-	}
-	return r.registerLocked(fleetNodeID, conn), nil
+	return r.registerLocked(fleetNodeID, maxCommandProtocolVersion, opts...), nil
 }
 
 // RegisterOption sets connection metadata before the connection becomes visible.
 type RegisterOption func(*connection)
 
-// WithAPIKeyID records the key that issued the authenticated session.
-func WithAPIKeyID(id int64) RegisterOption {
-	return func(c *connection) { c.apiKeyID = id }
-}
-
-// WithWriteInterrupt schedules an interruption after the stream leaves the registry.
-func WithWriteInterrupt(interrupt func()) RegisterOption {
-	return func(c *connection) { c.interruptWrite = interrupt }
-}
-
 // WithDiscoveryConfig records the ranges a node reported in ControlHello; a nil
 // config marks a node that did not report any.
 func WithDiscoveryConfig(config *gatewaypb.DiscoveryConfig) RegisterOption {
-	return func(c *connection) { c.discoveryConfig = config }
+	return func(c *connection) { c.discoveryConfig = proto.CloneOf(config) }
 }
 
-func (r *Registry) registerLocked(fleetNodeID int64, conn *connection) *Stream {
+func (r *Registry) registerLocked(
+	fleetNodeID int64,
+	maxCommandProtocolVersion gatewaypb.CommandProtocolVersion,
+	opts ...RegisterOption,
+) *Stream {
 	if old, exists := r.conns[fleetNodeID]; exists {
 		teardown(old)
 	}
 	delete(r.disconnectedAt, fleetNodeID)
-	conn.discoveryConfig = proto.CloneOf(conn.discoveryConfig)
-	conn.outgoing = make(chan *gatewaypb.ControlCommand, outgoingBuffer)
-	conn.cancels = make(chan string, cancelBuffer)
-	conn.done = make(chan struct{})
-	conn.cmds = make(map[string]*inflightCommand)
-	conn.connectedAt = time.Now()
+	conn := &connection{
+		outgoing:                  make(chan *gatewaypb.ControlCommand, outgoingBuffer),
+		cancels:                   make(chan string, cancelBuffer),
+		done:                      make(chan struct{}),
+		cmds:                      make(map[string]*inflightCommand),
+		maxCommandProtocolVersion: maxCommandProtocolVersion,
+		connectedAt:               time.Now(),
+	}
+	for _, opt := range opts {
+		opt(conn)
+	}
 	r.conns[fleetNodeID] = conn
 	return &Stream{r: r, fleetNodeID: fleetNodeID, conn: conn, Outgoing: conn.outgoing, Cancels: conn.cancels, Done: conn.done}
 }
@@ -113,17 +103,6 @@ func (r *Registry) RevokeSession(fleetNodeID int64) {
 	defer r.mu.Unlock()
 	r.sessionFences[fleetNodeID] = sessionFence{revoked: true}
 	r.disconnectLocked(fleetNodeID)
-}
-
-// RevokeAPIKey also fences streams that authenticated before revocation
-// but have yet to send their ControlHello.
-func (r *Registry) RevokeAPIKey(fleetNodeID, apiKeyID int64) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.revokedAPIKeys[apiKeyID] = struct{}{}
-	if conn := r.conns[fleetNodeID]; conn != nil && conn.apiKeyID == apiKeyID {
-		r.disconnectLocked(fleetNodeID)
-	}
 }
 
 // Disconnect tears down the active ControlStream for fleetNodeID, if any.

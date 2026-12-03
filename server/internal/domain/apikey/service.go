@@ -36,9 +36,9 @@ const (
 
 // Service provides API key management operations.
 type Service struct {
-	store         interfaces.ApiKeyStore
-	activitySvc   *activity.Service
-	revokeNodeKey func(fleetNodeID, apiKeyID int64)
+	store                   interfaces.ApiKeyStore
+	activitySvc             *activity.Service
+	invalidateControlStream func(fleetNodeID int64)
 	// lastUsedCache debounces last_used_at DB writes. Key: API key public ID string (keyID), Value: time.Time of last DB write.
 	lastUsedCache sync.Map
 }
@@ -48,9 +48,9 @@ func NewService(store interfaces.ApiKeyStore, activitySvc *activity.Service) *Se
 	return &Service{store: store, activitySvc: activitySvc}
 }
 
-// WithNodeKeyRevoker sets the stream eviction callback before the service is shared.
-func (s *Service) WithNodeKeyRevoker(revoke func(fleetNodeID, apiKeyID int64)) {
-	s.revokeNodeKey = revoke
+// WithControlStreamInvalidator sets the callback that closes a Node stream after key revocation.
+func (s *Service) WithControlStreamInvalidator(invalidate func(int64)) {
+	s.invalidateControlStream = invalidate
 }
 
 // Create generates a new API key and stores its hash. The full key is returned
@@ -233,8 +233,8 @@ func (s *Service) Revoke(ctx context.Context, keyID string, orgID int64, externa
 	if err != nil {
 		return logInternalError("failed to revoke api key", revokeAPIKeyClientError, err, "key_id", keyID, "org_id", orgID)
 	}
-	if key.FleetNodeID != nil && s.revokeNodeKey != nil {
-		evictStream := func() { s.revokeNodeKey(*key.FleetNodeID, key.ID) }
+	if key.FleetNodeID != nil && s.invalidateControlStream != nil {
+		evictStream := func() { s.invalidateControlStream(*key.FleetNodeID) }
 		if !db.AfterCommit(ctx, evictStream) {
 			evictStream()
 		}

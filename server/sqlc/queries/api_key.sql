@@ -32,11 +32,11 @@ WITH revoked AS (
     SET revoked_at = sqlc.arg(revoked_at)
     WHERE k.key_id = sqlc.arg(key_id) AND k.organization_id = sqlc.arg(organization_id)
       AND k.revoked_at IS NULL AND k.subject_kind <> 'account'
-    RETURNING k.id, k.fleet_node_id
+    RETURNING k.fleet_node_id
 )
-SELECT id, fleet_node_id, false AS already_revoked FROM revoked
+SELECT fleet_node_id, false AS already_revoked FROM revoked
 UNION ALL
-SELECT k.id, k.fleet_node_id, true AS already_revoked
+SELECT k.fleet_node_id, true AS already_revoked
 FROM api_key k
 WHERE k.key_id = sqlc.arg(key_id) AND k.organization_id = sqlc.arg(organization_id)
   AND k.revoked_at IS NOT NULL AND k.subject_kind <> 'account';

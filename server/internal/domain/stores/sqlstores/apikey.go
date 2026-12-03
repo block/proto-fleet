@@ -136,15 +136,11 @@ func (s *SQLApiKeyStore) RevokeApiKey(ctx context.Context, keyID string, orgID i
 		if row.FleetNodeID.Valid {
 			// A separate statement sees credential writes that committed while
 			// the revocation waited to lock the key.
-			if err := q.DeleteFleetNodeCredentialsByAPIKey(ctx, sqlc.DeleteFleetNodeCredentialsByAPIKeyParams{
-				FleetNodeID: row.FleetNodeID.Int64,
-				ApiKeyID:    row.ID,
-			}); err != nil {
+			if err := q.DeleteFleetNodeCredentials(ctx, row.FleetNodeID.Int64); err != nil {
 				return err
 			}
 		}
 		key = interfaces.RevokedAPIKey{
-			ID:             row.ID,
 			FleetNodeID:    nullInt64ToPtr(row.FleetNodeID),
 			AlreadyRevoked: row.AlreadyRevoked,
 		}

@@ -387,7 +387,7 @@ type Querier interface {
 	CompleteRigConfigReconciliation(ctx context.Context, arg CompleteRigConfigReconciliationParams) error
 	ConfigureHostedAccount(ctx context.Context, arg ConfigureHostedAccountParams) error
 	ConfirmEnrollment(ctx context.Context, arg ConfirmEnrollmentParams) (int64, error)
-	ConsumeFleetNodeAuthChallenge(ctx context.Context, arg ConsumeFleetNodeAuthChallengeParams) (ConsumeFleetNodeAuthChallengeRow, error)
+	ConsumeFleetNodeAuthChallenge(ctx context.Context, arg ConsumeFleetNodeAuthChallengeParams) (FleetNodeAuthChallenge, error)
 	ConsumeHostedAccountInvitation(ctx context.Context, arg ConsumeHostedAccountInvitationParams) (int64, error)
 	// One hourly window shared by every client and replica bounds total code
 	// guesses. The key cannot collide with client keys, which are SHA-256 hex.
@@ -600,7 +600,7 @@ type Querier interface {
 	// models.FleetMetricRollupBucketDuration and the client dashboard's shortest
 	// fleet granularity.
 	DeleteFleetMetricRollupsForWindow(ctx context.Context, arg DeleteFleetMetricRollupsForWindowParams) error
-	DeleteFleetNodeCredentialsByAPIKey(ctx context.Context, arg DeleteFleetNodeCredentialsByAPIKeyParams) error
+	DeleteFleetNodeCredentials(ctx context.Context, fleetNodeID int64) error
 	// Deletes fleet-node ownership rows for devices that are being removed from the fleet.
 	DeleteFleetNodeDevicePairings(ctx context.Context, arg DeleteFleetNodeDevicePairingsParams) (int64, error)
 	// Pending installation may still execute after a server timeout. Keep the
@@ -992,8 +992,6 @@ type Querier interface {
 	GetFleetNodeHAPairForNode(ctx context.Context, arg GetFleetNodeHAPairForNodeParams) (FleetNodeHaPair, error)
 	GetFleetNodePairedDeviceIdentifier(ctx context.Context, arg GetFleetNodePairedDeviceIdentifierParams) (string, error)
 	GetFleetNodePairingTarget(ctx context.Context, arg GetFleetNodePairingTargetParams) (GetFleetNodePairingTargetRow, error)
-	// A session from an older server has no key ID. Accept it only if the
-	// node has exactly one possible issuing key.
 	GetFleetNodeSessionByTokenHash(ctx context.Context, arg GetFleetNodeSessionByTokenHashParams) (GetFleetNodeSessionByTokenHashRow, error)
 	// Resolve the active fleet node and all connection metadata needed for a
 	// telemetry sample and remote miner command routing. The server sends this to
@@ -3299,7 +3297,7 @@ type Querier interface {
 	// A web-only scan cannot erase a saved native RPC route.
 	UpsertDiscoveredDeviceFromFleetNode(ctx context.Context, arg UpsertDiscoveredDeviceFromFleetNodeParams) (UpsertDiscoveredDeviceFromFleetNodeRow, error)
 	UpsertFleetMetricRollups(ctx context.Context, arg UpsertFleetMetricRollupsParams) error
-	// Take the Node lock before the key lock, as full Node revocation does.
+	// Enrollment issues one API key per Node. Lock the Node before its key.
 	UpsertFleetNodeAuthChallenge(ctx context.Context, arg UpsertFleetNodeAuthChallengeParams) (int64, error)
 	// Take the Node lock before the key lock, as full Node revocation does.
 	UpsertFleetNodeSession(ctx context.Context, arg UpsertFleetNodeSessionParams) (int64, error)

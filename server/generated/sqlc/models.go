@@ -1869,7 +1869,6 @@ type FleetNodeAuthChallenge struct {
 	FleetNodeID int64
 	ExpiresAt   time.Time
 	CreatedAt   time.Time
-	ApiKeyID    sql.NullInt64
 }
 
 type FleetNodeConnectivitySummary struct {
@@ -1936,7 +1935,6 @@ type FleetNodeSession struct {
 	FleetNodeID int64
 	ExpiresAt   time.Time
 	CreatedAt   time.Time
-	ApiKeyID    sql.NullInt64
 }
 
 type FleetPollableDevicePresence struct {

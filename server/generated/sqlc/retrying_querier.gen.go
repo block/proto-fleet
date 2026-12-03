@@ -1286,8 +1286,8 @@ func (q *retryingQuerier) ConfirmEnrollment(ctx context.Context, arg ConfirmEnro
 	return result, err
 }
 
-func (q *retryingQuerier) ConsumeFleetNodeAuthChallenge(ctx context.Context, arg ConsumeFleetNodeAuthChallengeParams) (ConsumeFleetNodeAuthChallengeRow, error) {
-	var result ConsumeFleetNodeAuthChallengeRow
+func (q *retryingQuerier) ConsumeFleetNodeAuthChallenge(ctx context.Context, arg ConsumeFleetNodeAuthChallengeParams) (FleetNodeAuthChallenge, error) {
+	var result FleetNodeAuthChallenge
 	err := q.retrier.RetryQuery(ctx, "ConsumeFleetNodeAuthChallenge", func() error {
 		callResult, callErr := q.next.ConsumeFleetNodeAuthChallenge(ctx, arg)
 		if callErr == nil {
@@ -2540,9 +2540,9 @@ func (q *retryingQuerier) DeleteFleetMetricRollupsForWindow(ctx context.Context,
 	})
 }
 
-func (q *retryingQuerier) DeleteFleetNodeCredentialsByAPIKey(ctx context.Context, arg DeleteFleetNodeCredentialsByAPIKeyParams) error {
-	return q.retrier.RetryQuery(ctx, "DeleteFleetNodeCredentialsByAPIKey", func() error {
-		return q.next.DeleteFleetNodeCredentialsByAPIKey(ctx, arg)
+func (q *retryingQuerier) DeleteFleetNodeCredentials(ctx context.Context, fleetNodeID int64) error {
+	return q.retrier.RetryQuery(ctx, "DeleteFleetNodeCredentials", func() error {
+		return q.next.DeleteFleetNodeCredentials(ctx, fleetNodeID)
 	})
 }
 
