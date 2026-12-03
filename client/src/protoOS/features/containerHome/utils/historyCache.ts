@@ -39,6 +39,7 @@ interface Entry {
 interface Batch {
   controller: AbortController;
   waiters: number;
+  settled: boolean;
   keys: string[];
   promise: Promise<ContainerHistoryResult>;
 }
@@ -97,6 +98,21 @@ const store = (entry: Entry) => {
 /** Later callers start a new request instead of joining a settled or aborted one. */
 const release = (batch: Batch) => {
   for (const key of batch.keys) if (inFlight.get(key) === batch) inFlight.delete(key);
+};
+
+/**
+ * A caller stops waiting for a batch. A batch that nobody waits for is aborted.
+ * The abort waits one microtask: on navigation, the old view aborts in the same
+ * React commit before the new view starts, and the new view can still join.
+ */
+const leave = (batch: Batch) => {
+  batch.waiters -= 1;
+  if (batch.waiters > 0 || batch.settled) return;
+  queueMicrotask(() => {
+    if (batch.waiters > 0 || batch.settled) return;
+    release(batch);
+    batch.controller.abort();
+  });
 };
 
 const isFresh = (entry: Entry, now: number) => now - entry.fetchedAt < HISTORY_STALE_MS;
@@ -181,6 +197,7 @@ export async function loadHistory(
     const batch: Batch = {
       controller,
       waiters: 0,
+      settled: false,
       keys: missing.map(([seriesKey]) => entryKey(seriesKey, duration, window)),
       promise: adapter.getContainerHistory!(
         {
@@ -201,22 +218,28 @@ export async function loadHistory(
         return result;
       }),
     };
-    const settle = () => release(batch);
+    const settle = () => {
+      batch.settled = true;
+      release(batch);
+    };
     batch.promise.then(settle, settle);
     for (const key of batch.keys) inFlight.set(key, batch);
     batches.add(batch);
   }
 
   for (const batch of batches) batch.waiters += 1;
+  // Leave once, on abort or when the wait ends. After a rejected batch, this also
+  // aborts any other batch of this call that nobody else waits for.
+  let left = false;
+  const leaveAll = () => {
+    if (left) return;
+    left = true;
+    for (const batch of batches) leave(batch);
+  };
   let onAbort: (() => void) | undefined;
   const aborted = new Promise<never>((_, reject) => {
     onAbort = () => {
-      for (const batch of batches) {
-        batch.waiters -= 1;
-        if (batch.waiters > 0) continue;
-        release(batch);
-        batch.controller.abort();
-      }
+      leaveAll();
       reject(abortError());
     };
     signal?.addEventListener("abort", onAbort, { once: true });
@@ -226,7 +249,7 @@ export async function loadHistory(
     for (const result of results) for (const [seriesKey] of keys) series[seriesKey] ??= result.series[seriesKey];
   } finally {
     if (onAbort) signal?.removeEventListener("abort", onAbort);
-    if (!signal?.aborted) for (const batch of batches) batch.waiters -= 1;
+    leaveAll();
   }
   return {
     series: Object.fromEntries(

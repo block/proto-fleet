@@ -83,6 +83,39 @@ describe("container history cache", () => {
     expect((await joined).series["hashrate:"]?.points[0]?.value).toBe(7);
   });
 
+  it("keeps a shared request for a caller that joins just after the last caller aborts", async () => {
+    let answer!: () => void;
+    const adapter = adapterFor((request) => new Promise((resolve) => (answer = () => resolve(respond(request, 7)))));
+    const previous = new AbortController();
+    const previousLoad = loadHistory(adapter, latest(HOUR, [{ metric: "facilityPower" }]), {
+      signal: previous.signal,
+    });
+    // On navigation, the old view aborts before the new view starts in the same commit.
+    previous.abort();
+    const next = loadHistory(adapter, latest(HOUR, [{ metric: "facilityPower" }]));
+    await expect(previousLoad).rejects.toThrow("aborted");
+    expect(adapter.getContainerHistory).toHaveBeenCalledTimes(1);
+    expect(adapter.getContainerHistory.mock.calls[0][1]!.signal!.aborted).toBe(false);
+    answer();
+    expect((await next).series["facilityPower:"]?.points[0]?.value).toBe(7);
+  });
+
+  it("aborts its own request when a request it joined fails", async () => {
+    let fail!: () => void;
+    const adapter = adapterFor(() => new Promise(() => {}));
+    adapter.getContainerHistory.mockImplementationOnce(
+      () => new Promise((_, reject) => (fail = () => reject(new Error("offline")))),
+    );
+    const first = loadHistory(adapter, latest(HOUR, [{ metric: "hashrate" }]));
+    const second = loadHistory(adapter, latest(HOUR, [{ metric: "hashrate" }, { metric: "power" }]));
+    expect(adapter.getContainerHistory).toHaveBeenCalledTimes(2);
+    expect(adapter.getContainerHistory.mock.calls[1][0].selections).toEqual([{ metric: "power" }]);
+    fail();
+    await expect(first).rejects.toThrow("offline");
+    await expect(second).rejects.toThrow("offline");
+    expect(adapter.getContainerHistory.mock.calls[1][1]!.signal!.aborted).toBe(true);
+  });
+
   it("shows the latest cached window that covers the most series", async () => {
     const adapter = adapterFor();
     await loadHistory(adapter, latest(HOUR, [{ metric: "hashrate" }, { metric: "power" }]));

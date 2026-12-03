@@ -569,6 +569,33 @@ describe("container Home integration", () => {
       expect(hashrateStats()).toHaveTextContent("Max 950.0 TH/s · Min 50.0 TH/s");
     });
 
+    it("keeps a pending shared request when the user changes tabs", async () => {
+      let answerOverview!: () => void;
+      mocks.adapter.getContainerHistory.mockImplementationOnce(
+        (request: ContainerHistoryRequest) =>
+          new Promise((resolve) => (answerOverview = () => void withMaximum(900)(request).then(resolve))),
+      );
+      mocks.adapter.getContainerHistory.mockImplementation(withMaximum(900));
+      const router = createMemoryRouter(routes, { initialEntries: ["/miners/ct1/"] });
+      render(<RouterProvider router={router} />);
+      await waitFor(() => expect(mocks.adapter.getContainerHistory).toHaveBeenCalledTimes(1));
+
+      await act(() => router.navigate("/miners/ct1/power-usage"));
+      expect(mocks.adapter.getContainerHistory).toHaveBeenCalledTimes(2);
+      // Power joins the pending Overview request for facility power.
+      expect(mocks.adapter.getContainerHistory.mock.calls[0][1].signal.aborted).toBe(false);
+      expect(mocks.adapter.getContainerHistory.mock.calls[1][0].selections).toEqual([
+        { metric: "power" },
+        { metric: "distributionPower", identifier: "pdu-west" },
+        { metric: "fanPower", identifier: "fan-one" },
+      ]);
+      await act(async () => answerOverview());
+      expect(await screen.findByRole("list", { name: "Latest series values" })).toHaveTextContent(
+        "Facility total0.1 kW",
+      );
+      expect(mocks.adapter.getContainerHistory).toHaveBeenCalledTimes(2);
+    });
+
     it("does not show one device's cached history for another device", async () => {
       mocks.adapter.getContainerHistory.mockImplementation(withMaximum(900));
       const first = render(
