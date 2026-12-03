@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
-import { timestampMs } from "@bufbuild/protobuf/wkt";
+import { useMemo } from "react";
 import { type BoardAsicStreamTarget, type OpenBoardAsicStream, useBoardAsicStream } from "./useBoardAsicStream";
 import type { StreamBoardASICReadingsResponse } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { useTemperatureUnit } from "@/protoFleet/store";
+import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 import { Alert } from "@/shared/assets/icons";
 import AsicTablePreview, { type AsicData } from "@/shared/components/AsicTablePreview";
 import { variants } from "@/shared/components/Button";
 import Callout from "@/shared/components/Callout";
 import Modal from "@/shared/components/Modal";
 import Stats from "@/shared/components/Stats";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { useNow } from "@/shared/hooks/useNow";
 import { containerAsicPlacement } from "@/shared/utils/containerAsicLayout";
 import { convertCtoF, formatHashrateOrDash } from "@/shared/utils/telemetryFormat";
 
@@ -57,17 +59,13 @@ export default function BoardAsicReadingsDialog({
 }) {
   const unit = useTemperatureUnit();
   const { frame, freshAt, error, final } = useBoardAsicStream(board, openStream);
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, []);
+  const now = useNow(1_000);
   const summary = useMemo(() => (frame ? summarize(frame) : undefined), [frame]);
   const cells = useMemo(() => (frame ? heatmap(frame) : []), [frame]);
   const stale = !!frame && (!!error || (freshAt !== undefined && now - freshAt > BOARD_ASIC_STALE_MS));
-  const observed = frame?.observedAt ? timestampMs(frame.observedAt) : freshAt;
+  const observed = frame?.observedAt ? timestampToMilliseconds(frame.observedAt, "milliseconds") : freshAt;
   const temperature = (value: number | undefined) =>
-    value === undefined ? "—" : `${(unit === "F" ? convertCtoF(value) : value).toFixed(1)} °${unit}`;
+    value === undefined ? INACTIVE_PLACEHOLDER : `${(unit === "F" ? convertCtoF(value) : value).toFixed(1)} °${unit}`;
   const status = !frame
     ? error
       ? undefined
@@ -113,7 +111,7 @@ export default function BoardAsicReadingsDialog({
                 { label: "Hashrate", value: formatHashrateOrDash(summary.hashrateTh), preformatted: true },
                 {
                   label: "Quarantined",
-                  value: summary.quarantined === undefined ? "—" : String(summary.quarantined),
+                  value: summary.quarantined === undefined ? INACTIVE_PLACEHOLDER : String(summary.quarantined),
                   preformatted: true,
                 },
               ]}

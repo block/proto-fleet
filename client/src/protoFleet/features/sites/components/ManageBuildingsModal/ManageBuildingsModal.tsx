@@ -17,6 +17,7 @@ import List from "@/shared/components/List";
 import type { ColConfig, ColTitles } from "@/shared/components/List/types";
 import Modal, { ModalSelectAllFooter } from "@/shared/components/Modal";
 import ProgressCircular from "@/shared/components/ProgressCircular";
+import { countLabel } from "@/shared/utils/countLabel";
 
 type BuildingPickerColumn = "name" | "site" | "status";
 
@@ -376,7 +377,7 @@ const ManageBuildingsModal = ({
             </div>
             <div className="shrink-0">
               <ModalSelectAllFooter
-                label={`${selectedItems.length} ${selectedItems.length === 1 ? "building" : "buildings"} selected`}
+                label={`${countLabel(selectedItems.length, "building")} selected`}
                 onSelectAll={handleSelectAll}
                 onSelectNone={handleSelectNone}
               />

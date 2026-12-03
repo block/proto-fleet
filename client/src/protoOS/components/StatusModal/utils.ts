@@ -32,26 +32,6 @@ import type {
 } from "@/shared/components/StatusModal/types";
 
 /**
- * Get the display title for a component type
- */
-export const getComponentTitle = (type: ComponentType): string => {
-  switch (type) {
-    case "fan":
-      return "Fan status";
-    case "hashboard":
-      return "Hashboard status";
-    case "psu":
-      return "PSU status";
-    case "controlBoard":
-      return "Control board status";
-    case "tank":
-      return "Tank status";
-    case "other":
-      return "Needs attention";
-  }
-};
-
-/**
  * Get component metrics from telemetry data
  */
 function getComponentMetrics(type: ComponentType, telemetry: ComponentTelemetry, now: number): ComponentMetric[] {

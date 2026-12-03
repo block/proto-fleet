@@ -5,6 +5,7 @@ import { useAccountQuery } from "../useAccountQuery";
 import { AccountState } from "./AccountState";
 import type { AccountReport, ReportSummary } from "@/protoFleet/api/generated/hosted/v1/reporting_pb";
 import List from "@/shared/components/List";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 type Publication = Pick<
   ReportSummary,
@@ -85,13 +86,18 @@ const ReportPublicationHistory = ({
                   date: {
                     width: "min-w-48",
                     allowWrap: true,
-                    component: (item) => (item.issuedAt ? reportTime(item.issuedAt, report.period?.timezone) : "—"),
+                    component: (item) =>
+                      item.issuedAt ? reportTime(item.issuedAt, report.period?.timezone) : INACTIVE_PLACEHOLDER,
                   },
                   state: {
                     width: "min-w-48",
                     component: (item) => (item.reportId === items[0]?.reportId ? "Current publication" : "Replaced"),
                   },
-                  reason: { width: "min-w-64", allowWrap: true, component: (item) => item.correctionReason || "—" },
+                  reason: {
+                    width: "min-w-64",
+                    allowWrap: true,
+                    component: (item) => item.correctionReason || INACTIVE_PLACEHOLDER,
+                  },
                 }}
                 onRowClick={(item) => onSelect(item.reportId)}
               />

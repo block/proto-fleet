@@ -13,10 +13,10 @@ import (
 func TestHostedReportRequestFulfillmentTracksIssuedDeliveryAndRetainsReceipt(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Requested reports", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	_, reviewer := reportActors(t, f, client.AccountID)
 	savedReportInputs(t, f, client.AccountID, reviewer, reportingInputs(t, f, client.AccountID, f.host), 0)
 	received := time.Now().UTC().Add(-time.Hour)
-	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: received, SourceRef: "client request receipt", Requester: "Client representative", Scope: "September package", OwnerUserID: owner, DeliveryRef: "unverified legacy note"})
+	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: received, SourceRef: "client request receipt", Requester: "Client representative", Scope: "September package", DeliveryRef: "unverified legacy note"})
 	require.NoError(t, err)
 	requests, err := f.svc.ReportRequests(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequestListOptions{})
 	require.NoError(t, err)
@@ -25,7 +25,7 @@ func TestHostedReportRequestFulfillmentTracksIssuedDeliveryAndRetainsReceipt(t *
 	p.Kind = "ad_hoc"
 	p.RequestRef = request.RequestID
 	p.RequestReceivedAt = request.ReceivedAt
-	report, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: 1, OwnerUserID: owner})
+	report, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: 1})
 	require.NoError(t, err)
 	report, err = f.svc.HostReport(t.Context(), reviewer, f.org, client.AccountID, report.ReportID)
 	require.NoError(t, err)
@@ -62,8 +62,8 @@ func TestHostedReportRequestFulfillmentTracksIssuedDeliveryAndRetainsReceipt(t *
 func TestHostedReportRequestManualFulfillmentIsScopedIdempotentAndAppendOnly(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Manual request", f.user, hostedaccounts.AllCapabilities)
-	owner, _ := reportActors(t, f, client.AccountID)
-	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: time.Now().UTC().Add(-time.Hour), SourceRef: "request", Requester: "Client", Scope: "Reviewed external package", OwnerUserID: owner})
+	reportActors(t, f, client.AccountID)
+	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: time.Now().UTC().Add(-time.Hour), SourceRef: "request", Requester: "Client", Scope: "Reviewed external package"})
 	require.NoError(t, err)
 	entry := hostedaccounts.ReportRequestFulfillment{EntryKey: uuid.NewString(), DeliveredAt: time.Now().UTC(), DeliveryRef: "external package delivery", CommunicationRef: "client receipt", Evidence: "Reviewed package and confirmed delivery record"}
 	future := entry

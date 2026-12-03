@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { type Timestamp, timestampMs } from "@bufbuild/protobuf/wkt";
+import { type Timestamp } from "@bufbuild/protobuf/wkt";
 
 import { firmwareComponentLabel } from "@/protoFleet/api/firmwareComponent";
 import {
@@ -23,8 +23,11 @@ import type {
   ChannelModelGroupView as ReleaseChannelModelGroup,
 } from "@/protoFleet/api/useReleaseChannels";
 import { minerTargetKey } from "@/protoFleet/utils/minerTarget";
+import { timestampToDate, timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 import type { Segment } from "@/shared/components/CompositionBar";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import type { TemperatureUnit } from "@/shared/features/preferences";
+import { pluralize } from "@/shared/utils/countLabel";
 import { getDisplayValue } from "@/shared/utils/stringUtils";
 import { convertCtoF, formatEfficiency, formatHashrate, formatPowerKwOrDash } from "@/shared/utils/telemetryFormat";
 
@@ -361,7 +364,7 @@ export function rolloutProgressSummary(
   pair: { manufacturer: string; model: string },
 ): string {
   const { singular, plural } = deviceNouns(pair);
-  const noun = counts.total === 1 ? singular : plural;
+  const noun = pluralize(counts.total, singular, plural);
   const failed = counts.failed > 0 ? `, ${counts.failed.toLocaleString()} failed` : "";
   if (counts.total > 0 && counts.updated === counts.total) {
     return `${counts.updated.toLocaleString()} ${noun} updated (100%)${failed}`;
@@ -452,7 +455,7 @@ export function activeRolloutForGroup(
 
 const shortDate = (timestamp?: Timestamp): string =>
   timestamp
-    ? new Date(timestampMs(timestamp)).toLocaleDateString(undefined, {
+    ? timestampToDate(timestamp, "milliseconds").toLocaleDateString(undefined, {
         month: "short",
         day: "numeric",
         year: "numeric",
@@ -563,7 +566,7 @@ export function mixedDeviceNouns(
 
 /** "1 miner" or "2,000 devices": a count worded with the given nouns. */
 export const nounCountLabel = (nouns: DeviceNouns, count: number): string =>
-  `${count.toLocaleString()} ${count === 1 ? nouns.singular : nouns.plural}`;
+  `${count.toLocaleString()} ${pluralize(count, nouns.singular, nouns.plural)}`;
 
 /** "1 miner" or "2,000 containers": a count of one model pair's devices. */
 export const deviceCountLabel = (pair: { manufacturer: string; model: string }, count: number): string =>
@@ -638,7 +641,11 @@ export function lastFinishedByChannelAssignment(rollouts: Rollout[]): Map<string
     if (!finished || !rollout.finishedAt) continue;
     const key = channelAssignmentKey(rollout.channelId, rollout);
     const current = latest.get(key);
-    if (!current?.finishedAt || timestampMs(rollout.finishedAt) > timestampMs(current.finishedAt)) {
+    if (
+      !current?.finishedAt ||
+      timestampToMilliseconds(rollout.finishedAt, "milliseconds") >
+        timestampToMilliseconds(current.finishedAt, "milliseconds")
+    ) {
       latest.set(key, rollout);
     }
   }
@@ -703,7 +710,7 @@ export function rollbackLabel(rollout: Rollout): string {
 // assigned version once every miner reports it.
 export const modelFirmwareLabel = (group: ReleaseChannelModelGroup): string => {
   if (group.rollbackPending) return "Refreshing assignment";
-  if (group.firmwareVersion === "") return "—";
+  if (group.firmwareVersion === "") return INACTIVE_PLACEHOLDER;
   const behind = group.reportedVersions.filter((version) => version !== group.firmwareVersion);
   if (behind.length === 0) return group.firmwareVersion;
   const current = behind.length === 1 ? behind[0] || "Unknown" : "Mixed";
@@ -718,7 +725,7 @@ const HS_PER_TH = 1e12;
 
 // Server hashrates are in H/s; the shared formatter takes TH/s.
 export function formatHashRateHs(hashRateHs: number): string {
-  return formatHashrate(hashRateHs / HS_PER_TH) ?? "—";
+  return formatHashrate(hashRateHs / HS_PER_TH) ?? INACTIVE_PLACEHOLDER;
 }
 
 export function formatPercentChange(percent: number): string {
@@ -753,7 +760,7 @@ export function formatMetricValue(kind: MetricKind, value: number, temperatureUn
     case "power":
       return formatPowerKwOrDash(value / 1000);
     case "efficiency":
-      return formatEfficiency(value) ?? "—";
+      return formatEfficiency(value) ?? INACTIVE_PLACEHOLDER;
     case "temperature": {
       const shown = temperatureUnit === "F" ? convertCtoF(value) : value;
       return `${getDisplayValue(shown)} °${temperatureUnit}`;
@@ -781,7 +788,7 @@ export function metricDisplay(
   const label = metricLabels[kind];
   const current = metric?.current;
   const baseline = metric?.baseline;
-  if (current === undefined) return { label, value: "—", deltaIntent: "neutral" };
+  if (current === undefined) return { label, value: INACTIVE_PLACEHOLDER, deltaIntent: "neutral" };
   const value = formatMetricValue(kind, current, temperatureUnit);
   if (baseline === undefined) return { label, value, deltaIntent: "neutral" };
   if (kind === "temperature") {

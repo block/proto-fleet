@@ -5,6 +5,7 @@
 // the protoOS popovers — should source these from here so the unit
 // ladder, decimal precision, and em-dash fallbacks stay consistent.
 
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { type TemperatureUnit } from "@/shared/features/preferences";
 import { getDisplayValue, separateByCommas } from "@/shared/utils/stringUtils";
 
@@ -87,7 +88,8 @@ export const formatHashrate = (hashrateTh: number | null): string | null => {
   return `${separateByCommas(value.toFixed(decimals))} ${unit.replace("/S", "/s")}`;
 };
 
-export const formatHashrateOrDash = (hashrateTh: number | null): string => formatHashrate(hashrateTh) ?? "—";
+export const formatHashrateOrDash = (hashrateTh: number | null): string =>
+  formatHashrate(hashrateTh) ?? INACTIVE_PLACEHOLDER;
 
 // ---------------------------------------------------------------------------
 // Power display
@@ -100,8 +102,8 @@ export const formatPowerUsedCapacity = (usedKw: number | null, capacityMw: numbe
   const hasCapacity = capacityMw > 0;
   if (usedKw === null && !hasCapacity) return null;
   const usedMw = usedKw !== null ? usedKw / KW_PER_MW : null;
-  const usedText = usedMw !== null ? usedMw.toFixed(1) : "—";
-  const capacityText = hasCapacity ? capacityMw.toFixed(1) : "—";
+  const usedText = usedMw !== null ? usedMw.toFixed(1) : INACTIVE_PLACEHOLDER;
+  const capacityText = hasCapacity ? capacityMw.toFixed(1) : INACTIVE_PLACEHOLDER;
   return `${usedText} / ${capacityText} MW`;
 };
 
@@ -109,7 +111,7 @@ export const formatPowerUsedCapacity = (usedKw: number | null, capacityMw: numbe
 // `formatPowerUsedCapacity` for used/capacity strings; this single-value
 // variant is for footers that don't carry a capacity.
 export const formatPowerMwOrDash = (powerKw: number | null): string => {
-  if (powerKw === null) return "—";
+  if (powerKw === null) return INACTIVE_PLACEHOLDER;
   const mw = powerKw / KW_PER_MW;
   return `${separateByCommas(mw.toFixed(1))} MW`;
 };
@@ -118,7 +120,7 @@ export const formatPowerMwOrDash = (powerKw: number | null): string => {
 // surfaces (rack cards, single-device popovers) where MW would round to
 // "0.0" for everything under a megawatt.
 export const formatPowerKwOrDash = (powerKw: number | null | undefined): string => {
-  if (powerKw === null || powerKw === undefined) return "—";
+  if (powerKw === null || powerKw === undefined) return INACTIVE_PLACEHOLDER;
   return `${getDisplayValue(powerKw)} kW`;
 };
 
@@ -131,7 +133,8 @@ export const formatEfficiency = (efficiencyJTh: number | null): string | null =>
   return `${separateByCommas(efficiencyJTh.toFixed(1))} J/TH`;
 };
 
-export const formatEfficiencyOrDash = (efficiencyJTh: number | null): string => formatEfficiency(efficiencyJTh) ?? "—";
+export const formatEfficiencyOrDash = (efficiencyJTh: number | null): string =>
+  formatEfficiency(efficiencyJTh) ?? INACTIVE_PLACEHOLDER;
 
 // ---------------------------------------------------------------------------
 // Temperature display

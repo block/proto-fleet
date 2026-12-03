@@ -316,10 +316,11 @@ func (s *Service) analysisPerformance(ctx context.Context, q sqlc.Querier, e min
 }
 
 func analysisEnergy(ctx context.Context, q sqlc.Querier, org int64, e miningEstate, request *pb.GenerateAccountAnalysisRequest, result *pb.AccountAnalysis, loc *time.Location) ([]int64, error) {
-	result.Limitations = append(result.Limitations, "Energy uses recorded meter intervals and explicit allocation shares. Sampled equipment power is never converted to metered energy.", "Intervals crossing the selected range are excluded, without prorating. Missing, reset, estimated or incomplete evidence remains qualified.")
+	result.Limitations = append(result.Limitations, "Metered energy uses recorded meter intervals and explicit allocation shares. The equipment energy estimate uses sampled power, and the mean of the samples in an hour counts for the full hour, so sparse samples can make it too high or too low. It is not metered energy and it does not include cooling or other equipment. Module power is measured at the power supply input and includes conversion losses; miner and hashboard power is the value that the equipment reports.", "Intervals crossing the selected range are excluded, without prorating. Missing, reset, estimated or incomplete evidence remains qualified.")
 	summary := analysisTable("energy_summary", "Energy summary", "Metric", "Value", "Unit", "Data quality")
 	detail := analysisTable("meter_intervals", "Recorded meter intervals", "Start", "End", "Site ID", "Container ID", "Meter", "Attributed energy (kWh)", "Quality", "Range eligibility")
-	result.Tables = append(result.Tables, summary, detail)
+	equipment := analysisTable("equipment_energy_estimate", "Estimated equipment energy", "Asset type", "Asset ID", "Site ID", "Container ID", "Estimated energy (kWh)", "Hours with power data", "Hours with partial power data", "Hours in range")
+	result.Tables = append(result.Tables, summary, detail, equipment)
 	period := reporting.Period{Kind: "ad_hoc", Start: request.Start.AsTime(), End: request.End.AsTime(), AsOf: result.CreatedAt.AsTime(), Timezone: request.Timezone}
 	inputs, err := loadAnalysisEnergyContext(ctx, q, org, e, request.GetSiteId(), period)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -349,6 +350,29 @@ func analysisEnergy(ctx context.Context, q sqlc.Querier, org int64, e miningEsta
 	}
 	sites := []int64{}
 	start, end := request.Start.AsTime(), request.End.AsTime()
+	lines, err := analysisEquipmentEnergy(ctx, q, org, e.account.ID, inputs.Coverage, start, end, period.AsOf)
+	if err != nil {
+		return nil, err
+	}
+	// The lines do not count the same power twice: an allocation is for a miner
+	// or a hashboard, and a hashboard is not a part of a miner. A module line
+	// comes only from coverage that ended before its hashboards had allocations.
+	var wattHours float64
+	var hours, powerHours, partialHours int64
+	for _, line := range lines {
+		kind := map[int32]string{reporting.AssetKindMiner: "Miner", reporting.AssetKindModule: "Module", reporting.AssetKindHashboard: "Hashboard"}[line.Kind]
+		reading := analysisUnavailable
+		if line.PowerHours > 0 {
+			reading = analysisKilowattHours(line.WattHours)
+		}
+		analysisRow(equipment, kind, analysisCount(line.Asset), analysisCount(line.Site), analysisCount(line.Container), reading, analysisCount(line.PowerHours), analysisCount(line.PartialHours), analysisCount(line.Hours))
+		wattHours, hours, powerHours, partialHours = wattHours+line.WattHours, hours+line.Hours, powerHours+line.PowerHours, partialHours+line.PartialHours
+	}
+	if powerHours == 0 {
+		analysisRow(summary, "Estimated equipment energy", analysisUnavailable, "kWh", "No sampled power")
+	} else {
+		analysisRow(summary, "Estimated equipment energy", analysisKilowattHours(wattHours), "kWh", fmt.Sprintf("Estimate from sampled power; %d of %d asset hours have data, %d of them partial", powerHours, hours, partialHours))
+	}
 	meterLabels := map[string]string{}
 	for _, c := range inputs.Coverage {
 		if c.Start.Before(end) && (c.End.IsZero() || c.End.After(start)) {
@@ -700,4 +724,9 @@ func analysisCSV(result *pb.AccountAnalysis) ([]byte, error) {
 	}
 	w.Flush()
 	return buffer.Bytes(), w.Error()
+}
+
+// analysisKilowattHours shows watt-hours as kWh with three decimal places.
+func analysisKilowattHours(wattHours float64) string {
+	return strconv.FormatFloat(wattHours/1000, 'f', 3, 64)
 }

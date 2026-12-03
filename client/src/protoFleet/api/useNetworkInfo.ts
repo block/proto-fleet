@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { networkInfoClient } from "@/protoFleet/api/clients";
 import { NetworkInfo, UpdateNetworkNicknameRequest } from "@/protoFleet/api/generated/networkinfo/v1/networkinfo_pb";
-import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { useAuthErrors } from "@/protoFleet/store";
+import { useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 
 interface UpdateNetworkInfoProps {
   networkUpdateRequest: UpdateNetworkNicknameRequest;
@@ -11,7 +10,7 @@ interface UpdateNetworkInfoProps {
 }
 
 const useNetworkInfo = () => {
-  const { handleAuthErrors } = useAuthErrors();
+  const reportRpcError = useRpcErrorReporter();
 
   const [data, setData] = useState<NetworkInfo>();
   const [error, setError] = useState<string>();
@@ -26,17 +25,12 @@ const useNetworkInfo = () => {
         setData(res?.networkInfo);
       })
       .catch((err) => {
-        handleAuthErrors({
-          error: err,
-          onError: () => {
-            setError(getErrorMessage(err));
-          },
-        });
+        reportRpcError(err, { onError: (message) => setError(message) });
       })
       .finally(() => {
         setPending(false);
       });
-  }, [handleAuthErrors]);
+  }, [reportRpcError]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch on mount; setState inside async fetch is the external-sync pattern
@@ -52,18 +46,13 @@ const useNetworkInfo = () => {
           onSuccess();
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           setPending(false);
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   return useMemo(

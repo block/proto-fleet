@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 
-import { deferred } from "./__tests__/helpers";
 import ContainerSelectionModal from "./ContainerSelectionModal";
 import ScopeEditor from "./ScopeEditor";
 import { ContainerSchema } from "@/protoFleet/api/generated/containers/v1/containers_pb";
@@ -20,6 +19,7 @@ import {
   RackSelectionModal,
   SiteSelectionModal,
 } from "@/protoFleet/components/TargetSelectionModal";
+import { createDeferred } from "@/tests/deferred";
 
 const { permissions, selections, useContainers } = vi.hoisted(() => ({
   useContainers: vi.fn(),
@@ -100,7 +100,7 @@ describe("release-channel scope preview cancellation", () => {
   afterEach(() => vi.useRealTimers());
 
   const tick = (ms = 300) => act(async () => vi.advanceTimersByTimeAsync(ms));
-  const deferredPreview = deferred<PreviewReleaseChannelScopeResponse>;
+  const deferredPreview = createDeferred<PreviewReleaseChannelScopeResponse>;
 
   it("cancels obsolete debounce timers without starting requests", async () => {
     const preview = vi.fn();

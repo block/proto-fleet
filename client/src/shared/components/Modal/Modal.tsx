@@ -1,5 +1,5 @@
 import { motion } from "motion/react";
-import { ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import clsx from "clsx";
 
 import { sizes } from "./constants";
@@ -11,6 +11,7 @@ import Header from "@/shared/components/Header";
 import ModalHeaderActions from "@/shared/components/ModalHeaderActions";
 import PageOverlay from "@/shared/components/PageOverlay";
 import { useEscapeDismiss } from "@/shared/hooks/useEscapeDismiss";
+import { useFocusTrap } from "@/shared/hooks/useFocusTrap";
 import useSlideUpAnimation from "@/shared/hooks/useSlideUpAnimation";
 
 const sizeClasses: Record<keyof typeof sizes, string> = {
@@ -118,42 +119,14 @@ const Modal = ({
     if (element) setIsTitleCollapsed(element.scrollTop > 0);
   }, []);
 
-  useEffect(() => {
-    if (!manageFocus || open === false) return;
-    const dialog = scrollRef.current?.closest<HTMLElement>('[role="dialog"]');
-    if (!dialog) return;
-    const previous = document.activeElement;
-    const focusableElements = () =>
-      [...dialog.querySelectorAll<HTMLElement>("button, input, select, textarea, a[href], [tabindex]")].filter(
-        (element) => !element.matches(':disabled, [tabindex="-1"]') && element.getClientRects().length > 0,
-      );
-    (initialFocus === "dialog" ? dialog : focusableElements()[0])?.focus({ preventScroll: true });
-    const trapFocus = (event: KeyboardEvent) => {
-      if (event.key !== "Tab" || [...document.querySelectorAll('[role="dialog"]')].slice(-1)[0] !== dialog) return;
-      const targets = focusableElements();
-      const index = targets.findIndex((element) => element === document.activeElement);
-      if (
-        targets.length &&
-        (index < 0 || (event.shiftKey && index === 0) || (!event.shiftKey && index === targets.length - 1))
-      ) {
-        event.preventDefault();
-        targets[event.shiftKey ? targets.length - 1 : 0].focus();
-      }
-    };
-    document.addEventListener("keydown", trapFocus);
-    return () => {
-      document.removeEventListener("keydown", trapFocus);
-      // A replacement dialog may already have focused its first input. Preserve
-      // that focus when handing off instead of returning to the original opener.
-      if (
-        previous instanceof HTMLElement &&
-        previous.isConnected &&
-        (document.activeElement === document.body || dialog.contains(document.activeElement))
-      ) {
-        previous.focus({ preventScroll: true });
-      }
-    };
-  }, [manageFocus, open, initialFocus]);
+  // The surface has the dialog role only with a dialog label. Without the
+  // role, the modal has no focus trap.
+  const getDialog = useCallback(() => scrollRef.current?.closest<HTMLElement>('[role="dialog"]') ?? null, []);
+  useFocusTrap({
+    enabled: manageFocus && open !== false,
+    getContainer: getDialog,
+    initialFocus: initialFocus === "dialog" ? "container" : "firstControl",
+  });
 
   const dismissModal = useCallback(() => {
     onDismiss?.();

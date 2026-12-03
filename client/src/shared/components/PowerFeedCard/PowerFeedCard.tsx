@@ -12,6 +12,7 @@ import { Alert } from "@/shared/assets/icons";
 import Callout from "@/shared/components/Callout";
 import HardwareCardHeader from "@/shared/components/HardwareCardHeader";
 import LabeledValue from "@/shared/components/LabeledValue";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 
 export type PowerFeedReadingView = {
@@ -46,14 +47,14 @@ export type PowerFeedView = {
   recoveryCycle: PowerRecoveryCycleView | null | undefined;
 };
 
-const dash = "—";
 const fixed = (value: number | undefined, unit: string, digits = 1) =>
-  value === undefined ? dash : `${value.toFixed(digits)} ${unit}`;
+  value === undefined ? INACTIVE_PLACEHOLDER : `${value.toFixed(digits)} ${unit}`;
 const triple = (values: (number | undefined)[] | undefined, unit: string) =>
   values?.some((v) => v !== undefined)
-    ? `${values.map((v) => (v === undefined ? dash : v.toFixed(1))).join(" / ")} ${unit}`
+    ? `${values.map((v) => (v === undefined ? INACTIVE_PLACEHOLDER : v.toFixed(1))).join(" / ")} ${unit}`
     : undefined;
-const flag = (value: boolean | undefined, yes: string, no: string) => (value === undefined ? dash : value ? yes : no);
+const flag = (value: boolean | undefined, yes: string, no: string) =>
+  value === undefined ? INACTIVE_PLACEHOLDER : value ? yes : no;
 
 /** App-neutral presentation of the feed that supplies one module; the app supplies any header controls. */
 export default function PowerFeedCard({
@@ -70,12 +71,12 @@ export default function PowerFeedCard({
   const lineVoltages = triple(reading?.lineVoltagesV, "V");
   const phaseCurrents = triple(reading?.phaseCurrentsA, "A");
   const metrics = [
-    { label: "Outlet", value: feed.feedId ?? dash },
+    { label: "Outlet", value: feed.feedId ?? INACTIVE_PLACEHOLDER },
     { label: "Mapping", value: confidenceLabels[feed.confidence] },
-    { label: "State", value: reading ? stateLabels[reading.state] : dash },
+    { label: "State", value: reading ? stateLabels[reading.state] : INACTIVE_PLACEHOLDER },
     { label: "Output", value: flag(reading?.active, "Active", "Inactive") },
     { label: "Fault", value: flag(reading?.faulted, "Faulted", "None") },
-    { label: "Override", value: reading ? (reading.overridden ? "Set" : "None") : dash },
+    { label: "Override", value: reading ? (reading.overridden ? "Set" : "None") : INACTIVE_PLACEHOLDER },
     { label: "Voltage", value: fixed(reading?.voltageV, "V") },
     { label: "Current", value: fixed(reading?.currentA, "A") },
     { label: "Power", value: fixed(reading?.powerW === undefined ? undefined : reading.powerW / 1000, "kW") },

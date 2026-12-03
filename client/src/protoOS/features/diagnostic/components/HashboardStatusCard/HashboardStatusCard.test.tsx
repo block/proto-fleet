@@ -7,6 +7,7 @@ import { moduleFixture } from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
 import { toCanonicalSystemInfo } from "@/protoOS/api/adapters/mdkV2/normalize";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { getHashboardId } from "@/protoOS/store/utils/entityIds";
+import { seedHardware, seedHashboards } from "@/protoOS/tests/seedMinerStore";
 
 vi.mock("@/protoOS/components/StatusModal", () => ({ ProtoOSStatusModal: () => null }));
 
@@ -16,7 +17,7 @@ beforeEach(() => {
   const store = useMinerStore.getState();
   store.resetDeviceData();
   store.systemInfo.setSystemInfo(toCanonicalSystemInfo({ info: { id: "ct1", product: "CT1" } }));
-  store.hardware.setHashboards([{ serial: "HB-1", slot: 1 }]);
+  seedHashboards([{ serial: "HB-1", slot: 1 }]);
 });
 
 const renderCard = () =>
@@ -73,7 +74,7 @@ test.each([
 test("CT1 attention previews keep their temperature fault colors", () => {
   const fixture = moduleFixture("attention");
   const store = useMinerStore.getState();
-  store.hardware.replaceHardware(fixture.hardware);
+  seedHardware(fixture.hardware);
   store.telemetry.mergeTelemetry(fixture.telemetry);
   render(
     <MemoryRouter>

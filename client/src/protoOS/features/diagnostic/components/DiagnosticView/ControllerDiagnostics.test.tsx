@@ -4,9 +4,16 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import ControllerDiagnostics from "./ControllerDiagnostics";
 import type { ControllerDiagnosticsResult } from "@/protoOS/api/adapters/controllerDiagnostics";
 import type { MinerAdapter } from "@/protoOS/api/adapters/types";
+import { MinerHostingStub } from "@/protoOS/tests/MinerHostingStub";
 
-const hosting = vi.hoisted(() => ({ adapter: null as MinerAdapter | null, isFleetHosted: false }));
-vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({ useMinerHosting: () => hosting }));
+const hosting = { adapter: {} as MinerAdapter, isFleetHosted: false };
+
+const renderDiagnostics = () =>
+  render(
+    <MinerHostingStub adapter={hosting.adapter} fleetHosted={hosting.isFleetHosted}>
+      <ControllerDiagnostics />
+    </MinerHostingStub>,
+  );
 
 const now = Date.now();
 
@@ -18,7 +25,7 @@ const card = (heading: string) => screen.getByRole("heading", { name: heading })
 
 describe("ControllerDiagnostics", () => {
   beforeEach(() => {
-    hosting.adapter = null;
+    hosting.adapter = {} as MinerAdapter;
     hosting.isFleetHosted = false;
   });
 
@@ -28,7 +35,7 @@ describe("ControllerDiagnostics", () => {
 
   test("renders nothing for adapters without controller diagnostics", () => {
     hosting.adapter = {} as MinerAdapter;
-    const { container } = render(<ControllerDiagnostics />);
+    const { container } = renderDiagnostics();
     expect(container).toBeEmptyDOMElement();
   });
 
@@ -37,7 +44,7 @@ describe("ControllerDiagnostics", () => {
     hosting.adapter = { getControllerDiagnostics } as unknown as MinerAdapter;
     hosting.isFleetHosted = true;
 
-    const { container } = render(<ControllerDiagnostics />);
+    const { container } = renderDiagnostics();
 
     expect(container).toBeEmptyDOMElement();
     expect(getControllerDiagnostics).not.toHaveBeenCalled();
@@ -82,7 +89,7 @@ describe("ControllerDiagnostics", () => {
       ],
     }));
 
-    render(<ControllerDiagnostics />);
+    renderDiagnostics();
 
     await screen.findByRole("heading", { name: "controller-a" });
     const local = card("controller-a");
@@ -117,7 +124,7 @@ describe("ControllerDiagnostics", () => {
       ],
     }));
 
-    render(<ControllerDiagnostics />);
+    renderDiagnostics();
 
     expect(
       await screen.findByText("This controller does not report HA status, so its peer cannot be shown."),
@@ -155,7 +162,7 @@ describe("ControllerDiagnostics", () => {
       ],
     }));
 
-    render(<ControllerDiagnostics />);
+    renderDiagnostics();
 
     await screen.findByRole("heading", { name: "ct1-a" });
     const former = card("ct1-a");
@@ -179,7 +186,7 @@ describe("ControllerDiagnostics", () => {
       ],
     }));
 
-    render(<ControllerDiagnostics />);
+    renderDiagnostics();
 
     await screen.findByRole("heading", { name: "ct1-a" });
     expect(screen.getByText("High availability").nextSibling).toHaveTextContent("Not enabled");
@@ -211,7 +218,7 @@ describe("ControllerDiagnostics", () => {
       .mockRejectedValue(Object.assign(new Error("offline"), { status: 503 }));
     hosting.adapter = { getControllerDiagnostics } as unknown as MinerAdapter;
 
-    render(<ControllerDiagnostics />);
+    renderDiagnostics();
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(screen.getByRole("heading", { name: "ct1-a" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -232,7 +239,7 @@ describe("ControllerDiagnostics", () => {
 
   test("reports a failed first load", async () => {
     withDiagnostics(() => Promise.reject(Object.assign(new Error("offline"), { status: 503 })));
-    render(<ControllerDiagnostics />);
+    renderDiagnostics();
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach this controller.");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });

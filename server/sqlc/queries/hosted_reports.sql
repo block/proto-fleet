@@ -1,6 +1,6 @@
 -- name: CreateHostedReport :one
-INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,correction_of,correction_reason,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,owner_id,evidence_cutoff)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *;
+INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,correction_of,correction_reason,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,evidence_cutoff)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *;
 
 -- name: GetHostedReport :one
 SELECT * FROM hosted_report WHERE organization_id=$1 AND account_id=$2 AND report_id=$3;
@@ -10,7 +10,7 @@ SELECT * FROM hosted_report WHERE organization_id=$1 AND account_id=$2 AND repor
 
 -- name: ListHostedReportSummaries :many
 SELECT r.id,r.report_id,r.series_id,r.number,r.revision,r.input_revision,r.period_start,r.period,
- r.status,r.site_ids,r.created_by,r.owner_id,r.issued_at,
+ r.status,r.site_ids,r.created_by,r.issued_at,
  r.correction_reason,r.incomplete_exception,
  COALESCE(previous.report_id,'')::text AS correction_of,
  COALESCE((r.result->>'complete')::boolean,false)::boolean AS complete,
@@ -34,7 +34,7 @@ WHERE r.organization_id=sqlc.arg(organization_id) AND r.account_id=sqlc.arg(acco
 ORDER BY r.period_start DESC,r.id DESC LIMIT sqlc.arg(page_limit)::int;
 
 -- name: RegenerateHostedReport :one
-UPDATE hosted_report SET period=$4,period_start=$5,period_end=$6,as_of=$7,timezone=$8,kind=$9,input_revision=$10,result=$11,site_ids=$12,created_by=$13,owner_id=$14,evidence_cutoff=$15,
+UPDATE hosted_report SET period=$4,period_start=$5,period_end=$6,as_of=$7,timezone=$8,kind=$9,input_revision=$10,result=$11,site_ids=$12,created_by=$13,evidence_cutoff=$14,
  revision=revision+1,updated_at=clock_timestamp()
 WHERE id=$1 AND revision=$2 AND status='draft' AND organization_id=$3 RETURNING *;
 
@@ -45,6 +45,13 @@ WHERE id=$1 AND revision=$2 AND status='draft' RETURNING *;
 -- name: SelectHostedReportEvidenceCutoff :one
 -- Run as its own statement, outside the preparation transaction.
 SELECT hosted_report_evidence_cutoff(sqlc.arg(as_of)::timestamptz)::timestamptz AS evidence_cutoff;
+
+-- Waits for a meter hour closer that is in progress. Run with the evidence
+-- cutoff, outside the preparation transaction. The closer holds the control
+-- row while it writes, so after this lock no hold row with an earlier capture
+-- time is uncommitted, and preparation and publication read the same rows.
+-- name: WaitForContainerMeterHourCloser :exec
+SELECT 1 FROM container_meter_reporting_hour_control WHERE singleton FOR SHARE;
 
 -- Sites of the report's monitoring evidence: allocated intervals of the account
 -- with an hourly row inside the period and a coverage segment, captured by the
@@ -82,15 +89,13 @@ SELECT COALESCE((SELECT d.status FROM hosted_report_delivery d WHERE d.report_in
  ORDER BY (d.status='confirmed') DESC,d.id DESC LIMIT 1),'')::text AS delivery_status;
 
 -- name: CreateHostedReportRequest :one
-INSERT INTO hosted_report_request(request_id,organization_id,account_id,received_at,source_ref,requester,scope,owner_id,target_at,limitations,communication_ref,delivery_ref,actor_id)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *;
+INSERT INTO hosted_report_request(request_id,organization_id,account_id,received_at,source_ref,requester,scope,target_at,limitations,communication_ref,delivery_ref,actor_id)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *;
 
 -- name: ListHostedReportRequests :many
 SELECT r.id,r.request_id,r.received_at,r.source_ref,r.requester,r.scope,r.target_at,r.limitations,r.communication_ref,r.delivery_ref,
- r.owner_id,u.user_id AS owner_user_id,
  COALESCE(fulfillment.fulfilled_at,'0001-01-01T00:00:00Z'::timestamptz)::timestamptz AS fulfilled_at, COALESCE(fulfillment.fulfillment_ref,'')::text AS fulfillment_ref
 FROM hosted_report_request r
-JOIN "user" u ON u.id=r.owner_id
 LEFT JOIN LATERAL (
  SELECT recorded.fulfilled_at,recorded.fulfillment_ref FROM (
   SELECT f.delivered_at AS fulfilled_at,f.delivery_ref AS fulfillment_ref
@@ -115,9 +120,6 @@ UPDATE hosted_report SET result=$2,site_ids=$3 WHERE id=$1 AND status='draft' RE
 
 -- name: HostedReportPublicID :one
 SELECT report_id FROM hosted_report WHERE id=$1;
-
--- name: HostedReportingUserUUID :one
-SELECT user_id FROM "user" WHERE id=$1;
 
 -- name: GetHostedReportRequest :one
 SELECT * FROM hosted_report_request WHERE organization_id=$1 AND account_id=$2 AND request_id=$3;

@@ -40,6 +40,7 @@ import {
   CurtailmentMode as ProtoCurtailmentMode,
 } from "@/protoFleet/api/generated/curtailment/v1/curtailment_pb";
 import { getSiteDisplayName, type SiteNameById } from "@/protoFleet/api/siteNames";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
 
 const automationExternalSource = "curtailment_automation";
 const automationSourceLabel = "Curtailment automation";
@@ -78,7 +79,7 @@ export function timestampToIsoString(timestamp?: Timestamp): string | undefined 
     return undefined;
   }
 
-  const date = new Date(Number(timestamp.seconds) * 1000 + Math.floor(timestamp.nanos / 1_000_000));
+  const date = timestampToDate(timestamp, "exact");
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 

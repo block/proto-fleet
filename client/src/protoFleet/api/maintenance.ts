@@ -23,20 +23,11 @@ import {
   TicketStatus,
   WarrantyStatus,
 } from "@/protoFleet/api/generated/maintenance/v1/maintenance_pb";
-import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { isAbortError } from "@/protoFleet/api/requestErrors";
-import { useAuthErrors } from "@/protoFleet/store";
-
-type Callbacks<T> = {
-  signal?: AbortSignal;
-  onSuccess?: (value: T) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
-};
+import { type AbortableRpcCallbacks, useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 
 export type TicketAssetPage = { assets: TicketAsset[]; nextPageToken: string };
 
-export type ListTicketsProps = Callbacks<{
+export type ListTicketsProps = AbortableRpcCallbacks<{
   tickets: RepairTicketSummary[];
   nextPageToken: string;
   totalCount: number;
@@ -48,7 +39,7 @@ export type ListTicketsProps = Callbacks<{
   pageToken?: string;
 };
 
-export type CreateTicketProps = Callbacks<RepairTicket | undefined> & {
+export type CreateTicketProps = AbortableRpcCallbacks<RepairTicket | undefined> & {
   category: TicketCategory;
   component: string;
   description: string;
@@ -72,7 +63,7 @@ export type CreateTicketProps = Callbacks<RepairTicket | undefined> & {
 };
 
 export type PartSelection = { inventoryPartId: bigint; partName: string; quantity: number };
-export type UpdateTicketProps = Callbacks<RepairTicket | undefined> & {
+export type UpdateTicketProps = AbortableRpcCallbacks<RepairTicket | undefined> & {
   id: bigint;
   status?: TicketStatus;
   expectedUpdatedAt: Timestamp;
@@ -125,14 +116,7 @@ const defaultFilter = (filter?: Partial<TicketFilter>) => ({
 });
 
 export const useMaintenanceApi = () => {
-  const { handleAuthErrors } = useAuthErrors();
-  const report = useCallback(
-    (error: unknown, signal: AbortSignal | undefined, onError?: (message: string) => void) => {
-      if (isAbortError(error, signal)) return;
-      handleAuthErrors({ error, onError: (value: unknown) => onError?.(getErrorMessage(value)) });
-    },
-    [handleAuthErrors],
-  );
+  const reportRpcError = useRpcErrorReporter();
 
   const listTickets = useCallback(
     async ({
@@ -159,12 +143,12 @@ export const useMaintenanceApi = () => {
             totalCount: response.totalCount,
           });
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const getTicket = useCallback(
@@ -175,19 +159,19 @@ export const useMaintenanceApi = () => {
       onError,
       onFinally,
       onNotFound,
-    }: Callbacks<RepairTicketDetail | undefined> & { id: bigint; onNotFound?: () => void }) => {
+    }: AbortableRpcCallbacks<RepairTicketDetail | undefined> & { id: bigint; onNotFound?: () => void }) => {
       try {
         if (signal?.aborted) return;
         const response = await maintenanceClient.getRepairTicket({ id }, { signal });
         if (!signal?.aborted) onSuccess?.(response.detail);
       } catch (error) {
         if (!signal?.aborted && error instanceof ConnectError && error.code === Code.NotFound) onNotFound?.();
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const createTicket = useCallback(
@@ -246,12 +230,12 @@ export const useMaintenanceApi = () => {
         );
         if (!signal?.aborted) onSuccess?.(response.ticket);
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const updateTicket = useCallback(
@@ -279,12 +263,12 @@ export const useMaintenanceApi = () => {
         );
         if (!signal?.aborted) onSuccess?.(response.ticket);
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const bulkUpdate = useCallback(
@@ -297,7 +281,7 @@ export const useMaintenanceApi = () => {
       onSuccess,
       onError,
       onFinally,
-    }: Callbacks<number> & {
+    }: AbortableRpcCallbacks<number> & {
       ticketIds: bigint[];
       mutation: BulkTicketMutation;
       clearAssignee?: boolean;
@@ -316,12 +300,12 @@ export const useMaintenanceApi = () => {
         );
         if (!signal?.aborted) onSuccess?.(response.updatedCount);
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const getStats = useCallback(
@@ -331,7 +315,7 @@ export const useMaintenanceApi = () => {
       onSuccess,
       onError,
       onFinally,
-    }: Callbacks<Awaited<ReturnType<typeof maintenanceClient.getTicketStats>>> & {
+    }: AbortableRpcCallbacks<Awaited<ReturnType<typeof maintenanceClient.getTicketStats>>> & {
       filter?: Partial<TicketFilter>;
     }) => {
       try {
@@ -339,27 +323,27 @@ export const useMaintenanceApi = () => {
         const response = await maintenanceClient.getTicketStats({ filter: defaultFilter(filter) }, { signal });
         if (!signal?.aborted) onSuccess?.(response);
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const listAssignees = useCallback(
-    async ({ signal, onSuccess, onError, onFinally }: Callbacks<Assignee[]>) => {
+    async ({ signal, onSuccess, onError, onFinally }: AbortableRpcCallbacks<Assignee[]>) => {
       try {
         if (signal?.aborted) return;
         const response = await maintenanceClient.listAssignees({}, { signal });
         if (!signal?.aborted) onSuccess?.(response.assignees);
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const listCompleted = useCallback(
@@ -374,7 +358,7 @@ export const useMaintenanceApi = () => {
       onSuccess,
       onError,
       onFinally,
-    }: Callbacks<{
+    }: AbortableRpcCallbacks<{
       tickets: RepairTicketSummary[];
       nextPageToken: string;
       totalCount: number;
@@ -401,12 +385,12 @@ export const useMaintenanceApi = () => {
             assigneeFacets: response.assigneeFacets,
           });
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const createComment = useCallback(
@@ -419,7 +403,7 @@ export const useMaintenanceApi = () => {
       onSuccess,
       onError,
       onFinally,
-    }: Callbacks<TicketComment | undefined> & {
+    }: AbortableRpcCallbacks<TicketComment | undefined> & {
       ticketId: bigint;
       text: string;
       idempotencyKey: string;
@@ -433,27 +417,27 @@ export const useMaintenanceApi = () => {
         );
         if (!signal?.aborted) onSuccess?.(response.comment);
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const deleteComment = useCallback(
-    async ({ commentId, signal, onSuccess, onError, onFinally }: Callbacks<void> & { commentId: bigint }) => {
+    async ({ commentId, signal, onSuccess, onError, onFinally }: AbortableRpcCallbacks & { commentId: bigint }) => {
       try {
         if (signal?.aborted) return;
         await maintenanceClient.deleteTicketComment({ id: commentId }, { signal });
         if (!signal?.aborted) onSuccess?.();
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const listTicketAssets = useCallback(
@@ -469,7 +453,7 @@ export const useMaintenanceApi = () => {
       onSuccess,
       onError,
       onFinally,
-    }: Callbacks<TicketAssetPage> & {
+    }: AbortableRpcCallbacks<TicketAssetPage> & {
       siteIds?: bigint[];
       includeUnassigned?: boolean;
       ticketId?: bigint;
@@ -485,12 +469,12 @@ export const useMaintenanceApi = () => {
         );
         if (!signal?.aborted) onSuccess?.(response);
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const updateTarget = useCallback(
@@ -500,17 +484,17 @@ export const useMaintenanceApi = () => {
       onError,
       onFinally,
       ...input
-    }: Callbacks<RepairTicket | undefined> & Omit<UpdateTicketTargetRequest, "$typeName">) => {
+    }: AbortableRpcCallbacks<RepairTicket | undefined> & Omit<UpdateTicketTargetRequest, "$typeName">) => {
       try {
         const response = await maintenanceClient.updateTicketTarget(input, { signal });
         if (!signal?.aborted) onSuccess?.(response.ticket);
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const shareTicket = useCallback(
@@ -520,15 +504,15 @@ export const useMaintenanceApi = () => {
       signal,
       onSuccess,
       onError,
-    }: Callbacks<void> & { ticketId: bigint; expectedUpdatedAt: Timestamp }) => {
+    }: AbortableRpcCallbacks & { ticketId: bigint; expectedUpdatedAt: Timestamp }) => {
       try {
         await maintenanceClient.shareRepairTicket({ ticketId, expectedUpdatedAt }, { signal });
         onSuccess?.();
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       }
     },
-    [report],
+    [reportRpcError],
   );
   const setCommentVisibility = useCallback(
     async ({
@@ -539,7 +523,12 @@ export const useMaintenanceApi = () => {
       signal,
       onSuccess,
       onError,
-    }: Callbacks<void> & { ticketId: bigint; commentId: bigint; internal: boolean; expectedUpdatedAt: Timestamp }) => {
+    }: AbortableRpcCallbacks & {
+      ticketId: bigint;
+      commentId: bigint;
+      internal: boolean;
+      expectedUpdatedAt: Timestamp;
+    }) => {
       try {
         await maintenanceClient.setTicketCommentVisibility(
           { ticketId, commentId, internal, expectedUpdatedAt },
@@ -547,10 +536,10 @@ export const useMaintenanceApi = () => {
         );
         onSuccess?.();
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       }
     },
-    [report],
+    [reportRpcError],
   );
   return {
     shareTicket,

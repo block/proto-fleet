@@ -8,6 +8,7 @@ import { moduleFixture } from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
 import { toCanonicalContainer, toCanonicalSystemInfo } from "@/protoOS/api/adapters/mdkV2/normalize";
 import type { ContainerTopology } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 vi.mock("@/protoOS/api/hooks/useHashboardStatus", () => ({ useHashboardStatus: () => ({}) }));
 const poolAssignment = vi.hoisted(() => ({ inspect: vi.fn(), inspectWorkerNames: vi.fn() }));
@@ -51,7 +52,7 @@ test("keeps the module on screen until a voltage write settles", () => {
   const fixture = moduleFixture();
   const store = useMinerStore.getState();
   store.systemInfo.setSystemInfo(toCanonicalSystemInfo({ info: { id: "ct1-story", product: "CT1" } }));
-  store.hardware.replaceHardware(fixture.hardware);
+  seedHardware(fixture.hardware);
   const topology = fixture.hardware.topology as ContainerTopology;
   const tank = [...topology.tanks.values()][0];
   const module = [...topology.modules.values()][0];
@@ -85,7 +86,7 @@ test("keeps the module on screen until a voltage write settles", () => {
 
 test("mounts the module's power feed", () => {
   const { hardware } = moduleFixture();
-  useMinerStore.getState().hardware.replaceHardware(hardware);
+  seedHardware(hardware);
   const topology = hardware.topology as ContainerTopology;
   const tank = [...topology.tanks.values()][0];
   const module = [...topology.modules.values()][0];
@@ -126,7 +127,7 @@ test("uses the action bar to select the installed boards and open either pool ac
   );
   const store = useMinerStore.getState();
   store.systemInfo.setSystemInfo(toCanonicalSystemInfo({ info: { id: "ct1-story", product: "CT1" } }));
-  store.hardware.replaceHardware(hardware);
+  seedHardware(hardware);
   const topology = hardware.topology as ContainerTopology;
   const tank = [...topology.tanks.values()][0];
   const module = [...topology.modules.values()][0];
@@ -189,7 +190,7 @@ test("uses the action bar to select the installed boards and open either pool ac
 
 test("preserves the voltage outcome while a board dialog covers the module", () => {
   const { hardware } = moduleFixture();
-  useMinerStore.getState().hardware.replaceHardware(hardware);
+  seedHardware(hardware);
   const topology = hardware.topology as ContainerTopology;
   const tank = [...topology.tanks.values()][0];
   const module = [...topology.modules.values()][0];

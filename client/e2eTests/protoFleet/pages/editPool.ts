@@ -1,7 +1,43 @@
 import { expect } from "@playwright/test";
+import { DEFAULT_INTERVAL, DEFAULT_TIMEOUT } from "../config/test.config";
 import { BasePage } from "./base";
 
 export class EditPoolPage extends BasePage {
+  async waitForPairedMinersToReportPools() {
+    // Assignment confirmation precedes telemetry. Use the dashboard's count,
+    // not a temporary absence of issue text while miner rows refresh.
+    await expect
+      .poll(
+        () =>
+          this.page.evaluate(async () => {
+            const response = await fetch(
+              "/api-proxy/fleetmanagement.v1.FleetManagementService/ListMinerStateSnapshots",
+              {
+                method: "POST",
+                credentials: "include",
+                headers: { "Connect-Protocol-Version": "1", "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  pageSize: 1,
+                  filter: {
+                    deviceStatus: ["DEVICE_STATUS_NEEDS_MINING_POOL"],
+                    pairingStatuses: ["PAIRING_STATUS_PAIRED"],
+                  },
+                }),
+              },
+            );
+            if (!response.ok) throw new Error(`Pool readiness request failed: ${response.status}`);
+            const body = await response.json();
+            return body.totalMiners ?? 0;
+          }),
+        {
+          message: "Paired miners still report a missing pool",
+          timeout: DEFAULT_TIMEOUT * 4,
+          intervals: [DEFAULT_INTERVAL],
+        },
+      )
+      .toBe(0);
+  }
+
   private picker() {
     return this.page.getByRole("dialog", { name: "Edit pool", exact: true });
   }

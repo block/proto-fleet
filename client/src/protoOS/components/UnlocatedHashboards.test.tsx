@@ -4,6 +4,7 @@ import { getScopeHealth } from "./StatusModal/scopeHealth";
 import ContainerUnlocatedHashboards from "./UnlocatedHashboards";
 import { toCanonicalContainer, toErrorObservations } from "@/protoOS/api/adapters/mdkV2/normalize";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 const telemetryNow = vi.hoisted(() => vi.fn<() => number>());
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
@@ -69,7 +70,7 @@ it("exposes an unlocated board and its fault without a tank or module", () => {
   const snapshot = toCanonicalContainer(wire, {}, {}, "ct1", now);
   const { reports: errors } = toErrorObservations(wire, "ct1");
   const store = useMinerStore.getState();
-  store.hardware.replaceHardware(snapshot.hardware);
+  seedHardware(snapshot.hardware);
   store.telemetry.mergeTelemetry(snapshot.telemetry);
   store.minerStatus.setErrors(errors);
   render(<ContainerUnlocatedHashboards />);
@@ -117,7 +118,7 @@ it.each([
   board.health = "ok";
   board.healthObservedAt = Date.now();
   board.miningStatus = miningStatus;
-  useMinerStore.getState().hardware.replaceHardware(snapshot.hardware);
+  seedHardware(snapshot.hardware);
   useMinerStore.getState().telemetry.mergeTelemetry(snapshot.telemetry);
   render(<ContainerUnlocatedHashboards />);
   fireEvent.click(screen.getByRole("button", { name: "View hashboards" }));
@@ -160,7 +161,7 @@ it.each(["old", "missing", "future"] as const)("does not renew %s health when in
   const poll = () => {
     const snapshot = toCanonicalContainer(wire, {}, {}, "ct1", Date.now());
     const store = useMinerStore.getState();
-    store.hardware.replaceHardware(snapshot.hardware);
+    seedHardware(snapshot.hardware);
     store.telemetry.mergeTelemetry(snapshot.telemetry);
     store.minerStatus.setErrors(toErrorObservations(wire, "ct1").reports);
   };

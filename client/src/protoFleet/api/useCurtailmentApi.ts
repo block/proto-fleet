@@ -49,9 +49,10 @@ import {
   CurtailmentEventState as ProtoCurtailmentEventState,
   StopCurtailmentRequestSchema,
 } from "@/protoFleet/api/generated/curtailment/v1/curtailment_pb";
-import { assertNotAborted, isAbortError, isAuthOrPermissionError, toError } from "@/protoFleet/api/requestErrors";
+import { assertNotAborted, isAuthOrPermissionError, toError } from "@/protoFleet/api/requestErrors";
 import type { SiteNameById } from "@/protoFleet/api/siteNames";
 import { useAuthErrors } from "@/protoFleet/store";
+import { isAbortError } from "@/shared/utils/abort";
 
 export interface RefreshCurtailmentOptions {
   background?: boolean;

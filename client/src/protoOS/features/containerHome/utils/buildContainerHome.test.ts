@@ -11,6 +11,7 @@ import { toCanonicalContainer, toCanonicalContainerTelemetry } from "@/protoOS/a
 import { asEntityKey, type MetricTimeSeries } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 const now = Date.parse("2026-11-17T19:00:00Z");
 const timestamp = new Date(now).toISOString();
@@ -120,7 +121,7 @@ describe("Home live module summaries", () => {
     const moduleId = asEntityKey([...initial.hardware.topology!.modules.keys()][0]);
     const history = series([[0, 3500]]);
     initial.telemetry.rollupsByEntity.get(moduleId)!.power!.timeSeries = history;
-    useMinerStore.getState().hardware.replaceHardware(initial.hardware);
+    seedHardware(initial.hardware);
     const merge = useMinerStore.getState().telemetry.mergeTelemetry;
     const live = () => buildContainerLive(initial.hardware, useMinerStore.getState().telemetry, "C");
     const expectPopulated = () => {
@@ -159,7 +160,7 @@ describe("Home live module summaries", () => {
       { power: 1000, temperatures: [20] },
       { power: 3000, temperatures: [40] },
     ]);
-    useMinerStore.getState().hardware.replaceHardware(initial.hardware);
+    seedHardware(initial.hardware);
     const merge = useMinerStore.getState().telemetry.mergeTelemetry;
     const live = () => buildContainerLive(initial.hardware, useMinerStore.getState().telemetry, "C");
     merge(initial.telemetry, 1);
@@ -221,7 +222,7 @@ describe("container Home live refresh", () => {
       "ct1",
       NaN,
     );
-    useMinerStore.getState().hardware.replaceHardware(initial.hardware);
+    seedHardware(initial.hardware);
     const merge = useMinerStore.getState().telemetry.mergeTelemetry;
     const reading = (name: string) => {
       const { hardware, telemetry } = useMinerStore.getState();

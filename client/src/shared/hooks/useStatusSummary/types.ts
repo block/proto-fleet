@@ -5,10 +5,12 @@
  * transform their data into before calling the shared status hooks.
  */
 
+import type { ComponentType } from "@/shared/constants/componentVocabulary";
+
 /**
  * Component types supported for status computation
  */
-export type StatusComponentType = "hashboard" | "psu" | "fan" | "controlBoard" | "other";
+export type StatusComponentType = Exclude<ComponentType, "tank">;
 
 /**
  * Normalized error for status computation

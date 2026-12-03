@@ -4,6 +4,7 @@ import { moduleFixture } from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
 import { toCanonicalSystemInfo } from "@/protoOS/api/adapters/mdkV2/normalize";
 import type { ContainerTopology } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 const HealthStory = ({ moduleOnly = false, unknown = false, healthOnly = false }) => {
   const topology = useMinerStore((state) => state.hardware.topology);
@@ -17,7 +18,7 @@ const HealthStory = ({ moduleOnly = false, unknown = false, healthOnly = false }
     const store = useMinerStore.getState();
     store.resetDeviceData();
     store.systemInfo.setSystemInfo(toCanonicalSystemInfo({ info: { id: "ct1-story", product: "CT1" } }));
-    store.hardware.replaceHardware(fixture.hardware);
+    seedHardware(fixture.hardware);
     store.telemetry.mergeTelemetry(fixture.telemetry);
     if (!unknown && !healthOnly)
       store.minerStatus.setErrors([

@@ -18,15 +18,15 @@ func TestHostedReportPrepareAndPublishBusyDeviceAreAtomic(t *testing.T) {
 		t.Run(operation, func(t *testing.T) {
 			f := setup(t)
 			client := f.client(t, "Busy publication device", f.user, hostedaccounts.AllCapabilities)
-			owner, publisher := reportActors(t, f, client.AccountID)
+			_, publisher := reportActors(t, f, client.AccountID)
 			input, _, _ := currentBoardReportingInputs(t, f, client.AccountID)
 			savedReportInputs(t, f, client.AccountID, f.host, input, 0)
 			c := input.Coverage[0]
 			p := reporting.Period{Kind: "ad_hoc", Start: c.Start, End: c.End, AsOf: c.End, Timezone: "UTC"}
-			request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: c.Start, SourceRef: "recorded client request", Requester: "Client", Scope: "Busy-device report", OwnerUserID: owner})
+			request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: c.Start, SourceRef: "recorded client request", Requester: "Client", Scope: "Busy-device report"})
 			require.NoError(t, err)
 			p.RequestRef, p.RequestReceivedAt = request.RequestID, request.ReceivedAt
-			opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: 1, OwnerUserID: owner}
+			opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: 1}
 			var draft hostedaccounts.ReportRecord
 			if operation == "publish" {
 				draft, err = f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, opts)

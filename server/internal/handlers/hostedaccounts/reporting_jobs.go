@@ -25,7 +25,7 @@ func (h *Handler) ListHostReportQueue(ctx context.Context, req *connect.Request[
 		if deniedAccounts[row.AccountID] {
 			continue
 		}
-		item := &pb.HostReportQueueItem{OwnerUsername: row.OwnerUsername, QueueId: row.QueueID, AccountId: row.AccountID, AccountName: row.AccountName, Kind: row.Kind, OwnerUserId: row.OwnerUserID, Deadlines: reportingDeadlinesDTO(row.Deadlines), Reasons: row.Reasons, DeliveryStatus: row.DeliveryStatus, NotificationStatus: row.NotificationStatus, Generation: row.Generation, Attempts: row.Attempts, CanAcknowledge: row.CanAcknowledge, CanRetry: row.CanRetry}
+		item := &pb.HostReportQueueItem{QueueId: row.QueueID, AccountId: row.AccountID, AccountName: row.AccountName, Kind: row.Kind, Deadlines: reportingDeadlinesDTO(row.Deadlines), Reasons: row.Reasons, DeliveryStatus: row.DeliveryStatus, NotificationStatus: row.NotificationStatus, Generation: row.Generation, Attempts: row.Attempts, CanAcknowledge: row.CanAcknowledge, CanRetry: row.CanRetry}
 		if !row.Period.Start.IsZero() {
 			item.Period = reportingPeriodDTO(row.Period)
 		}

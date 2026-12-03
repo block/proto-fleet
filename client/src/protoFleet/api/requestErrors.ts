@@ -37,14 +37,6 @@ export function assertNotAborted(signal?: AbortSignal): void {
   }
 }
 
-export function isAbortError(error: unknown, signal?: AbortSignal): boolean {
-  if (error instanceof DOMException && error.name === "AbortError") {
-    return true;
-  }
-
-  return error instanceof ConnectError && error.code === Code.Canceled && Boolean(signal?.aborted);
-}
-
 export function isAuthOrPermissionError(error: unknown): boolean {
   return error instanceof ConnectError && authOrPermissionErrorCodes.has(error.code);
 }

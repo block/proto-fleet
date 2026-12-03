@@ -39,6 +39,7 @@ import {
 import { type ReleaseChannelsApi, useReleaseChannels } from "@/protoFleet/api/useReleaseChannels";
 import { defaultBehavior } from "@/protoFleet/features/settings/components/ReleaseChannels/behaviorUtils";
 import ModelMinersModal from "@/protoFleet/features/settings/components/ReleaseChannels/ModelMinersModal";
+import { createDeferred } from "@/tests/deferred";
 
 // The default poll interval is 50 ms. That interval is most of the run time of this file.
 const waitFor: typeof waitForDefault = (callback, options) => waitForDefault(callback, { interval: 1, ...options });
@@ -189,16 +190,6 @@ const rollbackSuccessor = create(RolloutSchema, {
   createdAt: create(TimestampSchema, { seconds: 300n }),
   updatedAt: create(TimestampSchema, { seconds: 300n }),
 });
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: Error) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
 
 function capturePollingTimer() {
   const setInterval = globalThis.setInterval;
@@ -409,7 +400,7 @@ describe("useReleaseChannels", () => {
         : stage === "miner names"
           ? mockListMinerStateSnapshots
           : mockListRollouts;
-    const page = deferred<object>();
+    const page = createDeferred<object>();
     const original = rpc.getMockImplementation()!;
     let signal: AbortSignal | undefined;
     rpc.mockImplementation((request, options) => {
@@ -478,9 +469,9 @@ describe("useReleaseChannels", () => {
         names: result.current.minerNames,
       };
       expireMinerNames();
-      const delta = deferred<ListRolloutsResponse>();
-      const active = deferred<ListRolloutsResponse>();
-      const names = deferred<{ miners: { deviceIdentifier: string; name: string }[]; cursor: string }>();
+      const delta = createDeferred<ListRolloutsResponse>();
+      const active = createDeferred<ListRolloutsResponse>();
+      const names = createDeferred<{ miners: { deviceIdentifier: string; name: string }[]; cursor: string }>();
       const coreSignals: AbortSignal[] = [];
       let namesSignal: AbortSignal | undefined;
       mockListRollouts.mockImplementation(({ status }, { signal }) => {
@@ -551,7 +542,7 @@ describe("useReleaseChannels", () => {
   });
 
   it("ignores an abandoned names scan's late authentication failure after a new login", async () => {
-    const names = deferred<never>();
+    const names = createDeferred<never>();
     let oldSignal: AbortSignal | undefined;
     mockListMinerStateSnapshots.mockImplementationOnce((_request, { signal }) => {
       oldSignal = signal;
@@ -577,8 +568,11 @@ describe("useReleaseChannels", () => {
     mockListReleaseChannels.mockImplementation(({ cursor }) =>
       Promise.resolve({ channels: cursor ? channels.slice(5) : channels.slice(0, 5), cursor: cursor ? "" : "next" }),
     );
-    const details = new Map<bigint, ReturnType<typeof deferred<{ channel: typeof canary }>>>();
-    const groups = new Map<bigint, ReturnType<typeof deferred<{ modelGroups: (typeof rigGroup)[]; cursor: string }>>>();
+    const details = new Map<bigint, ReturnType<typeof createDeferred<{ channel: typeof canary }>>>();
+    const groups = new Map<
+      bigint,
+      ReturnType<typeof createDeferred<{ modelGroups: (typeof rigGroup)[]; cursor: string }>>
+    >();
     let active = 0;
     let maximum = 0;
     const track = <T,>(request: Promise<T>) => {
@@ -589,13 +583,13 @@ describe("useReleaseChannels", () => {
       });
     };
     mockGetReleaseChannel.mockImplementation(({ channelId }) => {
-      const pending = deferred<{ channel: typeof canary }>();
+      const pending = createDeferred<{ channel: typeof canary }>();
       details.set(channelId, pending);
       return track(pending.promise);
     });
     mockListReleaseChannelModelGroups.mockImplementation(({ channelId, cursor }) => {
       if (!cursor) return track(Promise.resolve({ modelGroups: [rigGroup], cursor: "groups-2" }));
-      const pending = deferred<{ modelGroups: (typeof rigGroup)[]; cursor: string }>();
+      const pending = createDeferred<{ modelGroups: (typeof rigGroup)[]; cursor: string }>();
       groups.set(channelId, pending);
       return track(pending.promise);
     });
@@ -638,8 +632,10 @@ describe("useReleaseChannels", () => {
       );
       mockListReleaseChannels.mockResolvedValue({ channels, cursor: "" });
       mockListRollouts.mockResolvedValue(create(ListRolloutsResponseSchema, { pollCursor: "uncommitted" }));
-      const details = Array.from({ length: 4 }, () => deferred<{ channel: typeof canary }>());
-      const groups = Array.from({ length: 4 }, () => deferred<{ modelGroups: (typeof rigGroup)[]; cursor: string }>());
+      const details = Array.from({ length: 4 }, () => createDeferred<{ channel: typeof canary }>());
+      const groups = Array.from({ length: 4 }, () =>
+        createDeferred<{ modelGroups: (typeof rigGroup)[]; cursor: string }>(),
+      );
       const signals: AbortSignal[] = [];
       mockGetReleaseChannel.mockImplementation(({ channelId }, { signal }) => {
         signals.push(signal);
@@ -694,8 +690,10 @@ describe("useReleaseChannels", () => {
         create(ReleaseChannelSummarySchema, { id: BigInt(index + 1) }),
       );
       mockListReleaseChannels.mockResolvedValue({ channels, cursor: "" });
-      const details = Array.from({ length: 4 }, () => deferred<{ channel: typeof canary }>());
-      const groups = Array.from({ length: 4 }, () => deferred<{ modelGroups: (typeof rigGroup)[]; cursor: string }>());
+      const details = Array.from({ length: 4 }, () => createDeferred<{ channel: typeof canary }>());
+      const groups = Array.from({ length: 4 }, () =>
+        createDeferred<{ modelGroups: (typeof rigGroup)[]; cursor: string }>(),
+      );
       const signals: AbortSignal[] = [];
       mockGetReleaseChannel.mockImplementation(({ channelId }, { signal }) => {
         signals.push(signal);
@@ -957,7 +955,7 @@ describe("useReleaseChannels", () => {
     async (oldContext) => {
       const { result, rerender, unmount } = renderHook(() => useReleaseChannels());
       await waitFor(() => expect(result.current.hasLoaded).toBe(true));
-      const pendingWrite = deferred<object>();
+      const pendingWrite = createDeferred<object>();
       mockCancelRollout.mockReturnValueOnce(pendingWrite.promise);
       let mutation!: Promise<void>;
       await act(async () => {
@@ -1044,7 +1042,7 @@ describe("useReleaseChannels", () => {
       model,
       firmwareFileId: `${manufacturer}-fw`,
     }));
-    const response = deferred<object>();
+    const response = createDeferred<object>();
     mockApplyReleaseChannelFirmware.mockReturnValueOnce(response.promise);
     const mutation = result.current.applyFirmware(canary.id, assignments);
     const newer = create(RolloutSchema, { ...first, revision: 3n, state: RolloutState.PAUSED });
@@ -1114,7 +1112,7 @@ describe("useReleaseChannels", () => {
   it("does not retain applied rollouts when the successful response belongs to a replaced session", async () => {
     const { result, rerender } = renderHook(() => useReleaseChannels());
     await waitFor(() => expect(result.current.hasLoaded).toBe(true));
-    const response = deferred<object>();
+    const response = createDeferred<object>();
     mockApplyReleaseChannelFirmware.mockReturnValueOnce(response.promise);
     const mutation = result.current.applyFirmware(canary.id, [
       { manufacturer: "Proto", model: "Rig", firmwareFileId: "new-firmware" },
@@ -1314,11 +1312,11 @@ describe("useReleaseChannels", () => {
     mockListReleaseChannelModelGroups.mockResolvedValue({ modelGroups: [rollbackGroup], cursor: "" });
     const { result } = renderHook(() => useReleaseChannels());
     await waitFor(() => expect(result.current.hasLoaded).toBe(true));
-    const control = deferred<object>();
+    const control = createDeferred<object>();
     mockPauseRollout.mockReturnValueOnce(control.promise);
     const pause = result.current.pauseRollout(rollbackSource.id, 6n);
-    const oldPoll = deferred<ListRolloutsResponse>();
-    const postWrite = deferred<ListRolloutsResponse>();
+    const oldPoll = createDeferred<ListRolloutsResponse>();
+    const postWrite = createDeferred<ListRolloutsResponse>();
     const responses = [oldPoll.promise, postWrite.promise];
     const cursors: string[] = [];
     mockListRollouts.mockImplementation(({ status, pollCursor }) => {
@@ -1396,7 +1394,7 @@ describe("useReleaseChannels", () => {
     mockListReleaseChannelModelGroups.mockResolvedValue({ modelGroups: [rollbackGroup], cursor: "" });
     const { result } = renderHook(() => useReleaseChannels());
     await waitFor(() => expect(result.current.hasLoaded).toBe(true));
-    const earlier = deferred<object>();
+    const earlier = createDeferred<object>();
     mockRollbackReleaseChannelFirmware.mockReturnValueOnce(earlier.promise);
     const pendingEarlier = result.current.rollbackFirmware(rollbackSource);
     // Another view can observe and roll back the first successor while the
@@ -1445,7 +1443,7 @@ describe("useReleaseChannels", () => {
     mockListReleaseChannelModelGroups.mockResolvedValue({ modelGroups: [rollbackGroup], cursor: "" });
     const { result } = renderHook(() => useReleaseChannels());
     await waitFor(() => expect(result.current.hasLoaded).toBe(true));
-    const response = deferred<object>();
+    const response = createDeferred<object>();
     mockRollbackReleaseChannelFirmware.mockReturnValueOnce(response.promise);
     const pending = result.current.rollbackFirmware(rollbackSource);
     const newest = create(RolloutSchema, { ...rollbackSuccessor, id: 13n, assignmentGeneration: 6n, revision: 3n });
@@ -1502,7 +1500,7 @@ describe("useReleaseChannels", () => {
       mockListReleaseChannelModelGroups.mockResolvedValue({ modelGroups: [rollbackGroup], cursor: "" });
       const { result, rerender, unmount } = renderHook(() => useReleaseChannels());
       await waitFor(() => expect(result.current.hasLoaded).toBe(true));
-      const response = deferred<object>();
+      const response = createDeferred<object>();
       mockRollbackReleaseChannelFirmware.mockReturnValueOnce(response.promise);
       const mutation = result.current.rollbackFirmware(rollbackSource);
       if (oldContext === "unmounted hook") unmount();
@@ -1539,8 +1537,8 @@ describe("useReleaseChannels", () => {
       mockListRollouts.mockResolvedValue(create(ListRolloutsResponseSchema, { rollouts: [initial], pollCursor }));
       const { result } = renderHook(() => useReleaseChannels());
       await waitFor(() => expect(result.current.hasLoaded).toBe(true));
-      const oldPoll = deferred<ListRolloutsResponse>();
-      const followUp = deferred<ListRolloutsResponse>();
+      const oldPoll = createDeferred<ListRolloutsResponse>();
+      const followUp = createDeferred<ListRolloutsResponse>();
       const responses = [oldPoll.promise, followUp.promise];
       const cursors: string[] = [];
       mockListRollouts.mockImplementation((request) => {
@@ -1584,7 +1582,7 @@ describe("useReleaseChannels", () => {
     mockListRollouts.mockResolvedValue(create(ListRolloutsResponseSchema, { rollouts: [initial] }));
     const { result } = renderHook(() => useReleaseChannels());
     await waitFor(() => expect(result.current.hasLoaded).toBe(true));
-    const response = deferred<object>();
+    const response = createDeferred<object>();
     mockPauseRollout.mockReturnValueOnce(response.promise);
     const mutation = result.current.pauseRollout(initial.id, initial.revision);
     const newer = create(RolloutSchema, { ...initial, revision: 3n, state: RolloutState.IN_PROGRESS });
@@ -1626,7 +1624,7 @@ describe("useReleaseChannels", () => {
       mockListRollouts.mockResolvedValue(create(ListRolloutsResponseSchema, { rollouts: [initial] }));
       const { result, rerender, unmount } = renderHook(() => useReleaseChannels());
       await waitFor(() => expect(result.current.hasLoaded).toBe(true));
-      const response = deferred<object>();
+      const response = createDeferred<object>();
       mockCancelRollout.mockReturnValueOnce(response.promise);
       const mutation = result.current.cancelRollout(initial.id, initial.revision);
       if (oldContext === "unmounted hook") unmount();
@@ -1732,7 +1730,7 @@ describe("useReleaseChannels", () => {
       const { result, rerender, unmount } = renderHook(() => useReleaseChannels());
       await waitFor(() => expect(result.current.hasLoaded).toBe(true));
       const oldPreview = create(PreviewReleaseChannelScopeResponseSchema, { minerCount: 99 });
-      const response = deferred<typeof oldPreview>();
+      const response = createDeferred<typeof oldPreview>();
       mockPreviewReleaseChannelScope.mockReturnValueOnce(response.promise);
       const controller = new AbortController();
       const reason = new Error("Scope preview was replaced");
@@ -1848,7 +1846,7 @@ describe("useReleaseChannels", () => {
       preCanceled.abort();
       await expect(call(result.current, preCanceled.signal)).rejects.toMatchObject({ name: "AbortError" });
       expect(rpc).not.toHaveBeenCalled();
-      const page = deferred<typeof firstPage>();
+      const page = createDeferred<typeof firstPage>();
       rpc.mockReturnValueOnce(page.promise);
       const controller = new AbortController();
       const pending = call(result.current, controller.signal);
@@ -1866,7 +1864,7 @@ describe("useReleaseChannels", () => {
     async ({ rpc, call }) => {
       const { result } = renderHook(() => useReleaseChannels());
       await waitFor(() => expect(result.current.hasLoaded).toBe(true));
-      const page = deferred<never>();
+      const page = createDeferred<never>();
       rpc.mockReturnValueOnce(page.promise);
       const controller = new AbortController();
       const pending = call(result.current, controller.signal);
@@ -1898,7 +1896,7 @@ describe("useReleaseChannels", () => {
     async ({ rpc, call, firstPage }) => {
       const { result, rerender } = renderHook(() => useReleaseChannels());
       await waitFor(() => expect(result.current.hasLoaded).toBe(true));
-      const page = deferred<typeof firstPage>();
+      const page = createDeferred<typeof firstPage>();
       rpc.mockReturnValueOnce(page.promise);
       const details = call(result.current);
       expect(rpc).toHaveBeenCalledTimes(1);
@@ -1958,7 +1956,7 @@ describe("useReleaseChannels", () => {
     expect(result.current.error).toBe(error);
     expect(result.current.hasLoaded).toBe(false);
     expect(mockHandleAuthErrors).toHaveBeenCalledWith({ error });
-    const baseline = deferred<ListRolloutsResponse>();
+    const baseline = createDeferred<ListRolloutsResponse>();
     mockListRollouts.mockReturnValueOnce(baseline.promise);
     mockAuth.sessionGeneration += 1;
     rerender();
@@ -1982,9 +1980,9 @@ describe("useReleaseChannels", () => {
     );
     const { result } = renderHook(() => useReleaseChannels());
     await waitFor(() => expect(result.current.isLoading).toBe(false));
-    const oldPoll = deferred<ListRolloutsResponse>();
-    const firstRefresh = deferred<ListRolloutsResponse>();
-    const secondRefresh = deferred<ListRolloutsResponse>();
+    const oldPoll = createDeferred<ListRolloutsResponse>();
+    const firstRefresh = createDeferred<ListRolloutsResponse>();
+    const secondRefresh = createDeferred<ListRolloutsResponse>();
     const responses = [oldPoll, firstRefresh, secondRefresh];
     const cursors: string[] = [];
     mockListRollouts.mockImplementation(({ status, pollCursor }) => {
@@ -2000,8 +1998,8 @@ describe("useReleaseChannels", () => {
     });
     expect(cursors).toEqual(["initial-token"]);
 
-    const cancel = deferred<object>();
-    const pause = deferred<object>();
+    const cancel = createDeferred<object>();
+    const pause = createDeferred<object>();
     mockCancelRollout.mockReturnValueOnce(cancel.promise);
     mockPauseRollout.mockReturnValueOnce(pause.promise);
     let firstDone = false;
@@ -2195,7 +2193,7 @@ describe("useReleaseChannels", () => {
 
   it("holds the names scan until its miner pages settle after the container list fails", async () => {
     const poll = capturePollingTimer();
-    const lastPage = deferred<{ miners: { deviceIdentifier: string; name: string }[]; cursor: string }>();
+    const lastPage = createDeferred<{ miners: { deviceIdentifier: string; name: string }[]; cursor: string }>();
     mockListMinerStateSnapshots
       .mockResolvedValueOnce({ miners: [{ deviceIdentifier: "rig-001", name: "Rig A01" }], cursor: "names-2" })
       .mockReturnValueOnce(lastPage.promise);
@@ -2231,7 +2229,7 @@ describe("useReleaseChannels", () => {
     const poll = capturePollingTimer();
     let now = Date.now();
     vi.spyOn(Date, "now").mockImplementation(() => now);
-    const initialLastPage = deferred<{ miners: { deviceIdentifier: string; name: string }[]; cursor: string }>();
+    const initialLastPage = createDeferred<{ miners: { deviceIdentifier: string; name: string }[]; cursor: string }>();
     let updatedNames = false;
     mockListMinerStateSnapshots.mockImplementation(({ cursor }) => {
       if (cursor && !updatedNames) return initialLastPage.promise;
@@ -2283,7 +2281,7 @@ describe("useReleaseChannels", () => {
 
   it("loads and mutates channels while a paged names scan is stalled, then publishes only complete names", async () => {
     const poll = capturePollingTimer();
-    const lastNames = deferred<{ miners: { deviceIdentifier: string; name: string }[]; cursor: string }>();
+    const lastNames = createDeferred<{ miners: { deviceIdentifier: string; name: string }[]; cursor: string }>();
     mockListMinerStateSnapshots
       .mockResolvedValueOnce({ miners: [{ deviceIdentifier: "rig-001", name: "First name" }], cursor: "names-2" })
       .mockReturnValueOnce(lastNames.promise);
@@ -2329,7 +2327,7 @@ describe("useReleaseChannels", () => {
     await waitFor(() => expect(result.current.hasLoaded).toBe(true));
     const completeNames = result.current.minerNames;
     expireMinerNames();
-    const laterNames = deferred<{ miners: { deviceIdentifier: string; name: string }[]; cursor: string }>();
+    const laterNames = createDeferred<{ miners: { deviceIdentifier: string; name: string }[]; cursor: string }>();
     mockListMinerStateSnapshots
       .mockResolvedValueOnce({ miners: [{ deviceIdentifier: "rig-002", name: "Partial" }], cursor: "names-2" })
       .mockReturnValueOnce(laterNames.promise);
@@ -2359,7 +2357,7 @@ describe("useReleaseChannels", () => {
   });
 
   it("handles an independent names scan's authentication failure once across overlapping refreshes", async () => {
-    const names = deferred<never>();
+    const names = createDeferred<never>();
     mockListMinerStateSnapshots.mockReturnValueOnce(names.promise);
     const { result } = renderHook(() => useReleaseChannels());
     await waitFor(() => expect(result.current.hasLoaded).toBe(true));
@@ -2385,7 +2383,7 @@ describe("useReleaseChannels", () => {
       names: result.current.minerNames,
     };
     expireMinerNames();
-    const names = deferred<{ miners: { deviceIdentifier: string; name: string }[]; cursor: string }>();
+    const names = createDeferred<{ miners: { deviceIdentifier: string; name: string }[]; cursor: string }>();
     mockListMinerStateSnapshots.mockReturnValueOnce(names.promise);
     const coreError = new ConnectError("rollout service unavailable", Code.Unavailable);
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -2412,7 +2410,7 @@ describe("useReleaseChannels", () => {
   });
 
   it("isolates the name cache from a previous session's late scan", async () => {
-    const oldNames = deferred<{ miners: { deviceIdentifier: string; name: string }[]; cursor: string }>();
+    const oldNames = createDeferred<{ miners: { deviceIdentifier: string; name: string }[]; cursor: string }>();
     mockListMinerStateSnapshots.mockReturnValueOnce(oldNames.promise).mockResolvedValue({
       miners: [{ deviceIdentifier: "rig-002", name: "New session name" }],
       cursor: "",
@@ -2519,8 +2517,8 @@ describe("useReleaseChannels", () => {
       );
       const { result, rerender } = renderHook(() => useReleaseChannels());
       await waitFor(() => expect(result.current.isLoading).toBe(false));
-      const oldDelta = deferred<ListRolloutsResponse>();
-      const newBaseline = deferred<ListRolloutsResponse>();
+      const oldDelta = createDeferred<ListRolloutsResponse>();
+      const newBaseline = createDeferred<ListRolloutsResponse>();
       let newBaselinePending = true;
       mockListRollouts.mockImplementation(({ status, pollCursor }) => {
         if (status === RolloutStatus.ACTIVE && pollCursor === undefined)
@@ -2640,7 +2638,7 @@ describe("useReleaseChannels", () => {
     const poll = capturePollingTimer();
     const { result } = renderHook(() => useReleaseChannels());
     await waitFor(() => expect(result.current.isLoading).toBe(false));
-    const pendingRollouts = deferred<ListRolloutsResponse>();
+    const pendingRollouts = createDeferred<ListRolloutsResponse>();
     mockListRollouts.mockReturnValueOnce(pendingRollouts.promise);
 
     await act(async () => {
@@ -2669,7 +2667,7 @@ describe("useReleaseChannels", () => {
       const { result } = renderHook(() => useReleaseChannels());
       await waitFor(() => expect(result.current.isLoading).toBe(false));
       const oldSnapshot = create(ListReleaseChannelsResponseSchema, { channels: [canarySummary] });
-      const oldPoll = deferred<typeof oldSnapshot>();
+      const oldPoll = createDeferred<typeof oldSnapshot>();
       mockListReleaseChannels.mockReturnValueOnce(oldPoll.promise);
       await act(async () => {
         poll();
@@ -2678,7 +2676,7 @@ describe("useReleaseChannels", () => {
 
       const stable = create(ReleaseChannelSchema, { id: 2n, name: "Stable" });
       const freshRollout = create(RolloutSchema, { ...rollout, revision: 2n });
-      const freshRolloutPage = deferred<ListRolloutsResponse>();
+      const freshRolloutPage = createDeferred<ListRolloutsResponse>();
       mockGetReleaseChannel.mockImplementation(({ channelId }) =>
         Promise.resolve({ channel: channelId === 2n ? stable : canary }),
       );
@@ -2867,7 +2865,7 @@ describe("useReleaseChannels", () => {
     const { result } = renderHook(() => useReleaseChannels());
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.rollouts).toHaveLength(2);
-    const delta = deferred<ListRolloutsResponse>();
+    const delta = createDeferred<ListRolloutsResponse>();
     mockListRollouts.mockImplementation(({ status }) =>
       status === RolloutStatus.ACTIVE
         ? Promise.resolve(create(ListRolloutsResponseSchema, { pollCursor: "unused" }))
@@ -3617,7 +3615,7 @@ describe("useReleaseChannels", () => {
     async (change) => {
       const { result, rerender, unmount } = renderHook(() => useReleaseChannels());
       await waitFor(() => expect(result.current.hasLoaded).toBe(true));
-      const page = deferred<ListRolloutsResponse>();
+      const page = createDeferred<ListRolloutsResponse>();
       mockListRollouts.mockReturnValueOnce(page.promise);
       const controller = new AbortController();
       const pending = result.current.listChannelRollouts(1n, controller.signal);
@@ -3643,7 +3641,7 @@ describe("useReleaseChannels", () => {
   it("stops channel history pagination when authentication changes before React rerenders", async () => {
     const { result } = renderHook(() => useReleaseChannels());
     await waitFor(() => expect(result.current.hasLoaded).toBe(true));
-    const page = deferred<ListRolloutsResponse>();
+    const page = createDeferred<ListRolloutsResponse>();
     mockListRollouts.mockReturnValueOnce(page.promise);
     const rejected = expect(result.current.listChannelRollouts(1n)).rejects.toThrow("Your session changed");
     mockAuth.sessionGeneration += 1;
@@ -3658,7 +3656,7 @@ describe("useReleaseChannels", () => {
     async (change) => {
       const { result, unmount } = renderHook(() => useReleaseChannels());
       await waitFor(() => expect(result.current.hasLoaded).toBe(true));
-      const page = deferred<never>();
+      const page = createDeferred<never>();
       mockListRollouts
         .mockResolvedValueOnce(create(ListRolloutsResponseSchema, { rollouts: [rollout], cursor: "history-2" }))
         .mockReturnValueOnce(page.promise);

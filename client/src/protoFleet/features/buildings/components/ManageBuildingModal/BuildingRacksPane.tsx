@@ -4,6 +4,7 @@ import { type BuildingAssignmentMode, type GridCellKey, parseCellKey } from "./t
 import { ArrowRight, Checkmark, DismissTiny } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import Header from "@/shared/components/Header";
+import { countLabel } from "@/shared/utils/countLabel";
 
 interface AssignedRackRow {
   rackId: bigint;
@@ -216,7 +217,7 @@ const BuildingRacksPane = ({
         )}
         {unassignedMinerCount ? (
           <p className="text-200 text-text-primary-50" data-testid="manage-building-unassigned-miners">
-            {unassignedMinerCount} {unassignedMinerCount === 1 ? "miner" : "miners"} unassigned to a rack
+            {countLabel(unassignedMinerCount, "miner")} unassigned to a rack
           </p>
         ) : null}
       </section>

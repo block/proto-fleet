@@ -39,6 +39,7 @@ import { iconSizes } from "@/shared/assets/icons/constants";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import RowActionsMenu, { type RowAction } from "@/shared/components/RowActionsMenu";
 import { pushToast, removeToast, STATUSES, updateToast } from "@/shared/features/toaster";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export type GroupScope = {
   kind: "site" | "building" | "rack";
@@ -118,11 +119,6 @@ type ScopedMinerLookupResult = {
   includesUnauthenticatedMiner: boolean;
 };
 
-const pluralizeScopeKind = (kind: GroupScope["kind"], count: number) => {
-  if (count === 1) return kind;
-  return kind === "site" ? "sites" : kind === "building" ? "buildings" : "racks";
-};
-
 const capitalizeScopeKind = (kind: GroupScope["kind"]) => kind.charAt(0).toUpperCase() + kind.slice(1);
 
 const FleetGroupActionsMenu = ({
@@ -138,7 +134,7 @@ const FleetGroupActionsMenu = ({
   const scopeKind = scopes[0]?.kind ?? "site";
   const scopeIds = useMemo(() => scopes.map((scope) => scope.id), [scopes]);
   const scopeLabel = useMemo(
-    () => (scopes.length === 1 ? scopes[0]?.name : `${scopes.length} ${pluralizeScopeKind(scopeKind, scopes.length)}`),
+    () => (scopes.length === 1 ? scopes[0]?.name : countLabel(scopes.length, scopeKind)),
     [scopeKind, scopes],
   );
   const emptyScopeMessage = useMemo(

@@ -3,7 +3,7 @@ import { action } from "storybook/actions";
 import { removePoolAttempt, savePoolAttempt } from "./attemptStorage";
 import PoolAssignmentDialog from "./PoolAssignmentDialog";
 import type { PoolAssignmentAttempt, PoolAssignmentService } from "@/protoOS/api/adapters/poolAssignment";
-import { newUUID } from "@/protoOS/utils/uuid";
+import { newUUID } from "@/shared/utils/uuid";
 
 const boards = Array.from({ length: 60 }, (_, index) => ({
   mac: `aa:bb:cc:00:00:${index.toString(16).padStart(2, "0")}`,

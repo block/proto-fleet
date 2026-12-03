@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { minerCommandClient } from "@/protoFleet/api/clients";
 import type { GetCommandBatchDeviceResultsResponse } from "@/protoFleet/api/generated/minercommand/v1/command_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { useAuthErrors } from "@/protoFleet/store";
+import { usePoll } from "@/shared/hooks/usePoll";
 
 interface BatchDeviceResultsState {
   data: GetCommandBatchDeviceResultsResponse | null;
@@ -73,13 +74,17 @@ export function useCommandBatchDeviceResults({
     ? cache[activeBatchId]?.data?.status === "finished" || cache[activeBatchId]?.data?.detailsPruned === true
     : true;
 
-  useEffect(() => {
-    if (!pollIntervalMs || !activeBatchId || isTerminal) return;
-    const intervalId = setInterval(() => {
-      void fetch(activeBatchId);
-    }, pollIntervalMs);
-    return () => clearInterval(intervalId);
-  }, [pollIntervalMs, activeBatchId, isTerminal, fetch]);
+  // The caller makes the first fetch. `fetchData` returns nothing, so the rate is fixed.
+  usePoll({
+    fetchData: () => {
+      if (activeBatchId) void fetch(activeBatchId);
+    },
+    params: activeBatchId,
+    poll: true,
+    pollIntervalMs,
+    enabled: !!pollIntervalMs && !!activeBatchId && !isTerminal,
+    immediate: false,
+  });
 
   const getResult = useCallback(
     (batchId: string): BatchDeviceResultsState => {

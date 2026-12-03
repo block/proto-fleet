@@ -53,7 +53,7 @@ func TestReviewedSharedMeterAllocationsCannotDoubleConsumption(t *testing.T) {
 
 func TestReportingScheduleRequiresExplicitBoundaries(t *testing.T) {
 	in := Inputs{Configuration: Configuration{Timezone: "UTC", ReportingYearMonth: 1, ReportingYearDay: 1}}
-	in.Configuration.Schedule = &Schedule{OwnerUserID: "0f514167-e33a-45df-8a16-c76ea3551ef4", SourceRef: "approved reporting calendar", MonthlyStart: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	in.Configuration.Schedule = &Schedule{SourceRef: "approved reporting calendar", MonthlyStart: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 	require.NoError(t, in.Validate())
 	in.Configuration.Schedule.MonthlyStart = in.Configuration.Schedule.MonthlyStart.Add(time.Hour)
 	require.Error(t, in.Validate(), "calendar starts must be explicit local midnight boundaries")
@@ -69,7 +69,7 @@ func TestReportingScheduleRequiresExplicitBoundaries(t *testing.T) {
 func TestReportingYearRejectsLeapDayUntilNonLeapRuleIsDefined(t *testing.T) {
 	in := Inputs{Configuration: Configuration{Timezone: "UTC", ReportingYearMonth: 2, ReportingYearDay: 29}}
 	require.ErrorContains(t, in.Validate(), "February 29")
-	in.Configuration.Schedule = &Schedule{OwnerUserID: "0f514167-e33a-45df-8a16-c76ea3551ef4", SourceRef: "calendar", AnnualStart: time.Date(2024, 2, 29, 0, 0, 0, 0, time.UTC)}
+	in.Configuration.Schedule = &Schedule{SourceRef: "calendar", AnnualStart: time.Date(2024, 2, 29, 0, 0, 0, 0, time.UTC)}
 	require.ErrorContains(t, in.Validate(), "February 29")
 	in.Configuration.ReportingYearDay = 28
 	in.Configuration.Schedule.AnnualStart = time.Date(2024, 2, 28, 0, 0, 0, 0, time.UTC)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { create } from "zustand";
 import { type AlarmAction, type AlarmReadback, alarmReadback } from "../utils/plantAlarms";
 import type { PlantTelemetry } from "@/protoOS/store/contract";
@@ -64,18 +64,6 @@ export const acknowledgedOutcome = (action: AlarmAction): Extract<PlantAlarmOutc
     afterRequestId: state.requestSequence,
     acknowledgedAtMs: Date.now(),
   };
-};
-
-// Keeps observation ages and the readback windows current between polls. While disabled the clock
-// stands still; a host that only needs it for a sent command can leave it off the rest of the time.
-export const useNow = (enabled = true) => {
-  const [nowMs, setNowMs] = useState(Date.now);
-  useEffect(() => {
-    if (!enabled) return;
-    const id = setInterval(() => setNowMs(Date.now()), 1_000);
-    return () => clearInterval(id);
-  }, [enabled]);
-  return nowMs;
 };
 
 export const WAITING_MESSAGE = "Sent; waiting for the controller to report…";

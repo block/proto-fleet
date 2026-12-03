@@ -2696,7 +2696,6 @@ type HostedReport struct {
 	Result              json.RawMessage
 	SiteIds             []int64
 	CreatedBy           int64
-	OwnerID             int64
 	Status              string
 	Revision            int64
 	IssuedAt            sql.NullTime
@@ -2744,7 +2743,6 @@ type HostedReportQueue struct {
 	OrganizationID      int64
 	AccountID           int64
 	WorkKey             string
-	OwnerID             int64
 	SiteIds             []int64
 	Projection          json.RawMessage
 	Fingerprint         string
@@ -2778,7 +2776,6 @@ type HostedReportRequest struct {
 	SourceRef        string
 	Requester        string
 	Scope            string
-	OwnerID          int64
 	TargetAt         time.Time
 	Limitations      string
 	CommunicationRef string

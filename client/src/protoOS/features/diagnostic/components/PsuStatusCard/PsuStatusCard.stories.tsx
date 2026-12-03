@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { Meta, StoryObj } from "@storybook/react";
 import PsuStatusCard from "./PsuStatusCard";
-import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedPsu, seedPsuTelemetry } from "@/protoOS/tests/seedMinerStore";
 
 // Configuration for different stories
 const storyConfigs: Record<
@@ -62,8 +62,6 @@ const StoreDecorator = (Story: any, context: any) => {
   const slot = context.args.slot;
 
   useEffect(() => {
-    const store = useMinerStore.getState();
-
     // Get config for this slot
     const config = storyConfigs[slot] || {
       slot: 1,
@@ -75,7 +73,7 @@ const StoreDecorator = (Story: any, context: any) => {
     };
 
     // Mock PSU hardware data
-    store.hardware.addPsu({
+    seedPsu({
       id: slot,
       slot: config.slot,
       serial: `PSU-${slot.toString().padStart(6, "0")}`,
@@ -89,7 +87,7 @@ const StoreDecorator = (Story: any, context: any) => {
     });
 
     // Mock PSU telemetry data
-    store.telemetry.updatePsuTelemetry(slot, {
+    seedPsuTelemetry(slot, {
       inputVoltage: {
         latest: { value: config.inputVoltage, units: "V" },
         timeSeries: {

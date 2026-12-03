@@ -3,17 +3,7 @@
  */
 
 import type { GroupedStatusErrors, StatusComponentType } from "./types";
-
-/**
- * Display names for component types
- */
-const COMPONENT_DISPLAY_NAMES: Record<StatusComponentType, { singular: string; capitalized: string }> = {
-  hashboard: { singular: "hashboard", capitalized: "Hashboard" },
-  psu: { singular: "PSU", capitalized: "PSU" },
-  fan: { singular: "fan", capitalized: "Fan" },
-  controlBoard: { singular: "control board", capitalized: "Control board" },
-  other: { singular: "needs attention", capitalized: "Needs attention" },
-};
+import { COMPONENT_VOCABULARY, getComponentName } from "@/shared/constants/componentVocabulary";
 
 /**
  * Get display name for a component type with optional slot number
@@ -22,13 +12,13 @@ const COMPONENT_DISPLAY_NAMES: Record<StatusComponentType, { singular: string; c
  * @returns Formatted name like "Hashboard 1", "PSU 2", "Control board"
  */
 export function getComponentDisplayName(componentType: StatusComponentType, slot?: number): string {
-  const { capitalized } = COMPONENT_DISPLAY_NAMES[componentType];
+  const name = getComponentName(componentType);
 
   if (slot !== undefined) {
-    return `${capitalized} ${slot}`;
+    return `${name} ${slot}`;
   }
 
-  return capitalized;
+  return name;
 }
 
 /**
@@ -37,7 +27,7 @@ export function getComponentDisplayName(componentType: StatusComponentType, slot
  * @returns Singular lowercase name like "hashboard", "PSU", "control board"
  */
 export function getComponentSingularName(componentType: StatusComponentType): string {
-  return COMPONENT_DISPLAY_NAMES[componentType].singular;
+  return COMPONENT_VOCABULARY[componentType].singular;
 }
 
 /**

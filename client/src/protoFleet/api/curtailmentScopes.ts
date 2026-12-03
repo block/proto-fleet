@@ -10,6 +10,7 @@ import {
   ScopeSiteSchema,
   ScopeWholeOrgSchema,
 } from "@/protoFleet/api/generated/curtailment/v1/curtailment_pb";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export type CurtailmentTerminalScopeType = "wholeOrg" | "site" | "building" | "rack" | "group" | "explicitMiners";
 
@@ -104,14 +105,6 @@ export function getCurtailmentTerminalScope(
   }
 }
 
-export function getCurtailmentScopeCountLabel(count: number, singular: string): string {
-  return count === 1 ? singular : `${singular}s`;
-}
-
-export function formatScopeCount(count: number, singular: string): string {
-  return `${count} ${getCurtailmentScopeCountLabel(count, singular)}`;
-}
-
 export function getCurtailmentScopeSummary(
   scopeOrSelection: CurtailmentTerminalScope | CurtailmentScopeSelection,
   { fallbackLabel, getSiteLabel }: CurtailmentScopeSummaryOptions,
@@ -141,7 +134,7 @@ export function getCurtailmentScopeSummary(
     return fallbackLabel;
   }
   if (scope.type === "deviceIdentifiers") {
-    return formatScopeCount(scope.deviceIdentifiers.length, "miner");
+    return countLabel(scope.deviceIdentifiers.length, "miner");
   }
   if (scope.type === "site") {
     if (isAllSites) {
@@ -151,11 +144,11 @@ export function getCurtailmentScopeSummary(
       const siteId = scope.siteIds[0];
       return getSiteLabel?.(siteId)?.trim() || `Site ${siteId}`;
     }
-    return formatScopeCount(scope.siteIds.length, "site");
+    return countLabel(scope.siteIds.length, "site");
   }
 
   const ids = scope.type === "building" ? scope.buildingIds : scope.type === "rack" ? scope.rackIds : scope.groupIds;
-  return formatScopeCount(ids.length, scope.type);
+  return countLabel(ids.length, scope.type);
 }
 
 function createWholeOrgCurtailmentScope(): CurtailmentScope {

@@ -7,6 +7,8 @@
 // surfaces.
 
 import { type DeviceSet } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export interface RackPickerItem {
   id: string;
@@ -74,10 +76,10 @@ export const buildRackPickerItem = (
   // A seeded reparent still carries its old buildingId; show THIS building's
   // label so the Building column agrees with the in-this-building status.
   const buildingLabel = seeded
-    ? (buildingLabels[currentBuildingId.toString()] ?? "—")
+    ? (buildingLabels[currentBuildingId.toString()] ?? INACTIVE_PLACEHOLDER)
     : buildingId === undefined || buildingId === 0n
-      ? "—"
-      : (buildingLabels[buildingId.toString()] ?? "—");
+      ? INACTIVE_PLACEHOLDER
+      : (buildingLabels[buildingId.toString()] ?? INACTIVE_PLACEHOLDER);
   return {
     id: rack.id.toString(),
     label: rack.label,
@@ -95,6 +97,6 @@ export const buildRackPickerItem = (
  *  is on. States where the rack lives now and that its miners move with it. */
 export const describeRackReassignment = (item: RackPickerItem, buildingName: string): string => {
   const where = item.crossSite ? "another site" : "another building";
-  const miners = item.minerCount === 1 ? "its 1 miner" : `its ${item.minerCount} miners`;
+  const miners = `its ${countLabel(item.minerCount, "miner")}`;
   return `Rack "${item.label || "(unnamed rack)"}" is currently in ${where}. Assigning it to "${buildingName}" will move the rack and ${miners} out of ${item.crossSite ? "that site" : "that building"}.`;
 };

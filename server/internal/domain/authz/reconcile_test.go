@@ -11,6 +11,7 @@ import (
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/testutil"
+	"github.com/block/proto-fleet/server/migrations"
 )
 
 func TestReconcile_FreshInstall_OrgGetsAllBuiltins(t *testing.T) {
@@ -58,10 +59,55 @@ func TestReconcile_FreshInstall_AdminExcludesRoleManagement(t *testing.T) {
 	require.NotContains(t, got, authz.PermRoleManage, "ADMIN must not seed with role:manage")
 	require.NotContains(t, got, authz.PermInstanceUpdate, "ADMIN must not seed with instance:update; instance administration is reserved for SUPER_ADMIN")
 	require.NotContains(t, got, authz.PermControllerSoftwareUpdate, "ADMIN must not seed with controller:software_update; it stops mining controllers")
+	require.NotContains(t, got, authz.PermServerlogRead)
 	require.Contains(t, got, authz.PermUserRead, "ADMIN holds user:read so org admins can view the team roster")
 	require.Contains(t, got, authz.PermUserManage, "ADMIN holds user:manage; hierarchy check blocks elevated targets at the domain layer")
 	require.Contains(t, got, authz.PermMinerReboot, "ADMIN should still hold miner action permissions")
 	require.Contains(t, got, authz.PermMinerFirmwareUpdate, "ADMIN should seed with firmware update permissions")
+}
+
+func TestReconcile_ServerLogReadStaysRevokedAfterMigration(t *testing.T) {
+	db := testutil.GetTestDB(t)
+	ctx := t.Context()
+	orgs := []int64{insertTestOrganization(t, db), insertTestOrganization(t, db)}
+	require.NoError(t, authz.Reconcile(ctx, db))
+	for _, orgID := range orgs {
+		addOrgPermission(t, db, orgID, "ADMIN", authz.PermServerlogRead)
+		require.Contains(t, orgRolePermissionKeys(t, db, orgID, "ADMIN"), authz.PermServerlogRead)
+	}
+
+	q := sqlc.New(db)
+	operator, err := q.CreateCustomRole(ctx, sqlc.CreateCustomRoleParams{
+		Name:           "Log operator",
+		OrganizationID: sql.NullInt64{Int64: orgs[0], Valid: true},
+	})
+	require.NoError(t, err)
+	logPermission, err := q.GetPermissionByKey(ctx, authz.PermServerlogRead)
+	require.NoError(t, err)
+	require.NoError(t, q.AssignPermissionToRole(ctx, sqlc.AssignPermissionToRoleParams{
+		RoleID:       operator.ID,
+		PermissionID: logPermission.ID,
+	}))
+
+	up, err := migrations.Active.ReadFile("current/001119_shared_revoke_admin_serverlog_read.up.sql")
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, string(up))
+	require.NoError(t, err)
+
+	for _, orgID := range orgs {
+		adminPermissions := orgRolePermissionKeys(t, db, orgID, "ADMIN")
+		require.NotContains(t, adminPermissions, authz.PermServerlogRead)
+		require.Contains(t, adminPermissions, authz.PermUserManage)
+		require.Contains(t, orgRolePermissionKeys(t, db, orgID, "SUPER_ADMIN"), authz.PermServerlogRead)
+	}
+
+	require.NoError(t, authz.Reconcile(ctx, db))
+	for _, orgID := range orgs {
+		require.NotContains(t, orgRolePermissionKeys(t, db, orgID, "ADMIN"), authz.PermServerlogRead)
+	}
+	operatorPermissions, err := q.ListRolePermissionKeys(ctx, operator.ID)
+	require.NoError(t, err)
+	require.Equal(t, []string{authz.PermServerlogRead}, operatorPermissions)
 }
 
 func TestReconcile_FreshInstall_FieldTechHasExactSeedSet(t *testing.T) {

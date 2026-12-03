@@ -7,6 +7,7 @@ import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
 import { useMinerStore } from "@/protoOS/store";
 import { asModuleId } from "@/protoOS/store/contract";
 import { componentName, resolveComponentAddress } from "@/protoOS/store/utils/componentSelection";
+import { seedControlBoard, seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 const seedContainer = () => {
   const snapshot = toCanonicalContainer(
@@ -35,7 +36,7 @@ const seedContainer = () => {
     "ct1",
     NaN,
   );
-  useMinerStore.getState().hardware.replaceHardware(snapshot.hardware);
+  seedHardware(snapshot.hardware);
   useMinerStore.getState().telemetry.mergeTelemetry(snapshot.telemetry);
   return snapshot;
 };
@@ -79,7 +80,7 @@ describe("canonical status component selection", () => {
   });
 
   it("resolves existing rig selections to canonical hardware", () => {
-    useMinerStore.getState().hardware.setControlBoard({ serial: "CU1-CB-0001", boardId: "1" });
+    seedControlBoard({ serial: "CU1-CB-0001", boardId: "1" });
     const ref = resolveComponentAddress({ source: "RIG" }, useMinerStore.getState().hardware);
     const { result } = renderHook(() => useComponentHardware(ref));
     expect(result.current).toMatchObject({ serialNumber: "CU1-CB-0001", boardId: "1" });

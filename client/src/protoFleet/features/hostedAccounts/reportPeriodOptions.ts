@@ -1,6 +1,7 @@
 import { type Timestamp, timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 import { buildDateInTimeZone, formatDateParts, getTimeZoneDateTimeParts } from "@/protoFleet/utils/scheduleDateUtils";
+import { timestampToDate, timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 
 // Calendar days (YYYY-MM-DD) in the reporting timezone. `end` is the day after the last covered day.
 export interface CalendarRange {
@@ -44,7 +45,7 @@ export const adHocDayStart = (day: string | undefined, timezone: string): Timest
   const midnight = calendarDayStart(day, timezone);
   const wall = wallMidnight(day);
   if (midnight) {
-    const instant = Number(midnight.seconds) * 1000;
+    const instant = timestampToMilliseconds(midnight);
     const earlier = wall - (zoneOffset(instant - 60000, timezone) ?? NaN);
     const parts = earlier < instant ? getTimeZoneDateTimeParts(new Date(earlier), timezone) : null;
     const repeated = !!parts && formatDateParts(parts) === day && parts.hours === 0 && parts.minutes === 0;
@@ -67,7 +68,7 @@ export const scheduledPeriodEnd = (day: string | undefined, timezone: string): T
 
 export const calendarDay = (time: Timestamp | undefined, timezone: string) => {
   if (!time) return undefined;
-  const parts = getTimeZoneDateTimeParts(new Date(Number(time.seconds) * 1000), timezone);
+  const parts = getTimeZoneDateTimeParts(timestampToDate(time), timezone);
   return parts ? formatDateParts(parts) : undefined;
 };
 

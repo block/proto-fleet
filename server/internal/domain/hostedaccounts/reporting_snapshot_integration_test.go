@@ -15,7 +15,7 @@ import (
 func TestHostedReportEvidenceMembershipIsFrozenAndCommerciallyScoped(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Reports client", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	hostUUID, reviewer := reportActors(t, f, client.AccountID)
 	miner := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
 	uncovered := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
 	var site, otherSite int64
@@ -42,9 +42,9 @@ func TestHostedReportEvidenceMembershipIsFrozenAndCommerciallyScoped(t *testing.
 		reportEvidenceHours(t, f.db, f, interval, day.Add(time.Hour), 1, 1, 100e12)
 	}
 	// A report scoped to one site must not select another noncommercial allocation.
-	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportingAuthority{UserID: owner, CanCreate: true, SiteIDs: []int64{site}}, 1))
+	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportingAuthority{UserID: hostUUID, CanCreate: true, SiteIDs: []int64{site}}, 1))
 	periodStart := time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, time.UTC)
-	opts := hostedaccounts.DraftReportOptions{Period: reporting.Period{Kind: "monthly", Start: periodStart, End: periodStart.AddDate(0, 1, 0), AsOf: reportAsOf(t, f), Timezone: "UTC"}, InputRevision: 1, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: reporting.Period{Kind: "monthly", Start: periodStart, End: periodStart.AddDate(0, 1, 0), AsOf: reportAsOf(t, f), Timezone: "UTC"}, InputRevision: 1}
 	r, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, opts)
 	require.NoError(t, err)
 	require.Equal(t, []int64{site}, r.SiteIDs)
@@ -77,7 +77,7 @@ func TestHostedReportEvidenceMembershipIsFrozenAndCommerciallyScoped(t *testing.
 		_, err = f.db.ExecContext(t.Context(), query, r.ID)
 		require.Error(t, err, "a published cutoff cannot be changed")
 	}
-	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportingAuthority{UserID: owner, CanCreate: true, SiteIDs: []int64{otherSite}}, 2))
+	require.NoError(t, f.svc.SetReportingAuthority(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportingAuthority{UserID: hostUUID, CanCreate: true, SiteIDs: []int64{otherSite}}, 2))
 	_, err = f.svc.HostReport(t.Context(), f.host, f.org, client.AccountID, r.ReportID)
 	require.Error(t, err, "site authority is checked over frozen artifact scope")
 }
@@ -85,9 +85,9 @@ func TestHostedReportEvidenceMembershipIsFrozenAndCommerciallyScoped(t *testing.
 func TestHostedReportAdHocRequestCapturesReceiptAndAccountability(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Requests client", f.user, hostedaccounts.AllCapabilities)
-	owner, _ := reportActors(t, f, client.AccountID)
+	reportActors(t, f, client.AccountID)
 	received := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
-	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: received, SourceRef: "customer email receipt", Requester: "contract representative", Scope: "reviewed monthly energy export", OwnerUserID: owner, Limitations: "meter certification pending", CommunicationRef: "acknowledgement/1"})
+	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: received, SourceRef: "customer email receipt", Requester: "contract representative", Scope: "reviewed monthly energy export", Limitations: "meter certification pending", CommunicationRef: "acknowledgement/1"})
 	require.NoError(t, err)
 	require.Equal(t, received.AddDate(0, 0, 30), request.TargetAt)
 	page, err := f.svc.ReportRequests(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequestListOptions{})
@@ -108,14 +108,14 @@ func TestHostedReportRequestHistoryPagesNewestFirstWithoutGapsOrRepeats(t *testi
 	f := setup(t)
 	client := f.client(t, "Request history client", f.user, hostedaccounts.AllCapabilities)
 	other := f.client(t, "Other request history client", f.user, hostedaccounts.AllCapabilities)
-	owner, _ := reportActors(t, f, client.AccountID)
+	reportActors(t, f, client.AccountID)
 	base := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
 	// Two requests share a receipt time across the first page boundary, so
 	// paging must break the tie by id.
 	received := []time.Time{base, base.Add(time.Hour), base.Add(2 * time.Hour), base.Add(2 * time.Hour), base.Add(3 * time.Hour)}
 	created := make([]string, len(received))
 	for i, at := range received {
-		request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: at, SourceRef: fmt.Sprintf("request email %d", i), Requester: "client", Scope: "energy export", OwnerUserID: owner})
+		request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: at, SourceRef: fmt.Sprintf("request email %d", i), Requester: "client", Scope: "energy export"})
 		require.NoError(t, err)
 		created[i] = request.RequestID
 	}
@@ -129,7 +129,6 @@ func TestHostedReportRequestHistoryPagesNewestFirstWithoutGapsOrRepeats(t *testi
 		require.NoError(t, err)
 		require.LessOrEqual(t, len(page.Requests), 2)
 		for _, request := range page.Requests {
-			require.Equal(t, owner, request.OwnerUserID)
 			seen = append(seen, request.RequestID)
 			times = append(times, request.ReceivedAt)
 		}

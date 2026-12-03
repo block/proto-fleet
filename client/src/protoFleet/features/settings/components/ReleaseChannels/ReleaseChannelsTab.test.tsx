@@ -5,7 +5,6 @@ import { create } from "@bufbuild/protobuf";
 import {
   applyChannelSettings,
   closeChannelSettings,
-  deferred,
   openChannelSettings,
   releaseChannelsApi,
 } from "./__tests__/helpers";
@@ -21,6 +20,7 @@ import {
 import type { FirmwareFileInfo } from "@/protoFleet/api/useFirmwareApi";
 import type { ReleaseChannelsApi } from "@/protoFleet/api/useReleaseChannels";
 import { useFleetStore } from "@/protoFleet/store";
+import { createDeferred } from "@/tests/deferred";
 
 const { listFirmwareFiles, pushToast } = vi.hoisted(() => ({ listFirmwareFiles: vi.fn(), pushToast: vi.fn() }));
 const historyActions = { onViewRollout: vi.fn(), onRollbackRollout: vi.fn() };
@@ -42,7 +42,7 @@ vi.mock("@/protoFleet/components/TargetSelectionModal", () => ({
 }));
 
 const apiFor = (): ReleaseChannelsApi => ({ ...releaseChannelsApi(), channels: [canaryChannel] });
-const deferredCatalog = deferred<FirmwareFileInfo[]>;
+const deferredCatalog = createDeferred<FirmwareFileInfo[]>;
 
 const initialAuth = useFleetStore.getState().auth;
 const flush = () => act(async () => {});
@@ -69,7 +69,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const deferredWrite = deferred<void>;
+const deferredWrite = createDeferred<void>;
 
 const deleteConfirm = () =>
   within(screen.getByTestId("delete-channel-dialog")).getByRole("button", { name: "Delete channel" });
@@ -118,8 +118,8 @@ describe("release channel creation modal", () => {
 
   it("blocks dismissal during create, preserves a failed draft, and opens the saved channel after retry", async () => {
     const api = apiFor();
-    const firstWrite = deferred<ReleaseChannel>();
-    const retryWrite = deferred<ReleaseChannel>();
+    const firstWrite = createDeferred<ReleaseChannel>();
+    const retryWrite = createDeferred<ReleaseChannel>();
     const created = create(ReleaseChannelSchema, { id: 12n, name: "Retry channel", description: "Keep this draft" });
     api.createChannel = vi.fn().mockReturnValueOnce(firstWrite.promise).mockReturnValueOnce(retryWrite.promise);
     const { rerender } = render(<ReleaseChannelsTab {...historyActions} api={api} />);
@@ -188,7 +188,7 @@ describe("release channel history on demand", () => {
     });
     return { api, historical };
   };
-  const pendingHistory = deferred<Rollout[]>;
+  const pendingHistory = createDeferred<Rollout[]>;
 
   it("loads old outcomes only after expansion and retains them across core polls and reopens", async () => {
     const { api, historical } = historyApi();

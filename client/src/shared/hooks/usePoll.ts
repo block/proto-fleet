@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { isAbortError } from "@/shared/utils/abort";
 
@@ -8,6 +8,11 @@ interface UsePollProps {
    * the request (`request({ signal })` / adapter `{ signal }`) so navigation or
    * unmount cancels in-flight work instead of leaving it to saturate the
    * connection pool. The signal may be ignored by callers that make no request.
+   *
+   * The return value sets the timing. If `fetchData` returns a promise, the
+   * hook waits for it and then waits `pollIntervalMs`, so two fetches never
+   * overlap. If `fetchData` returns nothing, the next fetch starts
+   * `pollIntervalMs` after the call, which keeps a fixed rate.
    */
   fetchData: (signal: AbortSignal) => Promise<void> | void;
   params?: any;
@@ -16,9 +21,44 @@ interface UsePollProps {
   pollIntervalMs?: number;
   /** Gates the entire hook. When false, no fetches or polls run at all. @default true */
   enabled?: boolean;
+  /**
+   * When false, the first fetch of each run waits `pollIntervalMs`. Use it when
+   * other code makes the initial fetch. When `poll` is also false, a run starts
+   * with no fetch.
+   * @default true
+   */
+  immediate?: boolean;
+  /**
+   * When true, no fetch starts while the page is hidden. The hook fetches each
+   * time the page becomes visible again, also when `poll` is false. Then it
+   * continues at the interval. A fetch that is in flight when the page becomes
+   * hidden is not cancelled.
+   * @default false
+   */
+  pauseWhenHidden?: boolean;
 }
 
-const usePoll = ({ fetchData, params, poll, pollIntervalMs = 10 * 1000, enabled = true }: UsePollProps) => {
+interface UsePollResult {
+  /**
+   * Fetches now, then continues at the interval. A fetch that is in flight is
+   * cancelled through its signal, so its late response cannot replace newer
+   * data. Does nothing while `enabled` is false. With `pauseWhenHidden`, a
+   * hidden page delays the fetch until it is visible.
+   */
+  refetch: () => void;
+}
+
+const noop = () => {};
+
+const usePoll = ({
+  fetchData,
+  params,
+  poll,
+  pollIntervalMs = 10 * 1000,
+  enabled = true,
+  immediate = true,
+  pauseWhenHidden = false,
+}: UsePollProps): UsePollResult => {
   const fetchDataRef = useRef(fetchData);
 
   // Keep fetchData ref up to date
@@ -27,6 +67,10 @@ const usePoll = ({ fetchData, params, poll, pollIntervalMs = 10 * 1000, enabled 
   useEffect(() => {
     fetchDataRef.current = fetchData;
   }, [fetchData]);
+
+  // The active effect run fills this in, so the stable `refetch` reaches its state.
+  const refetchRef = useRef<() => void>(noop);
+  const refetch = useCallback(() => refetchRef.current(), []);
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -42,42 +86,87 @@ const usePoll = ({ fetchData, params, poll, pollIntervalMs = 10 * 1000, enabled 
     // concurrent poll loop to the same card.
     let alive = true;
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
-    // One controller for this effect run. Cleanup aborts it, cancelling the
-    // in-flight request so it stops running (and frees its HTTP connection)
-    // the moment the user navigates away or toggles `enabled` — rather than
-    // running to completion and saturating the pool behind the next view.
-    const controller = new AbortController();
+    let inFlight = false;
+    // One controller for this effect run, unless `refetch` replaces it. Cleanup
+    // aborts it, cancelling the in-flight request so it stops running (and
+    // frees its HTTP connection) the moment the user navigates away or toggles
+    // `enabled` — rather than running to completion and saturating the pool
+    // behind the next view.
+    let controller = new AbortController();
 
-    const pollWithDelay = async () => {
-      if (!alive) return;
+    const isPaused = () => pauseWhenHidden && document.visibilityState === "hidden";
 
-      try {
-        await fetchDataRef.current(controller.signal);
-      } catch (error) {
-        // An abort from our own cleanup is the expected teardown path, not a
-        // failure. Everything else is handled inside fetchData; log the rest.
-        if (!isAbortError(error)) console.error("Poll request failed:", error);
-      }
-
-      // Schedule next poll only if this effect run is still alive and
-      // polling is enabled.
-      if (alive && poll) {
-        timeoutId = setTimeout(pollWithDelay, pollIntervalMs);
-      }
-    };
-
-    // Start polling
-    pollWithDelay();
-
-    return () => {
-      alive = false;
-      controller.abort();
+    const clearTimer = () => {
       if (timeoutId !== null) {
         clearTimeout(timeoutId);
         timeoutId = null;
       }
     };
-  }, [enabled, params, poll, pollIntervalMs]);
+
+    const fetchNow = async () => {
+      clearTimer();
+      // While the page is hidden, the visibility listener starts the next fetch.
+      if (!alive || inFlight || isPaused()) return;
+
+      const fetchController = controller;
+      inFlight = true;
+      try {
+        await fetchDataRef.current(fetchController.signal);
+      } catch (error) {
+        // An abort from our own cleanup or from `refetch` is expected, not a
+        // failure. Everything else is handled inside fetchData; log the rest.
+        if (!isAbortError(error, fetchController.signal)) console.error("Poll request failed:", error);
+      }
+      // `refetch` cancelled this fetch. The fetch that replaced it schedules the next one.
+      if (fetchController !== controller) return;
+      inFlight = false;
+      scheduleNext();
+    };
+
+    // Schedule next poll only if this effect run is still alive and
+    // polling is enabled.
+    const scheduleNext = () => {
+      if (alive && poll && !isPaused()) {
+        timeoutId = setTimeout(fetchNow, pollIntervalMs);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        clearTimer();
+      } else {
+        void fetchNow();
+      }
+    };
+
+    refetchRef.current = () => {
+      if (inFlight) {
+        controller.abort();
+        controller = new AbortController();
+        inFlight = false;
+      }
+      void fetchNow();
+    };
+
+    if (pauseWhenHidden) document.addEventListener("visibilitychange", onVisibilityChange);
+
+    // Start polling
+    if (immediate) {
+      void fetchNow();
+    } else {
+      scheduleNext();
+    }
+
+    return () => {
+      alive = false;
+      controller.abort();
+      clearTimer();
+      if (pauseWhenHidden) document.removeEventListener("visibilitychange", onVisibilityChange);
+      refetchRef.current = noop;
+    };
+  }, [enabled, params, poll, pollIntervalMs, immediate, pauseWhenHidden]);
+
+  return useMemo(() => ({ refetch }), [refetch]);
 };
 
 export { usePoll };

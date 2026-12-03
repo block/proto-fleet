@@ -1,8 +1,9 @@
 /**
- * Shared hooks for status summary computation
+ * Shared status summary computation
  *
- * These hooks accept normalized error data as parameters (not tied to any specific store).
- * Each app transforms its errors to the shared format before calling these hooks.
+ * The `compute*` functions accept normalized error data as parameters (not tied to any specific store).
+ * Each app transforms its errors to the shared format before calling them. Each `use*` hook
+ * memoizes the `compute*` function of the same name.
  */
 
 import { useMemo } from "react";
@@ -38,13 +39,19 @@ export interface MinerIssues {
  * @param needsAttention - Device has issues (auth, pool, or hardware errors)
  * @returns One of the 4 core miner statuses
  */
+export function computeMinerStatus(isOffline: boolean, isSleeping: boolean, needsAttention: boolean): MinerStatus {
+  if (isOffline) return "Offline";
+  if (isSleeping) return "Sleeping";
+  if (needsAttention) return "Needs attention";
+  return "Hashing";
+}
+
+/** Memoized `computeMinerStatus`. */
 export function useMinerStatus(isOffline: boolean, isSleeping: boolean, needsAttention: boolean): MinerStatus {
-  return useMemo(() => {
-    if (isOffline) return "Offline";
-    if (isSleeping) return "Sleeping";
-    if (needsAttention) return "Needs attention";
-    return "Hashing";
-  }, [isOffline, isSleeping, needsAttention]);
+  return useMemo(
+    () => computeMinerStatus(isOffline, isSleeping, needsAttention),
+    [isOffline, isSleeping, needsAttention],
+  );
 }
 
 /**
@@ -63,7 +70,7 @@ export function useMinerStatus(isOffline: boolean, isSleeping: boolean, needsAtt
  *    - Errors of type "other" only → "1 issue" / "N issues"
  *
  * Note: Authentication is prioritized over pool because you must authenticate
- * before you can configure a mining pool. This matches the behavior of useMinerStatusSummary.
+ * before you can configure a mining pool. This matches the behavior of computeMinerStatusSummary.
  *
  * @param needsAuthentication - Device needs authentication
  * @param needsMiningPool - Device needs mining pool configured
@@ -72,6 +79,43 @@ export function useMinerStatus(isOffline: boolean, isSleeping: boolean, needsAtt
  * @param isRebootRequired - Device needs a reboot (defaults to false)
  * @returns MinerIssues object with summary text and hasIssues flag
  */
+export function computeMinerIssues(
+  needsAuthentication: boolean,
+  needsMiningPool: boolean,
+  groupedErrors: GroupedStatusErrors,
+  isUpdating: boolean = false,
+  isRebootRequired: boolean = false,
+): MinerIssues {
+  // Prioritize authentication over everything else
+  if (needsAuthentication) {
+    return { summary: "Authentication required", hasIssues: true };
+  }
+
+  // Then check for pool configuration
+  if (needsMiningPool) {
+    return { summary: "Pool required", hasIssues: true };
+  }
+
+  // Firmware update states
+  if (isUpdating) {
+    return { summary: "Updating firmware", hasIssues: true };
+  }
+  if (isRebootRequired) {
+    return { summary: "Reboot required", hasIssues: true };
+  }
+
+  // Finally, check for hardware errors
+  const { componentTypesWithErrors } = analyzeErrors(groupedErrors);
+  if (componentTypesWithErrors.length > 0) {
+    const errorTitle = computeErrorTitle(componentTypesWithErrors);
+    return { summary: errorTitle, hasIssues: true };
+  }
+
+  // No issues
+  return { summary: null, hasIssues: false };
+}
+
+/** Memoized `computeMinerIssues`. */
 export function useMinerIssues(
   needsAuthentication: boolean,
   needsMiningPool: boolean,
@@ -79,35 +123,10 @@ export function useMinerIssues(
   isUpdating: boolean = false,
   isRebootRequired: boolean = false,
 ): MinerIssues {
-  return useMemo(() => {
-    // Prioritize authentication over everything else
-    if (needsAuthentication) {
-      return { summary: "Authentication required", hasIssues: true };
-    }
-
-    // Then check for pool configuration
-    if (needsMiningPool) {
-      return { summary: "Pool required", hasIssues: true };
-    }
-
-    // Firmware update states
-    if (isUpdating) {
-      return { summary: "Updating firmware", hasIssues: true };
-    }
-    if (isRebootRequired) {
-      return { summary: "Reboot required", hasIssues: true };
-    }
-
-    // Finally, check for hardware errors
-    const { componentTypesWithErrors } = analyzeErrors(groupedErrors);
-    if (componentTypesWithErrors.length > 0) {
-      const errorTitle = computeErrorTitle(componentTypesWithErrors);
-      return { summary: errorTitle, hasIssues: true };
-    }
-
-    // No issues
-    return { summary: null, hasIssues: false };
-  }, [needsAuthentication, needsMiningPool, groupedErrors, isUpdating, isRebootRequired]);
+  return useMemo(
+    () => computeMinerIssues(needsAuthentication, needsMiningPool, groupedErrors, isUpdating, isRebootRequired),
+    [needsAuthentication, needsMiningPool, groupedErrors, isUpdating, isRebootRequired],
+  );
 }
 
 /**
@@ -128,17 +147,69 @@ export function useMinerIssues(
  * @param isOffline - Miner is offline/unreachable (defaults to false)
  * @param needsAuthentication - Miner needs authentication (defaults to false)
  * @param needsMiningPool - Miner needs a mining pool configured (defaults to false)
- * @returns Memoized MinerStatusSummary object
+ * @returns MinerStatusSummary object
  *
  * @example
  * // ProtoOS - always online, just check sleeping
- * const summary = useMinerStatusSummary(groupedErrors, false);
+ * const summary = computeMinerStatusSummary(groupedErrors, false);
  * // { condensed: "Hashing", title: "All systems are operational", subtitle: undefined }
  *
  * // ProtoFleet - check offline and sleeping
- * const summary = useMinerStatusSummary(groupedErrors, false, true);
+ * const summary = computeMinerStatusSummary(groupedErrors, false, true);
  * // { condensed: "Offline", title: "Miner is offline", subtitle: undefined }
  */
+export function computeMinerStatusSummary(
+  groupedErrors: GroupedStatusErrors,
+  isSleeping: boolean = false,
+  isOffline: boolean = false,
+  needsAuthentication: boolean = false,
+  needsMiningPool: boolean = false,
+): MinerStatusSummary {
+  const { componentTypesWithErrors } = analyzeErrors(groupedErrors);
+  const hasErrors = componentTypesWithErrors.length > 0;
+
+  // Compute title based on errors and connection status
+  let title: string;
+  let subtitle: string | undefined;
+  if (isOffline) {
+    title = "Miner is offline";
+    if (hasErrors) {
+      subtitle = computeErrorTitle(componentTypesWithErrors);
+    }
+  } else if (needsAuthentication) {
+    title = "Authentication required";
+  } else if (needsMiningPool) {
+    title = "Mining pool required";
+  } else if (hasErrors) {
+    title = computeErrorTitle(componentTypesWithErrors);
+  } else {
+    title = "All systems are operational";
+  }
+
+  // Compute condensed: priority is offline → needsAuth → sleeping → needsMiningPool → errors → hashing
+  let condensed: string;
+  if (isOffline) {
+    condensed = "Offline";
+  } else if (needsAuthentication) {
+    condensed = "Needs Authentication";
+  } else if (isSleeping) {
+    condensed = "Sleeping";
+  } else if (needsMiningPool) {
+    condensed = "Needs mining pool";
+  } else if (hasErrors) {
+    condensed = computeErrorTitle(componentTypesWithErrors);
+  } else {
+    condensed = "Hashing";
+  }
+
+  return {
+    condensed,
+    title,
+    subtitle,
+  };
+}
+
+/** Memoized `computeMinerStatusSummary`. */
 export function useMinerStatusSummary(
   groupedErrors: GroupedStatusErrors,
   isSleeping: boolean = false,
@@ -146,50 +217,10 @@ export function useMinerStatusSummary(
   needsAuthentication: boolean = false,
   needsMiningPool: boolean = false,
 ): MinerStatusSummary {
-  return useMemo(() => {
-    const { componentTypesWithErrors } = analyzeErrors(groupedErrors);
-    const hasErrors = componentTypesWithErrors.length > 0;
-
-    // Compute title based on errors and connection status
-    let title: string;
-    let subtitle: string | undefined;
-    if (isOffline) {
-      title = "Miner is offline";
-      if (hasErrors) {
-        subtitle = computeErrorTitle(componentTypesWithErrors);
-      }
-    } else if (needsAuthentication) {
-      title = "Authentication required";
-    } else if (needsMiningPool) {
-      title = "Mining pool required";
-    } else if (hasErrors) {
-      title = computeErrorTitle(componentTypesWithErrors);
-    } else {
-      title = "All systems are operational";
-    }
-
-    // Compute condensed: priority is offline → needsAuth → sleeping → needsMiningPool → errors → hashing
-    let condensed: string;
-    if (isOffline) {
-      condensed = "Offline";
-    } else if (needsAuthentication) {
-      condensed = "Needs Authentication";
-    } else if (isSleeping) {
-      condensed = "Sleeping";
-    } else if (needsMiningPool) {
-      condensed = "Needs mining pool";
-    } else if (hasErrors) {
-      condensed = computeErrorTitle(componentTypesWithErrors);
-    } else {
-      condensed = "Hashing";
-    }
-
-    return {
-      condensed,
-      title,
-      subtitle,
-    };
-  }, [groupedErrors, isSleeping, isOffline, needsAuthentication, needsMiningPool]);
+  return useMemo(
+    () => computeMinerStatusSummary(groupedErrors, isSleeping, isOffline, needsAuthentication, needsMiningPool),
+    [groupedErrors, isSleeping, isOffline, needsAuthentication, needsMiningPool],
+  );
 }
 
 /**

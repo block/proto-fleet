@@ -2,6 +2,7 @@ import { ReactNode, useMemo } from "react";
 
 import Button, { sizes, variants } from "@/shared/components/Button";
 import Row from "@/shared/components/Row";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { PoolIndex, PoolInfo } from "@/shared/types/pool";
 
 interface PoolRowProps {
@@ -41,7 +42,7 @@ const PoolRow = ({
   const username = pool?.username;
 
   // Display title priority: explicit title prop > pool name > username > URL > fallback
-  const displayTitle = title || poolName || username || url || "—";
+  const displayTitle = title || poolName || username || url || INACTIVE_PLACEHOLDER;
 
   // Subtitle: show URL when we have a title, pool name, or username to display as primary
   const displaySubtitle = useMemo(() => {

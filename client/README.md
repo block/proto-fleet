@@ -549,6 +549,13 @@ npx vitest watch <test-file-name>
 npx vitest run src/protoOS/features/kpis
 ```
 
+Use the shared test helpers. Do not write a local copy:
+
+- `src/tests/deferred.ts` has `createDeferred`. It makes a promise that the test settles by hand.
+- `src/tests/LocationProbe.tsx` shows the router location, so that a test can examine a navigation.
+- `src/protoOS/tests/MinerHostingStub.tsx` supplies the miner hosting context to a ProtoOS story or test.
+- `src/protoOS/tests/seedMinerStore.ts` puts device data in the ProtoOS store. Refer to `src/protoOS/store/README.md`.
+
 ## Code Quality
 
 ```bash
@@ -571,7 +578,7 @@ npm run storybook
 
 **ProtoOS** uses Zustand with a slice-based architecture (`useMinerStore`):
 
-- Hardware, Telemetry, UI, Auth, Miner Status, Mining Target, Network Info, System Info slices
+- Hardware, Telemetry, UI, Miner Status, Pools, System Info, Network Info, Auth, Mining Target slices
 - Key data types: `Measurement`, `MetricTelemetry`, `MetricTimeSeries`
 - See `src/protoOS/store/README.md` for comprehensive documentation
 
@@ -934,6 +941,10 @@ Strict import boundaries:
 ESLint enforces these boundaries with `no-restricted-imports` rules in `eslint.config.js`. The ProtoFleet
 shell has three documented exceptions, because it hosts the ProtoOS single-miner view.
 
+Inside ProtoFleet, `src/protoFleet/api` and `src/protoFleet/store` must not import from
+`src/protoFleet/features`. A lint rule also enforces this boundary. One test file in `api` has a documented
+exception.
+
 ### Component Organization
 
 Components follow a feature-based structure:
@@ -965,6 +976,16 @@ Reusable components in `src/shared/components/` include:
 - **Feedback**: ProgressCircular, ErrorBoundary (toasts are in `src/shared/features/toaster/`)
 
 Most shared components have Storybook stories. All support light/dark themes and include TypeScript prop types.
+
+Use these shared helpers for overlays. Do not write the same logic again in a feature:
+
+| Helper                 | Location                      | Use                                                                                                                                                                                                                                                       |
+| ---------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ConfirmDialog`        | `shared/components/Dialog`    | A dialog that asks the user to confirm an action and then shows a spinner during the request. The required property `whileBusy` selects if the user can close the dialog during the request. `getConfirmActions` gives the same two buttons to a `Modal`. |
+| `useFocusTrap`         | `shared/hooks`                | The focus trap of `Modal` and `Dialog`. Set `manageFocus` on these components. Call the hook directly only for a new type of dialog.                                                                                                                      |
+| `useClickOutside`      | `shared/hooks`                | Closes an element on a press outside it. Use `mode: "layered"` for an overlay that can nest, so that one press closes only the top overlay. `useEscapeDismiss` has the same rule for the Escape key.                                                      |
+| `useDropdownPlacement` | `shared/hooks`                | Selects the side of its trigger on which a dropdown opens, and gives the height that it has there.                                                                                                                                                        |
+| `PreferenceModal`      | `shared/features/preferences` | A modal in which the user selects one value of a preference.                                                                                                                                                                                              |
 
 ### Storybook organization
 

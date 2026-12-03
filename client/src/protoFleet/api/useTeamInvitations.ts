@@ -7,17 +7,12 @@ import type {
   RevokeTeamInvitationRequest,
   TeamInvitation,
 } from "@/protoFleet/api/generated/invitation/v1/invitation_pb";
-import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { isAbortError } from "@/protoFleet/api/requestErrors";
-import { useAuthErrors } from "@/protoFleet/store";
+import { type RpcCallbacks, useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 
-interface CreateTeamInvitationProps {
+interface CreateTeamInvitationProps extends RpcCallbacks<string> {
   roleId: CreateTeamInvitationRequest["roleId"];
   // Zero uses the server default of 24 hours, which is also the maximum.
   expiresInSeconds: CreateTeamInvitationRequest["expiresInSeconds"];
-  onSuccess?: (token: string) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
 interface ListTeamInvitationsProps {
@@ -28,36 +23,19 @@ interface ListTeamInvitationsProps {
   onFinally?: () => void;
 }
 
-interface RevokeTeamInvitationProps {
+interface RevokeTeamInvitationProps extends RpcCallbacks {
   invitationId: RevokeTeamInvitationRequest["invitationId"];
-  onSuccess?: () => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
-interface DeleteTeamInvitationProps {
+interface DeleteTeamInvitationProps extends RpcCallbacks {
   invitationId: DeleteTeamInvitationRequest["invitationId"];
-  onSuccess?: () => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
 const TEAM_INVITATION_PAGE_SIZE = 50;
 const TEAM_INVITATION_RPC_TIMEOUT_MS = 30_000;
 
 const useTeamInvitations = () => {
-  const { handleAuthErrors } = useAuthErrors();
-
-  const reportError = useCallback(
-    (err: unknown, onError?: (message: string) => void) =>
-      handleAuthErrors({
-        error: err,
-        onError: () => {
-          onError?.(getErrorMessage(err));
-        },
-      }),
-    [handleAuthErrors],
-  );
+  const reportRpcError = useRpcErrorReporter();
 
   const createTeamInvitation = useCallback(
     async ({ roleId, expiresInSeconds, onSuccess, onError, onFinally }: CreateTeamInvitationProps) => {
@@ -66,12 +44,12 @@ const useTeamInvitations = () => {
         .then((response) => {
           onSuccess?.(response.token);
         })
-        .catch((err) => reportError(err, onError))
+        .catch((err) => reportRpcError(err, { onError }))
         .finally(() => {
           onFinally?.();
         });
     },
-    [reportError],
+    [reportRpcError],
   );
 
   const listTeamInvitations = useCallback(
@@ -84,14 +62,12 @@ const useTeamInvitations = () => {
         .then((response) => {
           onSuccess?.(response.invitations, response.nextPageToken);
         })
-        .catch((err) => {
-          if (!isAbortError(err, signal)) reportError(err, onError);
-        })
+        .catch((err) => reportRpcError(err, { signal, onError }))
         .finally(() => {
           onFinally?.();
         });
     },
-    [reportError],
+    [reportRpcError],
   );
 
   const revokeTeamInvitation = useCallback(
@@ -101,12 +77,12 @@ const useTeamInvitations = () => {
         .then(() => {
           onSuccess?.();
         })
-        .catch((err) => reportError(err, onError))
+        .catch((err) => reportRpcError(err, { onError }))
         .finally(() => {
           onFinally?.();
         });
     },
-    [reportError],
+    [reportRpcError],
   );
 
   const deleteTeamInvitation = useCallback(
@@ -116,12 +92,12 @@ const useTeamInvitations = () => {
         .then(() => {
           onSuccess?.();
         })
-        .catch((err) => reportError(err, onError))
+        .catch((err) => reportRpcError(err, { onError }))
         .finally(() => {
           onFinally?.();
         });
     },
-    [reportError],
+    [reportRpcError],
   );
 
   return { createTeamInvitation, listTeamInvitations, revokeTeamInvitation, deleteTeamInvitation };

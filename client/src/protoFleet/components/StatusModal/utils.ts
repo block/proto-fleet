@@ -1,8 +1,8 @@
-import { timestampMs } from "@bufbuild/protobuf/wkt";
-import { COMPONENT_NAMES, COMPONENT_TITLES, ERROR_COMPONENT_TO_SHARED, SUPPORTED_COMPONENT_TYPES } from "./constants";
+import { ERROR_COMPONENT_TO_SHARED, SUPPORTED_COMPONENT_TYPES } from "./constants";
 import { ComponentType as ErrorComponentType } from "@/protoFleet/api/generated/errors/v1/errors_pb";
 import type { ErrorMessage } from "@/protoFleet/api/generated/errors/v1/errors_pb";
 import type { MinerStateSnapshot } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
+import { timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import type {
   ComponentMetadata,
   ComponentMetric,
@@ -10,25 +10,12 @@ import type {
   ComponentType,
   ErrorData,
 } from "@/shared/components/StatusModal/types";
+import { getComponentName } from "@/shared/constants/componentVocabulary";
 import {
   computeComponentStatusTitle,
   type GroupedStatusErrors,
   type StatusComponentType,
 } from "@/shared/hooks/useStatusSummary";
-
-/**
- * Get the display title for a component type
- */
-export const getComponentTitle = (type: ComponentType): string => {
-  return COMPONENT_TITLES[type];
-};
-
-/**
- * Get the component name (without "status")
- */
-export const getComponentName = (type: ComponentType): string => {
-  return COMPONENT_NAMES[type];
-};
 
 /**
  * Maps error API component type to shared component type
@@ -134,7 +121,7 @@ export function transformErrorsForModal(
     // Handle timestamp conversion - convert to seconds for shared formatters
     let timestamp: number | undefined;
     if (error.lastSeenAt) {
-      timestamp = Math.floor(timestampMs(error.lastSeenAt) / 1000);
+      timestamp = timestampToSeconds(error.lastSeenAt);
     }
 
     // Create ErrorData object with the expected structure
@@ -181,7 +168,7 @@ export function buildComponentStatusProps(
     // Handle timestamp conversion - convert to seconds for shared formatters
     let timestamp: number | undefined;
     if (error.lastSeenAt) {
-      timestamp = Math.floor(timestampMs(error.lastSeenAt) / 1000);
+      timestamp = timestampToSeconds(error.lastSeenAt);
     }
 
     return {

@@ -1,10 +1,11 @@
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 
 import BuildingCard from "./BuildingCard";
 import { BuildingSchema, BuildingWithCountsSchema } from "@/protoFleet/api/generated/buildings/v1/buildings_pb";
+import { LocationProbe } from "@/tests/LocationProbe";
 
 const statsMock = vi.hoisted(() => vi.fn());
 
@@ -73,11 +74,6 @@ const buildStats = (overrides: StatsOverrides = {}) => {
     rackHealth: [] as ReturnType<typeof rackHealth>[],
     ...overrides,
   };
-};
-
-const LocationProbe = () => {
-  const location = useLocation();
-  return <div data-testid="location-probe">{`${location.pathname}${location.search}`}</div>;
 };
 
 interface RenderOptions {

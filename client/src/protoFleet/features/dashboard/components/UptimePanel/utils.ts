@@ -2,6 +2,7 @@ import type {
   DashboardAudience,
   SegmentedBarChartData,
 } from "@/protoFleet/features/dashboard/components/SegmentedMetricPanel/types";
+import { pluralize } from "@/shared/utils/countLabel";
 
 /**
  * Generate uptime-specific headline based on processed data
@@ -34,7 +35,7 @@ export const generateUptimeHeadline = (
   const totalMiners = hashingCount + brokenCount + notHashingCount;
 
   if (audience === "account" && expectedAssetCount !== undefined && totalMiners < expectedAssetCount) {
-    return `${totalMiners.toLocaleString()} of ${expectedAssetCount.toLocaleString()} ${assetLabel}${expectedAssetCount === 1 ? "" : "s"} reporting`;
+    return `${totalMiners.toLocaleString()} of ${expectedAssetCount.toLocaleString()} ${pluralize(expectedAssetCount, assetLabel)} reporting`;
   }
 
   if (totalMiners === 0) {

@@ -23,6 +23,7 @@ import {
 } from "./normalize";
 import { asHashboardId, ROOT_MODULE_KEY } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware, seedHashboard } from "@/protoOS/tests/seedMinerStore";
 
 const boardNow = Date.parse("2026-11-17T19:00:00Z");
 const boardTimestamp = new Date(boardNow).toISOString();
@@ -1058,10 +1059,10 @@ describe("MDK v2 CT1 normalization", () => {
     const normalized = toCanonicalContainer(map, {}, {}, "ct1-a", NaN);
     const store = useMinerStore.getState();
     store.resetDeviceData();
-    store.hardware.replaceHardware(normalized.hardware);
+    seedHardware(normalized.hardware);
 
     const asicId = "mac:26:B0:3F:F0:D7:92:asic:7";
-    store.hardware.addHashboard({ serial: "26:B0:3F:F0:D7:92", asicIds: [asicId] });
+    seedHashboard({ serial: "26:B0:3F:F0:D7:92", asicIds: [asicId] });
     store.hardware.batchAddAsics([{ id: asicId, hashboardSerial: "26:B0:3F:F0:D7:92", index: 7, row: 2, column: 4 }]);
 
     const hardware = useMinerStore.getState().hardware;

@@ -4,6 +4,7 @@ import type { Meta, StoryObj } from "@storybook/react";
 import HashboardStatusCard from "./HashboardStatusCard";
 import { asAsicId } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHashboard, seedHashboardTemperatures } from "@/protoOS/tests/seedMinerStore";
 
 // Configuration for different stories
 const storyConfigs: Record<string, { slot: number; avg: number; max: number }> = {
@@ -81,7 +82,7 @@ const StoreDecorator = (Story: any, context: any) => {
     }
 
     // Mock hashboard hardware data - just add this hashboard
-    store.hardware.addHashboard({
+    seedHashboard({
       serial: identifier,
       slot: config.slot,
       bay: 0,
@@ -104,7 +105,7 @@ const StoreDecorator = (Story: any, context: any) => {
     });
 
     // Mock hashboard telemetry data with temperature
-    store.telemetry.updateHashboardTemperatures(
+    seedHashboardTemperatures(
       identifier,
       undefined, // inletTemp
       undefined, // outletTemp

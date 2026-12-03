@@ -7,9 +7,9 @@ import type { FleetNodeItem } from "@/protoFleet/api/useFleetNodes";
 import { Copy } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import Modal from "@/shared/components/Modal";
-import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { copyToClipboardWithToast } from "@/shared/features/toaster/copyToClipboardWithToast";
 import { getRelativeTimeFromEpoch } from "@/shared/utils/datetime";
-import { copyToClipboard } from "@/shared/utils/utility";
 
 interface NodeDetailsModalProps {
   node: FleetNodeItem;
@@ -28,16 +28,17 @@ const DetailField = ({ label, children }: { label: string; children: ReactNode }
 
 const CopyableIdentity = ({ label, value }: { label: string; value: string }) => (
   <span className="flex items-center justify-end gap-2 phone:justify-start">
-    <code className="min-w-0 font-mono text-200 break-all">{value || "—"}</code>
+    <code className="min-w-0 font-mono text-200 break-all">{value || INACTIVE_PLACEHOLDER}</code>
     {value ? (
       <Button
         variant={variants.ghost}
         prefixIcon={<Copy />}
         ariaLabel={`Copy ${label.toLowerCase()}`}
         onClick={() => {
-          void copyToClipboard(value)
-            .then(() => pushToast({ message: `${label} copied to clipboard`, status: STATUSES.success }))
-            .catch(() => pushToast({ message: `Failed to copy ${label.toLowerCase()}`, status: STATUSES.error }));
+          void copyToClipboardWithToast(value, {
+            copied: `${label} copied to clipboard`,
+            failed: `Failed to copy ${label.toLowerCase()}`,
+          });
         }}
       />
     ) : null}
@@ -70,18 +71,18 @@ const NodeDetailsModal = ({ node, canFindMiners, onDismiss, onFindMiners, onRevo
                     {ip}
                   </div>
                 ))
-              : "—"}
+              : INACTIVE_PLACEHOLDER}
           </DetailField>
           <DetailField label="Version">
             <NodeVersion node={node} showUpgradeLabel />
           </DetailField>
-          <DetailField label="Enrolled by">{node.enrolledBy || "—"}</DetailField>
-          <DetailField label="Registered">{node.createdAt?.toLocaleString() ?? "—"}</DetailField>
+          <DetailField label="Enrolled by">{node.enrolledBy || INACTIVE_PLACEHOLDER}</DetailField>
+          <DetailField label="Registered">{node.createdAt?.toLocaleString() ?? INACTIVE_PLACEHOLDER}</DetailField>
         </dl>
         {isHaMember ? (
           <dl className="divide-y divide-border-5" data-testid="node-ha-details">
             <DetailField label={isStandby ? "Standby for" : "Standby node"}>
-              {node.haPeerNodeName || node.haPeerNodeId || "—"}
+              {node.haPeerNodeName || node.haPeerNodeId || INACTIVE_PLACEHOLDER}
             </DetailField>
             {node.haStatusReason ? <DetailField label="HA status">{node.haStatusReason}</DetailField> : null}
           </dl>

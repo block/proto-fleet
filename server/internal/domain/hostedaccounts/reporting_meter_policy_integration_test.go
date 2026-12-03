@@ -15,7 +15,7 @@ import (
 func TestHostedReportPublicationRetainsHostRawMeterEvidenceAndFreezesClientShare(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Shared meter client", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	_, reviewer := reportActors(t, f, client.AccountID)
 	p := reportPeriod()
 	miner := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
 	var site int64
@@ -37,7 +37,7 @@ func TestHostedReportPublicationRetainsHostRawMeterEvidenceAndFreezesClientShare
 	// substring match in the archive is always a leak and never an issue time.
 	input.Meters = []reporting.MeterInterval{{ID: "meter", MeterID: "shared-physical", SourceID: "meter", SiteID: site, ContainerID: miner, OrderID: "order", Start: p.Start, End: p.End, KWh: "98765.4321000000000000001", AllocationFraction: "0.250000000001", Quality: "measured", SourceRef: "approved meter reading"}}
 	savedReportInputs(t, f, client.AccountID, reviewer, input, 0)
-	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: 1, OwnerUserID: owner})
+	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: 1})
 	require.NoError(t, err)
 	issued, err := f.svc.PublishReport(t.Context(), reviewer, f.org, client.AccountID, draft.ReportID, draft.Revision, "reviewed incomplete source")
 	require.NoError(t, err)

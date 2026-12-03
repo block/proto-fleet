@@ -2,7 +2,14 @@ import { renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { GroupedStatusErrors } from "./types";
-import { useMinerIssues, useMinerStatus, useMinerStatusSummary } from "./useStatusSummary";
+import {
+  computeMinerIssues,
+  computeMinerStatus,
+  computeMinerStatusSummary,
+  useMinerIssues,
+  useMinerStatus,
+  useMinerStatusSummary,
+} from "./useStatusSummary";
 import { computeComponentStatusTitle, getComponentDisplayName, getComponentSingularName } from "./utils";
 
 const emptyErrors: GroupedStatusErrors = {
@@ -39,58 +46,58 @@ describe("getComponentSingularName", () => {
   });
 });
 
-describe("useMinerStatusSummary", () => {
+describe("computeMinerStatusSummary", () => {
   describe("no errors", () => {
     it('should return condensed="Hashing" when online and not sleeping', () => {
-      const { result } = renderHook(() => useMinerStatusSummary(emptyErrors, false));
-      expect(result.current.condensed).toBe("Hashing");
-      expect(result.current.title).toBe("All systems are operational");
-      expect(result.current.subtitle).toBeUndefined();
+      const result = computeMinerStatusSummary(emptyErrors, false);
+      expect(result.condensed).toBe("Hashing");
+      expect(result.title).toBe("All systems are operational");
+      expect(result.subtitle).toBeUndefined();
     });
 
     it('should return condensed="Sleeping" when sleeping', () => {
-      const { result } = renderHook(() => useMinerStatusSummary(emptyErrors, true));
-      expect(result.current.condensed).toBe("Sleeping");
-      expect(result.current.title).toBe("All systems are operational");
+      const result = computeMinerStatusSummary(emptyErrors, true);
+      expect(result.condensed).toBe("Sleeping");
+      expect(result.title).toBe("All systems are operational");
     });
 
     it('should return condensed="Offline" when offline (takes priority over sleeping)', () => {
-      const { result } = renderHook(() => useMinerStatusSummary(emptyErrors, true, true));
-      expect(result.current.condensed).toBe("Offline");
-      expect(result.current.title).toBe("Miner is offline");
-      expect(result.current.subtitle).toBeUndefined();
+      const result = computeMinerStatusSummary(emptyErrors, true, true);
+      expect(result.condensed).toBe("Offline");
+      expect(result.title).toBe("Miner is offline");
+      expect(result.subtitle).toBeUndefined();
     });
 
     it('should return condensed="Needs Authentication" when needsAuthentication is true', () => {
-      const { result } = renderHook(() => useMinerStatusSummary(emptyErrors, false, false, true));
-      expect(result.current.condensed).toBe("Needs Authentication");
-      expect(result.current.title).toBe("Authentication required");
+      const result = computeMinerStatusSummary(emptyErrors, false, false, true);
+      expect(result.condensed).toBe("Needs Authentication");
+      expect(result.title).toBe("Authentication required");
     });
 
     it('should return condensed="Needs mining pool" when needsMiningPool is true', () => {
-      const { result } = renderHook(() => useMinerStatusSummary(emptyErrors, false, false, false, true));
-      expect(result.current.condensed).toBe("Needs mining pool");
-      expect(result.current.title).toBe("Mining pool required");
+      const result = computeMinerStatusSummary(emptyErrors, false, false, false, true);
+      expect(result.condensed).toBe("Needs mining pool");
+      expect(result.title).toBe("Mining pool required");
     });
 
     it("should prioritize offline > needsAuthentication > sleeping > needsMiningPool", () => {
       // All flags true - offline wins
-      const { result: offlineWins } = renderHook(() => useMinerStatusSummary(emptyErrors, true, true, true, true));
-      expect(offlineWins.current.condensed).toBe("Offline");
+      const offlineWins = computeMinerStatusSummary(emptyErrors, true, true, true, true);
+      expect(offlineWins.condensed).toBe("Offline");
 
       // needsAuth and others (not offline) - needsAuth wins
-      const { result: needsAuthWins } = renderHook(() => useMinerStatusSummary(emptyErrors, true, false, true, true));
-      expect(needsAuthWins.current.condensed).toBe("Needs Authentication");
+      const needsAuthWins = computeMinerStatusSummary(emptyErrors, true, false, true, true);
+      expect(needsAuthWins.condensed).toBe("Needs Authentication");
 
       // sleeping and needsMiningPool - sleeping wins
-      const { result: sleepingWins } = renderHook(() => useMinerStatusSummary(emptyErrors, true, false, false, true));
-      expect(sleepingWins.current.condensed).toBe("Sleeping");
+      const sleepingWins = computeMinerStatusSummary(emptyErrors, true, false, false, true);
+      expect(sleepingWins.condensed).toBe("Sleeping");
     });
 
     it('should default to condensed="Hashing" when no flags provided', () => {
-      const { result } = renderHook(() => useMinerStatusSummary(emptyErrors));
-      expect(result.current.condensed).toBe("Hashing");
-      expect(result.current.title).toBe("All systems are operational");
+      const result = computeMinerStatusSummary(emptyErrors);
+      expect(result.condensed).toBe("Hashing");
+      expect(result.title).toBe("All systems are operational");
     });
   });
 
@@ -100,9 +107,9 @@ describe("useMinerStatusSummary", () => {
         ...emptyErrors,
         hashboard: [{ componentType: "hashboard", slot: 1 }],
       };
-      const { result } = renderHook(() => useMinerStatusSummary(errors, true));
-      expect(result.current.condensed).toBe("Sleeping");
-      expect(result.current.title).toBe("Hashboard 1 failure");
+      const result = computeMinerStatusSummary(errors, true);
+      expect(result.condensed).toBe("Sleeping");
+      expect(result.title).toBe("Hashboard 1 failure");
     });
 
     it('should return condensed="Offline" and show single error in subtitle when offline', () => {
@@ -110,10 +117,10 @@ describe("useMinerStatusSummary", () => {
         ...emptyErrors,
         hashboard: [{ componentType: "hashboard", slot: 1 }],
       };
-      const { result } = renderHook(() => useMinerStatusSummary(errors, false, true));
-      expect(result.current.condensed).toBe("Offline");
-      expect(result.current.title).toBe("Miner is offline");
-      expect(result.current.subtitle).toBe("Hashboard 1 failure");
+      const result = computeMinerStatusSummary(errors, false, true);
+      expect(result.condensed).toBe("Offline");
+      expect(result.title).toBe("Miner is offline");
+      expect(result.subtitle).toBe("Hashboard 1 failure");
     });
 
     it('should return condensed="Offline" and show multiple errors in subtitle when offline', () => {
@@ -122,10 +129,10 @@ describe("useMinerStatusSummary", () => {
         hashboard: [{ componentType: "hashboard", slot: 1 }],
         psu: [{ componentType: "psu", slot: 1 }],
       };
-      const { result } = renderHook(() => useMinerStatusSummary(errors, false, true));
-      expect(result.current.condensed).toBe("Offline");
-      expect(result.current.title).toBe("Miner is offline");
-      expect(result.current.subtitle).toBe("Multiple failures");
+      const result = computeMinerStatusSummary(errors, false, true);
+      expect(result.condensed).toBe("Offline");
+      expect(result.title).toBe("Miner is offline");
+      expect(result.subtitle).toBe("Multiple failures");
     });
   });
 
@@ -147,9 +154,9 @@ describe("useMinerStatusSummary", () => {
         expected: "Hashboard failure",
       },
     ])('should return "$expected" for $name', ({ errors, expected }) => {
-      const { result } = renderHook(() => useMinerStatusSummary({ ...emptyErrors, ...errors }));
-      expect(result.current.condensed).toBe(expected);
-      expect(result.current.title).toBe(expected);
+      const result = computeMinerStatusSummary({ ...emptyErrors, ...errors });
+      expect(result.condensed).toBe(expected);
+      expect(result.title).toBe(expected);
     });
   });
 
@@ -165,9 +172,9 @@ describe("useMinerStatusSummary", () => {
         expected: "Multiple hashboard failures",
       },
     ])('should return "$expected"', ({ errors, expected }) => {
-      const { result } = renderHook(() => useMinerStatusSummary({ ...emptyErrors, ...errors }));
-      expect(result.current.condensed).toBe(expected);
-      expect(result.current.title).toBe(expected);
+      const result = computeMinerStatusSummary({ ...emptyErrors, ...errors });
+      expect(result.condensed).toBe(expected);
+      expect(result.title).toBe(expected);
     });
   });
 
@@ -178,9 +185,9 @@ describe("useMinerStatusSummary", () => {
         hashboard: [{ componentType: "hashboard", slot: 1 }],
         psu: [{ componentType: "psu", slot: 1 }],
       };
-      const { result } = renderHook(() => useMinerStatusSummary(errors));
-      expect(result.current.condensed).toBe("Multiple failures");
-      expect(result.current.title).toBe("Multiple failures");
+      const result = computeMinerStatusSummary(errors);
+      expect(result.condensed).toBe("Multiple failures");
+      expect(result.title).toBe("Multiple failures");
     });
 
     it('should return "Multiple failures" when all component types have errors', () => {
@@ -191,9 +198,9 @@ describe("useMinerStatusSummary", () => {
         controlBoard: [{ componentType: "controlBoard" }],
         other: [],
       };
-      const { result } = renderHook(() => useMinerStatusSummary(errors));
-      expect(result.current.condensed).toBe("Multiple failures");
-      expect(result.current.title).toBe("Multiple failures");
+      const result = computeMinerStatusSummary(errors);
+      expect(result.condensed).toBe("Multiple failures");
+      expect(result.title).toBe("Multiple failures");
     });
   });
 });
@@ -232,60 +239,60 @@ describe("computeComponentStatusTitle", () => {
   });
 });
 
-describe("useMinerStatus", () => {
+describe("computeMinerStatus", () => {
   describe("priority order", () => {
     it('should return "Offline" when isOffline is true (highest priority)', () => {
-      const { result } = renderHook(() => useMinerStatus(true, false, false));
-      expect(result.current).toBe("Offline");
+      const result = computeMinerStatus(true, false, false);
+      expect(result).toBe("Offline");
     });
 
     it('should return "Offline" even when sleeping and needs attention are also true', () => {
-      const { result } = renderHook(() => useMinerStatus(true, true, true));
-      expect(result.current).toBe("Offline");
+      const result = computeMinerStatus(true, true, true);
+      expect(result).toBe("Offline");
     });
 
     it('should return "Sleeping" when not offline but is sleeping', () => {
-      const { result } = renderHook(() => useMinerStatus(false, true, false));
-      expect(result.current).toBe("Sleeping");
+      const result = computeMinerStatus(false, true, false);
+      expect(result).toBe("Sleeping");
     });
 
     it('should return "Sleeping" over "Needs attention" when both are true', () => {
-      const { result } = renderHook(() => useMinerStatus(false, true, true));
-      expect(result.current).toBe("Sleeping");
+      const result = computeMinerStatus(false, true, true);
+      expect(result).toBe("Sleeping");
     });
 
     it('should return "Needs attention" when not offline or sleeping but needs attention', () => {
-      const { result } = renderHook(() => useMinerStatus(false, false, true));
-      expect(result.current).toBe("Needs attention");
+      const result = computeMinerStatus(false, false, true);
+      expect(result).toBe("Needs attention");
     });
 
     it('should return "Hashing" when no flags are true (default)', () => {
-      const { result } = renderHook(() => useMinerStatus(false, false, false));
-      expect(result.current).toBe("Hashing");
+      const result = computeMinerStatus(false, false, false);
+      expect(result).toBe("Hashing");
     });
   });
 });
 
-describe("useMinerIssues", () => {
+describe("computeMinerIssues", () => {
   describe("no issues", () => {
     it("should return no issues when all flags are false and no errors", () => {
-      const { result } = renderHook(() => useMinerIssues(false, false, emptyErrors));
-      expect(result.current.hasIssues).toBe(false);
-      expect(result.current.summary).toBeNull();
+      const result = computeMinerIssues(false, false, emptyErrors);
+      expect(result.hasIssues).toBe(false);
+      expect(result.summary).toBeNull();
     });
   });
 
   describe("authentication priority", () => {
     it('should return "Authentication required" when needsAuthentication is true', () => {
-      const { result } = renderHook(() => useMinerIssues(true, false, emptyErrors));
-      expect(result.current.hasIssues).toBe(true);
-      expect(result.current.summary).toBe("Authentication required");
+      const result = computeMinerIssues(true, false, emptyErrors);
+      expect(result.hasIssues).toBe(true);
+      expect(result.summary).toBe("Authentication required");
     });
 
     it("should prioritize auth over pool when both are true", () => {
-      const { result } = renderHook(() => useMinerIssues(true, true, emptyErrors));
-      expect(result.current.hasIssues).toBe(true);
-      expect(result.current.summary).toBe("Authentication required");
+      const result = computeMinerIssues(true, true, emptyErrors);
+      expect(result.hasIssues).toBe(true);
+      expect(result.summary).toBe("Authentication required");
     });
 
     it("should prioritize auth over hardware errors", () => {
@@ -293,17 +300,17 @@ describe("useMinerIssues", () => {
         ...emptyErrors,
         hashboard: [{ componentType: "hashboard", slot: 1 }],
       };
-      const { result } = renderHook(() => useMinerIssues(true, false, errors));
-      expect(result.current.hasIssues).toBe(true);
-      expect(result.current.summary).toBe("Authentication required");
+      const result = computeMinerIssues(true, false, errors);
+      expect(result.hasIssues).toBe(true);
+      expect(result.summary).toBe("Authentication required");
     });
   });
 
   describe("pool priority", () => {
     it('should return "Pool required" when needsMiningPool is true and no auth needed', () => {
-      const { result } = renderHook(() => useMinerIssues(false, true, emptyErrors));
-      expect(result.current.hasIssues).toBe(true);
-      expect(result.current.summary).toBe("Pool required");
+      const result = computeMinerIssues(false, true, emptyErrors);
+      expect(result.hasIssues).toBe(true);
+      expect(result.summary).toBe("Pool required");
     });
 
     it("should prioritize pool over hardware errors", () => {
@@ -311,41 +318,41 @@ describe("useMinerIssues", () => {
         ...emptyErrors,
         hashboard: [{ componentType: "hashboard", slot: 1 }],
       };
-      const { result } = renderHook(() => useMinerIssues(false, true, errors));
-      expect(result.current.hasIssues).toBe(true);
-      expect(result.current.summary).toBe("Pool required");
+      const result = computeMinerIssues(false, true, errors);
+      expect(result.hasIssues).toBe(true);
+      expect(result.summary).toBe("Pool required");
     });
   });
 
   describe("firmware status", () => {
     it('should return "Updating firmware" when isUpdating is true', () => {
-      const { result } = renderHook(() => useMinerIssues(false, false, emptyErrors, true, false));
-      expect(result.current.hasIssues).toBe(true);
-      expect(result.current.summary).toBe("Updating firmware");
+      const result = computeMinerIssues(false, false, emptyErrors, true, false);
+      expect(result.hasIssues).toBe(true);
+      expect(result.summary).toBe("Updating firmware");
     });
 
     it('should return "Reboot required" when isRebootRequired is true', () => {
-      const { result } = renderHook(() => useMinerIssues(false, false, emptyErrors, false, true));
-      expect(result.current.hasIssues).toBe(true);
-      expect(result.current.summary).toBe("Reboot required");
+      const result = computeMinerIssues(false, false, emptyErrors, false, true);
+      expect(result.hasIssues).toBe(true);
+      expect(result.summary).toBe("Reboot required");
     });
 
     it("should prioritize auth over firmware status", () => {
-      const { result } = renderHook(() => useMinerIssues(true, false, emptyErrors, true, false));
-      expect(result.current.hasIssues).toBe(true);
-      expect(result.current.summary).toBe("Authentication required");
+      const result = computeMinerIssues(true, false, emptyErrors, true, false);
+      expect(result.hasIssues).toBe(true);
+      expect(result.summary).toBe("Authentication required");
     });
 
     it("should prioritize pool over firmware status", () => {
-      const { result } = renderHook(() => useMinerIssues(false, true, emptyErrors, false, true));
-      expect(result.current.hasIssues).toBe(true);
-      expect(result.current.summary).toBe("Pool required");
+      const result = computeMinerIssues(false, true, emptyErrors, false, true);
+      expect(result.hasIssues).toBe(true);
+      expect(result.summary).toBe("Pool required");
     });
 
     it("should prioritize updating over reboot required", () => {
-      const { result } = renderHook(() => useMinerIssues(false, false, emptyErrors, true, true));
-      expect(result.current.hasIssues).toBe(true);
-      expect(result.current.summary).toBe("Updating firmware");
+      const result = computeMinerIssues(false, false, emptyErrors, true, true);
+      expect(result.hasIssues).toBe(true);
+      expect(result.summary).toBe("Updating firmware");
     });
 
     it("should prioritize firmware status over hardware errors", () => {
@@ -353,9 +360,9 @@ describe("useMinerIssues", () => {
         ...emptyErrors,
         hashboard: [{ componentType: "hashboard", slot: 1 }],
       };
-      const { result } = renderHook(() => useMinerIssues(false, false, errors, false, true));
-      expect(result.current.hasIssues).toBe(true);
-      expect(result.current.summary).toBe("Reboot required");
+      const result = computeMinerIssues(false, false, errors, false, true);
+      expect(result.hasIssues).toBe(true);
+      expect(result.summary).toBe("Reboot required");
     });
   });
 
@@ -365,9 +372,34 @@ describe("useMinerIssues", () => {
         ...emptyErrors,
         hashboard: [{ componentType: "hashboard", slot: 1 }],
       };
-      const { result } = renderHook(() => useMinerIssues(false, false, errors));
-      expect(result.current.hasIssues).toBe(true);
-      expect(result.current.summary).toBe("Hashboard 1 failure");
+      const result = computeMinerIssues(false, false, errors);
+      expect(result.hasIssues).toBe(true);
+      expect(result.summary).toBe("Hashboard 1 failure");
     });
+  });
+});
+
+describe("status hooks", () => {
+  const errors: GroupedStatusErrors = { ...emptyErrors, fan: [{ componentType: "fan", slot: 2 }] };
+
+  it("useMinerStatus returns the result of computeMinerStatus", () => {
+    const { result } = renderHook(() => useMinerStatus(false, true, true));
+    expect(result.current).toBe(computeMinerStatus(false, true, true));
+  });
+
+  it("useMinerIssues returns the result of computeMinerIssues, with the same object between renders", () => {
+    const { result, rerender } = renderHook(() => useMinerIssues(false, false, errors));
+    expect(result.current).toEqual(computeMinerIssues(false, false, errors));
+    const first = result.current;
+    rerender();
+    expect(result.current).toBe(first);
+  });
+
+  it("useMinerStatusSummary returns the result of computeMinerStatusSummary, with the same object between renders", () => {
+    const { result, rerender } = renderHook(() => useMinerStatusSummary(errors, false, true));
+    expect(result.current).toEqual(computeMinerStatusSummary(errors, false, true));
+    const first = result.current;
+    rerender();
+    expect(result.current).toBe(first);
   });
 });

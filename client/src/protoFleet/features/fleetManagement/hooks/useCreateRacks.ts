@@ -5,6 +5,7 @@ import { type BulkCreateRackError, type NewRackInput, useDeviceSets } from "@/pr
 import { type BulkRackPlacement } from "@/protoFleet/features/fleetManagement/components/RackSettingsModal";
 
 import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { countLabel } from "@/shared/utils/countLabel";
 
 /**
  * Bulk sibling of useCreateRack: one CreateRacks call for the whole batch.
@@ -47,7 +48,7 @@ export function useCreateRacks(): UseCreateRacksResult {
           racks,
           onSuccess: (created) => {
             pushToast({
-              message: `${created.length} ${created.length === 1 ? "rack" : "racks"} created`,
+              message: `${countLabel(created.length, "rack")} created`,
               status: STATUSES.success,
             });
             resolve({ created, errors: [] });

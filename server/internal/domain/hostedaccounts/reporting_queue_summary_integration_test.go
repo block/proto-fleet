@@ -13,17 +13,17 @@ import (
 
 func TestHostedReportingQueueLoadsReportMetadataOnly(t *testing.T) {
 	f, client, reviewer, draft := draftReportFixture(t)
-	_, err := f.db.ExecContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,owner_id)
+	_, err := f.db.ExecContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by)
  SELECT gen_random_uuid()::text,organization_id,account_id,gen_random_uuid()::text,1,kind,period_start,period_end,as_of,timezone,period,input_revision,
- jsonb_set(result,'{metrics,large}',jsonb_build_object('value','1','sources',jsonb_build_array(repeat('x',1000000)))),site_ids,created_by,owner_id
+ jsonb_set(result,'{metrics,large}',jsonb_build_object('value','1','sources',jsonb_build_array(repeat('x',1000000)))),site_ids,created_by
  FROM hosted_report CROSS JOIN generate_series(1,6) WHERE id=$1`, draft.ID)
 	require.NoError(t, err)
 	issueStoredReport(t, f, draft, reviewer)
 	sent := time.Now().UTC()
 	require.NoError(t, f.svc.RecordReportDelivery(t.Context(), f.host, f.org, client.AccountID, draft.ReportID, hostedaccounts.DeliveryEvidence{RequestKey: uuid.NewString(), Channel: "private channel", Status: "confirmed", SentAt: &sent, SourceRef: "private receipt", Evidence: "private delivery evidence"}))
 	require.NoError(t, f.svc.RecordReportDelivery(t.Context(), f.host, f.org, client.AccountID, draft.ReportID, hostedaccounts.DeliveryEvidence{RequestKey: uuid.NewString(), Channel: "private channel", Status: "failed", SourceRef: "later attempt", FailureCategory: "unavailable"}))
-	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hosted_report_queue(queue_id,organization_id,account_id,work_key,owner_id,site_ids,projection,fingerprint)
- SELECT gen_random_uuid()::text,organization_id,account_id,report_id,owner_id,site_ids,jsonb_build_object('reportId',report_id,'reasons',jsonb_build_array('draft')),report_id
+	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hosted_report_queue(queue_id,organization_id,account_id,work_key,site_ids,projection,fingerprint)
+ SELECT gen_random_uuid()::text,organization_id,account_id,report_id,site_ids,jsonb_build_object('reportId',report_id,'reasons',jsonb_build_array('draft')),report_id
  FROM hosted_report WHERE account_id=$1`, client.ID)
 	require.NoError(t, err)
 
@@ -42,7 +42,6 @@ func TestHostedReportingQueueLoadsReportMetadataOnly(t *testing.T) {
 		require.Equal(t, draft.Revision, r.Revision)
 		require.Equal(t, draft.InputRevision, r.InputRevision)
 		require.Equal(t, draft.CreatedBy, r.CreatedBy)
-		require.Equal(t, draft.OwnerID, r.OwnerID)
 		require.Equal(t, draft.Period, r.Period)
 		require.Equal(t, draft.Result.Complete, r.Result.Complete)
 		expectedDeadlines := draft.Result.Deadlines
@@ -81,8 +80,8 @@ func TestHostedReportingQueueSummaryRechecksReportSitesWithoutRowLock(t *testing
 	_, err := f.db.ExecContext(t.Context(), `UPDATE hosted_report SET site_ids=ARRAY[$2]::bigint[] WHERE id=$1`, draft.ID, site)
 	require.NoError(t, err)
 	// A queue snapshot with no sites must still check the report's current scope.
-	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hosted_report_queue(queue_id,organization_id,account_id,work_key,owner_id,site_ids,projection,fingerprint)
- VALUES(gen_random_uuid()::text,$1,$2,$3,$4,'{}',jsonb_build_object('reportId',$3::text,'reasons',jsonb_build_array('draft')),$3)`, f.org, client.ID, draft.ReportID, draft.OwnerID)
+	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hosted_report_queue(queue_id,organization_id,account_id,work_key,site_ids,projection,fingerprint)
+ VALUES(gen_random_uuid()::text,$1,$2,$3,'{}',jsonb_build_object('reportId',$3::text,'reasons',jsonb_build_array('draft')),$3)`, f.org, client.ID, draft.ReportID)
 	require.NoError(t, err)
 	var actor string
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT user_id FROM "user" WHERE id=$1`, f.host).Scan(&actor))

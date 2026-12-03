@@ -4,7 +4,6 @@ import { useModalLiveRefresh } from "./hooks/useModalLiveRefresh";
 import type { ComponentAddress, ProtoFleetStatusModalProps } from "./types";
 import {
   buildComponentStatusProps,
-  getComponentTitle,
   mapErrorComponentTypeToShared,
   transformErrorsForModal,
   transformFleetErrorsToShared,
@@ -24,6 +23,7 @@ import useRefreshMiners from "@/protoFleet/api/useRefreshMiners";
 import { variants } from "@/shared/components/Button";
 import { StatusModal as SharedStatusModal } from "@/shared/components/StatusModal";
 import type { ComponentStatusData, MinerStatusData } from "@/shared/components/StatusModal/types";
+import { getComponentTitle } from "@/shared/constants/componentVocabulary";
 import { pushToast, STATUSES as TOAST_STATUSES, updateToast } from "@/shared/features/toaster";
 import { useMinerStatusSummary } from "@/shared/hooks/useStatusSummary";
 

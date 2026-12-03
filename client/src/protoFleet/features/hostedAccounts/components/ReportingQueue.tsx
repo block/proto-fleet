@@ -43,7 +43,6 @@ import {
 } from "@/protoFleet/api/generated/hosted/v1/reporting_pb";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import { useFleetStore } from "@/protoFleet/store";
-import { createOperationID } from "@/protoFleet/utils/crypto";
 import Breadcrumb from "@/shared/components/Breadcrumb";
 import Button, { sizes } from "@/shared/components/Button";
 import ButtonGroup, { type ButtonProps as GroupButtonProps } from "@/shared/components/ButtonGroup";
@@ -54,6 +53,7 @@ import Search from "@/shared/components/Search";
 import Select from "@/shared/components/Select";
 import TabStrip, { TabStripItem } from "@/shared/components/Tab/TabStrip";
 import Textarea from "@/shared/components/Textarea";
+import { newUUID } from "@/shared/utils/uuid";
 
 const useReportingLifetime = () => {
   const [lifetime] = useState(() => {
@@ -95,7 +95,6 @@ const PrepareReport = ({
   onChanged: () => void;
   onPrepared: (id: string) => void;
 }) => {
-  const username = useFleetStore((state) => state.auth.username);
   const configuration = setup.input?.configuration;
   // A draft prepared before the reporting timezone changed can only be recalculated in the current
   // one, so it keeps its calendar days and takes new boundaries. A replacement keeps its period as is.
@@ -104,7 +103,10 @@ const PrepareReport = ({
     seed
       ? create(ReportingPeriodSchema, {
           ...seed,
-          ...(replacement ? { asOf: timestampFromDate(new Date()) } : {}),
+          // A queue period is dated at its end, but the closers capture its last hour after
+          // that. A new or replacement report thus takes evidence as of now. A recalculated
+          // draft keeps the evidence time that its owner chose.
+          ...(existing ? {} : { asOf: timestampFromDate(new Date()) }),
           ...(stale ? { timezone: configuration.timezone } : {}),
         })
       : create(ReportingPeriodSchema, {
@@ -145,7 +147,6 @@ const PrepareReport = ({
     (period.asOf.seconds < end.seconds || (period.asOf.seconds === end.seconds && period.asOf.nanos < end.nanos));
   const [editingAsOf, setEditingAsOf] = useState(false);
   if (asOfEarly && !editingAsOf) setEditingAsOf(true);
-  const [owner, setOwner] = useState(() => setup.owners.find((owner) => owner.username === username)?.userId ?? "");
   const [reason, setReason] = useState("");
   const valid =
     !!start &&
@@ -156,7 +157,6 @@ const PrepareReport = ({
     // The server's limit; a clock change can stretch the longest pickable ad hoc span past it.
     end.seconds - start.seconds <= 367n * 86400n &&
     !!period.timezone &&
-    !!owner &&
     (!replacement || !!reason.trim()) &&
     (period.kind !== "ad_hoc" || (!!period.requestRef.trim() && !!period.requestReceivedAt));
   return (
@@ -173,7 +173,6 @@ const PrepareReport = ({
             accountId: setup.accountId,
             period: { ...period, start, end },
             inputRevision: setup.input!.revision,
-            ownerUserId: owner,
             reportId: existing?.report?.reportId,
             expectedRevision: existing?.report?.revision ?? 0n,
             correctionOf: replacement?.report?.reportId,
@@ -249,13 +248,6 @@ const PrepareReport = ({
           {request ? <p>Request evidence: {request.sourceRef}</p> : null}
         </div>
       ) : null}
-      <Select
-        id="report-owner"
-        label="Accountable reporting owner"
-        value={owner}
-        options={setup.owners.map((owner) => ({ value: owner.userId, label: owner.username }))}
-        onChange={setOwner}
-      />
       {replacement ? (
         <Textarea
           id="replacement-reason"
@@ -290,11 +282,10 @@ const ReportRequestForm = ({
   const [requester, setRequester] = useState("");
   const [scope, setScope] = useState("");
   const [sourceRef, setSourceRef] = useState("");
-  const [ownerUserId, setOwner] = useState("");
   const [limitations, setLimitations] = useState("");
   const [communicationRef, setCommunication] = useState("");
   const [deliveryRef, setDelivery] = useState("");
-  const valid = Boolean(receivedAt && requester.trim() && scope.trim() && sourceRef.trim() && ownerUserId);
+  const valid = Boolean(receivedAt && requester.trim() && scope.trim() && sourceRef.trim());
   return (
     <ReportingForm
       title="Record ad hoc request"
@@ -313,7 +304,6 @@ const ReportRequestForm = ({
               requester: requester.trim(),
               scope: scope.trim(),
               sourceRef: sourceRef.trim(),
-              ownerUserId,
               limitations,
               communicationRef,
               deliveryRef,
@@ -328,13 +318,6 @@ const ReportRequestForm = ({
       <Input id="request-requester" label="Requester" initValue={requester} onChange={setRequester} />
       <Textarea id="request-scope" label="Requested scope" initValue={scope} onChange={setScope} />
       <Input id="request-source" label="Request evidence reference" initValue={sourceRef} onChange={setSourceRef} />
-      <Select
-        id="request-owner"
-        label="Accountable owner"
-        value={ownerUserId}
-        options={setup.owners.map((owner) => ({ value: owner.userId, label: owner.username }))}
-        onChange={setOwner}
-      />
       <ReportingDate id="request-target" label="Reasonable-efforts target" value={targetAt} onChange={setTargetAt} />
       <Textarea id="request-limitations" label="Limitations" initValue={limitations} onChange={setLimitations} />
       <Input
@@ -376,7 +359,7 @@ const HostReportDetail = ({
   const [sourceRef, setSourceRef] = useState("");
   const [failureCategory, setFailureCategory] = useState("unconfirmed");
   const [evidence, setEvidence] = useState("");
-  const [deliveryRequestId, setDeliveryRequestId] = useState(() => createOperationID());
+  const [deliveryRequestId, setDeliveryRequestId] = useState(() => newUUID());
   const [denied, setDenied] = useState(false);
   const load = useCallback(
     async (requestSignal: AbortSignal) => {
@@ -426,7 +409,7 @@ const HostReportDetail = ({
     setReason("");
     setActionReport(detail);
     if (nextAction === "delivery") {
-      setDeliveryRequestId(createOperationID());
+      setDeliveryRequestId(newUUID());
       setDeliveryStatus("attempted");
       setSentAt(undefined);
       setReceivedAt(undefined);
@@ -682,7 +665,7 @@ const RequestFulfillmentForm = ({
   onDismiss: () => void;
   onChanged: () => void;
 }) => {
-  const [entryKey] = useState(() => createOperationID());
+  const [entryKey] = useState(() => newUUID());
   const [deliveredAt, setDeliveredAt] = useState<HostReportRequest["fulfilledAt"]>();
   const [deliveryRef, setDeliveryRef] = useState("");
   const [communicationRef, setCommunicationRef] = useState("");
@@ -954,11 +937,6 @@ const ReportingAccount = ({
                     </summary>
                     <div className="mt-3 flex flex-col gap-2">
                       <p>{item.scope}</p>
-                      <p>
-                        Owner:{" "}
-                        {setup.owners.find((owner) => owner.userId === item.ownerUserId)?.username ||
-                          "Assigned reporting owner"}
-                      </p>
                       <p>Reasonable-efforts target: {reportTime(item.targetAt)}</p>
                       {item.limitations ? <p>{item.limitations}</p> : null}
                       <p>Evidence: {item.sourceRef}</p>
@@ -1179,11 +1157,11 @@ const ReportingQueue = () => {
                 initValue={search}
                 onChange={setSearch}
               />
-              <List<HostReportQueueItem, string, "account" | "period" | "owner" | "workflow" | "due">
+              <List<HostReportQueueItem, string, "account" | "period" | "workflow" | "due">
                 items={query.data.items.filter(
                   (item) =>
                     !["quiet", "superseded"].includes(item.notificationStatus) &&
-                    `${item.accountName} ${item.period ? reportPeriodSummary(item.period) : ""} ${item.request?.scope ?? ""} ${item.ownerUsername}`
+                    `${item.accountName} ${item.period ? reportPeriodSummary(item.period) : ""} ${item.request?.scope ?? ""}`
                       .toLocaleLowerCase()
                       .includes(search.trim().toLocaleLowerCase()),
                 )}
@@ -1191,17 +1169,15 @@ const ReportingQueue = () => {
                 itemSelectable={false}
                 onRowClick={openQueueItem}
                 stickyFirstColumn={false}
-                activeCols={["account", "period", "workflow", "due", "owner"]}
+                activeCols={["account", "period", "workflow", "due"]}
                 colTitles={{
                   account: "Client",
                   period: "Report",
-                  owner: "Owner",
                   workflow: "Workflow",
                   due: "Due date",
                 }}
                 colConfig={{
                   account: { width: "min-w-40", component: (item) => item.accountName },
-                  owner: { width: "min-w-32", component: (item) => item.ownerUsername || "—" },
                   period: {
                     width: "min-w-64",
                     allowWrap: true,

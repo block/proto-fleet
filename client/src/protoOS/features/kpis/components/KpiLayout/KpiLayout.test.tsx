@@ -6,6 +6,7 @@ import KpiLayout from "./KpiLayout";
 import { useTelemetry, useTimeSeries } from "@/protoOS/api";
 import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware, seedHashboards } from "@/protoOS/tests/seedMinerStore";
 
 const hosting = vi.hoisted(() => ({ minerRoot: "" }));
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({ useMinerHosting: () => hosting }));
@@ -64,7 +65,7 @@ describe("KpiLayout history selection", () => {
       "ct1",
       NaN,
     );
-    useMinerStore.getState().hardware.replaceHardware(hardware);
+    seedHardware(hardware);
   });
 
   test.each([
@@ -96,7 +97,7 @@ describe("KpiLayout history selection", () => {
 
   test("preserves the rig's batched history request", () => {
     useMinerStore.getState().resetDeviceData();
-    useMinerStore.getState().hardware.setHashboards([{ serial: "rig-board", slot: 1 }]);
+    seedHashboards([{ serial: "rig-board", slot: 1 }]);
     showPage("/power-usage");
     expect(activeHistoryQueries()).toHaveLength(1);
     expect(requestedLevels()).toEqual([

@@ -8,6 +8,7 @@ import Dialog from "@/shared/components/Dialog";
 import Divider from "@/shared/components/Divider";
 import Modal from "@/shared/components/Modal";
 import Row from "@/shared/components/Row";
+import { countLabel } from "@/shared/utils/countLabel";
 
 interface UnsupportedMinersModalProps {
   open?: boolean;
@@ -77,9 +78,7 @@ const UnsupportedMinersModal = ({
                   <div className="text-200 text-text-primary-70">{group.model}</div>
                 </div>
               </div>
-              <div className="text-emphasis-300">
-                {group.count} {group.count === 1 ? "miner" : "miners"}
-              </div>
+              <div className="text-emphasis-300">{countLabel(group.count, "miner")}</div>
             </Row>
             {index < unsupportedGroups.length - 1 ? <Divider /> : null}
           </Fragment>

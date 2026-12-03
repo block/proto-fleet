@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { type Timestamp, timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { type Timestamp, timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 import {
   alertChannelClient,
@@ -43,9 +43,10 @@ import type {
   ValidationState,
   WebhookConfig,
 } from "@/protoFleet/features/alerts/types";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
 
-const isoFromTs = (ts?: Timestamp): string => (ts ? timestampDate(ts).toISOString() : "");
-const isoOrNull = (ts?: Timestamp): string | null => (ts ? timestampDate(ts).toISOString() : null);
+const isoFromTs = (ts?: Timestamp): string => (ts ? timestampToDate(ts, "milliseconds").toISOString() : "");
+const isoOrNull = (ts?: Timestamp): string | null => (ts ? timestampToDate(ts, "milliseconds").toISOString() : null);
 const tsFromIso = (iso: string): Timestamp => timestampFromDate(new Date(iso));
 
 function required<T>(value: T | undefined, name: string): T {

@@ -4,6 +4,7 @@ import { reportCause, reportLabel, reportTime } from "../reportFormat";
 import type { HostReportQueueItem, ReportingTarget } from "@/protoFleet/api/generated/hosted/v1/reporting_pb";
 import Button, { sizes } from "@/shared/components/Button";
 import List from "@/shared/components/List";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 const notificationLabels: Record<string, string> = {
   pending: "Pending",
@@ -11,7 +12,6 @@ const notificationLabels: Record<string, string> = {
   failed: "Delivery failed",
   unrouted: "No destination accepted the notification",
   exhausted: "Automatic retries stopped",
-  blocked: "Blocked by reporting permissions",
   acknowledged: "Acknowledged",
   quiet: "No notification needed",
   superseded: "Superseded",
@@ -30,7 +30,7 @@ const eventLabels: Record<string, string> = {
 
 const Target = ({ target }: { target?: ReportingTarget }) => (
   <div className="flex flex-col gap-1">
-    <span>{target?.date || "—"}</span>
+    <span>{target?.date || INACTIVE_PLACEHOLDER}</span>
     {target?.date && target.status ? <span className="text-text-primary-70">{reportLabel(target.status)}</span> : null}
     {target?.reasonableEfforts ? <span className="text-text-primary-70">Reasonable-efforts target</span> : null}
     {target?.causes
@@ -82,10 +82,6 @@ const ReportingActivity = ({
             </dd>
           </div>
           <div>
-            <dt className="mb-1 text-emphasis-300">Owner</dt>
-            <dd>{item.ownerUsername || "—"}</dd>
-          </div>
-          <div>
             <dt className="mb-1 text-emphasis-300">Internal notification</dt>
             <dd>{notificationLabels[item.notificationStatus] || reportLabel(item.notificationStatus)}</dd>
           </div>
@@ -127,7 +123,11 @@ const ReportingActivity = ({
                   allowWrap: true,
                   component: ({ event }) => eventLabels[event.kind] || reportLabel(event.kind),
                 },
-                reason: { width: "min-w-64", allowWrap: true, component: ({ event }) => event.reason || "—" },
+                reason: {
+                  width: "min-w-64",
+                  allowWrap: true,
+                  component: ({ event }) => event.reason || INACTIVE_PLACEHOLDER,
+                },
               }}
             />
             {events.length > visibleEvents ? (

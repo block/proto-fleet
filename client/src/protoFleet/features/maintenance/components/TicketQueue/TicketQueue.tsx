@@ -24,6 +24,7 @@ import type { ColConfig, ColTitles, ListAction } from "@/shared/components/List/
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import SegmentedControl from "@/shared/components/SegmentedControl";
 import StatusCircle from "@/shared/components/StatusCircle";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { useWindowDimensions } from "@/shared/hooks/useWindowDimensions";
 
 type TicketColumns = "urgent" | "issue" | "asset" | "location" | "status";
@@ -214,7 +215,7 @@ const TicketQueue = ({ initialViewMode = "list" }: TicketQueueProps) => {
                   ? t.audiences.map((item) => item.name).join(", ") || "Other"
                   : (t.minerIdentifier ?? t.component)}
             </span>
-            <span className="text-300 text-text-primary-70">{t.buildingName ?? "—"}</span>
+            <span className="text-300 text-text-primary-70">{t.buildingName ?? INACTIVE_PLACEHOLDER}</span>
           </div>
         ),
         width: "w-48",

@@ -3,7 +3,6 @@ import { useEffect, useMemo } from "react";
 import ContainerDiagnosticView from "./ContainerDiagnosticView";
 import { toCanonicalSystemInfo } from "@/protoOS/api/adapters/mdkV2/normalize";
 import type { ContainerSettings, MinerAdapter } from "@/protoOS/api/adapters/types";
-import MinerHostingContext from "@/protoOS/contexts/MinerHostingContext/MinerHostingContext";
 import { tanksFixture } from "@/protoOS/features/tanks/Tanks.fixtures";
 import {
   asComponentId,
@@ -14,6 +13,8 @@ import {
 } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
+import { MinerHostingStub } from "@/protoOS/tests/MinerHostingStub";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 const reading = (value: number, units: MetricUnit): MetricTelemetry => ({ latest: { value, units } });
 
@@ -184,28 +185,19 @@ const DiagnosticsStory = ({ missingReadings = false }) => {
     const store = useMinerStore.getState();
     store.resetDeviceData();
     store.systemInfo.setSystemInfo(toCanonicalSystemInfo({ info: { id: "ct1-story", product: "CT1" } }));
-    store.hardware.replaceHardware({ ...hardware, plant });
+    seedHardware({ ...hardware, plant });
     store.telemetry.mergeTelemetry(telemetry);
     return () => useMinerStore.getState().resetDeviceData();
   }, [missingReadings]);
 
   return (
-    <MinerHostingContext.Provider
-      value={{
-        adapter,
-        resolution: { status: "ready", adapterId: "mdk-v2", adapter },
-        minerRoot: "",
-        closeButton: null,
-        mode: "direct",
-        metadata: {},
-      }}
-    >
+    <MinerHostingStub adapter={adapter}>
       <div className="min-h-screen bg-surface-base p-6 text-text-primary laptop:p-10">
         <div className="mx-auto max-w-[1100px]">
           <ContainerDiagnosticView />
         </div>
       </div>
-    </MinerHostingContext.Provider>
+    </MinerHostingStub>
   );
 };
 

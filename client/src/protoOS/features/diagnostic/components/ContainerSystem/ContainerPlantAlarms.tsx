@@ -8,7 +8,6 @@ import {
   acknowledgedOutcome,
   type PlantAlarmOutcome,
   setPlantAlarmOutcome,
-  useNow,
   usePlantAlarmReadback,
 } from "@/protoOS/features/containerHome/hooks/usePlantAlarmOutcome";
 import { alarmKey, useAlarmFirstSeen } from "@/protoOS/features/containerHome/utils/alarmFirstSeen";
@@ -24,6 +23,7 @@ import useMinerStore from "@/protoOS/store/useMinerStore";
 import { plantComponentLabel, plantName } from "@/protoOS/utils/plantLabels";
 import Button, { variants } from "@/shared/components/Button";
 import Dialog from "@/shared/components/Dialog";
+import { useNow } from "@/shared/hooks/useNow";
 import { getRelativeTimeFromEpoch } from "@/shared/utils/datetime";
 import { withDeadline } from "@/shared/utils/withDeadline";
 
@@ -88,7 +88,8 @@ interface ContainerPlantAlarmsProps {
 export default function ContainerPlantAlarms({ settings }: ContainerPlantAlarmsProps) {
   const { adapter, isFleetHosted } = useMinerHosting();
   const authRetry = useAuthRetry();
-  const nowMs = useNow();
+  // Keeps the alarm ages and the readback window current between polls.
+  const nowMs = useNow(1_000);
   const [confirming, setConfirming] = useState<{ action: AlarmAction; generation: number }>();
   // The outcome outlives this section, and an in-flight write is never aborted, so its result is
   // still recorded after the section closes. The app-level command tracking re-reads the controller,

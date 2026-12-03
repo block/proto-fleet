@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { computeSha256, createOperationID, sha256Hex } from "./crypto";
+import { computeSha256, sha256Hex } from "./crypto";
 
 describe("computeSha256", () => {
   it("returns a 64-character lowercase hex string", async () => {
@@ -27,11 +27,5 @@ describe("computeSha256", () => {
   ])("verifies standard SHA-256 vectors without WebCrypto", async (content, expected) => {
     vi.stubGlobal("crypto", {});
     expect(await sha256Hex(new TextEncoder().encode(content))).toBe(expected);
-  });
-  it("creates UUIDs when randomUUID is unavailable", () => {
-    const getRandomValues = vi.fn((bytes: Uint8Array) => bytes.fill(0xff));
-    vi.stubGlobal("crypto", { getRandomValues });
-    expect(createOperationID()).toBe("ffffffff-ffff-4fff-bfff-ffffffffffff");
-    expect(getRandomValues).toHaveBeenCalledOnce();
   });
 });

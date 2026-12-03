@@ -125,12 +125,17 @@ Production code writes hardware and telemetry with these actions:
 `useHashboardStatus` is an exception. It does not use the write guard, and it writes the ASIC telemetry directly with
 `useMinerStore.setState`, in one transaction.
 
-Tests and stories also put data in the store with writers that production code does not call:
+## Put data in the store for a test or a story
 
-- `hardware.setControlBoard`, `setHashboards`, `addHashboard`, `addPsu`, and `addFan`. These writers take legacy view
-  types.
-- `hardware.replaceHardware`, `hardware.linkAsicToHashboard`, and the `telemetry` writers
-  `updateHashboardTemperatures`, `updatePsuTelemetry`, and `updateFanTelemetry`.
+Use the functions in `client/src/protoOS/tests/seedMinerStore.ts`. Do not add a slice action for this purpose.
+
+- `seedHardware` replaces the hardware inventory, as a hardware fetch does. It takes a `HardwareState`.
+- `seedHashboards` replaces all hashboards, and `seedHashboard` adds one hashboard. `seedControlBoard`, `seedPsu`, and
+  `seedFan` set one component of the root module. These functions take legacy view types.
+- `seedFanTelemetry`, `seedPsuTelemetry`, and `seedHashboardTemperatures` merge the readings of one component.
+
+Where a production action can write the data, the function calls that action. Call `resetDeviceData` to clear the
+device data between tests.
 
 ## Read data
 

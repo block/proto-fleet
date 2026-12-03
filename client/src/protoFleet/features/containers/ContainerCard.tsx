@@ -7,6 +7,7 @@ import { containerDetailPath } from "./useOpenContainerView";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import type { InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { HEAT_CLASS } from "@/protoFleet/features/buildings/components/cardHealth";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 export default function ContainerCard({
   container,
@@ -63,7 +64,7 @@ export default function ContainerCard({
           ) : !container.stale && container.hashrateHs !== undefined ? (
             `${(container.hashrateHs / 1e12).toLocaleString(undefined, { maximumFractionDigits: 1 })} TH/s`
           ) : (
-            "—"
+            INACTIVE_PLACEHOLDER
           )}
         </span>
         <span>
@@ -72,7 +73,7 @@ export default function ContainerCard({
           ) : !container.stale && container.powerW !== undefined ? (
             `${(container.powerW / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} kW`
           ) : (
-            "—"
+            INACTIVE_PLACEHOLDER
           )}
         </span>
       </div>

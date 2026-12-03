@@ -9,28 +9,12 @@ import {
   type InventoryInsights,
   type InventoryPart,
 } from "@/protoFleet/api/generated/inventory/v1/inventory_pb";
-import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { isAbortError } from "@/protoFleet/api/requestErrors";
-import { useAuthErrors } from "@/protoFleet/store";
-
-type Callbacks<T> = {
-  signal?: AbortSignal;
-  onSuccess?: (value: T) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
-};
+import { type AbortableRpcCallbacks, useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 
 export type InventoryCsvPreview = { rows: CsvPreviewRow[]; validCount: number; errorCount: number };
 
 export const useInventoryApi = () => {
-  const { handleAuthErrors } = useAuthErrors();
-  const report = useCallback(
-    (error: unknown, signal: AbortSignal | undefined, onError?: (message: string) => void) => {
-      if (isAbortError(error, signal)) return;
-      handleAuthErrors({ error, onError: (value: unknown) => onError?.(getErrorMessage(value)) });
-    },
-    [handleAuthErrors],
-  );
+  const reportRpcError = useRpcErrorReporter();
 
   const listParts = useCallback(
     async ({
@@ -41,7 +25,7 @@ export const useInventoryApi = () => {
       onSuccess,
       onError,
       onFinally,
-    }: Callbacks<{ parts: InventoryPart[]; nextPageToken: string; totalCount: number }> & {
+    }: AbortableRpcCallbacks<{ parts: InventoryPart[]; nextPageToken: string; totalCount: number }> & {
       filter?: Partial<InventoryFilter>;
       pageSize?: number;
       pageToken?: string;
@@ -68,27 +52,33 @@ export const useInventoryApi = () => {
             totalCount: response.totalCount,
           });
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const getPart = useCallback(
-    async ({ id, signal, onSuccess, onError, onFinally }: Callbacks<InventoryPart | undefined> & { id: bigint }) => {
+    async ({
+      id,
+      signal,
+      onSuccess,
+      onError,
+      onFinally,
+    }: AbortableRpcCallbacks<InventoryPart | undefined> & { id: bigint }) => {
       try {
         if (signal?.aborted) return;
         const response = await inventoryClient.getInventoryPart({ id }, { signal });
         if (!signal?.aborted) onSuccess?.(response.part);
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const createPart = useCallback(
@@ -105,7 +95,7 @@ export const useInventoryApi = () => {
       onSuccess,
       onError,
       onFinally,
-    }: Callbacks<InventoryPart | undefined> & {
+    }: AbortableRpcCallbacks<InventoryPart | undefined> & {
       name: string;
       type: string;
       manufacturer?: string;
@@ -123,12 +113,12 @@ export const useInventoryApi = () => {
         );
         if (!signal?.aborted) onSuccess?.(response.part);
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const updatePart = useCallback(
@@ -144,7 +134,7 @@ export const useInventoryApi = () => {
       onSuccess,
       onError,
       onFinally,
-    }: Callbacks<InventoryPart | undefined> & {
+    }: AbortableRpcCallbacks<InventoryPart | undefined> & {
       id: bigint;
       onHand?: number;
       expectedOnHand?: number;
@@ -161,12 +151,12 @@ export const useInventoryApi = () => {
         );
         if (!signal?.aborted) onSuccess?.(response.part);
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const deletePart = useCallback(
@@ -177,48 +167,54 @@ export const useInventoryApi = () => {
       onSuccess,
       onError,
       onFinally,
-    }: Callbacks<void> & { id: bigint; expectedUpdatedAt: Timestamp }) => {
+    }: AbortableRpcCallbacks & { id: bigint; expectedUpdatedAt: Timestamp }) => {
       try {
         if (signal?.aborted) return;
         await inventoryClient.deleteInventoryPart({ id, expectedUpdatedAt }, { signal });
         if (!signal?.aborted) onSuccess?.();
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const getInsights = useCallback(
-    async ({ signal, onSuccess, onError, onFinally }: Callbacks<InventoryInsights | undefined>) => {
+    async ({ signal, onSuccess, onError, onFinally }: AbortableRpcCallbacks<InventoryInsights | undefined>) => {
       try {
         if (signal?.aborted) return;
         const response = await inventoryClient.getInventoryInsights({}, { signal });
         if (!signal?.aborted) onSuccess?.(response.insights);
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const listPartsBySite = useCallback(
-    async ({ siteId, signal, onSuccess, onError, onFinally }: Callbacks<InventoryPart[]> & { siteId: bigint }) => {
+    async ({
+      siteId,
+      signal,
+      onSuccess,
+      onError,
+      onFinally,
+    }: AbortableRpcCallbacks<InventoryPart[]> & { siteId: bigint }) => {
       try {
         if (signal?.aborted) return;
         const response = await inventoryClient.listPartsBySite({ siteId }, { signal });
         if (!signal?.aborted) onSuccess?.(response.parts);
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const importCsv = useCallback(
@@ -228,34 +224,40 @@ export const useInventoryApi = () => {
       onSuccess,
       onError,
       onFinally,
-    }: Callbacks<InventoryCsvPreview> & { csvData: Uint8Array }) => {
+    }: AbortableRpcCallbacks<InventoryCsvPreview> & { csvData: Uint8Array }) => {
       try {
         if (signal?.aborted) return;
         const response = await inventoryClient.importInventoryCsv({ csvData }, { signal });
         if (!signal?.aborted)
           onSuccess?.({ rows: response.rows, validCount: response.validCount, errorCount: response.errorCount });
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   const confirmImport = useCallback(
-    async ({ csvData, signal, onSuccess, onError, onFinally }: Callbacks<number> & { csvData: Uint8Array }) => {
+    async ({
+      csvData,
+      signal,
+      onSuccess,
+      onError,
+      onFinally,
+    }: AbortableRpcCallbacks<number> & { csvData: Uint8Array }) => {
       try {
         if (signal?.aborted) return;
         const response = await inventoryClient.confirmInventoryImport({ csvData }, { signal });
         if (!signal?.aborted) onSuccess?.(response.importedCount);
       } catch (error) {
-        report(error, signal, onError);
+        reportRpcError(error, { signal, onError });
       } finally {
         onFinally?.();
       }
     },
-    [report],
+    [reportRpcError],
   );
 
   return {

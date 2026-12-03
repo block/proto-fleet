@@ -12,6 +12,7 @@ import { type ContainerTopology, type MinerError, ROOT_MODULE_KEY } from "@/prot
 import { useDetailedErrors } from "@/protoOS/store/hooks/useMinerStatus";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { getHashboardId } from "@/protoOS/store/utils/entityIds";
+import { seedHardware, seedHashboards } from "@/protoOS/tests/seedMinerStore";
 
 vi.mock("@/protoOS/api/hooks/useTelemetry", () => ({ useTelemetry: () => ({}) }));
 vi.mock("@/protoOS/api/hooks/useCoolingStatus", () => ({ useCoolingStatus: () => ({}) }));
@@ -85,7 +86,7 @@ const seed = () => {
   const fixture = moduleFixture();
   const store = useMinerStore.getState();
   store.systemInfo.setSystemInfo(toCanonicalSystemInfo({ info: { id: "ct1-story", product: "CT1" } }));
-  store.hardware.replaceHardware(fixture.hardware);
+  seedHardware(fixture.hardware);
   store.telemetry.mergeTelemetry(fixture.telemetry);
   return fixture;
 };
@@ -163,7 +164,7 @@ test("module info opens the exact board and PSU, traps focus, and restores the m
 
 test("resolves rig error navigation to canonical IDs and preserves hardware and readings", () => {
   const store = useMinerStore.getState();
-  store.hardware.setHashboards([{ serial: "RIG-HB-3", slot: 3, board: "R2" }]);
+  seedHashboards([{ serial: "RIG-HB-3", slot: 3, board: "R2" }]);
   store.minerStatus.setErrors(rigErrors([{ source: "hashboard", slot: 3, message: "Rig board warning" }]));
   useMinerStore.setState((state) => {
     const hashboardId = getHashboardId("RIG-HB-3");

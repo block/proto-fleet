@@ -7,6 +7,7 @@ import Divider from "@/shared/components/Divider";
 import Header from "@/shared/components/Header";
 import PageOverlay from "@/shared/components/PageOverlay";
 import Row from "@/shared/components/Row";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export interface MinerGroup {
   name: string;
@@ -105,7 +106,7 @@ const ManageSecurityModal = ({ open, minerGroups, onUpdateGroup, onDismiss, onDo
                   suffixIcon={
                     <div className="flex items-center gap-4">
                       <span className="text-text-secondary text-300 whitespace-nowrap">
-                        {group.count} {group.count === 1 ? "miner" : "miners"}
+                        {countLabel(group.count, "miner")}
                       </span>
                       {getActionButton(group)}
                     </div>

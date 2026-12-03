@@ -11,6 +11,7 @@ import {
   RolloutService,
   RolloutStatus,
 } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
+import { createDeferred } from "@/tests/deferred";
 
 const { mockListRollouts, mockHandleAuthErrors, auth } = vi.hoisted(() => ({
   mockListRollouts: vi.fn(),
@@ -31,16 +32,6 @@ vi.mock("@/protoFleet/store", () => ({
 const first = create(RolloutSchema, { id: 1n, status: RolloutStatus.ACTIVE, revision: 1n });
 const second = create(RolloutSchema, { id: 2n, status: RolloutStatus.ACTIVE, revision: 1n });
 const page = (rollouts = [first], cursor = "") => create(ListRolloutsResponseSchema, { rollouts, cursor });
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
 
 async function tick() {
   await act(async () => vi.advanceTimersByTimeAsync(15_000));
@@ -63,7 +54,7 @@ describe("useRolloutPillData", () => {
   });
 
   it("requests every active page and publishes only the complete scan", async () => {
-    const lastPage = deferred<ReturnType<typeof page>>();
+    const lastPage = createDeferred<ReturnType<typeof page>>();
     mockListRollouts.mockResolvedValueOnce(page([first], "next-page")).mockReturnValueOnce(lastPage.promise);
     const { result } = renderHook(() => useRolloutPillData());
     await act(async () => {});
@@ -98,7 +89,7 @@ describe("useRolloutPillData", () => {
   });
 
   it("skips polling ticks while a scan is pending", async () => {
-    const pending = deferred<ReturnType<typeof page>>();
+    const pending = createDeferred<ReturnType<typeof page>>();
     mockListRollouts.mockReturnValueOnce(pending.promise);
     const { result } = renderHook(() => useRolloutPillData());
     await tick();
@@ -185,7 +176,7 @@ describe("useRolloutPillData", () => {
       if (reason === "permission revoked") auth.permissions = [];
       rerender({ enabled: reason !== "hidden header" });
       expect(result.current.hasVisiblePill).toBe(false);
-      const pending = deferred<ReturnType<typeof page>>();
+      const pending = createDeferred<ReturnType<typeof page>>();
       mockListRollouts.mockReturnValueOnce(pending.promise);
       auth.permissions = ["miner:firmware_update"];
       rerender({ enabled: true });
@@ -198,8 +189,8 @@ describe("useRolloutPillData", () => {
   it.each(["success", "unauthenticated"])(
     "ignores a previous login's late %s without blocking the new scan",
     async (lateResult) => {
-      const old = deferred<ReturnType<typeof page>>();
-      const current = deferred<ReturnType<typeof page>>();
+      const old = createDeferred<ReturnType<typeof page>>();
+      const current = createDeferred<ReturnType<typeof page>>();
       mockListRollouts.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
       const { result, rerender } = renderHook(() => useRolloutPillData());
       const signal = mockListRollouts.mock.calls[0][1].signal as AbortSignal;
@@ -223,7 +214,7 @@ describe("useRolloutPillData", () => {
   it.each(["unmount", "new login before rerender", "permission revoked before rerender"])(
     "does not continue pagination after %s",
     async (change) => {
-      const pending = deferred<ReturnType<typeof page>>();
+      const pending = createDeferred<ReturnType<typeof page>>();
       mockListRollouts.mockReturnValueOnce(pending.promise);
       const { result, unmount } = renderHook(() => useRolloutPillData());
       const signal = mockListRollouts.mock.calls[0][1].signal as AbortSignal;

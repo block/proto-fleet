@@ -2,8 +2,9 @@ import { useCallback } from "react";
 
 import { apiKeyClient } from "@/protoFleet/api/clients";
 import type { ApiKeyInfo } from "@/protoFleet/api/generated/apikey/v1/apikey_pb";
-import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
+import { type RpcCallbacks, useRpcErrorReporter } from "@/protoFleet/api/useRpcErrorReporter";
 import { useAuthErrors } from "@/protoFleet/store";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
 
 export interface ApiKeyItem {
   keyId: string;
@@ -20,17 +21,10 @@ interface CreateApiKeyProps {
   expiresAt?: Date;
 }
 
-interface ListApiKeysProps {
-  onSuccess?: (keys: ApiKeyItem[]) => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
-}
+type ListApiKeysProps = RpcCallbacks<ApiKeyItem[]>;
 
-interface RevokeApiKeyProps {
+interface RevokeApiKeyProps extends RpcCallbacks {
   keyId: string;
-  onSuccess?: () => void;
-  onError?: (message: string) => void;
-  onFinally?: () => void;
 }
 
 function toApiKeyItem(info: ApiKeyInfo): ApiKeyItem {
@@ -38,16 +32,16 @@ function toApiKeyItem(info: ApiKeyInfo): ApiKeyItem {
     keyId: info.keyId,
     name: info.name,
     prefix: info.prefix,
-    createdAt: info.createdAt && info.createdAt.seconds > 0 ? new Date(Number(info.createdAt.seconds) * 1000) : null,
-    expiresAt: info.expiresAt && info.expiresAt.seconds > 0 ? new Date(Number(info.expiresAt.seconds) * 1000) : null,
-    lastUsedAt:
-      info.lastUsedAt && info.lastUsedAt.seconds > 0 ? new Date(Number(info.lastUsedAt.seconds) * 1000) : null,
+    createdAt: info.createdAt && info.createdAt.seconds > 0 ? timestampToDate(info.createdAt) : null,
+    expiresAt: info.expiresAt && info.expiresAt.seconds > 0 ? timestampToDate(info.expiresAt) : null,
+    lastUsedAt: info.lastUsedAt && info.lastUsedAt.seconds > 0 ? timestampToDate(info.lastUsedAt) : null,
     createdBy: info.createdBy,
   };
 }
 
 const useApiKeys = () => {
   const { handleAuthErrors } = useAuthErrors();
+  const reportRpcError = useRpcErrorReporter();
 
   const createApiKey = useCallback(
     async ({ name, expiresAt }: CreateApiKeyProps): Promise<string> => {
@@ -78,18 +72,13 @@ const useApiKeys = () => {
           onSuccess?.(response.apiKeys.map(toApiKeyItem));
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           onFinally?.();
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   const revokeApiKey = useCallback(
@@ -100,18 +89,13 @@ const useApiKeys = () => {
           onSuccess?.();
         })
         .catch((err) => {
-          handleAuthErrors({
-            error: err,
-            onError: () => {
-              onError?.(getErrorMessage(err));
-            },
-          });
+          reportRpcError(err, { onError });
         })
         .finally(() => {
           onFinally?.();
         });
     },
-    [handleAuthErrors],
+    [reportRpcError],
   );
 
   return { createApiKey, listApiKeys, revokeApiKey };

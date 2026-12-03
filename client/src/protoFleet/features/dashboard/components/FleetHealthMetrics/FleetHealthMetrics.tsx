@@ -1,5 +1,7 @@
 import clsx from "clsx";
 import Stats from "@/shared/components/Stats";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { pluralize } from "@/shared/utils/countLabel";
 
 // undefined = still loading (skeleton), null = loaded but no data (em-dash),
 // number = render the value. Mirrors the convention used by FleetHealth.
@@ -17,8 +19,6 @@ export interface FleetHealthMetricsProps {
   assetLabel?: "miner" | "asset";
 }
 
-const EMDASH = "—";
-
 // The flat fleet-health metric tiles shared by both dashboard modes:
 // All Sites renders them bare; a single site wraps them in the Fleet
 // health module above the HealthBar. No card chrome, no composition bar —
@@ -33,7 +33,7 @@ const FleetHealthMetrics = ({
   grid = "grid-cols-5 phone:grid-cols-2 phone:gap-y-6",
   assetLabel = "miner",
 }: FleetHealthMetricsProps) => {
-  const minersLabel = (count: number) => (count === 1 ? assetLabel : `${assetLabel}s`);
+  const minersLabel = (count: number) => pluralize(count, assetLabel);
   const counts = [fleetSize, healthyMiners, needsAttentionMiners, offlineMiners, sleepingMiners];
   const isLoading = counts.some((c) => c === undefined);
 
@@ -43,7 +43,7 @@ const FleetHealthMetrics = ({
 
   const statusStat = (label: string, count: MinerCount) => {
     if (isLoading) return { label, value: undefined };
-    if (count === null || count === undefined) return { label, value: EMDASH };
+    if (count === null || count === undefined) return { label, value: INACTIVE_PLACEHOLDER };
     const pct = Math.round((count / total) * 100);
     return { label, value: `${pct}%`, text: `${count} ${minersLabel(count)}` };
   };
@@ -51,7 +51,7 @@ const FleetHealthMetrics = ({
   const fleetStat = isLoading
     ? { label: "Your fleet", value: undefined }
     : fleetSize === null || fleetSize === undefined
-      ? { label: "Your fleet", value: EMDASH }
+      ? { label: "Your fleet", value: INACTIVE_PLACEHOLDER }
       : { label: "Your fleet", value: `${fleetSize} ${minersLabel(fleetSize)}` };
 
   return (

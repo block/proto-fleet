@@ -52,6 +52,7 @@ import SegmentedControl from "@/shared/components/SegmentedControl";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 import useMeasure from "@/shared/hooks/useMeasure";
 import { usePoll } from "@/shared/hooks/usePoll";
+import { countLabel } from "@/shared/utils/countLabel";
 import type { NumericRangeValue } from "@/shared/utils/filterValidation";
 
 const LIST_WRAPPER = "pt-6";
@@ -775,9 +776,7 @@ const FleetBuildingsPage = () => {
                 })
               ) : (
                 <>
-                  {containers.length > 0
-                    ? `${containers.length} ${containers.length === 1 ? "container" : "containers"} · `
-                    : ""}
+                  {containers.length > 0 ? `${countLabel(containers.length, "container")} · ` : ""}
                   {formatListCountLabel(visibleBuildings.length, {
                     unfilteredTotal: totalUnfilteredBuildings,
                     hasActiveFilters,
@@ -965,7 +964,7 @@ const FleetBuildingsPage = () => {
                 targetSiteId,
                 onSuccess: () => {
                   pushToast({
-                    message: `Moved ${count} ${count === 1 ? "building" : "buildings"} to selected site.`,
+                    message: `Moved ${countLabel(count, "building")} to selected site.`,
                     status: STATUSES.success,
                   });
                   fetchBuildings();

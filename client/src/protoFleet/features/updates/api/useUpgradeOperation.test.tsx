@@ -14,6 +14,7 @@ import {
   UpgradePhase,
 } from "@/protoFleet/api/generated/instance/v1/updates_pb";
 import { isUpgradeActive, useUpgradeOperation } from "@/protoFleet/features/updates/api/useUpgradeOperation";
+import { createDeferred } from "@/tests/deferred";
 
 vi.mock("@/protoFleet/api/clients", () => ({
   instanceUpdateClient: {
@@ -58,16 +59,6 @@ const status = (executorAvailable = true, currentOperation?: UpgradeOperation) =
 const triggerResponse = (currentOperation: UpgradeOperation) =>
   create(TriggerUpgradeResponseSchema, { operation: currentOperation });
 
-const deferred = <T,>() => {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, reject, resolve };
-};
-
 beforeEach(() => {
   vi.clearAllMocks();
   window.sessionStorage.clear();
@@ -103,7 +94,7 @@ describe("useUpgradeOperation", () => {
 
   it("does not overlap a pending poll and aborts it on cleanup", async () => {
     vi.useFakeTimers();
-    const request = deferred<ReturnType<typeof status>>();
+    const request = createDeferred<ReturnType<typeof status>>();
     mockGetUpgradeStatus.mockReturnValue(request.promise);
 
     const hook = renderHook(() => useTestUpgradeOperation({ enabled: true }));
@@ -119,7 +110,7 @@ describe("useUpgradeOperation", () => {
   });
 
   it("keeps status pending until the first authoritative response", async () => {
-    const request = deferred<ReturnType<typeof status>>();
+    const request = createDeferred<ReturnType<typeof status>>();
     mockGetUpgradeStatus.mockReturnValue(request.promise);
 
     const { result } = renderHook(() => useTestUpgradeOperation({ enabled: true }));
@@ -134,7 +125,7 @@ describe("useUpgradeOperation", () => {
   });
 
   it("restarts polling and ignores stale responses when the auth session changes", async () => {
-    const previousRequest = deferred<ReturnType<typeof status>>();
+    const previousRequest = createDeferred<ReturnType<typeof status>>();
     const onPollError = vi.fn();
     mockGetUpgradeStatus.mockReturnValueOnce(previousRequest.promise).mockResolvedValue(status());
 
@@ -204,7 +195,7 @@ describe("useUpgradeOperation", () => {
   });
 
   it("clears persisted correlation when the exact active operation becomes terminal", async () => {
-    const terminalPoll = deferred<ReturnType<typeof status>>();
+    const terminalPoll = createDeferred<ReturnType<typeof status>>();
     const onUntrackedSuccess = vi.fn();
     const activeOperation = operation(UpgradePhase.PREFLIGHT);
     const succeededOperation = operation(UpgradePhase.SUCCEEDED, { message: "Upgrade complete" });
@@ -247,7 +238,7 @@ describe("useUpgradeOperation", () => {
 
   it("restores an in-flight submission after remount and keeps its exact correlation through an outage", async () => {
     vi.useFakeTimers();
-    const trigger = deferred<ReturnType<typeof triggerResponse>>();
+    const trigger = createDeferred<ReturnType<typeof triggerResponse>>();
     const activeOperation = operation(UpgradePhase.PREFLIGHT);
     mockGetUpgradeStatus
       .mockResolvedValueOnce(status())
@@ -289,7 +280,7 @@ describe("useUpgradeOperation", () => {
 
   it("clears a restored submission after a bounded reachable exact-ID miss", async () => {
     vi.useFakeTimers();
-    const trigger = deferred<ReturnType<typeof triggerResponse>>();
+    const trigger = createDeferred<ReturnType<typeof triggerResponse>>();
     mockGetUpgradeStatus.mockResolvedValue(status());
     mockTriggerUpgrade.mockReturnValue(trigger.promise);
 
@@ -341,8 +332,8 @@ describe("useUpgradeOperation", () => {
   });
 
   it("ignores an old trigger completion after a replacement auth session submits a new command", async () => {
-    const oldTrigger = deferred<ReturnType<typeof triggerResponse>>();
-    const newTrigger = deferred<ReturnType<typeof triggerResponse>>();
+    const oldTrigger = createDeferred<ReturnType<typeof triggerResponse>>();
+    const newTrigger = createDeferred<ReturnType<typeof triggerResponse>>();
     mockGetUpgradeStatus.mockResolvedValue(status());
     mockTriggerUpgrade.mockReturnValueOnce(oldTrigger.promise).mockReturnValueOnce(newTrigger.promise);
     const { rerender, result } = renderHook(
@@ -401,8 +392,8 @@ describe("useUpgradeOperation", () => {
       bytes[15] = ++operationSequence;
       return array;
     });
-    const oldTrigger = deferred<ReturnType<typeof triggerResponse>>();
-    const newTrigger = deferred<ReturnType<typeof triggerResponse>>();
+    const oldTrigger = createDeferred<ReturnType<typeof triggerResponse>>();
+    const newTrigger = createDeferred<ReturnType<typeof triggerResponse>>();
     mockGetUpgradeStatus.mockResolvedValue(status());
     mockTriggerUpgrade.mockReturnValueOnce(oldTrigger.promise).mockReturnValueOnce(newTrigger.promise);
     const { result } = renderHook(() => useTestUpgradeOperation({ enabled: true }));
@@ -448,8 +439,8 @@ describe("useUpgradeOperation", () => {
   });
 
   it("ignores a pre-trigger status response that resolves after the trigger", async () => {
-    const stalePoll = deferred<ReturnType<typeof status>>();
-    const trigger = deferred<ReturnType<typeof triggerResponse>>();
+    const stalePoll = createDeferred<ReturnType<typeof status>>();
+    const trigger = createDeferred<ReturnType<typeof triggerResponse>>();
     const activeOperation = operation(UpgradePhase.PREFLIGHT);
     const oldAcknowledgedOperation = operation(UpgradePhase.FAILED, {
       acknowledged: true,
@@ -856,7 +847,7 @@ describe("useUpgradeOperation", () => {
     const firstAcknowledgementResponse = create(AcknowledgeUpgradeResponseSchema, {
       operation: operation(UpgradePhase.FAILED, { acknowledged: true, message: "First incarnation" }),
     });
-    const acknowledgement = deferred<typeof firstAcknowledgementResponse>();
+    const acknowledgement = createDeferred<typeof firstAcknowledgementResponse>();
     mockGetUpgradeStatus
       .mockResolvedValueOnce(status(true, firstIncarnation))
       .mockResolvedValue(status(true, reusedIncarnation));
@@ -887,7 +878,7 @@ describe("useUpgradeOperation", () => {
     const oldAcknowledgementResponse = create(AcknowledgeUpgradeResponseSchema, {
       operation: operation(UpgradePhase.FAILED, { acknowledged: true, message: "Old session outcome" }),
     });
-    const acknowledgement = deferred<typeof oldAcknowledgementResponse>();
+    const acknowledgement = createDeferred<typeof oldAcknowledgementResponse>();
     mockGetUpgradeStatus
       .mockResolvedValueOnce(status(true, oldOperation))
       .mockResolvedValue(status(true, newOperation));

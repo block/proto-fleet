@@ -22,6 +22,7 @@ import Button from "@/shared/components/Button";
 import Callout from "@/shared/components/Callout";
 import { PoolConfigurationPicker } from "@/shared/components/PoolConfigurations/PoolConfigurationPicker";
 import ProgressCircular from "@/shared/components/ProgressCircular";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export type BoardSelectionInput = { moduleIds?: bigint[]; hashboardIds?: bigint[] };
 
@@ -238,10 +239,8 @@ const ConfigurationPicker = ({
     );
   if (review) {
     const counts = [
-      review.affectedMiners > 0n ? `${review.affectedMiners} miner${review.affectedMiners === 1n ? "" : "s"}` : "",
-      review.affectedHashboards > 0n
-        ? `${review.affectedHashboards} hashboard${review.affectedHashboards === 1n ? "" : "s"}`
-        : "",
+      review.affectedMiners > 0n ? countLabel(review.affectedMiners, "miner") : "",
+      review.affectedHashboards > 0n ? countLabel(review.affectedHashboards, "hashboard") : "",
     ]
       .filter(Boolean)
       .join(" and ");

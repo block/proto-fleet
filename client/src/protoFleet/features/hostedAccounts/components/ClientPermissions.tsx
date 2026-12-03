@@ -9,7 +9,7 @@ import { Alert } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import Callout from "@/shared/components/Callout";
 import Checkbox from "@/shared/components/Checkbox";
-import Dialog, { DialogIcon } from "@/shared/components/Dialog";
+import { ConfirmDialog, DialogIcon } from "@/shared/components/Dialog";
 
 export const ClientPermissions = ({ child, onSaved }: { child: Account; onSaved: () => void }) => {
   const scope = useRequiredAccountScope();
@@ -121,7 +121,7 @@ export const ClientPermissions = ({ child, onSaved }: { child: Account; onSaved:
         />
       </div>
       {confirming ? (
-        <Dialog
+        <ConfirmDialog
           open
           manageFocus
           title={`${suspended ? "Resume" : "Suspend"} ${child.name}?`}
@@ -130,19 +130,15 @@ export const ClientPermissions = ({ child, onSaved }: { child: Account; onSaved:
               <Alert />
             </DialogIcon>
           }
-          onDismiss={busy ? undefined : dismissConfirmation}
-          buttons={[
-            { text: "Cancel", variant: variants.secondary, disabled: busy, onClick: dismissConfirmation },
-            {
-              text: action,
-              variant: suspended ? variants.primary : variants.danger,
-              loading: busy,
-              disabled: readOnly,
-              onClick: () => {
-                void confirmSuspension();
-              },
-            },
-          ]}
+          confirmText={action}
+          confirmVariant={suspended ? variants.primary : variants.danger}
+          busy={busy}
+          whileBusy="locked"
+          confirmDisabled={readOnly}
+          onConfirm={() => {
+            void confirmSuspension();
+          }}
+          onDismiss={dismissConfirmation}
         >
           <div className="flex flex-col gap-4">
             <p className="text-300 text-text-primary-70">
@@ -152,7 +148,7 @@ export const ClientPermissions = ({ child, onSaved }: { child: Account; onSaved:
             </p>
             {error ? <Callout title={error} intent="danger" prefixIcon={<Alert />} /> : null}
           </div>
-        </Dialog>
+        </ConfirmDialog>
       ) : null}
     </section>
   );

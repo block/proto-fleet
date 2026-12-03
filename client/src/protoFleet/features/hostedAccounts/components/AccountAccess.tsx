@@ -13,6 +13,7 @@ import { CapabilityFields } from "./CapabilityFields";
 import { SecretModal } from "./SecretModal";
 import type { AccountKey, AncestorGrant } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
+import { timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import Button, { sizes } from "@/shared/components/Button";
 import Checkbox from "@/shared/components/Checkbox";
 import Input from "@/shared/components/Input";
@@ -148,7 +149,8 @@ const AccountAccess = ({ title = "Access" }: { title?: string }) => {
                   },
                   expires: {
                     width: "min-w-40",
-                    component: (key) => (key.expiresAt ? formatTimestamp(Number(key.expiresAt.seconds)) : "No expiry"),
+                    component: (key) =>
+                      key.expiresAt ? formatTimestamp(timestampToSeconds(key.expiresAt)) : "No expiry",
                   },
                 }}
                 headerControls={

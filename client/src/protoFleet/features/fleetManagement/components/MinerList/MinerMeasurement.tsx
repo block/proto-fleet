@@ -1,7 +1,7 @@
-import { INACTIVE_PLACEHOLDER } from "./constants";
 import { Measurement } from "@/protoFleet/api/generated/common/v1/measurement_pb";
 import { getLatestMeasurementWithData } from "@/protoFleet/utils/measurementUtils";
 import SkeletonBar from "@/shared/components/SkeletonBar";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { getDisplayValue } from "@/shared/utils/stringUtils";
 
 type MinerMeasurementProps = {

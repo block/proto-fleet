@@ -1,11 +1,11 @@
 import { useState } from "react";
 import type { AssignmentPool, LocalPoolConfiguration, SavedPoolSet } from "@/protoOS/api/adapters/poolAssignment";
 import { validateContainerPoolURL, validateMiningGroupPoolURL } from "@/protoOS/api/adapters/poolURL";
-import { newUUID } from "@/protoOS/utils/uuid";
 import { ActionModal } from "@/shared/components/ActionModal";
 import Checkbox from "@/shared/components/Checkbox";
 import { ConfigurationForm } from "@/shared/components/PoolConfigurations/ConfigurationForm";
 import { type ConfigurationPoolDraft, poolSlotLabel } from "@/shared/components/PoolConfigurations/types";
+import { newUUID } from "@/shared/utils/uuid";
 
 interface PoolDraft extends ConfigurationPoolDraft {
   id?: string;

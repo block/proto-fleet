@@ -24,6 +24,7 @@ import { useHasPermission } from "@/protoFleet/store";
 import { minerDiscoveryModes } from "@/shared/components/Setup/miners.constants";
 import { pushToast, removeToast, STATUSES as TOAST_STATUSES } from "@/shared/features/toaster";
 import { useNavigate } from "@/shared/hooks/useNavigate";
+import { countLabel } from "@/shared/utils/countLabel";
 import { ManualDiscoveryTargets } from "@/shared/utils/ipParsing";
 
 // Show a toast if pairing takes longer than this threshold
@@ -389,7 +390,7 @@ const MinersPage = ({ mode = "onboarding", onExit, onPairingCompleted, onRefetch
 
     // Show immediate feedback when user clicks Continue
     const toastId = pushToast({
-      message: `Adding ${selectedMinerIdentifiers.length} miner${selectedMinerIdentifiers.length !== 1 ? "s" : ""} to fleet...`,
+      message: `Adding ${countLabel(selectedMinerIdentifiers.length, "miner")} to fleet...`,
       status: TOAST_STATUSES.loading,
     });
     loadingToastIds.current.push(toastId);
@@ -417,19 +418,19 @@ const MinersPage = ({ mode = "onboarding", onExit, onPairingCompleted, onRefetch
         if (failedCount > 0 && successCount > 0) {
           // Partial success - some miners failed
           pushToast({
-            message: `Added ${successCount} miner${successCount !== 1 ? "s" : ""}. ${failedCount} miner${failedCount !== 1 ? "s" : ""} could not be reached.`,
+            message: `Added ${countLabel(successCount, "miner")}. ${countLabel(failedCount, "miner")} could not be reached.`,
             status: TOAST_STATUSES.error,
           });
         } else if (failedCount > 0 && successCount === 0) {
           // All failed
           pushToast({
-            message: `Failed to add ${failedCount} miner${failedCount !== 1 ? "s" : ""}. Please check that miners are online and try again.`,
+            message: `Failed to add ${countLabel(failedCount, "miner")}. Please check that miners are online and try again.`,
             status: TOAST_STATUSES.error,
           });
         } else if (successCount > 0) {
           // All succeeded
           pushToast({
-            message: `Successfully added ${successCount} miner${successCount !== 1 ? "s" : ""} to fleet.`,
+            message: `Successfully added ${countLabel(successCount, "miner")} to fleet.`,
             status: TOAST_STATUSES.success,
           });
         }

@@ -2,7 +2,6 @@ import { useState } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { deferred } from "./__tests__/helpers";
 import { apiFor, apiWithBanners } from "./__tests__/monitorHelpers";
 import ActiveUpdatesMonitor, { type MonitorRequest } from "./ActiveUpdatesMonitor";
 import {
@@ -15,6 +14,7 @@ import {
 } from "./ReleaseChannels.fixtures";
 import type { ReleaseChannelsApi } from "@/protoFleet/api/useReleaseChannels";
 import { useFleetStore } from "@/protoFleet/store";
+import { createDeferred } from "@/tests/deferred";
 
 vi.mock("@/shared/features/toaster", () => ({
   pushToast: vi.fn(),
@@ -141,7 +141,7 @@ describe("single active update on the firmware page", () => {
   it("keeps an in-flight action locked across inline and fullscreen layout changes", async () => {
     const observed = { ...activeRigRollout, revision: 7n };
     const api = apiFor(observed);
-    const pending = deferred();
+    const pending = createDeferred();
     api.pauseRollout.mockReturnValueOnce(pending.promise);
     const other = { ...observed, id: 102n, manufacturer: "Acme" };
     const props = { onManageChannel: vi.fn() };
@@ -246,7 +246,7 @@ describe("single active update on the firmware page", () => {
 
   it("keeps the inline miner drilldown and its pending read on the original update when another starts", async () => {
     const observed = { ...activeRigRollout, revision: 7n };
-    const pending = deferred<[]>();
+    const pending = createDeferred<[]>();
     const listRolloutDevices = vi
       .fn<ReleaseChannelsApi["listRolloutDevices"]>()
       .mockReturnValueOnce(pending.promise)
@@ -285,7 +285,7 @@ describe("single active update on the firmware page", () => {
       state: completedRigRollout.state,
       revision: 8n,
     };
-    const pending = deferred<[]>();
+    const pending = createDeferred<[]>();
     const api = apiFor(observed);
     api.listRolloutDevices.mockReturnValueOnce(pending.promise);
     const { rerender } = render(<ActiveUpdatesMonitor api={api} onManageChannel={vi.fn()} />);
@@ -313,7 +313,7 @@ describe("single active update on the firmware page", () => {
     async (outcome) => {
       const observed = { ...activeRigRollout, revision: 7n };
       const api = apiWithBanners(observed);
-      const pending = deferred<undefined>();
+      const pending = createDeferred<undefined>();
       api.retryFailedDevices.mockReturnValueOnce(pending.promise);
       const { rerender } = render(
         <ActiveUpdatesMonitor api={{ ...api, rollouts: [observed] }} onManageChannel={vi.fn()} />,

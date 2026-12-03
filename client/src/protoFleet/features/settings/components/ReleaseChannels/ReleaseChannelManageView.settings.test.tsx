@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { closeChannelSettings, deferred, manageViewProps, openChannelSettings } from "./__tests__/helpers";
+import { closeChannelSettings, manageViewProps, openChannelSettings } from "./__tests__/helpers";
 import ReleaseChannelManageView from "./ReleaseChannelManageView";
 import { canaryChannel } from "./ReleaseChannels.fixtures";
 import { pushToast } from "@/shared/features/toaster";
+import { createDeferred } from "@/tests/deferred";
 
 vi.mock("@/protoFleet/components/TargetSelectionModal", () => ({
   SiteSelectionModal: () => null,
@@ -138,7 +139,7 @@ describe("channel settings modal", () => {
 
   it.each(["success", "failure"])("reviews settings before writing and retains the draft after %s", async (outcome) => {
     const props = manageViewProps();
-    const save = deferred<void>();
+    const save = createDeferred<void>();
     props.onSave.mockReturnValueOnce(save.promise);
     render(<ReleaseChannelManageView {...props} channel={canaryChannel} />);
     openChannelSettings();

@@ -126,7 +126,7 @@ func (h *Handler) PrepareHostReport(ctx context.Context, req *connect.Request[pb
 	if err != nil {
 		return nil, err
 	}
-	row, err := h.accounts.PrepareReport(ctx, info.UserID, info.OrganizationID, req.Msg.AccountId, domain.DraftReportOptions{Period: period, InputRevision: req.Msg.InputRevision, ReportID: req.Msg.GetReportId(), ExpectedRevision: req.Msg.ExpectedRevision, CorrectionOf: req.Msg.GetCorrectionOf(), CorrectionReason: req.Msg.CorrectionReason, OwnerUserID: req.Msg.GetOwnerUserId()})
+	row, err := h.accounts.PrepareReport(ctx, info.UserID, info.OrganizationID, req.Msg.AccountId, domain.DraftReportOptions{Period: period, InputRevision: req.Msg.InputRevision, ReportID: req.Msg.GetReportId(), ExpectedRevision: req.Msg.ExpectedRevision, CorrectionOf: req.Msg.GetCorrectionOf(), CorrectionReason: req.Msg.CorrectionReason})
 	if err != nil {
 		return nil, err
 	}
@@ -216,7 +216,7 @@ func (h *Handler) CreateHostReportRequest(ctx context.Context, req *connect.Requ
 	}
 	d := &reportingDecoder{}
 	m := req.Msg.GetRequest()
-	input := domain.ReportRequest{ReceivedAt: d.time(m.GetReceivedAt()), SourceRef: m.GetSourceRef(), Requester: m.GetRequester(), Scope: m.GetScope(), OwnerUserID: m.GetOwnerUserId(), TargetAt: d.time(m.GetTargetAt()), Limitations: m.GetLimitations(), CommunicationRef: m.GetCommunicationRef(), DeliveryRef: m.GetDeliveryRef()}
+	input := domain.ReportRequest{ReceivedAt: d.time(m.GetReceivedAt()), SourceRef: m.GetSourceRef(), Requester: m.GetRequester(), Scope: m.GetScope(), TargetAt: d.time(m.GetTargetAt()), Limitations: m.GetLimitations(), CommunicationRef: m.GetCommunicationRef(), DeliveryRef: m.GetDeliveryRef()}
 	if d.err != nil {
 		return nil, d.err
 	}

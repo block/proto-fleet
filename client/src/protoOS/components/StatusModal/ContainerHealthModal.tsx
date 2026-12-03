@@ -3,7 +3,7 @@ import { useComponentHardware, useComponentTelemetry } from "./hooks";
 import { miningStatusLabels } from "./scopeHealth";
 import type { ProtoOSStatusModalProps } from "./types";
 import { useScopeHealth } from "./useScopeHealth";
-import { buildComponentStatusProps, getComponentTitle, transformErrorsForModal } from "./utils";
+import { buildComponentStatusProps, transformErrorsForModal } from "./utils";
 import { useCoolingStatus } from "@/protoOS/api/hooks/useCoolingStatus";
 import { useErrors } from "@/protoOS/api/hooks/useErrors";
 import { useTelemetry } from "@/protoOS/api/hooks/useTelemetry";
@@ -20,6 +20,7 @@ import { DialogIcon } from "@/shared/components/Dialog";
 import Modal from "@/shared/components/Modal";
 import ComponentStatusModalContent from "@/shared/components/StatusModal/ComponentStatusModalContent";
 import StatusModalLayout from "@/shared/components/StatusModal/StatusModalLayout";
+import { getComponentTitle } from "@/shared/constants/componentVocabulary";
 import { convertCtoF } from "@/shared/utils/telemetryFormat";
 
 const ContainerHealthModal = ({

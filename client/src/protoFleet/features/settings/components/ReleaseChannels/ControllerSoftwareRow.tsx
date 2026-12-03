@@ -9,6 +9,7 @@ import FirmwarePickerButton from "./FirmwarePickerButton";
 import { pairLabel } from "./rolloutStatus";
 import type { ChannelControllerSoftware, ControllerSoftwarePair } from "./useChannelControllerSoftware";
 import Button, { sizes as buttonSizes, variants } from "@/shared/components/Button";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 // One container model's controller software row: the version the channel
 // names, how many containers are on it, and the way to see which are not.
@@ -73,7 +74,7 @@ const ControllerSoftwareRow = ({
         ) : status ? (
           <StatusCell status={status} testId={`controller-software-status-${group.model}`} />
         ) : (
-          <span className="text-text-primary-50">—</span>
+          <span className="text-text-primary-50">{INACTIVE_PLACEHOLDER}</span>
         )}
       </td>
       <td className="py-3 text-right">

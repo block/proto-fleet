@@ -31,6 +31,7 @@ test.describe("Pool configurations", () => {
     await editPoolPage.validateSelectedConfiguration(name);
     await editPoolPage.reviewAssignment(count);
     await editPoolPage.confirmAssignment();
+    await editPoolPage.waitForPairedMinersToReportPools();
     await minersPage.validateNoActionableMinerWithIssue("Pool required", count);
   });
 });

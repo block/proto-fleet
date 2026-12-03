@@ -1,4 +1,7 @@
-/** A canonical lowercase UUID v4. getRandomValues also works on direct LAN HTTP. */
+/**
+ * A canonical lowercase UUID v4. The two applications also run on plain HTTP,
+ * where `crypto.getRandomValues` is available and `crypto.randomUUID` is not.
+ */
 export function newUUID(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6] & 0x0f) | 0x40;

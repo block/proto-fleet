@@ -379,7 +379,6 @@ type ReportingSetup struct {
 	CanManageRepresentatives bool                     `json:"canManageRepresentatives"`
 	CanReadRequests          bool                     `json:"canReadRequests"`
 	CanCreateRequests        bool                     `json:"canCreateRequests"`
-	Owners                   []ReportingAuthority     `json:"owners"`
 	AccountID                string                   `json:"accountId"`
 	Name                     string                   `json:"name"`
 	CanAdminister            bool                     `json:"canAdminister"`
@@ -442,30 +441,26 @@ func (s *Service) HostReportingSetup(ctx context.Context, actorID, orgID int64, 
 		out.CanCreate = grant.CanCreate
 		out.CanReadRequests = grant.CanCreate && a.accountWideRequestsAllowed()
 		out.CanCreateRequests = grant.CanCreate && out.CanReadRequests
-		if admin || grant.CanCreate {
+		if admin {
 			rows, err := q.ListReportingAuthorities(ctx, sqlc.ListReportingAuthoritiesParams{OrganizationID: orgID, AccountID: a.account.ID})
 			if err != nil {
 				return out, err
 			}
 			for _, row := range rows {
-				if row.CanCreate {
-					out.Owners = append(out.Owners, ReportingAuthority{UserID: row.UserUuid, Username: row.Username})
-				}
-				if admin {
-					out.Authorities = append(out.Authorities, ReportingAuthority{UserID: row.UserUuid, Username: row.Username, CanCreate: row.CanCreate, AllSites: row.AllSites, SiteIDs: row.SiteIds, Revision: row.Revision})
-				}
+				out.Authorities = append(out.Authorities, ReportingAuthority{UserID: row.UserUuid, Username: row.Username, CanCreate: row.CanCreate, AllSites: row.AllSites, SiteIDs: row.SiteIds, Revision: row.Revision})
 			}
 			managers, err := q.ListReportingAccountManagers(ctx, orgID)
 			if err != nil {
 				return out, err
 			}
+			// A stored grant, even a revoked one, overrides implicit authority.
+			// An implicit one is listed with revision zero, as nothing is stored.
 			for _, manager := range managers {
-				// A stored grant, even a revoked one, overrides implicit authority.
 				if !slices.ContainsFunc(rows, func(row sqlc.ListReportingAuthoritiesRow) bool { return row.UserID == manager.ID }) {
-					out.Owners = append(out.Owners, ReportingAuthority{UserID: manager.UserUuid, Username: manager.Username})
+					out.Authorities = append(out.Authorities, ReportingAuthority{UserID: manager.UserUuid, Username: manager.Username, CanCreate: true, AllSites: true})
 				}
 			}
-			slices.SortFunc(out.Owners, func(a, b ReportingAuthority) int { return cmp.Compare(a.UserID, b.UserID) })
+			slices.SortFunc(out.Authorities, func(a, b ReportingAuthority) int { return cmp.Compare(a.UserID, b.UserID) })
 		}
 		if grant.CanCreate {
 			row, err := q.LockReportingInputsForRead(ctx, sqlc.LockReportingInputsForReadParams{OrganizationID: orgID, AccountID: a.account.ID})

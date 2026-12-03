@@ -10,6 +10,7 @@ import List from "@/shared/components/List";
 import Filters from "@/shared/components/List/Filters";
 import { ActiveFilters } from "@/shared/components/List/Filters/types";
 import Modal, { ModalSelectAllFooter } from "@/shared/components/Modal";
+import { countLabel } from "@/shared/utils/countLabel";
 
 type FoundMinerRow = Device & { source: string };
 
@@ -187,7 +188,7 @@ const FoundMinersModal = ({
           className="py-3"
         />
         <ModalSelectAllFooter
-          label={`${selectedCount} ${selectedCount === 1 ? "device" : "devices"} selected`}
+          label={`${countLabel(selectedCount, "device")} selected`}
           onSelectAll={() => updateSelection(filteredIds, () => true)}
           onSelectNone={() => updateSelection(filteredIds, () => false)}
         />

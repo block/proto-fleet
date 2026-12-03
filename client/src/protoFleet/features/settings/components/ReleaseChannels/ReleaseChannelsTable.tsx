@@ -23,6 +23,7 @@ import { ChevronDown } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import List from "@/shared/components/List";
 import type { ColConfig, ColTitles } from "@/shared/components/List/types";
+import { countLabel, pluralize } from "@/shared/utils/countLabel";
 
 interface ReleaseChannelsTableProps {
   channels: ChannelView[];
@@ -128,7 +129,7 @@ const ReleaseChannelsTable = ({
         ? { label: "Refreshing update status", tone: "active" as const }
         : channelUpdateStatus([...active.values()]);
     if (unavailableAssignments.size === 0) return status;
-    const unavailable = `${unavailableAssignments.size} firmware ${unavailableAssignments.size === 1 ? "assignment" : "assignments"} unavailable`;
+    const unavailable = `${unavailableAssignments.size} firmware ${pluralize(unavailableAssignments.size, "assignment")} unavailable`;
     return {
       label: refreshing || active.size > 0 ? `${unavailable}; ${status.label}` : unavailable,
       tone: "attention" as const,
@@ -180,7 +181,7 @@ const ReleaseChannelsTable = ({
     firmware: {
       component: (row) =>
         row.kind === "channel"
-          ? `${modelCount(row.channel.modelGroups)} ${modelCount(row.channel.modelGroups) === 1 ? "model" : "models"}`
+          ? countLabel(modelCount(row.channel.modelGroups), "model")
           : modelFirmwareLabel(row.group),
       width: "w-64",
     },

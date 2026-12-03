@@ -5,11 +5,10 @@ import type { DeviceSetListItem } from "./DeviceSetList";
 import StatCell from "./StatCell";
 import { HealthBar } from "@/protoFleet/components/HealthBar";
 import { type ColConfig } from "@/shared/components/List/types";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import type { TemperatureUnit } from "@/shared/features/preferences";
 import { getDisplayValue } from "@/shared/utils/stringUtils";
 import { formatTempRange } from "@/shared/utils/telemetryFormat";
-
-const INACTIVE_PLACEHOLDER = "—";
 
 type CreateDeviceSetColConfigParams = {
   renderName: (item: DeviceSetListItem) => ReactNode;

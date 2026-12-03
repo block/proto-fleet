@@ -1,5 +1,4 @@
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { timestampMs } from "@bufbuild/protobuf/wkt";
 
 import ActiveUpdateBanners from "./ActiveUpdateBanners";
 import RolloutDetailModal from "./RolloutDetailModal";
@@ -13,9 +12,10 @@ import {
   isRolloutSuperseded,
 } from "@/protoFleet/api/rollbackAcknowledgements";
 import type { ReleaseChannelsApi } from "@/protoFleet/api/useReleaseChannels";
+import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 import { Alert } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
-import Dialog, { DialogIcon } from "@/shared/components/Dialog";
+import Dialog, { ConfirmDialog, DialogIcon } from "@/shared/components/Dialog";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 
 // Something another surface asked the monitor to do: open a rollout's
@@ -102,7 +102,11 @@ const ActiveUpdatesMonitor = ({
     () =>
       rollouts
         .filter(isActive)
-        .sort((a, b) => (b.createdAt ? timestampMs(b.createdAt) : 0) - (a.createdAt ? timestampMs(a.createdAt) : 0)),
+        .sort(
+          (a, b) =>
+            (b.createdAt ? timestampToMilliseconds(b.createdAt, "milliseconds") : 0) -
+            (a.createdAt ? timestampToMilliseconds(a.createdAt, "milliseconds") : 0),
+        ),
     [rollouts],
   );
   const byId = (id: bigint | null | undefined) =>
@@ -375,7 +379,7 @@ const ActiveUpdatesMonitor = ({
         />
       ) : null}
 
-      <Dialog
+      <ConfirmDialog
         open={cancelTarget !== null}
         title="Cancel the remaining updates?"
         subtitle={
@@ -384,31 +388,21 @@ const ActiveUpdatesMonitor = ({
             : ""
         }
         testId="cancel-rollout-dialog"
-        onDismiss={() => {
-          if (!isBusy) setCancelTarget(null);
-        }}
         icon={
           <DialogIcon intent="critical">
             <Alert />
           </DialogIcon>
         }
-        buttons={[
-          {
-            text: "Keep updating",
-            variant: variants.secondary,
-            onClick: () => setCancelTarget(null),
-            disabled: isBusy,
-          },
-          {
-            text: "Cancel remaining",
-            variant: variants.danger,
-            onClick: handleCancel,
-            loading: isBusy,
-          },
-        ]}
+        cancelText="Keep updating"
+        confirmText="Cancel remaining"
+        confirmVariant={variants.danger}
+        busy={isBusy}
+        whileBusy="locked"
+        onConfirm={handleCancel}
+        onDismiss={() => setCancelTarget(null)}
       />
 
-      <Dialog
+      <ConfirmDialog
         open={rollbackTarget !== null}
         title={clearsAssignment ? "Clear the firmware assignment?" : "Roll back firmware?"}
         subtitle={
@@ -419,23 +413,11 @@ const ActiveUpdatesMonitor = ({
             : ""
         }
         testId="rollback-firmware-dialog"
-        onDismiss={() => {
-          if (!isBusy) setRollbackTarget(null);
-        }}
-        buttons={[
-          {
-            text: "Cancel",
-            variant: variants.secondary,
-            onClick: () => setRollbackTarget(null),
-            disabled: isBusy,
-          },
-          {
-            text: clearsAssignment ? "Clear assignment" : "Roll back",
-            variant: variants.primary,
-            onClick: handleRollback,
-            loading: isBusy,
-          },
-        ]}
+        confirmText={clearsAssignment ? "Clear assignment" : "Roll back"}
+        busy={isBusy}
+        whileBusy="locked"
+        onConfirm={handleRollback}
+        onDismiss={() => setRollbackTarget(null)}
       />
     </>
   );

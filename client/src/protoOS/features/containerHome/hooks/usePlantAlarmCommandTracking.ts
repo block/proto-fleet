@@ -4,12 +4,12 @@ import {
   clearPlantAlarmOutcome,
   outcomeMessage,
   progressMessage,
-  useNow,
   usePlantAlarmOutcome,
   usePlantAlarmReadback,
 } from "./usePlantAlarmOutcome";
 import { useTelemetry } from "@/protoOS/api/hooks/useTelemetry";
 import { pushToast, removeToast, updateToast } from "@/shared/features/toaster";
+import { useNow } from "@/shared/hooks/useNow";
 
 const READBACK_POLL_MS = 3_000;
 const READBACK_LEVELS = ["miner" as const];
@@ -32,7 +32,7 @@ let progressToastHidden = false;
 export function usePlantAlarmCommandTracking() {
   const { outcome: pending } = usePlantAlarmOutcome();
   // The clock only matters while a sent command waits on a newer reading.
-  const nowMs = useNow(pending?.phase === "sent");
+  const nowMs = useNow(1_000, pending?.phase === "sent");
   const { generation, outcome, readback } = usePlantAlarmReadback(nowMs);
   // Re-read quickly while the result is open, instead of waiting for the next page poll.
   useTelemetry({

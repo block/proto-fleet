@@ -14,6 +14,7 @@ import List from "@/shared/components/List";
 import DropdownFilter from "@/shared/components/List/Filters/DropdownFilter";
 import type { ColConfig, ColTitles, ListAction } from "@/shared/components/List/types";
 import ProgressCircular from "@/shared/components/ProgressCircular";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 type Columns = "name" | "type" | "site" | "onHand" | "allocated" | "available" | "reorderPoint";
 const activeCols: Columns[] = ["name", "type", "site", "onHand", "allocated", "available", "reorderPoint"];
@@ -109,11 +110,11 @@ const InventoryTab = () => {
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 gap-x-8 gap-y-5 py-2 laptop:grid-cols-4">
-        <Insight label="Total on hand" value={inventory.insights?.totalOnHand ?? "—"} />
-        <Insight label="Allocated to repairs" value={inventory.insights?.totalAllocated ?? "—"} />
+        <Insight label="Total on hand" value={inventory.insights?.totalOnHand ?? INACTIVE_PLACEHOLDER} />
+        <Insight label="Allocated to repairs" value={inventory.insights?.totalAllocated ?? INACTIVE_PLACEHOLDER} />
         <Insight
           label="Low stock items"
-          value={inventory.insights?.lowStockCount ?? "—"}
+          value={inventory.insights?.lowStockCount ?? INACTIVE_PLACEHOLDER}
           actionLabel={inventory.insights ? "Show low stock items" : undefined}
           active={lowStockOnly}
           onActivate={
@@ -125,7 +126,7 @@ const InventoryTab = () => {
               : undefined
           }
         />
-        <Insight label="Sites" value={inventory.insights?.sitesCount ?? "—"} />
+        <Insight label="Sites" value={inventory.insights?.sitesCount ?? INACTIVE_PLACEHOLDER} />
       </div>
       {insightsUnavailable ? <p className="text-text-secondary text-300">Inventory summary unavailable.</p> : null}
 

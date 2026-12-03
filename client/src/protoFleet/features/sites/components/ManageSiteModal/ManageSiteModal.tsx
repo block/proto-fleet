@@ -21,7 +21,9 @@ import Callout from "@/shared/components/Callout";
 import FullScreenTwoPaneModal from "@/shared/components/FullScreenTwoPaneModal";
 import Header from "@/shared/components/Header";
 import PlaceholderBlock from "@/shared/components/PlaceholderBlock";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { useEscapeDismiss } from "@/shared/hooks/useEscapeDismiss";
+import { countLabel } from "@/shared/utils/countLabel";
 
 // One building shown in the modal's list. Seeded from the server fetch and
 // re-synced after each membership write (the picker's Save and the row-level
@@ -110,10 +112,7 @@ const BuildingRow = ({
     >
       <div className="min-w-0 flex-1">
         <div className="truncate text-300 text-text-primary">{label || "(unnamed building)"}</div>
-        <div className="truncate text-300 text-text-primary-50">
-          {rackCount.toString()} {rackLabel}
-          {rackCount === 1n ? "" : "s"}
-        </div>
+        <div className="truncate text-300 text-text-primary-50">{countLabel(rackCount, rackLabel)}</div>
       </div>
 
       <div className="relative shrink-0" ref={menuRef}>
@@ -231,8 +230,8 @@ const ManageSiteModal = ({
   }, [entries, containers, site.id]);
 
   const previewTitle = (site.name || draft.name || "Untitled site").trim();
-  const previewLocation = useMemo(() => formatSiteAddress(draft) || "—", [draft]);
-  const previewCapacity = draft.powerCapacityMw > 0 ? `${draft.powerCapacityMw} MW` : "—";
+  const previewLocation = useMemo(() => formatSiteAddress(draft) || INACTIVE_PLACEHOLDER, [draft]);
+  const previewCapacity = draft.powerCapacityMw > 0 ? `${draft.powerCapacityMw} MW` : INACTIVE_PLACEHOLDER;
   const buildingCount = sortedEntries?.length ?? 0;
   const currentBuildingIds = useMemo(() => (entries ?? []).map((e) => e.buildingId), [entries]);
   // The inline building-create dropdown is always locked to this site, so a
@@ -370,10 +369,7 @@ const ManageSiteModal = ({
         primaryPane={
           <div className="flex flex-col gap-6 pr-6 pb-6 laptop:pr-10 laptop:pb-10">
             <section className="flex flex-col gap-3" data-testid="manage-site-modal-buildings-section">
-              <Header
-                title={`${buildingCount} ${buildingCount === 1 ? "building" : "buildings"}`}
-                titleSize="text-heading-100"
-              />
+              <Header title={countLabel(buildingCount, "building")} titleSize="text-heading-100" />
               {sortedEntries === undefined ? (
                 <div className="text-300 text-text-primary-50">
                   {containerLoadError ? "Buildings unavailable" : "Loading…"}
@@ -408,12 +404,12 @@ const ManageSiteModal = ({
               )}
               {unassignedRackCount ? (
                 <p className="text-200 text-text-primary-50" data-testid="manage-site-unassigned-racks">
-                  {unassignedRackCount} {unassignedRackCount === 1 ? "rack" : "racks"} unassigned to a building
+                  {countLabel(unassignedRackCount, "rack")} unassigned to a building
                 </p>
               ) : null}
               {unassignedMinerCount ? (
                 <p className="text-200 text-text-primary-50" data-testid="manage-site-unassigned-miners">
-                  {unassignedMinerCount} {unassignedMinerCount === 1 ? "miner" : "miners"} unassigned to a building
+                  {countLabel(unassignedMinerCount, "miner")} unassigned to a building
                 </p>
               ) : null}
             </section>
@@ -436,11 +432,12 @@ const ManageSiteModal = ({
             {/* Negative ml escapes wrapper laptop:pl-6 → labels land 20px from pane edge. */}
             <div className="flex shrink-0 items-start justify-between gap-4 pt-5 pr-5 pl-5 laptop:-ml-6 laptop:pl-5">
               <span className="min-w-0 truncate text-300 text-text-primary-50">
-                {[previewTitle, previewLocation].filter((s) => s && s !== "—").join(", ") || previewTitle}
+                {[previewTitle, previewLocation].filter((s) => s && s !== INACTIVE_PLACEHOLDER).join(", ") ||
+                  previewTitle}
               </span>
               <span className="shrink-0 truncate text-300 text-text-primary-50">
-                {[previewCapacity, `${buildingCount} ${buildingCount === 1 ? "building" : "buildings"}`]
-                  .filter((s) => s && s !== "—")
+                {[previewCapacity, countLabel(buildingCount, "building")]
+                  .filter((s) => s && s !== INACTIVE_PLACEHOLDER)
                   .join(", ")}
               </span>
             </div>

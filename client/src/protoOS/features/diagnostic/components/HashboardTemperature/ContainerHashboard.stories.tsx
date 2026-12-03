@@ -20,6 +20,7 @@ import HashboardTemperature from "./HashboardTemperature";
 import { CONTAINER_HASHBOARD_COLUMNS, CONTAINER_HASHBOARD_ROWS, getHashboardId } from "@/protoOS/store";
 import { asAsicId, asDeviceId } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHashboard, seedHashboardTemperatures } from "@/protoOS/tests/seedMinerStore";
 
 const N = CONTAINER_HASHBOARD_COLUMNS; // 26
 const ROWS = CONTAINER_HASHBOARD_ROWS; // 12
@@ -95,7 +96,7 @@ const SeedStore = ({ children, hotCluster = false }: { children: ReactNode; hotC
         }
       }
 
-      store.hardware.addHashboard({ serial, slot, bay: 0, asicIds });
+      seedHashboard({ serial, slot, bay: 0, asicIds });
       store.hardware.batchAddAsics(asics);
 
       useMinerStore.setState((state) => {
@@ -120,7 +121,7 @@ const SeedStore = ({ children, hotCluster = false }: { children: ReactNode; hotC
           hashrate: { latest: { value: 88.4, units: "TH/s" } },
         });
       });
-      store.telemetry.updateHashboardTemperatures(
+      seedHashboardTemperatures(
         serial,
         { value: profile === "warm" ? 59.5 : 41.2, units: "°C" },
         { value: profile === "warm" ? 62.1 : 43.8, units: "°C" },

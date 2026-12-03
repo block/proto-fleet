@@ -943,12 +943,13 @@ func start(config *Config) (result error) {
 
 	requestAuth := interceptors.NewAuthInterceptor(sessionSvc, userStore, userStore, apiKeySvc, permissionResolver, hostedKeysSvc, interceptors.UnauthenticatedProcedures, interceptors.SessionOnlyProcedures, interceptors.FleetNodeAuthenticatedProcedures)
 
+	requestLogging := interceptors.NewRequestLoggingInterceptor(config.Log.Level, interceptors.RedactedRequestProcedures, interceptors.RedactedResponseProcedures)
 	li := connect.WithInterceptors(
 		interceptors.NewRequestTelemetryInterceptor(),
 		interceptors.NewErrorMappingInterceptor(),
 		interceptors.NewActiveInterceptor(fleetRuntime),
-		interceptors.NewErrorStackTraceLoggingInterceptor(config.Log.Level),
-		interceptors.NewRequestLoggingInterceptor(config.Log.Level, interceptors.RedactedRequestProcedures, interceptors.RedactedResponseProcedures),
+		interceptors.NewErrorStackTraceLoggingInterceptor(config.Log.Level, requestLogging),
+		requestLogging,
 		interceptors.NewFleetNodeAuthInterceptor(fleetNodeAuthSvc, interceptors.FleetNodeAuthenticatedProcedures),
 		requestAuth,
 		validateInterceptor,

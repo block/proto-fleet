@@ -138,9 +138,15 @@ FROM
     device d ON codl.device_id = d.id
 WHERE
     cbl.uuid = $1
+    AND cbl.organization_id = $2::bigint
 GROUP BY
     cbl.id
 `
+
+type GetBatchStatusAndDeviceCountsParams struct {
+	Uuid           string
+	OrganizationID int64
+}
 
 type GetBatchStatusAndDeviceCountsRow struct {
 	ID                       int64
@@ -153,8 +159,8 @@ type GetBatchStatusAndDeviceCountsRow struct {
 	FailureDeviceIdentifiers interface{}
 }
 
-func (q *Queries) GetBatchStatusAndDeviceCounts(ctx context.Context, uuid string) (GetBatchStatusAndDeviceCountsRow, error) {
-	row := q.queryRow(ctx, q.getBatchStatusAndDeviceCountsStmt, getBatchStatusAndDeviceCounts, uuid)
+func (q *Queries) GetBatchStatusAndDeviceCounts(ctx context.Context, arg GetBatchStatusAndDeviceCountsParams) (GetBatchStatusAndDeviceCountsRow, error) {
+	row := q.queryRow(ctx, q.getBatchStatusAndDeviceCountsStmt, getBatchStatusAndDeviceCounts, arg.Uuid, arg.OrganizationID)
 	var i GetBatchStatusAndDeviceCountsRow
 	err := row.Scan(
 		&i.ID,

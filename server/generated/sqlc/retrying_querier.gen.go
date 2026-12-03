@@ -3560,10 +3560,10 @@ func (q *retryingQuerier) GetBatchLog(ctx context.Context, argUuid string) (GetB
 	return result, err
 }
 
-func (q *retryingQuerier) GetBatchStatusAndDeviceCounts(ctx context.Context, argUuid string) (GetBatchStatusAndDeviceCountsRow, error) {
+func (q *retryingQuerier) GetBatchStatusAndDeviceCounts(ctx context.Context, arg GetBatchStatusAndDeviceCountsParams) (GetBatchStatusAndDeviceCountsRow, error) {
 	var result GetBatchStatusAndDeviceCountsRow
 	err := q.retrier.RetryQuery(ctx, "GetBatchStatusAndDeviceCounts", func() error {
-		callResult, callErr := q.next.GetBatchStatusAndDeviceCounts(ctx, argUuid)
+		callResult, callErr := q.next.GetBatchStatusAndDeviceCounts(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}
@@ -3684,6 +3684,18 @@ func (q *retryingQuerier) GetContainerIdentifiersForCommands(ctx context.Context
 	var result []string
 	err := q.retrier.RetryQuery(ctx, "GetContainerIdentifiersForCommands", func() error {
 		callResult, callErr := q.next.GetContainerIdentifiersForCommands(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) GetContainerMeterReportingHourClosure(ctx context.Context) (GetContainerMeterReportingHourClosureRow, error) {
+	var result GetContainerMeterReportingHourClosureRow
+	err := q.retrier.RetryQuery(ctx, "GetContainerMeterReportingHourClosure", func() error {
+		callResult, callErr := q.next.GetContainerMeterReportingHourClosure(ctx)
 		if callErr == nil {
 			result = callResult
 		}
@@ -6974,18 +6986,6 @@ func (q *retryingQuerier) HostedReportPublicID(ctx context.Context, id int64) (s
 	return result, err
 }
 
-func (q *retryingQuerier) HostedReportingUserUUID(ctx context.Context, id int64) (string, error) {
-	var result string
-	err := q.retrier.RetryQuery(ctx, "HostedReportingUserUUID", func() error {
-		callResult, callErr := q.next.HostedReportingUserUUID(ctx, id)
-		if callErr == nil {
-			result = callResult
-		}
-		return callErr
-	})
-	return result, err
-}
-
 func (q *retryingQuerier) InitializeDeviceWorkerName(ctx context.Context, arg InitializeDeviceWorkerNameParams) (int64, error) {
 	var result int64
 	err := q.retrier.RetryQuery(ctx, "InitializeDeviceWorkerName", func() error {
@@ -7454,6 +7454,18 @@ func (q *retryingQuerier) ListAccountAnalysisEnergyContextMetadata(ctx context.C
 	return result, err
 }
 
+func (q *retryingQuerier) ListAccountAnalysisPowerHours(ctx context.Context, arg ListAccountAnalysisPowerHoursParams) ([]ListAccountAnalysisPowerHoursRow, error) {
+	var result []ListAccountAnalysisPowerHoursRow
+	err := q.retrier.RetryQuery(ctx, "ListAccountAnalysisPowerHours", func() error {
+		callResult, callErr := q.next.ListAccountAnalysisPowerHours(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListAccountRepairTicketComments(ctx context.Context, arg ListAccountRepairTicketCommentsParams) ([]ListAccountRepairTicketCommentsRow, error) {
 	var result []ListAccountRepairTicketCommentsRow
 	err := q.retrier.RetryQuery(ctx, "ListAccountRepairTicketComments", func() error {
@@ -7854,6 +7866,18 @@ func (q *retryingQuerier) ListCompletedTickets(ctx context.Context, arg ListComp
 	var result []ListCompletedTicketsRow
 	err := q.retrier.RetryQuery(ctx, "ListCompletedTickets", func() error {
 		callResult, callErr := q.next.ListCompletedTickets(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) ListContainerMeterReportingHours(ctx context.Context, arg ListContainerMeterReportingHoursParams) ([]ListContainerMeterReportingHoursRow, error) {
+	var result []ListContainerMeterReportingHoursRow
+	err := q.retrier.RetryQuery(ctx, "ListContainerMeterReportingHours", func() error {
+		callResult, callErr := q.next.ListContainerMeterReportingHours(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}
@@ -14405,6 +14429,12 @@ func (q *retryingQuerier) UpsertReleaseChannelSetting(ctx context.Context, arg U
 func (q *retryingQuerier) UseHostedAccountHistoryCustomPlan(ctx context.Context) error {
 	return q.retrier.RetryQuery(ctx, "UseHostedAccountHistoryCustomPlan", func() error {
 		return q.next.UseHostedAccountHistoryCustomPlan(ctx)
+	})
+}
+
+func (q *retryingQuerier) WaitForContainerMeterHourCloser(ctx context.Context) error {
+	return q.retrier.RetryQuery(ctx, "WaitForContainerMeterHourCloser", func() error {
+		return q.next.WaitForContainerMeterHourCloser(ctx)
 	})
 }
 

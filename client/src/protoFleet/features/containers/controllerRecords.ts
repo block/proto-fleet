@@ -1,4 +1,4 @@
-import { type Timestamp, timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { type Timestamp, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { containersClient } from "@/protoFleet/api/clients";
 import {
   type ControllerAuditEvent,
@@ -8,6 +8,7 @@ import {
   type ListControllerAuditEventsResponse,
   type ControllerLogEntry as WireLogEntry,
 } from "@/protoFleet/api/generated/containers/v1/containers_pb";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
 import type {
   AuditEvent,
   AuditEventPage,
@@ -34,7 +35,8 @@ const fromWireSeverity = (severity: ControllerLogSeverity): Severity =>
         ? "error"
         : "info";
 
-const iso = (timestamp: Timestamp | undefined) => (timestamp ? timestampDate(timestamp).toISOString() : undefined);
+const iso = (timestamp: Timestamp | undefined) =>
+  timestamp ? timestampToDate(timestamp, "milliseconds").toISOString() : undefined;
 
 const toCoverage = (response: GetControllerLogsResponse): Coverage => {
   switch (response.coverage) {

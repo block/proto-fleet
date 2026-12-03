@@ -47,14 +47,12 @@ const ConfigurationFields = ({
   configuration,
   onChange,
   users,
-  owners,
   evidence,
   canEditRepresentatives = false,
 }: {
   configuration: ReportingConfiguration;
   onChange: (configuration: ReportingConfiguration) => void;
   users: UserChoice[];
-  owners: UserChoice[];
   /** Show the contract evidence sections beyond the timezone and reporting year. */
   evidence: boolean;
   canEditRepresentatives?: boolean;
@@ -421,17 +419,6 @@ const ConfigurationFields = ({
               />
               {configuration.schedule ? (
                 <>
-                  <Select
-                    id="schedule-owner"
-                    label="Reporting owner"
-                    value={configuration.schedule.ownerUserId}
-                    options={owners.map((owner) => ({ value: owner.userId, label: owner.username }))}
-                    onChange={(value) =>
-                      update((next) => {
-                        next.schedule!.ownerUserId = value;
-                      })
-                    }
-                  />
                   <Input
                     id="schedule-ref"
                     label="Schedule evidence reference"
@@ -499,12 +486,12 @@ const ReportingSetup = ({
   const directory = useAccountQuery(loadUsers, setup.canAdminister && permissions.includes("user:read"));
   const users = useMemo(() => {
     const seen = new Set<string>();
-    return [...setup.owners, ...setup.authorities, ...(directory.data?.users ?? [])].filter((user) => {
+    return [...setup.authorities, ...(directory.data?.users ?? [])].filter((user) => {
       if (seen.has(user.userId)) return false;
       seen.add(user.userId);
       return true;
     });
-  }, [setup.owners, setup.authorities, directory.data?.users]);
+  }, [setup.authorities, directory.data?.users]);
   const memberConnection = useMemo(() => createAccountConnection(setup.accountId), [setup.accountId]);
   useEffect(() => {
     memberConnection.activate();
@@ -679,7 +666,6 @@ const ReportingSetup = ({
             configuration={draft}
             users={members}
             canEditRepresentatives={canEditRepresentatives}
-            owners={setup.owners}
             evidence={evidenceOpen}
             onChange={setDraft}
           />
@@ -742,12 +728,11 @@ const ReportingSetup = ({
             value={userId}
             options={users.map((user) => ({ value: user.userId, label: user.username }))}
             onChange={(value) => {
+              // Account managers without a stored grant are listed with their implicit all-site authority.
               const authority = setup.authorities.find((item) => item.userId === value);
-              // An owner without a stored grant is an account manager with implicit all-site authority.
-              const implicit = !authority && setup.owners.some((owner) => owner.userId === value);
               setUserId(value);
-              setCanCreate(authority?.canCreate ?? implicit);
-              setAllSites(authority?.allSites ?? implicit);
+              setCanCreate(authority?.canCreate ?? false);
+              setAllSites(authority?.allSites ?? false);
               setSiteIds(authority?.siteIds ?? []);
             }}
           />

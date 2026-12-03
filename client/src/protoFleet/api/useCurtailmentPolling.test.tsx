@@ -1,14 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useCurtailmentPolling } from "./useCurtailmentPolling";
-
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
+import { createDeferred } from "@/tests/deferred";
 
 describe("curtailment polling ownership", () => {
   beforeEach(() => vi.useFakeTimers());
@@ -31,7 +24,7 @@ describe("curtailment polling ownership", () => {
   });
 
   it("does not overlap slow refreshes and aborts the active request on unmount", async () => {
-    const pending = deferred();
+    const pending = createDeferred();
     const refresh = vi.fn().mockReturnValue(pending.promise);
     const hook = renderHook(() => useCurtailmentPolling({ priority: 0, intervalMs: 3000, refresh }));
     await act(() => vi.advanceTimersByTimeAsync(30000));

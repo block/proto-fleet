@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 
 import { Power, Stop } from "@/shared/assets/icons";
 import { type ButtonVariant, variants } from "@/shared/components/Button";
-import Dialog, { DialogIcon } from "@/shared/components/Dialog";
+import { ConfirmDialog, DialogIcon } from "@/shared/components/Dialog";
 
 export type CurtailmentStopConfirmationAction = "restore" | "stopCurtailment";
 
@@ -53,31 +53,20 @@ function CurtailmentStopConfirmationDialog({
   onConfirm,
 }: CurtailmentStopConfirmationDialogProps): ReactElement {
   const copy = getStopDialogCopy(action);
-  const dismissDialog = isSubmitting ? undefined : onCancel;
-
   return (
-    <Dialog
+    <ConfirmDialog
       open={open}
       title={copy.title}
-      onDismiss={dismissDialog}
       icon={<DialogIcon intent={copy.iconIntent}>{copy.icon}</DialogIcon>}
-      buttons={[
-        {
-          text: "Cancel",
-          variant: variants.secondary,
-          onClick: onCancel,
-          disabled: isSubmitting,
-        },
-        {
-          text: copy.confirmText,
-          variant: copy.confirmVariant,
-          onClick: onConfirm,
-          loading: isSubmitting,
-        },
-      ]}
+      confirmText={copy.confirmText}
+      confirmVariant={copy.confirmVariant}
+      busy={isSubmitting}
+      whileBusy="locked"
+      onConfirm={onConfirm}
+      onDismiss={onCancel}
     >
       <div className="text-300 text-text-primary-70">{copy.body}</div>
-    </Dialog>
+    </ConfirmDialog>
   );
 }
 

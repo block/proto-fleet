@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, useEffect, useState } from "react";
+import { type ReactElement, type ReactNode } from "react";
 import clsx from "clsx";
 
 import {
@@ -27,6 +27,8 @@ import Button, { sizes, variants } from "@/shared/components/Button";
 import CompositionBar, { type Segment } from "@/shared/components/CompositionBar";
 import Header from "@/shared/components/Header";
 import ProgressCircular from "@/shared/components/ProgressCircular";
+import { useNow } from "@/shared/hooks/useNow";
+import { pluralize } from "@/shared/utils/countLabel";
 
 interface ActiveCurtailmentStatusProps {
   event: ActiveCurtailmentEvent;
@@ -367,16 +369,7 @@ const restoreProgressColorMap: Record<Segment["status"], string> = {
 // its own component so the per-second tick re-renders only this progress
 // header value, not the whole card.
 function ElapsedProgressValue({ since, until }: { since: string; until?: string }): ReactElement | null {
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (until) {
-      return undefined;
-    }
-
-    const intervalId = setInterval(() => setNowMs(Date.now()), millisecondsPerSecond);
-    return () => clearInterval(intervalId);
-  }, [until]);
+  const nowMs = useNow(millisecondsPerSecond, !until);
 
   const sinceDate = getDateTime(since);
   if (!sinceDate) {
@@ -586,7 +579,7 @@ function formatIncompleteSiteCoverageWarning(coverage?: ActiveCurtailmentTargetS
   }
 
   const unknownCount = coverage.unknownTargetCount;
-  const targetLabel = unknownCount === 1 ? "target" : "targets";
+  const targetLabel = pluralize(unknownCount, "target");
   const verb = unknownCount === 1 ? "maps" : "map";
   if (unknownCount > 0) {
     return `${unknownCount.toLocaleString()} ${targetLabel} no longer ${verb} to a known site. Org admins can still restore or abort this event.`;

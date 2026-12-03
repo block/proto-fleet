@@ -30,11 +30,7 @@ func TestHostedReportWorkDoesNotBlockAccountReaders(t *testing.T) {
 					done <- err
 					return
 				}
-				var owner string
-				err := f.db.QueryRowContext(ctx, `SELECT user_id FROM "user" WHERE id=$1`, f.host).Scan(&owner)
-				if err == nil {
-					_, err = f.svc.PrepareReport(ctx, reviewer, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: draft.Period, InputRevision: draft.InputRevision, OwnerUserID: owner, ReportID: draft.ReportID, ExpectedRevision: draft.Revision})
-				}
+				_, err := f.svc.PrepareReport(ctx, reviewer, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: draft.Period, InputRevision: draft.InputRevision, ReportID: draft.ReportID, ExpectedRevision: draft.Revision})
 				done <- err
 			}()
 			defer func() { cancel(); <-done }()
@@ -93,9 +89,9 @@ func TestHostedReportIssuedReadsDoNotLockReportRows(t *testing.T) {
 func TestHostedReportConcurrentOriginalsRemainUnique(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Concurrent originals", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	_, reviewer := reportActors(t, f, client.AccountID)
 	savedReportInputs(t, f, client.AccountID, reviewer, reportingInputs(t, f, client.AccountID, reviewer), 0)
-	opts := hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1}
 	start, done := make(chan struct{}), make(chan error, 2)
 	for _, actor := range []int64{f.host, reviewer} {
 		go func() {

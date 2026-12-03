@@ -21,6 +21,7 @@ import { gatesAfterBatch, hasSampledLimit, isPacedMethod } from "@/protoFleet/ap
 import Input from "@/shared/components/Input";
 import Select from "@/shared/components/Select";
 import Switch from "@/shared/components/Switch";
+import { countLabel } from "@/shared/utils/countLabel";
 
 type ThresholdNumberField = Extract<RolloutNumericField, keyof RolloutAutomationThresholds>;
 type BehaviorNumberField = Exclude<RolloutNumericField, ThresholdNumberField>;
@@ -195,7 +196,7 @@ const RolloutControls = ({
             <dd className="text-200">
               {behavior.controllerTimeoutSeconds === 0
                 ? "Never times out"
-                : `${behavior.controllerTimeoutSeconds} ${behavior.controllerTimeoutSeconds === 1 ? "second" : "seconds"}`}
+                : countLabel(behavior.controllerTimeoutSeconds, "second")}
             </dd>
           </dl>
           <p className="text-200 text-text-primary-70">

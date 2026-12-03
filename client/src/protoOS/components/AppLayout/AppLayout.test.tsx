@@ -14,6 +14,7 @@ import { MinerHostingProvider } from "@/protoOS/contexts/MinerHostingContext";
 import { FeedMappingProvider } from "@/protoOS/features/feedMapping/FeedMappingProvider";
 import { asDeviceId } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 describe("AppLayout", () => {
   beforeEach(() => {
@@ -132,7 +133,7 @@ describe("AppLayout", () => {
       "ct1",
       NaN,
     );
-    useMinerStore.getState().hardware.replaceHardware(snapshot.hardware);
+    seedHardware(snapshot.hardware);
     const mapping = {
       assess: vi.fn().mockResolvedValue({
         mode: "manual",

@@ -2,13 +2,15 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { type TeamInvitation, TeamInvitationStatus } from "@/protoFleet/api/generated/invitation/v1/invitation_pb";
 import { useTeamInvitations } from "@/protoFleet/api/useTeamInvitations";
 import { formatRole } from "@/protoFleet/utils/formatRole";
+import { timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import { Alert, Trash } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
-import Dialog, { DialogIcon } from "@/shared/components/Dialog";
+import { ConfirmDialog, DialogIcon } from "@/shared/components/Dialog";
 import List from "@/shared/components/List";
 import { ColConfig, ColTitles } from "@/shared/components/List/types";
 import { PageControls } from "@/shared/components/PageControls";
 import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 
@@ -42,7 +44,7 @@ const deletable = (invitation: TeamInvitation) =>
   invitation.status === TeamInvitationStatus.REVOKED || invitation.status === TeamInvitationStatus.EXPIRED;
 
 const timestampCell = (timestamp?: { seconds: bigint }) => (
-  <span>{timestamp ? formatTimestamp(Number(timestamp.seconds)) : "—"}</span>
+  <span>{timestamp ? formatTimestamp(timestampToSeconds(timestamp)) : INACTIVE_PLACEHOLDER}</span>
 );
 
 interface TeamInvitationsProps {
@@ -242,24 +244,25 @@ const TeamInvitations = ({ refreshKey, headerControls, filtersClassName }: TeamI
           loadPage({ page: view.page + 1, pageTokens: [...view.pageTokens.slice(0, view.page + 1), nextPageToken] })
         }
       />
-      <Dialog
+      <ConfirmDialog
         open={Boolean(revoking)}
         title="Revoke invitation?"
-        onDismiss={isRevoking ? undefined : () => setRevoking(null)}
         icon={
           <DialogIcon intent="critical">
             <Alert />
           </DialogIcon>
         }
-        buttons={[
-          { text: "Cancel", onClick: () => setRevoking(null), variant: variants.secondary, disabled: isRevoking },
-          { text: "Revoke", onClick: handleRevokeConfirm, variant: variants.danger, loading: isRevoking },
-        ]}
+        confirmText="Revoke"
+        confirmVariant={variants.danger}
+        busy={isRevoking}
+        whileBusy="locked"
+        onConfirm={handleRevokeConfirm}
+        onDismiss={() => setRevoking(null)}
       >
         <div className="text-300 text-text-primary-70">
           The {revoking ? formatRole(revoking.roleName) : ""} invitation code will stop working immediately.
         </div>
-      </Dialog>
+      </ConfirmDialog>
     </>
   );
 };
