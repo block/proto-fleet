@@ -162,7 +162,7 @@ function faultDetail(event: PlantTransition) {
 function TransitionRows({ events }: { events: PlantTransition[] }) {
   if (!events.length) return <p>No recorded events.</p>;
   return (
-    <ul className="divide-y divide-core-primary-10">
+    <ul className="divide-y divide-core-primary-10 [&>li:first-child]:pt-0">
       {rowsWithKeys(groupTransitions(events), ([event]) => [
         event.id,
         event.observedAt,
@@ -260,7 +260,7 @@ function LatestFaults() {
   const plant = usePlant();
   return (
     <div>
-      <h4 className="text-emphasis-300">Latest fault readings</h4>
+      <h4 className="mb-3 text-emphasis-300">Latest fault readings</h4>
       {plant?.faults?.length ? (
         <>
           <PlantObservationTime observedAtMs={plant.observedAtMs} />
