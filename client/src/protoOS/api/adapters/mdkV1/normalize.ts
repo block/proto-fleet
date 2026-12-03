@@ -18,7 +18,6 @@ import type {
 } from "./generated/generatedApi";
 import {
   asAsicId,
-  asComponentId,
   asDeviceId,
   type AsicHardware,
   type AsicTelemetry,
@@ -56,7 +55,7 @@ import {
 } from "@/protoOS/store/contract";
 import type { AsicHardwareData } from "@/protoOS/store/types";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
-import { getFanId, getHashboardId, getPsuId } from "@/protoOS/store/utils/entityIds";
+import { getControlBoardId, getFanId, getHashboardId, getPsuId } from "@/protoOS/store/utils/entityIds";
 import { getAsicId } from "@/protoOS/store/utils/getAsicId";
 
 export const V1_COMMANDS: CommandCapabilities = {
@@ -436,7 +435,7 @@ export const toCanonicalHardware = (
 
   const cb = wire["cb-info"];
   if (cb) {
-    const id = asComponentId(`${ROOT_MODULE_ID}:controlBoard:1`);
+    const id = getControlBoardId();
     controlBoards.set(id, {
       ref: { id, kind: "controlBoard", owner: moduleOwner },
       role: "primary",

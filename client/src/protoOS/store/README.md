@@ -64,8 +64,8 @@ contract types.
 
 In the `hardware` and `telemetry` slices, maps hold the entities. The keys are typed identifiers, for example
 `HashboardId`, `AsicId`, `ComponentId`, and `EntityKey`. The helpers in `utils/entityIds.ts` make identifiers.
-`getHashboardId` makes one from a serial number or a MAC address. `getPsuId` and `getFanId` make one from a slot
-number and an optional module identifier.
+`getHashboardId` makes one from a serial number or a MAC address. `getPsuId`, `getFanId`, and `getControlBoardId`
+make one from a slot number and an optional module identifier.
 
 Each metric field is a `MetricTelemetry`. It can hold the latest measurement (`latest`) and a time series
 (`timeSeries`).

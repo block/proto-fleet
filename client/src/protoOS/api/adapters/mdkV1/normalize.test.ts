@@ -69,6 +69,7 @@ describe("MDK v1 normalization", () => {
     expect([...hardware.hashboards.keys()]).toEqual(["serial:HB-1", "serial:HB-2"]);
     expect([...hardware.psus.keys()]).toEqual(["module:root:psu:1"]);
     expect([...hardware.fans.keys()]).toEqual(["module:root:fan:1"]);
+    expect([...hardware.controlBoards.keys()]).toEqual(["module:root:controlBoard:1"]);
   });
 
   it("converts v1 latest and historical telemetry into timestamped canonical measurements", () => {
