@@ -157,8 +157,9 @@ the selector makes a new array or object.
 ## Authentication
 
 A miner with bearer authentication gives a 401 when the access token is not valid. The hooks in `hooks/useAuth.ts`
-and `hooks/useAuthRetry.ts` recover from this. A miner that ProtoFleet hosts has no bearer session. For that miner,
-`useAuthRetry` and `useAuthErrors` send no refresh request.
+and `hooks/useAuthRetry.ts` recover from this. For a miner that ProtoFleet hosts, the proxy of ProtoFleet does the
+authentication, and the adapter sends no bearer token. For that miner, `useAuthRetry` and `useAuthErrors` send no
+refresh request.
 
 - `useAuthRetry` wraps a request of the adapter. After a 401, it refreshes the access token and sends the request
   again one time. Use it for each request that needs authentication, also for a request that a hook polls. It
