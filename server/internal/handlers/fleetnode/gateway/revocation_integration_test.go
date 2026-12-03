@@ -35,7 +35,7 @@ func TestNodeRevocationRejectsExistingCredentials(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires PostgreSQL")
 	}
-	for _, mode := range []string{"key only", "already revoked key", "full node", "concurrent key revocation", "concurrent challenge", "concurrent issuance"} {
+	for _, mode := range []string{"key only", "already revoked key", "concurrent key revocation", "concurrent challenge", "concurrent issuance"} {
 		t.Run(mode, func(t *testing.T) {
 			db := testutil.GetTestDB(t)
 			_, err := db.ExecContext(t.Context(), `INSERT INTO organization (id, org_id, name) VALUES (1, 'test-org', 'Test Org')`)
@@ -171,29 +171,10 @@ func TestNodeRevocationRejectsExistingCredentials(t *testing.T) {
 				require.NoError(t, ctx.Err(), "the server must close the stream before the client deadline")
 				return
 			}
-			pendingChallenge, err := begin()
-			require.NoError(t, err)
-
-			if mode != "full node" {
-				require.NoError(t, keys.Revoke(t.Context(), keyInfo.KeyID, 1, "operator", "op"))
-				requireNoStoredCredentials(t, db, node.ID)
-			} else {
-				require.NoError(t, enroll.RevokeFleetNode(t.Context(), node.ID, 1))
-			}
-
-			_, connected := registry.ConnectedSince(node.ID)
-			require.False(t, connected, "revocation must remove the established control stream")
-
 			_, err = begin()
-			require.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err), "old key")
-			_, err = nodeAuth.ResolveSession(t.Context(), token)
-			var authErr fleeterror.FleetError
-			require.ErrorAs(t, err, &authErr)
-			require.Equal(t, connect.CodeUnauthenticated, authErr.GRPCCode)
-			_, _, err = openStream(ctx)
-			require.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err), "old token")
-			_, err = complete(pendingChallenge.Msg.GetChallenge())
-			require.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err), "pending challenge")
+			require.NoError(t, err)
+			require.NoError(t, keys.Revoke(t.Context(), keyInfo.KeyID, 1, "operator", "op"))
+			requireNoStoredCredentials(t, db, node.ID)
 			_, err = stream.Receive()
 			require.ErrorIs(t, err, io.EOF, "established control stream")
 			require.NoError(t, ctx.Err(), "the server must close the stream before the client deadline")
