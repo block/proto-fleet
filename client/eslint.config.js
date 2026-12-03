@@ -203,8 +203,11 @@ export default [
               message: "protoFleet must not import from protoOS. Move shared code into src/shared.",
             },
             {
-              // Matches the `@/` alias and relative paths (../features/…).
-              regex: "^(@/protoFleet/|(\\.\\./)+)features(/|$)",
+              // Matches a `features` path segment that comes directly after `..` or
+              // `protoFleet`. Thus it matches the `@/` alias and each relative
+              // spelling (../features, ../../protoFleet/features, ./../features).
+              // It does not match `@/shared/features`.
+              regex: "(^|/)(\\.\\.|protoFleet)(/\\.)*/features(/|$)",
               message:
                 "The protoFleet api and store layers must not import from features. Move the code down to api, utils, or constants.",
             },
