@@ -12,7 +12,7 @@ must reject application requests even if a load balancer sends them traffic.
 
 Fleet Nodes do all miner discovery and pairing in this profile. Connect a Fleet
 Node and configure its private IPv4 discovery ranges before you discover miners.
-mDNS discovery requires a Fleet Node release that supports it.
+Use an IP list, an IP range, or a network scan to discover miners.
 
 Before you retry authentication for an existing server-discovered miner, ask an
 administrator with `fleetnode:manage` to assign the miner to a connected Node

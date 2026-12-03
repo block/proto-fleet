@@ -606,7 +606,8 @@ func (r *RunCmd) handleDiscover(ctx context.Context, client gatewayClient, strea
 		r.sendAck(stream, commandID, code, scanErr.Error(), logger)
 		return
 	}
-	// The command deadline and probe supervisor can also return PARTIAL.
+	// Two PARTIAL sources: cmdCtx deadline (commandTimeout) or fanOutProbes
+	// supervisor (a probe ignored ctx). Either way reports already uploaded.
 	if errors.Is(cmdCtx.Err(), context.DeadlineExceeded) || errors.Is(scanErr, context.DeadlineExceeded) {
 		message := fmt.Sprintf("scan exceeded command deadline (%s); %d partial report(s) uploaded", commandTimeout, len(reports))
 		if req.GetNetworkScan() != nil {
@@ -710,7 +711,7 @@ func (r *RunCmd) discoverForCommand(ctx context.Context, req *pairingpb.Discover
 		}
 		return r.scanAndProbe(ctx, targets, ports, logger)
 	case *pairingpb.DiscoverRequest_Mdns:
-		return r.discoverMDNS(ctx, m.Mdns, logger)
+		return nil, false, cmdErr(pb.AckCode_ACK_CODE_AGENT_INCAPABLE, "mdns mode is not supported on the fleet node agent")
 	default:
 		return nil, false, cmdErr(pb.AckCode_ACK_CODE_AGENT_INCAPABLE, "agent does not support requested discover mode")
 	}

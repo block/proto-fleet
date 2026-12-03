@@ -33,9 +33,6 @@ func TestDiscover_NodeOnly(t *testing.T) {
 		"automatic network scan": {Mode: &pb.DiscoverRequest_NetworkScan{NetworkScan: &pb.NetworkScanModeRequest{
 			UseFleetNodeLocalSubnet: true,
 		}}},
-		"mDNS": {Mode: &pb.DiscoverRequest_Mdns{Mdns: &pb.MDNSModeRequest{
-			ServiceType: "_fleet._tcp", TimeoutSeconds: 1,
-		}}},
 	}
 	for name, req := range requests {
 		t.Run(name, func(t *testing.T) {
@@ -67,6 +64,26 @@ func TestDiscover_NodeOnly(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDiscover_NodeOnlyRejectsMDNS(t *testing.T) {
+	runner := &stubFleetNodeDiscoveryRunner{nodeIDs: []int64{7}}
+	client := discoveryClientForHandler(t, &Handler{
+		pairingSvc:        pairingdomain.NewService(nil, &alreadyPairedLookupStore{}, nil, nil, nil, nil, nil, nil, nil),
+		discovery:         runner,
+		nodeOnlyDiscovery: true,
+	})
+	req := &pb.DiscoverRequest{Mode: &pb.DiscoverRequest_Mdns{Mdns: &pb.MDNSModeRequest{
+		ServiceType: "_fleet._tcp", TimeoutSeconds: 1,
+	}}}
+
+	stream, err := client.Discover(t.Context(), connect.NewRequest(req))
+
+	require.NoError(t, err)
+	require.False(t, stream.Receive())
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(stream.Err()))
+	require.ErrorContains(t, stream.Err(), "discovery is not supported on fleet nodes")
+	require.Empty(t, runner.requests)
 }
 
 func TestDiscover_NodeOnlyKeepsPrivateEntriesInMixedIPLists(t *testing.T) {
