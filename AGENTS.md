@@ -42,6 +42,7 @@ shows the full surface; setup options are in CONTRIBUTING.md.
 | Setup / local app | `just setup` / `just dev` |
 | Generate / lint / format | `just gen` / `just lint` / `just format` |
 | Check changed areas | `just check-changed` |
+| Run a server Go test that needs PostgreSQL or TimescaleDB | `cd server && just test-db <package> -run <pattern>` |
 | Scan dependencies for known vulnerabilities | `just vuln-scan` |
 | Rebuild a plugin for Docker | `just rebuild-plugin <proto\|antminer\|virtual\|asicrs>` |
 | Plugin contracts | `just test-contract` |
