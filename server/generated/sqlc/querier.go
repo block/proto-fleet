@@ -3297,11 +3297,11 @@ type Querier interface {
 	// A web-only scan cannot erase a saved native RPC route.
 	UpsertDiscoveredDeviceFromFleetNode(ctx context.Context, arg UpsertDiscoveredDeviceFromFleetNodeParams) (UpsertDiscoveredDeviceFromFleetNodeRow, error)
 	UpsertFleetMetricRollups(ctx context.Context, arg UpsertFleetMetricRollupsParams) error
-	// Enrollment issues one API key per Node. The key row lock orders this write
+	// An active key implies a confirmed Node. The key row lock orders this write
 	// with key revocation: a write that waits sees the revoked key and inserts
 	// nothing, and revocation deletes a write that commits first.
 	UpsertFleetNodeAuthChallenge(ctx context.Context, arg UpsertFleetNodeAuthChallengeParams) (int64, error)
-	// Takes the same locks as UpsertFleetNodeAuthChallenge.
+	// Locks the key as UpsertFleetNodeAuthChallenge does.
 	UpsertFleetNodeSession(ctx context.Context, arg UpsertFleetNodeSessionParams) (int64, error)
 	UpsertHashboardInstallations(ctx context.Context, arg UpsertHashboardInstallationsParams) error
 	// The org lock serializes these accepted claims, including boards with no installation.

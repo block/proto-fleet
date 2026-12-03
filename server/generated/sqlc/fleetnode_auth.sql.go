@@ -118,21 +118,11 @@ func (q *Queries) SweepExpiredFleetNodeSessions(ctx context.Context, expiresAt t
 }
 
 const upsertFleetNodeAuthChallenge = `-- name: UpsertFleetNodeAuthChallenge :execrows
-WITH confirmed_node AS MATERIALIZED (
-    SELECT id, org_id
-    FROM fleet_node
-    WHERE id = $3::bigint
-      AND deleted_at IS NULL
-      AND enrollment_status = 'CONFIRMED'
-    FOR KEY SHARE
-)
 INSERT INTO fleet_node_auth_challenge (challenge, fleet_node_id, expires_at)
-SELECT $1, n.id, $2
-FROM confirmed_node n
+SELECT $1::bytea, $2::bigint, $3::timestamptz
 WHERE EXISTS (
     SELECT 1 FROM api_key k
-    WHERE k.fleet_node_id = n.id AND k.organization_id = n.org_id
-      AND k.revoked_at IS NULL
+    WHERE k.fleet_node_id = $2::bigint AND k.revoked_at IS NULL
     FOR SHARE
 )
 ON CONFLICT (fleet_node_id) DO UPDATE
@@ -143,15 +133,15 @@ SET challenge = EXCLUDED.challenge,
 
 type UpsertFleetNodeAuthChallengeParams struct {
 	Challenge   []byte
-	ExpiresAt   time.Time
 	FleetNodeID int64
+	ExpiresAt   time.Time
 }
 
-// Enrollment issues one API key per Node. The key row lock orders this write
+// An active key implies a confirmed Node. The key row lock orders this write
 // with key revocation: a write that waits sees the revoked key and inserts
 // nothing, and revocation deletes a write that commits first.
 func (q *Queries) UpsertFleetNodeAuthChallenge(ctx context.Context, arg UpsertFleetNodeAuthChallengeParams) (int64, error) {
-	result, err := q.exec(ctx, q.upsertFleetNodeAuthChallengeStmt, upsertFleetNodeAuthChallenge, arg.Challenge, arg.ExpiresAt, arg.FleetNodeID)
+	result, err := q.exec(ctx, q.upsertFleetNodeAuthChallengeStmt, upsertFleetNodeAuthChallenge, arg.Challenge, arg.FleetNodeID, arg.ExpiresAt)
 	if err != nil {
 		return 0, err
 	}
@@ -159,21 +149,11 @@ func (q *Queries) UpsertFleetNodeAuthChallenge(ctx context.Context, arg UpsertFl
 }
 
 const upsertFleetNodeSession = `-- name: UpsertFleetNodeSession :execrows
-WITH confirmed_node AS MATERIALIZED (
-    SELECT id, org_id
-    FROM fleet_node
-    WHERE id = $3::bigint
-      AND deleted_at IS NULL
-      AND enrollment_status = 'CONFIRMED'
-    FOR KEY SHARE
-)
 INSERT INTO fleet_node_session (token_hash, fleet_node_id, expires_at)
-SELECT $1, n.id, $2
-FROM confirmed_node n
+SELECT $1::text, $2::bigint, $3::timestamptz
 WHERE EXISTS (
     SELECT 1 FROM api_key k
-    WHERE k.fleet_node_id = n.id AND k.organization_id = n.org_id
-      AND k.revoked_at IS NULL
+    WHERE k.fleet_node_id = $2::bigint AND k.revoked_at IS NULL
     FOR SHARE
 )
 ON CONFLICT (fleet_node_id) DO UPDATE
@@ -184,13 +164,13 @@ SET token_hash = EXCLUDED.token_hash,
 
 type UpsertFleetNodeSessionParams struct {
 	TokenHash   string
-	ExpiresAt   time.Time
 	FleetNodeID int64
+	ExpiresAt   time.Time
 }
 
-// Takes the same locks as UpsertFleetNodeAuthChallenge.
+// Locks the key as UpsertFleetNodeAuthChallenge does.
 func (q *Queries) UpsertFleetNodeSession(ctx context.Context, arg UpsertFleetNodeSessionParams) (int64, error) {
-	result, err := q.exec(ctx, q.upsertFleetNodeSessionStmt, upsertFleetNodeSession, arg.TokenHash, arg.ExpiresAt, arg.FleetNodeID)
+	result, err := q.exec(ctx, q.upsertFleetNodeSessionStmt, upsertFleetNodeSession, arg.TokenHash, arg.FleetNodeID, arg.ExpiresAt)
 	if err != nil {
 		return 0, err
 	}

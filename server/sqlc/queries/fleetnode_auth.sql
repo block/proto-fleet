@@ -1,22 +1,12 @@
 -- name: UpsertFleetNodeAuthChallenge :execrows
--- Enrollment issues one API key per Node. The key row lock orders this write
+-- An active key implies a confirmed Node. The key row lock orders this write
 -- with key revocation: a write that waits sees the revoked key and inserts
 -- nothing, and revocation deletes a write that commits first.
-WITH confirmed_node AS MATERIALIZED (
-    SELECT id, org_id
-    FROM fleet_node
-    WHERE id = sqlc.arg(fleet_node_id)::bigint
-      AND deleted_at IS NULL
-      AND enrollment_status = 'CONFIRMED'
-    FOR KEY SHARE
-)
 INSERT INTO fleet_node_auth_challenge (challenge, fleet_node_id, expires_at)
-SELECT sqlc.arg(challenge), n.id, sqlc.arg(expires_at)
-FROM confirmed_node n
+SELECT sqlc.arg(challenge)::bytea, sqlc.arg(fleet_node_id)::bigint, sqlc.arg(expires_at)::timestamptz
 WHERE EXISTS (
     SELECT 1 FROM api_key k
-    WHERE k.fleet_node_id = n.id AND k.organization_id = n.org_id
-      AND k.revoked_at IS NULL
+    WHERE k.fleet_node_id = sqlc.arg(fleet_node_id)::bigint AND k.revoked_at IS NULL
     FOR SHARE
 )
 ON CONFLICT (fleet_node_id) DO UPDATE
@@ -34,22 +24,12 @@ DELETE FROM fleet_node_auth_challenge
 WHERE expires_at < $1;
 
 -- name: UpsertFleetNodeSession :execrows
--- Takes the same locks as UpsertFleetNodeAuthChallenge.
-WITH confirmed_node AS MATERIALIZED (
-    SELECT id, org_id
-    FROM fleet_node
-    WHERE id = sqlc.arg(fleet_node_id)::bigint
-      AND deleted_at IS NULL
-      AND enrollment_status = 'CONFIRMED'
-    FOR KEY SHARE
-)
+-- Locks the key as UpsertFleetNodeAuthChallenge does.
 INSERT INTO fleet_node_session (token_hash, fleet_node_id, expires_at)
-SELECT sqlc.arg(token_hash), n.id, sqlc.arg(expires_at)
-FROM confirmed_node n
+SELECT sqlc.arg(token_hash)::text, sqlc.arg(fleet_node_id)::bigint, sqlc.arg(expires_at)::timestamptz
 WHERE EXISTS (
     SELECT 1 FROM api_key k
-    WHERE k.fleet_node_id = n.id AND k.organization_id = n.org_id
-      AND k.revoked_at IS NULL
+    WHERE k.fleet_node_id = sqlc.arg(fleet_node_id)::bigint AND k.revoked_at IS NULL
     FOR SHARE
 )
 ON CONFLICT (fleet_node_id) DO UPDATE
