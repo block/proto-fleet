@@ -141,7 +141,7 @@ test("keeps the Manage modal open and holds the mode when a target write cannot 
   render(<Controls />);
   fireEvent.click(await screen.findByRole("button", { name: "Manage dry cooler" }));
   const modal = within(screen.getByRole("dialog", { name: "Manage dry cooler settings" }));
-  fireEvent.mouseDown(modal.getByRole("button", { name: "Manual" }));
+  fireEvent.click(modal.getByRole("button", { name: "Manual" }));
   fireEvent.change(modal.getByLabelText("Fan speed (%)"), { target: { value: "65" } });
   fireEvent.click(modal.getAllByRole("button", { name: "Save" })[0]);
 

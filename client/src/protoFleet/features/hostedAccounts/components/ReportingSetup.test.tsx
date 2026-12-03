@@ -147,7 +147,8 @@ it("lists every register with its row count and loads the one chosen", async () 
   expect(facts.getByRole("button", { name: "Orders 0" })).toBeInTheDocument();
   expect(await screen.findByText("No fact rows recorded.")).toBeInTheDocument();
 
-  await user.click(facts.getByRole("button", { name: "Fees 1" }));
+  facts.getByRole("button", { name: "Fees 1" }).focus();
+  await user.keyboard(" ");
   expect(facts.getByRole("button", { name: "Fees 1" })).toHaveAttribute("aria-pressed", "true");
   expect(facts.getByRole("button", { name: "Coverage 340" })).toHaveAttribute("aria-pressed", "false");
   expect(await screen.findByText("fee-0")).toBeInTheDocument();

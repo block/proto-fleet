@@ -25,7 +25,7 @@ vi.mock("@/shared/features/toaster", () => ({ pushToast: vi.fn(() => 1), updateT
 const feedId = (name: string) => asComponentId(`container:ct1:power-feed:${name}`);
 
 /** Switches the Cooling section to its table and returns one reading's value cell. */
-const showTable = () => fireEvent.mouseDown(screen.getByRole("button", { name: "Table" }));
+const showTable = () => fireEvent.click(screen.getByRole("button", { name: "Table" }));
 const tableReading = (label: string) =>
   within(screen.getByLabelText("Cooling readings")).getByText(label, { selector: "dt" }).nextElementSibling;
 
@@ -158,21 +158,21 @@ describe("Container diagnostics", () => {
     expect(screen.queryByRole("heading", { name: "Tanks" })).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: /tanks power/ })).not.toBeInTheDocument();
 
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     expect(screen.getByRole("heading", { name: "Cooling" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Container cooling system schematic" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Pump speed: 50.0 Hz" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Cooling readings")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Power" })).not.toBeInTheDocument();
 
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     expect(screen.getByRole("heading", { name: "Power" })).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "PDU 1 power" })).toBeInTheDocument();
     // Lighting sits after the power table now that there is no Controls section.
     expect(await screen.findByRole("checkbox", { name: "Tank lights" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Cooling" })).not.toBeInTheDocument();
 
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Alarms" }));
+    fireEvent.click(screen.getByRole("button", { name: "Alarms" }));
     expect(screen.getByRole("heading", { name: "Alarms" })).toBeInTheDocument();
     // Nothing active: the card is only the quiet state, without the title or actions.
     expect(screen.queryByRole("heading", { name: "Active plant alarms" })).not.toBeInTheDocument();
@@ -201,7 +201,7 @@ describe("Container diagnostics", () => {
     expect(useTelemetry).toHaveBeenCalledWith({ level: ["miner"] });
     for (const name of ["Cooling", "Power", "Alarms"]) {
       vi.mocked(useTelemetry).mockClear();
-      fireEvent.mouseDown(screen.getByRole("button", { name }));
+      fireEvent.click(screen.getByRole("button", { name }));
       expect(useTelemetry).toHaveBeenCalledWith({ level: ["miner"] });
     }
     expect(vi.mocked(useTelemetry).mock.calls.every(([options]) => options?.level?.length === 1)).toBe(true);
@@ -209,7 +209,7 @@ describe("Container diagnostics", () => {
 
   test("switches the cooling section between the schematic and a table of readings in flow order", () => {
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     expect(screen.getByRole("region", { name: "Container cooling system schematic" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Cooling readings")).not.toBeInTheDocument();
 
@@ -247,14 +247,14 @@ describe("Container diagnostics", () => {
     for (const [label] of readings) expect(tableReading(label)).toHaveTextContent("—");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Diagram" }));
+    fireEvent.click(screen.getByRole("button", { name: "Diagram" }));
     expect(screen.getByRole("region", { name: "Container cooling system schematic" })).toBeInTheDocument();
   });
 
   test("keeps bank and pump flow in the selected units", () => {
     useMinerStore.getState().ui.setFlowUnit("L/min");
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     expect(screen.getByRole("img", { name: "Flow rate: 161.3 L/min" })).toBeInTheDocument();
     showTable();
     expect(tableReading("Flow rate")).toHaveTextContent("161.3 L/min");
@@ -262,7 +262,7 @@ describe("Container diagnostics", () => {
 
   test("draws the live readings on the cooling schematic", () => {
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     expect(screen.getByRole("region", { name: "Left tanks: 43.1 °C, 860.0 mm" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Right tanks: 43.5 °C, 870.0 mm" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Pump speed: 50.0 Hz" })).toBeInTheDocument();
@@ -291,7 +291,7 @@ describe("Container diagnostics", () => {
       });
     const fan = () => within(screen.getByRole("region", { name: "Dry cooler fans" })).getByRole("img");
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
 
     show({ powerW: 3_480 }, new Date().toISOString());
     expect(fan()).toHaveAccessibleName("1: 85%, power 3.5 kW, Healthy");
@@ -323,7 +323,7 @@ describe("Container diagnostics", () => {
     vi.useFakeTimers();
     try {
       render(<ContainerDiagnosticView />);
-      fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+      fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
       act(() => {
         useMinerStore.getState().telemetry.mergeTelemetry(
           toCanonicalContainer(
@@ -351,7 +351,7 @@ describe("Container diagnostics", () => {
   test("shows no cooling controls when the adapter cannot read container settings", () => {
     hosting.adapter = { setContainerControl: vi.fn() } as unknown as MinerAdapter;
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     expect(screen.queryByRole("region", { name: /controls$/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/cooling controls/)).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: "Coolant pump power" })).not.toBeInTheDocument();
@@ -376,7 +376,7 @@ describe("Container diagnostics", () => {
   test("lays out one card per piece of cooling equipment with its switch, setting, and Manage modal", async () => {
     hosting.adapter = coolingAdapter();
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     expect(screen.getByText("Loading cooling controls…")).toBeInTheDocument();
 
     const pump = within(await screen.findByRole("region", { name: "Coolant pump controls" }));
@@ -430,7 +430,7 @@ describe("Container diagnostics", () => {
   test("shows the main circuit breaker beside the tank lights in the Power section", async () => {
     hosting.adapter = coolingAdapter();
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     const power = within(screen.getByRole("region", { name: "Power" }));
     const breaker = within(await power.findByRole("region", { name: "Main circuit breaker controls" }));
     expect(breaker.getByText("Closed")).toBeInTheDocument();
@@ -438,7 +438,7 @@ describe("Container diagnostics", () => {
     expect(breaker.getByLabelText("Main circuit breaker closed")).toBeChecked();
     expect(power.getByRole("checkbox", { name: "Tank lights" })).toBeInTheDocument();
     // The breaker is not a cooling control.
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     expect(screen.queryByRole("region", { name: "Main circuit breaker controls" })).not.toBeInTheDocument();
   });
 
@@ -458,7 +458,7 @@ describe("Container diagnostics", () => {
       setContainerSetpoint: vi.fn().mockResolvedValue(undefined),
     });
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     const pump = within(await screen.findByRole("region", { name: "Coolant pump controls" }));
     fireEvent.click(pump.getByRole("button", { name: "Manage coolant pump" }));
     const modal = within(screen.getByRole("dialog", { name: "Manage pump speed settings" }));
@@ -502,7 +502,7 @@ describe("Container diagnostics", () => {
       setContainerSetpoint: vi.fn().mockResolvedValue(undefined),
     });
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     const pump = within(await screen.findByRole("region", { name: "Coolant pump controls" }));
     fireEvent.click(pump.getByRole("button", { name: "Manage coolant pump" }));
     const modal = within(screen.getByRole("dialog", { name: "Manage pump speed settings" }));
@@ -511,9 +511,9 @@ describe("Container diagnostics", () => {
     await waitFor(() => expect(pump.getByText("45 Hz")).toBeInTheDocument());
 
     // The section is hidden on the Power tab; coming back must not fall back to the first read.
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     expect(screen.queryByRole("region", { name: "Coolant pump controls" })).not.toBeInTheDocument();
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     const reopened = within(await screen.findByRole("region", { name: "Coolant pump controls" }));
     expect(reopened.getByText("45 Hz")).toBeInTheDocument();
     expect(getContainerSettings).toHaveBeenCalledTimes(2);
@@ -540,7 +540,7 @@ describe("Container diagnostics", () => {
       }),
     });
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     const pump = within(await screen.findByRole("region", { name: "Coolant pump controls" }));
     fireEvent.click(pump.getByRole("checkbox", { name: "Coolant pump power" }));
     fireEvent.click(
@@ -550,14 +550,14 @@ describe("Container diagnostics", () => {
 
     // Leaving for Power while the controller still works on the write neither cancels it nor loses
     // its confirming read.
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     expect(screen.queryByRole("checkbox", { name: "Coolant pump power" })).not.toBeInTheDocument();
     expect(signal?.aborted).toBe(false);
     await act(async () => write.resolve());
     await waitFor(() => expect(getContainerSettings).toHaveBeenCalledTimes(2));
     expect(pushToast).toHaveBeenCalledWith({ message: "Coolant pump power turned off.", status: "success" });
 
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     expect(screen.getByRole("checkbox", { name: "Coolant pump power" })).not.toBeChecked();
     expect(hosting.adapter.setContainerControl).toHaveBeenCalledOnce();
   });
@@ -585,7 +585,7 @@ describe("Container diagnostics", () => {
       setContainerControl: vi.fn().mockResolvedValue(undefined),
     });
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     const cooler = within(await screen.findByRole("region", { name: "Dry cooler controls" }));
     fireEvent.click(cooler.getByRole("button", { name: "Manage dry cooler" }));
     const modal = within(screen.getByRole("dialog", { name: "Manage dry cooler settings" }));
@@ -634,11 +634,11 @@ describe("Container diagnostics", () => {
       }),
     });
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     const cooler = within(await screen.findByRole("region", { name: "Dry cooler controls" }));
     fireEvent.click(cooler.getByRole("button", { name: "Manage dry cooler" }));
     const modal = within(screen.getByRole("dialog", { name: "Manage dry cooler settings" }));
-    fireEvent.mouseDown(modal.getByRole("button", { name: "Manual" }));
+    fireEvent.click(modal.getByRole("button", { name: "Manual" }));
     expect(modal.queryByLabelText("Target inlet temperature (°C)")).not.toBeInTheDocument();
     const speed = modal.getByLabelText("Fan speed (%)");
     expect(speed).toHaveValue("40");
@@ -665,11 +665,11 @@ describe("Container diagnostics", () => {
       setContainerSetpoint: vi.fn().mockRejectedValue(new Error("Disconnected")),
     });
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     const cooler = within(await screen.findByRole("region", { name: "Dry cooler controls" }));
     fireEvent.click(cooler.getByRole("button", { name: "Manage dry cooler" }));
     const modal = within(screen.getByRole("dialog", { name: "Manage dry cooler settings" }));
-    fireEvent.mouseDown(modal.getByRole("button", { name: "Manual" }));
+    fireEvent.click(modal.getByRole("button", { name: "Manual" }));
     fireEvent.change(modal.getByLabelText("Fan speed (%)"), { target: { value: "60" } });
     fireEvent.click(modal.getAllByRole("button", { name: "Save" })[0]);
 
@@ -697,7 +697,7 @@ describe("Container diagnostics", () => {
       getCurrentTelemetry: vi.fn().mockRejectedValue(new Error("Offline")),
     });
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     const pump = within(await screen.findByRole("region", { name: "Coolant pump controls" }));
     fireEvent.click(pump.getByRole("button", { name: "Manage coolant pump" }));
     const modal = within(screen.getByRole("dialog", { name: "Manage pump speed settings" }));
@@ -717,7 +717,7 @@ describe("Container diagnostics", () => {
   test("keeps Save clickable when a fan reversal starts while the dry cooler modal is open", async () => {
     hosting.adapter = coolingAdapter();
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     const cooler = within(await screen.findByRole("region", { name: "Dry cooler controls" }));
     fireEvent.click(cooler.getByRole("button", { name: "Manage dry cooler" }));
     const modal = within(screen.getByRole("dialog", { name: "Manage dry cooler settings" }));
@@ -767,7 +767,7 @@ describe("Container diagnostics", () => {
       getCurrentTelemetry: vi.fn().mockResolvedValue(createEmptyTelemetryState()),
     } as unknown as MinerAdapter;
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     const pump = within(await screen.findByRole("region", { name: "Coolant pump controls" }));
     fireEvent.click(pump.getByRole("checkbox", { name: "Coolant pump power" }));
     expect(hosting.adapter.setContainerControl).not.toHaveBeenCalled();
@@ -798,7 +798,7 @@ describe("Container diagnostics", () => {
       useMinerStore.getState().telemetry.mergeTelemetry(telemetry);
     }
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     const dot = screen.getByRole("img", { name: `PDU 1 status: ${expected}` });
     expect(dot).toHaveAttribute("title", expected);
     // Only a status that needs attention is spelled out beside the name.
@@ -816,7 +816,7 @@ describe("Container diagnostics", () => {
     telemetry.plant.set(plantId, { componentId: plantId, alarmActive });
     useMinerStore.getState().telemetry.mergeTelemetry(telemetry);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Alarms" }));
+    fireEvent.click(screen.getByRole("button", { name: "Alarms" }));
     expect(screen.getByText(expected)).toBeInTheDocument();
     expect(screen.queryByText("Armed")).not.toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "Alarm" })).not.toBeInTheDocument();
@@ -838,7 +838,7 @@ describe("Container diagnostics", () => {
     });
     useMinerStore.getState().telemetry.mergeTelemetry(telemetry);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Alarms" }));
+    fireEvent.click(screen.getByRole("button", { name: "Alarms" }));
     const section = within(screen.getByRole("region", { name: "Container alarms" }));
     const rows = section.getAllByRole("row").slice(1);
     const cells = rows.map((row) =>
@@ -870,7 +870,7 @@ describe("Container diagnostics", () => {
       setContainerControl: vi.fn().mockResolvedValue(undefined),
     });
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     const lights = await screen.findByRole("checkbox", { name: "Tank lights" });
     expect(lights).toBeChecked();
     fireEvent.click(lights);
@@ -921,7 +921,7 @@ describe("Container diagnostics", () => {
     // A poll already in flight when the page opened: its sequence number predates the controls read.
     const earlier = useMinerStore.getState().beginStoreWrite();
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     const pump = await screen.findByRole("checkbox", { name: "Coolant pump power" });
     expect(pump).toBeChecked();
     const poll = (enabled: boolean, requestId: number) =>
@@ -998,7 +998,7 @@ describe("Container diagnostics", () => {
     const hardware = useMinerStore.getState().hardware;
     seedHardware({ ...hardware, topology: { ...topology, hashboards } });
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     // One table: the container, then each PDU, with power, current, and voltage before the switch.
     const header = screen.getAllByRole("row")[0];
     expect(header).toHaveTextContent(/^Source\s*Power\s*Current\s*Voltage\s*Switch$/);
@@ -1048,7 +1048,7 @@ describe("Container diagnostics", () => {
     seedHardware({ ...state.hardware, plant });
     state.telemetry.mergeTelemetry(telemetry);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     const row = screen.getByRole("checkbox", { name: "All PDUs power" }).closest("tr")!;
     expect(row).toHaveTextContent("258.6 A");
     expect(row).toHaveTextContent("277.4 V");
@@ -1065,7 +1065,7 @@ describe("Container diagnostics", () => {
     } as unknown as MinerAdapter;
     addFeeds(["ENABLED", "ENABLED"]);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     expect(screen.getByRole("checkbox", { name })).toBeChecked();
     fireEvent.click(screen.getByRole("checkbox", { name }));
     expect(setPowerFeedState).not.toHaveBeenCalled();
@@ -1087,7 +1087,7 @@ describe("Container diagnostics", () => {
     } as unknown as MinerAdapter;
     addFeeds(["ENABLED", "DISABLED"]);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     expect(screen.getByRole("checkbox", { name: "PDU 1 power" })).not.toBeChecked();
     expect(screen.getByText("1 of 2 off")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "PDU 1 power" }));
@@ -1107,7 +1107,7 @@ describe("Container diagnostics", () => {
     } as unknown as MinerAdapter;
     addFeeds(["ENABLED", "DISABLED"]);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     const toggle = screen.getByRole("button", { name: "PDU 1 outlets" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("rowgroup", { name: "PDU 1 outlets" })).not.toBeInTheDocument();
@@ -1141,7 +1141,7 @@ describe("Container diagnostics", () => {
         <ContainerDiagnosticView />
       </FeedMappingContext.Provider>,
     );
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     expect(screen.getByText(/Outlet mapping is running/)).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "PDU 1 power" })).toBeDisabled();
     expect(screen.getByRole("checkbox", { name: "All PDUs power" })).toBeDisabled();
@@ -1157,7 +1157,7 @@ describe("Container diagnostics", () => {
     } as unknown as MinerAdapter;
     addFeeds(["ENABLED", "ENABLED"]);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "PDU 1 power" }));
     fireEvent.click(screen.getByRole("button", { name: "Power off" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("power-cycling outlets");
@@ -1172,7 +1172,7 @@ describe("Container diagnostics", () => {
     } as unknown as MinerAdapter;
     addFeeds(["ENABLED", "ENABLED"]);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "PDU 1 power" }));
     fireEvent.click(screen.getByRole("button", { name: "Power off" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("No outlets were switched");
@@ -1188,14 +1188,14 @@ describe("Container diagnostics", () => {
     } as unknown as MinerAdapter;
     addFeeds(["ENABLED"]);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "PDU 1 power" }));
     fireEvent.click(screen.getByRole("button", { name: "Power off" }));
     await waitFor(() => expect(setPowerFeedState).toHaveBeenCalledOnce());
 
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     expect(screen.queryByRole("checkbox", { name: "PDU 1 power" })).not.toBeInTheDocument();
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     expect(screen.getByRole("checkbox", { name: "PDU 1 power" })).toBeDisabled();
 
     await act(async () => finish());
@@ -1210,7 +1210,7 @@ describe("Container diagnostics", () => {
     } as unknown as MinerAdapter;
     addFeeds(["ENABLED", "ENABLED"]);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "PDU 1 power" }));
     fireEvent.click(screen.getByRole("button", { name: "Power off" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not switch 1 of 2 outlets.");
@@ -1225,7 +1225,7 @@ describe("Container diagnostics", () => {
     hosting.adapter = (supported ? { setPowerFeedState: vi.fn() } : {}) as unknown as MinerAdapter;
     addFeeds([...states]);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     expect(screen.getByRole("checkbox", { name: "PDU 1 power" })).toBeDisabled();
     expect(screen.getByRole("checkbox", { name: "All PDUs power" })).toBeDisabled();
   });
