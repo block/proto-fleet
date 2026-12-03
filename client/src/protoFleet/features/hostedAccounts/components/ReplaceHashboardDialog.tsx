@@ -13,13 +13,17 @@ import { pushToast, STATUSES } from "@/shared/features/toaster";
 
 const SEARCH_DEBOUNCE_MS = 250;
 
+// The outgoing board as a durable allocation selection plus a display label, so
+// the picker works both from a full asset row and from a discrepancy review row.
+export type ReplaceableBoard = { id: bigint; revision: bigint; label: string };
+
 export const ReplaceHashboardDialog = ({
   oldBoard,
   onDismiss,
   onReplaced,
   onConflict,
 }: {
-  oldBoard: AccountAsset;
+  oldBoard: ReplaceableBoard;
   onDismiss: () => void;
   onReplaced: () => void;
   onConflict: () => void;
@@ -93,7 +97,7 @@ export const ReplaceHashboardDialog = ({
       }}
     >
       <p>
-        Transfer the allocation for {assetName(oldBoard)} to the selected replacement. The client and subclient stay the
+        Transfer the allocation for {oldBoard.label} to the selected replacement. The client and subclient stay the
         same. Past readings stay with the old board.
       </p>
       <Select

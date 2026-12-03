@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import clsx from "clsx";
 
 import { useRequiredAccountScope } from "../AccountScope";
@@ -10,6 +11,7 @@ import { defaultAssetColumns, useAssetColumnPreferences } from "../useAssetColum
 import { allocationKey } from "../useFleetAccountInventory";
 import { AccountAssetCell } from "./AccountAssetCell";
 import { type AssetColumn, assetColumnTitles, assetColumnWidths, assetName } from "./accountAssetColumns";
+import AccountAssetDiscrepancies from "./AccountAssetDiscrepancies";
 import { AccountState } from "./AccountState";
 import { ActionModal } from "./ActionModal";
 import { ReplaceHashboardDialog } from "./ReplaceHashboardDialog";
@@ -99,7 +101,12 @@ const AccountAssets = ({
   const [poolTargets, setPoolTargets] = useState<AccountAsset[]>();
   const [returnToDefaultBoards, setReturnToDefaultBoards] = useState<bigint[]>();
   const [conflictNotice, setConflictNotice] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
   const assignmentPending = useRef(false);
+  // The host reviews a client's allocation discrepancies here, where replacement
+  // authority exists. Deep links from the Clients list open with review selected.
+  const showReview = account.depth === 0 && !!child && !assigning && !isPicker;
+  const reviewMode = showReview && searchParams.get("review") === "1";
   const pageToken = pages[pages.length - 1];
   const load = useCallback(
     (signal: AbortSignal) =>
@@ -957,7 +964,7 @@ const AccountAssets = ({
       ) : null}
       {replacing && editable && !readOnly ? (
         <ReplaceHashboardDialog
-          oldBoard={replacing}
+          oldBoard={{ id: replacing.id, revision: replacing.revision, label: assetName(replacing) }}
           onDismiss={() => setReplacing(null)}
           onConflict={() => {
             refresh();
@@ -970,6 +977,31 @@ const AccountAssets = ({
         />
       ) : null}
     </div>
+  );
+  const reviewBody = showReview ? (
+    <div className="flex min-w-0 flex-col gap-6">
+      <TabStrip
+        activeId={reviewMode ? "review" : "all"}
+        onSelect={(id) =>
+          setSearchParams(
+            (previous) => {
+              const next = new URLSearchParams(previous);
+              if (id === "review") next.set("review", "1");
+              else next.delete("review");
+              return next;
+            },
+            { replace: true },
+          )
+        }
+        ariaLabel="Filter assets by review state"
+      >
+        <TabStripItem id="all" label="All assets" />
+        <TabStripItem id="review" tone="warning" label="Needs review" />
+      </TabStrip>
+      {reviewMode && child ? <AccountAssetDiscrepancies child={child} onChanged={revalidate} /> : content}
+    </div>
+  ) : (
+    content
   );
   if (isPicker) {
     return (
@@ -1012,7 +1044,7 @@ const AccountAssets = ({
   }
   return (
     <>
-      {content}
+      {reviewBody}
       {allocating && canOpenAllocation && child ? (
         <AccountAssets
           mode="assign"

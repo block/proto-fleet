@@ -253,21 +253,26 @@ const AccountChildren = () => {
                 component: (child) => {
                   const summary = child.managementSummary;
                   if (!summary) return "—";
-                  if (!summary.inventoryAvailable)
+                  if (!summary.inventoryAvailable || summary.assetDiscrepancyCount > 0n) {
+                    const label = !summary.inventoryAvailable
+                      ? "Inventory unavailable"
+                      : `${summary.assetDiscrepancyCount.toLocaleString()} need${summary.assetDiscrepancyCount === 1n ? "s" : ""} review`;
                     return (
-                      <span className="flex items-center gap-1.5 text-text-primary-50">
-                        <Alert width={iconSizes.small} className="shrink-0 text-intent-warning-fill" />
-                        Inventory unavailable
-                      </span>
+                      <Button
+                        variant="textOnly"
+                        textColor="text-intent-warning-fill"
+                        className="justify-start text-left font-normal"
+                        textOnlyUnderlineOnHover={false}
+                        to={`${accountManagementPath(child.accountId, "assets")}?review=1`}
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <Alert width={iconSizes.small} className="shrink-0" />
+                          {label}
+                        </span>
+                      </Button>
                     );
-                  if (summary.assetDiscrepancyCount > 0n)
-                    return (
-                      <span className="flex items-center gap-1.5 text-intent-warning-fill">
-                        <Alert width={iconSizes.small} className="shrink-0" />
-                        {summary.assetDiscrepancyCount.toLocaleString()} need
-                        {summary.assetDiscrepancyCount === 1n ? "s" : ""} review
-                      </span>
-                    );
+                  }
                   return <span className="text-text-primary-50">None</span>;
                 },
               },
