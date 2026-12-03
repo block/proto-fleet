@@ -1,0 +1,518 @@
+package sv2translator
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const testAuthorityKey = "9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72"
+
+var downstreamPortPattern = regexp.MustCompile(`(?m)^downstream_port = (\d+)$`)
+
+type memoryRouteStore struct {
+	mu     sync.Mutex
+	routes map[string]Route
+	active []Route
+	pruned int
+	next   int32
+}
+
+func newMemoryRouteStore(startPort int32) *memoryRouteStore {
+	return &memoryRouteStore{
+		routes: make(map[string]Route),
+		next:   startPort,
+	}
+}
+
+func (s *memoryRouteStore) key(orgID int64, url, user string) string {
+	return fmt.Sprintf("%d|%s|%s", orgID, url, user)
+}
+
+func (s *memoryRouteStore) GetOrCreate(_ context.Context, orgID int64, upstreamURL, username string) (Route, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := s.key(orgID, upstreamURL, username)
+	if r, ok := s.routes[k]; ok {
+		return r, nil
+	}
+	r := Route{
+		OrganizationID: orgID,
+		UpstreamURL:    upstreamURL,
+		Username:       username,
+		ListenPort:     s.next,
+	}
+	s.next++
+	s.routes[k] = r
+	return r, nil
+}
+
+func (s *memoryRouteStore) Get(_ context.Context, orgID int64, upstreamURL, username string) (Route, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.routes[s.key(orgID, upstreamURL, username)]
+	return r, ok, nil
+}
+
+func (s *memoryRouteStore) ListActive(_ context.Context) ([]Route, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Route, len(s.active))
+	copy(out, s.active)
+	return out, nil
+}
+
+func (s *memoryRouteStore) PruneIdle(_ context.Context, _, _ time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruned++
+	return nil
+}
+
+func (s *memoryRouteStore) setActive(routes ...Route) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.active = append([]Route(nil), routes...)
+}
+
+func reserveFreePort(t *testing.T) int32 {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	tcpAddr, ok := ln.Addr().(*net.TCPAddr)
+	require.True(t, ok)
+	port := tcpAddr.Port
+	require.NoError(t, ln.Close())
+	return int32(port) // #nosec G115 -- ephemeral TCP port fits in int32.
+}
+
+func tcpFakeStarter(t *testing.T, starts *atomic.Int32) ProcessStarter {
+	t.Helper()
+	return func(_, configPath string) (func() error, func(), error) {
+		raw, err := os.ReadFile(configPath)
+		if err != nil {
+			return nil, nil, fmt.Errorf("read config: %w", err)
+		}
+		matches := downstreamPortPattern.FindSubmatch(raw)
+		if len(matches) != 2 {
+			return nil, nil, fmt.Errorf("missing downstream_port in %s", configPath)
+		}
+		port, err := strconv.Atoi(string(matches[1]))
+		if err != nil {
+			return nil, nil, fmt.Errorf("parse downstream_port: %w", err)
+		}
+		ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		if err != nil {
+			return nil, nil, fmt.Errorf("listen tcp: %w", err)
+		}
+		if starts != nil {
+			starts.Add(1)
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for {
+				conn, acceptErr := ln.Accept()
+				if acceptErr != nil {
+					return
+				}
+				_ = conn.Close()
+			}
+		}()
+		var once sync.Once
+		stop := func() {
+			once.Do(func() {
+				_ = ln.Close()
+				<-done
+			})
+		}
+		wait := func() error {
+			<-done
+			return nil
+		}
+		return wait, stop, nil
+	}
+}
+
+func TestManagerEnsureRouteAndExpectedEndpoint(t *testing.T) {
+	port := reserveFreePort(t)
+	store := newMemoryRouteStore(port)
+	var starts atomic.Int32
+	dataDir := t.TempDir()
+
+	mgr, err := newManager(Config{
+		Enabled:       true,
+		BinaryPath:    "translator_sv2",
+		DataDir:       dataDir,
+		AdvertiseHost: "192.168.10.5",
+		StartTimeout:  2 * time.Second,
+	}, store, tcpFakeStarter(t, &starts))
+	require.NoError(t, err)
+	t.Cleanup(mgr.stopAll)
+	require.True(t, mgr.Available())
+
+	upstreamURL := "stratum2+tcp://v2.pool.example.com:3336/" + testAuthorityKey
+	localURL, localPassword, err := mgr.EnsureRoute(t.Context(), 1, upstreamURL, "alice", "192.168.10.42")
+	require.NoError(t, err)
+	assert.Equal(t, fmt.Sprintf("stratum+tcp://192.168.10.5:%d", port), localURL)
+	assert.Equal(t, "x", localPassword)
+	assert.Equal(t, int32(1), starts.Load())
+
+	// Second call for the same route reuses the running listener without restarting.
+	localURL2, _, err := mgr.EnsureRoute(t.Context(), 1, upstreamURL, "alice", "192.168.10.43")
+	require.NoError(t, err)
+	assert.Equal(t, localURL, localURL2)
+	assert.Equal(t, int32(1), starts.Load())
+
+	// ExpectedEndpoint resolves the exact same local endpoint for verification/readback.
+	expectedURL, expectedPass, ok, err := mgr.ExpectedEndpoint(t.Context(), 1, upstreamURL, "alice", "192.168.10.42")
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Equal(t, localURL, expectedURL)
+	assert.Equal(t, "x", expectedPass)
+
+	// Verify rendered SRI v0.9.2 TOML config content.
+	published, err := os.ReadFile(filepath.Join(dataDir, fmt.Sprintf("route-%d.toml", port)))
+	require.NoError(t, err)
+	text := string(published)
+	assert.Contains(t, text, fmt.Sprintf("downstream_port = %d", port))
+	assert.Contains(t, text, `aggregate_channels = false`)
+	assert.Contains(t, text, `supported_extensions = [0x0002]`)
+	assert.Contains(t, text, fmt.Sprintf(`authority_pubkey = %q`, testAuthorityKey))
+	assert.Contains(t, text, `user_identity = "alice"`)
+}
+
+func TestManagerAutoSelectsLoopbackForVirtualMiners(t *testing.T) {
+	port := reserveFreePort(t)
+	store := newMemoryRouteStore(port)
+
+	mgr, err := newManager(Config{
+		Enabled:      true,
+		BinaryPath:   "translator_sv2",
+		DataDir:      t.TempDir(),
+		StartTimeout: 2 * time.Second,
+	}, store, tcpFakeStarter(t, nil))
+	require.NoError(t, err)
+	t.Cleanup(mgr.stopAll)
+
+	upstreamURL := "stratum2+tcp://v2.pool.example.com:3336/" + testAuthorityKey
+	localURL, _, err := mgr.EnsureRoute(t.Context(), 1, upstreamURL, "worker", "127.0.0.12")
+	require.NoError(t, err)
+	assert.Equal(t, fmt.Sprintf("stratum+tcp://127.0.0.1:%d", port), localURL)
+}
+
+func TestManagerFailsFastWhenProcessExitsDuringStartup(t *testing.T) {
+	port := reserveFreePort(t)
+	store := newMemoryRouteStore(port)
+	crashStarter := func(_, _ string) (func() error, func(), error) {
+		return func() error { return errors.New("upstream handshake failed") }, func() {}, nil
+	}
+
+	mgr, err := newManager(Config{
+		Enabled:      true,
+		BinaryPath:   "translator_sv2",
+		DataDir:      t.TempDir(),
+		StartTimeout: 5 * time.Second,
+	}, store, crashStarter)
+	require.NoError(t, err)
+	t.Cleanup(mgr.stopAll)
+
+	start := time.Now()
+	_, _, err = mgr.EnsureRoute(t.Context(), 1, "stratum2+tcp://v2.pool.example.com:3336/"+testAuthorityKey, "alice", "127.0.0.1")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "exited during startup")
+	assert.Less(t, time.Since(start), 2*time.Second)
+}
+
+func TestManagerReconcileStartsDesiredAndStopsIdleRoutes(t *testing.T) {
+	port := reserveFreePort(t)
+	store := newMemoryRouteStore(port)
+	upstreamURL := "stratum2+tcp://v2.pool.example.com:3336/" + testAuthorityKey
+	route, err := store.GetOrCreate(t.Context(), 1, upstreamURL, "alice")
+	require.NoError(t, err)
+	store.setActive(route)
+
+	var starts atomic.Int32
+	dataDir := t.TempDir()
+	mgr, err := newManager(Config{
+		Enabled:           true,
+		BinaryPath:        "translator_sv2",
+		DataDir:           dataDir,
+		StartTimeout:      2 * time.Second,
+		ReconcileInterval: 20 * time.Millisecond,
+	}, store, tcpFakeStarter(t, &starts))
+	require.NoError(t, err)
+	mgr.idleGrace = 10 * time.Millisecond
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		mgr.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
+	require.Eventually(t, func() bool {
+		return starts.Load() == 1
+	}, 2*time.Second, 15*time.Millisecond)
+
+	// Mark route inactive; reconcile stops the listener and cleans up its config file.
+	store.setActive()
+	configFile := filepath.Join(dataDir, fmt.Sprintf("route-%d.toml", port))
+	require.Eventually(t, func() bool {
+		_, statErr := os.Stat(configFile)
+		return os.IsNotExist(statErr)
+	}, 2*time.Second, 15*time.Millisecond)
+
+	store.mu.Lock()
+	pruned := store.pruned
+	store.mu.Unlock()
+	assert.GreaterOrEqual(t, pruned, 1)
+}
+
+func TestManagerReconcilePreservesConfigWhenReusedDuringStop(t *testing.T) {
+	port := reserveFreePort(t)
+	store := newMemoryRouteStore(port)
+	upstreamURL := "stratum2+tcp://v2.pool.example.com:3336/" + testAuthorityKey
+	dataDir := t.TempDir()
+
+	stopGate := make(chan struct{})
+	stopStarted := make(chan struct{})
+	var call atomic.Int32
+	baseStarter := tcpFakeStarter(t, nil)
+	racyStarter := func(bin, cfg string) (func() error, func(), error) {
+		n := call.Add(1)
+		wait, stop, err := baseStarter(bin, cfg)
+		if err != nil || n > 1 {
+			return wait, stop, err
+		}
+		wrappedStop := func() {
+			close(stopStarted)
+			<-stopGate
+			stop()
+		}
+		return wait, wrappedStop, nil
+	}
+
+	mgr, err := newManager(Config{
+		Enabled:       true,
+		BinaryPath:    "translator_sv2",
+		DataDir:       dataDir,
+		ListenAddress: "127.0.0.1",
+		StartTimeout:  2 * time.Second,
+	}, store, racyStarter)
+	require.NoError(t, err)
+	mgr.idleGrace = 0
+	t.Cleanup(mgr.stopAll)
+
+	_, _, err = mgr.EnsureRoute(t.Context(), 1, upstreamURL, "alice", "127.0.0.1")
+	require.NoError(t, err)
+
+	// Start reconcile to reap the now-idle route; it blocks inside stop() of the old process.
+	reconcileDone := make(chan struct{})
+	go func() {
+		defer close(reconcileDone)
+		mgr.reconcile(t.Context())
+	}()
+	<-stopStarted
+
+	// While the old process is stopping, re-activate the same route on a new port listener.
+	// Release the old listener first so the port is free, then verify config survives reconcile.
+	close(stopGate)
+	_, _, err = mgr.EnsureRoute(t.Context(), 1, upstreamURL, "alice", "127.0.0.1")
+	require.NoError(t, err)
+	<-reconcileDone
+
+	configFile := filepath.Join(dataDir, fmt.Sprintf("route-%d.toml", port))
+	raw, err := os.ReadFile(configFile)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `downstream_address = "127.0.0.1"`)
+}
+
+func TestManagerRejectsInvalidListenAddress(t *testing.T) {
+	_, err := newManager(Config{
+		Enabled:       true,
+		BinaryPath:    "translator_sv2",
+		DataDir:       t.TempDir(),
+		ListenAddress: "not-an-ip",
+	}, newMemoryRouteStore(34000), tcpFakeStarter(t, nil))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "valid IP address")
+}
+
+func TestRenderConfigAggregatesChannelsOnlyForBraiinsPool(t *testing.T) {
+	braiinsCfg, err := renderConfig(Route{
+		OrganizationID: 1,
+		UpstreamURL:    "stratum2+tcp://stratum.braiins.com:3333/" + braiinsPoolAuthorityKey,
+		Username:       "alice",
+		ListenPort:     34000,
+	}, "0.0.0.0")
+	require.NoError(t, err)
+	assert.Contains(t, string(braiinsCfg), "aggregate_channels = true")
+
+	// Spoofed address with non-Braiins key must not trigger aggregation.
+	spoofedCfg, err := renderConfig(Route{
+		OrganizationID: 1,
+		UpstreamURL:    "stratum2+tcp://stratum.braiins.com:3333/" + testAuthorityKey,
+		Username:       "alice",
+		ListenPort:     34001,
+	}, "0.0.0.0")
+	require.NoError(t, err)
+	assert.Contains(t, string(spoofedCfg), "aggregate_channels = false")
+
+	otherCfg, err := renderConfig(Route{
+		OrganizationID: 1,
+		UpstreamURL:    "stratum2+tcp://blitzpool.yourdevice.ch:3333/" + testAuthorityKey,
+		Username:       "alice",
+		ListenPort:     34002,
+	}, "0.0.0.0")
+	require.NoError(t, err)
+	assert.Contains(t, string(otherCfg), "aggregate_channels = false")
+}
+
+func TestManagerListenAddressAdvertiseHostValidation(t *testing.T) {
+	store := newMemoryRouteStore(reserveFreePort(t))
+
+	// Non-wildcard listen address defaults advertise host to itself.
+	mgr, err := newManager(Config{
+		Enabled:       true,
+		BinaryPath:    "translator_sv2",
+		DataDir:       t.TempDir(),
+		ListenAddress: "127.0.0.1",
+	}, store, tcpFakeStarter(t, nil))
+	require.NoError(t, err)
+	assert.Equal(t, "127.0.0.1", mgr.advertiseHost)
+
+	// Non-wildcard listen address rejects a mismatched advertise host.
+	_, err = newManager(Config{
+		Enabled:       true,
+		BinaryPath:    "translator_sv2",
+		DataDir:       t.TempDir(),
+		ListenAddress: "127.0.0.1",
+		AdvertiseHost: "192.168.10.5",
+	}, store, tcpFakeStarter(t, nil))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "must match non-wildcard")
+
+	// Wildcard listen address permits an explicit advertise host.
+	mgrWildcard, err := newManager(Config{
+		Enabled:       true,
+		BinaryPath:    "translator_sv2",
+		DataDir:       t.TempDir(),
+		ListenAddress: "0.0.0.0",
+		AdvertiseHost: "192.168.10.5",
+	}, store, tcpFakeStarter(t, nil))
+	require.NoError(t, err)
+	assert.Equal(t, "192.168.10.5", mgrWildcard.advertiseHost)
+}
+
+func TestManagerSuperviseRestartsAndRewritesDeletedConfigUnderRace(t *testing.T) {
+	port := reserveFreePort(t)
+	store := newMemoryRouteStore(port)
+	dataDir := t.TempDir()
+	configFile := filepath.Join(dataDir, fmt.Sprintf("route-%d.toml", port))
+
+	var starts atomic.Int32
+	firstExit := make(chan struct{})
+	baseStarter := tcpFakeStarter(t, &starts)
+	restartStarter := func(bin, cfg string) (func() error, func(), error) {
+		wait, stop, err := baseStarter(bin, cfg)
+		if err != nil {
+			return nil, nil, err
+		}
+		if starts.Load() == 1 {
+			go func() {
+				<-firstExit
+				stop()
+			}()
+		}
+		return wait, stop, nil
+	}
+
+	mgr, err := newManager(Config{
+		Enabled:      true,
+		BinaryPath:   "translator_sv2",
+		DataDir:      dataDir,
+		StartTimeout: 2 * time.Second,
+	}, store, restartStarter)
+	require.NoError(t, err)
+	mgr.restartDelay = 10 * time.Millisecond
+	t.Cleanup(mgr.stopAll)
+
+	_, _, err = mgr.EnsureRoute(t.Context(), 1, "stratum2+tcp://v2.pool.example.com:3336/"+testAuthorityKey, "alice", "127.0.0.1")
+	require.NoError(t, err)
+	require.Equal(t, int32(1), starts.Load())
+
+	// Remove the config file externally and force the first process to exit.
+	require.NoError(t, os.Remove(configFile))
+	close(firstExit)
+
+	// Supervisor must rewrite the missing config file and start a second instance cleanly.
+	require.Eventually(t, func() bool {
+		return starts.Load() >= 2
+	}, 2*time.Second, 15*time.Millisecond)
+	_, statErr := os.Stat(configFile)
+	require.NoError(t, statErr)
+}
+
+func TestManagerSuperviseHandlesRestartFailureAndCancelWithoutPanic(t *testing.T) {
+	port := reserveFreePort(t)
+	store := newMemoryRouteStore(port)
+	dataDir := t.TempDir()
+
+	var attempts atomic.Int32
+	firstExit := make(chan struct{})
+	restartFailed := make(chan struct{})
+	baseStarter := tcpFakeStarter(t, nil)
+	flakyStarter := func(bin, cfg string) (func() error, func(), error) {
+		n := attempts.Add(1)
+		if n == 1 {
+			wait, stop, err := baseStarter(bin, cfg)
+			if err != nil {
+				return nil, nil, err
+			}
+			go func() {
+				<-firstExit
+				stop()
+			}()
+			return wait, stop, nil
+		}
+		if n == 2 {
+			close(restartFailed)
+		}
+		return nil, nil, errors.New("restart failed")
+	}
+
+	mgr, err := newManager(Config{
+		Enabled:      true,
+		BinaryPath:   "translator_sv2",
+		DataDir:      dataDir,
+		StartTimeout: 2 * time.Second,
+	}, store, flakyStarter)
+	require.NoError(t, err)
+	mgr.restartDelay = 10 * time.Millisecond
+
+	_, _, err = mgr.EnsureRoute(t.Context(), 1, "stratum2+tcp://v2.pool.example.com:3336/"+testAuthorityKey, "alice", "127.0.0.1")
+	require.NoError(t, err)
+
+	close(firstExit)
+	<-restartFailed
+
+	// Cancelling while stop is nil after a failed restart must not panic or deadlock.
+	mgr.stopAll()
+}

@@ -154,4 +154,34 @@ describe("accepted pool operation progress", () => {
     await first;
     expect(findPoolAssignment(usePoolAssignmentProgress.getState().jobs, "account", "miner-a")?.name).toBe("Newer");
   });
+
+  it("informs the operator when the Stratum V2 translation bridge was activated", async () => {
+    const single = setup();
+    single.client.getOperation.mockResolvedValue({
+      targets: [{ ...target(0, "verified"), sv2Translated: true }],
+    });
+    await single.track();
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "success",
+        message: "Pool configuration applied via Stratum V2 translation bridge.",
+      }),
+    );
+
+    toast.mockClear();
+    const mixed = setup();
+    mixed.client.getOperation.mockResolvedValue({
+      targets: [
+        { ...target(0, "verified"), sv2Translated: true },
+        { ...target(1, "verified"), sv2Translated: false },
+      ],
+    });
+    await mixed.track();
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: "success",
+        message: "Pool configuration applied to 2 selected items (1 via Stratum V2 bridge).",
+      }),
+    );
+  });
 });

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { usePoolConfigurationClient } from "./api";
 import { trackPoolOperation } from "./assignmentProgress";
 import { minerWorkerTemplate, poolSlotLabel } from "./draft";
+import { SV2BridgeNotice } from "./SV2BridgeNotice";
 import { useReviewedConfirmation } from "./useReviewedConfirmation";
 import type {
   Configuration,
@@ -23,6 +24,7 @@ export type ConfigurationReviewData = {
   configuration?: Configuration;
   affectedMiners: bigint;
   affectedHashboards: bigint;
+  translatedMiners?: bigint;
   equipment?: ReviewedEquipment[];
 };
 
@@ -97,6 +99,7 @@ export const ConfigurationReview = ({
         <p>This will also update {review.affectedHashboards.toString()} hashboards.</p>
       ) : null}
       <p>Pool changes may briefly interrupt mining.</p>
+      <SV2BridgeNotice count={review.translatedMiners ?? 0n} />
       <AffectedEquipment
         items={(review.equipment ?? []).map((equipment) => ({
           id: `${equipment.kind}:${equipment.targetId}`,

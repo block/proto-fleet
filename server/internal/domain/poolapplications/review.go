@@ -32,13 +32,31 @@ type Capabilities interface {
 	GetRawCapabilitiesForDevice(ctx context.Context, driverName, manufacturer, model string) sdk.Capabilities
 }
 
+type SV2Bridge interface {
+	Available() bool
+}
+
 type Reviewer struct {
 	authority    Authority
 	capabilities Capabilities
+	sv2Bridge    SV2Bridge
 }
 
 func NewReviewer(authority Authority, capabilities Capabilities) *Reviewer {
 	return &Reviewer{authority: authority, capabilities: capabilities}
+}
+
+func (r *Reviewer) WithSV2Bridge(bridge SV2Bridge) *Reviewer {
+	r.sv2Bridge = bridge
+	return r
+}
+
+func (r *Reviewer) BridgeEligible(ctx context.Context, driverName, manufacturer, model string, fleetNodePaired bool) bool {
+	if r == nil || r.capabilities == nil || fleetNodePaired || r.sv2Bridge == nil || !r.sv2Bridge.Available() {
+		return false
+	}
+	caps := r.capabilities.GetRawCapabilitiesForDevice(ctx, driverName, manufacturer, model)
+	return caps[sdk.CapabilityPoolConfig] && !caps[sdk.CapabilityNativeStratumV2]
 }
 
 // Binding is private dispatch context. It deliberately excludes passwords and
@@ -50,6 +68,7 @@ type Binding struct {
 	// retained whole-container assignment whose container has incomplete module
 	// membership. Like ActivationHandoff it forbids clearing and any device write.
 	RetainedRecovery bool `json:"retained_recovery,omitempty"`
+	SV2Bridge        bool `json:"sv2_bridge,omitempty"`
 	// EffectiveWorkerName includes the plugin default when metadata is unset.
 	// Keep the raw metadata in Device/Board for stale-review and retry checks.
 	EffectiveWorkerName string
@@ -110,13 +129,32 @@ func (r *Reviewer) reviewTargets(ctx context.Context, q sqlc.Querier, scope pool
 		if !caps[sdk.CapabilityPoolConfig] || len(slots) > 1 && !caps[sdk.CapabilityPoolPriority] {
 			return nil, fleeterror.NewFailedPreconditionError("equipment does not support this ordered pool configuration")
 		}
+		hasSV2Slot := false
 		for _, slot := range slots {
-			if sv2.IsSV2URL(slot.URL) && !caps[sdk.CapabilityNativeStratumV2] {
-				return nil, fleeterror.NewFailedPreconditionError("equipment does not support native Stratum V2 pool destinations")
+			if sv2.IsSV2URL(slot.URL) {
+				hasSV2Slot = true
+				break
 			}
 		}
+		useSV2Bridge := false
+		if hasSV2Slot && !caps[sdk.CapabilityNativeStratumV2] {
+			if target.Kind != poolconfigurations.TargetDevice {
+				return nil, fleeterror.NewFailedPreconditionError("equipment does not support native Stratum V2 pool destinations")
+			}
+			fleetNodePaired, err := q.IsDeviceFleetNodePaired(ctx, sqlc.IsDeviceFleetNodePairedParams{OrgID: scope.OrganizationID, DeviceID: target.DeviceID})
+			if err != nil {
+				return nil, err
+			}
+			if fleetNodePaired {
+				return nil, fleeterror.NewFailedPreconditionError("Stratum V2 translation bridge is not supported for Fleet Node miners; use native Stratum V2 firmware or Stratum V1 pools")
+			}
+			if r.sv2Bridge == nil || !r.sv2Bridge.Available() {
+				return nil, fleeterror.NewFailedPreconditionError("equipment does not support native Stratum V2 pool destinations")
+			}
+			useSV2Bridge = true
+		}
 		label := cmp.Or(strings.TrimSpace(device.WorkerName), strings.TrimSpace(device.MacAddress), device.DeviceIdentifier)
-		binding := Binding{Version: 1, Label: label, Ownership: owner, Device: device, Usernames: make([]string, len(slots))}
+		binding := Binding{SV2Bridge: useSV2Bridge, Version: 1, Label: label, Ownership: owner, Device: device, Usernames: make([]string, len(slots))}
 		if commonpb.DeviceClass(device.DeviceClass) == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
 			state, err := q.LockMiningGroupState(ctx, sqlc.LockMiningGroupStateParams{DeviceID: target.DeviceID, OrganizationID: scope.OrganizationID})
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -162,7 +200,8 @@ func (r *Reviewer) reviewTargets(ctx context.Context, q sqlc.Querier, scope pool
 			for _, slot := range slots {
 				parsed, err := url.Parse(slot.URL)
 				key := strings.ToLower(slot.URL)
-				if err != nil || (parsed.Scheme != "stratum+tcp" && parsed.Scheme != "stratum+ssl") || seen[key] {
+				allowedSV2 := !binding.MiningGroups && parsed != nil && parsed.Scheme == "stratum2+tcp" && binding.SV2Bridge
+				if err != nil || (parsed.Scheme != "stratum+tcp" && parsed.Scheme != "stratum+ssl" && !allowedSV2) || seen[key] {
 					return nil, fleeterror.NewFailedPreconditionError("container requires distinct TCP or TLS pool destinations")
 				}
 				if binding.MiningGroups && parsed.Scheme != "stratum+tcp" {

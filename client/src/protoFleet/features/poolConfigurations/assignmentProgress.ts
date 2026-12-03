@@ -148,7 +148,9 @@ async function monitorOperation(
       if (complete) {
         const targets = result.targets.filter((target) => target.state !== "superseded");
         if (!targets.length) return;
-        const verified = targets.filter((target) => target.state === "verified").length;
+        const verifiedTargets = targets.filter((target) => target.state === "verified");
+        const verified = verifiedTargets.length;
+        const translatedVerified = verifiedTargets.filter((target) => target.sv2Translated).length;
         const attention = targets.length - verified;
         const uncertain = targets.some(
           (target) => target.resultCode === "write_uncertain" || target.state === "applied_unverified",
@@ -156,7 +158,9 @@ async function monitorOperation(
         let message: string;
         if (targets.length === 1) {
           message = verified
-            ? "Pool configuration applied."
+            ? translatedVerified
+              ? "Pool configuration applied via Stratum V2 translation bridge."
+              : "Pool configuration applied."
             : uncertain
               ? "Pool configuration could not be verified."
               : targets[0].state === "different"
@@ -165,7 +169,15 @@ async function monitorOperation(
         } else if (attention) {
           message = `Pool configuration update: ${verified ? `${verified} verified, ` : ""}${attention} need attention.`;
         } else {
-          message = `Pool configuration applied to ${verified} ${targets.every((target) => target.kind === "hashboard_installation") ? "hashboards" : "selected items"}.`;
+          const noun = targets.every((target) => target.kind === "hashboard_installation")
+            ? "hashboards"
+            : "selected items";
+          message =
+            translatedVerified === verified
+              ? `Pool configuration applied to ${verified} ${noun} via Stratum V2 translation bridge.`
+              : translatedVerified > 0
+                ? `Pool configuration applied to ${verified} ${noun} (${translatedVerified} via Stratum V2 bridge).`
+                : `Pool configuration applied to ${verified} ${noun}.`;
         }
         notify(id, message, attention ? STATUSES.error : STATUSES.success);
         return;
