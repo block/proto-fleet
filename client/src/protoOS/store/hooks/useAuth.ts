@@ -25,8 +25,58 @@ export const useSetAuthTokens = () => useMinerStore((state) => state.auth.setAut
 export const useLogout = () => useMinerStore((state) => state.auth.logout);
 
 // =============================================================================
-// Auth Utilities
+// Token Refresh
 // =============================================================================
+
+/** The result of one refresh request: the new access token, or the failure. */
+type RefreshResult = { accessToken: string } | { error: ErrorProps };
+
+// Shared in-flight refresh: each caller that needs a new access token awaits
+// the same /auth/refresh call. The callers are the parallel 401s from
+// concurrent polls + writes, and the access checks of the mounted components.
+// A boolean short-circuit would hand back onError(originalError) to every late
+// arrival, killing useAuthRetry's retry on any write unlucky enough to 401
+// while another hook's refresh is running.
+// Resolves to `undefined` when no request was sent, because the adapter is not
+// ready.
+let refreshInFlight: Promise<RefreshResult | undefined> | null = null;
+
+export const __resetRefreshInFlightForTest = () => {
+  refreshInFlight = null;
+};
+
+/**
+ * Returns the function that refreshes the access token. It starts a refresh
+ * request only when none is in flight. It applies no rule for a failure: each
+ * caller has its own rule.
+ *
+ * A new request sends `refreshToken`. Without it, the request sends the
+ * refresh token that the store has at the time of the call.
+ */
+const useSharedRefresh = () => {
+  const refresh = useRefresh();
+
+  return useCallback(
+    (refreshToken?: string) => {
+      if (!refreshInFlight) {
+        refreshInFlight = new Promise<RefreshResult | undefined>((resolve) => {
+          const request = refresh({
+            refreshToken: refreshToken ?? authTokensFromSlice(useMinerStore.getState().auth).refreshToken.value,
+            onSuccess: (accessToken) => resolve({ accessToken }),
+            onError: (error) => resolve({ error }),
+          });
+          // `refresh` calls no callback when the adapter is not ready. Settle
+          // then also, so that a later caller is not blocked.
+          void request.then(() => resolve(undefined));
+        }).finally(() => {
+          refreshInFlight = null;
+        });
+      }
+      return refreshInFlight;
+    },
+    [refresh],
+  );
+};
 
 // =============================================================================
 // Auth Error Handling
@@ -38,22 +88,11 @@ interface HandleAuthErrorsProps {
   onSuccess?: (accessToken: string) => void | Promise<void>;
 }
 
-// Shared in-flight refresh: parallel 401s from concurrent polls + writes all
-// await the same /auth/refresh call. A boolean short-circuit would hand back
-// onError(originalError) to every late arrival, killing useAuthRetry's retry
-// on any write unlucky enough to 401 while another hook's refresh is running.
-// Resolves to the new access token on success, null on failure.
-let refreshPromise: Promise<string | null> | null = null;
-
-export const __resetRefreshInFlightForTest = () => {
-  refreshPromise = null;
-};
-
 export const useAuthErrors = () => {
   const logout = useLogout();
   const setShowLoginModal = useMinerStore((state) => state.ui.setShowLoginModal);
   const setDefaultPasswordActive = useMinerStore((state) => state.minerStatus.setDefaultPasswordActive);
-  const refresh = useRefresh();
+  const refreshAccessToken = useSharedRefresh();
   const { isFleetHosted } = useMinerHosting();
 
   const handleAuthErrors = useCallback(
@@ -72,36 +111,22 @@ export const useAuthErrors = () => {
       }
 
       if (error?.status === 401) {
-        if (!refreshPromise) {
-          refreshPromise = new Promise<string | null>((resolve) => {
-            void refresh({
-              refreshToken: authTokensFromSlice(useMinerStore.getState().auth).refreshToken.value,
-              onSuccess: (accessToken) => {
-                resolve(accessToken);
-              },
-              onError: (refreshError) => {
-                if (refreshError?.status === 401) {
-                  logout();
-                  setShowLoginModal(true);
-                }
-                resolve(null);
-              },
-            });
-          }).finally(() => {
-            refreshPromise = null;
-          });
-        }
-
-        return refreshPromise.then((newToken) => {
-          if (newToken !== null) {
-            return onSuccess?.(newToken);
+        return refreshAccessToken().then((result) => {
+          if (result && "accessToken" in result) {
+            return onSuccess?.(result.accessToken);
+          }
+          // The login is not valid only when the refresh request also gets a
+          // 401. A different failure keeps the session.
+          if (result?.error?.status === 401) {
+            logout();
+            setShowLoginModal(true);
           }
           onError?.(error);
         });
       }
       onError?.(error);
     },
-    [isFleetHosted, refresh, logout, setShowLoginModal, setDefaultPasswordActive],
+    [isFleetHosted, refreshAccessToken, logout, setShowLoginModal, setDefaultPasswordActive],
   );
 
   return useMemo(
@@ -117,7 +142,7 @@ export const useAuthErrors = () => {
 // =============================================================================
 
 export const useAccessToken = (shouldCheckAccess: boolean = true) => {
-  const refresh = useRefresh();
+  const refreshAccessToken = useSharedRefresh();
   const authTokens = useAuthTokens();
   const setShowLoginModal = useMinerStore((state) => state.ui.setShowLoginModal);
   const logout = useLogout();
@@ -166,23 +191,26 @@ export const useAccessToken = (shouldCheckAccess: boolean = true) => {
 
     // If access token has expired but refresh token is valid, refresh the access token
     if (!isValidAccessToken && isValidRefreshToken) {
-      refresh({
-        refreshToken: authTokens.refreshToken.value,
-        onSuccess: () => {
+      void refreshAccessToken(authTokens.refreshToken.value).then((result) => {
+        // No request was sent, because the adapter is not ready. This check
+        // runs again when the adapter is ready.
+        if (!result) return;
+        if ("accessToken" in result) {
           setHasAccess(true);
           setShowLoginModal(false);
-        },
-        onError: () => {
-          logout();
-          setHasAccess(false);
-          setShowLoginModal(shouldShowModal);
-        },
+          return;
+        }
+        // Each failure of the refresh ends the session here, also a failure
+        // that is not a 401.
+        logout();
+        setHasAccess(false);
+        setShowLoginModal(shouldShowModal);
       });
     }
   }, [
     authTokens,
     setShowLoginModal,
-    refresh,
+    refreshAccessToken,
     isValidAccessToken,
     isValidRefreshToken,
     shouldCheckAccess,

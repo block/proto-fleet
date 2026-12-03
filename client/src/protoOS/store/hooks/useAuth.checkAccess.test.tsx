@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AUTH_ACTIONS } from "../types";
 import useMinerStore from "../useMinerStore";
-import { __resetRefreshInFlightForTest, useAccessToken } from "./useAuth";
+import { __resetRefreshInFlightForTest, useAccessToken, useAuthErrors } from "./useAuth";
 import type { MinerAdapter } from "@/protoOS/api/adapters/types";
 import { MinerHostingStub } from "@/protoOS/tests/MinerHostingStub";
 
@@ -165,6 +165,121 @@ describe("the access check with an expired access token and a valid refresh toke
     await waitFor(() => expect(result.current.hasAccess).toBe(false));
     expect(store().auth.session.status).toBe("unauthenticated");
     expect(store().ui.showLoginModal).toBe(false);
+  });
+});
+
+describe("access checks and requests that need a new access token at the same time", () => {
+  const unauthorized = { status: 401, error: { message: "Unauthorized" } };
+
+  // Holds the refresh request open, so that a test decides when it completes.
+  const holdRefresh = () => {
+    let finish!: (reply: { accessToken: string }) => void;
+    let fail!: (failure: unknown) => void;
+    refreshAccessToken.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          finish = resolve;
+          fail = reject;
+        }),
+    );
+    return { finish: (accessToken: string) => finish({ accessToken }), fail: (failure: unknown) => fail(failure) };
+  };
+
+  const renderCheckAndRequests = () =>
+    renderHook(() => ({ access: useAccessToken(), auth: useAuthErrors() }), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <MemoryRouter initialEntries={[PROTECTED_ROUTE]}>
+          <MinerHostingStub adapter={adapter} adapterId="mdk-v1">
+            {children}
+          </MinerHostingStub>
+        </MemoryRouter>
+      ),
+    });
+
+  it("send one refresh request for two access checks", async () => {
+    setTokens({ access: oneMinuteAgo(), refresh: inOneHour() });
+    const refresh = holdRefresh();
+
+    const first = renderAccessCheck();
+    const second = renderAccessCheck();
+    await waitFor(() => expect(refreshAccessToken).toHaveBeenCalled());
+    await act(async () => refresh.finish("access-2"));
+
+    await waitFor(() => expect(first.result.current.hasAccess).toBe(true));
+    await waitFor(() => expect(second.result.current.hasAccess).toBe(true));
+    expect(refreshAccessToken).toHaveBeenCalledExactlyOnceWith("refresh-1");
+  });
+
+  it("send one refresh request for an access check and a request that gets a 401", async () => {
+    setTokens({ access: oneMinuteAgo(), refresh: inOneHour() });
+    const refresh = holdRefresh();
+    const { result } = renderCheckAndRequests();
+    await waitFor(() => expect(refreshAccessToken).toHaveBeenCalled());
+    const onSuccess = vi.fn();
+    const onError = vi.fn();
+
+    let handled: void | Promise<void>;
+    act(() => {
+      handled = result.current.auth.handleAuthErrors({ error: unauthorized, onSuccess, onError });
+    });
+    await act(async () => {
+      refresh.finish("access-2");
+      await handled;
+    });
+
+    expect(refreshAccessToken).toHaveBeenCalledOnce();
+    expect(onSuccess).toHaveBeenCalledExactlyOnceWith("access-2");
+    expect(onError).not.toHaveBeenCalled();
+    await waitFor(() => expect(result.current.access.hasAccess).toBe(true));
+    expect(store().auth.session.status).toBe("authenticated");
+  });
+
+  it("apply the rule of each caller when their refresh request fails", async () => {
+    setTokens({ access: oneMinuteAgo(), refresh: inOneHour() });
+    const refresh = holdRefresh();
+    const { result } = renderCheckAndRequests();
+    await waitFor(() => expect(refreshAccessToken).toHaveBeenCalled());
+    const onSuccess = vi.fn();
+    const onError = vi.fn();
+
+    let handled: void | Promise<void>;
+    act(() => {
+      handled = result.current.auth.handleAuthErrors({ error: unauthorized, onSuccess, onError });
+    });
+    await act(async () => {
+      refresh.fail({ status: 500, error: { message: "Server error" } });
+      await handled;
+    });
+
+    expect(refreshAccessToken).toHaveBeenCalledOnce();
+    // The request reports its 401. The failure is not a 401, so the request
+    // alone keeps the session.
+    expect(onError).toHaveBeenCalledExactlyOnceWith(unauthorized);
+    expect(onSuccess).not.toHaveBeenCalled();
+    // The access check ends the session after each failure of the refresh.
+    await waitFor(() => expect(result.current.access.hasAccess).toBe(false));
+    expect(store().auth.session.status).toBe("unauthenticated");
+    expect(store().ui.showLoginModal).toBe(true);
+  });
+
+  it("do not wait for an access check that ran before the adapter was ready", async () => {
+    setTokens({ access: oneMinuteAgo(), refresh: inOneHour() });
+    refreshAccessToken.mockResolvedValue({ accessToken: "access-2" });
+
+    // With no hosting context, the adapter is not ready, and the check sends no request.
+    const early = renderHook(() => useAccessToken(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <MemoryRouter initialEntries={[PROTECTED_ROUTE]}>{children}</MemoryRouter>
+      ),
+    });
+    await act(async () => {});
+    expect(refreshAccessToken).not.toHaveBeenCalled();
+    expect(early.result.current.hasAccess).toBeUndefined();
+
+    const later = renderAccessCheck();
+
+    await waitFor(() => expect(later.result.current.hasAccess).toBe(true));
+    expect(refreshAccessToken).toHaveBeenCalledExactlyOnceWith("refresh-1");
   });
 });
 

@@ -154,6 +154,24 @@ const chartData = useChartDataForMetric("hashrate");
 If no hook gives the data, read `useMinerStore` with a selector. Use `useShallow` from `zustand/react/shallow` when
 the selector makes a new array or object.
 
+## Authentication
+
+A miner with bearer authentication gives a 401 when the access token is not valid. The hooks in `hooks/useAuth.ts`
+and `hooks/useAuthRetry.ts` recover from this. A miner that ProtoFleet hosts has no bearer session, and these hooks
+then send no refresh request.
+
+- `useAuthRetry` wraps a request of the adapter. After a 401, it refreshes the access token and sends the request
+  again one time. Use it for each request that needs authentication.
+- `useAuthErrors` gives `handleAuthErrors`, which refreshes the token after a 401. It logs out and shows the login
+  modal only when the refresh request also gets a 401. `useAuthRetry` calls it. Three polling hooks in
+  `client/src/protoOS/api/hooks/` call it directly, and they do not send their request again.
+- `useAccessToken` gives `checkAccess`, the check that a component runs before an action. It examines the expiry
+  times of the tokens. It refreshes an expired access token, and it logs out after each failure of that refresh. It
+  shows the login modal only on a route that requires a login, or when an action waits for the login.
+
+`hooks/useRefresh.ts` has the refresh request. `useAuthErrors` and `useAccessToken` share one request: a caller that
+needs a new token while a request is in flight waits for that request.
+
 ## Format values
 
 `utils/telemetryUtils.ts` converts and formats measurements:
