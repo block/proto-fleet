@@ -40,15 +40,16 @@ const useMiningTarget = () => {
 
     setPending(true);
     const accept = beginStoreWrite("miningTarget:module:root");
-    adapter
-      .getMiningTarget()
-      .then((target) => {
+    void authRetry({
+      request: (params) => adapter.getMiningTarget(params),
+      onSuccess: (target) => {
         if (accept()) setFromResponse(target);
-      })
-      .catch((err) => {
+      },
+      onError: (err) => {
         if (accept()) setError(err?.error?.message ?? "An error occurred");
-      });
-  }, [adapter, setPending, setFromResponse, setError]);
+      },
+    });
+  }, [adapter, authRetry, setPending, setFromResponse, setError]);
 
   // Load initial data
   useEffect(() => {
