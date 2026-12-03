@@ -616,7 +616,7 @@ export function formatCurtailmentTargetVsActual(event: CurtailmentTargetKwEvent)
 }
 
 function formatSelectedScopeLabel(count: number, singular: string): string {
-  return count === 1 ? `from 1 selected ${singular}` : `from ${count} selected ${singular}s`;
+  return `from ${count} selected ${pluralize(count, singular)}`;
 }
 
 function formatSelectedMinerScopeLabel(count: number): string {

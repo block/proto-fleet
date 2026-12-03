@@ -964,7 +964,7 @@ const ReleaseChannelManageView = ({
           <div className="flex items-center gap-2 text-200 text-text-primary-50">
             <span>{channelMembersLabel(channel.minerCount, liveGroups)}</span>
             <span>·</span>
-            <span>{modelCount(liveGroups) === 1 ? "1 model" : `${modelCount(liveGroups)} models`}</span>
+            <span>{countLabel(modelCount(liveGroups), "model")}</span>
           </div>
         </div>
         <div className="flex gap-2 phone:flex-col phone:items-stretch">

@@ -8,6 +8,7 @@
 
 import { type DeviceSet } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export interface RackPickerItem {
   id: string;
@@ -96,6 +97,6 @@ export const buildRackPickerItem = (
  *  is on. States where the rack lives now and that its miners move with it. */
 export const describeRackReassignment = (item: RackPickerItem, buildingName: string): string => {
   const where = item.crossSite ? "another site" : "another building";
-  const miners = item.minerCount === 1 ? "its 1 miner" : `its ${item.minerCount} miners`;
+  const miners = `its ${countLabel(item.minerCount, "miner")}`;
   return `Rack "${item.label || "(unnamed rack)"}" is currently in ${where}. Assigning it to "${buildingName}" will move the rack and ${miners} out of ${item.crossSite ? "that site" : "that building"}.`;
 };

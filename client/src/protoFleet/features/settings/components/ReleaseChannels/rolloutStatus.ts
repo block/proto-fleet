@@ -364,7 +364,7 @@ export function rolloutProgressSummary(
   pair: { manufacturer: string; model: string },
 ): string {
   const { singular, plural } = deviceNouns(pair);
-  const noun = counts.total === 1 ? singular : plural;
+  const noun = pluralize(counts.total, singular, plural);
   const failed = counts.failed > 0 ? `, ${counts.failed.toLocaleString()} failed` : "";
   if (counts.total > 0 && counts.updated === counts.total) {
     return `${counts.updated.toLocaleString()} ${noun} updated (100%)${failed}`;
