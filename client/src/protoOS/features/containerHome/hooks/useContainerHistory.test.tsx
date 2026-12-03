@@ -41,7 +41,10 @@ describe("container history lifecycle", () => {
   it("aborts old periods and ignores late responses without adding another poll loop", async () => {
     const old = deferred();
     const current = deferred();
-    mocks.adapter.getContainerHistory.mockReturnValueOnce(old.promise).mockReturnValue(current.promise);
+    mocks.adapter.getContainerHistory
+      .mockReturnValueOnce(old.promise)
+      .mockReturnValueOnce(current.promise)
+      .mockReturnValue(deferred().promise);
     const { result, rerender, unmount } = renderHook(
       ({ duration }: { duration: Duration }) => useContainerHistory(duration, [{ metric: "power" }]),
       { initialProps: { duration: "1h" as Duration } },
