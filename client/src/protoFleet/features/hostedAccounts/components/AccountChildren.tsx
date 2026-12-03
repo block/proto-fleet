@@ -195,11 +195,9 @@ const AccountChildren = () => {
                 component: (child) => (
                   <div className="flex min-w-0 items-center gap-1.5">
                     {account.depth === 0 && needsAssetReview(child) ? (
-                      <Alert
-                        width={iconSizes.small}
-                        className="shrink-0 text-intent-warning-fill"
-                        aria-label="Needs asset review"
-                      />
+                      <span role="img" aria-label="Needs asset review" className="flex shrink-0">
+                        <Alert width={iconSizes.small} className="text-intent-warning-fill" />
+                      </span>
                     ) : null}
                     <Button
                       variant="textOnly"
