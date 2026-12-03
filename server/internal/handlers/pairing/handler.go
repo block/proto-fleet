@@ -61,11 +61,12 @@ const (
 var pairFleetNodeDeadline = 45 * time.Minute
 
 type fleetNodePairRoute struct {
-	allDevices       bool
-	routedExplicit   map[string]struct{}
-	routedAllDevices map[string]struct{}
-	remoteSucceeded  bool
-	remoteErr        error
+	allDevices             bool
+	discoveredAllDeviceIDs []string
+	routedExplicit         map[string]struct{}
+	routedAllDevices       map[string]struct{}
+	remoteSucceeded        bool
+	remoteErr              error
 }
 
 // NewHandler creates a new instance of Handler
@@ -412,6 +413,7 @@ func (h *Handler) Pair(ctx context.Context, r *connect.Request[pb.PairRequest]) 
 			if err != nil {
 				return nil, err
 			}
+			matchingIDs = append(matchingIDs, route.discoveredAllDeviceIDs...)
 			resp.FailedDeviceIds = mergeAllDevicesPairFailures(resp.GetFailedDeviceIds(), matchingIDs, route)
 		} else if remaining := remainingSelectedDeviceIdentifiers(selector, route.routedExplicit); len(remaining) > 0 {
 			resp.FailedDeviceIds = sortedKeys(setFromSlice(append(resp.FailedDeviceIds, remaining...)))
@@ -510,6 +512,14 @@ func (h *Handler) pairFleetNodeDevices(ctx context.Context, orgID, userID int64,
 
 	ctx, cancel := context.WithTimeout(ctx, pairFleetNodeDeadline)
 	defer cancel()
+
+	if h.nodeOnlyDiscovery && allDevicesFilter != nil {
+		// Capture discovery matches before pairing can change their status.
+		route.discoveredAllDeviceIDs, err = h.fleetNodePairing.ListDiscoveredPairCandidateIDs(ctx, orgID, allDevicesFilter, req.GetCredentials())
+		if err != nil {
+			return nil, route, err
+		}
+	}
 
 	type nodeWork struct {
 		nodeID  int64
@@ -673,9 +683,9 @@ func (h *Handler) pairFleetNodeTargetBatch(ctx context.Context, nodeID, orgID, u
 	})
 }
 
-func mergeAllDevicesPairFailures(remoteFailedIDs, cloudFailedIDs []string, route fleetNodePairRoute) []string {
+func mergeAllDevicesPairFailures(remoteFailedIDs, matchingIDs []string, route fleetNodePairRoute) []string {
 	failed := setFromSlice(remoteFailedIDs)
-	for _, id := range cloudFailedIDs {
+	for _, id := range matchingIDs {
 		if _, routed := route.routedAllDevices[id]; routed {
 			if _, remoteFailed := failed[id]; !remoteFailed {
 				continue

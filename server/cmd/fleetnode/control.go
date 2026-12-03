@@ -606,8 +606,7 @@ func (r *RunCmd) handleDiscover(ctx context.Context, client gatewayClient, strea
 		r.sendAck(stream, commandID, code, scanErr.Error(), logger)
 		return
 	}
-	// Two PARTIAL sources: cmdCtx deadline (commandTimeout) or fanOutProbes
-	// supervisor (a probe ignored ctx). Either way reports already uploaded.
+	// The command deadline and probe supervisor can also return PARTIAL.
 	if errors.Is(cmdCtx.Err(), context.DeadlineExceeded) || errors.Is(scanErr, context.DeadlineExceeded) {
 		message := fmt.Sprintf("scan exceeded command deadline (%s); %d partial report(s) uploaded", commandTimeout, len(reports))
 		if req.GetNetworkScan() != nil {

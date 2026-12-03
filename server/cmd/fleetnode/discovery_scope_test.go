@@ -119,24 +119,93 @@ func TestDiscoverForCommandEnforcesLocalRangesBeforeScanningAndProbing(t *testin
 	}
 }
 
-func TestMDNSProbesOnlyAddressesInConfiguredRanges(t *testing.T) {
+func TestMDNSProbesUniqueEndpointsInConfiguredRanges(t *testing.T) {
 	discoverer := &scopeRecordingDiscoverer{stubDiscoverer: &stubDiscoverer{probes: map[string]*gatewaypb.DiscoveredDeviceReport{
 		"10.0.0.2|4028": {DeviceIdentifier: "miner-2", DriverName: "virtual", UrlScheme: "http"},
 	}}}
 	r := &RunCmd{discoverer: discoverer}
 	scope, err := discoveryranges.Parse([]string{"10.0.0.2"})
 	require.NoError(t, err)
-	entries := make(chan *zeroconf.ServiceEntry, 2)
+	browseCtx, cancelBrowse := context.WithCancel(t.Context())
+	defer cancelBrowse()
+	entries := make(chan *zeroconf.ServiceEntry, 3)
 	entries <- &zeroconf.ServiceEntry{Port: 4028, AddrIPv4: []net.IP{net.ParseIP("10.0.0.1"), net.ParseIP("10.0.0.2")}}
-	entries <- &zeroconf.ServiceEntry{Port: 4028, AddrIPv4: []net.IP{net.ParseIP("10.0.0.3")}}
+	entries <- &zeroconf.ServiceEntry{Port: 4028, AddrIPv4: []net.IP{net.ParseIP("10.0.0.3"), {10, 0, 0, 2}}}
+	entries <- &zeroconf.ServiceEntry{Port: 4029, AddrIPv4: []net.IP{net.ParseIP("10.0.0.2")}}
 	close(entries)
 
-	reports, truncated := r.probeMDNSEntries(t.Context(), scope, entries, discardLogger(t))
+	reports, truncated, err := r.probeMDNSEntries(t.Context(), cancelBrowse, scope, entries, discardLogger(t))
 
-	require.Equal(t, []string{"10.0.0.2|4028"}, discoverer.probed)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"10.0.0.2|4028", "10.0.0.2|4029"}, discoverer.probed)
 	require.Len(t, reports, 1)
 	require.Equal(t, "10.0.0.2", reports[0].GetIpAddress())
 	require.False(t, truncated)
+	require.ErrorIs(t, browseCtx.Err(), context.Canceled)
+}
+
+func TestMDNSServiceEntryLimit(t *testing.T) {
+	discoverer := &scopeRecordingDiscoverer{stubDiscoverer: &stubDiscoverer{probes: map[string]*gatewaypb.DiscoveredDeviceReport{
+		"10.0.0.1|4028": {DeviceIdentifier: "miner-1", DriverName: "virtual", UrlScheme: "http"},
+	}}}
+	r := &RunCmd{discoverer: discoverer}
+	scope, err := discoveryranges.Parse([]string{"10.0.0.0/24"})
+	require.NoError(t, err)
+	browseCtx, cancelBrowse := context.WithCancel(t.Context())
+	defer cancelBrowse()
+	entries := make(chan *zeroconf.ServiceEntry, maxMDNSDiscoveryItems+1)
+	entries <- &zeroconf.ServiceEntry{Port: 4028, AddrIPv4: []net.IP{net.IPv4(10, 0, 0, 1)}}
+	for range maxMDNSDiscoveryItems - 1 {
+		entries <- &zeroconf.ServiceEntry{Port: 4028, AddrIPv4: []net.IP{net.IPv4(10, 0, 1, 1)}}
+	}
+	entries <- &zeroconf.ServiceEntry{Port: 4028, AddrIPv4: []net.IP{net.IPv4(10, 0, 0, 2)}}
+	close(entries)
+
+	reports, truncated, err := r.probeMDNSEntries(t.Context(), cancelBrowse, scope, entries, discardLogger(t))
+
+	var partial *commandError
+	require.ErrorAs(t, err, &partial)
+	require.Equal(t, gatewaypb.AckCode_ACK_CODE_PARTIAL, partial.code)
+	require.ErrorContains(t, err, fmt.Sprintf("limit of %d service entries", maxMDNSDiscoveryItems))
+	require.False(t, truncated)
+	require.ErrorIs(t, browseCtx.Err(), context.Canceled)
+	require.Len(t, entries, 1)
+	require.Equal(t, []string{"10.0.0.1|4028"}, discoverer.probed)
+	require.Len(t, reports, 1)
+}
+
+func TestMDNSUniqueEndpointLimit(t *testing.T) {
+	scope, err := discoveryranges.Parse([]string{"10.0.0.0/8"})
+	require.NoError(t, err)
+	report := &gatewaypb.DiscoveredDeviceReport{DeviceIdentifier: "miner", DriverName: "virtual", UrlScheme: "http"}
+	addresses := make([]net.IP, maxMDNSDiscoveryItems+1)
+	probes := make(map[string]*gatewaypb.DiscoveredDeviceReport, len(addresses))
+	for i := range addresses {
+		ip := net.IPv4(10, 0, byte(i/256), byte(i%256))
+		addresses[i] = ip
+		probes[ip.String()+"|4028"] = report
+	}
+	discoverer := &scopeRecordingDiscoverer{stubDiscoverer: &stubDiscoverer{probes: probes}}
+	r := &RunCmd{discoverer: discoverer}
+	browseCtx, cancelBrowse := context.WithCancel(t.Context())
+	defer cancelBrowse()
+	entries := make(chan *zeroconf.ServiceEntry, (len(addresses)+1)/2)
+	for i := 0; i < len(addresses); i += 2 {
+		entries <- &zeroconf.ServiceEntry{Port: 4028, AddrIPv4: addresses[i:min(i+2, len(addresses))]}
+	}
+	close(entries)
+
+	reports, truncated, err := r.probeMDNSEntries(t.Context(), cancelBrowse, scope, entries, discardLogger(t))
+
+	var partial *commandError
+	require.ErrorAs(t, err, &partial)
+	require.Equal(t, gatewaypb.AckCode_ACK_CODE_PARTIAL, partial.code)
+	require.ErrorContains(t, err, fmt.Sprintf("limit of %d unique endpoints", maxMDNSDiscoveryItems))
+	require.False(t, truncated)
+	require.ErrorIs(t, browseCtx.Err(), context.Canceled)
+	require.Len(t, discoverer.probed, maxMDNSDiscoveryItems)
+	require.NotContains(t, discoverer.probed, addresses[maxMDNSDiscoveryItems].String()+"|4028")
+	require.Len(t, reports, maxMDNSDiscoveryItems)
 }
 
 func TestDiscoverForCommandAutomaticScanUsesEffectiveRanges(t *testing.T) {
