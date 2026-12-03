@@ -307,3 +307,96 @@ func TestEnqueueRemovalRejectsKeepSettingsForSV2BridgedTarget(t *testing.T) {
 		})
 	}
 }
+
+type stubRemovalLibrary struct {
+	principal poolconfigurations.Principal
+}
+
+func (l stubRemovalLibrary) AuthorizePoolConfiguration(_ context.Context, _ sqlc.Querier, _ string, _ poolconfigurations.Access) (poolconfigurations.Principal, error) {
+	return l.principal, nil
+}
+
+func (l stubRemovalLibrary) PoolEquipmentVisibility(_ context.Context, _ sqlc.Querier, _ poolconfigurations.Principal) (func(siteID sql.NullInt64) bool, error) {
+	return func(sql.NullInt64) bool { return true }, nil
+}
+
+func TestRemovalBindingProtectsInterruptedBridgedWrite(t *testing.T) {
+	cfg, err := testutil.GetTestConfig()
+	require.NoError(t, err)
+	database := testutil.NewDatabaseService(t, cfg)
+	ctx := t.Context()
+	conn := database.DB
+
+	user := database.CreateSuperAdminUser()
+	orgID := user.OrganizationID
+	actorID := user.DatabaseID
+
+	cipher, err := encrypt.NewService(&encrypt.Config{
+		ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	})
+	require.NoError(t, err)
+	repo := poolconfigurations.NewRepository(cipher)
+	scope := poolconfigurations.Scope{OrganizationID: orgID}
+	principal := poolconfigurations.Principal{Scope: scope, ActorID: actorID}
+
+	sv2Cfg, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, q, scope, poolconfigurations.RevisionOptions{
+			Name: "Interrupted Bridged Pool",
+			Slots: []poolconfigurations.SlotOptions{{
+				URL:      "stratum2+tcp://v2.interrupted.example.com:3336/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72",
+				Username: "alice",
+			}},
+		})
+	})
+	require.NoError(t, err)
+
+	checker := &Checker{
+		conn:     conn,
+		reviewer: NewReviewer(stubAuthority{}, stubCapabilities{sdk.CapabilityPoolConfig: true}),
+		library:  stubRemovalLibrary{principal: principal},
+	}
+
+	cases := []struct {
+		name       string
+		resultCode string
+		wantBridge bool
+	}{
+		{"interrupted physical write stays protected", codeInterrupted, true},
+		{"write_uncertain stays protected", codeWriteUncertain, true},
+		{"write_failed without prior bridge is removable", codeWriteFailed, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			device := database.CreateDevice(orgID, "antminer")
+			target := poolconfigurations.AssignmentTarget{
+				Kind:     poolconfigurations.TargetDevice,
+				ID:       device.DatabaseID,
+				DeviceID: device.DatabaseID,
+			}
+			op, assignErr := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Operation, error) {
+				return repo.Assign(ctx, q, scope, actorID, sv2Cfg.ID, sv2Cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+					Target:          target,
+					ExpectedVersion: 0,
+					ReviewedBinding: `{"sv2_bridge":true}`,
+				}})
+			})
+			require.NoError(t, assignErr)
+			att, claimErr := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (int32, error) {
+				return repo.ClaimTarget(ctx, q, scope, op.ID, target)
+			})
+			require.NoError(t, claimErr)
+			require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+				return repo.FinishTarget(ctx, q, scope, op.ID, target, att, "failed", tc.resultCode)
+			}))
+
+			var binding Binding
+			require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+				_, b, bindErr := checker.removalBinding(ctx, q, principal, target, uuid.Nil)
+				binding = b
+				return bindErr
+			}))
+			assert.Equal(t, tc.wantBridge, binding.SV2Bridge)
+		})
+	}
+}

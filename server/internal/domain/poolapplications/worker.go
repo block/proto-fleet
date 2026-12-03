@@ -37,6 +37,7 @@ const (
 	codeSettingsDiffer      = "settings_differ"
 	codeWriteFailed         = "write_failed"
 	codeWriteUncertain      = "write_uncertain"
+	codeInterrupted         = "interrupted"
 )
 
 type MinerGetter interface {
@@ -369,7 +370,7 @@ func (w *Worker) Execute(ctx context.Context, orgID int64, operationID string, t
 			}
 			// Admission already committed. Report interruption accurately without
 			// resetting the claim or automatically replaying the operation.
-			code = "interrupted"
+			code = codeInterrupted
 		}
 		state = "failed"
 		if invoked {
