@@ -49,7 +49,7 @@ export default function HashboardCard({
         onInfoIconClick={onInfoClick}
         actions={actions}
       />
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-1 flex-col gap-3">
         {metrics.length ? (
           <div className={`grid grid-cols-2 gap-x-4 gap-y-3 ${threeColumns ? "@xs:grid-cols-3" : ""}`}>
             {metrics.map(({ label, value }) => (
