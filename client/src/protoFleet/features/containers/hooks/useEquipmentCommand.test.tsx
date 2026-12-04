@@ -52,7 +52,7 @@ describe("equipment commands", () => {
       },
       { timeoutMs: 10_000 },
     );
-    await waitFor(() => expect(result.current.message).toContain("waiting for controller readback"));
+    await waitFor(() => expect(result.current.message).toContain("Waiting for the controller to report the result"));
     expect(result.current.busy).toBe(true);
     rerender({ value: container(true) });
     expect(result.current.busy).toBe(true);
