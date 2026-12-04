@@ -18,6 +18,7 @@ import {
   formatActivityErrorMessage,
   formatActivityErrorSummary,
 } from "@/protoFleet/features/activity/utils/formatActivityDescription";
+import { formatActivityActor } from "@/protoFleet/features/activity/utils/formatActor";
 import { formatScope } from "@/protoFleet/features/activity/utils/formatScope";
 import { timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import { Alert, Info } from "@/shared/assets/icons";
@@ -95,7 +96,7 @@ const ActivityDetailModal = ({ entry, onDismiss }: ActivityDetailModalProps) => 
           <SummaryRow label="Scope">
             {formatScope(entry.scopeType, entry.scopeLabel, entry.scopeCount || undefined)}
           </SummaryRow>
-          <SummaryRow label="User">{entry.username ?? INACTIVE_PLACEHOLDER}</SummaryRow>
+          <SummaryRow label="User">{formatActivityActor(entry)}</SummaryRow>
           <SummaryRow label="Result" divider={hasErrorMessage}>
             <StatusLabel status={batchInProgress ? "pending" : isFailed ? "error" : "normal"}>
               {resultLabel}

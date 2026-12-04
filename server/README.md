@@ -714,8 +714,12 @@ table and details. Rows, totals, options, search and CSV share one SQL projectio
 
 - Selected-account creation, rename, capability/site-policy changes, team
   membership and invitation changes, ancestor grants, and account API-key changes.
-- Selected-account pool configuration creation, revision and archival, and
-  incoming-profile changes.
+- Selected-account pool configuration changes: create, duplicate, update,
+  archive, default change, apply to miners, unassign, and clear miner pools.
+  Fleet clears pools and applies the default once for each miner when owners
+  change. The feed omits these system rows, because the assignment row
+  records the change. Rows with the earlier revision and incoming-profile event
+  names still show.
 - Assignment and recall, including host actions targeting the selected account.
   A parent sees its own delegation actions; child-private account events require
   opening that child's independently authorized workspace.
@@ -727,9 +731,9 @@ table and details. Rows, totals, options, search and CSV share one SQL projectio
   preserves permitted events from the account's allocation periods; unknown,
   pre-assignment and post-recall periods cannot be inferred from current owners.
 
-Only fixed descriptions/types, event IDs/times, results and authorized scope
-counts cross the boundary. Command metadata contains only recomputed
-`success_count` and `failure_count` for visible miners. Account metadata is empty;
+Only fixed descriptions/types, event IDs/times, results, actor types and
+authorized scope counts cross the boundary. Command metadata contains only
+recomputed `success_count` and `failure_count` for visible miners. Account metadata is empty;
 assignment counts are exposed as asset scope counts. Actor identities, audit
 free text, historical account names, network locations, credentials, pool slots,
 raw errors and organization batch IDs are omitted. There is no actor filter or

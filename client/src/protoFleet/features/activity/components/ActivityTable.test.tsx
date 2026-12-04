@@ -111,7 +111,6 @@ describe("ActivityTable", () => {
       eventId: "activity-1",
       eventType: "login",
       eventCategory: "auth",
-      actorType: "user",
       result: "success",
       createdAt: { seconds: 1_710_000_000n },
     });

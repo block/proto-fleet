@@ -47,6 +47,19 @@ describe("formatLabel", () => {
     expect(formatActivityFilterLabel("inventory.part_updated")).toBe("Update inventory part");
   });
 
+  it.each([
+    ["create_pool_configuration", "Created pool configuration", "Create pool configuration"],
+    ["set_default_pool_configuration", "Changed default pool configuration", "Change default pool configuration"],
+    [
+      "apply_default_pool_configuration",
+      "Applied default pool configuration to miners",
+      "Apply default pool configuration to miners",
+    ],
+  ])("labels pool configuration event %s", (eventType, label, filterLabel) => {
+    expect(formatLabel(eventType)).toBe(label);
+    expect(formatActivityFilterLabel(eventType)).toBe(filterLabel);
+  });
+
   it("keeps curtailment lifecycle filter labels distinct from curtail commands", () => {
     expect(formatActivityFilterLabel("curtailment_started")).toBe("Curtailment started");
     expect(formatActivityFilterLabel("curtailment_started")).not.toBe(formatActivityFilterLabel("curtail"));

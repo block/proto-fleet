@@ -199,7 +199,7 @@ export async function mockClientWorkspace(
           {
             eventId: `${id}-pool`,
             eventCategory: "pool",
-            eventType: "create_hosted_account_pool",
+            eventType: "create_pool_configuration",
             description: "Created pool configuration",
             scopeType: "account",
             scopeLabel: "Account",

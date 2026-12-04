@@ -34,6 +34,7 @@ func TestAccountActivityInheritsAncestorSitePolicy(t *testing.T) {
 	before, err := f.svc.Activities(t.Context(), f.host, f.org, request)
 	require.NoError(t, err)
 	require.Len(t, before.Activities, 1)
+	require.Equal(t, "system", before.Activities[0].ActorType)
 	require.NoError(t, f.svc.ConfigureSites(t.Context(), f.user, f.org, parent.AccountID, true, nil))
 	after, err := f.svc.Activities(t.Context(), f.host, f.org, request)
 	require.NoError(t, err)

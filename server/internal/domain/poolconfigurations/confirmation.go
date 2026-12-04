@@ -96,9 +96,9 @@ func (s *Service) ConfirmReview(ctx context.Context, accountID, reviewID string,
 		}
 		result.AssignedCount = summary.AssignedCount
 		if !result.Replay && admission.kind != "remove" {
-			event := "update_pool_configuration"
+			event := EventUpdate
 			if admission.access == Read {
-				event = "apply_pool_configuration"
+				event = EventApply
 			}
 			if err := configurationAudit(ctx, q, p, event, result.Configuration.ID, result.Configuration.RevisionID); err != nil {
 				return ReviewedSave{}, err
