@@ -670,7 +670,8 @@ describe("container Home integration", () => {
       { metric: "facilityPower" },
     ]);
     expect(screen.queryByText("15.0 J/TH")).not.toBeInTheDocument();
-    expect(screen.getByText("History unavailable for this selection.")).toBeVisible();
+    // The message shows after the history request settles, so wait for it.
+    expect(await screen.findByText("History unavailable for this selection.")).toBeVisible();
     expect(mocks.adapter.getTimeSeries).not.toHaveBeenCalled();
   });
 });
