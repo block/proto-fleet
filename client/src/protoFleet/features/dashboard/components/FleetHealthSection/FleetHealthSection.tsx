@@ -56,9 +56,10 @@ const FleetHealthSection = ({
     const hashrate = stats.hashrateReportingCount > 0 ? formatHashrate(stats.totalHashrateThs) : null;
     if (hashrate) subheadingParts.push(hashrate);
 
-    // Same format as the site header and the site cards.
+    // Same format and name as the site header and the site cards. The name
+    // tells this value apart from the facility-meter "Power" chart below.
     const power = stats.powerReportingCount > 0 ? formatPowerUsedCapacity(stats.totalPowerKw, powerCapacityMw) : null;
-    if (power) subheadingParts.push(power);
+    if (power) subheadingParts.push(`${power} miner power`);
 
     const efficiency = stats.efficiencyReportingCount > 0 ? formatEfficiency(stats.avgEfficiencyJth) : null;
     if (efficiency) subheadingParts.push(efficiency);

@@ -10,6 +10,36 @@ import (
 	modelsV2 "github.com/block/proto-fleet/server/internal/domain/telemetry/models/v2"
 )
 
+// efficiencyInputTypes returns the measurement types to read so that the
+// efficiency series of the request can be derived. When the request selects
+// efficiency but not power or hashrate, the missing inputs are added. The
+// second result lists the added types; the caller removes them from the
+// response, because measurement types select the output series.
+func efficiencyInputTypes(requested []models.MeasurementType, aggregationTypes []models.AggregationType) (read, added []models.MeasurementType) {
+	if len(requested) == 0 || !slices.Contains(requested, models.MeasurementTypeEfficiency) || !wantsAverage(aggregationTypes) {
+		return requested, nil
+	}
+	read = slices.Clone(requested)
+	for _, input := range []models.MeasurementType{models.MeasurementTypeHashrate, models.MeasurementTypePower} {
+		if !slices.Contains(read, input) {
+			read = append(read, input)
+			added = append(added, input)
+		}
+	}
+	return read, added
+}
+
+func wantsAverage(aggregationTypes []models.AggregationType) bool {
+	return len(aggregationTypes) == 0 || slices.Contains(aggregationTypes, models.AggregationTypeAverage)
+}
+
+func withoutMeasurementTypes(metrics []models.Metric, removed []models.MeasurementType) []models.Metric {
+	if len(removed) == 0 {
+		return metrics
+	}
+	return slices.DeleteFunc(metrics, func(m models.Metric) bool { return slices.Contains(removed, m.MeasurementType) })
+}
+
 // deriveMissingEfficiency gives the efficiency series a value for each bucket
 // that has total power and total hashrate but no stored efficiency. Stored
 // efficiency exists only for a device that reported it, and a container stores
@@ -17,10 +47,14 @@ import (
 // hashrate while the efficiency chart is empty.
 //
 // A derived value is total power divided by total hashrate (J/H) for the same
-// bucket. It has CoverageComplete=false, because it does not come from
-// complete per-device efficiency. A stored value is never replaced. Only the
+// bucket, and has Derived=true. A stored value is never replaced. Only the
 // average is derived: the minimum and maximum of a ratio cannot be calculated
 // from the bucket totals.
+//
+// The two totals must have the same number of contributing devices. The
+// totals are aggregated independently, so different counts show that power
+// and hashrate come from different sets of devices, and their ratio is not
+// an efficiency. Such a bucket stays empty.
 func deriveMissingEfficiency(metrics []models.Metric, measurementTypes []models.MeasurementType, aggregationTypes []models.AggregationType) []models.Metric {
 	if len(measurementTypes) == 0 {
 		measurementTypes = modelsV2.DefaultMeasurementTypes
@@ -30,7 +64,7 @@ func deriveMissingEfficiency(metrics []models.Metric, measurementTypes []models.
 			return metrics
 		}
 	}
-	if len(aggregationTypes) > 0 && !slices.Contains(aggregationTypes, models.AggregationTypeAverage) {
+	if !wantsAverage(aggregationTypes) {
 		return metrics
 	}
 
@@ -77,6 +111,9 @@ func deriveMissingEfficiency(metrics []models.Metric, measurementTypes []models.
 		if !b.hasHashrate || !b.hasPower || b.hashrate <= 0 || b.power < 0 {
 			continue
 		}
+		if b.hashrateCount <= 0 || b.hashrateCount != b.powerCount {
+			continue
+		}
 		if b.hasEfficiencyMetric && len(metrics[b.efficiencyIndex].AggregatedValues) > 0 {
 			continue
 		}
@@ -85,20 +122,19 @@ func deriveMissingEfficiency(metrics []models.Metric, measurementTypes []models.
 			continue
 		}
 		values := []models.AggregatedValue{{Type: models.AggregationTypeAverage, Value: efficiency}}
-		deviceCount := min(b.hashrateCount, b.powerCount)
 		if b.hasEfficiencyMetric {
 			m := &metrics[b.efficiencyIndex]
 			m.AggregatedValues = values
-			m.DeviceCount = deviceCount
-			m.CoverageComplete = new(false)
+			m.DeviceCount = b.hashrateCount
+			m.Derived = true
 			continue
 		}
 		metrics = append(metrics, models.Metric{
 			MeasurementType:  models.MeasurementTypeEfficiency,
 			AggregatedValues: values,
 			OpenTime:         b.openTime,
-			DeviceCount:      deviceCount,
-			CoverageComplete: new(false),
+			DeviceCount:      b.hashrateCount,
+			Derived:          true,
 		})
 		appended = true
 	}

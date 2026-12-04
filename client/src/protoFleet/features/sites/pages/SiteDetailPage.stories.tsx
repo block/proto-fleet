@@ -12,7 +12,11 @@ import {
   GetBuildingStatsResponseSchema,
   ListBuildingsResponseSchema,
 } from "@/protoFleet/api/generated/buildings/v1/buildings_pb";
-import { ListContainersResponseSchema } from "@/protoFleet/api/generated/containers/v1/containers_pb";
+import {
+  ContainerSchema,
+  ListContainersResponseSchema,
+  TankHealthSchema,
+} from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import {
   GetSiteStatsResponseSchema,
   ListSitesResponseSchema,
@@ -53,6 +57,20 @@ interface SiteDetailScenario {
   // Chart series for the Performance section. The other scenarios do not
   // grant fleet:read, so the page hides the charts.
   performance?: { hashrateThs: number; powerKw: number };
+  // A CT1 container on the site. Its modules give the site stats, which do
+  // not depend on the building fixtures.
+  container?: ContainerFixture;
+}
+
+interface ContainerFixture {
+  deviceIdentifier: string;
+  name: string;
+  tanks: { hashingCount: number; attentionCount: number }[];
+  hashrateThs: number;
+  // Input power of the module PSUs (the site "Miner power").
+  modulePowerKw: number;
+  // Facility meter (the container power and the "Total power" chart).
+  facilityPowerKw: number;
 }
 
 type ScenarioKey = "mixed" | "single" | "dense" | "longNames" | "empty" | "singleContainer";
@@ -193,19 +211,22 @@ const SCENARIOS: Record<ScenarioKey, SiteDetailScenario> = {
     address: "4100 Metric Blvd",
     postalCode: "78758",
     powerCapacityMw: 0,
-    buildings: [
-      {
-        id: 601,
-        name: "CT1 Container 1",
-        rackCount: 6,
-        deviceCount: 96,
-        hashingCount: 94,
-        brokenCount: 2,
-        offlineCount: 0,
-        sleepingCount: 0,
-        powerKw: 236.4,
-      },
-    ],
+    buildings: [],
+    container: {
+      deviceIdentifier: "ct1-story",
+      name: "CT1 Container 1",
+      tanks: [
+        { hashingCount: 16, attentionCount: 0 },
+        { hashingCount: 16, attentionCount: 0 },
+        { hashingCount: 15, attentionCount: 1 },
+        { hashingCount: 16, attentionCount: 0 },
+        { hashingCount: 15, attentionCount: 1 },
+        { hashingCount: 16, attentionCount: 0 },
+      ],
+      hashrateThs: 8_930,
+      modulePowerKw: 236.4,
+      facilityPowerKw: 252.1,
+    },
     performance: { hashrateThs: 8_930, powerKw: 252.1 },
   },
   empty: {
@@ -244,6 +265,9 @@ const makeBuildingStats = (fixture: BuildingFixture): GetBuildingStatsResponse =
     offlineCount: fixture.offlineCount,
     sleepingCount: fixture.sleepingCount,
   });
+
+const sumOf = <T,>(items: T[] | undefined, selector: (item: T) => number) =>
+  (items ?? []).reduce((total, item) => total + selector(item), 0);
 
 const sum = (buildings: BuildingFixture[], selector: (building: BuildingFixture) => number) =>
   buildings.reduce((total, building) => total + selector(building), 0);
@@ -298,11 +322,22 @@ const makePerformanceMetrics = ({ hashrateThs, powerKw }: { hashrateThs: number;
         openTime,
         deviceCount: 1,
         coverageComplete: false,
+        derived: true,
         aggregatedValues: average((power * 1000) / hashrate),
       }),
     ];
   }).flat();
 };
+
+const makeContainer = (fixture: ContainerFixture) =>
+  create(ContainerSchema, {
+    deviceIdentifier: fixture.deviceIdentifier,
+    name: fixture.name,
+    site: { id: SITE_ID },
+    tanks: fixture.tanks.map((tank, index) => create(TankHealthSchema, { position: index + 1, ...tank })),
+    hashrateHs: fixture.hashrateThs * 1e12,
+    powerW: fixture.facilityPowerKw * 1000,
+  });
 
 const installMocks = (scenario: SiteDetailScenario) => {
   const siteBuildings = scenario.buildings.map(makeBuilding);
@@ -316,6 +351,10 @@ const installMocks = (scenario: SiteDetailScenario) => {
   const offlineCount = sum(scenario.buildings, (building) => building.offlineCount);
   const sleepingCount = sum(scenario.buildings, (building) => building.sleepingCount);
   const totalPowerKw = sum(scenario.buildings, (building) => building.powerKw ?? 0);
+  const container = scenario.container;
+  const moduleHashing = sumOf(container?.tanks, (tank) => tank.hashingCount);
+  const moduleAttention = sumOf(container?.tanks, (tank) => tank.attentionCount);
+  const moduleCount = moduleHashing + moduleAttention;
 
   const site = siteWithCounts(scenario);
 
@@ -332,27 +371,30 @@ const installMocks = (scenario: SiteDetailScenario) => {
   (sitesClient as any).getSiteStats = async () =>
     create(GetSiteStatsResponseSchema, {
       siteId: SITE_ID,
-      buildingCount: scenario.buildings.length,
-      rackCount,
-      deviceCount,
-      reportingCount: deviceCount,
-      totalHashrateThs: hashingCount * 95,
-      totalPowerKw,
-      avgEfficiencyJth: deviceCount > 0 ? 27.9 : 0,
-      hashingCount,
-      brokenCount,
+      // The server counts a container as a building, its tanks as racks and
+      // its modules as devices.
+      buildingCount: scenario.buildings.length + (container ? 1 : 0),
+      rackCount: rackCount + (container?.tanks.length ?? 0),
+      deviceCount: deviceCount + moduleCount,
+      reportingCount: deviceCount + moduleCount,
+      totalHashrateThs: hashingCount * 95 + (container?.hashrateThs ?? 0),
+      totalPowerKw: totalPowerKw + (container?.modulePowerKw ?? 0),
+      avgEfficiencyJth: deviceCount + moduleCount > 0 ? 27.9 : 0,
+      hashingCount: hashingCount + moduleHashing,
+      brokenCount: brokenCount + moduleAttention,
       offlineCount,
       sleepingCount,
-      hashrateReportingCount: deviceCount,
-      efficiencyReportingCount: deviceCount,
-      powerReportingCount: deviceCount,
+      hashrateReportingCount: deviceCount + moduleCount,
+      efficiencyReportingCount: deviceCount + moduleCount,
+      powerReportingCount: deviceCount + moduleCount,
     });
   const performance = scenario.performance;
   if (performance) {
     (telemetryClient as any).getCombinedMetrics = async () =>
       create(GetCombinedMetricsResponseSchema, { metrics: makePerformanceMetrics(performance) });
   }
-  (containersClient as any).listContainers = async () => create(ListContainersResponseSchema, { containers: [] });
+  (containersClient as any).listContainers = async () =>
+    create(ListContainersResponseSchema, { containers: container ? [makeContainer(container)] : [] });
   (buildingsClient as any).listBuildings = async () =>
     create(ListBuildingsResponseSchema, { buildings: siteBuildings });
   (buildingsClient as any).getBuildingStats = async ({ buildingId }: { buildingId: bigint }) =>

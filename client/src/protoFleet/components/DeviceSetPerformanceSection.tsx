@@ -1,10 +1,12 @@
-import { useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 import clsx from "clsx";
 
 import { AggregationType, MeasurementType, type Metric } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
+import EfficiencyEstimateNote from "@/protoFleet/components/EfficiencyEstimateNote";
 import LineChart from "@/protoFleet/components/LineChart";
 import { useTemperatureUnit } from "@/protoFleet/store";
 import { padChartDataWithNulls } from "@/protoFleet/utils/chartDataPadding";
+import { hasDerivedEfficiency } from "@/protoFleet/utils/derivedEfficiency";
 import {
   normalizeEfficiencyToJTH,
   normalizeHashrateToTHs,
@@ -36,10 +38,6 @@ const COLOR_MAP = {
 };
 
 const identity = (value: number) => value;
-
-// The server fills an efficiency bucket that has no stored value from total
-// power and total hashrate, and marks it with coverageComplete=false.
-const EFFICIENCY_ESTIMATE_NOTE = "Coverage is incomplete for some intervals. Their efficiency is an estimate.";
 
 const ACTIVE_KEYS = ["avg", "max", "min"];
 const TOOLTIP_KEYS = ["avg"];
@@ -114,7 +112,7 @@ function ChartPanel({
 }: {
   label: string;
   /** Shown under the chart when the series needs an explanation. */
-  note?: string;
+  note?: ReactNode;
   cardSurface?: "elevated" | "overlay";
   connectNulls?: boolean;
   metrics: Metric[] | undefined;
@@ -237,11 +235,7 @@ function ChartPanel({
             </div>
           </div>
         ) : null}
-        {note ? (
-          <p className="px-2 pt-2 text-200 text-text-primary-50" data-testid="chart-panel-note">
-            {note}
-          </p>
-        ) : null}
+        {note}
       </div>
     </ChartWidget>
   );
@@ -276,10 +270,7 @@ export function DeviceSetPerformanceSection({
     () => allMetrics?.filter((m) => m.measurementType === MeasurementType.POWER),
     [allMetrics],
   );
-  const efficiencyIsEstimated = useMemo(
-    () => efficiencyMetrics?.some((m) => m.coverageComplete === false && m.aggregatedValues.length > 0) ?? false,
-    [efficiencyMetrics],
-  );
+  const efficiencyIsEstimated = useMemo(() => hasDerivedEfficiency(efficiencyMetrics), [efficiencyMetrics]);
   const hashrateTransform = useMemo(
     () => (metrics: Metric[]) => {
       const chartData = transformMetrics(metrics, inputUnits === "display" ? identity : normalizeHashrateToTHs);
@@ -390,7 +381,7 @@ export function DeviceSetPerformanceSection({
         duration={duration}
         transform={efficiencyTransform}
         formatStat={defaultFormatStat}
-        note={efficiencyIsEstimated ? EFFICIENCY_ESTIMATE_NOTE : undefined}
+        note={efficiencyIsEstimated ? <EfficiencyEstimateNote /> : undefined}
       />
       <ChartPanel
         cardSurface={cardSurface}

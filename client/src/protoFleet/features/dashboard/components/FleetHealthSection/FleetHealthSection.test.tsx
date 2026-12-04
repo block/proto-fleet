@@ -76,7 +76,7 @@ describe("FleetHealthSection", () => {
     renderSection();
 
     expect(screen.getByTestId("dashboard-fleet-health-subheading")).toHaveTextContent(
-      "922.6 PH/s, 3.5 / 12.0 MW, 3.8 J/TH",
+      "922.6 PH/s, 3.5 / 12.0 MW miner power, 3.8 J/TH",
     );
   });
 
@@ -92,7 +92,7 @@ describe("FleetHealthSection", () => {
     renderSection();
 
     expect(screen.getByTestId("dashboard-fleet-health-subheading")).toHaveTextContent(
-      "9.00 PH/s, 412.3 kW / 12.0 MW, 24.1 J/TH",
+      "9.00 PH/s, 412.3 kW / 12.0 MW miner power, 24.1 J/TH",
     );
   });
 
@@ -111,6 +111,7 @@ describe("FleetHealthSection", () => {
     expect(subheading).toHaveTextContent("922.6 PH/s");
     expect(subheading).not.toHaveTextContent("MW");
     expect(subheading).not.toHaveTextContent("kW");
+    expect(subheading).not.toHaveTextContent("miner power");
     expect(subheading).not.toHaveTextContent("J/TH");
   });
 

@@ -626,11 +626,17 @@ func (s *TimescaleTelemetryStore) StreamTelemetryUpdates(ctx context.Context, qu
 // - Hourly aggregates (device_metrics_hourly) for queries 24h-10d
 // - Daily aggregates (device_metrics_daily) for queries > 10d
 func (s *TimescaleTelemetryStore) GetCombinedMetrics(ctx context.Context, query models.CombinedMetricsQuery) (models.CombinedMetric, error) {
+	// Read the inputs of a derived efficiency also when the request selects
+	// efficiency alone, so the efficiency series does not depend on the other
+	// series in the request.
+	readTypes, addedTypes := efficiencyInputTypes(query.MeasurementTypes, query.AggregationTypes)
+	query.MeasurementTypes = readTypes
 	result, err := s.storedCombinedMetrics(ctx, query)
 	if err != nil {
 		return result, err
 	}
-	result.Metrics = deriveMissingEfficiency(result.Metrics, query.MeasurementTypes, query.AggregationTypes)
+	result.Metrics = deriveMissingEfficiency(result.Metrics, readTypes, query.AggregationTypes)
+	result.Metrics = withoutMeasurementTypes(result.Metrics, addedTypes)
 	return result, nil
 }
 
