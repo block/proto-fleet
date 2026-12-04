@@ -552,6 +552,14 @@ message AssignAccountAssetsRequest {
   // rejects the recall if newer inventory resolved it, so a stale discrepancy can
   // no longer revoke an allocation off a board that has reappeared.
   bool from_discrepancy = 5;
+  // from_discrepancy drives the server's hashboard discrepancy recheck, so it only
+  // means anything on a RECALL that carries at least one hashboard (directly, or a
+  // module with boards). Reject it elsewhere rather than silently ignore it.
+  option (buf.validate.message).cel = {
+    id: "assign_from_discrepancy_scope"
+    message: "from_discrepancy is only valid when recalling hashboards or modules with boards"
+    expression: "!this.from_discrepancy || (int(this.intent) == 2 && this.assets.exists(a, int(a.kind) == 7 || (int(a.kind) == 6 && a.boards.size() > 0)))"
+  };
 }
 message AssignAccountAssetsResponse {}
 
