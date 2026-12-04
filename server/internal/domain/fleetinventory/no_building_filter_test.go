@@ -1,16 +1,20 @@
 package fleetinventory_test
 
 import (
+	"database/sql"
 	"testing"
 
+	collectionpb "github.com/block/proto-fleet/server/generated/grpc/collection/v1"
 	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetinventory/v1"
 	fleetpb "github.com/block/proto-fleet/server/generated/grpc/fleetmanagement/v1"
 	pairingpb "github.com/block/proto-fleet/server/generated/grpc/pairing/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
+	buildingsmodels "github.com/block/proto-fleet/server/internal/domain/buildings/models"
 	"github.com/block/proto-fleet/server/internal/domain/fleetinventory"
 	"github.com/block/proto-fleet/server/internal/domain/fleetmanagement"
 	discoverymodels "github.com/block/proto-fleet/server/internal/domain/minerdiscovery/models"
+	stores "github.com/block/proto-fleet/server/internal/domain/stores/interfaces"
 	"github.com/block/proto-fleet/server/internal/domain/stores/sqlstores"
 	"github.com/block/proto-fleet/server/internal/testutil"
 	"github.com/stretchr/testify/require"
@@ -26,15 +30,17 @@ func TestNoBuildingFilterMatchesNativeMinerReads(t *testing.T) {
 	q := sqlc.New(db)
 	org, err := q.CreateOrganization(ctx, sqlc.CreateOrganizationParams{OrgID: "no-building-filter", Name: "No building"})
 	require.NoError(t, err)
-	var building int64
-	require.NoError(t, db.QueryRowContext(ctx, "INSERT INTO building(org_id,name) VALUES($1,'Building') RETURNING id", org).Scan(&building))
+	buildings := sqlstores.NewSQLBuildingStore(db)
+	collections := sqlstores.NewSQLCollectionStore(db)
+	created, err := buildings.CreateBuilding(ctx, buildingsmodels.CreateParams{OrgID: org, Name: "Building"})
+	require.NoError(t, err)
+	building := created.ID
 	addRack := func(label string, buildingID *int64) int64 {
 		t.Helper()
-		var id int64
-		require.NoError(t, db.QueryRowContext(ctx, "INSERT INTO device_set(org_id,type,label) VALUES($1,'rack',$2) RETURNING id", org, label).Scan(&id))
-		_, err := db.ExecContext(ctx, "INSERT INTO device_set_rack(device_set_id,org_id,rows,columns,building_id) VALUES($1,$2,4,8,$3)", id, org, buildingID)
+		rack, err := collections.CreateCollection(ctx, org, collectionpb.CollectionType_COLLECTION_TYPE_RACK, label, "")
 		require.NoError(t, err)
-		return id
+		require.NoError(t, collections.CreateRackExtension(ctx, stores.CreateRackExtensionParams{OrgID: org, CollectionID: rack.Id, Rows: 4, Columns: 8, BuildingID: buildingID}))
+		return rack.Id
 	}
 	bareRack := addRack("No building", nil)
 	placedRack := addRack("In building", &building)
@@ -42,31 +48,36 @@ func TestNoBuildingFilterMatchesNativeMinerReads(t *testing.T) {
 	devices := sqlstores.NewSQLDeviceStore(db)
 	identifiers := map[int64]string{}
 	for _, fixture := range []struct {
-		identifier string
-		building   *int64
-		rack       *int64
+		identifier     string
+		directBuilding bool
+		rack           *int64
 	}{
-		{"unracked", nil, nil},
-		{"unracked-direct-building", &building, nil},
-		{"bare-rack", nil, &bareRack},
-		{"bare-rack-direct-building", &building, &bareRack},
-		{"placed-rack", &building, &placedRack},
+		{"unracked", false, nil},
+		{"unracked-direct-building", true, nil},
+		{"bare-rack", false, &bareRack},
+		{"bare-rack-direct-building", true, &bareRack},
+		{"placed-rack", true, &placedRack},
 	} {
 		d := &discoverymodels.DiscoveredDevice{Device: pairingpb.Device{DeviceIdentifier: fixture.identifier, DeviceClass: commonpb.DeviceClass_DEVICE_CLASS_RIG, Model: "Proto", Manufacturer: "Proto", DriverName: "proto", IpAddress: "192.0.2.1", Port: "8080", UrlScheme: "http"}, OrgID: org, IsActive: true}
 		_, err := sqlstores.NewSQLDiscoveredDeviceStore(db).Save(ctx, discoverymodels.DeviceOrgIdentifier{OrgID: org, DeviceIdentifier: fixture.identifier}, d)
 		require.NoError(t, err)
 		require.NoError(t, devices.InsertDevice(ctx, &d.Device, org, fixture.identifier))
 		require.NoError(t, devices.UpsertDevicePairing(ctx, &d.Device, org, "PAIRED"))
-		var id int64
-		require.NoError(t, db.QueryRowContext(ctx, "UPDATE device SET building_id=$1, custom_name=$2 WHERE org_id=$3 AND device_identifier=$2 RETURNING id", fixture.building, fixture.identifier, org).Scan(&id))
+		id, err := q.GetDeviceIDByIdentifier(ctx, sqlc.GetDeviceIDByIdentifierParams{DeviceIdentifier: fixture.identifier, OrgID: org})
+		require.NoError(t, err)
 		identifiers[id] = fixture.identifier
 		if fixture.rack != nil {
-			_, err := db.ExecContext(ctx, "INSERT INTO device_set_membership(org_id,device_set_id,device_set_type,device_id,device_identifier) VALUES($1,$2,'rack',$3,$4)", org, *fixture.rack, id, fixture.identifier)
+			_, err := collections.AddDevicesToCollection(ctx, org, *fixture.rack, []string{fixture.identifier})
+			require.NoError(t, err)
+		}
+		// Set the direct building after the rack membership, so that the
+		// fixture holds a direct building in a rack that has none.
+		if fixture.directBuilding {
+			_, err := q.AssignDevicesToBuilding(ctx, sqlc.AssignDevicesToBuildingParams{TargetBuildingID: sql.NullInt64{Int64: building, Valid: true}, OrgID: org, DeviceIdentifiers: []string{fixture.identifier}})
 			require.NoError(t, err)
 		}
 	}
 
-	buildings := sqlstores.NewSQLBuildingStore(db)
 	service := fleetinventory.NewService(q).WithBuildings(buildings)
 	for _, tc := range []struct {
 		name   string
