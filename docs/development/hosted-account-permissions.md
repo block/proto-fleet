@@ -249,8 +249,7 @@ does not offer stored profile selection. The server's existing machine capabilit
 mask still accepts `View | ManagePools | ChangePools` (bits 1–7), but a stored
 `ChangePools` bit does not authorize profile selection: the authentication
 allowlist excludes that RPC, and the domain operation independently requires a
-session and password verification. Existing keys and capability values retain
-their current behavior.
+session and password verification.
 
 The authentication allowlist applies to every service, not only
 `HostedAccountService`. In an account workspace, an account key can call only
@@ -261,15 +260,16 @@ Other methods, which include `SetDefaultConfiguration` and the assignment and
 operation methods, require a Fleet session. This is true when the key has
 `ManagePools` and its issuer has pool-management permission.
 
-The default configuration receives work from equipment that Fleet brings into
-service. Only a Fleet session with `ManagePools` can select, move or clear the
-default. An account key cannot create or duplicate the first active
-configuration, because that configuration becomes the default. An account key
-cannot archive the current default, because that promotes or clears the default.
-An account key cannot use `ReviewEdit` or `ConfirmReview` to change the pool
-settings of the current default. It can rename the default and edit other
-configurations. A default change does not require password confirmation. It uses the
-configuration version check and writes an audit event.
+Fleet uses the default pool for new equipment. Use a Fleet session with
+`ManagePools` to set the account default, create or duplicate the first
+configuration, or archive the default. Selecting the default checks the
+configuration version and writes an audit event. It needs no password
+confirmation.
+
+An account key with `ManagePools` can rename configurations and edit pool
+settings on non-default configurations with no assigned equipment. Changing
+pool settings on assigned equipment requires a Fleet session with `ChangePools`
+and password verification.
 
 Key creation requires a customer or subclient account, View, and requested bits
 within the issuer's current effective authority. A key is account-only by default.
