@@ -69,8 +69,10 @@ export function useContainerControlWrites({
   const display = (value: number, settingUnit?: string) =>
     isCelsiusUnit(settingUnit) && unit === "F" ? convertCtoF(value) : value;
   /** The documented range is validation only; it is spelled out when a value falls outside it. */
+  const unitSuffix = (item: ContainerSettings["setpoints"][number]) =>
+    isCelsiusUnit(item.unit) ? ` °${unit}` : item.unit ? ` ${item.unit}` : "";
   const rangeMessage = (item: ContainerSettings["setpoints"][number]) => {
-    const suffix = isCelsiusUnit(item.unit) ? ` °${unit}` : item.unit ? ` ${item.unit}` : "";
+    const suffix = unitSuffix(item);
     const min = item.min === undefined ? undefined : display(item.min, item.unit);
     const max = item.max === undefined ? undefined : display(item.max, item.unit);
     if (min !== undefined && max !== undefined) return `Enter a value from ${min}–${max}${suffix}.`;
@@ -256,8 +258,15 @@ export function useContainerControlWrites({
   };
 
   /** Resolves `true` only once the controller has confirmed the value; an accepted write whose
-   * confirming read failed resolves `false` with the outcome shown against `name`. */
-  const save = (name: string, value: boolean | number, label: string, prerequisite?: Promise<boolean>) => {
+   * confirming read failed resolves `false` with the outcome shown against `name`. `failureNote`
+   * ends that outcome with what the failure left undone. */
+  const save = (
+    name: string,
+    value: boolean | number,
+    label: string,
+    prerequisite?: Promise<boolean>,
+    failureNote = "",
+  ) => {
     const existing = pendingWrites.current.get(name);
     if (existing?.value === value) return existing.result;
     if (!needsRefresh.current && !existing && matches(name, value)) {
@@ -322,8 +331,11 @@ export function useContainerControlWrites({
           if (rereadError) {
             // Accepted is not confirmed: a change that depends on this one must not follow it.
             const detail = "The controller accepted the change, but the current state could not be re-read.";
-            setErrors((previous) => ({ ...previous, [name]: `${detail} Check it before changing it again.` }));
-            pushToast({ message: `${label}: ${detail}`, status: "error" });
+            setErrors((previous) => ({
+              ...previous,
+              [name]: `${detail} Check it before changing it again.${failureNote}`,
+            }));
+            pushToast({ message: `${label}: ${detail}${failureNote}`, status: "error" });
             return false;
           }
           if (!matches(name, value)) throw new Error("The device did not confirm the requested value.");
@@ -359,7 +371,7 @@ export function useContainerControlWrites({
         return true;
       } catch (error) {
         if (isCurrent()) {
-          const detail = message(error);
+          const detail = `${message(error)}${failureNote}`;
           setErrors((previous) => ({ ...previous, [name]: detail }));
           pushToast({ message: `Could not save ${label.toLowerCase()}: ${detail}`, status: "error" });
         }
@@ -372,19 +384,43 @@ export function useContainerControlWrites({
     return result;
   };
 
+  /**
+   * `modeChange` marks a save the dry cooler mode change waits on: the mode is written only after
+   * this setting is confirmed, so a failure here says the mode was left alone.
+   */
   const saveSetpoint = (
     item: ContainerSettings["setpoints"][number],
     text: string,
     label = setpointLabel(item.name),
+    { modeChange = false }: { modeChange?: boolean } = {},
   ) => {
+    const modeHeld =
+      modeChange && typeof automatic === "boolean"
+        ? ` The mode was not changed; the dry cooler is still in ${automatic ? "Auto" : "Manual"}.`
+        : "";
     const value = isCelsiusUnit(item.unit) && unit === "F" ? convertFtoC(Number(text)) : Number(text);
     const invalid = !text.trim() || !Number.isFinite(Math.fround(value));
     const outOfRange = (item.min !== undefined && value < item.min) || (item.max !== undefined && value > item.max);
+    const reported = saved.current[item.name];
+    const shown = typeof reported === "number" ? String(display(reported, item.unit)) : undefined;
+    // The controller's own value, left as it was shown: there is nothing to validate or to write,
+    // even when the controller reports it outside its range.
+    if (outOfRange && text.trim() === shown && !pendingWrites.current.has(item.name)) {
+      if (!modeChange) {
+        dirty.current.delete(item.name);
+        setErrors((previous) => ({ ...previous, [item.name]: undefined }));
+        return Promise.resolve(true);
+      }
+      // The new mode would run on this value, so it needs a valid one first.
+      const detail = `The controller reports ${shown}${unitSuffix(item)}, which is outside its range.`;
+      setErrors((previous) => ({ ...previous, [item.name]: `${detail} ${rangeMessage(item)}${modeHeld}` }));
+      return Promise.resolve(false);
+    }
     if (invalid || outOfRange) {
       setErrors((previous) => ({ ...previous, [item.name]: invalid ? "Enter a valid number." : rangeMessage(item) }));
       return Promise.resolve(false);
     }
-    return save(item.name, value, label);
+    return save(item.name, value, label, undefined, modeHeld);
   };
   const saveControl = (name: string, value: boolean, label: string) => {
     const prerequisite =

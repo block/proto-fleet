@@ -13,6 +13,7 @@ import {
   type V2HashboardHealth,
   V2MiningOperatingState,
   V2PerformanceMode,
+  V2PlantWriteConfirmationSource,
   V2PlantWriteConfirmationState,
   V2PLLAlgorithm,
   V2PoolConnState,
@@ -1501,6 +1502,45 @@ describe("MdkV2Adapter", () => {
     );
     await expect(adapter.setContainerControl("coolant_pump", false)).rejects.toThrow(/readback/);
     await expect(adapter.setContainerSetpoint("coolant_pump_speed_hz", 45)).rejects.toThrow(/readback/);
+  });
+
+  // The response bodies fake-ct1 returns under CT1_PLANT_WRITE_SCENARIO; its own tests pin them.
+  test.each([
+    {
+      scenario: "readback-mismatch",
+      state: V2PlantWriteConfirmationState.PLANT_WRITE_CONFIRMATION_STATE_MISMATCH,
+      observed: { observedValue: 50, observedEnabled: true, observedAt: "2026-09-18T00:00:00Z" },
+      message: "Controller readback did not match the requested change. Check the current setting before trying again.",
+    },
+    {
+      scenario: "readback-unavailable",
+      state: V2PlantWriteConfirmationState.PLANT_WRITE_CONFIRMATION_STATE_UNAVAILABLE,
+      observed: {},
+      message:
+        "The command was sent, but controller readback is unavailable. Check the current setting before trying again.",
+    },
+  ])("reports the simulator's $scenario confirmation as a failed write", async ({ state, observed, message }) => {
+    const source = V2PlantWriteConfirmationSource.PLANT_WRITE_CONFIRMATION_SOURCE_CONTROLLER_REGISTER;
+    const { observedValue, observedEnabled, observedAt } = observed;
+    const adapter = new MdkV2Adapter(
+      client({
+        powerServiceSetContainerSetpoint: vi.fn().mockResolvedValue({
+          data: {
+            // The echo carries the requested value even when the readback disagrees.
+            setpoint: { name: "dry_cooler_manual_speed_percent", value: 65, unit: "%" },
+            confirmation: { requestedValue: 65, wireValue: 65, observedValue, observedAt, state, source },
+          },
+        }),
+        powerServiceSetContainerControl: vi.fn().mockResolvedValue({
+          data: {
+            control: { name: "dry_cooler_auto", enabled: false, stateKnown: true },
+            confirmation: { requestedEnabled: false, observedEnabled, observedAt, state, source },
+          },
+        }),
+      }),
+    );
+    await expect(adapter.setContainerSetpoint("dry_cooler_manual_speed_percent", 65)).rejects.toThrow(message);
+    await expect(adapter.setContainerControl("dry_cooler_auto", false)).rejects.toThrow(message);
   });
 
   test("accepts independently confirmed controller writes", async () => {

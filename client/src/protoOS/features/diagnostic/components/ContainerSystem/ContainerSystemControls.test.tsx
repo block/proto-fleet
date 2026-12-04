@@ -329,3 +329,110 @@ test("keeps the breaker read-only when the miner is hosted in Fleet", async () =
   expect(within(breaker).getByLabelText("Main circuit breaker closed")).toBeDisabled();
   expect(within(breaker).getByText(/needs a direct connection to the controller/)).toBeInTheDocument();
 });
+
+// A dry cooler whose manual speed has a documented range the controller may report outside of.
+const rangedCooler = (auto: boolean, speed: number) => ({
+  supported: true,
+  controls: [{ name: "dry_cooler_auto", enabled: auto }],
+  setpoints: [
+    { name: "dry_cooler_auto_temp_c", value: 30, unit: "C" },
+    { name: "dry_cooler_manual_speed_percent", value: speed, unit: "%", min: 20, max: 100 },
+  ],
+});
+const openCooler = async () => {
+  fireEvent.click(await screen.findByRole("button", { name: "Manage dry cooler" }));
+  return within(screen.getByRole("dialog", { name: "Manage dry cooler settings" }));
+};
+const saveCooler = (modal: ReturnType<typeof within>) =>
+  fireEvent.click(modal.getAllByRole("button", { name: "Save" })[0]);
+
+test("saves nothing for an untouched fan speed the controller reports outside its range", async () => {
+  mocks.adapter.getContainerSettings.mockResolvedValue(rangedCooler(false, 0));
+  render(<Controls />);
+  const modal = await openCooler();
+  expect(modal.getByLabelText("Fan speed (%)")).toHaveValue("0");
+  saveCooler(modal);
+
+  // Unchanged is a no-op, not a range error on a value the operator never entered.
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Manage dry cooler settings" })).toBeNull());
+  expect(screen.queryByText(/Enter a value/)).not.toBeInTheDocument();
+  expect(mocks.adapter.setContainerSetpoint).not.toHaveBeenCalled();
+  expect(mocks.adapter.setContainerControl).not.toHaveBeenCalled();
+});
+
+test("asks for a valid fan speed before switching to Manual on an out-of-range reported speed", async () => {
+  mocks.adapter.getContainerSettings
+    .mockResolvedValueOnce(rangedCooler(true, 0))
+    .mockResolvedValueOnce(rangedCooler(true, 60))
+    .mockResolvedValue(rangedCooler(false, 60));
+  mocks.adapter.setContainerSetpoint.mockResolvedValue(undefined);
+  mocks.adapter.setContainerControl.mockResolvedValue(undefined);
+  mocks.adapter.getCurrentTelemetry.mockResolvedValue(undefined);
+  render(<Controls />);
+  const modal = await openCooler();
+  fireEvent.click(modal.getByRole("button", { name: "Manual" }));
+  saveCooler(modal);
+
+  expect(
+    await modal.findByText(
+      "The controller reports 0 %, which is outside its range. Enter a value from 20–100 %. The mode was not changed; the dry cooler is still in Auto.",
+    ),
+  ).toBeInTheDocument();
+  expect(mocks.adapter.setContainerSetpoint).not.toHaveBeenCalled();
+  expect(mocks.adapter.setContainerControl).not.toHaveBeenCalled();
+
+  // The field is there to take a valid speed, which is written and confirmed before the mode.
+  fireEvent.change(modal.getByLabelText("Fan speed (%)"), { target: { value: "60" } });
+  saveCooler(modal);
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Manage dry cooler settings" })).toBeNull());
+  expect(mocks.adapter.setContainerSetpoint).toHaveBeenCalledWith(
+    "dry_cooler_manual_speed_percent",
+    60,
+    expect.anything(),
+  );
+  expect(mocks.adapter.setContainerControl).toHaveBeenCalledWith("dry_cooler_auto", false, expect.anything());
+  expect(mocks.adapter.setContainerSetpoint.mock.invocationCallOrder[0]).toBeLessThan(
+    mocks.adapter.setContainerControl.mock.invocationCallOrder[0],
+  );
+});
+
+test("says the mode was not changed when the fan speed write is rejected in Auto", async () => {
+  mocks.adapter.getContainerSettings.mockResolvedValue(rangedCooler(true, 50));
+  mocks.adapter.setContainerSetpoint.mockRejectedValue(
+    new Error("Controller readback did not match the requested change. Check the current setting before trying again."),
+  );
+  render(<Controls />);
+  const modal = await openCooler();
+  fireEvent.click(modal.getByRole("button", { name: "Manual" }));
+  fireEvent.change(modal.getByLabelText("Fan speed (%)"), { target: { value: "65" } });
+  saveCooler(modal);
+
+  expect(
+    await modal.findByText(
+      "Controller readback did not match the requested change. Check the current setting before trying again. The mode was not changed; the dry cooler is still in Auto.",
+    ),
+  ).toBeInTheDocument();
+  await act(async () => {});
+  expect(mocks.adapter.setContainerSetpoint).toHaveBeenCalledOnce();
+  expect(mocks.adapter.setContainerControl).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog", { name: "Manage dry cooler settings" })).toBeInTheDocument();
+});
+
+test("shows a failed mode write in the Manage modal", async () => {
+  mocks.adapter.getContainerSettings.mockResolvedValue(rangedCooler(true, 50));
+  mocks.adapter.setContainerControl.mockRejectedValue(
+    new Error(
+      "The command was sent, but controller readback is unavailable. Check the current setting before trying again.",
+    ),
+  );
+  render(<Controls />);
+  const modal = await openCooler();
+  fireEvent.click(modal.getByRole("button", { name: "Manual" }));
+  saveCooler(modal);
+
+  expect(await modal.findByText(/controller readback is unavailable/)).toBeInTheDocument();
+  // The reported speed was valid and untouched, so only the mode was sent.
+  expect(mocks.adapter.setContainerSetpoint).not.toHaveBeenCalled();
+  expect(mocks.adapter.setContainerControl).toHaveBeenCalledOnce();
+  expect(screen.getByRole("dialog", { name: "Manage dry cooler settings" })).toBeInTheDocument();
+});
