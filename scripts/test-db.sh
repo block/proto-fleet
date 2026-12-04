@@ -33,7 +33,13 @@ case "${1:-}" in
   *) echo "Usage: $0 test GO_TEST_ARGS... | down | prune" >&2; exit 2 ;;
 esac
 
-"${compose[@]}" up --build --wait --wait-timeout 90 test-db >&2
+up=("${compose[@]}" up --build --wait --wait-timeout 90 test-db)
+# Parallel first runs race to create the container. A run that loses the race
+# finds the container on its second attempt and waits for it.
+"${up[@]}" >&2 || {
+  echo "Retrying once, in case a parallel run is creating $project/test-db." >&2
+  "${up[@]}" >&2
+}
 address=$("${compose[@]}" port test-db 5432)
 if [[ ! "$address" =~ ^127\.0\.0\.1:[0-9]+$ ]]; then
   echo "Expected a loopback port for $project/test-db, got '$address'." >&2

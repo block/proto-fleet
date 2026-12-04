@@ -432,6 +432,7 @@ case "$1 $*" in
     printf 'fleet-test-db-volume-only\t%s/gone-too\n' "$STUB_ROOT"
     ;;
   *" port "*) printf '%s\n' "${STUB_PORT:-127.0.0.1:55432}" ;;
+  *" up "*) [ -z "${STUB_UP_FAILS_ONCE:-}" ] || ! rm "$STUB_UP_FAILS_ONCE" 2>/dev/null ;;
 esac
 STUB
 cat >"$test_db_fixture/bin/go" <<'STUB'
@@ -486,6 +487,15 @@ test_db_status=0
 STUB_PORT=0.0.0.0:5432 run_test_db test ./internal/example 2>/dev/null || test_db_status=$?
 if [ "$test_db_status" -ne 1 ] || grep -q '^test ' "$test_db_fixture/go.log"; then
   echo "test-db.sh must stop before go test when the database port is not on loopback" >&2
+  exit 1
+fi
+
+reset_test_db_logs
+touch "$test_db_fixture/up-fails-once"
+test_db_status=0
+STUB_UP_FAILS_ONCE="$test_db_fixture/up-fails-once" run_test_db test ./internal/example 2>/dev/null || test_db_status=$?
+if [ "$test_db_status" -ne 0 ] || [ "$(grep -c ' up ' "$test_db_fixture/docker.log")" -ne 2 ] || ! grep -q '^test ./internal/example|' "$test_db_fixture/go.log"; then
+  echo "test-db.sh must retry up once when a parallel first run creates the container" >&2
   exit 1
 fi
 
