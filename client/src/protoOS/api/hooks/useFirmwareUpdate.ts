@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AdapterRequestOptions } from "@/protoOS/api/adapters/types";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { AUTH_ACTIONS, useAccessToken, usePausedAuthAction, useSetPausedAuthAction } from "@/protoOS/store";
+import { captureAuthSession } from "@/protoOS/store/hooks/useAuth";
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 
 const useFirmwareUpdate = () => {
@@ -17,9 +18,13 @@ const useFirmwareUpdate = () => {
   // failure, as a direct call of the adapter does.
   const send = useCallback(
     async (command: (params: AdapterRequestOptions) => Promise<void>) => {
+      // A command belongs to the session that started it. After a login or a
+      // logout during the request, a 401 gets no refresh and no second request.
+      const isInitiatingSession = captureAuthSession();
       let failure: { error: unknown } | undefined;
       await authRetry({
         request: command,
+        shouldRetry: (error) => error?.status !== 401 || isInitiatingSession(),
         onError: (error) => {
           failure = { error };
         },

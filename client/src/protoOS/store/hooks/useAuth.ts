@@ -35,6 +35,15 @@ export const useLogout = () => useMinerStore((state) => state.auth.logout);
 const sessionRefreshToken = () => authTokensFromSlice(useMinerStore.getState().auth).refreshToken.value;
 
 /**
+ * Records the session that the store has now. The returned function gives
+ * `true` while the store has that session.
+ */
+export const captureAuthSession = () => {
+  const refreshToken = sessionRefreshToken();
+  return () => sessionRefreshToken() === refreshToken;
+};
+
+/**
  * The result of one refresh request: the new access token, or the failure and
  * the refresh token that the request sent.
  */

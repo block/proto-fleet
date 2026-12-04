@@ -435,6 +435,16 @@ describe("the two commands of useFirmwareUpdate", () => {
         });
       });
 
+    // Starts the check. The request stays in flight until `failCheck` runs.
+    const startCheck = async () => {
+      let failCheck!: (failure: unknown) => void;
+      check.mockImplementation(() => new Promise((_resolve, reject) => (failCheck = reject)));
+      const { result } = renderFirmware();
+      const rejected = expect(result.current.checkFirmwareUpdate()).rejects.toBe(unauthorized);
+      await waitFor(() => expect(check).toHaveBeenCalledOnce());
+      return { rejected, failCheck };
+    };
+
     // Starts the check. Its request gets a 401, and the refresh request stays
     // in flight until `settleRefresh` runs.
     const startRefresh = async () => {
@@ -448,6 +458,40 @@ describe("the two commands of useFirmwareUpdate", () => {
       await waitFor(() => expect(adapterCalls.refreshAccessToken).toHaveBeenCalledExactlyOnceWith("refresh-1"));
       return { rejected, settleRefresh };
     };
+
+    it("sends no refresh request and no second request after a login during the request", async () => {
+      const { rejected, failCheck } = await startCheck();
+
+      login();
+      await act(async () => failCheck(unauthorized));
+
+      await rejected;
+      expect(check).toHaveBeenCalledOnce();
+      expect(adapterCalls.refreshAccessToken).not.toHaveBeenCalled();
+      expect(sessionAccessToken()).toBe("access-of-new-login");
+    });
+
+    it("sends no refresh request and no second request after a logout during the request", async () => {
+      const { rejected, failCheck } = await startCheck();
+
+      act(() => store().auth.logout());
+      await act(async () => failCheck(unauthorized));
+
+      await rejected;
+      expect(check).toHaveBeenCalledOnce();
+      expect(adapterCalls.refreshAccessToken).not.toHaveBeenCalled();
+    });
+
+    it("sends no second request after a login during the refresh", async () => {
+      const { rejected, settleRefresh } = await startRefresh();
+
+      login();
+      await act(async () => settleRefresh.resolve({ accessToken: "access-2" }));
+
+      await rejected;
+      expect(check).toHaveBeenCalledOnce();
+      expect(sessionAccessToken()).toBe("access-of-new-login");
+    });
 
     it("keeps the session of a login when the refresh of the earlier session gets a 401", async () => {
       const { rejected, settleRefresh } = await startRefresh();

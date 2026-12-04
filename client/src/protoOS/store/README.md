@@ -169,6 +169,8 @@ refresh request.
   modal only when the refresh request also gets a 401. It keeps the session of a login that occurred during the
   refresh request. `useAuthRetry` is its only caller in production code. Do not call it directly, because then the
   request is not sent again.
+- `captureAuthSession` records the session that the store has. Use it with the `shouldRetry` option of
+  `useAuthRetry` for a command that must not run again in a different session. `useFirmwareUpdate` has an example.
 - `useAccessToken` gives `checkAccess`, the check that a component runs before an action. It examines the expiry
   times of the tokens. It refreshes an expired access token, and it logs out after each failure of that refresh. It
   shows the login modal only on a route that requires a login, or when an action waits for the login.
