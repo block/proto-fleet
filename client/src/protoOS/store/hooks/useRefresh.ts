@@ -1,23 +1,26 @@
 import { useCallback } from "react";
 
-import { RefreshRequest } from "@/protoOS/api/adapters/mdkV1";
-import { ErrorProps } from "@/protoOS/api/apiResponseTypes";
-
+import { authTokensFromSlice } from "../slices/authSlice";
+import useMinerStore from "../useMinerStore";
+import type { ErrorProps } from "@/protoOS/api/apiResponseTypes";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
-import { useMinerStore, useSetAuthTokens } from "@/protoOS/store";
-import { authTokensFromSlice } from "@/protoOS/store/slices/authSlice";
-
 import { accessTokenExpiryTime } from "@/shared/utils/utility";
 
 interface RefreshProps {
   onError?: (err: ErrorProps) => void;
   onSuccess?: (accessToken: string) => void | Promise<void>;
-  refreshToken: RefreshRequest["refresh_token"];
+  refreshToken: string;
 }
 
+/**
+ * Returns the function that gets a new access token with a refresh token and
+ * writes it to the session. The module is in the store, because the
+ * authentication hooks of the store are its only callers. Thus the store does
+ * not import a hook of the `api` layer.
+ */
 const useRefresh = () => {
   const { adapter } = useMinerHosting();
-  const setAuthTokens = useSetAuthTokens();
+  const setAuthTokens = useMinerStore((state) => state.auth.setAuthTokens);
 
   const refresh = useCallback(
     async ({ refreshToken, onSuccess, onError }: RefreshProps) => {
@@ -29,10 +32,10 @@ const useRefresh = () => {
           // Drop stale responses: if the store's refresh token changed while
           // this request was in flight (logout, password rotation, login as a
           // different user), writing A's access token on top of B's refresh
-          // token mixes sessions and breaks subsequent calls. Surface through
-          // onError (non-401 so no logout) so the shared refreshPromise in
-          // useAuthErrors settles — otherwise it would hang forever and every
-          // later 401 handler would block on it.
+          // token mixes sessions and breaks subsequent calls. Report the drop
+          // through onError. Then each caller of the shared refresh request
+          // (`useSharedRefresh` in useAuth.ts) gets a failure. The status is
+          // not a 401, so `handleAuthErrors` does not log out.
           if (authTokens.refreshToken?.value !== refreshToken) {
             onError?.({
               status: 0,
@@ -47,10 +50,7 @@ const useRefresh = () => {
               expiry: accessTokenExpiryTime(),
             },
           });
-          // Catch to prevent retry errors from triggering refresh's onError (which logs out).
-          return Promise.resolve(onSuccess?.(accessTokenValue)).catch((err) => {
-            console.warn("Retry after token refresh failed:", err);
-          });
+          return onSuccess?.(accessTokenValue);
         })
         .catch((err: any) => {
           onError?.(err);

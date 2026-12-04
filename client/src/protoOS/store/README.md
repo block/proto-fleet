@@ -154,6 +154,33 @@ const chartData = useChartDataForMetric("hashrate");
 If no hook gives the data, read `useMinerStore` with a selector. Use `useShallow` from `zustand/react/shallow` when
 the selector makes a new array or object.
 
+## Authentication
+
+A miner with bearer authentication gives a 401 when the access token is not valid. The hooks in `hooks/useAuth.ts`
+and `hooks/useAuthRetry.ts` recover from this. For a miner that ProtoFleet hosts, the proxy of ProtoFleet does the
+authentication, and the adapter sends no bearer token. For that miner, `useAuthRetry` and `useAuthErrors` send no
+refresh request.
+
+- `useAuthRetry` wraps a request of the adapter. After a 401, it refreshes the access token and sends the request
+  again one time. Use it for each request that needs authentication, also for a request that a hook polls. It
+  ignores a failure of a request that its `signal` cancelled. After a cancel during the refresh, it sends no second
+  request and reports no failure.
+- `useAuthErrors` gives `handleAuthErrors`, which refreshes the token after a 401. It logs out and shows the login
+  modal only when the refresh request also gets a 401. It keeps the session of a login that occurred during the
+  refresh request. `useAuthRetry` is its only caller in production code. Do not call it directly, because then the
+  request is not sent again.
+- `captureAuthSession` records the session that the store has. Use it with the `shouldRetry` option of
+  `useAuthRetry` for a command that must not run again in a different session. `useFirmwareUpdate` has an example.
+- `hasAuthSession` tells if the store has a session. Use it with the `shouldRetry` option for a read that also runs
+  on a page that needs no login. With no session, the read then sends no refresh request, and the login modal does
+  not show. The cooling status read and the mining target read have this rule.
+- `useAccessToken` gives `checkAccess`, the check that a component runs before an action. It examines the expiry
+  times of the tokens. It refreshes an expired access token, and it logs out after each failure of that refresh. It
+  shows the login modal only on a route that requires a login, or when an action waits for the login.
+
+`hooks/useRefresh.ts` has the refresh request. `useAuthErrors` and `useAccessToken` share one request: a caller that
+needs a new token while a request is in flight waits for that request.
+
 ## Format values
 
 `utils/telemetryUtils.ts` converts and formats measurements:
