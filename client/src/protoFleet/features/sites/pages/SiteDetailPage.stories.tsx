@@ -4,7 +4,7 @@ import { create } from "@bufbuild/protobuf";
 import type { Meta, StoryObj } from "@storybook/react";
 
 import SiteDetailPage from "./SiteDetailPage";
-import { buildingsClient, sitesClient } from "@/protoFleet/api/clients";
+import { buildingsClient, containersClient, sitesClient, telemetryClient } from "@/protoFleet/api/clients";
 import {
   BuildingSchema,
   BuildingWithCountsSchema,
@@ -12,12 +12,19 @@ import {
   GetBuildingStatsResponseSchema,
   ListBuildingsResponseSchema,
 } from "@/protoFleet/api/generated/buildings/v1/buildings_pb";
+import { ListContainersResponseSchema } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import {
   GetSiteStatsResponseSchema,
   ListSitesResponseSchema,
   SiteSchema,
   SiteWithCountsSchema,
 } from "@/protoFleet/api/generated/sites/v1/sites_pb";
+import {
+  AggregationType,
+  GetCombinedMetricsResponseSchema,
+  MeasurementType,
+  MetricSchema,
+} from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import { SitesContext } from "@/protoFleet/api/SitesContext";
 import { useFleetStore } from "@/protoFleet/store";
 
@@ -43,9 +50,12 @@ interface SiteDetailScenario {
   postalCode: string;
   powerCapacityMw: number;
   buildings: BuildingFixture[];
+  // Chart series for the Performance section. The other scenarios do not
+  // grant fleet:read, so the page hides the charts.
+  performance?: { hashrateThs: number; powerKw: number };
 }
 
-type ScenarioKey = "mixed" | "single" | "dense" | "longNames" | "empty";
+type ScenarioKey = "mixed" | "single" | "dense" | "longNames" | "empty" | "singleContainer";
 
 interface SiteDetailStoryProps {
   scenario: ScenarioKey;
@@ -174,6 +184,30 @@ const SCENARIOS: Record<ScenarioKey, SiteDetailScenario> = {
     powerCapacityMw: 64,
     buildings: longNameBuildings,
   },
+  // One CT1 container, no power capacity set. The container has incomplete
+  // board coverage, so the server sends efficiency estimates.
+  singleContainer: {
+    name: "Container Yard",
+    city: "Austin",
+    state: "TX",
+    address: "4100 Metric Blvd",
+    postalCode: "78758",
+    powerCapacityMw: 0,
+    buildings: [
+      {
+        id: 601,
+        name: "CT1 Container 1",
+        rackCount: 6,
+        deviceCount: 96,
+        hashingCount: 94,
+        brokenCount: 2,
+        offlineCount: 0,
+        sleepingCount: 0,
+        powerKw: 236.4,
+      },
+    ],
+    performance: { hashrateThs: 8_930, powerKw: 252.1 },
+  },
   empty: {
     name: "Austin Empty Site",
     city: "Austin",
@@ -233,6 +267,43 @@ const siteWithCounts = (scenario: SiteDetailScenario) =>
     deviceCount: BigInt(sum(scenario.buildings, (building) => building.deviceCount)),
   });
 
+const PERFORMANCE_BUCKET_SECONDS = 15 * 60;
+const PERFORMANCE_BUCKET_COUNT = 96;
+
+// Values are in display units, as the telemetry handler returns them.
+const makePerformanceMetrics = ({ hashrateThs, powerKw }: { hashrateThs: number; powerKw: number }) => {
+  const lastBucket = Math.floor(Date.now() / 1000 / PERFORMANCE_BUCKET_SECONDS) * PERFORMANCE_BUCKET_SECONDS;
+  return Array.from({ length: PERFORMANCE_BUCKET_COUNT }, (_, index) => {
+    const openTime = {
+      seconds: BigInt(lastBucket - (PERFORMANCE_BUCKET_COUNT - 1 - index) * PERFORMANCE_BUCKET_SECONDS),
+    };
+    const hashrate = hashrateThs * (1 + 0.03 * Math.sin(index / 6));
+    const power = powerKw * (1 + 0.02 * Math.cos(index / 9));
+    const average = (value: number) => [{ aggregationType: AggregationType.AVERAGE, value }];
+    return [
+      create(MetricSchema, {
+        measurementType: MeasurementType.HASHRATE,
+        openTime,
+        deviceCount: 1,
+        aggregatedValues: average(hashrate),
+      }),
+      create(MetricSchema, {
+        measurementType: MeasurementType.POWER,
+        openTime,
+        deviceCount: 1,
+        aggregatedValues: average(power),
+      }),
+      create(MetricSchema, {
+        measurementType: MeasurementType.EFFICIENCY,
+        openTime,
+        deviceCount: 1,
+        coverageComplete: false,
+        aggregatedValues: average((power * 1000) / hashrate),
+      }),
+    ];
+  }).flat();
+};
+
 const installMocks = (scenario: SiteDetailScenario) => {
   const siteBuildings = scenario.buildings.map(makeBuilding);
   const buildingStatsById = new Map(
@@ -249,7 +320,9 @@ const installMocks = (scenario: SiteDetailScenario) => {
   const site = siteWithCounts(scenario);
 
   useFleetStore.setState((state) => {
-    state.auth.permissions = ["site:read", "site:manage"];
+    state.auth.permissions = scenario.performance
+      ? ["site:read", "site:manage", "fleet:read"]
+      : ["site:read", "site:manage"];
     state.auth.authLoading = false;
     state.auth.isAuthenticated = true;
     state.ui.activeSite = { kind: "site", id: SITE_ID.toString(), slug: "site-1" };
@@ -274,6 +347,12 @@ const installMocks = (scenario: SiteDetailScenario) => {
       efficiencyReportingCount: deviceCount,
       powerReportingCount: deviceCount,
     });
+  const performance = scenario.performance;
+  if (performance) {
+    (telemetryClient as any).getCombinedMetrics = async () =>
+      create(GetCombinedMetricsResponseSchema, { metrics: makePerformanceMetrics(performance) });
+  }
+  (containersClient as any).listContainers = async () => create(ListContainersResponseSchema, { containers: [] });
   (buildingsClient as any).listBuildings = async () =>
     create(ListBuildingsResponseSchema, { buildings: siteBuildings });
   (buildingsClient as any).getBuildingStats = async ({ buildingId }: { buildingId: bigint }) =>
@@ -330,7 +409,7 @@ const meta: Meta<typeof SiteDetailStory> = {
     frameClassName: { table: { disable: true } },
     scenario: {
       control: "radio",
-      options: ["mixed", "single", "dense", "longNames", "empty"],
+      options: ["mixed", "single", "dense", "longNames", "empty", "singleContainer"],
     },
   },
 };
@@ -352,6 +431,10 @@ export const DenseBuildingSet: Story = {
 
 export const LongBuildingNames: Story = {
   args: { scenario: "longNames" },
+};
+
+export const SingleContainer: Story = {
+  args: { scenario: "singleContainer" },
 };
 
 export const EmptySite: Story = {

@@ -42,6 +42,49 @@ describe("SiteMetricsRow", () => {
     expect(screen.getByTestId("site-metric-efficiency")).toHaveTextContent("28.5 J/TH");
   });
 
+  it("shows a single container in kW without a capacity placeholder", () => {
+    render(
+      <SiteMetricsRow
+        locationCity="Austin"
+        locationState="TX"
+        powerCapacityMw={0}
+        buildingCount={1}
+        metrics={{
+          totalHashrateThs: 9_000,
+          totalPowerKw: 412.3,
+          avgEfficiencyJth: 24.1,
+          reportingCount: 90,
+          hashrateReportingCount: 90,
+          efficiencyReportingCount: 90,
+          powerReportingCount: 90,
+        }}
+      />,
+    );
+    expect(screen.getByTestId("site-metric-power-label")).toHaveTextContent("Miner power");
+    expect(screen.getByTestId("site-metric-power-value")).toHaveTextContent(/^412\.3 kW$/);
+  });
+
+  it("appends the capacity when one is set", () => {
+    render(
+      <SiteMetricsRow
+        locationCity="Austin"
+        locationState="TX"
+        powerCapacityMw={2}
+        buildingCount={1}
+        metrics={{
+          totalHashrateThs: 9_000,
+          totalPowerKw: 412.3,
+          avgEfficiencyJth: 24.1,
+          reportingCount: 90,
+          hashrateReportingCount: 90,
+          efficiencyReportingCount: 90,
+          powerReportingCount: 90,
+        }}
+      />,
+    );
+    expect(screen.getByTestId("site-metric-power-value")).toHaveTextContent("412.3 kW / 2.0 MW");
+  });
+
   it("renders em dashes when no devices are reporting", () => {
     render(
       <SiteMetricsRow

@@ -37,6 +37,10 @@ const COLOR_MAP = {
 
 const identity = (value: number) => value;
 
+// The server fills an efficiency bucket that has no stored value from total
+// power and total hashrate, and marks it with coverageComplete=false.
+const EFFICIENCY_ESTIMATE_NOTE = "Coverage is incomplete for some intervals. Their efficiency is an estimate.";
+
 const ACTIVE_KEYS = ["avg", "max", "min"];
 const TOOLTIP_KEYS = ["avg"];
 
@@ -106,8 +110,11 @@ function ChartPanel({
   transform,
   formatStat,
   connectNulls,
+  note,
 }: {
   label: string;
+  /** Shown under the chart when the series needs an explanation. */
+  note?: string;
   cardSurface?: "elevated" | "overlay";
   connectNulls?: boolean;
   metrics: Metric[] | undefined;
@@ -230,6 +237,11 @@ function ChartPanel({
             </div>
           </div>
         ) : null}
+        {note ? (
+          <p className="px-2 pt-2 text-200 text-text-primary-50" data-testid="chart-panel-note">
+            {note}
+          </p>
+        ) : null}
       </div>
     </ChartWidget>
   );
@@ -263,6 +275,10 @@ export function DeviceSetPerformanceSection({
   const powerMetrics = useMemo(
     () => allMetrics?.filter((m) => m.measurementType === MeasurementType.POWER),
     [allMetrics],
+  );
+  const efficiencyIsEstimated = useMemo(
+    () => efficiencyMetrics?.some((m) => m.coverageComplete === false && m.aggregatedValues.length > 0) ?? false,
+    [efficiencyMetrics],
   );
   const hashrateTransform = useMemo(
     () => (metrics: Metric[]) => {
@@ -374,6 +390,7 @@ export function DeviceSetPerformanceSection({
         duration={duration}
         transform={efficiencyTransform}
         formatStat={defaultFormatStat}
+        note={efficiencyIsEstimated ? EFFICIENCY_ESTIMATE_NOTE : undefined}
       />
       <ChartPanel
         cardSurface={cardSurface}

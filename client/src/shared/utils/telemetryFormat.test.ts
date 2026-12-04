@@ -7,6 +7,7 @@ import {
   formatHashrate,
   formatHashrateOrDash,
   formatHashrateWithUnit,
+  formatPower,
   formatPowerMwOrDash,
   formatPowerUsedCapacity,
   formatTempRange,
@@ -45,17 +46,41 @@ describe("formatHashrate", () => {
   });
 });
 
+describe("formatPower", () => {
+  it("returns null when power is unknown", () => {
+    expect(formatPower(null)).toBeNull();
+  });
+
+  it("uses kW below 1 MW so a small site does not show 0.0 MW", () => {
+    expect(formatPower(0)).toBe("0.0 kW");
+    expect(formatPower(42)).toBe("42.0 kW");
+    expect(formatPower(412.34)).toBe("412.3 kW");
+    expect(formatPower(999.9)).toBe("999.9 kW");
+  });
+
+  it("uses MW from 1 MW and separates thousands", () => {
+    expect(formatPower(1_000)).toBe("1.0 MW");
+    expect(formatPower(12_345)).toBe("12.3 MW");
+    expect(formatPower(1_039_100)).toBe("1,039.1 MW");
+  });
+});
+
 describe("formatPowerUsedCapacity", () => {
-  it("formats used MW and capacity MW", () => {
-    // kW → MW: 12_345 kW / 1000 = 12.3 MW
+  it("shows the unit once when used and capacity have the same unit", () => {
     expect(formatPowerUsedCapacity(12_345, 20)).toBe("12.3 / 20.0 MW");
+    expect(formatPowerUsedCapacity(412.3, 0.5)).toBe("412.3 / 500.0 kW");
   });
 
-  it("shows an em dash for the missing side when capacity is unset", () => {
-    expect(formatPowerUsedCapacity(5_000, 0)).toBe("5.0 / — MW");
+  it("keeps each unit when used is in kW and capacity is in MW", () => {
+    expect(formatPowerUsedCapacity(412.3, 20)).toBe("412.3 kW / 20.0 MW");
   });
 
-  it("shows an em dash for the missing side when usage is unknown", () => {
+  it("shows only the used power when capacity is unset", () => {
+    expect(formatPowerUsedCapacity(5_000, 0)).toBe("5.0 MW");
+    expect(formatPowerUsedCapacity(412.3, 0)).toBe("412.3 kW");
+  });
+
+  it("shows an em dash for the used side when usage is unknown", () => {
     expect(formatPowerUsedCapacity(null, 20)).toBe("— / 20.0 MW");
   });
 

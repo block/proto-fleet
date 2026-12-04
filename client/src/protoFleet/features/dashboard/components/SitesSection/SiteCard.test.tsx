@@ -62,6 +62,15 @@ describe("SiteCard", () => {
     expect(screen.getByTestId("dashboard-site-card-7-temperature")).toHaveTextContent("30–60 °C");
   });
 
+  it("shows a small site's power in kW", () => {
+    mockStats.current = makeStats({ totalPowerKw: 42 });
+    renderCard(makeSite(7, "Austin", "austin"));
+
+    const power = screen.getByTestId("dashboard-site-card-7-power");
+    expect(within(power).getByText("Miner power")).toBeInTheDocument();
+    expect(within(power).getByText("42.0 kW")).toBeInTheDocument();
+  });
+
   it("renders the health bar once stats load", () => {
     mockStats.current = makeStats();
     renderCard(makeSite(7, "Austin", "austin"));

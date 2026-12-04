@@ -71,7 +71,11 @@ vi.mock("@/protoFleet/api/useSiteStats", () => ({
 }));
 
 vi.mock("@/protoFleet/components/DeviceSetPerformanceSection", () => ({
-  DeviceSetPerformanceSection: () => <div data-testid="device-set-performance-section">Performance charts</div>,
+  DeviceSetPerformanceSection: ({ inputUnits }: { inputUnits?: string }) => (
+    <div data-testid="device-set-performance-section" data-input-units={inputUnits}>
+      Performance charts
+    </div>
+  ),
 }));
 
 vi.mock("@/protoFleet/features/sites/components/SiteModals", () => ({
@@ -241,7 +245,8 @@ describe("SiteDetailPage", () => {
     renderPage("/sites/7");
 
     expect(await screen.findByTestId("site-detail-performance")).toBeInTheDocument();
-    expect(screen.getByTestId("device-set-performance-section")).toBeInTheDocument();
+    // The API returns display units; the legacy guess scales a large container wrongly.
+    expect(screen.getByTestId("device-set-performance-section")).toHaveAttribute("data-input-units", "display");
 
     await waitFor(() =>
       expect(useTelemetryMetricsMock).toHaveBeenCalledWith(expect.objectContaining({ siteIds: [7n], enabled: true })),

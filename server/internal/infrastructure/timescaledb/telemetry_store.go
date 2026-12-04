@@ -626,6 +626,16 @@ func (s *TimescaleTelemetryStore) StreamTelemetryUpdates(ctx context.Context, qu
 // - Hourly aggregates (device_metrics_hourly) for queries 24h-10d
 // - Daily aggregates (device_metrics_daily) for queries > 10d
 func (s *TimescaleTelemetryStore) GetCombinedMetrics(ctx context.Context, query models.CombinedMetricsQuery) (models.CombinedMetric, error) {
+	result, err := s.storedCombinedMetrics(ctx, query)
+	if err != nil {
+		return result, err
+	}
+	result.Metrics = deriveMissingEfficiency(result.Metrics, query.MeasurementTypes, query.AggregationTypes)
+	return result, nil
+}
+
+// storedCombinedMetrics reads the series as stored, before any derived values.
+func (s *TimescaleTelemetryStore) storedCombinedMetrics(ctx context.Context, query models.CombinedMetricsQuery) (models.CombinedMetric, error) {
 	startTime, endTime := s.getTimeRange(query.TimeRange)
 	if len(query.DeviceIDs) == 1 {
 		container, err := s.queries.IsContainerMetricSelector(ctx, string(query.DeviceIDs[0]))
