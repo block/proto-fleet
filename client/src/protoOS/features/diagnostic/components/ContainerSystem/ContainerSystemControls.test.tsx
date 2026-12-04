@@ -399,7 +399,7 @@ test("asks for a valid fan speed before switching to Manual on an out-of-range r
 test("says the mode command was not sent when the fan speed write is rejected in Auto", async () => {
   mocks.adapter.getContainerSettings.mockResolvedValue(rangedCooler(true, 50));
   mocks.adapter.setContainerSetpoint.mockRejectedValue(
-    new Error("Controller readback did not match the requested change. Check the current setting before trying again."),
+    new Error("The controller did not apply the change. Check the current setting before trying again."),
   );
   render(<Controls />);
   const modal = await openCooler();
@@ -409,7 +409,7 @@ test("says the mode command was not sent when the fan speed write is rejected in
 
   expect(
     await modal.findByText(
-      "Controller readback did not match the requested change. Check the current setting before trying again. The mode command was not sent.",
+      "The controller did not apply the change. Check the current setting before trying again. The mode command was not sent.",
     ),
   ).toBeInTheDocument();
   await act(async () => {});
@@ -422,7 +422,7 @@ test("shows a failed mode write in the Manage modal", async () => {
   mocks.adapter.getContainerSettings.mockResolvedValue(rangedCooler(true, 50));
   mocks.adapter.setContainerControl.mockRejectedValue(
     new Error(
-      "The command was sent, but controller readback is unavailable. Check the current setting before trying again.",
+      "The command was sent, but the controller could not confirm it. Check the current setting before trying again.",
     ),
   );
   render(<Controls />);
@@ -430,7 +430,7 @@ test("shows a failed mode write in the Manage modal", async () => {
   fireEvent.click(modal.getByRole("button", { name: "Manual" }));
   saveCooler(modal);
 
-  expect(await modal.findByText(/controller readback is unavailable/)).toBeInTheDocument();
+  expect(await modal.findByText(/the controller could not confirm it/)).toBeInTheDocument();
   // The reported speed was valid and untouched, so only the mode was sent.
   expect(mocks.adapter.setContainerSetpoint).not.toHaveBeenCalled();
   expect(mocks.adapter.setContainerControl).toHaveBeenCalledOnce();

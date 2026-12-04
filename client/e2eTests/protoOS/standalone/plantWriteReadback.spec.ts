@@ -30,7 +30,7 @@ test("a refused manual fan speed sends no mode command and says so", async ({ pa
 
   await expect(
     dialog.getByText(
-      "Controller readback did not match the requested change. Check the current setting before trying again. The mode command was not sent.",
+      "The controller did not apply the change. Check the current setting before trying again. The mode command was not sent.",
       { exact: true },
     ),
   ).toBeVisible();

@@ -829,12 +829,10 @@ export class MdkV2Adapter implements MinerAdapter {
     if (!confirmation || confirmation.state === V2PlantWriteConfirmationState.PLANT_WRITE_CONFIRMATION_STATE_CONFIRMED)
       return;
     if (confirmation.state === V2PlantWriteConfirmationState.PLANT_WRITE_CONFIRMATION_STATE_MISMATCH) {
-      throw new Error(
-        "Controller readback did not match the requested change. Check the current setting before trying again.",
-      );
+      throw new Error("The controller did not apply the change. Check the current setting before trying again.");
     }
     throw new Error(
-      "The command was sent, but controller readback is unavailable. Check the current setting before trying again.",
+      "The command was sent, but the controller could not confirm it. Check the current setting before trying again.",
     );
   }
 

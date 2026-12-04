@@ -1500,8 +1500,12 @@ describe("MdkV2Adapter", () => {
         powerServiceSetContainerSetpoint: vi.fn().mockResolvedValue({ data: { confirmation: { state } } }),
       }),
     );
-    await expect(adapter.setContainerControl("coolant_pump", false)).rejects.toThrow(/readback/);
-    await expect(adapter.setContainerSetpoint("coolant_pump_speed_hz", 45)).rejects.toThrow(/readback/);
+    await expect(adapter.setContainerControl("coolant_pump", false)).rejects.toThrow(
+      /Check the current setting before trying again/,
+    );
+    await expect(adapter.setContainerSetpoint("coolant_pump_speed_hz", 45)).rejects.toThrow(
+      /Check the current setting before trying again/,
+    );
   });
 
   // The response bodies fake-ct1 returns under CT1_PLANT_WRITE_SCENARIO; its own tests pin them.
@@ -1510,14 +1514,14 @@ describe("MdkV2Adapter", () => {
       scenario: "readback-mismatch",
       state: V2PlantWriteConfirmationState.PLANT_WRITE_CONFIRMATION_STATE_MISMATCH,
       observed: { observedValue: 50, observedEnabled: true, observedAt: "2026-09-18T00:00:00Z" },
-      message: "Controller readback did not match the requested change. Check the current setting before trying again.",
+      message: "The controller did not apply the change. Check the current setting before trying again.",
     },
     {
       scenario: "readback-unavailable",
       state: V2PlantWriteConfirmationState.PLANT_WRITE_CONFIRMATION_STATE_UNAVAILABLE,
       observed: {},
       message:
-        "The command was sent, but controller readback is unavailable. Check the current setting before trying again.",
+        "The command was sent, but the controller could not confirm it. Check the current setting before trying again.",
     },
   ])("reports the simulator's $scenario confirmation as a failed write", async ({ state, observed, message }) => {
     const source = V2PlantWriteConfirmationSource.PLANT_WRITE_CONFIRMATION_SOURCE_CONTROLLER_REGISTER;
