@@ -1490,6 +1490,18 @@ func (q *retryingQuerier) CountComponentsWithErrors(ctx context.Context, arg Cou
 	return result, err
 }
 
+func (q *retryingQuerier) CountContainerModulesByState(ctx context.Context, arg CountContainerModulesByStateParams) (CountContainerModulesByStateRow, error) {
+	var result CountContainerModulesByStateRow
+	err := q.retrier.RetryQuery(ctx, "CountContainerModulesByState", func() error {
+		callResult, callErr := q.next.CountContainerModulesByState(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) CountCurtailmentAutomationRulesByMQTTSource(ctx context.Context, arg CountCurtailmentAutomationRulesByMQTTSourceParams) (int64, error) {
 	var result int64
 	err := q.retrier.RetryQuery(ctx, "CountCurtailmentAutomationRulesByMQTTSource", func() error {

@@ -1,8 +1,8 @@
 import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
+import useMinerStore from "../useMinerStore";
 import { useRefresh } from "./useRefresh";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
-import { useMinerStore, useSetAuthTokens } from "@/protoOS/store";
 
 const mockRefreshToken = vi.fn();
 const mockSetAuthTokens = vi.fn();
@@ -11,12 +11,11 @@ vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
   useMinerHosting: vi.fn(),
 }));
 
-vi.mock("@/protoOS/store", () => ({
-  __esModule: true,
-  useMinerStore: {
-    getState: vi.fn(),
-  },
-  useSetAuthTokens: vi.fn(),
+vi.mock("../useMinerStore", () => ({
+  default: Object.assign(
+    vi.fn((selector: (state: unknown) => unknown) => selector({ auth: { setAuthTokens: mockSetAuthTokens } })),
+    { getState: vi.fn() },
+  ),
 }));
 
 describe("useRefresh", () => {
@@ -38,7 +37,6 @@ describe("useRefresh", () => {
         },
       },
     });
-    (useSetAuthTokens as Mock).mockReturnValue(mockSetAuthTokens);
   });
 
   test("merges the refreshed access token with the latest store auth tokens", async () => {
@@ -87,8 +85,8 @@ describe("useRefresh", () => {
 
     expect(mockSetAuthTokens).not.toHaveBeenCalled();
     expect(onSuccess).not.toHaveBeenCalled();
-    // onError must still fire (non-401 so useAuthErrors doesn't log out) so
-    // the shared refreshPromise in useAuthErrors settles instead of hanging.
+    // onError must still fire. Then each caller of the shared refresh request
+    // gets a failure. The status is not a 401, so useAuthErrors does not log out.
     expect(onError).toHaveBeenCalledWith(expect.objectContaining({ status: 0 }));
   });
 });

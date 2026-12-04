@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1522,6 +1523,456 @@ func TestTelemetryStore_GetCombinedMetrics_MultiDayRangeGetsNoRawTail(t *testing
 	assert.True(t, result.Metrics[0].OpenTime.Equal(materialized.Truncate(time.Hour)),
 		"expected hour-aligned bucket, got %s", result.Metrics[0].OpenTime)
 	assert.Equal(t, float64(500), aggValues(result.Metrics[0].AggregatedValues)[models.AggregationTypeAverage])
+}
+
+func TestTelemetryStore_GetCombinedMetrics_DailyRangeServesRecentDaysFromHourlyAndRawTail(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
+	// Arrange: the daily aggregate is materialized through yesterday, as the
+	// summary worker leaves it at best, and the hourly aggregate through the
+	// last complete hour. Points in the days the daily tier also holds must be
+	// served once, from the tail, at the requested granularity.
+	db := testutil.GetTestDB(t)
+	store, err := timescaledb.NewTelemetryStore(db, timescaledb.DefaultConfig())
+	require.NoError(t, err)
+	identifier := fmt.Sprintf("daily-tail-device-%d", time.Now().UnixNano())
+	t.Cleanup(func() { cleanupDeviceMetrics(t, db, identifier) })
+
+	var materializedOnly bool
+	require.NoError(t, db.QueryRowContext(t.Context(),
+		`SELECT materialized_only FROM timescaledb_information.continuous_aggregates WHERE view_name = 'device_metrics_daily'`,
+	).Scan(&materializedOnly))
+	require.True(t, materializedOnly, "device_metrics_daily must not fill unmaterialized days from raw data")
+
+	const day = 24 * time.Hour
+	end := time.Now().UTC().Truncate(time.Second)
+	start := end.Add(-30 * day)
+	today := end.Truncate(day)
+	tailBoundary := end.Add(-48 * time.Hour).Truncate(day)
+	store.SetNowForTest(end)
+
+	bodyPoint := end.Add(-10 * day)
+	overlapPoint := tailBoundary.Add(90 * time.Minute)
+	yesterdayPoint := today.Add(-6 * time.Hour)
+	recentHourPoint := end.Add(-5 * time.Hour)
+	rawPoint := end.Add(-100 * time.Minute)
+	insertTestMetrics(t, db, identifier, bodyPoint, 100, 60)
+	insertTestMetrics(t, db, identifier, overlapPoint, 200, 60)
+	insertTestMetrics(t, db, identifier, yesterdayPoint, 300, 60)
+	insertTestMetrics(t, db, identifier, recentHourPoint, 400, 60)
+	insertTestMetrics(t, db, identifier, rawPoint, 500, 60)
+	dailyStart := start.Truncate(day)
+	testutil.RefreshContinuousAggregate(t, db, "device_metrics_daily", &dailyStart, &today)
+	refreshMetricsHourlyAggregate(t, db, tailBoundary.Add(-day), end.Truncate(time.Hour))
+
+	slide := 45 * time.Minute
+
+	// Act
+	result, err := store.GetCombinedMetrics(t.Context(), models.CombinedMetricsQuery{
+		DeviceIDs:        []models.DeviceIdentifier{models.DeviceIdentifier(identifier)},
+		MeasurementTypes: []models.MeasurementType{models.MeasurementTypeHashrate},
+		TimeRange:        models.TimeRange{StartTime: &start, EndTime: &end},
+		SlideInterval:    &slide,
+	})
+
+	// Assert: daily body before the tail boundary, hour buckets from the
+	// hourly aggregate, then a raw bucket at the requested granularity. Each
+	// point appears exactly once, in ascending, non-overlapping buckets.
+	require.NoError(t, err)
+	type point struct {
+		openTime string
+		value    float64
+	}
+	want := []point{
+		{bodyPoint.Truncate(day).Format(time.RFC3339), 100},
+		{overlapPoint.Truncate(time.Hour).Format(time.RFC3339), 200},
+		{yesterdayPoint.Truncate(time.Hour).Format(time.RFC3339), 300},
+		{recentHourPoint.Truncate(time.Hour).Format(time.RFC3339), 400},
+		{rawPoint.Truncate(slide).Format(time.RFC3339), 500},
+	}
+	got := make([]point, 0, len(result.Metrics))
+	for _, m := range result.Metrics {
+		got = append(got, point{m.OpenTime.UTC().Format(time.RFC3339), aggValues(m.AggregatedValues)[models.AggregationTypeAverage]})
+	}
+	require.Equal(t, want, got)
+
+	openTimes := make([]time.Time, len(result.Metrics))
+	for i, m := range result.Metrics {
+		openTimes[i] = m.OpenTime
+	}
+	assert.False(t, openTimes[0].Add(day).After(openTimes[1]), "tail must not overlap the last daily bucket")
+	assert.False(t, openTimes[1].Before(tailBoundary), "tail must start at the tail boundary")
+	assert.True(t, openTimes[3].After(end.Add(-day)), "expected an hourly point inside the last 24h")
+	for i := 1; i < len(openTimes); i++ {
+		assert.True(t, openTimes[i].After(openTimes[i-1]), "buckets must be strictly ascending")
+	}
+}
+
+func TestTelemetryStore_GetCombinedMetrics_OrgDailyTailMergesHourlyBucketsLikeDailyBody(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
+	// Arrange: a 90d org-wide request asks for 2.25h buckets, so the hourly
+	// part of the tail merges hours into 3h buckets anchored at the tail
+	// boundary. Two devices report in three hours of the first merged bucket
+	// and once in the last daily-body day; a peer org device reports in the
+	// same hours. Daily and hourly aggregates cover both days, so a seam that
+	// served a day from both tiers would count it twice.
+	dbSvc := testutil.NewDatabaseService(t, nil)
+	db := dbSvc.DB
+	store, err := timescaledb.NewTelemetryStore(db, timescaledb.DefaultConfig())
+	require.NoError(t, err)
+	ctx := t.Context()
+
+	orgID := dbSvc.CreateSuperAdminUser().OrganizationID
+	otherOrgID := dbSvc.CreateSuperAdminUser2().OrganizationID
+	first := dbSvc.CreateDevice(orgID, "proto")
+	second := dbSvc.CreateDevice(orgID, "proto")
+	peer := dbSvc.CreateDevice(otherOrgID, "proto")
+
+	const day = 24 * time.Hour
+	end := time.Now().UTC().Truncate(time.Second)
+	start := end.Add(-90 * day)
+	tailBoundary := end.Add(-48 * time.Hour).Truncate(day)
+	store.SetNowForTest(end)
+	bodyDay := tailBoundary.Add(-day)
+	sample := func(identifier string, at time.Time, hashRate, temp float64) modelsV2.DeviceMetrics {
+		return modelsV2.DeviceMetrics{
+			DeviceIdentifier: identifier,
+			Timestamp:        at,
+			HashrateHS:       &modelsV2.MetricValue{Value: hashRate},
+			TempC:            &modelsV2.MetricValue{Value: temp},
+		}
+	}
+	require.NoError(t, store.StoreDeviceMetrics(ctx,
+		sample(first.ID, bodyDay.Add(2*time.Hour), 400, 50),
+		sample(second.ID, bodyDay.Add(2*time.Hour), 600, 40),
+		sample(peer.ID, bodyDay.Add(2*time.Hour), 50_000, 95),
+		sample(first.ID, tailBoundary.Add(10*time.Minute), 100, 60),
+		sample(first.ID, tailBoundary.Add(2*time.Hour+10*time.Minute), 300, 90),
+		sample(second.ID, tailBoundary.Add(time.Hour+10*time.Minute), 1000, 30),
+		sample(first.ID, tailBoundary.Add(3*time.Hour+10*time.Minute), 500, 50),
+		sample(peer.ID, tailBoundary.Add(10*time.Minute), 50_000, 95),
+	))
+	refreshStart, refreshEnd := bodyDay.Add(-day), tailBoundary.Add(day)
+	testutil.RefreshContinuousAggregate(t, db, "device_metrics_daily", &refreshStart, &refreshEnd)
+	testutil.RefreshContinuousAggregate(t, db, "device_status_daily", &refreshStart, &refreshEnd)
+	refreshMetricsHourlyAggregate(t, db, refreshStart, refreshEnd)
+	refreshStatusHourlyAggregate(t, db, refreshStart, refreshEnd)
+
+	slide := 8100 * time.Second
+
+	// Act
+	result, err := store.GetCombinedMetrics(ctx, models.CombinedMetricsQuery{
+		OrganizationID:   orgID,
+		MeasurementTypes: []models.MeasurementType{models.MeasurementTypeHashrate, models.MeasurementTypeTemperature},
+		AggregationTypes: []models.AggregationType{models.AggregationTypeAverage, models.AggregationTypeMax},
+		TimeRange:        models.TimeRange{StartTime: &start, EndTime: &end},
+		SlideInterval:    &slide,
+	})
+
+	// Assert: the daily body bucket, then the first merged bucket at the tail
+	// boundary. Hashrate sums the per-device averages and temperature weights
+	// device averages by samples, as the daily body does; the peer org is
+	// excluded. The sample after the first 3h gets its own bucket, which a
+	// daily bucket would not.
+	require.NoError(t, err)
+	require.Len(t, result.Metrics, 6)
+	metricAt := func(mt models.MeasurementType, at time.Time) models.Metric {
+		t.Helper()
+		for _, m := range result.Metrics {
+			if m.MeasurementType == mt && m.OpenTime.Equal(at) {
+				return m
+			}
+		}
+		require.Failf(t, "missing metric", "%s at %s", mt.String(), at)
+		return models.Metric{}
+	}
+	bodyHashrate := metricAt(models.MeasurementTypeHashrate, bodyDay)
+	assert.Equal(t, int32(2), bodyHashrate.DeviceCount)
+	assert.InDelta(t, 1000, aggValues(bodyHashrate.AggregatedValues)[models.AggregationTypeAverage], 1e-9)
+	hashrate := metricAt(models.MeasurementTypeHashrate, tailBoundary)
+	assert.Equal(t, int32(2), hashrate.DeviceCount)
+	assert.InDelta(t, 1200, aggValues(hashrate.AggregatedValues)[models.AggregationTypeAverage], 1e-9)
+	assert.InDelta(t, 1300, aggValues(hashrate.AggregatedValues)[models.AggregationTypeMax], 1e-9)
+	temperature := metricAt(models.MeasurementTypeTemperature, tailBoundary)
+	assert.InDelta(t, 60, aggValues(temperature.AggregatedValues)[models.AggregationTypeAverage], 1e-9)
+	assert.InDelta(t, 90, aggValues(temperature.AggregatedValues)[models.AggregationTypeMax], 1e-9)
+	second3h := metricAt(models.MeasurementTypeHashrate, tailBoundary.Add(3*time.Hour))
+	assert.InDelta(t, 500, aggValues(second3h.AggregatedValues)[models.AggregationTypeAverage], 1e-9)
+
+	// Each bucket appears once and counts each org device once
+	require.Len(t, result.TemperatureStatusCounts, 3)
+	statuses := result.TemperatureStatusCounts
+	assert.True(t, statuses[0].Timestamp.Equal(bodyDay), "expected daily body bucket, got %s", statuses[0].Timestamp)
+	assert.Equal(t, int32(2), statuses[0].OkCount)
+	assert.Zero(t, statuses[0].CriticalCount, "exclude devices from other organizations")
+	assert.True(t, statuses[1].Timestamp.Equal(tailBoundary), "expected first tail bucket, got %s", statuses[1].Timestamp)
+	assert.Equal(t, int32(2), statuses[1].OkCount, "count each device once per merged bucket")
+	assert.Zero(t, statuses[1].CriticalCount, "exclude devices from other organizations")
+	assert.True(t, statuses[2].Timestamp.Equal(tailBoundary.Add(3*time.Hour)))
+	assert.Equal(t, int32(1), statuses[2].OkCount)
+}
+
+func TestTelemetryStore_GetCombinedMetrics_YearTailKeepsOnePointPerChartBucket(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
+	// Arrange: a 1y request asks for 32850s buckets, so the hourly tail
+	// merges hours into 10h buckets. Points sit in the first two merged
+	// buckets and in the last three hours, where the 1h raw tail would put
+	// several points into one chart bucket. All hours are materialized.
+	db := testutil.GetTestDB(t)
+	store, err := timescaledb.NewTelemetryStore(db, timescaledb.DefaultConfig())
+	require.NoError(t, err)
+	identifier := fmt.Sprintf("year-tail-device-%d", time.Now().UnixNano())
+	t.Cleanup(func() { cleanupDeviceMetrics(t, db, identifier) })
+
+	const day = 24 * time.Hour
+	end := time.Now().UTC().Truncate(time.Second)
+	start := end.Add(-365 * day)
+	tailBoundary := end.Add(-48 * time.Hour).Truncate(day)
+	store.SetNowForTest(end)
+	insertTestMetrics(t, db, identifier, tailBoundary.Add(30*time.Minute), 100, 60)
+	insertTestMetrics(t, db, identifier, tailBoundary.Add(11*time.Hour), 200, 60)
+	rawTailBoundary := end.Add(-2 * time.Hour).Truncate(time.Hour)
+	for _, offset := range []time.Duration{10 * time.Minute, 70 * time.Minute} {
+		insertTestMetrics(t, db, identifier, rawTailBoundary.Add(offset), 900, 60)
+	}
+	refreshMetricsHourlyAggregate(t, db, tailBoundary.Add(-day), end.Truncate(time.Hour))
+	refreshStatusHourlyAggregate(t, db, tailBoundary.Add(-day), end.Truncate(time.Hour))
+
+	granularity := 32850 * time.Second
+
+	// Act
+	result, err := store.GetCombinedMetrics(t.Context(), models.CombinedMetricsQuery{
+		DeviceIDs:        []models.DeviceIdentifier{models.DeviceIdentifier(identifier)},
+		MeasurementTypes: []models.MeasurementType{models.MeasurementTypeHashrate, models.MeasurementTypeTemperature},
+		TimeRange:        models.TimeRange{StartTime: &start, EndTime: &end},
+		SlideInterval:    &granularity,
+	})
+
+	// Assert: only the merged 10h buckets, which end at the raw tail
+	// boundary, and no two points in one client chart bucket
+	// (chartDataPadding.ts floors epoch milliseconds to the granularity).
+	require.NoError(t, err)
+	var openTimes []time.Time
+	for _, m := range result.Metrics {
+		if m.MeasurementType == models.MeasurementTypeHashrate {
+			openTimes = append(openTimes, m.OpenTime)
+		}
+	}
+	require.Len(t, openTimes, 2)
+	assert.True(t, openTimes[0].Equal(tailBoundary), "got %s", openTimes[0])
+	assert.True(t, openTimes[1].Equal(tailBoundary.Add(10*time.Hour)), "got %s", openTimes[1])
+
+	chartBucket := func(at time.Time) int64 { return at.UnixMilli() / granularity.Milliseconds() }
+	seen := make(map[int64]time.Time)
+	for _, at := range openTimes {
+		previous, ok := seen[chartBucket(at)]
+		assert.False(t, ok, "%s and %s share a chart bucket", previous, at)
+		seen[chartBucket(at)] = at
+	}
+	statusSeen := make(map[int64]bool)
+	for _, count := range result.TemperatureStatusCounts {
+		assert.False(t, statusSeen[chartBucket(count.Timestamp)], "temperature counts share a chart bucket at %s", count.Timestamp)
+		statusSeen[chartBucket(count.Timestamp)] = true
+	}
+}
+
+func TestTelemetryStore_GetCombinedMetrics_DailyTailPowerMatchesDailyBody(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
+	valid := func(v float64) sql.NullFloat64 { return sql.NullFloat64{Float64: v, Valid: true} }
+	testCases := []struct {
+		name      string
+		firstHour []sql.NullFloat64
+		want      float64
+	}{
+		// AVG skips the samples without power: (1000 + 3*2000) / 4
+		{"missing readings", []sql.NullFloat64{valid(1000), {}, {}}, 1750},
+		// AVG keeps zero-watt readings: (3*0 + 3*2000) / 6
+		{"zero-watt readings", []sql.NullFloat64{valid(0), valid(0), valid(0)}, 1000},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange: the same samples on the last daily-body day and on the
+			// first tail day. The first hour holds the case's power samples,
+			// the next hour three 2000 W readings. A 24h slide merges the tail
+			// day into one bucket, which must equal the body's bucket.
+			db := testutil.GetTestDB(t)
+			store, err := timescaledb.NewTelemetryStore(db, timescaledb.DefaultConfig())
+			require.NoError(t, err)
+			identifier := fmt.Sprintf("daily-tail-power-device-%d", time.Now().UnixNano())
+			t.Cleanup(func() { cleanupDeviceMetrics(t, db, identifier) })
+
+			const day = 24 * time.Hour
+			end := time.Now().UTC().Truncate(time.Second)
+			start := end.Add(-30 * day)
+			tailBoundary := end.Add(-48 * time.Hour).Truncate(day)
+			store.SetNowForTest(end)
+			bodyDay := tailBoundary.Add(-day)
+			samples := append(slices.Clone(tc.firstHour), valid(2000), valid(2000), valid(2000))
+			for _, dayStart := range []time.Time{bodyDay, tailBoundary} {
+				for i, power := range samples {
+					at := dayStart.Add(time.Duration(i/3)*time.Hour + time.Duration(i%3+1)*10*time.Minute)
+					_, err := db.ExecContext(t.Context(),
+						`INSERT INTO device_metrics (time, device_identifier, hash_rate_hs, temp_c, power_w) VALUES ($1, $2, 100, 60, $3)`,
+						at, identifier, power)
+					require.NoError(t, err)
+				}
+			}
+			dayEnd := tailBoundary.Add(day)
+			testutil.RefreshContinuousAggregate(t, db, "device_metrics_daily", &bodyDay, &dayEnd)
+			refreshMetricsHourlyAggregate(t, db, bodyDay, dayEnd)
+			slide := day
+
+			// Act
+			result, err := store.GetCombinedMetrics(t.Context(), models.CombinedMetricsQuery{
+				DeviceIDs:        []models.DeviceIdentifier{models.DeviceIdentifier(identifier)},
+				MeasurementTypes: []models.MeasurementType{models.MeasurementTypePower},
+				TimeRange:        models.TimeRange{StartTime: &start, EndTime: &end},
+				SlideInterval:    &slide,
+			})
+
+			// Assert: the daily body bucket shows the day's AVG(power_w), and
+			// the merged tail bucket for the same samples matches it
+			require.NoError(t, err)
+			require.Len(t, result.Metrics, 2)
+			body, tail := result.Metrics[0], result.Metrics[1]
+			require.True(t, body.OpenTime.Equal(bodyDay), "expected daily body bucket at %s, got %s", bodyDay, body.OpenTime)
+			require.InDelta(t, tc.want, aggValues(body.AggregatedValues)[models.AggregationTypeAverage], 1e-9)
+			assert.True(t, tail.OpenTime.Equal(tailBoundary), "expected merged bucket at %s, got %s", tailBoundary, tail.OpenTime)
+			assert.InDelta(t, tc.want, aggValues(tail.AggregatedValues)[models.AggregationTypeAverage], 1e-9)
+		})
+	}
+}
+
+func TestTelemetryStore_GetCombinedMetrics_DailyRangeWithoutSlideKeepsDailyBuckets(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
+	zero := time.Duration(0)
+	testCases := []struct {
+		name  string
+		slide *time.Duration
+	}{
+		{"no slide interval", nil},
+		{"zero slide interval", &zero},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange: a daily request without a usable slide interval gets
+			// daily buckets only, as before the tail existed. Points sit in
+			// the body, in both tail days, and in the raw tail window.
+			db := testutil.GetTestDB(t)
+			store, err := timescaledb.NewTelemetryStore(db, timescaledb.DefaultConfig())
+			require.NoError(t, err)
+			identifier := fmt.Sprintf("daily-no-slide-device-%d", time.Now().UnixNano())
+			t.Cleanup(func() { cleanupDeviceMetrics(t, db, identifier) })
+
+			const day = 24 * time.Hour
+			end := time.Now().UTC().Truncate(time.Second)
+			start := end.Add(-30 * day)
+			today := end.Truncate(day)
+			tailBoundary := end.Add(-48 * time.Hour).Truncate(day)
+			store.SetNowForTest(end)
+
+			bodyPoint := end.Add(-10 * day)
+			overlapPoint := tailBoundary.Add(90 * time.Minute)
+			yesterdayPoint := today.Add(-6 * time.Hour)
+			rawPoint := end.Add(-100 * time.Minute)
+			insertTestMetrics(t, db, identifier, bodyPoint, 100, 60)
+			insertTestMetrics(t, db, identifier, overlapPoint, 200, 60)
+			insertTestMetrics(t, db, identifier, yesterdayPoint, 300, 60)
+			insertTestMetrics(t, db, identifier, rawPoint, 500, 60)
+			dailyStart := start.Truncate(day)
+			testutil.RefreshContinuousAggregate(t, db, "device_metrics_daily", &dailyStart, &today)
+			refreshMetricsHourlyAggregate(t, db, tailBoundary.Add(-day), end.Truncate(time.Hour))
+
+			// Act
+			result, err := store.GetCombinedMetrics(t.Context(), models.CombinedMetricsQuery{
+				DeviceIDs:        []models.DeviceIdentifier{models.DeviceIdentifier(identifier)},
+				MeasurementTypes: []models.MeasurementType{models.MeasurementTypeHashrate},
+				TimeRange:        models.TimeRange{StartTime: &start, EndTime: &end},
+				SlideInterval:    tc.slide,
+			})
+
+			// Assert: one bucket per UTC day. The tail days come from hourly
+			// rows merged to the daily width, and no raw or sub-day point
+			// follows them.
+			require.NoError(t, err)
+			type point struct {
+				openTime string
+				value    float64
+			}
+			want := []point{
+				{bodyPoint.Truncate(day).Format(time.RFC3339), 100},
+				{tailBoundary.Format(time.RFC3339), 200},
+				{tailBoundary.Add(day).Format(time.RFC3339), 300},
+			}
+			got := make([]point, 0, len(result.Metrics))
+			for _, m := range result.Metrics {
+				got = append(got, point{m.OpenTime.UTC().Format(time.RFC3339), aggValues(m.AggregatedValues)[models.AggregationTypeAverage]})
+			}
+			require.Equal(t, want, got)
+		})
+	}
+}
+
+func TestTelemetryStore_GetCombinedMetrics_DailyRangeUptimeCoversTailDays(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
+	// Arrange: a 30d request routes to the daily path, where metrics split at
+	// the tail boundary. Uptime reads its own rollups, so its range must stay
+	// the complete days of the whole request, through yesterday.
+	dbSvc := testutil.NewDatabaseService(t, nil)
+	db := dbSvc.DB
+	store, err := timescaledb.NewTelemetryStore(db, timescaledb.DefaultConfig())
+	require.NoError(t, err)
+
+	user := dbSvc.CreateSuperAdminUser()
+	orgID := user.OrganizationID
+	identifier := fmt.Sprintf("daily-uptime-device-%d", time.Now().UnixNano())
+
+	const day = 24 * time.Hour
+	end := time.Now().UTC().Truncate(time.Second)
+	start := end.Add(-30 * day)
+	today := end.Truncate(day)
+	tailBoundary := end.Add(-48 * time.Hour).Truncate(day)
+	store.SetNowForTest(end)
+	yesterday := today.Add(-day)
+	insertTestMinerStateSnapshot(t, db, end.Add(-10*day), orgID, identifier, 3)
+	insertTestMinerStateSnapshot(t, db, yesterday.Add(time.Hour), orgID, identifier, 2)
+
+	// Act
+	result, err := store.GetCombinedMetrics(t.Context(), models.CombinedMetricsQuery{
+		OrganizationID:   orgID,
+		DeviceIDs:        []models.DeviceIdentifier{models.DeviceIdentifier(identifier)},
+		MeasurementTypes: []models.MeasurementType{models.MeasurementTypeHashrate, models.MeasurementTypeUptime},
+		TimeRange:        models.TimeRange{StartTime: &start, EndTime: &end},
+	})
+
+	// Assert: the last uptime bucket is yesterday, inside the metric tail,
+	// and it holds the state change from that day
+	require.NoError(t, err)
+	require.NotEmpty(t, result.UptimeStatusCounts)
+	lastUptime := result.UptimeStatusCounts[len(result.UptimeStatusCounts)-1]
+	require.True(t, yesterday.After(tailBoundary), "yesterday must be inside the metric tail")
+	assert.True(t, lastUptime.Timestamp.Equal(yesterday),
+		"expected last uptime bucket %s, got %s", yesterday, lastUptime.Timestamp)
+	assert.Equal(t, int32(1), lastUptime.BrokenCount)
 }
 
 func TestTelemetryStore_GetCombinedMetrics_UptimeSurvivesEmptyHourlyBodyAndCoversRequestEnd(t *testing.T) {

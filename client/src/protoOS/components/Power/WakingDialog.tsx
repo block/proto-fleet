@@ -1,3 +1,4 @@
+import { useDeviceType } from "@/protoOS/store";
 import Dialog from "@/shared/components/Dialog";
 
 interface WakingDialogProps {
@@ -5,10 +6,12 @@ interface WakingDialogProps {
 }
 
 const WakingDialog = ({ open }: WakingDialogProps) => {
+  const isContainer = useDeviceType() === "container";
+
   return (
     <Dialog
       open={open}
-      title="Waking up miner"
+      title={isContainer ? "Starting mining" : "Waking up miner"}
       preventScroll
       subtitle="This may take a few seconds."
       subtitleSize="text-300"

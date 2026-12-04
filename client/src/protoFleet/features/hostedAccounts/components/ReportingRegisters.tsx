@@ -11,6 +11,8 @@ import {
   reportingColumns,
   reportingFactID,
   reportingFactJSON,
+  reportingFieldDisplay,
+  reportingFieldLabel,
   reportingFieldValue,
   reportingKinds,
   type ReportingRegister,
@@ -35,6 +37,7 @@ import { useFleetStore } from "@/protoFleet/store";
 import Button, { sizes } from "@/shared/components/Button";
 import Input from "@/shared/components/Input";
 import Modal from "@/shared/components/Modal";
+import SegmentedControl from "@/shared/components/SegmentedControl";
 import Select from "@/shared/components/Select";
 import { downloadBlob } from "@/shared/utils/utility";
 
@@ -115,11 +118,11 @@ const FactDetails = ({ facts, actions }: { facts: ReportingFact[]; actions?: (fa
   <>
     {facts.map((fact) => (
       <div key={reportingFactID(fact)} className="border-b border-border-20 py-3">
-        <dl className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)]">
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-1 text-300">
           {Object.entries(reportingFactJSON(fact)).map(([key, value]) => (
             <div key={key} className="contents">
-              <dt>{reportLabel(key)}</dt>
-              <dd className="break-words">{Array.isArray(value) ? value.join("; ") : String(value)}</dd>
+              <dt className="text-text-primary-70">{reportingFieldLabel(key)}</dt>
+              <dd className="break-words">{reportingFieldDisplay(key, value)}</dd>
             </div>
           ))}
         </dl>
@@ -211,7 +214,7 @@ const FactEditor = ({
               <Select
                 key={key}
                 id={`fact-${key}`}
-                label={reportLabel(key)}
+                label={reportingFieldLabel(key)}
                 value={fields[key]}
                 options={[
                   { value: "", label: "Unspecified" },
@@ -224,7 +227,7 @@ const FactEditor = ({
               <Input
                 key={key}
                 id={`fact-${key}`}
-                label={reportLabel(key)}
+                label={reportingFieldLabel(key)}
                 initValue={fields[key]}
                 disabled={Boolean(fact && key === "id")}
                 onChange={(value) => setFields({ ...fields, [key]: value })}
@@ -571,15 +574,23 @@ const RegisterPage = ({ register, setup, signal, onChanged }: { register: Report
 
 export const ReportingRegisters = (props: Props) => {
   const [register, setRegister] = useState<ReportingRegister>("coverage");
+  const counts = props.setup.input?.registerCounts ?? [];
   return (
-    <section aria-label="Reporting facts" className="flex flex-col gap-4">
-      <Select
-        id="fact-register"
-        label="Fact register"
-        value={register}
-        options={reportingRegisters.map((value) => ({ value, label: reportLabel(value) }))}
-        onChange={(value) => setRegister(value as ReportingRegister)}
-      />
+    <section aria-labelledby="reporting-facts" className="flex flex-col gap-4">
+      <h3 id="reporting-facts" className="text-heading-100">
+        Reporting facts
+      </h3>
+      <div role="group" aria-labelledby="reporting-facts">
+        <SegmentedControl
+          variant="wrapping"
+          initialSegmentKey={register}
+          segments={reportingRegisters.map((value) => ({
+            key: value,
+            title: `${reportingFieldLabel(value)} ${counts.find((item) => item.kind === reportingKinds[value])?.count ?? 0n}`,
+          }))}
+          onSelect={(value) => setRegister(value as ReportingRegister)}
+        />
+      </div>
       <RegisterPage key={`${props.setup.accountId}:${register}`} {...props} register={register} />
     </section>
   );

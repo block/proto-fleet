@@ -81,4 +81,14 @@ describe("EfficiencyPanel", () => {
 
     expect(screen.queryByText(/miners reporting/)).not.toBeInTheDocument();
   });
+
+  it("explains derived efficiency values, and only those", () => {
+    const stored = createMockMetric(25.5, 3);
+    const { rerender } = render(<EfficiencyPanel duration={"1h"} metrics={[stored]} totalMiners={3} />);
+    expect(screen.queryByTestId("efficiency-estimate-note")).not.toBeInTheDocument();
+
+    const derived = create(MetricSchema, { ...createMockMetric(27.1, 3), derived: true });
+    rerender(<EfficiencyPanel duration={"1h"} metrics={[stored, derived]} totalMiners={3} />);
+    expect(screen.getByTestId("efficiency-estimate-note")).toHaveTextContent("Their values are estimates");
+  });
 });

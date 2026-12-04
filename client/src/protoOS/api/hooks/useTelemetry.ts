@@ -3,10 +3,9 @@ import { useCallback, useMemo, useState } from "react";
 import type { TelemetryLevel } from "@/protoOS/api/adapters/types";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { useMinerStore } from "@/protoOS/store";
-import { useAuthErrors } from "@/protoOS/store/hooks/useAuth";
+import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import { usePoll } from "@/shared/hooks/usePoll";
-import { isAbortError } from "@/shared/utils/abort";
 
 interface UseTelemetryProps {
   level?: TelemetryLevel[];
@@ -22,7 +21,7 @@ const useTelemetry = ({
   enabled = true,
 }: UseTelemetryProps = {}) => {
   const { adapter } = useMinerHosting();
-  const { handleAuthErrors } = useAuthErrors();
+  const authRetry = useAuthRetry();
   const data = useMinerStore((state) => state.telemetry);
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
@@ -35,21 +34,24 @@ const useTelemetry = ({
       const accept = beginStoreWrite(`telemetry:current:${levelScope}`);
       setError(undefined);
       try {
-        const normalized = await adapter.getCurrentTelemetry(level, { signal });
-        if (accept()) useMinerStore.getState().telemetry.mergeTelemetry(normalized, accept.requestId);
-      } catch (err) {
-        // A cancel from navigation/unmount is teardown, not an auth failure.
-        if (isAbortError(err)) return;
-        handleAuthErrors({
-          error: err as never,
+        await authRetry({
+          // The `async` function changes a failure that the adapter throws
+          // before it returns a promise into a rejection.
+          request: async (params) => adapter.getCurrentTelemetry(level, params),
+          onSuccess: (normalized) => {
+            if (accept()) useMinerStore.getState().telemetry.mergeTelemetry(normalized, accept.requestId);
+          },
           onError: (response) =>
-            setError(response?.error?.message ?? (err instanceof Error ? err.message : "Unknown error occurred")),
+            setError(
+              response?.error?.message ?? (response instanceof Error ? response.message : "Unknown error occurred"),
+            ),
+          signal,
         });
       } finally {
         setPending(false);
       }
     },
-    [adapter, handleAuthErrors, level],
+    [adapter, authRetry, level],
   );
 
   usePoll({ fetchData, enabled, poll, pollIntervalMs });

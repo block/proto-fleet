@@ -1,5 +1,6 @@
 import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 import SegmentedControl from "./SegmentedControl";
 
 describe("Segmented control", () => {
@@ -30,11 +31,41 @@ describe("Segmented control", () => {
     expect(active).toHaveAttribute("aria-pressed", "true");
     expect(archive).toHaveAttribute("aria-pressed", "false");
 
-    fireEvent.mouseDown(archive);
+    fireEvent.click(archive);
 
     expect(onSelect).toHaveBeenCalledWith("archive");
     expect(active).toHaveAttribute("aria-pressed", "false");
     expect(archive).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test.each(["{Enter}", " "])("selects the focused segment with %j", async (key) => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const { getByRole } = render(<SegmentedControl segments={segments} onSelect={onSelect} />);
+    getByRole("button", { name: "Archive" }).focus();
+    await user.keyboard(key);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith("archive");
+    expect(getByRole("button", { name: "Archive" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("selects once per pointer click", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const { getByRole } = render(<SegmentedControl segments={segments} onSelect={onSelect} />);
+    await user.click(getByRole("button", { name: "Archive" }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  test("does not submit an enclosing form", () => {
+    const onSubmit = vi.fn((event: SubmitEvent) => event.preventDefault());
+    const { getByRole } = render(
+      <form onSubmit={(event) => onSubmit(event.nativeEvent as SubmitEvent)}>
+        <SegmentedControl segments={segments} onSelect={vi.fn()} />
+      </form>,
+    );
+    fireEvent.click(getByRole("button", { name: "Archive" }));
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   test("applies active class to the selected segment", () => {
@@ -59,7 +90,7 @@ describe("Segmented control", () => {
     expect(active).toHaveClass("bg-surface-elevated-base shadow-100");
     expect(archive).not.toHaveClass("bg-surface-elevated-base");
 
-    fireEvent.mouseDown(archive);
+    fireEvent.click(archive);
 
     expect(active).not.toHaveClass("bg-surface-elevated-base");
     expect(archive).toHaveClass("bg-surface-elevated-base shadow-100");

@@ -463,7 +463,15 @@ const SiteDetailPage = () => {
                 <DurationSelector duration={duration} durations={fleetDurations} onSelect={setDuration} />
               </div>
             </div>
-            <DeviceSetPerformanceSection className="p-2" duration={duration} gapClassName="gap-1" metrics={metrics} />
+            {/* GetCombinedMetrics returns display units. The legacy "auto" guess reads a
+                container above 100 kW as watts and shows it 1,000 times too small. */}
+            <DeviceSetPerformanceSection
+              className="p-2"
+              duration={duration}
+              gapClassName="gap-1"
+              inputUnits="display"
+              metrics={metrics}
+            />
           </div>
         ) : null}
       </div>

@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
+import { offersCommand } from "../offersCommand";
 import { GlobalActionsWidget } from "./GlobalActionsWidget";
 import type { ErrorProps } from "@/protoOS/api/apiResponseTypes";
 import { useDownloadLogs } from "@/protoOS/api/hooks/useDownloadLogs";
 import { useLocateSystem } from "@/protoOS/api/hooks/useLocateSystem";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
+import { useBypassesAccessGate } from "@/protoOS/hooks/useBypassesAccessGate";
 import {
   AUTH_ACTIONS,
   useAccessToken,
@@ -21,7 +23,10 @@ const GlobalActionsWidgetWrapper = () => {
   const { locateSystem } = useLocateSystem();
   const { downloadLogs } = useDownloadLogs();
   const [error, setError] = useState<ErrorProps | null>(null);
-  const { isFleetHosted } = useMinerHosting();
+  const { adapter } = useMinerHosting();
+  const bypassesAccessGate = useBypassesAccessGate();
+  const canLocate = offersCommand(adapter, "locate");
+  const canDownloadLogs = offersCommand(adapter, "logs");
 
   const dismissedLoginModal = useDismissedLoginModal();
   const setDismissedLoginModal = useSetDismissedLoginModal();
@@ -29,7 +34,7 @@ const GlobalActionsWidgetWrapper = () => {
   const setPausedAuthAction = useSetPausedAuthAction();
 
   const { checkAccess, hasAccess } = useAccessToken(
-    !isFleetHosted && pausedAuthAction === AUTH_ACTIONS.locate && !dismissedLoginModal,
+    !bypassesAccessGate && pausedAuthAction === AUTH_ACTIONS.locate && !dismissedLoginModal,
   );
 
   // After successful login, retry the locate request
@@ -52,7 +57,7 @@ const GlobalActionsWidgetWrapper = () => {
   }, [dismissedLoginModal, setDismissedLoginModal, setPausedAuthAction]);
 
   const handleBlinkLEDs = () => {
-    if (isFleetHosted) {
+    if (bypassesAccessGate) {
       locateSystem({
         ledOnTime: 30,
         onError: (err) => setError(err),
@@ -72,9 +77,14 @@ const GlobalActionsWidgetWrapper = () => {
     }
   };
 
+  if (!canLocate && !canDownloadLogs) return null;
+
   return (
     <PopoverProvider>
-      <GlobalActionsWidget onBlinkLEDs={handleBlinkLEDs} onDownloadLogs={handleDownloadLogs} />
+      <GlobalActionsWidget
+        onBlinkLEDs={canLocate ? handleBlinkLEDs : undefined}
+        onDownloadLogs={canDownloadLogs ? handleDownloadLogs : undefined}
+      />
       <Dialog
         open={!!error}
         icon={<Alert className="text-text-critical" />}

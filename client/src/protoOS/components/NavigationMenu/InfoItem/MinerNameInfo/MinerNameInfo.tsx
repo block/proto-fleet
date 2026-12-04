@@ -5,10 +5,10 @@ export interface MinerNameInfoProps {
   value?: string;
 }
 
-const MinerNameInfo = ({ loading, value }: MinerNameInfoProps) => {
+const MinerNameInfo = ({ label, loading, value }: MinerNameInfoProps & { label: string }) => {
   return (
     <InfoItem
-      label="Miner"
+      label={label}
       loading={loading ? !value : false}
       value={value}
       divider={false}

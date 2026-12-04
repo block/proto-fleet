@@ -56,6 +56,14 @@ type ZoneKey struct {
 	Zone       string
 }
 
+// SiteReadScope is the caller's readable site coverage. When OrgWide is true,
+// SiteIDs lists denied sites and unassigned rows stay readable; otherwise
+// SiteIDs lists the only readable sites.
+type SiteReadScope struct {
+	OrgWide bool
+	SiteIDs []int64
+}
+
 type MinerFilter struct {
 	// IncludeContainers opts generic identifier resolution into controller devices.
 	// Miner list and state-count APIs always exclude containers.
@@ -230,6 +238,12 @@ type DeviceStore interface {
 	GetTelemetryEligibleDeviceIdentifiers(ctx context.Context, deviceIDs []models.DeviceIdentifier) ([]models.DeviceIdentifier, error)
 	GetDeviceOrgDriverAndSite(ctx context.Context, deviceIdentifier models.DeviceIdentifier) (int64, string, int64, error)
 	GetMinerStateCounts(ctx context.Context, orgID int64, filter *MinerFilter) (*tm.MinerStateCounts, error)
+	// GetContainerModuleStateCounts returns the number of current CT1 modules
+	// and their state buckets for the filter's site scope, limited to the
+	// sites that readable covers. Only SiteIDs and IncludeUnassigned apply; a
+	// nil filter is org-wide. The buckets match the site stats, so a module in
+	// the unknown state is in the total only.
+	GetContainerModuleStateCounts(ctx context.Context, orgID int64, filter *MinerFilter, readable SiteReadScope) (int64, *tm.MinerStateCounts, error)
 	GetAvailableModels(ctx context.Context, orgID int64) ([]string, error)
 	GetAvailableFirmwareVersions(ctx context.Context, orgID int64) ([]string, error)
 	GetMinerModelGroups(ctx context.Context, orgID int64, filter *MinerFilter) ([]MinerModelGroupResult, error)

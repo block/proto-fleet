@@ -53,6 +53,7 @@ import { modulePowerFeedInspection, recoveryCycle } from "./modulePowerFeed";
 import { listModuleVoltageSettings, writeModuleVoltage } from "./moduleVoltage";
 import {
   type ContainerSeriesField,
+  CT1_COMMANDS,
   ct1ContainerId,
   ct1ReportedModuleId,
   ct1RunInModuleId,
@@ -185,6 +186,7 @@ const toWirePllAlgorithm = (value: string | undefined): V2PLLAlgorithm | undefin
 };
 
 export class MdkV2Adapter implements MinerAdapter {
+  readonly commands = CT1_COMMANDS;
   private readonly clock = new ControllerClock();
   private clockRefresh?: {
     controller: AbortController;

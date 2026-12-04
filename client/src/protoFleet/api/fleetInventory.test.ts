@@ -1,9 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { create } from "@bufbuild/protobuf";
-import { miningInventoryRequest } from "./fleetInventory";
+import { create, type MessageInitShape } from "@bufbuild/protobuf";
+import { miningFilterExcludesModules, miningInventoryRequest } from "./fleetInventory";
 import { EntityKind, EntityRefSchema } from "./generated/fleetinventory/v1/fleetinventory_pb";
-import { DeviceStatus, MinerListFilterSchema, NumericField } from "./generated/fleetmanagement/v1/fleetmanagement_pb";
+import {
+  DeviceStatus,
+  MinerListFilterSchema,
+  NumericField,
+  PairingStatus,
+} from "./generated/fleetmanagement/v1/fleetmanagement_pb";
 
 describe("miningInventoryRequest", () => {
   it("uses typed facility and group scopes without making placement miner-only", () => {
@@ -91,4 +96,56 @@ describe("miningInventoryRequest", () => {
       expect(request.states).toBeUndefined();
     },
   );
+});
+
+describe("miningFilterExcludesModules", () => {
+  const needsAttention = [
+    DeviceStatus.ERROR,
+    DeviceStatus.NEEDS_MINING_POOL,
+    DeviceStatus.UPDATING,
+    DeviceStatus.REBOOT_REQUIRED,
+  ];
+  const visible = [PairingStatus.PAIRED, PairingStatus.AUTHENTICATION_NEEDED, PairingStatus.DEFAULT_PASSWORD];
+  const container = [create(EntityRefSchema, { kind: EntityKind.CONTAINER, id: 7n })];
+  it.each<[string, MessageInitShape<typeof MinerListFilterSchema>, boolean]>([
+    ["no filter", {}, false],
+    ["status only", { deviceStatus: needsAttention }, false],
+    ["status with site and search", { deviceStatus: needsAttention, siteIds: [4n], searchQuery: "ct1" }, false],
+    [
+      "status with a power range",
+      { deviceStatus: needsAttention, numericRanges: [{ field: NumericField.POWER_KW, min: 1 }] },
+      false,
+    ],
+    ["status with every visible pairing status", { deviceStatus: needsAttention, pairingStatuses: visible }, false],
+    [
+      "status with visible and other pairing statuses",
+      { deviceStatus: needsAttention, pairingStatuses: [...visible, PairingStatus.UNPAIRED] },
+      false,
+    ],
+    ["status with a model", { deviceStatus: needsAttention, models: ["S21"] }, true],
+    [
+      "status with a voltage range",
+      { deviceStatus: needsAttention, numericRanges: [{ field: NumericField.VOLTAGE_V, min: 1 }] },
+      true,
+    ],
+    [
+      "status with a current range",
+      { deviceStatus: needsAttention, numericRanges: [{ field: NumericField.CURRENT_A, min: 1 }] },
+      true,
+    ],
+    [
+      "status with a narrower pairing filter",
+      { deviceStatus: needsAttention, pairingStatuses: [PairingStatus.PAIRED] },
+      true,
+    ],
+    ["status with a building", { deviceStatus: needsAttention, buildingIds: [7n] }, true],
+    ["model without status", { models: ["S21"] }, true],
+    ["pairing without status", { pairingStatuses: visible }, true],
+  ])("%s", (_name, fields, expected) => {
+    expect(miningFilterExcludesModules(create(MinerListFilterSchema, fields))).toBe(expected);
+  });
+  it("ignores conventional placement that moves to typed ancestors", () => {
+    const filter = create(MinerListFilterSchema, { deviceStatus: needsAttention, buildingIds: [7n] });
+    expect(miningFilterExcludesModules(filter, container)).toBe(false);
+  });
 });

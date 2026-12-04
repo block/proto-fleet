@@ -2,6 +2,7 @@ import { BrowserRouter } from "react-router-dom";
 import { fireEvent, render } from "@testing-library/react";
 import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
 import PowerWidget from "./PowerWidget";
+import { V1_COMMANDS } from "@/protoOS/api/adapters/mdkV1/normalize";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { useIsAwake, useIsSleeping } from "@/protoOS/store";
 import { PopoverProvider } from "@/shared/components/Popover";
@@ -77,7 +78,12 @@ describe("Power Widget", () => {
     mockState.dismissedLoginModal = false;
     mockState.hasAccess = undefined;
     mockState.pausedAuthAction = null;
-    (useMinerHosting as Mock).mockReturnValue({ mode: "direct", isFleetHosted: false });
+    (useMinerHosting as Mock).mockReturnValue({
+      mode: "direct",
+      isFleetHosted: false,
+      resolution: { status: "ready", adapterId: "mdk-v1" },
+      adapter: { commands: V1_COMMANDS },
+    });
     (useIsAwake as Mock).mockReturnValue(true);
     (useIsSleeping as Mock).mockReturnValue(false);
   });

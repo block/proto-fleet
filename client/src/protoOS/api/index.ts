@@ -16,7 +16,6 @@ import { useMiningTarget } from "./hooks/useMiningTarget";
 import { useNetworkInfo } from "./hooks/useNetworkInfo";
 import { usePassword } from "./hooks/usePassword";
 import { type FetchPoolsInfoProps, usePoolsInfo } from "./hooks/usePoolsInfo";
-import { useRefresh } from "./hooks/useRefresh";
 import { useSystemInfo } from "./hooks/useSystemInfo";
 import { useSystemLogs } from "./hooks/useSystemLogs";
 import { useSystemReboot } from "./hooks/useSystemReboot";
@@ -50,7 +49,6 @@ export {
   usePassword,
   usePoll,
   usePoolsInfo,
-  useRefresh,
   useSystemInfo,
   useSystemTag,
   useSystemLogs,

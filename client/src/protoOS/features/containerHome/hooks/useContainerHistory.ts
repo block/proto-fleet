@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { HISTORY_POLL_INTERVAL_MS, historyIntervalMs, loadHistory, readCachedHistory } from "../utils/historyCache";
 import type { ContainerHistoryResult, ContainerHistorySelection } from "@/protoOS/api/adapters/containerHistory";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
@@ -29,10 +30,14 @@ interface Snapshot {
   window?: [number, number];
   pending: boolean;
   error?: keyof typeof historyErrors;
+  /** The latest window comes from an earlier load and can be older than the current latest window. */
+  windowFromCache?: boolean;
 }
 
 /** Query-scoped history stays separate from live telemetry, so a duration change
- * cannot replace current readings or display the previous period's aggregates. */
+ * cannot replace current readings or display the previous period's aggregates.
+ * Series come from the shared history cache: cached data shows at once and
+ * refreshes in the background. */
 export function useContainerHistory(
   duration: Duration,
   selections: ContainerHistorySelection[],
@@ -47,14 +52,28 @@ export function useContainerHistory(
   );
   const params = useMemo(() => ({ adapter, query }), [adapter, query]);
   const [snapshot, setSnapshot] = useState<Snapshot>();
+  const enabled = Boolean(adapter?.getContainerHistory) && query.selections.length > 0;
+  const cached = useMemo<Snapshot | undefined>(() => {
+    const entry = enabled && adapter ? readCachedHistory(adapter, query) : undefined;
+    return (
+      entry && {
+        query,
+        adapter,
+        result: entry.result,
+        window: entry.window,
+        pending: !entry.fresh,
+        windowFromCache: query.endTime === undefined,
+      }
+    );
+  }, [enabled, adapter, query]);
   const fetchData = useCallback(
     async (signal: AbortSignal) => {
       if (!adapter?.getContainerHistory) return;
       const snapshotForQuery = (previous: Snapshot | undefined): Snapshot =>
-        previous?.query === query && previous.adapter === adapter ? previous : { query, adapter, pending: true };
-      const intervalMs = { "1h": 60_000, "12h": 300_000, "24h": 900_000, "48h": 900_000, "5d": 3_600_000 }[
-        query.duration
-      ];
+        previous?.query === query && previous.adapter === adapter
+          ? previous
+          : (cached ?? { query, adapter, pending: true });
+      const intervalMs = historyIntervalMs[query.duration];
       const accept = beginStoreWrite(`container-home:history:${JSON.stringify(query)}`);
       let end = query.endTime;
       if (end === undefined) {
@@ -88,12 +107,13 @@ export function useContainerHistory(
       await authRetry({
         signal,
         request: (options) =>
-          adapter.getContainerHistory!(
+          loadHistory(
+            adapter,
             {
-              startTime: new Date(window[0]).toISOString(),
-              endTime: new Date(window[1]).toISOString(),
-              intervalMs,
+              duration: query.duration,
               selections: query.selections,
+              window,
+              live: query.endTime === undefined,
             },
             options,
           ),
@@ -109,17 +129,27 @@ export function useContainerHistory(
         onError: onRefreshFailure,
       });
     },
-    [adapter, authRetry, query],
+    [adapter, authRetry, query, cached],
   );
-  const enabled = Boolean(adapter?.getContainerHistory) && query.selections.length > 0;
-  const current = enabled && snapshot?.query === query && snapshot.adapter === adapter ? snapshot : undefined;
-  const loadedFixedWindow = query.endTime !== undefined && current?.result !== undefined;
-  usePoll({ fetchData, params, enabled: enabled && !loadedFixedWindow, poll: true, pollIntervalMs: 30_000 });
+  const current = enabled && snapshot?.query === query && snapshot.adapter === adapter ? snapshot : cached;
+  // A fixed window stops polling only after a successful load. A failed refresh of
+  // cached history keeps polling, so a transient failure cannot leave it stale.
+  const loadedFixedWindow =
+    query.endTime !== undefined && current?.result !== undefined && !current.pending && !current.error;
+  usePoll({
+    fetchData,
+    params,
+    enabled: enabled && !loadedFixedWindow,
+    poll: true,
+    pollIntervalMs: HISTORY_POLL_INTERVAL_MS,
+  });
   return {
     result: current?.result,
     window: current?.window,
     pending: enabled && (current?.pending ?? true),
     error: current?.error && historyErrors[current.error],
     clockUnavailable: current?.error === "clock-unavailable",
+    /** Until this hook loads the latest window, the shown window can be older, so do not page from its end. */
+    windowFromCache: current?.windowFromCache === true,
   };
 }
