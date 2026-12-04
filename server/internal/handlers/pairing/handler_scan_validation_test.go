@@ -20,39 +20,58 @@ import (
 )
 
 func TestDiscover_NodeOnly(t *testing.T) {
-	requests := map[string]*pb.DiscoverRequest{
-		"IP list": {Mode: &pb.DiscoverRequest_IpList{IpList: &pb.IPListModeRequest{
+	tests := map[string]struct {
+		request      *pb.DiscoverRequest
+		wantIPs      []string
+		wantWarnings []string
+	}{
+		"IP list": {request: &pb.DiscoverRequest{Mode: &pb.DiscoverRequest_IpList{IpList: &pb.IPListModeRequest{
 			IpAddresses: []string{"192.168.1.10"},
-		}}},
-		"IP range": {Mode: &pb.DiscoverRequest_IpRange{IpRange: &pb.IPRangeModeRequest{
+		}}}},
+		"mixed IP list": {
+			request: &pb.DiscoverRequest{Mode: &pb.DiscoverRequest_IpList{IpList: &pb.IPListModeRequest{
+				IpAddresses: []string{"192.168.1.10", "203.0.113.10", "miner.lan"}, Ports: []string{"4028"},
+			}}},
+			wantIPs:      []string{"192.168.1.10", "miner.lan"},
+			wantWarnings: []string{"Fleet Nodes can only discover private addresses. Skipped non-private IP addresses."},
+		},
+		"IP range": {request: &pb.DiscoverRequest{Mode: &pb.DiscoverRequest_IpRange{IpRange: &pb.IPRangeModeRequest{
 			StartIp: "192.168.1.10", EndIp: "192.168.1.11",
-		}}},
-		"network scan": {Mode: &pb.DiscoverRequest_NetworkScan{NetworkScan: &pb.NetworkScanModeRequest{
+		}}}},
+		"network scan": {request: &pb.DiscoverRequest{Mode: &pb.DiscoverRequest_NetworkScan{NetworkScan: &pb.NetworkScanModeRequest{
 			Target: "192.168.1.0/24",
-		}}},
-		"automatic network scan": {Mode: &pb.DiscoverRequest_NetworkScan{NetworkScan: &pb.NetworkScanModeRequest{
+		}}}},
+		"automatic network scan": {request: &pb.DiscoverRequest{Mode: &pb.DiscoverRequest_NetworkScan{NetworkScan: &pb.NetworkScanModeRequest{
 			UseFleetNodeLocalSubnet: true,
-		}}},
+		}}}},
 	}
-	for name, req := range requests {
+	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			// The server has a pairing-state store but no scan dependencies.
 			runner := &stubFleetNodeDiscoveryRunner{nodeIDs: []int64{7}}
 			client := discoveryClientForHandler(t, &Handler{
 				pairingSvc:        pairingdomain.NewService(nil, &alreadyPairedLookupStore{}, nil, nil, nil, nil, nil, nil, nil),
 				discovery:         runner,
 				nodeOnlyDiscovery: true,
 			})
-			stream, err := client.Discover(t.Context(), connect.NewRequest(req))
+			stream, err := client.Discover(t.Context(), connect.NewRequest(test.request))
 			require.NoError(t, err)
 			var devices []*pb.Device
+			var warnings []string
 			for stream.Receive() {
-				require.Empty(t, stream.Msg().GetWarning())
+				if warning := stream.Msg().GetWarning(); warning != "" {
+					warnings = append(warnings, warning)
+				}
 				devices = append(devices, stream.Msg().GetDevices()...)
 			}
 			require.NoError(t, stream.Err())
+			require.Equal(t, test.wantWarnings, warnings)
 			require.Len(t, devices, 2)
 			require.Len(t, runner.requests, 1)
+			if test.wantIPs != nil {
+				want := proto.CloneOf(test.request)
+				want.GetIpList().IpAddresses = test.wantIPs
+				require.True(t, proto.Equal(want, runner.requests[0]))
+			}
 		})
 	}
 }
@@ -63,7 +82,6 @@ func TestDiscover_NodeOnlyWithoutEligibleNodes(t *testing.T) {
 		discovery:         &stubFleetNodeDiscoveryRunner{},
 		nodeOnlyDiscovery: true,
 	})
-	// With server scanning enabled, an automatic scan can fall back to the server.
 	req := &pb.DiscoverRequest{Mode: &pb.DiscoverRequest_NetworkScan{NetworkScan: &pb.NetworkScanModeRequest{
 		UseFleetNodeLocalSubnet: true,
 	}}}
@@ -93,32 +111,6 @@ func TestDiscover_NodeOnlyRejectsMDNS(t *testing.T) {
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(stream.Err()))
 	require.ErrorContains(t, stream.Err(), "discovery is not supported on fleet nodes")
 	require.Empty(t, runner.requests)
-}
-
-func TestDiscover_NodeOnlyKeepsPrivateEntriesInMixedIPLists(t *testing.T) {
-	runner := &stubFleetNodeDiscoveryRunner{nodeIDs: []int64{7}}
-	client := discoveryClientForHandler(t, &Handler{
-		pairingSvc:        pairingdomain.NewService(nil, &alreadyPairedLookupStore{}, nil, nil, nil, nil, nil, nil, nil),
-		discovery:         runner,
-		nodeOnlyDiscovery: true,
-	})
-	req := &pb.DiscoverRequest{Mode: &pb.DiscoverRequest_IpList{IpList: &pb.IPListModeRequest{
-		IpAddresses: []string{"192.168.1.10", "203.0.113.10", "miner.lan"}, Ports: []string{"4028"},
-	}}}
-	stream, err := client.Discover(t.Context(), connect.NewRequest(req))
-	require.NoError(t, err)
-	var warnings []string
-	for stream.Receive() {
-		if warning := stream.Msg().GetWarning(); warning != "" {
-			warnings = append(warnings, warning)
-		}
-	}
-	require.NoError(t, stream.Err())
-	require.Equal(t, []string{"Fleet Nodes can only discover private addresses. Skipped non-private IP addresses."}, warnings)
-	require.Len(t, runner.requests, 1)
-	want := proto.CloneOf(req)
-	want.GetIpList().IpAddresses = []string{"192.168.1.10", "miner.lan"}
-	require.True(t, proto.Equal(want, runner.requests[0]))
 }
 
 func TestDiscover_RejectsNonPrivateDirectServerTarget(t *testing.T) {

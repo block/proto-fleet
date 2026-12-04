@@ -65,8 +65,6 @@ func TestPairWithMinerPairOnlyRoutesWithinOrganization(t *testing.T) {
 		t.Skip("Skipping database-backed pairing authorization test in short mode")
 	}
 
-	// Arrange: an existing server-discovered miner needs credentials after
-	// upgrade. Another organization has a Node report for the same identifier.
 	db := dbtest.GetTestDB(t)
 	_, err := db.Exec(`INSERT INTO organization (id, org_id, name)
 		VALUES (1, 'pair-org-1', 'Pair Org 1'), (2, 'pair-org-2', 'Pair Org 2')`)

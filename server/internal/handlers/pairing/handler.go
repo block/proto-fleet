@@ -90,7 +90,6 @@ func (h *Handler) Discover(ctx context.Context, r *connect.Request[pb.DiscoverRe
 	if err != nil {
 		return err
 	}
-	nodeReq := fleetNodeDiscoveryRequest(r.Msg)
 	slog.Debug("Discover: handling discover request", "payload", r.Msg)
 
 	streamCtx, cancel := discovery.NewRequestContext(ctx)
@@ -112,7 +111,7 @@ func (h *Handler) Discover(ctx context.Context, r *connect.Request[pb.DiscoverRe
 	)
 
 	if h.nodeOnlyDiscovery {
-		nodeReq = withoutPublicDiscoveryIPs(r.Msg)
+		nodeReq := withoutPublicDiscoveryIPs(r.Msg)
 		if err := discovery.ValidateRequest(nodeReq); err != nil {
 			return err
 		}
@@ -148,7 +147,7 @@ func (h *Handler) Discover(ctx context.Context, r *connect.Request[pb.DiscoverRe
 			return err
 		}
 	}
-	return h.streamDiscoveryResults(ctx, streamCtx, info.OrganizationID, resultChan, nodeReq, fwd)
+	return h.streamDiscoveryResults(ctx, streamCtx, info.OrganizationID, resultChan, fleetNodeDiscoveryRequest(r.Msg), fwd)
 }
 
 func (h *Handler) streamDiscoveryResults(ctx, streamCtx context.Context, organizationID int64, serverResults <-chan *pb.DiscoverResponse, nodeReq *pb.DiscoverRequest, fwd *dedupForwarder) error {
