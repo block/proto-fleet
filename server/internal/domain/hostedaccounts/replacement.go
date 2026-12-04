@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"slices"
 
 	pb "github.com/block/proto-fleet/server/generated/grpc/hosted/v1"
@@ -173,6 +174,14 @@ func applyReplacement(ctx context.Context, q sqlc.Querier, e miningEstate, orgID
 	if err != nil {
 		return fleeterror.NewInternalErrorf("encode replacement board selection: %w", err)
 	}
+	// Capture the outgoing board's configuration before the allocation change
+	// clears it (which retires the assignment), so it can be carried to the
+	// incoming board below. Absent means the board carried no configuration.
+	outgoingPool, err := q.GetReplacedHashboardPoolConfiguration(ctx, sqlc.GetReplacedHashboardPoolConfigurationParams{OrganizationID: orgID, OldAssetID: old.ID, DeviceID: old.DeviceID})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	outgoingPoolFound := err == nil
 	if err := q.BeginHostedAccountAllocationChange(ctx, sqlc.BeginHostedAccountAllocationChangeParams{OrganizationID: orgID, SelectedAssets: encoded}); err != nil {
 		return err
 	}
@@ -186,6 +195,17 @@ func applyReplacement(ctx context.Context, q sqlc.Querier, e miningEstate, orgID
 		ClientID: sql.NullInt64{Int64: old.ClientID, Valid: true}, SubclientID: sql.NullInt64{Int64: old.SubclientID, Valid: old.SubclientID > 0},
 	}); err != nil {
 		return err
+	}
+	// The allocation write above enqueued the new owner's default pool
+	// configuration for the incoming board. Replacement instead keeps the
+	// outgoing board's own configuration running, so override that default with
+	// the configuration captured before the change. Skipped when it had none.
+	if outgoingPoolFound {
+		if err := q.OverrideReplacementHashboardPoolConfiguration(ctx, sqlc.OverrideReplacementHashboardPoolConfigurationParams{
+			OrganizationID: orgID, NewAssetID: replacement.ID, ConfigurationID: outgoingPool.ConfigurationID, RevisionID: outgoingPool.RevisionID,
+		}); err != nil {
+			return err
+		}
 	}
 	return audit(ctx, q, actor, e.account, "account_hashboard_replaced", map[string]any{
 		"child_account_id": path[1].AccountID, "allocated_account_id": owner, "asset_count": 1,
@@ -208,27 +228,30 @@ func replacementOwnerPolicy(ctx context.Context, q sqlc.Querier, orgID int64, ow
 	return path, policy, err
 }
 
-func (e miningEstate) replacementCandidatePolicy(ctx context.Context, q sqlc.Querier, orgID int64, selection *pb.HashboardAllocationSelection) (Sites, error) {
+// replacementCandidatePolicy validates the replacement source and returns the
+// owner site policy plus the source board's container. Candidates are restricted
+// to that container, matching the same-container guard applyReplacement enforces.
+func (e miningEstate) replacementCandidatePolicy(ctx context.Context, q sqlc.Querier, orgID int64, selection *pb.HashboardAllocationSelection) (Sites, int64, error) {
 	if e.account.Depth != 0 || e.capabilities&Delegate == 0 {
-		return Sites{}, denied()
+		return Sites{}, 0, denied()
 	}
 	encoded, err := json.Marshal([]*pb.MiningAssetReference{{Kind: pb.MiningAssetKind_MINING_ASSET_KIND_HASHBOARD, Id: selection.Id}})
 	if err != nil {
-		return Sites{}, fleeterror.NewInternalErrorf("encode replacement source: %w", err)
+		return Sites{}, 0, fleeterror.NewInternalErrorf("encode replacement source: %w", err)
 	}
 	rows, err := q.ListHostedAccountMiningAssets(ctx, sqlc.ListHostedAccountMiningAssetsParams{
 		OrganizationID: orgID, AccountInternalID: e.account.ID, IsRoot: true, SelectedAssets: encoded,
 	})
 	if err != nil {
-		return Sites{}, err
+		return Sites{}, 0, err
 	}
 	if len(rows) != 1 {
-		return Sites{}, assetConflict()
+		return Sites{}, 0, assetConflict()
 	}
 	board := rows[0]
-	if board.ClientID <= 0 || board.Revision != selection.ExpectedRevision || !e.physicalRead(board) {
-		return Sites{}, assetConflict()
+	if board.ClientID <= 0 || board.Revision != selection.ExpectedRevision || !e.physicalRead(board) || board.DeviceID <= 0 {
+		return Sites{}, 0, assetConflict()
 	}
 	_, policy, err := replacementOwnerPolicy(ctx, q, orgID, board.OwnerAccountID)
-	return policy, err
+	return policy, board.DeviceID, err
 }

@@ -1707,6 +1707,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getRepairTicketMetadataStmt, err = db.PrepareContext(ctx, getRepairTicketMetadata); err != nil {
 		return nil, fmt.Errorf("error preparing query GetRepairTicketMetadata: %w", err)
 	}
+	if q.getReplacedHashboardPoolConfigurationStmt, err = db.PrepareContext(ctx, getReplacedHashboardPoolConfiguration); err != nil {
+		return nil, fmt.Errorf("error preparing query GetReplacedHashboardPoolConfiguration: %w", err)
+	}
 	if q.getReportingAuthorityStmt, err = db.PrepareContext(ctx, getReportingAuthority); err != nil {
 		return nil, fmt.Errorf("error preparing query GetReportingAuthority: %w", err)
 	}
@@ -3143,6 +3146,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.organizationInvitationExistsStmt, err = db.PrepareContext(ctx, organizationInvitationExists); err != nil {
 		return nil, fmt.Errorf("error preparing query OrganizationInvitationExists: %w", err)
+	}
+	if q.overrideReplacementHashboardPoolConfigurationStmt, err = db.PrepareContext(ctx, overrideReplacementHashboardPoolConfiguration); err != nil {
+		return nil, fmt.Errorf("error preparing query OverrideReplacementHashboardPoolConfiguration: %w", err)
 	}
 	if q.pairDeviceToFleetNodeStmt, err = db.PrepareContext(ctx, pairDeviceToFleetNode); err != nil {
 		return nil, fmt.Errorf("error preparing query PairDeviceToFleetNode: %w", err)
@@ -6887,6 +6893,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getRepairTicketMetadataStmt: %w", cerr)
 		}
 	}
+	if q.getReplacedHashboardPoolConfigurationStmt != nil {
+		if cerr := q.getReplacedHashboardPoolConfigurationStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getReplacedHashboardPoolConfigurationStmt: %w", cerr)
+		}
+	}
 	if q.getReportingAuthorityStmt != nil {
 		if cerr := q.getReportingAuthorityStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getReportingAuthorityStmt: %w", cerr)
@@ -9282,6 +9293,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing organizationInvitationExistsStmt: %w", cerr)
 		}
 	}
+	if q.overrideReplacementHashboardPoolConfigurationStmt != nil {
+		if cerr := q.overrideReplacementHashboardPoolConfigurationStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing overrideReplacementHashboardPoolConfigurationStmt: %w", cerr)
+		}
+	}
 	if q.pairDeviceToFleetNodeStmt != nil {
 		if cerr := q.pairDeviceToFleetNodeStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing pairDeviceToFleetNodeStmt: %w", cerr)
@@ -11437,6 +11453,7 @@ type Queries struct {
 	getRepairTicketForUpdateStmt                                *sql.Stmt
 	getRepairTicketIDByIdempotencyKeyStmt                       *sql.Stmt
 	getRepairTicketMetadataStmt                                 *sql.Stmt
+	getReplacedHashboardPoolConfigurationStmt                   *sql.Stmt
 	getReportingAuthorityStmt                                   *sql.Stmt
 	getReportingFactStmt                                        *sql.Stmt
 	getReportingFactPayloadsStmt                                *sql.Stmt
@@ -11916,6 +11933,7 @@ type Queries struct {
 	offlineDevicesForFleetNodeRevocationStmt                    *sql.Stmt
 	openHashboardRepairObligationsForTicketStmt                 *sql.Stmt
 	organizationInvitationExistsStmt                            *sql.Stmt
+	overrideReplacementHashboardPoolConfigurationStmt           *sql.Stmt
 	pairDeviceToFleetNodeStmt                                   *sql.Stmt
 	passwordUpdatedAtStmt                                       *sql.Stmt
 	pauseActiveScheduleStmt                                     *sql.Stmt
@@ -12794,6 +12812,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getRepairTicketForUpdateStmt:                                q.getRepairTicketForUpdateStmt,
 		getRepairTicketIDByIdempotencyKeyStmt:                       q.getRepairTicketIDByIdempotencyKeyStmt,
 		getRepairTicketMetadataStmt:                                 q.getRepairTicketMetadataStmt,
+		getReplacedHashboardPoolConfigurationStmt:                   q.getReplacedHashboardPoolConfigurationStmt,
 		getReportingAuthorityStmt:                                   q.getReportingAuthorityStmt,
 		getReportingFactStmt:                                        q.getReportingFactStmt,
 		getReportingFactPayloadsStmt:                                q.getReportingFactPayloadsStmt,
@@ -13273,6 +13292,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		offlineDevicesForFleetNodeRevocationStmt:                    q.offlineDevicesForFleetNodeRevocationStmt,
 		openHashboardRepairObligationsForTicketStmt:                 q.openHashboardRepairObligationsForTicketStmt,
 		organizationInvitationExistsStmt:                            q.organizationInvitationExistsStmt,
+		overrideReplacementHashboardPoolConfigurationStmt:           q.overrideReplacementHashboardPoolConfigurationStmt,
 		pairDeviceToFleetNodeStmt:                                   q.pairDeviceToFleetNodeStmt,
 		passwordUpdatedAtStmt:                                       q.passwordUpdatedAtStmt,
 		pauseActiveScheduleStmt:                                     q.pauseActiveScheduleStmt,

@@ -1231,6 +1231,15 @@ type Querier interface {
 	GetRepairTicketForUpdate(ctx context.Context, arg GetRepairTicketForUpdateParams) (GetRepairTicketForUpdateRow, error)
 	GetRepairTicketIDByIdempotencyKey(ctx context.Context, arg GetRepairTicketIDByIdempotencyKeyParams) (GetRepairTicketIDByIdempotencyKeyRow, error)
 	GetRepairTicketMetadata(ctx context.Context, arg GetRepairTicketMetadataParams) ([]GetRepairTicketMetadataRow, error)
+	// The configuration the outgoing board is currently running, read before the
+	// replacement clears its allocation (which retires the assignment). The
+	// installation may already be removed -- a suggested replacement exists only for
+	// a vanished board -- so the live assignment (retired_at IS NULL, kept because
+	// read-only ingestion no longer retires on disappearance) is matched by its
+	// hashboard and controller regardless of the installation's removed_at. Empty
+	// when the board carried no configuration, so the incoming board keeps the owner
+	// default the allocation trigger enqueues.
+	GetReplacedHashboardPoolConfiguration(ctx context.Context, arg GetReplacedHashboardPoolConfigurationParams) (GetReplacedHashboardPoolConfigurationRow, error)
 	GetReportingAuthority(ctx context.Context, arg GetReportingAuthorityParams) (HostedReportingAuthority, error)
 	GetReportingFact(ctx context.Context, arg GetReportingFactParams) (HostedReportingFact, error)
 	GetReportingFactPayloads(ctx context.Context, arg GetReportingFactPayloadsParams) ([]GetReportingFactPayloadsRow, error)
@@ -2480,6 +2489,14 @@ type Querier interface {
 	// waits on the partial unique index and then inserts nothing.
 	OpenHashboardRepairObligationsForTicket(ctx context.Context, arg OpenHashboardRepairObligationsForTicketParams) error
 	OrganizationInvitationExists(ctx context.Context, tokenHash string) (bool, error)
+	// On replacement the ownership trigger has already enqueued the new owner's
+	// default configuration for the incoming board. Replace that with the outgoing
+	// board's configuration (captured before the allocation change) at its current
+	// revision: supersede the default transition and enqueue one citing the given
+	// configuration, copying owner/revision from the superseded row so it stays
+	// consistent. A no-op when the given configuration already matches the one the
+	// trigger enqueued.
+	OverrideReplacementHashboardPoolConfiguration(ctx context.Context, arg OverrideReplacementHashboardPoolConfigurationParams) error
 	// The parent lock also protects absence of a route during dispatch. A scalar
 	// lookup keeps a missing parent an insert error rather than a successful no-op.
 	PairDeviceToFleetNode(ctx context.Context, arg PairDeviceToFleetNodeParams) (int64, error)

@@ -6296,6 +6296,18 @@ func (q *retryingQuerier) GetRepairTicketMetadata(ctx context.Context, arg GetRe
 	return result, err
 }
 
+func (q *retryingQuerier) GetReplacedHashboardPoolConfiguration(ctx context.Context, arg GetReplacedHashboardPoolConfigurationParams) (GetReplacedHashboardPoolConfigurationRow, error) {
+	var result GetReplacedHashboardPoolConfigurationRow
+	err := q.retrier.RetryQuery(ctx, "GetReplacedHashboardPoolConfiguration", func() error {
+		callResult, callErr := q.next.GetReplacedHashboardPoolConfiguration(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) GetReportingAuthority(ctx context.Context, arg GetReportingAuthorityParams) (HostedReportingAuthority, error) {
 	var result HostedReportingAuthority
 	err := q.retrier.RetryQuery(ctx, "GetReportingAuthority", func() error {
@@ -11652,6 +11664,12 @@ func (q *retryingQuerier) OrganizationInvitationExists(ctx context.Context, toke
 		return callErr
 	})
 	return result, err
+}
+
+func (q *retryingQuerier) OverrideReplacementHashboardPoolConfiguration(ctx context.Context, arg OverrideReplacementHashboardPoolConfigurationParams) error {
+	return q.retrier.RetryQuery(ctx, "OverrideReplacementHashboardPoolConfiguration", func() error {
+		return q.next.OverrideReplacementHashboardPoolConfiguration(ctx, arg)
+	})
 }
 
 func (q *retryingQuerier) PairDeviceToFleetNode(ctx context.Context, arg PairDeviceToFleetNodeParams) (int64, error) {

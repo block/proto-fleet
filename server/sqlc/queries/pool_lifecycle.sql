@@ -192,3 +192,46 @@ FROM device_write_attempt w WHERE l.transition_id=$1 AND l.physical_attempt_id=w
 -- from the original asset, including the current CT1 mining-group mode.
 UPDATE pool_lifecycle_transition SET state='pending',updated_at=clock_timestamp()
 WHERE transition_id=$1 AND state='ready' AND reason='ownership' AND configuration_id IS NULL AND physical_attempt_id IS NULL;
+
+-- name: GetReplacedHashboardPoolConfiguration :one
+-- The configuration the outgoing board is currently running, read before the
+-- replacement clears its allocation (which retires the assignment). The
+-- installation may already be removed -- a suggested replacement exists only for
+-- a vanished board -- so the live assignment (retired_at IS NULL, kept because
+-- read-only ingestion no longer retires on disappearance) is matched by its
+-- hashboard and controller regardless of the installation's removed_at. Empty
+-- when the board carried no configuration, so the incoming board keeps the owner
+-- default the allocation trigger enqueues.
+SELECT c.configuration_id,c.current_revision_id::text AS revision_id
+FROM pool_configuration_assignment a
+JOIN hashboard_installation i ON i.id=a.target_id
+JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
+WHERE a.organization_id=sqlc.arg(organization_id)::bigint AND a.target_kind='hashboard_installation'
+ AND a.retired_at IS NULL AND i.hashboard_id=sqlc.arg(old_asset_id)::bigint AND a.device_id=sqlc.arg(device_id)::bigint
+ AND NOT c.archived AND c.current_revision_id IS NOT NULL;
+
+-- name: OverrideReplacementHashboardPoolConfiguration :exec
+-- On replacement the ownership trigger has already enqueued the new owner's
+-- default configuration for the incoming board. Replace that with the outgoing
+-- board's configuration (captured before the allocation change) at its current
+-- revision: supersede the default transition and enqueue one citing the given
+-- configuration, copying owner/revision from the superseded row so it stays
+-- consistent. A no-op when the given configuration already matches the one the
+-- trigger enqueued.
+WITH pending AS (
+ SELECT p.* FROM pool_lifecycle_transition p
+ WHERE p.organization_id=sqlc.arg(organization_id)::bigint AND p.asset_kind=7 AND p.asset_id=sqlc.arg(new_asset_id)::bigint
+  AND p.reason='ownership' AND p.state='pending' AND p.operation_id IS NULL AND p.physical_attempt_id IS NULL
+ ORDER BY p.created_at DESC,p.transition_id DESC LIMIT 1
+), target AS (
+ SELECT p.transition_id,p.organization_id,p.device_id,p.asset_id,p.owner_account_id,p.allocation_revision
+ FROM pending p WHERE sqlc.arg(configuration_id)::text IS DISTINCT FROM p.configuration_id
+), superseded AS (
+ UPDATE pool_lifecycle_transition l SET state='superseded',updated_at=clock_timestamp()
+ FROM target t WHERE l.transition_id=t.transition_id
+ RETURNING t.organization_id,t.device_id,t.asset_id,t.owner_account_id,t.allocation_revision
+)
+INSERT INTO pool_lifecycle_transition
+ (organization_id,device_id,asset_kind,asset_id,owner_account_id,allocation_revision,reason,configuration_id,revision_id)
+SELECT organization_id,device_id,7,asset_id,owner_account_id,allocation_revision,'ownership',sqlc.arg(configuration_id)::text,sqlc.arg(revision_id)::text
+FROM superseded;

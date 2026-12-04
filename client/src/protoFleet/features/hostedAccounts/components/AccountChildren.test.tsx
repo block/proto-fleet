@@ -80,7 +80,7 @@ describe("AccountChildren asset discrepancy column", () => {
     const label = await screen.findByText("3 need review");
     const link = label.closest("a") as HTMLAnchorElement;
     expect(link).not.toBeNull();
-    expect(link).toHaveAttribute("href", expect.stringContaining("review=1"));
+    expect(link).toHaveAttribute("href", expect.stringContaining("/assets"));
     expect(within(await row("Review Co")).getByLabelText("Needs asset review")).toBeInTheDocument();
   });
 
@@ -90,10 +90,10 @@ describe("AccountChildren asset discrepancy column", () => {
     expect(within(await row("Unavailable Co")).getByLabelText("Needs asset review")).toBeInTheDocument();
   });
 
-  it("shows None and no flag for a clean client", async () => {
+  it("shows an em dash and no flag for a clean client", async () => {
     mount([clean]);
     const cleanRow = within(await row("Clean Co"));
-    expect(cleanRow.getByText("None")).toBeInTheDocument();
+    expect(cleanRow.getByText("—")).toBeInTheDocument();
     expect(cleanRow.queryByLabelText("Needs asset review")).not.toBeInTheDocument();
   });
 

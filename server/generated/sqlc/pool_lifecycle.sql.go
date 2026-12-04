@@ -251,6 +251,42 @@ func (q *Queries) GetPreferredContainerPoolPolicy(ctx context.Context, transitio
 	return transition_id, err
 }
 
+const getReplacedHashboardPoolConfiguration = `-- name: GetReplacedHashboardPoolConfiguration :one
+SELECT c.configuration_id,c.current_revision_id::text AS revision_id
+FROM pool_configuration_assignment a
+JOIN hashboard_installation i ON i.id=a.target_id
+JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
+WHERE a.organization_id=$1::bigint AND a.target_kind='hashboard_installation'
+ AND a.retired_at IS NULL AND i.hashboard_id=$2::bigint AND a.device_id=$3::bigint
+ AND NOT c.archived AND c.current_revision_id IS NOT NULL
+`
+
+type GetReplacedHashboardPoolConfigurationParams struct {
+	OrganizationID int64
+	OldAssetID     int64
+	DeviceID       int64
+}
+
+type GetReplacedHashboardPoolConfigurationRow struct {
+	ConfigurationID string
+	RevisionID      string
+}
+
+// The configuration the outgoing board is currently running, read before the
+// replacement clears its allocation (which retires the assignment). The
+// installation may already be removed -- a suggested replacement exists only for
+// a vanished board -- so the live assignment (retired_at IS NULL, kept because
+// read-only ingestion no longer retires on disappearance) is matched by its
+// hashboard and controller regardless of the installation's removed_at. Empty
+// when the board carried no configuration, so the incoming board keeps the owner
+// default the allocation trigger enqueues.
+func (q *Queries) GetReplacedHashboardPoolConfiguration(ctx context.Context, arg GetReplacedHashboardPoolConfigurationParams) (GetReplacedHashboardPoolConfigurationRow, error) {
+	row := q.queryRow(ctx, q.getReplacedHashboardPoolConfigurationStmt, getReplacedHashboardPoolConfiguration, arg.OrganizationID, arg.OldAssetID, arg.DeviceID)
+	var i GetReplacedHashboardPoolConfigurationRow
+	err := row.Scan(&i.ConfigurationID, &i.RevisionID)
+	return i, err
+}
+
 const linkPoolLifecycleOperation = `-- name: LinkPoolLifecycleOperation :exec
 UPDATE pool_lifecycle_transition SET operation_id=$2,state='applying',updated_at=clock_timestamp() WHERE transition_id=$1 AND state='ready'
 `
@@ -436,6 +472,50 @@ func (q *Queries) ListVisiblePoolLifecycleTransitions(ctx context.Context, arg L
 		return nil, err
 	}
 	return items, nil
+}
+
+const overrideReplacementHashboardPoolConfiguration = `-- name: OverrideReplacementHashboardPoolConfiguration :exec
+WITH pending AS (
+ SELECT p.transition_id, p.organization_id, p.device_id, p.asset_kind, p.asset_id, p.owner_account_id, p.allocation_revision, p.pairing_defaults, p.reason, p.pairing_cycle_id, p.configuration_id, p.revision_id, p.target_kind, p.target_id, p.reviewed_binding, p.state, p.result_code, p.operation_id, p.physical_attempt_id, p.created_at, p.updated_at, p.next_attempt_at FROM pool_lifecycle_transition p
+ WHERE p.organization_id=$3::bigint AND p.asset_kind=7 AND p.asset_id=$4::bigint
+  AND p.reason='ownership' AND p.state='pending' AND p.operation_id IS NULL AND p.physical_attempt_id IS NULL
+ ORDER BY p.created_at DESC,p.transition_id DESC LIMIT 1
+), target AS (
+ SELECT p.transition_id,p.organization_id,p.device_id,p.asset_id,p.owner_account_id,p.allocation_revision
+ FROM pending p WHERE $1::text IS DISTINCT FROM p.configuration_id
+), superseded AS (
+ UPDATE pool_lifecycle_transition l SET state='superseded',updated_at=clock_timestamp()
+ FROM target t WHERE l.transition_id=t.transition_id
+ RETURNING t.organization_id,t.device_id,t.asset_id,t.owner_account_id,t.allocation_revision
+)
+INSERT INTO pool_lifecycle_transition
+ (organization_id,device_id,asset_kind,asset_id,owner_account_id,allocation_revision,reason,configuration_id,revision_id)
+SELECT organization_id,device_id,7,asset_id,owner_account_id,allocation_revision,'ownership',$1::text,$2::text
+FROM superseded
+`
+
+type OverrideReplacementHashboardPoolConfigurationParams struct {
+	ConfigurationID string
+	RevisionID      string
+	OrganizationID  int64
+	NewAssetID      int64
+}
+
+// On replacement the ownership trigger has already enqueued the new owner's
+// default configuration for the incoming board. Replace that with the outgoing
+// board's configuration (captured before the allocation change) at its current
+// revision: supersede the default transition and enqueue one citing the given
+// configuration, copying owner/revision from the superseded row so it stays
+// consistent. A no-op when the given configuration already matches the one the
+// trigger enqueued.
+func (q *Queries) OverrideReplacementHashboardPoolConfiguration(ctx context.Context, arg OverrideReplacementHashboardPoolConfigurationParams) error {
+	_, err := q.exec(ctx, q.overrideReplacementHashboardPoolConfigurationStmt, overrideReplacementHashboardPoolConfiguration,
+		arg.ConfigurationID,
+		arg.RevisionID,
+		arg.OrganizationID,
+		arg.NewAssetID,
+	)
+	return err
 }
 
 const poolConfigurationHasPendingLifecycle = `-- name: PoolConfigurationHasPendingLifecycle :one

@@ -1,9 +1,9 @@
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
 import clsx from "clsx";
 
 import { useRequiredAccountScope } from "../AccountScope";
 import { ACCOUNT_READ_TIMEOUT_MS } from "../api";
+import { conditionLabel, oldLabel } from "../assetDiscrepancy";
 import { isStaleAssetSelection, reviewedAssetSelection } from "../assetSelection";
 import { accountPath, can } from "../capabilities";
 import { useAccountQuery } from "../useAccountQuery";
@@ -11,7 +11,7 @@ import { defaultAssetColumns, useAssetColumnPreferences } from "../useAssetColum
 import { allocationKey } from "../useFleetAccountInventory";
 import { AccountAssetCell } from "./AccountAssetCell";
 import { type AssetColumn, assetColumnTitles, assetColumnWidths, assetName } from "./accountAssetColumns";
-import AccountAssetDiscrepancies from "./AccountAssetDiscrepancies";
+import AccountAssetReviewDialog from "./AccountAssetReviewDialog";
 import { AccountState } from "./AccountState";
 import { ActionModal } from "./ActionModal";
 import { ReplaceHashboardDialog } from "./ReplaceHashboardDialog";
@@ -20,6 +20,7 @@ import {
   type AccountAsset,
   type AccountMiningBucket,
   AssetAssignmentIntent,
+  type AssetDiscrepancy,
   MiningAssetKind,
 } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import ListPagination from "@/protoFleet/components/ListPagination";
@@ -41,6 +42,8 @@ import { ConfigurationSelector } from "@/protoFleet/features/poolConfigurations/
 import { PoolAssignments } from "@/protoFleet/features/poolConfigurations/PoolAssignments";
 import { useFleetStore, usePermissions } from "@/protoFleet/store";
 import { ChevronDown, Slider } from "@/shared/assets/icons";
+import { Alert } from "@/shared/assets/icons";
+import { iconSizes } from "@/shared/assets/icons/constants";
 import { ActionBarSelectionControls } from "@/shared/components/ActionBar";
 import Button, { sizes } from "@/shared/components/Button";
 import Checkbox from "@/shared/components/Checkbox";
@@ -98,15 +101,15 @@ const AccountAssets = ({
   const [pages, setPages] = useState([""]);
   const [selected, setSelected] = useState<string[]>([]);
   const [review, setReview] = useState<Review | null>(null);
+  const [reviewing, setReviewing] = useState<AssetDiscrepancy | null>(null);
   const [poolTargets, setPoolTargets] = useState<AccountAsset[]>();
   const [returnToDefaultBoards, setReturnToDefaultBoards] = useState<bigint[]>();
   const [conflictNotice, setConflictNotice] = useState("");
-  const [searchParams, setSearchParams] = useSearchParams();
   const assignmentPending = useRef(false);
-  // The host reviews a client's allocation discrepancies here, where replacement
-  // authority exists. Deep links from the Clients list open with review selected.
+  // The host reviews a client's allocation discrepancies inline here, where
+  // replacement authority exists: flagged boards carry a critical icon and open a
+  // review dialog from the list where they appear.
   const showReview = account.depth === 0 && !!child && !assigning && !isPicker;
-  const reviewMode = showReview && searchParams.get("review") === "1";
   const pageToken = pages[pages.length - 1];
   const load = useCallback(
     (signal: AbortSignal) =>
@@ -213,6 +216,88 @@ const AccountAssets = ({
       ]),
     ).values(),
   ];
+  // Review joins per-board discrepancies onto the inline asset list by board id. A
+  // module is flagged when any of its boards is, and the first flagged board drives
+  // the review dialog opened from that row.
+  const loadDiscrepancies = useCallback(
+    (signal: AbortSignal) =>
+      client.listAccountAssetDiscrepancies(
+        { accountId: account.accountId, clientAccountId: child?.accountId ?? "" },
+        { timeoutMs: ACCOUNT_READ_TIMEOUT_MS, signal },
+      ),
+    [client, account.accountId, child?.accountId],
+  );
+  const discrepancyQuery = useAccountQuery(loadDiscrepancies, showReview, true, POLL_INTERVAL_MS);
+  const discrepancyData = discrepancyQuery.data;
+  const discrepancyByBoard = useMemo(() => {
+    const map = new Map<string, AssetDiscrepancy>();
+    for (const row of discrepancyData?.discrepancies ?? []) {
+      if (row.oldBoard) map.set(String(row.oldBoard.id), row);
+    }
+    return map;
+  }, [discrepancyData]);
+  const canManageReview = showReview && !!discrepancyData?.canManage && !readOnly && !child?.suspended;
+  const rowDiscrepancy = (asset: AccountAsset): AssetDiscrepancy | undefined => {
+    if (!showReview) return undefined;
+    if (asset.kind === MiningAssetKind.HASHBOARD) return discrepancyByBoard.get(String(asset.id));
+    if (asset.kind === MiningAssetKind.MODULE) {
+      for (const board of asset.boards) {
+        const found = discrepancyByBoard.get(String(board.id));
+        if (found) return found;
+      }
+    }
+    return undefined;
+  };
+  const refreshReview = useCallback(() => {
+    revalidate();
+    discrepancyQuery.refresh();
+  }, [revalidate, discrepancyQuery]);
+  const discrepancyCell = (asset: AccountAsset) => {
+    const found = rowDiscrepancy(asset);
+    if (!found) return <span className="text-text-primary-50">{INACTIVE_PLACEHOLDER}</span>;
+    return (
+      <button
+        type="button"
+        className="flex min-w-0 items-center gap-1.5 text-left text-intent-critical-fill focus-visible:outline-2 focus-visible:outline-offset-2"
+        onClick={() => setReviewing(found)}
+      >
+        <Alert width={iconSizes.small} className="shrink-0" />
+        <span className="truncate">{conditionLabel(found)}</span>
+      </button>
+    );
+  };
+  // A flagged board that dropped out of inventory has no server name, so the list
+  // would fall back to "Unavailable hashboard <id>". Prefer the discrepancy's
+  // resolved identity label so the row reads the same as its review dialog.
+  const nameNode = (asset: AccountAsset) => {
+    const found = rowDiscrepancy(asset);
+    if (found && asset.kind === MiningAssetKind.HASHBOARD && !asset.name) {
+      const label = oldLabel(found);
+      return (
+        <span className="block truncate text-left" title={label}>
+          {label}
+        </span>
+      );
+    }
+    return <AccountAssetCell asset={asset} column="name" />;
+  };
+  // The critical flag mirrors the Miner list: an icon beside the asset name that
+  // opens the same review dialog as the discrepancy cell.
+  const nameFlag = (asset: AccountAsset) => {
+    const found = rowDiscrepancy(asset);
+    if (!found) return null;
+    const label = asset.kind === MiningAssetKind.HASHBOARD && !asset.name ? oldLabel(found) : assetName(asset);
+    return (
+      <button
+        type="button"
+        aria-label={`Review ${label} discrepancy`}
+        className="flex shrink-0 cursor-pointer items-center transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2"
+        onClick={() => setReviewing(found)}
+      >
+        <Alert width={iconSizes.small} className="text-intent-critical-fill" />
+      </button>
+    );
+  };
   const hasFilters = !!(hashboardsOnly || search || owner || container.id || model || site.id);
   const toolbarNeeded = rows.length > 0 || hasFilters || pages.length > 1;
   // Clearing the last filter reloads without data; keep the toolbar mounted until that reload settles.
@@ -341,10 +426,12 @@ const AccountAssets = ({
     () => defaultAssetColumns.filter((column) => column.id !== "assignedAccount" || showAssignment),
     [showAssignment],
   );
-  const activeColumns: AssetColumn[] = [
-    "name",
-    ...configurableColumns.filter((column) => column.visible).map((column) => column.id),
-  ];
+  // Review replaces the configurable layout with a fixed, telemetry-free set that
+  // foregrounds the discrepancy column.
+  const activeColumns: AssetColumn[] = showReview
+    ? ["name", "kind", "site", "container", "discrepancy", "poolConfiguration"]
+    : ["name", ...configurableColumns.filter((column) => column.visible).map((column) => column.id)];
+  if (reviewing && !showReview) setReviewing(null);
   const columnConfig: ColConfig<(typeof rows)[number], string, AssetColumn> = {};
   for (const column of Object.keys(assetColumnTitles) as AssetColumn[]) {
     columnConfig[column] = {
@@ -355,7 +442,8 @@ const AccountAssets = ({
             ? "This account"
             : asset.ownerAccountName || INACTIVE_PLACEHOLDER;
         }
-        let cell = <AccountAssetCell asset={asset} column={column} />;
+        if (column === "discrepancy") return discrepancyCell(asset);
+        let cell = column === "name" ? nameNode(asset) : <AccountAssetCell asset={asset} column={column} />;
         if (column === "name" && account.depth > 0 && asset.available && !asset.outsidePolicy) {
           cell = (
             <Button
@@ -395,6 +483,16 @@ const AccountAssets = ({
               <div className="min-w-0 flex-1">{cell}</div>
             </div>
           );
+        }
+        if (column === "name") {
+          const flag = nameFlag(asset);
+          if (flag)
+            cell = (
+              <span className="flex min-w-0 items-center gap-2">
+                {cell}
+                {flag}
+              </span>
+            );
         }
         return cell;
       },
@@ -530,7 +628,7 @@ const AccountAssets = ({
           </>
         ) : null}
         <div className="ml-auto flex items-center gap-2">
-          {showToolbar && !isPicker ? (
+          {showToolbar && !isPicker && !showReview ? (
             <Button
               ariaLabel="Manage columns"
               ariaHasPopup="dialog"
@@ -551,6 +649,15 @@ const AccountAssets = ({
           ) : null}
         </div>
       </div>
+      {showReview && discrepancyData && !discrepancyData.inventoryAvailable ? (
+        <div className="flex items-start gap-2 rounded-lg bg-intent-warning-10 p-3 text-300 text-text-primary">
+          <Alert width={iconSizes.small} className="mt-0.5 shrink-0 text-intent-warning-fill" />
+          <span>
+            Current inventory for one or more boards cannot be read. Discrepancy review is incomplete and is not a
+            verified clean result.
+          </span>
+        </div>
+      ) : null}
       {conflictNotice ? (
         <p role="status" className="text-300">
           {conflictNotice}
@@ -654,9 +761,19 @@ const AccountAssets = ({
                         board.ownerAccountId === account.accountId
                           ? "This account"
                           : board.ownerAccountName || INACTIVE_PLACEHOLDER;
+                    } else if (column === "discrepancy") {
+                      cells[column] = <div className="pl-8">{discrepancyCell(board)}</div>;
+                    } else if (column === "name") {
+                      const flag = nameFlag(board);
+                      cells[column] = (
+                        <div className="flex min-w-0 items-center gap-2 pl-8">
+                          {nameNode(board)}
+                          {flag}
+                        </div>
+                      );
                     } else {
                       cells[column] = (
-                        <div className={column === "name" ? "pl-8" : undefined}>
+                        <div>
                           <AccountAssetCell asset={board} column={column} />
                         </div>
                       );
@@ -976,32 +1093,16 @@ const AccountAssets = ({
           }}
         />
       ) : null}
+      {showReview && reviewing && child ? (
+        <AccountAssetReviewDialog
+          discrepancy={reviewing}
+          child={child}
+          canManage={canManageReview}
+          onChanged={refreshReview}
+          onDismiss={() => setReviewing(null)}
+        />
+      ) : null}
     </div>
-  );
-  const reviewBody = showReview ? (
-    <div className="flex min-w-0 flex-col gap-6">
-      <TabStrip
-        activeId={reviewMode ? "review" : "all"}
-        onSelect={(id) =>
-          setSearchParams(
-            (previous) => {
-              const next = new URLSearchParams(previous);
-              if (id === "review") next.set("review", "1");
-              else next.delete("review");
-              return next;
-            },
-            { replace: true },
-          )
-        }
-        ariaLabel="Filter assets by review state"
-      >
-        <TabStripItem id="all" label="All assets" />
-        <TabStripItem id="review" tone="warning" label="Needs review" />
-      </TabStrip>
-      {reviewMode && child ? <AccountAssetDiscrepancies child={child} onChanged={revalidate} /> : content}
-    </div>
-  ) : (
-    content
   );
   if (isPicker) {
     return (
@@ -1044,7 +1145,7 @@ const AccountAssets = ({
   }
   return (
     <>
-      {reviewBody}
+      {content}
       {allocating && canOpenAllocation && child ? (
         <AccountAssets
           mode="assign"

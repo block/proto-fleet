@@ -8,6 +8,7 @@ package sqlc
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 )
 
 const listHostedAccountAllocationDiscrepancies = `-- name: ListHostedAccountAllocationDiscrepancies :many
@@ -34,6 +35,13 @@ WHERE d.organization_id=$1
  AND (NOT $2::boolean
   OR d.client_id=$3::bigint
   OR d.subclient_id=$3::bigint)
+ -- Drop boards whose last site the host operator cannot physically read, matching
+ -- the authority clamp ListAssets applies. Suggestions stay in the old board's
+ -- container, so the candidate shares last_site_id and is covered by the same test.
+ AND NOT EXISTS (
+  SELECT 1 FROM jsonb_to_recordset($4::jsonb) AS a(org_wide boolean,sites bigint[])
+  WHERE NOT (CASE WHEN a.org_wide THEN d.last_site_id=0 OR NOT(d.last_site_id=ANY(a.sites)) ELSE d.last_site_id=ANY(a.sites) END)
+ )
 ORDER BY d.client_id, d.board_id
 `
 
@@ -41,6 +49,7 @@ type ListHostedAccountAllocationDiscrepanciesParams struct {
 	OrganizationID   int64
 	FilterClient     bool
 	ClientInternalID int64
+	HostAuthority    json.RawMessage
 }
 
 type ListHostedAccountAllocationDiscrepanciesRow struct {
@@ -69,7 +78,12 @@ type ListHostedAccountAllocationDiscrepanciesRow struct {
 // Host-only review rows, classified identically to the per-client counts. Labels
 // and candidate container information are operator-facing and resolved here.
 func (q *Queries) ListHostedAccountAllocationDiscrepancies(ctx context.Context, arg ListHostedAccountAllocationDiscrepanciesParams) ([]ListHostedAccountAllocationDiscrepanciesRow, error) {
-	rows, err := q.query(ctx, q.listHostedAccountAllocationDiscrepanciesStmt, listHostedAccountAllocationDiscrepancies, arg.OrganizationID, arg.FilterClient, arg.ClientInternalID)
+	rows, err := q.query(ctx, q.listHostedAccountAllocationDiscrepanciesStmt, listHostedAccountAllocationDiscrepancies,
+		arg.OrganizationID,
+		arg.FilterClient,
+		arg.ClientInternalID,
+		arg.HostAuthority,
+	)
 	if err != nil {
 		return nil, err
 	}

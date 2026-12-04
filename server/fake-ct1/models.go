@@ -173,6 +173,11 @@ type ContainerState struct {
 	boardsByMAC    map[string]*Hashboard
 	boardsBySerial map[string]*Hashboard
 	modulesByID    map[string]*Module
+
+	// debugBoardSeq assigns distinct inventory numbers (hence MAC/serial) to
+	// boards minted by the debug scenario endpoint, so a replacement never
+	// collides with an original board's identity. See debug_scenarios.go.
+	debugBoardSeq int
 }
 
 // Tank groups modules within the container.
@@ -221,6 +226,10 @@ type Hashboard struct {
 
 	State    string // one of the miningState* constants
 	Isolated bool
+	// ForcedUnlocated reports the board in the map's inventory group (present
+	// but with no confirmed slot), set by the debug scenario endpoint to
+	// reproduce a location_unknown discrepancy. See containerMapDTO.
+	ForcedUnlocated bool
 	// PSUFirmwareHold keeps the board out of mining during a module PSU
 	// update and after one that left the PSU needing recovery.
 	PSUFirmwareHold bool

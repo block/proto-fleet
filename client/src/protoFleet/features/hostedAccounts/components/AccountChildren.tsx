@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { useRequiredAccountScope } from "../AccountScope";
 import { ACCOUNT_READ_TIMEOUT_MS } from "../api";
+import { needsAssetReview } from "../assetReview";
 import { accountManagementPath, accountPath, can, capabilities, ticketingDescription } from "../capabilities";
 import { useHostedAccounts } from "../HostedAccountsContext";
 import { useAccountQuery } from "../useAccountQuery";
@@ -14,7 +15,7 @@ import { CapabilityFields } from "./CapabilityFields";
 import type { Account } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
-import { Alert } from "@/shared/assets/icons";
+import { Alert, DismissCircle } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";
 import Breadcrumb from "@/shared/components/Breadcrumb";
 import Button, { sizes } from "@/shared/components/Button";
@@ -23,13 +24,6 @@ import Input from "@/shared/components/Input";
 import List from "@/shared/components/List";
 import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import TabStrip, { TabStripItem } from "@/shared/components/Tab/TabStrip";
-
-// A client needs operator review when current inventory cannot be read (the
-// discrepancy list is then incomplete) or when it reports affected boards.
-const needsAssetReview = (child: Account) => {
-  const summary = child.managementSummary;
-  return !!summary && (summary.assetDiscrepancyCount > 0n || !summary.inventoryAvailable);
-};
 
 const AccountChildren = () => {
   const { account, client, readOnly = false } = useRequiredAccountScope();
@@ -258,20 +252,20 @@ const AccountChildren = () => {
                     return (
                       <Button
                         variant="textOnly"
-                        textColor="text-intent-warning-fill"
+                        textColor="text-intent-critical-fill"
                         className="justify-start text-left font-normal"
                         textOnlyUnderlineOnHover={false}
-                        to={`${accountManagementPath(child.accountId, "assets")}?review=1`}
+                        to={accountManagementPath(child.accountId, "assets")}
                         onClick={(event) => event.stopPropagation()}
                       >
                         <span className="flex items-center gap-1.5">
-                          <Alert width={iconSizes.small} className="shrink-0" />
+                          <DismissCircle width={iconSizes.small} className="shrink-0" />
                           {label}
                         </span>
                       </Button>
                     );
                   }
-                  return <span className="text-text-primary-50">None</span>;
+                  return <span className="text-text-primary-50">—</span>;
                 },
               },
               logins: {

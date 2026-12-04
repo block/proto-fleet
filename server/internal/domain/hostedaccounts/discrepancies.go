@@ -50,7 +50,14 @@ func (s *Service) ListAssetDiscrepancies(ctx context.Context, actorID, orgID int
 			return nil, denied()
 		}
 
-		params := sqlc.ListHostedAccountAllocationDiscrepanciesParams{OrganizationID: orgID}
+		// Clamp to the host operator's physical-read authority, as the sibling
+		// ListAssets does, so a site-restricted host does not see board identities,
+		// positions, or candidates from sites it cannot read.
+		authority, err := e.physicalReadAuthority()
+		if err != nil {
+			return nil, err
+		}
+		params := sqlc.ListHostedAccountAllocationDiscrepanciesParams{OrganizationID: orgID, HostAuthority: authority}
 		if request.ClientAccountId != nil {
 			child, ok := e.child(*request.ClientAccountId)
 			if !ok {

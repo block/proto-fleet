@@ -489,11 +489,17 @@ func (s *Service) ListAssets(ctx context.Context, actorID, orgID int64, request 
 			}
 		}
 		expected := miningCursor{Account: request.AccountId, Actor: actorID, Org: orgID, Search: request.Search, Owner: request.GetOwnerAccountId(), Container: request.GetContainerId(), Model: request.GetModel(), Site: request.GetSiteId(), Sort: int32(field), Descending: descending, HashboardsOnly: request.HashboardsOnly}
+		containerFilter := request.GetContainerId()
 		if old := request.ReplacementFor; old != nil {
-			e.policy, err = e.replacementCandidatePolicy(ctx, q, orgID, old)
+			var sourceContainer int64
+			e.policy, sourceContainer, err = e.replacementCandidatePolicy(ctx, q, orgID, old)
 			if err != nil {
 				return nil, err
 			}
+			// Candidates are restricted to the source board's container, matching the
+			// same-container guard applyReplacement enforces; ignore any client filter.
+			containerFilter = sourceContainer
+			expected.Container = sourceContainer
 			expected.ReplacementID = old.Id
 			expected.ReplacementRevision = old.ExpectedRevision
 		}
@@ -570,7 +576,7 @@ func (s *Service) ListAssets(ctx context.Context, actorID, orgID int64, request 
 			SortField:             int32(field), Descending: descending, HasCursor: request.PageToken != "",
 			CursorNull: cursor.Null, CursorNumber: cursor.Number, CursorText: cursor.Text,
 			HasOwnerFilter: request.OwnerAccountId != nil, OwnerInternalID: ownerID,
-			ContainerFilter: request.GetContainerId(), ModelFilter: request.GetModel(), SiteFilter: request.GetSiteId(), PolicyRestricted: e.policy.EffectiveRestricted, PolicySites: e.policy.EffectiveSiteIDs,
+			ContainerFilter: containerFilter, ModelFilter: request.GetModel(), SiteFilter: request.GetSiteId(), PolicyRestricted: e.policy.EffectiveRestricted, PolicySites: e.policy.EffectiveSiteIDs,
 			Search: strings.TrimSpace(request.Search), PageLimit: limit + 1,
 		})
 		if err != nil {

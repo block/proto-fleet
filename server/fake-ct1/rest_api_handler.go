@@ -95,6 +95,10 @@ func (h *RESTApiHandler) RegisterRoutes(mux *http.ServeMux) {
 	register("GET /api/v2/hashboards/{identifier}/asics", h.handleHashboardAsics)
 	register("POST /api/v2/modules/{moduleId}/run-in", h.handleModuleRunIn)
 
+	// Dev-only scenario hook (gated by CT1_DEBUG_SCENARIOS); drives one board
+	// into a reconciliation state that survives polling. See debug_scenarios.go.
+	register("POST /api/v2/debug/boards/{tank}/{module}/{position}", h.handleDebugBoardScenario)
+
 	// Unmatched paths (404) and wrong-method requests to matched paths (405)
 	// fall through to ServeMux's defaults; jsonErrorMiddleware rewrites those
 	// text/plain responses into the JSON error envelope every endpoint uses.
@@ -1241,7 +1245,7 @@ func (s *ContainerState) hashboardDTO(b *Hashboard) *hashboardDTO {
 		ExpectedAsicCount:   int64str(s.Config.AsicsPerBoard),
 		ObservedAsicCount:   int64str(s.Config.AsicsPerBoard),
 	}
-	if (s.Config.UnlocatedBoards < 0 || b.inventoryNumber <= s.Config.UnlocatedBoards) && !s.feedMapping.mappedFeeds[b.PowerFeedID] {
+	if b.ForcedUnlocated || (s.Config.UnlocatedBoards < 0 || b.inventoryNumber <= s.Config.UnlocatedBoards) && !s.feedMapping.mappedFeeds[b.PowerFeedID] {
 		board.Location = hashboardLoc{}
 		board.ModuleID = ""
 		board.Source = "HASHBOARD_SOURCE_INVENTORY"

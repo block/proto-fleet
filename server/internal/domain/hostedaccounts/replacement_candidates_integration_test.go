@@ -17,27 +17,31 @@ func TestHashboardReplacementCandidatesApplyFullOwnerPolicyBeforePagination(t *t
 			client := f.client(t, "Client", f.user, hostedaccounts.AllCapabilities)
 			child, err := f.svc.CreateChild(t.Context(), f.user, f.org, client.AccountID, "Subclient", f.host, hostedaccounts.AllCapabilities)
 			require.NoError(t, err)
-			module, _ := f.miningModule(t)
-			old := f.moduleSelection(t, module).Boards[0]
+			var allowedSite int64
+			require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO site(name,org_id,slug) VALUES('Allowed',$1,'allowed') RETURNING id`, f.org).Scan(&allowedSite))
+
+			// The source board and its replacement candidates share one container at
+			// the allowed site: candidates are restricted to the source container, so
+			// the source's two same-container siblings are the only valid candidates.
+			module, controller := f.miningModule(t)
+			_, err = f.db.ExecContext(t.Context(), `UPDATE device SET site_id=$1 WHERE id=$2`, allowedSite, controller)
+			require.NoError(t, err)
+			f.observeModuleAtCurrentSite(t, module, controller)
+			sourceBoards := f.moduleSelection(t, module).Boards
+			old := sourceBoards[0]
 			require.NoError(t, f.allocate(t, f.host, f.root, client.AccountID, 1, selected(7, old.Id, 0)))
 			require.NoError(t, f.allocate(t, f.user, client.AccountID, child.AccountID, 1, selected(7, old.Id, 1)))
 			old.ExpectedRevision = 2
-			var allowedSite, excludedSite int64
-			require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO site(name,org_id,slug) VALUES('Allowed',$1,'allowed') RETURNING id`, f.org).Scan(&allowedSite))
-			require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO site(name,org_id,slug) VALUES('Excluded',$1,'excluded') RETURNING id`, f.org).Scan(&excludedSite))
-			var allowed []int64
-			for _, site := range []int64{excludedSite, allowedSite} {
-				spareModule, controller := f.miningModule(t)
-				_, err = f.db.ExecContext(t.Context(), `UPDATE device SET site_id=$1 WHERE id=$2`, site, controller)
-				require.NoError(t, err)
-				f.observeModuleAtCurrentSite(t, spareModule, controller)
-				boards := f.moduleSelection(t, spareModule).Boards
-				if site == allowedSite {
-					for _, board := range boards {
-						allowed = append(allowed, board.Id)
-					}
-				}
-			}
+			allowed := []int64{sourceBoards[1].Id, sourceBoards[2].Id}
+
+			// A decoy container at the same allowed site holds unallocated boards that
+			// pass the site policy but sit in a different container; the container
+			// restriction must exclude them so they never consume a page.
+			decoyModule, decoyController := f.miningModule(t)
+			_, err = f.db.ExecContext(t.Context(), `UPDATE device SET site_id=$1 WHERE id=$2`, allowedSite, decoyController)
+			require.NoError(t, err)
+			f.observeModuleAtCurrentSite(t, decoyModule, decoyController)
+
 			policyContext := t.Context()
 			actor, target := f.host, f.root
 			switch restriction {
@@ -90,12 +94,18 @@ func TestHashboardReplacementCandidatesApplyFullOwnerPolicyBeforePagination(t *t
 func TestHashboardReplacementCandidatesRequireReviewedHostAllocation(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Client", f.user, hostedaccounts.AllCapabilities)
-	module, _ := f.miningModule(t)
+	module, controller := f.miningModule(t)
 	boards := f.moduleSelection(t, module).Boards
 	for _, board := range boards[:2] {
 		require.NoError(t, f.allocate(t, f.host, f.root, client.AccountID, 1, selected(7, board.Id, 0)))
 	}
-	f.miningModule(t)
+	// Two unallocated candidates live in the source boards' container; candidates
+	// are restricted to that container, so these are the pool paginated below.
+	var spareModule int64
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO container_module(tank_id,position,first_seen_at,last_seen_at,state,state_observed_at) SELECT tank_id,2,now(),now(),'active',now() FROM container_module WHERE id=$1 RETURNING id`, module).Scan(&spareModule))
+	f.miningBoard(t, spareModule, controller, 1)
+	f.miningBoard(t, spareModule, controller, 2)
+	f.observeModuleAtCurrentSite(t, spareModule, controller)
 	request := &pb.ListAccountAssetsRequest{AccountId: f.root, OwnerAccountId: &f.root, HashboardsOnly: true,
 		ReplacementFor: &pb.HashboardAllocationSelection{Id: boards[0].Id, ExpectedRevision: 1}, PageSize: 1}
 	page, err := f.svc.ListAssets(t.Context(), f.host, f.org, request)
