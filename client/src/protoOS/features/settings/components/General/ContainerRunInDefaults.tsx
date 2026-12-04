@@ -1,10 +1,10 @@
 import { useState } from "react";
+import SettingsRow from "../SettingsRow";
 import { parseDraft, toDraft } from "@/protoOS/features/runIn/defaults";
 import RunInForm from "@/protoOS/features/runIn/RunInForm";
 import { useRunInDefaults } from "@/protoOS/features/runIn/useRunInDefaults";
 import Button from "@/shared/components/Button";
 import Modal from "@/shared/components/Modal";
-import Row from "@/shared/components/Row";
 
 const ContainerRunInDefaults = () => {
   const { defaults, save, deviceId } = useRunInDefaults();
@@ -53,10 +53,9 @@ const ContainerRunInDefaults = () => {
         />
       </div>
       {rows.map(([label, value]) => (
-        <Row key={label} className="flex justify-between gap-4">
-          <h4>{label}</h4>
-          <span>{value}</span>
-        </Row>
+        <SettingsRow key={label} label={label}>
+          {value}
+        </SettingsRow>
       ))}
       {open ? (
         <Modal

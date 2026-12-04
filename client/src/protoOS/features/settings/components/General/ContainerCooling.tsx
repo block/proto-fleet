@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import SettingsRow from "../SettingsRow";
 import type { ContainerSettings } from "@/protoOS/api/adapters/types";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import {
@@ -12,7 +13,6 @@ import { controlLabels, plantControlState, plantSettingLabel, setpointLabels } f
 import Button from "@/shared/components/Button";
 import Input from "@/shared/components/Input";
 import Modal from "@/shared/components/Modal";
-import Row from "@/shared/components/Row";
 import { convertCtoF, convertFtoC, isCelsiusUnit } from "@/shared/utils/telemetryFormat";
 
 const unavailableControls = Object.keys(controlLabels).map((name) => ({ name }));
@@ -123,46 +123,38 @@ const ContainerCooling = () => {
       {coolerHold ? <p className="mb-2 text-200 text-text-primary-70">{coolerHold}</p> : null}
       <>
         {controls.map((setting) => (
-          <Row key={setting.name} className="flex items-center justify-between gap-4">
-            <h4>{plantSettingLabel(setting.name)}</h4>
-            <div className="flex items-center gap-4">
-              <span>
-                {unavailable || setting.enabled === undefined ? "—" : plantControlState(setting.name, setting.enabled)}
-              </span>
-              {canEdit ? (
-                <Button
-                  variant="secondary"
-                  size="compact"
-                  text="Edit"
-                  ariaLabel={`Edit ${plantSettingLabel(setting.name)}`}
-                  disabled={unavailable || busy || held(setting.name)}
-                  onClick={() => edit({ kind: "control", setting })}
-                />
-              ) : null}
-            </div>
-          </Row>
+          <SettingsRow key={setting.name} label={plantSettingLabel(setting.name)}>
+            <span>
+              {unavailable || setting.enabled === undefined ? "—" : plantControlState(setting.name, setting.enabled)}
+            </span>
+            {canEdit ? (
+              <Button
+                variant="textOnly"
+                text="Edit"
+                ariaLabel={`Edit ${plantSettingLabel(setting.name)}`}
+                disabled={unavailable || busy || held(setting.name)}
+                onClick={() => edit({ kind: "control", setting })}
+              />
+            ) : null}
+          </SettingsRow>
         ))}
         {setpoints.map((setting) => (
-          <Row key={setting.name} className="flex items-center justify-between gap-4">
-            <h4>{plantSettingLabel(setting.name)}</h4>
-            <div className="flex items-center gap-4">
-              <span>
-                {unavailable || setting.value === undefined
-                  ? "—"
-                  : `${displayValue(setting.value, setting.unit)} ${displayUnit(setting.unit) ?? ""}`}
-              </span>
-              {canEdit ? (
-                <Button
-                  variant="secondary"
-                  size="compact"
-                  text="Edit"
-                  ariaLabel={`Edit ${plantSettingLabel(setting.name)}`}
-                  disabled={unavailable || busy || held(setting.name)}
-                  onClick={() => edit({ kind: "setpoint", setting })}
-                />
-              ) : null}
-            </div>
-          </Row>
+          <SettingsRow key={setting.name} label={plantSettingLabel(setting.name)}>
+            <span>
+              {unavailable || setting.value === undefined
+                ? "—"
+                : `${displayValue(setting.value, setting.unit)} ${displayUnit(setting.unit) ?? ""}`}
+            </span>
+            {canEdit ? (
+              <Button
+                variant="textOnly"
+                text="Edit"
+                ariaLabel={`Edit ${plantSettingLabel(setting.name)}`}
+                disabled={unavailable || busy || held(setting.name)}
+                onClick={() => edit({ kind: "setpoint", setting })}
+              />
+            ) : null}
+          </SettingsRow>
         ))}
       </>
       {selection ? (

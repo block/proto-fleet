@@ -1,5 +1,6 @@
 import { motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
+import SettingsRow from "../SettingsRow";
 import ContainerCooling from "./ContainerCooling";
 import ContainerNetwork from "./ContainerNetwork";
 import ContainerRunInDefaults from "./ContainerRunInDefaults";
@@ -25,10 +26,10 @@ import {
   useTheme,
 } from "@/protoOS/store";
 import { AUTH_ACTIONS } from "@/protoOS/store/types";
+import { deviceDisplayName, deviceLabel } from "@/protoOS/utils/deviceDisplay";
 import ProtoRigImage from "@/shared/assets/images/ProtoRig.png";
-import Button, { sizes, variants } from "@/shared/components/Button";
+import Button, { variants } from "@/shared/components/Button";
 import Picture from "@/shared/components/Picture";
-import Row from "@/shared/components/Row";
 import SkeletonBar from "@/shared/components/SkeletonBar";
 import { FlowUnitsSwitcher, TemperatureUnitsSwitcher, ThemeSwitcher } from "@/shared/features/preferences";
 import { convertToSentenceCase } from "@/shared/utils/stringUtils";
@@ -47,6 +48,7 @@ const General = () => {
 
   const systemInfo = useSystemInfo();
   const isContainer = systemInfo?.identity.deviceType === "container";
+  const deviceType = systemInfo?.identity.deviceType ?? "rig";
   const isProtoRig = useIsProtoRig();
   const { getSystemTag, systemTag: minerTag } = useSystemTag();
   const { adapter, isFleetHosted, minerRoot } = useMinerHosting();
@@ -133,51 +135,32 @@ const General = () => {
             />
           ) : null}
         </div>
-        <Row className="flex justify-between">
-          <h4 className="text-emphasis-300">Model</h4>
-          <div className="text-300">
-            {systemInfo?.identity?.productName || (isContainer ? "—" : <SkeletonBar className="w-20" />)}
-          </div>
-        </Row>
-        <Row className="flex justify-between">
-          <h4 className="text-emphasis-300">{isContainer ? "Container ID" : "Miner ID"}</h4>
+        <SettingsRow label="Model">
+          {deviceDisplayName(deviceType, systemInfo?.identity.productName) || <SkeletonBar className="w-20" />}
+        </SettingsRow>
+        <SettingsRow
+          label={`${deviceLabel(deviceType)} ID`}
+          testId={!isContainer && hasTag ? "miner-id-value" : undefined}
+        >
           {isContainer ? (
-            <div className="text-300">{systemInfo.identity.deviceId.replace(/^device:/, "")}</div>
+            systemInfo.identity.deviceId.replace(/^device:/, "")
           ) : hasTag ? (
-            <div className="text-300" data-testid="miner-id-value">
-              {minerTag}
-            </div>
+            minerTag
           ) : (
-            <Button
-              text="Add"
-              textColor="text-text-emphasis"
-              variant={variants.textOnly}
-              size={sizes.textOnly}
-              onClick={handleMinerIdClick}
-              testId="add-miner-id"
-            />
+            <Button text="Add" variant={variants.textOnly} onClick={handleMinerIdClick} testId="add-miner-id" />
           )}
-        </Row>
+        </SettingsRow>
       </div>
       {isContainer ? <ContainerNetwork /> : null}
       <div className="mb-10">
         <h3 className="mb-2 text-heading-100">Firmware</h3>
-        <Row className="flex justify-between">
-          <h4 className="text-emphasis-300">{isContainer ? "Control server 1" : "Version"}</h4>
-          <div className="text-300" data-testid="firmware-version-value">
-            {systemInfo?.operatingSystem?.version || (isContainer ? "—" : <SkeletonBar className="w-20" />)}
-          </div>
-        </Row>
+        <SettingsRow label={isContainer ? "Control server 1" : "Version"} testId="firmware-version-value">
+          {systemInfo?.operatingSystem?.version || (isContainer ? "—" : <SkeletonBar className="w-20" />)}
+        </SettingsRow>
         {isContainer ? (
           <>
-            <Row className="flex justify-between">
-              <h4 className="text-emphasis-300">Control server 2</h4>
-              <span>—</span>
-            </Row>
-            <Row className="flex justify-between">
-              <h4 className="text-emphasis-300">Last updated</h4>
-              <span>—</span>
-            </Row>
+            <SettingsRow label="Control server 2">—</SettingsRow>
+            <SettingsRow label="Last updated">—</SettingsRow>
           </>
         ) : null}
         {localFrigateUpdate && deviceId ? (
@@ -196,8 +179,7 @@ const General = () => {
       {isContainer ? <ContainerRunInDefaults key={systemInfo.identity.deviceId} /> : null}
       <div className="mb-10">
         <h3 className="mb-2 text-heading-100">Preferences</h3>
-        <Row className="flex justify-between">
-          <h4 className="text-emphasis-300">Theme</h4>
+        <SettingsRow label="Theme">
           <Button
             variant={variants.textOnly}
             onClick={() => setShowThemeSwitcher(true)}
@@ -205,12 +187,11 @@ const General = () => {
             text={convertToSentenceCase(theme)}
             testId="theme-button"
           />
-          {showThemeSwitcher ? (
-            <ThemeSwitcher onClickDone={() => setShowThemeSwitcher(false)} theme={theme} setTheme={setTheme} />
-          ) : null}
-        </Row>
-        <Row className="flex justify-between">
-          <h4 className="text-emphasis-300">Temperature</h4>
+        </SettingsRow>
+        {showThemeSwitcher ? (
+          <ThemeSwitcher onClickDone={() => setShowThemeSwitcher(false)} theme={theme} setTheme={setTheme} />
+        ) : null}
+        <SettingsRow label="Temperature">
           <Button
             variant={variants.textOnly}
             onClick={() => setShowTemperatureUnitsSwitcher(true)}
@@ -218,17 +199,16 @@ const General = () => {
             text={temperatureUnit === "C" ? "Celsius" : "Fahrenheit"}
             testId="temperature-button"
           />
-          {showTemperatureUnitsSwitcher ? (
-            <TemperatureUnitsSwitcher
-              onClickDone={() => setShowTemperatureUnitsSwitcher(false)}
-              temperatureUnit={temperatureUnit}
-              setTemperatureUnit={setTemperatureUnit}
-            />
-          ) : null}
-        </Row>
+        </SettingsRow>
+        {showTemperatureUnitsSwitcher ? (
+          <TemperatureUnitsSwitcher
+            onClickDone={() => setShowTemperatureUnitsSwitcher(false)}
+            temperatureUnit={temperatureUnit}
+            setTemperatureUnit={setTemperatureUnit}
+          />
+        ) : null}
         {isContainer ? (
-          <Row className="flex justify-between">
-            <h4 className="text-emphasis-300">Flow</h4>
+          <SettingsRow label="Flow">
             <Button
               variant={variants.textOnly}
               onClick={() => setShowFlowUnitsSwitcher(true)}
@@ -236,14 +216,14 @@ const General = () => {
               text={flowUnit === "GPM" ? "Gallons per minute" : "Liters per minute"}
               testId="flow-button"
             />
-            {showFlowUnitsSwitcher ? (
-              <FlowUnitsSwitcher
-                onClickDone={() => setShowFlowUnitsSwitcher(false)}
-                flowUnit={flowUnit}
-                setFlowUnit={setFlowUnit}
-              />
-            ) : null}
-          </Row>
+          </SettingsRow>
+        ) : null}
+        {showFlowUnitsSwitcher ? (
+          <FlowUnitsSwitcher
+            onClickDone={() => setShowFlowUnitsSwitcher(false)}
+            flowUnit={flowUnit}
+            setFlowUnit={setFlowUnit}
+          />
         ) : null}
       </div>
       <MinerSystemTagEditModal
