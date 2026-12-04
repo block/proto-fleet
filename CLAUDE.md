@@ -1,4 +1,5 @@
-See [AGENTS.md](./AGENTS.md) for canonical guidance and task-specific references.
+@AGENTS.md
+
 Canonical repository skills live under `.agents/skills/`; Claude discovers
 them through the per-skill links in `.claude/skills/`.
 

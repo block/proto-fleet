@@ -400,12 +400,14 @@ just lint             # Lint code
 just format           # Format code
 ```
 
-To run tests for a specific package:
+From `server/`, use the worktree database for a Go test that needs PostgreSQL or TimescaleDB.
 
 ```bash
-go test ./internal/domain/pairing -v
-go test ./internal/domain/pairing -v -run TestFunctionName
+just test-db ./internal/domain/command -run '^TestStreamCommandBatchUpdatesChecksOrganization$'
 ```
+
+For a test that does not need a database, use `go test <package> -run <pattern>`.
+See the [server test instructions](../CONTRIBUTING.md#server) for setup and cleanup.
 
 The Server Checks workflow divides `go list ./...` across five runners: hosted
 accounts, storage (SQL stores and TimescaleDB), device control (commands, write
