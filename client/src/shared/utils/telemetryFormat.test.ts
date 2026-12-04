@@ -63,6 +63,11 @@ describe("formatPower", () => {
     expect(formatPower(12_345)).toBe("12.3 MW");
     expect(formatPower(1_039_100)).toBe("1,039.1 MW");
   });
+
+  it("chooses the unit from the rounded value", () => {
+    expect(formatPower(999.94)).toBe("999.9 kW");
+    expect(formatPower(999.96)).toBe("1.0 MW");
+  });
 });
 
 describe("formatPowerUsedCapacity", () => {

@@ -95,14 +95,21 @@ export const formatHashrateOrDash = (hashrateTh: number | null): string =>
 // Power display
 // ---------------------------------------------------------------------------
 
-// Auto-scaled power string: kW below 1 MW, MW from 1 MW, one decimal. A
-// fixed MW scale shows a single container as a fraction and everything under
-// 50 kW as "0.0 MW". Returns `null` for `null` input so callers can render a
-// skeleton or an em dash.
+// Auto-scaled power: kW below 1 MW, MW from 1 MW, one decimal. The unit comes
+// from the rounded kW value, so 999.96 kW is "1.0 MW" and not "1000.0 kW".
+const scalePower = (powerKw: number): { text: string; unit: "kW" | "MW" } => {
+  const kwText = powerKw.toFixed(1);
+  if (Math.abs(Number(kwText)) < KW_PER_MW) return { text: kwText, unit: "kW" };
+  return { text: separateByCommas((powerKw / KW_PER_MW).toFixed(1)), unit: "MW" };
+};
+
+// Auto-scaled power string. A fixed MW scale shows a single container as a
+// fraction and everything under 50 kW as "0.0 MW". Returns `null` for `null`
+// input so callers can render a skeleton or an em dash.
 export const formatPower = (powerKw: number | null): string | null => {
   if (powerKw === null) return null;
-  if (Math.abs(powerKw) < KW_PER_MW) return `${powerKw.toFixed(1)} kW`;
-  return `${separateByCommas((powerKw / KW_PER_MW).toFixed(1))} MW`;
+  const { text, unit } = scalePower(powerKw);
+  return `${text} ${unit}`;
 };
 
 // Used power with the capacity appended only when a capacity is set:
@@ -111,13 +118,13 @@ export const formatPower = (powerKw: number | null): string | null => {
 // dash for the used side. `usedKw` is in kilowatts; `capacityMw` in megawatts
 // (matches the proto shape on Site / Building).
 export const formatPowerUsedCapacity = (usedKw: number | null, capacityMw: number): string | null => {
-  const used = formatPower(usedKw);
-  if (!(capacityMw > 0)) return used;
-  const capacity = formatPower(capacityMw * KW_PER_MW) as string;
-  if (used === null) return `${INACTIVE_PLACEHOLDER} / ${capacity}`;
-  const capacityUnit = capacity.slice(capacity.lastIndexOf(" "));
-  const usedText = used.endsWith(capacityUnit) ? used.slice(0, -capacityUnit.length) : used;
-  return `${usedText} / ${capacity}`;
+  if (!(capacityMw > 0)) return formatPower(usedKw);
+  const capacity = scalePower(capacityMw * KW_PER_MW);
+  const capacityText = `${capacity.text} ${capacity.unit}`;
+  if (usedKw === null) return `${INACTIVE_PLACEHOLDER} / ${capacityText}`;
+  const used = scalePower(usedKw);
+  const usedText = used.unit === capacity.unit ? used.text : `${used.text} ${used.unit}`;
+  return `${usedText} / ${capacityText}`;
 };
 
 // Total power as MW with em-dash fallback. Site/building rows use
