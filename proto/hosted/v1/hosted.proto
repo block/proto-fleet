@@ -554,9 +554,6 @@ message AssignAccountAssetsResponse {}
 // past history. The new board is authorized from the transfer. Both boards carry
 // their expected revision as a precondition.
 message ReplaceAccountHashboardRequest {
-  // Field 4 was a `pairs` batch; every caller replaced one board at a time, so the
-  // batch form was removed in favor of the single old_board/replacement_board pair.
-  reserved 4;
   string account_id = 1 [(buf.validate.field).string.uuid = true];
   HashboardAllocationSelection old_board = 2 [(buf.validate.field).required = true];
   HashboardAllocationSelection replacement_board = 3 [(buf.validate.field).required = true];
@@ -565,7 +562,7 @@ message ReplaceAccountHashboardRequest {
   // under the inventory locks, that the old board is still an open discrepancy and
   // rejects the transfer if newer inventory resolved it, so a stale suggestion can
   // no longer move an allocation off a board that has reappeared.
-  bool from_discrepancy = 5;
+  bool from_discrepancy = 4;
 }
 message ReplaceAccountHashboardResponse {}
 
