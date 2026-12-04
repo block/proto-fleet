@@ -62,6 +62,15 @@ describe("SiteCard", () => {
     expect(screen.getByTestId("dashboard-site-card-7-temperature")).toHaveTextContent("30–60 °C");
   });
 
+  it("shows a small site's power in kW", () => {
+    mockStats.current = makeStats({ totalPowerKw: 42 });
+    renderCard(makeSite(7, "Austin", "austin"));
+
+    const power = screen.getByTestId("dashboard-site-card-7-power");
+    expect(within(power).getByText("Miner power")).toBeInTheDocument();
+    expect(within(power).getByText("42.0 kW")).toBeInTheDocument();
+  });
+
   it("renders the health bar once stats load", () => {
     mockStats.current = makeStats();
     renderCard(makeSite(7, "Austin", "austin"));
@@ -75,7 +84,7 @@ describe("SiteCard", () => {
 
     const badge = screen.getByTestId("dashboard-site-card-7-needs-attention");
     expect(badge).toHaveTextContent("20% need attention");
-    expect(badge).toHaveAttribute("href", expect.stringContaining("/austin/fleet/miners?"));
+    expect(badge).toHaveAttribute("href", "/austin/fleet/miners?status=needs-attention");
   });
 
   it("hides the needs-attention badge when nothing needs attention", () => {

@@ -522,6 +522,98 @@ describe("container Home integration", () => {
     expect(mocks.adapter.getTimeSeries).not.toHaveBeenCalled();
   });
 
+  describe("history cache across tabs", () => {
+    const withMaximum = (maximum: number) => async (request: ContainerHistoryRequest) => ({
+      series: Object.fromEntries(
+        request.selections.map((selection) => [
+          containerHistoryKey(selection),
+          {
+            units: "TH/s",
+            bucketSizeMs: request.intervalMs,
+            points: [{ timestampMs: Date.parse(request.endTime) - request.intervalMs, value: 100 }],
+            aggregates: { min: { value: 50, units: "TH/s" }, max: { value: maximum, units: "TH/s" } },
+          },
+        ]),
+      ),
+      unavailable: [],
+    });
+    const hashrateStats = () =>
+      within(screen.getByRole("region", { name: "Performance history" })).getByRole("region", { name: "Hashrate" });
+
+    it("shows a revisited tab from the cache and shares series between tabs", async () => {
+      vi.useFakeTimers();
+      mocks.adapter.getContainerHistory.mockImplementation(withMaximum(900));
+      const router = createMemoryRouter(routes, { initialEntries: ["/miners/ct1/"] });
+      render(<RouterProvider router={router} />);
+      await act(async () => {});
+      expect(hashrateStats()).toHaveTextContent("Max 900.0 TH/s · Min 50.0 TH/s");
+
+      await act(() => router.navigate("/miners/ct1/power-usage"));
+      expect(mocks.adapter.getContainerHistory).toHaveBeenCalledTimes(2);
+      // Facility power is already cached from Overview.
+      expect(mocks.adapter.getContainerHistory.mock.calls[1][0].selections).toEqual([
+        { metric: "power" },
+        { metric: "distributionPower", identifier: "pdu-west" },
+        { metric: "fanPower", identifier: "fan-one" },
+      ]);
+
+      // A request now would never answer, so the chart can only come from the cache.
+      mocks.adapter.getContainerHistory.mockReturnValue(new Promise(() => {}));
+      await act(() => router.navigate("/miners/ct1/"));
+      expect(hashrateStats()).toHaveTextContent("Max 900.0 TH/s · Min 50.0 TH/s");
+      expect(mocks.adapter.getContainerHistory).toHaveBeenCalledTimes(2);
+
+      mocks.adapter.getContainerHistory.mockImplementation(withMaximum(950));
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(mocks.adapter.getContainerHistory).toHaveBeenCalledTimes(3);
+      expect(hashrateStats()).toHaveTextContent("Max 950.0 TH/s · Min 50.0 TH/s");
+    });
+
+    it("keeps a pending shared request when the user changes tabs", async () => {
+      let answerOverview!: () => void;
+      mocks.adapter.getContainerHistory.mockImplementationOnce(
+        (request: ContainerHistoryRequest) =>
+          new Promise((resolve) => (answerOverview = () => void withMaximum(900)(request).then(resolve))),
+      );
+      mocks.adapter.getContainerHistory.mockImplementation(withMaximum(900));
+      const router = createMemoryRouter(routes, { initialEntries: ["/miners/ct1/"] });
+      render(<RouterProvider router={router} />);
+      await waitFor(() => expect(mocks.adapter.getContainerHistory).toHaveBeenCalledTimes(1));
+
+      await act(() => router.navigate("/miners/ct1/power-usage"));
+      expect(mocks.adapter.getContainerHistory).toHaveBeenCalledTimes(2);
+      // Power joins the pending Overview request for facility power.
+      expect(mocks.adapter.getContainerHistory.mock.calls[0][1].signal.aborted).toBe(false);
+      expect(mocks.adapter.getContainerHistory.mock.calls[1][0].selections).toEqual([
+        { metric: "power" },
+        { metric: "distributionPower", identifier: "pdu-west" },
+        { metric: "fanPower", identifier: "fan-one" },
+      ]);
+      await act(async () => answerOverview());
+      expect(await screen.findByRole("list", { name: "Latest series values" })).toHaveTextContent(
+        "Facility total0.1 kW",
+      );
+      expect(mocks.adapter.getContainerHistory).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not show one device's cached history for another device", async () => {
+      mocks.adapter.getContainerHistory.mockImplementation(withMaximum(900));
+      const first = render(
+        <RouterProvider router={createMemoryRouter(routes, { initialEntries: ["/miners/ct1/"] })} />,
+      );
+      await waitFor(() => expect(hashrateStats()).toHaveTextContent("Max 900.0 TH/s · Min 50.0 TH/s"));
+      first.unmount();
+
+      // A miner switch resets device data while the adapter mock stays the same object.
+      useMinerStore.getState().resetDeviceData();
+      mocks.adapter.getContainerHistory.mockReturnValue(new Promise(() => {}));
+      render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ["/miners/ct1/"] })} />);
+      await act(async () => {});
+      expect(mocks.adapter.getContainerHistory).toHaveBeenCalledTimes(2);
+      expect(hashrateStats()).not.toHaveTextContent("Max 900.0 TH/s");
+    });
+  });
+
   it("keeps successful power series when a PDU history is unavailable", async () => {
     mocks.adapter.getContainerHistory.mockImplementation(async (request: ContainerHistoryRequest) => ({
       series: {
@@ -578,7 +670,8 @@ describe("container Home integration", () => {
       { metric: "facilityPower" },
     ]);
     expect(screen.queryByText("15.0 J/TH")).not.toBeInTheDocument();
-    expect(screen.getByText("History unavailable for this selection.")).toBeVisible();
+    // The message shows after the history request settles, so wait for it.
+    expect(await screen.findByText("History unavailable for this selection.")).toBeVisible();
     expect(mocks.adapter.getTimeSeries).not.toHaveBeenCalled();
   });
 });

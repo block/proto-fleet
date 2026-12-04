@@ -177,6 +177,30 @@ func TestRequireRefreshMinerRead_RequiresOrgReadForMissingContextFallback(t *tes
 	assert.Equal(t, connect.CodePermissionDenied, fleetErr.GRPCCode)
 }
 
+func TestBindSiteStatsReadScope_DeniesSitesMissingSiteOrFleetRead(t *testing.T) {
+	const (
+		noFleetSite = int64(7)
+		noSiteSite  = int64(9)
+		fullSite    = int64(11)
+	)
+	ctx := refreshAuthContext(
+		t.Context(),
+		1,
+		2,
+		orgAssignment(authz.PermSiteRead, authz.PermFleetRead),
+		siteAssignment(noFleetSite, authz.PermSiteRead),
+		siteAssignment(noSiteSite, authz.PermFleetRead),
+		siteAssignment(fullSite, authz.PermSiteRead, authz.PermFleetRead),
+	)
+
+	bound, err := bindSiteStatsReadScope(ctx)
+	require.NoError(t, err)
+
+	scope, ok := authz.AuthorizedSiteScopeFromContext(bound)
+	require.True(t, ok)
+	assert.Equal(t, authz.AuthorizedSiteScope{OrgWide: true, SiteIDs: []int64{noFleetSite, noSiteSite}}, scope)
+}
+
 func ptr[T any](value T) *T {
 	return &value
 }

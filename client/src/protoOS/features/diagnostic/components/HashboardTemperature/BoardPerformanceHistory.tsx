@@ -87,7 +87,7 @@ export default function BoardPerformanceHistory({ mac }: { mac: string }) {
             size="compact"
             variant="secondary"
             text="Earlier"
-            disabled={!history.window || (history.pending && !history.result) || atRawCutoff}
+            disabled={!history.window || (history.pending && !history.result) || history.windowFromCache || atRawCutoff}
             onClick={() => {
               if (history.window)
                 setPage({ latestEnd: page?.latestEnd ?? history.window[1], pagesBack: (page?.pagesBack ?? 0) + 1 });

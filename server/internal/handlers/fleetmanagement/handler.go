@@ -92,12 +92,31 @@ func (h *Handler) GetMinerStateCounts(ctx context.Context, r *connect.Request[pb
 	if _, err := middleware.RequirePermission(ctx, authz.PermFleetRead, authz.ResourceContext{}); err != nil {
 		return nil, err
 	}
+	ctx, err := bindSiteStatsReadScope(ctx)
+	if err != nil {
+		return nil, err
+	}
 	result, err := h.fleetMgmtSvc.GetMinerStateCounts(ctx, r.Msg)
 	if err != nil {
 		return nil, err
 	}
 
 	return connect.NewResponse(result), nil
+}
+
+// bindSiteStatsReadScope binds the sites where the caller holds both
+// site:read and fleet:read, the pair that GetSiteStats checks per site, so
+// container module counts never cover a site those stats withhold.
+func bindSiteStatsReadScope(ctx context.Context) (context.Context, error) {
+	scope := authz.AuthorizedSiteScope{OrgWide: true}
+	for _, permission := range []string{authz.PermSiteRead, authz.PermFleetRead} {
+		orgWide, sites, err := middleware.SiteScopeForPermission(ctx, permission)
+		if err != nil {
+			return nil, err
+		}
+		scope = scope.Intersect(authz.AuthorizedSiteScope{OrgWide: orgWide, SiteIDs: sites})
+	}
+	return authz.WithAuthorizedSiteScope(ctx, scope), nil
 }
 
 func (h *Handler) GetMinerCoolingMode(ctx context.Context, r *connect.Request[pb.GetMinerCoolingModeRequest]) (*connect.Response[pb.GetMinerCoolingModeResponse], error) {

@@ -17,7 +17,7 @@ test("CT1 modules only offer filters for available sections", () => {
     "Hashboards",
     "PSUs",
   ]);
-  fireEvent.mouseDown(screen.getByRole("button", { name: "PSUs" }));
+  fireEvent.click(screen.getByRole("button", { name: "PSUs" }));
   expect(onSelect).toHaveBeenCalledWith("psus");
 });
 
@@ -26,6 +26,6 @@ test("rig modules retain the Control Board filter", () => {
   const onSelect = vi.fn();
   render(<ComponentSelector selectedComponent="all" onSelect={onSelect} />);
 
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Control Board" }));
+  fireEvent.click(screen.getByRole("button", { name: "Control Board" }));
   expect(onSelect).toHaveBeenCalledWith("controlBoard");
 });

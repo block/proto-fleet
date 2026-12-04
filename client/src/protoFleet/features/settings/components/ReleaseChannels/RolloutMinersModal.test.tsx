@@ -207,7 +207,7 @@ describe("rollout miner detail loading", () => {
       />,
     );
     expect(screen.getByText("Renamed rig")).toBeInTheDocument();
-    fireEvent.mouseDown(screen.getByRole("button", { name: "All miners" }));
+    fireEvent.click(screen.getByRole("button", { name: "All miners" }));
     expect(screen.getByText("Updated rig")).toBeInTheDocument();
     expect(props.listRolloutDevices).toHaveBeenCalledTimes(2);
     await act(async () => second.resolve([done]));

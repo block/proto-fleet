@@ -10,7 +10,7 @@ const mockUseMinerHosting = vi.hoisted(() => vi.fn());
 const mockSetDefaultPasswordActive = vi.fn();
 const mockGetState = vi.fn();
 
-vi.mock("@/protoOS/api/hooks/useRefresh", () => ({
+vi.mock("./useRefresh", () => ({
   useRefresh: () => mockRefresh,
 }));
 
@@ -60,6 +60,10 @@ vi.mock("react-router-dom", async (importOriginal) => {
 describe("useAuthErrors", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // `refresh` of `useRefresh` is an async function. Each test starts with a
+    // double that also returns a promise, and not with that of an earlier test.
+    mockRefresh.mockReset();
+    mockRefresh.mockResolvedValue(undefined);
     __resetRefreshInFlightForTest();
     mockUseLocation.mockReturnValue({ pathname: "/" });
     mockUseMinerHosting.mockReturnValue({ mode: "direct", isFleetHosted: false });
@@ -219,6 +223,54 @@ describe("useAuthErrors", () => {
       expect(onError).toHaveBeenCalledWith({ status: 401, error: { message: "Original error" } });
     });
 
+    describe("a 401 of a refresh request that an earlier session sent", () => {
+      const sessionWith = (refreshToken: string) => ({
+        auth: {
+          session:
+            refreshToken === ""
+              ? { mode: "bearer", status: "unauthenticated" }
+              : { mode: "bearer", status: "authenticated", refreshToken: { value: refreshToken, expiresAtMs: 0 } },
+        },
+      });
+
+      // Starts the recovery of a 401. The refresh request is then in flight.
+      const startRefresh = () => {
+        let failRefresh!: (error: { status: number }) => void;
+        mockRefresh.mockImplementation(({ onError }) => {
+          failRefresh = onError;
+          return Promise.resolve();
+        });
+        const onError = vi.fn();
+        const error = { status: 401, error: { message: "Original error" } };
+        const settled = renderHook(() => useAuthErrors()).result.current.handleAuthErrors({ error, onError });
+        return { error, onError, settled, failRefresh: (status: number) => failRefresh({ status }) };
+      };
+
+      test("keeps the session of a login during the request", async () => {
+        const { error, onError, settled, failRefresh } = startRefresh();
+
+        mockGetState.mockReturnValue(sessionWith("refresh-token-of-new-login"));
+        failRefresh(401);
+        await settled;
+
+        expect(mockLogout).not.toHaveBeenCalled();
+        expect(mockSetShowLoginModal).not.toHaveBeenCalled();
+        expect(onError).toHaveBeenCalledExactlyOnceWith(error);
+      });
+
+      test("shows the login modal when the session ended during the request", async () => {
+        const { error, onError, settled, failRefresh } = startRefresh();
+
+        mockGetState.mockReturnValue(sessionWith(""));
+        failRefresh(401);
+        await settled;
+
+        expect(mockLogout).toHaveBeenCalled();
+        expect(mockSetShowLoginModal).toHaveBeenCalledWith(true);
+        expect(onError).toHaveBeenCalledExactlyOnceWith(error);
+      });
+    });
+
     test("calls onError when refresh fails with non-401 error", async () => {
       mockRefresh.mockImplementation(({ onError }) => {
         onError?.({ status: 500, error: { message: "Network error" } });
@@ -256,10 +308,9 @@ describe("useAuthErrors", () => {
     });
 
     test("a later 401 still refreshes after a stale refresh response settled via onError", async () => {
-      // useRefresh drops stale responses (session changed mid-flight) through
-      // onError rather than returning silently. If it didn't, the shared
-      // refreshPromise would hang forever and this second 401 would await it
-      // indefinitely instead of kicking off its own refresh.
+      // useRefresh reports a dropped stale response (session changed
+      // mid-flight) through onError. The shared refresh request settles then,
+      // and this second 401 starts its own refresh.
       mockRefresh.mockImplementationOnce(({ onError }) => {
         onError?.({ status: 0, error: { message: "refresh response dropped: session changed mid-flight" } });
         return Promise.resolve();
@@ -271,8 +322,8 @@ describe("useAuthErrors", () => {
       });
       expect(staleOnError).toHaveBeenCalled();
 
-      // Second 401 on a fresh session — if refreshPromise were stuck, this
-      // would never resolve.
+      // Second 401 on a fresh session. If the shared refresh request did not
+      // settle, this would never resolve.
       mockRefresh.mockImplementationOnce(({ onSuccess }) => {
         onSuccess?.("new-token");
         return Promise.resolve();

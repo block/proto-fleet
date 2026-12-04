@@ -403,7 +403,7 @@ describe("TicketQueue", () => {
     expect(screen.getByRole("button", { name: "Next page" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
 
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Board" }));
+    fireEvent.click(screen.getByRole("button", { name: "Board" }));
     expect(screen.getByRole("button", { name: "Load more" })).toBeInTheDocument();
     queue.total = 1;
     queue.nextPageToken = "";

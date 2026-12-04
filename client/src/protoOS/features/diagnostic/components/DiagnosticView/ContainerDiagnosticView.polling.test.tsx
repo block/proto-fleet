@@ -29,7 +29,7 @@ test.each(["All", "Cooling"])(
     render(<ContainerDiagnosticView />);
     await act(async () => {});
     if (tab !== "All") {
-      fireEvent.mouseDown(screen.getByRole("button", { name: tab }));
+      fireEvent.click(screen.getByRole("button", { name: tab }));
       await act(async () => {});
     }
     mocks.getCurrentTelemetry.mockRejectedValueOnce(new Error("Offline"));
@@ -51,7 +51,7 @@ test("polls plant-level telemetry only, keeps one poller across tabs, and stops 
   const signal = mocks.getCurrentTelemetry.mock.calls[0][1].signal as AbortSignal;
   // No section needs per-board telemetry any more, so switching tabs neither aborts nor re-polls.
   for (const name of ["Cooling", "Power", "Alarms", "All"]) {
-    fireEvent.mouseDown(screen.getByRole("button", { name }));
+    fireEvent.click(screen.getByRole("button", { name }));
     await act(async () => {});
   }
   expect(signal.aborted).toBe(false);
@@ -70,7 +70,7 @@ test("unmounting aborts an in-flight snapshot", async () => {
   mocks.getCurrentTelemetry.mockImplementationOnce(() => new Promise(() => {}));
   const view = render(<ContainerDiagnosticView />);
   const signal = mocks.getCurrentTelemetry.mock.calls[0][1].signal as AbortSignal;
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+  fireEvent.click(screen.getByRole("button", { name: "Power" }));
   await act(async () => {});
   expect(signal.aborted).toBe(false);
   view.unmount();

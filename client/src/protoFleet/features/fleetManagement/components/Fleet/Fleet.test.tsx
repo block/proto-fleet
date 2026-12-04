@@ -1,5 +1,5 @@
 import { MemoryRouter } from "react-router-dom";
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POLL_INTERVAL_MS } from "./constants";
 import Fleet from "./Fleet";
@@ -144,9 +144,9 @@ const createFleetMock = (overrides: Record<string, unknown> = {}) => ({
 });
 
 // Helper to render Fleet with Router context
-const renderFleet = () => {
+const renderFleet = (url = "/") => {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[url]}>
       <Fleet />
     </MemoryRouter>,
   );
@@ -417,5 +417,24 @@ describe("Fleet - Component Integration", () => {
     renderFleet();
 
     expect(mockListAllBuildings).not.toHaveBeenCalled();
+  });
+});
+
+describe("Fleet - miner-only filter notice", () => {
+  const notice = "These filters apply to miners. Clear them to include modules.";
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUseHasPermission.mockReturnValue(true);
+    mockFleetOutletContext.siteCatalogAccessGranted = true;
+  });
+
+  it("does not show the notice for a status filter, which also returns modules", () => {
+    renderFleet("/?status=needs-attention");
+    expect(screen.queryByText(notice)).not.toBeInTheDocument();
+  });
+
+  it("shows the notice when a status filter also has a miner-only field", () => {
+    renderFleet("/?status=needs-attention&model=S21");
+    expect(screen.getByText(notice)).toBeInTheDocument();
   });
 });

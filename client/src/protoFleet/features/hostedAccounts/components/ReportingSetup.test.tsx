@@ -115,6 +115,46 @@ it("loads only the selected register and follows the server's byte-shortened cur
   expect(page.mock.calls[1][0]).toMatchObject({ cursor: "short-page" });
 });
 
+it("lists every register with its row count and loads the one chosen", async () => {
+  const user = userEvent.setup();
+  const page = vi.spyOn(hostedAccountsClient, "listHostReportingFacts").mockImplementation(async (request) =>
+    create(ListHostReportingFactsResponseSchema, {
+      revision: 1n,
+      facts: request.kind === ReportingFactKind.FEE ? [{ value: { case: "fee", value: { id: "fee-0" } } }] : [],
+    }),
+  );
+  render(
+    <ReportingSetup
+      setup={create(HostReportingSetupSchema, {
+        accountId: "account",
+        canCreate: true,
+        input: {
+          revision: 1n,
+          configuration: { timezone: "UTC" },
+          registerCounts: [
+            { kind: ReportingFactKind.COVERAGE, count: 340n },
+            { kind: ReportingFactKind.FEE, count: 1n },
+          ],
+        },
+      })}
+      signal={new AbortController().signal}
+      onChanged={vi.fn()}
+    />,
+  );
+  const facts = within(screen.getByRole("group", { name: "Reporting facts" }));
+  expect(facts.getByRole("button", { name: "Coverage 340" })).toHaveAttribute("aria-pressed", "true");
+  expect(facts.getByRole("button", { name: "Fees 1" })).toHaveAttribute("aria-pressed", "false");
+  expect(facts.getByRole("button", { name: "Orders 0" })).toBeInTheDocument();
+  expect(await screen.findByText("No fact rows recorded.")).toBeInTheDocument();
+
+  facts.getByRole("button", { name: "Fees 1" }).focus();
+  await user.keyboard(" ");
+  expect(facts.getByRole("button", { name: "Fees 1" })).toHaveAttribute("aria-pressed", "true");
+  expect(facts.getByRole("button", { name: "Coverage 340" })).toHaveAttribute("aria-pressed", "false");
+  expect(await screen.findByText("fee-0")).toBeInTheDocument();
+  expect(page).toHaveBeenLastCalledWith(expect.objectContaining({ kind: ReportingFactKind.FEE }), expect.anything());
+});
+
 const initialPermissions = useFleetStore.getState().auth.permissions;
 afterEach(() => {
   vi.restoreAllMocks();

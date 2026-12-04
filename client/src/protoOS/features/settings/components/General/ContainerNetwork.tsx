@@ -1,5 +1,5 @@
+import SettingsRow from "../SettingsRow";
 import { useNetworkInfo } from "@/protoOS/api";
-import Row from "@/shared/components/Row";
 
 const ContainerNetwork = () => {
   const { data, error } = useNetworkInfo({ poll: false });
@@ -16,10 +16,9 @@ const ContainerNetwork = () => {
         Network
       </h3>
       {rows.map(([label, value]) => (
-        <Row key={label} className="flex justify-between gap-4">
-          <h4 className="text-emphasis-300">{label}</h4>
-          <div className="text-right text-300 break-all">{error ? "—" : value || "—"}</div>
-        </Row>
+        <SettingsRow key={label} label={label}>
+          {error ? "—" : value || "—"}
+        </SettingsRow>
       ))}
     </section>
   );

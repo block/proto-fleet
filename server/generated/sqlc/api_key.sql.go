@@ -183,10 +183,11 @@ func (q *Queries) ListApiKeysByOrganization(ctx context.Context, organizationID 
 	return items, nil
 }
 
-const revokeApiKey = `-- name: RevokeApiKey :execrows
+const revokeApiKey = `-- name: RevokeApiKey :one
 UPDATE api_key
 SET revoked_at = $1
 WHERE key_id = $2 AND organization_id = $3 AND revoked_at IS NULL AND subject_kind <> 'account'
+RETURNING fleet_node_id
 `
 
 type RevokeApiKeyParams struct {
@@ -195,12 +196,11 @@ type RevokeApiKeyParams struct {
 	OrganizationID int64
 }
 
-func (q *Queries) RevokeApiKey(ctx context.Context, arg RevokeApiKeyParams) (int64, error) {
-	result, err := q.exec(ctx, q.revokeApiKeyStmt, revokeApiKey, arg.RevokedAt, arg.KeyID, arg.OrganizationID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+func (q *Queries) RevokeApiKey(ctx context.Context, arg RevokeApiKeyParams) (sql.NullInt64, error) {
+	row := q.queryRow(ctx, q.revokeApiKeyStmt, revokeApiKey, arg.RevokedAt, arg.KeyID, arg.OrganizationID)
+	var fleet_node_id sql.NullInt64
+	err := row.Scan(&fleet_node_id)
+	return fleet_node_id, err
 }
 
 const revokeApiKeysByFleetNodeID = `-- name: RevokeApiKeysByFleetNodeID :many

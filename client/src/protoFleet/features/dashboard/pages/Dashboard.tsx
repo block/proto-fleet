@@ -105,6 +105,16 @@ const Dashboard = () => {
 
   const { data: telemetryData } = useTelemetryMetrics(telemetryOptions);
 
+  // Power and Efficiency show "X of Y miners reporting", where X counts the
+  // devices behind the readings. CT1 modules are in totalMiners but report
+  // through their container, so Y comes from the latest uptime bucket, which
+  // counts the same devices as the readings.
+  const reportingMinerTotal = useMemo(() => {
+    const counts = telemetryData?.uptimeStatusCounts ?? [];
+    const latest = counts[counts.length - 1];
+    return latest ? latest.hashingCount + latest.brokenCount + latest.notHashingCount : 0;
+  }, [telemetryData?.uptimeStatusCounts]);
+
   // Fleet-health tile counts, shared by both dashboard modes. undefined =
   // still loading (skeleton), null = loaded but no data (em-dash).
   const healthCounts = {
@@ -161,7 +171,7 @@ const Dashboard = () => {
                   {...healthCounts}
                 />
               ) : (
-                <FleetHealthMetrics {...healthCounts} />
+                <FleetHealthMetrics {...healthCounts} activeSite={activeSite} />
               )}
             </div>
           </section>
@@ -175,7 +185,7 @@ const Dashboard = () => {
             duration={duration}
             onDurationChange={setDuration}
             metrics={telemetryData?.metrics}
-            totalAssets={totalMiners}
+            totalAssets={reportingMinerTotal}
             uptimeStatusCounts={telemetryData?.uptimeStatusCounts}
             temperatureStatusCounts={telemetryData?.temperatureStatusCounts}
           />

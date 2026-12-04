@@ -36,8 +36,9 @@ const (
 
 // Service provides API key management operations.
 type Service struct {
-	store       interfaces.ApiKeyStore
-	activitySvc *activity.Service
+	store                   interfaces.ApiKeyStore
+	activitySvc             *activity.Service
+	invalidateControlStream func(fleetNodeID int64)
 	// lastUsedCache debounces last_used_at DB writes. Key: API key public ID string (keyID), Value: time.Time of last DB write.
 	lastUsedCache sync.Map
 }
@@ -45,6 +46,11 @@ type Service struct {
 // NewService creates a new API key service.
 func NewService(store interfaces.ApiKeyStore, activitySvc *activity.Service) *Service {
 	return &Service{store: store, activitySvc: activitySvc}
+}
+
+// WithControlStreamInvalidator sets the callback that closes a Node stream after key revocation.
+func (s *Service) WithControlStreamInvalidator(invalidate func(int64)) {
+	s.invalidateControlStream = invalidate
 }
 
 // Create generates a new API key and stores its hash. The full key is returned
@@ -220,13 +226,14 @@ func (s *Service) RevokeForFleetNode(ctx context.Context, fleetNodeID, orgID int
 // Revoke permanently revokes an API key. Returns NotFound if the key does not
 // exist, is already revoked, or belongs to a different organization.
 func (s *Service) Revoke(ctx context.Context, keyID string, orgID int64, externalUserID, username string) error {
-	rowsAffected, err := s.store.RevokeApiKey(ctx, keyID, orgID, time.Now().UTC())
+	fleetNodeID, err := s.store.RevokeApiKey(ctx, keyID, orgID, time.Now().UTC())
+	if fleeterror.IsNotFoundError(err) {
+		return fleeterror.NewNotFoundErrorf("api key '%s' not found or already revoked", keyID)
+	}
 	if err != nil {
 		return logInternalError("failed to revoke api key", revokeAPIKeyClientError, err, "key_id", keyID, "org_id", orgID)
 	}
-	if rowsAffected == 0 {
-		return fleeterror.NewNotFoundErrorf("api key '%s' not found or already revoked", keyID)
-	}
+	s.evictControlStream(ctx, fleetNodeID)
 
 	// Evict from debounce cache so revoked keys don't accumulate
 	s.ForgetRevokedKey(keyID)
@@ -241,6 +248,16 @@ func (s *Service) Revoke(ctx context.Context, keyID string, orgID int64, externa
 	})
 
 	return nil
+}
+
+func (s *Service) evictControlStream(ctx context.Context, fleetNodeID *int64) {
+	if fleetNodeID == nil || s.invalidateControlStream == nil {
+		return
+	}
+	evict := func() { s.invalidateControlStream(*fleetNodeID) }
+	if !db.AfterCommit(ctx, evict) {
+		evict()
+	}
 }
 
 func (s *Service) logActivity(ctx context.Context, event activitymodels.Event) {

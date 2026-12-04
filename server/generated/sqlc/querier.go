@@ -423,6 +423,15 @@ type Querier interface {
 	CountCompletedTickets(ctx context.Context, arg CountCompletedTicketsParams) (int32, error)
 	// Counts distinct (device_id, component_type, component_id) tuples that have errors matching filter criteria.
 	CountComponentsWithErrors(ctx context.Context, arg CountComponentsWithErrorsParams) (int64, error)
+	// Current CT1 modules for the fleet-health counts. Keep the state buckets in
+	// step with ListContainerSiteStats so a site card and the single-site home
+	// view agree. A module in the 'unknown' state counts in module_count only.
+	// The site filter matches GetTotalPairedMiners: site_ids is an OR across
+	// sites, include_unassigned adds site_id IS NULL rows, and the empty + false
+	// case applies no site restriction. read_org_wide and read_site_ids apply the
+	// caller's readable sites with the same denylist/allowlist rule as the
+	// ListFleetMiningAssets authority.
+	CountContainerModulesByState(ctx context.Context, arg CountContainerModulesByStateParams) (CountContainerModulesByStateRow, error)
 	CountCurtailmentAutomationRulesByMQTTSource(ctx context.Context, arg CountCurtailmentAutomationRulesByMQTTSourceParams) (int64, error)
 	CountCurtailmentAutomationRulesByResponseProfile(ctx context.Context, arg CountCurtailmentAutomationRulesByResponseProfileParams) (int64, error)
 	CountCurtailmentFanClaims(ctx context.Context, arg CountCurtailmentFanClaimsParams) (int64, error)
@@ -600,6 +609,7 @@ type Querier interface {
 	// models.FleetMetricRollupBucketDuration and the client dashboard's shortest
 	// fleet granularity.
 	DeleteFleetMetricRollupsForWindow(ctx context.Context, arg DeleteFleetMetricRollupsForWindowParams) error
+	DeleteFleetNodeCredentials(ctx context.Context, fleetNodeID int64) error
 	// Deletes fleet-node ownership rows for devices that are being removed from the fleet.
 	DeleteFleetNodeDevicePairings(ctx context.Context, arg DeleteFleetNodeDevicePairingsParams) (int64, error)
 	// Pending installation may still execute after a server timeout. Keep the
@@ -1561,6 +1571,7 @@ type Querier interface {
 	// Membership lists need identity and topology counts, never telemetry.
 	ListContainerPlacements(ctx context.Context, orgID int64) ([]ListContainerPlacementsRow, error)
 	// Match the unified Miners list: count observed modules, not controllers as miners.
+	// Keep the state buckets in step with CountContainerModulesByState.
 	ListContainerSiteStats(ctx context.Context, arg ListContainerSiteStatsParams) ([]ListContainerSiteStatsRow, error)
 	// Reuse the inventory state projection so cards agree with module lists about
 	// freshness, retained partial topology, and retired/replaced hardware.
@@ -2807,7 +2818,7 @@ type Querier interface {
 	RetryUndispatchedPoolLifecycleRemoval(ctx context.Context, transitionID uuid.UUID) error
 	RevertScheduleToActive(ctx context.Context, id int64) error
 	RevokeAllSessionsByUserID(ctx context.Context, arg RevokeAllSessionsByUserIDParams) error
-	RevokeApiKey(ctx context.Context, arg RevokeApiKeyParams) (int64, error)
+	RevokeApiKey(ctx context.Context, arg RevokeApiKeyParams) (sql.NullInt64, error)
 	RevokeApiKeysByFleetNodeID(ctx context.Context, arg RevokeApiKeysByFleetNodeIDParams) ([]string, error)
 	RevokeHostedAccountAncestorGrant(ctx context.Context, arg RevokeHostedAccountAncestorGrantParams) error
 	RevokeHostedAccountInvitation(ctx context.Context, arg RevokeHostedAccountInvitationParams) (int64, error)
@@ -3296,8 +3307,12 @@ type Querier interface {
 	// A web-only scan cannot erase a saved native RPC route.
 	UpsertDiscoveredDeviceFromFleetNode(ctx context.Context, arg UpsertDiscoveredDeviceFromFleetNodeParams) (UpsertDiscoveredDeviceFromFleetNodeRow, error)
 	UpsertFleetMetricRollups(ctx context.Context, arg UpsertFleetMetricRollupsParams) error
-	UpsertFleetNodeAuthChallenge(ctx context.Context, arg UpsertFleetNodeAuthChallengeParams) error
-	UpsertFleetNodeSession(ctx context.Context, arg UpsertFleetNodeSessionParams) error
+	// An active key implies a confirmed Node. The key row lock orders this write
+	// with key revocation: a write that waits sees the revoked key and inserts
+	// nothing, and revocation deletes a write that commits first.
+	UpsertFleetNodeAuthChallenge(ctx context.Context, arg UpsertFleetNodeAuthChallengeParams) (int64, error)
+	// Locks the key as UpsertFleetNodeAuthChallenge does.
+	UpsertFleetNodeSession(ctx context.Context, arg UpsertFleetNodeSessionParams) (int64, error)
 	UpsertHashboardInstallations(ctx context.Context, arg UpsertHashboardInstallationsParams) error
 	// The org lock serializes these accepted claims, including boards with no installation.
 	UpsertHashboardObservations(ctx context.Context, arg UpsertHashboardObservationsParams) error

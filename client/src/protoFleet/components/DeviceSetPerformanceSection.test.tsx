@@ -28,3 +28,36 @@ it("preserves explicit tank units and min/average/max ordering with mixed covera
   expect(point.min).toBeLessThanOrEqual(point.avg!);
   expect(point.avg).toBeLessThanOrEqual(point.max!);
 });
+
+const efficiencyMetric = (
+  flags: { derived?: boolean; coverageComplete?: boolean },
+  values: { aggregationType: AggregationType; value: number }[],
+) =>
+  create(MetricSchema, {
+    measurementType: MeasurementType.EFFICIENCY,
+    deviceCount: 1,
+    openTime: { seconds: BigInt(Math.floor(Date.now() / 90000) * 90) },
+    ...flags,
+    aggregatedValues: values,
+  });
+
+it("charts a derived efficiency that has only an average and explains it", () => {
+  const metric = efficiencyMetric({ derived: true, coverageComplete: false }, [
+    { aggregationType: AggregationType.AVERAGE, value: 24.5 },
+  ]);
+  render(<DeviceSetPerformanceSection duration="1h" metrics={[metric]} inputUnits="display" />);
+
+  const points = JSON.parse(screen.getByTestId("chart-J/TH").textContent!) as ChartData[];
+  expect(points.find((p) => p.avg !== null)).toMatchObject({ avg: 24.5, min: null, max: null });
+  expect(screen.getByTestId("efficiency-estimate-note")).toHaveTextContent("Their values are estimates");
+});
+
+it("shows no estimate note for a stored efficiency with incomplete coverage", () => {
+  const stored = efficiencyMetric({ coverageComplete: false }, [
+    { aggregationType: AggregationType.AVERAGE, value: 24.5 },
+  ]);
+  const empty = efficiencyMetric({ coverageComplete: false }, []);
+  render(<DeviceSetPerformanceSection duration="1h" metrics={[stored, empty]} inputUnits="display" />);
+
+  expect(screen.queryByTestId("efficiency-estimate-note")).not.toBeInTheDocument();
+});

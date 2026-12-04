@@ -15,13 +15,13 @@ var _ interfaces.ApiKeyStore = &SQLApiKeyStore{}
 
 // SQLApiKeyStore implements interfaces.ApiKeyStore using SQL database.
 type SQLApiKeyStore struct {
-	SQLConnectionManager
+	SQLTransactor
 }
 
 // NewSQLApiKeyStore creates a new SQL-backed API key store.
 func NewSQLApiKeyStore(conn *sql.DB) *SQLApiKeyStore {
 	return &SQLApiKeyStore{
-		SQLConnectionManager: NewSQLConnectionManager(conn),
+		SQLTransactor: *NewSQLTransactor(conn),
 	}
 }
 
@@ -118,12 +118,32 @@ func (s *SQLApiKeyStore) ListApiKeysByOrganization(ctx context.Context, orgID in
 	return keys, nil
 }
 
-func (s *SQLApiKeyStore) RevokeApiKey(ctx context.Context, keyID string, orgID int64, revokedAt time.Time) (int64, error) {
-	return s.getQueries(ctx).RevokeApiKey(ctx, sqlc.RevokeApiKeyParams{
-		RevokedAt:      sql.NullTime{Time: revokedAt, Valid: true},
-		KeyID:          keyID,
-		OrganizationID: orgID,
+func (s *SQLApiKeyStore) RevokeApiKey(ctx context.Context, keyID string, orgID int64, revokedAt time.Time) (*int64, error) {
+	var fleetNodeID *int64
+	err := s.RunInTx(ctx, func(ctx context.Context) error {
+		q := s.getQueries(ctx)
+		nodeID, err := q.RevokeApiKey(ctx, sqlc.RevokeApiKeyParams{
+			RevokedAt:      sql.NullTime{Time: revokedAt, Valid: true},
+			KeyID:          keyID,
+			OrganizationID: orgID,
+		})
+		if errors.Is(err, sql.ErrNoRows) {
+			return fleeterror.NewNotFoundError("api key not found or already revoked")
+		}
+		if err != nil {
+			return err
+		}
+		if nodeID.Valid {
+			// A separate statement sees credential writes that committed while
+			// the revocation waited to lock the key.
+			if err := q.DeleteFleetNodeCredentials(ctx, nodeID.Int64); err != nil {
+				return err
+			}
+		}
+		fleetNodeID = nullInt64ToPtr(nodeID)
+		return nil
 	})
+	return fleetNodeID, err
 }
 
 func (s *SQLApiKeyStore) RevokeApiKeysByFleetNodeID(ctx context.Context, fleetNodeID, orgID int64, revokedAt time.Time) ([]string, error) {

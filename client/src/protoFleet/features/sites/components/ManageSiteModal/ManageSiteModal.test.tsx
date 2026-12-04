@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 
@@ -127,6 +127,21 @@ describe("ManageSiteModal", () => {
     fireEvent.click(screen.getByTestId("manage-site-modal-building-menu-ct1"));
     fireEvent.click(screen.getByTestId("manage-site-modal-remove-building-ct1"));
     await waitFor(() => expect(containerState.assign).toHaveBeenCalledWith(["ct1"]));
+  });
+
+  it("keeps a long container name available on hover in the preview tile", () => {
+    seedBuildings([]);
+    containerState.containers = [
+      create(ContainerPlacementSchema, {
+        deviceIdentifier: "ct1",
+        name: "Container CT1A2024110700123",
+        site: { id: 7n },
+        tankCount: 2n,
+      }),
+    ];
+    render(<ManageSiteModal {...baseProps} />);
+    const grid = screen.getByTestId("manage-site-modal-building-grid");
+    expect(within(grid).getByTitle("Container CT1A2024110700123")).toHaveTextContent("Container CT1A2024110700123");
   });
 
   it("Save writes nothing and just closes (placement has no backend yet)", async () => {
@@ -269,7 +284,7 @@ describe("ManageSiteModal", () => {
 
     fireEvent.click(screen.getAllByTestId("manage-site-modal-manage-buildings")[0]);
     fireEvent.click(screen.getByTestId("stub-picker-create-new"));
-    fireEvent.mouseDown(screen.getByText("Multiple"));
+    fireEvent.click(screen.getByText("Multiple"));
     fireEvent.change(screen.getByTestId("building-settings-bulk-count-input"), { target: { value: "3" } });
     fireEvent.change(screen.getByTestId("building-settings-bulk-prefix-input"), { target: { value: "B-" } });
 

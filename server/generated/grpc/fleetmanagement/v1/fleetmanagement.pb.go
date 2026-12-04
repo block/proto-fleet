@@ -1899,9 +1899,11 @@ func (x *GetMinerStateCountsRequest) GetIncludeUnassigned() bool {
 // Response containing miner state counts
 type GetMinerStateCountsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Total number of miners matching the filter
+	// Total number of miners matching the filter. Includes the current CT1
+	// modules in the requested scope; the container controller is not a miner.
 	TotalMiners int32 `protobuf:"varint,1,opt,name=total_miners,json=totalMiners,proto3" json:"total_miners,omitempty"`
-	// Counts of miners in different states
+	// Counts of miners in different states. CT1 modules use the site stats
+	// buckets; a module in the unknown state is in total_miners only.
 	StateCounts   *v12.MinerStateCounts `protobuf:"bytes,2,opt,name=state_counts,json=stateCounts,proto3" json:"state_counts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
