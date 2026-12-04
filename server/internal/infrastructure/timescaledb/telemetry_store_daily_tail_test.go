@@ -2,6 +2,7 @@ package timescaledb
 
 import (
 	"database/sql"
+	"regexp"
 	"testing"
 	"time"
 
@@ -42,10 +43,44 @@ func TestDailySummaryEndOffsetMatchesWorker(t *testing.T) {
 		"dailySummaryEndOffset must track the daily summary worker end_offset")
 }
 
+// dailyCadencePattern finds the cadence assignment in telemetry_summary_step.
+// Only the hourly tier has its own branch, so the ELSE interval is the daily
+// cadence.
+var dailyCadencePattern = regexp.MustCompile(`(?is)cadence\s*:=\s*CASE\s+WHEN\s+progress\.bucket_width\s*=\s*INTERVAL\s*'1 hour'\s+THEN\s+INTERVAL\s*'[^']*'\s+ELSE\s+INTERVAL\s*'([^']+)'\s+END`)
+
+func TestDailySummaryCadenceMatchesWorker(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
+	// Arrange: the cadence is a literal in the deployed procedure body, so
+	// read it from the catalog instead of the migration file
+	db := testutil.GetTestDB(t)
+	var source string
+	require.NoError(t, db.QueryRowContext(t.Context(),
+		`SELECT prosrc FROM pg_proc WHERE oid = 'telemetry_summary_step(text)'::regprocedure`,
+	).Scan(&source))
+	match := dailyCadencePattern.FindStringSubmatch(source)
+	require.NotNil(t, match, "telemetry_summary_step must keep one cadence for the hourly tier and one for the others")
+
+	// Act
+	var seconds int64
+	require.NoError(t, db.QueryRowContext(t.Context(),
+		`SELECT extract(epoch FROM $1::interval)::bigint`, match[1],
+	).Scan(&seconds))
+
+	// Assert
+	assert.Equal(t, dailySummaryCadence, time.Duration(seconds)*time.Second,
+		"dailySummaryCadence must track the daily cadence in telemetry_summary_step")
+}
+
 func TestDailyTailBucketDuration(t *testing.T) {
 	duration := func(d time.Duration) *time.Duration { return &d }
 
-	assert.Equal(t, time.Hour, dailyTailBucketDuration(nil))
+	assert.Equal(t, 24*time.Hour, dailyTailBucketDuration(nil), "no slide interval keeps the daily shape")
+	assert.Equal(t, 24*time.Hour, dailyTailBucketDuration(duration(0)), "zero slide interval keeps the daily shape")
+	assert.Equal(t, 24*time.Hour, dailyTailBucketDuration(duration(-time.Hour)))
+	assert.Equal(t, time.Hour, dailyTailBucketDuration(duration(time.Second)))
 	assert.Equal(t, time.Hour, dailyTailBucketDuration(duration(45*time.Minute)), "30d granularity")
 	assert.Equal(t, time.Hour, dailyTailBucketDuration(duration(time.Hour)))
 	assert.Equal(t, 3*time.Hour, dailyTailBucketDuration(duration(8100*time.Second)), "90d granularity")
