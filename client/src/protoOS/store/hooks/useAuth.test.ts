@@ -60,6 +60,10 @@ vi.mock("react-router-dom", async (importOriginal) => {
 describe("useAuthErrors", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // `refresh` of `useRefresh` is an async function. Each test starts with a
+    // double that also returns a promise, and not with that of an earlier test.
+    mockRefresh.mockReset();
+    mockRefresh.mockResolvedValue(undefined);
     __resetRefreshInFlightForTest();
     mockUseLocation.mockReturnValue({ pathname: "/" });
     mockUseMinerHosting.mockReturnValue({ mode: "direct", isFleetHosted: false });
