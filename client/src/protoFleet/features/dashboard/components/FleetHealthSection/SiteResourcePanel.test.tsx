@@ -291,8 +291,11 @@ describe("SiteResourcePanel", () => {
     // Racks
     fireEvent.click(screen.getByText("Racks"));
     expect(screen.getByTestId("site-resource-view-all")).toHaveAttribute("href", "/austin/fleet/racks");
-    // Components → miners with a status filter applied
+    // Components → miners that need attention
     fireEvent.click(screen.getByText("Components"));
-    expect(screen.getByTestId("site-resource-view-all").getAttribute("href")).toMatch(/^\/austin\/fleet\/miners\?/);
+    expect(screen.getByTestId("site-resource-view-all")).toHaveAttribute(
+      "href",
+      "/austin/fleet/miners?status=needs-attention",
+    );
   });
 });
