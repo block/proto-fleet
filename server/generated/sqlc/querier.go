@@ -428,7 +428,9 @@ type Querier interface {
 	// view agree. A module in the 'unknown' state counts in module_count only.
 	// The site filter matches GetTotalPairedMiners: site_ids is an OR across
 	// sites, include_unassigned adds site_id IS NULL rows, and the empty + false
-	// case applies no site restriction.
+	// case applies no site restriction. read_org_wide and read_site_ids apply the
+	// caller's readable sites with the same denylist/allowlist rule as the
+	// ListFleetMiningAssets authority.
 	CountContainerModulesByState(ctx context.Context, arg CountContainerModulesByStateParams) (CountContainerModulesByStateRow, error)
 	CountCurtailmentAutomationRulesByMQTTSource(ctx context.Context, arg CountCurtailmentAutomationRulesByMQTTSourceParams) (int64, error)
 	CountCurtailmentAutomationRulesByResponseProfile(ctx context.Context, arg CountCurtailmentAutomationRulesByResponseProfileParams) (int64, error)

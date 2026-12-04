@@ -22,6 +22,12 @@ const data = vi.hoisted(() => ({
 const refetchRacks = vi.hoisted(() => vi.fn());
 const refetchContainers = vi.hoisted(() => vi.fn());
 const refetchComponents = vi.hoisted(() => vi.fn());
+const navigate = vi.hoisted(() => vi.fn());
+
+vi.mock("react-router-dom", async (importActual) => ({
+  ...(await importActual<typeof import("react-router-dom")>()),
+  useNavigate: () => navigate,
+}));
 
 vi.mock("@/protoFleet/api/buildings", () => ({
   useBuildings: () => ({
@@ -99,7 +105,11 @@ vi.mock("@/protoFleet/features/containers/ContainerCard", () => ({
   default: ({ container }: { container: Container }) => <div data-testid="container-card">{container.name}</div>,
 }));
 vi.mock("@/protoFleet/features/containers/TankInventoryCard", () => ({
-  default: ({ item }: { item: InventoryItem }) => <div data-testid="tank-card">{item.name}</div>,
+  default: ({ item, onClick }: { item: InventoryItem; onClick: () => void }) => (
+    <button type="button" data-testid="tank-card" onClick={onClick}>
+      {item.name}
+    </button>
+  ),
 }));
 vi.mock("@/protoFleet/features/fleetManagement/components/RackCard", () => ({
   RackCard: ({ label }: { label: string }) => <div data-testid="rack-card">{label}</div>,
@@ -110,12 +120,12 @@ vi.mock("@/protoFleet/features/fleetManagement/utils/rackCardMapper", () => ({
 
 const ACTIVE_SITE: ActiveSite = { kind: "site", id: "8", slug: "austin" };
 
-const renderPanel = () =>
-  render(
-    <BrowserRouter>
-      <SiteResourcePanel siteId={8n} activeSite={ACTIVE_SITE} />
-    </BrowserRouter>,
-  );
+const panel = () => (
+  <BrowserRouter>
+    <SiteResourcePanel siteId={8n} activeSite={ACTIVE_SITE} />
+  </BrowserRouter>
+);
+const renderPanel = () => render(panel());
 
 describe("SiteResourcePanel", () => {
   beforeEach(() => {
@@ -131,6 +141,7 @@ describe("SiteResourcePanel", () => {
     refetchRacks.mockClear();
     refetchContainers.mockClear();
     refetchComponents.mockClear();
+    navigate.mockClear();
   });
 
   it("defaults to the Buildings gallery with an accurate tab-group label", () => {
@@ -177,14 +188,53 @@ describe("SiteResourcePanel", () => {
     expect(cards.map((card) => card.textContent)).toEqual(["Container 1", "North Hall"]);
   });
 
-  it("surfaces a container-list error with a working retry", () => {
+  it("surfaces a first container-list failure with a working retry instead of an empty site", () => {
     data.buildings = [];
     data.containersError = "boom";
     renderPanel();
-    expect(screen.getByTestId("site-resource-error")).toHaveTextContent("Couldn't load containers.");
+    expect(screen.getByTestId("site-resource-containers-error")).toHaveTextContent("Couldn't load containers");
     expect(screen.queryByText("No buildings in this site yet.")).not.toBeInTheDocument();
     fireEvent.click(screen.getByText("Retry"));
     expect(refetchContainers).toHaveBeenCalled();
+  });
+
+  it("keeps the loaded containers and buildings when a later poll fails", () => {
+    data.containers = [{ deviceIdentifier: "ct1", name: "Container 1" }];
+    const { rerender } = renderPanel();
+    expect(screen.getByTestId("container-card")).toHaveTextContent("Container 1");
+
+    // A failed poll returns no containers plus an error.
+    data.containers = [];
+    data.containersError = "boom";
+    rerender(panel());
+
+    expect(screen.getByTestId("container-card")).toHaveTextContent("Container 1");
+    expect(screen.getByTestId("building-card")).toHaveTextContent("North Hall");
+    expect(screen.getByTestId("site-resource-containers-error")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Retry"));
+    expect(refetchContainers).toHaveBeenCalled();
+
+    // The next successful poll clears the notice.
+    data.containers = [{ deviceIdentifier: "ct1", name: "Container 1" }];
+    data.containersError = undefined;
+    rerender(panel());
+    expect(screen.queryByTestId("site-resource-containers-error")).not.toBeInTheDocument();
+  });
+
+  it("opens a tank only when it has a controller identifier", () => {
+    data.canReadInventory = true;
+    data.inventoryItems = [
+      { name: "Tank with controller", deviceIdentifier: "ct1", ref: { kind: EntityKind.TANK, id: 5n }, details: {} },
+      { name: "Tank without controller", deviceIdentifier: "", ref: { kind: EntityKind.TANK, id: 6n }, details: {} },
+    ];
+    renderPanel();
+    fireEvent.click(screen.getByText("Racks"));
+
+    fireEvent.click(screen.getByText("Tank without controller"));
+    expect(navigate).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText("Tank with controller"));
+    expect(navigate).toHaveBeenCalledTimes(1);
   });
 
   it("shows the tanks of a site that has no racks from the equipment-group inventory", () => {

@@ -546,7 +546,7 @@ func (s *SQLDeviceStore) GetMinerStateCounts(ctx context.Context, orgID int64, f
 	}, nil
 }
 
-func (s *SQLDeviceStore) GetContainerModuleStateCounts(ctx context.Context, orgID int64, filter *stores.MinerFilter) (int64, *tm.MinerStateCounts, error) {
+func (s *SQLDeviceStore) GetContainerModuleStateCounts(ctx context.Context, orgID int64, filter *stores.MinerFilter, readable stores.SiteReadScope) (int64, *tm.MinerStateCounts, error) {
 	var siteIDs []int64
 	includeUnassigned := false
 	if filter != nil {
@@ -558,6 +558,8 @@ func (s *SQLDeviceStore) GetContainerModuleStateCounts(ctx context.Context, orgI
 		OrgID:             orgID,
 		SiteIds:           siteIDs,
 		IncludeUnassigned: includeUnassigned,
+		ReadOrgWide:       readable.OrgWide,
+		ReadSiteIds:       readable.SiteIDs,
 	})
 	if err != nil {
 		return 0, nil, fleeterror.NewInternalErrorf("failed to count container modules by state: %v", err)

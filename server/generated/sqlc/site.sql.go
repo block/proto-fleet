@@ -115,12 +115,17 @@ WHERE a.kind=6 AND a.org_id=$1
     OR a.site_id = ANY(COALESCE($2::bigint[], '{}'))
     OR ($3::boolean AND a.site_id IS NULL)
   )
+  AND (CASE WHEN $4::boolean
+         THEN a.site_id IS NULL OR NOT (a.site_id = ANY(COALESCE($5::bigint[], '{}')))
+         ELSE COALESCE(a.site_id = ANY(COALESCE($5::bigint[], '{}')), FALSE) END)
 `
 
 type CountContainerModulesByStateParams struct {
 	OrgID             int64
 	SiteIds           []int64
 	IncludeUnassigned bool
+	ReadOrgWide       bool
+	ReadSiteIds       []int64
 }
 
 type CountContainerModulesByStateRow struct {
@@ -136,9 +141,17 @@ type CountContainerModulesByStateRow struct {
 // view agree. A module in the 'unknown' state counts in module_count only.
 // The site filter matches GetTotalPairedMiners: site_ids is an OR across
 // sites, include_unassigned adds site_id IS NULL rows, and the empty + false
-// case applies no site restriction.
+// case applies no site restriction. read_org_wide and read_site_ids apply the
+// caller's readable sites with the same denylist/allowlist rule as the
+// ListFleetMiningAssets authority.
 func (q *Queries) CountContainerModulesByState(ctx context.Context, arg CountContainerModulesByStateParams) (CountContainerModulesByStateRow, error) {
-	row := q.queryRow(ctx, q.countContainerModulesByStateStmt, countContainerModulesByState, arg.OrgID, pq.Array(arg.SiteIds), arg.IncludeUnassigned)
+	row := q.queryRow(ctx, q.countContainerModulesByStateStmt, countContainerModulesByState,
+		arg.OrgID,
+		pq.Array(arg.SiteIds),
+		arg.IncludeUnassigned,
+		arg.ReadOrgWide,
+		pq.Array(arg.ReadSiteIds),
+	)
 	var i CountContainerModulesByStateRow
 	err := row.Scan(
 		&i.ModuleCount,

@@ -638,7 +638,9 @@ GROUP BY s.id,s.org_id;
 -- view agree. A module in the 'unknown' state counts in module_count only.
 -- The site filter matches GetTotalPairedMiners: site_ids is an OR across
 -- sites, include_unassigned adds site_id IS NULL rows, and the empty + false
--- case applies no site restriction.
+-- case applies no site restriction. read_org_wide and read_site_ids apply the
+-- caller's readable sites with the same denylist/allowlist rule as the
+-- ListFleetMiningAssets authority.
 SELECT count(*)::bigint AS module_count,
  count(*) FILTER (WHERE a.state='active')::bigint AS hashing_count,
  count(*) FILTER (WHERE a.state IN ('error','needs_mining_pool','updating','reboot_required'))::bigint AS broken_count,
@@ -650,4 +652,7 @@ WHERE a.kind=6 AND a.org_id=sqlc.arg('org_id')
        (cardinality(COALESCE(sqlc.arg('site_ids')::bigint[], '{}')) = 0 AND NOT sqlc.arg('include_unassigned')::boolean)
     OR a.site_id = ANY(COALESCE(sqlc.arg('site_ids')::bigint[], '{}'))
     OR (sqlc.arg('include_unassigned')::boolean AND a.site_id IS NULL)
-  );
+  )
+  AND (CASE WHEN sqlc.arg('read_org_wide')::boolean
+         THEN a.site_id IS NULL OR NOT (a.site_id = ANY(COALESCE(sqlc.arg('read_site_ids')::bigint[], '{}')))
+         ELSE COALESCE(a.site_id = ANY(COALESCE(sqlc.arg('read_site_ids')::bigint[], '{}')), FALSE) END);

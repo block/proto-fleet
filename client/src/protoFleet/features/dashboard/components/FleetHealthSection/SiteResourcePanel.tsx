@@ -4,6 +4,7 @@ import { create } from "@bufbuild/protobuf";
 import { useCardCarousel } from "./useCardCarousel";
 import { useBuildings } from "@/protoFleet/api/buildings";
 import { type BuildingWithCounts } from "@/protoFleet/api/generated/buildings/v1/buildings_pb";
+import { type Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { type DeviceSet } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
 import { EntityKind, type InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { MinerListFilterSchema } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
@@ -25,8 +26,9 @@ import { type DeviceSetSiteFilter, useDeviceSetListState } from "@/protoFleet/ho
 import { scopedPath } from "@/protoFleet/routing/siteScope";
 import { useHasPermission, useTemperatureUnit } from "@/protoFleet/store";
 import { type ActiveSite } from "@/protoFleet/store/types/activeSite";
-import { ChevronDown } from "@/shared/assets/icons";
+import { Alert, ChevronDown } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
+import Callout from "@/shared/components/Callout";
 import DurationSelector from "@/shared/components/DurationSelector";
 import SkeletonBar from "@/shared/components/SkeletonBar";
 
@@ -94,12 +96,27 @@ const SiteResourcePanel = ({ siteId, activeSite }: SiteResourcePanelProps) => {
   }, [tab, siteId, fetchBuildings]);
 
   // CT1 containers sit beside buildings, as on the site detail page.
+  const containersEnabled = tab === "Buildings" && siteId !== 0n;
   const {
-    containers,
+    containers: polledContainers,
     loading: containersLoading,
     error: containersError,
     refetch: refetchContainers,
-  } = useContainers([siteId], false, tab === "Buildings" && siteId !== 0n);
+  } = useContainers([siteId], false, containersEnabled);
+  // A failed poll returns no containers. Keep the last list loaded for this
+  // site so the cards and carousel position stay put while the error notice
+  // offers a retry.
+  const [loadedContainers, setLoadedContainers] = useState<{ siteId: bigint; containers: Container[] }>();
+  if (
+    containersEnabled &&
+    !containersLoading &&
+    !containersError &&
+    loadedContainers?.containers !== polledContainers
+  ) {
+    setLoadedContainers({ siteId, containers: polledContainers });
+  }
+  const containers =
+    containersError && loadedContainers?.siteId === siteId ? loadedContainers.containers : polledContainers;
   const facilities = useMemo(() => {
     if (buildings === undefined || containersLoading) return undefined;
     const buildingCards = buildings.map((building) => ({
@@ -204,11 +221,11 @@ const SiteResourcePanel = ({ siteId, activeSite }: SiteResourcePanelProps) => {
       if (buildings === undefined && buildingsError) {
         return <GalleryError label="Couldn't load buildings." onRetry={() => fetchBuildings()} />;
       }
-      // A failed container fetch returns no rows, so show a retry rather than
-      // a list that reads as complete.
-      if (containersError) return <GalleryError label="Couldn't load containers." onRetry={refetchContainers} />;
       if (facilities === undefined) return <GallerySkeleton itemClassName="h-44 w-[300px]" />;
-      if (facilities.length === 0) return <GalleryEmpty label="No buildings in this site yet." />;
+      // The containers error notice above the gallery stands in for the empty
+      // state, so a failed first load never reads as an empty site.
+      if (facilities.length === 0)
+        return containersError ? null : <GalleryEmpty label="No buildings in this site yet." />;
       return facilities.map((facility) => (
         <div key={facility.key} className="w-[300px] shrink-0">
           {facility.content}
@@ -224,11 +241,15 @@ const SiteResourcePanel = ({ siteId, activeSite }: SiteResourcePanelProps) => {
     return rackEntries.map((entry) => {
       if ("ref" in entry && entry.ref?.kind === EntityKind.TANK) {
         const tankId = entry.ref.id;
+        const { deviceIdentifier } = entry;
         return (
           <div key={`tank:${tankId}`} className="w-[300px] shrink-0">
             <TankInventoryCard
               item={entry}
-              onClick={() => navigate(tankPath(entry.deviceIdentifier, tankId.toString()))}
+              onClick={() => {
+                // A tank whose controller identifier is missing has no route.
+                if (deviceIdentifier) navigate(tankPath(deviceIdentifier, tankId.toString()));
+              }}
             />
           </div>
         );
@@ -287,6 +308,19 @@ const SiteResourcePanel = ({ siteId, activeSite }: SiteResourcePanelProps) => {
           />
         </div>
       </div>
+
+      {tab === "Buildings" && containersError ? (
+        <Callout
+          className="mt-6"
+          intent="danger"
+          prefixIcon={<Alert />}
+          title="Couldn't load containers"
+          subtitle={containersError}
+          buttonText="Retry"
+          buttonOnClick={refetchContainers}
+          testId="site-resource-containers-error"
+        />
+      ) : null}
 
       <div className="mt-6">
         {tab === "Components" ? (
