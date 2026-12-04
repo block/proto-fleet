@@ -375,7 +375,7 @@ test("asks for a valid fan speed before switching to Manual on an out-of-range r
 
   expect(
     await modal.findByText(
-      "The controller reports 0 %, which is outside its range. Enter a value from 20–100 %. The mode was not changed; the dry cooler is still in Auto.",
+      "The controller reports 0 %, which is outside its range. Enter a value from 20–100 %. The mode command was not sent.",
     ),
   ).toBeInTheDocument();
   expect(mocks.adapter.setContainerSetpoint).not.toHaveBeenCalled();
@@ -396,7 +396,7 @@ test("asks for a valid fan speed before switching to Manual on an out-of-range r
   );
 });
 
-test("says the mode was not changed when the fan speed write is rejected in Auto", async () => {
+test("says the mode command was not sent when the fan speed write is rejected in Auto", async () => {
   mocks.adapter.getContainerSettings.mockResolvedValue(rangedCooler(true, 50));
   mocks.adapter.setContainerSetpoint.mockRejectedValue(
     new Error("Controller readback did not match the requested change. Check the current setting before trying again."),
@@ -409,7 +409,7 @@ test("says the mode was not changed when the fan speed write is rejected in Auto
 
   expect(
     await modal.findByText(
-      "Controller readback did not match the requested change. Check the current setting before trying again. The mode was not changed; the dry cooler is still in Auto.",
+      "Controller readback did not match the requested change. Check the current setting before trying again. The mode command was not sent.",
     ),
   ).toBeInTheDocument();
   await act(async () => {});
@@ -434,5 +434,32 @@ test("shows a failed mode write in the Manage modal", async () => {
   // The reported speed was valid and untouched, so only the mode was sent.
   expect(mocks.adapter.setContainerSetpoint).not.toHaveBeenCalled();
   expect(mocks.adapter.setContainerControl).toHaveBeenCalledOnce();
+  expect(screen.getByRole("dialog", { name: "Manage dry cooler settings" })).toBeInTheDocument();
+});
+
+test("does not switch to Manual on an out-of-range speed after a mode read failed", async () => {
+  mocks.adapter.getContainerSettings
+    .mockResolvedValueOnce(rangedCooler(false, 0))
+    .mockRejectedValueOnce(new Error("Failed to fetch"))
+    .mockResolvedValue(rangedCooler(true, 0));
+  mocks.adapter.setContainerControl.mockResolvedValue(undefined);
+  render(<Controls />);
+  const modal = await openCooler();
+  fireEvent.click(modal.getByRole("button", { name: "Auto" }));
+  saveCooler(modal);
+  // The Auto command applied, but its confirming read failed: the form still holds Manual.
+  await modal.findByText(/accepted the change, but the current state could not be re-read/);
+  expect(mocks.adapter.setContainerControl).toHaveBeenCalledOnce();
+
+  fireEvent.click(modal.getByRole("button", { name: "Manual" }));
+  saveCooler(modal);
+  // The re-read before the write finds Auto, so Manual would start on the reported 0 %.
+  expect(
+    await modal.findByText(
+      "The controller reports 0 %, which is outside its range. Enter a value from 20–100 %. The mode command was not sent.",
+    ),
+  ).toBeInTheDocument();
+  expect(mocks.adapter.setContainerControl).toHaveBeenCalledOnce();
+  expect(mocks.adapter.setContainerSetpoint).not.toHaveBeenCalled();
   expect(screen.getByRole("dialog", { name: "Manage dry cooler settings" })).toBeInTheDocument();
 });

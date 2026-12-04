@@ -79,6 +79,11 @@ export function useContainerControlWrites({
     if (min !== undefined) return `Enter a value of at least ${min}${suffix}.`;
     return `Enter a value of at most ${max}${suffix}.`;
   };
+  const outsideRange = (item: ContainerSettings["setpoints"][number], value: number) =>
+    (item.min !== undefined && value < item.min) || (item.max !== undefined && value > item.max);
+  /** A value the controller reports outside its range, which a mode must not start on. */
+  const reportedOutsideRange = (item: ContainerSettings["setpoints"][number], reported: number) =>
+    `The controller reports ${display(reported, item.unit)}${unitSuffix(item)}, which is outside its range. ${rangeMessage(item)}`;
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       settings.setpoints.map((item) => [
@@ -292,6 +297,16 @@ export function useContainerControlWrites({
         if (needsRefresh.current) await refreshSettings();
         if (!isCurrent()) return false;
         if (!matches(name, value)) {
+          if (name === "dry_cooler_auto") {
+            // Checked against the read this write is based on: the form may have decided on a mode
+            // and a setting that a failed read left stale.
+            const targetName = value ? "dry_cooler_auto_temp_c" : "dry_cooler_manual_speed_percent";
+            const target = settings.setpoints.find((item) => item.name === targetName);
+            const reported = saved.current[targetName];
+            if (target && typeof reported === "number" && outsideRange(target, reported)) {
+              throw new Error(`${reportedOutsideRange(target, reported)} The mode command was not sent.`);
+            }
+          }
           let writeError: unknown;
           try {
             await request(
@@ -386,7 +401,7 @@ export function useContainerControlWrites({
 
   /**
    * `modeChange` marks a save the dry cooler mode change waits on: the mode is written only after
-   * this setting is confirmed, so a failure here says the mode was left alone.
+   * this setting is confirmed, so a failure here says the mode command was not sent.
    */
   const saveSetpoint = (
     item: ContainerSettings["setpoints"][number],
@@ -394,13 +409,11 @@ export function useContainerControlWrites({
     label = setpointLabel(item.name),
     { modeChange = false }: { modeChange?: boolean } = {},
   ) => {
-    const modeHeld =
-      modeChange && typeof automatic === "boolean"
-        ? ` The mode was not changed; the dry cooler is still in ${automatic ? "Auto" : "Manual"}.`
-        : "";
+    // Only what this save did: the mode now on the controller is for a read to say.
+    const modeHeld = modeChange ? " The mode command was not sent." : "";
     const value = isCelsiusUnit(item.unit) && unit === "F" ? convertFtoC(Number(text)) : Number(text);
     const invalid = !text.trim() || !Number.isFinite(Math.fround(value));
-    const outOfRange = (item.min !== undefined && value < item.min) || (item.max !== undefined && value > item.max);
+    const outOfRange = outsideRange(item, value);
     const reported = saved.current[item.name];
     const shown = typeof reported === "number" ? String(display(reported, item.unit)) : undefined;
     // The controller's own value, left as it was shown: there is nothing to validate or to write,
@@ -412,8 +425,8 @@ export function useContainerControlWrites({
         return Promise.resolve(true);
       }
       // The new mode would run on this value, so it needs a valid one first.
-      const detail = `The controller reports ${shown}${unitSuffix(item)}, which is outside its range.`;
-      setErrors((previous) => ({ ...previous, [item.name]: `${detail} ${rangeMessage(item)}${modeHeld}` }));
+      const detail = `${reportedOutsideRange(item, reported as number)}${modeHeld}`;
+      setErrors((previous) => ({ ...previous, [item.name]: detail }));
       return Promise.resolve(false);
     }
     if (invalid || outOfRange) {

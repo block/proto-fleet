@@ -278,7 +278,7 @@ function ContainerSystemControlCards({
   const coolerManageable = (hasControl("dry_cooler_auto") || coolerSetpoint) && automatic !== undefined;
   const saveCooler = async (auto: boolean, item: Setpoint | undefined, text: string | undefined) => {
     // The mode follows only a confirmed target; an accepted but unread save keeps the modal open.
-    // A failed save here reports that the mode was left as it is.
+    // A failed save here reports that the mode command was not sent.
     const modeChange = hasControl("dry_cooler_auto") && auto !== automatic;
     if (item && text !== undefined && !(await saveSetpoint(item, text, undefined, { modeChange }))) return false;
     // Always offered to `save`: it compares against the latest read, which the setpoint's confirming
