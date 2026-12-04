@@ -5,7 +5,6 @@ import {
   type ContainerHistoryResult,
 } from "../containerHistory";
 import type { AdapterRequestOptions } from "../types";
-import { mapWithConcurrency } from "../utils/async";
 import type { TelemetryServiceQueryTimeSeriesParams, V2QueryTimeSeriesResponse } from "./generated/generatedApi";
 import type { MdkV2Client } from "./MdkV2Adapter";
 import type { MetricTimeSeries, MetricUnit } from "@/protoOS/store/contract";
@@ -94,6 +93,49 @@ export function normalizeContainerHistory(
   };
 }
 
+const MAX_CONCURRENT_QUERIES = 6;
+/**
+ * One query limit per controller client, shared by all history requests. Two
+ * requests can overlap, for example when a new tab starts while the previous
+ * tab's request continues, and together they must not exceed the limit.
+ */
+const queryLimits = new WeakMap<MdkV2Client, { active: number; waiting: (() => void)[] }>();
+const abortError = () => new DOMException("The operation was aborted.", "AbortError");
+
+async function withQuerySlot<T>(
+  client: MdkV2Client,
+  signal: AbortSignal | null | undefined,
+  query: () => Promise<T>,
+): Promise<T> {
+  if (signal?.aborted) throw abortError();
+  let limit = queryLimits.get(client);
+  if (!limit) queryLimits.set(client, (limit = { active: 0, waiting: [] }));
+  if (limit.active < MAX_CONCURRENT_QUERIES) limit.active += 1;
+  else {
+    // A query that finishes hands its slot to the next waiting query.
+    const { waiting } = limit;
+    await new Promise<void>((resolve, reject) => {
+      const start = () => {
+        signal?.removeEventListener("abort", cancel);
+        resolve();
+      };
+      const cancel = () => {
+        waiting.splice(waiting.indexOf(start), 1);
+        reject(abortError());
+      };
+      waiting.push(start);
+      signal?.addEventListener("abort", cancel, { once: true });
+    });
+  }
+  try {
+    return await query();
+  } finally {
+    const next = limit.waiting.shift();
+    if (next) next();
+    else limit.active -= 1;
+  }
+}
+
 export async function queryContainerHistory(
   client: MdkV2Client,
   request: ContainerHistoryRequest,
@@ -112,30 +154,29 @@ export async function queryContainerHistory(
     if (!metrics[metric] || (identifier === undefined ? requiresIdentifier : !identifier.trim()))
       throw new Error("Container component history requires a metric and identifier");
   }
-  const results = await mapWithConcurrency(
-    selections,
-    6,
-    async (selection) => {
-      const key = containerHistoryKey(selection);
-      try {
-        const response = await client.telemetryServiceQueryTimeSeries(
-          {
-            metric: metrics[selection.metric].wire,
-            identifier: selection.identifier,
-            "range.start": request.startTime,
-            "range.end": request.endTime,
-            bucketSize,
-          },
-          params,
-        );
-        return { key, series: normalizeContainerHistory(response.data, selection.metric, request.intervalMs) };
-      } catch (error) {
-        const status = (error as { status?: number })?.status;
-        if (params.signal?.aborted || isAbortError(error) || status === 401 || status === 403) throw error;
-        return { key, series: undefined };
-      }
-    },
-    params.signal ?? undefined,
+  const results = await Promise.all(
+    selections.map((selection) =>
+      withQuerySlot(client, params.signal, async () => {
+        const key = containerHistoryKey(selection);
+        try {
+          const response = await client.telemetryServiceQueryTimeSeries(
+            {
+              metric: metrics[selection.metric].wire,
+              identifier: selection.identifier,
+              "range.start": request.startTime,
+              "range.end": request.endTime,
+              bucketSize,
+            },
+            params,
+          );
+          return { key, series: normalizeContainerHistory(response.data, selection.metric, request.intervalMs) };
+        } catch (error) {
+          const status = (error as { status?: number })?.status;
+          if (params.signal?.aborted || isAbortError(error) || status === 401 || status === 403) throw error;
+          return { key, series: undefined };
+        }
+      }),
+    ),
   );
   return {
     series: Object.fromEntries(results.flatMap(({ key, series }) => (series ? [[key, series]] : []))),
