@@ -88,9 +88,10 @@ type Manager struct {
 	restartDelay      time.Duration
 	starter           ProcessStarter
 
-	mu      sync.Mutex
-	stopped bool
-	active  map[int32]*activeRoute
+	mu       sync.Mutex
+	stopped  bool
+	active   map[int32]*activeRoute
+	stopping map[int32]*activeRoute
 }
 
 func NewManager(cfg Config, routes RouteStore) (*Manager, error) {
@@ -185,6 +186,7 @@ func newManager(cfg Config, routes RouteStore, starter ProcessStarter) (*Manager
 		restartDelay:      restartBackoff,
 		starter:           starter,
 		active:            make(map[int32]*activeRoute),
+		stopping:          make(map[int32]*activeRoute),
 	}, nil
 }
 
@@ -319,6 +321,7 @@ func (m *Manager) reconcile(ctx context.Context) {
 			continue
 		}
 		delete(m.active, port)
+		m.stopping[port] = entry
 		stale = append(stale, entry)
 		stalePorts = append(stalePorts, port)
 	}
@@ -328,9 +331,12 @@ func (m *Manager) reconcile(ctx context.Context) {
 		entry.cancel()
 		<-entry.stopped
 		port := stalePorts[i]
-		// Hold m.mu across the check and removal so an EnsureRoute call that
-		// just re-activated this port cannot lose its config file on disk.
+		// Hold m.mu across cleanup and config removal so an EnsureRoute call
+		// that reactivated this port cannot lose its config file on disk.
 		m.mu.Lock()
+		if m.stopping[port] == entry {
+			delete(m.stopping, port)
+		}
 		if _, reactivated := m.active[port]; !reactivated {
 			_ = os.Remove(m.configPath(port))
 		}
@@ -347,10 +353,14 @@ func (m *Manager) reconcile(ctx context.Context) {
 func (m *Manager) stopAll() {
 	m.mu.Lock()
 	m.stopped = true
-	entries := make([]*activeRoute, 0, len(m.active))
+	entries := make([]*activeRoute, 0, len(m.active)+len(m.stopping))
 	for port, entry := range m.active {
 		entries = append(entries, entry)
 		delete(m.active, port)
+	}
+	for port, entry := range m.stopping {
+		entries = append(entries, entry)
+		delete(m.stopping, port)
 	}
 	m.mu.Unlock()
 
@@ -390,12 +400,19 @@ func (m *Manager) ensureRouteProcess(ctx context.Context, route Route) error {
 	}
 	if existing != nil {
 		delete(m.active, route.ListenPort)
+		m.stopping[route.ListenPort] = existing
 	}
+	prevStopping := m.stopping[route.ListenPort]
 	if writeErr := writeConfigAtomically(m.dataDir, configPath, cfgBytes, checksum); writeErr != nil {
 		m.mu.Unlock()
 		if existing != nil {
 			existing.cancel()
 			<-existing.stopped
+			m.mu.Lock()
+			if m.stopping[route.ListenPort] == existing {
+				delete(m.stopping, route.ListenPort)
+			}
+			m.mu.Unlock()
 		}
 		return writeErr
 	}
@@ -415,10 +432,9 @@ func (m *Manager) ensureRouteProcess(ctx context.Context, route Route) error {
 
 	if existing != nil {
 		existing.cancel()
-		<-existing.stopped
 	}
 
-	go m.superviseRoute(supCtx, entry, initialReady, configPath, cfgBytes)
+	go m.superviseRoute(supCtx, entry, prevStopping, initialReady, configPath, cfgBytes)
 	return waitRouteReady(ctx, initialReady)
 }
 
@@ -431,7 +447,7 @@ func waitRouteReady(ctx context.Context, rs *readyState) error {
 	}
 }
 
-func (m *Manager) superviseRoute(supCtx context.Context, entry *activeRoute, rs *readyState, configPath string, cfgBytes []byte) {
+func (m *Manager) superviseRoute(supCtx context.Context, entry, prevStopping *activeRoute, rs *readyState, configPath string, cfgBytes []byte) {
 	defer close(entry.stopped)
 	defer func() {
 		rs.finish(errors.New("SV2 translation bridge supervisor stopped"))
@@ -441,8 +457,22 @@ func (m *Manager) superviseRoute(supCtx context.Context, entry *activeRoute, rs 
 		if m.active[entry.route.ListenPort] == entry {
 			delete(m.active, entry.route.ListenPort)
 		}
+		if m.stopping[entry.route.ListenPort] == entry {
+			delete(m.stopping, entry.route.ListenPort)
+		}
 		m.mu.Unlock()
 	}()
+
+	// Wait for any previous supervisor on the same port (e.g., idle shutdown or
+	// checksum replacement) to release the TCP listener before probing/starting.
+	if prevStopping != nil {
+		select {
+		case <-prevStopping.stopped:
+		case <-supCtx.Done():
+			rs.finish(supCtx.Err())
+			return
+		}
+	}
 
 	startWaiter := func(waitFn func() error) <-chan error {
 		ch := make(chan error, 1)

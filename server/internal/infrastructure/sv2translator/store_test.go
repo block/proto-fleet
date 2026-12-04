@@ -440,14 +440,43 @@ func TestSQLRouteStoreActiveRouteRetainsAcrossMiningGroupActivation(t *testing.T
 	require.NoError(t, err)
 	assert.True(t, ok, "route retained by adopted board intent must not be pruned")
 
-	// 3. Once the adopted board assignment is retired/cleared, the route is no
-	// longer active.
+	// 3. Ownership retirement without a pool clear or replacement must keep the
+	// applied bridge active until a new owner replaces or clears the pools.
 	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
 		return repo.RetireAssignment(ctx, q, scope, poolconfigurations.AssignmentTarget{
 			Kind:     poolconfigurations.TargetInstallation,
 			ID:       installationID,
 			DeviceID: container.DatabaseID,
 		}, 1)
+	}))
+
+	active, err = store.ListActive(ctx)
+	require.NoError(t, err)
+	require.Len(t, active, 1, "applied bridge must remain active after ownership retirement without pool change")
+	assert.Equal(t, sv2Route.ListenPort, active[0].ListenPort)
+
+	// 4. Replacing the container's pools with a verified SV1 config releases the bridge.
+	sv1Cfg, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, q, scope, poolconfigurations.RevisionOptions{
+			Name:  "CT1 SV1 Replacement",
+			Slots: []poolconfigurations.SlotOptions{{URL: "stratum+tcp://v1.ct1.example.com:3333", Username: "bob"}},
+		})
+	})
+	require.NoError(t, err)
+	opSV1, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, q, scope, userID, sv1Cfg.ID, sv1Cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          deviceTarget,
+			ExpectedVersion: 2,
+			ReviewedBinding: `{"sv2_bridge":false}`,
+		}})
+	})
+	require.NoError(t, err)
+	attSV1, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (int32, error) {
+		return repo.ClaimTarget(ctx, q, scope, opSV1.ID, deviceTarget)
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+		return repo.FinishTarget(ctx, q, scope, opSV1.ID, deviceTarget, attSV1, "verified", "")
 	}))
 
 	active, err = store.ListActive(ctx)
