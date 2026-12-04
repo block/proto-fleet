@@ -81,6 +81,11 @@ type Querier interface {
 	// retried, because the job addresses the container by its device row. The
 	// predicate matches idx_frigate_update_job_device_blocking.
 	AnyDeviceHasBlockingFrigateUpdateJob(ctx context.Context, deviceIds []int64) (bool, error)
+	// Reports whether any of the target devices has a pending/applying bridged
+	// pool write or an unreplaced applied bridged write (no strictly newer
+	// confirmed apply or completed clear). Used during device deletion/unpairing
+	// to prevent shutting down a bridge that a miner still depends on.
+	AnyDeviceUsesSV2TranslatorBridge(ctx context.Context, arg AnyDeviceUsesSV2TranslatorBridgeParams) (bool, error)
 	AnyPendingActivationPoolHandoff(ctx context.Context, arg AnyPendingActivationPoolHandoffParams) (bool, error)
 	// Adds late joiners: unbatched, unordered (they sort last) and without a
 	// baseline; the engine applies the contract's late-joiner convergence criteria. Miners

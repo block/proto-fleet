@@ -34,17 +34,17 @@ var (
 )
 
 func init() {
-	testPortCursor.Store(35100)
+	testPortCursor.Store(25100)
 }
 
 // reserveBridgeTestPort finds an unused TCP port inside the SQL route table's
-// valid range [34000, 38999] (starting above dev compose's 34000-34049 range).
+// valid range [24000, 28999] (starting above dev compose's 24000-24049 range).
 func reserveBridgeTestPort(t *testing.T) int32 {
 	t.Helper()
 	for range 200 {
 		candidate := testPortCursor.Add(1)
 		if candidate > DefaultPortMax-10 {
-			testPortCursor.Store(35100)
+			testPortCursor.Store(25100)
 			candidate = testPortCursor.Add(1)
 		}
 		ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(candidate))))
@@ -54,7 +54,7 @@ func reserveBridgeTestPort(t *testing.T) int32 {
 		require.NoError(t, ln.Close())
 		return candidate
 	}
-	t.Fatal("failed to reserve free bridge test port in 35100-38989")
+	t.Fatal("failed to reserve free bridge test port in 25100-28989")
 	return 0
 }
 
@@ -394,7 +394,7 @@ func TestRenderConfigAggregatesChannelsOnlyForBraiinsPool(t *testing.T) {
 		OrganizationID: 1,
 		UpstreamURL:    "stratum2+tcp://stratum.braiins.com:3333/" + braiinsPoolAuthorityKey,
 		Username:       "alice",
-		ListenPort:     34000,
+		ListenPort:     24000,
 	}, "0.0.0.0")
 	require.NoError(t, err)
 	assert.Contains(t, string(braiinsCfg), "aggregate_channels = true")
@@ -404,7 +404,7 @@ func TestRenderConfigAggregatesChannelsOnlyForBraiinsPool(t *testing.T) {
 		OrganizationID: 1,
 		UpstreamURL:    "stratum2+tcp://stratum.braiins.com:3333/" + testAuthorityKey,
 		Username:       "alice",
-		ListenPort:     34001,
+		ListenPort:     24001,
 	}, "0.0.0.0")
 	require.NoError(t, err)
 	assert.Contains(t, string(spoofedCfg), "aggregate_channels = false")
@@ -708,8 +708,8 @@ func TestManagerRejectsInvalidPortRange(t *testing.T) {
 		Enabled:    true,
 		BinaryPath: "translator_sv2",
 		DataDir:    t.TempDir(),
-		PortMin:    34050,
-		PortMax:    34049,
+		PortMin:    24050,
+		PortMax:    24049,
 	}, store, tcpFakeStarter(t, nil))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "port range")
