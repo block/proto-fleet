@@ -27,6 +27,7 @@ WITH options AS (
  SELECT sqlc.arg('sort_field')::int IN (2,3,4,5) OR cardinality(f.states)>0
      OR COALESCE(jsonb_array_length(sqlc.arg('ranges')::jsonb),0)>0
      OR COALESCE(jsonb_array_length(f.ranges),0)>0 AS asset_state_or_metrics,
+   cardinality(f.status)>0 AS module_state,
    sqlc.arg('sort_field')::int=7 OR cardinality(f.issues)>0 OR cardinality(f.status)>0 AS open_issues,
    EXISTS (SELECT 1 FROM jsonb_to_recordset(f.ranges) AS v(field int)
            WHERE v.field IN (5,6)) AS voltage_or_current
@@ -100,7 +101,8 @@ WITH options AS (
  LEFT JOIN LATERAL (
    SELECT a.state, a.observed_at, a.hashrate_hs, a.power_w, a.temperature_c, a.miner_efficiency_jth
    FROM fleet_mining_asset a
-   WHERE needs.asset_state_or_metrics AND a.org_id=r.org_id AND a.kind=r.kind AND a.id=r.id
+   WHERE (needs.asset_state_or_metrics OR (needs.module_state AND r.kind=6))
+     AND a.org_id=r.org_id AND a.kind=r.kind AND a.id=r.id
    LIMIT 1
  ) details ON TRUE
  LEFT JOIN LATERAL (
@@ -186,6 +188,8 @@ WITH options AS (
      OR ('ERROR'=ANY(f.status) AND r.actionable AND NOT (r.device_status IS NULL AND r.pairing_status IN ('PAIRED','DEFAULT_PASSWORD'))
        AND (r.device_status IS NULL OR r.device_status NOT IN ('OFFLINE','MAINTENANCE','INACTIVE','NEEDS_MINING_POOL')))
      OR ('OFFLINE'=ANY(f.status) AND r.device_status IS NULL AND r.pairing_status IN ('PAIRED','DEFAULT_PASSWORD'))
+     -- Module states use the same names as miner statuses, in lowercase.
+     OR (r.kind=6 AND upper(r.state)=ANY(f.status))
    ))
    AND NOT EXISTS (
      SELECT 1 FROM jsonb_to_recordset(f.ranges) AS v(field int, minimum float8, maximum float8, min_inclusive boolean, max_inclusive boolean)
