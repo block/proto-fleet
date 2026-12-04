@@ -1,9 +1,12 @@
 package hostedaccounts_test
 
 import (
+	"encoding/json"
 	"testing"
 
+	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	pb "github.com/block/proto-fleet/server/generated/grpc/hosted/v1"
+	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/hostedaccounts"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -128,6 +131,81 @@ func TestClientSummaryCountExcludesInventoryUnavailable(t *testing.T) {
 	require.NotNil(t, summary)
 	require.EqualValues(t, 0, summary.AssetDiscrepancyCount, "inventory-unavailable is not counted as actionable")
 	require.False(t, summary.InventoryAvailable, "inventory-unavailable still clears the availability flag")
+}
+
+// A module that moved to a different controller after the board vanished has no
+// same-container replacement to suggest. The view must not offer a candidate from
+// the module's new container (which applyReplacement would reject anyway, and
+// which falls outside the last-container authority clamp).
+func TestDiscrepancyExcludesCandidateWhenModuleMovedControllers(t *testing.T) {
+	f := setup(t)
+	client := f.client(t, "Client", f.user, hostedaccounts.AllCapabilities)
+	module, controller := f.miningModule(t)
+	var oldBoard int64
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT hashboard_id FROM hashboard_installation WHERE module_id=$1 AND position=1`, module).Scan(&oldBoard))
+	require.NoError(t, f.allocate(t, f.host, f.root, client.AccountID, pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selected(7, oldBoard, 0)))
+	f.replaceBoard(t, module, controller, oldBoard, 1)
+
+	// Sanity: as set up, the board is a replacement_suggested discrepancy.
+	var condition string
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT condition FROM hosted_hashboard_allocation_discrepancy WHERE organization_id=$1 AND board_id=$2`, f.org, oldBoard).Scan(&condition))
+	require.Equal(t, "replacement_suggested", condition, "fixture must produce the intended scenario")
+
+	// The module's container moves to a different controller. Absence is still
+	// confirmed on the board's last controller, but no same-container candidate
+	// exists any longer.
+	newController := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER)
+	_, err := f.db.ExecContext(t.Context(), `INSERT INTO container_inventory(device_id,org_id,observed_at) VALUES($1,$2,now())`, newController, f.org)
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(t.Context(), `UPDATE container_tank SET device_id=$2 WHERE device_id=$1`, controller, newController)
+	require.NoError(t, err)
+
+	var candidate int64
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT condition, candidate_board_id FROM hosted_hashboard_allocation_discrepancy WHERE organization_id=$1 AND board_id=$2`, f.org, oldBoard).Scan(&condition, &candidate))
+	require.Equal(t, "missing", condition, "a module that moved controllers yields no same-container suggestion")
+	require.Zero(t, candidate)
+}
+
+// The last container can move sites after the board vanishes. Authorization must
+// follow the container's current site, not the historical installation site, so a
+// host restricted to the old site cannot read the container's current metadata.
+func TestDiscrepancyClampUsesCurrentContainerSite(t *testing.T) {
+	f := setup(t)
+	client := f.client(t, "Client", f.user, hostedaccounts.AllCapabilities)
+	module, controller := f.miningModule(t)
+	var oldBoard int64
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT hashboard_id FROM hashboard_installation WHERE module_id=$1 AND position=1`, module).Scan(&oldBoard))
+	require.NoError(t, f.allocate(t, f.host, f.root, client.AccountID, pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selected(7, oldBoard, 0)))
+	f.replaceBoard(t, module, controller, oldBoard, 1)
+
+	var historical, current int64
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO site(org_id,name,slug) VALUES($1,'Historical','historical') RETURNING id`, f.org).Scan(&historical))
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO site(org_id,name,slug) VALUES($1,'Current','current') RETURNING id`, f.org).Scan(&current))
+	// The board's last installation recorded the historical site; the container now
+	// reports the current site after moving.
+	_, err := f.db.ExecContext(t.Context(), `UPDATE hashboard_installation SET site_id=$1 WHERE hashboard_id=$2`, historical, oldBoard)
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(t.Context(), `UPDATE device SET site_id=$1 WHERE id=$2`, current, controller)
+	require.NoError(t, err)
+
+	scopedAuthority := func(site int64) json.RawMessage {
+		raw, err := json.Marshal([]map[string]any{{"org_wide": false, "sites": []int64{site}}})
+		require.NoError(t, err)
+		return raw
+	}
+	has := func(authority json.RawMessage) bool {
+		rows, err := sqlc.New(f.db).ListHostedAccountAllocationDiscrepancies(t.Context(), sqlc.ListHostedAccountAllocationDiscrepanciesParams{OrganizationID: f.org, HostAuthority: authority})
+		require.NoError(t, err)
+		for _, row := range rows {
+			if row.BoardID == oldBoard {
+				return true
+			}
+		}
+		return false
+	}
+
+	require.True(t, has(scopedAuthority(current)), "authority for the container's current site sees the discrepancy")
+	require.False(t, has(scopedAuthority(historical)), "authority for only the historical site cannot read the container's current metadata")
 }
 
 func TestListAssetDiscrepanciesAuthorizationBoundaries(t *testing.T) {

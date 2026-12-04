@@ -1304,4 +1304,64 @@ describe("account mining asset allocation", () => {
       status: STATUSES.success,
     });
   });
+
+  it("retries a conflicted review with the refreshed revisions, not the rejected ones", async () => {
+    const discrepancy = create(AssetDiscrepancySchema, {
+      condition: AssetDiscrepancyCondition.REPLACEMENT_SUGGESTED,
+      oldBoard: { id: 11n, expectedRevision: 7n },
+      oldBoardLabel: "Hashboard 1",
+      suggestedBoard: { id: 22n, expectedRevision: 1n },
+      suggestedBoardLabel: "Spare board",
+    });
+    const { scope, rerenderAccount, client } = mount(
+      31n,
+      [create(AccountAssetSchema, { ...module, ownerAccountId: childId })],
+      undefined,
+      "",
+      "inventory",
+      { accountId: childId, name: "East", suspended: false },
+      {},
+      [discrepancy],
+    );
+    rerenderAccount(create(AccountSchema, { ...scope.account, depth: 0 }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Replacement suggested" }));
+
+    // Newer inventory bumped both revisions and now suggests the same board under a
+    // fresh identity. The first confirmation loses a race and is rejected as stale.
+    client.replaceAccountHashboard.mockRejectedValueOnce(new ConnectError("Allocations changed", Code.Aborted));
+    client.listAccountAssetDiscrepancies.mockResolvedValue(
+      create(ListAccountAssetDiscrepanciesResponseSchema, {
+        canManage: true,
+        inventoryAvailable: true,
+        discrepancies: [
+          create(AssetDiscrepancySchema, {
+            condition: AssetDiscrepancyCondition.REPLACEMENT_SUGGESTED,
+            oldBoard: { id: 11n, expectedRevision: 8n },
+            oldBoardLabel: "Hashboard 1",
+            suggestedBoard: { id: 22n, expectedRevision: 2n },
+            suggestedBoardLabel: "Updated spare board",
+          }),
+        ],
+      }),
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Confirm replacement" }));
+    // The dialog explains the retry and re-resolves to the refreshed discrepancy
+    // (shown as the new suggested board) rather than re-sending the rejected rows.
+    const dialog = screen.getByRole("dialog");
+    expect(await within(dialog).findByText(/Review the refreshed rows and try again/)).toBeInTheDocument();
+    await within(dialog).findByText(
+      (_, el) => el?.tagName === "P" && el.textContent === "Hashboard 1 → Updated spare board",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Confirm replacement" }));
+    await waitFor(() => expect(client.replaceAccountHashboard).toHaveBeenCalledTimes(2));
+    const calls = client.replaceAccountHashboard.mock.calls;
+    const retry = calls[calls.length - 1][0] as {
+      pairs: { oldBoard: { expectedRevision: bigint }; replacementBoard: { expectedRevision: bigint } }[];
+    };
+    expect(retry.pairs[0].oldBoard.expectedRevision).toBe(8n);
+    expect(retry.pairs[0].replacementBoard.expectedRevision).toBe(2n);
+  });
 });

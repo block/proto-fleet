@@ -34,11 +34,14 @@ WHERE d.organization_id=sqlc.arg(organization_id)
  AND (NOT sqlc.arg(filter_client)::boolean
   OR d.client_id=sqlc.arg(client_internal_id)::bigint
   OR d.subclient_id=sqlc.arg(client_internal_id)::bigint)
- -- Drop boards whose last site the host operator cannot physically read, matching
- -- the authority clamp ListAssets applies. Suggestions stay in the old board's
- -- container, so the candidate shares last_site_id and is covered by the same test.
+ -- Drop boards whose last container the host operator cannot physically read,
+ -- matching the authority clamp ListAssets applies. Authorize against the last
+ -- container's CURRENT site (ld.site_id), not the historical installation site, so
+ -- a container that moved sites after the board vanished cannot leak its current
+ -- name or location. The view keeps any suggested replacement on this same
+ -- controller, so the candidate shares this site and is covered by the same test.
  AND NOT EXISTS (
   SELECT 1 FROM jsonb_to_recordset(sqlc.arg(host_authority)::jsonb) AS a(org_wide boolean,sites bigint[])
-  WHERE NOT (CASE WHEN a.org_wide THEN d.last_site_id=0 OR NOT(d.last_site_id=ANY(a.sites)) ELSE d.last_site_id=ANY(a.sites) END)
+  WHERE NOT (CASE WHEN a.org_wide THEN COALESCE(ld.site_id,d.last_site_id)=0 OR NOT(COALESCE(ld.site_id,d.last_site_id)=ANY(a.sites)) ELSE COALESCE(ld.site_id,d.last_site_id)=ANY(a.sites) END)
  )
 ORDER BY d.client_id, d.board_id;

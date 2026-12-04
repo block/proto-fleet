@@ -1243,6 +1243,19 @@ type Querier interface {
 	// excludes an assignment retired earlier by a reallocation to a different owner.
 	// Empty when the board carried no configuration, so the incoming board keeps the
 	// owner default the allocation trigger enqueues.
+	// Scope the configuration to the incoming board's owner (owner_account_id, the
+	// account the replacement enqueues the transition under). A retired assignment
+	// can outlive an ownership change the recall never stamped onto it -- e.g. a
+	// subclient board that vanished, then the parent recalled its allocation before
+	// the host confirmed -- leaving a configuration owned by a different account.
+	// Inheriting that one would enqueue a transition the pool worker cannot apply
+	// (GetPoolConfigurationRevision requires the configuration belong to the current
+	// owner), so match ownership the same way and fall back to the owner default.
+	// Resolve the board's single latest installation first, then read only its
+	// assignment. A board that vanished and returned has a newer installation; if the
+	// board was explicitly unassigned since, that latest installation has no eligible
+	// assignment and nothing is inherited. Scanning every historical installation
+	// would otherwise resurrect an obsolete configuration from a superseded one.
 	GetReplacedHashboardPoolConfiguration(ctx context.Context, arg GetReplacedHashboardPoolConfigurationParams) (GetReplacedHashboardPoolConfigurationRow, error)
 	GetReportingAuthority(ctx context.Context, arg GetReportingAuthorityParams) (HostedReportingAuthority, error)
 	GetReportingFact(ctx context.Context, arg GetReportingFactParams) (HostedReportingFact, error)

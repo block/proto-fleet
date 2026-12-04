@@ -195,7 +195,16 @@ func applyReplacement(ctx context.Context, q sqlc.Querier, e miningEstate, orgID
 	// Capture the outgoing board's configuration before the allocation change
 	// clears it (which retires the assignment), so it can be carried to the
 	// incoming board below. Absent means the board carried no configuration.
-	outgoingPool, err := q.GetReplacedHashboardPoolConfiguration(ctx, sqlc.GetReplacedHashboardPoolConfigurationParams{OrganizationID: orgID, OldAssetID: old.ID, DeviceID: old.DeviceID})
+	// Scope to the allocation's current owner account (subclient over client, the
+	// same identity pool_lifecycle uses for owner_account_id) so a configuration
+	// left over from an ownership change -- e.g. a parent recall after the board
+	// vanished -- is not inherited; the incoming board then falls back to the
+	// owner default the allocation trigger enqueues.
+	ownerAccountID := old.SubclientID
+	if ownerAccountID <= 0 {
+		ownerAccountID = old.ClientID
+	}
+	outgoingPool, err := q.GetReplacedHashboardPoolConfiguration(ctx, sqlc.GetReplacedHashboardPoolConfigurationParams{OrganizationID: orgID, OldAssetID: old.ID, DeviceID: old.DeviceID, OwnerAccountID: sql.NullInt64{Int64: ownerAccountID, Valid: ownerAccountID != 0}})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}

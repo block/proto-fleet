@@ -50,7 +50,11 @@ WITH allocated AS (
   slot.hashboard_id AS candidate_board_id, t.device_id AS candidate_device_id, d.site_id AS candidate_site_id
  FROM freshness f
  JOIN container_module m ON m.id=f.last_module_id AND m.retired_at IS NULL AND m.identity_confirmed
- JOIN container_tank t ON t.id=m.tank_id AND t.present
+ -- The module must still sit on the board's last confirmed controller. A module
+ -- that moved controllers has no same-container replacement to suggest, and its
+ -- new container (a different device/site) is outside the authority clamp that
+ -- ListHostedAccountAllocationDiscrepancies applies against the last container.
+ JOIN container_tank t ON t.id=m.tank_id AND t.present AND t.device_id=f.last_device_id
  JOIN device d ON d.id=t.device_id AND d.deleted_at IS NULL
  JOIN hashboard_slot slot ON slot.module_id=f.last_module_id AND slot.position=f.last_position
   AND slot.occupancy='occupied' AND slot.unavailable_reason='' AND slot.hashboard_id IS NOT NULL
