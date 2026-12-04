@@ -400,7 +400,7 @@ fi
 
 # The test database must coexist with the dev stack and with other worktrees.
 # It uses the default bridge network, so it does not take a subnet per worktree.
-docker compose -p fleet-test-check -f server/docker-compose.test-db.yaml config --format json |
+TEST_DB_WORKING_DIR=/check docker compose -p fleet-test-check -f server/docker-compose.test-db.yaml config --format json |
   jq -e '
     (.services | keys == ["test-db"]) and
     (.services."test-db".environment.POSTGRES_PASSWORD == "fleet-test-check") and
@@ -410,23 +410,28 @@ docker compose -p fleet-test-check -f server/docker-compose.test-db.yaml config 
     (.services."test-db".networks == null) and
     (.networks == null) and
     (.services."test-db".healthcheck.test | index("127.0.0.1") != null) and
-    (.volumes."timescaledb-data".name == "fleet-test-check_timescaledb-data")
+    (.volumes."timescaledb-data".name == "fleet-test-check_timescaledb-data") and
+    (.volumes."timescaledb-data".labels."fleet-test-db.working-dir" == "/check")
   ' >/dev/null || { echo "Test database resources must be isolated per worktree" >&2; exit 1; }
 
 # scripts/test-db.sh runs with stub docker and go commands.
 test_db_fixture="$test_tmp/test-db"
-mkdir -p "$test_db_fixture/bin" "$test_db_fixture/caller" "$test_db_fixture/kept"
-touch "$test_db_fixture/kept/docker-compose.test-db.yaml"
+mkdir -p "$test_db_fixture/bin" "$test_db_fixture/caller" "$test_db_fixture/kept" "$test_db_fixture/with,comma"
 cat >"$test_db_fixture/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$DOCKER_LOG"
-case " $* " in
-  *" port "*) printf '%s\n' "${STUB_PORT:-127.0.0.1:55432}" ;;
-  *" ls "*)
-    printf '[{"Name":"fleet-test-db-kept","ConfigFiles":"%s/kept/docker-compose.test-db.yaml"},' "$STUB_ROOT"
-    printf '{"Name":"fleet-test-db-gone","ConfigFiles":"%s/gone/docker-compose.test-db.yaml"},' "$STUB_ROOT"
-    printf '{"Name":"other","ConfigFiles":"%s/gone/compose.yaml"}]\n' "$STUB_ROOT"
+case "$1 $*" in
+  ps\ *)
+    printf 'fleet-test-db-kept\t%s/kept\n' "$STUB_ROOT"
+    printf 'fleet-test-db-comma\t%s/with,comma\n' "$STUB_ROOT"
+    printf 'fleet-test-db-gone\t%s/gone\n' "$STUB_ROOT"
+    printf 'other\t%s/gone\n' "$STUB_ROOT"
     ;;
+  volume\ *)
+    printf 'fleet-test-db-gone\t%s/gone\n' "$STUB_ROOT"
+    printf 'fleet-test-db-volume-only\t%s/gone-too\n' "$STUB_ROOT"
+    ;;
+  *" port "*) printf '%s\n' "${STUB_PORT:-127.0.0.1:55432}" ;;
 esac
 STUB
 cat >"$test_db_fixture/bin/go" <<'STUB'
@@ -501,8 +506,9 @@ fi
 reset_test_db_logs
 run_test_db prune 2>/dev/null
 if ! grep -qx 'compose -p fleet-test-db-gone -f docker-compose.test-db.yaml down --volumes --rmi local --remove-orphans' "$test_db_fixture/docker.log" ||
-  [ "$(grep -c ' down ' "$test_db_fixture/docker.log")" -ne 1 ]; then
-  echo "test-db.sh prune must remove only fleet-test-db projects whose compose file is gone" >&2
+  ! grep -qx 'compose -p fleet-test-db-volume-only -f docker-compose.test-db.yaml down --volumes --rmi local --remove-orphans' "$test_db_fixture/docker.log" ||
+  [ "$(grep -c ' down ' "$test_db_fixture/docker.log")" -ne 2 ]; then
+  echo "test-db.sh prune must remove only fleet-test-db projects whose worktree is gone" >&2
   exit 1
 fi
 

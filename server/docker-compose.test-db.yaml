@@ -17,6 +17,9 @@ services:
     networks: !reset {}
     restart: "no"
 
-# Compose names this volume for the worktree.
+# Compose names this volume for the worktree. Prune reads the label to find
+# volumes whose worktree is gone.
 volumes:
   timescaledb-data:
+    labels:
+      fleet-test-db.working-dir: "${TEST_DB_WORKING_DIR:?Run scripts/test-db.sh}"

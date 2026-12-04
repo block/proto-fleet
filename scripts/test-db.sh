@@ -3,20 +3,27 @@ set -euo pipefail
 
 caller_dir=$(pwd -P)
 cd "$(dirname "$0")/../server"
-worktree_id=$(pwd -P | git hash-object --stdin)
+export TEST_DB_WORKING_DIR
+TEST_DB_WORKING_DIR=$(pwd -P)
+worktree_id=$(git hash-object --stdin <<<"$TEST_DB_WORKING_DIR")
 project="fleet-test-db-${worktree_id:0:16}"
 compose=(docker compose -p "$project" -f docker-compose.test-db.yaml)
 
 prune() {
-  local projects name config
-  projects=$(docker compose ls -a --format json | jq -r '.[] | select(.Name | startswith("fleet-test-db-")) | [.Name, (.ConfigFiles | split(",")[0])] | @tsv')
-  while IFS=$'\t' read -r name config; do
-    [[ -n "$name" && -n "$config" && ! -e "$config" ]] || continue
-    echo "Removing $name, because $config no longer exists." >&2
+  local name dir
+  {
+    docker ps -a --filter label=com.docker.compose.project \
+      --format '{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}'
+    # A volume keeps its label after its container is removed.
+    docker volume ls --filter label=fleet-test-db.working-dir \
+      --format '{{.Label "com.docker.compose.project"}}\t{{.Label "fleet-test-db.working-dir"}}'
+  } | sort -u | while IFS=$'\t' read -r name dir; do
+    [[ "$name" == fleet-test-db-* && -n "$dir" && ! -e "$dir" ]] || continue
+    echo "Removing $name, because $dir no longer exists." >&2
     # The removed worktree's file is gone. This worktree's file defines the
     # same service and volume, so down finds them without orphans.
-    docker compose -p "$name" -f docker-compose.test-db.yaml down --volumes --rmi local --remove-orphans
-  done <<<"$projects"
+    docker compose -p "$name" -f docker-compose.test-db.yaml down --volumes --rmi local --remove-orphans </dev/null
+  done
 }
 
 case "${1:-}" in
