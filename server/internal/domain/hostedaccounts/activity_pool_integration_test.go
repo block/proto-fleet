@@ -8,6 +8,7 @@ import (
 	activitypb "github.com/block/proto-fleet/server/generated/grpc/activity/v1"
 	pb "github.com/block/proto-fleet/server/generated/grpc/hosted/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
+	activitymodels "github.com/block/proto-fleet/server/internal/domain/activity/models"
 	"github.com/block/proto-fleet/server/internal/domain/hostedaccounts"
 	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
 	"github.com/block/proto-fleet/server/internal/domain/session"
@@ -61,24 +62,24 @@ func TestSubclientActivityShowsPoolConfigurationChanges(t *testing.T) {
 	request := &pb.ListAccountActivitiesRequest{AccountId: child.AccountID, PageSize: 100, Filter: &activitypb.ActivityFilter{EventCategories: []string{"pool"}}}
 	page, err := f.svc.Activities(t.Context(), f.user, f.org, request)
 	require.NoError(t, err)
-	type shown struct{ description, actor string }
-	entries := map[string]shown{}
+	entries := map[string]string{}
 	for _, entry := range page.Activities {
 		require.NotNil(t, entry.CreatedAt)
+		require.Equal(t, string(activitymodels.ActorUser), entry.ActorType)
 		require.Nil(t, entry.UserId)
 		require.Nil(t, entry.Username)
 		require.Empty(t, entry.Metadata.AsMap())
-		entries[entry.EventType] = shown{entry.Description, entry.ActorType}
+		entries[entry.EventType] = entry.Description
 	}
-	require.Equal(t, map[string]shown{
-		poolconfigurations.EventCreate:                {"Created pool configuration", "user"},
-		poolconfigurations.EventSetDefault:            {"Changed default pool configuration", "user"},
-		poolconfigurations.EventDuplicate:             {"Duplicated pool configuration", "user"},
-		poolconfigurations.EventArchive:               {"Archived pool configuration", "user"},
-		poolconfigurations.EventUpdate:                {"Updated pool configuration", "user"},
-		poolconfigurations.EventApply:                 {"Applied pool configuration to miners", "user"},
-		poolconfigurations.EventUnassign:              {"Unassigned pool configuration", "user"},
-		poolconfigurations.EventClearPoolsAndUnassign: {"Cleared miner pools and unassigned configuration", "user"},
+	require.Equal(t, map[string]string{
+		poolconfigurations.EventCreate:                "Created pool configuration",
+		poolconfigurations.EventSetDefault:            "Changed default pool configuration",
+		poolconfigurations.EventDuplicate:             "Duplicated pool configuration",
+		poolconfigurations.EventArchive:               "Archived pool configuration",
+		poolconfigurations.EventUpdate:                "Updated pool configuration",
+		poolconfigurations.EventApply:                 "Applied pool configuration to miners",
+		poolconfigurations.EventUnassign:              "Unassigned pool configuration",
+		poolconfigurations.EventClearPoolsAndUnassign: "Cleared miner pools and unassigned configuration",
 	}, entries, "per-miner system lifecycle rows stay out of the feed")
 	for _, eventType := range poolconfigurations.AuditEvents {
 		_, listed := entries[eventType]
