@@ -104,6 +104,25 @@ func (q *Queries) GetContainerMiningTarget(ctx context.Context, arg GetContainer
 	return i, err
 }
 
+const getContainerModuleSite = `-- name: GetContainerModuleSite :one
+SELECT d.site_id
+FROM container_module m JOIN container_tank t ON t.id = m.tank_id JOIN device d ON d.id = t.device_id
+WHERE m.id = $1 AND m.retired_at IS NULL
+  AND d.org_id = $2 AND d.deleted_at IS NULL
+`
+
+type GetContainerModuleSiteParams struct {
+	ModuleID int64
+	OrgID    int64
+}
+
+func (q *Queries) GetContainerModuleSite(ctx context.Context, arg GetContainerModuleSiteParams) (sql.NullInt64, error) {
+	row := q.queryRow(ctx, q.getContainerModuleSiteStmt, getContainerModuleSite, arg.ModuleID, arg.OrgID)
+	var site_id sql.NullInt64
+	err := row.Scan(&site_id)
+	return site_id, err
+}
+
 const hasPendingContainerCommand = `-- name: HasPendingContainerCommand :one
 SELECT EXISTS (
  SELECT 1 FROM queue_message
@@ -692,4 +711,35 @@ func (q *Queries) RenameContainer(ctx context.Context, arg RenameContainerParams
 	var name string
 	err := row.Scan(&name)
 	return name, err
+}
+
+const renameContainerModule = `-- name: RenameContainerModule :execrows
+UPDATE container_module m SET custom_name = $1
+FROM container_tank t JOIN device d ON d.id = t.device_id
+WHERE m.id = $2 AND t.id = m.tank_id AND m.retired_at IS NULL
+  AND d.org_id = $3 AND d.deleted_at IS NULL
+  AND d.site_id IS NOT DISTINCT FROM $4::bigint
+`
+
+type RenameContainerModuleParams struct {
+	Name     string
+	ModuleID int64
+	OrgID    int64
+	SiteID   sql.NullInt64
+}
+
+// The name is on the module record, which follows the physical module. An empty
+// name restores the generated name. The site condition binds the write to the
+// site that was authorized.
+func (q *Queries) RenameContainerModule(ctx context.Context, arg RenameContainerModuleParams) (int64, error) {
+	result, err := q.exec(ctx, q.renameContainerModuleStmt, renameContainerModule,
+		arg.Name,
+		arg.ModuleID,
+		arg.OrgID,
+		arg.SiteID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

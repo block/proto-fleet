@@ -43,6 +43,10 @@ service ContainerService {
   // only; the controller does not receive it. Requires miner:rename at the
   // container's current site.
   rpc RenameContainer(RenameContainerRequest) returns (RenameContainerResponse);
+  // Set or clear the Fleet display name of one module. The name is stored in
+  // Fleet only and stays with the physical module when it moves to a different
+  // position. Requires miner:rename at the module's current site.
+  rpc RenameModule(RenameModuleRequest) returns (RenameModuleResponse);
 
   // Start the controller's fan reversal procedure and wait for the result.
   rpc RunDryCoolerFanReversal(RunDryCoolerFanReversalRequest) returns (RunDryCoolerFanReversalResponse);
@@ -688,6 +692,15 @@ message RenameContainerResponse {
   // name was cleared.
   string name = 1;
 }
+
+message RenameModuleRequest {
+  int64 module_id = 1 [(buf.validate.field).int64.gt = 0];
+  // The server removes leading and trailing spaces. An empty name clears the
+  // custom name and restores the generated position name. The server rejects
+  // a name that contains control characters.
+  string name = 2 [(buf.validate.field).string = {max_len: 100}];
+}
+message RenameModuleResponse {}
 
 message RunDryCoolerFanReversalRequest {
   string device_identifier = 1 [(buf.validate.field).string = {min_len: 1, max_len: 255}];

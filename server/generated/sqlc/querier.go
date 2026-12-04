@@ -863,6 +863,7 @@ type Querier interface {
 	GetContainerMiningTarget(ctx context.Context, arg GetContainerMiningTargetParams) (GetContainerMiningTargetRow, error)
 	GetContainerModuleIdentities(ctx context.Context, arg GetContainerModuleIdentitiesParams) ([]GetContainerModuleIdentitiesRow, error)
 	GetContainerModuleScope(ctx context.Context, arg GetContainerModuleScopeParams) (GetContainerModuleScopeRow, error)
+	GetContainerModuleSite(ctx context.Context, arg GetContainerModuleSiteParams) (sql.NullInt64, error)
 	GetContainerPollHistory(ctx context.Context, arg GetContainerPollHistoryParams) ([]GetContainerPollHistoryRow, error)
 	GetContainerRollupContext(ctx context.Context, deviceID int64) (GetContainerRollupContextRow, error)
 	GetContainerRollupWatermarks(ctx context.Context, deviceID int64) (json.RawMessage, error)
@@ -2759,6 +2760,10 @@ type Querier interface {
 	// Fleet owns the container display name. An empty name restores the generated
 	// name. The site condition binds the write to the site that was authorized.
 	RenameContainer(ctx context.Context, arg RenameContainerParams) (string, error)
+	// The name is on the module record, which follows the physical module. An empty
+	// name restores the generated name. The site condition binds the write to the
+	// site that was authorized.
+	RenameContainerModule(ctx context.Context, arg RenameContainerModuleParams) (int64, error)
 	RenameHostedAccount(ctx context.Context, arg RenameHostedAccountParams) error
 	RenewCurtailmentAutomationScheduleRevision(ctx context.Context, ruleID int64) error
 	RenewFleetRuntimeLease(ctx context.Context, arg RenewFleetRuntimeLeaseParams) (RenewFleetRuntimeLeaseRow, error)

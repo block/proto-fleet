@@ -54,11 +54,21 @@ export function InventoryCell({
         (item.ref?.kind === EntityKind.TANK || item.ref?.kind === EntityKind.MODULE
           ? /^(.*\S) (T\d+(?: M\d+)?)$/.exec(item.name)
           : null) ?? [];
+      // A module with a custom name does not have its position in the name.
+      const customNamePosition =
+        !position && item.ref?.kind === EntityKind.MODULE && item.tankPosition > 0 && item.position > 0
+          ? `T${item.tankPosition} M${item.position}`
+          : undefined;
       return position ? (
         // A flex container does not render the space, so the gap replaces it.
         // The space keeps the text and the accessible name the same as before.
         <span className="flex min-w-0 gap-1 text-emphasis-300" title={item.name}>
           <span className="truncate">{containerName}</span> <span className="shrink-0">{position}</span>
+        </span>
+      ) : customNamePosition ? (
+        <span className="flex min-w-0 gap-1 text-emphasis-300" title={`${item.name} (${customNamePosition})`}>
+          <span className="truncate">{item.name}</span>{" "}
+          <span className="shrink-0 text-300 text-text-primary-70">{customNamePosition}</span>
         </span>
       ) : (
         <span className="block truncate text-emphasis-300" title={item.name}>
