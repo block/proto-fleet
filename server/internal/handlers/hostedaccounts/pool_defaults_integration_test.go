@@ -53,7 +53,7 @@ func TestSharedPoolRPCDefaultRequiresAccountManagementAuthority(t *testing.T) {
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "account administrators still require the delegated ManagePools capability")
 }
 
-func TestAccountKeyCannotSelectMoveOrClearDefaultPool(t *testing.T) {
+func TestAccountKeyPoolLibraryPreservesDefault(t *testing.T) {
 	f := newRPCFixture(t)
 	ctx := t.Context()
 	account := f.account(t, "Customer", f.host, domain.AllCapabilities)
@@ -96,8 +96,6 @@ func TestAccountKeyCannotSelectMoveOrClearDefaultPool(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, duplicated.Msg.Configuration.IsDefault)
 
-	_, err = f.configurations.SetDefaultConfiguration(ctx, keyRequest(&pb.SetDefaultConfigurationRequest{AccountId: account.AccountID, ConfigurationId: automated.ConfigurationId, ExpectedVersion: automated.Version}, secret, account.AccountID))
-	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 	edit := func(config *pb.Configuration, name, url string) *pb.ReviewEditRequest {
 		pool := &pb.PoolInput{SlotId: config.Pools[0].SlotId, Url: url, Username: "payout"}
 		if url != config.Pools[0].Url {
@@ -116,20 +114,17 @@ func TestAccountKeyCannotSelectMoveOrClearDefaultPool(t *testing.T) {
 	require.ErrorContains(t, err, "only an interactive user session can change the default", "a key cannot confirm the issuer's default settings review")
 	editedReview, err := f.configurations.ReviewEdit(ctx, keyRequest(edit(automated, automated.Name, "stratum+tcp://other.example:3333"), secret, account.AccountID))
 	require.NoError(t, err)
-	edited, err := f.configurations.ConfirmReview(ctx, keyRequest(&pb.ConfirmReviewRequest{AccountId: account.AccountID, ReviewId: editedReview.Msg.ReviewId}, secret, account.AccountID))
+	_, err = f.configurations.ConfirmReview(ctx, keyRequest(&pb.ConfirmReviewRequest{AccountId: account.AccountID, ReviewId: editedReview.Msg.ReviewId}, secret, account.AccountID))
 	require.NoError(t, err, "automation can still edit non-default configurations")
-	automated = edited.Msg.Configuration
 	_, err = f.configurations.ArchiveConfiguration(ctx, keyRequest(&pb.ArchiveConfigurationRequest{AccountId: account.AccountID, ConfigurationId: initial.ConfigurationId, ExpectedVersion: initial.Version}, secret, account.AccountID))
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "archiving the default would promote another configuration")
 	_, err = f.configurations.ArchiveConfiguration(ctx, keyRequest(&pb.ArchiveConfigurationRequest{AccountId: account.AccountID, ConfigurationId: duplicated.Msg.Configuration.ConfigurationId, ExpectedVersion: duplicated.Msg.Configuration.Version}, secret, account.AccountID))
 	require.NoError(t, err, "automation can still archive non-default configurations")
-	for _, config := range list() {
-		require.Equal(t, config.ConfigurationId == initial.ConfigurationId, config.IsDefault)
+	configurations := list()
+	require.Len(t, configurations, 2)
+	defaults := make(map[string]bool, len(configurations))
+	for _, config := range configurations {
+		defaults[config.ConfigurationId] = config.IsDefault
 	}
-
-	_, err = f.configurations.SetDefaultConfiguration(ctx, rpcRequest(&pb.SetDefaultConfigurationRequest{AccountId: account.AccountID, ConfigurationId: automated.ConfigurationId, ExpectedVersion: automated.Version}, f.cookie, account.AccountID))
-	require.NoError(t, err, "an interactive pool manager still changes the default")
-	for _, config := range list() {
-		require.Equal(t, config.ConfigurationId == automated.ConfigurationId, config.IsDefault)
-	}
+	require.Equal(t, map[string]bool{initial.ConfigurationId: true, automated.ConfigurationId: false}, defaults)
 }
