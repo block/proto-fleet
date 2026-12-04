@@ -28,8 +28,17 @@ export const useLogout = () => useMinerStore((state) => state.auth.logout);
 // Token Refresh
 // =============================================================================
 
-/** The result of one refresh request: the new access token, or the failure. */
-type RefreshResult = { accessToken: string } | { error: ErrorProps };
+/**
+ * The refresh token of the session that the store has now. It is empty when
+ * the store has no session. A token refresh keeps it, and a login changes it.
+ */
+const sessionRefreshToken = () => authTokensFromSlice(useMinerStore.getState().auth).refreshToken.value;
+
+/**
+ * The result of one refresh request: the new access token, or the failure and
+ * the refresh token that the request sent.
+ */
+type RefreshResult = { accessToken: string } | { error: ErrorProps; refreshToken: string };
 
 // Shared in-flight refresh: each caller that needs a new access token awaits
 // the same /auth/refresh call. The callers are the parallel 401s from
@@ -59,11 +68,12 @@ const useSharedRefresh = () => {
   return useCallback(
     (refreshToken?: string) => {
       if (!refreshInFlight) {
+        const sentRefreshToken = refreshToken ?? sessionRefreshToken();
         refreshInFlight = new Promise<RefreshResult | undefined>((resolve) => {
           const request = refresh({
-            refreshToken: refreshToken ?? authTokensFromSlice(useMinerStore.getState().auth).refreshToken.value,
+            refreshToken: sentRefreshToken,
             onSuccess: (accessToken) => resolve({ accessToken }),
-            onError: (error) => resolve({ error }),
+            onError: (error) => resolve({ error, refreshToken: sentRefreshToken }),
           });
           // `refresh` calls no callback when the adapter is not ready. Settle
           // then also, so that a later caller is not blocked.
@@ -118,8 +128,14 @@ export const useAuthErrors = () => {
           // The login is not valid only when the refresh request also gets a
           // 401. A different failure keeps the session.
           if (result?.error?.status === 401) {
-            logout();
-            setShowLoginModal(true);
+            // That 401 is for the session that sent the refresh token. A
+            // login during the request started a new session: keep it.
+            const currentRefreshToken = sessionRefreshToken();
+            const hasNewSession = currentRefreshToken !== "" && currentRefreshToken !== result.refreshToken;
+            if (!hasNewSession) {
+              logout();
+              setShowLoginModal(true);
+            }
           }
           onError?.(error);
         });

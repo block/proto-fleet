@@ -219,6 +219,54 @@ describe("useAuthErrors", () => {
       expect(onError).toHaveBeenCalledWith({ status: 401, error: { message: "Original error" } });
     });
 
+    describe("a 401 of a refresh request that an earlier session sent", () => {
+      const sessionWith = (refreshToken: string) => ({
+        auth: {
+          session:
+            refreshToken === ""
+              ? { mode: "bearer", status: "unauthenticated" }
+              : { mode: "bearer", status: "authenticated", refreshToken: { value: refreshToken, expiresAtMs: 0 } },
+        },
+      });
+
+      // Starts the recovery of a 401. The refresh request is then in flight.
+      const startRefresh = () => {
+        let failRefresh!: (error: { status: number }) => void;
+        mockRefresh.mockImplementation(({ onError }) => {
+          failRefresh = onError;
+          return Promise.resolve();
+        });
+        const onError = vi.fn();
+        const error = { status: 401, error: { message: "Original error" } };
+        const settled = renderHook(() => useAuthErrors()).result.current.handleAuthErrors({ error, onError });
+        return { error, onError, settled, failRefresh: (status: number) => failRefresh({ status }) };
+      };
+
+      test("keeps the session of a login during the request", async () => {
+        const { error, onError, settled, failRefresh } = startRefresh();
+
+        mockGetState.mockReturnValue(sessionWith("refresh-token-of-new-login"));
+        failRefresh(401);
+        await settled;
+
+        expect(mockLogout).not.toHaveBeenCalled();
+        expect(mockSetShowLoginModal).not.toHaveBeenCalled();
+        expect(onError).toHaveBeenCalledExactlyOnceWith(error);
+      });
+
+      test("shows the login modal when the session ended during the request", async () => {
+        const { error, onError, settled, failRefresh } = startRefresh();
+
+        mockGetState.mockReturnValue(sessionWith(""));
+        failRefresh(401);
+        await settled;
+
+        expect(mockLogout).toHaveBeenCalled();
+        expect(mockSetShowLoginModal).toHaveBeenCalledWith(true);
+        expect(onError).toHaveBeenCalledExactlyOnceWith(error);
+      });
+    });
+
     test("calls onError when refresh fails with non-401 error", async () => {
       mockRefresh.mockImplementation(({ onError }) => {
         onError?.({ status: 500, error: { message: "Network error" } });

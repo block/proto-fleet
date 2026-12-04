@@ -421,4 +421,45 @@ describe("the two commands of useFirmwareUpdate", () => {
       expect(adapterCalls.refreshAccessToken).not.toHaveBeenCalled();
     });
   });
+
+  // The two commands go through one function, so the check for an update
+  // shows the rule for the two.
+  describe("a command after the session changed", () => {
+    const check = adapterCalls.checkForFirmwareUpdate;
+
+    const login = () =>
+      act(() => {
+        store().auth.setAuthTokens({
+          accessToken: { value: "access-of-new-login", expiry: new Date(Date.now() + 60 * 60 * 1000) },
+          refreshToken: { value: "refresh-of-new-login", expiry: new Date(Date.now() + 60 * 60 * 1000) },
+        });
+      });
+
+    // Starts the check. Its request gets a 401, and the refresh request stays
+    // in flight until `settleRefresh` runs.
+    const startRefresh = async () => {
+      let settleRefresh!: { resolve: (reply: { accessToken: string }) => void; reject: (failure: unknown) => void };
+      adapterCalls.refreshAccessToken.mockImplementation(
+        () => new Promise((resolve, reject) => (settleRefresh = { resolve, reject })),
+      );
+      check.mockRejectedValueOnce(unauthorized).mockResolvedValue(undefined);
+      const { result } = renderFirmware();
+      const rejected = expect(result.current.checkFirmwareUpdate()).rejects.toBe(unauthorized);
+      await waitFor(() => expect(adapterCalls.refreshAccessToken).toHaveBeenCalledExactlyOnceWith("refresh-1"));
+      return { rejected, settleRefresh };
+    };
+
+    it("keeps the session of a login when the refresh of the earlier session gets a 401", async () => {
+      const { rejected, settleRefresh } = await startRefresh();
+
+      login();
+      await act(async () => settleRefresh.reject({ status: 401, error: { message: "Refresh token expired" } }));
+
+      await rejected;
+      expect(check).toHaveBeenCalledOnce();
+      expect(store().auth.session.status).toBe("authenticated");
+      expect(sessionAccessToken()).toBe("access-of-new-login");
+      expect(store().ui.showLoginModal).toBe(false);
+    });
+  });
 });

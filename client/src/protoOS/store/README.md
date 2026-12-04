@@ -166,8 +166,9 @@ refresh request.
   ignores a failure of a request that its `signal` cancelled. After a cancel during the refresh, it sends no second
   request and reports no failure.
 - `useAuthErrors` gives `handleAuthErrors`, which refreshes the token after a 401. It logs out and shows the login
-  modal only when the refresh request also gets a 401. `useAuthRetry` is its only caller in production code. Do not
-  call it directly, because then the request is not sent again.
+  modal only when the refresh request also gets a 401. It keeps the session of a login that occurred during the
+  refresh request. `useAuthRetry` is its only caller in production code. Do not call it directly, because then the
+  request is not sent again.
 - `useAccessToken` gives `checkAccess`, the check that a component runs before an action. It examines the expiry
   times of the tokens. It refreshes an expired access token, and it logs out after each failure of that refresh. It
   shows the login modal only on a route that requires a login, or when an action waits for the login.
