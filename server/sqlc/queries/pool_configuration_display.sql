@@ -3,7 +3,7 @@ SELECT d.id AS device_id, d.device_identifier, d.site_id,
  COALESCE(dd.driver_name,'')::text AS driver_name,
  COALESCE(d.custom_name,'')::text AS custom_name, COALESCE(dd.manufacturer,'')::text AS manufacturer, COALESCE(dd.model,'')::text AS model,d.mac_address,
  EXISTS (SELECT 1 FROM fleet_node_device fnd WHERE fnd.org_id=d.org_id AND fnd.device_id=d.id)::boolean AS fleet_node_paired,
- COALESCE((t.reviewed_binding::jsonb ->> 'sv2_bridge') = 'true', false)::boolean AS sv2_translated,
+ COALESCE(pool_reviewed_binding_uses_sv2_bridge(t.reviewed_binding), false)::boolean AS sv2_translated,
  COALESCE(c.configuration_id,'')::text AS configuration_id, COALESCE(c.name,'')::text AS name, COALESCE(a.operation_id,'')::text AS operation_id,
  CASE
   WHEN t.state IN ('pending','applying') THEN t.state
