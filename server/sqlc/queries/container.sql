@@ -189,3 +189,12 @@ WHERE d.device_identifier=sqlc.arg('device_identifier') AND d.org_id=sqlc.arg('o
   AND d.deleted_at IS NULL AND dd.deleted_at IS NULL AND dd.is_active
   AND dd.device_class=2 AND dd.driver_name='proto'
   AND dp.pairing_status IN ('PAIRED','DEFAULT_PASSWORD');
+
+-- The site guard rejects a rename when the module changed site after the
+-- caller's authorization. An empty name restores the computed position name.
+-- name: RenameContainerModule :execrows
+UPDATE container_module m SET custom_name = sqlc.arg('custom_name')
+FROM container_tank t JOIN device d ON d.id = t.device_id
+WHERE m.id = sqlc.arg('module_id') AND t.id = m.tank_id AND m.retired_at IS NULL
+  AND d.org_id = sqlc.arg('org_id') AND d.deleted_at IS NULL
+  AND d.site_id IS NOT DISTINCT FROM sqlc.narg('site_id');

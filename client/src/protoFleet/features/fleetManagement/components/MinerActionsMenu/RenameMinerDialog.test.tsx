@@ -260,6 +260,42 @@ describe("RenameMinerDialog", () => {
     });
   });
 
+  describe("Clearable names", () => {
+    it("names the subject in the title", () => {
+      render(
+        <RenameMinerDialog
+          open={true}
+          deviceIdentifier="device-1"
+          currentMinerName="North T1 M1"
+          subject="module"
+          onConfirm={mockOnConfirm}
+          onDismiss={mockOnDismiss}
+        />,
+      );
+
+      expect(screen.getByRole("heading", { name: "Rename module" })).toBeInTheDocument();
+    });
+
+    it("confirms an empty name when the dialog is clearable", () => {
+      render(
+        <RenameMinerDialog
+          open={true}
+          deviceIdentifier="device-1"
+          currentMinerName="Spare PSU bay"
+          clearable
+          onConfirm={mockOnConfirm}
+          onDismiss={mockOnDismiss}
+        />,
+      );
+
+      fireEvent.change(screen.getByTestId("rename-miner-input"), { target: { value: "   " } });
+      fireEvent.click(screen.getByTestId("modal-button-0"));
+
+      expect(mockOnConfirm).toHaveBeenCalledWith("");
+      expect(screen.queryByTestId("rename-miner-no-changes-dialog")).not.toBeInTheDocument();
+    });
+  });
+
   describe("Input constraints", () => {
     it("passes maxLength of 100 to the Input", () => {
       render(

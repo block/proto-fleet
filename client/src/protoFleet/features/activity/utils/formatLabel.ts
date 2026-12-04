@@ -74,6 +74,7 @@ const labelMap: Record<string, string> = {
   unpair_miners: "Unpaired miners",
   unpair_container: "Unpaired container",
   rename_miners: "Renamed miners",
+  rename_module: "Renamed module",
 
   create_pool: "Created pool",
   update_pool: "Updated pool",
@@ -241,6 +242,7 @@ const filterLabelMap: Record<string, string> = {
   unpair_miners: "Unpair miners",
   unpair_container: "Unpair container",
   rename_miners: "Rename miners",
+  rename_module: "Rename module",
 
   create_pool: "Create pool",
   update_pool: "Update pool",

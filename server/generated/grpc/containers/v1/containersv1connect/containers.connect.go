@@ -52,6 +52,9 @@ const (
 	// ContainerServiceSetModuleMiningProcedure is the fully-qualified name of the ContainerService's
 	// SetModuleMining RPC.
 	ContainerServiceSetModuleMiningProcedure = "/containers.v1.ContainerService/SetModuleMining"
+	// ContainerServiceRenameModuleProcedure is the fully-qualified name of the ContainerService's
+	// RenameModule RPC.
+	ContainerServiceRenameModuleProcedure = "/containers.v1.ContainerService/RenameModule"
 	// ContainerServiceGetBoardIdentifyOptionsProcedure is the fully-qualified name of the
 	// ContainerService's GetBoardIdentifyOptions RPC.
 	ContainerServiceGetBoardIdentifyOptionsProcedure = "/containers.v1.ContainerService/GetBoardIdentifyOptions"
@@ -107,6 +110,9 @@ type ContainerServiceClient interface {
 	SetPowerTarget(context.Context, *connect.Request[v1.SetPowerTargetRequest]) (*connect.Response[v1.SetPowerTargetResponse], error)
 	GetModuleMiningOptions(context.Context, *connect.Request[v1.GetModuleMiningOptionsRequest]) (*connect.Response[v1.GetModuleMiningOptionsResponse], error)
 	SetModuleMining(context.Context, *connect.Request[v1.SetModuleMiningRequest]) (*connect.Response[v1.SetModuleMiningResponse], error)
+	// Sets the operator name of one module. The name stays with the physical
+	// module when it moves to another position.
+	RenameModule(context.Context, *connect.Request[v1.RenameModuleRequest]) (*connect.Response[v1.RenameModuleResponse], error)
 	GetBoardIdentifyOptions(context.Context, *connect.Request[v1.GetBoardIdentifyOptionsRequest]) (*connect.Response[v1.GetBoardIdentifyOptionsResponse], error)
 	SetBoardIdentify(context.Context, *connect.Request[v1.SetBoardIdentifyRequest]) (*connect.Response[v1.SetBoardIdentifyResponse], error)
 	GetModulePowerFeed(context.Context, *connect.Request[v1.GetModulePowerFeedRequest]) (*connect.Response[v1.GetModulePowerFeedResponse], error)
@@ -170,6 +176,11 @@ func NewContainerServiceClient(httpClient connect.HTTPClient, baseURL string, op
 		setModuleMining: connect.NewClient[v1.SetModuleMiningRequest, v1.SetModuleMiningResponse](
 			httpClient,
 			baseURL+ContainerServiceSetModuleMiningProcedure,
+			opts...,
+		),
+		renameModule: connect.NewClient[v1.RenameModuleRequest, v1.RenameModuleResponse](
+			httpClient,
+			baseURL+ContainerServiceRenameModuleProcedure,
 			opts...,
 		),
 		getBoardIdentifyOptions: connect.NewClient[v1.GetBoardIdentifyOptionsRequest, v1.GetBoardIdentifyOptionsResponse](
@@ -258,6 +269,7 @@ type containerServiceClient struct {
 	setPowerTarget            *connect.Client[v1.SetPowerTargetRequest, v1.SetPowerTargetResponse]
 	getModuleMiningOptions    *connect.Client[v1.GetModuleMiningOptionsRequest, v1.GetModuleMiningOptionsResponse]
 	setModuleMining           *connect.Client[v1.SetModuleMiningRequest, v1.SetModuleMiningResponse]
+	renameModule              *connect.Client[v1.RenameModuleRequest, v1.RenameModuleResponse]
 	getBoardIdentifyOptions   *connect.Client[v1.GetBoardIdentifyOptionsRequest, v1.GetBoardIdentifyOptionsResponse]
 	setBoardIdentify          *connect.Client[v1.SetBoardIdentifyRequest, v1.SetBoardIdentifyResponse]
 	getModulePowerFeed        *connect.Client[v1.GetModulePowerFeedRequest, v1.GetModulePowerFeedResponse]
@@ -303,6 +315,11 @@ func (c *containerServiceClient) GetModuleMiningOptions(ctx context.Context, req
 // SetModuleMining calls containers.v1.ContainerService.SetModuleMining.
 func (c *containerServiceClient) SetModuleMining(ctx context.Context, req *connect.Request[v1.SetModuleMiningRequest]) (*connect.Response[v1.SetModuleMiningResponse], error) {
 	return c.setModuleMining.CallUnary(ctx, req)
+}
+
+// RenameModule calls containers.v1.ContainerService.RenameModule.
+func (c *containerServiceClient) RenameModule(ctx context.Context, req *connect.Request[v1.RenameModuleRequest]) (*connect.Response[v1.RenameModuleResponse], error) {
+	return c.renameModule.CallUnary(ctx, req)
 }
 
 // GetBoardIdentifyOptions calls containers.v1.ContainerService.GetBoardIdentifyOptions.
@@ -388,6 +405,9 @@ type ContainerServiceHandler interface {
 	SetPowerTarget(context.Context, *connect.Request[v1.SetPowerTargetRequest]) (*connect.Response[v1.SetPowerTargetResponse], error)
 	GetModuleMiningOptions(context.Context, *connect.Request[v1.GetModuleMiningOptionsRequest]) (*connect.Response[v1.GetModuleMiningOptionsResponse], error)
 	SetModuleMining(context.Context, *connect.Request[v1.SetModuleMiningRequest]) (*connect.Response[v1.SetModuleMiningResponse], error)
+	// Sets the operator name of one module. The name stays with the physical
+	// module when it moves to another position.
+	RenameModule(context.Context, *connect.Request[v1.RenameModuleRequest]) (*connect.Response[v1.RenameModuleResponse], error)
 	GetBoardIdentifyOptions(context.Context, *connect.Request[v1.GetBoardIdentifyOptionsRequest]) (*connect.Response[v1.GetBoardIdentifyOptionsResponse], error)
 	SetBoardIdentify(context.Context, *connect.Request[v1.SetBoardIdentifyRequest]) (*connect.Response[v1.SetBoardIdentifyResponse], error)
 	GetModulePowerFeed(context.Context, *connect.Request[v1.GetModulePowerFeedRequest]) (*connect.Response[v1.GetModulePowerFeedResponse], error)
@@ -447,6 +467,11 @@ func NewContainerServiceHandler(svc ContainerServiceHandler, opts ...connect.Han
 	containerServiceSetModuleMiningHandler := connect.NewUnaryHandler(
 		ContainerServiceSetModuleMiningProcedure,
 		svc.SetModuleMining,
+		opts...,
+	)
+	containerServiceRenameModuleHandler := connect.NewUnaryHandler(
+		ContainerServiceRenameModuleProcedure,
+		svc.RenameModule,
 		opts...,
 	)
 	containerServiceGetBoardIdentifyOptionsHandler := connect.NewUnaryHandler(
@@ -538,6 +563,8 @@ func NewContainerServiceHandler(svc ContainerServiceHandler, opts ...connect.Han
 			containerServiceGetModuleMiningOptionsHandler.ServeHTTP(w, r)
 		case ContainerServiceSetModuleMiningProcedure:
 			containerServiceSetModuleMiningHandler.ServeHTTP(w, r)
+		case ContainerServiceRenameModuleProcedure:
+			containerServiceRenameModuleHandler.ServeHTTP(w, r)
 		case ContainerServiceGetBoardIdentifyOptionsProcedure:
 			containerServiceGetBoardIdentifyOptionsHandler.ServeHTTP(w, r)
 		case ContainerServiceSetBoardIdentifyProcedure:
@@ -599,6 +626,10 @@ func (UnimplementedContainerServiceHandler) GetModuleMiningOptions(context.Conte
 
 func (UnimplementedContainerServiceHandler) SetModuleMining(context.Context, *connect.Request[v1.SetModuleMiningRequest]) (*connect.Response[v1.SetModuleMiningResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("containers.v1.ContainerService.SetModuleMining is not implemented"))
+}
+
+func (UnimplementedContainerServiceHandler) RenameModule(context.Context, *connect.Request[v1.RenameModuleRequest]) (*connect.Response[v1.RenameModuleResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("containers.v1.ContainerService.RenameModule is not implemented"))
 }
 
 func (UnimplementedContainerServiceHandler) GetBoardIdentifyOptions(context.Context, *connect.Request[v1.GetBoardIdentifyOptionsRequest]) (*connect.Response[v1.GetBoardIdentifyOptionsResponse], error) {

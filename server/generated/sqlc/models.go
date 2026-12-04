@@ -760,6 +760,7 @@ type ContainerModule struct {
 	ObservationSiteID sql.NullInt64
 	AttributionSince  sql.NullTime
 	Model             string
+	CustomName        string
 }
 
 type ContainerModuleDiagnosticObservation struct {

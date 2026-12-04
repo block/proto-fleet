@@ -636,3 +636,33 @@ func (q *Queries) LockContainerCommandTarget(ctx context.Context, arg LockContai
 	)
 	return i, err
 }
+
+const renameContainerModule = `-- name: RenameContainerModule :execrows
+UPDATE container_module m SET custom_name = $1
+FROM container_tank t JOIN device d ON d.id = t.device_id
+WHERE m.id = $2 AND t.id = m.tank_id AND m.retired_at IS NULL
+  AND d.org_id = $3 AND d.deleted_at IS NULL
+  AND d.site_id IS NOT DISTINCT FROM $4
+`
+
+type RenameContainerModuleParams struct {
+	CustomName string
+	ModuleID   int64
+	OrgID      int64
+	SiteID     sql.NullInt64
+}
+
+// The site guard rejects a rename when the module changed site after the
+// caller's authorization. An empty name restores the computed position name.
+func (q *Queries) RenameContainerModule(ctx context.Context, arg RenameContainerModuleParams) (int64, error) {
+	result, err := q.exec(ctx, q.renameContainerModuleStmt, renameContainerModule,
+		arg.CustomName,
+		arg.ModuleID,
+		arg.OrgID,
+		arg.SiteID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

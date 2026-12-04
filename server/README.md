@@ -110,6 +110,12 @@ moving between positions, tanks, or controllers preserves it. Replacing boards
 under the same PSU changes membership, while replacing the PSU creates another
 module identity. Board identities remain independent in both cases.
 
+An operator can give a module a name with `ContainerService.RenameModule`.
+`container_module.custom_name` stores the name on the durable module record,
+so the name stays with the physical module when it moves. An empty name shows
+the computed `<container> T<tank> M<position>` name. A module without a
+reported identity keeps its name only while it stays in its position.
+
 Missing, malformed, duplicate, or conflicting PSU claims leave an unresolved
 positional record with an empty `reported_id` and unknown state. Such records
 cannot receive module measurements or enable module commands. They are never

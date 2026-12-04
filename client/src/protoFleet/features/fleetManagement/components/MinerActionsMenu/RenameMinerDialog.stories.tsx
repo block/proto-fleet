@@ -34,3 +34,15 @@ export const Default = () => {
     </>
   );
 };
+
+export const Module = () => (
+  <RenameMinerDialog
+    open
+    subject="module"
+    clearable
+    deviceIdentifier="container-abc-123"
+    currentMinerName="North CT1 T1 M2"
+    onConfirm={action("onConfirm")}
+    onDismiss={action("onDismiss")}
+  />
+);

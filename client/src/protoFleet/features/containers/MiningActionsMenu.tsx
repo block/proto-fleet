@@ -8,13 +8,15 @@ import { containersClient } from "@/protoFleet/api/clients";
 import type { GetModuleMiningOptionsResponse } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import type { InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
+import RenameMinerDialog from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/RenameMinerDialog";
 import { WorkerNameDialog } from "@/protoFleet/features/poolConfigurations/WorkerNameDialog";
 import { usePermissions } from "@/protoFleet/store";
-import { ChevronDown, LEDIndicator, MiningPools, Play, Power } from "@/shared/assets/icons";
+import { ChevronDown, Edit, LEDIndicator, MiningPools, Play, Power } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";
 import { variants } from "@/shared/components/Button";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import RowActionsMenu from "@/shared/components/RowActionsMenu";
+import { pushToast, STATUSES, updateToast } from "@/shared/features/toaster";
 import { useMountedCallback } from "@/shared/hooks/useMountedCallback";
 
 export default function MiningActionsMenu({
@@ -49,6 +51,8 @@ export default function MiningActionsMenu({
   const canEditPools =
     kind === "module" && hasMiningGroupPermissions(permissions, "pools") && permissions.includes("pool:read");
   const canIdentify = kind === "module" && permissions.includes("miner:blink_led");
+  const canRenameModule = kind === "module" && items.length === 1 && permissions.includes("miner:rename");
+  const [renameOpen, setRenameOpen] = useState(false);
   const oneContainer = new Set(items.map((item) => item.deviceIdentifier)).size === 1;
   const { state: groups, isFetching } = useMiningGroupState(
     oneContainer ? items[0].deviceIdentifier : "",
@@ -96,6 +100,17 @@ export default function MiningActionsMenu({
   if (!items.length) return null;
   const label = items.length === 1 ? items[0].name : `${items.length} selected ${kind}s`;
   const actionLabel = `${kind === "tank" ? "Tank" : "Module"} actions`;
+  const renameModule = async (name: string) => {
+    setRenameOpen(false);
+    const toast = pushToast({ message: "Renaming module", status: STATUSES.loading, longRunning: true });
+    try {
+      await containersClient.renameModule({ moduleId: items[0].ref!.id, name });
+      updateToast(toast, { message: "Module renamed", status: STATUSES.success });
+      onRefresh?.();
+    } catch (cause) {
+      updateToast(toast, { message: `Failed to rename module: ${getErrorMessage(cause)}`, status: STATUSES.error });
+    }
+  };
   const beginMiningAction = (nextMining: boolean) => {
     setMining(nextMining);
     onActionStart?.();
@@ -126,6 +141,12 @@ export default function MiningActionsMenu({
           setOpen(nextOpen);
         }}
         actions={[
+          {
+            label: "Rename",
+            icon: <Edit />,
+            hidden: !canRenameModule,
+            onClick: () => setRenameOpen(true),
+          },
           {
             label: "Update worker names",
             icon: <MiningPools />,
@@ -183,6 +204,18 @@ export default function MiningActionsMenu({
           },
         ]}
       />
+      {renameOpen ? (
+        <RenameMinerDialog
+          key={key}
+          open
+          subject="module"
+          clearable
+          deviceIdentifier={items[0].deviceIdentifier}
+          currentMinerName={items[0].name}
+          onConfirm={(name) => void renameModule(name)}
+          onDismiss={() => setRenameOpen(false)}
+        />
+      ) : null}
       {workersOpen ? (
         <WorkerNameDialog
           key={key}
