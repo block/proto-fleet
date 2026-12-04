@@ -1296,7 +1296,8 @@ describe("account mining asset allocation", () => {
     await waitFor(() => expect(client.replaceAccountHashboard).toHaveBeenCalledOnce());
     expect(client.replaceAccountHashboard).toHaveBeenCalledWith({
       accountId,
-      pairs: [{ oldBoard: discrepancy.oldBoard, replacementBoard: discrepancy.suggestedBoard }],
+      oldBoard: discrepancy.oldBoard,
+      replacementBoard: discrepancy.suggestedBoard,
       fromDiscrepancy: true,
     });
     expect(pushToast).toHaveBeenCalledExactlyOnceWith({
@@ -1359,9 +1360,10 @@ describe("account mining asset allocation", () => {
     await waitFor(() => expect(client.replaceAccountHashboard).toHaveBeenCalledTimes(2));
     const calls = client.replaceAccountHashboard.mock.calls;
     const retry = calls[calls.length - 1][0] as {
-      pairs: { oldBoard: { expectedRevision: bigint }; replacementBoard: { expectedRevision: bigint } }[];
+      oldBoard: { expectedRevision: bigint };
+      replacementBoard: { expectedRevision: bigint };
     };
-    expect(retry.pairs[0].oldBoard.expectedRevision).toBe(8n);
-    expect(retry.pairs[0].replacementBoard.expectedRevision).toBe(2n);
+    expect(retry.oldBoard.expectedRevision).toBe(8n);
+    expect(retry.replacementBoard.expectedRevision).toBe(2n);
   });
 });

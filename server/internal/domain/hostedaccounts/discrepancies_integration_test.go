@@ -1,6 +1,7 @@
 package hostedaccounts_test
 
 import (
+	"database/sql"
 	"encoding/json"
 	"testing"
 
@@ -164,6 +165,56 @@ func TestDiscrepancyExcludesCandidateWhenModuleMovedControllers(t *testing.T) {
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT condition, candidate_board_id FROM hosted_hashboard_allocation_discrepancy WHERE organization_id=$1 AND board_id=$2`, f.org, oldBoard).Scan(&condition, &candidate))
 	require.Equal(t, "missing", condition, "a module that moved controllers yields no same-container suggestion")
 	require.Zero(t, candidate)
+}
+
+// The per-client discrepancy count and inventory_available that drive the client
+// list must honor the host operator's physical-read site authority, exactly as the
+// detail list does. Without the clamp a site-restricted operator sees "N need
+// review" for a board whose container it cannot read, then opens an empty list.
+func TestClientSummaryCountClampsToPhysicalReadSites(t *testing.T) {
+	f := setup(t)
+	client := f.client(t, "Client", f.user, hostedaccounts.AllCapabilities)
+	module, controller := f.miningModule(t)
+	var oldBoard int64
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT hashboard_id FROM hashboard_installation WHERE module_id=$1 AND position=1`, module).Scan(&oldBoard))
+	require.NoError(t, f.allocate(t, f.host, f.root, client.AccountID, pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selected(7, oldBoard, 0)))
+	f.replaceBoard(t, module, controller, oldBoard, 1)
+
+	var readable, other int64
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO site(org_id,name,slug) VALUES($1,'Readable','readable') RETURNING id`, f.org).Scan(&readable))
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO site(org_id,name,slug) VALUES($1,'Other','other') RETURNING id`, f.org).Scan(&other))
+	_, err := f.db.ExecContext(t.Context(), `UPDATE device SET site_id=$1 WHERE id=$2`, readable, controller)
+	require.NoError(t, err)
+
+	var rootID int64
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT id FROM hosted_account WHERE organization_id=$1 AND depth=0`, f.org).Scan(&rootID))
+
+	scopedAuthority := func(site int64) json.RawMessage {
+		raw, err := json.Marshal([]map[string]any{{"org_wide": false, "sites": []int64{site}}})
+		require.NoError(t, err)
+		return raw
+	}
+	summaryFor := func(authority json.RawMessage) sqlc.ListHostedAccountSummariesRow {
+		rows, err := sqlc.New(f.db).ListHostedAccountSummaries(t.Context(), sqlc.ListHostedAccountSummariesParams{
+			UserID: f.host, OrganizationID: f.org, ParentID: sql.NullInt64{Int64: rootID, Valid: true}, HostAuthority: authority,
+		})
+		require.NoError(t, err)
+		for _, row := range rows {
+			if row.AccountID == client.AccountID {
+				return row
+			}
+		}
+		t.Fatal("client summary not found")
+		return sqlc.ListHostedAccountSummariesRow{}
+	}
+
+	readableRow := summaryFor(scopedAuthority(readable))
+	require.EqualValues(t, 1, readableRow.AssetDiscrepancyCount, "authority for the container's site counts the discrepancy")
+	require.True(t, readableRow.InventoryAvailable)
+
+	clampedRow := summaryFor(scopedAuthority(other))
+	require.EqualValues(t, 0, clampedRow.AssetDiscrepancyCount, "a board whose container the operator cannot read is excluded from the count")
+	require.True(t, clampedRow.InventoryAvailable, "the excluded row must not leave inventory marked unavailable")
 }
 
 // The last container can move sites after the board vanishes. Authorization must

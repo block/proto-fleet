@@ -87,7 +87,8 @@ const AccountAssetReviewDialog = ({
       () =>
         client.replaceAccountHashboard({
           accountId: account.accountId,
-          pairs: [{ oldBoard: discrepancy.oldBoard, replacementBoard: discrepancy.suggestedBoard }],
+          oldBoard: discrepancy.oldBoard,
+          replacementBoard: discrepancy.suggestedBoard,
           fromDiscrepancy: true,
         }),
       "Hashboard allocation transferred.",
@@ -153,6 +154,7 @@ const AccountAssetReviewDialog = ({
     return (
       <Modal
         open
+        manageFocus
         title="Choose replacement"
         dialogLabel="Choose replacement"
         {...header(true)}
@@ -191,6 +193,7 @@ const AccountAssetReviewDialog = ({
     return (
       <Modal
         open
+        manageFocus
         title="Revoke allocation?"
         dialogLabel="Revoke allocation"
         {...header(true)}
@@ -254,6 +257,7 @@ const AccountAssetReviewDialog = ({
   return (
     <Modal
       open
+      manageFocus
       title="Review discrepancy"
       dialogLabel="Review discrepancy"
       {...header(false)}

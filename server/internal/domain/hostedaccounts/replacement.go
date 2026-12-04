@@ -18,48 +18,27 @@ type replacementPair struct {
 	replacement *pb.HashboardAllocationSelection
 }
 
-// replacementPairs normalizes the single-pair and batch forms into one list and
-// rejects a board that appears more than once as a source or destination. Callers
-// supply either the single old_board/replacement_board or pairs, never both.
-func replacementPairs(request *pb.ReplaceAccountHashboardRequest) ([]replacementPair, error) {
-	if request == nil {
-		return nil, fleeterror.NewInvalidArgumentError("select an allocated board and a different replacement board")
+// replacementSelection validates the request's single old/replacement pair and
+// rejects a missing side or a board named as both source and destination.
+func replacementSelection(request *pb.ReplaceAccountHashboardRequest) (replacementPair, error) {
+	if request == nil || request.OldBoard == nil || request.ReplacementBoard == nil {
+		return replacementPair{}, fleeterror.NewInvalidArgumentError("select an allocated board and a different replacement board")
 	}
-	single := request.OldBoard != nil || request.ReplacementBoard != nil
-	if single && len(request.Pairs) > 0 {
-		return nil, fleeterror.NewInvalidArgumentError("provide a single replacement or a batch, not both")
+	p := replacementPair{request.OldBoard, request.ReplacementBoard}
+	if p.old.Id <= 0 || p.replacement.Id <= 0 || p.old.Id == p.replacement.Id ||
+		p.old.ExpectedRevision < 0 || p.replacement.ExpectedRevision < 0 {
+		return replacementPair{}, fleeterror.NewInvalidArgumentError("select an allocated board and a different replacement board")
 	}
-	var pairs []replacementPair
-	if single {
-		pairs = append(pairs, replacementPair{request.OldBoard, request.ReplacementBoard})
-	}
-	for _, p := range request.Pairs {
-		pairs = append(pairs, replacementPair{p.OldBoard, p.ReplacementBoard})
-	}
-	if len(pairs) == 0 {
-		return nil, fleeterror.NewInvalidArgumentError("select an allocated board and a different replacement board")
-	}
-	seen := map[int64]bool{}
-	for _, p := range pairs {
-		if p.old == nil || p.replacement == nil || p.old.Id <= 0 || p.replacement.Id <= 0 ||
-			p.old.Id == p.replacement.Id || p.old.ExpectedRevision < 0 || p.replacement.ExpectedRevision < 0 {
-			return nil, fleeterror.NewInvalidArgumentError("select an allocated board and a different replacement board")
-		}
-		if seen[p.old.Id] || seen[p.replacement.Id] {
-			return nil, fleeterror.NewInvalidArgumentError("a board may take part in at most one replacement per request")
-		}
-		seen[p.old.Id] = true
-		seen[p.replacement.Id] = true
-	}
-	return pairs, nil
+	return p, nil
 }
 
 // ReplaceHashboard is the operator-confirmed replacement for inventory discrepancy
-// detection and the manual fallback. Individual and batch requests share one atomic
-// transfer: every leaf revision and destination policy is checked in one
-// transaction, and a batch commits all pairs or none.
+// detection and the manual fallback. It transfers one allocated board's full
+// client/subclient allocation atomically: the leaf revisions and destination policy
+// are checked, both affected containers locked, and the transfer recorded in one
+// transaction.
 func (s *Service) ReplaceHashboard(ctx context.Context, actorID, orgID int64, request *pb.ReplaceAccountHashboardRequest) error {
-	pairs, err := replacementPairs(request)
+	pair, err := replacementSelection(request)
 	if err != nil {
 		return err
 	}
@@ -77,57 +56,41 @@ func (s *Service) ReplaceHashboard(ctx context.Context, actorID, orgID int64, re
 		if err != nil {
 			return err
 		}
-		// Identify and lock every affected container up front, in a stable order,
-		// so a batch cannot deadlock against another concurrent allocation change.
-		type pending struct {
-			pair                         replacementPair
-			oldDevice, replacementDevice int64
+		old, replacement, err := loadReplacementBoards(ctx, q, e, orgID, pair)
+		if err != nil {
+			return err
 		}
-		queued := make([]pending, 0, len(pairs))
-		var devices []int64
-		for _, p := range pairs {
-			old, replacement, err := loadReplacementBoards(ctx, q, e, orgID, p)
-			if err != nil {
-				return err
-			}
-			queued = append(queued, pending{p, old.DeviceID, replacement.DeviceID})
-			devices = append(devices, old.DeviceID, replacement.DeviceID)
-		}
+		// Lock both affected containers in a stable order so a concurrent allocation
+		// change cannot interleave or deadlock.
+		devices := []int64{old.DeviceID, replacement.DeviceID}
 		slices.Sort(devices)
 		if err := lockMiningDevices(ctx, q, slices.Compact(devices)); err != nil {
 			return err
 		}
-		// Confirming reviewed discrepancies must act on evidence that still holds.
-		// With the containers locked, re-check that every outgoing board is still an
+		// Confirming a reviewed discrepancy must act on evidence that still holds.
+		// With the containers locked, re-check that the outgoing board is still an
 		// open discrepancy; newer inventory may have resolved it (the board reappeared
 		// in its slot) without changing the allocation revision the leaf checks cover.
 		// Unprompted manual swaps skip this: they intentionally replace a present board.
 		if request.FromDiscrepancy {
-			oldBoards := make([]int64, 0, len(queued))
-			for _, item := range queued {
-				oldBoards = append(oldBoards, item.pair.old.Id)
-			}
-			active, err := q.ListActiveHashboardDiscrepancyBoards(ctx, sqlc.ListActiveHashboardDiscrepancyBoardsParams{OrganizationID: orgID, BoardIds: oldBoards})
+			active, err := q.ListActiveHashboardDiscrepancyBoards(ctx, sqlc.ListActiveHashboardDiscrepancyBoardsParams{OrganizationID: orgID, BoardIds: []int64{pair.old.Id}})
 			if err != nil {
 				return err
 			}
-			if len(active) != len(oldBoards) {
+			if len(active) != 1 {
 				return assetConflict()
 			}
 		}
-		for _, item := range queued {
-			old, replacement, err := loadReplacementBoards(ctx, q, e, orgID, item.pair)
-			if err != nil {
-				return err
-			}
-			if old.DeviceID != item.oldDevice || replacement.DeviceID != item.replacementDevice {
-				return assetConflict()
-			}
-			if err := applyReplacement(ctx, q, e, orgID, actor, old, replacement); err != nil {
-				return err
-			}
+		// Re-resolve under the locks: a placement change since the pre-lock read must
+		// abort rather than transfer against stale devices.
+		lockedOld, lockedReplacement, err := loadReplacementBoards(ctx, q, e, orgID, pair)
+		if err != nil {
+			return err
 		}
-		return nil
+		if lockedOld.DeviceID != old.DeviceID || lockedReplacement.DeviceID != replacement.DeviceID {
+			return assetConflict()
+		}
+		return applyReplacement(ctx, q, e, orgID, actor, lockedOld, lockedReplacement)
 	})
 }
 

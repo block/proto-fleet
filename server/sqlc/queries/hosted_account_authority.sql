@@ -135,7 +135,17 @@ WITH actor AS (
         count(*) FILTER (WHERE d.condition<>'inventory_unavailable')::bigint AS discrepancy_count,
         bool_and(d.condition<>'inventory_unavailable') AS inventory_available
  FROM hosted_hashboard_allocation_discrepancy d JOIN management_clients c ON c.id=d.client_id
+ LEFT JOIN device ld ON ld.id=NULLIF(d.last_device_id,0) AND ld.org_id=d.organization_id
  WHERE d.organization_id=sqlc.arg(organization_id)
+  -- Clamp to the host operator's physical-read sites, exactly as
+  -- ListHostedAccountAllocationDiscrepancies does, so the per-client count and
+  -- inventory_available never include rows the operator cannot open in the detail
+  -- list. Without this, a site-restricted host sees "N need review" and then an
+  -- empty list. Authorize against the last container's CURRENT site (ld.site_id).
+  AND NOT EXISTS (
+   SELECT 1 FROM jsonb_to_recordset(sqlc.arg(host_authority)::jsonb) AS a(org_wide boolean,sites bigint[])
+   WHERE NOT (CASE WHEN a.org_wide THEN COALESCE(ld.site_id,d.last_site_id)=0 OR NOT(COALESCE(ld.site_id,d.last_site_id)=ANY(a.sites)) ELSE COALESCE(ld.site_id,d.last_site_id)=ANY(a.sites) END)
+  )
  GROUP BY d.client_id
 )
 SELECT s.*, a.ticketing_enabled,

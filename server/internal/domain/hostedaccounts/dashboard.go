@@ -242,14 +242,22 @@ func (e miningEstate) dashboardSite(site int64) bool {
 	return siteAllowed(e.policy, site) && e.physicalRead(sqlc.ListHostedAccountMiningAssetsRow{SiteID: site})
 }
 func (e miningEstate) physicalReadAuthority() (json.RawMessage, error) {
+	return encodePhysicalReadAuthority(e.hostPermissions)
+}
+
+// encodePhysicalReadAuthority renders a host operator's site read scope as the
+// jsonb the SQL clamps (hosted_account_authority.sql, hosted_hashboard_discrepancies.sql)
+// decode with jsonb_to_recordset. Nil permissions encode as an empty array, which
+// those clamps treat as "no restriction".
+func encodePhysicalReadAuthority(permissions *authz.EffectivePermissions) (json.RawMessage, error) {
 	type siteScope struct {
 		OrgWide bool    `json:"org_wide"`
 		Sites   []int64 `json:"sites"`
 	}
 	authority := []siteScope{}
-	if e.hostPermissions != nil {
+	if permissions != nil {
 		for _, permission := range []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead} {
-			wide, sites := e.hostPermissions.SiteScopeFor(permission)
+			wide, sites := permissions.SiteScopeFor(permission)
 			if sites == nil {
 				sites = []int64{}
 			}

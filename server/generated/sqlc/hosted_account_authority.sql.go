@@ -8,6 +8,7 @@ package sqlc
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 )
 
 const findHostedAccountMemberByUUID = `-- name: FindHostedAccountMemberByUUID :one
@@ -161,7 +162,17 @@ WITH actor AS (
         count(*) FILTER (WHERE d.condition<>'inventory_unavailable')::bigint AS discrepancy_count,
         bool_and(d.condition<>'inventory_unavailable') AS inventory_available
  FROM hosted_hashboard_allocation_discrepancy d JOIN management_clients c ON c.id=d.client_id
+ LEFT JOIN device ld ON ld.id=NULLIF(d.last_device_id,0) AND ld.org_id=d.organization_id
  WHERE d.organization_id=$3
+  -- Clamp to the host operator's physical-read sites, exactly as
+  -- ListHostedAccountAllocationDiscrepancies does, so the per-client count and
+  -- inventory_available never include rows the operator cannot open in the detail
+  -- list. Without this, a site-restricted host sees "N need review" and then an
+  -- empty list. Authorize against the last container's CURRENT site (ld.site_id).
+  AND NOT EXISTS (
+   SELECT 1 FROM jsonb_to_recordset($4::jsonb) AS a(org_wide boolean,sites bigint[])
+   WHERE NOT (CASE WHEN a.org_wide THEN COALESCE(ld.site_id,d.last_site_id)=0 OR NOT(COALESCE(ld.site_id,d.last_site_id)=ANY(a.sites)) ELSE COALESCE(ld.site_id,d.last_site_id)=ANY(a.sites) END)
+  )
  GROUP BY d.client_id
 )
 SELECT s.account_id, s.parent_account_id, s.name, s.depth, s.capabilities, s.suspended, s.revision, s.effective_capabilities, s.role, a.ticketing_enabled,
@@ -186,6 +197,7 @@ type ListHostedAccountSummariesParams struct {
 	UserID         int64
 	ParentID       sql.NullInt64
 	OrganizationID int64
+	HostAuthority  json.RawMessage
 }
 
 type ListHostedAccountSummariesRow struct {
@@ -213,7 +225,12 @@ type ListHostedAccountSummariesRow struct {
 // after delegation authorization and includes policy-only children, with no
 // private role or capabilities unless explicit live authority grants viewing.
 func (q *Queries) ListHostedAccountSummaries(ctx context.Context, arg ListHostedAccountSummariesParams) ([]ListHostedAccountSummariesRow, error) {
-	rows, err := q.query(ctx, q.listHostedAccountSummariesStmt, listHostedAccountSummaries, arg.UserID, arg.ParentID, arg.OrganizationID)
+	rows, err := q.query(ctx, q.listHostedAccountSummariesStmt, listHostedAccountSummaries,
+		arg.UserID,
+		arg.ParentID,
+		arg.OrganizationID,
+		arg.HostAuthority,
+	)
 	if err != nil {
 		return nil, err
 	}

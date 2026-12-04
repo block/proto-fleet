@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -78,14 +79,18 @@ func summary(a Account, path []Account) AccountSummary {
 }
 
 func (s *Service) ListAccounts(ctx context.Context, actorID, orgID int64) ([]AccountSummary, error) {
-	return s.listAccountSummaries(ctx, actorID, orgID, sql.NullInt64{})
+	// No parent filter: per-client management counts are not surfaced, so an empty
+	// (no-op) physical-read clamp is correct.
+	return s.listAccountSummaries(ctx, actorID, orgID, sql.NullInt64{}, json.RawMessage("[]"))
 }
 
 // A single snapshot returns account metadata and live private authority for the
 // whole list. A parent filter includes policy children with no private access.
-func (s *Service) listAccountSummaries(ctx context.Context, actorID, orgID int64, parentID sql.NullInt64) ([]AccountSummary, error) {
+// hostAuthority clamps the per-client allocation-discrepancy counts to the
+// operator's physical-read sites, matching the detail list (ListAssetDiscrepancies).
+func (s *Service) listAccountSummaries(ctx context.Context, actorID, orgID int64, parentID sql.NullInt64, hostAuthority json.RawMessage) ([]AccountSummary, error) {
 	rows, err := s.queries.ListHostedAccountSummaries(ctx, sqlc.ListHostedAccountSummariesParams{
-		UserID: actorID, OrganizationID: orgID, ParentID: parentID,
+		UserID: actorID, OrganizationID: orgID, ParentID: parentID, HostAuthority: hostAuthority,
 	})
 	if err != nil {
 		return nil, err
@@ -145,7 +150,21 @@ func (s *Service) ListChildren(ctx context.Context, actorID, orgID int64, parent
 		return nil, err
 	}
 	parent := path[len(path)-1]
-	return s.listAccountSummaries(ctx, actorID, orgID, sql.NullInt64{Int64: parent.ID, Valid: true})
+	// Per-client discrepancy counts are only surfaced for the host root's direct
+	// clients (depth-1 children). Load the operator's physical-read authority just
+	// there, so those counts clamp to the sites the detail list shows and a deeper
+	// parent's listing keeps its fixed round-trip count.
+	authority := json.RawMessage("[]")
+	if parent.Depth == 0 {
+		permissions, err := hostReadAuthority(ctx, s.queries, actorID, orgID, parent, miningRead)
+		if err != nil {
+			return nil, err
+		}
+		if authority, err = encodePhysicalReadAuthority(permissions); err != nil {
+			return nil, err
+		}
+	}
+	return s.listAccountSummaries(ctx, actorID, orgID, sql.NullInt64{Int64: parent.ID, Valid: true}, authority)
 }
 
 func (s *Service) ListMembers(ctx context.Context, actorID, orgID int64, accountID string) ([]Member, error) {

@@ -106,7 +106,8 @@ describe("AccountAssetReviewDialog", () => {
     await waitFor(() => expect(client.replaceAccountHashboard).toHaveBeenCalledOnce());
     expect(client.replaceAccountHashboard).toHaveBeenCalledWith({
       accountId: root,
-      pairs: [{ oldBoard: suggestedRow.oldBoard, replacementBoard: suggestedRow.suggestedBoard }],
+      oldBoard: suggestedRow.oldBoard,
+      replacementBoard: suggestedRow.suggestedBoard,
       fromDiscrepancy: true,
     });
     expect(pushToast).toHaveBeenCalledExactlyOnceWith({

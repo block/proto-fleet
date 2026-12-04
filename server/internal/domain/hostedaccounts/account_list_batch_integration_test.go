@@ -229,6 +229,6 @@ func TestAccountListsUseConstantDatabaseRoundTrips(t *testing.T) {
 		f.conn.calls = 0
 		_, err = f.svc.ListChildren(t.Context(), f.host, f.org, f.root)
 		require.NoError(t, err)
-		require.Equal(t, 4, f.conn.calls, "host delegation authorization and the batch list use a fixed number of statements")
+		require.Equal(t, 5, f.conn.calls, "host delegation authorization, the physical-read authority that clamps client discrepancy counts, and the batch list use a fixed number of statements")
 	}
 }
