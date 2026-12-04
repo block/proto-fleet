@@ -50,7 +50,7 @@ func (r *blockingFleetNodeRecovery) RunCycle(context.Context) {
 
 func TestIPScannerServiceRunsFleetNodeRecoveryWhenCloudScannerIsDisabled(t *testing.T) {
 	ctrl := gomock.NewController(t)
-	config := Config{Enabled: false, ScanInterval: time.Hour, MaxConcurrentSubnetScans: 1, MaxConcurrentIPScansPerSubnet: 1, ScanTimeout: time.Second, SubnetMaskBits: 24}
+	config := Config{EnableServerScanning: false, ScanInterval: time.Hour, MaxConcurrentSubnetScans: 1, MaxConcurrentIPScansPerSubnet: 1, ScanTimeout: time.Second, SubnetMaskBits: 24}
 	deviceStore := storemocks.NewMockDeviceStore(ctrl)
 	service := NewIPScannerService(config, deviceStore, storemocks.NewMockDiscoveredDeviceStore(ctrl), &noopDiscoverer{}, mocks.NewMockDeviceIdentityCheckService(ctrl), slog.Default())
 	ran := make(chan struct{}, 1)
@@ -73,7 +73,7 @@ func TestIPScannerService_Start_RejectsNonpositiveScanInterval(t *testing.T) {
 			t.Run(mode.name+"/"+interval.String(), func(t *testing.T) {
 				ctrl := gomock.NewController(t)
 				service := NewIPScannerService(
-					Config{Enabled: mode.enabled, ScanInterval: interval, MaxConcurrentSubnetScans: 1, MaxConcurrentIPScansPerSubnet: 1},
+					Config{EnableServerScanning: mode.enabled, ScanInterval: interval, MaxConcurrentSubnetScans: 1, MaxConcurrentIPScansPerSubnet: 1},
 					storemocks.NewMockDeviceStore(ctrl),
 					storemocks.NewMockDiscoveredDeviceStore(ctrl),
 					&noopDiscoverer{},
@@ -141,7 +141,7 @@ func TestFleetNodeRecoveryWaitsAFullIntervalAfterSlowCycle(t *testing.T) {
 func TestIPScannerService_StartStopStart(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	config := Config{
-		Enabled:                       true,
+		EnableServerScanning:          true,
 		ScanInterval:                  time.Hour,
 		MaxConcurrentSubnetScans:      1,
 		MaxConcurrentIPScansPerSubnet: 1,
@@ -184,7 +184,7 @@ func TestIPScannerService_StartStopStart(t *testing.T) {
 func TestIPScannerService_Start_ActivationCancellationAllowsRestartAfterDrain(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	config := Config{
-		Enabled:                       true,
+		EnableServerScanning:          true,
 		ScanInterval:                  time.Hour,
 		MaxConcurrentSubnetScans:      1,
 		MaxConcurrentIPScansPerSubnet: 1,
@@ -236,7 +236,7 @@ func TestIPScannerService_Start_ActivationCancellationAllowsRestartAfterDrain(t 
 func TestIPScannerService_Start_RejectsCanceledRunUntilDrained(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	config := Config{
-		Enabled:                       true,
+		EnableServerScanning:          true,
 		ScanInterval:                  time.Hour,
 		MaxConcurrentSubnetScans:      1,
 		MaxConcurrentIPScansPerSubnet: 1,
@@ -305,7 +305,7 @@ func TestIPScannerService_Start_RejectsCanceledRunUntilDrained(t *testing.T) {
 func TestIPScannerService_Stop_CancelsWorkerBlockedOnFullResults(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	config := Config{
-		Enabled:                       true,
+		EnableServerScanning:          true,
 		ScanInterval:                  time.Hour,
 		MaxConcurrentSubnetScans:      1,
 		MaxConcurrentIPScansPerSubnet: 1,
@@ -360,7 +360,7 @@ func TestIPScannerService_Stop_CancelsWorkerBlockedOnFullResults(t *testing.T) {
 func TestIPScannerService_Stop_ReturnsAtDeadline(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	service := NewIPScannerService(
-		Config{Enabled: true, ScanInterval: time.Hour, MaxConcurrentSubnetScans: 1, MaxConcurrentIPScansPerSubnet: 1},
+		Config{EnableServerScanning: true, ScanInterval: time.Hour, MaxConcurrentSubnetScans: 1, MaxConcurrentIPScansPerSubnet: 1},
 		storemocks.NewMockDeviceStore(ctrl),
 		storemocks.NewMockDiscoveredDeviceStore(ctrl),
 		&noopDiscoverer{},
@@ -398,7 +398,7 @@ func TestIPScannerService_DisabledService(t *testing.T) {
 	defer ctrl.Finish()
 
 	config := Config{
-		Enabled:                       false, // Disabled
+		EnableServerScanning:          false, // Disabled
 		ScanInterval:                  5 * time.Minute,
 		MaxConcurrentSubnetScans:      5,
 		MaxConcurrentIPScansPerSubnet: 10,
@@ -429,7 +429,7 @@ func TestIPScannerService_PreventMultipleInstances(t *testing.T) {
 	defer ctrl.Finish()
 
 	config := Config{
-		Enabled:                       true,
+		EnableServerScanning:          true,
 		ScanInterval:                  100 * time.Millisecond,
 		MaxConcurrentSubnetScans:      2,
 		MaxConcurrentIPScansPerSubnet: 5,

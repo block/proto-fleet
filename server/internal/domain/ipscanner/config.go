@@ -3,8 +3,7 @@ package ipscanner
 import "time"
 
 type Config struct {
-	// Feature flag to enable/disable IP scanning
-	Enabled bool `help:"Enable automatic IP address scanning for offline devices." default:"true" env:"IP_SCANNER_ENABLED"`
+	EnableServerScanning bool `name:"enabled" help:"Enable server-side IP scanning for offline devices." default:"true" env:"IP_SCANNER_ENABLED"`
 
 	// Scan interval controls how often to scan for offline devices
 	ScanInterval time.Duration `help:"Interval at which to scan for offline devices." default:"5m" env:"IP_SCANNER_SCAN_INTERVAL"`

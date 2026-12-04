@@ -574,6 +574,9 @@ func start(config *Config) (result error) {
 	fleetNodeEnrollmentSvc.WithHA(fleetNodeHASvc)
 
 	// Initialize IP scanner service
+	if config.NodeOnlyDiscovery {
+		config.IPScanner.EnableServerScanning = false
+	}
 	ipScannerService := ipscanner.NewIPScannerService(
 		config.IPScanner,
 		deviceStore,
@@ -1001,7 +1004,7 @@ func start(config *Config) (result error) {
 	mux.Handle(hostedv1connect.NewHostedAccountServiceHandler(hostedaccountsHandler.NewHandler(hostedaccountsSvc, hostedInvitationsSvc, hostedKeysSvc, userStore, permissionResolver), li, hostedaccountsHandler.ReportingRequestReadLimitOption()))
 	mux.Handle(invitationv1connect.NewInvitationServiceHandler(invitationHandler.NewHandler(hostedInvitationsSvc, teamInvitationsSvc), li))
 	mux.Handle(onboardingv1connect.NewOnboardingServiceHandler(onboarding.NewHandler(authSvc, onboardingSvc), li))
-	mux.Handle(pairingv1connect.NewPairingServiceHandler(pairing.NewHandler(pairingSvc, fleetNodeDiscoverySvc, fleetNodePairingSvc), li))
+	mux.Handle(pairingv1connect.NewPairingServiceHandler(pairing.NewHandler(pairingSvc, fleetNodeDiscoverySvc, fleetNodePairingSvc, config.NodeOnlyDiscovery), li))
 	mux.Handle(networkinfov1connect.NewNetworkInfoServiceHandler(networkinfo.NewHandler(pairingSvc), li))
 	mux.Handle(marketdatav1connect.NewMarketDataServiceHandler(marketdataHandler.NewHandler(marketDataSvc), li))
 	mux.Handle(fleetmanagementv1connect.NewFleetManagementServiceHandler(fleetmanagement.NewHandler(fleetMgmtSvc), li))

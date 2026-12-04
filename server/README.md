@@ -820,6 +820,11 @@ Scale replicas with: `docker compose up --scale fake-proto-rig=10`
 
 The service is configured using environment variables or command-line flags. See `cmd/fleetd/config.go`. For local development, create a `.env` file in this directory.
 
+Set `FLEET_NODE_ONLY_DISCOVERY=true` to require Fleet Nodes for miner discovery
+and pairing. This also disables automatic IP scanning on the server. Fleet Node
+endpoint recovery stays enabled. The external HA profile sets this option
+automatically.
+
 At startup, `fleetd` also loads `/etc/fleetd/config.yaml` if that file exists. The YAML file can use nested groups that mirror the config sections, for example:
 
 ```yaml
