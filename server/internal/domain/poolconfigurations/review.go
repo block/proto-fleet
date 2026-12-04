@@ -54,6 +54,7 @@ type Review struct {
 type ReviewedEquipment struct {
 	Kind, Label, DeviceIdentifier string
 	ID                            int64
+	SV2Bridge                     bool
 }
 
 func reviewedEquipment(targets []reviewedTarget) []ReviewedEquipment {
@@ -61,7 +62,7 @@ func reviewedEquipment(targets []reviewedTarget) []ReviewedEquipment {
 	for i, target := range targets {
 		var display equipmentDisplay
 		_ = json.Unmarshal([]byte(target.Binding), &display)
-		result[i] = ReviewedEquipment{Kind: target.Change.Target.Kind, ID: target.Change.Target.ID, Label: display.Label, DeviceIdentifier: display.Device.DeviceIdentifier}
+		result[i] = ReviewedEquipment{Kind: target.Change.Target.Kind, ID: target.Change.Target.ID, Label: display.Label, DeviceIdentifier: display.Device.DeviceIdentifier, SV2Bridge: display.SV2Bridge}
 	}
 	return result
 }
@@ -473,8 +474,9 @@ func staleReview() error {
 
 // Only display identity is exposed from the private, frozen dispatch binding.
 type equipmentDisplay struct {
-	Label  string
-	Device struct {
+	SV2Bridge bool `json:"sv2_bridge"`
+	Label     string
+	Device    struct {
 		ID               int64
 		DeviceIdentifier string
 	}

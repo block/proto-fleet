@@ -71,3 +71,12 @@ it("explains that placement recovery blocks only the affected board", () => {
   expect(explanation).toContain("Other mapped boards can be updated");
   expect(explanation).toContain("location or ownership");
 });
+
+it("explains verified Stratum V2 translation bridge readback", () => {
+  expect(poolStatusExplanation({ state: "verified", resultCode: "", sv2Translated: true })).toBe(
+    "The equipment’s reported Stratum V2 translation bridge settings matched this configuration when last checked.",
+  );
+  expect(poolStatusExplanation({ state: "verified", resultCode: "", sv2Translated: false })).toBe(
+    "The equipment’s reported pool settings matched this configuration when last checked.",
+  );
+});

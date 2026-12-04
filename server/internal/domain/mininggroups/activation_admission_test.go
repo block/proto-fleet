@@ -9,6 +9,7 @@ import (
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/miner/interfaces"
+	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
 	"github.com/block/proto-fleet/server/internal/domain/session"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
@@ -99,4 +100,68 @@ func TestActivationCaptureRejectsChangedPreflightEvidence(t *testing.T) {
 			require.Zero(t, captures)
 		})
 	}
+}
+
+func TestActivationCaptureRejectsSV2BridgedContainer(t *testing.T) {
+	ctx, f, miner, _, _, _, _ := newActivationPoolFixture(t)
+	info, err := session.GetInfo(ctx)
+	require.NoError(t, err)
+
+	// Replace the container's whole-device assignment with an SV2 bridged config via sqlc.
+	repo := poolconfigurations.NewRepository(f.service.secrets)
+	scope := poolconfigurations.Scope{OrganizationID: f.target.OrganizationID}
+	sv2Cfg, err := db.WithTransaction(ctx, f.conn, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, q, scope, poolconfigurations.RevisionOptions{
+			Name: "Bridged SV2 Container Pool",
+			Slots: []poolconfigurations.SlotOptions{{
+				URL:      "stratum2+tcp://v2.ct1.example.com:3333/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72",
+				Username: "ct1-worker",
+			}},
+		})
+	})
+	require.NoError(t, err)
+
+	target := poolconfigurations.AssignmentTarget{
+		Kind:     poolconfigurations.TargetDevice,
+		ID:       f.target.DeviceID,
+		DeviceID: f.target.DeviceID,
+	}
+	existing, err := sqlc.New(f.conn).GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{
+		OrganizationID: f.target.OrganizationID,
+		TargetKind:     poolconfigurations.TargetDevice,
+		TargetID:       f.target.DeviceID,
+	})
+	require.NoError(t, err)
+	op, err := db.WithTransaction(ctx, f.conn, func(q sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, q, scope, info.UserID, sv2Cfg.ID, sv2Cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ExpectedVersion: existing.Version,
+			ReviewedBinding: `{"sv2_bridge":true}`,
+		}})
+	})
+	require.NoError(t, err)
+	attempt, err := db.WithTransaction(ctx, f.conn, func(q sqlc.Querier) (int32, error) {
+		return repo.ClaimTarget(ctx, q, scope, op.ID, target)
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.WithTransactionNoResult(ctx, f.conn, func(q sqlc.Querier) error {
+		return repo.FinishTarget(ctx, q, scope, op.ID, target, attempt, "verified", "")
+	}))
+
+	evidence, err := f.service.prepareActivationInventory(ctx, f.target.OrganizationID, info.UserID, f.target.DeviceID)
+	require.NoError(t, err)
+	row := f.state(t)
+	row.ActorID = sql.NullInt64{Int64: info.UserID, Valid: true}
+
+	err = db.WithTransactionNoResult(ctx, f.conn, func(q sqlc.Querier) error {
+		_, captureErr := f.service.captureActivationPools(ctx, q, row, miner.snapshot, evidence)
+		return captureErr
+	})
+	require.ErrorContains(t, err, "Stratum V2 pool configuration")
+	_, err = sqlc.New(f.conn).GetMiningGroupPoolHandoff(ctx, sqlc.GetMiningGroupPoolHandoffParams{
+		OrganizationID: f.target.OrganizationID,
+		OperationID:    row.OperationID.UUID,
+		DeviceID:       f.target.DeviceID,
+	})
+	require.ErrorIs(t, err, sql.ErrNoRows)
 }

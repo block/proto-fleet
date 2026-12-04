@@ -3155,6 +3155,8 @@ type PoolConfigurationOperationTarget struct {
 	ReviewedBinding   string
 	PhysicalAttemptID uuid.NullUUID
 	GroupSnapshotID   sql.NullString
+	AppliedAt         sql.NullTime
+	ConfirmedAt       sql.NullTime
 }
 
 type PoolConfigurationReview struct {
@@ -3579,6 +3581,24 @@ type Site struct {
 	Timezone                     sql.NullString
 	Slug                         string
 	InfrastructureControlSubnets string
+}
+
+type Sv2TranslatorActiveRoute struct {
+	OrganizationID int64
+	UpstreamUrl    string
+	Username       string
+	ListenPort     int32
+	CreatedAt      time.Time
+	ReleasedAt     sql.NullTime
+}
+
+type Sv2TranslatorRoute struct {
+	OrganizationID int64
+	UpstreamUrl    string
+	Username       string
+	ListenPort     int32
+	CreatedAt      time.Time
+	ReleasedAt     sql.NullTime
 }
 
 type TelemetryFreshness struct {

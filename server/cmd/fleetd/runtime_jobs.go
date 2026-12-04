@@ -394,6 +394,7 @@ type runtimeJobLifecycles struct {
 	haReadiness               runtimejobs.Lifecycle
 	releaseChecker            runtimejobs.Lifecycle
 	hostedReporting           runtimejobs.Lifecycle
+	sv2Translator             runtimejobs.Lifecycle
 }
 
 func newRuntimeJobs(lifecycles runtimeJobLifecycles) ([]runtimejobs.Job, error) {
@@ -472,6 +473,11 @@ func newRuntimeJobs(lifecycles runtimeJobLifecycles) ([]runtimejobs.Job, error) 
 	}
 	if lifecycles.releaseChecker != nil {
 		if err := add("release-checker", lifecycles.releaseChecker); err != nil {
+			return nil, err
+		}
+	}
+	if lifecycles.sv2Translator != nil {
+		if err := add("sv2-translator", lifecycles.sv2Translator); err != nil {
 			return nil, err
 		}
 	}

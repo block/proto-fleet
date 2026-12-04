@@ -135,6 +135,7 @@ export const OperationResults = ({
         label: a.deviceName,
         macAddress: a.macAddress,
         updatedAt: a.updatedAt,
+        sv2Translated: a.sv2Translated,
       }),
       operationKind: "apply",
       configurationId: a.configurationId,
@@ -247,11 +248,15 @@ export const OperationResults = ({
           assignment?.deviceName ||
           row.target.label ||
           `${row.target.kind === "device" ? "Miner" : "Hashboard"} ${row.target.targetId}`;
+        const sv2Translated =
+          row.target.sv2Translated ||
+          Boolean(assignment?.sv2Translated) ||
+          Boolean(check?.reported.some((p) => p.sv2Translated));
         const explanation =
           outcome?.message ??
           (blocked && result.state !== "different" && readable
             ? "The reported settings match, but Fleet couldn’t confirm that an earlier update finished."
-            : poolStatusExplanation(result));
+            : poolStatusExplanation({ ...result, sv2Translated }));
         return (
           <PoolUpdateResultSection
             key={`${row.operationId}:${key}`}
