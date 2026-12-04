@@ -117,6 +117,7 @@ const FleetHealthSection = ({
           needsAttentionMiners={needsAttentionMiners}
           offlineMiners={offlineMiners}
           sleepingMiners={sleepingMiners}
+          activeSite={activeSite}
         />
 
         <div className="mt-10 w-full">
