@@ -197,6 +197,35 @@ describe("FleetHealth", () => {
     expect(links[0]).toHaveAttribute("href", expect.stringContaining("rack=7"));
   });
 
+  it("links each segment to its own status and leaves Healthy unlinked", () => {
+    renderWithRouter(
+      <FleetHealth
+        fleetSize={50}
+        healthyMiners={30}
+        needsAttentionMiners={10}
+        offlineMiners={7}
+        sleepingMiners={3}
+        extraFilterParams="group=12"
+        activeSite={{ kind: "site", id: "8", slug: "austin" }}
+      />,
+    );
+
+    expect(screen.getByRole("link", { name: "10 miners" })).toHaveAttribute(
+      "href",
+      "/austin/fleet/miners?status=needs-attention&group=12",
+    );
+    expect(screen.getByRole("link", { name: "7 miners" })).toHaveAttribute(
+      "href",
+      "/austin/fleet/miners?status=offline&group=12",
+    );
+    expect(screen.getByRole("link", { name: "3 miners" })).toHaveAttribute(
+      "href",
+      "/austin/fleet/miners?status=sleeping&group=12",
+    );
+    expect(screen.getByText("30 miners")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "30 miners" })).not.toBeInTheDocument();
+  });
+
   it("renders mdash for all stats when counts are null (loaded but no data)", () => {
     renderWithRouter(
       <FleetHealth

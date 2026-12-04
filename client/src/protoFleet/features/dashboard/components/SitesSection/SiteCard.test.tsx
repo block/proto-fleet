@@ -75,7 +75,7 @@ describe("SiteCard", () => {
 
     const badge = screen.getByTestId("dashboard-site-card-7-needs-attention");
     expect(badge).toHaveTextContent("20% need attention");
-    expect(badge).toHaveAttribute("href", expect.stringContaining("/austin/fleet/miners?"));
+    expect(badge).toHaveAttribute("href", "/austin/fleet/miners?status=needs-attention");
   });
 
   it("hides the needs-attention badge when nothing needs attention", () => {
