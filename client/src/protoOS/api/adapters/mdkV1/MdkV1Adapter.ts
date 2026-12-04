@@ -32,6 +32,7 @@ import {
   toCanonicalTelemetry,
   toCanonicalTimeSeries,
   toV1CoolingMode,
+  V1_COMMANDS,
 } from "./normalize";
 import type { CoolingMode, MiningTargetUpdate } from "@/protoOS/store/contract";
 import type { PoolInfo } from "@/shared/types/pool";
@@ -79,6 +80,8 @@ const runEmptyBodyCommand = async (request: () => Promise<unknown>): Promise<voi
 };
 
 export class MdkV1Adapter implements MinerAdapter {
+  readonly commands = V1_COMMANDS;
+
   /**
    * @param client   The generated MDK v1 HTTP client.
    * @param getAccessToken Supplies the current bearer token so the adapter can

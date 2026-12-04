@@ -7,8 +7,9 @@ import { useResponsivePopover } from "@/shared/components/Popover";
 import { useClickOutside } from "@/shared/hooks/useClickOutside";
 
 interface GlobalActionsWidgetProps {
-  onBlinkLEDs: () => void;
-  onDownloadLogs: () => void;
+  /** Each action is omitted when the miner does not support its command. */
+  onBlinkLEDs?: () => void;
+  onDownloadLogs?: () => void;
 }
 
 export const GlobalActionsWidget = ({ onBlinkLEDs, onDownloadLogs }: GlobalActionsWidgetProps) => {
@@ -21,15 +22,13 @@ export const GlobalActionsWidget = ({ onBlinkLEDs, onDownloadLogs }: GlobalActio
     ignoreSelectors: [".popover-content"],
   });
 
-  const handleBlinkButton = () => {
-    setIsOpen(false);
-    onBlinkLEDs();
-  };
-
-  const handleDownloadButton = () => {
-    setIsOpen(false);
-    onDownloadLogs();
-  };
+  const closeThen = (action?: () => void) =>
+    action
+      ? () => {
+          setIsOpen(false);
+          action();
+        }
+      : undefined;
 
   return (
     <div className="relative" ref={WidgetRef}>
@@ -44,7 +43,9 @@ export const GlobalActionsWidget = ({ onBlinkLEDs, onDownloadLogs }: GlobalActio
       >
         <Ellipsis width={iconSizes.small} className="h-4 shrink-0" />
       </WidgetWrapper>
-      {isOpen ? <GlobalActionsPopover onBlinkLEDs={handleBlinkButton} onDownloadLogs={handleDownloadButton} /> : null}
+      {isOpen ? (
+        <GlobalActionsPopover onBlinkLEDs={closeThen(onBlinkLEDs)} onDownloadLogs={closeThen(onDownloadLogs)} />
+      ) : null}
     </div>
   );
 };
