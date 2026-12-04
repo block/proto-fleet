@@ -269,7 +269,7 @@ describe("ManageSiteModal", () => {
 
     fireEvent.click(screen.getAllByTestId("manage-site-modal-manage-buildings")[0]);
     fireEvent.click(screen.getByTestId("stub-picker-create-new"));
-    fireEvent.mouseDown(screen.getByText("Multiple"));
+    fireEvent.click(screen.getByText("Multiple"));
     fireEvent.change(screen.getByTestId("building-settings-bulk-count-input"), { target: { value: "3" } });
     fireEvent.change(screen.getByTestId("building-settings-bulk-prefix-input"), { target: { value: "B-" } });
 

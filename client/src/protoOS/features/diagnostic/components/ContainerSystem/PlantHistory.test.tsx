@@ -94,7 +94,7 @@ test("pages fault events using the boundary returned by the controller", async (
   });
   render(<PlantHistory />);
   await openHistory();
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Faults" }));
+  fireEvent.click(screen.getByRole("button", { name: "Faults" }));
   await advance(0);
   expect(screen.getByText("Newer fault · Component unknown")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Older faults" }));
@@ -115,7 +115,7 @@ test("uses the selected temperature unit for targets, limits, and both values of
     ui.setTemperatureUnit("F");
     render(<PlantHistory />);
     await openHistory();
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Events" }));
+    fireEvent.click(screen.getByRole("button", { name: "Events" }));
     await advance(0);
     fireEvent.click(screen.getByText("Operating settings"));
     expect(screen.getByText("89.6 °F")).toBeVisible();
@@ -137,7 +137,7 @@ test("keeps undated events visible when the controller cannot supply the next pa
   });
   render(<PlantHistory />);
   await openHistory();
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Events" }));
+  fireEvent.click(screen.getByRole("button", { name: "Events" }));
   await advance(0);
   expect(screen.getByText("Pump stopped · Component unknown")).toBeInTheDocument();
   expect(screen.getByText("Event time unknown")).toBeInTheDocument();
@@ -153,7 +153,7 @@ test("keeps undated faults separate and summarizes mixed readings without claimi
   });
   render(<PlantHistory />);
   await openHistory();
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Events" }));
+  fireEvent.click(screen.getByRole("button", { name: "Events" }));
   await advance(0);
   expect(screen.getAllByText("Fan 2 · Fault cleared")).toHaveLength(2);
   expect(screen.getByText("Fan 2 · Fault readings changed")).toBeInTheDocument();
@@ -168,7 +168,7 @@ test("shows every event when older firmware repeats or omits identifiers", async
     });
     render(<PlantHistory />);
     await openHistory();
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Events" }));
+    fireEvent.click(screen.getByRole("button", { name: "Events" }));
     await advance(0);
     expect(screen.getAllByText("Fault · pump")).toHaveLength(2);
     expect(screen.getAllByText("Other · Component unknown")).toHaveLength(2);
@@ -191,9 +191,9 @@ test.each([404, 405, 501])("keeps HTTP %s error detail and retries the read", as
   await openHistory();
   expect(screen.getByRole("alert")).toHaveTextContent(fleetError);
 
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Events" }));
+  fireEvent.click(screen.getByRole("button", { name: "Events" }));
   await advance(0);
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Alarms" }));
+  fireEvent.click(screen.getByRole("button", { name: "Alarms" }));
   await advance(0);
   expect(screen.getByText("Valve interlock")).toBeInTheDocument();
   expect(adapter.getPlantHistory).toHaveBeenCalledTimes(3);
@@ -205,23 +205,23 @@ test("shares an unsupported event read across views and keeps live readings and 
   adapter.getPlantHistory.mockRejectedValueOnce(
     new PlantHistoryHttpError(501, "rest", "unimplemented", "No transition journal."),
   );
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Faults" }));
+  fireEvent.click(screen.getByRole("button", { name: "Faults" }));
   await advance(0);
   expect(screen.getByRole("alert")).toHaveTextContent(
     "This connection does not provide event history. No transition journal.",
   );
   expect(screen.getByRole("heading", { name: "Latest fault readings" })).toBeInTheDocument();
 
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Events" }));
+  fireEvent.click(screen.getByRole("button", { name: "Events" }));
   await advance(0);
   expect(screen.getByText("Operating settings")).toBeInTheDocument();
   expect(screen.getByRole("alert")).toHaveTextContent("No transition journal.");
   expect(adapter.getPlantHistory).toHaveBeenCalledTimes(2);
 
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Alarms" }));
+  fireEvent.click(screen.getByRole("button", { name: "Alarms" }));
   await advance(0);
   expect(screen.getByText("Valve interlock")).toBeInTheDocument();
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Events" }));
+  fireEvent.click(screen.getByRole("button", { name: "Events" }));
   await advance(0);
   expect(adapter.getPlantHistory).toHaveBeenCalledTimes(3);
 
@@ -238,7 +238,7 @@ test("shows one notice and both live sections when neither history method is sup
   expect(adapter.getPlantHistory).not.toHaveBeenCalled();
   await openHistory();
   expect(screen.getByRole("alert")).toHaveTextContent("This connection does not provide alarm history.");
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Events" }));
+  fireEvent.click(screen.getByRole("button", { name: "Events" }));
   await advance(0);
 
   expect(screen.queryByRole("button", { name: "Alarms" })).not.toBeInTheDocument();
@@ -280,7 +280,7 @@ test("updates the observation when freshness changes and keeps it steady between
     </Profiler>,
   );
   await openHistory();
-  fireEvent.mouseDown(screen.getByRole("button", { name: "Faults" }));
+  fireEvent.click(screen.getByRole("button", { name: "Faults" }));
   await advance(0);
   expect(screen.getByText(`Last reading ${observedTime}. The age of this reading is unknown.`)).toBeInTheDocument();
 
