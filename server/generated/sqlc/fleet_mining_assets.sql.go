@@ -154,7 +154,8 @@ WITH options AS (
    AND ($9::text = '' OR strpos(lower(r.search_text), lower($9)) > 0)
    AND ((NOT f.no_facility AND NOT EXISTS (
      SELECT 1 FROM jsonb_to_recordset($10::jsonb) AS p(kind int, id bigint) WHERE p.kind IN (1,2)
-   )) OR (f.no_facility AND r.kind=5 AND r.facility_id IS NULL AND (r.group_id IS NOT NULL OR f.no_group)) OR EXISTS (
+   )) OR (f.no_facility AND r.kind=5 AND ((r.group_id IS NOT NULL AND r.rack_building_id IS NULL)
+        OR (f.no_group AND r.group_id IS NULL AND r.facility_id IS NULL))) OR EXISTS (
      SELECT 1 FROM jsonb_to_recordset($10::jsonb) AS p(kind int, id bigint)
      WHERE r.facility_kind = p.kind AND r.facility_id = p.id
    ))

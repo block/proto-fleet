@@ -99,4 +99,20 @@ func TestNoBuildingFilterMatchesNativeMinerReads(t *testing.T) {
 			require.Equal(t, total, result.TotalCount)
 		})
 	}
+
+	// The client sends the bucket as include_no_facility when the Building
+	// filter also names a container. The bucket must keep the same miners.
+	t.Run("no building combined with a container", func(t *testing.T) {
+		result, err := service.List(ctx, org, &pb.ListInventoryRequest{
+			View:              pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS,
+			Ancestors:         []*pb.EntityRef{{Kind: pb.EntityKind_ENTITY_KIND_CONTAINER, Id: 1 << 40}},
+			IncludeNoFacility: true,
+		}, []fleetinventory.Scope{{OrgWide: true}})
+		require.NoError(t, err)
+		var inventoryIDs []string
+		for _, item := range result.Items {
+			inventoryIDs = append(inventoryIDs, identifiers[item.Ref.Id])
+		}
+		require.ElementsMatch(t, []string{"bare-rack", "bare-rack-direct-building"}, inventoryIDs)
+	})
 }
