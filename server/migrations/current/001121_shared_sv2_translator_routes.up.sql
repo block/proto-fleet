@@ -1,3 +1,15 @@
+-- Safely inspect reviewed_binding for the SV2 bridge marker. The column is
+-- opaque TEXT (default ''), so imported/internal targets and non-JSON bindings
+-- must evaluate to false instead of failing with a jsonb cast error.
+CREATE FUNCTION pool_reviewed_binding_uses_sv2_bridge(binding text) RETURNS boolean AS $$
+BEGIN
+    IF binding IS NULL OR NOT pg_input_is_valid(binding, 'jsonb') THEN
+        RETURN false;
+    END IF;
+    RETURN COALESCE((binding::jsonb ->> 'sv2_bridge') = 'true', false);
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
+
 -- Preserve immutable evidence of when a pool target successfully wrote to
 -- hardware so later supersession or retry transitions cannot erase prior bridge
 -- state. applied_at latches on any successful write that may have placed the
@@ -18,8 +30,7 @@ WHERE applied_at IS NULL
   AND (
       state IN ('verified', 'applied_unverified')
       OR (
-          NULLIF(reviewed_binding, '') IS NOT NULL
-          AND (reviewed_binding::jsonb ->> 'sv2_bridge') = 'true'
+          pool_reviewed_binding_uses_sv2_bridge(reviewed_binding)
           AND (
               state = 'different'
               OR (state = 'failed' AND result_code IN ('write_uncertain', 'interrupted'))
@@ -35,8 +46,7 @@ BEGIN
     ELSIF NEW.applied_at IS NULL AND (
         NEW.state IN ('verified', 'applied_unverified')
         OR (
-            NULLIF(NEW.reviewed_binding, '') IS NOT NULL
-            AND (NEW.reviewed_binding::jsonb ->> 'sv2_bridge') = 'true'
+            pool_reviewed_binding_uses_sv2_bridge(NEW.reviewed_binding)
             AND (
                 NEW.state = 'different'
                 OR (NEW.state = 'failed' AND NEW.result_code IN ('write_uncertain', 'interrupted'))
@@ -95,7 +105,7 @@ WHERE EXISTS (
     WHERE t.organization_id = r.organization_id
       AND t.target_kind = 'device'
       AND t.state IN ('pending', 'applying')
-      AND (t.reviewed_binding::jsonb ->> 'sv2_bridge') = 'true'
+      AND pool_reviewed_binding_uses_sv2_bridge(t.reviewed_binding)
       AND rev.slots @> jsonb_build_array(jsonb_build_object('url', r.upstream_url, 'username', r.username))
 )
 OR EXISTS (
@@ -111,7 +121,7 @@ OR EXISTS (
       AND prev.target_kind = 'device'
       AND prev_op.kind = 'apply'
       AND prev.applied_at IS NOT NULL
-      AND (prev.reviewed_binding::jsonb ->> 'sv2_bridge') = 'true'
+      AND pool_reviewed_binding_uses_sv2_bridge(prev.reviewed_binding)
       AND prev_rev.slots @> jsonb_build_array(jsonb_build_object('url', r.upstream_url, 'username', r.username))
       AND NOT EXISTS (
           SELECT 1

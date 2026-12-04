@@ -18,7 +18,7 @@ SELECT EXISTS (
       AND prev.target_id = sqlc.arg(device_id)
       AND prev_op.kind = 'apply'
       AND prev.applied_at IS NOT NULL
-      AND (prev.reviewed_binding::jsonb ->> 'sv2_bridge') = 'true'
+      AND pool_reviewed_binding_uses_sv2_bridge(prev.reviewed_binding)
       AND NOT EXISTS (
           SELECT 1
           FROM pool_configuration_operation_target newer
