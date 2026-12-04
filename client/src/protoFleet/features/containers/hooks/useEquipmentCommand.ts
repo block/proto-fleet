@@ -143,7 +143,7 @@ export function useEquipmentCommand(identifier: string, container: Container | u
     pendingName: current?.name,
     message: current
       ? current.phase === "readback"
-        ? "Write acknowledged; waiting for controller readback…"
+        ? "Waiting for the controller to report the result…"
         : "Equipment command pending…"
       : notice?.identifier === identifier
         ? notice.text
