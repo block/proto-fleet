@@ -22,6 +22,14 @@ export const HISTORY_POLL_INTERVAL_MS = 30_000;
 /** Shorter than the poll interval, so each poll tick refreshes even with timer jitter. */
 export const HISTORY_STALE_MS = HISTORY_POLL_INTERVAL_MS - 5_000;
 const MAX_ENTRIES = 200;
+/** Bucket size for each duration. The entry key holds the duration, so it also fixes the resolution. */
+export const historyIntervalMs: Record<Duration, number> = {
+  "1h": 60_000,
+  "12h": 300_000,
+  "24h": 900_000,
+  "48h": 900_000,
+  "5d": 3_600_000,
+};
 
 type HistoryAdapter = Pick<MinerAdapter, "getContainerHistory">;
 type HistoryWindow = [number, number];
@@ -56,7 +64,6 @@ export interface HistoryLoadRequest {
   duration: Duration;
   selections: ContainerHistorySelection[];
   window: HistoryWindow;
-  intervalMs: number;
   live: boolean;
 }
 
@@ -91,6 +98,17 @@ const touch = (key: string, entry: Entry) => {
 const store = (entry: Entry) => {
   const key = entryKey(entry.seriesKey, entry.duration, entry.window);
   const live = entry.live || entries.get(key)?.live === true;
+  // The latest window moves with each bucket, so keep only the newest latest
+  // window of a series. Otherwise each poll adds an entry for each series.
+  if (live)
+    for (const [otherKey, other] of entries)
+      if (
+        other.live &&
+        other.seriesKey === entry.seriesKey &&
+        other.duration === entry.duration &&
+        other.window[1] < entry.window[1]
+      )
+        entries.delete(otherKey);
   touch(key, { ...entry, live });
   while (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value!);
 };
@@ -119,8 +137,10 @@ const isFresh = (entry: Entry, now: number) => now - entry.fetchedAt < HISTORY_S
 
 /**
  * The cached history to show at once for a query, before any request. A fixed
- * window reads only that window. The latest window can have moved since the last
- * fetch, so it uses the cached latest window that covers the most series.
+ * window reads only that window. For the latest window, each series uses its
+ * newest cached latest window, and the shown window is the newest of these.
+ * Buckets have absolute times, so a series from an older window only lacks the
+ * newest buckets until the refresh completes.
  */
 export function readCachedHistory(
   adapter: HistoryAdapter,
@@ -129,33 +149,26 @@ export function readCachedHistory(
 ): { result: ContainerHistoryResult; window: HistoryWindow; fresh: boolean } | undefined {
   ownedBy(adapter);
   const keys = uniqueKeys(selections).map(([key]) => key);
-  const candidates = new Map<string, Entry[]>();
+  const found = new Map<string, Entry>();
   for (const entry of entries.values()) {
     if (entry.duration !== duration || !keys.includes(entry.seriesKey)) continue;
     const [start, end] = entry.window;
-    const sameStart = start === (startTime ?? end - getDurationMs(duration));
-    if (!sameStart || (endTime === undefined ? !entry.live : end !== endTime)) continue;
-    const id = `${start}|${end}`;
-    candidates.set(id, [...(candidates.get(id) ?? []), entry]);
+    if (start !== (startTime ?? end - getDurationMs(duration))) continue;
+    if (endTime === undefined ? !entry.live : end !== endTime) continue;
+    const other = found.get(entry.seriesKey);
+    if (!other || end > other.window[1]) found.set(entry.seriesKey, entry);
   }
-  let best: Entry[] | undefined;
-  for (const group of candidates.values()) {
-    if (
-      !best ||
-      group.length > best.length ||
-      (group.length === best.length && group[0]!.window[1] > best[0]!.window[1])
-    )
-      best = group;
-  }
-  if (!best) return undefined;
-  for (const entry of best) touch(entryKey(entry.seriesKey, duration, entry.window), entry);
+  const shown = [...found.values()];
+  if (shown.length === 0) return undefined;
+  const window = shown.reduce(
+    (newest, entry) => (entry.window[1] > newest[1] ? entry.window : newest),
+    shown[0]!.window,
+  );
+  for (const entry of shown) touch(entryKey(entry.seriesKey, duration, entry.window), entry);
   return {
-    result: {
-      series: Object.fromEntries(best.map((entry) => [entry.seriesKey, entry.series])),
-      unavailable: [],
-    },
-    window: best[0]!.window,
-    fresh: best.length === keys.length && best.every((entry) => isFresh(entry, now)),
+    result: { series: Object.fromEntries(shown.map((entry) => [entry.seriesKey, entry.series])), unavailable: [] },
+    window,
+    fresh: shown.length === keys.length && shown.every((entry) => isFresh(entry, now) && entry.window[1] === window[1]),
   };
 }
 
@@ -164,13 +177,13 @@ const abortError = () => new DOMException("The operation was aborted.", "AbortEr
 /**
  * Loads one window of history. Fresh cached series need no request. A series
  * that another view is already loading for the same window joins that request.
- * The remaining series go to the adapter in one request, which keeps the
- * adapter's request concurrency limit. A shared request is aborted only when
- * every caller that waits for it is aborted.
+ * The remaining series go to the adapter in one request. The adapter limits the
+ * parallel queries to one controller across all requests. A shared request is
+ * aborted only when every caller that waits for it is aborted.
  */
 export async function loadHistory(
   adapter: HistoryAdapter,
-  { duration, selections, window, intervalMs, live }: HistoryLoadRequest,
+  { duration, selections, window, live }: HistoryLoadRequest,
   options: AdapterRequestOptions = {},
 ): Promise<ContainerHistoryResult> {
   const { signal } = options;
@@ -203,7 +216,7 @@ export async function loadHistory(
         {
           startTime: new Date(window[0]).toISOString(),
           endTime: new Date(window[1]).toISOString(),
-          intervalMs,
+          intervalMs: historyIntervalMs[duration],
           selections: missing.map(([, selection]) => selection),
         },
         { ...options, signal: controller.signal },

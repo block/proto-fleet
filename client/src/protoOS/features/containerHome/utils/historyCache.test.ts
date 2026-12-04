@@ -26,8 +26,11 @@ const latest = (end: number, selections: HistoryLoadRequest["selections"]): Hist
   duration: "1h",
   selections,
   window: [end - HOUR, end],
-  intervalMs: 60_000,
   live: true,
+});
+const fixedWindow = (end: number, selections: HistoryLoadRequest["selections"]) => ({
+  ...latest(end, selections),
+  live: false,
 });
 
 describe("container history cache", () => {
@@ -116,21 +119,25 @@ describe("container history cache", () => {
     expect(adapter.getContainerHistory.mock.calls[1][1]!.signal!.aborted).toBe(true);
   });
 
-  it("shows the latest cached window that covers the most series", async () => {
+  it("shows each series from its newest latest window", async () => {
     const adapter = adapterFor();
     await loadHistory(adapter, latest(HOUR, [{ metric: "hashrate" }, { metric: "power" }]));
     await loadHistory(adapter, latest(2 * HOUR, [{ metric: "hashrate" }]));
     // A fixed window is never shown in place of the latest window.
-    await loadHistory(adapter, { ...latest(3 * HOUR, [{ metric: "hashrate" }, { metric: "power" }]), live: false });
+    await loadHistory(adapter, fixedWindow(3 * HOUR, [{ metric: "hashrate" }, { metric: "power" }]));
 
     const both = readCachedHistory(adapter, {
       duration: "1h",
       selections: [{ metric: "hashrate" }, { metric: "power" }],
     });
-    expect(both?.window).toEqual([0, HOUR]);
-    expect(both?.fresh).toBe(true);
+    expect(both?.window).toEqual([HOUR, 2 * HOUR]);
+    expect(both?.result.series["hashrate:"]?.points[0]?.timestampMs).toBe(HOUR);
+    expect(both?.result.series["power:"]?.points[0]?.timestampMs).toBe(0);
+    // Series from different windows are shown, but they still need a refresh.
+    expect(both?.fresh).toBe(false);
     const one = readCachedHistory(adapter, { duration: "1h", selections: [{ metric: "hashrate" }] });
     expect(one?.window).toEqual([HOUR, 2 * HOUR]);
+    expect(one?.fresh).toBe(true);
     expect(readCachedHistory(adapter, { duration: "12h", selections: [{ metric: "hashrate" }] })).toBeUndefined();
 
     const fixed = readCachedHistory(adapter, { duration: "1h", selections: [{ metric: "power" }], endTime: 3 * HOUR });
@@ -139,6 +146,33 @@ describe("container history cache", () => {
     expect(
       readCachedHistory(adapter, { duration: "1h", selections: [{ metric: "power" }], endTime: 3 * HOUR })?.fresh,
     ).toBe(false);
+  });
+
+  it("keeps only the newest latest window of a series and keeps fixed windows", async () => {
+    const adapter = adapterFor();
+    const hashrate = [{ metric: "hashrate" as const }];
+    await loadHistory(adapter, latest(HOUR, hashrate));
+    await loadHistory(adapter, fixedWindow(HOUR + 60_000, hashrate));
+    // Each poll moves the latest window by one bucket.
+    await loadHistory(adapter, latest(HOUR + 120_000, hashrate));
+    expect(readCachedHistory(adapter, { duration: "1h", selections: hashrate, endTime: HOUR })).toBeUndefined();
+    expect(readCachedHistory(adapter, { duration: "1h", selections: hashrate, endTime: HOUR + 60_000 })).toBeDefined();
+    expect(readCachedHistory(adapter, { duration: "1h", selections: hashrate })?.window[1]).toBe(HOUR + 120_000);
+  });
+
+  it("keeps at most 200 entries and removes the least recently used first", async () => {
+    const adapter = adapterFor();
+    const hashrate = [{ metric: "hashrate" as const }];
+    const read = (hour: number) =>
+      readCachedHistory(adapter, { duration: "1h", selections: hashrate, endTime: hour * HOUR });
+    for (let hour = 1; hour <= 200; hour += 1) await loadHistory(adapter, fixedWindow(hour * HOUR, hashrate));
+    expect(read(1)).toBeDefined();
+    await loadHistory(adapter, fixedWindow(201 * HOUR, hashrate));
+    // Hour 1 was read last, so hour 2 is now the least recently used entry.
+    expect(read(2)).toBeUndefined();
+    expect(read(1)).toBeDefined();
+    expect(read(3)).toBeDefined();
+    expect(read(201)).toBeDefined();
   });
 
   it("clears the cache for another adapter or after a device reset", async () => {

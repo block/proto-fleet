@@ -138,6 +138,49 @@ describe("Board history section", () => {
     );
   });
 
+  it("does not page back from an older cached window on a revisit", async () => {
+    const now = Date.parse("2026-11-16T00:00:00Z");
+    const telemetryNow = vi.fn().mockReturnValue(now);
+    const respond = ({ endTime, selections }: ContainerHistoryRequest) => ({
+      series: {
+        [containerHistoryKey(selections[0])]: {
+          units: "TH/s",
+          bucketSizeMs: 15 * 60_000,
+          points: [{ timestampMs: Date.parse(endTime) - 15 * 60_000, value: 75 }],
+        },
+      },
+      unavailable: [],
+    });
+    const getContainerHistory = vi.fn(async (request: ContainerHistoryRequest) => respond(request));
+    mocks.adapter = { getContainerHistory, telemetryNow } as unknown as MinerAdapter;
+    const first = render(<BoardHistorySection mac={MAC} />);
+    await screen.findByRole("figure");
+    first.unmount();
+
+    // The latest window moves while the user is away.
+    telemetryNow.mockReturnValue(now + 3_600_000);
+    let answer!: () => void;
+    getContainerHistory.mockImplementationOnce(
+      (request) => new Promise((resolve) => (answer = () => resolve(respond(request)))),
+    );
+    const user = userEvent.setup();
+    render(<BoardHistorySection mac={MAC} />);
+    const performance = within(screen.getByRole("region", { name: "Board performance history" }));
+    const earlier = performance.getByRole("button", { name: "Earlier" });
+    expect(performance.getByRole("figure")).toBeVisible();
+    expect(earlier).toBeDisabled();
+    await waitFor(() => expect(getContainerHistory).toHaveBeenCalledTimes(2));
+    await act(async () => answer());
+    await waitFor(() => expect(earlier).toBeEnabled());
+    await user.click(earlier);
+    await waitFor(() =>
+      expect(getContainerHistory).toHaveBeenLastCalledWith(
+        expect.objectContaining({ endTime: "2026-11-15T01:00:00.000Z" }),
+        expect.anything(),
+      ),
+    );
+  });
+
   it("includes a partial last raw window and directs users to older hourly history", async () => {
     const now = Date.parse("2026-11-16T10:22:00Z");
     const cutoff = "2026-08-18T10:00:00.000Z";
