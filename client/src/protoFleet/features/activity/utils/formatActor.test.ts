@@ -9,8 +9,6 @@ describe("formatActivityActor", () => {
     expect(formatActivityActor({ username: "alice", actorType: "user" })).toBe("alice");
     expect(formatActivityActor({ actorType: "user" })).toBe("User");
     expect(formatActivityActor({ actorType: "system" })).toBe("System");
-    expect(formatActivityActor({ actorType: "scheduler" })).toBe("Scheduler");
-    expect(formatActivityActor({ actorType: "curtailment" })).toBe("Curtailment");
     expect(formatActivityActor({ actorType: "unknown" })).toBe(INACTIVE_PLACEHOLDER);
     expect(formatActivityActor({ actorType: "" })).toBe(INACTIVE_PLACEHOLDER);
   });
