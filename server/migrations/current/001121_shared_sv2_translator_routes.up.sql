@@ -82,7 +82,7 @@ CREATE TABLE sv2_translator_route (
     released_at timestamptz,
     CONSTRAINT pk_sv2_translator_route PRIMARY KEY (organization_id, upstream_url, username),
     CONSTRAINT uq_sv2_translator_route_listen_port UNIQUE (listen_port),
-    CONSTRAINT ck_sv2_translator_route_listen_port CHECK (listen_port BETWEEN 34000 AND 38999)
+    CONSTRAINT ck_sv2_translator_route_listen_port CHECK (listen_port BETWEEN 24000 AND 28999)
 );
 
 -- Single source of truth for routes that must remain running and must not be

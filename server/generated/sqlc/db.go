@@ -114,6 +114,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.anyDeviceHasBlockingFrigateUpdateJobStmt, err = db.PrepareContext(ctx, anyDeviceHasBlockingFrigateUpdateJob); err != nil {
 		return nil, fmt.Errorf("error preparing query AnyDeviceHasBlockingFrigateUpdateJob: %w", err)
 	}
+	if q.anyDeviceUsesSV2TranslatorBridgeStmt, err = db.PrepareContext(ctx, anyDeviceUsesSV2TranslatorBridge); err != nil {
+		return nil, fmt.Errorf("error preparing query AnyDeviceUsesSV2TranslatorBridge: %w", err)
+	}
 	if q.anyPendingActivationPoolHandoffStmt, err = db.PrepareContext(ctx, anyPendingActivationPoolHandoff); err != nil {
 		return nil, fmt.Errorf("error preparing query AnyPendingActivationPoolHandoff: %w", err)
 	}
@@ -4257,6 +4260,11 @@ func (q *Queries) Close() error {
 	if q.anyDeviceHasBlockingFrigateUpdateJobStmt != nil {
 		if cerr := q.anyDeviceHasBlockingFrigateUpdateJobStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing anyDeviceHasBlockingFrigateUpdateJobStmt: %w", cerr)
+		}
+	}
+	if q.anyDeviceUsesSV2TranslatorBridgeStmt != nil {
+		if cerr := q.anyDeviceUsesSV2TranslatorBridgeStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing anyDeviceUsesSV2TranslatorBridgeStmt: %w", cerr)
 		}
 	}
 	if q.anyPendingActivationPoolHandoffStmt != nil {
@@ -10978,6 +10986,7 @@ type Queries struct {
 	advanceRecoveredDeviceWriteFenceStmt                        *sql.Stmt
 	allDevicesBelongToOrgStmt                                   *sql.Stmt
 	anyDeviceHasBlockingFrigateUpdateJobStmt                    *sql.Stmt
+	anyDeviceUsesSV2TranslatorBridgeStmt                        *sql.Stmt
 	anyPendingActivationPoolHandoffStmt                         *sql.Stmt
 	appendFirmwareRolloutDevicesStmt                            *sql.Stmt
 	appendHostedReportArtifactChunkStmt                         *sql.Stmt
@@ -12344,6 +12353,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		advanceRecoveredDeviceWriteFenceStmt:                        q.advanceRecoveredDeviceWriteFenceStmt,
 		allDevicesBelongToOrgStmt:                                   q.allDevicesBelongToOrgStmt,
 		anyDeviceHasBlockingFrigateUpdateJobStmt:                    q.anyDeviceHasBlockingFrigateUpdateJobStmt,
+		anyDeviceUsesSV2TranslatorBridgeStmt:                        q.anyDeviceUsesSV2TranslatorBridgeStmt,
 		anyPendingActivationPoolHandoffStmt:                         q.anyPendingActivationPoolHandoffStmt,
 		appendFirmwareRolloutDevicesStmt:                            q.appendFirmwareRolloutDevicesStmt,
 		appendHostedReportArtifactChunkStmt:                         q.appendHostedReportArtifactChunkStmt,

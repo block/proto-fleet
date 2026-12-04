@@ -52,8 +52,8 @@ services:
       # SV2_TRANSLATOR_ADVERTISE_HOST.
       SV2_TRANSLATOR_AUTO_ADVERTISE_SUBNETS: "${SV2_TRANSLATOR_AUTO_ADVERTISE_SUBNETS:-192.168.2.0/24}"
       # Match the published host port range below so allocated routes are always reachable.
-      SV2_TRANSLATOR_PORT_MIN: "${SV2_TRANSLATOR_PORT_MIN:-34000}"
-      SV2_TRANSLATOR_PORT_MAX: "${SV2_TRANSLATOR_PORT_MAX:-34049}"
+      SV2_TRANSLATOR_PORT_MIN: "${SV2_TRANSLATOR_PORT_MIN:-24000}"
+      SV2_TRANSLATOR_PORT_MAX: "${SV2_TRANSLATOR_PORT_MAX:-24049}"
     depends_on:
       timescaledb:
         condition: service_healthy
@@ -64,7 +64,7 @@ services:
       - fleet-network
     ports:
       - "4000:4000"
-      - "34000-34049:34000-34049"
+      - "24000-24049:24000-24049"
 
   timescaledb:
     extends:

@@ -9,7 +9,66 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/lib/pq"
 )
+
+const anyDeviceUsesSV2TranslatorBridge = `-- name: AnyDeviceUsesSV2TranslatorBridge :one
+SELECT (
+    EXISTS (
+        SELECT 1
+        FROM pool_configuration_operation_target t
+        WHERE t.organization_id = $1
+          AND t.target_kind = 'device'
+          AND t.target_id = ANY($2::bigint[])
+          AND t.state IN ('pending', 'applying')
+          AND pool_reviewed_binding_uses_sv2_bridge(t.reviewed_binding)
+    )
+    OR EXISTS (
+        SELECT 1
+        FROM pool_configuration_operation_target prev
+        JOIN pool_configuration_operation prev_op ON prev_op.organization_id = prev.organization_id
+         AND prev_op.operation_id = prev.operation_id
+        WHERE prev.organization_id = $1
+          AND prev.target_kind = 'device'
+          AND prev.target_id = ANY($2::bigint[])
+          AND prev_op.kind = 'apply'
+          AND prev.applied_at IS NOT NULL
+          AND pool_reviewed_binding_uses_sv2_bridge(prev.reviewed_binding)
+          AND NOT EXISTS (
+              SELECT 1
+              FROM pool_configuration_operation_target newer
+              JOIN pool_configuration_operation newer_op ON newer_op.organization_id = newer.organization_id
+               AND newer_op.operation_id = newer.operation_id
+              WHERE newer.organization_id = prev.organization_id
+                AND newer.target_kind = 'device'
+                AND newer.target_id = prev.target_id
+                AND (
+                    (newer_op.kind = 'apply' AND newer.confirmed_at IS NOT NULL)
+                    OR (newer_op.kind = 'clear' AND newer.state = 'completed')
+                )
+                AND (newer.assignment_version, COALESCE(newer.confirmed_at, newer.updated_at))
+                  > (prev.assignment_version, COALESCE(prev.applied_at, prev.updated_at))
+          )
+    )
+)::boolean
+`
+
+type AnyDeviceUsesSV2TranslatorBridgeParams struct {
+	OrganizationID int64
+	DeviceIds      []int64
+}
+
+// Reports whether any of the target devices has a pending/applying bridged
+// pool write or an unreplaced applied bridged write (no strictly newer
+// confirmed apply or completed clear). Used during device deletion/unpairing
+// to prevent shutting down a bridge that a miner still depends on.
+func (q *Queries) AnyDeviceUsesSV2TranslatorBridge(ctx context.Context, arg AnyDeviceUsesSV2TranslatorBridgeParams) (bool, error) {
+	row := q.queryRow(ctx, q.anyDeviceUsesSV2TranslatorBridgeStmt, anyDeviceUsesSV2TranslatorBridge, arg.OrganizationID, pq.Array(arg.DeviceIds))
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
 
 const clearReleasedOnActiveSV2TranslatorRoutes = `-- name: ClearReleasedOnActiveSV2TranslatorRoutes :exec
 UPDATE sv2_translator_route r

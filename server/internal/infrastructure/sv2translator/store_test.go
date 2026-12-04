@@ -71,8 +71,8 @@ func TestSQLRouteStoreConcurrentGetOrCreateAndQuarantine(t *testing.T) {
 		}
 	}
 	assert.NotEqual(t, portA, portB)
-	assert.GreaterOrEqual(t, portA, int32(34000))
-	assert.GreaterOrEqual(t, portB, int32(34000))
+	assert.GreaterOrEqual(t, portA, int32(24000))
+	assert.GreaterOrEqual(t, portB, int32(24000))
 
 	// Tombstone idle routes without deleting them yet (quarantine window still active).
 	now := time.Now()
@@ -699,26 +699,26 @@ func TestSQLRouteStoreRespectsConfiguredPortRange(t *testing.T) {
 	orgID, err := q.CreateOrganization(ctx, sqlc.CreateOrganizationParams{OrgID: uuid.NewString(), Name: "SV2 Port Range Org"})
 	require.NoError(t, err)
 
-	_, err = NewSQLRouteStoreWithPortRange(conn, 33999, 34049)
+	_, err = NewSQLRouteStoreWithPortRange(conn, 23999, 24049)
 	require.Error(t, err)
-	_, err = NewSQLRouteStoreWithPortRange(conn, 34050, 34049)
+	_, err = NewSQLRouteStoreWithPortRange(conn, 24050, 24049)
 	require.Error(t, err)
 
-	store, err := NewSQLRouteStoreWithPortRange(conn, 34000, 34001)
+	store, err := NewSQLRouteStoreWithPortRange(conn, 24000, 24001)
 	require.NoError(t, err)
 
 	r1, err := store.GetOrCreate(ctx, orgID, "stratum2+tcp://p1.example.com:3333/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72", "u1")
 	require.NoError(t, err)
-	assert.Equal(t, int32(34000), r1.ListenPort)
+	assert.Equal(t, int32(24000), r1.ListenPort)
 
 	r2, err := store.GetOrCreate(ctx, orgID, "stratum2+tcp://p2.example.com:3333/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72", "u2")
 	require.NoError(t, err)
-	assert.Equal(t, int32(34001), r2.ListenPort)
+	assert.Equal(t, int32(24001), r2.ListenPort)
 
-	// 3rd distinct route must fail cleanly instead of allocating unpublished port 34002.
+	// 3rd distinct route must fail cleanly instead of allocating unpublished port 24002.
 	_, err = store.GetOrCreate(ctx, orgID, "stratum2+tcp://p3.example.com:3333/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72", "u3")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "34000-34001")
+	assert.Contains(t, err.Error(), "24000-24001")
 }
 
 func TestSQLRouteStoreInterruptedBridgedWriteSurvivesSupersession(t *testing.T) {
