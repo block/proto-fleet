@@ -234,8 +234,6 @@ func TestPair_NodeOnlyAllDevicesReportsUnroutedMatches(t *testing.T) {
 	assert.Equal(t, "online-success", batch[0].GetDeviceIdentifier())
 	assert.Equal(t, "online-failed", batch[1].GetDeviceIdentifier())
 
-	// If discovery changes during pairing, report the miner that matched when
-	// the request started.
 	_, err = db.Exec(`UPDATE discovered_device SET is_active = FALSE
 		WHERE org_id = 1 AND device_identifier = 'offline-discovery'`)
 	require.NoError(t, err)

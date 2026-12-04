@@ -48,11 +48,7 @@ func TestDiscover_NodeOnly(t *testing.T) {
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
 			runner := &stubFleetNodeDiscoveryRunner{nodeIDs: []int64{7}}
-			client := discoveryClientForHandler(t, &Handler{
-				pairingSvc:        pairingdomain.NewService(nil, &alreadyPairedLookupStore{}, nil, nil, nil, nil, nil, nil, nil),
-				discovery:         runner,
-				nodeOnlyDiscovery: true,
-			})
+			client := discoveryClientForHandler(t, nodeOnlyDiscoveryHandler(runner))
 			stream, err := client.Discover(t.Context(), connect.NewRequest(test.request))
 			require.NoError(t, err)
 			var devices []*pb.Device
@@ -77,11 +73,7 @@ func TestDiscover_NodeOnly(t *testing.T) {
 }
 
 func TestDiscover_NodeOnlyWithoutEligibleNodes(t *testing.T) {
-	client := discoveryClientForHandler(t, &Handler{
-		pairingSvc:        pairingdomain.NewService(nil, &alreadyPairedLookupStore{}, nil, nil, nil, nil, nil, nil, nil),
-		discovery:         &stubFleetNodeDiscoveryRunner{},
-		nodeOnlyDiscovery: true,
-	})
+	client := discoveryClientForHandler(t, nodeOnlyDiscoveryHandler(&stubFleetNodeDiscoveryRunner{}))
 	req := &pb.DiscoverRequest{Mode: &pb.DiscoverRequest_NetworkScan{NetworkScan: &pb.NetworkScanModeRequest{
 		UseFleetNodeLocalSubnet: true,
 	}}}
@@ -95,11 +87,7 @@ func TestDiscover_NodeOnlyWithoutEligibleNodes(t *testing.T) {
 
 func TestDiscover_NodeOnlyRejectsMDNS(t *testing.T) {
 	runner := &stubFleetNodeDiscoveryRunner{nodeIDs: []int64{7}}
-	client := discoveryClientForHandler(t, &Handler{
-		pairingSvc:        pairingdomain.NewService(nil, &alreadyPairedLookupStore{}, nil, nil, nil, nil, nil, nil, nil),
-		discovery:         runner,
-		nodeOnlyDiscovery: true,
-	})
+	client := discoveryClientForHandler(t, nodeOnlyDiscoveryHandler(runner))
 	req := &pb.DiscoverRequest{Mode: &pb.DiscoverRequest_Mdns{Mdns: &pb.MDNSModeRequest{
 		ServiceType: "_fleet._tcp", TimeoutSeconds: 1,
 	}}}
@@ -111,6 +99,14 @@ func TestDiscover_NodeOnlyRejectsMDNS(t *testing.T) {
 	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(stream.Err()))
 	require.ErrorContains(t, stream.Err(), "discovery is not supported on fleet nodes")
 	require.Empty(t, runner.requests)
+}
+
+func nodeOnlyDiscoveryHandler(runner *stubFleetNodeDiscoveryRunner) *Handler {
+	return &Handler{
+		pairingSvc:        pairingdomain.NewService(nil, &alreadyPairedLookupStore{}, nil, nil, nil, nil, nil, nil, nil),
+		discovery:         runner,
+		nodeOnlyDiscovery: true,
+	}
 }
 
 func TestDiscover_RejectsNonPrivateDirectServerTarget(t *testing.T) {
