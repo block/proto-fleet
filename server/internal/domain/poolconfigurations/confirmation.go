@@ -85,6 +85,11 @@ func (s *Service) ConfirmReview(ctx context.Context, accountID, reviewID string,
 			result, err = s.repository.ConfirmReview(ctx, q, p.Scope, p.ActorID, reviewID, s.equipment, nil)
 			result.Replay = replay
 		} else {
+			if admission.kind == "edit" {
+				if err := requireInteractiveDefaultEdit(ctx, q, p, reviewID); err != nil {
+					return ReviewedSave{}, err
+				}
+			}
 			result, err = s.repository.ConfirmReview(ctx, q, p.Scope, p.ActorID, reviewID, s.equipment, authorize)
 		}
 		if err != nil {
