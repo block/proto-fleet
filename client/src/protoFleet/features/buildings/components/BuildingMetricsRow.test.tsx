@@ -76,7 +76,7 @@ describe("BuildingMetricsRow", () => {
     expect(screen.getByTestId("building-metric-online")).toHaveTextContent("1,180 / 1,200");
   });
 
-  it("renders the power tile with an em dash on the capacity side when capacity is unset", () => {
+  it("renders only the used power when capacity is unset", () => {
     render(
       <BuildingMetricsRow
         powerCapacityKw={0}
@@ -89,6 +89,6 @@ describe("BuildingMetricsRow", () => {
         })}
       />,
     );
-    expect(screen.getByTestId("building-metric-power")).toHaveTextContent("5.0 / — MW");
+    expect(screen.getByTestId("building-metric-power-value")).toHaveTextContent(/^5\.0 MW$/);
   });
 });

@@ -11,7 +11,7 @@ import Button, { sizes, variants } from "@/shared/components/Button";
 import Metric from "@/shared/components/Metric";
 import SkeletonBar from "@/shared/components/SkeletonBar";
 import { useInViewport } from "@/shared/hooks/useInViewport";
-import { convertCtoF, formatHashrate, formatPowerMwOrDash } from "@/shared/utils/telemetryFormat";
+import { convertCtoF, formatHashrate, formatPower } from "@/shared/utils/telemetryFormat";
 
 // Integer-rounded temperature range (e.g. "30–60 °C"). The shared
 // formatTempRange renders one decimal per bound, which wraps to two lines in
@@ -62,7 +62,7 @@ const SiteCard = ({ site, className }: SiteCardProps) => {
   const hashrateValue =
     stats === undefined ? undefined : stats.hashrateReportingCount > 0 ? formatHashrate(stats.totalHashrateThs) : null;
   const powerValue =
-    stats === undefined ? undefined : stats.powerReportingCount > 0 ? formatPowerMwOrDash(stats.totalPowerKw) : null;
+    stats === undefined ? undefined : stats.powerReportingCount > 0 ? formatPower(stats.totalPowerKw) : null;
   const temperatureValue =
     stats === undefined
       ? undefined
@@ -112,7 +112,12 @@ const SiteCard = ({ site, className }: SiteCardProps) => {
           variant="compact"
           testId={`dashboard-site-card-${idText}-hashrate`}
         />
-        <Metric label="Power" value={powerValue} variant="compact" testId={`dashboard-site-card-${idText}-power`} />
+        <Metric
+          label="Miner power"
+          value={powerValue}
+          variant="compact"
+          testId={`dashboard-site-card-${idText}-power`}
+        />
         <Metric
           label="Temperature"
           value={temperatureValue}

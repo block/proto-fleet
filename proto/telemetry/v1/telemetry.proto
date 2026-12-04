@@ -341,6 +341,10 @@ message Metric {
     google.protobuf.Timestamp open_time = 2;
     repeated AggregatedValue aggregated_values = 3; // e.g., AVERAGE, MIN, MAX
     int32 device_count = 4; // Number of devices reporting this metric
+    // True when no efficiency was stored for the bucket and the server derives
+    // the average from the total power and total hashrate of the same bucket.
+    // A derived value is an estimate. Only efficiency metrics can be derived.
+    bool derived = 9;
 }
 
 message GetCombinedMetricsResponse {

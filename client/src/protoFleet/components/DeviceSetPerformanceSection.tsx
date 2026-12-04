@@ -1,10 +1,12 @@
-import { useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 import clsx from "clsx";
 
 import { AggregationType, MeasurementType, type Metric } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
+import EfficiencyEstimateNote from "@/protoFleet/components/EfficiencyEstimateNote";
 import LineChart from "@/protoFleet/components/LineChart";
 import { useTemperatureUnit } from "@/protoFleet/store";
 import { padChartDataWithNulls } from "@/protoFleet/utils/chartDataPadding";
+import { hasDerivedEfficiency } from "@/protoFleet/utils/derivedEfficiency";
 import {
   normalizeEfficiencyToJTH,
   normalizeHashrateToTHs,
@@ -106,8 +108,11 @@ function ChartPanel({
   transform,
   formatStat,
   connectNulls,
+  note,
 }: {
   label: string;
+  /** Shown under the chart when the series needs an explanation. */
+  note?: ReactNode;
   cardSurface?: "elevated" | "overlay";
   connectNulls?: boolean;
   metrics: Metric[] | undefined;
@@ -230,6 +235,7 @@ function ChartPanel({
             </div>
           </div>
         ) : null}
+        {note}
       </div>
     </ChartWidget>
   );
@@ -264,6 +270,7 @@ export function DeviceSetPerformanceSection({
     () => allMetrics?.filter((m) => m.measurementType === MeasurementType.POWER),
     [allMetrics],
   );
+  const efficiencyIsEstimated = useMemo(() => hasDerivedEfficiency(efficiencyMetrics), [efficiencyMetrics]);
   const hashrateTransform = useMemo(
     () => (metrics: Metric[]) => {
       const chartData = transformMetrics(metrics, inputUnits === "display" ? identity : normalizeHashrateToTHs);
@@ -374,6 +381,7 @@ export function DeviceSetPerformanceSection({
         duration={duration}
         transform={efficiencyTransform}
         formatStat={defaultFormatStat}
+        note={efficiencyIsEstimated ? <EfficiencyEstimateNote /> : undefined}
       />
       <ChartPanel
         cardSurface={cardSurface}
