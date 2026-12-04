@@ -350,6 +350,18 @@ func (q *retryingQuerier) AnyDeviceHasBlockingFrigateUpdateJob(ctx context.Conte
 	return result, err
 }
 
+func (q *retryingQuerier) AnyDeviceUsesSV2TranslatorBridge(ctx context.Context, arg AnyDeviceUsesSV2TranslatorBridgeParams) (bool, error) {
+	var result bool
+	err := q.retrier.RetryQuery(ctx, "AnyDeviceUsesSV2TranslatorBridge", func() error {
+		callResult, callErr := q.next.AnyDeviceUsesSV2TranslatorBridge(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) AnyPendingActivationPoolHandoff(ctx context.Context, arg AnyPendingActivationPoolHandoffParams) (bool, error) {
 	var result bool
 	err := q.retrier.RetryQuery(ctx, "AnyPendingActivationPoolHandoff", func() error {

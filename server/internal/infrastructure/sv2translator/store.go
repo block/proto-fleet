@@ -13,8 +13,12 @@ import (
 )
 
 const (
-	DefaultPortMin int32 = 34000
-	DefaultPortMax int32 = 38999
+	// DefaultPortMin and DefaultPortMax stay below both Linux's default
+	// ephemeral source-port range (32768-60999) and the IANA/BSD/macOS
+	// ephemeral range (49152-65535) so outbound connections in host-network
+	// deployments cannot collide with translator_sv2 listeners.
+	DefaultPortMin int32 = 24000
+	DefaultPortMax int32 = 28999
 )
 
 type Route struct {
