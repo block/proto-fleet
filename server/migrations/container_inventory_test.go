@@ -44,6 +44,17 @@ func TestHashboardMigrationRoundTrip(t *testing.T) {
 
 func TestModuleIssuesMigrationRoundTrip(t *testing.T) {
 	db := testutil.GetTestDB(t)
+	// The asset view reads the issue columns, so roll its migration back first
+	// and apply it again last.
+	stateFromIssues := func(direction string) {
+		t.Helper()
+		script, err := migrations.Current.ReadFile("current/001121_shared_module_state_from_issues." + direction + ".sql")
+		require.NoError(t, err)
+		_, err = db.ExecContext(t.Context(), string(script))
+		require.NoError(t, err)
+	}
+	stateFromIssues("down")
+	defer stateFromIssues("up")
 	for _, direction := range []string{"down", "up"} {
 		script, err := migrations.Current.ReadFile("current/001002_internal_container_module_issues." + direction + ".sql")
 		require.NoError(t, err)
