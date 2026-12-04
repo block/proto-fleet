@@ -154,10 +154,11 @@ WITH actor AS (
  GROUP BY m.account_id
 ), discrepancy_counts AS (
  -- Reconcile allocations against current evidence in one grouped read, without
- -- fetching each client's full inventory. The same classification backs the
- -- per-client review list, so a count and its rows never disagree.
+ -- fetching each client's full inventory. The count is actionable discrepancies
+ -- only: inventory-unavailable is a caution the operator cannot act on until the
+ -- hardware is back, surfaced separately by inventory_available.
  SELECT d.client_id,
-        count(*)::bigint AS discrepancy_count,
+        count(*) FILTER (WHERE d.condition<>'inventory_unavailable')::bigint AS discrepancy_count,
         bool_and(d.condition<>'inventory_unavailable') AS inventory_available
  FROM hosted_hashboard_allocation_discrepancy d JOIN management_clients c ON c.id=d.client_id
  WHERE d.organization_id=$3

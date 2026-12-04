@@ -1297,6 +1297,7 @@ describe("account mining asset allocation", () => {
     expect(client.replaceAccountHashboard).toHaveBeenCalledWith({
       accountId,
       pairs: [{ oldBoard: discrepancy.oldBoard, replacementBoard: discrepancy.suggestedBoard }],
+      fromDiscrepancy: true,
     });
     expect(pushToast).toHaveBeenCalledExactlyOnceWith({
       message: "Hashboard allocation transferred.",

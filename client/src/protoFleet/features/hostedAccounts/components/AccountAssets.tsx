@@ -3,7 +3,7 @@ import clsx from "clsx";
 
 import { useRequiredAccountScope } from "../AccountScope";
 import { ACCOUNT_READ_TIMEOUT_MS } from "../api";
-import { conditionLabel, oldLabel } from "../assetDiscrepancy";
+import { conditionLabel, discrepancyToneClass, oldLabel } from "../assetDiscrepancy";
 import { isStaleAssetSelection, reviewedAssetSelection } from "../assetSelection";
 import { accountPath, can } from "../capabilities";
 import { useAccountQuery } from "../useAccountQuery";
@@ -236,6 +236,15 @@ const AccountAssets = ({
     }
     return map;
   }, [discrepancyData]);
+  // Keep the open review dialog pointed at the latest discrepancy for its board.
+  // On a stale-selection conflict the dialog refetches but holds its own prop, so
+  // without this it keeps re-sending the rejected revisions; re-resolve from the
+  // refreshed map (or close when the board no longer has an open discrepancy).
+  // Derived in render, converging once reviewing matches, like the reset below.
+  if (reviewing?.oldBoard) {
+    const latest = discrepancyByBoard.get(String(reviewing.oldBoard.id)) ?? null;
+    if (latest !== reviewing) setReviewing(latest);
+  }
   const canManageReview = showReview && !!discrepancyData?.canManage && !readOnly && !child?.suspended;
   const rowDiscrepancy = (asset: AccountAsset): AssetDiscrepancy | undefined => {
     if (!showReview) return undefined;
@@ -258,7 +267,7 @@ const AccountAssets = ({
     return (
       <button
         type="button"
-        className="flex min-w-0 items-center gap-1.5 text-left text-intent-critical-fill focus-visible:outline-2 focus-visible:outline-offset-2"
+        className={`flex min-w-0 items-center gap-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 ${discrepancyToneClass(found)}`}
         onClick={() => setReviewing(found)}
       >
         <Alert width={iconSizes.small} className="shrink-0" />
@@ -281,8 +290,9 @@ const AccountAssets = ({
     }
     return <AccountAssetCell asset={asset} column="name" />;
   };
-  // The critical flag mirrors the Miner list: an icon beside the asset name that
-  // opens the same review dialog as the discrepancy cell.
+  // The flag mirrors the Miner list: an icon beside the asset name that opens the
+  // same review dialog as the discrepancy cell. Its color tracks severity — red
+  // for an actionable discrepancy, amber for the inventory-unavailable caution.
   const nameFlag = (asset: AccountAsset) => {
     const found = rowDiscrepancy(asset);
     if (!found) return null;
@@ -294,7 +304,7 @@ const AccountAssets = ({
         className="flex shrink-0 cursor-pointer items-center transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2"
         onClick={() => setReviewing(found)}
       >
-        <Alert width={iconSizes.small} className="text-intent-critical-fill" />
+        <Alert width={iconSizes.small} className={discrepancyToneClass(found)} />
       </button>
     );
   };

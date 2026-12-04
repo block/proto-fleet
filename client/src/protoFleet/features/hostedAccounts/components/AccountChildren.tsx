@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { useRequiredAccountScope } from "../AccountScope";
 import { ACCOUNT_READ_TIMEOUT_MS } from "../api";
-import { needsAssetReview } from "../assetReview";
+import { hasActionableAssetDiscrepancy, needsAssetReview } from "../assetReview";
 import { accountManagementPath, accountPath, can, capabilities, ticketingDescription } from "../capabilities";
 import { useHostedAccounts } from "../HostedAccountsContext";
 import { useAccountQuery } from "../useAccountQuery";
@@ -15,7 +15,7 @@ import { CapabilityFields } from "./CapabilityFields";
 import type { Account } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
-import { Alert, DismissCircle } from "@/shared/assets/icons";
+import { Alert } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";
 import Breadcrumb from "@/shared/components/Breadcrumb";
 import Button, { sizes } from "@/shared/components/Button";
@@ -190,7 +190,14 @@ const AccountChildren = () => {
                   <div className="flex min-w-0 items-center gap-1.5">
                     {account.depth === 0 && needsAssetReview(child) ? (
                       <span role="img" aria-label="Needs asset review" className="flex shrink-0">
-                        <Alert width={iconSizes.small} className="text-intent-warning-fill" />
+                        <Alert
+                          width={iconSizes.small}
+                          className={
+                            hasActionableAssetDiscrepancy(child)
+                              ? "text-intent-critical-fill"
+                              : "text-intent-warning-fill"
+                          }
+                        />
                       </span>
                     ) : null}
                     <Button
@@ -245,21 +252,24 @@ const AccountChildren = () => {
                 component: (child) => {
                   const summary = child.managementSummary;
                   if (!summary) return "—";
-                  if (!summary.inventoryAvailable || summary.assetDiscrepancyCount > 0n) {
-                    const label = !summary.inventoryAvailable
-                      ? "Inventory unavailable"
-                      : `${summary.assetDiscrepancyCount.toLocaleString()} need${summary.assetDiscrepancyCount === 1n ? "s" : ""} review`;
+                  if (summary.assetDiscrepancyCount > 0n || !summary.inventoryAvailable) {
+                    // An actionable discrepancy dominates and shows red; otherwise the
+                    // only flag is the inventory-unavailable caution, shown amber.
+                    const actionable = summary.assetDiscrepancyCount > 0n;
+                    const label = actionable
+                      ? `${summary.assetDiscrepancyCount.toLocaleString()} need${summary.assetDiscrepancyCount === 1n ? "s" : ""} review`
+                      : "Inventory unavailable";
                     return (
                       <Button
                         variant="textOnly"
-                        textColor="text-intent-critical-fill"
+                        textColor={actionable ? "text-intent-critical-fill" : "text-intent-warning-fill"}
                         className="justify-start text-left font-normal"
                         textOnlyUnderlineOnHover={false}
                         to={accountManagementPath(child.accountId, "assets")}
                         onClick={(event) => event.stopPropagation()}
                       >
                         <span className="flex items-center gap-1.5">
-                          <DismissCircle width={iconSizes.small} className="shrink-0" />
+                          <Alert width={iconSizes.small} className="shrink-0" />
                           {label}
                         </span>
                       </Button>

@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo } from "react";
 
 import { ACCOUNT_READ_TIMEOUT_MS, createAccountConnection } from "./api";
-import { needsAssetReview } from "./assetReview";
+import { hasActionableAssetDiscrepancy } from "./assetReview";
 import { can } from "./capabilities";
 import { useHostedAccounts } from "./HostedAccountsContext";
 import { useAccountQuery } from "./useAccountQuery";
@@ -14,10 +14,11 @@ export type ClientAssetDiscrepancies = {
   loading: boolean;
 };
 
-// Surfaces, at the host level, which client accounts currently need asset
-// discrepancy review. Mirrors the settings → Clients list: it scopes to the
-// host root account the viewer can allocate from and reuses the same
-// `needsAssetReview` predicate so both views stay in agreement.
+// Surfaces, at the host level, which client accounts have an actionable asset
+// discrepancy for the Complete setup card. Scopes to the host root account the
+// viewer can allocate from. Uses `hasActionableAssetDiscrepancy` rather than
+// `needsAssetReview`: the card prompts a resolution, so it omits the
+// inventory-unavailable caution, which has no action until the hardware returns.
 export const useClientAssetDiscrepancies = (): ClientAssetDiscrepancies => {
   const directory = useHostedAccounts();
   const root = directory?.accounts.find((account) => account.depth === 0 && can(account, 16n));
@@ -40,7 +41,7 @@ export const useClientAssetDiscrepancies = (): ClientAssetDiscrepancies => {
   const enabled = !!connection && !!rootId;
   const query = useAccountQuery(load, enabled, true, POLL_INTERVAL_MS);
 
-  const clients = useMemo(() => (query.data?.accounts ?? []).filter(needsAssetReview), [query.data]);
+  const clients = useMemo(() => (query.data?.accounts ?? []).filter(hasActionableAssetDiscrepancy), [query.data]);
 
   return { clients, loading: enabled && query.loading };
 };

@@ -81,13 +81,19 @@ describe("AccountChildren asset discrepancy column", () => {
     const link = label.closest("a") as HTMLAnchorElement;
     expect(link).not.toBeNull();
     expect(link).toHaveAttribute("href", expect.stringContaining("/assets"));
-    expect(within(await row("Review Co")).getByLabelText("Needs asset review")).toBeInTheDocument();
+    const flag = within(await row("Review Co")).getByLabelText("Needs asset review");
+    expect(flag).toBeInTheDocument();
+    // An actionable discrepancy flags critical (red).
+    expect(flag.querySelector("[data-testid='alert-icon']")).toHaveClass("text-intent-critical-fill");
   });
 
   it("shows inventory unavailable as its own reviewable state", async () => {
     mount([unavailable]);
     expect(await screen.findByText("Inventory unavailable")).toBeInTheDocument();
-    expect(within(await row("Unavailable Co")).getByLabelText("Needs asset review")).toBeInTheDocument();
+    const flag = within(await row("Unavailable Co")).getByLabelText("Needs asset review");
+    expect(flag).toBeInTheDocument();
+    // The inventory-unavailable caution flags warning (amber), not critical.
+    expect(flag.querySelector("[data-testid='alert-icon']")).toHaveClass("text-intent-warning-fill");
   });
 
   it("shows an em dash and no flag for a clean client", async () => {

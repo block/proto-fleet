@@ -6,3 +6,12 @@ export const needsAssetReview = (child: Account) => {
   const summary = child.managementSummary;
   return !!summary && (summary.assetDiscrepancyCount > 0n || !summary.inventoryAvailable);
 };
+
+// A client has an actionable discrepancy when it reports affected boards the
+// operator can resolve now. Unlike `needsAssetReview`, this excludes the
+// inventory-unavailable caution, which the operator cannot act on until the
+// hardware is back online. `assetDiscrepancyCount` counts actionable rows only.
+export const hasActionableAssetDiscrepancy = (child: Account) => {
+  const summary = child.managementSummary;
+  return !!summary && summary.assetDiscrepancyCount > 0n;
+};

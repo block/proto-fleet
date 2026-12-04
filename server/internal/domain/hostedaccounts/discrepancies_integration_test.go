@@ -93,6 +93,43 @@ func TestListAssetDiscrepanciesHostReviewAndCountParity(t *testing.T) {
 	require.Equal(t, oldBoard, scoped.Discrepancies[0].OldBoard.Id)
 }
 
+// An inventory-unavailable board is a caution, not an actionable discrepancy: it
+// clears the inventory_available flag but is excluded from the per-client count,
+// which drives the Complete setup card and the red/amber severity split.
+func TestClientSummaryCountExcludesInventoryUnavailable(t *testing.T) {
+	f := setup(t)
+	client := f.client(t, "Client", f.user, hostedaccounts.AllCapabilities)
+	module, controller := f.miningModule(t)
+	var board int64
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT hashboard_id FROM hashboard_installation WHERE module_id=$1 AND position=1`, module).Scan(&board))
+	require.NoError(t, f.allocate(t, f.host, f.root, client.AccountID, pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selected(7, board, 0)))
+
+	// The board is neither observed nor located, and its controller inventory is
+	// not fresh and complete, so its absence cannot be confirmed.
+	_, err := f.db.ExecContext(t.Context(), `UPDATE hashboard_observation SET released_at=now() WHERE hashboard_id=$1`, board)
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(t.Context(), `UPDATE hashboard_installation SET removed_at=now() WHERE hashboard_id=$1`, board)
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(t.Context(), `UPDATE container_inventory SET hashboard_inventory_complete=false WHERE device_id=$1`, controller)
+	require.NoError(t, err)
+
+	var condition string
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT condition FROM hosted_hashboard_allocation_discrepancy WHERE organization_id=$1 AND board_id=$2`, f.org, board).Scan(&condition))
+	require.Equal(t, "inventory_unavailable", condition, "fixture must produce the intended scenario")
+
+	children, err := f.svc.ListChildren(t.Context(), f.host, f.org, f.root)
+	require.NoError(t, err)
+	var summary *hostedaccounts.ClientManagementSummary
+	for _, row := range children {
+		if row.AccountID == client.AccountID {
+			summary = row.ManagementSummary
+		}
+	}
+	require.NotNil(t, summary)
+	require.EqualValues(t, 0, summary.AssetDiscrepancyCount, "inventory-unavailable is not counted as actionable")
+	require.False(t, summary.InventoryAvailable, "inventory-unavailable still clears the availability flag")
+}
+
 func TestListAssetDiscrepanciesAuthorizationBoundaries(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Client", f.user, hostedaccounts.AllCapabilities)
