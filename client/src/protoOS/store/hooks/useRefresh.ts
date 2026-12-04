@@ -50,10 +50,7 @@ const useRefresh = () => {
               expiry: accessTokenExpiryTime(),
             },
           });
-          // Catch to prevent retry errors from triggering refresh's onError (which logs out).
-          return Promise.resolve(onSuccess?.(accessTokenValue)).catch((err) => {
-            console.warn("Retry after token refresh failed:", err);
-          });
+          return onSuccess?.(accessTokenValue);
         })
         .catch((err: any) => {
           onError?.(err);
