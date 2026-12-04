@@ -15,7 +15,7 @@ import FrigateUpdateDialog from "./FrigateUpdateDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
 import MiningGroupsDialog from "./MiningGroupsDialog";
 import { isCurrentObservation } from "./moduleDetail";
-import { useMiningGroupState } from "./useMiningGroupState";
+import { poolDisabledReason, useMiningGroupState } from "./useMiningGroupState";
 import { controllerLogsPath, useOpenContainerView } from "./useOpenContainerView";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import type { UpdateJob } from "@/protoFleet/api/generated/frigateupdate/v1/frigateupdate_pb";
@@ -87,7 +87,10 @@ export default function ContainerActionsMenu({
   const hasControls = permittedActions.length > 0;
   const { deviceIdentifier } = container;
   const currentStatus = status?.deviceIdentifier === deviceIdentifier ? status : undefined;
-  const { state: groups } = useMiningGroupState(deviceIdentifier, open && permissions.includes("miner:read"));
+  const { state: groups, isLoading } = useMiningGroupState(
+    deviceIdentifier,
+    open && permissions.includes("miner:read"),
+  );
   const groupsEnabled = groups?.enabled;
   const groupsAction = groups?.canResumeDeactivation || groupsEnabled ? "deactivate" : "activate";
   let groupsLabel = groupsEnabled ? "Disable mining groups" : "Enable mining groups";
@@ -144,6 +147,9 @@ export default function ContainerActionsMenu({
     });
   }
 
+  const showGroupsAction = hasMiningGroupPermissions(permissions, groupsAction) && !!groups?.supported;
+  const showWorkerName = hasActionPermissions(settingsActions.updateWorkerNames);
+
   const actions: RowAction[] = permissions.includes("miner:read")
     ? [
         {
@@ -152,29 +158,22 @@ export default function ContainerActionsMenu({
           showGroupDivider: true,
           onClick: () => openContainerView(container),
         },
+        ...commands,
         {
           // Fleet checks the same permission at the container's site before reading.
           label: "Controller logs",
+          showGroupDivider: true,
           icon: <Terminal />,
           hidden: !hasActionPermissions(deviceActions.downloadLogs),
           onClick: () => navigate(controllerLogsPath(container)),
         },
-        {
-          label: groupsLabel,
-          icon: <MiningPools />,
-          hidden: !hasMiningGroupPermissions(permissions, groupsAction) || !groups?.supported,
-          onClick: () => {
-            setGroupsMode(groupsAction);
-            setGroupsOpen(true);
-          },
-        },
-        ...commands,
         ...permittedActions
           .filter((entry) => entry.kind === "power")
           .map((entry) => ({
             label: entry.label,
             icon: <Speedometer />,
             disabled: !currentStatus?.available,
+            showGroupDivider: true,
             onClick: () => setAction(entry),
           })),
         {
@@ -182,13 +181,9 @@ export default function ContainerActionsMenu({
           icon: <MiningPools />,
           hidden: !canEditPools,
           disabled: !poolsReady,
+          showGroupDivider: !showWorkerName && !showGroupsAction,
+          disabledReason: isLoading ? undefined : poolDisabledReason(groups, false),
           onClick: () => setPoolTarget(deviceIdentifier),
-        },
-        {
-          label: "Update firmware",
-          icon: <Settings />,
-          hidden: !canUpdateFirmware,
-          onClick: () => setFirmwareOpen(true),
         },
         ...unavailableSettings
           .filter((entry) => hasActionPermissions(entry.action))
@@ -196,13 +191,26 @@ export default function ContainerActionsMenu({
             label: entry.label,
             icon: entry.icon,
             disabled: true,
+            showGroupDivider: !showGroupsAction,
+            disabledReason: "Container worker-name updates are not supported.",
             onClick: () => undefined,
           })),
         {
-          label: "Unpair",
-          icon: <Unpair />,
-          hidden: !permissions.includes("miner:delete"),
-          onClick: () => setUnpairOpen(true),
+          label: groupsLabel,
+          showGroupDivider: true,
+          icon: <MiningPools />,
+          hidden: !showGroupsAction,
+          onClick: () => {
+            setGroupsMode(groupsAction);
+            setGroupsOpen(true);
+          },
+        },
+        {
+          label: "Update firmware",
+          icon: <Settings />,
+          hidden: !canUpdateFirmware,
+          showGroupDivider: !permissions.includes(FRIGATE_UPDATE_PERMISSION),
+          onClick: () => setFirmwareOpen(true),
         },
       ]
     : [];
@@ -223,6 +231,9 @@ export default function ContainerActionsMenu({
       showGroupDivider: true,
       onClick: () => setAssigningSite(true),
     });
+
+  if (permissions.includes("miner:read") && permissions.includes("miner:delete"))
+    actions.push({ label: "Unpair", icon: <Unpair />, onClick: () => setUnpairOpen(true) });
 
   return (
     <div

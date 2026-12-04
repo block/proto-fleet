@@ -3,7 +3,7 @@ import BoardIdentifyDialog from "./BoardIdentifyDialog";
 import EditHashboardPoolDialog from "./EditHashboardPoolDialog";
 import MiningDialog from "./MiningDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
-import { canEditHashboardPools, useMiningGroupState } from "./useMiningGroupState";
+import { canEditHashboardPools, poolDisabledReason, useMiningGroupState } from "./useMiningGroupState";
 import { containersClient } from "@/protoFleet/api/clients";
 import type { GetModuleMiningOptionsResponse } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import type { InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
@@ -50,7 +50,7 @@ export default function MiningActionsMenu({
     kind === "module" && hasMiningGroupPermissions(permissions, "pools") && permissions.includes("pool:read");
   const canIdentify = kind === "module" && permissions.includes("miner:blink_led");
   const oneContainer = new Set(items.map((item) => item.deviceIdentifier)).size === 1;
-  const { state: groups, isFetching } = useMiningGroupState(
+  const { state: groups, isLoading } = useMiningGroupState(
     oneContainer ? items[0].deviceIdentifier : "",
     open && (canEditPools || canRename),
   );
@@ -127,37 +127,20 @@ export default function MiningActionsMenu({
         }}
         actions={[
           {
-            label: "Update worker names",
-            icon: <MiningPools />,
-            hidden: !canRename || (oneContainer && groups?.supported === false),
-            disabled: unavailable || (oneContainer && !canEditHashboardPools(groups)),
-            onClick: () => setWorkersOpen(true),
-          },
-          {
-            label: "Edit pool",
-            icon:
-              !unavailable && oneContainer && isFetching && !canEditHashboardPools(groups) ? (
-                <ProgressCircular indeterminate size={18} dataTestId="pool-readiness-spinner" />
-              ) : (
-                <MiningPools />
-              ),
-            hidden: !canEditPools || (oneContainer && groups?.supported === false),
-            disabled: unavailable || (oneContainer && !canEditHashboardPools(groups)),
-            onClick: () => setPoolsOpen(true),
+            label: "Stop mining",
+            icon: <Power />,
+            hidden: !stop && !showDisabledActions,
+            disabled: !stop,
+            showGroupDivider: !start && !showDisabledActions,
+            onClick: () => beginMiningAction(false),
           },
           {
             label: "Start mining",
             icon: <Play />,
             hidden: !start && !showDisabledActions,
             disabled: !start,
+            showGroupDivider: true,
             onClick: () => beginMiningAction(true),
-          },
-          {
-            label: "Stop mining",
-            icon: <Power />,
-            hidden: !stop && !showDisabledActions,
-            disabled: !stop,
-            onClick: () => beginMiningAction(false),
           },
           {
             label: "Blink LEDs",
@@ -171,7 +154,34 @@ export default function MiningActionsMenu({
             icon: <LEDIndicator />,
             hidden: !canIdentify,
             disabled: unavailable,
+            showGroupDivider: true,
             onClick: () => setIdentify(false),
+          },
+          {
+            label: "Edit pool",
+            testId: `${kind}-${key}-edit-pool`,
+            icon:
+              !unavailable && oneContainer && isLoading && !canEditHashboardPools(groups) ? (
+                <ProgressCircular indeterminate size={18} dataTestId="pool-readiness-spinner" />
+              ) : (
+                <MiningPools />
+              ),
+            disabledReason: unavailable
+              ? "Current module status is unavailable."
+              : oneContainer && !isLoading
+                ? poolDisabledReason(groups)
+                : undefined,
+            hidden: !canEditPools || (oneContainer && groups?.supported === false),
+            disabled: unavailable || (oneContainer && !canEditHashboardPools(groups)),
+            onClick: () => setPoolsOpen(true),
+          },
+          {
+            label: "Update worker names",
+            testId: `${kind}-${key}-update-workers`,
+            icon: <MiningPools />,
+            hidden: !canRename || (oneContainer && groups?.supported === false),
+            disabled: unavailable || (oneContainer && !canEditHashboardPools(groups)),
+            onClick: () => setWorkersOpen(true),
           },
           {
             label: unavailable
