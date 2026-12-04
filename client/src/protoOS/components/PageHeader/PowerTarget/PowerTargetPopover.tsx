@@ -2,8 +2,9 @@ import { RefObject, useCallback, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { useMiningTarget } from "@/protoOS/api/hooks/useMiningTarget";
 import { PowerTargetMode, powerTargetModes } from "@/protoOS/components/PageHeader/PowerTarget/constants";
-import { useDeviceType } from "@/protoOS/store";
+import { useDeviceType, useReportedDeviceType } from "@/protoOS/store";
 import type { MiningTargetUpdate, PerformanceMode } from "@/protoOS/store/contract";
+import { deviceLabel } from "@/protoOS/utils/deviceDisplay";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import Input from "@/shared/components/Input";
 import Popover from "@/shared/components/Popover";
@@ -34,7 +35,8 @@ const getInitialPowerTargetMode = (
 const PowerTargetPopover = ({ onDismiss, onUpdateStart }: PowerTargetPopoverProps) => {
   const isContainer = useDeviceType() === "container";
   const minimumWatts = isContainer ? 1 : 0;
-  const device = isContainer ? "container" : "miner";
+  // "device" until system info reports the type, so a container never reads "miner".
+  const device = deviceLabel(useReportedDeviceType()).toLowerCase();
   const { miningTarget, defaultTarget, performanceMode, bounds, pending, error: loadError, retry } = useMiningTarget();
   const [selectedPerformanceMode, setSelectedPerformanceMode] = useState<PerformanceMode | undefined>(performanceMode);
   const [selectedPowerTargetMode, setSelectedPowerTargetMode] = useState<PowerTargetMode | undefined>(

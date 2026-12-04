@@ -7,9 +7,11 @@ import { PopoverProvider } from "@/shared/components/Popover";
 
 const mockedUpdateMiningTarget = vi.fn();
 let mockDeviceType = "rig";
+let systemInfoLoaded = true;
 
 vi.mock("@/protoOS/store", () => ({
   useDeviceType: () => mockDeviceType,
+  useReportedDeviceType: () => (systemInfoLoaded ? mockDeviceType : undefined),
 }));
 
 // Create mock return value that we can modify per test
@@ -39,6 +41,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   mockDeviceType = "rig";
+  systemInfoLoaded = true;
   // Reset mock function
   mockedUpdateMiningTarget.mockClear();
 
@@ -127,6 +130,17 @@ describe("Power Target Popover", () => {
     );
     expect(getByText("Set a power target for the miner.")).toBeInTheDocument();
     expect(getByText(/Set this miner's power target between/)).toBeInTheDocument();
+  });
+
+  it("says device until system info reports the type", () => {
+    systemInfoLoaded = false;
+    const { getByText, queryByText } = render(
+      <PopoverProvider>
+        <PowerTargetPopover onDismiss={vi.fn()} />
+      </PopoverProvider>,
+    );
+    expect(getByText("Set a power target for the device.")).toBeInTheDocument();
+    expect(queryByText(/miner/i)).not.toBeInTheDocument();
   });
 
   it("renders the power target options correctly", () => {
