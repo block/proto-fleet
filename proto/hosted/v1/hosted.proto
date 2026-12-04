@@ -546,6 +546,12 @@ message AssignAccountAssetsRequest {
   AssetAssignmentIntent intent = 3 [(buf.validate.field).enum = {defined_only: true, not_in: [0]}];
   // Exact reviewed leaves: a container is never expanded during mutation.
   repeated MiningAssetSelection assets = 4 [(buf.validate.field).repeated = {min_items: 1, max_items: 500}];
+  // Set when a RECALL confirms a reviewed discrepancy (the review dialog's revoke)
+  // rather than an unprompted manual recall. The server then rechecks, under the
+  // inventory locks, that each recalled board is still an open discrepancy and
+  // rejects the recall if newer inventory resolved it, so a stale discrepancy can
+  // no longer revoke an allocation off a board that has reappeared.
+  bool from_discrepancy = 5;
 }
 message AssignAccountAssetsResponse {}
 

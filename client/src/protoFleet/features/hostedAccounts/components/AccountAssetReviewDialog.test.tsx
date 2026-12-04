@@ -130,6 +130,7 @@ describe("AccountAssetReviewDialog", () => {
       accountId: root,
       childAccountId: clientAccount,
       intent: AssetAssignmentIntent.RECALL,
+      fromDiscrepancy: true,
       assets: [{ kind: MiningAssetKind.HASHBOARD, id: 11n, expectedRevision: 4n }],
     });
     expect(pushToast).toHaveBeenCalledExactlyOnceWith({

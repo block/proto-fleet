@@ -116,6 +116,7 @@ const AccountAssetReviewDialog = ({
           accountId: account.accountId,
           childAccountId: child.accountId,
           intent: AssetAssignmentIntent.RECALL,
+          fromDiscrepancy: true,
           assets: [
             {
               kind: MiningAssetKind.HASHBOARD,

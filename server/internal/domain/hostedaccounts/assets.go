@@ -791,6 +791,28 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 				return assetConflict()
 			}
 		}
+		// Confirming a reviewed discrepancy (the review dialog's revoke) must act on
+		// evidence that still holds. With the containers locked, re-check that every
+		// recalled board is still an open discrepancy; newer inventory may have
+		// resolved it (the board reappeared in its slot) without changing the
+		// allocation revision the leaf checks cover. Unprompted manual recalls skip
+		// this: they intentionally return a present board to host inventory. Mirrors
+		// ReplaceHashboard's FromDiscrepancy recheck.
+		if request.FromDiscrepancy && !assigning {
+			boardIDs := []int64{}
+			for _, selection := range leaves {
+				if selection.Kind == pb.MiningAssetKind_MINING_ASSET_KIND_HASHBOARD {
+					boardIDs = append(boardIDs, selection.Id)
+				}
+			}
+			active, err := q.ListActiveHashboardDiscrepancyBoards(ctx, sqlc.ListActiveHashboardDiscrepancyBoardsParams{OrganizationID: orgID, BoardIds: boardIDs})
+			if err != nil {
+				return err
+			}
+			if len(active) != len(boardIDs) {
+				return assetConflict()
+			}
+		}
 		if assigning {
 			controllers := []int64{}
 			for _, selection := range leaves {
