@@ -85,8 +85,8 @@ describe("useRefresh", () => {
 
     expect(mockSetAuthTokens).not.toHaveBeenCalled();
     expect(onSuccess).not.toHaveBeenCalled();
-    // onError must still fire (non-401 so useAuthErrors doesn't log out) so
-    // the shared refreshPromise in useAuthErrors settles instead of hanging.
+    // onError must still fire. Then each caller of the shared refresh request
+    // gets a failure. The status is not a 401, so useAuthErrors does not log out.
     expect(onError).toHaveBeenCalledWith(expect.objectContaining({ status: 0 }));
   });
 });

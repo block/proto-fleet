@@ -32,10 +32,10 @@ const useRefresh = () => {
           // Drop stale responses: if the store's refresh token changed while
           // this request was in flight (logout, password rotation, login as a
           // different user), writing A's access token on top of B's refresh
-          // token mixes sessions and breaks subsequent calls. Surface through
-          // onError (non-401 so no logout) so the shared refreshPromise in
-          // useAuthErrors settles — otherwise it would hang forever and every
-          // later 401 handler would block on it.
+          // token mixes sessions and breaks subsequent calls. Report the drop
+          // through onError. Then each caller of the shared refresh request
+          // (`useSharedRefresh` in useAuth.ts) gets a failure. The status is
+          // not a 401, so `handleAuthErrors` does not log out.
           if (authTokens.refreshToken?.value !== refreshToken) {
             onError?.({
               status: 0,

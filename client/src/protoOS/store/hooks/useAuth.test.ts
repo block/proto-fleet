@@ -256,10 +256,9 @@ describe("useAuthErrors", () => {
     });
 
     test("a later 401 still refreshes after a stale refresh response settled via onError", async () => {
-      // useRefresh drops stale responses (session changed mid-flight) through
-      // onError rather than returning silently. If it didn't, the shared
-      // refreshPromise would hang forever and this second 401 would await it
-      // indefinitely instead of kicking off its own refresh.
+      // useRefresh reports a dropped stale response (session changed
+      // mid-flight) through onError. The shared refresh request settles then,
+      // and this second 401 starts its own refresh.
       mockRefresh.mockImplementationOnce(({ onError }) => {
         onError?.({ status: 0, error: { message: "refresh response dropped: session changed mid-flight" } });
         return Promise.resolve();
@@ -271,8 +270,8 @@ describe("useAuthErrors", () => {
       });
       expect(staleOnError).toHaveBeenCalled();
 
-      // Second 401 on a fresh session — if refreshPromise were stuck, this
-      // would never resolve.
+      // Second 401 on a fresh session. If the shared refresh request did not
+      // settle, this would never resolve.
       mockRefresh.mockImplementationOnce(({ onSuccess }) => {
         onSuccess?.("new-token");
         return Promise.resolve();
