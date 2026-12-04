@@ -9,7 +9,48 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+
+	"github.com/lib/pq"
 )
+
+const listActiveHashboardDiscrepancyBoards = `-- name: ListActiveHashboardDiscrepancyBoards :many
+SELECT d.board_id
+FROM hosted_hashboard_allocation_discrepancy d
+WHERE d.organization_id=$1::bigint
+ AND d.board_id=ANY($2::bigint[])
+`
+
+type ListActiveHashboardDiscrepancyBoardsParams struct {
+	OrganizationID int64
+	BoardIds       []int64
+}
+
+// The subset of the given allocated boards still classified as an open allocation
+// discrepancy. Confirming a reviewed discrepancy re-checks membership under the
+// inventory locks: a board absent here has been resolved by newer inventory (it
+// reappeared in its slot), so its suggested replacement must no longer transfer.
+func (q *Queries) ListActiveHashboardDiscrepancyBoards(ctx context.Context, arg ListActiveHashboardDiscrepancyBoardsParams) ([]int64, error) {
+	rows, err := q.query(ctx, q.listActiveHashboardDiscrepancyBoardsStmt, listActiveHashboardDiscrepancyBoards, arg.OrganizationID, pq.Array(arg.BoardIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var board_id int64
+		if err := rows.Scan(&board_id); err != nil {
+			return nil, err
+		}
+		items = append(items, board_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const listHostedAccountAllocationDiscrepancies = `-- name: ListHostedAccountAllocationDiscrepancies :many
 SELECT d.board_id, d.client_id, d.subclient_id, d.allocation_revision, d.condition,

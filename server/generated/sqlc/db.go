@@ -2073,6 +2073,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listActiveFirmwareRolloutsStmt, err = db.PrepareContext(ctx, listActiveFirmwareRollouts); err != nil {
 		return nil, fmt.Errorf("error preparing query ListActiveFirmwareRollouts: %w", err)
 	}
+	if q.listActiveHashboardDiscrepancyBoardsStmt, err = db.PrepareContext(ctx, listActiveHashboardDiscrepancyBoards); err != nil {
+		return nil, fmt.Errorf("error preparing query ListActiveHashboardDiscrepancyBoards: %w", err)
+	}
 	if q.listActiveMiningGroupDeactivationsStmt, err = db.PrepareContext(ctx, listActiveMiningGroupDeactivations); err != nil {
 		return nil, fmt.Errorf("error preparing query ListActiveMiningGroupDeactivations: %w", err)
 	}
@@ -7503,6 +7506,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listActiveFirmwareRolloutsStmt: %w", cerr)
 		}
 	}
+	if q.listActiveHashboardDiscrepancyBoardsStmt != nil {
+		if cerr := q.listActiveHashboardDiscrepancyBoardsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listActiveHashboardDiscrepancyBoardsStmt: %w", cerr)
+		}
+	}
 	if q.listActiveMiningGroupDeactivationsStmt != nil {
 		if cerr := q.listActiveMiningGroupDeactivationsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listActiveMiningGroupDeactivationsStmt: %w", cerr)
@@ -11575,6 +11583,7 @@ type Queries struct {
 	listActiveCurtailmentEventsStmt                             *sql.Stmt
 	listActiveCurtailmentTargetDevicesByOrgStmt                 *sql.Stmt
 	listActiveFirmwareRolloutsStmt                              *sql.Stmt
+	listActiveHashboardDiscrepancyBoardsStmt                    *sql.Stmt
 	listActiveMiningGroupDeactivationsStmt                      *sql.Stmt
 	listActiveNotificationGroupsStmt                            *sql.Stmt
 	listActiveNotificationsStmt                                 *sql.Stmt
@@ -12934,6 +12943,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listActiveCurtailmentEventsStmt:                             q.listActiveCurtailmentEventsStmt,
 		listActiveCurtailmentTargetDevicesByOrgStmt:                 q.listActiveCurtailmentTargetDevicesByOrgStmt,
 		listActiveFirmwareRolloutsStmt:                              q.listActiveFirmwareRolloutsStmt,
+		listActiveHashboardDiscrepancyBoardsStmt:                    q.listActiveHashboardDiscrepancyBoardsStmt,
 		listActiveMiningGroupDeactivationsStmt:                      q.listActiveMiningGroupDeactivationsStmt,
 		listActiveNotificationGroupsStmt:                            q.listActiveNotificationGroupsStmt,
 		listActiveNotificationsStmt:                                 q.listActiveNotificationsStmt,

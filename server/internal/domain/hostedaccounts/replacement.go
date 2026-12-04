@@ -97,6 +97,24 @@ func (s *Service) ReplaceHashboard(ctx context.Context, actorID, orgID int64, re
 		if err := lockMiningDevices(ctx, q, slices.Compact(devices)); err != nil {
 			return err
 		}
+		// Confirming reviewed discrepancies must act on evidence that still holds.
+		// With the containers locked, re-check that every outgoing board is still an
+		// open discrepancy; newer inventory may have resolved it (the board reappeared
+		// in its slot) without changing the allocation revision the leaf checks cover.
+		// Unprompted manual swaps skip this: they intentionally replace a present board.
+		if request.FromDiscrepancy {
+			oldBoards := make([]int64, 0, len(queued))
+			for _, item := range queued {
+				oldBoards = append(oldBoards, item.pair.old.Id)
+			}
+			active, err := q.ListActiveHashboardDiscrepancyBoards(ctx, sqlc.ListActiveHashboardDiscrepancyBoardsParams{OrganizationID: orgID, BoardIds: oldBoards})
+			if err != nil {
+				return err
+			}
+			if len(active) != len(oldBoards) {
+				return assetConflict()
+			}
+		}
 		for _, item := range queued {
 			old, replacement, err := loadReplacementBoards(ctx, q, e, orgID, item.pair)
 			if err != nil {

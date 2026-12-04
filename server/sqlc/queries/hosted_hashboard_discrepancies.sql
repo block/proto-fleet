@@ -1,3 +1,13 @@
+-- name: ListActiveHashboardDiscrepancyBoards :many
+-- The subset of the given allocated boards still classified as an open allocation
+-- discrepancy. Confirming a reviewed discrepancy re-checks membership under the
+-- inventory locks: a board absent here has been resolved by newer inventory (it
+-- reappeared in its slot), so its suggested replacement must no longer transfer.
+SELECT d.board_id
+FROM hosted_hashboard_allocation_discrepancy d
+WHERE d.organization_id=sqlc.arg(organization_id)::bigint
+ AND d.board_id=ANY(sqlc.arg(board_ids)::bigint[]);
+
 -- name: ListHostedAccountAllocationDiscrepancies :many
 -- Host-only review rows, classified identically to the per-client counts. Labels
 -- and candidate container information are operator-facing and resolved here.

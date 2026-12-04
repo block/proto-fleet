@@ -195,20 +195,27 @@ WHERE transition_id=$1 AND state='ready' AND reason='ownership' AND configuratio
 
 -- name: GetReplacedHashboardPoolConfiguration :one
 -- The configuration the outgoing board is currently running, read before the
--- replacement clears its allocation (which retires the assignment). The
--- installation may already be removed -- a suggested replacement exists only for
--- a vanished board -- so the live assignment (retired_at IS NULL, kept because
--- read-only ingestion no longer retires on disappearance) is matched by its
--- hashboard and controller regardless of the installation's removed_at. Empty
--- when the board carried no configuration, so the incoming board keeps the owner
--- default the allocation trigger enqueues.
+-- replacement clears its allocation. A suggested replacement exists only for a
+-- vanished board, and when inventory closes that board's installation it also
+-- retires its pool assignment (hashboards.go RetirePoolConfigurationEquipmentAssignments),
+-- so the current configuration is usually already retired by confirmation time.
+-- Match the live assignment, or a retired one that inventory retired no earlier
+-- than it closed the installation: the installation's removed_at is stamped with
+-- the earlier observation time and the retirement with a later clock_timestamp(),
+-- so retired_at >= removed_at identifies the ingestion that closed this board and
+-- excludes an assignment retired earlier by a reallocation to a different owner.
+-- Empty when the board carried no configuration, so the incoming board keeps the
+-- owner default the allocation trigger enqueues.
 SELECT c.configuration_id,c.current_revision_id::text AS revision_id
 FROM pool_configuration_assignment a
 JOIN hashboard_installation i ON i.id=a.target_id
 JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
 WHERE a.organization_id=sqlc.arg(organization_id)::bigint AND a.target_kind='hashboard_installation'
- AND a.retired_at IS NULL AND i.hashboard_id=sqlc.arg(old_asset_id)::bigint AND a.device_id=sqlc.arg(device_id)::bigint
- AND NOT c.archived AND c.current_revision_id IS NOT NULL;
+ AND i.hashboard_id=sqlc.arg(old_asset_id)::bigint AND a.device_id=sqlc.arg(device_id)::bigint
+ AND (a.retired_at IS NULL OR (i.removed_at IS NOT NULL AND a.retired_at>=i.removed_at))
+ AND NOT c.archived AND c.current_revision_id IS NOT NULL
+ORDER BY (i.removed_at IS NULL) DESC,i.installed_at DESC
+LIMIT 1;
 
 -- name: OverrideReplacementHashboardPoolConfiguration :exec
 -- On replacement the ownership trigger has already enqueued the new owner's

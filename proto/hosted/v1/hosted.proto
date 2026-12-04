@@ -566,6 +566,12 @@ message ReplaceAccountHashboardRequest {
   HashboardAllocationSelection old_board = 2;
   HashboardAllocationSelection replacement_board = 3;
   repeated HashboardReplacementPair pairs = 4 [(buf.validate.field).repeated.max_items = 500];
+  // Set when confirming reviewed discrepancies (a suggestion or a manual pick for a
+  // flagged board) rather than an unprompted manual swap. The server then rechecks,
+  // under the inventory locks, that each old board is still an open discrepancy and
+  // rejects the transfer if newer inventory resolved it, so a stale suggestion can
+  // no longer move an allocation off a board that has reappeared.
+  bool from_discrepancy = 5;
 }
 message ReplaceAccountHashboardResponse {}
 

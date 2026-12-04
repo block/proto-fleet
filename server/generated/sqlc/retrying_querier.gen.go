@@ -7598,6 +7598,18 @@ func (q *retryingQuerier) ListActiveFirmwareRollouts(ctx context.Context) ([]Lis
 	return result, err
 }
 
+func (q *retryingQuerier) ListActiveHashboardDiscrepancyBoards(ctx context.Context, arg ListActiveHashboardDiscrepancyBoardsParams) ([]int64, error) {
+	var result []int64
+	err := q.retrier.RetryQuery(ctx, "ListActiveHashboardDiscrepancyBoards", func() error {
+		callResult, callErr := q.next.ListActiveHashboardDiscrepancyBoards(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListActiveMiningGroupDeactivations(ctx context.Context, dollar_1 []int64) ([]int64, error) {
 	var result []int64
 	err := q.retrier.RetryQuery(ctx, "ListActiveMiningGroupDeactivations", func() error {

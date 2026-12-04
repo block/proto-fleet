@@ -112,10 +112,15 @@ func TestReplacementInheritsConfigAfterOutgoingInstallationRemoved(t *testing.T)
 		return repo.Adopt(ctx, q, scope, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: installation, DeviceID: controller}, boardConfig.ID, boardConfig.RevisionID)
 	}))
 
-	// Ingestion closed the vanished board's installation; its allocation and
-	// assignment persist because read-only ingestion changes neither.
-	_, err = f.db.ExecContext(t.Context(), `UPDATE hashboard_installation SET removed_at=now() WHERE id=$1`, installation)
+	// Ingestion closed the vanished board's installation and then retired its pool
+	// assignment: it stamps removed_at with the (earlier) observation time and
+	// retired_at with a later clock_timestamp(), so retired_at >= removed_at. The
+	// allocation persists because read-only ingestion does not change it.
+	_, err = f.db.ExecContext(t.Context(), `UPDATE hashboard_installation SET installed_at=now()-interval '1 hour',removed_at=now()-interval '1 second' WHERE id=$1`, installation)
 	require.NoError(t, err)
+	require.NoError(t, sqlc.New(f.db).RetirePoolConfigurationEquipmentAssignments(t.Context(), sqlc.RetirePoolConfigurationEquipmentAssignmentsParams{
+		OrganizationID: f.org, InstallationIds: []int64{installation}, DeviceIdentifiers: []string{},
+	}))
 
 	require.NoError(t, f.svc.ReplaceHashboard(t.Context(), f.host, f.org, &pb.ReplaceAccountHashboardRequest{AccountId: f.root, OldBoard: hbSel(board, 1), ReplacementBoard: hbSel(spare, 0)}))
 
@@ -124,6 +129,51 @@ func TestReplacementInheritsConfigAfterOutgoingInstallationRemoved(t *testing.T)
 	require.Equal(t, boardConfig.ID, configID, "a vanished board's configuration is still inherited by the replacement")
 	require.Equal(t, boardConfig.RevisionID, revisionID)
 	require.NotEqual(t, ownerDefault.ID, configID)
+}
+
+// An assignment retired before the board's installation closed belongs to a
+// previous allocation generation (e.g. a reallocation to a different owner that
+// adopted no configuration), not to what the outgoing board is running now. The
+// replacement must not inherit it, falling back to the owner default instead.
+func TestReplacementIgnoresConfigRetiredBeforeInstallationClosed(t *testing.T) {
+	f := setup(t)
+	account := f.client(t, "Customer", f.user, hostedaccounts.AllCapabilities)
+	module, controller := f.miningModule(t)
+	_, err := f.db.ExecContext(t.Context(), `UPDATE hashboard_installation SET metadata=jsonb_build_object('macAddress','02:00:00:00:00:0' || position) WHERE module_id=$1`, module)
+	require.NoError(t, err)
+	board := f.moduleSelection(t, module).Boards[0].Id
+	spare := f.sameContainerSpare(t, module, controller)
+	require.NoError(t, f.allocate(t, f.host, f.root, account.AccountID, pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selected(7, board, 0)))
+
+	pools, _, _, cipher, ctx := poolFixture(t, f)
+	ctx, err = hostedaccounts.WithRequestAccountID(ctx, account.AccountID)
+	require.NoError(t, err)
+	repo := poolconfigurations.NewRepository(cipher)
+	service := poolconfigurations.NewService(f.db, repo, pools, nil)
+	ownerDefault, err := service.Create(ctx, account.AccountID, poolconfigurations.RevisionOptions{Name: "Owner default", Slots: []poolconfigurations.SlotOptions{{URL: "stratum+tcp://default.example:3333", Username: "default"}}})
+	require.NoError(t, err)
+	require.NoError(t, service.SetDefault(ctx, account.AccountID, ownerDefault.ID, ownerDefault.Version))
+	boardConfig, err := service.Create(ctx, account.AccountID, poolconfigurations.RevisionOptions{Name: "Stale override", Slots: []poolconfigurations.SlotOptions{{URL: "stratum+tcp://stale.example:3333", Username: "stale"}}})
+	require.NoError(t, err)
+	scope := poolconfigurations.Scope{OrganizationID: f.org, AccountID: account.ID}
+	installation := f.outgoingInstallation(t, board)
+	require.NoError(t, db.WithTransactionNoResult(ctx, f.db, func(q sqlc.Querier) error {
+		return repo.Adopt(ctx, q, scope, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: installation, DeviceID: controller}, boardConfig.ID, boardConfig.RevisionID)
+	}))
+
+	// The assignment was retired a second before the installation closed: a prior
+	// generation's intent, not the outgoing board's current configuration.
+	_, err = f.db.ExecContext(t.Context(), `UPDATE pool_configuration_assignment SET retired_at=now()-interval '2 seconds',version=version+1 WHERE target_id=$1`, installation)
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(t.Context(), `UPDATE hashboard_installation SET installed_at=now()-interval '1 hour',removed_at=now()-interval '1 second' WHERE id=$1`, installation)
+	require.NoError(t, err)
+
+	require.NoError(t, f.svc.ReplaceHashboard(t.Context(), f.host, f.org, &pb.ReplaceAccountHashboardRequest{AccountId: f.root, OldBoard: hbSel(board, 1), ReplacementBoard: hbSel(spare, 0)}))
+
+	configID, _, count := f.pendingOwnershipConfig(t, spare)
+	require.Equal(t, 1, count)
+	require.Equal(t, ownerDefault.ID, configID, "a stale pre-close assignment is not inherited; the owner default applies")
+	require.NotEqual(t, boardConfig.ID, configID)
 }
 
 // With no configuration on the outgoing board, replacement and ordinary

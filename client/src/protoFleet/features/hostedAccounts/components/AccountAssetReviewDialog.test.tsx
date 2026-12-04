@@ -107,6 +107,7 @@ describe("AccountAssetReviewDialog", () => {
     expect(client.replaceAccountHashboard).toHaveBeenCalledWith({
       accountId: root,
       pairs: [{ oldBoard: suggestedRow.oldBoard, replacementBoard: suggestedRow.suggestedBoard }],
+      fromDiscrepancy: true,
     });
     expect(pushToast).toHaveBeenCalledExactlyOnceWith({
       message: "Hashboard allocation transferred.",

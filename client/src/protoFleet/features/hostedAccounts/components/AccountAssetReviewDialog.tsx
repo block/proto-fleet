@@ -88,6 +88,7 @@ const AccountAssetReviewDialog = ({
         client.replaceAccountHashboard({
           accountId: account.accountId,
           pairs: [{ oldBoard: discrepancy.oldBoard, replacementBoard: discrepancy.suggestedBoard }],
+          fromDiscrepancy: true,
         }),
       "Hashboard allocation transferred.",
     );
@@ -100,6 +101,7 @@ const AccountAssetReviewDialog = ({
           accountId: account.accountId,
           oldBoard: discrepancy.oldBoard,
           replacementBoard: { id: manualReplacement.id, expectedRevision: manualReplacement.revision },
+          fromDiscrepancy: true,
         }),
       "Hashboard allocation transferred.",
     );

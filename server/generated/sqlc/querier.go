@@ -1232,13 +1232,17 @@ type Querier interface {
 	GetRepairTicketIDByIdempotencyKey(ctx context.Context, arg GetRepairTicketIDByIdempotencyKeyParams) (GetRepairTicketIDByIdempotencyKeyRow, error)
 	GetRepairTicketMetadata(ctx context.Context, arg GetRepairTicketMetadataParams) ([]GetRepairTicketMetadataRow, error)
 	// The configuration the outgoing board is currently running, read before the
-	// replacement clears its allocation (which retires the assignment). The
-	// installation may already be removed -- a suggested replacement exists only for
-	// a vanished board -- so the live assignment (retired_at IS NULL, kept because
-	// read-only ingestion no longer retires on disappearance) is matched by its
-	// hashboard and controller regardless of the installation's removed_at. Empty
-	// when the board carried no configuration, so the incoming board keeps the owner
-	// default the allocation trigger enqueues.
+	// replacement clears its allocation. A suggested replacement exists only for a
+	// vanished board, and when inventory closes that board's installation it also
+	// retires its pool assignment (hashboards.go RetirePoolConfigurationEquipmentAssignments),
+	// so the current configuration is usually already retired by confirmation time.
+	// Match the live assignment, or a retired one that inventory retired no earlier
+	// than it closed the installation: the installation's removed_at is stamped with
+	// the earlier observation time and the retirement with a later clock_timestamp(),
+	// so retired_at >= removed_at identifies the ingestion that closed this board and
+	// excludes an assignment retired earlier by a reallocation to a different owner.
+	// Empty when the board carried no configuration, so the incoming board keeps the
+	// owner default the allocation trigger enqueues.
 	GetReplacedHashboardPoolConfiguration(ctx context.Context, arg GetReplacedHashboardPoolConfigurationParams) (GetReplacedHashboardPoolConfigurationRow, error)
 	GetReportingAuthority(ctx context.Context, arg GetReportingAuthorityParams) (HostedReportingAuthority, error)
 	GetReportingFact(ctx context.Context, arg GetReportingFactParams) (HostedReportingFact, error)
@@ -1474,6 +1478,11 @@ type Querier interface {
 	// Across all orgs; drives the enforcement loop. Carries the channel's live
 	// offline budget, which governs every active rollout of the channel.
 	ListActiveFirmwareRollouts(ctx context.Context) ([]ListActiveFirmwareRolloutsRow, error)
+	// The subset of the given allocated boards still classified as an open allocation
+	// discrepancy. Confirming a reviewed discrepancy re-checks membership under the
+	// inventory locks: a board absent here has been resolved by newer inventory (it
+	// reappeared in its slot), so its suggested replacement must no longer transfer.
+	ListActiveHashboardDiscrepancyBoards(ctx context.Context, arg ListActiveHashboardDiscrepancyBoardsParams) ([]int64, error)
 	ListActiveMiningGroupDeactivations(ctx context.Context, dollar_1 []int64) ([]int64, error)
 	// Firing alerts rolled up per rule, worst blast radius first. (alert_name, rule_group) is rule identity: Grafana
 	// keeps titles unique per folder and a rule_group label maps to one folder, so a title repeats only across labels.
