@@ -270,6 +270,24 @@ describe("the cooling status read after the hook cancelled its request", () => {
     expect(result.current.error).toBeUndefined();
     expect(adapterCalls.refreshAccessToken).not.toHaveBeenCalled();
   });
+
+  it("ignores a failure of the refresh that was in flight", async () => {
+    let failRefresh!: (failure: unknown) => void;
+    adapterCalls.refreshAccessToken.mockImplementation(() => new Promise((_resolve, reject) => (failRefresh = reject)));
+    adapterCalls.getCoolingStatus.mockRejectedValue(unauthorized);
+    const { result, rerender } = renderHook(({ enabled }) => useCoolingStatus({ enabled, poll: false }), {
+      wrapper: wrapper(),
+      initialProps: { enabled: true as boolean },
+    });
+    await waitFor(() => expect(adapterCalls.refreshAccessToken).toHaveBeenCalled());
+
+    rerender({ enabled: false });
+    await act(async () => failRefresh(serverError));
+
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(result.current.error).toBeUndefined();
+    expect(adapterCalls.getCoolingStatus).toHaveBeenCalledOnce();
+  });
 });
 
 describe("the two commands of useFirmwareUpdate", () => {

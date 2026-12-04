@@ -373,6 +373,43 @@ describe.each(harnesses)("$name", ({ request, response, fallback, render, isStor
       expect(request).toHaveBeenCalledOnce();
       expect(sessionAccessToken()).toBe("access-1");
     });
+
+    // Starts the hook, then disables it while the refresh request of a 401 is
+    // in flight.
+    const cancelDuringRefresh = async () => {
+      let settleRefresh!: { resolve: (reply: { accessToken: string }) => void; reject: (failure: unknown) => void };
+      adapterCalls.refreshAccessToken.mockImplementation(
+        () => new Promise((resolve, reject) => (settleRefresh = { resolve, reject })),
+      );
+      request.mockRejectedValueOnce(unauthorized).mockResolvedValue(response);
+      const { result, rerender } = render();
+      await waitFor(() => expect(adapterCalls.refreshAccessToken).toHaveBeenCalled());
+
+      rerender({ enabled: false });
+
+      return { result, settleRefresh };
+    };
+
+    it("ignores a failure of the refresh that was in flight", async () => {
+      const { result, settleRefresh } = await cancelDuringRefresh();
+
+      await act(async () => settleRefresh.reject({ status: 500, error: { message: "Server error" } }));
+
+      await waitFor(() => expect(result.current.pending).toBe(false));
+      expect(result.current.error).toBeUndefined();
+      expect(request).toHaveBeenCalledOnce();
+    });
+
+    it("sends no second request after the refresh that was in flight", async () => {
+      const { result, settleRefresh } = await cancelDuringRefresh();
+
+      await act(async () => settleRefresh.resolve({ accessToken: "access-2" }));
+
+      await waitFor(() => expect(result.current.pending).toBe(false));
+      expect(request).toHaveBeenCalledOnce();
+      expect(isStored()).toBe(false);
+      expect(result.current.error).toBeUndefined();
+    });
   });
 });
 

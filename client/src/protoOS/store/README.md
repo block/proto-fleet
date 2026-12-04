@@ -163,7 +163,8 @@ refresh request.
 
 - `useAuthRetry` wraps a request of the adapter. After a 401, it refreshes the access token and sends the request
   again one time. Use it for each request that needs authentication, also for a request that a hook polls. It
-  ignores a failure of a request that its `signal` cancelled.
+  ignores a failure of a request that its `signal` cancelled. After a cancel during the refresh, it sends no second
+  request and reports no failure.
 - `useAuthErrors` gives `handleAuthErrors`, which refreshes the token after a 401. It logs out and shows the login
   modal only when the refresh request also gets a 401. `useAuthRetry` is its only caller in production code. Do not
   call it directly, because then the request is not sent again.
