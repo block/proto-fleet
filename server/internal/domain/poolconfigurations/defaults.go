@@ -36,8 +36,8 @@ func (r *Repository) SetDefault(ctx context.Context, q sqlc.Querier, scope Scope
 
 func (s *Service) SetDefault(ctx context.Context, accountID, id string, version int64) error {
 	_, err := withAuthority(ctx, s, accountID, Manage, func(q sqlc.Querier, p Principal) (struct{}, error) {
-		if err := requireInteractiveDefault(ctx, true); err != nil {
-			return struct{}{}, err
+		if isAccountKey(ctx) {
+			return struct{}{}, accountKeyDefaultError()
 		}
 		if err := s.repository.SetDefault(ctx, q, p.Scope, id, version); err != nil {
 			return struct{}{}, err
@@ -48,47 +48,41 @@ func (s *Service) SetDefault(ctx context.Context, accountID, id string, version 
 }
 
 // The default pool receives work from newly admitted equipment, so account keys
-// cannot select, move or clear it, even with pool-management capability.
-func requireInteractiveDefault(ctx context.Context, changesDefault bool) error {
-	if changesDefault && isAccountKey(ctx) {
-		return fleeterror.NewForbiddenError("only an interactive user session can change the default pool configuration")
-	}
-	return nil
+// cannot select, move, clear or edit it, even with pool-management capability.
+func accountKeyDefaultError() error {
+	return fleeterror.NewForbiddenError("only an interactive user session can change the default pool configuration")
 }
 
-// The organization lock orders this read with concurrent default changes.
-func accountKeyDefault(ctx context.Context, q sqlc.Querier, scope Scope) (string, error) {
-	if !isAccountKey(ctx) {
-		return "", nil
-	}
-	if _, err := q.LockPoolConfigurationImportOrganization(ctx, scope.OrganizationID); err != nil {
-		return "", storageError(err)
-	}
-	return defaultConfigurationID(ctx, q, scope)
-}
-
-// Settings of the default are the pools that newly admitted equipment receives.
 func requireInteractiveDefaultEdit(ctx context.Context, q sqlc.Querier, p Principal, reviewID string) error {
-	defaultID, err := accountKeyDefault(ctx, q, p.Scope)
-	if err != nil || defaultID == "" {
-		return err
+	if !isAccountKey(ctx) {
+		return nil
+	}
+	if _, err := q.LockPoolConfigurationImportOrganization(ctx, p.Scope.OrganizationID); err != nil {
+		return storageError(err)
 	}
 	review, err := q.LockPoolConfigurationReview(ctx, sqlc.LockPoolConfigurationReviewParams{OrganizationID: p.Scope.OrganizationID, AccountID: p.Scope.account(), ActorID: p.ActorID, ReviewID: reviewID})
 	if err != nil {
 		return storageError(err)
 	}
-	return requireInteractiveDefault(ctx, !review.SavedVersion.Valid && review.SettingsChanged && review.ConfigurationID == defaultID)
-}
-
-func requireAccountKeyDefaultUnchanged(ctx context.Context, q sqlc.Querier, scope Scope, before string) error {
-	if !isAccountKey(ctx) {
+	if review.SavedVersion.Valid || !review.SettingsChanged {
 		return nil
 	}
-	after, err := defaultConfigurationID(ctx, q, scope)
+	defaultID, err := defaultConfigurationID(ctx, q, p.Scope)
 	if err != nil {
 		return err
 	}
-	return requireInteractiveDefault(ctx, after != before)
+	if review.ConfigurationID == defaultID {
+		return accountKeyDefaultError()
+	}
+	return nil
+}
+
+// The organization lock orders this read with concurrent default changes.
+func lockedDefaultConfigurationID(ctx context.Context, q sqlc.Querier, scope Scope) (string, error) {
+	if _, err := q.LockPoolConfigurationImportOrganization(ctx, scope.OrganizationID); err != nil {
+		return "", storageError(err)
+	}
+	return defaultConfigurationID(ctx, q, scope)
 }
 
 func defaultConfigurationID(ctx context.Context, q sqlc.Querier, scope Scope) (string, error) {

@@ -154,10 +154,11 @@ func (i *AuthInterceptor) authenticate(ctx context.Context, procedure string, re
 	if err != nil {
 		return ctx, err
 	}
-	if _, selected := hostedaccounts.RequestAccountID(ctx); !selected && requiresSelectedAccount(procedure) {
+	_, selected := hostedaccounts.RequestAccountID(ctx)
+	if !selected && requiresSelectedAccount(procedure) {
 		return ctx, fleeterror.NewForbiddenError("account endpoints require an explicitly selected account workspace")
 	}
-	if _, selected := hostedaccounts.RequestAccountID(ctx); selected && !allowsSelectedAccount(procedure) {
+	if selected && !allowsSelectedAccount(procedure) {
 		return ctx, fleeterror.NewForbiddenError("this endpoint is not available in an account workspace")
 	}
 	// Only explicitly classified account operations accept bounded machine keys.
@@ -185,7 +186,7 @@ func (i *AuthInterceptor) authenticate(ctx context.Context, procedure string, re
 	_, sessionOnly := i.sessionOnlyList[procedure]
 	// Account keys always select an account and organization keys never may,
 	// so in a workspace this restricts API keys to the account-key allowlist.
-	if _, selected := hostedaccounts.RequestAccountID(ctx); selected && !allowsAccountKey(procedure) {
+	if selected && !allowsAccountKey(procedure) {
 		sessionOnly = true
 	}
 	return i.authenticateRequest(ctx, requestHeader, sessionOnly)
