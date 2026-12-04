@@ -933,6 +933,100 @@ func TestSQLRouteStoreSupersededApplyingBridgedWriteRetainsRoute(t *testing.T) {
 	assert.True(t, bridged)
 }
 
+func TestSQLRouteStoreIgnoresEmptyAndNonJSONReviewedBindings(t *testing.T) {
+	cfg, err := testutil.GetTestConfig()
+	require.NoError(t, err)
+	database := testutil.NewDatabaseService(t, cfg)
+	ctx := t.Context()
+	conn := database.DB
+	q := sqlc.New(conn)
+
+	user := database.CreateSuperAdminUser()
+	orgID := user.OrganizationID
+	userID := user.DatabaseID
+	device := database.CreateDevice(orgID, "antminer")
+	target := poolconfigurations.AssignmentTarget{
+		Kind:     poolconfigurations.TargetDevice,
+		ID:       device.DatabaseID,
+		DeviceID: device.DatabaseID,
+	}
+
+	cipher, err := encrypt.NewService(&encrypt.Config{
+		ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	})
+	require.NoError(t, err)
+	repo := poolconfigurations.NewRepository(cipher)
+	scope := poolconfigurations.Scope{OrganizationID: orgID}
+	store := NewSQLRouteStore(conn)
+
+	const upstream = "stratum2+tcp://opaque-binding.example.com:3333/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72"
+	sv2Cfg, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, q, scope, poolconfigurations.RevisionOptions{
+			Name:  "SV2 Pool",
+			Slots: []poolconfigurations.SlotOptions{{URL: upstream, Username: "worker"}},
+		})
+	})
+	require.NoError(t, err)
+	_, err = store.GetOrCreate(ctx, orgID, upstream, "worker")
+	require.NoError(t, err)
+
+	// 1. Pending target with empty reviewed_binding must not fail or activate the route.
+	op1, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, q, scope, userID, sv2Cfg.ID, sv2Cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ReviewedBinding: "",
+		}})
+	})
+	require.NoError(t, err)
+	active, err := store.ListActive(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, active)
+
+	// Mark verified with empty reviewed_binding: applied_at latches, still not bridged.
+	attempt1, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (int32, error) {
+		return repo.ClaimTarget(ctx, q, scope, op1.ID, target)
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+		return repo.FinishTarget(ctx, q, scope, op1.ID, target, attempt1, "verified", "")
+	}))
+	active, err = store.ListActive(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, active)
+	bridged, err := q.IsDeviceLastAppliedPoolSV2Bridged(ctx, sqlc.IsDeviceLastAppliedPoolSV2BridgedParams{
+		OrganizationID: orgID,
+		DeviceID:       device.DatabaseID,
+	})
+	require.NoError(t, err)
+	assert.False(t, bridged)
+
+	// 2. Non-JSON opaque reviewed_binding across pending and verified states.
+	op2, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, q, scope, userID, sv2Cfg.ID, sv2Cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ExpectedVersion: 1,
+			ReviewedBinding: "device-epoch-1",
+		}})
+	})
+	require.NoError(t, err)
+	attempt2, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (int32, error) {
+		return repo.ClaimTarget(ctx, q, scope, op2.ID, target)
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+		return repo.FinishTarget(ctx, q, scope, op2.ID, target, attempt2, "verified", "")
+	}))
+	active, err = store.ListActive(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, active)
+	bridged, err = q.IsDeviceLastAppliedPoolSV2Bridged(ctx, sqlc.IsDeviceLastAppliedPoolSV2BridgedParams{
+		OrganizationID: orgID,
+		DeviceID:       device.DatabaseID,
+	})
+	require.NoError(t, err)
+	assert.False(t, bridged)
+}
+
 func completeTestClear(
 	t *testing.T,
 	conn *sql.DB,
