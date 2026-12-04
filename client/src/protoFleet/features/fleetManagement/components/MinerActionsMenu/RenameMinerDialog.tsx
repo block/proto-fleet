@@ -12,6 +12,10 @@ interface RenameMinerDialogProps {
   open: boolean;
   deviceIdentifier: string;
   currentMinerName?: string;
+  /** The kind of equipment the dialog renames. */
+  subject?: "miner" | "module";
+  /** Lets the user save an empty name, which restores the default name. */
+  clearable?: boolean;
   onConfirm: (name: string) => void;
   onDismiss: () => void;
 }
@@ -20,6 +24,8 @@ const RenameMinerDialog = ({
   open,
   deviceIdentifier,
   currentMinerName,
+  subject = "miner",
+  clearable = false,
   onConfirm,
   onDismiss,
 }: RenameMinerDialogProps) => {
@@ -34,20 +40,20 @@ const RenameMinerDialog = ({
   const handleSave = useCallback(() => {
     const trimmed = inputValue.trim();
 
-    if (trimmed === "" || trimmed === currentName.trim()) {
+    if ((trimmed === "" && !clearable) || trimmed === currentName.trim()) {
       setShowNoChangesWarning(true);
       return;
     }
 
     onConfirm(trimmed);
-  }, [inputValue, onConfirm, currentName]);
+  }, [inputValue, onConfirm, currentName, clearable]);
 
   if (showNoChangesWarning) {
     return (
       <Dialog
         open={open}
         title="You haven't made any changes"
-        subtitle="You can continue to retain your existing miner names, or keep editing. Do you want to continue anyway?"
+        subtitle={`You can continue to retain your existing ${subject} names, or keep editing. Do you want to continue anyway?`}
         subtitleSize="text-300"
         subtitleClassName="text-text-primary-70"
         testId="rename-miner-no-changes-dialog"
@@ -70,7 +76,7 @@ const RenameMinerDialog = ({
   return (
     <Modal
       open={open}
-      title="Rename miner"
+      title={`Rename ${subject}`}
       onDismiss={onDismiss}
       divider={false}
       buttons={[
@@ -95,6 +101,9 @@ const RenameMinerDialog = ({
           autoFocus
           testId="rename-miner-input"
         />
+        {clearable ? (
+          <p className="text-200 text-text-primary-70">Leave the name empty to use the default name.</p>
+        ) : null}
         <div className="max-w-[592px]">
           <NamePreview currentName={currentName} newName={inputValue} />
         </div>

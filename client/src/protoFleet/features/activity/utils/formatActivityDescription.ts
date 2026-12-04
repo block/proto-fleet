@@ -175,6 +175,7 @@ const descriptionFormatters: Record<string, (entry: ActivityEntry) => string | u
   unpair_miners: () => "Unpaired miners",
   unpair_container: () => "Unpaired container",
   rename_miners: () => "Renamed miners",
+  rename_module: () => "Renamed module",
 
   create_pool: (entry) => withTarget("Created pool", displayName(entry, "pool_name")),
   update_pool: (entry) => withTarget("Updated pool", displayName(entry, "pool_name")),

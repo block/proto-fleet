@@ -221,7 +221,9 @@ var ProcedurePermissions = map[string]string{
 	frigateupdatev1connect.FrigateUpdateServiceRetryUpdateProcedure:   authz.PermControllerSoftwareUpdate,
 	frigateupdatev1connect.FrigateUpdateServiceCancelUpdateProcedure:  authz.PermControllerSoftwareUpdate,
 
-	containersv1connect.ContainerServiceSetModuleMiningProcedure:     authz.PermSiteRead,
+	containersv1connect.ContainerServiceSetModuleMiningProcedure: authz.PermSiteRead,
+	// The handler also requires the module reads at the module's current site.
+	containersv1connect.ContainerServiceRenameModuleProcedure:        authz.PermMinerRename,
 	containersv1connect.ContainerServiceSetEquipmentControlProcedure: authz.PermMinerSetCoolingMode,
 	containersv1connect.ContainerServiceRunPlantAlarmActionProcedure: authz.PermMinerSetCoolingMode,
 	// CreateBuilding optionally seeds racks + devices atomically (#559). This

@@ -20,8 +20,13 @@ import (
 type Store interface {
 	ListContainerPlacements(ctx context.Context, orgID int64) ([]sqlc.ListContainerPlacementsRow, error)
 	ListContainers(ctx context.Context, params sqlc.ListContainersParams) ([]sqlc.ListContainersRow, error)
+	GetContainerModuleScope(ctx context.Context, params sqlc.GetContainerModuleScopeParams) (sqlc.GetContainerModuleScopeRow, error)
+	RenameContainerModule(ctx context.Context, params sqlc.RenameContainerModuleParams) (int64, error)
 }
-type Service struct{ store Store }
+type Service struct {
+	store    Store
+	activity ActivityLogger
+}
 
 func NewService(store Store) *Service { return &Service{store: store} }
 
