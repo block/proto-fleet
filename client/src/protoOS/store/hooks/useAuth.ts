@@ -34,6 +34,9 @@ export const useLogout = () => useMinerStore((state) => state.auth.logout);
  */
 const sessionRefreshToken = () => authTokensFromSlice(useMinerStore.getState().auth).refreshToken.value;
 
+/** Gives `true` when the store has a session. */
+export const hasAuthSession = () => sessionRefreshToken() !== "";
+
 /**
  * Records the session that the store has now. The returned function gives
  * `true` while the store has that session.

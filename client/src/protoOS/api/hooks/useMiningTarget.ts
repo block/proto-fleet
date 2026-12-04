@@ -14,6 +14,7 @@ import {
   useSetMiningTargetPending,
 } from "@/protoOS/store";
 import type { MiningTargetUpdate } from "@/protoOS/store/contract";
+import { hasAuthSession } from "@/protoOS/store/hooks/useAuth";
 import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 
 const useMiningTarget = () => {
@@ -42,6 +43,9 @@ const useMiningTarget = () => {
     const accept = beginStoreWrite("miningTarget:module:root");
     void authRetry({
       request: (params) => adapter.getMiningTarget(params),
+      // This read also runs on a page that needs no login. With no session, a
+      // refresh cannot be successful, and its 401 shows the login modal.
+      shouldRetry: (error) => error?.status !== 401 || hasAuthSession(),
       onSuccess: (target) => {
         if (accept()) setFromResponse(target);
       },

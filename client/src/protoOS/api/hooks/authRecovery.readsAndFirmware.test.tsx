@@ -251,6 +251,38 @@ describe.each(harnesses)("$name", ({ request, response, read }) => {
   });
 });
 
+// The cooling status read and the mining target read also run on a page that
+// needs no login, for example the password reset page. The log read runs only
+// on a page that needs a login, so it is not in this group.
+const readsOfPublicPages = harnesses.filter(({ request }) => request !== adapterCalls.getSystemLogs);
+
+describe.each(readsOfPublicPages)("$name with no session", ({ request, read }) => {
+  it("shows the message of the 401, sends no refresh request, and shows no login modal", async () => {
+    act(() => store().auth.logout());
+    request.mockRejectedValue(unauthorized);
+    adapterCalls.refreshAccessToken.mockRejectedValue({ status: 401, error: { message: "Invalid refresh token" } });
+
+    const { error, hasResponse } = await read();
+
+    await waitFor(() => expect(error()).toBe("Unauthorized"));
+    expect(hasResponse()).toBe(false);
+    expect(request).toHaveBeenCalledOnce();
+    expect(adapterCalls.refreshAccessToken).not.toHaveBeenCalled();
+    expect(store().ui.showLoginModal).toBe(false);
+  });
+
+  it("records that the default password is active", async () => {
+    act(() => store().auth.logout());
+    request.mockRejectedValue(defaultPassword);
+
+    const { error } = await read();
+
+    await waitFor(() => expect(store().minerStatus.lifecycle.defaultPasswordActive).toBe(true));
+    expect(error()).toBe("Default password must be changed");
+    expect(adapterCalls.refreshAccessToken).not.toHaveBeenCalled();
+  });
+});
+
 describe("the cooling status read after the hook cancelled its request", () => {
   it("ignores a failure of that request", async () => {
     let failRequest!: (failure: unknown) => void;
