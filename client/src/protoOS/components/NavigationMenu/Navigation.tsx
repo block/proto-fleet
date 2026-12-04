@@ -17,7 +17,7 @@ import type { VersionInfoProps } from "./InfoItem/VersionInfo";
 import { AppNavigationItems, OnboardingNavigationItems } from "./NavigationItems";
 import { NavigationItemValue, NavigationMenuType } from "./types";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
-import { useDeviceType } from "@/protoOS/store";
+import { useReportedDeviceType } from "@/protoOS/store";
 import { deviceLabel } from "@/protoOS/utils/deviceDisplay";
 import { Logo } from "@/shared/assets/icons";
 import { useNavigate } from "@/shared/hooks/useNavigate";
@@ -45,7 +45,9 @@ const Navigation = ({
   const isApp = useMemo(() => type === navigationMenuTypes.app, [type]);
 
   const { minerRoot, closeButton } = useMinerHosting();
-  const deviceType = useDeviceType();
+  // Undefined until system info loads. A Fleet-hosted view renders before then.
+  const reportedDeviceType = useReportedDeviceType();
+  const deviceType = reportedDeviceType ?? "rig";
   const appHomeItem = deviceType === "container" ? navigationItems.containerHome : navigationItems.home;
 
   const isOnboarding = useMemo(() => type === navigationMenuTypes.onboarding, [type]);
@@ -98,7 +100,11 @@ const Navigation = ({
       </div>
 
       <div className="px-3 pb-3">
-        <MinerNameInfo label={deviceLabel(deviceType)} loading={minerNameInfo?.loading} value={minerNameInfo?.value} />
+        <MinerNameInfo
+          label={deviceLabel(reportedDeviceType)}
+          loading={minerNameInfo?.loading}
+          value={minerNameInfo?.value}
+        />
 
         {locationInfo ? <LocationInfo loading={locationInfo.loading} values={locationInfo.values} /> : null}
 

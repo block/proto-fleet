@@ -100,6 +100,20 @@ describe("General system-tag flow", () => {
     expect(getByText("Miner ID")).toBeInTheDocument();
   });
 
+  test("miner keeps the E2E value test IDs on elements that hold only the value", () => {
+    const { getByTestId, queryByTestId } = render(<General />);
+    expect(getByTestId("miner-id-value")).toHaveTextContent(/^rig-01$/);
+    expect(getByTestId("firmware-version-value")).toHaveTextContent(/^1\.2\.3$/);
+    expect(queryByTestId("add-miner-id")).not.toBeInTheDocument();
+  });
+
+  test("miner without a tag offers the add action instead of the miner ID value", () => {
+    (useSystemTag as Mock).mockReturnValue({ systemTag: undefined, getSystemTag: vi.fn() });
+    const { getByTestId, queryByTestId } = render(<General />);
+    expect(getByTestId("add-miner-id")).toHaveTextContent("Add");
+    expect(queryByTestId("miner-id-value")).not.toBeInTheDocument();
+  });
+
   test("container reuses preferences and shows its identity and network without rig-only actions", () => {
     vi.mocked(useSystemInfo).mockReturnValue({
       identity: {

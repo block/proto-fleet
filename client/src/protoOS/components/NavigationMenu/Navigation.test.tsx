@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
 import { navigationMenuTypes } from "./constants";
 import Navigation from "./Navigation";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
-import { useDeviceType } from "@/protoOS/store";
+import { useDeviceType, useReportedDeviceType } from "@/protoOS/store";
 import { buildVersionInfo } from "@/shared/utils/version";
 
 vi.mock("react-router-dom", async () => {
@@ -24,7 +24,14 @@ vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({ useMinerHosting: vi.f
 
 vi.mock("@/protoOS/store", () => ({
   useDeviceType: vi.fn(),
+  useReportedDeviceType: vi.fn(),
 }));
+
+// Navigation reads the reported type; its navigation items read the type with the "rig" fallback.
+const setDeviceType = (deviceType: "rig" | "container" | undefined) => {
+  (useReportedDeviceType as Mock).mockReturnValue(deviceType);
+  (useDeviceType as Mock).mockReturnValue(deviceType ?? "rig");
+};
 
 describe("Navigation", () => {
   const macValue = "00:11:22:33:44:55";
@@ -32,7 +39,7 @@ describe("Navigation", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    (useDeviceType as Mock).mockReturnValue("rig");
+    setDeviceType("rig");
     (useLocation as Mock).mockReturnValue({ pathname: "/example/path" });
     (useMinerHosting as Mock).mockReturnValue({ minerRoot: "", isFleetHosted: false });
   });
@@ -61,14 +68,13 @@ describe("Navigation", () => {
     expect(getByTestId("mac-address-info-item")).toBeInTheDocument();
   });
 
-  test.each([
+  test.each<["rig" | "container" | undefined, string]>([
     ["rig", "Miner"],
     ["container", "Container"],
-  ])("labels the device name for a %s", (deviceType, label) => {
-    (useDeviceType as Mock).mockReturnValue(deviceType);
-    const { getByTestId } = render(
-      <Navigation minerNameInfo={{ value: "Device name" }} type={navigationMenuTypes.app} />,
-    );
+    [undefined, "Device"],
+  ])("labels the device name for device type %s", (deviceType, label) => {
+    setDeviceType(deviceType);
+    const { getByTestId } = render(<Navigation minerNameInfo={{ value: "Unit 7" }} type={navigationMenuTypes.app} />);
 
     expect(within(getByTestId("miner-name-info-item")).getByText(label)).toBeInTheDocument();
   });
@@ -93,7 +99,7 @@ describe("Navigation", () => {
   });
 
   test("uses the container index route for the app logo in container mode", () => {
-    (useDeviceType as Mock).mockReturnValue("container");
+    setDeviceType("container");
 
     const { container } = render(<Navigation type={navigationMenuTypes.app} />);
 
@@ -103,7 +109,7 @@ describe("Navigation", () => {
   test.each(["", "hashrate", "efficiency", "power-usage", "temperature"])(
     "highlights Home on container route /%s",
     (route) => {
-      (useDeviceType as Mock).mockReturnValue("container");
+      setDeviceType("container");
       (useLocation as Mock).mockReturnValue({ pathname: `/${route}` });
       const { getByRole } = render(<Navigation type={navigationMenuTypes.app} />);
       expect(getByRole("button", { name: "Home" })).toHaveAttribute("aria-current", "page");
@@ -115,7 +121,7 @@ describe("Navigation", () => {
   test.each(["/miners/ct1", "/miners/ct1/", "/miners/ct1/power-usage"])(
     "highlights Home for Fleet-hosted route %s",
     (pathname) => {
-      (useDeviceType as Mock).mockReturnValue("container");
+      setDeviceType("container");
       (useLocation as Mock).mockReturnValue({ pathname });
       (useMinerHosting as Mock).mockReturnValue({ minerRoot: "/miners/ct1", isFleetHosted: true });
       const { getByRole } = render(<Navigation type={navigationMenuTypes.app} />);
@@ -124,7 +130,7 @@ describe("Navigation", () => {
   );
 
   test("selects the current destination instead of Home outside the Home routes", () => {
-    (useDeviceType as Mock).mockReturnValue("container");
+    setDeviceType("container");
     (useLocation as Mock).mockReturnValue({ pathname: "/modules" });
     const { getByRole } = render(<Navigation type={navigationMenuTypes.app} />);
     expect(getByRole("button", { name: "Home" })).not.toHaveAttribute("aria-current");

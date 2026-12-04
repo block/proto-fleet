@@ -1,7 +1,11 @@
 import type { DeviceType } from "@/protoOS/store/contract";
 
-/** The noun for the connected device, for labels such as "Container ID". */
-export const deviceLabel = (deviceType: DeviceType) => (deviceType === "container" ? "Container" : "Miner");
+/**
+ * The noun for the connected device, for labels such as "Container ID".
+ * "Device" applies while the type is unknown, so a container never shows "Miner" first.
+ */
+export const deviceLabel = (deviceType: DeviceType | undefined) =>
+  deviceType === "container" ? "Container" : deviceType === "rig" ? "Miner" : "Device";
 
 /**
  * The name to show for the connected device. Container firmware reports its

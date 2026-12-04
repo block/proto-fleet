@@ -12,6 +12,7 @@ import {
   useDeviceType,
   useIpAddress,
   useMacAddress,
+  useNetworkInfo,
   useNetworkInfoPending,
   useOSVersion,
   useProductName,
@@ -48,6 +49,10 @@ const AppLayout = ({
   const macAddress = useMacAddress();
   const ipAddress = useIpAddress();
   const pendingNetworkInfo = useNetworkInfoPending();
+  // A refetch sets the resource back to loading (Settings > General starts one). Treat the MAC as
+  // loading only until the first response, so an absent container MAC row does not come back as a skeleton.
+  const primaryNetwork = useNetworkInfo();
+  const loadingFirstNetworkInfo = pendingNetworkInfo && !primaryNetwork;
 
   // Placement is a Fleet-only concept and rides in on the hosting metadata.
   // Show a single "Location" row that stacks site / building / rack on their
@@ -63,7 +68,7 @@ const AppLayout = ({
             // Fleet snapshots often omit mac/ip/firmware; fall back to the
             // device's own values, which the proxy fetches into the store.
             value: isFleetHosted ? metadata.macAddress || macAddress : macAddress,
-            loading: isFleetHosted ? !metadata.macAddress && pendingNetworkInfo : pendingNetworkInfo,
+            loading: isFleetHosted ? !metadata.macAddress && loadingFirstNetworkInfo : loadingFirstNetworkInfo,
           }}
           isVisible={isMenuOpen}
           closeMenu={() => setIsMenuOpen(false)}
