@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect"
 	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	"github.com/block/proto-fleet/server/generated/grpc/invitation/v1/invitationv1connect"
+	"github.com/block/proto-fleet/server/generated/grpc/poolconfigurations/v1/poolconfigurationsv1connect"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/hostedaccounts"
 	"github.com/block/proto-fleet/server/internal/domain/session"
@@ -209,5 +210,26 @@ func TestReportingMethodsKeepClientScopeAndHostAuthoritySeparate(t *testing.T) {
 		require.False(t, allowsAccountKey(procedure))
 		require.Contains(t, SessionOnlyProcedures, procedure)
 		require.True(t, SensitiveBodyProcedures[procedure])
+	}
+}
+
+func TestSelectedAccountRejectsAPIKeysOutsideAccountKeyAllowlist(t *testing.T) {
+	for _, procedure := range []string{
+		poolconfigurationsv1connect.PoolConfigurationServiceSetDefaultConfigurationProcedure,
+		poolconfigurationsv1connect.PoolConfigurationServiceGetAssignmentsProcedure,
+		poolconfigurationsv1connect.PoolConfigurationServiceReviewAssignmentProcedure,
+		poolconfigurationsv1connect.PoolConfigurationServiceListOperationsProcedure,
+	} {
+		t.Run(procedure, func(t *testing.T) {
+			require.True(t, allowsSelectedAccount(procedure))
+			require.False(t, allowsAccountKey(procedure))
+			// The key is rejected before validation, so no key service is needed.
+			interceptor := NewAuthInterceptor(nil, nil, nil, nil, nil, nil, nil, nil, nil)
+			_, err := interceptor.authenticate(t.Context(), procedure, http.Header{
+				hostedaccounts.RequestAccountHeader: {selectedAccount},
+				"Authorization":                     {"Bearer account-key"},
+			})
+			require.True(t, fleeterror.IsForbiddenError(err))
+		})
 	}
 }

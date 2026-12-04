@@ -194,6 +194,8 @@ func TestSharedPoolRPCAccountKeyCannotEscapeOwner(t *testing.T) {
 	key, err := f.client.CreateAccountKey(t.Context(), rpcRequest(&hostedpb.CreateAccountKeyRequest{AccountId: account.AccountID, Name: "Pool automation", Capabilities: uint64(domain.MachineCapabilities)}, f.cookie, account.AccountID))
 	require.NoError(t, err)
 	input := &pb.ConfigurationInput{Name: "Private", Pools: []*pb.PoolInput{{Url: "stratum+tcp://pool.example:3333", Username: "payout"}}}
+	_, err = f.configurations.CreateConfiguration(t.Context(), rpcRequest(&pb.CreateConfigurationRequest{AccountId: account.AccountID, Configuration: input}, f.cookie, account.AccountID))
+	require.NoError(t, err)
 	_, err = f.configurations.CreateConfiguration(t.Context(), keyRequest(&pb.CreateConfigurationRequest{AccountId: account.AccountID, Configuration: input}, key.Msg.Secret, account.AccountID))
 	require.NoError(t, err)
 	_, err = f.configurations.CreateConfiguration(t.Context(), keyRequest(&pb.CreateConfigurationRequest{Configuration: input}, key.Msg.Secret, account.AccountID))

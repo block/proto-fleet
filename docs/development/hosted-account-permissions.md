@@ -252,6 +252,25 @@ allowlist excludes that RPC, and the domain operation independently requires a
 session and password verification. Existing keys and capability values retain
 their current behavior.
 
+The authentication allowlist applies to every service, not only
+`HostedAccountService`. In an account workspace, an account key can call only
+these `PoolConfigurationService` methods: `CreateConfiguration`,
+`GetConfiguration`, `ListConfigurations`, `DuplicateConfiguration`,
+`ArchiveConfiguration`, `ReviewEdit`, `TestConnection` and `ConfirmReview`.
+Other methods, which include `SetDefaultConfiguration` and the assignment and
+operation methods, require a Fleet session. This is true when the key has
+`ManagePools` and its issuer has pool-management permission.
+
+The default configuration receives work from equipment that Fleet brings into
+service. Only a Fleet session with `ManagePools` can select, move or clear the
+default. An account key cannot create or duplicate the first active
+configuration, because that configuration becomes the default. An account key
+cannot archive the current default, because that promotes or clears the default.
+An account key cannot use `ReviewEdit` or `ConfirmReview` to change the pool
+settings of the current default. It can rename the default and edit other
+configurations. A default change does not require password confirmation. It uses the
+configuration version check and writes an audit event.
+
 Key creation requires a customer or subclient account, View, and requested bits
 within the issuer's current effective authority. A key is account-only by default.
 A customer can select up to 100 accessible direct subclients or opt into all
