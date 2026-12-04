@@ -2,6 +2,7 @@ package sv2translator
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
@@ -14,88 +15,64 @@ import (
 	"testing"
 	"time"
 
+	"github.com/block/proto-fleet/server/generated/sqlc"
+	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
+	"github.com/block/proto-fleet/server/internal/infrastructure/db"
+	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
+	"github.com/block/proto-fleet/server/internal/testutil"
+	"github.com/block/proto-fleet/server/internal/testutil/dbtest"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 const testAuthorityKey = "9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72"
 
-var downstreamPortPattern = regexp.MustCompile(`(?m)^downstream_port = (\d+)$`)
+var (
+	downstreamPortPattern = regexp.MustCompile(`(?m)^downstream_port = (\d+)$`)
+	testPortCursor        atomic.Int32
+)
 
-type memoryRouteStore struct {
-	mu     sync.Mutex
-	routes map[string]Route
-	active []Route
-	pruned int
-	next   int32
+func init() {
+	testPortCursor.Store(35100)
 }
 
-func newMemoryRouteStore(startPort int32) *memoryRouteStore {
-	return &memoryRouteStore{
-		routes: make(map[string]Route),
-		next:   startPort,
-	}
-}
-
-func (s *memoryRouteStore) key(orgID int64, url, user string) string {
-	return fmt.Sprintf("%d|%s|%s", orgID, url, user)
-}
-
-func (s *memoryRouteStore) GetOrCreate(_ context.Context, orgID int64, upstreamURL, username string) (Route, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	k := s.key(orgID, upstreamURL, username)
-	if r, ok := s.routes[k]; ok {
-		return r, nil
-	}
-	r := Route{
-		OrganizationID: orgID,
-		UpstreamURL:    upstreamURL,
-		Username:       username,
-		ListenPort:     s.next,
-	}
-	s.next++
-	s.routes[k] = r
-	return r, nil
-}
-
-func (s *memoryRouteStore) Get(_ context.Context, orgID int64, upstreamURL, username string) (Route, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r, ok := s.routes[s.key(orgID, upstreamURL, username)]
-	return r, ok, nil
-}
-
-func (s *memoryRouteStore) ListActive(_ context.Context) ([]Route, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]Route, len(s.active))
-	copy(out, s.active)
-	return out, nil
-}
-
-func (s *memoryRouteStore) PruneIdle(_ context.Context, _, _ time.Time) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.pruned++
-	return nil
-}
-
-func (s *memoryRouteStore) setActive(routes ...Route) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.active = append([]Route(nil), routes...)
-}
-
-func reserveFreePort(t *testing.T) int32 {
+// reserveBridgeTestPort finds an unused TCP port inside the SQL route table's
+// valid range [34000, 38999] (starting above dev compose's 34000-34049 range).
+func reserveBridgeTestPort(t *testing.T) int32 {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	for range 200 {
+		candidate := testPortCursor.Add(1)
+		if candidate > DefaultPortMax-10 {
+			testPortCursor.Store(35100)
+			candidate = testPortCursor.Add(1)
+		}
+		ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(candidate))))
+		if err != nil {
+			continue
+		}
+		require.NoError(t, ln.Close())
+		return candidate
+	}
+	t.Fatal("failed to reserve free bridge test port in 35100-38989")
+	return 0
+}
+
+// newTestPGStore returns a real PostgreSQL SQLRouteStore bound to a reserved
+// port range plus a freshly created organization ID.
+func newTestPGStore(t *testing.T) (*SQLRouteStore, int64, int32) {
+	t.Helper()
+	conn := dbtest.GetTestDB(t)
+	q := sqlc.New(conn)
+	orgID, err := q.CreateOrganization(t.Context(), sqlc.CreateOrganizationParams{
+		OrgID: uuid.NewString(),
+		Name:  "SV2 Manager Test Org",
+	})
 	require.NoError(t, err)
-	tcpAddr, ok := ln.Addr().(*net.TCPAddr)
-	require.True(t, ok)
-	port := tcpAddr.Port
-	require.NoError(t, ln.Close())
-	return int32(port) // #nosec G115 -- ephemeral TCP port fits in int32.
+	port := reserveBridgeTestPort(t)
+	store, err := NewSQLRouteStoreWithPortRange(conn, port, port+5)
+	require.NoError(t, err)
+	return store, orgID, port
 }
 
 func tcpFakeStarter(t *testing.T, starts *atomic.Int32) ProcessStarter {
@@ -147,8 +124,7 @@ func tcpFakeStarter(t *testing.T, starts *atomic.Int32) ProcessStarter {
 }
 
 func TestManagerEnsureRouteAndExpectedEndpoint(t *testing.T) {
-	port := reserveFreePort(t)
-	store := newMemoryRouteStore(port)
+	store, orgID, port := newTestPGStore(t)
 	var starts atomic.Int32
 	dataDir := t.TempDir()
 
@@ -164,20 +140,20 @@ func TestManagerEnsureRouteAndExpectedEndpoint(t *testing.T) {
 	require.True(t, mgr.Available())
 
 	upstreamURL := "stratum2+tcp://v2.pool.example.com:3336/" + testAuthorityKey
-	localURL, localPassword, err := mgr.EnsureRoute(t.Context(), 1, upstreamURL, "alice", "192.168.10.42")
+	localURL, localPassword, err := mgr.EnsureRoute(t.Context(), orgID, upstreamURL, "alice", "192.168.10.42")
 	require.NoError(t, err)
 	assert.Equal(t, fmt.Sprintf("stratum+tcp://192.168.10.5:%d", port), localURL)
 	assert.Equal(t, "x", localPassword)
 	assert.Equal(t, int32(1), starts.Load())
 
 	// Second call for the same route reuses the running listener without restarting.
-	localURL2, _, err := mgr.EnsureRoute(t.Context(), 1, upstreamURL, "alice", "192.168.10.43")
+	localURL2, _, err := mgr.EnsureRoute(t.Context(), orgID, upstreamURL, "alice", "192.168.10.43")
 	require.NoError(t, err)
 	assert.Equal(t, localURL, localURL2)
 	assert.Equal(t, int32(1), starts.Load())
 
 	// ExpectedEndpoint resolves the exact same local endpoint for verification/readback.
-	expectedURL, expectedPass, ok, err := mgr.ExpectedEndpoint(t.Context(), 1, upstreamURL, "alice", "192.168.10.42")
+	expectedURL, expectedPass, ok, err := mgr.ExpectedEndpoint(t.Context(), orgID, upstreamURL, "alice", "192.168.10.42")
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Equal(t, localURL, expectedURL)
@@ -195,8 +171,7 @@ func TestManagerEnsureRouteAndExpectedEndpoint(t *testing.T) {
 }
 
 func TestManagerAutoSelectsLoopbackForVirtualMiners(t *testing.T) {
-	port := reserveFreePort(t)
-	store := newMemoryRouteStore(port)
+	store, orgID, port := newTestPGStore(t)
 
 	mgr, err := newManager(Config{
 		Enabled:      true,
@@ -208,14 +183,13 @@ func TestManagerAutoSelectsLoopbackForVirtualMiners(t *testing.T) {
 	t.Cleanup(mgr.stopAll)
 
 	upstreamURL := "stratum2+tcp://v2.pool.example.com:3336/" + testAuthorityKey
-	localURL, _, err := mgr.EnsureRoute(t.Context(), 1, upstreamURL, "worker", "127.0.0.12")
+	localURL, _, err := mgr.EnsureRoute(t.Context(), orgID, upstreamURL, "worker", "127.0.0.12")
 	require.NoError(t, err)
 	assert.Equal(t, fmt.Sprintf("stratum+tcp://127.0.0.1:%d", port), localURL)
 }
 
 func TestManagerFailsFastWhenProcessExitsDuringStartup(t *testing.T) {
-	port := reserveFreePort(t)
-	store := newMemoryRouteStore(port)
+	store, orgID, _ := newTestPGStore(t)
 	crashStarter := func(_, _ string) (func() error, func(), error) {
 		return func() error { return errors.New("upstream handshake failed") }, func() {}, nil
 	}
@@ -230,19 +204,67 @@ func TestManagerFailsFastWhenProcessExitsDuringStartup(t *testing.T) {
 	t.Cleanup(mgr.stopAll)
 
 	start := time.Now()
-	_, _, err = mgr.EnsureRoute(t.Context(), 1, "stratum2+tcp://v2.pool.example.com:3336/"+testAuthorityKey, "alice", "127.0.0.1")
+	_, _, err = mgr.EnsureRoute(t.Context(), orgID, "stratum2+tcp://v2.pool.example.com:3336/"+testAuthorityKey, "alice", "127.0.0.1")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "exited during startup")
 	assert.Less(t, time.Since(start), 2*time.Second)
 }
 
 func TestManagerReconcileStartsDesiredAndStopsIdleRoutes(t *testing.T) {
-	port := reserveFreePort(t)
-	store := newMemoryRouteStore(port)
-	upstreamURL := "stratum2+tcp://v2.pool.example.com:3336/" + testAuthorityKey
-	route, err := store.GetOrCreate(t.Context(), 1, upstreamURL, "alice")
+	cfg, err := testutil.GetTestConfig()
 	require.NoError(t, err)
-	store.setActive(route)
+	database := testutil.NewDatabaseService(t, cfg)
+	ctx := t.Context()
+	conn := database.DB
+
+	user := database.CreateSuperAdminUser()
+	orgID := user.OrganizationID
+	userID := user.DatabaseID
+	device := database.CreateDevice(orgID, "antminer")
+	target := poolconfigurations.AssignmentTarget{
+		Kind:     poolconfigurations.TargetDevice,
+		ID:       device.DatabaseID,
+		DeviceID: device.DatabaseID,
+	}
+
+	cipher, err := encrypt.NewService(&encrypt.Config{
+		ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32)),
+	})
+	require.NoError(t, err)
+	repo := poolconfigurations.NewRepository(cipher)
+	scope := poolconfigurations.Scope{OrganizationID: orgID}
+
+	port := reserveBridgeTestPort(t)
+	store, err := NewSQLRouteStoreWithPortRange(conn, port, port+5)
+	require.NoError(t, err)
+
+	upstreamURL := "stratum2+tcp://v2.reconcile.example.com:3336/" + testAuthorityKey
+	route, err := store.GetOrCreate(ctx, orgID, upstreamURL, "alice")
+	require.NoError(t, err)
+	assert.Equal(t, port, route.ListenPort)
+
+	sv2Cfg, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, q, scope, poolconfigurations.RevisionOptions{
+			Name:  "Reconcile SV2 Pool",
+			Slots: []poolconfigurations.SlotOptions{{URL: upstreamURL, Username: "alice"}},
+		})
+	})
+	require.NoError(t, err)
+	op, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, q, scope, userID, sv2Cfg.ID, sv2Cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ExpectedVersion: 0,
+			ReviewedBinding: `{"sv2_bridge":true}`,
+		}})
+	})
+	require.NoError(t, err)
+	att, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (int32, error) {
+		return repo.ClaimTarget(ctx, q, scope, op.ID, target)
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+		return repo.FinishTarget(ctx, q, scope, op.ID, target, att, "verified", "")
+	}))
 
 	var starts atomic.Int32
 	dataDir := t.TempDir()
@@ -255,12 +277,13 @@ func TestManagerReconcileStartsDesiredAndStopsIdleRoutes(t *testing.T) {
 	}, store, tcpFakeStarter(t, &starts))
 	require.NoError(t, err)
 	mgr.idleGrace = 10 * time.Millisecond
+	mgr.portQuarantine = 10 * time.Millisecond
 
-	ctx, cancel := context.WithCancel(t.Context())
+	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		mgr.Run(ctx)
+		mgr.Run(runCtx)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -271,29 +294,28 @@ func TestManagerReconcileStartsDesiredAndStopsIdleRoutes(t *testing.T) {
 		return starts.Load() == 1
 	}, 2*time.Second, 15*time.Millisecond)
 
-	// Mark route inactive; reconcile stops the listener and cleans up its config file.
-	store.setActive()
+	// Clear the bridged assignment in PostgreSQL; reconcile stops the listener,
+	// removes its config file, and prunes the expired route row from Postgres.
+	completeTestClear(t, conn, repo, scope, userID, sv2Cfg, target, 1, `{"sv2_bridge":true}`)
 	configFile := filepath.Join(dataDir, fmt.Sprintf("route-%d.toml", port))
 	require.Eventually(t, func() bool {
 		_, statErr := os.Stat(configFile)
 		return os.IsNotExist(statErr)
 	}, 2*time.Second, 15*time.Millisecond)
 
-	store.mu.Lock()
-	pruned := store.pruned
-	store.mu.Unlock()
-	assert.GreaterOrEqual(t, pruned, 1)
+	require.Eventually(t, func() bool {
+		_, ok, getErr := store.Get(ctx, orgID, upstreamURL, "alice")
+		return getErr == nil && !ok
+	}, 2*time.Second, 15*time.Millisecond)
 }
 
-func TestManagerReconcilePreservesConfigWhenReusedDuringStop(t *testing.T) {
-	port := reserveFreePort(t)
-	store := newMemoryRouteStore(port)
+func TestManagerReconcilePreservesConfigAndWaitsWhenReusedDuringStop(t *testing.T) {
+	store, orgID, port := newTestPGStore(t)
 	upstreamURL := "stratum2+tcp://v2.pool.example.com:3336/" + testAuthorityKey
 	dataDir := t.TempDir()
 
 	stopGate := make(chan struct{})
 	stopStarted := make(chan struct{})
-	stopFinished := make(chan struct{})
 	var call atomic.Int32
 	baseStarter := tcpFakeStarter(t, nil)
 	racyStarter := func(bin, cfg string) (func() error, func(), error) {
@@ -306,7 +328,6 @@ func TestManagerReconcilePreservesConfigWhenReusedDuringStop(t *testing.T) {
 			close(stopStarted)
 			<-stopGate
 			stop()
-			close(stopFinished)
 		}
 		return wait, wrappedStop, nil
 	}
@@ -322,10 +343,11 @@ func TestManagerReconcilePreservesConfigWhenReusedDuringStop(t *testing.T) {
 	mgr.idleGrace = 0
 	t.Cleanup(mgr.stopAll)
 
-	_, _, err = mgr.EnsureRoute(t.Context(), 1, upstreamURL, "alice", "127.0.0.1")
+	_, _, err = mgr.EnsureRoute(t.Context(), orgID, upstreamURL, "alice", "127.0.0.1")
 	require.NoError(t, err)
 
-	// Start reconcile to reap the now-idle route; it blocks inside stop() of the old process.
+	// Start reconcile to reap the now-idle route; it blocks inside stop() while
+	// the old listener STILL owns the port.
 	reconcileDone := make(chan struct{})
 	go func() {
 		defer close(reconcileDone)
@@ -333,12 +355,20 @@ func TestManagerReconcilePreservesConfigWhenReusedDuringStop(t *testing.T) {
 	}()
 	<-stopStarted
 
-	// While the old process is stopping, re-activate the same route on a new port listener.
-	// Release the old listener first so the port is free, then verify config survives reconcile.
+	// Concurrently re-activate the same route BEFORE the old listener closes.
+	// EnsureRoute must wait for the old supervisor to stop instead of failing
+	// checkPortAvailable with "already in use".
+	reactivateErrCh := make(chan error, 1)
+	go func() {
+		_, _, reactivateErr := mgr.EnsureRoute(t.Context(), orgID, upstreamURL, "alice", "127.0.0.1")
+		reactivateErrCh <- reactivateErr
+	}()
+
+	// Let the replacement register while the old listener is still closing, then release stop().
+	time.Sleep(30 * time.Millisecond)
 	close(stopGate)
-	<-stopFinished
-	_, _, err = mgr.EnsureRoute(t.Context(), 1, upstreamURL, "alice", "127.0.0.1")
-	require.NoError(t, err)
+
+	require.NoError(t, <-reactivateErrCh)
 	<-reconcileDone
 
 	configFile := filepath.Join(dataDir, fmt.Sprintf("route-%d.toml", port))
@@ -348,12 +378,13 @@ func TestManagerReconcilePreservesConfigWhenReusedDuringStop(t *testing.T) {
 }
 
 func TestManagerRejectsInvalidListenAddress(t *testing.T) {
+	store, _, _ := newTestPGStore(t)
 	_, err := newManager(Config{
 		Enabled:       true,
 		BinaryPath:    "translator_sv2",
 		DataDir:       t.TempDir(),
 		ListenAddress: "not-an-ip",
-	}, newMemoryRouteStore(34000), tcpFakeStarter(t, nil))
+	}, store, tcpFakeStarter(t, nil))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "valid IP address")
 }
@@ -389,7 +420,7 @@ func TestRenderConfigAggregatesChannelsOnlyForBraiinsPool(t *testing.T) {
 }
 
 func TestManagerListenAddressAdvertiseHostValidation(t *testing.T) {
-	store := newMemoryRouteStore(reserveFreePort(t))
+	store, _, _ := newTestPGStore(t)
 
 	// Non-wildcard listen address defaults advertise host to itself.
 	mgr, err := newManager(Config{
@@ -425,24 +456,26 @@ func TestManagerListenAddressAdvertiseHostValidation(t *testing.T) {
 }
 
 func TestManagerSuperviseRestartsAndRewritesDeletedConfigUnderRace(t *testing.T) {
-	port := reserveFreePort(t)
-	store := newMemoryRouteStore(port)
+	store, orgID, port := newTestPGStore(t)
 	dataDir := t.TempDir()
-	configFile := filepath.Join(dataDir, fmt.Sprintf("route-%d.toml", port))
 
-	var starts atomic.Int32
+	var attempts atomic.Int32
 	firstExit := make(chan struct{})
-	baseStarter := tcpFakeStarter(t, &starts)
-	restartStarter := func(bin, cfg string) (func() error, func(), error) {
+	restarted := make(chan struct{})
+	baseStarter := tcpFakeStarter(t, nil)
+	restartingStarter := func(bin, cfg string) (func() error, func(), error) {
+		n := attempts.Add(1)
 		wait, stop, err := baseStarter(bin, cfg)
 		if err != nil {
 			return nil, nil, err
 		}
-		if starts.Load() == 1 {
+		if n == 1 {
 			go func() {
 				<-firstExit
 				stop()
 			}()
+		} else if n == 2 {
+			close(restarted)
 		}
 		return wait, stop, nil
 	}
@@ -452,30 +485,30 @@ func TestManagerSuperviseRestartsAndRewritesDeletedConfigUnderRace(t *testing.T)
 		BinaryPath:   "translator_sv2",
 		DataDir:      dataDir,
 		StartTimeout: 2 * time.Second,
-	}, store, restartStarter)
+	}, store, restartingStarter)
 	require.NoError(t, err)
 	mgr.restartDelay = 10 * time.Millisecond
 	t.Cleanup(mgr.stopAll)
 
-	_, _, err = mgr.EnsureRoute(t.Context(), 1, "stratum2+tcp://v2.pool.example.com:3336/"+testAuthorityKey, "alice", "127.0.0.1")
+	_, _, err = mgr.EnsureRoute(t.Context(), orgID, "stratum2+tcp://v2.pool.example.com:3336/"+testAuthorityKey, "alice", "127.0.0.1")
 	require.NoError(t, err)
-	require.Equal(t, int32(1), starts.Load())
 
-	// Remove the config file externally and force the first process to exit.
+	// Delete the config file on disk, then trigger a crash to confirm restart rewrites it.
+	configFile := filepath.Join(dataDir, fmt.Sprintf("route-%d.toml", port))
 	require.NoError(t, os.Remove(configFile))
 	close(firstExit)
 
-	// Supervisor must rewrite the missing config file and start a second instance cleanly.
-	require.Eventually(t, func() bool {
-		return starts.Load() >= 2
-	}, 2*time.Second, 15*time.Millisecond)
+	select {
+	case <-restarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("translator was not restarted after unexpected exit")
+	}
 	_, statErr := os.Stat(configFile)
 	require.NoError(t, statErr)
 }
 
 func TestManagerSuperviseHandlesRestartFailureAndCancelWithoutPanic(t *testing.T) {
-	port := reserveFreePort(t)
-	store := newMemoryRouteStore(port)
+	store, orgID, _ := newTestPGStore(t)
 	dataDir := t.TempDir()
 
 	var attempts atomic.Int32
@@ -510,7 +543,7 @@ func TestManagerSuperviseHandlesRestartFailureAndCancelWithoutPanic(t *testing.T
 	require.NoError(t, err)
 	mgr.restartDelay = 10 * time.Millisecond
 
-	_, _, err = mgr.EnsureRoute(t.Context(), 1, "stratum2+tcp://v2.pool.example.com:3336/"+testAuthorityKey, "alice", "127.0.0.1")
+	_, _, err = mgr.EnsureRoute(t.Context(), orgID, "stratum2+tcp://v2.pool.example.com:3336/"+testAuthorityKey, "alice", "127.0.0.1")
 	require.NoError(t, err)
 
 	close(firstExit)
@@ -556,7 +589,7 @@ func TestExecProcessStarterBroadcastsExitToWaitAndStop(t *testing.T) {
 }
 
 func TestManagerAddressFamilyValidation(t *testing.T) {
-	store := newMemoryRouteStore(reserveFreePort(t))
+	store, _, _ := newTestPGStore(t)
 
 	// Explicit IPv6 advertise host is incompatible with IPv4 wildcard listener.
 	_, err := newManager(Config{
@@ -616,7 +649,7 @@ func TestManagerAddressFamilyValidation(t *testing.T) {
 }
 
 func TestManagerAutoAdvertiseSubnets(t *testing.T) {
-	store := newMemoryRouteStore(reserveFreePort(t))
+	store, _, _ := newTestPGStore(t)
 
 	// Invalid CIDR fails fast at startup.
 	_, err := newManager(Config{
@@ -669,7 +702,7 @@ func TestManagerAutoAdvertiseSubnets(t *testing.T) {
 }
 
 func TestManagerRejectsInvalidPortRange(t *testing.T) {
-	store := newMemoryRouteStore(reserveFreePort(t))
+	store, _, _ := newTestPGStore(t)
 
 	_, err := newManager(Config{
 		Enabled:    true,
@@ -683,13 +716,12 @@ func TestManagerRejectsInvalidPortRange(t *testing.T) {
 }
 
 func TestManagerRejectsOccupiedPortBeforeStart(t *testing.T) {
-	// Occupy a local TCP port with an unrelated listener.
-	occupied, err := net.Listen("tcp", "127.0.0.1:0")
+	store, orgID, port := newTestPGStore(t)
+
+	// Occupy the exact port allocated by the PostgreSQL route store.
+	occupied, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))))
 	require.NoError(t, err)
 	defer func() { _ = occupied.Close() }()
-	occupiedAddr, ok := occupied.Addr().(*net.TCPAddr)
-	require.True(t, ok)
-	port := int32(occupiedAddr.Port) // #nosec G115 -- TCP port is in [1, 65535].
 
 	var started atomic.Bool
 	mgr, err := newManager(Config{
@@ -698,20 +730,21 @@ func TestManagerRejectsOccupiedPortBeforeStart(t *testing.T) {
 		DataDir:       t.TempDir(),
 		ListenAddress: "127.0.0.1",
 		StartTimeout:  time.Second,
-	}, newMemoryRouteStore(port), func(_, _ string) (func() error, func(), error) {
+	}, store, func(_, _ string) (func() error, func(), error) {
 		started.Store(true)
 		return func() error { return errors.New("address already in use") }, func() {}, nil
 	})
 	require.NoError(t, err)
 	t.Cleanup(mgr.stopAll)
 
-	_, _, err = mgr.EnsureRoute(t.Context(), 1, "stratum2+tcp://v2.pool.example.com:3336/"+testAuthorityKey, "alice", "127.0.0.1")
+	_, _, err = mgr.EnsureRoute(t.Context(), orgID, "stratum2+tcp://v2.pool.example.com:3336/"+testAuthorityKey, "alice", "127.0.0.1")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "already in use")
 	assert.False(t, started.Load(), "translator must not start on an already-occupied port")
 }
 
 func TestWaitUntilListeningRejectsUnrelatedListenerWhenProcessExits(t *testing.T) {
+	store, _, _ := newTestPGStore(t)
 	unrelated, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	defer func() { _ = unrelated.Close() }()
@@ -725,7 +758,7 @@ func TestWaitUntilListeningRejectsUnrelatedListenerWhenProcessExits(t *testing.T
 		DataDir:       t.TempDir(),
 		ListenAddress: "127.0.0.1",
 		StartTimeout:  time.Second,
-	}, newMemoryRouteStore(port), tcpFakeStarter(t, nil))
+	}, store, tcpFakeStarter(t, nil))
 	require.NoError(t, err)
 
 	// Already-failed exitCh must win even though an unrelated listener answers TCP dials.
@@ -747,8 +780,7 @@ func TestWaitUntilListeningRejectsUnrelatedListenerWhenProcessExits(t *testing.T
 }
 
 func TestManagerEnsureRouteRejectsCrashedRouteWhenRestartFails(t *testing.T) {
-	port := reserveFreePort(t)
-	store := newMemoryRouteStore(port)
+	store, orgID, _ := newTestPGStore(t)
 	upstreamURL := "stratum2+tcp://v2.pool.example.com:3336/" + testAuthorityKey
 
 	var attempts atomic.Int32
@@ -786,7 +818,7 @@ func TestManagerEnsureRouteRejectsCrashedRouteWhenRestartFails(t *testing.T) {
 	t.Cleanup(mgr.stopAll)
 
 	// Initial startup succeeds.
-	_, _, err = mgr.EnsureRoute(t.Context(), 1, upstreamURL, "alice", "127.0.0.1")
+	_, _, err = mgr.EnsureRoute(t.Context(), orgID, upstreamURL, "alice", "127.0.0.1")
 	require.NoError(t, err)
 
 	// Force crash and wait until restart fails.
@@ -795,14 +827,13 @@ func TestManagerEnsureRouteRejectsCrashedRouteWhenRestartFails(t *testing.T) {
 	time.Sleep(15 * time.Millisecond)
 
 	// EnsureRoute must NOT return cached nil while no process is listening.
-	_, _, err = mgr.EnsureRoute(t.Context(), 1, upstreamURL, "alice", "127.0.0.1")
+	_, _, err = mgr.EnsureRoute(t.Context(), orgID, upstreamURL, "alice", "127.0.0.1")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "restart failed")
 }
 
 func TestManagerEnsureRouteWaitsForRestartedListener(t *testing.T) {
-	port := reserveFreePort(t)
-	store := newMemoryRouteStore(port)
+	store, orgID, port := newTestPGStore(t)
 	upstreamURL := "stratum2+tcp://v2.pool.example.com:3336/" + testAuthorityKey
 
 	var attempts atomic.Int32
@@ -837,7 +868,7 @@ func TestManagerEnsureRouteWaitsForRestartedListener(t *testing.T) {
 	mgr.restartDelay = 120 * time.Millisecond
 	t.Cleanup(mgr.stopAll)
 
-	_, _, err = mgr.EnsureRoute(t.Context(), 1, upstreamURL, "alice", "127.0.0.1")
+	_, _, err = mgr.EnsureRoute(t.Context(), orgID, upstreamURL, "alice", "127.0.0.1")
 	require.NoError(t, err)
 
 	// Crash first process and wait briefly so supervisor invalidates readyState.
@@ -852,7 +883,7 @@ func TestManagerEnsureRouteWaitsForRestartedListener(t *testing.T) {
 	}, time.Second, 5*time.Millisecond)
 
 	// EnsureRoute must wait until the restarted process is actually listening.
-	_, _, err = mgr.EnsureRoute(t.Context(), 1, upstreamURL, "alice", "127.0.0.1")
+	_, _, err = mgr.EnsureRoute(t.Context(), orgID, upstreamURL, "alice", "127.0.0.1")
 	require.NoError(t, err)
 	select {
 	case <-secondListening:
