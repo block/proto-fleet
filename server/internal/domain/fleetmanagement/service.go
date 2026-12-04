@@ -591,6 +591,26 @@ func (s *Service) GetMinerStateCounts(ctx context.Context, req *pb.GetMinerState
 		return nil, fleeterror.NewInternalErrorf("failed to get state counts: %v", err)
 	}
 
+	// CT1 modules are miners in the unified Miners list and the site stats,
+	// but the device queries above leave out containers. Add the modules in
+	// the same scope so a site that holds a container does not read as empty.
+	// The modules are also limited to the sites the handler bound as readable,
+	// so these counts never cover a site whose site stats are withheld.
+	// Trusted callers bind no scope and count every site.
+	readable := interfaces.SiteReadScope{OrgWide: true}
+	if scope, ok := authz.AuthorizedSiteScopeFromContext(ctx); ok {
+		readable = interfaces.SiteReadScope{OrgWide: scope.OrgWide, SiteIDs: scope.SiteIDs}
+	}
+	moduleTotal, moduleCounts, err := s.deviceStore.GetContainerModuleStateCounts(ctx, info.OrganizationID, filter, readable)
+	if err != nil {
+		return nil, fleeterror.NewInternalErrorf("failed to get container module counts: %v", err)
+	}
+	total += moduleTotal
+	stateCounts.HashingCount += moduleCounts.HashingCount
+	stateCounts.BrokenCount += moduleCounts.BrokenCount
+	stateCounts.OfflineCount += moduleCounts.OfflineCount
+	stateCounts.SleepingCount += moduleCounts.SleepingCount
+
 	return &pb.GetMinerStateCountsResponse{
 		TotalMiners: int32(total), //nolint:gosec
 		StateCounts: stateCounts,
