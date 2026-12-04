@@ -55,6 +55,12 @@ func TestStatusFilterMatchesModuleState(t *testing.T) {
 		{Position: 1, ReportedID: "error", State: sdk.MinerStatusError, ObservedAt: now},
 		{Position: 2, ReportedID: "active", State: sdk.MinerStatusActive, ObservedAt: now},
 		{Position: 3, ReportedID: "pool", State: sdk.MinerStatusNeedsMiningPool, ObservedAt: now},
+		{Position: 4, ReportedID: "updating", State: sdk.MinerStatusUpdating, ObservedAt: now},
+		{Position: 5, ReportedID: "reboot", State: sdk.MinerStatusRebootRequired, ObservedAt: now},
+		{Position: 6, ReportedID: "offline", State: sdk.MinerStatusOffline, ObservedAt: now},
+		{Position: 7, ReportedID: "inactive", State: sdk.MinerStatusInactive, ObservedAt: now},
+		{Position: 8, ReportedID: "maintenance", State: sdk.MinerStatusMaintenance, ObservedAt: now},
+		{Position: 9, ReportedID: "unknown", State: sdk.MinerStatusUnknown, ObservedAt: now},
 	}}}}}))
 	moduleIDs := map[string]int64{}
 	rows, err := db.QueryContext(ctx, "SELECT m.state, m.id FROM container_module m JOIN container_tank t ON t.id=m.tank_id WHERE t.device_id=$1", container)
@@ -67,24 +73,30 @@ func TestStatusFilterMatchesModuleState(t *testing.T) {
 		moduleIDs[state] = id
 	}
 	require.NoError(t, rows.Err())
-	require.Len(t, moduleIDs, 3)
+	require.Len(t, moduleIDs, 9)
 
 	ref := func(kind pb.EntityKind, id int64) string { return fmt.Sprintf("%s:%d", kind, id) }
 	miner := func(id int64) string { return ref(pb.EntityKind_ENTITY_KIND_MINER, id) }
 	module := func(state string) string { return ref(pb.EntityKind_ENTITY_KIND_MODULE, moduleIDs[state]) }
 	// Clients send every visible pairing status with a status filter.
 	visible := []fleetpb.PairingStatus{fleetpb.PairingStatus_PAIRING_STATUS_PAIRED, fleetpb.PairingStatus_PAIRING_STATUS_AUTHENTICATION_NEEDED, fleetpb.PairingStatus_PAIRING_STATUS_DEFAULT_PASSWORD}
-	needsAttention := []fleetpb.DeviceStatus{fleetpb.DeviceStatus_DEVICE_STATUS_ERROR, fleetpb.DeviceStatus_DEVICE_STATUS_NEEDS_MINING_POOL}
+	// The statuses behind each Fleet status option. A module in state unknown
+	// belongs to no option.
+	needsAttention := []fleetpb.DeviceStatus{fleetpb.DeviceStatus_DEVICE_STATUS_ERROR, fleetpb.DeviceStatus_DEVICE_STATUS_NEEDS_MINING_POOL, fleetpb.DeviceStatus_DEVICE_STATUS_UPDATING, fleetpb.DeviceStatus_DEVICE_STATUS_REBOOT_REQUIRED}
+	sleeping := []fleetpb.DeviceStatus{fleetpb.DeviceStatus_DEVICE_STATUS_INACTIVE, fleetpb.DeviceStatus_DEVICE_STATUS_MAINTENANCE}
+	needsAttentionModules := []string{module("error"), module("needs_mining_pool"), module("updating"), module("reboot_required")}
 	service := fleetinventory.NewService(q).WithBuildings(sqlstores.NewSQLBuildingStore(db))
 	for _, tc := range []struct {
 		name   string
 		filter *fleetpb.MinerListFilter
 		want   []string
 	}{
-		{"needs attention", &fleetpb.MinerListFilter{DeviceStatus: needsAttention, PairingStatuses: visible}, []string{miner(errorMiner), module("error"), module("needs_mining_pool")}},
+		{"needs attention", &fleetpb.MinerListFilter{DeviceStatus: needsAttention, PairingStatuses: visible}, append([]string{miner(errorMiner)}, needsAttentionModules...)},
+		{"offline", &fleetpb.MinerListFilter{DeviceStatus: []fleetpb.DeviceStatus{fleetpb.DeviceStatus_DEVICE_STATUS_OFFLINE}, PairingStatuses: visible}, []string{module("offline")}},
+		{"sleeping", &fleetpb.MinerListFilter{DeviceStatus: sleeping, PairingStatuses: visible}, []string{module("inactive"), module("maintenance")}},
 		{"error only", &fleetpb.MinerListFilter{DeviceStatus: []fleetpb.DeviceStatus{fleetpb.DeviceStatus_DEVICE_STATUS_ERROR}}, []string{miner(errorMiner), module("error")}},
 		{"hashing", &fleetpb.MinerListFilter{DeviceStatus: []fleetpb.DeviceStatus{fleetpb.DeviceStatus_DEVICE_STATUS_ONLINE}, PairingStatuses: visible}, []string{miner(activeMiner), module("active")}},
-		{"status with search", &fleetpb.MinerListFilter{DeviceStatus: needsAttention, PairingStatuses: visible, SearchQuery: "ct1"}, []string{module("error"), module("needs_mining_pool")}},
+		{"status with search", &fleetpb.MinerListFilter{DeviceStatus: needsAttention, PairingStatuses: visible, SearchQuery: "ct1"}, needsAttentionModules},
 		{"status with miner-only model", &fleetpb.MinerListFilter{DeviceStatus: needsAttention, PairingStatuses: visible, Models: []string{"S21"}}, []string{miner(errorMiner)}},
 		{"status with narrowed pairing", &fleetpb.MinerListFilter{DeviceStatus: needsAttention, PairingStatuses: []fleetpb.PairingStatus{fleetpb.PairingStatus_PAIRING_STATUS_PAIRED}}, []string{miner(errorMiner)}},
 	} {

@@ -11,6 +11,7 @@ import (
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetinventory/v1"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/fleetmanagement"
+	"github.com/block/proto-fleet/server/internal/domain/stores/interfaces"
 )
 
 type specialFilter struct {
@@ -148,7 +149,9 @@ func (s *Service) specialFilters(ctx context.Context, orgID int64, req *pb.ListI
 	return b, nil
 }
 
-// visiblePairingStatuses are the pairing statuses that the mining-asset list admits.
+// visiblePairingStatuses are the pairing statuses that the mining-asset list
+// admits. narrowsPairing in client/src/protoFleet/api/fleetInventory.ts uses
+// the same rule.
 var visiblePairingStatuses = []string{"PAIRED", "AUTHENTICATION_NEEDED", "DEFAULT_PASSWORD"}
 
 func coversVisiblePairing(pairing []string) bool {
@@ -162,10 +165,17 @@ func coversVisiblePairing(pairing []string) bool {
 
 // hasMinerOnlyFacet reports whether the filter has a facet that only miners
 // have. Site, search, status, and hashrate/efficiency/power/temperature
-// ranges also apply to modules.
+// ranges also apply to modules. Keep this list in step with hasMinerOnlyField
+// in client/src/protoFleet/api/fleetInventory.ts.
 func hasMinerOnlyFacet(f specialFilter) bool {
 	return len(f.Models) > 0 || len(f.Firmware) > 0 || len(f.Pairing) > 0 ||
 		len(f.Groups) > 0 || len(f.Racks) > 0 || len(f.BuildingIDs) > 0 || f.NoBuilding || f.NoRack ||
 		len(f.Zones) > 0 || len(f.Issues) > 0 || len(f.CIDRs) > 0 || len(f.IPRanges) > 0 ||
-		slices.ContainsFunc(f.Ranges, func(r telemetryRange) bool { return r.Field > 4 })
+		slices.ContainsFunc(f.Ranges, isMinerOnlyRange)
+}
+
+// Modules report no voltage or current.
+func isMinerOnlyRange(r telemetryRange) bool {
+	field := interfaces.NumericFilterField(r.Field)
+	return field == interfaces.NumericFilterFieldVoltageV || field == interfaces.NumericFilterFieldCurrentA
 }
