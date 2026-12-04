@@ -110,6 +110,9 @@ func (s *Service) Create(ctx context.Context, accountID string, options Revision
 		if err != nil {
 			return Configuration{}, err
 		}
+		if config.IsDefault && isAccountKey(ctx) {
+			return Configuration{}, accountKeyDefaultError()
+		}
 		if err := configurationAudit(ctx, q, p, EventCreate, config.ID, config.RevisionID); err != nil {
 			return Configuration{}, err
 		}
@@ -133,6 +136,9 @@ func (s *Service) Duplicate(ctx context.Context, accountID, id, name string) (Co
 		if err != nil {
 			return Configuration{}, err
 		}
+		if config.IsDefault && isAccountKey(ctx) {
+			return Configuration{}, accountKeyDefaultError()
+		}
 		if err := configurationAudit(ctx, q, p, EventDuplicate, config.ID, config.RevisionID); err != nil {
 			return Configuration{}, err
 		}
@@ -142,8 +148,26 @@ func (s *Service) Duplicate(ctx context.Context, accountID, id, name string) (Co
 
 func (s *Service) Archive(ctx context.Context, accountID, id string, version int64) error {
 	_, err := withAuthority(ctx, s, accountID, Manage, func(q sqlc.Querier, p Principal) (struct{}, error) {
+		// Archiving can promote or clear the default.
+		accountKey := isAccountKey(ctx)
+		var before string
+		if accountKey {
+			var err error
+			if before, err = lockedDefaultConfigurationID(ctx, q, p.Scope); err != nil {
+				return struct{}{}, err
+			}
+		}
 		if err := s.repository.Archive(ctx, q, p.Scope, id, version); err != nil {
 			return struct{}{}, err
+		}
+		if accountKey {
+			after, err := defaultConfigurationID(ctx, q, p.Scope)
+			if err != nil {
+				return struct{}{}, err
+			}
+			if after != before {
+				return struct{}{}, accountKeyDefaultError()
+			}
 		}
 		return struct{}{}, configurationAudit(ctx, q, p, EventArchive, id, "")
 	})
@@ -185,6 +209,9 @@ func (s *Service) ReviewEdit(ctx context.Context, accountID, id string, version 
 		review, err := s.repository.ReviewEdit(ctx, q, p.Scope, p.ActorID, id, version, options, s.equipment)
 		if err != nil {
 			return Review{}, err
+		}
+		if review.SettingsChanged && review.Configuration.IsDefault && isAccountKey(ctx) {
+			return Review{}, accountKeyDefaultError()
 		}
 		summary, err := s.repository.Get(ctx, q, p.Scope, id)
 		review.AssignedCount = summary.AssignedCount
