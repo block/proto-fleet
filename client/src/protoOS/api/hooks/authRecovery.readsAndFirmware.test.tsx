@@ -392,6 +392,18 @@ describe("the two commands of useFirmwareUpdate", () => {
       expect(adapterCalls.refreshAccessToken).toHaveBeenCalledOnce();
     });
 
+    it("rejects with the 403 of an active default password, and records it", async () => {
+      check.mockRejectedValue(defaultPassword);
+      const { result } = renderFirmware();
+
+      await act(async () => {
+        await expect(result.current.checkFirmwareUpdate()).rejects.toBe(defaultPassword);
+      });
+      expect(check).toHaveBeenCalledOnce();
+      expect(store().minerStatus.lifecycle.defaultPasswordActive).toBe(true);
+      expect(adapterCalls.refreshAccessToken).not.toHaveBeenCalled();
+    });
+
     it("keeps its identity when the access token changes", async () => {
       const { result } = renderFirmware();
       const before = result.current.checkFirmwareUpdate;
