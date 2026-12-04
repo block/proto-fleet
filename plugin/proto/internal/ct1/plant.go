@@ -45,7 +45,7 @@ func (p plantResponse) observation(now time.Time) *sdk.ContainerPlant {
 	if p.Plant == nil || !plantSampleFresh(p.Timestamp, now) {
 		return nil
 	}
-	out := &sdk.ContainerPlant{DryCoolerInletTemperatureC: p.Plant.DryCoolerInletTemperatureC, ObservedAt: p.Timestamp, TotalPowerW: p.Plant.TotalPowerW, FacilityPowerW: p.Plant.FacilityPowerW, PUE: p.Plant.PUE, InletTemperatureC: p.Plant.InletTemperatureC, OutletTemperatureC: p.Plant.OutletTemperatureC, AlarmActive: p.Plant.AlarmActive, CriticalAlarmActive: p.Plant.CriticalAlarmActive, BuzzerActive: p.Plant.BuzzerActive, ActiveEnergyKWh: meterReading(p.Plant.ActiveEnergyKWh)}
+	out := &sdk.ContainerPlant{DryCoolerInletTemperatureC: coolantTemperatureC.plausible(p.Plant.DryCoolerInletTemperatureC), ObservedAt: p.Timestamp, TotalPowerW: p.Plant.TotalPowerW, FacilityPowerW: p.Plant.FacilityPowerW, PUE: p.Plant.PUE, InletTemperatureC: coolantTemperatureC.plausible(p.Plant.InletTemperatureC), OutletTemperatureC: coolantTemperatureC.plausible(p.Plant.OutletTemperatureC), AlarmActive: p.Plant.AlarmActive, CriticalAlarmActive: p.Plant.CriticalAlarmActive, BuzzerActive: p.Plant.BuzzerActive, ActiveEnergyKWh: meterReading(p.Plant.ActiveEnergyKWh)}
 	for _, d := range p.PowerDistributions {
 		if d.ComponentID == "" {
 			continue

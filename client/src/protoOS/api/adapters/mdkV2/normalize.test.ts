@@ -1315,3 +1315,71 @@ test("keeps an explicit unspecified operating state unknown rather than a warnin
     disconnected: false,
   });
 });
+
+describe("implausible temperatures", () => {
+  const rollups = (temperatures: number[], averageAsicTemperatureC = 66) => {
+    const wire: V2GetContainerMapResponse = structuredClone(map);
+    const health = wire.containerMap!.tanks![0].modules![0].slots![0].hashboard!.health!;
+    health.temperatures = temperatures;
+    health.averageAsicTemperatureC = averageAsicTemperatureC;
+    const { telemetry } = toCanonicalContainer(wire, {}, {}, "ct1", boardNow);
+    return [...telemetry.rollupsByEntity.values()].filter((rollup) => rollup.boardCount !== 0);
+  };
+
+  test("leaves an out-of-range board sensor out of the minimum, maximum and mean", () => {
+    const levels = rollups([-69, 55]);
+    expect(levels.length).toBeGreaterThan(0);
+    for (const rollup of levels) {
+      expect(rollup.minimumTemperature?.latest?.value).toBe(55);
+      expect(rollup.maximumTemperature?.latest?.value).toBe(55);
+      expect(rollup.temperature?.latest?.value).toBe(55);
+    }
+  });
+
+  test("reports no temperature for a board whose only sensor is out of range", () => {
+    for (const rollup of rollups([-69], -69)) {
+      expect(rollup.minimumTemperature?.latest?.value).toBeNull();
+      expect(rollup.maximumTemperature?.latest?.value).toBeNull();
+      expect(rollup.temperature?.latest?.value).toBeNull();
+      expect(rollup.averageAsicTemperature?.latest?.value).toBeNull();
+    }
+  });
+
+  test("keeps a plausible negative board reading", () => {
+    for (const rollup of rollups([-20, 55], -5)) {
+      expect(rollup.minimumTemperature?.latest?.value).toBe(-20);
+      expect(rollup.maximumTemperature?.latest?.value).toBe(55);
+      expect(rollup.averageAsicTemperature?.latest?.value).toBe(-5);
+    }
+  });
+
+  test("clears out-of-range plant readings and keeps plausible negative ones", () => {
+    const plant = (value: number) =>
+      toCanonicalContainer(
+        map,
+        {},
+        { plant: { inletTemperatureC: value, outletTemperatureC: value, outsideAmbientTemperatureC: value } },
+        "ct1-a",
+        NaN,
+      ).telemetry.plant.get("container:ct1-a:plant" as never)!;
+    const bad = plant(-69);
+    expect(bad.inletTemperature?.latest?.value).toBeNull();
+    expect(bad.outletTemperature?.latest?.value).toBeNull();
+    expect(bad.outsideAmbientTemperature?.latest?.value).toBeNull();
+    const cold = plant(-30);
+    expect(cold.inletTemperature?.latest?.value).toBe(-30);
+    expect(cold.outsideAmbientTemperature?.latest?.value).toBe(-30);
+  });
+
+  test("omits an out-of-range ASIC temperature and keeps the ASIC's other readings", () => {
+    const { asicTelemetry } = toCanonicalHashboardStatus("26:B0:3F:F0:D7:92", {
+      asics: [
+        { index: 1, temperatureDc: -690, voltageMv: 391 },
+        { index: 2, temperatureDc: -50 },
+      ],
+    });
+    expect(asicTelemetry[0].temperature).toBeUndefined();
+    expect(asicTelemetry[0].voltage).toEqual({ value: 0.391, units: "V" });
+    expect(asicTelemetry[1].temperature).toEqual({ value: -5, units: "°C" });
+  });
+});

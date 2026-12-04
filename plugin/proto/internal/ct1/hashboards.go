@@ -185,9 +185,7 @@ func hashboardObservation(slot Slot, position int32, now time.Time) sdk.Containe
 			if v.HashrateHS != nil && *v.HashrateHS > 0 && v.PowerW != nil {
 				v.EfficiencyJH = new(*v.PowerW / *v.HashrateHS)
 			}
-			if finite(h.AverageAsicTemperatureC) {
-				v.TemperatureC = h.AverageAsicTemperatureC
-			}
+			v.TemperatureC = componentTemperatureC.plausible(h.AverageAsicTemperatureC)
 			v.HashrailOK, v.RefclksOK = h.HashrailOK, h.RefclksOK
 		}
 	}

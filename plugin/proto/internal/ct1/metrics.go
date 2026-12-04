@@ -41,8 +41,8 @@ func moduleMetrics(boards []Board, now time.Time) *sdk.ContainerModuleMetrics {
 		} else {
 			hashComplete = false
 		}
-		if finite(h.AverageAsicTemperatureC) {
-			temperature += *h.AverageAsicTemperatureC
+		if t := componentTemperatureC.plausible(h.AverageAsicTemperatureC); t != nil {
+			temperature += *t
 		} else {
 			tempComplete = false
 		}

@@ -17,6 +17,7 @@ import {
   formatHashrateOrDash,
   formatPowerKwOrDash,
 } from "@/shared/utils/telemetryFormat";
+import { isPlausibleTemperature } from "@/shared/utils/temperaturePlausibility";
 
 export default function ModuleHashboardCard({
   slot,
@@ -54,7 +55,7 @@ export default function ModuleHashboardCard({
       ? board.health?.maximumAsicTemperatureC
       : undefined;
   const temperature = (value: unknown) =>
-    typeof value === "number" && Number.isFinite(value)
+    isPlausibleTemperature(value, "component")
       ? `${(unit === "F" ? convertCtoF(value) : value).toFixed(1)} °${unit}`
       : INACTIVE_PLACEHOLDER;
   const metrics = [

@@ -160,3 +160,25 @@ test("reselects electrical, temperature, and thermal state when a retained frame
   expect(psuHealth(telemetry, now + 6_000)).toBe("fault");
   expect(projectPsuReadings(telemetry, now - 20_000).inputPower?.latest?.value).toBe(200);
 });
+
+test("leaves an implausible PSU temperature out of the average and hotspot", () => {
+  const psu = normalizeModulePsu(
+    moduleId,
+    [
+      {
+        health: {
+          timestamp: timestamp(),
+          psuThermal: { inletTemperature: -69, srHeatsinkTemperature: 50, pfcHeatsinkTemperature: -10 },
+        },
+      },
+    ],
+    now,
+  )!;
+  expect(psu.telemetry).toMatchObject({
+    inletTemperature: { latest: { value: null } },
+    srHeatsinkTemperature: { latest: { value: 50 } },
+    pfcHeatsinkTemperature: { latest: { value: -10 } },
+    averageTemperature: { latest: { value: 20 } },
+    hotspotTemperature: { latest: { value: 50 } },
+  });
+});

@@ -80,8 +80,9 @@ import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTele
 import { efficiencyValue } from "@/protoOS/store/utils/efficiency";
 import { psuRollupPower } from "@/protoOS/store/utils/psuFreshness";
 import { boardTemperatures, sourceObservationTime } from "@/protoOS/store/utils/readingFreshness";
-import { sensorReading } from "@/protoOS/store/utils/sensorReading";
+import { sensorReading, temperatureReading } from "@/protoOS/store/utils/sensorReading";
 import { containerAsicPlacement } from "@/shared/utils/containerAsicLayout";
+import { isPlausibleTemperature } from "@/shared/utils/temperaturePlausibility";
 
 export const CT1_COMMANDS: CommandCapabilities = {
   startStop: "supported",
@@ -377,12 +378,12 @@ const boardRollup = (boards: BoardEntry[], now: number): LevelRollup => {
     if (board.miningState === V2MiningState.MINING_STATE_DISCONNECTED) return [];
     const at = Date.parse(board.health?.timestamp ?? "");
     if (!Number.isFinite(at)) return [];
-    const values = board.health?.temperatures?.filter(Number.isFinite);
+    const values = board.health?.temperatures?.filter((value) => isPlausibleTemperature(value, "component"));
     return values?.length ? [{ at, values }] : [];
   });
   const asicTemps = boards.flatMap(({ board }) => {
     const value = board.health?.averageAsicTemperatureC;
-    return typeof value === "number" && Number.isFinite(value) ? [value] : [];
+    return isPlausibleTemperature(value, "component") ? [value] : [];
   });
   const hashrate = sum(({ board }) => board.health?.hashrate);
   const idealHashrate = sum(({ board }) => board.health?.hashrateIdeal);
@@ -394,7 +395,7 @@ const boardRollup = (boards: BoardEntry[], now: number): LevelRollup => {
     hashrate: sensorReading(hashrate, "TH/s"),
     idealHashrate: sensorReading(idealHashrate, "TH/s"),
     ...boardTemperatures(samples, now),
-    averageAsicTemperature: sensorReading(average(asicTemps), "°C"),
+    averageAsicTemperature: temperatureReading(average(asicTemps), "component"),
     miningStatus: onlineBoardCount === 0 ? "stopped" : onlineBoardCount === boards.length ? "mining" : "degradedMining",
     health:
       boards.length === 0
@@ -545,16 +546,19 @@ const plantComponents = (containerId: string, wire: V2GetContainerHealthResponse
     componentId: plantId,
     operatingState: plant?.operatingState,
     powered: plant?.powered,
-    inletTemperature: sensorReading(plant?.inletTemperatureC, "°C"),
-    outletTemperature: sensorReading(plant?.outletTemperatureC, "°C"),
-    outletATemperature: sensorReading(plant?.outletATemperatureC, "°C"),
-    outletBTemperature: sensorReading(plant?.outletBTemperatureC, "°C"),
+    inletTemperature: temperatureReading(plant?.inletTemperatureC, "coolant"),
+    outletTemperature: temperatureReading(plant?.outletTemperatureC, "coolant"),
+    outletATemperature: temperatureReading(plant?.outletATemperatureC, "coolant"),
+    outletBTemperature: temperatureReading(plant?.outletBTemperatureC, "coolant"),
     tankALiquidLevel: sensorReading(plant?.tankALiquidLevelMm, "mm"),
     tankBLiquidLevel: sensorReading(plant?.tankBLiquidLevelMm, "mm"),
-    ambientTemperature: sensorReading(plant?.ambientTemperatureC, "°C"),
-    insideAmbientTemperature: sensorReading(plant?.insideAmbientTemperatureC, "°C"),
-    outsideAmbientTemperature: sensorReading(plant?.outsideAmbientTemperatureC ?? plant?.ambientTemperatureC, "°C"),
-    dryCoolerInletTemperature: sensorReading(plant?.dryCoolerInletTemperatureC, "°C"),
+    ambientTemperature: temperatureReading(plant?.ambientTemperatureC, "ambient"),
+    insideAmbientTemperature: temperatureReading(plant?.insideAmbientTemperatureC, "ambient"),
+    outsideAmbientTemperature: temperatureReading(
+      plant?.outsideAmbientTemperatureC ?? plant?.ambientTemperatureC,
+      "ambient",
+    ),
+    dryCoolerInletTemperature: temperatureReading(plant?.dryCoolerInletTemperatureC, "coolant"),
     totalPower: sensorReading(plant?.totalPowerW, "W"),
     heatRejectionPower: latest(plant?.heatRejectionPowerW, "W"),
     facilityPower: sensorReading(plant?.facilityPowerW, "W"),
@@ -921,7 +925,7 @@ export const toErrorObservations = (
             : cause.charAt(0).toUpperCase() + cause.slice(1),
         ];
         if (issue.asic?.id !== undefined) details.push(`ASIC ${issue.asic.id}`);
-        if (issue.asic?.temperature !== undefined) details.push(`${issue.asic.temperature} °C`);
+        if (isPlausibleTemperature(issue.asic?.temperature, "component")) details.push(`${issue.asic.temperature} °C`);
         if (issue.asic?.voltage !== undefined) details.push(`${issue.asic.voltage} V`);
         if (issue.asic?.voltageDomain) details.push(issue.asic.voltageDomain.replace(/^HASHBOARD_VOLTAGE_DOMAIN_/, ""));
         if (issue.stack !== undefined) details.push(`Stack ${issue.stack} (firmware index)`);
@@ -1033,7 +1037,10 @@ export const toCanonicalHashboardStatus = (identifier: string, wire: V2GetHashbo
     samples.push({
       asicId: normalizedId,
       hashrate: asic.hashrateGhs10 === undefined ? undefined : { value: asic.hashrateGhs10 / 10, units: "GH/s" },
-      temperature: asic.temperatureDc === undefined ? undefined : { value: asic.temperatureDc / 10, units: "°C" },
+      temperature:
+        asic.temperatureDc !== undefined && isPlausibleTemperature(asic.temperatureDc / 10, "component")
+          ? { value: asic.temperatureDc / 10, units: "°C" }
+          : undefined,
       voltage: asic.voltageMv === undefined ? undefined : { value: asic.voltageMv / 1_000, units: "V" },
       frequency: asic.frequencyMhz === undefined ? undefined : { value: asic.frequencyMhz, units: "MHz" },
       passRate: asic.passRateBp === undefined ? undefined : { value: asic.passRateBp / 100, units: "%" },

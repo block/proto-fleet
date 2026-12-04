@@ -9,7 +9,8 @@ import {
 } from "@/protoOS/store/contract";
 import { projectPsuReadings, selectPsuObservation } from "@/protoOS/store/utils/psuFreshness";
 import { sourceObservationTime } from "@/protoOS/store/utils/readingFreshness";
-import { sensorReading } from "@/protoOS/store/utils/sensorReading";
+import { sensorReading, temperatureReading } from "@/protoOS/store/utils/sensorReading";
+import { isPlausibleTemperature } from "@/shared/utils/temperaturePlausibility";
 
 const observedSamples = <T>(samples: { time: PsuObservationTime | undefined; values: T }[]) =>
   samples.flatMap(({ time, values }) => (time ? [{ ...time, values }] : []));
@@ -25,13 +26,13 @@ const electricalMetrics = (value?: V2PsuElectricalHealth) => ({
 
 const temperatureMetrics = (value?: V2PsuThermalHealth) => {
   const readings = [value?.inletTemperature, value?.srHeatsinkTemperature, value?.pfcHeatsinkTemperature].filter(
-    (reading): reading is number => reading !== undefined && Number.isFinite(reading),
+    (reading): reading is number => isPlausibleTemperature(reading, "component"),
   );
   return {
-    ambientTemperature: sensorReading(value?.inletTemperature, "°C"),
-    inletTemperature: sensorReading(value?.inletTemperature, "°C"),
-    srHeatsinkTemperature: sensorReading(value?.srHeatsinkTemperature, "°C"),
-    pfcHeatsinkTemperature: sensorReading(value?.pfcHeatsinkTemperature, "°C"),
+    ambientTemperature: temperatureReading(value?.inletTemperature, "component"),
+    inletTemperature: temperatureReading(value?.inletTemperature, "component"),
+    srHeatsinkTemperature: temperatureReading(value?.srHeatsinkTemperature, "component"),
+    pfcHeatsinkTemperature: temperatureReading(value?.pfcHeatsinkTemperature, "component"),
     averageTemperature: sensorReading(
       readings.length ? readings.reduce((sum, reading) => sum + reading, 0) / readings.length : undefined,
       "°C",
