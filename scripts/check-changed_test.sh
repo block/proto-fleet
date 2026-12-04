@@ -126,6 +126,7 @@ if [ -z "$gated_workflows" ]; then
   exit 1
 fi
 
+checked_actions=0
 while read -r filter workflow; do
   filter_paths="$(ci_filter_paths "$filter")"
   if ! grep -qxF "$workflow" <<<"$filter_paths"; then
@@ -138,8 +139,14 @@ while read -r filter workflow; do
       echo "CI filter '$filter' does not list an action that $workflow uses: $action" >&2
       exit 1
     fi
-  done < <(grep -oE 'uses: \./\.github/actions/[a-z0-9-]+' "$workflow" | sed 's|^uses: \./||' | sort -u)
+    checked_actions=$((checked_actions + 1))
+  done < <(grep -oE 'uses: (\./|\$/)\.github/actions/[a-z0-9-]+' "$workflow" | sed -E 's#^uses: (\./|\$/)##' | sort -u)
 done <<<"$gated_workflows"
+# An empty result means the parser no longer matches the `uses:` syntax.
+if [ "$checked_actions" -eq 0 ]; then
+  echo "No composite actions found in gated workflows; the uses: parser may be stale" >&2
+  exit 1
+fi
 
 # The check above reads the workflows and the composite actions. Thus this test
 # must run for each change to them. If not, a new `uses:` line passes the gate
