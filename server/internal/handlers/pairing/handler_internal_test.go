@@ -248,7 +248,7 @@ func TestDiscover_AnnotatesAuthoritativePairingState(t *testing.T) {
 		},
 	}
 	client := discoveryClientForHandler(t, &Handler{
-		pairingSvc: domainpairing.NewService(nil, store, nil, nil, nil, nil, nil, nil, nil),
+		pairingSvc: domainpairing.NewService(nil, store, nil, nil, nil, nil, nil, nil),
 		discovery:  runner,
 	})
 	stream, err := client.Discover(t.Context(), connect.NewRequest(&pb.DiscoverRequest{
@@ -278,7 +278,7 @@ func TestDiscover_AnnotatesConcurrentSourcesBeforeSerializingResponses(t *testin
 	release := make(chan struct{})
 	store := &blockingAlreadyPairedLookupStore{started: started, release: release}
 	client := discoveryClientForHandler(t, &Handler{
-		pairingSvc: domainpairing.NewService(nil, store, nil, nil, nil, nil, nil, nil, nil),
+		pairingSvc: domainpairing.NewService(nil, store, nil, nil, nil, nil, nil, nil),
 		discovery:  concurrentDiscoveryRunner{},
 	})
 
@@ -314,7 +314,7 @@ func TestDiscover_TerminalSourceErrorCancelsBlockedAnnotation(t *testing.T) {
 	store := &blockingAlreadyPairedLookupStore{started: started, release: release}
 	terminalErr := fleeterror.NewUnauthenticatedError("expired Fleet Node session")
 	h := &Handler{
-		pairingSvc: domainpairing.NewService(nil, store, nil, nil, nil, nil, nil, nil, nil),
+		pairingSvc: domainpairing.NewService(nil, store, nil, nil, nil, nil, nil, nil),
 		discovery: terminalErrorAfterLookupStartsRunner{
 			lookupStarted: started,
 			terminalErr:   terminalErr,
@@ -346,7 +346,7 @@ func TestDiscover_AnnotationDeadlineReturnsPartialResultWarning(t *testing.T) {
 		return fmt.Errorf("lookup stopped: %w", ctx.Err())
 	}}
 	client := discoveryClientForHandler(t, &Handler{
-		pairingSvc: domainpairing.NewService(nil, store, nil, nil, nil, nil, nil, nil, nil),
+		pairingSvc: domainpairing.NewService(nil, store, nil, nil, nil, nil, nil, nil),
 		discovery: &stubFleetNodeDiscoveryRunner{
 			nodeIDs: []int64{7},
 			devices: []*pb.Device{{DeviceIdentifier: "discovered-before-timeout"}},
@@ -379,7 +379,7 @@ func TestDiscover_CallerCancellationDuringAnnotationIsQuiet(t *testing.T) {
 		return fmt.Errorf("lookup stopped: %w", lookupCtx.Err())
 	}}
 	h := &Handler{
-		pairingSvc: domainpairing.NewService(nil, store, nil, nil, nil, nil, nil, nil, nil),
+		pairingSvc: domainpairing.NewService(nil, store, nil, nil, nil, nil, nil, nil),
 		discovery: &stubFleetNodeDiscoveryRunner{
 			nodeIDs: []int64{7},
 			devices: []*pb.Device{{DeviceIdentifier: "canceled-device"}},
@@ -396,7 +396,7 @@ func TestDiscover_AnnotationLookupFailureFailsClosed(t *testing.T) {
 	lookupErr := errors.New("pairing lookup failed")
 	store := &failingAlreadyPairedLookupStore{err: lookupErr}
 	client := discoveryClientForHandler(t, &Handler{
-		pairingSvc: domainpairing.NewService(nil, store, nil, nil, nil, nil, nil, nil, nil),
+		pairingSvc: domainpairing.NewService(nil, store, nil, nil, nil, nil, nil, nil),
 		discovery:  concurrentDiscoveryRunner{},
 	})
 
@@ -737,7 +737,7 @@ func TestDiscover_NodeFailureKeepsLaterServerResults(t *testing.T) {
 				runner = credentialAckDiscoveryRunner{fleetnodediscovery.NewService(reg, nil)}
 			}
 			client := discoveryClientForHandler(t, &Handler{
-				pairingSvc: domainpairing.NewService(store, &alreadyPairedLookupStore{}, nil, nil, nil, discoverer, caps, nil, nil),
+				pairingSvc: domainpairing.NewService(store, &alreadyPairedLookupStore{}, nil, nil, discoverer, caps, nil, nil),
 				discovery:  runner,
 			})
 			stream, err := client.Discover(ctx, connect.NewRequest(tc.req))
@@ -827,7 +827,7 @@ func discoveryClientWithDefaultPorts(t *testing.T, runner *stubFleetNodeDiscover
 	t.Helper()
 	caps := pairingmocks.NewMockCapabilitiesProvider(gomock.NewController(t))
 	caps.EXPECT().GetDefaultDiscoveryPorts(gomock.Any()).Return(defaults).AnyTimes()
-	return discoveryClientForHandler(t, &Handler{pairingSvc: domainpairing.NewService(nil, &alreadyPairedLookupStore{}, nil, nil, nil, nil, caps, nil, nil), discovery: runner})
+	return discoveryClientForHandler(t, &Handler{pairingSvc: domainpairing.NewService(nil, &alreadyPairedLookupStore{}, nil, nil, nil, caps, nil, nil), discovery: runner})
 }
 
 func discoveryClientForHandler(t *testing.T, h *Handler) pairingv1connect.PairingServiceClient {

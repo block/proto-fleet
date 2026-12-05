@@ -103,7 +103,7 @@ func TestDiscover_NodeOnlyRejectsMDNS(t *testing.T) {
 
 func nodeOnlyDiscoveryHandler(runner *stubFleetNodeDiscoveryRunner) *Handler {
 	return &Handler{
-		pairingSvc:        pairingdomain.NewService(nil, &alreadyPairedLookupStore{}, nil, nil, nil, nil, nil, nil, nil),
+		pairingSvc:        pairingdomain.NewService(nil, &alreadyPairedLookupStore{}, nil, nil, nil, nil, nil, nil),
 		discovery:         runner,
 		nodeOnlyDiscovery: true,
 	}
@@ -115,7 +115,7 @@ func TestDiscover_RejectsNonPrivateDirectServerTarget(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/fanOut=%t", target, fanOut), func(t *testing.T) {
 				// Arrange
 				runner := &stubFleetNodeDiscoveryRunner{nodeIDs: []int64{7}}
-				h := &Handler{pairingSvc: pairingdomain.NewService(nil, nil, nil, nil, nil, nil, nil, nil, nil)}
+				h := &Handler{pairingSvc: pairingdomain.NewService(nil, nil, nil, nil, nil, nil, nil, nil)}
 				if fanOut {
 					h.discovery = runner
 				}
@@ -137,7 +137,7 @@ func TestDiscover_AutomaticNodeRangesDoNotRequireServerSubnet(t *testing.T) {
 	// initializes a server-local scan, even if the client retains an obsolete target.
 	runner := &stubFleetNodeDiscoveryRunner{nodeIDs: []int64{7}}
 	client := discoveryClientForHandler(t, &Handler{
-		pairingSvc: pairingdomain.NewService(nil, &alreadyPairedLookupStore{}, nil, nil, nil, nil, nil, nil, nil),
+		pairingSvc: pairingdomain.NewService(nil, &alreadyPairedLookupStore{}, nil, nil, nil, nil, nil, nil),
 		discovery:  runner,
 	})
 	req := &pb.DiscoverRequest{Mode: &pb.DiscoverRequest_NetworkScan{NetworkScan: &pb.NetworkScanModeRequest{
@@ -164,7 +164,7 @@ func TestDiscover_AutomaticServerOnlyScanUsesServerDiscoveryPorts(t *testing.T) 
 			// Server-only automatic scanning must initialize the existing server scan.
 			// A missing canonical port list gives a deterministic pre-probe failure.
 			caps.EXPECT().GetDefaultDiscoveryPorts(gomock.Any()).Return(nil).Times(1)
-			h := &Handler{pairingSvc: pairingdomain.NewService(nil, nil, nil, nil, nil, nil, caps, nil, nil)}
+			h := &Handler{pairingSvc: pairingdomain.NewService(nil, nil, nil, nil, nil, caps, nil, nil)}
 			runner := &stubFleetNodeDiscoveryRunner{}
 			if hasDirectory {
 				h.discovery = runner
