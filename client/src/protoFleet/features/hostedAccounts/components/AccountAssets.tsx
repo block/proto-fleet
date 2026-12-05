@@ -3,6 +3,7 @@ import clsx from "clsx";
 
 import { useRequiredAccountScope } from "../AccountScope";
 import { ACCOUNT_READ_TIMEOUT_MS } from "../api";
+import { conditionLabel, discrepancyToneClass, oldLabel } from "../assetDiscrepancy";
 import { isStaleAssetSelection, reviewedAssetSelection } from "../assetSelection";
 import { accountPath, can } from "../capabilities";
 import { useAccountQuery } from "../useAccountQuery";
@@ -10,6 +11,7 @@ import { defaultAssetColumns, useAssetColumnPreferences } from "../useAssetColum
 import { allocationKey } from "../useFleetAccountInventory";
 import { AccountAssetCell } from "./AccountAssetCell";
 import { type AssetColumn, assetColumnTitles, assetColumnWidths, assetName } from "./accountAssetColumns";
+import AccountAssetReviewDialog from "./AccountAssetReviewDialog";
 import { AccountState } from "./AccountState";
 import { ActionModal } from "./ActionModal";
 import { ReplaceHashboardDialog } from "./ReplaceHashboardDialog";
@@ -18,6 +20,7 @@ import {
   type AccountAsset,
   type AccountMiningBucket,
   AssetAssignmentIntent,
+  type AssetDiscrepancy,
   MiningAssetKind,
 } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import ListPagination from "@/protoFleet/components/ListPagination";
@@ -39,6 +42,8 @@ import { ConfigurationSelector } from "@/protoFleet/features/poolConfigurations/
 import { PoolAssignments } from "@/protoFleet/features/poolConfigurations/PoolAssignments";
 import { useFleetStore, usePermissions } from "@/protoFleet/store";
 import { ChevronDown, Slider } from "@/shared/assets/icons";
+import { Alert } from "@/shared/assets/icons";
+import { iconSizes } from "@/shared/assets/icons/constants";
 import { ActionBarSelectionControls } from "@/shared/components/ActionBar";
 import Button, { sizes } from "@/shared/components/Button";
 import Checkbox from "@/shared/components/Checkbox";
@@ -96,10 +101,15 @@ const AccountAssets = ({
   const [pages, setPages] = useState([""]);
   const [selected, setSelected] = useState<string[]>([]);
   const [review, setReview] = useState<Review | null>(null);
+  const [reviewing, setReviewing] = useState<AssetDiscrepancy | null>(null);
   const [poolTargets, setPoolTargets] = useState<AccountAsset[]>();
   const [returnToDefaultBoards, setReturnToDefaultBoards] = useState<bigint[]>();
   const [conflictNotice, setConflictNotice] = useState("");
   const assignmentPending = useRef(false);
+  // The host reviews a client's allocation discrepancies inline here, where
+  // replacement authority exists: flagged boards carry a critical icon and open a
+  // review dialog from the list where they appear.
+  const showReview = account.depth === 0 && !!child && !assigning && !isPicker;
   const pageToken = pages[pages.length - 1];
   const load = useCallback(
     (signal: AbortSignal) =>
@@ -206,6 +216,98 @@ const AccountAssets = ({
       ]),
     ).values(),
   ];
+  // Review joins per-board discrepancies onto the inline asset list by board id. A
+  // module is flagged when any of its boards is, and the first flagged board drives
+  // the review dialog opened from that row.
+  const loadDiscrepancies = useCallback(
+    (signal: AbortSignal) =>
+      client.listAccountAssetDiscrepancies(
+        { accountId: account.accountId, clientAccountId: child?.accountId ?? "" },
+        { timeoutMs: ACCOUNT_READ_TIMEOUT_MS, signal },
+      ),
+    [client, account.accountId, child?.accountId],
+  );
+  const discrepancyQuery = useAccountQuery(loadDiscrepancies, showReview, true, POLL_INTERVAL_MS);
+  const discrepancyData = discrepancyQuery.data;
+  const discrepancyByBoard = useMemo(() => {
+    const map = new Map<string, AssetDiscrepancy>();
+    for (const row of discrepancyData?.discrepancies ?? []) {
+      if (row.oldBoard) map.set(String(row.oldBoard.id), row);
+    }
+    return map;
+  }, [discrepancyData]);
+  // Keep the open review dialog pointed at the latest discrepancy for its board.
+  // On a stale-selection conflict the dialog refetches but holds its own prop, so
+  // without this it keeps re-sending the rejected revisions; re-resolve from the
+  // refreshed map (or close when the board no longer has an open discrepancy).
+  // Derived in render, converging once reviewing matches, like the reset below.
+  if (reviewing?.oldBoard) {
+    const latest = discrepancyByBoard.get(String(reviewing.oldBoard.id)) ?? null;
+    if (latest !== reviewing) setReviewing(latest);
+  }
+  const canManageReview = showReview && !!discrepancyData?.canManage && !readOnly && !child?.suspended;
+  const rowDiscrepancy = (asset: AccountAsset): AssetDiscrepancy | undefined => {
+    if (!showReview) return undefined;
+    if (asset.kind === MiningAssetKind.HASHBOARD) return discrepancyByBoard.get(String(asset.id));
+    if (asset.kind === MiningAssetKind.MODULE) {
+      for (const board of asset.boards) {
+        const found = discrepancyByBoard.get(String(board.id));
+        if (found) return found;
+      }
+    }
+    return undefined;
+  };
+  const refreshReview = useCallback(() => {
+    revalidate();
+    discrepancyQuery.refresh();
+  }, [revalidate, discrepancyQuery]);
+  const discrepancyCell = (asset: AccountAsset) => {
+    const found = rowDiscrepancy(asset);
+    if (!found) return <span className="text-text-primary-50">{INACTIVE_PLACEHOLDER}</span>;
+    return (
+      <button
+        type="button"
+        className={`flex min-w-0 items-center gap-1.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 ${discrepancyToneClass(found)}`}
+        onClick={() => setReviewing(found)}
+      >
+        <Alert width={iconSizes.small} className="shrink-0" />
+        <span className="truncate">{conditionLabel(found)}</span>
+      </button>
+    );
+  };
+  // A flagged board that dropped out of inventory has no server name, so the list
+  // would fall back to "Unavailable hashboard <id>". Prefer the discrepancy's
+  // resolved identity label so the row reads the same as its review dialog.
+  const nameNode = (asset: AccountAsset) => {
+    const found = rowDiscrepancy(asset);
+    if (found && asset.kind === MiningAssetKind.HASHBOARD && !asset.name) {
+      const label = oldLabel(found);
+      return (
+        <span className="block truncate text-left" title={label}>
+          {label}
+        </span>
+      );
+    }
+    return <AccountAssetCell asset={asset} column="name" />;
+  };
+  // The flag mirrors the Miner list: an icon beside the asset name that opens the
+  // same review dialog as the discrepancy cell. Its color tracks severity — red
+  // for an actionable discrepancy, amber for the inventory-unavailable caution.
+  const nameFlag = (asset: AccountAsset) => {
+    const found = rowDiscrepancy(asset);
+    if (!found) return null;
+    const label = asset.kind === MiningAssetKind.HASHBOARD && !asset.name ? oldLabel(found) : assetName(asset);
+    return (
+      <button
+        type="button"
+        aria-label={`Review ${label} discrepancy`}
+        className="flex shrink-0 cursor-pointer items-center transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2"
+        onClick={() => setReviewing(found)}
+      >
+        <Alert width={iconSizes.small} className={discrepancyToneClass(found)} />
+      </button>
+    );
+  };
   const hasFilters = !!(hashboardsOnly || search || owner || container.id || model || site.id);
   const toolbarNeeded = rows.length > 0 || hasFilters || pages.length > 1;
   // Clearing the last filter reloads without data; keep the toolbar mounted until that reload settles.
@@ -334,10 +436,12 @@ const AccountAssets = ({
     () => defaultAssetColumns.filter((column) => column.id !== "assignedAccount" || showAssignment),
     [showAssignment],
   );
-  const activeColumns: AssetColumn[] = [
-    "name",
-    ...configurableColumns.filter((column) => column.visible).map((column) => column.id),
-  ];
+  // Review replaces the configurable layout with a fixed, telemetry-free set that
+  // foregrounds the discrepancy column.
+  const activeColumns: AssetColumn[] = showReview
+    ? ["name", "kind", "site", "container", "discrepancy", "poolConfiguration"]
+    : ["name", ...configurableColumns.filter((column) => column.visible).map((column) => column.id)];
+  if (reviewing && !showReview) setReviewing(null);
   const columnConfig: ColConfig<(typeof rows)[number], string, AssetColumn> = {};
   for (const column of Object.keys(assetColumnTitles) as AssetColumn[]) {
     columnConfig[column] = {
@@ -348,7 +452,8 @@ const AccountAssets = ({
             ? "This account"
             : asset.ownerAccountName || INACTIVE_PLACEHOLDER;
         }
-        let cell = <AccountAssetCell asset={asset} column={column} />;
+        if (column === "discrepancy") return discrepancyCell(asset);
+        let cell = column === "name" ? nameNode(asset) : <AccountAssetCell asset={asset} column={column} />;
         if (column === "name" && account.depth > 0 && asset.available && !asset.outsidePolicy) {
           cell = (
             <Button
@@ -388,6 +493,16 @@ const AccountAssets = ({
               <div className="min-w-0 flex-1">{cell}</div>
             </div>
           );
+        }
+        if (column === "name") {
+          const flag = nameFlag(asset);
+          if (flag)
+            cell = (
+              <span className="flex min-w-0 items-center gap-2">
+                {cell}
+                {flag}
+              </span>
+            );
         }
         return cell;
       },
@@ -523,7 +638,7 @@ const AccountAssets = ({
           </>
         ) : null}
         <div className="ml-auto flex items-center gap-2">
-          {showToolbar && !isPicker ? (
+          {showToolbar && !isPicker && !showReview ? (
             <Button
               ariaLabel="Manage columns"
               ariaHasPopup="dialog"
@@ -544,10 +659,29 @@ const AccountAssets = ({
           ) : null}
         </div>
       </div>
+      {showReview && discrepancyData && !discrepancyData.inventoryAvailable ? (
+        <div className="flex items-start gap-2 rounded-lg bg-intent-warning-10 p-3 text-300 text-text-primary">
+          <Alert width={iconSizes.small} className="mt-0.5 shrink-0 text-intent-warning-fill" />
+          <span>
+            Current inventory for one or more boards cannot be read. Discrepancy review is incomplete and is not a
+            verified clean result.
+          </span>
+        </div>
+      ) : null}
       {conflictNotice ? (
         <p role="status" className="text-300">
           {conflictNotice}
         </p>
+      ) : null}
+      {/* Assets loaded but review did not: without this every row reads as a clean
+          board and the actions vanish, indistinguishable from "no discrepancies".
+          Surface the failure with its own retry instead of a false clean result. */}
+      {showReview && !discrepancyData ? (
+        <AccountState
+          title="Could not load discrepancy review"
+          error={discrepancyQuery.error}
+          retry={discrepancyQuery.refresh}
+        />
       ) : null}
       <AccountState
         title={query.data ? "Could not refresh mining assets" : undefined}
@@ -647,9 +781,19 @@ const AccountAssets = ({
                         board.ownerAccountId === account.accountId
                           ? "This account"
                           : board.ownerAccountName || INACTIVE_PLACEHOLDER;
+                    } else if (column === "discrepancy") {
+                      cells[column] = <div className="pl-8">{discrepancyCell(board)}</div>;
+                    } else if (column === "name") {
+                      const flag = nameFlag(board);
+                      cells[column] = (
+                        <div className="flex min-w-0 items-center gap-2 pl-8">
+                          {nameNode(board)}
+                          {flag}
+                        </div>
+                      );
                     } else {
                       cells[column] = (
-                        <div className={column === "name" ? "pl-8" : undefined}>
+                        <div>
                           <AccountAssetCell asset={board} column={column} />
                         </div>
                       );
@@ -957,7 +1101,7 @@ const AccountAssets = ({
       ) : null}
       {replacing && editable && !readOnly ? (
         <ReplaceHashboardDialog
-          oldBoard={replacing}
+          oldBoard={{ id: replacing.id, revision: replacing.revision, label: assetName(replacing) }}
           onDismiss={() => setReplacing(null)}
           onConflict={() => {
             refresh();
@@ -967,6 +1111,15 @@ const AccountAssets = ({
             refresh();
             setConflictNotice("");
           }}
+        />
+      ) : null}
+      {showReview && reviewing && child ? (
+        <AccountAssetReviewDialog
+          discrepancy={reviewing}
+          child={child}
+          canManage={canManageReview}
+          onChanged={refreshReview}
+          onDismiss={() => setReviewing(null)}
         />
       ) : null}
     </div>

@@ -346,6 +346,7 @@ func accountDTO(a domain.AccountSummary) *pb.Account {
 		item.ManagementSummary = &pb.ClientManagementSummary{
 			MinerCount: counts.MinerCount, ModuleCount: counts.ModuleCount, HashboardCount: counts.HashboardCount,
 			ContainerCount: counts.ContainerCount, LoginCount: counts.LoginCount,
+			AssetDiscrepancyCount: counts.AssetDiscrepancyCount, InventoryAvailable: counts.InventoryAvailable,
 		}
 	}
 	return item

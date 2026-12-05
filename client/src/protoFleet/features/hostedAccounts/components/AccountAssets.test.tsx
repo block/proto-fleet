@@ -14,6 +14,9 @@ import {
   AccountSchema,
   AssetAssignmentErrorCode,
   AssetAssignmentIntent,
+  AssetDiscrepancyCondition,
+  AssetDiscrepancySchema,
+  ListAccountAssetDiscrepanciesResponseSchema,
   ListAccountAssetsResponseSchema,
   MiningAssetKind,
 } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
@@ -127,8 +130,18 @@ function mount(
   mode: "inventory" | "assign" = "inventory",
   child?: { accountId: string; name: string; suspended: boolean },
   props: { onAssigned?: () => void } = {},
+  discrepancies: ReturnType<typeof create<typeof AssetDiscrepancySchema>>[] = [],
+  inventoryAvailable = true,
 ) {
   const client = {
+    listAccountAssetDiscrepancies: vi.fn().mockResolvedValue(
+      create(ListAccountAssetDiscrepanciesResponseSchema, {
+        discrepancies,
+        inventoryAvailable,
+        canManage: (mask & 16n) !== 0n,
+      }),
+    ),
+    replaceAccountHashboard: vi.fn().mockResolvedValue({}),
     listAccountAssets: vi.fn().mockResolvedValue(
       create(ListAccountAssetsResponseSchema, {
         assets,
@@ -1224,5 +1237,152 @@ describe("account mining asset allocation", () => {
         assets: [{ kind: MiningAssetKind.HASHBOARD, id: 8n, expectedRevision: 4n }],
       }),
     );
+  });
+
+  it("shows a flagged board's resolved identity instead of the unavailable placeholder", async () => {
+    const unavailableBoard = create(AccountAssetSchema, {
+      kind: MiningAssetKind.HASHBOARD,
+      id: 11n,
+      revision: 7n,
+      name: "",
+      available: false,
+      ownerAccountId: childId,
+    });
+    const discrepancy = create(AssetDiscrepancySchema, {
+      condition: AssetDiscrepancyCondition.MISSING,
+      oldBoard: { id: 11n, expectedRevision: 7n },
+      oldBoardLabel: "Hashboard CT1-ct1-sim-001-0002",
+    });
+    const { scope, rerenderAccount } = mount(
+      31n,
+      [unavailableBoard],
+      undefined,
+      "",
+      "inventory",
+      { accountId: childId, name: "East", suspended: false },
+      {},
+      [discrepancy],
+    );
+    rerenderAccount(create(AccountSchema, { ...scope.account, depth: 0 }));
+    expect(await screen.findByText("Hashboard CT1-ct1-sim-001-0002")).toBeInTheDocument();
+    expect(screen.queryByText(/Unavailable hashboard/)).not.toBeInTheDocument();
+  });
+
+  it("flags a client allocation discrepancy inline and opens its review dialog", async () => {
+    const discrepancy = create(AssetDiscrepancySchema, {
+      condition: AssetDiscrepancyCondition.REPLACEMENT_SUGGESTED,
+      oldBoard: { id: 11n, expectedRevision: 7n },
+      oldBoardLabel: "Hashboard 1",
+      suggestedBoard: { id: 22n, expectedRevision: 1n },
+      suggestedBoardLabel: "Spare board",
+    });
+    const { scope, rerenderAccount, client } = mount(
+      31n,
+      [create(AccountAssetSchema, { ...module, ownerAccountId: childId })],
+      undefined,
+      "",
+      "inventory",
+      { accountId: childId, name: "East", suspended: false },
+      {},
+      [discrepancy],
+    );
+    rerenderAccount(create(AccountSchema, { ...scope.account, depth: 0 }));
+    const user = userEvent.setup();
+    // The module inherits its board's discrepancy: a name flag and a discrepancy
+    // cell both open the same review dialog.
+    expect(await screen.findByRole("button", { name: "Review Module One discrepancy" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Replacement suggested" }));
+    await user.click(await screen.findByRole("button", { name: "Confirm replacement" }));
+    await waitFor(() => expect(client.replaceAccountHashboard).toHaveBeenCalledOnce());
+    expect(client.replaceAccountHashboard).toHaveBeenCalledWith({
+      accountId,
+      oldBoard: discrepancy.oldBoard,
+      replacementBoard: discrepancy.suggestedBoard,
+      fromDiscrepancy: true,
+    });
+    expect(pushToast).toHaveBeenCalledExactlyOnceWith({
+      message: "Hashboard allocation transferred.",
+      status: STATUSES.success,
+    });
+  });
+
+  it("surfaces a failed discrepancy load instead of showing every board as clean", async () => {
+    const { scope, rerenderAccount, client } = mount(
+      31n,
+      [create(AccountAssetSchema, { ...module, ownerAccountId: childId })],
+      undefined,
+      "",
+      "inventory",
+      { accountId: childId, name: "East", suspended: false },
+    );
+    // Review turns on at depth 0: the discrepancy query runs for the first time and
+    // rejects while the asset list still loaded.
+    client.listAccountAssetDiscrepancies.mockRejectedValue(new ConnectError("review offline", Code.Unavailable));
+    rerenderAccount(create(AccountSchema, { ...scope.account, depth: 0 }));
+    expect(await screen.findByText("Could not load discrepancy review")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    // No false clean: the rows carry no review actions when the review never loaded.
+    expect(screen.queryByRole("button", { name: /discrepancy$/ })).not.toBeInTheDocument();
+  });
+
+  it("retries a conflicted review with the refreshed revisions, not the rejected ones", async () => {
+    const discrepancy = create(AssetDiscrepancySchema, {
+      condition: AssetDiscrepancyCondition.REPLACEMENT_SUGGESTED,
+      oldBoard: { id: 11n, expectedRevision: 7n },
+      oldBoardLabel: "Hashboard 1",
+      suggestedBoard: { id: 22n, expectedRevision: 1n },
+      suggestedBoardLabel: "Spare board",
+    });
+    const { scope, rerenderAccount, client } = mount(
+      31n,
+      [create(AccountAssetSchema, { ...module, ownerAccountId: childId })],
+      undefined,
+      "",
+      "inventory",
+      { accountId: childId, name: "East", suspended: false },
+      {},
+      [discrepancy],
+    );
+    rerenderAccount(create(AccountSchema, { ...scope.account, depth: 0 }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Replacement suggested" }));
+
+    // Newer inventory bumped both revisions and now suggests the same board under a
+    // fresh identity. The first confirmation loses a race and is rejected as stale.
+    client.replaceAccountHashboard.mockRejectedValueOnce(new ConnectError("Allocations changed", Code.Aborted));
+    client.listAccountAssetDiscrepancies.mockResolvedValue(
+      create(ListAccountAssetDiscrepanciesResponseSchema, {
+        canManage: true,
+        inventoryAvailable: true,
+        discrepancies: [
+          create(AssetDiscrepancySchema, {
+            condition: AssetDiscrepancyCondition.REPLACEMENT_SUGGESTED,
+            oldBoard: { id: 11n, expectedRevision: 8n },
+            oldBoardLabel: "Hashboard 1",
+            suggestedBoard: { id: 22n, expectedRevision: 2n },
+            suggestedBoardLabel: "Updated spare board",
+          }),
+        ],
+      }),
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Confirm replacement" }));
+    // The dialog explains the retry and re-resolves to the refreshed discrepancy
+    // (shown as the new suggested board) rather than re-sending the rejected rows.
+    const dialog = screen.getByRole("dialog");
+    expect(await within(dialog).findByText(/Review the refreshed rows and try again/)).toBeInTheDocument();
+    await within(dialog).findByText(
+      (_, el) => el?.tagName === "P" && el.textContent === "Hashboard 1 → Updated spare board",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Confirm replacement" }));
+    await waitFor(() => expect(client.replaceAccountHashboard).toHaveBeenCalledTimes(2));
+    const calls = client.replaceAccountHashboard.mock.calls;
+    const retry = calls[calls.length - 1][0] as {
+      oldBoard: { expectedRevision: bigint };
+      replacementBoard: { expectedRevision: bigint };
+    };
+    expect(retry.oldBoard.expectedRevision).toBe(8n);
+    expect(retry.replacementBoard.expectedRevision).toBe(2n);
   });
 });

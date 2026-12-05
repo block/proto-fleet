@@ -1218,8 +1218,11 @@ Ancestor grants can be created for the direct parent and updated for existing
 ancestors. Creating a subclient’s first grant to the hosting root needs ancestor
 metadata that the current API does not expose.
 
-Hashboard-level allocation, automatic allocation of new hardware, customer firmware
-commands, pool application and downloadable reconciliation exports remain unsupported.
+Hashboard-level allocation is supported: operators allocate, replace, and revoke
+individual boards by stable identity, and reconcile allocations against current
+inventory from the host Clients tab. Automatic allocation of new hardware, customer
+firmware commands, pool application and downloadable reconciliation exports remain
+unsupported.
 
 Account permissions distinguish **Manage pool configurations** from **Select stored pool
 profile**; profile selection does not apply pools to equipment. New account API keys

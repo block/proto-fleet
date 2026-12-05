@@ -1241,6 +1241,32 @@ type Querier interface {
 	GetRepairTicketForUpdate(ctx context.Context, arg GetRepairTicketForUpdateParams) (GetRepairTicketForUpdateRow, error)
 	GetRepairTicketIDByIdempotencyKey(ctx context.Context, arg GetRepairTicketIDByIdempotencyKeyParams) (GetRepairTicketIDByIdempotencyKeyRow, error)
 	GetRepairTicketMetadata(ctx context.Context, arg GetRepairTicketMetadataParams) ([]GetRepairTicketMetadataRow, error)
+	// The configuration the outgoing board is currently running, read before the
+	// replacement clears its allocation. A suggested replacement exists only for a
+	// vanished board, and when inventory closes that board's installation it also
+	// retires its pool assignment (hashboards.go RetirePoolConfigurationEquipmentAssignments),
+	// so the current configuration is usually already retired by confirmation time.
+	// Match the live assignment, or a retired one that inventory retired no earlier
+	// than it closed the installation: the installation's removed_at is stamped with
+	// the earlier observation time and the retirement with a later clock_timestamp(),
+	// so retired_at >= removed_at identifies the ingestion that closed this board and
+	// excludes an assignment retired earlier by a reallocation to a different owner.
+	// Empty when the board carried no configuration, so the incoming board keeps the
+	// owner default the allocation trigger enqueues.
+	// Scope the configuration to the incoming board's owner (owner_account_id, the
+	// account the replacement enqueues the transition under). A retired assignment
+	// can outlive an ownership change the recall never stamped onto it -- e.g. a
+	// subclient board that vanished, then the parent recalled its allocation before
+	// the host confirmed -- leaving a configuration owned by a different account.
+	// Inheriting that one would enqueue a transition the pool worker cannot apply
+	// (GetPoolConfigurationRevision requires the configuration belong to the current
+	// owner), so match ownership the same way and fall back to the owner default.
+	// Resolve the board's single latest installation first, then read only its
+	// assignment. A board that vanished and returned has a newer installation; if the
+	// board was explicitly unassigned since, that latest installation has no eligible
+	// assignment and nothing is inherited. Scanning every historical installation
+	// would otherwise resurrect an obsolete configuration from a superseded one.
+	GetReplacedHashboardPoolConfiguration(ctx context.Context, arg GetReplacedHashboardPoolConfigurationParams) (GetReplacedHashboardPoolConfigurationRow, error)
 	GetReportingAuthority(ctx context.Context, arg GetReportingAuthorityParams) (HostedReportingAuthority, error)
 	GetReportingFact(ctx context.Context, arg GetReportingFactParams) (HostedReportingFact, error)
 	GetReportingFactPayloads(ctx context.Context, arg GetReportingFactPayloadsParams) ([]GetReportingFactPayloadsRow, error)
@@ -1475,6 +1501,11 @@ type Querier interface {
 	// Across all orgs; drives the enforcement loop. Carries the channel's live
 	// offline budget, which governs every active rollout of the channel.
 	ListActiveFirmwareRollouts(ctx context.Context) ([]ListActiveFirmwareRolloutsRow, error)
+	// The subset of the given allocated boards still classified as an open allocation
+	// discrepancy. Confirming a reviewed discrepancy re-checks membership under the
+	// inventory locks: a board absent here has been resolved by newer inventory (it
+	// reappeared in its slot), so its suggested replacement must no longer transfer.
+	ListActiveHashboardDiscrepancyBoards(ctx context.Context, arg ListActiveHashboardDiscrepancyBoardsParams) ([]int64, error)
 	ListActiveMiningGroupDeactivations(ctx context.Context, dollar_1 []int64) ([]int64, error)
 	// Firing alerts rolled up per rule, worst blast radius first. (alert_name, rule_group) is rule identity: Grafana
 	// keeps titles unique per folder and a rule_group label maps to one folder, so a title repeats only across labels.
@@ -1808,6 +1839,9 @@ type Querier interface {
 	ListHashboardPoolIntents(ctx context.Context, arg ListHashboardPoolIntentsParams) ([]HashboardPoolIntent, error)
 	ListHostMiningGroupPoolRevisions(ctx context.Context, organizationID int64) ([]HostedAccountPoolRevision, error)
 	ListHostReportingAccounts(ctx context.Context, arg ListHostReportingAccountsParams) ([]ListHostReportingAccountsRow, error)
+	// Host-only review rows, classified identically to the per-client counts. Labels
+	// and candidate container information are operator-facing and resolved here.
+	ListHostedAccountAllocationDiscrepancies(ctx context.Context, arg ListHostedAccountAllocationDiscrepanciesParams) ([]ListHostedAccountAllocationDiscrepanciesRow, error)
 	ListHostedAccountAncestorGrants(ctx context.Context, arg ListHostedAccountAncestorGrantsParams) ([]HostedAccountAncestorGrant, error)
 	ListHostedAccountAssetChildren(ctx context.Context, arg ListHostedAccountAssetChildrenParams) ([]ListHostedAccountAssetChildrenRow, error)
 	// Only physical metadata is projected, so telemetry values are not fetched.
@@ -2488,6 +2522,14 @@ type Querier interface {
 	// waits on the partial unique index and then inserts nothing.
 	OpenHashboardRepairObligationsForTicket(ctx context.Context, arg OpenHashboardRepairObligationsForTicketParams) error
 	OrganizationInvitationExists(ctx context.Context, tokenHash string) (bool, error)
+	// On replacement the ownership trigger has already enqueued the new owner's
+	// default configuration for the incoming board. Replace that with the outgoing
+	// board's configuration (captured before the allocation change) at its current
+	// revision: supersede the default transition and enqueue one citing the given
+	// configuration, copying owner/revision from the superseded row so it stays
+	// consistent. A no-op when the given configuration already matches the one the
+	// trigger enqueued.
+	OverrideReplacementHashboardPoolConfiguration(ctx context.Context, arg OverrideReplacementHashboardPoolConfigurationParams) error
 	// The parent lock also protects absence of a route during dispatch. A scalar
 	// lookup keeps a missing parent an insert error rather than a successful no-op.
 	PairDeviceToFleetNode(ctx context.Context, arg PairDeviceToFleetNodeParams) (int64, error)
@@ -2594,10 +2636,6 @@ type Querier interface {
 	// Late samples must not resurrect devices moved to UNPAIRED,
 	// AUTHENTICATION_NEEDED, PENDING, or FAILED by another flow.
 	ReconcileDefaultPasswordPairingStatusByIdentifier(ctx context.Context, arg ReconcileDefaultPasswordPairingStatusByIdentifierParams) (ReconcileDefaultPasswordPairingStatusByIdentifierRow, error)
-	// Keep accepted inventory even when physical admission or mode publication is
-	// busy. Match admission order: organization, fence, then mode state. Retain
-	// those locks through transfer, or defer replacement when any lock is busy.
-	ReconcileHostedHashboardReplacements(ctx context.Context, arg ReconcileHostedHashboardReplacementsParams) error
 	// Also retire intent left by earlier deletions or confirmed board removals.
 	// Board retirement is limited to unclaimed work. Retain physical attempts and
 	// completed history: supersession never establishes that a write has settled.

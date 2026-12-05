@@ -2642,6 +2642,25 @@ type HostedCurtailmentConfirmation struct {
 	CapturedAt     time.Time
 }
 
+type HostedHashboardAllocationDiscrepancy struct {
+	OrganizationID       int64
+	BoardID              int64
+	ClientID             sql.NullInt64
+	SubclientID          sql.NullInt64
+	AllocationRevision   int64
+	LastModuleID         int64
+	LastPosition         int32
+	LastDeviceID         int64
+	LastSiteID           int64
+	LastInstallationID   int64
+	LastSeenAt           sql.NullTime
+	ControllerID         int64
+	ControllerObservedAt sql.NullTime
+	CandidateBoardID     int64
+	CandidateDeviceID    int64
+	Condition            string
+}
+
 type HostedInvitationRateLimit struct {
 	ClientHash      string
 	WindowStartedAt time.Time

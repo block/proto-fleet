@@ -40,11 +40,13 @@ func TestAutomaticHashboardReplacementRequiresEveryPeerInventory(t *testing.T) {
 			require.Equal(t, [2]int64{}, replacementOwner(t, source, incoming))
 			require.Zero(t, replacementEventCount(t, source))
 
+			// Even once every peer confirms a complete map, ingestion never
+			// transfers the allocation; an operator confirms the replacement.
 			require.NoError(t, blockingPeer.store(t, modulePSUSnapshot(base.Add(5*time.Second))))
 			require.NoError(t, source.store(t, replacementSnapshot(base.Add(6*time.Second), "new")))
-			require.Equal(t, [2]int64{}, replacementOwner(t, source, old))
-			require.Equal(t, [2]int64{client, child}, replacementOwner(t, source, incoming))
-			require.Equal(t, 1, replacementEventCount(t, source))
+			require.Equal(t, [2]int64{client, child}, replacementOwner(t, source, old))
+			require.Equal(t, [2]int64{}, replacementOwner(t, source, incoming))
+			require.Zero(t, replacementEventCount(t, source))
 		})
 	}
 }

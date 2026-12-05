@@ -1713,6 +1713,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getRepairTicketMetadataStmt, err = db.PrepareContext(ctx, getRepairTicketMetadata); err != nil {
 		return nil, fmt.Errorf("error preparing query GetRepairTicketMetadata: %w", err)
 	}
+	if q.getReplacedHashboardPoolConfigurationStmt, err = db.PrepareContext(ctx, getReplacedHashboardPoolConfiguration); err != nil {
+		return nil, fmt.Errorf("error preparing query GetReplacedHashboardPoolConfiguration: %w", err)
+	}
 	if q.getReportingAuthorityStmt, err = db.PrepareContext(ctx, getReportingAuthority); err != nil {
 		return nil, fmt.Errorf("error preparing query GetReportingAuthority: %w", err)
 	}
@@ -2076,6 +2079,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listActiveFirmwareRolloutsStmt, err = db.PrepareContext(ctx, listActiveFirmwareRollouts); err != nil {
 		return nil, fmt.Errorf("error preparing query ListActiveFirmwareRollouts: %w", err)
 	}
+	if q.listActiveHashboardDiscrepancyBoardsStmt, err = db.PrepareContext(ctx, listActiveHashboardDiscrepancyBoards); err != nil {
+		return nil, fmt.Errorf("error preparing query ListActiveHashboardDiscrepancyBoards: %w", err)
+	}
 	if q.listActiveMiningGroupDeactivationsStmt, err = db.PrepareContext(ctx, listActiveMiningGroupDeactivations); err != nil {
 		return nil, fmt.Errorf("error preparing query ListActiveMiningGroupDeactivations: %w", err)
 	}
@@ -2339,6 +2345,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.listHostReportingAccountsStmt, err = db.PrepareContext(ctx, listHostReportingAccounts); err != nil {
 		return nil, fmt.Errorf("error preparing query ListHostReportingAccounts: %w", err)
+	}
+	if q.listHostedAccountAllocationDiscrepanciesStmt, err = db.PrepareContext(ctx, listHostedAccountAllocationDiscrepancies); err != nil {
+		return nil, fmt.Errorf("error preparing query ListHostedAccountAllocationDiscrepancies: %w", err)
 	}
 	if q.listHostedAccountAncestorGrantsStmt, err = db.PrepareContext(ctx, listHostedAccountAncestorGrants); err != nil {
 		return nil, fmt.Errorf("error preparing query ListHostedAccountAncestorGrants: %w", err)
@@ -3147,6 +3156,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.organizationInvitationExistsStmt, err = db.PrepareContext(ctx, organizationInvitationExists); err != nil {
 		return nil, fmt.Errorf("error preparing query OrganizationInvitationExists: %w", err)
 	}
+	if q.overrideReplacementHashboardPoolConfigurationStmt, err = db.PrepareContext(ctx, overrideReplacementHashboardPoolConfiguration); err != nil {
+		return nil, fmt.Errorf("error preparing query OverrideReplacementHashboardPoolConfiguration: %w", err)
+	}
 	if q.pairDeviceToFleetNodeStmt, err = db.PrepareContext(ctx, pairDeviceToFleetNode); err != nil {
 		return nil, fmt.Errorf("error preparing query PairDeviceToFleetNode: %w", err)
 	}
@@ -3251,9 +3263,6 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.reconcileDefaultPasswordPairingStatusByIdentifierStmt, err = db.PrepareContext(ctx, reconcileDefaultPasswordPairingStatusByIdentifier); err != nil {
 		return nil, fmt.Errorf("error preparing query ReconcileDefaultPasswordPairingStatusByIdentifier: %w", err)
-	}
-	if q.reconcileHostedHashboardReplacementsStmt, err = db.PrepareContext(ctx, reconcileHostedHashboardReplacements); err != nil {
-		return nil, fmt.Errorf("error preparing query ReconcileHostedHashboardReplacements: %w", err)
 	}
 	if q.reconcilePoolLifecycleOperationsStmt, err = db.PrepareContext(ctx, reconcilePoolLifecycleOperations); err != nil {
 		return nil, fmt.Errorf("error preparing query ReconcilePoolLifecycleOperations: %w", err)
@@ -6903,6 +6912,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getRepairTicketMetadataStmt: %w", cerr)
 		}
 	}
+	if q.getReplacedHashboardPoolConfigurationStmt != nil {
+		if cerr := q.getReplacedHashboardPoolConfigurationStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getReplacedHashboardPoolConfigurationStmt: %w", cerr)
+		}
+	}
 	if q.getReportingAuthorityStmt != nil {
 		if cerr := q.getReportingAuthorityStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getReportingAuthorityStmt: %w", cerr)
@@ -7508,6 +7522,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listActiveFirmwareRolloutsStmt: %w", cerr)
 		}
 	}
+	if q.listActiveHashboardDiscrepancyBoardsStmt != nil {
+		if cerr := q.listActiveHashboardDiscrepancyBoardsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listActiveHashboardDiscrepancyBoardsStmt: %w", cerr)
+		}
+	}
 	if q.listActiveMiningGroupDeactivationsStmt != nil {
 		if cerr := q.listActiveMiningGroupDeactivationsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listActiveMiningGroupDeactivationsStmt: %w", cerr)
@@ -7946,6 +7965,11 @@ func (q *Queries) Close() error {
 	if q.listHostReportingAccountsStmt != nil {
 		if cerr := q.listHostReportingAccountsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listHostReportingAccountsStmt: %w", cerr)
+		}
+	}
+	if q.listHostedAccountAllocationDiscrepanciesStmt != nil {
+		if cerr := q.listHostedAccountAllocationDiscrepanciesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listHostedAccountAllocationDiscrepanciesStmt: %w", cerr)
 		}
 	}
 	if q.listHostedAccountAncestorGrantsStmt != nil {
@@ -9293,6 +9317,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing organizationInvitationExistsStmt: %w", cerr)
 		}
 	}
+	if q.overrideReplacementHashboardPoolConfigurationStmt != nil {
+		if cerr := q.overrideReplacementHashboardPoolConfigurationStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing overrideReplacementHashboardPoolConfigurationStmt: %w", cerr)
+		}
+	}
 	if q.pairDeviceToFleetNodeStmt != nil {
 		if cerr := q.pairDeviceToFleetNodeStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing pairDeviceToFleetNodeStmt: %w", cerr)
@@ -9466,11 +9495,6 @@ func (q *Queries) Close() error {
 	if q.reconcileDefaultPasswordPairingStatusByIdentifierStmt != nil {
 		if cerr := q.reconcileDefaultPasswordPairingStatusByIdentifierStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing reconcileDefaultPasswordPairingStatusByIdentifierStmt: %w", cerr)
-		}
-	}
-	if q.reconcileHostedHashboardReplacementsStmt != nil {
-		if cerr := q.reconcileHostedHashboardReplacementsStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing reconcileHostedHashboardReplacementsStmt: %w", cerr)
 		}
 	}
 	if q.reconcilePoolLifecycleOperationsStmt != nil {
@@ -11455,6 +11479,7 @@ type Queries struct {
 	getRepairTicketForUpdateStmt                                *sql.Stmt
 	getRepairTicketIDByIdempotencyKeyStmt                       *sql.Stmt
 	getRepairTicketMetadataStmt                                 *sql.Stmt
+	getReplacedHashboardPoolConfigurationStmt                   *sql.Stmt
 	getReportingAuthorityStmt                                   *sql.Stmt
 	getReportingFactStmt                                        *sql.Stmt
 	getReportingFactPayloadsStmt                                *sql.Stmt
@@ -11576,6 +11601,7 @@ type Queries struct {
 	listActiveCurtailmentEventsStmt                             *sql.Stmt
 	listActiveCurtailmentTargetDevicesByOrgStmt                 *sql.Stmt
 	listActiveFirmwareRolloutsStmt                              *sql.Stmt
+	listActiveHashboardDiscrepancyBoardsStmt                    *sql.Stmt
 	listActiveMiningGroupDeactivationsStmt                      *sql.Stmt
 	listActiveNotificationGroupsStmt                            *sql.Stmt
 	listActiveNotificationsStmt                                 *sql.Stmt
@@ -11664,6 +11690,7 @@ type Queries struct {
 	listHashboardPoolIntentsStmt                                *sql.Stmt
 	listHostMiningGroupPoolRevisionsStmt                        *sql.Stmt
 	listHostReportingAccountsStmt                               *sql.Stmt
+	listHostedAccountAllocationDiscrepanciesStmt                *sql.Stmt
 	listHostedAccountAncestorGrantsStmt                         *sql.Stmt
 	listHostedAccountAssetChildrenStmt                          *sql.Stmt
 	listHostedAccountAssetFilterOptionsStmt                     *sql.Stmt
@@ -11933,6 +11960,7 @@ type Queries struct {
 	offlineDevicesForFleetNodeRevocationStmt                    *sql.Stmt
 	openHashboardRepairObligationsForTicketStmt                 *sql.Stmt
 	organizationInvitationExistsStmt                            *sql.Stmt
+	overrideReplacementHashboardPoolConfigurationStmt           *sql.Stmt
 	pairDeviceToFleetNodeStmt                                   *sql.Stmt
 	passwordUpdatedAtStmt                                       *sql.Stmt
 	pauseActiveScheduleStmt                                     *sql.Stmt
@@ -11968,7 +11996,6 @@ type Queries struct {
 	reconcileContainerModulesStmt                               *sql.Stmt
 	reconcileContainerTanksStmt                                 *sql.Stmt
 	reconcileDefaultPasswordPairingStatusByIdentifierStmt       *sql.Stmt
-	reconcileHostedHashboardReplacementsStmt                    *sql.Stmt
 	reconcilePoolLifecycleOperationsStmt                        *sql.Stmt
 	reconcileRebootRequiredStatusStmt                           *sql.Stmt
 	recordCurtailPendingDispatchStmt                            *sql.Stmt
@@ -12814,6 +12841,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getRepairTicketForUpdateStmt:                                q.getRepairTicketForUpdateStmt,
 		getRepairTicketIDByIdempotencyKeyStmt:                       q.getRepairTicketIDByIdempotencyKeyStmt,
 		getRepairTicketMetadataStmt:                                 q.getRepairTicketMetadataStmt,
+		getReplacedHashboardPoolConfigurationStmt:                   q.getReplacedHashboardPoolConfigurationStmt,
 		getReportingAuthorityStmt:                                   q.getReportingAuthorityStmt,
 		getReportingFactStmt:                                        q.getReportingFactStmt,
 		getReportingFactPayloadsStmt:                                q.getReportingFactPayloadsStmt,
@@ -12935,6 +12963,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listActiveCurtailmentEventsStmt:                             q.listActiveCurtailmentEventsStmt,
 		listActiveCurtailmentTargetDevicesByOrgStmt:                 q.listActiveCurtailmentTargetDevicesByOrgStmt,
 		listActiveFirmwareRolloutsStmt:                              q.listActiveFirmwareRolloutsStmt,
+		listActiveHashboardDiscrepancyBoardsStmt:                    q.listActiveHashboardDiscrepancyBoardsStmt,
 		listActiveMiningGroupDeactivationsStmt:                      q.listActiveMiningGroupDeactivationsStmt,
 		listActiveNotificationGroupsStmt:                            q.listActiveNotificationGroupsStmt,
 		listActiveNotificationsStmt:                                 q.listActiveNotificationsStmt,
@@ -13023,6 +13052,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listHashboardPoolIntentsStmt:                                q.listHashboardPoolIntentsStmt,
 		listHostMiningGroupPoolRevisionsStmt:                        q.listHostMiningGroupPoolRevisionsStmt,
 		listHostReportingAccountsStmt:                               q.listHostReportingAccountsStmt,
+		listHostedAccountAllocationDiscrepanciesStmt:                q.listHostedAccountAllocationDiscrepanciesStmt,
 		listHostedAccountAncestorGrantsStmt:                         q.listHostedAccountAncestorGrantsStmt,
 		listHostedAccountAssetChildrenStmt:                          q.listHostedAccountAssetChildrenStmt,
 		listHostedAccountAssetFilterOptionsStmt:                     q.listHostedAccountAssetFilterOptionsStmt,
@@ -13292,6 +13322,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		offlineDevicesForFleetNodeRevocationStmt:                    q.offlineDevicesForFleetNodeRevocationStmt,
 		openHashboardRepairObligationsForTicketStmt:                 q.openHashboardRepairObligationsForTicketStmt,
 		organizationInvitationExistsStmt:                            q.organizationInvitationExistsStmt,
+		overrideReplacementHashboardPoolConfigurationStmt:           q.overrideReplacementHashboardPoolConfigurationStmt,
 		pairDeviceToFleetNodeStmt:                                   q.pairDeviceToFleetNodeStmt,
 		passwordUpdatedAtStmt:                                       q.passwordUpdatedAtStmt,
 		pauseActiveScheduleStmt:                                     q.pauseActiveScheduleStmt,
@@ -13327,7 +13358,6 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		reconcileContainerModulesStmt:                               q.reconcileContainerModulesStmt,
 		reconcileContainerTanksStmt:                                 q.reconcileContainerTanksStmt,
 		reconcileDefaultPasswordPairingStatusByIdentifierStmt:       q.reconcileDefaultPasswordPairingStatusByIdentifierStmt,
-		reconcileHostedHashboardReplacementsStmt:                    q.reconcileHostedHashboardReplacementsStmt,
 		reconcilePoolLifecycleOperationsStmt:                        q.reconcilePoolLifecycleOperationsStmt,
 		reconcileRebootRequiredStatusStmt:                           q.reconcileRebootRequiredStatusStmt,
 		recordCurtailPendingDispatchStmt:                            q.recordCurtailPendingDispatchStmt,

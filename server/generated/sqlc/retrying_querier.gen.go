@@ -6314,6 +6314,18 @@ func (q *retryingQuerier) GetRepairTicketMetadata(ctx context.Context, arg GetRe
 	return result, err
 }
 
+func (q *retryingQuerier) GetReplacedHashboardPoolConfiguration(ctx context.Context, arg GetReplacedHashboardPoolConfigurationParams) (GetReplacedHashboardPoolConfigurationRow, error) {
+	var result GetReplacedHashboardPoolConfigurationRow
+	err := q.retrier.RetryQuery(ctx, "GetReplacedHashboardPoolConfiguration", func() error {
+		callResult, callErr := q.next.GetReplacedHashboardPoolConfiguration(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) GetReportingAuthority(ctx context.Context, arg GetReportingAuthorityParams) (HostedReportingAuthority, error) {
 	var result HostedReportingAuthority
 	err := q.retrier.RetryQuery(ctx, "GetReportingAuthority", func() error {
@@ -7604,6 +7616,18 @@ func (q *retryingQuerier) ListActiveFirmwareRollouts(ctx context.Context) ([]Lis
 	return result, err
 }
 
+func (q *retryingQuerier) ListActiveHashboardDiscrepancyBoards(ctx context.Context, arg ListActiveHashboardDiscrepancyBoardsParams) ([]int64, error) {
+	var result []int64
+	err := q.retrier.RetryQuery(ctx, "ListActiveHashboardDiscrepancyBoards", func() error {
+		callResult, callErr := q.next.ListActiveHashboardDiscrepancyBoards(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListActiveMiningGroupDeactivations(ctx context.Context, dollar_1 []int64) ([]int64, error) {
 	var result []int64
 	err := q.retrier.RetryQuery(ctx, "ListActiveMiningGroupDeactivations", func() error {
@@ -8652,6 +8676,18 @@ func (q *retryingQuerier) ListHostReportingAccounts(ctx context.Context, arg Lis
 	var result []ListHostReportingAccountsRow
 	err := q.retrier.RetryQuery(ctx, "ListHostReportingAccounts", func() error {
 		callResult, callErr := q.next.ListHostReportingAccounts(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) ListHostedAccountAllocationDiscrepancies(ctx context.Context, arg ListHostedAccountAllocationDiscrepanciesParams) ([]ListHostedAccountAllocationDiscrepanciesRow, error) {
+	var result []ListHostedAccountAllocationDiscrepanciesRow
+	err := q.retrier.RetryQuery(ctx, "ListHostedAccountAllocationDiscrepancies", func() error {
+		callResult, callErr := q.next.ListHostedAccountAllocationDiscrepancies(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}
@@ -11660,6 +11696,12 @@ func (q *retryingQuerier) OrganizationInvitationExists(ctx context.Context, toke
 	return result, err
 }
 
+func (q *retryingQuerier) OverrideReplacementHashboardPoolConfiguration(ctx context.Context, arg OverrideReplacementHashboardPoolConfigurationParams) error {
+	return q.retrier.RetryQuery(ctx, "OverrideReplacementHashboardPoolConfiguration", func() error {
+		return q.next.OverrideReplacementHashboardPoolConfiguration(ctx, arg)
+	})
+}
+
 func (q *retryingQuerier) PairDeviceToFleetNode(ctx context.Context, arg PairDeviceToFleetNodeParams) (int64, error) {
 	var result int64
 	err := q.retrier.RetryQuery(ctx, "PairDeviceToFleetNode", func() error {
@@ -12006,12 +12048,6 @@ func (q *retryingQuerier) ReconcileDefaultPasswordPairingStatusByIdentifier(ctx 
 		return callErr
 	})
 	return result, err
-}
-
-func (q *retryingQuerier) ReconcileHostedHashboardReplacements(ctx context.Context, arg ReconcileHostedHashboardReplacementsParams) error {
-	return q.retrier.RetryQuery(ctx, "ReconcileHostedHashboardReplacements", func() error {
-		return q.next.ReconcileHostedHashboardReplacements(ctx, arg)
-	})
 }
 
 func (q *retryingQuerier) ReconcilePoolLifecycleOperations(ctx context.Context) error {

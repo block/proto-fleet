@@ -325,6 +325,8 @@ export async function mockClientWorkspace(
             ? [accountFor(clientA), accountFor(clientB), ...(createdName ? [accountFor(newClient)] : [])]
             : [accountFor(subclient)],
       });
+    if (method === "ListAccountAssetDiscrepancies")
+      return fulfill(route, { discrepancies: [], inventoryAvailable: true, canManage: true });
     if (method === "ListAccountAssets") {
       if (options.fleet && id === hostAccount) {
         const selected = body.selectedAssets as { id: string }[] | undefined;

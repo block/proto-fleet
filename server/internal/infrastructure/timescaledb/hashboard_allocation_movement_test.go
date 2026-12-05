@@ -104,12 +104,11 @@ func TestAutomaticHashboardReplacementWaitsForCompletePeerInventory(t *testing.T
 			require.NoError(t, peer.store(t, modulePSUSnapshot(source.base.Add(11*time.Second))))
 			confirmed := source.base.Add(12 * time.Second)
 			require.NoError(t, source.store(t, replacementSnapshot(confirmed, "new", "", "")))
-			require.Equal(t, [2]int64{}, replacementOwner(t, source, old))
-			require.Equal(t, [2]int64{client, child}, replacementOwner(t, source, incoming))
-			require.Equal(t, 1, replacementEventCount(t, source))
-			var started time.Time
-			require.NoError(t, source.db.QueryRowContext(t.Context(), `SELECT started_at FROM hosted_account_asset_interval WHERE kind=7 AND asset_id=$1 AND ended_at IS NULL`, incoming).Scan(&started))
-			require.Equal(t, confirmed, started.UTC(), "waiting for peer evidence must not backfill replacement ownership")
+			// Complete peer evidence makes the replacement a qualifying suggestion,
+			// but ingestion still leaves ownership with the old board.
+			require.Equal(t, [2]int64{client, child}, replacementOwner(t, source, old))
+			require.Equal(t, [2]int64{}, replacementOwner(t, source, incoming))
+			require.Zero(t, replacementEventCount(t, source))
 		})
 	}
 }
