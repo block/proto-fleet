@@ -886,15 +886,10 @@ func (c *Client) GetSystemInfo(ctx context.Context) (SystemInfo, error) {
 	return info, nil
 }
 
-// GetSoftwareInfo retrieves the firmware (OS) version string from the miner.
-func (c *Client) GetSoftwareInfo(ctx context.Context) (string, error) {
-	info, err := c.GetSystemInfo(ctx)
-	return info.FirmwareVersion, err
-}
-
 // GetFirmwareVersion retrieves the firmware (OS) version string from the miner.
 func (c *Client) GetFirmwareVersion(ctx context.Context) (string, error) {
-	return c.GetSoftwareInfo(ctx)
+	info, err := c.GetSystemInfo(ctx)
+	return info.FirmwareVersion, err
 }
 
 type systemStatusResponse struct {
@@ -1475,11 +1470,6 @@ func (c *Client) GetErrors(ctx context.Context) (*ErrorsResponse, error) {
 // Reboot reboots the miner.
 func (c *Client) Reboot(ctx context.Context) error {
 	return c.doPost(ctx, "/api/v1/system/reboot")
-}
-
-// UpdateFirmware initiates an OTA firmware update (no file upload).
-func (c *Client) UpdateFirmware(ctx context.Context) error {
-	return c.doPost(ctx, "/api/v1/system/update")
 }
 
 // UploadFirmware uploads a firmware file to the miner via the MDK REST API
