@@ -89,7 +89,7 @@ const (
 	PermUserRead   = "user:read"
 	PermUserManage = "user:manage"
 
-	// role — custom role + ADMIN/FIELD_TECH editing.
+	// role — custom role management. Built-in roles cannot be edited.
 	PermRoleManage = "role:manage"
 
 	// account — host control of the customer hierarchy. This does not grant

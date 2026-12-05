@@ -3144,9 +3144,8 @@ type Querier interface {
 	// them are unaffected.
 	UpdateCurtailmentTargetState(ctx context.Context, arg UpdateCurtailmentTargetStateParams) (int64, error)
 	// Renames a custom role. Locked to is_builtin = FALSE so no built-in
-	// row can be modified through this path; ADMIN and FIELD_TECH have
-	// their own per-org editor that goes through a different code path
-	// because their seed identity (builtin_key) must be preserved.
+	// row can be modified through this path. No RPC modifies a built-in
+	// role.
 	UpdateCustomRoleName(ctx context.Context, arg UpdateCustomRoleNameParams) error
 	UpdateDeviceCustomNames(ctx context.Context, arg UpdateDeviceCustomNamesParams) (int64, error)
 	// PostgreSQL equivalent of UPDATE with INNER JOIN
