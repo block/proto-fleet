@@ -392,8 +392,9 @@ func start(config *Config) (result error) {
 	fleetNodeAuthStore := sqlstores.NewSQLFleetNodeAuthStore(conn)
 	fleetNodeAuthSvc := fleetnodeauth.NewService(fleetNodeAuthStore, fleetNodeEnrollmentStore, apiKeySvc).WithOperationalMetrics(nodeMetrics)
 
-	tokenSvc, err := tokenDomain.NewService(config.Auth)
-	if err != nil {
+	// No service reads the client token settings. This call keeps their
+	// validation, so that a configuration that failed at start still fails.
+	if _, err := tokenDomain.NewService(config.Auth); err != nil {
 		return err
 	}
 
@@ -406,7 +407,7 @@ func start(config *Config) (result error) {
 	)
 
 	// userStore implements both UserStore and UserManagementStore interfaces
-	authSvc := authDomain.NewService(userStore, userStore, transactor, tokenSvc, sessionSvc, encryptSvc, activitySvc, permissionResolver)
+	authSvc := authDomain.NewService(userStore, userStore, transactor, sessionSvc, activitySvc, permissionResolver)
 	hostedaccountsSvc := hostedaccountsDomain.NewService(conn, maintenanceDomain.NewService(maintenanceStore, maintenanceStore, inventoryStore, transactor, nil))
 	hostedInvitationsSvc := hostedaccountsDomain.NewInvitationService(hostedaccountsSvc, sessionSvc)
 	teamInvitationsSvc := hostedaccountsDomain.NewTeamInvitationService(hostedaccountsSvc, sessionSvc)
@@ -558,7 +559,6 @@ func start(config *Config) (result error) {
 		discoveredDeviceStore,
 		deviceStore,
 		transactor,
-		tokenSvc,
 		encryptSvc,
 		discoverer,
 		pluginService,
@@ -605,7 +605,7 @@ func start(config *Config) (result error) {
 		}
 	}()
 
-	executionService := commandDomain.NewExecutionService(&config.Command, conn, dbMessageQueue, encryptSvc, tokenSvc, minerService, deviceStore, telemetryService, filesService)
+	executionService := commandDomain.NewExecutionService(&config.Command, conn, dbMessageQueue, encryptSvc, minerService, deviceStore, telemetryService, filesService)
 	executionService.WithMetricsEmitter(metricsProvider)
 	commandMetrics, err := runtimeMetrics.NewCommandMetrics()
 	if err != nil {

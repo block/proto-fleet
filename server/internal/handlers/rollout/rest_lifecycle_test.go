@@ -73,7 +73,7 @@ func newRESTLifecycle(t *testing.T) *restLifecycle {
 	// Admission and SQL enqueue are real. Zero worker slots keep commands
 	// pending so this API test never contacts a miner or races delivery.
 	commandConfig := &command.Config{MaxWorkers: 0, MasterPollingInterval: time.Hour, BatchStatusUpdatePollingInterval: 10 * time.Millisecond}
-	execution := command.NewExecutionService(commandConfig, database.DB, messageQueue, nil, nil, nil, deviceStore, nil, fileSvc)
+	execution := command.NewExecutionService(commandConfig, database.DB, messageQueue, nil, nil, deviceStore, nil, fileSvc)
 	require.NoError(t, execution.Start(t.Context()))
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

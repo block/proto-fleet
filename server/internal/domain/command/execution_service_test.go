@@ -84,7 +84,7 @@ func TestExecutionService_Start(t *testing.T) {
 		svc := NewExecutionService(&Config{
 			MaxWorkers:            5,
 			MasterPollingInterval: 10 * time.Millisecond,
-		}, nil, mockQueue, nil, nil, mockMinerGetter, nil, nil, nil)
+		}, nil, mockQueue, nil, mockMinerGetter, nil, nil, nil)
 
 		// Start the service first
 		err := svc.Start(t.Context())
@@ -127,7 +127,7 @@ func TestExecutionService_Start(t *testing.T) {
 		svc := NewExecutionService(&Config{
 			MaxWorkers:            1,
 			MasterPollingInterval: time.Hour,
-		}, nil, mockQueue, nil, nil, mockMinerGetter, nil, nil, nil)
+		}, nil, mockQueue, nil, mockMinerGetter, nil, nil, nil)
 
 		activationCtx, cancelActivation := context.WithCancel(t.Context())
 		require.NoError(t, svc.Start(activationCtx))
@@ -155,7 +155,7 @@ func TestExecutionService_StopTimeoutRetainsActivationUntilWorkerDrains(t *testi
 	svc := NewExecutionService(&Config{
 		MaxWorkers:            1,
 		MasterPollingInterval: time.Hour,
-	}, nil, nil, nil, nil, nil, nil, nil, nil)
+	}, nil, nil, nil, nil, nil, nil, nil)
 
 	run := newExecutionRun(context.Background())
 	svc.run = run
@@ -183,7 +183,7 @@ func TestExecutionService_StopTimeoutRetainsActivationUntilWorkerDrains(t *testi
 }
 
 func TestExecutionService_ActivationCancellationThenStopDrainsAdmittedWorker(t *testing.T) {
-	svc := NewExecutionService(&Config{MaxWorkers: 1}, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := NewExecutionService(&Config{MaxWorkers: 1}, nil, nil, nil, nil, nil, nil, nil)
 	activationCtx, cancelActivation := context.WithCancel(t.Context())
 	run := newExecutionRun(activationCtx)
 	svc.run = run
@@ -231,7 +231,7 @@ func TestExecutionService_ActivationCancellationThenStopDrainsAdmittedWorker(t *
 }
 
 func TestExecutionService_AbortCancelsAdmittedWorker(t *testing.T) {
-	svc := NewExecutionService(&Config{MaxWorkers: 1}, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := NewExecutionService(&Config{MaxWorkers: 1}, nil, nil, nil, nil, nil, nil, nil)
 	run := newExecutionRun(t.Context())
 	svc.run = run
 
@@ -254,7 +254,7 @@ func TestExecutionService_AbortCancelsAdmittedWorker(t *testing.T) {
 }
 
 func TestExecutionService_StopWaitsForAdmittedEnqueue(t *testing.T) {
-	svc := NewExecutionService(&Config{MaxWorkers: 1}, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := NewExecutionService(&Config{MaxWorkers: 1}, nil, nil, nil, nil, nil, nil, nil)
 	run := newExecutionRun(t.Context())
 	svc.run = run
 	run.wg.Add(1) // Matches the processor's lifetime while admission is open.
@@ -376,7 +376,7 @@ func TestExecutionService_DequeueIsLimitedToAvailableWorkers(t *testing.T) {
 	svc := NewExecutionService(&Config{
 		MaxWorkers:            1,
 		MasterPollingInterval: time.Hour,
-	}, nil, mockQueue, nil, nil, mockMinerGetter, nil, nil, nil)
+	}, nil, mockQueue, nil, mockMinerGetter, nil, nil, nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	run := newExecutionRun(ctx)
 	defer run.cancelWork()
@@ -408,7 +408,7 @@ func TestQueueProcessorRetries(t *testing.T) {
 			MaxWorkers:            5,
 			MasterPollingInterval: time.Millisecond,
 			DequeueRetries:        0,
-		}, nil, mockQueue, nil, nil, mockMinerGetter, nil, nil, nil)
+		}, nil, mockQueue, nil, mockMinerGetter, nil, nil, nil)
 
 		// Act
 		run := newExecutionRun(ctx)
@@ -466,7 +466,7 @@ func TestQueueProcessorRetries(t *testing.T) {
 			MaxWorkers:            5,
 			MasterPollingInterval: time.Millisecond,
 			DequeueRetries:        3,
-		}, nil, mockQueue, nil, nil, mockMinerGetter, nil, nil, nil)
+		}, nil, mockQueue, nil, mockMinerGetter, nil, nil, nil)
 
 		// Act
 		err := svc.Start(t.Context())
@@ -507,7 +507,7 @@ func TestQueueProcessorRetries(t *testing.T) {
 			MaxWorkers:            5,
 			MasterPollingInterval: time.Millisecond,
 			DequeueRetries:        2, // Only 2 retries allowed
-		}, nil, mockQueue, nil, nil, mockMinerGetter, nil, nil, nil)
+		}, nil, mockQueue, nil, mockMinerGetter, nil, nil, nil)
 
 		// Act
 		err := svc.Start(t.Context())
@@ -555,7 +555,7 @@ func TestExecuteCommandOnDevice(t *testing.T) {
 			MaxWorkers:             5,
 			MasterPollingInterval:  10 * time.Millisecond,
 			WorkerExecutionTimeout: 5 * time.Second,
-		}, nil, mockQueue, nil, nil, mockMinerGetter, nil, nil, nil)
+		}, nil, mockQueue, nil, mockMinerGetter, nil, nil, nil)
 
 		// Act
 		_, _, err := svc.executeCommandOnDevice(t.Context(), commandtype.Reboot, message)
@@ -595,7 +595,7 @@ func TestExecuteCommandOnDevice(t *testing.T) {
 			MaxWorkers:             5,
 			MasterPollingInterval:  10 * time.Millisecond,
 			WorkerExecutionTimeout: 5 * time.Second,
-		}, nil, mockQueue, nil, nil, mockMinerGetter, nil, nil, nil)
+		}, nil, mockQueue, nil, mockMinerGetter, nil, nil, nil)
 
 		// Act
 		_, _, err := svc.executeCommandOnDevice(t.Context(), commandtype.Reboot, message)
@@ -635,7 +635,7 @@ func TestExecuteCommandOnDevice(t *testing.T) {
 			MaxWorkers:             5,
 			MasterPollingInterval:  10 * time.Millisecond,
 			WorkerExecutionTimeout: 5 * time.Second,
-		}, nil, mockQueue, nil, nil, mockMinerGetter, nil, nil, nil)
+		}, nil, mockQueue, nil, mockMinerGetter, nil, nil, nil)
 
 		// Act
 		_, _, err := svc.executeCommandOnDevice(t.Context(), commandtype.Reboot, message)
@@ -668,7 +668,7 @@ func TestExecuteCommandOnDevice(t *testing.T) {
 			MaxWorkers:             5,
 			MasterPollingInterval:  10 * time.Millisecond,
 			WorkerExecutionTimeout: 5 * time.Second,
-		}, nil, mockQueue, nil, nil, mockMinerGetter, nil, nil, nil)
+		}, nil, mockQueue, nil, mockMinerGetter, nil, nil, nil)
 
 		// Act
 		orgID, _, err := svc.executeCommandOnDevice(t.Context(), commandtype.Reboot, message)
@@ -708,7 +708,7 @@ func TestExecuteCommandOnDevice(t *testing.T) {
 			MaxWorkers:             5,
 			MasterPollingInterval:  10 * time.Millisecond,
 			WorkerExecutionTimeout: 5 * time.Second,
-		}, nil, mockQueue, nil, nil, mockMinerGetter, nil, nil, nil)
+		}, nil, mockQueue, nil, mockMinerGetter, nil, nil, nil)
 
 		_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.Curtail, message)
 		require.NoError(t, err)
@@ -738,7 +738,7 @@ func TestExecuteCommandOnDevice(t *testing.T) {
 			MaxWorkers:             5,
 			MasterPollingInterval:  10 * time.Millisecond,
 			WorkerExecutionTimeout: 5 * time.Second,
-		}, nil, mockQueue, nil, nil, mockMinerGetter, nil, nil, nil)
+		}, nil, mockQueue, nil, mockMinerGetter, nil, nil, nil)
 
 		_, _, err := svc.executeCommandOnDevice(t.Context(), commandtype.Curtail, message)
 		require.Error(t, err)
@@ -776,7 +776,7 @@ func TestExecuteCommandOnDevice(t *testing.T) {
 				MaxWorkers:             5,
 				MasterPollingInterval:  10 * time.Millisecond,
 				WorkerExecutionTimeout: 5 * time.Second,
-			}, nil, mockQueue, nil, nil, mockMinerGetter, nil, nil, nil)
+			}, nil, mockQueue, nil, mockMinerGetter, nil, nil, nil)
 
 			_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.Curtail, message)
 			require.Error(t, err)
@@ -810,7 +810,7 @@ func TestExecuteCommandOnDevice(t *testing.T) {
 			MaxWorkers:             5,
 			MasterPollingInterval:  10 * time.Millisecond,
 			WorkerExecutionTimeout: 5 * time.Second,
-		}, nil, mockQueue, nil, nil, mockMinerGetter, nil, nil, nil)
+		}, nil, mockQueue, nil, mockMinerGetter, nil, nil, nil)
 
 		_, _, err := svc.executeCommandOnDevice(t.Context(), commandtype.Uncurtail, message)
 		require.NoError(t, err)
@@ -846,7 +846,7 @@ func TestExecuteCommandOnDevice(t *testing.T) {
 		mockMiner.EXPECT().GetSiteID().Return(int64(34))
 		mockMinerGetter.EXPECT().GetMinerForCommand(gomock.Any(), int64(54)).Return(configurator, nil)
 
-		svc := NewExecutionService(&Config{MaxWorkers: 1}, nil, mockQueue, encryptSvc, nil, mockMinerGetter, nil, nil, nil)
+		svc := NewExecutionService(&Config{MaxWorkers: 1}, nil, mockQueue, encryptSvc, mockMinerGetter, nil, nil, nil)
 		orgID, siteID, err := svc.executeCommandOnDevice(t.Context(), commandtype.ApplyCurtailmentConfig, queue.Message{
 			CommandType: commandtype.ApplyCurtailmentConfig,
 			DeviceID:    54,
@@ -884,7 +884,7 @@ func TestExecuteCommandOnDevice(t *testing.T) {
 		mockMiner.EXPECT().GetSiteID().Return(int64(34))
 		mockMinerGetter.EXPECT().GetMinerForCommand(gomock.Any(), int64(58)).Return(configurator, nil)
 
-		svc := NewExecutionService(&Config{MaxWorkers: 1}, nil, mockQueue, nil, nil, mockMinerGetter, nil, nil, nil)
+		svc := NewExecutionService(&Config{MaxWorkers: 1}, nil, mockQueue, nil, mockMinerGetter, nil, nil, nil)
 		_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.ApplyCurtailmentConfig, queue.Message{
 			CommandType: commandtype.ApplyCurtailmentConfig,
 			DeviceID:    58,
@@ -908,7 +908,7 @@ func TestExecuteCommandOnDevice(t *testing.T) {
 		mockMiner.EXPECT().GetSiteID().Return(int64(0))
 		mockMinerGetter.EXPECT().GetMinerForCommand(gomock.Any(), int64(55)).Return(configurator, nil)
 
-		svc := NewExecutionService(&Config{MaxWorkers: 1}, nil, mockQueue, nil, nil, mockMinerGetter, nil, nil, nil)
+		svc := NewExecutionService(&Config{MaxWorkers: 1}, nil, mockQueue, nil, mockMinerGetter, nil, nil, nil)
 		_, _, err := svc.executeCommandOnDevice(t.Context(), commandtype.ApplyCurtailmentConfig, queue.Message{
 			CommandType: commandtype.ApplyCurtailmentConfig,
 			DeviceID:    55,
@@ -936,7 +936,7 @@ func TestExecuteCommandOnDevice(t *testing.T) {
 		mockMiner.EXPECT().GetSiteID().Return(int64(0))
 		mockMinerGetter.EXPECT().GetMinerForCommand(gomock.Any(), int64(57)).Return(configurator, nil)
 
-		svc := NewExecutionService(&Config{MaxWorkers: 1}, nil, mockQueue, nil, nil, mockMinerGetter, nil, nil, nil)
+		svc := NewExecutionService(&Config{MaxWorkers: 1}, nil, mockQueue, nil, mockMinerGetter, nil, nil, nil)
 		_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.ApplyCurtailmentConfig, queue.Message{
 			CommandType: commandtype.ApplyCurtailmentConfig,
 			DeviceID:    57,
@@ -963,7 +963,7 @@ func TestExecuteCommandOnDevice(t *testing.T) {
 		mockMiner.EXPECT().GetSiteID().Return(int64(0))
 		mockMinerGetter.EXPECT().GetMinerForCommand(gomock.Any(), int64(56)).Return(mockMiner, nil)
 
-		svc := NewExecutionService(&Config{MaxWorkers: 1}, nil, mockQueue, nil, nil, mockMinerGetter, nil, nil, nil)
+		svc := NewExecutionService(&Config{MaxWorkers: 1}, nil, mockQueue, nil, mockMinerGetter, nil, nil, nil)
 		_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.ApplyCurtailmentConfig, queue.Message{
 			CommandType: commandtype.ApplyCurtailmentConfig,
 			DeviceID:    56,
@@ -1339,7 +1339,7 @@ func TestExecuteCommandOnDevice_FirmwareUpdatePassesFileMetadata(t *testing.T) {
 				MaxWorkers:             5,
 				MasterPollingInterval:  10 * time.Millisecond,
 				WorkerExecutionTimeout: 5 * time.Second,
-			}, nil, mockQueue, nil, nil, mockMinerGetter, mockDeviceStore, nil, filesService)
+			}, nil, mockQueue, nil, mockMinerGetter, mockDeviceStore, nil, filesService)
 
 			_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.FirmwareUpdate, message)
 			if tc.wantError != "" {
@@ -1423,7 +1423,7 @@ func TestExecuteCommandOnDevice_UpdateMiningPools_UsesStoredWorkerName(t *testin
 		MaxWorkers:             5,
 		MasterPollingInterval:  10 * time.Millisecond,
 		WorkerExecutionTimeout: 5 * time.Second,
-	}, nil, nil, nil, nil, mockMinerGetter, mockDeviceStore, nil, nil)
+	}, nil, nil, nil, mockMinerGetter, mockDeviceStore, nil, nil)
 
 	_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMiningPools, message)
 	require.NoError(t, err)
@@ -1496,7 +1496,7 @@ func TestExecuteCommandOnDevice_UpdateMiningPools_UsesStoredWorkerNameAfterLooku
 		MaxWorkers:             5,
 		MasterPollingInterval:  10 * time.Millisecond,
 		WorkerExecutionTimeout: 5 * time.Second,
-	}, nil, nil, nil, nil, mockMinerGetter, mockDeviceStore, nil, nil)
+	}, nil, nil, nil, mockMinerGetter, mockDeviceStore, nil, nil)
 
 	_, _, err = svc.executeCommandOnDevice(commandCtx, commandtype.UpdateMiningPools, message)
 	require.NoError(t, err)
@@ -1567,7 +1567,7 @@ func TestExecuteCommandOnDevice_UpdateMiningPools_PrefersCurrentPrimaryPoolWorke
 		MaxWorkers:             5,
 		MasterPollingInterval:  10 * time.Millisecond,
 		WorkerExecutionTimeout: 5 * time.Second,
-	}, nil, nil, nil, nil, mockMinerGetter, nil, nil, nil)
+	}, nil, nil, nil, mockMinerGetter, nil, nil, nil)
 
 	_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMiningPools, message)
 	require.NoError(t, err)
@@ -1630,7 +1630,7 @@ func TestExecuteCommandOnDevice_UpdateMiningPools_FallsBackToStoredMacAddress(t 
 		MaxWorkers:             5,
 		MasterPollingInterval:  10 * time.Millisecond,
 		WorkerExecutionTimeout: 5 * time.Second,
-	}, nil, nil, nil, nil, mockMinerGetter, mockDeviceStore, nil, nil)
+	}, nil, nil, nil, mockMinerGetter, mockDeviceStore, nil, nil)
 
 	_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMiningPools, message)
 	require.NoError(t, err)
@@ -1698,7 +1698,7 @@ func TestExecuteCommandOnDevice_UpdateMiningPools_LeavesUsernameUnchangedWhenWor
 		MaxWorkers:             5,
 		MasterPollingInterval:  10 * time.Millisecond,
 		WorkerExecutionTimeout: 5 * time.Second,
-	}, nil, nil, nil, nil, mockMinerGetter, mockDeviceStore, nil, nil)
+	}, nil, nil, nil, mockMinerGetter, mockDeviceStore, nil, nil)
 
 	_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMiningPools, message)
 	require.NoError(t, err)
@@ -1745,7 +1745,7 @@ func TestExecuteCommandOnDevice_UpdateMiningPools_LeavesRawPoolUsernamesUnchange
 		MaxWorkers:             5,
 		MasterPollingInterval:  10 * time.Millisecond,
 		WorkerExecutionTimeout: 5 * time.Second,
-	}, nil, nil, nil, nil, mockMinerGetter, nil, nil, nil)
+	}, nil, nil, nil, mockMinerGetter, nil, nil, nil)
 
 	_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMiningPools, message)
 	require.NoError(t, err)
@@ -1804,7 +1804,7 @@ func TestExecuteCommandOnDevice_UpdateMiningPools_PreservesLegacyDottedFleetUser
 				MaxWorkers:             5,
 				MasterPollingInterval:  10 * time.Millisecond,
 				WorkerExecutionTimeout: 5 * time.Second,
-			}, nil, nil, nil, nil, mockMinerGetter, mockDeviceStore, nil, nil)
+			}, nil, nil, nil, mockMinerGetter, mockDeviceStore, nil, nil)
 
 			_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMiningPools, message)
 			require.NoError(t, err)
@@ -1944,7 +1944,7 @@ func TestExecuteCommandOnDevice_UpdateMiningPools_ReapplyRewritesStoredPoolUsern
 				MaxWorkers:             5,
 				MasterPollingInterval:  10 * time.Millisecond,
 				WorkerExecutionTimeout: 5 * time.Second,
-			}, nil, nil, nil, nil, mockMinerGetter, mockDeviceStore, nil, nil)
+			}, nil, nil, nil, mockMinerGetter, mockDeviceStore, nil, nil)
 
 			_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMiningPools, message)
 			require.NoError(t, err)
@@ -2005,7 +2005,7 @@ func TestExecuteCommandOnDevice_UpdateMiningPools_ReapplyRequiresVerifiedPasswor
 				deviceStore.EXPECT().UpdateWorkerName(gomock.Any(), models.DeviceIdentifier("credential-preserving-rename"), "new").Return(nil)
 			}
 			// Unknown readback permits neither a miner write nor worker-name persistence.
-			svc := NewExecutionService(&Config{MaxWorkers: 5, MasterPollingInterval: 10 * time.Millisecond, WorkerExecutionTimeout: 5 * time.Second}, nil, nil, nil, nil, minerGetter, deviceStore, nil, nil)
+			svc := NewExecutionService(&Config{MaxWorkers: 5, MasterPollingInterval: 10 * time.Millisecond, WorkerExecutionTimeout: 5 * time.Second}, nil, nil, nil, minerGetter, deviceStore, nil, nil)
 			_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMiningPools, message)
 			if unknown >= 0 {
 				require.True(t, fleeterror.IsFailedPreconditionError(err))
@@ -2047,7 +2047,7 @@ func TestExecuteCommandOnDevice_UpdateMiningPools_ReapplyRejectsInvalidStoredSha
 			miner.EXPECT().GetID().Return(models.DeviceIdentifier("invalid-stored-shape")).AnyTimes()
 			reader.EXPECT().GetStoredMiningPools(gomock.Any()).Return(pools, nil)
 			// Neither device writes nor worker-name persistence may occur.
-			svc := NewExecutionService(&Config{MaxWorkers: 5, MasterPollingInterval: time.Millisecond, WorkerExecutionTimeout: time.Second}, nil, nil, nil, nil, getter, store, nil, nil)
+			svc := NewExecutionService(&Config{MaxWorkers: 5, MasterPollingInterval: time.Millisecond, WorkerExecutionTimeout: time.Second}, nil, nil, nil, getter, store, nil, nil)
 			_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMiningPools, message)
 			require.True(t, fleeterror.IsFailedPreconditionError(err))
 			require.NotContains(t, fmt.Sprintf("%v %+v %#v", err, err, err), password)
@@ -2095,7 +2095,7 @@ func TestExecuteCommandOnDevice_UpdateMiningPools_PersistsWorkerNameWhenNoCurren
 		MaxWorkers:             5,
 		MasterPollingInterval:  10 * time.Millisecond,
 		WorkerExecutionTimeout: 5 * time.Second,
-	}, nil, nil, nil, nil, mockMinerGetter, mockDeviceStore, nil, nil)
+	}, nil, nil, nil, mockMinerGetter, mockDeviceStore, nil, nil)
 
 	_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMiningPools, message)
 	require.NoError(t, err)
@@ -2137,7 +2137,7 @@ func TestExecuteCommandOnDevice_UpdateMiningPools_ReapplyPreservesGetPoolsErrorC
 		MaxWorkers:             5,
 		MasterPollingInterval:  10 * time.Millisecond,
 		WorkerExecutionTimeout: 5 * time.Second,
-	}, nil, nil, nil, nil, mockMinerGetter, mockDeviceStore, nil, nil)
+	}, nil, nil, nil, mockMinerGetter, mockDeviceStore, nil, nil)
 
 	_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMiningPools, message)
 	require.Error(t, err)
@@ -2233,7 +2233,7 @@ func TestExecuteCommand_UpdateMinerPassword_PersistFailureFailsCommand(t *testin
 		MaxWorkers:             5,
 		MasterPollingInterval:  10 * time.Millisecond,
 		WorkerExecutionTimeout: 5 * time.Second,
-	}, closedDB, mockQueue, encryptSvc, nil, mockMinerGetter, nil, nil, nil)
+	}, closedDB, mockQueue, encryptSvc, mockMinerGetter, nil, nil, nil)
 
 	// Act
 	_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMinerPassword, message)
