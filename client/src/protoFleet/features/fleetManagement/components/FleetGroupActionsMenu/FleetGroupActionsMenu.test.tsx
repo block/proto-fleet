@@ -287,16 +287,31 @@ beforeEach(() => {
 });
 
 describe("FleetGroupActionsMenu", () => {
-  it("renders the wired bulk actions plus extras", () => {
+  it.each(["building", "rack"] as const)("orders %s actions by operator intent", (kind) => {
     render(
       <FleetGroupActionsMenu
-        scopes={[{ kind: "building", id: 42n, name: "Alpha" }]}
+        scopes={[{ kind, id: 42n, name: "Alpha" }]}
         ariaLabel="Actions for Alpha"
         testIdPrefix="alpha"
-        extraActions={[{ label: "View racks", onClick: vi.fn() }]}
+        navigationActions={[{ label: "View racks", onClick: vi.fn() }]}
       />,
     );
     fireEvent.click(screen.getByTestId("alpha-trigger"));
+    expect(
+      Array.from(screen.getByTestId("alpha-popover").querySelectorAll("button")).map((button) => button.textContent),
+    ).toEqual([
+      "View racks",
+      "Sleep miners",
+      "Wake miners",
+      "Reboot miners",
+      "Download logs",
+      "Manage power",
+      "Edit pool",
+      "Update firmware",
+      "Add to group",
+      "Manage security",
+      "Unpair miners",
+    ]);
     for (const label of [
       "Sleep miners",
       "Wake miners",

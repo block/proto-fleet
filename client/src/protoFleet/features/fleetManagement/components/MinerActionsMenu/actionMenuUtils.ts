@@ -11,7 +11,16 @@ export function insertActionAfter<TAction>(
     return actions;
   }
 
-  return [...actions.slice(0, targetIndex + 1), insertedAction, ...actions.slice(targetIndex + 1)];
+  if (!actions[targetIndex].showGroupDivider) {
+    return [...actions.slice(0, targetIndex + 1), insertedAction, ...actions.slice(targetIndex + 1)];
+  }
+
+  return [
+    ...actions.slice(0, targetIndex),
+    { ...actions[targetIndex], showGroupDivider: false },
+    { ...insertedAction, showGroupDivider: insertedAction.showGroupDivider || actions[targetIndex].showGroupDivider },
+    ...actions.slice(targetIndex + 1),
+  ];
 }
 
 export function insertActionBefore<TAction>(

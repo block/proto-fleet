@@ -105,9 +105,17 @@ export const usePermittedActions = <ActionType extends string>(
   const permissions = usePermissions();
   return useMemo(() => {
     const lookup: Record<string, string | readonly string[] | undefined> = ACTION_PERMISSIONS;
-    return actions.filter((action) => {
+    const permitted: BulkAction<ActionType>[] = [];
+    for (const action of actions) {
       const required = lookup[action.action];
-      return required === undefined || hasAllRequired(required, permissions);
-    });
+      if (required === undefined || hasAllRequired(required, permissions)) {
+        permitted.push(action);
+      } else if (action.showGroupDivider && permitted.length) {
+        // Keep the group boundary when its last action is hidden by permissions.
+        const last = permitted.length - 1;
+        permitted[last] = { ...permitted[last], showGroupDivider: true };
+      }
+    }
+    return permitted;
   }, [actions, permissions]);
 };

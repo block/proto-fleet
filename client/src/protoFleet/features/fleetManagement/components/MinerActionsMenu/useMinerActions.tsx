@@ -1562,6 +1562,7 @@ export const useMinerActions = ({
       ...powerStateActions, // Sleep/Wake up at top
       {
         action: deviceActions.reboot,
+        showGroupDivider: true,
         title: "Reboot",
         icon: <Reboot />,
         actionHandler: handleReboot,
@@ -1600,11 +1601,12 @@ export const useMinerActions = ({
         requiresConfirmation: false,
       },
       {
-        action: deviceActions.firmwareUpdate,
-        title: "Update firmware",
-        icon: <Settings />,
-        actionHandler: handleFirmwareUpdate,
+        action: settingsActions.coolingMode,
+        title: "Change cooling mode",
+        icon: <Fan />,
+        actionHandler: handleCoolingMode,
         requiresConfirmation: false,
+        showGroupDivider: true, // End of performance/settings group
       },
       {
         action: settingsActions.miningPool,
@@ -1612,14 +1614,15 @@ export const useMinerActions = ({
         icon: <MiningPools />,
         actionHandler: handleMiningPool,
         requiresConfirmation: false,
+        showGroupDivider: true,
       },
       {
-        action: settingsActions.coolingMode,
-        title: "Change cooling mode",
-        icon: <Fan />,
-        actionHandler: handleCoolingMode,
+        action: deviceActions.firmwareUpdate,
+        title: "Update firmware",
+        icon: <Settings />,
+        actionHandler: handleFirmwareUpdate,
         requiresConfirmation: false,
-        showGroupDivider: true, // End of performance/settings group
+        showGroupDivider: true,
       },
       // Add-to-group sits last in the re-parent cluster (site → rack →
       // group is the canonical order; building is N/A for miners).

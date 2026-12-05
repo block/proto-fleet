@@ -83,6 +83,32 @@ FLEET_PROXY_URL=http://127.0.0.1:4000
 
 Routes `/api-proxy` requests to the fleet server. If you are implementing a new API endpoint, you may need to add the path to `vite.config.ts`.
 
+## Fleet equipment action menus
+
+Shared actions use this order for buildings, containers, racks, tanks, miners,
+modules, and hashboards. Each menu includes only the actions that apply.
+
+1. Open details or refresh status.
+2. Stop or sleep, start or wake, then reboot.
+3. Identify equipment with LEDs, then read or download logs.
+4. Set power and cooling.
+5. Edit pool, update worker names, then configure mining groups.
+6. Update firmware, then controller software.
+7. Rename, then add to site, building, rack, or group.
+8. Manage security, then unpair.
+
+Dividers separate these groups. Pool editing and worker-name updates stay together.
+Building and rack menus do not offer worker-name updates. Container worker-name
+updates remain disabled because this operation is not supported.
+
+CT1 pool actions check mining-group state when the menu opens and every four
+seconds while it stays open. The spinner marks the initial check only.
+Background checks retain the previous result until a response arrives. A failed
+check clears readiness. Unsupported firmware, suspended groups, pending changes,
+and stale observations continue to block pool editing. Module and hashboard pool
+editing also requires enabled mining groups. Permission checks and confirmation
+checks remain in effect.
+
 ## Building
 
 ```bash

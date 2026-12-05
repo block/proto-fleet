@@ -374,14 +374,14 @@ describe("container command dispatch", () => {
     expect(
       within(menu)
         .getAllByRole("button")
-        .map((button) => button.textContent),
+        .map((button) => button.querySelector("span")?.textContent),
     ).toEqual([
       "View container",
       mining ? "Sleep container" : "Wake container",
       "Manage power",
       "Edit pool",
-      "Update firmware",
       "Update worker name",
+      "Update firmware",
       "Unpair",
     ]);
     expect(statusRequest).toHaveBeenCalledWith(
@@ -491,7 +491,7 @@ describe("container command dispatch", () => {
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
     await screen.findByRole("button", { name: "Sleep container" });
     for (const name of ["Edit pool", "Update worker name"]) {
-      const button = screen.getByRole("button", { name });
+      const button = screen.getByRole("button", { name: new RegExp(`^${name}`) });
       expect(button).toBeDisabled();
       fireEvent.click(button);
     }
@@ -507,7 +507,7 @@ describe("container command dispatch", () => {
     expect(
       within(menu)
         .getAllByRole("button")
-        .map((button) => button.textContent),
+        .map((button) => button.querySelector("span")?.textContent),
     ).toEqual(["View container"]);
     expect(statusRequest).not.toHaveBeenCalled();
   });
@@ -781,7 +781,7 @@ describe("whole-container pool configuration", () => {
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
     await screen.findByRole("button", { name: /Sleep/ });
-    expect(screen.getByRole("button", { name: "Edit pool" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeDisabled();
   });
 
   it("offers assignment removal for an already-enabled container", async () => {
@@ -789,7 +789,7 @@ describe("whole-container pool configuration", () => {
     renderMenu();
     await openAction("Container pool assignment");
     expect(screen.getByRole("dialog", { name: "Pool configuration" })).toHaveTextContent("Remove assignment only");
-    expect(screen.queryByRole("button", { name: "Edit pool" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();
   });
 
   it("keeps editing disabled if group observation fails", async () => {
@@ -797,14 +797,14 @@ describe("whole-container pool configuration", () => {
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
     await screen.findByRole("button", { name: "Sleep" });
-    expect(screen.getByRole("button", { name: "Edit pool" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeDisabled();
   });
 
   it("keeps editing disabled until group mode is known", async () => {
     state.getState.mockReturnValue(new Promise(() => {}));
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
-    expect(screen.getByRole("button", { name: "Edit pool" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeDisabled();
   });
 });
 
