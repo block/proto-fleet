@@ -1,5 +1,4 @@
 import { type ReactElement, type ReactNode, useState } from "react";
-import { useLocation } from "react-router-dom";
 import clsx from "clsx";
 
 import ActiveAlertsPill from "./ActiveAlertsPill";
@@ -16,13 +15,13 @@ import RolloutPill from "./RolloutPill";
 import SchedulePill from "./SchedulePill";
 import SitePicker from "./SitePicker";
 import type { UseActiveAlertsPillDataResult } from "./useActiveAlertsPillData";
+import { useHeaderSitePicker } from "./useHeaderSitePicker";
 import type { UseRolloutPillDataResult } from "./useRolloutPillData";
 import type { UseSchedulePillDataResult } from "./useSchedulePillData";
-import { useSitesContext } from "@/protoFleet/api/SitesContext";
 import AlertInstancesModal from "@/protoFleet/features/alerts/components/AlertInstancesModal";
 import type { ActiveAlertGroup } from "@/protoFleet/features/alerts/types";
 import { usePageBackground } from "@/protoFleet/hooks/usePageBackground";
-import { scopedPath, unscopedScopablePath, useRouteSiteScope } from "@/protoFleet/routing/siteScope";
+import { scopedPath, useRouteSiteScope } from "@/protoFleet/routing/siteScope";
 import { useHasPermission } from "@/protoFleet/store";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 import { Alert, Menu } from "@/shared/assets/icons";
@@ -219,25 +218,12 @@ function PageHeader({
 }: PageHeaderProps): ReactElement {
   const { isPhone } = useWindowDimensions();
   const { bgClass } = usePageBackground();
-  // The Dashboard renders its own heading-style site selector, so the topbar
-  // picker is hidden there to avoid two selectors competing.
-  const { pathname } = useLocation();
-  const isDashboard = unscopedScopablePath(pathname) === "/dashboard";
   const [dismissedSetup, setDismissedSetup] = useReactiveLocalStorage<boolean>("completeSetupDismissed");
   // Owned here, not in the pill the header drops once the last alert resolves, so a drill-in survives that.
   const [drilledInAlertGroup, setDrilledInAlertGroup] = useState<ActiveAlertGroup | null>(null);
   const hasDismissedSetup = Boolean(dismissedSetup);
   const canReadCurtailment = useHasPermission("curtailment:read");
-  // ListSites is server-gated on org-scoped site:read; without it we skip the
-  // fetch and hide the picker so non-site readers keep a clean header.
-  const canReadSites = useHasPermission("site:read");
-
-  // The site catalog is owned by the shell-level SitesProvider (one fetch +
-  // poll shared with the routed pages), so the picker just reads it here.
-  // `undefined` means "still loading" (the picker renders a skeleton); `[]`
-  // means "no sites" (the picker hides itself unless `sitesError` is non-null,
-  // in which case it shows the retry affordance).
-  const { sites, sitesError, refetchSites } = useSitesContext();
+  const { sites, sitesError, refetchSites, visible: showSitePicker } = useHeaderSitePicker();
 
   const handleCompleteSetup = () => {
     setDismissedSetup(false);
@@ -284,51 +270,53 @@ function PageHeader({
   const stackPhoneWidgets = shouldStackPhoneHeaderWidgets(headerWidgetCount);
   const showPhoneWidgets = isPhone && phoneRowWidgetCount > 0;
 
+  const hasContent = isPhone || navigationToggle != null || showSitePicker || headerWidgetCount > 0;
+
   return (
     <>
-      <div className="flex h-12 items-center laptop:h-15">
-        <div
-          className={clsx(
-            "w-full px-4",
-            inlineFirstPhoneWidget
-              ? "grid grid-cols-[minmax(0,1fr)_minmax(0,min(15rem,45vw))] items-center gap-3"
-              : "flex grow items-center",
-          )}
-          data-testid="page-header-content"
-        >
+      {hasContent ? (
+        <div className="flex h-12 items-center laptop:h-15">
           <div
-            className={clsx("flex min-w-0 items-center", !inlineFirstPhoneWidget && "flex-1")}
-            data-testid="page-header-location-area"
+            className={clsx(
+              "w-full px-4",
+              inlineFirstPhoneWidget
+                ? "grid grid-cols-[minmax(0,1fr)_minmax(0,min(15rem,45vw))] items-center gap-3"
+                : "flex grow items-center",
+            )}
+            data-testid="page-header-content"
           >
-            {navigationToggle}
-            {isPhone ? (
-              <Menu
-                ariaExpanded={isMenuOpen}
-                ariaLabel="Open navigation menu"
-                className="mr-2 text-text-primary"
-                onClick={openMenu}
-                testId="navigation-menu-button"
+            <div
+              className={clsx("flex min-w-0 items-center", !inlineFirstPhoneWidget && "flex-1")}
+              data-testid="page-header-location-area"
+            >
+              {navigationToggle}
+              {isPhone ? (
+                <Menu
+                  ariaExpanded={isMenuOpen}
+                  ariaLabel="Open navigation menu"
+                  className="mr-2 text-text-primary"
+                  onClick={openMenu}
+                  testId="navigation-menu-button"
+                />
+              ) : null}
+              <div className="flex min-w-0 flex-1 items-center gap-4" data-testid="page-header-selector-area">
+                {showSitePicker ? <SitePicker sites={sites} error={sitesError} onRetry={refetchSites} /> : null}
+              </div>
+            </div>
+            {!isPhone && headerWidgetEnabled ? (
+              <HeaderWidgets testId="page-header-desktop-widgets" widgets={headerWidgetKinds} {...headerWidgetsProps} />
+            ) : null}
+            {inlineFirstPhoneWidget ? (
+              <HeaderWidgets
+                className="min-w-0 justify-end overflow-hidden"
+                testId="page-header-inline-widgets"
+                widgets={phoneTopWidgetKinds}
+                {...headerWidgetsProps}
               />
             ) : null}
-            <div className="flex min-w-0 flex-1 items-center gap-4" data-testid="page-header-selector-area">
-              {isDashboard || !canReadSites ? null : (
-                <SitePicker sites={sites} error={sitesError} onRetry={refetchSites} />
-              )}
-            </div>
           </div>
-          {!isPhone && headerWidgetEnabled ? (
-            <HeaderWidgets testId="page-header-desktop-widgets" widgets={headerWidgetKinds} {...headerWidgetsProps} />
-          ) : null}
-          {inlineFirstPhoneWidget ? (
-            <HeaderWidgets
-              className="min-w-0 justify-end overflow-hidden"
-              testId="page-header-inline-widgets"
-              widgets={phoneTopWidgetKinds}
-              {...headerWidgetsProps}
-            />
-          ) : null}
         </div>
-      </div>
+      ) : null}
       {showPhoneWidgets ? (
         <div
           className={clsx(
