@@ -231,8 +231,9 @@ func (AssetAssignmentIntent) EnumDescriptor() ([]byte, []int) {
 
 // Client-safe audit history for this account, including miner command outcomes
 // during established allocation intervals. Child-private account changes and
-// organization alerts are excluded. Actors, raw errors and batch IDs are never
-// exposed. Filter options and counts use the same authorized projection as rows.
+// organization alerts are excluded. Rows carry the actor type, but actor
+// identities, raw errors and batch IDs are never exposed. Filter options and
+// counts use the same authorized projection as rows.
 type ListAccountActivitiesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`

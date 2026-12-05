@@ -113,7 +113,7 @@ func (s *Service) Create(ctx context.Context, accountID string, options Revision
 		if config.IsDefault && isAccountKey(ctx) {
 			return Configuration{}, accountKeyDefaultError()
 		}
-		if err := configurationAudit(ctx, q, p, "create_pool_configuration", config.ID, config.RevisionID); err != nil {
+		if err := configurationAudit(ctx, q, p, EventCreate, config.ID, config.RevisionID); err != nil {
 			return Configuration{}, err
 		}
 		return config, nil
@@ -139,7 +139,7 @@ func (s *Service) Duplicate(ctx context.Context, accountID, id, name string) (Co
 		if config.IsDefault && isAccountKey(ctx) {
 			return Configuration{}, accountKeyDefaultError()
 		}
-		if err := configurationAudit(ctx, q, p, "duplicate_pool_configuration", config.ID, config.RevisionID); err != nil {
+		if err := configurationAudit(ctx, q, p, EventDuplicate, config.ID, config.RevisionID); err != nil {
 			return Configuration{}, err
 		}
 		return config, nil
@@ -169,7 +169,7 @@ func (s *Service) Archive(ctx context.Context, accountID, id string, version int
 				return struct{}{}, accountKeyDefaultError()
 			}
 		}
-		return struct{}{}, configurationAudit(ctx, q, p, "archive_pool_configuration", id, "")
+		return struct{}{}, configurationAudit(ctx, q, p, EventArchive, id, "")
 	})
 	return err
 }

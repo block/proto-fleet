@@ -42,7 +42,7 @@ func (s *Service) SetDefault(ctx context.Context, accountID, id string, version 
 		if err := s.repository.SetDefault(ctx, q, p.Scope, id, version); err != nil {
 			return struct{}{}, err
 		}
-		return struct{}{}, configurationAudit(ctx, q, p, "set_default_pool_configuration", id, "")
+		return struct{}{}, configurationAudit(ctx, q, p, EventSetDefault, id, "")
 	})
 	return err
 }
