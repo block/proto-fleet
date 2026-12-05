@@ -169,6 +169,16 @@ describe("PageHeader", () => {
     });
   });
 
+  it("omits the empty desktop header row", () => {
+    mockUseWindowDimensions.mockReturnValue({ isPhone: false, isDesktop: true });
+    render(
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <PageHeader schedulePillData={createSchedulePillData()} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByTestId("page-header-content")).not.toBeInTheDocument();
+  });
+
   it.each([{ isPhone: true }, { isPhone: false, isTablet: true }, { isPhone: false, isLaptop: true }])(
     "offers a menu trigger only when there is no persistent rail: %o",
     (dimensions) => {
@@ -441,6 +451,7 @@ describe("PageHeader", () => {
     );
 
     expect(screen.queryByText(/Active alerts pill/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("page-header-content")).not.toBeInTheDocument();
     expect(screen.getByText("Instances of Miner Offline")).toBeInTheDocument();
   });
 
