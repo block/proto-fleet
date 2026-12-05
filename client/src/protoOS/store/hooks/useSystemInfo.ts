@@ -15,6 +15,9 @@ export const useIsProtoRig = () =>
   useMinerStore((state) => state.systemInfo.data?.identity.productName === "Proto Rig");
 export const useDeviceType = (): DeviceType =>
   useMinerStore((state) => state.systemInfo.data?.identity.deviceType ?? "rig");
+/** The device type from system info, or undefined until system info loads. */
+export const useReportedDeviceType = (): DeviceType | undefined =>
+  useMinerStore((state) => state.systemInfo.data?.identity.deviceType);
 export const useModuleModel = () => useMinerStore((state) => state.systemInfo.data?.moduleModel ?? "unknown");
 export const useIsWebServerRunning = () =>
   useMinerStore((state) => {

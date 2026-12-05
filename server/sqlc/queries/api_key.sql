@@ -26,10 +26,11 @@ WHERE ak.organization_id = $1
   AND u.deleted_at IS NULL
 ORDER BY ak.created_at DESC;
 
--- name: RevokeApiKey :execrows
+-- name: RevokeApiKey :one
 UPDATE api_key
 SET revoked_at = $1
-WHERE key_id = $2 AND organization_id = $3 AND revoked_at IS NULL AND subject_kind <> 'account';
+WHERE key_id = $2 AND organization_id = $3 AND revoked_at IS NULL AND subject_kind <> 'account'
+RETURNING fleet_node_id;
 
 -- name: RevokeApiKeysByFleetNodeID :many
 UPDATE api_key

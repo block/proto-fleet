@@ -41,13 +41,18 @@ describe("container history lifecycle", () => {
   it("aborts old periods and ignores late responses without adding another poll loop", async () => {
     const old = deferred();
     const current = deferred();
-    mocks.adapter.getContainerHistory.mockReturnValueOnce(old.promise).mockReturnValue(current.promise);
+    mocks.adapter.getContainerHistory
+      .mockReturnValueOnce(old.promise)
+      .mockReturnValueOnce(current.promise)
+      .mockReturnValue(deferred().promise);
     const { result, rerender, unmount } = renderHook(
       ({ duration }: { duration: Duration }) => useContainerHistory(duration, [{ metric: "power" }]),
       { initialProps: { duration: "1h" as Duration } },
     );
     const oldSignal = mocks.adapter.getContainerHistory.mock.calls[0][1].signal;
     rerender({ duration: "48h" });
+    // The cache aborts a request that nobody waits for one microtask later.
+    await act(async () => {});
     expect(oldSignal.aborted).toBe(true);
     expect(result.current.result).toBeUndefined();
     await act(async () => current.resolve(history(48)));
@@ -56,6 +61,7 @@ describe("container history lifecycle", () => {
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(mocks.adapter.getContainerHistory).toHaveBeenCalledTimes(3);
     unmount();
+    await act(async () => {});
     expect(mocks.adapter.getContainerHistory.mock.calls[2][1].signal.aborted).toBe(true);
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(mocks.adapter.getContainerHistory).toHaveBeenCalledTimes(3);
@@ -159,6 +165,31 @@ describe("container history lifecycle", () => {
     expect(result.current.window).toEqual(previousWindow);
     expect(result.current.clockUnavailable).toBe(true);
     expect(result.current.pending).toBe(false);
+  });
+
+  it("keeps polling a stale cached fixed window after a failed refresh", async () => {
+    const window = { startTime: Date.parse("2026-11-15T22:00:00Z"), endTime: Date.parse("2026-11-15T23:00:00Z") };
+    mocks.adapter.getContainerHistory.mockResolvedValueOnce(history(10));
+    const first = renderHook(() => useContainerHistory("1h", [{ metric: "power" }], window));
+    await act(async () => {});
+    expect(first.result.current.result).toEqual(history(10));
+    first.unmount();
+
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    mocks.adapter.getContainerHistory.mockRejectedValueOnce(new Error("offline")).mockResolvedValue(history(20));
+    const { result } = renderHook(() => useContainerHistory("1h", [{ metric: "power" }], window));
+    expect(result.current.result).toEqual(history(10));
+    await act(async () => {});
+    expect(mocks.adapter.getContainerHistory).toHaveBeenCalledTimes(2);
+    expect(result.current.result).toEqual(history(10));
+    expect(result.current.error).toContain("out of date");
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(mocks.adapter.getContainerHistory).toHaveBeenCalledTimes(3);
+    expect(result.current.result).toEqual(history(20));
+    expect(result.current.error).toBeUndefined();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(mocks.adapter.getContainerHistory).toHaveBeenCalledTimes(3);
   });
 
   it("requests the latest history as soon as the controller clock calibrates", async () => {

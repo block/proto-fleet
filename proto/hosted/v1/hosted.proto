@@ -88,8 +88,9 @@ service HostedAccountService {
 
 // Client-safe audit history for this account, including miner command outcomes
 // during established allocation intervals. Child-private account changes and
-// organization alerts are excluded. Actors, raw errors and batch IDs are never
-// exposed. Filter options and counts use the same authorized projection as rows.
+// organization alerts are excluded. Rows carry the actor type, but actor
+// identities, raw errors and batch IDs are never exposed. Filter options and
+// counts use the same authorized projection as rows.
 message ListAccountActivitiesRequest {
   option (buf.validate.message).cel = {
     id: "account_activity.no_users"

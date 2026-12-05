@@ -1,5 +1,6 @@
 import { create, fromJson, type JsonObject, type JsonValue, toJson } from "@bufbuild/protobuf";
 
+import { reportLabel } from "./reportFormat";
 import {
   type ReportingConfiguration,
   type ReportingFact,
@@ -114,6 +115,28 @@ export const reportingFieldValue = (name: string, value: string): string | numbe
   if (["complete", "qualified", "wholeModule"].includes(name)) return value === "true";
   if (name === "kind") return Number(value);
   return value;
+};
+const reportingFieldLabels: Record<string, string> = {
+  id: "ID",
+  boardCoverageIds: "Board coverage IDs",
+  capacityThs: "Capacity (TH/s)",
+  hashrateHs: "Hashrate (H/s)",
+  kwh: "Energy (kWh)",
+  sourceRef: "Source reference",
+  calculationRef: "Calculation reference",
+  ticketRef: "Ticket reference",
+};
+// Sentence case, as in the rest of the reporting UI: "Container ID", "Received at".
+export const reportingFieldLabel = (key: string) => {
+  if (reportingFieldLabels[key]) return reportingFieldLabels[key];
+  const label = reportLabel(key);
+  return (label[0] + label.slice(1).toLowerCase()).replace(/ id$/, " ID");
+};
+// Asset kinds as the server's reporting package numbers them.
+const reportingAssetKinds: Record<number, string> = { 5: "Miner", 6: "Module", 7: "Hashboard" };
+export const reportingFieldDisplay = (key: string, value: JsonValue) => {
+  if (key === "kind" && typeof value === "number") return reportingAssetKinds[value] ?? String(value);
+  return Array.isArray(value) ? value.join("; ") : String(value);
 };
 export const reportingTemplate = (register: ReportingRegister) => `${reportingColumns[register]}\n`;
 

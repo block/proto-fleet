@@ -8,7 +8,7 @@ import { scopedPath } from "@/protoFleet/routing/siteScope";
 import { type ActiveSite } from "@/protoFleet/store/types/activeSite";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import SkeletonBar from "@/shared/components/SkeletonBar";
-import { formatEfficiency, formatHashrate, KW_PER_MW } from "@/shared/utils/telemetryFormat";
+import { formatEfficiency, formatHashrate, formatPowerUsedCapacity } from "@/shared/utils/telemetryFormat";
 
 type MinerCount = number | null | undefined;
 
@@ -16,7 +16,7 @@ interface FleetHealthSectionProps {
   activeSite: ActiveSite;
   /** The selected site's id, for the GetSiteStats roll-up behind the subheading. */
   siteId: bigint;
-  /** Site power capacity (MW) for the "N% of Y MW" portion of the subheading. */
+  /** Site power capacity (MW), shown after the used power when it is set. */
   powerCapacityMw: number;
   fleetSize?: MinerCount;
   healthyMiners?: MinerCount;
@@ -24,10 +24,6 @@ interface FleetHealthSectionProps {
   offlineMiners?: MinerCount;
   sleepingMiners?: MinerCount;
 }
-
-// Drop the trailing ".0" so a 12 MW capacity reads "12 MW", not "12.0 MW",
-// while a 12.5 MW capacity keeps its decimal.
-const formatMw = (mw: number) => (Number.isInteger(mw) ? String(mw) : mw.toFixed(1));
 
 const LegendDot = ({ colorClass, label }: { colorClass: string; label: string }) => (
   <div className="flex items-center gap-2">
@@ -60,14 +56,10 @@ const FleetHealthSection = ({
     const hashrate = stats.hashrateReportingCount > 0 ? formatHashrate(stats.totalHashrateThs) : null;
     if (hashrate) subheadingParts.push(hashrate);
 
-    if (stats.powerReportingCount > 0) {
-      const usedMw = stats.totalPowerKw / KW_PER_MW;
-      subheadingParts.push(
-        powerCapacityMw > 0
-          ? `${usedMw.toFixed(1)} MW (${Math.round((usedMw / powerCapacityMw) * 100)}% of ${formatMw(powerCapacityMw)} MW)`
-          : `${usedMw.toFixed(1)} MW`,
-      );
-    }
+    // Same format and name as the site header and the site cards. The name
+    // tells this value apart from the facility-meter "Power" chart below.
+    const power = stats.powerReportingCount > 0 ? formatPowerUsedCapacity(stats.totalPowerKw, powerCapacityMw) : null;
+    if (power) subheadingParts.push(`${power} miner power`);
 
     const efficiency = stats.efficiencyReportingCount > 0 ? formatEfficiency(stats.avgEfficiencyJth) : null;
     if (efficiency) subheadingParts.push(efficiency);
@@ -117,6 +109,7 @@ const FleetHealthSection = ({
           needsAttentionMiners={needsAttentionMiners}
           offlineMiners={offlineMiners}
           sleepingMiners={sleepingMiners}
+          activeSite={activeSite}
         />
 
         <div className="mt-10 w-full">

@@ -104,8 +104,9 @@ export const file_hosted_v1_hosted: GenFile =
 /**
  * Client-safe audit history for this account, including miner command outcomes
  * during established allocation intervals. Child-private account changes and
- * organization alerts are excluded. Actors, raw errors and batch IDs are never
- * exposed. Filter options and counts use the same authorized projection as rows.
+ * organization alerts are excluded. Rows carry the actor type, but actor
+ * identities, raw errors and batch IDs are never exposed. Filter options and
+ * counts use the same authorized projection as rows.
  *
  * @generated from message hosted.v1.ListAccountActivitiesRequest
  */

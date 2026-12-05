@@ -11,6 +11,7 @@ import type { ContainerPoolConfiguration, MiningGroupPoolSettings } from "./pool
 import type { PoolHistoryRequest, PoolHistoryResult, PoolRecordedShares } from "./poolHistory";
 import type { PoolConfigurationStatisticsService } from "./poolStatistics";
 import type {
+  CommandCapabilities,
   CoolingMode,
   FanTelemetry,
   HardwareState,
@@ -236,6 +237,8 @@ export interface TimeSeriesQuery {
 }
 
 export interface MinerAdapter {
+  /** Device-level commands the API runs. Callers do not offer a command that this marks "unsupported". */
+  readonly commands: CommandCapabilities;
   /** CT1 commissioning through a direct controller connection. */
   feedMapping?: FeedMapping;
   hashboardFirmware?: HashboardFirmware;

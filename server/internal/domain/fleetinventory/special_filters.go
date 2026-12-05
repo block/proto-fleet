@@ -11,6 +11,7 @@ import (
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetinventory/v1"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/fleetmanagement"
+	"github.com/block/proto-fleet/server/internal/domain/stores/interfaces"
 )
 
 type specialFilter struct {
@@ -94,7 +95,6 @@ func (s *Service) specialFilters(ctx context.Context, orgID int64, req *pb.ListI
 		if len(f.BuildingIDs) > 0 || f.NoBuilding || f.NoRack || len(f.Zones) > 0 || len(f.Issues) > 0 {
 			return nil, invalid
 		}
-		f.MinerOnly = true
 		f.Models = m.ModelNames
 		f.Firmware = m.FirmwareVersions
 		f.Groups = m.GroupIDs
@@ -128,6 +128,15 @@ func (s *Service) specialFilters(ctx context.Context, orgID int64, req *pb.ListI
 		for _, r := range m.NumericRanges {
 			f.Ranges = append(f.Ranges, telemetryRange{int32(r.Field), r.Min, r.Max, r.MinInclusive, r.MaxInclusive}) //nolint:gosec // ParseListFilter validates fields 1..6.
 		}
+		// Every listed miner already has a visible pairing status, so a filter
+		// that includes all of them restricts nothing. Clients send that set
+		// by default; drop it so it does not exclude modules.
+		if coversVisiblePairing(f.Pairing) {
+			f.Pairing = nil
+		}
+		// SQL maps status onto module state. Other miner-filter shapes keep
+		// the miner-only result.
+		f.MinerOnly = len(f.Status) == 0 || hasMinerOnlyFacet(f)
 	}
 	if f.NoGroup && len(f.Zones) > 0 {
 		return nil, fleeterror.NewInvalidArgumentError("unassigned groups cannot be combined with zone filters")
@@ -138,4 +147,35 @@ func (s *Service) specialFilters(ctx context.Context, orgID int64, req *pb.ListI
 		return nil, fmt.Errorf("encode inventory filters: %w", err)
 	}
 	return b, nil
+}
+
+// visiblePairingStatuses are the pairing statuses that the mining-asset list
+// admits. narrowsPairing in client/src/protoFleet/api/fleetInventory.ts uses
+// the same rule.
+var visiblePairingStatuses = []string{"PAIRED", "AUTHENTICATION_NEEDED", "DEFAULT_PASSWORD"}
+
+func coversVisiblePairing(pairing []string) bool {
+	for _, status := range visiblePairingStatuses {
+		if !slices.Contains(pairing, status) {
+			return false
+		}
+	}
+	return true
+}
+
+// hasMinerOnlyFacet reports whether the filter has a facet that only miners
+// have. Site, search, status, and hashrate/efficiency/power/temperature
+// ranges also apply to modules. Keep this list in step with hasMinerOnlyField
+// in client/src/protoFleet/api/fleetInventory.ts.
+func hasMinerOnlyFacet(f specialFilter) bool {
+	return len(f.Models) > 0 || len(f.Firmware) > 0 || len(f.Pairing) > 0 ||
+		len(f.Groups) > 0 || len(f.Racks) > 0 || len(f.BuildingIDs) > 0 || f.NoBuilding || f.NoRack ||
+		len(f.Zones) > 0 || len(f.Issues) > 0 || len(f.CIDRs) > 0 || len(f.IPRanges) > 0 ||
+		slices.ContainsFunc(f.Ranges, isMinerOnlyRange)
+}
+
+// Modules report no voltage or current.
+func isMinerOnlyRange(r telemetryRange) bool {
+	field := interfaces.NumericFilterField(r.Field)
+	return field == interfaces.NumericFilterFieldVoltageV || field == interfaces.NumericFilterFieldCurrentA
 }

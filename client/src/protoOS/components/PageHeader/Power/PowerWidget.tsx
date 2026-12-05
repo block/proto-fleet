@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { offersCommand } from "../offersCommand";
 import WidgetWrapper from "../WidgetWrapper";
 import PowerPopover from "./PowerPopover";
 import { ErrorProps } from "@/protoOS/api/apiResponseTypes";
 import { EnteringSleepDialog, RebootingDialog, WarnRebootDialog, WarnSleepDialog } from "@/protoOS/components/Power";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
+import { useBypassesAccessGate } from "@/protoOS/hooks/useBypassesAccessGate";
 import { useAccessToken } from "@/protoOS/store";
 import {
   AUTH_ACTIONS,
@@ -47,7 +49,10 @@ const PowerWidget = ({
   const { triggerRef: WidgetRef } = useResponsivePopover();
   const isAwake = useIsAwake();
   const isSleeping = useIsSleeping();
-  const { isFleetHosted } = useMinerHosting();
+  const { adapter } = useMinerHosting();
+  const bypassesAccessGate = useBypassesAccessGate();
+  const canReboot = offersCommand(adapter, "reboot");
+  const canStartStop = offersCommand(adapter, "startStop");
 
   const [isOpen, setIsOpen] = useState(shouldShowPopover);
   const [warnReboot, setWarnReboot] = useState(false);
@@ -60,7 +65,7 @@ const PowerWidget = ({
   const setPausedAuthAction = useSetPausedAuthAction();
 
   const { checkAccess, hasAccess, setHasAccess } = useAccessToken(
-    !isFleetHosted && !!pausedAuthAction && !dismissedLoginModal,
+    !bypassesAccessGate && !!pausedAuthAction && !dismissedLoginModal,
   );
 
   const onClickOutside = useCallback(() => {
@@ -105,7 +110,7 @@ const PowerWidget = ({
 
   const handleRebootButton = () => {
     setIsOpen(false);
-    if (isFleetHosted) {
+    if (bypassesAccessGate) {
       setWarnReboot(true);
       return;
     }
@@ -121,7 +126,7 @@ const PowerWidget = ({
 
   const handleSleepButton = () => {
     setIsOpen(false);
-    if (isFleetHosted) {
+    if (bypassesAccessGate) {
       setWarnSleep(true);
       return;
     }
@@ -174,6 +179,8 @@ const PowerWidget = ({
     }
   }, [afterSleep, isSleeping, setHasAccess, shouldSleep, sleepError, setPausedAuthAction]);
 
+  if (!canReboot && !canStartStop) return null;
+
   return (
     <div className="relative" ref={WidgetRef} data-testid="power-widget">
       <WidgetWrapper
@@ -188,7 +195,11 @@ const PowerWidget = ({
         <Power width={iconSizes.small} className="h-4 shrink-0" />
       </WidgetWrapper>
       {isOpen ? (
-        <PowerPopover onReboot={handleRebootButton} onSleep={handleSleepButton} onWake={handleWakeButton} />
+        <PowerPopover
+          onReboot={canReboot ? handleRebootButton : undefined}
+          onSleep={canStartStop ? handleSleepButton : undefined}
+          onWake={canStartStop ? handleWakeButton : undefined}
+        />
       ) : null}
       <WarnRebootDialog open={warnReboot} onClose={() => setWarnReboot(false)} onSubmit={handleRebootConfirm} />
       <RebootingDialog open={shouldReboot} />

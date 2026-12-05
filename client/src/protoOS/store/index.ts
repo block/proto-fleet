@@ -118,6 +118,7 @@ export {
   useSystemInfoError,
   useIsProtoRig,
   useDeviceType,
+  useReportedDeviceType,
   useModuleModel,
   useIsWebServerRunning,
   useIsMiningDriverRunning,

@@ -58,9 +58,9 @@ func (s *Service) GetRemoval(ctx context.Context, accountID, id string) (Removal
 }
 
 func RecordRemovalAudit(ctx context.Context, q sqlc.Querier, p Principal, removalID, configID string, keep bool) error {
-	event := "clear_device_pools_and_unassign"
+	event := EventClearPoolsAndUnassign
 	if keep {
-		event = "unassign_pool_configuration"
+		event = EventUnassign
 	}
 	return recordConfigurationAudit(ctx, q, p, event, map[string]string{"configuration_id": configID, "removal_id": removalID})
 }

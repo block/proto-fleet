@@ -1,6 +1,30 @@
+import { MemoryRouter } from "react-router-dom";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import FleetHealthMetrics from "./FleetHealthMetrics";
+import { DeviceStatus } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
+import { parseFilterFromURL } from "@/protoFleet/features/fleetManagement/utils/filterUrlParams";
+import { type ActiveSite, DEFAULT_ACTIVE_SITE } from "@/protoFleet/store/types/activeSite";
+
+const decodeLink = (name: string) => {
+  const url = new URL(screen.getByRole("link", { name }).getAttribute("href") ?? "", "https://fleet.test");
+  return { pathname: url.pathname, deviceStatus: parseFilterFromURL(url.searchParams)?.deviceStatus };
+};
+
+const renderScoped = (activeSite: ActiveSite, counts?: Partial<Parameters<typeof FleetHealthMetrics>[0]>) =>
+  render(
+    <MemoryRouter>
+      <FleetHealthMetrics
+        fleetSize={100}
+        healthyMiners={70}
+        needsAttentionMiners={18}
+        offlineMiners={8}
+        sleepingMiners={4}
+        activeSite={activeSite}
+        {...counts}
+      />
+    </MemoryRouter>,
+  );
 
 describe("FleetHealthMetrics", () => {
   it("renders fleet size and per-status percentages with counts", () => {
@@ -77,5 +101,60 @@ describe("FleetHealthMetrics", () => {
 
     expect(screen.getAllByText("—")).toHaveLength(5);
     expect(screen.queryByTestId("skeleton-bar")).not.toBeInTheDocument();
+  });
+
+  describe("status links", () => {
+    it.each<[string, ActiveSite, string]>([
+      ["all sites", DEFAULT_ACTIVE_SITE, ""],
+      ["a single site", { kind: "site", id: "7", slug: "austin" }, "/austin"],
+    ])("links the needs attention, offline and sleeping counts in %s scope", (_scope, activeSite, prefix) => {
+      renderScoped(activeSite);
+
+      expect(decodeLink("18 miners")).toEqual({
+        pathname: `${prefix}/fleet/miners`,
+        deviceStatus: [
+          DeviceStatus.ERROR,
+          DeviceStatus.NEEDS_MINING_POOL,
+          DeviceStatus.UPDATING,
+          DeviceStatus.REBOOT_REQUIRED,
+        ],
+      });
+      expect(decodeLink("8 miners")).toEqual({
+        pathname: `${prefix}/fleet/miners`,
+        deviceStatus: [DeviceStatus.OFFLINE],
+      });
+      expect(decodeLink("4 miners")).toEqual({
+        pathname: `${prefix}/fleet/miners`,
+        deviceStatus: [DeviceStatus.INACTIVE, DeviceStatus.MAINTENANCE],
+      });
+    });
+
+    it("does not link the healthy count or a zero count", () => {
+      renderScoped(DEFAULT_ACTIVE_SITE, {
+        healthyMiners: 92,
+        needsAttentionMiners: 0,
+        offlineMiners: 8,
+        sleepingMiners: 0,
+      });
+
+      expect(screen.getByText("92 miners")).toBeInTheDocument();
+      expect(screen.getAllByText("0 miners")).toHaveLength(2);
+      expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(["8 miners"]);
+    });
+
+    it("renders plain counts without a site scope", () => {
+      render(
+        <FleetHealthMetrics
+          fleetSize={100}
+          healthyMiners={70}
+          needsAttentionMiners={18}
+          offlineMiners={8}
+          sleepingMiners={4}
+        />,
+      );
+
+      expect(screen.getByText("18 miners")).toBeInTheDocument();
+      expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    });
   });
 });

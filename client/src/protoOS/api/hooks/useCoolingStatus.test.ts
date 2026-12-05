@@ -44,13 +44,13 @@ describe("useCoolingStatus", () => {
         onSuccess,
         onError,
       }: {
-        request: (params: object) => Promise<void>;
-        onSuccess: () => void;
+        request: (params: object) => Promise<unknown>;
+        onSuccess: (result: unknown) => void;
         onError: (error: unknown) => void;
       }) => {
         try {
-          await request({});
-          onSuccess();
+          // The status read gets its response through `onSuccess`, as the real hook gives it.
+          onSuccess(await request({}));
         } catch (error) {
           onError(error);
         }

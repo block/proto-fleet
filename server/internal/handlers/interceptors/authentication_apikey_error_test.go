@@ -48,8 +48,8 @@ func (s interceptorAPIKeyStoreStub) ListApiKeysByOrganization(context.Context, i
 	return nil, nil
 }
 
-func (s interceptorAPIKeyStoreStub) RevokeApiKey(context.Context, string, int64, time.Time) (int64, error) {
-	return 0, nil
+func (s interceptorAPIKeyStoreStub) RevokeApiKey(context.Context, string, int64, time.Time) (*int64, error) {
+	return nil, nil
 }
 
 func (s interceptorAPIKeyStoreStub) UpdateApiKeyLastUsed(context.Context, int64, time.Time) error {

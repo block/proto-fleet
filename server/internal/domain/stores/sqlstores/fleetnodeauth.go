@@ -26,11 +26,12 @@ func (s *SQLFleetNodeAuthStore) q(ctx context.Context) sqlc.Querier {
 }
 
 func (s *SQLFleetNodeAuthStore) UpsertChallenge(ctx context.Context, challenge []byte, fleetNodeID int64, expiresAt time.Time) error {
-	return s.q(ctx).UpsertFleetNodeAuthChallenge(ctx, sqlc.UpsertFleetNodeAuthChallengeParams{
+	rows, err := s.q(ctx).UpsertFleetNodeAuthChallenge(ctx, sqlc.UpsertFleetNodeAuthChallengeParams{
 		Challenge:   challenge,
 		FleetNodeID: fleetNodeID,
 		ExpiresAt:   expiresAt,
 	})
+	return checkNodeCredentialWrite(rows, err)
 }
 
 func (s *SQLFleetNodeAuthStore) ConsumeChallenge(ctx context.Context, challenge []byte, now time.Time) (int64, error) {
@@ -52,11 +53,19 @@ func (s *SQLFleetNodeAuthStore) SweepExpiredChallenges(ctx context.Context, now 
 }
 
 func (s *SQLFleetNodeAuthStore) UpsertSession(ctx context.Context, tokenHash string, fleetNodeID int64, expiresAt time.Time) error {
-	return s.q(ctx).UpsertFleetNodeSession(ctx, sqlc.UpsertFleetNodeSessionParams{
+	rows, err := s.q(ctx).UpsertFleetNodeSession(ctx, sqlc.UpsertFleetNodeSessionParams{
 		TokenHash:   tokenHash,
 		FleetNodeID: fleetNodeID,
 		ExpiresAt:   expiresAt,
 	})
+	return checkNodeCredentialWrite(rows, err)
+}
+
+func checkNodeCredentialWrite(rows int64, err error) error {
+	if err == nil && rows == 0 {
+		return fleeterror.NewNotFoundError("confirmed fleet node with an active key not found")
+	}
+	return err
 }
 
 func (s *SQLFleetNodeAuthStore) GetSessionFleetNode(ctx context.Context, tokenHash string, now time.Time) (*auth.ResolvedFleetNode, error) {

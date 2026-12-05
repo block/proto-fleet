@@ -102,6 +102,67 @@ func (q *Queries) CountBuildingsBySite(ctx context.Context, arg CountBuildingsBy
 	return column_1, err
 }
 
+const countContainerModulesByState = `-- name: CountContainerModulesByState :one
+SELECT count(*)::bigint AS module_count,
+ count(*) FILTER (WHERE a.state='active')::bigint AS hashing_count,
+ count(*) FILTER (WHERE a.state IN ('error','needs_mining_pool','updating','reboot_required'))::bigint AS broken_count,
+ count(*) FILTER (WHERE a.state='offline')::bigint AS offline_count,
+ count(*) FILTER (WHERE a.state IN ('inactive','maintenance'))::bigint AS sleeping_count
+FROM fleet_mining_asset a
+WHERE a.kind=6 AND a.org_id=$1
+  AND (
+       (cardinality(COALESCE($2::bigint[], '{}')) = 0 AND NOT $3::boolean)
+    OR a.site_id = ANY(COALESCE($2::bigint[], '{}'))
+    OR ($3::boolean AND a.site_id IS NULL)
+  )
+  AND (CASE WHEN $4::boolean
+         THEN a.site_id IS NULL OR NOT (a.site_id = ANY(COALESCE($5::bigint[], '{}')))
+         ELSE COALESCE(a.site_id = ANY(COALESCE($5::bigint[], '{}')), FALSE) END)
+`
+
+type CountContainerModulesByStateParams struct {
+	OrgID             int64
+	SiteIds           []int64
+	IncludeUnassigned bool
+	ReadOrgWide       bool
+	ReadSiteIds       []int64
+}
+
+type CountContainerModulesByStateRow struct {
+	ModuleCount   int64
+	HashingCount  int64
+	BrokenCount   int64
+	OfflineCount  int64
+	SleepingCount int64
+}
+
+// Current CT1 modules for the fleet-health counts. Keep the state buckets in
+// step with ListContainerSiteStats so a site card and the single-site home
+// view agree. A module in the 'unknown' state counts in module_count only.
+// The site filter matches GetTotalPairedMiners: site_ids is an OR across
+// sites, include_unassigned adds site_id IS NULL rows, and the empty + false
+// case applies no site restriction. read_org_wide and read_site_ids apply the
+// caller's readable sites with the same denylist/allowlist rule as the
+// ListFleetMiningAssets authority.
+func (q *Queries) CountContainerModulesByState(ctx context.Context, arg CountContainerModulesByStateParams) (CountContainerModulesByStateRow, error) {
+	row := q.queryRow(ctx, q.countContainerModulesByStateStmt, countContainerModulesByState,
+		arg.OrgID,
+		pq.Array(arg.SiteIds),
+		arg.IncludeUnassigned,
+		arg.ReadOrgWide,
+		pq.Array(arg.ReadSiteIds),
+	)
+	var i CountContainerModulesByStateRow
+	err := row.Scan(
+		&i.ModuleCount,
+		&i.HashingCount,
+		&i.BrokenCount,
+		&i.OfflineCount,
+		&i.SleepingCount,
+	)
+	return i, err
+}
+
 const countCurtailmentResponseProfilesBySite = `-- name: CountCurtailmentResponseProfilesBySite :one
 WITH scoped_profiles AS (
   SELECT profile.id
@@ -639,6 +700,7 @@ type ListContainerSiteStatsRow struct {
 }
 
 // Match the unified Miners list: count observed modules, not controllers as miners.
+// Keep the state buckets in step with CountContainerModulesByState.
 func (q *Queries) ListContainerSiteStats(ctx context.Context, arg ListContainerSiteStatsParams) ([]ListContainerSiteStatsRow, error) {
 	rows, err := q.query(ctx, q.listContainerSiteStatsStmt, listContainerSiteStats, arg.OrgID, pq.Array(arg.SiteIds))
 	if err != nil {

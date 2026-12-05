@@ -4,7 +4,7 @@ import { create } from "@bufbuild/protobuf";
 import { POLL_INTERVAL_MS } from "./constants";
 import { useBuildings } from "@/protoFleet/api/buildings";
 import type { FilterLabelSource } from "@/protoFleet/api/filterLabelSource";
-import { miningInventoryRequest } from "@/protoFleet/api/fleetInventory";
+import { miningFilterExcludesModules } from "@/protoFleet/api/fleetInventory";
 import { FLEET_VISIBLE_PAIRING_STATUSES } from "@/protoFleet/api/fleetVisiblePairingFilter";
 import {
   type SortConfig,
@@ -392,7 +392,7 @@ const Fleet = () => {
           Container and tank filters require access to container inventory.
         </p>
       ) : null}
-      {useInventory && miningInventoryRequest(currentFilter, undefined, inventoryAncestors).minerFilter ? (
+      {useInventory && miningFilterExcludesModules(currentFilter, inventoryAncestors) ? (
         <p className="px-6 pt-4 text-300 text-text-primary-70 laptop:px-10">
           These filters apply to miners. Clear them to include modules.
         </p>

@@ -252,7 +252,7 @@ type BulkSaveMock = Mock<(buildings: NewBuildingInput[], siteId: bigint) => Prom
 describe("BuildingSettingsModal — create mode, Multiple", () => {
   // The toggle is rendered as a SegmentedControl, whose segments commit on
   // mousedown rather than click.
-  const selectMultiple = () => fireEvent.mouseDown(screen.getByText("Multiple"));
+  const selectMultiple = () => fireEvent.click(screen.getByText("Multiple"));
 
   const renderBulk = (overrides: { onSaveBulk?: BulkSaveMock; existingBuildingNames?: string[] } = {}) => {
     const onSaveBulk: BulkSaveMock = overrides.onSaveBulk ?? vi.fn(async () => []);

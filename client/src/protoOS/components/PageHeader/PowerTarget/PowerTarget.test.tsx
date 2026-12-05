@@ -14,7 +14,6 @@ const { mockCheckAccess, mockSetPausedAuthAction, mockState } = vi.hoisted(() =>
     hasAccess: undefined as boolean | undefined,
     pausedAuthAction: null as string | null,
     dismissedLoginModal: false,
-    deviceType: "rig",
   },
 }));
 
@@ -38,7 +37,6 @@ vi.mock("@/protoOS/store", async () => {
   const { AUTH_ACTIONS: actions } = await import("@/protoOS/store/types");
   return {
     AUTH_ACTIONS: actions,
-    useDeviceType: () => mockState.deviceType,
     useAccessToken: vi.fn(() => ({ checkAccess: mockCheckAccess, hasAccess: mockState.hasAccess })),
     useDismissedLoginModal: vi.fn(() => mockState.dismissedLoginModal),
     useSetDismissedLoginModal: vi.fn(() => vi.fn()),
@@ -56,8 +54,11 @@ describe("PowerTarget", () => {
     mockState.hasAccess = undefined;
     mockState.pausedAuthAction = null;
     mockState.dismissedLoginModal = false;
-    mockState.deviceType = "rig";
-    (useMinerHosting as Mock).mockReturnValue({ mode: "direct", isFleetHosted: false });
+    (useMinerHosting as Mock).mockReturnValue({
+      mode: "direct",
+      isFleetHosted: false,
+      resolution: { status: "ready", adapterId: "mdk-v1" },
+    });
     (useMiningTarget as Mock).mockReturnValue({
       miningTarget: 4000,
       defaultTarget: 4000,
@@ -87,7 +88,11 @@ describe("PowerTarget", () => {
   });
 
   test("direct CT1 updates without a rig password challenge", () => {
-    mockState.deviceType = "container";
+    (useMinerHosting as Mock).mockReturnValue({
+      mode: "direct",
+      isFleetHosted: false,
+      resolution: { status: "ready", adapterId: "mdk-v2" },
+    });
     openAndApply();
     expect(mockCheckAccess).not.toHaveBeenCalled();
     expect(mockUpdateMiningTarget).toHaveBeenCalledWith({ valueWatts: 5000 });

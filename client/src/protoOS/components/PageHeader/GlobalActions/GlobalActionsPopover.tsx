@@ -7,14 +7,15 @@ import Row from "@/shared/components/Row";
 import { positions } from "@/shared/constants";
 
 interface GlobalActionsPopoverProps {
-  onBlinkLEDs: () => void;
-  onDownloadLogs: () => void;
+  /** Each item is omitted when the miner does not support its command. */
+  onBlinkLEDs?: () => void;
+  onDownloadLogs?: () => void;
 }
 
 interface MenuItem {
   icon: ComponentType<IconProps>;
   label: string;
-  onClick: () => void;
+  onClick?: () => void;
   testId: string;
 }
 
@@ -32,7 +33,7 @@ export const GlobalActionsPopover = ({ onBlinkLEDs, onDownloadLogs }: GlobalActi
       onClick: onDownloadLogs,
       testId: "global-action-download-logs",
     },
-  ];
+  ].filter((item) => item.onClick !== undefined);
 
   return (
     <Popover

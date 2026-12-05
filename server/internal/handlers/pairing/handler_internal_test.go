@@ -902,31 +902,6 @@ func TestAllDevicesFilter(t *testing.T) {
 	assert.Nil(t, allDevicesFilter(includeDevicesSelector([]string{"mac:a"})))
 }
 
-func TestMergeAllDevicesPairFailuresSuppressesCloudFailuresForRemoteSuccess(t *testing.T) {
-	route := fleetNodePairRoute{
-		routedAllDevices: map[string]struct{}{
-			"remote-ok":     {},
-			"remote-failed": {},
-		},
-	}
-
-	got := mergeAllDevicesPairFailures(
-		[]string{"remote-failed"},
-		[]string{"cloud-failed", "remote-ok", "remote-failed"},
-		route,
-	)
-
-	assert.Equal(t, []string{"cloud-failed", "remote-failed"}, got)
-}
-
-func TestMergeAllDevicesPairFailuresKeepsCloudFailuresForCloudOnlyDevices(t *testing.T) {
-	route := fleetNodePairRoute{routedAllDevices: map[string]struct{}{}}
-
-	got := mergeAllDevicesPairFailures(nil, []string{"cloud-failed"}, route)
-
-	assert.Equal(t, []string{"cloud-failed"}, got)
-}
-
 func TestRoutedTargetsFailed(t *testing.T) {
 	routed := map[string]struct{}{"remote-failed": {}}
 

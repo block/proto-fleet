@@ -432,6 +432,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.countComponentsWithErrorsStmt, err = db.PrepareContext(ctx, countComponentsWithErrors); err != nil {
 		return nil, fmt.Errorf("error preparing query CountComponentsWithErrors: %w", err)
 	}
+	if q.countContainerModulesByStateStmt, err = db.PrepareContext(ctx, countContainerModulesByState); err != nil {
+		return nil, fmt.Errorf("error preparing query CountContainerModulesByState: %w", err)
+	}
 	if q.countCurtailmentAutomationRulesByMQTTSourceStmt, err = db.PrepareContext(ctx, countCurtailmentAutomationRulesByMQTTSource); err != nil {
 		return nil, fmt.Errorf("error preparing query CountCurtailmentAutomationRulesByMQTTSource: %w", err)
 	}
@@ -740,6 +743,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.deleteFleetMetricRollupsForWindowStmt, err = db.PrepareContext(ctx, deleteFleetMetricRollupsForWindow); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteFleetMetricRollupsForWindow: %w", err)
+	}
+	if q.deleteFleetNodeCredentialsStmt, err = db.PrepareContext(ctx, deleteFleetNodeCredentials); err != nil {
+		return nil, fmt.Errorf("error preparing query DeleteFleetNodeCredentials: %w", err)
 	}
 	if q.deleteFleetNodeDevicePairingsStmt, err = db.PrepareContext(ctx, deleteFleetNodeDevicePairings); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteFleetNodeDevicePairings: %w", err)
@@ -4771,6 +4777,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing countComponentsWithErrorsStmt: %w", cerr)
 		}
 	}
+	if q.countContainerModulesByStateStmt != nil {
+		if cerr := q.countContainerModulesByStateStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing countContainerModulesByStateStmt: %w", cerr)
+		}
+	}
 	if q.countCurtailmentAutomationRulesByMQTTSourceStmt != nil {
 		if cerr := q.countCurtailmentAutomationRulesByMQTTSourceStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing countCurtailmentAutomationRulesByMQTTSourceStmt: %w", cerr)
@@ -5284,6 +5295,11 @@ func (q *Queries) Close() error {
 	if q.deleteFleetMetricRollupsForWindowStmt != nil {
 		if cerr := q.deleteFleetMetricRollupsForWindowStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing deleteFleetMetricRollupsForWindowStmt: %w", cerr)
+		}
+	}
+	if q.deleteFleetNodeCredentialsStmt != nil {
+		if cerr := q.deleteFleetNodeCredentialsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing deleteFleetNodeCredentialsStmt: %w", cerr)
 		}
 	}
 	if q.deleteFleetNodeDevicePairingsStmt != nil {
@@ -11036,6 +11052,7 @@ type Queries struct {
 	countBuildingsBySiteStmt                                    *sql.Stmt
 	countCompletedTicketsStmt                                   *sql.Stmt
 	countComponentsWithErrorsStmt                               *sql.Stmt
+	countContainerModulesByStateStmt                            *sql.Stmt
 	countCurtailmentAutomationRulesByMQTTSourceStmt             *sql.Stmt
 	countCurtailmentAutomationRulesByResponseProfileStmt        *sql.Stmt
 	countCurtailmentFanClaimsStmt                               *sql.Stmt
@@ -11139,6 +11156,7 @@ type Queries struct {
 	deleteEmptyReportingFactSitesStmt                           *sql.Stmt
 	deleteExpiredSessionsStmt                                   *sql.Stmt
 	deleteFleetMetricRollupsForWindowStmt                       *sql.Stmt
+	deleteFleetNodeCredentialsStmt                              *sql.Stmt
 	deleteFleetNodeDevicePairingsStmt                           *sql.Stmt
 	deleteFleetNodeHAPairForNodeStmt                            *sql.Stmt
 	deleteHostedAccountSitesStmt                                *sql.Stmt
@@ -12396,6 +12414,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		countBuildingsBySiteStmt:                                    q.countBuildingsBySiteStmt,
 		countCompletedTicketsStmt:                                   q.countCompletedTicketsStmt,
 		countComponentsWithErrorsStmt:                               q.countComponentsWithErrorsStmt,
+		countContainerModulesByStateStmt:                            q.countContainerModulesByStateStmt,
 		countCurtailmentAutomationRulesByMQTTSourceStmt:             q.countCurtailmentAutomationRulesByMQTTSourceStmt,
 		countCurtailmentAutomationRulesByResponseProfileStmt:        q.countCurtailmentAutomationRulesByResponseProfileStmt,
 		countCurtailmentFanClaimsStmt:                               q.countCurtailmentFanClaimsStmt,
@@ -12499,6 +12518,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		deleteEmptyReportingFactSitesStmt:                           q.deleteEmptyReportingFactSitesStmt,
 		deleteExpiredSessionsStmt:                                   q.deleteExpiredSessionsStmt,
 		deleteFleetMetricRollupsForWindowStmt:                       q.deleteFleetMetricRollupsForWindowStmt,
+		deleteFleetNodeCredentialsStmt:                              q.deleteFleetNodeCredentialsStmt,
 		deleteFleetNodeDevicePairingsStmt:                           q.deleteFleetNodeDevicePairingsStmt,
 		deleteFleetNodeHAPairForNodeStmt:                            q.deleteFleetNodeHAPairForNodeStmt,
 		deleteHostedAccountSitesStmt:                                q.deleteHostedAccountSitesStmt,

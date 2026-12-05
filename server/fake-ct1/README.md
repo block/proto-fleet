@@ -74,7 +74,20 @@ request. That request checks both revisions and preserves saved passwords.
 Restarting the simulator resets its pools.
 Weighted pool allocation and real pool connections are not simulated.
 
-SetContainerControl writes return controller-register confirmation. The dedicated main breaker remains unsupported, matching the REST
+SetContainerControl and SetContainerSetpoint writes return controller-register
+confirmation over Connect and native gRPC. Set `CT1_PLANT_WRITE_SCENARIO` to
+exercise readback failures; the REST routes carry no confirmation and ignore it:
+
+| Value | Behavior |
+| --- | --- |
+| `readback-mismatch` | The write is not applied; the confirmation is MISMATCH with the unchanged value as its readback |
+| `readback-unavailable` | The write is applied; the confirmation is UNAVAILABLE with no readback |
+
+Append `:` and comma-separated control or setpoint names to limit a scenario to
+them, for example `readback-mismatch:dry_cooler_manual_speed_percent` for a PLC
+that refuses a manual fan speed.
+
+The dedicated main breaker remains unsupported, matching the REST
 fixture. Other generated services and historical RPCs are not enabled. This
 development listener is plaintext without authentication; see
 [CT1 transport configuration](../../docs/development/ct1-grpc.md) for the
@@ -484,6 +497,7 @@ update, a programming failure, and its recovery against the built simulator.
 | `CT1_PSU_FIRMWARE_SPEED` | Positive integer that divides the four-second duration of a module PSU update | `1` |
 | `CT1_LOG_SCENARIO` | Log and audit failure scenario: `logs-unavailable`, `logs-interrupted` or `audit-unavailable` (see [Logs and audit trail](#implemented-endpoints)) | unset |
 | `CT1_BOARD_HISTORY_SCENARIO` | Board history failure scenario: `events-unavailable` or `evidence-unavailable` (see [Board history](#implemented-endpoints)) | unset |
+| `CT1_PLANT_WRITE_SCENARIO` | Container control and setpoint readback scenario: `readback-mismatch` or `readback-unavailable`, optionally `:name,name` (see [Native gRPC and Connect](#native-grpc-and-connect)) | unset |
 | `CT1_MODULE_VOLTAGE_SCENARIO` | Module voltage write failure scenario: `write-refused` or `write-unknown` (see [Module voltage](#implemented-endpoints)) | unset |
 | `CT1_DEBUG_SCENARIOS` | `true` exposes the dev-only `POST /api/v2/debug/boards/{tank}/{module}/{position}` reconciliation control route (see [Hashboard reconciliation scenarios](#hashboard-reconciliation-scenarios)); otherwise the route 404s | unset |
 | `CT1_SEED`               | Positive integer controlling deterministic variation                                                                                           | `1`               |

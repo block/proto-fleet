@@ -53,6 +53,8 @@ type HTTPConfig struct {
 type Config struct {
 	Mode string `help:"Execution mode" enum:"server,agent,combined" default:"combined" env:"MODE"`
 
+	NodeOnlyDiscovery bool `help:"Run miner discovery and pairing only on Fleet Nodes." default:"false" env:"FLEET_NODE_ONLY_DISCOVERY"`
+
 	// Operator-facing base URL of this instance, used in outbound alert notification links and, by its host,
 	// to name the sending instance when several of them post to one Slack channel.
 	PublicURL string `help:"Base URL of the proto-fleet instance, used in alert notification links and to name this instance in them (e.g. https://fleet.example.com)" default:"" env:"FLEET_PUBLIC_URL"`
