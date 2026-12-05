@@ -5,7 +5,6 @@ import type {
   CoolingStatusCoolingstatus,
   ErrorListResponse,
   HardwareInfoHardwareinfo,
-  HashboardInfo,
   HashboardStatsHashboardstats,
   MiningStatusMiningstatus,
   MiningTargetResponse,
@@ -19,7 +18,6 @@ import type {
 } from "./generated/generatedApi";
 import {
   asAsicId,
-  asComponentId,
   asDeviceId,
   type AsicHardware,
   type AsicTelemetry,
@@ -55,9 +53,9 @@ import {
   type TelemetryState,
   type Topology,
 } from "@/protoOS/store/contract";
-import type { AsicHardwareData, HashboardHardwareData } from "@/protoOS/store/types";
+import type { AsicHardwareData } from "@/protoOS/store/types";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
-import { getFanId, getHashboardId, getPsuId } from "@/protoOS/store/utils/entityIds";
+import { getControlBoardId, getFanId, getHashboardId, getPsuId } from "@/protoOS/store/utils/entityIds";
 import { getAsicId } from "@/protoOS/store/utils/getAsicId";
 
 export const V1_COMMANDS: CommandCapabilities = {
@@ -367,6 +365,10 @@ export const toCanonicalErrors = (wire: ErrorListResponse): MinerError[] =>
 
 type NormalizeHardwareOptions = { deviceId: string; profile: ModuleModel };
 
+// The v1 firmware lays hashboards out three-to-a-bay; the store carries the bay
+// so components never re-derive it. Slots are 1-based (bay 1 = slots 1-3).
+const bayForSlot = (slot: number) => Math.floor((slot - 1) / 3) + 1;
+
 export const toCanonicalHardware = (
   wire: HardwareInfoHardwareinfo,
   { deviceId, profile }: NormalizeHardwareOptions,
@@ -402,7 +404,7 @@ export const toCanonicalHardware = (
       asicIds: [],
       location: {
         slot: board.slot,
-        bay: board.slot === undefined ? undefined : Math.floor((board.slot - 1) / 3) + 1,
+        bay: board.slot === undefined ? undefined : bayForSlot(board.slot),
         port: board.port,
       },
     });
@@ -433,7 +435,7 @@ export const toCanonicalHardware = (
 
   const cb = wire["cb-info"];
   if (cb) {
-    const id = asComponentId(`${ROOT_MODULE_ID}:controlBoard:1`);
+    const id = getControlBoardId();
     controlBoards.set(id, {
       ref: { id, kind: "controlBoard", owner: moduleOwner },
       role: "primary",
@@ -694,25 +696,6 @@ export const toCanonicalTimeSeries = (
 
   return state;
 };
-
-// The v1 firmware lays hashboards out three-to-a-bay; the store carries the bay
-// so components never re-derive it. Slots are 1-based (bay 1 = slots 1-3).
-const bayForSlot = (slot: number) => Math.floor((slot - 1) / 3) + 1;
-
-export const toCanonicalHashboards = (wire: HashboardInfo[]): HashboardHardwareData[] =>
-  wire
-    .filter(
-      (hb): hb is HashboardInfo & { hb_sn: string; slot: number } =>
-        Boolean(hb.hb_sn) && hb.slot !== undefined && hb.slot > 0,
-    )
-    .map((hb) => ({
-      serial: hb.hb_sn,
-      slot: hb.slot,
-      board: hb.board,
-      bay: bayForSlot(hb.slot),
-      // Populated later by the hashboard-status endpoint (see toCanonicalHashboardStatus).
-      asicIds: [],
-    }));
 
 export const toCanonicalHashboardStatus = (serial: string, wire: HashboardStatsHashboardstats): HashboardStatus => {
   const asics = wire.asics ?? [];

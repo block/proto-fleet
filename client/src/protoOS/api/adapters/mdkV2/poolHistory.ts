@@ -1,3 +1,4 @@
+import { httpStatus, isMissingEndpointStatus } from "../errors";
 import type { PoolHistoryRequest, PoolHistoryResult, PoolShareStatistics } from "../poolHistory";
 import type { AdapterRequestOptions } from "../types";
 import { mapWithConcurrency } from "../utils/async";
@@ -107,12 +108,12 @@ export async function queryPoolHistory(
       );
       byPool[id] = normalizePoolHistory(data, request);
     } catch (error) {
-      const status = (error as { status?: number })?.status;
+      const status = httpStatus(error);
       if (params.signal?.aborted || isAbortError(error) || status === 401 || status === 403) {
         fatal ??= { error };
         return;
       }
-      if (status !== 404 && status !== 405 && status !== 501) transientFailure = true;
+      if (!isMissingEndpointStatus(status)) transientFailure = true;
       unavailable.push(id);
     }
   });

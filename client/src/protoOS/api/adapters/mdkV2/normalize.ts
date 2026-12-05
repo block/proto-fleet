@@ -490,6 +490,21 @@ const toPlantAlarm = (alarm: V2PlantAlarm): PlantAlarm => ({
   componentId: alarm.componentId || undefined,
 });
 
+// The error list has three severities. An alarm that is not in this table is an "info" error.
+const PLANT_ALARM_ERROR_SEVERITIES: Partial<Record<PlantAlarm["severity"], MinerError["severity"]>> = {
+  critical: "critical",
+  error: "critical",
+  warning: "warning",
+};
+
+// The start of the error message of an alarm. An alarm that is not in this table has no known severity.
+const PLANT_ALARM_SEVERITY_LABELS: Partial<Record<PlantAlarm["severity"], string>> = {
+  critical: "Critical",
+  error: "Error",
+  warning: "Warning",
+  info: "Info",
+};
+
 export const toPlantAlarmEpisode = (episode: V2ContainerPlantAlarmEpisode): PlantAlarmEpisode => ({
   ...toPlantAlarm({ ...episode, id: episode.alarmId }),
   openingEventId: episode.openingEventId,
@@ -963,32 +978,17 @@ export const toErrorObservations = (
       thermal.push({ id: thermalFaultId(component.id), component, samples });
     }
   }
-  for (const [index, alarm] of (health.alarms ?? []).entries()) {
-    const severity =
-      alarm.severity === V2Severity.SEVERITY_CRITICAL || alarm.severity === V2Severity.SEVERITY_ERROR
-        ? "critical"
-        : alarm.severity === V2Severity.SEVERITY_WARNING
-          ? "warning"
-          : "info";
-    const severityLabel =
-      alarm.severity === V2Severity.SEVERITY_CRITICAL
-        ? "Critical"
-        : alarm.severity === V2Severity.SEVERITY_ERROR
-          ? "Error"
-          : alarm.severity === V2Severity.SEVERITY_WARNING
-            ? "Warning"
-            : alarm.severity === V2Severity.SEVERITY_INFO
-              ? "Info"
-              : "Severity unknown";
-    const code = alarm.id || "PLANT_ALARM";
-    const name = alarm.name?.trim() || alarm.id || "Container alarm";
+  for (const [index, wireAlarm] of (health.alarms ?? []).entries()) {
+    // The error list and the plant telemetry show the same alarm, so they use one mapping.
+    const { id, name, severity, componentId } = toPlantAlarm(wireAlarm);
+    const severityLabel = PLANT_ALARM_SEVERITY_LABELS[severity] ?? "Severity unknown";
     errors.push({
-      id: `${containerId}:alarm:${alarm.id || `${alarm.componentId || name}:${index}`}`,
-      code,
+      id: `${containerId}:alarm:${id || `${componentId || name}:${index}`}`,
+      code: id || "PLANT_ALARM",
       title: name,
-      message: `${severityLabel}: ${name}${alarm.componentId ? ` · Component ${alarm.componentId}` : ""}`,
+      message: `${severityLabel}: ${name}${componentId ? ` · Component ${componentId}` : ""}`,
       owner: { kind: "container", id: containerId },
-      severity,
+      severity: PLANT_ALARM_ERROR_SEVERITIES[severity] ?? "info",
     });
   }
   return { reports: groupPsuErrors(errors), thermal };

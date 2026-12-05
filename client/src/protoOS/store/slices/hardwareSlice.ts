@@ -52,8 +52,6 @@ export interface HardwareSlice extends HardwareState {
   getSlotByHbSn: (serial: string) => number | undefined;
   batchAddAsics: (asics: AsicHardwareData[]) => void;
   getAsic: (id: string) => AsicHardwareData | undefined;
-  getAsicsByHashboard: (serial: string) => AsicHardwareData[];
-  getAsicRowsByHashboard: (serial: string) => number[];
   getAllPsus: () => PsuHardwareData[];
   getFan: (slot: number) => FanHardwareData | undefined;
   getAllFans: () => FanHardwareData[];
@@ -335,25 +333,6 @@ export const createHardwareSlice: StateCreator<MinerStore, [["zustand/immer", ne
     const state = get().hardware;
     const asic = state.asics.get(asAsicId(id));
     return asic ? asicView(state, asic) : undefined;
-  },
-  getAsicsByHashboard: (serial) => {
-    const state = get().hardware;
-    const hashboardId = hashboardIdForSerial(state, serial);
-    return [...state.asics.values()]
-      .filter((asic) => asic.hashboardId === hashboardId)
-      .map((asic) => asicView(state, asic));
-  },
-  getAsicRowsByHashboard: (serial) => {
-    const state = get().hardware;
-    const hashboardId = hashboardIdForSerial(state, serial);
-    return [
-      ...new Set(
-        [...state.asics.values()]
-          .filter((asic) => asic.hashboardId === hashboardId)
-          .map((asic) => asic.row)
-          .filter((row): row is number => row !== undefined),
-      ),
-    ].sort((a, b) => a - b);
   },
   getAllPsus: () =>
     [...get().hardware.psus.values()].map((item) => ({

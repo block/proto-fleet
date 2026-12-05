@@ -4,7 +4,6 @@ import {
   toCanonicalCoolingStatus,
   toCanonicalErrors,
   toCanonicalHardware,
-  toCanonicalHashboards,
   toCanonicalHashboardStatus,
   toCanonicalMiningStatus,
   toCanonicalMiningTarget,
@@ -70,6 +69,7 @@ describe("MDK v1 normalization", () => {
     expect([...hardware.hashboards.keys()]).toEqual(["serial:HB-1", "serial:HB-2"]);
     expect([...hardware.psus.keys()]).toEqual(["module:root:psu:1"]);
     expect([...hardware.fans.keys()]).toEqual(["module:root:fan:1"]);
+    expect([...hardware.controlBoards.keys()]).toEqual(["module:root:controlBoard:1"]);
   });
 
   it("converts v1 latest and historical telemetry into timestamped canonical measurements", () => {
@@ -325,19 +325,27 @@ describe("MDK v1 normalization", () => {
     expect(toCanonicalSystemTag("rig-02")).toBe("rig-02");
   });
 
-  it("derives hashboard bays from slots and drops entries missing serial or slot", () => {
-    expect(
-      toCanonicalHashboards([
-        { hb_sn: "HB-1", slot: 1, board: "B3a" },
-        { hb_sn: "HB-4", slot: 4, board: "B3a" },
-        { hb_sn: "HB-no-slot" }, // dropped: no slot
-        { hb_sn: "HB-slot-0", slot: 0 }, // dropped: slot 0 is not a valid 1-based slot
-        { slot: 2 }, // dropped: no serial
-      ]),
-    ).toEqual([
-      { serial: "HB-1", slot: 1, board: "B3a", bay: 1, asicIds: [] },
-      { serial: "HB-4", slot: 4, board: "B3a", bay: 2, asicIds: [] },
-    ]);
+  it("derives the bay of a hashboard from its slot, and drops an entry that has no serial number", () => {
+    const { topology } = toCanonicalHardware(
+      {
+        "hashboards-info": [
+          { hb_sn: "HB-1", slot: 1 },
+          { hb_sn: "HB-3", slot: 3 },
+          { hb_sn: "HB-4", slot: 4 },
+          { hb_sn: "HB-no-slot" },
+          { slot: 2 },
+        ],
+      },
+      { deviceId: "device:controller-1", profile: "r2" },
+    );
+    const location = (serial: string) => topology.hashboards.get(asHashboardId(`serial:${serial}`))?.location;
+
+    // Three hashboards are in one bay: slots 1 to 3 are in bay 1.
+    expect(location("HB-1")).toMatchObject({ slot: 1, bay: 1 });
+    expect(location("HB-3")).toMatchObject({ slot: 3, bay: 1 });
+    expect(location("HB-4")).toMatchObject({ slot: 4, bay: 2 });
+    expect(location("HB-no-slot")).toEqual({ slot: undefined, bay: undefined, port: undefined });
+    expect(topology.hashboards.size).toBe(4);
   });
 
   it("normalizes hashboard status: asic ids, positions, and volts/MHz telemetry", () => {
