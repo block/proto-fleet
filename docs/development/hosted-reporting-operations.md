@@ -282,7 +282,7 @@ calling the reporting process contractually ready:
 | G5   | Agreed timezone/calendar, first required periods, representatives, operational owner and client delivery procedure.                 |
 
 G1 includes obtaining the contractual formula/source decision and tracked
-implementation in [issue 272](https://github.com/btc-mining/proto-fleet-internal/issues/272).
+implementation in [#1178](https://github.com/block/proto-fleet/issues/1178).
 Signed definitions and worked examples must cover uptime, exclusions, remedy and
 credit calculations, episode continuity and backlog conventions. A readiness
 flag cannot supply a missing formula or source. Reviewed external
