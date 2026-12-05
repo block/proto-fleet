@@ -673,6 +673,16 @@ const AccountAssets = ({
           {conflictNotice}
         </p>
       ) : null}
+      {/* Assets loaded but review did not: without this every row reads as a clean
+          board and the actions vanish, indistinguishable from "no discrepancies".
+          Surface the failure with its own retry instead of a false clean result. */}
+      {showReview && !discrepancyData ? (
+        <AccountState
+          title="Could not load discrepancy review"
+          error={discrepancyQuery.error}
+          retry={discrepancyQuery.refresh}
+        />
+      ) : null}
       <AccountState
         title={query.data ? "Could not refresh mining assets" : undefined}
         loading={query.loading}

@@ -1306,6 +1306,25 @@ describe("account mining asset allocation", () => {
     });
   });
 
+  it("surfaces a failed discrepancy load instead of showing every board as clean", async () => {
+    const { scope, rerenderAccount, client } = mount(
+      31n,
+      [create(AccountAssetSchema, { ...module, ownerAccountId: childId })],
+      undefined,
+      "",
+      "inventory",
+      { accountId: childId, name: "East", suspended: false },
+    );
+    // Review turns on at depth 0: the discrepancy query runs for the first time and
+    // rejects while the asset list still loaded.
+    client.listAccountAssetDiscrepancies.mockRejectedValue(new ConnectError("review offline", Code.Unavailable));
+    rerenderAccount(create(AccountSchema, { ...scope.account, depth: 0 }));
+    expect(await screen.findByText("Could not load discrepancy review")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    // No false clean: the rows carry no review actions when the review never loaded.
+    expect(screen.queryByRole("button", { name: /discrepancy$/ })).not.toBeInTheDocument();
+  });
+
   it("retries a conflicted review with the refreshed revisions, not the rejected ones", async () => {
     const discrepancy = create(AssetDiscrepancySchema, {
       condition: AssetDiscrepancyCondition.REPLACEMENT_SUGGESTED,
