@@ -445,12 +445,13 @@ func (h *Handler) authenticate(r *http.Request) (context.Context, *session.Info,
 	}
 
 	info := &session.Info{
-		AuthMethod:     session.AuthMethodSession,
-		SessionID:      sess.SessionID,
-		UserID:         sess.UserID,
-		OrganizationID: sess.OrganizationID,
-		ExternalUserID: user.UserID,
-		Username:       user.Username,
+		AuthMethod:        session.AuthMethodSession,
+		SessionID:         sess.SessionID,
+		SessionDatabaseID: sess.ID,
+		UserID:            sess.UserID,
+		OrganizationID:    sess.OrganizationID,
+		ExternalUserID:    user.UserID,
+		Username:          user.Username,
 	}
 
 	effectivePermissions, err := h.permissionResolver.LoadEffective(r.Context(), info.UserID, info.OrganizationID)

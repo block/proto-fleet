@@ -390,6 +390,7 @@ func TestAuthInterceptor(t *testing.T) {
 		assert.Equal(t, apiKey.Name, capturedInfo.APIKeyName)
 		assert.Equal(t, "apikey:"+apiKey.KeyID, capturedInfo.CredentialID())
 		assert.Equal(t, "", capturedInfo.SessionID)
+		assert.Equal(t, int64(0), capturedInfo.SessionDatabaseID)
 		assert.Equal(t, testUser.Username, capturedInfo.Username)
 		assert.Equal(t, testUser.DatabaseID, capturedInfo.UserID)
 		assert.Equal(t, testUser.OrganizationID, capturedInfo.OrganizationID)
@@ -432,6 +433,10 @@ func TestAuthInterceptor(t *testing.T) {
 
 		assert.NotZero(t, capturedInfo, "session info should have been captured")
 		assert.Equal(t, session.AuthMethodSession, capturedInfo.AuthMethod)
+		persisted, err := serviceProvider.SessionService.Validate(t.Context(), sess.SessionID)
+		assert.NoError(t, err)
+		assert.NotZero(t, persisted.ID)
+		assert.Equal(t, persisted.ID, capturedInfo.SessionDatabaseID)
 		assert.Equal(t, testUser.Username, capturedInfo.Username)
 		assert.NotEqual(t, "", capturedInfo.ExternalUserID)
 		assert.Equal(t, testUser.DatabaseID, capturedInfo.UserID)

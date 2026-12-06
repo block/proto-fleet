@@ -56,8 +56,10 @@ type Info struct {
 	// AuthMethod identifies how this request was authenticated.
 	AuthMethod AuthMethod
 
-	// SessionID is only populated when AuthMethod == AuthMethodSession.
+	// SessionID contains the cookie token for authenticated sessions.
 	SessionID string
+	// SessionDatabaseID is the non-secret row ID for audit records.
+	SessionDatabaseID int64
 
 	// API key fields are only populated when AuthMethod == AuthMethodAPIKey.
 	// APIKeyID is the public credential identifier; APIKeyDatabaseID and
@@ -86,7 +88,7 @@ type Info struct {
 
 // CredentialID returns a stable identifier for the authenticated credential.
 // For sessions this is the session ID; for API keys this is "apikey:<key_id>".
-// Use this for deduplication, audit trails, and logging instead of raw SessionID.
+// Use this for credential-scoped deduplication. Do not persist or log it.
 func (i *Info) CredentialID() string {
 	if i.AuthMethod == AuthMethodAPIKey {
 		return "apikey:" + i.APIKeyID

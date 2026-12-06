@@ -287,6 +287,17 @@ nginx and ALB subnet CIDRs. Headers from untrusted peers are ignored; incorrect
 proxy settings can make unrelated clients share a quota. See the infrastructure
 repository's `fleet-ha/SECURITY.md` for WAF configuration and monitoring.
 
+## Command batch history
+
+Open a schedule dispatch in Activity to see which miners completed the command and which failed.
+The dispatch count is the number of miners Fleet sent the command to, not the number that completed it.
+If a power target window ends, its Activity entry links to the restore batch, not the original batch.
+A run that creates no batch has no results link.
+
+`GetCommandBatchDeviceResults` returns the origin recorded at dispatch: a session database ID, a public API key ID, or an internal caller.
+Scheduled batches identify the caller as `scheduler:<schedule ID>`. Older batches have no recorded origin.
+Schedule entries store the results link in `metadata.results_batch_id`. Only command entries use `batch_id` for Activity grouping and site filtering.
+
 ## Worker-name pool updates
 
 Worker-name changes require complete stored pool readback so rewriting usernames
