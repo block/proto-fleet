@@ -578,16 +578,12 @@ func deriveSourceActorType(info *session.Info) models.SourceActorType {
 	return models.SourceActorUser
 }
 
-// deriveSourceActorID returns nil for nil / scheduler sessions (scheduler
-// identity rides on actor_type).
+// Manual starts use CreatedByUserID. Only API keys add a public key ID.
 func deriveSourceActorID(info *session.Info) *string {
-	if info == nil || info.Actor == session.ActorScheduler {
+	if info == nil || info.Actor != "" || info.AuthMethod != session.AuthMethodAPIKey || info.APIKeyID == "" {
 		return nil
 	}
-	id := info.CredentialID()
-	if id == "" {
-		return nil
-	}
+	id := "apikey:" + info.APIKeyID
 	return &id
 }
 
