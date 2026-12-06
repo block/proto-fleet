@@ -295,6 +295,7 @@ If a power target window ends, its Activity entry links to the restore batch, no
 A run that creates no batch has no results link.
 
 `GetCommandBatchDeviceResults` returns the origin recorded at dispatch: a session database ID, a public API key ID, or an internal caller.
+`GetEquipmentCommandResult` returns the same origin for an equipment command.
 Scheduled batches identify the caller as `scheduler:<schedule ID>`. Older batches have no recorded origin.
 Schedule entries store the results link in `metadata.results_batch_id`. Only command entries use `batch_id` for Activity grouping and site filtering.
 

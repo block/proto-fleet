@@ -537,8 +537,8 @@ func (s *Service) buildActivityCompletedCallback(ctx context.Context, batchID, e
 	}
 }
 
-// batchOrigin uses public identifiers only. SessionID and CredentialID can
-// contain the bearer token and must never enter the batch log.
+// batchOrigin uses public identifiers only. SessionID holds the session
+// cookie token and must never enter the batch log.
 func batchOrigin(info *session.Info) (kind, identifier string) {
 	if info.Actor != "" {
 		identifier = string(info.Actor)
