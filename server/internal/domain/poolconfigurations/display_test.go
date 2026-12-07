@@ -48,3 +48,47 @@ func TestSavedAssignmentsFollowCurrentIntentAndRetirement(t *testing.T) {
 	service = NewService(conn, repo, selectionAuthority{Principal{Scope: Scope{OrganizationID: scope.OrganizationID + 1}, ActorID: 1}}, nil)
 	require.Empty(t, read().Assignments)
 }
+
+func TestGetAssignmentsHandlesEmptyAndNonJSONReviewedBinding(t *testing.T) {
+	conn, scope, repo, target := assignmentFixture(t)
+	ctx := t.Context()
+	_, err := conn.ExecContext(ctx, `UPDATE discovered_device SET device_class=1 WHERE org_id=$1`, scope.OrganizationID)
+	require.NoError(t, err)
+	config, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (Configuration, error) {
+		return repo.Create(ctx, q, scope, RevisionOptions{
+			Name:  "Production",
+			Slots: []SlotOptions{{URL: "stratum+tcp://pool.example", Username: "payout"}},
+		})
+	})
+	require.NoError(t, err)
+	service := NewService(conn, repo, selectionAuthority{Principal{Scope: scope, ActorID: 1}}, nil)
+
+	// Assign with empty reviewed_binding (default for imported/internal targets).
+	_, err = db.WithTransaction(ctx, conn, func(q sqlc.Querier) (Operation, error) {
+		return repo.Assign(ctx, q, scope, 1, config.ID, config.RevisionID, []AssignmentChange{{
+			Target:          target,
+			ReviewedBinding: "",
+		}})
+	})
+	require.NoError(t, err)
+
+	emptyResult, err := service.GetAssignments(ctx, "", nil, []int64{target.ID}, nil)
+	require.NoError(t, err)
+	require.Len(t, emptyResult.Assignments, 1)
+	require.False(t, emptyResult.Assignments[0].Sv2Translated)
+
+	// Reassign with a non-JSON opaque reviewed_binding.
+	_, err = db.WithTransaction(ctx, conn, func(q sqlc.Querier) (Operation, error) {
+		return repo.Assign(ctx, q, scope, 1, config.ID, config.RevisionID, []AssignmentChange{{
+			Target:          target,
+			ExpectedVersion: 1,
+			ReviewedBinding: "device-epoch-1",
+		}})
+	})
+	require.NoError(t, err)
+
+	opaqueResult, err := service.GetAssignments(ctx, "", nil, []int64{target.ID}, nil)
+	require.NoError(t, err)
+	require.Len(t, opaqueResult.Assignments, 1)
+	require.False(t, opaqueResult.Assignments[0].Sv2Translated)
+}

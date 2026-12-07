@@ -49,14 +49,20 @@ type Equipment interface {
 }
 
 type Service struct {
-	checker          ConfigurationChecker
-	conn             *sql.DB
-	repository       *Repository
-	authority        Authority
-	equipment        Equipment
-	selector         DeviceSelector
-	readiness        Readiness
-	connectionTester ConnectionTester
+	checker             ConfigurationChecker
+	sv2BridgeEligibleFn func(ctx context.Context, driverName, manufacturer, model string, fleetNodePaired bool) bool
+	conn                *sql.DB
+	repository          *Repository
+	authority           Authority
+	equipment           Equipment
+	selector            DeviceSelector
+	readiness           Readiness
+	connectionTester    ConnectionTester
+}
+
+func (s *Service) WithSV2BridgeEligibility(fn func(ctx context.Context, driverName, manufacturer, model string, fleetNodePaired bool) bool) *Service {
+	s.sv2BridgeEligibleFn = fn
+	return s
 }
 
 type Readiness interface {

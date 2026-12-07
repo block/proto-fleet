@@ -15,13 +15,33 @@ export const PoolSettingsComparison = ({
       const desired = expected[i],
         actual = reported[i];
       const label = i === 0 ? "Primary pool" : `Backup pool ${i}`;
+      const actualURL = actual?.url
+        ? actual.sv2Translated
+          ? `${actual.url} (via SV2 bridge)`
+          : actual.url
+        : undefined;
       const fields = [
-        { label: "URL", wanted: desired?.url, actual: actual?.url },
-        { label: "Username", wanted: desired?.username, actual: actual?.username },
+        {
+          label: "URL",
+          wanted: desired?.url,
+          actual: actualURL,
+          mismatch: !actual?.sv2Translated && desired?.url !== actual?.url,
+        },
+        {
+          label: "Username",
+          wanted: desired?.username,
+          actual: actual?.username,
+          mismatch: desired?.username !== actual?.username,
+        },
       ];
       if (desired && actual && desired.priority !== actual.priority)
-        fields.push({ label: "Priority", wanted: String(desired.priority), actual: String(actual.priority) });
-      const different = assigned && fields.some((field) => field.wanted !== field.actual);
+        fields.push({
+          label: "Priority",
+          wanted: String(desired.priority),
+          actual: String(actual.priority),
+          mismatch: true,
+        });
+      const different = assigned && fields.some((field) => field.mismatch);
       const settings = assigned ? (
         <table aria-label={`${label} settings`} className="w-full table-fixed text-left text-200">
           <thead>
@@ -39,7 +59,7 @@ export const PoolSettingsComparison = ({
                 </th>
                 <td className="py-3 pr-4 [overflow-wrap:anywhere]">{field.wanted ?? "None"}</td>
                 <td
-                  className={`py-3 [overflow-wrap:anywhere] ${field.wanted !== field.actual ? "font-medium text-text-critical" : ""}`}
+                  className={`py-3 [overflow-wrap:anywhere] ${field.mismatch ? "font-medium text-text-critical" : ""}`}
                 >
                   {field.actual ?? "None"}
                 </td>

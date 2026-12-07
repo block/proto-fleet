@@ -24,6 +24,8 @@ services:
       FLEET_HA_ENDPOINT_IP: "${HA_VIRTUAL_IP:-}"
       FLEET_HA_ENDPOINT_INTERFACE: "${HA_NETWORK_INTERFACE:-}"
       FLEET_PUBLIC_URL: "${HA_PUBLIC_URL:-https://${HA_VIRTUAL_IP}}"
+      SV2_TRANSLATOR_ADVERTISE_HOST: "${SV2_TRANSLATOR_ADVERTISE_HOST:-${HA_VIRTUAL_IP:-}}"
+      SV2_TRANSLATOR_LISTEN_ADDRESS: "${SV2_TRANSLATOR_LISTEN_ADDRESS:-0.0.0.0}"
     # Standalone artifact binds do not apply to HA; external mode adds its
     # existing HA_DATA_DIR mounts in fleet-compose.external.yaml.
     volumes: !override
