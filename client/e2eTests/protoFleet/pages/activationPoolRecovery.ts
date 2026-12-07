@@ -9,16 +9,13 @@ export class ActivationPoolRecoveryPage {
     await this.page.getByRole("button", { name: "Continue", exact: true }).click();
   }
 
-  async removeContainerAssignment() {
+  async verifyContainerPoolsHidden() {
     await this.page.goto("/containers/ct1");
     await this.page.getByRole("button", { name: "Actions for Recovery CT1", exact: true }).click();
-    await this.page.getByRole("button", { name: "Container pool assignment", exact: true }).click();
-    await this.authenticate();
-    const removal = this.page.getByRole("dialog", { name: "Remove pool configuration?" });
-    await expect(removal.getByRole("button", { name: "Clear pools and remove assignment" })).toHaveCount(0);
-    await expect(removal.getByRole("checkbox", { name: "Keep the device’s current pool settings" })).toHaveCount(0);
-    await expect(removal).toContainText("Its current pool settings and mining state will remain unchanged.");
-    await removal.getByRole("button", { name: "Remove assignment only" }).click();
+    await expect(this.page.getByRole("button", { name: "Disable mining groups", exact: true })).toBeVisible();
+    await expect(this.page.getByRole("button", { name: "Container pool assignment", exact: true })).toHaveCount(0);
+    await expect(this.page.getByRole("button", { name: "Edit pool configuration", exact: true })).toHaveCount(0);
+    await expect(this.page.getByRole("button", { name: "Update worker name", exact: true })).toHaveCount(0);
   }
 
   async assignModule() {

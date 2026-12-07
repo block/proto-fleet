@@ -4,10 +4,12 @@ import { ActivationPoolRecoveryPage } from "../pages/activationPoolRecovery";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
-test("recover an enabled container assignment without clearing device pools", async ({ context, page }) => {
+test("hide whole-container pool actions and assign module pools when mining groups are enabled", async ({
+  context,
+  page,
+}) => {
   await mockClientWorkspace(context, true, { fleet: true });
   const calls: { method: string; body: Record<string, unknown> }[] = [];
-  let removed = false;
   let assigned = false;
   const configuration = {
     configurationId: "config-1",
@@ -72,9 +74,7 @@ test("recover an enabled container assignment without clearing device pools", as
                   state: assigned ? "verified" : "device_configuration",
                 },
               ]
-            : removed
-              ? []
-              : [{ deviceId: "7", deviceIdentifier: "ct1", deviceName: "Recovery CT1", configurationId: "config-1" }],
+            : [{ deviceId: "7", deviceIdentifier: "ct1", deviceName: "Recovery CT1", configurationId: "config-1" }],
         },
       });
     }
@@ -82,37 +82,27 @@ test("recover an enabled container assignment without clearing device pools", as
     if (method === "AuthorizeReviews") return route.fulfill({ json: {} });
     if (method === "ReviewAssignment")
       return route.fulfill({
-        json: body.removalTarget
-          ? { reviewId: "removal-review", removal: { verificationState: "applied_unverified", clearSupported: false } }
-          : {
-              reviewId: "board-review",
-              configuration,
-              affectedHashboards: "1",
-              equipment: [{ kind: "hashboard_installation", targetId: "201", label: "Hashboard 101" }],
-            },
+        json: {
+          reviewId: "board-review",
+          configuration,
+          affectedHashboards: "1",
+          equipment: [{ kind: "hashboard_installation", targetId: "201", label: "Hashboard 101" }],
+        },
       });
     if (method === "ConfirmReview") {
-      if (body.reviewId === "removal-review") removed = true;
-      else assigned = true;
+      assigned = true;
       return route.fulfill({
-        json: { operationId: body.reviewId === "removal-review" ? "removal-op" : "board-op", configuration },
+        json: { operationId: "board-op", configuration },
       });
     }
     if (method === "GetOperation")
       return route.fulfill({
-        json:
-          body.operationId === "removal-op"
-            ? {
-                operationId: "removal-op",
-                kind: "unassign",
-                targets: [{ kind: "device", targetId: "7", state: "completed" }],
-              }
-            : {
-                operationId: "board-op",
-                configurationId: "config-1",
-                configurationName: "Production",
-                targets: [{ kind: "hashboard_installation", targetId: "201", state: "verified" }],
-              },
+        json: {
+          operationId: "board-op",
+          configurationId: "config-1",
+          configurationName: "Production",
+          targets: [{ kind: "hashboard_installation", targetId: "201", state: "verified" }],
+        },
       });
     return route.fulfill({ json: {} });
   });
@@ -126,28 +116,19 @@ test("recover an enabled container assignment without clearing device pools", as
       "miner:read",
       "pool:read",
       "miner:update_pools",
+      "miner:update_worker_names",
+      "miner:deactivate_mining_groups",
       "miner:start_mining",
       "miner:stop_mining",
     ];
     localStorage.setItem("proto-fleet-auth", JSON.stringify(auth));
   });
   const recovery = new ActivationPoolRecoveryPage(page);
-  await recovery.removeContainerAssignment();
-  await expect
-    .poll(() => calls.find((call) => call.method === "ConfirmReview")?.body)
-    .toMatchObject({ reviewId: "removal-review", keepDeviceSettings: true });
-  await expect.poll(() => calls.some((call) => call.method === "AuthorizeReviews")).toBe(true);
-  await expect.poll(() => calls.some((call) => call.method === "GetOperation")).toBe(true);
-  expect(calls.some((call) => call.method === "ListConfigurations")).toBe(false);
+  await recovery.verifyContainerPoolsHidden();
+  expect(calls).toHaveLength(0);
   await recovery.assignModule();
   await expect
-    .poll(
-      () =>
-        calls.find(
-          (call) =>
-            call.method === "ReviewAssignment" && call.body.reviewId !== "removal-review" && !call.body.removalTarget,
-        )?.body,
-    )
+    .poll(() => calls.find((call) => call.method === "ReviewAssignment" && !call.body.removalTarget)?.body)
     .toMatchObject({ boards: { moduleIds: ["91"] }, configurationId: "config-1" });
   await expect
     .poll(() => calls.some((call) => call.method === "ConfirmReview" && call.body.reviewId === "board-review"))
