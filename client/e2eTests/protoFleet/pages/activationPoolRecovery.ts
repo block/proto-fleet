@@ -18,6 +18,22 @@ export class ActivationPoolRecoveryPage {
     await expect(this.page.getByRole("button", { name: "Update worker name", exact: true })).toHaveCount(0);
   }
 
+  async removeRetainedAssignment() {
+    await this.page.getByRole("button", { name: "Remove container pool assignment", exact: true }).click();
+    await this.authenticate();
+    await expect(this.page.getByText(/current pool settings and mining state will remain unchanged/)).toBeVisible();
+    await expect(this.page.getByRole("button", { name: "Clear pools and remove assignment", exact: true })).toHaveCount(
+      0,
+    );
+    await this.page.getByRole("button", { name: "Remove assignment only", exact: true }).click();
+    await expect(
+      this.page.getByText(
+        "No whole-container pool assignment remains. Manage pool configurations from the hashboards.",
+      ),
+    ).toBeVisible();
+    await this.page.getByRole("button", { name: "Done", exact: true }).click();
+  }
+
   async assignModule() {
     await this.page.goto("/containers/ct1/tanks/81/modules/91");
     await this.page.getByRole("button", { name: "Actions for Module 1", exact: true }).click();

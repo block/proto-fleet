@@ -4,13 +4,14 @@ import { ActivationPoolRecoveryPage } from "../pages/activationPoolRecovery";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
-test("hide whole-container pool actions and assign module pools when mining groups are enabled", async ({
+test("remove retained container intent before assigning module pools with mining groups enabled", async ({
   context,
   page,
 }) => {
   await mockClientWorkspace(context, true, { fleet: true });
   const calls: { method: string; body: Record<string, unknown> }[] = [];
   let assigned = false;
+  let retained = true;
   const configuration = {
     configurationId: "config-1",
     name: "Production",
@@ -74,13 +75,32 @@ test("hide whole-container pool actions and assign module pools when mining grou
                   state: assigned ? "verified" : "device_configuration",
                 },
               ]
-            : [{ deviceId: "7", deviceIdentifier: "ct1", deviceName: "Recovery CT1", configurationId: "config-1" }],
+            : retained
+              ? [{ deviceId: "7", deviceIdentifier: "ct1", deviceName: "Recovery CT1", configurationId: "config-1" }]
+              : [],
         },
       });
     }
     if (method === "ListConfigurations") return route.fulfill({ json: { configurations: [configuration] } });
     if (method === "AuthorizeReviews") return route.fulfill({ json: {} });
-    if (method === "ReviewAssignment")
+    if (method === "ReviewAssignment") {
+      if (body.removalTarget) {
+        return route.fulfill({
+          json: {
+            reviewId: "removal-review",
+            removal: { verificationState: "unavailable", clearSupported: false },
+          },
+        });
+      }
+      if (retained)
+        return route.fulfill({
+          status: 400,
+          json: {
+            code: "failed_precondition",
+            message:
+              "A whole-container pool assignment is still active on this container. Remove it before assigning hashboards.",
+          },
+        });
       return route.fulfill({
         json: {
           reviewId: "board-review",
@@ -89,13 +109,39 @@ test("hide whole-container pool actions and assign module pools when mining grou
           equipment: [{ kind: "hashboard_installation", targetId: "201", label: "Hashboard 101" }],
         },
       });
+    }
     if (method === "ConfirmReview") {
+      if (body.reviewId === "removal-review") {
+        if (!body.keepDeviceSettings)
+          return route.fulfill({
+            status: 400,
+            json: { code: "failed_precondition", message: "Keep device settings is required." },
+          });
+        retained = false;
+        return route.fulfill({ json: { operationId: "removal-op" } });
+      }
+      if (body.reviewId !== "board-review" || retained)
+        return route.fulfill({
+          status: 400,
+          json: {
+            code: "failed_precondition",
+            message: "Review module assignment after removing retained container intent.",
+          },
+        });
       assigned = true;
       return route.fulfill({
         json: { operationId: "board-op", configuration },
       });
     }
-    if (method === "GetOperation")
+    if (method === "GetOperation") {
+      if (body.operationId === "removal-op")
+        return route.fulfill({
+          json: {
+            operationId: "removal-op",
+            kind: "unassign",
+            targets: [{ kind: "device", targetId: "7", state: "completed" }],
+          },
+        });
       return route.fulfill({
         json: {
           operationId: "board-op",
@@ -104,6 +150,7 @@ test("hide whole-container pool actions and assign module pools when mining grou
           targets: [{ kind: "hashboard_installation", targetId: "201", state: "verified" }],
         },
       });
+    }
     return route.fulfill({ json: {} });
   });
   await page.goto("/");
@@ -125,7 +172,16 @@ test("hide whole-container pool actions and assign module pools when mining grou
   });
   const recovery = new ActivationPoolRecoveryPage(page);
   await recovery.verifyContainerPoolsHidden();
-  expect(calls).toHaveLength(0);
+  await expect.poll(() => calls.filter((call) => call.method === "GetAssignments").length).toBeGreaterThan(0);
+  expect(calls.every((call) => call.method === "GetAssignments")).toBe(true);
+  await recovery.removeRetainedAssignment();
+  expect(retained).toBe(false);
+  const removal = calls.findIndex((call) => call.method === "ConfirmReview" && call.body.reviewId === "removal-review");
+  expect(removal).toBeGreaterThanOrEqual(0);
+  expect(calls[removal].body).toMatchObject({ reviewId: "removal-review", keepDeviceSettings: true });
+  expect(calls.find((call) => call.method === "ReviewAssignment" && call.body.removalTarget)?.body).toMatchObject({
+    removalTarget: { kind: "device", targetId: "7" },
+  });
   await recovery.assignModule();
   await expect
     .poll(() => calls.find((call) => call.method === "ReviewAssignment" && !call.body.removalTarget)?.body)
@@ -133,6 +189,9 @@ test("hide whole-container pool actions and assign module pools when mining grou
   await expect
     .poll(() => calls.some((call) => call.method === "ConfirmReview" && call.body.reviewId === "board-review"))
     .toBe(true);
+  expect(removal).toBeLessThan(
+    calls.findIndex((call) => call.method === "ReviewAssignment" && !call.body.removalTarget),
+  );
   expect(calls.findIndex((call) => call.method === "ReviewAssignment" && !call.body.removalTarget)).toBeLessThan(
     calls.findIndex((call) => call.method === "ConfirmReview" && call.body.reviewId === "board-review"),
   );
