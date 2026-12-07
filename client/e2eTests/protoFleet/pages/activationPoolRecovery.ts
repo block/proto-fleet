@@ -24,9 +24,9 @@ export class ActivationPoolRecoveryPage {
   async assignModule() {
     await this.page.goto("/containers/ct1/tanks/81/modules/91");
     await this.page.getByRole("button", { name: "Actions for Module 1", exact: true }).click();
-    await this.page.getByRole("button", { name: "Edit pool", exact: true }).click();
+    await this.page.getByRole("button", { name: "Edit pool configuration", exact: true }).click();
     await this.authenticate();
-    const picker = this.page.getByRole("dialog", { name: "Edit pool", exact: true });
+    const picker = this.page.getByRole("dialog", { name: "Edit pool configuration", exact: true });
     await picker.getByRole("radio", { name: "Production", exact: true }).check();
     await expect(picker).toContainText("1 hashboards selected");
     await picker.getByRole("button", { name: "Assign", exact: true }).click();

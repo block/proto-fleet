@@ -203,7 +203,7 @@ describe("useMinerActions", () => {
         "Download logs",
         "Manage power",
         "Change cooling mode",
-        "Edit pool",
+        "Edit pool configuration",
         "Update firmware",
         "Add to group",
         "Manage security",

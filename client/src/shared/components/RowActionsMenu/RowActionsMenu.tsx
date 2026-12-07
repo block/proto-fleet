@@ -27,6 +27,7 @@ export interface RowAction {
 
 interface RowActionsMenuProps {
   actions: RowAction[];
+  hideDisabledActions?: boolean;
   ariaLabel?: string;
   testIdPrefix?: string;
   // Falls back to `${testIdPrefix}-trigger` / `row-actions-menu-trigger`.
@@ -42,6 +43,7 @@ interface RowActionsMenuProps {
 
 const RowActionsMenu = ({
   actions,
+  hideDisabledActions,
   ariaLabel = "Row actions",
   testIdPrefix,
   triggerTestId,
@@ -56,6 +58,7 @@ const RowActionsMenu = ({
   <PopoverProvider>
     <RowActionsMenuInner
       actions={actions}
+      hideDisabledActions={hideDisabledActions}
       ariaLabel={ariaLabel}
       testIdPrefix={testIdPrefix}
       triggerTestId={triggerTestId}
@@ -72,6 +75,7 @@ const RowActionsMenu = ({
 
 const RowActionsMenuInner = ({
   actions,
+  hideDisabledActions,
   ariaLabel,
   testIdPrefix,
   triggerTestId,
@@ -85,6 +89,7 @@ const RowActionsMenuInner = ({
 }: Required<Pick<RowActionsMenuProps, "actions" | "ariaLabel">> &
   Pick<
     RowActionsMenuProps,
+    | "hideDisabledActions"
     | "testIdPrefix"
     | "triggerTestId"
     | "disabled"
@@ -126,8 +131,18 @@ const RowActionsMenuInner = ({
     ignoreSelectors: [".popover-content", `[data-testid="${popoverTestId}"]`],
   });
 
-  const visibleActions = actions.filter((action) => !action.hidden);
-  if (visibleActions.length === 0) return null;
+  // Keep the trigger mounted while availability is checked on menu open.
+  if (!actions.some((action) => !action.hidden)) return null;
+  const visibleActions: RowAction[] = [];
+  for (const action of actions) {
+    if (action.hidden || (hideDisabledActions && action.disabled)) {
+      if (action.showGroupDivider && visibleActions.length) {
+        visibleActions[visibleActions.length - 1].showGroupDivider = true;
+      }
+    } else {
+      visibleActions.push({ ...action });
+    }
+  }
 
   return (
     <div className="relative" ref={triggerRef}>
@@ -181,7 +196,7 @@ const RowActionsMenuInner = ({
           testId={popoverTestId}
         >
           {visibleActions.map((action, index) => (
-            <Fragment key={action.testId ?? `${action.label}-${index}`}>
+            <Fragment key={action.testId ?? action.label}>
               <div
                 className={action.disabled ? "px-4 opacity-50" : "px-4"}
                 title={action.disabled ? action.disabledReason : undefined}

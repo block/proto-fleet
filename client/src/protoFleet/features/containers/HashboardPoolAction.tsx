@@ -4,12 +4,11 @@ import BoardIdentifyDialog from "./BoardIdentifyDialog";
 import EditHashboardPoolDialog from "./EditHashboardPoolDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
 import { isCurrentObservation } from "./moduleDetail";
-import { canEditHashboardPools, poolDisabledReason, useMiningGroupState } from "./useMiningGroupState";
+import { canEditHashboardPools, useMiningGroupState } from "./useMiningGroupState";
 import type { HashboardSlot } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { WorkerNameDialog } from "@/protoFleet/features/poolConfigurations/WorkerNameDialog";
 import { usePermissions } from "@/protoFleet/store";
 import { Asic, LEDIndicator, MiningPools } from "@/shared/assets/icons";
-import ProgressCircular from "@/shared/components/ProgressCircular";
 import RowActionsMenu from "@/shared/components/RowActionsMenu";
 import { useNow } from "@/shared/hooks/useNow";
 
@@ -36,13 +35,14 @@ export default function HashboardPoolAction({
   const canEdit = hasMiningGroupPermissions(permissions, "pools") && permissions.includes("pool:read");
   const canIdentify = permissions.includes("miner:blink_led");
   const canViewReadings = ["site:read", "fleet:read", "miner:read"].every((p) => permissions.includes(p));
-  const { state: groups, isLoading } = useMiningGroupState(deviceIdentifier, menuOpen && (canEdit || canRename));
+  const { state: groups } = useMiningGroupState(deviceIdentifier, menuOpen && (canEdit || canRename));
   if (!canEdit && !canRename && !canIdentify && !canViewReadings) return null;
   const board = slot.occupancy === "occupied" ? slot.board : undefined;
   const available = !!board?.hashboardId && !slot.unavailableReason && isCurrentObservation(slot.observedAt, now);
   return (
     <div onClick={(e) => e.stopPropagation()}>
       <RowActionsMenu
+        hideDisabledActions
         ariaLabel={`Actions for hashboard ${slot.position}`}
         onOpenChange={setMenuOpen}
         actions={[
@@ -69,18 +69,8 @@ export default function HashboardPoolAction({
             },
           })),
           {
-            label: "Edit pool",
-            icon:
-              available && isLoading && !canEditHashboardPools(groups) ? (
-                <ProgressCircular indeterminate size={18} dataTestId="pool-readiness-spinner" />
-              ) : (
-                <MiningPools />
-              ),
-            disabledReason: !available
-              ? "Current hashboard status is unavailable."
-              : isLoading
-                ? undefined
-                : poolDisabledReason(groups),
+            label: "Edit pool configuration",
+            icon: <MiningPools />,
             hidden: !canEdit || groups?.supported === false,
             disabled: !available || !canEditHashboardPools(groups),
             onClick: () => setSelectedBoardID(board?.hashboardId),

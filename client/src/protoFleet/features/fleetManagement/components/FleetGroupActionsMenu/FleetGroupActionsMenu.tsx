@@ -99,7 +99,7 @@ const ACTION_LABEL: Record<WiredActionKey, string> = {
   [deviceActions.downloadLogs]: "Download logs",
   [performanceActions.managePower]: "Manage power",
   [deviceActions.firmwareUpdate]: "Update firmware",
-  [settingsActions.miningPool]: "Edit pool",
+  [settingsActions.miningPool]: "Edit pool configuration",
   [groupActions.addToGroup]: "Add to group",
   [settingsActions.security]: "Manage security",
   [deviceActions.unpair]: "Unpair miners",
@@ -437,6 +437,7 @@ const FleetGroupActionsMenu = ({
             </Button>
           ) : null}
           <RowActionsMenu
+            hideDisabledActions
             actions={rowActions}
             ariaLabel={ariaLabel}
             testIdPrefix={testIdBase}
@@ -448,7 +449,13 @@ const FleetGroupActionsMenu = ({
           />
         </div>
       ) : (
-        <RowActionsMenu actions={rowActions} ariaLabel={ariaLabel} testIdPrefix={testIdBase} disabled={isBusy} />
+        <RowActionsMenu
+          hideDisabledActions
+          actions={rowActions}
+          ariaLabel={ariaLabel}
+          testIdPrefix={testIdBase}
+          disabled={isBusy}
+        />
       )}
       <UnsupportedMinersModal
         open={minerActions.unsupportedMinersInfo.visible}

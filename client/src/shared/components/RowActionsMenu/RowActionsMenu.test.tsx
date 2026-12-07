@@ -178,3 +178,28 @@ describe("RowActionsMenu", () => {
     expect(screen.queryByTestId("row-actions-menu-popover-sheet")).not.toBeInTheDocument();
   });
 });
+
+it.each([false, true])("hides unavailable actions on phone=%s and retains the trigger while checking", (isPhone) => {
+  mockUseWindowDimensions.mockReturnValue({ isPhone });
+  const onOpenChange = vi.fn();
+  const onClick = vi.fn();
+  const { rerender } = render(
+    <RowActionsMenu
+      hideDisabledActions
+      onOpenChange={onOpenChange}
+      actions={[{ label: "Edit pool configuration", disabled: true, onClick }]}
+    />,
+  );
+  fireEvent.click(screen.getByTestId("row-actions-menu-trigger"));
+  expect(onOpenChange).toHaveBeenCalledWith(true);
+  expect(screen.queryByText("Edit pool configuration")).not.toBeInTheDocument();
+  rerender(
+    <RowActionsMenu
+      hideDisabledActions
+      onOpenChange={onOpenChange}
+      actions={[{ label: "Edit pool configuration", onClick }]}
+    />,
+  );
+  fireEvent.click(screen.getByText("Edit pool configuration"));
+  expect(onClick).toHaveBeenCalledOnce();
+});

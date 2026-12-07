@@ -212,7 +212,7 @@ describe("MinerList modal flow orchestration", () => {
     await user.type(screen.getByLabelText("Username"), "pool-operator");
     await user.type(screen.getByLabelText("Password"), "actor-password");
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    const picker = await screen.findByRole("dialog", { name: "Edit pool" });
+    const picker = await screen.findByRole("dialog", { name: "Edit pool configuration" });
     expect(mocks.verifyCredentials).toHaveBeenCalledWith({ username: "pool-operator", password: "actor-password" });
     await user.click(within(picker).getByRole("radio", { name: "Production" }));
     await user.click(within(picker).getByRole("button", { name: "Assign" }));
@@ -250,7 +250,7 @@ describe("MinerList modal flow orchestration", () => {
     await user.type(screen.getByLabelText("Username"), "pool-operator");
     await user.type(screen.getByLabelText("Password"), "actor-password");
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    const picker = await screen.findByRole("dialog", { name: "Edit pool" });
+    const picker = await screen.findByRole("dialog", { name: "Edit pool configuration" });
     await user.click(within(picker).getByRole("radio", { name: "Production" }));
     await user.click(within(picker).getByRole("button", { name: "Assign" }));
     const recovery = await screen.findByRole("dialog", { name: "Assign pool configuration to 1 miner?" });

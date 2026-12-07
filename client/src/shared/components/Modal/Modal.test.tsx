@@ -18,11 +18,17 @@ describe("Modal", () => {
       .mockReturnValue(Object.assign([new DOMRect()], { item: () => null }));
     try {
       render(
-        <Modal open manageFocus initialFocus="dialog" dialogLabel="Edit pool" title="Edit pool">
+        <Modal
+          open
+          manageFocus
+          initialFocus="dialog"
+          dialogLabel="Edit pool configuration"
+          title="Edit pool configuration"
+        >
           <input aria-label="Configuration" />
         </Modal>,
       );
-      const dialog = screen.getByRole("dialog", { name: "Edit pool" });
+      const dialog = screen.getByRole("dialog", { name: "Edit pool configuration" });
       const close = screen.getByRole("button", { name: "Close dialog" });
       expect(dialog).toHaveFocus();
       expect(close).not.toHaveFocus();

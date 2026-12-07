@@ -81,8 +81,8 @@ it("disables unsafe module controls without rendering identity diagnostics as me
   await waitFor(() => expect(mocks.options).toHaveBeenCalled());
   expect(screen.queryByRole("button", { name: "Module identity unavailable" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Checking module controls…" })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Start mining" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Stop mining" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Start mining" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Stop mining" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Reboot" })).not.toBeInTheDocument();
   expect(mocks.submit).not.toHaveBeenCalled();
 });

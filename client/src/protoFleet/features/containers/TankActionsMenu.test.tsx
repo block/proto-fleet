@@ -146,8 +146,9 @@ describe("tank actions", () => {
     mocks.options.mockResolvedValue({ canStart: false, canStop: false, unavailableReason: "Topology stale" });
     render(<MiningActionsMenu kind="tank" items={tanks} onRefresh={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Actions for 2 selected tanks" }));
-    expect(await screen.findByRole("button", { name: "Topology stale" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Stop mining" })).toBeDisabled();
+    await waitFor(() => expect(mocks.options).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Topology stale" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop mining" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reboot" })).not.toBeInTheDocument();
   });
   it.each([
@@ -185,11 +186,10 @@ describe("tank actions", () => {
     mocks.options.mockRejectedValue(new Error("Tank actions denied"));
     render(<MiningActionsMenu kind="tank" items={tanks} onRefresh={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Actions for 2 selected tanks" }));
-    expect(await screen.findByRole("button", { name: "Tank actions denied" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Start mining" })).toBeDisabled();
-    const stop = screen.getByRole("button", { name: "Stop mining" });
-    expect(stop).toBeDisabled();
-    fireEvent.click(stop);
+    await waitFor(() => expect(mocks.options).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Tank actions denied" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start mining" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop mining" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("tank-mining-dialog")).not.toBeInTheDocument();
     expect(mocks.submit).not.toHaveBeenCalled();
   });

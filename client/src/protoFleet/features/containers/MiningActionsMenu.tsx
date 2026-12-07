@@ -3,7 +3,7 @@ import BoardIdentifyDialog from "./BoardIdentifyDialog";
 import EditHashboardPoolDialog from "./EditHashboardPoolDialog";
 import MiningDialog from "./MiningDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
-import { canEditHashboardPools, poolDisabledReason, useMiningGroupState } from "./useMiningGroupState";
+import { canEditHashboardPools, useMiningGroupState } from "./useMiningGroupState";
 import { containersClient } from "@/protoFleet/api/clients";
 import type { GetModuleMiningOptionsResponse } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import type { InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
@@ -13,7 +13,6 @@ import { usePermissions } from "@/protoFleet/store";
 import { ChevronDown, LEDIndicator, MiningPools, Play, Power } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";
 import { variants } from "@/shared/components/Button";
-import ProgressCircular from "@/shared/components/ProgressCircular";
 import RowActionsMenu from "@/shared/components/RowActionsMenu";
 import { useMountedCallback } from "@/shared/hooks/useMountedCallback";
 
@@ -50,7 +49,7 @@ export default function MiningActionsMenu({
     kind === "module" && hasMiningGroupPermissions(permissions, "pools") && permissions.includes("pool:read");
   const canIdentify = kind === "module" && permissions.includes("miner:blink_led");
   const oneContainer = new Set(items.map((item) => item.deviceIdentifier)).size === 1;
-  const { state: groups, isLoading } = useMiningGroupState(
+  const { state: groups } = useMiningGroupState(
     oneContainer ? items[0].deviceIdentifier : "",
     open && (canEditPools || canRename),
   );
@@ -109,6 +108,7 @@ export default function MiningActionsMenu({
       }}
     >
       <RowActionsMenu
+        hideDisabledActions
         ariaLabel={`Actions for ${label}`}
         triggerLabel={presentation === "bulk" || items.length > 1 ? actionLabel : undefined}
         triggerClassName={
@@ -158,19 +158,9 @@ export default function MiningActionsMenu({
             onClick: () => setIdentify(false),
           },
           {
-            label: "Edit pool",
+            label: "Edit pool configuration",
             testId: `${kind}-${key}-edit-pool`,
-            icon:
-              !unavailable && oneContainer && isLoading && !canEditHashboardPools(groups) ? (
-                <ProgressCircular indeterminate size={18} dataTestId="pool-readiness-spinner" />
-              ) : (
-                <MiningPools />
-              ),
-            disabledReason: unavailable
-              ? "Current module status is unavailable."
-              : oneContainer && !isLoading
-                ? poolDisabledReason(groups)
-                : undefined,
+            icon: <MiningPools />,
             hidden: !canEditPools || (oneContainer && groups?.supported === false),
             disabled: unavailable || (oneContainer && !canEditHashboardPools(groups)),
             onClick: () => setPoolsOpen(true),

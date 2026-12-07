@@ -274,7 +274,7 @@ const ConfigurationPicker = ({
     );
   return (
     <ActionModal
-      title="Edit pool"
+      title="Edit pool configuration"
       initialFocus="dialog"
       confirm="Assign"
       valid={Boolean(

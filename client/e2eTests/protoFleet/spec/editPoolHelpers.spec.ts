@@ -24,7 +24,7 @@ test("pool setup waits until paired miner telemetry reports no missing pools", a
 
 test("configuration selection waits for the saved configurations to load", async ({ page, isMobile }) => {
   await page.setContent(`
-    <div role="dialog" aria-label="Edit pool">
+    <div role="dialog" aria-label="Edit pool configuration">
       <p id="loading">Loading configurations</p>
       <div id="configurations"></div>
     </div>

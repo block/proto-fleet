@@ -714,7 +714,7 @@ const AccountAssets = ({
                   <Button
                     variant="secondary"
                     className="bg-grayscale-white-10! text-grayscale-white-90!"
-                    text="Edit pool"
+                    text="Edit pool configuration"
                     onClick={() => setPoolTargets(selectedAssets)}
                   />
                 ) : null}

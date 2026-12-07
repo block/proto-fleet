@@ -465,7 +465,7 @@ describe("MinerActionsMenu", () => {
       popoverActions: [
         {
           action: settingsActions.miningPool,
-          title: "Edit pool",
+          title: "Edit pool configuration",
           icon: null,
           actionHandler: vi.fn(),
           requiresConfirmation: false,
@@ -587,7 +587,7 @@ describe("MinerActionsMenu", () => {
     const byAction = (a: string) => actions.find((x) => x.action === a);
 
     // Manage security can't carry the rich filter, so it's disabled...
-    expect(byAction(settingsActions.security)?.disabled).toBe(true);
+    expect(byAction(settingsActions.security)).toBeUndefined();
     // ...while add-to-group (resolves the filter to a device list) and
     // filter-aware command actions stay enabled.
     expect(byAction(groupActions.addToGroup)?.disabled).toBeFalsy();
@@ -764,7 +764,7 @@ describe("MinerActionsMenu", () => {
       popoverActions: [
         {
           action: settingsActions.miningPool,
-          title: "Edit pool",
+          title: "Edit pool configuration",
           icon: null,
           actionHandler: vi.fn(),
           requiresConfirmation: false,
@@ -858,7 +858,7 @@ describe("MinerActionsMenu", () => {
       popoverActions: [
         {
           action: settingsActions.miningPool,
-          title: "Edit pool",
+          title: "Edit pool configuration",
           icon: null,
           actionHandler: vi.fn(),
           requiresConfirmation: false,
@@ -952,7 +952,7 @@ describe("MinerActionsMenu", () => {
       },
       {
         action: settingsActions.miningPool,
-        title: "Edit pool",
+        title: "Edit pool configuration",
         icon: null,
         actionHandler: vi.fn(),
         requiresConfirmation: false,
@@ -994,10 +994,8 @@ describe("MinerActionsMenu", () => {
       const editPool = actions.find((a) => a.action === settingsActions.miningPool);
 
       expect(unpair?.disabled).not.toBe(true);
-      expect(reboot?.disabled).toBe(true);
-      expect(reboot?.disabledReason).toContain("authentication");
-      expect(editPool?.disabled).toBe(true);
-      expect(editPool?.disabledReason).toContain("authentication");
+      expect(reboot).toBeUndefined();
+      expect(editPool).toBeUndefined();
     });
 
     test("uses the parent override even when the miners map is empty (all-mode)", () => {
@@ -1018,8 +1016,8 @@ describe("MinerActionsMenu", () => {
 
       const actions = readActions();
       expect(actions.find((a) => a.action === deviceActions.unpair)?.disabled).not.toBe(true);
-      expect(actions.find((a) => a.action === deviceActions.reboot)?.disabled).toBe(true);
-      expect(actions.find((a) => a.action === settingsActions.miningPool)?.disabled).toBe(true);
+      expect(actions.find((a) => a.action === deviceActions.reboot)).toBeUndefined();
+      expect(actions.find((a) => a.action === settingsActions.miningPool)).toBeUndefined();
     });
 
     test("leaves every action enabled when nothing in the selection needs authentication", () => {
@@ -1061,8 +1059,8 @@ describe("MinerActionsMenu", () => {
         />,
       );
 
-      const rebootButton = screen.getByTestId(`actions-menu-quick-action-${deviceActions.reboot}`);
-      expect(rebootButton).toBeDisabled();
+      const rebootButton = screen.queryByTestId(`actions-menu-quick-action-${deviceActions.reboot}`);
+      expect(rebootButton).not.toBeInTheDocument();
     });
   });
 });

@@ -66,6 +66,18 @@ vi.mock("@/protoFleet/features/poolConfigurations/ConfigurationSelector", () => 
   ),
 }));
 
+vi.mock("@/protoFleet/features/poolConfigurations/WorkerNameDialog", () => ({
+  WorkerNameDialog: ({
+    deviceSelector,
+  }: {
+    deviceSelector: { selectionType: { value: { deviceIdentifiers: string[] } } };
+  }) => (
+    <div role="dialog" aria-label="Update worker names">
+      {deviceSelector.selectionType.value.deviceIdentifiers.join(",")}
+    </div>
+  ),
+}));
+
 vi.mock("./FrigateUpdateDialog", () => ({
   default: ({
     container: target,
@@ -379,8 +391,6 @@ describe("container command dispatch", () => {
       "View container",
       mining ? "Sleep container" : "Wake container",
       "Manage power",
-      "Edit pool",
-      "Update worker name",
       "Update firmware",
       "Unpair",
     ]);
@@ -450,7 +460,8 @@ describe("container command dispatch", () => {
     renderMenu();
     const trigger = screen.getByRole("button", { name: "Actions for Container 1" });
     fireEvent.click(trigger);
-    expect(await screen.findByRole("button", { name: "No applicable commands" })).toBeDisabled();
+    await waitFor(() => expect(statusRequest).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "No applicable commands" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Sleep container" })).not.toBeInTheDocument();
     fireEvent.click(trigger);
     statusRequest.mockResolvedValueOnce(json({ mining: false }));
@@ -462,7 +473,8 @@ describe("container command dispatch", () => {
     statusRequest.mockResolvedValueOnce(json({}));
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
-    expect(await screen.findByRole("button", { name: "Container status unavailable" })).toBeDisabled();
+    await waitFor(() => expect(statusRequest).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Container status unavailable" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Sleep container" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Wake container" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Manage power" })).toBeEnabled();
@@ -486,14 +498,12 @@ describe("container command dispatch", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/containers/ct1%2Fboard/controller-logs");
   });
 
-  it("keeps unsupported settings and pools with unknown readiness disabled", async () => {
+  it("hides pool and worker actions with unknown readiness", async () => {
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
     await screen.findByRole("button", { name: "Sleep container" });
-    for (const name of ["Edit pool", "Update worker name"]) {
-      const button = screen.getByRole("button", { name: new RegExp(`^${name}`) });
-      expect(button).toBeDisabled();
-      fireEvent.click(button);
+    for (const name of ["Edit pool configuration", "Update worker name"]) {
+      expect(screen.queryByRole("button", { name: new RegExp(`^${name}`) })).not.toBeInTheDocument();
     }
     expect(screen.queryByTestId("container-action-dialog")).not.toBeInTheDocument();
     expect(request).not.toHaveBeenCalled();
@@ -515,8 +525,8 @@ describe("container command dispatch", () => {
   it.each([
     ["miner:reboot", "Update firmware"],
     ["miner:firmware_update", "Update firmware"],
-    ["pool:read", "Edit pool"],
-    ["miner:update_pools", "Edit pool"],
+    ["pool:read", "Edit pool configuration"],
+    ["miner:update_pools", "Edit pool configuration"],
     ["miner:update_worker_names", "Update worker name"],
   ])("hides %s-dependent settings without that permission", async (permission, label) => {
     state.permissions = state.permissions.filter((key) => key !== permission);
@@ -542,11 +552,11 @@ describe("container command dispatch", () => {
     const trigger = screen.getByRole("button", { name: "Actions for Container 1" });
     expect(trigger).toBeEnabled();
     fireEvent.click(trigger);
-    expect(await screen.findByRole("button", { name: "Container status unavailable" })).toBeDisabled();
+    await waitFor(() => expect(statusRequest).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Container status unavailable" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Sleep container" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Wake container" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Manage power" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Manage power" }));
+    expect(screen.queryByRole("button", { name: "Manage power" })).not.toBeInTheDocument();
     expect(request).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "View container" }));
     expect(screen.getByTestId("location")).toHaveTextContent("/containers/ct1%2Fboard");
@@ -558,7 +568,7 @@ describe("container command dispatch", () => {
     renderMenu();
     const trigger = screen.getByRole("button", { name: "Actions for Container 1" });
     fireEvent.click(trigger);
-    expect(screen.getByRole("button", { name: "Manage power" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Manage power" })).not.toBeInTheDocument();
     await waitFor(() => expect(statusRequest).toHaveBeenCalledTimes(1));
     fireEvent.click(trigger);
     fireEvent.click(trigger);
@@ -759,7 +769,7 @@ describe("whole-container pool configuration", () => {
     state.permissions = ["miner:read", "pool:read", "miner:update_pools"];
     state.getState.mockResolvedValue(ready());
     renderMenu();
-    await openAction("Edit pool");
+    await openAction("Edit pool configuration");
     const dialog = screen.getByRole("dialog", { name: "Pool configuration" });
     expect(dialog).toHaveTextContent("ct1/board");
     expect(dialog).toHaveTextContent("Applies to the whole container.");
@@ -767,6 +777,25 @@ describe("whole-container pool configuration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel pool edit" }));
     expect(screen.queryByRole("dialog", { name: "Pool configuration" })).not.toBeInTheDocument();
   });
+
+  it("opens worker-name review for only the selected container when groups are disabled", async () => {
+    state.getState.mockResolvedValue(ready());
+    renderMenu();
+    await openAction("Update worker name");
+    expect(screen.getByRole("dialog", { name: "Update worker names" })).toHaveTextContent("ct1/board");
+  });
+
+  it.each(["miner:read", "miner:update_worker_names", "miner:update_pools", "pool:read"])(
+    "hides worker-name updates without %s even when groups are ready",
+    async (missing) => {
+      state.permissions = state.permissions.filter((permission) => permission !== missing);
+      state.getState.mockResolvedValue(ready());
+      renderMenu({ canAssignSite: true });
+      fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+      await screen.findByRole("button", { name: "Change site" });
+      expect(screen.queryByRole("button", { name: "Update worker name" })).not.toBeInTheDocument();
+    },
+  );
 
   it.each([
     { supported: false },
@@ -776,35 +805,41 @@ describe("whole-container pool configuration", () => {
     { status: "pending" },
     { status: "applying" },
     { status: "blocked" },
-  ])("disables whole-container editing for unavailable mode %#", async (mode) => {
+  ])("hides whole-container editing for unavailable mode %#", async (mode) => {
     state.getState.mockResolvedValue({ ...ready(), ...mode });
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
     await screen.findByRole("button", { name: /Sleep/ });
-    expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Update worker name" })).not.toBeInTheDocument();
   });
 
-  it("offers assignment removal for an already-enabled container", async () => {
+  it("hides pool and worker actions when mining groups are enabled", async () => {
     state.getState.mockResolvedValue({ ...ready(), enabled: true });
     renderMenu();
-    await openAction("Container pool assignment");
-    expect(screen.getByRole("dialog", { name: "Pool configuration" })).toHaveTextContent("Remove assignment only");
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+    await screen.findByRole("button", { name: "Sleep default mining group" });
+    expect(screen.queryByRole("button", { name: "Container pool assignment" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Update worker name" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Update worker name" })).not.toBeInTheDocument();
   });
 
-  it("keeps editing disabled if group observation fails", async () => {
+  it("hides editing if group observation fails", async () => {
     state.getState.mockRejectedValue(new Error("Controller unavailable"));
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
     await screen.findByRole("button", { name: "Sleep" });
-    expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Update worker name" })).not.toBeInTheDocument();
   });
 
-  it("keeps editing disabled until group mode is known", async () => {
+  it("hides editing until group mode is known", async () => {
     state.getState.mockReturnValue(new Promise(() => {}));
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
-    expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Update worker name" })).not.toBeInTheDocument();
   });
 });
 

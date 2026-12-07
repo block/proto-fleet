@@ -15,9 +15,10 @@ import FrigateUpdateDialog from "./FrigateUpdateDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
 import MiningGroupsDialog from "./MiningGroupsDialog";
 import { isCurrentObservation } from "./moduleDetail";
-import { poolDisabledReason, useMiningGroupState } from "./useMiningGroupState";
+import { useMiningGroupState } from "./useMiningGroupState";
 import { controllerLogsPath, useOpenContainerView } from "./useOpenContainerView";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
+import { DeviceSelectorSchema } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import type { UpdateJob } from "@/protoFleet/api/generated/frigateupdate/v1/frigateupdate_pb";
 import { FirmwareUpdateRequestSchema } from "@/protoFleet/api/generated/minercommand/v1/command_pb";
 import { CT1_FIRMWARE_TARGET, PSU_FIRMWARE_COMPONENT } from "@/protoFleet/api/useFirmwareApi";
@@ -29,6 +30,7 @@ import {
 } from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/actionPermissions";
 import FirmwareUpdateModal from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/FirmwareUpdateModal";
 import { ConfigurationSelector } from "@/protoFleet/features/poolConfigurations/ConfigurationSelector";
+import { WorkerNameDialog } from "@/protoFleet/features/poolConfigurations/WorkerNameDialog";
 import { usePermissions } from "@/protoFleet/store";
 import {
   ArrowRight,
@@ -43,10 +45,6 @@ import {
 } from "@/shared/assets/icons";
 import RowActionsMenu, { type RowAction } from "@/shared/components/RowActionsMenu";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
-
-const unavailableSettings = [
-  { label: "Update worker name", action: settingsActions.updateWorkerNames, icon: <MiningPools /> },
-];
 
 export default function ContainerActionsMenu({
   container,
@@ -67,6 +65,7 @@ export default function ContainerActionsMenu({
   const canUpdateFirmware = permissions.includes("miner:read") && hasActionPermissions(deviceActions.firmwareUpdate);
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [groupsMode, setGroupsMode] = useState<"activate" | "deactivate">("activate");
+  const [workerTarget, setWorkerTarget] = useState<string>();
   const [poolTarget, setPoolTarget] = useState<string>();
   const openContainerView = useOpenContainerView();
   const navigate = useNavigate();
@@ -87,10 +86,7 @@ export default function ContainerActionsMenu({
   const hasControls = permittedActions.length > 0;
   const { deviceIdentifier } = container;
   const currentStatus = status?.deviceIdentifier === deviceIdentifier ? status : undefined;
-  const { state: groups, isLoading } = useMiningGroupState(
-    deviceIdentifier,
-    open && permissions.includes("miner:read"),
-  );
+  const { state: groups } = useMiningGroupState(deviceIdentifier, open && permissions.includes("miner:read"));
   const groupsEnabled = groups?.enabled;
   const groupsAction = groups?.canResumeDeactivation || groupsEnabled ? "deactivate" : "activate";
   let groupsLabel = groupsEnabled ? "Disable mining groups" : "Enable mining groups";
@@ -98,6 +94,7 @@ export default function ContainerActionsMenu({
   const canEditPools = permissions.includes("pool:read") && permissions.includes("miner:update_pools");
   const poolsReady =
     !!groups?.supported &&
+    !groups.enabled &&
     !groups.suspended &&
     isCurrentObservation(groups.observedAt) &&
     !["pending", "applying", "blocked"].includes(groups.status);
@@ -148,7 +145,7 @@ export default function ContainerActionsMenu({
   }
 
   const showGroupsAction = hasMiningGroupPermissions(permissions, groupsAction) && !!groups?.supported;
-  const showWorkerName = hasActionPermissions(settingsActions.updateWorkerNames);
+  const showWorkerName = poolsReady && hasActionPermissions(settingsActions.updateWorkerNames);
 
   const actions: RowAction[] = permissions.includes("miner:read")
     ? [
@@ -177,24 +174,19 @@ export default function ContainerActionsMenu({
             onClick: () => setAction(entry),
           })),
         {
-          label: groupsEnabled ? "Container pool assignment" : "Edit pool",
+          label: "Edit pool configuration",
           icon: <MiningPools />,
-          hidden: !canEditPools,
-          disabled: !poolsReady,
+          hidden: !canEditPools || !poolsReady,
           showGroupDivider: !showWorkerName && !showGroupsAction,
-          disabledReason: isLoading ? undefined : poolDisabledReason(groups, false),
           onClick: () => setPoolTarget(deviceIdentifier),
         },
-        ...unavailableSettings
-          .filter((entry) => hasActionPermissions(entry.action))
-          .map((entry) => ({
-            label: entry.label,
-            icon: entry.icon,
-            disabled: true,
-            showGroupDivider: !showGroupsAction,
-            disabledReason: "Container worker-name updates are not supported.",
-            onClick: () => undefined,
-          })),
+        {
+          label: "Update worker name",
+          icon: <MiningPools />,
+          hidden: !showWorkerName,
+          showGroupDivider: !showGroupsAction,
+          onClick: () => setWorkerTarget(deviceIdentifier),
+        },
         {
           label: groupsLabel,
           showGroupDivider: true,
@@ -244,6 +236,7 @@ export default function ContainerActionsMenu({
       }}
     >
       <RowActionsMenu
+        hideDisabledActions
         ariaLabel={`Actions for ${container.name}`}
         testIdPrefix={`container-${container.deviceIdentifier}-actions`}
         triggerClassName="!size-8 !rounded-full !p-0 text-text-primary-70"
@@ -259,9 +252,16 @@ export default function ContainerActionsMenu({
         <ConfigurationSelector
           key={poolTarget}
           deviceIdentifiers={[poolTarget]}
-          removalOnly={groupsEnabled}
           selectionDescription="Applies to the whole container."
           onDismiss={() => setPoolTarget(undefined)}
+        />
+      ) : null}
+      {workerTarget === deviceIdentifier && showWorkerName && permissions.includes("miner:read") ? (
+        <WorkerNameDialog
+          deviceSelector={create(DeviceSelectorSchema, {
+            selectionType: { case: "includeDevices", value: { deviceIdentifiers: [deviceIdentifier] } },
+          })}
+          onDismiss={() => setWorkerTarget(undefined)}
         />
       ) : null}
       {firmwareOpen && canUpdateFirmware ? (

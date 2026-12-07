@@ -29,7 +29,7 @@ import { countLabel } from "@/shared/utils/countLabel";
 // Manage security's "all"-mode selector is a thin model/manufacturer/status
 // DeviceFilter that can't carry the rich MinerListFilter (MinerListFilter has no
 // manufacturer field), so under a scoped/filtered "select all" it would target
-// the whole model across the fleet. Disable it in that state until the filter is
+// the whole model across the fleet. Hide it in that state until the filter is
 // threaded through. (Add to group is handled: it resolves the filter to an
 // explicit device list, like the rack/site/building reparent flow.)
 const FILTER_UNSUPPORTED_ALL_MODE_ACTIONS = new Set<SupportedAction>([settingsActions.security]);
@@ -56,7 +56,7 @@ interface MinerActionsMenuProps {
   /** Ordered list of miner device identifiers, forwarded to bulk rename modals. */
   minerIds?: string[];
   /**
-   * When true, every action other than Unpair renders disabled. The parent
+   * When true, every action other than Unpair is hidden. The parent
    * sets this for all-mode (the local miners map only carries the current page);
    * falls back to a subset check from `selectedMiners` + `miners`.
    */
@@ -243,7 +243,7 @@ const MinerActionsMenu = ({
     // Add to group (device_set selector's all-devices is a plain flag) and
     // Manage security (thin model/status filter) can't yet carry the rich
     // filter, so under a scoped/filtered "select all" they would expand to the
-    // whole fleet. Disable them until the rich filter is threaded through those
+    // whole fleet. Hide them until the rich filter is threaded through those
     // paths; individual selection still works.
     if (filteredAllModeActive) {
       result = result.map((action) =>
@@ -267,7 +267,12 @@ const MinerActionsMenu = ({
             },
       );
     }
-    return result;
+    const available: typeof result = [];
+    for (const action of result) {
+      if (!action.disabled) available.push({ ...action });
+      else if (action.showGroupDivider && available.length) available[available.length - 1].showGroupDivider = true;
+    }
+    return available;
   }, [permittedActions, selectionIncludesUnauthenticatedMiner, filteredAllModeActive]);
 
   const poolMiners = useMemo(() => {
@@ -277,7 +282,9 @@ const MinerActionsMenu = ({
     return selectedMinersWithStatus;
   }, [poolFilteredDeviceIds, selectedMinersWithStatus]);
 
-  const menuActions: BulkAction<string>[] = [...visibleActions, ...additionalActions];
+  const menuActions: BulkAction<string>[] = [...visibleActions, ...additionalActions].filter(
+    (action) => !action.disabled,
+  );
 
   const showQuickActions = !isPhone && !isTablet;
   const quickActions = useMemo(() => {

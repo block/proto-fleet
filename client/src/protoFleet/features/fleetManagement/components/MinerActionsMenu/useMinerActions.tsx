@@ -1610,7 +1610,7 @@ export const useMinerActions = ({
       },
       {
         action: settingsActions.miningPool,
-        title: "Edit pool",
+        title: "Edit pool configuration",
         icon: <MiningPools />,
         actionHandler: handleMiningPool,
         requiresConfirmation: false,

@@ -178,7 +178,7 @@ describe("BuildingList row actions menu", () => {
     for (const label of [
       "Manage power",
       "Update firmware",
-      "Edit pool",
+      "Edit pool configuration",
       "View building",
       "View racks",
       "View miners",

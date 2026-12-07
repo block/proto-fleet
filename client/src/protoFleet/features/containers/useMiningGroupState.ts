@@ -61,13 +61,3 @@ export function canEditHashboardPools(state: GetStateResponse | undefined) {
     !["pending", "applying", "blocked"].includes(state.status)
   );
 }
-
-export function poolDisabledReason(state: GetStateResponse | undefined, requireGroups = true) {
-  if (!state) return "Pool controls are unavailable. Check the controller connection.";
-  if (!state.supported) return "Pool controls are not supported by this firmware.";
-  if (state.suspended) return "Mining groups are suspended.";
-  if (["pending", "applying", "blocked"].includes(state.status)) return "A mining-group change must finish first.";
-  if (!isCurrentObservation(state.observedAt)) return "Current controller status is unavailable.";
-  if (requireGroups && !state.enabled) return "Enable mining groups to edit board pools.";
-  return undefined;
-}
