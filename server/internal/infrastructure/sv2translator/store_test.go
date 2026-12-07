@@ -1027,6 +1027,124 @@ func TestSQLRouteStoreIgnoresEmptyAndNonJSONReviewedBindings(t *testing.T) {
 	assert.False(t, bridged)
 }
 
+func TestSQLRouteStoreVerifiedObservationRetiresPriorBridge(t *testing.T) {
+	cfg, err := testutil.GetTestConfig()
+	require.NoError(t, err)
+	database := testutil.NewDatabaseService(t, cfg)
+	ctx := t.Context()
+	conn := database.DB
+	q := sqlc.New(conn)
+
+	user := database.CreateSuperAdminUser()
+	orgID := user.OrganizationID
+	userID := user.DatabaseID
+	device := database.CreateDevice(orgID, "antminer")
+
+	enc, err := encrypt.NewService(&encrypt.Config{ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32))})
+	require.NoError(t, err)
+	repo := poolconfigurations.NewRepository(enc)
+	scope := poolconfigurations.Scope{OrganizationID: orgID}
+	target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: device.DatabaseID, DeviceID: device.DatabaseID}
+	store := NewSQLRouteStore(conn)
+
+	const sv2Upstream = "stratum2+tcp://obs-retire.example.com:3336/9auqWEzQDVyd2oe1JVGFLMLHZtCo2FFqZwtKA5gd9xbuEu7PH72"
+	sv2Cfg, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, tq, scope, poolconfigurations.RevisionOptions{
+			Name:  "SV2 Pool",
+			Slots: []poolconfigurations.SlotOptions{{URL: sv2Upstream, Username: "alice"}},
+		})
+	})
+	require.NoError(t, err)
+	sv1Cfg, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, tq, scope, poolconfigurations.RevisionOptions{
+			Name:  "SV1 Pool",
+			Slots: []poolconfigurations.SlotOptions{{URL: "stratum+tcp://sv1.example.com:3333", Username: "alice"}},
+		})
+	})
+	require.NoError(t, err)
+
+	_, err = store.GetOrCreate(ctx, orgID, sv2Upstream, "alice")
+	require.NoError(t, err)
+
+	// 1. Apply and verify the SV2 bridged configuration (assignment_version = 1).
+	op1, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, tq, scope, userID, sv2Cfg.ID, sv2Cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ReviewedBinding: `{"sv2_bridge":true}`,
+		}})
+	})
+	require.NoError(t, err)
+	attempt1, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (int32, error) {
+		return repo.ClaimTarget(ctx, tq, scope, op1.ID, target)
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(tq sqlc.Querier) error {
+		return repo.FinishTarget(ctx, tq, scope, op1.ID, target, attempt1, "verified", "")
+	}))
+
+	// 2. Replace with SV1 (assignment_version = 2) that initially reports "different"
+	// so confirmed_at remains NULL on the operation target.
+	op2, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, tq, scope, userID, sv1Cfg.ID, sv1Cfg.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ExpectedVersion: 1,
+			ReviewedBinding: `{"sv2_bridge":false}`,
+		}})
+	})
+	require.NoError(t, err)
+	attempt2, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (int32, error) {
+		return repo.ClaimTarget(ctx, tq, scope, op2.ID, target)
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.WithTransactionNoResult(ctx, conn, func(tq sqlc.Querier) error {
+		return repo.FinishTarget(ctx, tq, scope, op2.ID, target, attempt2, "different", "settings_differ")
+	}))
+
+	// Before CheckConfiguration verifies SV1, the prior SV2 bridge remains protected.
+	active, err := store.ListActive(ctx)
+	require.NoError(t, err)
+	require.Len(t, active, 1)
+	bridged, err := q.IsDeviceLastAppliedPoolSV2Bridged(ctx, sqlc.IsDeviceLastAppliedPoolSV2BridgedParams{
+		OrganizationID: orgID,
+		DeviceID:       device.DatabaseID,
+	})
+	require.NoError(t, err)
+	assert.True(t, bridged)
+	usesBridge, err := q.AnyDeviceUsesSV2TranslatorBridge(ctx, sqlc.AnyDeviceUsesSV2TranslatorBridgeParams{
+		OrganizationID: orgID,
+		DeviceIds:      []int64{device.DatabaseID},
+	})
+	require.NoError(t, err)
+	assert.True(t, usesBridge)
+
+	// 3. A later CheckConfiguration saves a verified observation for assignment_version = 2.
+	require.NoError(t, q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{
+		OrganizationID:    orgID,
+		TargetKind:        poolconfigurations.TargetDevice,
+		TargetID:          device.DatabaseID,
+		AssignmentVersion: 2,
+		State:             "verified",
+		ResultCode:        "",
+	}))
+
+	// The verified observation retires the old bridge across the view and both guards.
+	active, err = store.ListActive(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, active)
+	bridged, err = q.IsDeviceLastAppliedPoolSV2Bridged(ctx, sqlc.IsDeviceLastAppliedPoolSV2BridgedParams{
+		OrganizationID: orgID,
+		DeviceID:       device.DatabaseID,
+	})
+	require.NoError(t, err)
+	assert.False(t, bridged)
+	usesBridge, err = q.AnyDeviceUsesSV2TranslatorBridge(ctx, sqlc.AnyDeviceUsesSV2TranslatorBridgeParams{
+		OrganizationID: orgID,
+		DeviceIds:      []int64{device.DatabaseID},
+	})
+	require.NoError(t, err)
+	assert.False(t, usesBridge)
+}
+
 func completeTestClear(
 	t *testing.T,
 	conn *sql.DB,
