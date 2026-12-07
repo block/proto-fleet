@@ -132,10 +132,28 @@ OR EXISTS (
             AND newer.target_kind = 'device'
             AND newer.target_id = prev.target_id
             AND (
-                (newer_op.kind = 'apply' AND newer.confirmed_at IS NOT NULL)
-                OR (newer_op.kind = 'clear' AND newer.state = 'completed')
+                (
+                    (
+                        (newer_op.kind = 'apply' AND newer.confirmed_at IS NOT NULL)
+                        OR (newer_op.kind = 'clear' AND newer.state = 'completed')
+                    )
+                    AND (newer.assignment_version, COALESCE(newer.confirmed_at, newer.updated_at))
+                      > (prev.assignment_version, COALESCE(prev.applied_at, prev.updated_at))
+                )
+                OR (
+                    newer_op.kind = 'apply'
+                    AND EXISTS (
+                        SELECT 1
+                        FROM pool_configuration_observation obs
+                        WHERE obs.organization_id = newer.organization_id
+                          AND obs.target_kind = newer.target_kind
+                          AND obs.target_id = newer.target_id
+                          AND obs.assignment_version = newer.assignment_version
+                          AND (obs.state = 'verified' OR obs.last_verified_at IS NOT NULL)
+                          AND (newer.assignment_version, COALESCE(obs.last_verified_at, obs.observed_at))
+                            > (prev.assignment_version, COALESCE(prev.applied_at, prev.updated_at))
+                    )
+                )
             )
-            AND (newer.assignment_version, COALESCE(newer.confirmed_at, newer.updated_at))
-              > (prev.assignment_version, COALESCE(prev.applied_at, prev.updated_at))
       )
 );

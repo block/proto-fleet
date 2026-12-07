@@ -306,6 +306,23 @@ func (m *Manager) reconcile(ctx context.Context) {
 			}(r)
 		}
 		wg.Wait()
+		if ctx.Err() != nil {
+			return
+		}
+		// Refresh active routes after starting pending translators so routes
+		// added via EnsureRoute during a slow start pass are not mistakenly
+		// evicted as idle.
+		refreshed, refreshErr := m.routes.ListActive(ctx)
+		if refreshErr != nil {
+			if ctx.Err() == nil {
+				slog.WarnContext(ctx, "failed to refresh active SV2 translator routes before idle cleanup", "error", refreshErr)
+			}
+			return
+		}
+		desiredByPort = make(map[int32]Route, len(refreshed))
+		for _, r := range refreshed {
+			desiredByPort[r.ListenPort] = r
+		}
 	}
 
 	now := time.Now()

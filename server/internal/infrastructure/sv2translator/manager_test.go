@@ -894,3 +894,110 @@ func TestManagerEnsureRouteWaitsForRestartedListener(t *testing.T) {
 	require.NoError(t, err)
 	_ = conn.Close()
 }
+
+func TestManagerReconcileRefreshesActiveRoutesBeforeStoppingIdle(t *testing.T) {
+	cfg, err := testutil.GetTestConfig()
+	require.NoError(t, err)
+	database := testutil.NewDatabaseService(t, cfg)
+	ctx := t.Context()
+	conn := database.DB
+
+	const (
+		upstreamA = "stratum2+tcp://slow-start.example.com:3336/" + testAuthorityKey
+		upstreamB = "stratum2+tcp://mid-pass.example.com:3336/" + testAuthorityKey
+	)
+
+	user := database.CreateSuperAdminUser()
+	orgID := user.OrganizationID
+	userID := user.DatabaseID
+	device := database.CreateDevice(orgID, "antminer")
+	enc, err := encrypt.NewService(&encrypt.Config{ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32))})
+	require.NoError(t, err)
+	repo := poolconfigurations.NewRepository(enc)
+	scope := poolconfigurations.Scope{OrganizationID: orgID}
+	target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: device.DatabaseID, DeviceID: device.DatabaseID}
+	port := reserveBridgeTestPort(t)
+	store, err := NewSQLRouteStoreWithPortRange(conn, port, port+5)
+	require.NoError(t, err)
+
+	cfgA, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, tq, scope, poolconfigurations.RevisionOptions{
+			Name:  "SV2 A",
+			Slots: []poolconfigurations.SlotOptions{{URL: upstreamA, Username: "alice"}},
+		})
+	})
+	require.NoError(t, err)
+	cfgB, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (poolconfigurations.Configuration, error) {
+		return repo.Create(ctx, tq, scope, poolconfigurations.RevisionOptions{
+			Name:  "SV2 B",
+			Slots: []poolconfigurations.SlotOptions{{URL: upstreamB, Username: "bob"}},
+		})
+	})
+	require.NoError(t, err)
+	_, err = store.GetOrCreate(ctx, orgID, upstreamA, "alice")
+	require.NoError(t, err)
+	_, err = db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, tq, scope, userID, cfgA.ID, cfgA.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ReviewedBinding: `{"sv2_bridge":true}`,
+		}})
+	})
+	require.NoError(t, err)
+
+	baseStarter := tcpFakeStarter(t, nil)
+	startedA := make(chan struct{})
+	releaseA := make(chan struct{})
+	var aHooked atomic.Bool
+	starter := func(bin, cfgPath string) (func() error, func(), error) {
+		raw, readErr := os.ReadFile(cfgPath)
+		if readErr == nil && regexp.MustCompile(`slow-start\.example\.com`).Match(raw) && aHooked.CompareAndSwap(false, true) {
+			close(startedA)
+			<-releaseA
+		}
+		return baseStarter(bin, cfgPath)
+	}
+
+	mgr, err := newManager(Config{
+		Enabled:       true,
+		BinaryPath:    "translator_sv2",
+		DataDir:       t.TempDir(),
+		ListenAddress: "127.0.0.1",
+		StartTimeout:  2 * time.Second,
+	}, store, starter)
+	require.NoError(t, err)
+	mgr.idleGrace = 40 * time.Millisecond
+	t.Cleanup(mgr.stopAll)
+
+	reconcileDone := make(chan struct{})
+	go func() {
+		defer close(reconcileDone)
+		mgr.reconcile(ctx)
+	}()
+
+	// Wait until reconcile is inside the start phase for route A, then add route B
+	// via EnsureRoute and activate it in PostgreSQL while aging past idleGrace.
+	<-startedA
+	_, _, err = mgr.EnsureRoute(ctx, orgID, upstreamB, "bob", "127.0.0.1")
+	require.NoError(t, err)
+	routeB, ok, err := store.Get(ctx, orgID, upstreamB, "bob")
+	require.NoError(t, err)
+	require.True(t, ok)
+	_, err = db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, tq, scope, userID, cfgB.ID, cfgB.RevisionID, []poolconfigurations.AssignmentChange{{
+			Target:          target,
+			ExpectedVersion: 1,
+			ReviewedBinding: `{"sv2_bridge":true}`,
+		}})
+	})
+	require.NoError(t, err)
+
+	time.Sleep(60 * time.Millisecond)
+	close(releaseA)
+	<-reconcileDone
+
+	// Route B must still be running after reconcile refreshed active routes before idle eviction.
+	mgr.mu.Lock()
+	_, stillActive := mgr.active[routeB.ListenPort]
+	mgr.mu.Unlock()
+	assert.True(t, stillActive, "route added during a slow reconcile start pass must not be evicted")
+}
