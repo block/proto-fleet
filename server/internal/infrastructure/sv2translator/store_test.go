@@ -1082,6 +1082,32 @@ func TestSQLRouteStoreVerifiedObservationRetiresPriorBridge(t *testing.T) {
 		return repo.FinishTarget(ctx, tq, scope, op1.ID, target, attempt1, "verified", "")
 	}))
 
+	// 1b. A CheckConfiguration verified observation on the SAME bridged assignment_version = 1
+	// must NOT self-retire the active bridge route or dependency guards.
+	require.NoError(t, q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{
+		OrganizationID:    orgID,
+		TargetKind:        poolconfigurations.TargetDevice,
+		TargetID:          device.DatabaseID,
+		AssignmentVersion: 1,
+		State:             "verified",
+		ResultCode:        "",
+	}))
+	activeAfterSelfCheck, err := store.ListActive(ctx)
+	require.NoError(t, err)
+	require.Len(t, activeAfterSelfCheck, 1, "verified observation on the same bridged assignment version must keep the bridge active")
+	bridgedAfterSelfCheck, err := q.IsDeviceLastAppliedPoolSV2Bridged(ctx, sqlc.IsDeviceLastAppliedPoolSV2BridgedParams{
+		OrganizationID: orgID,
+		DeviceID:       device.DatabaseID,
+	})
+	require.NoError(t, err)
+	assert.True(t, bridgedAfterSelfCheck)
+	usesAfterSelfCheck, err := q.AnyDeviceUsesSV2TranslatorBridge(ctx, sqlc.AnyDeviceUsesSV2TranslatorBridgeParams{
+		OrganizationID: orgID,
+		DeviceIds:      []int64{device.DatabaseID},
+	})
+	require.NoError(t, err)
+	assert.True(t, usesAfterSelfCheck)
+
 	// 2. Replace with SV1 (assignment_version = 2) that initially reports "different"
 	// so confirmed_at remains NULL on the operation target.
 	op2, err := db.WithTransaction(ctx, conn, func(tq sqlc.Querier) (poolconfigurations.Operation, error) {
