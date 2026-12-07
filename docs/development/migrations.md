@@ -774,20 +774,21 @@ force a version or replay the renumbered migrations against them.
 Migration 1123 clears the stored inputs of completed miner password commands.
 It adds a trigger that clears the inputs when a password command succeeds or
 fails. The target release encrypts the inputs of a direct password command
-with the Fleet service key. When `fleetd` starts, it converts pending plaintext
-commands to that format before a worker takes them.
+with the Fleet service key. It does not convert a plaintext command from an
+earlier build.
 
-Migration 1123 requires a stopped-application upgrade. Stop every Fleet API
-replica, standby, and worker of an earlier build before the target release
-starts. Do not mix builds in a rolling deployment. No schema guard enforces
-this procedure, and an earlier build cannot share the queue:
+Migration 1123 requires a stopped-application upgrade. Let pending password
+changes finish. Then stop every Fleet API replica, standby, and worker of an
+earlier build before the target release starts. Do not mix builds in a rolling
+deployment. No schema guard enforces this procedure, and an earlier build
+cannot share the queue:
 
 - An earlier build does not read the encrypted format. It reads a direct
   command from the target release as a password change with empty passwords.
-- An earlier build queues plaintext commands. The conversion runs only at
-  startup. A worker of the target release fails a plaintext command that
-  arrives later with `invalid encrypted password update`, and the trigger
-  clears its inputs. Submit that password change again.
+- A worker of the target release fails a plaintext command from an earlier
+  build with `invalid encrypted password update`, and the trigger clears its
+  inputs. This includes a command that is pending at the upgrade. Submit that
+  password change again.
 
 A binary older than 1123 rejects the 1123 checkpoint, so an application
 rollback alone does not start. Normal application rollback and

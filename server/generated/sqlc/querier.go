@@ -2395,7 +2395,6 @@ type Querier interface {
 	// Organization locks do not serialize issuers in different organizations, so
 	// each candidate code is reserved until the issuing transaction ends.
 	LockInvitationTokenHash(ctx context.Context, tokenHash string) error
-	LockLegacyPasswordCommands(ctx context.Context, batchSize int32) ([]LockLegacyPasswordCommandsRow, error)
 	// A maintenance import must also exclude new rows from the legacy library.
 	LockLegacyPoolLibraryForImport(ctx context.Context) error
 	LockMaintenanceBuildingForTicket(ctx context.Context, arg LockMaintenanceBuildingForTicketParams) (int64, error)
@@ -2742,7 +2741,6 @@ type Querier interface {
 	RenewCurtailmentAutomationScheduleRevision(ctx context.Context, ruleID int64) error
 	RenewFleetRuntimeLease(ctx context.Context, arg RenewFleetRuntimeLeaseParams) (RenewFleetRuntimeLeaseRow, error)
 	RepairTicketContainsModule(ctx context.Context, arg RepairTicketContainsModuleParams) (bool, error)
-	ReplaceLegacyPasswordCommandPayload(ctx context.Context, arg ReplaceLegacyPasswordCommandPayloadParams) (int64, error)
 	// Timestamp indexes are conservative candidates. Original typed intervals remain
 	// authoritative in calculation; no stored value or interval is clipped.
 	ReportingContextSize(ctx context.Context, arg ReportingContextSizeParams) (ReportingContextSizeRow, error)

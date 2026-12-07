@@ -774,11 +774,13 @@ is canceled. The queue retains the status and command history without a
 fixed expiry. Backup retention follows the backup operator's policy.
 Clearing a queue row does not change an existing backup.
 
-Stop every Fleet process of an earlier release before you upgrade the
-database. This includes API replicas and standbys. Do not mix releases in a
-rolling deployment. At startup, Fleet converts pending direct password
-commands before it accepts new work. Interrupted commands follow the usual
-restart procedure. An earlier release cannot start on the upgraded database.
+Let pending password changes finish before you upgrade. Then stop every
+Fleet process of an earlier release before you upgrade the database. This
+includes API replicas and standbys. Do not mix releases in a rolling
+deployment. Fleet does not run a plaintext command from an earlier release.
+It fails the command and clears its inputs. Interrupted commands follow the
+usual restart procedure. An earlier release cannot start on the upgraded
+database.
 See the [migration 1123 procedure](../docs/development/migrations.md#password-command-lifecycle-1123)
 before you upgrade or return to an earlier release.
 

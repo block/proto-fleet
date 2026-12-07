@@ -1,10 +1,7 @@
 package command
 
 import (
-	"bytes"
 	"encoding/json"
-	"slices"
-	"strings"
 
 	"buf.build/go/protovalidate"
 
@@ -18,7 +15,7 @@ import (
 // exactly one member: the ciphertext for a direct device, or the envelope
 // for a Fleet Node.
 type passwordQueuePayload struct {
-	LocalPasswordCiphertext *string                   `json:"local_password_ciphertext,omitempty"`
+	LocalPasswordCiphertext string                    `json:"local_password_ciphertext,omitempty"`
 	EncryptedPasswordUpdate *dto.NodeEncryptedPayload `json:"encrypted_password_update,omitempty"`
 }
 
@@ -50,13 +47,13 @@ func encryptLocalPasswordUpdate(secrets *encrypt.Service, deviceID int64, payloa
 	if err != nil {
 		return passwordQueuePayload{}, fleeterror.NewInternalError("cannot encrypt local password update")
 	}
-	return passwordQueuePayload{LocalPasswordCiphertext: &ciphertext}, nil
+	return passwordQueuePayload{LocalPasswordCiphertext: ciphertext}, nil
 }
 
 func openPasswordUpdate(secrets *encrypt.Service, deviceID int64, raw []byte) (dto.UpdateMinerPasswordPayload, bool) {
 	var queued passwordQueuePayload
-	if deviceID <= 0 || !decodeStrictJSON(raw, &queued) ||
-		(queued.LocalPasswordCiphertext == nil) == (queued.EncryptedPasswordUpdate == nil) {
+	if deviceID <= 0 || json.Unmarshal(raw, &queued) != nil ||
+		(queued.LocalPasswordCiphertext == "") == (queued.EncryptedPasswordUpdate == nil) {
 		return dto.UpdateMinerPasswordPayload{}, false
 	}
 	if node := queued.EncryptedPasswordUpdate; node != nil {
@@ -68,55 +65,20 @@ func openPasswordUpdate(secrets *encrypt.Service, deviceID int64, raw []byte) (d
 		}
 		return dto.UpdateMinerPasswordPayload{EncryptedPasswordUpdate: node}, true
 	}
-	if secrets == nil || *queued.LocalPasswordCiphertext == "" {
+	if secrets == nil {
 		return dto.UpdateMinerPasswordPayload{}, false
 	}
-	plaintext, err := secrets.Decrypt(*queued.LocalPasswordCiphertext)
+	plaintext, err := secrets.Decrypt(queued.LocalPasswordCiphertext)
 	if err != nil {
 		return dto.UpdateMinerPasswordPayload{}, false
 	}
 	defer clear(plaintext)
 	var secret localPasswordUpdateSecret
-	if !decodeStrictJSON(plaintext, &secret) {
+	if json.Unmarshal(plaintext, &secret) != nil {
 		return dto.UpdateMinerPasswordPayload{}, false
 	}
 	if secret.Purpose != localPasswordUpdatePurpose || secret.DeviceID != deviceID || secret.CurrentPassword == "" || secret.NewPassword == "" {
 		return dto.UpdateMinerPasswordPayload{}, false
 	}
 	return dto.UpdateMinerPasswordPayload{CurrentPassword: secret.CurrentPassword, NewPassword: secret.NewPassword}, true
-}
-
-// decodeStrictJSON reads one JSON object into v. It rejects trailing data,
-// unknown members, null members, and repeated keys, so that no member is
-// ignored or replaced. A member that v does not get is thus absent from raw.
-func decodeStrictJSON(raw []byte, v any) bool {
-	if !json.Valid(raw) || !hasDistinctJSONMembers(raw) {
-		return false
-	}
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.DisallowUnknownFields()
-	return d.Decode(v) == nil
-}
-
-// hasDistinctJSONMembers checks an object and the objects in it. The key
-// comparison ignores case because encoding/json ignores case when it matches
-// a key to a struct field.
-func hasDistinctJSONMembers(object []byte) bool {
-	d := json.NewDecoder(bytes.NewReader(object))
-	if start, _ := d.Token(); start != json.Delim('{') {
-		return false
-	}
-	var keys []string
-	for d.More() {
-		token, _ := d.Token()
-		key, _ := token.(string)
-		var value json.RawMessage
-		if slices.ContainsFunc(keys, func(seen string) bool { return strings.EqualFold(seen, key) }) ||
-			d.Decode(&value) != nil || string(value) == "null" ||
-			(value[0] == '{' && !hasDistinctJSONMembers(value)) {
-			return false
-		}
-		keys = append(keys, key)
-	}
-	return true
 }

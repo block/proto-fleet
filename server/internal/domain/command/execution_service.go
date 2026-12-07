@@ -167,10 +167,6 @@ func (es *ExecutionService) Start(ctx context.Context) error {
 		es.lifecycleMu.Unlock()
 		return err
 	}
-	if err := es.upgradePendingPasswordCommands(ctx); err != nil {
-		es.lifecycleMu.Unlock()
-		return err
-	}
 
 	run := newExecutionRun(ctx)
 	es.run = run

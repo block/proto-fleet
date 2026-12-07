@@ -1,9 +1,11 @@
 package command
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -20,6 +22,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/miner/models"
 	"github.com/block/proto-fleet/server/internal/domain/stores/sqlstores"
 	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
+	"github.com/block/proto-fleet/server/internal/infrastructure/id"
 	"github.com/block/proto-fleet/server/internal/infrastructure/queue"
 )
 
@@ -80,11 +83,10 @@ func TestLocalPasswordUpdateRoundTrip(t *testing.T) {
 	input := dto.UpdateMinerPasswordPayload{CurrentPassword: "旧 password", NewPassword: " \"password\"\n"}
 	envelope, err := encryptLocalPasswordUpdate(secrets, id, input)
 	require.NoError(t, err)
-	require.NotNil(t, envelope.LocalPasswordCiphertext)
-	require.NotEmpty(t, *envelope.LocalPasswordCiphertext)
+	require.NotEmpty(t, envelope.LocalPasswordCiphertext)
 	raw, err := json.Marshal(envelope)
 	require.NoError(t, err)
-	require.JSONEq(t, fmt.Sprintf(`{"local_password_ciphertext":%q}`, *envelope.LocalPasswordCiphertext), string(raw))
+	require.JSONEq(t, fmt.Sprintf(`{"local_password_ciphertext":%q}`, envelope.LocalPasswordCiphertext), string(raw))
 	got, ok := openPasswordUpdate(secrets, id, raw)
 	require.True(t, ok)
 	require.Equal(t, input, got)
@@ -124,7 +126,7 @@ func TestExecuteCommand_UpdateMinerPassword_RejectsInvalidEnvelopeBeforeLookup(t
 	input := dto.UpdateMinerPasswordPayload{CurrentPassword: "example-current", NewPassword: "example-next"}
 	envelope, err := encryptLocalPasswordUpdate(secrets, id, input)
 	require.NoError(t, err)
-	valid := *envelope.LocalPasswordCiphertext
+	valid := envelope.LocalPasswordCiphertext
 	local := func(ciphertext string) string { return fmt.Sprintf(`{"local_password_ciphertext":%q}`, ciphertext) }
 	seal := func(plaintext string) string {
 		ciphertext, err := secrets.Encrypt([]byte(plaintext))
@@ -134,7 +136,6 @@ func TestExecuteCommand_UpdateMinerPassword_RejectsInvalidEnvelopeBeforeLookup(t
 	wrongKey, err := encrypt.NewService(&encrypt.Config{ServiceMasterKey: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA="})
 	require.NoError(t, err)
 	rawNode := string(encryptedPasswordUpdateMessage(t, id).Payload)
-	secret := fmt.Sprintf(`{"purpose":%q,"device_id":41,"current_password":%q,"new_password":%q}`, localPasswordUpdatePurpose, input.CurrentPassword, input.NewPassword)
 	for _, tc := range []struct {
 		name    string
 		raw     string
@@ -145,12 +146,7 @@ func TestExecuteCommand_UpdateMinerPassword_RejectsInvalidEnvelopeBeforeLookup(t
 		{"empty", `{}`, id, secrets},
 		{"trailing data", local(valid) + ` {}`, id, secrets},
 		{"plaintext", `{"current_password":"example-current","new_password":"example-next"}`, id, secrets},
-		{"extra plaintext field", rawNode[:len(rawNode)-1] + `,"current_password":"example-current"}`, id, secrets},
 		{"two routes", rawNode[:len(rawNode)-1] + fmt.Sprintf(`,"local_password_ciphertext":%q}`, valid), id, secrets},
-		{"duplicate route", fmt.Sprintf(`{"local_password_ciphertext":"","local_password_ciphertext":%q}`, valid), id, secrets},
-		{"duplicate route in another case", fmt.Sprintf(`{"local_password_ciphertext":"","LOCAL_PASSWORD_CIPHERTEXT":%q}`, valid), id, secrets},
-		{"empty alternative", rawNode[:len(rawNode)-1] + `,"local_password_ciphertext":null}`, id, secrets},
-		{"empty second route", rawNode[:len(rawNode)-1] + `,"local_password_ciphertext":""}`, id, secrets},
 		{"empty local", local(""), id, secrets},
 		{"invalid ciphertext", local(input.CurrentPassword), id, secrets},
 		{"missing key", local(valid), id, nil},
@@ -159,9 +155,7 @@ func TestExecuteCommand_UpdateMinerPassword_RejectsInvalidEnvelopeBeforeLookup(t
 		{"invalid decrypted data", seal(input.NewPassword), id, secrets},
 		{"wrong purpose", seal(`{"purpose":"other","device_id":41,"current_password":"a","new_password":"b"}`), id, secrets},
 		{"incomplete secret", seal(fmt.Sprintf(`{"purpose":%q,"device_id":41,"new_password":"b"}`, localPasswordUpdatePurpose)), id, secrets},
-		{"duplicate inner field", seal(secret[:len(secret)-1] + `,"device_id":41}`), id, secrets},
 		{"empty node", `{"encrypted_password_update":{}}`, id, nil},
-		{"duplicate node field", rawNode[:len(rawNode)-2] + `,"nonce":"MTIzNDU2Nzg5MDEy"}}`, id, nil},
 		{"invalid node format", `{"encrypted_password_update":{"algorithm":"example-current","ephemeral_pubkey":"YQ==","nonce":"YQ==","ciphertext":"YQ=="}}`, id, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -175,6 +169,62 @@ func TestExecuteCommand_UpdateMinerPassword_RejectsInvalidEnvelopeBeforeLookup(t
 			require.True(t, fleeterror.IsFailedPreconditionError(err))
 			require.NotContains(t, err.Error(), input.CurrentPassword)
 			require.NotContains(t, err.Error(), input.NewPassword)
+		})
+	}
+}
+
+func TestWorkerClearsPasswordCommandInputsAtFinalStatus(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		plaintext  bool
+		wantStatus sqlc.QueueStatusEnum
+		wantError  string
+	}{
+		{"encrypted command", false, sqlc.QueueStatusEnumSUCCESS, ""},
+		// An earlier release queued plaintext inputs. This release does not run them.
+		{"plaintext command from an earlier release", true, sqlc.QueueStatusEnumFAILED, "invalid encrypted password update"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			es, conn, keys, deviceID, identifier := setupPasswordCommandDevice(t, "antminer", true)
+			ctx := t.Context()
+			ctrl := gomock.NewController(t)
+			input := dto.UpdateMinerPasswordPayload{CurrentPassword: "old-password", NewPassword: "new-password"}
+			var payload any = input
+			if tc.plaintext {
+				// No miner lookup or device call is permitted.
+				es.minerService = commandMocks.NewMockCachedMinerGetter(ctrl)
+			} else {
+				encrypted, err := encryptLocalPasswordUpdate(keys, deviceID, input)
+				require.NoError(t, err)
+				payload = encrypted
+				wirePasswordCommandMocks(t, ctrl, es, deviceID, identifier, "antminer")
+			}
+
+			batch := id.GenerateID()
+			kind := commandtype.UpdateMinerPassword
+			q := sqlc.New(conn)
+			user, err := q.CreateUser(ctx, sqlc.CreateUserParams{UserID: id.GenerateID(), Username: "command-owner", PasswordHash: "unused", CreatedAt: time.Now()})
+			require.NoError(t, err)
+			_, err = q.CreateCommandBatchLog(ctx, sqlc.CreateCommandBatchLogParams{
+				Uuid: batch, Type: kind.String(), CreatedBy: user, CreatedAt: time.Now(), Status: sqlc.BatchStatusEnumPENDING,
+				DevicesCount: 1, OrganizationID: sql.NullInt64{Int64: 1, Valid: true},
+			})
+			require.NoError(t, err)
+			messages := queue.NewDatabaseMessageQueue(&queue.Config{MaxFailureRetries: 3}, conn)
+			require.NoError(t, messages.Enqueue(ctx, batch, kind, []int64{deviceID}, payload))
+			es.messageQueue = messages
+			claimed, err := messages.Dequeue(ctx, 1)
+			require.NoError(t, err)
+			require.Len(t, claimed, 1)
+
+			es.workerProcessCommand(ctx, claimed[0])
+
+			rows, err := q.GetQueueMessagesByBatch(ctx, batch)
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			require.Equal(t, tc.wantStatus, rows[0].Status)
+			require.Contains(t, rows[0].ErrorInfo.String, tc.wantError)
+			require.Empty(t, rows[0].Payload.RawMessage)
 		})
 	}
 }

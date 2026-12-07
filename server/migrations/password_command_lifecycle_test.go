@@ -2,7 +2,6 @@ package migrations_test
 
 import (
 	"database/sql"
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -10,7 +9,6 @@ import (
 	"github.com/block/proto-fleet/server/internal/testutil"
 	"github.com/block/proto-fleet/server/migrations"
 	"github.com/google/uuid"
-	"github.com/sqlc-dev/pqtype"
 	"github.com/stretchr/testify/require"
 )
 
@@ -213,51 +211,4 @@ func TestPasswordCommandTerminalTransitions(t *testing.T) {
 			require.True(t, recorded)
 		})
 	}
-}
-
-func TestPasswordCommandUpgradeLocksPendingRowsInOrder(t *testing.T) {
-	f := newPasswordQueueFixture(t)
-	ctx := t.Context()
-	f.insert(t, passwordCommand, "PENDING", nodePayload)
-	f.insert(t, passwordCommand, "PROCESSING", legacyPayload)
-	f.insert(t, "Reboot", "PENDING", legacyPayload)
-	first := f.insert(t, passwordCommand, "PENDING", `{"new_password":"new"}`)
-	second := f.insert(t, passwordCommand, "PENDING", `{"current_password":"old"}`)
-	mixed := f.insert(t, passwordCommand, "PENDING", `{"encrypted_password_update":{},"new_password":""}`)
-	before := f.history(t)
-
-	tx, err := f.db.BeginTx(ctx, nil)
-	require.NoError(t, err)
-	defer tx.Rollback()
-	q := sqlc.New(tx)
-	rows, err := q.LockLegacyPasswordCommands(ctx, 1)
-	require.NoError(t, err)
-	require.Len(t, rows, 1)
-	require.Equal(t, first, rows[0].ID)
-	require.Equal(t, f.deviceID, rows[0].DeviceID)
-
-	// A competing reader must wait for the first row, not skip it.
-	other, err := f.db.BeginTx(ctx, nil)
-	require.NoError(t, err)
-	defer other.Rollback()
-	_, err = other.ExecContext(ctx, `SET LOCAL lock_timeout='100ms'`)
-	require.NoError(t, err)
-	_, err = sqlc.New(other).LockLegacyPasswordCommands(ctx, 1)
-	require.ErrorContains(t, err, "lock timeout")
-	require.NoError(t, other.Rollback())
-
-	params := sqlc.ReplaceLegacyPasswordCommandPayloadParams{
-		ID: first, Payload: pqtype.NullRawMessage{RawMessage: json.RawMessage(`{"replacement":true}`), Valid: true},
-	}
-	n, err := q.ReplaceLegacyPasswordCommandPayload(ctx, params)
-	require.NoError(t, err)
-	require.EqualValues(t, 1, n)
-	rows, err = q.LockLegacyPasswordCommands(ctx, 2)
-	require.NoError(t, err)
-	require.Len(t, rows, 2)
-	require.Equal(t, second, rows[0].ID)
-	require.Equal(t, mixed, rows[1].ID)
-	require.NoError(t, tx.Commit())
-	require.Equal(t, before, f.history(t), "conversion must not change queue timestamps or order")
-	f.check(t, first, "PENDING", `{"replacement":true}`)
 }

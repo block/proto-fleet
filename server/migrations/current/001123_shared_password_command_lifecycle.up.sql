@@ -15,12 +15,12 @@ FOR EACH ROW WHEN (
 )
 EXECUTE FUNCTION clear_terminal_password_command_payload();
 
--- A payload-only upgrade is not queue activity. Keep its original timestamp.
+-- Clearing a terminal payload is not queue activity. Keep its original timestamp.
 CREATE FUNCTION update_queue_message_timestamp() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
     IF NEW.command_type = 'UpdateMinerPassword' AND NEW.status = OLD.status
-       AND NEW.status IN ('PENDING', 'SUCCESS', 'FAILED')
+       AND NEW.status IN ('SUCCESS', 'FAILED')
        AND NEW.payload IS DISTINCT FROM OLD.payload THEN
         IF (to_jsonb(NEW) - 'payload') = (to_jsonb(OLD) - 'payload') THEN
             RETURN NEW;
