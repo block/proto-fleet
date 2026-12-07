@@ -12,16 +12,17 @@ import (
 	"github.com/sqlc-dev/pqtype"
 )
 
+const passwordCommandUpgradeBatchSize = 100
+
 // upgradePendingPasswordCommands runs after restart recovery and before the
 // worker accepts work. Each committed batch can be skipped on the next start.
 func (es *ExecutionService) upgradePendingPasswordCommands(ctx context.Context) error {
 	if es.conn == nil {
 		return nil
 	}
-	const batchSize = 100
 	for {
 		n, err := db.WithTransactionTimeout(ctx, es.conn, runtimepolicy.CommandTransactionBound, func(q sqlc.Querier) (int, error) {
-			rows, err := q.LockLegacyPasswordCommands(ctx, batchSize)
+			rows, err := q.LockLegacyPasswordCommands(ctx, passwordCommandUpgradeBatchSize)
 			if err != nil {
 				return 0, err
 			}
@@ -45,25 +46,25 @@ func (es *ExecutionService) upgradePendingPasswordCommands(ctx context.Context) 
 		if err != nil {
 			return fmt.Errorf("upgrade pending password commands: %w", err)
 		}
-		if n < batchSize {
+		if n < passwordCommandUpgradeBatchSize {
 			return nil
 		}
 	}
 }
 
 func (es *ExecutionService) upgradePasswordCommandPayload(deviceID int64, raw json.RawMessage) (json.RawMessage, error) {
+	// An invalid row gets an empty ciphertext. The worker then records an
+	// ordinary invalid-command result for this device. One invalid row must
+	// not stop other devices from starting.
+	upgraded := passwordQueuePayload{LocalPasswordCiphertext: new(string)}
 	var old dto.UpdateMinerPasswordPayload
-	if !readPasswordFields(raw, 2, map[string]any{"current_password": &old.CurrentPassword, "new_password": &old.NewPassword}) ||
-		old.CurrentPassword == "" || old.NewPassword == "" {
-		// Let the worker record an ordinary invalid-command result for this
-		// device. One invalid row must not stop other devices from starting.
-		return json.RawMessage(`{"local_password_ciphertext":""}`), nil
+	if decodeStrictJSON(raw, &old) && old.EncryptedPasswordUpdate == nil && old.CurrentPassword != "" && old.NewPassword != "" {
+		var err error
+		if upgraded, err = encryptLocalPasswordUpdate(es.encryptService, deviceID, old); err != nil {
+			return nil, err
+		}
 	}
-	envelope, err := encryptLocalPasswordUpdate(es.encryptService, deviceID, old)
-	if err != nil {
-		return nil, err
-	}
-	encoded, err := json.Marshal(envelope)
+	encoded, err := json.Marshal(upgraded)
 	if err != nil {
 		return nil, fmt.Errorf("encode upgraded password command: %w", err)
 	}

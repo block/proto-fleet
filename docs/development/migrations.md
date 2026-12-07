@@ -768,3 +768,36 @@ Development databases that applied the earlier unmerged sequences at 1082–1083
 1085–1086, 1092–1093, 1097–1098, or 1098–1099 have a different schema at those
 versions. Preserve those databases and use a fresh development database. Do not
 force a version or replay the renumbered migrations against them.
+
+## Password command lifecycle (1123)
+
+Migration 1123 clears the stored inputs of completed miner password commands.
+It adds a trigger that clears the inputs when a password command succeeds or
+fails. The target release encrypts the inputs of a direct password command
+with the Fleet service key. When `fleetd` starts, it converts pending plaintext
+commands to that format before a worker takes them.
+
+Migration 1123 requires a stopped-application upgrade. Stop every Fleet API
+replica, standby, and worker of an earlier build before the target release
+starts. Do not mix builds in a rolling deployment. No schema guard enforces
+this procedure, and an earlier build cannot share the queue:
+
+- An earlier build does not read the encrypted format. It reads a direct
+  command from the target release as a password change with empty passwords.
+- An earlier build queues plaintext commands. The conversion runs only at
+  startup. A worker of the target release fails a plaintext command that
+  arrives later with `invalid encrypted password update`, and the trigger
+  clears its inputs. Submit that password change again.
+
+A binary older than 1123 rejects the 1123 checkpoint, so an application
+rollback alone does not start. Normal application rollback and
+`fleet-db-transition` do not run down migrations. Prefer to fix forward. To
+return to an earlier build, restore the coordinated pre-upgrade database backup
+with the matching application. The restore loses later writes and brings back
+the inputs that migration 1123 cleared.
+
+The 1123 down migration does not restore cleared inputs. It refuses while a
+pending or in-progress direct command has the encrypted format, because an
+earlier build cannot run that command. Let those commands finish on the target
+release first. Do not set them to `FAILED` with manual SQL, because that
+bypasses the command audit log.

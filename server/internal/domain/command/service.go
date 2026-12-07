@@ -941,9 +941,7 @@ func (s *Service) prepareUpdateMinerPasswordDispatch(ctx context.Context, orgID 
 			}
 			dispatches = append(dispatches, queue.EnqueueMessage{
 				DeviceID: device.id,
-				Payload: dto.UpdateMinerPasswordPayload{
-					EncryptedPasswordUpdate: protoNodeEncryptedPayloadToDTO(encrypted),
-				},
+				Payload:  passwordQueuePayload{EncryptedPasswordUpdate: protoNodeEncryptedPayloadToDTO(encrypted)},
 			})
 			continue
 		}

@@ -61,6 +61,10 @@ func TestUpdateMinerPasswordQueuesMixedRoutes(t *testing.T) {
 	got, ok := openPasswordUpdate(secrets, localID, byDevice[localID])
 	require.True(t, ok)
 	require.Equal(t, input, got)
+	// The worker must accept the Node payload that dispatch queues.
+	nodePayload, ok := openPasswordUpdate(nil, nodeID, byDevice[nodeID])
+	require.True(t, ok)
+	require.NotNil(t, nodePayload.EncryptedPasswordUpdate)
 	var nodeAction gatewaypb.UpdateMinerPasswordAction
 	require.NoError(t, protojson.Unmarshal(byDevice[nodeID], &nodeAction))
 	nodeSecret, err := passwordupdate.Decrypt(privateKey, nodeAction.GetEncryptedPasswordUpdate(), nodeMiner)
@@ -76,10 +80,11 @@ func TestLocalPasswordUpdateRoundTrip(t *testing.T) {
 	input := dto.UpdateMinerPasswordPayload{CurrentPassword: "旧 password", NewPassword: " \"password\"\n"}
 	envelope, err := encryptLocalPasswordUpdate(secrets, id, input)
 	require.NoError(t, err)
-	require.NotEmpty(t, envelope.LocalPasswordCiphertext)
+	require.NotNil(t, envelope.LocalPasswordCiphertext)
+	require.NotEmpty(t, *envelope.LocalPasswordCiphertext)
 	raw, err := json.Marshal(envelope)
 	require.NoError(t, err)
-	require.JSONEq(t, fmt.Sprintf(`{"local_password_ciphertext":%q}`, envelope.LocalPasswordCiphertext), string(raw))
+	require.JSONEq(t, fmt.Sprintf(`{"local_password_ciphertext":%q}`, *envelope.LocalPasswordCiphertext), string(raw))
 	got, ok := openPasswordUpdate(secrets, id, raw)
 	require.True(t, ok)
 	require.Equal(t, input, got)
@@ -117,8 +122,9 @@ func TestExecuteCommand_UpdateMinerPassword_RejectsInvalidEnvelopeBeforeLookup(t
 	const id int64 = 41
 	secrets := newPasswordTestSecrets(t)
 	input := dto.UpdateMinerPasswordPayload{CurrentPassword: "example-current", NewPassword: "example-next"}
-	valid, err := encryptLocalPasswordUpdate(secrets, id, input)
+	envelope, err := encryptLocalPasswordUpdate(secrets, id, input)
 	require.NoError(t, err)
+	valid := *envelope.LocalPasswordCiphertext
 	local := func(ciphertext string) string { return fmt.Sprintf(`{"local_password_ciphertext":%q}`, ciphertext) }
 	seal := func(plaintext string) string {
 		ciphertext, err := secrets.Encrypt([]byte(plaintext))
@@ -137,22 +143,25 @@ func TestExecuteCommand_UpdateMinerPassword_RejectsInvalidEnvelopeBeforeLookup(t
 	}{
 		{"malformed", `{`, id, secrets},
 		{"empty", `{}`, id, secrets},
-		{"trailing data", local(valid.LocalPasswordCiphertext) + ` {}`, id, secrets},
+		{"trailing data", local(valid) + ` {}`, id, secrets},
 		{"plaintext", `{"current_password":"example-current","new_password":"example-next"}`, id, secrets},
 		{"extra plaintext field", rawNode[:len(rawNode)-1] + `,"current_password":"example-current"}`, id, secrets},
-		{"two routes", rawNode[:len(rawNode)-1] + fmt.Sprintf(`,"local_password_ciphertext":%q}`, valid.LocalPasswordCiphertext), id, secrets},
-		{"duplicate route", fmt.Sprintf(`{"local_password_ciphertext":"","local_password_ciphertext":%q}`, valid.LocalPasswordCiphertext), id, secrets},
+		{"two routes", rawNode[:len(rawNode)-1] + fmt.Sprintf(`,"local_password_ciphertext":%q}`, valid), id, secrets},
+		{"duplicate route", fmt.Sprintf(`{"local_password_ciphertext":"","local_password_ciphertext":%q}`, valid), id, secrets},
+		{"duplicate route in another case", fmt.Sprintf(`{"local_password_ciphertext":"","LOCAL_PASSWORD_CIPHERTEXT":%q}`, valid), id, secrets},
 		{"empty alternative", rawNode[:len(rawNode)-1] + `,"local_password_ciphertext":null}`, id, secrets},
+		{"empty second route", rawNode[:len(rawNode)-1] + `,"local_password_ciphertext":""}`, id, secrets},
 		{"empty local", local(""), id, secrets},
 		{"invalid ciphertext", local(input.CurrentPassword), id, secrets},
-		{"missing key", local(valid.LocalPasswordCiphertext), id, nil},
-		{"wrong key", local(valid.LocalPasswordCiphertext), id, wrongKey},
-		{"wrong device", local(valid.LocalPasswordCiphertext), id + 1, secrets},
+		{"missing key", local(valid), id, nil},
+		{"wrong key", local(valid), id, wrongKey},
+		{"wrong device", local(valid), id + 1, secrets},
 		{"invalid decrypted data", seal(input.NewPassword), id, secrets},
 		{"wrong purpose", seal(`{"purpose":"other","device_id":41,"current_password":"a","new_password":"b"}`), id, secrets},
 		{"incomplete secret", seal(fmt.Sprintf(`{"purpose":%q,"device_id":41,"new_password":"b"}`, localPasswordUpdatePurpose)), id, secrets},
 		{"duplicate inner field", seal(secret[:len(secret)-1] + `,"device_id":41}`), id, secrets},
 		{"empty node", `{"encrypted_password_update":{}}`, id, nil},
+		{"duplicate node field", rawNode[:len(rawNode)-2] + `,"nonce":"MTIzNDU2Nzg5MDEy"}}`, id, nil},
 		{"invalid node format", `{"encrypted_password_update":{"algorithm":"example-current","ephemeral_pubkey":"YQ==","nonce":"YQ==","ciphertext":"YQ=="}}`, id, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
