@@ -22,6 +22,7 @@ import AlertInstancesModal from "@/protoFleet/features/alerts/components/AlertIn
 import type { ActiveAlertGroup } from "@/protoFleet/features/alerts/types";
 import { usePageBackground } from "@/protoFleet/hooks/usePageBackground";
 import { scopedPath, useRouteSiteScope } from "@/protoFleet/routing/siteScope";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { useHasPermission } from "@/protoFleet/store";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 import { Alert, Menu } from "@/shared/assets/icons";
@@ -72,6 +73,7 @@ interface HeaderWidgetsProps {
 }
 
 const headerWidgetEnabled = true;
+const emptySiteIds = new Set<string>();
 const noActiveAlerts: UseActiveAlertsPillDataResult = {
   groups: [],
   error: null,
@@ -224,6 +226,13 @@ function PageHeader({
   const hasDismissedSetup = Boolean(dismissedSetup);
   const canReadCurtailment = useHasPermission("curtailment:read");
   const { sites, sitesError, refetchSites, visible: showSitePicker } = useHeaderSitePicker();
+
+  // SitePicker validates populated catalogs. Keep empty-catalog validation
+  // mounted here because an empty picker is omitted with the header row.
+  const canReadSites = useHasPermission("site:read");
+  useActiveSite({
+    knownSiteIds: canReadSites && sites?.length === 0 && sitesError == null ? emptySiteIds : undefined,
+  });
 
   const handleCompleteSetup = () => {
     setDismissedSetup(false);
