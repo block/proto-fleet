@@ -179,7 +179,7 @@ describe("RowActionsMenu", () => {
   });
 });
 
-it.each([false, true])("hides unavailable actions on phone=%s and retains the trigger while checking", (isPhone) => {
+it.each([false, true])("hides empty menus on phone=%s until an action is available", (isPhone) => {
   mockUseWindowDimensions.mockReturnValue({ isPhone });
   const onOpenChange = vi.fn();
   const onClick = vi.fn();
@@ -190,8 +190,8 @@ it.each([false, true])("hides unavailable actions on phone=%s and retains the tr
       actions={[{ label: "Edit pool configuration", disabled: true, onClick }]}
     />,
   );
-  fireEvent.click(screen.getByTestId("row-actions-menu-trigger"));
-  expect(onOpenChange).toHaveBeenCalledWith(true);
+  expect(screen.queryByTestId("row-actions-menu-trigger")).not.toBeInTheDocument();
+  expect(onOpenChange).not.toHaveBeenCalled();
   expect(screen.queryByText("Edit pool configuration")).not.toBeInTheDocument();
   rerender(
     <RowActionsMenu
@@ -200,6 +200,7 @@ it.each([false, true])("hides unavailable actions on phone=%s and retains the tr
       actions={[{ label: "Edit pool configuration", onClick }]}
     />,
   );
+  fireEvent.click(screen.getByTestId("row-actions-menu-trigger"));
   fireEvent.click(screen.getByText("Edit pool configuration"));
   expect(onClick).toHaveBeenCalledOnce();
 });

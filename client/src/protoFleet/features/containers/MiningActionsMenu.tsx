@@ -7,7 +7,6 @@ import { canEditHashboardPools, useMiningGroupState } from "./useMiningGroupStat
 import { containersClient } from "@/protoFleet/api/clients";
 import type { GetModuleMiningOptionsResponse } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import type { InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
-import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { WorkerNameDialog } from "@/protoFleet/features/poolConfigurations/WorkerNameDialog";
 import { usePermissions } from "@/protoFleet/store";
 import { ChevronDown, LEDIndicator, MiningPools, Play, Power } from "@/shared/assets/icons";
@@ -51,18 +50,13 @@ export default function MiningActionsMenu({
   const oneContainer = new Set(items.map((item) => item.deviceIdentifier)).size === 1;
   const { state: groups } = useMiningGroupState(
     oneContainer ? items[0].deviceIdentifier : "",
-    open && (canEditPools || canRename),
+    open || !canIdentify,
+    canEditPools || canRename,
   );
   const [result, setResult] = useState<{
     key: string;
     options?: Pick<GetModuleMiningOptionsResponse, "canStart" | "canStop" | "unavailableReason">;
-    error?: string;
   }>();
-  const [previousUnavailable, setPreviousUnavailable] = useState(unavailable);
-  if (previousUnavailable !== unavailable) {
-    setPreviousUnavailable(unavailable);
-    setResult(undefined);
-  }
   const [mining, setMining] = useState<boolean>();
   const completeAction = useMountedCallback(onActionComplete);
   const key = items
@@ -71,12 +65,10 @@ export default function MiningActionsMenu({
     .join(",");
   const currentResult = result?.key === key ? result : undefined;
   const options = currentResult?.options;
-  const error = currentResult?.error;
-  const start = !unavailable && (options?.canStart ?? false);
-  const stop = !unavailable && (options?.canStop ?? false);
-  const showDisabledActions = unavailable || !options || !!options.unavailableReason;
+  const start = options?.canStart ?? false;
+  const stop = options?.canStop ?? false;
   useEffect(() => {
-    if (!open || !key || unavailable) return;
+    if (!key) return;
     const abort = new AbortController();
     const ids = key.split(",").map(BigInt);
     const request =
@@ -87,8 +79,8 @@ export default function MiningActionsMenu({
       .then((next) => {
         if (!abort.signal.aborted) setResult({ key, options: next });
       })
-      .catch((cause) => {
-        if (!abort.signal.aborted) setResult({ key, error: getErrorMessage(cause) });
+      .catch(() => {
+        if (!abort.signal.aborted) setResult({ key });
       });
     return () => abort.abort();
   }, [open, key, kind, unavailable]);
@@ -121,24 +113,19 @@ export default function MiningActionsMenu({
         triggerVariant={presentation !== "row" ? variants.secondary : undefined}
         triggerSuffixIcon={presentation === "bulk" ? <ChevronDown width={iconSizes.xSmall} /> : undefined}
         testIdPrefix={`${kind}-${key}-actions`}
-        onOpenChange={(nextOpen) => {
-          if (nextOpen) setResult(undefined);
-          setOpen(nextOpen);
-        }}
+        onOpenChange={setOpen}
         actions={[
           {
             label: "Stop mining",
             icon: <Power />,
-            hidden: !stop && !showDisabledActions,
-            disabled: !stop,
-            showGroupDivider: !start && !showDisabledActions,
+            hidden: !stop,
+            showGroupDivider: !start,
             onClick: () => beginMiningAction(false),
           },
           {
             label: "Start mining",
             icon: <Play />,
-            hidden: !start && !showDisabledActions,
-            disabled: !start,
+            hidden: !start,
             showGroupDivider: true,
             onClick: () => beginMiningAction(true),
           },
@@ -146,14 +133,12 @@ export default function MiningActionsMenu({
             label: "Blink LEDs",
             icon: <LEDIndicator />,
             hidden: !canIdentify,
-            disabled: unavailable,
             onClick: () => setIdentify(true),
           },
           {
             label: "Stop blinking LEDs",
             icon: <LEDIndicator />,
             hidden: !canIdentify,
-            disabled: unavailable,
             showGroupDivider: true,
             onClick: () => setIdentify(false),
           },
@@ -162,7 +147,7 @@ export default function MiningActionsMenu({
             testId: `${kind}-${key}-edit-pool`,
             icon: <MiningPools />,
             hidden: !canEditPools || (oneContainer && groups?.supported === false),
-            disabled: unavailable || (oneContainer && !canEditHashboardPools(groups)),
+            disabled: oneContainer && !canEditHashboardPools(groups),
             onClick: () => setPoolsOpen(true),
           },
           {
@@ -170,16 +155,8 @@ export default function MiningActionsMenu({
             testId: `${kind}-${key}-update-workers`,
             icon: <MiningPools />,
             hidden: !canRename || (oneContainer && groups?.supported === false),
-            disabled: unavailable || (oneContainer && !canEditHashboardPools(groups)),
+            disabled: oneContainer && !canEditHashboardPools(groups),
             onClick: () => setWorkersOpen(true),
-          },
-          {
-            label: unavailable
-              ? "Controls unavailable until module status refreshes."
-              : error || options?.unavailableReason || `Checking ${kind} controls…`,
-            hidden: kind === "module" || !showDisabledActions,
-            disabled: true,
-            onClick: () => undefined,
           },
         ]}
       />
@@ -219,7 +196,6 @@ export default function MiningActionsMenu({
           onRefresh={() => onRefresh?.()}
           onClose={() => {
             setMining(undefined);
-            setResult(undefined);
             containerRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
           }}
           onActionComplete={completeAction}

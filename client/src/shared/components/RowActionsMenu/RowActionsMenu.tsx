@@ -131,8 +131,6 @@ const RowActionsMenuInner = ({
     ignoreSelectors: [".popover-content", `[data-testid="${popoverTestId}"]`],
   });
 
-  // Keep the trigger mounted while availability is checked on menu open.
-  if (!actions.some((action) => !action.hidden)) return null;
   const visibleActions: RowAction[] = [];
   for (const action of actions) {
     if (action.hidden || (hideDisabledActions && action.disabled)) {
@@ -143,6 +141,8 @@ const RowActionsMenuInner = ({
       visibleActions.push({ ...action });
     }
   }
+
+  if (!visibleActions.length) return null;
 
   return (
     <div className="relative" ref={triggerRef}>

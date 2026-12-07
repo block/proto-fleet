@@ -556,7 +556,7 @@ describe("container command dispatch", () => {
     expect(screen.queryByRole("button", { name: "Container status unavailable" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Sleep container" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Wake container" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Manage power" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Manage power" })).toBeEnabled();
     expect(request).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "View container" }));
     expect(screen.getByTestId("location")).toHaveTextContent("/containers/ct1%2Fboard");
@@ -568,7 +568,7 @@ describe("container command dispatch", () => {
     renderMenu();
     const trigger = screen.getByRole("button", { name: "Actions for Container 1" });
     fireEvent.click(trigger);
-    expect(screen.queryByRole("button", { name: "Manage power" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Manage power" })).toBeEnabled();
     await waitFor(() => expect(statusRequest).toHaveBeenCalledTimes(1));
     fireEvent.click(trigger);
     fireEvent.click(trigger);
@@ -798,15 +798,23 @@ describe("whole-container pool configuration", () => {
   );
 
   it.each([
-    { supported: false },
     { suspended: true },
     { observedAt: undefined },
     { observedAt: timestampFromDate(new Date(Date.now() - 180_000)) },
     { status: "pending" },
     { status: "applying" },
     { status: "blocked" },
-  ])("hides whole-container editing for unavailable mode %#", async (mode) => {
+  ])("keeps whole-container editing available through transient readiness state %#", async (mode) => {
     state.getState.mockResolvedValue({ ...ready(), ...mode });
+    renderMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+    await screen.findByRole("button", { name: /Sleep/ });
+    expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Update worker name" })).toBeEnabled();
+  });
+
+  it("hides whole-container editing on unsupported firmware", async () => {
+    state.getState.mockResolvedValue({ ...ready(), supported: false });
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
     await screen.findByRole("button", { name: /Sleep/ });

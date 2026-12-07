@@ -101,15 +101,21 @@ Dividers separate these groups. Pool editing and worker-name updates stay togeth
 Building and rack menus do not offer worker-name updates. Container pool and
 worker-name actions are available only when mining groups are disabled. Worker-name
 updates use the pool review flow and append the name to pool usernames.
-Equipment menus hide unavailable actions.
+Equipment menus hide actions that do not apply. A menu with no visible actions
+has no ellipsis button.
 
-CT1 pool actions check mining-group state when the menu opens and every four
-seconds while it stays open. Actions appear after the initial check succeeds.
-Background checks retain the previous result until a response arrives. A failed
-check clears readiness. Unsupported firmware, suspended groups, pending changes,
-and stale observations continue to block pool editing. Module and hashboard pool
-editing also requires enabled mining groups. Permission checks and confirmation
-checks remain in effect.
+CT1 pool actions load mining-group mode before the menu opens. Rows in the same
+container share in-flight requests. Open menus refresh mode every four seconds;
+menus with only pool actions also refresh while closed so they can appear after
+a mode change. Failed checks retain the last known mode. Changing the selected
+container clears that mode. Unsupported firmware and unknown mode hide pool
+actions. Module and hashboard pool editing requires enabled mining groups.
+
+Connection failures, stale observations, suspended groups, and pending changes
+do not hide applicable pool actions. Hashboard actions require a known occupied
+board identity, but do not require fresh telemetry. Existing review, confirmation,
+and server execution checks still enforce readiness and permissions. Mining
+start/stop actions retain the server's capability checks.
 
 ## Building
 

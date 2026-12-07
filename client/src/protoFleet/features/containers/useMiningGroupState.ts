@@ -1,63 +1,64 @@
 import { useEffect, useState } from "react";
-import { isCurrentObservation } from "./moduleDetail";
 import { miningGroupsClient } from "@/protoFleet/api/clients";
 import type { GetStateResponse } from "@/protoFleet/api/generated/mininggroups/v1/mininggroups_pb";
 
-// Read only while an action menu is open, rather than querying every inventory row.
-export function useMiningGroupState(deviceIdentifier: string, active: boolean) {
-  const key = active ? deviceIdentifier : "";
+// Rows in the same container share requests, but no state survives their unmount.
+const subscribers = new Map<string, number>();
+const requests = new Map<string, Promise<GetStateResponse>>();
+function getState(deviceIdentifier: string) {
+  let request = requests.get(deviceIdentifier);
+  if (!request) {
+    request = miningGroupsClient.getState({ deviceIdentifier }, { timeoutMs: 10_000 }).finally(() => {
+      if (requests.get(deviceIdentifier) === request) requests.delete(deviceIdentifier);
+    });
+    requests.set(deviceIdentifier, request);
+  }
+  return request;
+}
+
+// Load mode before a menu can open, then refresh while its controls are in use.
+export function useMiningGroupState(deviceIdentifier: string, active: boolean, enabled = true) {
+  const key = enabled ? deviceIdentifier : "";
   const [previousKey, setPreviousKey] = useState(key);
-  const [previousDevice, setPreviousDevice] = useState(deviceIdentifier);
   const [state, setState] = useState<GetStateResponse>();
-  const [hasChecked, setHasChecked] = useState(false);
-  const [isFetching, setIsFetching] = useState(!!key);
-  if (previousKey !== key || previousDevice !== deviceIdentifier) {
+  if (previousKey !== key) {
     setPreviousKey(key);
-    setPreviousDevice(deviceIdentifier);
-    setIsFetching(!!key);
-    setHasChecked(false);
-    if (key || previousDevice !== deviceIdentifier) setState(undefined);
+    setState(undefined);
   }
   useEffect(() => {
     if (!key) return;
-    const abort = new AbortController();
-    let inFlight = false;
+    subscribers.set(key, (subscribers.get(key) ?? 0) + 1);
+    return () => {
+      const remaining = (subscribers.get(key) ?? 1) - 1;
+      if (remaining) subscribers.set(key, remaining);
+      else {
+        subscribers.delete(key);
+        requests.delete(key);
+      }
+    };
+  }, [key]);
+  useEffect(() => {
+    if (!key) return;
+    let cancelled = false;
     const refresh = async () => {
-      if (inFlight) return;
-      inFlight = true;
       try {
-        const next = await miningGroupsClient.getState({ deviceIdentifier: key }, { signal: abort.signal });
-        if (!abort.signal.aborted) setState(next);
+        const next = await getState(key);
+        if (!cancelled) setState(next);
       } catch {
-        if (!abort.signal.aborted) setState(undefined);
-      } finally {
-        inFlight = false;
-        if (!abort.signal.aborted) {
-          setHasChecked(true);
-          setIsFetching(false);
-        }
+        // A failed read does not change the last known mode. Execution checks
+        // current readiness independently before accepting a command.
       }
     };
     void refresh();
-    const timer = setInterval(() => {
-      if (inFlight) return;
-      setIsFetching(true);
-      void refresh();
-    }, 4000);
+    const timer = active ? setInterval(() => void refresh(), 4000) : undefined;
     return () => {
-      abort.abort();
+      cancelled = true;
       clearInterval(timer);
     };
-  }, [key]);
-  return { state, isLoading: isFetching && !hasChecked };
+  }, [key, active]);
+  return { state };
 }
 
 export function canEditHashboardPools(state: GetStateResponse | undefined) {
-  return (
-    !!state?.supported &&
-    state.enabled &&
-    !state.suspended &&
-    isCurrentObservation(state.observedAt, Date.now()) &&
-    !["pending", "applying", "blocked"].includes(state.status)
-  );
+  return !!state?.supported && state.enabled;
 }

@@ -63,7 +63,7 @@ beforeEach(() => {
   }));
 });
 async function openStop() {
-  fireEvent.click(screen.getByRole("button", { name: "Actions for 2 selected tanks" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Actions for 2 selected tanks" }));
   const stop = await screen.findByRole("button", { name: "Stop mining" });
   await waitFor(() => expect(stop).toBeEnabled());
   fireEvent.click(stop);
@@ -113,7 +113,7 @@ describe("tank actions", () => {
   });
   it.each(["trigger", "action"])("dismisses the menu with Escape from the focused %s", async (target) => {
     render(<MiningActionsMenu kind="tank" items={tanks} onRefresh={vi.fn()} />);
-    const trigger = screen.getByRole("button", { name: "Actions for 2 selected tanks" });
+    const trigger = await screen.findByRole("button", { name: "Actions for 2 selected tanks" });
     fireEvent.click(trigger);
     await waitFor(() => expect(screen.getByRole("button", { name: "Stop mining" })).toBeEnabled());
     const control = target === "trigger" ? trigger : screen.getByRole("button", { name: "Stop mining" });
@@ -132,20 +132,19 @@ describe("tank actions", () => {
     expect(screen.queryByTestId("tank-mining-dialog")).not.toBeInTheDocument();
     expect(mocks.submit).not.toHaveBeenCalled();
   });
-  it.each(["Enter", " "])("keeps %j from activating the containing row", (key) => {
+  it.each(["Enter", " "])("keeps %j from activating the containing row", async (key) => {
     const rowKeyDown = vi.fn();
     render(
       <div onKeyDown={rowKeyDown}>
         <MiningActionsMenu kind="tank" items={tanks} onRefresh={vi.fn()} />
       </div>,
     );
-    fireEvent.keyDown(screen.getByRole("button", { name: "Actions for 2 selected tanks" }), { key });
+    fireEvent.keyDown(await screen.findByRole("button", { name: "Actions for 2 selected tanks" }), { key });
     expect(rowKeyDown).not.toHaveBeenCalled();
   });
   it("disables unavailable scope and excludes unsupported container operations", async () => {
     mocks.options.mockResolvedValue({ canStart: false, canStop: false, unavailableReason: "Topology stale" });
     render(<MiningActionsMenu kind="tank" items={tanks} onRefresh={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Actions for 2 selected tanks" }));
     await waitFor(() => expect(mocks.options).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: "Topology stale" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Stop mining" })).not.toBeInTheDocument();
@@ -164,7 +163,7 @@ describe("tank actions", () => {
     mocks.options.mockResolvedValue({ canStart: mining, canStop: !mining, unavailableReason: "" });
     mocks.results.mockResolvedValue({ result: { status: "finished", successCount: 1, failureCount: 0 } });
     render(<MiningActionsMenu kind="tank" items={tanks} onRefresh={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Actions for 2 selected tanks" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for 2 selected tanks" }));
     await waitFor(() => expect(screen.getByRole("button", { name: action })).toBeEnabled());
     expect(mocks.options).toHaveBeenCalledWith({ tankIds: [11n, 13n] }, expect.anything());
     expect(screen.queryByRole("button", { name: other })).not.toBeInTheDocument();
@@ -185,7 +184,6 @@ describe("tank actions", () => {
     mocks.permissions = ["site:read", "fleet:read", "miner:read"];
     mocks.options.mockRejectedValue(new Error("Tank actions denied"));
     render(<MiningActionsMenu kind="tank" items={tanks} onRefresh={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Actions for 2 selected tanks" }));
     await waitFor(() => expect(mocks.options).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: "Tank actions denied" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Start mining" })).not.toBeInTheDocument();

@@ -3,14 +3,12 @@ import BoardAsicReadingsDialog from "./BoardAsicReadingsDialog";
 import BoardIdentifyDialog from "./BoardIdentifyDialog";
 import EditHashboardPoolDialog from "./EditHashboardPoolDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
-import { isCurrentObservation } from "./moduleDetail";
 import { canEditHashboardPools, useMiningGroupState } from "./useMiningGroupState";
 import type { HashboardSlot } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { WorkerNameDialog } from "@/protoFleet/features/poolConfigurations/WorkerNameDialog";
 import { usePermissions } from "@/protoFleet/store";
 import { Asic, LEDIndicator, MiningPools } from "@/shared/assets/icons";
 import RowActionsMenu from "@/shared/components/RowActionsMenu";
-import { useNow } from "@/shared/hooks/useNow";
 
 export default function HashboardPoolAction({
   deviceIdentifier,
@@ -20,7 +18,6 @@ export default function HashboardPoolAction({
   slot: HashboardSlot;
 }) {
   const permissions = usePermissions();
-  const now = useNow(4000);
   const [selectedBoardID, setSelectedBoardID] = useState<bigint>();
   const [identify, setIdentify] = useState<{ hashboardId: bigint; blink: boolean }>();
   const [workerBoardID, setWorkerBoardID] = useState<bigint>();
@@ -35,10 +32,14 @@ export default function HashboardPoolAction({
   const canEdit = hasMiningGroupPermissions(permissions, "pools") && permissions.includes("pool:read");
   const canIdentify = permissions.includes("miner:blink_led");
   const canViewReadings = ["site:read", "fleet:read", "miner:read"].every((p) => permissions.includes(p));
-  const { state: groups } = useMiningGroupState(deviceIdentifier, menuOpen && (canEdit || canRename));
+  const { state: groups } = useMiningGroupState(
+    deviceIdentifier,
+    menuOpen || (!canIdentify && !canViewReadings),
+    canEdit || canRename,
+  );
   if (!canEdit && !canRename && !canIdentify && !canViewReadings) return null;
   const board = slot.occupancy === "occupied" ? slot.board : undefined;
-  const available = !!board?.hashboardId && !slot.unavailableReason && isCurrentObservation(slot.observedAt, now);
+  const available = !!board?.hashboardId;
   return (
     <div onClick={(e) => e.stopPropagation()}>
       <RowActionsMenu

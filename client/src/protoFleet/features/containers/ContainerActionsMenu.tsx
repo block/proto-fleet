@@ -14,7 +14,6 @@ import { FRIGATE_UPDATE_PERMISSION } from "./frigateUpdate";
 import FrigateUpdateDialog from "./FrigateUpdateDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
 import MiningGroupsDialog from "./MiningGroupsDialog";
-import { isCurrentObservation } from "./moduleDetail";
 import { useMiningGroupState } from "./useMiningGroupState";
 import { controllerLogsPath, useOpenContainerView } from "./useOpenContainerView";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
@@ -86,18 +85,13 @@ export default function ContainerActionsMenu({
   const hasControls = permittedActions.length > 0;
   const { deviceIdentifier } = container;
   const currentStatus = status?.deviceIdentifier === deviceIdentifier ? status : undefined;
-  const { state: groups } = useMiningGroupState(deviceIdentifier, open && permissions.includes("miner:read"));
+  const { state: groups } = useMiningGroupState(deviceIdentifier, open, permissions.includes("miner:read"));
   const groupsEnabled = groups?.enabled;
   const groupsAction = groups?.canResumeDeactivation || groupsEnabled ? "deactivate" : "activate";
   let groupsLabel = groupsEnabled ? "Disable mining groups" : "Enable mining groups";
   if (groups?.canResumeDeactivation) groupsLabel = "Resume disabling mining groups";
   const canEditPools = permissions.includes("pool:read") && permissions.includes("miner:update_pools");
-  const poolsReady =
-    !!groups?.supported &&
-    !groups.enabled &&
-    !groups.suspended &&
-    isCurrentObservation(groups.observedAt) &&
-    !["pending", "applying", "blocked"].includes(groups.status);
+  const poolsApplicable = !!groups?.supported && !groups.enabled;
 
   useEffect(() => {
     if (!open || !hasControls) return;
@@ -145,7 +139,7 @@ export default function ContainerActionsMenu({
   }
 
   const showGroupsAction = hasMiningGroupPermissions(permissions, groupsAction) && !!groups?.supported;
-  const showWorkerName = poolsReady && hasActionPermissions(settingsActions.updateWorkerNames);
+  const showWorkerName = poolsApplicable && hasActionPermissions(settingsActions.updateWorkerNames);
 
   const actions: RowAction[] = permissions.includes("miner:read")
     ? [
@@ -169,14 +163,13 @@ export default function ContainerActionsMenu({
           .map((entry) => ({
             label: entry.label,
             icon: <Speedometer />,
-            disabled: !currentStatus?.available,
             showGroupDivider: true,
             onClick: () => setAction(entry),
           })),
         {
           label: "Edit pool configuration",
           icon: <MiningPools />,
-          hidden: !canEditPools || !poolsReady,
+          hidden: !canEditPools || !poolsApplicable,
           showGroupDivider: !showWorkerName && !showGroupsAction,
           onClick: () => setPoolTarget(deviceIdentifier),
         },

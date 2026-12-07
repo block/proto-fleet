@@ -51,7 +51,7 @@ beforeEach(() => {
 it("confirms named modules and preserves exact selection and known successes across controllers", async () => {
   const refresh = vi.fn();
   render(<MiningActionsMenu kind="module" items={modules} onRefresh={refresh} />);
-  fireEvent.click(screen.getByRole("button", { name: "Actions for 2 selected modules" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Actions for 2 selected modules" }));
   const stop = await screen.findByRole("button", { name: "Stop mining" });
   await waitFor(() => expect(stop).toBeEnabled());
   fireEvent.click(stop);
@@ -77,7 +77,7 @@ it("disables unsafe module controls without rendering identity diagnostics as me
     unavailableReason: "Module identity unavailable",
   });
   render(<MiningActionsMenu kind="module" items={[modules[0]]} onRefresh={vi.fn()} />);
-  fireEvent.click(screen.getByRole("button", { name: "Actions for North T1 M2" }));
+  expect(screen.queryByRole("button", { name: "Actions for North T1 M2" })).not.toBeInTheDocument();
   await waitFor(() => expect(mocks.options).toHaveBeenCalled());
   expect(screen.queryByRole("button", { name: "Module identity unavailable" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Checking module controls…" })).not.toBeInTheDocument();
@@ -89,14 +89,14 @@ it("disables unsafe module controls without rendering identity diagnostics as me
 it("hides mining operations that are not authorized", async () => {
   mocks.options.mockResolvedValue({ canStart: true, canStop: false, unavailableReason: "" });
   render(<MiningActionsMenu kind="module" items={[modules[0]]} onRefresh={vi.fn()} />);
-  fireEvent.click(screen.getByRole("button", { name: "Actions for North T1 M2" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Actions for North T1 M2" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Start mining" })).toBeEnabled());
   expect(screen.queryByRole("button", { name: "Stop mining" })).not.toBeInTheDocument();
 });
 
 it("retains an open confirmation but prevents submission when the module becomes unavailable", async () => {
   const { rerender } = render(<MiningActionsMenu kind="module" items={[modules[0]]} />);
-  fireEvent.click(screen.getByRole("button", { name: "Actions for North T1 M2" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Actions for North T1 M2" }));
   const stop = await screen.findByRole("button", { name: "Stop mining" });
   await waitFor(() => expect(stop).toBeEnabled());
   fireEvent.click(stop);
@@ -108,5 +108,5 @@ it("retains an open confirmation but prevents submission when the module becomes
   fireEvent.click(confirm);
   expect(mocks.submit).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-  expect(screen.getByRole("button", { name: "Actions for North T1 M2" })).toHaveFocus();
+  expect(await screen.findByRole("button", { name: "Actions for North T1 M2" })).toHaveFocus();
 });
