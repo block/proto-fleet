@@ -14,6 +14,16 @@ const isMissingConfiguration = (cause: unknown) => {
   return error?.status === 404 || error?.error?.code === Code.NotFound;
 };
 
+// Only these Frigate errors come from the optional share lookup.
+const isShareLookupFailure = (cause: unknown) => {
+  const error = (cause as { error?: { code?: number; message?: string } } | undefined)?.error;
+  if (error?.code === Code.Unavailable) return error.message === "pool share results are not configured";
+  return (
+    error?.code === Code.Internal &&
+    /^(?:listing pools for last recorded shares|reading last recorded pool shares): /.test(error.message ?? "")
+  );
+};
+
 const defaultPoolsStamp = (pools: Awaited<ReturnType<typeof readDefaultPools>>) =>
   JSON.stringify([...pools].sort((a, b) => a.id.localeCompare(b.id)));
 
@@ -113,15 +123,24 @@ export function createPoolStatistics(
             let diagnostics: Awaited<ReturnType<MdkV2Client["poolServiceGetPoolDiagnostics"]>>["data"];
             let observedBoards: number | undefined;
             let error: string | undefined;
+            let recordedSharesUnavailable: true | undefined;
             try {
-              if (defaultSettings)
-                diagnostics = (
-                  await client.poolServiceGetPoolDiagnostics(
-                    includeLastRecordedShares ? { includeLastRecordedShares: true } : {},
-                    options,
-                  )
-                ).data;
-              else {
+              if (defaultSettings) {
+                try {
+                  diagnostics = (
+                    await client.poolServiceGetPoolDiagnostics(
+                      includeLastRecordedShares ? { includeLastRecordedShares: true } : {},
+                      options,
+                    )
+                  ).data;
+                } catch (cause) {
+                  if (!includeLastRecordedShares || options.signal?.aborted || !isShareLookupFailure(cause))
+                    throw cause;
+                  // A failed share lookup can hide the connection diagnostics in the same RPC.
+                  diagnostics = (await client.poolServiceGetPoolDiagnostics({}, options)).data;
+                  recordedSharesUnavailable = true;
+                }
+              } else {
                 const response = (
                   await client.miningGroupServiceGetMiningGroupPoolDiagnostics({ groupId: configuration.id }, options)
                 ).data;
@@ -157,7 +176,7 @@ export function createPoolStatistics(
                   }
                 : {}),
             }));
-            return { ...configuration, pools, error, observedBoards };
+            return { ...configuration, pools, error, observedBoards, recordedSharesUnavailable };
           },
           options.signal ?? undefined,
         );

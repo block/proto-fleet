@@ -64,6 +64,24 @@ describe("Pools statistics view", () => {
     expect(within(section).getByText("2K")).toBeInTheDocument();
   });
 
+  it("distinguishes an earlier switch with incomplete diagnostics from the current status", () => {
+    render(
+      <MemoryRouter>
+        <PoolStatisticsView
+          pools={[{ ...pool, lastSwitchAway: { time: "2026-11-22T09:00:00Z" } }]}
+          duration="24h"
+          onDurationChange={vi.fn()}
+          configureHref="/settings/mining-pools"
+        />
+      </MemoryRouter>,
+    );
+    const primary = within(screen.getByRole("region", { name: "Primary" }));
+    expect(primary.getByText("Active")).toBeInTheDocument();
+    expect(primary.getByRole("heading", { name: "Last switch away from this pool" })).toBeInTheDocument();
+    expect(primary.getByText("The controller did not report a reason.")).toBeInTheDocument();
+    expect(primary.getByText("Pool diagnostics do not include a recovery time.")).toBeInTheDocument();
+  });
+
   it("changes ranges and exposes partial data and errors", () => {
     const change = vi.fn();
     render(

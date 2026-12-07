@@ -1,6 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { Code } from "@connectrpc/connect";
 import type { MdkV2Client } from "./connectClient";
+import { V2PoolConnState } from "./generated/generatedApi";
 import { createPoolStatistics } from "./poolStatistics";
 const configs = [
   { id: "default", name: "Default", revision: "1", assignedCount: 1 },
@@ -48,7 +49,7 @@ const fixture = () => {
         ],
       }),
     ),
-    poolServiceGetPoolDiagnostics: vi.fn(() =>
+    poolServiceGetPoolDiagnostics: vi.fn<MdkV2Client["poolServiceGetPoolDiagnostics"]>(() =>
       response({ pools: [{ poolId: "1", isActive: true, currentDifficulty: 20 }] }),
     ),
     miningGroupServiceGetMiningGroupPoolDiagnostics: vi.fn(() =>
@@ -107,6 +108,91 @@ test("Default status-only reads omit the last-share lookup", async () => {
 
   expect(client.poolServiceGetPoolDiagnostics).toHaveBeenCalledExactlyOnceWith({}, expect.anything());
   expect(reading.pools[0]).toMatchObject({ id: "pool:1", status: "Active" });
+});
+test.each([
+  { error: { code: Code.Internal, message: "listing pools for last recorded shares: timeout" } },
+  { error: { code: Code.Internal, message: "reading last recorded pool shares: timeout" } },
+  { error: { code: Code.Unavailable, message: "pool share results are not configured" } },
+])("keeps Default switch diagnostics when the last-share lookup fails with %j", async (failure) => {
+  const { service, client } = fixture();
+  const switchTime = "2026-11-21T10:00:00Z";
+  client.poolServiceGetPoolDiagnostics.mockRejectedValueOnce(failure).mockResolvedValueOnce({
+    data: {
+      pools: [
+        {
+          poolId: "1",
+          connState: V2PoolConnState.POOL_CONN_STATE_IDLE,
+          lastFailoverTime: switchTime,
+          lastFailoverReason: "notify_timeout",
+        },
+      ],
+    },
+  });
+
+  const [reading] = await service.read([configs[0]]);
+
+  expect(client.poolServiceGetPoolDiagnostics).toHaveBeenCalledTimes(2);
+  expect(client.poolServiceGetPoolDiagnostics).toHaveBeenNthCalledWith(
+    1,
+    { includeLastRecordedShares: true },
+    expect.anything(),
+  );
+  const [[, firstOptions], [fallbackQuery, fallbackOptions]] = client.poolServiceGetPoolDiagnostics.mock.calls;
+  expect(fallbackQuery).toEqual({});
+  expect(fallbackOptions?.signal).toBe(firstOptions?.signal);
+  expect(reading.error).toBeUndefined();
+  expect(reading.recordedSharesUnavailable).toBe(true);
+  expect(reading.pools[0]).toMatchObject({
+    id: "pool:1",
+    status: "Idle",
+    lastSwitchAway: { time: switchTime, reason: "notify_timeout" },
+  });
+  expect(reading.pools[0].lastShareAtMs).toBeUndefined();
+});
+test.each([
+  new TypeError("Failed to fetch"),
+  { status: 500, error: { code: Code.Unknown } },
+  { error: { code: Code.Internal, message: "controller database is offline" } },
+  { error: { code: Code.Unavailable, message: "HTTP 502" } },
+  { error: { code: Code.Unavailable, message: "HTTP 503" } },
+  { error: { code: Code.Unavailable, message: "HTTP 504" } },
+  { status: 404 },
+])("does not retry a connection or request failure as a share lookup failure", async (failure) => {
+  const { service, client } = fixture();
+  client.poolServiceGetPoolDiagnostics.mockRejectedValueOnce(failure);
+  const [reading] = await service.read([configs[0]]);
+  expect(client.poolServiceGetPoolDiagnostics).toHaveBeenCalledTimes(1);
+  expect(reading.error).toBe("Connection status is unavailable.");
+  expect(reading.recordedSharesUnavailable).toBeUndefined();
+});
+test("does not retry a failed status-only Default read", async () => {
+  const { service, client } = fixture();
+  client.poolServiceGetPoolDiagnostics.mockRejectedValueOnce({ status: 503 });
+
+  const [reading] = await service.read([configs[0]], { includeLastRecordedShares: false });
+
+  expect(client.poolServiceGetPoolDiagnostics).toHaveBeenCalledExactlyOnceWith({}, expect.anything());
+  expect(reading.error).toBe("Connection status is unavailable.");
+  expect(reading.recordedSharesUnavailable).toBeUndefined();
+});
+test("does not retry Default diagnostics after authentication fails", async () => {
+  const { service, client } = fixture();
+  client.poolServiceGetPoolDiagnostics.mockRejectedValueOnce({ status: 401 });
+
+  await expect(service.read([configs[0]])).rejects.toMatchObject({ status: 401 });
+  expect(client.poolServiceGetPoolDiagnostics).toHaveBeenCalledTimes(1);
+});
+test("does not retry Default diagnostics after cancellation", async () => {
+  const { service, client } = fixture();
+  const controller = new AbortController();
+  const reason = new Error("Pool read canceled");
+  client.poolServiceGetPoolDiagnostics.mockImplementationOnce(async () => {
+    controller.abort(reason);
+    throw reason;
+  });
+
+  await expect(service.read([configs[0]], { signal: controller.signal })).rejects.toBe(reason);
+  expect(client.poolServiceGetPoolDiagnostics).toHaveBeenCalledTimes(1);
 });
 test("withholds Default readings if the same pool ID changes during diagnostics", async () => {
   const { service, client } = fixture();

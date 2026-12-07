@@ -1,4 +1,6 @@
+import type { ReactNode } from "react";
 import clsx from "clsx";
+import { poolSwitchReason } from "./poolSwitchEvents";
 import { type PoolDuration, poolDurations } from "./usePoolStatistics";
 import type { PoolHistoryResult, PoolShareStatistics } from "@/protoOS/api/adapters/poolHistory";
 import { isActivePool } from "@/protoOS/api/adapters/poolStatistics";
@@ -7,6 +9,7 @@ import { Circle, Triangle } from "@/shared/assets/icons";
 import Button from "@/shared/components/Button";
 import DurationSelector from "@/shared/components/DurationSelector";
 import Stat from "@/shared/components/Stat";
+import { formatControllerTime } from "@/shared/features/controllerLogs/coverage";
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 const format = (value: number | undefined) => (value === undefined ? "—" : compact.format(value));
@@ -30,6 +33,7 @@ const resultOutcome = {
 } as const;
 
 interface Props {
+  switchHistory?: ReactNode;
   usernameLabel?: "Worker" | "Username";
   pools?: PoolInfo[];
   history?: PoolHistoryResult;
@@ -161,6 +165,14 @@ function PoolSection({
         <Stat preformatted label="Best share" value="—" size="small" />
         <Stat preformatted label="Blocks" value="—" size="small" />
       </div>
+      {pool.lastSwitchAway ? (
+        <div className="space-y-1 text-300 break-words">
+          <h3 className="text-emphasis-300">Last switch away from this pool</h3>
+          <p>{formatControllerTime(pool.lastSwitchAway.time) || "Switch time unknown"}</p>
+          <p>{poolSwitchReason(pool.lastSwitchAway.reason)}</p>
+          <p>Pool diagnostics do not include a recovery time.</p>
+        </div>
+      ) : null}
       {unavailable ? (
         <p className="text-200 text-text-primary-50">Share history unavailable.</p>
       ) : statistics?.partial ? (
@@ -173,6 +185,7 @@ function PoolSection({
 export default function PoolStatisticsView({
   pools,
   usernameLabel = "Worker",
+  switchHistory,
   history,
   duration,
   onDurationChange,
@@ -200,6 +213,7 @@ export default function PoolStatisticsView({
       {pools?.length === 0 ? (
         <p className="p-4 text-400 tablet:p-10">No pools configured. Configure a pool to start mining.</p>
       ) : null}
+      {switchHistory}
       {pools?.map((pool, index) => (
         <PoolSection
           key={pool.id}
