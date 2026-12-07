@@ -100,7 +100,10 @@ modules, and hashboards. Each menu includes only the actions that apply.
 Dividers separate these groups. Pool editing and worker-name updates stay together.
 Building and rack menus do not offer worker-name updates. Container pool and
 worker-name actions are available only when mining groups are disabled. Worker-name
-updates use the pool review flow and append the name to pool usernames.
+updates use the pool review flow and append the name to pool usernames. When
+mining groups are enabled, containers with a retained whole-container assignment
+offer **Remove container pool assignment**. This uses authenticated removal review
+and keeps device settings. It does not offer whole-container pool editing.
 Equipment menus hide actions that do not apply. A menu with no visible actions
 has no ellipsis button.
 
@@ -115,7 +118,9 @@ Connection failures, stale observations, suspended groups, and pending changes
 do not hide applicable pool actions. Hashboard actions require a known occupied
 board identity, but do not require fresh telemetry. Existing review, confirmation,
 and server execution checks still enforce readiness and permissions. Mining
-start/stop actions retain the server's capability checks.
+start/stop actions retain the server's capability checks. Failed checks and checks
+with no available mining actions retry after four seconds, so a hidden menu can
+recover without a page reload. Retries stop once a mining action is available.
 
 ## Building
 

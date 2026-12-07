@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -469,4 +469,65 @@ describe("tank bulk command results", () => {
     );
     expect(mocks.updateToast.mock.calls.some(([, toast]) => toast.actions)).toBe(false);
   });
+});
+
+it.each(["failure", "pending"])(
+  "restores hidden tank controls after an initial %s without remounting",
+  async (initial) => {
+    vi.useFakeTimers();
+    try {
+      if (initial === "failure") mocks.options.mockRejectedValueOnce(new Error("Connection lost"));
+      else
+        mocks.options.mockResolvedValueOnce({ canStart: false, canStop: false, unavailableReason: "Command pending" });
+      const { unmount } = render(<MiningActionsMenu kind="tank" items={tanks} />);
+      await act(async () => {});
+      expect(screen.queryByRole("button", { name: /Actions for/ })).not.toBeInTheDocument();
+      expect(mocks.options).toHaveBeenCalledTimes(1);
+      await act(async () => vi.advanceTimersByTime(4000));
+      expect(screen.getByRole("button", { name: /Actions for/ })).toBeInTheDocument();
+      expect(mocks.options).toHaveBeenCalledTimes(2);
+      await act(async () => vi.advanceTimersByTime(8000));
+      expect(mocks.options).toHaveBeenCalledTimes(2);
+      expect(mocks.submit).not.toHaveBeenCalled();
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("cancels hidden-menu capability retries on unmount", async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.options.mockRejectedValue(new Error("Connection lost"));
+    const { unmount } = render(<MiningActionsMenu kind="tank" items={tanks} />);
+    await act(async () => {});
+    unmount();
+    await act(async () => vi.advanceTimersByTime(8000));
+    expect(mocks.options).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("does not overlap slow capability reads while the menu is hidden", async () => {
+  vi.useFakeTimers();
+  try {
+    let finish!: (value: { canStart: boolean; canStop: boolean }) => void;
+    mocks.options.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const { unmount } = render(<MiningActionsMenu kind="tank" items={tanks} />);
+    await act(async () => vi.advanceTimersByTime(8000));
+    expect(mocks.options).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ canStart: false, canStop: false }));
+    await act(async () => vi.advanceTimersByTime(4000));
+    expect(mocks.options).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: /Actions for/ })).toBeInTheDocument();
+    unmount();
+  } finally {
+    vi.useRealTimers();
+  }
 });

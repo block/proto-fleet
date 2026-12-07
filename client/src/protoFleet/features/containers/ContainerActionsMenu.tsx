@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { create } from "@bufbuild/protobuf";
 import ContainerActionDialog from "./ContainerActionDialog";
@@ -28,6 +28,9 @@ import {
   hasAllRequired,
 } from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/actionPermissions";
 import FirmwareUpdateModal from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/FirmwareUpdateModal";
+import { ACCOUNT_READ_TIMEOUT_MS } from "@/protoFleet/features/hostedAccounts/api";
+import { useAccountQuery } from "@/protoFleet/features/hostedAccounts/useAccountQuery";
+import { usePoolConfigurationClient } from "@/protoFleet/features/poolConfigurations/api";
 import { ConfigurationSelector } from "@/protoFleet/features/poolConfigurations/ConfigurationSelector";
 import { WorkerNameDialog } from "@/protoFleet/features/poolConfigurations/WorkerNameDialog";
 import { usePermissions } from "@/protoFleet/store";
@@ -66,6 +69,7 @@ export default function ContainerActionsMenu({
   const [groupsMode, setGroupsMode] = useState<"activate" | "deactivate">("activate");
   const [workerTarget, setWorkerTarget] = useState<string>();
   const [poolTarget, setPoolTarget] = useState<string>();
+  const [poolRemovalTarget, setPoolRemovalTarget] = useState<string>();
   const openContainerView = useOpenContainerView();
   const navigate = useNavigate();
   const [action, setAction] = useState<ContainerAction>();
@@ -92,6 +96,21 @@ export default function ContainerActionsMenu({
   if (groups?.canResumeDeactivation) groupsLabel = "Resume disabling mining groups";
   const canEditPools = permissions.includes("pool:read") && permissions.includes("miner:update_pools");
   const poolsApplicable = !!groups?.supported && !groups.enabled;
+
+  const { client: poolClient, accountId } = usePoolConfigurationClient();
+  const loadAssignments = useCallback(
+    (signal: AbortSignal) =>
+      poolClient.getAssignments(
+        { accountId, deviceIdentifiers: [deviceIdentifier] },
+        { signal, timeoutMs: ACCOUNT_READ_TIMEOUT_MS },
+      ),
+    [poolClient, accountId, deviceIdentifier],
+  );
+  const assignments = useAccountQuery(
+    loadAssignments,
+    open && canEditPools && permissions.includes("miner:read") && groupsEnabled === true,
+  );
+  const showPoolRemoval = assignments.data?.assignments.some((assignment) => !!assignment.configurationId);
 
   useEffect(() => {
     if (!open || !hasControls) return;
@@ -181,6 +200,13 @@ export default function ContainerActionsMenu({
           onClick: () => setWorkerTarget(deviceIdentifier),
         },
         {
+          label: "Remove container pool assignment",
+          icon: <MiningPools />,
+          hidden: !showPoolRemoval,
+          showGroupDivider: !showGroupsAction,
+          onClick: () => setPoolRemovalTarget(deviceIdentifier),
+        },
+        {
           label: groupsLabel,
           showGroupDivider: true,
           icon: <MiningPools />,
@@ -247,6 +273,14 @@ export default function ContainerActionsMenu({
           deviceIdentifiers={[poolTarget]}
           selectionDescription="Applies to the whole container."
           onDismiss={() => setPoolTarget(undefined)}
+        />
+      ) : null}
+      {poolRemovalTarget === deviceIdentifier && canEditPools && permissions.includes("miner:read") ? (
+        <ConfigurationSelector
+          key={poolRemovalTarget}
+          deviceIdentifiers={[poolRemovalTarget]}
+          removalOnly
+          onDismiss={() => setPoolRemovalTarget(undefined)}
         />
       ) : null}
       {workerTarget === deviceIdentifier && showWorkerName && permissions.includes("miner:read") ? (

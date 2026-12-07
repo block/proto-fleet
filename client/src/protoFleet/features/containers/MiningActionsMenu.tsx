@@ -71,18 +71,27 @@ export default function MiningActionsMenu({
     if (!key) return;
     const abort = new AbortController();
     const ids = key.split(",").map(BigInt);
-    const request =
-      kind === "tank"
-        ? containersClient.getTankMiningOptions({ tankIds: ids }, { signal: abort.signal })
-        : containersClient.getModuleMiningOptions({ moduleIds: ids }, { signal: abort.signal });
-    void request
-      .then((next) => {
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const refresh = async () => {
+      let hasActions = false;
+      try {
+        const next = await (kind === "tank"
+          ? containersClient.getTankMiningOptions({ tankIds: ids }, { signal: abort.signal, timeoutMs: 10_000 })
+          : containersClient.getModuleMiningOptions({ moduleIds: ids }, { signal: abort.signal, timeoutMs: 10_000 }));
         if (!abort.signal.aborted) setResult({ key, options: next });
-      })
-      .catch(() => {
+        hasActions = next.canStart || next.canStop;
+      } catch {
         if (!abort.signal.aborted) setResult({ key });
-      });
-    return () => abort.abort();
+      }
+      // An empty menu has no trigger to retry the request. Recover without
+      // requiring the operator to reload the page or change the selection.
+      if (!abort.signal.aborted && !hasActions) retry = setTimeout(() => void refresh(), 4000);
+    };
+    void refresh();
+    return () => {
+      abort.abort();
+      clearTimeout(retry);
+    };
   }, [open, key, kind, unavailable]);
   if (!items.length) return null;
   const label = items.length === 1 ? items[0].name : `${items.length} selected ${kind}s`;

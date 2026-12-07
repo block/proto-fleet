@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   deleteMiners: vi.fn(),
   pushToast: vi.fn(),
   getState: vi.fn(),
+  getAssignments: vi.fn(),
   deactivate: vi.fn(),
   request: vi.fn(),
   statusRequest: vi.fn(),
@@ -43,6 +44,11 @@ vi.mock("@/protoFleet/api/clients", () => ({
     setPowerTarget: state.request,
     getEquipmentCommandResult: state.commandResult,
   },
+}));
+
+const poolClient = { getAssignments: state.getAssignments };
+vi.mock("@/protoFleet/features/poolConfigurations/api", () => ({
+  usePoolConfigurationClient: () => ({ client: poolClient, accountId: "", readOnly: false }),
 }));
 
 vi.mock("@/protoFleet/features/poolConfigurations/ConfigurationSelector", () => ({
@@ -130,6 +136,7 @@ const renderMenu = (overrides = {}, onUnpaired = vi.fn()) =>
 
 beforeEach(() => {
   state.pushToast.mockClear();
+  state.getAssignments.mockReset().mockResolvedValue({ assignments: [], selectedCount: 1n });
   state.getState.mockReset().mockResolvedValue({ enabled: false });
   state.deactivate.mockReset().mockResolvedValue({ operationId: "saved-deactivation" });
   state.permissions = [
@@ -822,11 +829,54 @@ describe("whole-container pool configuration", () => {
     expect(screen.queryByRole("button", { name: "Update worker name" })).not.toBeInTheDocument();
   });
 
+  it("offers only assignment removal for a retained whole-container assignment with groups enabled", async () => {
+    state.getState.mockResolvedValue({ ...ready(), enabled: true });
+    state.getAssignments.mockResolvedValue({ assignments: [{ configurationId: "retained" }], selectedCount: 1n });
+    renderMenu();
+    await openAction("Remove container pool assignment");
+    expect(screen.getByRole("dialog", { name: "Pool configuration" })).toHaveTextContent("Remove assignment only");
+    expect(screen.getByRole("dialog", { name: "Pool configuration" })).toHaveTextContent("ct1/board");
+    expect(state.getAssignments).toHaveBeenCalledWith(
+      { accountId: "", deviceIdentifiers: ["ct1/board"] },
+      expect.anything(),
+    );
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("clears retained-assignment visibility when changing containers", async () => {
+    state.getState.mockResolvedValue({ ...ready(), enabled: true });
+    state.getAssignments.mockResolvedValue({ assignments: [{ configurationId: "retained" }], selectedCount: 1n });
+    const { rerender } = renderMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+    await screen.findByRole("button", { name: "Remove container pool assignment" });
+    state.getAssignments.mockReturnValue(new Promise(() => {}));
+    rerender(
+      <MemoryRouter>
+        <ContainerActionsMenu container={{ ...container, deviceIdentifier: "other" }} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("button", { name: "Remove container pool assignment" })).not.toBeInTheDocument();
+  });
+
+  it.each(["pool:read", "miner:update_pools", "miner:read"])(
+    "does not expose assignment recovery without %s",
+    async (permission) => {
+      state.permissions = state.permissions.filter((value) => value !== permission);
+      state.getState.mockResolvedValue({ ...ready(), enabled: true });
+      renderMenu({ canAssignSite: true });
+      fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+      await screen.findByRole("button", { name: "Change site" });
+      expect(state.getAssignments).not.toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: "Remove container pool assignment" })).not.toBeInTheDocument();
+    },
+  );
+
   it("hides pool and worker actions when mining groups are enabled", async () => {
     state.getState.mockResolvedValue({ ...ready(), enabled: true });
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
     await screen.findByRole("button", { name: "Sleep default mining group" });
+    expect(screen.queryByRole("button", { name: "Remove container pool assignment" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Container pool assignment" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Update worker name" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();
