@@ -25,16 +25,20 @@ export class NavigationPage {
         await expect(trigger).toBeHidden();
         await expect(navigation).toHaveCSS("width", railWidth);
         await expect(page.getByTestId("app-content")).toHaveCSS("left", railWidth);
-        await expect(page.getByTestId("app-header")).toHaveCSS("left", railWidth);
-        await expect(page.getByTestId("app-content")).toHaveCSS("top", width >= 960 ? "75px" : "60px");
         const toggle = page.getByRole("button", { name: "Expand navigation", exact: true });
         if (width < 1280) {
+          await expect(page.getByTestId("app-header")).toHaveCSS("left", railWidth);
+          await expect(page.getByTestId("app-content")).toHaveCSS("top", width >= 960 ? "75px" : "60px");
           await toggle.click();
           await expect(navigation).toHaveCSS("width", "250px");
           await expect(page.getByTestId("app-header")).toHaveCSS("left", "250px");
           await page.getByRole("button", { name: "Collapse navigation", exact: true }).click();
           await expect(navigation).toHaveCSS("width", railWidth);
         } else {
+          // This fresh context has no setup dismissal, sites, or status widgets.
+          // Desktop navigation needs no header toggle, so the header has no content.
+          await expect(page.getByTestId("app-header")).toHaveCount(0);
+          await expect(page.getByTestId("app-content")).toHaveCSS("top", "0px");
           await expect(toggle).toBeHidden();
         }
       }
