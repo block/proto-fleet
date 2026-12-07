@@ -1,0 +1,228 @@
+package command
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+	"google.golang.org/protobuf/encoding/protojson"
+
+	gatewaypb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
+	"github.com/block/proto-fleet/server/generated/sqlc"
+	commandMocks "github.com/block/proto-fleet/server/internal/domain/command/mocks"
+	"github.com/block/proto-fleet/server/internal/domain/commandtype"
+	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
+	"github.com/block/proto-fleet/server/internal/domain/fleetnode/passwordupdate"
+	"github.com/block/proto-fleet/server/internal/domain/miner/dto"
+	minerIfaceMocks "github.com/block/proto-fleet/server/internal/domain/miner/interfaces/mocks"
+	"github.com/block/proto-fleet/server/internal/domain/miner/models"
+	"github.com/block/proto-fleet/server/internal/domain/stores/sqlstores"
+	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
+	"github.com/block/proto-fleet/server/internal/infrastructure/queue"
+)
+
+func TestUpdateMinerPasswordQueuesMixedRoutes(t *testing.T) {
+	svc, conn, localID, localName := newRigConfigCommandFixture(t)
+	const nodeMiner = "node-rig"
+	nodeID := seedRigConfigDevice(t, conn, 1, nodeMiner, "Proto", sqlc.PairingStatusEnumPAIRED)
+	privateKey := bindCommandTestFleetNodeDevice(t, conn, nodeID)
+	svc.credentialsVerifier = &mockCredentialsVerifier{}
+	svc.userStore = sqlstores.NewSQLUserStore(conn)
+	input := dto.UpdateMinerPasswordPayload{NewPassword: "next-test-password", CurrentPassword: "current-test-password"}
+	dispatch := func() (*CommandResult, error) {
+		return svc.UpdateMinerPassword(manualSessionCtx(1), includeSelector(nodeMiner, localName),
+			input.NewPassword, input.CurrentPassword, "rig-config-user", "test-user-password")
+	}
+
+	secrets := svc.encryptService
+	svc.encryptService = nil
+	result, err := dispatch()
+	require.Error(t, err)
+	require.Nil(t, result)
+	assertCommandDispatchRows(t, conn, 0)
+	svc.encryptService = secrets
+
+	result, err = dispatch()
+	require.NoError(t, err)
+	require.Equal(t, 2, result.DispatchedCount)
+	rows, err := sqlc.New(conn).GetQueueMessagesByBatch(t.Context(), result.BatchIdentifier)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	byDevice := make(map[int64]json.RawMessage)
+	for _, row := range rows {
+		require.True(t, row.Payload.Valid)
+		require.NotContains(t, string(row.Payload.RawMessage), input.NewPassword)
+		require.NotContains(t, string(row.Payload.RawMessage), input.CurrentPassword)
+		byDevice[row.DeviceID] = row.Payload.RawMessage
+	}
+
+	got, ok := openPasswordUpdate(secrets, localID, byDevice[localID])
+	require.True(t, ok)
+	require.Equal(t, input, got)
+	var nodeAction gatewaypb.UpdateMinerPasswordAction
+	require.NoError(t, protojson.Unmarshal(byDevice[nodeID], &nodeAction))
+	nodeSecret, err := passwordupdate.Decrypt(privateKey, nodeAction.GetEncryptedPasswordUpdate(), nodeMiner)
+	require.NoError(t, err)
+	require.Equal(t, passwordupdate.Secret{
+		DeviceIdentifier: nodeMiner, CurrentPassword: input.CurrentPassword, NewPassword: input.NewPassword,
+	}, nodeSecret)
+}
+
+func TestLocalPasswordUpdateRoundTrip(t *testing.T) {
+	const id int64 = 9_007_199_254_740_993
+	secrets := newPasswordTestSecrets(t)
+	input := dto.UpdateMinerPasswordPayload{CurrentPassword: "旧 password", NewPassword: " \"password\"\n"}
+	envelope, err := encryptLocalPasswordUpdate(secrets, id, input)
+	require.NoError(t, err)
+	require.NotEmpty(t, envelope.LocalPasswordCiphertext)
+	raw, err := json.Marshal(envelope)
+	require.NoError(t, err)
+	require.JSONEq(t, fmt.Sprintf(`{"local_password_ciphertext":%q}`, envelope.LocalPasswordCiphertext), string(raw))
+	got, ok := openPasswordUpdate(secrets, id, raw)
+	require.True(t, ok)
+	require.Equal(t, input, got)
+	_, ok = openPasswordUpdate(secrets, id-1, raw)
+	require.False(t, ok)
+}
+
+func TestEncryptLocalPasswordUpdateRequiresCompleteInput(t *testing.T) {
+	secrets := newPasswordTestSecrets(t)
+	input := dto.UpdateMinerPasswordPayload{CurrentPassword: "current", NewPassword: "next"}
+	for _, tc := range []struct {
+		name    string
+		secrets *encrypt.Service
+		id      int64
+		input   dto.UpdateMinerPasswordPayload
+	}{
+		{"missing key", nil, 1, input},
+		{"invalid key", &encrypt.Service{}, 1, input},
+		{"missing device", secrets, 0, input},
+		{"missing current", secrets, 1, dto.UpdateMinerPasswordPayload{NewPassword: input.NewPassword}},
+		{"missing new", secrets, 1, dto.UpdateMinerPasswordPayload{CurrentPassword: input.CurrentPassword}},
+		{"node representation", secrets, 1, dto.UpdateMinerPasswordPayload{
+			CurrentPassword: input.CurrentPassword, NewPassword: input.NewPassword, EncryptedPasswordUpdate: &dto.NodeEncryptedPayload{},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := encryptLocalPasswordUpdate(tc.secrets, tc.id, tc.input)
+			require.Error(t, err)
+			require.Zero(t, got)
+		})
+	}
+}
+
+func TestExecuteCommand_UpdateMinerPassword_RejectsInvalidEnvelopeBeforeLookup(t *testing.T) {
+	const id int64 = 41
+	secrets := newPasswordTestSecrets(t)
+	input := dto.UpdateMinerPasswordPayload{CurrentPassword: "example-current", NewPassword: "example-next"}
+	valid, err := encryptLocalPasswordUpdate(secrets, id, input)
+	require.NoError(t, err)
+	local := func(ciphertext string) string { return fmt.Sprintf(`{"local_password_ciphertext":%q}`, ciphertext) }
+	seal := func(plaintext string) string {
+		ciphertext, err := secrets.Encrypt([]byte(plaintext))
+		require.NoError(t, err)
+		return local(ciphertext)
+	}
+	wrongKey, err := encrypt.NewService(&encrypt.Config{ServiceMasterKey: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA="})
+	require.NoError(t, err)
+	rawNode := string(encryptedPasswordUpdateMessage(t, id).Payload)
+	secret := fmt.Sprintf(`{"purpose":%q,"device_id":41,"current_password":%q,"new_password":%q}`, localPasswordUpdatePurpose, input.CurrentPassword, input.NewPassword)
+	for _, tc := range []struct {
+		name    string
+		raw     string
+		id      int64
+		secrets *encrypt.Service
+	}{
+		{"malformed", `{`, id, secrets},
+		{"empty", `{}`, id, secrets},
+		{"trailing data", local(valid.LocalPasswordCiphertext) + ` {}`, id, secrets},
+		{"plaintext", `{"current_password":"example-current","new_password":"example-next"}`, id, secrets},
+		{"extra plaintext field", rawNode[:len(rawNode)-1] + `,"current_password":"example-current"}`, id, secrets},
+		{"two routes", rawNode[:len(rawNode)-1] + fmt.Sprintf(`,"local_password_ciphertext":%q}`, valid.LocalPasswordCiphertext), id, secrets},
+		{"duplicate route", fmt.Sprintf(`{"local_password_ciphertext":"","local_password_ciphertext":%q}`, valid.LocalPasswordCiphertext), id, secrets},
+		{"empty alternative", rawNode[:len(rawNode)-1] + `,"local_password_ciphertext":null}`, id, secrets},
+		{"empty local", local(""), id, secrets},
+		{"invalid ciphertext", local(input.CurrentPassword), id, secrets},
+		{"missing key", local(valid.LocalPasswordCiphertext), id, nil},
+		{"wrong key", local(valid.LocalPasswordCiphertext), id, wrongKey},
+		{"wrong device", local(valid.LocalPasswordCiphertext), id + 1, secrets},
+		{"invalid decrypted data", seal(input.NewPassword), id, secrets},
+		{"wrong purpose", seal(`{"purpose":"other","device_id":41,"current_password":"a","new_password":"b"}`), id, secrets},
+		{"incomplete secret", seal(fmt.Sprintf(`{"purpose":%q,"device_id":41,"new_password":"b"}`, localPasswordUpdatePurpose)), id, secrets},
+		{"duplicate inner field", seal(secret[:len(secret)-1] + `,"device_id":41}`), id, secrets},
+		{"empty node", `{"encrypted_password_update":{}}`, id, nil},
+		{"invalid node format", `{"encrypted_password_update":{"algorithm":"example-current","ephemeral_pubkey":"YQ==","nonce":"YQ==","ciphertext":"YQ=="}}`, id, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// No miner lookup or device call is permitted.
+			getter := commandMocks.NewMockCachedMinerGetter(gomock.NewController(t))
+			svc := &ExecutionService{encryptService: tc.secrets, minerService: getter}
+			orgID, _, err := svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMinerPassword, queue.Message{
+				OrgID: 8, DeviceID: tc.id, Payload: []byte(tc.raw),
+			})
+			require.EqualValues(t, 8, orgID)
+			require.True(t, fleeterror.IsFailedPreconditionError(err))
+			require.NotContains(t, err.Error(), input.CurrentPassword)
+			require.NotContains(t, err.Error(), input.NewPassword)
+		})
+	}
+}
+
+type passwordUpdateTestNode struct {
+	*minerIfaceMocks.MockMiner
+	*minerIfaceMocks.MockMinerPasswordCredentialUpdater
+}
+
+func TestExecuteCommand_UpdateMinerPassword_OldNodeEnvelopeNeedsNoLocalKey(t *testing.T) {
+	const id int64 = 19
+	// This fixture uses the DTO that produced Node queue messages before local encryption.
+	message := encryptedPasswordUpdateMessage(t, id)
+	var oldPayload dto.UpdateMinerPasswordPayload
+	require.NoError(t, json.Unmarshal(message.Payload, &oldPayload))
+
+	ctrl := gomock.NewController(t)
+	getter := commandMocks.NewMockCachedMinerGetter(ctrl)
+	miner := minerIfaceMocks.NewMockMiner(ctrl)
+	updater := minerIfaceMocks.NewMockMinerPasswordCredentialUpdater(ctrl)
+	getter.EXPECT().GetMinerForCommand(gomock.Any(), id).Return(passwordUpdateTestNode{miner, updater}, nil)
+	miner.EXPECT().GetOrgID().Return(int64(1))
+	miner.EXPECT().GetSiteID().Return(int64(2))
+	miner.EXPECT().GetID().Return(models.DeviceIdentifier("node-miner")).AnyTimes()
+	updater.EXPECT().UpdateMinerPasswordWithCredentials(gomock.Any(), oldPayload).Return(nil, nil)
+	getter.EXPECT().InvalidateMiner(models.DeviceIdentifier("node-miner"))
+
+	// Missing Node credentials must never select the direct-device persistence path.
+	svc := &ExecutionService{minerService: getter}
+	_, _, err := svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMinerPassword, message)
+	require.True(t, fleeterror.IsFailedPreconditionError(err))
+	require.ErrorContains(t, err, "empty encrypted credentials")
+}
+
+func TestExecuteCommand_UpdateMinerPassword_RejectsChangedRoute(t *testing.T) {
+	const id int64 = 19
+	secrets := newPasswordTestSecrets(t)
+	for _, nodeEnvelope := range []bool{false, true} {
+		t.Run(fmt.Sprintf("node envelope %t", nodeEnvelope), func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			getter := commandMocks.NewMockCachedMinerGetter(ctrl)
+			miner := minerIfaceMocks.NewMockMiner(ctrl)
+			miner.EXPECT().GetOrgID().Return(int64(1))
+			miner.EXPECT().GetSiteID().Return(int64(2))
+			var message queue.Message
+			if nodeEnvelope {
+				message = encryptedPasswordUpdateMessage(t, id)
+				getter.EXPECT().GetMinerForCommand(gomock.Any(), id).Return(miner, nil)
+			} else {
+				message = passwordUpdateMessage(t, secrets, id)
+				node := passwordUpdateTestNode{miner, minerIfaceMocks.NewMockMinerPasswordCredentialUpdater(ctrl)}
+				getter.EXPECT().GetMinerForPasswordUpdate(gomock.Any(), id, "old-password").Return(node, nil)
+			}
+			svc := &ExecutionService{encryptService: secrets, minerService: getter}
+			_, _, err := svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMinerPassword, message)
+			require.True(t, fleeterror.IsFailedPreconditionError(err))
+			require.ErrorContains(t, err, "does not match the device route")
+		})
+	}
+}

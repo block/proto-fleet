@@ -167,6 +167,10 @@ func (es *ExecutionService) Start(ctx context.Context) error {
 		es.lifecycleMu.Unlock()
 		return err
 	}
+	if err := es.upgradePendingPasswordCommands(ctx); err != nil {
+		es.lifecycleMu.Unlock()
+		return err
+	}
 
 	run := newExecutionRun(ctx)
 	es.run = run
@@ -850,9 +854,9 @@ func (es *ExecutionService) markQueueMessageStatus(ctx context.Context, q sqlc.Q
 func (es *ExecutionService) executeCommandOnDevice(ctx context.Context, commandType commandtype.Type, message queue.Message) (int64, int64, error) {
 	var passwordPayload *dto.UpdateMinerPasswordPayload
 	if commandType == commandtype.UpdateMinerPassword {
-		var p dto.UpdateMinerPasswordPayload
-		if err := json.Unmarshal(message.Payload, &p); err != nil {
-			return message.OrgID, 0, fleeterror.NewInternalErrorf("error unmarshalling command payload: %v", err)
+		p, ok := openPasswordUpdate(es.encryptService, message.DeviceID, message.Payload)
+		if !ok {
+			return message.OrgID, 0, fleeterror.NewFailedPreconditionError("invalid encrypted password update")
 		}
 		passwordPayload = &p
 	}
@@ -1113,7 +1117,11 @@ func (es *ExecutionService) executeCommandOnDevice(ctx context.Context, commandT
 		p := *passwordPayload
 
 		var encryptedCredentials *gatewaypb.EncryptedCredentials
-		if updater, ok := minerInfo.(interfaces.MinerPasswordCredentialUpdater); ok {
+		updater, nodeRoute := minerInfo.(interfaces.MinerPasswordCredentialUpdater)
+		if nodeRoute != (p.EncryptedPasswordUpdate != nil) {
+			return orgID, siteID, fleeterror.NewFailedPreconditionError("password update does not match the device route")
+		}
+		if nodeRoute {
 			encryptedCredentials, err = updater.UpdateMinerPasswordWithCredentials(ctx, p)
 		} else {
 			err = minerInfo.UpdateMinerPassword(ctx, p)
@@ -1127,7 +1135,7 @@ func (es *ExecutionService) executeCommandOnDevice(ctx context.Context, commandT
 
 		// Surface a persistence failure as a command error: the on-device password
 		// already changed, so a silent success would leave Fleet with stale credentials.
-		if dbErr := es.persistUpdatedMinerPassword(ctx, message.DeviceID, orgID, minerInfo, p.NewPassword, encryptedCredentials); dbErr != nil {
+		if dbErr := es.persistUpdatedMinerPassword(ctx, message.DeviceID, orgID, minerInfo, p, encryptedCredentials); dbErr != nil {
 			slog.Error("device password updated but database sync failed",
 				"device_id", message.DeviceID, "error", dbErr)
 			err = fleeterror.NewFailedPreconditionErrorf(
@@ -1946,13 +1954,11 @@ func (es *ExecutionService) rebootAfterFirmwareInstall(ctx context.Context, mine
 
 var errMinerCredentialsMissing = errors.New("no miner credentials row for device")
 
-// persistMinerPassword updates the device's stored password, inserting a defensive
-// row for Proto if the command reached persistence before credentials existed.
-func (es *ExecutionService) persistUpdatedMinerPassword(ctx context.Context, deviceID, orgID int64, minerInfo interfaces.Miner, password string, encrypted *gatewaypb.EncryptedCredentials) error {
-	if encrypted != nil {
+func (es *ExecutionService) persistUpdatedMinerPassword(ctx context.Context, deviceID, orgID int64, minerInfo interfaces.Miner, payload dto.UpdateMinerPasswordPayload, encrypted *gatewaypb.EncryptedCredentials) error {
+	if payload.EncryptedPasswordUpdate != nil {
 		return es.persistFleetNodeMinerCredentials(ctx, deviceID, orgID, string(minerInfo.GetID()), encrypted)
 	}
-	return es.persistMinerPassword(ctx, deviceID, minerInfo.GetDriverName(), password)
+	return es.persistMinerPassword(ctx, deviceID, minerInfo.GetDriverName(), payload.NewPassword)
 }
 
 func (es *ExecutionService) persistFleetNodeMinerCredentials(ctx context.Context, deviceID, orgID int64, deviceIdentifier string, encrypted *gatewaypb.EncryptedCredentials) error {
@@ -1985,6 +1991,7 @@ func (es *ExecutionService) persistFleetNodeMinerCredentials(ctx context.Context
 	})
 }
 
+// A direct Proto device can complete its first password update before it has a credentials row.
 func (es *ExecutionService) persistMinerPassword(ctx context.Context, deviceID int64, driverName, password string) error {
 	err := es.updateMinerPasswordInDB(ctx, deviceID, password)
 	if errors.Is(err, errMinerCredentialsMissing) && driverName == models.DriverNameProto {

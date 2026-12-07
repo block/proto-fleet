@@ -11108,6 +11108,18 @@ func (q *retryingQuerier) LockInvitationTokenHash(ctx context.Context, tokenHash
 	})
 }
 
+func (q *retryingQuerier) LockLegacyPasswordCommands(ctx context.Context, batchSize int32) ([]LockLegacyPasswordCommandsRow, error) {
+	var result []LockLegacyPasswordCommandsRow
+	err := q.retrier.RetryQuery(ctx, "LockLegacyPasswordCommands", func() error {
+		callResult, callErr := q.next.LockLegacyPasswordCommands(ctx, batchSize)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) LockLegacyPoolLibraryForImport(ctx context.Context) error {
 	return q.retrier.RetryQuery(ctx, "LockLegacyPoolLibraryForImport", func() error {
 		return q.next.LockLegacyPoolLibraryForImport(ctx)
@@ -12342,6 +12354,18 @@ func (q *retryingQuerier) RepairTicketContainsModule(ctx context.Context, arg Re
 	var result bool
 	err := q.retrier.RetryQuery(ctx, "RepairTicketContainsModule", func() error {
 		callResult, callErr := q.next.RepairTicketContainsModule(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) ReplaceLegacyPasswordCommandPayload(ctx context.Context, arg ReplaceLegacyPasswordCommandPayloadParams) (int64, error) {
+	var result int64
+	err := q.retrier.RetryQuery(ctx, "ReplaceLegacyPasswordCommandPayload", func() error {
+		callResult, callErr := q.next.ReplaceLegacyPasswordCommandPayload(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}

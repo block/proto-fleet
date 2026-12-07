@@ -764,6 +764,21 @@ there are no enabled MQTT sources, clearing stale fallback settings on rigs.
 Pairing retains a best-effort post-commit request, so a request persistence
 failure is logged without undoing a successfully paired device.
 
+### Miner password commands
+
+Fleet encrypts each password change for the process that will apply it.
+Fleet uses its service key for a direct connection and the Node's public
+key for a Node-managed miner. A retry uses the same encrypted payload.
+Fleet clears the payload when the command succeeds, fails permanently, or
+is canceled. The queue retains the status and command history without a
+fixed expiry. Backup retention follows the backup operator's policy.
+Clearing a queue row does not change an existing backup.
+
+Stop older Fleet workers before upgrading the database. At startup, Fleet
+converts pending direct password commands before it accepts new work.
+Interrupted commands follow the usual restart procedure. Let pending
+password changes finish before returning to an older release.
+
 ### Plugin System
 
 Plugins are external processes that communicate with the fleet service:

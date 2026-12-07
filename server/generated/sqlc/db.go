@@ -2982,6 +2982,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.lockInvitationTokenHashStmt, err = db.PrepareContext(ctx, lockInvitationTokenHash); err != nil {
 		return nil, fmt.Errorf("error preparing query LockInvitationTokenHash: %w", err)
 	}
+	if q.lockLegacyPasswordCommandsStmt, err = db.PrepareContext(ctx, lockLegacyPasswordCommands); err != nil {
+		return nil, fmt.Errorf("error preparing query LockLegacyPasswordCommands: %w", err)
+	}
 	if q.lockLegacyPoolLibraryForImportStmt, err = db.PrepareContext(ctx, lockLegacyPoolLibraryForImport); err != nil {
 		return nil, fmt.Errorf("error preparing query LockLegacyPoolLibraryForImport: %w", err)
 	}
@@ -3365,6 +3368,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.repairTicketContainsModuleStmt, err = db.PrepareContext(ctx, repairTicketContainsModule); err != nil {
 		return nil, fmt.Errorf("error preparing query RepairTicketContainsModule: %w", err)
+	}
+	if q.replaceLegacyPasswordCommandPayloadStmt, err = db.PrepareContext(ctx, replaceLegacyPasswordCommandPayload); err != nil {
+		return nil, fmt.Errorf("error preparing query ReplaceLegacyPasswordCommandPayload: %w", err)
 	}
 	if q.reportingContextSizeStmt, err = db.PrepareContext(ctx, reportingContextSize); err != nil {
 		return nil, fmt.Errorf("error preparing query ReportingContextSize: %w", err)
@@ -9027,6 +9033,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing lockInvitationTokenHashStmt: %w", cerr)
 		}
 	}
+	if q.lockLegacyPasswordCommandsStmt != nil {
+		if cerr := q.lockLegacyPasswordCommandsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing lockLegacyPasswordCommandsStmt: %w", cerr)
+		}
+	}
 	if q.lockLegacyPoolLibraryForImportStmt != nil {
 		if cerr := q.lockLegacyPoolLibraryForImportStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing lockLegacyPoolLibraryForImportStmt: %w", cerr)
@@ -9665,6 +9676,11 @@ func (q *Queries) Close() error {
 	if q.repairTicketContainsModuleStmt != nil {
 		if cerr := q.repairTicketContainsModuleStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing repairTicketContainsModuleStmt: %w", cerr)
+		}
+	}
+	if q.replaceLegacyPasswordCommandPayloadStmt != nil {
+		if cerr := q.replaceLegacyPasswordCommandPayloadStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing replaceLegacyPasswordCommandPayloadStmt: %w", cerr)
 		}
 	}
 	if q.reportingContextSizeStmt != nil {
@@ -11902,6 +11918,7 @@ type Queries struct {
 	lockInfrastructureRackForPlacementStmt                      *sql.Stmt
 	lockInventorySitesStmt                                      *sql.Stmt
 	lockInvitationTokenHashStmt                                 *sql.Stmt
+	lockLegacyPasswordCommandsStmt                              *sql.Stmt
 	lockLegacyPoolLibraryForImportStmt                          *sql.Stmt
 	lockMaintenanceBuildingForTicketStmt                        *sql.Stmt
 	lockMaintenanceMinerForTicketStmt                           *sql.Stmt
@@ -12030,6 +12047,7 @@ type Queries struct {
 	renewCurtailmentAutomationScheduleRevisionStmt              *sql.Stmt
 	renewFleetRuntimeLeaseStmt                                  *sql.Stmt
 	repairTicketContainsModuleStmt                              *sql.Stmt
+	replaceLegacyPasswordCommandPayloadStmt                     *sql.Stmt
 	reportingContextSizeStmt                                    *sql.Stmt
 	reportingPeriodHasCoverageStmt                              *sql.Stmt
 	reprepareUndispatchedPoolLifecycleRemovalStmt               *sql.Stmt
@@ -13264,6 +13282,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		lockInfrastructureRackForPlacementStmt:                      q.lockInfrastructureRackForPlacementStmt,
 		lockInventorySitesStmt:                                      q.lockInventorySitesStmt,
 		lockInvitationTokenHashStmt:                                 q.lockInvitationTokenHashStmt,
+		lockLegacyPasswordCommandsStmt:                              q.lockLegacyPasswordCommandsStmt,
 		lockLegacyPoolLibraryForImportStmt:                          q.lockLegacyPoolLibraryForImportStmt,
 		lockMaintenanceBuildingForTicketStmt:                        q.lockMaintenanceBuildingForTicketStmt,
 		lockMaintenanceMinerForTicketStmt:                           q.lockMaintenanceMinerForTicketStmt,
@@ -13392,6 +13411,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		renewCurtailmentAutomationScheduleRevisionStmt:              q.renewCurtailmentAutomationScheduleRevisionStmt,
 		renewFleetRuntimeLeaseStmt:                                  q.renewFleetRuntimeLeaseStmt,
 		repairTicketContainsModuleStmt:                              q.repairTicketContainsModuleStmt,
+		replaceLegacyPasswordCommandPayloadStmt:                     q.replaceLegacyPasswordCommandPayloadStmt,
 		reportingContextSizeStmt:                                    q.reportingContextSizeStmt,
 		reportingPeriodHasCoverageStmt:                              q.reportingPeriodHasCoverageStmt,
 		reprepareUndispatchedPoolLifecycleRemovalStmt:               q.reprepareUndispatchedPoolLifecycleRemovalStmt,

@@ -947,7 +947,11 @@ func (s *Service) prepareUpdateMinerPasswordDispatch(ctx context.Context, orgID 
 			})
 			continue
 		}
-		dispatches = append(dispatches, queue.EnqueueMessage{DeviceID: device.id, Payload: payload})
+		encrypted, err := encryptLocalPasswordUpdate(s.encryptService, device.id, payload)
+		if err != nil {
+			return nil, nil, err
+		}
+		dispatches = append(dispatches, queue.EnqueueMessage{DeviceID: device.id, Payload: encrypted})
 	}
 	return commandPayloadRedacted("update_miner_password"), dispatches, nil
 }
