@@ -142,6 +142,7 @@ OR EXISTS (
                 )
                 OR (
                     newer_op.kind = 'apply'
+                    AND newer.assignment_version > prev.assignment_version
                     AND EXISTS (
                         SELECT 1
                         FROM pool_configuration_observation obs
@@ -150,8 +151,8 @@ OR EXISTS (
                           AND obs.target_id = newer.target_id
                           AND obs.assignment_version = newer.assignment_version
                           AND (obs.state = 'verified' OR obs.last_verified_at IS NOT NULL)
-                          AND (newer.assignment_version, COALESCE(obs.last_verified_at, obs.observed_at))
-                            > (prev.assignment_version, COALESCE(prev.applied_at, prev.updated_at))
+                          AND COALESCE(obs.last_verified_at, obs.observed_at)
+                            > COALESCE(prev.applied_at, prev.updated_at)
                     )
                 )
             )
