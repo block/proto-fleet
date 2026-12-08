@@ -68,6 +68,7 @@ var (
 var v2AllowlistedEndpoints = []v2Endpoint{
 	{method: http.MethodGet, rest: "system/info", permissions: permsRead},
 	{method: http.MethodGet, rest: "system/status", permissions: permsRead},
+	{method: http.MethodGet, rest: "system/ha", permissions: permsRead},
 	{method: http.MethodGet, rest: "container/map", permissions: permsRead},
 	{method: http.MethodGet, rest: "mining/status", permissions: permsRead},
 	{method: http.MethodGet, rest: "mining/target-power", permissions: permsRead},
