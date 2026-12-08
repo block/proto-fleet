@@ -58,6 +58,7 @@ func TestEmbeddedCapabilitiesUseEveryRoutePermissionAtTheSite(t *testing.T) {
 		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_IDENTIFY,
 		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_POWER_TARGET,
 		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_PLANT_CONTROLS,
+		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_PLANT_ALARMS,
 		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_RUN_IN,
 	}, all)
 	for capability := range containerspb.EmbeddedCapability_name {
