@@ -39,6 +39,10 @@ service ContainerService {
   // Requires miner:download_logs at the container's site.
   rpc GetControllerLogs(GetControllerLogsRequest) returns (GetControllerLogsResponse);
   rpc ListControllerAuditEvents(ListControllerAuditEventsRequest) returns (ListControllerAuditEventsResponse);
+  // Sets the Fleet display name of one container. The name is stored in Fleet
+  // only; the controller does not receive it. Requires miner:rename at the
+  // container's current site.
+  rpc RenameContainer(RenameContainerRequest) returns (RenameContainerResponse);
 }
 message ListContainerPlacementsRequest {}
 message ListContainerPlacementsResponse {
@@ -636,4 +640,16 @@ message UnlocatedHashboard {
  bool issues_known = 10;
  optional double power_w = 11;
  optional double efficiency_jh = 12;
+}
+message RenameContainerRequest {
+  string device_identifier = 1 [(buf.validate.field).string = {min_len: 1, max_len: 255}];
+  // The server removes leading and trailing spaces. An empty name clears the
+  // custom name and restores the generated name. The server rejects a name
+  // that contains control characters.
+  string name = 2 [(buf.validate.field).string = {max_len: 100}];
+}
+message RenameContainerResponse {
+  // Display name after the change. This is the generated name when the custom
+  // name was cleared.
+  string name = 1;
 }

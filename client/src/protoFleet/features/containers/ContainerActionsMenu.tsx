@@ -8,6 +8,7 @@ import {
   containerMiningCommand,
   requestContainerAction,
 } from "./containerActions";
+import ContainerRenameDialog from "./ContainerRenameDialog";
 import ContainerSiteDialog from "./ContainerSiteDialog";
 import ContainerUnpairDialog from "./ContainerUnpairDialog";
 import { FRIGATE_UPDATE_PERMISSION } from "./frigateUpdate";
@@ -37,6 +38,7 @@ import { usePermissions } from "@/protoFleet/store";
 import {
   ArrowRight,
   Download,
+  Edit,
   MiningPools,
   Play,
   Power,
@@ -51,11 +53,13 @@ import { pushToast, STATUSES } from "@/shared/features/toaster";
 export default function ContainerActionsMenu({
   container,
   onSiteChanged,
+  onRenamed,
   onUnpaired,
   onFrigateUpdateStarted,
 }: {
   container: Container;
   onSiteChanged?: () => void;
+  onRenamed?: () => void;
   onUnpaired?: (deviceIdentifier: string) => void;
   onFrigateUpdateStarted?: (job: UpdateJob | undefined) => void;
 }) {
@@ -74,6 +78,7 @@ export default function ContainerActionsMenu({
   const navigate = useNavigate();
   const [action, setAction] = useState<ContainerAction>();
   const [unpairOpen, setUnpairOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
   const [frigateUpdateOpen, setFrigateUpdateOpen] = useState(false);
   const [open, setOpen] = useState(false);
   const [assigningSite, setAssigningSite] = useState(false);
@@ -217,6 +222,15 @@ export default function ContainerActionsMenu({
       onClick: () => setFrigateUpdateOpen(true),
     });
 
+  // Fleet checks the same permission at the container's site before the write.
+  if (permissions.includes("miner:read") && hasActionPermissions(settingsActions.rename))
+    actions.push({
+      label: "Rename",
+      icon: <Edit />,
+      showGroupDivider: !container.canAssignSite,
+      onClick: () => setRenameOpen(true),
+    });
+
   if (container.canAssignSite)
     actions.push({
       label: "Change site",
@@ -332,6 +346,14 @@ export default function ContainerActionsMenu({
       ) : null}
       {assigningSite ? (
         <ContainerSiteDialog container={container} onClose={() => setAssigningSite(false)} onSaved={onSiteChanged} />
+      ) : null}
+      {renameOpen ? (
+        <ContainerRenameDialog
+          key={deviceIdentifier}
+          container={container}
+          onClose={() => setRenameOpen(false)}
+          onRenamed={onRenamed}
+        />
       ) : null}
       {action ? (
         <ContainerActionDialog
