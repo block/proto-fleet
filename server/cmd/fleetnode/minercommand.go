@@ -96,7 +96,7 @@ func (nodeSecretProvider) Seal(_ sdk.SecretBundle) (*pb.EncryptedCredentials, er
 	return nil, cmdErr(pb.AckCode_ACK_CODE_AGENT_INCAPABLE, "fleet node has no credential sealer configured")
 }
 
-func (r *RunCmd) handleMinerCommand(ctx context.Context, client gatewayClient, stream acker, commandID string, mc *pb.MinerCommand, logger *slog.Logger) {
+func (r *RunCmd) handleMinerCommand(ctx context.Context, client gatewayClient, stream acker, commandID string, mc *pb.MinerCommand, sessionScope []byte, logger *slog.Logger) {
 	reject := func(code pb.AckCode, message string, stage sdk.WriteStage, reason sdk.WriteReason) {
 		r.sendAckWithWriteEvidence(stream, commandID, code, message, nil, sdk.NewWriteEvidence(sdk.WriteNotDispatched, stage, reason), logger)
 	}
@@ -200,7 +200,7 @@ func (r *RunCmd) handleMinerCommand(ctx context.Context, client gatewayClient, s
 	// Each operation owns its registration, even when the driver shares a session.
 	handleID := "command-" + uuid.NewString()
 	result, supported, err := openPluginDevice(cmdCtx, driver, handleID, deviceInfo, bundle, sdk.DeviceOpenOptions{
-		SessionScope: target.GetSessionScope(),
+		SessionScope: sessionScope,
 	})
 	if !supported {
 		if mc.GetGetMiningPools() != nil {

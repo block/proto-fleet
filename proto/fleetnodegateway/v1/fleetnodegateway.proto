@@ -423,8 +423,6 @@ message MinerConnectionDescriptor {
   bool rpc_tls = 11;
   common.v1.DeviceClass device_class = 12 [(buf.validate.field).enum.defined_only = true];
   repeated common.v1.DeviceEndpoint endpoints = 13 [(buf.validate.field).repeated.max_items = 16];
-  // Opaque generation of the saved route, pairing, credentials and custody.
-  optional bytes session_scope = 14 [(buf.validate.field).bytes.len = 32];
 }
 
 // An authorized request to an assigned Proto rig, never an arbitrary URL.
@@ -728,6 +726,15 @@ message GetErrorsResult {
 //   5 = RecoverMinerEndpointsRequest recover_miner_endpoints (offline endpoint recovery)
 //   6, 7 = standby credential key export and install
 message AgentCommand {
+    option (buf.validate.message).cel = {
+        id: "agent_command.session_scope"
+        message: "session_scope requires a miner command or telemetry request"
+        expression: "!has(this.session_scope) || has(this.miner_command) || has(this.telemetry)"
+    };
+
+    // Opaque generation of the saved route, pairing, credentials and custody.
+    optional bytes session_scope = 9 [(buf.validate.field).bytes.len = 32];
+
     oneof command {
         option (buf.validate.oneof).required = true;
 

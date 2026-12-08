@@ -288,6 +288,7 @@ func (m *RemoteFleetNodeMiner) acquireTelemetryGate(ctx context.Context) (func()
 
 func (m *RemoteFleetNodeMiner) sendTelemetry(ctx context.Context) (*gatewaypb.ControlAck, error) {
 	payload, err := proto.Marshal(&gatewaypb.AgentCommand{
+		SessionScope: m.route.sessionScope,
 		Command: &gatewaypb.AgentCommand_Telemetry{
 			Telemetry: m.telemetryRequest(ctx),
 		},
@@ -304,7 +305,6 @@ func (m *RemoteFleetNodeMiner) sendTelemetry(ctx context.Context) (*gatewaypb.Co
 func (m *RemoteFleetNodeMiner) telemetryRequest(ctx context.Context) *telemetrypb.FleetNodeTelemetryRequest {
 	req := &telemetrypb.FleetNodeTelemetryRequest{
 		DeviceClass:        m.route.deviceClass,
-		SessionScope:       m.route.sessionScope,
 		DeviceIdentifier:   m.route.deviceIdentifier,
 		IpAddress:          m.route.ipAddress,
 		Port:               m.route.port,

@@ -26,13 +26,16 @@ const (
 )
 
 type rigCommandFixture struct {
-	mu            sync.Mutex
-	paths         []string
-	serial        string
-	token         int
-	dropStart     bool
-	loginStarted  chan struct{}
-	continueLogin chan struct{}
+	mu                sync.Mutex
+	paths             []string
+	serial            string
+	token             int
+	dropStart         bool
+	rejectLogin       bool
+	replaceAfterLogin bool
+	interleavedLogin  bool
+	loginStarted      chan struct{}
+	continueLogin     chan struct{}
 }
 
 func (f *rigCommandFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -40,8 +43,19 @@ func (f *rigCommandFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.paths = append(f.paths, r.URL.Path)
 	serial := f.serial
 	drop := f.dropStart
-	if r.URL.Path == loginPath {
-		f.token++
+	switch r.URL.Path {
+	case identityPath:
+		if f.replaceAfterLogin && f.token > 0 {
+			serial = "replacement-rig"
+		}
+	case loginPath:
+		if !f.rejectLogin {
+			f.token++
+		}
+	case poolsPath:
+		if f.interleavedLogin {
+			f.token++
+		}
 	}
 	token := fmt.Sprintf("token-%d", f.token)
 	f.mu.Unlock()
@@ -52,6 +66,10 @@ func (f *rigCommandFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = fmt.Fprintf(w, `{"cb_sn":%q,"mac":"00:11:22:33:44:55"}`, serial)
 		return
 	case loginPath:
+		if f.rejectLogin {
+			http.Error(w, "invalid password", http.StatusUnauthorized)
+			return
+		}
 		if f.loginStarted != nil {
 			close(f.loginStarted)
 			<-f.continueLogin
@@ -115,7 +133,7 @@ func newRigCommandDriver(t *testing.T, fixture *rigCommandFixture) (*Driver, sdk
 	require.NoError(t, err)
 	return driver, sdk.DeviceInfo{
 		DeviceClass: sdk.DeviceClassRig, Host: host, Port: port, URLScheme: "http",
-		SerialNumber: "rig-1", MacAddress: "00:11:22:33:44:55",
+		SerialNumber: fixture.serial, MacAddress: "00:11:22:33:44:55",
 	}, sdk.SecretBundle{Kind: sdk.UsernamePassword{Username: "admin", Password: "secret"}}
 }
 
@@ -192,7 +210,7 @@ func TestOpenRigCommandsReuseSessionUntilBindingOrDeviceChanges(t *testing.T) {
 	require.Equal(t, []string{identityPath}, fixture.takePaths(), "replacement must not receive credentials or a token")
 }
 
-func TestOpenRigTelemetryAndCommandsShareOneLogin(t *testing.T) {
+func TestOpenRigTelemetrySharesCommandLogin(t *testing.T) {
 	fixture := &rigCommandFixture{serial: "rig-1", loginStarted: make(chan struct{}), continueLogin: make(chan struct{})}
 	var unblock sync.Once
 	defer unblock.Do(func() { close(fixture.continueLogin) })
@@ -219,24 +237,16 @@ func TestOpenRigTelemetryAndCommandsShareOneLogin(t *testing.T) {
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.NoError(t, other.Device.Close(t.Context()))
 
-	type opened struct {
-		result sdk.NewDeviceResult
-		err    error
-	}
-	telemetry := make(chan opened, 1)
-	go func() {
-		result, err := driver.OpenDevice(t.Context(), "telemetry", info, secret, sdk.DeviceOpenOptions{
-			SessionScope: options.SessionScope, Observe: true,
-		})
-		telemetry <- opened{result, err}
-	}()
 	unblock.Do(func() { close(fixture.continueLogin) })
 	require.NoError(t, <-done)
 	require.NoError(t, read.Device.Close(t.Context()))
-	got := <-telemetry
-	require.NoError(t, got.err)
-	_, err = got.result.Device.Status(t.Context())
+
+	telemetry, err := driver.OpenDevice(t.Context(), "telemetry", info, secret, sdk.DeviceOpenOptions{
+		SessionScope: options.SessionScope, Observe: true,
+	})
 	require.NoError(t, err)
-	require.NoError(t, got.result.Device.Close(t.Context()))
+	_, err = telemetry.Device.Status(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, telemetry.Device.Close(t.Context()))
 	require.Equal(t, 1, fixture.token)
 }

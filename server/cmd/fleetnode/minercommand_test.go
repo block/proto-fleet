@@ -186,7 +186,7 @@ func TestHandleMinerCommand_ExecutesAndAcksOK(t *testing.T) {
 
 	// Act
 	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1",
-		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_Reboot{Reboot: &pb.RebootAction{}}}), discardLogger(t))
+		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_Reboot{Reboot: &pb.RebootAction{}}}), nil, discardLogger(t))
 
 	// Assert
 	got := ack.only(t)
@@ -220,7 +220,7 @@ func TestHandleMinerCommand_DecryptsTargetCredential(t *testing.T) {
 	mc.Target.CredentialPassword = encrypted.GetPassword()
 
 	// Act
-	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1", mc, discardLogger(t))
+	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1", mc, nil, discardLogger(t))
 
 	// Assert
 	assert.Equal(t, pb.AckCode_ACK_CODE_OK, ack.only(t).GetCode())
@@ -239,7 +239,7 @@ func TestHandleMinerCommand_InvalidTargetCredentialAcksUnauthenticated(t *testin
 	mc.Target.CredentialPassword = []byte("not-a-valid-credential")
 
 	// Act
-	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1", mc, discardLogger(t))
+	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1", mc, nil, discardLogger(t))
 
 	// Assert: rejected before the driver is dialed.
 	assert.Equal(t, pb.AckCode_ACK_CODE_UNAUTHENTICATED, ack.only(t).GetCode())
@@ -264,7 +264,7 @@ func TestHandleMinerCommand_WrongKeyTargetCredentialAcksUnauthenticated(t *testi
 	mc.Target.CredentialPassword = encrypted.GetPassword()
 
 	// Act
-	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1", mc, discardLogger(t))
+	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1", mc, nil, discardLogger(t))
 
 	// Assert: rejected before the driver is dialed.
 	assert.Equal(t, pb.AckCode_ACK_CODE_UNAUTHENTICATED, ack.only(t).GetCode())
@@ -283,7 +283,7 @@ func TestHandleMinerCommand_ConvertsCoolingMode(t *testing.T) {
 
 	// Act
 	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1",
-		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_SetCoolingMode{SetCoolingMode: &pb.SetCoolingModeAction{Mode: commonpb.CoolingMode_COOLING_MODE_IMMERSION_COOLED}}}), discardLogger(t))
+		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_SetCoolingMode{SetCoolingMode: &pb.SetCoolingModeAction{Mode: commonpb.CoolingMode_COOLING_MODE_IMMERSION_COOLED}}}), nil, discardLogger(t))
 
 	// Assert
 	assert.Equal(t, pb.AckCode_ACK_CODE_OK, ack.only(t).GetCode())
@@ -302,7 +302,7 @@ func TestHandleMinerCommand_GetsCoolingMode(t *testing.T) {
 
 	// Act
 	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1",
-		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetCoolingMode{GetCoolingMode: &pb.GetCoolingModeAction{}}}), discardLogger(t))
+		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetCoolingMode{GetCoolingMode: &pb.GetCoolingModeAction{}}}), nil, discardLogger(t))
 
 	require.Eventually(t, func() bool { return len(r.getDeviceHandlePool().slots) == 0 }, time.Second, time.Millisecond)
 
@@ -361,7 +361,7 @@ func TestHandleMinerCommand_UpdatesMiningPools(t *testing.T) {
 	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1",
 		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_UpdateMiningPools{UpdateMiningPools: &pb.UpdateMiningPoolsAction{
 			EncryptedConfig: encrypted,
-		}}}), logger)
+		}}}), nil, logger)
 
 	// Assert
 	got := ack.only(t)
@@ -398,7 +398,7 @@ func TestHandleMinerCommand_UpdateMinerPasswordReturnsEncryptedCredentials(t *te
 	mc.Target.CredentialPassword = encrypted.GetPassword()
 
 	// Act
-	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1", mc, discardLogger(t))
+	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1", mc, nil, discardLogger(t))
 
 	// Assert
 	got := ack.only(t)
@@ -442,7 +442,7 @@ func TestHandleMinerCommand_UpdateMinerPasswordDialsWithCurrentPassword(t *testi
 	mc.Target.CredentialPassword = encrypted.GetPassword()
 
 	// Act
-	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1", mc, discardLogger(t))
+	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1", mc, nil, discardLogger(t))
 
 	// Assert
 	got := ack.only(t)
@@ -481,7 +481,7 @@ func TestHandleMinerCommand_UpdateMinerPasswordAllowsPasswordOnlyCredentials(t *
 	mc.Target.CredentialPassword = encrypted.GetPassword()
 
 	// Act
-	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1", mc, discardLogger(t))
+	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1", mc, nil, discardLogger(t))
 
 	// Assert
 	got := ack.only(t)
@@ -518,7 +518,7 @@ func TestHandleMinerCommand_UpdateMinerPasswordUsesCurrentPasswordWhenProtoCrede
 	mc.Target.DriverName = minermodels.DriverNameProto
 
 	// Act
-	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1", mc, discardLogger(t))
+	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1", mc, nil, discardLogger(t))
 
 	// Assert
 	got := ack.only(t)
@@ -556,7 +556,7 @@ func TestHandleMinerCommand_UpdateMinerPasswordSealsBeforeUpdatingDevice(t *test
 	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1",
 		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_UpdateMinerPassword{
 			UpdateMinerPassword: action,
-		}}), discardLogger(t))
+		}}), nil, discardLogger(t))
 
 	// Assert: gomock fails the test if UpdateMinerPassword is called.
 	assert.Equal(t, pb.AckCode_ACK_CODE_INTERNAL, ack.only(t).GetCode())
@@ -581,7 +581,7 @@ func TestHandleMinerCommand_OversizedPasswordIsNotDispatched(t *testing.T) {
 	r := &RunCmd{driverGetter: fakeDriverGetter{d: driver}, minerSecrets: codec, passwordUpdatePrivateKey: privateKey}
 	ack := &captureAcker{}
 
-	r.handleMinerCommand(t.Context(), nil, ack, "oversized-password", command, discardLogger(t))
+	r.handleMinerCommand(t.Context(), nil, ack, "oversized-password", command, nil, discardLogger(t))
 
 	// No UpdateMinerPassword expectation: any device write fails the test.
 	got := ack.only(t)
@@ -620,7 +620,7 @@ func TestHandleMinerCommand_UpdateMinerPasswordFailedPreconditionAcksUnauthentic
 	mc.Target.CredentialPassword = encrypted.GetPassword()
 
 	// Act
-	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1", mc, discardLogger(t))
+	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1", mc, nil, discardLogger(t))
 
 	// Assert
 	assert.Equal(t, pb.AckCode_ACK_CODE_UNAUTHENTICATED, ack.only(t).GetCode())
@@ -715,7 +715,7 @@ func TestHandleMinerCommand_FirmwareUpdateDownloadsArtifactAndCallsDevice(t *tes
 	ack := &captureAcker{}
 
 	r.handleMinerCommand(context.Background(), client, ack, "cmd-1",
-		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_FirmwareUpdate{FirmwareUpdate: &pb.FirmwareUpdateAction{Artifact: ref, RequestId: "queue-message-7"}}}), discardLogger(t))
+		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_FirmwareUpdate{FirmwareUpdate: &pb.FirmwareUpdateAction{Artifact: ref, RequestId: "queue-message-7"}}}), nil, discardLogger(t))
 
 	got := ack.only(t)
 	assert.Equal(t, pb.AckCode_ACK_CODE_OK, got.GetCode())
@@ -743,7 +743,7 @@ func TestHandleMinerCommand_FirmwareUpdateRejectsChecksumMismatch(t *testing.T) 
 	ack := &captureAcker{}
 
 	r.handleMinerCommand(context.Background(), client, ack, "cmd-1",
-		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_FirmwareUpdate{FirmwareUpdate: &pb.FirmwareUpdateAction{Artifact: ref}}}), discardLogger(t))
+		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_FirmwareUpdate{FirmwareUpdate: &pb.FirmwareUpdateAction{Artifact: ref}}}), nil, discardLogger(t))
 
 	got := ack.only(t)
 	assert.Equal(t, pb.AckCode_ACK_CODE_BAD_REQUEST, got.GetCode())
@@ -763,7 +763,7 @@ func TestHandleMinerCommand_FirmwareUpdateRejectsOversizedArtifact(t *testing.T)
 	ack := &captureAcker{}
 
 	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1",
-		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_FirmwareUpdate{FirmwareUpdate: &pb.FirmwareUpdateAction{Artifact: ref}}}), discardLogger(t))
+		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_FirmwareUpdate{FirmwareUpdate: &pb.FirmwareUpdateAction{Artifact: ref}}}), nil, discardLogger(t))
 
 	got := ack.only(t)
 	assert.Equal(t, pb.AckCode_ACK_CODE_BAD_REQUEST, got.GetCode())
@@ -792,7 +792,7 @@ func TestHandleMinerCommand_GetFirmwareUpdateStatusReturnsPayload(t *testing.T) 
 	ack := &captureAcker{}
 
 	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1",
-		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetFirmwareUpdateStatus{GetFirmwareUpdateStatus: &pb.GetFirmwareUpdateStatusAction{}}}), discardLogger(t))
+		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetFirmwareUpdateStatus{GetFirmwareUpdateStatus: &pb.GetFirmwareUpdateStatusAction{}}}), nil, discardLogger(t))
 
 	got := ack.only(t)
 	assert.Equal(t, pb.AckCode_ACK_CODE_OK, got.GetCode())
@@ -816,7 +816,7 @@ func TestHandleMinerCommand_GetFirmwareUpdateStatusWithoutProviderReturnsEmptyPa
 	ack := &captureAcker{}
 
 	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1",
-		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetFirmwareUpdateStatus{GetFirmwareUpdateStatus: &pb.GetFirmwareUpdateStatusAction{}}}), discardLogger(t))
+		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetFirmwareUpdateStatus{GetFirmwareUpdateStatus: &pb.GetFirmwareUpdateStatusAction{}}}), nil, discardLogger(t))
 
 	got := ack.only(t)
 	assert.Equal(t, pb.AckCode_ACK_CODE_OK, got.GetCode())
@@ -871,7 +871,7 @@ func TestHandleMinerCommand_GetMiningPoolsReturnsPayload(t *testing.T) {
 
 	// Act
 	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1",
-		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetMiningPools{GetMiningPools: &pb.GetMiningPoolsAction{}}}), discardLogger(t))
+		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetMiningPools{GetMiningPools: &pb.GetMiningPoolsAction{}}}), nil, discardLogger(t))
 
 	// Assert
 	got := ack.only(t)
@@ -948,7 +948,7 @@ func TestHandleMinerCommand_UsesDirectProtoRigPoolRead(t *testing.T) {
 			command.Target.SerialNumber = tc.serial
 			ack := &captureAcker{}
 
-			r.handleMinerCommand(t.Context(), nil, ack, "cmd-1", command, discardLogger(t))
+			r.handleMinerCommand(t.Context(), nil, ack, "cmd-1", command, nil, discardLogger(t))
 
 			got := ack.only(t)
 			require.Equal(t, tc.wantCode, got.GetCode())
@@ -995,7 +995,7 @@ func TestHandleMinerCommand_GetErrorsReturnsPayload(t *testing.T) {
 
 	// Act
 	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1",
-		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetErrors{GetErrors: &pb.GetErrorsAction{}}}), discardLogger(t))
+		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetErrors{GetErrors: &pb.GetErrorsAction{}}}), nil, discardLogger(t))
 
 	require.Eventually(t, func() bool { return len(r.getDeviceHandlePool().slots) == 0 }, time.Second, time.Millisecond)
 
@@ -1069,7 +1069,7 @@ func TestHandleMinerCommand_DownloadLogsUploadsCSVAndAcksOK(t *testing.T) {
 			ack := &captureAcker{}
 
 			r.handleMinerCommand(context.Background(), client, ack, "cmd-1",
-				withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_DownloadLogs{DownloadLogs: &pb.DownloadLogsAction{BatchLogUuid: "batch-1"}}}), discardLogger(t))
+				withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_DownloadLogs{DownloadLogs: &pb.DownloadLogsAction{BatchLogUuid: "batch-1"}}}), nil, discardLogger(t))
 
 			got := ack.only(t)
 			assert.Equal(t, pb.AckCode_ACK_CODE_OK, got.GetCode())
@@ -1104,7 +1104,7 @@ func TestHandleMinerCommand_DownloadLogsAcksFailureWhenUploadFails(t *testing.T)
 	ack := &captureAcker{}
 
 	r.handleMinerCommand(context.Background(), client, ack, "cmd-1",
-		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_DownloadLogs{DownloadLogs: &pb.DownloadLogsAction{BatchLogUuid: "batch-1"}}}), discardLogger(t))
+		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_DownloadLogs{DownloadLogs: &pb.DownloadLogsAction{BatchLogUuid: "batch-1"}}}), nil, discardLogger(t))
 
 	got := ack.only(t)
 	assert.Equal(t, pb.AckCode_ACK_CODE_INTERNAL, got.GetCode())
@@ -1138,7 +1138,7 @@ func TestHandleMinerCommand_DownloadLogsUploadsPartialDataThenAcksPartial(t *tes
 	ack := &captureAcker{}
 
 	r.handleMinerCommand(context.Background(), client, ack, "cmd-1",
-		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_DownloadLogs{DownloadLogs: &pb.DownloadLogsAction{BatchLogUuid: "batch-1"}}}), discardLogger(t))
+		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_DownloadLogs{DownloadLogs: &pb.DownloadLogsAction{BatchLogUuid: "batch-1"}}}), nil, discardLogger(t))
 
 	got := ack.only(t)
 	assert.Equal(t, pb.AckCode_ACK_CODE_PARTIAL, got.GetCode())
@@ -1183,7 +1183,7 @@ func TestHandleMinerCommand_DownloadLogsRejectsOversizedLogs(t *testing.T) {
 			ack := &captureAcker{}
 
 			r.handleMinerCommand(context.Background(), client, ack, "cmd-1",
-				withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_DownloadLogs{DownloadLogs: &pb.DownloadLogsAction{BatchLogUuid: "batch-1"}}}), discardLogger(t))
+				withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_DownloadLogs{DownloadLogs: &pb.DownloadLogsAction{BatchLogUuid: "batch-1"}}}), nil, discardLogger(t))
 
 			got := ack.only(t)
 			assert.Equal(t, pb.AckCode_ACK_CODE_BAD_REQUEST, got.GetCode())
@@ -1320,7 +1320,7 @@ func TestHandleMinerCommand_GetErrorsReturnsTruncatedPayloadForOversizedPayload(
 
 	// Act
 	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1",
-		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetErrors{GetErrors: &pb.GetErrorsAction{}}}), discardLogger(t))
+		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetErrors{GetErrors: &pb.GetErrorsAction{}}}), nil, discardLogger(t))
 
 	require.Eventually(t, func() bool { return len(r.getDeviceHandlePool().slots) == 0 }, time.Second, time.Millisecond)
 
@@ -1357,7 +1357,7 @@ func TestHandleMinerCommand_GetMiningPoolsTrimsUnsupportedPoolSlots(t *testing.T
 
 	// Act
 	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1",
-		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetMiningPools{GetMiningPools: &pb.GetMiningPoolsAction{}}}), discardLogger(t))
+		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetMiningPools{GetMiningPools: &pb.GetMiningPoolsAction{}}}), nil, discardLogger(t))
 
 	// Assert
 	got := ack.only(t)
@@ -1413,7 +1413,7 @@ func TestHandleMinerCommand_GetMiningPoolsRejectsInvalidPluginResult(t *testing.
 
 			// Act
 			r.handleMinerCommand(context.Background(), nil, ack, "cmd-1",
-				withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetMiningPools{GetMiningPools: &pb.GetMiningPoolsAction{}}}), discardLogger(t))
+				withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetMiningPools{GetMiningPools: &pb.GetMiningPoolsAction{}}}), nil, discardLogger(t))
 
 			// Assert
 			got := ack.only(t)
@@ -1438,7 +1438,7 @@ func TestHandleMinerCommand_DeviceErrorClassifiesToUnimplemented(t *testing.T) {
 
 	// Act
 	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1",
-		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_Reboot{Reboot: &pb.RebootAction{}}}), discardLogger(t))
+		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_Reboot{Reboot: &pb.RebootAction{}}}), nil, discardLogger(t))
 
 	// Assert
 	got := ack.only(t)
@@ -1493,7 +1493,7 @@ func TestHandleMinerCommand_RejectsUndiallableTarget(t *testing.T) {
 			ack := &captureAcker{}
 
 			// Act
-			r.handleMinerCommand(context.Background(), nil, ack, "cmd-1", mc, discardLogger(t))
+			r.handleMinerCommand(context.Background(), nil, ack, "cmd-1", mc, nil, discardLogger(t))
 
 			// Assert: rejected at the control boundary; the driver is never dialed.
 			assert.Equal(t, pb.AckCode_ACK_CODE_BAD_REQUEST, ack.only(t).GetCode())
@@ -1508,7 +1508,7 @@ func TestHandleMinerCommand_UnknownDriverAcksAgentIncapable(t *testing.T) {
 
 	// Act
 	r.handleMinerCommand(context.Background(), nil, ack, "cmd-1",
-		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_Reboot{Reboot: &pb.RebootAction{}}}), discardLogger(t))
+		withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_Reboot{Reboot: &pb.RebootAction{}}}), nil, discardLogger(t))
 
 	// Assert
 	assert.Equal(t, pb.AckCode_ACK_CODE_AGENT_INCAPABLE, ack.only(t).GetCode())
@@ -1597,7 +1597,7 @@ func TestEquipmentCommandBuildsControllerAndPreservesDesiredState(t *testing.T) 
 	command.Target.RpcPort = 9443
 	command.Target.RpcTls = true
 	command.Target.Port = "8181"
-	run.handleMinerCommand(t.Context(), nil, acker, "equipment", command, slog.Default())
+	run.handleMinerCommand(t.Context(), nil, acker, "equipment", command, nil, slog.Default())
 	require.True(t, acker.only(t).Succeeded)
 	require.NotNil(t, device.received.Enabled)
 	require.False(t, *device.received.Enabled)
@@ -1640,7 +1640,7 @@ func TestContainerAlarmCommandBuildsControllerAndSendsActionOnce(t *testing.T) {
 			run := &RunCmd{driverGetter: fakeDriverGetter{d: driver}, minerSecrets: nodeSecretProvider{}}
 			acker := &captureAcker{}
 			command := withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_RunContainerAlarmAction{RunContainerAlarmAction: &pb.RunContainerAlarmAction{Action: action}}})
-			run.handleMinerCommand(t.Context(), nil, acker, "alarm", command, slog.Default())
+			run.handleMinerCommand(t.Context(), nil, acker, "alarm", command, nil, slog.Default())
 			require.True(t, acker.only(t).Succeeded)
 			require.Equal(t, []sdk.ContainerAlarmRequest{{Action: action}}, device.received)
 		})
@@ -1666,7 +1666,7 @@ func TestContainerAlarmCommandReportsRefusalAndUnknownOutcomeDistinctly(t *testi
 			run := &RunCmd{driverGetter: fakeDriverGetter{d: driver}, minerSecrets: nodeSecretProvider{}}
 			acker := &captureAcker{}
 			command := withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_RunContainerAlarmAction{RunContainerAlarmAction: &pb.RunContainerAlarmAction{Action: sdk.ContainerAlarmActionMute}}})
-			run.handleMinerCommand(t.Context(), nil, acker, "alarm", command, slog.Default())
+			run.handleMinerCommand(t.Context(), nil, acker, "alarm", command, nil, slog.Default())
 			ack := acker.only(t)
 			require.False(t, ack.Succeeded)
 			require.NotNil(t, ack.GetWriteOutcome())
@@ -1712,7 +1712,7 @@ func TestTankMiningCommandBuildsControllerAndPreservesExactScope(t *testing.T) {
 	})
 	run := &RunCmd{driverGetter: fakeDriverGetter{d: driver}, minerSecrets: nodeSecretProvider{}}
 	acker := &captureAcker{}
-	run.handleMinerCommand(t.Context(), nil, acker, "tanks", withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_SetTankMining{SetTankMining: &pb.SetTankMiningAction{Positions: []int32{1, 3}, Mining: new(false)}}}), slog.Default())
+	run.handleMinerCommand(t.Context(), nil, acker, "tanks", withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_SetTankMining{SetTankMining: &pb.SetTankMiningAction{Positions: []int32{1, 3}, Mining: new(false)}}}), nil, slog.Default())
 	require.True(t, acker.only(t).Succeeded)
 	require.Equal(t, []int32{1, 3}, device.received.Positions)
 	require.False(t, *device.received.Mining)
@@ -1748,7 +1748,7 @@ func TestHandleMinerCommand_RejectsInvalidEncryptedPoolsBeforeOpeningDevice(t *t
 			r := &RunCmd{driverGetter: fakeDriverGetter{d: driver}, minerSecrets: nodeSecretProvider{}, passwordUpdatePrivateKey: tc.private}
 			ack := &captureAcker{}
 			command := withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_UpdateMiningPools{UpdateMiningPools: &pb.UpdateMiningPoolsAction{EncryptedConfig: tc.encrypted}}})
-			r.handleMinerCommand(t.Context(), nil, ack, "pool-rejection", command, discardLogger(t))
+			r.handleMinerCommand(t.Context(), nil, ack, "pool-rejection", command, nil, discardLogger(t))
 			assert.Equal(t, tc.want, ack.only(t).GetCode())
 		})
 	}
@@ -1778,7 +1778,7 @@ func TestHandleMinerCommand_RejectsLegacyPlaintextPoolWrite(t *testing.T) {
 	var logs strings.Builder
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	command := withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_UpdateMiningPools{UpdateMiningPools: action}})
-	r.handleMinerCommand(t.Context(), nil, ack, "legacy-pool-command", command, logger)
+	r.handleMinerCommand(t.Context(), nil, ack, "legacy-pool-command", command, nil, logger)
 	assert.Equal(t, pb.AckCode_ACK_CODE_BAD_REQUEST, ack.only(t).GetCode())
 	assert.NotContains(t, ack.only(t).GetErrorMessage(), "legacy-secret")
 	assert.NotContains(t, logs.String(), "legacy-secret")
@@ -1799,7 +1799,7 @@ func TestMinerCommandAckPreservesExecutionEvidence(t *testing.T) {
 			drv.EXPECT().NewDevice(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(sdk.NewDeviceResult{Device: dev}, nil)
 			r := &RunCmd{driverGetter: fakeDriverGetter{d: drv}, minerSecrets: nodeSecretProvider{}}
 			ack := &captureAcker{}
-			r.handleMinerCommand(t.Context(), nil, ack, "cmd-evidence", withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_Reboot{Reboot: &pb.RebootAction{}}}), discardLogger(t))
+			r.handleMinerCommand(t.Context(), nil, ack, "cmd-evidence", withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_Reboot{Reboot: &pb.RebootAction{}}}), nil, discardLogger(t))
 			got := ack.only(t)
 			require.False(t, got.Succeeded)
 			require.Equal(t, pb.AckCode_ACK_CODE_UNIMPLEMENTED, got.Code)
@@ -1883,9 +1883,14 @@ func TestHandleMinerCommandOpensIndependentHandlesForReadControlAndReboot(t *tes
 	} {
 		command = withTarget(command)
 		command.Target.SerialNumber = "test-serial"
-		command.Target.SessionScope = binding
+		payload := mustMarshal(t, &pb.AgentCommand{
+			SessionScope: binding,
+			Command:      &pb.AgentCommand_MinerCommand{MinerCommand: command},
+		})
+		env, err := decodeAgentCommand(payload)
+		require.NoError(t, err)
 		ack := &captureAcker{}
-		r.handleMinerCommand(t.Context(), nil, ack, "command", command, discardLogger(t))
+		r.handleCommand(t.Context(), nil, ack, &pb.ControlCommand{CommandId: "command", Payload: payload}, env, nil, discardLogger(t))
 		got := ack.only(t)
 		if command.GetReboot() != nil {
 			require.False(t, got.GetSucceeded())

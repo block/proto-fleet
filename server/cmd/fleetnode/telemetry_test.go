@@ -33,10 +33,12 @@ type stubTelemetryFetcher struct {
 	result *telemetrypb.FleetNodeTelemetryResult
 	err    error
 	seen   *telemetrypb.FleetNodeTelemetryRequest
+	scope  []byte
 }
 
-func (s *stubTelemetryFetcher) Fetch(_ context.Context, req *telemetrypb.FleetNodeTelemetryRequest) (*telemetrypb.FleetNodeTelemetryResult, error) {
+func (s *stubTelemetryFetcher) Fetch(_ context.Context, req *telemetrypb.FleetNodeTelemetryRequest, scope []byte) (*telemetrypb.FleetNodeTelemetryResult, error) {
 	s.seen = req
+	s.scope = scope
 	if s.err != nil {
 		return nil, s.err
 	}
@@ -45,7 +47,7 @@ func (s *stubTelemetryFetcher) Fetch(_ context.Context, req *telemetrypb.FleetNo
 
 type waitingTelemetryFetcher struct{}
 
-func (waitingTelemetryFetcher) Fetch(ctx context.Context, _ *telemetrypb.FleetNodeTelemetryRequest) (*telemetrypb.FleetNodeTelemetryResult, error) {
+func (waitingTelemetryFetcher) Fetch(ctx context.Context, _ *telemetrypb.FleetNodeTelemetryRequest, _ []byte) (*telemetrypb.FleetNodeTelemetryResult, error) {
 	<-ctx.Done()
 	return nil, fmt.Errorf("wait for telemetry timeout: %w", ctx.Err())
 }
@@ -56,7 +58,7 @@ type stuckTelemetryFetcher struct {
 	abandoned chan string
 }
 
-func (f *stuckTelemetryFetcher) Fetch(_ context.Context, _ *telemetrypb.FleetNodeTelemetryRequest) (*telemetrypb.FleetNodeTelemetryResult, error) {
+func (f *stuckTelemetryFetcher) Fetch(_ context.Context, _ *telemetrypb.FleetNodeTelemetryRequest, _ []byte) (*telemetrypb.FleetNodeTelemetryResult, error) {
 	close(f.started)
 	<-f.release
 	return nil, errors.New("released stuck telemetry fetch")
@@ -74,7 +76,7 @@ type delayedTelemetryFetcher struct {
 	result *telemetrypb.FleetNodeTelemetryResult
 }
 
-func (f delayedTelemetryFetcher) Fetch(ctx context.Context, _ *telemetrypb.FleetNodeTelemetryRequest) (*telemetrypb.FleetNodeTelemetryResult, error) {
+func (f delayedTelemetryFetcher) Fetch(ctx context.Context, _ *telemetrypb.FleetNodeTelemetryRequest, _ []byte) (*telemetrypb.FleetNodeTelemetryResult, error) {
 	timer := time.NewTimer(f.delay)
 	defer timer.Stop()
 	select {
@@ -95,7 +97,12 @@ func TestControlLoop_TelemetryAckCarriesPayload(t *testing.T) {
 	}}
 	cmd := &RunCmd{telemetry: fetcher}
 	fake := &controlFakeGateway{}
-	fake.queue(telemetryCmd(t, validTelemetryRequest()))
+	scope := make([]byte, 32)
+	scope[0] = 1
+	fake.queue(mustMarshal(t, &pb.AgentCommand{
+		SessionScope: scope,
+		Command:      &pb.AgentCommand_Telemetry{Telemetry: validTelemetryRequest()},
+	}))
 
 	runControlLoopOnce(t, cmd, fake)
 
@@ -109,6 +116,21 @@ func TestControlLoop_TelemetryAckCarriesPayload(t *testing.T) {
 	assert.Equal(t, "node-device", got.GetDeviceIdentifier())
 	assert.Equal(t, 42.0, got.GetHashrateHs())
 	assert.Equal(t, "node-device", fetcher.seen.GetDeviceIdentifier())
+	assert.Equal(t, scope, fetcher.scope)
+}
+
+func TestDecodeAgentCommandRejectsInvalidSessionScope(t *testing.T) {
+	_, err := decodeAgentCommand(mustMarshal(t, &pb.AgentCommand{
+		SessionScope: []byte{1},
+		Command:      &pb.AgentCommand_Telemetry{Telemetry: validTelemetryRequest()},
+	}))
+	require.ErrorContains(t, err, "session_scope")
+
+	_, err = decodeAgentCommand(mustMarshal(t, &pb.AgentCommand{
+		SessionScope: make([]byte, 32),
+		Command:      &pb.AgentCommand_Discover{},
+	}))
+	require.ErrorContains(t, err, "session_scope requires a miner command or telemetry request")
 }
 
 func TestControlLoop_TelemetryAgentIncapableWithoutFetcher(t *testing.T) {

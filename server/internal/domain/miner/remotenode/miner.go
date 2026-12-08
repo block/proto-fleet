@@ -108,6 +108,7 @@ type Miner struct {
 	fleetNodeID         int64
 	orgID               int64
 	siteID              int64
+	sessionScope        []byte
 	desc                *gatewaypb.MinerConnectionDescriptor
 	connInfo            networking.ConnectionInfo
 }
@@ -154,8 +155,8 @@ func New(cfg Config) (*Miner, error) {
 		fleetNodeID:         cfg.FleetNodeID,
 		orgID:               cfg.OrgID,
 		siteID:              cfg.SiteID,
+		sessionScope:        cfg.SessionScope,
 		desc: &gatewaypb.MinerConnectionDescriptor{
-			SessionScope:       cfg.SessionScope,
 			DeviceIdentifier:   cfg.DeviceIdentifier,
 			DeviceClass:        cfg.DeviceClass,
 			DriverName:         cfg.DriverName,
@@ -407,12 +408,14 @@ func (m *Miner) sendInSlotWithArtifactResults(ctx context.Context, mc *gatewaypb
 
 func (m *Miner) controlCommandForMiner(commandID string, mc *gatewaypb.MinerCommand) (*gatewaypb.ControlCommand, error) {
 	mc.Target = m.desc
-	if err := protovalidate.Validate(mc); err != nil {
+	env := &gatewaypb.AgentCommand{
+		SessionScope: m.sessionScope,
+		Command:      &gatewaypb.AgentCommand_MinerCommand{MinerCommand: mc},
+	}
+	if err := protovalidate.Validate(env); err != nil {
 		return nil, fleeterror.NewInvalidArgumentErrorf("invalid fleet node miner command: %v", err)
 	}
-	payload, err := proto.Marshal(&gatewaypb.AgentCommand{
-		Command: &gatewaypb.AgentCommand_MinerCommand{MinerCommand: mc},
-	})
+	payload, err := proto.Marshal(env)
 	if err != nil {
 		return nil, fleeterror.NewInternalErrorf("marshal miner command: %v", err)
 	}

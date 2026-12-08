@@ -227,10 +227,9 @@ Fleet Node opens separate SDK handles for commands and telemetry. Drivers can
 defer observation until the operation needs it. Older plugins use the existing
 setup path.
 
-The Proto plugin shares rig tokens and CT1 connections only when the route,
-pairing, credentials, and write epoch match. Proto rigs check live identity
-before login and each authenticated request. CT1 checks controller identity
-and write authority live.
+The Proto plugin shares rig tokens only when the route, pairing, credentials,
+and write epoch match. Proto rigs check live identity before login and each
+authenticated request.
 
 Stock Antminer checks the serial number or MAC through its read-only Digest
 API. ASIC-rs can use the live identity check on a new connection for its first

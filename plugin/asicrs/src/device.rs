@@ -229,49 +229,32 @@ impl AsicRsDevice {
             m.set_auth(auth.clone());
         }
 
-        // Validate identity and refresh capabilities from live firmware data.
-        // Fail closed: if identity cannot be verified, reject the connection.
         let has_identity = !self.info.model.is_empty() || self.has_stable_identity();
-        if has_identity {
-            let data_result =
-                catch_panic(tokio::time::timeout(IDENTITY_TIMEOUT, m.get_data())).await;
-            match data_result {
-                Ok(Ok(data)) => {
+        match catch_panic(tokio::time::timeout(IDENTITY_TIMEOUT, m.get_data())).await {
+            Ok(Ok(data)) => {
+                if has_identity {
                     verify_data_identity(&self.info, &data)?;
-
-                    // Refresh capabilities and model from the live miner instance
-                    *self.caps.lock().await = probe_capabilities(m.as_ref());
-                    *self.probed.lock().await = true;
-                    if !data.device_info.model.is_empty() {
-                        *self.model.lock().await = data.device_info.model.clone();
-                    }
                 }
-                Ok(Err(_)) => {
-                    return Err(anyhow::anyhow!(
-                        "Identity check timed out for {}; rejecting reconnect",
-                        host
-                    ));
-                }
-                Err(e) => {
-                    return Err(anyhow::anyhow!(
-                        "Identity check failed for {}: {}; rejecting reconnect",
-                        host,
-                        e
-                    ));
-                }
-            }
-        } else {
-            // No identity to verify — still probe for model and capabilities.
-            // This handles the case where NewDevice didn't include model/serial/MAC.
-            if let Ok(Ok(data)) =
-                catch_panic(tokio::time::timeout(IDENTITY_TIMEOUT, m.get_data())).await
-            {
                 *self.caps.lock().await = probe_capabilities(m.as_ref());
                 *self.probed.lock().await = true;
                 if !data.device_info.model.is_empty() {
                     *self.model.lock().await = data.device_info.model.clone();
                 }
             }
+            Ok(Err(_)) if has_identity => {
+                return Err(anyhow::anyhow!(
+                    "Identity check timed out for {}; rejecting reconnect",
+                    host
+                ));
+            }
+            Err(e) if has_identity => {
+                return Err(anyhow::anyhow!(
+                    "Identity check failed for {}: {}; rejecting reconnect",
+                    host,
+                    e
+                ));
+            }
+            _ => {}
         }
 
         tracing::debug!(device_id = %self.id, host = %host, "Reconnected to miner");

@@ -58,7 +58,6 @@ var _ sdk.DefaultCredentialsProvider = (*Driver)(nil)
 type Driver struct {
 	requiredPort int
 	rigSessions  session.Cache[*proto.Client]
-	controllers  session.Cache[[]*ct1.Client]
 }
 
 // New creates a new Proto driver instance.
@@ -452,32 +451,8 @@ func (d *Driver) NewDevice(ctx context.Context, deviceID string, deviceInfo sdk.
 }
 
 func (d *Driver) OpenDevice(ctx context.Context, id string, info sdk.DeviceInfo, secret sdk.SecretBundle, options sdk.DeviceOpenOptions) (sdk.NewDeviceResult, error) {
-	switch info.DeviceClass {
-	case sdk.DeviceClassContainer:
-		if len(info.Endpoints) == 0 || len(options.SessionScope) == 0 {
-			return d.NewDevice(ctx, id, info, secret)
-		}
-		credentials, err := containerCredentials(secret)
-		if err != nil {
-			return sdk.NewDeviceResult{}, err
-		}
-		key, err := session.Key(options.SessionScope, info, credentials)
-		if err != nil {
-			return sdk.NewDeviceResult{}, err
-		}
-		clients, release, err := d.controllers.Acquire(key, func() ([]*ct1.Client, func() error, error) {
-			return ct1.OpenControllerConnections(info, credentials)
-		})
-		if err != nil {
-			return sdk.NewDeviceResult{}, err
-		}
-		return sdk.NewDeviceResult{Device: ct1.OpenWithConnections(id, info, clients, release)}, nil
-	case sdk.DeviceClassRig:
-		if proto.HasDeviceIdentity(info.SerialNumber, info.MacAddress) {
-			return d.openRig(ctx, id, info, secret, options)
-		}
-	case sdk.DeviceClassUnspecified:
-		// Old descriptors do not identify a rig or controller.
+	if info.DeviceClass == sdk.DeviceClassRig && proto.HasDeviceIdentity(info.SerialNumber, info.MacAddress) {
+		return d.openRig(ctx, id, info, secret, options)
 	}
 	return d.NewDevice(ctx, id, info, secret)
 }

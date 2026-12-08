@@ -164,12 +164,12 @@ func TestMinerCommandHandleSurvivesTelemetryAndConcurrentCommand(t *testing.T) {
 		defer close(commandDone)
 		r.handleMinerCommand(ctx, gatewayClient, ack, "cmd-1", withTarget(&pb.MinerCommand{
 			Action: &pb.MinerCommand_FirmwareUpdate{FirmwareUpdate: &pb.FirmwareUpdateAction{Artifact: ref}},
-		}), discardLogger(t))
+		}), nil, discardLogger(t))
 	}()
 	requireHandleTestSignal(t, ctx, gateway.started)
 
 	fetcher := newHandleTestTelemetryFetcher(t, driver, r.getDeviceHandlePool())
-	sample, err := fetcher.Fetch(ctx, handleTestTelemetryRequest())
+	sample, err := fetcher.Fetch(ctx, handleTestTelemetryRequest(), nil)
 	require.NoError(t, err)
 	requirePhysicalTelemetryIdentity(t, sample)
 	assert.Equal(t, "2.0.0", sample.GetFirmwareVersion())
@@ -181,7 +181,7 @@ func TestMinerCommandHandleSurvivesTelemetryAndConcurrentCommand(t *testing.T) {
 	secondAck := &captureAcker{}
 	r.handleMinerCommand(ctx, nil, secondAck, "cmd-1", withTarget(&pb.MinerCommand{
 		Action: &pb.MinerCommand_Reboot{Reboot: &pb.RebootAction{}},
-	}), discardLogger(t))
+	}), nil, discardLogger(t))
 	require.True(t, secondAck.only(t).GetSucceeded())
 	close(gateway.proceed)
 	requireHandleTestSignal(t, ctx, commandDone)
@@ -236,14 +236,14 @@ func TestTelemetryHandleSurvivesPreviousSampleDelayedClose(t *testing.T) {
 	}
 	fetcher := newHandleTestTelemetryFetcher(t, newHandleTestGRPCDriver(t, impl, grpc.UnaryInterceptor(interceptor)),
 		newDeviceHandlePool(t.Context(), maxOwnedDeviceHandles))
-	first, err := fetcher.Fetch(ctx, handleTestTelemetryRequest())
+	first, err := fetcher.Fetch(ctx, handleTestTelemetryRequest(), nil)
 	require.NoError(t, err)
 	requirePhysicalTelemetryIdentity(t, first)
 	fetcher.clearCachedDevices()
 	requireHandleTestSignal(t, ctx, firstCloseStarted)
 	outcome := make(chan telemetryFetchOutcome, 1)
 	go func() {
-		result, err := fetcher.Fetch(ctx, handleTestTelemetryRequest())
+		result, err := fetcher.Fetch(ctx, handleTestTelemetryRequest(), nil)
 		outcome <- telemetryFetchOutcome{result: result, err: err}
 	}()
 	// Pause the next status RPC after registration but before registry lookup,
@@ -312,10 +312,10 @@ func TestNodeCleansUpUncertainDeviceRegistration(t *testing.T) {
 					ack := &captureAcker{}
 					r.handleMinerCommand(ctx, nil, ack, "cmd-1", withTarget(&pb.MinerCommand{
 						Action: &pb.MinerCommand_Reboot{Reboot: &pb.RebootAction{}},
-					}), discardLogger(t))
+					}), nil, discardLogger(t))
 					assert.False(t, ack.only(t).GetSucceeded())
 				} else {
-					_, err := newHandleTestTelemetryFetcher(t, driver, pool).Fetch(ctx, handleTestTelemetryRequest())
+					_, err := newHandleTestTelemetryFetcher(t, driver, pool).Fetch(ctx, handleTestTelemetryRequest(), nil)
 					require.Error(t, err)
 				}
 				// Cleanup runs after the caller returns; ctx may already be canceled.

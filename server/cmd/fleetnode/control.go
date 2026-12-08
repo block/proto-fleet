@@ -493,6 +493,11 @@ func decodeAgentCommand(payload []byte) (*pb.AgentCommand, error) {
 	if err := proto.Unmarshal(payload, env); err != nil {
 		return nil, fmt.Errorf("decode server-to-node command envelope: %w", err)
 	}
+	if env.SessionScope != nil {
+		if err := protovalidate.Validate(env); err != nil {
+			return nil, fmt.Errorf("validate scoped server-to-node command envelope: %w", err)
+		}
+	}
 	return env, nil
 }
 
@@ -564,11 +569,11 @@ func (r *RunCmd) handleCommand(ctx context.Context, client gatewayClient, stream
 	case *pb.AgentCommand_MinerWeb:
 		r.handleMinerWeb(ctx, stream, commandID, k.MinerWeb, logger)
 	case *pb.AgentCommand_MinerCommand:
-		r.handleMinerCommand(ctx, client, stream, commandID, k.MinerCommand, logger)
+		r.handleMinerCommand(ctx, client, stream, commandID, k.MinerCommand, env.GetSessionScope(), logger)
 	case *pb.AgentCommand_Pair:
 		r.handlePairCommand(ctx, client, stream, commandID, k.Pair, logger)
 	case *pb.AgentCommand_Telemetry:
-		r.handleTelemetryCommand(ctx, stream, commandID, k.Telemetry, logger)
+		r.handleTelemetryCommand(ctx, stream, commandID, k.Telemetry, env.GetSessionScope(), logger)
 	case *pb.AgentCommand_RecoverMinerEndpoints:
 		r.handleRecoverMinerEndpoints(ctx, stream, commandID, k.RecoverMinerEndpoints, logger)
 	case *pb.AgentCommand_ExportCredentialKey:

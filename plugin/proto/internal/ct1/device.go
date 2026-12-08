@@ -18,7 +18,6 @@ type Device struct {
 	id           string
 	info         sdk.DeviceInfo
 	clients      []*Client
-	release      func() error
 	writeMu      sync.Mutex
 	firmwareOnce sync.Once
 	firmware     *firmwareState
@@ -31,60 +30,47 @@ type Device struct {
 var _ sdk.Device = (*Device)(nil)
 
 func NewDevice(ctx context.Context, id string, info sdk.DeviceInfo, credentials sdk.UsernamePassword) (*Device, error) {
-	if len(info.Endpoints) != 0 {
-		clients, closeClients, err := OpenControllerConnections(info, credentials)
+	d := &Device{id: id, info: info}
+	if len(info.Endpoints) > 0 {
+		if len(info.Endpoints) > 2 {
+			return nil, fmt.Errorf("CT1 must have at most two endpoints")
+		}
+		if _, err := sdk.DeviceEndpointKey(info.Endpoints); err != nil {
+			return nil, err
+		}
+		for _, endpoint := range info.Endpoints {
+			member := info
+			member.Host, member.Port, member.URLScheme = endpoint.Host, endpoint.Port, endpoint.URLScheme
+			member.RPCPort, member.RPCTLS = endpoint.RPCPort, endpoint.RPCTLS
+			c, err := NewClient(member, credentials)
+			if err != nil {
+				_ = d.Close(ctx)
+				return nil, err
+			}
+			c.memberID = endpoint.ID
+			d.clients = append(d.clients, c)
+		}
+	} else {
+		c, err := NewClient(info, credentials)
 		if err != nil {
 			return nil, err
 		}
-		return OpenWithConnections(id, info, clients, closeClients), nil
+		d.clients = []*Client{c}
 	}
-	client, err := NewClient(info, credentials)
-	if err != nil {
-		return nil, err
-	}
-	verified, err := client.Discover(ctx, info)
-	if err != nil {
-		_ = client.Close()
-		if isControllerConnectionFailure(err) {
-			err = sdk.WithDeviceProbeFailure(err)
-		}
-		return nil, identityMismatchGuidance(authFailure(id, err))
-	}
-	client.memberID = verified.SerialNumber
-	return &Device{id: id, info: verified, clients: []*Client{client}}, nil
-}
-
-// OpenControllerConnections constructs local gRPC connections for a saved
-// controller set. Device operations still select the controller live.
-func OpenControllerConnections(info sdk.DeviceInfo, credentials sdk.UsernamePassword) ([]*Client, func() error, error) {
-	if len(info.Endpoints) == 0 || len(info.Endpoints) > 2 {
-		return nil, nil, fmt.Errorf("CT1 must have one or two saved endpoints")
-	}
-	if _, err := sdk.DeviceEndpointKey(info.Endpoints); err != nil {
-		return nil, nil, err
-	}
-	var clients []*Client
-	closeClients := func() error { return closeControllerConnections(clients) }
-	for _, endpoint := range info.Endpoints {
-		member := info
-		member.Host, member.Port, member.URLScheme = endpoint.Host, endpoint.Port, endpoint.URLScheme
-		member.RPCPort, member.RPCTLS = endpoint.RPCPort, endpoint.RPCTLS
-		client, err := NewClient(member, credentials)
+	if len(info.Endpoints) == 0 {
+		verified, err := d.clients[0].Discover(ctx, info)
 		if err != nil {
-			_ = closeClients()
-			return nil, nil, err
+			_ = d.Close(ctx)
+			if isControllerConnectionFailure(err) {
+				err = sdk.WithDeviceProbeFailure(err)
+			}
+			return nil, identityMismatchGuidance(authFailure(id, err))
 		}
-		client.memberID = endpoint.ID
-		clients = append(clients, client)
+		d.info = verified
+		d.clients[0].memberID = verified.SerialNumber
 	}
-	return clients, closeClients, nil
+	return d, nil
 }
-
-// OpenWithConnections creates independent device state over leased connections.
-func OpenWithConnections(id string, info sdk.DeviceInfo, clients []*Client, release func() error) *Device {
-	return &Device{id: id, info: info, clients: clients, release: release}
-}
-
 func Capabilities() sdk.Capabilities {
 	return sdk.Capabilities{sdk.CapabilityWorkerNameDefaultNone: true, sdk.CapabilityFirmware: true, sdk.CapabilityManualUpload: true, sdk.CapabilityFirmwareSelfManaged: true, sdk.CapabilityContainerMining: true, sdk.CapabilityPoolConfig: true, sdk.CapabilityPoolClear: true, sdk.CapabilityPoolPriority: true, sdk.CapabilityMiningGroups: true, sdk.CapabilityMiningGroupPoolClear: true, sdk.CapabilityTankMining: true, sdk.CapabilityModuleMining: true, sdk.CapabilityBoardIdentify: true, sdk.CapabilityBoardASICStream: true, sdk.CapabilityControllerRecords: true, sdk.CapabilityContainerPowerFeed: true, sdk.CapabilityContainerPowerFeedControl: true, sdk.CapabilityContainerControl: true, sdk.CapabilityContainerAlarm: true, sdk.CapabilityFrigateServerUpdate: true, sdk.CapabilityPollingHost: true, sdk.CapabilityDiscovery: true, sdk.CapabilityPairing: true, sdk.CapabilityRealtimeTelemetry: true, sdk.CapabilityHashrateReported: true, sdk.CapabilityPowerUsage: true, sdk.CapabilityGetErrors: true}
 }
@@ -146,15 +132,8 @@ func (d *Device) Status(ctx context.Context) (sdk.DeviceMetrics, error) {
 	return metrics, authFailure(d.id, err)
 }
 func (d *Device) Close(context.Context) error {
-	if d.release != nil {
-		return d.release()
-	}
-	return closeControllerConnections(d.clients)
-}
-
-func closeControllerConnections(clients []*Client) error {
 	var errs []error
-	for _, c := range clients {
+	for _, c := range d.clients {
 		errs = append(errs, c.Close())
 	}
 	return errors.Join(errs...)
