@@ -161,7 +161,7 @@ it("clears readings and actions on refresh failure, and clears identity on acces
   mocks.load.mockReturnValue({ ...value, error: "Network unavailable" });
   rerender(<Page />);
   expect(screen.queryByText("600.0 TH/s")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /Actions for/ })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Actions for/ })).not.toBeInTheDocument();
   expect(within(screen.getByRole("region", { name: "Hashboards" })).queryByText("HB-ONE")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(value.retry).toHaveBeenCalled();
@@ -207,14 +207,14 @@ it.each([false, true])("presents isolation through Fleet health status (stale: %
   expect(screen.queryByText(/isolated/i)).not.toBeInTheDocument();
 });
 
-it("shows a known offline state and offers server-checked actions without metric observations", () => {
+it("shows a known offline state without an empty action menu or metric observations", () => {
   const module = mocks.load("ct1").data!.modules[0];
   module.state = "offline";
   module.observedAt = undefined;
   module.moduleIssues = undefined;
   render(<Page />);
   expect(screen.getByRole("button", { name: /health: Offline/ })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /Actions for/ })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Actions for/ })).not.toBeInTheDocument();
   expect(screen.queryByText("600.0 TH/s")).not.toBeInTheDocument();
 });
 

@@ -5,6 +5,7 @@ import HashboardPoolAction from "./HashboardPoolAction";
 import { ModuleIssues } from "./ModuleIssues";
 import { ModuleStatus } from "./ModuleStatus";
 import { getModuleStatusPresentation } from "./moduleStatusPresentation";
+import type { MiningGroupObservation } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import {
   type HashboardReading,
   ModuleIssuesSchema,
@@ -85,10 +86,12 @@ export function HashboardCell({
   slot,
   column,
   deviceIdentifier,
+  groups,
 }: {
   slot: HashboardSlot;
   column: string;
   deviceIdentifier?: string;
+  groups?: MiningGroupObservation;
 }) {
   const unit = useTemperatureUnit();
   const board = slot.occupancy === "occupied" ? slot.board : undefined;
@@ -107,7 +110,9 @@ export function HashboardCell({
           <span className="truncate" title={name}>
             {name}
           </span>
-          {deviceIdentifier ? <HashboardPoolAction deviceIdentifier={deviceIdentifier} slot={slot} /> : null}
+          {deviceIdentifier ? (
+            <HashboardPoolAction groups={groups} deviceIdentifier={deviceIdentifier} slot={slot} />
+          ) : null}
         </div>
       );
     case "status":

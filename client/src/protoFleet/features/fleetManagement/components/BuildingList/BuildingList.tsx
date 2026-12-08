@@ -182,33 +182,37 @@ const BuildingList = ({
   }, [buildings, containers, inventoryItems, siteNameById]);
 
   const buildExtraActions = useCallback(
-    (item: BuildingRow): RowAction[] => {
-      return [
-        { label: "View building", icon: <ArrowRight />, onClick: () => navigate(`/buildings/${item.id}`) },
-        {
-          label: "View racks",
-          icon: <ArrowRight />,
-          onClick: () => navigate(buildingTabHref("racks", item.id, activeSite)),
-        },
-        {
-          label: "View miners",
-          icon: <ArrowRight />,
-          onClick: () => navigate(buildingTabHref("miners", item.id, activeSite)),
-          showGroupDivider: true,
-        },
-        {
-          label: "Edit building",
-          icon: <Edit />,
-          onClick: () => onEditBuilding?.(item.building),
-          hidden: onEditBuilding === undefined,
-        },
-        {
-          label: "Add to site",
-          icon: <Plus />,
-          onClick: () => onAddBuildingToSite?.(item.building),
-          hidden: onAddBuildingToSite === undefined,
-        },
-      ];
+    (item: BuildingRow): { navigation: RowAction[]; placement: RowAction[] } => {
+      return {
+        navigation: [
+          { label: "View building", icon: <ArrowRight />, onClick: () => navigate(`/buildings/${item.id}`) },
+          {
+            label: "View racks",
+            icon: <ArrowRight />,
+            onClick: () => navigate(buildingTabHref("racks", item.id, activeSite)),
+          },
+          {
+            label: "View miners",
+            icon: <ArrowRight />,
+            onClick: () => navigate(buildingTabHref("miners", item.id, activeSite)),
+            showGroupDivider: true,
+          },
+        ],
+        placement: [
+          {
+            label: "Edit building",
+            icon: <Edit />,
+            onClick: () => onEditBuilding?.(item.building),
+            hidden: onEditBuilding === undefined,
+          },
+          {
+            label: "Add to site",
+            icon: <Plus />,
+            onClick: () => onAddBuildingToSite?.(item.building),
+            hidden: onAddBuildingToSite === undefined,
+          },
+        ],
+      };
     },
     [activeSite, navigate, onEditBuilding, onAddBuildingToSite],
   );
@@ -216,6 +220,7 @@ const BuildingList = ({
   const renderName = useCallback(
     (item: BuildingListItem) => {
       const buildingId = item.kind === "building" ? item.building.building?.id : undefined;
+      const actions = item.kind === "building" ? buildExtraActions(item) : undefined;
       const buildingName = item.name;
       return (
         <div className="grid w-full grid-cols-[1fr_auto] items-center gap-2">
@@ -229,7 +234,8 @@ const BuildingList = ({
               scopes={[{ kind: "building", id: buildingId, name: buildingName }]}
               ariaLabel={`Actions for ${buildingName}`}
               testIdPrefix={`building-list-row-${item.id}-actions`}
-              extraActions={buildExtraActions(item)}
+              navigationActions={actions?.navigation}
+              extraActions={actions?.placement}
             />
           ) : null}
         </div>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { create } from "@bufbuild/protobuf";
 import ContainerActionDialog from "./ContainerActionDialog";
@@ -14,10 +14,10 @@ import { FRIGATE_UPDATE_PERMISSION } from "./frigateUpdate";
 import FrigateUpdateDialog from "./FrigateUpdateDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
 import MiningGroupsDialog from "./MiningGroupsDialog";
-import { isCurrentObservation } from "./moduleDetail";
-import { useMiningGroupState } from "./useMiningGroupState";
+import PoolActionReadiness from "./PoolActionReadiness";
 import { controllerLogsPath, useOpenContainerView } from "./useOpenContainerView";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
+import { DeviceSelectorSchema } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import type { UpdateJob } from "@/protoFleet/api/generated/frigateupdate/v1/frigateupdate_pb";
 import { FirmwareUpdateRequestSchema } from "@/protoFleet/api/generated/minercommand/v1/command_pb";
 import { CT1_FIRMWARE_TARGET, PSU_FIRMWARE_COMPONENT } from "@/protoFleet/api/useFirmwareApi";
@@ -28,7 +28,11 @@ import {
   hasAllRequired,
 } from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/actionPermissions";
 import FirmwareUpdateModal from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/FirmwareUpdateModal";
+import { ACCOUNT_READ_TIMEOUT_MS } from "@/protoFleet/features/hostedAccounts/api";
+import { useAccountQuery } from "@/protoFleet/features/hostedAccounts/useAccountQuery";
+import { usePoolConfigurationClient } from "@/protoFleet/features/poolConfigurations/api";
 import { ConfigurationSelector } from "@/protoFleet/features/poolConfigurations/ConfigurationSelector";
+import { WorkerNameDialog } from "@/protoFleet/features/poolConfigurations/WorkerNameDialog";
 import { usePermissions } from "@/protoFleet/store";
 import {
   ArrowRight,
@@ -43,10 +47,6 @@ import {
 } from "@/shared/assets/icons";
 import RowActionsMenu, { type RowAction } from "@/shared/components/RowActionsMenu";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
-
-const unavailableSettings = [
-  { label: "Update worker name", action: settingsActions.updateWorkerNames, icon: <MiningPools /> },
-];
 
 export default function ContainerActionsMenu({
   container,
@@ -67,7 +67,9 @@ export default function ContainerActionsMenu({
   const canUpdateFirmware = permissions.includes("miner:read") && hasActionPermissions(deviceActions.firmwareUpdate);
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [groupsMode, setGroupsMode] = useState<"activate" | "deactivate">("activate");
+  const [workerTarget, setWorkerTarget] = useState<string>();
   const [poolTarget, setPoolTarget] = useState<string>();
+  const [poolRemovalTarget, setPoolRemovalTarget] = useState<string>();
   const openContainerView = useOpenContainerView();
   const navigate = useNavigate();
   const [action, setAction] = useState<ContainerAction>();
@@ -83,21 +85,31 @@ export default function ContainerActionsMenu({
   const permittedActions = CONTAINER_ACTIONS.filter(
     (entry) => permissions.includes(entry.permission) && permissions.includes("miner:read"),
   );
-  const hasMiningActions = permittedActions.some((entry) => entry.kind === "command");
   const hasControls = permittedActions.length > 0;
   const { deviceIdentifier } = container;
   const currentStatus = status?.deviceIdentifier === deviceIdentifier ? status : undefined;
-  const { state: groups } = useMiningGroupState(deviceIdentifier, open && permissions.includes("miner:read"));
+  const groups = container.miningGroups;
   const groupsEnabled = groups?.enabled;
   const groupsAction = groups?.canResumeDeactivation || groupsEnabled ? "deactivate" : "activate";
   let groupsLabel = groupsEnabled ? "Disable mining groups" : "Enable mining groups";
   if (groups?.canResumeDeactivation) groupsLabel = "Resume disabling mining groups";
   const canEditPools = permissions.includes("pool:read") && permissions.includes("miner:update_pools");
-  const poolsReady =
-    !!groups?.supported &&
-    !groups.suspended &&
-    isCurrentObservation(groups.observedAt) &&
-    !["pending", "applying", "blocked"].includes(groups.status);
+  const poolsApplicable = !!groups?.supported && !groups.enabled;
+
+  const { client: poolClient, accountId } = usePoolConfigurationClient();
+  const loadAssignments = useCallback(
+    (signal: AbortSignal) =>
+      poolClient.getAssignments(
+        { accountId, deviceIdentifiers: [deviceIdentifier] },
+        { signal, timeoutMs: ACCOUNT_READ_TIMEOUT_MS },
+      ),
+    [poolClient, accountId, deviceIdentifier],
+  );
+  const assignments = useAccountQuery(
+    loadAssignments,
+    open && canEditPools && permissions.includes("miner:read") && groupsEnabled === true,
+  );
+  const showPoolRemoval = assignments.data?.assignments.some((assignment) => !!assignment.configurationId);
 
   useEffect(() => {
     if (!open || !hasControls) return;
@@ -129,20 +141,9 @@ export default function ContainerActionsMenu({
         onClick: () => setAction({ ...entry, label }),
       };
     });
-  if (hasMiningActions && commands.length === 0) {
-    commands.push({
-      label:
-        currentStatus && !currentStatus.command
-          ? "Container status unavailable"
-          : currentStatus?.command
-            ? "No applicable commands"
-            : "Checking container status…",
-      disabled: true,
-      icon: <Power />,
-      showGroupDivider: true,
-      onClick: () => undefined,
-    });
-  }
+
+  const showGroupsAction = hasMiningGroupPermissions(permissions, groupsAction) && !!groups?.supported;
+  const showWorkerName = poolsApplicable && hasActionPermissions(settingsActions.updateWorkerNames);
 
   const actions: RowAction[] = permissions.includes("miner:read")
     ? [
@@ -152,57 +153,57 @@ export default function ContainerActionsMenu({
           showGroupDivider: true,
           onClick: () => openContainerView(container),
         },
+        ...commands,
         {
           // Fleet checks the same permission at the container's site before reading.
           label: "Controller logs",
+          showGroupDivider: true,
           icon: <Terminal />,
           hidden: !hasActionPermissions(deviceActions.downloadLogs),
           onClick: () => navigate(controllerLogsPath(container)),
         },
-        {
-          label: groupsLabel,
-          icon: <MiningPools />,
-          hidden: !hasMiningGroupPermissions(permissions, groupsAction) || !groups?.supported,
-          onClick: () => {
-            setGroupsMode(groupsAction);
-            setGroupsOpen(true);
-          },
-        },
-        ...commands,
         ...permittedActions
           .filter((entry) => entry.kind === "power")
           .map((entry) => ({
             label: entry.label,
             icon: <Speedometer />,
-            disabled: !currentStatus?.available,
+            showGroupDivider: true,
             onClick: () => setAction(entry),
           })),
         {
-          label: groupsEnabled ? "Container pool assignment" : "Edit pool",
+          label: "Edit pool configuration",
           icon: <MiningPools />,
-          hidden: !canEditPools,
-          disabled: !poolsReady,
+          hidden: !canEditPools || !poolsApplicable,
           onClick: () => setPoolTarget(deviceIdentifier),
+        },
+        {
+          label: "Update worker name",
+          icon: <MiningPools />,
+          hidden: !showWorkerName,
+          onClick: () => setWorkerTarget(deviceIdentifier),
+        },
+        {
+          label: "Remove container pool assignment",
+          icon: <MiningPools />,
+          hidden: !showPoolRemoval,
+          onClick: () => setPoolRemovalTarget(deviceIdentifier),
+        },
+        {
+          label: groupsLabel,
+          showGroupDivider: true,
+          icon: <MiningPools />,
+          hidden: !showGroupsAction,
+          onClick: () => {
+            setGroupsMode(groupsAction);
+            setGroupsOpen(true);
+          },
         },
         {
           label: "Update firmware",
           icon: <Settings />,
           hidden: !canUpdateFirmware,
+          showGroupDivider: !permissions.includes(FRIGATE_UPDATE_PERMISSION),
           onClick: () => setFirmwareOpen(true),
-        },
-        ...unavailableSettings
-          .filter((entry) => hasActionPermissions(entry.action))
-          .map((entry) => ({
-            label: entry.label,
-            icon: entry.icon,
-            disabled: true,
-            onClick: () => undefined,
-          })),
-        {
-          label: "Unpair",
-          icon: <Unpair />,
-          hidden: !permissions.includes("miner:delete"),
-          onClick: () => setUnpairOpen(true),
         },
       ]
     : [];
@@ -224,6 +225,9 @@ export default function ContainerActionsMenu({
       onClick: () => setAssigningSite(true),
     });
 
+  if (permissions.includes("miner:read") && permissions.includes("miner:delete"))
+    actions.push({ label: "Unpair", icon: <Unpair />, onClick: () => setUnpairOpen(true) });
+
   return (
     <div
       title={currentStatus?.available === false ? "Container controls are unavailable through Fleet." : undefined}
@@ -233,6 +237,7 @@ export default function ContainerActionsMenu({
       }}
     >
       <RowActionsMenu
+        hideDisabledActions
         ariaLabel={`Actions for ${container.name}`}
         testIdPrefix={`container-${container.deviceIdentifier}-actions`}
         triggerClassName="!size-8 !rounded-full !p-0 text-text-primary-70"
@@ -245,13 +250,51 @@ export default function ContainerActionsMenu({
         }}
       />
       {poolTarget === deviceIdentifier && canEditPools && permissions.includes("miner:read") ? (
+        <PoolActionReadiness
+          deviceIdentifiers={[deviceIdentifier]}
+          enabled={false}
+          onClose={() => setPoolTarget(undefined)}
+        >
+          {(beforeReview) => (
+            <ConfigurationSelector
+              beforeReview={beforeReview}
+              key={poolTarget}
+              deviceIdentifiers={[poolTarget]}
+              selectionDescription="Applies to the whole container."
+              onDismiss={() => setPoolTarget(undefined)}
+            />
+          )}
+        </PoolActionReadiness>
+      ) : null}
+      {poolRemovalTarget === deviceIdentifier && canEditPools && permissions.includes("miner:read") ? (
         <ConfigurationSelector
-          key={poolTarget}
-          deviceIdentifiers={[poolTarget]}
-          removalOnly={groupsEnabled}
-          selectionDescription="Applies to the whole container."
-          onDismiss={() => setPoolTarget(undefined)}
+          key={poolRemovalTarget}
+          deviceIdentifiers={[poolRemovalTarget]}
+          removalOnly
+          onDismiss={() => {
+            assignments.invalidate();
+            setPoolRemovalTarget(undefined);
+          }}
         />
+      ) : null}
+      {workerTarget === deviceIdentifier &&
+      hasActionPermissions(settingsActions.updateWorkerNames) &&
+      permissions.includes("miner:read") ? (
+        <PoolActionReadiness
+          deviceIdentifiers={[deviceIdentifier]}
+          enabled={false}
+          onClose={() => setWorkerTarget(undefined)}
+        >
+          {(beforeReview) => (
+            <WorkerNameDialog
+              beforeReview={beforeReview}
+              deviceSelector={create(DeviceSelectorSchema, {
+                selectionType: { case: "includeDevices", value: { deviceIdentifiers: [deviceIdentifier] } },
+              })}
+              onDismiss={() => setWorkerTarget(undefined)}
+            />
+          )}
+        </PoolActionReadiness>
       ) : null}
       {firmwareOpen && canUpdateFirmware ? (
         <FirmwareUpdateModal
