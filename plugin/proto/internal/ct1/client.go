@@ -52,6 +52,14 @@ type Client struct {
 // NewClient opens one controller connection. A stored controller token is sent
 // only on connections to the paired endpoints; discovery passes no credentials.
 func NewClient(info sdk.DeviceInfo, access sdk.UsernamePassword) (*Client, error) {
+	conn, err := openControllerConn(info, access)
+	if err != nil {
+		return nil, err
+	}
+	return newClient(info, "", conn), nil
+}
+
+func openControllerConn(info sdk.DeviceInfo, access sdk.UsernamePassword) (*grpc.ClientConn, error) {
 	if info.Host == "" || info.Port <= 0 || info.Port > 65535 || (info.URLScheme != "http" && info.URLScheme != "https") {
 		return nil, fmt.Errorf("invalid CT1 web endpoint")
 	}
@@ -118,7 +126,17 @@ func NewClient(info sdk.DeviceInfo, access sdk.UsernamePassword) (*Client, error
 	if err != nil {
 		return nil, fmt.Errorf("create CT1 connection: %w", err)
 	}
-	return &Client{endpoint: info, conn: conn, system: mdk.NewSystemServiceClient(conn), boards: mdk.NewHashboardServiceClient(conn), mining: mdk.NewMiningServiceClient(conn), telemetry: mdk.NewTelemetryServiceClient(conn), power: mdk.NewPowerServiceClient(conn), serverUpdate: mdk.NewServerUpdateServiceClient(conn), firmware: mdk.NewFirmwareServiceClient(conn), psu: mdk.NewPSUFirmwareServiceClient(conn)}, nil
+	return conn, nil
+}
+
+func newClient(info sdk.DeviceInfo, memberID string, conn *grpc.ClientConn) *Client {
+	return &Client{
+		endpoint: info, memberID: memberID, conn: conn,
+		system: mdk.NewSystemServiceClient(conn), boards: mdk.NewHashboardServiceClient(conn),
+		mining: mdk.NewMiningServiceClient(conn), telemetry: mdk.NewTelemetryServiceClient(conn),
+		power: mdk.NewPowerServiceClient(conn), serverUpdate: mdk.NewServerUpdateServiceClient(conn),
+		firmware: mdk.NewFirmwareServiceClient(conn), psu: mdk.NewPSUFirmwareServiceClient(conn),
+	}
 }
 
 type controllerConnectionError struct{ error }

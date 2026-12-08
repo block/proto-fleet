@@ -227,9 +227,10 @@ Fleet Node opens separate SDK handles for commands and telemetry. Drivers can
 defer observation until the operation needs it. Older plugins use the existing
 setup path.
 
-The Proto plugin shares rig tokens only when the route, pairing, credentials,
-and write epoch match. Proto rigs check live identity before login and each
-authenticated request.
+The Proto plugin shares rig tokens and CT1 connections only when the route,
+pairing, credentials, and write epoch match. Proto rigs check live identity
+before login and each authenticated request. CT1 checks controller identity
+and write authority live. Each CT1 handle controls its own polls.
 
 Stock Antminer opens command handles without probing the miner. Pool readback
 uses one RPC request. Before each firmware write, the plugin checks the serial
