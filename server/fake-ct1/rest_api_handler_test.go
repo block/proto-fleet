@@ -1158,6 +1158,18 @@ func TestPowerFeedReadsUseTheGatewayEncoding(t *testing.T) {
 	}
 }
 
+func TestHAStatusIsNotImplementedWithoutAPair(t *testing.T) {
+	srv, _ := newTestServer(t)
+	response, err := http.Get(srv.URL + "/api/v2/system/ha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusNotImplemented {
+		t.Fatalf("status = %d, want 501", response.StatusCode)
+	}
+}
+
 func TestPowerFeedStateSwitchesOneOutlet(t *testing.T) {
 	srv, _ := newTestServer(t)
 	var response setPowerFeedStateResponse

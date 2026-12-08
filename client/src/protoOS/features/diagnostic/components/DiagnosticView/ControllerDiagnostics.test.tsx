@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import ControllerDiagnostics from "./ControllerDiagnostics";
@@ -77,15 +77,14 @@ describe("ControllerDiagnostics", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  test("stays hidden and never polls when ProtoOS is embedded in Fleet", () => {
-    const getControllerDiagnostics = vi.fn();
+  test("polls through Fleet when ProtoOS is embedded", async () => {
+    const getControllerDiagnostics = vi.fn(() => new Promise(() => {}));
     hosting.adapter = { getControllerDiagnostics } as unknown as MinerAdapter;
     hosting.isFleetHosted = true;
 
-    const { container } = renderDiagnostics();
+    renderDiagnostics();
 
-    expect(container).toBeEmptyDOMElement();
-    expect(getControllerDiagnostics).not.toHaveBeenCalled();
+    await waitFor(() => expect(getControllerDiagnostics).toHaveBeenCalled());
   });
 
   test("shows both controllers and keeps stale and missing observations distinct from healthy", async () => {

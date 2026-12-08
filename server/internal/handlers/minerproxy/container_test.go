@@ -46,8 +46,8 @@ func TestDirectContainerProxyPreservesViewsAndMenuActions(t *testing.T) {
 	}
 }
 
-// Writes that the embedded ProtoOS view sends through the proxy reach the controller.
-func TestDirectContainerProxyForwardsEmbeddedWrites(t *testing.T) {
+// Routes that the embedded ProtoOS view sends through the proxy reach the controller.
+func TestDirectContainerProxyForwardsEmbeddedRoutes(t *testing.T) {
 	database, orgID, _, h, original := proxyFenceFixture(t)
 	_, err := sqlc.New(database.DB).UpsertDiscoveredDevice(t.Context(), sqlc.UpsertDiscoveredDeviceParams{
 		OrgID: orgID, DeviceIdentifier: original.deviceIdentifier, DriverName: "proto", DeviceClass: 2,
@@ -64,6 +64,7 @@ func TestDirectContainerProxyForwardsEmbeddedWrites(t *testing.T) {
 		{http.MethodGet, "mining/modules/voltage", ""},
 		{http.MethodPut, "mining/modules/T1-M01/voltage/fixed", `{"millivolts":"14000"}`},
 		{http.MethodDelete, "mining/modules/T1-M01/voltage/fixed", ""},
+		{http.MethodGet, "system/ha", ""},
 	} {
 		t.Run(action.method+" "+action.path, func(t *testing.T) {
 			var forwarded string

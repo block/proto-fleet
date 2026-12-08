@@ -11,6 +11,8 @@ import (
 	"time"
 
 	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const containerMapHealthMaxAge = 2 * time.Minute
@@ -58,6 +60,15 @@ func (h *RESTApiHandler) RegisterRoutes(mux *http.ServeMux) {
 	// System.
 	register("GET /api/v2/system/info", h.handleSystemInfo)
 	register("GET /api/v2/system/status", h.handleSystemStatus)
+	register("GET /api/v2/system/ha", func(w http.ResponseWriter, r *http.Request) {
+		response, err := h.native().GetHAStatus(r.Context(), &mdk.GetHAStatusRequest{})
+		if status.Code(err) == codes.Unimplemented {
+			// A simulator without an HA pair has no HA status, as a single controller.
+			writeError(w, http.StatusNotImplemented, status.Convert(err).Message())
+			return
+		}
+		writeProtoJSON(w, response, err)
+	})
 
 	// Container topology and telemetry.
 	register("GET /api/v2/container/map", h.handleContainerMap)

@@ -74,6 +74,7 @@ func TestPermissionsFor(t *testing.T) {
 		{name: "CT1 module voltage read", method: http.MethodGet, proxyPath: "/api/v2/mining/modules/voltage", want: []string{authz.PermMinerRead}},
 		{name: "CT1 fixed module voltage", method: http.MethodPut, proxyPath: "/api/v2/mining/modules/T1-M01/voltage/fixed", want: []string{authz.PermMinerSetPowerTarget}},
 		{name: "CT1 automatic module voltage", method: http.MethodDelete, proxyPath: "/api/v2/mining/modules/T1-M01/voltage/fixed", want: []string{authz.PermMinerSetPowerTarget}},
+		{name: "CT1 controller HA read", method: http.MethodGet, proxyPath: "/api/v2/system/ha", want: []string{authz.PermMinerRead}},
 		{name: "CT1 controls read", method: http.MethodGet, proxyPath: "/api/v2/power/container/controls", want: []string{authz.PermMinerRead}},
 		{name: "CT1 pool history read", method: http.MethodGet, proxyPath: "/api/v2/telemetry/shares/history", want: []string{authz.PermMinerRead}},
 		{name: "CT1 hashboard read", method: http.MethodGet, proxyPath: "/api/v2/hashboards/02:00:00:00:01:01", want: []string{authz.PermMinerRead}},
