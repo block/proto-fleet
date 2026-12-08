@@ -88,3 +88,30 @@ test("dismisses a collapsed notification group without invoking its retry action
   await expect(page.getByTestId("toaster-container")).toHaveCount(0);
   await expect(page.locator("#result")).toBeEmpty();
 });
+
+test("clears filters while dismissed toast exits remain mounted", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.setContent(`
+    <button id="clear" style="position:fixed;bottom:20px;right:20px">Clear all filters</button>
+    <output id="result"></output>
+    <div id="notifications"></div>
+    <script>
+      for (let index = 0; index < 6; index++) {
+        const wrapper = document.createElement('div');
+        wrapper.style.cssText = 'position:fixed;bottom:0;right:0;width:300px;height:100px;background:white;z-index:10';
+        wrapper.innerHTML = '<div data-testid="toast"><button aria-label="Dismiss notification">Close</button></div>';
+        wrapper.querySelector('button').onclick = () => {
+          wrapper.style.opacity = '0';
+          wrapper.style.pointerEvents = 'none';
+          wrapper.setAttribute('aria-hidden', 'true');
+        };
+        document.getElementById('notifications').appendChild(wrapper);
+      }
+      document.getElementById('clear').onclick = () => document.getElementById('result').textContent = 'Filters cleared';
+    </script>
+  `);
+  await new BasePage(page, true).clickClearAllFilters();
+  await expect(page.locator("#result")).toHaveText("Filters cleared");
+  await expect(page.getByRole("button", { name: "Dismiss notification" })).toHaveCount(0);
+  await expect(page.getByTestId("toast")).toHaveCount(6);
+});

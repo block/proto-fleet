@@ -563,7 +563,10 @@ export class BasePage {
   }
 
   private async dismissVisibleToastIfPresent() {
-    const basicToasts = this.page.getByTestId("toast").filter({ visible: true });
+    const basicToasts = this.page
+      .getByTestId("toast")
+      .filter({ visible: true })
+      .filter({ has: this.page.getByRole("button", { name: "Dismiss notification", exact: true }) });
     const groupedToaster = this.page.getByTestId("toaster-container").filter({ visible: true });
     await expect(async () => {
       if ((await basicToasts.count()) || (await groupedToaster.count())) {
