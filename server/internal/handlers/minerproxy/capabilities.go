@@ -36,19 +36,22 @@ func (e v2Endpoint) proxyPath() string {
 const macOctetPattern = "[0-9a-fA-F][0-9a-fA-F]"
 
 var (
-	permsRead         = []string{authz.PermMinerRead}
-	permsStart        = []string{authz.PermMinerStartMining}
-	permsStop         = []string{authz.PermMinerStopMining}
-	permsStartStop    = []string{authz.PermMinerStartMining, authz.PermMinerStopMining}
-	permsBlinkLED     = []string{authz.PermMinerBlinkLED}
-	permsPowerTarget  = []string{authz.PermMinerSetPowerTarget}
-	permsCoolingMode  = []string{authz.PermMinerSetCoolingMode}
-	permsRunIn        = []string{authz.PermMinerStartMining, authz.PermMinerStopMining, authz.PermMinerSetPowerTarget}
+	permsRead        = []string{authz.PermMinerRead}
+	permsStart       = []string{authz.PermMinerStartMining}
+	permsStop        = []string{authz.PermMinerStopMining}
+	permsStartStop   = []string{authz.PermMinerStartMining, authz.PermMinerStopMining}
+	permsBlinkLED    = []string{authz.PermMinerBlinkLED}
+	permsPowerTarget = []string{authz.PermMinerSetPowerTarget}
+	permsCoolingMode = []string{authz.PermMinerSetCoolingMode}
+	permsRunIn       = []string{authz.PermMinerStartMining, authz.PermMinerStopMining, authz.PermMinerSetPowerTarget}
+	// Same write set as the Fleet equipment commands (authorizeEquipmentWrite).
+	permsEquipment    = []string{authz.PermMinerSetCoolingMode, authz.PermMinerSetPowerTarget}
 	capMining         = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_MINING
 	capIdentify       = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_IDENTIFY
 	capPowerTarget    = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_POWER_TARGET
 	capPlantControls  = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_PLANT_CONTROLS
 	capRunIn          = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_RUN_IN
+	capPlantAlarms    = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_PLANT_ALARMS
 	setContainerCtrl  = new(commandtype.SetContainerControl)
 	setTankMiningKind = new(commandtype.SetTankMining)
 )
@@ -96,6 +99,9 @@ var v2AllowlistedEndpoints = []v2Endpoint{
 	{method: http.MethodPost, rest: "power/container/setpoints/dry_cooler_manual_speed_percent", commandKind: setContainerCtrl, permissions: permsCoolingMode, capability: capPlantControls},
 	{method: http.MethodPost, rest: "power/container/setpoints/air_conditioner_1_temp_c", commandKind: setContainerCtrl, permissions: permsCoolingMode, capability: capPlantControls},
 	{method: http.MethodPost, rest: "power/container/setpoints/air_conditioner_2_temp_c", commandKind: setContainerCtrl, permissions: permsCoolingMode, capability: capPlantControls},
+	// Alarm commands have no readback, so they stay unclassified and keep recovery evidence.
+	{method: http.MethodPost, rest: "power/container/alarm/mute", permissions: permsEquipment, capability: capPlantAlarms},
+	{method: http.MethodPost, rest: "power/container/alarm/reset", permissions: permsEquipment, capability: capPlantAlarms},
 }
 
 // v2EndpointPermissions returns the table permissions for an allowlisted MDK v2

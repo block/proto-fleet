@@ -66,6 +66,8 @@ func TestPermissionsFor(t *testing.T) {
 		{name: "CT1 coolant pump", method: http.MethodPost, proxyPath: "/api/v2/power/container/controls/coolant_pump", want: []string{authz.PermMinerSetCoolingMode}},
 		{name: "CT1 dry cooler setpoint", method: http.MethodPost, proxyPath: "/api/v2/power/container/setpoints/dry_cooler_auto_temp_c", want: []string{authz.PermMinerSetCoolingMode}},
 		{name: "CT1 tank lights", method: http.MethodPost, proxyPath: "/api/v2/power/container/controls/tank_led_light", want: []string{authz.PermMinerBlinkLED}},
+		{name: "CT1 alarm mute", method: http.MethodPost, proxyPath: "/api/v2/power/container/alarm/mute", want: []string{authz.PermMinerSetCoolingMode, authz.PermMinerSetPowerTarget}},
+		{name: "CT1 alarm reset", method: http.MethodPost, proxyPath: "/api/v2/power/container/alarm/reset", want: []string{authz.PermMinerSetCoolingMode, authz.PermMinerSetPowerTarget}},
 		{name: "CT1 controls read", method: http.MethodGet, proxyPath: "/api/v2/power/container/controls", want: []string{authz.PermMinerRead}},
 		{name: "CT1 pool history read", method: http.MethodGet, proxyPath: "/api/v2/telemetry/shares/history", want: []string{authz.PermMinerRead}},
 		{name: "CT1 hashboard read", method: http.MethodGet, proxyPath: "/api/v2/hashboards/02:00:00:00:01:01", want: []string{authz.PermMinerRead}},
@@ -892,6 +894,8 @@ func TestCT1ModuleActionPermissionGates(t *testing.T) {
 		{"mining/scoped/stop", []string{authz.PermMinerStopMining}},
 		{"hashboards/identify-led", []string{authz.PermMinerBlinkLED}},
 		{"mining/isolation", []string{authz.PermMinerStartMining, authz.PermMinerStopMining}},
+		{"power/container/alarm/mute", []string{authz.PermMinerSetCoolingMode, authz.PermMinerSetPowerTarget}},
+		{"power/container/alarm/reset", []string{authz.PermMinerSetCoolingMode, authz.PermMinerSetPowerTarget}},
 	} {
 		t.Run(endpoint.rest, func(t *testing.T) {
 			check := func(permissions []string, grantedSite int64) bool {

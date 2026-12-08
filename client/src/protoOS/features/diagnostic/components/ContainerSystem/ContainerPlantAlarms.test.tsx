@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import ContainerPlantAlarms from "./ContainerPlantAlarms";
 import { ALARM_MUTE_OUTCOME_UNKNOWN, ALARM_RESET_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/alarmMessages";
 import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
+import { applyAdapterPolicy, READ_ONLY_POLICY } from "@/protoOS/api/adapters/policy";
+import type { MinerAdapter } from "@/protoOS/api/adapters/types";
 import { usePlantAlarmCommandTracking } from "@/protoOS/features/containerHome/hooks/usePlantAlarmCommandTracking";
 import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import useMinerStore from "@/protoOS/store/useMinerStore";
@@ -232,20 +234,31 @@ describe("capability", () => {
     expect(button("Mute buzzer")).toBeEnabled();
   });
 
-  test("keeps showing evidence but disables both actions in a Fleet-hosted session", async () => {
+  test("offers both actions in a Fleet-hosted session when the adapter can send them", async () => {
     mocks.isFleetHosted = true;
+    await observe(active());
+    renderAlarms();
+    expect(button("Mute buzzer")).toBeEnabled();
+    expect(button("Reset alarms")).toBeEnabled();
+  });
+
+  test("keeps showing evidence but disables both actions when the host policy removes them", async () => {
+    mocks.isFleetHosted = true;
+    const { adapter } = mocks;
+    mocks.adapter = applyAdapterPolicy(
+      adapter as unknown as MinerAdapter,
+      READ_ONLY_POLICY,
+    ) as unknown as typeof adapter;
     await observe(active());
     renderAlarms();
     expect(screen.getByText("Coolant low pressure")).toBeInTheDocument();
     expect(button("Mute buzzer")).toBeDisabled();
     expect(button("Reset alarms")).toBeDisabled();
     // The reason is shared by both actions, so it shows once under the button row.
-    expect(screen.getAllByText("Muting or resetting alarms needs a direct connection to the controller.")).toHaveLength(
-      1,
-    );
+    expect(screen.getAllByText("This connection cannot send alarm commands.")).toHaveLength(1);
     fireEvent.click(button("Mute buzzer"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(mocks.adapter.muteContainerAlarm).not.toHaveBeenCalled();
+    expect(adapter.muteContainerAlarm).not.toHaveBeenCalled();
   });
 });
 

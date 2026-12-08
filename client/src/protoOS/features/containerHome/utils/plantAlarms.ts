@@ -13,8 +13,6 @@ export const ALARM_READBACK_SETTLE_MS = 6_000;
 // The Home poll runs every 15 seconds, so one missed poll is not yet stale.
 export const PLANT_OBSERVATION_STALE_MS = 45_000;
 
-export const HOSTED_ALARM_REASON = "Muting or resetting alarms needs a direct connection to the controller.";
-
 /** Evidence that an alarm is active; absent flags are unknown, never clear. */
 export const hasActiveAlarm = (plant?: PlantTelemetry) =>
   plant?.alarmActive === true || plant?.criticalAlarmActive === true || (plant?.alarms?.length ?? 0) > 0;
@@ -30,15 +28,12 @@ export const alarmActionAvailability = (
     settings,
     plant,
     adapter,
-    isFleetHosted,
   }: {
     settings: Pick<ContainerSettings, "alarmMute" | "alarmReset">;
     plant?: PlantTelemetry;
     adapter?: Pick<MinerAdapter, "muteContainerAlarm" | "resetContainerAlarm"> | null;
-    isFleetHosted: boolean;
   },
 ): AlarmAvailability => {
-  if (isFleetHosted) return { available: false, reason: HOSTED_ALARM_REASON };
   if (action === "reset") {
     if (settings.alarmReset !== true) {
       return {
@@ -53,6 +48,7 @@ export const alarmActionAvailability = (
     return { available: false, reason: "The controller cannot mute alarms right now." };
   }
   const send = action === "mute" ? adapter?.muteContainerAlarm : adapter?.resetContainerAlarm;
+  // A host policy removes the commands when the caller cannot send them.
   if (!send) return { available: false, reason: "This connection cannot send alarm commands." };
   return { available: true };
 };
