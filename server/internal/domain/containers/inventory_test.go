@@ -67,6 +67,38 @@ func TestInventoryRetainsPartialTopologyAndModuleHistory(t *testing.T) {
 	// Global paging and filtering use the same database relation as the count.
 	reader := fleetinventory.NewService(sqlc.New(db))
 	scopes := []fleetinventory.Scope{{OrgWide: true}}
+	t.Run("lists retain mining group mode while write readiness is invalidated", func(t *testing.T) {
+		var deviceID int64
+		require.NoError(t, db.QueryRowContext(ctx, "SELECT id FROM device WHERE org_id=$1 AND device_identifier=$2", org, d.DeviceIdentifier).Scan(&deviceID))
+		q := sqlc.New(db)
+		require.NoError(t, q.EnsureMiningGroupState(ctx, sqlc.EnsureMiningGroupStateParams{DeviceID: deviceID, OrganizationID: org}))
+		t.Cleanup(func() {
+			_, err := db.ExecContext(ctx, "DELETE FROM container_mining_group_state WHERE device_id=$1", deviceID)
+			require.NoError(t, err)
+		})
+		at := now.Add(-time.Hour)
+		for _, enabled := range []bool{true, false} {
+			observed, err := json.Marshal(sdk.MiningGroupResult{Supported: true, Enabled: enabled, ObservedAt: at})
+			require.NoError(t, err)
+			_, err = db.ExecContext(ctx, "UPDATE container_mining_group_state SET observed=$2, observed_at=NULL WHERE device_id=$1", deviceID, observed)
+			require.NoError(t, err)
+			cards, err := containers.NewService(q).List(ctx, org, nil, false, func(*int64) (bool, error) { return true, nil })
+			require.NoError(t, err)
+			require.Len(t, cards, 1)
+			require.NotNil(t, cards[0].MiningGroups)
+			require.Equal(t, enabled, cards[0].MiningGroups.Enabled)
+			require.Equal(t, at, cards[0].MiningGroups.ObservedAt.AsTime())
+			modules, err := reader.List(ctx, org, &inventorypb.ListInventoryRequest{View: inventorypb.InventoryView_INVENTORY_VIEW_MINING_ASSETS}, scopes)
+			require.NoError(t, err)
+			require.Len(t, modules.Items, 2)
+			for _, module := range modules.Items {
+				require.NotNil(t, module.MiningGroups)
+				require.Equal(t, enabled, module.MiningGroups.Enabled)
+				require.Equal(t, at, module.MiningGroups.ObservedAt.AsTime())
+			}
+		}
+	})
+
 	t.Run("inventory names follow container renames in search and paging", func(t *testing.T) {
 		t.Cleanup(func() {
 			_, err := db.ExecContext(ctx, "UPDATE device SET custom_name = NULL, serial_number = $1 WHERE device_identifier = $2", d.SerialNumber, d.DeviceIdentifier)

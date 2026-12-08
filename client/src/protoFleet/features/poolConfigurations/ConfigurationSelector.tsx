@@ -34,6 +34,7 @@ type ConfigurationSelectorProps = {
   filter?: MinerListFilter;
   selectedCount?: number;
   selectionDescription?: string;
+  beforeReview?: () => Promise<void>;
   onDismiss: () => void;
   onApplied?: (operationId: string) => void;
 };
@@ -65,6 +66,7 @@ const AuthenticatedConfigurationSelector = (props: ConfigurationSelectorProps) =
 };
 
 const ConfigurationPicker = ({
+  beforeReview,
   removalOnly = false,
   deviceIdentifiers = [],
   deviceIds = [],
@@ -292,6 +294,8 @@ const ConfigurationPicker = ({
         if (!selected) return;
         const key = `${selectionKey}:${selected.configurationId}:${selected.version}`;
         const pending = pendingReview.current;
+        if (!(pending?.key === key && pending.filter === filter)) await beforeReview?.();
+        if (!isCurrent()) return;
         const reviewed =
           pending?.key === key && pending.filter === filter
             ? pending.review

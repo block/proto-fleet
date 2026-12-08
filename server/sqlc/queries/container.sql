@@ -23,6 +23,9 @@ ORDER BY d.id;
 
 -- name: ListContainers :many
 SELECT d.id, d.device_identifier, d.site_id, d.serial_number,
+ jsonb_build_object('supported',mg.observed->'supported','enabled',mg.observed->'enabled',
+ 'observed_at',mg.observed->'observed_at','status',mg.status,
+ 'can_resume_deactivation',mg.operation_kind='deactivate' AND mg.status='blocked' AND mg.step IS NOT NULL) AS mining_groups,
  ha.observed_at AS ha_observed_at, ha.degraded AS ha_degraded,
        COALESCE(d.custom_name, '')::text AS name,
        COALESCE(s.name, '')::text AS site_name,
@@ -36,6 +39,7 @@ FROM device d
 JOIN discovered_device dd ON dd.id = d.discovered_device_id AND dd.org_id = d.org_id
 JOIN device_pairing dp ON dp.device_id = d.id
 LEFT JOIN site s ON s.id = d.site_id AND s.org_id = d.org_id AND s.deleted_at IS NULL
+LEFT JOIN container_mining_group_state mg ON mg.device_id=d.id AND mg.organization_id=d.org_id
 LEFT JOIN container_inventory ci ON ci.device_id = d.id
 LEFT JOIN container_ha_observation ha ON ha.device_id = d.id
 LEFT JOIN LATERAL (

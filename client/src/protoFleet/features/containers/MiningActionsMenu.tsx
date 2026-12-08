@@ -3,8 +3,8 @@ import BoardIdentifyDialog from "./BoardIdentifyDialog";
 import EditHashboardPoolDialog from "./EditHashboardPoolDialog";
 import MiningDialog from "./MiningDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
+import PoolActionReadiness from "./PoolActionReadiness";
 import { isPermanentMenuError, useMenuRefresh } from "./useMenuRefresh";
-import { canEditHashboardPools, useMiningGroupState } from "./useMiningGroupState";
 import { containersClient } from "@/protoFleet/api/clients";
 import type { GetModuleMiningOptionsResponse } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import type { InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
@@ -48,7 +48,6 @@ export default function MiningActionsMenu({
   const canEditPools =
     kind === "module" && hasMiningGroupPermissions(permissions, "pools") && permissions.includes("pool:read");
   const canIdentify = kind === "module" && permissions.includes("miner:blink_led");
-  const oneContainer = new Set(items.map((item) => item.deviceIdentifier)).size === 1;
   const [result, setResult] = useState<{
     key: string;
     options?: Pick<GetModuleMiningOptionsResponse, "canStart" | "canStop" | "unavailableReason">;
@@ -63,14 +62,8 @@ export default function MiningActionsMenu({
   const options = currentResult?.options;
   const start = options?.canStart ?? false;
   const stop = options?.canStop ?? false;
-  const { state: groups } = useMiningGroupState(
-    oneContainer ? items[0].deviceIdentifier : "",
-    open,
-    canEditPools || canRename,
-    !canIdentify && !start && !stop,
-  );
-  const hasIndependentAction =
-    canIdentify || ((canEditPools || canRename) && (!oneContainer || canEditHashboardPools(groups)));
+  const poolsApplicable = items.every((item) => item.miningGroups?.supported && item.miningGroups.enabled);
+  const hasIndependentAction = canIdentify || ((canEditPools || canRename) && poolsApplicable);
   useMenuRefresh(`${kind}:${key}:${open}:${unavailable}:${hasIndependentAction}`, !!key, async (signal) => {
     // Org-only permissions omit site-scoped grants. The server decides access.
     const ids = key.split(",").map(BigInt);
@@ -146,34 +139,50 @@ export default function MiningActionsMenu({
             label: "Edit pool configuration",
             testId: `${kind}-${key}-edit-pool`,
             icon: <MiningPools />,
-            hidden: !canEditPools || (oneContainer && groups?.supported === false),
-            disabled: oneContainer && !canEditHashboardPools(groups),
+            hidden: !canEditPools || !poolsApplicable,
             onClick: () => setPoolsOpen(true),
           },
           {
             label: "Update worker names",
             testId: `${kind}-${key}-update-workers`,
             icon: <MiningPools />,
-            hidden: !canRename || (oneContainer && groups?.supported === false),
-            disabled: oneContainer && !canEditHashboardPools(groups),
+            hidden: !canRename || !poolsApplicable,
             onClick: () => setWorkersOpen(true),
           },
         ]}
       />
       {workersOpen ? (
-        <WorkerNameDialog
-          key={key}
-          moduleIds={items.map((item) => item.ref!.id)}
-          onDismiss={() => setWorkersOpen(false)}
-        />
+        <PoolActionReadiness
+          deviceIdentifiers={items.map((item) => item.deviceIdentifier)}
+          enabled
+          onClose={() => setWorkersOpen(false)}
+        >
+          {(beforeReview) => (
+            <WorkerNameDialog
+              beforeReview={beforeReview}
+              key={key}
+              moduleIds={items.map((item) => item.ref!.id)}
+              onDismiss={() => setWorkersOpen(false)}
+            />
+          )}
+        </PoolActionReadiness>
       ) : null}
       {poolsOpen ? (
-        <EditHashboardPoolDialog
-          key={`${items[0].deviceIdentifier}:${key}`}
-          deviceIdentifier={items[0].deviceIdentifier}
-          moduleIds={items.map((i) => i.ref!.id)}
+        <PoolActionReadiness
+          deviceIdentifiers={items.map((item) => item.deviceIdentifier)}
+          enabled
           onClose={() => setPoolsOpen(false)}
-        />
+        >
+          {(beforeReview) => (
+            <EditHashboardPoolDialog
+              beforeReview={beforeReview}
+              key={`${items[0].deviceIdentifier}:${key}`}
+              deviceIdentifier={items[0].deviceIdentifier}
+              moduleIds={items.map((i) => i.ref!.id)}
+              onClose={() => setPoolsOpen(false)}
+            />
+          )}
+        </PoolActionReadiness>
       ) : null}
       {identify !== undefined ? (
         <BoardIdentifyDialog

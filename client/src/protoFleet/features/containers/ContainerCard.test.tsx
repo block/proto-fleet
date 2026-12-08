@@ -38,6 +38,7 @@ describe("ContainerCard", () => {
     const container = create(ContainerSchema, {
       deviceIdentifier: "ct1",
       name: "Container 1",
+      miningGroups: { supported: false, enabled: false },
       tanks: [tank],
     });
     render(

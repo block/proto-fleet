@@ -3,7 +3,8 @@ import BoardAsicReadingsDialog from "./BoardAsicReadingsDialog";
 import BoardIdentifyDialog from "./BoardIdentifyDialog";
 import EditHashboardPoolDialog from "./EditHashboardPoolDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
-import { canEditHashboardPools, useMiningGroupState } from "./useMiningGroupState";
+import PoolActionReadiness from "./PoolActionReadiness";
+import type { MiningGroupObservation } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import type { HashboardSlot } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { WorkerNameDialog } from "@/protoFleet/features/poolConfigurations/WorkerNameDialog";
 import { usePermissions } from "@/protoFleet/store";
@@ -13,9 +14,11 @@ import RowActionsMenu from "@/shared/components/RowActionsMenu";
 export default function HashboardPoolAction({
   deviceIdentifier,
   slot,
+  groups,
 }: {
   deviceIdentifier: string;
   slot: HashboardSlot;
+  groups?: MiningGroupObservation;
 }) {
   const permissions = usePermissions();
   const [selectedBoardID, setSelectedBoardID] = useState<bigint>();
@@ -23,7 +26,6 @@ export default function HashboardPoolAction({
   const [workerBoardID, setWorkerBoardID] = useState<bigint>();
   // Captured at open so a board swapped into this slot is never shown as this one.
   const [readingsBoard, setReadingsBoard] = useState<{ hashboardId: bigint; installationId: bigint }>();
-  const [menuOpen, setMenuOpen] = useState(false);
   const canRename =
     hasMiningGroupPermissions(permissions, "pools") &&
     permissions.includes("miner:update_worker_names") &&
@@ -32,12 +34,6 @@ export default function HashboardPoolAction({
   const canEdit = hasMiningGroupPermissions(permissions, "pools") && permissions.includes("pool:read");
   const canIdentify = permissions.includes("miner:blink_led");
   const canViewReadings = ["site:read", "fleet:read", "miner:read"].every((p) => permissions.includes(p));
-  const { state: groups } = useMiningGroupState(
-    deviceIdentifier,
-    menuOpen,
-    canEdit || canRename,
-    !canIdentify && !canViewReadings,
-  );
   if (!canEdit && !canRename && !canIdentify && !canViewReadings) return null;
   const board = slot.occupancy === "occupied" ? slot.board : undefined;
   const available = !!board?.hashboardId;
@@ -46,7 +42,6 @@ export default function HashboardPoolAction({
       <RowActionsMenu
         hideDisabledActions
         ariaLabel={`Actions for hashboard ${slot.position}`}
-        onOpenChange={setMenuOpen}
         actions={[
           {
             label: "View ASIC readings",
@@ -74,33 +69,47 @@ export default function HashboardPoolAction({
             label: "Edit pool configuration",
             icon: <MiningPools />,
             hidden: !canEdit || groups?.supported === false,
-            disabled: !available || !canEditHashboardPools(groups),
+            disabled: !available || !(groups?.supported && groups.enabled),
             onClick: () => setSelectedBoardID(board?.hashboardId),
           },
           {
             label: "Update worker name",
             icon: <MiningPools />,
             hidden: !canRename || groups?.supported === false,
-            disabled: !available || !canEditHashboardPools(groups),
+            disabled: !available || !(groups?.supported && groups.enabled),
             onClick: () => setWorkerBoardID(board?.hashboardId),
           },
         ]}
       />
       {workerBoardID !== undefined ? (
-        <WorkerNameDialog
-          key={`${deviceIdentifier}:${workerBoardID}`}
-          hashboardIds={[workerBoardID]}
-          hashboards={board ? [board] : []}
-          onDismiss={() => setWorkerBoardID(undefined)}
-        />
+        <PoolActionReadiness deviceIdentifiers={[deviceIdentifier]} enabled onClose={() => setWorkerBoardID(undefined)}>
+          {(beforeReview) => (
+            <WorkerNameDialog
+              beforeReview={beforeReview}
+              key={`${deviceIdentifier}:${workerBoardID}`}
+              hashboardIds={[workerBoardID]}
+              hashboards={board ? [board] : []}
+              onDismiss={() => setWorkerBoardID(undefined)}
+            />
+          )}
+        </PoolActionReadiness>
       ) : null}
       {selectedBoardID !== undefined ? (
-        <EditHashboardPoolDialog
-          key={`${deviceIdentifier}:${selectedBoardID}`}
-          deviceIdentifier={deviceIdentifier}
-          hashboardIds={[selectedBoardID]}
+        <PoolActionReadiness
+          deviceIdentifiers={[deviceIdentifier]}
+          enabled
           onClose={() => setSelectedBoardID(undefined)}
-        />
+        >
+          {(beforeReview) => (
+            <EditHashboardPoolDialog
+              beforeReview={beforeReview}
+              key={`${deviceIdentifier}:${selectedBoardID}`}
+              deviceIdentifier={deviceIdentifier}
+              hashboardIds={[selectedBoardID]}
+              onClose={() => setSelectedBoardID(undefined)}
+            />
+          )}
+        </PoolActionReadiness>
       ) : null}
       {readingsBoard ? (
         <BoardAsicReadingsDialog

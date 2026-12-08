@@ -5,7 +5,11 @@ import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import ContainerActionsMenu from "./ContainerActionsMenu";
-import { ContainerSchema } from "@/protoFleet/api/generated/containers/v1/containers_pb";
+import {
+  ContainerSchema,
+  type MiningGroupObservation,
+  MiningGroupObservationSchema,
+} from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { STATUSES } from "@/shared/features/toaster";
 
 vi.mock("@/protoFleet/features/fleetManagement/components/MinerActionsMenu/FirmwareUpdateModal", () => ({
@@ -113,6 +117,17 @@ vi.mock("@/shared/components/Popover/usePopoverPosition", () => ({
   default: () => ({ popoverRef: { current: null }, popoverStyle: {}, popoverAnimation: "" }),
 }));
 
+let observation: MiningGroupObservation | undefined;
+const observe = (value: Partial<MiningGroupObservation> & Record<string, unknown>) => {
+  observation = create(MiningGroupObservationSchema, {
+    supported: value.supported,
+    enabled: value.enabled,
+    observedAt: value.observedAt,
+    status: value.status,
+    canResumeDeactivation: value.canResumeDeactivation,
+  });
+  state.getState.mockResolvedValue(value);
+};
 const container = create(ContainerSchema, {
   deviceIdentifier: "ct1/board",
   name: "Container 1",
@@ -130,7 +145,10 @@ const LocationProbe = () => <output data-testid="location">{useLocation().pathna
 const renderMenu = (overrides = {}, onUnpaired = vi.fn()) =>
   render(
     <MemoryRouter>
-      <ContainerActionsMenu container={{ ...container, ...overrides }} onUnpaired={onUnpaired} />
+      <ContainerActionsMenu
+        container={{ ...container, miningGroups: observation, ...overrides }}
+        onUnpaired={onUnpaired}
+      />
       <LocationProbe />
     </MemoryRouter>,
   );
@@ -139,6 +157,7 @@ beforeEach(() => {
   state.pushToast.mockClear();
   state.getAssignments.mockReset().mockResolvedValue({ assignments: [], selectedCount: 1n });
   state.getState.mockReset().mockResolvedValue({ enabled: false });
+  observation = create(MiningGroupObservationSchema, { enabled: false });
   state.deactivate.mockReset().mockResolvedValue({ operationId: "saved-deactivation" });
   state.permissions = [
     "miner:read",
@@ -682,7 +701,7 @@ describe("container unpair", () => {
 });
 
 it.each([true, false])("confirms default-group-only scope after activation (mining=%s)", async (mining) => {
-  state.getState.mockResolvedValue({ enabled: true });
+  observe({ enabled: true });
   statusRequest.mockImplementation(async () => json({ mining }));
   const verb = mining ? "Sleep" : "Wake";
   renderMenu();
@@ -698,6 +717,7 @@ it.each([true, false])("confirms default-group-only scope after activation (mini
 
 it.each([true, false])("keeps legacy controls available when group observation fails (mining=%s)", async (mining) => {
   state.getState.mockRejectedValue(new Error("Fleet Node requires protocol v6"));
+  observation = undefined;
   statusRequest.mockImplementation(async () => json({ mining }));
   renderMenu();
   fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
@@ -715,6 +735,7 @@ it.each([true, false])("keeps legacy controls available when group observation f
 
 it("does not wait for group observation before enabling legacy controls", async () => {
   state.getState.mockReturnValue(new Promise(() => {}));
+  observation = undefined;
   renderMenu();
   fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
   expect(await screen.findByRole("button", { name: "Sleep" })).toBeEnabled();
@@ -727,16 +748,16 @@ it.each([
   { supported: true, enabled: true, visible: false },
 ])("gates activation on controller support and state: %j", async ({ supported, enabled, visible }) => {
   state.permissions = ["miner:read", "miner:activate_mining_groups", "miner:start_mining", "miner:stop_mining"];
-  state.getState.mockResolvedValue({ supported, enabled });
+  observe({ supported, enabled });
   renderMenu();
   fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
-  await waitFor(() => expect(state.getState).toHaveBeenCalled());
+  expect(state.getState).not.toHaveBeenCalled();
   await waitFor(() => expect(!!screen.queryByRole("button", { name: "Enable mining groups" })).toBe(visible));
 });
 
 it("opens deactivation recovery after a lost reply without activation permission", async () => {
   state.permissions = ["miner:read", "miner:deactivate_mining_groups", "miner:start_mining", "miner:stop_mining"];
-  state.getState.mockResolvedValue({
+  observe({
     enabled: false,
     supported: true,
     status: "blocked",
@@ -764,10 +785,10 @@ it.each(["miner:start_mining", "miner:stop_mining"])("hides activation without %
   state.permissions = ["miner:read", "miner:activate_mining_groups", "miner:start_mining", "miner:stop_mining"].filter(
     (permission) => permission !== missing,
   );
-  state.getState.mockResolvedValue({ supported: true, enabled: false });
+  observe({ supported: true, enabled: false });
   renderMenu();
   fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
-  await waitFor(() => expect(state.getState).toHaveBeenCalled());
+  expect(state.getState).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "Enable mining groups" })).not.toBeInTheDocument();
 });
 
@@ -776,10 +797,10 @@ describe("whole-container pool configuration", () => {
 
   it("opens the shared picker for the whole container without activation or start/stop permissions", async () => {
     state.permissions = ["miner:read", "pool:read", "miner:update_pools"];
-    state.getState.mockResolvedValue(ready());
+    observe(ready());
     renderMenu();
     await openAction("Edit pool configuration");
-    const dialog = screen.getByRole("dialog", { name: "Pool configuration" });
+    const dialog = await screen.findByRole("dialog", { name: "Pool configuration" });
     expect(dialog).toHaveTextContent("ct1/board");
     expect(dialog).toHaveTextContent("Applies to the whole container.");
     expect(request).not.toHaveBeenCalled();
@@ -788,17 +809,17 @@ describe("whole-container pool configuration", () => {
   });
 
   it("opens worker-name review for only the selected container when groups are disabled", async () => {
-    state.getState.mockResolvedValue(ready());
+    observe(ready());
     renderMenu();
     await openAction("Update worker name");
-    expect(screen.getByRole("dialog", { name: "Update worker names" })).toHaveTextContent("ct1/board");
+    expect(await screen.findByRole("dialog", { name: "Update worker names" })).toHaveTextContent("ct1/board");
   });
 
   it.each(["miner:read", "miner:update_worker_names", "miner:update_pools", "pool:read"])(
     "hides worker-name updates without %s even when groups are ready",
     async (missing) => {
       state.permissions = state.permissions.filter((permission) => permission !== missing);
-      state.getState.mockResolvedValue(ready());
+      observe(ready());
       renderMenu({ canAssignSite: true });
       fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
       await screen.findByRole("button", { name: "Change site" });
@@ -814,7 +835,7 @@ describe("whole-container pool configuration", () => {
     { status: "applying" },
     { status: "blocked" },
   ])("keeps whole-container editing available through transient readiness state %#", async (mode) => {
-    state.getState.mockResolvedValue({ ...ready(), ...mode });
+    observe({ ...ready(), ...mode });
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
     await screen.findByRole("button", { name: /Sleep/ });
@@ -823,7 +844,7 @@ describe("whole-container pool configuration", () => {
   });
 
   it("hides whole-container editing on unsupported firmware", async () => {
-    state.getState.mockResolvedValue({ ...ready(), supported: false });
+    observe({ ...ready(), supported: false });
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
     await screen.findByRole("button", { name: /Sleep/ });
@@ -832,7 +853,7 @@ describe("whole-container pool configuration", () => {
   });
 
   it("offers only assignment removal for a retained whole-container assignment with groups enabled", async () => {
-    state.getState.mockResolvedValue({ ...ready(), enabled: true });
+    observe({ ...ready(), enabled: true });
     state.getAssignments.mockResolvedValue({ assignments: [{ configurationId: "retained" }], selectedCount: 1n });
     renderMenu();
     await openAction("Remove container pool assignment");
@@ -846,7 +867,7 @@ describe("whole-container pool configuration", () => {
   });
 
   it("invalidates retained assignment data when the removal dialog closes", async () => {
-    state.getState.mockResolvedValue({ ...ready(), enabled: true });
+    observe({ ...ready(), enabled: true });
     state.getAssignments.mockResolvedValue({ assignments: [{ configurationId: "retained" }], selectedCount: 1n });
     renderMenu();
     await openAction("Remove container pool assignment");
@@ -864,7 +885,7 @@ describe("whole-container pool configuration", () => {
   });
 
   it("clears retained-assignment visibility when changing containers", async () => {
-    state.getState.mockResolvedValue({ ...ready(), enabled: true });
+    observe({ ...ready(), enabled: true });
     state.getAssignments.mockResolvedValue({ assignments: [{ configurationId: "retained" }], selectedCount: 1n });
     const { rerender } = renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
@@ -882,7 +903,7 @@ describe("whole-container pool configuration", () => {
     "does not expose assignment recovery without %s",
     async (permission) => {
       state.permissions = state.permissions.filter((value) => value !== permission);
-      state.getState.mockResolvedValue({ ...ready(), enabled: true });
+      observe({ ...ready(), enabled: true });
       renderMenu({ canAssignSite: true });
       fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
       await screen.findByRole("button", { name: "Change site" });
@@ -892,7 +913,7 @@ describe("whole-container pool configuration", () => {
   );
 
   it("hides pool and worker actions when mining groups are enabled", async () => {
-    state.getState.mockResolvedValue({ ...ready(), enabled: true });
+    observe({ ...ready(), enabled: true });
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
     await screen.findByRole("button", { name: "Sleep default mining group" });
@@ -905,6 +926,7 @@ describe("whole-container pool configuration", () => {
 
   it("hides editing if group observation fails", async () => {
     state.getState.mockRejectedValue(new Error("Controller unavailable"));
+    observation = undefined;
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
     await screen.findByRole("button", { name: "Sleep" });
@@ -914,6 +936,7 @@ describe("whole-container pool configuration", () => {
 
   it("hides editing until group mode is known", async () => {
     state.getState.mockReturnValue(new Promise(() => {}));
+    observation = undefined;
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
     expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();

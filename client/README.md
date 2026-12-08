@@ -107,19 +107,24 @@ and keeps device settings. It does not offer whole-container pool editing.
 Equipment menus hide actions that do not apply. A menu with no visible actions
 has no ellipsis button.
 
-CT1 pool actions load mining-group mode before the menu opens. Rows in the same
-container share in-flight requests. Open menus refresh mode every four seconds;
-menus with no available actions also check while closed so they can appear after
-a mode change. Closed-menu checks stop when an action becomes available. Failed checks retain the last known mode. Changing the selected
-container clears that mode. Unsupported firmware and unknown mode hide pool
-actions. Module and hashboard pool editing requires enabled mining groups.
+CT1 menus use the last successful mining-group observation from container and
+module list data. The existing background worker collects this state. Menus do
+not request live mining-group observations. The display mode remains available
+when a refresh clears write readiness or fails. Unknown mode and unsupported
+firmware hide pool actions. Module and hashboard pool editing requires enabled
+groups on every selected container.
+
+Pool and worker-name actions check live state when selected and before a new
+review. Bulk checks run once per distinct controller, with at most four concurrent
+reads. The dialog reports a changed mode or unavailable controller before opening
+the form. Mining-group enable/disable dialogs retain their live readiness checks.
 
 Connection failures, stale observations, suspended groups, and pending changes
 do not hide applicable pool actions. Hashboard actions require a known occupied
 board identity, but do not require fresh telemetry. Existing review, confirmation,
 and server execution checks still enforce readiness and permissions. Mining
 start/stop actions retain the server's capability checks. Transient failures retain
-known options for the same selection. Hidden menus retry with increasing delays,
+known options for the same selection. Hidden mining controls retry with increasing delays,
 from about four seconds to at most one minute, with jitter to spread requests.
 Checks pause while the page is hidden and resume when it becomes visible.
 Permanent RPC errors stop retries. The server checks mining permission, including

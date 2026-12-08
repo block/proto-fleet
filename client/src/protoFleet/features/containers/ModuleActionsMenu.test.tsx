@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 import MiningActionsMenu from "./MiningActionsMenu";
+import { MiningGroupObservationSchema } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { EntityKind, InventoryItemSchema } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 
 const mocks = vi.hoisted(() => ({
@@ -156,13 +157,22 @@ it("stops closed module polling when pool editing is available without LED permi
     mocks.options.mockResolvedValue({ canStart: false, canStop: false });
     mocks.groups.mockResolvedValue({ supported: true, enabled: true });
     const { unmount } = render(
-      <MiningActionsMenu kind="module" items={[{ ...modules[0], deviceIdentifier: "ct1" }]} />,
+      <MiningActionsMenu
+        kind="module"
+        items={[
+          {
+            ...modules[0],
+            deviceIdentifier: "ct1",
+            miningGroups: create(MiningGroupObservationSchema, { supported: true, enabled: true }),
+          },
+        ]}
+      />,
     );
     await act(async () => {});
     expect(screen.getByRole("button", { name: /Actions for/ })).toBeInTheDocument();
     const optionReads = mocks.options.mock.calls.length;
     await act(async () => vi.advanceTimersByTimeAsync(120_000));
-    expect(mocks.groups).toHaveBeenCalledTimes(1);
+    expect(mocks.groups).not.toHaveBeenCalled();
     expect(mocks.options).toHaveBeenCalledTimes(optionReads);
     unmount();
   } finally {

@@ -5,14 +5,15 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import HashboardPoolAction from "./HashboardPoolAction";
 import MiningActionsMenu from "./MiningActionsMenu";
 import {
+  type MiningGroupObservation,
+  MiningGroupObservationSchema,
+} from "@/protoFleet/api/generated/containers/v1/containers_pb";
+import {
   EntityKind,
   HashboardSlotSchema,
   InventoryItemSchema,
 } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
-import {
-  type GetStateResponse,
-  GetStateResponseSchema,
-} from "@/protoFleet/api/generated/mininggroups/v1/mininggroups_pb";
+import { type GetStateResponse } from "@/protoFleet/api/generated/mininggroups/v1/mininggroups_pb";
 
 const mocks = vi.hoisted(() => ({
   permissions: [] as string[],
@@ -48,6 +49,17 @@ vi.mock("@/protoFleet/features/poolConfigurations/api", () => ({
 vi.mock("@/shared/components/Popover/usePopoverPosition", () => ({
   default: () => ({ popoverRef: { current: null }, popoverStyle: {}, popoverAnimation: "" }),
 }));
+let observation: MiningGroupObservation;
+const observe = (value: Partial<GetStateResponse>) => {
+  observation = create(MiningGroupObservationSchema, {
+    supported: value.supported,
+    enabled: value.enabled,
+    observedAt: value.observedAt,
+    status: value.status,
+    canResumeDeactivation: value.canResumeDeactivation,
+  });
+  mocks.groups.mockResolvedValue(value);
+};
 beforeEach(() => {
   vi.spyOn(Math, "random").mockReturnValue(0.5);
   vi.clearAllMocks();
@@ -55,7 +67,8 @@ beforeEach(() => {
   mocks.options.mockResolvedValue({ canStart: false, canStop: false, unavailableReason: "" });
   mocks.verify.mockResolvedValue({});
   mocks.editor.mockResolvedValue({ assignments: [], selectedCount: 1n });
-  mocks.groups.mockReset().mockResolvedValue({
+  mocks.groups.mockReset();
+  observe({
     supported: true,
     enabled: true,
     observedAt: timestampFromDate(new Date()),
@@ -63,36 +76,41 @@ beforeEach(() => {
   });
 });
 
+function action(kind: "module" | "hashboard", groups: MiningGroupObservation | undefined = observation) {
+  if (kind === "module")
+    return (
+      <MiningActionsMenu
+        kind="module"
+        items={[
+          create(InventoryItemSchema, {
+            ref: { kind: EntityKind.MODULE, id: 11n },
+            name: "Module 11",
+            workerNameSummary: "rack-one",
+            deviceIdentifier: "ct1",
+            miningGroups: groups,
+          }),
+        ]}
+      />
+    );
+  return (
+    <HashboardPoolAction
+      groups={groups}
+      deviceIdentifier="ct1"
+      slot={create(HashboardSlotSchema, {
+        position: 1,
+        occupancy: "occupied",
+        observedAt: timestampFromDate(new Date()),
+        board: { hashboardId: 101n, workerName: "rack-one", workerNameMode: "custom" },
+      })}
+    />
+  );
+}
 async function mountAction(kind: "module" | "hashboard") {
+  let view!: ReturnType<typeof render>;
   await act(async () => {
-    if (kind === "module") {
-      render(
-        <MiningActionsMenu
-          kind="module"
-          items={[
-            create(InventoryItemSchema, {
-              ref: { kind: EntityKind.MODULE, id: 11n },
-              name: "Module 11",
-              workerNameSummary: "rack-one",
-              deviceIdentifier: "ct1",
-            }),
-          ]}
-        />,
-      );
-    } else {
-      render(
-        <HashboardPoolAction
-          deviceIdentifier="ct1"
-          slot={create(HashboardSlotSchema, {
-            position: 1,
-            occupancy: "occupied",
-            observedAt: timestampFromDate(new Date()),
-            board: { hashboardId: 101n, workerName: "rack-one", workerNameMode: "custom" },
-          })}
-        />,
-      );
-    }
+    view = render(action(kind));
   });
+  return view;
 }
 async function openEditor() {
   fireEvent.click(await screen.findByRole("button", { name: /Actions for/ }));
@@ -109,7 +127,7 @@ it.each(["module", "hashboard"] as const)(
     await openEditor();
     expect(mocks.editor).not.toHaveBeenCalled();
     mocks.verify.mockRejectedValueOnce(new Error("invalid password"));
-    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "operator" } });
+    fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "operator" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "password" } });
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await screen.findByText("Invalid credentials entered.");
@@ -140,11 +158,11 @@ it.each(["module", "hashboard"] as const)("canceling %s login does not open the 
 });
 
 it.each(["module", "hashboard"] as const)("hides %s Edit pool until activation completes", async (kind) => {
-  mocks.groups.mockResolvedValue({ supported: true, enabled: false });
+  observe({ supported: true, enabled: false });
   await mountAction(kind);
   const trigger = screen.queryByRole("button", { name: /Actions for/ });
   if (trigger) fireEvent.click(trigger);
-  await waitFor(() => expect(mocks.groups).toHaveBeenCalled());
+  expect(mocks.groups).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();
   await waitFor(() => expect(screen.queryByTestId("pool-readiness-spinner")).not.toBeInTheDocument());
   expect(screen.queryByTestId("mining-pools-icon")).not.toBeInTheDocument();
@@ -153,7 +171,7 @@ it.each(["module", "hashboard"] as const)("hides %s Edit pool until activation c
 });
 
 it.each(["module", "hashboard"] as const)("hides %s Edit pool on unsupported firmware", async (kind) => {
-  mocks.groups.mockResolvedValue({ supported: false, enabled: false });
+  observe({ supported: false, enabled: false });
   await mountAction(kind);
   const trigger = screen.queryByRole("button", { name: /Actions for/ });
   if (trigger) fireEvent.click(trigger);
@@ -162,40 +180,9 @@ it.each(["module", "hashboard"] as const)("hides %s Edit pool on unsupported fir
 });
 
 it.each(["module", "hashboard"] as const)(
-  "loads %s mode without an empty trigger and retains it on reopen",
-  async (kind) => {
-    let finish!: (value: GetStateResponse) => void;
-    mocks.groups.mockReturnValue(
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-    );
-    await mountAction(kind);
-    expect(screen.queryByRole("button", { name: /Actions for/ })).not.toBeInTheDocument();
-    await act(async () => finish(create(GetStateResponseSchema, { supported: true, enabled: true })));
-    fireEvent.click(screen.getByRole("button", { name: /Actions for/ }));
-    expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: /Actions for/ }));
-    mocks.groups.mockReturnValue(new Promise(() => {}));
-    fireEvent.click(screen.getByRole("button", { name: /Actions for/ }));
-    expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeEnabled();
-  },
-);
-
-it.each(["module", "hashboard"] as const)("hides %s pool actions after a failed check", async (kind) => {
-  mocks.groups.mockRejectedValue(new Error("controller unavailable"));
-  await mountAction(kind);
-  const trigger = screen.queryByRole("button", { name: /Actions for/ });
-  if (trigger) fireEvent.click(trigger);
-  await waitFor(() => expect(screen.queryByTestId("pool-readiness-spinner")).not.toBeInTheDocument());
-  expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();
-  expect(screen.queryByTestId("mining-pools-icon")).not.toBeInTheDocument();
-});
-
-it.each(["module", "hashboard"] as const)(
   "keeps %s pool review available while an operation is applying",
   async (kind) => {
-    mocks.groups.mockResolvedValue({
+    observe({
       supported: true,
       enabled: true,
       status: "applying",
@@ -204,7 +191,7 @@ it.each(["module", "hashboard"] as const)(
     await mountAction(kind);
     const trigger = screen.queryByRole("button", { name: /Actions for/ });
     if (trigger) fireEvent.click(trigger);
-    await waitFor(() => expect(mocks.groups).toHaveBeenCalled());
+    expect(mocks.groups).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeEnabled();
   },
 );
@@ -216,13 +203,14 @@ it("preserves the selected hashboard and credentials across inventory changes", 
     observedAt: timestampFromDate(new Date()),
     board: { hashboardId: 101n, workerName: "rack-one", workerNameMode: "custom" },
   });
-  const { rerender } = render(<HashboardPoolAction deviceIdentifier="ct1" slot={slot} />);
+  const { rerender } = render(<HashboardPoolAction groups={observation} deviceIdentifier="ct1" slot={slot} />);
   await openEditor();
-  fireEvent.change(screen.getByLabelText("Username"), { target: { value: "operator" } });
+  fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "operator" } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: "password" } });
 
   rerender(
     <HashboardPoolAction
+      groups={observation}
       deviceIdentifier="ct1"
       slot={create(HashboardSlotSchema, { position: 1, occupancy: "unknown" })}
     />,
@@ -234,6 +222,7 @@ it("preserves the selected hashboard and credentials across inventory changes", 
 
   rerender(
     <HashboardPoolAction
+      groups={observation}
       deviceIdentifier="ct1"
       slot={create(HashboardSlotSchema, {
         position: slot.position,
@@ -278,7 +267,7 @@ it.each(["module", "hashboard"] as const)("initializes worker names from the %s 
   });
   await waitFor(() => expect(update).toBeEnabled());
   fireEvent.click(update);
-  fireEvent.change(screen.getByLabelText("Username"), { target: { value: "operator" } });
+  fireEvent.change(await screen.findByLabelText("Username"), { target: { value: "operator" } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: "password" } });
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   await screen.findByRole("dialog", { name: "Update worker names" });
@@ -291,90 +280,6 @@ it.each(["module", "hashboard"] as const)("initializes worker names from the %s 
     expect(screen.getByLabelText("Custom worker name")).toHaveValue("rack-one");
   }
 });
-
-it.each(["module", "hashboard"] as const)(
-  "does not show pending again when a disabled %s pool action refreshes",
-  async (kind) => {
-    vi.useFakeTimers();
-    try {
-      mocks.groups.mockResolvedValue({ supported: true, enabled: false });
-      await mountAction(kind);
-      await act(async () => {
-        const trigger = screen.queryByRole("button", { name: /Actions for/ });
-        if (trigger) fireEvent.click(trigger);
-      });
-      expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();
-      expect(screen.queryByTestId("pool-readiness-spinner")).not.toBeInTheDocument();
-      mocks.groups.mockReturnValue(new Promise(() => {}));
-      await act(async () => vi.advanceTimersByTime(4000));
-      expect(mocks.groups).toHaveBeenCalledTimes(2);
-      expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();
-      expect(screen.queryByTestId("pool-readiness-spinner")).not.toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
-  },
-);
-
-it.each(["module", "hashboard"] as const)(
-  "retains %s pool availability during refresh and applies changed state and errors",
-  async (kind) => {
-    vi.useFakeTimers();
-    try {
-      const ready = { supported: true, enabled: true, observedAt: timestampFromDate(new Date()), status: "complete" };
-      mocks.groups.mockResolvedValue(ready);
-      await mountAction(kind);
-      await act(async () => {
-        const trigger = screen.queryByRole("button", { name: /Actions for/ });
-        if (trigger) fireEvent.click(trigger);
-      });
-      expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeEnabled();
-      let finish!: (value: unknown) => void;
-      mocks.groups.mockReturnValue(
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-      );
-      await act(async () => vi.advanceTimersByTime(4000));
-      expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeEnabled();
-      expect(screen.queryByTestId("pool-readiness-spinner")).not.toBeInTheDocument();
-      await act(async () => finish({ ...ready, status: "applying" }));
-      expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeEnabled();
-      mocks.groups.mockResolvedValue(ready);
-      await act(async () => vi.advanceTimersByTime(4000));
-      expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeEnabled();
-      for (const changed of [
-        { status: "pending" },
-        { status: "blocked" },
-        { suspended: true },
-        { enabled: false },
-        { observedAt: timestampFromDate(new Date(Date.now() - 120_000)) },
-      ]) {
-        mocks.groups.mockResolvedValue({ ...ready, ...changed });
-        await act(async () => vi.advanceTimersByTime(4000));
-        if ("enabled" in changed) expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();
-        else expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeEnabled();
-        mocks.groups.mockResolvedValue(ready);
-        await act(async () => vi.advanceTimersByTime(4000));
-        if ("enabled" in changed) {
-          const trigger = screen.getByRole("button", { name: /Actions for/ });
-          expect(trigger).toHaveAttribute("aria-expanded", "false");
-          expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();
-          await act(async () => fireEvent.click(trigger));
-        }
-        expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeEnabled();
-      }
-      mocks.groups.mockRejectedValue(new Error("controller unavailable"));
-      await act(async () => vi.advanceTimersByTime(4000));
-      expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeEnabled();
-      mocks.groups.mockResolvedValue({ ...ready, supported: false });
-      await act(async () => vi.advanceTimersByTime(4000));
-      expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
-  },
-);
 
 it.each(["module", "hashboard"] as const)("groups %s actions by operator intent", async (kind) => {
   mocks.permissions.push("miner:read", "site:read", "fleet:read", "miner:blink_led", "miner:update_worker_names");
@@ -395,9 +300,10 @@ it.each(["module", "hashboard"] as const)("groups %s actions by operator intent"
 
 it("keeps known hashboard actions available with stale inventory and group observations", async () => {
   mocks.permissions.push("miner:read", "site:read", "fleet:read", "miner:blink_led", "miner:update_worker_names");
-  mocks.groups.mockResolvedValue({ supported: true, enabled: true, status: "complete" });
+  observe({ supported: true, enabled: true, status: "complete" });
   render(
     <HashboardPoolAction
+      groups={observation}
       deviceIdentifier="ct1"
       slot={create(HashboardSlotSchema, {
         position: 1,
@@ -419,6 +325,7 @@ it("hides the hashboard trigger when no board identity is available", () => {
   mocks.permissions.push("miner:read", "site:read", "fleet:read", "miner:blink_led");
   render(
     <HashboardPoolAction
+      groups={observation}
       deviceIdentifier="ct1"
       slot={create(HashboardSlotSchema, {
         position: 1,
@@ -427,4 +334,42 @@ it("hides the hashboard trigger when no board identity is available", () => {
     />,
   );
   expect(screen.queryByRole("button", { name: /Actions for/ })).not.toBeInTheDocument();
+});
+
+it.each(["module", "hashboard"] as const)(
+  "uses list observations for %s menus without controller reads",
+  async (kind) => {
+    vi.useFakeTimers();
+    try {
+      const view = await mountAction(kind);
+      fireEvent.click(screen.getByRole("button", { name: /Actions for/ }));
+      expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeEnabled();
+      mocks.groups.mockRejectedValue(new Error("offline"));
+      await act(async () => vi.advanceTimersByTimeAsync(120_000));
+      expect(mocks.groups).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeEnabled();
+      view.rerender(action(kind, create(MiningGroupObservationSchema, { ...observation, enabled: false })));
+      expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();
+      view.rerender(action(kind));
+      const trigger = screen.getByRole("button", { name: /Actions for/ });
+      expect(trigger).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(trigger);
+      expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeEnabled();
+      expect(mocks.groups).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it.each(["module", "hashboard"] as const)("checks live mode only after selecting the %s action", async (kind) => {
+  await mountAction(kind);
+  expect(mocks.groups).not.toHaveBeenCalled();
+  mocks.groups.mockResolvedValue({ supported: true, enabled: false, observedAt: timestampFromDate(new Date()) });
+  fireEvent.click(screen.getByRole("button", { name: /Actions for/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Edit pool/ }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Enable mining groups");
+  expect(mocks.groups).toHaveBeenCalledTimes(1);
+  expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+  expect(mocks.editor).not.toHaveBeenCalled();
 });

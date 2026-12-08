@@ -14,7 +14,7 @@ import { FRIGATE_UPDATE_PERMISSION } from "./frigateUpdate";
 import FrigateUpdateDialog from "./FrigateUpdateDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
 import MiningGroupsDialog from "./MiningGroupsDialog";
-import { useMiningGroupState } from "./useMiningGroupState";
+import PoolActionReadiness from "./PoolActionReadiness";
 import { controllerLogsPath, useOpenContainerView } from "./useOpenContainerView";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { DeviceSelectorSchema } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
@@ -88,7 +88,7 @@ export default function ContainerActionsMenu({
   const hasControls = permittedActions.length > 0;
   const { deviceIdentifier } = container;
   const currentStatus = status?.deviceIdentifier === deviceIdentifier ? status : undefined;
-  const { state: groups } = useMiningGroupState(deviceIdentifier, open, permissions.includes("miner:read"));
+  const groups = container.miningGroups;
   const groupsEnabled = groups?.enabled;
   const groupsAction = groups?.canResumeDeactivation || groupsEnabled ? "deactivate" : "activate";
   let groupsLabel = groupsEnabled ? "Disable mining groups" : "Enable mining groups";
@@ -250,12 +250,21 @@ export default function ContainerActionsMenu({
         }}
       />
       {poolTarget === deviceIdentifier && canEditPools && permissions.includes("miner:read") ? (
-        <ConfigurationSelector
-          key={poolTarget}
-          deviceIdentifiers={[poolTarget]}
-          selectionDescription="Applies to the whole container."
-          onDismiss={() => setPoolTarget(undefined)}
-        />
+        <PoolActionReadiness
+          deviceIdentifiers={[deviceIdentifier]}
+          enabled={false}
+          onClose={() => setPoolTarget(undefined)}
+        >
+          {(beforeReview) => (
+            <ConfigurationSelector
+              beforeReview={beforeReview}
+              key={poolTarget}
+              deviceIdentifiers={[poolTarget]}
+              selectionDescription="Applies to the whole container."
+              onDismiss={() => setPoolTarget(undefined)}
+            />
+          )}
+        </PoolActionReadiness>
       ) : null}
       {poolRemovalTarget === deviceIdentifier && canEditPools && permissions.includes("miner:read") ? (
         <ConfigurationSelector
@@ -268,13 +277,24 @@ export default function ContainerActionsMenu({
           }}
         />
       ) : null}
-      {workerTarget === deviceIdentifier && showWorkerName && permissions.includes("miner:read") ? (
-        <WorkerNameDialog
-          deviceSelector={create(DeviceSelectorSchema, {
-            selectionType: { case: "includeDevices", value: { deviceIdentifiers: [deviceIdentifier] } },
-          })}
-          onDismiss={() => setWorkerTarget(undefined)}
-        />
+      {workerTarget === deviceIdentifier &&
+      hasActionPermissions(settingsActions.updateWorkerNames) &&
+      permissions.includes("miner:read") ? (
+        <PoolActionReadiness
+          deviceIdentifiers={[deviceIdentifier]}
+          enabled={false}
+          onClose={() => setWorkerTarget(undefined)}
+        >
+          {(beforeReview) => (
+            <WorkerNameDialog
+              beforeReview={beforeReview}
+              deviceSelector={create(DeviceSelectorSchema, {
+                selectionType: { case: "includeDevices", value: { deviceIdentifiers: [deviceIdentifier] } },
+              })}
+              onDismiss={() => setWorkerTarget(undefined)}
+            />
+          )}
+        </PoolActionReadiness>
       ) : null}
       {firmwareOpen && canUpdateFirmware ? (
         <FirmwareUpdateModal

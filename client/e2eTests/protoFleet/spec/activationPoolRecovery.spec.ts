@@ -10,6 +10,8 @@ test("remove retained container intent before assigning module pools with mining
 }) => {
   await mockClientWorkspace(context, true, { fleet: true });
   const calls: { method: string; body: Record<string, unknown> }[] = [];
+  let groupReads = 0;
+  const miningGroups = { supported: true, enabled: true, status: "complete", observedAt: new Date().toISOString() };
   let assigned = false;
   let retained = true;
   const configuration = {
@@ -19,7 +21,7 @@ test("remove retained container intent before assigning module pools with mining
     assignedCount: "1",
     pools: [{ slotId: "slot-1", url: "stratum+tcp://pool.example:3333", username: "worker" }],
   };
-  const container = { id: "7", name: "Recovery CT1", deviceIdentifier: "ct1", tanks: [] };
+  const container = { id: "7", name: "Recovery CT1", deviceIdentifier: "ct1", tanks: [], miningGroups };
   const parent = { kind: "ENTITY_KIND_CONTAINER", id: "7" };
   const tank = { ref: { kind: "ENTITY_KIND_TANK", id: "81" }, ancestors: [parent], name: "Tank 1", position: 1 };
   const module = {
@@ -29,19 +31,21 @@ test("remove retained container intent before assigning module pools with mining
     name: "Module 1",
     position: 1,
     state: "active",
+    miningGroups,
   };
   // This scenario intercepts all RPCs; no backend or equipment is modified.
   await context.route(/\/GetContainer$/, (route) => route.fulfill({ json: { container } }));
-  await context.route(/\/GetState$/, (route) =>
-    route.fulfill({
+  await context.route(/\/GetState$/, (route) => {
+    groupReads++;
+    return route.fulfill({
       json: {
         supported: true,
         enabled: true,
         status: "complete",
         observedAt: new Date().toISOString(),
       },
-    }),
-  );
+    });
+  });
   await context.route(/\/ListInventory$/, (route) => {
     const body = route.request().postDataJSON();
     const items = body.kinds?.includes("ENTITY_KIND_TANK")
@@ -174,6 +178,7 @@ test("remove retained container intent before assigning module pools with mining
   await recovery.verifyContainerPoolsHidden();
   await expect.poll(() => calls.filter((call) => call.method === "GetAssignments").length).toBeGreaterThan(0);
   expect(calls.every((call) => call.method === "GetAssignments")).toBe(true);
+  expect(groupReads).toBe(0);
   await recovery.removeRetainedAssignment();
   expect(retained).toBe(false);
   const removal = calls.findIndex((call) => call.method === "ConfirmReview" && call.body.reviewId === "removal-review");
@@ -182,7 +187,9 @@ test("remove retained container intent before assigning module pools with mining
   expect(calls.find((call) => call.method === "ReviewAssignment" && call.body.removalTarget)?.body).toMatchObject({
     removalTarget: { kind: "device", targetId: "7" },
   });
+  expect(groupReads).toBe(0);
   await recovery.assignModule();
+  expect(groupReads).toBe(2);
   await expect
     .poll(() => calls.find((call) => call.method === "ReviewAssignment" && !call.body.removalTarget)?.body)
     .toMatchObject({ boards: { moduleIds: ["91"] }, configurationId: "config-1" });
