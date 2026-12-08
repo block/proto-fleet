@@ -18,6 +18,8 @@ func (s *Service) enrich(ctx context.Context, orgID int64, rows []listRow, items
 	miners := []string{}
 	controllers := []string{}
 	byDevice := map[string]*pb.InventoryItem{}
+	// Tanks and modules take embedded-view eligibility from their controller.
+	children := map[string][]*pb.InventoryItem{}
 	for i, r := range rows {
 		item := items[i]
 		item.SiteName = r.SiteName
@@ -54,8 +56,15 @@ func (s *Service) enrich(ctx context.Context, orgID int64, rows []listRow, items
 		case pb.EntityKind_ENTITY_KIND_CONTAINER:
 			controllers = append(controllers, r.DeviceIdentifier)
 			byDevice[r.DeviceIdentifier] = item
-		case pb.EntityKind_ENTITY_KIND_TANK, pb.EntityKind_ENTITY_KIND_MODULE, pb.EntityKind_ENTITY_KIND_UNSPECIFIED:
+		case pb.EntityKind_ENTITY_KIND_TANK, pb.EntityKind_ENTITY_KIND_MODULE:
 			// Observed children use the inventory fields directly.
+			if r.DeviceIdentifier != "" {
+				if _, seen := children[r.DeviceIdentifier]; !seen && byDevice[r.DeviceIdentifier] == nil {
+					controllers = append(controllers, r.DeviceIdentifier)
+				}
+				children[r.DeviceIdentifier] = append(children[r.DeviceIdentifier], item)
+			}
+		case pb.EntityKind_ENTITY_KIND_UNSPECIFIED:
 		}
 	}
 	if len(miners) > 0 && s.miners != nil {
@@ -93,6 +102,10 @@ func (s *Service) enrich(ctx context.Context, orgID int64, rows []listRow, items
 		for _, card := range cards {
 			if item := byDevice[card.DeviceIdentifier]; item != nil {
 				item.Details = &pb.InventoryItem_Container{Container: card}
+				item.EmbeddedWebViewAvailable = card.EmbeddedWebViewAvailable
+			}
+			for _, child := range children[card.DeviceIdentifier] {
+				child.EmbeddedWebViewAvailable = card.EmbeddedWebViewAvailable
 			}
 		}
 	}

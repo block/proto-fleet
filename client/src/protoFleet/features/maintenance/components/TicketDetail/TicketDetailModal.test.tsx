@@ -31,7 +31,7 @@ const { lookupMinerByIdentifier, openMinerView } = vi.hoisted(() => ({
   openMinerView: vi.fn(),
 }));
 vi.mock("@/protoFleet/api/lookupMinerByIdentifier", () => ({ lookupMinerByIdentifier }));
-vi.mock("@/protoFleet/components/SingleMinerWrapper/useOpenMinerView", () => ({
+vi.mock("@/protoFleet/components/EmbeddedDeviceWrapper/useOpenMinerView", () => ({
   useOpenMinerView: () => openMinerView,
 }));
 const version = { $typeName: "google.protobuf.Timestamp" as const, seconds: 1700000000n, nanos: 123456000 };

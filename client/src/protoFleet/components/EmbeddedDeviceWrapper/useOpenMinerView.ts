@@ -1,6 +1,11 @@
 import { useCallback } from "react";
-import { useNavigate } from "react-router-dom";
-import { buildSingleMinerRouteState, canOpenEmbeddedMinerView, rememberSingleMinerMetadata } from "./routeState";
+import { useLocation, useNavigate } from "react-router-dom";
+import {
+  buildSingleMinerMetadata,
+  canOpenEmbeddedMinerView,
+  type EmbeddedViewRouteState,
+  rememberEmbeddedView,
+} from "./routeState";
 import type { MinerStateSnapshot } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 
 const DEFAULT_SINGLE_MINER_ROUTE = "hashrate";
@@ -13,20 +18,24 @@ const DEFAULT_SINGLE_MINER_ROUTE = "hashrate";
  */
 export const useOpenMinerView = () => {
   const navigate = useNavigate();
+  const { pathname, search } = useLocation();
 
   return useCallback(
     (miner: MinerStateSnapshot) => {
       if (canOpenEmbeddedMinerView(miner)) {
-        rememberSingleMinerMetadata(miner);
-        navigate(`/miners/${encodeURIComponent(miner.deviceIdentifier)}/${DEFAULT_SINGLE_MINER_ROUTE}`, {
-          state: buildSingleMinerRouteState(miner),
-        });
+        const state: EmbeddedViewRouteState = {
+          kind: "miner",
+          returnTo: `${pathname}${search}`,
+          singleMinerMetadata: buildSingleMinerMetadata(miner),
+        };
+        rememberEmbeddedView(miner.deviceIdentifier, state);
+        navigate(`/miners/${encodeURIComponent(miner.deviceIdentifier)}/${DEFAULT_SINGLE_MINER_ROUTE}`, { state });
         return;
       }
       if (miner.url) {
         window.open(miner.url, "_blank", "noopener,noreferrer");
       }
     },
-    [navigate],
+    [navigate, pathname, search],
   );
 };

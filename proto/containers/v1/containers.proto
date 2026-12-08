@@ -88,6 +88,9 @@ message MiningGroupObservation {
 
 message Container {
  MiningGroupObservation mining_groups = 24;
+ // The device is paired, uses the proto driver, and the Fleet miner proxy can
+ // reach it directly. Same rule as the miner list embedded web view.
+ bool embedded_web_view_available = 25;
  // Latest accepted board inventory without physical placement.
  repeated UnlocatedHashboard unlocated_boards = 23;
  // Missing or stale HA evidence must be shown as degraded redundancy.

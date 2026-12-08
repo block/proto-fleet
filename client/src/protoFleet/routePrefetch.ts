@@ -1,6 +1,6 @@
 // Route import factories + prefetch tier definitions for the protoFleet
 // shell. Lives in a router-independent module so consumers (App,
-// SingleMinerWrapper, settings layout) can import tiers without
+// EmbeddedDeviceWrapper, settings layout) can import tiers without
 // creating a cycle through router.tsx — the router statically imports
 // those same component files to build the route tree.
 //
