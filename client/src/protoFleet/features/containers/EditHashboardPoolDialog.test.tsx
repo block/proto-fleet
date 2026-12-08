@@ -356,6 +356,12 @@ it.each(["module", "hashboard"] as const)(
         else expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeEnabled();
         mocks.groups.mockResolvedValue(ready);
         await act(async () => vi.advanceTimersByTime(4000));
+        if ("enabled" in changed) {
+          const trigger = screen.getByRole("button", { name: /Actions for/ });
+          expect(trigger).toHaveAttribute("aria-expanded", "false");
+          expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();
+          await act(async () => fireEvent.click(trigger));
+        }
         expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeEnabled();
       }
       mocks.groups.mockRejectedValue(new Error("controller unavailable"));

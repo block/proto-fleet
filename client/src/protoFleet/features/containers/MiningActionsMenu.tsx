@@ -47,7 +47,6 @@ export default function MiningActionsMenu({
   const [open, setOpen] = useState(false);
   const canEditPools =
     kind === "module" && hasMiningGroupPermissions(permissions, "pools") && permissions.includes("pool:read");
-  const canChangeMining = permissions.includes("miner:start_mining") || permissions.includes("miner:stop_mining");
   const canIdentify = kind === "module" && permissions.includes("miner:blink_led");
   const oneContainer = new Set(items.map((item) => item.deviceIdentifier)).size === 1;
   const [result, setResult] = useState<{
@@ -72,23 +71,20 @@ export default function MiningActionsMenu({
   );
   const hasIndependentAction =
     canIdentify || ((canEditPools || canRename) && (!oneContainer || canEditHashboardPools(groups)));
-  useMenuRefresh(
-    `${kind}:${key}:${open}:${unavailable}:${hasIndependentAction}:${canChangeMining}`,
-    !!key,
-    async (signal) => {
-      const ids = key.split(",").map(BigInt);
-      try {
-        const next = await (kind === "tank"
-          ? containersClient.getTankMiningOptions({ tankIds: ids }, { signal, timeoutMs: 10_000 })
-          : containersClient.getModuleMiningOptions({ moduleIds: ids }, { signal, timeoutMs: 10_000 }));
-        if (!signal.aborted) setResult({ key, options: next });
-        if (canChangeMining && !next.canStart && !next.canStop && !hasIndependentAction) return "retry";
-      } catch (error) {
-        // Keep known options for this selection. Confirmation checks readiness.
-        if (canChangeMining && !isPermanentMenuError(error) && !start && !stop && !hasIndependentAction) return "retry";
-      }
-    },
-  );
+  useMenuRefresh(`${kind}:${key}:${open}:${unavailable}:${hasIndependentAction}`, !!key, async (signal) => {
+    // Org-only permissions omit site-scoped grants. The server decides access.
+    const ids = key.split(",").map(BigInt);
+    try {
+      const next = await (kind === "tank"
+        ? containersClient.getTankMiningOptions({ tankIds: ids }, { signal, timeoutMs: 10_000 })
+        : containersClient.getModuleMiningOptions({ moduleIds: ids }, { signal, timeoutMs: 10_000 }));
+      if (!signal.aborted) setResult({ key, options: next });
+      if (!next.canStart && !next.canStop && !hasIndependentAction) return "retry";
+    } catch (error) {
+      // Keep known options for this selection. Confirmation checks readiness.
+      if (!isPermanentMenuError(error) && !start && !stop && !hasIndependentAction) return "retry";
+    }
+  });
   if (!items.length) return null;
   const label = items.length === 1 ? items[0].name : `${items.length} selected ${kind}s`;
   const actionLabel = `${kind === "tank" ? "Tank" : "Module"} actions`;

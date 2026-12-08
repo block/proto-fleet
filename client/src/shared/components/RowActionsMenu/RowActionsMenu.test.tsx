@@ -265,3 +265,18 @@ function dividerAfter(label: string, isPhone: boolean) {
   const row = screen.getByText(label).closest("button")?.parentElement;
   return (isPhone ? row : row?.parentElement)?.nextElementSibling;
 }
+
+it.each([false, true])("closes an emptied menu and does not reopen restored actions on phone=%s", (isPhone) => {
+  mockUseWindowDimensions.mockReturnValue({ isPhone });
+  const onOpenChange = vi.fn();
+  const actions = [{ label: "Start mining", onClick: vi.fn() }];
+  const { rerender } = render(<RowActionsMenu actions={actions} onOpenChange={onOpenChange} />);
+  fireEvent.click(screen.getByTestId("row-actions-menu-trigger"));
+  expect(screen.getByText("Start mining")).toBeInTheDocument();
+  rerender(<RowActionsMenu actions={[]} onOpenChange={onOpenChange} />);
+  expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  expect(screen.queryByTestId("row-actions-menu-trigger")).not.toBeInTheDocument();
+  rerender(<RowActionsMenu actions={actions} onOpenChange={onOpenChange} />);
+  expect(screen.getByTestId("row-actions-menu-trigger")).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByText("Start mining")).not.toBeInTheDocument();
+});

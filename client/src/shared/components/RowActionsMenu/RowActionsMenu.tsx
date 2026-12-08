@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useCallback, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 
 import { Ellipsis } from "@/shared/assets/icons";
@@ -103,7 +103,8 @@ const RowActionsMenuInner = ({
   >) => {
   const { triggerRef, setPopoverRenderMode } = usePopover();
   const { isPhone } = useWindowDimensions();
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setMenuOpen] = useState(false);
+  const previousOpen = useRef(false);
   const resolvedTriggerTestId =
     triggerTestId ?? (testIdPrefix ? `${testIdPrefix}-trigger` : "row-actions-menu-trigger");
   const popoverTestId = popoverTestIdProp ?? (testIdPrefix ? `${testIdPrefix}-popover` : "row-actions-menu-popover");
@@ -116,13 +117,12 @@ const RowActionsMenuInner = ({
   // Disabled hard-closes; re-enable doesn't resurrect, operator must reopen.
   const open = isOpen && !disabled;
 
-  const setMenuOpen = useCallback(
-    (nextOpen: boolean) => {
-      setIsOpen(nextOpen);
-      onOpenChange?.(nextOpen);
-    },
-    [onOpenChange],
-  );
+  useEffect(() => {
+    if (previousOpen.current !== isOpen) {
+      previousOpen.current = isOpen;
+      onOpenChange?.(isOpen);
+    }
+  }, [isOpen, onOpenChange]);
 
   const onClickOutside = useCallback(() => setMenuOpen(false), [setMenuOpen]);
   useClickOutside({
@@ -145,6 +145,10 @@ const RowActionsMenuInner = ({
     keyedActions,
     (action) => !action.hidden && !(hideDisabledActions && action.disabled),
   );
+
+  // Reset this component before committing an empty menu. Notify the parent
+  // through the open-state effect, so restored actions require a new click.
+  if (isOpen && visibleActions.length === 0) setMenuOpen(false);
 
   if (!visibleActions.length) return null;
 

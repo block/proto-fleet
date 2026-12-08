@@ -85,7 +85,6 @@ export default function ContainerActionsMenu({
   const permittedActions = CONTAINER_ACTIONS.filter(
     (entry) => permissions.includes(entry.permission) && permissions.includes("miner:read"),
   );
-  const hasMiningActions = permittedActions.some((entry) => entry.kind === "command");
   const hasControls = permittedActions.length > 0;
   const { deviceIdentifier } = container;
   const currentStatus = status?.deviceIdentifier === deviceIdentifier ? status : undefined;
@@ -142,20 +141,6 @@ export default function ContainerActionsMenu({
         onClick: () => setAction({ ...entry, label }),
       };
     });
-  if (hasMiningActions && commands.length === 0) {
-    commands.push({
-      label:
-        currentStatus && !currentStatus.command
-          ? "Container status unavailable"
-          : currentStatus?.command
-            ? "No applicable commands"
-            : "Checking container status…",
-      disabled: true,
-      icon: <Power />,
-      showGroupDivider: true,
-      onClick: () => undefined,
-    });
-  }
 
   const showGroupsAction = hasMiningGroupPermissions(permissions, groupsAction) && !!groups?.supported;
   const showWorkerName = poolsApplicable && hasActionPermissions(settingsActions.updateWorkerNames);
@@ -277,7 +262,10 @@ export default function ContainerActionsMenu({
           key={poolRemovalTarget}
           deviceIdentifiers={[poolRemovalTarget]}
           removalOnly
-          onDismiss={() => setPoolRemovalTarget(undefined)}
+          onDismiss={() => {
+            assignments.invalidate();
+            setPoolRemovalTarget(undefined);
+          }}
         />
       ) : null}
       {workerTarget === deviceIdentifier && showWorkerName && permissions.includes("miner:read") ? (

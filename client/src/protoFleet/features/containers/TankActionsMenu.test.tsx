@@ -473,10 +473,11 @@ describe("tank bulk command results", () => {
 });
 
 it.each(["failure", "pending"])(
-  "restores hidden tank controls after an initial %s without remounting",
+  "restores site-scoped tank controls after an initial %s without org grants",
   async (initial) => {
     vi.useFakeTimers();
     try {
+      mocks.permissions = [];
       if (initial === "failure") mocks.options.mockRejectedValueOnce(new Error("Connection lost"));
       else
         mocks.options.mockResolvedValueOnce({ canStart: false, canStop: false, unavailableReason: "Command pending" });

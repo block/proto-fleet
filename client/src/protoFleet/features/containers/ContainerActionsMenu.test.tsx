@@ -1,5 +1,5 @@
 import { MemoryRouter, useLocation } from "react-router-dom";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
@@ -25,6 +25,7 @@ const state = vi.hoisted(() => ({
   getAssignments: vi.fn(),
   deactivate: vi.fn(),
   request: vi.fn(),
+  setPowerTarget: vi.fn(),
   statusRequest: vi.fn(),
   commandResult: vi.fn(),
   firmwareUpdate: vi.fn(),
@@ -41,7 +42,7 @@ vi.mock("@/protoFleet/api/clients", () => ({
     getMiningStatus: state.statusRequest,
     getPowerTarget: state.request,
     setMining: state.request,
-    setPowerTarget: state.request,
+    setPowerTarget: state.setPowerTarget,
     getEquipmentCommandResult: state.commandResult,
   },
 }));
@@ -154,6 +155,7 @@ beforeEach(() => {
     "miner:update_worker_names",
   ];
   request.mockReset().mockResolvedValue(json({}));
+  state.setPowerTarget.mockReset().mockImplementation((...args) => request(...args));
   state.deleteMiners.mockReset().mockResolvedValue({ deletedCount: 1 });
   statusRequest.mockReset().mockImplementation(async () => json({ mining: true }));
   state.commandResult
@@ -843,6 +845,24 @@ describe("whole-container pool configuration", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it("invalidates retained assignment data when the removal dialog closes", async () => {
+    state.getState.mockResolvedValue({ ...ready(), enabled: true });
+    state.getAssignments.mockResolvedValue({ assignments: [{ configurationId: "retained" }], selectedCount: 1n });
+    renderMenu();
+    await openAction("Remove container pool assignment");
+    let finish!: (value: unknown) => void;
+    state.getAssignments.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel pool edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+    expect(screen.queryByRole("button", { name: "Remove container pool assignment" })).not.toBeInTheDocument();
+    await act(async () => finish({ assignments: [], selectedCount: 1n }));
+    expect(screen.queryByRole("button", { name: "Remove container pool assignment" })).not.toBeInTheDocument();
+  });
+
   it("clears retained-assignment visibility when changing containers", async () => {
     state.getState.mockResolvedValue({ ...ready(), enabled: true });
     state.getAssignments.mockResolvedValue({ assignments: [{ configurationId: "retained" }], selectedCount: 1n });
@@ -964,4 +984,17 @@ describe("container firmware update", () => {
       }),
     );
   });
+});
+
+it("blocks power submission when status and power-target reads fail", async () => {
+  statusRequest.mockRejectedValue(new Error("status unavailable"));
+  request.mockRejectedValue(new Error("power target unavailable"));
+  renderMenu();
+  await openAction("Manage power");
+  expect(await screen.findByRole("alert")).toHaveTextContent("power target unavailable");
+  const confirm = screen.getByRole("button", { name: "Confirm" });
+  expect(confirm).toBeDisabled();
+  fireEvent.click(confirm);
+  expect(state.setPowerTarget).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledTimes(1);
 });

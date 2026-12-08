@@ -122,8 +122,9 @@ start/stop actions retain the server's capability checks. Transient failures ret
 known options for the same selection. Hidden menus retry with increasing delays,
 from about four seconds to at most one minute, with jitter to spread requests.
 Checks pause while the page is hidden and resume when it becomes visible.
-Permanent RPC errors stop retries. Mining-option retries require mining permission
-and stop when any action is available, including LED or pool actions.
+Permanent RPC errors stop retries. The server checks mining permission, including
+site-scoped grants. Mining-option retries stop when any action is available,
+including LED or pool actions.
 
 ## Building
 

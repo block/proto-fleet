@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
 import MiningActionsMenu from "./MiningActionsMenu";
 import { EntityKind, InventoryItemSchema } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 
@@ -135,10 +136,10 @@ it.each([true, false])("limits closed module retries when LED action exists=%s",
   }
 });
 
-it("does not retry mining options for a read-only viewer", async () => {
+it("does not retry mining options when the server denies the viewer", async () => {
   vi.useFakeTimers();
   try {
-    mocks.options.mockResolvedValue({ canStart: false, canStop: false });
+    mocks.options.mockRejectedValue(new ConnectError("actions denied", Code.PermissionDenied));
     const { unmount } = render(<MiningActionsMenu kind="module" items={[modules[0]]} />);
     await act(async () => vi.advanceTimersByTimeAsync(120_000));
     expect(mocks.options).toHaveBeenCalledTimes(1);
@@ -163,6 +164,23 @@ it("stops closed module polling when pool editing is available without LED permi
     await act(async () => vi.advanceTimersByTimeAsync(120_000));
     expect(mocks.groups).toHaveBeenCalledTimes(1);
     expect(mocks.options).toHaveBeenCalledTimes(optionReads);
+    unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(["pending", "failure"])("recovers site-scoped module actions after %s without org grants", async (initial) => {
+  vi.useFakeTimers();
+  try {
+    mocks.permissions = [];
+    if (initial === "pending") mocks.options.mockResolvedValueOnce({ canStart: false, canStop: false });
+    else mocks.options.mockRejectedValueOnce(new ConnectError("offline", Code.Unavailable));
+    const { unmount } = render(<MiningActionsMenu kind="module" items={[modules[0]]} />);
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: /Actions for/ })).not.toBeInTheDocument();
+    await act(async () => vi.advanceTimersByTimeAsync(4000));
+    expect(screen.getByRole("button", { name: /Actions for/ })).toBeInTheDocument();
     unmount();
   } finally {
     vi.useRealTimers();
