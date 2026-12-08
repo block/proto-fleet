@@ -47,6 +47,7 @@ var (
 	// Same write set as the Fleet equipment commands (authorizeEquipmentWrite).
 	permsEquipment    = []string{authz.PermMinerSetCoolingMode, authz.PermMinerSetPowerTarget}
 	permsPowerFeed    = []string{authz.PermContainerPowerFeed}
+	permsMainBreaker  = []string{authz.PermContainerMainBreaker}
 	capMining         = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_MINING
 	capIdentify       = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_IDENTIFY
 	capPowerTarget    = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_POWER_TARGET
@@ -54,6 +55,7 @@ var (
 	capRunIn          = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_RUN_IN
 	capPlantAlarms    = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_PLANT_ALARMS
 	capPowerFeeds     = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_POWER_FEEDS
+	capMainBreaker    = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_MAIN_BREAKER
 	capModuleVoltage  = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_MODULE_VOLTAGE
 	setContainerCtrl  = new(commandtype.SetContainerControl)
 	setTankMiningKind = new(commandtype.SetTankMining)
@@ -109,6 +111,7 @@ var v2AllowlistedEndpoints = []v2Endpoint{
 	// Alarm commands have no readback, so they stay unclassified and keep recovery evidence.
 	{method: http.MethodPost, rest: "power/container/alarm/mute", permissions: permsEquipment, capability: capPlantAlarms},
 	{method: http.MethodPost, rest: "power/container/alarm/reset", permissions: permsEquipment, capability: capPlantAlarms},
+	{method: http.MethodPost, rest: "power/container/main-circuit-breaker", permissions: permsMainBreaker, capability: capMainBreaker},
 	// A feed write sets a target state without readback; the module inspection confirms it.
 	{method: http.MethodPost, rest: "power/feeds/*/state", permissions: permsPowerFeed, capability: capPowerFeeds},
 	// The ProtoOS view re-reads the setting after each voltage write.

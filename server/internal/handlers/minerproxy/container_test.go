@@ -59,6 +59,7 @@ func TestDirectContainerProxyForwardsEmbeddedRoutes(t *testing.T) {
 		{http.MethodPost, "power/container/alarm/mute", `{}`},
 		{http.MethodPost, "power/container/alarm/reset", `{}`},
 		{http.MethodPost, "power/feeds/pdu-1-outlet-3/state", `{"disabled":true}`},
+		{http.MethodPost, "power/container/main-circuit-breaker", `{"closed":false}`},
 		{http.MethodGet, "power/feeds", ""},
 		{http.MethodGet, "power/recovery/active", ""},
 		{http.MethodGet, "mining/modules/voltage", ""},
