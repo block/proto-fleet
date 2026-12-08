@@ -11,7 +11,16 @@ import (
 
 type commandSetupCase struct {
 	name string
-	run  func(sdk.Device, context.Context) error
+	run  func(*testing.T, sdk.Device, context.Context)
+}
+
+func observedCommand(name string, count func(string) int, command string, run func(sdk.Device, context.Context) error) commandSetupCase {
+	return commandSetupCase{name: name, run: func(t *testing.T, dev sdk.Device, ctx context.Context) {
+		t.Helper()
+		before := count(command)
+		require.NoError(t, run(dev, ctx))
+		require.Equal(t, before+1, count(command), "firmware must receive the requested command once")
+	}}
 }
 
 func assertCommandSetup(t *testing.T, tc miners.TestContext, roundTrips func() int, actions ...commandSetupCase) {
@@ -35,7 +44,7 @@ func assertCommandSetup(t *testing.T, tc miners.TestContext, roundTrips func() i
 				result, err := open()
 				require.NoError(t, err, id)
 				defer result.Device.Close(ctx)
-				require.NoError(t, action.run(result.Device, ctx), id)
+				action.run(t, result.Device, ctx)
 				return roundTrips() - before
 			}
 

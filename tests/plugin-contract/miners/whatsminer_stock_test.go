@@ -59,8 +59,8 @@ miners:
 
 	t.Run("CommandSetup", func(t *testing.T) {
 		assertCommandSetup(t, tc, mock.RoundTrips,
-			commandSetupCase{"stop-mining", sdk.Device.StopMining},
-			commandSetupCase{"reboot", sdk.Device.Reboot},
+			observedCommand("stop-mining", mock.CommandCount, "power_off", sdk.Device.StopMining),
+			observedCommand("reboot", mock.CommandCount, "reboot", sdk.Device.Reboot),
 		)
 	})
 

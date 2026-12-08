@@ -136,9 +136,6 @@ func New(deviceID string, deviceInfo sdk.DeviceInfo, credentials sdk.UsernamePas
 		statusTTL:   types.StatusCacheTTL(),
 	}
 
-	// Stored firmware is a hint. A fresh handle must verify it on its first
-	// status read; Fleet Node recreates handles for each telemetry sample.
-
 	client, err := clientFactory(deviceInfo.Host, rpcPort, types.WebPort(), deviceInfo.URLScheme)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create client: %w", err)
@@ -193,11 +190,7 @@ func (d *Device) VerifyCommandTarget(ctx context.Context) error {
 }
 
 func commandMAC(value string) string {
-	value = strings.TrimSpace(value)
-	if len(value) == 12 {
-		value = value[:2] + ":" + value[2:4] + ":" + value[4:6] + ":" + value[6:8] + ":" + value[8:10] + ":" + value[10:]
-	}
-	mac, err := net.ParseMAC(value)
+	mac, err := net.ParseMAC(strings.TrimSpace(value))
 	if err != nil {
 		return ""
 	}

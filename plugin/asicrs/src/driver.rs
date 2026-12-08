@@ -226,27 +226,17 @@ impl DriverService {
             Vec::new()
         };
 
-        // Create device disconnected. The first telemetry/control call will trigger
-        // ensure_connected() which runs the full identity verification (model/serial/MAC)
-        // before accepting the connection. This avoids storing an unverified miner handle.
-
-        // Start with conservative base capabilities. Live capabilities are probed
-        // on first connect via ensure_connected() -> probe_capabilities().
-        let caps = static_base_capabilities();
-
         let cache_ttl = Duration::from_secs(self.config.plugin.telemetry_cache_ttl_seconds);
-        let use_first_identity_check = command_only
-            && (!device_info.serial_number.is_empty() || !device_info.mac_address.is_empty());
         let mut device = AsicRsDevice::new(
             device_id.clone(),
             device_info,
-            caps,
-            None, // created disconnected; ensure_connected() verifies identity on first use
+            static_base_capabilities(),
+            None,
             cache_ttl,
             self.factory.clone(),
             auth,
         );
-        if use_first_identity_check {
+        if command_only {
             device.use_command_setup();
         }
         let device = Arc::new(device);

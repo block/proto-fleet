@@ -57,9 +57,6 @@ func statusCacheTTL() time.Duration {
 }
 
 // Device implements the SDK Device interface for a single Proto miner.
-//
-// Each device instance maintains its own connection and state,
-// allowing for concurrent operations across multiple miners.
 type Device struct {
 	id         string
 	deviceInfo sdk.DeviceInfo
@@ -142,11 +139,6 @@ func OpenWithClient(ctx context.Context, deviceID string, deviceInfo sdk.DeviceI
 	if release != nil {
 		device.releaseClient = release
 	}
-
-	// The supplied firmware version may be stale. Leave the refresh clock unset
-	// so constructor verification reads the current version even when Fleet Node
-	// telemetry creates a fresh device for every sample. Subsequent polls on the
-	// same handle still use the normal refresh interval.
 
 	for _, opt := range opts {
 		opt(device)

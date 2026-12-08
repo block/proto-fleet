@@ -60,11 +60,14 @@ func TestAntminerStock(t *testing.T) {
 
 	t.Run("CommandSetup", func(t *testing.T) {
 		assertCommandSetup(t, tc, mock.RoundTrips,
-			commandSetupCase{"pools", func(d sdk.Device, ctx context.Context) error {
-				_, err := d.GetMiningPools(ctx)
-				return err
+			commandSetupCase{"pools", func(t *testing.T, d sdk.Device, ctx context.Context) {
+				pools, err := d.GetMiningPools(ctx)
+				require.NoError(t, err)
+				require.Contains(t, pools, sdk.ConfiguredPool{
+					Priority: 0, URL: "stratum+tcp://pool.example.com:3333", Username: "worker.001",
+				})
 			}},
-			commandSetupCase{"reboot", sdk.Device.Reboot},
+			observedCommand("reboot", mock.CommandCount, "reboot", sdk.Device.Reboot),
 		)
 	})
 

@@ -33,6 +33,7 @@ type Server struct {
 
 	mu              sync.Mutex
 	roundTrips      int
+	commands        map[string]int
 	wg              sync.WaitGroup
 	closed          chan struct{}
 	rpcResponses    map[string][]byte
@@ -66,6 +67,7 @@ func NewServer(t testing.TB, dataDir string) *Server {
 		webPort:      webPort,
 		rpcListener:  rpcListener,
 		httpListener: httpListener,
+		commands:     make(map[string]int),
 		closed:       make(chan struct{}),
 		rpcResponses: loadResponses(t, filepath.Join(dataDir, "rpc"), ".json"),
 		webResponses: loadResponses(t, filepath.Join(dataDir, "web"), ""),
@@ -110,6 +112,12 @@ func (s *Server) RoundTrips() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.roundTrips
+}
+
+func (s *Server) CommandCount(command string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.commands[command]
 }
 
 // SetResponse overrides the RPC response for a specific command.
@@ -240,6 +248,9 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.mu.Lock()
+	s.commands[endpoint]++
+	s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(resp)
 }

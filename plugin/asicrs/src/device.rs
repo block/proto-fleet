@@ -124,7 +124,11 @@ impl AsicRsDevice {
     }
 
     pub fn use_command_setup(&mut self) {
-        self.command_only = true;
+        self.command_only = self.has_stable_identity();
+    }
+
+    fn has_stable_identity(&self) -> bool {
+        !self.info.serial_number.is_empty() || !self.info.mac_address.is_empty()
     }
 
     /// Check that a capability is enabled before executing an operation.
@@ -170,8 +174,6 @@ impl AsicRsDevice {
     }
 
     /// Ensure we have a live miner connection. Returns Ok if connected.
-    /// Performs network I/O without holding the miner lock to avoid blocking
-    /// concurrent operations for the duration of reconnection.
     pub async fn ensure_connected(&self) -> anyhow::Result<()> {
         // Quick check: already connected?
         if self.miner.lock().await.is_some() {
@@ -183,13 +185,12 @@ impl AsicRsDevice {
             return Ok(());
         }
 
-        let (miner, _) = self.connect().await?;
+        let miner = self.connect().await?;
         *self.miner.lock().await = Some(miner);
         Ok(())
     }
 
-    // The returned flag indicates a live serial or MAC check on this connection.
-    async fn connect(&self) -> anyhow::Result<(Box<dyn Miner>, bool)> {
+    async fn connect(&self) -> anyhow::Result<Box<dyn Miner>> {
         // Backoff: don't retry too frequently for offline miners
         {
             let mut last = self.last_connect_attempt.lock().await;
@@ -230,9 +231,7 @@ impl AsicRsDevice {
 
         // Validate identity and refresh capabilities from live firmware data.
         // Fail closed: if identity cannot be verified, reject the connection.
-        let has_identity = !self.info.model.is_empty()
-            || !self.info.serial_number.is_empty()
-            || !self.info.mac_address.is_empty();
+        let has_identity = !self.info.model.is_empty() || self.has_stable_identity();
         if has_identity {
             let data_result =
                 catch_panic(tokio::time::timeout(IDENTITY_TIMEOUT, m.get_data())).await;
@@ -279,10 +278,7 @@ impl AsicRsDevice {
         // Reset backoff on successful connection
         *self.last_connect_attempt.lock().await = None;
 
-        Ok((
-            m,
-            !self.info.serial_number.is_empty() || !self.info.mac_address.is_empty(),
-        ))
+        Ok(m)
     }
 
     /// Get telemetry data, using cache if fresh enough.
@@ -618,13 +614,10 @@ impl AsicRsDevice {
         let mut guard = if self.command_only {
             let mut guard = self.miner.lock().await;
             if guard.is_none() {
-                let (miner, verified) = self.connect().await?;
-                *guard = Some(miner);
-                // This operation owns the connection lock from the live
-                // identity check through the write. No second poll is needed.
-                if verified {
-                    return Ok(guard);
-                }
+                // Command setup requires a saved identity. connect verifies it
+                // while this write owns the connection lock.
+                *guard = Some(self.connect().await?);
+                return Ok(guard);
             }
             guard
         } else {

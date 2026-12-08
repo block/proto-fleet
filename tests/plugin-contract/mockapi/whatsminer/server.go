@@ -29,6 +29,7 @@ type Server struct {
 
 	mu         sync.Mutex
 	roundTrips int
+	commands   map[string]int
 	wg         sync.WaitGroup
 	closed     chan struct{}
 	responses  map[string][]byte
@@ -66,6 +67,7 @@ func NewServer(t testing.TB, dataDir string) *Server {
 		t:         t,
 		listener:  listener,
 		dataDir:   dataDir,
+		commands:  make(map[string]int),
 		closed:    make(chan struct{}),
 		responses: loadAllResponses(t, dataDir),
 		overrides: make(map[string][]byte),
@@ -96,6 +98,12 @@ func (s *Server) RoundTrips() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.roundTrips
+}
+
+func (s *Server) CommandCount(command string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.commands[command]
 }
 
 // SetResponse overrides the response for a specific command.
@@ -232,6 +240,7 @@ func loadAllResponses(t testing.TB, dataDir string) map[string][]byte {
 
 func (s *Server) loadResponse(cmd string) []byte {
 	s.mu.Lock()
+	s.commands[cmd]++
 	override, hasOverride := s.overrides[cmd]
 	s.mu.Unlock()
 

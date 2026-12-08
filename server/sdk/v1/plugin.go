@@ -371,13 +371,11 @@ func (s *DriverGRPCServer) registerDevice(ctx context.Context, req *pb.NewDevice
 		s.mu.Unlock()
 		return nil, grpcStatusError("device ID is in use", codes.AlreadyExists, req.DeviceId)
 	}
-	if req.ReuseScopeKey != "" {
+	if req.ReuseScopeKey != "" && active {
 		if key, ok := s.reuseKeys[req.DeviceId]; ok && key == reuseDigest {
-			if _, active := s.devices[req.DeviceId]; active {
-				generation := bytes.Clone(s.generations[req.DeviceId])
-				s.mu.Unlock()
-				return &pb.NewDeviceResponse{DeviceId: req.DeviceId, ReuseScopeKey: req.ReuseScopeKey, BackendGeneration: generation}, nil
-			}
+			generation := bytes.Clone(s.generations[req.DeviceId])
+			s.mu.Unlock()
+			return &pb.NewDeviceResponse{DeviceId: req.DeviceId, ReuseScopeKey: req.ReuseScopeKey, BackendGeneration: generation}, nil
 		}
 	}
 	if s.creatingDevices == nil {

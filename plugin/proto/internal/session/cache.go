@@ -51,16 +51,22 @@ type entry[T any] struct {
 	leases    int
 }
 
-// Acquire only holds the lock over local resource creation. open must not
-// read from the miner. Every successful caller owns one release.
+// Acquire calls open under the cache lock. open must not read from the miner.
+// Every successful caller owns one release.
 func (c *Cache[T]) Acquire(key [sha256.Size]byte, open func() (T, func() error, error)) (T, func() error, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	var closeDetached func() error
+	defer func() {
+		c.mu.Unlock()
+		if closeDetached != nil {
+			_ = closeDetached()
+		}
+	}()
 	el := c.entries[key]
 	if el != nil {
 		e := listEntry[T](el)
 		if e.leases == 0 && !time.Now().Before(e.expiresAt) {
-			_ = c.remove(el)
+			closeDetached = c.detach(el)
 			el = nil
 		}
 	}
@@ -72,18 +78,24 @@ func (c *Cache[T]) Acquire(key [sha256.Size]byte, open func() (T, func() error, 
 		if c.entries == nil {
 			c.entries = make(map[[sha256.Size]byte]*list.Element)
 		}
-		if len(c.entries) == maxEntries && !c.evictIdle() {
-			return value, sync.OnceValue(closeResource), nil
+		if len(c.entries) == maxEntries {
+			closeDetached = c.evictIdle()
+			if closeDetached == nil {
+				return value, sync.OnceValue(closeResource), nil
+			}
 		}
 		e := &entry[T]{key: key, value: value, close: closeResource, expiresAt: time.Now().Add(lifetime)}
 		el = c.order.PushFront(e)
 		c.entries[key] = el
 		e.timer = time.AfterFunc(time.Until(e.expiresAt), func() {
 			c.mu.Lock()
-			defer c.mu.Unlock()
-			if c.entries[key] == el && e.leases == 0 {
-				_ = c.remove(el)
+			if c.entries[key] != el || e.leases != 0 {
+				c.mu.Unlock()
+				return
 			}
+			closeResource := c.detach(el)
+			c.mu.Unlock()
+			_ = closeResource()
 		})
 	} else {
 		c.order.MoveToFront(el)
@@ -92,31 +104,32 @@ func (c *Cache[T]) Acquire(key [sha256.Size]byte, open func() (T, func() error, 
 	e.leases++
 	return e.value, sync.OnceValue(func() error {
 		c.mu.Lock()
-		defer c.mu.Unlock()
 		e.leases--
 		if e.leases == 0 && !time.Now().Before(e.expiresAt) {
-			return c.remove(el)
+			closeResource := c.detach(el)
+			c.mu.Unlock()
+			return closeResource()
 		}
+		c.mu.Unlock()
 		return nil
 	}), nil
 }
 
-func (c *Cache[T]) evictIdle() bool {
+func (c *Cache[T]) evictIdle() func() error {
 	for el := c.order.Back(); el != nil; el = el.Prev() {
 		if listEntry[T](el).leases == 0 {
-			_ = c.remove(el)
-			return true
+			return c.detach(el)
 		}
 	}
-	return false
+	return nil
 }
 
-func (c *Cache[T]) remove(el *list.Element) error {
+func (c *Cache[T]) detach(el *list.Element) func() error {
 	e := listEntry[T](el)
 	e.timer.Stop()
 	delete(c.entries, e.key)
 	c.order.Remove(el)
-	return e.close()
+	return e.close
 }
 
 func listEntry[T any](el *list.Element) *entry[T] {

@@ -1,6 +1,7 @@
 package miner
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -11,7 +12,6 @@ import (
 
 	"github.com/block/proto-fleet/server/internal/domain/deviceendpoints"
 
-	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
@@ -324,31 +324,31 @@ func (s *Service) tryFleetNodeMiner(ctx context.Context, deviceID models.DeviceI
 	}
 	remoteCommandMiner, err := remotenode.New(remotenode.Config{
 		SessionScope: remoteRoute.sessionScope,
-		DeviceClass:  commonpb.DeviceClass(telemetryRoute.DeviceClass),
+		DeviceClass:  remoteRoute.deviceClass,
 		Sender:       s.commandSender,
 		EncryptionPublicKey: func(ctx context.Context) ([]byte, error) {
-			return s.poolConfigEncryptionPublicKey(ctx, telemetryRoute.OrgID, telemetryRoute.DeviceIdentifier, telemetryRoute.FleetNodeID)
+			return s.poolConfigEncryptionPublicKey(ctx, remoteRoute.orgID, remoteRoute.deviceIdentifier, remoteRoute.fleetNodeID)
 		},
 		WriteGate:          s.remoteWriteGate(telemetryRoute),
 		Gate:               s.nodeLimiter,
 		DeferrableReadGate: s.nodeDeferrableReadLimiter,
 		LogDownloadGate:    s.nodeLogDownloadLimiter,
 		LogArtifacts:       s.filesService,
-		FleetNodeID:        telemetryRoute.FleetNodeID,
-		OrgID:              telemetryRoute.OrgID,
-		SiteID:             telemetryRoute.SiteID.Int64,
-		DeviceIdentifier:   telemetryRoute.DeviceIdentifier,
-		DriverName:         telemetryRoute.DriverName,
-		IPAddress:          telemetryRoute.IpAddress,
-		Port:               telemetryRoute.Port,
-		URLScheme:          telemetryRoute.UrlScheme,
-		RPCPort:            telemetryRoute.RpcPort,
-		RPCTLS:             telemetryRoute.RpcTls,
+		FleetNodeID:        remoteRoute.fleetNodeID,
+		OrgID:              remoteRoute.orgID,
+		SiteID:             remoteRoute.siteID,
+		DeviceIdentifier:   remoteRoute.deviceIdentifier,
+		DriverName:         remoteRoute.driverName,
+		IPAddress:          remoteRoute.ipAddress,
+		Port:               remoteRoute.port,
+		URLScheme:          remoteRoute.urlScheme,
+		RPCPort:            remoteRoute.rpcPort,
+		RPCTLS:             remoteRoute.rpcTLS,
 		Endpoints:          remoteRoute.endpoints,
-		SerialNumber:       telemetryRoute.SerialNumber.String,
-		MacAddress:         telemetryRoute.MacAddress,
-		CredentialUsername: fleetNodeCredentialBytes(telemetryRoute.UsernameEnc),
-		CredentialPassword: fleetNodeCredentialBytes(telemetryRoute.PasswordEnc),
+		SerialNumber:       remoteRoute.serialNumber,
+		MacAddress:         remoteRoute.macAddress,
+		CredentialUsername: bytes.Clone(remoteRoute.credentialUsername),
+		CredentialPassword: bytes.Clone(remoteRoute.credentialPassword),
 	})
 	if err != nil {
 		return nil, false, err
