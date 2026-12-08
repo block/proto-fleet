@@ -64,6 +64,8 @@ type Service struct {
 	store     Store
 	buildings interfaces.BuildingStore
 	miners    MinerReader
+	// containerWebRelay reports whether a Fleet Node relays the container web view.
+	containerWebRelay func(fleetNodeID int64) bool
 }
 
 func NewService(store Store) *Service { return &Service{store: store} }
@@ -74,6 +76,13 @@ func (s *Service) WithBuildings(buildings interfaces.BuildingStore) *Service {
 }
 
 func (s *Service) WithMiners(miners MinerReader) *Service { s.miners = miners; return s }
+
+// WithContainerWebRelay enables embedded views of containers behind a Fleet
+// Node whose live connection relays them.
+func (s *Service) WithContainerWebRelay(provider interface{ SupportsContainerWeb(fleetNodeID int64) bool }) *Service {
+	s.containerWebRelay = provider.SupportsContainerWeb
+	return s
+}
 
 // Scope represents one required permission. Telemetry-only scopes restrict
 // building telemetry without restricting its independently readable metadata.

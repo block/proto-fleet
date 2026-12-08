@@ -337,6 +337,9 @@ enum CommandProtocolVersion {
     COMMAND_PROTOCOL_VERSION_V19 = 19;
     // V20 adds controller software updates of a CT1 container.
     COMMAND_PROTOCOL_VERSION_V20 = 20;
+    // V21 relays the embedded web view of a CT1 container: MDK v2 routes on the
+    // proxy allowlist, after a live controller identity check on the node.
+    COMMAND_PROTOCOL_VERSION_V21 = 21;
 }
 
 message ControlHello {

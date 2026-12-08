@@ -142,3 +142,84 @@ func TestFleetNodeEmbeddedControlUsesAssignedNodeAndPreservesResponse(t *testing
 type nodeProxyRecorder struct{ *deadlineProxyRecorder }
 
 func (*nodeProxyRecorder) SetReadDeadline(time.Time) error { return nil }
+
+func TestFleetNodeContainerRelayNeedsTheContainerProtocol(t *testing.T) {
+	for _, version := range []pb.CommandProtocolVersion{pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V20, pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V21} {
+		t.Run(version.String(), func(t *testing.T) {
+			database, orgID, deviceID, h, original := proxyFenceFixture(t)
+			q := sqlc.New(database.DB)
+			fleetNode, err := q.CreateFleetNode(t.Context(), sqlc.CreateFleetNodeParams{OrgID: orgID, Name: "container-node", IdentityPubkey: []byte{1}, EncryptionPubkey: bytes.Repeat([]byte{1}, 32)})
+			require.NoError(t, err)
+			_, err = q.SetFleetNodeEnrollmentStatus(t.Context(), sqlc.SetFleetNodeEnrollmentStatusParams{ID: fleetNode.ID, OrgID: orgID, EnrollmentStatus: "CONFIRMED"})
+			require.NoError(t, err)
+			_, err = q.PairDeviceToFleetNode(t.Context(), sqlc.PairDeviceToFleetNodeParams{FleetNodeID: fleetNode.ID, DeviceID: deviceID, OrgID: orgID})
+			require.NoError(t, err)
+			_, err = q.UpsertDiscoveredDevice(t.Context(), sqlc.UpsertDiscoveredDeviceParams{
+				OrgID: orgID, DeviceIdentifier: original.deviceIdentifier, DriverName: "proto", DeviceClass: 2,
+				IpAddress: "10.0.0.20", Port: "8080", UrlScheme: "http", IsActive: true,
+				SerialNumber: original.binding.SerialNumber.String, MacAddress: original.binding.MacAddress,
+			})
+			require.NoError(t, err)
+			_, err = q.TransferDiscoveredDeviceAttribution(t.Context(), sqlc.TransferDiscoveredDeviceAttributionParams{FleetNodeID: fleetNode.ID, DeviceID: deviceID, OrgID: orgID})
+			require.NoError(t, err)
+			target, err := h.resolveTarget(t.Context(), original.deviceIdentifier, orgID)
+			require.NoError(t, err, "a node-assigned container is a proxy target")
+			registry := control.NewRegistry()
+			h.nodeSender = registry
+			stream, err := registry.RegisterAuthenticated(fleetNode.ID, "session", version)
+			require.NoError(t, err)
+			defer stream.Unregister()
+			direct := &countingProxyTransport{}
+			h.httpClient = &http.Client{Transport: direct}
+			relayed := version >= pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V21
+			workerDone := make(chan struct{})
+			go func() {
+				defer close(workerDone)
+				select {
+				case command := <-stream.Outgoing:
+					if !relayed {
+						t.Error("sent a container request to a node that does not relay containers")
+						return
+					}
+					envelope := &pb.AgentCommand{}
+					if err := proto.Unmarshal(command.Payload, envelope); err != nil {
+						t.Error(err)
+						return
+					}
+					web := envelope.GetMinerWeb()
+					if web.GetPath() != "/api/v2/power/container/alarm/mute" || web.GetTarget().GetDeviceClass() != 2 {
+						t.Errorf("unexpected relay request %s for class %v", web.GetPath(), web.GetTarget().GetDeviceClass())
+					}
+					if len(web.GetTarget().GetCredentialPassword()) > 0 || len(web.GetTarget().GetCredentialUsername()) > 0 {
+						t.Error("container credentials left Fleet")
+					}
+					stream.PublishMinerWebResponse(&pb.MinerWebResponseChunk{CommandId: command.CommandId, Part: &pb.MinerWebResponseChunk_Head{Head: &pb.MinerWebResponseHead{StatusCode: http.StatusOK}}})
+					stream.PublishMinerWebResponse(&pb.MinerWebResponseChunk{CommandId: command.CommandId, Part: &pb.MinerWebResponseChunk_Data{Data: []byte(`{}`)}})
+					stream.PublishMinerWebResponse(&pb.MinerWebResponseChunk{CommandId: command.CommandId, Part: &pb.MinerWebResponseChunk_End{End: true}})
+					stream.PublishAck(&pb.ControlAck{CommandId: command.CommandId, Code: pb.AckCode_ACK_CODE_OK, Succeeded: true})
+				case <-time.After(2 * time.Second):
+					if relayed {
+						t.Error("node did not receive the container request")
+					}
+				}
+			}()
+			source := authenticatedProxyRequest(t, database, h, target)
+			source.Method = http.MethodPost
+			source.Body = io.NopCloser(strings.NewReader(`{}`))
+			source.SetPathValue("rest", "power/container/alarm/mute")
+			source.Header.Set("Origin", "http://fleet.test")
+			ctx, cancel := context.WithTimeout(source.Context(), 10*time.Second)
+			defer cancel()
+			recorder := &nodeProxyRecorder{newDeadlineProxyRecorder()}
+			h.ServeHTTP(recorder, source.WithContext(ctx))
+			<-workerDone
+			require.Zero(t, direct.calls.Load(), "cloud must never dial a node-owned container")
+			if relayed {
+				require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+				return
+			}
+			require.NotEqual(t, http.StatusOK, recorder.Code)
+			require.Contains(t, recorder.Body.String(), "upgraded Fleet Node")
+		})
+	}
+}

@@ -20,6 +20,7 @@ import (
 // MinerWebSender uses only the assigned node's authenticated live connection.
 type MinerWebSender interface {
 	SupportsMinerWebForDispatch(fleetNodeID int64) bool
+	SupportsContainerWebForDispatch(fleetNodeID int64) bool
 	SendMinerWeb(ctx context.Context, fleetNodeID int64, command *pb.ControlCommand) (*http.Response, error)
 }
 
@@ -36,16 +37,24 @@ func nodeCredential(value sql.NullString) ([]byte, error) {
 
 func (h *Handler) forwardViaNode(ctx context.Context, source *http.Request, target proxyTarget, path string, body []byte) (*http.Response, error) {
 	row := target.binding
-	if h.nodeSender == nil || !h.nodeSender.SupportsMinerWebForDispatch(row.FleetNodeID.Int64) {
+	container := commonpb.DeviceClass(row.DeviceClass) == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER
+	supported := h.nodeSender != nil && h.nodeSender.SupportsMinerWebForDispatch(row.FleetNodeID.Int64)
+	if container {
+		supported = h.nodeSender != nil && h.nodeSender.SupportsContainerWebForDispatch(row.FleetNodeID.Int64)
+	}
+	if !supported {
 		return nil, devicewrite.NotDispatched(fleeterror.NewUnavailableErrorf("embedded view requires a connected, upgraded Fleet Node"))
 	}
-	password, err := nodeCredential(row.PasswordEnc)
-	if err != nil {
-		return nil, devicewrite.NotDispatched(err)
-	}
-	username, err := nodeCredential(row.UsernameEnc)
-	if err != nil {
-		return nil, devicewrite.NotDispatched(err)
+	var username, password []byte
+	// The MDK v2 routes need no miner login, so container credentials stay in Fleet.
+	if !container {
+		var err error
+		if password, err = nodeCredential(row.PasswordEnc); err != nil {
+			return nil, devicewrite.NotDispatched(err)
+		}
+		if username, err = nodeCredential(row.UsernameEnc); err != nil {
+			return nil, devicewrite.NotDispatched(err)
+		}
 	}
 	request := &pb.MinerWebRequest{
 		Target: &pb.MinerConnectionDescriptor{

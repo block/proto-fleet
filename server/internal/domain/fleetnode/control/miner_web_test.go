@@ -123,6 +123,22 @@ func TestMinerWebCapabilityAndPreDispatchRefusal(t *testing.T) {
 	require.False(t, r.SupportsMinerWeb(7))
 }
 
+func TestContainerWebNeedsTheContainerRelayProtocol(t *testing.T) {
+	r := NewRegistry()
+	rigOnly, err := r.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V20)
+	require.NoError(t, err)
+	require.True(t, r.SupportsMinerWeb(7))
+	require.False(t, r.SupportsContainerWeb(7), "a node before V21 does not know the container routes")
+	require.False(t, r.SupportsContainerWebForDispatch(7))
+	rigOnly.Unregister()
+	current, err := r.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V21)
+	require.NoError(t, err)
+	require.True(t, r.SupportsContainerWeb(7))
+	require.True(t, r.SupportsContainerWebForDispatch(7))
+	current.Unregister()
+	require.False(t, r.SupportsContainerWeb(7))
+}
+
 func TestMinerWebStaleAckCannotCompleteCurrentResponse(t *testing.T) {
 	r := NewRegistry()
 	stale, err := r.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V8)

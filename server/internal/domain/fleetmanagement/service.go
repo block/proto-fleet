@@ -114,7 +114,7 @@ type WorkerNamePoolReviewService interface {
 }
 
 type Service struct {
-	minerWebCapability    interface{ SupportsMinerWeb(fleetNodeID int64) bool }
+	minerWebCapability    MinerWebCapability
 	deviceStore           interfaces.DeviceStore
 	discoveredDeviceStore interfaces.DiscoveredDeviceStore
 	telemetry             TelemetryCollector
@@ -177,9 +177,26 @@ func NewService(
 	}
 }
 
+// MinerWebCapability reports which live Fleet Nodes relay the embedded view of
+// a rig, and of a container.
+type MinerWebCapability interface {
+	SupportsMinerWeb(fleetNodeID int64) bool
+	SupportsContainerWeb(fleetNodeID int64) bool
+}
+
 // WithMinerWebCapability enables views for compatible live Fleet Nodes.
-func (s *Service) WithMinerWebCapability(provider interface{ SupportsMinerWeb(fleetNodeID int64) bool }) {
+func (s *Service) WithMinerWebCapability(provider MinerWebCapability) {
 	s.minerWebCapability = provider
+}
+
+func (s *Service) nodeRelaysWebView(fleetNodeID int64, class commonpb.DeviceClass) bool {
+	if s.minerWebCapability == nil {
+		return false
+	}
+	if class == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
+		return s.minerWebCapability.SupportsContainerWeb(fleetNodeID)
+	}
+	return s.minerWebCapability.SupportsMinerWeb(fleetNodeID)
 }
 
 // WithOptionsCache wires the per-org options cache used to serve
@@ -846,7 +863,7 @@ func (s *Service) buildSnapshotsFromUnifiedQuery(
 			DeviceIdentifier:         row.DeviceIdentifier,
 			DriverName:               row.DriverName,
 			DeviceClass:              commonpb.DeviceClass(row.DeviceClass),
-			EmbeddedWebViewAvailable: row.EmbeddedWebViewAvailable && (!row.FleetNodeID.Valid || (s.minerWebCapability != nil && s.minerWebCapability.SupportsMinerWeb(row.FleetNodeID.Int64))),
+			EmbeddedWebViewAvailable: row.EmbeddedWebViewAvailable && (!row.FleetNodeID.Valid || s.nodeRelaysWebView(row.FleetNodeID.Int64, commonpb.DeviceClass(row.DeviceClass))),
 		}
 
 		if row.SiteID.Valid {

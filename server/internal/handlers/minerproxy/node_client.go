@@ -47,8 +47,9 @@ func ValidateNodeWebRequest(request *pb.MinerWebRequest) error {
 		return fleeterror.NewInvalidArgumentError("invalid miner web request")
 	}
 	target := request.GetTarget()
-	if target.GetDriverName() != "proto" || target.GetDeviceClass() != commonpb.DeviceClass_DEVICE_CLASS_RIG {
-		return fleeterror.NewInvalidArgumentError("embedded node views require a Proto rig")
+	container := target.GetDeviceClass() == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER
+	if target.GetDriverName() != "proto" || (target.GetDeviceClass() != commonpb.DeviceClass_DEVICE_CLASS_RIG && !container) {
+		return fleeterror.NewInvalidArgumentError("embedded node views require a Proto rig or container")
 	}
 	if _, err := parseRoutableMinerAddr(target.GetIpAddress()); err != nil {
 		return err
@@ -65,8 +66,13 @@ func ValidateNodeWebRequest(request *pb.MinerWebRequest) error {
 	if !ok || !allowed || canonical != request.GetPath() || isUnproxyableEndpoint(request.GetMethod(), canonical) {
 		return fleeterror.NewInvalidArgumentError("miner API path is not allowed")
 	}
-	// v2 is probed by ProtoOS before v1. Rig v2 controls have no supported UI yet.
-	if version == "v2" && (endpoint != "system/info" || request.GetMethod() != http.MethodGet) {
+	if container {
+		// A CT1 controller serves only MDK v2. Its routes need no miner login.
+		if version != "v2" || len(target.GetCredentialUsername()) > 0 || len(target.GetCredentialPassword()) > 0 {
+			return fleeterror.NewInvalidArgumentError("unsupported container API request")
+		}
+	} else if version == "v2" && (endpoint != "system/info" || request.GetMethod() != http.MethodGet) {
+		// v2 is probed by ProtoOS before v1. Rig v2 controls have no supported UI yet.
 		return fleeterror.NewInvalidArgumentError("unsupported rig API version")
 	}
 	if request.GetTimeout().AsDuration() > proxyClientTimeout {
@@ -116,6 +122,9 @@ func (c *NodeClient) Forward(ctx context.Context, request *pb.MinerWebRequest, p
 		password:    password, tokenKey: fmt.Sprintf("%x", sha256.Sum256(binding)),
 	}
 	verify := func(ctx context.Context) error { return c.verifyIdentity(ctx, base, descriptor) }
+	if descriptor.GetDeviceClass() == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
+		verify = func(ctx context.Context) error { return c.verifyContainerIdentity(ctx, base, descriptor) }
+	}
 	// Verify before decrypting credentials, and again before each physical send.
 	if err := verify(ctx); err != nil {
 		return nil, err
@@ -161,6 +170,47 @@ func (c *NodeClient) verifyIdentity(ctx context.Context, base string, target *pb
 	}
 	if json.Unmarshal(body, &identity) != nil || !stableidentity.New(target.GetSerialNumber(), target.GetMacAddress()).Matches(stableidentity.New(identity.Serial, identity.MAC)) {
 		return fleeterror.NewUnavailableErrorf("miner identity does not match the paired rig")
+	}
+	return nil
+}
+
+// verifyContainerIdentity reads the controller's own ID, as the CT1 plugin does
+// before it sends to a saved address. The ID must equal the paired serial
+// number. After an HA failover the peer answers with a different ID, so the
+// relay refuses until Fleet records the new address.
+func (c *NodeClient) verifyContainerIdentity(ctx context.Context, base string, target *pb.MinerConnectionDescriptor) error {
+	serial := strings.TrimSpace(target.GetSerialNumber())
+	if serial == "" {
+		return fleeterror.NewUnavailableErrorf("container identity unavailable")
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/v2/system/info", nil)
+	if err != nil {
+		return fmt.Errorf("build identity request: %w", err)
+	}
+	request.Header.Set("Accept", "application/json")
+	response, err := c.transport.clientFor(base).Do(request)
+	if err != nil {
+		return fleeterror.NewUnavailableErrorf("container identity check failed")
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxLoginResponseBytes+1))
+	if err != nil || len(body) > maxLoginResponseBytes || response.StatusCode != http.StatusOK {
+		return fleeterror.NewUnavailableErrorf("container identity check failed")
+	}
+	var identity struct {
+		Info struct {
+			ID      string `json:"id"`
+			Product string `json:"product"`
+			Model   string `json:"model"`
+		} `json:"info"`
+	}
+	if json.Unmarshal(body, &identity) != nil {
+		return fleeterror.NewUnavailableErrorf("container identity check failed")
+	}
+	info := identity.Info
+	ct1 := strings.EqualFold(info.Product, "Frigate") || strings.EqualFold(info.Product, "CT1") || strings.EqualFold(info.Model, "CT1")
+	if !ct1 || strings.TrimSpace(info.ID) != serial {
+		return fleeterror.NewUnavailableErrorf("controller identity does not match the paired container")
 	}
 	return nil
 }
