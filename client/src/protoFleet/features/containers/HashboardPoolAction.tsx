@@ -34,8 +34,9 @@ export default function HashboardPoolAction({
   const canViewReadings = ["site:read", "fleet:read", "miner:read"].every((p) => permissions.includes(p));
   const { state: groups } = useMiningGroupState(
     deviceIdentifier,
-    menuOpen || (!canIdentify && !canViewReadings),
+    menuOpen,
     canEdit || canRename,
+    !canIdentify && !canViewReadings,
   );
   if (!canEdit && !canRename && !canIdentify && !canViewReadings) return null;
   const board = slot.occupancy === "occupied" ? slot.board : undefined;

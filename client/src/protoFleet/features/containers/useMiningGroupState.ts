@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isPermanentMenuError, useMenuRefresh } from "./useMenuRefresh";
 import { miningGroupsClient } from "@/protoFleet/api/clients";
 import type { GetStateResponse } from "@/protoFleet/api/generated/mininggroups/v1/mininggroups_pb";
 
@@ -17,7 +18,12 @@ function getState(deviceIdentifier: string) {
 }
 
 // Load mode before a menu can open, then refresh while its controls are in use.
-export function useMiningGroupState(deviceIdentifier: string, active: boolean, enabled = true) {
+export function useMiningGroupState(
+  deviceIdentifier: string,
+  active: boolean,
+  enabled = true,
+  recoverHiddenMenu = false,
+) {
   const key = enabled ? deviceIdentifier : "";
   const [previousKey, setPreviousKey] = useState(key);
   const [state, setState] = useState<GetStateResponse>();
@@ -37,25 +43,18 @@ export function useMiningGroupState(deviceIdentifier: string, active: boolean, e
       }
     };
   }, [key]);
-  useEffect(() => {
-    if (!key) return;
-    let cancelled = false;
-    const refresh = async () => {
-      try {
-        const next = await getState(key);
-        if (!cancelled) setState(next);
-      } catch {
-        // A failed read does not change the last known mode. Execution checks
-        // current readiness independently before accepting a command.
-      }
-    };
-    void refresh();
-    const timer = active ? setInterval(() => void refresh(), 4000) : undefined;
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [key, active]);
+  useMenuRefresh(`${key}:${active}:${recoverHiddenMenu}`, !!key, async (signal) => {
+    try {
+      const next = await getState(key);
+      if (!signal.aborted) setState(next);
+      if (active) return "poll";
+      if (recoverHiddenMenu && next.supported && !canEditHashboardPools(next)) return "retry";
+    } catch (error) {
+      // A failed read retains known mode; execution checks current readiness.
+      if (!isPermanentMenuError(error) && (active || (recoverHiddenMenu && !canEditHashboardPools(state))))
+        return "retry";
+    }
+  });
   return { state };
 }
 

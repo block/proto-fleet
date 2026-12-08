@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 import MiningActionsMenu from "./MiningActionsMenu";
@@ -6,17 +6,24 @@ import { EntityKind, InventoryItemSchema } from "@/protoFleet/api/generated/flee
 
 const mocks = vi.hoisted(() => ({
   options: vi.fn(),
+  groups: vi.fn(),
   submit: vi.fn(),
   results: vi.fn(),
+  permissions: [] as string[],
   toast: vi.fn(),
   updateToast: vi.fn(),
 }));
 vi.mock("@/protoFleet/api/clients", () => ({
+  miningGroupsClient: { getState: mocks.groups },
   containersClient: {
     getModuleMiningOptions: mocks.options,
     setModuleMining: mocks.submit,
     getEquipmentCommandResult: mocks.results,
   },
+}));
+vi.mock("@/protoFleet/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/protoFleet/store")>()),
+  usePermissions: () => mocks.permissions,
 }));
 vi.mock("@/shared/features/toaster", () => ({
   pushToast: mocks.toast,
@@ -32,6 +39,8 @@ const modules = [
 ];
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.permissions = [];
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
   mocks.toast.mockReturnValue(1);
   mocks.options.mockResolvedValue({ canStart: true, canStop: true, unavailableReason: "" });
   mocks.submit.mockResolvedValue({
@@ -109,4 +118,53 @@ it("retains an open confirmation but prevents submission when the module becomes
   expect(mocks.submit).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(await screen.findByRole("button", { name: "Actions for North T1 M2" })).toHaveFocus();
+});
+
+it.each([true, false])("limits closed module retries when LED action exists=%s", async (led) => {
+  vi.useFakeTimers();
+  try {
+    mocks.permissions = ["miner:start_mining", ...(led ? ["miner:blink_led"] : [])];
+    mocks.options.mockResolvedValue({ canStart: false, canStop: false });
+    const { unmount } = render(<MiningActionsMenu kind="module" items={[modules[0]]} />);
+    await act(async () => {});
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(mocks.options).toHaveBeenCalledTimes(led ? 1 : 5);
+    unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("does not retry mining options for a read-only viewer", async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.options.mockResolvedValue({ canStart: false, canStop: false });
+    const { unmount } = render(<MiningActionsMenu kind="module" items={[modules[0]]} />);
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(mocks.options).toHaveBeenCalledTimes(1);
+    unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("stops closed module polling when pool editing is available without LED permission", async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.permissions = ["miner:start_mining", "miner:stop_mining", "miner:update_pools", "pool:read"];
+    mocks.options.mockResolvedValue({ canStart: false, canStop: false });
+    mocks.groups.mockResolvedValue({ supported: true, enabled: true });
+    const { unmount } = render(
+      <MiningActionsMenu kind="module" items={[{ ...modules[0], deviceIdentifier: "ct1" }]} />,
+    );
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: /Actions for/ })).toBeInTheDocument();
+    const optionReads = mocks.options.mock.calls.length;
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(mocks.groups).toHaveBeenCalledTimes(1);
+    expect(mocks.options).toHaveBeenCalledTimes(optionReads);
+    unmount();
+  } finally {
+    vi.useRealTimers();
+  }
 });

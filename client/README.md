@@ -109,8 +109,8 @@ has no ellipsis button.
 
 CT1 pool actions load mining-group mode before the menu opens. Rows in the same
 container share in-flight requests. Open menus refresh mode every four seconds;
-menus with only pool actions also refresh while closed so they can appear after
-a mode change. Failed checks retain the last known mode. Changing the selected
+menus with no available actions also check while closed so they can appear after
+a mode change. Closed-menu checks stop when an action becomes available. Failed checks retain the last known mode. Changing the selected
 container clears that mode. Unsupported firmware and unknown mode hide pool
 actions. Module and hashboard pool editing requires enabled mining groups.
 
@@ -118,9 +118,12 @@ Connection failures, stale observations, suspended groups, and pending changes
 do not hide applicable pool actions. Hashboard actions require a known occupied
 board identity, but do not require fresh telemetry. Existing review, confirmation,
 and server execution checks still enforce readiness and permissions. Mining
-start/stop actions retain the server's capability checks. Failed checks and checks
-with no available mining actions retry after four seconds, so a hidden menu can
-recover without a page reload. Retries stop once a mining action is available.
+start/stop actions retain the server's capability checks. Transient failures retain
+known options for the same selection. Hidden menus retry with increasing delays,
+from about four seconds to at most one minute, with jitter to spread requests.
+Checks pause while the page is hidden and resume when it becomes visible.
+Permanent RPC errors stop retries. Mining-option retries require mining permission
+and stop when any action is available, including LED or pool actions.
 
 ## Building
 

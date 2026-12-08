@@ -42,6 +42,7 @@ const tanks = [
 ];
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
   let toastId = 0;
   mocks.pushToast.mockReset().mockImplementation(() => ++toastId);
   mocks.permissions = ["site:read", "fleet:read", "miner:read", "miner:start_mining", "miner:stop_mining"];
@@ -526,6 +527,30 @@ it("does not overlap slow capability reads while the menu is hidden", async () =
     await act(async () => vi.advanceTimersByTime(4000));
     expect(mocks.options).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("button", { name: /Actions for/ })).toBeInTheDocument();
+    unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("retains known tank controls when opening refresh fails", async () => {
+  render(<MiningActionsMenu kind="tank" items={tanks} />);
+  const trigger = await screen.findByRole("button", { name: /Actions for/ });
+  mocks.options.mockRejectedValue(new Error("Connection lost"));
+  fireEvent.click(trigger);
+  await waitFor(() => expect(mocks.options).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole("button", { name: "Stop mining" })).toBeInTheDocument();
+  expect(trigger).toBeInTheDocument();
+});
+
+it.each([Code.PermissionDenied, Code.Unimplemented])("stops retries after permanent options error %s", async (code) => {
+  vi.useFakeTimers();
+  try {
+    mocks.options.mockRejectedValue(new ConnectError("not available", code));
+    const { unmount } = render(<MiningActionsMenu kind="tank" items={tanks} />);
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(mocks.options).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: /Actions for/ })).not.toBeInTheDocument();
     unmount();
   } finally {
     vi.useRealTimers();

@@ -49,6 +49,7 @@ vi.mock("@/shared/components/Popover/usePopoverPosition", () => ({
   default: () => ({ popoverRef: { current: null }, popoverStyle: {}, popoverAnimation: "" }),
 }));
 beforeEach(() => {
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
   vi.clearAllMocks();
   mocks.permissions = ["miner:update_pools", "pool:read", "miner:start_mining", "miner:stop_mining"];
   mocks.options.mockResolvedValue({ canStart: false, canStop: false, unavailableReason: "" });

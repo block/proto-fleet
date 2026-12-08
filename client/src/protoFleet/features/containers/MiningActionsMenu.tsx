@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import BoardIdentifyDialog from "./BoardIdentifyDialog";
 import EditHashboardPoolDialog from "./EditHashboardPoolDialog";
 import MiningDialog from "./MiningDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
+import { isPermanentMenuError, useMenuRefresh } from "./useMenuRefresh";
 import { canEditHashboardPools, useMiningGroupState } from "./useMiningGroupState";
 import { containersClient } from "@/protoFleet/api/clients";
 import type { GetModuleMiningOptionsResponse } from "@/protoFleet/api/generated/containers/v1/containers_pb";
@@ -46,13 +47,9 @@ export default function MiningActionsMenu({
   const [open, setOpen] = useState(false);
   const canEditPools =
     kind === "module" && hasMiningGroupPermissions(permissions, "pools") && permissions.includes("pool:read");
+  const canChangeMining = permissions.includes("miner:start_mining") || permissions.includes("miner:stop_mining");
   const canIdentify = kind === "module" && permissions.includes("miner:blink_led");
   const oneContainer = new Set(items.map((item) => item.deviceIdentifier)).size === 1;
-  const { state: groups } = useMiningGroupState(
-    oneContainer ? items[0].deviceIdentifier : "",
-    open || !canIdentify,
-    canEditPools || canRename,
-  );
   const [result, setResult] = useState<{
     key: string;
     options?: Pick<GetModuleMiningOptionsResponse, "canStart" | "canStop" | "unavailableReason">;
@@ -67,32 +64,31 @@ export default function MiningActionsMenu({
   const options = currentResult?.options;
   const start = options?.canStart ?? false;
   const stop = options?.canStop ?? false;
-  useEffect(() => {
-    if (!key) return;
-    const abort = new AbortController();
-    const ids = key.split(",").map(BigInt);
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    const refresh = async () => {
-      let hasActions = false;
+  const { state: groups } = useMiningGroupState(
+    oneContainer ? items[0].deviceIdentifier : "",
+    open,
+    canEditPools || canRename,
+    !canIdentify && !start && !stop,
+  );
+  const hasIndependentAction =
+    canIdentify || ((canEditPools || canRename) && (!oneContainer || canEditHashboardPools(groups)));
+  useMenuRefresh(
+    `${kind}:${key}:${open}:${unavailable}:${hasIndependentAction}:${canChangeMining}`,
+    !!key,
+    async (signal) => {
+      const ids = key.split(",").map(BigInt);
       try {
         const next = await (kind === "tank"
-          ? containersClient.getTankMiningOptions({ tankIds: ids }, { signal: abort.signal, timeoutMs: 10_000 })
-          : containersClient.getModuleMiningOptions({ moduleIds: ids }, { signal: abort.signal, timeoutMs: 10_000 }));
-        if (!abort.signal.aborted) setResult({ key, options: next });
-        hasActions = next.canStart || next.canStop;
-      } catch {
-        if (!abort.signal.aborted) setResult({ key });
+          ? containersClient.getTankMiningOptions({ tankIds: ids }, { signal, timeoutMs: 10_000 })
+          : containersClient.getModuleMiningOptions({ moduleIds: ids }, { signal, timeoutMs: 10_000 }));
+        if (!signal.aborted) setResult({ key, options: next });
+        if (canChangeMining && !next.canStart && !next.canStop && !hasIndependentAction) return "retry";
+      } catch (error) {
+        // Keep known options for this selection. Confirmation checks readiness.
+        if (canChangeMining && !isPermanentMenuError(error) && !start && !stop && !hasIndependentAction) return "retry";
       }
-      // An empty menu has no trigger to retry the request. Recover without
-      // requiring the operator to reload the page or change the selection.
-      if (!abort.signal.aborted && !hasActions) retry = setTimeout(() => void refresh(), 4000);
-    };
-    void refresh();
-    return () => {
-      abort.abort();
-      clearTimeout(retry);
-    };
-  }, [open, key, kind, unavailable]);
+    },
+  );
   if (!items.length) return null;
   const label = items.length === 1 ? items[0].name : `${items.length} selected ${kind}s`;
   const actionLabel = `${kind === "tank" ? "Tank" : "Module"} actions`;
