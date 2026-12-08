@@ -691,14 +691,16 @@ func (d *Device) Curtail(ctx context.Context, req sdk.CurtailRequest) error {
 
 func (d *Device) curtailFull(ctx context.Context) error {
 	d.invalidateStatusCache()
-	metrics, err := d.Status(ctx)
+	readCtx, cancel := context.WithTimeout(ctx, deviceVerificationTimeout)
+	defer cancel()
+	metrics, err := d.Status(readCtx)
 	if err != nil {
-		return wrapCurtailDispatchError(d.id, err)
+		return sdk.WriteRefused(wrapCurtailError(d.id, err), sdk.WriteStageConfigurationRead, sdk.WriteReasonReadFailed)
 	}
 	wasMining := isMiningHealth(metrics.Health)
 
 	if err := d.curtailMining(ctx); err != nil {
-		return wrapCurtailDispatchError(d.id, err)
+		return wrapCurtailError(d.id, err)
 	}
 	d.recordFullCurtailment(wasMining)
 	d.invalidateStatusCache()
@@ -718,16 +720,18 @@ func (d *Device) curtailMining(ctx context.Context) error {
 }
 
 func (d *Device) curtailEfficiency(ctx context.Context) error {
-	target, err := d.client.GetPowerTarget(ctx)
+	readCtx, cancel := context.WithTimeout(ctx, deviceVerificationTimeout)
+	defer cancel()
+	target, err := d.client.GetPowerTarget(readCtx)
 	if err != nil {
-		return wrapCurtailDispatchError(d.id, err)
+		return sdk.WriteRefused(wrapCurtailError(d.id, err), sdk.WriteStageConfigurationRead, sdk.WriteReasonReadFailed)
 	}
 	if target == nil {
 		return sdk.NewErrCurtailTransient(d.id, fmt.Errorf("power target not available yet"))
 	}
 
 	if err := d.client.SetPowerTarget(ctx, target.DefaultW, sdk.PerformanceModeEfficiency); err != nil {
-		return wrapCurtailDispatchError(d.id, err)
+		return wrapCurtailError(d.id, err)
 	}
 
 	d.recordEfficiencyCurtailment(target)
@@ -741,7 +745,7 @@ func (d *Device) Uncurtail(ctx context.Context, _ sdk.UncurtailRequest) error {
 
 	if snapshot.preEfficiencyTarget != nil {
 		if err := d.client.SetPowerTarget(ctx, snapshot.preEfficiencyTarget.CurrentW, snapshot.preEfficiencyTarget.Mode); err != nil {
-			return wrapCurtailDispatchError(d.id, err)
+			return wrapCurtailError(d.id, err)
 		}
 		d.invalidateStatusCache()
 	}
@@ -764,7 +768,11 @@ func (d *Device) Uncurtail(ctx context.Context, _ sdk.UncurtailRequest) error {
 		miningRestoreErr = d.stopMining(ctx)
 	}
 	if miningRestoreErr != nil {
-		return wrapCurtailDispatchError(d.id, miningRestoreErr)
+		err := wrapCurtailError(d.id, miningRestoreErr)
+		if snapshot.preEfficiencyTarget != nil {
+			return sdk.WithWriteOutcome(err, sdk.WriteUnknown, sdk.WriteStageDispatch, sdk.WriteReasonUnknown)
+		}
+		return err
 	}
 	if miningStateToRestore != fullCurtailMiningStateUnknown {
 		d.invalidateStatusCache()
@@ -867,18 +875,16 @@ func (d *Device) clearStatusCacheLocked() {
 	d.lastStatusAt = time.Time{}
 }
 
-func wrapCurtailDispatchError(deviceID string, err error) error {
-	if err == nil {
-		return nil
-	}
+func wrapCurtailError(deviceID string, err error) error {
 	var sdkErr sdk.SDKError
 	if errors.As(err, &sdkErr) || isDefaultPasswordError(err) {
 		return err
 	}
+	evidence := sdk.WriteEvidence(err)
 	if isAuthenticationError(err) {
-		return sdk.NewErrorAuthenticationFailed(deviceID, err)
+		return sdk.WithWriteEvidence(sdk.NewErrorAuthenticationFailed(deviceID, err), evidence)
 	}
-	return sdk.NewErrCurtailTransient(deviceID, err)
+	return sdk.WithWriteEvidence(sdk.NewErrCurtailTransient(deviceID, err), evidence)
 }
 
 // SetCoolingMode implements the SDK Device interface.
@@ -909,9 +915,11 @@ func (d *Device) GetCoolingMode(ctx context.Context) (sdk.CoolingMode, error) {
 //   - EFFICIENCY -> uses the miner's default power target (DefaultW)
 func (d *Device) SetPowerTarget(ctx context.Context, performanceMode sdk.PerformanceMode) error {
 	// Retrieve dynamic power target bounds from the miner
-	powerTargetInfo, err := d.client.GetPowerTarget(ctx)
+	readCtx, cancel := context.WithTimeout(ctx, deviceVerificationTimeout)
+	defer cancel()
+	powerTargetInfo, err := d.client.GetPowerTarget(readCtx)
 	if err != nil {
-		return fmt.Errorf("failed to get power target info: %w", err)
+		return sdk.WriteRefused(fmt.Errorf("failed to get power target info: %w", err), sdk.WriteStageConfigurationRead, sdk.WriteReasonReadFailed)
 	}
 	if powerTargetInfo == nil {
 		return fmt.Errorf("power target not available yet (device returned 204)")

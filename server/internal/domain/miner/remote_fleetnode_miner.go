@@ -126,13 +126,58 @@ func (s *Service) remoteRouteFromRow(row sqlc.GetFleetNodeTelemetryRouteByDevice
 	}, nil
 }
 
-// Keep display and telemetry fields out of the binding. Changes to physical
-// routing, pairing, credentials, or custody start a separate SDK session.
 func fleetNodeSessionScope(row sqlc.GetFleetNodeTelemetryRouteByDeviceIdentifierRow) ([]byte, error) {
-	row.FirmwareVersion = sql.NullString{}
-	row.Model = sql.NullString{}
-	row.Manufacturer = sql.NullString{}
-	material, err := json.Marshal(row)
+	material, err := json.Marshal(struct {
+		FleetNodeID int64
+		DriverName  string
+		DeviceClass int32
+		IPAddress   string
+		Port        string
+		URLScheme   string
+		RPCPort     int32
+		RPCTLS      bool
+		Endpoints   string
+
+		DeviceID           int64
+		DeviceIdentifier   string
+		SerialNumber       sql.NullString
+		MACAddress         string
+		DiscoveredDeviceID int64
+
+		UsernameEnc       sql.NullString
+		PasswordEnc       sql.NullString
+		CredentialVersion sql.NullTime
+		PairedAt          sql.NullTime
+
+		OrgID      int64
+		SiteID     sql.NullInt64
+		WriteEpoch int64
+	}{
+		FleetNodeID: row.FleetNodeID,
+		DriverName:  row.DriverName,
+		DeviceClass: row.DeviceClass,
+		IPAddress:   row.IpAddress,
+		Port:        row.Port,
+		URLScheme:   row.UrlScheme,
+		RPCPort:     row.RpcPort,
+		RPCTLS:      row.RpcTls,
+		Endpoints:   row.Endpoints,
+
+		DeviceID:           row.ID,
+		DeviceIdentifier:   row.DeviceIdentifier,
+		SerialNumber:       row.SerialNumber,
+		MACAddress:         row.MacAddress,
+		DiscoveredDeviceID: row.DiscoveredDeviceID,
+
+		UsernameEnc:       row.UsernameEnc,
+		PasswordEnc:       row.PasswordEnc,
+		CredentialVersion: row.CredentialVersion,
+		PairedAt:          row.PairedAt,
+
+		OrgID:      row.OrgID,
+		SiteID:     row.SiteID,
+		WriteEpoch: row.WriteEpoch,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("encode fleet node session binding: %w", err)
 	}

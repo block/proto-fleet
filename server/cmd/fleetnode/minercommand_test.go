@@ -889,6 +889,35 @@ func TestHandleMinerCommand_GetMiningPoolsReturnsPayload(t *testing.T) {
 	assert.Equal(t, "worker4", result.GetPools()[1].GetUsername())
 }
 
+func TestHandleMinerCommand_UsesRPCObservationForAntminerPools(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	driver := commandOpeningDriver{
+		Driver: mocks.NewMockDriver(ctrl),
+		open: func(_ context.Context, _ string, info sdk.DeviceInfo, _ sdk.SecretBundle, options sdk.DeviceOpenOptions) (sdk.NewDeviceResult, error) {
+			require.True(t, options.Observe)
+			require.Equal(t, "aa:bb:cc:dd:ee:ff", info.MacAddress)
+			dev := mocks.NewMockDevice(ctrl)
+			dev.EXPECT().GetMiningPools(gomock.Any()).Return([]sdk.ConfiguredPool{{URL: "stratum+tcp://pool.example.com:3333"}}, nil)
+			dev.EXPECT().Close(gomock.Any()).Return(nil)
+			return sdk.NewDeviceResult{Device: dev}, nil
+		},
+	}
+	r := &RunCmd{driverGetter: fakeDriverGetter{d: driver}, minerSecrets: nodeSecretProvider{}}
+	cmd := withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetMiningPools{GetMiningPools: &pb.GetMiningPoolsAction{}}})
+	cmd.Target.DriverName = antminerDriverName
+	cmd.Target.MacAddress = "aa:bb:cc:dd:ee:ff"
+	ack := &captureAcker{}
+
+	r.handleMinerCommand(t.Context(), nil, ack, "antminer-pools", cmd, nil, discardLogger(t))
+
+	got := ack.only(t)
+	require.True(t, got.GetSucceeded())
+	var result pb.GetMiningPoolsResult
+	require.NoError(t, proto.Unmarshal(got.GetPayload(), &result))
+	require.Len(t, result.GetPools(), 1)
+	require.Equal(t, "stratum+tcp://pool.example.com:3333", result.GetPools()[0].GetUrl())
+}
+
 type directPoolTestDriver struct {
 	sdk.Driver
 	sdk.DriverPoolReader
@@ -1871,6 +1900,11 @@ func TestHandleMinerCommandOpensIndependentHandlesForReadControlAndReboot(t *tes
 				dev.EXPECT().StartMining(gomock.Any()).Return(nil)
 			case 3:
 				dev.EXPECT().Reboot(gomock.Any()).Return(grpcstatus.Error(codes.Unavailable, "response lost"))
+			case 4:
+				dev.EXPECT().StopMining(gomock.Any()).Return(sdk.WriteRefused(
+					grpcstatus.Error(codes.Unauthenticated, "bad credentials"), sdk.WriteStageAuthentication, sdk.WriteReasonAuthenticationFailed))
+			case 5:
+				dev.EXPECT().GetMiningPools(gomock.Any()).Return(nil, grpcstatus.Error(codes.Unauthenticated, "private-pool-password"))
 			}
 			return sdk.NewDeviceResult{Device: dev}, nil
 		},
@@ -1880,6 +1914,8 @@ func TestHandleMinerCommandOpensIndependentHandlesForReadControlAndReboot(t *tes
 		{Action: &pb.MinerCommand_GetMiningPools{GetMiningPools: &pb.GetMiningPoolsAction{}}},
 		{Action: &pb.MinerCommand_StartMining{StartMining: &pb.StartMiningAction{}}},
 		{Action: &pb.MinerCommand_Reboot{Reboot: &pb.RebootAction{}}},
+		{Action: &pb.MinerCommand_StopMining{StopMining: &pb.StopMiningAction{}}},
+		{Action: &pb.MinerCommand_GetMiningPools{GetMiningPools: &pb.GetMiningPoolsAction{}}},
 	} {
 		command = withTarget(command)
 		command.Target.SerialNumber = "test-serial"
@@ -1892,12 +1928,19 @@ func TestHandleMinerCommandOpensIndependentHandlesForReadControlAndReboot(t *tes
 		ack := &captureAcker{}
 		r.handleCommand(t.Context(), nil, ack, &pb.ControlCommand{CommandId: "command", Payload: payload}, env, nil, discardLogger(t))
 		got := ack.only(t)
-		if command.GetReboot() != nil {
+		switch {
+		case command.GetReboot() != nil:
 			require.False(t, got.GetSucceeded())
 			require.Nil(t, got.GetWriteOutcome(), "an ambiguous response must not be reported as undispatched")
-		} else {
+		case command.GetStopMining() != nil:
+			require.Equal(t, pb.AckCode_ACK_CODE_UNAUTHENTICATED, got.GetCode())
+			require.Equal(t, sdk.WriteNotDispatched, got.GetWriteOutcome().GetOutcome())
+		case command.GetGetMiningPools() != nil && len(handles) == 5:
+			require.Equal(t, pb.AckCode_ACK_CODE_UNAUTHENTICATED, got.GetCode())
+			require.Equal(t, "execute command: get mining pools failed", got.GetErrorMessage())
+		default:
 			require.True(t, got.GetSucceeded())
 		}
 	}
-	require.Len(t, handles, 3)
+	require.Len(t, handles, 5)
 }

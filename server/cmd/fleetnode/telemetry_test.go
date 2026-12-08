@@ -120,11 +120,15 @@ func TestControlLoop_TelemetryAckCarriesPayload(t *testing.T) {
 }
 
 func TestDecodeAgentCommandRejectsInvalidSessionScope(t *testing.T) {
-	_, err := decodeAgentCommand(mustMarshal(t, &pb.AgentCommand{
+	payload := mustMarshal(t, &pb.AgentCommand{
 		SessionScope: []byte{1},
 		Command:      &pb.AgentCommand_Telemetry{Telemetry: validTelemetryRequest()},
-	}))
+	})
+	env, err := decodeAgentCommand(payload)
 	require.ErrorContains(t, err, "session_scope")
+	ack := &captureAcker{}
+	(&RunCmd{}).handleCommand(t.Context(), nil, ack, &pb.ControlCommand{CommandId: "command", Payload: payload}, env, err, discardLogger(t))
+	require.Equal(t, sdk.WriteNotDispatched, ack.only(t).GetWriteOutcome().GetOutcome())
 
 	_, err = decodeAgentCommand(mustMarshal(t, &pb.AgentCommand{
 		SessionScope: make([]byte, 32),

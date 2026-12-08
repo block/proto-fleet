@@ -36,6 +36,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/plugins"
 	"github.com/block/proto-fleet/server/internal/domain/stableidentity"
 	"github.com/block/proto-fleet/server/internal/fleetnode/bootstrap"
+	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
 
 const (
@@ -560,7 +561,8 @@ func (r *RunCmd) handleCommand(ctx context.Context, client gatewayClient, stream
 	logger.Debug("control command received", "command_id", commandID, "payload_bytes", len(cmd.GetPayload()))
 
 	if parseErr != nil {
-		r.sendAck(stream, commandID, pb.AckCode_ACK_CODE_BAD_REQUEST, parseErr.Error(), logger)
+		outcome := sdk.NewWriteEvidence(sdk.WriteNotDispatched, sdk.WriteStageValidation, sdk.WriteReasonInvalidRequest)
+		r.sendAckWithWriteEvidence(stream, commandID, pb.AckCode_ACK_CODE_BAD_REQUEST, parseErr.Error(), nil, outcome, logger)
 		return
 	}
 	switch k := env.GetCommand().(type) {

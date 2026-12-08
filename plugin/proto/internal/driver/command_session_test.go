@@ -14,6 +14,8 @@ import (
 
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	grpcstatus "google.golang.org/grpc/status"
 )
 
 const (
@@ -199,15 +201,31 @@ func TestOpenRigCommandsReuseSessionUntilBindingOrDeviceChanges(t *testing.T) {
 	fixture.mu.Lock()
 	fixture.dropStart = true
 	fixture.mu.Unlock()
-	require.Error(t, mutation.Device.StartMining(t.Context()))
+	err = mutation.Device.StartMining(t.Context())
+	require.Error(t, err)
+	require.Contains(t, []string{"", sdk.WriteUnknown}, sdk.WriteEvidence(err).GetReason())
 	require.Equal(t, []string{identityPath, startPath}, fixture.takePaths(), "a lost response must not replay the write")
 
 	fixture.mu.Lock()
 	fixture.serial = "different-rig"
 	fixture.mu.Unlock()
-	_, err = mutation.Device.GetMiningPools(t.Context())
+	err = mutation.Device.Reboot(t.Context())
 	require.Error(t, err)
+	require.Equal(t, sdk.WriteNotDispatched, sdk.WriteEvidence(err).GetReason())
 	require.Equal(t, []string{identityPath}, fixture.takePaths(), "replacement must not receive credentials or a token")
+}
+
+func TestOpenRigWriteWithRejectedLoginIsNotDispatched(t *testing.T) {
+	fixture := &rigCommandFixture{serial: "rig-1", rejectLogin: true}
+	driver, info, secret := newRigCommandDriver(t, fixture)
+	result, err := driver.OpenDevice(t.Context(), "reboot", info, secret, sdk.DeviceOpenOptions{SessionScope: make([]byte, 32)})
+	require.NoError(t, err)
+	defer result.Device.Close(t.Context())
+
+	err = result.Device.Reboot(t.Context())
+	require.Equal(t, codes.Unauthenticated, grpcstatus.Code(err))
+	require.Equal(t, sdk.WriteNotDispatched, sdk.WriteEvidence(err).GetReason())
+	require.Equal(t, []string{identityPath, loginPath}, fixture.takePaths())
 }
 
 func TestOpenRigTelemetrySharesCommandLogin(t *testing.T) {

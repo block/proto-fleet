@@ -64,6 +64,28 @@ miners:
 		)
 	})
 
+	t.Run("CommandSetupRejectsIdentityMismatch", func(t *testing.T) {
+		ctx := miners.TestCtx(t)
+		discovered, err := driver.DiscoverDevice(ctx, tc.MinerIP, tc.MinerPort)
+		require.NoError(t, err)
+		secret := miners.TestSecret()
+		info, err := driver.PairDevice(ctx, discovered, secret)
+		require.NoError(t, err)
+		info.MacAddress = "02:00:00:00:00:01"
+
+		opener, ok := driver.(sdk.DeviceOpener)
+		require.True(t, ok)
+		writes := mock.CommandCount("power_off")
+		result, err := opener.OpenDevice(ctx, "command-wrong-mac", info, secret, sdk.DeviceOpenOptions{
+			SessionScope: make([]byte, 32),
+		})
+		require.NoError(t, err)
+		defer result.Device.Close(ctx)
+
+		assert.ErrorContains(t, result.Device.StopMining(ctx), "MAC mismatch")
+		assert.Equal(t, writes, mock.CommandCount("power_off"))
+	})
+
 	t.Run("DeviceLifecycle", func(t *testing.T) {
 		device, caps := miners.SetupDevice(t, tc, "test-whatsminer-001")
 

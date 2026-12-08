@@ -337,6 +337,39 @@ func TestDoRequest_ReloginInvalidCredentialsReturnsUnauthenticated(t *testing.T)
 	assert.Equal(t, 1, protectedCount, "refresh failure should not retry the protected endpoint")
 }
 
+func TestRebootIdentityFailureAfterRefreshKeepsUncertainty(t *testing.T) {
+	var refreshed atomic.Bool
+	var writes atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case pairingInfoPath:
+			serial := "rig-1"
+			if refreshed.Load() {
+				serial = "replacement"
+			}
+			_, _ = fmt.Fprintf(w, `{"cb_sn":%q}`, serial)
+		case "/api/v1/auth/login":
+			refreshed.Store(true)
+			_, _ = fmt.Fprint(w, `{"access_token":"refreshed-token"}`)
+		case "/api/v1/system/reboot":
+			writes.Add(1)
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	client := newTestClient(t, server)
+	client.BindDeviceIdentity("rig-1", "")
+	require.NoError(t, client.SetCredentials(sdk.UsernamePassword{Username: "admin", Password: "fixture-password"}))
+	client.accessToken = "stale-token"
+	err := client.Reboot(t.Context())
+	require.ErrorIs(t, err, ErrDeviceIdentity)
+	require.Contains(t, []string{"", sdk.WriteUnknown}, sdk.WriteEvidence(err).GetReason())
+	require.EqualValues(t, 1, writes.Load())
+}
+
 func TestGetPoolsClassifiesUnauthorizedResponse(t *testing.T) {
 	for _, tc := range []struct {
 		name            string

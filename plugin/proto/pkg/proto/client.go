@@ -35,6 +35,9 @@ const (
 	httpResponseHeaderTimeout     = 30 * time.Second
 	httpClientTimeout             = 30 * time.Second
 
+	// Leave time for Fleet Node to receive a refusal if a pre-write probe stalls.
+	writePreparationTimeout = 10 * time.Second
+
 	// Firmware upload can transfer hundreds of megabytes over slow links.
 	firmwareUploadTimeout = 30 * time.Minute
 
@@ -654,12 +657,20 @@ func (c *Client) doRequestWithHeaders(ctx context.Context, method, path string, 
 		bodyBytes = b
 	}
 
-	token, err := c.ensureToken(ctx)
+	var token string
+	var err error
+	if method == http.MethodGet {
+		token, err = c.ensureToken(ctx)
+		if err == nil {
+			err = c.verifyIdentity(ctx)
+		}
+	} else {
+		token, err = c.prepareWrite(ctx, c.ensureToken)
+	}
 	if err != nil {
 		return nil, err
 	}
-
-	resp, err := c.sendRequest(ctx, method, path, bodyBytes, token, headers)
+	resp, err := c.sendUncheckedRequest(ctx, method, path, bodyBytes, token, headers)
 	if err != nil {
 		return nil, err
 	}
@@ -670,17 +681,27 @@ func (c *Client) doRequestWithHeaders(ctx context.Context, method, path string, 
 		if err != nil {
 			return nil, err
 		}
-		return c.sendRequest(ctx, method, path, bodyBytes, token, headers)
+		if err := c.verifyIdentity(ctx); err != nil {
+			return nil, err
+		}
+		return c.sendUncheckedRequest(ctx, method, path, bodyBytes, token, headers)
 	}
 
 	return resp, nil
 }
 
-func (c *Client) sendRequest(ctx context.Context, method, path string, bodyBytes []byte, token string, headers http.Header) (*http.Response, error) {
-	if err := c.verifyIdentity(ctx); err != nil {
-		return nil, err
+func (c *Client) prepareWrite(ctx context.Context, authenticate func(context.Context) (string, error)) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, writePreparationTimeout)
+	defer cancel()
+
+	token, err := authenticate(ctx)
+	if err != nil {
+		return "", sdk.WriteRefused(err, sdk.WriteStageAuthentication, sdk.WriteReasonAuthenticationFailed)
 	}
-	return c.sendUncheckedRequest(ctx, method, path, bodyBytes, token, headers)
+	if err := c.verifyIdentity(ctx); err != nil {
+		return "", sdk.WriteRefused(err, sdk.WriteStageBackendSelection, sdk.WriteReasonReadFailed)
+	}
+	return token, nil
 }
 
 func (c *Client) sendUncheckedRequest(ctx context.Context, method, path string, bodyBytes []byte, token string, headers http.Header) (*http.Response, error) {
@@ -1213,8 +1234,11 @@ func (c *Client) ChangePassword(ctx context.Context, currentPassword, newPasswor
 // The next Fleet credential generation opens a different session.
 func (c *Client) ChangePasswordForSession(ctx context.Context, currentPassword, newPassword string) error {
 	c.ForgetToken()
-	if err := c.acquireLoginSlot(ctx); err != nil {
-		return err
+	waitCtx, cancel := context.WithTimeout(ctx, writePreparationTimeout)
+	err := c.acquireLoginSlot(waitCtx)
+	cancel()
+	if err != nil {
+		return sdk.WriteRefused(err, sdk.WriteStageAuthentication, sdk.WriteReasonAuthenticationFailed)
 	}
 	defer c.releaseLoginSlot()
 	// Firmware may issue one valid token at a time. Keep the fresh login and
@@ -1225,15 +1249,14 @@ func (c *Client) ChangePasswordForSession(ctx context.Context, currentPassword, 
 }
 
 func (c *Client) changePassword(ctx context.Context, currentPassword, newPassword string) error {
-	accessToken, err := c.loginWithPassword(ctx, currentPassword)
-	if err != nil {
+	accessToken, err := c.prepareWrite(ctx, func(ctx context.Context) (string, error) {
+		token, err := c.loginWithPassword(ctx, currentPassword)
 		if errors.Is(err, errInvalidCredentials) {
-			return fmt.Errorf("incorrect current password: %w", grpcstatus.Error(codes.FailedPrecondition, "incorrect current password"))
+			err = fmt.Errorf("incorrect current password: %w", grpcstatus.Error(codes.FailedPrecondition, "incorrect current password"))
 		}
-		return err
-	}
-
-	if err := c.verifyIdentity(ctx); err != nil {
+		return token, err
+	})
+	if err != nil {
 		return err
 	}
 
@@ -1532,12 +1555,8 @@ func (c *Client) UploadFirmware(ctx context.Context, firmware sdk.FirmwareFile) 
 
 	// Log in proactively with a fresh credential token: the streamed body can't
 	// be replayed for a 401 retry.
-	token, err := c.freshToken(ctx)
+	token, err := c.prepareWrite(ctx, c.freshToken)
 	if err != nil {
-		return err
-	}
-
-	if err := c.verifyIdentity(ctx); err != nil {
 		return err
 	}
 
