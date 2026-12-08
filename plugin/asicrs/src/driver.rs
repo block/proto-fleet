@@ -186,7 +186,7 @@ impl DriverService {
         req: pb::NewDeviceRequest,
         independent: bool,
         command_only: bool,
-    ) -> Result<Response<pb::NewDeviceResponse>, Status> {
+    ) -> Result<Response<pb::NewDeviceResponse>, Box<Status>> {
         let device_id = req.device_id.clone();
         let reuse_scope_key = req.reuse_scope_key.clone();
         // Complete protobuf encoding includes every device/secret field and the
@@ -206,7 +206,7 @@ impl DriverService {
 
         let _stripe = self.device_stripes[device_stripe(&device_id)].lock().await;
         if independent && self.devices.read().await.contains_key(&device_id) {
-            return Err(Status::already_exists("device ID is in use"));
+            return Err(Status::already_exists("device ID is in use").into());
         }
         if let Some(digest) = request_digest {
             let devices = self.devices.read().await;
@@ -805,7 +805,9 @@ impl Driver for DriverService {
         &self,
         req: Request<pb::NewDeviceRequest>,
     ) -> Result<Response<pb::NewDeviceResponse>, Status> {
-        self.register_device(req.into_inner(), false, false).await
+        self.register_device(req.into_inner(), false, false)
+            .await
+            .map_err(|status| *status)
     }
 
     async fn open_device(
@@ -831,6 +833,7 @@ impl Driver for DriverService {
             !req.observe,
         )
         .await
+        .map_err(|status| *status)
     }
 
     async fn describe_device(
