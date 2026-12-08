@@ -31,7 +31,7 @@ func NewPermissionResolver(conn *sql.DB) *PermissionResolver {
 // LoadEffectiveForUpdateInTx is the resolver-side wrapper around
 // LoadEffectiveForUpdate that fetches the tx-bound queries from ctx.
 // Use this from auth-domain mutations that already opened a transaction
-// via the Transactor abstraction so the parity recheck takes FOR UPDATE
+// via the Transactor abstraction so the parity recheck takes its row
 // locks on the same connection as the subsequent write.
 //
 // Returns an error if ctx is not carrying tx queries — the lock-taking
@@ -69,11 +69,10 @@ func (r *PermissionResolver) LoadRoleName(ctx context.Context, userID, organizat
 
 // LoadEffectiveTx runs the same query against a caller-supplied
 // sqlc.Querier handle so callers that already hold a transaction can
-// re-load the effective set inside their own snapshot. The role-
-// management service uses this to re-check the caller's permissions
-// inside its mutation transactions, closing the TOCTOU window where a
-// concurrent UnassignRole could demote the caller between the
-// middleware gate and the role write.
+// re-load the effective set inside their own snapshot. It takes no row
+// locks, so a concurrent demotion can commit after the read. A mutation
+// that must hold the caller's permissions until it commits uses
+// LoadEffectiveForUpdate.
 func LoadEffectiveTx(ctx context.Context, q sqlc.Querier, userID, organizationID int64) (*EffectivePermissions, error) {
 	rows, err := q.ListEffectivePermissionsForUser(ctx, sqlc.ListEffectivePermissionsForUserParams{
 		UserID:         userID,
@@ -86,8 +85,10 @@ func LoadEffectiveTx(ctx context.Context, q sqlc.Querier, userID, organizationID
 }
 
 // LoadEffectiveForUpdate is the lock-taking variant of LoadEffectiveTx.
-// It runs FOR UPDATE on the caller's user_organization_role rows so a
-// concurrent UnassignRole or DeactivateUser blocks until this
+// It takes FOR NO KEY UPDATE on the user's assignment rows, on the user
+// row, and on the role rows of those assignments. A concurrent change
+// to one of those rows (an unassignment or a role swap, a user
+// deactivation, a role update or deletion) blocks until this
 // transaction commits — the parity check and the role write share a
 // consistent snapshot under READ COMMITTED, and a demotion racing the
 // mutation either applies before the recheck (and the recheck fails)
