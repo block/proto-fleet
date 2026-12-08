@@ -564,7 +564,19 @@ export interface FirmwareUpdateInfo {
   releaseNotes?: string;
 }
 
+/** One GetSystemInfo sample, identified by the controller that supplied it. */
+export interface ControllerResources {
+  controller?: string;
+  observedAtMs?: number;
+  hostCpuPercent?: number;
+  processCpuPercent?: number;
+  hostMemory?: { used: number; total: number };
+  processMemory?: number;
+  rootDisk?: { used: number; total: number };
+}
+
 export interface SystemInfoData {
+  controllerResources?: ControllerResources;
   identity: DeviceIdentity;
   moduleModel: ModuleModel;
   controlBoard?: { model?: string; serialNumber?: string; machineName?: string };

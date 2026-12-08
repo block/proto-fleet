@@ -587,6 +587,16 @@ npm run storybook
 - Auth, Batch, UI, Onboarding slices
 - Batch slice tracks in-progress bulk miner operations by batch and by device
 
+### ProtoOS controller diagnostics
+
+In standalone ProtoOS, open **Systems → Controllers** to inspect controller performance.
+`GetSystemInfo` supplies CPU and memory use for the host and the firmware process, plus root disk use.
+The readings show the reporting controller and its sample time. Open ProtoOS on the peer to see its readings.
+If a reply contains no usable readings, ProtoOS checks the controller ID and board serial number before it keeps the last sample.
+When the serial number is blank, ProtoOS uses the controller ID. A hostname alone can be shared by two controllers.
+`GetSystemStatus` supplies the disk error count since the last boot when the controller supports it.
+These two endpoints do not report disk transfer rates, database query rates, database bandwidth, or query latency.
+
 ### ProtoOS container Home
 
 The container Home overview includes a live cooling schematic using its existing

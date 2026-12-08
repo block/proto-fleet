@@ -8,7 +8,7 @@ import WarmingUpCallout from "./WarmingUpCallout";
 import { useHardware } from "@/protoOS/api/hooks/useHardware";
 import { useMiningStart } from "@/protoOS/api/hooks/useMiningStart";
 import { useMiningStatus } from "@/protoOS/api/hooks/useMiningStatus";
-import { useSystemInfo } from "@/protoOS/api/hooks/useSystemInfo";
+import { SYSTEM_INFO_POLL_INTERVAL_MS, useSystemInfo } from "@/protoOS/api/hooks/useSystemInfo";
 import { useSystemStatus } from "@/protoOS/api/hooks/useSystemStatus";
 import AppLayout from "@/protoOS/components/AppLayout";
 import DefaultContentLayout from "@/protoOS/components/ContentLayout/DefaultContentLayout";
@@ -123,7 +123,7 @@ const App = ({
   // flags stay fresh before the user has authenticated.
   const { reload: reloadSystemInfo } = useSystemInfo({
     poll: true,
-    pollIntervalMs: 35000,
+    pollIntervalMs: SYSTEM_INFO_POLL_INTERVAL_MS,
   });
 
   const { data: miningStatus, fetchData: fetchMiningStatus } = useMiningStatus({

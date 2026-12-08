@@ -97,6 +97,19 @@ const recordingClient = () => {
 };
 
 const range = { "range.start": "2026-09-16T00:00:00Z", "range.end": "2026-09-16T01:00:00Z" };
+
+it("distinguishes an empty resource message from an idle controller on the Connect path", async () => {
+  const observedAt = { seconds: 1_800_000_000n, nanos: 0 };
+  const samples = [{}, { observedAt }, { observedAt, hostLogicalCpuCount: 4, hostCpuUsagePercent: 0 }];
+  const transport = createRouterTransport((router) => {
+    router.rpc(SystemService.method.getSystemInfo, () => ({ info: { id: "ct1-a", resources: samples.shift() } }));
+  });
+  const adapter = new MdkV2Adapter(createMdkV2Client(transport));
+  expect((await adapter.getSystemInfo()).controllerResources).toBeUndefined();
+  expect((await adapter.getSystemInfo()).controllerResources).toBeUndefined();
+  expect((await adapter.getSystemInfo()).controllerResources?.hostCpuPercent).toBe(0);
+});
+
 const scope = { modules: [{ tank: 1, module: 2 }] };
 
 const rpcTable: [

@@ -3,17 +3,21 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import ControllerDiagnostics from "./ControllerDiagnostics";
 import type { ControllerDiagnosticsResult } from "@/protoOS/api/adapters/controllerDiagnostics";
+import { toCanonicalSystemInfo } from "@/protoOS/api/adapters/mdkV2/normalize";
 import type { MinerAdapter } from "@/protoOS/api/adapters/types";
+import useMinerStore from "@/protoOS/store/useMinerStore";
 import { MinerHostingStub } from "@/protoOS/tests/MinerHostingStub";
 
 const hosting = { adapter: {} as MinerAdapter, isFleetHosted: false };
 
 const renderDiagnostics = () =>
-  render(
-    <MinerHostingStub adapter={hosting.adapter} fleetHosted={hosting.isFleetHosted}>
-      <ControllerDiagnostics />
-    </MinerHostingStub>,
-  );
+  render(<ControllerDiagnostics />, {
+    wrapper: ({ children }) => (
+      <MinerHostingStub adapter={hosting.adapter} fleetHosted={hosting.isFleetHosted}>
+        {children}
+      </MinerHostingStub>
+    ),
+  });
 
 const now = Date.now();
 
@@ -27,6 +31,7 @@ describe("ControllerDiagnostics", () => {
   beforeEach(() => {
     hosting.adapter = {} as MinerAdapter;
     hosting.isFleetHosted = false;
+    useMinerStore.getState().systemInfo.reset();
   });
 
   afterEach(() => {
@@ -178,6 +183,7 @@ describe("ControllerDiagnostics", () => {
   });
 
   test("shows the live role without observations when HA is not enabled", async () => {
+    useMinerStore.getState().systemInfo.setSystemInfo(toCanonicalSystemInfo({ info: { id: "ct1-a" } }));
     withDiagnostics(async () => ({
       ha: { status: "reported", enabled: false, identityState: "unknown", inventoryReady: false, conflicts: [] },
       status: { status: "reported", databaseConnected: true },
@@ -191,8 +197,108 @@ describe("ControllerDiagnostics", () => {
     await screen.findByRole("heading", { name: "ct1-a" });
     expect(screen.getByText("High availability").nextSibling).toHaveTextContent("Not enabled");
     expect(screen.getByText("Primary")).toBeInTheDocument();
+    expect(screen.getByText("No resource readings available.")).toBeVisible();
     expect(document.querySelector("[data-observation]")).toBeNull();
     expect(screen.queryByText("Not observed")).not.toBeInTheDocument();
+  });
+
+  test("distinguishes a pending resource read, a failed read, and a reply without readings", async () => {
+    withDiagnostics(async () => {
+      throw new Error("health unavailable");
+    });
+    const { systemInfo } = useMinerStore.getState();
+    systemInfo.setPending(true);
+    renderDiagnostics();
+    await screen.findByText("Could not read controller health.");
+    expect(screen.getByText("Loading controller resources…")).toBeVisible();
+    act(() => systemInfo.setError("Request timed out"));
+    expect(screen.getByText("Could not read controller resources.")).toBeVisible();
+    act(() => systemInfo.setSystemInfo(toCanonicalSystemInfo({ info: { id: "ct1-a" } })));
+    expect(screen.getByText("No resource readings available.")).toBeVisible();
+    act(() => systemInfo.setPending(true));
+    expect(screen.getByText("No resource readings available.")).toBeVisible();
+  });
+
+  test("uses controller time for old resource readings and distinguishes zero from missing capacity", async () => {
+    const observedAtMs = Date.parse("2026-11-13T10:00:00Z");
+    useMinerStore.getState().systemInfo.setSystemInfo(
+      toCanonicalSystemInfo({
+        info: {
+          id: "ct1-b",
+          resources: {
+            observedAt: new Date(observedAtMs).toISOString(),
+            hostCpuUsagePercent: 0,
+            hostDiskUsedBytes: "0",
+            hostDiskTotalBytes: "0",
+            hostMemoryUsedBytes: "0",
+            hostMemoryTotalBytes: "1024",
+          },
+        },
+      }),
+    );
+    withDiagnostics(async () => {
+      throw new Error("health read unavailable");
+    });
+    let controllerNow = NaN;
+    hosting.adapter.telemetryNow = () => controllerNow;
+    const view = renderDiagnostics();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not read controller health.");
+    const lastReading = screen.getByText(/ct1-b · Last reading/);
+    expect(lastReading).toHaveTextContent("Freshness unknown");
+    controllerNow = observedAtMs;
+    view.rerender(<ControllerDiagnostics />);
+    expect(lastReading).not.toHaveTextContent("Freshness unknown");
+    expect(lastReading).not.toHaveTextContent("Stale");
+    controllerNow += 90_000;
+    view.rerender(<ControllerDiagnostics />);
+    expect(lastReading).toHaveTextContent("Stale");
+    expect(screen.getByText("Host CPU usage").nextElementSibling).toHaveTextContent("0%");
+    expect(screen.getByText("Root disk used").nextElementSibling).toHaveTextContent("Not reported");
+    expect(screen.getByText("Host memory used").nextElementSibling).toHaveTextContent("0 B of 1.0 KB");
+  });
+
+  test("retains an omitted sample only for the same controller and replaces it on recovery", async () => {
+    const report = (id?: string, cpu?: number) =>
+      act(() =>
+        useMinerStore.getState().systemInfo.setSystemInfo(
+          toCanonicalSystemInfo({
+            info: {
+              id,
+              hostname: "controller",
+              controlBoard: { serialNumber: "  " },
+              resources: cpu === undefined ? {} : { hostCpuUsagePercent: cpu },
+            },
+          }),
+        ),
+      );
+    withDiagnostics(async () => ({
+      ha: { status: "unsupported" },
+      status: { status: "reported", databaseConnected: true },
+      controllers: [],
+    }));
+    report("ct1-a", 12);
+    renderDiagnostics();
+    await screen.findByText("High availability");
+    const cpu = () => screen.getByText("Host CPU usage").nextElementSibling;
+    act(() => useMinerStore.getState().systemInfo.setError("Request timed out"));
+    expect(screen.getByText(/Latest resource reading unavailable/)).toBeVisible();
+    act(() => useMinerStore.getState().systemInfo.setPending(true));
+    expect(screen.getByText(/Latest resource reading unavailable/)).toBeVisible();
+    expect(cpu()).toHaveTextContent("12%");
+    report("ct1-a");
+    report("ct1-a");
+    expect(cpu()).toHaveTextContent("12%");
+    expect(screen.getByText(/Latest resource reading unavailable/)).toHaveTextContent("ct1-a");
+    report("ct1-a", 18);
+    expect(cpu()).toHaveTextContent("18%");
+    expect(screen.queryByText(/Latest resource reading unavailable/)).not.toBeInTheDocument();
+    report("ct1-b");
+    expect(screen.queryByText("18%")).not.toBeInTheDocument();
+    expect(screen.getByText("No resource readings available.")).toBeVisible();
+    report(undefined, 20);
+    expect(cpu()).toHaveTextContent("20%");
+    report(undefined);
+    expect(screen.getByText("No resource readings available.")).toBeVisible();
   });
 
   test("keeps the last result on screen and lets it go stale when a refresh fails", async () => {
@@ -226,7 +332,9 @@ describe("ControllerDiagnostics", () => {
     await act(() => vi.advanceTimersByTimeAsync(6_000));
 
     expect(getControllerDiagnostics).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole("alert")).toHaveTextContent("Could not reach this controller.");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Could not refresh controller health. Showing the last health report.",
+    );
     expect(screen.getByRole("heading", { name: "ct1-a" })).toBeInTheDocument();
     expect(document.querySelectorAll('[data-observation="fresh"]')).toHaveLength(3);
     expect(screen.queryByText("Stale")).not.toBeInTheDocument();
@@ -240,7 +348,7 @@ describe("ControllerDiagnostics", () => {
   test("reports a failed first load", async () => {
     withDiagnostics(() => Promise.reject(Object.assign(new Error("offline"), { status: 503 })));
     renderDiagnostics();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach this controller.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not read controller health.");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 });

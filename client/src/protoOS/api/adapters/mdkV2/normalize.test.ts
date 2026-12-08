@@ -40,6 +40,32 @@ test("preserves container controller details and hashboard serial separately fro
   });
 });
 
+test("keeps absent, invalid and zero controller resource readings distinct", () => {
+  expect(toCanonicalSystemInfo({ info: {} }).controllerResources).toBeUndefined();
+  for (const resources of [
+    {},
+    { observedAt: "2026-12-01T10:00:00Z" },
+    { hostCpuUsagePercent: -1, processCpuUsagePercent: 250, processMemoryBytes: "invalid" },
+    { hostMemoryTotalBytes: "1024", hostDiskUsedBytes: "50", hostDiskTotalBytes: "10" },
+  ]) {
+    expect(toCanonicalSystemInfo({ info: { id: "ct1-a", resources } }).controllerResources).toBeUndefined();
+  }
+  const resources = {
+    hostCpuUsagePercent: -1,
+    processCpuUsagePercent: 0,
+    hostDiskUsedBytes: "",
+    hostMemoryUsedBytes: "invalid",
+    observedAt: "1970-01-01T00:00:00Z",
+  };
+  expect(toCanonicalSystemInfo({ info: { resources } }).controllerResources).toMatchObject({
+    hostCpuPercent: undefined,
+    processCpuPercent: 0,
+    rootDisk: undefined,
+    hostMemory: undefined,
+    observedAtMs: undefined,
+  });
+});
+
 const map = {
   containerMap: {
     tanks: [

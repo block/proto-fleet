@@ -62,6 +62,27 @@ export class ContainerStandalonePage {
     return this.page.getByRole("region", { name: "Container cooling system schematic", exact: true });
   }
 
+  async openControllers() {
+    await this.openSystem();
+    await this.page
+      .getByRole("group", { name: "Systems sections" })
+      .getByRole("button", { name: "Controllers" })
+      .click();
+    await expect(this.controllers().getByRole("heading", { name: "Controller resources" })).toBeVisible();
+  }
+
+  private controllers() {
+    return this.page.getByRole("region", { name: "Controllers", exact: true });
+  }
+
+  controllerReading(label: string) {
+    return this.controllers().getByText(label, { exact: true }).locator("..").getByRole("definition");
+  }
+
+  unavailableReadingsNotice() {
+    return this.controllers().getByText(/ProtoOS has no readings for disk read and write speeds/);
+  }
+
   diagramCanvas() {
     return this.schematic().getByRole("group", { name: "Diagram canvas", exact: true });
   }
