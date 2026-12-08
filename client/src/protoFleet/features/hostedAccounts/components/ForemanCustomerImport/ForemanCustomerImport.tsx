@@ -9,6 +9,7 @@ import {
   existingPrefix,
   issueLines,
   minerStatusText,
+  poolLine,
   targetLabel,
   targetNew,
   targetOwn,
@@ -52,6 +53,7 @@ const count = (value: number, singular: string, plural: string) =>
 const ClientResult = ({ result, applied }: { result: CustomerImportClientResult; applied: boolean }) => {
   const ownMiners = result.action === CustomerImportAction.OWN_MINERS;
   const lines = issueLines(result);
+  const pools = poolLine(result);
   return (
     <li
       className="flex flex-col gap-1 rounded-lg border border-border-5 p-3"
@@ -65,6 +67,14 @@ const ClientResult = ({ result, applied }: { result: CustomerImportClientResult;
           ? `${count(result.minersUnchanged, "miner stays", "miners stay")} with your own account.`
           : `${count(result.minersAllocated, "miner", "miners")} ${applied ? "allocated" : "to allocate"}. ${count(result.minersUnchanged, "miner", "miners")} already allocated to this client.`}
       </div>
+      {pools ? (
+        <div
+          className={`text-300 ${pools.warning ? "text-intent-warning-fill" : "text-text-primary-70"}`}
+          data-testid="foreman-import-pools"
+        >
+          {pools.text}
+        </div>
+      ) : null}
       {lines.map((line) => (
         <div key={line} className="text-300 text-intent-warning-fill">
           {line}
@@ -98,6 +108,7 @@ const ForemanCustomerImport = ({ accountId, accounts, onDismiss, onImported }: P
   const [clients, setClients] = useState<ForemanClient[]>([]);
   const [targets, setTargets] = useState<Targets>({});
   const [importTags, setImportTags] = useState(true);
+  const [allowPoolRemoval, setAllowPoolRemoval] = useState(false);
   const [result, setResult] = useState<CustomerImportResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -121,7 +132,7 @@ const ForemanCustomerImport = ({ accountId, accounts, onDismiss, onImported }: P
     [reportRpcError],
   );
 
-  const plan = () => buildPlan({ apiKey, accountId, clients, targets, importTags });
+  const plan = () => buildPlan({ apiKey, accountId, clients, targets, importTags, allowPoolRemoval });
   const selected = clients.filter((client) => (targets[client.id] ?? targetSkip) !== targetSkip).length;
 
   const listClients = () =>
@@ -268,6 +279,21 @@ const ForemanCustomerImport = ({ accountId, accounts, onDismiss, onImported }: P
                 </span>
               </span>
             </label>
+            <label className="flex items-start gap-3 text-300 text-text-primary">
+              <Checkbox
+                ariaLabel="Allocate miners to clients that have no default pool configuration"
+                className="shrink-0"
+                checked={allowPoolRemoval}
+                onChange={(event) => setAllowPoolRemoval(event.target.checked)}
+              />
+              <span>
+                Allocate miners to clients that have no default pool configuration
+                <span className="block text-text-primary-70">
+                  Fleet removes the pools from these miners. If you do not select this, the import creates the client
+                  and holds its miners.
+                </span>
+              </span>
+            </label>
           </>
         ) : null}
 
@@ -278,6 +304,13 @@ const ForemanCustomerImport = ({ accountId, accounts, onDismiss, onImported }: P
                 <ClientResult key={client.foremanClientId} result={client} applied={step === "result"} />
               ))}
             </ul>
+            {result.clients.some((client) => client.minersHeld > 0) ? (
+              <div className="text-300 text-text-primary" data-testid="foreman-import-held">
+                Fleet removes the pools from a miner when the miner goes to a client that has no default pool
+                configuration. A member of the team of each client must add a pool configuration. Then do the import
+                again to allocate the held miners.
+              </div>
+            ) : null}
             {importTags ? (
               <div className="text-300 text-text-primary-70" data-testid="foreman-import-tags">
                 {step === "result"

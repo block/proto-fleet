@@ -7,6 +7,7 @@ import ForemanCustomerImport from "./ForemanCustomerImport";
 import {
   CustomerImportAction,
   CustomerImportClientResultSchema,
+  CustomerImportPoolState,
   CustomerImportResultSchema,
   ForemanClientSchema,
   ForemanClientType,
@@ -34,7 +35,11 @@ const foremanClients = create(ListForemanClientsResponseSchema, {
   ],
 });
 
-const resultWith = (minersAllocated: number, minersNotInFleet: number) =>
+const resultWith = (
+  minersAllocated: number,
+  minersNotInFleet: number,
+  pools: { poolState?: CustomerImportPoolState; minersHeld?: number } = {},
+) =>
   create(CustomerImportResultSchema, {
     tagGroups: 2,
     clients: [
@@ -47,6 +52,7 @@ const resultWith = (minersAllocated: number, minersNotInFleet: number) =>
         minersInForeman: 5,
         minersAllocated,
         minersNotInFleet,
+        ...pools,
       }),
     ],
   });
@@ -131,6 +137,43 @@ describe("ForemanCustomerImport", () => {
 
     await user.click(screen.getByRole("button", { name: "Done" }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds the miners of a client that has no default pool configuration", async () => {
+    const user = userEvent.setup();
+    const held = resultWith(0, 1, { poolState: CustomerImportPoolState.NO_DEFAULT, minersHeld: 4 });
+    api.previewCustomerImport.mockResolvedValue(create(PreviewCustomerImportResponseSchema, { result: held }));
+    renderImport();
+    await enterKey(user);
+
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+
+    expect(await screen.findByTestId("foreman-import-pools")).toHaveTextContent(
+      "4 miners are held because this client has no default pool configuration.",
+    );
+    expect(screen.getByTestId("foreman-import-held")).toHaveTextContent(
+      "A member of the team of each client must add a pool configuration. Then do the import again",
+    );
+    expect(api.previewCustomerImport.mock.calls[0][0].plan.allowPoolRemoval).toBe(false);
+  });
+
+  it("sends the selection of the user to allocate miners without a pool configuration", async () => {
+    const user = userEvent.setup();
+    const removed = resultWith(4, 1, { poolState: CustomerImportPoolState.NO_DEFAULT });
+    api.previewCustomerImport.mockResolvedValue(create(PreviewCustomerImportResponseSchema, { result: removed }));
+    renderImport();
+    await enterKey(user);
+
+    await user.click(
+      screen.getByRole("checkbox", { name: "Allocate miners to clients that have no default pool configuration" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+
+    expect(await screen.findByTestId("foreman-import-pools")).toHaveTextContent(
+      "Fleet removes the pools from the allocated miners because this client has no default pool configuration.",
+    );
+    expect(screen.queryByTestId("foreman-import-held")).not.toBeInTheDocument();
+    expect(api.previewCustomerImport.mock.calls[0][0].plan.allowPoolRemoval).toBe(true);
   });
 
   it("shows the error and stays on the step when Foreman rejects the API key", async () => {

@@ -854,7 +854,7 @@ func start(config *Config) (result error) {
 	poolReadiness := poolapplications.NewReadiness(conn, poolReviewer, minerService)
 	poolChecker := poolapplications.NewChecker(conn, poolReviewer, minerService, encryptSvc, hostedPoolsSvc)
 	poolConfigurationsSvc := poolconfigurationsDomain.NewService(conn, poolRepository, hostedPoolsSvc, poolReviewer).WithDeviceSelector(fleetMgmtSvc).WithReadiness(poolReadiness).WithConnectionTester(poolsSvc).WithChecker(poolChecker)
-	foremanImportSvc := foremanImportDomain.NewService(poolConfigurationsSvc, collectionSvc, deviceStore).WithCustomerAccounts(hostedaccountsSvc)
+	foremanImportSvc := foremanImportDomain.NewService(poolConfigurationsSvc, collectionSvc, deviceStore).WithCustomerAccounts(hostedaccountsSvc, poolConfigurationsSvc)
 
 	poolWorker := poolapplications.NewWorker(conn, poolRepository, poolReviewer, minerService, encryptSvc)
 	fleetMgmtSvc.WithWorkerNameReviews(poolConfigurationsSvc)

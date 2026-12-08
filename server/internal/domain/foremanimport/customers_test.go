@@ -132,6 +132,30 @@ func (f *fakeAccounts) AssignAssets(_ context.Context, _, _ int64, request *host
 	return nil
 }
 
+// fakePools is an in-memory stand-in for the pool configuration service. As
+// the real service does, it reads only the account that the request selects.
+type fakePools struct {
+	withDefault map[string]bool // account IDs that have a default pool configuration
+	denied      map[string]bool // account IDs whose pool configurations the caller cannot read
+	err         error
+	calls       []string
+}
+
+func newFakePools() *fakePools {
+	return &fakePools{withDefault: map[string]bool{}, denied: map[string]bool{}}
+}
+
+func (f *fakePools) HasDefault(ctx context.Context, accountID string) (bool, error) {
+	f.calls = append(f.calls, accountID)
+	if f.err != nil {
+		return false, f.err
+	}
+	if selected, ok := hostedaccounts.RequestAccountID(ctx); !ok || selected != accountID || f.denied[accountID] {
+		return false, fleeterror.NewForbiddenError("account access denied")
+	}
+	return f.withDefault[accountID], nil
+}
+
 func (f *fakeAccounts) ownedBy(accountID string) int {
 	count := 0
 	for _, owner := range f.owner {
@@ -161,6 +185,14 @@ func testMAC(n int) string {
 // ID is in paired is a paired Fleet device. The device ID is the miner ID.
 func newCustomerImportService(t *testing.T, account *fakeForeman, accounts *fakeAccounts, paired ...[]foreman.Miner) (*Service, *fakeCollectionManager, context.Context) {
 	t.Helper()
+	svc, collections, _, ctx := newGuardedImportService(t, account, accounts, paired...)
+	return svc, collections, ctx
+}
+
+// newGuardedImportService also returns the pool configurations of the customer
+// accounts. At the start, no account has a default pool configuration.
+func newGuardedImportService(t *testing.T, account *fakeForeman, accounts *fakeAccounts, paired ...[]foreman.Miner) (*Service, *fakeCollectionManager, *fakePools, context.Context) {
+	t.Helper()
 	devices := map[string]*interfaces.PairedDeviceInfo{}
 	for _, miners := range paired {
 		for _, m := range miners {
@@ -180,13 +212,28 @@ func newCustomerImportService(t *testing.T, account *fakeForeman, accounts *fake
 		}).AnyTimes()
 
 	collections := &fakeCollectionManager{}
-	svc := NewService(&fakePoolCreator{}, collections, deviceStore).WithCustomerAccounts(accounts)
+	pools := newFakePools()
+	svc := NewService(&fakePoolCreator{}, collections, deviceStore).WithCustomerAccounts(accounts, pools)
 	svc.newClient = account.factory()
-	return svc, collections, testutil.MockAuthContextForTesting(context.Background(), 1, 1)
+	return svc, collections, pools, testutil.MockAuthContextForTesting(context.Background(), 1, 1)
 }
 
+// customerPlan returns a plan that allows pool removal, thus the server holds
+// no miner. The tests of the allocation use it.
 func customerPlan(importTags bool, mappings ...*pb.CustomerImportMapping) *pb.CustomerImportPlan {
-	return &pb.CustomerImportPlan{ApiKey: "key", AccountId: hostAccountID, Mappings: mappings, ImportTags: importTags}
+	plan := guardedPlan(mappings...)
+	plan.ImportTags, plan.AllowPoolRemoval = importTags, true
+	return plan
+}
+
+// guardedPlan returns a plan that does not allow pool removal. This is the
+// default of the import.
+func guardedPlan(mappings ...*pb.CustomerImportMapping) *pb.CustomerImportPlan {
+	return &pb.CustomerImportPlan{ApiKey: "key", AccountId: hostAccountID, Mappings: mappings}
+}
+
+func existingCustomer(clientID, accountID string) *pb.CustomerImportMapping {
+	return &pb.CustomerImportMapping{ForemanClientId: clientID, Action: pb.CustomerImportAction_CUSTOMER_IMPORT_ACTION_EXISTING_CUSTOMER, ChildAccountId: accountID}
 }
 
 func newCustomer(clientID string) *pb.CustomerImportMapping {
@@ -493,4 +540,174 @@ func TestCustomerImport_RejectsPlanThatIsNotValid(t *testing.T) {
 			assert.Empty(t, accounts.assignSizes)
 		})
 	}
+}
+
+// acmeForeman returns a Foreman account that has the hosting customer "Acme"
+// (client 2) with the given miners.
+func acmeForeman(miners []foreman.Miner) *fakeForeman {
+	return &fakeForeman{
+		clients: []foreman.ClientInfo{{ID: 2, Name: "Acme", Type: "colo"}},
+		miners:  map[string][]foreman.Miner{"2": miners},
+	}
+}
+
+func TestPreviewCustomerImport_ShowsMinersHeldForNewAccount(t *testing.T) {
+	// Arrange
+	acme := testMiners(1, 5)
+	accounts := newFakeAccounts()
+	svc, _, pools, ctx := newGuardedImportService(t, acmeForeman(acme), accounts, acme)
+
+	// Act
+	result, err := svc.PreviewCustomerImport(ctx, guardedPlan(newCustomer("2")))
+
+	// Assert
+	require.NoError(t, err)
+	client := result.Clients[0]
+	assert.True(t, client.AccountCreated)
+	assert.Equal(t, pb.CustomerImportPoolState_CUSTOMER_IMPORT_POOL_STATE_NO_DEFAULT, client.PoolState)
+	assert.Equal(t, int32(5), client.MinersHeld)
+	assert.Zero(t, client.MinersAllocated)
+	assert.Empty(t, client.Issues, "a held miner is not an issue")
+	assert.Empty(t, pools.calls, "an account that does not exist has no pool configuration to read")
+}
+
+func TestImportCustomers_HoldsMinersUntilAccountHasDefaultPoolConfiguration(t *testing.T) {
+	// Arrange
+	acme := testMiners(1, 5)
+	accounts := newFakeAccounts()
+	svc, _, pools, ctx := newGuardedImportService(t, acmeForeman(acme), accounts, acme)
+
+	// Act
+	first, firstErr := svc.ImportCustomers(ctx, guardedPlan(newCustomer("2")))
+	accountID := first.GetClients()[0].GetAccountId()
+	pools.withDefault[accountID] = true // the host adds a pool configuration to the new account
+	second, secondErr := svc.ImportCustomers(ctx, guardedPlan(newCustomer("2")))
+
+	// Assert
+	require.NoError(t, firstErr)
+	held := first.Clients[0]
+	assert.True(t, held.AccountCreated, "the import must create the account, thus the host can add its pools")
+	assert.NotEmpty(t, accountID)
+	assert.Equal(t, pb.CustomerImportPoolState_CUSTOMER_IMPORT_POOL_STATE_NO_DEFAULT, held.PoolState)
+	assert.Equal(t, int32(5), held.MinersHeld)
+	assert.Zero(t, held.MinersAllocated)
+	assert.Empty(t, held.Error)
+
+	require.NoError(t, secondErr)
+	allocated := second.Clients[0]
+	assert.False(t, allocated.AccountCreated)
+	assert.Equal(t, accountID, allocated.AccountId)
+	assert.Equal(t, pb.CustomerImportPoolState_CUSTOMER_IMPORT_POOL_STATE_DEFAULT, allocated.PoolState)
+	assert.Zero(t, allocated.MinersHeld)
+	assert.Equal(t, int32(5), allocated.MinersAllocated)
+	assert.Equal(t, []string{"Acme"}, accounts.created)
+	assert.Equal(t, []int{5}, accounts.assignSizes, "only the second run must allocate miners")
+	assert.Equal(t, 5, accounts.ownedBy(accountID))
+}
+
+func TestImportCustomers_AllocatesToAccountWithDefaultPoolConfiguration(t *testing.T) {
+	// Arrange
+	acme := testMiners(1, 3)
+	accounts := newFakeAccounts(hostedaccounts.AccountSummary{AccountID: acmeAccountID, Name: "Acme"})
+	svc, _, pools, ctx := newGuardedImportService(t, acmeForeman(acme), accounts, acme)
+	pools.withDefault[acmeAccountID] = true
+
+	// Act
+	preview, previewErr := svc.PreviewCustomerImport(ctx, guardedPlan(existingCustomer("2", acmeAccountID)))
+	result, err := svc.ImportCustomers(ctx, guardedPlan(existingCustomer("2", acmeAccountID)))
+
+	// Assert
+	require.NoError(t, previewErr)
+	require.NoError(t, err)
+	for _, client := range []*pb.CustomerImportClientResult{preview.Clients[0], result.Clients[0]} {
+		assert.Equal(t, pb.CustomerImportPoolState_CUSTOMER_IMPORT_POOL_STATE_DEFAULT, client.PoolState)
+		assert.Zero(t, client.MinersHeld)
+		assert.Equal(t, int32(3), client.MinersAllocated)
+	}
+	assert.Equal(t, 3, accounts.ownedBy(acmeAccountID))
+}
+
+func TestImportCustomers_HoldsMinersWhenCallerCannotReadPoolConfigurations(t *testing.T) {
+	// Arrange
+	acme := testMiners(1, 3)
+	accounts := newFakeAccounts(hostedaccounts.AccountSummary{AccountID: acmeAccountID, Name: "Acme"})
+	svc, _, pools, ctx := newGuardedImportService(t, acmeForeman(acme), accounts, acme)
+	pools.withDefault[acmeAccountID] = true
+	pools.denied[acmeAccountID] = true
+
+	// Act
+	result, err := svc.ImportCustomers(ctx, guardedPlan(existingCustomer("2", acmeAccountID)))
+
+	// Assert
+	require.NoError(t, err)
+	client := result.Clients[0]
+	assert.Equal(t, pb.CustomerImportPoolState_CUSTOMER_IMPORT_POOL_STATE_UNKNOWN, client.PoolState)
+	assert.Equal(t, int32(3), client.MinersHeld)
+	assert.Zero(t, client.MinersAllocated)
+	assert.Empty(t, accounts.assignSizes)
+}
+
+func TestImportCustomers_PlanThatAllowsPoolRemovalAllocatesAndShowsPoolState(t *testing.T) {
+	// Arrange
+	acme := testMiners(1, 3)
+	accounts := newFakeAccounts(hostedaccounts.AccountSummary{AccountID: acmeAccountID, Name: "Acme"})
+	svc, _, _, ctx := newGuardedImportService(t, acmeForeman(acme), accounts, acme)
+	plan := guardedPlan(existingCustomer("2", acmeAccountID))
+	plan.AllowPoolRemoval = true
+
+	// Act
+	result, err := svc.ImportCustomers(ctx, plan)
+
+	// Assert
+	require.NoError(t, err)
+	client := result.Clients[0]
+	assert.Equal(t, pb.CustomerImportPoolState_CUSTOMER_IMPORT_POOL_STATE_NO_DEFAULT, client.PoolState)
+	assert.Zero(t, client.MinersHeld)
+	assert.Equal(t, int32(3), client.MinersAllocated)
+	assert.Equal(t, 3, accounts.ownedBy(acmeAccountID))
+}
+
+func TestImportCustomers_ReadsPoolStateOnlyForAccountsThatGetMiners(t *testing.T) {
+	// Arrange
+	own, acme, beta := testMiners(1, 2), testMiners(10, 2), testMiners(20, 2)
+	account := &fakeForeman{
+		clients: []foreman.ClientInfo{{ID: 1, Name: "Own fleet", Type: "private"}, {ID: 2, Name: "Acme", Type: "colo"}, {ID: 3, Name: "Beta", Type: "colo"}},
+		miners:  map[string][]foreman.Miner{"1": own, "2": acme, "3": beta},
+	}
+	accounts := newFakeAccounts(hostedaccounts.AccountSummary{AccountID: acmeAccountID, Name: "Acme"})
+	accounts.owner[10], accounts.owner[11] = acmeAccountID, acmeAccountID // Acme has its miners
+	svc, _, pools, ctx := newGuardedImportService(t, account, accounts, own, acme, beta)
+	pools.withDefault[acmeAccountID] = true
+
+	// Act: two Foreman clients go to the same account.
+	result, err := svc.ImportCustomers(ctx, guardedPlan(ownMiners("1"), existingCustomer("2", acmeAccountID), existingCustomer("3", acmeAccountID)))
+
+	// Assert
+	require.NoError(t, err)
+	unspecified := pb.CustomerImportPoolState_CUSTOMER_IMPORT_POOL_STATE_UNSPECIFIED
+	assert.Equal(t, unspecified, result.Clients[0].PoolState, "own miners do not change owner")
+	assert.Equal(t, unspecified, result.Clients[1].PoolState, "miners that the account has do not change owner")
+	assert.Equal(t, pb.CustomerImportPoolState_CUSTOMER_IMPORT_POOL_STATE_DEFAULT, result.Clients[2].PoolState)
+	assert.Equal(t, int32(2), result.Clients[2].MinersAllocated)
+	assert.Equal(t, []string{acmeAccountID}, pools.calls)
+}
+
+func TestImportCustomers_PoolConfigurationFailureStopsTheImportBeforeAChange(t *testing.T) {
+	// Arrange
+	acme, beta := testMiners(1, 3), testMiners(10, 2)
+	account := &fakeForeman{
+		clients: []foreman.ClientInfo{{ID: 2, Name: "Acme", Type: "colo"}, {ID: 3, Name: "Beta", Type: "colo"}},
+		miners:  map[string][]foreman.Miner{"2": acme, "3": beta},
+	}
+	accounts := newFakeAccounts(hostedaccounts.AccountSummary{AccountID: acmeAccountID, Name: "Acme"})
+	svc, _, pools, ctx := newGuardedImportService(t, account, accounts, acme, beta)
+	pools.err = fleeterror.NewInternalError("database is not available")
+
+	// Act
+	_, err := svc.ImportCustomers(ctx, guardedPlan(newCustomer("3"), existingCustomer("2", acmeAccountID)))
+
+	// Assert
+	require.Error(t, err)
+	assert.Empty(t, accounts.created)
+	assert.Empty(t, accounts.assignSizes)
 }

@@ -7,6 +7,7 @@ import {
   CustomerImportMinerStatus,
   type CustomerImportPlan,
   CustomerImportPlanSchema,
+  CustomerImportPoolState,
   type ForemanClient,
   ForemanClientType,
 } from "@/protoFleet/api/generated/foremanimport/v1/foremanimport_pb";
@@ -60,11 +61,13 @@ export const buildPlan = (args: {
   clients: ForemanClient[];
   targets: Targets;
   importTags: boolean;
+  allowPoolRemoval: boolean;
 }): CustomerImportPlan =>
   create(CustomerImportPlanSchema, {
     apiKey: args.apiKey,
     accountId: args.accountId,
     importTags: args.importTags,
+    allowPoolRemoval: args.allowPoolRemoval,
     mappings: args.clients
       .map((client) => mappingFor(client.id, args.targets[client.id] ?? targetSkip))
       .filter((mapping): mapping is CustomerImportMapping => mapping !== null),
@@ -109,6 +112,41 @@ export const issueLines = (result: CustomerImportClientResult): string[] => {
   if (result.minersFailed > 0)
     lines.push(`The allocation of ${plural(result.minersFailed, "miner", "miners")} failed.`);
   return lines;
+};
+
+export interface PoolLine {
+  text: string;
+  // The line tells the user that miners are held or that Fleet removes pools.
+  warning: boolean;
+}
+
+/**
+ * Returns the line that tells what occurs to the pools of the miners of a
+ * Foreman client. Fleet applies the default pool configuration of a client to
+ * each miner that the client gets, or removes the pools if the client has
+ * none. Returns null when no miner changes its owner.
+ */
+export const poolLine = (result: CustomerImportClientResult): PoolLine | null => {
+  const hasDefault = result.poolState === CustomerImportPoolState.DEFAULT;
+  const noDefault = result.poolState === CustomerImportPoolState.NO_DEFAULT;
+  if (result.minersHeld > 0) {
+    const reason = noDefault
+      ? "this client has no default pool configuration"
+      : "you cannot read the pool configurations of this client";
+    return { text: `${plural(result.minersHeld, "miner is", "miners are")} held because ${reason}.`, warning: true };
+  }
+  if (result.minersAllocated === 0 || result.poolState === CustomerImportPoolState.UNSPECIFIED) return null;
+  if (hasDefault)
+    return {
+      text: "Fleet applies the default pool configuration of this client to the allocated miners.",
+      warning: false,
+    };
+  return {
+    text: noDefault
+      ? "Fleet removes the pools from the allocated miners because this client has no default pool configuration."
+      : "Fleet removes the pools from the allocated miners if this client has no default pool configuration.",
+    warning: true,
+  };
 };
 
 const statusText: Record<CustomerImportMinerStatus, string> = {

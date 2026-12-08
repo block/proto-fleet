@@ -34,6 +34,7 @@ type Service struct {
 	deviceStore interfaces.DeviceStore
 	newClient   ForemanClientFactory
 	accounts    CustomerAccounts
+	pools       CustomerPools
 }
 
 // NewService creates a new ForemanImport service.

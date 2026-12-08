@@ -48,10 +48,18 @@ type CustomerAccounts interface {
 	AssignAssets(ctx context.Context, actorID, orgID int64, request *hostedpb.AssignAccountAssetsRequest) error
 }
 
-// WithCustomerAccounts sets the hosted accounts service that the customer
-// import uses.
-func (s *Service) WithCustomerAccounts(accounts CustomerAccounts) *Service {
+// CustomerPools is the part of the pool configuration service that the
+// customer import uses. It does its own authorization for the caller and reads
+// only the account that the request selects.
+type CustomerPools interface {
+	HasDefault(ctx context.Context, accountID string) (bool, error)
+}
+
+// WithCustomerAccounts sets the hosted accounts service and the pool
+// configuration service that the customer import uses.
+func (s *Service) WithCustomerAccounts(accounts CustomerAccounts, pools CustomerPools) *Service {
 	s.accounts = accounts
+	s.pools = pools
 	return s
 }
 
@@ -169,6 +177,9 @@ func (s *Service) runCustomerImport(ctx context.Context, plan *pb.CustomerImport
 		return nil, err
 	}
 	classifyMiners(clients, parentID, devices, assets)
+	if err := s.holdMinersWithoutPools(ctx, clients, plan.GetAllowPoolRemoval()); err != nil {
+		return nil, err
+	}
 
 	result := &pb.CustomerImportResult{Clients: make([]*pb.CustomerImportClientResult, 0, len(clients))}
 	var allMiners []foreman.Miner
@@ -420,6 +431,68 @@ func classifyMiners(clients []*customerImportClient, parentID string, devices ma
 				}})
 			}
 		}
+	}
+}
+
+// holdMinersWithoutPools sets the pool state of each client that gets miners.
+// When the owner of a miner changes, Fleet applies the default pool
+// configuration of the new owner to the miner, or removes the pools if the new
+// owner has none. Thus the import does not allocate miners to an account
+// without a default pool configuration, unless the plan allows pool removal.
+// The import creates the account, and a subsequent run allocates the miners
+// after the account gets its pool configuration.
+func (s *Service) holdMinersWithoutPools(ctx context.Context, clients []*customerImportClient, allowPoolRemoval bool) error {
+	states := map[string]pb.CustomerImportPoolState{}
+	for _, c := range clients {
+		if len(c.assign) == 0 {
+			continue // no miner changes its owner
+		}
+		// An account that the import must create has no pool configuration.
+		state := pb.CustomerImportPoolState_CUSTOMER_IMPORT_POOL_STATE_NO_DEFAULT
+		if c.createName == "" {
+			accountID := c.result.GetAccountId()
+			known, ok := states[accountID]
+			if !ok {
+				var err error
+				if known, err = s.poolStateOf(ctx, accountID); err != nil {
+					return err
+				}
+				states[accountID] = known
+			}
+			state = known
+		}
+		c.result.PoolState = state
+		if state != pb.CustomerImportPoolState_CUSTOMER_IMPORT_POOL_STATE_DEFAULT && !allowPoolRemoval {
+			c.result.MinersHeld = int32(len(c.assign)) //nolint:gosec // bounded by the miner count
+			c.assign = nil
+		}
+	}
+	return nil
+}
+
+// poolStateOf reports whether the customer account has a default pool
+// configuration. A caller that cannot read the pool configurations of the
+// account gets the state UNKNOWN.
+func (s *Service) poolStateOf(ctx context.Context, accountID string) (pb.CustomerImportPoolState, error) {
+	if s.pools == nil {
+		return pb.CustomerImportPoolState_CUSTOMER_IMPORT_POOL_STATE_UNKNOWN, nil
+	}
+	// The pool configuration service reads only the account that the request
+	// selects, and it does the authorization for that account.
+	selected, err := hostedaccounts.WithRequestAccountID(ctx, accountID)
+	var hasDefault bool
+	if err == nil {
+		hasDefault, err = s.pools.HasDefault(selected, accountID)
+	}
+	switch {
+	case fleeterror.IsForbiddenError(err):
+		return pb.CustomerImportPoolState_CUSTOMER_IMPORT_POOL_STATE_UNKNOWN, nil
+	case err != nil:
+		return pb.CustomerImportPoolState_CUSTOMER_IMPORT_POOL_STATE_UNSPECIFIED, err
+	case hasDefault:
+		return pb.CustomerImportPoolState_CUSTOMER_IMPORT_POOL_STATE_DEFAULT, nil
+	default:
+		return pb.CustomerImportPoolState_CUSTOMER_IMPORT_POOL_STATE_NO_DEFAULT, nil
 	}
 }
 

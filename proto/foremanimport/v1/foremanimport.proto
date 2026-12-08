@@ -141,6 +141,25 @@ message CustomerImportPlan {
   repeated CustomerImportMapping mappings = 3;
   // Import Foreman tags as Fleet groups. Refer to CompleteImportRequest.import_tags.
   bool import_tags = 4;
+  // Allocate miners to a customer account that has no default pool
+  // configuration. Fleet removes the pools from these miners. When false, the
+  // server does not allocate these miners. Refer to CustomerImportPoolState.
+  bool allow_pool_removal = 5;
+}
+
+// The default pool configuration of the customer account that gets the miners.
+// When the owner of a miner changes, Fleet applies the default pool
+// configuration of the new owner to the miner. If the new owner has no default
+// pool configuration, Fleet removes the pools from the miner.
+enum CustomerImportPoolState {
+  // The request allocates no miner for the Foreman client.
+  CUSTOMER_IMPORT_POOL_STATE_UNSPECIFIED = 0;
+  // The account has a default pool configuration.
+  CUSTOMER_IMPORT_POOL_STATE_DEFAULT = 1;
+  // The account has no default pool configuration.
+  CUSTOMER_IMPORT_POOL_STATE_NO_DEFAULT = 2;
+  // The caller cannot read the pool configurations of the account.
+  CUSTOMER_IMPORT_POOL_STATE_UNKNOWN = 3;
 }
 
 enum CustomerImportMinerStatus {
@@ -196,6 +215,11 @@ message CustomerImportClientResult {
   repeated CustomerImportMinerIssue issues = 15;
   // Reason why the import of this Foreman client stopped. Empty on success.
   string error = 16;
+  CustomerImportPoolState pool_state = 17;
+  // Miners that the server does not allocate because pool_state is not DEFAULT
+  // and the plan does not allow pool removal. A subsequent request allocates
+  // them after the account gets a default pool configuration.
+  int32 miners_held = 18;
 }
 
 message CustomerImportResult {
