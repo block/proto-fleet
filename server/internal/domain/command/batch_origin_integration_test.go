@@ -83,7 +83,7 @@ func TestBatchOriginUpgradePreservesHistoricalResults(t *testing.T) {
 	user := database.CreateSuperAdminUser()
 	device := database.CreateDevice(user.OrganizationID, "proto")
 	ctx := t.Context()
-	const migration = "current/001123_shared_command_batch_origin"
+	const migration = "current/001124_shared_command_batch_origin"
 	apply := func(direction string) {
 		t.Helper()
 		body, err := migrations.Current.ReadFile(migration + direction + ".sql")
