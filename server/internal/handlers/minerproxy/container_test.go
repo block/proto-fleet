@@ -61,6 +61,9 @@ func TestDirectContainerProxyForwardsEmbeddedWrites(t *testing.T) {
 		{http.MethodPost, "power/feeds/pdu-1-outlet-3/state", `{"disabled":true}`},
 		{http.MethodGet, "power/feeds", ""},
 		{http.MethodGet, "power/recovery/active", ""},
+		{http.MethodGet, "mining/modules/voltage", ""},
+		{http.MethodPut, "mining/modules/T1-M01/voltage/fixed", `{"millivolts":"14000"}`},
+		{http.MethodDelete, "mining/modules/T1-M01/voltage/fixed", ""},
 	} {
 		t.Run(action.method+" "+action.path, func(t *testing.T) {
 			var forwarded string

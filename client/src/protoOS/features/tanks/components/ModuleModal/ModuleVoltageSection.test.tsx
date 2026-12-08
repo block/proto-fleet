@@ -424,10 +424,18 @@ describe("ModuleVoltageSection", () => {
     expect(mocks.adapter.listModuleVoltageSettings).not.toHaveBeenCalled();
   });
 
-  test("stays hidden when the miner is hosted in Fleet", () => {
+  test("reads the setting when the miner is hosted in Fleet", async () => {
     mocks.isFleetHosted = true;
+    render(<ModuleVoltageSection module={module()} />);
+    await waitFor(() => expect(mocks.adapter.listModuleVoltageSettings).toHaveBeenCalledTimes(1));
+  });
+
+  test("stays hidden when the host policy removes the voltage writes", () => {
+    mocks.isFleetHosted = true;
+    const { listModuleVoltageSettings } = mocks.adapter;
+    mocks.adapter = { listModuleVoltageSettings } as typeof mocks.adapter;
     const { container } = render(<ModuleVoltageSection module={module()} />);
     expect(container).toBeEmptyDOMElement();
-    expect(mocks.adapter.listModuleVoltageSettings).not.toHaveBeenCalled();
+    expect(listModuleVoltageSettings).not.toHaveBeenCalled();
   });
 });

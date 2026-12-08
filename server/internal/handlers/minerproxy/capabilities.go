@@ -54,6 +54,7 @@ var (
 	capRunIn          = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_RUN_IN
 	capPlantAlarms    = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_PLANT_ALARMS
 	capPowerFeeds     = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_POWER_FEEDS
+	capModuleVoltage  = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_MODULE_VOLTAGE
 	setContainerCtrl  = new(commandtype.SetContainerControl)
 	setTankMiningKind = new(commandtype.SetTankMining)
 )
@@ -80,6 +81,7 @@ var v2AllowlistedEndpoints = []v2Endpoint{
 	{method: http.MethodGet, rest: "power/container/controls", permissions: permsRead},
 	{method: http.MethodGet, rest: "power/feeds", permissions: permsRead},
 	{method: http.MethodGet, rest: "power/recovery/active", permissions: permsRead},
+	{method: http.MethodGet, rest: "mining/modules/voltage", permissions: permsRead},
 	{method: http.MethodGet, rest: "hashboards/" + strings.Repeat(macOctetPattern+":", 5) + macOctetPattern, permissions: permsRead},
 	{method: http.MethodGet, rest: "hashboards/*/asics", permissions: permsRead},
 	{method: http.MethodPut, rest: "mining/target-power", commandKind: new(commandtype.SetPowerTarget), permissions: permsPowerTarget, capability: capPowerTarget},
@@ -108,6 +110,9 @@ var v2AllowlistedEndpoints = []v2Endpoint{
 	{method: http.MethodPost, rest: "power/container/alarm/reset", permissions: permsEquipment, capability: capPlantAlarms},
 	// A feed write sets a target state without readback; the module inspection confirms it.
 	{method: http.MethodPost, rest: "power/feeds/*/state", permissions: permsPowerFeed, capability: capPowerFeeds},
+	// The ProtoOS view re-reads the setting after each voltage write.
+	{method: http.MethodPut, rest: "mining/modules/*/voltage/fixed", permissions: permsPowerTarget, capability: capModuleVoltage},
+	{method: http.MethodDelete, rest: "mining/modules/*/voltage/fixed", permissions: permsPowerTarget, capability: capModuleVoltage},
 }
 
 // v2EndpointPermissions returns the table permissions for an allowlisted MDK v2
