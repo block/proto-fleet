@@ -3,6 +3,8 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { miningGroupsClient } from "@/protoFleet/api/clients";
 
 import {
   BuildingSchema,
@@ -45,7 +47,7 @@ vi.mock("@/shared/hooks/useClickOutside", () => ({
 vi.mock("@/protoFleet/api/clients", () => ({
   containersClient: { getMiningStatus: vi.fn().mockResolvedValue({ mining: true }) },
   miningGroupsClient: {
-    getState: vi.fn().mockResolvedValue({ supported: false, enabled: false }),
+    getState: vi.fn(),
   },
   fleetManagementClient: {
     listMinerStateSnapshots: vi.fn(),
@@ -253,6 +255,7 @@ describe("BuildingList row actions menu", () => {
 const container = create(ContainerSchema, {
   deviceIdentifier: "42",
   name: "A container",
+  miningGroups: { supported: false, enabled: false, observedAt: timestampFromDate(new Date()) },
   site: { id: 7n, label: "North" },
   hashrateHs: 100e12,
   powerW: 1000000,
@@ -279,6 +282,7 @@ describe("combined building and container rows", () => {
     renderList({ containers: [container], onContainerUnpaired });
     fireEvent.click(screen.getByRole("button", { name: "Actions for A container" }));
     expect(await screen.findByRole("button", { name: "Sleep container" })).toBeInTheDocument();
+    expect(miningGroupsClient.getState).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Wake container" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reboot miners" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Unpair" }));
