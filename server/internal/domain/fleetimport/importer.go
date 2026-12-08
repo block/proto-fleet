@@ -75,7 +75,8 @@ func (imp *Importer) Import(ctx context.Context, orgID int64, data *ImportData) 
 	macToDevice := imp.resolveMACToDevice(ctx, orgID, data.Miners)
 
 	result.PoolsCreated = imp.createPools(ctx, data.Pools)
-	result.GroupsCreated, result.RacksCreated, result.DevicesAssigned = imp.createGroupsAndRacks(ctx, orgID, data, macToDevice)
+	result.CreatedGroupSourceIDs, result.RacksCreated, result.DevicesAssigned = imp.createGroupsAndRacks(ctx, orgID, data, macToDevice)
+	result.GroupsCreated = int32(len(result.CreatedGroupSourceIDs)) //nolint:gosec // bounded by group count
 	result.WorkerNamesSet = imp.setWorkerNames(ctx, orgID, data, macToDevice)
 	result.MinerNamesSet = imp.setMinerNames(ctx, orgID, data, macToDevice)
 	return result
@@ -230,7 +231,7 @@ func deviceSelector(deviceIDs []string) *commonpb.DeviceSelector {
 	}
 }
 
-func (imp *Importer) createGroupsAndRacks(ctx context.Context, orgID int64, data *ImportData, macToDevice map[string]*interfaces.PairedDeviceInfo) (int32, int32, int32) {
+func (imp *Importer) createGroupsAndRacks(ctx context.Context, orgID int64, data *ImportData, macToDevice map[string]*interfaces.PairedDeviceInfo) ([]string, int32, int32) {
 	// Pre-fetch existing collections so we can reconcile duplicates
 	existingCollections := imp.buildExistingCollectionMap(ctx)
 
@@ -290,11 +291,14 @@ func (imp *Importer) createGroupsAndRacks(ctx context.Context, orgID int64, data
 	}
 
 	// Create groups (or reconcile with existing)
-	var groupsCreated int32
+	var createdGroupSourceIDs []string
 	var devicesAssigned int32
 	for _, g := range data.Groups {
 		key := collectionKey{collectionpb.CollectionType_COLLECTION_TYPE_GROUP, g.Name}
-		deviceIDs := groupMinerIDs[g.SourceID]
+		deviceIDs := groupDeviceIDs(groupMinerIDs[g.SourceID], g.MinerSourceIDs, minerMapping)
+		if g.SkipIfEmpty && len(deviceIDs) == 0 {
+			continue
+		}
 
 		if existingID, ok := existingCollections[key]; ok {
 			// Existing group — just add devices
@@ -314,6 +318,7 @@ func (imp *Importer) createGroupsAndRacks(ctx context.Context, orgID int64, data
 			resp, err := imp.collectionManager.CreateCollection(ctx, &collectionpb.CreateCollectionRequest{
 				Type:           collectionpb.CollectionType_COLLECTION_TYPE_GROUP,
 				Label:          g.Name,
+				Description:    g.Description,
 				DeviceSelector: deviceSelector(deviceIDs),
 			})
 			if err != nil {
@@ -335,8 +340,12 @@ func (imp *Importer) createGroupsAndRacks(ctx context.Context, orgID int64, data
 				}
 				continue
 			}
-			groupsCreated++
+			createdGroupSourceIDs = append(createdGroupSourceIDs, g.SourceID)
 			devicesAssigned += resp.AddedCount
+			// A subsequent group with the same name adds its devices to this group.
+			if created := resp.GetCollection(); created != nil {
+				existingCollections[key] = created.GetId()
+			}
 		}
 	}
 
@@ -436,7 +445,32 @@ func (imp *Importer) createGroupsAndRacks(ctx context.Context, orgID int64, data
 		}
 	}
 
-	return groupsCreated, racksCreated, devicesAssigned
+	return createdGroupSourceIDs, racksCreated, devicesAssigned
+}
+
+// groupDeviceIDs merges the devices that a group gets through its racks with
+// the devices of its direct member miners. Each device occurs one time.
+func groupDeviceIDs(rackDeviceIDs, minerSourceIDs []string, minerMapping map[string]string) []string {
+	if len(minerSourceIDs) == 0 {
+		return rackDeviceIDs
+	}
+	seen := make(map[string]bool, len(rackDeviceIDs)+len(minerSourceIDs))
+	merged := make([]string, 0, len(rackDeviceIDs)+len(minerSourceIDs))
+	for _, devID := range rackDeviceIDs {
+		if !seen[devID] {
+			seen[devID] = true
+			merged = append(merged, devID)
+		}
+	}
+	for _, sourceID := range minerSourceIDs {
+		devID, ok := minerMapping[sourceID]
+		if !ok || seen[devID] {
+			continue
+		}
+		seen[devID] = true
+		merged = append(merged, devID)
+	}
+	return merged
 }
 
 func ensureStratumPrefix(url string) string {
