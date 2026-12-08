@@ -2216,11 +2216,9 @@ func TestExecuteCommand_UpdateMinerPassword_PersistFailureFailsCommand(t *testin
 	mockMinerGetter := minerMocks.NewMockCachedMinerGetter(ctrl)
 	mockMiner := minerIfaceMocks.NewMockMiner(ctrl)
 
-	payload, err := json.Marshal(dto.UpdateMinerPasswordPayload{CurrentPassword: "old", NewPassword: "new"})
-	require.NoError(t, err)
-	message := queue.Message{ID: 7, DeviceID: 50, CommandType: commandtype.UpdateMinerPassword, Payload: payload}
+	message := passwordUpdateMessage(t, encryptSvc, 50)
 
-	mockMinerGetter.EXPECT().GetMinerForPasswordUpdate(gomock.Any(), int64(50), "old").Return(mockMiner, nil)
+	mockMinerGetter.EXPECT().GetMinerForPasswordUpdate(gomock.Any(), int64(50), "old-password").Return(mockMiner, nil)
 	mockMiner.EXPECT().GetOrgID().Return(int64(0)).AnyTimes()
 	mockMiner.EXPECT().GetSiteID().Return(int64(0)).AnyTimes()
 	mockMiner.EXPECT().GetDriverName().Return("antminer").AnyTimes()
