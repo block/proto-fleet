@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { tankPath } from "./buildTankOverview";
+import { modulePath } from "./moduleDetail";
 import { containerDetailPath } from "./useOpenContainerView";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { EntityKind, type InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
@@ -17,6 +18,10 @@ export const embeddedTankPath = (identifier: string, tankSlot: number) =>
   `${embeddedDevicePath(identifier)}/modules?tank=${encodeURIComponent(String(tankSlot))}`;
 
 export type EmbeddedViewLink = { to: string; state?: EmbeddedViewRouteState; onClick?: () => void };
+
+/** Module-only view: controller tank and module slots, which ProtoOS route params match. */
+export const embeddedModulePath = (identifier: string, tankSlot: number, moduleSlot: number) =>
+  `${embeddedDevicePath(identifier)}/module/${encodeURIComponent(String(tankSlot))}/${encodeURIComponent(String(moduleSlot))}`;
 
 /** Link target for a container: the embedded ProtoOS shell, or the native page when the proxy cannot reach it. */
 export const containerViewLink = (container: Container, returnTo: string): EmbeddedViewLink => {
@@ -50,6 +55,25 @@ export const tankViewLink = (item: InventoryItem, returnTo: string): EmbeddedVie
   };
 };
 
+/** Link target for a module inventory item, or undefined when the module has no route. */
+export const moduleViewLink = (item: InventoryItem, returnTo: string): EmbeddedViewLink | undefined => {
+  if (item.ref?.kind !== EntityKind.MODULE || !item.deviceIdentifier || item.state === "retired") return undefined;
+  if (!item.embeddedWebViewAvailable || item.tankPosition <= 0 || item.position <= 0) {
+    const native = modulePath(item);
+    return native ? { to: native } : undefined;
+  }
+  const state: EmbeddedViewRouteState = {
+    kind: "module",
+    returnTo,
+    singleMinerMetadata: { minerName: item.facilityName || undefined, site: item.siteName || undefined },
+  };
+  return {
+    to: embeddedModulePath(item.deviceIdentifier, item.tankPosition, item.position),
+    state,
+    onClick: () => rememberEmbeddedView(item.deviceIdentifier, state),
+  };
+};
+
 /**
  * Opens container hardware the same way from every Fleet entry point. The
  * opener records the page of origin so close returns there, with its filters.
@@ -73,6 +97,10 @@ export function useOpenEmbeddedView() {
     [follow, returnTo],
   );
   const openTank = useCallback((item: InventoryItem) => follow(tankViewLink(item, returnTo)), [follow, returnTo]);
+  const openModule = useCallback((item: InventoryItem) => follow(moduleViewLink(item, returnTo)), [follow, returnTo]);
 
-  return useMemo(() => ({ openContainer, openTank, returnTo }), [openContainer, openTank, returnTo]);
+  return useMemo(
+    () => ({ openContainer, openTank, openModule, returnTo }),
+    [openContainer, openTank, openModule, returnTo],
+  );
 }

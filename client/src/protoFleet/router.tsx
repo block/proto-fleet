@@ -65,7 +65,7 @@ import {
 import { type ActiveSite, sanitizeActiveSite } from "@/protoFleet/store/types/activeSite";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 // eslint-disable-next-line no-restricted-imports -- Fleet shell embeds the protoOS single-miner experience
-import { routerConfig as singleMinerRoutes } from "@/protoOS/router";
+import { embeddedModuleRoute, routerConfig as singleMinerRoutes } from "@/protoOS/router";
 
 // Route import factories and prefetch tier arrays live in
 // `routePrefetch.ts` so consumers can import the tiers without a cycle
@@ -287,7 +287,7 @@ const router = createBrowserRouter([
       </EmbeddedDeviceWrapper>,
       { fullscreen: true },
     ),
-    children: singleMinerRoutes,
+    children: [...singleMinerRoutes, embeddedModuleRoute],
   },
 
   createRoute("/accounts/*", <AccountRoutes />, { fullscreen: true }),

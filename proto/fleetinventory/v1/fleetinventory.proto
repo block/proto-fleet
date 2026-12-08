@@ -171,6 +171,8 @@ message InventoryItem {
   // Container, tank, or module: the Fleet miner proxy can reach the controller,
   // so ProtoFleet can open the embedded ProtoOS view for this item.
   bool embedded_web_view_available = 32;
+  // Module: the controller tank number of its tank. Zero for other kinds.
+  int32 tank_position = 33;
 }
 
 message ListInventoryResponse {
