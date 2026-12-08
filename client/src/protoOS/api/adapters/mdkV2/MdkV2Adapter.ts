@@ -224,8 +224,6 @@ export class MdkV2Adapter implements MinerAdapter {
   readonly getBoardEvents?: MinerAdapter["getBoardEvents"];
   readonly listRecoveryEvidence?: MinerAdapter["listRecoveryEvidence"];
   readonly getRecoveryEvidence?: MinerAdapter["getRecoveryEvidence"];
-  readonly setPowerFeedState?: MinerAdapter["setPowerFeedState"];
-  readonly getActivePowerRecoveryCycle?: MinerAdapter["getActivePowerRecoveryCycle"];
   private deviceId: string | undefined;
   readonly poolAssignment?: PoolAssignmentService;
   readonly poolStatistics?: PoolConfigurationStatisticsService;
@@ -277,25 +275,6 @@ export class MdkV2Adapter implements MinerAdapter {
     if (followAsicHealth) {
       this.streamHashboardStatus = (identifier, params) =>
         followHashboardStatus(followAsicHealth, identifier, this.decorate(params));
-    }
-    // Outlet switches are Connect-only too. The REST client is generated with
-    // the feed write and the recovery read, but Fleet's miner proxy forwards
-    // neither route, so a Fleet-hosted view must not offer the switches.
-    if (followAsicHealth) {
-      this.setPowerFeedState = async (powerFeedId, enabled, params = {}) => {
-        await client.powerServiceSetPowerFeedState({ powerFeedId }, { disabled: !enabled }, this.decorate(params));
-      };
-      // Firmware without the recovery read has no recovery cycles to wait for.
-      // Any other failure is thrown, so the caller cannot take it for "no cycle".
-      this.getActivePowerRecoveryCycle = async (params = {}) => {
-        try {
-          const { data } = await client.powerServiceGetActivePowerRecoveryCycle(this.decorate(params));
-          return recoveryCycle(data);
-        } catch (error) {
-          if ((error as { error?: { code?: number } })?.error?.code === Code.Unimplemented) return null;
-          throw error;
-        }
-      };
     }
     // Board history is Connect-only as well. The REST client is generated with
     // these reads, but Fleet's miner proxy forwards none of their routes, so
@@ -866,6 +845,25 @@ export class MdkV2Adapter implements MinerAdapter {
     throw new Error(
       "The command was sent, but the controller could not confirm it. Check the current setting before trying again.",
     );
+  }
+
+  /** Both transports carry the outlet switch, and Fleet's miner proxy forwards it. */
+  async setPowerFeedState(powerFeedId: string, enabled: boolean, params: AdapterRequestOptions = {}) {
+    await this.client.powerServiceSetPowerFeedState({ powerFeedId }, { disabled: !enabled }, this.decorate(params));
+  }
+
+  /**
+   * Firmware without the recovery read has no recovery cycles to wait for. Any other failure is
+   * thrown, so the caller cannot take it for "no cycle".
+   */
+  async getActivePowerRecoveryCycle(params: AdapterRequestOptions = {}) {
+    try {
+      const { data } = await this.client.powerServiceGetActivePowerRecoveryCycle(this.decorate(params));
+      return recoveryCycle(data);
+    } catch (error) {
+      if ((error as { error?: { code?: number } })?.error?.code === Code.Unimplemented) return null;
+      throw error;
+    }
   }
 
   async getModulePowerFeed(target: ModulePowerFeedTarget, params: AdapterRequestOptions = {}) {

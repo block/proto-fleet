@@ -46,12 +46,14 @@ var (
 	permsRunIn       = []string{authz.PermMinerStartMining, authz.PermMinerStopMining, authz.PermMinerSetPowerTarget}
 	// Same write set as the Fleet equipment commands (authorizeEquipmentWrite).
 	permsEquipment    = []string{authz.PermMinerSetCoolingMode, authz.PermMinerSetPowerTarget}
+	permsPowerFeed    = []string{authz.PermContainerPowerFeed}
 	capMining         = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_MINING
 	capIdentify       = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_IDENTIFY
 	capPowerTarget    = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_POWER_TARGET
 	capPlantControls  = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_PLANT_CONTROLS
 	capRunIn          = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_RUN_IN
 	capPlantAlarms    = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_PLANT_ALARMS
+	capPowerFeeds     = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_POWER_FEEDS
 	setContainerCtrl  = new(commandtype.SetContainerControl)
 	setTankMiningKind = new(commandtype.SetTankMining)
 )
@@ -76,6 +78,8 @@ var v2AllowlistedEndpoints = []v2Endpoint{
 	{method: http.MethodGet, rest: "pools", permissions: permsRead},
 	{method: http.MethodGet, rest: "pools/diagnostics", permissions: permsRead},
 	{method: http.MethodGet, rest: "power/container/controls", permissions: permsRead},
+	{method: http.MethodGet, rest: "power/feeds", permissions: permsRead},
+	{method: http.MethodGet, rest: "power/recovery/active", permissions: permsRead},
 	{method: http.MethodGet, rest: "hashboards/" + strings.Repeat(macOctetPattern+":", 5) + macOctetPattern, permissions: permsRead},
 	{method: http.MethodGet, rest: "hashboards/*/asics", permissions: permsRead},
 	{method: http.MethodPut, rest: "mining/target-power", commandKind: new(commandtype.SetPowerTarget), permissions: permsPowerTarget, capability: capPowerTarget},
@@ -102,6 +106,8 @@ var v2AllowlistedEndpoints = []v2Endpoint{
 	// Alarm commands have no readback, so they stay unclassified and keep recovery evidence.
 	{method: http.MethodPost, rest: "power/container/alarm/mute", permissions: permsEquipment, capability: capPlantAlarms},
 	{method: http.MethodPost, rest: "power/container/alarm/reset", permissions: permsEquipment, capability: capPlantAlarms},
+	// A feed write sets a target state without readback; the module inspection confirms it.
+	{method: http.MethodPost, rest: "power/feeds/*/state", permissions: permsPowerFeed, capability: capPowerFeeds},
 }
 
 // v2EndpointPermissions returns the table permissions for an allowlisted MDK v2

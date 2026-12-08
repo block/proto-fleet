@@ -58,6 +58,9 @@ func TestDirectContainerProxyForwardsEmbeddedWrites(t *testing.T) {
 	for _, action := range []struct{ method, path, body string }{
 		{http.MethodPost, "power/container/alarm/mute", `{}`},
 		{http.MethodPost, "power/container/alarm/reset", `{}`},
+		{http.MethodPost, "power/feeds/pdu-1-outlet-3/state", `{"disabled":true}`},
+		{http.MethodGet, "power/feeds", ""},
+		{http.MethodGet, "power/recovery/active", ""},
 	} {
 		t.Run(action.method+" "+action.path, func(t *testing.T) {
 			var forwarded string

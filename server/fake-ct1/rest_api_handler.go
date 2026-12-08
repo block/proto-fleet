@@ -34,6 +34,9 @@ func NewRESTApiHandler(state *ContainerState) *RESTApiHandler {
 	return &RESTApiHandler{state: state}
 }
 
+// native serves REST routes that share the gRPC implementation.
+func (h *RESTApiHandler) native() *grpcAPI { return &grpcAPI{state: h.state} }
+
 // RegisterRoutes wires the implemented v2 endpoints onto mux.
 //
 // Routes are method-qualified and use Go 1.22+ path wildcards ({moduleId},
@@ -68,6 +71,14 @@ func (h *RESTApiHandler) RegisterRoutes(mux *http.ServeMux) {
 	register("POST /api/v2/power/container/alarm/mute", h.handleContainerAlarm((*ContainerState).muteContainerAlarm))
 	register("POST /api/v2/power/container/alarm/reset", h.handleContainerAlarm((*ContainerState).resetContainerAlarm))
 	register("POST /api/v2/power/feeds/{powerFeedId}/state", h.handlePowerFeedState)
+	register("GET /api/v2/power/feeds", func(w http.ResponseWriter, r *http.Request) {
+		response, err := h.native().ListPowerFeeds(r.Context(), &mdk.ListPowerFeedsRequest{})
+		writeProtoJSON(w, response, err)
+	})
+	register("GET /api/v2/power/recovery/active", func(w http.ResponseWriter, r *http.Request) {
+		response, err := h.native().GetActivePowerRecoveryCycle(r.Context(), &mdk.GetActivePowerRecoveryCycleRequest{})
+		writeProtoJSON(w, response, err)
+	})
 
 	// Mining status and global lifecycle.
 	register("GET /api/v2/mining/status", h.handleMiningStatus)

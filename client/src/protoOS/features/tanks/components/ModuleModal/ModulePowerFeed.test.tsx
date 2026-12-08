@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import ModulePowerFeed, { HOSTED_POWER_FEED_REASON } from "./ModulePowerFeed";
+import ModulePowerFeed from "./ModulePowerFeed";
 import { modulePowerFeedTarget } from "./useModulePowerFeed";
 import type { ModulePowerFeedInspection } from "@/protoOS/api/adapters/types";
 import type { ModuleNode, TankNode } from "@/protoOS/store/contract";
@@ -113,11 +113,11 @@ it("reports a failed read and retries on request", async () => {
   await screen.findByText("Outlet");
 });
 
-it("does not read through Fleet's miner proxy", () => {
+it("reads through Fleet's miner proxy", async () => {
   mocks.isFleetHosted = true;
   render(<ModulePowerFeed module={module} tank={tank} />);
-  expect(screen.getByText(HOSTED_POWER_FEED_REASON)).toBeTruthy();
-  expect(mocks.adapter.getModulePowerFeed).not.toHaveBeenCalled();
+  await screen.findByText("Outlet");
+  expect(mocks.adapter.getModulePowerFeed).toHaveBeenCalledTimes(1);
 });
 
 it("is absent for adapters without feed reads", () => {
