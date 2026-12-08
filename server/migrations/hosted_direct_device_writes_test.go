@@ -2,6 +2,7 @@ package migrations_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"testing"
@@ -200,18 +201,41 @@ func TestRetiredIdentityLookupUsesOutstandingIndex(t *testing.T) {
 	require.NoError(t, err)
 	_, err = database.DB.ExecContext(t.Context(), "ANALYZE device")
 	require.NoError(t, err)
+	recorder := &retiredIdentityQueryRecorder{DBTX: database.DB}
+	q = sqlc.New(recorder)
+	drained, err := q.IsRetiredDeviceWriteDrained(t.Context(), []string{fmt.Sprintf("org:%d:serial:39999", user.OrganizationID)})
+	require.NoError(t, err)
+	require.True(t, drained, "completed retained history must not block admission")
 	var plan []byte
-	require.NoError(t, database.DB.QueryRowContext(t.Context(), `EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) SELECT EXISTS(SELECT 1 WHERE NOT EXISTS(
- SELECT 1 FROM device_write_attempt a JOIN device d ON d.id=a.device_id WHERE d.deleted_at IS NOT NULL AND a.status NOT IN ('complete','resolved') AND a.identity_keys && $1::text[]))`, []string{fmt.Sprintf("org:%d:serial:40000", user.OrganizationID)}).Scan(&plan))
+	require.NoError(t, database.DB.QueryRowContext(t.Context(), "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+recorder.query, recorder.args...).Scan(&plan))
 	require.True(t, json.Valid(plan))
 	require.Contains(t, string(plan), "idx_device_write_attempt_outstanding_identity_keys")
 	t.Logf("retired identity lookup over 40000 attempts: %s", plan)
-	drained, err := q.IsRetiredDeviceWriteDrained(t.Context(), []string{fmt.Sprintf("org:%d:serial:40000", user.OrganizationID)})
+	drained, err = q.IsRetiredDeviceWriteDrained(t.Context(), []string{fmt.Sprintf("org:%d:serial:40000", user.OrganizationID)})
 	require.NoError(t, err)
 	require.False(t, drained)
-	drained, err = q.IsRetiredDeviceWriteDrained(t.Context(), []string{fmt.Sprintf("org:%d:serial:39999", user.OrganizationID)})
+
+	activeDevice := database.CreateDevice(user.OrganizationID, "proto")
+	require.NoError(t, q.EnsureDeviceWriteFences(t.Context(), []int64{activeDevice.DatabaseID}))
+	activeKey := fmt.Sprintf("org:%d:serial:active-miner", user.OrganizationID)
+	_, err = database.DB.ExecContext(t.Context(), `INSERT INTO device_write_attempt(attempt_id,device_id,organization_id,epoch,status,owner_instance_id,identity_snapshot,identity_keys,finished_at)
+ VALUES($1,$2,$3,0,'unknown',$4,'{}',ARRAY[$5::text],statement_timestamp())`, uuid.New(), activeDevice.DatabaseID, user.OrganizationID, uuid.New(), activeKey)
 	require.NoError(t, err)
-	require.True(t, drained, "completed retained history must not block admission")
+	drained, err = q.IsRetiredDeviceWriteDrained(t.Context(), []string{activeKey})
+	require.NoError(t, err)
+	require.True(t, drained, "an unknown attempt for an active device must not block the retired identity lookup")
+}
+
+type retiredIdentityQueryRecorder struct {
+	sqlc.DBTX
+	query string
+	args  []any
+}
+
+func (db *retiredIdentityQueryRecorder) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	db.query = query
+	db.args = args
+	return db.DBTX.QueryRowContext(ctx, query, args...)
 }
 
 func TestHostedUpgradePreflightPreservesCheckpointAndHistory(t *testing.T) {
