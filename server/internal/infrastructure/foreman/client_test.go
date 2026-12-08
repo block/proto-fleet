@@ -188,3 +188,32 @@ func TestNewClient_SanitizesClientID(t *testing.T) {
 		})
 	}
 }
+
+// foremanMinersPage is a miners page in the shape that the Foreman API returns.
+// The test doubles in this file encode the Go model, thus they cannot detect a
+// difference between the model and the API.
+const foremanMinersPage = `{"limit":500,"offset":0,"total":2,"results":[
+{"id":16507035,"client":"Host","name":"Sample miner 01","platform":"ASIC","type":{"id":170,"name":"Antminer S19 Pro"},"ip":"10.255.0.2","apiPort":4028,"mac":"02:56:4d:00:00:00","serial":"VM0001","psuSerial":null,"description":"","pickaxe":6562213,"created":"2026-12-08T12:31:11.381725Z","lastUpdated":null,"seen":false,"active":true,"status":"pending","powerMode":"normal","location":null,"firmware":{"author":"stock","version":null},"network":{"ip":"10.255.0.2"},"state":"deployed","tags":["replace-fan","row-a"],"pools":[]},
+{"id":16507036,"client":"Host","name":"Sample miner 02","platform":"ASIC","type":{"id":171,"name":"Antminer T21"},"ip":"10.255.0.3","apiPort":4028,"mac":"02:56:4D:00:00:01","serial":"VM0002","psuSerial":null,"description":"","pickaxe":6562213,"created":"2026-12-08T12:31:22.000000Z","lastUpdated":null,"seen":false,"active":true,"status":"pending","powerMode":"normal","location":null,"firmware":{"author":"stock","version":null},"network":{"ip":"10.255.0.3"},"state":"deployed","tags":[],"pools":[]}
+]}`
+
+func TestListMiners_DecodesTagsAsStrings(t *testing.T) {
+	// Arrange
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(foremanMinersPage))
+	}))
+	defer server.Close()
+
+	client := NewClient("key", "456")
+	client.baseURL = server.URL
+
+	// Act
+	miners, err := client.ListMiners(context.Background())
+
+	// Assert
+	require.NoError(t, err)
+	require.Len(t, miners, 2)
+	assert.Equal(t, []string{"replace-fan", "row-a"}, miners[0].Tags)
+	assert.Empty(t, miners[1].Tags)
+}
