@@ -429,6 +429,7 @@ const SingleMinerActionsMenu = ({
     <>
       {workerNameReview}
       <RowActionsMenu
+        hideDisabledActions
         actions={rowActions}
         ariaLabel="Miner actions"
         testIdPrefix="single-miner-actions-popover"

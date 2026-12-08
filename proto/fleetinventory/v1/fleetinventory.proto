@@ -126,6 +126,8 @@ message ListInventoryRequest {
 }
 
 message InventoryItem {
+ // Last known parent-container mode; not write readiness.
+ containers.v1.MiningGroupObservation mining_groups = 31;
  common.v1.EquipmentCoverage coverage = 29;
   EntityRef ref = 1;
   string name = 2;

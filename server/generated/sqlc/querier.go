@@ -1448,6 +1448,8 @@ type Querier interface {
 	IsDeletionUnpairIdentityCurrent(ctx context.Context, arg IsDeletionUnpairIdentityCurrentParams) (bool, error)
 	IsDeviceWriteFenceDrained(ctx context.Context, arg IsDeviceWriteFenceDrainedParams) (bool, error)
 	IsFleetNodeHAStandby(ctx context.Context, arg IsFleetNodeHAStandbyParams) (bool, error)
+	// Filter by identity and status before the retirement join so the existence
+	// check can use the partial identity index even when no attempt matches.
 	IsRetiredDeviceWriteDrained(ctx context.Context, identityKeys []string) (bool, error)
 	IssueHostedReport(ctx context.Context, arg IssueHostedReportParams) (HostedReport, error)
 	LatestIssuedHostedReport(ctx context.Context, arg LatestIssuedHostedReportParams) (HostedReport, error)
@@ -3144,9 +3146,8 @@ type Querier interface {
 	// them are unaffected.
 	UpdateCurtailmentTargetState(ctx context.Context, arg UpdateCurtailmentTargetStateParams) (int64, error)
 	// Renames a custom role. Locked to is_builtin = FALSE so no built-in
-	// row can be modified through this path; ADMIN and FIELD_TECH have
-	// their own per-org editor that goes through a different code path
-	// because their seed identity (builtin_key) must be preserved.
+	// row can be modified through this path. No RPC modifies a built-in
+	// role.
 	UpdateCustomRoleName(ctx context.Context, arg UpdateCustomRoleNameParams) error
 	UpdateDeviceCustomNames(ctx context.Context, arg UpdateDeviceCustomNamesParams) (int64, error)
 	// PostgreSQL equivalent of UPDATE with INNER JOIN

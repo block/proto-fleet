@@ -73,7 +73,17 @@ message ContainerHA {
  bool degraded = 2;
  bool stale = 3;
 }
+// Last successful observation for display only. Writes must validate current state.
+message MiningGroupObservation {
+  bool supported = 1;
+  bool enabled = 2;
+  google.protobuf.Timestamp observed_at = 3;
+  string status = 4;
+  bool can_resume_deactivation = 5;
+}
+
 message Container {
+ MiningGroupObservation mining_groups = 24;
  // Latest accepted board inventory without physical placement.
  repeated UnlocatedHashboard unlocated_boards = 23;
  // Missing or stale HA evidence must be shown as degraded redundancy.

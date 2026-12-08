@@ -3,18 +3,7 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/lefthook-lib.sh"
 
-if (("$#" == 0)); then
-  exit 0
-fi
-
-existing_files=()
-while IFS= read -r -d '' file; do
-  existing_files+=("$file")
-done < <(collect_existing_files "$@")
-
-if ((${#existing_files[@]} == 0)); then
-  exit 0
-fi
+load_existing_files "$@" || exit 0
 
 # No require_fully_staged — buf lint is read-only (no stage_fixed).
 

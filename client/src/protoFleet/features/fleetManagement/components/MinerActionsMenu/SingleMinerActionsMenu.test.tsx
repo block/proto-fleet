@@ -244,7 +244,7 @@ describe("SingleMinerActionsMenu", () => {
       popoverActions: [
         {
           action: settingsActions.miningPool,
-          title: "Edit pool",
+          title: "Edit pool configuration",
           icon: null,
           actionHandler: vi.fn(),
           requiresConfirmation: false,
@@ -380,7 +380,7 @@ describe("SingleMinerActionsMenu", () => {
       popoverActions: [
         {
           action: settingsActions.miningPool,
-          title: "Edit pool",
+          title: "Edit pool configuration",
           icon: null,
           actionHandler: vi.fn(),
           requiresConfirmation: false,
@@ -532,7 +532,7 @@ describe("SingleMinerActionsMenu", () => {
       popoverActions: [
         {
           action: settingsActions.miningPool,
-          title: "Edit pool",
+          title: "Edit pool configuration",
           icon: null,
           actionHandler: vi.fn(),
           requiresConfirmation: false,
@@ -658,7 +658,7 @@ describe("SingleMinerActionsMenu", () => {
       },
       {
         action: settingsActions.miningPool,
-        title: "Edit pool",
+        title: "Edit pool configuration",
         icon: null,
         actionHandler: vi.fn(),
         requiresConfirmation: false,
@@ -739,7 +739,7 @@ describe("SingleMinerActionsMenu", () => {
       expect(screen.getByText("View miner")).toBeInTheDocument();
       expect(screen.queryByText("Reboot")).not.toBeInTheDocument();
       expect(screen.queryByText("Blink LEDs")).not.toBeInTheDocument();
-      expect(screen.queryByText("Edit pool")).not.toBeInTheDocument();
+      expect(screen.queryByText("Edit pool configuration")).not.toBeInTheDocument();
       expect(screen.queryByTestId("refreshStatus-popover-button")).not.toBeInTheDocument();
     });
 
@@ -781,7 +781,7 @@ describe("SingleMinerActionsMenu", () => {
 
       expect(screen.getByText("Reboot")).toBeInTheDocument();
       expect(screen.getByText("Blink LEDs")).toBeInTheDocument();
-      expect(screen.getByText("Edit pool")).toBeInTheDocument();
+      expect(screen.getByText("Edit pool configuration")).toBeInTheDocument();
       expect(screen.getByText("Unpair")).toBeInTheDocument();
     });
   });
@@ -799,7 +799,7 @@ describe("SingleMinerActionsMenu", () => {
       popoverActions: [
         {
           action: settingsActions.miningPool,
-          title: "Edit pool",
+          title: "Edit pool configuration",
           icon: null,
           actionHandler: vi.fn(),
           requiresConfirmation: false,

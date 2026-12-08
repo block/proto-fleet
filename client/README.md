@@ -83,6 +83,54 @@ FLEET_PROXY_URL=http://127.0.0.1:4000
 
 Routes `/api-proxy` requests to the fleet server. If you are implementing a new API endpoint, you may need to add the path to `vite.config.ts`.
 
+## Fleet equipment action menus
+
+Shared actions use this order for buildings, containers, racks, tanks, miners,
+modules, and hashboards. Each menu includes only the actions that apply.
+
+1. Open details or refresh status.
+2. Stop or sleep, start or wake, then reboot.
+3. Identify equipment with LEDs, then read or download logs.
+4. Set power and cooling.
+5. Edit pool configuration, update worker names, then configure mining groups.
+6. Update firmware, then controller software.
+7. Rename, then add to site, building, rack, or group.
+8. Manage security, then unpair.
+
+Dividers separate these groups. Pool editing and worker-name updates stay together.
+Building and rack menus do not offer worker-name updates. Container pool and
+worker-name actions are available only when mining groups are disabled. Worker-name
+updates use the pool review flow and append the name to pool usernames. When
+mining groups are enabled, containers with a retained whole-container assignment
+offer **Remove container pool assignment**. This uses authenticated removal review
+and keeps device settings. It does not offer whole-container pool editing.
+Equipment menus hide actions that do not apply. A menu with no visible actions
+has no ellipsis button.
+
+CT1 menus use the last successful mining-group observation from container and
+module list data. The existing background worker collects this state. Menus do
+not request live mining-group observations. The display mode remains available
+when a refresh clears write readiness or fails. Unknown mode and unsupported
+firmware hide pool actions. Module and hashboard pool editing requires enabled
+groups on every selected container.
+
+Pool and worker-name actions check live state when selected and before a new
+review. Bulk checks run once per distinct controller, with at most four concurrent
+reads. The dialog reports a changed mode or unavailable controller before opening
+the form. Mining-group enable/disable dialogs retain their live readiness checks.
+
+Connection failures, stale observations, suspended groups, and pending changes
+do not hide applicable pool actions. Hashboard actions require a known occupied
+board identity, but do not require fresh telemetry. Existing review, confirmation,
+and server execution checks still enforce readiness and permissions. Mining
+start/stop actions retain the server's capability checks. Transient failures retain
+known options for the same selection. Hidden mining controls retry with increasing delays,
+from about four seconds to at most one minute, with jitter to spread requests.
+Checks pause while the page is hidden and resume when it becomes visible.
+Permanent RPC errors stop retries. The server checks mining permission, including
+site-scoped grants. Mining-option retries stop when any action is available,
+including LED or pool actions.
+
 ## Building
 
 ```bash

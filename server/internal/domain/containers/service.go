@@ -100,7 +100,7 @@ func Project(rows []sqlc.ListContainersRow, canRead func(*int64) (bool, error)) 
 		if !allowed {
 			continue
 		}
-		c := &pb.Container{Id: r.ID, DeviceIdentifier: r.DeviceIdentifier, Name: r.Name, Stale: true}
+		c := &pb.Container{MiningGroups: ProjectMiningGroupObservation(r.MiningGroups), Id: r.ID, DeviceIdentifier: r.DeviceIdentifier, Name: r.Name, Stale: true}
 		if r.HaObservedAt.Valid && r.HaDegraded.Valid {
 			c.Ha = &pb.ContainerHA{ObservedAt: timestamppb.New(r.HaObservedAt.Time), Degraded: r.HaDegraded.Bool, Stale: observationStale(r.HaObservedAt.Time, now)}
 		}

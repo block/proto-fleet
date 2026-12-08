@@ -392,7 +392,7 @@ const PoolModal = ({
     <Modal
       open={open}
       buttons={modalButtons}
-      title={mode === "add" ? "Add pool" : "Edit pool"}
+      title={mode === "add" ? "Add pool" : "Edit pool configuration"}
       onDismiss={onDismiss}
       divider={false}
       size={modalSize}

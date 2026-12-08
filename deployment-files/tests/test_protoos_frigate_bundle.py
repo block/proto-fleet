@@ -1132,6 +1132,10 @@ class CommandLineTests(TemporaryDirectoryCase):
 
 GOLDEN_DEB = FIXTURES / f"proto-os_{TAG}_all.deb"
 GOLDEN_STATEMENT = FIXTURES / f"proto-os_{TAG}_all.deb.statement.json"
+# The golden statement is historical test data. Frigate wrote it for the
+# retired internal repository, and the statement bytes contain that name. Keep
+# this value equal to the fixture. To change it, generate the fixture again
+# with the command in the module docstring.
 GOLDEN_REPOSITORY = "btc-mining/proto-fleet-internal"
 GOLDEN_ISSUED_AT = "2026-11-18T12:00:00Z"
 SIGN_SCRIPT = TESTS.parent / "scripts/sign-protoos-release.sh"
