@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -11,6 +12,7 @@ import (
 	collectionpb "github.com/block/proto-fleet/server/generated/grpc/collection/v1"
 	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	"github.com/block/proto-fleet/server/internal/domain/collection"
+	"github.com/block/proto-fleet/server/internal/domain/deviceresolver"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	models "github.com/block/proto-fleet/server/internal/domain/miner/models"
 	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
@@ -217,6 +219,38 @@ func (imp *Importer) buildExistingCollectionMap(ctx context.Context) map[collect
 	return existing
 }
 
+// maxDevicesPerRequest is the maximum number of devices that the collection
+// service accepts in one device selector.
+const maxDevicesPerRequest = deviceresolver.MaxDeviceIdentifiers
+
+// splitDeviceIDs divides deviceIDs into the devices that one request can hold
+// and the remaining devices.
+func splitDeviceIDs(deviceIDs []string) (first, rest []string) {
+	if len(deviceIDs) <= maxDevicesPerRequest {
+		return deviceIDs, nil
+	}
+	return deviceIDs[:maxDevicesPerRequest], deviceIDs[maxDevicesPerRequest:]
+}
+
+// addDevicesToGroup adds the devices to the group and returns the number of
+// devices that became members. A group can have more devices than one request
+// can hold, thus it sends the devices in parts.
+func (imp *Importer) addDevicesToGroup(ctx context.Context, groupID int64, name string, deviceIDs []string) int32 {
+	var added int32
+	for part := range slices.Chunk(deviceIDs, maxDevicesPerRequest) {
+		resp, err := imp.collectionManager.AddDevicesToGroup(ctx, collection.AddDevicesToGroupParams{
+			TargetGroupID:  groupID,
+			DeviceSelector: deviceSelector(part),
+		})
+		if err != nil {
+			slog.Warn("failed to add devices to group", "group", name, "devices", len(part), "error", err)
+			continue
+		}
+		added += int32(resp.AddedCount) //nolint:gosec // bounded by device count
+	}
+	return added
+}
+
 // deviceSelector builds a DeviceSelector for a list of device identifiers.
 func deviceSelector(deviceIDs []string) *commonpb.DeviceSelector {
 	if len(deviceIDs) == 0 {
@@ -302,24 +336,16 @@ func (imp *Importer) createGroupsAndRacks(ctx context.Context, orgID int64, data
 
 		if existingID, ok := existingCollections[key]; ok {
 			// Existing group — just add devices
-			if len(deviceIDs) > 0 {
-				resp, err := imp.collectionManager.AddDevicesToGroup(ctx, collection.AddDevicesToGroupParams{
-					TargetGroupID:  existingID,
-					DeviceSelector: deviceSelector(deviceIDs),
-				})
-				if err != nil {
-					slog.Warn("failed to add devices to group", "group", g.Name, "error", err)
-				} else {
-					devicesAssigned += int32(resp.AddedCount) //nolint:gosec // bounded by device count
-				}
-			}
+			devicesAssigned += imp.addDevicesToGroup(ctx, existingID, g.Name, deviceIDs)
 		} else {
-			// New group — create with devices atomically
+			// New group — create with devices atomically. The devices that
+			// one request cannot hold are added after the group exists.
+			first, rest := splitDeviceIDs(deviceIDs)
 			resp, err := imp.collectionManager.CreateCollection(ctx, &collectionpb.CreateCollectionRequest{
 				Type:           collectionpb.CollectionType_COLLECTION_TYPE_GROUP,
 				Label:          g.Name,
 				Description:    g.Description,
-				DeviceSelector: deviceSelector(deviceIDs),
+				DeviceSelector: deviceSelector(first),
 			})
 			if err != nil {
 				if !isDuplicateError(err) {
@@ -328,15 +354,8 @@ func (imp *Importer) createGroupsAndRacks(ctx context.Context, orgID int64, data
 				}
 				// Race: group was created after we built existingCollections — refresh and add devices.
 				existingCollections = imp.buildExistingCollectionMap(ctx)
-				if existingID, ok := existingCollections[key]; ok && len(deviceIDs) > 0 {
-					if addResp, addErr := imp.collectionManager.AddDevicesToGroup(ctx, collection.AddDevicesToGroupParams{
-						TargetGroupID:  existingID,
-						DeviceSelector: deviceSelector(deviceIDs),
-					}); addErr != nil {
-						slog.Warn("failed to add devices to group after duplicate", "group", g.Name, "error", addErr)
-					} else {
-						devicesAssigned += int32(addResp.AddedCount) //nolint:gosec // bounded by device count
-					}
+				if existingID, ok := existingCollections[key]; ok {
+					devicesAssigned += imp.addDevicesToGroup(ctx, existingID, g.Name, deviceIDs)
 				}
 				continue
 			}
@@ -345,6 +364,9 @@ func (imp *Importer) createGroupsAndRacks(ctx context.Context, orgID int64, data
 			// A subsequent group with the same name adds its devices to this group.
 			if created := resp.GetCollection(); created != nil {
 				existingCollections[key] = created.GetId()
+				devicesAssigned += imp.addDevicesToGroup(ctx, created.GetId(), g.Name, rest)
+			} else if len(rest) > 0 {
+				slog.Warn("failed to add devices to group: the created group has no ID", "group", g.Name, "devices", len(rest))
 			}
 		}
 	}
