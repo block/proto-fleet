@@ -21,7 +21,6 @@ function resourceReadingTime(observedAtMs: number | undefined, nowMs: number) {
 }
 
 function emptyReadingsMessage(resource: ResourceState) {
-  if (resource.status === "error") return "Could not read controller resources.";
   if (resource.status === "idle" || (resource.status === "loading" && resource.updatedAtMs === undefined)) {
     return "Loading controller resources…";
   }
@@ -39,13 +38,18 @@ export default function ControllerResourcesPanel({
   retained: boolean;
   nowMs: number;
 }) {
+  const readFailed = retained || resource.status === "error";
   return (
     <Panel>
       <h3 className="mb-2 text-emphasis-300">Controller resources</h3>
+      {readFailed ? (
+        <p role="alert" className="text-300 text-text-critical">
+          {sample ? "Latest resource reading unavailable." : "Could not read controller resources."}
+        </p>
+      ) : null}
       {sample ? (
         <>
-          <p className="mb-6 text-300 text-text-primary-70">
-            {retained ? "Latest resource reading unavailable. " : null}
+          <p className="mb-6 text-300 break-words text-text-primary-70">
             {sample.controller ? `${sample.controller} · ` : null}
             {resourceReadingTime(sample.observedAtMs, nowMs)}
           </p>
@@ -60,15 +64,12 @@ export default function ControllerResourcesPanel({
             />
           </dl>
         </>
-      ) : (
-        <p aria-live="polite" className="text-300">
+      ) : null}
+      {!sample && !readFailed ? (
+        <p aria-live="polite" className="text-300 text-text-primary-70">
           {emptyReadingsMessage(resource)}
         </p>
-      )}
-      <p className="mt-4 text-300 text-text-primary-70">
-        ProtoOS has no readings for disk read and write speeds, database queries per second, database transfer speed, or
-        query response time.
-      </p>
+      ) : null}
     </Panel>
   );
 }

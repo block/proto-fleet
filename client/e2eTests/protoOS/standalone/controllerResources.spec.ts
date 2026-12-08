@@ -13,6 +13,5 @@ test("reads controller resources from the CT1 simulator", async ({ page }) => {
     await expect(container.controllerReading("Firmware CPU usage")).toHaveText("10%");
     await expect(container.controllerReading("Firmware memory used")).toHaveText("256.0 MB");
     await expect(container.controllerReading("Database")).toHaveText("Connected");
-    await expect(container.unavailableReadingsNotice()).toBeVisible();
   });
 });

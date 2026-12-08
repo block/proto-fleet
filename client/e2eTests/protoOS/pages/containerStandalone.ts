@@ -79,10 +79,6 @@ export class ContainerStandalonePage {
     return this.controllers().getByText(label, { exact: true }).locator("..").getByRole("definition");
   }
 
-  unavailableReadingsNotice() {
-    return this.controllers().getByText(/ProtoOS has no readings for disk read and write speeds/);
-  }
-
   diagramCanvas() {
     return this.schematic().getByRole("group", { name: "Diagram canvas", exact: true });
   }

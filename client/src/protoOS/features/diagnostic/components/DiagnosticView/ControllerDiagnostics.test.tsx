@@ -212,7 +212,7 @@ describe("ControllerDiagnostics", () => {
     await screen.findByText("Could not read controller health.");
     expect(screen.getByText("Loading controller resources…")).toBeVisible();
     act(() => systemInfo.setError("Request timed out"));
-    expect(screen.getByText("Could not read controller resources.")).toBeVisible();
+    expect(screen.getByText("Could not read controller resources.")).toHaveRole("alert");
     act(() => systemInfo.setSystemInfo(toCanonicalSystemInfo({ info: { id: "ct1-a" } })));
     expect(screen.getByText("No resource readings available.")).toBeVisible();
     act(() => systemInfo.setPending(true));
@@ -288,7 +288,8 @@ describe("ControllerDiagnostics", () => {
     report("ct1-a");
     report("ct1-a");
     expect(cpu()).toHaveTextContent("12%");
-    expect(screen.getByText(/Latest resource reading unavailable/)).toHaveTextContent("ct1-a");
+    expect(screen.getByRole("alert")).toHaveTextContent(/^Latest resource reading unavailable\.$/);
+    expect(screen.getByText(/ct1-a · Reading time unknown/)).toBeVisible();
     report("ct1-a", 18);
     expect(cpu()).toHaveTextContent("18%");
     expect(screen.queryByText(/Latest resource reading unavailable/)).not.toBeInTheDocument();
