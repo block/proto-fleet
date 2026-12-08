@@ -1,5 +1,5 @@
 import { ComponentType, Fragment, ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { matchPath, useLocation } from "react-router-dom";
 
 import AuthenticatedShell from "./AuthenticatedShell";
 import ErrorCallout from "./ErrorCallout";
@@ -356,7 +356,9 @@ const App = ({
   // LOADING STATES
   // ============================================================================
   // Skip the mining driver check during onboarding since the miner may not be fully operational yet
-  if (!isFleetHosted && (!isWebServerRunning || (!isOnboardingRoute && !isMiningDriverRunning))) {
+  // A CT1 identity is available only after system info loaded. Keep Systems mounted so it can show a failed refresh.
+  const keepSystemsOpen = deviceType === "container" && matchPath("/systems", pathname) && !isUpdateInProgress;
+  if (!isFleetHosted && ((!isWebServerRunning && !keepSystemsOpen) || (!isOnboardingRoute && !isMiningDriverRunning))) {
     return (
       <>
         <BootingUp />
@@ -405,6 +407,7 @@ const App = ({
   // ============================================================================
   return (
     <ErrorBoundary>
+      {!isFleetHosted && !isWebServerRunning ? <ContainerFrigateUpdateDowntime /> : null}
       {canAccessProtectedApi ? <AuthenticatedShell reloadSystemInfo={reloadSystemInfo} /> : null}
 
       {isFleetHosted ? (

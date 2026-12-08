@@ -394,6 +394,32 @@ describe("App auth gating", () => {
     expect(callout).toHaveAttribute("data-pools-configured", "true");
   });
 
+  it("keeps initialized CT1 Systems mounted across a failed refresh and still detects update downtime", () => {
+    mocks.useLocation.mockReturnValue({ pathname: "/systems", state: null });
+    mocks.useIsWebServerRunning.mockReturnValue(false);
+    const systems = () => (
+      <App title="Systems">
+        <div>Controller readings</div>
+      </App>
+    );
+    const view = render(systems());
+    expect(screen.getByText("booting")).toBeVisible();
+
+    mocks.useDeviceType.mockReturnValue("container");
+    mocks.useIsWebServerRunning.mockReturnValue(true);
+    view.rerender(systems());
+    const readings = screen.getByText("Controller readings");
+    mocks.useIsWebServerRunning.mockReturnValue(false);
+    view.rerender(systems());
+    expect(screen.getByText("Controller readings")).toBe(readings);
+    expect(screen.getByText("update during downtime")).toBeVisible();
+
+    mocks.useFirmwareUpdateInstalling.mockReturnValue(true);
+    view.rerender(systems());
+    expect(screen.getByText("booting")).toBeVisible();
+    expect(screen.queryByText("Controller readings")).not.toBeInTheDocument();
+  });
+
   describe("route prefetch boot gate", () => {
     it("does not call prefetchRoutes while isWebServerRunning is false", () => {
       mocks.useIsWebServerRunning.mockReturnValue(false);
