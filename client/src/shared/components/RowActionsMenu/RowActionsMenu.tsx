@@ -11,6 +11,7 @@ import Row from "@/shared/components/Row";
 import { positions } from "@/shared/constants";
 import { useClickOutside } from "@/shared/hooks/useClickOutside";
 import { useWindowDimensions } from "@/shared/hooks/useWindowDimensions";
+import { filterActionsKeepingDividers } from "@/shared/utils/filterActionsKeepingDividers";
 
 export interface RowAction {
   label: string;
@@ -131,16 +132,19 @@ const RowActionsMenuInner = ({
     ignoreSelectors: [".popover-content", `[data-testid="${popoverTestId}"]`],
   });
 
-  const visibleActions: RowAction[] = [];
-  for (const action of actions) {
-    if (action.hidden || (hideDisabledActions && action.disabled)) {
-      if (action.showGroupDivider && visibleActions.length) {
-        visibleActions[visibleActions.length - 1].showGroupDivider = true;
-      }
-    } else {
-      visibleActions.push({ ...action });
-    }
-  }
+  // Assign duplicate occurrences before filtering, so hiding another row does
+  // not change the identity of a surviving action. Prefer explicit test IDs.
+  const occurrences = new Map<string, number>();
+  const keyedActions = actions.map((action) => {
+    const identity = action.testId ?? action.label;
+    const occurrence = occurrences.get(identity) ?? 0;
+    occurrences.set(identity, occurrence + 1);
+    return { ...action, rowKey: JSON.stringify([identity, occurrence]) };
+  });
+  const visibleActions = filterActionsKeepingDividers(
+    keyedActions,
+    (action) => !action.hidden && !(hideDisabledActions && action.disabled),
+  );
 
   if (!visibleActions.length) return null;
 
@@ -196,7 +200,7 @@ const RowActionsMenuInner = ({
           testId={popoverTestId}
         >
           {visibleActions.map((action, index) => (
-            <Fragment key={action.testId ?? action.label}>
+            <Fragment key={action.rowKey}>
               <div
                 className={action.disabled ? "px-4 opacity-50" : "px-4"}
                 title={action.disabled ? action.disabledReason : undefined}

@@ -124,7 +124,6 @@ export default function MiningActionsMenu({
             label: "Stop mining",
             icon: <Power />,
             hidden: !stop,
-            showGroupDivider: !start,
             onClick: () => beginMiningAction(false),
           },
           {

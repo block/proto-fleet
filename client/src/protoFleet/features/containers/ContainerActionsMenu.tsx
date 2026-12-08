@@ -189,21 +189,18 @@ export default function ContainerActionsMenu({
           label: "Edit pool configuration",
           icon: <MiningPools />,
           hidden: !canEditPools || !poolsApplicable,
-          showGroupDivider: !showWorkerName && !showGroupsAction,
           onClick: () => setPoolTarget(deviceIdentifier),
         },
         {
           label: "Update worker name",
           icon: <MiningPools />,
           hidden: !showWorkerName,
-          showGroupDivider: !showGroupsAction,
           onClick: () => setWorkerTarget(deviceIdentifier),
         },
         {
           label: "Remove container pool assignment",
           icon: <MiningPools />,
           hidden: !showPoolRemoval,
-          showGroupDivider: !showGroupsAction,
           onClick: () => setPoolRemovalTarget(deviceIdentifier),
         },
         {

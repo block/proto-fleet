@@ -204,3 +204,64 @@ it.each([false, true])("hides empty menus on phone=%s until an action is availab
   fireEvent.click(screen.getByText("Edit pool configuration"));
   expect(onClick).toHaveBeenCalledOnce();
 });
+
+it.each([false, true])("preserves section dividers and input actions on phone=%s", (isPhone) => {
+  mockUseWindowDimensions.mockReturnValue({ isPhone });
+  const actions = [
+    Object.freeze({ label: "Hidden first section", hidden: true, showGroupDivider: true, onClick: vi.fn() }),
+    Object.freeze({ label: "Edit", onClick: vi.fn() }),
+    Object.freeze({ label: "Hidden section end", hidden: true, showGroupDivider: true, onClick: vi.fn() }),
+    Object.freeze({ label: "Hidden whole section", hidden: true, showGroupDivider: true, onClick: vi.fn() }),
+    Object.freeze({ label: "Delete", showGroupDivider: true, onClick: vi.fn() }),
+  ];
+  render(<RowActionsMenu actions={actions} />);
+  fireEvent.click(screen.getByTestId("row-actions-menu-trigger"));
+  const menu = screen.getByTestId("row-actions-menu-popover");
+  expect(menu.querySelectorAll(".border-border-10")).toHaveLength(1);
+  expect(dividerAfter("Edit", isPhone)).toHaveClass("border-border-10");
+  expect(actions[1]).not.toHaveProperty("showGroupDivider");
+});
+
+it.each([false, true])("transfers a disabled section end only when hidden on phone=%s", (isPhone) => {
+  mockUseWindowDimensions.mockReturnValue({ isPhone });
+  const onDisabled = vi.fn();
+  const actions = [
+    { label: "Edit", onClick: vi.fn() },
+    { label: "Restricted", disabled: true, showGroupDivider: true, onClick: onDisabled },
+    { label: "Delete", onClick: vi.fn() },
+  ];
+  const { rerender } = render(<RowActionsMenu actions={actions} />);
+  fireEvent.click(screen.getByTestId("row-actions-menu-trigger"));
+  expect(screen.getByText("Restricted").closest("button")).toBeDisabled();
+  expect(dividerAfter("Restricted", isPhone)).toHaveClass("border-border-10");
+  rerender(<RowActionsMenu actions={actions} hideDisabledActions />);
+  expect(screen.queryByText("Restricted")).not.toBeInTheDocument();
+  expect(dividerAfter("Edit", isPhone)).toHaveClass("border-border-10");
+  expect(screen.getByTestId("row-actions-menu-popover").querySelectorAll(".border-border-10")).toHaveLength(1);
+  expect(onDisabled).not.toHaveBeenCalled();
+});
+
+it("keeps duplicate-label rows distinct and preserves surviving desktop row identity", () => {
+  mockUseWindowDimensions.mockReturnValue({ isPhone: false });
+  const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const first = { label: "Edit", onClick: vi.fn() };
+    const second = { label: "Edit", onClick: vi.fn() };
+    const { rerender } = render(<RowActionsMenu actions={[first, second]} />);
+    fireEvent.click(screen.getByTestId("row-actions-menu-trigger"));
+    const survivor = screen.getAllByText("Edit")[1].closest("button");
+    rerender(<RowActionsMenu actions={[{ ...first, hidden: true }, second]} />);
+    expect(screen.getByText("Edit").closest("button")).toBe(survivor);
+    fireEvent.click(screen.getByText("Edit"));
+    expect(first.onClick).not.toHaveBeenCalled();
+    expect(second.onClick).toHaveBeenCalledOnce();
+    expect(consoleError).not.toHaveBeenCalled();
+  } finally {
+    consoleError.mockRestore();
+  }
+});
+
+function dividerAfter(label: string, isPhone: boolean) {
+  const row = screen.getByText(label).closest("button")?.parentElement;
+  return (isPhone ? row : row?.parentElement)?.nextElementSibling;
+}

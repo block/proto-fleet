@@ -25,6 +25,7 @@ import { type SelectionMode } from "@/shared/components/List";
 import { PopoverProvider } from "@/shared/components/Popover";
 import { useWindowDimensions } from "@/shared/hooks/useWindowDimensions";
 import { countLabel } from "@/shared/utils/countLabel";
+import { filterActionsKeepingDividers } from "@/shared/utils/filterActionsKeepingDividers";
 
 // Manage security's "all"-mode selector is a thin model/manufacturer/status
 // DeviceFilter that can't carry the rich MinerListFilter (MinerListFilter has no
@@ -267,12 +268,7 @@ const MinerActionsMenu = ({
             },
       );
     }
-    const available: typeof result = [];
-    for (const action of result) {
-      if (!action.disabled) available.push({ ...action });
-      else if (action.showGroupDivider && available.length) available[available.length - 1].showGroupDivider = true;
-    }
-    return available;
+    return filterActionsKeepingDividers(result, (action) => !action.disabled);
   }, [permittedActions, selectionIncludesUnauthenticatedMiner, filteredAllModeActive]);
 
   const poolMiners = useMemo(() => {
