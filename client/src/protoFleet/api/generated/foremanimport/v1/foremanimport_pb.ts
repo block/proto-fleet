@@ -25,6 +25,10 @@ export type ForemanCredentials = Message<"foremanimport.v1.ForemanCredentials"> 
   apiKey: string;
 
   /**
+   * Foreman client to read. When empty, the server reads each Foreman client
+   * that the API key can read. A rack or group that has the same name in two
+   * Foreman clients becomes one rack or group in Fleet.
+   *
    * @generated from field: string client_id = 2;
    */
   clientId: string;

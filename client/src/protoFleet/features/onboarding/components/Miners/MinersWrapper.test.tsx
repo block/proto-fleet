@@ -196,15 +196,41 @@ describe("MinersWrapper", () => {
       });
     });
 
-    async function discoverForemanMiners(mode: "onboarding" | "pairing") {
+    async function discoverForemanMiners(mode: "onboarding" | "pairing", clientId = "123") {
       renderMinersPage(mode);
       if (mode === "onboarding") fireEvent.click(screen.getByText("Get started"));
       fireEvent.click(screen.getByRole("button", { name: "Connect Foreman" }));
       fireEvent.change(screen.getByLabelText("API key"), { target: { value: "foreman-api-key" } });
-      fireEvent.change(screen.getByLabelText("Client ID"), { target: { value: "123" } });
+      if (clientId) fireEvent.change(screen.getByLabelText("Client ID (optional)"), { target: { value: clientId } });
       fireEvent.click(screen.getByRole("button", { name: "Import" }));
       await screen.findByRole("button", { name: "Continue with 2 miners" });
     }
+
+    it("imports all Foreman clients when the user gives the API key only", async () => {
+      mockPair.mockImplementation(async ({ onSuccess }) => onSuccess([]));
+      renderMinersPage("pairing");
+      fireEvent.click(screen.getByRole("button", { name: "Connect Foreman" }));
+      await waitFor(() =>
+        expect(
+          screen.getByText("To import all Foreman clients that the API key can read, give no client ID."),
+        ).toBeVisible(),
+      );
+      expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
+      fireEvent.change(screen.getByLabelText("API key"), { target: { value: "foreman-api-key" } });
+      fireEvent.click(screen.getByRole("button", { name: "Import" }));
+      await screen.findByRole("button", { name: "Continue with 2 miners" });
+
+      fireEvent.click(screen.getByRole("button", { name: "Continue with 2 miners" }));
+
+      expect(mockImportFromForeman).toHaveBeenCalledWith(
+        expect.objectContaining({ apiKey: "foreman-api-key", clientId: "" }),
+      );
+      await waitFor(() =>
+        expect(mockCompleteImport).toHaveBeenCalledWith(
+          expect.objectContaining({ apiKey: "foreman-api-key", clientId: "", importTags: true }),
+        ),
+      );
+    });
 
     it("explains before importing that pools need separate configuration because Foreman lacks passwords", async () => {
       renderMinersPage("pairing");

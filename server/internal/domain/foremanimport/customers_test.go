@@ -29,8 +29,12 @@ const (
 // fakeForeman is a Foreman account that has one or more clients.
 type fakeForeman struct {
 	clients []foreman.ClientInfo
-	miners  map[string][]foreman.Miner // key: Foreman client ID
-	calls   int
+	miners  map[string][]foreman.Miner        // key: Foreman client ID
+	groups  map[string][]foreman.SiteMapGroup // key: Foreman client ID
+	racks   map[string][]foreman.SiteMapRack  // key: Foreman client ID
+	// minersErr makes the miner list of a Foreman client fail.
+	minersErr map[string]error
+	calls     int
 }
 
 type fakeForemanClient struct {
@@ -48,15 +52,15 @@ func (c *fakeForemanClient) ListClients(context.Context) ([]foreman.ClientInfo, 
 }
 
 func (c *fakeForemanClient) ListMiners(context.Context) ([]foreman.Miner, error) {
-	return c.account.miners[c.clientID], nil
+	return c.account.miners[c.clientID], c.account.minersErr[c.clientID]
 }
 
 func (c *fakeForemanClient) ListSiteMapGroups(context.Context) ([]foreman.SiteMapGroup, error) {
-	return nil, nil
+	return c.account.groups[c.clientID], nil
 }
 
 func (c *fakeForemanClient) ListSiteMapRacks(context.Context) ([]foreman.SiteMapRack, error) {
-	return nil, nil
+	return c.account.racks[c.clientID], nil
 }
 
 // fakeAccounts is an in-memory stand-in for the hosted accounts service. As the
@@ -193,6 +197,14 @@ func newCustomerImportService(t *testing.T, account *fakeForeman, accounts *fake
 // accounts. At the start, no account has a default pool configuration.
 func newGuardedImportService(t *testing.T, account *fakeForeman, accounts *fakeAccounts, paired ...[]foreman.Miner) (*Service, *fakeCollectionManager, *fakePools, context.Context) {
 	t.Helper()
+	svc, collections, pools, _, ctx := newImportServiceWithStore(t, account, accounts, paired...)
+	return svc, collections, pools, ctx
+}
+
+// newImportServiceWithStore also returns the device store, thus a test can
+// permit more calls. The store permits only the lookup by MAC address.
+func newImportServiceWithStore(t *testing.T, account *fakeForeman, accounts *fakeAccounts, paired ...[]foreman.Miner) (*Service, *fakeCollectionManager, *fakePools, *mocks.MockDeviceStore, context.Context) {
+	t.Helper()
 	devices := map[string]*interfaces.PairedDeviceInfo{}
 	for _, miners := range paired {
 		for _, m := range miners {
@@ -215,7 +227,7 @@ func newGuardedImportService(t *testing.T, account *fakeForeman, accounts *fakeA
 	pools := newFakePools()
 	svc := NewService(&fakePoolCreator{}, collections, deviceStore).WithCustomerAccounts(accounts, pools)
 	svc.newClient = account.factory()
-	return svc, collections, pools, testutil.MockAuthContextForTesting(context.Background(), 1, 1)
+	return svc, collections, pools, deviceStore, testutil.MockAuthContextForTesting(context.Background(), 1, 1)
 }
 
 // customerPlan returns a plan that allows pool removal, thus the server holds

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strconv"
 	"strings"
 
 	pb "github.com/block/proto-fleet/server/generated/grpc/foremanimport/v1"
@@ -70,51 +72,104 @@ func wrapForemanError(err error) error {
 	return fleeterror.NewInternalError("failed to fetch data from Foreman — please try again")
 }
 
-// fetchForemanData connects to the Foreman API and fetches miners, and optionally groups and racks.
-func (s *Service) fetchForemanData(ctx context.Context, creds *pb.ForemanCredentials, fetchGroups, fetchRacks bool) ([]foreman.Miner, []foreman.SiteMapGroup, []foreman.SiteMapRack, error) {
-	client := s.newClient(creds.ApiKey, creds.ClientId)
+// foremanClientData is the data of one Foreman client.
+type foremanClientData struct {
+	// scope makes the rack IDs and group IDs of this Foreman client different
+	// from those of the other clients. Empty when the caller names the client.
+	scope  string
+	miners []foreman.Miner
+	groups []foreman.SiteMapGroup
+	racks  []foreman.SiteMapRack
+}
 
-	var miners []foreman.Miner
-	var groups []foreman.SiteMapGroup
-	var racks []foreman.SiteMapRack
+// fetchForemanData reads the Foreman client that the credentials name. When
+// the credentials name no client, it reads each Foreman client that the API
+// key can read. It fails as a whole, thus an import never starts on the data
+// of a part of the clients.
+func (s *Service) fetchForemanData(ctx context.Context, creds *pb.ForemanCredentials, fetchGroups, fetchRacks bool) ([]foremanClientData, error) {
+	if creds.GetClientId() != "" {
+		data, err := fetchForemanClientData(ctx, s.newClient(creds.GetApiKey(), creds.GetClientId()), fetchGroups, fetchRacks)
+		if err != nil {
+			return nil, wrapForemanError(err)
+		}
+		return []foremanClientData{data}, nil
+	}
+
+	clients, err := s.newClient(creds.GetApiKey(), "").ListClients(ctx)
+	if err != nil {
+		return nil, wrapForemanError(err)
+	}
+	all := make([]foremanClientData, len(clients))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(foremanFetchConcurrency)
+	for i, c := range clients {
+		g.Go(func() error {
+			clientID := strconv.Itoa(c.ID)
+			data, err := fetchForemanClientData(gctx, s.newClient(creds.GetApiKey(), clientID), fetchGroups, fetchRacks)
+			if err != nil {
+				return err
+			}
+			data.scope = clientID + ":"
+			all[i] = data
+			return nil
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, wrapForemanError(err)
+	}
+	return all, nil
+}
+
+// fetchForemanClientData reads the miners of one Foreman client, and
+// optionally its groups and racks.
+func fetchForemanClientData(ctx context.Context, client ForemanClient, fetchGroups, fetchRacks bool) (foremanClientData, error) {
+	var data foremanClientData
 
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		var fetchErr error
-		miners, fetchErr = client.ListMiners(gctx)
+		data.miners, fetchErr = client.ListMiners(gctx)
 		return fetchErr
 	})
 	if fetchGroups {
 		g.Go(func() error {
 			var fetchErr error
-			groups, fetchErr = client.ListSiteMapGroups(gctx)
+			data.groups, fetchErr = client.ListSiteMapGroups(gctx)
 			return fetchErr
 		})
 	}
 	if fetchRacks {
 		g.Go(func() error {
 			var fetchErr error
-			racks, fetchErr = client.ListSiteMapRacks(gctx)
+			data.racks, fetchErr = client.ListSiteMapRacks(gctx)
 			return fetchErr
 		})
 	}
 	if err := g.Wait(); err != nil {
-		return nil, nil, nil, wrapForemanError(err)
+		return foremanClientData{}, fmt.Errorf("read Foreman client: %w", err)
 	}
+	return data, nil
+}
 
-	return miners, groups, racks, nil
+// minersOf returns the miners of all the clients in sequence.
+func minersOf(clients []foremanClientData) []foreman.Miner {
+	var miners []foreman.Miner
+	for _, c := range clients {
+		miners = append(miners, c.miners...)
+	}
+	return miners
 }
 
 // ImportFromForeman validates Foreman credentials and returns miner IPs for discovery+pairing.
 // Does not create groups or racks; call CompleteImport after pairing to import metadata.
 func (s *Service) ImportFromForeman(ctx context.Context, req *pb.ImportFromForemanRequest) (*pb.ImportFromForemanResponse, error) {
-	miners, _, _, err := s.fetchForemanData(ctx, req.Credentials, false, false)
+	clients, err := s.fetchForemanData(ctx, req.Credentials, false, false)
 	if err != nil {
 		return nil, err
 	}
 
 	var foremanMiners []*pb.ForemanMiner
-	for _, m := range miners {
+	for _, m := range minersOf(clients) {
 		foremanMiners = append(foremanMiners, &pb.ForemanMiner{
 			IpAddress:  m.IP,
 			MacAddress: m.MAC,
@@ -173,10 +228,11 @@ func (s *Service) CompleteImport(ctx context.Context, req *pb.CompleteImportRequ
 		return nil, fleeterror.NewFailedPreconditionError("Foreman does not provide pool passwords. Import without pools, then create complete pool configurations in Fleet.")
 	}
 
-	miners, groups, racks, err := s.fetchForemanData(ctx, req.Credentials, req.ImportGroups, req.ImportRacks)
+	clients, err := s.fetchForemanData(ctx, req.Credentials, req.ImportGroups, req.ImportRacks)
 	if err != nil {
 		return nil, err
 	}
+	miners := minersOf(clients)
 
 	// If an allowlist is provided, filter Foreman miners to only those whose
 	// paired Fleet device is in the list. This scopes groups, racks, names,
@@ -186,9 +242,16 @@ func (s *Service) CompleteImport(ctx context.Context, req *pb.CompleteImportRequ
 		if err != nil {
 			return nil, err
 		}
+		selected := make(map[int]bool, len(miners))
+		for _, m := range miners {
+			selected[m.ID] = true
+		}
+		for i := range clients {
+			clients[i].miners = slices.DeleteFunc(clients[i].miners, func(m foreman.Miner) bool { return !selected[m.ID] })
+		}
 	}
 
-	data := normalizeForemanData(miners, groups, racks)
+	data := normalizeForemanClients(clients)
 
 	// When importing a subset of miners, prune racks to only those referenced
 	// by the filtered miners. Groups are kept since users may explicitly request them.

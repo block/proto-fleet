@@ -2,6 +2,7 @@ package foremanimport
 
 import (
 	"context"
+	"strconv"
 
 	"connectrpc.com/connect"
 	pb "github.com/block/proto-fleet/server/generated/grpc/foremanimport/v1"
@@ -22,9 +23,17 @@ func NewHandler(svc *domain.Service) *Handler {
 	return &Handler{svc: svc}
 }
 
+// validateCredentials accepts credentials that name no Foreman client. The
+// service then reads each Foreman client that the API key can read.
 func validateCredentials(creds *pb.ForemanCredentials) error {
-	if creds == nil || creds.ApiKey == "" || creds.ClientId == "" {
-		return fleeterror.NewInvalidArgumentError("credentials with api_key and client_id are required")
+	if creds == nil || creds.ApiKey == "" {
+		return fleeterror.NewInvalidArgumentError("credentials with api_key are required")
+	}
+	// The client ID becomes a part of the Foreman request path.
+	if id := creds.ClientId; id != "" {
+		if n, err := strconv.Atoi(id); err != nil || n <= 0 || strconv.Itoa(n) != id {
+			return fleeterror.NewInvalidArgumentError("client_id must be a Foreman client number")
+		}
 	}
 	return nil
 }
