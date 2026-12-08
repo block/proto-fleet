@@ -223,22 +223,18 @@ while keeping the state needed to restore curtailment.
 
 ## Fleet Node command setup
 
-A command and a telemetry poll have separate SDK handles. Drivers can defer
-observation to the command that needs it. Fleet Node uses the existing setup
-path for older plugins.
+Fleet Node opens separate SDK handles for commands and telemetry. Drivers can
+defer observation until the operation needs it. Older plugins use the existing
+setup path.
 
-The server gives commands and telemetry the same session scope for a saved
-physical route. A change to the route, pairing, credentials, or write epoch
-gives the operation a different scope. The Proto plugin shares a rig token or a
-CT1 controller connection only within that scope and the exact driver route.
-A Proto rig still checks live identity before login and before each authenticated
-action. A CT1 command still checks live controller identity and write authority.
+The Proto plugin shares rig tokens and CT1 connections only when the route,
+pairing, credentials, and write epoch match. Proto rigs check live identity
+before login and each authenticated request. CT1 checks controller identity
+and write authority live.
 
-Stock Antminer verifies its serial or MAC through the read-only Digest API
-before the command. The stock API can require Digest authentication to return
-those identifiers. ASIC-rs can use the live identity check on a new connection
-for the first write on that handle. Both paths use operation-local
-authentication.
+Stock Antminer checks the serial number or MAC through its read-only Digest
+API. ASIC-rs can use the live identity check on a new connection for its first
+write. Both drivers keep authentication local to each handle.
 
 ## Retained identity scope
 
