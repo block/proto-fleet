@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -41,6 +43,7 @@ func TestListMiners_Paginated(t *testing.T) {
 
 	client := NewClient("key", "456")
 	client.baseURL = server.URL
+	client.minerPageInterval = time.Millisecond
 
 	// Act
 	miners, err := client.ListMiners(context.Background())
@@ -240,6 +243,7 @@ func TestListMiners_ReadsMoreThan20000Miners(t *testing.T) {
 
 	client := NewClient("key", "456")
 	client.baseURL = server.URL
+	client.minerPageInterval = 0
 
 	// Act
 	miners, err := client.ListMiners(context.Background())
@@ -250,4 +254,110 @@ func TestListMiners_ReadsMoreThan20000Miners(t *testing.T) {
 	assert.Equal(t, total, miners[total-1].ID)
 	// The Foreman API accepts a maximum of 500 miners for each page.
 	assert.Equal(t, int32(500), largestLimit.Load())
+}
+
+// throttledForeman is a Foreman API that limits the miner list as the real
+// API does: it accepts one request in each interval, and after a request that
+// comes too soon it rejects all requests for the time of block. It sends no
+// Retry-After header.
+type throttledForeman struct {
+	interval, block time.Duration
+	total           int
+
+	mu           sync.Mutex
+	lastAccepted time.Time
+	blockedUntil time.Time
+	accepted     int
+	rejected     int
+}
+
+func (f *throttledForeman) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	now := time.Now()
+	tooSoon := now.Before(f.blockedUntil)
+	if !tooSoon && !f.lastAccepted.IsZero() && now.Sub(f.lastAccepted) < f.interval {
+		tooSoon = true
+		f.blockedUntil = now.Add(f.block)
+	}
+	if tooSoon {
+		f.rejected++
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
+	f.lastAccepted = now
+	f.accepted++
+	f.mu.Unlock()
+
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	resp := PaginatedMinersResponse{Limit: limit, Offset: offset, Total: f.total}
+	for id := offset; id < offset+limit && id < f.total; id++ {
+		resp.Results = append(resp.Results, Miner{ID: id + 1})
+	}
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
+}
+
+func TestListMiners_WaitsBetweenPagesThusForemanRejectsNoRequest(t *testing.T) {
+	// Arrange: three pages. Foreman rejects a page that comes sooner than
+	// 40 ms after the last one, then rejects all requests for a long time.
+	api := &throttledForeman{interval: 40 * time.Millisecond, block: time.Hour, total: 2*maxMinersPerPage + 1}
+	server := httptest.NewServer(api)
+	defer server.Close()
+
+	client := NewClient("key", "456")
+	client.baseURL = server.URL
+	client.minerPageInterval = 60 * time.Millisecond
+
+	// Act
+	miners, err := client.ListMiners(context.Background())
+
+	// Assert
+	require.NoError(t, err)
+	assert.Len(t, miners, api.total)
+	assert.Equal(t, 3, api.accepted)
+	assert.Zero(t, api.rejected)
+}
+
+func TestListMiners_ContinuesAfterTheTimeForWhichForemanRejectsTheClient(t *testing.T) {
+	// Arrange: a different program used the API key a moment ago, thus the
+	// first request comes too soon. Foreman then rejects the client for 150 ms.
+	api := &throttledForeman{interval: 40 * time.Millisecond, block: 150 * time.Millisecond, total: 3}
+	api.lastAccepted = time.Now()
+	server := httptest.NewServer(api)
+	defer server.Close()
+
+	client := NewClient("key", "456")
+	client.baseURL = server.URL
+	client.rateLimitRetryDelay = 80 * time.Millisecond
+
+	// Act
+	miners, err := client.ListMiners(context.Background())
+
+	// Assert: the attempts at 80 ms intervals get past the 150 ms.
+	require.NoError(t, err)
+	assert.Len(t, miners, 3)
+	assert.Equal(t, 2, api.rejected)
+}
+
+func TestListMiners_StopsTheWaitBetweenPagesWhenTheRequestIsCancelled(t *testing.T) {
+	// Arrange
+	api := &throttledForeman{total: maxMinersPerPage + 1}
+	server := httptest.NewServer(api)
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	client := NewClient("key", "456")
+	client.baseURL = server.URL
+	client.minerPageInterval = time.Hour
+
+	// Act
+	_, err := client.ListMiners(ctx)
+
+	// Assert
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Equal(t, 1, api.accepted)
 }
