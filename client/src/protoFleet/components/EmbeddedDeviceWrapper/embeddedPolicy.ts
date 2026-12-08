@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import type { EmbeddedDeviceKind } from "./routeState";
 import { containersClient } from "@/protoFleet/api/clients";
 import { EmbeddedCapability } from "@/protoFleet/api/generated/containers/v1/containers_pb";
+import { fleetControllerRecords } from "@/protoFleet/features/containers/controllerRecords";
 import { useAuthErrors } from "@/protoFleet/store";
 // eslint-disable-next-line no-restricted-imports -- Fleet shell restricts the hosted protoOS adapter
 import { type AdapterPolicy, type EmbeddedCapability as PolicyCapability } from "@/protoOS/api/adapters/policy";
+import type { ControllerRecordsSource } from "@/shared/features/controllerLogs/types";
 
 const POLICY_CAPABILITY: Partial<Record<EmbeddedCapability, PolicyCapability>> = {
   [EmbeddedCapability.MINING]: "mining",
@@ -31,12 +33,20 @@ export const policyFromCapabilities = (capabilities: readonly EmbeddedCapability
 
 const READ_ONLY: AdapterPolicy = { allowed: new Set() };
 
-type Lookup = { identifier: string; name?: string; capabilities?: EmbeddedCapability[] };
+type Lookup = {
+  identifier: string;
+  name?: string;
+  capabilities?: EmbeddedCapability[];
+  canReadLogs?: boolean;
+  canReadAudit?: boolean;
+};
 
 /**
- * Container name and adapter policy for an embedded device. A known container that Fleet cannot
- * describe gets no write function. A device without container state (an ordinary miner, or a
- * bookmarked URL that `GetContainer` cannot read) gets no policy. The proxy still decides each request.
+ * Container name, adapter policy, and controller records source for an embedded device. Fleet reads
+ * controller records with its own RPCs, which check the log permissions at the container site. A
+ * known container that Fleet cannot describe gets no write function. A device without container
+ * state (an ordinary miner, or a bookmarked URL that `GetContainer` cannot read) gets no policy. The
+ * proxy still decides each request.
  */
 export function useEmbeddedContainerAccess(identifier: string, kind: EmbeddedDeviceKind | undefined) {
   const { handleAuthErrors } = useAuthErrors();
@@ -50,7 +60,13 @@ export function useEmbeddedContainerAccess(identifier: string, kind: EmbeddedDev
         if (controller.signal.aborted) return;
         setLookup(
           container && container.id > 0n
-            ? { identifier, name: container.name || undefined, capabilities: container.embeddedCapabilities }
+            ? {
+                identifier,
+                name: container.name || undefined,
+                capabilities: container.embeddedCapabilities,
+                canReadLogs: container.canReadControllerLogs,
+                canReadAudit: container.canReadControllerAudit,
+              }
             : { identifier },
         );
       })
@@ -69,5 +85,11 @@ export function useEmbeddedContainerAccess(identifier: string, kind: EmbeddedDev
     if (capabilities) return policyFromCapabilities(capabilities);
     return isContainerKind ? READ_ONLY : undefined;
   }, [capabilities, isContainerKind]);
-  return { name: current?.name, policy };
+  const { canReadLogs, canReadAudit } = current ?? {};
+  const controllerRecords = useMemo<ControllerRecordsSource | undefined>(() => {
+    if (!canReadLogs) return undefined;
+    const source = fleetControllerRecords(identifier, handleAuthErrors);
+    return { readLogs: source.readLogs, listAuditEvents: canReadAudit ? source.listAuditEvents : undefined };
+  }, [identifier, handleAuthErrors, canReadLogs, canReadAudit]);
+  return { name: current?.name, policy, controllerRecords };
 }

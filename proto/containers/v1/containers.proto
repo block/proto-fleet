@@ -95,6 +95,10 @@ message Container {
  // The miner proxy authorizes each request again; this list only hides controls
  // that the proxy would reject.
  repeated EmbeddedCapability embedded_capabilities = 26;
+ // The caller can read the controller logs at the container site.
+ bool can_read_controller_logs = 27;
+ // The caller can read the controller audit trail at the container site.
+ bool can_read_controller_audit = 28;
  // Latest accepted board inventory without physical placement.
  repeated UnlocatedHashboard unlocated_boards = 23;
  // Missing or stale HA evidence must be shown as degraded redundancy.

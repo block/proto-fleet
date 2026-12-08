@@ -13,10 +13,14 @@ const mocks = vi.hoisted(() => ({ getContainer: vi.fn() }));
 vi.mock("@/protoFleet/api/clients", () => ({ containersClient: { getContainer: mocks.getContainer } }));
 
 const HostedClose = () => {
-  const { closeButton, adapterPolicy } = useMinerHosting();
+  const { closeButton, adapterPolicy, controllerRecords } = useMinerHosting();
+  const records = controllerRecords
+    ? `${controllerRecords.readLogs ? "logs" : ""}${controllerRecords.listAuditEvents ? "+audit" : ""}`
+    : "none";
   return (
     <>
       {closeButton}
+      <span data-testid="records">{records}</span>
       <span data-testid="policy">{adapterPolicy ? [...adapterPolicy.allowed].join(",") || "read-only" : "none"}</span>
     </>
   );
@@ -121,6 +125,17 @@ describe("EmbeddedDeviceWrapper policy", () => {
     resolve({ container: { id: 7n, name: "CT South", embeddedCapabilities: [EmbeddedCapability.MINING] } });
     expect(await screen.findByText("mining")).toBeInTheDocument();
     expect(screen.getByText("CT South")).toBeInTheDocument();
+  });
+
+  it.each([
+    [{}, "none"],
+    [{ canReadControllerLogs: true }, "logs"],
+    [{ canReadControllerLogs: true, canReadControllerAudit: true }, "logs+audit"],
+  ])("passes the controller records that the caller can read (%o)", async (access, expected) => {
+    mocks.getContainer.mockResolvedValue({ container: { id: 7n, name: "CT", embeddedCapabilities: [], ...access } });
+    renderEmbedded({ pathname: "/miners/ct-6/logs", state: { kind: "container" } });
+    await vi.waitFor(() => expect(screen.getByText("CT")).toBeInTheDocument());
+    expect(screen.getByTestId("records")).toHaveTextContent(expected);
   });
 
   it("keeps a read-only policy for a container that Fleet cannot describe", async () => {

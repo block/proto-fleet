@@ -97,6 +97,15 @@ describe("AppNavigationItems", () => {
     });
     rerender(<AppNavigationItems onClick={vi.fn()} pageName="hashrate" />);
     expect(screen.getByText("Logs")).toBeInTheDocument();
+
+    (useMinerHosting as Mock).mockReturnValue({
+      mode: "fleet",
+      isFleetHosted: true,
+      adapter: {},
+      controllerRecords: { readLogs: vi.fn() },
+    });
+    rerender(<AppNavigationItems onClick={vi.fn()} pageName="hashrate" />);
+    expect(screen.getByText("Logs")).toBeInTheDocument();
   });
 
   test("keeps Logs for a fleet-hosted rig", () => {

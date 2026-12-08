@@ -59,7 +59,7 @@ const EmbeddedDeviceWrapper = ({ children }: { children: ReactNode }) => {
     safeReturnTo(fromState?.returnTo) ??
     safeReturnTo(remembered?.returnTo) ??
     scopedPath(defaultReturnPath(kind), activeSite);
-  const { name: containerName, policy: adapterPolicy } = useEmbeddedContainerAccess(displayId, kind);
+  const { name: containerName, policy: adapterPolicy, controllerRecords } = useEmbeddedContainerAccess(displayId, kind);
 
   // Stable identity: useMinerHosting memoizes on `metadata`, so a fresh object
   // every render would bust that memo for every embedded consumer.
@@ -98,6 +98,7 @@ const EmbeddedDeviceWrapper = ({ children }: { children: ReactNode }) => {
       mode="fleet"
       metadata={metadata}
       adapterPolicy={adapterPolicy}
+      controllerRecords={controllerRecords}
     >
       <div className="min-h-screen bg-surface-base text-text-primary" data-testid="single-miner-surface">
         {/* Mirror the full-screen modal: slide/fade in on open, then finish the
