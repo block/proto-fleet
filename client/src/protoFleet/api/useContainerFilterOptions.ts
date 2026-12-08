@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useContainers } from "./useContainers";
-import type { FilterLabelSource } from "@/protoFleet/features/fleetManagement/views/viewSummary";
+import type { FilterLabelSource } from "@/protoFleet/api/filterLabelSource";
 
 const EMPTY_OPTIONS: FilterLabelSource[] = [];
 

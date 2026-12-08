@@ -1,6 +1,6 @@
-import { type ReactElement, type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactElement, type ReactNode, useId, useState } from "react";
 import clsx from "clsx";
-import { type Timestamp, timestampMs } from "@bufbuild/protobuf/wkt";
+import { type Timestamp } from "@bufbuild/protobuf/wkt";
 
 import type { RolloutMinerFilter } from "./RolloutMinersModal";
 import {
@@ -40,6 +40,7 @@ import {
 } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
 import { gatesAfterBatch } from "@/protoFleet/api/rolloutBehavior";
 import { useTemperatureUnit } from "@/protoFleet/store";
+import { timestampToMilliseconds, timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import { Alert, ArrowRight, Info, Success } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import type { ButtonProps } from "@/shared/components/ButtonGroup";
@@ -47,21 +48,19 @@ import Callout, { intents } from "@/shared/components/Callout";
 import CompositionBar from "@/shared/components/CompositionBar";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import RowActionsMenu, { type RowAction } from "@/shared/components/RowActionsMenu";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { useNow } from "@/shared/hooks/useNow";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 
 const millisecondsPerSecond = 1000;
 
 const formatRolloutTimestamp = (timestamp?: Timestamp): string =>
-  timestamp ? formatTimestamp(Math.floor(timestampMs(timestamp) / 1000)) : "—";
+  timestamp ? formatTimestamp(timestampToSeconds(timestamp)) : INACTIVE_PLACEHOLDER;
 
 // Ticks once per second so the elapsed readout moves between polling
 // snapshots (same pattern as the curtailment card).
 function ElapsedValue({ sinceMs }: { sinceMs: number }): ReactElement {
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    const intervalId = setInterval(() => setNowMs(Date.now()), millisecondsPerSecond);
-    return () => clearInterval(intervalId);
-  }, []);
+  const nowMs = useNow(millisecondsPerSecond);
   return <span>{`${formatElapsed(Math.max((nowMs - sinceMs) / millisecondsPerSecond, 0))} elapsed`}</span>;
 }
 
@@ -268,8 +267,8 @@ const RolloutLiveView = ({
   const evidence = rollout.evidence;
   const dispatchHoldReason =
     active && !paused && !awaitingReview && rollout.stage !== RolloutStage.WAITING ? evidence?.holdReason : undefined;
-  const startedAtMs = rollout.createdAt ? timestampMs(rollout.createdAt) : undefined;
-  const finishedAtMs = rollout.finishedAt ? timestampMs(rollout.finishedAt) : undefined;
+  const startedAtMs = rollout.createdAt ? timestampToMilliseconds(rollout.createdAt, "milliseconds") : undefined;
+  const finishedAtMs = rollout.finishedAt ? timestampToMilliseconds(rollout.finishedAt, "milliseconds") : undefined;
   const title = `${rollout.channelName}, ${pairLabel(rollout)} firmware update`;
   const canRollBack = isCurrentGeneration(rollout, currentGeneration);
   const retryAllowed = canRetryRemaining ?? active;

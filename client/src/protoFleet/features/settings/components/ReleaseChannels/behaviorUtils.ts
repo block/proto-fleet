@@ -9,6 +9,7 @@ import {
   RolloutOrder,
 } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
 import { gatesAfterBatch, hasSampledLimit, rolloutBehaviorForRequest } from "@/protoFleet/api/rolloutBehavior";
+import { pluralize } from "@/shared/utils/countLabel";
 
 // Behavior a new channel starts with: a single batch, least efficient first,
 // no ceiling on miners offline. Batch sizing and thresholds carry sensible
@@ -166,7 +167,7 @@ export function planReadout(
     case RolloutMethod.BATCHED: {
       if (behavior.batchSize <= 0) return null;
       const batches = Math.ceil(inScopeCount / behavior.batchSize);
-      return `~${batches.toLocaleString()} ${batches === 1 ? "batch" : "batches"} of ${behavior.batchSize.toLocaleString()} across ${inScopeCount.toLocaleString()} ${nouns.plural}`;
+      return `~${batches.toLocaleString()} ${pluralize(batches, "batch", "batches")} of ${behavior.batchSize.toLocaleString()} across ${inScopeCount.toLocaleString()} ${nouns.plural}`;
     }
     case RolloutMethod.PILOT_THEN_CONTINUE: {
       const pilot = Math.min(behavior.pilotSize, inScopeCount);

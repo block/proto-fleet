@@ -4,6 +4,7 @@ import ContainerFeedMappingProvider from "./FeedMappingProvider";
 import { toCanonicalContainer, toCanonicalSystemInfo } from "@/protoOS/api/adapters/mdkV2/normalize";
 import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 const mocks = vi.hoisted(() => ({
   getHardware: vi.fn(),
@@ -46,6 +47,7 @@ const snapshot = (located: boolean) =>
     {},
     {},
     "ct1",
+    NaN,
   );
 
 beforeEach(() => {
@@ -57,7 +59,7 @@ beforeEach(() => {
 it("does not let a poll started before mapping restore the old location", async () => {
   const initial = snapshot(false);
   const store = useMinerStore.getState();
-  store.hardware.replaceHardware(initial.hardware);
+  seedHardware(initial.hardware);
   const oldPoll = beginStoreWrite("telemetry:container");
   render(
     <ContainerFeedMappingProvider>

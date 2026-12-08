@@ -5,6 +5,7 @@ import Modules from "./Modules";
 import ListContentLayout from "@/protoOS/components/ContentLayout/ListContentLayout";
 import { tanksFixture } from "@/protoOS/features/tanks/Tanks.fixtures";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 const ModulesStory = ({
   tanks = 6,
@@ -22,7 +23,7 @@ const ModulesStory = ({
       board.reportedIssueCount = board.health === "fault" ? 2 : 0;
     const store = useMinerStore.getState();
     store.resetDeviceData();
-    store.hardware.replaceHardware(fixture.hardware);
+    seedHardware(fixture.hardware);
     store.telemetry.mergeTelemetry(fixture.telemetry);
     return () => useMinerStore.getState().resetDeviceData();
   }, [tanks, modules]);

@@ -6,6 +6,7 @@ import { useChartDataForMetric, useMinerStore } from "@/protoOS/store";
 import { type MetricTimeSeries, ROOT_MODULE_KEY } from "@/protoOS/store/contract";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
 import { getHashboardId } from "@/protoOS/store/utils/entityIds";
+import { seedHashboards } from "@/protoOS/tests/seedMinerStore";
 
 // Keep the real Recharts renderer; jsdom only needs a fixed layout size.
 vi.mock("@/shared/components/Chart", async (importOriginal) => ({
@@ -17,7 +18,7 @@ vi.mock("@/shared/components/Chart", async (importOriginal) => ({
 const Chart = () => <KpiLineChart {...useChartDataForMetric("hashrate")} />;
 
 const seedHistories = (miner: MetricTimeSeries, board: MetricTimeSeries) => {
-  useMinerStore.getState().hardware.setHashboards([{ serial: "HB-1", slot: 1 }]);
+  seedHashboards([{ serial: "HB-1", slot: 1 }]);
   const telemetry = createEmptyTelemetryState();
   telemetry.rollupsByEntity.set(ROOT_MODULE_KEY, { hashrate: { timeSeries: miner } });
   const hashboardId = getHashboardId("HB-1");

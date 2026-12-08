@@ -6,24 +6,57 @@ import (
 	"time"
 )
 
-const psuEfficiency = 14.9 / 15.5
+const (
+	psuEfficiency          = 14.9 / 15.5
+	simulationSamplePeriod = 5 * time.Second
+)
 
 // All endpoints use this sampling clock. Values are functions of time, seed,
 // location and controls, never of request order. Call while holding s.mu.
 func (s *ContainerState) advance(now time.Time) {
-	s.sampleTime = now.Truncate(5 * time.Second)
+	next := now.Truncate(simulationSamplePeriod)
+	s.accumulateEnergy(next)
+	s.sampleTime = next
 	s.observedAt = now
 	s.advanceFeedMapping(now)
 	for _, b := range s.eachBoard() {
-		if b.PreviousState != b.State {
-			b.StateChangedAt = s.sampleTime
-			b.PreviousState = b.State
-			b.DisconnectedSample = nil
-			if b.State == miningStateDisconnected {
-				sample := s.boardSample(b)
-				b.DisconnectedSample = &sample
-			}
-		}
+		s.updateBoardSample(b, s.sampleTime)
+	}
+}
+
+func (s *ContainerState) updateBoardSample(b *Hashboard, at time.Time) {
+	if b.PreviousState == b.State {
+		return
+	}
+	b.DisconnectedSample = nil
+	if b.State == miningStateDisconnected {
+		// A short powered phase can end before the next periodic sample.
+		sampleAt := maxTime(b.StateChangedAt, at.Truncate(simulationSamplePeriod))
+		sample := s.simulateBoardSample(b, sampleAt, b.PreviousState)
+		b.DisconnectedSample = &sample
+	}
+	b.StateChangedAt = at
+	b.PreviousState = b.State
+}
+
+// Meter counters are the one reading that depends on elapsed time, as on real
+// meters: each move of the sample clock adds the power at the previous sample
+// for the time since then. Every caller that moves s.sampleTime forward must
+// call this first, or that interval is not metered. Advancing happens before a
+// mutation, so a control change applies only to later energy. The counters
+// start at zero and never go down.
+func (s *ContainerState) accumulateEnergy(next time.Time) {
+	if !next.After(s.sampleTime) {
+		return
+	}
+	hours := next.Sub(s.sampleTime).Hours()
+	t := s.containerTelemetry()
+	s.facilityEnergyKWh += t.Plant.FacilityPowerW * hours / 1000
+	if s.pduEnergyKWh == nil {
+		s.pduEnergyKWh = make(map[string]float64, len(t.PowerDistributions))
+	}
+	for _, pdu := range t.PowerDistributions {
+		s.pduEnergyKWh[pdu.ComponentID] += pdu.ActivePowerW * hours / 1000
 	}
 }
 
@@ -39,21 +72,24 @@ func (s *ContainerState) waveAt(at time.Time, device int, period float64) float6
 
 type boardSample struct {
 	Power, Hashrate, Voltage, BoardTemp, AsicTemp float64
-	Timestamp                                     time.Time
+	Timestamp, StateChangedAt                     time.Time
+	State                                         string
 }
 
 func (s *ContainerState) boardSample(b *Hashboard) boardSample {
-	if !s.mappingFeedEnabled(b.PowerFeedID) {
-		return boardSample{Timestamp: s.sampleTime}
-	}
 	// Offline readings retain their last simulated sample, while sample age grows.
 	if b.State == miningStateDisconnected && b.DisconnectedSample != nil {
 		return *b.DisconnectedSample
 	}
 	at := s.sampleTime
-	if b.State == miningStateDisconnected {
+	// The pre-start history uses its own sample times before any live state changes.
+	if !at.Before(s.StartTime) && (b.State == miningStateDisconnected || b.StateChangedAt.After(at)) {
 		at = b.StateChangedAt
 	}
+	return s.simulateBoardSample(b, at, b.State)
+}
+
+func (s *ContainerState) simulateBoardSample(b *Hashboard, at time.Time, state string) boardSample {
 	id := (b.TankID*100+b.ModuleNum)*3 + b.SlotIndex
 	v := boardVoltage + .2*s.waveAt(at, b.TankID*100+b.ModuleNum, 170)
 	if m := s.modulesByID[b.ModuleID]; m.FixedVoltageSet {
@@ -62,7 +98,7 @@ func (s *ContainerState) boardSample(b *Hashboard) boardSample {
 	temperature := boardTempC + 1.8*s.waveAt(at, id, 240)
 	asicTemperature := asicTempC + 1.8*s.waveAt(at, id, 240)
 	power, hr := 0.0, 0.0
-	if b.isMining() {
+	if !b.Isolated && state == miningStateMining {
 		power = b.targetWatts() * (1 + .005*s.waveAt(at, id, 180))
 		hr = power / (14.9 + .08*s.waveAt(at, id+19, 310))
 	} else {
@@ -70,7 +106,10 @@ func (s *ContainerState) boardSample(b *Hashboard) boardSample {
 		temperature = plantInletTempC + (temperature-plantInletTempC)*decay
 		asicTemperature = plantInletTempC + (asicTemperature-plantInletTempC)*decay
 	}
-	return boardSample{power, hr, v, temperature, asicTemperature, at}
+	return boardSample{
+		Power: power, Hashrate: hr, Voltage: v, BoardTemp: temperature, AsicTemp: asicTemperature,
+		Timestamp: at, StateChangedAt: b.StateChangedAt, State: state,
+	}
 }
 
 // Flow, pump readings and fan power are imposed demo conditions, not a
@@ -107,16 +146,17 @@ func (s *ContainerState) containerTelemetry() containerTelemetryResponse {
 	voltage := 480 + 5*s.wave(600, 300)
 	for _, tank := range s.Tanks {
 		pdu := powerDistribution{ComponentID: fmt.Sprintf("pdu-%d", tank.ID)}
+		pdu.ActiveEnergyKWh = s.pduEnergyKWh[pdu.ComponentID]
 		for _, m := range tank.Modules {
 			power := 0.0
 			for _, slot := range m.Slots {
-				if slot.Board != nil {
+				if slot.Board != nil && slot.Board.isMining() {
 					power += s.boardSample(slot.Board).Power
 				}
 			}
 			feedID := fmt.Sprintf("pdu-%d-outlet-%02d", tank.ID, m.ID)
 			state := powerFeedStateEnabled
-			if s.DisabledPowerFeeds[feedID] {
+			if s.DisabledPowerFeeds[feedID] || !s.mappingFeedEnabled(feedID) {
 				// A switched-off outlet carries no load; board state is left to the mining simulation.
 				power, state = 0, powerFeedStateDisabled
 			}
@@ -192,9 +232,12 @@ func (s *ContainerState) containerTelemetry() containerTelemetryResponse {
 	for _, point := range containerSetpointDefaults {
 		setpoints = append(setpoints, s.containerSetpoint(point.Name))
 	}
+	faults, componentAlarms := s.plantComponentTelemetryAt(s.sampleTime)
+	alarms := append(s.plantAlarmsDTO(), componentAlarms...)
 	return containerTelemetryResponse{
 		Timestamp:          s.sampleTime,
-		Alarms:             s.plantAlarmsDTO(),
+		Alarms:             alarms,
+		Faults:             faults,
 		AlarmMuteSupported: true,
 		Phases:             phases,
 		CoolingFans:        fans,
@@ -214,7 +257,7 @@ func (s *ContainerState) containerTelemetry() containerTelemetryResponse {
 			InletTemperatureC: inlet, OutletTemperatureC: outlet,
 			OutletATemperatureC: outletA, OutletBTemperatureC: outletB,
 			AmbientTemperatureC: ambient, OutsideAmbientTemperatureC: ambient,
-			AlarmActive:               len(s.plantAlarms) > 0,
+			AlarmActive:               len(alarms) > 0,
 			CriticalAlarmActive:       s.criticalAlarmActive(),
 			BuzzerActive:              s.buzzerActive,
 			InsideAmbientTemperatureC: 27 + s.wave(703, 900),
@@ -229,6 +272,7 @@ func (s *ContainerState) containerTelemetry() containerTelemetryResponse {
 			TankALiquidLevelMm:            500 + 5*s.wave(704, 600), TankBLiquidLevelMm: 450 + 5*s.wave(705, 600),
 			TotalPowerW: ac, HeatRejectionPowerW: fanPower, FacilityPowerW: facility,
 			PowerFactor: pf, PUE: pue, FlowRateLpm: flow,
+			ActiveEnergyKWh: s.facilityEnergyKWh,
 		},
 	}
 }

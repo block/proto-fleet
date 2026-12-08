@@ -14,7 +14,6 @@ import type {
   FanTelemetry,
   HashboardTelemetry,
   LevelRollup,
-  PsuTelemetry,
 } from "./contract";
 import type { FlowUnit, TemperatureUnit, Theme, ThemeColor } from "@/shared/features/preferences/types";
 
@@ -25,8 +24,8 @@ export { Theme, ThemeColor, TemperatureUnit, FlowUnit };
 type Value = number | null;
 
 // Display units = the canonical contract unit vocabulary (`contract.MetricUnit`)
-// plus the alternate/derived units we only ever convert *to* for display and never
-// store: Fahrenheit, kW/MW, mV/mA, GHz. Because this is a strict superset of the
+// plus the alternate/derived units that are for display only and are never
+// stored: Fahrenheit, kW/MW, mV/mA, GHz. Because this is a strict superset of the
 // contract units, a measurement read straight off the contract is assignable here
 // without adaptation. The Celsius/Fahrenheit *preference* is a separate semantic
 // enum (`TemperatureUnit`, "C" | "F") mapped to "°C" | "°F" at the render boundary
@@ -42,12 +41,6 @@ export type Measurement = {
   units: DisplayMetricUnit | undefined;
   formatted?: string;
 };
-
-// Chart data transformation types
-export interface ChartDataPoint {
-  datetime: number;
-  [key: string]: number; // Dynamic keys for hashboard_1, hashboard_2, miner, etc.
-}
 
 // Hardware Types
 export interface ControlBoardHardwareData {
@@ -111,19 +104,11 @@ export interface HashboardHardwareData {
 export interface AsicHardwareData {
   id: string;
   hashboardSerial: string;
-
-  // TODO: [STORE_REFACTOR] these should be required but currently we populate hardware slice
-  // from multiple APIs that provide different subsets of data
-  // - useTelemetry provides: index, hashboardIndex
-  // - useHashboardStatus provides: row, column
   row?: number;
   column?: number;
   index?: number;
   hashboardIndex?: number;
 }
-
-export type HashboardMap = Map<string, HashboardHardwareData>;
-export type AsicMap = Map<string, AsicHardwareData>;
 
 // Data Types (combining hardware + normalized-contract telemetry). The telemetry
 // half is the contract entity type minus its id key (the hardware half already
@@ -136,7 +121,7 @@ export type MinerData = MinerHardwareData & Pick<LevelRollup, "hashrate" | "powe
 
 // PSU Types
 export interface PsuHardwareData {
-  id: number; // unique identifier (1-3 for slots)
+  id: number; // PSU slot, or 0 when the slot is unknown
   serial?: string;
   slot?: number;
   manufacturer?: string;
@@ -148,27 +133,24 @@ export interface PsuHardwareData {
   };
 }
 
-export type PsuMap = Map<number, PsuHardwareData>;
-export type PsuData = PsuHardwareData & Omit<PsuTelemetry, "componentId">;
-
 // Fan Types
 export interface FanHardwareData {
   slot: number; // physical slot number (1-based from API)
   name?: string;
 }
 
-export type FanMap = Map<number, FanHardwareData>;
 export type FanData = FanHardwareData & Omit<FanTelemetry, "componentId">;
 
 // Error Types
 export type ErrorSource = "RIG" | "FAN" | "PSU" | "HASHBOARD";
 
+/** Legacy error view. `toLegacyError` builds it from the normalized contract error. */
 export interface MinerError {
-  errorCode: string; // Maps from error_code in API
-  timestamp?: number; // Unix timestamp from API (optional)
-  source: ErrorSource; // Maps directly from API source
-  slot?: number; // Component slot from API (1-based, optional)
-  message: string; // Error message from API
+  errorCode: string;
+  timestamp?: number; // Unix time in seconds
+  source: ErrorSource;
+  slot?: number; // Component slot, when the error names one
+  message: string;
 }
 
 // Auth Types

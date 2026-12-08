@@ -2,13 +2,43 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getScopeHealth } from "./StatusModal/scopeHealth";
 import ContainerUnlocatedHashboards from "./UnlocatedHashboards";
-import { toCanonicalContainer, toCanonicalErrors } from "@/protoOS/api/adapters/mdkV2/normalize";
+import { toCanonicalContainer, toErrorObservations } from "@/protoOS/api/adapters/mdkV2/normalize";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
-beforeEach(() => useMinerStore.getState().resetDeviceData());
+const telemetryNow = vi.hoisted(() => vi.fn<() => number>());
+vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
+  useMinerHosting: () => ({ adapter: { telemetryNow } }),
+}));
+
+beforeEach(() => {
+  telemetryNow.mockImplementation(() => Date.now());
+  useMinerStore.getState().resetDeviceData();
+});
 afterEach(() => vi.useRealTimers());
 
+it("uses controller time for board readings and browser time for the last inventory poll", () => {
+  vi.useFakeTimers();
+  const controllerNow = Date.now() + 180_000;
+  telemetryNow.mockReturnValue(controllerNow);
+  const health = { timestamp: new Date(controllerNow).toISOString(), temperatures: [32] };
+  const slots = [{ hashboard: { serial: "unlocated", health } }];
+  const wire = { containerMap: { tanks: [{ id: 0, modules: [{ id: 0, slots }] }] } };
+  const snapshot = toCanonicalContainer(wire, {}, {}, "ct1", controllerNow);
+  const store = useMinerStore.getState();
+  store.telemetry.mergeTelemetry(snapshot.telemetry, 1, snapshot.hardware);
+  render(<ContainerUnlocatedHashboards />);
+  expect(screen.getByText("These hashboards have no reported physical location.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "View hashboards" }));
+  expect(screen.getByText("32.0 °C")).toBeInTheDocument();
+  act(() => vi.advanceTimersByTime(121_000));
+  expect(
+    screen.getByText("Location information may be out of date. Current readings are unavailable."),
+  ).toBeInTheDocument();
+});
+
 it("exposes an unlocated board and its fault without a tank or module", () => {
+  const now = Date.now();
   const wire = {
     containerMap: {
       tanks: [
@@ -23,7 +53,7 @@ it("exposes an unlocated board and its fault without a tank or module", () => {
                     macAddress: "aa:bb:cc:dd:ee:01",
                     serial: "board-one",
                     health: {
-                      timestamp: new Date().toISOString(),
+                      timestamp: new Date(now).toISOString(),
                       hashrate: 2.5,
                       temperatures: [28],
                       errors: [{}],
@@ -37,10 +67,10 @@ it("exposes an unlocated board and its fault without a tank or module", () => {
       ],
     },
   };
-  const snapshot = toCanonicalContainer(wire, {}, {}, "ct1");
-  const errors = toCanonicalErrors(wire, "ct1");
+  const snapshot = toCanonicalContainer(wire, {}, {}, "ct1", now);
+  const { reports: errors } = toErrorObservations(wire, "ct1");
   const store = useMinerStore.getState();
-  store.hardware.replaceHardware(snapshot.hardware);
+  seedHardware(snapshot.hardware);
   store.telemetry.mergeTelemetry(snapshot.telemetry);
   store.minerStatus.setErrors(errors);
   render(<ContainerUnlocatedHashboards />);
@@ -62,6 +92,7 @@ it("keeps an isolated unlocated board fault visible without detailed errors", ()
     {},
     {},
     "ct1",
+    NaN,
   );
   const board = [...snapshot.telemetry.hashboards.values()][0];
   board.health = "fault";
@@ -81,12 +112,13 @@ it.each([
     {},
     {},
     "ct1",
+    NaN,
   );
   const board = [...snapshot.telemetry.hashboards.values()][0];
   board.health = "ok";
   board.healthObservedAt = Date.now();
   board.miningStatus = miningStatus;
-  useMinerStore.getState().hardware.replaceHardware(snapshot.hardware);
+  seedHardware(snapshot.hardware);
   useMinerStore.getState().telemetry.mergeTelemetry(snapshot.telemetry);
   render(<ContainerUnlocatedHashboards />);
   fireEvent.click(screen.getByRole("button", { name: "View hashboards" }));
@@ -127,11 +159,11 @@ it.each(["old", "missing", "future"] as const)("does not renew %s health when in
     },
   };
   const poll = () => {
-    const snapshot = toCanonicalContainer(wire, {}, {}, "ct1");
+    const snapshot = toCanonicalContainer(wire, {}, {}, "ct1", Date.now());
     const store = useMinerStore.getState();
-    store.hardware.replaceHardware(snapshot.hardware);
+    seedHardware(snapshot.hardware);
     store.telemetry.mergeTelemetry(snapshot.telemetry);
-    store.minerStatus.setErrors(toCanonicalErrors(wire, "ct1"));
+    store.minerStatus.setErrors(toErrorObservations(wire, "ct1").reports);
   };
   poll();
   render(<ContainerUnlocatedHashboards />);

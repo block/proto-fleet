@@ -1,5 +1,4 @@
 import { ReactNode, useMemo } from "react";
-import { statusColumnLoadingMessages } from "../MinerActionsMenu/constants";
 import type { ErrorMessage } from "@/protoFleet/api/generated/errors/v1/errors_pb";
 import {
   DeviceOfflineReason,
@@ -7,6 +6,7 @@ import {
   PairingStatus,
 } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import type { MinerStateSnapshot } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
+import { statusColumnLoadingMessages } from "@/protoFleet/constants/minerActions";
 import type { BatchOperation } from "@/protoFleet/features/fleetManagement/hooks/useBatchOperations";
 import { isActionLoading } from "@/protoFleet/features/fleetManagement/utils/batchStatusCheck";
 import ProgressCircular from "@/shared/components/ProgressCircular";

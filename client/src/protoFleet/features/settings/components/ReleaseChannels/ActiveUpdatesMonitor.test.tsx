@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 
-import { deferred } from "./__tests__/helpers";
 import { apiFor, apiWithBanners } from "./__tests__/monitorHelpers";
 import ActiveUpdatesMonitor, { type MonitorRequest } from "./ActiveUpdatesMonitor";
 import {
@@ -26,6 +25,7 @@ import type { ReleaseChannelsApi } from "@/protoFleet/api/useReleaseChannels";
 import Firmware from "@/protoFleet/features/settings/components/Firmware";
 import { useFleetStore } from "@/protoFleet/store";
 import { pushToast } from "@/shared/features/toaster";
+import { createDeferred } from "@/tests/deferred";
 
 const { mockUseReleaseChannels, mockListFirmwareFiles } = vi.hoisted(() => ({
   mockUseReleaseChannels: vi.fn(),
@@ -120,7 +120,7 @@ describe("delayed mutation selection", () => {
   }
 
   it("does not reopen detail when a retry finishes after it was closed", async () => {
-    const pending = deferred<Rollout>();
+    const pending = createDeferred<Rollout>();
     const { api, handled } = setup();
     api.retryFailedDevices.mockReturnValue(pending.promise);
     requestRetry();
@@ -136,7 +136,7 @@ describe("delayed mutation selection", () => {
   });
 
   it("does not replace a reopened selection of the same rollout", async () => {
-    const pending = deferred<Rollout>();
+    const pending = createDeferred<Rollout>();
     const { api, handled } = setup();
     api.retryFailedDevices.mockReturnValue(pending.promise);
     requestRetry();
@@ -151,7 +151,7 @@ describe("delayed mutation selection", () => {
   });
 
   it("does not replace another rollout opened from its banner", async () => {
-    const pending = deferred<Rollout>();
+    const pending = createDeferred<Rollout>();
     const { api, handled } = setup();
     api.retryFailedDevices.mockReturnValue(pending.promise);
     requestRetry();
@@ -170,7 +170,7 @@ describe("delayed mutation selection", () => {
     { button: "View first history", selected: first },
     { button: "View other history", selected: other },
   ])("does not clear a newer external request from '$button'", async ({ button, selected }) => {
-    const pending = deferred<Rollout>();
+    const pending = createDeferred<Rollout>();
     const { api, handled } = setup();
     api.retryFailedDevices.mockReturnValue(pending.promise);
     requestRetry();
@@ -190,7 +190,7 @@ describe("delayed mutation selection", () => {
   it.each([false, true])(
     "selects the successor while the same detail remains open (poll advances=%s)",
     async (advances) => {
-      const pending = deferred<Rollout>();
+      const pending = createDeferred<Rollout>();
       const { api, handled, refresh } = setup();
       api.retryFailedDevices.mockReturnValue(pending.promise);
       requestRetry();
@@ -205,7 +205,7 @@ describe("delayed mutation selection", () => {
   );
 
   it("does not consume a request after its channel disappears", async () => {
-    const pending = deferred<Rollout>();
+    const pending = createDeferred<Rollout>();
     const { api, handled, refresh } = setup();
     api.retryFailedDevices.mockReturnValue(pending.promise);
     requestRetry();
@@ -218,7 +218,7 @@ describe("delayed mutation selection", () => {
   });
 
   it("does not consume an external request after the monitor unmounts", async () => {
-    const pending = deferred<Rollout>();
+    const pending = createDeferred<Rollout>();
     const { api, handled, unmount } = setup();
     api.retryFailedDevices.mockReturnValue(pending.promise);
     requestRetry();
@@ -234,7 +234,7 @@ describe("delayed mutation selection", () => {
     { button: "Roll back other history", surface: "rollback" },
     { button: "Roll back first history", surface: "rollback" },
   ])("does not let a delayed rollback replace '$button'", async ({ button, surface }) => {
-    const pending = deferred<Rollout[]>();
+    const pending = createDeferred<Rollout[]>();
     const { api, handled } = setup("rollback");
     api.rollbackFirmware.mockReturnValue(pending.promise);
     fireEvent.click(within(screen.getByTestId("rollback-firmware-dialog")).getByRole("button", { name: "Roll back" }));
@@ -250,7 +250,7 @@ describe("delayed mutation selection", () => {
   });
 
   it("opens a rollback successor when the same confirmation remains selected across polls", async () => {
-    const pending = deferred<Rollout[]>();
+    const pending = createDeferred<Rollout[]>();
     const { api, handled, refresh } = setup("rollback");
     api.rollbackFirmware.mockReturnValue(pending.promise);
     fireEvent.click(within(screen.getByTestId("rollback-firmware-dialog")).getByRole("button", { name: "Roll back" }));
@@ -527,7 +527,7 @@ describe("acknowledged rollback navigation", () => {
       firmwareChecksum: source.previousFirmwareChecksum,
     };
     const api = apiWithBanners(source);
-    const pending = deferred<Rollout[]>();
+    const pending = createDeferred<Rollout[]>();
     api.rollbackFirmware.mockReturnValueOnce(pending.promise);
     const props = { onManageChannel: vi.fn() };
     const { rerender } = render(<ActiveUpdatesMonitor {...props} api={api} />);
@@ -581,8 +581,8 @@ describe("acknowledged rollback navigation", () => {
       const api = apiFor(source);
       api.rollouts = [source, other];
       api.channels.push({ ...apiFor(other).channels[0], id: other.channelId, name: other.channelName });
-      const canceled = deferred();
-      const rolledBack = deferred<Rollout[]>();
+      const canceled = createDeferred();
+      const rolledBack = createDeferred<Rollout[]>();
       api.cancelRollout.mockReturnValueOnce(canceled.promise);
       api.rollbackFirmware.mockReturnValueOnce(rolledBack.promise);
       function Harness({ currentApi }: { currentApi: ReleaseChannelsApi }) {
@@ -673,7 +673,7 @@ describe("acknowledged rollback navigation", () => {
         firmwareVersion: previousFirmwareVersion,
       };
       const api = apiWithBanners(source);
-      const pending = deferred<Rollout[]>();
+      const pending = createDeferred<Rollout[]>();
       api.rollbackFirmware.mockReturnValueOnce(pending.promise);
       function Harness({ currentApi }: { currentApi: ReleaseChannelsApi }) {
         const [request, setRequest] = useState<MonitorRequest | null>(null);

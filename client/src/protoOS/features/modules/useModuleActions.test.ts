@@ -4,6 +4,7 @@ import { buildModuleRows } from "./moduleListModel";
 import { useModuleActions } from "./useModuleActions";
 import { tanksFixture } from "@/protoOS/features/tanks/Tanks.fixtures";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 const mocks = vi.hoisted(() => ({ command: vi.fn(), telemetry: vi.fn() }));
 const adapter = { runHashboardAction: mocks.command, getCurrentTelemetry: mocks.telemetry };
@@ -35,7 +36,7 @@ beforeEach(() => {
   fixture = tanksFixture(2, 2);
   const state = useMinerStore.getState();
   state.resetDeviceData();
-  state.hardware.replaceHardware(fixture.hardware);
+  seedHardware(fixture.hardware);
   state.telemetry.mergeTelemetry(fixture.telemetry);
   mocks.command.mockResolvedValue({ accepted: 3, failures: [] });
   mocks.telemetry.mockResolvedValue(fixture.telemetry);
@@ -154,7 +155,7 @@ test("changed topology rejects a stale confirmation", async () => {
   const { rows, result } = setup();
   act(() => result.current.actionsFor([rows[0].id])[0].onClick());
   fixture.topology.hashboards.delete(rows[0].module.hashboardIds[0]);
-  act(() => useMinerStore.getState().hardware.replaceHardware(fixture.hardware));
+  act(() => seedHardware(fixture.hardware));
   await act(() => result.current.confirm());
   expect(mocks.command).not.toHaveBeenCalled();
   expect(result.current.outcome?.error).toContain("changed");
@@ -166,7 +167,7 @@ test("start and stop are disabled when a selected module does not support start-
   module.capabilities = {
     commands: { ...module.capabilities.commands, startStop: "unsupported" },
   };
-  act(() => useMinerStore.getState().hardware.replaceHardware(fixture.hardware));
+  act(() => seedHardware(fixture.hardware));
   const { rows, result } = setup();
 
   const actions = result.current.actionsFor([rows[0].id]);
@@ -189,7 +190,7 @@ test("capability changes after confirmation opens prevent the command", async ()
   updatedModule.capabilities = {
     commands: { ...updatedModule.capabilities.commands, startStop: "unsupported" },
   };
-  act(() => useMinerStore.getState().hardware.replaceHardware(updated.hardware));
+  act(() => seedHardware(updated.hardware));
 
   await act(() => result.current.confirm());
 

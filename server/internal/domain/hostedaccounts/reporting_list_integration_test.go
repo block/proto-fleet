@@ -14,15 +14,15 @@ import (
 func TestHostedReportListsUseBoundedMetadataPages(t *testing.T) {
 	f, client, _, draft := draftReportFixture(t)
 	for i := 1; i <= 6; i++ {
-		_, err := f.db.ExecContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,owner_id)
+		_, err := f.db.ExecContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by)
    SELECT $2,organization_id,account_id,$3,1,kind,period_start+make_interval(months=>$4),period_end+make_interval(months=>$4),as_of+make_interval(months=>$4),timezone,period,input_revision,
-    jsonb_set(result,'{metrics,large}',jsonb_build_object('value','1','sources',jsonb_build_array(repeat('x',1000000)))),site_ids,created_by,owner_id
+    jsonb_set(result,'{metrics,large}',jsonb_build_object('value','1','sources',jsonb_build_array(repeat('x',1000000)))),site_ids,created_by
    FROM hosted_report WHERE id=$1`, draft.ID, uuid.NewString(), uuid.NewString(), i)
 		require.NoError(t, err)
 	}
 	// Include equal-date rows to exercise the stable id tie breaker.
-	_, err := f.db.ExecContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,owner_id)
- SELECT $2,organization_id,account_id,$3,1,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,owner_id FROM hosted_report WHERE id=$1`, draft.ID, uuid.NewString(), uuid.NewString())
+	_, err := f.db.ExecContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by)
+ SELECT $2,organization_id,account_id,$3,1,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by FROM hosted_report WHERE id=$1`, draft.ID, uuid.NewString(), uuid.NewString())
 	require.NoError(t, err)
 	options := hostedaccounts.ReportListOptions{PageSize: 2}
 	seen := map[string]bool{}
@@ -65,8 +65,8 @@ func TestHostedReportListSkipsUnauthorizedPagesWithoutStalling(t *testing.T) {
 	f, client, _, draft := draftReportFixture(t)
 	var excluded int64
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO site(org_id,name,slug) VALUES($1,'excluded','excluded') RETURNING id`, f.org).Scan(&excluded))
-	_, err := f.db.ExecContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,owner_id)
- SELECT $2,organization_id,account_id,$3,1,kind,period_start,period_end,as_of,timezone,period,input_revision,result,ARRAY[$4::bigint],created_by,owner_id FROM hosted_report WHERE id=$1`, draft.ID, uuid.NewString(), uuid.NewString(), excluded)
+	_, err := f.db.ExecContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by)
+ SELECT $2,organization_id,account_id,$3,1,kind,period_start,period_end,as_of,timezone,period,input_revision,result,ARRAY[$4::bigint],created_by FROM hosted_report WHERE id=$1`, draft.ID, uuid.NewString(), uuid.NewString(), excluded)
 	require.NoError(t, err)
 	// The reporting grant excludes the newer row, but still permits the original.
 	var actor string
@@ -80,9 +80,9 @@ func TestHostedReportListSkipsUnauthorizedPagesWithoutStalling(t *testing.T) {
 	// A later visible report produces a cursor from that visible report, even
 	// when several hidden rows fill entire raw pages before it.
 	for i := 1; i <= 5; i++ {
-		_, err = f.db.ExecContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,owner_id)
+		_, err = f.db.ExecContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by)
   SELECT $2,organization_id,account_id,$3,1,kind,period_start+interval '1 day'*$4,period_end+interval '1 day'*$4,as_of+interval '1 day'*$4,timezone,period,input_revision,result,
-  CASE WHEN $4=1 THEN site_ids ELSE ARRAY[$5::bigint] END,created_by,owner_id FROM hosted_report WHERE id=$1`, draft.ID, uuid.NewString(), uuid.NewString(), i, excluded)
+  CASE WHEN $4=1 THEN site_ids ELSE ARRAY[$5::bigint] END,created_by FROM hosted_report WHERE id=$1`, draft.ID, uuid.NewString(), uuid.NewString(), i, excluded)
 		require.NoError(t, err)
 	}
 	first, err = f.svc.HostReports(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportListOptions{PageSize: 1})
@@ -127,10 +127,10 @@ func TestHostedReportLatestVersionIsScopedToAccount(t *testing.T) {
 	require.NoError(t, err)
 	other := f.client(t, "Other series owner", f.user, hostedaccounts.AllCapabilities)
 	var parent int64
-	require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,owner_id,status,issued_at,issued_by,evidence_cutoff)
- SELECT $2,organization_id,$3,series_id,1,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,owner_id,'issued',clock_timestamp(),created_by,clock_timestamp() FROM hosted_report WHERE id=$1 RETURNING id`, draft.ID, uuid.NewString(), other.ID).Scan(&parent))
-	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,correction_of,correction_reason,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,owner_id,status,issued_at,issued_by,evidence_cutoff)
- SELECT $2,organization_id,account_id,series_id,2,id,'correction',kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,owner_id,'issued',clock_timestamp(),created_by,clock_timestamp() FROM hosted_report WHERE id=$1`, parent, uuid.NewString())
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,status,issued_at,issued_by,evidence_cutoff)
+ SELECT $2,organization_id,$3,series_id,1,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,'issued',clock_timestamp(),created_by,clock_timestamp() FROM hosted_report WHERE id=$1 RETURNING id`, draft.ID, uuid.NewString(), other.ID).Scan(&parent))
+	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,correction_of,correction_reason,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,status,issued_at,issued_by,evidence_cutoff)
+ SELECT $2,organization_id,account_id,series_id,2,id,'correction',kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,'issued',clock_timestamp(),created_by,clock_timestamp() FROM hosted_report WHERE id=$1`, parent, uuid.NewString())
 	require.NoError(t, err)
 	page, err := f.svc.AccountReports(t.Context(), f.user, f.org, client.AccountID, hostedaccounts.ReportListOptions{})
 	require.NoError(t, err)

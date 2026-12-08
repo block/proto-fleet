@@ -276,7 +276,9 @@ Select **View hashboards** to search by MAC or serial number and page through
 the list. **Refresh mapping** opens the mapping dialog (**View progress** during a run).
 Select a board identity for its firmware and issue details. The modal has no
 module controls. Live inventory refreshes move boards into or out of the list
-when their reported location changes.
+when their reported location changes. ProtoOS uses controller time to check the
+age of board readings. It uses browser time to check when it last received the
+location map.
 
 ProtoFleet exposes the same modal from the container overview. Fleet retains
 accepted unlocated observations separately from physical installations. Old
@@ -434,6 +436,52 @@ Frigate's `UPDATE_*` codes are worded for both apps in
 (`CT1_HA_PAIR=1`) serves `ServerUpdateService` over Connect; see
 `server/fake-ct1/README.md` for its trusted-key and refusal faults.
 
+### CT1 health reading age
+
+ProtoOS uses `GetMiningStatus.current_measurements.evaluated_at` as controller
+time. The controller sets it when it evaluates board health for the request.
+Direct Connect and Fleet's proxied REST `GET /api/v2/mining/status` return this
+field in the response body. Each connection pairs it with the midpoint of the
+local request, measured with `performance.now()`. Elapsed time advances the
+estimate between polls, including when a poll fails. A round trip over ten
+seconds cannot establish a reference within the five-second tolerance. Older
+controllers that omit the field show age-dependent readings as unavailable.
+Fault polling returns board and plant reports while a clock request runs in
+the background. Concurrent checks share that request. On older firmware that
+omits the timestamp, regular mining-status polls can detect a firmware upgrade.
+After system sleep, the browser's monotonic clock can lose elapsed time. If
+the clocks disagree on resume, ProtoOS requires a new controller evaluation
+before it can confirm reading ages again. It also compares elapsed wall and
+monotonic time during each clock request, including the first, and discards
+samples from requests interrupted by sleep. A regular status poll that starts
+after wake can confirm the clock before the browser delivers its resume event.
+A one-second timer also checks for sleep when wall time advances faster than
+the monotonic clock. When a poll or the timer detects a forward gap, ProtoOS
+marks reading ages as unknown until the controller confirms the time. A backward
+wall-clock correction waits for a resume event or a regular status poll.
+On resume, a gap in either direction requires confirmation.
+
+Full board snapshots update the live temperature average, minimum, and maximum
+together. A concurrent summary or history request cannot replace these values.
+ProtoOS keeps the latest board and PSU observations while it checks the clock.
+After the clock recovers, it can show current samples without another map read.
+Overlapping requests keep each PSU identity with its telemetry. Module and tank
+power use the most recent retained PSU input, even when its age is unknown.
+If clock recovery changes which board supplied that input, ProtoOS updates
+module and tank power and efficiency from the same reading as the PSU card.
+When the clock is unknown, PSU details show the last reported thermal fault or
+warning with an unknown age. Health stays unknown. The active fault count
+includes a thermal reading only while the controller clock confirms it is
+current. An explicit board fault stays in the list and count even when its
+age is unknown or its thermal sample expires.
+
+| Consumer                                                             | Treatment of source observations                                                                                                                                                                                                          |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Container, tank and module board-sensor average, minimum and maximum | Exclude disconnected boards, invalid timestamps, and samples at least 120 seconds old or more than five seconds in the future. Remaining sensors still contribute, including real zeroes.                                                 |
+| Module PSU details and thermal health                                | Subtract each electrical, temperature or thermal-state sample age from its board observation time. Cards hide expired values and show an age notice. Expired thermal states give unknown health.                                          |
+| Board-reported PSU faults                                            | Keep the fault visible. Label stale reports and reports whose age is unknown.                                                                                                                                                             |
+| Power totals and other telemetry                                     | Module and tank power can include the retained PSU input reading. Facility power, hashrate, efficiency, ambient and fluid readings, ASIC temperatures, individual board temperatures and historical buckets keep their existing policies. |
+
 ### CT1 on-device standalone
 
 CT1 uses the same `dist/protoOS` build as the standalone rig dashboard. The browser opens the MDK v2 API listener at `http://<controller>:8080/` and probes `/api/v2/system/info` on that origin. The CT1 adapter then makes same-origin Connect calls (`/mdk.v2.<Service>/<Method>`, binary protobuf) with the required `X-Frigate-Actor: proto-os` wire header, without a v1 bearer token or login/onboarding gate. No Vite server, minerproxy, CORS setup, or `PROXY_URL` is needed on the device. Locally, the ProtoOS Vite server proxies `/api/v1`, `/api/v2`, and `/mdk.v2.*` to `PROXY_URL`. Fleet-hosted CT1 views keep using the `/api/v2` REST routes because Fleet's miner proxy allowlists and authorizes those routes.
@@ -481,9 +529,9 @@ npx playwright install chromium # once per browser version
 npm run test:e2e:ct1
 ```
 
-This builds protoOS, starts its own `fake-ct1` on port 18081 serving `dist/protoOS`, and checks desktop/mobile boot, Systems and module deep-link reloads, no login gate, and scoped tank stop/start with actor-only decoration and untouched neighboring tank state. It refuses to reuse an existing server and restores the touched simulator scope. See [the E2E guide](e2eTests/protoOS/README.md) for focused commands. The simulator preview does not replace the MDK v2 host's artifact verification or an on-hardware deployment check.
+This builds protoOS, starts its own `fake-ct1` on port 18081 serving `dist/protoOS`, and checks desktop/mobile boot, Systems and module deep-link reloads, no login gate, and Systems control writes with actor-only decoration confirmed by readback. It refuses to reuse an existing server and restores the touched simulator settings. See [the E2E guide](e2eTests/protoOS/README.md) for focused commands. The simulator preview does not replace the MDK v2 host's artifact verification or an on-hardware deployment check.
 
-For rollout, select a published validated tarball, advance the MDK v2 host's release pin in a separate change, and run its package/image verification. On an authorized controller, check root, Systems, and module refreshes, reads, and a narrowly scoped stop/start round trip on the management network. This repository's browser smoke does not install a package, update the host's pin, or validate a physical controller.
+For rollout, select a published validated tarball, advance the MDK v2 host's release pin in a separate change, and run its package/image verification. On an authorized controller, check root, Systems, and module refreshes, reads, and one confirmed Systems control write round trip on the management network. This repository's browser smoke does not install a package, update the host's pin, or validate a physical controller.
 
 ## Testing
 
@@ -500,6 +548,13 @@ npx vitest watch <test-file-name>
 # Run tests in a specific directory
 npx vitest run src/protoOS/features/kpis
 ```
+
+Use the shared test helpers. Do not write a local copy:
+
+- `src/tests/deferred.ts` has `createDeferred`. It makes a promise that the test settles by hand.
+- `src/tests/LocationProbe.tsx` shows the router location, so that a test can examine a navigation.
+- `src/protoOS/tests/MinerHostingStub.tsx` supplies the miner hosting context to a ProtoOS story or test.
+- `src/protoOS/tests/seedMinerStore.ts` puts device data in the ProtoOS store. Refer to `src/protoOS/store/README.md`.
 
 ## Code Quality
 
@@ -523,7 +578,7 @@ npm run storybook
 
 **ProtoOS** uses Zustand with a slice-based architecture (`useMinerStore`):
 
-- Hardware, Telemetry, UI, Auth, Miner Status, Mining Target, Network Info, System Info slices
+- Hardware, Telemetry, UI, Miner Status, Pools, System Info, Network Info, Auth, Mining Target slices
 - Key data types: `Measurement`, `MetricTelemetry`, `MetricTimeSeries`
 - See `src/protoOS/store/README.md` for comprehensive documentation
 
@@ -535,17 +590,19 @@ npm run storybook
 ### ProtoOS container Home
 
 The container Home overview includes a live cooling schematic using its existing
-telemetry poll. The diagram toolbar's System controls launcher opens a shared
-modal for pump power/speed, dry-cooler power and auto/manual targets, both air
-conditioners' power and target temperatures, and tank lights. It loads the
-controller's supported controls when opened. Each power switch stays in its own
-row; equipment groups sit side by side on larger screens and stack on phones.
-Power and mode save immediately, while numeric values save on Enter or blur.
-Each write is followed by settings readback before a success toast; errors retain
-the draft. Requests have deadlines, and connection changes cancel pending work.
-Temperature inputs follow the display preference and write Celsius to MDKv2.
-Flow and pressures remain readings. Fluid levels are reported per bank in mm;
-the schematic does not infer individual tank fill percentages.
+telemetry poll. Plant controls live on the Systems page. The Cooling section shows
+one card per piece of equipment (pump power and speed, dry-cooler power with its
+Auto/Manual mode and target, fan reversal, and each air conditioner's power and
+target temperature); numeric settings are edited in each card's Manage modal. The
+Power section carries the main circuit breaker and tank lights beside the PDU
+feeds, and the Alarms section lists active plant alarms with mute and reset. The
+page loads the controller's supported controls once per visit. Power and mode save
+immediately; numeric values save from the Manage modal. Each write is followed by
+settings readback before a success toast; errors retain the draft. Requests have
+deadlines, and connection changes cancel pending work. Temperature inputs follow
+the display preference and write Celsius to MDKv2. Flow and pressures remain
+readings. Fluid levels are reported per bank in mm; the schematic does not infer
+individual tank fill percentages.
 
 The Power page shows facility total, mining power, each reported PDU, and combined
 fan history as separate lines over the selected period. These measurements overlap
@@ -881,6 +938,13 @@ Strict import boundaries:
 - `src/shared/` must never import from `src/protoOS` or `src/protoFleet`
 - `src/protoOS` must never import from `src/protoFleet`, and vice versa
 
+ESLint enforces these boundaries with `no-restricted-imports` rules in `eslint.config.js`. The ProtoFleet
+shell has three documented exceptions, because it hosts the ProtoOS single-miner view.
+
+Inside ProtoFleet, `src/protoFleet/api` and `src/protoFleet/store` must not import from
+`src/protoFleet/features`. A lint rule also enforces this boundary. One test file in `api` has a documented
+exception.
+
 ### Component Organization
 
 Components follow a feature-based structure:
@@ -912,6 +976,16 @@ Reusable components in `src/shared/components/` include:
 - **Feedback**: ProgressCircular, ErrorBoundary (toasts are in `src/shared/features/toaster/`)
 
 Most shared components have Storybook stories. All support light/dark themes and include TypeScript prop types.
+
+Use these shared helpers for overlays. Do not write the same logic again in a feature:
+
+| Helper                 | Location                      | Use                                                                                                                                                                                                                                                       |
+| ---------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ConfirmDialog`        | `shared/components/Dialog`    | A dialog that asks the user to confirm an action and then shows a spinner during the request. The required property `whileBusy` selects if the user can close the dialog during the request. `getConfirmActions` gives the same two buttons to a `Modal`. |
+| `useFocusTrap`         | `shared/hooks`                | The focus trap of `Modal` and `Dialog`. Set `manageFocus` on these components. Call the hook directly only for a new type of dialog.                                                                                                                      |
+| `useClickOutside`      | `shared/hooks`                | Closes an element on a press outside it. Use `mode: "layered"` for an overlay that can nest, so that one press closes only the top overlay. `useEscapeDismiss` has the same rule for the Escape key.                                                      |
+| `useDropdownPlacement` | `shared/hooks`                | Selects the side of its trigger on which a dropdown opens, and gives the height that it has there.                                                                                                                                                        |
+| `PreferenceModal`      | `shared/features/preferences` | A modal in which the user selects one value of a preference.                                                                                                                                                                                              |
 
 ### Storybook organization
 
@@ -1144,8 +1218,11 @@ Ancestor grants can be created for the direct parent and updated for existing
 ancestors. Creating a subclient’s first grant to the hosting root needs ancestor
 metadata that the current API does not expose.
 
-Hashboard-level allocation, automatic allocation of new hardware, customer firmware
-commands, pool application and downloadable reconciliation exports remain unsupported.
+Hashboard-level allocation is supported: operators allocate, replace, and revoke
+individual boards by stable identity, and reconcile allocations against current
+inventory from the host Clients tab. Automatic allocation of new hardware, customer
+firmware commands, pool application and downloadable reconciliation exports remain
+unsupported.
 
 Account permissions distinguish **Manage pool configurations** from **Select stored pool
 profile**; profile selection does not apply pools to equipment. New account API keys

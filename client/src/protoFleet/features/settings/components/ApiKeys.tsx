@@ -2,15 +2,16 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useApiKeys } from "@/protoFleet/api/useApiKeys";
 import type { ApiKeyItem } from "@/protoFleet/api/useApiKeys";
+import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import CreateApiKeyModal from "@/protoFleet/features/settings/components/CreateApiKeyModal";
 import RevokeApiKeyDialog from "@/protoFleet/features/settings/components/RevokeApiKeyDialog";
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
-import SettingsPageHeader from "@/protoFleet/features/settings/components/SettingsPageHeader";
 import { useHasPermission } from "@/protoFleet/store";
 import { Trash } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import List from "@/shared/components/List";
 import { ColConfig, ColTitles } from "@/shared/components/List/types";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 
@@ -118,7 +119,9 @@ const ApiKeys = () => {
       },
       createdAt: {
         component: (key: ApiKeyItem) => (
-          <span>{key.createdAt ? formatTimestamp(Math.floor(key.createdAt.getTime() / 1000)) : "—"}</span>
+          <span>
+            {key.createdAt ? formatTimestamp(Math.floor(key.createdAt.getTime() / 1000)) : INACTIVE_PLACEHOLDER}
+          </span>
         ),
         width: "w-40",
       },

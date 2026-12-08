@@ -17,12 +17,8 @@ import { type DeviceListItem } from "./types";
 import { type DeviceSet } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
 import type { MinerStateSnapshot } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import { isActionLoading } from "@/protoFleet/features/fleetManagement/utils/batchStatusCheck";
-import {
-  getMinerBuildingLabel,
-  getMinerRackLabel,
-  getMinerSiteLabel,
-} from "@/protoFleet/features/fleetManagement/utils/minerPlacement";
 import { PoolConfigurationCell } from "@/protoFleet/features/poolConfigurations/PoolConfigurationCell";
+import { getMinerBuildingLabel, getMinerRackLabel, getMinerSiteLabel } from "@/protoFleet/utils/minerPlacement";
 import { type ColConfig } from "@/shared/components/List/types";
 import SkeletonBar from "@/shared/components/SkeletonBar";
 

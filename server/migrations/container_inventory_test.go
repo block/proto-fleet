@@ -10,6 +10,7 @@ import (
 
 func TestHashboardMigrationRoundTrip(t *testing.T) {
 	db := testutil.GetTestDB(t)
+	dropLaterDiscrepancyView(t, db)
 	rollbackEmptyHashboardAllocations(t, db)
 	rollbackEmptyClientTicketing(t, db)
 	rollbackEmptyMiningGroups(t, db)

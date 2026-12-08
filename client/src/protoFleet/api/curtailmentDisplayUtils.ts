@@ -1,4 +1,4 @@
-import { getCurtailmentScopeCountLabel, getCurtailmentScopeSelectionCount } from "@/protoFleet/api/curtailmentScopes";
+import { getCurtailmentScopeSelectionCount } from "@/protoFleet/api/curtailmentScopes";
 import type {
   ActiveCurtailmentDisplayState,
   CurtailmentEventState,
@@ -18,6 +18,7 @@ import {
   CurtailmentTargetState as ProtoCurtailmentTargetState,
 } from "@/protoFleet/api/generated/curtailment/v1/curtailment_pb";
 import { getSiteDisplayName, type SiteNameById } from "@/protoFleet/api/siteNames";
+import { pluralize } from "@/shared/utils/countLabel";
 
 export const curtailmentEventStateConfigs = {
   unknown: { label: "Unknown", dotClassName: "bg-text-primary-30", order: 7 },
@@ -392,25 +393,21 @@ export function getCurtailmentEventScopeLabel(event: ProtoCurtailmentEvent, site
     if (siteLabelsById.size === 1) {
       parts.push([...siteLabelsById.values()][0]);
     } else if (siteLabelsById.size > 1) {
-      parts.push(
-        `${siteLabelsById.size.toLocaleString()} ${getCurtailmentScopeCountLabel(siteLabelsById.size, "site")}`,
-      );
+      parts.push(`${siteLabelsById.size.toLocaleString()} ${pluralize(siteLabelsById.size, "site")}`);
     }
 
     if (buildingIds.size > 0) {
-      parts.push(`${buildingIds.size.toLocaleString()} ${getCurtailmentScopeCountLabel(buildingIds.size, "building")}`);
+      parts.push(`${buildingIds.size.toLocaleString()} ${pluralize(buildingIds.size, "building")}`);
     }
     if (rackIds.size > 0) {
-      parts.push(`${rackIds.size.toLocaleString()} ${getCurtailmentScopeCountLabel(rackIds.size, "rack")}`);
+      parts.push(`${rackIds.size.toLocaleString()} ${pluralize(rackIds.size, "rack")}`);
     }
     if (groupIds.size > 0) {
-      parts.push(`${groupIds.size.toLocaleString()} ${getCurtailmentScopeCountLabel(groupIds.size, "group")}`);
+      parts.push(`${groupIds.size.toLocaleString()} ${pluralize(groupIds.size, "group")}`);
     }
 
     if (deviceIdentifiers.size > 0) {
-      parts.push(
-        `${deviceIdentifiers.size.toLocaleString()} ${getCurtailmentScopeCountLabel(deviceIdentifiers.size, "miner")}`,
-      );
+      parts.push(`${deviceIdentifiers.size.toLocaleString()} ${pluralize(deviceIdentifiers.size, "miner")}`);
     }
 
     return formatCurtailmentScopeParts(parts);
@@ -423,7 +420,7 @@ export function getCurtailmentEventScopeLabel(event: ProtoCurtailmentEvent, site
       return getSiteDisplayName(event.scope.value.siteId, siteNameById);
     case "deviceIdentifiers": {
       const count = event.scope.value.deviceIdentifiers.length;
-      return `${count.toLocaleString()} ${getCurtailmentScopeCountLabel(count, "miner")}`;
+      return `${count.toLocaleString()} ${pluralize(count, "miner")}`;
     }
     default:
       return "Unknown scope";
@@ -593,11 +590,11 @@ export function getActiveCurtailmentDisplayState(
 }
 
 export function formatCurtailmentMinerCount(minerCount: number): string {
-  return `${minerCount.toLocaleString()} ${getCurtailmentScopeCountLabel(minerCount, "miner")}`;
+  return `${minerCount.toLocaleString()} ${pluralize(minerCount, "miner")}`;
 }
 
 export function formatCurtailmentFacilityFanCount(deviceCount: number): string {
-  return `${deviceCount.toLocaleString()} ${getCurtailmentScopeCountLabel(deviceCount, "device")}`;
+  return `${deviceCount.toLocaleString()} ${pluralize(deviceCount, "device")}`;
 }
 
 export function formatCurtailmentAppliesToSummary(minerCount: number, facilityFanDeviceCount = 0): string {
@@ -611,7 +608,7 @@ export function formatCurtailmentAppliesToSummary(minerCount: number, facilityFa
 }
 
 export function formatCurtailmentSelectedMinerCount(minerCount: number): string {
-  return `${minerCount.toLocaleString()} selected ${getCurtailmentScopeCountLabel(minerCount, "miner")}`;
+  return `${minerCount.toLocaleString()} selected ${pluralize(minerCount, "miner")}`;
 }
 
 export function formatCurtailmentTargetVsActual(event: CurtailmentTargetKwEvent): string {
@@ -619,7 +616,7 @@ export function formatCurtailmentTargetVsActual(event: CurtailmentTargetKwEvent)
 }
 
 function formatSelectedScopeLabel(count: number, singular: string): string {
-  return count === 1 ? `from 1 selected ${singular}` : `from ${count} selected ${singular}s`;
+  return `from ${count} selected ${pluralize(count, singular)}`;
 }
 
 function formatSelectedMinerScopeLabel(count: number): string {
@@ -730,7 +727,7 @@ export function formatCurtailmentDuration(
       .map(([value, unit]) => {
         const magnitude =
           style === "long" || (style === "elapsed" && unit === "hour") ? value.toLocaleString() : String(value);
-        return style === "elapsed" ? `${magnitude}${unit[0]}` : `${magnitude} ${unit}${value === 1 ? "" : "s"}`;
+        return style === "elapsed" ? `${magnitude}${unit[0]}` : `${magnitude} ${pluralize(value, unit)}`;
       })
       .join(style === "long" ? ", " : " ")
   );

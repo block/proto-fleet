@@ -20,13 +20,15 @@ import {
   type UpdateScheduleRequest,
 } from "@/protoFleet/api/generated/schedule/v1/schedule_pb";
 import { emitSchedulesChanged } from "@/protoFleet/api/scheduleEvents";
+import { useAuthErrors } from "@/protoFleet/store";
 import {
   addDaysToDateValue,
   buildDateInTimeZone,
   formatTimeZoneDateParts,
   getTimeZoneDateTimeParts,
-} from "@/protoFleet/features/settings/utils/scheduleDateUtils";
-import { useAuthErrors } from "@/protoFleet/store";
+} from "@/protoFleet/utils/scheduleDateUtils";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export type ScheduleAction = "setPowerTarget" | "reboot" | "sleep";
 export type ScheduleStatus = "running" | "active" | "paused" | "completed";
@@ -77,8 +79,6 @@ const resequenceSchedules = (schedules: ScheduleListItem[]): ScheduleListItem[] 
 
 const ensureError = (error: unknown, fallbackMessage: string) =>
   error instanceof Error ? error : new Error(typeof error === "string" ? error : fallbackMessage);
-
-const toDate = (seconds: bigint, nanos = 0) => new Date(Number(seconds) * 1000 + Math.floor(nanos / 1_000_000));
 
 const formatTimeValue = (value: string, timeZone: string, dateValue: string) => {
   const parsed = buildDateInTimeZone(dateValue, value, timeZone);
@@ -152,11 +152,11 @@ const summarizeTargets = (schedule: Schedule) => {
   const groupCount = schedule.targets.filter((target) => target.targetType === ScheduleTargetType.GROUP).length;
   const minerCount = schedule.targets.filter((target) => target.targetType === ScheduleTargetType.MINER).length;
   const parts = [
-    siteCount > 0 ? `${siteCount} ${siteCount === 1 ? "site" : "sites"}` : null,
-    buildingCount > 0 ? `${buildingCount} ${buildingCount === 1 ? "building" : "buildings"}` : null,
-    rackCount > 0 ? `${rackCount} ${rackCount === 1 ? "rack" : "racks"}` : null,
-    groupCount > 0 ? `${groupCount} ${groupCount === 1 ? "group" : "groups"}` : null,
-    minerCount > 0 ? `${minerCount} ${minerCount === 1 ? "miner" : "miners"}` : null,
+    siteCount > 0 ? countLabel(siteCount, "site") : null,
+    buildingCount > 0 ? countLabel(buildingCount, "building") : null,
+    rackCount > 0 ? countLabel(rackCount, "rack") : null,
+    groupCount > 0 ? countLabel(groupCount, "group") : null,
+    minerCount > 0 ? countLabel(minerCount, "miner") : null,
   ].filter(Boolean);
 
   if (parts.length === 0) {
@@ -233,10 +233,7 @@ const getReferenceDateValue = (schedule: Schedule) => {
     return schedule.startDate;
   }
 
-  const nextRunParts = getTimeZoneDateTimeParts(
-    toDate(schedule.nextRunAt.seconds, schedule.nextRunAt.nanos),
-    schedule.timezone,
-  );
+  const nextRunParts = getTimeZoneDateTimeParts(timestampToDate(schedule.nextRunAt, "exact"), schedule.timezone);
 
   return nextRunParts ? formatTimeZoneDateParts(nextRunParts) : schedule.startDate;
 };
@@ -258,7 +255,7 @@ const summarizeTimeWindow = (schedule: Schedule) => {
 const summarizeSchedule = (schedule: Schedule) => {
   if (schedule.scheduleType === ProtoScheduleType.ONE_TIME) {
     if (schedule.nextRunAt) {
-      return dateTimeFormatter.format(toDate(schedule.nextRunAt.seconds, schedule.nextRunAt.nanos));
+      return dateTimeFormatter.format(timestampToDate(schedule.nextRunAt, "exact"));
     }
 
     return formatDateTimeValue(schedule.startDate, schedule.startTime, schedule.timezone);
@@ -272,7 +269,7 @@ const summarizeNextRun = (schedule: Schedule) => {
     return null;
   }
 
-  const nextRun = toDate(schedule.nextRunAt.seconds, schedule.nextRunAt.nanos);
+  const nextRun = timestampToDate(schedule.nextRunAt, "exact");
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const nextRunDay = new Date(nextRun.getFullYear(), nextRun.getMonth(), nextRun.getDate());

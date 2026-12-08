@@ -34,7 +34,7 @@ import {
 } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
 import type { FirmwareFileInfo } from "@/protoFleet/api/useFirmwareApi";
 import type { ChannelView } from "@/protoFleet/api/useReleaseChannels";
-import { minerTargetKey } from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/minerTarget";
+import { minerTargetKey } from "@/protoFleet/utils/minerTarget";
 
 // Fixture data for the release channel stories and tests: one mixed-fleet
 // channel ("Canary") mid-update on its Rig group, plus the firmware files and

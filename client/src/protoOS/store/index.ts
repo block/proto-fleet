@@ -1,7 +1,6 @@
 export { default as useMinerStore } from "./useMinerStore";
 
 export type {
-  ChartDataPoint,
   Measurement,
   DisplayMetricUnit,
   AsicHardwareData,
@@ -12,7 +11,6 @@ export type {
   HashboardData,
   MinerData,
   PsuHardwareData,
-  PsuData,
   FanHardwareData,
   FanData,
 } from "./types";
@@ -39,37 +37,20 @@ export {
 export {
   useMiner,
   useMinerHashboard,
-  useMinerHashboards,
-  useMinerAsic,
   useMinerHashboardAsics,
-  useMinerPsu,
-  useMinerPsuById,
-  useMinerPsus,
   useMinerFan,
-  useMinerFans,
   useChartDataForMetric,
   useAsicDataTransform,
 } from "./hooks/useMiner";
 export type { KpiChartSeries, KpiMetricName } from "./hooks/kpiChartData";
 
-export {
-  useHashboardsTelemetry,
-  useHashboardTelemetry,
-  useAsicsTelemetry,
-  useAsicTelemetry,
-  usePsusTelemetry,
-  usePsuTelemetry,
-  useFansTelemetry,
-  useFanTelemetry,
-  useCoolingMode,
-} from "./hooks/useTelemetry";
+export { useHashboardTelemetry, useFansTelemetry, useCoolingMode } from "./hooks/useTelemetry";
 
 export {
   useDuration,
   useSetDuration,
   useActiveChartLines,
   useSetActiveChartLines,
-  useToggleActiveChartLine,
   useTheme,
   useDeviceTheme,
   useSetTheme,
@@ -78,8 +59,6 @@ export {
   useSetTemperatureUnit,
   useFlowUnit,
   useSetFlowUnit,
-  useFirmwareUpdateDismissed,
-  useSetFirmwareUpdateDismissed,
   useShowLoginModal,
   useDismissedLoginModal,
   usePausedAuthAction,
@@ -95,30 +74,16 @@ export {
   useHashboardsHardware,
   useHashboardSerialsByBay,
   useHashboardHardware,
-  useHashboardsByBay,
   useBayCount,
   useSlotsPerBay,
   useHashboardSlot,
-  useHashboardBay,
-  useAsicRowsByHbSn,
-  useAsicHardware,
-  useAsicPosition,
-  useAsicsByHashboard,
   useControlBoard,
-  usePsus,
   usePsuIds,
-  usePsu,
-  useFans,
   useFanIds,
-  useFan,
 } from "./hooks/useHardware";
 
 export {
   useMiningStatus,
-  useMiningUptime,
-  useRebootUptime,
-  useHwErrors,
-  useMiningStatusMessage,
   useIsWarmingUp,
   useIsSleeping,
   useIsMining,
@@ -127,14 +92,12 @@ export {
   useOnboarded,
   usePasswordSet,
   useDefaultPasswordActive,
-  useSystemStatus,
   useWakeDialog,
   useSetMiningStatus,
   useSetErrors,
   useSetOnboarded,
   useSetPasswordSet,
   useSetDefaultPasswordActive,
-  useSetSystemStatus,
   useShowWakeDialog,
   useHideWakeDialog,
   useGroupedErrors,
@@ -148,7 +111,6 @@ export { usePoolsInfo, useSetPoolsInfo } from "./hooks/usePools";
 export {
   useSystemInfo,
   useProductName,
-  useSerialNumber,
   useOSVersion,
   useFwUpdateStatus,
   useSystemTagValue,
@@ -156,10 +118,10 @@ export {
   useSystemInfoError,
   useIsProtoRig,
   useDeviceType,
+  useReportedDeviceType,
   useModuleModel,
   useIsWebServerRunning,
   useIsMiningDriverRunning,
-  useHasFirmwareUpdate,
   useFirmwareUpdateInstalling,
   useSetSystemInfo,
   useSetSystemTag,
@@ -167,16 +129,10 @@ export {
   useSetSystemInfoPending,
 } from "./hooks/useSystemInfo";
 
-export type { DeviceType } from "./slices/systemInfoSlice";
-
 export {
   useNetworkInfo,
-  useHostname,
   useIpAddress,
   useMacAddress,
-  useGateway,
-  useNetmask,
-  useDhcp,
   useNetworkInfoPending,
   useNetworkInfoError,
   useSetNetworkInfo,
@@ -187,20 +143,10 @@ export {
 export type { MiningStatus } from "./contract";
 export type { MinerError, ErrorSource } from "./types";
 
-export {
-  useAuthTokens,
-  useRefreshToken,
-  useAuthLoading,
-  useSetAuthTokens,
-  useSetAuthLoading,
-  useLogout,
-  useAuthErrors,
-  useAccessToken,
-} from "./hooks/useAuth";
+export { useSetAuthTokens, useAuthErrors, useAccessToken } from "./hooks/useAuth";
 
 export { useAuthRetry } from "./hooks/useAuthRetry";
 
-export type { AuthTokens } from "./slices/authSlice";
 export { AUTH_ACTIONS } from "./types";
 export type { AuthAction } from "./types";
 
@@ -212,12 +158,7 @@ export {
   useMiningTargetStatus,
   useMiningTargetPending,
   useMiningTargetError,
-  useSetMiningTargetValue,
-  useSetMiningTargetDefault,
-  useSetMiningTargetPerformanceMode,
-  useSetMiningTargetBounds,
   useSetMiningTargetPending,
   useSetMiningTargetError,
   useSetMiningTargetFromResponse,
-  useResetMiningTarget,
 } from "./hooks/useMiningTarget";

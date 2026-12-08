@@ -1,4 +1,5 @@
 import type { ComponentStatusModalProps } from "@/shared/components/StatusModal/types";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 /**
  * Minimal fan shape the status glance needs — a structural subset of
@@ -36,7 +37,7 @@ export function toFanComponentStatus(fan: FanStatusInput): ComponentStatusModalP
     errors: [],
     metrics: [
       { label: "Power", value: `${fan.powerLabel} W` },
-      { label: "Speed", value: fan.speedPercent === undefined ? "—" : `${speed}%` },
+      { label: "Speed", value: fan.speedPercent === undefined ? INACTIVE_PLACEHOLDER : `${speed}%` },
     ],
     metadata: {
       status: { label: "Status", value: fan.on ? "Running" : "Off" },

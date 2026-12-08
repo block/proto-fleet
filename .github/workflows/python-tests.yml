@@ -28,10 +28,10 @@ jobs:
         working-directory: packages/proto-python-gen
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
 
       - name: Setup Hermit
-        uses: ./.github/actions/hermit-setup
+        uses: $/.github/actions/hermit-setup
 
       - name: Setup venv
         run: just setup
@@ -49,10 +49,10 @@ jobs:
         working-directory: server/sdk/v1/python
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
 
       - name: Setup Hermit
-        uses: ./.github/actions/hermit-setup
+        uses: $/.github/actions/hermit-setup
 
       - name: Setup venv
         run: just setup
@@ -64,10 +64,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
 
       - name: Setup Hermit
-        uses: ./.github/actions/hermit-setup
+        uses: $/.github/actions/hermit-setup
 
       - name: Setup protoc-gen-python-grpc venv
         run: just setup
@@ -92,10 +92,10 @@ jobs:
         working-directory: packages/proto-python-gen
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
 
       - name: Setup Hermit
-        uses: ./.github/actions/hermit-setup
+        uses: $/.github/actions/hermit-setup
 
       - name: Validate tarball contents match source
         run: |

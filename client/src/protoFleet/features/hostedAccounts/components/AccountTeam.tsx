@@ -7,20 +7,21 @@ import { roleLabel, roleOptions } from "../capabilities";
 import { useAccountQuery } from "../useAccountQuery";
 import { AccountState } from "./AccountState";
 import { ActionModal } from "./ActionModal";
-import { PageControls } from "./PageControls";
 import { ShareInvitationModal } from "./ShareInvitationModal";
 import { AccountRole, type Invitation, type Member } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
-import SettingsPageHeader from "@/protoFleet/features/settings/components/SettingsPageHeader";
+import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
+import { timestampToMilliseconds, timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import Button, { sizes } from "@/shared/components/Button";
 import List from "@/shared/components/List";
+import { PageControls } from "@/shared/components/PageControls";
 import Select from "@/shared/components/Select";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 
 const invitationState = (invitation: Invitation) =>
   invitation.revokedAt
     ? "Revoked"
-    : invitation.expiresAt && Number(invitation.expiresAt.seconds) * 1000 <= Date.now()
+    : invitation.expiresAt && timestampToMilliseconds(invitation.expiresAt) <= Date.now()
       ? "Expired"
       : invitation.available
         ? "Pending"
@@ -145,7 +146,7 @@ const AccountTeam = () => {
                 width: "min-w-40",
                 component: (entry) => {
                   const timestamp = entry.kind === "member" ? entry.member.joinedAt : entry.invitation.createdAt;
-                  return formatTimestamp(timestamp ? Number(timestamp.seconds) : undefined);
+                  return formatTimestamp(timestamp ? timestampToSeconds(timestamp) : undefined);
                 },
               },
               expiresAt: {
@@ -153,7 +154,7 @@ const AccountTeam = () => {
                 component: (entry) =>
                   formatTimestamp(
                     entry.kind === "invitation" && entry.invitation.expiresAt
-                      ? Number(entry.invitation.expiresAt.seconds)
+                      ? timestampToSeconds(entry.invitation.expiresAt)
                       : undefined,
                   ),
               },

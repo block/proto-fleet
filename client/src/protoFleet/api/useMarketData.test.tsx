@@ -86,6 +86,33 @@ describe("useMarketData", () => {
     expect(mocks.get).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    ["the server disables market data", () => mocks.get.mockResolvedValueOnce(create(GetMarketDataResponseSchema))],
+    [
+      "the server denies the caller",
+      () => mocks.get.mockRejectedValueOnce(new ConnectError("not permitted", Code.PermissionDenied)),
+    ],
+  ])("makes a new request on refetch after %s, and polls again", async (_name, stopPolling) => {
+    stopPolling();
+    const { result } = renderHook(() => useMarketData());
+    await settle();
+    expect(vi.getTimerCount()).toBe(0);
+
+    act(() => result.current.refetch());
+    await settle();
+    expect(mocks.get).toHaveBeenCalledTimes(2);
+    expect(result.current.data?.enabled).toBe(true);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(MARKET_DATA_POLL_MS - 1);
+    });
+    expect(mocks.get).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(mocks.get).toHaveBeenCalledTimes(3);
+  });
+
   it("rechecks the flag on remount after a deployment enables market data", async () => {
     mocks.get.mockResolvedValue(create(GetMarketDataResponseSchema));
     const first = renderHook(() => useMarketData());

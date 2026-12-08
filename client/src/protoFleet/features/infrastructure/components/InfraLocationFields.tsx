@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 
-import type { InfraBuildingOption, InfraRackOption } from "@/protoFleet/features/infrastructure/types";
+import type { InfraBuildingOption, InfraRackOption } from "@/protoFleet/api/infrastructureTypes";
 import Select from "@/shared/components/Select";
 
 const buildOptions = (values: string[], currentValue: string) =>

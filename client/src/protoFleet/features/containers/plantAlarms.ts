@@ -1,7 +1,7 @@
-import { timestampDate } from "@bufbuild/protobuf/wkt";
 import type { Container, ContainerPlant } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { PlantAlarmAction } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { type ErrorMessage, Severity } from "@/protoFleet/api/generated/errors/v1/errors_pb";
+import { timestampToDate, timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 
 // Same rule equipment controls use: an observation older than two minutes, or
 // stamped in the future, is not evidence of the controller's current state.
@@ -19,7 +19,7 @@ export const alarmActionEnum = { mute: PlantAlarmAction.MUTE, reset: PlantAlarmA
 
 export const isFreshObservation = (at: ContainerPlant["observedAt"], stale = false) => {
   if (!at || stale) return false;
-  const age = Date.now() - timestampDate(at).getTime();
+  const age = Date.now() - timestampToMilliseconds(at, "milliseconds");
   return age >= -SKEW_MS && age <= FRESH_MS;
 };
 
@@ -69,7 +69,7 @@ export function readbackOutcome(
   after: number | undefined,
 ): AlarmOutcome | undefined {
   if (!plant?.observedAt || plant.stale || after === undefined) return undefined;
-  const observedAt = timestampDate(plant.observedAt).getTime();
+  const observedAt = timestampToMilliseconds(plant.observedAt, "milliseconds");
   if (observedAt <= after) return undefined;
   if (action === "mute") {
     if (plant.buzzerActive === undefined) {
@@ -132,7 +132,7 @@ export function plantAlarmItems(errors: ErrorMessage[]): PlantAlarmItem[] {
     .map((error) => {
       const retained = error.vendorAttributes.ct1_evidence === "retained";
       const carried = Date.parse(error.vendorAttributes.ct1_last_confirmed_at ?? "");
-      const lastSeen = error.lastSeenAt ? timestampDate(error.lastSeenAt) : undefined;
+      const lastSeen = error.lastSeenAt ? timestampToDate(error.lastSeenAt, "milliseconds") : undefined;
       return {
         id: error.errorId,
         name: error.causeSummary || error.summary || error.componentId!.slice(PLANT_ALARM_COMPONENT_PREFIX.length),

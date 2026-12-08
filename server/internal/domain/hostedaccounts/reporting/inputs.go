@@ -11,8 +11,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/google/uuid"
 )
 
 const reportKindQuarterly = "quarterly"
@@ -59,7 +57,6 @@ type RegisterCompleteness struct {
 // Schedule records the first required periods from an explicit reviewed calendar.
 // Zero starts disable that cadence; no agreement start is inferred.
 type Schedule struct {
-	OwnerUserID    string    `json:"ownerUserId"`
 	SourceRef      string    `json:"sourceRef"`
 	MonthlyStart   time.Time `json:"monthlyStart,omitempty"`
 	QuarterlyStart time.Time `json:"quarterlyStart,omitempty"`
@@ -359,8 +356,8 @@ func (in Inputs) ValidateContext(ctx context.Context) error {
 	}
 	if c.Schedule != nil {
 		schedule := c.Schedule
-		if _, err := uuid.Parse(schedule.OwnerUserID); err != nil || !text(schedule.SourceRef) {
-			return fmt.Errorf("schedule requires an owner UUID and calendar evidence")
+		if !text(schedule.SourceRef) {
+			return fmt.Errorf("schedule requires calendar evidence")
 		}
 		enabled := false
 		for kind, start := range map[string]time.Time{"monthly": schedule.MonthlyStart, reportKindQuarterly: schedule.QuarterlyStart, "annual": schedule.AnnualStart} {

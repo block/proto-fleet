@@ -20,6 +20,7 @@ const mappingPhaseDuration = 2 * time.Second
 type simulatedFeedMapping struct {
 	run         *mdk.FeedMappingRun
 	sequence    int
+	appliedStep int
 	boardStates map[string]string
 	mappedFeeds map[string]bool
 	canceledAt  time.Time
@@ -92,35 +93,44 @@ func (s *ContainerState) advanceFeedMapping(now time.Time) {
 	}
 	m := &s.feedMapping
 	run := m.run
-	step := int(now.Sub(run.StartedAt.AsTime()) / mappingPhaseDuration)
+	startedAt := run.StartedAt.AsTime()
+	step := int(now.Sub(startedAt) / mappingPhaseDuration)
 	run.UpdatedAt = timestamppb.New(now)
-	run.CurrentFeedId = ""
 	if !m.canceledAt.IsZero() {
-		run.Phase = "CANCELING"
+		if run.Phase != "CANCELING" {
+			run.Phase = "CANCELING"
+			run.CurrentFeedId = ""
+			s.applyMappingBoardStates(m.canceledAt)
+		}
 		if now.Sub(m.canceledAt) >= mappingPhaseDuration {
 			run.Phase = "CANCELED"
 			run.Status = mdk.FeedMappingRunStatus_FEED_MAPPING_RUN_STATUS_CANCELED
 		}
 	} else {
-		switch {
-		case step < 1:
-			run.Phase = "STARTING"
-		case step < 2:
-			run.Phase = "ISOLATING"
-		case step < 2+len(run.Feeds)*2:
-			index := (step - 2) / 2
-			run.CurrentFeedId = run.Feeds[index].FeedId
-			run.Phase = "WAITING_ONLINE"
-			if step%2 == 1 {
-				run.Phase = "WAITING_OFFLINE"
+		persistStep := 2 + len(run.Feeds)*2
+		// Apply each power change at its scheduled boundary, including phases
+		// that finished between requests.
+		for m.appliedStep < min(step, persistStep+2) {
+			m.appliedStep++
+			run.CurrentFeedId = ""
+			switch phase := m.appliedStep; {
+			case phase == 1:
+				run.Phase = "ISOLATING"
+			case phase < persistStep:
+				run.CurrentFeedId = run.Feeds[(phase-2)/2].FeedId
+				run.Phase = "WAITING_ONLINE"
+				if phase%2 == 1 {
+					run.Phase = "WAITING_OFFLINE"
+				}
+			case phase == persistStep:
+				run.Phase = "PERSISTING"
+			case phase == persistStep+1:
+				run.Phase = "RESTORING"
+			default:
+				run.Phase = "COMPLETED"
+				run.Status = mdk.FeedMappingRunStatus_FEED_MAPPING_RUN_STATUS_COMPLETED
 			}
-		case step == 2+len(run.Feeds)*2:
-			run.Phase = "PERSISTING"
-		case step == 3+len(run.Feeds)*2:
-			run.Phase = "RESTORING"
-		default:
-			run.Phase = "COMPLETED"
-			run.Status = mdk.FeedMappingRunStatus_FEED_MAPPING_RUN_STATUS_COMPLETED
+			s.applyMappingBoardStates(startedAt.Add(time.Duration(m.appliedStep) * mappingPhaseDuration))
 		}
 		for i, feed := range run.Feeds {
 			start := 2 + i*2
@@ -143,12 +153,18 @@ func (s *ContainerState) advanceFeedMapping(now time.Time) {
 	if !s.mappingActive() {
 		run.CompletedAt = timestamppb.New(now)
 	}
-	for _, board := range s.eachBoard() {
+	// Keep the current phase in effect when a write tries to change board state.
+	s.applyMappingBoardStates(s.sampleTime)
+}
+
+func (s *ContainerState) applyMappingBoardStates(at time.Time) {
+	for _, board := range s.boardsByMAC {
 		if s.mappingFeedEnabled(board.PowerFeedID) {
-			board.State = m.boardStates[board.MAC]
+			board.State = s.feedMapping.boardStates[board.MAC]
 		} else {
 			board.State = miningStateDisconnected
 		}
+		s.updateBoardSample(board, at)
 	}
 }
 
@@ -194,6 +210,7 @@ func (a *grpcAPI) StartFeedMappingRun(_ context.Context, in *mdk.StartFeedMappin
 	m := &s.feedMapping
 	m.sequence++
 	m.run = run
+	m.appliedStep = 0
 	m.boardStates = map[string]string{}
 	if m.mappedFeeds == nil {
 		m.mappedFeeds = map[string]bool{}
@@ -238,9 +255,11 @@ func (a *grpcAPI) CancelFeedMappingRun(_ context.Context, in *mdk.CancelFeedMapp
 	if run == nil || run.RunId != in.GetRunId() {
 		return nil, status.Error(codes.NotFound, "mapping run not found")
 	}
+	now := s.now()
+	s.advanceFeedMapping(now)
 	if s.mappingActive() && s.feedMapping.canceledAt.IsZero() {
-		s.feedMapping.canceledAt = s.now()
-		s.advanceFeedMapping(s.now())
+		s.feedMapping.canceledAt = now
+		s.advanceFeedMapping(now)
 	}
 	return &mdk.CancelFeedMappingRunResponse{Run: proto.Clone(run).(*mdk.FeedMappingRun)}, nil
 }

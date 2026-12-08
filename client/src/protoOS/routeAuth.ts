@@ -15,7 +15,7 @@ export const settingsRouteMetadata = {
   cooling: { path: "cooling", requiresAuth: true },
 } satisfies Record<string, SettingsRouteMetadata>;
 
-const normalizePathname = (path: string) => {
+export const normalizePathname = (path: string) => {
   if (path === "/") {
     return path;
   }
@@ -36,7 +36,7 @@ export const isAuthRequiredPath = (path: string) => {
     if (match) return route.requiresAuth === true;
   }
 
-  // Every other route now requires auth because firmware gates all data
-  // endpoints — an unauthenticated visit to a data page should prompt login.
+  // Every other route requires auth: an unauthenticated visit to a data page
+  // prompts login.
   return true;
 };

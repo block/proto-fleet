@@ -1,10 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useBatchOperations } from "./useBatchOperations";
-import {
-  deviceActions,
-  settingsActions,
-} from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/constants";
+import { deviceActions, settingsActions } from "@/protoFleet/constants/minerActions";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 
 // Reset the Zustand store's batch state between tests

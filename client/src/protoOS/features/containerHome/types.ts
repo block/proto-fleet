@@ -3,7 +3,7 @@ import { moduleStatuses } from "@/protoOS/features/tanks/tankView";
 export const overviewModuleStatuses = moduleStatuses.filter((status) => status !== "isolated");
 export type OverviewModuleStatus = (typeof overviewModuleStatuses)[number];
 
-export type HomeTab = "overview" | "hashrate" | "efficiency" | "power" | "temperature" | "system";
+export type HomeTab = "overview" | "hashrate" | "efficiency" | "power" | "temperature";
 export type HomeChartMode = "system" | "fluid";
 
 export interface HomeReading {

@@ -19,7 +19,7 @@ import (
 func TestHostedReportPublicEvidenceFrozenBoundaryHours(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Boundary evidence client", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	_, reviewer := reportActors(t, f, client.AccountID)
 	miner := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
 	var site int64
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO site(org_id,name,slug) VALUES($1,'Boundary site','boundary-site') RETURNING id`, f.org).Scan(&site))
@@ -49,7 +49,7 @@ func TestHostedReportPublicEvidenceFrozenBoundaryHours(t *testing.T) {
 	savedReportInputs(t, f, client.AccountID, reviewer, input, 0)
 	reportEvidenceHours(t, f.db, f, interval, start, 2, 1, 10)
 	period := reporting.Period{Kind: "monthly", Start: start, End: end, AsOf: reportAsOf(t, f), Timezone: "UTC"}
-	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: period, InputRevision: 1, OwnerUserID: owner})
+	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: period, InputRevision: 1})
 	require.NoError(t, err)
 	frozen := frozenReportEvidence(t, f, draft.ID)
 	require.Equal(t, []string{

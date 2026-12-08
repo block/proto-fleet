@@ -337,6 +337,46 @@ func TestDoRequest_ReloginInvalidCredentialsReturnsUnauthenticated(t *testing.T)
 	assert.Equal(t, 1, protectedCount, "refresh failure should not retry the protected endpoint")
 }
 
+func TestGetPoolsClassifiesUnauthorizedResponse(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		withCredentials bool
+		wantCode        codes.Code
+		wantLogins      int32
+		wantReads       int32
+	}{
+		{name: "refreshed token rejected", withCredentials: true, wantCode: codes.Unavailable, wantLogins: 2, wantReads: 2},
+		{name: "no credentials", wantCode: codes.Unauthenticated, wantReads: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var logins, reads atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v1/auth/login":
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = fmt.Fprintf(w, `{"access_token":"token-%d"}`, logins.Add(1))
+				case "/api/v1/pools":
+					reads.Add(1)
+					w.WriteHeader(http.StatusUnauthorized)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(server.Close)
+			client := newTestClient(t, server)
+			if tc.withCredentials {
+				require.NoError(t, client.SetCredentials(sdk.UsernamePassword{Username: "admin", Password: "fixture-password"}))
+			}
+
+			pools, err := client.GetPools(t.Context())
+			require.Equal(t, tc.wantCode, grpcstatus.Code(err), "%v", err)
+			require.Empty(t, pools)
+			require.Equal(t, tc.wantLogins, logins.Load())
+			require.Equal(t, tc.wantReads, reads.Load())
+		})
+	}
+}
+
 func TestDoRequest_LoginDoesNotHoldAuthLock(t *testing.T) {
 	loginStarted := make(chan struct{})
 	releaseLogin := make(chan struct{})

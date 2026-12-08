@@ -74,18 +74,3 @@ export const tankGrid = (tank: TankNode, modules: ModuleNode[]) => {
     }),
   };
 };
-
-export const hashboardLabel = (slot: number | undefined) => {
-  switch (slot) {
-    case 1:
-      return "left";
-    case 2:
-      return "mid";
-    case 3:
-      return "right";
-    case undefined:
-      return "unknown position";
-    default:
-      return String(slot);
-  }
-};

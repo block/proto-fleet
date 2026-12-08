@@ -130,14 +130,17 @@ type ContainerState struct {
 	psuFirmware *simulatedPSUFirmware
 	mu          sync.RWMutex
 	// requests serializes API calls from every transport; see serve.
-	requests     sync.Mutex
-	metrics      operationMetrics
-	now          func() time.Time
-	sampleTime   time.Time
-	observedAt   time.Time
-	history      *simulationHistory
-	miningGroups *simulatedMiningGroups
-	pools        map[int64]simulatedPool
+	requests   sync.Mutex
+	metrics    operationMetrics
+	now        func() time.Time
+	sampleTime time.Time
+	observedAt time.Time
+	// Cumulative meter counters. See accumulateEnergy.
+	facilityEnergyKWh float64
+	pduEnergyKWh      map[string]float64
+	history           *simulationHistory
+	miningGroups      *simulatedMiningGroups
+	pools             map[int64]simulatedPool
 	// ha is non-nil when this controller is one member of a CT1_HA_PAIR.
 	ha                  *haInstance
 	nextPoolID          int64
@@ -159,6 +162,7 @@ type ContainerState struct {
 	ContainerSetpoints map[string]float64
 
 	plantAlarms  []simulatedPlantAlarm
+	plantEvents  []*mdk.ContainerPlantEvent
 	buzzerActive bool
 	fanReverse   simulatedFanReverse
 	feedMapping  simulatedFeedMapping
@@ -169,6 +173,11 @@ type ContainerState struct {
 	boardsByMAC    map[string]*Hashboard
 	boardsBySerial map[string]*Hashboard
 	modulesByID    map[string]*Module
+
+	// debugBoardSeq assigns distinct inventory numbers (hence MAC/serial) to
+	// boards minted by the debug scenario endpoint, so a replacement never
+	// collides with an original board's identity. See debug_scenarios.go.
+	debugBoardSeq int
 }
 
 // Tank groups modules within the container.
@@ -217,6 +226,10 @@ type Hashboard struct {
 
 	State    string // one of the miningState* constants
 	Isolated bool
+	// ForcedUnlocated reports the board in the map's inventory group (present
+	// but with no confirmed slot), set by the debug scenario endpoint to
+	// reproduce a location_unknown discrepancy. See containerMapDTO.
+	ForcedUnlocated bool
 	// PSUFirmwareHold keeps the board out of mining during a module PSU
 	// update and after one that left the PSU needing recovery.
 	PSUFirmwareHold bool
@@ -227,12 +240,13 @@ type Hashboard struct {
 	IdentifyExpiresAt time.Time
 
 	// Location.
-	TankID      int
-	ModuleNum   int
-	ModuleID    string
-	SlotIndex   int
-	BreakerID   string
-	PowerFeedID string
+	inventoryNumber int
+	TankID          int
+	ModuleNum       int
+	ModuleID        string
+	SlotIndex       int
+	BreakerID       string
+	PowerFeedID     string
 
 	// Power target (watts). ScopedWatts overrides the default when set.
 	PowerTargetW    float64
@@ -287,6 +301,7 @@ func newContainerState(cfg ContainerConfig, now time.Time) *ContainerState {
 	if cfg.DemoPlantAlarms {
 		s.plantAlarms = demoPlantAlarms()
 		s.buzzerActive = true
+		s.seedPlantHistory()
 	}
 
 	s.initPools()
@@ -342,6 +357,7 @@ func newContainerState(cfg ContainerConfig, now time.Time) *ContainerState {
 
 func newHashboard(cfg ContainerConfig, tank, moduleNum int, moduleID string, slot, globalBoard int, now time.Time) *Hashboard {
 	return &Hashboard{
+		inventoryNumber: globalBoard,
 		MAC:             boardMAC(cfg, globalBoard),
 		Serial:          fmt.Sprintf("CT1-%s-%04d", cfg.InstanceID, globalBoard),
 		HWRevision:      "rev-c",

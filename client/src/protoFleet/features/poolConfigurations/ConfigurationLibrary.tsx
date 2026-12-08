@@ -6,18 +6,18 @@ import { ConfigurationEditor } from "./ConfigurationEditor";
 import { ConfigurationUpdates } from "./ConfigurationUpdates";
 import { OperationResults } from "./OperationResults";
 import type { Configuration } from "@/protoFleet/api/generated/poolconfigurations/v1/poolconfigurations_pb";
+import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import { ACCOUNT_READ_TIMEOUT_MS } from "@/protoFleet/features/hostedAccounts/api";
 import { ActionModal } from "@/protoFleet/features/hostedAccounts/components/ActionModal";
-import { PageControls } from "@/protoFleet/features/hostedAccounts/components/PageControls";
 import { useAccountQuery } from "@/protoFleet/features/hostedAccounts/useAccountQuery";
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
-import SettingsPageHeader from "@/protoFleet/features/settings/components/SettingsPageHeader";
 import Button, { sizes } from "@/shared/components/Button";
 import Modal from "@/shared/components/Modal";
+import { PageControls } from "@/shared/components/PageControls";
 import { ConfigurationDetails } from "@/shared/components/PoolConfigurations/ConfigurationDetails";
 import { ConfigurationLibraryTable } from "@/shared/components/PoolConfigurations/ConfigurationLibraryTable";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import RowActionsMenu from "@/shared/components/RowActionsMenu";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 
 export default function ConfigurationLibrary() {
   const { manage } = usePoolConfigurationPermissions();

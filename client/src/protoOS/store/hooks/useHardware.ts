@@ -1,17 +1,13 @@
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { asAsicId } from "../contract";
-import type { AsicHardwareData, FanHardwareData, HashboardHardwareData, PsuHardwareData } from "../types";
+import type { HashboardHardwareData } from "../types";
 import useMinerStore from "../useMinerStore";
 
 // TODO: This should come from the API when available
 const SLOTS_PER_BAY = 3;
 
-// Stable empty results so hooks return the same reference while their component
+// Stable empty result so the hook returns the same reference while the hashboard
 // group is unpopulated (avoids churning downstream memos during loading).
-const NO_PSUS: PsuHardwareData[] = [];
-const NO_FANS: FanHardwareData[] = [];
-const NO_ASICS: AsicHardwareData[] = [];
 const NO_HASHBOARDS: HashboardHardwareData[] = [];
 
 // =============================================================================
@@ -24,12 +20,11 @@ export const useMinerHardware = () => {
   return useMemo(() => hardware.getMiner(), [hardware]);
 };
 
-// Hashboard/ASIC hardware is rewritten on every telemetry/hashboard-status poll.
-// Subscribe to the specific sub-maps (hashboards + topology, or asics) rather than
-// the whole `state.hardware` object, so an unrelated per-poll write to a different
-// sub-map (immer reparents `state.hardware` on any nested change) doesn't re-render
-// these hooks. getHashboard draws identity/firmware from `hashboards` and
-// slot/bay/asicIds from `topology`, so both are dependencies.
+// Subscribe to the specific sub-maps (hashboards + topology) rather than the whole
+// `state.hardware` object, so a write to a different sub-map (immer replaces
+// `state.hardware` on any nested change) doesn't re-render these hooks.
+// getHashboard draws identity/firmware from `hashboards` and slot/bay/asicIds from
+// `topology`, so both are dependencies.
 
 // Hashboard hooks
 export const useHashboardsHardware = () => {
@@ -106,15 +101,6 @@ export const useHashboardHardware = (serial: string) => {
   }, [hashboards, topology, serial]);
 };
 
-export const useHashboardsByBay = (bay: number) => {
-  const hashboards = useMinerStore((state) => state.hardware.hashboards);
-  const topology = useMinerStore((state) => state.hardware.topology);
-  return useMemo(() => {
-    if (hashboards.size === 0 && !topology) return NO_HASHBOARDS;
-    return useMinerStore.getState().hardware.getHashboardsByBay(bay);
-  }, [bay, hashboards, topology]);
-};
-
 export const useSlotsPerBay = () => {
   // TODO: This should come from the API when available
   return SLOTS_PER_BAY;
@@ -124,57 +110,11 @@ export const useBayCount = () => useMinerStore((state) => state.hardware.getBayC
 
 export const useHashboardSlot = (serial: string) => useMinerStore((state) => state.hardware.getSlotByHbSn(serial));
 
-export const useHashboardBay = (serial: string) => useMinerStore((state) => state.hardware.getBayByHbSn(serial));
-
-export const useAsicRowsByHbSn = (serial: string) => {
-  const asics = useMinerStore((state) => state.hardware.asics);
-  const hashboards = useMinerStore((state) => state.hardware.hashboards);
-  const topology = useMinerStore((state) => state.hardware.topology);
-
-  return useMemo(() => {
-    if (hashboards.size === 0 && !topology) return [];
-    const hashboard = useMinerStore.getState().hardware.getHashboard(serial);
-    if (!hashboard || !hashboard.asicIds) return [];
-
-    const asicRows = hashboard.asicIds
-      .map((asicId) => asics.get(asAsicId(asicId))?.row)
-      .filter((row): row is number => row !== undefined);
-
-    const uniqueRows = new Set(asicRows);
-    return Array.from(uniqueRows).sort((a, b) => a - b);
-  }, [asics, hashboards, topology, serial]);
-};
-
-// ASIC hooks — ASIC telemetry/positions live only in `state.hardware.asics`.
-export const useAsicHardware = (id: string) => {
-  const asics = useMinerStore((state) => state.hardware.asics);
-  return useMemo(() => (asics.size === 0 ? undefined : useMinerStore.getState().hardware.getAsic(id)), [asics, id]);
-};
-
-export const useAsicPosition = (id: string) => {
-  const asics = useMinerStore((state) => state.hardware.asics);
-  return useMemo(
-    () => (asics.size === 0 ? undefined : useMinerStore.getState().hardware.getAsicPosition(id)),
-    [asics, id],
-  );
-};
-
-export const useAsicsByHashboard = (hashboardSerial: string) => {
-  const asics = useMinerStore((state) => state.hardware.asics);
-  return useMemo(
-    () => (asics.size === 0 ? NO_ASICS : useMinerStore.getState().hardware.getAsicsByHashboard(hashboardSerial)),
-    [asics, hashboardSerial],
-  );
-};
-
-// Controlboard, PSU, and fan hardware is static and — unlike hashboards/ASICs —
-// is not rewritten on every telemetry poll. Subscribe to the specific sub-map so
-// unrelated hardware writes (per-poll hashboard/ASIC batches) don't re-render
-// these cards. The `size === 0` guard both references the subscribed map (so the
-// getState() read stays honest to react-hooks/exhaustive-deps) and returns a
-// stable empty while the group is unpopulated.
-
 // Controlboard hooks
+// Subscribe to the `controlBoards` sub-map so writes to other hardware sub-maps
+// don't re-render the card. The `size === 0` guard both references the subscribed
+// map (so the getState() read stays honest to react-hooks/exhaustive-deps) and
+// returns null while no control board is known.
 export const useControlBoard = () => {
   const controlBoards = useMinerStore((state) => state.hardware.controlBoards);
   return useMemo(
@@ -184,27 +124,7 @@ export const useControlBoard = () => {
 };
 
 // PSU hooks
-export const usePsus = () => {
-  const psus = useMinerStore((state) => state.hardware.psus);
-  return useMemo(() => (psus.size === 0 ? NO_PSUS : useMinerStore.getState().hardware.getAllPsus()), [psus]);
-};
-
 export const usePsuIds = () => useMinerStore(useShallow((state) => state.hardware.getAllPsus().map((psu) => psu.id)));
 
-export const usePsu = (id: number) => {
-  const psus = useMinerStore((state) => state.hardware.psus);
-  return useMemo(() => (psus.size === 0 ? undefined : useMinerStore.getState().hardware.getPsu(id)), [psus, id]);
-};
-
 // Fan hooks
-export const useFans = () => {
-  const fans = useMinerStore((state) => state.hardware.fans);
-  return useMemo(() => (fans.size === 0 ? NO_FANS : useMinerStore.getState().hardware.getAllFans()), [fans]);
-};
-
 export const useFanIds = () => useMinerStore(useShallow((state) => state.hardware.getAllFans().map((fan) => fan.slot)));
-
-export const useFan = (id: number) => {
-  const fans = useMinerStore((state) => state.hardware.fans);
-  return useMemo(() => (fans.size === 0 ? undefined : useMinerStore.getState().hardware.getFan(id)), [fans, id]);
-};

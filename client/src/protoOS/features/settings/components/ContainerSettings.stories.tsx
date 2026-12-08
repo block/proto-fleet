@@ -3,7 +3,7 @@ import ContainerCooling from "./General/ContainerCooling";
 import ContainerMiningPools from "./MiningPools/ContainerMiningPools";
 import { MdkV2Adapter, type MdkV2Client } from "@/protoOS/api/adapters/mdkV2";
 import type { ContainerPoolConfiguration } from "@/protoOS/api/adapters/poolConfiguration";
-import MinerHostingContext from "@/protoOS/contexts/MinerHostingContext/MinerHostingContext";
+import { MinerHostingStub } from "@/protoOS/tests/MinerHostingStub";
 
 const NO_OPERATIONS: ContainerPoolConfiguration["pendingOperations"] = [];
 const ContainerPreview = ({
@@ -76,18 +76,9 @@ const ContainerPreview = ({
     return new MdkV2Adapter(client as MdkV2Client);
   }, [operations]);
   return (
-    <MinerHostingContext.Provider
-      value={{
-        adapter,
-        resolution: { status: "ready", adapterId: "mdk-v2", adapter },
-        minerRoot: "",
-        closeButton: null,
-        mode: "direct",
-        metadata: {},
-      }}
-    >
+    <MinerHostingStub adapter={adapter}>
       <div className="mx-auto max-w-160 p-6 tablet:py-20">{children}</div>
-    </MinerHostingContext.Provider>
+    </MinerHostingStub>
   );
 };
 

@@ -19,14 +19,15 @@ import { scopePartLabels } from "@/protoFleet/features/alerts/lib/scopeLabels";
 import type { Rule, RuleConfig } from "@/protoFleet/features/alerts/types";
 import { getMinerMeasurement } from "@/protoFleet/features/fleetManagement/utils/getMinerMeasurement";
 import { useHasPermission, useTemperatureUnit } from "@/protoFleet/store";
+import { getLatestMeasurementWithData } from "@/protoFleet/utils/measurementUtils";
 import { Alert } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
 import Callout from "@/shared/components/Callout";
 import FullScreenTwoPaneModal from "@/shared/components/FullScreenTwoPaneModal";
 import Input from "@/shared/components/Input";
 import Select from "@/shared/components/Select";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
-import { getLatestMeasurementWithData } from "@/shared/utils/measurementUtils";
 import { getDisplayValue } from "@/shared/utils/stringUtils";
 import { convertCtoF, convertFtoC } from "@/shared/utils/telemetryFormat";
 
@@ -442,7 +443,7 @@ const AddRuleModal = ({ open, editingRule, onDismiss }: AddRuleModalProps) => {
     }
     const measurements = getMinerMeasurement(miner, (m) => (template === "hashrate" ? m.hashrate : m.temperature));
     const latest = measurements ? getLatestMeasurementWithData(measurements) : undefined;
-    if (!latest) return "—";
+    if (!latest) return INACTIVE_PLACEHOLDER;
     // "value unit" with a space, matching MinerMeasurement's fleet-table rendering.
     if (template === "hashrate") return `${getDisplayValue(latest.value)} TH/s`;
     const value = preferredTemperatureUnit === "°F" ? convertCtoF(latest.value) : latest.value;

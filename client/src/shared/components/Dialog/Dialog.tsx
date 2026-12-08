@@ -1,5 +1,5 @@
 import { motion } from "motion/react";
-import { ReactNode, useCallback, useEffect, useRef } from "react";
+import { ReactNode, useCallback, useRef } from "react";
 import clsx from "clsx";
 
 import { variants } from "@/shared/components/Button";
@@ -11,9 +11,10 @@ import PageOverlay from "@/shared/components/PageOverlay";
 import { PopoverLayerContext } from "@/shared/components/Popover/PopoverLayerContext";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import { useEscapeDismiss } from "@/shared/hooks/useEscapeDismiss";
+import { useFocusTrap } from "@/shared/hooks/useFocusTrap";
 import useSlideUpAnimation from "@/shared/hooks/useSlideUpAnimation";
 
-interface DialogProps {
+export interface DialogProps {
   className?: string;
   children?: ReactNode;
   icon?: ReactNode;
@@ -55,36 +56,8 @@ const Dialog = ({
   manageFocus = false,
 }: DialogProps) => {
   const dialogRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!manageFocus || open === false) return;
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    const previous = document.activeElement;
-    const focusableElements = () =>
-      [...dialog.querySelectorAll<HTMLElement>("button, input, select, textarea, a[href], [tabindex]")].filter(
-        (element) => !element.matches(':disabled, [tabindex="-1"]') && element.getClientRects().length > 0,
-      );
-    (focusableElements()[0] ?? dialog).focus({ preventScroll: true });
-    const trapFocus = (event: KeyboardEvent) => {
-      if (event.key !== "Tab" || [...document.querySelectorAll('[role="dialog"]')].slice(-1)[0] !== dialog) return;
-      const targets = focusableElements();
-      if (targets.length === 0) {
-        event.preventDefault();
-        dialog.focus({ preventScroll: true });
-        return;
-      }
-      const index = targets.findIndex((element) => element === document.activeElement);
-      if (index < 0 || (event.shiftKey && index === 0) || (!event.shiftKey && index === targets.length - 1)) {
-        event.preventDefault();
-        targets[event.shiftKey ? targets.length - 1 : 0].focus();
-      }
-    };
-    document.addEventListener("keydown", trapFocus);
-    return () => {
-      document.removeEventListener("keydown", trapFocus);
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
-    };
-  }, [manageFocus, open]);
+  const getDialog = useCallback(() => dialogRef.current, []);
+  useFocusTrap({ enabled: manageFocus && open !== false, getContainer: getDialog, holdFocusWhenEmpty: true });
   const slideUpAnimation = useSlideUpAnimation();
   const footerConfig = getDialogFooterConfig(buttons, buttonGroupVariant);
   const footerButtons = footerConfig.stacked

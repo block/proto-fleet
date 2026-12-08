@@ -23,8 +23,9 @@ const (
 	defaultChallengeTTL = 30 * time.Second
 	defaultSessionTTL   = 24 * time.Hour
 
-	clientErrAuth = "fleet node authentication failed"
-	component     = "fleet node auth"
+	clientErrAuth      = "fleet node authentication failed"
+	component          = "fleet node auth"
+	authRejectedResult = "credential_rejected"
 )
 
 type Store interface {
@@ -95,7 +96,7 @@ func (s *Service) observeAuth(ctx context.Context, operation string, err error, 
 			case "complete_handshake":
 				result = "challenge_rejected"
 			default:
-				result = "credential_rejected"
+				result = authRejectedResult
 			}
 			if len(rejection) > 0 && rejection[0] != "" {
 				result = rejection[0]
@@ -153,6 +154,9 @@ func (s *Service) BeginHandshake(ctx context.Context, apiKeyPlaintext string, id
 	// challenge per fleet node enforced by uq_fleet_node_auth_challenge_fleet_node_id), so
 	// concurrent BeginHandshakes can't leave multiple valid challenges.
 	if err := s.store.UpsertChallenge(ctx, challenge, agent.ID, expiresAt); err != nil {
+		if fleeterror.IsNotFoundError(err) {
+			return nil, time.Time{}, fleeterror.NewUnauthenticatedError("invalid api key")
+		}
 		return nil, time.Time{}, logInternal("store challenge", clientErrAuth, err)
 	}
 	s.apiKeySvc.RecordSuccessfulUse(ctx, apiKey)
@@ -181,7 +185,7 @@ func (s *Service) CompleteHandshake(ctx context.Context, challenge, signature []
 		return "", time.Time{}, 0, logInternal("fleet node lookup", clientErrAuth, err)
 	}
 	if !ed25519.Verify(agent.IdentityPubkey, challenge, signature) {
-		rejection = "credential_rejected"
+		rejection = authRejectedResult
 		return "", time.Time{}, 0, fleeterror.NewUnauthenticatedError("signature verification failed")
 	}
 
@@ -195,6 +199,10 @@ func (s *Service) CompleteHandshake(ctx context.Context, challenge, signature []
 	// (one session per fleet node enforced by uq_fleet_node_session_fleet_node_id), so
 	// re-authentication rotates the bearer token instead of accumulating.
 	if err := s.store.UpsertSession(ctx, SessionFingerprint(plaintext), agentID, expiresAt); err != nil {
+		if fleeterror.IsNotFoundError(err) {
+			rejection = authRejectedResult
+			return "", time.Time{}, 0, fleeterror.NewUnauthenticatedError("invalid api key")
+		}
 		return "", time.Time{}, 0, logInternal("store session", clientErrAuth, err)
 	}
 	return plaintext, expiresAt, agentID, nil

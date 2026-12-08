@@ -17,6 +17,7 @@ import { Alert } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
 import Callout, { intents } from "@/shared/components/Callout";
 import Modal, { sizes } from "@/shared/components/Modal";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 interface ModelMinersModalProps {
   channelId: bigint;
@@ -185,7 +186,7 @@ const ModelMinersModal = ({
                     ) : group.firmwareVersion !== "" ? (
                       <StatusChip label="Not on assigned version" tone="neutral" />
                     ) : (
-                      <span className="text-text-primary-50">—</span>
+                      <span className="text-text-primary-50">{INACTIVE_PLACEHOLDER}</span>
                     )}
                   </td>
                 </tr>

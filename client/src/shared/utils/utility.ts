@@ -31,18 +31,6 @@ export const debounce = (callback: (...args: any) => void, delay: number = 500) 
   return debounced;
 };
 
-export const getRandomInt = (min: number, max: number) => {
-  return Math.floor(Math.random() * (max - min + 1) + min);
-};
-
-// precision is used for the number of decimal places, e.g. 100 for 2 decimal places
-export const getRandomFloat = (min: number, max: number, precision: number = 100) => {
-  return (
-    (Math.floor(Math.random() * (max * precision - min * precision) + 1 * precision) + min * precision) /
-    (1 * precision)
-  );
-};
-
 // Telemetry conversions + formatters (formatHashrateWithUnit, convertCtoF,
 // formatTempRange, etc.) live in @/shared/utils/telemetryFormat. Import
 // from there for telemetry display; this file keeps non-telemetry helpers.

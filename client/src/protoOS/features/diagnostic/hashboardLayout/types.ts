@@ -21,12 +21,10 @@ export interface Rail {
 }
 
 /**
- * Everything about rendering a hashboard that varies by device type.
+ * The hashboard rendering settings that vary by module model.
  *
- * One descriptor is resolved per device (see `layouts.ts`) and read through
- * `useHashboardLayout()`, so the components below it hold no device
- * conditionals. Supporting a new device type means adding a descriptor, not
- * editing components.
+ * `layouts.ts` maps each module model to a descriptor, and components read the
+ * applicable one through `useHashboardLayout()`.
  */
 export interface HashboardLayout {
   /**
@@ -68,15 +66,13 @@ export interface HashboardLayout {
     fill: string;
     /** Innermost content column, which sets vertical padding. */
     content: string;
-    /** CT1 reveals values only when the cell has at least 56px of width. */
-    metricValueVisibility: "always" | "when-wide";
   };
 
   /** Presentation of the hashboard summary card in the diagnostics list. */
   card: {
     title: (slot: number | undefined) => string;
     showEfficiency: boolean;
-    /** Rigs show a slot-position indicator; container modules do not. */
+    /** Shows the slot-position indicator for `totalSlots` slots on the summary card. */
     showSlotIndicator: boolean;
     totalSlots: number;
     /** Pixel height per ASIC row in the preview heatmap; undefined = default. */
@@ -88,6 +84,7 @@ export interface HashboardLayout {
     metric: "maximumAsicTemperature" | "averageAsicTemperature" | "power" | "efficiency" | "hashrate";
     label: string;
   }[];
+  fitBoardToScreen: boolean;
   detailStatsGrid: string;
 
   /** Title size for the hashboard detail screen header. */

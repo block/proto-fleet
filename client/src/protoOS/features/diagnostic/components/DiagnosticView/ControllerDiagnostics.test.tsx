@@ -4,9 +4,16 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import ControllerDiagnostics from "./ControllerDiagnostics";
 import type { ControllerDiagnosticsResult } from "@/protoOS/api/adapters/controllerDiagnostics";
 import type { MinerAdapter } from "@/protoOS/api/adapters/types";
+import { MinerHostingStub } from "@/protoOS/tests/MinerHostingStub";
 
-const hosting = vi.hoisted(() => ({ adapter: null as MinerAdapter | null, isFleetHosted: false }));
-vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({ useMinerHosting: () => hosting }));
+const hosting = { adapter: {} as MinerAdapter, isFleetHosted: false };
+
+const renderDiagnostics = () =>
+  render(
+    <MinerHostingStub adapter={hosting.adapter} fleetHosted={hosting.isFleetHosted}>
+      <ControllerDiagnostics />
+    </MinerHostingStub>,
+  );
 
 const now = Date.now();
 
@@ -18,7 +25,7 @@ const card = (heading: string) => screen.getByRole("heading", { name: heading })
 
 describe("ControllerDiagnostics", () => {
   beforeEach(() => {
-    hosting.adapter = null;
+    hosting.adapter = {} as MinerAdapter;
     hosting.isFleetHosted = false;
   });
 
@@ -28,7 +35,7 @@ describe("ControllerDiagnostics", () => {
 
   test("renders nothing for adapters without controller diagnostics", () => {
     hosting.adapter = {} as MinerAdapter;
-    const { container } = render(<ControllerDiagnostics />);
+    const { container } = renderDiagnostics();
     expect(container).toBeEmptyDOMElement();
   });
 
@@ -37,7 +44,7 @@ describe("ControllerDiagnostics", () => {
     hosting.adapter = { getControllerDiagnostics } as unknown as MinerAdapter;
     hosting.isFleetHosted = true;
 
-    const { container } = render(<ControllerDiagnostics />);
+    const { container } = renderDiagnostics();
 
     expect(container).toBeEmptyDOMElement();
     expect(getControllerDiagnostics).not.toHaveBeenCalled();
@@ -82,7 +89,7 @@ describe("ControllerDiagnostics", () => {
       ],
     }));
 
-    render(<ControllerDiagnostics />);
+    renderDiagnostics();
 
     await screen.findByRole("heading", { name: "controller-a" });
     const local = card("controller-a");
@@ -96,7 +103,7 @@ describe("ControllerDiagnostics", () => {
     expect(within(peer).getByText("Peer controller")).toBeInTheDocument();
     expect(within(peer).getByText("Unreachable")).toBeInTheDocument();
     // Role and write authority share one observation, so both read as stale.
-    expect(within(peer).getAllByText("Stale · observed 5m ago")).toHaveLength(2);
+    expect(within(peer).getAllByText("Stale")).toHaveLength(2);
     expect(within(peer).getByText("Not observed")).toBeInTheDocument();
     // A stale or missing observation never borrows the healthy colour of its last value.
     expect(within(peer).getByTestId("controller-role-status")).toHaveAttribute("data-status", "warning");
@@ -117,7 +124,7 @@ describe("ControllerDiagnostics", () => {
       ],
     }));
 
-    render(<ControllerDiagnostics />);
+    renderDiagnostics();
 
     expect(
       await screen.findByText("This controller does not report HA status, so its peer cannot be shown."),
@@ -155,13 +162,13 @@ describe("ControllerDiagnostics", () => {
       ],
     }));
 
-    render(<ControllerDiagnostics />);
+    renderDiagnostics();
 
     await screen.findByRole("heading", { name: "ct1-a" });
     const former = card("ct1-a");
     expect(within(former).getByText("Authorized")).toBeInTheDocument();
     expect(within(former).getByTestId("controller-writes-status")).toHaveAttribute("data-status", "warning");
-    expect(within(former).getAllByText("Stale · observed 2m ago")).toHaveLength(2);
+    expect(within(former).getAllByText("Stale")).toHaveLength(2);
 
     const unobserved = card("ct1-c");
     expect(within(unobserved).getByTestId("controller-writes-status")).toHaveAttribute("data-status", "inactive");
@@ -179,7 +186,7 @@ describe("ControllerDiagnostics", () => {
       ],
     }));
 
-    render(<ControllerDiagnostics />);
+    renderDiagnostics();
 
     await screen.findByRole("heading", { name: "ct1-a" });
     expect(screen.getByText("High availability").nextSibling).toHaveTextContent("Not enabled");
@@ -188,7 +195,7 @@ describe("ControllerDiagnostics", () => {
     expect(screen.queryByText("Not observed")).not.toBeInTheDocument();
   });
 
-  test("keeps the last result on screen and keeps ageing it when a refresh fails", async () => {
+  test("keeps the last result on screen and lets it go stale when a refresh fails", async () => {
     vi.useFakeTimers();
     const observedAtMs = Date.now();
     const getControllerDiagnostics = vi
@@ -211,7 +218,7 @@ describe("ControllerDiagnostics", () => {
       .mockRejectedValue(Object.assign(new Error("offline"), { status: 503 }));
     hosting.adapter = { getControllerDiagnostics } as unknown as MinerAdapter;
 
-    render(<ControllerDiagnostics />);
+    renderDiagnostics();
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(screen.getByRole("heading", { name: "ct1-a" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -221,16 +228,18 @@ describe("ControllerDiagnostics", () => {
     expect(getControllerDiagnostics).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("alert")).toHaveTextContent("Could not reach this controller.");
     expect(screen.getByRole("heading", { name: "ct1-a" })).toBeInTheDocument();
-    expect(screen.getAllByText("Fresh · observed 6s ago")).toHaveLength(3);
+    expect(document.querySelectorAll('[data-observation="fresh"]')).toHaveLength(3);
+    expect(screen.queryByText("Stale")).not.toBeInTheDocument();
 
     // Past the 15-second limit the retained observations read as stale.
     await act(() => vi.advanceTimersByTimeAsync(10_000));
-    expect(screen.getAllByText("Stale · observed 16s ago")).toHaveLength(3);
+    expect(document.querySelectorAll('[data-observation="stale"]')).toHaveLength(3);
+    expect(screen.getAllByText("Stale")).toHaveLength(3);
   });
 
   test("reports a failed first load", async () => {
     withDiagnostics(() => Promise.reject(Object.assign(new Error("offline"), { status: 503 })));
-    render(<ControllerDiagnostics />);
+    renderDiagnostics();
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach this controller.");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });

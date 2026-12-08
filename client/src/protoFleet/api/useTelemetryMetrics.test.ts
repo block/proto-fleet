@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { getGranularityForDuration } from "@/protoFleet/features/dashboard/utils/granularity";
+import { getGranularityForDuration } from "@/protoFleet/utils/granularity";
 import { type FleetDuration } from "@/shared/components/DurationSelector";
 
 const BACKEND_BUCKET_LIMIT = 1000;

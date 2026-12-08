@@ -5,9 +5,8 @@ import { type ControllerSoftwareApi, controllerSoftwareVersionKey } from "./cont
 import { modelKey, modelLabel } from "./rolloutStatus";
 import { useRefreshingRead } from "./useRefreshingRead";
 import type { ReleaseChannelControllerSoftware } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
-import { trimMinerTarget } from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/minerTarget";
-import { variants } from "@/shared/components/Button";
-import Dialog from "@/shared/components/Dialog";
+import { trimMinerTarget } from "@/protoFleet/utils/minerTarget";
+import { ConfirmDialog } from "@/shared/components/Dialog";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 
 export interface ControllerSoftwarePair {
@@ -172,7 +171,7 @@ export function useChannelControllerSoftware({
   const dialogs = (
     <>
       {pending ? (
-        <Dialog
+        <ConfirmDialog
           open
           title={
             pending.version === ""
@@ -185,25 +184,18 @@ export function useChannelControllerSoftware({
               : `${pending.label} containers in ${channelName} that aren't on ${pending.version} won't receive firmware updates until their controller software is updated. This doesn't update any container.`
           }
           testId="controller-software-dialog"
-          onDismiss={() => {
-            if (!isSetting) setPending(null);
-          }}
-          buttons={[
-            { text: "Cancel", variant: variants.secondary, onClick: () => setPending(null), disabled: isSetting },
-            {
-              text: pending.version === "" ? "Clear version" : "Set version",
-              variant: variants.primary,
-              onClick: confirm,
-              loading: isSetting,
-            },
-          ]}
+          confirmText={pending.version === "" ? "Clear version" : "Set version"}
+          busy={isSetting}
+          whileBusy="locked"
+          onConfirm={confirm}
+          onDismiss={() => setPending(null)}
         >
           {setError ? (
             <p role="alert" className="text-200 text-intent-critical-fill">
               {setError}
             </p>
           ) : null}
-        </Dialog>
+        </ConfirmDialog>
       ) : null}
       {containersPair && containersModel && api && channelId !== undefined ? (
         <ControllerSoftwareContainersModal

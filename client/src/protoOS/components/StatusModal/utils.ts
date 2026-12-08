@@ -1,5 +1,6 @@
 import { createElement } from "react";
 import type { ComponentHardware, ComponentTelemetry } from "./hooks";
+import TemperatureValue from "@/protoOS/components/TemperatureValue";
 import type {
   ComponentRef,
   ControlBoardHardware,
@@ -11,7 +12,14 @@ import type {
   PsuTelemetry,
 } from "@/protoOS/store/contract";
 import { isPlantAlarmError } from "@/protoOS/store/hooks/useMinerStatus";
-import { psuFaultMessage, psuFreshness, psuHealth, psuReadingNotice } from "@/protoOS/store/utils/psuFreshness";
+import {
+  projectPsuReadings,
+  psuFaultMessage,
+  psuFreshness,
+  psuHealth,
+  psuReadingNotice,
+  psuThermalNotice,
+} from "@/protoOS/store/utils/psuFreshness";
 import EfficiencyValue from "@/shared/components/EfficiencyValue";
 import HashRateValue from "@/shared/components/HashRateValue";
 import PowerValue from "@/shared/components/PowerValue";
@@ -22,27 +30,6 @@ import type {
   ComponentType,
   ErrorData,
 } from "@/shared/components/StatusModal/types";
-import TemperatureValue from "@/shared/components/TemperatureValue";
-
-/**
- * Get the display title for a component type
- */
-export const getComponentTitle = (type: ComponentType): string => {
-  switch (type) {
-    case "fan":
-      return "Fan status";
-    case "hashboard":
-      return "Hashboard status";
-    case "psu":
-      return "PSU status";
-    case "controlBoard":
-      return "Control board status";
-    case "tank":
-      return "Tank status";
-    case "other":
-      return "Needs attention";
-  }
-};
 
 /**
  * Get component metrics from telemetry data
@@ -252,7 +239,7 @@ export function buildComponentStatusProps(
         (reporter) => reporter.component.kind === component.kind && reporter.component.id === component.id,
       ),
   );
-  const psu = component.kind === "psu" ? (telemetry as PsuTelemetry | undefined) : undefined;
+  const psu = component.kind === "psu" && telemetry ? projectPsuReadings(telemetry as PsuTelemetry, now) : undefined;
   const health =
     component.kind === "psu" ? psuHealth(psu, now) : telemetry && "health" in telemetry ? telemetry.health : undefined;
   const freshness = psu?.observedAt ? psuFreshness(psu, now) : undefined;
@@ -260,7 +247,7 @@ export function buildComponentStatusProps(
     ? [
         psuReadingNotice("Electrical readings", freshness.electrical),
         psuReadingNotice("Temperatures", freshness.temperatures),
-        psuReadingNotice("Thermal status", freshness.thermalState),
+        psuThermalNotice(telemetry as PsuTelemetry | undefined, now, freshness.thermalState),
       ]
         .filter(Boolean)
         .join(". ")
@@ -287,7 +274,7 @@ export function buildComponentStatusProps(
     health,
     notice,
     errors: transformErrorsForModal(componentErrors, () => name, undefined, now),
-    metrics: getComponentMetrics(componentType, telemetry, now),
+    metrics: getComponentMetrics(componentType, psu ?? telemetry, now),
     metadata,
   };
 }

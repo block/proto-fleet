@@ -1,9 +1,11 @@
 import { CSSProperties, useLayoutEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import SegmentComponent from "@/shared/components/SegmentedControl/Segment";
-import { type Segment } from "@/shared/components/SegmentedControl/types";
+import type { Segment, SegmentedControlVariant } from "@/shared/components/SegmentedControl/types";
 
 interface SegmentedControlProps {
+  ariaLabel?: string;
+  variant?: SegmentedControlVariant;
   className?: string;
   segmentClassName?: string;
   segments: Segment[];
@@ -12,6 +14,8 @@ interface SegmentedControlProps {
 }
 
 const SegmentedControl = ({
+  ariaLabel,
+  variant = "sliding",
   className,
   segmentClassName,
   segments,
@@ -24,6 +28,7 @@ const SegmentedControl = ({
   const [selectedSegment, setSelectedSegment] = useState<string | null>(initialSegmentKey ?? segments[0]?.key);
 
   useLayoutEffect(() => {
+    if (variant === "wrapping") return;
     const calculateSliderStyle = () => {
       if (!selectedSegment) {
         return;
@@ -44,7 +49,7 @@ const SegmentedControl = ({
     return () => {
       clearTimeout(timeoutId);
     };
-  }, [segments, selectedSegment]);
+  }, [segments, selectedSegment, variant]);
 
   const handleSelect = (selectedKey: string) => {
     setSelectedSegment(selectedKey);
@@ -62,16 +67,21 @@ const SegmentedControl = ({
     <div
       className={clsx(
         "relative isolate flex h-full w-fit flex-row gap-2 rounded-3xl bg-core-primary-5 p-[2px]",
+        variant === "wrapping" && "max-w-full flex-wrap",
         className,
       )}
+      role={ariaLabel ? "group" : undefined}
+      aria-label={ariaLabel}
       data-testid="segmented-control"
     >
-      <div
-        className={clsx(
-          "absolute h-[calc(100%-theme(spacing.1))] rounded-3xl bg-surface-elevated-base shadow-100 transition-all duration-200",
-        )}
-        style={sliderStyle}
-      />
+      {variant === "sliding" ? (
+        <div
+          aria-hidden="true"
+          className="absolute h-[calc(100%-theme(spacing.1))] rounded-3xl bg-surface-elevated-base shadow-100 transition-all duration-200"
+          data-testid="segmented-control-indicator"
+          style={sliderStyle}
+        />
+      ) : null}
       {segments.map((segment) => (
         <SegmentComponent
           key={segment.key}
@@ -85,6 +95,7 @@ const SegmentedControl = ({
           className={segmentClassName}
           segment={segment}
           selected={selectedSegment === segment.key}
+          variant={variant}
           onSelect={() => handleSelect(segment.key)}
         />
       ))}

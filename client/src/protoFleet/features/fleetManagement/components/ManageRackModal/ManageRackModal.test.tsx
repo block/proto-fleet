@@ -39,8 +39,8 @@ const miners: Record<string, MinerStateSnapshot> = {
 // calls useNavigate/useLocation and therefore needs a Router. Stub the hook to
 // "all sites" (empty scope) so these tests don't require a Router wrapper; keep
 // the rest of the barrel (siteFilterFromActive) real.
-vi.mock("@/protoFleet/components/PageHeader/SitePicker", async (importActual) => ({
-  ...(await importActual<typeof import("@/protoFleet/components/PageHeader/SitePicker")>()),
+vi.mock("@/protoFleet/routing/useActiveSite", async (importActual) => ({
+  ...(await importActual<typeof import("@/protoFleet/routing/useActiveSite")>()),
   useActiveSite: () => ({ activeSite: { kind: "all" as const }, setActiveSite: vi.fn() }),
 }));
 

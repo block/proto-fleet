@@ -9,8 +9,8 @@ import {
   GetCombinedMetricsResponse,
   MeasurementType,
 } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
-import { getGranularityForDuration } from "@/protoFleet/features/dashboard/utils/granularity";
 import { useAuthErrors } from "@/protoFleet/store";
+import { getGranularityForDuration } from "@/protoFleet/utils/granularity";
 import { type FleetDuration, getFleetDurationMs } from "@/shared/components/DurationSelector";
 import { usePoll } from "@/shared/hooks/usePoll";
 

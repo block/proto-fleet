@@ -4,13 +4,13 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 
+import { buildStartCurtailmentRequest } from "@/protoFleet/api/curtailmentRequestBuilders";
 import type {
   CurtailmentFormValues,
   CurtailmentPlanPreview,
   CurtailmentResponseProfileOption,
   CurtailmentSiteOption,
 } from "@/protoFleet/api/curtailmentTypes";
-import { buildStartCurtailmentRequest } from "@/protoFleet/features/energy/curtailmentRequestBuilders";
 import CurtailmentStartModal from "@/protoFleet/features/energy/CurtailmentStartModal";
 import type { FacilityFanDeviceOption } from "@/protoFleet/features/energy/FacilityFanSelectionModal";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";

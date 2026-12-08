@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useBuildings } from "@/protoFleet/api/buildings";
 import type { BuildingWithCounts } from "@/protoFleet/api/generated/buildings/v1/buildings_pb";
-import type { SiteFilterFields } from "@/protoFleet/components/PageHeader/SitePicker";
+import type { SiteFilterFields } from "@/protoFleet/routing/siteFilter";
 import Checkbox from "@/shared/components/Checkbox";
 import Modal from "@/shared/components/Modal";
 import ModalSelectAllFooter from "@/shared/components/Modal/ModalSelectAllFooter";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import Row from "@/shared/components/Row";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export interface BuildingSelectionModalProps {
   open: boolean;
@@ -172,7 +173,7 @@ const BuildingSelectionModal = ({
           ))}
 
           <ModalSelectAllFooter
-            label={`${preserveMissingSelections ? draftSelection.size : selectedBuildingCount} ${(preserveMissingSelections ? draftSelection.size : selectedBuildingCount) === 1 ? "building" : "buildings"} selected`}
+            label={`${countLabel(preserveMissingSelections ? draftSelection.size : selectedBuildingCount, "building")} selected`}
             onSelectAll={() => setDraftSelection((current) => new Set([...current, ...selectableBuildingIds]))}
             onSelectNone={() => setDraftSelection(new Set())}
           />

@@ -462,6 +462,21 @@ describe("shared pool configuration flows", () => {
     expect(configurationChanges(configuration, configuration.name, configurationDraft(configuration))).toEqual([]);
   });
 
+  it("opens a new configuration and adds a backup pool when randomUUID is unavailable", async () => {
+    const user = userEvent.setup();
+    const originalCrypto = globalThis.crypto;
+    vi.stubGlobal("crypto", { getRandomValues: originalCrypto.getRandomValues.bind(originalCrypto) });
+    try {
+      render(<ConfigurationEditor onSaved={vi.fn()} onDismiss={vi.fn()} />);
+
+      await user.click(screen.getByRole("button", { name: "Add backup pool" }));
+
+      expect(screen.getByRole("group", { name: "Backup 1" })).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("makes password clearing explicit without putting secrets in change descriptions", () => {
     const pools = configurationDraft(configuration);
     expect(poolInput(pools[0])).not.toHaveProperty("password");

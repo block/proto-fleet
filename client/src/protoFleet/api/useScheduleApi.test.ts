@@ -22,6 +22,7 @@ import {
   ScheduleTargetSchema,
   ScheduleTargetType,
 } from "@/protoFleet/api/generated/schedule/v1/schedule_pb";
+import { createDeferred } from "@/tests/deferred";
 
 vi.mock("@/protoFleet/api/clients", () => ({
   scheduleClient: {
@@ -68,17 +69,6 @@ const createTimestamp = (value: string) => {
     seconds: BigInt(Math.floor(date.getTime() / 1000)),
     nanos: (date.getTime() % 1000) * 1_000_000,
   });
-};
-
-const createDeferred = <T>() => {
-  let resolve!: (value: T | PromiseLike<T>) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-
-  return { promise, resolve, reject };
 };
 
 const formatExpectedNextRunSummary = (value: string) => {

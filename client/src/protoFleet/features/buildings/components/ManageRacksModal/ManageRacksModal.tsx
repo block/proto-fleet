@@ -5,7 +5,7 @@ import { computeRackSelectionDelta, type RackSelectionDelta } from "./rackSelect
 import { useBuildings } from "@/protoFleet/api/buildings";
 import { useSites } from "@/protoFleet/api/sites";
 import { useDeviceSets } from "@/protoFleet/api/useDeviceSets";
-import { type SiteFilterFields } from "@/protoFleet/components/PageHeader/SitePicker";
+import { type SiteFilterFields } from "@/protoFleet/routing/siteFilter";
 import { useHasPermission } from "@/protoFleet/store";
 import { Alert, ChevronDown, Info, Plus } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
@@ -16,7 +16,9 @@ import type { ColConfig, ColTitles } from "@/shared/components/List/types";
 import Modal, { ModalSelectAllFooter } from "@/shared/components/Modal";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import Switch from "@/shared/components/Switch";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { countLabel } from "@/shared/utils/countLabel";
 
 type RackPickerColumn = "name" | "building" | "status";
 
@@ -367,7 +369,7 @@ const ManageRacksModal = ({
       acc.set(key, {
         id: key,
         label: "",
-        buildingLabel: "—",
+        buildingLabel: INACTIVE_PLACEHOLDER,
         statusLabel: "",
         disabled: false,
         reassignment: false,
@@ -818,7 +820,7 @@ const ManageRacksModal = ({
             </div>
             <div className="shrink-0">
               <ModalSelectAllFooter
-                label={`${selectedItems.length} ${selectedItems.length === 1 ? "rack" : "racks"} selected`}
+                label={`${countLabel(selectedItems.length, "rack")} selected`}
                 // Hide "Select all" while ineligible (reassignment) racks are in
                 // the fetch — a bulk select-all can't sweep them into a reparent.
                 // Also hide it under a placement-facet conflict, where the

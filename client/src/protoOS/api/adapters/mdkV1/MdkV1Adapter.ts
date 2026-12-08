@@ -32,6 +32,7 @@ import {
   toCanonicalTelemetry,
   toCanonicalTimeSeries,
   toV1CoolingMode,
+  V1_COMMANDS,
 } from "./normalize";
 import type { CoolingMode, MiningTargetUpdate } from "@/protoOS/store/contract";
 import type { PoolInfo } from "@/shared/types/pool";
@@ -79,6 +80,8 @@ const runEmptyBodyCommand = async (request: () => Promise<unknown>): Promise<voi
 };
 
 export class MdkV1Adapter implements MinerAdapter {
+  readonly commands = V1_COMMANDS;
+
   /**
    * @param client   The generated MDK v1 HTTP client.
    * @param getAccessToken Supplies the current bearer token so the adapter can
@@ -103,11 +106,12 @@ export class MdkV1Adapter implements MinerAdapter {
 
   // v1 gates nearly every endpoint on a bearer token exchanged from the miner
   // password. Attach it to every request that has one. The public endpoints
-  // (system/status, pairing) are decorated too, but the firmware ignores the
-  // header there (verified: a bad bearer on /system/status still returns 200),
-  // so it's harmless. Only login/refresh — which establish the credential —
-  // must stay undecorated, to avoid sending a stale bearer. Caller-supplied
-  // headers win over ours.
+  // the adapter calls (for example system, system/status, hardware, and
+  // network) are decorated too, but the firmware ignores the header there
+  // (verified: a bad bearer on /system/status still returns 200), so it's
+  // harmless. Only login/refresh — which establish the credential — must stay
+  // undecorated, to avoid sending a stale bearer. Caller-supplied headers win
+  // over ours.
   decorate(params: AdapterRequestOptions = {}): AdapterRequestOptions {
     const token = this.getAccessToken?.();
     if (!token) return params;

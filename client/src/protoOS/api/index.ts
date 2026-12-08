@@ -6,7 +6,6 @@ import { useEditPool } from "./hooks/useEditPool";
 import { useErrors } from "./hooks/useErrors";
 import { useFirmwareUpdate } from "./hooks/useFirmwareUpdate";
 import { useHardware } from "./hooks/useHardware";
-import { useHashboards } from "./hooks/useHashboards";
 import { useHashboardStatus } from "./hooks/useHashboardStatus";
 import { useLocateSystem } from "./hooks/useLocateSystem";
 import { useLogin } from "./hooks/useLogin";
@@ -17,7 +16,6 @@ import { useMiningTarget } from "./hooks/useMiningTarget";
 import { useNetworkInfo } from "./hooks/useNetworkInfo";
 import { usePassword } from "./hooks/usePassword";
 import { type FetchPoolsInfoProps, usePoolsInfo } from "./hooks/usePoolsInfo";
-import { useRefresh } from "./hooks/useRefresh";
 import { useSystemInfo } from "./hooks/useSystemInfo";
 import { useSystemLogs } from "./hooks/useSystemLogs";
 import { useSystemReboot } from "./hooks/useSystemReboot";
@@ -39,7 +37,6 @@ export {
   useEditPool,
   useErrors,
   useFirmwareUpdate,
-  useHashboards,
   useHashboardStatus,
   useHardware,
   useLocateSystem,
@@ -52,7 +49,6 @@ export {
   usePassword,
   usePoll,
   usePoolsInfo,
-  useRefresh,
   useSystemInfo,
   useSystemTag,
   useSystemLogs,

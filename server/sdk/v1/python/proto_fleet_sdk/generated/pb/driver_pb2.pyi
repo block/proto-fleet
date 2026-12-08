@@ -1099,7 +1099,7 @@ class ContainerModuleMetrics(_message.Message):
     def __init__(self, efficiency_jh: _Optional[float] = ..., rollup: _Optional[_Union[ContainerRollup, _Mapping]] = ..., observed_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., hashrate_hs: _Optional[float] = ..., power_w: _Optional[float] = ..., temperature_c: _Optional[float] = ...) -> None: ...
 
 class ContainerPlant(_message.Message):
-    __slots__ = ("dry_cooler_inlet_temperature_c", "observed_at", "total_power_w", "facility_power_w", "pue", "inlet_temperature_c", "outlet_temperature_c", "alarm_active", "critical_alarm_active", "buzzer_active")
+    __slots__ = ("dry_cooler_inlet_temperature_c", "observed_at", "total_power_w", "facility_power_w", "pue", "inlet_temperature_c", "outlet_temperature_c", "alarm_active", "critical_alarm_active", "buzzer_active", "active_energy_kwh", "power_distributions")
     DRY_COOLER_INLET_TEMPERATURE_C_FIELD_NUMBER: _ClassVar[int]
     OBSERVED_AT_FIELD_NUMBER: _ClassVar[int]
     TOTAL_POWER_W_FIELD_NUMBER: _ClassVar[int]
@@ -1110,6 +1110,8 @@ class ContainerPlant(_message.Message):
     ALARM_ACTIVE_FIELD_NUMBER: _ClassVar[int]
     CRITICAL_ALARM_ACTIVE_FIELD_NUMBER: _ClassVar[int]
     BUZZER_ACTIVE_FIELD_NUMBER: _ClassVar[int]
+    ACTIVE_ENERGY_KWH_FIELD_NUMBER: _ClassVar[int]
+    POWER_DISTRIBUTIONS_FIELD_NUMBER: _ClassVar[int]
     dry_cooler_inlet_temperature_c: float
     observed_at: _timestamp_pb2.Timestamp
     total_power_w: float
@@ -1120,7 +1122,19 @@ class ContainerPlant(_message.Message):
     alarm_active: bool
     critical_alarm_active: bool
     buzzer_active: bool
-    def __init__(self, dry_cooler_inlet_temperature_c: _Optional[float] = ..., observed_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., total_power_w: _Optional[float] = ..., facility_power_w: _Optional[float] = ..., pue: _Optional[float] = ..., inlet_temperature_c: _Optional[float] = ..., outlet_temperature_c: _Optional[float] = ..., alarm_active: bool = ..., critical_alarm_active: bool = ..., buzzer_active: bool = ...) -> None: ...
+    active_energy_kwh: float
+    power_distributions: _containers.RepeatedCompositeFieldContainer[ContainerPowerDistribution]
+    def __init__(self, dry_cooler_inlet_temperature_c: _Optional[float] = ..., observed_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., total_power_w: _Optional[float] = ..., facility_power_w: _Optional[float] = ..., pue: _Optional[float] = ..., inlet_temperature_c: _Optional[float] = ..., outlet_temperature_c: _Optional[float] = ..., alarm_active: bool = ..., critical_alarm_active: bool = ..., buzzer_active: bool = ..., active_energy_kwh: _Optional[float] = ..., power_distributions: _Optional[_Iterable[_Union[ContainerPowerDistribution, _Mapping]]] = ...) -> None: ...
+
+class ContainerPowerDistribution(_message.Message):
+    __slots__ = ("component_id", "active_power_w", "active_energy_kwh")
+    COMPONENT_ID_FIELD_NUMBER: _ClassVar[int]
+    ACTIVE_POWER_W_FIELD_NUMBER: _ClassVar[int]
+    ACTIVE_ENERGY_KWH_FIELD_NUMBER: _ClassVar[int]
+    component_id: str
+    active_power_w: float
+    active_energy_kwh: float
+    def __init__(self, component_id: _Optional[str] = ..., active_power_w: _Optional[float] = ..., active_energy_kwh: _Optional[float] = ...) -> None: ...
 
 class ContainerFan(_message.Message):
     __slots__ = ("component_id", "observed_at", "speed_percent", "power_w", "direction", "alarm_active")
@@ -1858,3 +1872,17 @@ class FrigateInstanceProgress(_message.Message):
     manifest_sha256: str
     contact_stale: bool
     def __init__(self, instance_id: _Optional[str] = ..., phase: _Optional[str] = ..., last_contact: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ..., running_version: _Optional[str] = ..., migration_executed: bool = ..., error_code: _Optional[str] = ..., error_message: _Optional[str] = ..., manifest_sha256: _Optional[str] = ..., contact_stale: bool = ...) -> None: ...
+
+class ReadMiningPoolsRequest(_message.Message):
+    __slots__ = ("info", "secret")
+    INFO_FIELD_NUMBER: _ClassVar[int]
+    SECRET_FIELD_NUMBER: _ClassVar[int]
+    info: DeviceInfo
+    secret: SecretBundle
+    def __init__(self, info: _Optional[_Union[DeviceInfo, _Mapping]] = ..., secret: _Optional[_Union[SecretBundle, _Mapping]] = ...) -> None: ...
+
+class ReadMiningPoolsResponse(_message.Message):
+    __slots__ = ("pools",)
+    POOLS_FIELD_NUMBER: _ClassVar[int]
+    pools: _containers.RepeatedCompositeFieldContainer[ConfiguredPool]
+    def __init__(self, pools: _Optional[_Iterable[_Union[ConfiguredPool, _Mapping]]] = ...) -> None: ...

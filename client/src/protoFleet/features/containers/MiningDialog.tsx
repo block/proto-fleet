@@ -3,6 +3,7 @@ import { runMiningAction } from "./runMiningAction";
 import type { InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import BulkActionConfirmDialog from "@/protoFleet/features/fleetManagement/components/BulkActions/BulkActionConfirmDialog";
 import { variants } from "@/shared/components/Button";
+import { pluralize } from "@/shared/utils/countLabel";
 
 export default function MiningDialog({
   items,
@@ -23,7 +24,7 @@ export default function MiningDialog({
 }) {
   const submitted = useRef(false);
   const action = mining ? "Start mining" : "Stop mining";
-  const noun = items.length === 1 ? kind : `${kind}s`;
+  const noun = pluralize(items.length, kind);
   let affectedItems = items.map((item) => item.name).join(", ");
   if (kind === "tank") {
     const tankSelection = items.length === 1 ? "this tank" : "these tanks";

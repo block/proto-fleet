@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -67,6 +68,7 @@ func TestPermissionsFor(t *testing.T) {
 		{name: "CT1 tank lights", method: http.MethodPost, proxyPath: "/api/v2/power/container/controls/tank_led_light", want: []string{authz.PermMinerBlinkLED}},
 		{name: "CT1 controls read", method: http.MethodGet, proxyPath: "/api/v2/power/container/controls", want: []string{authz.PermMinerRead}},
 		{name: "CT1 pool history read", method: http.MethodGet, proxyPath: "/api/v2/telemetry/shares/history", want: []string{authz.PermMinerRead}},
+		{name: "CT1 hashboard read", method: http.MethodGet, proxyPath: "/api/v2/hashboards/02:00:00:00:01:01", want: []string{authz.PermMinerRead}},
 		{
 			name:      "read endpoints require miner read",
 			method:    http.MethodGet,
@@ -239,12 +241,13 @@ func TestRequiresMinerAuthentication(t *testing.T) {
 func TestV2AllowlistDrivesProxyAndAuth(t *testing.T) {
 	for _, e := range v2AllowlistedEndpoints {
 		t.Run(e.method+" "+e.rest, func(t *testing.T) {
-			got, ok := proxyPathFor("v2", e.method, e.rest)
+			rest := strings.NewReplacer(macOctetPattern, "aF", "*", "slot-1").Replace(e.rest)
+			got, ok := proxyPathFor("v2", e.method, rest)
 			if !ok {
-				t.Fatalf("proxyPathFor(v2, %q, %q) ok=false, want true", e.method, e.rest)
+				t.Fatalf("proxyPathFor(v2, %q, %q) ok=false, want true", e.method, rest)
 			}
-			if got != e.proxyPath() {
-				t.Fatalf("proxyPathFor(v2, %q, %q) = %q, want %q", e.method, e.rest, got, e.proxyPath())
+			if want := "/api/v2/" + rest; got != want {
+				t.Fatalf("proxyPathFor(v2, %q, %q) = %q, want %q", e.method, rest, got, want)
 			}
 			if requiresMinerAuthentication(got) != e.requiresAuth {
 				t.Fatalf("requiresMinerAuthentication(%q) = %v, want %v",
@@ -702,6 +705,8 @@ func TestCT1SettingsPaths(t *testing.T) {
 		{http.MethodGet, "container/map"}, {http.MethodGet, "mining/status"},
 		{http.MethodGet, "telemetry/container"}, {http.MethodGet, "pools/diagnostics"},
 		{http.MethodGet, "telemetry/shares/history"},
+		{http.MethodGet, "telemetry/container/alarms"}, {http.MethodGet, "telemetry/container/events"},
+		{http.MethodGet, "hashboards/02:00:00:00:01:01"},
 		{http.MethodGet, "hashboards/02:00:00:00:01:01/asics"},
 		{http.MethodPut, "mining/target-power"}, {http.MethodPost, "modules/T1-M01/run-in"},
 		{http.MethodPost, "power/container/controls/coolant_pump"},
@@ -716,6 +721,7 @@ func TestCT1SettingsPaths(t *testing.T) {
 	}
 	for _, endpoint := range []struct{ method, rest string }{
 		{http.MethodPut, "pools/1"}, {http.MethodPost, "pools"}, {http.MethodDelete, "pools/1"},
+		{http.MethodPost, "telemetry/container/alarms"}, {http.MethodPost, "telemetry/container/events"},
 		{http.MethodPost, "telemetry/shares/history"}, {http.MethodPut, "telemetry/shares/history"},
 		{http.MethodDelete, "telemetry/shares/history"}, {http.MethodGet, "telemetry/shares/history/extra"},
 		{http.MethodPost, "system/reboot"}, {http.MethodPost, "power/container/main-circuit-breaker"},
@@ -724,6 +730,10 @@ func TestCT1SettingsPaths(t *testing.T) {
 		{http.MethodPost, "modules/../run-in"}, {http.MethodPost, "modules//run-in"},
 		{http.MethodPost, "modules/T1-M01%2fextra/run-in"}, {http.MethodPost, "modules/T1-M01?x/run-in"},
 		{http.MethodGet, "hashboards/../asics"}, {http.MethodGet, "hashboards/one/two/asics"},
+		{http.MethodGet, "hashboards"}, {http.MethodGet, "hashboards/.."},
+		{http.MethodGet, "hashboards/board-1"}, {http.MethodGet, "hashboards/02:00:00:00:01:GG"},
+		{http.MethodGet, "hashboards/02:00:00:00:01:01/events"}, {http.MethodGet, "hashboards/02:00:00:00:01:01%2fextra"},
+		{http.MethodPut, "hashboards/02:00:00:00:01:01"},
 	} {
 		t.Run(endpoint.method+endpoint.rest, func(t *testing.T) {
 			if _, ok := proxyPathFor("v2", endpoint.method, endpoint.rest); ok {

@@ -8,8 +8,6 @@ const previewModes = {
   newNameOnly: "new-name-only",
 } as const;
 
-export type NamePreviewMode = (typeof previewModes)[keyof typeof previewModes];
-
 const previewLayouts = {
   card: "card",
   inline: "inline",

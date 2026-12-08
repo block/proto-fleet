@@ -1,30 +1,17 @@
 import { useMemo, useRef } from "react";
 import clsx from "clsx";
-import { create } from "@bufbuild/protobuf";
-import { MinerListFilterSchema } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import { type SiteWithCounts } from "@/protoFleet/api/generated/sites/v1/sites_pb";
-import { DeviceStatus } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import { useSiteStats } from "@/protoFleet/api/useSiteStats";
 import { HealthBar } from "@/protoFleet/components/HealthBar";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
-import { encodeFilterToURL } from "@/protoFleet/features/fleetManagement/utils/filterUrlParams";
-import { scopedPath } from "@/protoFleet/routing/siteScope";
+import { minerHealthListPath } from "@/protoFleet/features/fleetManagement/utils/minerStatusLinks";
 import { useTemperatureUnit } from "@/protoFleet/store";
 import { Alert, ArrowRight } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import Metric from "@/shared/components/Metric";
 import SkeletonBar from "@/shared/components/SkeletonBar";
 import { useInViewport } from "@/shared/hooks/useInViewport";
-import { convertCtoF, formatHashrate, formatPowerMwOrDash } from "@/shared/utils/telemetryFormat";
-
-// Miner statuses that count as "needs attention" — mirrors the FleetHealth
-// segment so the card's badge and the filtered miner list agree.
-const NEEDS_ATTENTION_STATUSES = [
-  DeviceStatus.ERROR,
-  DeviceStatus.NEEDS_MINING_POOL,
-  DeviceStatus.UPDATING,
-  DeviceStatus.REBOOT_REQUIRED,
-];
+import { convertCtoF, formatHashrate, formatPower } from "@/shared/utils/telemetryFormat";
 
 // Integer-rounded temperature range (e.g. "30–60 °C"). The shared
 // formatTempRange renders one decimal per bound, which wraps to two lines in
@@ -65,17 +52,17 @@ const SiteCard = ({ site, className }: SiteCardProps) => {
   // Deep-link to the miner list filtered to this site's needs-attention
   // devices. Scoped to the card's own site so the destination matches the
   // badge regardless of the topbar selection.
-  const needsAttentionHref = useMemo(() => {
-    const params = encodeFilterToURL(create(MinerListFilterSchema, { deviceStatus: NEEDS_ATTENTION_STATUSES }));
-    return scopedPath(`/fleet/miners?${params.toString()}`, { kind: "site", id: idText, slug });
-  }, [idText, slug]);
+  const needsAttentionHref = useMemo(
+    () => minerHealthListPath("needsAttention", { kind: "site", id: idText, slug }),
+    [idText, slug],
+  );
 
   // undefined = loading (Metric shows a skeleton), null = loaded but not
   // reporting (Metric shows an em-dash).
   const hashrateValue =
     stats === undefined ? undefined : stats.hashrateReportingCount > 0 ? formatHashrate(stats.totalHashrateThs) : null;
   const powerValue =
-    stats === undefined ? undefined : stats.powerReportingCount > 0 ? formatPowerMwOrDash(stats.totalPowerKw) : null;
+    stats === undefined ? undefined : stats.powerReportingCount > 0 ? formatPower(stats.totalPowerKw) : null;
   const temperatureValue =
     stats === undefined
       ? undefined
@@ -125,7 +112,12 @@ const SiteCard = ({ site, className }: SiteCardProps) => {
           variant="compact"
           testId={`dashboard-site-card-${idText}-hashrate`}
         />
-        <Metric label="Power" value={powerValue} variant="compact" testId={`dashboard-site-card-${idText}-power`} />
+        <Metric
+          label="Miner power"
+          value={powerValue}
+          variant="compact"
+          testId={`dashboard-site-card-${idText}-power`}
+        />
         <Metric
           label="Temperature"
           value={temperatureValue}

@@ -5,7 +5,7 @@ import { useSitesContext } from "@/protoFleet/api/SitesContext";
 import useFleetCounts from "@/protoFleet/api/useFleetCounts";
 import { useOnboardedStatus } from "@/protoFleet/api/useOnboardedStatus";
 import { useTelemetryMetrics } from "@/protoFleet/api/useTelemetryMetrics";
-import SitePicker, { siteFilterFromActive, useActiveSite } from "@/protoFleet/components/PageHeader/SitePicker";
+import SitePicker from "@/protoFleet/components/PageHeader/SitePicker";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import DashboardPerformance from "@/protoFleet/features/dashboard/components/DashboardPerformance";
 import FleetHealthMetrics from "@/protoFleet/features/dashboard/components/FleetHealthMetrics";
@@ -14,7 +14,9 @@ import SitesSection from "@/protoFleet/features/dashboard/components/SitesSectio
 import MarketDataSection from "@/protoFleet/features/marketData/MarketDataSection";
 import { MinersPage } from "@/protoFleet/features/onboarding";
 import { CompleteSetup } from "@/protoFleet/features/onboarding/components/CompleteSetup";
+import { siteFilterFromActive } from "@/protoFleet/routing/siteFilter";
 import { useRouteSiteScope } from "@/protoFleet/routing/siteScope";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { useDuration, useHasPermission, useSetDuration } from "@/protoFleet/store";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import { buildVersionInfo } from "@/shared/utils/version";
@@ -103,6 +105,16 @@ const Dashboard = () => {
 
   const { data: telemetryData } = useTelemetryMetrics(telemetryOptions);
 
+  // Power and Efficiency show "X of Y miners reporting", where X counts the
+  // devices behind the readings. CT1 modules are in totalMiners but report
+  // through their container, so Y comes from the latest uptime bucket, which
+  // counts the same devices as the readings.
+  const reportingMinerTotal = useMemo(() => {
+    const counts = telemetryData?.uptimeStatusCounts ?? [];
+    const latest = counts[counts.length - 1];
+    return latest ? latest.hashingCount + latest.brokenCount + latest.notHashingCount : 0;
+  }, [telemetryData?.uptimeStatusCounts]);
+
   // Fleet-health tile counts, shared by both dashboard modes. undefined =
   // still loading (skeleton), null = loaded but no data (em-dash).
   const healthCounts = {
@@ -159,7 +171,7 @@ const Dashboard = () => {
                   {...healthCounts}
                 />
               ) : (
-                <FleetHealthMetrics {...healthCounts} />
+                <FleetHealthMetrics {...healthCounts} activeSite={activeSite} />
               )}
             </div>
           </section>
@@ -173,7 +185,7 @@ const Dashboard = () => {
             duration={duration}
             onDurationChange={setDuration}
             metrics={telemetryData?.metrics}
-            totalAssets={totalMiners}
+            totalAssets={reportingMinerTotal}
             uptimeStatusCounts={telemetryData?.uptimeStatusCounts}
             temperatureStatusCounts={telemetryData?.temperatureStatusCounts}
           />

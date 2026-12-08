@@ -26,6 +26,7 @@ import ProgressCircular from "@/shared/components/ProgressCircular";
 import Row from "@/shared/components/Row";
 import Select from "@/shared/components/Select";
 import Textarea from "@/shared/components/Textarea";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 interface TicketDetailModalProps {
   ticketId: string;
@@ -520,9 +521,11 @@ const TicketDetailModal = ({
                   />
                 ) : null}
               </div>
-              <span>Vendor: {ticket.rmaVendor ?? "—"}</span>
-              <span>Tracking #: {ticket.rmaTracking ?? "—"}</span>
-              <span>ETA: {ticket.rmaEta?.toLocaleDateString(undefined, { timeZone: "UTC" }) ?? "—"}</span>
+              <span>Vendor: {ticket.rmaVendor ?? INACTIVE_PLACEHOLDER}</span>
+              <span>Tracking #: {ticket.rmaTracking ?? INACTIVE_PLACEHOLDER}</span>
+              <span>
+                ETA: {ticket.rmaEta?.toLocaleDateString(undefined, { timeZone: "UTC" }) ?? INACTIVE_PLACEHOLDER}
+              </span>
             </div>
           ) : null}
           {ticket.category === "miner" && !ticket.targets.length && ticket.minerIdentifier && canReadMiners ? (

@@ -9,6 +9,26 @@ inputs:
 runs:
   using: "composite"
   steps:
+    - name: Bootstrap hermit
+      shell: bash
+      run: |
+        # bin/hermit downloads Hermit from GitHub releases and does not retry.
+        # The download fails intermittently when many jobs start together.
+        # After this step, the next step finds Hermit in the cache.
+        max_attempts=5
+        for attempt in $(seq 1 "${max_attempts}"); do
+          if ./bin/hermit version; then
+            exit 0
+          fi
+          if [[ ${attempt} -lt ${max_attempts} ]]; then
+            delay=$((attempt * 5 + RANDOM % 5))
+            echo "::warning::Hermit bootstrap failed (attempt ${attempt} of ${max_attempts}). Retrying in ${delay} seconds."
+            sleep "${delay}"
+          fi
+        done
+        echo "::error::Hermit bootstrap failed after ${max_attempts} attempts."
+        exit 1
+
     - name: Activate hermit
       uses: cashapp/activate-hermit@cea9af7913204a965fd488637a8d1811bba2e616 # v1.1.5
       with:

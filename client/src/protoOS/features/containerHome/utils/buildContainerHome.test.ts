@@ -11,6 +11,10 @@ import { toCanonicalContainer, toCanonicalContainerTelemetry } from "@/protoOS/a
 import { asEntityKey, type MetricTimeSeries } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
+
+const now = Date.parse("2026-11-17T19:00:00Z");
+const timestamp = new Date(now).toISOString();
 
 const series = (points: [number, number | null][]): MetricTimeSeries => ({
   units: "W",
@@ -30,7 +34,7 @@ const moduleSnapshot = (readings: { power?: number; temperatures?: number[] }[])
               slots: [1, 2, 3].map((slot) => ({
                 hashboard: {
                   serial: `module-${index + 1}-board-${slot}`,
-                  health: { timestamp: new Date().toISOString(), temperatures, psuElectrical: { inputPower: power } },
+                  health: { timestamp, temperatures, psuElectrical: { inputPower: power } },
                 },
               })),
             })),
@@ -41,6 +45,7 @@ const moduleSnapshot = (readings: { power?: number; temperatures?: number[] }[])
     {},
     {},
     "ct1",
+    now,
   );
 
 const moduleReadings = (readings: ReturnType<typeof buildContainerLive>["powerReadings"]) =>
@@ -93,7 +98,7 @@ describe("Home live module summaries", () => {
                                     serial: "board-1",
                                     moduleId: "T1-M01",
                                     health: {
-                                      timestamp: new Date().toISOString(),
+                                      timestamp,
                                       temperatures: [20],
                                       psuElectrical: { inputPower: 4000 },
                                     },
@@ -110,12 +115,13 @@ describe("Home live module summaries", () => {
         {},
         {},
         "ct1",
+        now,
       );
     const initial = snapshot(true);
     const moduleId = asEntityKey([...initial.hardware.topology!.modules.keys()][0]);
     const history = series([[0, 3500]]);
     initial.telemetry.rollupsByEntity.get(moduleId)!.power!.timeSeries = history;
-    useMinerStore.getState().hardware.replaceHardware(initial.hardware);
+    seedHardware(initial.hardware);
     const merge = useMinerStore.getState().telemetry.mergeTelemetry;
     const live = () => buildContainerLive(initial.hardware, useMinerStore.getState().telemetry, "C");
     const expectPopulated = () => {
@@ -131,9 +137,9 @@ describe("Home live module summaries", () => {
     expectPopulated();
     // Neither miner-only polling, history-only updates, nor another container's
     // full map claims this container's module inventory.
-    merge(toCanonicalContainerTelemetry({}, {}, "ct1"), 2);
+    merge(toCanonicalContainerTelemetry({}, {}, "ct1", NaN), 2);
     merge(createEmptyTelemetryState(), 3);
-    merge(toCanonicalContainer({ containerMap: { tanks: [] } }, {}, {}, "ct2").telemetry, 4);
+    merge(toCanonicalContainer({ containerMap: { tanks: [] } }, {}, {}, "ct2", NaN).telemetry, 4);
     expectPopulated();
 
     const empty = snapshot(false).telemetry;
@@ -154,7 +160,7 @@ describe("Home live module summaries", () => {
       { power: 1000, temperatures: [20] },
       { power: 3000, temperatures: [40] },
     ]);
-    useMinerStore.getState().hardware.replaceHardware(initial.hardware);
+    seedHardware(initial.hardware);
     const merge = useMinerStore.getState().telemetry.mergeTelemetry;
     const live = () => buildContainerLive(initial.hardware, useMinerStore.getState().telemetry, "C");
     merge(initial.telemetry, 1);
@@ -176,6 +182,7 @@ describe("container Home live refresh", () => {
       {},
       { powerDistributions: [{ componentId: "pdu-a", activePowerW: 2000 }] },
       "ct1",
+      NaN,
     );
     const pdu = [...initial.plant.values()].find((component) => component.totalPower?.latest?.value === 2000)!;
     const history = series([[0, 1500]]);
@@ -184,6 +191,7 @@ describe("container Home live refresh", () => {
       {},
       { powerDistributions: [{ componentId: "pdu-b", activePowerW: 3000 }] },
       "ct2",
+      NaN,
     );
     const otherId = [...other.plant.values()].find(
       (component) => component.totalPower?.latest?.value === 3000,
@@ -194,7 +202,7 @@ describe("container Home live refresh", () => {
     // A partial/history-only update does not claim a complete plant inventory.
     merge(createEmptyTelemetryState(), 3);
     expect(useMinerStore.getState().telemetry.plant.get(pdu.componentId)?.totalPower?.latest?.value).toBe(2000);
-    merge(toCanonicalContainerTelemetry({}, {}, "ct1"), 4);
+    merge(toCanonicalContainerTelemetry({}, {}, "ct1", NaN), 4);
     const telemetry = useMinerStore.getState().telemetry;
     expect(telemetry.plant.get(pdu.componentId)?.totalPower?.latest?.value).toBeNull();
     expect(telemetry.plant.get(pdu.componentId)?.totalPower?.timeSeries).toEqual(history);
@@ -212,8 +220,9 @@ describe("container Home live refresh", () => {
       {},
       { powerDistributions: [{ componentId: "pdu-a", activePowerW: 2000 }] },
       "ct1",
+      NaN,
     );
-    useMinerStore.getState().hardware.replaceHardware(initial.hardware);
+    seedHardware(initial.hardware);
     const merge = useMinerStore.getState().telemetry.mergeTelemetry;
     const reading = (name: string) => {
       const { hardware, telemetry } = useMinerStore.getState();
@@ -222,19 +231,24 @@ describe("container Home live refresh", () => {
     };
     merge(initial.telemetry, 1);
     expect(reading("pdu-a")).toBe(2000);
-    merge(toCanonicalContainerTelemetry({}, snapshot, "ct1"), 3);
+    merge(toCanonicalContainerTelemetry({}, snapshot, "ct1", NaN), 3);
     expect(reading("pdu-a")).toBe(null);
     if (snapshot.powerDistributions?.[0]?.componentId === "pdu-b") expect(reading("pdu-b")).toBe(500);
     merge(initial.telemetry, 2);
     expect(reading("pdu-a")).toBe(null);
     merge(
-      toCanonicalContainerTelemetry({}, { powerDistributions: [{ componentId: "pdu-a", activePowerW: 0 }] }, "ct1"),
+      toCanonicalContainerTelemetry(
+        {},
+        { powerDistributions: [{ componentId: "pdu-a", activePowerW: 0 }] },
+        "ct1",
+        NaN,
+      ),
       4,
     );
     expect(reading("pdu-a")).toBe(0);
     merge(initial.telemetry, 5);
     expect(reading("pdu-a")).toBe(2000);
-    merge(toCanonicalContainerTelemetry({}, {}, "ct1"), 2);
+    merge(toCanonicalContainerTelemetry({}, {}, "ct1", NaN), 2);
     expect(reading("pdu-a")).toBe(2000);
   });
 
@@ -248,6 +262,7 @@ describe("container Home live refresh", () => {
       { power: 1500, hashrate: 100 },
       { plant: { facilityPowerW: 2000 } },
       "ct1",
+      NaN,
     );
     const live = () => buildContainerLive(initial.hardware, useMinerStore.getState().telemetry, "C");
     const merge = useMinerStore.getState().telemetry.mergeTelemetry;
@@ -255,18 +270,18 @@ describe("container Home live refresh", () => {
     expect(live().power).toBe(2000);
     expect(live().efficiency).toBe(20);
 
-    merge(toCanonicalContainerTelemetry({ power: 1500, hashrate: 50 }, snapshot, "ct1"), 2);
+    merge(toCanonicalContainerTelemetry({ power: 1500, hashrate: 50 }, snapshot, "ct1", NaN), 2);
     expect(live().hashrate).toBe(50);
     expect(live().power).toBeNull();
     expect(live().efficiency).toBeNull();
     expect(live().powerReadings.find(({ id }) => id === "container-power")?.value).toBe("—");
     expect(live().powerReadings.find(({ id }) => id === "container-efficiency")?.value).toBe("—");
 
-    merge(toCanonicalContainerTelemetry({ hashrate: 50 }, { plant: { facilityPowerW: 0 } }, "ct1"), 3);
+    merge(toCanonicalContainerTelemetry({ hashrate: 50 }, { plant: { facilityPowerW: 0 } }, "ct1", NaN), 3);
     expect(live().power).toBe(0);
     expect(live().efficiency).toBe(0);
 
-    merge(toCanonicalContainerTelemetry({ hashrate: 50 }, { plant: { facilityPowerW: 2500 } }, "ct1"), 4);
+    merge(toCanonicalContainerTelemetry({ hashrate: 50 }, { plant: { facilityPowerW: 2500 } }, "ct1", NaN), 4);
     expect(live().power).toBe(2500);
     expect(live().efficiency).toBe(50);
   });
@@ -282,6 +297,7 @@ describe("container Home mapping", () => {
         powerDistributions: [{ componentId: "PDU west", activePowerW: 0 }],
       },
       "ct1",
+      NaN,
     );
     const live = buildContainerLive(state.hardware, state.telemetry, "C");
     expect(live.power).toBe(2000);
@@ -299,6 +315,7 @@ describe("container Home mapping", () => {
       { power: 1500, hashrate: 100 },
       { plant: { facilityPowerW: 2000 }, coolingFans: [{ componentId: "fan", powerW: 100 }] },
       "ct1",
+      NaN,
     );
     const topology = state.hardware.topology;
     if (topology?.kind !== "container") throw new Error("Expected container fixture");
@@ -316,6 +333,7 @@ describe("container Home mapping", () => {
       { power: 1500, hashrate: 100 },
       { plant: { totalPowerW: 1500, heatRejectionPowerW: 500 } },
       "ct1",
+      NaN,
     );
     const live = buildContainerLive(state.hardware, state.telemetry, "C");
     expect(live.power).toBeNull();
@@ -324,7 +342,7 @@ describe("container Home mapping", () => {
   });
 
   it("keeps absent readings and zero-hashrate efficiency unavailable", () => {
-    const state = toCanonicalContainer({ containerMap: { tanks: [] } }, { power: 1500, hashrate: 0 }, {}, "ct1");
+    const state = toCanonicalContainer({ containerMap: { tanks: [] } }, { power: 1500, hashrate: 0 }, {}, "ct1", NaN);
     const live = buildContainerLive(state.hardware, state.telemetry, "F");
     expect(live.efficiency).toBeNull();
     expect(live.moduleEfficiency).toBeNull();
@@ -363,6 +381,44 @@ describe("container Home mapping", () => {
     expect(result.average).toBe("10.0 W");
   });
 
+  it("keeps the controller's timestamps when its buckets are offset from the window", () => {
+    expect(
+      historyPoints(
+        series([
+          [125_000, 0],
+          [5_000, 10],
+        ]),
+        [0, 180_000],
+      ),
+    ).toEqual([
+      { datetime: 5_000, value: 10 },
+      { datetime: 65_000, value: null },
+      { datetime: 125_000, value: 0 },
+    ]);
+  });
+
+  it("keeps a continuous line when adjacent reports fall on different sides of a minute boundary", () => {
+    const times = [100, 59_000, 61_000, 119_000, 181_000, 239_000];
+    const points = historyPoints(series(times.map((t) => [t, 0])), [0, 300_000], undefined, "board");
+    expect(points).toEqual(times.map((datetime) => ({ datetime, value: 0 })));
+  });
+
+  it("bounds missing markers for a long outage even with a mismatched interval", () => {
+    const source = {
+      ...series([
+        [0, 5],
+        [86_400_000, 7],
+      ]),
+      bucketSizeMs: 1,
+    };
+    expect(historyPoints(source, [0, 86_400_001], undefined, "board")).toEqual([
+      { datetime: 0, value: 5 },
+      { datetime: 1, value: null },
+      { datetime: 86_399_999, value: null },
+      { datetime: 86_400_000, value: 7 },
+    ]);
+  });
+
   it("uses the last completed bucket and excludes a point at the requested end", () => {
     const result = toHomeSeries(
       "power",
@@ -377,6 +433,20 @@ describe("container Home mapping", () => {
     );
     expect(result.points).toEqual([{ datetime: 120_000, value: 0 }]);
     expect(result.latest).toBe("0.0 W");
+  });
+
+  it("preserves the Home legend's final bucket and leaves empty board history empty", () => {
+    const window: [number, number] = [0, 180_000];
+    expect(historyPoints(series([]), window)).toEqual([{ datetime: 120_000, value: null }]);
+    expect(historyPoints(series([]), window, undefined, "board")).toEqual([]);
+  });
+
+  it("marks the beginning of a board outage even when its first available reading is zero", () => {
+    expect(historyPoints(series([[120_000, 0]]), [0, 180_000], undefined, "board")).toEqual([
+      { datetime: 0, value: null },
+      { datetime: 60_000, value: null },
+      { datetime: 120_000, value: 0 },
+    ]);
   });
 
   it("joins efficiency by timestamp and rejects missing or zero denominators", () => {

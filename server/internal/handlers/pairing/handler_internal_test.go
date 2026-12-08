@@ -1,9 +1,11 @@
 package pairing
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -900,31 +902,6 @@ func TestAllDevicesFilter(t *testing.T) {
 	assert.Nil(t, allDevicesFilter(includeDevicesSelector([]string{"mac:a"})))
 }
 
-func TestMergeAllDevicesPairFailuresSuppressesCloudFailuresForRemoteSuccess(t *testing.T) {
-	route := fleetNodePairRoute{
-		routedAllDevices: map[string]struct{}{
-			"remote-ok":     {},
-			"remote-failed": {},
-		},
-	}
-
-	got := mergeAllDevicesPairFailures(
-		[]string{"remote-failed"},
-		[]string{"cloud-failed", "remote-ok", "remote-failed"},
-		route,
-	)
-
-	assert.Equal(t, []string{"cloud-failed", "remote-failed"}, got)
-}
-
-func TestMergeAllDevicesPairFailuresKeepsCloudFailuresForCloudOnlyDevices(t *testing.T) {
-	route := fleetNodePairRoute{routedAllDevices: map[string]struct{}{}}
-
-	got := mergeAllDevicesPairFailures(nil, []string{"cloud-failed"}, route)
-
-	assert.Equal(t, []string{"cloud-failed"}, got)
-}
-
 func TestRoutedTargetsFailed(t *testing.T) {
 	routed := map[string]struct{}{"remote-failed": {}}
 
@@ -983,6 +960,13 @@ func TestHandleAllDevicesCloudPairErrorReturnsPartialRemoteSuccess(t *testing.T)
 }
 
 func TestHandleAllDevicesCloudPairErrorReturnsCloudFailureAfterRemoteSuccess(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	const password = "test-cloud-pairing-password"
+	cloudErr := fleeterror.NewInternalErrorf("cloud pairing failed: %s", password)
 	resp, err := handleAllDevicesCloudPairError(
 		&pb.PairResponse{FailedDeviceIds: []string{"remote-failed"}},
 		fleetNodePairRoute{
@@ -992,12 +976,13 @@ func TestHandleAllDevicesCloudPairErrorReturnsCloudFailureAfterRemoteSuccess(t *
 			},
 			remoteSucceeded: true,
 		},
-		fleeterror.NewInternalError("cloud pairing failed"),
+		cloudErr,
 	)
 
 	assert.Nil(t, resp)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "cloud pairing failed")
+	assert.Equal(t, cloudErr, err)
+	assert.Contains(t, logs.String(), "error_code=internal")
+	assert.NotContains(t, logs.String(), password)
 }
 
 func TestHandleExplicitCloudPairErrorReturnsCloudFailureAfterRemoteSuccess(t *testing.T) {

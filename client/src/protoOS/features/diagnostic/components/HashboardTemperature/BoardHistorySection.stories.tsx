@@ -1,8 +1,9 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 
 import BoardHistorySection from "./BoardHistorySection";
 import { MdkV2Adapter, type MdkV2Client } from "@/protoOS/api/adapters/mdkV2";
 import MinerHostingContext from "@/protoOS/contexts/MinerHostingContext/MinerHostingContext";
+import useMinerStore from "@/protoOS/store/useMinerStore";
 
 type Scenario = "history" | "quiet" | "unavailable" | "evidenceUnavailable";
 
@@ -98,10 +99,45 @@ const document = (summary: (typeof summaries)[number]) => ({
 
 const offline = () => Promise.reject(Object.assign(new Error("The controller did not respond."), { status: 503 }));
 
+function sampleReading(metric?: string) {
+  if (metric === "TIME_SERIES_METRIC_POWER") return { value: 950, unit: "W" };
+  if (metric === "TIME_SERIES_METRIC_TEMPERATURE") return { value: 45, unit: "°C" };
+  return { value: 70, unit: "TH/s" };
+}
+
+function performanceHistory(query: Parameters<MdkV2Client["telemetryServiceQueryTimeSeries"]>[0]) {
+  const start = Date.parse(query["range.start"] ?? "");
+  const end = Date.parse(query["range.end"] ?? "");
+  let intervalMs = 15 * 60_000;
+  if (query.bucketSize === "BUCKET_SIZE_1H") intervalMs = HOUR_MS;
+  else if (query.bucketSize === "BUCKET_SIZE_1M") intervalMs = 60_000;
+
+  const { value, unit } = sampleReading(query.metric);
+  const buckets = Array.from({ length: (end - start) / intervalMs }, (_, i) => ({
+    time: new Date(start + i * intervalMs).toISOString(),
+    avg: value + Math.sin(i / 4),
+    count: i >= 10 && i < 16 ? "0" : "4",
+  }));
+  return { unit, buckets };
+}
+
 const BoardHistoryPreview = ({ scenario }: { scenario: Scenario }) => {
+  useEffect(() => () => useMinerStore.getState().resetDeviceData(), [scenario]);
   const adapter = useMemo(() => {
     const client: Partial<MdkV2Client> = {
+      hashboardServiceGetHashboard: (async ({ identifier }) =>
+        scenario === "unavailable"
+          ? offline()
+          : {
+              data: {
+                hashboard: { macAddress: identifier, health: { timestamp: new Date(NOW - HOUR_MS).toISOString() } },
+              },
+            }) as MdkV2Client["hashboardServiceGetHashboard"],
       telemetryServiceFollowAsicHealth: async function* () {},
+      telemetryServiceQueryTimeSeries: (async (query) =>
+        scenario === "unavailable"
+          ? offline()
+          : { data: performanceHistory(query) }) as MdkV2Client["telemetryServiceQueryTimeSeries"],
       hashboardServiceGetHashboardEvents: ((query) => {
         if (scenario === "unavailable") return offline();
         const endMs = query["window.end"] ? Date.parse(query["window.end"]) : NOW;
@@ -120,7 +156,9 @@ const BoardHistoryPreview = ({ scenario }: { scenario: Scenario }) => {
         return Promise.resolve({ data: { summary, evidenceJson: JSON.stringify(document(summary)) } });
       }) as MdkV2Client["hashboardServiceGetRecoveryEvidence"],
     };
-    return new MdkV2Adapter(client as MdkV2Client);
+    const historyAdapter = new MdkV2Adapter(client as MdkV2Client);
+    historyAdapter.telemetryNow = () => NOW;
+    return historyAdapter;
   }, [scenario]);
 
   return (

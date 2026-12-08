@@ -12,8 +12,6 @@ export const useActiveChartLines = () => useMinerStore((state) => state.ui.activ
 
 export const useSetActiveChartLines = () => useMinerStore((state) => state.ui.setActiveChartLines);
 
-export const useToggleActiveChartLine = () => useMinerStore((state) => state.ui.toggleActiveChartLine);
-
 // =============================================================================
 // Preference Hooks
 // =============================================================================
@@ -33,14 +31,6 @@ export const useSetTemperatureUnit = () => useMinerStore((state) => state.ui.set
 export const useFlowUnit = () => useMinerStore((state) => state.ui.flowUnit);
 
 export const useSetFlowUnit = () => useMinerStore((state) => state.ui.setFlowUnit);
-
-// =============================================================================
-// Firmware Update Hooks
-// =============================================================================
-
-export const useFirmwareUpdateDismissed = () => useMinerStore((state) => state.ui.firmwareUpdateDismissed);
-
-export const useSetFirmwareUpdateDismissed = () => useMinerStore((state) => state.ui.setFirmwareUpdateDismissed);
 
 // =============================================================================
 // Auth UI State Hooks

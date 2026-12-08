@@ -1,8 +1,8 @@
 import { fetchAllMinerSnapshots } from "@/protoFleet/api/fetchAllMinerSnapshots";
+import { FLEET_VISIBLE_PAIRING_STATUSES } from "@/protoFleet/api/fleetVisiblePairingFilter";
 import type { MinerListFilter } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import type { MinerEligibility } from "@/protoFleet/components/MinerSelectionList";
-import { FLEET_VISIBLE_PAIRING_STATUSES } from "@/protoFleet/features/fleetManagement/utils/fleetVisiblePairingFilter";
-import { isMinerSnapshotIneligible } from "@/protoFleet/features/fleetManagement/utils/minerPlacement";
+import { isMinerSnapshotIneligible } from "@/protoFleet/utils/minerPlacement";
 
 /** Fetch all miner IDs eligible for a rack by paginating through the fleet API.
  *  Applies the same filter the user had active in MinerSelectionList so "select all"

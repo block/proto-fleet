@@ -8,7 +8,7 @@ import {
   type CurtailmentScheduleSchema,
   CurtailmentScheduleType,
 } from "@/protoFleet/api/generated/curtailment/v1/curtailment_pb";
-import { parseDate } from "@/protoFleet/features/settings/utils/scheduleDateUtils";
+import { parseDate } from "@/protoFleet/utils/scheduleDateUtils";
 
 const weekdayShortLabels: Record<CurtailmentScheduleDayOfWeek, string> = {
   [CurtailmentScheduleDayOfWeek.UNSPECIFIED]: "",

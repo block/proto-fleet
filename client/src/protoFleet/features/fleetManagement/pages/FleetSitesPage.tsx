@@ -10,7 +10,6 @@ import { buildKnownSiteIds, useSites } from "@/protoFleet/api/sites";
 import { issueOptions } from "@/protoFleet/components/DeviceSetList";
 import NoFilterResultsEmptyState from "@/protoFleet/components/NoFilterResultsEmptyState";
 import NullState from "@/protoFleet/components/NullState";
-import { useActiveSite } from "@/protoFleet/components/PageHeader/SitePicker";
 import { PAGE_SCROLL_CHROME_WIDTH } from "@/protoFleet/constants/layout";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import {
@@ -27,6 +26,7 @@ import {
 } from "@/protoFleet/features/fleetManagement/utils/telemetryFilterBounds";
 import SiteModals from "@/protoFleet/features/sites/components/SiteModals";
 import { useSiteModals } from "@/protoFleet/features/sites/hooks/useSiteModals";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { useHasPermission } from "@/protoFleet/store";
 import { Alert, Site } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";

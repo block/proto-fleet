@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, expect, test } from "vitest";
 import { useMinerStatusTitle } from "./useMinerStatusTitle";
-import { toCanonicalErrors } from "@/protoOS/api/adapters/mdkV2/normalize";
+import { toErrorObservations } from "@/protoOS/api/adapters/mdkV2/normalize";
 import { transformErrorsForModal } from "@/protoOS/components/StatusModal/utils";
 import { asModuleId, type MinerError } from "@/protoOS/store/contract";
 import { isPlantAlarmError, useDetailedErrors, useGroupedErrors } from "@/protoOS/store/hooks/useMinerStatus";
@@ -9,16 +9,16 @@ import useMinerStore from "@/protoOS/store/useMinerStore";
 
 // Generated MDK enums are private to the adapter; their values are the wire strings.
 type Severity = NonNullable<
-  NonNullable<NonNullable<Parameters<typeof toCanonicalErrors>[2]>["alarms"]>[number]["severity"]
+  NonNullable<NonNullable<Parameters<typeof toErrorObservations>[2]>["alarms"]>[number]["severity"]
 >;
 
 const plantAlarms = () =>
-  toCanonicalErrors({}, "ct1", {
+  toErrorObservations({}, "ct1", {
     alarms: [
       { id: "COOLANT_LOW", name: "Coolant low pressure", severity: "SEVERITY_WARNING" as Severity },
       { id: "TANK_B_HOT", name: "Tank B outlet over temperature", severity: "SEVERITY_CRITICAL" as Severity },
     ],
-  });
+  }).reports;
 
 const hashboardFault: MinerError = {
   id: "hashboard-fault",

@@ -189,9 +189,6 @@ export default defineConfig(({ mode, command }) => {
     resolve: {
       alias: {
         "@": src,
-        api: resolve(src, "api"),
-        apiTypes: resolve(src, "api/types.ts"),
-        icons: resolve(src, "assets/icons"),
       },
     },
     test: {
@@ -202,7 +199,6 @@ export default defineConfig(({ mode, command }) => {
     },
     server: {
       proxy: proxies,
-      historyApiFallback: true,
       https: httpsConfig,
     },
     preview: {

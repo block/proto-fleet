@@ -1,10 +1,10 @@
 import { useCallback, useState } from "react";
-import { timestampDate } from "@bufbuild/protobuf/wkt";
 
 import { usePoolConfigurationClient } from "./api";
 import { ACCOUNT_READ_TIMEOUT_MS } from "@/protoFleet/features/hostedAccounts/api";
-import { PageControls } from "@/protoFleet/features/hostedAccounts/components/PageControls";
 import { useAccountQuery } from "@/protoFleet/features/hostedAccounts/useAccountQuery";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
+import { PageControls } from "@/shared/components/PageControls";
 import { ConfigurationUpdateRow } from "@/shared/components/PoolConfigurations/ConfigurationUpdateRow";
 
 export const ConfigurationUpdates = ({
@@ -35,7 +35,7 @@ export const ConfigurationUpdates = ({
       {query.data?.operations.map((operation) => (
         <ConfigurationUpdateRow
           key={operation.operationId}
-          time={operation.createdAt ? timestampDate(operation.createdAt) : undefined}
+          time={operation.createdAt ? timestampToDate(operation.createdAt, "milliseconds") : undefined}
           summary={
             <>
               {operation.targetCount.toString()} equipment

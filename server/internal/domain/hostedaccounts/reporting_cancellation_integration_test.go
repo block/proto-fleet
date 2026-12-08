@@ -13,7 +13,7 @@ import (
 )
 
 func TestHostedReportCancellationDuringContextSelectionIsAtomic(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "reviewed baseline", in)
 	require.NoError(t, err)
 	// Input selection reads this relation after admission, starting with the
@@ -27,7 +27,7 @@ func TestHostedReportCancellationDuringContextSelectionIsAtomic(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	result := make(chan error, 1)
-	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision}
 	go func() { _, err := f.svc.PrepareReport(ctx, f.host, f.org, account.AccountID, opts); result <- err }()
 	require.Eventually(t, func() bool {
 		var blocked bool
@@ -57,14 +57,14 @@ func TestHostedReportCancellationDuringContextSelectionIsAtomic(t *testing.T) {
 }
 
 func TestHostedReportCancellationAfterSourceChunkIsAtomic(t *testing.T) {
-	f, account, owner, in, p := reportContextFixture(t)
+	f, account, _, in, p := reportContextFixture(t)
 	c := in.Coverage[0]
 	for i := range 100 {
 		in.Fees = append(in.Fees, reporting.FeeLine{ID: fmt.Sprintf("fee-%03d", i), SiteID: c.SiteID, ContainerID: c.ContainerID, OrderID: c.OrderID, Start: p.Start, End: p.End, Amount: "1", Currency: "USD", SourceRef: strings.Repeat("s", 1000)})
 	}
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "source context", in)
 	require.NoError(t, err)
-	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner})
+	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision})
 	require.NoError(t, err)
 	snapshot := func() string {
 		var value string

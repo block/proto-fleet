@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { DeviceSet } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
 import { useDeviceSets } from "@/protoFleet/api/useDeviceSets";
-import type { SiteFilterFields } from "@/protoFleet/components/PageHeader/SitePicker";
+import type { SiteFilterFields } from "@/protoFleet/routing/siteFilter";
 import Checkbox from "@/shared/components/Checkbox";
 import Modal from "@/shared/components/Modal";
 import ModalSelectAllFooter from "@/shared/components/Modal/ModalSelectAllFooter";
@@ -10,6 +10,7 @@ import ProgressCircular from "@/shared/components/ProgressCircular";
 import Row from "@/shared/components/Row";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export interface RackSelectionModalProps {
   open: boolean;
@@ -192,7 +193,7 @@ const RackSelectionModal = ({
           ))}
 
           <ModalSelectAllFooter
-            label={`${preserveMissingSelections ? draftSelection.size : selectedRackCount} ${(preserveMissingSelections ? draftSelection.size : selectedRackCount) === 1 ? "rack" : "racks"} selected`}
+            label={`${countLabel(preserveMissingSelections ? draftSelection.size : selectedRackCount, "rack")} selected`}
             onSelectAll={() =>
               setDraftSelection((current) => new Set([...current, ...racks.map((rack) => rack.id.toString())]))
             }

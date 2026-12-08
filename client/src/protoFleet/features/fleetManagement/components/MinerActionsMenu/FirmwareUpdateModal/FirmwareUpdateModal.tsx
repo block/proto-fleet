@@ -17,10 +17,7 @@ import {
   HashboardBuildField,
   useFirmwareUpload,
 } from "@/protoFleet/components/FirmwareUpload";
-import {
-  type FirmwareUpdateTarget,
-  minerTargetKey,
-} from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/minerTarget";
+import { type FirmwareUpdateTarget, minerTargetKey } from "@/protoFleet/utils/minerTarget";
 import Button, { sizes as buttonSizes, variants } from "@/shared/components/Button";
 import { formatFileSize } from "@/shared/components/FileSizeValue";
 import Input from "@/shared/components/Input";

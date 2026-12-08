@@ -1,5 +1,4 @@
 import { create } from "@bufbuild/protobuf";
-import { timestampMs } from "@bufbuild/protobuf/wkt";
 import {
   type AccountDashboardReading,
   type MiningSummary,
@@ -13,6 +12,8 @@ import {
   TemperatureStatusCountSchema,
   UptimeStatusCountSchema,
 } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
+import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
+import { pluralize } from "@/shared/utils/countLabel";
 
 export const reportingCoverage = (count: bigint, summary: MiningSummary) => {
   const { minerCount, moduleCount, hashboardCount } = summary;
@@ -24,7 +25,7 @@ export const reportingCoverage = (count: bigint, summary: MiningSummary) => {
   } else if (hashboardCount > 0n && minerCount === 0n && moduleCount === 0n) {
     label = "hashboard";
   }
-  return `${count.toLocaleString()} of ${summary.assetCount.toLocaleString()} ${label}${summary.assetCount === 1n ? "" : "s"} reporting`;
+  return `${count.toLocaleString()} of ${summary.assetCount.toLocaleString()} ${pluralize(summary.assetCount, label)} reporting`;
 };
 
 // Temperature and uptime chart status distributions, so only the averaged metrics become series.
@@ -46,7 +47,7 @@ export const accountDashboardData = (readings: AccountDashboardReading[]) => {
       ],
       [MeasurementType.EFFICIENCY, summary.efficiencyJTh, summary.pairedReportingCount],
     ];
-    const timestamp = timestampMs(time);
+    const timestamp = timestampToMilliseconds(time, "milliseconds");
     for (const [measurementType, value, reporting] of values) {
       metrics.push(
         create(MetricSchema, {

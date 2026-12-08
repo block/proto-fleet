@@ -1,9 +1,11 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -101,6 +103,33 @@ func TestRunCommand_PartialAckReachesCallback(t *testing.T) {
 			assert.Equal(t, "scan deadline", got[0].GetErrorMessage())
 		})
 	}
+}
+
+func TestPairCommandPartialAckLogsOnlyCode(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	const detail = "test-node-pairing-password"
+	registry := NewRegistry()
+	stream := registry.Register(7)
+	defer stream.Unregister()
+	go func() {
+		cmd := <-stream.Outgoing
+		stream.PublishAck(&gatewaypb.ControlAck{
+			CommandId: cmd.GetCommandId(), Code: gatewaypb.AckCode_ACK_CODE_PARTIAL, ErrorMessage: detail,
+		})
+	}()
+	err := RunCommandToCompletion(t.Context(), registry, 7, gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V1,
+		&gatewaypb.ControlCommand{CommandId: "partial-pair"}, nil, ReportKindPair, nil, time.Second, "pair",
+		func(ev CommandEvent) (bool, error) {
+			assert.Equal(t, detail, ev.Ack.GetErrorMessage())
+			return false, nil
+		})
+	require.NoError(t, err)
+	assert.Contains(t, logs.String(), "ack_code=ACK_CODE_PARTIAL")
+	assert.NotContains(t, logs.String(), detail)
 }
 
 func TestRunCommandToCompletionPreservesTimeoutBudget(t *testing.T) {

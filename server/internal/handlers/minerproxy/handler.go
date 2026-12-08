@@ -902,6 +902,9 @@ func (e v2Endpoint) proxyPath() string {
 	return "/api/v2/" + e.rest
 }
 
+// Board detail shares its path prefix with named control operations.
+const macOctetPattern = "[0-9a-fA-F][0-9a-fA-F]"
+
 // v2AllowlistedEndpoints is the single source of truth for which MDK v2
 // endpoints the proxy accepts, their miner authentication, and any qualified
 // synchronous command contract. Unclassified mutations retain recovery evidence.
@@ -914,11 +917,14 @@ var v2AllowlistedEndpoints = []v2Endpoint{
 	{method: http.MethodGet, rest: "mining/status", requiresAuth: false},
 	{method: http.MethodGet, rest: "mining/target-power", requiresAuth: false},
 	{method: http.MethodGet, rest: "telemetry/container", requiresAuth: false},
+	{method: http.MethodGet, rest: "telemetry/container/alarms", requiresAuth: false},
+	{method: http.MethodGet, rest: "telemetry/container/events", requiresAuth: false},
 	{method: http.MethodGet, rest: "telemetry/timeseries", requiresAuth: false},
 	{method: http.MethodGet, rest: "telemetry/shares/history", requiresAuth: false},
 	{method: http.MethodGet, rest: "pools", requiresAuth: false},
 	{method: http.MethodGet, rest: "pools/diagnostics", requiresAuth: false},
 	{method: http.MethodGet, rest: "power/container/controls", requiresAuth: false},
+	{method: http.MethodGet, rest: "hashboards/" + strings.Repeat(macOctetPattern+":", 5) + macOctetPattern, requiresAuth: false},
 	{method: http.MethodGet, rest: "hashboards/*/asics", requiresAuth: false},
 	{method: http.MethodPut, rest: "mining/target-power", requiresAuth: false, commandKind: new(commandtype.SetPowerTarget)},
 	{method: http.MethodPost, rest: "mining/start", requiresAuth: false, commandKind: new(commandtype.StartMining)},

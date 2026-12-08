@@ -48,7 +48,8 @@ export type DropdownFilterItem = BaseFilterItem & {
 };
 
 /**
- * Numeric range filter — renders min/max inputs as a nested submenu row.
+ * Numeric range filter. As a `nestedFilterDropdown` child, its row opens
+ * `NumericRangeModal`, which has the min/max inputs.
  * `value` and `unit` are display units (TH/s, kW, J/TH, °C) so a filter input
  * matches what the telemetry APIs emit. Inclusivity is hard-wired to inclusive
  * for v1; the server already exposes flags if we ever want exclusive.
@@ -93,17 +94,16 @@ export type NestedFilterDropdownItem = BaseFilterItem & {
 
 export type NestedFilterChildItem = DropdownFilterItem | NumericRangeFilterItem | TextareaListFilterItem;
 
-// Standalone (top-level) filters. Dropdown/button render as inline controls;
-// textareaList renders as a trigger that opens the shared modal (the same
-// component the nestedFilterDropdown uses for its children).
-export type FilterItem =
-  ButtonFilterItem | DropdownFilterItem | NestedFilterDropdownItem | NumericRangeFilterItem | TextareaListFilterItem;
+// Top-level filters. Button and dropdown items render as inline controls.
+// `numericRange` and `textareaList` items are only children of a
+// `nestedFilterDropdown` item (`NestedFilterChildItem`).
+export type FilterItem = ButtonFilterItem | DropdownFilterItem | NestedFilterDropdownItem;
 
 /**
  * Submenu category passed into `NestedDropdownFilter`. Discriminated by
- * `kind` so each row can render its own submenu component (checkbox list,
- * min/max inputs, textarea). Keeps the props strongly typed without a render
- * prop.
+ * `kind`: a checkbox row opens an inline submenu, and a numeric or
+ * textarea-list row opens a modal that the parent renders. Keeps the props
+ * strongly typed without a render prop.
  */
 export type FilterCategoryBase = {
   key: string;

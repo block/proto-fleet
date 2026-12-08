@@ -4,10 +4,10 @@ import { useTelemetry } from "./useTelemetry";
 import { moduleFixture } from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { useAuthErrors } from "@/protoOS/store/hooks/useAuth";
-import { useMinerPsuById } from "@/protoOS/store/hooks/useMiner";
 import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 import { usePoll } from "@/shared/hooks/usePoll";
 
 const mockGetCurrentTelemetry = vi.fn();
@@ -47,7 +47,7 @@ describe("useTelemetry", () => {
     const store = useMinerStore.getState();
     store.resetDeviceData();
     const initial = moduleFixture("noPsu");
-    store.hardware.replaceHardware(initial.hardware);
+    seedHardware(initial.hardware);
     store.telemetry.mergeTelemetry(initial.telemetry);
     const ready = moduleFixture("healthy");
     const module = [...ready.hardware.topology!.modules.values()][0];
@@ -55,7 +55,7 @@ describe("useTelemetry", () => {
     mockGetCurrentTelemetry.mockResolvedValue(ready.telemetry);
     const { result } = renderHook(() => {
       useTelemetry({ level: ["hashboard"], poll: false });
-      return useMinerPsuById(id);
+      return useMinerStore((state) => (state.hardware.psus.has(id) ? state.telemetry.psus.get(id) : null));
     });
     expect(result.current).toBeNull();
     await act(async () => {

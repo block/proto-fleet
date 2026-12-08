@@ -269,8 +269,7 @@ const LineChart = ({
               .filter(
                 ([key, _]) =>
                   activeKeys?.includes(key) ||
-                  // if all series are inactive and show aggregate is false set
-                  // max according to the aggregate
+                  // if no series is active, use the aggregate series
                   (!activeKeys?.length && key === aggregateKey),
               )
               .map(([_, value]) => value)
@@ -288,8 +287,7 @@ const LineChart = ({
               .filter(
                 ([key, _]) =>
                   activeKeys?.includes(key) ||
-                  // if all series are inactive and show aggregate is false set
-                  // max according to the aggregate
+                  // if no series is active, use the aggregate series
                   (!activeKeys?.length && key === aggregateKey),
               )
               .map(([_, value]) => value)
@@ -424,10 +422,6 @@ const LineChart = ({
     return xAxisDomain[1] - xAxisDomain[0] >= TWENTY_FOUR_HOURS_MS;
   }, [xAxisDomain]);
 
-  // Memoize tick components to prevent infinite re-render loops.
-  // Depends on tooltipDatetime/tooltipTickValue (primitives extracted from tooltipData)
-  // rather than the full tooltipData object, so the memo only invalidates when the
-  // hovered data point actually changes — not on every mouse-move event.
   const maxTicksToShow = isDesktop
     ? MAX_TICKS_DESKTOP
     : isLaptop
@@ -442,6 +436,10 @@ const LineChart = ({
   // the synthetic tick indices.
   const explicitTickCount = xAxisTicks?.length;
 
+  // Memoize tick components to prevent infinite re-render loops.
+  // Depends on the primitives tooltipDatetime/tooltipTickValue, so the memo only
+  // invalidates when the hovered data point actually changes — not on every
+  // mouse-move event.
   const xAxisTick = useMemo(
     () => (
       <TimeXAxisTick

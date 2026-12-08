@@ -96,6 +96,10 @@ func (a *connectAPI) GetContainerMap(ctx context.Context, req *connect.Request[m
 	return connectResult(a.native.GetContainerMap(ctx, req.Msg))
 }
 
+func (a *connectAPI) GetHashboard(ctx context.Context, req *connect.Request[mdk.GetHashboardRequest]) (*connect.Response[mdk.GetHashboardResponse], error) {
+	return connectResult(a.native.GetHashboard(ctx, req.Msg))
+}
+
 func (a *connectAPI) GetHashboardASICs(ctx context.Context, req *connect.Request[mdk.GetHashboardASICsRequest]) (*connect.Response[mdk.GetHashboardASICsResponse], error) {
 	return connectResult(a.native.GetHashboardASICs(ctx, req.Msg))
 }
@@ -239,6 +243,14 @@ func (a *connectAPI) QueryShareQualityHistory(ctx context.Context, req *connect.
 
 func (a *connectAPI) GetContainerHealth(ctx context.Context, req *connect.Request[mdk.GetContainerHealthRequest]) (*connect.Response[mdk.GetContainerHealthResponse], error) {
 	return connectResult(a.native.GetContainerHealth(ctx, req.Msg))
+}
+
+func (a *connectAPI) ListContainerPlantEvents(ctx context.Context, req *connect.Request[mdk.ListContainerPlantEventsRequest]) (*connect.Response[mdk.ListContainerPlantEventsResponse], error) {
+	return connectResult(a.native.ListContainerPlantEvents(ctx, req.Msg))
+}
+
+func (a *connectAPI) ListContainerPlantAlarmEpisodes(ctx context.Context, req *connect.Request[mdk.ListContainerPlantAlarmEpisodesRequest]) (*connect.Response[mdk.ListContainerPlantAlarmEpisodesResponse], error) {
+	return connectResult(a.native.ListContainerPlantAlarmEpisodes(ctx, req.Msg))
 }
 
 func (a *connectAPI) GetContainerControls(ctx context.Context, req *connect.Request[mdk.GetContainerControlsRequest]) (*connect.Response[mdk.GetContainerControlsResponse], error) {

@@ -23,7 +23,9 @@ on: # zizmor: ignore[dangerous-triggers] review policy runs from trusted workflo
 # per commit. Only the pull request head can change the decision, so events for
 # other commits are dropped before a runner is allocated. GitHub fills
 # check_run.pull_requests only for same-repository heads and leaves
-# check_suite.head_branch null for forks, so fork events are still evaluated.
+# check_suite.head_branch null for forks, so fork events pass this filter. The
+# evaluate job then finds their pull request by scanning open pull requests for
+# the head SHA, because GitHub associates no pull requests with fork commits.
 concurrency:
   group: >-
     review-policy-${{
@@ -96,7 +98,7 @@ jobs:
     steps:
       - name: Resolve pull request
         id: pr
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: actions/github-script@v9.0.0
         with:
           script: |
             async function getOpenPrByNumber(pullNumber) {
@@ -125,6 +127,46 @@ jobs:
                 return false;
               }
               return true;
+            }
+
+            // Commit associations omit pull requests whose head is in a fork,
+            // and status and check payloads carry no fork branch to filter
+            // pulls.list by, so scan open pull requests for the head SHA.
+            // A push bumps updated_at, so the PR an event is for sorts early;
+            // the page cap bounds the cost of events for non-PR commits.
+            async function findOpenPrByHeadSha(sha) {
+              const perPage = 100;
+              const maxPages = 3;
+              for (let page = 1; page <= maxPages; page++) {
+                const { data: candidates } = await github.rest.pulls.list({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  state: 'open',
+                  sort: 'updated',
+                  direction: 'desc',
+                  per_page: perPage,
+                  page,
+                });
+                const candidate = candidates.find((item) => item.head.sha === sha);
+                if (candidate) {
+                  const data = await getOpenPrByNumber(candidate.number);
+                  if (!data || !isCurrentHeadForEvent(data, sha, 'commit SHA')) {
+                    return undefined;
+                  }
+                  return data;
+                }
+                if (candidates.length < perPage) return undefined;
+              }
+              core.notice(
+                `No open pull request has head ${sha} among the ` +
+                `${maxPages * perPage} most recently updated.`
+              );
+              return undefined;
+            }
+
+            async function findOpenPrForEventSha(sha) {
+              if (!sha) return undefined;
+              return await findOpenPrForSha(sha) || await findOpenPrByHeadSha(sha);
             }
 
             async function findOpenPrForSha(sha) {
@@ -181,21 +223,21 @@ jobs:
                 core.setOutput('found', 'false');
                 return;
               }
-              pr = await findOpenPrForSha(context.payload.sha);
+              pr = await findOpenPrForEventSha(context.payload.sha);
             } else if (context.eventName === 'check_run') {
               if (context.payload.check_run?.app?.slug === 'github-actions') {
                 core.notice('Ignoring GitHub Actions check_run event; workflow_run handles in-repo workflows.');
                 core.setOutput('found', 'false');
                 return;
               }
-              pr = await findOpenPrForSha(context.payload.check_run?.head_sha);
+              pr = await findOpenPrForEventSha(context.payload.check_run?.head_sha);
             } else if (context.eventName === 'check_suite') {
               if (context.payload.check_suite?.app?.slug === 'github-actions') {
                 core.notice('Ignoring GitHub Actions check_suite event; workflow_run handles in-repo workflows.');
                 core.setOutput('found', 'false');
                 return;
               }
-              pr = await findOpenPrForSha(context.payload.check_suite?.head_sha);
+              pr = await findOpenPrForEventSha(context.payload.check_suite?.head_sha);
             } else if (context.eventName === 'workflow_run') {
               const run = context.payload.workflow_run;
               const candidate = run?.pull_requests?.[0];
@@ -251,7 +293,7 @@ jobs:
 
       - name: Checkout trusted default-branch policy
         if: steps.pr.outputs.found == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           # Keep executable policy code anchored to trusted repository metadata,
           # never a ref derived from the pull request being evaluated.
@@ -392,7 +434,7 @@ jobs:
           steps.preflight.outputs.eligible == 'true'
         continue-on-error: true
         timeout-minutes: 10
-        uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1.14
+        uses: openai/codex-action@v1.14
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           model: ${{ env.CODEX_MODEL }}
@@ -566,7 +608,7 @@ jobs:
       statuses: write
     steps:
       - name: Publish review policy status
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: actions/github-script@v9.0.0
         env:
           PR_NUMBER: ${{ needs.evaluate.outputs.number }}
           BASE_SHA: ${{ needs.evaluate.outputs.base_sha }}
@@ -702,7 +744,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Sync review policy label
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: actions/github-script@v9.0.0
         env:
           DECISION: ${{ needs.evaluate.outputs.decision || 'needs-human-review' }}
           PR_NUMBER: ${{ needs.evaluate.outputs.number }}

@@ -178,7 +178,7 @@ func TestSlowDeterministicSamplesAndStaleDevices(t *testing.T) {
 	}
 	offline := a.modulesByID["T2-M06"].Slots[0].Board
 	stale := a.hashboardDTO(offline)
-	if stale.Health.HashrailOK || stale.Health.RefclksOK || stale.Health.PsuThermal.ThermalStateValid || stale.Health.PsuElectrical.SampleAgeMs != 600000 {
+	if stale.Health.HashrailOK || stale.Health.RefclksOK || stale.Health.PsuThermal.ThermalStateValid || stale.Health.PsuElectrical.SampleAgeMs != 0 || !stale.Health.Timestamp.Equal(start) {
 		t.Fatalf("offline validity: %+v", stale.Health)
 	}
 	sleeping := a.hashboardDTO(a.modulesByID["T2-M03"].Slots[0].Board)
@@ -312,4 +312,81 @@ func TestFiveDayBackfillAndRetention(t *testing.T) {
 	if response.Buckets[0].Count != 0 {
 		t.Fatal("invented expired samples")
 	}
+}
+
+func TestMeterEnergyCountersAccumulatePowerOverTime(t *testing.T) {
+	start := time.Date(2026, 9, 18, 0, 0, 0, 0, time.UTC)
+	s := newContainerState(testConfig(), start)
+	s.advance(start)
+	first := s.containerTelemetry()
+	if first.Plant.ActiveEnergyKWh != 0 {
+		t.Fatalf("facility counter starts at %g", first.Plant.ActiveEnergyKWh)
+	}
+	if first.Plant.FacilityPowerW <= 0 || len(first.PowerDistributions) == 0 {
+		t.Fatalf("no load to meter: %+v", first.Plant)
+	}
+
+	// An advance to the same sample must not add energy.
+	s.advance(start.Add(time.Second))
+	if got := s.containerTelemetry().Plant.ActiveEnergyKWh; got != 0 {
+		t.Fatalf("counter moved without elapsed sample time: %g", got)
+	}
+
+	s.advance(start.Add(time.Hour))
+	hour := s.containerTelemetry()
+	closeTo(t, "facility energy", hour.Plant.ActiveEnergyKWh, first.Plant.FacilityPowerW/1000, 1e-9)
+	for i, pdu := range hour.PowerDistributions {
+		closeTo(t, pdu.ComponentID+" energy", pdu.ActiveEnergyKWh, first.PowerDistributions[i].ActivePowerW/1000, 1e-9)
+	}
+
+	previous := hour
+	for _, elapsed := range []time.Duration{time.Hour + 5*time.Second, 2 * time.Hour, 26 * time.Hour} {
+		s.advance(start.Add(elapsed))
+		next := s.containerTelemetry()
+		if next.Plant.ActiveEnergyKWh <= previous.Plant.ActiveEnergyKWh {
+			t.Fatalf("facility counter did not increase at %s", elapsed)
+		}
+		for i, pdu := range next.PowerDistributions {
+			if pdu.ActiveEnergyKWh < previous.PowerDistributions[i].ActiveEnergyKWh {
+				t.Fatalf("%s counter went down at %s", pdu.ComponentID, elapsed)
+			}
+		}
+		previous = next
+	}
+}
+
+// Requests record history before they advance, and history also moves the
+// sample clock. Energy must include the time that history steps over.
+func TestMeterEnergyCountersIncludeTimeRecordedAsHistory(t *testing.T) {
+	srv, s := newTestServer(t)
+	at := func(minutes int) containerTelemetryResponse {
+		s.mu.Lock()
+		s.now = func() time.Time { return s.StartTime.Add(time.Duration(minutes) * time.Minute) }
+		s.mu.Unlock()
+		var result containerTelemetryResponse
+		getJSON(t, srv, "/api/v2/telemetry/container", &result)
+		return result
+	}
+	start := at(0)
+	if start.Plant.ActiveEnergyKWh != 0 || start.Plant.FacilityPowerW <= 0 {
+		t.Fatalf("start: %+v", start.Plant)
+	}
+
+	// Minute boundaries are the worst case: history steps over all of the time.
+	mining := at(60)
+	closeTo(t, "facility energy after one hour", mining.Plant.ActiveEnergyKWh, start.Plant.FacilityPowerW/1000, start.Plant.FacilityPowerW/1000*.05)
+	for i, pdu := range mining.PowerDistributions {
+		want := start.PowerDistributions[i].ActivePowerW / 1000
+		closeTo(t, pdu.ComponentID+" energy after one hour", pdu.ActiveEnergyKWh, want, want*.05)
+	}
+
+	postJSON(t, srv, "/api/v2/mining/stop", struct{}{}, nil)
+	idle := at(60)
+	if idle.Plant.FacilityPowerW >= mining.Plant.FacilityPowerW {
+		t.Fatalf("stop did not lower facility power: %g", idle.Plant.FacilityPowerW)
+	}
+	closeTo(t, "facility energy at the stop", idle.Plant.ActiveEnergyKWh, mining.Plant.ActiveEnergyKWh, 1e-9)
+	later := at(120)
+	want := idle.Plant.FacilityPowerW / 1000
+	closeTo(t, "facility energy for one hour after the stop", later.Plant.ActiveEnergyKWh-idle.Plant.ActiveEnergyKWh, want, want*.05)
 }

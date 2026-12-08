@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { create } from "@bufbuild/protobuf";
-import { getLoadingMessage, minersMessage, settingsActions, SupportedAction } from "./constants";
 import { type MinerGroup } from "./ManageSecurity";
+import { createDeviceSelector } from "@/protoFleet/api/deviceSelector";
 import {
   type MinerListFilter,
   type MinerModelGroup,
@@ -13,8 +13,13 @@ import {
   DeviceSelectorSchema,
   UpdateMinerPasswordResponse,
 } from "@/protoFleet/api/generated/minercommand/v1/command_pb";
+import {
+  getLoadingMessage,
+  minersMessage,
+  settingsActions,
+  SupportedAction,
+} from "@/protoFleet/constants/minerActions";
 import { minerTypes } from "@/protoFleet/features/fleetManagement/components/MinerList/constants";
-import { createDeviceSelector } from "@/protoFleet/features/fleetManagement/utils/deviceSelector";
 import { type SelectionMode } from "@/shared/components/List";
 import { pushToast, STATUSES as TOAST_STATUSES } from "@/shared/features/toaster";
 

@@ -213,6 +213,7 @@ func TestHandler_GetCombinedMetrics(t *testing.T) {
 			// to fall through without asserting on its arguments.
 			mockDeviceStore.EXPECT().GetMinerStateCounts(gomock.Any(), gomock.Any(), gomock.Any()).
 				Return(&telemetryv1.MinerStateCounts{}, nil).AnyTimes()
+			expectSelectedDevicesOwned(mockDeviceStore)
 			mockErrorPoller := mock.NewMockErrorPoller(ctrl)
 
 			service := telemetry.NewTelemetryService(config, mockStore, mockMinerGetter, mockScheduler, mockDeviceStore, mockErrorPoller)

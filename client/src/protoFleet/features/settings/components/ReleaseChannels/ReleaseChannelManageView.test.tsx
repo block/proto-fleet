@@ -2,13 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 
-import {
-  applyChannelSettings,
-  closeChannelSettings,
-  deferred,
-  manageViewProps,
-  openChannelSettings,
-} from "./__tests__/helpers";
+import { applyChannelSettings, closeChannelSettings, manageViewProps, openChannelSettings } from "./__tests__/helpers";
 import { defaultBehavior } from "./behaviorUtils";
 import ReleaseChannelManageView from "./ReleaseChannelManageView";
 import { activeRigRollout, canaryChannel, gatedRigRollout } from "./ReleaseChannels.fixtures";
@@ -27,6 +21,7 @@ import type { FirmwareFileInfo } from "@/protoFleet/api/useFirmwareApi";
 import type { ChannelView, ReleaseChannelDraft } from "@/protoFleet/api/useReleaseChannels";
 import { useHasPermission } from "@/protoFleet/store";
 import { pushToast } from "@/shared/features/toaster";
+import { createDeferred } from "@/tests/deferred";
 
 vi.mock("@/protoFleet/store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/protoFleet/store")>()),
@@ -149,7 +144,7 @@ const replacementFile: FirmwareFileInfo = {
   firmware_version: "1.4.4",
 };
 
-const deferredWrite = deferred<void>;
+const deferredWrite = createDeferred<void>;
 
 describe("release channel active sizing validation", () => {
   beforeEach(() => {
@@ -1466,7 +1461,7 @@ describe("new release channel scope verification", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Sites / }));
     fireEvent.click(screen.getByRole("button", { name: choice }));
   };
-  const pendingPreview = deferred<PreviewReleaseChannelScopeResponse>;
+  const pendingPreview = createDeferred<PreviewReleaseChannelScopeResponse>;
   const cleanPreview = () => create(PreviewReleaseChannelScopeResponseSchema, { minerCount: 1 });
 
   test("waits through debounce and pending resolution before creating a nonempty channel", async () => {

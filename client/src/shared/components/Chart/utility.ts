@@ -57,7 +57,7 @@ export const getAxisTickOffset = ({
       xOffset = offsets.bar.mid + dateOffset;
     }
   } else if (lastTick) {
-    // the offset needed to add margin right to the first tick
+    // the offset needed to add margin right to the last tick
     if (isLineChart) {
       const dateOffset = hasDate ? offsets.line.lastDate : 0;
       xOffset = offsets.line.last + payloadOffset + dateOffset;

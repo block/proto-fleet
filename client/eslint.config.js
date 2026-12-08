@@ -96,25 +96,9 @@ export default [
           groups: ["external", "builtin", "internal", "parent", "sibling", "index"],
           pathGroups: [
             {
-              pattern: "assets",
-              group: "internal",
-            },
-            {
-              pattern: "common",
-              group: "internal",
-            },
-            {
-              pattern: "components",
-              group: "internal",
-            },
-            {
               pattern: "motion/react",
               group: "external",
               position: "before",
-            },
-            {
-              pattern: "pages",
-              group: "internal",
             },
             {
               pattern: "react",
@@ -168,6 +152,24 @@ export default [
     },
   },
   {
+    files: ["src/shared/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              // The `**/` globs match the `@/` alias and relative paths (../../protoOS/…).
+              group: ["**/protoOS", "**/protoOS/**", "**/protoFleet", "**/protoFleet/**"],
+              message:
+                "shared must not import from protoOS or protoFleet. Pass app data through props, or move the code into the app.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ["src/protoFleet/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": [
@@ -177,6 +179,37 @@ export default [
             {
               group: ["@/protoOS", "@/protoOS/**"],
               message: "protoFleet must not import from protoOS. Move shared code into src/shared.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // The ProtoFleet `api` and `store` layers are below the features. The options
+    // of this object replace the options of the ProtoFleet object above, so this
+    // object repeats the protoOS pattern.
+    files: ["src/protoFleet/api/**/*.{ts,tsx}", "src/protoFleet/store/**/*.{ts,tsx}"],
+    // This test renders a feature component to examine how the hook and the
+    // component work together.
+    ignores: ["src/protoFleet/api/useReleaseChannels.test.tsx"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@/protoOS", "@/protoOS/**"],
+              message: "protoFleet must not import from protoOS. Move shared code into src/shared.",
+            },
+            {
+              // Matches a `features` path segment that comes directly after `..` or
+              // `protoFleet`. Thus it matches the `@/` alias and each relative
+              // spelling (../features, ../../protoFleet/features, ./../features).
+              // It does not match `@/shared/features`.
+              regex: "(^|/)(\\.\\.|protoFleet)(/\\.)*/features(/|$)",
+              message:
+                "The protoFleet api and store layers must not import from features. Move the code down to api, utils, or constants.",
             },
           ],
         },
@@ -204,6 +237,20 @@ export default [
                 "Generated MDK clients are private to their adapter. Import through the adapter barrel (e.g. @/protoOS/api/adapters/mdkV1), not its generated/ folder.",
             },
           ],
+        },
+      ],
+    },
+  },
+  {
+    // ProtoFleet and ProtoOS also run on HTTP, where browsers do not supply
+    // crypto.randomUUID(). crypto.getRandomValues() is available there.
+    files: ["src/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "MemberExpression[property.name='randomUUID']",
+          message: "crypto.randomUUID() is not available on HTTP installations. Use newUUID from @/shared/utils/uuid.",
         },
       ],
     },

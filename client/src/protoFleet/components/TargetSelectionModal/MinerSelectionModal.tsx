@@ -5,7 +5,7 @@ import MinerSelectionList, {
   type FilterConfig,
   type MinerSelectionListHandle,
 } from "@/protoFleet/components/MinerSelectionList";
-import type { SiteFilterFields } from "@/protoFleet/components/PageHeader/SitePicker";
+import type { SiteFilterFields } from "@/protoFleet/routing/siteFilter";
 import Modal from "@/shared/components/Modal";
 
 export interface MinerSelectionValue {

@@ -1,6 +1,6 @@
 import type { FrigateUpdateMessage } from "./frigateUpdateMessages";
 import type { AdapterRequestOptions } from "./types";
-import { newUUID } from "@/protoOS/utils/uuid";
+import { newUUID } from "@/shared/utils/uuid";
 
 export const newFrigateJobId = newUUID;
 

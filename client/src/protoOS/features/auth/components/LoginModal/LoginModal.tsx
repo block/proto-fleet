@@ -2,8 +2,8 @@ import { useState } from "react";
 
 import ForgotPassword from "./ForgotPassword";
 import LoginForm from "./LoginForm";
-import ResizeablePanel from "./ResizeablePanel";
 import Modal from "@/shared/components/Modal";
+import ResizeablePanel from "@/shared/components/ResizeablePanel";
 
 interface LoginModalProps {
   onDismiss?: () => void;

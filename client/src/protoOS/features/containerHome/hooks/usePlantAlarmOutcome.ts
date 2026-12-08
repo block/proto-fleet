@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { create } from "zustand";
 import { type AlarmAction, type AlarmReadback, alarmReadback } from "../utils/plantAlarms";
 import type { PlantTelemetry } from "@/protoOS/store/contract";
@@ -26,6 +26,10 @@ const useOutcomeStore = create<{ generation?: number; outcome?: PlantAlarmOutcom
 export const setPlantAlarmOutcome = (generation: number, outcome: PlantAlarmOutcome | undefined) =>
   useOutcomeStore.setState({ generation, outcome });
 
+/** Dismisses the outcome shown for `generation`; a newer connection's outcome is left alone. */
+export const clearPlantAlarmOutcome = (generation: number) =>
+  useOutcomeStore.setState((state) => (state.generation === generation ? { outcome: undefined } : state));
+
 export function usePlantAlarmOutcome() {
   const generation = useMinerStore((state) => state.connectionGeneration);
   const outcome = useOutcomeStore((state) => (state.generation === generation ? state.outcome : undefined));
@@ -35,11 +39,12 @@ export function usePlantAlarmOutcome() {
 const plantId = (state: ReturnType<typeof useMinerStore.getState>) =>
   [...state.hardware.plant.values()].find((component) => component.kind === "plant")?.ref.id;
 
-export const usePlant = (): PlantTelemetry | undefined =>
-  useMinerStore((state) => {
-    const id = plantId(state);
-    return id ? state.telemetry.plant.get(id) : undefined;
-  });
+export const selectPlant = (state: ReturnType<typeof useMinerStore.getState>): PlantTelemetry | undefined => {
+  const id = plantId(state);
+  return id ? state.telemetry.plant.get(id) : undefined;
+};
+
+export const usePlant = (): PlantTelemetry | undefined => useMinerStore(selectPlant);
 
 /** The request that produced the current plant reading, from the store's per-entity write gate. */
 const usePlantReadingRequestId = (): number | undefined =>
@@ -61,15 +66,15 @@ export const acknowledgedOutcome = (action: AlarmAction): Extract<PlantAlarmOutc
   };
 };
 
-// Keeps observation ages and the readback windows current between polls.
-export const useNow = () => {
-  const [nowMs, setNowMs] = useState(Date.now);
-  useEffect(() => {
-    const id = setInterval(() => setNowMs(Date.now()), 1_000);
-    return () => clearInterval(id);
-  }, []);
-  return nowMs;
+export const WAITING_MESSAGE = "Sent; waiting for the controller to report…";
+const SENDING_MESSAGE: Record<AlarmAction, string> = {
+  mute: "Muting the alarm buzzer…",
+  reset: "Resetting alarms…",
 };
+
+/** The progress line for a command that has no result yet. */
+export const progressMessage = (outcome: PlantAlarmOutcome) =>
+  outcome.phase === "sending" ? SENDING_MESSAGE[outcome.action] : WAITING_MESSAGE;
 
 /**
  * Judges a sent command from later plant readings and latches the first decisive result, so every

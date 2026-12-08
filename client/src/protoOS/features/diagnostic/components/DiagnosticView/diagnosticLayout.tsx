@@ -9,5 +9,5 @@ export const Stat = ({ label, value }: { label: string; value: ReactNode }) => (
 );
 
 export const Panel = ({ children, className }: { children: ReactNode; className?: string }) => (
-  <div className={clsx("rounded-2xl bg-surface-overlay p-6", className)}>{children}</div>
+  <div className={clsx("rounded-xl bg-surface-elevated-base p-6 shadow-100", className)}>{children}</div>
 );

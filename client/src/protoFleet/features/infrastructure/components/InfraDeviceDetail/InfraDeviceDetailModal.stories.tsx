@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { mockInfraDevices } from "../stories/mockInfraDevices";
 import InfraDeviceDetailModal from "./InfraDeviceDetailModal";
+import type { InfraDeviceItem } from "@/protoFleet/api/infrastructureTypes";
 import {
   infraBuildingOptionsFromDevices,
   infraRackOptionsFromDevices,
   uniqueSortedLocationNames,
 } from "@/protoFleet/features/infrastructure/locationOptions";
-import type { InfraDeviceItem } from "@/protoFleet/features/infrastructure/types";
 import Button, { variants } from "@/shared/components/Button";
 
 export default {

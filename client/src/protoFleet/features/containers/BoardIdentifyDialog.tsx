@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { awaitEquipmentCommand } from "./awaitEquipmentCommand";
 import { containersClient } from "@/protoFleet/api/clients";
 import {
@@ -7,8 +6,10 @@ import {
   type GetBoardIdentifyOptionsResponse,
 } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
+import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 import { variants } from "@/shared/components/Button";
 import Dialog from "@/shared/components/Dialog";
+import { countLabel } from "@/shared/utils/countLabel";
 
 type Outcome =
   { status: "pending" } | { status: "confirmed"; blinkingUntil?: number } | { status: "failed"; message: string };
@@ -88,7 +89,9 @@ export default function BoardIdentifyDialog({
             const recordedAt = result.deviceResults[0]?.updatedAt;
             outcome = {
               status: "confirmed",
-              blinkingUntil: blink ? (recordedAt ? timestampMs(recordedAt) : Date.now()) + BLINK_MS : undefined,
+              blinkingUntil: blink
+                ? (recordedAt ? timestampToMilliseconds(recordedAt, "milliseconds") : Date.now()) + BLINK_MS
+                : undefined,
             };
           } catch (cause) {
             outcome = { status: "failed", message: getErrorMessage(cause) };
@@ -124,7 +127,7 @@ export default function BoardIdentifyDialog({
     <Dialog
       open
       loading={loading}
-      title={options ? `${action} on ${boards.length} ${boards.length === 1 ? "board" : "boards"}?` : `${action}?`}
+      title={options ? `${action} on ${countLabel(boards.length, "board")}?` : `${action}?`}
       subtitle={
         blink
           ? "The identification LED on each listed board will blink for about 15 minutes."

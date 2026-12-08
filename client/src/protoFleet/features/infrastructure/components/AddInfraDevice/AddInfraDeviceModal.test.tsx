@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 
 import AddInfraDeviceModal from "./AddInfraDeviceModal";
 import type { ManualAddStepState } from "./ManualAddStep";
-import type { InfraDeviceDraft } from "@/protoFleet/features/infrastructure/types";
+import type { InfraDeviceDraft } from "@/protoFleet/api/infrastructureTypes";
 
 const draft: InfraDeviceDraft = {
   name: "Roof exhaust",

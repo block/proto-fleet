@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
 
-import { deferred } from "./__tests__/helpers";
 import { activeRigRollout } from "./ReleaseChannels.fixtures";
 import RolloutMinersModal from "./RolloutMinersModal";
 import {
@@ -15,6 +14,7 @@ import {
 } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
 import type { ReleaseChannelsApi } from "@/protoFleet/api/useReleaseChannels";
 import { useFleetStore } from "@/protoFleet/store";
+import { createDeferred } from "@/tests/deferred";
 
 const initialAuth = useFleetStore.getState().auth;
 beforeEach(() =>
@@ -180,8 +180,8 @@ describe("rollout miner detail loading", () => {
   );
 
   it("finishes slow scans across summary polls and preserves filtering and names during the trailing refresh", async () => {
-    const first = deferred<RolloutDevice[]>();
-    const second = deferred<RolloutDevice[]>();
+    const first = createDeferred<RolloutDevice[]>();
+    const second = createDeferred<RolloutDevice[]>();
     const props = propsFor();
     props.listRolloutDevices.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
     const { rerender } = render(<RolloutMinersModal {...props} initialFilter="failed" />);
@@ -207,7 +207,7 @@ describe("rollout miner detail loading", () => {
       />,
     );
     expect(screen.getByText("Renamed rig")).toBeInTheDocument();
-    fireEvent.mouseDown(screen.getByRole("button", { name: "All miners" }));
+    fireEvent.click(screen.getByRole("button", { name: "All miners" }));
     expect(screen.getByText("Updated rig")).toBeInTheDocument();
     expect(props.listRolloutDevices).toHaveBeenCalledTimes(2);
     await act(async () => second.resolve([done]));
@@ -217,7 +217,7 @@ describe("rollout miner detail loading", () => {
   });
 
   it("shows an initial failure instead of an empty success, and permits a retry that returns no miners", async () => {
-    const retry = deferred<RolloutDevice[]>();
+    const retry = createDeferred<RolloutDevice[]>();
     const props = propsFor();
     props.listRolloutDevices
       .mockRejectedValueOnce(new Error("Device list unavailable"))
@@ -246,7 +246,7 @@ describe("rollout miner detail loading", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Device read timed out");
     expect(screen.getByText("Failed rig")).toBeInTheDocument();
     expect(screen.queryByText("Updated rig")).not.toBeInTheDocument();
-    const retry = deferred<RolloutDevice[]>();
+    const retry = createDeferred<RolloutDevice[]>();
     props.listRolloutDevices.mockReturnValueOnce(retry.promise);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(screen.getByRole("alert")).toHaveAttribute("aria-busy", "true");
@@ -260,7 +260,7 @@ describe("rollout miner detail loading", () => {
   });
 
   it.each(["Done", "Escape"])("aborts pending and queued scans immediately when dismissed with %s", async (dismiss) => {
-    const pending = deferred<RolloutDevice[]>();
+    const pending = createDeferred<RolloutDevice[]>();
     const props = propsFor();
     props.listRolloutDevices.mockReturnValueOnce(pending.promise);
     const { rerender } = render(<RolloutMinersModal {...props} />);
@@ -280,8 +280,8 @@ describe("rollout miner detail loading", () => {
     const props = propsFor();
     const { rerender } = render(<RolloutMinersModal {...props} />);
     await screen.findByText("Failed rig");
-    const previous = deferred<RolloutDevice[]>();
-    const current = deferred<RolloutDevice[]>();
+    const previous = createDeferred<RolloutDevice[]>();
+    const current = createDeferred<RolloutDevice[]>();
     props.listRolloutDevices.mockReturnValueOnce(previous.promise).mockReturnValueOnce(current.promise);
     rerender(<RolloutMinersModal {...props} rollout={{ ...props.rollout }} />);
     const oldSignal = props.listRolloutDevices.mock.calls[1][1]!;

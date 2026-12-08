@@ -3,20 +3,19 @@ import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } fro
 import { fetchAllMinerSnapshots } from "@/protoFleet/api/fetchAllMinerSnapshots";
 import type { MinerStateSnapshot } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import { useDeviceSets } from "@/protoFleet/api/useDeviceSets";
-import { siteFilterFromActive } from "@/protoFleet/components/PageHeader/SitePicker";
-import AuthenticateFleetModal from "@/protoFleet/features/auth/components/AuthenticateFleetModal";
-import PoolSelectionPageWrapper from "@/protoFleet/features/fleetManagement/components/ActionBar/SettingsWidget/PoolSelectionPage";
-import { BulkActionsPopover } from "@/protoFleet/features/fleetManagement/components/BulkActions";
-import BulkActionConfirmDialog from "@/protoFleet/features/fleetManagement/components/BulkActions/BulkActionConfirmDialog";
-import { type BulkAction } from "@/protoFleet/features/fleetManagement/components/BulkActions/types";
-import UnsupportedMinersModal from "@/protoFleet/features/fleetManagement/components/BulkActions/UnsupportedMinersModal";
 import {
   deviceActions,
   groupActions,
   performanceActions,
   settingsActions,
   type SupportedAction,
-} from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/constants";
+} from "@/protoFleet/constants/minerActions";
+import AuthenticateFleetModal from "@/protoFleet/features/auth/components/AuthenticateFleetModal";
+import PoolSelectionPageWrapper from "@/protoFleet/features/fleetManagement/components/ActionBar/SettingsWidget/PoolSelectionPage";
+import { BulkActionsPopover } from "@/protoFleet/features/fleetManagement/components/BulkActions";
+import BulkActionConfirmDialog from "@/protoFleet/features/fleetManagement/components/BulkActions/BulkActionConfirmDialog";
+import { type BulkAction } from "@/protoFleet/features/fleetManagement/components/BulkActions/types";
+import UnsupportedMinersModal from "@/protoFleet/features/fleetManagement/components/BulkActions/UnsupportedMinersModal";
 import CoolingModeModal from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/CoolingModeModal";
 import ManagePowerModal from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/ManagePowerModal";
 import {
@@ -25,6 +24,7 @@ import {
 } from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/ManageSecurity";
 import { useMinerActions } from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/useMinerActions";
 import { useBatchActions } from "@/protoFleet/features/fleetManagement/hooks/useBatchOperations";
+import { siteFilterFromActive } from "@/protoFleet/routing/siteFilter";
 import type { ActiveSite } from "@/protoFleet/store/types/activeSite";
 import { ArrowRight, Edit, Ellipsis } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";
@@ -34,6 +34,7 @@ import { PopoverProvider, usePopover } from "@/shared/components/Popover";
 import { positions } from "@/shared/constants";
 import { pushToast, STATUSES as TOAST_STATUSES } from "@/shared/features/toaster";
 import { useClickOutside } from "@/shared/hooks/useClickOutside";
+import { countLabel } from "@/shared/utils/countLabel";
 
 type DeviceSetActionType = SupportedAction | "edit-group" | "view-group";
 type DeviceSetType = "group" | "rack";
@@ -359,7 +360,7 @@ const DeviceSetActionsMenuInner = ({
     const scopeLabel = activeSite?.kind === "unassigned" ? "unassigned miners" : `miners in ${siteScopeLabel}`;
     const countSummary =
       scopedCount === totalCount
-        ? `all ${scopedCount} ${scopedCount === 1 ? "miner" : "miners"} in ${groupLabel}`
+        ? `all ${countLabel(scopedCount, "miner")} in ${groupLabel}`
         : `${scopedCount} of the ${totalCount} miners in ${groupLabel}`;
     return `This action only applies to ${scopeLabel}, ${countSummary}`;
   }, [
@@ -540,7 +541,7 @@ const DeviceSetActionsMenuInner = ({
         ...action,
         requiresConfirmation: true,
         confirmation: {
-          title: `${action.title} ${actionMemberDeviceIds.length} ${actionMemberDeviceIds.length === 1 ? "miner" : "miners"}?`,
+          title: `${action.title} ${countLabel(actionMemberDeviceIds.length, "miner")}?`,
           subtitle: scopedActionSubtitle(),
           confirmAction: {
             title: action.title,

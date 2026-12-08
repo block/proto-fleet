@@ -20,6 +20,7 @@ import Button, { sizes, variants } from "@/shared/components/Button";
 import List, { type SelectionMode } from "@/shared/components/List";
 import { type ColTitles } from "@/shared/components/List/types";
 import { type RowAction } from "@/shared/components/RowActionsMenu";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 type BuildingRow = {
   kind: "building";
@@ -46,8 +47,6 @@ export type BuildingListItem = BuildingRow | ContainerRow;
 
 export type BuildingColumn =
   "name" | "site" | "racks" | "miners" | "issues" | "hashrate" | "efficiency" | "power" | "temperature" | "health";
-
-const INACTIVE_PLACEHOLDER = "—";
 
 const COL_TITLES: ColTitles<BuildingColumn> = {
   name: "Name",

@@ -5,6 +5,7 @@
 // the protoOS popovers — should source these from here so the unit
 // ladder, decimal precision, and em-dash fallbacks stay consistent.
 
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { type TemperatureUnit } from "@/shared/features/preferences";
 import { getDisplayValue, separateByCommas } from "@/shared/utils/stringUtils";
 
@@ -17,6 +18,8 @@ export const KW_PER_MW = 1_000;
 export const convertMegahashSecToTerahashSec = (value?: number | null) => (value ?? 0) / 1_000_000;
 export const convertGigahashSecToTerahashSec = (value?: number | null) => (value ?? 0) / 1_000;
 export const convertWtoKW = (value?: number | null) => (value ?? 0) / 1_000;
+
+export const isCelsiusUnit = (unit?: string) => unit === "C" || unit === "°C";
 
 export const convertCtoF = (value: number = 0) => (value * 9) / 5 + 32;
 export const convertFtoC = (value: number = 0) => ((value - 32) * 5) / 9;
@@ -39,11 +42,12 @@ const TH_PER_PH = 1_000;
 const TH_PER_EH = 1_000_000;
 const GH_PER_TH = 1_000;
 
-// Picks the smallest unit (GH/TH/PH/EH) that keeps the displayed value in
-// [1, 1000) for non-zero inputs. Zero stays in TH/s as the conventional
-// "no signal" default. Used directly by surfaces that need both the value
-// and unit (HashRateValue, AsicPopover); higher-level helpers like
-// `formatHashrate` compose this with separator + decimal rules.
+// Scales TH/s to GH/S (below 1), PH/S (above 1,000), or EH/S (above
+// 1,000,000). The boundaries are exclusive, so 1000 TH/s stays in TH/S. Zero
+// stays in TH/s as the conventional "no signal" default. Used directly by
+// surfaces that need both the value and unit (for example HashRateValue);
+// higher-level helpers like `formatHashrate` compose this with separator +
+// decimal rules.
 export const formatHashrateWithUnit = (value: number = 0) => {
   // NaN/Infinity guard. Bad upstream data (corrupted telemetry, division
   // by zero in an aggregation) shouldn't propagate `NaN TH/s` to the UI;
@@ -54,9 +58,8 @@ export const formatHashrateWithUnit = (value: number = 0) => {
   if (value <= 0) {
     return { value: 0, unit: "TH/S" };
   }
-  // Strict `>` boundaries keep prior callers (AsicPopover, HashRateValue)
-  // rendering 1000 TH/s as "1000 TH/S" instead of "1 PH/S"; same rule
-  // applies one step up at the EH boundary.
+  // Strict `>` boundaries render 1000 TH/s as "1000 TH/S" instead of
+  // "1 PH/S"; same rule applies one step up at the EH boundary.
   if (value > TH_PER_EH) {
     return { value: value / TH_PER_EH, unit: "EH/S" };
   }
@@ -85,29 +88,50 @@ export const formatHashrate = (hashrateTh: number | null): string | null => {
   return `${separateByCommas(value.toFixed(decimals))} ${unit.replace("/S", "/s")}`;
 };
 
-export const formatHashrateOrDash = (hashrateTh: number | null): string => formatHashrate(hashrateTh) ?? "—";
+export const formatHashrateOrDash = (hashrateTh: number | null): string =>
+  formatHashrate(hashrateTh) ?? INACTIVE_PLACEHOLDER;
 
 // ---------------------------------------------------------------------------
 // Power display
 // ---------------------------------------------------------------------------
 
-// "12.3 / 20.0 MW" — used/capacity pair with em-dash fallback per side.
-// `usedKw` is in kilowatts; `capacityMw` in megawatts (matches the proto
-// shape on Site / Building).
+// Auto-scaled power: kW below 1 MW, MW from 1 MW, one decimal. The unit comes
+// from the rounded kW value, so 999.96 kW is "1.0 MW" and not "1000.0 kW".
+const scalePower = (powerKw: number): { text: string; unit: "kW" | "MW" } => {
+  const kwText = powerKw.toFixed(1);
+  if (Math.abs(Number(kwText)) < KW_PER_MW) return { text: kwText, unit: "kW" };
+  return { text: separateByCommas((powerKw / KW_PER_MW).toFixed(1)), unit: "MW" };
+};
+
+// Auto-scaled power string. A fixed MW scale shows a single container as a
+// fraction and everything under 50 kW as "0.0 MW". Returns `null` for `null`
+// input so callers can render a skeleton or an em dash.
+export const formatPower = (powerKw: number | null): string | null => {
+  if (powerKw === null) return null;
+  const { text, unit } = scalePower(powerKw);
+  return `${text} ${unit}`;
+};
+
+// Used power with the capacity appended only when a capacity is set:
+// "412.3 kW" (no capacity), "412.3 kW / 20.0 MW", or "12.3 / 20.0 MW" when
+// both sides have the same unit. Unknown usage with a capacity shows an em
+// dash for the used side. `usedKw` is in kilowatts; `capacityMw` in megawatts
+// (matches the proto shape on Site / Building).
 export const formatPowerUsedCapacity = (usedKw: number | null, capacityMw: number): string | null => {
-  const hasCapacity = capacityMw > 0;
-  if (usedKw === null && !hasCapacity) return null;
-  const usedMw = usedKw !== null ? usedKw / KW_PER_MW : null;
-  const usedText = usedMw !== null ? usedMw.toFixed(1) : "—";
-  const capacityText = hasCapacity ? capacityMw.toFixed(1) : "—";
-  return `${usedText} / ${capacityText} MW`;
+  if (!(capacityMw > 0)) return formatPower(usedKw);
+  const capacity = scalePower(capacityMw * KW_PER_MW);
+  const capacityText = `${capacity.text} ${capacity.unit}`;
+  if (usedKw === null) return `${INACTIVE_PLACEHOLDER} / ${capacityText}`;
+  const used = scalePower(usedKw);
+  const usedText = used.unit === capacity.unit ? used.text : `${used.text} ${used.unit}`;
+  return `${usedText} / ${capacityText}`;
 };
 
 // Total power as MW with em-dash fallback. Site/building rows use
 // `formatPowerUsedCapacity` for used/capacity strings; this single-value
 // variant is for footers that don't carry a capacity.
 export const formatPowerMwOrDash = (powerKw: number | null): string => {
-  if (powerKw === null) return "—";
+  if (powerKw === null) return INACTIVE_PLACEHOLDER;
   const mw = powerKw / KW_PER_MW;
   return `${separateByCommas(mw.toFixed(1))} MW`;
 };
@@ -116,7 +140,7 @@ export const formatPowerMwOrDash = (powerKw: number | null): string => {
 // surfaces (rack cards, single-device popovers) where MW would round to
 // "0.0" for everything under a megawatt.
 export const formatPowerKwOrDash = (powerKw: number | null | undefined): string => {
-  if (powerKw === null || powerKw === undefined) return "—";
+  if (powerKw === null || powerKw === undefined) return INACTIVE_PLACEHOLDER;
   return `${getDisplayValue(powerKw)} kW`;
 };
 
@@ -129,7 +153,8 @@ export const formatEfficiency = (efficiencyJTh: number | null): string | null =>
   return `${separateByCommas(efficiencyJTh.toFixed(1))} J/TH`;
 };
 
-export const formatEfficiencyOrDash = (efficiencyJTh: number | null): string => formatEfficiency(efficiencyJTh) ?? "—";
+export const formatEfficiencyOrDash = (efficiencyJTh: number | null): string =>
+  formatEfficiency(efficiencyJTh) ?? INACTIVE_PLACEHOLDER;
 
 // ---------------------------------------------------------------------------
 // Temperature display

@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 import { AggregationType, MeasurementType } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import { useTelemetryMetrics } from "@/protoFleet/api/useTelemetryMetrics";
+import { DeviceSetPerformanceSection } from "@/protoFleet/components/DeviceSetPerformanceSection";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
-import { DeviceSetPerformanceSection } from "@/protoFleet/features/groupManagement/components/DeviceSetPerformanceSection";
 import { useDuration, useSetDuration } from "@/protoFleet/store";
 import DurationSelector, { fleetDurations } from "@/shared/components/DurationSelector";
 
@@ -37,10 +37,6 @@ export default function ContainerPerformance({ identifier, siteId }: { identifie
         <h2 className="text-heading-200">Performance</h2>
         <DurationSelector duration={duration} durations={fleetDurations} onSelect={setDuration} />
       </div>
-      <p className="text-200 text-text-primary-70">
-        Saved poll measurements: board hashrate, facility power, and module-average ASIC temperature. Earlier readings
-        with different definitions are excluded.
-      </p>
       {error ? <p role="alert">Could not refresh container history: {error.message}</p> : null}
       <DeviceSetPerformanceSection
         cardSurface="overlay"

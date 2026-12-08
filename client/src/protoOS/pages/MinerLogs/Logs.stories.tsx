@@ -1,5 +1,5 @@
-import { mockLogs } from "@/shared/components/Logs/constants";
 import LogsComponent from "@/shared/components/Logs/Logs";
+import { mockLogs } from "@/shared/components/Logs/mocks/logs";
 
 export const Logs = () => {
   return (

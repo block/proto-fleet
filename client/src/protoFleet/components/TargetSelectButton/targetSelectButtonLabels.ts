@@ -1,3 +1,5 @@
+import { pluralize } from "@/shared/utils/countLabel";
+
 export const targetSelectPlaceholderLabel = "Select";
 
 export function getTargetButtonLabel(count: number, singular: string): string {
@@ -5,6 +7,6 @@ export function getTargetButtonLabel(count: number, singular: string): string {
     return targetSelectPlaceholderLabel;
   }
 
-  const noun = count === 1 ? singular : `${singular}s`;
+  const noun = pluralize(count, singular);
   return `${count} ${noun}`;
 }

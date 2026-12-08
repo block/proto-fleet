@@ -33,6 +33,18 @@ func (q *Queries) ConsumeFleetNodeAuthChallenge(ctx context.Context, arg Consume
 	return i, err
 }
 
+const deleteFleetNodeCredentials = `-- name: DeleteFleetNodeCredentials :exec
+WITH cleared_sessions AS (
+    DELETE FROM fleet_node_session s WHERE s.fleet_node_id = $1
+)
+DELETE FROM fleet_node_auth_challenge c WHERE c.fleet_node_id = $1
+`
+
+func (q *Queries) DeleteFleetNodeCredentials(ctx context.Context, fleetNodeID int64) error {
+	_, err := q.exec(ctx, q.deleteFleetNodeCredentialsStmt, deleteFleetNodeCredentials, fleetNodeID)
+	return err
+}
+
 const getFleetNodeSessionByTokenHash = `-- name: GetFleetNodeSessionByTokenHash :one
 SELECT s.token_hash, s.fleet_node_id, s.expires_at, s.created_at,
        a.org_id, a.name, a.identity_pubkey
@@ -42,6 +54,11 @@ WHERE s.token_hash = $1
   AND s.expires_at >= $2
   AND a.deleted_at IS NULL
   AND a.enrollment_status = 'CONFIRMED'
+  AND EXISTS (
+      SELECT 1 FROM api_key k
+      WHERE k.fleet_node_id = a.id AND k.organization_id = a.org_id
+        AND k.revoked_at IS NULL
+  )
 `
 
 type GetFleetNodeSessionByTokenHashParams struct {
@@ -100,9 +117,14 @@ func (q *Queries) SweepExpiredFleetNodeSessions(ctx context.Context, expiresAt t
 	return result.RowsAffected()
 }
 
-const upsertFleetNodeAuthChallenge = `-- name: UpsertFleetNodeAuthChallenge :exec
+const upsertFleetNodeAuthChallenge = `-- name: UpsertFleetNodeAuthChallenge :execrows
 INSERT INTO fleet_node_auth_challenge (challenge, fleet_node_id, expires_at)
-VALUES ($1, $2, $3)
+SELECT $1::bytea, $2::bigint, $3::timestamptz
+WHERE EXISTS (
+    SELECT 1 FROM api_key k
+    WHERE k.fleet_node_id = $2::bigint AND k.revoked_at IS NULL
+    FOR SHARE
+)
 ON CONFLICT (fleet_node_id) DO UPDATE
 SET challenge = EXCLUDED.challenge,
     expires_at = EXCLUDED.expires_at,
@@ -115,14 +137,25 @@ type UpsertFleetNodeAuthChallengeParams struct {
 	ExpiresAt   time.Time
 }
 
-func (q *Queries) UpsertFleetNodeAuthChallenge(ctx context.Context, arg UpsertFleetNodeAuthChallengeParams) error {
-	_, err := q.exec(ctx, q.upsertFleetNodeAuthChallengeStmt, upsertFleetNodeAuthChallenge, arg.Challenge, arg.FleetNodeID, arg.ExpiresAt)
-	return err
+// An active key implies a confirmed Node. The key row lock orders this write
+// with key revocation: a write that waits sees the revoked key and inserts
+// nothing, and revocation deletes a write that commits first.
+func (q *Queries) UpsertFleetNodeAuthChallenge(ctx context.Context, arg UpsertFleetNodeAuthChallengeParams) (int64, error) {
+	result, err := q.exec(ctx, q.upsertFleetNodeAuthChallengeStmt, upsertFleetNodeAuthChallenge, arg.Challenge, arg.FleetNodeID, arg.ExpiresAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
-const upsertFleetNodeSession = `-- name: UpsertFleetNodeSession :exec
+const upsertFleetNodeSession = `-- name: UpsertFleetNodeSession :execrows
 INSERT INTO fleet_node_session (token_hash, fleet_node_id, expires_at)
-VALUES ($1, $2, $3)
+SELECT $1::text, $2::bigint, $3::timestamptz
+WHERE EXISTS (
+    SELECT 1 FROM api_key k
+    WHERE k.fleet_node_id = $2::bigint AND k.revoked_at IS NULL
+    FOR SHARE
+)
 ON CONFLICT (fleet_node_id) DO UPDATE
 SET token_hash = EXCLUDED.token_hash,
     expires_at = EXCLUDED.expires_at,
@@ -135,7 +168,11 @@ type UpsertFleetNodeSessionParams struct {
 	ExpiresAt   time.Time
 }
 
-func (q *Queries) UpsertFleetNodeSession(ctx context.Context, arg UpsertFleetNodeSessionParams) error {
-	_, err := q.exec(ctx, q.upsertFleetNodeSessionStmt, upsertFleetNodeSession, arg.TokenHash, arg.FleetNodeID, arg.ExpiresAt)
-	return err
+// Locks the key as UpsertFleetNodeAuthChallenge does.
+func (q *Queries) UpsertFleetNodeSession(ctx context.Context, arg UpsertFleetNodeSessionParams) (int64, error) {
+	result, err := q.exec(ctx, q.upsertFleetNodeSessionStmt, upsertFleetNodeSession, arg.TokenHash, arg.FleetNodeID, arg.ExpiresAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

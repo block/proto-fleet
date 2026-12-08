@@ -1,8 +1,7 @@
 import { type ReactNode, type RefObject } from "react";
 
 import type { MinerStateSnapshot } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
-import { INACTIVE_PLACEHOLDER } from "@/protoFleet/features/fleetManagement/components/MinerList/constants";
-import { getMinerRackLabel } from "@/protoFleet/features/fleetManagement/utils/minerPlacement";
+import { getMinerRackLabel } from "@/protoFleet/utils/minerPlacement";
 
 import { Alert, Dismiss, Success } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
@@ -13,6 +12,7 @@ import Header from "@/shared/components/Header";
 import Modal from "@/shared/components/Modal";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import Row from "@/shared/components/Row";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 /** Discriminated state of the scan flow, owned by the container. */
 export type ScanPhase =

@@ -4,47 +4,51 @@ import userEvent from "@testing-library/user-event";
 
 import ContainerDiagnosticView from "./ContainerDiagnosticView";
 import { resetPowerFeedBatch } from "./usePowerFeeds";
-import {
-  toCanonicalContainer,
-  toCanonicalContainerTelemetry,
-  toCanonicalSystemInfo,
-} from "@/protoOS/api/adapters/mdkV2/normalize";
-import type { MinerAdapter } from "@/protoOS/api/adapters/types";
+import { toCanonicalContainer, toCanonicalSystemInfo } from "@/protoOS/api/adapters/mdkV2/normalize";
+import type { ContainerSettings, MinerAdapter } from "@/protoOS/api/adapters/types";
 import { useTelemetry } from "@/protoOS/api/hooks/useTelemetry";
+import { recordFanReversalReadback } from "@/protoOS/features/containerHome/hooks/useFanReversalOutcome";
 import { FeedMappingContext, type FeedMappingState } from "@/protoOS/features/feedMapping/feedMappingContext";
 import { tanksFixture } from "@/protoOS/features/tanks/Tanks.fixtures";
 import { asComponentId, asEntityKey, type PlantTelemetry } from "@/protoOS/store/contract";
-import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
+import { pushToast } from "@/shared/features/toaster";
+import { createDeferred } from "@/tests/deferred";
 
 const hosting = vi.hoisted(() => ({ adapter: null as MinerAdapter | null, isFleetHosted: true }));
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({ useMinerHosting: () => hosting }));
 vi.mock("@/protoOS/api/hooks/useTelemetry", () => ({ useTelemetry: vi.fn() }));
 vi.mock("@/shared/features/toaster", () => ({ pushToast: vi.fn(() => 1), updateToast: vi.fn() }));
 
-const deferred = <T,>() => {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-};
+const feedId = (name: string) => asComponentId(`container:ct1:power-feed:${name}`);
 
-const telemetryWithTarget = (value: number) => {
-  const telemetry = createEmptyTelemetryState();
-  telemetry.plant.set(plantId, {
-    componentId: plantId,
-    setpoints: [{ name: "dry_cooler_auto_temp_c", value, unit: "°C" }],
-  });
-  return telemetry;
-};
+/** Switches the Cooling section to its table and returns one reading's value cell. */
+const showTable = () => fireEvent.click(screen.getByRole("button", { name: "Table" }));
+const tableReading = (label: string) =>
+  within(screen.getByLabelText("Cooling readings")).getByText(label, { selector: "dt" }).nextElementSibling;
 
-const openSettingsAndSave = () => {
-  render(<ContainerDiagnosticView />);
-  fireEvent.click(screen.getByRole("button", { name: "Manage" }));
-  fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
-};
+const settings = (overrides: Partial<ContainerSettings> = {}): ContainerSettings => ({
+  supported: true,
+  controls: [
+    { name: "coolant_pump", enabled: true },
+    { name: "dry_cooler", enabled: true },
+    { name: "dry_cooler_auto", enabled: true },
+    { name: "air_conditioner_1", enabled: false },
+    { name: "tank_led_light", enabled: true },
+  ],
+  setpoints: [
+    { name: "coolant_pump_speed_hz", value: 50, unit: "Hz", min: 20, max: 60 },
+    { name: "dry_cooler_auto_temp_c", value: 18, unit: "°C" },
+    { name: "air_conditioner_1_temp_c", value: 24, unit: "°C" },
+  ],
+  mainCircuitBreaker: { closed: true },
+  alarmMute: true,
+  alarmReset: true,
+  dryCoolerFanReversal: { status: { state: "stopped", durationMinutes: 5 } },
+  ...overrides,
+});
 
 const plantId = asComponentId("container:ct1:plant");
 const fanId = asComponentId("container:ct1:fan:dry-cooler-fan-1");
@@ -83,6 +87,7 @@ describe("Container diagnostics", () => {
       powered: true,
       heatRejectionActive: true,
       totalPower: { latest: { value: 124_800, units: "W" } },
+      facilityPower: { latest: { value: 131_400, units: "W" } },
       outsideAmbientTemperature: { latest: { value: 25.5, units: "°C" } },
       inletTemperature: { latest: { value: 33.3, units: "°C" } },
       outletTemperature: { latest: { value: 43.3, units: "°C" } },
@@ -92,14 +97,15 @@ describe("Container diagnostics", () => {
       coolantPumpSpeed: { latest: { value: 50, units: "Hz" } },
       pumpInletPressure: { latest: { value: 194_430, units: "Pa" } },
       pumpOutletPressure: { latest: { value: 293_710, units: "Pa" } },
-      heatRejectionInletPressure: { latest: { value: 194_430, units: "Pa" } },
-      heatRejectionOutletPressure: { latest: { value: 293_710, units: "Pa" } },
+      heatRejectionInletPressure: { latest: { value: 293_710, units: "Pa" } },
+      heatRejectionOutletPressure: { latest: { value: 194_430, units: "Pa" } },
       tankALiquidLevel: { latest: { value: 860, units: "mm" } },
       tankBLiquidLevel: { latest: { value: 870, units: "mm" } },
       alarmActive: false,
       controls: [
         { name: "dry_cooler_auto", enabled: true, stateKnown: true },
         { name: "coolant_pump", enabled: true, stateKnown: true },
+        { name: "tank_led_light", enabled: false, stateKnown: true },
       ],
       setpoints: [{ name: "dry_cooler_auto_temp_c", value: 18, unit: "°C" }],
     });
@@ -112,7 +118,7 @@ describe("Container diagnostics", () => {
 
     useMinerStore.getState().resetDeviceData();
     useMinerStore.getState().systemInfo.setSystemInfo(toCanonicalSystemInfo({ info: { id: "ct1", product: "CT1" } }));
-    useMinerStore.getState().hardware.replaceHardware(fixture.hardware);
+    seedHardware(fixture.hardware);
     useMinerStore.getState().telemetry.mergeTelemetry(fixture.telemetry);
     vi.mocked(useTelemetry).mockReturnValue({
       pending: false,
@@ -134,54 +140,644 @@ describe("Container diagnostics", () => {
     act(() => useMinerStore.getState().ui.setTemperatureUnit("C"));
   });
 
-  test.each([
-    { plant: { outsideAmbientTemperatureC: 20, ambientTemperatureC: 25 }, unit: "C", expected: "20.0°C" },
-    { plant: { outsideAmbientTemperatureC: 0 }, unit: "F", expected: "32.0°F" },
-    { plant: { ambientTemperatureC: 25 }, unit: "C", expected: "25.0°C" },
-    { plant: { insideAmbientTemperatureC: 30 }, unit: "C", expected: "—" },
-  ] as const)("shows outdoor ambient temperature from $plant in $unit", ({ plant, unit, expected }) => {
-    useMinerStore.getState().ui.setTemperatureUnit(unit);
-    useMinerStore.getState().telemetry.mergeTelemetry(toCanonicalContainerTelemetry({}, { plant }, "ct1"));
+  test("shows no summary cards above the sections", () => {
     render(<ContainerDiagnosticView />);
-    expect(screen.getByText("Ambient temperature").nextElementSibling?.textContent).toBe(expected);
+    for (const label of ["State", "Total power", "Ambient temperature", "Pressure delta"]) {
+      expect(screen.queryByText(label)).not.toBeInTheDocument();
+    }
   });
 
-  test.each([
-    { plant: { pumpPressureDiffPa: 68_947.57 }, expected: "10.0 psi" },
-    {
-      plant: { pumpPressureDiffPa: 0, pumpInletPressurePa: 68_947.57, pumpOutletPressurePa: 137_895.14 },
-      expected: "0.0 psi",
-    },
-    { plant: { pumpInletPressurePa: 68_947.57, pumpOutletPressurePa: 137_895.14 }, expected: "10.0 psi" },
-    {
-      plant: { pumpPressureDiffPa: Number.NaN, pumpInletPressurePa: 68_947.57, pumpOutletPressurePa: 137_895.14 },
-      expected: "10.0 psi",
-    },
-    { plant: { pumpInletPressurePa: 68_947.57 }, expected: "—" },
-  ])("shows pump pressure delta $expected from $plant", ({ plant, expected }) => {
-    useMinerStore.getState().telemetry.mergeTelemetry(toCanonicalContainerTelemetry({}, { plant }, "ct1"));
+  test("shows the tabs for the remaining sections and switches among them", async () => {
+    hosting.adapter = coolingAdapter();
     render(<ContainerDiagnosticView />);
-    expect(screen.getByText("Pressure delta").nextElementSibling?.textContent).toBe(expected);
+    expect(
+      within(screen.getAllByTestId("segmented-control")[0])
+        .getAllByRole("button")
+        .map((tab) => tab.textContent),
+    ).toEqual(["All", "Cooling", "Power", "Alarms"]);
+    expect(screen.queryByRole("heading", { name: "Tanks" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /tanks power/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+    expect(screen.getByRole("heading", { name: "Cooling" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Container cooling system schematic" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Pump speed: 50.0 Hz" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Cooling readings")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Power" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
+    expect(screen.getByRole("heading", { name: "Power" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "PDU 1 power" })).toBeInTheDocument();
+    // Lighting sits after the power table now that there is no Controls section.
+    expect(await screen.findByRole("checkbox", { name: "Tank lights" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Cooling" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Alarms" }));
+    expect(screen.getByRole("heading", { name: "Alarms" })).toBeInTheDocument();
+    // Nothing active: the card is only the quiet state, without the title or actions.
+    expect(screen.queryByRole("heading", { name: "Active plant alarms" })).not.toBeInTheDocument();
+    expect(screen.getByText("No active alarms")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /buzzer|Reset alarms/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Controls" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Tank lights" })).not.toBeInTheDocument();
+    // Cooling equipment is controlled under the Cooling schematic now.
+    expect(screen.queryByRole("checkbox", { name: "Coolant pump" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "AC 1" })).not.toBeInTheDocument();
   });
 
-  test("clears ambient temperature and pressure delta when the next snapshot omits them", () => {
-    useMinerStore
-      .getState()
-      .telemetry.mergeTelemetry(
-        toCanonicalContainerTelemetry(
-          {},
-          { plant: { outsideAmbientTemperatureC: 20, pumpPressureDiffPa: 68_947.57 } },
-          "ct1",
-        ),
-      );
+  test("offers the Controllers tab only when this controller serves its diagnostics", () => {
+    hosting.adapter = { getControllerDiagnostics: () => new Promise(() => {}) } as unknown as MinerAdapter;
+    hosting.isFleetHosted = false;
+    try {
+      render(<ContainerDiagnosticView />);
+      expect(screen.getByRole("button", { name: "Controllers" })).toBeInTheDocument();
+    } finally {
+      hosting.isFleetHosted = true;
+    }
+  });
+
+  test("polls plant-level telemetry on every tab", () => {
     render(<ContainerDiagnosticView />);
-    expect(screen.getByText("Ambient temperature").nextElementSibling).toHaveTextContent("20.0°C");
-    expect(screen.getByText("Pressure delta").nextElementSibling).toHaveTextContent("10.0 psi");
+    expect(useTelemetry).toHaveBeenCalledWith({ level: ["miner"] });
+    for (const name of ["Cooling", "Power", "Alarms"]) {
+      vi.mocked(useTelemetry).mockClear();
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(useTelemetry).toHaveBeenCalledWith({ level: ["miner"] });
+    }
+    expect(vi.mocked(useTelemetry).mock.calls.every(([options]) => options?.level?.length === 1)).toBe(true);
+  });
+
+  test("switches the cooling section between the schematic and a table of readings in flow order", () => {
+    render(<ContainerDiagnosticView />);
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+    expect(screen.getByRole("region", { name: "Container cooling system schematic" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Cooling readings")).not.toBeInTheDocument();
+
+    showTable();
+    expect(screen.queryByRole("region", { name: "Container cooling system schematic" })).not.toBeInTheDocument();
+    const table = within(screen.getByLabelText("Cooling readings"));
+    expect(table.getAllByRole("term").map((term) => term.textContent)).toEqual([
+      "Left tank outlet temperature",
+      "Right tank outlet temperature",
+      "Left tank fluid level",
+      "Right tank fluid level",
+      "Pump inlet pressure",
+      "Pump speed",
+      "Pump outlet pressure",
+      "Flow rate",
+      "Dry cooler inlet pressure",
+      "Dry cooler inlet temperature",
+      "Dry cooler outlet pressure",
+    ]);
+    const readings: Array<[string, string]> = [
+      ["Flow rate", "42.6 GPM"],
+      ["Pump speed", "50.0 Hz"],
+      ["Pump inlet pressure", "28.2 psi"],
+      ["Pump outlet pressure", "42.6 psi"],
+      ["Dry cooler inlet pressure", "42.6 psi"],
+      ["Dry cooler outlet pressure", "28.2 psi"],
+    ];
+    for (const [label, value] of readings) expect(tableReading(label)).toHaveTextContent(value);
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /readings/ })).not.toBeInTheDocument();
+
     act(() => {
-      useMinerStore.getState().telemetry.mergeTelemetry(toCanonicalContainerTelemetry({}, { plant: {} }, "ct1"));
+      useMinerStore.getState().telemetry.mergeTelemetry(toCanonicalContainer({}, {}, {}, "ct1", NaN).telemetry);
     });
-    expect(screen.getByText("Ambient temperature").nextElementSibling).toHaveTextContent("—");
-    expect(screen.getByText("Pressure delta").nextElementSibling).toHaveTextContent("—");
+    for (const [label] of readings) expect(tableReading(label)).toHaveTextContent("—");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Diagram" }));
+    expect(screen.getByRole("region", { name: "Container cooling system schematic" })).toBeInTheDocument();
+  });
+
+  test("keeps bank and pump flow in the selected units", () => {
+    useMinerStore.getState().ui.setFlowUnit("L/min");
+    render(<ContainerDiagnosticView />);
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+    expect(screen.getByRole("img", { name: "Flow rate: 161.3 L/min" })).toBeInTheDocument();
+    showTable();
+    expect(tableReading("Flow rate")).toHaveTextContent("161.3 L/min");
+  });
+
+  test("draws the live readings on the cooling schematic", () => {
+    render(<ContainerDiagnosticView />);
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+    expect(screen.getByRole("region", { name: "Left tanks: 43.1 °C, 860.0 mm" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Right tanks: 43.5 °C, 870.0 mm" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Pump speed: 50.0 Hz" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Pump outlet pressure: 42.6 psi" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Dry cooler outlet pressure: 28.2 psi" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "1: 85%, Healthy" })).toBeInTheDocument();
+    // The fan widgets are gone: the schematic is the only fan view.
+    expect(screen.queryByRole("button", { name: /Fan 1 info/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("85% PWM")).not.toBeInTheDocument();
+  });
+
+  test("shows measured fan power and health in the schematic, distinct from missing and stale readings", () => {
+    const show = (coolingFan: { powerW?: number; alarmActive?: boolean }, timestamp?: string) =>
+      act(() => {
+        useMinerStore
+          .getState()
+          .telemetry.mergeTelemetry(
+            toCanonicalContainer(
+              {},
+              {},
+              { timestamp, coolingFans: [{ componentId: "dry-cooler-fan-1", speedPercent: 85, ...coolingFan }] },
+              "ct1",
+              NaN,
+            ).telemetry,
+          );
+      });
+    const fan = () => within(screen.getByRole("region", { name: "Dry cooler fans" })).getByRole("img");
+    render(<ContainerDiagnosticView />);
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+
+    show({ powerW: 3_480 }, new Date().toISOString());
+    expect(fan()).toHaveAccessibleName("1: 85%, power 3.5 kW, Healthy");
+    expect(fan()).toHaveTextContent("3.5 kW");
+
+    show({ powerW: 999.6 }, new Date().toISOString());
+    expect(fan()).toHaveTextContent("1.0 kW");
+
+    show({ powerW: 47 }, new Date().toISOString());
+    expect(fan()).toHaveTextContent("47 W");
+
+    show({ powerW: 0 }, new Date().toISOString());
+    expect(fan()).toHaveTextContent("0 W");
+
+    // Measured draw only: a missing reading is never shown as zero.
+    show({}, new Date().toISOString());
+    expect(fan()).toHaveAccessibleName("1: 85%, Healthy");
+    expect(fan()).not.toHaveTextContent("0 W");
+
+    show({ powerW: 3_480, alarmActive: true }, new Date().toISOString());
+    expect(fan()).toHaveAccessibleName("1: 85%, power 3.5 kW, Fault, critical");
+
+    show({ powerW: 3_480 }, new Date(Date.now() - 60_000).toISOString());
+    expect(fan()).toHaveAccessibleName("1: speed unavailable, power Stale, Healthy");
+    expect(fan()).not.toHaveTextContent("3.5 kW");
+  });
+
+  test("marks fan power stale once its snapshot ages past the plant window", () => {
+    vi.useFakeTimers();
+    try {
+      render(<ContainerDiagnosticView />);
+      fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+      act(() => {
+        useMinerStore.getState().telemetry.mergeTelemetry(
+          toCanonicalContainer(
+            {},
+            {},
+            {
+              timestamp: new Date().toISOString(),
+              coolingFans: [{ componentId: "dry-cooler-fan-1", speedPercent: 85, powerW: 3_480 }],
+            },
+            "ct1",
+            NaN,
+          ).telemetry,
+        );
+      });
+      expect(screen.getByRole("img", { name: "1: 85%, power 3.5 kW, Healthy" })).toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(46_000));
+      expect(screen.getByRole("img", { name: "1: speed unavailable, power Stale, Healthy" })).toBeInTheDocument();
+      expect(screen.queryByText("3.5 kW")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("shows no cooling controls when the adapter cannot read container settings", () => {
+    hosting.adapter = { setContainerControl: vi.fn() } as unknown as MinerAdapter;
+    render(<ContainerDiagnosticView />);
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+    expect(screen.queryByRole("region", { name: /controls$/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/cooling controls/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Coolant pump power" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Manage/ })).not.toBeInTheDocument();
+    // The readings do not depend on the controls.
+    showTable();
+    expect(tableReading("Flow rate")).toHaveTextContent("42.6 GPM");
+  });
+
+  const coolingAdapter = (overrides: Partial<MinerAdapter> = {}) =>
+    ({
+      getContainerSettings: vi.fn().mockResolvedValue(settings()),
+      setContainerControl: vi.fn(),
+      setContainerSetpoint: vi.fn(),
+      setMainCircuitBreakerState: vi.fn(),
+      muteContainerAlarm: vi.fn(),
+      runDryCoolerFanReversal: vi.fn(),
+      getCurrentTelemetry: vi.fn().mockResolvedValue(createEmptyTelemetryState()),
+      ...overrides,
+    }) as unknown as MinerAdapter;
+
+  test("lays out one card per piece of cooling equipment with its switch, setting, and Manage modal", async () => {
+    hosting.adapter = coolingAdapter();
+    render(<ContainerDiagnosticView />);
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+    expect(screen.getByText("Loading cooling controls…")).toBeInTheDocument();
+
+    const pump = within(await screen.findByRole("region", { name: "Coolant pump controls" }));
+    expect(pump.getByRole("checkbox", { name: "Coolant pump power" })).toBeChecked();
+    expect(pump.getByText("50 Hz")).toBeInTheDocument();
+    // Settings are edited in a modal, not inline.
+    expect(pump.queryByLabelText("Pump speed (Hz)")).not.toBeInTheDocument();
+    fireEvent.click(pump.getByRole("button", { name: "Manage coolant pump" }));
+    const pumpModal = within(screen.getByRole("dialog", { name: "Manage pump speed settings" }));
+    expect(pumpModal.getByLabelText("Pump speed (Hz)")).toHaveValue("50");
+    fireEvent.click(pumpModal.getByRole("button", { name: /close/i }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    const cooler = within(screen.getByRole("region", { name: "Dry cooler controls" }));
+    expect(cooler.getByRole("checkbox", { name: "Dry cooler power" })).toBeChecked();
+    expect(cooler.getByText("Auto · 18°C")).toBeInTheDocument();
+    fireEvent.click(cooler.getByRole("button", { name: "Manage dry cooler" }));
+    const coolerModal = within(screen.getByRole("dialog", { name: "Manage dry cooler settings" }));
+    expect(coolerModal.getByRole("button", { name: "Auto" })).toBeInTheDocument();
+    expect(coolerModal.getByLabelText("Target inlet temperature (°C)")).toHaveValue("18");
+    fireEvent.click(coolerModal.getByRole("button", { name: /close/i }));
+
+    const fanReversal = within(screen.getByRole("region", { name: "Fan reversal" }));
+    expect(fanReversal.getByText("5 min")).toBeInTheDocument();
+    expect(fanReversal.getByRole("button", { name: "Run fan reversal" })).toBeInTheDocument();
+    fireEvent.click(fanReversal.getByRole("button", { name: "Manage fan reversal" }));
+    const reversalModal = within(screen.getByRole("dialog", { name: "Manage fan reversal settings" }));
+    const user = userEvent.setup();
+    await user.click(reversalModal.getByRole("button", { name: "Duration" }));
+    const options = await screen.findAllByRole("option", { hidden: true });
+    await user.click(options.find((option) => option.textContent?.includes("10 min"))!);
+    fireEvent.click(reversalModal.getAllByRole("button", { name: "Done" })[0]);
+    expect(fanReversal.getByText("10 min")).toBeInTheDocument();
+
+    const airConditioner = within(screen.getByRole("region", { name: "Air conditioner 1 controls" }));
+    expect(airConditioner.getByRole("checkbox", { name: "Air conditioner 1 power" })).not.toBeChecked();
+    expect(airConditioner.getByText("24°C")).toBeInTheDocument();
+    fireEvent.click(airConditioner.getByRole("button", { name: "Manage air conditioner 1" }));
+    const airModal = within(screen.getByRole("dialog", { name: "Manage air conditioner 1 settings" }));
+    expect(airModal.getByLabelText("Target temperature (°C)")).toHaveValue("24");
+    fireEvent.click(airModal.getByRole("button", { name: /close/i }));
+
+    // Whole-container and non-cooling controls stay out of the Cooling section.
+    expect(screen.queryByRole("region", { name: "Main circuit breaker controls" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Lighting controls" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Tank lights controls" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Container alarms" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Changes save automatically.")).not.toBeInTheDocument();
+  });
+
+  test("shows the main circuit breaker beside the tank lights in the Power section", async () => {
+    hosting.adapter = coolingAdapter();
+    render(<ContainerDiagnosticView />);
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
+    const power = within(screen.getByRole("region", { name: "Power" }));
+    const breaker = within(await power.findByRole("region", { name: "Main circuit breaker controls" }));
+    expect(breaker.getByText("Closed")).toBeInTheDocument();
+    expect(breaker.getByText(/^Affects the whole container\./)).toBeInTheDocument();
+    expect(breaker.getByLabelText("Main circuit breaker closed")).toBeChecked();
+    expect(power.getByRole("checkbox", { name: "Tank lights" })).toBeInTheDocument();
+    // The breaker is not a cooling control.
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+    expect(screen.queryByRole("region", { name: "Main circuit breaker controls" })).not.toBeInTheDocument();
+  });
+
+  test("saves a setting from its Manage modal, confirms it by re-reading, and shows it on the card", async () => {
+    const getContainerSettings = vi
+      .fn()
+      .mockResolvedValueOnce(settings())
+      .mockResolvedValue(
+        settings({
+          setpoints: settings().setpoints.map((item) =>
+            item.name === "coolant_pump_speed_hz" ? { ...item, value: 45 } : item,
+          ),
+        }),
+      );
+    hosting.adapter = coolingAdapter({
+      getContainerSettings,
+      setContainerSetpoint: vi.fn().mockResolvedValue(undefined),
+    });
+    render(<ContainerDiagnosticView />);
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+    const pump = within(await screen.findByRole("region", { name: "Coolant pump controls" }));
+    fireEvent.click(pump.getByRole("button", { name: "Manage coolant pump" }));
+    const modal = within(screen.getByRole("dialog", { name: "Manage pump speed settings" }));
+    const input = modal.getByLabelText("Pump speed (Hz)");
+
+    // Out of the documented range: nothing is sent and the range is spelled out.
+    fireEvent.change(input, { target: { value: "65" } });
+    fireEvent.click(modal.getAllByRole("button", { name: "Save" })[0]);
+    expect(await modal.findByText("Enter a value from 20–60 Hz.")).toBeInTheDocument();
+    expect(hosting.adapter.setContainerSetpoint).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: "45" } });
+    fireEvent.click(modal.getAllByRole("button", { name: "Save" })[0]);
+    await waitFor(() =>
+      expect(hosting.adapter!.setContainerSetpoint).toHaveBeenCalledWith(
+        "coolant_pump_speed_hz",
+        45,
+        expect.anything(),
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Manage pump speed settings" })).not.toBeInTheDocument(),
+    );
+    expect(pump.getByText("45 Hz")).toBeInTheDocument();
+    expect(getContainerSettings).toHaveBeenCalledTimes(2);
+  });
+
+  test("keeps a saved setting on the card after leaving and reopening the Cooling section", async () => {
+    const getContainerSettings = vi
+      .fn()
+      .mockResolvedValueOnce(settings())
+      .mockResolvedValue(
+        settings({
+          setpoints: settings().setpoints.map((item) =>
+            item.name === "coolant_pump_speed_hz" ? { ...item, value: 45 } : item,
+          ),
+        }),
+      );
+    hosting.adapter = coolingAdapter({
+      getContainerSettings,
+      setContainerSetpoint: vi.fn().mockResolvedValue(undefined),
+    });
+    render(<ContainerDiagnosticView />);
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+    const pump = within(await screen.findByRole("region", { name: "Coolant pump controls" }));
+    fireEvent.click(pump.getByRole("button", { name: "Manage coolant pump" }));
+    const modal = within(screen.getByRole("dialog", { name: "Manage pump speed settings" }));
+    fireEvent.change(modal.getByLabelText("Pump speed (Hz)"), { target: { value: "45" } });
+    fireEvent.click(modal.getAllByRole("button", { name: "Save" })[0]);
+    await waitFor(() => expect(pump.getByText("45 Hz")).toBeInTheDocument());
+
+    // The section is hidden on the Power tab; coming back must not fall back to the first read.
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
+    expect(screen.queryByRole("region", { name: "Coolant pump controls" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+    const reopened = within(await screen.findByRole("region", { name: "Coolant pump controls" }));
+    expect(reopened.getByText("45 Hz")).toBeInTheDocument();
+    expect(getContainerSettings).toHaveBeenCalledTimes(2);
+  });
+
+  test("keeps a cooling write and its confirming read alive across a tab change", async () => {
+    const write = createDeferred<void>();
+    let signal: AbortSignal | undefined;
+    const getContainerSettings = vi
+      .fn()
+      .mockResolvedValueOnce(settings())
+      .mockResolvedValue(
+        settings({
+          controls: settings().controls.map((control) =>
+            control.name === "coolant_pump" ? { ...control, enabled: false } : control,
+          ),
+        }),
+      );
+    hosting.adapter = coolingAdapter({
+      getContainerSettings,
+      setContainerControl: vi.fn((_name: string, _value: boolean, params?: { signal?: AbortSignal }) => {
+        signal = params?.signal;
+        return write.promise;
+      }),
+    });
+    render(<ContainerDiagnosticView />);
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+    const pump = within(await screen.findByRole("region", { name: "Coolant pump controls" }));
+    fireEvent.click(pump.getByRole("checkbox", { name: "Coolant pump power" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "Turn off Coolant pump?" })).getByRole("button", { name: "Turn off" }),
+    );
+    await waitFor(() => expect(hosting.adapter!.setContainerControl).toHaveBeenCalledOnce());
+
+    // Leaving for Power while the controller still works on the write neither cancels it nor loses
+    // its confirming read.
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
+    expect(screen.queryByRole("checkbox", { name: "Coolant pump power" })).not.toBeInTheDocument();
+    expect(signal?.aborted).toBe(false);
+    await act(async () => write.resolve());
+    await waitFor(() => expect(getContainerSettings).toHaveBeenCalledTimes(2));
+    expect(pushToast).toHaveBeenCalledWith({ message: "Coolant pump power turned off.", status: "success" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+    expect(screen.getByRole("checkbox", { name: "Coolant pump power" })).not.toBeChecked();
+    expect(hosting.adapter.setContainerControl).toHaveBeenCalledOnce();
+  });
+
+  test("writes the chosen dry cooler mode even when the target's confirming read shows another mode", async () => {
+    const initial = settings();
+    const withTarget = (value: number) =>
+      initial.setpoints.map((item) => (item.name === "dry_cooler_auto_temp_c" ? { ...item, value } : item));
+    const getContainerSettings = vi
+      .fn()
+      .mockResolvedValueOnce(initial)
+      // Another operator switched the cooler to Manual while the target was being saved.
+      .mockResolvedValueOnce(
+        settings({
+          controls: initial.controls.map((item) =>
+            item.name === "dry_cooler_auto" ? { ...item, enabled: false } : item,
+          ),
+          setpoints: withTarget(20),
+        }),
+      )
+      .mockResolvedValue(settings({ setpoints: withTarget(20) }));
+    hosting.adapter = coolingAdapter({
+      getContainerSettings,
+      setContainerSetpoint: vi.fn().mockResolvedValue(undefined),
+      setContainerControl: vi.fn().mockResolvedValue(undefined),
+    });
+    render(<ContainerDiagnosticView />);
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+    const cooler = within(await screen.findByRole("region", { name: "Dry cooler controls" }));
+    fireEvent.click(cooler.getByRole("button", { name: "Manage dry cooler" }));
+    const modal = within(screen.getByRole("dialog", { name: "Manage dry cooler settings" }));
+    fireEvent.change(modal.getByLabelText("Target inlet temperature (°C)"), { target: { value: "20" } });
+    fireEvent.click(modal.getAllByRole("button", { name: "Save" })[0]);
+
+    // The operator saved Auto, so Auto is written back even though the form was already showing it.
+    await waitFor(() =>
+      expect(hosting.adapter!.setContainerControl).toHaveBeenCalledWith("dry_cooler_auto", true, expect.anything()),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Manage dry cooler settings" })).not.toBeInTheDocument(),
+    );
+    expect(cooler.getByText("Auto · 20°C")).toBeInTheDocument();
+  });
+
+  test("switches the dry cooler to manual from its Manage modal, writing the fan speed before the mode", async () => {
+    const manual = { name: "dry_cooler_manual_speed_percent", value: 40, unit: "%" };
+    const initial = settings({ setpoints: [...settings().setpoints, manual] });
+    const getContainerSettings = vi
+      .fn()
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValueOnce(
+        settings({
+          setpoints: [...settings().setpoints, { ...manual, value: 60 }],
+        }),
+      )
+      .mockResolvedValue(
+        settings({
+          controls: initial.controls.map((item) =>
+            item.name === "dry_cooler_auto" ? { ...item, enabled: false } : item,
+          ),
+          setpoints: [...settings().setpoints, { ...manual, value: 60 }],
+        }),
+      );
+    const calls: string[] = [];
+    hosting.adapter = coolingAdapter({
+      getContainerSettings,
+      setContainerSetpoint: vi.fn((name: string) => {
+        calls.push(name);
+        return Promise.resolve();
+      }),
+      setContainerControl: vi.fn((name: string) => {
+        calls.push(name);
+        return Promise.resolve();
+      }),
+    });
+    render(<ContainerDiagnosticView />);
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+    const cooler = within(await screen.findByRole("region", { name: "Dry cooler controls" }));
+    fireEvent.click(cooler.getByRole("button", { name: "Manage dry cooler" }));
+    const modal = within(screen.getByRole("dialog", { name: "Manage dry cooler settings" }));
+    fireEvent.click(modal.getByRole("button", { name: "Manual" }));
+    expect(modal.queryByLabelText("Target inlet temperature (°C)")).not.toBeInTheDocument();
+    const speed = modal.getByLabelText("Fan speed (%)");
+    expect(speed).toHaveValue("40");
+    fireEvent.change(speed, { target: { value: "60" } });
+    fireEvent.click(modal.getAllByRole("button", { name: "Save" })[0]);
+
+    await waitFor(() => expect(calls).toEqual(["dry_cooler_manual_speed_percent", "dry_cooler_auto"]));
+    expect(hosting.adapter.setContainerSetpoint).toHaveBeenCalledWith(
+      "dry_cooler_manual_speed_percent",
+      60,
+      expect.anything(),
+    );
+    expect(hosting.adapter.setContainerControl).toHaveBeenCalledWith("dry_cooler_auto", false, expect.anything());
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Manage dry cooler settings" })).not.toBeInTheDocument(),
+    );
+    expect(cooler.getByText("Manual · 60%")).toBeInTheDocument();
+  });
+
+  test("does not change the dry cooler mode when its target cannot be saved first", async () => {
+    const manual = { name: "dry_cooler_manual_speed_percent", value: 40, unit: "%" };
+    hosting.adapter = coolingAdapter({
+      getContainerSettings: vi.fn().mockResolvedValue(settings({ setpoints: [...settings().setpoints, manual] })),
+      setContainerSetpoint: vi.fn().mockRejectedValue(new Error("Disconnected")),
+    });
+    render(<ContainerDiagnosticView />);
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+    const cooler = within(await screen.findByRole("region", { name: "Dry cooler controls" }));
+    fireEvent.click(cooler.getByRole("button", { name: "Manage dry cooler" }));
+    const modal = within(screen.getByRole("dialog", { name: "Manage dry cooler settings" }));
+    fireEvent.click(modal.getByRole("button", { name: "Manual" }));
+    fireEvent.change(modal.getByLabelText("Fan speed (%)"), { target: { value: "60" } });
+    fireEvent.click(modal.getAllByRole("button", { name: "Save" })[0]);
+
+    expect(await modal.findByText(/Disconnected/)).toBeInTheDocument();
+    expect(hosting.adapter.setContainerSetpoint).toHaveBeenCalledOnce();
+    expect(hosting.adapter.setContainerControl).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Manage dry cooler settings" })).toBeInTheDocument();
+    expect(modal.getAllByRole("button", { name: "Save" })[0]).toBeEnabled();
+    expect(cooler.getByText("Auto · 18°C")).toBeInTheDocument();
+  });
+
+  test("closes the Manage modal after a confirmed save even when live readings cannot be refreshed", async () => {
+    hosting.adapter = coolingAdapter({
+      getContainerSettings: vi
+        .fn()
+        .mockResolvedValueOnce(settings())
+        .mockResolvedValue(
+          settings({
+            setpoints: settings().setpoints.map((item) =>
+              item.name === "coolant_pump_speed_hz" ? { ...item, value: 45 } : item,
+            ),
+          }),
+        ),
+      setContainerSetpoint: vi.fn().mockResolvedValue(undefined),
+      getCurrentTelemetry: vi.fn().mockRejectedValue(new Error("Offline")),
+    });
+    render(<ContainerDiagnosticView />);
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+    const pump = within(await screen.findByRole("region", { name: "Coolant pump controls" }));
+    fireEvent.click(pump.getByRole("button", { name: "Manage coolant pump" }));
+    const modal = within(screen.getByRole("dialog", { name: "Manage pump speed settings" }));
+    fireEvent.change(modal.getByLabelText("Pump speed (Hz)"), { target: { value: "45" } });
+    fireEvent.click(modal.getAllByRole("button", { name: "Save" })[0]);
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Manage pump speed settings" })).not.toBeInTheDocument(),
+    );
+    expect(pump.getByText("45 Hz")).toBeInTheDocument();
+    expect(pushToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringMatching(/saved\. Live readings could not be refreshed\.$/) }),
+    );
+    expect(hosting.adapter.setContainerSetpoint).toHaveBeenCalledOnce();
+  });
+
+  test("keeps Save clickable when a fan reversal starts while the dry cooler modal is open", async () => {
+    hosting.adapter = coolingAdapter();
+    render(<ContainerDiagnosticView />);
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+    const cooler = within(await screen.findByRole("region", { name: "Dry cooler controls" }));
+    fireEvent.click(cooler.getByRole("button", { name: "Manage dry cooler" }));
+    const modal = within(screen.getByRole("dialog", { name: "Manage dry cooler settings" }));
+    const target = modal.getByLabelText("Target inlet temperature (°C)");
+    act(() =>
+      recordFanReversalReadback(useMinerStore.getState().connectionGeneration, {
+        status: { state: "inProgress", durationMinutes: 4 },
+        readAtMs: Date.now(),
+      }),
+    );
+    expect(await modal.findByText("Dry cooler settings are locked while the fan reversal runs.")).toBeInTheDocument();
+    const save = modal.getAllByRole("button", { name: "Save" })[0];
+    expect(save).toBeEnabled();
+
+    // A changed value is refused at the point of writing; nothing is sent.
+    fireEvent.change(target, { target: { value: "20" } });
+    fireEvent.click(save);
+    await waitFor(() => expect(modal.getAllByText(/locked while the fan reversal runs/)).toHaveLength(2));
+    expect(hosting.adapter.setContainerSetpoint).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Manage dry cooler settings" })).toBeInTheDocument();
+
+    // An unchanged value is a no-op and still closes.
+    fireEvent.change(target, { target: { value: "18" } });
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Manage dry cooler settings" })).not.toBeInTheDocument(),
+    );
+    expect(hosting.adapter.setContainerSetpoint).not.toHaveBeenCalled();
+    expect(hosting.adapter.setContainerControl).not.toHaveBeenCalled();
+  });
+
+  test("writes a cooling control from the Cooling section and confirms it by re-reading", async () => {
+    const getContainerSettings = vi
+      .fn()
+      .mockResolvedValueOnce(settings())
+      .mockResolvedValue(
+        settings({
+          controls: settings().controls.map((control) =>
+            control.name === "coolant_pump" ? { ...control, enabled: false } : control,
+          ),
+        }),
+      );
+    hosting.adapter = {
+      getContainerSettings,
+      setContainerControl: vi.fn().mockResolvedValue(undefined),
+      setContainerSetpoint: vi.fn(),
+      getCurrentTelemetry: vi.fn().mockResolvedValue(createEmptyTelemetryState()),
+    } as unknown as MinerAdapter;
+    render(<ContainerDiagnosticView />);
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+    const pump = within(await screen.findByRole("region", { name: "Coolant pump controls" }));
+    fireEvent.click(pump.getByRole("checkbox", { name: "Coolant pump power" }));
+    expect(hosting.adapter.setContainerControl).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: "Turn off Coolant pump?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Turn off" }));
+    await waitFor(() =>
+      expect(hosting.adapter!.setContainerControl).toHaveBeenCalledWith("coolant_pump", false, expect.anything()),
+    );
+    await waitFor(() => expect(pump.getByRole("checkbox", { name: "Coolant pump power" })).not.toBeChecked());
+    expect(getContainerSettings).toHaveBeenCalledTimes(2);
   });
 
   test.each<{ reading: Partial<PlantTelemetry> | undefined; expected: string }>([
@@ -202,809 +798,261 @@ describe("Container diagnostics", () => {
       useMinerStore.getState().telemetry.mergeTelemetry(telemetry);
     }
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     const dot = screen.getByRole("img", { name: `PDU 1 status: ${expected}` });
     expect(dot).toHaveAttribute("title", expected);
-    // Only a status that needs attention is spelled out under the name.
-    const row = within(dot.closest("li")!);
+    // Only a status that needs attention is spelled out beside the name.
+    const row = within(dot.closest("tr")!);
     if (expected === "Online") expect(row.queryByText("Online")).not.toBeInTheDocument();
     else expect(row.getByText(expected)).toBeInTheDocument();
   });
 
   test.each([
-    ["C", "60.0°C"],
-    ["F", "140.0°F"],
-  ] as const)("uses %s for tank card average ASIC temperatures", (unit, expected) => {
-    useMinerStore.getState().ui.setTemperatureUnit(unit);
-    render(<ContainerDiagnosticView />);
-    expect(within(screen.getAllByRole("article")[0]).getByText(expected)).toBeInTheDocument();
-  });
-
-  test("shows unavailable ASIC temperatures without falling back to board sensors", () => {
-    render(<ContainerDiagnosticView />);
-    fireEvent.click(screen.getByRole("button", { name: "Tank 1 info" }));
-    act(() => {
-      useMinerStore.setState((state) => {
-        for (const rollup of state.telemetry.rollupsByEntity.values()) {
-          rollup.averageAsicTemperature = { latest: { value: null, units: "°C" } };
-        }
-      });
-    });
-    const card = within(screen.getByRole("article", { name: "Tank 1" }));
-    expect(card.getByText("Temperature").nextElementSibling).toHaveTextContent("—");
-    expect(card.queryByText("40.0°C")).not.toBeInTheDocument();
-    expect(within(screen.getByRole("dialog")).getByText("Temperature").parentElement).toHaveTextContent("—");
-    expect(screen.queryByText("60.0°C")).not.toBeInTheDocument();
-  });
-
-  test.each([
-    [true, "Active"],
-    [false, "Inactive"],
-    [undefined, "—"],
-  ] as const)("shows alarm activity %s without inventing arming state", (alarmActive, expected) => {
+    [true, "The controller reports an active alarm but does not list it."],
+    [false, "No active alarms"],
+    [undefined, "Alarm state not reported"],
+  ] as const)("describes alarm activity %s without inventing arming state", (alarmActive, expected) => {
     const telemetry = createEmptyTelemetryState();
     telemetry.plant.set(plantId, { componentId: plantId, alarmActive });
     useMinerStore.getState().telemetry.mergeTelemetry(telemetry);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Controls" }));
-    expect(screen.getByText("Alarm").parentElement).toHaveTextContent(expected);
+    fireEvent.click(screen.getByRole("button", { name: "Alarms" }));
+    expect(screen.getByText(expected)).toBeInTheDocument();
     expect(screen.queryByText("Armed")).not.toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "Alarm" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
-  test.each<Partial<PlantTelemetry>>([
-    { controls: [] },
-    { controls: [{ name: "another_control", enabled: true, stateKnown: true }] },
-    { controls: [{ name: "dry_cooler_auto", enabled: true, stateKnown: false }] },
-    { controls: [{ name: "dry_cooler_auto", stateKnown: true }] },
-    { setpoints: [] },
-    { setpoints: [{ name: "another_setpoint", value: 18 }] },
-  ])("disables cooler management for unsupported or unknown settings: %j", (reading) => {
-    hosting.adapter = {
-      setContainerControl: vi.fn(),
-      setContainerSetpoint: vi.fn(),
-    } as unknown as MinerAdapter;
-    const telemetry = createEmptyTelemetryState();
-    telemetry.plant.set(plantId, { componentId: plantId, ...reading });
-    useMinerStore.getState().telemetry.mergeTelemetry(telemetry);
-    render(<ContainerDiagnosticView />);
-    expect(screen.getByRole("button", { name: "Manage" })).toBeDisabled();
-    if (reading.controls) {
-      expect(screen.queryByText("Auto")).not.toBeInTheDocument();
-      expect(screen.queryByText(/target inlet temp/)).not.toBeInTheDocument();
-    }
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(hosting.adapter.setContainerControl).not.toHaveBeenCalled();
-  });
-
-  test("opens advertised manual mode without defaulting it to auto", () => {
-    hosting.adapter = { setContainerControl: vi.fn(), setContainerSetpoint: vi.fn() } as unknown as MinerAdapter;
+  test("lists active alarms by severity with alarm actions", () => {
     const telemetry = createEmptyTelemetryState();
     telemetry.plant.set(plantId, {
       componentId: plantId,
-      controls: [{ name: "dry_cooler_auto", enabled: false, stateKnown: true }],
-      setpoints: [{ name: "dry_cooler_manual_speed_percent", value: 65, unit: "%" }],
+      alarmActive: true,
+      buzzerActive: true,
+      alarmMuteSupported: true,
+      alarms: [
+        { id: "ac-1-fault", name: "air conditioner #1 fault", severity: "error", componentId: "air-conditioner-1" },
+        { id: "psu-limit", name: "power supply over-limit alarm", severity: "error", componentId: "air-conditioner-2" },
+        { id: "breaker", name: "PDU 5 outlet 01 circuit breaker open", severity: "warning" },
+      ],
     });
     useMinerStore.getState().telemetry.mergeTelemetry(telemetry);
     render(<ContainerDiagnosticView />);
-    fireEvent.click(screen.getByRole("button", { name: "Manage" }));
-    expect(screen.getByLabelText("Fan speed (%)")).toHaveValue("65");
-    expect(screen.queryByLabelText("Target inlet temperature (°C)")).not.toBeInTheDocument();
-    screen.getAllByRole("button", { name: "Save" }).forEach((button) => expect(button).toBeEnabled());
-  });
-
-  test("closes settings if advertised support disappears", () => {
-    hosting.adapter = { setContainerControl: vi.fn(), setContainerSetpoint: vi.fn() } as unknown as MinerAdapter;
-    render(<ContainerDiagnosticView />);
-    fireEvent.click(screen.getByRole("button", { name: "Manage" }));
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    act(() => {
-      const telemetry = createEmptyTelemetryState();
-      telemetry.plant.set(plantId, { componentId: plantId, setpoints: [] });
-      useMinerStore.getState().telemetry.mergeTelemetry(telemetry);
-    });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Manage" })).toBeDisabled();
-  });
-
-  test("clears cooling readings when a successful snapshot omits its sensors", () => {
-    const initial = toCanonicalContainer(
-      {},
-      {},
-      {
-        plant: {
-          coolantPumpSpeedHz: 50,
-          pumpInletPressurePa: 194_430,
-          pumpOutletPressurePa: 293_710,
-          heatRejectionInletPressurePa: 194_430,
-          heatRejectionOutletPressurePa: 293_710,
-        },
-      },
-      "ct1",
+    fireEvent.click(screen.getByRole("button", { name: "Alarms" }));
+    const section = within(screen.getByRole("region", { name: "Container alarms" }));
+    const rows = section.getAllByRole("row").slice(1);
+    const cells = rows.map((row) =>
+      within(row)
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent),
     );
-    useMinerStore.getState().hardware.replaceHardware(initial.hardware);
-    useMinerStore.getState().telemetry.mergeTelemetry(initial.telemetry);
-    render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
-    const labels = [
-      "Pump speed",
-      "Pump inlet pressure",
-      "Pump outlet pressure",
-      "Loop inlet pressure",
-      "Loop outlet pressure",
-    ];
-    for (const label of labels) expect(screen.getByText(label).nextElementSibling).not.toHaveTextContent("—");
-    act(() => {
-      useMinerStore.getState().telemetry.mergeTelemetry(toCanonicalContainer({}, {}, {}, "ct1").telemetry);
-    });
-    for (const label of labels) expect(screen.getByText(label).nextElementSibling).toHaveTextContent("—");
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(cells.map((row) => row.slice(0, 3))).toEqual([
+      ["Error", "Air conditioner #1 fault", "Air conditioner 1"],
+      ["Error", "Power supply over-limit alarm", "Air conditioner 2"],
+      ["Warning", "PDU 5 outlet 01 circuit breaker open", "Component unknown"],
+    ]);
+    // The controller does not say when an alarm was raised; the column is when this browser first saw it.
+    expect(section.getByRole("columnheader", { name: "First seen" })).toBeInTheDocument();
+    expect(cells.every((row) => row[3]?.startsWith("Just now"))).toBe(true);
+    expect(section.getByRole("button", { name: "Mute buzzer" })).toBeInTheDocument();
+    // No controls response has said this controller can reset alarms, so there is no Reset button.
+    expect(section.queryByRole("button", { name: "Reset alarms" })).not.toBeInTheDocument();
   });
 
-  test("refreshes telemetry after saving settings", async () => {
-    hosting.adapter = {
-      setContainerSetpoint: vi.fn().mockResolvedValue(undefined),
+  test("switches the tank lights through the shared queue, confirming first and re-reading after", async () => {
+    const lightsOff = settings({
+      controls: settings().controls.map((item) =>
+        item.name === "tank_led_light" ? { ...item, enabled: false } : item,
+      ),
+    });
+    hosting.adapter = coolingAdapter({
+      getContainerSettings: vi.fn().mockResolvedValueOnce(settings()).mockResolvedValue(lightsOff),
       setContainerControl: vi.fn().mockResolvedValue(undefined),
-      getCurrentTelemetry: vi.fn().mockResolvedValue(telemetryWithTarget(19)),
-    } as unknown as MinerAdapter;
-    openSettingsAndSave();
-    await waitFor(() => expect(screen.getByText("19.0°C target inlet temp")).toBeInTheDocument());
-  });
-
-  test("discards a settings refresh that resolves after switching devices", async () => {
-    const response = deferred<ReturnType<typeof createEmptyTelemetryState>>();
-    const getCurrentTelemetry = vi.fn(() => response.promise);
-    hosting.adapter = {
-      setContainerSetpoint: vi.fn().mockResolvedValue(undefined),
-      setContainerControl: vi.fn().mockResolvedValue(undefined),
-      getCurrentTelemetry,
-    } as unknown as MinerAdapter;
-    openSettingsAndSave();
-    await waitFor(() => expect(getCurrentTelemetry).toHaveBeenCalled());
-    await act(async () => {
-      useMinerStore.getState().resetDeviceData();
-      response.resolve(telemetryWithTarget(19));
-    });
-    expect(useMinerStore.getState().telemetry.plant.size).toBe(0);
-  });
-
-  test("does not start an old adapter refresh when devices change during the save", async () => {
-    const control = deferred<void>();
-    const setContainerControl = vi.fn(() => control.promise);
-    const getCurrentTelemetry = vi.fn().mockResolvedValue(telemetryWithTarget(19));
-    hosting.adapter = {
-      setContainerSetpoint: vi.fn().mockResolvedValue(undefined),
-      setContainerControl,
-      getCurrentTelemetry,
-    } as unknown as MinerAdapter;
-    openSettingsAndSave();
-    await waitFor(() => expect(setContainerControl).toHaveBeenCalled());
-    await act(async () => {
-      useMinerStore.getState().resetDeviceData();
-      control.resolve();
-    });
-    expect(getCurrentTelemetry).not.toHaveBeenCalled();
-    expect(useMinerStore.getState().telemetry.plant.size).toBe(0);
-  });
-
-  test("does not overwrite a newer polling response with an older settings refresh", async () => {
-    const response = deferred<ReturnType<typeof createEmptyTelemetryState>>();
-    const getCurrentTelemetry = vi.fn(() => response.promise);
-    hosting.adapter = {
-      setContainerSetpoint: vi.fn().mockResolvedValue(undefined),
-      setContainerControl: vi.fn().mockResolvedValue(undefined),
-      getCurrentTelemetry,
-    } as unknown as MinerAdapter;
-    openSettingsAndSave();
-    await waitFor(() => expect(getCurrentTelemetry).toHaveBeenCalled());
-    await act(async () => {
-      const accept = beginStoreWrite("telemetry:current:hashboard,miner");
-      if (accept()) useMinerStore.getState().telemetry.mergeTelemetry(telemetryWithTarget(20), accept.requestId);
-      response.resolve(telemetryWithTarget(19));
-    });
-    expect(screen.getByText("20.0°C target inlet temp")).toBeInTheDocument();
-  });
-
-  test("renders the aggregate summary and both three-tank banks on All", () => {
-    render(<ContainerDiagnosticView />);
-
-    expect(screen.getByText("124.8 kW")).toBeInTheDocument();
-    expect(screen.getByText("33.3°C → 43.3°C")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Left tanks" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Right tanks" })).toBeInTheDocument();
-    expect(screen.getAllByRole("article")).toHaveLength(6);
-    expect(within(screen.getAllByRole("article")[0]).getByText("48/48")).toBeInTheDocument();
-  });
-
-  test("keeps sparse tank maps in their physical banks and scopes bank commands accordingly", async () => {
-    loadContainer(16);
-    const stopScopedMining = vi.fn().mockResolvedValue(undefined);
-    hosting.adapter = {
-      stopScopedMining,
-      startScopedMining: vi.fn(),
-      getCurrentTelemetry: vi.fn().mockResolvedValue(createEmptyTelemetryState()),
-    } as unknown as MinerAdapter;
-    useMinerStore.setState((state) => {
-      const topology = state.hardware.topology;
-      if (topology?.kind !== "container") throw new Error("Expected container");
-      for (const [id, tank] of topology.tanks) {
-        if (tank.slot === 1 || tank.slot === 2) topology.tanks.delete(id);
-      }
     });
     render(<ContainerDiagnosticView />);
-    const left = within(screen.getByRole("region", { name: "Left tanks" }));
-    const right = within(screen.getByRole("region", { name: "Right tanks" }));
-    expect(left.getAllByRole("article")).toHaveLength(1);
-    expect(left.getByRole("article", { name: "Tank 3" })).toBeInTheDocument();
-    expect(right.getAllByRole("article")).toHaveLength(3);
-    expect(right.getByRole("article", { name: "Tank 4" })).toBeInTheDocument();
-    fireEvent.click(left.getByRole("checkbox", { name: "Left tanks power" }));
-    expect(stopScopedMining).not.toHaveBeenCalled();
-    fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Turn off Left tanks?" })).getByRole("button", { name: "Turn off" }),
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
+    const lights = await screen.findByRole("checkbox", { name: "Tank lights" });
+    expect(lights).toBeChecked();
+    fireEvent.click(lights);
+    expect(hosting.adapter.setContainerControl).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: "Turn off Tank lights?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Turn off" }));
+
+    await waitFor(() =>
+      expect(hosting.adapter!.setContainerControl).toHaveBeenCalledWith("tank_led_light", false, expect.anything()),
     );
-    expect(stopScopedMining).toHaveBeenCalledWith(
-      { modules: Array.from({ length: 16 }, (_, index) => ({ tank: 3, module: index + 1 })) },
-      expect.anything(),
-    );
-    await act(async () => {});
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Tank lights" })).not.toBeChecked());
+    expect(hosting.adapter.getContainerSettings).toHaveBeenCalledTimes(2);
+    expect(pushToast).toHaveBeenCalledWith({ message: "Tank lights turned off.", status: "success" });
   });
 
-  test("keeps tanks with unknown bank positions visible without assigning A/B sensors", () => {
-    useMinerStore.setState((state) => {
-      const topology = state.hardware.topology;
-      if (topology?.kind !== "container") throw new Error("Expected container");
-      for (const tank of topology.tanks.values()) tank.slot = undefined;
-    });
-    render(<ContainerDiagnosticView />);
-    expect(within(screen.getByRole("region", { name: "Other tanks" })).getAllByRole("article")).toHaveLength(6);
-    expect(screen.getByRole("checkbox", { name: "Left tanks power" })).toBeDisabled();
-    expect(screen.getByRole("checkbox", { name: "Right tanks power" })).toBeDisabled();
-  });
-
-  test("does not substitute the common outlet for an unavailable bank outlet", () => {
-    useMinerStore.setState((state) => {
-      state.telemetry.plant.get(plantId)!.outletATemperature = undefined;
-    });
-    render(<ContainerDiagnosticView />);
-    expect(screen.getByText("Left tank outlet temperature").nextElementSibling).toHaveTextContent("—");
-    expect(screen.getByText("Right tank outlet temperature").nextElementSibling).toHaveTextContent("43.5°C");
-    expect(screen.getByText("33.3°C → 43.3°C")).toBeInTheDocument();
-  });
-
-  test.each([undefined, 0])("distinguishes unavailable online-board counts from zero: %s", (onlineBoardCount) => {
-    useMinerStore.setState((state) => {
-      for (const rollup of state.telemetry.rollupsByEntity.values()) rollup.onlineBoardCount = onlineBoardCount;
-    });
-    render(<ContainerDiagnosticView />);
-    const expected = onlineBoardCount === undefined ? "—" : "0/48";
-    const card = within(screen.getByRole("article", { name: "Tank 1" }));
-    expect(card.getByText("Online hashboards").nextElementSibling).toHaveTextContent(expected);
-    fireEvent.click(card.getByRole("button", { name: "Tank 1 info" }));
-    expect(within(screen.getByRole("dialog")).getByText("Online hashboards").parentElement).toHaveTextContent(expected);
-  });
-
-  test("clears summary power, outlet temperature, and derived delta when later snapshots omit readings", () => {
-    const initial = toCanonicalContainer(
-      {},
-      {},
-      { plant: { totalPowerW: 124_800, inletTemperatureC: 33.3, outletTemperatureC: 43.3 } },
-      "ct1",
-    );
-    useMinerStore.getState().hardware.replaceHardware(initial.hardware);
-    useMinerStore.getState().telemetry.mergeTelemetry(initial.telemetry);
-    render(<ContainerDiagnosticView />);
-    expect(screen.getByText("124.8 kW")).toBeInTheDocument();
-    expect(screen.getByText("33.3°C → 43.3°C")).toBeInTheDocument();
-    act(() => {
-      useMinerStore.getState().telemetry.mergeTelemetry(toCanonicalContainer({}, {}, {}, "ct1").telemetry);
-    });
-    for (const label of ["Total power", "Inlet to outlet temperature", "Temperature delta"]) {
-      expect(screen.getByText(label).nextElementSibling).toHaveTextContent("—");
-    }
-  });
-
-  test("clears a missing fan speed without showing the measured-zero gauge", () => {
-    const initial = toCanonicalContainer(
-      {},
-      {},
-      { coolingFans: [{ componentId: "dry-cooler-fan-1", speedPercent: 85 }] },
-      "ct1",
-    );
-    useMinerStore.getState().hardware.replaceHardware(initial.hardware);
-    useMinerStore.getState().telemetry.mergeTelemetry(initial.telemetry);
-    render(<ContainerDiagnosticView />);
-    expect(screen.getByRole("img", { name: "Fan 1 PWM: 85%" })).toBeInTheDocument();
-    act(() => {
-      useMinerStore
-        .getState()
-        .telemetry.mergeTelemetry(
-          toCanonicalContainer({}, {}, { coolingFans: [{ componentId: "dry-cooler-fan-1" }] }, "ct1").telemetry,
-        );
-    });
-    expect(screen.getByRole("img", { name: "Fan 1 PWM: unavailable" })).toHaveTextContent("—");
-    expect(screen.queryByText("85% PWM")).not.toBeInTheDocument();
-    act(() => {
-      useMinerStore
-        .getState()
-        .telemetry.mergeTelemetry(
-          toCanonicalContainer({}, {}, { coolingFans: [{ componentId: "dry-cooler-fan-1", speedPercent: 0 }] }, "ct1")
-            .telemetry,
-        );
-    });
-    expect(screen.getByRole("img", { name: "Fan 1 PWM: 0%" })).not.toHaveTextContent("—");
-    expect(screen.getByText("0% PWM")).toBeInTheDocument();
-  });
-
-  test("shows measured fan power distinct from missing, zero and stale readings", () => {
-    const show = (coolingFan: { powerW?: number }, timestamp?: string) =>
-      act(() => {
-        useMinerStore
-          .getState()
-          .telemetry.mergeTelemetry(
-            toCanonicalContainer(
-              {},
-              {},
-              { timestamp, coolingFans: [{ componentId: "dry-cooler-fan-1", speedPercent: 85, ...coolingFan }] },
-              "ct1",
-            ).telemetry,
-          );
-      });
-    const card = () => within(screen.getByRole("heading", { name: "Fan 1" }).closest("div")!.parentElement!);
-    render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
-
-    show({ powerW: 3_480 }, new Date().toISOString());
-    expect(card().getByText("3.5 kW")).toBeInTheDocument();
-    expect(card().getByText("85% PWM")).toBeInTheDocument();
-    // CT1 cooling fans report no tachometer reading, so no RPM placeholder is shown.
-    expect(card().queryByText(/RPM/)).not.toBeInTheDocument();
-
-    show({ powerW: 999.6 }, new Date().toISOString());
-    expect(card().getByText("1.0 kW")).toBeInTheDocument();
-
-    show({ powerW: 47 }, new Date().toISOString());
-    expect(card().getByText("47 W")).toBeInTheDocument();
-
-    show({ powerW: 0 }, new Date().toISOString());
-    expect(card().getByText("0 W")).toBeInTheDocument();
-
-    show({}, new Date().toISOString());
-    expect(card().getByLabelText("Power unavailable")).toHaveTextContent("— kW");
-    expect(card().queryByText("0 W")).not.toBeInTheDocument();
-
-    show({ powerW: 3_480 }, new Date(Date.now() - 60_000).toISOString());
-    expect(card().getByLabelText("Power stale")).toHaveTextContent("Stale");
-    expect(card().queryByText("3.5 kW")).not.toBeInTheDocument();
-    expect(card().queryByText("85% PWM")).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Fan 1 info" }));
-    const fan = within(screen.getByRole("dialog", { name: "Fan 1 status" }));
-    expect(fan.getByText("Power")).toBeInTheDocument();
-    expect(fan.queryByText("Speed")).not.toBeInTheDocument();
-    expect(fan.getByLabelText("Power stale")).toHaveTextContent("Stale");
-    expect(fan.queryByText("85%")).not.toBeInTheDocument();
-  });
-
-  test("marks fan power stale once its snapshot ages past the plant window", () => {
-    vi.useFakeTimers();
-    try {
-      render(<ContainerDiagnosticView />);
-      fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
-      act(() => {
-        useMinerStore.getState().telemetry.mergeTelemetry(
-          toCanonicalContainer(
-            {},
-            {},
-            {
-              timestamp: new Date().toISOString(),
-              coolingFans: [{ componentId: "dry-cooler-fan-1", speedPercent: 85, powerW: 3_480 }],
-            },
-            "ct1",
-          ).telemetry,
-        );
-      });
-      expect(screen.getByText("85% PWM")).toBeInTheDocument();
-      expect(screen.getByText("3.5 kW")).toBeInTheDocument();
-
-      act(() => vi.advanceTimersByTime(46_000));
-      expect(screen.getByLabelText("Power stale")).toBeInTheDocument();
-      expect(screen.queryByText("3.5 kW")).not.toBeInTheDocument();
-      expect(screen.queryByText("85% PWM")).not.toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test("offers the Controllers tab only when this controller serves its diagnostics", () => {
-    hosting.adapter = { getControllerDiagnostics: () => new Promise(() => {}) } as unknown as MinerAdapter;
+  test("runs Cooling and Power writes through one queue", async () => {
     hosting.isFleetHosted = false;
+    const reread = createDeferred<ContainerSettings>();
+    hosting.adapter = coolingAdapter({
+      getContainerSettings: vi
+        .fn()
+        .mockResolvedValueOnce(settings())
+        .mockImplementationOnce(() => reread.promise)
+        .mockResolvedValue(settings()),
+      setContainerControl: vi.fn().mockResolvedValue(undefined),
+      setMainCircuitBreakerState: vi.fn().mockResolvedValue(undefined),
+    });
     try {
       render(<ContainerDiagnosticView />);
-      expect(screen.getByRole("button", { name: "Controllers" })).toBeInTheDocument();
+      const breaker = await screen.findByLabelText("Main circuit breaker closed");
+      expect(breaker).toBeEnabled();
+      fireEvent.click(screen.getByRole("checkbox", { name: "Coolant pump power" }));
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Turn off" }));
+      await waitFor(() => expect(hosting.adapter!.setContainerControl).toHaveBeenCalledOnce());
+
+      // The pump write is still waiting for its confirming read, so the Power switches wait too.
+      expect(screen.getByLabelText("Main circuit breaker closed")).toBeDisabled();
+      expect(screen.getByRole("checkbox", { name: "Tank lights" })).toBeDisabled();
+      await act(async () => reread.resolve(settings()));
+      await waitFor(() => expect(screen.getByLabelText("Main circuit breaker closed")).toBeEnabled());
     } finally {
       hosting.isFleetHosted = true;
     }
   });
 
-  test("switches among the dry cooler, power, and controls designs", () => {
+  test("follows control states from a telemetry poll sent after the last read, not before it", async () => {
+    hosting.adapter = coolingAdapter();
+    // A poll already in flight when the page opened: its sequence number predates the controls read.
+    const earlier = useMinerStore.getState().beginStoreWrite();
     render(<ContainerDiagnosticView />);
-
-    expect(
-      within(screen.getByTestId("segmented-control"))
-        .getAllByRole("button")
-        .map((tab) => tab.textContent),
-    ).toEqual(["All", "Tanks", "Cooling", "Power", "Controls"]);
-
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Cooling" }));
-    expect(screen.getByRole("heading", { name: "Cooling" })).toBeInTheDocument();
-    expect(screen.getByText("50.0 Hz")).toBeInTheDocument();
-    expect(screen.getByText("85% PWM")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Tanks" })).not.toBeInTheDocument();
-
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
-    expect(screen.getByRole("heading", { name: "Power" })).toBeInTheDocument();
-    expect(screen.getByText("PDU 1")).toBeInTheDocument();
-
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Controls" }));
-    expect(screen.getByRole("heading", { name: "Controls" })).toBeInTheDocument();
-    expect(screen.getByText("Coolant pump")).toBeInTheDocument();
-    expect(screen.getByText("Inactive")).toBeInTheDocument();
-  });
-
-  test.each([
-    { health: "offline", miningStatus: "unknown", label: "Offline", color: "bg-core-accent-fill" },
-    { health: "ok", miningStatus: "stopped", label: "Sleeping", color: "bg-text-primary-30" },
-    { health: "ok", miningStatus: "curtailed", label: "Sleeping", color: "bg-text-primary-30" },
-  ] as const)(
-    "shows a centered $label dot on a neutral miner tile for $miningStatus",
-    ({ health, miningStatus, label, color }) => {
-      const fixture = tanksFixture(1, 1);
-      for (const board of fixture.telemetry.hashboards.values()) {
-        board.health = health;
-        board.miningStatus = miningStatus;
-      }
-      useMinerStore.getState().hardware.replaceHardware(fixture.hardware);
-      useMinerStore.getState().telemetry.mergeTelemetry(fixture.telemetry);
-      render(<ContainerDiagnosticView />);
-      const tile = within(screen.getByRole("group", { name: "Module 1" }));
-      const dot = tile.getByRole("img", { name: label });
-      expect(dot).toHaveClass("rounded-full", "top-1/2", "left-1/2", color);
-      for (const board of tile.getAllByRole("img", { name: /hashboard:/ })) {
-        expect(board).toHaveClass("bg-surface-10");
-        expect(board).not.toHaveClass(color);
-      }
-
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
+    const pump = await screen.findByRole("checkbox", { name: "Coolant pump power" });
+    expect(pump).toBeChecked();
+    const poll = (enabled: boolean, requestId: number) =>
       act(() => {
-        for (const board of fixture.telemetry.hashboards.values()) {
-          board.health = "ok";
-          board.miningStatus = "mining";
-        }
-        useMinerStore.getState().telemetry.mergeTelemetry(fixture.telemetry);
+        const telemetry = createEmptyTelemetryState();
+        telemetry.plant.set(plantId, {
+          componentId: plantId,
+          controls: [{ name: "coolant_pump", enabled, stateKnown: true }],
+        });
+        useMinerStore.getState().telemetry.mergeTelemetry(telemetry, requestId);
       });
-      expect(tile.queryByRole("img", { name: label })).not.toBeInTheDocument();
-    },
-  );
 
-  test.each(["stopped", "curtailed"] as const)(
-    "marks mixed mining and %s hashboards with a module warning until they recover",
-    (miningStatus) => {
-      const fixture = tanksFixture(1, 1);
-      const board = [...fixture.telemetry.hashboards.values()][1];
-      board.miningStatus = miningStatus;
-      useMinerStore.getState().hardware.replaceHardware(fixture.hardware);
-      useMinerStore.getState().telemetry.mergeTelemetry(fixture.telemetry);
-      render(<ContainerDiagnosticView />);
-
-      const tile = within(screen.getByRole("group", { name: "Module 1" }));
-      expect(tile.getByRole("img", { name: "Needs attention" })).toContainElement(tile.getByTestId("alert-icon"));
-      expect(tile.getByRole("img", { name: "mid hashboard: Sleeping" })).toHaveClass("bg-surface-10");
-      expect(tile.queryByRole("img", { name: "Sleeping" })).not.toBeInTheDocument();
-
-      act(() => {
-        board.miningStatus = "mining";
-        useMinerStore.getState().telemetry.mergeTelemetry(fixture.telemetry);
-      });
-      expect(tile.queryByRole("img", { name: "Needs attention" })).not.toBeInTheDocument();
-      expect(tile.getAllByRole("img", { name: /hashboard: Healthy/ })).toHaveLength(3);
-    },
-  );
-
-  test("keeps fault stripes visible when another hashboard is offline", () => {
-    const fixture = tanksFixture(1, 1);
-    const boards = [...fixture.telemetry.hashboards.values()];
-    boards[0].health = "fault";
-    boards[1].health = "offline";
-    boards[1].miningStatus = "unknown";
-    useMinerStore.getState().hardware.replaceHardware(fixture.hardware);
-    useMinerStore.getState().telemetry.mergeTelemetry(fixture.telemetry);
-    render(<ContainerDiagnosticView />);
-    const tile = within(screen.getByRole("group", { name: "Module 1" }));
-    expect(tile.getByRole("img", { name: "left hashboard: Needs attention" })).toHaveClass("bg-intent-critical-fill");
-    expect(tile.queryByRole("img", { name: "Offline" })).not.toBeInTheDocument();
-    expect(tile.queryByRole("img", { name: "Needs attention" })).not.toBeInTheDocument();
+    await poll(false, earlier.requestId);
+    expect(screen.getByRole("checkbox", { name: "Coolant pump power" })).toBeChecked();
+    await poll(false, useMinerStore.getState().beginStoreWrite().requestId);
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Coolant pump power" })).not.toBeChecked());
+    expect(hosting.adapter.setContainerControl).not.toHaveBeenCalled();
   });
 
-  test("shows each hashboard's issue intensity in physical slot order", () => {
-    const fixture = tanksFixture(1, 1);
-    const module = [...fixture.topology.modules.values()][0];
-    module.hashboardIds.forEach((id, index) => {
-      fixture.telemetry.hashboards.set(id, {
-        hashboardId: id,
-        health: "fault",
-        reportedIssueCount: index + 1,
-      });
-    });
-    module.hashboardIds.reverse();
-    useMinerStore.getState().hardware.replaceHardware(fixture.hardware);
-    useMinerStore.getState().telemetry.mergeTelemetry(fixture.telemetry);
-
-    render(<ContainerDiagnosticView />);
-
-    const segments = within(screen.getByRole("group", { name: "Module 1" })).getAllByRole("img");
-    expect(segments).toHaveLength(3);
-    expect(segments[0]).toHaveAccessibleName("left hashboard: Needs attention, 1 reported issue");
-    expect(segments[0]).toHaveClass("bg-intent-critical-fill/20");
-    expect(segments[1]).toHaveAccessibleName("mid hashboard: Needs attention, 2 reported issues");
-    expect(segments[1]).toHaveClass("bg-intent-critical-fill/50");
-    expect(segments[2]).toHaveAccessibleName("right hashboard: Needs attention, 3 reported issues");
-    expect(segments[2]).toHaveClass("bg-intent-critical-fill");
-  });
-
-  test("uses plant-only telemetry outside All and Tanks", () => {
-    render(<ContainerDiagnosticView />);
-    expect(useTelemetry).toHaveBeenLastCalledWith({ level: ["hashboard", "miner"] });
-    for (const name of ["Cooling", "Power", "Controls"]) {
-      fireEvent.mouseDown(screen.getByRole("button", { name }));
-      expect(useTelemetry).toHaveBeenLastCalledWith({ level: ["miner"] });
-    }
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Tanks" }));
-    expect(useTelemetry).toHaveBeenLastCalledWith({ level: ["hashboard", "miner"] });
-  });
-
-  test("preserves column-major module positions and empty slots", () => {
-    const fixture = tanksFixture(1, 3);
-    const tank = [...fixture.topology.tanks.values()][0];
-    tank.moduleLayout = { columns: 8, rows: 2, numbering: "columnMajor" };
-    const missing = tank.moduleIds.splice(1, 1)[0];
-    fixture.topology.modules.delete(missing);
-    useMinerStore.getState().hardware.replaceHardware(fixture.hardware);
-    useMinerStore.getState().telemetry.mergeTelemetry(fixture.telemetry);
-    render(<ContainerDiagnosticView />);
-    expect(screen.getByRole("group", { name: "Module 1" })).toHaveStyle({ gridColumn: "1", gridRow: "2" });
-    expect(screen.getByRole("group", { name: "Module 3" })).toHaveStyle({ gridColumn: "2", gridRow: "2" });
-    expect(screen.queryByRole("group", { name: "Module 2" })).not.toBeInTheDocument();
-  });
-
-  test("opens tank and fan summaries using live readings", () => {
-    render(<ContainerDiagnosticView />);
-    fireEvent.click(screen.getByRole("button", { name: "Tank 1 info" }));
-    const tank = within(screen.getByRole("dialog", { name: "Tank 1 status" }));
-    expect(tank.queryByText(/not yet available/i)).not.toBeInTheDocument();
-    expect(tank.getByText("48/48")).toBeInTheDocument();
-    expect(tank.getByText("60.0°C")).toBeInTheDocument();
-    fireEvent.click(tank.getByRole("button", { name: "Close dialog" }));
-    fireEvent.click(screen.getByRole("button", { name: "Fan 1 info" }));
-    const fan = within(screen.getByRole("dialog", { name: "Fan 1 status" }));
-    expect(fan.queryByText(/not yet available/i)).not.toBeInTheDocument();
-    expect(fan.getByText("85%")).toBeInTheDocument();
-    expect(fan.getByText("Healthy")).toBeInTheDocument();
-    act(() => {
-      const telemetry = createEmptyTelemetryState();
-      telemetry.fans.set(fanId, {
-        componentId: fanId,
-        health: "fault",
-        speedPercent: { latest: { value: 15, units: "%" } },
-      });
-      useMinerStore.getState().telemetry.mergeTelemetry(telemetry);
-    });
-    expect(fan.getByText("15%")).toBeInTheDocument();
-    expect(fan.getByText("Fault")).toBeInTheDocument();
-  });
-
-  test("keeps bank and pump flow in the selected units", () => {
-    render(<ContainerDiagnosticView />);
-    expect(screen.getAllByText("42.6 GPM")).toHaveLength(2);
-    expect(screen.getByText("50.0 Hz input, 42.6 GPM")).toBeInTheDocument();
-    act(() => useMinerStore.getState().ui.setFlowUnit("L/min"));
-    expect(screen.getAllByText("161.3 L/min")).toHaveLength(2);
-    expect(screen.getByText("50.0 Hz input, 161.3 L/min")).toBeInTheDocument();
-    expect(screen.queryByText(/GPM/)).not.toBeInTheDocument();
-  });
-
-  test("shows pump metrics and one global tank light control", () => {
-    render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Controls" }));
-    expect(screen.getByText("50.0 Hz input, 42.6 GPM")).toBeInTheDocument();
-    expect(screen.queryByText(/controls are not available/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "Tank lights" })).toBeDisabled();
-    expect(screen.queryByRole("checkbox", { name: "Tank A light" })).not.toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "AC 1" })).toBeDisabled();
-  });
-
-  test.each(["unknown", "poweringOn", "poweringOff"] as const)(
-    "disables tank and bank power when state is %s",
-    async (miningStatus) => {
-      hosting.adapter = { startScopedMining: vi.fn(), stopScopedMining: vi.fn() } as unknown as MinerAdapter;
-      const fixture = tanksFixture(6, 1);
-      fixture.telemetry.rollupsByEntity.forEach((rollup) => {
-        rollup.miningStatus = miningStatus;
-      });
-      useMinerStore.getState().telemetry.mergeTelemetry(fixture.telemetry);
-      render(<ContainerDiagnosticView />);
-      const tank = screen.getByRole("checkbox", { name: "Tank 1 power" });
-      expect(tank).toBeDisabled();
-      expect(screen.getByRole("checkbox", { name: "Left tanks power" })).toBeDisabled();
-      if (miningStatus === "poweringOn") expect(tank).toBeChecked();
-      await userEvent.click(tank);
-      expect(hosting.adapter.startScopedMining).not.toHaveBeenCalled();
-      expect(hosting.adapter.stopScopedMining).not.toHaveBeenCalled();
-      if (miningStatus === "unknown") expect(screen.queryByText("Not mining")).not.toBeInTheDocument();
-    },
-  );
-
-  test("sends only the selected tank or bank's modules and serializes power commands", async () => {
-    loadContainer(16);
-    const command = deferred<void>();
-    const stopScopedMining = vi.fn().mockReturnValue(command.promise);
-    hosting.adapter = {
-      startScopedMining: vi.fn(),
-      stopScopedMining,
-      getCurrentTelemetry: vi.fn().mockResolvedValue(createEmptyTelemetryState()),
-    } as unknown as MinerAdapter;
-    render(<ContainerDiagnosticView />);
-    fireEvent.click(screen.getByRole("checkbox", { name: "Tank 1 power" }));
-    expect(stopScopedMining).not.toHaveBeenCalled();
-    expect(screen.getByRole("checkbox", { name: "Tank 1 power" })).toBeChecked();
-    fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Turn off Tank 1?" })).getByRole("button", { name: "Cancel" }),
-    );
-    expect(stopScopedMining).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Tank 1 power" }));
-    fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Turn off Tank 1?" })).getByRole("button", { name: "Turn off" }),
-    );
-    expect(stopScopedMining).toHaveBeenCalledWith(
-      { modules: Array.from({ length: 16 }, (_, index) => ({ tank: 1, module: index + 1 })) },
-      expect.anything(),
-    );
-    expect(screen.getByRole("checkbox", { name: "Left tanks power" })).toBeDisabled();
-    await act(async () => command.resolve());
-    fireEvent.click(screen.getByRole("checkbox", { name: "Left tanks power" }));
-    expect(stopScopedMining).toHaveBeenCalledTimes(1);
-    fireEvent.click(
-      within(screen.getByRole("dialog", { name: "Turn off Left tanks?" })).getByRole("button", { name: "Turn off" }),
-    );
-    const scope = stopScopedMining.mock.calls[1][0] as { modules: { tank: number }[] };
-    expect(scope.modules).toHaveLength(48);
-    expect(new Set(scope.modules.map((module) => module.tank))).toEqual(new Set([1, 2, 3]));
-    await act(async () => {});
-  });
-
-  test.each(["Tank 1", "Left tanks"])(
-    "confirms turning on %s and allows dismissal without a command",
-    async (label) => {
-      loadContainer(16);
-      const fixture = tanksFixture(6);
-      fixture.telemetry.rollupsByEntity.forEach((rollup) => {
-        rollup.miningStatus = "stopped";
-      });
-      useMinerStore.getState().telemetry.mergeTelemetry(fixture.telemetry);
-      const startScopedMining = vi.fn().mockResolvedValue(undefined);
-      hosting.adapter = {
-        startScopedMining,
-        stopScopedMining: vi.fn(),
-        getCurrentTelemetry: vi.fn().mockResolvedValue(createEmptyTelemetryState()),
-      } as unknown as MinerAdapter;
-      render(<ContainerDiagnosticView />);
-      fireEvent.click(screen.getByRole("checkbox", { name: `${label} power` }));
-      expect(startScopedMining).not.toHaveBeenCalled();
-      fireEvent.keyDown(document, { key: "Escape" });
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      expect(startScopedMining).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole("checkbox", { name: `${label} power` }));
-      fireEvent.click(
-        within(screen.getByRole("dialog", { name: `Turn on ${label}?` })).getByRole("button", { name: "Turn on" }),
-      );
-      await waitFor(() => expect(startScopedMining).toHaveBeenCalledOnce());
-      const scope = startScopedMining.mock.calls[0][0];
-      expect(scope.modules).toHaveLength(label === "Tank 1" ? 16 : 48);
-    },
-  );
-
-  test("writes supported controls and refreshes without optimistic state", async () => {
-    const command = deferred<void>();
-    const setContainerControl = vi.fn(() => command.promise);
-    hosting.adapter = {
-      setContainerControl,
-      getCurrentTelemetry: vi.fn().mockResolvedValue(createEmptyTelemetryState()),
-    } as unknown as MinerAdapter;
-    render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Controls" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Coolant pump" }));
-    expect(setContainerControl).toHaveBeenCalledWith("coolant_pump", false, expect.anything());
-    expect(screen.getByRole("checkbox", { name: "Coolant pump" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Coolant pump" })).toBeDisabled();
-    await act(async () => command.resolve());
-    expect(hosting.adapter.getCurrentTelemetry).toHaveBeenCalledWith(["miner"]);
-  });
-
-  test("does not repeat a successful control command when refresh fails", async () => {
-    const setContainerControl = vi.fn().mockResolvedValue(undefined);
-    hosting.adapter = {
-      setContainerControl,
-      getCurrentTelemetry: vi.fn().mockRejectedValue(new Error("Refresh failed")),
-    } as unknown as MinerAdapter;
-    render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Controls" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Coolant pump" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Command sent.");
-    expect(setContainerControl).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("checkbox", { name: "Coolant pump" })).toBeEnabled();
-  });
-
-  test("reports control failures without changing the displayed state", async () => {
-    hosting.adapter = {
-      setContainerControl: vi.fn().mockRejectedValue(new Error("Command rejected")),
-      getCurrentTelemetry: vi.fn(),
-    } as unknown as MinerAdapter;
-    render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Controls" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Coolant pump" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not change the control.");
-    expect(screen.getByRole("checkbox", { name: "Coolant pump" })).toBeChecked();
-    expect(hosting.adapter.getCurrentTelemetry).not.toHaveBeenCalled();
-  });
-
-  test("does not refresh the previous device when a control completes after switching devices", async () => {
-    const command = deferred<void>();
-    const getCurrentTelemetry = vi.fn();
-    hosting.adapter = {
-      setContainerControl: vi.fn(() => command.promise),
-      getCurrentTelemetry,
-    } as unknown as MinerAdapter;
-    render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Controls" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Coolant pump" }));
-    await act(async () => {
-      useMinerStore.getState().resetDeviceData();
-      command.resolve();
-    });
-    expect(getCurrentTelemetry).not.toHaveBeenCalled();
-  });
-
-  test("discards control telemetry returned after switching devices", async () => {
-    const response = deferred<ReturnType<typeof createEmptyTelemetryState>>();
-    const getCurrentTelemetry = vi.fn(() => response.promise);
-    hosting.adapter = {
-      setContainerControl: vi.fn().mockResolvedValue(undefined),
-      getCurrentTelemetry,
-    } as unknown as MinerAdapter;
-    render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Controls" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Coolant pump" }));
-    await waitFor(() => expect(getCurrentTelemetry).toHaveBeenCalled());
-    await act(async () => {
-      useMinerStore.getState().resetDeviceData();
-      response.resolve(telemetryWithTarget(19));
-    });
-    expect(useMinerStore.getState().telemetry.plant.size).toBe(0);
-  });
-
-  const addFeeds = (states: Array<"ENABLED" | "DISABLED" | "UNSPECIFIED">) => {
+  const addFeeds = (
+    states: Array<"ENABLED" | "DISABLED" | "UNSPECIFIED">,
+    readings: Array<Partial<PlantTelemetry>> = [],
+  ) => {
     const state = useMinerStore.getState();
     const owner = state.hardware.plant.get(pduId)!.ref.owner;
     const plant = new Map(state.hardware.plant);
     const telemetry = createEmptyTelemetryState();
     states.forEach((feedState, index) => {
       const name = `PDU 1-outlet-0${index + 1}`;
-      const id = asComponentId(`container:ct1:power-feed:${name}`);
+      const id = feedId(name);
       plant.set(id, { ref: { id, kind: "plant", owner }, kind: "powerFeed", name });
-      telemetry.plant.set(id, { componentId: id, operatingState: `POWER_FEED_STATE_${feedState}` });
+      telemetry.plant.set(id, {
+        componentId: id,
+        operatingState: `POWER_FEED_STATE_${feedState}`,
+        ...readings[index],
+      });
     });
-    state.hardware.replaceHardware({ ...state.hardware, plant });
+    seedHardware({ ...state.hardware, plant });
     state.telemetry.mergeTelemetry(telemetry);
   };
+
+  test("shows PDU electrical readings and lists each outlet with its module and readings", () => {
+    const reading = (value: number, units: "W" | "V" | "A" | "kWh") => ({ latest: { value, units } });
+    const telemetry = createEmptyTelemetryState();
+    telemetry.plant.set(pduId, {
+      componentId: pduId,
+      powered: true,
+      health: "ok",
+      totalPower: reading(61_250, "W"),
+      activeEnergy: reading(12_345.6, "kWh"),
+      voltageAb: reading(480.1, "V"),
+      voltageBc: reading(479.6, "V"),
+      voltageCa: reading(481.2, "V"),
+      currentA: reading(72.4, "A"),
+      currentB: reading(71.9, "A"),
+      currentC: reading(73.1, "A"),
+    });
+    useMinerStore.getState().telemetry.mergeTelemetry(telemetry);
+    addFeeds(
+      ["ENABLED", "DISABLED"],
+      [
+        { phase: "PHASE_A", totalPower: reading(3_120, "W"), current: reading(6.5, "A"), voltage: reading(479.8, "V") },
+        { phase: "PHASE_B" },
+      ],
+    );
+    // One board reports the outlet that feeds it, which names the module on that outlet.
+    const topology = useMinerStore.getState().hardware.topology;
+    if (topology?.kind !== "container") throw new Error("expected a container");
+    const module = [...topology.modules.values()].find((item) => item.location?.moduleSlot === 1)!;
+    const tank = topology.tanks.get(module.tankId!)!;
+    const boardId = module.hashboardIds[0];
+    const hashboards = new Map(topology.hashboards);
+    hashboards.set(boardId, { ...hashboards.get(boardId)!, powerFeedId: "PDU 1-outlet-01" });
+    const hardware = useMinerStore.getState().hardware;
+    seedHardware({ ...hardware, topology: { ...topology, hashboards } });
+    render(<ContainerDiagnosticView />);
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
+    // One table: the container, then each PDU, with power, current, and voltage before the switch.
+    const header = screen.getAllByRole("row")[0];
+    expect(header).toHaveTextContent(/^Source\s*Power\s*Current\s*Voltage\s*Switch$/);
+    const row = (name: string) => screen.getByRole("checkbox", { name }).closest("tr")!;
+    const cells = (name: string) =>
+      within(row(name))
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent);
+    // The container reads facility power, the same figure as Home.
+    expect(cells("All PDUs power")).toEqual(["ContainerAll PDUs", "131.4 kW", "—", "—", ""]);
+    // Three-phase readings read as one number: total current, mean line voltage. Phones fold
+    // current and voltage under power instead.
+    expect(cells("PDU 1 power")).toEqual(["PDU 11 of 2 off", "61.3 kW217.4 A · 480.3 V", "217.4 A", "480.3 V", ""]);
+    expect(screen.queryByText("72.4 / 71.9 / 73.1 A")).not.toBeInTheDocument();
+    expect(screen.queryByText("Energy")).not.toBeInTheDocument();
+    expect(screen.queryByText("Outlets on")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "PDU 1 outlets" }));
+    const rows = within(screen.getByRole("rowgroup", { name: "PDU 1 outlets" })).getAllByRole("row");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent(`T${tank.slot}-M01Outlet 013.1 kW6.5 A · 480 V6.5 A480 V`);
+    expect(within(rows[0]).getByRole("img", { name: `T${tank.slot}-M01 status: Online` })).toBeInTheDocument();
+    expect(rows[1]).toHaveTextContent("Outlet 02———");
+    expect(within(rows[1]).getByRole("img", { name: "Outlet 02 status: Offline" })).toBeInTheDocument();
+  });
+
+  test("reads the container's current and voltage from its phases", () => {
+    const state = useMinerStore.getState();
+    const owner = state.hardware.plant.get(pduId)!.ref.owner;
+    const plant = new Map(state.hardware.plant);
+    const telemetry = createEmptyTelemetryState();
+    for (const [phase, watts] of [
+      ["PHASE_A", 41_200],
+      ["PHASE_B", 41_500],
+      ["PHASE_C", 42_100],
+    ] as const) {
+      const id = asComponentId(`container:ct1:phase:${phase}`);
+      plant.set(id, { ref: { id, kind: "plant", owner }, kind: "phase", name: phase });
+      telemetry.plant.set(id, {
+        componentId: id,
+        phase,
+        totalPower: { latest: { value: watts, units: "W" } },
+        current: { latest: { value: 86.2, units: "A" } },
+        voltage: { latest: { value: 277.4, units: "V" } },
+      });
+    }
+    seedHardware({ ...state.hardware, plant });
+    state.telemetry.mergeTelemetry(telemetry);
+    render(<ContainerDiagnosticView />);
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
+    const row = screen.getByRole("checkbox", { name: "All PDUs power" }).closest("tr")!;
+    expect(row).toHaveTextContent("258.6 A");
+    expect(row).toHaveTextContent("277.4 V");
+  });
 
   test.each([
     ["PDU 1 power", "PDU 1"],
@@ -1017,7 +1065,7 @@ describe("Container diagnostics", () => {
     } as unknown as MinerAdapter;
     addFeeds(["ENABLED", "ENABLED"]);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     expect(screen.getByRole("checkbox", { name })).toBeChecked();
     fireEvent.click(screen.getByRole("checkbox", { name }));
     expect(setPowerFeedState).not.toHaveBeenCalled();
@@ -1039,7 +1087,7 @@ describe("Container diagnostics", () => {
     } as unknown as MinerAdapter;
     addFeeds(["ENABLED", "DISABLED"]);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     expect(screen.getByRole("checkbox", { name: "PDU 1 power" })).not.toBeChecked();
     expect(screen.getByText("1 of 2 off")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "PDU 1 power" }));
@@ -1059,16 +1107,17 @@ describe("Container diagnostics", () => {
     } as unknown as MinerAdapter;
     addFeeds(["ENABLED", "DISABLED"]);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     const toggle = screen.getByRole("button", { name: "PDU 1 outlets" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("region", { name: "PDU 1 outlets" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("rowgroup", { name: "PDU 1 outlets" })).not.toBeInTheDocument();
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
-    // The outlets open inside the row of the PDU they belong to.
-    expect(toggle.closest("li")).toContainElement(screen.getByRole("region", { name: "PDU 1 outlets" }));
-    const region = within(screen.getByRole("region", { name: "PDU 1 outlets" }));
+    // The outlets open directly under the row of the PDU they belong to.
+    const outlets = screen.getByRole("rowgroup", { name: "PDU 1 outlets" });
+    expect(toggle.closest("tbody")!.nextElementSibling).toBe(outlets);
+    const region = within(outlets);
     expect(region.getByRole("checkbox", { name: "PDU 1-outlet-01 power" })).toBeChecked();
     expect(region.getByRole("checkbox", { name: "PDU 1-outlet-02 power" })).not.toBeChecked();
     expect(region.getByRole("img", { name: "Outlet 02 status: Offline" })).toBeInTheDocument();
@@ -1081,7 +1130,7 @@ describe("Container diagnostics", () => {
     expect(setPowerFeedState).toHaveBeenCalledWith("PDU 1-outlet-01", false, expect.anything());
 
     fireEvent.click(toggle);
-    expect(screen.queryByRole("region", { name: "PDU 1 outlets" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("rowgroup", { name: "PDU 1 outlets" })).not.toBeInTheDocument();
   });
 
   test("locks PDU switches while an outlet mapping run is active", () => {
@@ -1092,7 +1141,7 @@ describe("Container diagnostics", () => {
         <ContainerDiagnosticView />
       </FeedMappingContext.Provider>,
     );
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     expect(screen.getByText(/Outlet mapping is running/)).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "PDU 1 power" })).toBeDisabled();
     expect(screen.getByRole("checkbox", { name: "All PDUs power" })).toBeDisabled();
@@ -1108,7 +1157,7 @@ describe("Container diagnostics", () => {
     } as unknown as MinerAdapter;
     addFeeds(["ENABLED", "ENABLED"]);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "PDU 1 power" }));
     fireEvent.click(screen.getByRole("button", { name: "Power off" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("power-cycling outlets");
@@ -1123,7 +1172,7 @@ describe("Container diagnostics", () => {
     } as unknown as MinerAdapter;
     addFeeds(["ENABLED", "ENABLED"]);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "PDU 1 power" }));
     fireEvent.click(screen.getByRole("button", { name: "Power off" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("No outlets were switched");
@@ -1139,14 +1188,14 @@ describe("Container diagnostics", () => {
     } as unknown as MinerAdapter;
     addFeeds(["ENABLED"]);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "PDU 1 power" }));
     fireEvent.click(screen.getByRole("button", { name: "Power off" }));
     await waitFor(() => expect(setPowerFeedState).toHaveBeenCalledOnce());
 
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Tanks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cooling" }));
     expect(screen.queryByRole("checkbox", { name: "PDU 1 power" })).not.toBeInTheDocument();
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     expect(screen.getByRole("checkbox", { name: "PDU 1 power" })).toBeDisabled();
 
     await act(async () => finish());
@@ -1161,7 +1210,7 @@ describe("Container diagnostics", () => {
     } as unknown as MinerAdapter;
     addFeeds(["ENABLED", "ENABLED"]);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "PDU 1 power" }));
     fireEvent.click(screen.getByRole("button", { name: "Power off" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not switch 1 of 2 outlets.");
@@ -1176,7 +1225,7 @@ describe("Container diagnostics", () => {
     hosting.adapter = (supported ? { setPowerFeedState: vi.fn() } : {}) as unknown as MinerAdapter;
     addFeeds([...states]);
     render(<ContainerDiagnosticView />);
-    fireEvent.mouseDown(screen.getByRole("button", { name: "Power" }));
+    fireEvent.click(screen.getByRole("button", { name: "Power" }));
     expect(screen.getByRole("checkbox", { name: "PDU 1 power" })).toBeDisabled();
     expect(screen.getByRole("checkbox", { name: "All PDUs power" })).toBeDisabled();
   });

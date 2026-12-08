@@ -12,14 +12,14 @@ import { useSitesContext } from "@/protoFleet/api/SitesContext";
 import { useContainers } from "@/protoFleet/api/useContainers";
 import { useSiteStats } from "@/protoFleet/api/useSiteStats";
 import { useTelemetryMetrics } from "@/protoFleet/api/useTelemetryMetrics";
-import { useActiveSite } from "@/protoFleet/components/PageHeader/SitePicker";
+import { DeviceSetPerformanceSection } from "@/protoFleet/components/DeviceSetPerformanceSection";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import BuildingModals from "@/protoFleet/features/buildings/components/BuildingModals";
 import BuildingSummaryCard from "@/protoFleet/features/buildings/components/BuildingSummaryCard";
 import { useBuildingModals } from "@/protoFleet/features/buildings/hooks/useBuildingModals";
 import ContainerCard from "@/protoFleet/features/containers/ContainerCard";
-import { DeviceSetPerformanceSection } from "@/protoFleet/features/groupManagement/components/DeviceSetPerformanceSection";
 import { entityScopeTarget, useSyncScopeToEntity } from "@/protoFleet/hooks/useSyncScopeToEntity";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { useDuration, useHasPermission, useSetDuration } from "@/protoFleet/store";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 import { Alert } from "@/shared/assets/icons";
@@ -463,7 +463,15 @@ const SiteDetailPage = () => {
                 <DurationSelector duration={duration} durations={fleetDurations} onSelect={setDuration} />
               </div>
             </div>
-            <DeviceSetPerformanceSection className="p-2" duration={duration} gapClassName="gap-1" metrics={metrics} />
+            {/* GetCombinedMetrics returns display units. The legacy "auto" guess reads a
+                container above 100 kW as watts and shows it 1,000 times too small. */}
+            <DeviceSetPerformanceSection
+              className="p-2"
+              duration={duration}
+              gapClassName="gap-1"
+              inputUnits="display"
+              metrics={metrics}
+            />
           </div>
         ) : null}
       </div>

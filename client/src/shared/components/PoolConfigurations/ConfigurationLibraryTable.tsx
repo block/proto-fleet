@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import List from "@/shared/components/List";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { useWindowDimensions } from "@/shared/hooks/useWindowDimensions";
 
 export interface LibraryConfiguration {
@@ -59,7 +60,9 @@ export function ConfigurationLibraryTable<T extends LibraryConfiguration>({
         destination: {
           width: "w-1/3 min-w-56 phone:min-w-24",
           allowWrap: true,
-          component: (configuration) => <span className="break-all">{configuration.pools[0]?.url || "—"}</span>,
+          component: (configuration) => (
+            <span className="break-all">{configuration.pools[0]?.url || INACTIVE_PLACEHOLDER}</span>
+          ),
         },
         assigned: {
           width: "w-1/3 min-w-40 phone:min-w-20",

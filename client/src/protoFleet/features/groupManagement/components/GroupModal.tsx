@@ -7,7 +7,7 @@ import MinerSelectionList, { type MinerSelectionListHandle } from "@/protoFleet/
 import { Alert } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
 import Callout from "@/shared/components/Callout";
-import Dialog from "@/shared/components/Dialog";
+import { ConfirmDialog } from "@/shared/components/Dialog";
 import Input from "@/shared/components/Input";
 import Modal from "@/shared/components/Modal";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
@@ -208,23 +208,15 @@ const GroupModal = ({ show, onDismiss, onSuccess, group }: GroupModalProps) => {
       </Modal>
 
       {showDeleteConfirm && group ? (
-        <Dialog
+        <ConfirmDialog
           title={`Delete "${group.label}"?`}
           subtitle="This action cannot be undone. The miners in this group will not be affected."
+          confirmText="Delete"
+          confirmVariant={variants.danger}
+          busy={isDeleting}
+          whileBusy="dismissible"
+          onConfirm={handleDelete}
           onDismiss={() => setShowDeleteConfirm(false)}
-          buttons={[
-            {
-              text: "Cancel",
-              onClick: () => setShowDeleteConfirm(false),
-              variant: variants.secondary,
-            },
-            {
-              text: "Delete",
-              onClick: handleDelete,
-              variant: variants.danger,
-              loading: isDeleting,
-            },
-          ]}
         />
       ) : null}
     </>

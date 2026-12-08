@@ -3,7 +3,7 @@ import { type ReactNode } from "react";
 import { Alert } from "@/shared/assets/icons";
 import { type ButtonProps } from "@/shared/components/ButtonGroup";
 import Callout from "@/shared/components/Callout";
-import Dialog from "@/shared/components/Dialog";
+import Dialog, { getConfirmActions } from "@/shared/components/Dialog";
 import Modal from "@/shared/components/Modal";
 
 export const ActionModal = ({
@@ -37,28 +37,18 @@ export const ActionModal = ({
   onSubmit: () => void;
   onDismiss: () => void;
 }) => {
-  const dismissalLocked = busy && !allowDismissWhileBusy;
-  const submit = () => {
-    if (valid && !busy && !readOnly) onSubmit();
-  };
-  const confirmButton: ButtonProps = {
-    text: confirm,
-    variant: confirmVariant,
-    onClick: submit,
-    loading: busy,
-    disabled: !valid || readOnly,
-  };
-  const buttons: ButtonProps[] = [
-    {
-      text: cancel,
-      variant: "secondary",
-      onClick: () => {
-        onDismiss();
-      },
-      disabled: dismissalLocked,
+  const { buttons, onDismiss: dismiss } = getConfirmActions({
+    confirmText: confirm,
+    confirmVariant,
+    confirmDisabled: !valid || readOnly,
+    cancelText: cancel,
+    busy,
+    whileBusy: allowDismissWhileBusy ? "dismissible" : "locked",
+    onConfirm: () => {
+      if (valid && !busy && !readOnly) onSubmit();
     },
-    confirmButton,
-  ];
+    onDismiss,
+  });
   const content = (
     <div className="flex flex-col gap-4">
       <fieldset className="flex flex-col gap-4" disabled={busy || readOnly}>
@@ -69,7 +59,7 @@ export const ActionModal = ({
   );
   if (presentation === "dialog") {
     return (
-      <Dialog open title={title} onDismiss={dismissalLocked ? undefined : onDismiss} manageFocus buttons={buttons}>
+      <Dialog open title={title} onDismiss={dismiss} manageFocus buttons={buttons}>
         {content}
       </Dialog>
     );
@@ -79,10 +69,10 @@ export const ActionModal = ({
       open
       title={title}
       dialogLabel={title}
-      onDismiss={dismissalLocked ? undefined : onDismiss}
+      onDismiss={dismiss}
       manageFocus
       initialFocus={initialFocus}
-      buttons={buttons.map((button) => ({ ...button, dismissModalOnClick: false }))}
+      buttons={buttons}
     >
       {content}
     </Modal>

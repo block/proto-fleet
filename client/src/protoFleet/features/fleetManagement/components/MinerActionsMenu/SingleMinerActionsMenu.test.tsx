@@ -1,9 +1,9 @@
 import { Fragment, type ReactNode } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { deviceActions, settingsActions } from "./constants";
 import SingleMinerActionsMenu from "./SingleMinerActionsMenu";
 import type { MinerStateSnapshot } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
+import { deviceActions, settingsActions } from "@/protoFleet/constants/minerActions";
 import { useFleetStore } from "@/protoFleet/store";
 
 const {
@@ -123,7 +123,7 @@ vi.mock("./actionPermissions", () => ({
   usePermittedActions: <T,>(actions: T[]): T[] => actions,
 }));
 
-vi.mock("@/protoFleet/api/useUpdateWorkerNames", () => ({
+vi.mock("@/protoFleet/features/poolConfigurations/useUpdateWorkerNames", () => ({
   default: mockUseUpdateWorkerNames,
 }));
 

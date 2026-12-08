@@ -1,18 +1,104 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import ModuleHashboardCard from "./ModuleHashboardCard";
 import { HashboardSlotSchema } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
+import { EquipmentAssignmentSchema } from "@/protoFleet/api/generated/poolconfigurations/v1/poolconfigurations_pb";
+import { PoolAssignmentsContext } from "@/protoFleet/features/poolConfigurations/assignmentContext";
 
 const settings = vi.hoisted(() => ({ unit: "C" }));
 vi.mock("@/protoFleet/store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/protoFleet/store")>()),
   useTemperatureUnit: () => settings.unit,
+  usePermissions: () => ["site:read", "fleet:read", "miner:read"],
 }));
 beforeEach(() => {
   settings.unit = "C";
 });
+
+it.each([false, true])("shows current board telemetry without pool configuration (assigned: %s)", (assigned) => {
+  const now = Date.now();
+  const slot = create(HashboardSlotSchema, {
+    position: 1,
+    occupancy: "occupied",
+    observedAt: timestampFromMs(now),
+    board: {
+      hashboardId: 11n,
+      installationId: 21n,
+      state: "active",
+      observedAt: timestampFromMs(now),
+      stateObservedAt: timestampFromMs(now),
+      hashrateHs: 200e12,
+    },
+  });
+  render(
+    <PoolAssignmentsContext.Provider
+      value={
+        assigned
+          ? {
+              byIdentifier: new Map(),
+              byId: new Map(),
+              boards: [
+                create(EquipmentAssignmentSchema, {
+                  hashboardId: 11n,
+                  installationId: 21n,
+                  configurationId: "config-1",
+                  name: "Production",
+                  state: "verified",
+                }),
+              ],
+              readable: true,
+              loading: false,
+              error: null,
+              refresh: vi.fn(),
+            }
+          : null
+      }
+    >
+      <ModuleHashboardCard slot={slot} now={now} />
+    </PoolAssignmentsContext.Provider>,
+  );
+  expect(screen.getByText("200.0 TH/s")).toBeInTheDocument();
+  expect(screen.queryByText("Unavailable")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Production" })).not.toBeInTheDocument();
+});
+
+it.each(["unknown", "empty", "stale"])("hides board actions when the slot is %s", (state) => {
+  const now = Date.now();
+  const slot = create(HashboardSlotSchema, {
+    position: 1,
+    occupancy: state === "stale" ? "occupied" : state,
+    observedAt: timestampFromMs(now - (state === "stale" ? 120_000 : 0)),
+    board: state === "stale" ? { hashboardId: 11n } : undefined,
+  });
+  render(<ModuleHashboardCard slot={slot} now={now} deviceIdentifier="ct1" />);
+  expect(screen.getByText(state === "empty" ? "Empty slot" : "Unavailable")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Actions for hashboard 1" })).not.toBeInTheDocument();
+});
+
+it.each(["warning", "fault"])("shows a red icon for a reported stack enumeration %s", (severity) => {
+  const now = Date.now();
+  const cause = "HASHBOARD_ERROR_CAUSE_STACK_ENUMERATION";
+  const slot = create(HashboardSlotSchema, {
+    position: 1,
+    occupancy: "occupied",
+    observedAt: timestampFromMs(now),
+    board: {
+      state: "active",
+      observedAt: timestampFromMs(now),
+      stateObservedAt: timestampFromMs(now),
+      health: { errors: [{ cause, stack: 2 }] },
+      issues: [{ component: "hashboard", cause, severity, observedAt: timestampFromMs(now) }],
+    },
+  });
+  render(<ModuleHashboardCard slot={slot} now={now} />);
+  fireEvent.click(screen.getByRole("button", { name: "Board 1 info" }));
+  const dialog = screen.getByRole("dialog");
+  expect(dialog).toHaveTextContent("Stack enumeration (stack 2)");
+  expect(within(dialog).getByTestId("alert-icon").parentElement).toHaveClass("text-intent-critical-fill");
+});
+
 it("expires board measurements separately from state and keeps installed hardware identity", () => {
   const now = Date.now();
   const slot = create(HashboardSlotSchema, {

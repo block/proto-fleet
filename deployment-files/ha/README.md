@@ -117,6 +117,12 @@ to a release supporting this key before adding it to existing `fleet.env` files:
 older HA tools reject unknown keys. Setting the process environment on
 `fleet-ha update` does not change installed configuration.
 
+Fleet API uses an 8-second timeout for telemetry polls by default. To set a
+different timeout, specify a positive duration in `TELEMETRY_METRIC_TIMEOUT`.
+For an existing deployment, upgrade both hosts before adding the setting to
+their protected `fleet.env` files. Apply the change through the controlled
+HA restart workflow. Remove the setting before a rollback to an older release.
+
 Operational runtime metrics are off by default. HA installation and
 `prepare-external` accept `FLEET_RUNTIME_METRICS_ENABLED=true` or `false` and
 persist it in `/etc/proto-fleet/ha/fleet.env`. Before enabling, check that

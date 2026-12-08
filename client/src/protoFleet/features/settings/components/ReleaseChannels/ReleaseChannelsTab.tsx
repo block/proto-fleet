@@ -13,7 +13,6 @@ import { useFirmwareApi } from "@/protoFleet/api/useFirmwareApi";
 import { useFrigatePackages } from "@/protoFleet/api/useFrigatePackages";
 import type { ChannelView } from "@/protoFleet/api/useReleaseChannels";
 import type { ReleaseChannelsApi } from "@/protoFleet/api/useReleaseChannels";
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
 import {
   useFleetStore,
   useHasPermission,
@@ -24,7 +23,8 @@ import {
 import { Alert } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import Callout, { intents } from "@/shared/components/Callout";
-import Dialog, { DialogIcon } from "@/shared/components/Dialog";
+import Dialog, { ConfirmDialog, DialogIcon } from "@/shared/components/Dialog";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 
 const FIRMWARE_REFRESH_INTERVAL_MS = 30_000;
@@ -520,32 +520,23 @@ const ReleaseChannelsTab = ({
         ]}
       />
 
-      <Dialog
+      <ConfirmDialog
         open={channelToDelete !== null}
         title="Delete release channel?"
         subtitle={`Deleting ${channelToDelete?.name ?? "this channel"} stops firmware enforcement and removes its update history. Cancel active updates and wait for any dispatched commands to finish before deleting.`}
         testId="delete-channel-dialog"
-        onDismiss={dismissDelete}
         icon={
           <DialogIcon intent="critical">
             <Alert />
           </DialogIcon>
         }
-        buttons={[
-          {
-            text: "Cancel",
-            variant: variants.secondary,
-            onClick: dismissDelete,
-            disabled: isDeleting,
-          },
-          {
-            text: "Delete channel",
-            variant: variants.danger,
-            onClick: handleDelete,
-            disabled: isWriting,
-            loading: isDeleting,
-          },
-        ]}
+        confirmText="Delete channel"
+        confirmVariant={variants.danger}
+        busy={isDeleting}
+        whileBusy="locked"
+        confirmDisabled={isWriting}
+        onConfirm={handleDelete}
+        onDismiss={dismissDelete}
       />
     </div>
   );

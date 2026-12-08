@@ -1,6 +1,6 @@
 import type { StateCreator } from "zustand";
 import type { FleetStore } from "../useFleetStore";
-import type { SupportedAction } from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/constants";
+import type { SupportedAction } from "@/protoFleet/constants/minerActions";
 
 // =============================================================================
 // Types

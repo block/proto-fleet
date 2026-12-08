@@ -84,9 +84,10 @@ const AppNavigationItems = ({ onClick, pageName }: AppNavigationItemsProps) => {
           >
             {/* Authentication (password change) is Fleet-managed in the
                 embedded view — the proxy blocks that write and it has no useful
-                read-only view — so hide it. Pools stays visible: pool edits are
-                also Fleet-managed, but the page shows the miner's current pools
-                read-only so operators can see what's configured. */}
+                read-only view — so hide it. A container does not support
+                password management, so hide it there too. Pools stays visible:
+                pool edits are also Fleet-managed, but the page shows the miner's
+                current pools read-only so operators can see what's configured. */}
             {isFleetHosted || deviceType === "container" ? null : (
               <NavigationItem
                 id={navigationItems.authentication}

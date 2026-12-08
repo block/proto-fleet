@@ -42,22 +42,6 @@ export const useMiningStatus = () => {
   return useMinerStore((state) => selectOperationalStatus(state)?.miningStatus);
 };
 
-export const useMiningUptime = () => {
-  return useMinerStore((state) => selectOperationalStatus(state)?.miningUptime);
-};
-
-export const useRebootUptime = () => {
-  return useMinerStore((state) => selectOperationalStatus(state)?.rebootUptime);
-};
-
-export const useHwErrors = () => {
-  return useMinerStore((state) => selectOperationalStatus(state)?.hardwareErrorCount);
-};
-
-export const useMiningStatusMessage = () => {
-  return useMinerStore((state) => selectOperationalStatus(state)?.message);
-};
-
 // Derived flag hooks - compute from state
 export const useIsWarmingUp = () => {
   return useMinerStore((state) => {
@@ -112,19 +96,6 @@ export const useDefaultPasswordActive = () => {
   return useMinerStore((state) => state.minerStatus.lifecycle.defaultPasswordActive);
 };
 
-/**
- * Hook to get system status data from minerStatus slice
- * Returns onboarded, passwordSet, and defaultPasswordActive status
- */
-export const useSystemStatus = () =>
-  useMinerStore(
-    useShallow((state) => ({
-      onboarded: state.minerStatus.lifecycle.onboarded,
-      passwordSet: state.minerStatus.lifecycle.passwordSet,
-      defaultPasswordActive: state.minerStatus.lifecycle.defaultPasswordActive,
-    })),
-  );
-
 export const useWakeDialog = () => {
   return useMinerStore(useShallow((state) => state.ui.wakeDialog));
 };
@@ -153,18 +124,6 @@ export const useSetDefaultPasswordActive = () => {
   return useMinerStore((state) => state.minerStatus.setDefaultPasswordActive);
 };
 
-/**
- * Hook to get system status setter actions
- */
-export const useSetSystemStatus = () =>
-  useMinerStore(
-    useShallow((state) => ({
-      setOnboarded: state.minerStatus.setOnboarded,
-      setPasswordSet: state.minerStatus.setPasswordSet,
-      setDefaultPasswordActive: state.minerStatus.setDefaultPasswordActive,
-    })),
-  );
-
 export const useShowWakeDialog = () => {
   return useMinerStore((state) => state.ui.showWakeDialog);
 };
@@ -178,17 +137,16 @@ export const useHideWakeDialog = () => {
 // =============================================================================
 
 /**
- * Returns errors grouped by component type
- * Groups errors by their source for UI display
- * Note: ASIC errors have already been transformed to HASHBOARD in the transformer
- * @returns Object with component types as keys and arrays of errors as values
+ * Groups errors by source for UI display: `hashboard`, `psu`, and `fan`.
+ * RIG-source errors go to `pool` (codes NoPoolConfigured and PoolConnectionLost)
+ * or to `system`. Container plant alarms go to `plant`. A source kind other than
+ * hashboard, psu, or fan is treated as RIG.
+ * @returns Object with group names as keys and arrays of errors as values
  */
 export const useGroupedErrors = () => {
   const detailedErrors = useDetailedErrors();
 
   return useMemo(() => {
-    // Simple direct grouping by source
-    // ASIC errors have already been transformed to HASHBOARD in the transformer
     // Pool-related errors are RIG source errors with pool-specific error codes
     const poolErrorCodes = ["NoPoolConfigured", "PoolConnectionLost"];
     const allErrors = detailedErrors.filter((error) => !isPlantAlarmError(error)).map(toLegacyError);

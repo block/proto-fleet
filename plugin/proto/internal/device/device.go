@@ -129,14 +129,9 @@ func New(ctx context.Context, deviceID string, deviceInfo sdk.DeviceInfo, creden
 }
 
 func newWithClientAuth(ctx context.Context, deviceID string, deviceInfo sdk.DeviceInfo, configureClient func(*proto.Client) error, opts ...DeviceOption) (*Device, error) {
-	client, err := proto.NewClient(deviceInfo.Host, deviceInfo.Port, deviceInfo.URLScheme)
+	client, err := newBoundClient(deviceInfo, configureClient)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create client: %w", err)
-	}
-
-	client.BindDeviceIdentity(deviceInfo.SerialNumber, deviceInfo.MacAddress)
-	if err := configureClient(client); err != nil {
-		return nil, fmt.Errorf("failed to configure client authentication: %w", err)
+		return nil, err
 	}
 
 	device := &Device{
@@ -180,6 +175,32 @@ func newWithClientAuth(ctx context.Context, deviceID string, deviceInfo sdk.Devi
 
 	slog.Debug("Device instance created successfully", "deviceID", deviceID)
 	return device, nil
+}
+
+// ReadMiningPools reads live pools without performing the constructor status poll.
+func ReadMiningPools(ctx context.Context, info sdk.DeviceInfo, credentials sdk.UsernamePassword) ([]sdk.ConfiguredPool, error) {
+	client, err := newBoundClient(info, func(client *proto.Client) error {
+		return client.SetCredentials(credentials)
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer client.Close()
+	return client.GetPools(ctx)
+}
+
+func newBoundClient(deviceInfo sdk.DeviceInfo, configureClient func(*proto.Client) error) (*proto.Client, error) {
+	client, err := proto.NewClient(deviceInfo.Host, deviceInfo.Port, deviceInfo.URLScheme)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create client: %w", err)
+	}
+
+	client.BindDeviceIdentity(deviceInfo.SerialNumber, deviceInfo.MacAddress)
+	if err := configureClient(client); err != nil {
+		return nil, fmt.Errorf("failed to configure client authentication: %w", err)
+	}
+
+	return client, nil
 }
 
 // isAuthenticationError checks if the error is an authentication failure from the miner.

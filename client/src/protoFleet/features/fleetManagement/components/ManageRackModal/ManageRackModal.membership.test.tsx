@@ -93,8 +93,8 @@ vi.mock("./ScanMinerQrModal", async () => {
   return { __esModule: true, default: ScanMinerQrStub };
 });
 
-vi.mock("@/protoFleet/components/PageHeader/SitePicker", async (importActual) => ({
-  ...(await importActual<typeof import("@/protoFleet/components/PageHeader/SitePicker")>()),
+vi.mock("@/protoFleet/routing/useActiveSite", async (importActual) => ({
+  ...(await importActual<typeof import("@/protoFleet/routing/useActiveSite")>()),
   useActiveSite: () => ({ activeSite: { kind: "all" as const }, setActiveSite: vi.fn() }),
 }));
 

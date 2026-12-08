@@ -7,7 +7,7 @@ import {
   hasFutureScheduleRun,
 } from "@/protoFleet/features/settings/components/Schedules/scheduleRunUtils";
 import { createDefaultScheduleFormValues } from "@/protoFleet/features/settings/components/Schedules/scheduleValidation";
-import { getTimeZoneDateTimeParts } from "@/protoFleet/features/settings/utils/scheduleDateUtils";
+import { getTimeZoneDateTimeParts } from "@/protoFleet/utils/scheduleDateUtils";
 
 describe("scheduleRunUtils", () => {
   const originalTimeZone = process.env.TZ;

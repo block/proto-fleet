@@ -489,11 +489,17 @@ func (s *Service) ListAssets(ctx context.Context, actorID, orgID int64, request 
 			}
 		}
 		expected := miningCursor{Account: request.AccountId, Actor: actorID, Org: orgID, Search: request.Search, Owner: request.GetOwnerAccountId(), Container: request.GetContainerId(), Model: request.GetModel(), Site: request.GetSiteId(), Sort: int32(field), Descending: descending, HashboardsOnly: request.HashboardsOnly}
+		containerFilter := request.GetContainerId()
 		if old := request.ReplacementFor; old != nil {
-			e.policy, err = e.replacementCandidatePolicy(ctx, q, orgID, old)
+			var sourceContainer int64
+			e.policy, sourceContainer, err = e.replacementCandidatePolicy(ctx, q, orgID, old)
 			if err != nil {
 				return nil, err
 			}
+			// Candidates are restricted to the source board's container, matching the
+			// same-container guard applyReplacement enforces; ignore any client filter.
+			containerFilter = sourceContainer
+			expected.Container = sourceContainer
 			expected.ReplacementID = old.Id
 			expected.ReplacementRevision = old.ExpectedRevision
 		}
@@ -570,7 +576,7 @@ func (s *Service) ListAssets(ctx context.Context, actorID, orgID int64, request 
 			SortField:             int32(field), Descending: descending, HasCursor: request.PageToken != "",
 			CursorNull: cursor.Null, CursorNumber: cursor.Number, CursorText: cursor.Text,
 			HasOwnerFilter: request.OwnerAccountId != nil, OwnerInternalID: ownerID,
-			ContainerFilter: request.GetContainerId(), ModelFilter: request.GetModel(), SiteFilter: request.GetSiteId(), PolicyRestricted: e.policy.EffectiveRestricted, PolicySites: e.policy.EffectiveSiteIDs,
+			ContainerFilter: containerFilter, ModelFilter: request.GetModel(), SiteFilter: request.GetSiteId(), PolicyRestricted: e.policy.EffectiveRestricted, PolicySites: e.policy.EffectiveSiteIDs,
 			Search: strings.TrimSpace(request.Search), PageLimit: limit + 1,
 		})
 		if err != nil {
@@ -782,6 +788,28 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 		}
 		for _, selection := range leaves {
 			if !slices.Contains(deviceIDs, current[[2]int64{int64(selection.Kind), selection.Id}].DeviceID) {
+				return assetConflict()
+			}
+		}
+		// Confirming a reviewed discrepancy (the review dialog's revoke) must act on
+		// evidence that still holds. With the containers locked, re-check that every
+		// recalled board is still an open discrepancy; newer inventory may have
+		// resolved it (the board reappeared in its slot) without changing the
+		// allocation revision the leaf checks cover. Unprompted manual recalls skip
+		// this: they intentionally return a present board to host inventory. Mirrors
+		// ReplaceHashboard's FromDiscrepancy recheck.
+		if request.FromDiscrepancy && !assigning {
+			boardIDs := []int64{}
+			for _, selection := range leaves {
+				if selection.Kind == pb.MiningAssetKind_MINING_ASSET_KIND_HASHBOARD {
+					boardIDs = append(boardIDs, selection.Id)
+				}
+			}
+			active, err := q.ListActiveHashboardDiscrepancyBoards(ctx, sqlc.ListActiveHashboardDiscrepancyBoardsParams{OrganizationID: orgID, BoardIds: boardIDs})
+			if err != nil {
+				return err
+			}
+			if len(active) != len(boardIDs) {
 				return assetConflict()
 			}
 		}

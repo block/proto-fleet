@@ -8,10 +8,19 @@ interface TooltipProps {
   body: string;
   position: Position;
   icon?: "info" | "question";
+  /** Extra classes for the icon only; the popup is unaffected. */
+  iconClassName?: string;
   widthClassName?: string;
 }
 
-const Tooltip = ({ header, body, position, icon = "question", widthClassName = "w-80" }: TooltipProps) => {
+const Tooltip = ({
+  header,
+  body,
+  position,
+  icon = "question",
+  iconClassName,
+  widthClassName = "w-80",
+}: TooltipProps) => {
   const isBottom = /^bottom/.test(position);
   const isLeft = /left$/.test(position);
   const yPosition = isBottom ? "top-[16px]" : "bottom-[16px]";
@@ -22,7 +31,7 @@ const Tooltip = ({ header, body, position, icon = "question", widthClassName = "
 
   return (
     <div className="relative">
-      <IconComponent className="peer cursor-help" />
+      <IconComponent className={clsx("peer cursor-help", iconClassName)} />
       <div
         className={clsx(
           "invisible opacity-0 peer-hover:visible peer-hover:opacity-100",

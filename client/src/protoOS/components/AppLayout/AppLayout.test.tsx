@@ -1,9 +1,13 @@
 import { MemoryRouter } from "react-router-dom";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import AppLayout from "./AppLayout";
-import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
+import {
+  toCanonicalContainer,
+  toCanonicalNetworkInfo,
+  toCanonicalSystemInfo,
+} from "@/protoOS/api/adapters/mdkV2/normalize";
 import DefaultContentLayout from "@/protoOS/components/ContentLayout/DefaultContentLayout";
 import FullScreenContentLayout from "@/protoOS/components/ContentLayout/FullScreenContentLayout";
 import ListContentLayout from "@/protoOS/components/ContentLayout/ListContentLayout";
@@ -14,6 +18,7 @@ import { MinerHostingProvider } from "@/protoOS/contexts/MinerHostingContext";
 import { FeedMappingProvider } from "@/protoOS/features/feedMapping/FeedMappingProvider";
 import { asDeviceId } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 describe("AppLayout", () => {
   beforeEach(() => {
@@ -36,6 +41,88 @@ describe("AppLayout", () => {
           ["primary", { id: "primary", ipAddress: "192.168.2.14", macAddress: "02:00:00:07:3A:11", isPrimary: true }],
         ]),
       );
+  });
+
+  const renderDirect = () =>
+    render(
+      <MemoryRouter>
+        <MinerHostingProvider mode="direct">
+          <AppLayout title="Home" type={navigationMenuTypes.app} customHeaderButtons={<div />}>
+            <div>Content</div>
+          </AppLayout>
+        </MinerHostingProvider>
+      </MemoryRouter>,
+    );
+
+  it("shows the miner label, product name, and MAC address for a directly connected miner", () => {
+    renderDirect();
+
+    const nameItem = within(screen.getByTestId("miner-name-info-item"));
+    expect(nameItem.getByText("Miner")).toBeInTheDocument();
+    expect(nameItem.getByText("Proto Rig")).toBeInTheDocument();
+    expect(within(screen.getByTestId("mac-address-info-item")).getByText("02:00:00:07:3A:11")).toBeInTheDocument();
+  });
+
+  it("names a directly connected container and omits its MAC address row", () => {
+    const wire = { info: { id: "ct1", product: "CT1", ipAddresses: ["10.0.0.5"] } };
+    useMinerStore.getState().systemInfo.setSystemInfo(toCanonicalSystemInfo(wire));
+    useMinerStore.getState().networkInfo.setNetworkInfo(toCanonicalNetworkInfo(wire).interfaces);
+
+    renderDirect();
+
+    const nameItem = within(screen.getByTestId("miner-name-info-item"));
+    expect(nameItem.getByText("Container")).toBeInTheDocument();
+    expect(nameItem.getByText("Proto Container")).toBeInTheDocument();
+    expect(nameItem.queryByText("CT1")).not.toBeInTheDocument();
+    expect(nameItem.queryByText("Miner")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("ip-address-info-item")).getByText("10.0.0.5")).toBeInTheDocument();
+    expect(screen.queryByTestId("mac-address-info-item")).not.toBeInTheDocument();
+  });
+
+  it("does not show the container MAC row again while network info refetches", () => {
+    const wire = { info: { id: "ct1", product: "CT1", ipAddresses: ["10.0.0.5"] } };
+    useMinerStore.getState().systemInfo.setSystemInfo(toCanonicalSystemInfo(wire));
+    useMinerStore.getState().networkInfo.setNetworkInfo(toCanonicalNetworkInfo(wire).interfaces);
+
+    renderDirect();
+    act(() => useMinerStore.getState().networkInfo.setPending(true));
+
+    expect(useMinerStore.getState().networkInfo.resource.status).toBe("loading");
+    expect(screen.queryByTestId("mac-address-info-item")).not.toBeInTheDocument();
+  });
+
+  it("shows the MAC row as loading until the first network info response", () => {
+    useMinerStore.getState().networkInfo.reset();
+    useMinerStore.getState().networkInfo.setPending(true);
+
+    renderDirect();
+
+    expect(screen.getByTestId("mac-address-info-item")).toBeInTheDocument();
+  });
+
+  it("keeps the device label neutral in fleet-hosted mode until the device type is known", () => {
+    useMinerStore.getState().resetDeviceData();
+    render(
+      <MemoryRouter>
+        <MinerHostingProvider mode="fleet" metadata={{ minerName: "CT1 West" }}>
+          <AppLayout title="Home" type={navigationMenuTypes.app} customHeaderButtons={<div />}>
+            <div>Content</div>
+          </AppLayout>
+        </MinerHostingProvider>
+      </MemoryRouter>,
+    );
+
+    const nameItem = within(screen.getByTestId("miner-name-info-item"));
+    expect(nameItem.getByText("Device")).toBeInTheDocument();
+    expect(nameItem.getByText("CT1 West")).toBeInTheDocument();
+    expect(nameItem.queryByText("Miner")).not.toBeInTheDocument();
+
+    act(() =>
+      useMinerStore.getState().systemInfo.setSystemInfo(toCanonicalSystemInfo({ info: { id: "ct1", product: "CT1" } })),
+    );
+
+    expect(nameItem.getByText("Container")).toBeInTheDocument();
+    expect(nameItem.getByText("CT1 West")).toBeInTheDocument();
   });
 
   it("uses host metadata for the navigation info panel in fleet-hosted mode", () => {
@@ -61,6 +148,7 @@ describe("AppLayout", () => {
     );
 
     expect(within(screen.getByTestId("miner-name-info-item")).getByText("Antminer S21")).toBeInTheDocument();
+    expect(within(screen.getByTestId("miner-name-info-item")).getByText("Miner")).toBeInTheDocument();
     expect(within(screen.getByTestId("ip-address-info-item")).getByText("10.0.0.42")).toBeInTheDocument();
     expect(within(screen.getByTestId("version-info-item")).getByText("2026.1")).toBeInTheDocument();
     expect(within(screen.getByTestId("mac-address-info-item")).getByText("AA:BB:CC:DD:EE:FF")).toBeInTheDocument();
@@ -130,8 +218,9 @@ describe("AppLayout", () => {
       {},
       {},
       "ct1",
+      NaN,
     );
-    useMinerStore.getState().hardware.replaceHardware(snapshot.hardware);
+    seedHardware(snapshot.hardware);
     const mapping = {
       assess: vi.fn().mockResolvedValue({
         mode: "manual",

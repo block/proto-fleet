@@ -5,13 +5,14 @@ import { useFrigatePackages } from "@/protoFleet/api/useFrigatePackages";
 import { packageKindFromName, packageKindRules } from "@/protoFleet/features/containers/frigateUpdate";
 import { FirmwareArtifactSection } from "@/protoFleet/features/settings/components/FirmwareSections";
 import FrigatePackageUploadDialog from "@/protoFleet/features/settings/components/FrigatePackageUploadDialog";
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
+import { timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import { Alert, Trash } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
-import Dialog, { DialogIcon } from "@/shared/components/Dialog";
+import { ConfirmDialog, DialogIcon } from "@/shared/components/Dialog";
 import { formatFileSize } from "@/shared/components/FileSizeValue";
 import List from "@/shared/components/List";
 import { ColConfig, ColTitles } from "@/shared/components/List/types";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 
@@ -92,7 +93,7 @@ function toRow(item: FrigatePackage): PackageRow {
     sha256: item.sha256,
     releaseKeyId: item.releaseKeyId,
     sizeBytes: Number(item.sizeBytes),
-    uploadedAt: item.uploadedAt ? Number(item.uploadedAt.seconds) : 0,
+    uploadedAt: item.uploadedAt ? timestampToSeconds(item.uploadedAt) : 0,
     storedOnThisHost: item.storedOnThisHost,
   };
 }
@@ -219,22 +220,21 @@ const FrigatePackages = () => {
         }}
       />
 
-      <Dialog
+      <ConfirmDialog
         open={toDelete !== null}
         title={toDelete ? `Delete ${packageKindRules(toDelete.kind).noun} package?` : "Delete package?"}
         testId="delete-frigate-package-dialog"
-        onDismiss={() => {
-          if (!isDeleting) setToDelete(null);
-        }}
         icon={
           <DialogIcon intent="critical">
             <Alert />
           </DialogIcon>
         }
-        buttons={[
-          { text: "Cancel", onClick: () => setToDelete(null), variant: variants.secondary, disabled: isDeleting },
-          { text: "Delete", onClick: () => void confirmDelete(), variant: variants.danger, loading: isDeleting },
-        ]}
+        confirmText="Delete"
+        confirmVariant={variants.danger}
+        busy={isDeleting}
+        whileBusy="locked"
+        onConfirm={() => void confirmDelete()}
+        onDismiss={() => setToDelete(null)}
       >
         <div className="text-300 text-text-primary-70">
           This deletes "{toDelete?.filename}" for every site. Past updates keep their history. It can't be deleted while
@@ -245,7 +245,7 @@ const FrigatePackages = () => {
             {deleteError}
           </p>
         ) : null}
-      </Dialog>
+      </ConfirmDialog>
     </FirmwareArtifactSection>
   );
 };

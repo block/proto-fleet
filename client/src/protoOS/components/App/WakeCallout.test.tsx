@@ -28,6 +28,7 @@ vi.mock("@/protoOS/store", () => ({
   useIsSleeping: () => mockUseIsSleeping(),
   useCoolingMode: () => mockUseCoolingMode(),
   useFansTelemetry: () => mockUseFansTelemetry(),
+  useDeviceType: () => "rig",
 }));
 
 describe("WakeCallout", () => {

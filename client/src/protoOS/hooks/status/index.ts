@@ -4,6 +4,5 @@
  */
 
 export { useMinerStatusTitle } from "./useMinerStatusTitle";
-export { useComponentStatusTitle } from "./useComponentStatusTitle";
 export { useMinerStatusSummary } from "./useMinerStatusSummary";
 export { useMinerStatusCircle } from "./useMinerStatusCircle";

@@ -4,7 +4,7 @@ import { type ReparentedRack } from "../ManageBuildingModal/RackReparentWarningD
 import { buildRackPickerItem, describeRackReassignment, type RackPickerItem } from "../rackPickerItem";
 import { useBuildings } from "@/protoFleet/api/buildings";
 import { useDeviceSets } from "@/protoFleet/api/useDeviceSets";
-import { type SiteFilterFields } from "@/protoFleet/components/PageHeader/SitePicker";
+import { type SiteFilterFields } from "@/protoFleet/routing/siteFilter";
 import { Alert, Info } from "@/shared/assets/icons";
 import Button, { variants } from "@/shared/components/Button";
 import Dialog from "@/shared/components/Dialog";

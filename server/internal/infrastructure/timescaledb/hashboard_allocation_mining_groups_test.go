@@ -139,15 +139,11 @@ func TestAutomaticHashboardReplacementRefreshesIdleMiningGroups(t *testing.T) {
 			require.Equal(t, []string{"observe"}, miner.actions, "idle refresh must only read controller mode")
 			require.Equal(t, [2]int64{client, child}, replacementOwner(t, r, old), "refresh must leave ownership for the next accepted inventory")
 			require.NoError(t, r.store(t, replacementSnapshot(r.base.Add(2*time.Second), "new", "other", "spare")))
-			if tc.enabled && tc.readErr == nil {
-				require.Equal(t, [2]int64{}, replacementOwner(t, r, old))
-				require.Equal(t, [2]int64{client, child}, replacementOwner(t, r, incoming))
-				require.Equal(t, 1, replacementEventCount(t, r))
-			} else {
-				require.Equal(t, [2]int64{client, child}, replacementOwner(t, r, old))
-				require.Equal(t, [2]int64{}, replacementOwner(t, r, incoming))
-				require.Zero(t, replacementEventCount(t, r))
-			}
+			// Regardless of refreshed mode readiness, ingestion never transfers the
+			// allocation; the readiness worker only observes controller mode now.
+			require.Equal(t, [2]int64{client, child}, replacementOwner(t, r, old))
+			require.Equal(t, [2]int64{}, replacementOwner(t, r, incoming))
+			require.Zero(t, replacementEventCount(t, r))
 			require.Equal(t, [2]int64{neighborClient, 0}, replacementOwner(t, r, other))
 			state, err := sqlc.New(r.db).GetMiningGroupState(t.Context(), sqlc.GetMiningGroupStateParams{OrganizationID: r.orgID, DeviceID: r.deviceID})
 			require.NoError(t, err)

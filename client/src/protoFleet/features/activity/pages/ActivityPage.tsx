@@ -7,7 +7,6 @@ import { useActivity } from "@/protoFleet/api/useActivity";
 import { useActivityFilterOptions } from "@/protoFleet/api/useActivityFilterOptions";
 import { useExportActivity } from "@/protoFleet/api/useExportActivity";
 import NoFilterResultsEmptyState from "@/protoFleet/components/NoFilterResultsEmptyState";
-import { siteFilterFromActive, useActiveSite } from "@/protoFleet/components/PageHeader/SitePicker";
 import ActivityFilters from "@/protoFleet/features/activity/components/ActivityFilters";
 import ActivityTable from "@/protoFleet/features/activity/components/ActivityTable";
 import {
@@ -22,6 +21,8 @@ import {
 } from "@/protoFleet/features/activity/utils/alertEntries";
 import { useAlertsEnabledState } from "@/protoFleet/features/alerts/api/useAlertsEnabled";
 import { EMPTY_PAGED_ALERTS, usePagedAlerts } from "@/protoFleet/features/alerts/api/usePagedAlerts";
+import { siteFilterFromActive } from "@/protoFleet/routing/siteFilter";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { useHasPermission } from "@/protoFleet/store";
 import { Alert } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";

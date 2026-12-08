@@ -48,6 +48,22 @@ describe("FleetHealthSection", () => {
     expect(screen.getByTestId("dashboard-fleet-health-view-miners")).toHaveAttribute("href", "/austin/fleet/miners");
   });
 
+  it("links the status counts to the miner list scoped to the active site", () => {
+    renderSection();
+    expect(screen.getByRole("link", { name: "10 miners" })).toHaveAttribute(
+      "href",
+      "/austin/fleet/miners?status=needs-attention",
+    );
+    expect(screen.getByRole("link", { name: "6 miners" })).toHaveAttribute(
+      "href",
+      "/austin/fleet/miners?status=offline",
+    );
+    expect(screen.getByRole("link", { name: "4 miners" })).toHaveAttribute(
+      "href",
+      "/austin/fleet/miners?status=sleeping",
+    );
+  });
+
   it("builds the performance subheading from the site roll-up", () => {
     mockStats.current = {
       totalHashrateThs: 922_600,
@@ -60,7 +76,23 @@ describe("FleetHealthSection", () => {
     renderSection();
 
     expect(screen.getByTestId("dashboard-fleet-health-subheading")).toHaveTextContent(
-      "922.6 PH/s, 3.5 MW (29% of 12 MW), 3.8 J/TH",
+      "922.6 PH/s, 3.5 / 12.0 MW miner power, 3.8 J/TH",
+    );
+  });
+
+  it("shows a small site in kW", () => {
+    mockStats.current = {
+      totalHashrateThs: 9_000,
+      hashrateReportingCount: 90,
+      totalPowerKw: 412.3,
+      powerReportingCount: 90,
+      avgEfficiencyJth: 24.1,
+      efficiencyReportingCount: 90,
+    };
+    renderSection();
+
+    expect(screen.getByTestId("dashboard-fleet-health-subheading")).toHaveTextContent(
+      "9.00 PH/s, 412.3 kW / 12.0 MW miner power, 24.1 J/TH",
     );
   });
 
@@ -78,6 +110,8 @@ describe("FleetHealthSection", () => {
     const subheading = screen.getByTestId("dashboard-fleet-health-subheading");
     expect(subheading).toHaveTextContent("922.6 PH/s");
     expect(subheading).not.toHaveTextContent("MW");
+    expect(subheading).not.toHaveTextContent("kW");
+    expect(subheading).not.toHaveTextContent("miner power");
     expect(subheading).not.toHaveTextContent("J/TH");
   });
 

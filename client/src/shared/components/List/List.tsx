@@ -130,9 +130,11 @@ type ControlledSelectionModeProps<ItemKeyValueType> = {
   customSetSelectedItems: (selected: ItemKeyValueType[]) => void;
   /**
    * Callback when selection mode changes.
-   * Called with "all" when Select All is clicked with no filters,
-   * "subset" for individual selections or Select All with filters,
-   * "none" when selection is cleared.
+   * "all": Select All with no row hidden by a client-side filter, or a row
+   * change that selects every selectable row. Both also need `hasActiveFilters`
+   * to be false and `pageScopedSelection` and `preserveOffPageSelection` unset.
+   * "subset": any other change that leaves a selection.
+   * "none": the selection is empty.
    */
   onSelectionModeChange: (mode: SelectionMode) => void;
   /**
@@ -148,9 +150,11 @@ type UncontrolledSelectionModeProps<ItemKeyValueType> = {
   customSetSelectedItems?: (selected: ItemKeyValueType[]) => void;
   /**
    * Callback when selection mode changes.
-   * Called with "all" when Select All is clicked with no filters,
-   * "subset" for individual selections or Select All with filters,
-   * "none" when selection is cleared.
+   * "all": Select All with no row hidden by a client-side filter, or a row
+   * change that selects every selectable row. Both also need `hasActiveFilters`
+   * to be false and `pageScopedSelection` and `preserveOffPageSelection` unset.
+   * "subset": any other change that leaves a selection.
+   * "none": the selection is empty.
    */
   onSelectionModeChange?: (mode: SelectionMode) => void;
   customSelectionMode?: undefined;
@@ -233,7 +237,7 @@ type ListProps<ListItem, ItemKeyValueType, ColKey extends string = keyof ListIte
   overflowContainer?: boolean | "page";
   stickyChromePaddingLeft?: Partial<Record<Breakpoint, string>>;
   /**
-   * Extra classes for the sticky-left chrome (filter row, count, action bar).
+   * Extra classes for the sticky-left chrome (filter row and count).
    * Used in page-scroll mode to give them an explicit viewport width so they
    * stay pinned while the table scrolls the page horizontally. Left empty for
    * bounded lists, where the chrome never moves.
@@ -265,7 +269,7 @@ type ListProps<ListItem, ItemKeyValueType, ColKey extends string = keyof ListIte
   initialActiveFilters?: ActiveFilters;
   /**
    * When true, suppresses the built-in item count display below the filter bar.
-   * Use when the parent component renders its own count (e.g., MinerList subtitle).
+   * Use when the parent component renders its own count.
    */
   hideTotal?: boolean;
   /**
@@ -334,7 +338,7 @@ type ListProps<ListItem, ItemKeyValueType, ColKey extends string = keyof ListIte
   /**
    * Optional callback to determine the default sort direction for a column.
    * Called when clicking on a column that isn't currently sorted.
-   * Defaults to "desc" if not provided.
+   * Defaults to "asc" if not provided.
    */
   getDefaultSortDirection?: (field: ColKey) => SortDirection;
   /**
@@ -348,10 +352,6 @@ type ListProps<ListItem, ItemKeyValueType, ColKey extends string = keyof ListIte
    * should represent the total cell width including inner padding.
    */
   applyColumnWidthsToCells?: boolean;
-  /**
-   * When true, renders filters outside/above the scroll container so they remain
-   * visible while scrolling. Default is false (filters scroll with content).
-   */
   /**
    * Ref forwarded to the scrollable container element.
    * Useful for programmatic scroll control (e.g., scroll-to-top on pagination).
@@ -770,9 +770,9 @@ const stickyShadowMaskColors: Record<string, string> = {
   "bg-surface-elevated-base": "var(--color-surface-elevated-base)",
   "bg-surface-5": "var(--color-surface-5)",
 };
-// use after element for shadow (hidden on phone since column isn't sticky)
 // use before element as an opaque mask and after element as the shadow so
 // horizontally scrolled content cannot bleed through at the sticky edge
+// (both hidden on phone since column isn't sticky)
 const columnShadowBaseClassList =
   "before:content-[''] before:absolute before:top-0 before:right-[-6px] before:bottom-[-1px] before:w-[9px] before:bg-[var(--list-sticky-shadow-mask-bg)] before:opacity-0 before:transition-opacity before:duration-500 group-hover:before:bg-[linear-gradient(var(--color-surface-5),var(--color-surface-5))] dark:group-hover:before:bg-[linear-gradient(var(--color-core-primary-5),var(--color-core-primary-5))] after:content-[''] after:absolute after:top-0 after:right-[-6px] after:bottom-[-1px] after:w-[9px] after:bg-[linear-gradient(90deg,rgba(0,0,0,0.06)0%,rgba(0,0,0,0)100%)] after:opacity-0 after:transition-opacity after:duration-500 phone:before:content-none phone:after:content-none";
 const columnShadowVisibleClassList = "before:opacity-100 after:opacity-100";
@@ -890,7 +890,6 @@ const List = <ListItem, ItemKeyValueType, ColKey extends string = keyof ListItem
     return total - totalDisabled;
   }, [total, totalDisabled]);
 
-  // Memoized callback for action bar - defined first so handleSelectAll can use it
   const clearSelection = useCallback(() => {
     customSetSelectedItems ? customSetSelectedItems([]) : setSelectedItems([]);
     setSelectionMode("none");
@@ -1625,10 +1624,7 @@ const List = <ListItem, ItemKeyValueType, ColKey extends string = keyof ListItem
             )}
           </div>
           {renderActionBar ? (
-            // No sticky/width treatment here: action bars position themselves
-            // (e.g. MinerListActionBar is `fixed`). Wrapping a fixed bar in a
-            // sticky div creates a stacking context that traps its popovers
-            // below the page chrome.
+            // No sticky/width treatment here: action bars position themselves.
             <div className="w-full">
               {renderActionBar(currentSelectedItems, clearSelection, currentSelectionMode, totalSelectable)}
             </div>

@@ -1,6 +1,8 @@
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
 import GlobalActionsWidgetWrapper from "./GlobalActionsWidgetWrapper";
+import { V1_COMMANDS } from "@/protoOS/api/adapters/mdkV1/normalize";
+import { CT1_COMMANDS } from "@/protoOS/api/adapters/mdkV2/normalize";
 import { useDownloadLogs } from "@/protoOS/api/hooks/useDownloadLogs";
 import { useLocateSystem } from "@/protoOS/api/hooks/useLocateSystem";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
@@ -54,7 +56,12 @@ describe("GlobalActionsWidgetWrapper", () => {
     mockState.pausedAuthAction = null;
     mockState.dismissedLoginModal = false;
 
-    (useMinerHosting as Mock).mockReturnValue({ mode: "direct", isFleetHosted: false });
+    (useMinerHosting as Mock).mockReturnValue({
+      mode: "direct",
+      isFleetHosted: false,
+      resolution: { status: "ready", adapterId: "mdk-v1" },
+      adapter: { commands: V1_COMMANDS },
+    });
 
     (useLocateSystem as Mock).mockReturnValue({
       locateSystem: mockLocateSystem,
@@ -214,5 +221,33 @@ describe("GlobalActionsWidgetWrapper", () => {
     await waitFor(() => {
       expect(queryByText("Error")).not.toBeInTheDocument();
     });
+  });
+
+  test("offers only the actions the adapter supports", () => {
+    (useMinerHosting as Mock).mockReturnValue({
+      mode: "direct",
+      isFleetHosted: false,
+      resolution: { status: "ready", adapterId: "mdk-v1" },
+      adapter: { commands: { ...V1_COMMANDS, logs: "unsupported" } },
+    });
+
+    const { getByTestId, queryByTestId } = render(<GlobalActionsWidgetWrapper />);
+    fireEvent.click(getByTestId("global-actions-widget"));
+
+    expect(getByTestId("global-action-blink-leds")).toBeInTheDocument();
+    expect(queryByTestId("global-action-download-logs")).not.toBeInTheDocument();
+  });
+
+  test("renders nothing when the adapter supports no global action", () => {
+    (useMinerHosting as Mock).mockReturnValue({
+      mode: "direct",
+      isFleetHosted: false,
+      resolution: { status: "ready", adapterId: "mdk-v2" },
+      adapter: { commands: CT1_COMMANDS },
+    });
+
+    const { container } = render(<GlobalActionsWidgetWrapper />);
+
+    expect(container).toBeEmptyDOMElement();
   });
 });

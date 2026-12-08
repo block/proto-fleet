@@ -162,7 +162,7 @@ describe("native container detail", () => {
     expect(within(screen.getByTestId("container-control-coolant_pump")).queryByRole("status")).not.toBeInTheDocument();
     expect(cooler().getByRole("checkbox")).toBeDisabled();
     expect(screen.queryByText(command.message)).not.toBeInTheDocument();
-    command.message = "Write acknowledged; waiting for controller readback…";
+    command.message = "Waiting for the controller to report the result…";
     update();
     expect(cooler().getByRole("status", { name: "Updating Dry cooler" })).toBeInTheDocument();
     expect(screen.queryByText(command.message)).not.toBeInTheDocument();

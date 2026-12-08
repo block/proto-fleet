@@ -33,8 +33,8 @@ vi.mock("@/protoFleet/store", async (importOriginal) => ({
   useRole: () => accountMock.role,
 }));
 
-vi.mock("@/protoFleet/components/PageHeader/SitePicker", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/protoFleet/components/PageHeader/SitePicker")>()),
+vi.mock("@/protoFleet/routing/useActiveSite", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/protoFleet/routing/useActiveSite")>()),
   useActiveSite: () => ({ activeSite: activeSiteMock.current }),
 }));
 

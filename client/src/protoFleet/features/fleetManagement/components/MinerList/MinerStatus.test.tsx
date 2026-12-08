@@ -9,10 +9,7 @@ import {
   DeviceStatus,
   PairingStatus,
 } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
-import {
-  deviceActions,
-  performanceActions,
-} from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/constants";
+import { deviceActions, performanceActions } from "@/protoFleet/constants/minerActions";
 import type { BatchOperation } from "@/protoFleet/features/fleetManagement/hooks/useBatchOperations";
 
 function createMockMiner(overrides: Partial<MinerStateSnapshot> = {}): MinerStateSnapshot {

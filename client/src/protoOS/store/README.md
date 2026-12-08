@@ -1,426 +1,197 @@
-# ProtoOS Zustand Store Overview
+# ProtoOS store
 
-This document provides a comprehensive overview of the unified Zustand store architecture in the ProtoOS application.
+`useMinerStore` is the main Zustand store of the ProtoOS client. The store has one slice for each data area. This
+document gives the structure of the store and the rules to read and write it. The source files are the source of
+truth for the types and the slice members.
 
-## Store Architecture
+Some feature modules also keep the state of an operation in a small Zustand store of their own. This document does
+not include those stores.
 
-The ProtoOS store uses a **slice-based architecture** with a single unified store (`useMinerStore`) that combines multiple slices:
+## Structure
 
-```
-/protoOS/store/
-├── useMinerStore.ts              # Main unified store
-├── index.ts                      # Clean public API exports
-├── types.ts                      # TypeScript interfaces and types
-├── slices/
-│   ├── hardwareSlice.ts          # Hardware state (miner, hashboards, ASICs, PSUs, fans, control board)
-│   ├── telemetrySlice.ts         # Real-time telemetry data
-│   └── uiSlice.ts               # UI state (duration, etc.)
-├── hooks/
-│   ├── useHardware.ts           # Hardware slice access hooks
-│   ├── useTelemetry.ts          # Telemetry slice access hooks
-│   ├── useUI.ts                 # UI slice access hooks
-│   └── useMiner.ts              # Combined hardware + telemetry hooks
-└── utils/
-    ├── telemetryUtils.ts        # Telemetry utility functions
-    ├── getAsicId.ts            # ASIC ID generation utility
-    └── getAsicName.ts          # ASIC name generation utility
+```text
+client/src/protoOS/store/
+├── useMinerStore.ts      # Store definition, persistence, and subscriptions
+├── index.ts              # Public exports
+├── contract.ts           # Normalized contract types
+├── types.ts              # Legacy view types, display types, and other types (see "Types")
+├── storeWriteGuard.ts    # Guard that rejects stale asynchronous writes
+├── slices/               # One file for each slice
+├── hooks/                # Hooks that read and write the slices
+└── utils/                # Helpers, for example for identifiers, units, and reading freshness
 ```
 
-## Main Store Interface
+## Slices
 
-```typescript
-interface MinerStore {
-  hardware: HardwareSlice; // Static miner hardware information
-  telemetry: TelemetrySlice; // Real-time telemetry data
-  ui: UISlice; // UI state management
-}
-```
+`MinerStore` in `useMinerStore.ts` has these slices:
 
-## Hardware Slice
+| Slice          | Contents                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------ |
+| `hardware`     | Topology and hardware inventory (`HardwareState` in `contract.ts`)                         |
+| `telemetry`    | Rollups and component telemetry (`TelemetryState` in `contract.ts`)                        |
+| `ui`           | Chart duration, visible chart lines, preferences, wake dialog state, and login modal state |
+| `minerStatus`  | Operational status, errors, and the onboarding and password flags                          |
+| `pools`        | Pool list, its request state, and the pool configuration mode                              |
+| `systemInfo`   | System information, its request state, and the system tag                                  |
+| `networkInfo`  | Network interfaces and their request state                                                 |
+| `auth`         | Authentication session                                                                     |
+| `miningTarget` | Mining target settings, for example the power target, and their request state              |
 
-The hardware slice stores structural information about the miner and its components:
+`MinerStore` also has `resetDeviceData` and the members of the write guard. These members are the actions
+`beginStoreWrite` and `acceptStoreWrite` and the fields `connectionGeneration`, `requestSequence`, and
+`lastAcceptedRequestByResource`.
 
-### State
+`resetDeviceData` clears the device data. It keeps the `ui` slice, the `auth` slice, and the onboarding and password
+flags. It also increases `connectionGeneration`.
 
-- **miner**: `MinerHardwareData | null` - Top-level miner info
-- **controlBoard**: `ControlBoardHardwareData | null` - Control board info (serial, firmware, CPU/MPU details)
-- **hashboards**: `Map<string, HashboardHardwareData>` - Hashboards keyed by serial number
-- **asics**: `Map<string, AsicHardwareData>` - ASICs keyed by unique ID
-- **psus**: `Map<number, PsuHardwareData>` - PSUs keyed by slot number (1-3)
-- **fans**: `Map<number, FanHardwareData>` - Fans keyed by ID
+### Persistence
 
-### Hardware Data Types
+The store saves two parts of its state to `localStorage`:
 
-```typescript
-// Control Board
-export interface ControlBoardHardwareData {
-  serial?: string;
-  boardId?: string;
-  machineName?: string;
-  firmware?: {
-    name?: string;
-    version?: string;
-    variant?: string;
-    gitHash?: string;
-    imageHash?: string;
-  };
-  mpu?: {/* CPU/MPU details */};
-}
+- `auth.session`, with the key `proto-os-auth`.
+- `ui.duration`, `ui.activeChartLines`, `ui.theme`, `ui.temperatureUnit`, and `ui.flowUnit`, with the key
+  `proto-ui-preferences`.
 
-// Hashboard
-export interface HashboardHardwareData {
-  serial: string;
-  slot?: number;
-  bay?: number;
-  board?: string;
-  slotIndexByBay?: number;
-  asicIds?: string[];
-  // Additional fields from API
-  apiVersion?: string;
-  chipId?: string;
-  port?: number;
-  miningAsic?: "BZM" | "MC1" | "MC2";
-  miningAsicCount?: number;
-  temperatureSensorCount?: number;
-  ecLogsPath?: string;
-  firmware?: {/* firmware details */};
-  bootloader?: {/* bootloader details */};
-}
+### Subscriptions
 
-// PSU
-export interface PsuHardwareData {
-  id: number; // Slot number (1-3)
-  serial?: string;
-  slot?: number;
-  manufacturer?: string;
-  model?: string;
-  hwRevision?: string;
-  firmware?: {
-    appVersion?: string;
-    bootloaderVersion?: string;
-  };
-}
+When `ui.duration` changes, the store calls `telemetry.clearTimeSeriesData()`. The latest values stay in the store.
 
-// Fan
-export interface FanHardwareData {
-  id: number; // Fan identifier
-  name?: string;
-}
-```
+## Types
 
-## Telemetry Slice
+Each slice except `ui` extends or holds a state type from `contract.ts`, for example `HardwareState` and
+`TelemetryState`. The adapters in `client/src/protoOS/api/adapters/` convert the responses of the miner API to the
+contract types.
 
-The telemetry slice stores real-time measurement data:
+In the `hardware` and `telemetry` slices, maps hold the entities. The keys are typed identifiers, for example
+`HashboardId`, `AsicId`, `ComponentId`, and `EntityKey`. The helpers in `utils/entityIds.ts` make identifiers.
+`getHashboardId` makes one from a serial number or a MAC address. `getPsuId` and `getFanId` make one from a slot
+number and an optional module identifier.
 
-### State
+Each metric field is a `MetricTelemetry`. It can hold the latest measurement (`latest`) and a time series
+(`timeSeries`).
 
-The slice mirrors the normalized telemetry contract (`contract.ts` → `TelemetryState`),
-keyed by entity:
+`types.ts` has these groups of types:
 
-- **rollupsByEntity**: `Map<EntityKey, LevelRollup>` - Level rollup metrics (hashrate, power, efficiency, temperature)
-- **hashboards**: `Map<HashboardId, HashboardTelemetry>` - Hashboard telemetry
-- **asics**: `Map<AsicId, AsicTelemetry>` - ASIC telemetry
-- **psus**: `Map<ComponentId, PsuTelemetry>` - PSU telemetry
-- **fans**: `Map<ComponentId, FanTelemetry>` - Fan telemetry
-- **plant**: `Map<ComponentId, PlantTelemetry>` - Plant / cooling telemetry
-- **coolingModeByOwner**: `Map<EntityKey, CoolingMode>` - Cooling mode per owner
-- **resourceByScope** / **asicLoadByHashboard**: `Map<…, ResourceState>` - Per-scope staleness / load state
+- Legacy view types, for example `HashboardHardwareData`, `AsicHardwareData`, `PsuHardwareData`, and `MinerError`.
+  The `get*` selectors of the `hardware` slice make the hardware types from the contract types. `toLegacyError` in
+  `hooks/useMinerStatus.ts` makes `MinerError` from the normalized contract error.
+- Combined types: `MinerData`, `HashboardData`, `AsicData`, and `FanData`. Each type adds contract telemetry to a
+  legacy hardware type. The hooks in `hooks/useMiner.ts` make these types.
+- Display types. `DisplayMetricUnit` adds the display-only units `°F`, `kW`, `MW`, `mV`, `mA`, and `GHz` to the
+  contract units. `Measurement` in `types.ts` is a value with a display unit.
+- `AUTH_ACTIONS` and `AuthAction`, the names of the actions that can wait for a login. `ui.pausedAuthAction` holds
+  the action that waits.
+- The preference types `Theme`, `ThemeColor`, `TemperatureUnit`, and `FlowUnit`. `types.ts` exports them again from
+  `@/shared/features/preferences/types`.
 
-### Telemetry Data Types
+## Write data
 
-Entity telemetry types (`PsuTelemetry`, `FanTelemetry`, `HashboardTelemetry`, `LevelRollup`,
-…) are defined in `contract.ts`. Each metric field is a `MetricTelemetry` (`{ latest?, timeSeries? }`):
+Many API hooks in `client/src/protoOS/api/hooks/` get device data through the adapter that `MinerHostingContext`
+supplies. Then they write the result to the store. Some feature modules do the same. Obey these rules for such a
+write:
 
-```typescript
-export interface PsuTelemetry {
-  componentId: ComponentId;
-  inputVoltage?: MetricTelemetry;
-  inputCurrent?: MetricTelemetry;
-  inputPower?: MetricTelemetry;
-  outputVoltage?: MetricTelemetry;
-  outputCurrent?: MetricTelemetry;
-  outputPower?: MetricTelemetry;
-  ambientTemperature?: MetricTelemetry;
-  averageTemperature?: MetricTelemetry;
-  hotspotTemperature?: MetricTelemetry;
-}
-
-export interface FanTelemetry {
-  componentId: ComponentId;
-  power?: MetricTelemetry;
-  rpm?: MetricTelemetry;
-  speedPercent?: MetricTelemetry;
-  minimumRpm?: MetricTelemetry;
-  maximumRpm?: MetricTelemetry;
-  health?: HealthState;
-}
-```
-
-## Key Data Types
-
-### Measurement Type
-
-```typescript
-export type Measurement = {
-  value: number | null;
-  units: DisplayMetricUnit | undefined;
-  formatted?: string;
-};
-```
-
-The `Measurement` type represents a single data point with value, units, and optional formatted display string. This is used throughout the store for temperature readings, power measurements, hashrate values, etc.
-
-### MetricTelemetry
-
-```typescript
-export type MetricTelemetry = {
-  timeSeries?: MetricTimeSeries;
-  latest?: Measurement;
-};
-```
-
-Combines both historical time series data and the latest measurement for a given metric.
-
-### MetricTimeSeries
-
-```typescript
-export interface MetricPoint {
-  timestampMs: number;
-  value: number | null;
-  min?: number | null;
-  max?: number | null;
-  sampleCount?: number;
-}
-
-export interface MetricTimeSeries {
-  points: MetricPoint[];
-  bucketSizeMs?: number;
-  units?: MetricUnit; // canonical contract unit
-  aggregates?: { min?: Measurement; avg?: Measurement; max?: Measurement };
-}
-```
-
-Used for time-series data like hashrate, temperature, power, and efficiency over time.
-Each point carries its own `timestampMs`; series are bucketed at `bucketSizeMs`.
-
-### Supported Units
-
-Canonical units are defined by the contract (`contract.MetricUnit`, e.g. `"°C"`, `"W"`,
-`"TH/s"`) and are what the store persists. `DisplayMetricUnit` is a strict superset that
-adds the alternate/derived units we only ever convert _to_ for display and never store:
-
-```typescript
-export type DisplayMetricUnit =
-  | ContractMetricUnit // canonical: "°C", "W", "TH/s", "%", "RPM", "V", "A", ...
-  | "°F" // Fahrenheit display
-  | "kW"
-  | "MW" // derived power
-  | "mV"
-  | "mA" // derived voltage / current
-  | "GHz"; // derived frequency
-```
-
-The Celsius/Fahrenheit **preference** is a separate semantic enum (`TemperatureUnit`,
-`"C" | "F"`) mapped to its display token (`"°C" | "°F"`) at the render boundary via
-`temperatureDisplayUnit`. Display units already carry their glyph (including the degree
-sign), so `formatValue` appends them verbatim.
-
-## API Integration
-
-### Data Population Pattern
-
-API hooks follow a clean separation pattern:
-
-1. **Fetch data** - API hook fetches data and sets local state
-2. **useEffect watches** - Separate `useEffect` listens for data changes
-3. **Update store** - useEffect updates the appropriate store slice(s)
+1. Call `beginStoreWrite(resourceName)` from `storeWriteGuard.ts` before the request starts.
+2. Call the returned `accept()` function when the response arrives. If `accept()` returns `false`, do not write the
+   result. This occurs when the store accepted a newer request for the same resource, or when `resetDeviceData` ran
+   after the request started.
+3. Write the result with a slice action.
 
 Example from `useHardware`:
 
 ```typescript
-// Fetch and set local state
-useEffect(() => {
-  api.getHardware().then((res) => {
-    setHashboardsInfo(res.hashboards);
-    setPsusInfo(res.psus);
-    setFansInfo(res.fans);
-    setControlBoardInfo(res.controlBoard);
-  });
-}, [api]);
-
-// Separate useEffect updates store when data changes
-useEffect(() => {
-  if (!hashboardsInfo) return;
-  hashboardsInfo.forEach((hb) => {
-    useMinerStore.getState().hardware.addHashboard(hb);
-  });
-}, [hashboardsInfo]);
-
-// Similar pattern for psusInfo, fansInfo, controlBoardInfo
+const accept = beginStoreWrite("hardware");
+// ...
+onSuccess: ({ hardware: normalized, telemetry }) => {
+  if (!accept()) return;
+  useMinerStore.getState().telemetry.mergeTelemetry(telemetry, accept.requestId, normalized);
+},
 ```
 
-### Store Update Actions
+Production code writes hardware and telemetry with these actions:
 
-**Hardware Slice Actions:**
+- `telemetry.mergeTelemetry(snapshot, requestId, hardware)` merges a telemetry snapshot. The action uses `requestId`
+  for the rollups, the component telemetry, and the container inventory: the data of an older request does not
+  replace the data of a newer request. When the call includes `hardware`, the action also replaces the topology and
+  the hardware inventory, but it keeps the ASIC entries of the hashboards that stay. A snapshot of a container can
+  include inventory (`containerInventory`, `containerPlant`, `containerModules`). Then the action can also update the
+  `hardware` slice from that inventory.
+- `hardware.batchAddHashboards` and `hardware.batchAddAsics` add the hashboard and ASIC data that
+  `useHashboardStatus` reads.
+- `telemetry.updateCoolingMode` and `telemetry.replaceFanLiveTelemetry` write the result of `useCoolingStatus`.
+- `telemetry.refreshBoardTemperatures` and `telemetry.refreshPsuReadings` calculate the readings again as the samples
+  age. When the adapter supplies the controller time (`telemetryNow`), `AuthenticatedShell` calls them each second
+  with that time.
 
-- `setMiner()`, `getMiner()`
-- `setControlBoard()`, `getControlBoard()`
-- `addHashboard()`, `getHashboard()`, `getHashboardsByBay()`
-- `addAsic()`, `getAsic()`, `getAsicsByHashboard()`
-- `addPsu()`, `getPsu()`, `getAllPsus()`
-- `addFan()`, `getFan()`, `getAllFans()`
+`useHashboardStatus` is an exception. It does not use the write guard, and it writes the ASIC telemetry directly with
+`useMinerStore.setState`, in one transaction.
 
-**Telemetry Slice Actions:**
+## Put data in the store for a test or a story
 
-- `updateTimeSeriesTelemetry()` - Updates from time series API
-- `updateLatestTelemetry()` - Updates from real-time API
-- `updatePsuTelemetry()` - Updates PSU metrics
-- `updateFanTelemetry()` - Updates fan metrics
-- `updateHashboardTemperatures()` - Updates inlet/outlet temps
+Use the functions in `client/src/protoOS/tests/seedMinerStore.ts`. Do not add a slice action for this purpose.
 
-## Usage Patterns
+- `seedHardware` replaces the hardware inventory, as a hardware fetch does. It takes a `HardwareState`.
+- `seedHashboards` replaces all hashboards, and `seedHashboard` adds one hashboard. `seedControlBoard`, `seedPsu`, and
+  `seedFan` set one component of the root module. These functions take legacy view types.
+- `seedFanTelemetry`, `seedPsuTelemetry`, and `seedHashboardTemperatures` merge the readings of one component.
 
-### Direct Store Access
+Where a production action can write the data, the function calls that action. Call `resetDeviceData` to clear the
+device data between tests.
 
-```typescript
-import { useMinerStore } from "@/protoOS/store";
+## Read data
 
-// Get full store state
-const store = useMinerStore();
-
-// Get specific slice
-const hardware = useMinerStore((state) => state.hardware);
-const telemetry = useMinerStore((state) => state.telemetry);
-
-// Get specific data with useShallow for better performance
-const fans = useMinerStore(useShallow((state) => Array.from(state.telemetry.fans.values())));
-
-// Call slice actions
-useMinerStore.getState().hardware.addHashboard(hashboard);
-useMinerStore.getState().telemetry.updateFanTelemetry(fanId, data);
-```
-
-### Convenience Hooks (Recommended)
+Use the hooks in `hooks/`. `index.ts` exports most of them. Import the others from their files.
 
 ```typescript
-import {
-  useMinerHashboards,
-  useBayCount,
-  useFansTelemetry,
-  usePsusTelemetry,
-  useDuration,
-  useChartDataForMetric,
-} from "@/protoOS/store";
+import { useBayCount, useChartDataForMetric, useDuration, useFansTelemetry, useMinerHashboard } from "@/protoOS/store";
 
-// Get integrated data (hardware + telemetry combined)
-const hashboards = useMinerHashboards(); // HashboardData[]
-
-// Get hardware info
 const bayCount = useBayCount();
-
-// Get telemetry data
 const fans = useFansTelemetry(); // FanTelemetry[]
-const psus = usePsusTelemetry(); // PsuTelemetry[]
-
-// Get UI state
+const hashboard = useMinerHashboard(serial); // hardware and telemetry of one hashboard
 const duration = useDuration();
-
-// Get chart-ready data for KPI components
 const chartData = useChartDataForMetric("hashrate");
 ```
 
-### Telemetry Utility Functions
+If no hook gives the data, read `useMinerStore` with a selector. Use `useShallow` from `zustand/react/shallow` when
+the selector makes a new array or object.
+
+## Authentication
+
+A miner with bearer authentication gives a 401 when the access token is not valid. The hooks in `hooks/useAuth.ts`
+and `hooks/useAuthRetry.ts` recover from this. For a miner that ProtoFleet hosts, the proxy of ProtoFleet does the
+authentication, and the adapter sends no bearer token. For that miner, `useAuthRetry` and `useAuthErrors` send no
+refresh request.
+
+- `useAuthRetry` wraps a request of the adapter. After a 401, it refreshes the access token and sends the request
+  again one time. Use it for each request that needs authentication, also for a request that a hook polls. It
+  ignores a failure of a request that its `signal` cancelled. After a cancel during the refresh, it sends no second
+  request and reports no failure.
+- `useAuthErrors` gives `handleAuthErrors`, which refreshes the token after a 401. It logs out and shows the login
+  modal only when the refresh request also gets a 401. It keeps the session of a login that occurred during the
+  refresh request. `useAuthRetry` is its only caller in production code. Do not call it directly, because then the
+  request is not sent again.
+- `captureAuthSession` records the session that the store has. Use it with the `shouldRetry` option of
+  `useAuthRetry` for a command that must not run again in a different session. `useFirmwareUpdate` has an example.
+- `hasAuthSession` tells if the store has a session. Use it with the `shouldRetry` option for a read that also runs
+  on a page that needs no login. With no session, the read then sends no refresh request, and the login modal does
+  not show. The cooling status read and the mining target read have this rule.
+- `useAccessToken` gives `checkAccess`, the check that a component runs before an action. It examines the expiry
+  times of the tokens. It refreshes an expired access token, and it logs out after each failure of that refresh. It
+  shows the login modal only on a route that requires a login, or when an action waits for the login.
+
+`hooks/useRefresh.ts` has the refresh request. `useAuthErrors` and `useAccessToken` share one request: a caller that
+needs a new token while a request is in flight waits for that request.
+
+## Format values
+
+`utils/telemetryUtils.ts` converts and formats measurements:
 
 ```typescript
-import { convertValueUnits, formatValue, convertAndFormatMeasurement } from "@/protoOS/store";
+import { convertAndFormatMeasurement, convertValueUnits, formatValue } from "@/protoOS/store";
 
-// Convert units while preserving type
 const converted = convertValueUnits(measurement, "°F");
-
-// Format measurement for display
 const formatted = formatValue(measurement, true);
-
-// Convert and format in one step
 const formattedPower = convertAndFormatMeasurement(measurement, "kW", true);
 ```
 
-## Component Integration Examples
-
-### Reading Fan Data from Store
-
-```typescript
-import { useFansTelemetry, useBayCount } from "@/protoOS/store";
-import { useCoolingStatus } from "@/protoOS/api";
-
-const Temperature = () => {
-  // Use convenience hooks to get data from store
-  const bayCount = useBayCount();
-  const fans = useFansTelemetry();
-
-  // Fetch cooling status to populate store (hook handles store updates)
-  useCoolingStatus({ poll: true });
-
-  return (
-    <div>
-      {fans.map(fan => (
-        <div key={fan.componentId}>
-          RPM: {fan.rpm?.latest?.value}
-          Speed: {fan.speedPercent?.latest?.value}%
-        </div>
-      ))}
-    </div>
-  );
-};
-```
-
-## Key Benefits
-
-1. **Single Source of Truth**: One unified store instead of multiple separate stores
-2. **Better Performance**: Slice-based architecture enables more granular subscriptions
-3. **Type Safety**: Full TypeScript support with proper slice interfaces and Measurement types
-4. **Clean API**: Convenience hooks provide clean, focused interfaces for common use cases
-5. **Maintainable**: Clear separation of concerns between slices
-6. **Chart Ready**: Built-in chart data transformation for KPI components
-7. **Unit Conversion**: Intelligent unit conversion system with type safety
-8. **Formatted Display**: Automatic value formatting with proper unit display
-9. **Comprehensive Hardware Tracking**: Tracks all miner components (hashboards, ASICs, PSUs, fans, control board)
-10. **Flexible Telemetry**: Supports both time-series and latest values for all metrics
-
-## Recent Architectural Improvements
-
-### Hardware Expansion
-
-- Added **PSU support** (hardware info + telemetry for voltage, current, power, temperatures)
-- Added **Fan support** (hardware info + telemetry for RPM, speed percentage, min/max RPM)
-- Added **Control Board support** (serial, firmware, CPU/MPU details)
-- Enhanced **Hashboard data** with additional API fields (firmware, bootloader, chip ID, etc.)
-
-### Data Separation and Clean Architecture
-
-**Hardware vs Telemetry Data Separation**
-
-- **Hardware Slice**: Stores structural data (IDs, positions, relationships, firmware versions)
-- **Telemetry Slice**: Stores only time-series measurement data
-- Clean separation prevents data duplication and confusion
-
-**API Hook Pattern**
-
-- Hooks fetch data and set local state
-- Separate `useEffect` blocks watch for changes and update store
-- Pattern used in: `useHardware`, `useCoolingStatus`, `useHashboardStatus`
-- Better separation of concerns and easier testing
-
-### Type System Enhancements
-
-- Added unit types: `RpmUnit`, `VoltageUnit`, `CurrentUnit`
-- Expanded `MetricUnit` union to support all hardware metrics
-- Comprehensive type definitions for all hardware components
-- Proper generic types for combined data (`PsuData`, `FanData`)
-
-## Migration Notes
-
-- `CurrentValue` type has been renamed to `Measurement` for better semantic clarity
-- All measurements now use `Measurement` objects with proper unit types
-- New hardware components (PSUs, fans, control board) are available in the store
-- Use `useShallow` from zustand for better performance when reading arrays/objects from store
-- Fan min/max RPM stored in telemetry slice (not hardware) as they're metric constraints
+The temperature preference (`TemperatureUnit`, `"C"` or `"F"`) is not a display unit. `temperatureDisplayUnit`
+changes it to `"°C"` or `"°F"`.

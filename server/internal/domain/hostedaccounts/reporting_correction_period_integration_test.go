@@ -9,17 +9,17 @@ import (
 )
 
 func TestHostedReportAdHocCorrectionNormalizesPeriodPrecision(t *testing.T) {
-	f, client, owner, in, p := reportContextFixture(t)
+	f, client, _, in, p := reportContextFixture(t)
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, client.AccountID, 0, "reviewed inputs", in)
 	require.NoError(t, err)
 	p.Kind = "ad_hoc"
 	p.Start = p.Start.Add(789 * time.Nanosecond)
 	p.End = p.End.Add(123 * time.Nanosecond)
 	p.RequestReceivedAt = p.End.Add(987 * time.Nanosecond)
-	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: p.RequestReceivedAt, SourceRef: "request/email", Requester: "contract representative", Scope: "correction precision", OwnerUserID: owner})
+	request, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: p.RequestReceivedAt, SourceRef: "request/email", Requester: "contract representative", Scope: "correction precision"})
 	require.NoError(t, err)
 	p.RequestRef = request.RequestID
-	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner}
+	opts := hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision}
 	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, opts)
 	require.NoError(t, err)
 	require.Equal(t, p.Start.Round(time.Microsecond), draft.Period.Start)
@@ -44,9 +44,7 @@ func TestHostedReportCorrectionRegenerationRetainsParentPeriod(t *testing.T) {
 	f, client, reviewer, draft := draftReportFixture(t)
 	original, err := f.svc.PublishReport(t.Context(), reviewer, f.org, client.AccountID, draft.ReportID, draft.Revision, "reviewed incomplete source")
 	require.NoError(t, err)
-	var owner string
-	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT user_id FROM "user" WHERE id=$1`, f.host).Scan(&owner))
-	options := hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, OwnerUserID: owner, CorrectionOf: original.ReportID, CorrectionReason: "late evidence"}
+	options := hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, CorrectionOf: original.ReportID, CorrectionReason: "late evidence"}
 	correction, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, options)
 	require.NoError(t, err)
 	options.CorrectionOf = ""

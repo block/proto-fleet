@@ -5,6 +5,7 @@ import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { useAuthRetry, useMinerStore } from "@/protoOS/store";
 import { ROOT_MODULE_KEY } from "@/protoOS/store/contract";
 import { getFanId } from "@/protoOS/store/utils/entityIds";
+import { seedFanTelemetry } from "@/protoOS/tests/seedMinerStore";
 import { usePoll } from "@/shared/hooks/usePoll";
 
 const mockGetCoolingStatus = vi.fn();
@@ -43,13 +44,13 @@ describe("useCoolingStatus", () => {
         onSuccess,
         onError,
       }: {
-        request: (params: object) => Promise<void>;
-        onSuccess: () => void;
+        request: (params: object) => Promise<unknown>;
+        onSuccess: (result: unknown) => void;
         onError: (error: unknown) => void;
       }) => {
         try {
-          await request({});
-          onSuccess();
+          // The status read gets its response through `onSuccess`, as the real hook gives it.
+          onSuccess(await request({}));
         } catch (error) {
           onError(error);
         }
@@ -99,7 +100,7 @@ describe("useCoolingStatus", () => {
   });
 
   test("clears stale live fan readings when a cooling snapshot omits a fan", async () => {
-    useMinerStore.getState().telemetry.updateFanTelemetry(1, {
+    seedFanTelemetry(1, {
       rpm: { latest: { value: 4_800, units: "RPM" } },
       speedPercent: { latest: { value: 75, units: "%" } },
       minimumRpm: { latest: { value: 1_200, units: "RPM" } },

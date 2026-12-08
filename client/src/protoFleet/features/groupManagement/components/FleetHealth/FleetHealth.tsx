@@ -1,15 +1,12 @@
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
-import { create } from "@bufbuild/protobuf";
-import { MinerListFilterSchema } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
-import { DeviceStatus } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
-import { encodeFilterToURL } from "@/protoFleet/features/fleetManagement/utils/filterUrlParams";
-import { scopedPath } from "@/protoFleet/routing/siteScope";
+import { minerHealthListPath } from "@/protoFleet/features/fleetManagement/utils/minerStatusLinks";
 import { type ActiveSite, DEFAULT_ACTIVE_SITE } from "@/protoFleet/store/types/activeSite";
 import { Triangle } from "@/shared/assets/icons";
 import ChartWidget from "@/shared/components/ChartWidget";
 import CompositionBar, { type Segment } from "@/shared/components/CompositionBar";
 import SkeletonBar from "@/shared/components/SkeletonBar";
+import { pluralize } from "@/shared/utils/countLabel";
 
 const FleetHealthSkeleton = ({ title = "Your fleet" }: { title?: string }) => (
   <ChartWidget
@@ -92,63 +89,39 @@ const FleetHealth = ({
 
     const totalMiners = fleetSize || 1; // prevent division by zero
 
-    // Define segments with their filter configurations
+    // Define segments with the filtered miner list each one links to
     const segmentConfigs = [
       {
         name: "Healthy",
         status: "OK" as Segment["status"],
         count: healthyMiners,
-        filter: create(MinerListFilterSchema, {
-          deviceStatus: [DeviceStatus.ONLINE],
-        }),
-        clickable: false, // Healthy is not clickable
+        filterUrl: undefined, // Healthy is not clickable
       },
       {
         name: "Needs Attention",
         status: "CRITICAL" as Segment["status"],
         count: needsAttentionMiners,
-        filter: create(MinerListFilterSchema, {
-          deviceStatus: [
-            DeviceStatus.ERROR,
-            DeviceStatus.NEEDS_MINING_POOL,
-            DeviceStatus.UPDATING,
-            DeviceStatus.REBOOT_REQUIRED,
-          ],
-        }),
-        clickable: true,
+        filterUrl: minerHealthListPath("needsAttention", activeSite, extraFilterParams),
       },
       {
         name: "Offline",
         status: "NA" as Segment["status"],
         count: offlineMiners,
-        filter: create(MinerListFilterSchema, {
-          deviceStatus: [DeviceStatus.OFFLINE],
-        }),
-        clickable: true,
+        filterUrl: minerHealthListPath("offline", activeSite, extraFilterParams),
       },
       {
         name: "Sleeping",
         status: "WARNING" as Segment["status"],
         count: sleepingMiners,
-        filter: create(MinerListFilterSchema, {
-          deviceStatus: [DeviceStatus.INACTIVE, DeviceStatus.MAINTENANCE],
-        }),
-        clickable: true,
+        filterUrl: minerHealthListPath("sleeping", activeSite, extraFilterParams),
       },
     ];
 
-    // Add filter URL and percentage to each segment
-    return segmentConfigs.map((segment) => {
-      const params = encodeFilterToURL(segment.filter);
-      if (extraFilterParams) {
-        new URLSearchParams(extraFilterParams).forEach((value, key) => params.set(key, value));
-      }
-      return {
-        ...segment,
-        filterUrl: scopedPath(`/fleet/miners?${params.toString()}`, activeSite),
-        percentage: segment.count !== undefined ? Math.round((segment.count / totalMiners) * 100) : undefined,
-      };
-    });
+    // Add percentage to each segment
+    return segmentConfigs.map((segment) => ({
+      ...segment,
+      percentage: segment.count !== undefined ? Math.round((segment.count / totalMiners) * 100) : undefined,
+    }));
   }, [
     fleetSize,
     healthyMiners,
@@ -177,18 +150,18 @@ const FleetHealth = ({
     () =>
       segmentsWithFilters.map((segment) => {
         // Pluralization helper
-        const minerText = segment.count === 1 ? "miner" : "miners";
+        const minerText = pluralize(segment.count, "miner");
 
-        // Determine if this segment should have a link
-        const shouldHaveLink = segment.clickable && (segment.count ?? 0) > 0;
+        // Link only clickable segments with miners to show
+        const linkTo = (segment.count ?? 0) > 0 ? segment.filterUrl : undefined;
 
         return {
           label: segment.name,
           value: segment.percentage !== undefined ? `${segment.percentage}%` : undefined,
           text:
             segment.count !== undefined ? (
-              shouldHaveLink ? (
-                <Link to={segment.filterUrl} className="underline">
+              linkTo ? (
+                <Link to={linkTo} className="underline">
                   {segment.count} {minerText}
                 </Link>
               ) : (

@@ -199,7 +199,7 @@ export async function mockClientWorkspace(
           {
             eventId: `${id}-pool`,
             eventCategory: "pool",
-            eventType: "create_hosted_account_pool",
+            eventType: "create_pool_configuration",
             description: "Created pool configuration",
             scopeType: "account",
             scopeLabel: "Account",
@@ -325,6 +325,8 @@ export async function mockClientWorkspace(
             ? [accountFor(clientA), accountFor(clientB), ...(createdName ? [accountFor(newClient)] : [])]
             : [accountFor(subclient)],
       });
+    if (method === "ListAccountAssetDiscrepancies")
+      return fulfill(route, { discrepancies: [], inventoryAvailable: true, canManage: true });
     if (method === "ListAccountAssets") {
       if (options.fleet && id === hostAccount) {
         const selected = body.selectedAssets as { id: string }[] | undefined;

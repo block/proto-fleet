@@ -81,7 +81,7 @@ vi.mock("@/protoFleet/api/clients", () => ({
   },
 }));
 
-vi.mock("@/protoFleet/api/useUpdateWorkerNames", () => ({
+vi.mock("@/protoFleet/features/poolConfigurations/useUpdateWorkerNames", () => ({
   default: vi.fn(() => ({
     updateWorkerNames: mockUpdateWorkerNames,
   })),

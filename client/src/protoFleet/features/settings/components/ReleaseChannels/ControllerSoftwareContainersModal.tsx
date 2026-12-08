@@ -11,6 +11,7 @@ import { Alert } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
 import Callout, { intents } from "@/shared/components/Callout";
 import Modal, { sizes } from "@/shared/components/Modal";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 // Fetch all pages only while this model's detail view is open. As in
 // ModelMinersModal, retain the last complete read if a later page fails.
@@ -110,7 +111,7 @@ const ControllerSoftwareContainersModal = ({
                   <td className="py-2 pr-4">{container.controllerSoftwareVersion || "Not reported"}</td>
                   <td className="py-2">
                     {targetVersion === "" ? (
-                      <span className="text-text-primary-50">—</span>
+                      <span className="text-text-primary-50">{INACTIVE_PLACEHOLDER}</span>
                     ) : container.onTarget ? (
                       <StatusChip label={`On ${targetVersion}`} tone="success" />
                     ) : (

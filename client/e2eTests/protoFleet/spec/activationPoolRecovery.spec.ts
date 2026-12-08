@@ -140,7 +140,6 @@ test("recover an enabled container assignment without clearing device pools", as
   await expect.poll(() => calls.some((call) => call.method === "GetOperation")).toBe(true);
   expect(calls.some((call) => call.method === "ListConfigurations")).toBe(false);
   await recovery.assignModule();
-  await expect(page.getByRole("button", { name: "Production", exact: true })).toBeVisible();
   await expect
     .poll(
       () =>

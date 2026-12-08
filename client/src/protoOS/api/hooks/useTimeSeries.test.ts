@@ -7,6 +7,7 @@ import { useMinerStore } from "@/protoOS/store";
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
+import { seedHashboard } from "@/protoOS/tests/seedMinerStore";
 import { usePoll } from "@/shared/hooks/usePoll";
 
 const mockGetTimeSeries = vi.fn();
@@ -59,7 +60,7 @@ describe("useTimeSeries", () => {
       pollFetch = fetchData;
     });
     // fetchData bails out when the store reports zero hashboards, so seed one.
-    useMinerStore.getState().hardware.addHashboard({ serial: "board-1", asicIds: [] });
+    seedHashboard({ serial: "board-1", asicIds: [] });
   });
 
   afterEach(() => {

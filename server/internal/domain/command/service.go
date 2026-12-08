@@ -492,7 +492,10 @@ func (s *Service) buildActivityCompletedCallback(ctx context.Context, batchID, e
 		finCtx, cancel := context.WithTimeout(context.Background(), finalizerDBTimeout)
 		defer cancel()
 		counts, err := db.WithTransaction(finCtx, s.conn, func(q sqlc.Querier) (sqlc.GetBatchStatusAndDeviceCountsRow, error) {
-			return q.GetBatchStatusAndDeviceCounts(finCtx, batchID)
+			return q.GetBatchStatusAndDeviceCounts(finCtx, sqlc.GetBatchStatusAndDeviceCountsParams{
+				Uuid:           batchID,
+				OrganizationID: organizationID,
+			})
 		})
 		if err != nil {
 			return fleeterror.NewInternalErrorf("finalizer reading counts for %s: %v", batchID, err)
@@ -938,13 +941,15 @@ func (s *Service) prepareUpdateMinerPasswordDispatch(ctx context.Context, orgID 
 			}
 			dispatches = append(dispatches, queue.EnqueueMessage{
 				DeviceID: device.id,
-				Payload: dto.UpdateMinerPasswordPayload{
-					EncryptedPasswordUpdate: protoNodeEncryptedPayloadToDTO(encrypted),
-				},
+				Payload:  passwordQueuePayload{EncryptedPasswordUpdate: protoNodeEncryptedPayloadToDTO(encrypted)},
 			})
 			continue
 		}
-		dispatches = append(dispatches, queue.EnqueueMessage{DeviceID: device.id, Payload: payload})
+		encrypted, err := encryptLocalPasswordUpdate(s.encryptService, device.id, payload)
+		if err != nil {
+			return nil, nil, err
+		}
+		dispatches = append(dispatches, queue.EnqueueMessage{DeviceID: device.id, Payload: encrypted})
 	}
 	return commandPayloadRedacted("update_miner_password"), dispatches, nil
 }
@@ -1729,14 +1734,26 @@ func (s *Service) UpdateMinerPassword(
 }
 
 func (s *Service) StreamCommandBatchUpdates(ctx context.Context, msg *pb.StreamCommandBatchUpdatesRequest) (<-chan *pb.StreamCommandBatchUpdatesResponse, error) {
-	_, err := session.GetInfo(ctx)
+	info, err := session.GetInfo(ctx)
 	if err != nil {
+		return nil, err
+	}
+
+	batchID := msg.GetBatchIdentifier()
+	err = db.WithTransactionNoResult(ctx, s.conn, func(q sqlc.Querier) error {
+		_, err := getBatchHeaderForOrg(ctx, q, batchID, info.OrganizationID)
+		return err
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, fleeterror.NewCanceledError()
+		}
 		return nil, err
 	}
 
 	responseChan := make(chan *pb.StreamCommandBatchUpdatesResponse, 100)
 
-	statusChan, err := s.statusService.StreamCommandBatchUpdates(ctx, msg.BatchIdentifier)
+	statusChan, err := s.statusService.StreamCommandBatchUpdates(ctx, batchID, info.OrganizationID)
 	if err != nil {
 		return nil, fleeterror.NewInternalErrorf("error creating stream: %v", err)
 	}
@@ -1766,6 +1783,17 @@ func (s *Service) StreamCommandBatchUpdates(ctx context.Context, msg *pb.StreamC
 	return responseChan, nil
 }
 
+func getBatchHeaderForOrg(ctx context.Context, q sqlc.Querier, batchID string, organizationID int64) (sqlc.GetBatchHeaderForOrgRow, error) {
+	header, err := q.GetBatchHeaderForOrg(ctx, sqlc.GetBatchHeaderForOrgParams{
+		Uuid:           batchID,
+		OrganizationID: sql.NullInt64{Int64: organizationID, Valid: true},
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return header, fleeterror.NewNotFoundErrorf("command batch %s not found", batchID)
+	}
+	return header, err
+}
+
 func (s *Service) GetCommandBatchLogBundle(ctx context.Context, batchUUID string) (*pb.GetCommandBatchLogBundleResponse, error) {
 	info, err := session.GetInfo(ctx)
 	if err != nil {
@@ -1773,14 +1801,7 @@ func (s *Service) GetCommandBatchLogBundle(ctx context.Context, batchUUID string
 	}
 
 	batch, err := db.WithTransaction(ctx, s.conn, func(q sqlc.Querier) (sqlc.GetBatchHeaderForOrgRow, error) {
-		header, queryErr := q.GetBatchHeaderForOrg(ctx, sqlc.GetBatchHeaderForOrgParams{
-			Uuid:           batchUUID,
-			OrganizationID: sql.NullInt64{Int64: info.OrganizationID, Valid: true},
-		})
-		if errors.Is(queryErr, sql.ErrNoRows) {
-			return header, fleeterror.NewNotFoundErrorf("command batch %s not found", batchUUID)
-		}
-		return header, queryErr
+		return getBatchHeaderForOrg(ctx, q, batchUUID, info.OrganizationID)
 	})
 	if err != nil {
 		if fleeterror.IsNotFoundError(err) {
@@ -1845,11 +1866,6 @@ func (s *Service) GetCommandBatchDeviceResults(ctx context.Context, req *pb.GetC
 		return nil, fleeterror.NewInternalErrorf("error getting session info: %v", err)
 	}
 
-	// All three queries share a single transaction so header/counts/rows
-	// remain consistent with each other. sql.ErrNoRows must be translated
-	// inside the callback: WithTransaction's retry wrapper reformats any
-	// non-FleetError with %v, so the sentinel can't be recovered by
-	// errors.Is at the call site.
 	type resultsBundle struct {
 		header sqlc.GetBatchHeaderForOrgRow
 		counts sqlc.GetBatchStatusAndDeviceCountsRow
@@ -1860,19 +1876,16 @@ func (s *Service) GetCommandBatchDeviceResults(ctx context.Context, req *pb.GetC
 	// command_on_device_log produce inconsistent counts vs device_results.
 	bundle, err := db.WithTransaction(ctx, s.conn, func(q sqlc.Querier) (resultsBundle, error) {
 		var b resultsBundle
-		header, hErr := q.GetBatchHeaderForOrg(ctx, sqlc.GetBatchHeaderForOrgParams{
-			Uuid:           req.BatchIdentifier,
-			OrganizationID: sql.NullInt64{Int64: info.OrganizationID, Valid: true},
-		})
-		if errors.Is(hErr, sql.ErrNoRows) {
-			return b, fleeterror.NewNotFoundErrorf("command batch %s not found", req.BatchIdentifier)
-		}
+		header, hErr := getBatchHeaderForOrg(ctx, q, req.BatchIdentifier, info.OrganizationID)
 		if hErr != nil {
 			return b, hErr
 		}
 		b.header = header
 
-		counts, cErr := q.GetBatchStatusAndDeviceCounts(ctx, req.BatchIdentifier)
+		counts, cErr := q.GetBatchStatusAndDeviceCounts(ctx, sqlc.GetBatchStatusAndDeviceCountsParams{
+			Uuid:           req.BatchIdentifier,
+			OrganizationID: info.OrganizationID,
+		})
 		if cErr != nil {
 			return b, cErr
 		}

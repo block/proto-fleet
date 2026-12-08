@@ -2,10 +2,10 @@ import { useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import clsx from "clsx";
 
-import { type ActiveSite, useActiveSite } from "./useActiveSite";
 import { type SiteWithCounts } from "@/protoFleet/api/generated/sites/v1/sites_pb";
 import { buildKnownSiteIds, buildSiteSlugById } from "@/protoFleet/api/sites";
 import { scopeCurrentOrDashboardPath, scopedPath } from "@/protoFleet/routing/siteScope";
+import { type ActiveSite, useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { ChevronDown } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";
 import Button, { sizes, variants } from "@/shared/components/Button";

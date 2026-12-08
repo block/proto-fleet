@@ -8,6 +8,7 @@ import {
   FAN_REVERSAL_MIN_MINUTES,
   FAN_REVERSAL_OUTCOME_UNKNOWN,
 } from "../fanReversalMessages";
+import type { PlantHistoryPage, PlantHistoryRequest } from "../plantHistory";
 import type { PoolAssignmentService } from "../poolAssignment";
 import type { PoolHistoryRequest } from "../poolHistory";
 import type { PoolConfigurationStatisticsService } from "../poolStatistics";
@@ -52,6 +53,7 @@ import { modulePowerFeedInspection, recoveryCycle } from "./modulePowerFeed";
 import { listModuleVoltageSettings, writeModuleVoltage } from "./moduleVoltage";
 import {
   type ContainerSeriesField,
+  CT1_COMMANDS,
   ct1ContainerId,
   ct1ReportedModuleId,
   ct1RunInModuleId,
@@ -59,7 +61,6 @@ import {
   toCanonicalContainerFans,
   toCanonicalContainerTelemetry,
   toCanonicalContainerTimeSeries,
-  toCanonicalErrors,
   toCanonicalHashboards,
   toCanonicalHashboardStatus,
   toCanonicalLifecycle,
@@ -69,7 +70,10 @@ import {
   toCanonicalPoolRecordedShares,
   toCanonicalPools,
   toCanonicalSystemInfo,
+  toErrorObservations,
 } from "./normalize";
+import { readPlantHistory } from "./plantHistory";
+import { plantHistoryFetch } from "./plantHistoryErrors";
 import { createPoolAssignment } from "./poolAssignment";
 import {
   POOL_READ_TIMEOUT_MS,
@@ -83,6 +87,13 @@ import { createPoolStatistics } from "./poolStatistics";
 import { containerWriteError } from "./writeErrors";
 import type { CoolingMode, MiningTarget, MiningTargetUpdate } from "@/protoOS/store/contract";
 import { getHashboardId } from "@/protoOS/store/utils/entityIds";
+import {
+  ControllerClock,
+  MAX_CLOCK_ROUND_TRIP_MS,
+  sourceObservationTime,
+} from "@/protoOS/store/utils/readingFreshness";
+import { visibleMinerErrors } from "@/protoOS/store/utils/visibleMinerErrors";
+import { isMacAddress, macKey } from "@/protoOS/utils/macAddress";
 import type { PoolInfo } from "@/shared/types/pool";
 
 type QueryTimeSeriesResponse = Awaited<ReturnType<MdkV2Client["telemetryServiceQueryTimeSeries"]>>["data"];
@@ -100,6 +111,8 @@ const HASHBOARD_TIMESERIES_CACHE_MS = 5 * 60_000;
 export const CONTROLLER_DIAGNOSTICS_TIMEOUT_MS = 8_000;
 // Fleet's plugin gives the same reads ten seconds in all.
 export const POWER_FEED_READ_TIMEOUT_MS = 10_000;
+const BOARD_LAST_ONLINE_TIMEOUT_MS = 10_000;
+const PLANT_HISTORY_READ_TIMEOUT_MS = 10_000;
 const SERIES_METRICS: Record<ContainerSeriesField, TelemetryServiceQueryTimeSeriesParams["metric"]> = {
   hashrate: "TIME_SERIES_METRIC_HASHRATE",
   temperature: "TIME_SERIES_METRIC_TEMPERATURE",
@@ -173,6 +186,27 @@ const toWirePllAlgorithm = (value: string | undefined): V2PLLAlgorithm | undefin
 };
 
 export class MdkV2Adapter implements MinerAdapter {
+  readonly commands = CT1_COMMANDS;
+  private readonly clock = new ControllerClock();
+  private clockRefresh?: {
+    controller: AbortController;
+    promise: Promise<void>;
+    waiters: number;
+  };
+
+  telemetryNow = () => this.clock.now();
+
+  async checkTelemetryClock(params: AdapterRequestOptions = {}) {
+    params.signal?.throwIfAborted();
+    if (this.clock.checkForDiscontinuity("timer")) await this.revalidateTelemetryClock(params, true);
+  }
+
+  async resumeTelemetryClock(params: AdapterRequestOptions = {}) {
+    params.signal?.throwIfAborted();
+    const gap = this.clock.checkForDiscontinuity("resume");
+    if (!Number.isFinite(this.telemetryNow())) await this.revalidateTelemetryClock(params, gap);
+  }
+
   readonly hashboardFirmware;
   readonly feedMapping?: MinerAdapter["feedMapping"];
   readonly frigateServerUpdate?: MinerAdapter["frigateServerUpdate"];
@@ -273,9 +307,28 @@ export class MdkV2Adapter implements MinerAdapter {
    * class directly with a mock client.
    */
   static fromConfig(config: { baseUrl: string; protocol: MdkV2Protocol }, match: AdapterProbeMatch = {}): MdkV2Adapter {
-    if (config.protocol === "rest") return new MdkV2Adapter(new Api({ baseUrl: config.baseUrl }).api, match);
-    const transport = createConnectTransport({ baseUrl: config.baseUrl, useBinaryFormat: true });
-    return new MdkV2Adapter(createMdkV2Client(transport), match, createClient(ServerUpdateService, transport), true);
+    const { baseUrl } = config;
+    // Only history reads need to distinguish a missing HTTP route from an RPC error.
+    if (config.protocol === "rest") {
+      const { api } = new Api({ baseUrl });
+      const { telemetryServiceListContainerPlantAlarmEpisodes, telemetryServiceListContainerPlantEvents } = new Api({
+        baseUrl,
+        customFetch: plantHistoryFetch("rest"),
+      }).api;
+      return new MdkV2Adapter(
+        { ...api, telemetryServiceListContainerPlantAlarmEpisodes, telemetryServiceListContainerPlantEvents },
+        match,
+      );
+    }
+    const options = { baseUrl, useBinaryFormat: true };
+    const transport = createConnectTransport(options);
+    const history = createConnectTransport({ ...options, fetch: plantHistoryFetch("connect") });
+    return new MdkV2Adapter(
+      createMdkV2Client(transport, history),
+      match,
+      createClient(ServerUpdateService, transport),
+      true,
+    );
   }
 
   private containerDeviceId(context?: { deviceId: string }) {
@@ -335,13 +388,73 @@ export class MdkV2Adapter implements MinerAdapter {
     unsupported("System tags");
   }
 
+  private async readMiningStatus(params: AdapterRequestOptions) {
+    const observation = this.clock.startObservation();
+    const { data } = await this.client.miningServiceGetMiningStatus(params);
+    if (!params.signal?.aborted) this.clock.observe(data.currentMeasurements?.evaluatedAt, observation);
+    return data;
+  }
+
+  private async refreshTelemetryClock(params: AdapterRequestOptions) {
+    // Regular mining-status polls will discover a firmware upgrade on this connection.
+    if (this.clock.supportsEvaluationTime === false) return;
+    await withDeadline(params, MAX_CLOCK_ROUND_TRIP_MS, (options) => this.readMiningStatus(options)).catch(
+      () => undefined,
+    );
+  }
+
+  private async revalidateTelemetryClock(params: AdapterRequestOptions, newGap: boolean) {
+    const caller = params.signal;
+    caller?.throwIfAborted();
+    let refresh = this.clockRefresh;
+    if (!refresh || refresh.controller.signal.aborted || newGap) {
+      refresh?.controller.abort();
+      const controller = new AbortController();
+      const promise = this.refreshTelemetryClock(this.decorate({ ...params, signal: controller.signal })).finally(
+        () => {
+          if (this.clockRefresh?.controller === controller) this.clockRefresh = undefined;
+        },
+      );
+      refresh = this.clockRefresh = { controller, promise, waiters: 0 };
+    }
+
+    // Each caller can stop waiting. Only the final caller can cancel the shared request.
+    const { controller, promise } = refresh;
+    refresh.waiters++;
+    let onAbort: (() => void) | undefined;
+    try {
+      if (!caller) return await promise;
+      await new Promise<void>((resolve, reject) => {
+        onAbort = () => reject(caller.reason);
+        if (caller.aborted) onAbort();
+        else caller.addEventListener("abort", onAbort, { once: true });
+        promise.then(resolve, reject);
+      });
+    } finally {
+      if (onAbort) caller?.removeEventListener("abort", onAbort);
+      refresh.waiters--;
+      if (refresh.waiters === 0 && caller?.aborted) controller.abort(caller.reason);
+    }
+  }
+
   async getMiningStatus(params: AdapterRequestOptions = {}) {
-    const { data: wire } = await this.client.miningServiceGetMiningStatus(this.decorate(params));
+    const wire = await this.readMiningStatus(this.decorate(params));
     return toCanonicalOperationalStatus(wire, ct1ContainerId(this.containerDeviceId()));
   }
 
   async getErrors(params: AdapterRequestOptions = {}) {
+    const observations = await this.getErrorObservations(params);
+    return visibleMinerErrors(observations, this.telemetryNow());
+  }
+
+  async getErrorObservations(params: AdapterRequestOptions = {}) {
     const decorated = this.decorate(params);
+    // The shell rechecks retained thermal observations when this clock sample arrives.
+    if (!Number.isFinite(this.telemetryNow())) {
+      void this.revalidateTelemetryClock(params, false).catch((error: unknown) => {
+        if (!params.signal?.aborted) console.error("Could not refresh the controller clock", error);
+      });
+    }
     const [map, health] = await Promise.all([
       this.client.hashboardServiceGetContainerMap(decorated),
       this.client.telemetryServiceGetContainerHealth({}, decorated).catch((error) => {
@@ -352,7 +465,7 @@ export class MdkV2Adapter implements MinerAdapter {
         throw error;
       }),
     ]);
-    return toCanonicalErrors(map.data, this.containerDeviceId(), health.data);
+    return toErrorObservations(map.data, this.containerDeviceId(), health.data);
   }
 
   async getPools(params: AdapterRequestOptions = {}) {
@@ -378,6 +491,12 @@ export class MdkV2Adapter implements MinerAdapter {
       if (status === 400 || status === 404 || status === 405 || status === 501) return {};
       throw error;
     }
+  }
+
+  getPlantHistory(request: PlantHistoryRequest, params: AdapterRequestOptions = {}): Promise<PlantHistoryPage> {
+    return withDeadline(this.decorate(params), PLANT_HISTORY_READ_TIMEOUT_MS, (options) =>
+      readPlantHistory(this.client, request, options),
+    );
   }
 
   getPoolHistory(request: PoolHistoryRequest, params: AdapterRequestOptions = {}) {
@@ -527,10 +646,10 @@ export class MdkV2Adapter implements MinerAdapter {
     const decorated = this.decorate(params);
     const [map, status, telemetry] = await Promise.all([
       this.client.hashboardServiceGetContainerMap(decorated),
-      this.client.miningServiceGetMiningStatus(decorated),
+      this.readMiningStatus(decorated),
       this.client.telemetryServiceGetContainerHealth({}, decorated),
     ]);
-    return toCanonicalContainer(map.data, status.data, telemetry.data, deviceId);
+    return toCanonicalContainer(map.data, status, telemetry.data, deviceId, this.telemetryNow());
   }
 
   async getMiningTarget(params: AdapterRequestOptions = {}): Promise<MiningTarget> {
@@ -710,12 +829,10 @@ export class MdkV2Adapter implements MinerAdapter {
     if (!confirmation || confirmation.state === V2PlantWriteConfirmationState.PLANT_WRITE_CONFIRMATION_STATE_CONFIRMED)
       return;
     if (confirmation.state === V2PlantWriteConfirmationState.PLANT_WRITE_CONFIRMATION_STATE_MISMATCH) {
-      throw new Error(
-        "Controller readback did not match the requested change. Check the current setting before trying again.",
-      );
+      throw new Error("The controller did not apply the change. Check the current setting before trying again.");
     }
     throw new Error(
-      "The command was sent, but controller readback is unavailable. Check the current setting before trying again.",
+      "The command was sent, but the controller could not confirm it. Check the current setting before trying again.",
     );
   }
 
@@ -814,10 +931,10 @@ export class MdkV2Adapter implements MinerAdapter {
     }
     const decorated = this.decorate(params);
     const [status, telemetry] = await Promise.all([
-      this.client.miningServiceGetMiningStatus(decorated),
+      this.readMiningStatus(decorated),
       this.client.telemetryServiceGetContainerHealth({}, decorated),
     ]);
-    return toCanonicalContainerTelemetry(status.data, telemetry.data, this.containerDeviceId());
+    return toCanonicalContainerTelemetry(status, telemetry.data, this.containerDeviceId(), this.telemetryNow());
   }
 
   async getTimeSeries(request: TimeSeriesQuery, params: AdapterRequestOptions = {}) {
@@ -940,6 +1057,20 @@ export class MdkV2Adapter implements MinerAdapter {
 
   getContainerHistory(request: ContainerHistoryRequest, params: AdapterRequestOptions = {}) {
     return queryContainerHistory(this.client, request, this.decorate(params));
+  }
+
+  async getBoardLastOnline(mac: string, params: AdapterRequestOptions = {}) {
+    if (!isMacAddress(mac)) throw new Error("The hashboard MAC address is invalid.");
+    const { data } = await withDeadline(this.decorate(params), BOARD_LAST_ONLINE_TIMEOUT_MS, (options) =>
+      this.client.hashboardServiceGetHashboard({ identifier: mac }, options),
+    );
+    const board = data?.hashboard;
+    if (typeof board?.macAddress !== "string" || macKey(board.macAddress) !== macKey(mac)) {
+      throw new Error("The controller returned a different hashboard.");
+    }
+    // GetHashboard reads the latest stored firmware health row for this MAC even when the board is disconnected.
+    const timestamp = board.health?.timestamp;
+    return typeof timestamp === "string" ? sourceObservationTime(timestamp)?.observedAt : undefined;
   }
 
   async getCoolingStatus(params: AdapterRequestOptions = {}) {

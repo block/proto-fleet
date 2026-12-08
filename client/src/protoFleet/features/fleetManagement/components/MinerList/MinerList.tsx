@@ -19,6 +19,7 @@ import { minerIdentifierFromSelectionKey, type MiningSelectionKey, selectedMiner
 import { getColumnForSortField, getDefaultSortDirection, SORTABLE_COLUMNS } from "./sortConfig";
 import { type DeviceListItem } from "./types";
 import useMinerTableColumnPreferences from "./useMinerTableColumnPreferences";
+import type { FilterLabelSource } from "@/protoFleet/api/filterLabelSource";
 import type { SortConfig } from "@/protoFleet/api/generated/common/v1/sort_pb";
 import type { DeviceSet } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
 import { ComponentType } from "@/protoFleet/api/generated/errors/v1/errors_pb";
@@ -76,7 +77,6 @@ import {
   type TelemetryFilterKey,
 } from "@/protoFleet/features/fleetManagement/utils/telemetryFilterBounds";
 import { VIEW_URL_PARAM } from "@/protoFleet/features/fleetManagement/views/savedViews";
-import type { FilterLabelSource } from "@/protoFleet/features/fleetManagement/views/viewSummary";
 import { accountManagementPath, can } from "@/protoFleet/features/hostedAccounts/capabilities";
 import { useHostedAccounts } from "@/protoFleet/features/hostedAccounts/HostedAccountsContext";
 import {
@@ -472,12 +472,12 @@ const ScopedMinerListBody = ({
                 </span>
               </button>
               <div className="min-w-0 flex-1">
-                <InventoryCell item={item.row} column={column} />
+                <InventoryCell item={item.row} column={column} showCoverage={false} />
               </div>
               <MiningActionsMenu kind="module" items={[item.row]} onRefresh={onRefetchMiners} />
             </div>
           ) : (
-            <InventoryCell item={item.row} column={column} />
+            <InventoryCell item={item.row} column={column} showCoverage={false} />
           ),
       };
     }

@@ -2,6 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRe
 import { clone, create } from "@bufbuild/protobuf";
 
 import { useBuildings } from "@/protoFleet/api/buildings";
+import { FLEET_SELECTABLE_PAIRING_STATUSES } from "@/protoFleet/api/fleetVisiblePairingFilter";
 import {
   SortConfigSchema,
   SortDirection as SortDirectionProto,
@@ -19,9 +20,8 @@ import { useSites } from "@/protoFleet/api/sites";
 import { useDeviceSets } from "@/protoFleet/api/useDeviceSets";
 import useFleet from "@/protoFleet/api/useFleet";
 import MinerSearchInput from "@/protoFleet/components/MinerSearchInput";
-import type { SiteFilterFields } from "@/protoFleet/components/PageHeader/SitePicker";
-import { INACTIVE_PLACEHOLDER } from "@/protoFleet/features/fleetManagement/components/MinerList/constants";
-import { FLEET_SELECTABLE_PAIRING_STATUSES } from "@/protoFleet/features/fleetManagement/utils/fleetVisiblePairingFilter";
+import type { SiteFilterFields } from "@/protoFleet/routing/siteFilter";
+import { useHasPermission } from "@/protoFleet/store";
 import {
   getMinerBuildingId,
   getMinerBuildingLabel,
@@ -32,8 +32,7 @@ import {
   getMinerSiteLabel,
   isPlacementIneligible,
   type MinerEligibility,
-} from "@/protoFleet/features/fleetManagement/utils/minerPlacement";
-import { useHasPermission } from "@/protoFleet/store";
+} from "@/protoFleet/utils/minerPlacement";
 
 import { Alert, ChevronDown, Info, Plus } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
@@ -44,6 +43,7 @@ import type { ColConfig, ColTitles, SortDirection } from "@/shared/components/Li
 import { ModalSelectAllFooter } from "@/shared/components/Modal";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import Switch from "@/shared/components/Switch";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { classifySubnetLine, normalizeSubnetLine, validateSubnetLine } from "@/shared/utils/filterValidation";
 
 // --- Exported types ---

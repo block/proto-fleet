@@ -1,9 +1,12 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 
 import BoardHistorySection from "./BoardHistorySection";
+import { containerHistoryKey, type ContainerHistoryRequest } from "@/protoOS/api/adapters/containerHistory";
+import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
 import type { MinerAdapter } from "@/protoOS/api/adapters/types";
+import useMinerStore from "@/protoOS/store/useMinerStore";
 import type { BoardEventPage, RecoveryEvidenceSummary } from "@/shared/features/boardHistory/types";
 
 const mocks = vi.hoisted(() => ({
@@ -63,6 +66,208 @@ describe("Board history section", () => {
     mocks.adapter = {} as MinerAdapter;
     const { container } = render(<BoardHistorySection mac={MAC} />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("shows recorded zero hashrate and marks missing intervals in the same board history", async () => {
+    const now = Date.parse("2026-11-16T00:00:00Z");
+    const interval = 15 * 60_000;
+    const getContainerHistory = vi.fn().mockResolvedValue({
+      series: {
+        [`hashrate:${MAC}`]: {
+          units: "TH/s",
+          bucketSizeMs: interval,
+          points: [
+            { timestampMs: now - 3 * interval, value: 50 },
+            { timestampMs: now - interval, value: 0 },
+          ],
+        },
+      },
+      unavailable: [],
+    });
+    mocks.adapter = { getContainerHistory, telemetryNow: () => now } as unknown as MinerAdapter;
+    render(<BoardHistorySection mac={MAC} />);
+    expect(await screen.findByText("Gaps show periods with missing readings.")).toBeVisible();
+    expect(screen.getByRole("list", { name: "Latest series values" })).toHaveTextContent("0.0 TH/s");
+    expect(getContainerHistory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        endTime: new Date(now).toISOString(),
+        selections: [{ metric: "hashrate", identifier: MAC }],
+      }),
+      expect.anything(),
+    );
+  });
+
+  it("pages through sparse observations and returns to the current window", async () => {
+    const now = Date.parse("2026-11-16T00:00:00Z");
+    const telemetryNow = vi.fn().mockReturnValue(now);
+    const getContainerHistory = vi.fn(async ({ endTime, selections }: ContainerHistoryRequest) => {
+      const key = containerHistoryKey(selections[0]);
+      const interval = 15 * 60_000;
+      const points =
+        endTime === "2026-11-15T00:00:00.000Z" ? [] : [{ timestampMs: Date.parse(endTime) - interval, value: 75 }];
+      return { series: { [key]: { units: "TH/s", points, bucketSizeMs: interval } }, unavailable: [] };
+    });
+    mocks.adapter = { getContainerHistory, telemetryNow } as unknown as MinerAdapter;
+    const user = userEvent.setup();
+    render(<BoardHistorySection mac={MAC} />);
+    const performance = within(screen.getByRole("region", { name: "Board performance history" }));
+    const earlier = performance.getByRole("button", { name: "Earlier" });
+    const later = performance.getByRole("button", { name: "Later" });
+    await performance.findByRole("figure");
+    expect(later).toBeDisabled();
+
+    await user.click(earlier);
+    expect(await performance.findByText("No readings recorded in this window.")).toBeVisible();
+    expect(earlier).toBeEnabled();
+    telemetryNow.mockReturnValue(now + 3_600_000);
+    await user.click(earlier);
+    expect(await performance.findByRole("list", { name: "Latest series values" })).toHaveTextContent("75.0 TH/s");
+    expect(getContainerHistory).toHaveBeenLastCalledWith(
+      expect.objectContaining({ endTime: "2026-11-14T00:00:00.000Z" }),
+      expect.anything(),
+    );
+
+    await user.click(later);
+    expect(await performance.findByText("No readings recorded in this window.")).toBeVisible();
+    await user.click(later);
+    expect(await performance.findByRole("figure")).toBeVisible();
+    expect(later).toBeDisabled();
+    expect(getContainerHistory).toHaveBeenLastCalledWith(
+      expect.objectContaining({ endTime: "2026-11-16T01:00:00.000Z" }),
+      expect.anything(),
+    );
+  });
+
+  it("does not page back from an older cached window on a revisit", async () => {
+    const now = Date.parse("2026-11-16T00:00:00Z");
+    const telemetryNow = vi.fn().mockReturnValue(now);
+    const respond = ({ endTime, selections }: ContainerHistoryRequest) => ({
+      series: {
+        [containerHistoryKey(selections[0])]: {
+          units: "TH/s",
+          bucketSizeMs: 15 * 60_000,
+          points: [{ timestampMs: Date.parse(endTime) - 15 * 60_000, value: 75 }],
+        },
+      },
+      unavailable: [],
+    });
+    const getContainerHistory = vi.fn(async (request: ContainerHistoryRequest) => respond(request));
+    mocks.adapter = { getContainerHistory, telemetryNow } as unknown as MinerAdapter;
+    const first = render(<BoardHistorySection mac={MAC} />);
+    await screen.findByRole("figure");
+    first.unmount();
+
+    // The latest window moves while the user is away.
+    telemetryNow.mockReturnValue(now + 3_600_000);
+    let answer!: () => void;
+    getContainerHistory.mockImplementationOnce(
+      (request) => new Promise((resolve) => (answer = () => resolve(respond(request)))),
+    );
+    const user = userEvent.setup();
+    render(<BoardHistorySection mac={MAC} />);
+    const performance = within(screen.getByRole("region", { name: "Board performance history" }));
+    const earlier = performance.getByRole("button", { name: "Earlier" });
+    expect(performance.getByRole("figure")).toBeVisible();
+    expect(earlier).toBeDisabled();
+    await waitFor(() => expect(getContainerHistory).toHaveBeenCalledTimes(2));
+    await act(async () => answer());
+    await waitFor(() => expect(earlier).toBeEnabled());
+    await user.click(earlier);
+    await waitFor(() =>
+      expect(getContainerHistory).toHaveBeenLastCalledWith(
+        expect.objectContaining({ endTime: "2026-11-15T01:00:00.000Z" }),
+        expect.anything(),
+      ),
+    );
+  });
+
+  it("includes a partial last raw window and directs users to older hourly history", async () => {
+    const now = Date.parse("2026-11-16T10:22:00Z");
+    const cutoff = "2026-08-18T10:00:00.000Z";
+    const getContainerHistory = vi.fn(async ({ startTime, intervalMs, selections }: ContainerHistoryRequest) => {
+      const key = containerHistoryKey(selections[0]);
+      const points = startTime === cutoff ? [{ timestampMs: Date.parse(cutoff), value: 75 }] : [];
+      return { series: { [key]: { units: "TH/s", points, bucketSizeMs: intervalMs } }, unavailable: [] };
+    });
+    mocks.adapter = { getContainerHistory, telemetryNow: () => now } as unknown as MinerAdapter;
+    render(<BoardHistorySection mac={MAC} />);
+    const performance = within(screen.getByRole("region", { name: "Board performance history" }));
+    const earlier = performance.getByRole("button", { name: "Earlier" });
+    await performance.findByText("No readings recorded in this window.");
+
+    for (let index = 0; index < 90; index++) {
+      expect(earlier).toBeEnabled();
+      await act(async () => {
+        fireEvent.click(earlier);
+      });
+    }
+
+    expect(getContainerHistory).toHaveBeenLastCalledWith(
+      expect.objectContaining({ startTime: cutoff, endTime: "2026-08-18T10:15:00.000Z", intervalMs: 900_000 }),
+      expect.anything(),
+    );
+    expect(performance.getByRole("list", { name: "Latest series values" })).toHaveTextContent("75.0 TH/s");
+    expect(performance.getByText(/Select 5d for older hourly history/)).toBeVisible();
+    expect(earlier).toBeDisabled();
+    expect(performance.getByRole("button", { name: "Later" })).toBeEnabled();
+
+    await act(async () => {
+      fireEvent.click(performance.getByRole("button", { name: "5d" }));
+    });
+    expect(earlier).toBeEnabled();
+    expect(performance.queryByText(/Select 5d for older hourly history/)).toBeNull();
+    expect(getContainerHistory).toHaveBeenLastCalledWith(
+      expect.objectContaining({ intervalMs: 3_600_000 }),
+      expect.anything(),
+    );
+  });
+
+  it("keeps the last board health time through a missing report and never shares it with a replacement", async () => {
+    const now = Date.parse("2026-11-16T00:00:00Z");
+    const lastHealth = new Date(now - 3 * 60_000).toISOString();
+    const other = "02:00:00:00:00:0b";
+    const telemetryNow = vi.fn().mockReturnValue(now);
+    const getContainerHistory = vi.fn().mockImplementation(({ selections: [selection] }) =>
+      Promise.resolve({
+        series: { [`${selection.metric}:${selection.identifier}`]: { units: "TH/s", points: [] } },
+        unavailable: [],
+      }),
+    );
+    mocks.adapter = {
+      getContainerHistory,
+      telemetryNow,
+      getBoardEvents: vi.fn().mockResolvedValue(page()),
+    } as unknown as MinerAdapter;
+    useMinerStore.getState().resetDeviceData();
+    const report = (macAddress: string, timestamp?: string) => {
+      const board = { macAddress, health: timestamp ? { timestamp, hashrate: 0 } : undefined };
+      const map = { containerMap: { tanks: [{ id: 1, modules: [{ id: 1, slots: [{ hashboard: board }] }] }] } };
+      useMinerStore.getState().telemetry.mergeTelemetry(toCanonicalContainer(map, {}, {}, "ct1", now).telemetry);
+    };
+    report(MAC, lastHealth);
+    const { rerender } = render(<BoardHistorySection mac={MAC} />);
+    const performance = () => within(screen.getByRole("region", { name: "Board performance history" }));
+    expect(await performance().findByText("No readings recorded in this window.")).toBeVisible();
+    expect(performance().getByText(/Last confirmed online/)).toHaveTextContent("stale reading");
+    expect(performance().getByRole("time")).toHaveAttribute("datetime", lastHealth);
+    act(() => report(MAC));
+    expect(performance().getByRole("time")).toHaveAttribute("datetime", lastHealth);
+    telemetryNow.mockReturnValue(NaN);
+    rerender(<BoardHistorySection mac={MAC} />);
+    expect(performance().getByText(/Last confirmed online/)).toHaveTextContent("age unknown");
+
+    telemetryNow.mockReturnValue(now);
+    act(() => report(other));
+    rerender(<BoardHistorySection mac={other} />);
+    expect(await performance().findByText("No readings recorded in this window.")).toBeVisible();
+    expect(performance().getByText(/Last confirmed online/)).toHaveTextContent("Unknown");
+    expect(performance().queryByRole("time")).toBeNull();
+    expect(getContainerHistory).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        selections: [{ metric: "hashrate", identifier: other }],
+      }),
+      expect.anything(),
+    );
   });
 
   it("shows past events for the board's window, and pages to the window before it", async () => {

@@ -1,4 +1,5 @@
 import { DeviceClass } from "@/protoFleet/api/generated/common/v1/common_pb";
+import { pluralize } from "@/shared/utils/countLabel";
 
 const FLEET_SERVER_ID = "0";
 
@@ -9,8 +10,8 @@ export function fleetSourceLabel(fleetNodeId: string, name?: string): string {
 
 /** Entity noun for a group's count, pluralized: "container(s)" for containers, "miner(s)" otherwise. */
 export function entityNoun(deviceClass: DeviceClass, count: number): string {
-  if (deviceClass === DeviceClass.CONTAINER) return count === 1 ? "container" : "containers";
-  return count === 1 ? "miner" : "miners";
+  if (deviceClass === DeviceClass.CONTAINER) return pluralize(count, "container");
+  return pluralize(count, "miner");
 }
 
 /**

@@ -71,6 +71,20 @@ describe("accepted pool operation progress", () => {
     );
   });
 
+  it("tracks an accepted operation when randomUUID is unavailable", async () => {
+    const originalCrypto = globalThis.crypto;
+    vi.stubGlobal("crypto", { getRandomValues: originalCrypto.getRandomValues.bind(originalCrypto) });
+    try {
+      const { track } = setup();
+
+      await track();
+
+      expect(toast).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: "success" }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps mixed results distinct instead of reporting a queued write as success", async () => {
     const { client, track } = setup();
     client.getOperation.mockResolvedValue({ targets: [target(0, "verified"), target(1, "different")] });

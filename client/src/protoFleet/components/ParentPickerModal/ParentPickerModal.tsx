@@ -13,8 +13,8 @@ import Input from "@/shared/components/Input";
 import Modal from "@/shared/components/Modal";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import Radio from "@/shared/components/Radio";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
-const INACTIVE_PLACEHOLDER = "—";
 const PAGE_SIZE = 50;
 
 export type PickerKind = "site" | "building" | "rack" | "group";

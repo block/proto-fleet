@@ -6,7 +6,8 @@ import {
   buildDateInTimeZone,
   formatTimeZoneDateParts,
   getTimeZoneDateTimeParts,
-} from "@/protoFleet/features/settings/utils/scheduleDateUtils";
+} from "@/protoFleet/utils/scheduleDateUtils";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
 
 const MINUTE_IN_MS = 60_000;
 const HOUR_IN_MINUTES = 60;
@@ -65,8 +66,6 @@ const MAX_POPOVER_SCHEDULES = 3;
 const sortByPriority = (schedules: ScheduleListItem[]) =>
   [...schedules].sort((left, right) => left.priority - right.priority);
 
-const toDate = (seconds: bigint, nanos = 0) => new Date(Number(seconds) * 1000 + Math.floor(nanos / 1_000_000));
-
 const shouldUseNextRunDate = (sectionId: SchedulePopoverSectionId) => sectionId === "active" || sectionId === "paused";
 
 const formatActionTimeWindow = (schedule: ScheduleListItem, dateValue: string, startSummary: string) => {
@@ -92,7 +91,7 @@ export const formatSchedulePopoverRelativeStart = (schedule: ScheduleListItem) =
     return schedule.nextRunSummary ?? "Starting soon";
   }
 
-  const nextRun = toDate(nextRunAt.seconds, nextRunAt.nanos);
+  const nextRun = timestampToDate(nextRunAt, "exact");
   const diffMinutes = Math.max(0, Math.floor((nextRun.getTime() - Date.now()) / MINUTE_IN_MS));
 
   if (diffMinutes <= 0) {
@@ -129,7 +128,7 @@ export const getSchedulePopoverActionSummary = (sectionId: SchedulePopoverSectio
   }
 
   if (shouldUseNextRunDate(sectionId) && rawSchedule.nextRunAt) {
-    const nextRun = toDate(rawSchedule.nextRunAt.seconds, rawSchedule.nextRunAt.nanos);
+    const nextRun = timestampToDate(rawSchedule.nextRunAt, "exact");
     const nextRunParts = getTimeZoneDateTimeParts(nextRun, rawSchedule.timezone);
 
     if (nextRunParts) {

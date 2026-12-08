@@ -30,7 +30,6 @@ export const RIG_LAYOUT: HashboardLayout = {
     frame: "mb-1.5 grow basis-0 p-[2px] phone:truncate",
     fill: "",
     content: "py-3",
-    metricValueVisibility: "always",
   },
   card: {
     title: (slot) => `Slot ${slot ?? "—"}`,
@@ -45,6 +44,7 @@ export const RIG_LAYOUT: HashboardLayout = {
     { metric: "power", label: "Board power usage" },
     { metric: "hashrate", label: "Board hashrate" },
   ],
+  fitBoardToScreen: false,
   detailStatsGrid: "grid-cols-4 phone:grid-cols-2",
   headerTitleSize: "text-heading-300",
 };
@@ -68,18 +68,16 @@ export const CONTAINER_MODULE_LAYOUT: HashboardLayout = {
     },
   },
   grid: {
-    frame: "flex w-full flex-col gap-1",
-    row: "gap-1",
-    rowClass: (row) => (row > 0 && row % 2 === 0 ? "mt-5" : ""),
-    // The cells' 40px minimum sets the grid's scroll width.
+    frame: "asic-table-grid flex w-full flex-col",
+    row: "asic-table-row shrink-0 gap-0.5",
+    rowClass: (row) => (row > 0 && row % 2 === 0 ? "asic-table-bank-start" : ""),
     minWidth: "",
   },
   // Cells grow to fill the row; compact cells keep their values in the popover.
   cell: {
-    frame: "h-14 min-w-10 flex-1 p-0",
+    frame: "flex-1",
     fill: "h-full",
-    content: "h-full justify-center py-1",
-    metricValueVisibility: "when-wide",
+    content: "h-full justify-center",
   },
   card: {
     title: (slot) => `Board ${slot ?? "—"}`,
@@ -96,6 +94,7 @@ export const CONTAINER_MODULE_LAYOUT: HashboardLayout = {
     { metric: "efficiency", label: "Efficiency" },
     { metric: "hashrate", label: "Total board hashrate" },
   ],
+  fitBoardToScreen: true,
   detailStatsGrid: "grid-cols-5 phone:grid-cols-2",
   headerTitleSize: "text-heading-200",
 };

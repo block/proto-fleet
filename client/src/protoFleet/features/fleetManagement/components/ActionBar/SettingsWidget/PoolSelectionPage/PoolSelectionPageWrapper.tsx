@@ -1,11 +1,11 @@
 import { create } from "@bufbuild/protobuf";
 
+import type { DeviceFilterCriteria } from "@/protoFleet/api/deviceSelector";
 import {
   type MinerListFilter,
   MinerListFilterSchema,
 } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import type { MinerSelection } from "@/protoFleet/features/fleetManagement/components/MinerActionsMenu/useMinerActions";
-import type { DeviceFilterCriteria } from "@/protoFleet/features/fleetManagement/utils/deviceSelector";
 import { ConfigurationSelector } from "@/protoFleet/features/poolConfigurations/ConfigurationSelector";
 import type { SelectionMode } from "@/shared/components/List";
 

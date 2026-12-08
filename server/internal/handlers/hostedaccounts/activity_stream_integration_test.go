@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -61,7 +62,7 @@ func TestHostedActivityStreamReauthorizesBetweenChunks(t *testing.T) {
 			a := f.account(t, "Customer", f.host, domain.AllCapabilities)
 			viewer := f.addUser(t, "stream-viewer", false)
 			require.NoError(t, f.accounts.SetMembership(t.Context(), f.host, f.org, a.AccountID, viewer, domain.RoleViewer))
-			_, err := f.db.ExecContext(t.Context(), `INSERT INTO activity_log(event_id,organization_id,event_category,event_type,description,result,actor_type,metadata) SELECT gen_random_uuid(),$1,'auth','create_hosted_account_pool','private audit text','success','user',jsonb_build_object('account_id',$2::text,'password','secret') FROM generate_series(1,101)`, f.org, a.AccountID)
+			_, err := f.db.ExecContext(t.Context(), `INSERT INTO activity_log(event_id,organization_id,event_category,event_type,description,result,actor_type,metadata) SELECT gen_random_uuid(),$1,'pool','create_pool_configuration','private audit text','success','user',jsonb_build_object('account_id',$2::text,'password','secret') FROM generate_series(1,101)`, f.org, a.AccountID)
 			require.NoError(t, err)
 			entered, proceed := make(chan struct{}), make(chan struct{})
 			release := sync.OnceFunc(func() { close(proceed) })
@@ -83,8 +84,11 @@ func TestHostedActivityStreamReauthorizesBetweenChunks(t *testing.T) {
 				t.Fatal("export did not flush its first chunk")
 			}
 			require.True(t, stream.Receive())
-			require.Contains(t, string(stream.Msg().Chunk), "Created pool configuration")
-			require.NotContains(t, string(stream.Msg().Chunk), "private audit text")
+			chunk := string(stream.Msg().Chunk)
+			require.True(t, strings.HasPrefix(chunk, "Timestamp,Type,Category,Description,Result,Scope,Count,Actor type\n"))
+			require.Contains(t, chunk, ",create_pool_configuration,pool,Created pool configuration,success,account,0,user\n")
+			require.NotContains(t, chunk, "private audit text")
+			require.NotContains(t, chunk, "secret")
 			test.changeAccess(t, f, a.AccountID, viewer)
 			release()
 			require.False(t, stream.Receive(), "authority changes between chunks must stop the remaining export")

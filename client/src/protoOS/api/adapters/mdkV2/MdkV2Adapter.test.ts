@@ -3,14 +3,17 @@ import { Code } from "@connectrpc/connect";
 import { ALARM_MUTE_OUTCOME_UNKNOWN, ALARM_RESET_OUTCOME_UNKNOWN } from "../alarmMessages";
 import { BREAKER_OUTCOME_UNKNOWN } from "../breakerMessages";
 import { FAN_REVERSAL_OUTCOME_UNKNOWN } from "../fanReversalMessages";
+import { PLANT_HISTORY_MAX_TIMESTAMP_GROUP_EVENTS, PLANT_HISTORY_PAGE_SIZE } from "../plantHistory";
 
 import { LOG_TAIL_DEADLINE_MS } from "./connectClient";
 import { AUDIT_READ_TIMEOUT_MS } from "./controllerRecords";
 import {
   type V2GetContainerMapResponse,
   V2HashboardErrorCause,
+  type V2HashboardHealth,
   V2MiningOperatingState,
   V2PerformanceMode,
+  V2PlantWriteConfirmationSource,
   V2PlantWriteConfirmationState,
   V2PLLAlgorithm,
   V2PoolConnState,
@@ -18,10 +21,14 @@ import {
 } from "./generated/generatedApi";
 import { MdkV2Adapter, type MdkV2Client } from "./MdkV2Adapter";
 import { ROOT_MODULE_KEY } from "@/protoOS/store/contract";
+import { psuFaultReportNotice, psuFreshness, psuHealth } from "@/protoOS/store/utils/psuFreshness";
 import { isAbortError } from "@/shared/utils/abort";
 
 const client = (overrides: Partial<MdkV2Client> = {}) =>
   ({
+    miningServiceGetMiningStatus: vi.fn(async () => ({
+      data: { currentMeasurements: { evaluatedAt: new Date().toISOString() } },
+    })),
     miningGroupServiceGetMiningGroupCapability: vi.fn().mockResolvedValue({
       data: {
         capability: {
@@ -48,7 +55,680 @@ const client = (overrides: Partial<MdkV2Client> = {}) =>
     ...overrides,
   }) as unknown as MdkV2Client;
 
+const mapWithBoardHealth = (health: V2HashboardHealth): V2GetContainerMapResponse => {
+  const slot = { hashboard: { serial: "board", health } };
+  const tank = { id: 1, modules: [{ id: 1, slots: [slot] }] };
+  return { containerMap: { tanks: [tank] } };
+};
+
+const pendingMiningStatus = () => {
+  type Response = Awaited<ReturnType<MdkV2Client["miningServiceGetMiningStatus"]>>;
+  let resolve!: (response: Response) => void;
+  const promise = new Promise<Response>((finish) => (resolve = finish));
+  return { promise, resolve };
+};
+
+const plantEvent = (id: number, observedAt: string) => ({ id: String(id), observedAt, name: "fault_code" });
+
+const plantEventsAtDistinctTimes = (count: number) =>
+  Array.from({ length: count }, (_, index) =>
+    plantEvent(index + 1, `2026-11-25T18:00:00.${String(count - index).padStart(6, "0")}Z`),
+  );
+
+const plantEventAdapter = (
+  events: ReturnType<typeof plantEvent>[],
+  toWire: (event: ReturnType<typeof plantEvent>) => { observedAt?: string } = (event) => event,
+) => {
+  const readEvents = vi.fn<MdkV2Client["telemetryServiceListContainerPlantEvents"]>(
+    async ({ limit, "range.end": end }) => ({
+      data: {
+        events: events
+          .filter(({ observedAt }) => end === undefined || observedAt < end)
+          .slice(0, limit)
+          .map((event) => ({ ...event, ...toWire(event) })),
+      },
+    }),
+  );
+  const adapter = new MdkV2Adapter(client({ telemetryServiceListContainerPlantEvents: readEvents }));
+  return { adapter, readEvents };
+};
+
 describe("MdkV2Adapter", () => {
+  test("passes the alarm page token through and keeps controller order", async () => {
+    const startedAt = "2026-11-25T18:00:00.000001Z";
+    const readAlarms = vi.fn().mockResolvedValue({
+      data: {
+        episodes: [
+          { openingEventId: "10", alarmId: "pump_overload", startedAt },
+          { openingEventId: "9", alarmId: "fan_overload", startedAt },
+        ],
+        nextPageToken: "eyJldmVudF9pZCI6OX0",
+      },
+    });
+    const adapter = new MdkV2Adapter(client({ telemetryServiceListContainerPlantAlarmEpisodes: readAlarms }));
+
+    const page = await adapter.getPlantHistory({ view: "alarms", pageToken: "eyJldmVudF9pZCI6MTF9" });
+
+    expect(readAlarms).toHaveBeenCalledExactlyOnceWith(
+      { limit: PLANT_HISTORY_PAGE_SIZE, pageToken: "eyJldmVudF9pZCI6MTF9" },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(page).toEqual({
+      episodes: [expect.objectContaining({ openingEventId: "10" }), expect.objectContaining({ openingEventId: "9" })],
+      nextPageToken: "eyJldmVudF9pZCI6OX0",
+    });
+  });
+
+  test.each([
+    ["events", undefined],
+    ["faults", "fault"],
+  ] as const)("reads exactly 50 %s in controller order without offering an empty page", async (view, category) => {
+    const events = plantEventsAtDistinctTimes(PLANT_HISTORY_PAGE_SIZE);
+    const { adapter, readEvents } = plantEventAdapter(events);
+
+    const page = await adapter.getPlantHistory({ view });
+
+    expect(readEvents).toHaveBeenCalledExactlyOnceWith(
+      { limit: PLANT_HISTORY_PAGE_SIZE + 1, category },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(page).toEqual({ events: events.map((event) => expect.objectContaining(event)) });
+  });
+
+  test("keeps events with the same timestamp together at the page boundary", async () => {
+    const newer = plantEventsAtDistinctTimes(48);
+    const sharedTime = "2026-11-25T18:00:00.000000Z";
+    const oldest = [plantEvent(52, sharedTime), plantEvent(51, sharedTime), plantEvent(50, sharedTime)];
+    const { adapter, readEvents } = plantEventAdapter([...newer, ...oldest]);
+    const before = newer[newer.length - 1].observedAt;
+
+    await expect(adapter.getPlantHistory({ view: "events" })).resolves.toEqual({
+      events: newer.map((event) => expect.objectContaining(event)),
+      nextBefore: before,
+    });
+    await expect(adapter.getPlantHistory({ view: "events", before })).resolves.toEqual({
+      events: oldest.map((event) => expect.objectContaining(event)),
+    });
+    expect(readEvents).toHaveBeenLastCalledWith(
+      { limit: 51, category: undefined, "range.start": "0001-01-01T00:00:00Z", "range.end": before },
+      expect.anything(),
+    );
+  });
+
+  test.each([
+    [49, undefined, 48],
+    [50, "2026-02-30T18:00:00Z", 49],
+  ] as const)(
+    "keeps an event with an unusable timestamp at position %i reachable",
+    async (index, observedAt, split) => {
+      const events = plantEventsAtDistinctTimes(53);
+      const { adapter } = plantEventAdapter(events, (event) => (event === events[index] ? { observedAt } : event));
+      const before = events[split - 1].observedAt;
+
+      await expect(adapter.getPlantHistory({ view: "faults" })).resolves.toEqual({
+        events: events.slice(0, split).map((event) => expect.objectContaining(event)),
+        nextBefore: before,
+      });
+      await expect(adapter.getPlantHistory({ view: "faults", before })).resolves.toEqual({
+        events: events.slice(split).map((event) => expect.objectContaining({ id: event.id })),
+      });
+    },
+  );
+
+  test("returns usable events when missing times leave no safe continuation at the controller limit", async () => {
+    const cap = PLANT_HISTORY_MAX_TIMESTAMP_GROUP_EVENTS;
+    const events = plantEventsAtDistinctTimes(cap + 1);
+    const { adapter, readEvents } = plantEventAdapter(events, (event) =>
+      event === events[0] ? event : { observedAt: undefined },
+    );
+
+    await expect(adapter.getPlantHistory({ view: "events" })).resolves.toEqual({
+      events: events.slice(0, cap).map((event) => expect.objectContaining({ id: event.id })),
+      eventPagingUnavailable: true,
+    });
+    expect(readEvents.mock.calls.map(([query]) => query.limit)).toEqual([51, cap]);
+  });
+
+  test("uses an exact exclusive boundary for a valid RFC3339 timestamp with an offset", async () => {
+    const events = plantEventsAtDistinctTimes(51);
+    const before = "2026-11-25T13:00:00.000002-05:00";
+    const { adapter } = plantEventAdapter(events, (event) => (event === events[49] ? { observedAt: before } : event));
+
+    await expect(adapter.getPlantHistory({ view: "events" })).resolves.toEqual({
+      events: events.slice(0, 50).map((event) => expect.objectContaining({ id: event.id })),
+      nextBefore: before,
+    });
+  });
+
+  test("expands a leading timestamp group past 50 rows and stops at the next group", async () => {
+    const sharedTime = "2026-11-25T18:00:00.000002Z";
+    const tiedEvents = Array.from({ length: 56 }, (_, index) => plantEvent(57 - index, sharedTime));
+    const older = plantEvent(1, "2026-11-25T18:00:00.000001Z");
+    const { adapter, readEvents } = plantEventAdapter([...tiedEvents, older]);
+
+    await expect(adapter.getPlantHistory({ view: "faults" })).resolves.toEqual({
+      events: tiedEvents.map((event) => expect.objectContaining(event)),
+      nextBefore: sharedTime,
+    });
+    expect(readEvents.mock.calls.map(([query]) => query.limit)).toEqual([51, 1001]);
+    await expect(adapter.getPlantHistory({ view: "faults", before: sharedTime })).resolves.toEqual({
+      events: [expect.objectContaining(older)],
+    });
+  });
+
+  test.each([
+    [1_000, false],
+    [1_000, true],
+    [1_001, false],
+    [1_001, true],
+    [1_002, true],
+  ] as const)("reads %i events at one instant with older events present: %s", async (count, hasOlder) => {
+    const sharedTime = "2026-11-25T18:00:00.000002Z";
+    const tiedEvents = Array.from({ length: count }, (_, index) => plantEvent(count + 1 - index, sharedTime));
+    const older = plantEvent(1, "2026-11-25T18:00:00.000001Z");
+    const { adapter, readEvents } = plantEventAdapter(hasOlder ? [...tiedEvents, older] : tiedEvents);
+    const atControllerLimit = count >= PLANT_HISTORY_MAX_TIMESTAMP_GROUP_EVENTS;
+
+    const page = await adapter.getPlantHistory({ view: "events" });
+
+    expect(page).toEqual({
+      events: tiedEvents
+        .slice(0, PLANT_HISTORY_MAX_TIMESTAMP_GROUP_EVENTS)
+        .map((event) => expect.objectContaining(event)),
+      nextBefore: hasOlder ? sharedTime : undefined,
+      timestampGroupMayContinue: atControllerLimit ? true : undefined,
+    });
+    expect(readEvents.mock.calls.map(([query]) => query.limit)).toEqual([51, 1001, ...(atControllerLimit ? [1] : [])]);
+    if (hasOlder) {
+      await expect(adapter.getPlantHistory({ view: "events", before: sharedTime })).resolves.toEqual({
+        events: [expect.objectContaining(older)],
+      });
+    }
+  });
+
+  test.each([502, 401, 403, "abort"] as const)("handles a failed older-event probe (%s)", async (failure) => {
+    const count = PLANT_HISTORY_MAX_TIMESTAMP_GROUP_EVENTS;
+    const sharedTime = "2026-11-25T18:00:00.000002Z";
+    const tiedEvents = Array.from({ length: count }, (_, index) => plantEvent(count - index, sharedTime));
+    const { adapter, readEvents } = plantEventAdapter(tiedEvents);
+    const read = readEvents.getMockImplementation()!;
+    const error =
+      failure === "abort"
+        ? new DOMException("Canceled", "AbortError")
+        : Object.assign(new Error("Probe failed"), { status: failure });
+    readEvents.mockImplementation((query, params) => (query.limit === 1 ? Promise.reject(error) : read(query, params)));
+
+    const page = adapter.getPlantHistory({ view: "events" });
+
+    if (failure === 502) {
+      await expect(page).resolves.toEqual({
+        events: tiedEvents.map((event) => expect.objectContaining(event)),
+        timestampGroupMayContinue: true,
+        eventPagingUnavailable: true,
+      });
+    } else {
+      await expect(page).rejects.toBe(error);
+    }
+    expect(readEvents.mock.calls.map(([query]) => query.limit)).toEqual([51, 1001, 1]);
+  });
+
+  test("pages through more than 1,000 events across distinct timestamps", async () => {
+    const events = plantEventsAtDistinctTimes(PLANT_HISTORY_MAX_TIMESTAMP_GROUP_EVENTS + PLANT_HISTORY_PAGE_SIZE);
+    const { adapter, readEvents } = plantEventAdapter(events);
+    const ids: (string | undefined)[] = [];
+    let before: string | undefined;
+    const pageCount = Math.ceil(events.length / PLANT_HISTORY_PAGE_SIZE);
+
+    for (let index = 0; index < pageCount; index++) {
+      const page = await adapter.getPlantHistory({ view: "events", before });
+      if (!("events" in page)) throw new Error("Expected an event page");
+      ids.push(...page.events.map((event) => event.id));
+      before = page.nextBefore;
+    }
+
+    expect(ids).toEqual(events.map((event) => event.id));
+    expect(before).toBeUndefined();
+    expect(readEvents).toHaveBeenCalledTimes(pageCount);
+  });
+
+  test("sends the exact exclusive event timestamp in the Fleet REST query", async () => {
+    const before = "2026-11-25T18:00:00.123456789Z";
+    const older = plantEvent(12, "2026-11-25T18:00:00.123456788Z");
+    const fetchEvents = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ events: [older] }));
+    vi.stubGlobal("fetch", fetchEvents);
+    try {
+      const adapter = MdkV2Adapter.fromConfig({ baseUrl: "https://fleet.example/miners/ct1", protocol: "rest" });
+
+      await expect(adapter.getPlantHistory({ view: "faults", before })).resolves.toEqual({
+        events: [expect.objectContaining(older)],
+      });
+
+      const [url] = fetchEvents.mock.calls[0];
+      const request = new URL(String(url));
+      expect(request.pathname).toBe("/miners/ct1/api/v2/telemetry/container/events");
+      expect(Object.fromEntries(request.searchParams)).toEqual({
+        category: "fault",
+        limit: "51",
+        "range.start": "0001-01-01T00:00:00Z",
+        "range.end": before,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test.each([-180_000, 180_000])("uses controller time with browser skew of %i ms", async (skew) => {
+    const controllerMs = Date.parse("2026-11-25T18:00:00Z");
+    const observation = new Date(controllerMs - 10_000).toISOString();
+    const dateNow = vi.spyOn(Date, "now").mockReturnValue(controllerMs + skew);
+    const monotonic = vi.spyOn(performance, "now").mockReturnValue(100);
+    try {
+      const adapter = new MdkV2Adapter(
+        client({
+          miningServiceGetMiningStatus: vi.fn().mockResolvedValue({
+            data: {
+              currentMeasurements: { evaluatedAt: new Date(controllerMs).toISOString() },
+            },
+          }),
+          hashboardServiceGetContainerMap: vi.fn().mockResolvedValue({
+            data: mapWithBoardHealth({
+              timestamp: observation,
+              temperatures: [0],
+              psuElectrical: { inputPower: 0, sampleAgeMs: 110_000 },
+              psuThermal: { thermalStateValid: true, thermalStateAgeMs: 109_999 },
+            }),
+          }),
+        }),
+      );
+      const data = await adapter.getCurrentTelemetry();
+      const psu = [...data.psus.values()][0];
+      expect(data.rollupsByEntity.get(ROOT_MODULE_KEY)?.temperature?.latest?.value).toBe(0);
+      expect(psuHealth(psu, adapter.telemetryNow())).toBe("ok");
+      expect(psuFreshness(psu, adapter.telemetryNow()).electrical).toBe("stale");
+      dateNow.mockReturnValue(controllerMs - skew);
+      monotonic.mockReturnValue(101);
+      expect(psuHealth(psu, adapter.telemetryNow())).toBe("unknown");
+    } finally {
+      dateNow.mockRestore();
+      monotonic.mockRestore();
+    }
+  });
+
+  test("preserves board faults and retained power when the controller does not report an evaluation time", async () => {
+    const getStatus = vi.fn().mockResolvedValue({ data: {} });
+    const adapter = new MdkV2Adapter(
+      client({
+        miningServiceGetMiningStatus: getStatus,
+        hashboardServiceGetContainerMap: vi.fn().mockResolvedValue({
+          data: mapWithBoardHealth({
+            timestamp: new Date().toISOString(),
+            temperatures: [32],
+            psuElectrical: { inputPower: 100 },
+            errors: [{ cause: V2HashboardErrorCause.HASHBOARD_ERROR_CAUSE_BOARD_POWER_SUPPLY }],
+          }),
+        }),
+      }),
+    );
+    const data = await adapter.getCurrentTelemetry();
+    expect(data.rollupsByEntity.get(ROOT_MODULE_KEY)?.temperature?.latest?.value).toBeNull();
+    const psu = [...data.psus.values()][0];
+    expect(psu.inputPower?.latest?.value).toBe(100);
+    expect(psuFreshness(psu, adapter.telemetryNow()).electrical).toBe("unavailable");
+    const faults = await adapter.getErrors();
+    expect(faults).toHaveLength(1);
+    expect(psuFaultReportNotice(faults, adapter.telemetryNow())).toBe("Board fault report age unavailable");
+    await adapter.getErrors();
+    expect(getStatus).toHaveBeenCalledTimes(1);
+
+    getStatus.mockResolvedValue({ data: { currentMeasurements: { evaluatedAt: new Date().toISOString() } } });
+    await adapter.getMiningStatus();
+    expect(psuFreshness(psu, adapter.telemetryNow()).electrical).toBe("current");
+    expect(psuFaultReportNotice(await adapter.getErrors(), adapter.telemetryNow())).toBe("");
+    expect(getStatus).toHaveBeenCalledTimes(2);
+  });
+
+  test("returns board and plant faults without AbortSignal.any on firmware that omits controller time", async () => {
+    class LegacyAbortSignal extends AbortSignal {}
+    Object.defineProperty(LegacyAbortSignal, "any", { value: undefined });
+    vi.stubGlobal("AbortSignal", LegacyAbortSignal);
+    try {
+      const boardFault = V2HashboardErrorCause.HASHBOARD_ERROR_CAUSE_BOARD_POWER_SUPPLY;
+      const getStatus = vi.fn().mockResolvedValue({ data: {} });
+      const adapter = new MdkV2Adapter(
+        client({
+          miningServiceGetMiningStatus: getStatus,
+          hashboardServiceGetContainerMap: vi.fn().mockResolvedValue({
+            data: mapWithBoardHealth({ errors: [{ cause: boardFault }] }),
+          }),
+          telemetryServiceGetContainerHealth: vi.fn().mockResolvedValue({
+            data: { alarms: [{ id: "pump_overload", severity: V2Severity.SEVERITY_CRITICAL }] },
+          }),
+        }),
+      );
+      const { signal } = new AbortController();
+      for (let poll = 0; poll < 2; poll++) {
+        const faults = await adapter.getErrors({ signal });
+        expect(faults.map((fault) => fault.code)).toEqual([boardFault, "pump_overload"]);
+      }
+      expect(getStatus).toHaveBeenCalledOnce();
+      expect(adapter.telemetryNow()).toBeNaN();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("returns board faults immediately and ignores a clock probe that times out", async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = pendingMiningStatus();
+      const getStatus = vi.fn<MdkV2Client["miningServiceGetMiningStatus"]>(() => pending.promise);
+      const adapter = new MdkV2Adapter(
+        client({
+          miningServiceGetMiningStatus: getStatus,
+          hashboardServiceGetContainerMap: vi.fn().mockResolvedValue({
+            data: mapWithBoardHealth({
+              timestamp: new Date().toISOString(),
+              errors: [{ cause: V2HashboardErrorCause.HASHBOARD_ERROR_CAUSE_BOARD_POWER_SUPPLY }],
+            }),
+          }),
+        }),
+      );
+      const faults = await adapter.getErrors();
+      expect(getStatus.mock.calls[0][0]?.signal?.aborted).toBe(false);
+      await adapter.getErrors();
+      expect(getStatus).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(getStatus.mock.calls[0][0]?.signal?.aborted).toBe(true);
+      expect(faults).toHaveLength(1);
+      expect(psuFaultReportNotice(faults, adapter.telemetryNow())).toBe("Board fault report age unavailable");
+
+      pending.resolve({ data: { currentMeasurements: { evaluatedAt: new Date().toISOString() } } });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(adapter.telemetryNow()).toBeNaN();
+      getStatus.mockResolvedValueOnce({ data: { currentMeasurements: { evaluatedAt: new Date().toISOString() } } });
+      await adapter.getErrors();
+      expect(getStatus).toHaveBeenCalledTimes(2);
+      expect(Number.isFinite(adapter.telemetryNow())).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("accepts a slow clock probe without delaying fault polling", async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = pendingMiningStatus();
+      const adapter = new MdkV2Adapter(
+        client({
+          miningServiceGetMiningStatus: () => pending.promise,
+          hashboardServiceGetContainerMap: vi.fn().mockResolvedValue({ data: {} }),
+        }),
+      );
+      await adapter.getErrors();
+      expect(adapter.telemetryNow()).toBeNaN();
+      await vi.advanceTimersByTimeAsync(3_000);
+      const evaluatedAt = Date.now();
+      pending.resolve({ data: { currentMeasurements: { evaluatedAt: new Date(evaluatedAt).toISOString() } } });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(adapter.telemetryNow()).toBe(evaluatedAt + 1_500);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("discards a first status response delivered after sleep and recovers on the next evaluation", async () => {
+    const at = Date.parse("2026-11-25T18:00:00Z");
+    const dateNow = vi.spyOn(Date, "now").mockReturnValue(at);
+    const monotonic = vi.spyOn(performance, "now").mockReturnValue(10);
+    try {
+      const first = pendingMiningStatus();
+      const afterSleep = at + 180_000;
+      const getStatus = vi
+        .fn()
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValueOnce({ data: { currentMeasurements: { evaluatedAt: new Date(afterSleep).toISOString() } } });
+      const adapter = new MdkV2Adapter(client({ miningServiceGetMiningStatus: getStatus }));
+      const request = adapter.getMiningStatus();
+      dateNow.mockReturnValue(afterSleep);
+      monotonic.mockReturnValue(30);
+      first.resolve({ data: { currentMeasurements: { evaluatedAt: new Date(at).toISOString() } } });
+      await request;
+      expect(adapter.telemetryNow()).toBeNaN();
+
+      await adapter.checkTelemetryClock();
+      expect(adapter.telemetryNow()).toBe(afterSleep);
+      expect(getStatus).toHaveBeenCalledTimes(2);
+    } finally {
+      dateNow.mockRestore();
+      monotonic.mockRestore();
+    }
+  });
+
+  test.each([0, 240_000])(
+    "refreshes the stopped clock on resume after correcting %i ms of browser skew",
+    async (skew) => {
+      const controllerMs = Date.parse("2026-11-25T18:00:00Z");
+      const readAt = (at: number) => ({ data: { currentMeasurements: { evaluatedAt: new Date(at).toISOString() } } });
+      const dateNow = vi.spyOn(Date, "now").mockReturnValue(controllerMs + skew);
+      const monotonic = vi.spyOn(performance, "now").mockReturnValue(100);
+      try {
+        const pending = pendingMiningStatus();
+        const getStatus = vi.fn().mockResolvedValueOnce(readAt(controllerMs)).mockReturnValueOnce(pending.promise);
+        const adapter = new MdkV2Adapter(client({ miningServiceGetMiningStatus: getStatus }));
+
+        await adapter.getMiningStatus();
+        dateNow.mockReturnValue(controllerMs + 180_000);
+        // A foreground timer can see the backward correction before the focus event.
+        if (skew) {
+          await adapter.checkTelemetryClock();
+          expect(getStatus).toHaveBeenCalledTimes(1);
+        }
+        const resumed = adapter.resumeTelemetryClock();
+        expect(adapter.telemetryNow()).toBeNaN();
+        expect(getStatus).toHaveBeenCalledTimes(2);
+
+        pending.resolve(readAt(controllerMs + 180_000));
+        await resumed;
+        expect(adapter.telemetryNow()).toBe(controllerMs + 180_000);
+      } finally {
+        dateNow.mockRestore();
+        monotonic.mockRestore();
+      }
+    },
+  );
+
+  test.each([
+    ["before", 0],
+    ["after", 0],
+    ["before", 240_000],
+    ["after", 240_000],
+  ] as const)("keeps a post-wake poll that finishes %s resume with %i ms of initial skew", async (order, skew) => {
+    const at = Date.parse("2026-11-25T18:00:00Z");
+    const afterWake = at + 180_000;
+    const response = (time: number) => ({
+      data: { currentMeasurements: { evaluatedAt: new Date(time).toISOString() } },
+    });
+    const dateNow = vi.spyOn(Date, "now").mockReturnValue(at + skew);
+    const monotonic = vi.spyOn(performance, "now").mockReturnValue(100);
+    try {
+      const poll = pendingMiningStatus();
+      const getStatus = vi
+        .fn()
+        .mockResolvedValueOnce(response(at))
+        .mockReturnValueOnce(poll.promise)
+        .mockRejectedValue(new Error("Clock check failed"));
+      const adapter = new MdkV2Adapter(client({ miningServiceGetMiningStatus: getStatus }));
+      await adapter.getMiningStatus();
+      dateNow.mockReturnValue(afterWake);
+      monotonic.mockReturnValue(120);
+      const regularPoll = adapter.getMiningStatus();
+      if (order === "after") {
+        await adapter.resumeTelemetryClock();
+        expect(adapter.telemetryNow()).toBeNaN();
+      }
+      poll.resolve(response(afterWake));
+      await regularPoll;
+      await adapter.resumeTelemetryClock();
+      expect(adapter.telemetryNow()).toBe(afterWake);
+      expect(getStatus).toHaveBeenCalledTimes(order === "before" ? 2 : 3);
+    } finally {
+      dateNow.mockRestore();
+      monotonic.mockRestore();
+    }
+  });
+
+  test.each([false, true])("discards the unconfirmed clock after system sleep (focus event: %s)", async (focus) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const controllerMs = Date.parse("2026-11-25T18:00:00Z");
+    const dateNow = vi.spyOn(Date, "now").mockReturnValue(controllerMs);
+    const monotonic = vi.spyOn(performance, "now").mockReturnValue(100);
+    try {
+      const getStatus = vi
+        .fn<MdkV2Client["miningServiceGetMiningStatus"]>()
+        .mockResolvedValueOnce({ data: { currentMeasurements: { evaluatedAt: new Date(controllerMs).toISOString() } } })
+        .mockReturnValueOnce(pendingMiningStatus().promise);
+      const adapter = new MdkV2Adapter(client({ miningServiceGetMiningStatus: getStatus }));
+      await adapter.getMiningStatus();
+      dateNow.mockReturnValue(controllerMs + 1_000);
+      monotonic.mockReturnValue(1_100);
+      await adapter.checkTelemetryClock();
+      expect(getStatus).toHaveBeenCalledTimes(1);
+
+      dateNow.mockReturnValue(controllerMs + 180_000);
+      const afterSleep = adapter.checkTelemetryClock();
+      expect(adapter.telemetryNow()).toBeNaN();
+      const resumed = focus ? adapter.resumeTelemetryClock() : undefined;
+      expect(getStatus).toHaveBeenCalledTimes(2);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      await afterSleep;
+      await resumed;
+      expect(getStatus.mock.calls[1][0]?.signal?.aborted).toBe(true);
+      expect(adapter.telemetryNow()).toBeNaN();
+    } finally {
+      dateNow.mockRestore();
+      monotonic.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  test("cancels a pending clock check when the caller aborts", async () => {
+    const controllerMs = Date.parse("2026-11-25T18:00:00Z");
+    const dateNow = vi.spyOn(Date, "now").mockReturnValue(controllerMs);
+    const monotonic = vi.spyOn(performance, "now").mockReturnValue(100);
+    try {
+      const getStatus = vi
+        .fn<MdkV2Client["miningServiceGetMiningStatus"]>()
+        .mockResolvedValueOnce({ data: { currentMeasurements: { evaluatedAt: new Date(controllerMs).toISOString() } } })
+        .mockReturnValueOnce(pendingMiningStatus().promise);
+      const adapter = new MdkV2Adapter(client({ miningServiceGetMiningStatus: getStatus }));
+      await adapter.getMiningStatus();
+      dateNow.mockReturnValue(controllerMs + 180_000);
+
+      const caller = new AbortController();
+      const check = adapter.checkTelemetryClock({ signal: caller.signal });
+      caller.abort();
+      await expect(check).rejects.toBe(caller.signal.reason);
+      expect(getStatus.mock.calls[1][0]?.signal?.aborted).toBe(true);
+      expect(adapter.telemetryNow()).toBeNaN();
+    } finally {
+      dateNow.mockRestore();
+      monotonic.mockRestore();
+    }
+  });
+
+  test.each(["first", "second"] as const)("keeps a shared clock check when the %s caller leaves", async (leaving) => {
+    vi.useFakeTimers();
+    try {
+      const pending = pendingMiningStatus();
+      const getStatus = vi.fn<MdkV2Client["miningServiceGetMiningStatus"]>(() => pending.promise);
+      const adapter = new MdkV2Adapter(client({ miningServiceGetMiningStatus: getStatus }));
+      const callers = { first: new AbortController(), second: new AbortController() };
+      const checks = {
+        first: adapter.resumeTelemetryClock({ signal: callers.first.signal }),
+        second: adapter.resumeTelemetryClock({ signal: callers.second.signal }),
+      };
+      expect(getStatus).toHaveBeenCalledTimes(1);
+
+      const cancelled = vi.fn();
+      void checks[leaving].catch(cancelled);
+      callers[leaving].abort();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(cancelled).toHaveBeenCalledWith(callers[leaving].signal.reason);
+      expect(getStatus.mock.calls[0][0]?.signal?.aborted).toBe(false);
+
+      const evaluatedAt = new Date();
+      pending.resolve({ data: { currentMeasurements: { evaluatedAt: evaluatedAt.toISOString() } } });
+      await expect(checks[leaving === "first" ? "second" : "first"]).resolves.toBeUndefined();
+      expect(adapter.telemetryNow()).toBe(evaluatedAt.getTime());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("replaces an in-flight clock check after another clock gap", async () => {
+    vi.useFakeTimers();
+    try {
+      const at = Date.now();
+      const afterSleep = at + 180_000;
+      const before = pendingMiningStatus();
+      const after = pendingMiningStatus();
+      const getStatus = vi
+        .fn<MdkV2Client["miningServiceGetMiningStatus"]>()
+        .mockReturnValueOnce(before.promise)
+        .mockReturnValueOnce(after.promise);
+      const adapter = new MdkV2Adapter(client({ miningServiceGetMiningStatus: getStatus }));
+      const oldCheck = adapter.resumeTelemetryClock();
+
+      vi.setSystemTime(afterSleep);
+      const newCheck = adapter.resumeTelemetryClock();
+      expect(getStatus).toHaveBeenCalledTimes(2);
+      expect(getStatus.mock.calls[0][0]?.signal?.aborted).toBe(true);
+      before.resolve({ data: { currentMeasurements: { evaluatedAt: new Date(at).toISOString() } } });
+      await oldCheck;
+      expect(adapter.telemetryNow()).toBeNaN();
+
+      after.resolve({ data: { currentMeasurements: { evaluatedAt: new Date(afterSleep).toISOString() } } });
+      await newCheck;
+      expect(adapter.telemetryNow()).toBe(afterSleep);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("confirms a forward wall-clock adjustment and keeps the clock after a backward adjustment", async () => {
+    const controllerMs = Date.parse("2026-11-25T18:00:00Z");
+    const dateNow = vi.spyOn(Date, "now").mockReturnValue(controllerMs);
+    const monotonic = vi.spyOn(performance, "now").mockReturnValue(100);
+    try {
+      const getStatus = vi.fn<MdkV2Client["miningServiceGetMiningStatus"]>().mockResolvedValueOnce({
+        data: { currentMeasurements: { evaluatedAt: new Date(controllerMs).toISOString() } },
+      });
+      const pending = pendingMiningStatus();
+      getStatus.mockReturnValueOnce(pending.promise);
+      const adapter = new MdkV2Adapter(client({ miningServiceGetMiningStatus: getStatus }));
+      await adapter.getMiningStatus();
+
+      const nextControllerMs = controllerMs + 1_000;
+      dateNow.mockReturnValue(nextControllerMs + 180_000);
+      monotonic.mockReturnValue(1_100);
+      const adjusted = adapter.checkTelemetryClock();
+      expect(adapter.telemetryNow()).toBeNaN();
+      pending.resolve({ data: { currentMeasurements: { evaluatedAt: new Date(nextControllerMs).toISOString() } } });
+      await adjusted;
+      expect(getStatus).toHaveBeenCalledTimes(2);
+      expect(adapter.telemetryNow()).toBe(nextControllerMs);
+
+      dateNow.mockReturnValue(nextControllerMs - 180_000);
+      await adapter.checkTelemetryClock();
+      expect(getStatus).toHaveBeenCalledTimes(2);
+      expect(adapter.telemetryNow()).toBe(nextControllerMs);
+    } finally {
+      dateNow.mockRestore();
+      monotonic.mockRestore();
+    }
+  });
+
   test("pool settings preserve string IDs and use masked edits without resetting credentials or weights", async () => {
     const update = vi.fn();
     const create = vi.fn();
@@ -820,8 +1500,51 @@ describe("MdkV2Adapter", () => {
         powerServiceSetContainerSetpoint: vi.fn().mockResolvedValue({ data: { confirmation: { state } } }),
       }),
     );
-    await expect(adapter.setContainerControl("coolant_pump", false)).rejects.toThrow(/readback/);
-    await expect(adapter.setContainerSetpoint("coolant_pump_speed_hz", 45)).rejects.toThrow(/readback/);
+    await expect(adapter.setContainerControl("coolant_pump", false)).rejects.toThrow(
+      /Check the current setting before trying again/,
+    );
+    await expect(adapter.setContainerSetpoint("coolant_pump_speed_hz", 45)).rejects.toThrow(
+      /Check the current setting before trying again/,
+    );
+  });
+
+  // The response bodies fake-ct1 returns under CT1_PLANT_WRITE_SCENARIO; its own tests pin them.
+  test.each([
+    {
+      scenario: "readback-mismatch",
+      state: V2PlantWriteConfirmationState.PLANT_WRITE_CONFIRMATION_STATE_MISMATCH,
+      observed: { observedValue: 50, observedEnabled: true, observedAt: "2026-09-18T00:00:00Z" },
+      message: "The controller did not apply the change. Check the current setting before trying again.",
+    },
+    {
+      scenario: "readback-unavailable",
+      state: V2PlantWriteConfirmationState.PLANT_WRITE_CONFIRMATION_STATE_UNAVAILABLE,
+      observed: {},
+      message:
+        "The command was sent, but the controller could not confirm it. Check the current setting before trying again.",
+    },
+  ])("reports the simulator's $scenario confirmation as a failed write", async ({ state, observed, message }) => {
+    const source = V2PlantWriteConfirmationSource.PLANT_WRITE_CONFIRMATION_SOURCE_CONTROLLER_REGISTER;
+    const { observedValue, observedEnabled, observedAt } = observed;
+    const adapter = new MdkV2Adapter(
+      client({
+        powerServiceSetContainerSetpoint: vi.fn().mockResolvedValue({
+          data: {
+            // The echo carries the requested value even when the readback disagrees.
+            setpoint: { name: "dry_cooler_manual_speed_percent", value: 65, unit: "%" },
+            confirmation: { requestedValue: 65, wireValue: 65, observedValue, observedAt, state, source },
+          },
+        }),
+        powerServiceSetContainerControl: vi.fn().mockResolvedValue({
+          data: {
+            control: { name: "dry_cooler_auto", enabled: false, stateKnown: true },
+            confirmation: { requestedEnabled: false, observedEnabled, observedAt, state, source },
+          },
+        }),
+      }),
+    );
+    await expect(adapter.setContainerSetpoint("dry_cooler_manual_speed_percent", 65)).rejects.toThrow(message);
+    await expect(adapter.setContainerControl("dry_cooler_auto", false)).rejects.toThrow(message);
   });
 
   test("accepts independently confirmed controller writes", async () => {

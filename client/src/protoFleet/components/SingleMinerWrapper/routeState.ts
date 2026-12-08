@@ -1,9 +1,5 @@
 import type { MinerStateSnapshot } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
-import {
-  getMinerBuildingLabel,
-  getMinerRackLabel,
-  getMinerSiteLabel,
-} from "@/protoFleet/features/fleetManagement/utils/minerPlacement";
+import { getMinerBuildingLabel, getMinerRackLabel, getMinerSiteLabel } from "@/protoFleet/utils/minerPlacement";
 import type { MinerMetadata } from "@/shared/types/minerMetadata";
 
 export type SingleMinerMetadata = MinerMetadata;

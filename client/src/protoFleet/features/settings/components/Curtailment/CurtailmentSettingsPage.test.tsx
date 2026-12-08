@@ -50,7 +50,7 @@ vi.mock("@/protoFleet/api/sites", () => ({
   useSites: vi.fn(),
 }));
 
-vi.mock("@/protoFleet/components/PageHeader/SitePicker", () => ({
+vi.mock("@/protoFleet/routing/useActiveSite", () => ({
   useActiveSite: () => ({ activeSite: activeSiteMock.current, setActiveSite: vi.fn() }),
 }));
 

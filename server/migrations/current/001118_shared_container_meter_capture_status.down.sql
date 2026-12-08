@@ -1,0 +1,1 @@
+DROP VIEW container_meter_reporting_capture_status;

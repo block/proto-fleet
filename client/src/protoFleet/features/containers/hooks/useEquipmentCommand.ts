@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { awaitEquipmentCommand } from "../awaitEquipmentCommand";
 import { containersClient } from "@/protoFleet/api/clients";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
+import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 
 interface Pending {
   identifier: string;
@@ -21,8 +21,8 @@ export function equipmentState(container: Container | undefined, name: string) {
     !c ||
     c.stale ||
     !c.observedAt ||
-    Date.now() - timestampDate(c.observedAt).getTime() > 120_000 ||
-    timestampDate(c.observedAt).getTime() > Date.now() + 5000
+    Date.now() - timestampToMilliseconds(c.observedAt, "milliseconds") > 120_000 ||
+    timestampToMilliseconds(c.observedAt, "milliseconds") > Date.now() + 5000
   )
     return undefined;
   if (name === "main_circuit_breaker")
@@ -81,7 +81,7 @@ export function useEquipmentCommand(identifier: string, container: Container | u
         const next: Pending = {
           ...pending,
           phase: "readback",
-          after: completedAt ? timestampDate(completedAt).getTime() : undefined,
+          after: completedAt ? timestampToMilliseconds(completedAt, "milliseconds") : undefined,
           deadline: Date.now() + 120_000,
         };
         active.current = next;
@@ -109,7 +109,7 @@ export function useEquipmentCommand(identifier: string, container: Container | u
     if (
       observed &&
       operation.after !== undefined &&
-      timestampDate(observed).getTime() > operation.after &&
+      timestampToMilliseconds(observed, "milliseconds") > operation.after &&
       equipmentState(container, operation.name) === operation.enabled
     ) {
       finish(operation, "Equipment state confirmed by the controller.");
@@ -143,7 +143,7 @@ export function useEquipmentCommand(identifier: string, container: Container | u
     pendingName: current?.name,
     message: current
       ? current.phase === "readback"
-        ? "Write acknowledged; waiting for controller readback…"
+        ? "Waiting for the controller to report the result…"
         : "Equipment command pending…"
       : notice?.identifier === identifier
         ? notice.text

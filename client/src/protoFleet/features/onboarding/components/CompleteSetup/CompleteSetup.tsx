@@ -1,13 +1,18 @@
 import { AnimatePresence, motion } from "motion/react";
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { DeviceStatus, PairingStatus } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
+import type { Account } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import useAuthNeededMiners from "@/protoFleet/api/useAuthNeededMiners";
 import usePoolNeededCount from "@/protoFleet/api/usePoolNeededCount";
 import { AuthenticateMiners } from "@/protoFleet/features/auth/components/AuthenticateMiners";
 import PoolSelectionPageWrapper from "@/protoFleet/features/fleetManagement/components/ActionBar/SettingsWidget/PoolSelectionPage";
+import { accountManagementPath } from "@/protoFleet/features/hostedAccounts/capabilities";
+import { useClientAssetDiscrepancies } from "@/protoFleet/features/hostedAccounts/useClientAssetDiscrepancies";
 import { Alert, Dismiss, MiningPools } from "@/shared/assets/icons";
 import Button from "@/shared/components/Button";
 import { useReactiveLocalStorage } from "@/shared/hooks/useReactiveLocalStorage";
+import { countLabel } from "@/shared/utils/countLabel";
 
 type TaskCardProps = {
   icon: ReactNode;
@@ -77,7 +82,7 @@ const AuthenticateMinersCard = ({
       <TaskCard
         icon={<Alert className="text-text-critical" />}
         title="Authenticate miners"
-        description={`${count} miner${count === 1 ? "" : "s"} ${count === 1 ? "needs" : "need"} attention`}
+        description={`${countLabel(count, "miner")} ${count === 1 ? "needs" : "need"} attention`}
         actionText="Authenticate"
         onActionClick={() => setShowAuthMinersModal(true)}
       />
@@ -112,12 +117,30 @@ const ConfigurePoolCard = ({
     <TaskCard
       icon={<MiningPools className="text-text-primary" />}
       title="Configure pools"
-      description={`${count} ${count === 1 ? "miner" : "miners"}`}
+      description={countLabel(count, "miner")}
       actionText="Configure"
       onActionClick={onConfigureClick}
       skippable
       onSkip={() => setConfigurePoolDismissed(true)}
       isLoading={isLoading}
+    />
+  );
+};
+
+const ReviewDiscrepanciesCard = ({ clients }: { clients: Account[] }) => {
+  const navigate = useNavigate();
+  // With a single affected client, deep-link straight into its review; with
+  // several, send the operator to the Clients list to triage them.
+  const single = clients.length === 1 ? clients[0] : null;
+  return (
+    <TaskCard
+      icon={<Alert className="text-text-critical" />}
+      title="Review asset discrepancies"
+      description={single ? `${single.name} needs review` : `${countLabel(clients.length, "client")} need review`}
+      actionText="Review"
+      onActionClick={() =>
+        navigate(single ? `${accountManagementPath(single.accountId, "assets")}?review=1` : "/accounts")
+      }
     />
   );
 };
@@ -158,6 +181,9 @@ const CompleteSetup = ({
 
   // Fetch count of miners needing pool configuration
   const { poolNeededCount, isLoading: isLoadingPoolNeeded, refetch: refetchPoolNeededCount } = usePoolNeededCount();
+
+  // Host-managed clients whose allocations no longer match current inventory.
+  const { clients: discrepancyClients } = useClientAssetDiscrepancies();
 
   const lastHandledMinersChangedAtRef = useRef(0);
   useEffect(() => {
@@ -281,11 +307,12 @@ const CompleteSetup = ({
   // Determine which cards are visible (have content and not dismissed)
   const hasConfigurePoolCard = poolNeededCount > 0 && !configurePoolDismissed;
   const hasAuthCard = authNeededCount > 0;
+  const hasDiscrepancyCard = discrepancyClients.length > 0;
 
   // Show complete setup banner if:
   // 1. User hasn't explicitly dismissed the entire component AND
   // 2. At least one card is visible
-  const shouldShow = !completSetupDismissed && (hasConfigurePoolCard || hasAuthCard);
+  const shouldShow = !completSetupDismissed && (hasConfigurePoolCard || hasAuthCard || hasDiscrepancyCard);
 
   return (
     <>
@@ -303,6 +330,18 @@ const CompleteSetup = ({
             </div>
             <div className="grid gap-4 @lg:grid-cols-2 @3xl:grid-cols-3 @7xl:grid-cols-4">
               <AnimatePresence mode="popLayout">
+                {hasDiscrepancyCard ? (
+                  <motion.div
+                    key="discrepancy-card"
+                    layout
+                    initial={{ opacity: 0, scale: 0.95 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.95 }}
+                    transition={{ duration: 0.2, ease: "easeOut" }}
+                  >
+                    <ReviewDiscrepanciesCard clients={discrepancyClients} />
+                  </motion.div>
+                ) : null}
                 {hasConfigurePoolCard ? (
                   <motion.div
                     key="configure-pool-card"

@@ -1,11 +1,10 @@
-import { useCallback } from "react";
-import clsx from "clsx";
+import PreferenceModal, { type PreferenceOption } from "./PreferenceModal";
 import { type TemperatureUnit } from "./types";
 
-import { variants } from "@/shared/components/Button";
-import Modal from "@/shared/components/Modal";
-import SelectRow from "@/shared/components/SelectRow";
-import { selectTypes } from "@/shared/constants";
+const options: PreferenceOption<TemperatureUnit>[] = [
+  { value: "C", text: "Celsius (ºC)", testId: "celsius-option" },
+  { value: "F", text: "Fahrenheit (ºF)", testId: "fahrenheit-option" },
+];
 
 interface TemperatureUnitsSwitcherProps {
   onClickDone: () => void;
@@ -17,60 +16,14 @@ const TemperatureUnitsSwitcher = ({
   onClickDone,
   temperatureUnit,
   setTemperatureUnit,
-}: TemperatureUnitsSwitcherProps) => {
-  const handleChange = useCallback(
-    (id: string, isSelected: boolean) => {
-      const unit = id as TemperatureUnit;
-      if (isSelected) {
-        setTemperatureUnit(unit);
-      }
-    },
-    [setTemperatureUnit],
-  );
-
-  return (
-    <Modal
-      title="Temperature"
-      dialogLabel="Temperature"
-      manageFocus
-      onDismiss={onClickDone}
-      buttons={[
-        {
-          text: "Done",
-          onClick: onClickDone,
-          variant: variants.secondary,
-        },
-      ]}
-      divider={false}
-    >
-      <div className="mt-6 flex flex-col gap-4">
-        <SelectRow
-          id={"C"}
-          text="Celsius (ºC)"
-          isSelected={temperatureUnit === "C"}
-          onChange={handleChange}
-          divider={false}
-          className={clsx("border-1 border-border-5", {
-            "border-border-20": temperatureUnit === "C",
-          })}
-          type={selectTypes.radio}
-          data-testid="celsius-option"
-        />
-        <SelectRow
-          id={"F"}
-          text="Fahrenheit (ºF)"
-          isSelected={temperatureUnit === "F"}
-          onChange={handleChange}
-          divider={false}
-          className={clsx("border-1 border-border-5", {
-            "border-border-20": temperatureUnit === "F",
-          })}
-          type={selectTypes.radio}
-          data-testid="fahrenheit-option"
-        />
-      </div>
-    </Modal>
-  );
-};
+}: TemperatureUnitsSwitcherProps) => (
+  <PreferenceModal
+    title="Temperature"
+    options={options}
+    value={temperatureUnit}
+    onChange={setTemperatureUnit}
+    onClickDone={onClickDone}
+  />
+);
 
 export default TemperatureUnitsSwitcher;

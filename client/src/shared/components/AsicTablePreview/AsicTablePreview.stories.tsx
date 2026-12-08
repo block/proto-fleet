@@ -81,9 +81,8 @@ export const Default: Story = {
   },
 };
 
-// Container module heatmap: a 26x12 grid (CONTAINER_HASHBOARD_COLUMNS x
-// CONTAINER_HASHBOARD_ROWS) with taller 16px rows (rowHeight) to reinforce the
-// vertical layout on the board card. Temperatures are mostly cool with a few
+// Container module heatmap: a 26x12 grid with taller 16px rows (rowHeight) to
+// reinforce the vertical layout on the board card. Temperatures are mostly cool with a few
 // warm cells so the ramp reads realistically rather than as a stress test.
 const generateContainerAsicData = (): AsicData[] => {
   const cols = 26;

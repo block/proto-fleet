@@ -25,18 +25,37 @@ const connectRequest = <Desc extends DescMessage>(
   return fromBinary(schema, request.postDataBuffer() ?? new Uint8Array());
 };
 
+type Equipment = "Coolant pump" | "Dry cooler" | "Air conditioner 1" | "Air conditioner 2";
+
+const MANAGE_DIALOGS: Record<Equipment, string> = {
+  "Coolant pump": "Manage pump speed settings",
+  "Dry cooler": "Manage dry cooler settings",
+  "Air conditioner 1": "Manage air conditioner 1 settings",
+  "Air conditioner 2": "Manage air conditioner 2 settings",
+};
+
+const SETPOINTS: Record<Exclude<Equipment, "Dry cooler">, { name: string; label: string; saved: string }> = {
+  "Coolant pump": { name: "coolant_pump_speed_hz", label: "Pump speed (Hz)", saved: "Pump speed" },
+  "Air conditioner 1": {
+    name: "air_conditioner_1_temp_c",
+    label: "Target temperature (°C)",
+    saved: "Air conditioner 1 target temperature",
+  },
+  "Air conditioner 2": {
+    name: "air_conditioner_2_temp_c",
+    label: "Target temperature (°C)",
+    saved: "Air conditioner 2 target temperature",
+  },
+};
+
 export class ContainerStandalonePage {
   constructor(private page: Page) {}
 
   async openSystem() {
-    await this.page.goto("/?view=system");
-    await expect(this.page.getByRole("navigation", { name: "Container Home" })).toBeVisible();
-    await expect(this.page.getByRole("region", { name: "Container cooling system schematic" })).toBeVisible();
-    const readings = this.page.getByRole("region", { name: "Live readings" });
-    await expect(readings.getByRole("heading", { name: "Container power", exact: true })).toBeVisible();
-    await expect(readings.getByText(/^[\d,]+\.\d kW$/)).toBeVisible();
-    await expect(this.page.getByRole("figure")).toHaveCount(0);
-    await expect(this.page.getByLabel("Diagram zoom level", { exact: true })).toHaveText(/^\d+%$/);
+    await this.page.goto("/systems");
+    await expect(this.page.getByRole("heading", { name: "Systems", level: 1, exact: true })).toBeVisible();
+    await expect(this.schematic()).toBeVisible();
+    await expect(this.schematic().getByLabel("Diagram zoom level", { exact: true })).toHaveText(/^\d+%$/);
   }
 
   schematic() {
@@ -109,7 +128,8 @@ export class ContainerStandalonePage {
       const query = connectRequest(response, "/mdk.v2.TelemetryService/QueryTimeSeries", QueryTimeSeriesRequestSchema);
       return query?.metric === TimeSeriesMetric.HASHRATE && query.identifier === "";
     });
-    await this.page.getByRole("link", { name: "Hashrate", exact: true }).click();
+    // Systems has no Container Home tabs to click through, so load the Hashrate view directly.
+    await this.page.goto("/hashrate");
     const response = await historyRead;
     expect(response.ok()).toBe(true);
     const data = fromBinary(QueryTimeSeriesResponseSchema, await response.body());
@@ -132,37 +152,40 @@ export class ContainerStandalonePage {
     await expect(readings.getByText("12/12 hashboards hashing", { exact: true })).toBeVisible();
   }
 
-  async openTank(tank: number) {
-    await this.page.goto("/systems");
-    await expect(this.tank(tank)).toBeVisible();
-    await expect(this.power(tank)).toBeEnabled();
+  equipmentCard(equipment: Equipment) {
+    return this.page.getByRole("region", { name: `${equipment} controls`, exact: true });
   }
 
-  systemControls() {
-    return this.page.getByRole("dialog", { name: "System controls", exact: true });
+  equipmentPower(equipment: Equipment) {
+    return this.equipmentCard(equipment).getByRole("checkbox", { name: `${equipment} power`, exact: true });
   }
 
-  equipmentSettings(equipment: "Coolant pump" | "Dry cooler" | "Air conditioner 1" | "Air conditioner 2") {
-    return this.systemControls().getByRole("region", { name: `${equipment} controls`, exact: true });
+  manageDialog(equipment: Equipment) {
+    return this.page.getByRole("dialog", { name: MANAGE_DIALOGS[equipment], exact: true });
   }
 
-  async openEquipmentSettings(equipment: "Coolant pump" | "Dry cooler") {
-    await this.page.getByRole("button", { name: "System controls", exact: true }).click();
-    await expect(
-      this.equipmentSettings(equipment).getByRole("checkbox", { name: `${equipment} power`, exact: true }),
-    ).toBeEnabled();
-    await expect(this.systemControls().locator("..")).toHaveCSS("opacity", "1");
-    await expect(this.systemControls().getByTestId("modal")).toHaveCSS("opacity", "1");
+  async openManage(equipment: Equipment) {
+    await this.equipmentCard(equipment)
+      .getByRole("button", { name: `Manage ${equipment.toLowerCase()}`, exact: true })
+      .click();
+    const dialog = this.manageDialog(equipment);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator("..")).toHaveCSS("opacity", "1");
+    await expect(dialog.getByTestId("modal")).toHaveCSS("opacity", "1");
+    return dialog;
   }
 
-  async closeEquipmentSettings(equipment: "Coolant pump" | "Dry cooler") {
-    await this.systemControls().getByRole("button", { name: "Close dialog", exact: true }).click();
-    await expect(this.equipmentSettings(equipment)).toBeHidden();
+  async closeManage(equipment: Equipment) {
+    const dialog = this.manageDialog(equipment);
+    await dialog.getByRole("button", { name: "Close dialog", exact: true }).click();
+    await expect(dialog).toBeHidden();
   }
 
   async expectResponsiveControls(sideBySide: boolean) {
-    const pump = await this.equipmentSettings("Coolant pump").boundingBox();
-    const cooler = await this.equipmentSettings("Dry cooler").boundingBox();
+    await expect(this.equipmentCard("Coolant pump")).toBeVisible();
+    await expect(this.equipmentCard("Dry cooler")).toBeVisible();
+    const pump = await this.equipmentCard("Coolant pump").boundingBox();
+    const cooler = await this.equipmentCard("Dry cooler").boundingBox();
     if (sideBySide) {
       expect(Math.abs(pump!.y - cooler!.y)).toBeLessThan(1);
       expect(cooler!.x).toBeGreaterThan(pump!.x + pump!.width);
@@ -172,127 +195,143 @@ export class ContainerStandalonePage {
     expect(await this.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
 
-  async setEquipmentPower(equipment: "Coolant pump" | "Dry cooler", enabled: boolean) {
-    const name = equipment === "Coolant pump" ? "coolant_pump" : "dry_cooler";
-    return this.setSystemControl(name, `${equipment} power`, enabled);
-  }
-
-  powerConfirmation(label: string, enabled: boolean) {
-    const equipment = label.replace(/ power$/, "");
+  powerConfirmation(equipment: Equipment, enabled: boolean) {
     return this.page.getByRole("dialog", { name: `${enabled ? "Turn on" : "Turn off"} ${equipment}?`, exact: true });
   }
 
-  async cancelEquipmentPower(equipment: "Coolant pump" | "Dry cooler", dismiss: "Cancel" | "Escape") {
-    const power = this.equipmentSettings(equipment).getByRole("checkbox", { name: `${equipment} power`, exact: true });
+  async cancelEquipmentPower(equipment: Equipment, dismiss: "Cancel" | "Escape") {
+    const power = this.equipmentPower(equipment);
+    await expect(power).toBeEnabled();
     const enabled = await power.isChecked();
     await power.locator("..").click();
-    const confirmation = this.powerConfirmation(`${equipment} power`, !enabled);
+    const confirmation = this.powerConfirmation(equipment, !enabled);
     await expect(confirmation).toBeVisible();
     if (dismiss === "Escape") await this.page.keyboard.press("Escape");
     else await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(confirmation).toBeHidden();
-    await expect(this.systemControls()).toBeVisible();
+    await expect(this.equipmentCard(equipment)).toBeVisible();
     await expect(power).toBeChecked({ checked: enabled });
   }
 
-  async setSystemControl(name: string, label: string, enabled: boolean) {
+  /** Toggles an equipment card's power switch through its confirmation dialog. */
+  async setEquipmentPower(equipment: Equipment, enabled: boolean) {
+    const name = equipment.toLowerCase().replaceAll(" ", "_");
     const written = this.page.waitForResponse(
       (response) =>
         connectRequest(response, "/mdk.v2.PowerService/SetContainerControl", SetContainerControlRequestSchema)?.name ===
         name,
     );
-    const power = this.systemControls().getByRole("checkbox", { name: label, exact: true });
+    const power = this.equipmentPower(equipment);
+    await expect(power).toBeEnabled();
     await power.locator("..").click();
-    await this.powerConfirmation(label, enabled)
+    await this.powerConfirmation(equipment, enabled)
       .getByRole("button", { name: enabled ? "Turn on" : "Turn off", exact: true })
       .click();
     const response = await written;
     await expect(power).toBeChecked({ checked: enabled });
     await expect(power).toBeEnabled();
     await expect(
-      this.page.getByTestId("toast").filter({ hasText: `${label} turned ${enabled ? "on" : "off"}.` }),
+      this.page.getByTestId("toast").filter({ hasText: `${equipment} power turned ${enabled ? "on" : "off"}.` }),
     ).toBeVisible();
     return response;
   }
 
-  async applyAirConditionerTemperature(number: 1 | 2, temperature: number) {
-    const equipment = `Air conditioner ${number}` as const;
-    await this.equipmentSettings(equipment)
-      .getByLabel("Target temperature (°C)", { exact: true })
-      .fill(String(temperature));
-    return this.applyEquipmentSetpoint(
-      equipment,
-      `air_conditioner_${number}_temp_c`,
-      "Target temperature (°C)",
-      "Enter",
+  tankLights() {
+    return this.page
+      .getByRole("region", { name: "Tank lights controls", exact: true })
+      .getByRole("checkbox", { name: "Tank lights", exact: true });
+  }
+
+  /** The Power section's Tank lights card: the same confirmed, re-read write as the cooling cards. */
+  async setTankLights(enabled: boolean) {
+    const written = this.page.waitForResponse(
+      (response) =>
+        connectRequest(response, "/mdk.v2.PowerService/SetContainerControl", SetContainerControlRequestSchema)?.name ===
+        "tank_led_light",
     );
+    const lights = this.tankLights();
+    await expect(lights).toBeEnabled();
+    await expect(lights).toBeChecked({ checked: !enabled });
+    await lights.locator("..").click();
+    await this.page
+      .getByRole("dialog", { name: `${enabled ? "Turn on" : "Turn off"} Tank lights?`, exact: true })
+      .getByRole("button", { name: enabled ? "Turn on" : "Turn off", exact: true })
+      .click();
+    const response = await written;
+    await expect(lights).toBeChecked({ checked: enabled });
+    await expect(lights).toBeEnabled();
+    await expect(
+      this.page.getByTestId("toast").filter({ hasText: `Tank lights turned ${enabled ? "on" : "off"}.` }),
+    ).toBeVisible();
+    return response;
   }
 
-  async applyPumpSpeed(speed: number) {
-    const input = this.equipmentSettings("Coolant pump").getByLabel("Pump speed (Hz)", { exact: true });
-    await input.fill(String(speed));
-    return this.applyEquipmentSetpoint("Coolant pump", "coolant_pump_speed_hz", "Pump speed (Hz)", "Enter");
+  async saveAirConditionerTemperature(number: 1 | 2, temperature: number) {
+    return this.saveSetpoint(`Air conditioner ${number}`, temperature);
   }
 
-  coolerMode() {
-    return this.equipmentSettings("Dry cooler").getByRole("button", { name: "Mode", exact: true });
+  async savePumpSpeed(speed: number) {
+    return this.saveSetpoint("Coolant pump", speed);
   }
 
-  coolerModeOption(mode: "Auto" | "Manual") {
-    return this.page.getByRole("option", { name: mode, exact: true });
+  /**
+   * Switches the dry cooler to Manual in its Manage modal and saves a fan speed. Save writes the
+   * setting first and the mode after the setting's confirming read.
+   */
+  async saveManualFanSpeed(percent: number) {
+    const dialog = await this.openManage("Dry cooler");
+    await this.selectCoolerMode("Manual");
+    const input = this.manualFanSpeed();
+    await expect(input).toBeEnabled();
+    await input.fill(String(percent));
+    const setpoint = this.page.waitForResponse(
+      (response) =>
+        connectRequest(response, "/mdk.v2.PowerService/SetContainerSetpoint", SetContainerSetpointRequestSchema)
+          ?.name === "dry_cooler_manual_speed_percent",
+    );
+    const mode = this.page.waitForResponse(
+      (response) =>
+        connectRequest(response, "/mdk.v2.PowerService/SetContainerControl", SetContainerControlRequestSchema)?.name ===
+        "dry_cooler_auto",
+    );
+    await this.manageSave("Dry cooler").click();
+    const [setpointResponse, modeResponse] = await Promise.all([setpoint, mode]);
+    await expect(dialog).toBeHidden();
+    await expect(this.page.getByTestId("toast").filter({ hasText: "Fan speed saved." })).toBeVisible();
+    await expect(this.page.getByTestId("toast").filter({ hasText: "Mode set to Manual." })).toBeVisible();
+    return { setpoint: setpointResponse, mode: modeResponse };
+  }
+
+  async selectCoolerMode(mode: "Auto" | "Manual") {
+    const button = this.manageDialog("Dry cooler").getByRole("button", { name: mode, exact: true });
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
   }
 
   manualFanSpeed() {
-    return this.equipmentSettings("Dry cooler").getByLabel("Fan speed (%)", { exact: true });
+    return this.manageDialog("Dry cooler").getByLabel("Fan speed (%)", { exact: true });
   }
 
-  async applyManualFanSpeed(percent: number) {
-    await this.coolerMode().click();
-    await this.coolerModeOption("Manual").click();
-    await expect(this.manualFanSpeed()).toBeEnabled();
-    await expect(this.page.getByTestId("toast").filter({ hasText: "Mode set to Manual." })).toBeVisible();
-    await this.manualFanSpeed().fill(String(percent));
-    return this.applyEquipmentSetpoint("Dry cooler", "dry_cooler_manual_speed_percent", "Fan speed (%)", "blur");
+  manageSave(equipment: Equipment) {
+    return this.manageDialog(equipment).getByRole("button", { name: "Save", exact: true });
   }
 
-  private async applyEquipmentSetpoint(
-    equipment: "Coolant pump" | "Dry cooler" | "Air conditioner 1" | "Air conditioner 2",
-    name: string,
-    label: string,
-    commit: "Enter" | "blur",
-  ) {
+  /** Opens the equipment's Manage modal, saves one setpoint, and waits for the modal to close. */
+  private async saveSetpoint(equipment: Exclude<Equipment, "Dry cooler">, value: number) {
+    const { name, label, saved } = SETPOINTS[equipment];
+    const dialog = await this.openManage(equipment);
+    await dialog.getByLabel(label, { exact: true }).fill(String(value));
     const written = this.page.waitForResponse(
       (response) =>
         connectRequest(response, "/mdk.v2.PowerService/SetContainerSetpoint", SetContainerSetpointRequestSchema)
           ?.name === name,
     );
-    const dialog = this.equipmentSettings(equipment);
-    const input = dialog.getByLabel(label, { exact: true });
-    if (commit === "Enter") await input.press("Enter");
-    else await input.blur();
+    await this.manageSave(equipment).click();
     const response = await written;
-    await expect(dialog).toBeVisible();
-    await expect(input).toBeEnabled();
-    const savedLabel = equipment.startsWith("Air conditioner")
-      ? `${equipment} target temperature`
-      : label.split(" (")[0];
-    await expect(this.page.getByTestId("toast").filter({ hasText: `${savedLabel} saved.` })).toBeVisible();
+    // The modal closes only after the confirming re-read matches the saved value.
+    await expect(dialog).toBeHidden();
+    await expect(this.page.getByTestId("toast").filter({ hasText: `${saved} saved.` })).toBeVisible();
     return response;
-  }
-
-  tank(tank: number) {
-    return this.page.getByRole("article", { name: `Tank ${tank}`, exact: true });
-  }
-
-  power(tank: number) {
-    return this.tank(tank).getByRole("checkbox", { name: `Tank ${tank} power`, exact: true });
-  }
-
-  async setTankPower(tank: number, on: boolean) {
-    await this.power(tank).locator("..").click();
-    const action = on ? "Turn on" : "Turn off";
-    await expect(this.page.getByText(`${action} Tank ${tank}?`, { exact: true })).toBeVisible();
-    await this.page.getByRole("button", { name: action, exact: true }).click();
   }
 
   async openModule(reload = false) {
@@ -345,6 +384,7 @@ export class ContainerStandalonePage {
       await expect.poll(async () => Number(await cell.getAttribute("data-value"))).toBeGreaterThan(0);
     }
     await expect(dialog.getByRole("alert")).toHaveCount(0);
+    return targets;
   }
 
   async expectNoLogin() {

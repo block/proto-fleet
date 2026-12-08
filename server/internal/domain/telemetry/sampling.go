@@ -568,7 +568,7 @@ func (s *TelemetryService) sampleOperationTimeout() time.Duration {
 	if s.config.MetricTimeout > 0 {
 		return s.config.MetricTimeout
 	}
-	return 5 * time.Second
+	return defaultMetricTimeout
 }
 
 // processSample executes a claimed direct read on a shared pool worker. It

@@ -612,6 +612,7 @@ var AccountProcedureCapabilities = map[string]hostedaccounts.Capabilities{
 	hostedv1connect.HostedAccountServiceGetAccountAssetDetailProcedure:              hostedaccounts.View,
 	hostedv1connect.HostedAccountServiceGetAccountMiningSummaryProcedure:            hostedaccounts.View,
 	hostedv1connect.HostedAccountServiceListAccountAssetsProcedure:                  hostedaccounts.View,
+	hostedv1connect.HostedAccountServiceListAccountAssetDiscrepanciesProcedure:      hostedaccounts.Delegate,
 	hostedv1connect.HostedAccountServiceAssignAccountAssetsProcedure:                hostedaccounts.Delegate,
 	hostedv1connect.HostedAccountServiceCreateAccountKeyProcedure:                   hostedaccounts.View,
 	hostedv1connect.HostedAccountServiceListAccountKeysProcedure:                    hostedaccounts.View,

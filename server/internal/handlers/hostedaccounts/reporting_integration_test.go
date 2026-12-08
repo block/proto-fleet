@@ -23,9 +23,9 @@ func TestReportingRPCCreatorPublishesScopedReadAndFrozenDownload(t *testing.T) {
 	viewer := f.addUser(t, viewerName, false)
 	require.NoError(t, f.accounts.SetMembership(t.Context(), f.host, f.org, account.AccountID, viewer, domain.RoleViewer))
 	cookie := f.login(t, viewerName).Header().Get("Set-Cookie")
-	var owner string
-	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT user_id FROM "user" WHERE id=$1`, f.host).Scan(&owner))
-	_, err := f.client.SetHostReportingAuthority(t.Context(), rpcRequest(&pb.SetHostReportingAuthorityRequest{AccountId: account.AccountID, Authority: &pb.HostReportingAuthorityGrant{UserId: owner, CanCreate: true, AllSites: true}}, f.cookie, ""))
+	var hostUUID string
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT user_id FROM "user" WHERE id=$1`, f.host).Scan(&hostUUID))
+	_, err := f.client.SetHostReportingAuthority(t.Context(), rpcRequest(&pb.SetHostReportingAuthorityRequest{AccountId: account.AccountID, Authority: &pb.HostReportingAuthorityGrant{UserId: hostUUID, CanCreate: true, AllSites: true}}, f.cookie, ""))
 	require.NoError(t, err)
 	config := &pb.ReportingConfiguration{Timezone: "UTC", ReportingYearMonth: 1, ReportingYearDay: 1}
 	proposal := &pb.MutateHostReportingInputsRequest{AccountId: account.AccountID, SourceRef: "signed evidence inputs", Configuration: config}
@@ -35,7 +35,7 @@ func TestReportingRPCCreatorPublishesScopedReadAndFrozenDownload(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, proposed.Msg.Input.Revision)
 	start := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
-	prepared, err := f.client.PrepareHostReport(t.Context(), rpcRequest(&pb.PrepareHostReportRequest{AccountId: account.AccountID, InputRevision: 1, OwnerUserId: owner, Period: &pb.ReportingPeriod{Kind: "monthly", Start: timestamppb.New(start), End: timestamppb.New(start.AddDate(0, 1, 0)), AsOf: timestamppb.Now(), Timezone: "UTC"}}, f.cookie, ""))
+	prepared, err := f.client.PrepareHostReport(t.Context(), rpcRequest(&pb.PrepareHostReportRequest{AccountId: account.AccountID, InputRevision: 1, Period: &pb.ReportingPeriod{Kind: "monthly", Start: timestamppb.New(start), End: timestamppb.New(start.AddDate(0, 1, 0)), AsOf: timestamppb.Now(), Timezone: "UTC"}}, f.cookie, ""))
 	require.NoError(t, err)
 	report := prepared.Msg.Report.Report
 	_, err = f.client.GetAccountReport(t.Context(), rpcRequest(&pb.GetAccountReportRequest{AccountId: account.AccountID, ReportId: report.ReportId}, cookie, account.AccountID))

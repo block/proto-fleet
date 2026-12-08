@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 
 import SearchRacksModal from "./SearchRacksModal";
 import { DeviceSetSchema, RackInfoSchema } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
-import { type SiteFilterFields } from "@/protoFleet/components/PageHeader/SitePicker";
+import { type SiteFilterFields } from "@/protoFleet/routing/siteFilter";
 
 // SearchRacksModal owns its own listRacks effect (separate from
 // ManageRacksModal), so it needs independent coverage that the scope reaches the

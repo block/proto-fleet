@@ -9,9 +9,10 @@ import {
   useActiveCurtailmentEvents,
 } from "@/protoFleet/api/activeCurtailmentData";
 import { CURTAILMENT_CHANGED_EVENT } from "@/protoFleet/api/curtailmentEvents";
-import { isAbortError, isAuthOrPermissionError } from "@/protoFleet/api/requestErrors";
+import { isAuthOrPermissionError } from "@/protoFleet/api/requestErrors";
 import { useCurtailmentPolling } from "@/protoFleet/api/useCurtailmentPolling";
 import { useAuthErrors, useHasPermission } from "@/protoFleet/store";
+import { isAbortError } from "@/shared/utils/abort";
 
 export interface UseCurtailmentPillDataResult {
   activeEvent: CurtailmentPillEvent | null;

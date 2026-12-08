@@ -1,4 +1,4 @@
-import { ReactNode } from "react";
+import { ReactNode, type Ref } from "react";
 import clsx from "clsx";
 
 import Button, { type ButtonVariant, sizes, variants } from "@/shared/components/Button";
@@ -7,17 +7,20 @@ import ButtonGroup, { ButtonProps, groupVariants } from "@/shared/components/But
 interface BaseHeaderProps {
   buttons?: ButtonProps[];
   buttonSize?: keyof typeof sizes;
+  buttonGroupClassName?: string;
   buttonsWrapperClassName?: string;
   centerButton?: boolean;
   children?: ReactNode;
   className?: string;
   compact?: boolean;
   descriptionClassName?: string;
+  headingWrapperClassName?: string;
   iconButtonClassName?: string;
   iconSize?: keyof typeof sizes;
   iconTextColor?: string;
   iconVariant?: ButtonVariant;
   inline?: boolean;
+  ref?: Ref<HTMLDivElement>;
   stackButtonsOnPhone?: boolean;
   showSubtitleTooltip?: boolean;
   subtitle?: string;
@@ -47,12 +50,14 @@ type HeaderProps = BaseHeaderProps & (StaticHeaderIconProps | InteractiveHeaderI
 const Header = ({
   buttons,
   buttonSize = sizes.base,
+  buttonGroupClassName,
   buttonsWrapperClassName,
   centerButton,
   className,
   children,
   compact,
   descriptionClassName,
+  headingWrapperClassName,
   iconButtonClassName,
   iconAriaLabel,
   icon,
@@ -61,6 +66,7 @@ const Header = ({
   iconTextColor,
   iconVariant = variants.secondary,
   inline = false,
+  ref,
   stackButtonsOnPhone = true,
   showSubtitleTooltip,
   subtitle,
@@ -74,13 +80,14 @@ const Header = ({
 }: HeaderProps) => {
   return (
     <div
+      ref={ref}
       className={clsx(
         "flex w-full justify-between gap-3",
         { "items-center": centerButton, "phone:flex-wrap": stackButtonsOnPhone },
         className,
       )}
     >
-      <div className={clsx("w-full min-w-0", { "flex items-center": inline })}>
+      <div className={clsx("w-full min-w-0", { "flex items-center": inline }, headingWrapperClassName)}>
         {icon && iconOnClick ? (
           <Button
             ariaLabel={iconAriaLabel}
@@ -130,7 +137,12 @@ const Header = ({
       {children}
       {buttons ? (
         <div className={clsx("ml-3", { "phone:ml-0 phone:w-full": stackButtonsOnPhone }, buttonsWrapperClassName)}>
-          <ButtonGroup buttons={buttons} variant={groupVariants.rightAligned} size={buttonSize} />
+          <ButtonGroup
+            buttons={buttons}
+            className={buttonGroupClassName}
+            variant={groupVariants.rightAligned}
+            size={buttonSize}
+          />
         </div>
       ) : null}
     </div>

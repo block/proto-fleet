@@ -47,11 +47,11 @@ func (h *Handler) ExportAccountActivities(ctx context.Context, request *connect.
 		var chunk strings.Builder
 		writer := csv.NewWriter(&chunk)
 		if first {
-			_ = writer.Write([]string{"Timestamp", "Type", "Category", "Description", "Result", "Scope", "Count"})
+			_ = writer.Write([]string{"Timestamp", "Type", "Category", "Description", "Result", "Scope", "Count", "Actor type"})
 			first = false
 		}
 		for _, entry := range page.Activities {
-			_ = writer.Write([]string{entry.CreatedAt.AsTime().UTC().Format(time.RFC3339), entry.EventType, entry.EventCategory, entry.Description, entry.Result, entry.GetScopeType(), strconv.Itoa(int(entry.ScopeCount))})
+			_ = writer.Write([]string{entry.CreatedAt.AsTime().UTC().Format(time.RFC3339), entry.EventType, entry.EventCategory, entry.Description, entry.Result, entry.GetScopeType(), strconv.Itoa(int(entry.ScopeCount)), entry.ActorType})
 		}
 		writer.Flush()
 		if err = stream.Send(&pb.ExportAccountActivitiesResponse{Chunk: []byte(chunk.String())}); err != nil {

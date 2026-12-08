@@ -1,4 +1,4 @@
-import type { FilterLabelSource } from "../views/viewSummary";
+import type { FilterLabelSource } from "@/protoFleet/api/filterLabelSource";
 import type { ActiveFilters } from "@/shared/components/List/Filters/types";
 
 const INVENTORY_FILTER_PAIRS = [

@@ -16,7 +16,7 @@ import (
 func TestReportPreparationBreakdownBudgetDoesNotPersistPartialReport(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Report work budget", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	_, reviewer := reportActors(t, f, client.AccountID)
 	input := reportingInputs(t, f, client.AccountID, f.host)
 	p := reportPeriod()
 	for i := range reporting.MaxReportBreakdowns + 1 {
@@ -24,7 +24,7 @@ func TestReportPreparationBreakdownBudgetDoesNotPersistPartialReport(t *testing.
 	}
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), reviewer, f.org, client.AccountID, 0, "reviewed output budget fixture", input)
 	require.NoError(t, err)
-	_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner})
+	_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision})
 	require.ErrorContains(t, err, "1024 supported breakdowns")
 	var reports, audits int
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT count(*) FROM hosted_report`).Scan(&reports))
@@ -36,7 +36,7 @@ func TestReportPreparationBreakdownBudgetDoesNotPersistPartialReport(t *testing.
 func TestWrittenReportSizeFailureRollsBackPreparation(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Report HTML budget", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	_, reviewer := reportActors(t, f, client.AccountID)
 	container := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER)
 	var site int64
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `INSERT INTO site(org_id,name,slug) VALUES($1,'HTML budget site','html-budget') RETURNING id`, f.org).Scan(&site))
@@ -53,7 +53,7 @@ func TestWrittenReportSizeFailureRollsBackPreparation(t *testing.T) {
 	require.Less(t, len(payload), 8<<20, "valid input JSON fits while HTML escaping can exceed the written budget")
 	saved, err := saveReportingInputsForTest(f.svc, t.Context(), reviewer, f.org, client.AccountID, 0, "reviewed output budget fixture", input)
 	require.NoError(t, err)
-	_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner})
+	_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision})
 	require.ErrorContains(t, err, "supported byte limit")
 	require.True(t, fleeterror.IsFailedPreconditionError(err))
 	var artifacts, audits int
@@ -69,7 +69,7 @@ func TestWrittenReportSizeFailureRollsBackPreparation(t *testing.T) {
 func TestReportPreparationRejectsCredentialReferencesBeforeRetainingDraft(t *testing.T) {
 	for _, field := range []string{"contract", "order"} {
 		t.Run(field, func(t *testing.T) {
-			f, account, owner, in, p := reportContextFixture(t)
+			f, account, _, in, p := reportContextFixture(t)
 			if field == "contract" {
 				in.Configuration.ContractRef = "https://example.test/contract?token=secret"
 			} else {
@@ -77,7 +77,7 @@ func TestReportPreparationRejectsCredentialReferencesBeforeRetainingDraft(t *tes
 			}
 			saved, err := saveReportingInputsForTest(f.svc, t.Context(), f.host, f.org, account.AccountID, 0, "reviewed inputs", in)
 			require.NoError(t, err)
-			_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision, OwnerUserID: owner})
+			_, err = f.svc.PrepareReport(t.Context(), f.host, f.org, account.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: saved.Revision})
 			require.True(t, fleeterror.IsFailedPreconditionError(err))
 			require.ErrorContains(t, err, "credential-bearing evidence reference")
 			var count int

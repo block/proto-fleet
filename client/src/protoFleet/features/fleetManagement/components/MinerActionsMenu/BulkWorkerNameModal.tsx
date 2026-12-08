@@ -11,6 +11,10 @@ import {
   takePreviewMiners,
 } from "./bulkRenamePreview";
 import { fleetManagementClient } from "@/protoFleet/api/clients";
+import {
+  applyFleetSelectablePairingStatuses,
+  isFleetSelectablePairingStatus,
+} from "@/protoFleet/api/fleetVisiblePairingFilter";
 import { DeviceIdentifierListSchema } from "@/protoFleet/api/generated/common/v1/device_selector_pb";
 import {
   type SortConfig,
@@ -24,17 +28,14 @@ import {
   type MinerListFilter,
   type MinerStateSnapshot,
 } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
-import useUpdateWorkerNames from "@/protoFleet/api/useUpdateWorkerNames";
-import {
-  applyFleetSelectablePairingStatuses,
-  isFleetSelectablePairingStatus,
-} from "@/protoFleet/features/fleetManagement/utils/fleetVisiblePairingFilter";
+import useUpdateWorkerNames from "@/protoFleet/features/poolConfigurations/useUpdateWorkerNames";
 import {
   useAuthErrors,
   useBulkWorkerNamePreferences,
   useFleetStore,
   useSetBulkWorkerNamePreferences,
 } from "@/protoFleet/store";
+import { getLatestMeasurementWithData } from "@/protoFleet/utils/measurementUtils";
 import {
   bulkRenameModes,
   type BulkRenamePreferences,
@@ -48,7 +49,7 @@ import BulkWorkerNameEditor from "@/shared/components/BulkRename/BulkWorkerNameE
 import { type SelectionMode } from "@/shared/components/List";
 import { pushToast, removeToast, STATUSES as TOAST_STATUSES, updateToast } from "@/shared/features/toaster";
 import { useWindowDimensions } from "@/shared/hooks/useWindowDimensions";
-import { getLatestMeasurementWithData } from "@/shared/utils/measurementUtils";
+import { countLabel, pluralize } from "@/shared/utils/countLabel";
 
 interface BulkWorkerNameModalProps {
   open: boolean;
@@ -111,11 +112,11 @@ function getPreviewRows(previewMiners: BulkRenamePreviewMiner[], previewNames: s
 }
 
 function formatMinerCount(count: number): string {
-  return `${count} miner${count === 1 ? "" : "s"}`;
+  return countLabel(count, "miner");
 }
 
 function getBulkWorkerNameLoadingMessage(selectionCount: number): string {
-  return selectionCount === 1 ? "Updating worker name" : "Updating worker names";
+  return pluralize(selectionCount, "Updating worker name");
 }
 
 function getBulkWorkerNameSuccessMessage(updatedCount: number, unchangedCount: number): string {
@@ -135,7 +136,7 @@ function getBulkWorkerNameFailureMessage(failedCount: number): string {
 }
 
 function getBulkWorkerNameRequestFailureMessage(selectionCount: number): string {
-  return selectionCount === 1 ? "Failed to update worker name" : "Failed to update worker names";
+  return pluralize(selectionCount, "Failed to update worker name");
 }
 
 function getVisibleSuccessfulWorkerNameDeviceIds(

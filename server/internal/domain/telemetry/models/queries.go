@@ -84,6 +84,9 @@ type Metric struct {
 	AggregatedValues []AggregatedValue `json:"aggregated_values"`
 	OpenTime         time.Time         `json:"open_time"`
 	DeviceCount      int32             `json:"device_count"`
+	// Derived marks an efficiency average that the store calculated from the
+	// total power and total hashrate of the bucket, because none was stored.
+	Derived bool `json:"derived,omitempty"`
 }
 type CombinedMetric struct {
 	Metrics                 []Metric                 `json:"metrics"`

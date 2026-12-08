@@ -3,11 +3,17 @@ import { create, toJsonString } from "@bufbuild/protobuf";
 
 import { curtailmentClient } from "@/protoFleet/api/clients";
 import { formatCurtailmentDuration, formatCurtailmentPlanScopeLabel } from "@/protoFleet/api/curtailmentDisplayUtils";
+import { curtailmentNumericFieldLimits } from "@/protoFleet/api/curtailmentNumericFields";
 import {
   isResponseProfileExecutionConflict,
   notifyCurtailmentProfilesStale,
   responseProfileExecutionConflictMessage,
 } from "@/protoFleet/api/curtailmentProfileErrors";
+import {
+  buildForceInclusionFields,
+  curtailmentExecutionSchemaVersion,
+  getResponseProfileExecutionFields,
+} from "@/protoFleet/api/curtailmentRequestBuilders";
 import { buildCurtailmentScopes, curtailmentScopeSchemaVersion } from "@/protoFleet/api/curtailmentScopes";
 import type { CurtailmentFormValues, CurtailmentPlanPreview } from "@/protoFleet/api/curtailmentTypes";
 import { toApiCurtailmentPriority } from "@/protoFleet/api/curtailmentUtils";
@@ -19,12 +25,6 @@ import {
   type PreviewCurtailmentPlanResponse,
 } from "@/protoFleet/api/generated/curtailment/v1/curtailment_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
-import { curtailmentNumericFieldLimits } from "@/protoFleet/features/energy/curtailmentNumericFields";
-import {
-  buildForceInclusionFields,
-  curtailmentExecutionSchemaVersion,
-  getResponseProfileExecutionFields,
-} from "@/protoFleet/features/energy/curtailmentRequestBuilders";
 import { useAuthErrors } from "@/protoFleet/store";
 
 interface UseCurtailmentPlanPreviewOptions {

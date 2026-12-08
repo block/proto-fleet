@@ -326,6 +326,9 @@ type TimescaleTelemetryStore struct {
 	queries *sqlc.Queries
 	config  Config
 	logger  *slog.Logger
+	// now places the daily tail boundary, which follows summary worker lag
+	// in wall time.
+	now func() time.Time
 }
 
 // NewTelemetryStore creates a new TimescaleDB telemetry store.
@@ -339,6 +342,7 @@ func NewTelemetryStore(db *sql.DB, config Config) (*TimescaleTelemetryStore, err
 		queries: sqlc.New(db),
 		config:  config,
 		logger:  slog.With("component", "timescale_telemetry_store"),
+		now:     time.Now,
 	}, nil
 }
 
@@ -622,6 +626,22 @@ func (s *TimescaleTelemetryStore) StreamTelemetryUpdates(ctx context.Context, qu
 // - Hourly aggregates (device_metrics_hourly) for queries 24h-10d
 // - Daily aggregates (device_metrics_daily) for queries > 10d
 func (s *TimescaleTelemetryStore) GetCombinedMetrics(ctx context.Context, query models.CombinedMetricsQuery) (models.CombinedMetric, error) {
+	// Read the inputs of a derived efficiency also when the request selects
+	// efficiency alone, so the efficiency series does not depend on the other
+	// series in the request.
+	readTypes, addedTypes := efficiencyInputTypes(query.MeasurementTypes, query.AggregationTypes)
+	query.MeasurementTypes = readTypes
+	result, err := s.storedCombinedMetrics(ctx, query)
+	if err != nil {
+		return result, err
+	}
+	result.Metrics = deriveMissingEfficiency(result.Metrics, readTypes, query.AggregationTypes)
+	result.Metrics = withoutMeasurementTypes(result.Metrics, addedTypes)
+	return result, nil
+}
+
+// storedCombinedMetrics reads the series as stored, before any derived values.
+func (s *TimescaleTelemetryStore) storedCombinedMetrics(ctx context.Context, query models.CombinedMetricsQuery) (models.CombinedMetric, error) {
 	startTime, endTime := s.getTimeRange(query.TimeRange)
 	if len(query.DeviceIDs) == 1 {
 		container, err := s.queries.IsContainerMetricSelector(ctx, string(query.DeviceIDs[0]))
@@ -885,33 +905,9 @@ func (s *TimescaleTelemetryStore) getCombinedMetricsFromHourly(ctx context.Conte
 	var result models.CombinedMetric
 	bodyStart, bodyEnd, hasCompleteBucket := normalizeCompleteBucketRange(startTime, bodyWindowEnd, hourlyBucketDuration)
 	if hasCompleteBucket {
-		var rows []sqlc.DeviceMetricsHourly
-		var err error
-
-		if len(query.DeviceIDs) == 0 {
-			if query.OrganizationID != 0 {
-				rows, err = s.queries.GetOrgDeviceMetricsHourlyAggregates(ctx, sqlc.GetOrgDeviceMetricsHourlyAggregatesParams{
-					OrgID:     query.OrganizationID,
-					StartTime: bodyStart,
-					EndTime:   bodyEnd,
-				})
-			} else {
-				rows, err = s.queries.GetAllDeviceMetricsHourlyAggregates(ctx, sqlc.GetAllDeviceMetricsHourlyAggregatesParams{
-					Bucket:   bodyStart,
-					Bucket_2: bodyEnd,
-				})
-			}
-		} else {
-			identifiers := deviceIDsToStrings(query.DeviceIDs)
-			rows, err = s.queries.GetDeviceMetricsHourlyAggregates(ctx, sqlc.GetDeviceMetricsHourlyAggregatesParams{
-				DeviceIdentifiers: identifiers,
-				Bucket:            bodyStart,
-				Bucket_2:          bodyEnd,
-			})
-		}
-
+		rows, err := s.hourlyMetricRows(ctx, query, bodyStart, bodyEnd)
 		if err != nil {
-			return models.CombinedMetric{}, fmt.Errorf("failed to query hourly aggregates: %w", err)
+			return models.CombinedMetric{}, err
 		}
 
 		if len(rows) > 0 {
@@ -946,6 +942,37 @@ func (s *TimescaleTelemetryStore) getCombinedMetricsFromHourly(ctx context.Conte
 	}
 
 	return result, nil
+}
+
+// hourlyMetricRows reads device_metrics_hourly buckets in [startTime,
+// endTime] for the selector in the query.
+func (s *TimescaleTelemetryStore) hourlyMetricRows(ctx context.Context, query models.CombinedMetricsQuery, startTime, endTime time.Time) ([]sqlc.DeviceMetricsHourly, error) {
+	var rows []sqlc.DeviceMetricsHourly
+	var err error
+	if len(query.DeviceIDs) == 0 {
+		if query.OrganizationID != 0 {
+			rows, err = s.queries.GetOrgDeviceMetricsHourlyAggregates(ctx, sqlc.GetOrgDeviceMetricsHourlyAggregatesParams{
+				OrgID:     query.OrganizationID,
+				StartTime: startTime,
+				EndTime:   endTime,
+			})
+		} else {
+			rows, err = s.queries.GetAllDeviceMetricsHourlyAggregates(ctx, sqlc.GetAllDeviceMetricsHourlyAggregatesParams{
+				Bucket:   startTime,
+				Bucket_2: endTime,
+			})
+		}
+	} else {
+		rows, err = s.queries.GetDeviceMetricsHourlyAggregates(ctx, sqlc.GetDeviceMetricsHourlyAggregatesParams{
+			DeviceIdentifiers: deviceIDsToStrings(query.DeviceIDs),
+			Bucket:            startTime,
+			Bucket_2:          endTime,
+		})
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to query hourly aggregates: %w", err)
+	}
+	return rows, nil
 }
 
 // appendHourlyRawTail merges raw-granularity buckets over [tailStart, endTime]
@@ -985,62 +1012,80 @@ func (s *TimescaleTelemetryStore) appendHourlyRawTail(ctx context.Context, query
 	return nil
 }
 
-// getCombinedMetricsFromDaily queries device_metrics_daily continuous aggregate.
+// getCombinedMetricsFromDaily queries the device_metrics_daily continuous
+// aggregate. The summary worker materializes daily buckets on a delay (see
+// dailyTailCoverage), so buckets from the tail start on are served from the
+// hourly aggregate and its raw tail instead. The tail start depends on wall
+// time because the delay does; requests that end before it keep the
+// daily-only shape. The body is normalized against the tail start so body
+// buckets end exactly where the tail begins.
 func (s *TimescaleTelemetryStore) getCombinedMetricsFromDaily(ctx context.Context, query models.CombinedMetricsQuery, startTime, endTime time.Time) (models.CombinedMetric, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.config.QueryTimeout)
 	defer cancel()
 
-	startTime, endTime, hasCompleteBucket := normalizeCompleteBucketRange(startTime, endTime, dailyBucketDuration)
-	if !hasCompleteBucket {
-		return models.CombinedMetric{}, nil
+	bodyWindowEnd := endTime
+	tailStart := s.now().Add(-dailyTailCoverage).Truncate(dailyBucketDuration)
+	if tailStart.Before(startTime) {
+		tailStart = startTime
+	}
+	hasTail := tailStart.Before(endTime)
+	if hasTail {
+		bodyWindowEnd = tailStart
 	}
 
-	var rows []sqlc.DeviceMetricsDaily
-	var err error
+	var result models.CombinedMetric
+	bodyStart, bodyEnd, hasCompleteBucket := normalizeCompleteBucketRange(startTime, bodyWindowEnd, dailyBucketDuration)
+	if hasCompleteBucket {
+		var rows []sqlc.DeviceMetricsDaily
+		var err error
 
-	if len(query.DeviceIDs) == 0 {
-		if query.OrganizationID != 0 {
-			rows, err = s.queries.GetOrgDeviceMetricsDailyAggregates(ctx, sqlc.GetOrgDeviceMetricsDailyAggregatesParams{
-				OrgID:     query.OrganizationID,
-				StartTime: startTime,
-				EndTime:   endTime,
-			})
+		if len(query.DeviceIDs) == 0 {
+			if query.OrganizationID != 0 {
+				rows, err = s.queries.GetOrgDeviceMetricsDailyAggregates(ctx, sqlc.GetOrgDeviceMetricsDailyAggregatesParams{
+					OrgID:     query.OrganizationID,
+					StartTime: bodyStart,
+					EndTime:   bodyEnd,
+				})
+			} else {
+				rows, err = s.queries.GetAllDeviceMetricsDailyAggregates(ctx, sqlc.GetAllDeviceMetricsDailyAggregatesParams{
+					Bucket:   bodyStart,
+					Bucket_2: bodyEnd,
+				})
+			}
 		} else {
-			rows, err = s.queries.GetAllDeviceMetricsDailyAggregates(ctx, sqlc.GetAllDeviceMetricsDailyAggregatesParams{
-				Bucket:   startTime,
-				Bucket_2: endTime,
+			identifiers := deviceIDsToStrings(query.DeviceIDs)
+			rows, err = s.queries.GetDeviceMetricsDailyAggregates(ctx, sqlc.GetDeviceMetricsDailyAggregatesParams{
+				DeviceIdentifiers: identifiers,
+				Bucket:            bodyStart,
+				Bucket_2:          bodyEnd,
 			})
 		}
-	} else {
-		identifiers := deviceIDsToStrings(query.DeviceIDs)
-		rows, err = s.queries.GetDeviceMetricsDailyAggregates(ctx, sqlc.GetDeviceMetricsDailyAggregatesParams{
-			DeviceIdentifiers: identifiers,
-			Bucket:            startTime,
-			Bucket_2:          endTime,
-		})
+
+		if err != nil {
+			return models.CombinedMetric{}, fmt.Errorf("failed to query daily aggregates: %w", err)
+		}
+
+		if len(rows) > 0 {
+			result.Metrics = s.aggregateDailyRows(rows, query.MeasurementTypes, query.AggregationTypes)
+		}
+		result.TemperatureStatusCounts = s.getTemperatureCountsFromDailyAggregates(ctx, query.OrganizationID, query.DeviceIDs, bodyStart, bodyEnd)
 	}
 
-	if err != nil {
-		return models.CombinedMetric{}, fmt.Errorf("failed to query daily aggregates: %w", err)
+	if hasTail {
+		if err := s.appendDailyTail(ctx, query, &result, tailStart, endTime); err != nil {
+			return models.CombinedMetric{}, err
+		}
 	}
 
-	if len(rows) == 0 {
-		return models.CombinedMetric{}, nil
-	}
-
-	metrics := s.aggregateDailyRows(rows, query.MeasurementTypes, query.AggregationTypes)
-
-	tempCounts := s.getTemperatureCountsFromDailyAggregates(ctx, query.OrganizationID, query.DeviceIDs, startTime, endTime)
-	var uptimeCounts []models.UptimeStatusCount
+	// Uptime reads its own rollups, which do not share the metric tail
+	// boundary, so it keeps the complete-bucket range of the whole request.
 	if models.ShouldIncludeUptimeStatusCounts(query.MeasurementTypes) {
-		uptimeCounts = s.uptimeCountsForQuery(ctx, query, startTime, endTime, dailyBucketDuration, dataSourceDaily)
+		if uptimeStart, uptimeEnd, ok := normalizeCompleteBucketRange(startTime, endTime, dailyBucketDuration); ok {
+			result.UptimeStatusCounts = s.uptimeCountsForQuery(ctx, query, uptimeStart, uptimeEnd, dailyBucketDuration, dataSourceDaily)
+		}
 	}
 
-	return models.CombinedMetric{
-		Metrics:                 metrics,
-		TemperatureStatusCounts: tempCounts,
-		UptimeStatusCounts:      uptimeCounts,
-	}, nil
+	return result, nil
 }
 
 // uptimeCountsForQuery returns nil when OrganizationID is unset so callers
@@ -1139,31 +1184,7 @@ func (s *TimescaleTelemetryStore) getTemperatureCountsFromHourlyAggregates(
 	deviceIDs []models.DeviceIdentifier,
 	startTime, endTime time.Time,
 ) []models.TemperatureStatusCount {
-	var rows []sqlc.DeviceStatusHourly
-	var err error
-
-	if len(deviceIDs) == 0 {
-		if orgID != 0 {
-			rows, err = s.queries.GetOrgDeviceStatusHourlyAggregates(ctx, sqlc.GetOrgDeviceStatusHourlyAggregatesParams{
-				OrgID:     orgID,
-				StartTime: startTime,
-				EndTime:   endTime,
-			})
-		} else {
-			rows, err = s.queries.GetAllDeviceStatusHourlyAggregates(ctx, sqlc.GetAllDeviceStatusHourlyAggregatesParams{
-				Bucket:   startTime,
-				Bucket_2: endTime,
-			})
-		}
-	} else {
-		identifiers := deviceIDsToStrings(deviceIDs)
-		rows, err = s.queries.GetDeviceStatusHourlyAggregates(ctx, sqlc.GetDeviceStatusHourlyAggregatesParams{
-			DeviceIdentifiers: identifiers,
-			Bucket:            startTime,
-			Bucket_2:          endTime,
-		})
-	}
-
+	rows, err := s.hourlyStatusRows(ctx, orgID, deviceIDs, startTime, endTime)
 	if err != nil {
 		s.logger.Error("failed to query hourly status aggregates", slog.String("error", err.Error()))
 		return nil
@@ -1174,6 +1195,34 @@ func (s *TimescaleTelemetryStore) getTemperatureCountsFromHourlyAggregates(
 		statusRows[i] = extractStatusDataHourly(row)
 	}
 	return aggregateStatusRows(statusRows)
+}
+
+// hourlyStatusRows reads device_status_hourly buckets in [startTime, endTime]
+// for the selector.
+func (s *TimescaleTelemetryStore) hourlyStatusRows(
+	ctx context.Context,
+	orgID int64,
+	deviceIDs []models.DeviceIdentifier,
+	startTime, endTime time.Time,
+) ([]sqlc.DeviceStatusHourly, error) {
+	if len(deviceIDs) == 0 {
+		if orgID != 0 {
+			return s.queries.GetOrgDeviceStatusHourlyAggregates(ctx, sqlc.GetOrgDeviceStatusHourlyAggregatesParams{
+				OrgID:     orgID,
+				StartTime: startTime,
+				EndTime:   endTime,
+			})
+		}
+		return s.queries.GetAllDeviceStatusHourlyAggregates(ctx, sqlc.GetAllDeviceStatusHourlyAggregatesParams{
+			Bucket:   startTime,
+			Bucket_2: endTime,
+		})
+	}
+	return s.queries.GetDeviceStatusHourlyAggregates(ctx, sqlc.GetDeviceStatusHourlyAggregatesParams{
+		DeviceIdentifiers: deviceIDsToStrings(deviceIDs),
+		Bucket:            startTime,
+		Bucket_2:          endTime,
+	})
 }
 
 func (s *TimescaleTelemetryStore) getTemperatureCountsFromDailyAggregates(

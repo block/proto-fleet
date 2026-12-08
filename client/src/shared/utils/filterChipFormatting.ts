@@ -39,8 +39,8 @@ export const formatTextareaListCondition = (values: string[], options: TextareaL
   if (singular === undefined) {
     return `${values.length} entries`;
   }
-  // Naive pluralization: append "s". Good enough for the nouns in play
-  // ("subnet", "address", "entry"). Switch to a small map if richer plurals
-  // become necessary.
+  // Naive pluralization: append "s". Good enough for "subnet", the only noun
+  // that callers pass. Switch to a small map if richer plurals become
+  // necessary.
   return `${values.length} ${singular}s`;
 };

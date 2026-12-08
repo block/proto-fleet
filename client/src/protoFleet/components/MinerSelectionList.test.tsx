@@ -4,11 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 
 import MinerSelectionList from "./MinerSelectionList";
-import { MinerListFilterSchema, PairingStatus } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import {
   FLEET_SELECTABLE_PAIRING_STATUSES,
   FLEET_VISIBLE_PAIRING_STATUSES,
-} from "@/protoFleet/features/fleetManagement/utils/fleetVisiblePairingFilter";
+} from "@/protoFleet/api/fleetVisiblePairingFilter";
+import { MinerListFilterSchema, PairingStatus } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 
 const { fleetArgsSpy, fleetState, listPropsSpy, listRacksMock, listGroupsMock, hasPermMock } = vi.hoisted(() => ({
   fleetArgsSpy: vi.fn(),

@@ -160,7 +160,8 @@ FROM
         LEFT JOIN
     device d ON codl.device_id = d.id
 WHERE
-    cbl.uuid = $1
+    cbl.uuid = sqlc.arg(uuid)
+    AND cbl.organization_id = sqlc.arg(organization_id)::bigint
 GROUP BY
     cbl.id;
 

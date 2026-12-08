@@ -5,7 +5,7 @@ import {
   buildDateInTimeZone,
   formatDateParts,
   parseDate,
-} from "@/protoFleet/features/settings/utils/scheduleDateUtils";
+} from "@/protoFleet/utils/scheduleDateUtils";
 
 export type ScheduleRun = {
   start: Date;

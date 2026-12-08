@@ -1,16 +1,17 @@
-import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 
 import NestedSubmenu, { CheckboxOptionRow } from "./NestedSubmenu";
 import { type FilterCategory } from "./types";
-import { POPOVER_VIEWPORT_PADDING, useFilterDropdownPosition } from "./useFilterDropdownPosition";
+import { useFilterDropdownPosition } from "./useFilterDropdownPosition";
 import { useNestedDropdownHoverState } from "./useNestedDropdownHoverState";
 import { ChevronDown } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import Divider from "@/shared/components/Divider";
 import Popover, { PopoverProvider, popoverSizes, usePopover } from "@/shared/components/Popover";
-import { type Position, positions } from "@/shared/constants";
+import { positions } from "@/shared/constants";
 import { useClickOutside } from "@/shared/hooks/useClickOutside";
+import { useDropdownPlacement } from "@/shared/hooks/useDropdownPlacement";
 import { useWindowDimensions } from "@/shared/hooks/useWindowDimensions";
 
 // Height reserved for popover chrome (padding + footer button row) when sizing the
@@ -261,12 +262,13 @@ const NestedDropdownFilterContent = ({
   const [showPopover, setShowPopover] = useState(false);
   const { triggerRef } = usePopover();
   const parentPopoverRef = useRef<HTMLDivElement | null>(null);
-  const { height: windowHeight, isPhone, isTablet } = useWindowDimensions();
+  const { isPhone, isTablet } = useWindowDimensions();
   // Phone/tablet lack horizontal room for parent + side panel; the nested layout
   // collapses into a drilldown that swaps the parent content instead.
   const isMobile = isPhone || isTablet;
-  const [popoverPosition, setPopoverPosition] = useState<Position>(positions["bottom right"]);
-  const [optionsMaxHeight, setOptionsMaxHeight] = useState<number | undefined>();
+  const placement = useDropdownPlacement({ open: showPopover, triggerRef });
+  const popoverPosition = placement?.position ?? positions["bottom right"];
+  const optionsMaxHeight = placement ? Math.max(placement.availableHeight - POPOVER_CHROME, 0) : undefined;
   const [mobileSelectedKey, setMobileSelectedKey] = useState<string | null>(null);
 
   const closeOuterPopover = useCallback(() => {
@@ -292,31 +294,6 @@ const NestedDropdownFilterContent = ({
     () => (isMobile ? (categories.find((c) => c.key === mobileSelectedKey) ?? null) : null),
     [isMobile, categories, mobileSelectedKey],
   );
-
-  useEffect(() => {
-    if (!showPopover || !triggerRef.current) {
-      return;
-    }
-
-    const updateLayout = () => {
-      if (!triggerRef.current) return;
-      const triggerRect = triggerRef.current.getBoundingClientRect();
-      const viewportHeight = window.visualViewport?.height ?? windowHeight;
-      const spaceAbove = triggerRect.top - POPOVER_VIEWPORT_PADDING;
-      const spaceBelow = viewportHeight - triggerRect.bottom - POPOVER_VIEWPORT_PADDING;
-      const shouldOpenAbove = spaceAbove > spaceBelow;
-      const available = (shouldOpenAbove ? spaceAbove : spaceBelow) - POPOVER_CHROME;
-
-      setPopoverPosition(shouldOpenAbove ? positions["top right"] : positions["bottom right"]);
-      setOptionsMaxHeight(Math.max(available, 0));
-    };
-
-    updateLayout();
-    window.visualViewport?.addEventListener("resize", updateLayout);
-    return () => {
-      window.visualViewport?.removeEventListener("resize", updateLayout);
-    };
-  }, [showPopover, triggerRef, windowHeight]);
 
   useClickOutside({
     ref: triggerRef,

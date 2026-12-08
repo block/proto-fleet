@@ -5,6 +5,8 @@ import { asAsicId } from "@/protoOS/store/contract";
 export type ModuleFixtureState = "healthy" | "attention" | "missingBoard" | "noPsu" | "partialPsu";
 
 export const moduleFixture = (state: ModuleFixtureState = "healthy") => {
+  const now = Date.now();
+  const timestamp = new Date(now).toISOString();
   const fixture = toCanonicalContainer(
     {
       containerMap: {
@@ -32,7 +34,7 @@ export const moduleFixture = (state: ModuleFixtureState = "healthy") => {
                                 firmwareVersion: "1.2.3",
                               },
                         health: {
-                          timestamp: new Date().toISOString(),
+                          timestamp,
                           hashrate: 88.4,
                           power: 1370.2,
                           averageAsicTemperatureC: 32,
@@ -71,6 +73,7 @@ export const moduleFixture = (state: ModuleFixtureState = "healthy") => {
     {},
     {},
     "ct1-story",
+    now,
   );
   for (const board of fixture.hardware.topology!.hashboards.values()) {
     const samples = Array.from({ length: 312 }, (_, index) => ({

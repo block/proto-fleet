@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -862,7 +863,8 @@ func (s *Service) IsSameDevice(ctx context.Context, newDiscoveredDevice *discove
 					"device_identifier", pairedDevice.DeviceIdentifier)
 			}
 		}
-		slog.Debug("failed to get new discovered device info", "error", err)
+		slog.Debug("failed to get new discovered device info",
+			"device_identifier", pairedDeviceIdentifier, "error_code", fleeterror.CodeOf(err).String())
 		return false
 	}
 
@@ -909,9 +911,8 @@ func (s *Service) reconcileCloudAuthenticationNeeded(ctx context.Context, device
 	return eligible, updated, err
 }
 
-// resolveDeviceIdentifiers resolves a DeviceSelector to a list of device identifiers.
-// This follows the same pattern as the command service's getDeviceIDs method.
-func (s *Service) resolveDeviceIdentifiers(ctx context.Context, selector *commandpb.DeviceSelector, orgID int64) ([]string, error) {
+// ResolveDeviceIdentifiers returns the identifiers selected for pairing.
+func (s *Service) ResolveDeviceIdentifiers(ctx context.Context, selector *commandpb.DeviceSelector, orgID int64) ([]string, error) {
 	if selector == nil {
 		return nil, fleeterror.NewInvalidArgumentError("device_selector is required")
 	}
@@ -992,7 +993,7 @@ func (s *Service) pairDevices(ctx context.Context, r *pb.PairRequest, allowAllFa
 	}
 
 	// Resolve device selector to identifiers
-	deviceIdentifiers, err := s.resolveDeviceIdentifiers(ctx, r.DeviceSelector, info.OrganizationID)
+	deviceIdentifiers, err := s.ResolveDeviceIdentifiers(ctx, r.DeviceSelector, info.OrganizationID)
 	if err != nil {
 		return nil, err
 	}
@@ -1068,7 +1069,10 @@ func (s *Service) pairDevices(ctx context.Context, r *pb.PairRequest, allowAllFa
 				defer func() { <-semaphore }()
 				defer func() {
 					if r := recover(); r != nil {
-						slog.Error("panic in pairing worker", "device_identifier", id, "panic", r)
+						slog.Error("panic in pairing worker",
+							"device_identifier", id,
+							"panic_type", fmt.Sprintf("%T", r),
+							"stack", string(debug.Stack()))
 						mu.Lock()
 						failedIDs = append(failedIDs, id)
 						mu.Unlock()
@@ -1078,9 +1082,9 @@ func (s *Service) pairDevices(ctx context.Context, r *pb.PairRequest, allowAllFa
 				deviceCtx, cancel := context.WithTimeout(ctx, perDevicePairingTimeout)
 				defer cancel()
 
-				persistedDeviceID, err := s.pairDevice(deviceCtx, id, info.OrganizationID, credentials)
+				persistedDeviceID, stage, err := s.pairDevice(deviceCtx, id, info.OrganizationID, credentials)
 				if err != nil {
-					slog.Error("failed to pair device", "error", err)
+					slog.Error("failed to pair device", "device_identifier", id, "stage", stage, "error_code", fleeterror.CodeOf(err).String())
 					mu.Lock()
 					failedIDs = append(failedIDs, id)
 					mu.Unlock()
@@ -1277,7 +1281,16 @@ func (s *Service) handleAuthenticationRequiredPairing(ctx context.Context, disco
 	return nil
 }
 
-func (s *Service) pairDevice(ctx context.Context, deviceID string, orgID int64, credentials *pb.Credentials) (models.DeviceIdentifier, error) {
+const (
+	pairStageLoad     = "load"
+	pairStageActivate = "activate"
+	pairStageDriver   = "driver"
+	pairStageSave     = "save"
+)
+
+// pairDevice also returns the failed stage as a fixed label, because error
+// text can contain credentials and must stay out of logs.
+func (s *Service) pairDevice(ctx context.Context, deviceID string, orgID int64, credentials *pb.Credentials) (models.DeviceIdentifier, string, error) {
 	orgDeviceID := discoverymodels.DeviceOrgIdentifier{
 		DeviceIdentifier: deviceID,
 		OrgID:            orgID,
@@ -1285,7 +1298,7 @@ func (s *Service) pairDevice(ctx context.Context, deviceID string, orgID int64, 
 
 	existingDevice, err := s.deviceStore.GetDeviceByDeviceIdentifier(ctx, deviceID, orgID)
 	if err != nil && !fleeterror.IsNotFoundError(err) {
-		return "", fleeterror.NewInternalErrorf("error getting existing device from store: %v", err)
+		return "", pairStageLoad, fleeterror.NewInternalErrorf("error getting existing device from store: %v", err)
 	}
 	knownPairedDevice := false
 	if existingDevice != nil {
@@ -1293,7 +1306,7 @@ func (s *Service) pairDevice(ctx context.Context, deviceID string, orgID int64, 
 		if ok {
 			pairingStatus, statusErr := statusProvider.GetDevicePairingStatusByIdentifier(ctx, deviceID, orgID)
 			if statusErr != nil && !fleeterror.IsNotFoundError(statusErr) {
-				return "", fleeterror.NewInternalErrorf("error getting existing device pairing status: %v", statusErr)
+				return "", pairStageLoad, fleeterror.NewInternalErrorf("error getting existing device pairing status: %v", statusErr)
 			}
 			knownPairedDevice = pairingStatus == StatusPaired ||
 				pairingStatus == StatusAuthenticationNeeded ||
@@ -1305,7 +1318,7 @@ func (s *Service) pairDevice(ctx context.Context, deviceID string, orgID int64, 
 
 	discoveredDevice, err := s.discoveredDeviceStore.GetDevice(ctx, orgDeviceID)
 	if err != nil {
-		return "", fleeterror.NewInternalErrorf("error getting device from store: %v", err)
+		return "", pairStageLoad, fleeterror.NewInternalErrorf("error getting device from store: %v", err)
 	}
 
 	pairer := s.pairer
@@ -1313,7 +1326,7 @@ func (s *Service) pairDevice(ctx context.Context, deviceID string, orgID int64, 
 	discoveredDevice.IsActive = true
 	err = s.discoveredDeviceStore.ActivateDirect(ctx, orgDeviceID)
 	if err != nil {
-		return "", fleeterror.NewInternalErrorf("error activating discovered device: %v", err)
+		return "", pairStageActivate, fleeterror.NewInternalErrorf("error activating discovered device: %v", err)
 	}
 
 	if err := pairer.PairDevice(ctx, discoveredDevice, credentials); err != nil {
@@ -1329,10 +1342,10 @@ func (s *Service) pairDevice(ctx context.Context, deviceID string, orgID int64, 
 				slog.Error("failed to create AUTHENTICATION_NEEDED pairing record",
 					"device_identifier", discoveredDevice.DeviceIdentifier,
 					"error", txErr)
-				return "", txErr
+				return "", pairStageSave, txErr
 			}
 
-			return models.DeviceIdentifier(discoveredDevice.DeviceIdentifier), nil
+			return models.DeviceIdentifier(discoveredDevice.DeviceIdentifier), "", nil
 		}
 
 		// Discovery can legitimately return devices that are already paired.
@@ -1342,7 +1355,7 @@ func (s *Service) pairDevice(ctx context.Context, deviceID string, orgID int64, 
 			slog.Info("pair request targeted an already paired device without rotation credentials; treating as already paired",
 				"device_identifier", discoveredDevice.DeviceIdentifier,
 				"driver_name", discoveredDevice.DriverName)
-			return models.DeviceIdentifier(discoveredDevice.DeviceIdentifier), nil
+			return models.DeviceIdentifier(discoveredDevice.DeviceIdentifier), "", nil
 		}
 		if credentials == nil && isAlreadyPairedKeyRotationError(err) {
 			slog.Info("device is already paired externally, marking as AUTHENTICATION_NEEDED",
@@ -1353,17 +1366,17 @@ func (s *Service) pairDevice(ctx context.Context, deviceID string, orgID int64, 
 				slog.Error("failed to create AUTHENTICATION_NEEDED pairing record for externally paired device",
 					"device_identifier", discoveredDevice.DeviceIdentifier,
 					"error", txErr)
-				return "", txErr
+				return "", pairStageSave, txErr
 			}
 
-			return models.DeviceIdentifier(discoveredDevice.DeviceIdentifier), nil
+			return models.DeviceIdentifier(discoveredDevice.DeviceIdentifier), "", nil
 		}
 
 		// Preserve authentication errors - don't wrap them
 		if fleeterror.IsAuthenticationError(err) || fleeterror.IsForbiddenError(err) || fleeterror.IsFailedPreconditionError(err) {
-			return "", err
+			return "", pairStageDriver, err
 		}
-		return "", fleeterror.NewInternalErrorf("pairing device %s: %v", discoveredDevice.DeviceIdentifier, err)
+		return "", pairStageDriver, fleeterror.NewInternalErrorf("pairing device %s: %v", discoveredDevice.DeviceIdentifier, err)
 	}
 
 	// Only fetch device info when PairDevice didn't return a firmware version.
@@ -1372,7 +1385,7 @@ func (s *Service) pairDevice(ctx context.Context, deviceID string, orgID int64, 
 		if infoErr != nil {
 			slog.Warn("failed to get device info after pairing, continuing without firmware version",
 				"device_identifier", discoveredDevice.DeviceIdentifier,
-				"error", infoErr)
+				"error_code", fleeterror.CodeOf(infoErr).String())
 		}
 		if updatedDeviceInfo != nil {
 			discoveredDevice.FirmwareVersion = updatedDeviceInfo.FirmwareVersion
@@ -1386,9 +1399,9 @@ func (s *Service) pairDevice(ctx context.Context, deviceID string, orgID int64, 
 	}
 	_, err = s.discoveredDeviceStore.Save(ctx, finalDeviceID, discoveredDevice)
 	if err != nil {
-		return "", fleeterror.NewInternalErrorf("error saving updated device info after pairing: %v", err)
+		return "", pairStageSave, fleeterror.NewInternalErrorf("error saving updated device info after pairing: %v", err)
 	}
 
 	s.optionsCache.Invalidate(orgID)
-	return models.DeviceIdentifier(discoveredDevice.DeviceIdentifier), nil
+	return models.DeviceIdentifier(discoveredDevice.DeviceIdentifier), "", nil
 }

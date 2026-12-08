@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMiningStart, useMiningStatus } from "@/protoOS/api";
 import { ErrorProps } from "@/protoOS/api/apiResponseTypes";
-import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
+import { useBypassesAccessGate } from "@/protoOS/hooks/useBypassesAccessGate";
 import { useAccessToken } from "@/protoOS/store";
 import {
   AUTH_ACTIONS,
@@ -35,8 +35,8 @@ export const useWakeMiner = ({ afterWake, onSuccess, onError }: UseWakeMinerProp
   const setDismissedLoginModal = useSetDismissedLoginModal();
   const pausedAuthAction = usePausedAuthAction();
   const setPausedAuthAction = useSetPausedAuthAction();
-  const { isFleetHosted } = useMinerHosting();
-  const { checkAccess, hasAccess } = useAccessToken(!isFleetHosted && !!pausedAuthAction && !dismissedLoginModal);
+  const bypassesAccessGate = useBypassesAccessGate();
+  const { checkAccess, hasAccess } = useAccessToken(!bypassesAccessGate && !!pausedAuthAction && !dismissedLoginModal);
   const afterWakeRef = useRef(afterWake);
   const onSuccessRef = useRef(onSuccess);
   const onErrorRef = useRef(onError);
@@ -148,14 +148,14 @@ export const useWakeMiner = ({ afterWake, onSuccess, onError }: UseWakeMinerProp
   }, [hasAccess, pausedAuthAction, setPausedAuthAction, showWakeDialog, hideWakeDialog, handleWakeConfirm]);
 
   const wakeMiner = useCallback(() => {
-    if (isFleetHosted) {
+    if (bypassesAccessGate) {
       showWakeDialog(handleWakeConfirm, () => hideWakeDialog());
       return;
     }
 
     setPausedAuthAction(AUTH_ACTIONS.wake);
     checkAccess();
-  }, [checkAccess, handleWakeConfirm, hideWakeDialog, isFleetHosted, setPausedAuthAction, showWakeDialog]);
+  }, [bypassesAccessGate, checkAccess, handleWakeConfirm, hideWakeDialog, setPausedAuthAction, showWakeDialog]);
 
   return {
     wakeMiner,

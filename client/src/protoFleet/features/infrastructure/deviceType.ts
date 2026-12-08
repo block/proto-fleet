@@ -1,4 +1,4 @@
-import type { InfraDeviceItem } from "@/protoFleet/features/infrastructure/types";
+import type { InfraDeviceItem } from "@/protoFleet/api/infrastructureTypes";
 
 export const formatDeviceType = (device: Pick<InfraDeviceItem, "deviceKind" | "fanCount">) => {
   if (device.deviceKind === "single_fan") return "Fan";

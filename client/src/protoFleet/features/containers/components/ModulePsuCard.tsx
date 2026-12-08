@@ -8,6 +8,7 @@ import { useTemperatureUnit } from "@/protoFleet/store";
 import { Alert } from "@/shared/assets/icons";
 import PsuCard from "@/shared/components/PsuCard";
 import ComponentMetadata from "@/shared/components/StatusModal/ComponentMetadata";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { convertCtoF } from "@/shared/utils/telemetryFormat";
 
 export default function ModulePsuCard({
@@ -31,9 +32,10 @@ export default function ModulePsuCard({
   const [hasDetails, setHasDetails] = useState(false);
   if (available && !hasDetails) setHasDetails(true);
   const temperature = (value: number | undefined) =>
-    value === undefined ? "—" : `${(unit === "F" ? convertCtoF(value) : value).toFixed(1)} °${unit}`;
-  const voltage = (value: number | undefined) => (value === undefined ? "—" : `${value.toFixed(1)} V`);
-  const power = (value: number | undefined) => (value === undefined ? "—" : `${(value / 1000).toFixed(1)} kW`);
+    value === undefined ? INACTIVE_PLACEHOLDER : `${(unit === "F" ? convertCtoF(value) : value).toFixed(1)} °${unit}`;
+  const voltage = (value: number | undefined) => (value === undefined ? INACTIVE_PLACEHOLDER : `${value.toFixed(1)} V`);
+  const power = (value: number | undefined) =>
+    value === undefined ? INACTIVE_PLACEHOLDER : `${(value / 1000).toFixed(1)} kW`;
   const metrics = [
     { label: "Input voltage", value: voltage(psu?.inputVoltage) },
     { label: "Input power", value: power(psu?.inputPower) },

@@ -1,30 +1,37 @@
 import { useState } from "react";
 import { ProtoOSStatusModal as StatusModal } from "@/protoOS/components/StatusModal";
+import TemperatureValue from "@/protoOS/components/TemperatureValue";
 import { usePsuObservationTime } from "@/protoOS/hooks/usePsuObservationTime";
 import { useMinerStore } from "@/protoOS/store";
 import type { ComponentId, MetricTelemetry } from "@/protoOS/store/contract";
 import { useErrorsByRef } from "@/protoOS/store/hooks/useMinerStatus";
 import { getPsuId } from "@/protoOS/store/utils/entityIds";
-import { psuFaultReportNotice, psuFreshness, psuHealth, psuReadingNotice } from "@/protoOS/store/utils/psuFreshness";
+import {
+  projectPsuReadings,
+  psuFaultReportNotice,
+  psuFreshness,
+  psuHealth,
+  psuReadingNotice,
+  psuThermalNotice,
+} from "@/protoOS/store/utils/psuFreshness";
 import { Alert, PsuIndicatorV2 as PsuIndicator } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";
 import PowerValue from "@/shared/components/PowerValue";
 import PsuCard from "@/shared/components/PsuCard";
-import TemperatureValue from "@/shared/components/TemperatureValue";
 import VoltageValue from "@/shared/components/VoltageValue";
 
 type PsuStatusCardProps = ({ slot: number; componentId?: never } | { componentId: ComponentId; slot?: never }) & {
-  // Container modules group the single PSU with the controllers under one
-  // "Hardware" section, where the slot-position indicator is meaningless clutter.
-  // Rigs omit this prop, so the indicator renders exactly as before.
+  // Shows the slot-position indicator. The default shows it only for a PSU that
+  // is addressed by slot.
   showComponentIcon?: boolean;
 };
 
 function PsuStatusCard({ slot, componentId, showComponentIcon = componentId === undefined }: PsuStatusCardProps) {
   const id = componentId ?? getPsuId(slot!);
   const hardware = useMinerStore((state) => state.hardware.psus.get(id));
-  const psuData = useMinerStore((state) => state.telemetry.psus.get(id));
+  const readings = useMinerStore((state) => state.telemetry.psus.get(id));
   const now = usePsuObservationTime(componentId !== undefined);
+  const psuData = readings && projectPsuReadings(readings, now);
   const freshness = psuFreshness(psuData, now);
   const [showComponentStatusModal, setShowComponentStatusModal] = useState(false);
   const value = (metric: MetricTelemetry | undefined, group: "electrical" | "temperatures") => {
@@ -126,7 +133,7 @@ function PsuStatusCard({ slot, componentId, showComponentIcon = componentId === 
         groups={groups}
         status={
           componentId
-            ? [psuReadingNotice("Thermal status", freshness.thermalState), psuFaultReportNotice(errors, now)]
+            ? [psuThermalNotice(readings, now, freshness.thermalState), psuFaultReportNotice(errors, now)]
                 .filter(Boolean)
                 .join(". ")
             : undefined

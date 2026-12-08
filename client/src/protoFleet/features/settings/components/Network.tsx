@@ -1,5 +1,5 @@
 import { useNetworkInfo } from "@/protoFleet/api/useNetworkInfo";
-import SettingsPageHeader from "@/protoFleet/features/settings/components/SettingsPageHeader";
+import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import Header from "@/shared/components/Header";
 import Row from "@/shared/components/Row";
 import SkeletonBar from "@/shared/components/SkeletonBar";

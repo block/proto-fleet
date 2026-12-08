@@ -5,17 +5,20 @@ import type { FrigateServerUpdate } from "./frigateServerUpdate";
 import type { HashboardFirmware } from "./hashboardFirmware";
 import type { ChangePasswordRequest } from "./mdkV1";
 import type { ModuleVoltageSetting, ModuleVoltageWriteResult } from "./moduleVoltage";
+import type { PlantHistoryPage, PlantHistoryRequest } from "./plantHistory";
 import type { PoolAssignmentService } from "./poolAssignment";
 import type { ContainerPoolConfiguration, MiningGroupPoolSettings } from "./poolConfiguration";
 import type { PoolHistoryRequest, PoolHistoryResult, PoolRecordedShares } from "./poolHistory";
 import type { PoolConfigurationStatisticsService } from "./poolStatistics";
 import type {
+  CommandCapabilities,
   CoolingMode,
   FanTelemetry,
   HardwareState,
   Measurement,
   MinerAdapterId,
   MinerError,
+  MinerErrorObservations,
   MiningTarget,
   MiningTargetUpdate,
   NetworkInfoState,
@@ -234,6 +237,8 @@ export interface TimeSeriesQuery {
 }
 
 export interface MinerAdapter {
+  /** Device-level commands the API runs. Callers do not offer a command that this marks "unsupported". */
+  readonly commands: CommandCapabilities;
   /** CT1 commissioning through a direct controller connection. */
   feedMapping?: FeedMapping;
   hashboardFirmware?: HashboardFirmware;
@@ -259,7 +264,12 @@ export interface MinerAdapter {
   getControllerDiagnostics?(params?: AdapterRequestOptions): Promise<ControllerDiagnosticsResult>;
   getSystemTag(params?: AdapterRequestOptions): Promise<string>;
   setSystemTag(value: string, params?: AdapterRequestOptions): Promise<void>;
+  /** Current controller epoch in milliseconds, or NaN until calibrated. */
+  telemetryNow?(): number;
+  checkTelemetryClock?(params?: AdapterRequestOptions): Promise<void>;
+  resumeTelemetryClock?(params?: AdapterRequestOptions): Promise<void>;
   getMiningStatus(params?: AdapterRequestOptions): Promise<OperationalStatus>;
+  getErrorObservations?(params?: AdapterRequestOptions): Promise<MinerErrorObservations>;
   getErrors(params?: AdapterRequestOptions): Promise<MinerError[]>;
   getPools(params?: AdapterRequestOptions): Promise<PoolInfo[]>;
   getPoolHistory?(request: PoolHistoryRequest, params?: AdapterRequestOptions): Promise<PoolHistoryResult>;
@@ -315,6 +325,8 @@ export interface MinerAdapter {
   setContainerSetpoint?(name: string, value: number, params?: AdapterRequestOptions): Promise<void>;
   /** Resolves only when controller readback matches the requested state. */
   setMainCircuitBreakerState?(closed: boolean, params?: AdapterRequestOptions): Promise<void>;
+  /** Reads records in controller order. */
+  getPlantHistory?(request: PlantHistoryRequest, params?: AdapterRequestOptions): Promise<PlantHistoryPage>;
   /**
    * One call, never retried. Resolves when the controller accepted the command, which carries no
    * readback: confirm from a later plant observation.
@@ -346,6 +358,8 @@ export interface MinerAdapter {
   ): Promise<{ hardware: HardwareState; telemetry: TelemetryState }>;
   getHashboards(params?: AdapterRequestOptions): Promise<HashboardHardwareData[]>;
   getHashboardStatus(serials: string[], params?: AdapterRequestOptions): Promise<HashboardStatus[]>;
+  /** Latest retained health observation time in milliseconds for one CT1 board by MAC. */
+  getBoardLastOnline?(mac: string, params?: AdapterRequestOptions): Promise<number | undefined>;
   /**
    * Live ASIC readings for one hashboard, one status per controller frame, until `params.signal` aborts.
    * Adapters without a per-board stream omit this capability; callers poll getHashboardStatus instead.

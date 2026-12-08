@@ -13,9 +13,7 @@ func TestReportDeliveryCannotPrecedeExactVersionPublication(t *testing.T) {
 	f, client, reviewer, draft := draftReportFixture(t)
 	original, err := f.svc.PublishReport(t.Context(), reviewer, f.org, client.AccountID, draft.ReportID, draft.Revision, "reviewed incomplete source")
 	require.NoError(t, err)
-	var owner string
-	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT user_id FROM "user" WHERE id=$1`, f.host).Scan(&owner))
-	correction, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, OwnerUserID: owner, CorrectionOf: original.ReportID, CorrectionReason: "late evidence"})
+	correction, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: reportPeriod(), InputRevision: 1, CorrectionOf: original.ReportID, CorrectionReason: "late evidence"})
 	require.NoError(t, err)
 	correction, err = f.svc.PublishReport(t.Context(), reviewer, f.org, client.AccountID, correction.ReportID, correction.Revision, "reviewed incomplete source")
 	require.NoError(t, err)

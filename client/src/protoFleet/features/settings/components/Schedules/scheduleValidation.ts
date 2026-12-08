@@ -21,8 +21,9 @@ import {
   formatDateParts,
   getTimeZoneDateTimeParts,
   parseDate,
-} from "@/protoFleet/features/settings/utils/scheduleDateUtils";
+} from "@/protoFleet/utils/scheduleDateUtils";
 import type { SelectOption } from "@/shared/components/Select";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export type ScheduleFormAction = "setPowerTarget" | "reboot" | "sleep";
 export type ScheduleFormType = "oneTime" | "recurring";
@@ -312,11 +313,11 @@ export const describeSelectedTargets = (
   }
 
   const parts = [
-    siteCount > 0 ? `${siteCount} ${siteCount === 1 ? "site" : "sites"}` : null,
-    buildingCount > 0 ? `${buildingCount} ${buildingCount === 1 ? "building" : "buildings"}` : null,
-    rackCount > 0 ? `${rackCount} ${rackCount === 1 ? "rack" : "racks"}` : null,
-    groupCount > 0 ? `${groupCount} ${groupCount === 1 ? "group" : "groups"}` : null,
-    minerCount > 0 ? `${minerCount} ${minerCount === 1 ? "miner" : "miners"}` : null,
+    siteCount > 0 ? countLabel(siteCount, "site") : null,
+    buildingCount > 0 ? countLabel(buildingCount, "building") : null,
+    rackCount > 0 ? countLabel(rackCount, "rack") : null,
+    groupCount > 0 ? countLabel(groupCount, "group") : null,
+    minerCount > 0 ? countLabel(minerCount, "miner") : null,
   ].filter(Boolean);
 
   if (parts.length === 1) {

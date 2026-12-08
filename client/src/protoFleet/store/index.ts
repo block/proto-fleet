@@ -10,6 +10,7 @@ export type { FleetStore } from "./useFleetStore";
 // =============================================================================
 
 export {
+  captureSession,
   useSessionExpiry,
   useSessionGeneration,
   useIsAuthenticated,

@@ -41,6 +41,85 @@ func newConnectTestServerWithWebRoot(t *testing.T, webRoot string) (*httptest.Se
 	return srv, state
 }
 
+func TestBoardTimeSeriesReturnsEmptyBucketsBeforeRetention(t *testing.T) {
+	srv, state := newConnectTestServer(t)
+	board := state.Tanks[0].Modules[0].Slots[0].Board
+	cutoff := state.StartTime.Add(-historyRetention)
+	start := cutoff.Add(-time.Hour)
+	client := mdkv2connect.NewTelemetryServiceClient(http.DefaultClient, srv.URL)
+	query := &mdk.QueryTimeSeriesRequest{
+		Identifier: board.MAC,
+		Metric:     mdk.TimeSeriesMetric_TIME_SERIES_METRIC_HASHRATE,
+		BucketSize: mdk.BucketSize_BUCKET_SIZE_1H,
+		Range:      &mdk.TimeRange{Start: timestamppb.New(start), End: timestamppb.New(cutoff)},
+	}
+	expired, err := client.QueryTimeSeries(t.Context(), connect.NewRequest(query))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if buckets := expired.Msg.Buckets; len(buckets) != 1 || buckets[0].Count != 0 {
+		t.Fatalf("expired Connect window: %v", buckets)
+	}
+	path := "/api/v2/telemetry/timeseries?metric=TIME_SERIES_METRIC_HASHRATE&bucketSize=BUCKET_SIZE_1H" +
+		"&identifier=" + board.MAC + "&range.start=" + start.Format(time.RFC3339) + "&range.end=" + cutoff.Format(time.RFC3339)
+	var response timeSeriesResponse
+	getJSON(t, srv, path, &response)
+	if len(response.Buckets) != 1 || response.Buckets[0].Count != 0 {
+		t.Fatalf("expired REST window: %v", response.Buckets)
+	}
+
+	query.Range.End = timestamppb.New(cutoff.Add(time.Hour))
+	partial, err := client.QueryTimeSeries(t.Context(), connect.NewRequest(query))
+	if err != nil {
+		t.Fatal(err)
+	}
+	buckets := partial.Msg.Buckets
+	if len(buckets) != 2 || buckets[0].Count != 0 || buckets[1].Count == 0 {
+		t.Fatalf("partly retained window: %v", buckets)
+	}
+}
+
+func TestGetHashboardRetainsHealthAfterItExpiresFromMap(t *testing.T) {
+	srv, state := newConnectTestServer(t)
+	state.mu.Lock()
+	board := state.Tanks[0].Modules[0].Slots[0].Board
+	board.State = miningStateDisconnected
+	state.advance(state.StartTime)
+	last := board.DisconnectedSample.Timestamp
+	state.mu.Unlock()
+
+	client := mdkv2connect.NewHashboardServiceClient(http.DefaultClient, srv.URL)
+	getMappedBoard := func(at time.Time) *mdk.Hashboard {
+		state.mu.Lock()
+		state.now = func() time.Time { return at }
+		state.mu.Unlock()
+		layout, err := client.GetContainerMap(t.Context(), connect.NewRequest(&mdk.GetContainerMapRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return layout.Msg.ContainerMap.Tanks[0].Modules[0].Slots[0].Hashboard
+	}
+	if mapped := getMappedBoard(last.Add(2 * time.Minute)); !mapped.GetHealth().GetTimestamp().AsTime().Equal(last) {
+		t.Fatalf("expected health through the two-minute boundary, got %v", mapped)
+	}
+	if mapped := getMappedBoard(last.Add(2*time.Minute + time.Nanosecond)); mapped.GetMacAddress() != board.MAC || mapped.Health != nil {
+		t.Fatalf("expected offline board without current health, got %v", mapped)
+	}
+	detail, err := client.GetHashboard(t.Context(), connect.NewRequest(&mdk.GetHashboardRequest{Identifier: board.MAC}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := detail.Msg.GetHashboard()
+	if got.GetMacAddress() != board.MAC || !got.GetHealth().GetTimestamp().AsTime().Equal(last) {
+		t.Fatalf("unexpected retained health: %v", got)
+	}
+	var rest hashboardResponse
+	getJSON(t, srv, "/api/v2/hashboards/"+board.MAC, &rest)
+	if rest.Hashboard.MACAddress != board.MAC || !rest.Hashboard.Health.Timestamp.Equal(last) {
+		t.Fatalf("unexpected REST board: %+v", rest.Hashboard)
+	}
+}
+
 func TestConnectGatewayBypassesWebRootStaticFallback(t *testing.T) {
 	srv, _ := newConnectTestServerWithWebRoot(t, testWebRoot(t))
 	system := mdkv2connect.NewSystemServiceClient(http.DefaultClient, srv.URL, connect.WithGRPCWeb())
@@ -135,6 +214,9 @@ func TestConnectGatewayServesBrowserMDKClient(t *testing.T) {
 	miningStatus, err := mining.GetMiningStatus(ctx, connect.NewRequest(&mdk.GetMiningStatusRequest{}))
 	if err != nil {
 		t.Fatalf("GetMiningStatus: %v", err)
+	}
+	if miningStatus.Msg.GetCurrentMeasurements().GetEvaluatedAt() == nil {
+		t.Fatal("missing controller evaluation time")
 	}
 	if miningStatus.Msg.GetTotalBoards() != int32(state.BoardCount()) {
 		t.Fatalf("total boards = %d, want %d", miningStatus.Msg.GetTotalBoards(), state.BoardCount())

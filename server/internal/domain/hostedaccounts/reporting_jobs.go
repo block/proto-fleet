@@ -2,10 +2,8 @@ package hostedaccounts
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,15 +22,17 @@ import (
 
 // ReportQueueState contains workflow facts only; alert payloads never contain report contents.
 type ReportQueueState struct {
-	ActionPath     string              `json:"actionPath"`
-	Kind           string              `json:"kind"`
-	Period         reporting.Period    `json:"period"`
-	OwnerUserID    string              `json:"ownerUserId"`
-	ReportID       string              `json:"reportId,omitempty"`
-	InputRevision  int64               `json:"inputRevision"`
-	ReportRevision int64               `json:"reportRevision,omitempty"`
-	ReportStatus   string              `json:"reportStatus,omitempty"`
-	Complete       bool                `json:"complete"`
+	ActionPath     string           `json:"actionPath"`
+	Kind           string           `json:"kind"`
+	Period         reporting.Period `json:"period"`
+	ReportID       string           `json:"reportId,omitempty"`
+	InputRevision  int64            `json:"inputRevision"`
+	ReportRevision int64            `json:"reportRevision,omitempty"`
+	ReportStatus   string           `json:"reportStatus,omitempty"`
+	Complete       bool             `json:"complete"`
+	// MeterFinal is true when the meter hold had closed each hour that the
+	// period reads before the result was calculated.
+	MeterFinal     bool                `json:"meterFinal,omitempty"`
 	Request        *ReportRequest      `json:"request,omitempty"`
 	Deadlines      reporting.Deadlines `json:"deadlines"`
 	Reasons        []string            `json:"reasons"`
@@ -49,7 +49,6 @@ type ReportQueueItem struct {
 	ReportQueueState
 	QueueID            string
 	AccountID          string
-	OwnerUsername      string
 	AccountName        string
 	Generation         int64
 	Attempts           int64
@@ -150,11 +149,13 @@ func (j *ReportingJobs) Tick(ctx context.Context, now time.Time) error {
 		if err = json.Unmarshal(claim.Projection, &state); err != nil {
 			return finish(err)
 		}
-		status, reason := "blocked", "reporting owner no longer has authority for queue item"
 		deliveredChannels := append([]int64{}, claim.DeliveredChannelIds...)
-		admitted, err := db.WithTransactionTimeout(ctx, j.service.conn, miningTransactionTimeout, func(q sqlc.Querier) (bool, error) {
-			// Shared admission still excludes hierarchy, membership and authority
-			// changes without making the organization's readers wait.
+		// Alerts go to the organization's destinations and carry no client
+		// data, so no user authority admits them. A claim is not sent when its
+		// account path was suspended, or the claim was superseded or expired,
+		// since it was taken.
+		current, err := db.WithTransactionTimeout(ctx, j.service.conn, miningTransactionTimeout, func(q sqlc.Querier) (bool, error) {
+			// The shared lock excludes a concurrent suspension until the check commits.
 			if _, err := q.LockHostedAccountOrganizationForShare(ctx, claim.OrganizationID); err != nil {
 				return false, err
 			}
@@ -162,41 +163,39 @@ func (j *ReportingJobs) Tick(ctx context.Context, now time.Time) error {
 			if err != nil {
 				return false, err
 			}
-			a, err := reportingHostReadAdmission(ctx, q, claim.OwnerID, claim.OrganizationID, account.AccountID, "read")
-			if fleeterror.IsForbiddenError(err) {
-				return false, nil
-			}
+			path, err := loadPath(ctx, q, claim.OrganizationID, account.AccountID)
 			if err != nil {
 				return false, err
 			}
-			if !a.sitesAllowed(claim.SiteIds) || (state.Request != nil && !a.accountWideRequestsAllowed()) {
+			if slices.ContainsFunc(path, func(member sqlc.HostedAccount) bool { return member.Suspended }) {
 				return false, nil
 			}
-			current, err := q.GetHostedReportQueue(ctx, sqlc.GetHostedReportQueueParams{OrganizationID: claim.OrganizationID, AccountID: claim.AccountID, QueueID: claim.QueueID})
+			row, err := q.GetHostedReportQueue(ctx, sqlc.GetHostedReportQueueParams{OrganizationID: claim.OrganizationID, AccountID: claim.AccountID, QueueID: claim.QueueID})
 			if err != nil {
 				return false, err
 			}
-			return current.Generation == claim.Generation && current.ClaimToken == claim.ClaimToken && current.LeaseUntil.Valid && current.LeaseUntil.Time.After(now.Add(time.Since(tickStarted))), nil
+			return row.Generation == claim.Generation && row.ClaimToken == claim.ClaimToken && row.LeaseUntil.Valid && row.LeaseUntil.Time.After(now.Add(time.Since(tickStarted))), nil
 		})
 		if err != nil {
 			return finish(err)
 		}
-		if admitted {
-			sendCtx, cancelSend := context.WithTimeout(ctx, time.Minute)
-			result := j.notifier.DeliverTrackedSkipping(sendCtx, []alerts.Alert{queueAlert(claim, state)}, deliveredChannels)
-			cancelSend()
-			deliveredChannels = append(deliveredChannels, result.DeliveredChannelIDs...)
-			slices.Sort(deliveredChannels)
-			deliveredChannels = slices.Compact(deliveredChannels)
-			status, reason = "sent", "notification accepted by configured destinations"
-			if result.Failed > 0 {
-				status, reason = "failed", "notification not accepted by all configured destinations"
-				if claim.Attempts >= 5 {
-					status, reason = "exhausted", "automatic retries exhausted; review destinations before retrying"
-				}
-			} else if result.Delivered == 0 && len(deliveredChannels) == 0 {
-				status, reason = "unrouted", "no destination accepted the notification; review routing before retrying"
+		if !current {
+			continue
+		}
+		sendCtx, cancelSend := context.WithTimeout(ctx, time.Minute)
+		result := j.notifier.DeliverTrackedSkipping(sendCtx, []alerts.Alert{queueAlert(claim, state)}, deliveredChannels)
+		cancelSend()
+		deliveredChannels = append(deliveredChannels, result.DeliveredChannelIDs...)
+		slices.Sort(deliveredChannels)
+		deliveredChannels = slices.Compact(deliveredChannels)
+		status, reason := "sent", "notification accepted by configured destinations"
+		if result.Failed > 0 {
+			status, reason = "failed", "notification not accepted by all configured destinations"
+			if claim.Attempts >= 5 {
+				status, reason = "exhausted", "automatic retries exhausted; review destinations before retrying"
 			}
+		} else if result.Delivered == 0 && len(deliveredChannels) == 0 {
+			status, reason = "unrouted", "no destination accepted the notification; review routing before retrying"
 		}
 		completedAt := now.Add(time.Since(tickStarted))
 		if ctx.Err() != nil {
@@ -234,7 +233,7 @@ func periodWorkKey(p reporting.Period) string {
 	return fmt.Sprintf("%s:%s:%s", p.Kind, p.Start.UTC().Format(time.RFC3339Nano), p.End.UTC().Format(time.RFC3339Nano))
 }
 func queueAlert(row sqlc.HostedReportQueue, state ReportQueueState) alerts.Alert {
-	summary := "Hosted reporting work requires its accountable owner's attention."
+	summary := "Hosted reporting work requires attention. Open the queue item to act."
 	switch {
 	case slices.Contains(state.Reasons, "delivery_failed"):
 		summary = "Hosted report delivery failed. Open the queue item to retry or record delivery evidence."
@@ -309,43 +308,37 @@ func (j *ReportingJobs) materializeAccount(ctx context.Context, account Account,
 				return fmt.Errorf("decode reporting configuration: %w", err)
 			}
 			if schedule := c.Schedule; schedule != nil && strings.TrimSpace(c.ContractRef) != "" {
-				owner, err := q.GetReportingUser(ctx, sqlc.GetReportingUserParams{OrganizationID: account.OrganizationID, UserID: schedule.OwnerUserID})
-				if err != nil && !errors.Is(err, sql.ErrNoRows) {
-					return err
-				}
-				if err == nil {
-					loc, _ := time.LoadLocation(c.Timezone)
-					for _, cadence := range []struct {
-						kind   string
-						start  time.Time
-						months int
-					}{{"monthly", schedule.MonthlyStart, 1}, {"quarterly", schedule.QuarterlyStart, 3}, {"annual", schedule.AnnualStart, 12}} {
-						if cadence.start.IsZero() {
+				loc, _ := time.LoadLocation(c.Timezone)
+				for _, cadence := range []struct {
+					kind   string
+					start  time.Time
+					months int
+				}{{"monthly", schedule.MonthlyStart, 1}, {"quarterly", schedule.QuarterlyStart, 3}, {"annual", schedule.AnnualStart, 12}} {
+					if cadence.start.IsZero() {
+						continue
+					}
+					for start := cadence.start.In(loc); !start.AddDate(0, cadence.months, 0).After(now); start = start.AddDate(0, cadence.months, 0) {
+						end := start.AddDate(0, cadence.months, 0)
+						p := reporting.Period{Kind: cadence.kind, Start: start, End: end, AsOf: end, Timezone: c.Timezone}
+						key := periodWorkKey(p)
+						if _, ok := current[key]; ok {
 							continue
 						}
-						for start := cadence.start.In(loc); !start.AddDate(0, cadence.months, 0).After(now); start = start.AddDate(0, cadence.months, 0) {
-							end := start.AddDate(0, cadence.months, 0)
-							p := reporting.Period{Kind: cadence.kind, Start: start, End: end, AsOf: end, Timezone: c.Timezone}
-							key := periodWorkKey(p)
-							if _, ok := current[key]; ok {
-								continue
-							}
-							covered, err := q.ReportingPeriodHasCoverage(ctx, sqlc.ReportingPeriodHasCoverageParams{OrganizationID: account.OrganizationID, AccountID: account.ID, PeriodStart: start, PeriodEnd: end, StartSeconds: start.Unix(), StartNanos: int64(start.Nanosecond()), EndSeconds: end.Unix(), EndNanos: int64(end.Nanosecond())})
-							if err != nil {
-								return err
-							}
-							if !covered {
-								continue
-							}
-							state, err := missingReportState(ctx, q, account, key, p, row, c, schedule.OwnerUserID)
-							if err != nil {
-								return err
-							}
-							queueDeadlines(&state, now)
-							activeKeys = append(activeKeys, key)
-							if err := persistQueue(ctx, q, account, key, owner, row.SiteIds, state, now); err != nil {
-								return err
-							}
+						covered, err := q.ReportingPeriodHasCoverage(ctx, sqlc.ReportingPeriodHasCoverageParams{OrganizationID: account.OrganizationID, AccountID: account.ID, PeriodStart: start, PeriodEnd: end, StartSeconds: start.Unix(), StartNanos: int64(start.Nanosecond()), EndSeconds: end.Unix(), EndNanos: int64(end.Nanosecond())})
+						if err != nil {
+							return err
+						}
+						if !covered {
+							continue
+						}
+						state, err := missingReportState(ctx, q, account, key, p, row, c, now)
+						if err != nil {
+							return err
+						}
+						queueDeadlines(&state, now)
+						activeKeys = append(activeKeys, key)
+						if err := persistQueue(ctx, q, account, key, row.SiteIds, state, now); err != nil {
+							return err
 						}
 					}
 				}
@@ -372,11 +365,7 @@ func (j *ReportingJobs) materializeAccount(ctx context.Context, account Account,
 			if err := json.Unmarshal(row.Period, &result.Period); err != nil {
 				return fmt.Errorf("decode work period: %w", err)
 			}
-			owner, err := q.HostedReportingUserUUID(ctx, row.OwnerID)
-			if err != nil {
-				return err
-			}
-			state := ReportQueueState{Kind: row.Kind, Period: result.Period, OwnerUserID: owner, ReportID: row.ReportID, ReportRevision: row.Revision, ReportStatus: row.Status, Complete: result.Complete, Deadlines: result.Deadlines, DeliveryStatus: "not_issued"}
+			state := ReportQueueState{Kind: row.Kind, Period: result.Period, ReportID: row.ReportID, ReportRevision: row.Revision, ReportStatus: row.Status, Complete: result.Complete, Deadlines: result.Deadlines, DeliveryStatus: "not_issued"}
 			if row.Status != "issued" {
 				state.Reasons = append(state.Reasons, row.Status)
 			} else {
@@ -394,7 +383,7 @@ func (j *ReportingJobs) materializeAccount(ctx context.Context, account Account,
 				state.Reasons = nil
 			}
 			activeKeys = append(activeKeys, key)
-			if err := persistQueue(ctx, q, account, key, row.OwnerID, row.SiteIds, state, now); err != nil {
+			if err := persistQueue(ctx, q, account, key, row.SiteIds, state, now); err != nil {
 				return err
 			}
 		}
@@ -415,9 +404,8 @@ func (j *ReportingJobs) materializeAccount(ctx context.Context, account Account,
 			requestArgs.BeforeID, requestArgs.BeforeReceivedAt = last.ID, last.ReceivedAt
 		}
 		for _, row := range requests {
-			owner := row.OwnerUserID
-			request := ReportRequest{RequestID: row.RequestID, ReceivedAt: row.ReceivedAt, SourceRef: row.SourceRef, Requester: row.Requester, Scope: row.Scope, OwnerUserID: owner, TargetAt: row.TargetAt, Limitations: row.Limitations, CommunicationRef: row.CommunicationRef, DeliveryRef: row.DeliveryRef, FulfilledAt: requestFulfilledAt(row.FulfilledAt), FulfillmentRef: row.FulfillmentRef}
-			state := ReportQueueState{Kind: "ad_hoc", OwnerUserID: owner, Request: &request, DeliveryStatus: "unconfirmed", Reasons: []string{"ad_hoc_request_pending"}, Deadlines: reporting.Deadlines{Contract: reporting.Target{Status: reporting.Unavailable, Basis: "reasonable_efforts_request_target", ReasonableEfforts: true}, Internal: reporting.Target{Date: row.TargetAt.Format("2006-01-02"), Status: reporting.Provisional, Basis: "reasonable_efforts_request_target", ReasonableEfforts: true}}}
+			request := ReportRequest{RequestID: row.RequestID, ReceivedAt: row.ReceivedAt, SourceRef: row.SourceRef, Requester: row.Requester, Scope: row.Scope, TargetAt: row.TargetAt, Limitations: row.Limitations, CommunicationRef: row.CommunicationRef, DeliveryRef: row.DeliveryRef, FulfilledAt: requestFulfilledAt(row.FulfilledAt), FulfillmentRef: row.FulfillmentRef}
+			state := ReportQueueState{Kind: "ad_hoc", Request: &request, DeliveryStatus: "unconfirmed", Reasons: []string{"ad_hoc_request_pending"}, Deadlines: reporting.Deadlines{Contract: reporting.Target{Status: reporting.Unavailable, Basis: "reasonable_efforts_request_target", ReasonableEfforts: true}, Internal: reporting.Target{Date: row.TargetAt.Format("2006-01-02"), Status: reporting.Provisional, Basis: "reasonable_efforts_request_target", ReasonableEfforts: true}}}
 			if now.After(row.TargetAt) {
 				state.Reasons = append(state.Reasons, "request_target_overdue")
 			}
@@ -428,7 +416,7 @@ func (j *ReportingJobs) materializeAccount(ctx context.Context, account Account,
 			}
 			sites := []int64{}
 			activeKeys = append(activeKeys, "request:"+row.RequestID)
-			if err := persistQueue(ctx, q, account, "request:"+row.RequestID, row.OwnerID, sites, state, now); err != nil {
+			if err := persistQueue(ctx, q, account, "request:"+row.RequestID, sites, state, now); err != nil {
 				return err
 			}
 		}
@@ -481,7 +469,7 @@ func mustQueueLocation(name string) *time.Location {
 	}
 	return loc
 }
-func persistQueue(ctx context.Context, q sqlc.Querier, account Account, key string, owner int64, sites []int64, state ReportQueueState, now time.Time) error {
+func persistQueue(ctx context.Context, q sqlc.Querier, account Account, key string, sites []int64, state ReportQueueState, now time.Time) error {
 	slices.Sort(state.Reasons)
 	state.Reasons = slices.Compact(state.Reasons)
 	if sites == nil {
@@ -492,12 +480,11 @@ func persistQueue(ctx context.Context, q sqlc.Querier, account Account, key stri
 	if err != nil {
 		return fmt.Errorf("encode reporting queue state: %w", err)
 	}
-	digest := sha256.Sum256(append(raw, []byte(fmt.Sprint(owner, sites))...))
 	status := "pending"
 	if len(state.Reasons) == 0 {
 		status = "quiet"
 	}
-	row, err := q.UpsertHostedReportQueue(ctx, sqlc.UpsertHostedReportQueueParams{QueueID: uuid.NewString(), OrganizationID: account.OrganizationID, AccountID: account.ID, WorkKey: key, OwnerID: owner, SiteIds: sites, Projection: raw, Fingerprint: hex.EncodeToString(digest[:]), NotificationStatus: status, NowAt: now})
+	row, err := q.UpsertHostedReportQueue(ctx, sqlc.UpsertHostedReportQueueParams{QueueID: uuid.NewString(), OrganizationID: account.OrganizationID, AccountID: account.ID, WorkKey: key, SiteIds: sites, Projection: raw, NotificationStatus: status, NowAt: now})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -573,15 +560,10 @@ func (s *Service) HostReportQueue(ctx context.Context, actorID, orgID int64, pag
 			out.NextPageToken = base64.RawURLEncoding.EncodeToString(raw)
 		}
 		type accountAccess struct {
-			admission  reportingAccess
-			ownerNames map[int64]string
-			denied     bool
+			admission reportingAccess
+			denied    bool
 		}
 		access := map[int64]accountAccess{}
-		managers, err := q.ListReportingAccountManagers(ctx, orgID)
-		if err != nil {
-			return empty, err
-		}
 		for _, row := range rows {
 			cached, ok := access[row.AccountID]
 			if !ok {
@@ -597,17 +579,7 @@ func (s *Service) HostReportQueue(ctx context.Context, actorID, orgID int64, pag
 				if err != nil {
 					return empty, err
 				}
-				authorities, err := q.ListReportingAuthorities(ctx, sqlc.ListReportingAuthoritiesParams{OrganizationID: orgID, AccountID: a.account.ID})
-				if err != nil {
-					return empty, err
-				}
-				cached = accountAccess{admission: a, ownerNames: map[int64]string{}}
-				for _, manager := range managers {
-					cached.ownerNames[manager.ID] = manager.Username
-				}
-				for _, authority := range authorities {
-					cached.ownerNames[authority.UserID] = authority.Username
-				}
+				cached = accountAccess{admission: a}
 				access[row.AccountID] = cached
 			}
 			if cached.denied {
@@ -624,7 +596,7 @@ func (s *Service) HostReportQueue(ctx context.Context, actorID, orgID int64, pag
 			if state.Request != nil && !a.accountWideRequestsAllowed() {
 				continue
 			}
-			item := ReportQueueItem{OwnerUsername: cached.ownerNames[row.OwnerID], ReportQueueState: state, QueueID: row.QueueID, AccountID: a.account.AccountID, AccountName: a.account.Name, Generation: row.Generation, Attempts: row.Attempts, NotificationStatus: row.NotificationStatus, CanAcknowledge: row.NotificationStatus != "acknowledged", CanRetry: slices.Contains([]string{"failed", "acknowledged", "sent", "unrouted", "exhausted", "blocked"}, row.NotificationStatus)}
+			item := ReportQueueItem{ReportQueueState: state, QueueID: row.QueueID, AccountID: a.account.AccountID, AccountName: a.account.Name, Generation: row.Generation, Attempts: row.Attempts, NotificationStatus: row.NotificationStatus, CanAcknowledge: row.NotificationStatus != "acknowledged", CanRetry: slices.Contains([]string{"failed", "acknowledged", "sent", "unrouted", "exhausted"}, row.NotificationStatus)}
 			if state.ReportID != "" {
 				reports, err := q.ListHostedReportSummaries(ctx, sqlc.ListHostedReportSummariesParams{OrganizationID: orgID, AccountID: a.account.ID, Host: true, ReportID: state.ReportID, PageLimit: 1})
 				if err != nil {
@@ -712,14 +684,18 @@ func (s *Service) changeQueueNotification(ctx context.Context, actorID, orgID in
 	})
 }
 
-func missingReportState(ctx context.Context, q sqlc.Querier, account Account, key string, p reporting.Period, input sqlc.HostedReportingInput, config reporting.Configuration, owner string) (ReportQueueState, error) {
+func missingReportState(ctx context.Context, q sqlc.Querier, account Account, key string, p reporting.Period, input sqlc.HostedReportingInput, config reporting.Configuration, now time.Time) (ReportQueueState, error) {
 	state := ReportQueueState{}
 	raw, err := q.GetHostedReportQueueWork(ctx, sqlc.GetHostedReportQueueWorkParams{OrganizationID: account.OrganizationID, AccountID: account.ID, WorkKey: key})
 	if err == nil {
 		if err = json.Unmarshal(raw, &state); err != nil {
 			return state, fmt.Errorf("decode cached reporting period: %w", err)
 		}
-		if state.InputRevision == input.Revision && state.ReportID == "" {
+		// Meter capture does not change the input revision. Thus an incomplete
+		// period with a Fleet meter is calculated again until the hold is final
+		// for the period.
+		meterPending := !state.Complete && !state.MeterFinal && len(reporting.FleetMeterContainers(config)) > 0
+		if state.InputRevision == input.Revision && state.ReportID == "" && !meterPending {
 			state.Reasons = slices.DeleteFunc(state.Reasons, func(reason string) bool {
 				return strings.HasSuffix(reason, "_due") || strings.HasSuffix(reason, "_overdue")
 			})
@@ -728,7 +704,20 @@ func missingReportState(ctx context.Context, q sqlc.Querier, account Account, ke
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return state, fmt.Errorf("read cached reporting period: %w", err)
 	}
-	selected, err := loadReportingContext(ctx, q, account.OrganizationID, account.ID, config, p)
+	// The hold rows are append-only, so once the closer has closed each hour
+	// that the period reads, a later read gives the same result. Read the
+	// closure before the rows: a row that the closure counts is then visible.
+	final := false
+	if len(reporting.FleetMeterContainers(config)) > 0 {
+		closure, err := q.GetContainerMeterReportingHourClosure(ctx)
+		if err != nil {
+			return state, fmt.Errorf("read meter hold closure: %w", err)
+		}
+		final = !closure.ClosedThrough.Before(fleetMeterHoldEnd(p.End)) && closure.LastSuccessAt.Valid && !closure.LastSuccessAt.Time.After(now)
+	}
+	// The closer captures the last hour of a period after the period ends,
+	// thus the meter hold is read as of now, not as of the period end.
+	selected, err := loadReportingContext(ctx, q, account.OrganizationID, account.ID, config, p, now)
 	if err != nil {
 		return state, err
 	}
@@ -736,7 +725,7 @@ func missingReportState(ctx context.Context, q sqlc.Querier, account Account, ke
 	if err != nil {
 		return state, err
 	}
-	state = ReportQueueState{Kind: p.Kind, Period: p, InputRevision: input.Revision, OwnerUserID: owner, Complete: result.Complete, Deadlines: result.Deadlines, DeliveryStatus: "not_issued", Reasons: []string{"report_missing"}}
+	state = ReportQueueState{Kind: p.Kind, Period: p, InputRevision: input.Revision, Complete: result.Complete, MeterFinal: final, Deadlines: result.Deadlines, DeliveryStatus: "not_issued", Reasons: []string{"report_missing"}}
 	if !result.Complete {
 		state.Reasons = append(state.Reasons, "incomplete_inputs")
 	}

@@ -400,12 +400,14 @@ just lint             # Lint code
 just format           # Format code
 ```
 
-To run tests for a specific package:
+From `server/`, use the worktree database for a Go test that needs PostgreSQL or TimescaleDB.
 
 ```bash
-go test ./internal/domain/pairing -v
-go test ./internal/domain/pairing -v -run TestFunctionName
+just test-db ./internal/domain/command -run '^TestStreamCommandBatchUpdatesChecksOrganization$'
 ```
+
+For a test that does not need a database, use `go test <package> -run <pattern>`.
+See the [server test instructions](../CONTRIBUTING.md#server) for setup and cleanup.
 
 The Server Checks workflow divides `go list ./...` across five runners: hosted
 accounts, storage (SQL stores and TimescaleDB), device control (commands, write
@@ -712,8 +714,12 @@ table and details. Rows, totals, options, search and CSV share one SQL projectio
 
 - Selected-account creation, rename, capability/site-policy changes, team
   membership and invitation changes, ancestor grants, and account API-key changes.
-- Selected-account pool configuration creation, revision and archival, and
-  incoming-profile changes.
+- Selected-account pool configuration changes: create, duplicate, update,
+  archive, default change, apply to miners, unassign, and clear miner pools.
+  Fleet clears pools and applies the default once for each miner when owners
+  change. The feed omits these system rows, because the assignment row
+  records the change. Rows with the earlier revision and incoming-profile event
+  names still show.
 - Assignment and recall, including host actions targeting the selected account.
   A parent sees its own delegation actions; child-private account events require
   opening that child's independently authorized workspace.
@@ -725,9 +731,9 @@ table and details. Rows, totals, options, search and CSV share one SQL projectio
   preserves permitted events from the account's allocation periods; unknown,
   pre-assignment and post-recall periods cannot be inferred from current owners.
 
-Only fixed descriptions/types, event IDs/times, results and authorized scope
-counts cross the boundary. Command metadata contains only recomputed
-`success_count` and `failure_count` for visible miners. Account metadata is empty;
+Only fixed descriptions/types, event IDs/times, results, actor types and
+authorized scope counts cross the boundary. Command metadata contains only
+recomputed `success_count` and `failure_count` for visible miners. Account metadata is empty;
 assignment counts are exposed as asset scope counts. Actor identities, audit
 free text, historical account names, network locations, credentials, pool slots,
 raw errors and organization batch IDs are omitted. There is no actor filter or
@@ -757,6 +763,26 @@ device execution and retries. A disabled configuration is still delivered when
 there are no enabled MQTT sources, clearing stale fallback settings on rigs.
 Pairing retains a best-effort post-commit request, so a request persistence
 failure is logged without undoing a successfully paired device.
+
+### Miner password commands
+
+Fleet encrypts each password change for the process that will apply it.
+Fleet uses its service key for a direct connection and the Node's public
+key for a Node-managed miner. A retry uses the same encrypted payload.
+Fleet clears the payload when the command succeeds, fails permanently, or
+is canceled. The queue retains the status and command history without a
+fixed expiry. Backup retention follows the backup operator's policy.
+Clearing a queue row does not change an existing backup.
+
+Let pending password changes finish before you upgrade. Then stop every
+Fleet process of an earlier release before you upgrade the database. This
+includes API replicas and standbys. Do not mix releases in a rolling
+deployment. Fleet does not run a plaintext command from an earlier release.
+It fails the command and clears its inputs. Interrupted commands follow the
+usual restart procedure. An earlier release cannot start on the upgraded
+database.
+See the [migration 1123 procedure](../docs/development/migrations.md#password-command-lifecycle-1123)
+before you upgrade or return to an earlier release.
 
 ### Plugin System
 
@@ -817,6 +843,11 @@ Scale replicas with: `docker compose up --scale fake-proto-rig=10`
 ## Configuration
 
 The service is configured using environment variables or command-line flags. See `cmd/fleetd/config.go`. For local development, create a `.env` file in this directory.
+
+Set `FLEET_NODE_ONLY_DISCOVERY=true` to require Fleet Nodes for miner discovery
+and pairing. This also disables automatic IP scanning on the server. Fleet Node
+endpoint recovery stays enabled. The external HA profile sets this option
+automatically.
 
 At startup, `fleetd` also loads `/etc/fleetd/config.yaml` if that file exists. The YAML file can use nested groups that mirror the config sections, for example:
 

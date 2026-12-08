@@ -8,6 +8,7 @@ import { moduleFixture } from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
 import { toCanonicalSystemInfo } from "@/protoOS/api/adapters/mdkV2/normalize";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { getHashboardId } from "@/protoOS/store/utils/entityIds";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 vi.mock("@/protoOS/api", () => ({ useTelemetry: vi.fn() }));
 vi.mock("./Asic/AsicTableWrapper", () => ({ default: () => <div>ASIC grid</div> }));
@@ -54,7 +55,7 @@ beforeEach(() => {
   const store = useMinerStore.getState();
   store.resetDeviceData();
   store.systemInfo.setSystemInfo(toCanonicalSystemInfo({ info: { id: "ct1", product: "CT1" } }));
-  store.hardware.replaceHardware(moduleFixture().hardware);
+  seedHardware(moduleFixture().hardware);
   setReadings(1500, 100);
 });
 
@@ -98,11 +99,9 @@ test("rig keeps its four stats and dismissal icon", () => {
   useMinerStore
     .getState()
     .systemInfo.setSystemInfo({ ...toCanonicalSystemInfo({ info: { id: "r2", product: "R2" } }), moduleModel: "r2" });
-  useMinerStore
-    .getState()
-    .hardware.replaceHardware(
-      toCanonicalHardware({ "hashboards-info": [{ hb_sn: "T1-M1-HB1", slot: 1 }] }, { deviceId: "r2", profile: "r2" }),
-    );
+  seedHardware(
+    toCanonicalHardware({ "hashboards-info": [{ hb_sn: "T1-M1-HB1", slot: 1 }] }, { deviceId: "r2", profile: "r2" }),
+  );
   showPage();
   expect(within(screen.getByTestId("stats-container")).getAllByTestId("stats-item")).toHaveLength(4);
   expect(screen.getByRole("button", { name: "Close hashboards" })).toBeInTheDocument();
@@ -121,7 +120,7 @@ test.each(["/modules/1/2", "/miners/ct1/modules/1/2", "/systems"])(
       </MemoryRouter>,
     );
     expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).not.toBeInTheDocument();
-    act(() => useMinerStore.getState().hardware.replaceHardware(moduleFixture().hardware));
+    act(() => seedHardware(moduleFixture().hardware));
     expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toHaveTextContent("Tank 1/Module 2");
   },
 );

@@ -449,6 +449,12 @@ const rpcTable: [
       c.hashboardServiceSetIdentifyLed({ scope, mode: V2HashboardIdentifyLEDMode.HASHBOARD_IDENTIFY_LED_MODE_BLINK }),
   ],
   [
+    "hashboardServiceGetHashboard",
+    "mdk.v2.HashboardService/GetHashboard",
+    { identifier: "02:00:00:00:00:01" },
+    (c) => c.hashboardServiceGetHashboard({ identifier: "02:00:00:00:00:01" }),
+  ],
+  [
     "hashboardServiceGetHashboardAsiCs",
     "mdk.v2.HashboardService/GetHashboardASICs",
     { identifier: "02:00:00:00:00:01" },
@@ -574,6 +580,18 @@ const rpcTable: [
     "mdk.v2.TelemetryService/GetContainerHealth",
     { includeModuleDistribution: true },
     (c) => c.telemetryServiceGetContainerHealth({ includeModuleDistribution: true }),
+  ],
+  [
+    "telemetryServiceListContainerPlantAlarmEpisodes",
+    "mdk.v2.TelemetryService/ListContainerPlantAlarmEpisodes",
+    { limit: 50, pageToken: "older" },
+    (c) => c.telemetryServiceListContainerPlantAlarmEpisodes({ limit: 50, pageToken: "older" }),
+  ],
+  [
+    "telemetryServiceListContainerPlantEvents",
+    "mdk.v2.TelemetryService/ListContainerPlantEvents",
+    { limit: 51, category: "fault" },
+    (c) => c.telemetryServiceListContainerPlantEvents({ limit: 51, category: "fault" }),
   ],
   [
     "telemetryServiceQueryTimeSeries",
@@ -750,6 +768,31 @@ describe("MDK v2 Connect client", () => {
     const body = { watts: 900, wattsPerBoard: 1 };
 
     await expect(client.miningServiceSetTargetPower(body)).rejects.toThrow(/wattsPerBoard/);
+  });
+
+  it("keeps the exact event timestamps in Connect requests and responses", async () => {
+    const before = "2026-11-25T18:00:00.123456789Z";
+    let received: unknown;
+    const transport = createRouterTransport(({ service }) =>
+      service(TelemetryService, {
+        listContainerPlantEvents: (request) => {
+          received = request;
+          return { events: [{ id: 12n, observedAt: { seconds: request.range?.end?.seconds, nanos: 123456788 } }] };
+        },
+      }),
+    );
+    const adapter = new MdkV2Adapter(createMdkV2Client(transport));
+
+    const page = await adapter.getPlantHistory({ view: "faults", before });
+
+    expect(received).toMatchObject({
+      limit: 51,
+      category: "fault",
+      range: { start: { seconds: -62_135_596_800n, nanos: 0 }, end: { nanos: 123456789 } },
+    });
+    expect(page).toEqual({
+      events: [expect.objectContaining({ id: "12", observedAt: "2026-11-25T18:00:00.123456788Z" })],
+    });
   });
 
   it("names enum values the bundled schema does not define", async () => {

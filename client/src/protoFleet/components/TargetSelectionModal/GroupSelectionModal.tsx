@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { DeviceSet } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
 import { useDeviceSets } from "@/protoFleet/api/useDeviceSets";
-import type { SiteFilterFields } from "@/protoFleet/components/PageHeader/SitePicker";
+import type { SiteFilterFields } from "@/protoFleet/routing/siteFilter";
 import Checkbox from "@/shared/components/Checkbox";
 import Modal from "@/shared/components/Modal";
 import ModalSelectAllFooter from "@/shared/components/Modal/ModalSelectAllFooter";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import Row from "@/shared/components/Row";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export interface GroupSelectionModalProps {
   open: boolean;
@@ -19,7 +20,7 @@ export interface GroupSelectionModalProps {
   onSave: (groupIds: string[]) => void;
 }
 
-const formatMinerCount = (count: number) => `${count} ${count === 1 ? "miner" : "miners"}`;
+const formatMinerCount = (count: number) => countLabel(count, "miner");
 
 const GroupSelectionModal = ({
   open,
@@ -168,7 +169,7 @@ const GroupSelectionModal = ({
           ))}
 
           <ModalSelectAllFooter
-            label={`${preserveMissingSelections ? draftSelection.size : selectedGroupCount} ${(preserveMissingSelections ? draftSelection.size : selectedGroupCount) === 1 ? "group" : "groups"} selected`}
+            label={`${countLabel(preserveMissingSelections ? draftSelection.size : selectedGroupCount, "group")} selected`}
             onSelectAll={() =>
               setDraftSelection((current) => new Set([...current, ...groups.map((group) => group.id.toString())]))
             }

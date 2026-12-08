@@ -1,8 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { deferred } from "./__tests__/helpers";
 import { useRefreshingRead } from "./useRefreshingRead";
+import { createDeferred } from "@/tests/deferred";
 
 const auth = vi.hoisted(() => ({ username: "operator", sessionGeneration: 1, isAuthenticated: true }));
 vi.mock("@/protoFleet/store", () => ({
@@ -19,8 +19,8 @@ afterEach(() => vi.useRealTimers());
 
 describe("refreshing complete reads", () => {
   it.each([false, true])("coalesces repeated summary changes with trailing refresh %s", async (trailingRefresh) => {
-    const first = deferred<string[]>();
-    const second = deferred<string[]>();
+    const first = createDeferred<string[]>();
+    const second = createDeferred<string[]>();
     const read = vi
       .fn<(signal: AbortSignal) => Promise<string[]>>()
       .mockReturnValueOnce(first.promise)
@@ -51,8 +51,8 @@ describe("refreshing complete reads", () => {
   });
 
   it.each(["success", "failure"])("ignores stale %s before the new login rerenders", async (outcome) => {
-    const obsolete = deferred<string[]>();
-    const replacement = deferred<string[]>();
+    const obsolete = createDeferred<string[]>();
+    const replacement = createDeferred<string[]>();
     const read = vi
       .fn<(signal: AbortSignal) => Promise<string[]>>()
       .mockResolvedValueOnce(["old complete"])
@@ -77,7 +77,7 @@ describe("refreshing complete reads", () => {
 
   it("does not publish a late success after its deadline or overlap a transport that has not drained", async () => {
     vi.useFakeTimers();
-    const stalled = deferred<string[]>();
+    const stalled = createDeferred<string[]>();
     const read = vi
       .fn<(signal: AbortSignal) => Promise<string[]>>()
       .mockResolvedValueOnce(["last complete"])
@@ -107,7 +107,7 @@ describe("refreshing complete reads", () => {
   });
 
   it("aborts old reader contexts and prevents their queued work from reaching the replacement", async () => {
-    const obsolete = deferred<string[]>();
+    const obsolete = createDeferred<string[]>();
     const oldRead = vi.fn<(signal: AbortSignal) => Promise<string[]>>().mockReturnValueOnce(obsolete.promise);
     const newRead = vi.fn<(signal: AbortSignal) => Promise<string[]>>().mockResolvedValue(["replacement"]);
     const { result, rerender } = renderHook(

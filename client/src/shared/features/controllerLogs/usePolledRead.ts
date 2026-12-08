@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import type { ControllerRecordsRead } from "./types";
 import { usePoll } from "@/shared/hooks/usePoll";
+import { errorMessage } from "@/shared/utils/errorMessage";
 
 interface ReadState<Selection, Data> {
   selection: Selection;
@@ -8,12 +9,7 @@ interface ReadState<Selection, Data> {
   error?: string;
 }
 
-// Accepts adapter errors ({ error: { message } }), Connect errors (rawMessage,
-// without the "[code]" prefix) and plain errors.
-const errorMessage = (error: unknown) => {
-  const value = error as { error?: { message?: string }; rawMessage?: string; message?: string } | undefined;
-  return value?.error?.message || value?.rawMessage || value?.message || "The controller did not respond.";
-};
+const NO_RESPONSE_MESSAGE = "The controller did not respond.";
 
 interface PolledReadOptions<Data> {
   /**
@@ -63,7 +59,7 @@ export function usePolledRead<Selection, Data>(
         setState((previous) => ({
           selection,
           data: previous?.selection === selection ? previous.data : undefined,
-          error: errorMessage(error),
+          error: errorMessage(error, NO_RESPONSE_MESSAGE),
         }));
       } finally {
         if (!signal.aborted) setReading(false);

@@ -14,6 +14,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/apikey"
 	domainauth "github.com/block/proto-fleet/server/internal/domain/auth"
 	"github.com/block/proto-fleet/server/internal/domain/authz"
+	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/hostedaccounts"
 	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
 	"github.com/block/proto-fleet/server/internal/domain/session"
@@ -44,6 +45,37 @@ func poolOptions(password *string) poolconfigurations.RevisionOptions {
 		{URL: "stratum+tcp://freely-chosen.example:3333", Username: "payout.with.periods", Password: password, WorkerTemplate: "rig-{miner_id}"},
 		{URL: "stratum+ssl://backup.example:443", Username: "backup.payout"},
 	}}
+}
+
+func TestPoolServiceSetDefaultRequiresSession(t *testing.T) {
+	f := newPoolStepUpFixture(t)
+	_, _, _, cipher, _ := poolFixture(t, f.fixture)
+	service := poolconfigurations.NewService(f.db, poolconfigurations.NewRepository(cipher), f.pools, nil)
+	accountID := f.account.AccountID
+	ctx, err := hostedaccounts.WithRequestAccountID(f.sessionContext(t), accountID)
+	require.NoError(t, err)
+	first, err := service.Create(ctx, accountID, poolOptions(nil))
+	require.NoError(t, err)
+	require.True(t, first.IsDefault)
+
+	keyCtx, _, _ := f.keyContext(t, hostedaccounts.View|hostedaccounts.ManagePools)
+	keyCtx, err = hostedaccounts.WithRequestAccountID(keyCtx, accountID)
+	require.NoError(t, err)
+	options := poolOptions(nil)
+	options.Name = "Alternative"
+	second, err := service.Create(keyCtx, accountID, options)
+	require.NoError(t, err, "the key has ManagePools access")
+
+	err = service.SetDefault(keyCtx, accountID, second.ID, second.Version)
+	require.True(t, fleeterror.IsForbiddenError(err), "expected a forbidden error, got %v", err)
+	current, err := service.Get(ctx, accountID, first.ID)
+	require.NoError(t, err)
+	require.True(t, current.IsDefault)
+
+	require.NoError(t, service.SetDefault(ctx, accountID, second.ID, second.Version))
+	current, err = service.Get(ctx, accountID, second.ID)
+	require.NoError(t, err)
+	require.True(t, current.IsDefault)
 }
 
 // seedLegacyPoolRevision represents durable pre-cutover records used by recovery

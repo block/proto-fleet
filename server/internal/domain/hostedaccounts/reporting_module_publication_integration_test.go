@@ -14,7 +14,7 @@ import (
 func TestHostedReportReviewedModuleMappingPublishesAndStaysFrozen(t *testing.T) {
 	f := setup(t)
 	client := f.client(t, "Module reports", f.user, hostedaccounts.AllCapabilities)
-	owner, reviewer := reportActors(t, f, client.AccountID)
+	_, reviewer := reportActors(t, f, client.AccountID)
 	in := reviewedModuleInputs(t, f, client.AccountID)
 	p := reportPeriod()
 	historyEpoch(t, f, p.Start)
@@ -35,7 +35,7 @@ func TestHostedReportReviewedModuleMappingPublishesAndStaysFrozen(t *testing.T) 
 	in.Obligations[0].ReceivedAt = p.End
 	savedReportInputs(t, f, client.AccountID, reviewer, in, 0)
 	p.AsOf = time.Now().UTC()
-	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: 1, OwnerUserID: owner})
+	draft, err := f.svc.PrepareReport(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.DraftReportOptions{Period: p, InputRevision: 1})
 	require.NoError(t, err)
 	require.Equal(t, "1", draft.Result.Metrics["offline_units"].Value)
 	issued, err := f.svc.PublishReport(t.Context(), reviewer, f.org, client.AccountID, draft.ReportID, draft.Revision, "Reviewed mapping and outage; remaining contractual definitions unapproved")

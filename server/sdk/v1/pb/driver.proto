@@ -857,6 +857,9 @@ service Driver {
 
   // CoreV1 - Error System - Required method
   rpc GetErrors(DeviceRef) returns (DeviceErrors);
+
+  // Optional read without a device registration or a telemetry poll.
+  rpc ReadMiningPools(ReadMiningPoolsRequest) returns (ReadMiningPoolsResponse);
 }
 
 // Container topology and health are observations, not independently paired miners.
@@ -972,6 +975,20 @@ message ContainerPlant {
  optional bool critical_alarm_active = 8;
  // Absent when the controller's PLC transport does not expose buzzer state.
  optional bool buzzer_active = 10;
+ // Cumulative facility meter counter, not interval energy. It can go down
+ // when the meter resets or is replaced.
+ optional double active_energy_kwh = 11;
+ // These readings share observed_at with the plant aggregate.
+ repeated ContainerPowerDistribution power_distributions = 12;
+}
+
+// One distribution unit's reading as the controller reported it. Missing
+// scalar values are unavailable, not zero.
+message ContainerPowerDistribution {
+ string component_id = 1;
+ optional double active_power_w = 2;
+ // Cumulative counter with the semantics of ContainerPlant.active_energy_kwh.
+ optional double active_energy_kwh = 3;
 }
 
 // Latest component observations. Missing scalar values are unavailable, not zero.
@@ -1394,4 +1411,14 @@ message FrigateInstanceProgress {
   string error_message = 7;
   string manifest_sha256 = 8;
   bool contact_stale = 9;
+}
+
+// Read live pools for a device without creating a registered handle.
+message ReadMiningPoolsRequest {
+  DeviceInfo info = 1;
+  SecretBundle secret = 2;
+}
+
+message ReadMiningPoolsResponse {
+  repeated ConfiguredPool pools = 1;
 }

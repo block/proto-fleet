@@ -3,9 +3,9 @@ import { Link } from "react-router-dom";
 
 import { siteTabHref } from "../../utils/fleetTabLinks";
 import type { SiteColumn, SiteListItem } from "./SiteList";
-import StatCell from "@/protoFleet/components/DeviceSetList/StatCell";
 import { HealthBar } from "@/protoFleet/components/HealthBar";
 import { type ColConfig } from "@/shared/components/List/types";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import type { TemperatureUnit } from "@/shared/features/preferences";
 import {
   formatEfficiencyOrDash,
@@ -13,8 +13,6 @@ import {
   formatPowerUsedCapacity,
   formatTempRange,
 } from "@/shared/utils/telemetryFormat";
-
-const INACTIVE_PLACEHOLDER = "—";
 
 const stopRowClick = (event: MouseEvent) => event.stopPropagation();
 
@@ -83,11 +81,7 @@ export const createSiteColConfig = (
   efficiency: {
     component: (item) => {
       if (!item.stats || item.stats.efficiencyReportingCount === 0) return <span>{INACTIVE_PLACEHOLDER}</span>;
-      return (
-        <StatCell metricReportingCount={item.stats.efficiencyReportingCount} deviceCount={item.stats.deviceCount}>
-          <span>{formatEfficiencyOrDash(item.stats.avgEfficiencyJth)}</span>
-        </StatCell>
-      );
+      return <span>{formatEfficiencyOrDash(item.stats.avgEfficiencyJth)}</span>;
     },
     width: "min-w-28",
   },

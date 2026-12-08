@@ -1,5 +1,6 @@
 import { type ComponentRef, type HardwareState, type ModuleId, ROOT_MODULE_ID } from "../contract";
 import type { ErrorSource } from "../types";
+import { getComponentName } from "@/shared/constants/componentVocabulary";
 
 export type ComponentAddress = ComponentRef | { source: ErrorSource; slot?: number; moduleId?: ModuleId };
 
@@ -43,10 +44,10 @@ export function componentName(ref: ComponentRef, hardware: HardwareState): strin
         ? hardware.fans.get(ref.id)?.slot
         : undefined);
   const labels: Record<ComponentRef["kind"], string> = {
-    hashboard: module?.profile === "ct1" ? "Board" : "Hashboard",
-    psu: "PSU",
-    fan: "Fan",
-    controlBoard: "Control board",
+    hashboard: module?.profile === "ct1" ? "Board" : getComponentName("hashboard"),
+    psu: getComponentName("psu"),
+    fan: getComponentName("fan"),
+    controlBoard: getComponentName("controlBoard"),
     asic: "ASIC",
     plant: "Plant",
   };

@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 
 import Divider from "@/shared/components/Divider";
 import Row from "@/shared/components/Row";
-import { useClickOutsideDismiss } from "@/shared/hooks/useClickOutsideDismiss";
+import { useClickOutside } from "@/shared/hooks/useClickOutside";
 import { useEscapeDismiss } from "@/shared/hooks/useEscapeDismiss";
 
 export interface ActionSheetItem {
@@ -35,7 +35,7 @@ const ActionSheet = ({
   const contentRef = useRef<HTMLDivElement>(null);
 
   useEscapeDismiss(onClose);
-  useClickOutsideDismiss({ ref: contentRef, onDismiss: onClose });
+  useClickOutside({ ref: contentRef, onClickOutside: onClose, mode: "layered" });
 
   const visibleItems = items.filter((item) => item.label);
   const nonDangerItems = visibleItems.filter((item) => !item.danger);

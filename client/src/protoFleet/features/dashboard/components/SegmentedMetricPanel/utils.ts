@@ -1,5 +1,5 @@
-import { timestampMs } from "@bufbuild/protobuf/wkt";
 import type { SegmentConfig, SegmentedBarChartData, StatusCount } from "./types";
+import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 
 /**
  * Convert segment key to field name (e.g., "cold" -> "coldCount", "notHashing" -> "notHashingCount")
@@ -110,7 +110,7 @@ export const findDataPointBefore = (data: StatusCount[], timestamp: number): Sta
   let bestPoint: StatusCount | null = null;
 
   for (const point of data) {
-    const pointTime = point.timestamp ? timestampMs(point.timestamp) : 0;
+    const pointTime = point.timestamp ? timestampToMilliseconds(point.timestamp, "milliseconds") : 0;
 
     if (pointTime <= timestamp) {
       bestPoint = point;
@@ -147,8 +147,8 @@ export const processChartData = (
 
   // Sort data by timestamp
   const sortedData = [...data].sort((a, b) => {
-    const timeA = a.timestamp ? timestampMs(a.timestamp) : 0;
-    const timeB = b.timestamp ? timestampMs(b.timestamp) : 0;
+    const timeA = a.timestamp ? timestampToMilliseconds(a.timestamp, "milliseconds") : 0;
+    const timeB = b.timestamp ? timestampToMilliseconds(b.timestamp, "milliseconds") : 0;
     return timeA - timeB;
   });
 
@@ -288,8 +288,8 @@ export const processMultiDayChartData = (
   // Sort data by timestamp
   const sortedData = data
     ? [...data].sort((a, b) => {
-        const timeA = a.timestamp ? timestampMs(a.timestamp) : 0;
-        const timeB = b.timestamp ? timestampMs(b.timestamp) : 0;
+        const timeA = a.timestamp ? timestampToMilliseconds(a.timestamp, "milliseconds") : 0;
+        const timeB = b.timestamp ? timestampToMilliseconds(b.timestamp, "milliseconds") : 0;
         return timeA - timeB;
       })
     : [];

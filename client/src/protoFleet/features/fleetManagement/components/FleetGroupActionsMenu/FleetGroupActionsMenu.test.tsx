@@ -2,8 +2,8 @@ import { Fragment, type ReactNode } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { deviceActions, performanceActions, settingsActions } from "../MinerActionsMenu/constants";
 import { PairingStatus } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
+import { deviceActions, performanceActions, settingsActions } from "@/protoFleet/constants/minerActions";
 
 // Hoisted mocks — vi.mock factories are pulled above the file's top
 // level, so the mock fns they capture must come from vi.hoisted.

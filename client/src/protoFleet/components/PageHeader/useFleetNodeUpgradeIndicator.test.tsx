@@ -9,6 +9,7 @@ import {
 import { type FleetNodeItem, useFleetNodes } from "@/protoFleet/api/useFleetNodes";
 import { useFleetNodeUpgradeIndicator } from "@/protoFleet/components/PageHeader/useFleetNodeUpgradeIndicator";
 import { useHasPermission } from "@/protoFleet/store";
+import { createDeferred } from "@/tests/deferred";
 
 vi.mock("@/protoFleet/api/useFleetNodes", () => ({
   useFleetNodes: vi.fn(),
@@ -40,14 +41,6 @@ const node = (upgradeRecommended: boolean): FleetNodeItem => ({
   createdAt: null,
   lastSeenAt: new Date(),
 });
-
-const deferred = <T,>() => {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise) => {
-    resolve = resolvePromise;
-  });
-  return { promise, resolve };
-};
 
 const Harness = ({ enabled = true }: { enabled?: boolean }) => {
   const pill = useFleetNodeUpgradeIndicator({ enabled });
@@ -151,8 +144,8 @@ describe("useFleetNodeUpgradeIndicator", () => {
   });
 
   it("ignores a response from an earlier polling epoch", async () => {
-    const oldRequest = deferred<FleetNodeItem[]>();
-    const currentRequest = deferred<FleetNodeItem[]>();
+    const oldRequest = createDeferred<FleetNodeItem[]>();
+    const currentRequest = createDeferred<FleetNodeItem[]>();
     listFleetNodes.mockReset();
     listFleetNodes
       .mockImplementationOnce(() => oldRequest.promise)
@@ -184,7 +177,7 @@ describe("useFleetNodeUpgradeIndicator", () => {
   });
 
   it("does not revive a cached warning when polling is re-enabled", async () => {
-    const currentRequest = deferred<FleetNodeItem[]>();
+    const currentRequest = createDeferred<FleetNodeItem[]>();
     listFleetNodes.mockReset();
     listFleetNodes.mockResolvedValueOnce([node(true)]).mockImplementationOnce(() => currentRequest.promise);
 

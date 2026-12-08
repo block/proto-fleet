@@ -1,20 +1,10 @@
-import { pushToast, STATUSES } from "@/shared/features/toaster";
-import { copyToClipboard } from "@/shared/utils/utility";
+import { copyToClipboardWithToast } from "@/shared/features/toaster/copyToClipboardWithToast";
 
 // Keep the manual fallback's clipboard feedback consistent wherever the
 // Settings update flow renders it.
 export const copyInstallCommand = (installCommand: string) => {
-  copyToClipboard(installCommand)
-    .then(() => {
-      pushToast({
-        message: "Install command copied to clipboard",
-        status: STATUSES.success,
-      });
-    })
-    .catch(() => {
-      pushToast({
-        message: "Couldn't copy install command",
-        status: STATUSES.error,
-      });
-    });
+  void copyToClipboardWithToast(installCommand, {
+    copied: "Install command copied to clipboard",
+    failed: "Couldn't copy install command",
+  });
 };

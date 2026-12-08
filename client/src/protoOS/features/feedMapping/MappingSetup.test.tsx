@@ -7,6 +7,7 @@ import type { FeedMapping, MappingAssessment, MappingRun } from "@/protoOS/api/a
 import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
 import ContainerUnlocatedHashboards from "@/protoOS/components/UnlocatedHashboards";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 function MappingSetup(props: Omit<Parameters<typeof FeedMappingProvider>[0], "children">) {
   return (
@@ -234,8 +235,9 @@ test("combines unlocated inventory and mapping into one callout with both action
     {},
     {},
     "ct1",
+    NaN,
   );
-  useMinerStore.getState().hardware.replaceHardware(snapshot.hardware);
+  seedHardware(snapshot.hardware);
   const mapping = api();
   render(
     <FeedMappingProvider mapping={mapping} deviceId="ct1">

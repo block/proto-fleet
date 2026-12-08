@@ -651,6 +651,29 @@ func (s *DriverGRPCServer) GetMiningPools(ctx context.Context, req *pb.GetMining
 	return &pb.GetMiningPoolsResponse{Pools: configuredPoolsToProto(pools)}, nil
 }
 
+func (s *DriverGRPCServer) ReadMiningPools(ctx context.Context, req *pb.ReadMiningPoolsRequest) (*pb.ReadMiningPoolsResponse, error) {
+	reader, ok := s.Impl.(DriverPoolReader)
+	if !ok {
+		return nil, grpcStatusError("direct pool read", codes.Unimplemented, "method is unavailable")
+	}
+	if req.GetInfo() == nil || req.GetSecret() == nil {
+		return nil, grpcStatusError("direct pool read", codes.InvalidArgument, "device info and secret are required")
+	}
+
+	pools, err := reader.ReadMiningPools(ctx, deviceInfoFromProto(req.GetInfo()), secretBundleFromProto(req.GetSecret()))
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("direct pool read canceled: %w", status.FromContextError(ctx.Err()).Err())
+		}
+		if errors.Is(err, ErrDeviceIdentityMismatch) {
+			return nil, grpcStatusError("direct pool read", codes.Unavailable, ErrDeviceIdentityMismatch.Error())
+		}
+		code := status.Code(sdkErrorToGRPCStatus(err))
+		return nil, grpcStatusError("direct pool read", code, "device read failed")
+	}
+	return &pb.ReadMiningPoolsResponse{Pools: configuredPoolsToProto(pools)}, nil
+}
+
 func (s *DriverGRPCServer) GetStoredMiningPools(ctx context.Context, req *pb.GetStoredMiningPoolsRequest) (*pb.GetStoredMiningPoolsResponse, error) {
 	if req == nil || req.Ref == nil || req.Ref.DeviceId == "" {
 		return nil, grpcStatusError("stored pool configuration", codes.InvalidArgument, "device reference is required")
@@ -1174,6 +1197,16 @@ func (c *DriverGRPCClient) NewDevice(ctx context.Context, deviceID string, devic
 	return NewDeviceResult{
 		Device: device,
 	}, nil
+}
+
+func (c *DriverGRPCClient) ReadMiningPools(ctx context.Context, info DeviceInfo, secret SecretBundle) ([]ConfiguredPool, error) {
+	resp, err := c.client.ReadMiningPools(ctx, &pb.ReadMiningPoolsRequest{
+		Info: deviceInfoToProto(info), Secret: secretBundleToProto(secret),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return configuredPoolsFromProto(resp.GetPools()), nil
 }
 
 // GetOrCreateDevice opts into runtime-registry reuse; support is checked before

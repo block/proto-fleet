@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { Code } from "@connectrpc/connect";
 import { normalizeContainerHistory, queryContainerHistory } from "./containerHistory";
 import type { MdkV2Client } from "./MdkV2Adapter";
 import { toCanonicalContainerTelemetry } from "./normalize";
@@ -70,6 +71,47 @@ describe("container history", () => {
     expect(result.unavailable).toEqual(["distributionPower:missing"]);
   });
 
+  it("keeps overlapping requests to one controller within six parallel queries", async () => {
+    let active = 0;
+    let peak = 0;
+    const pending: (() => void)[] = [];
+    const query = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          active += 1;
+          peak = Math.max(peak, active);
+          pending.push(() => {
+            active -= 1;
+            resolve({ data: sample });
+          });
+        }),
+    );
+    const client = { telemetryServiceQueryTimeSeries: query } as unknown as MdkV2Client;
+    const fans = (prefix: string, count: number) =>
+      Array.from({ length: count }, (_, index) => ({ metric: "fanPower" as const, identifier: `${prefix}-${index}` }));
+    // A new tab starts its request while the previous tab's request still runs.
+    const previousTab = queryContainerHistory(client, { ...request, selections: fans("overview", 4) }, {});
+    const nextTab = queryContainerHistory(client, { ...request, selections: fans("power", 4) }, {});
+    const cancelled = new AbortController();
+    const cancelledTab = queryContainerHistory(
+      client,
+      { ...request, selections: fans("cancelled", 2) },
+      { signal: cancelled.signal },
+    );
+    expect(query).toHaveBeenCalledTimes(6);
+    cancelled.abort();
+    await expect(cancelledTab).rejects.toThrow("aborted");
+    while (pending.length > 0) {
+      pending.shift()!();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    await expect(previousTab).resolves.toMatchObject({ unavailable: [] });
+    await expect(nextTab).resolves.toMatchObject({ unavailable: [] });
+    expect(peak).toBe(6);
+    // The cancelled request's queued queries never start.
+    expect(query).toHaveBeenCalledTimes(8);
+  });
+
   it("propagates auth and cancellation instead of treating them as missing metrics", async () => {
     for (const error of [{ status: 401 }, new DOMException("Aborted", "AbortError")]) {
       const client = { telemetryServiceQueryTimeSeries: vi.fn().mockRejectedValue(error) } as unknown as MdkV2Client;
@@ -79,11 +121,28 @@ describe("container history", () => {
     }
   });
 
+  it("keeps a successful empty board series distinct from a rejected query", async () => {
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce({ data: { unit: "W", buckets: [] } })
+      .mockRejectedValueOnce({ status: 400, error: { code: Code.OutOfRange, message: "maximum range exceeded" } });
+    const client = { telemetryServiceQueryTimeSeries: query } as unknown as MdkV2Client;
+    const board = "02:00:00:00:00:0a";
+    const boardRequest = { ...request, selections: [{ metric: "power" as const, identifier: board }] };
+    const key = `power:${board}`;
+    await expect(queryContainerHistory(client, boardRequest, {})).resolves.toMatchObject({
+      series: { [key]: { points: [] } },
+      unavailable: [],
+    });
+    await expect(queryContainerHistory(client, boardRequest, {})).resolves.toEqual({ series: {}, unavailable: [key] });
+  });
+
   it("maps distinct live indoor/outdoor sensors and gives firmware power its own provenance", () => {
     const state = toCanonicalContainerTelemetry(
       { power: 1500, hashrate: 100 },
       { plant: { insideAmbientTemperatureC: 30, outsideAmbientTemperatureC: 20 } },
       "ct1",
+      NaN,
     );
     const plant = [...state.plant.values()][0];
     expect(plant.insideAmbientTemperature?.latest?.value).toBe(30);

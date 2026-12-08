@@ -1,7 +1,13 @@
 import { useMemo } from "react";
 
 import { type BulkAction } from "../BulkActions/types";
-import { deviceActions, groupActions, performanceActions, settingsActions, type SupportedAction } from "./constants";
+import {
+  deviceActions,
+  groupActions,
+  performanceActions,
+  settingsActions,
+  type SupportedAction,
+} from "@/protoFleet/constants/minerActions";
 import { usePermissions } from "@/protoFleet/store";
 
 // ACTION_PERMISSIONS maps every SupportedAction to the catalog key(s)

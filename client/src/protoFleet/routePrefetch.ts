@@ -45,7 +45,7 @@ export const importSettingsSchedules = () =>
 export const importSettingsCurtailment = () => import("@/protoFleet/features/settings/components/Curtailment");
 export const importSettingsAlerts = () => import("@/protoFleet/features/alerts/pages/Alerts");
 export const importSettingsIntegrations = () => import("@/protoFleet/features/settings/components/ApiKeys");
-export const importSettingsUpdates = () => import("@/protoFleet/features/settings/components/Updates");
+export const importSettingsUpdates = () => import("@/protoFleet/features/updates/components/Updates");
 export const importSiteDetailPage = () => import("@/protoFleet/features/sites/pages/SiteDetailPage");
 export const importTankPage = () => import("@/protoFleet/features/containers/pages/TankPage");
 export const importModulePage = () => import("@/protoFleet/features/containers/pages/ModulePage");

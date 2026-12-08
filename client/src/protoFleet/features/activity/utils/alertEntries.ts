@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { timestampFromMs, timestampMs } from "@bufbuild/protobuf/wkt";
+import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 
 import {
   type ActivityEntry,
@@ -9,6 +9,7 @@ import {
   EventTypeOptionSchema,
 } from "@/protoFleet/api/generated/activity/v1/activity_pb";
 import type { AlertHistoryEntry } from "@/protoFleet/features/alerts/types";
+import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 
 // Pseudo event type for the "Alerts" filter option; unknown to the server, so it matches no activities.
 export const ALERT_EVENT_TYPE = "alert";
@@ -70,7 +71,8 @@ export const alertEntryMetadata = (entry: ActivityEntry) => {
   return { severity: str("severity"), summary: str("summary"), mac: str("mac") };
 };
 
-const entryTimeMs = (entry: ActivityEntry): number => (entry.createdAt ? timestampMs(entry.createdAt) : 0);
+const entryTimeMs = (entry: ActivityEntry): number =>
+  entry.createdAt ? timestampToMilliseconds(entry.createdAt, "milliseconds") : 0;
 
 // A two-pointer interleave that keeps each feed in its own pagination order (the alert cursor pages by
 // id, which timestamps only approximate) and pauses at an unexhausted feed's end, so previously shown

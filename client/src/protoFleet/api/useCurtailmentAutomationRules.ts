@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { create } from "@bufbuild/protobuf";
-import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { notifyCurtailmentProfilesStale } from "./curtailmentProfileErrors";
 
@@ -26,8 +25,10 @@ import {
   SetCurtailmentAutomationRuleEnabledRequestSchema,
   UpdateCurtailmentAutomationRuleRequestSchema,
 } from "@/protoFleet/api/generated/curtailment/v1/curtailment_pb";
-import { assertNotAborted, isAbortError, toError } from "@/protoFleet/api/requestErrors";
+import { assertNotAborted, toError } from "@/protoFleet/api/requestErrors";
 import { useAuthErrors } from "@/protoFleet/store";
+import { timestampToDate } from "@/protoFleet/utils/timestamp";
+import { isAbortError } from "@/shared/utils/abort";
 
 const responseProfileRevisionConflictMessage =
   "curtailment response profile changed before automation rule save; retry";
@@ -79,8 +80,8 @@ function mapApiAutomationRule(rule: ApiCurtailmentAutomationRule, priority: numb
       conditionType: "schedule",
       conditionSummary: describeCurtailmentSchedule(schedule),
       schedule,
-      windowStartAt: rule.windowStartAt ? timestampDate(rule.windowStartAt) : undefined,
-      windowEndAt: rule.windowEndAt ? timestampDate(rule.windowEndAt) : undefined,
+      windowStartAt: rule.windowStartAt ? timestampToDate(rule.windowStartAt, "milliseconds") : undefined,
+      windowEndAt: rule.windowEndAt ? timestampToDate(rule.windowEndAt, "milliseconds") : undefined,
     };
   }
   return {

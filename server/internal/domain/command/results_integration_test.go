@@ -19,23 +19,18 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/command"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	db2 "github.com/block/proto-fleet/server/internal/infrastructure/db"
+	"github.com/block/proto-fleet/server/internal/infrastructure/id"
 	"github.com/block/proto-fleet/server/internal/testutil"
 )
 
-// Integration coverage for GetCommandBatchDeviceResults. Exercises the
-// authorization, details_pruned, and truncation semantics end-to-end against
-// a real Postgres.
-
-// newResultsTestService builds a command.Service wired with the bare minimum
-// dependencies the RPC actually touches (conn + config). All other services
-// are nil on purpose so a test failure that reaches them shows up loudly.
+// Unused dependencies stay nil so a test that reaches one fails loudly.
 func newResultsTestService(conn *sql.DB) *command.Service {
 	return command.NewService(
 		&command.Config{},
 		conn,
 		nil, // executionService
 		nil, // messageQueue
-		nil, // statusService
+		command.NewStatusService(conn, nil),
 		nil, // encryptService
 		nil, // filesService
 		nil, // deviceStore
@@ -45,6 +40,67 @@ func newResultsTestService(conn *sql.DB) *command.Service {
 		nil, // capabilitiesProvider
 		nil, // activitySvc
 	)
+}
+
+func TestStreamCommandBatchUpdatesChecksOrganization(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping database integration test in short mode")
+	}
+
+	conn, dbService, owner := setupRetentionTest(t)
+	otherUser := dbService.CreateSuperAdminUser2()
+	batchID := id.GenerateID()
+	device := dbService.CreateDevice(owner.OrganizationID, "proto")
+	seedBatchInState(t, conn, batchID, owner.DatabaseID, owner.OrganizationID, 1, sqlc.BatchStatusEnumFINISHED)
+	seedDeviceLog(t, conn, batchID, device.DatabaseID, sqlc.DeviceCommandStatusEnumSUCCESS, time.Now())
+	svc := newResultsTestService(conn)
+	req := &pb.StreamCommandBatchUpdatesRequest{BatchIdentifier: batchID}
+
+	t.Run("canceled admission returns Canceled", func(t *testing.T) {
+		authCtx := testutil.MockAuthContextForTesting(t.Context(), owner.DatabaseID, owner.OrganizationID)
+		ctx, cancel := context.WithCancel(authCtx)
+		cancel()
+		updates, err := svc.StreamCommandBatchUpdates(ctx, req)
+		require.ErrorIs(t, err, fleeterror.NewCanceledError())
+		require.Nil(t, updates)
+	})
+
+	t.Run("other organization gets NotFound", func(t *testing.T) {
+		ctx := testutil.MockAuthContextForTesting(t.Context(), otherUser.DatabaseID, otherUser.OrganizationID)
+		updates, err := svc.StreamCommandBatchUpdates(ctx, req)
+		require.True(t, fleeterror.IsNotFoundError(err), "expected NotFound, got %v", err)
+		require.Nil(t, updates)
+	})
+
+	t.Run("poll query excludes other organizations", func(t *testing.T) {
+		_, err := sqlc.New(conn).GetBatchStatusAndDeviceCounts(t.Context(), sqlc.GetBatchStatusAndDeviceCountsParams{
+			Uuid:           batchID,
+			OrganizationID: otherUser.OrganizationID,
+		})
+		require.ErrorIs(t, err, sql.ErrNoRows)
+	})
+
+	t.Run("own organization gets the update", func(t *testing.T) {
+		ctx := testutil.MockAuthContextForTesting(t.Context(), owner.DatabaseID, owner.OrganizationID)
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		updates, err := svc.StreamCommandBatchUpdates(ctx, req)
+		require.NoError(t, err)
+
+		select {
+		case update, ok := <-updates:
+			require.True(t, ok, "stream closed before the update")
+			require.Equal(t, batchID, update.GetCommandBatchIdentifier())
+			status := update.GetStatus()
+			require.Equal(t, pb.CommandBatchUpdateStatus_COMMAND_BATCH_UPDATE_STATUS_TYPE_FINISHED, status.GetCommandBatchUpdateStatus())
+			count := status.GetCommandBatchDeviceCount()
+			require.Equal(t, int64(1), count.GetTotal())
+			require.Equal(t, int64(1), count.GetSuccess())
+			require.Equal(t, []string{device.ID}, count.GetSuccessDeviceIdentifiers())
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for the batch update")
+		}
+	})
 }
 
 // seedBatchInState creates a command_batch_log in the given state + org. Used

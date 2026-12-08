@@ -68,8 +68,8 @@ vi.mock("@/protoFleet/api/useExportActivity", () => ({
 // Keep the real siteFilterFromActive and only stub useActiveSite so each case
 // can pin a route scope. The page no longer fetches sites itself; the global
 // SitePicker owns ListSites and knownSiteIds validation.
-vi.mock("@/protoFleet/components/PageHeader/SitePicker", async (importActual) => {
-  const actual = await importActual<typeof import("@/protoFleet/components/PageHeader/SitePicker")>();
+vi.mock("@/protoFleet/routing/useActiveSite", async (importActual) => {
+  const actual = await importActual<typeof import("@/protoFleet/routing/useActiveSite")>();
   return { ...actual, useActiveSite: () => ({ activeSite: activeSiteMock.current, setActiveSite: vi.fn() }) };
 });
 

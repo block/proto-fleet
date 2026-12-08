@@ -26,11 +26,6 @@ import {
 } from "@/protoFleet/components/DeviceSetList/sortConfig";
 import NoFilterResultsEmptyState from "@/protoFleet/components/NoFilterResultsEmptyState";
 import NullState from "@/protoFleet/components/NullState";
-import {
-  intersectSiteFilters,
-  siteFilterFromActive,
-  useActiveSite,
-} from "@/protoFleet/components/PageHeader/SitePicker";
 import ParentPickerModal from "@/protoFleet/components/ParentPickerModal";
 import { PAGE_SCROLL_CHROME_WIDTH } from "@/protoFleet/constants/layout";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
@@ -73,14 +68,16 @@ import {
   type TelemetryFilterKey,
 } from "@/protoFleet/features/fleetManagement/utils/telemetryFilterBounds";
 import { useDeviceSetListState } from "@/protoFleet/hooks/useDeviceSetListState";
+import { intersectSiteFilters, siteFilterFromActive } from "@/protoFleet/routing/siteFilter";
 import { isPathScopable } from "@/protoFleet/routing/siteScope";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { useHasPermission } from "@/protoFleet/store";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 
 import { Alert, ArrowRight, ChevronDown, Edit, Plus, Racks } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import Callout from "@/shared/components/Callout";
-import Dialog from "@/shared/components/Dialog";
+import { ConfirmDialog } from "@/shared/components/Dialog";
 import DropdownFilter from "@/shared/components/List/Filters/DropdownFilter";
 import FilterChipsBar, { type FilterChipsBarNumericFilter } from "@/shared/components/List/Filters/FilterChipsBar";
 import { formatListCountLabel } from "@/shared/components/List/listCountLabel";
@@ -90,6 +87,7 @@ import SegmentedControl from "@/shared/components/SegmentedControl";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 import { useMountedCallback } from "@/shared/hooks/useMountedCallback";
 import { useNavigate } from "@/shared/hooks/useNavigate";
+import { countLabel, pluralize } from "@/shared/utils/countLabel";
 import type { NumericRangeValue } from "@/shared/utils/filterValidation";
 
 const RACK_COLUMNS_FLEET: DeviceSetColumn[] = [
@@ -122,7 +120,7 @@ const RACK_COLUMNS_STANDALONE: DeviceSetColumn[] = [
 // confirm. Falls back to a generic message when no building resolved or
 // the set is partial (unresolved) — naming a partial set would mislead.
 const siteClearSubtitle = (labels: string[], rackCount: number, unresolved: boolean): string => {
-  const rackNoun = rackCount === 1 ? "rack" : "racks";
+  const rackNoun = pluralize(rackCount, "rack");
   const isAre = rackCount === 1 ? "is" : "are";
   if (labels.length === 0 || unresolved) {
     return `${rackCount} of the selected ${rackNoun} ${isAre} in a building that may belong to a different site. Continuing will remove ${rackCount === 1 ? "it" : "them"} from ${rackCount === 1 ? "that building" : "their buildings"} before moving to the selected site.`;
@@ -1639,7 +1637,7 @@ const RacksPage = () => {
                   resolve();
                   return;
                 }
-                const subjectLabel = `${rackIds.length} ${rackIds.length === 1 ? "rack" : "racks"}`;
+                const subjectLabel = countLabel(rackIds.length, "rack");
                 const dispatch = buildingMode
                   ? dispatchRackBuildingAssign(rackIds, parentId, subjectLabel)
                   : dispatchRackSiteAssign(rackIds, parentId, subjectLabel);
@@ -1665,7 +1663,7 @@ const RacksPage = () => {
             sourceLabel={reparentTarget.rack.label || "rack"}
             description={
               reparentTarget.rack.deviceCount > 0
-                ? `${reparentTarget.rack.deviceCount} ${reparentTarget.rack.deviceCount === 1 ? "miner" : "miners"} will move with this rack.`
+                ? `${countLabel(reparentTarget.rack.deviceCount, "miner")} will move with this rack.`
                 : undefined
             }
             currentParentId={
@@ -1745,7 +1743,7 @@ const RacksPage = () => {
           />
         ) : null}
         {siteClearConfirmation ? (
-          <Dialog
+          <ConfirmDialog
             open
             title="Move racks between sites?"
             subtitle={siteClearSubtitle(
@@ -1753,27 +1751,13 @@ const RacksPage = () => {
               siteClearConfirmation.affectedRackCount,
               siteClearConfirmation.unresolved,
             )}
-            onDismiss={() => {
-              if (siteClearInFlight) return;
-              cancelSiteClearConfirmation();
+            confirmText="Continue"
+            busy={siteClearInFlight}
+            whileBusy="locked"
+            onConfirm={() => {
+              void siteClearConfirmation.onConfirm();
             }}
-            buttons={[
-              {
-                text: "Cancel",
-                variant: variants.secondary,
-                onClick: cancelSiteClearConfirmation,
-                disabled: siteClearInFlight,
-              },
-              {
-                text: "Continue",
-                variant: variants.primary,
-                onClick: () => {
-                  void siteClearConfirmation.onConfirm();
-                },
-                loading: siteClearInFlight,
-                disabled: siteClearInFlight,
-              },
-            ]}
+            onDismiss={cancelSiteClearConfirmation}
           />
         ) : null}
       </div>

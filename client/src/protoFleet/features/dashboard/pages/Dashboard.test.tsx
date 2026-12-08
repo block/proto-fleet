@@ -5,22 +5,27 @@ import { create } from "@bufbuild/protobuf";
 
 import Dashboard from "./Dashboard";
 import { SiteSchema, type SiteWithCounts, SiteWithCountsSchema } from "@/protoFleet/api/generated/sites/v1/sites_pb";
+import { UptimeStatusCountSchema } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import { SiteScopeProvider } from "@/protoFleet/routing/siteScope";
 import { DEFAULT_ACTIVE_SITE } from "@/protoFleet/store/types/activeSite";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 
 // Capture the scope the data hooks are asked to fetch.
 const fleetCountsMock = vi.hoisted(() => vi.fn());
+const dataMock = vi.hoisted(() => ({
+  totalMiners: 0,
+  telemetry: { metrics: [] } as { metrics: unknown[]; uptimeStatusCounts?: unknown[] },
+}));
 vi.mock("@/protoFleet/api/useFleetCounts", () => ({
   __esModule: true,
   default: (opts: { siteIds?: string[] }) => {
     fleetCountsMock(opts);
-    return { totalMiners: 0, stateCounts: undefined, hasLoaded: false };
+    return { totalMiners: dataMock.totalMiners, stateCounts: undefined, hasLoaded: false };
   },
 }));
 
 vi.mock("@/protoFleet/api/useTelemetryMetrics", () => ({
-  useTelemetryMetrics: () => ({ data: { metrics: [] } }),
+  useTelemetryMetrics: () => ({ data: dataMock.telemetry }),
 }));
 
 // Paired dashboard so the heading SitePicker renders (the picker is what
@@ -58,8 +63,14 @@ vi.mock("@/protoFleet/features/marketData/MarketDataSection", () => ({ default: 
 vi.mock("@/protoFleet/features/dashboard/components/HashratePanel", () => ({ HashratePanel: () => null }));
 vi.mock("@/protoFleet/features/dashboard/components/UptimePanel", () => ({ UptimePanel: () => null }));
 vi.mock("@/protoFleet/features/dashboard/components/TemperaturePanel", () => ({ TemperaturePanel: () => null }));
-vi.mock("@/protoFleet/features/dashboard/components/PowerPanel", () => ({ PowerPanel: () => null }));
-vi.mock("@/protoFleet/features/dashboard/components/EfficiencyPanel", () => ({ EfficiencyPanel: () => null }));
+vi.mock("@/protoFleet/features/dashboard/components/PowerPanel", () => ({
+  PowerPanel: ({ totalMiners }: { totalMiners: number }) => <span data-testid="power-total">{totalMiners}</span>,
+}));
+vi.mock("@/protoFleet/features/dashboard/components/EfficiencyPanel", () => ({
+  EfficiencyPanel: ({ totalMiners }: { totalMiners: number }) => (
+    <span data-testid="efficiency-total">{totalMiners}</span>
+  ),
+}));
 vi.mock("@/shared/components/DurationSelector", () => ({ __esModule: true, default: () => null, fleetDurations: [] }));
 
 const sitesCtx = vi.hoisted(() => ({
@@ -94,6 +105,8 @@ const renderScopedDashboard = () =>
 
 beforeEach(() => {
   fleetCountsMock.mockClear();
+  dataMock.totalMiners = 0;
+  dataMock.telemetry = { metrics: [] };
   permMock.current = () => true;
   sitesCtx.current = {
     sites: [],
@@ -179,6 +192,35 @@ describe("Dashboard site gallery states", () => {
     renderAllSitesDashboard();
 
     expect(screen.getByTestId("dashboard-sites-section")).toHaveTextContent("Austin");
+  });
+});
+
+describe("Dashboard performance reporting total", () => {
+  it("compares readings with the miners that report them on a container site", () => {
+    // 2 miners + 96 CT1 modules in the fleet counts. Telemetry readings and
+    // the uptime buckets cover only the 2 miners that report their own data.
+    dataMock.totalMiners = 98;
+    dataMock.telemetry = {
+      metrics: [],
+      uptimeStatusCounts: [
+        create(UptimeStatusCountSchema, { hashingCount: 1, brokenCount: 0, notHashingCount: 0 }),
+        create(UptimeStatusCountSchema, { hashingCount: 1, brokenCount: 0, notHashingCount: 1 }),
+      ],
+    };
+    sitesCtx.current = { ...sitesCtx.current, sites: [site(7, "Austin")], siteCatalogAccessGranted: true };
+
+    renderScopedDashboard();
+
+    expect(screen.getByTestId("power-total")).toHaveTextContent("2");
+    expect(screen.getByTestId("efficiency-total")).toHaveTextContent("2");
+  });
+
+  it("passes no total before uptime data loads", () => {
+    dataMock.totalMiners = 98;
+
+    renderAllSitesDashboard();
+
+    expect(screen.getByTestId("power-total")).toHaveTextContent("0");
   });
 });
 

@@ -90,6 +90,9 @@ func TestGRPCSharesContainerState(t *testing.T) {
 	if telemetry.GetPlant().FacilityPowerW == nil {
 		t.Fatal("missing facility power")
 	}
+	if telemetry.GetPlant().ActiveEnergyKwh == nil {
+		t.Fatal("missing facility energy counter")
+	}
 
 	// Keep the simulator compatible with the collector's firmware PDU attribution.
 	pdus := map[string]*mdk.PlantPowerDistribution{}
@@ -98,7 +101,7 @@ func TestGRPCSharesContainerState(t *testing.T) {
 	}
 	for _, tank := range layout.GetContainerMap().GetTanks() {
 		id := fmt.Sprintf("pdu-%d", tank.GetId())
-		if pdu := pdus[id]; pdu == nil || pdu.ActivePowerW == nil {
+		if pdu := pdus[id]; pdu == nil || pdu.ActivePowerW == nil || pdu.ActiveEnergyKwh == nil {
 			t.Errorf("tank %d is missing its dedicated %s meter", tank.GetId(), id)
 		}
 		for _, module := range tank.GetModules() {

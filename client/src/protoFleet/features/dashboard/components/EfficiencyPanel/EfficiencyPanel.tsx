@@ -1,9 +1,11 @@
 import { useMemo } from "react";
 import { transformEfficiencyMetricsToChartData } from "./utils";
 import { type Metric } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
+import EfficiencyEstimateNote from "@/protoFleet/components/EfficiencyEstimateNote";
 import LineChart from "@/protoFleet/components/LineChart";
-import { padChartDataWithNulls } from "@/protoFleet/features/dashboard/utils/chartDataPadding";
 import { getMinerCountSubtitle } from "@/protoFleet/features/dashboard/utils/minerCountSubtitle";
+import { padChartDataWithNulls } from "@/protoFleet/utils/chartDataPadding";
+import { hasDerivedEfficiency } from "@/protoFleet/utils/derivedEfficiency";
 import ChartWidget from "@/shared/components/ChartWidget";
 import { FleetDuration } from "@/shared/components/DurationSelector";
 import SkeletonBar from "@/shared/components/SkeletonBar";
@@ -95,17 +97,20 @@ export function EfficiencyPanel({
 
   return (
     <ChartWidget stats={stat}>
-      <LineChart
-        connectNulls={connectNulls}
-        tooltipNotes={tooltipNotes}
-        chartData={chartData}
-        aggregateKey="efficiency"
-        units="J/TH"
-        activeKeys={["efficiency"]}
-        heightClass="h-60"
-        tickCount={5}
-        duration={duration}
-      />
+      <div className="flex w-full flex-col">
+        <LineChart
+          connectNulls={connectNulls}
+          tooltipNotes={tooltipNotes}
+          chartData={chartData}
+          aggregateKey="efficiency"
+          units="J/TH"
+          activeKeys={["efficiency"]}
+          heightClass="h-60"
+          tickCount={5}
+          duration={duration}
+        />
+        {hasDerivedEfficiency(metrics) ? <EfficiencyEstimateNote /> : null}
+      </div>
     </ChartWidget>
   );
 }

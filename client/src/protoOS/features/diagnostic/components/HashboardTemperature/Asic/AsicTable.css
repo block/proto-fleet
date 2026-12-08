@@ -1,0 +1,25 @@
+/* Standalone tables use the same defaults as tables in the board canvas. */
+:where(.asic-board-canvas, .asic-table-responsive:not(.asic-board-canvas *)) {
+  --asic-table-top-gap: 0.25rem;
+  --asic-row-gap: 0.125rem;
+  --asic-bank-gap: 0.25rem;
+  --asic-enlarged-size: max(56px, 3.5rem);
+  --asic-row-height: clamp(24px, 4.5cqh, 48px);
+  --asic-cell-min-width: 0px;
+}
+
+.asic-table-responsive {
+  margin-top: var(--asic-table-top-gap);
+}
+
+.asic-table-grid {
+  row-gap: var(--asic-row-gap);
+}
+
+.asic-table-row {
+  height: var(--asic-row-height);
+}
+
+.asic-table-bank-start {
+  margin-top: var(--asic-bank-gap);
+}

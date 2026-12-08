@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { type RoleItem, useRoleManagement } from "@/protoFleet/api/useRoleManagement";
 import { useUserManagement } from "@/protoFleet/api/useUserManagement";
-import { formatRole } from "@/protoFleet/features/settings/utils/formatRole";
+import { formatRole } from "@/protoFleet/utils/formatRole";
 import { Alert } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
 import Callout from "@/shared/components/Callout";

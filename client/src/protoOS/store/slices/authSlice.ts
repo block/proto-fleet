@@ -11,7 +11,6 @@ export interface AuthTokens {
 export interface AuthSlice {
   session: AuthState;
   setAuthTokens: (tokens: AuthTokens) => void;
-  setLoading: (loading: boolean) => void;
   logout: () => void;
 }
 
@@ -50,19 +49,6 @@ export const createAuthSlice: StateCreator<MinerStore, [["zustand/immer", never]
         accessToken: { value: tokens.accessToken.value, expiresAtMs: new Date(tokens.accessToken.expiry).getTime() },
         refreshToken: { value: tokens.refreshToken.value, expiresAtMs: new Date(tokens.refreshToken.expiry).getTime() },
       };
-    }),
-  setLoading: (loading) =>
-    set((state) => {
-      const session = state.auth.session;
-      if (
-        loading &&
-        session.mode === "bearer" &&
-        (session.status === "authenticated" || session.status === "refreshing")
-      )
-        session.status = "refreshing";
-      else if (loading) state.auth.session = unauthenticated("loading");
-      else if (session.mode === "bearer" && session.status === "refreshing") session.status = "authenticated";
-      else if (session.mode === "bearer" && session.status === "loading") state.auth.session = unauthenticated();
     }),
   logout: () =>
     set((state) => {

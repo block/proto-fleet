@@ -3,11 +3,11 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import ActionSheet from "./ActionSheet";
-import { useClickOutsideDismiss } from "@/shared/hooks/useClickOutsideDismiss";
+import { useClickOutside } from "@/shared/hooks/useClickOutside";
 
 const ParentDismissLayer = ({ children, onDismiss }: { children?: ReactNode; onDismiss: () => void }) => {
   const ref = useRef<HTMLDivElement>(null);
-  useClickOutsideDismiss({ ref, onDismiss });
+  useClickOutside({ ref, onClickOutside: onDismiss, mode: "layered" });
 
   return <div ref={ref}>{children}</div>;
 };

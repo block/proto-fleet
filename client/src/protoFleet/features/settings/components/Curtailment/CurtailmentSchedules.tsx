@@ -52,7 +52,7 @@ import {
   scheduleTypeOptions,
 } from "@/protoFleet/features/settings/components/Schedules/scheduleValidation";
 import WeekdaySelect from "@/protoFleet/features/settings/components/Schedules/WeekdaySelect";
-import { formatDateValue, parseDate } from "@/protoFleet/features/settings/utils/scheduleDateUtils";
+import { formatDateValue, parseDate } from "@/protoFleet/utils/scheduleDateUtils";
 import { Info } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";
 import { DatePickerField } from "@/shared/components/DatePicker";

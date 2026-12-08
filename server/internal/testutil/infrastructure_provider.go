@@ -48,7 +48,7 @@ func NewInfrastructureProvider(t *testing.T, serviceProvider *ServiceProvider, a
 	mux.Handle(authv1connect.NewAuthServiceHandler(authHandler, interceptorsOption))
 
 	// nil fleet node services: no fleet node discovery/pairing fan-out in this test harness.
-	pairingHandler := pairing.NewHandler(serviceProvider.PairingService, nil, nil)
+	pairingHandler := pairing.NewHandler(serviceProvider.PairingService, nil, nil, false)
 	mux.Handle(pairingv1connect.NewPairingServiceHandler(pairingHandler, interceptorsOption))
 
 	onboardingHandler := onboarding.NewHandler(serviceProvider.AuthService, serviceProvider.OnboardingService)

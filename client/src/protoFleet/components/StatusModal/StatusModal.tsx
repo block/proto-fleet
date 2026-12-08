@@ -4,11 +4,11 @@ import { useModalLiveRefresh } from "./hooks/useModalLiveRefresh";
 import type { ComponentAddress, ProtoFleetStatusModalProps } from "./types";
 import {
   buildComponentStatusProps,
-  getComponentTitle,
   mapErrorComponentTypeToShared,
   transformErrorsForModal,
   transformFleetErrorsToShared,
 } from "./utils";
+import { createDeviceSelector } from "@/protoFleet/api/deviceSelector";
 import { ComponentType as ErrorComponentType, type ErrorMessage } from "@/protoFleet/api/generated/errors/v1/errors_pb";
 import {
   type MinerStateSnapshot,
@@ -19,11 +19,11 @@ import { DeviceStatus } from "@/protoFleet/api/generated/telemetry/v1/telemetry_
 import { useDeviceErrors } from "@/protoFleet/api/useDeviceErrors";
 import { useMinerCommand } from "@/protoFleet/api/useMinerCommand";
 import useRefreshMiners from "@/protoFleet/api/useRefreshMiners";
-import { createDeviceSelector } from "@/protoFleet/features/fleetManagement/utils/deviceSelector";
 
 import { variants } from "@/shared/components/Button";
 import { StatusModal as SharedStatusModal } from "@/shared/components/StatusModal";
 import type { ComponentStatusData, MinerStatusData } from "@/shared/components/StatusModal/types";
+import { getComponentTitle } from "@/shared/constants/componentVocabulary";
 import { pushToast, STATUSES as TOAST_STATUSES, updateToast } from "@/shared/features/toaster";
 import { useMinerStatusSummary } from "@/shared/hooks/useStatusSummary";
 

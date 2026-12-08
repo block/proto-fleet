@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 
 import InfraDeviceDetailModal from "./InfraDeviceDetailModal";
-import type { InfraBuildingOption, InfraDeviceItem, InfraRackOption } from "@/protoFleet/features/infrastructure/types";
+import type { InfraBuildingOption, InfraDeviceItem, InfraRackOption } from "@/protoFleet/api/infrastructureTypes";
 
 vi.mock("@/shared/components/Select", () => ({
   default: ({

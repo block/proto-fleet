@@ -29,6 +29,7 @@ import { useChartDataForMetric, useMiner, useMinerHashboardAsics } from "./useMi
 import { useErrors } from "./useMinerStatus";
 import { useFansTelemetry } from "./useTelemetry";
 import { MetricUnit } from "@/protoOS/api/adapters/mdkV1";
+import { seedFanTelemetry, seedHardware, seedHashboards } from "@/protoOS/tests/seedMinerStore";
 
 describe("useMiner", () => {
   beforeEach(() => {
@@ -36,7 +37,7 @@ describe("useMiner", () => {
   });
 
   it("returns a stable snapshot after normalized hardware and telemetry hydrate", () => {
-    useMinerStore.getState().hardware.setHashboards([{ serial: "HB-1", slot: 1 }]);
+    seedHashboards([{ serial: "HB-1", slot: 1 }]);
     useMinerStore.getState().telemetry.mergeTelemetry({
       resourceByScope: new Map(),
       rollupsByEntity: new Map([[ROOT_MODULE_KEY, { hashrate: { latest: { value: 100, units: "TH/s" } } }]]),
@@ -56,8 +57,8 @@ describe("useMiner", () => {
   });
 
   it("keeps compatibility hardware and telemetry selector snapshots stable", () => {
-    useMinerStore.getState().hardware.setHashboards([{ serial: "HB-1", slot: 1 }]);
-    useMinerStore.getState().telemetry.updateFanTelemetry(1, {
+    seedHashboards([{ serial: "HB-1", slot: 1 }]);
+    seedFanTelemetry(1, {
       rpm: { latest: { value: 4_800, units: "RPM" } },
     });
 
@@ -170,7 +171,7 @@ describe("useMiner", () => {
 
   it("joins normalized ASIC temperatures to hashboard-status positions", () => {
     const asicId = getAsicId("HB-1", 0);
-    useMinerStore.getState().hardware.setHashboards([{ serial: "HB-1", slot: 1, asicIds: [asicId] }]);
+    seedHashboards([{ serial: "HB-1", slot: 1, asicIds: [asicId] }]);
     useMinerStore
       .getState()
       .hardware.batchAddAsics([{ id: asicId, hashboardSerial: "HB-1", index: 0, row: 0, column: 0 }]);
@@ -208,7 +209,7 @@ describe("useMiner", () => {
   });
 
   it("uses point timestamps even when bucket metadata is absent", () => {
-    useMinerStore.getState().hardware.setHashboards([{ serial: "HB-1", slot: 1 }]);
+    seedHashboards([{ serial: "HB-1", slot: 1 }]);
     useMinerStore.getState().telemetry.mergeTelemetry({
       resourceByScope: new Map(),
       rollupsByEntity: new Map([
@@ -348,7 +349,7 @@ describe("useMiner", () => {
       });
     }
 
-    useMinerStore.getState().hardware.replaceHardware(hardware);
+    seedHardware(hardware);
     useMinerStore.getState().telemetry.mergeTelemetry({
       resourceByScope: new Map(),
       rollupsByEntity,
@@ -461,7 +462,7 @@ describe("useMiner", () => {
       ],
     ]);
 
-    useMinerStore.getState().hardware.replaceHardware({
+    seedHardware({
       resource: { status: "ready", updatedAtMs: 1_000 },
       topology: {
         kind: "container",
@@ -575,7 +576,7 @@ describe("useMiner", () => {
   });
 
   it("builds a multi-series chart from bucketed points, filling gaps and null values with null", () => {
-    useMinerStore.getState().hardware.setHashboards([{ serial: "HB-1", slot: 1 }]);
+    seedHashboards([{ serial: "HB-1", slot: 1 }]);
     useMinerStore.getState().telemetry.mergeTelemetry({
       resourceByScope: new Map(),
       rollupsByEntity: new Map([
@@ -683,7 +684,7 @@ describe("useMiner", () => {
     },
     { name: "empty histories", minerPoints: [], boardPoints: [], expected: [] },
   ])("aligns chart data by timestamp for $name", ({ minerPoints, boardPoints, expected }) => {
-    useMinerStore.getState().hardware.setHashboards([{ serial: "HB-1", slot: 1 }]);
+    seedHashboards([{ serial: "HB-1", slot: 1 }]);
     const telemetry = createEmptyTelemetryState();
     telemetry.rollupsByEntity.set(ROOT_MODULE_KEY, {
       hashrate: { timeSeries: { points: minerPoints, bucketSizeMs: 1_000 } },
@@ -731,7 +732,7 @@ describe("useMiner", () => {
   });
 
   it("derives fallback bays from one-based hashboard slots", () => {
-    useMinerStore.getState().hardware.setHashboards([
+    seedHashboards([
       { serial: "HB-3", slot: 3 },
       { serial: "HB-4", slot: 4, bay: 2 },
     ]);

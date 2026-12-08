@@ -29,6 +29,7 @@ import type { CurtailmentModalShell, CurtailmentStartModalProps } from "./curtai
 import { useCurtailmentForm } from "./useCurtailmentForm";
 import { responseProfileExecutionConflictMessage } from "@/protoFleet/api/curtailmentProfileErrors";
 
+import { customResponseProfileId, supportsAllPairedTargeting } from "@/protoFleet/api/curtailmentRequestBuilders";
 import type {
   CurtailmentFormErrors,
   CurtailmentFormValues,
@@ -48,10 +49,6 @@ import {
   type MinerSelectionValue,
   RackSelectionModal,
 } from "@/protoFleet/components/TargetSelectionModal";
-import {
-  customResponseProfileId,
-  supportsAllPairedTargeting,
-} from "@/protoFleet/features/energy/curtailmentRequestBuilders";
 import FacilityFanSelectionModal, {
   type FacilityFanSelectionValue,
 } from "@/protoFleet/features/energy/FacilityFanSelectionModal";
@@ -71,6 +68,7 @@ import Popover, { PopoverProvider, popoverSizes, usePopover } from "@/shared/com
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import Select from "@/shared/components/Select";
 import { positions } from "@/shared/constants";
+import { countLabel } from "@/shared/utils/countLabel";
 
 interface SectionProps {
   title: string;
@@ -1535,8 +1533,8 @@ export function CurtailmentForm({
               <ModalSelectAllFooter
                 label={
                   selectableSiteIds.length > 0 && draftSelectedSiteIds.length === selectableSiteIds.length
-                    ? `All ${selectableSiteIds.length} ${selectableSiteIds.length === 1 ? "site" : "sites"} selected`
-                    : `${draftSelectedSiteIds.length} ${draftSelectedSiteIds.length === 1 ? "site" : "sites"} selected`
+                    ? `All ${countLabel(selectableSiteIds.length, "site")} selected`
+                    : `${countLabel(draftSelectedSiteIds.length, "site")} selected`
                 }
                 onSelectAll={() => setDraftSelectedSiteIds(selectableSiteIds)}
                 onSelectNone={() => setDraftSelectedSiteIds([])}

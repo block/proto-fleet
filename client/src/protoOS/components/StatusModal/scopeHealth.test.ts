@@ -4,12 +4,13 @@ import { moduleFixture } from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
 import { tanksFixture } from "@/protoOS/features/tanks/Tanks.fixtures";
 import { asHashboardId, type ContainerTopology, type MinerError } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 const storeModuleFixture = () => {
   const fixture = moduleFixture("noPsu");
   const store = useMinerStore.getState();
   store.resetDeviceData();
-  store.hardware.replaceHardware(fixture.hardware);
+  seedHardware(fixture.hardware);
   store.telemetry.mergeTelemetry(fixture.telemetry);
   return useMinerStore.getState();
 };

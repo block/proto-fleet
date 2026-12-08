@@ -1,5 +1,6 @@
 import type { ModuleHistorySample } from "./hooks/useModuleHistory";
-import { getGranularityForDuration } from "@/protoFleet/features/dashboard/utils/granularity";
+import { getGranularityForDuration } from "@/protoFleet/utils/granularity";
+import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 import type { FleetDuration } from "@/shared/components/DurationSelector";
 import type { ChartData } from "@/shared/components/LineChart/types";
 
@@ -24,7 +25,7 @@ export function moduleHistoryChart(
   const latest = new Map<number, ModuleHistorySample>();
   for (const sample of samples) {
     if (!sample.observedAt) continue;
-    const at = Number(sample.observedAt.seconds) * 1000 + sample.observedAt.nanos / 1e6;
+    const at = timestampToMilliseconds(sample.observedAt, "exact");
     const previous = latest.get(at);
     const collected = (s: ModuleHistorySample) =>
       Number(s.collectedAt?.seconds ?? 0n) * 1000 + (s.collectedAt?.nanos ?? 0) / 1e6;

@@ -1,4 +1,4 @@
-import { type Timestamp, timestampMs } from "@bufbuild/protobuf/wkt";
+import { type Timestamp } from "@bufbuild/protobuf/wkt";
 
 import {
   canRollBack,
@@ -18,8 +18,10 @@ import {
   isRolloutSuperseded,
 } from "@/protoFleet/api/rollbackAcknowledgements";
 import type { ChannelView } from "@/protoFleet/api/useReleaseChannels";
+import { timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import Button, { sizes as buttonSizes, variants } from "@/shared/components/Button";
 import Modal, { sizes } from "@/shared/components/Modal";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 
 interface ChannelHistoryModalProps {
@@ -36,7 +38,7 @@ interface ChannelHistoryModalProps {
 }
 
 const formatRolloutTimestamp = (timestamp?: Timestamp): string =>
-  timestamp ? formatTimestamp(Math.floor(timestampMs(timestamp) / 1000)) : "—";
+  timestamp ? formatTimestamp(timestampToSeconds(timestamp)) : INACTIVE_PLACEHOLDER;
 
 // Every update a channel has run, newest first, with a way back into each
 // one's detail and a Roll back action while the entry is the pair's current
@@ -109,7 +111,7 @@ const ChannelHistoryModal = ({
               ].filter(Boolean);
               const progress =
                 rollout.status === RolloutStatus.CANCELED && counts.total === 0 && neutralCounts.length === 0
-                  ? "—"
+                  ? INACTIVE_PLACEHOLDER
                   : [
                       counts.total === 0 && neutralCounts.length > 0
                         ? "0 updated"

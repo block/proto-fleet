@@ -565,6 +565,295 @@ at about 250,000 hour rows per second here, so publication reaches the deadline
 near 12 million interval-hours: about five CT1s for a year. Larger reports fail
 publication with the deadline or size error; nothing is truncated.
 
+## Meter energy counters
+
+A second hold keeps the cumulative energy counter that a CT1 controller
+reports for the facility meter of a container. It does not keep the PDU
+counters. It is independent of the hold above: it has its own tables, closer and job, and it
+does not use allocation intervals. It is provisional in the same way. It
+records what the stored plant samples showed, and it does not certify metered
+energy.
+
+No report, API response or client screen uses these rows yet.
+
+### What is preserved
+
+The CT1 plugin sends the counter in each plant sample. Fleet stores the
+sample as JSON in `container_plant_metrics`, which keeps it for 30 days. A
+scheduled job closes each hour and writes one row for each container that
+has a sample in that hour.
+
+| Object | Contents |
+|---|---|
+| `container_meter_reporting_hour` | One row for each container and closed hour. Append-only. |
+| `container_meter_reporting_hour_gap` | Hour ranges that the closer will never write. Append-only. |
+| `container_meter_reporting_hour_control` | The single closer state row: `hold_started_at`, `closed_through`, `last_success_at`. |
+| `container_meter_reporting_capture_status` | Internal operations view: one row for each current container. |
+
+The hold starts at `hold_started_at`, the first full UTC hour after the
+migration. Nothing earlier is backfilled.
+
+The facility meter is identified by the `device_id` of its container. The
+row also keeps `organization_id` and `device_identifier` as they were at capture. There
+is no foreign key to the device, so a row stays when the device is removed.
+
+| Column | Meaning |
+|---|---|
+| `sample_count` | Stored plant samples in the hour. |
+| `reading_count` | Those samples that had a counter reading. |
+| `first_reading_kwh`, `first_reading_at` | The earliest reading in the hour and its time. |
+| `last_reading_kwh`, `last_reading_at` | The latest reading in the hour and its time. |
+| `min_reading_kwh`, `max_reading_kwh` | The lowest and highest readings in the hour. |
+| `decrease_count` | The number of times a reading was lower than the reading before it in the same hour. |
+
+The readings are counters, not energy for the hour. To get energy, subtract
+readings. Before you do, check for a reset:
+
+- `decrease_count` above zero shows a decrease in the hour.
+- A `first_reading_kwh` that is lower than the `last_reading_kwh` of the hour
+  before shows a decrease between two hours. `decrease_count` does not include
+  it.
+- A reading of zero is kept. It can be a meter reset or a failed read on the
+  controller.
+
+A reading is a number that is zero or more. The plugin drops negative and
+non-finite values before Fleet stores the sample.
+
+### Metered energy in reports
+
+Fleet uses the hold for the metered energy of a container only when the
+reporting configuration declares it. Add a source with the metric `meter` and
+the ID `fleet_facility_meter:<container device ID>`. The source reference
+must name the record that shows which physical meter the controller reads.
+
+The declaration means that the account takes all the energy of the meter.
+Declare a container only when that is true. For a container that two accounts
+share, use imported meter intervals.
+
+For each declared container, Fleet makes one meter interval for each full
+local day of the reporting time zone in the period:
+
+- A period that starts or ends in the middle of a local day gets no interval
+  for that part of a day. Import an interval for it.
+- The day must have exactly one order whose coverage of the container is
+  continuous for the full day. If not, Fleet makes no interval.
+- The energy is the first reading of the next day minus the first reading of
+  the day. If the next hour is not in the hold, Fleet uses the last reading of
+  the day.
+- If an hour of the day has no row or no reading, the quality is `missing`.
+- The hold keeps whole UTC hours. In a time zone where local midnight is not
+  on a UTC hour, for example Asia/Kolkata, the quality of each day is
+  `missing`. Import the intervals for such an account.
+- If a reading decreases in the day, the quality is `reset`.
+- If the first reading of the next day is lower than the last reading of the
+  day, the quality of the day is `reset`.
+- A day with no rows in the hold gets no interval.
+
+An imported meter interval has precedence. If an imported interval for the
+same container touches a day, Fleet does not make an interval for that day.
+Use an import to correct a day, or to supply a day that the hold does not
+have.
+
+A report reads the hold as of its evidence cutoff. The closer captures an hour
+after the hour ends and the grace time passes. Thus a report with an as-of time
+at the period end has no row for the last hour, and its last day is `missing`.
+The **Create report** form of the report queue sets the as-of time to the
+current time. The report queue reads the hold as of the current time. It
+calculates an incomplete period again on each run until the closer has closed
+the hour after the period end. After that, the hold cannot change the period.
+
+Preparation waits for a closer run that is in progress, so the report and its
+publication read the same rows. Only a report whose inputs declare a meter
+waits.
+
+### Estimated equipment energy
+
+The energy usage analysis also shows an estimate for each covered asset, for
+example each hashboard. The equipment reports power, not an energy counter.
+For each whole hour that the coverage of an asset has in the selected range,
+Fleet takes the mean sampled power from `hosted_account_reporting_hour` and
+counts it for one hour.
+
+- An hour with no power sample adds nothing. The table shows the hours with
+  power data and the hours in the range, so a low figure is visible.
+- An hour where a part of the asset did not report power is counted, and the
+  table shows the number of these partial hours.
+- The mean of the available samples counts for the full hour. Thus an hour
+  with few samples can be too high or too low. For example, a miner that
+  draws 6 kW for ten minutes and reports power only while it runs gets
+  6 kWh for that hour, although it used 1 kWh. A missing part of an asset
+  makes the hour too low.
+- Coverage records that touch for the same allocation and placement count as
+  one period, so an hour that two records share is counted one time.
+- Module power is measured at the power supply input, so a module estimate
+  includes conversion losses. Miner and hashboard power is the value that
+  the equipment reports.
+- An asset has one line for each site and container that held it in the range.
+- The estimate exists only for assets that have commercial coverage.
+- The analysis shows the sum of the lines beside the metered energy. It does
+  not show an overhead ratio. The container meter includes cooling and other
+  equipment, and all power supply losses, so the two figures are different.
+- Official reports do not use the estimate.
+
+### How hours close
+
+The job `container_meter_reporting_hour_job` runs each 15 minutes. It closes
+each hour that ended at least `grace` ago, in sequence, and writes at most
+`max_hours` hours in one run.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | When `false` or missing, each run returns without doing anything. Thus change a setting with `config \|\| ...`. Do not replace the config. |
+| `grace` | 30 minutes | The time after the end of an hour before it closes. |
+| `lookback` | 28 days | The oldest hour that the closer reads. The maximum is 28 days, because the plant samples expire after 30 days. The minimum is one hour more than `grace`. |
+| `max_hours` | 24 | The most hours that one run closes. |
+
+If `closed_through` is older than the lookback, the closer writes one gap row
+for the hours that it cannot read and continues from the start of the
+lookback.
+
+### Inspect capture
+
+Use the existing host database operations access.
+
+Closer state. `closed_through` is an exclusive hour end:
+
+```sql
+SELECT hold_started_at, closed_through, last_success_at,
+       now() - closed_through AS lag
+FROM container_meter_reporting_hour_control;
+```
+
+With the defaults, a `closed_through` that is older than `now() - 1 hour`,
+rounded down to the hour, means the closer missed two runs.
+
+Job state and recent failures:
+
+```sql
+SELECT j.job_id, j.scheduled, j.config, s.last_run_status,
+       s.last_successful_finish, s.next_start, s.total_failures
+FROM timescaledb_information.jobs j
+LEFT JOIN timescaledb_information.job_stats s USING (job_id)
+WHERE j.proc_name = 'container_meter_reporting_hour_job';
+
+SELECT start_time, finish_time, sqlerrcode, err_message
+FROM timescaledb_information.job_errors
+WHERE proc_name = 'container_meter_reporting_hour_job'
+ORDER BY start_time DESC
+LIMIT 20;
+```
+
+When the closer lags, look at `job_errors` and the job state. A job that is
+not scheduled, or a config where `enabled` is `false` or missing, gives lag
+with no error: each run reports success. Correct the config, then run the job:
+
+```sql
+SELECT config FROM timescaledb_information.jobs
+WHERE proc_name = 'container_meter_reporting_hour_job';
+
+SELECT alter_job(job_id, config => config || '{"enabled":true}'::jsonb)
+FROM timescaledb_information.jobs
+WHERE proc_name = 'container_meter_reporting_hour_job';
+
+DO $$
+DECLARE id integer;
+BEGIN
+  SELECT job_id INTO STRICT id FROM timescaledb_information.jobs
+  WHERE proc_name = 'container_meter_reporting_hour_job';
+  CALL run_job(id);
+END $$;
+```
+
+A closer that stays behind for more than the lookback writes a permanent gap.
+
+Gaps. The status view counts only the gap hours after the first hour row of a
+container. A gap that ended before that row, for example because the job was
+off from the start of the hold, is only in this table:
+
+```sql
+SELECT from_bucket, to_bucket, reason, recorded_at
+FROM container_meter_reporting_hour_gap
+ORDER BY from_bucket;
+```
+
+Containers that need attention:
+
+```sql
+SELECT organization_id, device_identifier,
+       has_reading, last_reading_bucket, last_closed_bucket,
+       missing_hours, hours_without_reading, hours_with_decrease, gap_hours
+FROM container_meter_reporting_capture_status
+WHERE NOT has_reading OR missing_hours > 0 OR hours_without_reading > 0
+      OR hours_with_decrease > 0 OR gap_hours > 0
+ORDER BY organization_id, device_identifier;
+```
+
+The view lists each current container. A container that never sent a plant
+sample is thus listed with `has_reading` set to `false`.
+
+The hour counts cover the checked hours, from `checked_from` to
+`closed_through`. `checked_from` is the latest of the hold start, the start of
+the last 28 days, and the first hour row of the container.
+
+- `closer_lag_seconds`, `closed_through`, `closer_last_success_at`: the closer
+  state, repeated on each row.
+- `has_reading`, `last_reading_bucket`, `last_reading_at`, `last_reading_kwh`:
+  the newest checked hour that has a reading.
+- `last_closed_bucket`, `last_closed_sample_count`,
+  `last_closed_reading_count`: the newest hour row of the container.
+- `missing_hours`: checked hours that have no row and no gap. The container
+  sent no plant sample in those hours.
+- `hours_without_reading`: checked hours that have a row but no reading.
+- `hours_with_decrease`: checked hours where the counter went down in the
+  hour, or went down from the last earlier checked hour that has a reading.
+- `gap_hours`: gap hours after the first hour row of the container, at any
+  age.
+
+Hours of one container (replace the identifier):
+
+```sql
+SELECT *
+FROM container_meter_reporting_hour
+WHERE device_identifier = 'ct1-example'
+  AND bucket >= now() - INTERVAL '1 day'
+ORDER BY bucket;
+```
+
+### Disable and enable the job
+
+```sql
+SELECT alter_job(job_id, config => config || '{"enabled": false}')
+FROM timescaledb_information.jobs
+WHERE proc_name = 'container_meter_reporting_hour_job';
+```
+
+Set `enabled` to `true` to start it again. A closer that is behind closes at
+most `max_hours` hours in each run. If the job stays disabled or fails for
+more than 28 days, the next run records a gap.
+
+A gap is permanent. Record its range in the reporting record of the
+deployment and treat those hours as not available.
+
+### Rollback
+
+The down migration of the status view removes only the view. The down
+migration of the hold stops with
+`container meter reporting evidence exists; export it before rollback` when
+an hour row or a gap row exists. Export the two tables before you remove them.
+
+### Known limits of the meter hold
+
+- A row exists only when the container has a stored plant sample in that
+  hour. An hour without a sample has no row.
+- A sample that Fleet stores after its hour closed is not included. The
+  30-minute grace time is the only allowance for late data.
+- The closer reads the organization from the device row. If the device row is
+  removed before the hour closes, that hour has no row.
+- The view does not list a removed container. The evidence rows stay.
+- The hold does not keep PDU counters.
+- The hold starts when the migration runs. Earlier hours are not available.
+- Evidence rows never expire.
+
 ## Known limits
 
 - Corrections to hours older than the 9-day correction window leave no trace.

@@ -3,7 +3,8 @@ import { FleetNodeHARole } from "@/protoFleet/api/generated/fleetnodeadmin/v1/fl
 import type { FleetNodeItem } from "@/protoFleet/api/useFleetNodes";
 import { Alert } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
-import Dialog, { DialogIcon } from "@/shared/components/Dialog";
+import { ConfirmDialog, DialogIcon } from "@/shared/components/Dialog";
+import { pluralize } from "@/shared/utils/countLabel";
 
 interface RevokeNodeDialogProps {
   open?: boolean;
@@ -54,30 +55,21 @@ const RevokeNodeDialog = ({
   const keepsDevices = handsOffDevices || isStandby;
 
   return (
-    <Dialog
+    <ConfirmDialog
       open={open}
       title="Revoke node?"
-      onDismiss={onDismiss}
       icon={
         <DialogIcon intent="critical">
           <Alert />
         </DialogIcon>
       }
-      buttons={[
-        {
-          text: "Cancel",
-          onClick: onDismiss,
-          variant: variants.secondary,
-          disabled: isSubmitting,
-        },
-        {
-          text: "Revoke node",
-          onClick: onConfirm,
-          variant: variants.danger,
-          loading: isSubmitting,
-          disabled: isLoadingImpact || !!impactError,
-        },
-      ]}
+      confirmText="Revoke node"
+      confirmVariant={variants.danger}
+      busy={isSubmitting}
+      whileBusy="escapeOnly"
+      confirmDisabled={isLoadingImpact || !!impactError}
+      onConfirm={onConfirm}
+      onDismiss={onDismiss}
     >
       <div className="text-300 text-text-primary-70">
         "{nodeName}" will lose access to Fleet.{" "}
@@ -104,7 +96,7 @@ const RevokeNodeDialog = ({
             {groupedHardware.map(([key, { label, count }]) => {
               return (
                 <li key={key}>
-                  {count} paired {label} {count === 1 ? "miner" : "miners"} will lose connection.
+                  {count} paired {label} {pluralize(count, "miner")} will lose connection.
                 </li>
               );
             })}
@@ -113,7 +105,7 @@ const RevokeNodeDialog = ({
           <div className="mt-3 text-300">No paired miners will lose connection.</div>
         )
       ) : null}
-    </Dialog>
+    </ConfirmDialog>
   );
 };
 

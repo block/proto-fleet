@@ -241,7 +241,12 @@ func (s *Service) PublishReport(ctx context.Context, actorID, orgID int64, accou
 		if err != nil {
 			return zero, err
 		}
-		inputs, err := latestReportInput(ctx, q, a, record.InputRevision, record.Period)
+		// The meter hold is read as of the cutoff that preparation saved.
+		meterCutoff := record.Period.AsOf
+		if row.EvidenceCutoff.Valid {
+			meterCutoff = row.EvidenceCutoff.Time
+		}
+		inputs, err := latestReportInput(ctx, q, a, record.InputRevision, record.Period, meterCutoff)
 		if err != nil {
 			return zero, err
 		}

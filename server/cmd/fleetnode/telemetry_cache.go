@@ -11,9 +11,9 @@ import (
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
 
-// Match direct Fleet's absolute client lifetime. Idle handles have a separate
-// allowance in the shared pool, leaving active-operation and cleanup headroom.
-const telemetryDeviceTTL = time.Minute
+// Keep authenticated clients for more telemetry polls. Idle handles have a
+// separate allowance in the shared pool, leaving room for operations and cleanup.
+const telemetryDeviceTTL = 5 * time.Minute
 const maxCachedTelemetryDevices = commandPoolSize
 
 type cachedTelemetryDevice struct {

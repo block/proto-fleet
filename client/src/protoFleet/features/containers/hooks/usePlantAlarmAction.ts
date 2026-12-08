@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { awaitEquipmentCommand } from "../awaitEquipmentCommand";
 import {
@@ -12,6 +11,7 @@ import {
 import { containersClient } from "@/protoFleet/api/clients";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
+import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 
 const WINDOW_MS = 120_000;
 const verb: Record<AlarmActionName, string> = { mute: "Mute", reset: "Reset" };
@@ -113,7 +113,10 @@ export function usePlantAlarmAction(identifier: string, container: Container | u
           ...pending,
           phase: "readback",
           after: completedAt
-            ? Math.max(timestampDate(completedAt).getTime(), pending.baseline ?? Number.NEGATIVE_INFINITY)
+            ? Math.max(
+                timestampToMilliseconds(completedAt, "milliseconds"),
+                pending.baseline ?? Number.NEGATIVE_INFINITY,
+              )
             : undefined,
           deadline: Date.now() + WINDOW_MS,
         };
@@ -151,7 +154,7 @@ export function usePlantAlarmAction(identifier: string, container: Container | u
       identifier,
       action,
       phase: "sending",
-      baseline: observed ? timestampDate(observed).getTime() : undefined,
+      baseline: observed ? timestampToMilliseconds(observed, "milliseconds") : undefined,
       deadline: Date.now() + WINDOW_MS,
     };
     active.current = operation;

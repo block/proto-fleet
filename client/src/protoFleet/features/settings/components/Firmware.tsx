@@ -13,6 +13,7 @@ import {
 } from "@/protoFleet/api/useFirmwareApi";
 import { useFrigatePackages } from "@/protoFleet/api/useFrigatePackages";
 import { type ReleaseChannelsApi, useReleaseChannels } from "@/protoFleet/api/useReleaseChannels";
+import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import DeleteAllFirmwareDialog from "@/protoFleet/features/settings/components/DeleteAllFirmwareDialog";
 import DeleteFirmwareDialog from "@/protoFleet/features/settings/components/DeleteFirmwareDialog";
 import EditFirmwareMetadataDialog from "@/protoFleet/features/settings/components/EditFirmwareMetadataDialog";
@@ -32,8 +33,6 @@ import {
   LINKED_ROLLOUT_PARAM,
   useLinkedRollout,
 } from "@/protoFleet/features/settings/components/ReleaseChannels/useLinkedRollout";
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
-import SettingsPageHeader from "@/protoFleet/features/settings/components/SettingsPageHeader";
 import { useHasPermission } from "@/protoFleet/store";
 import { Alert, ChevronDown, Edit, Trash } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
@@ -41,7 +40,9 @@ import Callout, { intents } from "@/shared/components/Callout";
 import { formatFileSize } from "@/shared/components/FileSizeValue";
 import List from "@/shared/components/List";
 import { ColConfig, ColTitles } from "@/shared/components/List/types";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { countLabel } from "@/shared/utils/countLabel";
 import { formatTimestamp, isoToEpochSeconds } from "@/shared/utils/formatTimestamp";
 
 type FirmwareFileData = {
@@ -354,7 +355,7 @@ const FirmwareFilesSection = ({
     deleteAllFirmwareFiles()
       .then((result) => {
         pushToast({
-          message: `Deleted ${result.deleted_count} firmware file${result.deleted_count === 1 ? "" : "s"}`,
+          message: `Deleted ${countLabel(result.deleted_count, "firmware file")}`,
           status: STATUSES.success,
         });
         setShowDeleteAllDialog(false);

@@ -7,6 +7,7 @@ import ListContentLayout from "@/protoOS/components/ContentLayout/ListContentLay
 import HashboardTemperatureWrapper from "@/protoOS/features/diagnostic/components/HashboardTemperature/HashboardTemperatureWrapper";
 import Modules from "@/protoOS/features/modules/Modules";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 const ModuleStory = ({
   state = "healthy",
@@ -26,7 +27,7 @@ const ModuleStory = ({
     const store = useMinerStore.getState();
     store.resetDeviceData();
     store.systemInfo.setSystemInfo(toCanonicalSystemInfo({ info: { id: "ct1-story", product: "CT1" } }));
-    store.hardware.replaceHardware(fixture.hardware);
+    seedHardware(fixture.hardware);
     store.telemetry.mergeTelemetry(fixture.telemetry);
     return () => useMinerStore.getState().resetDeviceData();
   }, [state, tankLabel]);

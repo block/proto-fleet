@@ -87,7 +87,7 @@ vi.mock("@/shared/assets/icons", () => ({
   ChevronDown: ({ className }: { className?: string }) => <svg aria-hidden="true" className={className} />,
 }));
 
-vi.mock("@/protoFleet/features/groupManagement/components/DeviceSetPerformanceSection", () => ({
+vi.mock("@/protoFleet/components/DeviceSetPerformanceSection", () => ({
   DeviceSetPerformanceSection: ({ className, gapClassName }: { className?: string; gapClassName?: string }) => (
     <div className={className} data-gap-class={gapClassName} data-testid="rack-page-performance-grid">
       Performance section

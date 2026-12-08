@@ -2,16 +2,6 @@
 # ignoreUntil date so the scan fails again until someone re-reviews it.
 
 [[IgnoredVulns]]
-id = "RUSTSEC-2024-0449"
-ignoreUntil = 2027-02-05
-reason = """
-unsafe-libyaml is unmaintained and has no fixed release. ASIC-rs reaches it \
-through serde_yaml_ng to parse its trusted plugin configuration. Replacing \
-serde_yaml_ng is tracked in \
-https://github.com/btc-mining/proto-fleet-internal/issues/397.
-"""
-
-[[IgnoredVulns]]
 id = "RUSTSEC-2026-0543"
 ignoreUntil = 2026-12-18
 reason = """

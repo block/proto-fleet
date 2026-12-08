@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { transformHashrateMetricsWithUnits } from "./utils";
 import { type Metric } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import LineChart from "@/protoFleet/components/LineChart";
-import { padChartDataWithNulls } from "@/protoFleet/features/dashboard/utils/chartDataPadding";
+import { padChartDataWithNulls } from "@/protoFleet/utils/chartDataPadding";
 import ChartWidget from "@/shared/components/ChartWidget";
 import { FleetDuration } from "@/shared/components/DurationSelector";
 import SkeletonBar from "@/shared/components/SkeletonBar";

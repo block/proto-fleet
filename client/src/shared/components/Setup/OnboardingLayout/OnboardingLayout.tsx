@@ -1,6 +1,5 @@
 import { ReactNode } from "react";
 import SetupHeader from "../SetupHeader";
-import { useOnboardedStatus } from "@/protoFleet/api/useOnboardedStatus";
 import StatusCircle, { statuses, variants } from "@/shared/components/StatusCircle";
 
 type Step = {
@@ -14,11 +13,11 @@ type OnboardingLayoutProps = {
     [key: string]: Step;
   };
   currentStep?: string;
+  /** Completion state for each `statusIndicator` that `steps` names. */
+  stepStatus?: Record<string, boolean | undefined>;
 };
 
-const OnboardingLayout = ({ children, steps, currentStep }: OnboardingLayoutProps) => {
-  const onboardingStatus = useOnboardedStatus();
-
+const OnboardingLayout = ({ children, steps, currentStep, stepStatus }: OnboardingLayoutProps) => {
   return (
     <div className="min-h-screen bg-surface-base">
       <SetupHeader />
@@ -32,7 +31,7 @@ const OnboardingLayout = ({ children, steps, currentStep }: OnboardingLayoutProp
                     status={
                       currentStep == key
                         ? statuses.warning
-                        : onboardingStatus?.[step.statusIndicator as keyof typeof onboardingStatus]
+                        : stepStatus?.[step.statusIndicator]
                           ? statuses.normal
                           : statuses.inactive
                     }

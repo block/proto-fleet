@@ -12,6 +12,7 @@ import {
   ExportHostReportResponseSchema,
   GetHostReportingSetupResponseSchema,
   GetHostReportResponseSchema,
+  HostReportingAuthoritySchema,
   type HostReportingSetup,
   HostReportingSetupSchema,
   type HostReportQueueItem,
@@ -33,7 +34,10 @@ import {
 } from "@/protoFleet/api/generated/hosted/v1/reporting_pb";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 function mount(
   canPublish = true,
   status = "draft",
@@ -60,7 +64,6 @@ function mount(
     canCreate: true,
     canReadRequests: true,
     canCreateRequests: true,
-    owners: [{ userId: "operator", username: "Casey" }],
     input: {
       revision: 2n,
       configuration: { timezone: "UTC", reportingYearMonth: 1, reportingYearDay: 1 },
@@ -201,11 +204,9 @@ describe("host report publication", () => {
     await user.click(screen.getByRole("button", { name: "Report actions" }));
     await user.click(screen.getByText("Replace report"));
     const form = within(screen.getByRole("dialog", { name: "Replace report" }));
-    expect(form.queryByLabelText("Period start")).not.toBeInTheDocument();
+    expect(form.queryByRole("button", { name: "Reporting month" })).not.toBeInTheDocument();
     expect(form.getByRole("button", { name: "Create draft" })).toBeDisabled();
     await user.type(form.getByLabelText("Replacement reason (visible to client)"), "Reviewed late meter evidence");
-    await user.click(form.getByRole("button", { name: "Accountable reporting owner" }));
-    await user.click(await screen.findByRole("option", { name: "Casey" }));
     await user.click(form.getByRole("button", { name: "Create draft" }));
     await waitFor(() =>
       expect(prepare).toHaveBeenCalledWith(
@@ -406,7 +407,14 @@ describe("reporting access and recorded requests", () => {
       canCreate: false,
       canReadRequests: false,
       canCreateRequests: false,
-      authorities: [],
+      authorities: [
+        create(HostReportingAuthoritySchema, {
+          userId: "operator",
+          username: "Casey",
+          canCreate: true,
+          allSites: true,
+        }),
+      ],
     });
     const reports = vi
       .mocked(hostedAccountsClient.listHostReports)
@@ -422,7 +430,7 @@ describe("reporting access and recorded requests", () => {
     const form = within(screen.getByRole("dialog", { name: "Reporting permissions" }));
     await user.click(form.getByRole("button", { name: "Operator" }));
     await user.click(await screen.findByRole("option", { name: "Casey" }));
-    // An owner without a stored grant is a manager with implicit all-site authority.
+    // A manager without a stored grant is listed with implicit all-site authority.
     expect(form.getByLabelText("Create reports")).toBeChecked();
     expect(form.getByRole("radio", { name: "All account sites" })).toBeChecked();
     await user.click(form.getByRole("radio", { name: "Specific sites" }));
@@ -456,7 +464,9 @@ describe("reporting access and recorded requests", () => {
     await user.click(form.getByRole("button", { name: "Report type" }));
     expect(screen.queryByRole("option", { name: "Ad hoc" })).not.toBeInTheDocument();
     await user.click(await screen.findByRole("option", { name: "Annual" }));
-    expect(form.queryByLabelText("Reporting year start (UTC)")).not.toBeInTheDocument();
+    expect(form.getByRole("button", { name: "Reporting year" })).toBeInTheDocument();
+    expect(form.queryByRole("button", { name: "Reporting month" })).not.toBeInTheDocument();
+    expect(form.queryByRole("button", { name: "Year" })).not.toBeInTheDocument();
   });
 
   it("links to reporting settings while inputs are missing", async () => {
@@ -507,6 +517,8 @@ describe("reporting access and recorded requests", () => {
   });
 
   it("prepares an ad hoc report with the canonical recorded request and immutable receipt", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-15T12:00:00Z"));
     const user = userEvent.setup();
     const request = create(HostReportRequestSchema, {
       requestId: "a36b08fe-e8f5-4d5c-8f35-64dc6c639054",
@@ -533,10 +545,13 @@ describe("reporting access and recorded requests", () => {
     await user.click(form.getByRole("button", { name: "Report type" }));
     expect(screen.queryByRole("option", { name: "Monthly" })).not.toBeInTheDocument();
     await user.click(await screen.findByRole("option", { name: "Ad hoc" }));
-    fireEvent.change(form.getByLabelText("Period start (UTC)"), { target: { value: "2026-10-01T00:00" } });
-    fireEvent.change(form.getByLabelText("Period end (exclusive) (UTC)"), { target: { value: "2026-11-01T00:00" } });
-    await user.click(form.getByRole("button", { name: "Accountable reporting owner" }));
-    await user.click(await screen.findByRole("option", { name: "Casey" }));
+    expect(form.getByRole("button", { name: "Create draft" })).toBeDisabled();
+    fireEvent.click(screen.getByTestId("period-first-day-trigger"));
+    fireEvent.click(screen.getByTestId("period-first-day-calendar-prev-month"));
+    fireEvent.click(screen.getByTestId("period-first-day-calendar-day-1"));
+    fireEvent.click(screen.getByTestId("period-last-day-trigger"));
+    fireEvent.click(screen.getByTestId("period-last-day-calendar-prev-month"));
+    fireEvent.click(screen.getByTestId("period-last-day-calendar-day-31"));
     await user.click(form.getByRole("button", { name: "Create draft" }));
     await waitFor(() =>
       expect(prepare).toHaveBeenCalledWith(
@@ -545,6 +560,9 @@ describe("reporting access and recorded requests", () => {
             kind: "ad_hoc",
             requestRef: request.requestId,
             requestReceivedAt: request.receivedAt,
+            // The last day is inclusive, so the period ends at the following midnight.
+            start: expect.objectContaining({ seconds: 1790812800n }),
+            end: expect.objectContaining({ seconds: 1793491200n }),
           }),
         }),
         expect.anything(),
@@ -640,21 +658,20 @@ it.each([
         {
           accountId: "client",
           accountName: "Northstar",
-          ownerUsername: "Casey",
           queueId: "queue",
           report: { report: { reportId: "report", status } },
         },
       ],
     }).items,
   );
-  await screen.findByRole("cell", { name: view === "queue" ? "Casey" : "Required information missing" });
+  await screen.findByRole("cell", { name: view === "queue" ? "Northstar" : "Required information missing" });
   expect(screen.queryByRole("columnheader", { name: "Next action" })).not.toBeInTheDocument();
   for (const row of screen.getAllByRole("row")) {
     expect(within(row).queryByRole("button")).not.toBeInTheDocument();
     expect(within(row).queryByRole("link")).not.toBeInTheDocument();
   }
   await user.click(
-    await screen.findByRole("cell", { name: view === "queue" ? "Casey" : "Required information missing" }),
+    await screen.findByRole("cell", { name: view === "queue" ? "Northstar" : "Required information missing" }),
   );
   await screen.findByRole("navigation", { name: "Report sheets" });
   expect(get).toHaveBeenCalledWith({ accountId: "client", reportId: "report" }, expect.anything());
@@ -731,6 +748,8 @@ it("can continue past an empty admitted queue page", async () => {
 });
 
 it("prepares official calendar periods in the approved reporting timezone", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-10T12:00:00Z"));
   const user = userEvent.setup();
   mount(
     true,
@@ -748,12 +767,25 @@ it("prepares official calendar periods in the approved reporting timezone", asyn
     .mockResolvedValue(create(PrepareHostReportResponseSchema));
   await user.click(await screen.findByRole("button", { name: "Create report" }));
   const form = within(screen.getByRole("dialog", { name: "Create report" }));
-  fireEvent.change(form.getByLabelText("Period start (Africa/Nairobi)"), { target: { value: "2026-10-01T00:00" } });
-  fireEvent.change(form.getByLabelText("Period end (exclusive) (Africa/Nairobi)"), {
-    target: { value: "2026-11-01T00:00" },
-  });
-  await user.click(form.getByRole("button", { name: "Accountable reporting owner" }));
-  await user.click(await screen.findByRole("option", { name: "Casey" }));
+  expect(form.getByLabelText("Reporting timezone")).toHaveValue("Africa/Nairobi");
+  expect(form.getByLabelText("Reporting timezone")).toHaveAttribute("readonly");
+  expect(form.getByRole("button", { name: "Year" })).toHaveTextContent("2026");
+  expect(form.getByRole("button", { name: "Reporting month" })).toHaveTextContent("November");
+  await user.click(form.getByRole("button", { name: "Reporting month" }));
+  expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+  ]);
+  await user.click(await screen.findByRole("option", { name: "October" }));
   await user.click(form.getByRole("button", { name: "Create draft" }));
   await waitFor(() =>
     expect(prepare).toHaveBeenCalledWith(
@@ -790,6 +822,183 @@ const olderQueueItem = () =>
       },
     ],
   }).items[0];
+it.each([
+  // Quarters step from the scheduled February start, not the July reporting year.
+  { type: "Quarterly", field: "Reporting quarter", shown: "Aug–Oct", start: 1785542400n, end: 1793491200n },
+  // The reporting year starts in July, and the list reaches back to the scheduled 2019 start.
+  {
+    type: "Annual",
+    field: "Reporting year",
+    shown: "Jul 1, 2025 – Jun 30, 2026",
+    pick: "Jul 1, 2019 – Jun 30, 2020",
+    start: 1561939200n,
+    end: 1593561600n,
+  },
+])("prepares a $type period from the configured schedule", async ({ type, field, shown, pick, start, end }) => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-10T12:00:00Z"));
+  const user = userEvent.setup();
+  mount(
+    true,
+    "draft",
+    {
+      input: create(HostReportingSetupSchema, {
+        input: {
+          revision: 2n,
+          configuration: {
+            timezone: "UTC",
+            reportingYearMonth: 7,
+            reportingYearDay: 1,
+            schedule: { quarterlyStart: { seconds: 1706745600n }, annualStart: { seconds: 1561939200n } },
+          },
+        },
+      }).input,
+    },
+    [],
+    "/accounts/reports?account=client&view=reports",
+  );
+  const prepare = vi
+    .spyOn(hostedAccountsClient, "prepareHostReport")
+    .mockResolvedValue(create(PrepareHostReportResponseSchema));
+  await user.click(await screen.findByRole("button", { name: "Create report" }));
+  const form = within(screen.getByRole("dialog", { name: "Create report" }));
+  await user.click(form.getByRole("button", { name: "Report type" }));
+  await user.click(await screen.findByRole("option", { name: type }));
+  expect(form.getByRole("button", { name: field })).toHaveTextContent(shown);
+  if (pick) {
+    await user.click(form.getByRole("button", { name: field }));
+    const options = screen.getAllByRole("option").map((option) => option.textContent);
+    expect(options.slice(-1)[0]).toBe(pick);
+    await user.click(screen.getByRole("option", { name: pick }));
+  } else expect(form.getByRole("button", { name: "Year" })).toHaveTextContent("2026");
+  await user.click(form.getByRole("button", { name: "Create draft" }));
+  await waitFor(() =>
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({
+        period: expect.objectContaining({
+          kind: type.toLowerCase(),
+          start: expect.objectContaining({ seconds: start }),
+          end: expect.objectContaining({ seconds: end }),
+        }),
+      }),
+      expect.anything(),
+    ),
+  );
+});
+
+it("rebuilds a period seeded in an earlier reporting timezone in the current one", async () => {
+  const user = userEvent.setup();
+  mount(
+    true,
+    "draft",
+    {
+      input: create(HostReportingSetupSchema, {
+        input: { revision: 2n, configuration: { timezone: "Africa/Nairobi" } },
+      }).input,
+    },
+    [],
+    "/accounts/reports?account=client&queue=older-obligation",
+    [olderQueueItem()],
+  );
+  const prepare = vi
+    .spyOn(hostedAccountsClient, "prepareHostReport")
+    .mockResolvedValue(create(PrepareHostReportResponseSchema));
+  await user.click(await screen.findByRole("button", { name: "Create report" }));
+  const form = within(screen.getByRole("dialog", { name: "Create report" }));
+  expect(form.getByLabelText("Reporting timezone")).toHaveValue("Africa/Nairobi");
+  expect(form.getByRole("button", { name: "Reporting month" })).toHaveTextContent("August");
+  await user.click(form.getByRole("button", { name: "Create draft" }));
+  await waitFor(() =>
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({
+        period: expect.objectContaining({
+          timezone: "Africa/Nairobi",
+          start: expect.objectContaining({ seconds: 1785531600n }),
+          end: expect.objectContaining({ seconds: 1788210000n }),
+        }),
+      }),
+      expect.anything(),
+    ),
+  );
+});
+
+it("asks for a later evidence time when a rebuilt period ends after the seeded one", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  // The form opens after the UTC month end but before the same month's end in New York.
+  vi.setSystemTime(new Date("2026-09-01T02:00:00Z"));
+  const user = userEvent.setup();
+  const item = olderQueueItem();
+  mount(
+    true,
+    "draft",
+    {
+      input: create(HostReportingSetupSchema, {
+        input: { revision: 2n, configuration: { timezone: "America/New_York" } },
+      }).input,
+    },
+    [],
+    "/accounts/reports?account=client&queue=older-obligation",
+    [item],
+  );
+  const prepare = vi
+    .spyOn(hostedAccountsClient, "prepareHostReport")
+    .mockResolvedValue(create(PrepareHostReportResponseSchema));
+  await user.click(await screen.findByRole("button", { name: "Create report" }));
+  const form = within(screen.getByRole("dialog", { name: "Create report" }));
+  expect(form.getByText(/Evidence must be dated at or after the end of the period/)).toBeInTheDocument();
+  expect(form.getByRole("button", { name: "Create draft" })).toBeDisabled();
+  fireEvent.change(form.getByLabelText("Evidence as of (America/New_York)"), { target: { value: "2026-09-01T00:00" } });
+  expect(form.queryByText(/Evidence must be dated/)).not.toBeInTheDocument();
+  await user.click(form.getByRole("button", { name: "Create draft" }));
+  await waitFor(() =>
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({
+        period: expect.objectContaining({
+          end: expect.objectContaining({ seconds: 1788235200n }),
+          asOf: expect.objectContaining({ seconds: 1788235200n }),
+        }),
+      }),
+      expect.anything(),
+    ),
+  );
+});
+
+it("dates the evidence of a queue period at the current time, not at the period end", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-09-03T12:00:00Z"));
+  const user = userEvent.setup();
+  mount(
+    true,
+    "draft",
+    {
+      input: create(HostReportingSetupSchema, {
+        input: { revision: 2n, configuration: { timezone: "UTC" } },
+      }).input,
+    },
+    [],
+    "/accounts/reports?account=client&queue=older-obligation",
+    [olderQueueItem()],
+  );
+  const prepare = vi
+    .spyOn(hostedAccountsClient, "prepareHostReport")
+    .mockResolvedValue(create(PrepareHostReportResponseSchema));
+  await user.click(await screen.findByRole("button", { name: "Create report" }));
+  const form = within(screen.getByRole("dialog", { name: "Create report" }));
+  await user.click(form.getByRole("button", { name: "Create draft" }));
+  // The closers capture the last hour of the period after the period end.
+  await waitFor(() =>
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({
+        period: expect.objectContaining({
+          end: expect.objectContaining({ seconds: 1788220800n }),
+          asOf: expect.objectContaining({ seconds: 1788436800n }),
+        }),
+      }),
+      expect.anything(),
+    ),
+  );
+});
+
 it("resolves a notification target beyond the first 50 rows without expanding visible pagination", async () => {
   const user = userEvent.setup();
   const recent = create(ListHostReportQueueResponseSchema, {
@@ -832,8 +1041,7 @@ it("resolves a notification target beyond the first 50 rows without expanding vi
   );
   await user.click(await screen.findByRole("button", { name: "Create report" }));
   const preparation = within(screen.getByRole("dialog", { name: "Create report" }));
-  expect(preparation.getByLabelText("Period start (UTC)")).toHaveValue("2026-08-01T00:00");
-  expect(preparation.getByLabelText("Period end (exclusive) (UTC)")).toHaveValue("2026-09-01T00:00");
+  expect(preparation.getByRole("button", { name: "Reporting month" })).toHaveTextContent("Aug");
   await user.click(preparation.getByRole("button", { name: "Cancel" }));
   await user.click(screen.getByRole("button", { name: "Work queue" }));
   expect(screen.getAllByRole("row")).toHaveLength(51);

@@ -49,8 +49,11 @@ vi.mock("@/protoFleet/api/useFleet", () => ({
 // useActiveSite depends on.
 const activeSiteMock = vi.hoisted(() => ({ current: { kind: "all" } as { kind: string; id?: string } }));
 
-vi.mock("@/protoFleet/components/PageHeader/SitePicker", () => ({
+vi.mock("@/protoFleet/routing/useActiveSite", () => ({
   useActiveSite: () => ({ activeSite: activeSiteMock.current, setActiveSite: vi.fn() }),
+}));
+
+vi.mock("@/protoFleet/routing/siteFilter", () => ({
   siteFilterFromActive: (active: { kind: string; id?: string }) =>
     active.kind === "site"
       ? { siteIds: [BigInt(active.id ?? "0")], includeUnassigned: false }

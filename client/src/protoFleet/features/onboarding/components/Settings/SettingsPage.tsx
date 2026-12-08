@@ -13,11 +13,11 @@ import { OnboardingLayout } from "@/shared/components/Setup";
 
 const SettingsPage = () => {
   const navigate = useNavigate();
-  const { refetch } = useOnboardedStatus();
+  const { refetch, devicePaired, poolConfigured } = useOnboardedStatus();
   const [applying, setApplying] = useState(false);
   const completion = useAccountMutation();
   return (
-    <OnboardingLayout steps={STEPS} currentStep={STEP_KEYS.settings}>
+    <OnboardingLayout steps={STEPS} currentStep={STEP_KEYS.settings} stepStatus={{ devicePaired, poolConfigured }}>
       <div className="flex flex-col gap-6">
         <ConfigurationLibrary />
         {completion.error ? <p role="alert">{completion.error}</p> : null}

@@ -206,7 +206,7 @@ const usePopoverPosition = (
   }, [renderMode, triggerRef, updateMeasurements]);
 
   // Listen for visualViewport resize events to detect zoom changes.
-  // Browser zoom doesn't change window.innerWidth/Height, but visualViewport.resize fires reliably.
+  // Pinch-zoom doesn't change window.innerWidth/Height, but visualViewport.resize fires reliably.
   useEffect(() => {
     const visualViewport = window.visualViewport;
     if (!visualViewport) return;

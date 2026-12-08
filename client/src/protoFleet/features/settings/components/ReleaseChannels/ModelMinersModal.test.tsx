@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 
-import { deferred } from "./__tests__/helpers";
 import ModelMinersModal from "./ModelMinersModal";
 import { activeRigRollout, canaryChannel } from "./ReleaseChannels.fixtures";
 import {
@@ -15,6 +14,7 @@ import {
 } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
 import type { ReleaseChannelsApi } from "@/protoFleet/api/useReleaseChannels";
 import { useFleetStore } from "@/protoFleet/store";
+import { createDeferred } from "@/tests/deferred";
 
 const initialAuth = useFleetStore.getState().auth;
 afterEach(() => useFleetStore.setState({ auth: initialAuth }));
@@ -39,8 +39,8 @@ const propsFor = () => ({
 describe("ModelMinersModal detail loading", () => {
   it("drains each detail list once on mount without queuing a second scan after completion", async () => {
     const props = propsFor();
-    const members = deferred<ReleaseChannelMiner[]>();
-    const progress = deferred<RolloutDevice[]>();
+    const members = createDeferred<ReleaseChannelMiner[]>();
+    const progress = createDeferred<RolloutDevice[]>();
     props.listChannelMiners.mockReturnValueOnce(members.promise);
     props.listRolloutDevices.mockReturnValueOnce(progress.promise);
     const { rerender } = render(<ModelMinersModal {...props} />);
@@ -60,10 +60,10 @@ describe("ModelMinersModal detail loading", () => {
 
   it("finishes slow detail scans across repeated summary polls and coalesces one trailing refresh", async () => {
     const props = propsFor();
-    const members = deferred<ReleaseChannelMiner[]>();
-    const progress = deferred<RolloutDevice[]>();
-    const nextMembers = deferred<ReleaseChannelMiner[]>();
-    const nextProgress = deferred<RolloutDevice[]>();
+    const members = createDeferred<ReleaseChannelMiner[]>();
+    const progress = createDeferred<RolloutDevice[]>();
+    const nextMembers = createDeferred<ReleaseChannelMiner[]>();
+    const nextProgress = createDeferred<RolloutDevice[]>();
     props.listChannelMiners.mockReturnValueOnce(members.promise).mockReturnValueOnce(nextMembers.promise);
     props.listRolloutDevices.mockReturnValueOnce(progress.promise).mockReturnValueOnce(nextProgress.promise);
     const { rerender } = render(<ModelMinersModal {...props} />);
@@ -95,8 +95,8 @@ describe("ModelMinersModal detail loading", () => {
 
   it("waits for both reads to settle before retrying a scan whose other read failed", async () => {
     const props = propsFor();
-    const members = deferred<ReleaseChannelMiner[]>();
-    const progress = deferred<RolloutDevice[]>();
+    const members = createDeferred<ReleaseChannelMiner[]>();
+    const progress = createDeferred<RolloutDevice[]>();
     props.listChannelMiners.mockReturnValueOnce(members.promise);
     props.listRolloutDevices.mockReturnValueOnce(progress.promise);
     const { rerender } = render(<ModelMinersModal {...props} />);
@@ -116,7 +116,7 @@ describe("ModelMinersModal detail loading", () => {
 
   it("discards queued work when unmounted during a slow scan", async () => {
     const props = propsFor();
-    const members = deferred<ReleaseChannelMiner[]>();
+    const members = createDeferred<ReleaseChannelMiner[]>();
     props.listChannelMiners.mockReturnValueOnce(members.promise);
     const { rerender, unmount } = render(<ModelMinersModal {...props} />);
     rerender(<ModelMinersModal {...props} group={{ ...props.group }} />);
@@ -132,8 +132,8 @@ describe("ModelMinersModal detail loading", () => {
 
   it("aborts both lists and discards queued work as soon as the modal is closed", async () => {
     const props = propsFor();
-    const members = deferred<ReleaseChannelMiner[]>();
-    const progress = deferred<RolloutDevice[]>();
+    const members = createDeferred<ReleaseChannelMiner[]>();
+    const progress = createDeferred<RolloutDevice[]>();
     props.listChannelMiners.mockReturnValueOnce(members.promise);
     props.listRolloutDevices.mockReturnValueOnce(progress.promise);
     const { rerender } = render(<ModelMinersModal {...props} />);
@@ -158,8 +158,8 @@ describe("ModelMinersModal detail loading", () => {
       const props = propsFor();
       const { rerender } = render(<ModelMinersModal {...props} />);
       await screen.findByTestId("channel-miner-rig-1");
-      const obsolete = deferred<ReleaseChannelMiner[]>();
-      const current = deferred<ReleaseChannelMiner[]>();
+      const obsolete = createDeferred<ReleaseChannelMiner[]>();
+      const current = createDeferred<ReleaseChannelMiner[]>();
       props.listChannelMiners.mockReturnValueOnce(obsolete.promise).mockReturnValueOnce(current.promise);
       rerender(<ModelMinersModal {...props} group={{ ...props.group }} />);
       const obsoleteSignal = props.listChannelMiners.mock.calls[1][4]!;
@@ -198,8 +198,8 @@ describe("ModelMinersModal detail loading", () => {
       expect(screen.queryByText("No miners in this model group.")).not.toBeInTheDocument();
       expect(screen.queryByTestId("channel-miners-loading")).not.toBeInTheDocument();
 
-      const members = deferred<ReleaseChannelMiner[]>();
-      const progress = deferred<RolloutDevice[]>();
+      const members = createDeferred<ReleaseChannelMiner[]>();
+      const progress = createDeferred<RolloutDevice[]>();
       props.listChannelMiners.mockReturnValueOnce(members.promise);
       props.listRolloutDevices.mockReturnValueOnce(progress.promise);
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -269,13 +269,13 @@ describe("ModelMinersModal detail loading", () => {
       const props = propsFor();
       const { rerender } = render(<ModelMinersModal {...props} />);
       await screen.findByTestId("channel-miner-rig-1");
-      const obsolete = deferred<ReleaseChannelMiner[]>();
+      const obsolete = createDeferred<ReleaseChannelMiner[]>();
       props.listChannelMiners.mockReturnValueOnce(obsolete.promise);
       rerender(<ModelMinersModal {...props} group={{ ...props.group }} />);
       await waitFor(() => expect(props.listChannelMiners).toHaveBeenCalledTimes(2));
       const obsoleteSignal = props.listChannelMiners.mock.calls[1][4]!;
 
-      const next = deferred<ReleaseChannelMiner[]>();
+      const next = createDeferred<ReleaseChannelMiner[]>();
       props.listChannelMiners.mockReturnValueOnce(next.promise);
       const nextProps = {
         ...props,

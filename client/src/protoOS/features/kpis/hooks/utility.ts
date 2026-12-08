@@ -1,4 +1,4 @@
-import type { Aggregates, TimeSeriesData } from "@/protoOS/features/kpis/types";
+import type { TimeSeriesData } from "@/protoOS/features/kpis/types";
 import { Duration } from "@/shared/components/DurationSelector";
 import { getDateFromEpoch } from "@/shared/utils/datetime";
 import { convertMegahashSecToTerahashSec, convertWtoKW } from "@/shared/utils/telemetryFormat";
@@ -9,16 +9,6 @@ export const conversionFns = {
   temperature: (value?: number | null) => (value ? value : 0),
   efficiency: (value?: number | null) => (value ? value : 0),
 } as const;
-
-// make generic where you can pass conversion function in
-export const convertHashrateValues = (data: TimeSeriesData[]) => {
-  return (
-    data?.map((hashrate) => ({
-      datetime: hashrate.datetime || 0,
-      value: convertMegahashSecToTerahashSec(hashrate.value) || 0,
-    })) || []
-  );
-};
 
 export const convertValues = (data: TimeSeriesData[], convertFn: (value?: number | null) => number) => {
   return (
@@ -102,18 +92,6 @@ export const aggregateValues = (dataToAggregate: TimeSeriesData[] = [], compareT
     datetime: data.datetime,
     value: +data.value / data.numberOfValues,
   }));
-};
-
-export const convertAggregateValues = (
-  aggregates?: Aggregates,
-  convertFn: (value?: number | null) => number = convertMegahashSecToTerahashSec,
-) => {
-  return Object.keys(aggregates || {}).reduce((acc = {}, key: string) => {
-    const aggregateKey = key as keyof Aggregates;
-    const value = convertFn(aggregates?.[aggregateKey]);
-    if (value !== undefined) acc[aggregateKey] = +value.toFixed(2);
-    return acc;
-  }, {} as Aggregates);
 };
 
 export const downsample = (data: TimeSeriesData[], duration: Duration) => {

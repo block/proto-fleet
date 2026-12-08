@@ -5,6 +5,7 @@ import { create } from "@bufbuild/protobuf";
 import ContainerCard from "./ContainerCard";
 import { tankHealth } from "./containerHealth";
 import { ContainerSchema, TankHealthSchema } from "@/protoFleet/api/generated/containers/v1/containers_pb";
+import { EntityKind, InventoryItemSchema } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { healthHeatBand } from "@/protoFleet/features/buildings/components/cardHealth";
 
 // JSDOM has no layout; keep the real menu and portal, bypassing only positioning.
@@ -92,4 +93,25 @@ it("opens stored details even without a controller web connection", () => {
   );
   expect(screen.getByRole("link")).toHaveAttribute("href", "/containers/unavailable");
   expect(screen.queryByText("Web view unavailable")).not.toBeInTheDocument();
+});
+
+it("shows inventory metrics without reporting labels", () => {
+  const container = create(ContainerSchema, { deviceIdentifier: "ct1", name: "CT1" });
+  const inventory = create(InventoryItemSchema, {
+    ref: { kind: EntityKind.CONTAINER, id: 1n },
+    hashrateThs: 500,
+    powerKw: 1000,
+    coverage: {
+      hashrate: { reporting: 47, expected: 48, topologyComplete: true },
+      power: { reporting: 14, expected: 16, topologyComplete: false },
+    },
+  });
+  render(
+    <MemoryRouter>
+      <ContainerCard container={container} inventory={inventory} />
+    </MemoryRouter>,
+  );
+  expect(screen.getByText("500.0 TH/s")).toBeInTheDocument();
+  expect(screen.getByText("1.0 MW")).toBeInTheDocument();
+  expect(screen.queryByText(/reporting|topology incomplete/)).not.toBeInTheDocument();
 });

@@ -448,6 +448,21 @@ func (d *Driver) NewDevice(ctx context.Context, deviceID string, deviceInfo sdk.
 	return sdk.NewDeviceResult{Device: dev}, nil
 }
 
+// ReadMiningPools reads a Proto rig's pool settings without opening a device handle.
+func (d *Driver) ReadMiningPools(ctx context.Context, info sdk.DeviceInfo, secret sdk.SecretBundle) ([]sdk.ConfiguredPool, error) {
+	if info.DeviceClass != sdk.DeviceClassRig {
+		return nil, sdk.NewErrUnsupportedCapability("direct pool reads require a Proto rig")
+	}
+	if !proto.HasDeviceIdentity(info.SerialNumber, info.MacAddress) {
+		return nil, sdk.NewErrUnsupportedCapability("direct pool reads require a usable rig identity")
+	}
+	credentials, err := credentialsFromSecret(secret)
+	if err != nil {
+		return nil, err
+	}
+	return device.ReadMiningPools(ctx, info, credentials)
+}
+
 func newDeviceFromSecret(ctx context.Context, deviceID string, deviceInfo sdk.DeviceInfo, secret sdk.SecretBundle) (sdk.Device, error) {
 	if deviceInfo.DeviceClass == sdk.DeviceClassContainer {
 		credentials, err := containerCredentials(secret)

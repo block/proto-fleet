@@ -9,11 +9,9 @@ import LabeledValue from "@/shared/components/LabeledValue";
 import LatencyValue from "@/shared/components/LatencyValue";
 
 interface ControlBoardStatusCardProps {
-  // Container modules expose multiple controllers, each with its own
-  // title, latency reading, CPU load, and warning state. Rigs call this with no
-  // props: the title stays "Control Board", latency is omitted, CPU capacity is
-  // read from the store, and warnings come from the error store — byte-identical
-  // to the original behavior.
+  // Only the stories pass these props. Without them, the title is "Control Board",
+  // latency is omitted, CPU capacity comes from the store, and warnings come from
+  // the error store.
   title?: string;
   latency?: number;
   cpuCapacity?: number;

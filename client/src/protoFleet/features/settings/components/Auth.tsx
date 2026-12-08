@@ -3,7 +3,7 @@ import clsx from "clsx";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { authClient } from "@/protoFleet/api/clients";
 import { useAuth } from "@/protoFleet/api/useAuth";
-import SettingsPageHeader from "@/protoFleet/features/settings/components/SettingsPageHeader";
+import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import { useUsername } from "@/protoFleet/store";
 import { Alert } from "@/shared/assets/icons";
 import Button from "@/shared/components/Button";

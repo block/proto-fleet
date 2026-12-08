@@ -5,6 +5,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import HashboardTemperatureWrapper from "./HashboardTemperatureWrapper";
 import { moduleFixture } from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
 const mocks = vi.hoisted(() => ({
   adapterId: "mdk-v2",
@@ -49,7 +50,7 @@ beforeEach(() => {
 });
 
 test.each(["T1-M1-HB1", "T1-M2-HB1"])("validates and streams a nested module board: %s", (serial) => {
-  useMinerStore.getState().hardware.replaceHardware(moduleFixture().hardware);
+  seedHardware(moduleFixture().hardware);
   render(
     <MemoryRouter initialEntries={[`/modules/1/1/${serial}`]}>
       <Routes>
@@ -93,7 +94,7 @@ test("loads rig ASICs lazily for the selected board", () => {
 
 test("marks a container board's readings not current when a refresh fails", () => {
   mocks.hashboardStatus.mockReturnValue({ error: "stream closed" });
-  useMinerStore.getState().hardware.replaceHardware(moduleFixture().hardware);
+  seedHardware(moduleFixture().hardware);
   render(
     <MemoryRouter initialEntries={["/modules/1/1/T1-M1-HB1"]}>
       <Routes>

@@ -593,6 +593,60 @@ type ContainerLatestMetric struct {
 	SourceTimes           json.RawMessage
 }
 
+type ContainerMeterReportingCaptureStatus struct {
+	OrganizationID         int64
+	DeviceID               int64
+	DeviceIdentifier       string
+	HoldStartedAt          time.Time
+	ClosedThrough          time.Time
+	CloserLastSuccessAt    sql.NullTime
+	CloserLagSeconds       float64
+	HasReading             bool
+	LastReadingBucket      time.Time
+	LastReadingAt          sql.NullTime
+	LastReadingKwh         sql.NullFloat64
+	LastClosedBucket       time.Time
+	LastClosedSampleCount  int32
+	LastClosedReadingCount int32
+	CheckedFrom            time.Time
+	MissingHours           int32
+	HoursWithoutReading    int32
+	HoursWithDecrease      int32
+	GapHours               int32
+}
+
+type ContainerMeterReportingHour struct {
+	OrganizationID   int64
+	DeviceID         int64
+	DeviceIdentifier string
+	Bucket           time.Time
+	CapturedAt       time.Time
+	SampleCount      int32
+	ReadingCount     int32
+	FirstReadingKwh  sql.NullFloat64
+	FirstReadingAt   sql.NullTime
+	LastReadingKwh   sql.NullFloat64
+	LastReadingAt    sql.NullTime
+	MinReadingKwh    sql.NullFloat64
+	MaxReadingKwh    sql.NullFloat64
+	DecreaseCount    int32
+}
+
+type ContainerMeterReportingHourControl struct {
+	Singleton     bool
+	HoldStartedAt time.Time
+	ClosedThrough time.Time
+	LastSuccessAt sql.NullTime
+}
+
+type ContainerMeterReportingHourGap struct {
+	GapID      int64
+	FromBucket time.Time
+	ToBucket   time.Time
+	Reason     string
+	RecordedAt time.Time
+}
+
 type ContainerMetricsDaily struct {
 	Bucket               interface{}
 	DeviceIdentifier     string
@@ -2592,6 +2646,25 @@ type HostedCurtailmentConfirmation struct {
 	CapturedAt     time.Time
 }
 
+type HostedHashboardAllocationDiscrepancy struct {
+	OrganizationID       int64
+	BoardID              int64
+	ClientID             sql.NullInt64
+	SubclientID          sql.NullInt64
+	AllocationRevision   int64
+	LastModuleID         int64
+	LastPosition         int32
+	LastDeviceID         int64
+	LastSiteID           int64
+	LastInstallationID   int64
+	LastSeenAt           sql.NullTime
+	ControllerID         int64
+	ControllerObservedAt sql.NullTime
+	CandidateBoardID     int64
+	CandidateDeviceID    int64
+	Condition            string
+}
+
 type HostedInvitationRateLimit struct {
 	ClientHash      string
 	WindowStartedAt time.Time
@@ -2646,7 +2719,6 @@ type HostedReport struct {
 	Result              json.RawMessage
 	SiteIds             []int64
 	CreatedBy           int64
-	OwnerID             int64
 	Status              string
 	Revision            int64
 	IssuedAt            sql.NullTime
@@ -2694,7 +2766,6 @@ type HostedReportQueue struct {
 	OrganizationID      int64
 	AccountID           int64
 	WorkKey             string
-	OwnerID             int64
 	SiteIds             []int64
 	Projection          json.RawMessage
 	Fingerprint         string
@@ -2728,7 +2799,6 @@ type HostedReportRequest struct {
 	SourceRef        string
 	Requester        string
 	Scope            string
-	OwnerID          int64
 	TargetAt         time.Time
 	Limitations      string
 	CommunicationRef string

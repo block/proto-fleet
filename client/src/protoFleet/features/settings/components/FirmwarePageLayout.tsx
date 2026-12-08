@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef } from "react";
 
-import SettingsPageHeader from "./SettingsPageHeader";
+import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import { TabStrip, TabStripItem } from "@/shared/components/Tab";
 
 export type FirmwareTab = "files" | "releaseChannels";

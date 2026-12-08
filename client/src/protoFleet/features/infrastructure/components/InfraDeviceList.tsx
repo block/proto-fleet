@@ -5,6 +5,13 @@ import AddInfraDeviceModal from "./AddInfraDevice/AddInfraDeviceModal";
 import InfraDeviceDetailModal from "./InfraDeviceDetail/InfraDeviceDetailModal";
 import ManageColumnsModal, { type InfraColumnPreference } from "./ManageColumnsModal";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
+import type {
+  InfraBuildingOption,
+  InfraDeviceDraft,
+  InfraDeviceItem,
+  InfraDevicePatch,
+  InfraRackOption,
+} from "@/protoFleet/api/infrastructureTypes";
 import { PAGE_SCROLL_CHROME_WIDTH } from "@/protoFleet/constants/layout";
 import { formatDeviceType } from "@/protoFleet/features/infrastructure/deviceType";
 import { summarizeDriverConfig } from "@/protoFleet/features/infrastructure/driverForms";
@@ -13,13 +20,6 @@ import {
   infraRackOptionsFromDevices,
   uniqueSortedLocationNames,
 } from "@/protoFleet/features/infrastructure/locationOptions";
-import type {
-  InfraBuildingOption,
-  InfraDeviceDraft,
-  InfraDeviceItem,
-  InfraDevicePatch,
-  InfraRackOption,
-} from "@/protoFleet/features/infrastructure/types";
 import { ChevronDown, Plus, Slider } from "@/shared/assets/icons";
 import Button, { sizes as buttonSizes, variants } from "@/shared/components/Button";
 import Dialog from "@/shared/components/Dialog";
@@ -30,7 +30,9 @@ import { SORT_ASC, type SortDirection } from "@/shared/components/List/types";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import RowActionsMenu, { type RowAction } from "@/shared/components/RowActionsMenu";
 import Switch from "@/shared/components/Switch";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
+import { countLabel } from "@/shared/utils/countLabel";
 
 const infraCols = {
   name: "name",
@@ -278,7 +280,7 @@ const InfraDeviceList = ({
           const summary = getConnectionSummary(device);
           return (
             <span className="text-300 text-text-primary" title={summary ?? undefined}>
-              {summary ?? "—"}
+              {summary ?? INACTIVE_PLACEHOLDER}
             </span>
           );
         },
@@ -521,9 +523,7 @@ const InfraDeviceList = ({
         </div>
       ) : (
         <div className={clsx("sticky left-0 flex flex-col items-center pt-6 pb-6", PAGE_SCROLL_CHROME_WIDTH)}>
-          <span className="text-300 text-text-primary">
-            {totalDevices} {totalDevices === 1 ? "device" : "devices"}
-          </span>
+          <span className="text-300 text-text-primary">{countLabel(totalDevices, "device")}</span>
         </div>
       )}
 

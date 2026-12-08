@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { isImmutable, type RoleItem, useRoleManagement } from "@/protoFleet/api/useRoleManagement";
+import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import CreateEditRoleModal from "@/protoFleet/features/settings/components/CreateEditRoleModal";
 import DeleteRoleDialog from "@/protoFleet/features/settings/components/DeleteRoleDialog";
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
-import SettingsPageHeader from "@/protoFleet/features/settings/components/SettingsPageHeader";
-import { formatRole } from "@/protoFleet/features/settings/utils/formatRole";
 import { useHasPermission } from "@/protoFleet/store";
+import { formatRole } from "@/protoFleet/utils/formatRole";
 import { Edit, Lock, Trash } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import List from "@/shared/components/List";
 import { ColConfig, ColTitles } from "@/shared/components/List/types";
 import Popover, { PopoverProvider, popoverSizes, usePopover } from "@/shared/components/Popover";
-import { positions } from "@/shared/constants";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
+import { INACTIVE_PLACEHOLDER, positions } from "@/shared/constants";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 import { classNameToSelectors } from "@/shared/utils/cssUtils";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
@@ -161,7 +161,9 @@ const Roles = ({ embedded = false, filtersClassName }: RolesProps) => {
       },
       updatedAt: {
         component: (role) => (
-          <span>{role.updatedAt ? formatTimestamp(Math.floor(role.updatedAt.getTime() / 1000)) : "—"}</span>
+          <span>
+            {role.updatedAt ? formatTimestamp(Math.floor(role.updatedAt.getTime() / 1000)) : INACTIVE_PLACEHOLDER}
+          </span>
         ),
         width: "w-40",
       },

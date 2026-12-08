@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components -- lazy() route components colocated with route config; not HMR-relevant */
 import { ComponentType, lazy, ReactNode } from "react";
-import { createBrowserRouter, Navigate, Outlet, redirect, RouteObject, useSearchParams } from "react-router-dom";
+import { createBrowserRouter, Navigate, Outlet, redirect, RouteObject } from "react-router-dom";
 
 import {
   importContainerHome,
@@ -40,12 +40,6 @@ import { settingsRouteMetadata } from "@/protoOS/routeAuth";
 import { useSystemInfo, useSystemInfoError } from "@/protoOS/store";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 
-// Custom route type with requiresAuth property
-export type CustomRouteObject = RouteObject & {
-  requiresAuth?: boolean;
-  children?: CustomRouteObject[];
-};
-
 // Route import factories live in `routePrefetch.ts` so consumers can
 // import the tier arrays from there without a cycle through this file.
 
@@ -82,7 +76,7 @@ const RigSettingsRoute = ({
   const systemInfo = useSystemInfo();
   const systemInfoError = useSystemInfoError();
   const { minerRoot } = useMinerHosting();
-  // Password recovery must remain reachable before a rig can return authenticated system info.
+  // Password recovery must remain reachable before system info loads.
   if (!systemInfo && allowUnknownDevice) return children;
   if (!systemInfo && !systemInfoError) return <ProgressCircular indeterminate />;
   if (!systemInfo || systemInfo.identity.deviceType === "container") {
@@ -123,11 +117,9 @@ const HomeIndexRoute = () => {
   const systemInfo = useSystemInfo();
   const systemInfoError = useSystemInfoError();
   const supportsContainerHome = useSupportsContainerHome();
-  // The System tab stays on the root path: the device serves only a fixed set of route prefixes.
-  const tab = useSearchParams()[0].get("view") === "system" ? "system" : "overview";
 
   if (systemInfo) {
-    return supportsContainerHome ? <ContainerHome tab={tab} /> : <Navigate to="hashrate" replace />;
+    return supportsContainerHome ? <ContainerHome tab="overview" /> : <Navigate to="hashrate" replace />;
   }
 
   if (systemInfoError) return <Navigate to="hashrate" replace />;
@@ -183,7 +175,7 @@ const createRoute = (path: string, children: ReactNode, options: CreateRouteOpti
   ),
 });
 
-const kpiRoutes: CustomRouteObject[] = [
+const kpiRoutes: RouteObject[] = [
   {
     path: "hashrate",
     element: (
@@ -218,13 +210,12 @@ const kpiRoutes: CustomRouteObject[] = [
   },
 ];
 
-export const routerConfig: CustomRouteObject[] = [
+export const routerConfig: RouteObject[] = [
   {
     ...createRoute("", <Outlet />, {
       title: "Home",
       ContentLayout: HomeContentLayout,
     }),
-    requiresAuth: false,
     children: [
       {
         index: true,
@@ -257,6 +248,8 @@ export const routerConfig: CustomRouteObject[] = [
   createRoute("systems", <DiagnosticView />, {
     title: "Systems",
     hideErrors: true,
+    // Full width with the page's own padding, like Home and Pools.
+    ContentLayout: FullScreenContentLayout,
   }),
   createRoute("systems/:serial", <HashboardTemperature />, {
     title: "Systems",
@@ -328,7 +321,6 @@ export const routerConfig: CustomRouteObject[] = [
       {
         path: settingsRouteMetadata.miningPools.path,
         element: <SettingsMiningPools />,
-        requiresAuth: settingsRouteMetadata.miningPools.requiresAuth,
       },
       {
         path: settingsRouteMetadata.hardware.path,
@@ -341,7 +333,6 @@ export const routerConfig: CustomRouteObject[] = [
             <SettingsCooling />
           </RigSettingsRoute>
         ),
-        requiresAuth: settingsRouteMetadata.cooling.requiresAuth,
       },
     ],
   },

@@ -15,18 +15,19 @@ import Modal from "@/shared/components/Modal";
 import Search from "@/shared/components/Search";
 import Select from "@/shared/components/Select";
 import TabStrip, { TabStripItem } from "@/shared/components/Tab/TabStrip";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { formatHashrate } from "@/shared/utils/telemetryFormat";
 
 const formatValue = (metric: ReportingMetric) => {
-  if (metric.status === "unavailable") return "—";
+  if (metric.status === "unavailable") return INACTIVE_PLACEHOLDER;
   if (metric.unit === "H/s") {
     const value = Number(metric.value);
-    if (!metric.value.trim() || !Number.isFinite(value)) return "—";
-    const formatted = formatHashrate(Math.abs(value) / 1e12) ?? "—";
+    if (!metric.value.trim() || !Number.isFinite(value)) return INACTIVE_PLACEHOLDER;
+    const formatted = formatHashrate(Math.abs(value) / 1e12) ?? INACTIVE_PLACEHOLDER;
     return value < 0 ? `-${formatted}` : formatted;
   }
   if (metric.amounts.length) return metric.amounts.map((amount) => `${amount.value} ${amount.currency}`).join("; ");
-  return metric.value !== "" ? `${metric.value} ${metric.unit}`.trim() : "—";
+  return metric.value !== "" ? `${metric.value} ${metric.unit}`.trim() : INACTIVE_PLACEHOLDER;
 };
 
 type MetricRow = { key: string; label: string; metrics: Record<string, ReportingMetric> };
@@ -78,7 +79,7 @@ const Records = ({
                   allowWrap: true,
                   component: (row: RecordRow) => (
                     <span className={details ? "line-clamp-2 max-w-72 break-words" : "whitespace-pre-line"}>
-                      {row[key] || "—"}
+                      {row[key] || INACTIVE_PLACEHOLDER}
                     </span>
                   ),
                 },
@@ -101,7 +102,9 @@ const Records = ({
             {selectedDetails.fields.map(({ label, value, wide }) => (
               <div key={label} className={wide ? "col-span-2 phone:col-span-1" : undefined}>
                 <dt className="text-text-primary-70">{label}</dt>
-                <dd className="mt-1 break-words whitespace-pre-wrap text-text-primary">{value || "—"}</dd>
+                <dd className="mt-1 break-words whitespace-pre-wrap text-text-primary">
+                  {value || INACTIVE_PLACEHOLDER}
+                </dd>
               </div>
             ))}
           </dl>
@@ -112,7 +115,8 @@ const Records = ({
 };
 
 const Events = ({ interruptions, timezone }: { interruptions: ReportingInterruption[]; timezone: string }) => {
-  const time = (value: Parameters<typeof reportTime>[0]) => (value ? reportTime(value, timezone) : "—");
+  const time = (value: Parameters<typeof reportTime>[0]) =>
+    value ? reportTime(value, timezone) : INACTIVE_PLACEHOLDER;
   return (
     <Records
       rows={interruptions.map((entry) => ({
@@ -233,7 +237,7 @@ const Results = ({
                           <span className="text-text-primary-70">{reportLabel(metric.status)}</span>
                         </button>
                       ) : (
-                        "—"
+                        INACTIVE_PLACEHOLDER
                       );
                     },
                   },
@@ -264,7 +268,8 @@ const ReportWorkbook = ({ report }: { report: AccountReport }) => {
   const id = useId();
   const result = report.result!;
   const timezone = report.period?.timezone || "UTC";
-  const time = (value: Parameters<typeof reportTime>[0]) => (value ? reportTime(value, timezone) : "—");
+  const time = (value: Parameters<typeof reportTime>[0]) =>
+    value ? reportTime(value, timezone) : INACTIVE_PLACEHOLDER;
   const [sheet, setSheet] = useState("results");
   const [grouping, setGrouping] = useState(result.containers.length ? "containers" : "account");
   const [search, setSearch] = useState("");
@@ -482,7 +487,11 @@ const ReportWorkbook = ({ report }: { report: AccountReport }) => {
               total: entry.exactTotal,
               parts: entry.exactParts,
               quality: reportLabel(entry.status),
-              match: entry.matches ? "Matches" : entry.exactTotal && entry.exactParts ? "Does not match" : "—",
+              match: entry.matches
+                ? "Matches"
+                : entry.exactTotal && entry.exactParts
+                  ? "Does not match"
+                  : INACTIVE_PLACEHOLDER,
             }))}
             columns={{
               measure: "Measure",

@@ -135,7 +135,7 @@ func decodeReportingRegisterCompleteness(m *pb.ReportingRegisterCompleteness, d 
 func reportingConfigurationDTO(v reporting.Configuration) *pb.ReportingConfiguration {
 	out := &pb.ReportingConfiguration{}
 	if v.Schedule != nil {
-		out.Schedule = &pb.ReportingSchedule{OwnerUserId: v.Schedule.OwnerUserID, SourceRef: v.Schedule.SourceRef, MonthlyStart: reportingTimeDTO(v.Schedule.MonthlyStart), QuarterlyStart: reportingTimeDTO(v.Schedule.QuarterlyStart), AnnualStart: reportingTimeDTO(v.Schedule.AnnualStart)}
+		out.Schedule = &pb.ReportingSchedule{SourceRef: v.Schedule.SourceRef, MonthlyStart: reportingTimeDTO(v.Schedule.MonthlyStart), QuarterlyStart: reportingTimeDTO(v.Schedule.QuarterlyStart), AnnualStart: reportingTimeDTO(v.Schedule.AnnualStart)}
 	}
 	for _, x := range v.Registers {
 		out.Registers = append(out.Registers, reportingRegisterCompletenessDTO(x))
@@ -164,7 +164,7 @@ func decodeReportingConfiguration(m *pb.ReportingConfiguration, d *reportingDeco
 	}
 	out := reporting.Configuration{}
 	if m.Schedule != nil {
-		out.Schedule = &reporting.Schedule{OwnerUserID: m.Schedule.OwnerUserId, SourceRef: m.Schedule.SourceRef, MonthlyStart: d.time(m.Schedule.MonthlyStart), QuarterlyStart: d.time(m.Schedule.QuarterlyStart), AnnualStart: d.time(m.Schedule.AnnualStart)}
+		out.Schedule = &reporting.Schedule{SourceRef: m.Schedule.SourceRef, MonthlyStart: d.time(m.Schedule.MonthlyStart), QuarterlyStart: d.time(m.Schedule.QuarterlyStart), AnnualStart: d.time(m.Schedule.AnnualStart)}
 	}
 	for _, x := range m.Registers {
 		out.Registers = append(out.Registers, decodeReportingRegisterCompleteness(x, d))
@@ -669,9 +669,6 @@ func reportingInputsMetadataDTO(v domain.ReportingInputsMetadata) *pb.HostReport
 }
 func reportingSetupDTO(v domain.ReportingSetup) *pb.HostReportingSetup {
 	out := &pb.HostReportingSetup{AccountId: v.AccountID, Name: v.Name, CanAdminister: v.CanAdminister, CanCreate: v.CanCreate, CanReadRequests: v.CanReadRequests, CanCreateRequests: v.CanCreateRequests, CanManageRepresentatives: v.CanManageRepresentatives}
-	for _, owner := range v.Owners {
-		out.Owners = append(out.Owners, &pb.HostReportingOwner{UserId: owner.UserID, Username: owner.Username})
-	}
 	for _, a := range v.Authorities {
 		out.Authorities = append(out.Authorities, reportingAuthorityDTO(a))
 	}
@@ -713,11 +710,11 @@ func accountReportSummaryDTO(v domain.ReportRecord) *pb.ReportSummary {
 	return reportSummaryDTO(v)
 }
 func hostReportSummaryDTO(v domain.ReportRecord, setup domain.ReportingSetup) *pb.HostReportSummary {
-	return &pb.HostReportSummary{Report: reportSummaryDTO(v), CreatedBy: v.CreatedBy, OwnerId: v.OwnerID, InputRevision: v.InputRevision, CanPublish: setup.CanCreate && v.Status == "draft"}
+	return &pb.HostReportSummary{Report: reportSummaryDTO(v), CreatedBy: v.CreatedBy, InputRevision: v.InputRevision, CanPublish: setup.CanCreate && v.Status == "draft"}
 }
 func hostReportDTO(v domain.ReportRecord, setup domain.ReportingSetup) *pb.HostReport {
 	summary := hostReportSummaryDTO(v, setup)
-	out := &pb.HostReport{Report: reportContentDTO(v), CreatedBy: v.CreatedBy, OwnerId: v.OwnerID, InputRevision: v.InputRevision, CanPublish: summary.CanPublish, IssuedBy: v.IssuedBy}
+	out := &pb.HostReport{Report: reportContentDTO(v), CreatedBy: v.CreatedBy, InputRevision: v.InputRevision, CanPublish: summary.CanPublish, IssuedBy: v.IssuedBy}
 	for _, d := range v.Deliveries {
 		out.Deliveries = append(out.Deliveries, &pb.HostReportDelivery{RequestId: d.RequestKey, Channel: d.Channel, Status: d.Status, SentAt: reportingOptionalTimeDTO(d.SentAt), ReceivedAt: reportingOptionalTimeDTO(d.ReceivedAt), SourceRef: d.SourceRef, Evidence: d.Evidence, FailureCategory: d.FailureCategory, ActorId: d.ActorID, CreatedAt: reportingTimeDTO(d.CreatedAt)})
 	}
@@ -725,7 +722,7 @@ func hostReportDTO(v domain.ReportRecord, setup domain.ReportingSetup) *pb.HostR
 }
 
 func hostReportRequestDTO(v domain.ReportRequest) *pb.HostReportRequest {
-	out := &pb.HostReportRequest{ReceivedAt: reportingTimeDTO(v.ReceivedAt), SourceRef: v.SourceRef, Requester: v.Requester, Scope: v.Scope, OwnerUserId: v.OwnerUserID, TargetAt: reportingTimeDTO(v.TargetAt), Limitations: v.Limitations, CommunicationRef: v.CommunicationRef, DeliveryRef: v.DeliveryRef}
+	out := &pb.HostReportRequest{ReceivedAt: reportingTimeDTO(v.ReceivedAt), SourceRef: v.SourceRef, Requester: v.Requester, Scope: v.Scope, TargetAt: reportingTimeDTO(v.TargetAt), Limitations: v.Limitations, CommunicationRef: v.CommunicationRef, DeliveryRef: v.DeliveryRef}
 	out.RequestId = v.RequestID
 	out.FulfilledAt = reportingOptionalTimeDTO(v.FulfilledAt)
 	out.FulfillmentRef = v.FulfillmentRef

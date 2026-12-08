@@ -1,3 +1,4 @@
+import type { FilterLabelSource } from "@/protoFleet/api/filterLabelSource";
 import type { DeviceSet } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
 import { UNASSIGNED_URL_VALUE } from "@/protoFleet/features/fleetManagement/utils/filterUrlParams";
 import {
@@ -6,9 +7,6 @@ import {
 } from "@/protoFleet/features/fleetManagement/utils/telemetryFilterBounds";
 import type { FleetTabId } from "@/protoFleet/features/fleetManagement/views/savedViews";
 import { formatNumericRangeCondition, formatTextareaListCondition } from "@/shared/utils/filterChipFormatting";
-
-/** Lightweight {id, label} record — covers buildings/sites without dragging in their full proto types. */
-export type FilterLabelSource = { id: string; label: string };
 
 const STATUS_LABELS: Record<string, string> = {
   hashing: "Hashing",

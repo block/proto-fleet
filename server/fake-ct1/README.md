@@ -25,9 +25,9 @@ A full container is a **Tank → Module → Slot → Hashboard** tree:
   model (`P = √3 × V × I`); DC uses `P = V × I`. These are simulation assumptions;
   Frigate forwards the PSU's measured electrical snapshot. Revision `SIM-R1` and
   firmware `sim-1.0.0` identify simulated hardware, independent of hashboard firmware.
-  Stopped modules report zero current/power; disconnected samples retain their ages
-  and invalid thermal status. Tank 2 module 11 reports a PSU thermal warning while
-  in its error state.
+  Stopped modules report zero current and power. Disconnected modules retain the
+  last PSU snapshot. PSU ages are relative to the board health timestamp. Tank 2
+  module 11 reports a PSU thermal warning while in its error state.
 - Fault previews: **Tank 2 / Module 11 / Board 3** reports a PSU power-supply fault
   alongside the module's thermal warning; **Tank 3 / Module 8 / Board 1** reports
   only board overcurrent. Their upstream power feeds report no fault. Feed faults
@@ -74,7 +74,20 @@ request. That request checks both revisions and preserves saved passwords.
 Restarting the simulator resets its pools.
 Weighted pool allocation and real pool connections are not simulated.
 
-SetContainerControl writes return controller-register confirmation. The dedicated main breaker remains unsupported, matching the REST
+SetContainerControl and SetContainerSetpoint writes return controller-register
+confirmation over Connect and native gRPC. Set `CT1_PLANT_WRITE_SCENARIO` to
+exercise readback failures; the REST routes carry no confirmation and ignore it:
+
+| Value | Behavior |
+| --- | --- |
+| `readback-mismatch` | The write is not applied; the confirmation is MISMATCH with the unchanged value as its readback |
+| `readback-unavailable` | The write is applied; the confirmation is UNAVAILABLE with no readback |
+
+Append `:` and comma-separated control or setpoint names to limit a scenario to
+them, for example `readback-mismatch:dry_cooler_manual_speed_percent` for a PLC
+that refuses a manual fan speed.
+
+The dedicated main breaker remains unsupported, matching the REST
 fixture. Other generated services and historical RPCs are not enabled. This
 development listener is plaintext without authentication; see
 [CT1 transport configuration](../../docs/development/ct1-grpc.md) for the
@@ -102,6 +115,8 @@ is a write unless its `google.api.http` binding is a GET.
 | GET | `/api/v2/pools` · `/pools/diagnostics` | primary pool plus two standby backups and live connection state |
 | GET | `/api/v2/telemetry/shares/history` | deterministic demo history for pools 1–3; explicit pool filter + total grouping, aligned hour/day buckets, up to seven days |
 | GET | `/api/v2/telemetry/container` | plant (PUE), phase, fan, distribution, and feed telemetry |
+| GET | `/api/v2/telemetry/container/alarms` | active and cleared alarms, newest first. Results support filters and multiple pages. |
+| GET | `/api/v2/telemetry/container/events` | changes to plant alarms and component faults, newest first |
 | GET | `/api/v2/power/container/controls` | six supported boolean controls and current known states, plus setpoints; dedicated main breaker unsupported |
 | POST | `/api/v2/power/feeds/{powerFeedId}/state` | enable or disable one PDU outlet; a disabled outlet reports no load and `POWER_FEED_STATE_DISABLED` |
 | POST | `/api/v2/power/container/controls/{name}` | explicit desired state; subsequent equipment and telemetry reads return the same state |
@@ -149,6 +164,8 @@ memory. Samples are advanced lazily before each request, so idle polling periods
 are filled using the settings that actually applied. Changes never rewrite older
 samples. Buckets report measured min/max/average and sample counts, with at most
 300 buckets per general-history query. Choose 1h buckets for a five-day view.
+Buckets before the seven-day window have no samples. A query that overlaps
+the window returns the available readings.
 Board identifiers, `pdu-1` through `pdu-6`, `dry-cooler-fan-1` through
 `dry-cooler-fan-10`, `PHASE_A/B/C`, and `pdu-1-outlet-01` style feed IDs scope the
 corresponding metrics. Unknown components are rejected. Startup backfill is
@@ -222,6 +239,54 @@ Share-history range validation follows Frigate's
 only one-hour or one-day buckets with aligned start/end timestamps are accepted.
 The response reports `HISTORY_SOURCE_HOURLY`; the retained hourly data is
 aggregated onto the requested grid, not returned at a mixed resolution.
+
+### Hashboard reconciliation scenarios
+
+Set `CT1_DEBUG_SCENARIOS=true` to expose a dev-only control route that drives a
+single board into a reconciliation state **that survives polling**, so Fleet's
+hosted-hashboard discrepancy flow can be exercised end to end through real
+ingestion instead of by editing the database. The mutation lands in the same
+in-memory tree every transport reads, so the next `GetContainerMap` poll reports
+the new topology. State still resets when the simulator restarts. Without the
+env var the route 404s like any unimplemented path.
+
+```
+POST /api/v2/debug/boards/{tank}/{module}/{position}
+{ "op": "remove" | "replace" | "unlocate" | "relocate" | "swap" | "restore",
+  "toTank": N, "toModule": N, "toPosition": N }   // relocate and swap only
+```
+
+Coordinates are 1-based and match a board's `ConfiguredLocation` in the map
+(`position` is the 1-based slot). Once the source board is an allocated client
+board, each op reproduces one Fleet condition:
+
+| `op` | effect | Fleet discrepancy |
+| --- | --- | --- |
+| `remove` | vacate the slot | `missing` / `replacement_suggested` |
+| `replace` | vacate, then seat a fresh-identity unallocated board in the slot | `replacement_suggested` |
+| `unlocate` | report the board present but under the map's inventory group (no slot) | `location_unknown` |
+| `relocate` | move the board to another empty slot, keeping its identity | moved — no discrepancy |
+| `swap` | exchange two occupied slots' boards, keeping both identities | moved — no discrepancy (each allocation follows its own board) |
+| `restore` | rebuild the slot's original board | clears the state |
+
+```sh
+# missing: the board at tank 1 / module 1 / slot 1 disappears from inventory
+curl -XPOST localhost:8090/api/v2/debug/boards/1/1/1 -d '{"op":"remove"}'
+
+# replacement_suggested: a new board now occupies that slot
+curl -XPOST localhost:8090/api/v2/debug/boards/1/1/1 -d '{"op":"replace"}'
+
+# moved (no discrepancy): same board, new empty slot
+curl -XPOST localhost:8090/api/v2/debug/boards/1/1/1 \
+  -d '{"op":"relocate","toTank":2,"toModule":3,"toPosition":3}'
+
+# swap two boards between slots (both allocations follow their own board)
+curl -XPOST localhost:8090/api/v2/debug/boards/1/1/1 \
+  -d '{"op":"swap","toTank":1,"toModule":1,"toPosition":2}'
+
+# back to the original board
+curl -XPOST localhost:8090/api/v2/debug/boards/1/1/1 -d '{"op":"restore"}'
+```
 
 ## Usage
 
@@ -419,7 +484,7 @@ update, a programming failure, and its recovery against the built simulator.
 | `CT1_ASICS_PER_BOARD`    | ASICs reported per board                                                                                                                       | `312`             |
 | `CT1_DEMO_MODULE_STATES` | Set to `true` for mixed failures in tank 2, a single-board fault in tank 3, and sleeping/offline modules in tank 4 (tanks 1, 5, and 6 healthy) | `true`            |
 | `CT1_DEMO_ALL_BOARD_FAULTS` | Report every current MDK fault cause on every board to exercise telemetry payload limits; use with `CT1_DEMO_MODULE_STATES=false` | `false` |
-| `CT1_DEMO_PLANT_ALARMS` | Start with two plant alarms raised and the buzzer sounding: a latched warning "Coolant low pressure" whose cause has cleared and a critical "Tank B outlet over temperature" whose cause is still present (see [Plant alarms](#plant-alarms)) | `false` |
+| `CT1_DEMO_PLANT_ALARMS` | Start with two controller alarms, an active buzzer, and one air conditioner fault (see [Plant alarms](#plant-alarms)) | `false` |
 | `CT1_ALARM_RESET_SUPPORTED` | Set to `false` to mimic real CT1 hardware: `GetContainerControls` advertises `alarm_reset_supported=false` and `ResetContainerAlarm` returns Unimplemented. Mute stays supported. | `true` |
 | `CT1_FAN_REVERSE_SUPPORTED` | Set to `false` to omit the dry-cooler fan reversal: `GetContainerControls` reports `dry_cooler_fan_reverse_supported=false` and `RunDryCoolerFanReverse` returns Unimplemented | `true` |
 | `CT1_FAN_REVERSE_MINUTE` | Wall time of one simulated fan-reversal minute, as a positive Go duration (see [Dry-cooler fan reversal](#dry-cooler-fan-reversal)) | `2s` |
@@ -432,7 +497,9 @@ update, a programming failure, and its recovery against the built simulator.
 | `CT1_PSU_FIRMWARE_SPEED` | Positive integer that divides the four-second duration of a module PSU update | `1` |
 | `CT1_LOG_SCENARIO` | Log and audit failure scenario: `logs-unavailable`, `logs-interrupted` or `audit-unavailable` (see [Logs and audit trail](#implemented-endpoints)) | unset |
 | `CT1_BOARD_HISTORY_SCENARIO` | Board history failure scenario: `events-unavailable` or `evidence-unavailable` (see [Board history](#implemented-endpoints)) | unset |
+| `CT1_PLANT_WRITE_SCENARIO` | Container control and setpoint readback scenario: `readback-mismatch` or `readback-unavailable`, optionally `:name,name` (see [Native gRPC and Connect](#native-grpc-and-connect)) | unset |
 | `CT1_MODULE_VOLTAGE_SCENARIO` | Module voltage write failure scenario: `write-refused` or `write-unknown` (see [Module voltage](#implemented-endpoints)) | unset |
+| `CT1_DEBUG_SCENARIOS` | `true` exposes the dev-only `POST /api/v2/debug/boards/{tank}/{module}/{position}` reconciliation control route (see [Hashboard reconciliation scenarios](#hashboard-reconciliation-scenarios)); otherwise the route 404s | unset |
 | `CT1_SEED`               | Positive integer controlling deterministic variation                                                                                           | `1`               |
 
 Shrink the tree for fast tests, e.g. `CT1_TANKS=1 CT1_MODULES_PER_TANK=2`.
@@ -452,6 +519,14 @@ state; a controller without `CT1_DEMO_PLANT_ALARMS` reports none. Over REST the 
 - A newly raised alarm sounds the buzzer again, even after a mute.
 - Both commands succeed with an empty response and carry no readback. Confirm the result from a
   later `GetContainerHealth` observation, as ProtoOS does.
+
+The demo records two controller alarms at startup and two air conditioner faults.
+Air conditioner 1 has recovered. Air conditioner 2 has an active low-pressure alarm.
+`GetContainerHealth` reports the latest fault codes and error bitmaps from the recorded changes.
+An active component alarm sets `plant.alarm_active`. Only controller alarms set the critical alarm
+and buzzer flags. When you reset the controller warning, the simulator records when it cleared.
+REST, Connect, and native gRPC use the same history. The simulator starts with the demo records
+each time it restarts.
 
 ```bash
 CT1_DEMO_PLANT_ALARMS=true just dev-ct1
@@ -585,8 +660,9 @@ them.
   bounds, not qualified hardware limits. Below 3 kW, constant nominal efficiency
   is an uncalibrated extrapolation.
 - Sleeping/error temperatures decay toward fluid temperature. Disconnected
-  board samples freeze, PSU ages increase, and live-status flags become invalid.
-  The demo PSU warning remains 80/88/85°C. Run-in remains queued-only.
+  board and PSU readings retain their last sample time. The live feed reports
+  zero load after a cut. The demo PSU warning remains 80/88/85°C. Run-in remains
+  queued-only.
 
 ## Contract fidelity
 

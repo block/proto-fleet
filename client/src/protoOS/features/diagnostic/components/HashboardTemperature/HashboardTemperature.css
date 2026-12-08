@@ -1,0 +1,145 @@
+.asic-board-view {
+  /* Keep positioned descendants from extending the parent dialog's scroll area. */
+  position: relative;
+  height: 100dvh;
+  max-height: 100%;
+  overflow-y: auto;
+  overflow-anchor: none;
+  container: hashboard / size;
+}
+
+.asic-board-layout,
+.asic-board-tools {
+  display: contents;
+}
+
+.asic-board-canvas .asic-board-serial {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.asic-board-canvas-enlarged {
+  --asic-row-height: var(--asic-enlarged-size);
+  --asic-cell-min-width: var(--asic-enlarged-size);
+  width: max-content;
+  min-width: 100%;
+}
+
+.asic-board-header {
+  flex-wrap: wrap;
+  row-gap: 0;
+  padding-block: 0.5rem;
+}
+
+.asic-board-header-heading {
+  flex: 1 1 11rem;
+}
+
+.asic-board-metrics {
+  container: board-metrics / inline-size;
+}
+
+@container board-metrics (width < 30rem) {
+  .asic-board-metric-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    width: 100%;
+    gap: 0;
+  }
+
+  .asic-board-metric-segment {
+    padding-inline: 0.125rem;
+  }
+
+  .asic-board-metric-unit {
+    display: block;
+  }
+}
+
+@container board-metrics (width < 19rem) {
+  .asic-board-metric-tabs {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* Keep the board visible when the host is short or the operator uses larger text. */
+@container hashboard (height <= 36rem) or (height <= 512px) {
+  .asic-board-header {
+    padding: 0.25rem;
+  }
+
+  .asic-board-header-button {
+    padding-inline: 0.5rem;
+  }
+
+  .asic-board-location {
+    padding: 2px 0.5rem;
+  }
+
+  .asic-board-breadcrumb {
+    overflow-x: auto;
+  }
+
+  .asic-board-breadcrumb-nav {
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+
+  .asic-board-metrics {
+    margin-block: 2px;
+    padding-inline: 0.5rem;
+  }
+
+  .asic-board-rail-chip {
+    padding-inline: 0;
+  }
+
+  .asic-board-canvas {
+    --asic-table-top-gap: 0px;
+    --asic-row-gap: 0px;
+    --asic-bank-gap: 2px;
+    padding-inline: 0.5rem;
+  }
+}
+
+/* Put the controls beside the board on short screens so all twelve rows fit. */
+@container hashboard (height <= 512px) and (orientation: landscape) {
+  .asic-board-layout {
+    display: grid;
+    grid-template-columns: min(42%, 16rem) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .asic-board-tools {
+    display: block;
+    align-self: stretch;
+    min-width: 0;
+  }
+}
+
+/* When large text leaves room for only the header and board, show the controls
+   immediately after the board. The stale-reading alert stays above the chips. */
+@container hashboard (orientation: portrait) and (height <= 30rem) {
+  .asic-board-layout {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .asic-board-content {
+    display: contents;
+  }
+
+  .asic-board-header {
+    order: -3;
+  }
+
+  .asic-board-stale-alert {
+    order: -2;
+  }
+
+  .asic-board-readings {
+    order: -1;
+  }
+}

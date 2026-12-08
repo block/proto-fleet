@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import ContainerHealthModal from "./ContainerHealthModal";
 import { useComponentHardware, useComponentTelemetry } from "./hooks";
 import type { ComponentAddress, ProtoOSStatusModalProps } from "./types";
-import { buildComponentStatusProps, getComponentTitle, transformErrorsForModal } from "./utils";
+import { buildComponentStatusProps, transformErrorsForModal } from "./utils";
 import { useCoolingStatus } from "@/protoOS/api/hooks/useCoolingStatus";
 import { useErrors as useRefreshErrors } from "@/protoOS/api/hooks/useErrors";
 import { useTelemetry } from "@/protoOS/api/hooks/useTelemetry";
@@ -16,26 +16,15 @@ import { componentName, resolveComponentAddress } from "@/protoOS/store/utils/co
 import { variants } from "@/shared/components/Button";
 import { StatusModal as SharedStatusModal } from "@/shared/components/StatusModal";
 import type { ComponentStatusData, MinerStatusData } from "@/shared/components/StatusModal/types";
+import { getComponentTitle } from "@/shared/constants/componentVocabulary";
 
 /**
- * ProtoOS-specific StatusModal wrapper that integrates with the store
- *
- * This component encapsulates all the integration logic between the ProtoOS store
- * and the shared StatusModal component. It handles:
+ * Status modal for a rig. It connects the ProtoOS store to the shared
+ * StatusModal component. It handles:
  * - Store data fetching and transformation
  * - Component navigation state
  * - Wake miner functionality
  * - Error grouping and formatting
- *
- * @example
- * ```tsx
- * const [isModalOpen, setModalOpen] = useState(false);
- *
- * <ProtoOSStatusModal
- *   open={isModalOpen}
- *   onClose={() => setModalOpen(false)}
- * />
- * ```
  */
 const RigStatusModal = ({ open, onClose, componentAddress, showBackButton = true }: ProtoOSStatusModalProps) => {
   const isVisible = open ?? true;
@@ -185,6 +174,20 @@ const RigStatusModal = ({ open, onClose, componentAddress, showBackButton = true
   );
 };
 
+/**
+ * ProtoOS-specific StatusModal wrapper. A rig renders `RigStatusModal`. A
+ * container renders `ContainerHealthModal`.
+ *
+ * @example
+ * ```tsx
+ * const [isModalOpen, setModalOpen] = useState(false);
+ *
+ * <ProtoOSStatusModal
+ *   open={isModalOpen}
+ *   onClose={() => setModalOpen(false)}
+ * />
+ * ```
+ */
 const ProtoOSStatusModal = (props: ProtoOSStatusModalProps) => {
   const isContainer = useDeviceType() === "container";
   if (!isContainer) return <RigStatusModal {...props} />;

@@ -11,7 +11,7 @@ const historyRetention = 7 * 24 * time.Hour
 
 type recordedBoard struct {
 	Hashrate, Power, Temperature float64
-	Mining                       bool
+	Mining, Disconnected         bool
 }
 type recordedSample struct {
 	At     time.Time
@@ -27,7 +27,10 @@ func (s *ContainerState) recordSample() recordedSample {
 	sample := recordedSample{At: s.sampleTime, Plant: s.containerTelemetry(), Boards: make([]recordedBoard, 0, s.BoardCount())}
 	for _, b := range s.eachBoard() {
 		v := s.boardSample(b)
-		sample.Boards = append(sample.Boards, recordedBoard{v.Hashrate, v.Power, v.BoardTemp, b.isMining()})
+		sample.Boards = append(sample.Boards, recordedBoard{
+			Hashrate: v.Hashrate, Power: v.Power, Temperature: v.BoardTemp,
+			Mining: b.isMining(), Disconnected: b.State == miningStateDisconnected,
+		})
 	}
 	return sample
 }
@@ -51,6 +54,7 @@ func (s *ContainerState) recordUntil(now time.Time) {
 	samples := s.history.Samples
 	last := samples[len(samples)-1].At
 	for at := maxTime(last.Truncate(time.Minute).Add(time.Minute), now.Add(-historyRetention).Truncate(time.Minute)); !at.After(now); at = at.Add(time.Minute) {
+		s.accumulateEnergy(at)
 		s.sampleTime = at
 		s.history.Samples = append(s.history.Samples, s.recordSample())
 	}
@@ -93,6 +97,9 @@ func (v recordedSample) metric(metric, identifier string, boardIndex int) (float
 		for i, b := range v.Boards {
 			if boardIndex >= 0 && boardIndex != i {
 				continue
+			}
+			if boardIndex == i && b.Disconnected {
+				return 0, false
 			}
 			if !b.Mining && metric != timeSeriesMetricTemperature {
 				continue

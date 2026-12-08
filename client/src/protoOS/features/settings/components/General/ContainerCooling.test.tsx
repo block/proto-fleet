@@ -113,7 +113,7 @@ test("dry cooler settings cannot be changed while a fan reversal runs", async ()
   fireEvent.click(await screen.findByRole("button", { name: "Edit Dry cooler" }));
   fireEvent.click(screen.getByRole("button", { name: "Off", pressed: false }));
 
-  // The run starts, here or in System controls, after the editor opened.
+  // The run starts, here or on the Systems page, after the editor opened.
   act(() =>
     setFanReversalOutcome(useMinerStore.getState().connectionGeneration, { phase: "running", durationMinutes: 5 }),
   );

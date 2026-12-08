@@ -49,8 +49,8 @@ vi.mock("@/protoFleet/api/sites", async (importActual) => {
   };
 });
 
-vi.mock("@/protoFleet/components/PageHeader/SitePicker", async (importActual) => {
-  const actual = await importActual<typeof import("@/protoFleet/components/PageHeader/SitePicker")>();
+vi.mock("@/protoFleet/routing/useActiveSite", async (importActual) => {
+  const actual = await importActual<typeof import("@/protoFleet/routing/useActiveSite")>();
   return {
     ...actual,
     useActiveSite: useActiveSiteMock,

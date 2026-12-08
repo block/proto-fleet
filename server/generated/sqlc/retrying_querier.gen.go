@@ -1490,6 +1490,18 @@ func (q *retryingQuerier) CountComponentsWithErrors(ctx context.Context, arg Cou
 	return result, err
 }
 
+func (q *retryingQuerier) CountContainerModulesByState(ctx context.Context, arg CountContainerModulesByStateParams) (CountContainerModulesByStateRow, error) {
+	var result CountContainerModulesByStateRow
+	err := q.retrier.RetryQuery(ctx, "CountContainerModulesByState", func() error {
+		callResult, callErr := q.next.CountContainerModulesByState(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) CountCurtailmentAutomationRulesByMQTTSource(ctx context.Context, arg CountCurtailmentAutomationRulesByMQTTSourceParams) (int64, error) {
 	var result int64
 	err := q.retrier.RetryQuery(ctx, "CountCurtailmentAutomationRulesByMQTTSource", func() error {
@@ -2540,6 +2552,12 @@ func (q *retryingQuerier) DeleteFleetMetricRollupsForWindow(ctx context.Context,
 	})
 }
 
+func (q *retryingQuerier) DeleteFleetNodeCredentials(ctx context.Context, fleetNodeID int64) error {
+	return q.retrier.RetryQuery(ctx, "DeleteFleetNodeCredentials", func() error {
+		return q.next.DeleteFleetNodeCredentials(ctx, fleetNodeID)
+	})
+}
+
 func (q *retryingQuerier) DeleteFleetNodeDevicePairings(ctx context.Context, arg DeleteFleetNodeDevicePairingsParams) (int64, error) {
 	var result int64
 	err := q.retrier.RetryQuery(ctx, "DeleteFleetNodeDevicePairings", func() error {
@@ -3560,10 +3578,10 @@ func (q *retryingQuerier) GetBatchLog(ctx context.Context, argUuid string) (GetB
 	return result, err
 }
 
-func (q *retryingQuerier) GetBatchStatusAndDeviceCounts(ctx context.Context, argUuid string) (GetBatchStatusAndDeviceCountsRow, error) {
+func (q *retryingQuerier) GetBatchStatusAndDeviceCounts(ctx context.Context, arg GetBatchStatusAndDeviceCountsParams) (GetBatchStatusAndDeviceCountsRow, error) {
 	var result GetBatchStatusAndDeviceCountsRow
 	err := q.retrier.RetryQuery(ctx, "GetBatchStatusAndDeviceCounts", func() error {
-		callResult, callErr := q.next.GetBatchStatusAndDeviceCounts(ctx, argUuid)
+		callResult, callErr := q.next.GetBatchStatusAndDeviceCounts(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}
@@ -3684,6 +3702,18 @@ func (q *retryingQuerier) GetContainerIdentifiersForCommands(ctx context.Context
 	var result []string
 	err := q.retrier.RetryQuery(ctx, "GetContainerIdentifiersForCommands", func() error {
 		callResult, callErr := q.next.GetContainerIdentifiersForCommands(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) GetContainerMeterReportingHourClosure(ctx context.Context) (GetContainerMeterReportingHourClosureRow, error) {
+	var result GetContainerMeterReportingHourClosureRow
+	err := q.retrier.RetryQuery(ctx, "GetContainerMeterReportingHourClosure", func() error {
+		callResult, callErr := q.next.GetContainerMeterReportingHourClosure(ctx)
 		if callErr == nil {
 			result = callResult
 		}
@@ -6296,6 +6326,18 @@ func (q *retryingQuerier) GetRepairTicketMetadata(ctx context.Context, arg GetRe
 	return result, err
 }
 
+func (q *retryingQuerier) GetReplacedHashboardPoolConfiguration(ctx context.Context, arg GetReplacedHashboardPoolConfigurationParams) (GetReplacedHashboardPoolConfigurationRow, error) {
+	var result GetReplacedHashboardPoolConfigurationRow
+	err := q.retrier.RetryQuery(ctx, "GetReplacedHashboardPoolConfiguration", func() error {
+		callResult, callErr := q.next.GetReplacedHashboardPoolConfiguration(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) GetReportingAuthority(ctx context.Context, arg GetReportingAuthorityParams) (HostedReportingAuthority, error) {
 	var result HostedReportingAuthority
 	err := q.retrier.RetryQuery(ctx, "GetReportingAuthority", func() error {
@@ -6986,18 +7028,6 @@ func (q *retryingQuerier) HostedReportPublicID(ctx context.Context, id int64) (s
 	return result, err
 }
 
-func (q *retryingQuerier) HostedReportingUserUUID(ctx context.Context, id int64) (string, error) {
-	var result string
-	err := q.retrier.RetryQuery(ctx, "HostedReportingUserUUID", func() error {
-		callResult, callErr := q.next.HostedReportingUserUUID(ctx, id)
-		if callErr == nil {
-			result = callResult
-		}
-		return callErr
-	})
-	return result, err
-}
-
 func (q *retryingQuerier) InitializeDeviceWorkerName(ctx context.Context, arg InitializeDeviceWorkerNameParams) (int64, error) {
 	var result int64
 	err := q.retrier.RetryQuery(ctx, "InitializeDeviceWorkerName", func() error {
@@ -7466,6 +7496,18 @@ func (q *retryingQuerier) ListAccountAnalysisEnergyContextMetadata(ctx context.C
 	return result, err
 }
 
+func (q *retryingQuerier) ListAccountAnalysisPowerHours(ctx context.Context, arg ListAccountAnalysisPowerHoursParams) ([]ListAccountAnalysisPowerHoursRow, error) {
+	var result []ListAccountAnalysisPowerHoursRow
+	err := q.retrier.RetryQuery(ctx, "ListAccountAnalysisPowerHours", func() error {
+		callResult, callErr := q.next.ListAccountAnalysisPowerHours(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListAccountRepairTicketComments(ctx context.Context, arg ListAccountRepairTicketCommentsParams) ([]ListAccountRepairTicketCommentsRow, error) {
 	var result []ListAccountRepairTicketCommentsRow
 	err := q.retrier.RetryQuery(ctx, "ListAccountRepairTicketComments", func() error {
@@ -7578,6 +7620,18 @@ func (q *retryingQuerier) ListActiveFirmwareRollouts(ctx context.Context) ([]Lis
 	var result []ListActiveFirmwareRolloutsRow
 	err := q.retrier.RetryQuery(ctx, "ListActiveFirmwareRollouts", func() error {
 		callResult, callErr := q.next.ListActiveFirmwareRollouts(ctx)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) ListActiveHashboardDiscrepancyBoards(ctx context.Context, arg ListActiveHashboardDiscrepancyBoardsParams) ([]int64, error) {
+	var result []int64
+	err := q.retrier.RetryQuery(ctx, "ListActiveHashboardDiscrepancyBoards", func() error {
+		callResult, callErr := q.next.ListActiveHashboardDiscrepancyBoards(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}
@@ -7866,6 +7920,18 @@ func (q *retryingQuerier) ListCompletedTickets(ctx context.Context, arg ListComp
 	var result []ListCompletedTicketsRow
 	err := q.retrier.RetryQuery(ctx, "ListCompletedTickets", func() error {
 		callResult, callErr := q.next.ListCompletedTickets(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) ListContainerMeterReportingHours(ctx context.Context, arg ListContainerMeterReportingHoursParams) ([]ListContainerMeterReportingHoursRow, error) {
+	var result []ListContainerMeterReportingHoursRow
+	err := q.retrier.RetryQuery(ctx, "ListContainerMeterReportingHours", func() error {
+		callResult, callErr := q.next.ListContainerMeterReportingHours(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}
@@ -8622,6 +8688,18 @@ func (q *retryingQuerier) ListHostReportingAccounts(ctx context.Context, arg Lis
 	var result []ListHostReportingAccountsRow
 	err := q.retrier.RetryQuery(ctx, "ListHostReportingAccounts", func() error {
 		callResult, callErr := q.next.ListHostReportingAccounts(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) ListHostedAccountAllocationDiscrepancies(ctx context.Context, arg ListHostedAccountAllocationDiscrepanciesParams) ([]ListHostedAccountAllocationDiscrepanciesRow, error) {
+	var result []ListHostedAccountAllocationDiscrepanciesRow
+	err := q.retrier.RetryQuery(ctx, "ListHostedAccountAllocationDiscrepancies", func() error {
+		callResult, callErr := q.next.ListHostedAccountAllocationDiscrepancies(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}
@@ -11630,6 +11708,12 @@ func (q *retryingQuerier) OrganizationInvitationExists(ctx context.Context, toke
 	return result, err
 }
 
+func (q *retryingQuerier) OverrideReplacementHashboardPoolConfiguration(ctx context.Context, arg OverrideReplacementHashboardPoolConfigurationParams) error {
+	return q.retrier.RetryQuery(ctx, "OverrideReplacementHashboardPoolConfiguration", func() error {
+		return q.next.OverrideReplacementHashboardPoolConfiguration(ctx, arg)
+	})
+}
+
 func (q *retryingQuerier) PairDeviceToFleetNode(ctx context.Context, arg PairDeviceToFleetNodeParams) (int64, error) {
 	var result int64
 	err := q.retrier.RetryQuery(ctx, "PairDeviceToFleetNode", func() error {
@@ -11976,12 +12060,6 @@ func (q *retryingQuerier) ReconcileDefaultPasswordPairingStatusByIdentifier(ctx 
 		return callErr
 	})
 	return result, err
-}
-
-func (q *retryingQuerier) ReconcileHostedHashboardReplacements(ctx context.Context, arg ReconcileHostedHashboardReplacementsParams) error {
-	return q.retrier.RetryQuery(ctx, "ReconcileHostedHashboardReplacements", func() error {
-		return q.next.ReconcileHostedHashboardReplacements(ctx, arg)
-	})
 }
 
 func (q *retryingQuerier) ReconcilePoolLifecycleOperations(ctx context.Context) error {
@@ -12704,8 +12782,8 @@ func (q *retryingQuerier) RevokeAllSessionsByUserID(ctx context.Context, arg Rev
 	})
 }
 
-func (q *retryingQuerier) RevokeApiKey(ctx context.Context, arg RevokeApiKeyParams) (int64, error) {
-	var result int64
+func (q *retryingQuerier) RevokeApiKey(ctx context.Context, arg RevokeApiKeyParams) (sql.NullInt64, error) {
+	var result sql.NullInt64
 	err := q.retrier.RetryQuery(ctx, "RevokeApiKey", func() error {
 		callResult, callErr := q.next.RevokeApiKey(ctx, arg)
 		if callErr == nil {
@@ -14318,16 +14396,28 @@ func (q *retryingQuerier) UpsertFleetMetricRollups(ctx context.Context, arg Upse
 	})
 }
 
-func (q *retryingQuerier) UpsertFleetNodeAuthChallenge(ctx context.Context, arg UpsertFleetNodeAuthChallengeParams) error {
-	return q.retrier.RetryQuery(ctx, "UpsertFleetNodeAuthChallenge", func() error {
-		return q.next.UpsertFleetNodeAuthChallenge(ctx, arg)
+func (q *retryingQuerier) UpsertFleetNodeAuthChallenge(ctx context.Context, arg UpsertFleetNodeAuthChallengeParams) (int64, error) {
+	var result int64
+	err := q.retrier.RetryQuery(ctx, "UpsertFleetNodeAuthChallenge", func() error {
+		callResult, callErr := q.next.UpsertFleetNodeAuthChallenge(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
 	})
+	return result, err
 }
 
-func (q *retryingQuerier) UpsertFleetNodeSession(ctx context.Context, arg UpsertFleetNodeSessionParams) error {
-	return q.retrier.RetryQuery(ctx, "UpsertFleetNodeSession", func() error {
-		return q.next.UpsertFleetNodeSession(ctx, arg)
+func (q *retryingQuerier) UpsertFleetNodeSession(ctx context.Context, arg UpsertFleetNodeSessionParams) (int64, error) {
+	var result int64
+	err := q.retrier.RetryQuery(ctx, "UpsertFleetNodeSession", func() error {
+		callResult, callErr := q.next.UpsertFleetNodeSession(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
 	})
+	return result, err
 }
 
 func (q *retryingQuerier) UpsertHashboardInstallations(ctx context.Context, arg UpsertHashboardInstallationsParams) error {
@@ -14423,6 +14513,12 @@ func (q *retryingQuerier) UpsertReleaseChannelSetting(ctx context.Context, arg U
 func (q *retryingQuerier) UseHostedAccountHistoryCustomPlan(ctx context.Context) error {
 	return q.retrier.RetryQuery(ctx, "UseHostedAccountHistoryCustomPlan", func() error {
 		return q.next.UseHostedAccountHistoryCustomPlan(ctx)
+	})
+}
+
+func (q *retryingQuerier) WaitForContainerMeterHourCloser(ctx context.Context) error {
+	return q.retrier.RetryQuery(ctx, "WaitForContainerMeterHourCloser", func() error {
+		return q.next.WaitForContainerMeterHourCloser(ctx)
 	})
 }
 

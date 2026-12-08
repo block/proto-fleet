@@ -6,6 +6,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { MinerFirmwareHistoryEntrySchema } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
 import { useMinerFirmwareHistory } from "@/protoFleet/api/useMinerFirmwareHistory";
 import { useFleetStore } from "@/protoFleet/store";
+import { createDeferred } from "@/tests/deferred";
 
 // The default poll interval is 50 ms. That interval is most of the run time of this file.
 const waitFor: typeof waitForDefault = (callback, options) => waitForDefault(callback, { interval: 1, ...options });
@@ -17,15 +18,6 @@ vi.mock("@/protoFleet/api/clients", () => ({
 
 const initialAuth = useFleetStore.getState().auth;
 const entry = (rolloutId: bigint) => create(MinerFirmwareHistoryEntrySchema, { rolloutId });
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
 const page = (ids: bigint[], cursor = "") => ({ entries: ids.map(entry), cursor });
 
 beforeEach(() => {
@@ -90,7 +82,7 @@ describe("useMinerFirmwareHistory", () => {
   });
 
   it("clears the previous miner and aborts its pending page when the identifier changes", async () => {
-    const older = deferred<ReturnType<typeof page>>();
+    const older = createDeferred<ReturnType<typeof page>>();
     listHistory.mockResolvedValueOnce(page([3n], "older")).mockReturnValueOnce(older.promise);
     const { result, rerender } = renderHook(({ id }) => useMinerFirmwareHistory(id), { initialProps: { id: "a" } });
     await waitFor(() => expect(result.current.hasLoaded).toBe(true));
@@ -135,7 +127,7 @@ describe("useMinerFirmwareHistory", () => {
       useFleetStore.setState({ auth: { ...useFleetStore.getState().auth, permissions: ["miner:firmware_update"] } }),
     );
     await waitFor(() => expect(result.current.hasLoaded).toBe(true));
-    const older = deferred<ReturnType<typeof page>>();
+    const older = createDeferred<ReturnType<typeof page>>();
     listHistory.mockReturnValueOnce(older.promise);
     act(() => result.current.loadMore());
     const signal = listHistory.mock.calls[1][1].signal as AbortSignal;
@@ -162,7 +154,7 @@ describe("useMinerFirmwareHistory", () => {
   });
 
   it("rejects a stale authentication error after the same user starts a new session", async () => {
-    const stale = deferred<ReturnType<typeof page>>();
+    const stale = createDeferred<ReturnType<typeof page>>();
     listHistory.mockReturnValueOnce(stale.promise);
     const { result } = renderHook(() => useMinerFirmwareHistory("a"));
     const signal = listHistory.mock.calls[0][1].signal as AbortSignal;

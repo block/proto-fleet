@@ -60,7 +60,7 @@ import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTele
 import { getFanId, getHashboardId, getPsuId } from "@/protoOS/store/utils/entityIds";
 import { getAsicId } from "@/protoOS/store/utils/getAsicId";
 
-const V1_COMMANDS: CommandCapabilities = {
+export const V1_COMMANDS: CommandCapabilities = {
   startStop: "supported",
   powerTarget: "supported",
   locate: "supported",

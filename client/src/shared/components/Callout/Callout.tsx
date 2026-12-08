@@ -5,6 +5,14 @@ import { type intents } from "./constants";
 import { DismissTiny } from "@/shared/assets/icons";
 import { sizes, variants } from "@/shared/components/Button";
 import ButtonGroup, { ButtonProps, groupVariants } from "@/shared/components/ButtonGroup";
+import { type Intent, INTENT_BACKGROUND_COLORS, INTENT_TEXT_COLORS } from "@/shared/constants/intentColors";
+
+const calloutColorIntents: Record<Exclude<keyof typeof intents, "default">, Intent> = {
+  information: "info",
+  success: "success",
+  warning: "warning",
+  danger: "critical",
+};
 
 interface CalloutProps {
   className?: string;
@@ -37,21 +45,10 @@ const Callout = ({
   dismissible = false,
   onDismiss,
 }: CalloutProps) => {
-  let bgColor;
-  switch (intent) {
-    case "information":
-      bgColor = "bg-intent-info-fill";
-      break;
-    case "success":
-      bgColor = "bg-intent-success-fill";
-      break;
-    case "warning":
-      bgColor = "bg-intent-warning-fill";
-      break;
-    case "danger":
-      bgColor = "bg-intent-critical-fill";
-      break;
-  }
+  // The `default` callout has no header color, and its icon has the text color.
+  const colorIntent = intent === "default" ? undefined : calloutColorIntents[intent];
+  const bgColor = colorIntent && INTENT_BACKGROUND_COLORS[colorIntent];
+  const iconColor = colorIntent ? INTENT_TEXT_COLORS[colorIntent] : "text-text-primary";
 
   const buttons = useMemo(() => {
     const result = [] as ButtonProps[];
@@ -83,28 +80,9 @@ const Callout = ({
     return result;
   }, [buttonOnClick, buttonText, secondaryButtonText, secondaryButtonOnClick, dismissible, onDismiss]);
 
-  let iconColor = "text-intent-info-fill"; // default value
-  switch (intent) {
-    case "default":
-      iconColor = "text-text-primary";
-      break;
-    case "danger":
-      iconColor = "text-intent-critical-fill";
-      break;
-    case "warning":
-      iconColor = "text-intent-warning-fill";
-      break;
-    case "success":
-      iconColor = "text-intent-success-fill";
-      break;
-    case "information":
-      iconColor = "text-intent-info-fill";
-      break;
-  }
-
   return (
     <div className={clsx("rounded-xl shadow-100", className)} data-testid={testId}>
-      {header && /(information|success|warning|danger)/.test(intent) ? (
+      {header && colorIntent ? (
         <div className={clsx("rounded-t-xl px-4 py-1 text-emphasis-300 text-text-contrast", bgColor)}>{header}</div>
       ) : null}
       <div className="flex rounded-xl bg-surface-elevated-base px-5 py-2.5 text-text-primary">

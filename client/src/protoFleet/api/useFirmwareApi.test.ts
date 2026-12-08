@@ -7,18 +7,26 @@ import {
   useFirmwareApi,
   validateFirmwareFile,
 } from "./useFirmwareApi";
+import { useFleetStore } from "@/protoFleet/store";
+import { createDeferred } from "@/tests/deferred";
 
 // The default poll interval is 50 ms. That interval is most of the run time of this file.
 const waitFor: typeof waitForDefault = (callback, options) => waitForDefault(callback, { interval: 1, ...options });
 
 const mockLogout = vi.fn();
 const mockUpload = vi.fn();
-const auth = { username: "operator", sessionGeneration: 1, isAuthenticated: true };
+// The hook reads the session of the real store, so that these tests examine
+// the real session guard.
+const setAuth = (auth: { username?: string; sessionGeneration?: number; isAuthenticated?: boolean }) =>
+  useFleetStore.setState((state) => {
+    Object.assign(state.auth, auth);
+  });
+const startNewSession = () => setAuth({ sessionGeneration: useFleetStore.getState().auth.sessionGeneration + 1 });
 const firmwareTarget = { targetManufacturer: "Proto", targetModel: "Rig", firmwareVersion: "v2.0.0" };
 
-vi.mock("@/protoFleet/store", () => ({
+vi.mock("@/protoFleet/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/protoFleet/store")>()),
   useLogout: () => mockLogout,
-  useFleetStore: { getState: () => ({ auth }) },
 }));
 
 vi.mock("@/protoFleet/api/useFileUpload", async (importOriginal) => ({
@@ -123,7 +131,7 @@ describe("CT1 PSU firmware", () => {
 describe("useFirmwareApi", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    Object.assign(auth, { username: "operator", sessionGeneration: 1, isAuthenticated: true });
+    setAuth({ username: "operator", sessionGeneration: 1, isAuthenticated: true });
     _resetConfigCache();
   });
 
@@ -396,16 +404,6 @@ describe("useFirmwareApi", () => {
   });
 
   describe("listFirmwareFiles", () => {
-    function deferred<T>() {
-      let resolve!: (value: T) => void;
-      let reject!: (error: Error) => void;
-      const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-        resolve = resolvePromise;
-        reject = rejectPromise;
-      });
-      return { promise, resolve, reject };
-    }
-
     it("sends GET with credentials and returns file list", async () => {
       const mockFiles = [
         {
@@ -456,8 +454,7 @@ describe("useFirmwareApi", () => {
 
     it("reports session expiry even when logging out changes the current session", async () => {
       mockLogout.mockImplementationOnce(() => {
-        auth.username = "";
-        auth.isAuthenticated = false;
+        setAuth({ username: "", isAuthenticated: false });
       });
       vi.stubGlobal(
         "fetch",
@@ -489,11 +486,11 @@ describe("useFirmwareApi", () => {
     });
 
     it.each([
-      { name: "same user logs in again", change: () => auth.sessionGeneration++ },
-      { name: "user changes", change: () => (auth.username = "replacement") },
-      { name: "user logs out", change: () => (auth.isAuthenticated = false) },
+      { name: "same user logs in again", change: () => startNewSession() },
+      { name: "user changes", change: () => setAuth({ username: "replacement" }) },
+      { name: "user logs out", change: () => setAuth({ isAuthenticated: false }) },
     ])("does not log out the current session when $name before an old 401 arrives", async ({ change }) => {
-      const response = deferred<Response>();
+      const response = createDeferred<Response>();
       vi.stubGlobal("fetch", vi.fn().mockReturnValue(response.promise));
       const { result } = renderHook(() => useFirmwareApi());
       const request = result.current.listFirmwareFiles();
@@ -505,13 +502,13 @@ describe("useFirmwareApi", () => {
     });
 
     it("rejects an old catalog but keeps the stable callback usable in the new session", async () => {
-      const response = deferred<Response>();
+      const response = createDeferred<Response>();
       const mockFetch = vi.fn().mockReturnValueOnce(response.promise);
       vi.stubGlobal("fetch", mockFetch);
       const { result, rerender } = renderHook(() => useFirmwareApi());
       const listFiles = result.current.listFirmwareFiles;
       const rejected = expect(listFiles()).rejects.toThrow("Your session changed");
-      auth.sessionGeneration++;
+      startNewSession();
       response.resolve(Response.json({ files: [{ id: "old-session-file" }] }));
       await rejected;
       rerender();
@@ -545,7 +542,7 @@ describe("useFirmwareApi", () => {
     });
 
     it("preserves a custom timeout reason when an in-flight fetch rejects with a generic abort", async () => {
-      const response = deferred<Response>();
+      const response = createDeferred<Response>();
       vi.stubGlobal("fetch", vi.fn().mockReturnValue(response.promise));
       const controller = new AbortController();
       const timeout = new Error("Firmware catalog request timed out.");
@@ -560,7 +557,7 @@ describe("useFirmwareApi", () => {
     it.each([200, 500].flatMap((status) => (["resolves", "rejects"] as const).map((outcome) => ({ status, outcome }))))(
       "preserves a custom timeout reason when the $status body later $outcome",
       async ({ status, outcome }) => {
-        const body = deferred<unknown>();
+        const body = createDeferred<unknown>();
         const readBody = vi.fn().mockReturnValue(body.promise);
         vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: status === 200, status, json: readBody }));
         const controller = new AbortController();
@@ -577,7 +574,7 @@ describe("useFirmwareApi", () => {
     );
 
     it.each([200, 401])("ignores a canceled request when transport later returns %s", async (status) => {
-      const response = deferred<Response>();
+      const response = createDeferred<Response>();
       const mockFetch = vi.fn().mockReturnValue(response.promise);
       vi.stubGlobal("fetch", mockFetch);
       const controller = new AbortController();
@@ -598,7 +595,7 @@ describe("useFirmwareApi", () => {
     it.each(["session changes", "request is canceled"])(
       "rejects a catalog body if the %s while it is read",
       async (change) => {
-        const body = deferred<{ files: { id: string }[] }>();
+        const body = createDeferred<{ files: { id: string }[] }>();
         const readBody = vi.fn().mockReturnValue(body.promise);
         vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: readBody }));
         const controller = new AbortController();
@@ -607,7 +604,7 @@ describe("useFirmwareApi", () => {
         const rejected = expect(request).rejects.toThrow();
         // The fetch continuation has started body parsing, before it settles.
         await waitFor(() => expect(readBody).toHaveBeenCalledOnce());
-        if (change === "session changes") auth.sessionGeneration++;
+        if (change === "session changes") startNewSession();
         else controller.abort();
         body.resolve({ files: [{ id: "obsolete-body" }] });
         await rejected;
@@ -618,7 +615,7 @@ describe("useFirmwareApi", () => {
     it.each(["session changes", "request is canceled"])(
       "rejects an error body if the %s while it is read",
       async (change) => {
-        const body = deferred<{ error: string }>();
+        const body = createDeferred<{ error: string }>();
         const readBody = vi.fn().mockReturnValue(body.promise);
         vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 500, json: readBody }));
         const controller = new AbortController();
@@ -629,7 +626,7 @@ describe("useFirmwareApi", () => {
             ? expect(request).rejects.toThrow("Your session changed")
             : expect(request).rejects.toMatchObject({ name: "AbortError" });
         await waitFor(() => expect(readBody).toHaveBeenCalledOnce());
-        if (change === "session changes") auth.sessionGeneration++;
+        if (change === "session changes") startNewSession();
         else controller.abort();
         body.resolve({ error: "Failure from the abandoned request" });
         await rejected;
@@ -642,8 +639,8 @@ describe("useFirmwareApi", () => {
         (["unchanged", "session changes", "request is canceled"] as const).map((change) => ({ stage, change })),
       ),
     )("handles a rejected $stage with the request $change", async ({ stage, change }) => {
-      const transport = deferred<Response>();
-      const body = deferred<unknown>();
+      const transport = createDeferred<Response>();
+      const body = createDeferred<unknown>();
       const readBody = vi.fn().mockReturnValue(body.promise);
       const fetchMock =
         stage === "fetch"
@@ -661,7 +658,7 @@ describe("useFirmwareApi", () => {
             ? expect(request).rejects.toThrow("Your session changed")
             : expect(request).rejects.toMatchObject({ name: "AbortError" });
       await waitFor(() => expect(stage === "fetch" ? fetchMock : readBody).toHaveBeenCalledOnce());
-      if (change === "session changes") auth.sessionGeneration++;
+      if (change === "session changes") startNewSession();
       else if (change === "request is canceled") controller.abort();
       if (stage === "fetch") transport.reject(failure);
       else body.reject(failure);
@@ -674,7 +671,7 @@ describe("useFirmwareApi", () => {
         (["session changes", "request is canceled"] as const).map((change) => ({ status, change })),
       ),
     )("does not decode an obsolete $status response when the $change", async ({ status, change }) => {
-      const transport = deferred<Response>();
+      const transport = createDeferred<Response>();
       vi.stubGlobal("fetch", vi.fn().mockReturnValue(transport.promise));
       const response = Response.json({ files: [], error: "Old failure" }, { status });
       const readBody = vi.spyOn(response, "json");
@@ -685,7 +682,7 @@ describe("useFirmwareApi", () => {
         change === "session changes"
           ? expect(request).rejects.toThrow("Your session changed")
           : expect(request).rejects.toMatchObject({ name: "AbortError" });
-      if (change === "session changes") auth.sessionGeneration++;
+      if (change === "session changes") startNewSession();
       else controller.abort();
       transport.resolve(response);
       await rejected;

@@ -3,6 +3,7 @@ import type { NodeUpgradeStatus } from "./getNodeDisplayStatus";
 import type { FleetNodeItem } from "@/protoFleet/api/useFleetNodes";
 import { Alert } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 const UPGRADE_CONFIG: Record<NodeUpgradeStatus, { label: string; iconClass: string }> = {
   required: { label: "Upgrade required", iconClass: "text-intent-critical-fill" },
@@ -21,7 +22,7 @@ const NodeVersion = ({ node, showUpgradeLabel = false }: NodeVersionProps) => {
   const upgrade = upgradeStatus ? UPGRADE_CONFIG[upgradeStatus] : null;
   return (
     <span title={upgrade && !showUpgradeLabel ? upgrade.label : undefined}>
-      <span className="break-all">{node.version || "—"}</span>
+      <span className="break-all">{node.version || INACTIVE_PLACEHOLDER}</span>
       {upgrade ? (
         <span className="ml-1.5 inline-flex items-center gap-1 align-middle whitespace-nowrap text-text-primary-50">
           <Alert width={iconSizes.small} className={upgrade.iconClass} />

@@ -10,7 +10,7 @@ import Dialog, { DialogIcon } from "@/shared/components/Dialog";
 import Input from "@/shared/components/Input";
 import Modal from "@/shared/components/Modal";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
-import { copyToClipboard } from "@/shared/utils/utility";
+import { copyToClipboardWithToast } from "@/shared/features/toaster/copyToClipboardWithToast";
 
 interface CreateApiKeyModalProps {
   open?: boolean;
@@ -119,19 +119,10 @@ const CreateApiKeyModal = ({ open, onDismiss, onSuccess }: CreateApiKeyModalProp
   }, [name, expiresAt, createApiKey]);
 
   const handleCopyKey = useCallback(() => {
-    copyToClipboard(fullKey)
-      .then(() => {
-        pushToast({
-          message: "API key copied to clipboard",
-          status: STATUSES.success,
-        });
-      })
-      .catch(() => {
-        pushToast({
-          message: "Failed to copy API key",
-          status: STATUSES.error,
-        });
-      });
+    void copyToClipboardWithToast(fullKey, {
+      copied: "API key copied to clipboard",
+      failed: "Failed to copy API key",
+    });
   }, [fullKey]);
 
   const handleDone = useCallback(() => {

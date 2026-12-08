@@ -10,10 +10,11 @@ import {
   ListInfrastructureDevicesRequestSchema,
   UpdateInfrastructureDeviceRequestSchema,
 } from "@/protoFleet/api/generated/infrastructure/v1/infrastructure_pb";
-import { assertNotAborted, isAbortError, toError } from "@/protoFleet/api/requestErrors";
+import type { InfraDeviceItem, InfraDeviceKind } from "@/protoFleet/api/infrastructureTypes";
+import { assertNotAborted, toError } from "@/protoFleet/api/requestErrors";
 import { getSiteDisplayName } from "@/protoFleet/api/siteNames";
-import type { InfraDeviceItem, InfraDeviceKind } from "@/protoFleet/features/infrastructure/types";
 import { useAuthErrors } from "@/protoFleet/store";
+import { isAbortError } from "@/shared/utils/abort";
 
 // Create payload with the site already resolved to an ID (the add modal
 // works with catalog site names; the page translates before calling).

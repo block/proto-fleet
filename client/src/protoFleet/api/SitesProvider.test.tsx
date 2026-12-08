@@ -27,6 +27,25 @@ vi.mock("@/protoFleet/store", () => ({
 const makeSite = (id: number, name = `Site ${id}`): SiteWithCounts =>
   create(SiteWithCountsSchema, { site: create(SiteSchema, { id: BigInt(id), name }) });
 
+type ListSitesArgs = NonNullable<
+  Parameters<ReturnType<(typeof import("@/protoFleet/api/sites"))["useSites"]>["listSites"]>[0]
+>;
+
+// Holds each request open, so that a test decides when a request reports its result.
+const holdRequests = () => {
+  const calls: ListSitesArgs[] = [];
+  listSitesMock.mockImplementation((args: ListSitesArgs) => {
+    calls.push(args);
+    return new Promise<void>(() => {});
+  });
+  const request = (index: number): ListSitesArgs => {
+    const args = calls[index];
+    if (!args) throw new Error(`Request ${index} did not start`);
+    return args;
+  };
+  return { calls, request };
+};
+
 // Surfaces the context value as text so assertions can read provider state.
 const Probe = () => {
   const ctx = useSitesContext();
@@ -161,6 +180,44 @@ describe("SitesProvider", () => {
     // The superseded request is aborted; a late response from it is ignored.
     expect(signals[0].aborted).toBe(true);
     expect(signals[1].aborted).toBe(false);
+  });
+
+  it.each([
+    ["a permission error", Code.PermissionDenied],
+    ["a transient error", Code.Unavailable],
+  ])("ignores %s that a superseded request reports after its replacement succeeded", async (_name, code) => {
+    const { calls, request } = holdRequests();
+
+    renderProvider();
+    await waitFor(() => expect(calls).toHaveLength(1));
+    fireEvent.click(screen.getByText("refetch"));
+    await waitFor(() => expect(calls).toHaveLength(2));
+
+    act(() => request(1).onSuccess?.([makeSite(1), makeSite(2)]));
+    expect(screen.getByTestId("count").textContent).toBe("2");
+
+    // `listSites` reports a server error also after an abort.
+    act(() => request(0).onError?.("late failure", code));
+
+    expect(screen.getByTestId("count").textContent).toBe("2");
+    expect(screen.getByTestId("error").textContent).toBe("none");
+    expect(screen.getByTestId("denied").textContent).toBe("false");
+    expect(screen.getByTestId("granted").textContent).toBe("true");
+  });
+
+  it("reports the error of the current request after it superseded a request", async () => {
+    const { calls, request } = holdRequests();
+
+    renderProvider();
+    await waitFor(() => expect(calls).toHaveLength(1));
+    fireEvent.click(screen.getByText("refetch"));
+    await waitFor(() => expect(calls).toHaveLength(2));
+
+    act(() => request(1).onError?.("denied", Code.PermissionDenied));
+
+    expect(screen.getByTestId("error").textContent).toBe("denied");
+    expect(screen.getByTestId("denied").textContent).toBe("true");
+    expect(screen.getByTestId("count").textContent).toBe("0");
   });
 });
 

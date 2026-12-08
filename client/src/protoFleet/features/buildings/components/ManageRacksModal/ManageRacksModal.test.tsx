@@ -10,7 +10,7 @@ import {
   DeviceSetSchema,
   RackInfoSchema,
 } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
-import { type SiteFilterFields } from "@/protoFleet/components/PageHeader/SitePicker";
+import { type SiteFilterFields } from "@/protoFleet/routing/siteFilter";
 
 // Part C (#765): ManageRacksModal fetches server-side — the toggle-off request
 // is pinned to the assignable set (this building + no-building racks), the

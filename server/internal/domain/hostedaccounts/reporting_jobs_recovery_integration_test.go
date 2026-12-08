@@ -3,6 +3,7 @@ package hostedaccounts_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -16,10 +17,10 @@ func notificationRecoveryFixture(t *testing.T, count int) (fixture, hostedaccoun
 	t.Helper()
 	f := setup(t)
 	client := f.client(t, "Notification recovery", f.user, hostedaccounts.AllCapabilities)
-	owner, _ := reportActors(t, f, client.AccountID)
+	reportActors(t, f, client.AccountID)
 	now := time.Now().UTC().Round(time.Microsecond)
 	for range count {
-		_, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: now.Add(-time.Hour), SourceRef: "client request", Requester: "Client", Scope: "Written explanation", OwnerUserID: owner})
+		_, err := f.svc.CreateReportRequest(t.Context(), f.host, f.org, client.AccountID, hostedaccounts.ReportRequest{ReceivedAt: now.Add(-time.Hour), SourceRef: "client request", Requester: "Client", Scope: "Written explanation"})
 		require.NoError(t, err)
 	}
 	require.NoError(t, hostedaccounts.NewReportingJobs(f.svc, nil).Tick(t.Context(), now))
@@ -191,7 +192,13 @@ func TestHostedReportingNotificationRecoveryPreservesNewGeneration(t *testing.T)
 	f, client, now := notificationRecoveryFixture(t, 1)
 	claim := claimNotificationAttempt(t, f, now, 4)
 	q := sqlc.New(f.db)
-	current, err := q.UpsertHostedReportQueue(t.Context(), sqlc.UpsertHostedReportQueueParams{QueueID: claim.QueueID, OrganizationID: f.org, AccountID: client.ID, WorkKey: claim.WorkKey, OwnerID: claim.OwnerID, SiteIds: claim.SiteIds, Projection: claim.Projection, Fingerprint: claim.Fingerprint + ":new-generation", NotificationStatus: "pending", NowAt: now})
+	// Changed work has a different projection, so it gets a new fingerprint.
+	var state hostedaccounts.ReportQueueState
+	require.NoError(t, json.Unmarshal(claim.Projection, &state))
+	state.Reasons = append(state.Reasons, "new_generation")
+	projection, err := json.Marshal(state)
+	require.NoError(t, err)
+	current, err := q.UpsertHostedReportQueue(t.Context(), sqlc.UpsertHostedReportQueueParams{QueueID: claim.QueueID, OrganizationID: f.org, AccountID: client.ID, WorkKey: claim.WorkKey, SiteIds: claim.SiteIds, Projection: projection, NotificationStatus: "pending", NowAt: now})
 	require.NoError(t, err)
 	require.Equal(t, claim.Generation+1, current.Generation)
 	recovered, err := q.ExhaustExpiredHostedReportQueueNotifications(t.Context(), now.Add(time.Minute))
@@ -209,4 +216,22 @@ func TestHostedReportingNotificationRecoveryPreservesNewGeneration(t *testing.T)
 	require.Equal(t, newClaim.Generation, stored.Generation)
 	require.Equal(t, newClaim.ClaimToken, stored.ClaimToken)
 	require.Equal(t, "pending", stored.NotificationStatus)
+}
+
+func TestHostedReportingNotificationRechecksSuspensionAfterClaim(t *testing.T) {
+	f, client, now := notificationRecoveryFixture(t, 1)
+	// Suspend the account in the claim transaction, after the claim query
+	// selected it, so only the recheck before delivery can see it.
+	_, err := f.db.ExecContext(t.Context(), `CREATE FUNCTION suspend_on_claim() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ UPDATE hosted_account SET suspended=true WHERE id=NEW.account_id; RETURN NEW; END $$;
+CREATE TRIGGER suspend_on_claim AFTER UPDATE OF claim_token ON hosted_report_queue FOR EACH ROW WHEN (NEW.claim_token IS NOT NULL) EXECUTE FUNCTION suspend_on_claim()`)
+	require.NoError(t, err)
+	notifier := &recoveryNotifier{}
+	require.NoError(t, hostedaccounts.NewReportingJobs(f.svc, notifier).Tick(t.Context(), now))
+	require.Zero(t, notifier.calls, "suspended work is not notified")
+	var suspended bool
+	var status string
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT a.suspended,q.notification_status FROM hosted_report_queue q JOIN hosted_account a ON a.id=q.account_id WHERE q.account_id=$1`, client.ID).Scan(&suspended, &status))
+	require.True(t, suspended)
+	require.Equal(t, "pending", status, "the item stays queued for when the account is resumed")
 }

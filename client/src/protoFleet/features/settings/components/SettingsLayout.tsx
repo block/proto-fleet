@@ -1,10 +1,10 @@
 import { ReactNode, useEffect } from "react";
 import { Navigate, useLocation } from "react-router-dom";
-import { useActiveSite } from "@/protoFleet/components/PageHeader/SitePicker";
 import SecondaryNavigation from "@/protoFleet/components/SecondaryNavigation";
 import { getSettingsLandingPath, isNavItemAllowedByPermissions, secondaryNavItems } from "@/protoFleet/config/navItems";
 import OrgWideNotice from "@/protoFleet/features/settings/components/OrgWideNotice";
 import { settingsRoutePrefetch } from "@/protoFleet/routePrefetch";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { usePermissions } from "@/protoFleet/store";
 import { prefetchRoutes } from "@/shared/utils/prefetchRoutes";
 

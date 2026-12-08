@@ -170,14 +170,6 @@ func TestReportingWorkspaceOperatorOwnerChoicesDoNotExposeAuthorityGrants(t *tes
 	require.True(t, hostSetup.CanCreateRequests)
 
 	require.Empty(t, setup.Authorities, "non-admin operators cannot inspect grant details")
-	require.Len(t, setup.Owners, 2, "eligible explicit operators remain assignable without directory permission")
-	for _, owner := range setup.Owners {
-		require.NotEmpty(t, owner.UserID)
-		require.NotEmpty(t, owner.Username)
-		require.False(t, owner.CanCreate)
-		require.False(t, owner.AllSites)
-		require.Empty(t, owner.SiteIDs)
-	}
 	setup, err = f.svc.HostReportingSetup(t.Context(), reviewer, f.org, client.AccountID)
 	require.NoError(t, err)
 	require.NotNil(t, setup.Input)

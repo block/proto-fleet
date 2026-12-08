@@ -15,7 +15,7 @@ import (
 )
 
 const activeHostedReportCorrection = `-- name: ActiveHostedReportCorrection :one
-SELECT id, report_id, organization_id, account_id, series_id, number, correction_of, correction_reason, kind, period_start, period_end, as_of, timezone, period, input_revision, result, site_ids, created_by, owner_id, status, revision, issued_at, issued_by, incomplete_exception, created_at, updated_at, evidence_cutoff FROM hosted_report
+SELECT id, report_id, organization_id, account_id, series_id, number, correction_of, correction_reason, kind, period_start, period_end, as_of, timezone, period, input_revision, result, site_ids, created_by, status, revision, issued_at, issued_by, incomplete_exception, created_at, updated_at, evidence_cutoff FROM hosted_report
 WHERE organization_id=$1 AND account_id=$2 AND correction_of=$3 AND status='draft'
 ORDER BY number,id LIMIT 1
 `
@@ -48,7 +48,6 @@ func (q *Queries) ActiveHostedReportCorrection(ctx context.Context, arg ActiveHo
 		&i.Result,
 		pq.Array(&i.SiteIds),
 		&i.CreatedBy,
-		&i.OwnerID,
 		&i.Status,
 		&i.Revision,
 		&i.IssuedAt,
@@ -62,8 +61,8 @@ func (q *Queries) ActiveHostedReportCorrection(ctx context.Context, arg ActiveHo
 }
 
 const createHostedReport = `-- name: CreateHostedReport :one
-INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,correction_of,correction_reason,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,owner_id,evidence_cutoff)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id, report_id, organization_id, account_id, series_id, number, correction_of, correction_reason, kind, period_start, period_end, as_of, timezone, period, input_revision, result, site_ids, created_by, owner_id, status, revision, issued_at, issued_by, incomplete_exception, created_at, updated_at, evidence_cutoff
+INSERT INTO hosted_report(report_id,organization_id,account_id,series_id,number,correction_of,correction_reason,kind,period_start,period_end,as_of,timezone,period,input_revision,result,site_ids,created_by,evidence_cutoff)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id, report_id, organization_id, account_id, series_id, number, correction_of, correction_reason, kind, period_start, period_end, as_of, timezone, period, input_revision, result, site_ids, created_by, status, revision, issued_at, issued_by, incomplete_exception, created_at, updated_at, evidence_cutoff
 `
 
 type CreateHostedReportParams struct {
@@ -84,7 +83,6 @@ type CreateHostedReportParams struct {
 	Result           json.RawMessage
 	SiteIds          []int64
 	CreatedBy        int64
-	OwnerID          int64
 	EvidenceCutoff   sql.NullTime
 }
 
@@ -107,7 +105,6 @@ func (q *Queries) CreateHostedReport(ctx context.Context, arg CreateHostedReport
 		arg.Result,
 		pq.Array(arg.SiteIds),
 		arg.CreatedBy,
-		arg.OwnerID,
 		arg.EvidenceCutoff,
 	)
 	var i HostedReport
@@ -130,7 +127,6 @@ func (q *Queries) CreateHostedReport(ctx context.Context, arg CreateHostedReport
 		&i.Result,
 		pq.Array(&i.SiteIds),
 		&i.CreatedBy,
-		&i.OwnerID,
 		&i.Status,
 		&i.Revision,
 		&i.IssuedAt,
@@ -194,8 +190,8 @@ func (q *Queries) CreateHostedReportDelivery(ctx context.Context, arg CreateHost
 }
 
 const createHostedReportRequest = `-- name: CreateHostedReportRequest :one
-INSERT INTO hosted_report_request(request_id,organization_id,account_id,received_at,source_ref,requester,scope,owner_id,target_at,limitations,communication_ref,delivery_ref,actor_id)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id, request_id, organization_id, account_id, received_at, source_ref, requester, scope, owner_id, target_at, limitations, communication_ref, delivery_ref, actor_id, created_at
+INSERT INTO hosted_report_request(request_id,organization_id,account_id,received_at,source_ref,requester,scope,target_at,limitations,communication_ref,delivery_ref,actor_id)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id, request_id, organization_id, account_id, received_at, source_ref, requester, scope, target_at, limitations, communication_ref, delivery_ref, actor_id, created_at
 `
 
 type CreateHostedReportRequestParams struct {
@@ -206,7 +202,6 @@ type CreateHostedReportRequestParams struct {
 	SourceRef        string
 	Requester        string
 	Scope            string
-	OwnerID          int64
 	TargetAt         time.Time
 	Limitations      string
 	CommunicationRef string
@@ -223,7 +218,6 @@ func (q *Queries) CreateHostedReportRequest(ctx context.Context, arg CreateHoste
 		arg.SourceRef,
 		arg.Requester,
 		arg.Scope,
-		arg.OwnerID,
 		arg.TargetAt,
 		arg.Limitations,
 		arg.CommunicationRef,
@@ -240,7 +234,6 @@ func (q *Queries) CreateHostedReportRequest(ctx context.Context, arg CreateHoste
 		&i.SourceRef,
 		&i.Requester,
 		&i.Scope,
-		&i.OwnerID,
 		&i.TargetAt,
 		&i.Limitations,
 		&i.CommunicationRef,
@@ -322,7 +315,7 @@ func (q *Queries) FindHostedOriginalReport(ctx context.Context, arg FindHostedOr
 }
 
 const getHostedReport = `-- name: GetHostedReport :one
-SELECT id, report_id, organization_id, account_id, series_id, number, correction_of, correction_reason, kind, period_start, period_end, as_of, timezone, period, input_revision, result, site_ids, created_by, owner_id, status, revision, issued_at, issued_by, incomplete_exception, created_at, updated_at, evidence_cutoff FROM hosted_report WHERE organization_id=$1 AND account_id=$2 AND report_id=$3
+SELECT id, report_id, organization_id, account_id, series_id, number, correction_of, correction_reason, kind, period_start, period_end, as_of, timezone, period, input_revision, result, site_ids, created_by, status, revision, issued_at, issued_by, incomplete_exception, created_at, updated_at, evidence_cutoff FROM hosted_report WHERE organization_id=$1 AND account_id=$2 AND report_id=$3
 `
 
 type GetHostedReportParams struct {
@@ -353,7 +346,6 @@ func (q *Queries) GetHostedReport(ctx context.Context, arg GetHostedReportParams
 		&i.Result,
 		pq.Array(&i.SiteIds),
 		&i.CreatedBy,
-		&i.OwnerID,
 		&i.Status,
 		&i.Revision,
 		&i.IssuedAt,
@@ -396,7 +388,7 @@ func (q *Queries) GetHostedReportDelivery(ctx context.Context, arg GetHostedRepo
 }
 
 const getHostedReportRequest = `-- name: GetHostedReportRequest :one
-SELECT id, request_id, organization_id, account_id, received_at, source_ref, requester, scope, owner_id, target_at, limitations, communication_ref, delivery_ref, actor_id, created_at FROM hosted_report_request WHERE organization_id=$1 AND account_id=$2 AND request_id=$3
+SELECT id, request_id, organization_id, account_id, received_at, source_ref, requester, scope, target_at, limitations, communication_ref, delivery_ref, actor_id, created_at FROM hosted_report_request WHERE organization_id=$1 AND account_id=$2 AND request_id=$3
 `
 
 type GetHostedReportRequestParams struct {
@@ -417,7 +409,6 @@ func (q *Queries) GetHostedReportRequest(ctx context.Context, arg GetHostedRepor
 		&i.SourceRef,
 		&i.Requester,
 		&i.Scope,
-		&i.OwnerID,
 		&i.TargetAt,
 		&i.Limitations,
 		&i.CommunicationRef,
@@ -547,20 +538,9 @@ func (q *Queries) HostedReportPublicID(ctx context.Context, id int64) (string, e
 	return report_id, err
 }
 
-const hostedReportingUserUUID = `-- name: HostedReportingUserUUID :one
-SELECT user_id FROM "user" WHERE id=$1
-`
-
-func (q *Queries) HostedReportingUserUUID(ctx context.Context, id int64) (string, error) {
-	row := q.queryRow(ctx, q.hostedReportingUserUUIDStmt, hostedReportingUserUUID, id)
-	var user_id string
-	err := row.Scan(&user_id)
-	return user_id, err
-}
-
 const issueHostedReport = `-- name: IssueHostedReport :one
 UPDATE hosted_report SET status='issued',issued_at=$5,issued_by=$3,incomplete_exception=$4,revision=revision+1,updated_at=clock_timestamp()
-WHERE id=$1 AND revision=$2 AND status='draft' RETURNING id, report_id, organization_id, account_id, series_id, number, correction_of, correction_reason, kind, period_start, period_end, as_of, timezone, period, input_revision, result, site_ids, created_by, owner_id, status, revision, issued_at, issued_by, incomplete_exception, created_at, updated_at, evidence_cutoff
+WHERE id=$1 AND revision=$2 AND status='draft' RETURNING id, report_id, organization_id, account_id, series_id, number, correction_of, correction_reason, kind, period_start, period_end, as_of, timezone, period, input_revision, result, site_ids, created_by, status, revision, issued_at, issued_by, incomplete_exception, created_at, updated_at, evidence_cutoff
 `
 
 type IssueHostedReportParams struct {
@@ -599,7 +579,6 @@ func (q *Queries) IssueHostedReport(ctx context.Context, arg IssueHostedReportPa
 		&i.Result,
 		pq.Array(&i.SiteIds),
 		&i.CreatedBy,
-		&i.OwnerID,
 		&i.Status,
 		&i.Revision,
 		&i.IssuedAt,
@@ -660,10 +639,8 @@ func (q *Queries) ListHostedReportDeliveries(ctx context.Context, arg ListHosted
 
 const listHostedReportRequests = `-- name: ListHostedReportRequests :many
 SELECT r.id,r.request_id,r.received_at,r.source_ref,r.requester,r.scope,r.target_at,r.limitations,r.communication_ref,r.delivery_ref,
- r.owner_id,u.user_id AS owner_user_id,
  COALESCE(fulfillment.fulfilled_at,'0001-01-01T00:00:00Z'::timestamptz)::timestamptz AS fulfilled_at, COALESCE(fulfillment.fulfillment_ref,'')::text AS fulfillment_ref
 FROM hosted_report_request r
-JOIN "user" u ON u.id=r.owner_id
 LEFT JOIN LATERAL (
  SELECT recorded.fulfilled_at,recorded.fulfillment_ref FROM (
   SELECT f.delivered_at AS fulfilled_at,f.delivery_ref AS fulfillment_ref
@@ -700,8 +677,6 @@ type ListHostedReportRequestsRow struct {
 	Limitations      string
 	CommunicationRef string
 	DeliveryRef      string
-	OwnerID          int64
-	OwnerUserID      string
 	FulfilledAt      time.Time
 	FulfillmentRef   string
 }
@@ -732,8 +707,6 @@ func (q *Queries) ListHostedReportRequests(ctx context.Context, arg ListHostedRe
 			&i.Limitations,
 			&i.CommunicationRef,
 			&i.DeliveryRef,
-			&i.OwnerID,
-			&i.OwnerUserID,
 			&i.FulfilledAt,
 			&i.FulfillmentRef,
 		); err != nil {
@@ -752,7 +725,7 @@ func (q *Queries) ListHostedReportRequests(ctx context.Context, arg ListHostedRe
 
 const listHostedReportSummaries = `-- name: ListHostedReportSummaries :many
 SELECT r.id,r.report_id,r.series_id,r.number,r.revision,r.input_revision,r.period_start,r.period,
- r.status,r.site_ids,r.created_by,r.owner_id,r.issued_at,
+ r.status,r.site_ids,r.created_by,r.issued_at,
  r.correction_reason,r.incomplete_exception,
  COALESCE(previous.report_id,'')::text AS correction_of,
  COALESCE((r.result->>'complete')::boolean,false)::boolean AS complete,
@@ -801,7 +774,6 @@ type ListHostedReportSummariesRow struct {
 	Status              string
 	SiteIds             []int64
 	CreatedBy           int64
-	OwnerID             int64
 	IssuedAt            sql.NullTime
 	CorrectionReason    string
 	IncompleteException string
@@ -843,7 +815,6 @@ func (q *Queries) ListHostedReportSummaries(ctx context.Context, arg ListHostedR
 			&i.Status,
 			pq.Array(&i.SiteIds),
 			&i.CreatedBy,
-			&i.OwnerID,
 			&i.IssuedAt,
 			&i.CorrectionReason,
 			&i.IncompleteException,
@@ -866,7 +837,7 @@ func (q *Queries) ListHostedReportSummaries(ctx context.Context, arg ListHostedR
 }
 
 const lockHostedReport = `-- name: LockHostedReport :one
-SELECT id, report_id, organization_id, account_id, series_id, number, correction_of, correction_reason, kind, period_start, period_end, as_of, timezone, period, input_revision, result, site_ids, created_by, owner_id, status, revision, issued_at, issued_by, incomplete_exception, created_at, updated_at, evidence_cutoff FROM hosted_report WHERE organization_id=$1 AND account_id=$2 AND report_id=$3 FOR UPDATE
+SELECT id, report_id, organization_id, account_id, series_id, number, correction_of, correction_reason, kind, period_start, period_end, as_of, timezone, period, input_revision, result, site_ids, created_by, status, revision, issued_at, issued_by, incomplete_exception, created_at, updated_at, evidence_cutoff FROM hosted_report WHERE organization_id=$1 AND account_id=$2 AND report_id=$3 FOR UPDATE
 `
 
 type LockHostedReportParams struct {
@@ -897,7 +868,6 @@ func (q *Queries) LockHostedReport(ctx context.Context, arg LockHostedReportPara
 		&i.Result,
 		pq.Array(&i.SiteIds),
 		&i.CreatedBy,
-		&i.OwnerID,
 		&i.Status,
 		&i.Revision,
 		&i.IssuedAt,
@@ -928,9 +898,9 @@ func (q *Queries) NextHostedReportNumber(ctx context.Context, arg NextHostedRepo
 }
 
 const regenerateHostedReport = `-- name: RegenerateHostedReport :one
-UPDATE hosted_report SET period=$4,period_start=$5,period_end=$6,as_of=$7,timezone=$8,kind=$9,input_revision=$10,result=$11,site_ids=$12,created_by=$13,owner_id=$14,evidence_cutoff=$15,
+UPDATE hosted_report SET period=$4,period_start=$5,period_end=$6,as_of=$7,timezone=$8,kind=$9,input_revision=$10,result=$11,site_ids=$12,created_by=$13,evidence_cutoff=$14,
  revision=revision+1,updated_at=clock_timestamp()
-WHERE id=$1 AND revision=$2 AND status='draft' AND organization_id=$3 RETURNING id, report_id, organization_id, account_id, series_id, number, correction_of, correction_reason, kind, period_start, period_end, as_of, timezone, period, input_revision, result, site_ids, created_by, owner_id, status, revision, issued_at, issued_by, incomplete_exception, created_at, updated_at, evidence_cutoff
+WHERE id=$1 AND revision=$2 AND status='draft' AND organization_id=$3 RETURNING id, report_id, organization_id, account_id, series_id, number, correction_of, correction_reason, kind, period_start, period_end, as_of, timezone, period, input_revision, result, site_ids, created_by, status, revision, issued_at, issued_by, incomplete_exception, created_at, updated_at, evidence_cutoff
 `
 
 type RegenerateHostedReportParams struct {
@@ -947,7 +917,6 @@ type RegenerateHostedReportParams struct {
 	Result         json.RawMessage
 	SiteIds        []int64
 	CreatedBy      int64
-	OwnerID        int64
 	EvidenceCutoff sql.NullTime
 }
 
@@ -966,7 +935,6 @@ func (q *Queries) RegenerateHostedReport(ctx context.Context, arg RegenerateHost
 		arg.Result,
 		pq.Array(arg.SiteIds),
 		arg.CreatedBy,
-		arg.OwnerID,
 		arg.EvidenceCutoff,
 	)
 	var i HostedReport
@@ -989,7 +957,6 @@ func (q *Queries) RegenerateHostedReport(ctx context.Context, arg RegenerateHost
 		&i.Result,
 		pq.Array(&i.SiteIds),
 		&i.CreatedBy,
-		&i.OwnerID,
 		&i.Status,
 		&i.Revision,
 		&i.IssuedAt,
@@ -1015,7 +982,7 @@ func (q *Queries) SelectHostedReportEvidenceCutoff(ctx context.Context, asOf tim
 }
 
 const setHostedReportContext = `-- name: SetHostedReportContext :one
-UPDATE hosted_report SET result=$2,site_ids=$3 WHERE id=$1 AND status='draft' RETURNING id, report_id, organization_id, account_id, series_id, number, correction_of, correction_reason, kind, period_start, period_end, as_of, timezone, period, input_revision, result, site_ids, created_by, owner_id, status, revision, issued_at, issued_by, incomplete_exception, created_at, updated_at, evidence_cutoff
+UPDATE hosted_report SET result=$2,site_ids=$3 WHERE id=$1 AND status='draft' RETURNING id, report_id, organization_id, account_id, series_id, number, correction_of, correction_reason, kind, period_start, period_end, as_of, timezone, period, input_revision, result, site_ids, created_by, status, revision, issued_at, issued_by, incomplete_exception, created_at, updated_at, evidence_cutoff
 `
 
 type SetHostedReportContextParams struct {
@@ -1046,7 +1013,6 @@ func (q *Queries) SetHostedReportContext(ctx context.Context, arg SetHostedRepor
 		&i.Result,
 		pq.Array(&i.SiteIds),
 		&i.CreatedBy,
-		&i.OwnerID,
 		&i.Status,
 		&i.Revision,
 		&i.IssuedAt,
@@ -1057,4 +1023,17 @@ func (q *Queries) SetHostedReportContext(ctx context.Context, arg SetHostedRepor
 		&i.EvidenceCutoff,
 	)
 	return i, err
+}
+
+const waitForContainerMeterHourCloser = `-- name: WaitForContainerMeterHourCloser :exec
+SELECT 1 FROM container_meter_reporting_hour_control WHERE singleton FOR SHARE
+`
+
+// Waits for a meter hour closer that is in progress. Run with the evidence
+// cutoff, outside the preparation transaction. The closer holds the control
+// row while it writes, so after this lock no hold row with an earlier capture
+// time is uncommitted, and preparation and publication read the same rows.
+func (q *Queries) WaitForContainerMeterHourCloser(ctx context.Context) error {
+	_, err := q.exec(ctx, q.waitForContainerMeterHourCloserStmt, waitForContainerMeterHourCloser)
+	return err
 }

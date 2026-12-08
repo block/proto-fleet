@@ -1,4 +1,4 @@
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
@@ -15,6 +15,7 @@ import { ListContainersResponseSchema } from "@/protoFleet/api/generated/contain
 import { SiteSchema, type SiteWithCounts, SiteWithCountsSchema } from "@/protoFleet/api/generated/sites/v1/sites_pb";
 import { DEFAULT_ACTIVE_SITE } from "@/protoFleet/store/types/activeSite";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
+import { LocationProbe } from "@/tests/LocationProbe";
 
 const listBuildingsBySiteMock = vi.hoisted(() => vi.fn());
 const listSitesMock = vi.hoisted(() => vi.fn());
@@ -69,8 +70,12 @@ vi.mock("@/protoFleet/api/useSiteStats", () => ({
   useSiteStats: (options: unknown) => useSiteStatsMock(options),
 }));
 
-vi.mock("@/protoFleet/features/groupManagement/components/DeviceSetPerformanceSection", () => ({
-  DeviceSetPerformanceSection: () => <div data-testid="device-set-performance-section">Performance charts</div>,
+vi.mock("@/protoFleet/components/DeviceSetPerformanceSection", () => ({
+  DeviceSetPerformanceSection: ({ inputUnits }: { inputUnits?: string }) => (
+    <div data-testid="device-set-performance-section" data-input-units={inputUnits}>
+      Performance charts
+    </div>
+  ),
 }));
 
 vi.mock("@/protoFleet/features/sites/components/SiteModals", () => ({
@@ -98,11 +103,6 @@ vi.mock("@/protoFleet/features/buildings/hooks/useBuildingModals", () => ({
     openDetailsEdit: vi.fn(),
   }),
 }));
-
-const LocationProbe = () => {
-  const location = useLocation();
-  return <div data-testid="location-probe">{`${location.pathname}${location.search}`}</div>;
-};
 
 const installLocalStorageMock = () => {
   const storage = new Map<string, string>();
@@ -245,7 +245,8 @@ describe("SiteDetailPage", () => {
     renderPage("/sites/7");
 
     expect(await screen.findByTestId("site-detail-performance")).toBeInTheDocument();
-    expect(screen.getByTestId("device-set-performance-section")).toBeInTheDocument();
+    // The API returns display units; the legacy guess scales a large container wrongly.
+    expect(screen.getByTestId("device-set-performance-section")).toHaveAttribute("data-input-units", "display");
 
     await waitFor(() =>
       expect(useTelemetryMetricsMock).toHaveBeenCalledWith(expect.objectContaining({ siteIds: [7n], enabled: true })),

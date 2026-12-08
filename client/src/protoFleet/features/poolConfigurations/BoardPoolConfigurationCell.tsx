@@ -3,6 +3,7 @@ import { usePoolAssignmentProgress } from "./assignmentProgress";
 import { PoolStatus } from "./PoolStatus";
 import { poolUpdateStatus } from "./status";
 import { useAccountScope } from "@/protoFleet/features/hostedAccounts/AccountScope";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 export const BoardPoolConfigurationCell = ({ moduleId, hashboardId }: { moduleId?: bigint; hashboardId?: bigint }) => {
   const saved = useSavedPoolAssignments();
@@ -31,7 +32,7 @@ export const BoardPoolConfigurationCell = ({ moduleId, hashboardId }: { moduleId
   const verified = rows.length > 0 && statuses.every((status) => status === "Verified");
   const mixed = rows.some((row) => row.configurationId !== rows[0]?.configurationId);
   const settled = statuses.every((status) =>
-    ["Verified", "—", "Device configuration", "Container configuration"].includes(status),
+    ["Verified", INACTIVE_PLACEHOLDER, "Device configuration", "Container configuration"].includes(status),
   );
   const status = local
     ? job.phase === "unknown"

@@ -1,8 +1,8 @@
 import type { ReactElement } from "react";
 
 import type { AutomationRule, ResponseProfile } from "@/protoFleet/api/curtailmentTypes";
-import SettingsEmptyState from "@/protoFleet/features/settings/components/SettingsEmptyState";
 import ProgressCircular from "@/shared/components/ProgressCircular";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 import Switch from "@/shared/components/Switch";
 
 // Keeps the trailing "enabled" switch column a fixed width on phones.

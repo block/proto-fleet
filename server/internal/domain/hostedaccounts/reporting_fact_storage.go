@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
-	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/hostedaccounts/reporting"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
@@ -246,28 +245,6 @@ func (s *Service) MutateReportingInputs(ctx context.Context, actorID, orgID int6
 		}
 		if !a.hostSitesAllowed(sites) {
 			return zero, denied()
-		}
-		if schedule := config.Schedule; schedule != nil {
-			owner, err := q.GetReportingUser(ctx, sqlc.GetReportingUserParams{UserID: schedule.OwnerUserID, OrganizationID: orgID})
-			if err != nil {
-				return zero, accessError(err)
-			}
-			ownerPermissions, err := authz.LoadEffectiveForShare(ctx, q, owner, orgID)
-			if err != nil {
-				return zero, err
-			}
-			grant, err := reportingGrant(ctx, q, ownerPermissions, orgID, a.account.ID, owner)
-			if err != nil {
-				return zero, err
-			}
-			if !grant.CanCreate {
-				return zero, denied()
-			}
-			for _, site := range sites {
-				if !grant.AllSites && !slices.Contains(grant.SiteIds, site) {
-					return zero, denied()
-				}
-			}
 		}
 		row, e := q.UpdateReportingInputs(ctx, sqlc.UpdateReportingInputsParams{OrganizationID: orgID, AccountID: a.account.ID, Revision: expected + 1, UpdatedBy: actorID, SourceRef: source, Configuration: configJSON, SiteIds: sites})
 		if e != nil {

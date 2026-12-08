@@ -15,12 +15,6 @@ import { useFleetInventory } from "@/protoFleet/api/useFleetInventory";
 import { issueOptions } from "@/protoFleet/components/DeviceSetList";
 import NoFilterResultsEmptyState from "@/protoFleet/components/NoFilterResultsEmptyState";
 import NullState from "@/protoFleet/components/NullState";
-import {
-  intersectSiteFilters,
-  isMatchNoneSiteFilter,
-  siteFilterFromActive,
-  useActiveSite,
-} from "@/protoFleet/components/PageHeader/SitePicker";
 import ParentPickerModal from "@/protoFleet/components/ParentPickerModal";
 import { PAGE_SCROLL_CHROME_WIDTH } from "@/protoFleet/constants/layout";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
@@ -45,6 +39,8 @@ import {
   TELEMETRY_FILTER_KEYS,
   type TelemetryFilterKey,
 } from "@/protoFleet/features/fleetManagement/utils/telemetryFilterBounds";
+import { intersectSiteFilters, isMatchNoneSiteFilter, siteFilterFromActive } from "@/protoFleet/routing/siteFilter";
+import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
 import { useFleetStore, useHasPermission } from "@/protoFleet/store";
 import { Alert, Building, Plus } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
@@ -56,6 +52,7 @@ import SegmentedControl from "@/shared/components/SegmentedControl";
 import { pushToast, STATUSES } from "@/shared/features/toaster";
 import useMeasure from "@/shared/hooks/useMeasure";
 import { usePoll } from "@/shared/hooks/usePoll";
+import { countLabel } from "@/shared/utils/countLabel";
 import type { NumericRangeValue } from "@/shared/utils/filterValidation";
 
 const LIST_WRAPPER = "pt-6";
@@ -779,9 +776,7 @@ const FleetBuildingsPage = () => {
                 })
               ) : (
                 <>
-                  {containers.length > 0
-                    ? `${containers.length} ${containers.length === 1 ? "container" : "containers"} · `
-                    : ""}
+                  {containers.length > 0 ? `${countLabel(containers.length, "container")} · ` : ""}
                   {formatListCountLabel(visibleBuildings.length, {
                     unfilteredTotal: totalUnfilteredBuildings,
                     hasActiveFilters,
@@ -969,7 +964,7 @@ const FleetBuildingsPage = () => {
                 targetSiteId,
                 onSuccess: () => {
                   pushToast({
-                    message: `Moved ${count} ${count === 1 ? "building" : "buildings"} to selected site.`,
+                    message: `Moved ${countLabel(count, "building")} to selected site.`,
                     status: STATUSES.success,
                   });
                   fetchBuildings();

@@ -537,10 +537,12 @@ message GetMinerStateCountsRequest {
 
 // Response containing miner state counts
 message GetMinerStateCountsResponse {
-  // Total number of miners matching the filter
+  // Total number of miners matching the filter. Includes the current CT1
+  // modules in the requested scope; the container controller is not a miner.
   int32 total_miners = 1;
 
-  // Counts of miners in different states
+  // Counts of miners in different states. CT1 modules use the site stats
+  // buckets; a module in the unknown state is in total_miners only.
   telemetry.v1.MinerStateCounts state_counts = 2;
 }
 

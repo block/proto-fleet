@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import SettingsEmptyState from "./SettingsEmptyState";
+import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
 
 const meta = {
   title: "Proto Fleet/Settings/SettingsEmptyState",

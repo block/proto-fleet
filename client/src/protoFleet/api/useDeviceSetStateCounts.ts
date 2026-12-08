@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { deviceSetClient } from "@/protoFleet/api/clients";
 import { type DeviceSetStats } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
 import { useAuthErrors } from "@/protoFleet/store";
+import { usePoll } from "@/shared/hooks/usePoll";
 
 interface UseDeviceSetStateCountsOptions {
   deviceSetId: bigint | undefined;
@@ -101,16 +102,18 @@ export const useDeviceSetStateCounts = ({
     fetchStats();
   }, [fetchStats]);
 
-  // Polling
-  useEffect(() => {
-    if (!pollIntervalMs || deviceSetId === undefined) return;
-
-    const intervalId = setInterval(() => {
+  // The effect above makes the first fetch. `fetchData` returns nothing, so
+  // the rate is fixed. The poll starts again when `fetchStats` changes.
+  usePoll({
+    fetchData: () => {
       void fetchStats();
-    }, pollIntervalMs);
-
-    return () => clearInterval(intervalId);
-  }, [pollIntervalMs, deviceSetId, fetchStats]);
+    },
+    params: fetchStats,
+    poll: true,
+    pollIntervalMs,
+    enabled: !!pollIntervalMs && deviceSetId !== undefined,
+    immediate: false,
+  });
 
   const stateCounts: StateCounts | undefined = useMemo(
     () =>

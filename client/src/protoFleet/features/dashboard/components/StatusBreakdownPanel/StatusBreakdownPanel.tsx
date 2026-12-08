@@ -4,6 +4,7 @@ import clsx from "clsx";
 import type { ButtonVariant } from "@/shared/components/Button";
 import Button, { variants } from "@/shared/components/Button";
 import Divider from "@/shared/components/Divider";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export interface StatusBreakdownItem {
   key: string;
@@ -52,7 +53,7 @@ export const StatusBreakdownPanel = ({ items, className }: StatusBreakdownPanelP
               onClick={segment.onClick}
               className={clsx({ "pointer-events-none": !segment.onClick })}
             >
-              {segment.count} {segment.count === 1 ? "miner" : "miners"}
+              {countLabel(segment.count, "miner")}
             </Button>
           ) : null}
 

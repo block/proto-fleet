@@ -6,6 +6,7 @@ import Modal from "@/shared/components/Modal";
 import ModalSelectAllFooter from "@/shared/components/Modal/ModalSelectAllFooter";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import Row from "@/shared/components/Row";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export interface ContainerSelectionModalProps {
   // The readable container catalog, owned by the caller so the scope editor
@@ -100,7 +101,7 @@ const ContainerSelectionModal = ({
           ))}
 
           <ModalSelectAllFooter
-            label={`${selected.length} ${selected.length === 1 ? "container" : "containers"} selected`}
+            label={`${countLabel(selected.length, "container")} selected`}
             onSelectAll={selectAll}
             onSelectNone={() => setDraftSelection(new Set())}
           />
