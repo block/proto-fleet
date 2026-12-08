@@ -166,6 +166,8 @@ func decorateCallerAccess(ctx context.Context, container *pb.Container) {
 		site = &container.Site.Id
 	}
 	container.EmbeddedCapabilities = minerproxy.EmbeddedCapabilities(ctx, site)
+	container.CanReadControllerLogs = authorizeControllerLogs(ctx, site) == nil
+	container.CanReadControllerAudit = authorizeControllerAudit(ctx, site) == nil
 }
 
 func canWriteEquipment(ctx context.Context, container *pb.Container) bool {

@@ -10,6 +10,7 @@ import type { AdapterResolution, MinerAdapter } from "@/protoOS/api/adapters/typ
 import UnsupportedMiner from "@/protoOS/components/UnsupportedMiner";
 import { authTokensFromSlice } from "@/protoOS/store/slices/authSlice";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import type { ControllerRecordsSource } from "@/shared/features/controllerLogs/types";
 import type { MinerMetadata } from "@/shared/types/minerMetadata";
 
 export type MinerHostingMode = "direct" | "fleet";
@@ -40,6 +41,8 @@ type MinerHostingContextType = {
   metadata: MinerHostingMetadata;
   /** The write functions the host allows. Absent means the adapter is not restricted. */
   adapterPolicy?: AdapterPolicy;
+  /** Host source for controller logs and the audit trail. Logs prefers it over the adapter. */
+  controllerRecords?: ControllerRecordsSource;
 };
 
 const PROBING_RESOLUTION: AdapterResolution = {
@@ -79,6 +82,8 @@ type MinerHostingProviderProps = {
   metadata?: MinerHostingMetadata;
   /** Removes the write functions that the host does not allow from the resolved adapter. */
   adapterPolicy?: AdapterPolicy;
+  /** Reads controller records through the host when the adapter transport cannot. */
+  controllerRecords?: ControllerRecordsSource;
 };
 
 export const MinerHostingProvider = ({
@@ -90,6 +95,7 @@ export const MinerHostingProvider = ({
   mode = "direct",
   metadata = EMPTY_METADATA,
   adapterPolicy,
+  controllerRecords,
 }: MinerHostingProviderProps) => {
   // The normalized base is the miner's transport identity: each adapter builds
   // its own generated client for this URL, and the probe fetches against it.
@@ -198,7 +204,7 @@ export const MinerHostingProvider = ({
 
   return (
     <MinerHostingContext.Provider
-      value={{ adapter, resolution, minerRoot, closeButton, onClose, mode, metadata, adapterPolicy }}
+      value={{ adapter, resolution, minerRoot, closeButton, onClose, mode, metadata, adapterPolicy, controllerRecords }}
     >
       {resolution.status === "unsupported" ? (
         <UnsupportedMiner adapterId={resolution.adapterId} closeButton={closeButton} />
