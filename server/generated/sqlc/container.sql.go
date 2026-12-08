@@ -313,6 +313,10 @@ SELECT d.id, d.device_identifier, d.site_id, d.serial_number,
  ha.observed_at AS ha_observed_at, ha.degraded AS ha_degraded,
        COALESCE(d.custom_name, '')::text AS name,
        COALESCE(s.name, '')::text AS site_name,
+       -- Same eligibility as GetProtoMinerProxyTarget. The Fleet Node relay
+       -- serves rigs only, so a node-assigned container is not proxyable.
+       (dp.pairing_status IN ('PAIRED', 'DEFAULT_PASSWORD') AND dd.is_active AND dd.driver_name = 'proto'
+        AND NOT EXISTS (SELECT 1 FROM fleet_node_device fnd WHERE fnd.device_id = d.id AND fnd.org_id = d.org_id))::boolean AS embedded_web_view_available,
        COALESCE(fans.readings, '[]'::jsonb)::jsonb AS fans,
        COALESCE(plant.metrics, 'null'::jsonb)::jsonb AS plant,
        COALESCE(to_jsonb(controls) || jsonb_build_object('controls', COALESCE(control_states.readings, '[]'::jsonb), 'setpoints', COALESCE(setpoints.readings, '[]'::jsonb)), 'null'::jsonb)::jsonb AS controls,
@@ -380,29 +384,30 @@ type ListContainersParams struct {
 }
 
 type ListContainersRow struct {
-	ID               int64
-	DeviceIdentifier string
-	SiteID           sql.NullInt64
-	SerialNumber     sql.NullString
-	MiningGroups     json.RawMessage
-	HaObservedAt     sql.NullTime
-	HaDegraded       sql.NullBool
-	Name             string
-	SiteName         string
-	Fans             json.RawMessage
-	Plant            json.RawMessage
-	Controls         json.RawMessage
-	UnlocatedBoards  json.RawMessage
-	ObservedAt       sql.NullTime
-	TankHealth       json.RawMessage
-	MetricsAt        time.Time
-	HashRateHs       sql.NullFloat64
-	PowerW           sql.NullFloat64
-	TempC            sql.NullFloat64
-	EfficiencyJh     sql.NullFloat64
-	MinTemperatureC  sql.NullFloat64
-	MaxTemperatureC  sql.NullFloat64
-	Coverage         pqtype.NullRawMessage
+	ID                       int64
+	DeviceIdentifier         string
+	SiteID                   sql.NullInt64
+	SerialNumber             sql.NullString
+	MiningGroups             json.RawMessage
+	HaObservedAt             sql.NullTime
+	HaDegraded               sql.NullBool
+	Name                     string
+	SiteName                 string
+	EmbeddedWebViewAvailable bool
+	Fans                     json.RawMessage
+	Plant                    json.RawMessage
+	Controls                 json.RawMessage
+	UnlocatedBoards          json.RawMessage
+	ObservedAt               sql.NullTime
+	TankHealth               json.RawMessage
+	MetricsAt                time.Time
+	HashRateHs               sql.NullFloat64
+	PowerW                   sql.NullFloat64
+	TempC                    sql.NullFloat64
+	EfficiencyJh             sql.NullFloat64
+	MinTemperatureC          sql.NullFloat64
+	MaxTemperatureC          sql.NullFloat64
+	Coverage                 pqtype.NullRawMessage
 }
 
 // Reuse the inventory state projection so cards agree with module lists about
@@ -431,6 +436,7 @@ func (q *Queries) ListContainers(ctx context.Context, arg ListContainersParams) 
 			&i.HaDegraded,
 			&i.Name,
 			&i.SiteName,
+			&i.EmbeddedWebViewAvailable,
 			&i.Fans,
 			&i.Plant,
 			&i.Controls,

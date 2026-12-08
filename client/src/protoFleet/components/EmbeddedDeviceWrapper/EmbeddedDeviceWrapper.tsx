@@ -1,7 +1,7 @@
 import { motion } from "motion/react";
 import { Fragment, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { recallSingleMinerMetadata, type SingleMinerMetadata, type SingleMinerRouteState } from "./routeState";
+import { type EmbeddedDeviceKind, type EmbeddedViewRouteState, recallEmbeddedView, safeReturnTo } from "./routeState";
 import { singleMinerRoutePrefetch } from "@/protoFleet/routePrefetch";
 import { scopedPath } from "@/protoFleet/routing/siteScope";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
@@ -15,7 +15,7 @@ import { prefetchRoutes } from "@/shared/utils/prefetchRoutes";
 const CloseButton = ({ label, onClose }: { label: string; onClose: () => void }) => (
   <div className="flex min-w-0 items-center gap-3">
     <Button
-      ariaLabel="Close miner view"
+      ariaLabel="Close"
       variant={variants.secondary}
       size={sizes.base}
       prefixIcon={<Dismiss />}
@@ -32,10 +32,14 @@ const CloseButton = ({ label, onClose }: { label: string; onClose: () => void })
 // eslint-disable-next-line no-control-regex
 const safePathSegment = (raw: string): string => encodeURIComponent(raw.replace(/[\x00-\x1f\x7f]/g, ""));
 
-const routeMetadata = (state: unknown): SingleMinerMetadata | undefined =>
-  (state as SingleMinerRouteState | null)?.singleMinerMetadata;
+const routeState = (state: unknown): EmbeddedViewRouteState | undefined =>
+  state && typeof state === "object" ? (state as EmbeddedViewRouteState) : undefined;
 
-const SingleMinerWrapper = ({ children }: { children: ReactNode }) => {
+// A bookmarked or shared URL has no origin: close goes to the list for that kind.
+const defaultReturnPath = (kind: EmbeddedDeviceKind | undefined) =>
+  kind === "container" ? "/fleet/buildings" : "/fleet/miners";
+
+const EmbeddedDeviceWrapper = ({ children }: { children: ReactNode }) => {
   const { id: rawId } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -46,7 +50,13 @@ const SingleMinerWrapper = ({ children }: { children: ReactNode }) => {
   const displayId = rawId || "";
   // location.state survives a direct render; the device-keyed cache survives the
   // protoOS loader redirects (which drop navigation state).
-  const cachedMetadata = routeMetadata(location.state) ?? recallSingleMinerMetadata(displayId);
+  const fromState = routeState(location.state);
+  const remembered = recallEmbeddedView(displayId);
+  const cachedMetadata = fromState?.singleMinerMetadata ?? remembered?.singleMinerMetadata;
+  const returnTo =
+    safeReturnTo(fromState?.returnTo) ??
+    safeReturnTo(remembered?.returnTo) ??
+    scopedPath(defaultReturnPath(fromState?.kind ?? remembered?.kind), activeSite);
 
   // Stable identity: useMinerHosting memoizes on `metadata`, so a fresh object
   // every render would bust that memo for every embedded consumer.
@@ -99,7 +109,7 @@ const SingleMinerWrapper = ({ children }: { children: ReactNode }) => {
           onAnimationComplete={() => {
             if (isClosing && !hasNavigatedOnClose.current) {
               hasNavigatedOnClose.current = true;
-              navigate(scopedPath("/fleet/miners", activeSite));
+              navigate(returnTo);
             }
           }}
         >
@@ -115,4 +125,4 @@ const SingleMinerWrapper = ({ children }: { children: ReactNode }) => {
   );
 };
 
-export default SingleMinerWrapper;
+export default EmbeddedDeviceWrapper;

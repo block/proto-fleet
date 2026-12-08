@@ -40,10 +40,10 @@ import {
 import { MiningAssetKind } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import { DeviceStatus } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import { useModuleHashboards } from "@/protoFleet/api/useModuleHashboards";
+import { useOpenMinerView } from "@/protoFleet/components/EmbeddedDeviceWrapper/useOpenMinerView";
 import ListPagination from "@/protoFleet/components/ListPagination";
 import MinerSearchInput from "@/protoFleet/components/MinerSearchInput";
 import NoFilterResultsEmptyState from "@/protoFleet/components/NoFilterResultsEmptyState";
-import { useOpenMinerView } from "@/protoFleet/components/SingleMinerWrapper/useOpenMinerView";
 import { ProtoFleetStatusModal } from "@/protoFleet/components/StatusModal";
 import { PAGE_SCROLL_CHROME_WIDTH } from "@/protoFleet/constants/layout";
 import { AuthenticateMiners } from "@/protoFleet/features/auth/components/AuthenticateMiners";

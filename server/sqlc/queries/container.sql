@@ -29,6 +29,10 @@ SELECT d.id, d.device_identifier, d.site_id, d.serial_number,
  ha.observed_at AS ha_observed_at, ha.degraded AS ha_degraded,
        COALESCE(d.custom_name, '')::text AS name,
        COALESCE(s.name, '')::text AS site_name,
+       -- Same eligibility as GetProtoMinerProxyTarget. The Fleet Node relay
+       -- serves rigs only, so a node-assigned container is not proxyable.
+       (dp.pairing_status IN ('PAIRED', 'DEFAULT_PASSWORD') AND dd.is_active AND dd.driver_name = 'proto'
+        AND NOT EXISTS (SELECT 1 FROM fleet_node_device fnd WHERE fnd.device_id = d.id AND fnd.org_id = d.org_id))::boolean AS embedded_web_view_available,
        COALESCE(fans.readings, '[]'::jsonb)::jsonb AS fans,
        COALESCE(plant.metrics, 'null'::jsonb)::jsonb AS plant,
        COALESCE(to_jsonb(controls) || jsonb_build_object('controls', COALESCE(control_states.readings, '[]'::jsonb), 'setpoints', COALESCE(setpoints.readings, '[]'::jsonb)), 'null'::jsonb)::jsonb AS controls,

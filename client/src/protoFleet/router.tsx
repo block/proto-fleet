@@ -3,7 +3,7 @@ import { lazy, ReactNode } from "react";
 import { createBrowserRouter, LoaderFunction, LoaderFunctionArgs, Navigate, Outlet, redirect } from "react-router-dom";
 
 import App from "./components/App";
-import SingleMinerWrapper from "./components/SingleMinerWrapper";
+import EmbeddedDeviceWrapper from "./components/EmbeddedDeviceWrapper";
 import {
   importAccountInvitation,
   importAccountRoutes,
@@ -275,16 +275,16 @@ const router = createBrowserRouter([
 
   createRoute("/maintenance", <MaintenancePage />),
 
-  // Single miner (fullscreen - protoOS routes handle layout). SingleMinerWrapper
+  // Single miner (fullscreen - protoOS routes handle layout). EmbeddedDeviceWrapper
   // wraps the parent Outlet so it stays mounted across tab navigations — the
   // protoOS tabs redirect via loaders, which would otherwise remount it (and
   // replay its open animation) on every tab.
   {
     ...createRoute(
       "/miners/:id",
-      <SingleMinerWrapper>
+      <EmbeddedDeviceWrapper>
         <Outlet />
-      </SingleMinerWrapper>,
+      </EmbeddedDeviceWrapper>,
       { fullscreen: true },
     ),
     children: singleMinerRoutes,

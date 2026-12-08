@@ -66,7 +66,7 @@ export const containerRoutePrefetch: readonly RouteImporter[] = [
 ];
 
 // Section tier for protoFleet — embeds this router under /miners/:id/*.
-// SingleMinerWrapper triggers this on mount so KPI tabs, Logs,
+// EmbeddedDeviceWrapper triggers this on mount so KPI tabs, Logs,
 // Systems, and per-miner Settings are warm. Composes the global,
 // container, and settings tiers plus the hashboard detail screen, so
 // new tier entries flow through automatically.

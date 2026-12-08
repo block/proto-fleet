@@ -226,7 +226,7 @@ vi.mock("@/shared/hooks/useNavigate", () => ({
   useNavigate: () => mockNavigate,
 }));
 
-vi.mock("@/protoFleet/components/SingleMinerWrapper/useOpenMinerView", () => ({
+vi.mock("@/protoFleet/components/EmbeddedDeviceWrapper/useOpenMinerView", () => ({
   useOpenMinerView: () => mockOpenMinerView,
 }));
 
