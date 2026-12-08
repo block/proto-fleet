@@ -67,6 +67,13 @@ func NewClient(apiKey, clientID string) *Client {
 	}
 }
 
+// WithBaseURL makes the client send its requests to baseURL and not to the
+// Foreman API. A test uses it to read a local Foreman stand-in.
+func (c *Client) WithBaseURL(baseURL string) *Client {
+	c.baseURL = baseURL
+	return c
+}
+
 // ListMiners fetches all miners for the client, handling pagination.
 func (c *Client) ListMiners(ctx context.Context) ([]Miner, error) {
 	var all []Miner
