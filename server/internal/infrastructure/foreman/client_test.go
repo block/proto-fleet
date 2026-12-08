@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 
@@ -216,4 +217,37 @@ func TestListMiners_DecodesTagsAsStrings(t *testing.T) {
 	require.Len(t, miners, 2)
 	assert.Equal(t, []string{"replace-fan", "row-a"}, miners[0].Tags)
 	assert.Empty(t, miners[1].Tags)
+}
+
+func TestListMiners_ReadsMoreThan20000Miners(t *testing.T) {
+	// Arrange
+	const total = 20500
+	var largestLimit atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		if int32(limit) > largestLimit.Load() { //nolint:gosec // test value
+			largestLimit.Store(int32(limit)) //nolint:gosec // test value
+		}
+		resp := PaginatedMinersResponse{Limit: limit, Offset: offset, Total: total}
+		for id := offset; id < offset+limit && id < total; id++ {
+			resp.Results = append(resp.Results, Miner{ID: id + 1})
+		}
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+	defer server.Close()
+
+	client := NewClient("key", "456")
+	client.baseURL = server.URL
+
+	// Act
+	miners, err := client.ListMiners(context.Background())
+
+	// Assert
+	require.NoError(t, err)
+	assert.Len(t, miners, total)
+	assert.Equal(t, total, miners[total-1].ID)
+	// The Foreman API accepts a maximum of 500 miners for each page.
+	assert.Equal(t, int32(500), largestLimit.Load())
 }
