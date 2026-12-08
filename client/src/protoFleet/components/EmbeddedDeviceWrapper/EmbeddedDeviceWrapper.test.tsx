@@ -5,10 +5,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import EmbeddedDeviceWrapper from "./EmbeddedDeviceWrapper";
 import { type EmbeddedViewRouteState, rememberEmbeddedView, safeReturnTo } from "./routeState";
+import { EmbeddedCapability } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 // eslint-disable-next-line no-restricted-imports -- the wrapper hosts the protoOS close button slot
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 
-const HostedClose = () => <>{useMinerHosting().closeButton}</>;
+const mocks = vi.hoisted(() => ({ getContainer: vi.fn() }));
+vi.mock("@/protoFleet/api/clients", () => ({ containersClient: { getContainer: mocks.getContainer } }));
+
+const HostedClose = () => {
+  const { closeButton, adapterPolicy } = useMinerHosting();
+  return (
+    <>
+      {closeButton}
+      <span data-testid="policy">{adapterPolicy ? [...adapterPolicy.allowed].join(",") || "read-only" : "none"}</span>
+    </>
+  );
+};
 
 const Origin = () => {
   const location = useLocation();
@@ -51,6 +63,7 @@ describe("safeReturnTo", () => {
 
 describe("EmbeddedDeviceWrapper close", () => {
   beforeEach(() => {
+    mocks.getContainer.mockReset().mockReturnValue(new Promise(() => undefined));
     // Keep adapter resolution pending so the hosted children stay rendered.
     vi.stubGlobal(
       "fetch",
@@ -90,7 +103,46 @@ describe("EmbeddedDeviceWrapper close", () => {
   });
 });
 
+describe("EmbeddedDeviceWrapper policy", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise(() => undefined)),
+    );
+    mocks.getContainer.mockReset();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("allows no write function for a container until Fleet returns its capabilities", async () => {
+    let resolve: (value: unknown) => void = () => undefined;
+    mocks.getContainer.mockReturnValue(new Promise((done) => (resolve = done)));
+    renderEmbedded({ pathname: "/miners/ct-4/home", state: { kind: "container" } });
+    expect(screen.getByTestId("policy")).toHaveTextContent("read-only");
+    resolve({ container: { id: 7n, name: "CT South", embeddedCapabilities: [EmbeddedCapability.MINING] } });
+    expect(await screen.findByText("mining")).toBeInTheDocument();
+    expect(screen.getByText("CT South")).toBeInTheDocument();
+  });
+
+  it("keeps a read-only policy for a container that Fleet cannot describe", async () => {
+    mocks.getContainer.mockRejectedValue(new Error("not found"));
+    renderEmbedded({ pathname: "/miners/ct-5/home", state: { kind: "module" } });
+    await vi.waitFor(() => expect(mocks.getContainer).toHaveBeenCalled());
+    expect(screen.getByTestId("policy")).toHaveTextContent("read-only");
+  });
+
+  it("passes no policy for an ordinary miner", async () => {
+    mocks.getContainer.mockRejectedValue(new Error("not found"));
+    renderEmbedded("/miners/rig-1/home");
+    await vi.waitFor(() => expect(mocks.getContainer).toHaveBeenCalled());
+    expect(screen.getByTestId("policy")).toHaveTextContent("none");
+  });
+});
+
 describe("EmbeddedDeviceWrapper", () => {
+  beforeEach(() => {
+    mocks.getContainer.mockReset().mockReturnValue(new Promise(() => undefined));
+  });
+
   it("remounts the hosted subtree when the miner id changes", () => {
     const onMount = vi.fn();
     const Child = () => {

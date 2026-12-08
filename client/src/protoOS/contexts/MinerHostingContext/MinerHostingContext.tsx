@@ -4,6 +4,7 @@ import { createMdkV1Definition } from "@/protoOS/api/adapters/mdkV1/definition";
 import { MdkV1Adapter } from "@/protoOS/api/adapters/mdkV1/MdkV1Adapter";
 import { createMdkV2Ct1Definition, mdkV2Definition } from "@/protoOS/api/adapters/mdkV2/definition";
 import { MdkV2Adapter } from "@/protoOS/api/adapters/mdkV2/MdkV2Adapter";
+import { type AdapterPolicy, applyAdapterPolicy } from "@/protoOS/api/adapters/policy";
 import { resolveMinerAdapter } from "@/protoOS/api/adapters/resolveMinerAdapter";
 import type { AdapterResolution, MinerAdapter } from "@/protoOS/api/adapters/types";
 import UnsupportedMiner from "@/protoOS/components/UnsupportedMiner";
@@ -37,6 +38,8 @@ type MinerHostingContextType = {
   onClose?: () => void;
   mode: MinerHostingMode;
   metadata: MinerHostingMetadata;
+  /** The write functions the host allows. Absent means the adapter is not restricted. */
+  adapterPolicy?: AdapterPolicy;
 };
 
 const PROBING_RESOLUTION: AdapterResolution = {
@@ -74,6 +77,8 @@ type MinerHostingProviderProps = {
   onClose?: () => void;
   mode?: MinerHostingMode;
   metadata?: MinerHostingMetadata;
+  /** Removes the write functions that the host does not allow from the resolved adapter. */
+  adapterPolicy?: AdapterPolicy;
 };
 
 export const MinerHostingProvider = ({
@@ -84,6 +89,7 @@ export const MinerHostingProvider = ({
   onClose,
   mode = "direct",
   metadata = EMPTY_METADATA,
+  adapterPolicy,
 }: MinerHostingProviderProps) => {
   // The normalized base is the miner's transport identity: each adapter builds
   // its own generated client for this URL, and the probe fetches against it.
@@ -116,7 +122,15 @@ export const MinerHostingProvider = ({
   // `probing` instead of flashing the prior miner's adapter (a stale-adapter
   // flash). Mode is part of the key because it selects the credential the adapter
   // is built with, so a mode flip must not surface an adapter carrying the wrong one.
-  const resolution = resolved.url === url && resolved.mode === mode ? resolved.resolution : PROBING_RESOLUTION;
+  const currentResolution = resolved.url === url && resolved.mode === mode ? resolved.resolution : PROBING_RESOLUTION;
+  // Consumers read the adapter from either field, so both carry the policy.
+  const resolution = useMemo<AdapterResolution>(
+    () =>
+      currentResolution.status === "ready" && adapterPolicy
+        ? { ...currentResolution, adapter: applyAdapterPolicy(currentResolution.adapter, adapterPolicy) }
+        : currentResolution,
+    [currentResolution, adapterPolicy],
+  );
   const adapter = resolution.status === "ready" ? resolution.adapter : null;
 
   const retry = useCallback(() => {
@@ -183,7 +197,9 @@ export const MinerHostingProvider = ({
   useResetDeviceStateOnMinerChange(baseUrl);
 
   return (
-    <MinerHostingContext.Provider value={{ adapter, resolution, minerRoot, closeButton, onClose, mode, metadata }}>
+    <MinerHostingContext.Provider
+      value={{ adapter, resolution, minerRoot, closeButton, onClose, mode, metadata, adapterPolicy }}
+    >
       {resolution.status === "unsupported" ? (
         <UnsupportedMiner adapterId={resolution.adapterId} closeButton={closeButton} />
       ) : resolution.status === "unreachable" ? (

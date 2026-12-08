@@ -18,8 +18,10 @@ interface AppNavigationItemsProps {
 const AppNavigationItems = ({ onClick, pageName }: AppNavigationItemsProps) => {
   const [showAccordionItems, setShowAccordionItems] = useState(pageName.startsWith("settings"));
   const [showAccordionExpand, setShowAccordionExpand] = useState(false);
-  const { isFleetHosted } = useMinerHosting();
+  const { adapter, isFleetHosted } = useMinerHosting();
   const deviceType = useDeviceType();
+  // The proxied CT1 REST API has no bounded log stream, so Logs would be empty.
+  const showLogs = !(isFleetHosted && deviceType === "container" && !adapter?.getControllerLogs);
   const homeNavigationItem = deviceType === "container" ? navigationItems.containerHome : navigationItems.home;
   const isHomePage = ["", "hashrate", "efficiency", "power-usage", "temperature"].includes(pageName);
 
@@ -56,7 +58,9 @@ const AppNavigationItems = ({ onClick, pageName }: AppNavigationItemsProps) => {
           <NavigationItem id={navigationItems.pools} text="Pools" onClick={handleClick} pageName={pageName} />
         </>
       ) : null}
-      <NavigationItem id={navigationItems.logs} text="Logs" onClick={handleClick} pageName={pageName} />
+      {showLogs ? (
+        <NavigationItem id={navigationItems.logs} text="Logs" onClick={handleClick} pageName={pageName} />
+      ) : null}
       <NavigationItem
         suffixIcon={
           showAccordionExpand || showAccordionItems ? (

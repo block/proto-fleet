@@ -1,6 +1,7 @@
 import { motion } from "motion/react";
 import { Fragment, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useEmbeddedContainerAccess } from "./embeddedPolicy";
 import { type EmbeddedDeviceKind, type EmbeddedViewRouteState, recallEmbeddedView, safeReturnTo } from "./routeState";
 import { singleMinerRoutePrefetch } from "@/protoFleet/routePrefetch";
 import { scopedPath } from "@/protoFleet/routing/siteScope";
@@ -53,16 +54,18 @@ const EmbeddedDeviceWrapper = ({ children }: { children: ReactNode }) => {
   const fromState = routeState(location.state);
   const remembered = recallEmbeddedView(displayId);
   const cachedMetadata = fromState?.singleMinerMetadata ?? remembered?.singleMinerMetadata;
+  const kind = fromState?.kind ?? remembered?.kind;
   const returnTo =
     safeReturnTo(fromState?.returnTo) ??
     safeReturnTo(remembered?.returnTo) ??
-    scopedPath(defaultReturnPath(fromState?.kind ?? remembered?.kind), activeSite);
+    scopedPath(defaultReturnPath(kind), activeSite);
+  const { name: containerName, policy: adapterPolicy } = useEmbeddedContainerAccess(displayId, kind);
 
   // Stable identity: useMinerHosting memoizes on `metadata`, so a fresh object
   // every render would bust that memo for every embedded consumer.
   const metadata = useMemo(
     () => ({
-      minerName: cachedMetadata?.minerName ?? displayId,
+      minerName: cachedMetadata?.minerName ?? containerName ?? displayId,
       ipAddress: cachedMetadata?.ipAddress,
       macAddress: cachedMetadata?.macAddress,
       firmwareVersion: cachedMetadata?.firmwareVersion,
@@ -70,7 +73,7 @@ const EmbeddedDeviceWrapper = ({ children }: { children: ReactNode }) => {
       building: cachedMetadata?.building,
       rack: cachedMetadata?.rack,
     }),
-    [cachedMetadata, displayId],
+    [cachedMetadata, containerName, displayId],
   );
 
   const handleClose = useCallback(() => setIsClosing(true), []);
@@ -94,6 +97,7 @@ const EmbeddedDeviceWrapper = ({ children }: { children: ReactNode }) => {
       onClose={handleClose}
       mode="fleet"
       metadata={metadata}
+      adapterPolicy={adapterPolicy}
     >
       <div className="min-h-screen bg-surface-base text-text-primary" data-testid="single-miner-surface">
         {/* Mirror the full-screen modal: slide/fade in on open, then finish the
