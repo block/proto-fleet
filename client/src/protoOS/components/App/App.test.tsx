@@ -80,7 +80,8 @@ vi.mock("@/protoOS/api/hooks/useMiningStatus", () => ({
   useMiningStatus: (params: unknown) => mocks.useMiningStatus(params),
 }));
 
-vi.mock("@/protoOS/api/hooks/useSystemInfo", () => ({
+vi.mock(import("@/protoOS/api/hooks/useSystemInfo"), async (importOriginal) => ({
+  ...(await importOriginal()),
   useSystemInfo: (params: unknown) => mocks.useSystemInfo(params),
 }));
 
