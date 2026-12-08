@@ -126,6 +126,16 @@ func TestGetContainerCurrentSite(t *testing.T) {
 	require.Len(t, response.Msg.Container.Fans, 1)
 	require.Equal(t, 25.0, *response.Msg.Container.Fans[0].SpeedPercent)
 	require.Equal(t, true, *response.Msg.Container.Controls.Controls[0].Enabled)
+	require.Empty(t, response.Msg.Container.EmbeddedCapabilities, "a read-only role holds no embedded write capability")
+	operator := withPermissions(append(append([]string{}, read...), authz.PermMinerStartMining, authz.PermMinerStopMining))
+	mining := []pb.EmbeddedCapability{pb.EmbeddedCapability_EMBEDDED_CAPABILITY_MINING}
+	response, err = handler.GetContainer(operator, request)
+	require.NoError(t, err)
+	require.Equal(t, mining, response.Msg.Container.EmbeddedCapabilities)
+	listed, err := handler.ListContainers(operator, connect.NewRequest(&pb.ListContainersRequest{}))
+	require.NoError(t, err)
+	require.Len(t, listed.Msg.Containers, 1)
+	require.Equal(t, mining, listed.Msg.Containers[0].EmbeddedCapabilities)
 	for _, tc := range []struct {
 		name        string
 		assignments []authz.Assignment
