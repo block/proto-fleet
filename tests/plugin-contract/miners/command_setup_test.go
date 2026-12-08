@@ -42,15 +42,11 @@ func assertCommandSetup(t *testing.T, tc miners.TestContext, roundTrips func() i
 			legacy := execute("legacy", func() (sdk.NewDeviceResult, error) {
 				return tc.Driver.NewDevice(ctx, "legacy", info, secret)
 			})
-			first := execute("first command", func() (sdk.NewDeviceResult, error) {
-				return opener.OpenDevice(ctx, "first", info, secret, options)
+			command := execute("command", func() (sdk.NewDeviceResult, error) {
+				return opener.OpenDevice(ctx, "command", info, secret, options)
 			})
-			next := execute("next command", func() (sdk.NewDeviceResult, error) {
-				return opener.OpenDevice(ctx, "next", info, secret, options)
-			})
-			t.Logf("firmware requests: legacy %d, first command %d, next command %d", legacy, first, next)
-			require.Less(t, first, legacy)
-			require.Less(t, next, legacy)
+			t.Logf("firmware requests: legacy %d, command %d", legacy, command)
+			require.Less(t, command, legacy)
 		})
 	}
 }

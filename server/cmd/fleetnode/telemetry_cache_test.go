@@ -59,6 +59,8 @@ func TestTelemetryReplacesChangedDevice(t *testing.T) {
 		"address":            func(r *telemetrypb.FleetNodeTelemetryRequest) { r.IpAddress = "10.0.0.6" },
 		"credentials":        func(r *telemetrypb.FleetNodeTelemetryRequest) { r.CredentialPassword = []byte("changed") },
 		"new custody epoch":  func(r *telemetrypb.FleetNodeTelemetryRequest) { r.SessionScope = make([]byte, 32) },
+		"RPC port":           func(r *telemetrypb.FleetNodeTelemetryRequest) { r.RpcPort = 9443 },
+		"RPC TLS":            func(r *telemetrypb.FleetNodeTelemetryRequest) { r.RpcTls = true },
 		"alternate endpoint": func(r *telemetrypb.FleetNodeTelemetryRequest) { r.Endpoints[1].Host = "10.0.0.22" },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -66,9 +68,12 @@ func TestTelemetryReplacesChangedDevice(t *testing.T) {
 			fetcher := newHandleTestTelemetryFetcher(t, newHandleTestGRPCDriver(t, impl), newCleanupTestPool(t, 4))
 			fetcher.minerSecrets = telemetryTestSecrets{}
 			req := handleTestTelemetryRequest()
-			req.Endpoints = []*commonpb.DeviceEndpoint{
-				{Id: "a", DeviceKey: "opaque", Host: req.IpAddress, Port: 8080, UrlScheme: "http", RpcPort: 9095},
-				{Id: "b", DeviceKey: "opaque", Host: "10.0.0.12", Port: 8080, UrlScheme: "http", RpcPort: 9095},
+			req.RpcPort = 9095
+			if name == "alternate endpoint" {
+				req.Endpoints = []*commonpb.DeviceEndpoint{
+					{Id: "a", DeviceKey: "opaque", Host: req.IpAddress, Port: 8080, UrlScheme: "http", RpcPort: 9095},
+					{Id: "b", DeviceKey: "opaque", Host: "10.0.0.12", Port: 8080, UrlScheme: "http", RpcPort: 9095},
+				}
 			}
 			_, err := fetcher.Fetch(t.Context(), req)
 			require.NoError(t, err)
@@ -245,18 +250,4 @@ func TestTelemetryEvictsFailedAndAbandonedDevices(t *testing.T) {
 			require.Eventually(t, func() bool { return impl.closed.Load() == 2 }, time.Second, time.Millisecond)
 		})
 	}
-}
-
-func TestTelemetryFingerprintIncludesRPCEndpoint(t *testing.T) {
-	info := sdk.DeviceInfo{Host: "10.0.0.2", Port: 8080, URLScheme: "http", RPCPort: 9095}
-	first, err := telemetryClientFingerprint(info, sdk.SecretBundle{}, nil)
-	require.NoError(t, err)
-	info.RPCPort = 9443
-	second, err := telemetryClientFingerprint(info, sdk.SecretBundle{}, nil)
-	require.NoError(t, err)
-	require.NotEqual(t, first, second)
-	info.RPCTLS = true
-	third, err := telemetryClientFingerprint(info, sdk.SecretBundle{}, nil)
-	require.NoError(t, err)
-	require.NotEqual(t, second, third)
 }

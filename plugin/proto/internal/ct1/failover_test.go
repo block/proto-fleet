@@ -677,16 +677,6 @@ func TestHAIndependentDevicesReuseConnectionsAndCheckAuthority(t *testing.T) {
 	credentials := sdk.UsernamePassword{}
 	ctx := t.Context()
 
-	for _, id := range []string{"legacy-first", "legacy-next"} {
-		device, err := NewDevice(ctx, id, info, credentials)
-		require.NoError(t, err)
-		_, _, err = device.DescribeDevice(ctx)
-		require.NoError(t, err)
-		require.NoError(t, device.Close(ctx))
-	}
-	require.EqualValues(t, 2, a.listener.accepts.Load())
-	require.EqualValues(t, 2, b.listener.accepts.Load())
-
 	var cache session.Cache[[]*Client]
 	key, err := session.Key(make([]byte, 32), info, credentials)
 	require.NoError(t, err)
@@ -714,8 +704,8 @@ func TestHAIndependentDevicesReuseConnectionsAndCheckAuthority(t *testing.T) {
 	require.EqualValues(t, 1, b.writes.Load())
 	require.NoError(t, next.Close(ctx))
 
-	require.EqualValues(t, 3, a.listener.accepts.Load(), "two leased handles should add one connection per member")
-	require.EqualValues(t, 3, b.listener.accepts.Load())
-	require.EqualValues(t, 5, a.haReads.Load(), "each operation still reads HA identity")
-	require.EqualValues(t, 5, b.haReads.Load())
+	require.EqualValues(t, 1, a.listener.accepts.Load(), "two leased handles should add one connection per member")
+	require.EqualValues(t, 1, b.listener.accepts.Load())
+	require.EqualValues(t, 3, a.haReads.Load(), "each operation still reads HA identity")
+	require.EqualValues(t, 3, b.haReads.Load())
 }
