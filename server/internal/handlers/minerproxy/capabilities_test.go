@@ -52,13 +52,14 @@ func TestEmbeddedCapabilitiesUseEveryRoutePermissionAtTheSite(t *testing.T) {
 		[]containerspb.EmbeddedCapability{containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_IDENTIFY},
 		capabilitiesFor(authz.ScopeOrg, nil, authz.PermMinerBlinkLED), "plant controls also need cooling mode")
 
-	all := capabilitiesFor(authz.ScopeOrg, nil, authz.PermMinerStartMining, authz.PermMinerStopMining, authz.PermMinerBlinkLED, authz.PermMinerSetPowerTarget, authz.PermMinerSetCoolingMode)
+	all := capabilitiesFor(authz.ScopeOrg, nil, authz.PermMinerStartMining, authz.PermMinerStopMining, authz.PermMinerBlinkLED, authz.PermMinerSetPowerTarget, authz.PermMinerSetCoolingMode, authz.PermContainerPowerFeed)
 	require.Equal(t, []containerspb.EmbeddedCapability{
 		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_MINING,
 		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_IDENTIFY,
 		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_POWER_TARGET,
 		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_PLANT_CONTROLS,
 		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_PLANT_ALARMS,
+		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_POWER_FEEDS,
 		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_RUN_IN,
 	}, all)
 	for capability := range containerspb.EmbeddedCapability_name {

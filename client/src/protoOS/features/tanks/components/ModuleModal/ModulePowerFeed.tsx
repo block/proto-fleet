@@ -5,20 +5,14 @@ import Button from "@/shared/components/Button";
 import PowerFeedCard from "@/shared/components/PowerFeedCard";
 import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 
-// Fleet's miner proxy forwards none of the power-feed routes. Fleet's module
-// page reads and controls the same feed through its own command path.
-export const HOSTED_POWER_FEED_REASON =
-  "Power feed readings need a direct connection to the controller. In Fleet, the module's page shows its power feed.";
-
 /** The feed that supplies one module, read live from the controller on open and on refresh. */
 export default function ModulePowerFeed({ module, tank }: { module: ModuleNode; tank: TankNode }) {
-  const { adapter, isFleetHosted } = useMinerHosting();
+  const { adapter } = useMinerHosting();
   const read = adapter?.getModulePowerFeed?.bind(adapter);
   const target = modulePowerFeedTarget(module, tank);
-  const feed = useModulePowerFeed(read, target, !isFleetHosted);
+  const feed = useModulePowerFeed(read, target, true);
   if (!read || !target) return null;
 
-  if (isFleetHosted) return <p className="text-300 text-text-primary-70">{HOSTED_POWER_FEED_REASON}</p>;
   if (feed.data) {
     const readAt = formatTimestamp(feed.data.observedAt.getTime() / 1000, { includeSeconds: true });
     return (

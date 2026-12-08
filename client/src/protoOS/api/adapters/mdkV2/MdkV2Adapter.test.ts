@@ -833,7 +833,7 @@ describe("MdkV2Adapter", () => {
     expect(settings.setpoints[0]).toMatchObject({ value: 0, min: undefined, max: undefined });
     await adapter.setContainerControl("coolant_pump", false);
     expect(control).toHaveBeenCalledWith({ name: "coolant_pump" }, { enabled: false }, expect.anything());
-    await adapter.setPowerFeedState!("pdu-1-outlet-03", false);
+    await adapter.setPowerFeedState("pdu-1-outlet-03", false);
     expect(feed).toHaveBeenCalledWith({ powerFeedId: "pdu-1-outlet-03" }, { disabled: true }, expect.anything());
     await expect(adapter.setContainerSetpoint("temperature", Infinity)).rejects.toThrow("finite");
     await expect(adapter.setContainerSetpoint("temperature", 1e99)).rejects.toThrow("finite");
@@ -1991,20 +1991,19 @@ describe("MdkV2Adapter", () => {
   });
 
   describe("outlet switches", () => {
-    test("are not offered on the REST client, which Fleet's miner proxy does not forward them for", () => {
-      const adapter = new MdkV2Adapter(client({ powerServiceSetPowerFeedState: vi.fn() }));
-      expect(adapter.setPowerFeedState).toBeUndefined();
-      expect(adapter.getActivePowerRecoveryCycle).toBeUndefined();
+    test("are offered on the REST client, which Fleet's miner proxy forwards them for", async () => {
+      const feed = vi.fn().mockResolvedValue({ data: {} });
+      const adapter = new MdkV2Adapter(client({ powerServiceSetPowerFeedState: feed }));
+      await adapter.setPowerFeedState("pdu-1-outlet-03", true);
+      expect(feed).toHaveBeenCalledWith({ powerFeedId: "pdu-1-outlet-03" }, { disabled: false }, expect.anything());
     });
 
     test("read no recovery cycle from firmware without the read, and throw other failures", async () => {
       const read = vi.fn().mockRejectedValueOnce({ error: { code: Code.Unimplemented } });
-      const adapter = new MdkV2Adapter(
-        client({ powerServiceGetActivePowerRecoveryCycle: read, telemetryServiceFollowAsicHealth: vi.fn() }),
-      );
-      await expect(adapter.getActivePowerRecoveryCycle!()).resolves.toBeNull();
+      const adapter = new MdkV2Adapter(client({ powerServiceGetActivePowerRecoveryCycle: read }));
+      await expect(adapter.getActivePowerRecoveryCycle()).resolves.toBeNull();
       read.mockRejectedValueOnce({ error: { code: Code.Unavailable } });
-      await expect(adapter.getActivePowerRecoveryCycle!()).rejects.toBeDefined();
+      await expect(adapter.getActivePowerRecoveryCycle()).rejects.toBeDefined();
     });
   });
 
