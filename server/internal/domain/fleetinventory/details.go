@@ -95,7 +95,7 @@ func (s *Service) enrich(ctx context.Context, orgID int64, rows []listRow, items
 				v = sql.NullInt64{Int64: *site, Valid: true}
 			}
 			return allows(scopes, v), nil
-		})
+		}, s.containerWebRelay)
 		if err != nil {
 			return err
 		}

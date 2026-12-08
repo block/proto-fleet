@@ -61,7 +61,20 @@ func TestContainerPersistenceAndMinerSeparation(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, remoteRows[0], remoteDetail, "native details must not require a FleetNode proxy")
 	require.Positive(t, remoteDetail.Id)
-	require.False(t, remoteDetail.EmbeddedWebViewAvailable, "the Fleet Node relay does not proxy containers")
+	require.False(t, remoteDetail.EmbeddedWebViewAvailable, "a node that did not discover the controller cannot relay it")
+	_, err = db.ExecContext(ctx, `UPDATE discovered_device SET discovered_by_fleet_node_id=$1 WHERE device_identifier='ct1'`, nodeID)
+	require.NoError(t, err)
+	relay := &containerRelayStub{}
+	relayed := containers.NewService(sqlstores.NewSQLContainerStore(db)).WithContainerWebRelay(relay)
+	oldNode, err := relayed.Get(ctx, orgID, "ct1", allow)
+	require.NoError(t, err)
+	require.False(t, oldNode.EmbeddedWebViewAvailable, "a node that does not relay containers falls back to the native page")
+	relay.nodeID = nodeID
+	relayedDetail, err := relayed.Get(ctx, orgID, "ct1", allow)
+	require.NoError(t, err)
+	require.True(t, relayedDetail.EmbeddedWebViewAvailable, "a live node that relays containers opens the embedded view")
+	_, err = db.ExecContext(ctx, `UPDATE discovered_device SET discovered_by_fleet_node_id=NULL WHERE device_identifier='ct1'`)
+	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, `DELETE FROM fleet_node_device WHERE fleet_node_id=$1`, nodeID)
 	require.NoError(t, err)
 	for _, status := range []string{"AUTHENTICATION_NEEDED", "DEFAULT_PASSWORD", "PAIRED"} {
@@ -216,4 +229,10 @@ func TestContainerPersistenceAndMinerSeparation(t *testing.T) {
 	rows, err = service.List(ctx, orgID, nil, false, allow)
 	require.NoError(t, err)
 	require.Empty(t, rows)
+}
+
+type containerRelayStub struct{ nodeID int64 }
+
+func (s *containerRelayStub) SupportsContainerWeb(fleetNodeID int64) bool {
+	return s.nodeID != 0 && fleetNodeID == s.nodeID
 }

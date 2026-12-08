@@ -26,6 +26,7 @@ const (
 	MaxMinerWebResponseBytes             = 64 << 20
 	MinerWebChunkBytes                   = 64 << 10
 	minerWebProtocolVersion              = pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V8
+	containerWebProtocolVersion          = pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V21
 )
 
 type minerWebResult struct {
@@ -50,6 +51,22 @@ func (r *Registry) SupportsMinerWeb(fleetNodeID int64) bool {
 // records early protocol rejections. Use SupportsMinerWeb for display.
 func (r *Registry) SupportsMinerWebForDispatch(fleetNodeID int64) bool {
 	return r.SupportsCommandProtocolVersion(fleetNodeID, minerWebProtocolVersion)
+}
+
+// SupportsContainerWeb reports whether the live connection relays the CT1
+// container web view. The node must know the MDK v2 allowlist and the
+// controller identity check. Use SupportsContainerWebForDispatch before a send.
+func (r *Registry) SupportsContainerWeb(fleetNodeID int64) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	conn := r.conns[fleetNodeID]
+	return conn != nil && conn.maxCommandProtocolVersion >= containerWebProtocolVersion
+}
+
+// SupportsContainerWebForDispatch checks the live connection before a container
+// relay and records early protocol rejections.
+func (r *Registry) SupportsContainerWebForDispatch(fleetNodeID int64) bool {
+	return r.SupportsCommandProtocolVersion(fleetNodeID, containerWebProtocolVersion)
 }
 
 // SendMinerWeb collects response frames separately from the small terminal ack.

@@ -155,3 +155,71 @@ func TestNodeClientIncludesReadPostAndRejectsEncodedPaths(t *testing.T) {
 	request.Query = strings.Repeat("x", 8193)
 	require.Error(t, ValidateNodeWebRequest(request))
 }
+
+func nodeContainerRequest(method, path string) *pb.MinerWebRequest {
+	return &pb.MinerWebRequest{
+		Target: &pb.MinerConnectionDescriptor{DeviceClass: 2, DeviceIdentifier: "ct1", DriverName: "proto", IpAddress: "10.0.0.20", Port: "80", UrlScheme: "http", SerialNumber: "ct1-controller"},
+		Method: method, Path: path, Timeout: durationpb.New(25 * time.Second),
+	}
+}
+
+func TestNodeClientRelaysContainerRoutesAfterTheControllerIdentity(t *testing.T) {
+	var forwarded []string
+	client := nodeWebTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		require.Empty(t, r.Header.Get("Authorization"), "MDK v2 routes need no miner login")
+		forwarded = append(forwarded, r.Method+" "+r.URL.Path)
+		if r.URL.Path == "/api/v2/system/info" {
+			_, _ = io.WriteString(w, `{"info":{"id":"ct1-controller","product":"CT1","model":"CT1-Immersion"}}`)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{}`)
+	})
+	request := nodeContainerRequest(http.MethodPost, "/api/v2/power/container/alarm/mute")
+	request.Body = []byte(`{}`)
+	response, err := client.Forward(t.Context(), request, nil)
+	require.NoError(t, err)
+	require.NoError(t, response.Body.Close())
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	require.Equal(t, []string{
+		"GET /api/v2/system/info", // before the credentials would open
+		"GET /api/v2/system/info", // again before the physical send
+		"POST /api/v2/power/container/alarm/mute",
+	}, forwarded)
+}
+
+func TestNodeClientRefusesAContainerWithAnotherIdentity(t *testing.T) {
+	for name, info := range map[string]string{
+		"another controller": `{"info":{"id":"peer-controller","product":"CT1"}}`,
+		"not a CT1":          `{"info":{"id":"ct1-controller","product":"ProtoOS","model":"Rig"}}`,
+		"no identity":        `{}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := nodeWebTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, "/api/v2/system/info", r.URL.Path, "no route before the identity matches")
+				_, _ = io.WriteString(w, info)
+			})
+			response, err := client.Forward(t.Context(), nodeContainerRequest(http.MethodPost, "/api/v2/mining/stop"), nil)
+			if response != nil {
+				require.NoError(t, response.Body.Close())
+			}
+			require.ErrorContains(t, err, "identity")
+		})
+	}
+}
+
+func TestNodeClientRejectsUnsupportedContainerRequests(t *testing.T) {
+	require.NoError(t, ValidateNodeWebRequest(nodeContainerRequest(http.MethodGet, "/api/v2/telemetry/container")))
+	for name, mutate := range map[string]func(*pb.MinerWebRequest){
+		"v1 route":         func(r *pb.MinerWebRequest) { r.Path = "/api/v1/system" },
+		"miner login":      func(r *pb.MinerWebRequest) { r.Method, r.Path = http.MethodPost, minerLoginPath },
+		"pool write":       func(r *pb.MinerWebRequest) { r.Method, r.Path = http.MethodPut, "/api/v2/pools/1" },
+		"credentials":      func(r *pb.MinerWebRequest) { r.Target.CredentialPassword = []byte("sealed-token") },
+		"unknown route":    func(r *pb.MinerWebRequest) { r.Method, r.Path = http.MethodPost, "/api/v2/system/reboot" },
+		"no stable serial": func(r *pb.MinerWebRequest) { r.Target.SerialNumber = "" },
+	} {
+		request := nodeContainerRequest(http.MethodGet, "/api/v2/telemetry/container")
+		mutate(request)
+		require.Error(t, ValidateNodeWebRequest(request), name)
+	}
+}
