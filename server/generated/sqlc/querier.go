@@ -2739,6 +2739,9 @@ type Querier interface {
 	// the changed set for activity site scope (#538). Equivalent affected-row
 	// count to the prior :execrows shape.
 	RemoveDevicesFromDeviceSet(ctx context.Context, arg RemoveDevicesFromDeviceSetParams) ([]string, error)
+	// Fleet owns the container display name. An empty name restores the generated
+	// name. The site condition binds the write to the site that was authorized.
+	RenameContainer(ctx context.Context, arg RenameContainerParams) (string, error)
 	RenameHostedAccount(ctx context.Context, arg RenameHostedAccountParams) error
 	RenewCurtailmentAutomationScheduleRevision(ctx context.Context, ruleID int64) error
 	RenewFleetRuntimeLease(ctx context.Context, arg RenewFleetRuntimeLeaseParams) (RenewFleetRuntimeLeaseRow, error)

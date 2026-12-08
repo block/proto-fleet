@@ -205,6 +205,20 @@ describe("container command dispatch", () => {
     expect(screen.queryByRole("button", { name: "Change site" })).not.toBeInTheDocument();
   });
 
+  it("offers Rename only with the rename permission", async () => {
+    renderMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+    expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+
+    state.permissions = [...state.permissions, "miner:rename"];
+    renderMenu();
+    fireEvent.click(screen.getAllByRole("button", { name: "Actions for Container 1" })[1]);
+    fireEvent.click(await screen.findByRole("button", { name: "Rename" }));
+    expect(await screen.findByText("Rename container")).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveValue("Container 1");
+  });
+
   it("hides Update controller software without the software update permission", () => {
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));

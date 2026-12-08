@@ -642,3 +642,34 @@ func (q *Queries) LockContainerCommandTarget(ctx context.Context, arg LockContai
 	)
 	return i, err
 }
+
+const renameContainer = `-- name: RenameContainer :one
+UPDATE device d SET custom_name = NULLIF($1::text, '')
+FROM discovered_device dd
+WHERE dd.id = d.discovered_device_id AND dd.org_id = d.org_id
+  AND d.org_id = $2 AND d.device_identifier = $3
+  AND d.site_id IS NOT DISTINCT FROM $4::bigint
+  AND d.deleted_at IS NULL AND dd.deleted_at IS NULL AND dd.device_class = 2
+RETURNING COALESCE(NULLIF(d.custom_name, ''), 'Container ' || COALESCE(d.serial_number, ''))::text AS name
+`
+
+type RenameContainerParams struct {
+	Name             string
+	OrgID            int64
+	DeviceIdentifier string
+	SiteID           sql.NullInt64
+}
+
+// Fleet owns the container display name. An empty name restores the generated
+// name. The site condition binds the write to the site that was authorized.
+func (q *Queries) RenameContainer(ctx context.Context, arg RenameContainerParams) (string, error) {
+	row := q.queryRow(ctx, q.renameContainerStmt, renameContainer,
+		arg.Name,
+		arg.OrgID,
+		arg.DeviceIdentifier,
+		arg.SiteID,
+	)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}

@@ -193,3 +193,14 @@ WHERE d.device_identifier=sqlc.arg('device_identifier') AND d.org_id=sqlc.arg('o
   AND d.deleted_at IS NULL AND dd.deleted_at IS NULL AND dd.is_active
   AND dd.device_class=2 AND dd.driver_name='proto'
   AND dp.pairing_status IN ('PAIRED','DEFAULT_PASSWORD');
+
+-- name: RenameContainer :one
+-- Fleet owns the container display name. An empty name restores the generated
+-- name. The site condition binds the write to the site that was authorized.
+UPDATE device d SET custom_name = NULLIF(sqlc.arg('name')::text, '')
+FROM discovered_device dd
+WHERE dd.id = d.discovered_device_id AND dd.org_id = d.org_id
+  AND d.org_id = sqlc.arg('org_id') AND d.device_identifier = sqlc.arg('device_identifier')
+  AND d.site_id IS NOT DISTINCT FROM sqlc.narg('site_id')::bigint
+  AND d.deleted_at IS NULL AND dd.deleted_at IS NULL AND dd.device_class = 2
+RETURNING COALESCE(NULLIF(d.custom_name, ''), 'Container ' || COALESCE(d.serial_number, ''))::text AS name;
