@@ -91,6 +91,7 @@ const EmbeddedDeviceWrapper = ({ children }: { children: ReactNode }) => {
       baseUrl={`/api-proxy/miners/${safeId}`}
       minerRoot={`/miners/${safeId}`}
       closeButton={<CloseButton label={metadata.minerName} onClose={handleClose} />}
+      onClose={handleClose}
       mode="fleet"
       metadata={metadata}
     >

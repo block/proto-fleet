@@ -160,6 +160,7 @@ type listRow struct {
 	Name                   string     `json:"name"`
 	DeviceIdentifier       string     `json:"device_identifier"`
 	Position               int32      `json:"position"`
+	TankPosition           int32      `json:"tank_position"`
 	ReportedID             string     `json:"reported_id"`
 	FacilityKind           int32      `json:"facility_kind"`
 	FacilityID             *int64     `json:"facility_id"`
@@ -183,7 +184,7 @@ type listRow struct {
 
 func (r listRow) item() *pb.InventoryItem {
 	item := &pb.InventoryItem{Coverage: containerreadings.Coverage(r.Coverage), Ref: &pb.EntityRef{Kind: pb.EntityKind(r.Kind), Id: r.ID}, Name: r.Name, SiteId: r.SiteID,
-		DeviceIdentifier: r.DeviceIdentifier, Position: r.Position, ReportedId: r.ReportedID, State: r.State,
+		DeviceIdentifier: r.DeviceIdentifier, Position: r.Position, TankPosition: r.TankPosition, ReportedId: r.ReportedID, State: r.State,
 		AssetCount: r.AssetCount, HashrateReportingCount: r.HashrateReportingCount, PowerReportingCount: r.PowerReportingCount,
 		HashrateThs: r.HashrateTHS, PowerKw: r.PowerKW, EfficiencyJth: r.EfficiencyJTH,
 		MinTemperatureC: r.MinTemperatureC, MaxTemperatureC: r.MaxTemperatureC,

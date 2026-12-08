@@ -12,6 +12,7 @@ import {
   importHashrate,
   importLogs,
   importModuleHashboardOverlay,
+  importModuleOnlyHost,
   importOnboarding,
   importOnboardingAuthentication,
   importOnboardingMiningPool,
@@ -54,6 +55,7 @@ const Logs = lazy(importLogs);
 const ContainerModules = lazy(importContainerModules);
 const ModuleHashboardOverlay = lazy(importModuleHashboardOverlay);
 const ContainerPools = lazy(importContainerPools);
+const ModuleOnlyHost = lazy(importModuleOnlyHost);
 const Onboarding = lazy(importOnboarding);
 const OnboardingWelcome = lazy(importOnboardingWelcome);
 const OnboardingVerify = lazy(importOnboardingVerify);
@@ -337,5 +339,15 @@ export const routerConfig: RouteObject[] = [
     ],
   },
 ];
+
+// Host-only route (not in the direct-mode tree): one module without the ProtoOS
+// navigation. ProtoFleet adds it under /miners/:id for module rows.
+export const embeddedModuleRoute: RouteObject = createRoute(
+  "module/:tankId/:moduleId",
+  <ContainerRoute>
+    <ModuleOnlyHost />
+  </ContainerRoute>,
+  { title: "Module", fullscreen: true },
+);
 
 export const createRouter = () => createBrowserRouter(routerConfig);

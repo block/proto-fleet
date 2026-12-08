@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { create } from "@bufbuild/protobuf";
-import { containerViewLink, tankViewLink } from "./useOpenEmbeddedView";
+import { containerViewLink, moduleViewLink, tankViewLink } from "./useOpenEmbeddedView";
 import { ContainerSchema } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { EntityKind, InventoryItemSchema } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { recallEmbeddedView } from "@/protoFleet/components/EmbeddedDeviceWrapper/routeState";
@@ -50,5 +50,37 @@ describe("tankViewLink", () => {
 
   it("has no route without a controller identifier", () => {
     expect(tankViewLink(tank({ deviceIdentifier: "" }), "/fleet/racks")).toBeUndefined();
+  });
+});
+
+describe("moduleViewLink", () => {
+  const module = (overrides: { embeddedWebViewAvailable?: boolean; tankPosition?: number; state?: string } = {}) =>
+    create(InventoryItemSchema, {
+      ref: { kind: EntityKind.MODULE, id: 77n },
+      ancestors: [{ kind: EntityKind.TANK, id: 41n }],
+      deviceIdentifier: "ct-1",
+      position: 6,
+      tankPosition: 2,
+      embeddedWebViewAvailable: true,
+      ...overrides,
+    });
+
+  it("opens the module-only view at the controller tank and module slots", () => {
+    const link = moduleViewLink(module(), "/fleet/miners?status=offline");
+    expect(link?.to).toBe("/miners/ct-1/module/2/6");
+    expect(link?.state).toMatchObject({ kind: "module", returnTo: "/fleet/miners?status=offline" });
+  });
+
+  it("falls back to the native module page without the embedded view or the tank slot", () => {
+    expect(moduleViewLink(module({ embeddedWebViewAvailable: false }), "/fleet/miners")?.to).toBe(
+      "/containers/ct-1/tanks/41/modules/77",
+    );
+    expect(moduleViewLink(module({ tankPosition: 0 }), "/fleet/miners")?.to).toBe(
+      "/containers/ct-1/tanks/41/modules/77",
+    );
+  });
+
+  it("has no route for a retired module", () => {
+    expect(moduleViewLink(module({ state: "retired" }), "/fleet/miners")).toBeUndefined();
   });
 });

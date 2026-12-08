@@ -50,7 +50,7 @@ import { AuthenticateMiners } from "@/protoFleet/features/auth/components/Authen
 import { HashboardCell } from "@/protoFleet/features/containers/HashboardCell";
 import { InventoryCell } from "@/protoFleet/features/containers/InventoryCell";
 import MiningActionsMenu from "@/protoFleet/features/containers/MiningActionsMenu";
-import { modulePath } from "@/protoFleet/features/containers/moduleDetail";
+import { useOpenEmbeddedView } from "@/protoFleet/features/containers/useOpenEmbeddedView";
 import PoolSelectionPageWrapper from "@/protoFleet/features/fleetManagement/components/ActionBar/SettingsWidget/PoolSelectionPage";
 import MinerListActionBar from "@/protoFleet/features/fleetManagement/components/MinerList/MinerListActionBar";
 import type { BatchOperation } from "@/protoFleet/features/fleetManagement/hooks/useBatchOperations";
@@ -381,7 +381,7 @@ const ScopedMinerListBody = ({
   }
   const sortableColumnsSet = useMemo(() => new Set(SORTABLE_COLUMNS), []);
 
-  const navigate = useNavigate();
+  const { openModule } = useOpenEmbeddedView();
   const location = useLocation();
   const [expansion, setExpansion] = useState<{ scope: string; ids: Set<string> }>({
     scope: location.key,
@@ -775,10 +775,7 @@ const ScopedMinerListBody = ({
         getDefaultSortDirection={getDefaultSortDirection}
         onRowClick={(item, index) => {
           if (item.kind === "miner") onRowClick(item.row, index);
-          else {
-            const destination = modulePath(item.row);
-            if (destination) navigate(destination);
-          }
+          else openModule(item.row);
         }}
         emptyStateRow={
           totalMiners === 0 || listItems.length === 0 ? (

@@ -50,6 +50,12 @@ func TestContainerItemsCarryControllerEmbeddedViewEligibility(t *testing.T) {
 			byController := map[string]bool{}
 			for _, item := range result.Items {
 				byController[item.DeviceIdentifier] = item.EmbeddedWebViewAvailable
+				if item.Ref.Kind == pb.EntityKind_ENTITY_KIND_MODULE {
+					require.EqualValues(t, 5, item.Position)
+					require.EqualValues(t, 3, item.TankPosition, "a module row carries its controller tank number")
+				} else {
+					require.Zero(t, item.TankPosition)
+				}
 			}
 			require.Equal(t, map[string]bool{"reachable": true, "needs-auth": false}, byController)
 		})

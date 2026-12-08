@@ -21,6 +21,7 @@ export const importLogs = () => import("@/protoOS/pages/MinerLogs");
 export const importContainerModules = () => import("@/protoOS/features/modules");
 export const importModuleHashboardOverlay = () => import("@/protoOS/features/modules/ModuleHashboardOverlay");
 export const importContainerPools = () => import("@/protoOS/features/pools/PoolStatisticsPage");
+export const importModuleOnlyHost = () => import("@/protoOS/features/tanks/ModuleOnlyHost");
 export const importContainerHome = () => import("@/protoOS/features/containerHome/ContainerHomePage");
 export const importOnboarding = () => import("@/protoOS/features/onboarding/components/Onboarding");
 export const importOnboardingWelcome = () => import("@/protoOS/features/onboarding/components/Welcome");
@@ -73,6 +74,7 @@ export const containerRoutePrefetch: readonly RouteImporter[] = [
 export const singleMinerRoutePrefetch: readonly RouteImporter[] = [
   ...globalRoutePrefetch,
   ...containerRoutePrefetch,
+  importModuleOnlyHost,
   importHashboardTemperature,
   ...settingsRoutePrefetch,
 ];

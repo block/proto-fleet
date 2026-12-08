@@ -33,6 +33,8 @@ type MinerHostingContextType = {
   resolution: AdapterResolution;
   minerRoot: string;
   closeButton: ReactNode | null;
+  /** Host close action (the Fleet wrapper's exit and return). Absent in direct mode. */
+  onClose?: () => void;
   mode: MinerHostingMode;
   metadata: MinerHostingMetadata;
 };
@@ -69,6 +71,7 @@ type MinerHostingProviderProps = {
   baseUrl?: string;
   minerRoot?: string;
   closeButton?: ReactNode | null;
+  onClose?: () => void;
   mode?: MinerHostingMode;
   metadata?: MinerHostingMetadata;
 };
@@ -78,6 +81,7 @@ export const MinerHostingProvider = ({
   baseUrl = "",
   minerRoot = "",
   closeButton = null,
+  onClose,
   mode = "direct",
   metadata = EMPTY_METADATA,
 }: MinerHostingProviderProps) => {
@@ -179,7 +183,7 @@ export const MinerHostingProvider = ({
   useResetDeviceStateOnMinerChange(baseUrl);
 
   return (
-    <MinerHostingContext.Provider value={{ adapter, resolution, minerRoot, closeButton, mode, metadata }}>
+    <MinerHostingContext.Provider value={{ adapter, resolution, minerRoot, closeButton, onClose, mode, metadata }}>
       {resolution.status === "unsupported" ? (
         <UnsupportedMiner adapterId={resolution.adapterId} closeButton={closeButton} />
       ) : resolution.status === "unreachable" ? (
