@@ -87,3 +87,23 @@ type SiteMapRack struct {
 	Row     int    `json:"row"`
 	Column  int    `json:"column"`
 }
+
+// ClientInfo is one Foreman client. A Foreman API key can read one or more
+// clients, and each miner belongs to one client.
+type ClientInfo struct {
+	ID     int               `json:"id"`
+	Name   string            `json:"name"`
+	Type   string            `json:"type"` // ClientTypePrivate or ClientTypeColo
+	Miners ClientMinerCounts `json:"miners"`
+}
+
+// ClientMinerCounts contains the miner counters of a Foreman client.
+type ClientMinerCounts struct {
+	Total int `json:"total"`
+}
+
+// Foreman client types.
+const (
+	ClientTypePrivate = "private"
+	ClientTypeColo    = "colo"
+)

@@ -284,6 +284,8 @@ type DeviceStore interface {
 // PairedDeviceInfo contains information about an existing paired device found during reconciliation.
 // Used during discovery/pairing reconciliation to detect devices that moved to a new IP/subnet.
 type PairedDeviceInfo struct {
+	// DeviceID is the internal device ID. Only GetPairedDevicesByMACAddresses sets it.
+	DeviceID                   int64
 	DeviceIdentifier           string
 	MacAddress                 string
 	SerialNumber               string

@@ -256,6 +256,36 @@ func TestListMiners_ReadsMoreThan20000Miners(t *testing.T) {
 	assert.Equal(t, int32(500), largestLimit.Load())
 }
 
+// foremanClientsList is a clients list in the shape that the Foreman API returns.
+const foremanClientsList = `[
+ {"id":47082,"name":"aso","type":"private","owner":"owner@example.com","group":null,"hashRate":null,
+  "miners":{"total":3,"online":0,"offline":0,"pending":3,"disabled":0}},
+ {"id":47094,"name":"Sample Customer A","type":"colo","owner":"owner@example.com","group":null,"hashRate":null,
+  "miners":{"total":5,"online":0,"offline":0,"pending":5,"disabled":0}}]`
+
+func TestListClients_ReturnsEachClientOfTheKey(t *testing.T) {
+	// Arrange
+	var path string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(foremanClientsList))
+	}))
+	defer server.Close()
+	client := NewClient("key", "")
+	client.baseURL = server.URL
+
+	// Act
+	clients, err := client.ListClients(context.Background())
+
+	// Assert
+	require.NoError(t, err)
+	assert.Equal(t, "/clients", path)
+	require.Len(t, clients, 2)
+	assert.Equal(t, ClientInfo{ID: 47082, Name: "aso", Type: ClientTypePrivate, Miners: ClientMinerCounts{Total: 3}}, clients[0])
+	assert.Equal(t, ClientInfo{ID: 47094, Name: "Sample Customer A", Type: ClientTypeColo, Miners: ClientMinerCounts{Total: 5}}, clients[1])
+}
+
 // throttledForeman is a Foreman API that limits the miner list as the real
 // API does: it accepts one request in each interval, and after a request that
 // comes too soon it rejects all requests for the time of block. It sends no

@@ -108,6 +108,22 @@ func (c *Client) ListMiners(ctx context.Context) ([]Miner, error) {
 	return all, nil
 }
 
+// ListClients fetches all Foreman clients that the API key can read. The
+// client ID of c has no effect on the result.
+func (c *Client) ListClients(ctx context.Context) ([]ClientInfo, error) {
+	body, err := c.get(ctx, "/clients")
+	if err != nil {
+		return nil, fmt.Errorf("fetching clients: %w", err)
+	}
+
+	var clients []ClientInfo
+	if err := json.Unmarshal(body, &clients); err != nil {
+		return nil, fmt.Errorf("decoding clients response: %w", err)
+	}
+
+	return clients, nil
+}
+
 // ListSiteMapGroups fetches all site map groups.
 func (c *Client) ListSiteMapGroups(ctx context.Context) ([]SiteMapGroup, error) {
 	body, err := c.get(ctx, fmt.Sprintf("/site-map/%s/groups", c.clientID))

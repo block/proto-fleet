@@ -19,6 +19,7 @@ import (
 
 // ForemanClient abstracts the Foreman REST API for testability.
 type ForemanClient interface {
+	ListClients(ctx context.Context) ([]foreman.ClientInfo, error)
 	ListMiners(ctx context.Context) ([]foreman.Miner, error)
 	ListSiteMapGroups(ctx context.Context) ([]foreman.SiteMapGroup, error)
 	ListSiteMapRacks(ctx context.Context) ([]foreman.SiteMapRack, error)
@@ -32,6 +33,7 @@ type Service struct {
 	importer    *fleetimport.Importer
 	deviceStore interfaces.DeviceStore
 	newClient   ForemanClientFactory
+	accounts    CustomerAccounts
 }
 
 // NewService creates a new ForemanImport service.

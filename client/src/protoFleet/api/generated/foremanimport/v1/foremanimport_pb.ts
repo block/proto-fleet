@@ -2,8 +2,8 @@
 // @generated from file foremanimport/v1/foremanimport.proto (package foremanimport.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
-import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
+import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
 export const file_foremanimport_v1_foremanimport: GenFile =
   /*@__PURE__*/
   fileDesc(
-    "CiRmb3JlbWFuaW1wb3J0L3YxL2ZvcmVtYW5pbXBvcnQucHJvdG8SEGZvcmVtYW5pbXBvcnQudjEiOAoSRm9yZW1hbkNyZWRlbnRpYWxzEg8KB2FwaV9rZXkYASABKAkSEQoJY2xpZW50X2lkGAIgASgJIlUKGEltcG9ydEZyb21Gb3JlbWFuUmVxdWVzdBI5CgtjcmVkZW50aWFscxgBIAEoCzIkLmZvcmVtYW5pbXBvcnQudjEuRm9yZW1hbkNyZWRlbnRpYWxzIlQKDEZvcmVtYW5NaW5lchISCgppcF9hZGRyZXNzGAEgASgJEhMKC21hY19hZGRyZXNzGAIgASgJEgwKBG5hbWUYAyABKAkSDQoFbW9kZWwYBCABKAkiSwoZSW1wb3J0RnJvbUZvcmVtYW5SZXNwb25zZRIuCgZtaW5lcnMYASADKAsyHi5mb3JlbWFuaW1wb3J0LnYxLkZvcmVtYW5NaW5lciLNAQoVQ29tcGxldGVJbXBvcnRSZXF1ZXN0EjkKC2NyZWRlbnRpYWxzGAEgASgLMiQuZm9yZW1hbmltcG9ydC52MS5Gb3JlbWFuQ3JlZGVudGlhbHMSFAoMaW1wb3J0X3Bvb2xzGAIgASgIEhUKDWltcG9ydF9ncm91cHMYAyABKAgSFAoMaW1wb3J0X3JhY2tzGAQgASgIEiEKGXBhaXJlZF9kZXZpY2VfaWRlbnRpZmllcnMYBSADKAkSEwoLaW1wb3J0X3RhZ3MYBiABKAgixwEKFkNvbXBsZXRlSW1wb3J0UmVzcG9uc2USFQoNcG9vbHNfY3JlYXRlZBgBIAEoBRIWCg5ncm91cHNfY3JlYXRlZBgCIAEoBRIVCg1yYWNrc19jcmVhdGVkGAMgASgFEhgKEGRldmljZXNfYXNzaWduZWQYBCABKAUSGAoQd29ya2VyX25hbWVzX3NldBgFIAEoBRIXCg9taW5lcl9uYW1lc19zZXQYBiABKAUSGgoSdGFnX2dyb3Vwc19jcmVhdGVkGAcgASgFMukBChRGb3JlbWFuSW1wb3J0U2VydmljZRJsChFJbXBvcnRGcm9tRm9yZW1hbhIqLmZvcmVtYW5pbXBvcnQudjEuSW1wb3J0RnJvbUZvcmVtYW5SZXF1ZXN0GisuZm9yZW1hbmltcG9ydC52MS5JbXBvcnRGcm9tRm9yZW1hblJlc3BvbnNlEmMKDkNvbXBsZXRlSW1wb3J0EicuZm9yZW1hbmltcG9ydC52MS5Db21wbGV0ZUltcG9ydFJlcXVlc3QaKC5mb3JlbWFuaW1wb3J0LnYxLkNvbXBsZXRlSW1wb3J0UmVzcG9uc2VC4AEKFGNvbS5mb3JlbWFuaW1wb3J0LnYxQhJGb3JlbWFuaW1wb3J0UHJvdG9QAVpTZ2l0aHViLmNvbS9ibG9jay9wcm90by1mbGVldC9zZXJ2ZXIvZ2VuZXJhdGVkL2dycGMvZm9yZW1hbmltcG9ydC92MTtmb3JlbWFuaW1wb3J0djGiAgNGWFiqAhBGb3JlbWFuaW1wb3J0LlYxygIQRm9yZW1hbmltcG9ydFxWMeICHEZvcmVtYW5pbXBvcnRcVjFcR1BCTWV0YWRhdGHqAhFGb3JlbWFuaW1wb3J0OjpWMWIGcHJvdG8z",
+    "CiRmb3JlbWFuaW1wb3J0L3YxL2ZvcmVtYW5pbXBvcnQucHJvdG8SEGZvcmVtYW5pbXBvcnQudjEiOAoSRm9yZW1hbkNyZWRlbnRpYWxzEg8KB2FwaV9rZXkYASABKAkSEQoJY2xpZW50X2lkGAIgASgJIlUKGEltcG9ydEZyb21Gb3JlbWFuUmVxdWVzdBI5CgtjcmVkZW50aWFscxgBIAEoCzIkLmZvcmVtYW5pbXBvcnQudjEuRm9yZW1hbkNyZWRlbnRpYWxzIlQKDEZvcmVtYW5NaW5lchISCgppcF9hZGRyZXNzGAEgASgJEhMKC21hY19hZGRyZXNzGAIgASgJEgwKBG5hbWUYAyABKAkSDQoFbW9kZWwYBCABKAkiSwoZSW1wb3J0RnJvbUZvcmVtYW5SZXNwb25zZRIuCgZtaW5lcnMYASADKAsyHi5mb3JlbWFuaW1wb3J0LnYxLkZvcmVtYW5NaW5lciLNAQoVQ29tcGxldGVJbXBvcnRSZXF1ZXN0EjkKC2NyZWRlbnRpYWxzGAEgASgLMiQuZm9yZW1hbmltcG9ydC52MS5Gb3JlbWFuQ3JlZGVudGlhbHMSFAoMaW1wb3J0X3Bvb2xzGAIgASgIEhUKDWltcG9ydF9ncm91cHMYAyABKAgSFAoMaW1wb3J0X3JhY2tzGAQgASgIEiEKGXBhaXJlZF9kZXZpY2VfaWRlbnRpZmllcnMYBSADKAkSEwoLaW1wb3J0X3RhZ3MYBiABKAgixwEKFkNvbXBsZXRlSW1wb3J0UmVzcG9uc2USFQoNcG9vbHNfY3JlYXRlZBgBIAEoBRIWCg5ncm91cHNfY3JlYXRlZBgCIAEoBRIVCg1yYWNrc19jcmVhdGVkGAMgASgFEhgKEGRldmljZXNfYXNzaWduZWQYBCABKAUSGAoQd29ya2VyX25hbWVzX3NldBgFIAEoBRIXCg9taW5lcl9uYW1lc19zZXQYBiABKAUSGgoSdGFnX2dyb3Vwc19jcmVhdGVkGAcgASgFIo4BCg1Gb3JlbWFuQ2xpZW50EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSMQoEdHlwZRgDIAEoDjIjLmZvcmVtYW5pbXBvcnQudjEuRm9yZW1hbkNsaWVudFR5cGUSEwoLbWluZXJfY291bnQYBCABKAUSGwoTbWF0Y2hpbmdfYWNjb3VudF9pZBgFIAEoCSJAChlMaXN0Rm9yZW1hbkNsaWVudHNSZXF1ZXN0Eg8KB2FwaV9rZXkYASABKAkSEgoKYWNjb3VudF9pZBgCIAEoCSJOChpMaXN0Rm9yZW1hbkNsaWVudHNSZXNwb25zZRIwCgdjbGllbnRzGAEgAygLMh8uZm9yZW1hbmltcG9ydC52MS5Gb3JlbWFuQ2xpZW50IpoBChVDdXN0b21lckltcG9ydE1hcHBpbmcSGQoRZm9yZW1hbl9jbGllbnRfaWQYASABKAkSNgoGYWN0aW9uGAIgASgOMiYuZm9yZW1hbmltcG9ydC52MS5DdXN0b21lckltcG9ydEFjdGlvbhIUCgxhY2NvdW50X25hbWUYAyABKAkSGAoQY2hpbGRfYWNjb3VudF9pZBgEIAEoCSKJAQoSQ3VzdG9tZXJJbXBvcnRQbGFuEg8KB2FwaV9rZXkYASABKAkSEgoKYWNjb3VudF9pZBgCIAEoCRI5CghtYXBwaW5ncxgDIAMoCzInLmZvcmVtYW5pbXBvcnQudjEuQ3VzdG9tZXJJbXBvcnRNYXBwaW5nEhMKC2ltcG9ydF90YWdzGAQgASgIIqoBChhDdXN0b21lckltcG9ydE1pbmVySXNzdWUSDAoEbmFtZRgBIAEoCRITCgttYWNfYWRkcmVzcxgCIAEoCRISCgppcF9hZGRyZXNzGAMgASgJEjsKBnN0YXR1cxgEIAEoDjIrLmZvcmVtYW5pbXBvcnQudjEuQ3VzdG9tZXJJbXBvcnRNaW5lclN0YXR1cxIaChJvd25lcl9hY2NvdW50X25hbWUYBSABKAki9AMKGkN1c3RvbWVySW1wb3J0Q2xpZW50UmVzdWx0EhkKEWZvcmVtYW5fY2xpZW50X2lkGAEgASgJEhsKE2ZvcmVtYW5fY2xpZW50X25hbWUYAiABKAkSNgoGYWN0aW9uGAMgASgOMiYuZm9yZW1hbmltcG9ydC52MS5DdXN0b21lckltcG9ydEFjdGlvbhISCgphY2NvdW50X2lkGAQgASgJEhQKDGFjY291bnRfbmFtZRgFIAEoCRIXCg9hY2NvdW50X2NyZWF0ZWQYBiABKAgSGQoRbWluZXJzX2luX2ZvcmVtYW4YByABKAUSGAoQbWluZXJzX2FsbG9jYXRlZBgIIAEoBRIYChBtaW5lcnNfdW5jaGFuZ2VkGAkgASgFEhsKE21pbmVyc19ub3RfaW5fZmxlZXQYCiABKAUSHQoVbWluZXJzX290aGVyX2N1c3RvbWVyGAsgASgFEhgKEG1pbmVyc19kdXBsaWNhdGUYDCABKAUSHAoUbWluZXJzX25vdF9hdmFpbGFibGUYDSABKAUSFQoNbWluZXJzX2ZhaWxlZBgOIAEoBRI6CgZpc3N1ZXMYDyADKAsyKi5mb3JlbWFuaW1wb3J0LnYxLkN1c3RvbWVySW1wb3J0TWluZXJJc3N1ZRINCgVlcnJvchgQIAEoCSJpChRDdXN0b21lckltcG9ydFJlc3VsdBI9CgdjbGllbnRzGAEgAygLMiwuZm9yZW1hbmltcG9ydC52MS5DdXN0b21lckltcG9ydENsaWVudFJlc3VsdBISCgp0YWdfZ3JvdXBzGAIgASgFIlIKHFByZXZpZXdDdXN0b21lckltcG9ydFJlcXVlc3QSMgoEcGxhbhgBIAEoCzIkLmZvcmVtYW5pbXBvcnQudjEuQ3VzdG9tZXJJbXBvcnRQbGFuIlcKHVByZXZpZXdDdXN0b21lckltcG9ydFJlc3BvbnNlEjYKBnJlc3VsdBgBIAEoCzImLmZvcmVtYW5pbXBvcnQudjEuQ3VzdG9tZXJJbXBvcnRSZXN1bHQiTAoWSW1wb3J0Q3VzdG9tZXJzUmVxdWVzdBIyCgRwbGFuGAEgASgLMiQuZm9yZW1hbmltcG9ydC52MS5DdXN0b21lckltcG9ydFBsYW4iUQoXSW1wb3J0Q3VzdG9tZXJzUmVzcG9uc2USNgoGcmVzdWx0GAEgASgLMiYuZm9yZW1hbmltcG9ydC52MS5DdXN0b21lckltcG9ydFJlc3VsdCp3ChFGb3JlbWFuQ2xpZW50VHlwZRIjCh9GT1JFTUFOX0NMSUVOVF9UWVBFX1VOU1BFQ0lGSUVEEAASHwobRk9SRU1BTl9DTElFTlRfVFlQRV9QUklWQVRFEAESHAoYRk9SRU1BTl9DTElFTlRfVFlQRV9DT0xPEAIqvAEKFEN1c3RvbWVySW1wb3J0QWN0aW9uEiYKIkNVU1RPTUVSX0lNUE9SVF9BQ1RJT05fVU5TUEVDSUZJRUQQABIlCiFDVVNUT01FUl9JTVBPUlRfQUNUSU9OX09XTl9NSU5FUlMQARInCiNDVVNUT01FUl9JTVBPUlRfQUNUSU9OX05FV19DVVNUT01FUhACEiwKKENVU1RPTUVSX0lNUE9SVF9BQ1RJT05fRVhJU1RJTkdfQ1VTVE9NRVIQAyquAgoZQ3VzdG9tZXJJbXBvcnRNaW5lclN0YXR1cxIsCihDVVNUT01FUl9JTVBPUlRfTUlORVJfU1RBVFVTX1VOU1BFQ0lGSUVEEAASLQopQ1VTVE9NRVJfSU1QT1JUX01JTkVSX1NUQVRVU19OT1RfSU5fRkxFRVQQARIvCitDVVNUT01FUl9JTVBPUlRfTUlORVJfU1RBVFVTX09USEVSX0NVU1RPTUVSEAISKgomQ1VTVE9NRVJfSU1QT1JUX01JTkVSX1NUQVRVU19EVVBMSUNBVEUQAxIuCipDVVNUT01FUl9JTVBPUlRfTUlORVJfU1RBVFVTX05PVF9BVkFJTEFCTEUQBBInCiNDVVNUT01FUl9JTVBPUlRfTUlORVJfU1RBVFVTX0ZBSUxFRBAFMrwEChRGb3JlbWFuSW1wb3J0U2VydmljZRJsChFJbXBvcnRGcm9tRm9yZW1hbhIqLmZvcmVtYW5pbXBvcnQudjEuSW1wb3J0RnJvbUZvcmVtYW5SZXF1ZXN0GisuZm9yZW1hbmltcG9ydC52MS5JbXBvcnRGcm9tRm9yZW1hblJlc3BvbnNlEmMKDkNvbXBsZXRlSW1wb3J0EicuZm9yZW1hbmltcG9ydC52MS5Db21wbGV0ZUltcG9ydFJlcXVlc3QaKC5mb3JlbWFuaW1wb3J0LnYxLkNvbXBsZXRlSW1wb3J0UmVzcG9uc2USbwoSTGlzdEZvcmVtYW5DbGllbnRzEisuZm9yZW1hbmltcG9ydC52MS5MaXN0Rm9yZW1hbkNsaWVudHNSZXF1ZXN0GiwuZm9yZW1hbmltcG9ydC52MS5MaXN0Rm9yZW1hbkNsaWVudHNSZXNwb25zZRJ4ChVQcmV2aWV3Q3VzdG9tZXJJbXBvcnQSLi5mb3JlbWFuaW1wb3J0LnYxLlByZXZpZXdDdXN0b21lckltcG9ydFJlcXVlc3QaLy5mb3JlbWFuaW1wb3J0LnYxLlByZXZpZXdDdXN0b21lckltcG9ydFJlc3BvbnNlEmYKD0ltcG9ydEN1c3RvbWVycxIoLmZvcmVtYW5pbXBvcnQudjEuSW1wb3J0Q3VzdG9tZXJzUmVxdWVzdBopLmZvcmVtYW5pbXBvcnQudjEuSW1wb3J0Q3VzdG9tZXJzUmVzcG9uc2VC4AEKFGNvbS5mb3JlbWFuaW1wb3J0LnYxQhJGb3JlbWFuaW1wb3J0UHJvdG9QAVpTZ2l0aHViLmNvbS9ibG9jay9wcm90by1mbGVldC9zZXJ2ZXIvZ2VuZXJhdGVkL2dycGMvZm9yZW1hbmltcG9ydC92MTtmb3JlbWFuaW1wb3J0djGiAgNGWFiqAhBGb3JlbWFuaW1wb3J0LlYxygIQRm9yZW1hbmltcG9ydFxWMeICHEZvcmVtYW5pbXBvcnRcVjFcR1BCTWV0YWRhdGHqAhFGb3JlbWFuaW1wb3J0OjpWMWIGcHJvdG8z",
   );
 
 /**
@@ -211,6 +211,544 @@ export const CompleteImportResponseSchema: GenMessage<CompleteImportResponse> =
   messageDesc(file_foremanimport_v1_foremanimport, 5);
 
 /**
+ * @generated from message foremanimport.v1.ForemanClient
+ */
+export type ForemanClient = Message<"foremanimport.v1.ForemanClient"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: foremanimport.v1.ForemanClientType type = 3;
+   */
+  type: ForemanClientType;
+
+  /**
+   * Number of miners that Foreman reports for the client.
+   *
+   * @generated from field: int32 miner_count = 4;
+   */
+  minerCount: number;
+
+  /**
+   * ID of the Fleet customer account that has the same name as the Foreman
+   * client. Empty when no customer account has that name.
+   *
+   * @generated from field: string matching_account_id = 5;
+   */
+  matchingAccountId: string;
+};
+
+/**
+ * Describes the message foremanimport.v1.ForemanClient.
+ * Use `create(ForemanClientSchema)` to create a new message.
+ */
+export const ForemanClientSchema: GenMessage<ForemanClient> =
+  /*@__PURE__*/
+  messageDesc(file_foremanimport_v1_foremanimport, 6);
+
+/**
+ * @generated from message foremanimport.v1.ListForemanClientsRequest
+ */
+export type ListForemanClientsRequest = Message<"foremanimport.v1.ListForemanClientsRequest"> & {
+  /**
+   * @generated from field: string api_key = 1;
+   */
+  apiKey: string;
+
+  /**
+   * Fleet account that is the parent of the customer accounts.
+   *
+   * @generated from field: string account_id = 2;
+   */
+  accountId: string;
+};
+
+/**
+ * Describes the message foremanimport.v1.ListForemanClientsRequest.
+ * Use `create(ListForemanClientsRequestSchema)` to create a new message.
+ */
+export const ListForemanClientsRequestSchema: GenMessage<ListForemanClientsRequest> =
+  /*@__PURE__*/
+  messageDesc(file_foremanimport_v1_foremanimport, 7);
+
+/**
+ * @generated from message foremanimport.v1.ListForemanClientsResponse
+ */
+export type ListForemanClientsResponse = Message<"foremanimport.v1.ListForemanClientsResponse"> & {
+  /**
+   * @generated from field: repeated foremanimport.v1.ForemanClient clients = 1;
+   */
+  clients: ForemanClient[];
+};
+
+/**
+ * Describes the message foremanimport.v1.ListForemanClientsResponse.
+ * Use `create(ListForemanClientsResponseSchema)` to create a new message.
+ */
+export const ListForemanClientsResponseSchema: GenMessage<ListForemanClientsResponse> =
+  /*@__PURE__*/
+  messageDesc(file_foremanimport_v1_foremanimport, 8);
+
+/**
+ * One Foreman client and its target in Fleet. A Foreman client that has no
+ * mapping is not imported.
+ *
+ * @generated from message foremanimport.v1.CustomerImportMapping
+ */
+export type CustomerImportMapping = Message<"foremanimport.v1.CustomerImportMapping"> & {
+  /**
+   * @generated from field: string foreman_client_id = 1;
+   */
+  foremanClientId: string;
+
+  /**
+   * @generated from field: foremanimport.v1.CustomerImportAction action = 2;
+   */
+  action: CustomerImportAction;
+
+  /**
+   * Name of the new customer account. Used only for NEW_CUSTOMER. When empty,
+   * the server uses the name of the Foreman client.
+   *
+   * @generated from field: string account_name = 3;
+   */
+  accountName: string;
+
+  /**
+   * Customer account that gets the miners. Used only for EXISTING_CUSTOMER.
+   *
+   * @generated from field: string child_account_id = 4;
+   */
+  childAccountId: string;
+};
+
+/**
+ * Describes the message foremanimport.v1.CustomerImportMapping.
+ * Use `create(CustomerImportMappingSchema)` to create a new message.
+ */
+export const CustomerImportMappingSchema: GenMessage<CustomerImportMapping> =
+  /*@__PURE__*/
+  messageDesc(file_foremanimport_v1_foremanimport, 9);
+
+/**
+ * @generated from message foremanimport.v1.CustomerImportPlan
+ */
+export type CustomerImportPlan = Message<"foremanimport.v1.CustomerImportPlan"> & {
+  /**
+   * @generated from field: string api_key = 1;
+   */
+  apiKey: string;
+
+  /**
+   * Fleet account that is the parent of the customer accounts.
+   *
+   * @generated from field: string account_id = 2;
+   */
+  accountId: string;
+
+  /**
+   * @generated from field: repeated foremanimport.v1.CustomerImportMapping mappings = 3;
+   */
+  mappings: CustomerImportMapping[];
+
+  /**
+   * Import Foreman tags as Fleet groups. Refer to CompleteImportRequest.import_tags.
+   *
+   * @generated from field: bool import_tags = 4;
+   */
+  importTags: boolean;
+};
+
+/**
+ * Describes the message foremanimport.v1.CustomerImportPlan.
+ * Use `create(CustomerImportPlanSchema)` to create a new message.
+ */
+export const CustomerImportPlanSchema: GenMessage<CustomerImportPlan> =
+  /*@__PURE__*/
+  messageDesc(file_foremanimport_v1_foremanimport, 10);
+
+/**
+ * One Foreman miner that the import did not allocate.
+ *
+ * @generated from message foremanimport.v1.CustomerImportMinerIssue
+ */
+export type CustomerImportMinerIssue = Message<"foremanimport.v1.CustomerImportMinerIssue"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string mac_address = 2;
+   */
+  macAddress: string;
+
+  /**
+   * @generated from field: string ip_address = 3;
+   */
+  ipAddress: string;
+
+  /**
+   * @generated from field: foremanimport.v1.CustomerImportMinerStatus status = 4;
+   */
+  status: CustomerImportMinerStatus;
+
+  /**
+   * Name of the customer account that has the miner. Set only for OTHER_CUSTOMER.
+   *
+   * @generated from field: string owner_account_name = 5;
+   */
+  ownerAccountName: string;
+};
+
+/**
+ * Describes the message foremanimport.v1.CustomerImportMinerIssue.
+ * Use `create(CustomerImportMinerIssueSchema)` to create a new message.
+ */
+export const CustomerImportMinerIssueSchema: GenMessage<CustomerImportMinerIssue> =
+  /*@__PURE__*/
+  messageDesc(file_foremanimport_v1_foremanimport, 11);
+
+/**
+ * @generated from message foremanimport.v1.CustomerImportClientResult
+ */
+export type CustomerImportClientResult = Message<"foremanimport.v1.CustomerImportClientResult"> & {
+  /**
+   * @generated from field: string foreman_client_id = 1;
+   */
+  foremanClientId: string;
+
+  /**
+   * @generated from field: string foreman_client_name = 2;
+   */
+  foremanClientName: string;
+
+  /**
+   * @generated from field: foremanimport.v1.CustomerImportAction action = 3;
+   */
+  action: CustomerImportAction;
+
+  /**
+   * Customer account that gets the miners. Empty for OWN_MINERS, and in a
+   * preview when the import must create the account.
+   *
+   * @generated from field: string account_id = 4;
+   */
+  accountId: string;
+
+  /**
+   * @generated from field: string account_name = 5;
+   */
+  accountName: string;
+
+  /**
+   * Preview: the import must create the account. Import: the import created it.
+   *
+   * @generated from field: bool account_created = 6;
+   */
+  accountCreated: boolean;
+
+  /**
+   * @generated from field: int32 miners_in_foreman = 7;
+   */
+  minersInForeman: number;
+
+  /**
+   * Preview: miners that the import will allocate. Import: miners that the
+   * import allocated.
+   *
+   * @generated from field: int32 miners_allocated = 8;
+   */
+  minersAllocated: number;
+
+  /**
+   * Miners that the target account had before this request, and for
+   * OWN_MINERS, miners that have no customer.
+   *
+   * @generated from field: int32 miners_unchanged = 9;
+   */
+  minersUnchanged: number;
+
+  /**
+   * Number of miners for each status that prevents allocation.
+   *
+   * @generated from field: int32 miners_not_in_fleet = 10;
+   */
+  minersNotInFleet: number;
+
+  /**
+   * @generated from field: int32 miners_other_customer = 11;
+   */
+  minersOtherCustomer: number;
+
+  /**
+   * @generated from field: int32 miners_duplicate = 12;
+   */
+  minersDuplicate: number;
+
+  /**
+   * @generated from field: int32 miners_not_available = 13;
+   */
+  minersNotAvailable: number;
+
+  /**
+   * @generated from field: int32 miners_failed = 14;
+   */
+  minersFailed: number;
+
+  /**
+   * The first miners that the import did not allocate. The counters give the
+   * full numbers.
+   *
+   * @generated from field: repeated foremanimport.v1.CustomerImportMinerIssue issues = 15;
+   */
+  issues: CustomerImportMinerIssue[];
+
+  /**
+   * Reason why the import of this Foreman client stopped. Empty on success.
+   *
+   * @generated from field: string error = 16;
+   */
+  error: string;
+};
+
+/**
+ * Describes the message foremanimport.v1.CustomerImportClientResult.
+ * Use `create(CustomerImportClientResultSchema)` to create a new message.
+ */
+export const CustomerImportClientResultSchema: GenMessage<CustomerImportClientResult> =
+  /*@__PURE__*/
+  messageDesc(file_foremanimport_v1_foremanimport, 12);
+
+/**
+ * @generated from message foremanimport.v1.CustomerImportResult
+ */
+export type CustomerImportResult = Message<"foremanimport.v1.CustomerImportResult"> & {
+  /**
+   * @generated from field: repeated foremanimport.v1.CustomerImportClientResult clients = 1;
+   */
+  clients: CustomerImportClientResult[];
+
+  /**
+   * Preview: tags that have a paired miner. Import: groups that the import
+   * created from tags.
+   *
+   * @generated from field: int32 tag_groups = 2;
+   */
+  tagGroups: number;
+};
+
+/**
+ * Describes the message foremanimport.v1.CustomerImportResult.
+ * Use `create(CustomerImportResultSchema)` to create a new message.
+ */
+export const CustomerImportResultSchema: GenMessage<CustomerImportResult> =
+  /*@__PURE__*/
+  messageDesc(file_foremanimport_v1_foremanimport, 13);
+
+/**
+ * @generated from message foremanimport.v1.PreviewCustomerImportRequest
+ */
+export type PreviewCustomerImportRequest = Message<"foremanimport.v1.PreviewCustomerImportRequest"> & {
+  /**
+   * @generated from field: foremanimport.v1.CustomerImportPlan plan = 1;
+   */
+  plan?: CustomerImportPlan | undefined;
+};
+
+/**
+ * Describes the message foremanimport.v1.PreviewCustomerImportRequest.
+ * Use `create(PreviewCustomerImportRequestSchema)` to create a new message.
+ */
+export const PreviewCustomerImportRequestSchema: GenMessage<PreviewCustomerImportRequest> =
+  /*@__PURE__*/
+  messageDesc(file_foremanimport_v1_foremanimport, 14);
+
+/**
+ * @generated from message foremanimport.v1.PreviewCustomerImportResponse
+ */
+export type PreviewCustomerImportResponse = Message<"foremanimport.v1.PreviewCustomerImportResponse"> & {
+  /**
+   * @generated from field: foremanimport.v1.CustomerImportResult result = 1;
+   */
+  result?: CustomerImportResult | undefined;
+};
+
+/**
+ * Describes the message foremanimport.v1.PreviewCustomerImportResponse.
+ * Use `create(PreviewCustomerImportResponseSchema)` to create a new message.
+ */
+export const PreviewCustomerImportResponseSchema: GenMessage<PreviewCustomerImportResponse> =
+  /*@__PURE__*/
+  messageDesc(file_foremanimport_v1_foremanimport, 15);
+
+/**
+ * @generated from message foremanimport.v1.ImportCustomersRequest
+ */
+export type ImportCustomersRequest = Message<"foremanimport.v1.ImportCustomersRequest"> & {
+  /**
+   * @generated from field: foremanimport.v1.CustomerImportPlan plan = 1;
+   */
+  plan?: CustomerImportPlan | undefined;
+};
+
+/**
+ * Describes the message foremanimport.v1.ImportCustomersRequest.
+ * Use `create(ImportCustomersRequestSchema)` to create a new message.
+ */
+export const ImportCustomersRequestSchema: GenMessage<ImportCustomersRequest> =
+  /*@__PURE__*/
+  messageDesc(file_foremanimport_v1_foremanimport, 16);
+
+/**
+ * @generated from message foremanimport.v1.ImportCustomersResponse
+ */
+export type ImportCustomersResponse = Message<"foremanimport.v1.ImportCustomersResponse"> & {
+  /**
+   * @generated from field: foremanimport.v1.CustomerImportResult result = 1;
+   */
+  result?: CustomerImportResult | undefined;
+};
+
+/**
+ * Describes the message foremanimport.v1.ImportCustomersResponse.
+ * Use `create(ImportCustomersResponseSchema)` to create a new message.
+ */
+export const ImportCustomersResponseSchema: GenMessage<ImportCustomersResponse> =
+  /*@__PURE__*/
+  messageDesc(file_foremanimport_v1_foremanimport, 17);
+
+/**
+ * @generated from enum foremanimport.v1.ForemanClientType
+ */
+export enum ForemanClientType {
+  /**
+   * @generated from enum value: FOREMAN_CLIENT_TYPE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The miners belong to the operator of the Foreman account.
+   *
+   * @generated from enum value: FOREMAN_CLIENT_TYPE_PRIVATE = 1;
+   */
+  PRIVATE = 1,
+
+  /**
+   * The miners belong to a hosting customer.
+   *
+   * @generated from enum value: FOREMAN_CLIENT_TYPE_COLO = 2;
+   */
+  COLO = 2,
+}
+
+/**
+ * Describes the enum foremanimport.v1.ForemanClientType.
+ */
+export const ForemanClientTypeSchema: GenEnum<ForemanClientType> =
+  /*@__PURE__*/
+  enumDesc(file_foremanimport_v1_foremanimport, 0);
+
+/**
+ * @generated from enum foremanimport.v1.CustomerImportAction
+ */
+export enum CustomerImportAction {
+  /**
+   * @generated from enum value: CUSTOMER_IMPORT_ACTION_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The miners stay with the parent account. The server allocates no miner.
+   *
+   * @generated from enum value: CUSTOMER_IMPORT_ACTION_OWN_MINERS = 1;
+   */
+  OWN_MINERS = 1,
+
+  /**
+   * The server creates a customer account and allocates the miners to it.
+   * If a customer account with the same name exists, the server uses it.
+   *
+   * @generated from enum value: CUSTOMER_IMPORT_ACTION_NEW_CUSTOMER = 2;
+   */
+  NEW_CUSTOMER = 2,
+
+  /**
+   * The server allocates the miners to the customer account in child_account_id.
+   *
+   * @generated from enum value: CUSTOMER_IMPORT_ACTION_EXISTING_CUSTOMER = 3;
+   */
+  EXISTING_CUSTOMER = 3,
+}
+
+/**
+ * Describes the enum foremanimport.v1.CustomerImportAction.
+ */
+export const CustomerImportActionSchema: GenEnum<CustomerImportAction> =
+  /*@__PURE__*/
+  enumDesc(file_foremanimport_v1_foremanimport, 1);
+
+/**
+ * @generated from enum foremanimport.v1.CustomerImportMinerStatus
+ */
+export enum CustomerImportMinerStatus {
+  /**
+   * @generated from enum value: CUSTOMER_IMPORT_MINER_STATUS_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * No paired miner in Fleet has the MAC address of the Foreman miner.
+   *
+   * @generated from enum value: CUSTOMER_IMPORT_MINER_STATUS_NOT_IN_FLEET = 1;
+   */
+  NOT_IN_FLEET = 1,
+
+  /**
+   * The miner is allocated to a different customer account. The server does
+   * not move it.
+   *
+   * @generated from enum value: CUSTOMER_IMPORT_MINER_STATUS_OTHER_CUSTOMER = 2;
+   */
+  OTHER_CUSTOMER = 2,
+
+  /**
+   * A mapping earlier in the plan contains the same miner.
+   *
+   * @generated from enum value: CUSTOMER_IMPORT_MINER_STATUS_DUPLICATE = 3;
+   */
+  DUPLICATE = 3,
+
+  /**
+   * Fleet cannot allocate the miner at this time.
+   *
+   * @generated from enum value: CUSTOMER_IMPORT_MINER_STATUS_NOT_AVAILABLE = 4;
+   */
+  NOT_AVAILABLE = 4,
+
+  /**
+   * The allocation failed. Refer to CustomerImportClientResult.error.
+   *
+   * @generated from enum value: CUSTOMER_IMPORT_MINER_STATUS_FAILED = 5;
+   */
+  FAILED = 5,
+}
+
+/**
+ * Describes the enum foremanimport.v1.CustomerImportMinerStatus.
+ */
+export const CustomerImportMinerStatusSchema: GenEnum<CustomerImportMinerStatus> =
+  /*@__PURE__*/
+  enumDesc(file_foremanimport_v1_foremanimport, 2);
+
+/**
  * @generated from service foremanimport.v1.ForemanImportService
  */
 export const ForemanImportService: GenService<{
@@ -236,5 +774,39 @@ export const ForemanImportService: GenService<{
     methodKind: "unary";
     input: typeof CompleteImportRequestSchema;
     output: typeof CompleteImportResponseSchema;
+  };
+  /**
+   * Lists the Foreman clients that the API key can read. Changes no data.
+   *
+   * @generated from rpc foremanimport.v1.ForemanImportService.ListForemanClients
+   */
+  listForemanClients: {
+    methodKind: "unary";
+    input: typeof ListForemanClientsRequestSchema;
+    output: typeof ListForemanClientsResponseSchema;
+  };
+  /**
+   * Shows the result that ImportCustomers gives for the same plan.
+   * Changes no data.
+   *
+   * @generated from rpc foremanimport.v1.ForemanImportService.PreviewCustomerImport
+   */
+  previewCustomerImport: {
+    methodKind: "unary";
+    input: typeof PreviewCustomerImportRequestSchema;
+    output: typeof PreviewCustomerImportResponseSchema;
+  };
+  /**
+   * Creates customer accounts for Foreman clients and allocates the paired
+   * miners of each Foreman client to its customer account. The server
+   * identifies a miner by its MAC address. The server does not keep the
+   * Foreman API key. The caller can send the same plan again safely.
+   *
+   * @generated from rpc foremanimport.v1.ForemanImportService.ImportCustomers
+   */
+  importCustomers: {
+    methodKind: "unary";
+    input: typeof ImportCustomersRequestSchema;
+    output: typeof ImportCustomersResponseSchema;
   };
 }> = /*@__PURE__*/ serviceDesc(file_foremanimport_v1_foremanimport, 0);

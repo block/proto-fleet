@@ -40,6 +40,15 @@ const (
 	// ForemanImportServiceCompleteImportProcedure is the fully-qualified name of the
 	// ForemanImportService's CompleteImport RPC.
 	ForemanImportServiceCompleteImportProcedure = "/foremanimport.v1.ForemanImportService/CompleteImport"
+	// ForemanImportServiceListForemanClientsProcedure is the fully-qualified name of the
+	// ForemanImportService's ListForemanClients RPC.
+	ForemanImportServiceListForemanClientsProcedure = "/foremanimport.v1.ForemanImportService/ListForemanClients"
+	// ForemanImportServicePreviewCustomerImportProcedure is the fully-qualified name of the
+	// ForemanImportService's PreviewCustomerImport RPC.
+	ForemanImportServicePreviewCustomerImportProcedure = "/foremanimport.v1.ForemanImportService/PreviewCustomerImport"
+	// ForemanImportServiceImportCustomersProcedure is the fully-qualified name of the
+	// ForemanImportService's ImportCustomers RPC.
+	ForemanImportServiceImportCustomersProcedure = "/foremanimport.v1.ForemanImportService/ImportCustomers"
 )
 
 // ForemanImportServiceClient is a client for the foremanimport.v1.ForemanImportService service.
@@ -51,6 +60,16 @@ type ForemanImportServiceClient interface {
 	// to their collections.
 	// Call this after miners from ImportFromForeman have been discovered and paired.
 	CompleteImport(context.Context, *connect.Request[v1.CompleteImportRequest]) (*connect.Response[v1.CompleteImportResponse], error)
+	// Lists the Foreman clients that the API key can read. Changes no data.
+	ListForemanClients(context.Context, *connect.Request[v1.ListForemanClientsRequest]) (*connect.Response[v1.ListForemanClientsResponse], error)
+	// Shows the result that ImportCustomers gives for the same plan.
+	// Changes no data.
+	PreviewCustomerImport(context.Context, *connect.Request[v1.PreviewCustomerImportRequest]) (*connect.Response[v1.PreviewCustomerImportResponse], error)
+	// Creates customer accounts for Foreman clients and allocates the paired
+	// miners of each Foreman client to its customer account. The server
+	// identifies a miner by its MAC address. The server does not keep the
+	// Foreman API key. The caller can send the same plan again safely.
+	ImportCustomers(context.Context, *connect.Request[v1.ImportCustomersRequest]) (*connect.Response[v1.ImportCustomersResponse], error)
 }
 
 // NewForemanImportServiceClient constructs a client for the foremanimport.v1.ForemanImportService
@@ -73,13 +92,31 @@ func NewForemanImportServiceClient(httpClient connect.HTTPClient, baseURL string
 			baseURL+ForemanImportServiceCompleteImportProcedure,
 			opts...,
 		),
+		listForemanClients: connect.NewClient[v1.ListForemanClientsRequest, v1.ListForemanClientsResponse](
+			httpClient,
+			baseURL+ForemanImportServiceListForemanClientsProcedure,
+			opts...,
+		),
+		previewCustomerImport: connect.NewClient[v1.PreviewCustomerImportRequest, v1.PreviewCustomerImportResponse](
+			httpClient,
+			baseURL+ForemanImportServicePreviewCustomerImportProcedure,
+			opts...,
+		),
+		importCustomers: connect.NewClient[v1.ImportCustomersRequest, v1.ImportCustomersResponse](
+			httpClient,
+			baseURL+ForemanImportServiceImportCustomersProcedure,
+			opts...,
+		),
 	}
 }
 
 // foremanImportServiceClient implements ForemanImportServiceClient.
 type foremanImportServiceClient struct {
-	importFromForeman *connect.Client[v1.ImportFromForemanRequest, v1.ImportFromForemanResponse]
-	completeImport    *connect.Client[v1.CompleteImportRequest, v1.CompleteImportResponse]
+	importFromForeman     *connect.Client[v1.ImportFromForemanRequest, v1.ImportFromForemanResponse]
+	completeImport        *connect.Client[v1.CompleteImportRequest, v1.CompleteImportResponse]
+	listForemanClients    *connect.Client[v1.ListForemanClientsRequest, v1.ListForemanClientsResponse]
+	previewCustomerImport *connect.Client[v1.PreviewCustomerImportRequest, v1.PreviewCustomerImportResponse]
+	importCustomers       *connect.Client[v1.ImportCustomersRequest, v1.ImportCustomersResponse]
 }
 
 // ImportFromForeman calls foremanimport.v1.ForemanImportService.ImportFromForeman.
@@ -92,6 +129,21 @@ func (c *foremanImportServiceClient) CompleteImport(ctx context.Context, req *co
 	return c.completeImport.CallUnary(ctx, req)
 }
 
+// ListForemanClients calls foremanimport.v1.ForemanImportService.ListForemanClients.
+func (c *foremanImportServiceClient) ListForemanClients(ctx context.Context, req *connect.Request[v1.ListForemanClientsRequest]) (*connect.Response[v1.ListForemanClientsResponse], error) {
+	return c.listForemanClients.CallUnary(ctx, req)
+}
+
+// PreviewCustomerImport calls foremanimport.v1.ForemanImportService.PreviewCustomerImport.
+func (c *foremanImportServiceClient) PreviewCustomerImport(ctx context.Context, req *connect.Request[v1.PreviewCustomerImportRequest]) (*connect.Response[v1.PreviewCustomerImportResponse], error) {
+	return c.previewCustomerImport.CallUnary(ctx, req)
+}
+
+// ImportCustomers calls foremanimport.v1.ForemanImportService.ImportCustomers.
+func (c *foremanImportServiceClient) ImportCustomers(ctx context.Context, req *connect.Request[v1.ImportCustomersRequest]) (*connect.Response[v1.ImportCustomersResponse], error) {
+	return c.importCustomers.CallUnary(ctx, req)
+}
+
 // ForemanImportServiceHandler is an implementation of the foremanimport.v1.ForemanImportService
 // service.
 type ForemanImportServiceHandler interface {
@@ -102,6 +154,16 @@ type ForemanImportServiceHandler interface {
 	// to their collections.
 	// Call this after miners from ImportFromForeman have been discovered and paired.
 	CompleteImport(context.Context, *connect.Request[v1.CompleteImportRequest]) (*connect.Response[v1.CompleteImportResponse], error)
+	// Lists the Foreman clients that the API key can read. Changes no data.
+	ListForemanClients(context.Context, *connect.Request[v1.ListForemanClientsRequest]) (*connect.Response[v1.ListForemanClientsResponse], error)
+	// Shows the result that ImportCustomers gives for the same plan.
+	// Changes no data.
+	PreviewCustomerImport(context.Context, *connect.Request[v1.PreviewCustomerImportRequest]) (*connect.Response[v1.PreviewCustomerImportResponse], error)
+	// Creates customer accounts for Foreman clients and allocates the paired
+	// miners of each Foreman client to its customer account. The server
+	// identifies a miner by its MAC address. The server does not keep the
+	// Foreman API key. The caller can send the same plan again safely.
+	ImportCustomers(context.Context, *connect.Request[v1.ImportCustomersRequest]) (*connect.Response[v1.ImportCustomersResponse], error)
 }
 
 // NewForemanImportServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -120,12 +182,33 @@ func NewForemanImportServiceHandler(svc ForemanImportServiceHandler, opts ...con
 		svc.CompleteImport,
 		opts...,
 	)
+	foremanImportServiceListForemanClientsHandler := connect.NewUnaryHandler(
+		ForemanImportServiceListForemanClientsProcedure,
+		svc.ListForemanClients,
+		opts...,
+	)
+	foremanImportServicePreviewCustomerImportHandler := connect.NewUnaryHandler(
+		ForemanImportServicePreviewCustomerImportProcedure,
+		svc.PreviewCustomerImport,
+		opts...,
+	)
+	foremanImportServiceImportCustomersHandler := connect.NewUnaryHandler(
+		ForemanImportServiceImportCustomersProcedure,
+		svc.ImportCustomers,
+		opts...,
+	)
 	return "/foremanimport.v1.ForemanImportService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ForemanImportServiceImportFromForemanProcedure:
 			foremanImportServiceImportFromForemanHandler.ServeHTTP(w, r)
 		case ForemanImportServiceCompleteImportProcedure:
 			foremanImportServiceCompleteImportHandler.ServeHTTP(w, r)
+		case ForemanImportServiceListForemanClientsProcedure:
+			foremanImportServiceListForemanClientsHandler.ServeHTTP(w, r)
+		case ForemanImportServicePreviewCustomerImportProcedure:
+			foremanImportServicePreviewCustomerImportHandler.ServeHTTP(w, r)
+		case ForemanImportServiceImportCustomersProcedure:
+			foremanImportServiceImportCustomersHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -141,4 +224,16 @@ func (UnimplementedForemanImportServiceHandler) ImportFromForeman(context.Contex
 
 func (UnimplementedForemanImportServiceHandler) CompleteImport(context.Context, *connect.Request[v1.CompleteImportRequest]) (*connect.Response[v1.CompleteImportResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("foremanimport.v1.ForemanImportService.CompleteImport is not implemented"))
+}
+
+func (UnimplementedForemanImportServiceHandler) ListForemanClients(context.Context, *connect.Request[v1.ListForemanClientsRequest]) (*connect.Response[v1.ListForemanClientsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("foremanimport.v1.ForemanImportService.ListForemanClients is not implemented"))
+}
+
+func (UnimplementedForemanImportServiceHandler) PreviewCustomerImport(context.Context, *connect.Request[v1.PreviewCustomerImportRequest]) (*connect.Response[v1.PreviewCustomerImportResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("foremanimport.v1.ForemanImportService.PreviewCustomerImport is not implemented"))
+}
+
+func (UnimplementedForemanImportServiceHandler) ImportCustomers(context.Context, *connect.Request[v1.ImportCustomersRequest]) (*connect.Response[v1.ImportCustomersResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("foremanimport.v1.ForemanImportService.ImportCustomers is not implemented"))
 }

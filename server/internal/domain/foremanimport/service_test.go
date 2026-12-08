@@ -28,6 +28,9 @@ type mockForemanClient struct {
 	racks  []foreman.SiteMapRack
 }
 
+func (m *mockForemanClient) ListClients(_ context.Context) ([]foreman.ClientInfo, error) {
+	return nil, nil
+}
 func (m *mockForemanClient) ListMiners(_ context.Context) ([]foreman.Miner, error) {
 	return m.miners, nil
 }

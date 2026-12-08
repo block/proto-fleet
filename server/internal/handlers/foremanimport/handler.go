@@ -67,3 +67,58 @@ func (h *Handler) CompleteImport(ctx context.Context, r *connect.Request[pb.Comp
 
 	return connect.NewResponse(resp), nil
 }
+
+func (h *Handler) ListForemanClients(ctx context.Context, r *connect.Request[pb.ListForemanClientsRequest]) (*connect.Response[pb.ListForemanClientsResponse], error) {
+	if _, err := middleware.RequirePermission(ctx, authz.PermAccountManage, authz.ResourceContext{}); err != nil {
+		return nil, err
+	}
+
+	resp, err := h.svc.ListForemanClients(ctx, r.Msg)
+	if err != nil {
+		return nil, err
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+func (h *Handler) PreviewCustomerImport(ctx context.Context, r *connect.Request[pb.PreviewCustomerImportRequest]) (*connect.Response[pb.PreviewCustomerImportResponse], error) {
+	if err := requireCustomerImportPermissions(ctx, r.Msg.GetPlan()); err != nil {
+		return nil, err
+	}
+
+	result, err := h.svc.PreviewCustomerImport(ctx, r.Msg.GetPlan())
+	if err != nil {
+		return nil, err
+	}
+
+	return connect.NewResponse(&pb.PreviewCustomerImportResponse{Result: result}), nil
+}
+
+func (h *Handler) ImportCustomers(ctx context.Context, r *connect.Request[pb.ImportCustomersRequest]) (*connect.Response[pb.ImportCustomersResponse], error) {
+	if err := requireCustomerImportPermissions(ctx, r.Msg.GetPlan()); err != nil {
+		return nil, err
+	}
+
+	result, err := h.svc.ImportCustomers(ctx, r.Msg.GetPlan())
+	if err != nil {
+		return nil, err
+	}
+
+	return connect.NewResponse(&pb.ImportCustomersResponse{Result: result}), nil
+}
+
+// requireCustomerImportPermissions checks the permissions for a customer
+// import plan. The hosted accounts service does the account authorization.
+func requireCustomerImportPermissions(ctx context.Context, plan *pb.CustomerImportPlan) error {
+	if _, err := middleware.RequirePermission(ctx, authz.PermAccountManage, authz.ResourceContext{}); err != nil {
+		return err
+	}
+	// The import of tags creates groups, thus it needs the same authority as
+	// direct group mutations.
+	if plan.GetImportTags() {
+		if _, err := middleware.RequirePermission(ctx, authz.PermRackManage, authz.ResourceContext{}); err != nil {
+			return err
+		}
+	}
+	return nil
+}

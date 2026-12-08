@@ -62,6 +62,9 @@ var RedactedRequestProcedures = []string{
 	sitemapv1connect.SiteMapServiceImportSiteMapCsvProcedure,
 	foremanimportv1connect.ForemanImportServiceImportFromForemanProcedure,
 	foremanimportv1connect.ForemanImportServiceCompleteImportProcedure,
+	foremanimportv1connect.ForemanImportServiceListForemanClientsProcedure,
+	foremanimportv1connect.ForemanImportServicePreviewCustomerImportProcedure,
+	foremanimportv1connect.ForemanImportServiceImportCustomersProcedure,
 	alertsv1connect.ChannelServiceCreateChannelProcedure,
 	alertsv1connect.ChannelServiceUpdateChannelProcedure,
 	alertsv1connect.ChannelServiceTestChannelProcedure,
@@ -257,6 +260,11 @@ var SessionOnlyProcedures = []string{
 	instancev1connect.InstanceUpdateServiceTriggerUpgradeProcedure,
 	instancev1connect.InstanceUpdateServiceGetUpgradeStatusProcedure,
 	instancev1connect.InstanceUpdateServiceAcknowledgeUpgradeProcedure,
+	// The customer import creates customer accounts and allocates miners.
+	// Account administration requires session authentication.
+	foremanimportv1connect.ForemanImportServiceListForemanClientsProcedure,
+	foremanimportv1connect.ForemanImportServicePreviewCustomerImportProcedure,
+	foremanimportv1connect.ForemanImportServiceImportCustomersProcedure,
 }
 
 var UnauthenticatedProcedures = []string{
@@ -347,6 +355,9 @@ var SensitiveBodyProcedures = map[string]bool{
 	fleetmanagementv1connect.FleetManagementServiceListMinerStateSnapshotsProcedure:   true,
 	foremanimportv1connect.ForemanImportServiceImportFromForemanProcedure:             true,
 	foremanimportv1connect.ForemanImportServiceCompleteImportProcedure:                true,
+	foremanimportv1connect.ForemanImportServiceListForemanClientsProcedure:            true,
+	foremanimportv1connect.ForemanImportServicePreviewCustomerImportProcedure:         true,
+	foremanimportv1connect.ForemanImportServiceImportCustomersProcedure:               true,
 	authv1connect.AuthServiceAuthenticateProcedure:                                    true,
 	authv1connect.AuthServiceVerifyCredentialsProcedure:                               true,
 	fleetmanagementv1connect.FleetManagementServiceReviewWorkerNamesProcedure:         true,

@@ -84,6 +84,16 @@ func (imp *Importer) Import(ctx context.Context, orgID int64, data *ImportData) 
 	return result
 }
 
+// ImportGroups creates the groups and racks of data and adds their paired
+// miners. It returns the source IDs of the groups that it created. It creates
+// no pool and sets no miner name or worker name, thus it is applicable to
+// miners that Fleet manages already.
+func (imp *Importer) ImportGroups(ctx context.Context, orgID int64, data *ImportData) []string {
+	macToDevice := imp.resolveMACToDevice(ctx, orgID, data.Miners)
+	created, _, _ := imp.createGroupsAndRacks(ctx, orgID, data, macToDevice)
+	return created
+}
+
 // resolveMACToDevice resolves Foreman miner MACs to Fleet device identifiers in a single query.
 func (imp *Importer) resolveMACToDevice(ctx context.Context, orgID int64, miners []ImportMiner) map[string]*interfaces.PairedDeviceInfo {
 	macs := make([]string, 0, len(miners))

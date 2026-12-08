@@ -385,6 +385,12 @@ var ProcedurePermissions = map[string]string{
 	// Foreman import is "pair N miners we found out-of-band."
 	foremanimportv1connect.ForemanImportServiceImportFromForemanProcedure: authz.PermMinerPair,
 	foremanimportv1connect.ForemanImportServiceCompleteImportProcedure:    authz.PermMinerPair,
+	// Customer import — creates customer accounts and allocates miners.
+	// Gated on account:manage, the same permission as the Clients page.
+	// The hosted accounts service does the account authorization.
+	foremanimportv1connect.ForemanImportServiceListForemanClientsProcedure:    authz.PermAccountManage,
+	foremanimportv1connect.ForemanImportServicePreviewCustomerImportProcedure: authz.PermAccountManage,
+	foremanimportv1connect.ForemanImportServiceImportCustomersProcedure:       authz.PermAccountManage,
 
 	// MinerCommandService — each action gates on its matching catalog
 	// key. Stream/batch endpoints gate on fleet:read since they're
