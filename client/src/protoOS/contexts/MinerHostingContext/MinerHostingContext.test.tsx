@@ -62,6 +62,34 @@ describe("MinerHostingProvider adapter resolution", () => {
     await waitFor(() => expect(screen.getByTestId("resolution")).toHaveTextContent("ready:mdk-v2"));
   });
 
+  test("applies the host adapter policy to the resolved adapter", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(jsonResponse({ info: { id: "container-1", version: "v2", product: "CT1" } })),
+    );
+    const PolicyState = () => {
+      const { adapter, resolution, adapterPolicy } = useMinerHosting();
+      if (!adapter) return null;
+      return (
+        <div data-testid="policy">
+          {`${adapter.commands.startStop}:${String(Boolean(adapter.setContainerControl))}:${String(
+            resolution.adapter === adapter,
+          )}:${adapterPolicy?.allowed.size}`}
+        </div>
+      );
+    };
+
+    render(
+      <MinerHostingProvider mode="fleet" adapterPolicy={{ allowed: new Set() }}>
+        <PolicyState />
+      </MinerHostingProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("policy")).toHaveTextContent("unsupported:false:true:0"));
+  });
+
   test.each([
     { product: "R2", id: "rig-1" },
     { product: "Frigate", id: "unknown-1" },
