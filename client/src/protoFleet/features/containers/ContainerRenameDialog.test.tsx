@@ -13,11 +13,14 @@ vi.mock("@/protoFleet/store/useFleetStore", () => ({
 vi.mock("@/shared/features/toaster", () => ({ pushToast: mocks.toast, STATUSES: { success: "success" } }));
 
 const container = create(ContainerSchema, { deviceIdentifier: "controller-1", name: "Container SN-1" });
-const renderDialog = () => {
+const renderDialog = (target = container) => {
   const close = vi.fn();
   const renamed = vi.fn();
-  render(<ContainerRenameDialog container={container} onClose={close} onRenamed={renamed} />);
-  return { close, renamed };
+  const dialog = (current: typeof container) => (
+    <ContainerRenameDialog container={current} onClose={close} onRenamed={renamed} />
+  );
+  const { rerender } = render(dialog(target));
+  return { close, renamed, refresh: (current: typeof container) => rerender(dialog(current)) };
 };
 const type = (value: string) => fireEvent.change(screen.getByRole("textbox"), { target: { value } });
 const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -44,6 +47,30 @@ describe("Container rename", () => {
     save();
     expect(close).toHaveBeenCalledOnce();
     expect(mocks.rename).not.toHaveBeenCalled();
+  });
+
+  it("does not store the generated name of a container with no serial", () => {
+    const { close } = renderDialog(create(ContainerSchema, { deviceIdentifier: "controller-1", name: "Container " }));
+    save();
+    expect(close).toHaveBeenCalledOnce();
+    expect(mocks.rename).not.toHaveBeenCalled();
+  });
+
+  it("keeps the draft when a refresh changes the container name", async () => {
+    const { close, refresh } = renderDialog();
+    type("North yard");
+    refresh(create(ContainerSchema, { deviceIdentifier: "controller-1", name: "South yard" }));
+    expect(screen.getByRole("textbox")).toHaveValue("North yard");
+    save();
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+    expect(mocks.rename).toHaveBeenCalledWith({ deviceIdentifier: "controller-1", name: "North yard" });
+  });
+
+  it("is a named dialog that keeps keyboard focus", () => {
+    renderDialog();
+    const dialog = screen.getByRole("dialog", { name: "Rename container" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
   });
 
   it("clears the custom name when the field is empty", async () => {

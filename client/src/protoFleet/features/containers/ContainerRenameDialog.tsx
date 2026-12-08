@@ -33,7 +33,8 @@ export default function ContainerRenameDialog({
   const save = async () => {
     if (busy.current) return;
     const next = name.trim();
-    if (next === container.name) {
+    // The generated name of a container with no serial ends with a space.
+    if (next === container.name.trim()) {
       onClose();
       return;
     }
@@ -59,6 +60,8 @@ export default function ContainerRenameDialog({
     <Modal
       open
       title="Rename container"
+      dialogLabel="Rename container"
+      manageFocus
       onDismiss={saving ? undefined : onClose}
       buttons={[
         {
@@ -73,7 +76,8 @@ export default function ContainerRenameDialog({
         <Input
           id="container-name"
           label="Name (optional)"
-          initValue={container.name}
+          // The draft is the source, so a refresh of the container does not replace the text.
+          initValue={name}
           maxLength={MAX_NAME_LENGTH}
           autoFocus
           disabled={saving}

@@ -644,7 +644,8 @@ message UnlocatedHashboard {
 message RenameContainerRequest {
   string device_identifier = 1 [(buf.validate.field).string = {min_len: 1, max_len: 255}];
   // The server removes leading and trailing spaces. An empty name clears the
-  // custom name and restores the generated name.
+  // custom name and restores the generated name. The server rejects a name
+  // that contains control characters.
   string name = 2 [(buf.validate.field).string = {max_len: 100}];
 }
 message RenameContainerResponse {

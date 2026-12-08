@@ -2476,7 +2476,8 @@ export type RenameContainerRequest = Message<"containers.v1.RenameContainerReque
 
   /**
    * The server removes leading and trailing spaces. An empty name clears the
-   * custom name and restores the generated name.
+   * custom name and restores the generated name. The server rejects a name
+   * that contains control characters.
    *
    * @generated from field: string name = 2;
    */

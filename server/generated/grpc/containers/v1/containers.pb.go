@@ -5188,7 +5188,8 @@ type RenameContainerRequest struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	DeviceIdentifier string                 `protobuf:"bytes,1,opt,name=device_identifier,json=deviceIdentifier,proto3" json:"device_identifier,omitempty"`
 	// The server removes leading and trailing spaces. An empty name clears the
-	// custom name and restores the generated name.
+	// custom name and restores the generated name. The server rejects a name
+	// that contains control characters.
 	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
