@@ -9,8 +9,7 @@ interface ReadNoticesProps {
   unavailableTitle: string;
   /** When the data on screen was read; absent before the first successful read. */
   fetchedAt?: string;
-  /** Use true when the title explains the failure without an additional message. */
-  error?: string | true;
+  error?: string;
   coverage?: CoverageNotice;
   testIdPrefix: string;
   /** Spacing around each notice; defaults to the inset used inside controller record views. */
@@ -36,7 +35,7 @@ const ReadNotices = ({
         title={fetchedAt ? staleTitle : unavailableTitle}
         subtitle={[
           fetchedAt && `Showing data read at ${formatControllerTime(fetchedAt)}.`,
-          typeof error === "string" && error,
+          !/^HTTP \d{3}$/i.test(error) && error,
         ]
           .filter(Boolean)
           .join(" ")}

@@ -9,19 +9,24 @@ import { groupStamp } from "./miningGroupRecords";
 import { toCanonicalPoolRecordedShares, toCanonicalPools } from "./normalize";
 import { readDefaultPools } from "./poolEdits";
 
+const SHARE_LOOKUP_RECHECK_MS = 5 * 60_000;
+
 const isMissingConfiguration = (cause: unknown) => {
   const error = cause as { status?: number; error?: { code?: number } } | undefined;
   return error?.status === 404 || error?.error?.code === Code.NotFound;
 };
 
 // Only these Frigate errors come from the optional share lookup.
-const isShareLookupFailure = (cause: unknown) => {
+const classifyShareLookupFailure = (cause: unknown) => {
   const error = (cause as { error?: { code?: number; message?: string } } | undefined)?.error;
-  if (error?.code === Code.Unavailable) return error.message === "pool share results are not configured";
-  return (
+  if (error?.code === Code.Unavailable && error.message === "pool share results are not configured")
+    return "unconfigured";
+  if (
     error?.code === Code.Internal &&
     /^(?:listing pools for last recorded shares|reading last recorded pool shares): /.test(error.message ?? "")
-  );
+  )
+    return "retryable";
+  return undefined;
 };
 
 const defaultPoolsStamp = (pools: Awaited<ReturnType<typeof readDefaultPools>>) =>
@@ -31,6 +36,8 @@ export function createPoolStatistics(
   client: MdkV2Client,
   decorate: (params?: AdapterRequestOptions) => AdapterRequestOptions,
 ): PoolConfigurationStatisticsService {
+  let retryShareLookupAt = 0;
+
   const read = <T>(
     params: AdapterRequestOptions | undefined,
     request: (options: AdapterRequestOptions) => Promise<T>,
@@ -126,16 +133,22 @@ export function createPoolStatistics(
             let recordedSharesUnavailable: true | undefined;
             try {
               if (defaultSettings) {
+                const requestRecordedShares = includeLastRecordedShares && performance.now() >= retryShareLookupAt;
                 try {
                   diagnostics = (
                     await client.poolServiceGetPoolDiagnostics(
-                      includeLastRecordedShares ? { includeLastRecordedShares: true } : {},
+                      requestRecordedShares ? { includeLastRecordedShares: true } : {},
                       options,
                     )
                   ).data;
+                  if (includeLastRecordedShares && !requestRecordedShares) recordedSharesUnavailable = true;
                 } catch (cause) {
-                  if (!includeLastRecordedShares || options.signal?.aborted || !isShareLookupFailure(cause))
-                    throw cause;
+                  if (!requestRecordedShares || options.signal?.aborted) throw cause;
+                  const shareLookupFailure = classifyShareLookupFailure(cause);
+                  if (!shareLookupFailure) throw cause;
+                  // Frigate sets up the share reader at startup. Check again in case it restarts.
+                  if (shareLookupFailure === "unconfigured")
+                    retryShareLookupAt = performance.now() + SHARE_LOOKUP_RECHECK_MS;
                   // A failed share lookup can hide the connection diagnostics in the same RPC.
                   diagnostics = (await client.poolServiceGetPoolDiagnostics({}, options)).data;
                   recordedSharesUnavailable = true;

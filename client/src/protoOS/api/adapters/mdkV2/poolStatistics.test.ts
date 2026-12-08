@@ -112,8 +112,7 @@ test("Default status-only reads omit the last-share lookup", async () => {
 test.each([
   { error: { code: Code.Internal, message: "listing pools for last recorded shares: timeout" } },
   { error: { code: Code.Internal, message: "reading last recorded pool shares: timeout" } },
-  { error: { code: Code.Unavailable, message: "pool share results are not configured" } },
-])("keeps Default switch diagnostics when the last-share lookup fails with %j", async (failure) => {
+])("keeps Default switch diagnostics and retries shares after a temporary lookup failure: %j", async (failure) => {
   const { service, client } = fixture();
   const switchTime = "2026-11-21T10:00:00Z";
   client.poolServiceGetPoolDiagnostics.mockRejectedValueOnce(failure).mockResolvedValueOnce({
@@ -148,6 +147,58 @@ test.each([
     lastSwitchAway: { time: switchTime, reason: "notify_timeout" },
   });
   expect(reading.pools[0].lastShareAtMs).toBeUndefined();
+
+  const [nextReading] = await service.read([configs[0]]);
+  expect(client.poolServiceGetPoolDiagnostics).toHaveBeenNthCalledWith(
+    3,
+    { includeLastRecordedShares: true },
+    expect.anything(),
+  );
+  expect(nextReading.recordedSharesUnavailable).toBeUndefined();
+});
+test("checks for Default share results again after the service's retry window", async () => {
+  const clock = vi.spyOn(performance, "now").mockReturnValue(100);
+  try {
+    const { service, client } = fixture();
+    client.poolServiceGetPoolDiagnostics.mockRejectedValueOnce({
+      error: { code: Code.Unavailable, message: "pool share results are not configured" },
+    });
+
+    const [initialReading] = await service.read([configs[0]]);
+    expect(initialReading.recordedSharesUnavailable).toBe(true);
+    expect(initialReading.pools[0]).toMatchObject({ id: "pool:1", status: "Active" });
+    expect(client.poolServiceGetPoolDiagnostics.mock.calls.map(([query]) => query)).toEqual([
+      { includeLastRecordedShares: true },
+      {},
+    ]);
+
+    clock.mockReturnValue(30_100);
+    client.poolServiceGetPoolDiagnostics.mockClear().mockResolvedValueOnce({
+      data: { pools: [{ poolId: "1", isActive: true, currentDifficulty: 30 }] },
+    });
+    const [nextReading] = await service.read([configs[0]]);
+    expect(client.poolServiceGetPoolDiagnostics).toHaveBeenCalledExactlyOnceWith({}, expect.anything());
+    expect(nextReading.recordedSharesUnavailable).toBe(true);
+    expect(nextReading.pools[0].difficulty).toBe(30);
+
+    const other = fixture();
+    await other.service.read([configs[0]]);
+    expect(other.client.poolServiceGetPoolDiagnostics).toHaveBeenCalledExactlyOnceWith(
+      { includeLastRecordedShares: true },
+      expect.anything(),
+    );
+
+    clock.mockReturnValue(5 * 60_000 + 100);
+    client.poolServiceGetPoolDiagnostics.mockClear();
+    const [recoveredReading] = await service.read([configs[0]]);
+    expect(client.poolServiceGetPoolDiagnostics).toHaveBeenCalledExactlyOnceWith(
+      { includeLastRecordedShares: true },
+      expect.anything(),
+    );
+    expect(recoveredReading.recordedSharesUnavailable).toBeUndefined();
+  } finally {
+    clock.mockRestore();
+  }
 });
 test.each([
   new TypeError("Failed to fetch"),

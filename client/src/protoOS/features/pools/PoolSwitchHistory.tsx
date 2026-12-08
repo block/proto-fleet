@@ -49,7 +49,8 @@ function PoolSwitchList({ snapshot }: { snapshot: SwitchHistory }) {
 function refreshError(previous: SwitchHistory, next: SwitchHistory) {
   const { coverage } = next;
   if (coverage.state !== "interrupted" && coverage.state !== "no-response") return;
-  if (next.controllerId && previous.controllerId !== next.controllerId) return;
+  const lastKnownId = previous.controllerId ?? next.previousControllerId;
+  if (lastKnownId && next.controllerId && lastKnownId !== next.controllerId) return;
   if (previous.coverage.state === "no-response") return;
   if (coverage.state === "interrupted" && includesPoolSwitches(next.events, previous.events)) return;
   if (coverage.state === "no-response") {
@@ -90,7 +91,7 @@ function Records({ readLogs }: { readLogs: ReadLogs }) {
         staleTitle="Could not refresh pool switch history"
         unavailableTitle="Could not read pool switch history"
         fetchedAt={data?.fetchedAt}
-        error={error && /^HTTP \d{3}$/i.test(error) ? true : error}
+        error={error}
         coverage={data ? logCoverageNotice(data, undefined) : undefined}
         testIdPrefix="pool-switch-history"
       />

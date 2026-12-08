@@ -279,6 +279,8 @@ export const toCanonicalPools = (
   return (wire.pools ?? [])
     .map((pool, index) => {
       const diagnostics = pool.id === undefined ? undefined : diagnosticsById.get(pool.id);
+      // Frigate's deactivatePoolLocked (pkg/pools/manager.go) records both fields
+      // on the pool it switched away from.
       const reportedTime = diagnostics?.lastFailoverTime;
       const time = reportedTime && Date.parse(reportedTime) > 0 ? reportedTime : undefined;
       const reason = diagnostics?.lastFailoverReason?.trim();

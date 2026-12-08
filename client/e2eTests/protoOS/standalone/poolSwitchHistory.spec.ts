@@ -168,5 +168,21 @@ test("reads recorded pool switches and keeps the history if a refresh fails", as
     await expect(stale).toContainText("The log read stopped early: Stream interrupted");
     await expect(stale).not.toContainText("controller ID");
     await expect(rows).toHaveText(expectedSwitches);
+
+    responseBody = body;
+    await refresh.click();
+    await expect(stale).toHaveCount(0);
+
+    serverId = "primary";
+    responseBody = partialHistory;
+    await refresh.click();
+    await expect(stale).toContainText("The log read stopped early: Stream interrupted");
+    await expect(rows).toHaveText(expectedSwitches);
+
+    serverId = "standby";
+    await refresh.click();
+    await expect(page.getByText("The log source changed from primary to standby.")).toBeVisible();
+    await expect(stale).toHaveCount(0);
+    await expect(rows).toHaveText([expectedSwitches[2]]);
   });
 });
