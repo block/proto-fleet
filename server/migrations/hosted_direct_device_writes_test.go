@@ -214,6 +214,16 @@ func TestRetiredIdentityLookupUsesOutstandingIndex(t *testing.T) {
 	drained, err = q.IsRetiredDeviceWriteDrained(t.Context(), []string{fmt.Sprintf("org:%d:serial:40000", user.OrganizationID)})
 	require.NoError(t, err)
 	require.False(t, drained)
+
+	activeDevice := database.CreateDevice(user.OrganizationID, "proto")
+	require.NoError(t, q.EnsureDeviceWriteFences(t.Context(), []int64{activeDevice.DatabaseID}))
+	activeKey := fmt.Sprintf("org:%d:serial:active-miner", user.OrganizationID)
+	_, err = database.DB.ExecContext(t.Context(), `INSERT INTO device_write_attempt(attempt_id,device_id,organization_id,epoch,status,owner_instance_id,identity_snapshot,identity_keys,finished_at)
+ VALUES($1,$2,$3,0,'unknown',$4,'{}',ARRAY[$5::text],statement_timestamp())`, uuid.New(), activeDevice.DatabaseID, user.OrganizationID, uuid.New(), activeKey)
+	require.NoError(t, err)
+	drained, err = q.IsRetiredDeviceWriteDrained(t.Context(), []string{activeKey})
+	require.NoError(t, err)
+	require.True(t, drained, "an unknown attempt for an active device must not block the retired identity lookup")
 }
 
 type retiredIdentityQueryRecorder struct {
