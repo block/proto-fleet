@@ -45,7 +45,7 @@ func TestExecuteCommand_UpdateMinerPassword_UpdatesExistingCredentials(t *testin
 	defer ctrl.Finish()
 	wirePasswordCommandMocks(t, ctrl, svc, dbDeviceID, deviceIdentifier, "antminer")
 
-	_, _, err := svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMinerPassword, passwordUpdateMessage(t, dbDeviceID))
+	_, _, err := svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMinerPassword, passwordUpdateMessage(t, encryptSvc, dbDeviceID))
 
 	require.NoError(t, err)
 	username, password := storedCredentials(t, db, encryptSvc, dbDeviceID)
@@ -85,7 +85,7 @@ func TestExecuteCommand_UpdateMinerPassword_InsertsMissingProtoCredentials(t *te
 	)
 	svc.deviceStore = sqlstores.NewSQLDeviceStore(db)
 
-	_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMinerPassword, passwordUpdateMessage(t, dbDeviceID))
+	_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMinerPassword, passwordUpdateMessage(t, encryptSvc, dbDeviceID))
 
 	require.NoError(t, err)
 	username, password := storedCredentials(t, db, encryptSvc, dbDeviceID)
@@ -130,7 +130,7 @@ func TestExecuteCommand_UpdateMinerPassword_DefaultPasswordDevicePersistsAndPair
 	)
 	svc.deviceStore = sqlstores.NewSQLDeviceStore(db)
 
-	_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMinerPassword, passwordUpdateMessage(t, dbDeviceID))
+	_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMinerPassword, passwordUpdateMessage(t, encryptSvc, dbDeviceID))
 
 	require.NoError(t, err)
 	username, password := storedCredentials(t, db, encryptSvc, dbDeviceID)
@@ -279,12 +279,12 @@ func TestExecuteCommand_UpdateMinerPassword_ResolverAuthErrorFailsPrecondition(t
 	const dbDeviceID int64 = 124
 
 	mockMinerGetter := commandMocks.NewMockCachedMinerGetter(ctrl)
-	svc := &ExecutionService{minerService: mockMinerGetter}
+	svc := &ExecutionService{minerService: mockMinerGetter, encryptService: newPasswordTestSecrets(t)}
 	mockMinerGetter.EXPECT().
 		GetMinerForPasswordUpdate(gomock.Any(), dbDeviceID, "old-password").
 		Return(nil, fleeterror.NewUnauthenticatedError("bad current password"))
 
-	_, _, err := svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMinerPassword, passwordUpdateMessage(t, dbDeviceID))
+	_, _, err := svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMinerPassword, passwordUpdateMessage(t, svc.encryptService, dbDeviceID))
 
 	require.Error(t, err)
 	assert.True(t, fleeterror.IsFailedPreconditionError(err), "expected FailedPrecondition, got %v", err)
@@ -300,7 +300,7 @@ func TestExecuteCommand_UpdateMinerPassword_ActionAuthErrorFailsPrecondition(t *
 
 	mockMinerGetter := commandMocks.NewMockCachedMinerGetter(ctrl)
 	mockMiner := minerIfaceMocks.NewMockMiner(ctrl)
-	svc := &ExecutionService{minerService: mockMinerGetter}
+	svc := &ExecutionService{minerService: mockMinerGetter, encryptService: newPasswordTestSecrets(t)}
 
 	mockMinerGetter.EXPECT().GetMinerForPasswordUpdate(gomock.Any(), dbDeviceID, "old-password").Return(mockMiner, nil)
 	mockMiner.EXPECT().GetOrgID().Return(int64(1)).AnyTimes()
@@ -311,7 +311,7 @@ func TestExecuteCommand_UpdateMinerPassword_ActionAuthErrorFailsPrecondition(t *
 		NewPassword:     "new-password",
 	}).Return(fleeterror.NewUnauthenticatedError("bad current password"))
 
-	_, _, err := svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMinerPassword, passwordUpdateMessage(t, dbDeviceID))
+	_, _, err := svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMinerPassword, passwordUpdateMessage(t, svc.encryptService, dbDeviceID))
 
 	require.Error(t, err)
 	assert.True(t, fleeterror.IsFailedPreconditionError(err), "expected FailedPrecondition, got %v", err)
@@ -342,7 +342,7 @@ func TestExecuteCommand_UpdateMinerPassword_MissingNonProtoCredentialsFails(t *t
 	}).Return(nil)
 	mockMinerGetter.EXPECT().InvalidateMiner(models.DeviceIdentifier(deviceIdentifier))
 
-	_, _, err := svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMinerPassword, passwordUpdateMessage(t, dbDeviceID))
+	_, _, err := svc.executeCommandOnDevice(t.Context(), commandtype.UpdateMinerPassword, passwordUpdateMessage(t, svc.encryptService, dbDeviceID))
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "credential persistence failed")
@@ -495,12 +495,21 @@ func wirePasswordCommandMocks(t *testing.T, ctrl *gomock.Controller, svc *Execut
 	mockMinerGetter.EXPECT().InvalidateMiner(models.DeviceIdentifier(deviceIdentifier))
 }
 
-func passwordUpdateMessage(t *testing.T, dbDeviceID int64) queue.Message {
+func newPasswordTestSecrets(t *testing.T) *encrypt.Service {
 	t.Helper()
-	payload, err := json.Marshal(dto.UpdateMinerPasswordPayload{
+	secrets, err := encrypt.NewService(&encrypt.Config{ServiceMasterKey: testServiceMasterKey})
+	require.NoError(t, err)
+	return secrets
+}
+
+func passwordUpdateMessage(t *testing.T, secrets *encrypt.Service, dbDeviceID int64) queue.Message {
+	t.Helper()
+	envelope, err := encryptLocalPasswordUpdate(secrets, dbDeviceID, dto.UpdateMinerPasswordPayload{
 		CurrentPassword: "old-password",
 		NewPassword:     "new-password",
 	})
+	require.NoError(t, err)
+	payload, err := json.Marshal(envelope)
 	require.NoError(t, err)
 	return queue.Message{ID: 7, DeviceID: dbDeviceID, CommandType: commandtype.UpdateMinerPassword, Payload: payload}
 }
@@ -537,9 +546,11 @@ func storedCredentialCiphertext(t *testing.T, db *sql.DB, dbDeviceID int64) (str
 	return creds.UsernameEnc, creds.PasswordEnc
 }
 
-func bindCommandTestFleetNodeDevice(t *testing.T, db *sql.DB, dbDeviceID int64) {
+func bindCommandTestFleetNodeDevice(t *testing.T, db *sql.DB, dbDeviceID int64) []byte {
 	t.Helper()
 
+	publicKey, privateKey, err := passwordupdate.GenerateKeypair()
+	require.NoError(t, err)
 	var fleetNodeID int64
 	require.NoError(t, db.QueryRowContext(t.Context(), `
 		INSERT INTO fleet_node (org_id, name, identity_pubkey, encryption_pubkey, enrollment_status)
@@ -547,15 +558,16 @@ func bindCommandTestFleetNodeDevice(t *testing.T, db *sql.DB, dbDeviceID int64) 
 		RETURNING id`,
 		fmt.Sprintf("password-command-node-%d", dbDeviceID),
 		[]byte(fmt.Sprintf("identity-pubkey-%d", dbDeviceID)),
-		[]byte("01234567890123456789012345678901"),
+		publicKey,
 	).Scan(&fleetNodeID))
-	_, err := db.ExecContext(t.Context(), `
+	_, err = db.ExecContext(t.Context(), `
 		INSERT INTO fleet_node_device (fleet_node_id, device_id, org_id)
 		VALUES ($1, $2, 1)`,
 		fleetNodeID,
 		dbDeviceID,
 	)
 	require.NoError(t, err)
+	return privateKey
 }
 
 func storeCommandTestFleetNodeCredentials(t *testing.T, db *sql.DB, dbDeviceID int64, username, password []byte) {
