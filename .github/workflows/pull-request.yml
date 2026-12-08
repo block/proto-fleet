@@ -1,6 +1,10 @@
 name: Pull Request
 
-on: pull_request_target # zizmor: ignore[dangerous-triggers] labeler needs fork-PR write access; workflow never checks out PR head
+# GitHub blocks pull_request_target in a public repository unless an Actions
+# policy allows that event, so this workflow uses pull_request. For this event,
+# a pull request from a fork gets a read-only token. The jobs cannot write
+# labels or assignees with that token, so they do not run for a fork.
+on: pull_request
 
 permissions:
   contents: read
@@ -11,6 +15,7 @@ jobs:
   triage:
     name: Triage
     runs-on: ubuntu-latest
+    if: github.event.pull_request.head.repo.full_name == github.repository
 
     steps:
       - name: Apply labels
@@ -22,7 +27,11 @@ jobs:
   auto-assign:
     name: Auto-Assign
     runs-on: ubuntu-latest
-    if: github.actor != 'dependabot[bot]'
+    # The workflow token cannot assign a bot account, for example Renovate.
+    # This condition also keeps the earlier exclusion of Dependabot.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !endsWith(github.actor, '[bot]')
 
     steps:
       - name: Assign PR to Creator
