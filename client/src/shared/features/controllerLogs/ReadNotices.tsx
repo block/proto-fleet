@@ -9,7 +9,8 @@ interface ReadNoticesProps {
   unavailableTitle: string;
   /** When the data on screen was read; absent before the first successful read. */
   fetchedAt?: string;
-  error?: string;
+  /** Use true when the title explains the failure without an additional message. */
+  error?: string | true;
   coverage?: CoverageNotice;
   testIdPrefix: string;
   /** Spacing around each notice; defaults to the inset used inside controller record views. */
@@ -33,7 +34,12 @@ const ReadNotices = ({
         intent={fetchedAt ? "warning" : "danger"}
         prefixIcon={<Alert />}
         title={fetchedAt ? staleTitle : unavailableTitle}
-        subtitle={fetchedAt ? `Showing data read at ${formatControllerTime(fetchedAt)}. ${error}` : error}
+        subtitle={[
+          fetchedAt && `Showing data read at ${formatControllerTime(fetchedAt)}.`,
+          typeof error === "string" && error,
+        ]
+          .filter(Boolean)
+          .join(" ")}
         testId={`${testIdPrefix}-${fetchedAt ? "stale" : "unavailable"}`}
       />
     ) : null}

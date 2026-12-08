@@ -63,22 +63,23 @@ test("reads recorded pool switches and keeps the history if a refresh fails", as
     expect(requests).toMatchObject([{ component: "frigate", level: LogLevel.INFO, tail: 1000 }]);
     const recovery = rows.filter({ hasText: "Switched from Backup to Primary" });
     await expect(recovery.locator("time")).toHaveAttribute("datetime", "2026-11-18T11:08:40Z");
-    await expect(page.getByText(/The exact recovery time is unknown/)).toBeVisible();
     await expect(page.getByText(/Logs available from/)).toBeVisible();
-  });
-
-  await test.step("keep the complete timeline if the new log ends early", async () => {
-    responseBody = partialHistory;
-    await refresh.click();
-    await expect(page.getByText(/The log read stopped early/)).toBeVisible();
-    await expect(rows).toHaveText(expectedSwitches);
   });
 
   await test.step("keep the last successful read when the controller goes offline", async () => {
     responseBody = undefined;
     await refresh.click();
     await expect(page.getByText("Could not refresh pool switch history")).toBeVisible();
-    await expect(page.getByText(/HTTP 503/)).toBeVisible();
+    const warning = page.getByTestId("pool-switch-history-stale");
+    await expect(warning).toContainText("Showing data read at");
+    await expect(warning).not.toContainText("503");
+    await expect(rows).toHaveText(expectedSwitches);
+  });
+
+  await test.step("keep the complete timeline if the new log ends early", async () => {
+    responseBody = partialHistory;
+    await refresh.click();
+    await expect(page.getByText(/The log read stopped early/)).toBeVisible();
     await expect(rows).toHaveText(expectedSwitches);
   });
 

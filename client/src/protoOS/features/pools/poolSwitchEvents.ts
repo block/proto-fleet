@@ -77,6 +77,6 @@ export function poolSwitchReason(reason?: string) {
     case "weighted_recovery":
       return "A pool with a share allocation became available.";
     default:
-      return reason?.trim() || "The controller did not report a reason.";
+      return reason?.trim() || "Reason unknown.";
   }
 }

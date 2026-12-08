@@ -166,12 +166,13 @@ function PoolSection({
         <Stat preformatted label="Blocks" value="—" size="small" />
       </div>
       {pool.lastSwitchAway ? (
-        <div className="space-y-1 text-300 break-words">
-          <h3 className="text-emphasis-300">Last switch away from this pool</h3>
-          <p>{formatControllerTime(pool.lastSwitchAway.time) || "Switch time unknown"}</p>
-          <p>{poolSwitchReason(pool.lastSwitchAway.reason)}</p>
-          <p>Pool diagnostics do not include a recovery time.</p>
-        </div>
+        <Stat
+          preformatted
+          size="small"
+          label="Last switch away"
+          value={formatControllerTime(pool.lastSwitchAway.time) || "Unknown"}
+          text={`${poolSwitchReason(pool.lastSwitchAway.reason)} Recovery time unknown.`}
+        />
       ) : null}
       {unavailable ? (
         <p className="text-200 text-text-primary-50">Share history unavailable.</p>

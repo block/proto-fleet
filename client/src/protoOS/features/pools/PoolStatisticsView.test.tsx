@@ -77,9 +77,8 @@ describe("Pools statistics view", () => {
     );
     const primary = within(screen.getByRole("region", { name: "Primary" }));
     expect(primary.getByText("Active")).toBeInTheDocument();
-    expect(primary.getByRole("heading", { name: "Last switch away from this pool" })).toBeInTheDocument();
-    expect(primary.getByText("The controller did not report a reason.")).toBeInTheDocument();
-    expect(primary.getByText("Pool diagnostics do not include a recovery time.")).toBeInTheDocument();
+    expect(primary.getByRole("heading", { name: "Last switch away" })).toBeInTheDocument();
+    expect(primary.getByText("Reason unknown. Recovery time unknown.")).toBeInTheDocument();
   });
 
   it("changes ranges and exposes partial data and errors", () => {

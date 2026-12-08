@@ -32,23 +32,17 @@ function PoolSwitchList({ snapshot }: { snapshot: SwitchHistory }) {
     return <p>No pool switches in the available log.</p>;
   }
   return (
-    <>
-      <p>
-        This log can include any pool configuration. A return shows when the controller connected to a higher-priority
-        pool. The exact recovery time is unknown.
-      </p>
-      <ol aria-label="Recorded pool switches" className="divide-y divide-border-10">
-        {events.map((event, index) => (
-          <li key={index} className="space-y-1 py-3 break-words">
-            <p className="text-emphasis-300">{switchTitle(event)}</p>
-            <p>
-              <time dateTime={event.time}>{formatControllerTime(event.time) || "Time unknown"}</time>
-            </p>
-            <p>{poolSwitchReason(event.reason)}</p>
-          </li>
-        ))}
-      </ol>
-    </>
+    <ol aria-label="Recorded pool switches" className="divide-y divide-border-10">
+      {events.map((event, index) => (
+        <li key={index} className="space-y-1 py-3 break-words">
+          <p className="text-emphasis-300">{switchTitle(event)}</p>
+          <p>
+            <time dateTime={event.time}>{formatControllerTime(event.time) || "Time unknown"}</time>
+          </p>
+          <p>{poolSwitchReason(event.reason)}</p>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -96,7 +90,7 @@ function Records({ readLogs }: { readLogs: ReadLogs }) {
         staleTitle="Could not refresh pool switch history"
         unavailableTitle="Could not read pool switch history"
         fetchedAt={data?.fetchedAt}
-        error={error}
+        error={error && /^HTTP \d{3}$/i.test(error) ? true : error}
         coverage={data ? logCoverageNotice(data, undefined) : undefined}
         testIdPrefix="pool-switch-history"
       />
