@@ -13,7 +13,7 @@ import (
 const (
 	defaultBaseURL     = "https://api.foreman.mn/api/v2"
 	defaultTimeout     = 60 * time.Second
-	maxMinersPerPage   = 100
+	maxMinersPerPage   = 500      // maximum page size that the Foreman API accepts
 	maxPaginationPages = 200      // safety cap to prevent infinite loops
 	maxResponseBytes   = 10 << 20 // 10 MB max response body
 	maxRetries         = 3
