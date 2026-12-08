@@ -141,7 +141,7 @@ func capabilityPermissions() map[containerspb.EmbeddedCapability][]string {
 		if endpoint.capability == containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_UNSPECIFIED {
 			continue
 		}
-		permissions := append(result[endpoint.capability], endpoint.permissions...)
+		permissions := slices.Concat(result[endpoint.capability], endpoint.permissions)
 		slices.Sort(permissions)
 		result[endpoint.capability] = slices.Compact(permissions)
 	}
