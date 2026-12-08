@@ -423,6 +423,8 @@ message MinerConnectionDescriptor {
   bool rpc_tls = 11;
   common.v1.DeviceClass device_class = 12 [(buf.validate.field).enum.defined_only = true];
   repeated common.v1.DeviceEndpoint endpoints = 13 [(buf.validate.field).repeated.max_items = 16];
+  // Opaque generation of the saved route, pairing, credentials and custody.
+  optional bytes session_scope = 14 [(buf.validate.field).bytes.len = 32];
 }
 
 // An authorized request to an assigned Proto rig, never an arbitrary URL.

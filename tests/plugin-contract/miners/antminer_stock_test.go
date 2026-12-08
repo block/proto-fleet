@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/block/proto-fleet/tests/plugin-contract/harness"
 	"github.com/block/proto-fleet/tests/plugin-contract/miners"
 	"github.com/block/proto-fleet/tests/plugin-contract/mockapi/antminer"
@@ -55,6 +56,16 @@ func TestAntminerStock(t *testing.T) {
 		identity, _, err := result.Device.DescribeDevice(t.Context())
 		require.NoError(t, err)
 		require.Equal(t, "02:B3:B9:8C:1E:C8", identity.MacAddress)
+	})
+
+	t.Run("CommandSetup", func(t *testing.T) {
+		assertCommandSetup(t, tc, mock.RoundTrips,
+			commandSetupCase{"pools", func(d sdk.Device, ctx context.Context) error {
+				_, err := d.GetMiningPools(ctx)
+				return err
+			}},
+			commandSetupCase{"reboot", sdk.Device.Reboot},
+		)
 	})
 
 	t.Run("DeviceLifecycle", func(t *testing.T) {

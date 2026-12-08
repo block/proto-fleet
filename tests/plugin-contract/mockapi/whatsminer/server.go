@@ -22,16 +22,16 @@ import (
 	"github.com/block/proto-fleet/tests/plugin-contract/mockapi"
 )
 
-
 type Server struct {
 	t        testing.TB
 	listener net.Listener
 	dataDir  string
 
-	mu        sync.Mutex
-	wg        sync.WaitGroup
-	closed    chan struct{}
-	responses map[string][]byte
+	mu         sync.Mutex
+	roundTrips int
+	wg         sync.WaitGroup
+	closed     chan struct{}
+	responses  map[string][]byte
 
 	overrides       map[string][]byte
 	defaultBehavior mockapi.ConnBehavior
@@ -89,6 +89,13 @@ func (s *Server) Addr() string { return s.listener.Addr().String() }
 func (s *Server) Host() string {
 	host, _, _ := net.SplitHostPort(s.Addr())
 	return host
+}
+
+// RoundTrips counts firmware requests received by the fixture.
+func (s *Server) RoundTrips() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.roundTrips
 }
 
 // SetResponse overrides the response for a specific command.
@@ -162,6 +169,10 @@ func (s *Server) handleConn(conn net.Conn) {
 		s.t.Logf("mock WhatsMiner: failed to parse request: %v (raw: %q)", err, raw)
 		return
 	}
+
+	s.mu.Lock()
+	s.roundTrips++
+	s.mu.Unlock()
 
 	// Decrypt encrypted privileged commands (AES-256-ECB).
 	if enc, ok := req["enc"].(float64); ok && enc == 1 {

@@ -1842,3 +1842,17 @@ class ReadMiningPoolsResponse(_message.Message):
     POOLS_FIELD_NUMBER: _ClassVar[int]
     pools: _containers.RepeatedCompositeFieldContainer[ConfiguredPool]
     def __init__(self, pools: _Optional[_Iterable[_Union[ConfiguredPool, _Mapping]]] = ...) -> None: ...
+
+class OpenDeviceRequest(_message.Message):
+    __slots__ = ("device_id", "info", "secret", "observe", "session_scope")
+    DEVICE_ID_FIELD_NUMBER: _ClassVar[int]
+    INFO_FIELD_NUMBER: _ClassVar[int]
+    SECRET_FIELD_NUMBER: _ClassVar[int]
+    OBSERVE_FIELD_NUMBER: _ClassVar[int]
+    SESSION_SCOPE_FIELD_NUMBER: _ClassVar[int]
+    device_id: str
+    info: DeviceInfo
+    secret: SecretBundle
+    observe: bool
+    session_scope: bytes
+    def __init__(self, device_id: _Optional[str] = ..., info: _Optional[_Union[DeviceInfo, _Mapping]] = ..., secret: _Optional[_Union[SecretBundle, _Mapping]] = ..., observe: bool = ..., session_scope: _Optional[bytes] = ...) -> None: ...

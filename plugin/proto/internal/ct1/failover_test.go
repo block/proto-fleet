@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/block/proto-fleet/plugin/proto/internal/session"
 	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/stretchr/testify/require"
@@ -16,6 +17,20 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+type countedHAListener struct {
+	net.Listener
+	accepts atomic.Int32
+}
+
+func (l *countedHAListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, fmt.Errorf("accept fixture connection: %w", err)
+	}
+	l.accepts.Add(1)
+	return conn, nil
+}
 
 type haServer struct {
 	mdk.UnimplementedSystemServiceServer
@@ -29,6 +44,7 @@ type haServer struct {
 	writes         atomic.Int32
 	uncertain      atomic.Bool
 	server         *grpc.Server
+	listener       *countedHAListener
 	endpoint       sdk.DeviceEndpoint
 	haOverride     func(*mdk.HAStatus)
 	statusOverride func(*mdk.SystemStatus)
@@ -60,7 +76,8 @@ func startHAGroupServer(t *testing.T, id, peer string, groups mdk.MiningGroupSer
 	port, err := sdk.ParsePort(portText)
 	require.NoError(t, err)
 	key := "ct1:" + testClusterID
-	s := &haServer{id: id, peer: peer, server: grpc.NewServer(), endpoint: sdk.DeviceEndpoint{ID: id, DeviceKey: key, Host: host, Port: 8080, URLScheme: "http", RPCPort: port}}
+	counted := &countedHAListener{Listener: listener}
+	s := &haServer{id: id, peer: peer, server: grpc.NewServer(), listener: counted, endpoint: sdk.DeviceEndpoint{ID: id, DeviceKey: key, Host: host, Port: 8080, URLScheme: "http", RPCPort: port}}
 	mdk.RegisterSystemServiceServer(s.server, s)
 	mdk.RegisterPowerServiceServer(s.server, s)
 	mdk.RegisterHashboardServiceServer(s.server, s)
@@ -69,7 +86,7 @@ func startHAGroupServer(t *testing.T, id, peer string, groups mdk.MiningGroupSer
 		groups = s
 	}
 	mdk.RegisterMiningGroupServiceServer(s.server, groups)
-	go func() { _ = s.server.Serve(listener) }()
+	go func() { _ = s.server.Serve(counted) }()
 	t.Cleanup(s.server.Stop)
 	return s
 }
@@ -651,4 +668,54 @@ func TestHAWriteAuthorityIsIndependentOfRecoveryHealth(t *testing.T) {
 			require.Zero(t, b.writes.Load())
 		})
 	}
+}
+
+func TestHAIndependentDevicesReuseConnectionsAndCheckAuthority(t *testing.T) {
+	a, b := startHAServer(t, "a", "b"), startHAServer(t, "b", "a")
+	a.primary.Store(true)
+	info := haInfo(a, b)
+	credentials := sdk.UsernamePassword{}
+	ctx := t.Context()
+
+	for _, id := range []string{"legacy-first", "legacy-next"} {
+		device, err := NewDevice(ctx, id, info, credentials)
+		require.NoError(t, err)
+		_, _, err = device.DescribeDevice(ctx)
+		require.NoError(t, err)
+		require.NoError(t, device.Close(ctx))
+	}
+	require.EqualValues(t, 2, a.listener.accepts.Load())
+	require.EqualValues(t, 2, b.listener.accepts.Load())
+
+	var cache session.Cache[[]*Client]
+	key, err := session.Key(make([]byte, 32), info, credentials)
+	require.NoError(t, err)
+	open := func(id string) *Device {
+		t.Helper()
+		clients, release, err := cache.Acquire(key, func() ([]*Client, func() error, error) {
+			return OpenControllerConnections(info, credentials)
+		})
+		require.NoError(t, err)
+		return OpenWithConnections(id, info, clients, release)
+	}
+
+	first, next := open("first"), open("next")
+	_, _, err = first.DescribeDevice(ctx)
+	require.NoError(t, err)
+	require.NoError(t, first.Close(ctx))
+
+	b.primary.Store(true)
+	request := sdk.ContainerControlRequest{Name: mainCircuitBreakerControl, Enabled: new(true)}
+	require.ErrorContains(t, next.SetContainerControl(ctx, request), "both CT1 controllers report write authority")
+	require.Zero(t, a.writes.Load())
+	require.Zero(t, b.writes.Load())
+	a.primary.Store(false)
+	require.NoError(t, next.SetContainerControl(ctx, request))
+	require.EqualValues(t, 1, b.writes.Load())
+	require.NoError(t, next.Close(ctx))
+
+	require.EqualValues(t, 3, a.listener.accepts.Load(), "two leased handles should add one connection per member")
+	require.EqualValues(t, 3, b.listener.accepts.Load())
+	require.EqualValues(t, 5, a.haReads.Load(), "each operation still reads HA identity")
+	require.EqualValues(t, 5, b.haReads.Load())
 }

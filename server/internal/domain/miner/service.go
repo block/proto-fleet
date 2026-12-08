@@ -318,13 +318,14 @@ func (s *Service) tryFleetNodeMiner(ctx context.Context, deviceID models.DeviceI
 	}
 	// No server-side plugin gate: the fleet node (not the server) dials the miner
 	// and loads the driver plugin; the server only routes the command.
-	controllers, err := deviceendpoints.Decode([]byte(telemetryRoute.Endpoints))
+	remoteRoute, err := s.remoteRouteFromRow(telemetryRoute)
 	if err != nil {
 		return nil, false, err
 	}
 	remoteCommandMiner, err := remotenode.New(remotenode.Config{
-		DeviceClass: commonpb.DeviceClass(telemetryRoute.DeviceClass),
-		Sender:      s.commandSender,
+		SessionScope: remoteRoute.sessionScope,
+		DeviceClass:  commonpb.DeviceClass(telemetryRoute.DeviceClass),
+		Sender:       s.commandSender,
 		EncryptionPublicKey: func(ctx context.Context) ([]byte, error) {
 			return s.poolConfigEncryptionPublicKey(ctx, telemetryRoute.OrgID, telemetryRoute.DeviceIdentifier, telemetryRoute.FleetNodeID)
 		},
@@ -343,16 +344,12 @@ func (s *Service) tryFleetNodeMiner(ctx context.Context, deviceID models.DeviceI
 		URLScheme:          telemetryRoute.UrlScheme,
 		RPCPort:            telemetryRoute.RpcPort,
 		RPCTLS:             telemetryRoute.RpcTls,
-		Endpoints:          controllers,
+		Endpoints:          remoteRoute.endpoints,
 		SerialNumber:       telemetryRoute.SerialNumber.String,
 		MacAddress:         telemetryRoute.MacAddress,
 		CredentialUsername: fleetNodeCredentialBytes(telemetryRoute.UsernameEnc),
 		CredentialPassword: fleetNodeCredentialBytes(telemetryRoute.PasswordEnc),
 	})
-	if err != nil {
-		return nil, false, err
-	}
-	remoteRoute, err := s.remoteRouteFromRow(telemetryRoute)
 	if err != nil {
 		return nil, false, err
 	}

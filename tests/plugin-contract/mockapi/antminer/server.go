@@ -19,10 +19,10 @@ import (
 )
 
 type Server struct {
-	t        testing.TB
-	dataDir  string
-	rpcAddr  string
-	webPort  int
+	t       testing.TB
+	dataDir string
+	rpcAddr string
+	webPort int
 
 	// RPC server
 	rpcListener net.Listener
@@ -32,6 +32,7 @@ type Server struct {
 	httpServer   *http.Server
 
 	mu              sync.Mutex
+	roundTrips      int
 	wg              sync.WaitGroup
 	closed          chan struct{}
 	rpcResponses    map[string][]byte
@@ -104,6 +105,13 @@ func NewServer(t testing.TB, dataDir string) *Server {
 func (s *Server) Host() string { return "127.0.0.1" }
 func (s *Server) WebPort() int { return s.webPort }
 
+// RoundTrips counts firmware requests received by the fixture.
+func (s *Server) RoundTrips() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.roundTrips
+}
+
 // SetResponse overrides the RPC response for a specific command.
 func (s *Server) SetResponse(cmd string, data []byte) {
 	s.mu.Lock()
@@ -167,6 +175,7 @@ func (s *Server) handleRPCConn(conn net.Conn) {
 	cmd := extractRPCCommand(req)
 
 	s.mu.Lock()
+	s.roundTrips++
 	behavior := s.defaultBehavior
 	s.mu.Unlock()
 
@@ -208,6 +217,10 @@ func extractRPCCommand(req map[string]interface{}) string {
 // --- HTTP server (digest auth + CGI endpoints) ---
 
 func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	s.roundTrips++
+	s.mu.Unlock()
+
 	// Simplified digest auth: require Authorization header with valid username.
 	// First request without auth gets a 401 with WWW-Authenticate challenge.
 	authHeader := r.Header.Get("Authorization")

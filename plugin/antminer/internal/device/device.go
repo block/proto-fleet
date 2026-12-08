@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -164,6 +165,43 @@ func (d *Device) Connect(ctx context.Context) error {
 		return fmt.Errorf("failed to verify device communication: %w", err)
 	}
 	return nil
+}
+
+// VerifyCommandTarget checks the live serial or MAC without polling telemetry.
+// Stock firmware returns these identifiers from its read-only Digest API.
+func (d *Device) VerifyCommandTarget(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, newDeviceTimeout)
+	defer cancel()
+	info, err := d.client.GetDeviceInfo(ctx)
+	if err != nil {
+		d.client.Close()
+		return sdk.WithDeviceDialFailure(ctx, err)
+	}
+
+	expectedSerial := strings.TrimSpace(d.deviceInfo.SerialNumber)
+	observedSerial := strings.TrimSpace(info.SerialNumber)
+	expectedMAC := commandMAC(d.deviceInfo.MacAddress)
+	observedMAC := commandMAC(info.MacAddress)
+	serialPresent := expectedSerial != "" && observedSerial != ""
+	macPresent := expectedMAC != "" && observedMAC != ""
+	if (!serialPresent && !macPresent) || (serialPresent && expectedSerial != observedSerial) ||
+		(macPresent && expectedMAC != observedMAC) {
+		d.client.Close()
+		return sdk.NewErrorDeviceUnavailable(d.id, sdk.ErrDeviceIdentityMismatch)
+	}
+	return nil
+}
+
+func commandMAC(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) == 12 {
+		value = value[:2] + ":" + value[2:4] + ":" + value[4:6] + ":" + value[6:8] + ":" + value[8:10] + ":" + value[10:]
+	}
+	mac, err := net.ParseMAC(value)
+	if err != nil {
+		return ""
+	}
+	return mac.String()
 }
 
 // ID implements the SDK Device interface.

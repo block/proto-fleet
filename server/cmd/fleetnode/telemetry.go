@@ -198,7 +198,7 @@ func (f *pluginTelemetryFetcher) Fetch(ctx context.Context, req *telemetrypb.Fle
 	}
 	defer slot.releaseWorker()
 
-	key, err := telemetryClientFingerprint(deviceInfo, secret)
+	key, err := telemetryClientFingerprint(deviceInfo, secret, req.GetSessionScope())
 	if err != nil {
 		return nil, cmdErr(pb.AckCode_ACK_CODE_INTERNAL, "cannot identify telemetry credentials")
 	}
@@ -211,7 +211,17 @@ func (f *pluginTelemetryFetcher) Fetch(ctx context.Context, req *telemetrypb.Fle
 		}
 		// Commands and replacement clients always get distinct registrations.
 		handleID := "telemetry-" + uuid.NewString()
-		created, createErr := plugin.Driver.NewDevice(ctx, handleID, deviceInfo, secret)
+		var created sdk.NewDeviceResult
+		var createErr error
+		var supported bool
+		if scope := req.GetSessionScope(); len(scope) != 0 {
+			created, supported, createErr = openPluginDevice(ctx, plugin.Driver, handleID, deviceInfo, secret, sdk.DeviceOpenOptions{
+				Observe: true, SessionScope: scope,
+			})
+		}
+		if !supported {
+			created, createErr = plugin.Driver.NewDevice(ctx, handleID, deviceInfo, secret)
+		}
 		if createErr != nil {
 			lease.releaseAfterFailedCreation(ctx, plugin.Driver, handleID, createErr)
 			return nil, telemetryCommandError("create telemetry device", createErr, redactions...)

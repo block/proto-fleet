@@ -59,6 +59,7 @@ pub struct AsicRsDevice {
     last_connect_attempt: Mutex<Option<Instant>>,
     factory: Arc<MinerFactory>,
     auth: Option<MinerAuth>,
+    command_only: bool,
 }
 
 /// Data and observation time travel together through the cache and SDK conversion.
@@ -118,7 +119,12 @@ impl AsicRsDevice {
             last_connect_attempt: Mutex::new(None),
             factory,
             auth,
+            command_only: false,
         }
+    }
+
+    pub fn use_command_setup(&mut self) {
+        self.command_only = true;
     }
 
     /// Check that a capability is enabled before executing an operation.
@@ -177,6 +183,13 @@ impl AsicRsDevice {
             return Ok(());
         }
 
+        let (miner, _) = self.connect().await?;
+        *self.miner.lock().await = Some(miner);
+        Ok(())
+    }
+
+    // The returned flag indicates a live serial or MAC check on this connection.
+    async fn connect(&self) -> anyhow::Result<(Box<dyn Miner>, bool)> {
         // Backoff: don't retry too frequently for offline miners
         {
             let mut last = self.last_connect_attempt.lock().await;
@@ -196,7 +209,6 @@ impl AsicRsDevice {
             .parse()
             .map_err(|_| anyhow::anyhow!("Invalid IP: {}", host))?;
 
-        // Network I/O happens without holding self.miner lock
         let factory = self.factory.clone();
         let miner = catch_panic(async move {
             tokio::time::timeout(CONNECT_TIMEOUT, factory.get_miner(ip)).await
@@ -226,21 +238,7 @@ impl AsicRsDevice {
                 catch_panic(tokio::time::timeout(IDENTITY_TIMEOUT, m.get_data())).await;
             match data_result {
                 Ok(Ok(data)) => {
-                    let actual_serial = data.serial_number.as_deref().unwrap_or("");
-                    let actual_mac = data.mac.as_ref().map(|m| m.to_string()).unwrap_or_default();
-
-                    verify_identity(
-                        &self.info.model,
-                        &self.info.serial_number,
-                        &self.info.mac_address,
-                        &data.device_info.model,
-                        actual_serial,
-                        &actual_mac,
-                    )
-                    .map_err(|reason| {
-                        tracing::error!(device_id = %self.id, reason = %reason, "Identity mismatch on reconnect");
-                        anyhow::anyhow!("IP reassigned at {}: {}", host, reason)
-                    })?;
+                    verify_data_identity(&self.info, &data)?;
 
                     // Refresh capabilities and model from the live miner instance
                     *self.caps.lock().await = probe_capabilities(m.as_ref());
@@ -278,12 +276,13 @@ impl AsicRsDevice {
         }
 
         tracing::debug!(device_id = %self.id, host = %host, "Reconnected to miner");
-        *self.miner.lock().await = Some(m);
-
         // Reset backoff on successful connection
         *self.last_connect_attempt.lock().await = None;
 
-        Ok(())
+        Ok((
+            m,
+            !self.info.serial_number.is_empty() || !self.info.mac_address.is_empty(),
+        ))
     }
 
     /// Get telemetry data, using cache if fresh enough.
@@ -616,7 +615,21 @@ impl AsicRsDevice {
     async fn connected_write_miner(
         &self,
     ) -> anyhow::Result<tokio::sync::MutexGuard<'_, Option<Box<dyn Miner>>>> {
-        let mut guard = self.connected_miner().await?;
+        let mut guard = if self.command_only {
+            let mut guard = self.miner.lock().await;
+            if guard.is_none() {
+                let (miner, verified) = self.connect().await?;
+                *guard = Some(miner);
+                // This operation owns the connection lock from the live
+                // identity check through the write. No second poll is needed.
+                if verified {
+                    return Ok(guard);
+                }
+            }
+            guard
+        } else {
+            self.connected_miner().await?
+        };
         let result = verify_live_identity(&self.info, guard.as_ref().unwrap().as_ref()).await;
         if let Err(error) = result {
             *guard = None;

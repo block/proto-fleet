@@ -332,6 +332,10 @@ func (d *Driver) PairDevice(ctx context.Context, deviceInfo sdk.DeviceInfo, acce
 //   - Device instance lifecycle management
 //   - Credential handling and storage
 func (d *Driver) NewDevice(ctx context.Context, deviceID string, deviceInfo sdk.DeviceInfo, secret sdk.SecretBundle) (sdk.NewDeviceResult, error) {
+	return d.OpenDevice(ctx, deviceID, deviceInfo, secret, sdk.DeviceOpenOptions{Observe: true})
+}
+
+func (d *Driver) OpenDevice(ctx context.Context, deviceID string, deviceInfo sdk.DeviceInfo, secret sdk.SecretBundle, options sdk.DeviceOpenOptions) (sdk.NewDeviceResult, error) {
 	slog.Debug("Creating new Antminer device instance", "deviceID", deviceID, "host", deviceInfo.Host)
 
 	credentials, err := d.extractUsernamePassword(secret)
@@ -344,7 +348,12 @@ func (d *Driver) NewDevice(ctx context.Context, deviceID string, deviceInfo sdk.
 		return sdk.NewDeviceResult{}, fmt.Errorf("failed to create device: %w", err)
 	}
 
-	err = dev.Connect(ctx)
+	if options.Observe || (deviceInfo.SerialNumber == "" && deviceInfo.MacAddress == "") ||
+		credentials.Username == "" || credentials.Password == "" {
+		err = dev.Connect(ctx)
+	} else {
+		err = dev.VerifyCommandTarget(ctx)
+	}
 	if err != nil {
 		return sdk.NewDeviceResult{}, fmt.Errorf("failed to connect device: %w", err)
 	}

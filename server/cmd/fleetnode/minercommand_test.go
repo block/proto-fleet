@@ -932,7 +932,16 @@ func TestHandleMinerCommand_UsesDirectProtoRigPoolRead(t *testing.T) {
 				dev.EXPECT().Close(gomock.Any()).Return(nil)
 				driver.EXPECT().NewDevice(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(sdk.NewDeviceResult{Device: dev}, nil)
 			}
-			r := &RunCmd{driverGetter: fakeDriverGetter{d: directPoolTestDriver{Driver: driver, DriverPoolReader: reader}}, minerSecrets: nodeSecretProvider{}}
+			var peer sdk.Driver = directPoolTestDriver{Driver: driver, DriverPoolReader: reader}
+			if tc.name == "older plugin" {
+				peer = directPoolOpeningDriver{
+					commandOpeningDriver: commandOpeningDriver{Driver: peer, open: func(context.Context, string, sdk.DeviceInfo, sdk.SecretBundle, sdk.DeviceOpenOptions) (sdk.NewDeviceResult, error) {
+						return sdk.NewDeviceResult{}, grpcstatus.Error(codes.Unimplemented, "unknown open method")
+					}},
+					DriverPoolReader: reader,
+				}
+			}
+			r := &RunCmd{driverGetter: fakeDriverGetter{d: peer}, minerSecrets: nodeSecretProvider{}}
 			command := withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetMiningPools{GetMiningPools: &pb.GetMiningPoolsAction{}}})
 			command.Target.DriverName = tc.driverName
 			command.Target.DeviceClass = tc.deviceClass
@@ -1822,4 +1831,68 @@ func TestClearPoolCommandChecksLiveDeviceCapability(t *testing.T) {
 			}
 		})
 	}
+}
+
+type directPoolOpeningDriver struct {
+	commandOpeningDriver
+	sdk.DriverPoolReader
+}
+
+type commandOpeningDriver struct {
+	sdk.Driver
+	open func(context.Context, string, sdk.DeviceInfo, sdk.SecretBundle, sdk.DeviceOpenOptions) (sdk.NewDeviceResult, error)
+}
+
+func (d commandOpeningDriver) OpenDevice(ctx context.Context, id string, info sdk.DeviceInfo, secret sdk.SecretBundle, options sdk.DeviceOpenOptions) (sdk.NewDeviceResult, error) {
+	return d.open(ctx, id, info, secret, options)
+}
+
+func TestHandleMinerCommandOpensIndependentHandlesForReadControlAndReboot(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	legacy := mocks.NewMockDriver(ctrl)
+	binding := make([]byte, 32)
+	binding[0] = 7
+	var handles []string
+	driver := commandOpeningDriver{
+		Driver: legacy,
+		open: func(_ context.Context, id string, info sdk.DeviceInfo, _ sdk.SecretBundle, options sdk.DeviceOpenOptions) (sdk.NewDeviceResult, error) {
+			require.Equal(t, binding, options.SessionScope)
+			require.False(t, options.Observe)
+			require.Equal(t, "test-serial", info.SerialNumber)
+			require.NotContains(t, handles, id)
+			handles = append(handles, id)
+
+			dev := mocks.NewMockDevice(ctrl)
+			dev.EXPECT().Close(gomock.Any()).Return(nil)
+			switch len(handles) {
+			case 1:
+				dev.EXPECT().GetMiningPools(gomock.Any()).Return([]sdk.ConfiguredPool{{URL: "stratum+tcp://pool.example.com:3333"}}, nil)
+			case 2:
+				dev.EXPECT().StartMining(gomock.Any()).Return(nil)
+			case 3:
+				dev.EXPECT().Reboot(gomock.Any()).Return(grpcstatus.Error(codes.Unavailable, "response lost"))
+			}
+			return sdk.NewDeviceResult{Device: dev}, nil
+		},
+	}
+	r := &RunCmd{driverGetter: fakeDriverGetter{d: driver}, minerSecrets: nodeSecretProvider{}}
+	for _, command := range []*pb.MinerCommand{
+		{Action: &pb.MinerCommand_GetMiningPools{GetMiningPools: &pb.GetMiningPoolsAction{}}},
+		{Action: &pb.MinerCommand_StartMining{StartMining: &pb.StartMiningAction{}}},
+		{Action: &pb.MinerCommand_Reboot{Reboot: &pb.RebootAction{}}},
+	} {
+		command = withTarget(command)
+		command.Target.SerialNumber = "test-serial"
+		command.Target.SessionScope = binding
+		ack := &captureAcker{}
+		r.handleMinerCommand(t.Context(), nil, ack, "command", command, discardLogger(t))
+		got := ack.only(t)
+		if command.GetReboot() != nil {
+			require.False(t, got.GetSucceeded())
+			require.Nil(t, got.GetWriteOutcome(), "an ambiguous response must not be reported as undispatched")
+		} else {
+			require.True(t, got.GetSucceeded())
+		}
+	}
+	require.Len(t, handles, 3)
 }

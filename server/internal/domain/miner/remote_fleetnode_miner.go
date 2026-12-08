@@ -2,6 +2,8 @@ package miner
 
 import (
 	"context"
+	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -59,6 +61,7 @@ type remoteTelemetryRoute struct {
 	fleetNodeID        int64
 	orgID              int64
 	siteID             int64
+	sessionScope       []byte
 	deviceIdentifier   string
 	driverName         string
 	manufacturer       string
@@ -95,7 +98,12 @@ func (s *Service) remoteRouteFromRow(row sqlc.GetFleetNodeTelemetryRouteByDevice
 	if err != nil {
 		return remoteTelemetryRoute{}, err
 	}
+	scope, err := fleetNodeSessionScope(row)
+	if err != nil {
+		return remoteTelemetryRoute{}, err
+	}
 	return remoteTelemetryRoute{
+		sessionScope:       scope,
 		endpoints:          controllers,
 		deviceClass:        commonpb.DeviceClass(row.DeviceClass),
 		fleetNodeID:        row.FleetNodeID,
@@ -116,6 +124,20 @@ func (s *Service) remoteRouteFromRow(row sqlc.GetFleetNodeTelemetryRouteByDevice
 		credentialUsername: fleetNodeCredentialBytes(row.UsernameEnc),
 		credentialPassword: fleetNodeCredentialBytes(row.PasswordEnc),
 	}, nil
+}
+
+// Keep display and telemetry fields out of the binding. Changes to physical
+// routing, pairing, credentials, or custody start a separate SDK session.
+func fleetNodeSessionScope(row sqlc.GetFleetNodeTelemetryRouteByDeviceIdentifierRow) ([]byte, error) {
+	row.FirmwareVersion = sql.NullString{}
+	row.Model = sql.NullString{}
+	row.Manufacturer = sql.NullString{}
+	material, err := json.Marshal(row)
+	if err != nil {
+		return nil, fmt.Errorf("encode fleet node session binding: %w", err)
+	}
+	sum := sha256.Sum256(material)
+	return sum[:], nil
 }
 
 func newRemoteFleetNodeMiner(route remoteTelemetryRoute, sender remotenode.CommandSender, gate remotenode.Gate, delegate interfaces.Miner) (*RemoteFleetNodeMiner, error) {
@@ -282,6 +304,7 @@ func (m *RemoteFleetNodeMiner) sendTelemetry(ctx context.Context) (*gatewaypb.Co
 func (m *RemoteFleetNodeMiner) telemetryRequest(ctx context.Context) *telemetrypb.FleetNodeTelemetryRequest {
 	req := &telemetrypb.FleetNodeTelemetryRequest{
 		DeviceClass:        m.route.deviceClass,
+		SessionScope:       m.route.sessionScope,
 		DeviceIdentifier:   m.route.deviceIdentifier,
 		IpAddress:          m.route.ipAddress,
 		Port:               m.route.port,

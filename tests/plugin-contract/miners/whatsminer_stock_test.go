@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/block/proto-fleet/tests/plugin-contract/harness"
 	"github.com/block/proto-fleet/tests/plugin-contract/miners"
 	"github.com/block/proto-fleet/tests/plugin-contract/mockapi/whatsminer"
@@ -55,6 +56,13 @@ miners:
 
 	t.Run("Discovery", func(t *testing.T) { miners.AssertDiscovery(t, tc) })
 	t.Run("Pairing", func(t *testing.T) { miners.AssertPairing(t, tc) })
+
+	t.Run("CommandSetup", func(t *testing.T) {
+		assertCommandSetup(t, tc, mock.RoundTrips,
+			commandSetupCase{"stop-mining", sdk.Device.StopMining},
+			commandSetupCase{"reboot", sdk.Device.Reboot},
+		)
+	})
 
 	t.Run("DeviceLifecycle", func(t *testing.T) {
 		device, caps := miners.SetupDevice(t, tc, "test-whatsminer-001")

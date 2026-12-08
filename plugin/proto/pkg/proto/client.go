@@ -58,12 +58,13 @@ type Client struct {
 	baseURL    string
 	httpClient *http.Client
 
-	// authMu guards credentials and accessToken. loginMu serializes auth
-	// round-trips so concurrent requests do not stampede the login endpoint.
-	authMu      sync.Mutex
-	loginMu     sync.Mutex
-	credentials sdk.UsernamePassword
-	accessToken string
+	// authMu guards the current credential generation and token. The login
+	// slot lets waiters leave when their own contexts expire.
+	authMu         sync.Mutex
+	loginSlot      chan struct{}
+	authGeneration uint64
+	credentials    sdk.UsernamePassword
+	accessToken    string
 
 	identityMu       sync.Mutex
 	expectedIdentity *deviceIdentity
@@ -442,6 +443,7 @@ func NewClient(host string, port int32, scheme string) (*Client, error) {
 	return &Client{
 		baseURL:    baseURL,
 		httpClient: httpClient,
+		loginSlot:  make(chan struct{}, 1),
 	}, nil
 }
 
@@ -495,7 +497,7 @@ func (c *Client) SetCredentials(credentials sdk.UsernamePassword) error {
 	c.authMu.Lock()
 	defer c.authMu.Unlock()
 	c.credentials = credentials
-	c.accessToken = ""
+	c.forgetTokenLocked()
 	return nil
 }
 
@@ -515,80 +517,59 @@ func (c *Client) hasCredentials() bool {
 	return c.credentials.Password != ""
 }
 
-// ensureToken returns a cached token, logging in if needed. Returns ("", nil) when
-// no credentials are set, so protected endpoints fail unauthenticated and public
-// endpoints (e.g. discovery) can still work without credentials.
+type loginState struct {
+	credentials sdk.UsernamePassword
+	generation  uint64
+	token       string
+}
+
+func (c *Client) loginState() loginState {
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	return loginState{credentials: c.credentials, generation: c.authGeneration, token: c.accessToken}
+}
+
+// ensureToken returns a cached token, logging in when the first request needs it.
 func (c *Client) ensureToken(ctx context.Context) (string, error) {
-	c.authMu.Lock()
-	credentials := c.credentials
-	token := c.accessToken
-	c.authMu.Unlock()
-
-	if credentials.Password == "" {
-		return "", nil
+	state := c.loginState()
+	if state.token != "" {
+		return state.token, nil
 	}
-	if token != "" {
-		return token, nil
-	}
-	return c.loginAndCache(ctx, credentials, "")
+	return c.loginAndCache(ctx, state, false)
 }
 
-// refreshToken re-logs in after a token is rejected, reusing a token another
-// goroutine may have already refreshed (i.e. when it differs from oldToken).
+// refreshToken reuses a token that another operation refreshed after rejection.
 func (c *Client) refreshToken(ctx context.Context, oldToken string) (string, error) {
-	c.authMu.Lock()
-	if c.accessToken != "" && c.accessToken != oldToken {
-		token := c.accessToken
-		c.authMu.Unlock()
-		return token, nil
+	state := c.loginState()
+	if state.token != "" && state.token != oldToken {
+		return state.token, nil
 	}
-	credentials := c.credentials
-	c.authMu.Unlock()
-
-	if credentials.Password == "" {
-		return "", nil
-	}
-	return c.loginAndCache(ctx, credentials, oldToken)
+	return c.loginAndCache(ctx, state, false)
 }
 
-// freshToken logs in immediately before non-replayable operations such as
-// streamed firmware uploads.
+// freshToken performs a new login for a non-replayable upload.
 func (c *Client) freshToken(ctx context.Context) (string, error) {
-	c.authMu.Lock()
-	credentials := c.credentials
-	oldToken := c.accessToken
-	c.authMu.Unlock()
-
-	if credentials.Password == "" {
-		return "", nil
-	}
-	return c.loginAndCache(ctx, credentials, oldToken)
+	return c.loginAndCache(ctx, c.loginState(), true)
 }
 
-func (c *Client) loginAndCache(ctx context.Context, credentials sdk.UsernamePassword, oldToken string) (string, error) {
-	c.loginMu.Lock()
-	defer c.loginMu.Unlock()
-
-	c.authMu.Lock()
-	if c.credentials != credentials {
-		if c.accessToken != "" {
-			token := c.accessToken
-			c.authMu.Unlock()
-			return token, nil
-		}
-		c.authMu.Unlock()
-		return "", fmt.Errorf("credentials changed during login")
+func (c *Client) loginAndCache(ctx context.Context, state loginState, force bool) (string, error) {
+	if state.credentials.Password == "" {
+		return "", nil
 	}
-	if c.accessToken != "" {
-		if oldToken == "" || c.accessToken != oldToken {
-			token := c.accessToken
-			c.authMu.Unlock()
-			return token, nil
-		}
+	if err := c.acquireLoginSlot(ctx); err != nil {
+		return "", err
 	}
-	c.authMu.Unlock()
+	defer c.releaseLoginSlot()
 
-	token, err := c.loginWithPassword(ctx, credentials.Password)
+	current := c.loginState()
+	if current.generation != state.generation {
+		return "", loginGenerationError(state.credentials, current.credentials)
+	}
+	if !force && current.token != "" && current.token != state.token {
+		return current.token, nil
+	}
+
+	token, err := c.loginWithPassword(ctx, state.credentials.Password)
 	if err != nil {
 		if errors.Is(err, errInvalidCredentials) {
 			return "", fmt.Errorf("login failed: %w", grpcstatus.Error(codes.Unauthenticated, "invalid credentials"))
@@ -598,17 +579,47 @@ func (c *Client) loginAndCache(ctx context.Context, credentials sdk.UsernamePass
 
 	c.authMu.Lock()
 	defer c.authMu.Unlock()
-	if c.credentials != credentials {
-		if c.accessToken != "" {
-			return c.accessToken, nil
-		}
-		return "", fmt.Errorf("credentials changed during login")
-	}
-	if oldToken != "" && c.accessToken != "" && c.accessToken != oldToken {
-		return c.accessToken, nil
+	if c.authGeneration != state.generation {
+		return "", loginGenerationError(state.credentials, c.credentials)
 	}
 	c.accessToken = token
 	return token, nil
+}
+
+func (c *Client) acquireLoginSlot(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("wait for login: %w", ctx.Err())
+	case c.loginSlot <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			c.releaseLoginSlot()
+			return fmt.Errorf("wait for login: %w", err)
+		}
+		return nil
+	}
+}
+
+func (c *Client) releaseLoginSlot() {
+	<-c.loginSlot
+}
+
+func loginGenerationError(previous, current sdk.UsernamePassword) error {
+	if previous != current {
+		return errors.New("credentials changed during login")
+	}
+	return errors.New("session changed during login")
+}
+
+// ForgetToken invalidates this generation, including logins still in flight.
+func (c *Client) ForgetToken() {
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	c.forgetTokenLocked()
+}
+
+func (c *Client) forgetTokenLocked() {
+	c.authGeneration++
+	c.accessToken = ""
 }
 
 func (c *Client) clearTokenIfCurrent(token string) {
@@ -1188,6 +1199,32 @@ func (c *Client) loginWithPassword(ctx context.Context, password string) (string
 // ChangePassword updates the miner web UI password; on success the client's stored
 // password is updated and the cached token cleared.
 func (c *Client) ChangePassword(ctx context.Context, currentPassword, newPassword string) error {
+	if err := c.changePassword(ctx, currentPassword, newPassword); err != nil {
+		return err
+	}
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	c.credentials.Password = newPassword
+	c.forgetTokenLocked()
+	return nil
+}
+
+// ChangePasswordForSession keeps the old credentials bound to their scope.
+// The next Fleet credential generation opens a different session.
+func (c *Client) ChangePasswordForSession(ctx context.Context, currentPassword, newPassword string) error {
+	c.ForgetToken()
+	if err := c.acquireLoginSlot(ctx); err != nil {
+		return err
+	}
+	defer c.releaseLoginSlot()
+	// Firmware may issue one valid token at a time. Keep the fresh login and
+	// password change together while other operations wait to refresh.
+	c.ForgetToken()
+	defer c.ForgetToken()
+	return c.changePassword(ctx, currentPassword, newPassword)
+}
+
+func (c *Client) changePassword(ctx context.Context, currentPassword, newPassword string) error {
 	accessToken, err := c.loginWithPassword(ctx, currentPassword)
 	if err != nil {
 		if errors.Is(err, errInvalidCredentials) {
@@ -1228,11 +1265,6 @@ func (c *Client) ChangePassword(ctx context.Context, currentPassword, newPasswor
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("change password failed with status %d", resp.StatusCode)
 	}
-
-	c.authMu.Lock()
-	c.credentials.Password = newPassword
-	c.accessToken = ""
-	c.authMu.Unlock()
 
 	return nil
 }

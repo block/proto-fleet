@@ -181,6 +181,94 @@ pub struct DriverService {
 }
 
 impl DriverService {
+    async fn register_device(
+        &self,
+        req: pb::NewDeviceRequest,
+        independent: bool,
+        command_only: bool,
+    ) -> Result<Response<pb::NewDeviceResponse>, Status> {
+        let device_id = req.device_id.clone();
+        let reuse_scope_key = req.reuse_scope_key.clone();
+        // Complete protobuf encoding includes every device/secret field and the
+        // trusted scope. The request has no maps, so prost encoding is stable.
+        let request_digest = (!reuse_scope_key.is_empty())
+            .then(|| <[u8; 32]>::from(Sha256::digest(req.encode_to_vec())));
+        let device_info = req
+            .info
+            .ok_or_else(|| Status::invalid_argument("Missing device info"))?;
+        let auth = extract_auth(req.secret.as_ref())?;
+
+        // Validate IP is parseable but don't connect yet
+        let _: IpAddr = device_info
+            .host
+            .parse()
+            .map_err(|_| Status::invalid_argument(format!("Invalid IP: {}", device_info.host)))?;
+
+        let _stripe = self.device_stripes[device_stripe(&device_id)].lock().await;
+        if independent && self.devices.read().await.contains_key(&device_id) {
+            return Err(Status::already_exists("device ID is in use"));
+        }
+        if let Some(digest) = request_digest {
+            let devices = self.devices.read().await;
+            if let Some(entry) = devices.get(&device_id) {
+                if entry.request_digest == Some(digest) {
+                    return Ok(Response::new(pb::NewDeviceResponse {
+                        device_id,
+                        reuse_scope_key,
+                        backend_generation: entry.backend_generation.clone(),
+                    }));
+                }
+            }
+        }
+        let backend_generation = if request_digest.is_some() {
+            backend_generation()
+        } else {
+            Vec::new()
+        };
+
+        // Create device disconnected. The first telemetry/control call will trigger
+        // ensure_connected() which runs the full identity verification (model/serial/MAC)
+        // before accepting the connection. This avoids storing an unverified miner handle.
+
+        // Start with conservative base capabilities. Live capabilities are probed
+        // on first connect via ensure_connected() -> probe_capabilities().
+        let caps = static_base_capabilities();
+
+        let cache_ttl = Duration::from_secs(self.config.plugin.telemetry_cache_ttl_seconds);
+        let use_first_identity_check = command_only
+            && (!device_info.serial_number.is_empty() || !device_info.mac_address.is_empty());
+        let mut device = AsicRsDevice::new(
+            device_id.clone(),
+            device_info,
+            caps,
+            None, // created disconnected; ensure_connected() verifies identity on first use
+            cache_ttl,
+            self.factory.clone(),
+            auth,
+        );
+        if use_first_identity_check {
+            device.use_command_setup();
+        }
+        let device = Arc::new(device);
+
+        self.devices.write().await.insert(
+            device_id.clone(),
+            ActiveDevice {
+                device,
+                request_digest,
+                backend_generation: backend_generation.clone(),
+            },
+        );
+
+        tracing::debug!(device_id = %device_id, "Created device");
+
+        Ok(Response::new(pb::NewDeviceResponse {
+            device_id,
+            reuse_scope_key,
+            backend_generation,
+        }))
+    }
+
     pub fn new(config: PluginConfig) -> Self {
         let miner_cache = Arc::new(MinerCache::new());
 
@@ -727,78 +815,32 @@ impl Driver for DriverService {
         &self,
         req: Request<pb::NewDeviceRequest>,
     ) -> Result<Response<pb::NewDeviceResponse>, Status> {
+        self.register_device(req.into_inner(), false, false).await
+    }
+
+    async fn open_device(
+        &self,
+        req: Request<pb::OpenDeviceRequest>,
+    ) -> Result<Response<pb::NewDeviceResponse>, Status> {
         let req = req.into_inner();
-        let device_id = req.device_id.clone();
-        let reuse_scope_key = req.reuse_scope_key.clone();
-        // Complete protobuf encoding includes every device/secret field and the
-        // trusted scope. The request has no maps, so prost encoding is stable.
-        let request_digest = (!reuse_scope_key.is_empty())
-            .then(|| <[u8; 32]>::from(Sha256::digest(req.encode_to_vec())));
-        let device_info = req
-            .info
-            .ok_or_else(|| Status::invalid_argument("Missing device info"))?;
-        let auth = extract_auth(req.secret.as_ref())?;
-
-        // Validate IP is parseable but don't connect yet
-        let _: IpAddr = device_info
-            .host
-            .parse()
-            .map_err(|_| Status::invalid_argument(format!("Invalid IP: {}", device_info.host)))?;
-
-        let _stripe = self.device_stripes[device_stripe(&device_id)].lock().await;
-        if let Some(digest) = request_digest {
-            let devices = self.devices.read().await;
-            if let Some(entry) = devices.get(&device_id) {
-                if entry.request_digest == Some(digest) {
-                    return Ok(Response::new(pb::NewDeviceResponse {
-                        device_id,
-                        reuse_scope_key,
-                        backend_generation: entry.backend_generation.clone(),
-                    }));
-                }
-            }
+        if req.device_id.is_empty()
+            || req.info.is_none()
+            || req.secret.is_none()
+            || (!req.session_scope.is_empty() && req.session_scope.len() != 32)
+        {
+            return Err(Status::invalid_argument("invalid device open request"));
         }
-        let backend_generation = if request_digest.is_some() {
-            backend_generation()
-        } else {
-            Vec::new()
-        };
-
-        // Create device disconnected. The first telemetry/control call will trigger
-        // ensure_connected() which runs the full identity verification (model/serial/MAC)
-        // before accepting the connection. This avoids storing an unverified miner handle.
-
-        // Start with conservative base capabilities. Live capabilities are probed
-        // on first connect via ensure_connected() -> probe_capabilities().
-        let caps = static_base_capabilities();
-
-        let cache_ttl = Duration::from_secs(self.config.plugin.telemetry_cache_ttl_seconds);
-        let device = Arc::new(AsicRsDevice::new(
-            device_id.clone(),
-            device_info,
-            caps,
-            None, // created disconnected; ensure_connected() verifies identity on first use
-            cache_ttl,
-            self.factory.clone(),
-            auth,
-        ));
-
-        self.devices.write().await.insert(
-            device_id.clone(),
-            ActiveDevice {
-                device,
-                request_digest,
-                backend_generation: backend_generation.clone(),
+        self.register_device(
+            pb::NewDeviceRequest {
+                device_id: req.device_id,
+                info: req.info,
+                secret: req.secret,
+                reuse_scope_key: String::new(),
             },
-        );
-
-        tracing::debug!(device_id = %device_id, "Created device");
-
-        Ok(Response::new(pb::NewDeviceResponse {
-            device_id,
-            reuse_scope_key,
-            backend_generation,
-        }))
+            true,
+            !req.observe,
+        )
+        .await
     }
 
     async fn describe_device(

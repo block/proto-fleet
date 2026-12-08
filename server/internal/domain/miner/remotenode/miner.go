@@ -79,6 +79,7 @@ type Config struct {
 	// fleet node so artifact uploads stay within gateway admission capacity.
 	LogDownloadGate Gate
 
+	SessionScope     []byte
 	DeviceIdentifier string
 	DriverName       string
 	IPAddress        string
@@ -154,6 +155,7 @@ func New(cfg Config) (*Miner, error) {
 		orgID:               cfg.OrgID,
 		siteID:              cfg.SiteID,
 		desc: &gatewaypb.MinerConnectionDescriptor{
+			SessionScope:       cfg.SessionScope,
 			DeviceIdentifier:   cfg.DeviceIdentifier,
 			DeviceClass:        cfg.DeviceClass,
 			DriverName:         cfg.DriverName,

@@ -23,12 +23,25 @@ import (
 func TestTelemetryReusesDeviceAcrossPolls(t *testing.T) {
 	impl := &cleanupTestDriver{}
 	pool := newCleanupTestPool(t, 4)
-	fetcher := newHandleTestTelemetryFetcher(t, newHandleTestGRPCDriver(t, impl), pool)
+	opened := make(chan sdk.DeviceOpenOptions, 2)
+	driver := commandOpeningDriver{
+		Driver: impl,
+		open: func(ctx context.Context, id string, info sdk.DeviceInfo, secret sdk.SecretBundle, options sdk.DeviceOpenOptions) (sdk.NewDeviceResult, error) {
+			opened <- options
+			return impl.NewDevice(ctx, id, info, secret)
+		},
+	}
+	fetcher := newHandleTestTelemetryFetcher(t, newHandleTestGRPCDriver(t, driver), pool)
+	request := handleTestTelemetryRequest()
+	request.SessionScope = make([]byte, 32)
+	request.SessionScope[0] = 1
 	for range 2 {
-		result, err := fetcher.Fetch(t.Context(), handleTestTelemetryRequest())
+		result, err := fetcher.Fetch(t.Context(), request)
 		require.NoError(t, err)
 		requirePhysicalTelemetryIdentity(t, result)
 	}
+	require.Len(t, opened, 1)
+	require.Equal(t, sdk.DeviceOpenOptions{Observe: true, SessionScope: request.SessionScope}, <-opened)
 	require.EqualValues(t, 1, impl.created.Load(), "polls must reuse the authenticated SDK device")
 	require.Zero(t, impl.closed.Load(), "a successful poll must keep the device alive")
 	fetcher.clearCachedDevices()
@@ -45,6 +58,7 @@ func TestTelemetryReplacesChangedDevice(t *testing.T) {
 	for name, change := range map[string]func(*telemetrypb.FleetNodeTelemetryRequest){
 		"address":            func(r *telemetrypb.FleetNodeTelemetryRequest) { r.IpAddress = "10.0.0.6" },
 		"credentials":        func(r *telemetrypb.FleetNodeTelemetryRequest) { r.CredentialPassword = []byte("changed") },
+		"new custody epoch":  func(r *telemetrypb.FleetNodeTelemetryRequest) { r.SessionScope = make([]byte, 32) },
 		"alternate endpoint": func(r *telemetrypb.FleetNodeTelemetryRequest) { r.Endpoints[1].Host = "10.0.0.22" },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -235,14 +249,14 @@ func TestTelemetryEvictsFailedAndAbandonedDevices(t *testing.T) {
 
 func TestTelemetryFingerprintIncludesRPCEndpoint(t *testing.T) {
 	info := sdk.DeviceInfo{Host: "10.0.0.2", Port: 8080, URLScheme: "http", RPCPort: 9095}
-	first, err := telemetryClientFingerprint(info, sdk.SecretBundle{})
+	first, err := telemetryClientFingerprint(info, sdk.SecretBundle{}, nil)
 	require.NoError(t, err)
 	info.RPCPort = 9443
-	second, err := telemetryClientFingerprint(info, sdk.SecretBundle{})
+	second, err := telemetryClientFingerprint(info, sdk.SecretBundle{}, nil)
 	require.NoError(t, err)
 	require.NotEqual(t, first, second)
 	info.RPCTLS = true
-	third, err := telemetryClientFingerprint(info, sdk.SecretBundle{})
+	third, err := telemetryClientFingerprint(info, sdk.SecretBundle{}, nil)
 	require.NoError(t, err)
 	require.NotEqual(t, second, third)
 }

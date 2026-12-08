@@ -388,6 +388,10 @@ func TestDoRequest_LoginDoesNotHoldAuthLock(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"access_token":"tok-1","refresh_token":"r"}`))
 		default:
+			if r.Header.Get("Authorization") == "Bearer expired-token" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
 			w.WriteHeader(http.StatusOK)
 		}
 	}))
@@ -395,6 +399,7 @@ func TestDoRequest_LoginDoesNotHoldAuthLock(t *testing.T) {
 
 	client := newTestClient(t, server)
 	require.NoError(t, client.SetCredentials(sdk.UsernamePassword{Username: "admin", Password: "proto"}))
+	client.accessToken = "expired-token"
 
 	requestDone := make(chan error, 1)
 	go func() {
@@ -420,6 +425,7 @@ func TestDoRequest_LoginDoesNotHoldAuthLock(t *testing.T) {
 
 	close(releaseLogin)
 	require.ErrorContains(t, <-requestDone, "credentials changed during login")
+	require.Empty(t, client.accessToken, "the old refresh must not populate the new credential generation")
 }
 
 // TestClientSingletonBehavior tests that HTTP clients are properly shared
