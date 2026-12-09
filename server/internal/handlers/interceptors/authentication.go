@@ -490,13 +490,14 @@ func (i *AuthInterceptor) authenticateWithSession(ctx context.Context, requestHe
 	}
 
 	info := &session.Info{
-		AuthMethod:     session.AuthMethodSession,
-		SessionID:      sess.SessionID,
-		UserID:         sess.UserID,
-		OrganizationID: sess.OrganizationID,
-		ExternalUserID: user.UserID,
-		Username:       user.Username,
-		Role:           roleName,
+		AuthMethod:        session.AuthMethodSession,
+		SessionID:         sess.SessionID,
+		SessionDatabaseID: sess.ID,
+		UserID:            sess.UserID,
+		OrganizationID:    sess.OrganizationID,
+		ExternalUserID:    user.UserID,
+		Username:          user.Username,
+		Role:              roleName,
 	}
 
 	return i.loadEffectivePermissions(ctx, info)

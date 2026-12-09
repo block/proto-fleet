@@ -56,8 +56,11 @@ type Info struct {
 	// AuthMethod identifies how this request was authenticated.
 	AuthMethod AuthMethod
 
-	// SessionID is only populated when AuthMethod == AuthMethodSession.
+	// SessionID contains the cookie token for authenticated sessions. Do not
+	// persist or log it.
 	SessionID string
+	// SessionDatabaseID is the non-secret row ID for audit records.
+	SessionDatabaseID int64
 
 	// API key fields are only populated when AuthMethod == AuthMethodAPIKey.
 	// APIKeyID is the public credential identifier; APIKeyDatabaseID and

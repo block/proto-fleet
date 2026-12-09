@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
+	"github.com/block/proto-fleet/server/internal/domain/session"
 	"github.com/block/proto-fleet/server/internal/infrastructure/queue"
 	"github.com/block/proto-fleet/server/internal/testutil"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
@@ -26,6 +27,9 @@ func TestEquipmentDispatchAuthorizesControllerAndRejectsConcurrentDuplicates(t *
 	realQueue := queue.NewDatabaseMessageQueue(&queue.Config{DequeLimit: 10, MaxFailureRetries: 3}, conn)
 	svc := newDispatchIntegrationTestService(t, conn, failingEnqueueQueue{delegate: realQueue})
 	ctx := testutil.MockAuthContextForTesting(t.Context(), user.DatabaseID, user.OrganizationID)
+	info, err := session.GetInfo(ctx)
+	require.NoError(t, err)
+	info.AuthMethod, info.SessionDatabaseID = session.AuthMethodSession, 41
 	req := sdk.ContainerControlRequest{Name: "dry_cooler", Enabled: new(true)}
 	denied := func(context.Context, *int64) error { return fleeterror.NewForbiddenError("denied") }
 	_, err = svc.SetContainerControl(ctx, device.ID, req, denied)
@@ -63,6 +67,9 @@ func TestEquipmentDispatchAuthorizesControllerAndRejectsConcurrentDuplicates(t *
 	result, err := svc.GetContainerControlResult(ctx, device.ID, batch, allow)
 	require.NoError(t, err)
 	require.Equal(t, int32(1), result.TotalCount)
+	// The equipment result carries the same origin as the batch results API.
+	require.Equal(t, "session", result.Origin.GetKind())
+	require.Equal(t, "41", result.Origin.GetIdentifier())
 	_, err = svc.GetContainerControlResult(ctx, device.ID, batch, denied)
 	require.Error(t, err)
 	_, err = svc.GetContainerControlResult(foreign, device.ID, batch, allow)

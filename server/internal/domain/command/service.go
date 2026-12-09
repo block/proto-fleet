@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -536,30 +537,56 @@ func (s *Service) buildActivityCompletedCallback(ctx context.Context, batchID, e
 	}
 }
 
-func (s *Service) saveCommandBatchLogToDB(ctx context.Context, userID, organizationID int64, command *Command, payloadBytes []byte, devicesCount int) (string, error) {
+// batchOrigin uses public identifiers only. SessionID holds the session
+// cookie token and must never enter the batch log.
+func batchOrigin(info *session.Info) (kind, identifier string) {
+	if info.Actor != "" {
+		identifier = string(info.Actor)
+		if info.Actor == session.ActorScheduler && info.Source.ScheduleID > 0 {
+			identifier = fmt.Sprintf("%s:%d", info.Actor, info.Source.ScheduleID)
+		}
+		return "internal", identifier
+	}
+	switch info.AuthMethod {
+	case session.AuthMethodSession:
+		if info.SessionDatabaseID > 0 {
+			return string(info.AuthMethod), strconv.FormatInt(info.SessionDatabaseID, 10)
+		}
+		return string(info.AuthMethod), ""
+	case session.AuthMethodAPIKey:
+		return string(info.AuthMethod), info.APIKeyID
+	default:
+		return "", ""
+	}
+}
+
+func (s *Service) saveCommandBatchLogToDB(ctx context.Context, info *session.Info, command *Command, payloadBytes []byte, devicesCount int) (string, error) {
 	if db.GetTxQueries(ctx) != nil && !db.HasCommitHooks(ctx) {
 		return "", fleeterror.NewInternalError("transactional command dispatch requires post-commit callbacks")
 	}
 	if s.saveCommandBatchLogOverride != nil {
-		return s.saveCommandBatchLogOverride(ctx, userID, organizationID, command, payloadBytes, devicesCount)
+		return s.saveCommandBatchLogOverride(ctx, info.UserID, info.OrganizationID, command, payloadBytes, devicesCount)
 	}
-	if organizationID <= 0 {
+	if info.OrganizationID <= 0 {
 		return "", fleeterror.NewInternalErrorf("cannot create command batch: session missing organization_id")
 	}
 
 	create := func(q sqlc.Querier) (string, error) {
 		timeNow := time.Now()
 		newUUID := id.GenerateID()
+		kind, identifier := batchOrigin(info)
 
 		_, err := q.CreateCommandBatchLog(ctx, sqlc.CreateCommandBatchLogParams{
-			Uuid:           newUUID,
-			Type:           command.commandType.String(),
-			CreatedBy:      userID,
-			CreatedAt:      timeNow,
-			Status:         sqlc.BatchStatusEnumPENDING,
-			DevicesCount:   int32(devicesCount), //nolint:gosec // bounded by fleet size
-			Payload:        pqtype.NullRawMessage{RawMessage: payloadBytes, Valid: len(payloadBytes) > 0},
-			OrganizationID: sql.NullInt64{Int64: organizationID, Valid: true},
+			Uuid:             newUUID,
+			Type:             command.commandType.String(),
+			CreatedBy:        info.UserID,
+			CreatedAt:        timeNow,
+			Status:           sqlc.BatchStatusEnumPENDING,
+			DevicesCount:     int32(devicesCount), //nolint:gosec // bounded by fleet size
+			Payload:          pqtype.NullRawMessage{RawMessage: payloadBytes, Valid: len(payloadBytes) > 0},
+			OrganizationID:   sql.NullInt64{Int64: info.OrganizationID, Valid: true},
+			OriginKind:       sql.NullString{String: kind, Valid: kind != ""},
+			OriginIdentifier: sql.NullString{String: identifier, Valid: identifier != ""},
 		})
 		if err != nil {
 			return "", fleeterror.NewInternalErrorf("error creating command batch log: %v", err)
@@ -1244,7 +1271,7 @@ func (s *Service) admitCommand(ctx context.Context, command *Command) (*CommandR
 		return nil, fleeterror.NewInvalidArgumentError("no devices matched selector")
 	}
 
-	batchLogIdentifier, err := s.saveCommandBatchLogToDB(ctx, info.UserID, info.OrganizationID, command, payloadBytes, len(deviceIDs))
+	batchLogIdentifier, err := s.saveCommandBatchLogToDB(ctx, info, command, payloadBytes, len(deviceIDs))
 	if err != nil {
 		return nil, fleeterror.NewInternalErrorf("error saving command batch log to db: %v", err)
 	}
@@ -1965,6 +1992,10 @@ func (s *Service) GetCommandBatchDeviceResults(ctx context.Context, req *pb.GetC
 		header.Status == sqlc.BatchStatusEnumFINISHED &&
 		len(rows) == 0
 
+	var origin *pb.CommandBatchOrigin
+	if header.OriginKind.Valid {
+		origin = &pb.CommandBatchOrigin{Kind: header.OriginKind.String, Identifier: header.OriginIdentifier.String}
+	}
 	return &pb.GetCommandBatchDeviceResultsResponse{
 		BatchIdentifier: header.Uuid,
 		CommandType:     header.Type,
@@ -1975,6 +2006,7 @@ func (s *Service) GetCommandBatchDeviceResults(ctx context.Context, req *pb.GetC
 		DeviceResults:   results,
 		DetailsPruned:   detailsPruned,
 		Truncated:       truncated,
+		Origin:          origin,
 	}, nil
 }
 
