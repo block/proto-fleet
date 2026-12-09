@@ -3,10 +3,11 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import ContainerPlantAlarms from "./ContainerPlantAlarms";
 import { MdkV2Adapter, type MdkV2Client } from "@/protoOS/api/adapters/mdkV2";
 import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
-import { applyAdapterPolicy, READ_ONLY_POLICY } from "@/protoOS/api/adapters/policy";
+import { applyAdapterPolicy } from "@/protoOS/api/adapters/policy";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { MinerHostingStub } from "@/protoOS/tests/MinerHostingStub";
 import { seedHardware } from "@/protoOS/tests/seedMinerStore";
+import { READ_ONLY_POLICY } from "@/shared/types/adapterPolicy";
 
 type Outcome = "accepted" | "unknown" | "refused";
 

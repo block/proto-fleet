@@ -4,9 +4,12 @@ import { containersClient } from "@/protoFleet/api/clients";
 import { EmbeddedCapability } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { fleetControllerRecords } from "@/protoFleet/features/containers/controllerRecords";
 import { useAuthErrors } from "@/protoFleet/store";
-// eslint-disable-next-line no-restricted-imports -- Fleet shell restricts the hosted protoOS adapter
-import { type AdapterPolicy, type EmbeddedCapability as PolicyCapability } from "@/protoOS/api/adapters/policy";
 import type { ControllerRecordsSource } from "@/shared/features/controllerLogs/types";
+import {
+  type AdapterPolicy,
+  type EmbeddedCapability as PolicyCapability,
+  READ_ONLY_POLICY,
+} from "@/shared/types/adapterPolicy";
 
 const POLICY_CAPABILITY: Partial<Record<EmbeddedCapability, PolicyCapability>> = {
   [EmbeddedCapability.MINING]: "mining",
@@ -30,8 +33,6 @@ export const policyFromCapabilities = (capabilities: readonly EmbeddedCapability
     }),
   ),
 });
-
-const READ_ONLY: AdapterPolicy = { allowed: new Set() };
 
 type Lookup = {
   identifier: string;
@@ -83,7 +84,7 @@ export function useEmbeddedContainerAccess(identifier: string, kind: EmbeddedDev
   // A stable policy keeps the hosted adapter identity stable across renders.
   const policy = useMemo<AdapterPolicy | undefined>(() => {
     if (capabilities) return policyFromCapabilities(capabilities);
-    return isContainerKind ? READ_ONLY : undefined;
+    return isContainerKind ? READ_ONLY_POLICY : undefined;
   }, [capabilities, isContainerKind]);
   const { canReadLogs, canReadAudit } = current ?? {};
   const controllerRecords = useMemo<ControllerRecordsSource | undefined>(() => {
