@@ -60,7 +60,7 @@ func TestAntminerStock(t *testing.T) {
 
 	t.Run("CommandSetup", func(t *testing.T) {
 		assertCommandSetup(t, tc, mock.RoundTrips,
-			commandSetupCase{"pools", func(t *testing.T, d sdk.Device, ctx context.Context) {
+			commandSetupCase{name: "pools", commandRequests: 1, run: func(t *testing.T, d sdk.Device, ctx context.Context) {
 				pools, err := d.GetMiningPools(ctx)
 				require.NoError(t, err)
 				require.Contains(t, pools, sdk.ConfiguredPool{
@@ -69,6 +69,30 @@ func TestAntminerStock(t *testing.T) {
 			}},
 			observedCommand("reboot", mock.CommandCount, "reboot", sdk.Device.Reboot),
 		)
+	})
+
+	t.Run("CommandSetupRejectsIdentityMismatch", func(t *testing.T) {
+		ctx := miners.TestCtx(t)
+		discovered, err := driver.DiscoverDevice(ctx, tc.MinerIP, tc.MinerPort)
+		require.NoError(t, err)
+		secret := miners.TestSecret()
+		info, err := driver.PairDevice(ctx, discovered, secret)
+		require.NoError(t, err)
+		info.MacAddress = "02:00:00:00:00:01"
+
+		opener, ok := driver.(sdk.DeviceOpener)
+		require.True(t, ok)
+		result, err := opener.OpenDevice(ctx, "command-wrong-mac", info, secret, sdk.DeviceOpenOptions{
+			SessionScope: make([]byte, 32),
+		})
+		require.NoError(t, err)
+		defer result.Device.Close(ctx)
+
+		writes := mock.CommandCount("set_miner_conf")
+		err = result.Device.StopMining(ctx)
+		require.ErrorContains(t, err, "device unavailable")
+		require.Equal(t, sdk.WriteNotDispatched, sdk.WriteEvidence(err).GetReason())
+		require.Equal(t, writes, mock.CommandCount("set_miner_conf"))
 	})
 
 	t.Run("DeviceLifecycle", func(t *testing.T) {

@@ -889,35 +889,6 @@ func TestHandleMinerCommand_GetMiningPoolsReturnsPayload(t *testing.T) {
 	assert.Equal(t, "worker4", result.GetPools()[1].GetUsername())
 }
 
-func TestHandleMinerCommand_UsesRPCObservationForAntminerPools(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	driver := commandOpeningDriver{
-		Driver: mocks.NewMockDriver(ctrl),
-		open: func(_ context.Context, _ string, info sdk.DeviceInfo, _ sdk.SecretBundle, options sdk.DeviceOpenOptions) (sdk.NewDeviceResult, error) {
-			require.True(t, options.Observe)
-			require.Equal(t, "aa:bb:cc:dd:ee:ff", info.MacAddress)
-			dev := mocks.NewMockDevice(ctrl)
-			dev.EXPECT().GetMiningPools(gomock.Any()).Return([]sdk.ConfiguredPool{{URL: "stratum+tcp://pool.example.com:3333"}}, nil)
-			dev.EXPECT().Close(gomock.Any()).Return(nil)
-			return sdk.NewDeviceResult{Device: dev}, nil
-		},
-	}
-	r := &RunCmd{driverGetter: fakeDriverGetter{d: driver}, minerSecrets: nodeSecretProvider{}}
-	cmd := withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_GetMiningPools{GetMiningPools: &pb.GetMiningPoolsAction{}}})
-	cmd.Target.DriverName = antminerDriverName
-	cmd.Target.MacAddress = "aa:bb:cc:dd:ee:ff"
-	ack := &captureAcker{}
-
-	r.handleMinerCommand(t.Context(), nil, ack, "antminer-pools", cmd, nil, discardLogger(t))
-
-	got := ack.only(t)
-	require.True(t, got.GetSucceeded())
-	var result pb.GetMiningPoolsResult
-	require.NoError(t, proto.Unmarshal(got.GetPayload(), &result))
-	require.Len(t, result.GetPools(), 1)
-	require.Equal(t, "stratum+tcp://pool.example.com:3333", result.GetPools()[0].GetUrl())
-}
-
 type directPoolTestDriver struct {
 	sdk.Driver
 	sdk.DriverPoolReader
@@ -1918,6 +1889,7 @@ func TestHandleMinerCommandOpensIndependentHandlesForReadControlAndReboot(t *tes
 		{Action: &pb.MinerCommand_GetMiningPools{GetMiningPools: &pb.GetMiningPoolsAction{}}},
 	} {
 		command = withTarget(command)
+		command.Target.DriverName = "antminer"
 		command.Target.SerialNumber = "test-serial"
 		payload := mustMarshal(t, &pb.AgentCommand{
 			SessionScope: binding,

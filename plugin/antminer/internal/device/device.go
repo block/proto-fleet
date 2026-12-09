@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"strings"
 	"sync"
 	"time"
@@ -153,6 +152,11 @@ func New(deviceID string, deviceInfo sdk.DeviceInfo, credentials sdk.UsernamePas
 	return device, nil
 }
 
+// BindIdentity requires a match with the saved device identity before writes.
+func (d *Device) BindIdentity() {
+	d.client.BindDeviceIdentity(d.deviceInfo.SerialNumber, d.deviceInfo.MacAddress)
+}
+
 func (d *Device) Connect(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, newDeviceTimeout)
 	defer cancel()
@@ -162,39 +166,6 @@ func (d *Device) Connect(ctx context.Context) error {
 		return fmt.Errorf("failed to verify device communication: %w", err)
 	}
 	return nil
-}
-
-// VerifyCommandTarget checks the live serial or MAC without polling telemetry.
-// Stock firmware returns these identifiers from its read-only Digest API.
-func (d *Device) VerifyCommandTarget(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, newDeviceTimeout)
-	defer cancel()
-	info, err := d.client.GetDeviceInfo(ctx)
-	if err != nil {
-		d.client.Close()
-		return sdk.WithDeviceDialFailure(ctx, err)
-	}
-
-	expectedSerial := strings.TrimSpace(d.deviceInfo.SerialNumber)
-	observedSerial := strings.TrimSpace(info.SerialNumber)
-	expectedMAC := commandMAC(d.deviceInfo.MacAddress)
-	observedMAC := commandMAC(info.MacAddress)
-	serialPresent := expectedSerial != "" && observedSerial != ""
-	macPresent := expectedMAC != "" && observedMAC != ""
-	if (!serialPresent && !macPresent) || (serialPresent && expectedSerial != observedSerial) ||
-		(macPresent && expectedMAC != observedMAC) {
-		d.client.Close()
-		return sdk.NewErrorDeviceUnavailable(d.id, sdk.ErrDeviceIdentityMismatch)
-	}
-	return nil
-}
-
-func commandMAC(value string) string {
-	mac, err := net.ParseMAC(strings.TrimSpace(value))
-	if err != nil {
-		return ""
-	}
-	return mac.String()
 }
 
 // ID implements the SDK Device interface.
@@ -547,9 +518,11 @@ func (d *Device) Curtail(ctx context.Context, req sdk.CurtailRequest) error {
 	}
 
 	d.invalidateStatusCache()
-	status, err := d.Status(ctx)
+	readCtx, cancel := context.WithTimeout(ctx, newDeviceTimeout)
+	status, err := d.Status(readCtx)
+	cancel()
 	if err != nil {
-		return wrapCurtailDispatchError(d.id, err)
+		return sdk.WriteRefused(wrapCurtailDispatchError(d.id, err), sdk.WriteStageConfigurationRead, sdk.WriteReasonReadFailed)
 	}
 	wasMining := isMiningHealth(status.Health)
 
@@ -609,10 +582,11 @@ func wrapCurtailDispatchError(deviceID string, err error) error {
 	if errors.As(err, &sdkErr) {
 		return err
 	}
+	evidence := sdk.WriteEvidence(err)
 	if isAntminerAuthenticationError(err) {
-		return sdk.NewErrorAuthenticationFailed(deviceID, err)
+		return sdk.WithWriteEvidence(sdk.NewErrorAuthenticationFailed(deviceID, err), evidence)
 	}
-	return sdk.NewErrCurtailTransient(deviceID, err)
+	return sdk.WithWriteEvidence(sdk.NewErrCurtailTransient(deviceID, err), evidence)
 }
 
 func isAntminerAuthenticationError(err error) bool {
@@ -658,9 +632,11 @@ func (d *Device) SetPowerTarget(ctx context.Context, performanceMode sdk.Perform
 	}
 
 	// Get current configuration
-	config, err := d.client.GetMinerConfig(ctx)
+	readCtx, cancel := context.WithTimeout(ctx, newDeviceTimeout)
+	config, err := d.client.GetMinerConfig(readCtx)
+	cancel()
 	if err != nil {
-		return fmt.Errorf("failed to get current miner config: %w", err)
+		return sdk.WriteRefused(fmt.Errorf("failed to get current miner config: %w", err), sdk.WriteStageConfigurationRead, sdk.WriteReasonReadFailed)
 	}
 
 	// Update work mode

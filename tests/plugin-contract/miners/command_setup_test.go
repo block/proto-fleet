@@ -10,8 +10,9 @@ import (
 )
 
 type commandSetupCase struct {
-	name string
-	run  func(*testing.T, sdk.Device, context.Context)
+	name            string
+	commandRequests int
+	run             func(*testing.T, sdk.Device, context.Context)
 }
 
 func observedCommand(name string, count func(string) int, command string, run func(sdk.Device, context.Context) error) commandSetupCase {
@@ -56,6 +57,9 @@ func assertCommandSetup(t *testing.T, tc miners.TestContext, roundTrips func() i
 			})
 			t.Logf("firmware requests: legacy %d, command %d", legacy, command)
 			require.Less(t, command, legacy)
+			if action.commandRequests > 0 {
+				require.Equal(t, action.commandRequests, command, "command firmware request count")
+			}
 		})
 	}
 }

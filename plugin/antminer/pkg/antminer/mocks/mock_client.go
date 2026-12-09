@@ -45,6 +45,18 @@ func (m *MockAntminerClient) EXPECT() *MockAntminerClientMockRecorder {
 	return m.recorder
 }
 
+// BindDeviceIdentity mocks base method.
+func (m *MockAntminerClient) BindDeviceIdentity(serial, mac string) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "BindDeviceIdentity", serial, mac)
+}
+
+// BindDeviceIdentity indicates an expected call of BindDeviceIdentity.
+func (mr *MockAntminerClientMockRecorder) BindDeviceIdentity(serial, mac any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BindDeviceIdentity", reflect.TypeOf((*MockAntminerClient)(nil).BindDeviceIdentity), serial, mac)
+}
+
 // BlinkLED mocks base method.
 func (m *MockAntminerClient) BlinkLED(ctx context.Context, duration time.Duration) error {
 	m.ctrl.T.Helper()

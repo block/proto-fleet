@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/block/proto-fleet/plugin/antminer/pkg/antminer/rpc"
@@ -134,6 +135,84 @@ func TestClient_UpdatePools(t *testing.T) {
 	err = client.UpdatePools(t.Context(), pools)
 	require.Error(t, err)
 	require.Nil(t, sdk.WriteEvidence(err), "a lost POST reply must remain uncertain")
+}
+
+func TestClient_VerifiesIdentityBeforeConfigWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		serial    string
+		mac       string
+		live      web.SystemInfo
+		probeErr  error
+		wantError error
+	}{
+		{
+			name: "bare firmware MAC", mac: "AA:BB:CC:DD:EE:FF",
+			live: web.SystemInfo{MacAddr: "aabbccddeeff"},
+		},
+		{
+			name: "bare saved MAC", mac: "AABBCCDDEEFF",
+			live: web.SystemInfo{MacAddr: "aa:bb:cc:dd:ee:ff"},
+		},
+		{
+			name: "different serial despite matching MAC", serial: "original", mac: "AA:BB:CC:DD:EE:FF",
+			live: web.SystemInfo{SerialNumber: "replacement", MacAddr: "aabbccddeeff"}, wantError: sdk.ErrDeviceIdentityMismatch,
+		},
+		{
+			name: "different MAC despite matching serial", serial: "original", mac: "AA:BB:CC:DD:EE:FF",
+			live: web.SystemInfo{SerialNumber: "original", MacAddr: "aabbccddee00"}, wantError: sdk.ErrDeviceIdentityMismatch,
+		},
+		{
+			name: "live identity missing", serial: "original", wantError: sdk.ErrDeviceIdentityMismatch,
+		},
+		{
+			name: "saved identity missing", wantError: sdk.ErrDeviceIdentityMismatch,
+		},
+		{
+			name: "web probe fails", serial: "original", probeErr: assert.AnError, wantError: assert.AnError,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mockWebClient, _ := setupMockWebClient(t)
+			client := createTestClientWithMocks(t, mockWebClient, nil)
+			client.BindDeviceIdentity(tc.serial, tc.mac)
+			require.NoError(t, client.SetCredentials(sdk.UsernamePassword{Username: "admin", Password: "password"}))
+			config := &web.MinerConfig{}
+			readConfig := mockWebClient.EXPECT().GetMinerConfig(gomock.Any(), gomock.Any()).Return(config, nil)
+			if tc.serial != "" || tc.mac != "" {
+				probe := mockWebClient.EXPECT().GetSystemInfo(gomock.Any(), gomock.Any()).Return(&tc.live, tc.probeErr).After(readConfig)
+				if tc.wantError == nil {
+					mockWebClient.EXPECT().SetMinerConfig(gomock.Any(), gomock.Any(), config).Return(nil).After(probe)
+				}
+			}
+
+			err := client.UpdatePools(t.Context(), nil)
+			if tc.wantError == nil {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, tc.wantError)
+			require.Equal(t, sdk.WriteNotDispatched, sdk.WriteEvidence(err).GetReason())
+		})
+	}
+}
+
+func TestClient_BlinkLEDChecksIdentityAgainBeforeDelayedWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		mockWebClient, _ := setupMockWebClient(t)
+		client := createTestClientWithMocks(t, mockWebClient, nil)
+		client.BindDeviceIdentity("original", "")
+		require.NoError(t, client.SetCredentials(sdk.UsernamePassword{Username: "admin", Password: "password"}))
+		gomock.InOrder(
+			mockWebClient.EXPECT().GetSystemInfo(gomock.Any(), gomock.Any()).Return(&web.SystemInfo{SerialNumber: "original"}, nil),
+			mockWebClient.EXPECT().StartBlink(gomock.Any(), gomock.Any()).Return(nil),
+			mockWebClient.EXPECT().GetSystemInfo(gomock.Any(), gomock.Any()).Return(&web.SystemInfo{SerialNumber: "replacement"}, nil),
+		)
+
+		require.NoError(t, client.BlinkLED(t.Context(), time.Second))
+		time.Sleep(time.Second)
+		synctest.Wait()
+	})
 }
 
 func TestClient_BlinkLED(t *testing.T) {

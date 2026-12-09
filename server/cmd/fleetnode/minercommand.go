@@ -61,7 +61,6 @@ const (
 	maxGetErrorsReports            = 512
 	minerLogsArtifactFilename      = "miner-logs.csv"
 	commandArtifactChunkSize       = 1 << 20
-	antminerDriverName             = "antminer"
 
 	firmwareArtifactTempDirName           = "firmware-artifacts"
 	firmwareArtifactTempDirPrefix         = "download-"
@@ -201,8 +200,6 @@ func (r *RunCmd) handleMinerCommand(ctx context.Context, client gatewayClient, s
 	// Each operation owns its registration, even when the driver shares a session.
 	handleID := "command-" + uuid.NewString()
 	result, supported, err := openPluginDevice(cmdCtx, driver, handleID, deviceInfo, bundle, sdk.DeviceOpenOptions{
-		// Stock Antminer pool data comes from RPC, even if the web API is unavailable.
-		Observe:      target.GetDriverName() == antminerDriverName && mc.GetGetMiningPools() != nil,
 		SessionScope: sessionScope,
 	})
 	if !supported {

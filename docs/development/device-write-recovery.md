@@ -231,9 +231,12 @@ The Proto plugin shares rig tokens only when the route, pairing, credentials,
 and write epoch match. Proto rigs check live identity before login and each
 authenticated request.
 
-Stock Antminer checks the serial number or MAC through its read-only Digest
-API. ASIC-rs can use the live identity check on a new connection for its first
-write. Both drivers keep authentication local to each handle.
+Stock Antminer opens command handles without probing the miner. Pool readback
+uses one RPC request. Before each firmware write, the plugin checks the serial
+number or MAC through its read-only Digest API. A failed identity check reports
+that the write did not start. ASIC-rs can use the live identity check on a new
+connection for its first write. Both drivers keep authentication local to each
+handle.
 
 ## Retained identity scope
 

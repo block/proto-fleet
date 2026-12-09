@@ -2,7 +2,6 @@ package driver
 
 import (
 	"errors"
-	"syscall"
 	"testing"
 	"time"
 
@@ -574,81 +573,4 @@ func TestNewDevice_ValidCredentialsConnectionFailure(t *testing.T) {
 	}, sdk.SecretBundle{Kind: credentials})
 	require.ErrorIs(t, err, failure)
 	assert.Contains(t, err.Error(), "failed to connect device")
-}
-
-func TestOpenObservedDeviceReadsRPCPoolsWhenWebAccessFails(t *testing.T) {
-	const poolURL = "stratum+tcp://pool.example.com:3333"
-	for _, tc := range []struct {
-		name   string
-		webErr error
-	}{
-		{name: "Digest credentials rejected", webErr: sdk.NewErrorAuthenticationFailed(testIPAddress)},
-		{name: "web port unreachable", webErr: syscall.ECONNREFUSED},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			client := mocks.NewMockAntminerClient(gomock.NewController(t))
-			d, err := New(func(_ string, _, _ int32, _ string) (antminer.AntminerClient, error) {
-				return client, nil
-			})
-			require.NoError(t, err)
-			credentials := sdk.UsernamePassword{Username: "admin", Password: "password"}
-			client.EXPECT().SetCredentials(credentials).Return(nil)
-			client.EXPECT().GetStatus(gomock.Any()).Return(&antminer.Status{}, nil).MaxTimes(1)
-			client.EXPECT().GetTelemetry(gomock.Any()).Return(nil, tc.webErr).MaxTimes(1)
-			client.EXPECT().GetVersion(gomock.Any()).Return(&rpc.VersionResponse{}, nil).MaxTimes(1)
-			client.EXPECT().GetPools(gomock.Any()).Return(&rpc.PoolsResponse{
-				Pools: []rpc.PoolInfo{{URL: poolURL, User: "worker"}},
-			}, nil)
-			client.EXPECT().Close()
-
-			result, err := d.OpenDevice(t.Context(), "read-pools", sdk.DeviceInfo{
-				Host: testIPAddress, MacAddress: "AA:BB:CC:DD:EE:FF",
-			}, sdk.SecretBundle{Kind: credentials}, sdk.DeviceOpenOptions{Observe: true})
-			require.NoError(t, err)
-			t.Cleanup(func() { assert.NoError(t, result.Device.Close(t.Context())) })
-			pools, err := result.Device.GetMiningPools(t.Context())
-			require.NoError(t, err)
-			require.Equal(t, []sdk.ConfiguredPool{{URL: poolURL, Username: "worker"}}, pools)
-		})
-	}
-}
-
-func TestOpenAntminerWriteRequiresMatchingMAC(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		savedMAC string
-		liveMAC  string
-		match    bool
-	}{
-		{name: "bare firmware MAC", savedMAC: "AA:BB:CC:DD:EE:FF", liveMAC: "aabbccddeeff", match: true},
-		{name: "bare saved MAC", savedMAC: "AABBCCDDEEFF", liveMAC: "aa:bb:cc:dd:ee:ff", match: true},
-		{name: "different firmware MAC", savedMAC: "AA:BB:CC:DD:EE:FF", liveMAC: "aabbccddee00"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			client := mocks.NewMockAntminerClient(gomock.NewController(t))
-			d, err := New(func(_ string, _, _ int32, _ string) (antminer.AntminerClient, error) {
-				return client, nil
-			})
-			require.NoError(t, err)
-			credentials := sdk.UsernamePassword{Username: "admin", Password: "password"}
-			client.EXPECT().SetCredentials(credentials).Return(nil)
-			client.EXPECT().GetDeviceInfo(gomock.Any()).Return(&antminer.DeviceInfo{MacAddress: tc.liveMAC}, nil)
-			client.EXPECT().Close()
-			if tc.match {
-				client.EXPECT().Reboot(gomock.Any()).Return(nil)
-			}
-
-			result, err := d.OpenDevice(t.Context(), "reboot", sdk.DeviceInfo{
-				Host: testIPAddress, MacAddress: tc.savedMAC,
-			}, sdk.SecretBundle{Kind: credentials}, sdk.DeviceOpenOptions{})
-			if !tc.match {
-				require.ErrorIs(t, err, sdk.ErrDeviceIdentityMismatch)
-				require.Nil(t, result.Device)
-				return
-			}
-			require.NoError(t, err)
-			t.Cleanup(func() { assert.NoError(t, result.Device.Close(t.Context())) })
-			require.NoError(t, result.Device.Reboot(t.Context()))
-		})
-	}
 }

@@ -348,14 +348,13 @@ func (d *Driver) OpenDevice(ctx context.Context, deviceID string, deviceInfo sdk
 		return sdk.NewDeviceResult{}, fmt.Errorf("failed to create device: %w", err)
 	}
 
-	if options.Observe || (deviceInfo.SerialNumber == "" && deviceInfo.MacAddress == "") ||
-		credentials.Username == "" || credentials.Password == "" {
-		err = dev.Connect(ctx)
-	} else {
-		err = dev.VerifyCommandTarget(ctx)
+	if !options.Observe || deviceInfo.SerialNumber != "" || deviceInfo.MacAddress != "" {
+		dev.BindIdentity()
 	}
-	if err != nil {
-		return sdk.NewDeviceResult{}, fmt.Errorf("failed to connect device: %w", err)
+	if options.Observe {
+		if err := dev.Connect(ctx); err != nil {
+			return sdk.NewDeviceResult{}, fmt.Errorf("failed to connect device: %w", err)
+		}
 	}
 
 	return sdk.NewDeviceResult{Device: dev}, nil
