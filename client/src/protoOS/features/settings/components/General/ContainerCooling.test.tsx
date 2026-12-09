@@ -16,10 +16,12 @@ const preferences = vi.hoisted(() => ({ temperatureUnit: "C" }));
 vi.mock("@/protoOS/store", () => ({ useTemperatureUnit: () => preferences.temperatureUnit }));
 // The dry cooler hold reads through useAuthRetry; its token refresh is not exercised here.
 vi.mock("@/protoOS/store/hooks/useAuth", () => ({ useAuthErrors: () => ({ handleAuthErrors: vi.fn() }) }));
-vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({ useMinerHosting: () => ({ adapter }) }));
+const hosting = vi.hoisted(() => ({ adapter: {} as Record<string, unknown> }));
+vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({ useMinerHosting: () => hosting }));
 
 beforeEach(() => {
   vi.resetAllMocks();
+  hosting.adapter = adapter;
   resetFanReversalOutcome();
   preferences.temperatureUnit = "C";
   adapter.getContainerSettings.mockResolvedValue({
@@ -69,6 +71,13 @@ test("a backend without plant controls does not display edit actions", async () 
   await waitFor(() => expect(adapter.getContainerSettings).toHaveBeenCalled());
   expect(screen.getByRole("heading", { name: "Coolant pump" }).parentElement).toHaveTextContent("—");
   expect(screen.queryByText("Controls are not available on this container.")).not.toBeInTheDocument();
+  expect(screen.queryByText("Edit")).not.toBeInTheDocument();
+});
+
+test("a host policy without plant controls keeps the readings and hides edit actions", async () => {
+  hosting.adapter = { getContainerSettings: adapter.getContainerSettings };
+  render(<ContainerCooling />);
+  await waitFor(() => expect(screen.getByText("38 °C")).toBeInTheDocument());
   expect(screen.queryByText("Edit")).not.toBeInTheDocument();
 });
 
