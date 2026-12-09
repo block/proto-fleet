@@ -597,7 +597,7 @@ export interface SystemInfoData {
 }
 
 export interface SystemInfoState {
-  resource: ResourceState;
+  resource: ResourceState & { retryingAfterFailure?: boolean };
   data?: SystemInfoData;
   systemTag?: string;
 }

@@ -356,8 +356,9 @@ const App = ({
   // LOADING STATES
   // ============================================================================
   // Skip the mining driver check during onboarding since the miner may not be fully operational yet
-  // A CT1 identity is available only after system info loaded. Keep Systems mounted so it can show a failed refresh.
-  const keepSystemsOpen = deviceType === "container" && matchPath("/systems", pathname) && !isUpdateInProgress;
+  // Keep Systems mounted through a failed refresh once the CT1 identity is known.
+  // The controller software update panel can open over Systems during maintenance.
+  const keepSystemsOpen = deviceType === "container" && matchPath("/systems", pathname);
   if (!isFleetHosted && ((!isWebServerRunning && !keepSystemsOpen) || (!isOnboardingRoute && !isMiningDriverRunning))) {
     return (
       <>

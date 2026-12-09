@@ -1,7 +1,7 @@
 import { observationState, STALE_LABELS } from "./controllerObservation";
 import { Panel, Stat } from "./diagnosticLayout";
 import { SYSTEM_INFO_POLL_INTERVAL_MS } from "@/protoOS/api/hooks/useSystemInfo";
-import type { ControllerResources, ResourceState } from "@/protoOS/store/contract";
+import type { ControllerResources, ResourceState, SystemInfoState } from "@/protoOS/store/contract";
 import { formatFileSize } from "@/shared/components/FileSizeValue";
 import { formatActivityTimestamp } from "@/shared/utils/formatTimestamp";
 
@@ -34,11 +34,11 @@ export default function ControllerResourcesPanel({
   nowMs,
 }: {
   sample?: ControllerResources;
-  resource: ResourceState;
+  resource: SystemInfoState["resource"];
   retained: boolean;
   nowMs: number;
 }) {
-  const readFailed = retained || resource.status === "error";
+  const readFailed = retained || resource.status === "error" || resource.retryingAfterFailure;
   return (
     <Panel>
       <h3 className="mb-2 text-emphasis-300">Controller resources</h3>
