@@ -12,6 +12,27 @@ import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 const mocks = vi.hoisted(() => ({ getContainer: vi.fn() }));
 vi.mock("@/protoFleet/api/clients", () => ({ containersClient: { getContainer: mocks.getContainer } }));
 
+const jsonResponse = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+// The embedded probe runs against the device through the proxy. A CT1 controller
+// answers /api/v2/system/info with a v2 identity; a rig misses v2 and answers v1.
+const stubProbe = (kind: "ct1" | "rig") =>
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>((input) => {
+      const url = String(input);
+      if (kind === "ct1") {
+        return Promise.resolve(jsonResponse({ info: { id: "ct", version: "v2", product: "CT1" } }));
+      }
+      return Promise.resolve(
+        url.endsWith("/api/v2/system/info")
+          ? jsonResponse({}, 404)
+          : jsonResponse({ "system-info": { product_name: "Proto Rig" } }),
+      );
+    }),
+  );
+
 const HostedClose = () => {
   const { closeButton, adapterPolicy, controllerRecords } = useMinerHosting();
   const records = controllerRecords
@@ -105,26 +126,42 @@ describe("EmbeddedDeviceWrapper close", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(await screen.findByTestId("origin")).toHaveTextContent("/fleet/miners");
   });
+
+  it("sends a bookmarked container with no navigation state to the buildings list", async () => {
+    // A reload drops the kind; the Fleet lookup identifies the container so close
+    // still returns to the right list.
+    stubProbe("ct1");
+    mocks.getContainer.mockResolvedValue({ container: { id: 9n, name: "CT North", embeddedCapabilities: [] } });
+    renderEmbedded("/miners/ct-8/home");
+    fireEvent.click(await screen.findByRole("button", { name: "Close" }));
+    expect(await screen.findByTestId("origin")).toHaveTextContent("/fleet/buildings");
+  });
 });
 
 describe("EmbeddedDeviceWrapper policy", () => {
   beforeEach(() => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() => new Promise(() => undefined)),
-    );
     mocks.getContainer.mockReset();
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("allows no write function for a container until Fleet returns its capabilities", async () => {
+  it("holds the CT1 view behind a spinner until Fleet returns its capabilities", async () => {
+    stubProbe("ct1");
     let resolve: (value: unknown) => void = () => undefined;
     mocks.getContainer.mockReturnValue(new Promise((done) => (resolve = done)));
     renderEmbedded({ pathname: "/miners/ct-4/home", state: { kind: "container" } });
-    expect(screen.getByTestId("policy")).toHaveTextContent("read-only");
+    // The probe resolves CT1, but the lookup is still pending: no control is live.
+    expect(await screen.findByTestId("embedded-policy-pending")).toBeInTheDocument();
+    expect(screen.queryByTestId("policy")).not.toBeInTheDocument();
     resolve({ container: { id: 7n, name: "CT South", embeddedCapabilities: [EmbeddedCapability.MINING] } });
     expect(await screen.findByText("mining")).toBeInTheDocument();
     expect(screen.getByText("CT South")).toBeInTheDocument();
+  });
+
+  it("floors a CT1 that Fleet has no container record for at read-only", async () => {
+    stubProbe("ct1");
+    mocks.getContainer.mockResolvedValue({ container: undefined });
+    renderEmbedded({ pathname: "/miners/ct-7/home", state: { kind: "container" } });
+    expect(await screen.findByTestId("policy")).toHaveTextContent("read-only");
   });
 
   it.each([
@@ -132,24 +169,26 @@ describe("EmbeddedDeviceWrapper policy", () => {
     [{ canReadControllerLogs: true }, "logs"],
     [{ canReadControllerLogs: true, canReadControllerAudit: true }, "logs+audit"],
   ])("passes the controller records that the caller can read (%o)", async (access, expected) => {
+    stubProbe("ct1");
     mocks.getContainer.mockResolvedValue({ container: { id: 7n, name: "CT", embeddedCapabilities: [], ...access } });
     renderEmbedded({ pathname: "/miners/ct-6/logs", state: { kind: "container" } });
     await vi.waitFor(() => expect(screen.getByText("CT")).toBeInTheDocument());
     expect(screen.getByTestId("records")).toHaveTextContent(expected);
   });
 
-  it("keeps a read-only policy for a container that Fleet cannot describe", async () => {
-    mocks.getContainer.mockRejectedValue(new Error("not found"));
+  it("shows a retry screen when the lookup fails for a CT1", async () => {
+    stubProbe("ct1");
+    mocks.getContainer.mockRejectedValue(new Error("unavailable"));
     renderEmbedded({ pathname: "/miners/ct-5/home", state: { kind: "module" } });
-    await vi.waitFor(() => expect(mocks.getContainer).toHaveBeenCalled());
-    expect(screen.getByTestId("policy")).toHaveTextContent("read-only");
+    await screen.findByRole("heading", { name: "Couldn't reach this miner" });
+    expect(screen.queryByTestId("policy")).not.toBeInTheDocument();
   });
 
   it("passes no policy for an ordinary miner", async () => {
+    stubProbe("rig");
     mocks.getContainer.mockRejectedValue(new Error("not found"));
     renderEmbedded("/miners/rig-1/home");
-    await vi.waitFor(() => expect(mocks.getContainer).toHaveBeenCalled());
-    expect(screen.getByTestId("policy")).toHaveTextContent("none");
+    expect(await screen.findByTestId("policy")).toHaveTextContent("none");
   });
 });
 
