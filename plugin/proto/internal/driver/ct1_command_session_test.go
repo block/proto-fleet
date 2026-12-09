@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 )
 
 const commandClusterID = "7900e1a3-5be9-4a6b-b640-eaf3d959333b"
@@ -42,7 +44,7 @@ type commandController struct {
 	onMap         func(context.Context) error
 }
 
-func startCommandController(t *testing.T, id string, onMap func(context.Context) error) *commandController {
+func startCommandController(t *testing.T, id string, onMap func(context.Context) error, options ...grpc.ServerOption) *commandController {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -55,7 +57,7 @@ func startCommandController(t *testing.T, id string, onMap func(context.Context)
 		listener: &ct1CommandListener{Listener: listener},
 		onMap:    onMap,
 	}
-	server := grpc.NewServer()
+	server := grpc.NewServer(options...)
 	mdk.RegisterSystemServiceServer(server, fixture)
 	mdk.RegisterPowerServiceServer(server, fixture)
 	if onMap != nil {
@@ -182,4 +184,78 @@ func TestOpenCT1SharedConnectionAllowsIndependentPolls(t *testing.T) {
 	require.NoError(t, telemetry.Close(t.Context()))
 	require.NoError(t, command.Close(t.Context()))
 	require.EqualValues(t, 1, a.listener.accepted.Load())
+}
+
+func TestOpenCT1IsolatesConnectionsByBinding(t *testing.T) {
+	type observedController struct {
+		*commandController
+		mu      sync.Mutex
+		headers [][]string
+	}
+	start := func(id string) *observedController {
+		fixture := &observedController{}
+		fixture.commandController = startCommandController(t, id, nil, grpc.UnaryInterceptor(
+			func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+				fixture.mu.Lock()
+				fixture.headers = append(fixture.headers, metadata.ValueFromIncomingContext(ctx, "authorization"))
+				fixture.mu.Unlock()
+				return handler(ctx, req)
+			},
+		))
+		return fixture
+	}
+	a, b, replacement := start("a"), start("b"), start("b")
+	a.primary.Store(true)
+
+	d, err := New(0)
+	require.NoError(t, err)
+	info := sdk.DeviceInfo{
+		DeviceClass: sdk.DeviceClassContainer, SerialNumber: a.endpoint.ID,
+		Host: a.endpoint.Host, Port: a.endpoint.Port, URLScheme: a.endpoint.URLScheme, RPCPort: a.endpoint.RPCPort,
+		Endpoints: []sdk.DeviceEndpoint{a.endpoint, b.endpoint},
+	}
+	moved := info
+	moved.Endpoints = []sdk.DeviceEndpoint{a.endpoint, replacement.endpoint}
+
+	for _, step := range []struct {
+		name       string
+		info       sdk.DeviceInfo
+		scope      byte
+		token      string
+		opened     [3]int32
+		activePeer *observedController
+	}{
+		{"first", info, 1, "initial-fixture-token", [3]int32{1, 1, 0}, b},
+		{"same binding", info, 1, "initial-fixture-token", [3]int32{1, 1, 0}, b},
+		{"different scope", info, 2, "initial-fixture-token", [3]int32{2, 2, 0}, b},
+		{"rotated token", info, 2, "rotated-fixture-token", [3]int32{3, 3, 0}, b},
+		{"changed peer address", moved, 2, "rotated-fixture-token", [3]int32{4, 3, 1}, replacement},
+		{"original binding", info, 1, "initial-fixture-token", [3]int32{4, 3, 1}, b},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			scope := [32]byte{step.scope}
+			secret := sdk.SecretBundle{Kind: sdk.UsernamePassword{Password: step.token}}
+			result, err := d.OpenDevice(t.Context(), step.name, step.info, secret, sdk.DeviceOpenOptions{SessionScope: scope[:]})
+			require.NoError(t, err)
+			_, _, err = result.Device.DescribeDevice(t.Context())
+			require.NoError(t, err)
+			require.NoError(t, result.Device.Close(t.Context()))
+
+			for i, fixture := range []*observedController{a, b, replacement} {
+				require.Equal(t, step.opened[i], fixture.listener.accepted.Load())
+				fixture.mu.Lock()
+				headers := fixture.headers
+				fixture.headers = nil
+				fixture.mu.Unlock()
+				if fixture != a && fixture != step.activePeer {
+					require.Empty(t, headers, "unbound endpoint received a request")
+					continue
+				}
+				require.NotEmpty(t, headers, "bound endpoint received no requests")
+				for _, auth := range headers {
+					require.Equal(t, []string{"Bearer " + step.token}, auth)
+				}
+			}
+		})
+	}
 }

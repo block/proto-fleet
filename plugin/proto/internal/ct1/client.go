@@ -20,6 +20,7 @@ import (
 	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
@@ -81,7 +82,15 @@ func openControllerConn(info sdk.DeviceInfo, access sdk.UsernamePassword) (*grpc
 	}
 	// Disable configured application retry policies. gRPC's transparent retries
 	// are limited to attempts known not to have reached application processing.
-	opts := []grpc.DialOption{grpc.WithTransportCredentials(transport), grpc.WithDisableRetry(), grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxReceiveBytes))}
+	// Keep the reconnect delay, including jitter, below the socket evidence window.
+	reconnect := backoff.DefaultConfig
+	reconnect.MaxDelay = 3 * time.Second
+	opts := []grpc.DialOption{
+		grpc.WithTransportCredentials(transport),
+		grpc.WithDisableRetry(),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(maxReceiveBytes)),
+		grpc.WithConnectParams(grpc.ConnectParams{Backoff: reconnect, MinConnectTimeout: 20 * time.Second}),
+	}
 	address := net.JoinHostPort(info.Host, strconv.Itoa(int(port)))
 	target := "dns:///" + address
 	var lastFailedDial atomic.Pointer[time.Time]

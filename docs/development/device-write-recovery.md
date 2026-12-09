@@ -230,7 +230,9 @@ setup path.
 The Proto plugin shares rig tokens and CT1 connections only when the route,
 pairing, credentials, and write epoch match. Proto rigs check live identity
 before login and each authenticated request. CT1 checks controller identity
-and write authority live. Each CT1 handle controls its own polls.
+and write authority live. Write probes can reconnect within the probe deadline
+so a recovered controller can report its authority. Each CT1 handle controls
+its own polls.
 
 Stock Antminer opens command handles without probing the miner. Pool readback
 uses one RPC request. Before each firmware write, the plugin checks the serial
