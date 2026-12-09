@@ -2,9 +2,8 @@ import initSqlJs from "sql.js";
 import wasmUrl from "sql.js/dist/sql-wasm-browser.wasm?url";
 import type { PerformanceReading } from "../performanceTests";
 
-async function decompressDatabase(bytes: Uint8Array<ArrayBuffer>, size: number, signal: AbortSignal) {
-  signal.throwIfAborted();
-  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"), { signal }).getReader();
+async function decompressDatabase(bytes: Uint8Array<ArrayBuffer>, size: number) {
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")).getReader();
   const buffer = new Uint8Array(size);
   let offset = 0;
   try {
@@ -25,16 +24,19 @@ async function decompressDatabase(bytes: Uint8Array<ArrayBuffer>, size: number, 
 export async function readPerformanceSummary(
   bytes: Uint8Array<ArrayBuffer>,
   size: number,
-  signal: AbortSignal,
 ): Promise<PerformanceReading> {
-  const buffer = await decompressDatabase(bytes, size, signal);
+  const buffer = await decompressDatabase(bytes, size);
   const SQL = await initSqlJs({ locateFile: () => wasmUrl });
-  signal.throwIfAborted();
   const db = new SQL.Database(buffer);
   try {
     db.run("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON");
+    const [tables] = db.exec("PRAGMA main.table_list('summary')");
+    if (tables?.values[0]?.[2] !== "table") throw new Error("The result file has no measurement table.");
+    const [columns] = db.exec("PRAGMA main.table_xinfo('summary')");
+    if (!["key", "value"].every((name) => columns?.values.some((row) => row[1] === name && row[6] === 0)))
+      throw new Error("The measurement table has an unsupported format.");
     const [result] = db.exec(
-      "SELECT key, value FROM summary WHERE key IN ('system_samples', 'hashrate_avg', 'power_avg') LIMIT 3",
+      "SELECT key, CASE WHEN length(value) <= 64 THEN value END FROM main.summary WHERE key IN ('system_samples', 'hashrate_avg', 'power_avg') LIMIT 3",
     );
     const fields = new Map(result?.values.map(([key, value]) => [key, value]));
     const measurement = (key: string) => {

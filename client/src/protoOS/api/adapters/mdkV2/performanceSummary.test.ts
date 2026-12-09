@@ -13,13 +13,27 @@ async function readSummary(summary: Record<string, string | number>) {
       db.run("INSERT INTO summary VALUES (?, ?)", field);
     }
     const raw = db.export();
-    return readPerformanceSummary(new Uint8Array(gzipSync(raw)), raw.length, new AbortController().signal);
+    return readPerformanceSummary(new Uint8Array(gzipSync(raw)), raw.length);
   } finally {
     db.close();
   }
 }
 
 describe("retained Frigate measurements", () => {
+  it("requires a stored measurement table", async () => {
+    const SQL = await initSqlJs();
+    const db = new SQL.Database();
+    try {
+      db.run("CREATE VIEW summary AS SELECT 'system_samples' AS key, 1 AS value");
+      const bytes = db.export();
+      await expect(readPerformanceSummary(new Uint8Array(gzipSync(bytes)), bytes.length)).rejects.toThrow(
+        "no measurement table",
+      );
+    } finally {
+      db.close();
+    }
+  });
+
   it("reports hash rate in TH/s, power in watts, and efficiency in J/TH", async () => {
     const result = await readSummary({ system_samples: "5", hashrate_avg: "40.000000", power_avg: "900.000000" });
     expect(result).toEqual({ hashrate: 40, power: 900, efficiency: 22.5 });

@@ -21,6 +21,7 @@ import {
   type RunInService,
 } from "./generated/proto/mdk/v2/runin_pb";
 
+import { readSummaryInWorker } from "./readSummaryInWorker";
 import { newUUID } from "@/shared/utils/uuid";
 
 const DESCRIPTION = "ProtoOS hashboard performance test";
@@ -279,8 +280,7 @@ export function createPerformanceTests(
         offset += part.data.length;
       }
       if (hash.digest() !== point.digest.toLowerCase()) throw new Error("The result file failed its integrity check.");
-      const { readPerformanceSummary } = await import("./performanceSummary");
-      return readPerformanceSummary(bytes, point.databaseSize, signal);
+      return readSummaryInWorker(bytes, point.databaseSize, signal);
     },
   };
 }
