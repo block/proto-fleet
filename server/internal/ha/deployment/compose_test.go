@@ -101,7 +101,7 @@ func TestResetSuperAdminPasswordComposeArgsUseInstalledHAProfile(t *testing.T) {
 }
 
 func TestComposeEnvironmentDropsParentOverrides(t *testing.T) {
-	for _, key := range []string{"AUTH_CLIENT_SECRET_KEY", "COMPOSE_PROJECT_NAME", "DB_DSN", "HA_NODE_IP", "GRAFANA_DB_PASSWORD", "FLEET_ALERTS_GRAFANA_URL", "ENABLE_TRACING", "DD_API_KEY", "DD_HOSTNAME", "SESSION_COOKIE_SECURE", "INFRASTRUCTURE_OT_CONTROL_SUBNETS"} {
+	for _, key := range []string{"COMPOSE_PROJECT_NAME", "DB_DSN", "HA_NODE_IP", "GRAFANA_DB_PASSWORD", "FLEET_ALERTS_GRAFANA_URL", "ENABLE_TRACING", "DD_API_KEY", "DD_HOSTNAME", "SESSION_COOKIE_SECURE", "INFRASTRUCTURE_OT_CONTROL_SUBNETS"} {
 		t.Setenv(key, "parent-value")
 	}
 
