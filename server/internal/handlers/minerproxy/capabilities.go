@@ -59,6 +59,8 @@ var (
 	capModuleVoltage  = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_MODULE_VOLTAGE
 	setContainerCtrl  = new(commandtype.SetContainerControl)
 	setTankMiningKind = new(commandtype.SetTankMining)
+	alarmActionKind   = new(commandtype.ContainerAlarmAction)
+	powerFeedKind     = new(commandtype.ControlPowerFeed)
 )
 
 // v2AllowlistedEndpoints is the single source of truth for which MDK v2
@@ -108,12 +110,13 @@ var v2AllowlistedEndpoints = []v2Endpoint{
 	{method: http.MethodPost, rest: "power/container/setpoints/dry_cooler_manual_speed_percent", commandKind: setContainerCtrl, permissions: permsCoolingMode, capability: capPlantControls},
 	{method: http.MethodPost, rest: "power/container/setpoints/air_conditioner_1_temp_c", commandKind: setContainerCtrl, permissions: permsCoolingMode, capability: capPlantControls},
 	{method: http.MethodPost, rest: "power/container/setpoints/air_conditioner_2_temp_c", commandKind: setContainerCtrl, permissions: permsCoolingMode, capability: capPlantControls},
-	// Alarm commands have no readback, so they stay unclassified and keep recovery evidence.
-	{method: http.MethodPost, rest: "power/container/alarm/mute", permissions: permsEquipment, capability: capPlantAlarms},
-	{method: http.MethodPost, rest: "power/container/alarm/reset", permissions: permsEquipment, capability: capPlantAlarms},
+	// Alarm and feed writes are single synchronous controller calls, as on the
+	// Fleet command path. A returned call leaves no unresolved write.
+	{method: http.MethodPost, rest: "power/container/alarm/mute", commandKind: alarmActionKind, permissions: permsEquipment, capability: capPlantAlarms},
+	{method: http.MethodPost, rest: "power/container/alarm/reset", commandKind: alarmActionKind, permissions: permsEquipment, capability: capPlantAlarms},
 	{method: http.MethodPost, rest: "power/container/main-circuit-breaker", permissions: permsMainBreaker, capability: capMainBreaker},
-	// A feed write sets a target state without readback; the module inspection confirms it.
-	{method: http.MethodPost, rest: "power/feeds/*/state", permissions: permsPowerFeed, capability: capPowerFeeds},
+	// The controller owns a cycle's restore and reports it as its recovery cycle.
+	{method: http.MethodPost, rest: "power/feeds/*/state", commandKind: powerFeedKind, permissions: permsPowerFeed, capability: capPowerFeeds},
 	// The ProtoOS view re-reads the setting after each voltage write.
 	{method: http.MethodPut, rest: "mining/modules/*/voltage/fixed", permissions: permsPowerTarget, capability: capModuleVoltage},
 	{method: http.MethodDelete, rest: "mining/modules/*/voltage/fixed", permissions: permsPowerTarget, capability: capModuleVoltage},
