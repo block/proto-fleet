@@ -109,9 +109,9 @@ Older nodes require an update before this verification is available.
 | Driver / mode | Current evidence | Clear through Fleet |
 | --- | --- | --- |
 | Virtual | Empty stacks are supported; complete stored settings are readable | Enabled |
-| Antminer | Persistent last-pool removal is not established; [follow-up #424](https://github.com/btc-mining/proto-fleet-internal/issues/424) | Disabled |
+| Antminer | Persistent last-pool removal is not established; [follow-up #1192](https://github.com/block/proto-fleet/issues/1192) | Disabled |
 | Proto rig with durable MDKv2 pool API | Stable-ID deletion persists before acknowledgement; complete configuration and runtime diagnostics are checked | Enabled after live preflight |
-| MDKv1-only Proto rig | Removal acknowledges before saving and hides save failures; [follow-up #426](https://github.com/btc-mining/proto-fleet-internal/issues/426) | Disabled; assignment-only remains available |
+| MDKv1-only Proto rig | Removal acknowledges before saving and hides save failures; [follow-up #1193](https://github.com/block/proto-fleet/issues/1193) | Disabled; assignment-only remains available |
 | CT1 legacy priority-pool mode | Deletes all stored rows, including disabled pools; verifies empty storage and runtime diagnostics | Enabled while groups are disabled |
 | CT1 enabled mining groups / hashboards | Reconciles selected boards into a stopped pool-free group; durable revision-guarded writes and board-covered runtime diagnostics | Enabled after live preflight |
 | ASIC-rs | Delegates replacement to miner implementations; complete stored readback is currently unimplemented | Disabled |

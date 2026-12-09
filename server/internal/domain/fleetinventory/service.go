@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/block/proto-fleet/server/internal/domain/containerreadings"
+	"github.com/block/proto-fleet/server/internal/domain/containers"
 
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetinventory/v1"
 	fleetpb "github.com/block/proto-fleet/server/generated/grpc/fleetmanagement/v1"
@@ -130,6 +131,7 @@ func encodeCursor(c pageCursor) (string, error) {
 }
 
 type listRow struct {
+	MiningGroups              json.RawMessage            `json:"mining_groups"`
 	WorkerNameSummary         string                     `json:"worker_name_summary"`
 	Coverage                  *sdk.ContainerRollup       `json:"coverage"`
 	ModuleIssues              *sdk.ContainerModuleIssues `json:"module_issues"`
@@ -196,6 +198,7 @@ func (r listRow) item() *pb.InventoryItem {
 		item.ObservedAt = timestamppb.New(*r.ObservedAt)
 	}
 	item.WorkerNameSummary = r.WorkerNameSummary
+	item.MiningGroups = containers.ProjectMiningGroupObservation(r.MiningGroups)
 	item.ModuleIssues = projectModuleIssues(r.ModuleIssues, r.ModuleIssuesLastSeenAt, time.Now())
 	return item
 }

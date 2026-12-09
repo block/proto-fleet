@@ -61,3 +61,19 @@ it.each([
   render(<InventoryCell item={item} column="workerName" />);
   expect(screen.getByText(expected)).toBeInTheDocument();
 });
+
+it.each([
+  [EntityKind.MODULE, "A moderately long container name T1 M12", "A moderately long container name", "T1 M12"],
+  [EntityKind.TANK, "North yard CT1 T3", "North yard CT1", "T3"],
+] as const)("keeps the position of a %s name visible when the container name truncates", (kind, name, start, end) => {
+  render(<InventoryCell item={create(InventoryItemSchema, { ref: { kind, id: 1n }, name })} column="name" />);
+  expect(screen.getByTitle(name)).toHaveTextContent(name);
+  expect(screen.getByText(start)).toHaveClass("truncate");
+  expect(screen.getByText(end)).toHaveClass("shrink-0");
+});
+
+it("does not split a name that is not a tank or module position", () => {
+  const item = create(InventoryItemSchema, { ref: { kind: EntityKind.CONTAINER, id: 1n }, name: "Depot T1" });
+  render(<InventoryCell item={item} column="name" />);
+  expect(screen.getByText("Depot T1")).toHaveClass("truncate");
+});

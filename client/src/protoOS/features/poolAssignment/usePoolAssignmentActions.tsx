@@ -50,7 +50,7 @@ export function usePoolAssignmentActions({
     available
       ? [
           {
-            label: "Edit pool",
+            label: "Edit pool configuration",
             testId: "set-board-pools",
             disabled: !target?.macs.length || workerNameUpdateOwner !== undefined,
             onClick: () => openAssignment(target, false),

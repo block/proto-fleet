@@ -413,14 +413,7 @@ func TestHandler_StartCurtailment_HappyPath(t *testing.T) {
 	}
 	h := newTestHandler(curtailment.NewService(store))
 
-	ctx := startSessionInfoCtxWithPerms(t, &session.Info{
-		AuthMethod:     session.AuthMethodSession,
-		OrganizationID: 42,
-		UserID:         9,
-		Role:           "OPERATOR",
-		SessionID:      "sess-abc",
-	}, authz.PermCurtailmentManage)
-
+	ctx := startSessionCtxWithPerms(t, 42, "OPERATOR", authz.PermCurtailmentManage)
 	resp, err := h.StartCurtailment(ctx, connect.NewRequest(validStartRequestBuilder()))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
@@ -431,15 +424,6 @@ func TestHandler_StartCurtailment_HappyPath(t *testing.T) {
 	assert.Equal(t, pb.CurtailmentEventState_CURTAILMENT_EVENT_STATE_PENDING, ev.State)
 	assert.Equal(t, pb.CurtailmentMode_CURTAILMENT_MODE_FIXED_KW, ev.Mode)
 	assert.Equal(t, "operator handler test", ev.Reason)
-
-	// Persisted event mirrors the request fields.
-	assert.Equal(t, models.SourceActorUser, store.lastEvent.SourceActorType)
-	require.NotNil(t, store.lastEvent.SourceActorID)
-	assert.Equal(t, "sess-abc", *store.lastEvent.SourceActorID)
-	// CreatedByUserID is the FK plumbing's load-bearing field: handler must
-	// thread session.Info.UserID into the persisted event so the reconciler
-	// dispatches under a real user.id (command_batch_log.created_by FK).
-	assert.Equal(t, int64(9), store.lastEvent.CreatedByUserID)
 
 	// Targets are echoed in pending state with baseline captured.
 	require.Len(t, ev.Targets, 2)
@@ -1008,34 +992,45 @@ func TestHandler_StartCurtailment_IdempotentReplayUsesPersistedEnvelopeBeforeLiv
 	assert.Empty(t, store.lastTargets, "replay must not execute the live selector")
 }
 
-// TestHandler_StartCurtailment_APIKeyDerivesAPIKeyActor pins the audit
-// attribution: an API-key authenticated session must persist
-// source_actor_type='api_key' even though the override fields aren't
-// involved.
-func TestHandler_StartCurtailment_APIKeyDerivesAPIKeyActor(t *testing.T) {
+func TestHandler_StartCurtailment_ActorAttribution(t *testing.T) {
 	t.Parallel()
 
-	store := newStartStubStore()
-	store.candidates = []*models.Candidate{
-		miner("a", "ACTIVE", "PAIRED", 6000, 100, 40),
+	for _, tc := range []struct {
+		name     string
+		info     session.Info
+		wantType models.SourceActorType
+		wantID   string
+	}{
+		{"first login", session.Info{AuthMethod: session.AuthMethodSession, SessionID: "login-a"}, models.SourceActorUser, ""},
+		{"second login", session.Info{AuthMethod: session.AuthMethodSession, SessionID: "login-b"}, models.SourceActorUser, ""},
+		{"first key", session.Info{AuthMethod: session.AuthMethodAPIKey, APIKeyID: "key-77"}, models.SourceActorAPIKey, "apikey:key-77"},
+		{"second key", session.Info{AuthMethod: session.AuthMethodAPIKey, APIKeyID: "key-78"}, models.SourceActorAPIKey, "apikey:key-78"},
+		{"key without ID", session.Info{AuthMethod: session.AuthMethodAPIKey}, models.SourceActorAPIKey, ""},
+		{"internal scheduler", session.Info{Actor: session.ActorScheduler, AuthMethod: session.AuthMethodAPIKey, APIKeyID: "key-77"}, models.SourceActorScheduler, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newStartStubStore()
+			store.candidates = []*models.Candidate{miner("a", "ACTIVE", "PAIRED", 6000, 100, 40)}
+			h := newTestHandler(curtailment.NewService(store))
+			tc.info.UserID, tc.info.OrganizationID = 9, 42
+			ctx := startSessionInfoCtxWithPerms(t, &tc.info, authz.PermCurtailmentManage)
+
+			_, err := h.StartCurtailment(ctx, connect.NewRequest(validStartRequestBuilder()))
+			require.NoError(t, err)
+
+			assert.Equal(t, int64(9), store.lastEvent.CreatedByUserID)
+			assert.Equal(t, int64(42), store.lastEvent.OrgID)
+			assert.Equal(t, tc.wantType, store.lastEvent.SourceActorType)
+			if tc.wantID == "" {
+				assert.Nil(t, store.lastEvent.SourceActorID)
+			} else {
+				require.NotNil(t, store.lastEvent.SourceActorID)
+				assert.Equal(t, tc.wantID, *store.lastEvent.SourceActorID)
+			}
+		})
 	}
-	h := newTestHandler(curtailment.NewService(store))
-
-	ctx := startSessionInfoCtxWithPerms(t, &session.Info{
-		AuthMethod:     session.AuthMethodAPIKey,
-		OrganizationID: 1,
-		UserID:         9,
-		Role:           "OPERATOR",
-		APIKeyID:       "key-77",
-	}, authz.PermCurtailmentManage)
-
-	_, err := h.StartCurtailment(ctx, connect.NewRequest(validStartRequestBuilder()))
-	require.NoError(t, err)
-
-	assert.Equal(t, models.SourceActorAPIKey, store.lastEvent.SourceActorType)
-	require.NotNil(t, store.lastEvent.SourceActorID)
-	assert.Equal(t, "apikey:key-77", *store.lastEvent.SourceActorID,
-		"api_key actor id must use the credential prefix matching session.Info.CredentialID")
 }
 
 // TestHandler_StartCurtailment_InsufficientLoadSurfacesAsInvalidArgument

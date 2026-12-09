@@ -13,6 +13,7 @@ import (
 	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	pb "github.com/block/proto-fleet/server/generated/grpc/containers/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
+	"github.com/block/proto-fleet/server/internal/domain/activity"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -20,10 +21,20 @@ import (
 type Store interface {
 	ListContainerPlacements(ctx context.Context, orgID int64) ([]sqlc.ListContainerPlacementsRow, error)
 	ListContainers(ctx context.Context, params sqlc.ListContainersParams) ([]sqlc.ListContainersRow, error)
+	RenameContainer(ctx context.Context, params sqlc.RenameContainerParams) (string, error)
 }
-type Service struct{ store Store }
+type Service struct {
+	store    Store
+	activity *activity.Service
+}
 
 func NewService(store Store) *Service { return &Service{store: store} }
+
+// WithActivity records container changes in the activity log.
+func (s *Service) WithActivity(activitySvc *activity.Service) *Service {
+	s.activity = activitySvc
+	return s
+}
 
 // ListPlacements exposes only membership metadata at sites the caller can manage.
 func (s *Service) ListPlacements(ctx context.Context, orgID int64, canManage func(*int64) (bool, error)) ([]*pb.ContainerPlacement, error) {
@@ -100,7 +111,7 @@ func Project(rows []sqlc.ListContainersRow, canRead func(*int64) (bool, error)) 
 		if !allowed {
 			continue
 		}
-		c := &pb.Container{Id: r.ID, DeviceIdentifier: r.DeviceIdentifier, Name: r.Name, Stale: true}
+		c := &pb.Container{MiningGroups: ProjectMiningGroupObservation(r.MiningGroups), Id: r.ID, DeviceIdentifier: r.DeviceIdentifier, Name: r.Name, Stale: true}
 		if r.HaObservedAt.Valid && r.HaDegraded.Valid {
 			c.Ha = &pb.ContainerHA{ObservedAt: timestamppb.New(r.HaObservedAt.Time), Degraded: r.HaDegraded.Bool, Stale: observationStale(r.HaObservedAt.Time, now)}
 		}

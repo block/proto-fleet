@@ -55,6 +55,7 @@ interface FleetGroupActionsMenuProps {
   // scope is selected (row-level menu). For actions that make sense
   // against multiple scopes (e.g. bulk reparent), use bulkExtraActions.
   extraActions?: RowAction[];
+  navigationActions?: RowAction[];
   // Rendered in the same cluster slot when more than one scope is
   // selected (multi-select bulk bar).
   bulkExtraActions?: RowAction[];
@@ -69,20 +70,27 @@ const TOP_WIRED_KEYS = [
   deviceActions.reboot,
   deviceActions.downloadLogs,
   performanceActions.managePower,
-  deviceActions.firmwareUpdate,
   settingsActions.miningPool,
+  deviceActions.firmwareUpdate,
 ] as const;
 
 const BOTTOM_WIRED_KEYS = [groupActions.addToGroup, settingsActions.security, deviceActions.unpair] as const;
 
 type WiredActionKey = (typeof TOP_WIRED_KEYS)[number] | (typeof BOTTOM_WIRED_KEYS)[number];
 
-// Mapped to `showGroupDivider: true` on the PREVIOUS row in the
-// merged action list (RowActionsMenu renders dividers after the row).
-const DIVIDER_BEFORE_KEY: ReadonlySet<WiredActionKey> = new Set<WiredActionKey>([
-  performanceActions.managePower,
-  settingsActions.security,
-]);
+// Compare groups after permission filtering so hidden actions cannot remove a boundary.
+const ACTION_GROUP: Record<WiredActionKey, string> = {
+  [deviceActions.shutdown]: "operation",
+  [deviceActions.wakeUp]: "operation",
+  [deviceActions.reboot]: "operation",
+  [deviceActions.downloadLogs]: "diagnostics",
+  [performanceActions.managePower]: "power",
+  [settingsActions.miningPool]: "pools",
+  [deviceActions.firmwareUpdate]: "software",
+  [groupActions.addToGroup]: "placement",
+  [settingsActions.security]: "security",
+  [deviceActions.unpair]: "security",
+};
 
 const ACTION_LABEL: Record<WiredActionKey, string> = {
   [deviceActions.shutdown]: "Sleep miners",
@@ -91,7 +99,7 @@ const ACTION_LABEL: Record<WiredActionKey, string> = {
   [deviceActions.downloadLogs]: "Download logs",
   [performanceActions.managePower]: "Manage power",
   [deviceActions.firmwareUpdate]: "Update firmware",
-  [settingsActions.miningPool]: "Edit pool",
+  [settingsActions.miningPool]: "Edit pool configuration",
   [groupActions.addToGroup]: "Add to group",
   [settingsActions.security]: "Manage security",
   [deviceActions.unpair]: "Unpair miners",
@@ -126,6 +134,7 @@ const FleetGroupActionsMenu = ({
   ariaLabel,
   testIdPrefix,
   extraActions = [],
+  navigationActions = [],
   bulkExtraActions = [],
   onActionStart,
   onActionComplete,
@@ -347,16 +356,20 @@ const FleetGroupActionsMenu = ({
   );
 
   // Cluster boundary rules: divider between top↔extras and (when no
-  // extras) top↔bottom; never between extras↔bottom so Edit and
-  // Add-to-group share a cluster. Internal dividers from DIVIDER_BEFORE_KEY.
+  // extras) top↔bottom. Edit and Add-to-group share the placement group.
+  // Internal dividers follow ACTION_GROUP.
   const rowActions: RowAction[] = useMemo(() => {
-    const entries: RowAction[] = [];
+    const navigation = presentation === "row" ? navigationActions.filter((action) => !action.hidden) : [];
+    const entries: RowAction[] = navigation.map((action, index) => ({
+      ...action,
+      showGroupDivider: index === navigation.length - 1,
+    }));
     const fleetTestIdBase = testIdPrefix ?? "fleet-group-actions";
 
     topWiredEntries.forEach((key, i) => {
       const nextTop = topWiredEntries[i + 1];
       const isLastTop = i === topWiredEntries.length - 1;
-      const dividerFromInternal = nextTop !== undefined && DIVIDER_BEFORE_KEY.has(nextTop);
+      const dividerFromInternal = nextTop !== undefined && ACTION_GROUP[key] !== ACTION_GROUP[nextTop];
       const dividerFromClusterBoundary =
         isLastTop &&
         (visibleExtraActions.length > 0 || (bottomWiredEntries.length > 0 && visibleExtraActions.length === 0));
@@ -376,13 +389,15 @@ const FleetGroupActionsMenu = ({
         icon: action.icon,
         testId: action.testId,
         onClick: action.onClick,
-        showGroupDivider: !isLastExtra && !!action.showGroupDivider,
+        showGroupDivider: isLastExtra
+          ? bottomWiredEntries.length > 0 && ACTION_GROUP[bottomWiredEntries[0]] !== "placement"
+          : !!action.showGroupDivider,
       });
     });
 
     bottomWiredEntries.forEach((key, i) => {
       const nextBottom = bottomWiredEntries[i + 1];
-      const dividerAfter = nextBottom !== undefined && DIVIDER_BEFORE_KEY.has(nextBottom);
+      const dividerAfter = nextBottom !== undefined && ACTION_GROUP[key] !== ACTION_GROUP[nextBottom];
       entries.push({
         label: ACTION_LABEL[key],
         icon: ACTION_ICON[key],
@@ -393,7 +408,15 @@ const FleetGroupActionsMenu = ({
     });
 
     return entries;
-  }, [topWiredEntries, visibleExtraActions, bottomWiredEntries, handleTrigger, testIdPrefix]);
+  }, [
+    navigationActions,
+    presentation,
+    topWiredEntries,
+    visibleExtraActions,
+    bottomWiredEntries,
+    handleTrigger,
+    testIdPrefix,
+  ]);
 
   const testIdBase = testIdPrefix ?? "fleet-group-actions";
 
@@ -414,6 +437,7 @@ const FleetGroupActionsMenu = ({
             </Button>
           ) : null}
           <RowActionsMenu
+            hideDisabledActions
             actions={rowActions}
             ariaLabel={ariaLabel}
             testIdPrefix={testIdBase}
@@ -425,7 +449,13 @@ const FleetGroupActionsMenu = ({
           />
         </div>
       ) : (
-        <RowActionsMenu actions={rowActions} ariaLabel={ariaLabel} testIdPrefix={testIdBase} disabled={isBusy} />
+        <RowActionsMenu
+          hideDisabledActions
+          actions={rowActions}
+          ariaLabel={ariaLabel}
+          testIdPrefix={testIdBase}
+          disabled={isBusy}
+        />
       )}
       <UnsupportedMinersModal
         open={minerActions.unsupportedMinersInfo.visible}

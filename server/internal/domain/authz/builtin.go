@@ -10,23 +10,27 @@ const (
 	// built-in. Its permission set is always AllPermissions().
 	BuiltinKeySuperAdmin BuiltinKey = "SUPER_ADMIN"
 
-	// BuiltinKeyAdmin denotes the additive-reconciled built-in for org
-	// admins. Like every built-in, it cannot be modified through the
-	// authz RPCs; the additive mode only controls how the seed formula
-	// grows across releases (new catalog keys are added on each boot).
+	// BuiltinKeyAdmin denotes the seed-once built-in for org admins.
+	// Like every built-in, it cannot be modified through the authz
+	// RPCs. Reconciliation writes its seed permissions when it creates
+	// the role row and does not change them after that; see
+	// BuiltinReconcileMode.
 	BuiltinKeyAdmin BuiltinKey = "ADMIN"
 
-	// BuiltinKeyFieldTech denotes the additive-reconciled built-in
-	// shipped for field technicians. Not editable through the RPCs;
-	// see BuiltinKeyAdmin for the additive-mode rationale.
+	// BuiltinKeyFieldTech denotes the seed-once built-in shipped for
+	// field technicians. Not editable through the RPCs; see
+	// BuiltinReconcileMode for the reconciliation rule.
 	BuiltinKeyFieldTech BuiltinKey = "FIELD_TECH"
 )
 
-// BuiltinReconcileMode controls whether reconciliation will remove
-// permission rows that aren't in the seed formula. SUPER_ADMIN is the
-// only role with mode=ReconcileFull. ADMIN and FIELD_TECH are
-// ReconcileAdditive so seed-formula growth across releases adds keys
-// without retroactively trimming any that were seeded previously.
+// BuiltinReconcileMode controls what reconciliation does to a built-in
+// role row that already exists. SUPER_ADMIN is the only role with
+// mode=ReconcileFull: each boot adds the missing seed keys and removes
+// the keys that are not in the seed formula. ADMIN and FIELD_TECH are
+// ReconcileAdditive: reconciliation writes the seed keys when it
+// creates the role row, and after that it does not add, remove, or
+// restore keys. Thus a new catalog key reaches the ADMIN and FIELD_TECH
+// roles of an existing organization only through a migration.
 type BuiltinReconcileMode int
 
 const (
@@ -35,18 +39,18 @@ const (
 )
 
 // BuiltinRoleSpec is the in-code definition of a built-in role. The
-// reconciler in reconcile.go converges the database state to match
-// these specs at every startup.
+// reconciler in reconcile.go applies these specs at every startup,
+// according to the Mode of each spec.
 type BuiltinRoleSpec struct {
 	Key         BuiltinKey
 	Name        string
 	Description string
 	Mode        BuiltinReconcileMode
 
-	// SeedPermissions is the set of keys the reconciler will ensure are
-	// present on the role. For ReconcileFull, anything outside this set
-	// is removed; for ReconcileAdditive, missing keys are added but
-	// extras (operator additions) are left alone.
+	// SeedPermissions is the set of keys the reconciler writes when it
+	// creates the role row. For ReconcileFull, each boot also adds the
+	// missing keys and removes the keys outside this set. For
+	// ReconcileAdditive, later boots do not change the role.
 	SeedPermissions []string
 }
 
@@ -118,9 +122,10 @@ func adminSeedPermissions() []string {
 }
 
 // fieldTechSeedPermissions is an explicit set. Unlike ADMIN, catalog
-// growth does NOT silently widen FIELD_TECH — operators must opt in
-// to new permissions by editing the role or by a future release
-// updating this list.
+// growth does NOT widen the FIELD_TECH seed. A release that changes
+// this list changes the seed for new organizations only. The role
+// cannot be edited and reconciliation does not change it, so an
+// existing organization gets the change only through a migration.
 func fieldTechSeedPermissions() []string {
 	return []string{
 		PermFleetRead,
