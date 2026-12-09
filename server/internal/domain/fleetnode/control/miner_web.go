@@ -15,6 +15,7 @@ import (
 	"buf.build/go/protovalidate"
 	"golang.org/x/net/http/httpguts"
 
+	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/runtimepolicy"
@@ -105,7 +106,13 @@ func (r *Registry) SendMinerWeb(ctx context.Context, fleetNodeID int64, cmd *pb.
 		}
 	}()
 	c := &inflightCommand{id: cmd.GetCommandId(), ack: make(chan *pb.ControlAck, 1), done: make(chan struct{}), web: &minerWebResult{}}
-	outgoing, connDone, err := r.addCmd(fleetNodeID, minerWebProtocolVersion, c)
+	// The connection that receives the command must relay its device class. A
+	// check before this call can see an older connection that replaced it.
+	protocolVersion := minerWebProtocolVersion
+	if envelope.GetMinerWeb().GetTarget().GetDeviceClass() == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
+		protocolVersion = containerWebProtocolVersion
+	}
+	outgoing, connDone, err := r.addCmd(fleetNodeID, protocolVersion, c)
 	if err != nil {
 		return nil, commandNotEnqueued(err)
 	}
