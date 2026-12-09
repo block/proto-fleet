@@ -142,6 +142,7 @@ func TestNodeClientChecksIdentityBeforeCredentials(t *testing.T) {
 		require.NoError(t, response.Body.Close())
 	}
 	require.ErrorContains(t, err, "identity")
+	require.True(t, IsIdentityRefused(err), "the node acks the refusal as not sent")
 }
 
 func TestNodeClientIncludesReadPostAndRejectsEncodedPaths(t *testing.T) {
@@ -204,6 +205,7 @@ func TestNodeClientRefusesAContainerWithAnotherIdentity(t *testing.T) {
 				require.NoError(t, response.Body.Close())
 			}
 			require.ErrorContains(t, err, "identity")
+			require.True(t, IsIdentityRefused(err), "the node acks the refusal as not sent")
 		})
 	}
 }

@@ -158,7 +158,10 @@ func (r *Registry) SendMinerWeb(ctx context.Context, fleetNodeID int64, cmd *pb.
 	defer r.mu.Unlock()
 	if ack.GetCode() != pb.AckCode_ACK_CODE_OK || !ack.GetSucceeded() {
 		err := AckFailure(ack, "miner web request")
-		if ack.GetCode() == pb.AckCode_ACK_CODE_BUSY && !ack.GetSucceeded() && !c.web.receivedFrame {
+		// BUSY refuses admission. FAILED_PRECONDITION reports a failed device
+		// identity check, which the node runs before each send.
+		refused := ack.GetCode() == pb.AckCode_ACK_CODE_BUSY || ack.GetCode() == pb.AckCode_ACK_CODE_FAILED_PRECONDITION
+		if refused && !ack.GetSucceeded() && !c.web.receivedFrame {
 			return nil, &commandRejectedBeforeDispatchError{err}
 		}
 		return nil, err
