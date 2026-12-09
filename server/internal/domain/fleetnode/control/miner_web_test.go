@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
+	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	"github.com/stretchr/testify/require"
 )
@@ -137,6 +138,30 @@ func TestContainerWebNeedsTheContainerRelayProtocol(t *testing.T) {
 	require.True(t, r.SupportsContainerWebForDispatch(7))
 	current.Unregister()
 	require.False(t, r.SupportsContainerWeb(7))
+}
+
+func TestContainerWebDispatchSelectsOnlyAContainerRelayConnection(t *testing.T) {
+	r := NewRegistry()
+	// A V20 connection replaced the V21 connection after the preliminary check.
+	rigOnly, err := r.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V20)
+	require.NoError(t, err)
+	defer rigOnly.Unregister()
+	payload, err := proto.Marshal(&pb.AgentCommand{Command: &pb.AgentCommand_MinerWeb{MinerWeb: &pb.MinerWebRequest{
+		Target:  &pb.MinerConnectionDescriptor{DeviceClass: commonpb.DeviceClass_DEVICE_CLASS_CONTAINER},
+		Timeout: durationpb.New(time.Second),
+	}}})
+	require.NoError(t, err)
+	response, err := r.SendMinerWeb(t.Context(), 7, &pb.ControlCommand{CommandId: "container", Payload: payload})
+	if response != nil {
+		require.NoError(t, response.Body.Close())
+	}
+	require.Error(t, err)
+	require.True(t, IsCommandNotEnqueued(err))
+	select {
+	case <-rigOnly.Outgoing:
+		t.Fatal("sent a container request to a node that does not relay containers")
+	default:
+	}
 }
 
 func TestMinerWebStaleAckCannotCompleteCurrentResponse(t *testing.T) {
