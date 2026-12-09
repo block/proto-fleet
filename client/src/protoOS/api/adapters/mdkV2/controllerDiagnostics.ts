@@ -9,6 +9,7 @@ import type {
   HaIdentityState,
   HaReport,
 } from "../controllerDiagnostics";
+import { httpStatus, isMissingEndpointStatus } from "../errors";
 import {
   type V2GetHAStatusResponse,
   type V2GetSystemInfoResponse,
@@ -147,15 +148,10 @@ const fromMember = (member: V2HAMemberStatus, local: boolean): ControllerDiagnos
 const errorMessage = (reason: unknown) =>
   text((reason as { message?: string } | undefined)?.message) ?? "The controller did not answer.";
 
-// Older or single-controller deployments answer GetHAStatus as missing or unimplemented.
-const isUnsupported = (reason: unknown) => {
-  const status = (reason as { status?: number } | undefined)?.status;
-  return status === 404 || status === 405 || status === 501;
-};
-
 const toHaReport = (result: PromiseSettledResult<V2GetHAStatusResponse>): HaReport => {
   if (result.status === "rejected") {
-    return isUnsupported(result.reason)
+    // Older or single-controller deployments answer GetHAStatus as missing or unimplemented.
+    return isMissingEndpointStatus(httpStatus(result.reason))
       ? { status: "unsupported" }
       : { status: "unavailable", message: errorMessage(result.reason) };
   }

@@ -16,6 +16,16 @@ vi.mock("@/protoFleet/api/useCommandBatchDeviceResults", () => ({
   }),
 }));
 
+const scheduleRun = create(ActivityEntrySchema, {
+  eventId: "schedule-run",
+  eventType: "schedule_window_ended",
+  eventCategory: "schedule",
+  description: 'Schedule "Night shift" power target window ended',
+  actorType: "scheduler",
+  result: "success",
+  metadata: { results_batch_id: "revert-batch" },
+});
+
 describe("ActivityDetailModal", () => {
   beforeEach(() => {
     fetchBatchResultsMock.mockReset();
@@ -83,6 +93,7 @@ describe("ActivityDetailModal", () => {
     expect(screen.getByText("0/2 miners completed")).toBeInTheDocument();
     expect(screen.queryByText("Not completed")).not.toBeInTheDocument();
     expect(screen.queryByText("Couldn't complete")).not.toBeInTheDocument();
+    expect(screen.queryByText("Batch source")).not.toBeInTheDocument();
 
     const issueList = screen.getByText("Issues").nextElementSibling;
     if (!issueList) throw new Error("Expected issue list");
@@ -181,5 +192,93 @@ describe("ActivityDetailModal", () => {
     expect(screen.getByText("Issues")).toBeInTheDocument();
     expect(screen.getByText("Issue details may be outside the results shown.")).toBeInTheDocument();
     expect(screen.getByText("Some miner details may not be shown.")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["session", "", "User session"],
+    ["api_key", "key-204", "API key: key-204"],
+    ["internal", "scheduler:17", "Internal: scheduler:17"],
+  ])("shows the recorded %s source in command details", (kind, identifier, label) => {
+    getBatchResultMock.mockReturnValue({
+      data: create(GetCommandBatchDeviceResultsResponseSchema, { origin: { kind, identifier }, status: "finished" }),
+    });
+    const entry = create(ActivityEntrySchema, { eventType: "reboot.completed", batchId: "batch-1" });
+    render(<ActivityDetailModal entry={entry} onDismiss={vi.fn()} />);
+    expect(screen.getByText("Batch source")).toBeInTheDocument();
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
+  it("shows successful miners even without issues and identifies a truncated result list", () => {
+    const data = create(GetCommandBatchDeviceResultsResponseSchema, {
+      status: "finished",
+      totalCount: 1,
+      successCount: 1,
+      deviceResults: [{ deviceIdentifier: "miner-without-a-name", status: "success" }],
+    });
+    const modal = <ActivityDetailModal entry={scheduleRun} onDismiss={vi.fn()} />;
+    getBatchResultMock.mockReturnValue({ data });
+    const { rerender } = render(modal);
+    expect(screen.getByText("1/1 miner completed")).toBeInTheDocument();
+    expect(screen.getByText("miner-without-a-name")).toBeInTheDocument();
+    expect(screen.queryByText("Issues")).not.toBeInTheDocument();
+
+    getBatchResultMock.mockReturnValue({ data: { ...data, totalCount: 5001, successCount: 5001, truncated: true } });
+    rerender(<ActivityDetailModal entry={scheduleRun} onDismiss={vi.fn()} />);
+    expect(screen.getByText("5001/5001 miners completed")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Completed miners shown" })).toHaveTextContent("miner-without-a-name");
+    expect(screen.getByText("Some miner details may not be shown.")).toBeInTheDocument();
+  });
+
+  it("uses the revert batch and distinguishes dispatch, work in progress, and pruned results", () => {
+    const entry = create(ActivityEntrySchema, { ...scheduleRun, batchId: "grouping-only" });
+    const modal = () => <ActivityDetailModal entry={entry} onDismiss={vi.fn()} />;
+    getBatchResultMock.mockReturnValue({ data: null, isLoading: true });
+    const { rerender } = render(modal());
+    expect(fetchBatchResultsMock).toHaveBeenCalledWith("revert-batch");
+    expect(getBatchResultMock).toHaveBeenCalledWith("revert-batch");
+    expect(screen.getByText("Dispatched")).toBeInTheDocument();
+
+    getBatchResultMock.mockReturnValue({ data: null, error: "Batch details not available" });
+    rerender(modal());
+    expect(screen.getByText("Dispatched")).toBeInTheDocument();
+    expect(screen.getByText("Batch details not available")).toBeInTheDocument();
+
+    getBatchResultMock.mockReturnValue({
+      data: create(GetCommandBatchDeviceResultsResponseSchema, { status: "pending", totalCount: 2 }),
+    });
+    rerender(modal());
+    expect(screen.getByText("In progress")).toBeInTheDocument();
+    expect(screen.getByText("Results will appear as devices complete.")).toBeInTheDocument();
+
+    getBatchResultMock.mockReturnValue({
+      data: create(GetCommandBatchDeviceResultsResponseSchema, {
+        status: "finished",
+        totalCount: 2,
+        detailsPruned: true,
+      }),
+    });
+    rerender(modal());
+    expect(screen.getByText("Dispatched")).toBeInTheDocument();
+    expect(screen.getByText("Per-miner details are no longer available.")).toBeInTheDocument();
+    expect(screen.queryByText(/completed/i)).not.toBeInTheDocument();
+  });
+
+  it.each([undefined, { results_batch_id: "   " }, { results_batch_id: 17 }])(
+    "does not infer a batch or completion from a schedule without a results link (%o)",
+    (metadata) => {
+      const entry = create(ActivityEntrySchema, { ...scheduleRun, metadata, batchId: "grouping-only" });
+      render(<ActivityDetailModal entry={entry} onDismiss={vi.fn()} />);
+      expect(fetchBatchResultsMock).not.toHaveBeenCalled();
+      expect(screen.getByText("Miner results unavailable")).toBeInTheDocument();
+      expect(screen.queryByText(/completed/i)).not.toBeInTheDocument();
+    },
+  );
+
+  it("reports a failed dispatch without trying to load a batch", () => {
+    const entry = create(ActivityEntrySchema, { ...scheduleRun, metadata: undefined, result: "failure" });
+    render(<ActivityDetailModal entry={entry} onDismiss={vi.fn()} />);
+    expect(fetchBatchResultsMock).not.toHaveBeenCalled();
+    expect(screen.getByText("Couldn't dispatch")).toBeInTheDocument();
+    expect(screen.queryByText(/completed/i)).not.toBeInTheDocument();
   });
 });

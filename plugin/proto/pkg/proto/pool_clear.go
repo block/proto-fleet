@@ -20,17 +20,23 @@ import (
 func (c *Client) ClearPools(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	pools, err := c.readStoredPools(ctx)
+	readCtx, cancelRead := context.WithTimeout(ctx, writePreparationTimeout)
+	defer cancelRead()
+	pools, err := c.readStoredPools(readCtx)
 	if err != nil {
 		return sdk.WriteRefused(err, sdk.WriteStageConfigurationRead, sdk.WriteReasonReadFailed)
 	}
-	if err := c.verifyPoolRuntime(ctx, pools); err != nil {
+	if err := c.verifyPoolRuntime(readCtx, pools); err != nil {
 		return sdk.WriteRefused(err, sdk.WriteStageConfigurationRead, sdk.WriteReasonReadFailed)
 	}
-	for _, pool := range pools {
+	for i, pool := range pools {
 		resp, err := c.doRequest(ctx, http.MethodDelete, fmt.Sprintf("/api/v2/pools/%d", pool.Id), nil)
 		if err != nil {
-			return fmt.Errorf("clear pool request failed; outcome unconfirmed")
+			failure := fmt.Errorf("clear pool request failed; outcome unconfirmed")
+			if i == 0 {
+				return sdk.WithWriteEvidence(failure, sdk.WriteEvidence(err))
+			}
+			return failure
 		}
 		err = checkResponse(resp, "clear pool failed", http.StatusOK)
 		resp.Body.Close()

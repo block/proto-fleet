@@ -1,4 +1,5 @@
 import { base64Encode } from "@bufbuild/protobuf/wire";
+import { httpStatus } from "../errors";
 import {
   type HashboardFirmware,
   type HashboardFirmwareAttempt,
@@ -80,7 +81,6 @@ export function firmwareBoards(map: V2GetContainerMapResponse, serverId: string)
 }
 
 const errorMessage = (error: unknown) => (error instanceof Error ? error.message : "Controller unavailable");
-const statusCode = (error: unknown) => (error as { status?: number } | undefined)?.status;
 // Status and cancel word an owner's failure identically, so the dialog can show it once.
 const ownerLine = (owner: string, message: string) => `${owner}: ${message}`;
 const owners = (attempt: HashboardFirmwareAttempt) => [...new Set(attempt.boards.map((board) => board.owner))];
@@ -157,7 +157,7 @@ export function createHashboardFirmware(
               response = await client.firmwareServiceWriteFirmwareArtifactUploadChunk({ uploadId }, request, options);
               break;
             } catch (error) {
-              if (params?.signal?.aborted || retry === 2 || (statusCode(error) && statusCode(error)! < 500))
+              if (params?.signal?.aborted || retry === 2 || (httpStatus(error) && httpStatus(error)! < 500))
                 throw error;
             }
           }
@@ -184,7 +184,7 @@ export function createHashboardFirmware(
             options,
           );
         } catch (error) {
-          if (startRefusedStatuses.has(statusCode(error) ?? 0))
+          if (startRefusedStatuses.has(httpStatus(error) ?? 0))
             throw new HashboardFirmwareStartRefusedError(
               error instanceof Error && error.message ? error.message : "The controller refused the update.",
             );
@@ -238,7 +238,7 @@ export function createHashboardFirmware(
             result.errors.push(
               ownerLine(
                 owner,
-                statusCode(error) === 404
+                httpStatus(error) === 404
                   ? "Update not found. Check again, or cancel and stop tracking before starting another update."
                   : errorMessage(error),
               ),
@@ -270,7 +270,7 @@ export function createHashboardFirmware(
             // The job ended before the cancel arrived: it was not canceled, and its result must stay visible.
             else if (status !== V2FirmwareUpdateStatus.FIRMWARE_UPDATE_STATUS_CANCELED) finished = true;
           } catch (error) {
-            if (statusCode(error) === 404) absent.push(owner);
+            if (httpStatus(error) === 404) absent.push(owner);
             else failures.push(ownerLine(owner, errorMessage(error)));
           }
         }),

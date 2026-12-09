@@ -10,7 +10,9 @@ INSERT INTO command_batch_log (
     status,
     devices_count,
     payload,
-    organization_id
+    organization_id,
+    origin_kind,
+    origin_identifier
 ) VALUES (
   $1,
   $2,
@@ -19,7 +21,9 @@ INSERT INTO command_batch_log (
   $5,
   $6,
   $7,
-  $8
+  $8,
+  $9,
+  $10
 );
 
 -- name: MarkCommandBatchProcessing :execrows
@@ -186,7 +190,9 @@ SELECT
     cbl.uuid,
     cbl.type,
     cbl.status,
-    cbl.devices_count
+    cbl.devices_count,
+    cbl.origin_kind,
+    cbl.origin_identifier
 FROM command_batch_log cbl
 WHERE cbl.uuid = $1
   AND cbl.organization_id = $2;

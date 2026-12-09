@@ -2,24 +2,24 @@ package schedule
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"go.uber.org/mock/gomock"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	capabilitiespb "github.com/block/proto-fleet/server/generated/grpc/capabilities/v1"
 	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	commandpb "github.com/block/proto-fleet/server/generated/grpc/minercommand/v1"
 	pairingpb "github.com/block/proto-fleet/server/generated/grpc/pairing/v1"
 	pb "github.com/block/proto-fleet/server/generated/grpc/schedule/v1"
+	"github.com/block/proto-fleet/server/generated/sqlc"
+	"github.com/block/proto-fleet/server/internal/domain/activity"
+	activitymodels "github.com/block/proto-fleet/server/internal/domain/activity/models"
 	"github.com/block/proto-fleet/server/internal/domain/command"
 	"github.com/block/proto-fleet/server/internal/domain/commandtype"
 	sitemodels "github.com/block/proto-fleet/server/internal/domain/sites/models"
-	"github.com/block/proto-fleet/server/internal/domain/stores/interfaces"
-	"github.com/block/proto-fleet/server/internal/domain/stores/interfaces/mocks"
 	"github.com/block/proto-fleet/server/internal/domain/stores/sqlstores"
 	"github.com/block/proto-fleet/server/internal/infrastructure/queue"
 	"github.com/block/proto-fleet/server/internal/testutil"
@@ -54,7 +54,9 @@ func TestProcessorDispatchMixedSiteSkipsUnsupportedContainers(t *testing.T) {
 	require.NoError(t, err)
 
 	deviceStore := sqlstores.NewSQLDeviceStore(database.DB)
-	messageQueue := queue.NewDatabaseMessageQueue(&queue.Config{}, database.DB)
+	activityStore := sqlstores.NewSQLActivityStore(database.DB)
+	activitySvc := activity.NewService(activityStore)
+	messageQueue := queue.NewDatabaseMessageQueue(&queue.Config{MaxFailureRetries: 1}, database.DB)
 	// No execution slots: inspect durable admission without contacting miners.
 	commandConfig := &command.Config{BatchStatusUpdatePollingInterval: 10 * time.Millisecond}
 	execution := command.NewExecutionService(commandConfig, database.DB, messageQueue, nil, nil, nil, deviceStore, nil, nil)
@@ -65,7 +67,7 @@ func TestProcessorDispatchMixedSiteSkipsUnsupportedContainers(t *testing.T) {
 		require.NoError(t, execution.Stop(stopCtx))
 	})
 	commands := command.NewService(commandConfig, database.DB, execution, messageQueue,
-		command.NewStatusService(database.DB, messageQueue), nil, nil, deviceStore, nil, nil, nil, scheduleTestCapabilities{}, nil)
+		command.NewStatusService(database.DB, messageQueue), nil, nil, deviceStore, nil, nil, nil, scheduleTestCapabilities{}, activitySvc)
 	commands.RegisterFilter(command.NewScheduleContainerFilter(database.DB))
 	processor := NewProcessor(nil, nil, nil, deviceStore, commands, nil)
 	identifiers, err := processor.expandTargets(ctx, []*pb.ScheduleTarget{{
@@ -114,44 +116,87 @@ func TestProcessorDispatchMixedSiteSkipsUnsupportedContainers(t *testing.T) {
 		})
 	}
 
-	t.Run("window restore proceeds without capability discovery", func(t *testing.T) {
-		mockController := gomock.NewController(t)
-		procStore := mocks.NewMockScheduleProcessorStore(mockController)
-		targetStore := mocks.NewMockScheduleTargetStore(mockController)
-		windowProcessor := NewProcessor(procStore, targetStore, nil, deviceStore, commands, nil)
-		now := time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC)
+	t.Run("window start and restore each link to their finished batch", func(t *testing.T) {
+		schedules := sqlstores.NewSQLScheduleStore(database.DB)
+		windowProcessor := NewProcessor(schedules, schedules, nil, deviceStore, commands, activitySvc)
+		now := time.Date(2026, 10, 15, 9, 0, 0, 0, time.UTC)
 		windowProcessor.now = func() time.Time { return now }
-		sched := &pb.Schedule{
-			Id: 1, CreatedBy: user.DatabaseID, Action: pb.ScheduleAction_SCHEDULE_ACTION_SET_POWER_TARGET,
-			ScheduleType: pb.ScheduleType_SCHEDULE_TYPE_ONE_TIME, Status: pb.ScheduleStatus_SCHEDULE_STATUS_RUNNING,
+		scheduleID, err := schedules.CreateSchedule(ctx, user.OrganizationID, &pb.Schedule{
+			Name: "Morning power", CreatedBy: user.DatabaseID, Action: pb.ScheduleAction_SCHEDULE_ACTION_SET_POWER_TARGET,
+			ActionConfig: &pb.PowerTargetConfig{Mode: pb.PowerTargetMode_POWER_TARGET_MODE_MAX},
+			ScheduleType: pb.ScheduleType_SCHEDULE_TYPE_ONE_TIME, Priority: 1,
 			StartDate: "2026-10-15", StartTime: "09:00", EndTime: "10:00", Timezone: "UTC",
-			LastRunAt: timestamppb.New(now.Add(-3 * time.Hour)),
-		}
-		procStore.EXPECT().GetActiveSchedules(gomock.Any()).Return([]interfaces.ScheduleWithOrg{{Schedule: sched, OrgID: user.OrganizationID}}, nil)
-		targetStore.EXPECT().GetScheduleTargets(gomock.Any(), user.OrganizationID, sched.Id).Return([]*pb.ScheduleTarget{
-			{TargetType: pb.ScheduleTargetType_SCHEDULE_TARGET_TYPE_MINER, TargetId: miner.ID},
-		}, nil)
-		var before int
-		require.NoError(t, database.DB.QueryRowContext(ctx, `SELECT count(*) FROM queue_message`).Scan(&before))
-		var batchID string
-		procStore.EXPECT().UpdateScheduleAfterRun(gomock.Any(), sched.Id, gomock.Nil(), gomock.Nil(), statusCompleted).
-			DoAndReturn(func(context.Context, int64, *int64, *int64, string) error {
-				var after int
-				require.NoError(t, database.DB.QueryRowContext(ctx, `SELECT count(*) FROM queue_message`).Scan(&after))
-				require.Equal(t, before+1, after, "window must not complete without enqueueing the miner's restore")
-				var deviceID int64
-				require.NoError(t, database.DB.QueryRowContext(ctx, `SELECT command_batch_log_uuid, device_id FROM queue_message ORDER BY id DESC LIMIT 1`).Scan(&batchID, &deviceID))
-				require.Equal(t, miner.DatabaseID, deviceID)
-				return nil
-			})
-		windowProcessor.checkEndOfWindow(ctx)
-		_, err := database.DB.ExecContext(ctx, `UPDATE queue_message SET status='FAILED' WHERE command_batch_log_uuid=$1`, batchID)
+		})
 		require.NoError(t, err)
-		require.Eventually(t, func() bool {
-			var status string
-			err := database.DB.QueryRowContext(ctx, `SELECT status FROM command_batch_log WHERE uuid=$1`, batchID).Scan(&status)
-			return err == nil && status == "FINISHED"
-		}, time.Second, 10*time.Millisecond)
+		require.NoError(t, schedules.CreateScheduleTarget(ctx, user.OrganizationID, scheduleID, "site", strconv.FormatInt(site.ID, 10)))
+		operator := testutil.MockAuthContextForTesting(ctx, user.DatabaseID, user.OrganizationID)
+		q := sqlc.New(database.DB)
+
+		for _, step := range []struct {
+			eventType string
+			status    pb.ScheduleStatus
+			run       func()
+		}{
+			{"schedule_executed", pb.ScheduleStatus_SCHEDULE_STATUS_RUNNING, func() { windowProcessor.executeSchedule(ctx, scheduleID) }},
+			{"schedule_window_ended", pb.ScheduleStatus_SCHEDULE_STATUS_COMPLETED, func() {
+				now = now.Add(2 * time.Hour)
+				windowProcessor.checkEndOfWindow(ctx)
+			}},
+		} {
+			step.run()
+			sched, err := schedules.GetSchedule(ctx, user.OrganizationID, scheduleID)
+			require.NoError(t, err)
+			require.Equal(t, step.status, sched.Status)
+
+			// Read the batch ID from the queue independently of the Activity row.
+			messages, err := messageQueue.Dequeue(ctx, 2)
+			require.NoError(t, err)
+			require.Len(t, messages, 1)
+			msg := messages[0]
+			require.Equal(t, miner.DatabaseID, msg.DeviceID)
+			require.Equal(t, commandtype.SetPowerTarget, msg.CommandType)
+			require.NoError(t, q.UpsertCommandOnDeviceLog(ctx, sqlc.UpsertCommandOnDeviceLogParams{
+				Uuid: msg.BatchLogUUID, DeviceID: msg.DeviceID, Status: sqlc.DeviceCommandStatusEnumFAILED, UpdatedAt: now,
+			}))
+			_, err = q.UpdateMessageStatus(ctx, sqlc.UpdateMessageStatusParams{ID: msg.ID, Status: sqlc.QueueStatusEnumFAILED})
+			require.NoError(t, err)
+			require.Eventually(t, func() bool {
+				var status string
+				err := database.DB.QueryRowContext(ctx, `SELECT status FROM command_batch_log WHERE uuid=$1`, msg.BatchLogUUID).Scan(&status)
+				return err == nil && status == "FINISHED"
+			}, 5*time.Second, 10*time.Millisecond)
+
+			entries, err := activityStore.List(ctx, activitymodels.Filter{OrganizationID: user.OrganizationID, EventTypes: []string{step.eventType}})
+			require.NoError(t, err)
+			require.Len(t, entries, 1)
+			require.Nil(t, entries[0].BatchID)
+			require.Contains(t, entries[0].Description, "dispatched")
+			require.Contains(t, entries[0].Description, "Device count: 1")
+			var metadata struct {
+				ResultsBatchID string `json:"results_batch_id"`
+			}
+			require.NoError(t, json.Unmarshal(entries[0].Metadata, &metadata))
+			require.Equal(t, msg.BatchLogUUID, metadata.ResultsBatchID)
+			results, err := commands.GetCommandBatchDeviceResults(operator, &commandpb.GetCommandBatchDeviceResultsRequest{BatchIdentifier: metadata.ResultsBatchID})
+			require.NoError(t, err)
+			require.Equal(t, "finished", results.Status)
+			require.Equal(t, "internal", results.GetOrigin().GetKind())
+			require.Equal(t, "scheduler:"+strconv.FormatInt(scheduleID, 10), results.GetOrigin().GetIdentifier())
+			require.Len(t, results.DeviceResults, 1)
+			require.Equal(t, miner.ID, results.DeviceResults[0].DeviceIdentifier)
+			require.Equal(t, "failed", results.DeviceResults[0].Status)
+		}
+
+		// The site sees both command completions, but no organization-wide schedule events.
+		filter := activitymodels.Filter{OrganizationID: user.OrganizationID, SiteIDs: []int64{site.ID}, EventTypes: []string{"set_power_target.completed"}}
+		entries, err := activityStore.List(ctx, filter)
+		require.NoError(t, err)
+		require.Len(t, entries, 2)
+		filter.EventTypes = nil
+		filter.EventCategories = []string{string(activitymodels.CategorySchedule)}
+		entries, err = activityStore.List(ctx, filter)
+		require.NoError(t, err)
+		require.Empty(t, entries)
 	})
 
 	controllerOnly := &commandpb.DeviceSelector{SelectionType: &commandpb.DeviceSelector_IncludeDevices{

@@ -1133,10 +1133,7 @@ describe("MDK v2 CT1 normalization", () => {
       asicIds: [asicId],
     });
     expect(hardware.asics.get(asicId as never)?.hashboardId).toBe("mac:26:B0:3F:F0:D7:92");
-    expect(hardware.getAsicsByHashboard("26:B0:3F:F0:D7:92")).toEqual([
-      expect.objectContaining({ id: asicId, hashboardSerial: "26:B0:3F:F0:D7:92" }),
-    ]);
-    expect(hardware.getAsicRowsByHashboard("26:B0:3F:F0:D7:92")).toEqual([2]);
+    expect(hardware.getAsic(asicId)).toMatchObject({ id: asicId, hashboardSerial: "26:B0:3F:F0:D7:92", row: 2 });
   });
 });
 

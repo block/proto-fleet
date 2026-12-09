@@ -2,7 +2,7 @@ import type { AssignmentPool } from "../poolAssignment";
 import type { MiningGroupPoolSettings } from "../poolConfiguration";
 import type { AdapterRequestOptions } from "../types";
 import type { MdkV2Client } from "./connectClient";
-import { withDeadline } from "./controllerRecords";
+import { withControllerDeadline } from "./controllerRecords";
 import { toPoolSettings } from "./miningGroupRecords";
 
 export const publicPools = (pools: MiningGroupPoolSettings[]) =>
@@ -19,7 +19,7 @@ export const publicPools = (pools: MiningGroupPoolSettings[]) =>
     .sort((a, b) => a.priority - b.priority || Number(a.id) - Number(b.id));
 
 export async function readDefaultPools(client: MdkV2Client, options: AdapterRequestOptions) {
-  const { data } = await withDeadline(options, 10_000, (params) => client.poolServiceListPools(params));
+  const { data } = await withControllerDeadline(options, 10_000, (params) => client.poolServiceListPools(params));
   return publicPools(
     (data.pools ?? []).map((pool) => {
       if (!/^[1-9]\d*$/.test(pool.id ?? "") || !Number.isSafeInteger(Number(pool.id)))
@@ -182,11 +182,11 @@ export async function saveDefaultPools(
     await checkPools();
     if (write.action === "remove") {
       progress("Removing a Default pool", wanted());
-      await withDeadline(options, 10_000, (params) => client.poolServiceDeletePool({ id: write.id }, params));
+      await withControllerDeadline(options, 10_000, (params) => client.poolServiceDeletePool({ id: write.id }, params));
       expected = expected.filter((pool) => pool.id !== write.id);
     } else if (write.action === "add") {
       progress("Adding a Default pool", wanted());
-      const { data } = await withDeadline(options, 10_000, (params) =>
+      const { data } = await withControllerDeadline(options, 10_000, (params) =>
         client.poolServiceCreatePool({ pool: { ...write.pool, id: undefined }, password: write.password }, params),
       );
       if (!data.pool?.id || !/^[1-9]\d*$/.test(data.pool.id))
@@ -196,7 +196,7 @@ export async function saveDefaultPools(
     } else {
       progress("Saving Default pool settings", wanted());
       const pool = resolve(write.pool);
-      const { data } = await withDeadline(options, 10_000, (params) =>
+      const { data } = await withControllerDeadline(options, 10_000, (params) =>
         client.poolServiceUpdatePool(
           { poolId: pool.id },
           { pool, password: write.password, updateMask: write.fields },
