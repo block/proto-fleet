@@ -55,11 +55,21 @@ const EmbeddedDeviceWrapper = ({ children }: { children: ReactNode }) => {
   const remembered = recallEmbeddedView(displayId);
   const cachedMetadata = fromState?.singleMinerMetadata ?? remembered?.singleMinerMetadata;
   const kind = fromState?.kind ?? remembered?.kind;
+  const {
+    name: containerName,
+    policy: adapterPolicy,
+    controllerRecords,
+    policyStatus,
+    retryPolicy,
+    isContainer,
+  } = useEmbeddedContainerAccess(displayId);
+  // A bookmarked or shared URL drops the navigation state that carries the kind.
+  // Fall back to the Fleet lookup so close still returns to the right list.
+  const effectiveKind = kind ?? (isContainer ? "container" : undefined);
   const returnTo =
     safeReturnTo(fromState?.returnTo) ??
     safeReturnTo(remembered?.returnTo) ??
-    scopedPath(defaultReturnPath(kind), activeSite);
-  const { name: containerName, policy: adapterPolicy, controllerRecords } = useEmbeddedContainerAccess(displayId, kind);
+    scopedPath(defaultReturnPath(effectiveKind), activeSite);
 
   // Stable identity: useMinerHosting memoizes on `metadata`, so a fresh object
   // every render would bust that memo for every embedded consumer.
@@ -98,6 +108,8 @@ const EmbeddedDeviceWrapper = ({ children }: { children: ReactNode }) => {
       mode="fleet"
       metadata={metadata}
       adapterPolicy={adapterPolicy}
+      policyStatus={policyStatus}
+      onPolicyRetry={retryPolicy}
       controllerRecords={controllerRecords}
     >
       <div className="min-h-screen bg-surface-base text-text-primary" data-testid="single-miner-surface">
