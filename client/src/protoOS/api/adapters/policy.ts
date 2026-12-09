@@ -37,6 +37,11 @@ const REMOVED_MEMBERS: Record<EmbeddedCapability, AdapterMember[]> = {
   runIn: ["startModuleRunIn"],
 };
 
+// Required adapter members cannot be absent, so a denied capability makes them reject.
+const REJECTED_MEMBERS: Partial<Record<EmbeddedCapability, AdapterMember[]>> = {
+  mining: ["startMining", "stopMining"],
+};
+
 const UNSUPPORTED_COMMANDS: Partial<Record<EmbeddedCapability, Array<keyof CommandCapabilities>>> = {
   mining: ["startStop"],
   identify: ["locate"],
@@ -66,6 +71,13 @@ export const applyAdapterPolicy = (adapter: MinerAdapter, policy: AdapterPolicy)
     (capability) => !policy.allowed.has(capability),
   );
   const removed = new Set<PropertyKey>(denied.flatMap((capability) => REMOVED_MEMBERS[capability]));
+  const rejected = new Map<PropertyKey, () => Promise<never>>(
+    denied.flatMap((capability) =>
+      (REJECTED_MEMBERS[capability] ?? []).map(
+        (member) => [member, () => Promise.reject(new Error(`The "${capability}" function is not allowed.`))] as const,
+      ),
+    ),
+  );
   const commands: CommandCapabilities = { ...adapter.commands };
   for (const capability of denied) {
     for (const command of UNSUPPORTED_COMMANDS[capability] ?? []) commands[command] = "unsupported";
@@ -89,6 +101,7 @@ export const applyAdapterPolicy = (adapter: MinerAdapter, policy: AdapterPolicy)
       if (property === "commands") return commands;
       if (property === "runHashboardAction") return guardedRunHashboardAction;
       if (removed.has(property)) return undefined;
+      if (rejected.has(property)) return rejected.get(property);
       const value: unknown = Reflect.get(target, property, target);
       if (typeof value !== "function") return value;
       // Methods keep the adapter as `this`, so private state stays on one object.
