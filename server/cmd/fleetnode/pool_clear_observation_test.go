@@ -54,7 +54,7 @@ func (s poolObservationSender) SendCommand(ctx context.Context, _ int64, version
 		require.Equal(s.t, pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V9, version)
 	}
 	ack := &captureAcker{}
-	s.node.handleMinerCommand(ctx, nil, ack, command.GetCommandId(), envelope.GetMinerCommand(), discardLogger(s.t))
+	s.node.handleMinerCommand(ctx, nil, ack, command.GetCommandId(), envelope.GetMinerCommand(), nil, discardLogger(s.t))
 	result := ack.only(s.t)
 	require.NotContains(s.t, string(result.GetPayload()), "private-pool-secret")
 	require.NotContains(s.t, result.GetErrorMessage(), "private-pool-secret")

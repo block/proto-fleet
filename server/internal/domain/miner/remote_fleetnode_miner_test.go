@@ -2,6 +2,7 @@ package miner
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -28,6 +29,55 @@ import (
 	modelsV2 "github.com/block/proto-fleet/server/internal/domain/telemetry/models/v2"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
+
+func TestFleetNodeSessionScopeTracksBindingChanges(t *testing.T) {
+	type routeRow = sqlc.GetFleetNodeTelemetryRouteByDeviceIdentifierRow
+	row := routeRow{DeviceIdentifier: "miner", IpAddress: "192.0.2.1"}
+	want, err := fleetNodeSessionScope(row)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name   string
+		change func(*routeRow)
+	}{
+		{"node assignment", func(r *routeRow) { r.FleetNodeID = 1 }},
+		{"driver", func(r *routeRow) { r.DriverName = "proto" }},
+		{"device class", func(r *routeRow) { r.DeviceClass = 1 }},
+		{"IP address", func(r *routeRow) { r.IpAddress = "192.0.2.2" }},
+		{"port", func(r *routeRow) { r.Port = "80" }},
+		{"URL scheme", func(r *routeRow) { r.UrlScheme = "http" }},
+		{"RPC port", func(r *routeRow) { r.RpcPort = 443 }},
+		{"RPC TLS", func(r *routeRow) { r.RpcTls = true }},
+		{"controller endpoints", func(r *routeRow) { r.Endpoints = `[{"host":"192.0.2.2","port":443}]` }},
+		{"device row", func(r *routeRow) { r.ID = 1 }},
+		{"device identifier", func(r *routeRow) { r.DeviceIdentifier = "replacement" }},
+		{"serial number", func(r *routeRow) { r.SerialNumber = sql.NullString{String: "SN123", Valid: true} }},
+		{"MAC address", func(r *routeRow) { r.MacAddress = "02:00:00:00:00:01" }},
+		{"discovered device", func(r *routeRow) { r.DiscoveredDeviceID = 1 }},
+		{"credential username", func(r *routeRow) { r.UsernameEnc = sql.NullString{String: "user", Valid: true} }},
+		{"credential password", func(r *routeRow) { r.PasswordEnc = sql.NullString{String: "password", Valid: true} }},
+		{"credential version", func(r *routeRow) { r.CredentialVersion = sql.NullTime{Time: time.Unix(1, 0), Valid: true} }},
+		{"pairing time", func(r *routeRow) { r.PairedAt = sql.NullTime{Time: time.Unix(1, 0), Valid: true} }},
+		{"organization", func(r *routeRow) { r.OrgID = 1 }},
+		{"site", func(r *routeRow) { r.SiteID = sql.NullInt64{Int64: 1, Valid: true} }},
+		{"write epoch", func(r *routeRow) { r.WriteEpoch = 1 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			updated := row
+			tc.change(&updated)
+			got, err := fleetNodeSessionScope(updated)
+			require.NoError(t, err)
+			require.NotEqual(t, want, got)
+		})
+	}
+
+	row.Manufacturer = sql.NullString{String: "Bitmain", Valid: true}
+	row.Model = sql.NullString{String: "S19", Valid: true}
+	row.FirmwareVersion = sql.NullString{String: "fw-1", Valid: true}
+	got, err := fleetNodeSessionScope(row)
+	require.NoError(t, err)
+	require.Equal(t, want, got)
+}
 
 func TestRemoteFleetNodeMinerApplyCurtailmentConfigForwardsToDelegate(t *testing.T) {
 	delegate := &recordingCurtailmentConfigMiner{}

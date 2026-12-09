@@ -34,11 +34,13 @@ type AntminerClient interface {
 	StartMining(ctx context.Context) error
 
 	// Configuration and management
+	BindDeviceIdentity(serial, mac string)
 	SetCredentials(credentials sdk.UsernamePassword) error
 	SetCoolingMode(ctx context.Context, mode web.CoolingMode) error
 	UpdatePools(ctx context.Context, pools []Pool) error
 	GetMinerConfig(ctx context.Context) (*web.MinerConfig, error)
 	SetMinerConfig(ctx context.Context, config *web.MinerConfig) error
+	SetPowerMode(ctx context.Context, mode web.BitmainWorkMode) error
 	BlinkLED(ctx context.Context, duration time.Duration) error
 	Reboot(ctx context.Context) error
 	ChangePassword(ctx context.Context, currentPassword, newPassword string) error

@@ -221,6 +221,23 @@ contract above.
 ASIC-rs rechecks live hardware identity before writes and on fresh telemetry,
 while keeping the state needed to restore curtailment.
 
+## Fleet Node command setup
+
+Fleet Node opens separate SDK handles for commands and telemetry. Drivers can
+defer observation until the operation needs it. Older plugins use the existing
+setup path.
+
+The Proto plugin shares rig tokens only when the route, pairing, credentials,
+and write epoch match. Proto rigs check live identity before login and each
+authenticated request.
+
+Stock Antminer opens command handles without probing the miner. Pool readback
+uses one RPC request. Before each firmware write, the plugin checks the serial
+number or MAC through its read-only Digest API. A failed identity check reports
+that the write did not start. ASIC-rs can use the live identity check on a new
+connection for its first write. Both drivers keep authentication local to each
+handle.
+
 ## Retained identity scope
 
 Serial and MAC reports belong to their Fleet organization. Endpoint keys also
