@@ -1,12 +1,12 @@
 import type { V2Hashboard, V2PsuElectricalHealth, V2PsuThermalHealth } from "./generated/generatedApi";
 import { isPsuFaultCause } from "./modulePsuErrors";
 import {
-  asComponentId,
   type ModuleId,
   type PsuHardware,
   type PsuObservationTime,
   type PsuThermalObservation,
 } from "@/protoOS/store/contract";
+import { getPsuId } from "@/protoOS/store/utils/entityIds";
 import { projectPsuReadings, selectPsuObservation } from "@/protoOS/store/utils/psuFreshness";
 import { sourceObservationTime } from "@/protoOS/store/utils/readingFreshness";
 import { sensorReading } from "@/protoOS/store/utils/sensorReading";
@@ -47,7 +47,7 @@ function thermalHealth(value: V2PsuThermalHealth): PsuThermalObservation["health
 }
 
 export const modulePsuRef = (moduleId: ModuleId) =>
-  ({ id: asComponentId(`${moduleId}:psu:1`), kind: "psu", owner: { kind: "module", id: moduleId } }) as const;
+  ({ id: getPsuId(1, moduleId), kind: "psu", owner: { kind: "module", id: moduleId } }) as const;
 
 export function psuThermalState({ health }: V2Hashboard): PsuThermalObservation[] {
   const value = health?.psuThermal;

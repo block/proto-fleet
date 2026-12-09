@@ -1,10 +1,10 @@
 import { Code } from "@connectrpc/connect";
-import { isAuthenticationError } from "../errors";
+import { isAuthenticationError, isMissingEndpointStatus } from "../errors";
 import type { PoolConfigurationReadings, PoolConfigurationStatisticsService } from "../poolStatistics";
 import type { AdapterRequestOptions } from "../types";
 import { mapWithConcurrency } from "../utils/async";
 import type { MdkV2Client } from "./connectClient";
-import { withDeadline } from "./controllerRecords";
+import { withControllerDeadline } from "./controllerRecords";
 import { groupStamp } from "./miningGroupRecords";
 import { toCanonicalPoolRecordedShares, toCanonicalPools } from "./normalize";
 import { readDefaultPools } from "./poolEdits";
@@ -41,12 +41,12 @@ export function createPoolStatistics(
   const read = <T>(
     params: AdapterRequestOptions | undefined,
     request: (options: AdapterRequestOptions) => Promise<T>,
-  ) => withDeadline(decorate(params), 10_000, request);
+  ) => withControllerDeadline(decorate(params), 10_000, request);
 
   const readCapability = async (options: AdapterRequestOptions) => {
     const response = await client.miningGroupServiceGetMiningGroupCapability(options).catch((cause: unknown) => {
       const error = cause as { status?: number; error?: { code?: number } } | undefined;
-      if ([404, 405, 501].includes(error?.status ?? 0) || error?.error?.code === Code.Unimplemented) return undefined;
+      if (isMissingEndpointStatus(error?.status) || error?.error?.code === Code.Unimplemented) return undefined;
       throw cause;
     });
     if (!response) return undefined;

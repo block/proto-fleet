@@ -16,7 +16,7 @@ import {
   type ControllerLogSeverity,
   type ControllerLogSnapshot,
 } from "@/shared/features/controllerLogs/types";
-import { withDeadline as runWithDeadline } from "@/shared/utils/withDeadline";
+import { withDeadline } from "@/shared/utils/withDeadline";
 
 const wireLevels: Record<ControllerLogSeverity, NonNullable<SystemServiceGetLogsParams["level"]>> = {
   debug: "LOG_LEVEL_DEBUG",
@@ -51,8 +51,10 @@ export const AUDIT_READ_TIMEOUT_MS = 10_000;
 /**
  * Runs `request` with the caller's signal plus a deadline. Expiry rejects with
  * an ordinary error, not an abort, so callers report it like any failed read.
+ * The shared `withDeadline` has a different contract: it takes the
+ * `AbortController` of its caller, and it rejects with the abort reason.
  */
-export async function withDeadline<T>(
+export async function withControllerDeadline<T>(
   params: AdapterRequestOptions,
   ms: number,
   request: (params: AdapterRequestOptions) => Promise<T>,
@@ -63,7 +65,7 @@ export async function withDeadline<T>(
   if (outer?.aborted) onAbort();
   else outer?.addEventListener("abort", onAbort, { once: true });
   try {
-    return await runWithDeadline(() => request({ ...params, signal: giveUp.signal }), giveUp, ms);
+    return await withDeadline(() => request({ ...params, signal: giveUp.signal }), giveUp, ms);
   } catch (error) {
     if (outer?.aborted) throw outer.reason;
     if (giveUp.signal.aborted)
@@ -82,7 +84,7 @@ export async function readControllerLogs(
 ): Promise<ControllerLogSnapshot> {
   // Identity is best effort: logs without a controller ID are still evidence,
   // so a stalled status call gives up rather than holding back the logs.
-  const identity = withDeadline(params, LOG_TAIL_DEADLINE_MS, getStatus).then(
+  const identity = withControllerDeadline(params, LOG_TAIL_DEADLINE_MS, getStatus).then(
     ({ data }) => data.status?.serverId || undefined,
     () => {
       if (params.signal?.aborted) throw params.signal.reason;
@@ -135,7 +137,7 @@ export async function listControllerAuditEvents(
   query: AuditEventQuery,
   params: AdapterRequestOptions,
 ): Promise<AuditEventPage> {
-  const { data } = await withDeadline(params, AUDIT_READ_TIMEOUT_MS, (request) =>
+  const { data } = await withControllerDeadline(params, AUDIT_READ_TIMEOUT_MS, (request) =>
     listAuditEvents(
       {
         "range.start": query.start,

@@ -720,7 +720,7 @@ export interface AuthToken {
 
 export type AuthState =
   | { mode: "bearer"; status: "loading" | "unauthenticated"; accessToken?: undefined; refreshToken?: undefined }
-  | { mode: "bearer"; status: "authenticated" | "refreshing"; accessToken: AuthToken; refreshToken: AuthToken }
+  | { mode: "bearer"; status: "authenticated"; accessToken: AuthToken; refreshToken: AuthToken }
   | { mode: "bearer"; status: "error"; accessToken?: AuthToken; refreshToken?: AuthToken; error: StoreError }
   | { mode: "actorHeader"; status: "ready"; actor?: string }
   | { mode: "fleetProxy"; status: "delegated" };

@@ -911,7 +911,11 @@ describe("MDK v2 Connect client", () => {
 
 describe("MDK v2 Connect ASIC health stream", () => {
   const asicClient = (
-    streamASICHealth: (signal: AbortSignal) => AsyncIterable<{ macAddress: string; asics: { index: number }[] }>,
+    streamASICHealth: (signal: AbortSignal) => AsyncIterable<{
+      macAddress: string;
+      asics: { index: number }[];
+      timestamp?: { seconds: bigint; nanos: number };
+    }>,
   ) =>
     createMdkV2Client(
       createRouterTransport(({ service }) =>
@@ -930,6 +934,21 @@ describe("MDK v2 Connect ASIC health stream", () => {
     expect(frames).toHaveLength(2);
     expect(frames[0]).toMatchObject({ macAddress: "02:00:00:00:00:01", asics: [{ index: 0, voltageMv: 0 }] });
     expect(frames[1].asics?.[0].index).toBe(1);
+  });
+
+  it("gives the time of a frame as a string, as the REST gateway does", async () => {
+    const observedAt = "2026-11-14T12:00:00Z";
+    const client = asicClient(async function* () {
+      yield {
+        macAddress: "02:00:00:00:00:01",
+        asics: [],
+        timestamp: { seconds: BigInt(Date.parse(observedAt) / 1000), nanos: 0 },
+      };
+    });
+
+    const [frame] = await collect(client.telemetryServiceFollowAsicHealth!({ identifier: "02:00:00:00:00:01" }));
+
+    expect(frame.timestamp).toBe(observedAt);
   });
 
   it("rejects with the gateway error shape when the stream fails", async () => {

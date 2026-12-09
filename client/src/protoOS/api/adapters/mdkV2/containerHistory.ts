@@ -4,6 +4,7 @@ import {
   type ContainerHistoryRequest,
   type ContainerHistoryResult,
 } from "../containerHistory";
+import { httpStatus } from "../errors";
 import type { AdapterRequestOptions } from "../types";
 import type { TelemetryServiceQueryTimeSeriesParams, V2QueryTimeSeriesResponse } from "./generated/generatedApi";
 import type { MdkV2Client } from "./MdkV2Adapter";
@@ -171,7 +172,7 @@ export async function queryContainerHistory(
           );
           return { key, series: normalizeContainerHistory(response.data, selection.metric, request.intervalMs) };
         } catch (error) {
-          const status = (error as { status?: number })?.status;
+          const status = httpStatus(error);
           if (params.signal?.aborted || isAbortError(error) || status === 401 || status === 403) throw error;
           return { key, series: undefined };
         }

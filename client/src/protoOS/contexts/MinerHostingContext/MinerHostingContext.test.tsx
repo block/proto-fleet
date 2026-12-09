@@ -205,17 +205,18 @@ describe("MinerHostingProvider adapter resolution", () => {
       jsonResponse({ info: { id: "container-1", version: "v2", product: "CT1" } }),
     );
     vi.stubGlobal("fetch", fetchMock);
-    const ReadHashboards = () => {
+    // The read of the errors requests the container map.
+    const ReadErrors = () => {
       const { adapter } = useMinerHosting();
       useEffect(() => {
-        adapter?.getHashboards().catch(() => undefined);
+        adapter?.getErrors().catch(() => undefined);
       }, [adapter]);
       return null;
     };
 
     render(
       <MinerHostingProvider baseUrl="/miner-one" mode={mode}>
-        <ReadHashboards />
+        <ReadErrors />
       </MinerHostingProvider>,
     );
 
