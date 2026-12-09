@@ -28,6 +28,8 @@ class FakeAdapter {
     return Promise.resolve(this.calls);
   }
   runHashboardAction = vi.fn(() => Promise.resolve({ accepted: 1, failures: [] }));
+  startMining = vi.fn(() => Promise.resolve());
+  stopMining = vi.fn(() => Promise.resolve());
   constructor() {
     for (const write of WRITES) Object.assign(this, { [write]: vi.fn() });
   }
@@ -86,6 +88,17 @@ describe("applyAdapterPolicy", () => {
     await view.runHashboardAction!("identify", ["aa"]);
     expect(adapter.runHashboardAction).toHaveBeenCalledTimes(1);
     expect(adapter.runHashboardAction).toHaveBeenCalledWith("identify", ["aa"], undefined);
+  });
+
+  it("rejects whole-device start and stop without mining", async () => {
+    const denied = policed("identify");
+    await expect(denied.view.startMining()).rejects.toThrow("not allowed");
+    await expect(denied.view.stopMining()).rejects.toThrow("not allowed");
+    expect(denied.adapter.startMining).not.toHaveBeenCalled();
+    expect(denied.adapter.stopMining).not.toHaveBeenCalled();
+    const allowed = policed("mining");
+    await allowed.view.startMining();
+    expect(allowed.adapter.startMining).toHaveBeenCalledTimes(1);
   });
 
   it("keeps reads on the adapter instance with stable method identities", async () => {
