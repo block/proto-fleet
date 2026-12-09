@@ -127,6 +127,11 @@ impl AsicRsDevice {
         self.command_only = self.has_stable_identity();
     }
 
+    #[cfg(test)]
+    pub(super) fn uses_command_setup(&self) -> bool {
+        self.command_only
+    }
+
     fn has_stable_identity(&self) -> bool {
         !self.info.serial_number.is_empty() || !self.info.mac_address.is_empty()
     }

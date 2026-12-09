@@ -40,6 +40,7 @@ type AntminerClient interface {
 	UpdatePools(ctx context.Context, pools []Pool) error
 	GetMinerConfig(ctx context.Context) (*web.MinerConfig, error)
 	SetMinerConfig(ctx context.Context, config *web.MinerConfig) error
+	SetPowerMode(ctx context.Context, mode web.BitmainWorkMode) error
 	BlinkLED(ctx context.Context, duration time.Duration) error
 	Reboot(ctx context.Context) error
 	ChangePassword(ctx context.Context, currentPassword, newPassword string) error

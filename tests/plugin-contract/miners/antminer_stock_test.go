@@ -71,6 +71,34 @@ func TestAntminerStock(t *testing.T) {
 		)
 	})
 
+	t.Run("CommandWithoutSavedIdentity", func(t *testing.T) {
+		ctx := miners.TestCtx(t)
+		info, err := driver.DiscoverDevice(ctx, tc.MinerIP, tc.MinerPort)
+		require.NoError(t, err)
+		require.Empty(t, info.SerialNumber)
+		require.Empty(t, info.MacAddress)
+
+		opener, ok := driver.(sdk.DeviceOpener)
+		require.True(t, ok)
+		before := mock.RoundTrips()
+		result, err := opener.OpenDevice(ctx, "command-without-identity", info, miners.TestSecret(), sdk.DeviceOpenOptions{
+			SessionScope: make([]byte, 32),
+		})
+		require.NoError(t, err)
+		defer result.Device.Close(ctx)
+		require.Equal(t, before, mock.RoundTrips(), "opening a command handle must not probe the miner")
+
+		pools, err := result.Device.GetMiningPools(ctx)
+		require.NoError(t, err)
+		require.NotEmpty(t, pools)
+		require.Equal(t, before+1, mock.RoundTrips(), "reading pools requires only the pool RPC")
+
+		err = result.Device.StopMining(ctx)
+		require.ErrorContains(t, err, "Saved miner identity is missing. Re-pair the miner.")
+		require.Equal(t, sdk.WriteNotDispatched, sdk.WriteEvidence(err).GetReason())
+		require.Equal(t, before+1, mock.RoundTrips(), "the write must stop before calling the miner")
+	})
+
 	t.Run("CommandSetupRejectsIdentityMismatch", func(t *testing.T) {
 		ctx := miners.TestCtx(t)
 		discovered, err := driver.DiscoverDevice(ctx, tc.MinerIP, tc.MinerPort)

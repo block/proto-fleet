@@ -318,6 +318,20 @@ func (mr *MockAntminerClientMockRecorder) SetMinerConfig(ctx, config any) *gomoc
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetMinerConfig", reflect.TypeOf((*MockAntminerClient)(nil).SetMinerConfig), ctx, config)
 }
 
+// SetPowerMode mocks base method.
+func (m *MockAntminerClient) SetPowerMode(ctx context.Context, mode web.BitmainWorkMode) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetPowerMode", ctx, mode)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetPowerMode indicates an expected call of SetPowerMode.
+func (mr *MockAntminerClientMockRecorder) SetPowerMode(ctx, mode any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetPowerMode", reflect.TypeOf((*MockAntminerClient)(nil).SetPowerMode), ctx, mode)
+}
+
 // StartMining mocks base method.
 func (m *MockAntminerClient) StartMining(ctx context.Context) error {
 	m.ctrl.T.Helper()

@@ -272,17 +272,21 @@ func TestTelemetryHandleSurvivesPreviousSampleDelayedClose(t *testing.T) {
 	assert.NotEqual(t, handles[0], handles[1])
 }
 
-func TestNodeCleansUpUncertainDeviceRegistration(t *testing.T) {
+func TestNodeCleansUpUncertainScopedDeviceRegistration(t *testing.T) {
 	for _, operation := range []string{"command", "telemetry"} {
 		for _, code := range []codes.Code{codes.Canceled, codes.DeadlineExceeded, codes.Unavailable} {
 			t.Run(operation+"/"+code.String(), func(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()
 				ctrl := gomock.NewController(t)
-				impl := mocks.NewMockDriver(ctrl)
+				scope := make([]byte, 32)
+				scope[0] = 7
 				closed := make(chan struct{})
-				impl.EXPECT().NewDevice(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-					func(_ context.Context, id string, _ sdk.DeviceInfo, _ sdk.SecretBundle) (sdk.NewDeviceResult, error) {
+				impl := commandOpeningDriver{
+					Driver: mocks.NewMockDriver(ctrl),
+					open: func(_ context.Context, id string, _ sdk.DeviceInfo, _ sdk.SecretBundle, options sdk.DeviceOpenOptions) (sdk.NewDeviceResult, error) {
+						assert.Equal(t, scope, options.SessionScope)
+						assert.Equal(t, operation == "telemetry", options.Observe)
 						assert.NotEmpty(t, id)
 						assert.NotEqual(t, "dev-1", id)
 						dev := mocks.NewMockDevice(ctrl)
@@ -293,15 +297,16 @@ func TestNodeCleansUpUncertainDeviceRegistration(t *testing.T) {
 							return nil
 						})
 						return sdk.NewDeviceResult{Device: dev}, nil
-					})
+					},
+				}
 				interceptor := func(callCtx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 					response, err := handler(callCtx, req)
-					if err == nil && strings.HasSuffix(info.FullMethod, "/NewDevice") {
+					if err == nil && strings.HasSuffix(info.FullMethod, "/OpenDevice") {
 						// Registration succeeds, but its response never reaches the caller.
 						if code == codes.Canceled {
 							cancel()
 						}
-						return nil, grpcstatus.Error(code, "lost NewDevice response")
+						return nil, grpcstatus.Error(code, "lost OpenDevice response")
 					}
 					return response, err
 				}
@@ -312,10 +317,10 @@ func TestNodeCleansUpUncertainDeviceRegistration(t *testing.T) {
 					ack := &captureAcker{}
 					r.handleMinerCommand(ctx, nil, ack, "cmd-1", withTarget(&pb.MinerCommand{
 						Action: &pb.MinerCommand_Reboot{Reboot: &pb.RebootAction{}},
-					}), nil, discardLogger(t))
+					}), scope, discardLogger(t))
 					assert.False(t, ack.only(t).GetSucceeded())
 				} else {
-					_, err := newHandleTestTelemetryFetcher(t, driver, pool).Fetch(ctx, handleTestTelemetryRequest(), nil)
+					_, err := newHandleTestTelemetryFetcher(t, driver, pool).Fetch(ctx, handleTestTelemetryRequest(), scope)
 					require.Error(t, err)
 				}
 				// Cleanup runs after the caller returns; ctx may already be canceled.
@@ -328,4 +333,35 @@ func TestNodeCleansUpUncertainDeviceRegistration(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestCommandAndTelemetryFallBackWhenDeviceOpenIsUnsupported(t *testing.T) {
+	impl := &cleanupTestDriver{}
+	pool := newCleanupTestPool(t, 2)
+	scope := make([]byte, 32)
+	scope[0] = 7
+	var observations []bool
+	driver := commandOpeningDriver{
+		Driver: impl,
+		open: func(_ context.Context, _ string, _ sdk.DeviceInfo, _ sdk.SecretBundle, options sdk.DeviceOpenOptions) (sdk.NewDeviceResult, error) {
+			require.Equal(t, scope, options.SessionScope)
+			observations = append(observations, options.Observe)
+			return sdk.NewDeviceResult{}, sdk.NewErrUnsupportedCapability("open device")
+		},
+	}
+
+	run := &RunCmd{driverGetter: fakeDriverGetter{d: driver}, minerSecrets: nodeSecretProvider{}, deviceHandles: pool}
+	ack := &captureAcker{}
+	run.handleMinerCommand(t.Context(), nil, ack, "cmd-1", withTarget(&pb.MinerCommand{
+		Action: &pb.MinerCommand_Reboot{Reboot: &pb.RebootAction{}},
+	}), scope, discardLogger(t))
+	require.True(t, ack.only(t).GetSucceeded())
+
+	fetcher := newHandleTestTelemetryFetcher(t, driver, pool)
+	defer fetcher.clearCachedDevices()
+	result, err := fetcher.Fetch(t.Context(), handleTestTelemetryRequest(), scope)
+	require.NoError(t, err)
+	requirePhysicalTelemetryIdentity(t, result)
+	require.Equal(t, []bool{false, true}, observations)
+	require.EqualValues(t, 2, impl.created.Load())
 }

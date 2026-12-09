@@ -677,11 +677,19 @@ func (c *Client) doRequestWithHeaders(ctx context.Context, method, path string, 
 
 	if resp.StatusCode == http.StatusUnauthorized && c.hasCredentials() {
 		resp.Body.Close()
-		token, err = c.refreshToken(ctx, token)
+		retryCtx := ctx
+		if method != http.MethodGet {
+			// The first mutation request was sent. Bound retry preparation
+			// without creating a refusal receipt for the whole operation.
+			var cancel context.CancelFunc
+			retryCtx, cancel = context.WithTimeout(ctx, writePreparationTimeout)
+			defer cancel()
+		}
+		token, err = c.refreshToken(retryCtx, token)
 		if err != nil {
 			return nil, err
 		}
-		if err := c.verifyIdentity(ctx); err != nil {
+		if err := c.verifyIdentity(retryCtx); err != nil {
 			return nil, err
 		}
 		return c.sendUncheckedRequest(ctx, method, path, bodyBytes, token, headers)

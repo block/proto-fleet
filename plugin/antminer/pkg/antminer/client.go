@@ -224,12 +224,19 @@ func (c *Client) BindDeviceIdentity(serial, mac string) {
 	c.identity = &deviceIdentity{serial: strings.TrimSpace(serial), mac: normalizedMAC(mac)}
 }
 
-func (c *Client) verifyIdentity(ctx context.Context, connInfo *web.AntminerConnectionInfo) error {
-	if c.identity == nil {
-		return nil
+func (c *Client) checkSavedIdentity() error {
+	if c.identity != nil && c.identity.serial == "" && c.identity.mac == "" {
+		return sdk.SDKError{
+			Code:    sdk.ErrCodeDeviceUnavailable,
+			Message: "Saved miner identity is missing. Re-pair the miner.",
+		}
 	}
-	if c.identity.serial == "" && c.identity.mac == "" {
-		return sdk.NewErrorDeviceUnavailable(c.host, sdk.ErrDeviceIdentityMismatch)
+	return nil
+}
+
+func (c *Client) verifyIdentity(ctx context.Context, connInfo *web.AntminerConnectionInfo) error {
+	if err := c.checkSavedIdentity(); err != nil || c.identity == nil {
+		return err
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, writePreparationTimeout)
 	defer cancel()
@@ -661,18 +668,32 @@ func (c *Client) StopMining(ctx context.Context) error {
 // We detect which field the device uses at runtime by checking which one is
 // non-empty in the GET response, matching the ASIC-RS approach.
 func (c *Client) setWorkMode(ctx context.Context, mode web.BitmainWorkMode) error {
+	return c.updateMinerConfig(ctx, func(config *web.MinerConfig) {
+		if config.MinerMode != "" {
+			config.MinerMode = string(mode)
+		} else {
+			config.BitmainWorkMode = mode
+		}
+	})
+}
+
+// SetPowerMode updates the Bitmain work mode used by the power target command.
+func (c *Client) SetPowerMode(ctx context.Context, mode web.BitmainWorkMode) error {
+	if c.credentials == nil {
+		return sdk.WriteRefused(fmt.Errorf("credentials required for miner configuration"), sdk.WriteStageCredentials, sdk.WriteReasonMissingCredentials)
+	}
+	return c.updateMinerConfig(ctx, func(config *web.MinerConfig) {
+		config.BitmainWorkMode = mode
+	})
+}
+
+func (c *Client) updateMinerConfig(ctx context.Context, update func(*web.MinerConfig)) error {
 	connInfo := c.getWebConnectionInfo()
 	config, err := c.readConfigForWrite(ctx, connInfo)
 	if err != nil {
 		return fmt.Errorf("failed to get current miner config: %w", err)
 	}
-	// Legacy devices return "miner-mode"; modern devices return "bitmain-work-mode".
-	// Update whichever field the device reported so we don't clobber the wrong one.
-	if config.MinerMode != "" {
-		config.MinerMode = string(mode)
-	} else {
-		config.BitmainWorkMode = mode
-	}
+	update(config)
 	return c.setMinerConfig(ctx, connInfo, config)
 }
 
@@ -713,6 +734,9 @@ func (c *Client) UpdatePools(ctx context.Context, pools []Pool) error {
 }
 
 func (c *Client) readConfigForWrite(ctx context.Context, connInfo *web.AntminerConnectionInfo) (*web.MinerConfig, error) {
+	if err := c.checkSavedIdentity(); err != nil {
+		return nil, sdk.WriteRefused(err, sdk.WriteStageBackendSelection, sdk.WriteReasonReadFailed)
+	}
 	readCtx, cancel := context.WithTimeout(ctx, writePreparationTimeout)
 	defer cancel()
 
@@ -779,9 +803,18 @@ func (c *Client) BlinkLED(ctx context.Context, duration time.Duration) error {
 	time.AfterFunc(duration, func() {
 		defer c.stopBlinkMux.Unlock()
 		ctx := context.Background()
-		if c.prepareWrite(ctx, connInfo) == nil {
-			_ = c.webClient.StopBlink(ctx, connInfo)
+		if err := c.prepareWrite(ctx, connInfo); err != nil {
+			reason := "identity check failed"
+			switch {
+			case errors.Is(err, sdk.ErrDeviceIdentityMismatch):
+				reason = "identity mismatch"
+			case errors.Is(err, context.DeadlineExceeded):
+				reason = "identity check timed out"
+			}
+			slog.Warn("Antminer LED stop skipped", "host", c.host, "reason", reason)
+			return
 		}
+		_ = c.webClient.StopBlink(ctx, connInfo)
 	})
 
 	return nil

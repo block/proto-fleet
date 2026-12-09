@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/binary"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -84,5 +85,45 @@ func TestExpiryCloseDoesNotBlockOtherSessions(t *testing.T) {
 		}
 		close(finish)
 		require.True(t, completed, "resource teardown blocked access to the cache")
+	})
+}
+
+func TestFullCacheEvictsOnlyIdleResources(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var cache Cache[uint64]
+		closed := make(map[uint64]int)
+		acquire := func(id uint64) func() error {
+			t.Helper()
+			var key [32]byte
+			binary.LittleEndian.PutUint64(key[:], id)
+			_, release, err := cache.Acquire(key, func() (uint64, func() error, error) {
+				return id, func() error {
+					closed[id]++
+					return nil
+				}, nil
+			})
+			require.NoError(t, err)
+			return release
+		}
+
+		leases := make([]func() error, maxEntries)
+		for id := range uint64(maxEntries) {
+			leases[id] = acquire(id)
+		}
+
+		releaseUncached := acquire(maxEntries)
+		require.Empty(t, closed, "acquiring a new resource must preserve every outstanding lease")
+		require.NoError(t, releaseUncached())
+		require.NoError(t, releaseUncached())
+		require.Equal(t, map[uint64]int{maxEntries: 1}, closed)
+
+		require.NoError(t, leases[1]())
+		releaseReplacement := acquire(maxEntries + 1)
+		require.Equal(t, map[uint64]int{1: 1, maxEntries: 1}, closed, "only the released resource may be evicted")
+		require.NoError(t, releaseReplacement())
+		require.Equal(t, map[uint64]int{1: 1, maxEntries: 1}, closed, "the replacement must be cached")
+		for _, release := range leases {
+			require.NoError(t, release())
+		}
 	})
 }
