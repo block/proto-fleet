@@ -1,6 +1,7 @@
 import { isPlantAlarmEvent, type PlantAlarmEpisode, type PlantTransition } from "../plantHistory";
 import type { PoolRecordedShares } from "../poolHistory";
 import type { AsicTelemetrySample, HashboardStatus } from "../types";
+import { toControllerResources } from "./controllerDiagnostics";
 import type {
   V2ContainerPlantAlarmEpisode,
   V2ContainerPlantEvent,
@@ -188,6 +189,7 @@ const healthState = (board: V2Hashboard): HealthState => {
 export const toCanonicalSystemInfo = (wire: V2GetSystemInfoResponse): SystemInfoData => {
   const info = wire.info ?? {};
   return {
+    controllerResources: toControllerResources(wire),
     identity: {
       deviceId: ct1DeviceId(info.id),
       deviceType: "container",
@@ -195,7 +197,7 @@ export const toCanonicalSystemInfo = (wire: V2GetSystemInfoResponse): SystemInfo
       productName: info.product,
       model: info.product,
       manufacturer: info.manufacturer,
-      serialNumber: info.controlBoard?.serialNumber ?? info.id,
+      serialNumber: info.controlBoard?.serialNumber?.trim() || info.id?.trim() || undefined,
       macAddresses: [],
     },
     moduleModel: "ct1",

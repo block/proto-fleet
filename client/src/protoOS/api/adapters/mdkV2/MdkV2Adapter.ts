@@ -106,6 +106,8 @@ const ACTOR = "proto-os";
 const DEFAULT_DEVICE_ID = "ct1";
 const HASHBOARD_CONCURRENCY = 8;
 const HASHBOARD_TIMESERIES_CACHE_MS = 5 * 60_000;
+// Release a stalled resource read before the next system info poll.
+const SYSTEM_INFO_TIMEOUT_MS = 30_000;
 // A diagnostics poll that stalls past this is reported as unavailable, well
 // before the 15-second role observations it would refresh go stale.
 export const CONTROLLER_DIAGNOSTICS_TIMEOUT_MS = 8_000;
@@ -347,7 +349,9 @@ export class MdkV2Adapter implements MinerAdapter {
   }
 
   async getSystemInfo(params: AdapterRequestOptions = {}) {
-    const { data: wire } = await this.client.systemServiceGetSystemInfo(this.decorate(params));
+    const { data: wire } = await withDeadline(this.decorate(params), SYSTEM_INFO_TIMEOUT_MS, (options) =>
+      this.client.systemServiceGetSystemInfo(options),
+    );
     this.deviceId = wire.info?.id ?? this.deviceId;
     return toCanonicalSystemInfo(wire);
   }

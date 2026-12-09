@@ -47,11 +47,16 @@ export const useControllerDiagnostics = () => {
         onError: () => {
           if (signal.aborted) return;
           // Keep the last result so its observation ages keep counting up.
-          setSnapshot((previous) => ({
-            adapter,
-            result: previous?.adapter === adapter ? previous.result : undefined,
-            error: "Could not reach this controller. Displayed controller details may be out of date.",
-          }));
+          setSnapshot((previous) => {
+            const result = previous?.adapter === adapter ? previous.result : undefined;
+            return {
+              adapter,
+              result,
+              error: result
+                ? "Could not refresh controller health. Showing the last health report."
+                : "Could not read controller health.",
+            };
+          });
         },
       });
     },

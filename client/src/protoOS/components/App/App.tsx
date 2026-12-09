@@ -1,5 +1,5 @@
 import { ComponentType, Fragment, ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { matchPath, useLocation } from "react-router-dom";
 
 import AuthenticatedShell from "./AuthenticatedShell";
 import ErrorCallout from "./ErrorCallout";
@@ -8,7 +8,7 @@ import WarmingUpCallout from "./WarmingUpCallout";
 import { useHardware } from "@/protoOS/api/hooks/useHardware";
 import { useMiningStart } from "@/protoOS/api/hooks/useMiningStart";
 import { useMiningStatus } from "@/protoOS/api/hooks/useMiningStatus";
-import { useSystemInfo } from "@/protoOS/api/hooks/useSystemInfo";
+import { SYSTEM_INFO_POLL_INTERVAL_MS, useSystemInfo } from "@/protoOS/api/hooks/useSystemInfo";
 import { useSystemStatus } from "@/protoOS/api/hooks/useSystemStatus";
 import AppLayout from "@/protoOS/components/AppLayout";
 import DefaultContentLayout from "@/protoOS/components/ContentLayout/DefaultContentLayout";
@@ -123,7 +123,7 @@ const App = ({
   // flags stay fresh before the user has authenticated.
   const { reload: reloadSystemInfo } = useSystemInfo({
     poll: true,
-    pollIntervalMs: 35000,
+    pollIntervalMs: SYSTEM_INFO_POLL_INTERVAL_MS,
   });
 
   const { data: miningStatus, fetchData: fetchMiningStatus } = useMiningStatus({
@@ -356,7 +356,10 @@ const App = ({
   // LOADING STATES
   // ============================================================================
   // Skip the mining driver check during onboarding since the miner may not be fully operational yet
-  if (!isFleetHosted && (!isWebServerRunning || (!isOnboardingRoute && !isMiningDriverRunning))) {
+  // Keep Systems mounted through a failed refresh once the CT1 identity is known.
+  // The controller software update panel can open over Systems during maintenance.
+  const keepSystemsOpen = deviceType === "container" && matchPath("/systems", pathname);
+  if (!isFleetHosted && ((!isWebServerRunning && !keepSystemsOpen) || (!isOnboardingRoute && !isMiningDriverRunning))) {
     return (
       <>
         <BootingUp />
@@ -405,6 +408,7 @@ const App = ({
   // ============================================================================
   return (
     <ErrorBoundary>
+      {!isFleetHosted && !isWebServerRunning ? <ContainerFrigateUpdateDowntime /> : null}
       {canAccessProtectedApi ? <AuthenticatedShell reloadSystemInfo={reloadSystemInfo} /> : null}
 
       {isFleetHosted ? (
