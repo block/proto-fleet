@@ -97,6 +97,39 @@ func TestListAssetDiscrepanciesHostReviewAndCountParity(t *testing.T) {
 	require.Equal(t, oldBoard, scoped.Discrepancies[0].OldBoard.Id)
 }
 
+// The view gives "needs review" for each candidate that it cannot suggest, not
+// only for a candidate that is already allocated. The reason must not state a
+// cause that the row does not have.
+func TestNeedsReviewReasonDoesNotNameOneCause(t *testing.T) {
+	f := setup(t)
+	client := f.client(t, "Client", f.user, hostedaccounts.AllCapabilities)
+	module, controller := f.miningModule(t)
+	var oldBoard int64
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT hashboard_id FROM hashboard_installation WHERE module_id=$1 AND position=1`, module).Scan(&oldBoard))
+	require.NoError(t, f.allocate(t, f.host, f.root, client.AccountID, pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selected(7, oldBoard, 0)))
+	newBoard := f.replaceBoard(t, module, controller, oldBoard, 1)
+
+	// The candidate stays in the slot, but it has no current observation. It is
+	// not allocated to an account.
+	_, err := f.db.ExecContext(t.Context(), `UPDATE hashboard_observation SET released_at=now() WHERE hashboard_id=$1`, newBoard)
+	require.NoError(t, err)
+	var condition string
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT condition FROM hosted_hashboard_allocation_discrepancy WHERE organization_id=$1 AND board_id=$2`, f.org, oldBoard).Scan(&condition))
+	require.Equal(t, "needs_review", condition, "fixture must produce the intended scenario")
+	var allocations int
+	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT count(*) FROM hosted_account_asset WHERE organization_id=$1 AND kind=7 AND asset_id=$2 AND client_id IS NOT NULL`, f.org, newBoard).Scan(&allocations))
+	require.Zero(t, allocations, "fixture must not allocate the candidate")
+
+	resp, err := f.svc.ListAssetDiscrepancies(t.Context(), f.host, f.org, &pb.ListAccountAssetDiscrepanciesRequest{AccountId: f.root})
+	require.NoError(t, err)
+	require.Len(t, resp.Discrepancies, 1)
+	d := resp.Discrepancies[0]
+	require.Equal(t, pb.AssetDiscrepancyCondition_ASSET_DISCREPANCY_CONDITION_NEEDS_REVIEW, d.Condition)
+	require.Nil(t, d.SuggestedBoard)
+	require.NotEmpty(t, d.Reason)
+	require.NotContains(t, d.Reason, "allocated", "the candidate of this row is not allocated")
+}
+
 // An inventory-unavailable board is a caution, not an actionable discrepancy: it
 // clears the inventory_available flag but is excluded from the per-client count,
 // which drives the Complete setup card and the red/amber severity split.
