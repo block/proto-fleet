@@ -27,6 +27,11 @@ import { newUUID } from "@/shared/utils/uuid";
 const DESCRIPTION = "ProtoOS hashboard performance test";
 const HISTORY_LIMIT = 1000;
 const EXECUTION_PAGE_SIZE = 500;
+// Allow the 1,024 requested points plus conditioning and repeated attempts.
+const MAX_EXECUTION_PAGES = 16;
+const MAX_EXECUTION_ROWS = MAX_EXECUTION_PAGES * EXECUTION_PAGE_SIZE;
+const RESULT_LIST_TIMEOUT_MS = 60000;
+const RESULT_DOWNLOAD_TIMEOUT_MS = 120000;
 const ORIGINAL_DEFINITION_REVISION = 1n;
 const MAX_CAMPAIGN_MINUTES = 30 * 24 * 60;
 const STABILIZATION_TIMEOUT_MINUTES = 90;
@@ -220,14 +225,22 @@ export function createPerformanceTests(
       await client.cancelRunInCampaign({ id }, options());
     },
     async points(run, signal) {
+      const readSignal = AbortSignal.any([signal, AbortSignal.timeout(RESULT_LIST_TIMEOUT_MS)]);
       const points: PerformancePoint[] = [];
       let offset = 0;
-      for (;;) {
+      let total: number | undefined;
+      for (let pageNumber = 0; pageNumber < MAX_EXECUTION_PAGES; pageNumber++) {
+        readSignal.throwIfAborted();
         const page = await client.listRunInCampaignExecutions(
           { campaignId: run.id, limit: EXECUTION_PAGE_SIZE, offset },
-          options(signal),
+          options(readSignal),
         );
+        if (page.total > MAX_EXECUTION_ROWS) throw new Error("This result list is too large to open in the browser.");
+        total ??= page.total;
         if (
+          page.total < 0 ||
+          page.total !== total ||
+          page.executions.length > EXECUTION_PAGE_SIZE ||
           page.offset !== offset ||
           offset + page.executions.length > page.total ||
           (!page.executions.length && offset < page.total) ||
@@ -249,9 +262,10 @@ export function createPerformanceTests(
           });
         }
         offset += page.executions.length;
-        signal.throwIfAborted();
+        readSignal.throwIfAborted();
         if (offset >= page.total) return points;
       }
+      throw new Error("The controller returned too many result pages.");
     },
     async read(point, signal) {
       if (!point.ready || !point.taskId || !point.serverId || point.size <= 0 || point.databaseSize <= 0)
@@ -260,11 +274,17 @@ export function createPerformanceTests(
         throw new Error("This result is too large to open in the browser.");
       const bytes = new Uint8Array(point.size);
       const hash = createSha256();
+      const downloadSignal = AbortSignal.any([signal, AbortSignal.timeout(RESULT_DOWNLOAD_TIMEOUT_MS)]);
+      let chunks = 0;
       for (let offset = 0; offset < bytes.length;) {
+        downloadSignal.throwIfAborted();
+        // Allow smaller chunks while bounding requests for a stalled transfer.
+        if (++chunks > 4 * Math.ceil(bytes.length / CHUNK_BYTES))
+          throw new Error("The controller returned too many result chunks.");
         const maxBytes = Math.min(CHUNK_BYTES, bytes.length - offset);
         const part = await client.readHashboardRunInResultChunk(
           { taskId: point.taskId, serverId: point.serverId, offset: BigInt(offset), maxBytes },
-          options(signal),
+          options(downloadSignal),
         );
         if (
           part.taskId !== point.taskId ||

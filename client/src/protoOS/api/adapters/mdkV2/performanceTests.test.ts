@@ -332,6 +332,45 @@ describe("CT1 hashboard performance tests", () => {
     ]);
   });
 
+  it.each([
+    { label: "excessive total", totals: [2147483647], rows: 1, reads: 1, error: "too large" },
+    { label: "negative total", totals: [-1], rows: 0, reads: 1, error: "incomplete result list" },
+    { label: "oversized page", totals: [501], rows: 501, reads: 1, error: "incomplete result list" },
+    { label: "changing total", totals: [2, 3], rows: 1, reads: 2, error: "incomplete result list" },
+    { label: "too many short pages", totals: [100], rows: 1, reads: 16, error: "too many result pages" },
+  ])("stops reading results with $label", async ({ totals, rows, reads, error }) => {
+    let calls = 0;
+    const definition = { ...boardSettings, id: "definition" };
+    const service = adapter({
+      getRunInCampaign: () => ({ campaign: { id: "run", definition } }),
+      listRunInCampaignExecutions: ({ offset }) => ({
+        offset,
+        total: totals[Math.min(calls++, totals.length - 1)],
+        executions: Array.from({ length: rows }, () => ({ campaignId: "run" })),
+      }),
+    });
+    const run = await service.getRun(target.serial, "run", signal);
+    await expect(service.points(run, signal)).rejects.toThrow(error);
+    expect(calls).toBe(reads);
+  });
+
+  it("stops a result download that only returns tiny chunks", async () => {
+    let calls = 0;
+    const service = adapter({
+      readHashboardRunInResultChunk() {
+        calls++;
+        return { taskId: "task", serverId: "ct1-b", totalSize: 100n, data: new Uint8Array(1) };
+      },
+    });
+    await expect(
+      service.read(
+        { taskId: "task", serverId: "ct1-b", ready: true, size: 100, databaseSize: 8192, digest: "", state: "" },
+        signal,
+      ),
+    ).rejects.toThrow("too many result chunks");
+    expect(calls).toBe(4);
+  });
+
   it("rejects a corrupt retained file before opening the measurements", async () => {
     const service = adapter({
       readHashboardRunInResultChunk(request) {
