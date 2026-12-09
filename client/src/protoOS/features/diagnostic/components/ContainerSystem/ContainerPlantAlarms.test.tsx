@@ -3,13 +3,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import ContainerPlantAlarms from "./ContainerPlantAlarms";
 import { ALARM_MUTE_OUTCOME_UNKNOWN, ALARM_RESET_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/alarmMessages";
 import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
-import { applyAdapterPolicy, READ_ONLY_POLICY } from "@/protoOS/api/adapters/policy";
+import { applyAdapterPolicy } from "@/protoOS/api/adapters/policy";
 import type { MinerAdapter } from "@/protoOS/api/adapters/types";
 import { usePlantAlarmCommandTracking } from "@/protoOS/features/containerHome/hooks/usePlantAlarmCommandTracking";
 import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 import { removeToast } from "@/shared/features/toaster";
+import { READ_ONLY_POLICY } from "@/shared/types/adapterPolicy";
 
 const mocks = vi.hoisted(() => ({
   isFleetHosted: false,

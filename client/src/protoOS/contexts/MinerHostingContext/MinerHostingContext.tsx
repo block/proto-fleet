@@ -4,13 +4,14 @@ import { createMdkV1Definition } from "@/protoOS/api/adapters/mdkV1/definition";
 import { MdkV1Adapter } from "@/protoOS/api/adapters/mdkV1/MdkV1Adapter";
 import { createMdkV2Ct1Definition, mdkV2Definition } from "@/protoOS/api/adapters/mdkV2/definition";
 import { MdkV2Adapter } from "@/protoOS/api/adapters/mdkV2/MdkV2Adapter";
-import { type AdapterPolicy, applyAdapterPolicy } from "@/protoOS/api/adapters/policy";
+import { applyAdapterPolicy } from "@/protoOS/api/adapters/policy";
 import { resolveMinerAdapter } from "@/protoOS/api/adapters/resolveMinerAdapter";
 import type { AdapterResolution, MinerAdapter } from "@/protoOS/api/adapters/types";
 import UnsupportedMiner from "@/protoOS/components/UnsupportedMiner";
 import { authTokensFromSlice } from "@/protoOS/store/slices/authSlice";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import type { ControllerRecordsSource } from "@/shared/features/controllerLogs/types";
+import type { AdapterPolicy } from "@/shared/types/adapterPolicy";
 import type { MinerMetadata } from "@/shared/types/minerMetadata";
 
 export type MinerHostingMode = "direct" | "fleet";

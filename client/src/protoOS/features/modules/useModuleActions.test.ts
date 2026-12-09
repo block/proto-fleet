@@ -2,10 +2,10 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { buildModuleRows } from "./moduleListModel";
 import { useModuleActions } from "./useModuleActions";
-import type { AdapterPolicy } from "@/protoOS/api/adapters/policy";
 import { tanksFixture } from "@/protoOS/features/tanks/Tanks.fixtures";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { seedHardware } from "@/protoOS/tests/seedMinerStore";
+import type { AdapterPolicy } from "@/shared/types/adapterPolicy";
 
 const mocks = vi.hoisted(() => ({
   command: vi.fn(),

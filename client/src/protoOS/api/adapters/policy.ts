@@ -1,26 +1,6 @@
 import type { HashboardAction, MinerAdapter } from "./types";
 import type { CommandCapabilities } from "@/protoOS/store/contract";
-
-/** A write function that a host can allow or deny in the hosted view. */
-export type EmbeddedCapability =
-  | "mining"
-  | "identify"
-  | "powerTarget"
-  | "plantControls"
-  | "plantAlarms"
-  | "fanReversal"
-  | "mainBreaker"
-  | "powerFeeds"
-  | "moduleVoltage"
-  | "runIn";
-
-/** The write functions the host allows. Every capability not in `allowed` is removed from the adapter. */
-export interface AdapterPolicy {
-  allowed: ReadonlySet<EmbeddedCapability>;
-}
-
-/** No write function. Use it while the host cannot tell what the caller can do. */
-export const READ_ONLY_POLICY: AdapterPolicy = { allowed: new Set() };
+import type { AdapterPolicy, EmbeddedCapability } from "@/shared/types/adapterPolicy";
 
 type AdapterMember = keyof MinerAdapter;
 

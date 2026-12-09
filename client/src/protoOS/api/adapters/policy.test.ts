@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { type AdapterPolicy, allowsHashboardAction, applyAdapterPolicy, type EmbeddedCapability } from "./policy";
+import { allowsHashboardAction, applyAdapterPolicy } from "./policy";
 import type { MinerAdapter } from "./types";
 import { CT1_COMMANDS } from "@/protoOS/api/adapters/mdkV2/normalize";
+import type { AdapterPolicy, EmbeddedCapability } from "@/shared/types/adapterPolicy";
 
 const WRITES = [
   "startScopedMining",
