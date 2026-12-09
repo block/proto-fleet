@@ -2,6 +2,7 @@ import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { type BulkAction } from "../BulkActions/types";
+import { insertActionAfter } from "./actionMenuUtils";
 import { ACTION_PERMISSIONS, usePermittedActions } from "./actionPermissions";
 import {
   deviceActions,
@@ -33,6 +34,30 @@ describe("usePermittedActions", () => {
     );
 
     expect(result.current.map((a) => a.action)).toEqual([deviceActions.reboot]);
+  });
+
+  it("keeps the pool group separate when worker-name permission is missing", () => {
+    vi.mocked(usePermissions).mockReturnValue([
+      "miner:update_pools",
+      "pool:read",
+      "miner:firmware_update",
+      "miner:reboot",
+    ]);
+    const pool = { ...action(settingsActions.miningPool), showGroupDivider: true };
+    const grouped = insertActionAfter(
+      [pool, action(deviceActions.firmwareUpdate)],
+      settingsActions.miningPool,
+      action(settingsActions.updateWorkerNames),
+    );
+    expect(grouped[0].showGroupDivider).toBe(false);
+    expect(grouped[1].showGroupDivider).toBe(true);
+    const { result } = renderHook(() => usePermittedActions(grouped));
+    expect(result.current.map((entry) => entry.action)).toEqual([
+      settingsActions.miningPool,
+      deviceActions.firmwareUpdate,
+    ]);
+    expect(result.current[0].showGroupDivider).toBe(true);
+    expect(pool.showGroupDivider).toBe(true);
   });
 
   it("keeps actions whose required key is granted", () => {

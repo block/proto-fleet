@@ -724,6 +724,40 @@ describe("MDK v2 CT1 normalization", () => {
     ]);
   });
 
+  test("keeps partial switch evidence on the pool that reported it", () => {
+    const pools = toCanonicalPools(
+      { pools: [{ id: "1" }, { id: "2" }, { id: "3" }] },
+      {
+        pools: [
+          { poolId: "2", lastFailoverTime: "2026-11-21T10:00:00Z" },
+          { poolId: "1", lastFailoverReason: "notify_timeout" },
+          { poolId: "3", lastFailoverReason: "  " },
+        ],
+      },
+    );
+    expect(pools.map((pool) => pool.lastSwitchAway)).toEqual([
+      { reason: "notify_timeout" },
+      { time: "2026-11-21T10:00:00Z" },
+      undefined,
+    ]);
+  });
+
+  test.each(["0001-01-01T00:00:00Z", "1970-01-01T00:00:00Z", "invalid"])(
+    "ignores a missing switch time encoded as %s and keeps a reported reason",
+    (lastFailoverTime) => {
+      const pools = toCanonicalPools(
+        { pools: [{ id: "1" }, { id: "2" }] },
+        {
+          pools: [
+            { poolId: "1", lastFailoverTime },
+            { poolId: "2", lastFailoverTime, lastFailoverReason: "health_check" },
+          ],
+        },
+      );
+      expect(pools.map((pool) => pool.lastSwitchAway)).toEqual([undefined, { reason: "health_check" }]);
+    },
+  );
+
   test("honors per-pool activity in weighted mode without enabling disabled pools", () => {
     const pools = toCanonicalPools(
       {

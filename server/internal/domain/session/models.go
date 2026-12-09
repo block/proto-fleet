@@ -83,13 +83,3 @@ type Info struct {
 	// traffic.
 	Source Source
 }
-
-// CredentialID returns a stable identifier for the authenticated credential.
-// For sessions this is the session ID; for API keys this is "apikey:<key_id>".
-// Use this for deduplication, audit trails, and logging instead of raw SessionID.
-func (i *Info) CredentialID() string {
-	if i.AuthMethod == AuthMethodAPIKey {
-		return "apikey:" + i.APIKeyID
-	}
-	return i.SessionID
-}

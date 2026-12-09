@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 
 import { WorkerNameDialog } from "./WorkerNameDialog";
 import {
+  DeviceSelectorSchema,
   ReviewWorkerNamesResponseSchema,
   WorkerNameMode,
 } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
@@ -36,9 +37,19 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks());
 
-it.each(["none", "macAddress", "custom"])("reviews the %s choice for the selected boards", async (mode) => {
+it.each(
+  ["boards", "container"].flatMap((target) => ["none", "macAddress", "custom"].map((mode) => ({ target, mode }))),
+)("reviews the $mode choice for the selected $target", async ({ target, mode }) => {
+  const deviceSelector = create(DeviceSelectorSchema, {
+    selectionType: { case: "includeDevices", value: { deviceIdentifiers: ["ct1/board"] } },
+  });
   const user = userEvent.setup();
-  render(<WorkerNameDialog hashboardIds={[17n, 18n]} onDismiss={vi.fn()} />);
+  render(
+    <WorkerNameDialog
+      {...(target === "boards" ? { hashboardIds: [17n, 18n] } : { deviceSelector })}
+      onDismiss={vi.fn()}
+    />,
+  );
   await user.type(screen.getByLabelText("Username"), "operator");
   await user.type(screen.getByLabelText("Password"), "test-password");
   await user.click(screen.getByRole("button", { name: "Continue" }));
@@ -57,7 +68,7 @@ it.each(["none", "macAddress", "custom"])("reviews the %s choice for the selecte
   await waitFor(() =>
     expect(mocks.review).toHaveBeenCalledWith(
       expect.objectContaining({
-        hashboardIds: [17n, 18n],
+        ...(target === "boards" ? { hashboardIds: [17n, 18n] } : { deviceSelector }),
         workerName:
           mode === "custom"
             ? { mode: WorkerNameMode.CUSTOM, name: "rack-1" }

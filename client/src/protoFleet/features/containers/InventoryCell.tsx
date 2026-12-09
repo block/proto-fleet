@@ -46,12 +46,25 @@ export function InventoryCell({
       ) : (
         <span>{INACTIVE_PLACEHOLDER}</span>
       );
-    case "name":
-      return (
+    case "name": {
+      // Tank and module names end with their position. Only the container
+      // part truncates, so a long container name cannot hide the position.
+      const [, containerName, position] =
+        (item.ref?.kind === EntityKind.TANK || item.ref?.kind === EntityKind.MODULE
+          ? /^(.*\S) (T\d+(?: M\d+)?)$/.exec(item.name)
+          : null) ?? [];
+      return position ? (
+        // A flex container does not render the space, so the gap replaces it.
+        // The space keeps the text and the accessible name the same as before.
+        <span className="flex min-w-0 gap-1 text-emphasis-300" title={item.name}>
+          <span className="truncate">{containerName}</span> <span className="shrink-0">{position}</span>
+        </span>
+      ) : (
         <span className="block truncate text-emphasis-300" title={item.name}>
           {item.name}
         </span>
       );
+    }
     case "workerName":
       return (
         <span>

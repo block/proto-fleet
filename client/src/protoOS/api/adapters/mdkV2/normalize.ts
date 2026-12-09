@@ -277,19 +277,24 @@ export const toCanonicalPools = (
     ),
   );
   return (wire.pools ?? [])
-    .map((pool, index) => ({
-      id: asPoolId(`pool:${pool.id ?? index}`),
-      name: pool.name,
-      url: pool.url,
-      username: pool.username,
-      priority: pool.priority ?? index,
-      status: poolStatus(
-        pool.enabled,
-        pool.id === undefined ? undefined : diagnosticsById.get(pool.id)?.connState,
-        pool.id === undefined ? undefined : diagnosticsById.get(pool.id)?.isActive,
-      ),
-      difficulty: pool.id === undefined ? undefined : diagnosticsById.get(pool.id)?.currentDifficulty,
-    }))
+    .map((pool, index) => {
+      const diagnostics = pool.id === undefined ? undefined : diagnosticsById.get(pool.id);
+      // Frigate's deactivatePoolLocked (pkg/pools/manager.go) records both fields
+      // on the pool it switched away from.
+      const reportedTime = diagnostics?.lastFailoverTime;
+      const time = reportedTime && Date.parse(reportedTime) > 0 ? reportedTime : undefined;
+      const reason = diagnostics?.lastFailoverReason?.trim();
+      return {
+        id: asPoolId(`pool:${pool.id ?? index}`),
+        name: pool.name,
+        url: pool.url,
+        username: pool.username,
+        priority: pool.priority ?? index,
+        status: poolStatus(pool.enabled, diagnostics?.connState, diagnostics?.isActive),
+        difficulty: diagnostics?.currentDifficulty,
+        lastSwitchAway: time || reason ? { time, reason } : undefined,
+      };
+    })
     .sort((left, right) => left.priority - right.priority);
 };
 

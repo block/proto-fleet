@@ -97,6 +97,9 @@ const (
 	// ContainerServiceListControllerAuditEventsProcedure is the fully-qualified name of the
 	// ContainerService's ListControllerAuditEvents RPC.
 	ContainerServiceListControllerAuditEventsProcedure = "/containers.v1.ContainerService/ListControllerAuditEvents"
+	// ContainerServiceRenameContainerProcedure is the fully-qualified name of the ContainerService's
+	// RenameContainer RPC.
+	ContainerServiceRenameContainerProcedure = "/containers.v1.ContainerService/RenameContainer"
 )
 
 // ContainerServiceClient is a client for the containers.v1.ContainerService service.
@@ -130,6 +133,10 @@ type ContainerServiceClient interface {
 	// Requires miner:download_logs at the container's site.
 	GetControllerLogs(context.Context, *connect.Request[v1.GetControllerLogsRequest]) (*connect.Response[v1.GetControllerLogsResponse], error)
 	ListControllerAuditEvents(context.Context, *connect.Request[v1.ListControllerAuditEventsRequest]) (*connect.Response[v1.ListControllerAuditEventsResponse], error)
+	// Sets the Fleet display name of one container. The name is stored in Fleet
+	// only; the controller does not receive it. Requires miner:rename at the
+	// container's current site.
+	RenameContainer(context.Context, *connect.Request[v1.RenameContainerRequest]) (*connect.Response[v1.RenameContainerResponse], error)
 }
 
 // NewContainerServiceClient constructs a client for the containers.v1.ContainerService service. By
@@ -247,6 +254,11 @@ func NewContainerServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			baseURL+ContainerServiceListControllerAuditEventsProcedure,
 			opts...,
 		),
+		renameContainer: connect.NewClient[v1.RenameContainerRequest, v1.RenameContainerResponse](
+			httpClient,
+			baseURL+ContainerServiceRenameContainerProcedure,
+			opts...,
+		),
 	}
 }
 
@@ -273,6 +285,7 @@ type containerServiceClient struct {
 	listContainerPlacements   *connect.Client[v1.ListContainerPlacementsRequest, v1.ListContainerPlacementsResponse]
 	getControllerLogs         *connect.Client[v1.GetControllerLogsRequest, v1.GetControllerLogsResponse]
 	listControllerAuditEvents *connect.Client[v1.ListControllerAuditEventsRequest, v1.ListControllerAuditEventsResponse]
+	renameContainer           *connect.Client[v1.RenameContainerRequest, v1.RenameContainerResponse]
 }
 
 // GetMiningStatus calls containers.v1.ContainerService.GetMiningStatus.
@@ -380,6 +393,11 @@ func (c *containerServiceClient) ListControllerAuditEvents(ctx context.Context, 
 	return c.listControllerAuditEvents.CallUnary(ctx, req)
 }
 
+// RenameContainer calls containers.v1.ContainerService.RenameContainer.
+func (c *containerServiceClient) RenameContainer(ctx context.Context, req *connect.Request[v1.RenameContainerRequest]) (*connect.Response[v1.RenameContainerResponse], error) {
+	return c.renameContainer.CallUnary(ctx, req)
+}
+
 // ContainerServiceHandler is an implementation of the containers.v1.ContainerService service.
 type ContainerServiceHandler interface {
 	GetMiningStatus(context.Context, *connect.Request[v1.GetMiningStatusRequest]) (*connect.Response[v1.GetMiningStatusResponse], error)
@@ -411,6 +429,10 @@ type ContainerServiceHandler interface {
 	// Requires miner:download_logs at the container's site.
 	GetControllerLogs(context.Context, *connect.Request[v1.GetControllerLogsRequest]) (*connect.Response[v1.GetControllerLogsResponse], error)
 	ListControllerAuditEvents(context.Context, *connect.Request[v1.ListControllerAuditEventsRequest]) (*connect.Response[v1.ListControllerAuditEventsResponse], error)
+	// Sets the Fleet display name of one container. The name is stored in Fleet
+	// only; the controller does not receive it. Requires miner:rename at the
+	// container's current site.
+	RenameContainer(context.Context, *connect.Request[v1.RenameContainerRequest]) (*connect.Response[v1.RenameContainerResponse], error)
 }
 
 // NewContainerServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -524,6 +546,11 @@ func NewContainerServiceHandler(svc ContainerServiceHandler, opts ...connect.Han
 		svc.ListControllerAuditEvents,
 		opts...,
 	)
+	containerServiceRenameContainerHandler := connect.NewUnaryHandler(
+		ContainerServiceRenameContainerProcedure,
+		svc.RenameContainer,
+		opts...,
+	)
 	return "/containers.v1.ContainerService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ContainerServiceGetMiningStatusProcedure:
@@ -568,6 +595,8 @@ func NewContainerServiceHandler(svc ContainerServiceHandler, opts ...connect.Han
 			containerServiceGetControllerLogsHandler.ServeHTTP(w, r)
 		case ContainerServiceListControllerAuditEventsProcedure:
 			containerServiceListControllerAuditEventsHandler.ServeHTTP(w, r)
+		case ContainerServiceRenameContainerProcedure:
+			containerServiceRenameContainerHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -659,4 +688,8 @@ func (UnimplementedContainerServiceHandler) GetControllerLogs(context.Context, *
 
 func (UnimplementedContainerServiceHandler) ListControllerAuditEvents(context.Context, *connect.Request[v1.ListControllerAuditEventsRequest]) (*connect.Response[v1.ListControllerAuditEventsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("containers.v1.ContainerService.ListControllerAuditEvents is not implemented"))
+}
+
+func (UnimplementedContainerServiceHandler) RenameContainer(context.Context, *connect.Request[v1.RenameContainerRequest]) (*connect.Response[v1.RenameContainerResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("containers.v1.ContainerService.RenameContainer is not implemented"))
 }

@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"strings"
 
-	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	collectionpb "github.com/block/proto-fleet/server/generated/grpc/collection/v1"
@@ -20,17 +19,14 @@ import (
 	"github.com/block/proto-fleet/server/internal/infrastructure/networking"
 )
 
-// isDuplicateError checks if an error indicates a duplicate/unique constraint violation.
+// isDuplicateError reports whether err is a duplicate: a unique constraint
+// violation from PostgreSQL or an AlreadyExists error from a service.
 func isDuplicateError(err error) bool {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == db.PGUniqueViolation {
 		return true
 	}
-	var fleetErr *fleeterror.FleetError
-	if errors.As(err, &fleetErr) && fleetErr.GRPCCode == connect.CodeAlreadyExists {
-		return true
-	}
-	return false
+	return fleeterror.IsAlreadyExistsError(err)
 }
 
 // PoolCreator abstracts pool creation so the importer can use the pool service

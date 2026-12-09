@@ -57,8 +57,10 @@ const toLogsData = (entries: ControllerLogEntry[]): LogsData => ({
 
 // A silent stream may mean nothing matches or a slow controller, so a refresh
 // keeps the logs already shown rather than replacing them with nothing.
-const silentRead = (snapshot: ControllerLogSnapshot) =>
-  snapshot.coverage.state === "no-response" ? "The controller didn't send any log entries." : undefined;
+const silentRefresh = (previous: ControllerLogSnapshot, next: ControllerLogSnapshot) =>
+  previous.coverage.state !== "no-response" && next.coverage.state === "no-response"
+    ? "The controller didn't send any log entries."
+    : undefined;
 
 type ControllerLogViewProps = Pick<ControllerRecordsSource, "readLogs" | "pollIntervalMs">;
 
@@ -91,7 +93,7 @@ const ControllerLogView = ({ readLogs, pollIntervalMs }: ControllerLogViewProps)
     error,
     reading,
     refresh,
-  } = usePolledRead(selection, read, { inconclusive: silentRead, pollIntervalMs });
+  } = usePolledRead(selection, read, { refreshError: silentRefresh, pollIntervalMs });
   const controllerIds = useKnownControllers(snapshot?.controllerIds);
 
   const seen = snapshot?.entries.map((entry) => entry.component).filter(Boolean) ?? [];

@@ -258,6 +258,9 @@ SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object(
  'power_reporting_count',CASE WHEN p.telemetry_allowed AND a.power_w IS NOT NULL THEN 1 ELSE 0 END,
  'coverage',CASE WHEN p.telemetry_allowed THEN cm.coverage END,
  'module_issues',CASE WHEN p.telemetry_allowed AND module.observation_site_id IS NOT DISTINCT FROM a.site_id THEN module.issues END,
+ 'mining_groups',jsonb_build_object('supported',mg.observed->'supported','enabled',mg.observed->'enabled',
+ 'observed_at',mg.observed->'observed_at','status',mg.status,
+ 'can_resume_deactivation',mg.operation_kind='deactivate' AND mg.status='blocked' AND mg.step IS NOT NULL),
  'module_issues_last_seen_at',module.last_seen_at,
  'site_name',COALESCE(site.name,''), 'facility_name',COALESCE(parent_b.name,parent_d.custom_name,'Container '||parent_d.serial_number,''),
  'group_name',COALESCE(parent_s.label,'Tank '||parent_t.position,''),
@@ -278,6 +281,7 @@ SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object(
  LEFT JOIN site ON site.id=a.site_id AND site.org_id=p.org_id AND site.deleted_at IS NULL
  LEFT JOIN building parent_b ON a.facility_kind=1 AND parent_b.id=a.facility_id AND parent_b.org_id=p.org_id
  LEFT JOIN device parent_d ON a.facility_kind=2 AND parent_d.id=a.facility_id AND parent_d.org_id=p.org_id
+ LEFT JOIN container_mining_group_state mg ON p.kind=6 AND mg.device_id=parent_d.id AND mg.organization_id=p.org_id
  LEFT JOIN device_set parent_s ON a.group_kind=3 AND parent_s.id=a.group_id AND parent_s.org_id=p.org_id
  LEFT JOIN container_tank parent_t ON a.group_kind=4 AND parent_t.id=a.group_id
  LEFT JOIN LATERAL (

@@ -618,6 +618,7 @@ export interface PoolInfo {
   rejectedShares?: number;
   invalidShares?: number;
   difficulty?: number;
+  lastSwitchAway?: { time?: string; reason?: string };
   lastShareAtMs?: number;
   lastAssignedDifficulty?: string;
   lastShareOutcome?: "accepted" | "rejected" | "submitError" | "unknown";

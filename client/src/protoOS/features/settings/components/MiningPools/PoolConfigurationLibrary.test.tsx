@@ -149,7 +149,7 @@ test.each([
   fireEvent.click(screen.getByRole("button", { name: "View Hashboards with no reported group assignment" }));
   const boards = within(screen.getByRole("dialog", { name: "Hashboards with no reported group assignment" }));
   fireEvent.click(boards.getByRole("checkbox", { name: `Select ${selectedMac}` }));
-  fireEvent.click(boards.getByRole("button", { name: "Edit pool" }));
+  fireEvent.click(boards.getByRole("button", { name: "Edit pool configuration" }));
 
   const recovery = within(await screen.findByRole("dialog", { name: "Pool assignment status" }));
   await waitFor(() => expect(recovery.getByText("Pool assignment saved.")).toBeVisible());
@@ -185,7 +185,7 @@ test("opens pool details, recent updates and read-only equipment from the primar
   const equipment = screen.getByRole("dialog", { name: "Production hashboards" });
   expect(within(equipment).getByText(local.assignedMacs[0])).toBeInTheDocument();
   expect(within(equipment).queryByRole("checkbox")).not.toBeInTheDocument();
-  expect(within(equipment).queryByRole("button", { name: "Edit pool" })).not.toBeInTheDocument();
+  expect(within(equipment).queryByRole("button", { name: "Edit pool configuration" })).not.toBeInTheDocument();
   fireEvent.click(within(equipment).getByRole("button", { name: "Close dialog" }));
 
   fireEvent.click(within(details).getByRole("button", { name: "View results" }));
@@ -313,16 +313,16 @@ test("assigns only eligible matches through the pool picker and reloads membersh
   );
   fireEvent.click(screen.getByRole("button", { name: "View Hashboards with no reported group assignment" }));
   const boardsDialog = within(screen.getByRole("dialog", { name: "Hashboards with no reported group assignment" }));
-  expect(boardsDialog.getByRole("button", { name: "Edit pool" })).toBeDisabled();
+  expect(boardsDialog.getByRole("button", { name: "Edit pool configuration" })).toBeDisabled();
   expect(boardsDialog.getByRole("checkbox", { name: `Select ${blockedMac}` })).toBeDisabled();
   expect(boardsDialog.getByText("Verify this hashboard's power feed before assigning it.")).toBeInTheDocument();
   expect(boardsDialog.getByRole("checkbox", { name: `Select ${unassignedBoards[4].mac}` })).toBeDisabled();
   expect(boardsDialog.getByText("Remove isolation before assigning this hashboard.")).toBeInTheDocument();
   fireEvent.change(boardsDialog.getByLabelText("Search MAC or location"), { target: { value: "Tank 1" } });
   fireEvent.click(boardsDialog.getByRole("button", { name: "Select all" }));
-  fireEvent.click(boardsDialog.getByRole("button", { name: "Edit pool" }));
+  fireEvent.click(boardsDialog.getByRole("button", { name: "Edit pool configuration" }));
 
-  const picker = within(await screen.findByRole("dialog", { name: "Edit pool" }));
+  const picker = within(await screen.findByRole("dialog", { name: "Edit pool configuration" }));
   fireEvent.click(await picker.findByText(local.name));
   expect(service.inspect).toHaveBeenCalledWith(target, expect.objectContaining({ signal: expect.any(AbortSignal) }));
   fireEvent.click(picker.getByRole("button", { name: "Assign" }));
@@ -372,7 +372,7 @@ test("shows incomplete inventory and keeps the unassigned list readable without 
   const boards = within(screen.getByRole("dialog", { name: "Hashboards with no reported group assignment" }));
   expect(boards.getByText(mac)).toBeInTheDocument();
   expect(boards.queryByRole("checkbox")).not.toBeInTheDocument();
-  expect(boards.queryByRole("button", { name: "Edit pool" })).not.toBeInTheDocument();
+  expect(boards.queryByRole("button", { name: "Edit pool configuration" })).not.toBeInTheDocument();
   fireEvent.click(boards.getByRole("button", { name: "Close dialog" }));
   fireEvent.click(screen.getByRole("button", { name: "Reload pools" }));
   expect(onReload).toHaveBeenCalledOnce();
