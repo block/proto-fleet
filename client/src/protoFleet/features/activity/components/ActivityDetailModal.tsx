@@ -151,7 +151,6 @@ const ActivityDetailModal = ({ entry, onDismiss }: ActivityDetailModalProps) => 
             isLoading={batchState?.isLoading ?? false}
             error={batchState?.error ?? null}
             data={batchData ?? null}
-            showCompletedMiners={scheduleDispatch}
           />
         ) : null}
       </div>
@@ -187,12 +186,10 @@ function BatchDeviceResults({
   isLoading,
   error,
   data,
-  showCompletedMiners,
 }: {
   isLoading: boolean;
   error: string | null;
   data: GetCommandBatchDeviceResultsResponse | null;
-  showCompletedMiners: boolean;
 }) {
   if (isLoading) {
     return (
@@ -228,14 +225,12 @@ function BatchDeviceResults({
   const issueResults = data.deviceResults.filter((result) => result.status !== "success" || result.errorMessage);
   const hasHiddenIssues = data.truncated && data.failureCount > 0 && issueResults.length === 0;
   const showIssues = issueResults.length > 0 || hasHiddenIssues;
-  const completedMiners = showCompletedMiners
-    ? data.deviceResults
-        .filter((result) => result.status === "success")
-        .map((result) => {
-          const address = [result.macAddress, result.ipAddress].filter(Boolean).join(", ") || result.deviceIdentifier;
-          return { id: result.deviceIdentifier, label: [result.deviceName, address].filter(Boolean).join(" · ") };
-        })
-    : [];
+  const completedMiners = data.deviceResults
+    .filter((result) => result.status === "success")
+    .map((result) => {
+      const address = [result.macAddress, result.ipAddress].filter(Boolean).join(", ") || result.deviceIdentifier;
+      return { id: result.deviceIdentifier, label: [result.deviceName, address].filter(Boolean).join(" · ") };
+    });
 
   return (
     <>

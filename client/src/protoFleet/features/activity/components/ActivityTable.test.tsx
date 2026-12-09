@@ -158,7 +158,9 @@ describe("ActivityTable", () => {
     fireEvent.click(screen.getByText("Rebooted miners"));
     const commandDetail = within(screen.getByRole("dialog", { name: "Rebooted miners" }));
     expect(commandDetail.getByText("1/2 miners completed")).toBeInTheDocument();
-    expect(commandDetail.queryByRole("region", { name: "Completed miners" })).not.toBeInTheDocument();
+    expect(
+      within(commandDetail.getByRole("region", { name: "Completed miners" })).getByText("Rig A · 192.0.2.1"),
+    ).toBeInTheDocument();
     expect(commandDetail.getByText("Rack A (2 miners)")).toBeInTheDocument();
     expect(getResults).toHaveBeenCalledTimes(1); // The command uses the same cached batch.
   });
