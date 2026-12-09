@@ -350,7 +350,7 @@ export class MdkV2Adapter implements MinerAdapter {
   }
 
   async getSystemInfo(params: AdapterRequestOptions = {}) {
-    const { data: wire } = await withDeadline(this.decorate(params), SYSTEM_INFO_TIMEOUT_MS, (options) =>
+    const { data: wire } = await withControllerDeadline(this.decorate(params), SYSTEM_INFO_TIMEOUT_MS, (options) =>
       this.client.systemServiceGetSystemInfo(options),
     );
     this.deviceId = wire.info?.id ?? this.deviceId;
