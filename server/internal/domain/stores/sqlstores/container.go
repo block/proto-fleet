@@ -18,3 +18,6 @@ func (s *SQLContainerStore) ListContainerPlacements(ctx context.Context, orgID i
 func (s *SQLContainerStore) ListContainers(ctx context.Context, params sqlc.ListContainersParams) ([]sqlc.ListContainersRow, error) {
 	return s.GetQueries(ctx).ListContainers(ctx, params)
 }
+func (s *SQLContainerStore) RenameContainer(ctx context.Context, params sqlc.RenameContainerParams) (string, error) {
+	return s.GetQueries(ctx).RenameContainer(ctx, params)
+}

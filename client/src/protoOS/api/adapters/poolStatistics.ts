@@ -17,6 +17,7 @@ export interface PoolConfigurationReadings extends PoolConfigurationSummary {
   pools: PoolInfo[];
   stale?: true;
   error?: string;
+  recordedSharesUnavailable?: true;
   observedBoards?: number;
 }
 export interface PoolConfigurationStatisticsService {

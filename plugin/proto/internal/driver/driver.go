@@ -18,7 +18,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"net/http"
 	"os"
 	"strconv"
@@ -37,7 +36,6 @@ import (
 const (
 	driverName               = "proto"
 	apiVersion               = "v2"
-	maxValidPortNumber       = math.MaxUint16
 	containerFallbackTimeout = time.Second
 )
 

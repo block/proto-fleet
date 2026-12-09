@@ -56,21 +56,23 @@ func effectivePermissionsFromContext(ctx context.Context) *authz.EffectivePermis
 //     server-side assignment IDs, role names, or the caller's
 //     effective permission list.
 //
-// Synthesized internal actors (session.Info.Actor != "") short-circuit
-// to ALLOW without consulting EffectivePermissions. The scheduler and
-// curtailment-reconciler synthesize a session.Info without a real
-// UserID/OrganizationID; they're trusted by virtue of running
-// in-process, and they have no rows in user_organization_role to
-// resolve against.
+// Internal actors on the allowlist (session.ActorScheduler,
+// session.ActorCurtailment, session.ActorRolloutEnforcement)
+// short-circuit to ALLOW without consulting EffectivePermissions.
+// These orchestrators run in-process and synthesize their own
+// session.Info; they're trusted by virtue of running in-process, and
+// no EffectivePermissions value is on their context. A non-empty Actor
+// that is not on the allowlist fails closed with Connect Internal.
 //
 // Revocation latency: the resolver runs once per request and caches
-// the result on the context. An in-flight unary RPC acts under the
-// permission set loaded at the start of the request — the window is
-// sub-second. Long-running RPCs (firmware update, log download,
-// streaming responses) should re-invoke RequirePermission between
-// significant side-effects so revocation propagates within a single
-// streaming session; this is the handler's responsibility, not the
-// middleware's.
+// the result on the context. A request acts under the permission set
+// loaded at its start, and a revocation applies to the next request.
+// For a unary RPC the window is sub-second. A second call to
+// RequirePermission in the same request reads the same cached value,
+// so it does not see a revocation. A long-running RPC (firmware
+// update, log download, streaming response) that must see one has to
+// load the permissions again through the resolver and check the new
+// value; this is the handler's responsibility, not the middleware's.
 //
 // Callers supply the resource context resolved for the requested operation;
 // use RequireOrgWidePermission when authority must have no site narrowing.

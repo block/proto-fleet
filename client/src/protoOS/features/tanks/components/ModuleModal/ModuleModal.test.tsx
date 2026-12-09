@@ -161,9 +161,9 @@ test("uses the action bar to select the installed boards and open either pool ac
   fireEvent.click(menu());
   const actions = within(await screen.findByTestId("selected-hashboard-actions-popover"));
   expect(actions.getByText("Update worker names")).toBeInTheDocument();
-  fireEvent.click(actions.getByText("Edit pool"));
+  fireEvent.click(actions.getByText("Edit pool configuration"));
   await waitFor(() => expect(poolAssignment.inspect).toHaveBeenCalledWith(target, expect.anything()));
-  const picker = await screen.findByRole("dialog", { name: "Edit pool" });
+  const picker = await screen.findByRole("dialog", { name: "Edit pool configuration" });
   fireEvent.click(within(picker).getByRole("button", { name: "Cancel" }));
 
   fireEvent.click(menu());

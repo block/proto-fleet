@@ -1019,8 +1019,9 @@ func (s *Service) DeactivateUser(ctx context.Context, req *authv1.DeactivateUser
 //
 // Concurrency: the new role row, the target's current org-scope
 // assignment row, the caller/target effective-permission rows, and the
-// org's live SUPER_ADMIN set are all locked FOR UPDATE inside the tx so
-// concurrent role mutations against any of them serialize correctly.
+// org's live SUPER_ADMIN set are all locked inside the tx (the
+// effective-permission rows FOR NO KEY UPDATE, the others FOR UPDATE)
+// so concurrent role mutations against any of them serialize correctly.
 // Idempotent: assigning the role the user already holds returns OK
 // without writes or audit.
 func (s *Service) UpdateUserRole(ctx context.Context, req *authv1.UpdateUserRoleRequest) (*authv1.UpdateUserRoleResponse, error) {

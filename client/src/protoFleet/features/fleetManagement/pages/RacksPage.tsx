@@ -1068,43 +1068,48 @@ const RacksPage = () => {
   }, []);
 
   const buildRackExtraActions = useCallback(
-    (rack: DeviceSet) => [
-      {
-        label: "View rack",
-        icon: <ArrowRight />,
-        onClick: () => navigate(`/racks/${rack.id}`),
-      },
-      {
-        label: "View miners",
-        icon: <ArrowRight />,
-        onClick: () => navigate(`/miners?rack=${rack.id}`),
-        showGroupDivider: true,
-      },
-      {
-        label: "Edit rack",
-        icon: <Edit />,
-        onClick: () => handleEditRack(rack),
-        hidden: !canEditRack,
-      },
-      {
-        label: "Add to building",
-        icon: <Plus />,
-        onClick: () => setReparentTarget({ rack, kind: "building" }),
-        hidden: !canManageSitePlacement,
-      },
-      {
-        label: "Add to site",
-        icon: <Plus />,
-        onClick: () => setReparentTarget({ rack, kind: "site" }),
-        hidden: !canManageSitePlacement,
-      },
-    ],
+    (rack: DeviceSet) => ({
+      navigation: [
+        {
+          label: "View rack",
+          icon: <ArrowRight />,
+          onClick: () => navigate(`/racks/${rack.id}`),
+        },
+        {
+          label: "View miners",
+          icon: <ArrowRight />,
+          onClick: () => navigate(`/miners?rack=${rack.id}`),
+          showGroupDivider: true,
+        },
+      ],
+      placement: [
+        {
+          label: "Edit rack",
+          icon: <Edit />,
+          onClick: () => handleEditRack(rack),
+          hidden: !canEditRack,
+        },
+        {
+          label: "Add to site",
+          icon: <Plus />,
+          onClick: () => setReparentTarget({ rack, kind: "site" }),
+          hidden: !canManageSitePlacement,
+        },
+        {
+          label: "Add to building",
+          icon: <Plus />,
+          onClick: () => setReparentTarget({ rack, kind: "building" }),
+          hidden: !canManageSitePlacement,
+        },
+      ],
+    }),
     [navigate, handleEditRack, canEditRack, canManageSitePlacement],
   );
 
   const renderName = useCallback(
     (item: DeviceSetListItem) => {
       const rack = item.deviceSet;
+      const actions = buildRackExtraActions(rack);
       const label = rack.label || "(unnamed)";
       return (
         <div className="grid w-full grid-cols-[1fr_auto] items-center gap-2">
@@ -1120,7 +1125,8 @@ const RacksPage = () => {
               scopes={[{ kind: "rack", id: rack.id, name: label }]}
               ariaLabel={`Actions for ${label}`}
               testIdPrefix={`rack-list-row-${rack.id.toString()}-actions`}
-              extraActions={buildRackExtraActions(rack)}
+              navigationActions={actions.navigation}
+              extraActions={actions.placement}
             />
           ) : null}
         </div>
@@ -1557,17 +1563,17 @@ const RacksPage = () => {
             kind="rack"
             bulkExtraActions={[
               {
-                label: "Add to building",
-                icon: <Plus />,
-                testId: "fleet-bulk-rack-actions-add-to-building",
-                onClick: () => setBulkReparentKind("building"),
-                hidden: !canManageSitePlacement,
-              },
-              {
                 label: "Add to site",
                 icon: <Plus />,
                 testId: "fleet-bulk-rack-actions-add-to-site",
                 onClick: () => setBulkReparentKind("site"),
+                hidden: !canManageSitePlacement,
+              },
+              {
+                label: "Add to building",
+                icon: <Plus />,
+                testId: "fleet-bulk-rack-actions-add-to-building",
+                onClick: () => setBulkReparentKind("building"),
                 hidden: !canManageSitePlacement,
               },
             ]}
