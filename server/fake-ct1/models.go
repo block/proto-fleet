@@ -126,6 +126,7 @@ type ContainerConfig struct {
 // ContainerState holds the full simulated container tree and shared metadata.
 // All reads and writes go through mu.
 type ContainerState struct {
+	performance simulatedPerformance
 	firmware    *simulatedFirmware
 	psuFirmware *simulatedPSUFirmware
 	mu          sync.RWMutex

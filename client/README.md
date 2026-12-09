@@ -635,6 +635,14 @@ npm run storybook
 - Auth, Batch, UI, Onboarding slices
 - Batch slice tracks in-progress bulk miner operations by batch and by device
 
+### CT1 hashboard performance tests
+
+In standalone ProtoOS, open a hashboard and expand **Performance tests**. Enter one or more board power targets and the time to measure each point. Optional inlet temperature targets change cooling for the entire container. Frigate reserves the selected board and runs each power target at each requested temperature.
+
+The controller must support retained results for each operating point. Each board needs a unique serial number. Before ProtoOS starts a test, it checks that the controller still reports that serial number for the selected MAC address.
+
+Reopen the board to see progress or cancel a queued or running test. After a test ends, select **Compare measurements**. ProtoOS reads the retained result for each measured point from its controller. Hashrate and power are averages from the file. When both averages are positive, ProtoOS divides power in watts by hashrate in TH/s to show efficiency in J/TH.
+
 ### ProtoOS controller diagnostics
 
 In standalone ProtoOS, open **Systems → Controllers** to inspect controller performance.

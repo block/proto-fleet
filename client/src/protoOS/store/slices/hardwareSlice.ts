@@ -133,6 +133,7 @@ const upsertHashboard = (state: HardwareSlice, input: HashboardHardwareData) => 
   const id = existingNode?.id ?? getHashboardId(input.serial);
   const existing = state.hashboards.get(id);
   state.hashboards.set(id, {
+    ...existing,
     ref: existing?.ref ?? { id, kind: "hashboard", owner },
     identity: existing?.identity ?? { kind: "serial", value: input.serial },
     boardModel: input.board ?? existing?.boardModel,

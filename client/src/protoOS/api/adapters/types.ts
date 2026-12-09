@@ -5,6 +5,7 @@ import type { FrigateServerUpdate } from "./frigateServerUpdate";
 import type { HashboardFirmware } from "./hashboardFirmware";
 import type { ChangePasswordRequest } from "./mdkV1";
 import type { ModuleVoltageSetting, ModuleVoltageWriteResult } from "./moduleVoltage";
+import type { PerformanceTests } from "./performanceTests";
 import type { PlantHistoryPage, PlantHistoryRequest } from "./plantHistory";
 import type { PoolAssignmentService } from "./poolAssignment";
 import type { ContainerPoolConfiguration, MiningGroupPoolSettings } from "./poolConfiguration";
@@ -241,6 +242,7 @@ export interface MinerAdapter {
   readonly commands: CommandCapabilities;
   /** CT1 commissioning through a direct controller connection. */
   feedMapping?: FeedMapping;
+  performanceTests?: PerformanceTests;
   hashboardFirmware?: HashboardFirmware;
   /** Frigate controller software update. Only on a direct CT1 connection. */
   frigateServerUpdate?: FrigateServerUpdate;
