@@ -196,6 +196,19 @@ describe("useMinerActions", () => {
       expect(actions).toContain(settingsActions.miningPool);
       expect(actions).toContain(settingsActions.coolingMode);
       expect(actions).not.toContain(settingsActions.rename);
+      expect(result.current.popoverActions.map((action) => action.title)).toEqual([
+        "Sleep",
+        "Reboot",
+        "Blink LEDs",
+        "Download logs",
+        "Manage power",
+        "Change cooling mode",
+        "Edit pool configuration",
+        "Update firmware",
+        "Add to group",
+        "Manage security",
+        "Unpair",
+      ]);
     });
   });
 

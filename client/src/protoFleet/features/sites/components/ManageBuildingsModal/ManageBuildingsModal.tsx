@@ -95,7 +95,7 @@ const ManageBuildingsModal = ({
   } = useSiteContainers(open);
   const saving = parentSaving || containerSaving;
   const committing = useRef(false);
-  const seededContainers = useRef(false);
+  const [seededContainers, setSeededContainers] = useState(false);
   const { listAllBuildings } = useBuildings();
   const { listSites } = useSites();
   const [buildingItems, setBuildingItems] = useState<BuildingPickerItem[] | undefined>(undefined);
@@ -167,11 +167,11 @@ const ManageBuildingsModal = ({
         .map((container) => containerPickerId(container.deviceIdentifier)),
     [containers, siteId],
   );
-  useEffect(() => {
-    if (!currentContainerIds || seededContainers.current) return;
-    seededContainers.current = true;
+  // Seed before committing the first loaded render, so Save cannot see an empty selection.
+  if (currentContainerIds && !seededContainers) {
+    setSeededContainers(true);
     setSelectedItems((current) => [...current, ...currentContainerIds]);
-  }, [currentContainerIds]);
+  }
 
   const containerItems = useMemo(
     () => containers?.map((container) => buildContainerPickerItem(container, siteId, siteMap)),
@@ -185,9 +185,9 @@ const ManageBuildingsModal = ({
     [buildingItems, containerItems],
   );
   const containerDelta = useMemo(() => {
-    if (!containerItems || !currentContainerIds) return null;
+    if (!containerItems || !currentContainerIds || !seededContainers) return null;
     return computeSelectionDelta(containerItems, currentContainerIds, selectedItems);
-  }, [containerItems, currentContainerIds, selectedItems]);
+  }, [containerItems, currentContainerIds, selectedItems, seededContainers]);
 
   const isRowDisabled = useCallback((item: BuildingPickerItem) => saving || item.disabled, [saving]);
 
@@ -296,7 +296,7 @@ const ManageBuildingsModal = ({
           // Only the in-flight guard, plus not-yet-loaded: without the list
           // there's no delta to compute, so a click could only misread the
           // selection. The no-change case closes in handleConfirm instead.
-          disabled: saving || buildingDelta === null,
+          disabled: saving || buildingDelta === null || containerDelta === null,
           dismissModalOnClick: false,
           testId: "manage-buildings-modal-confirm",
         },

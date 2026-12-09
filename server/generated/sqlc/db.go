@@ -3354,6 +3354,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.removeDevicesFromDeviceSetStmt, err = db.PrepareContext(ctx, removeDevicesFromDeviceSet); err != nil {
 		return nil, fmt.Errorf("error preparing query RemoveDevicesFromDeviceSet: %w", err)
 	}
+	if q.renameContainerStmt, err = db.PrepareContext(ctx, renameContainer); err != nil {
+		return nil, fmt.Errorf("error preparing query RenameContainer: %w", err)
+	}
 	if q.renameHostedAccountStmt, err = db.PrepareContext(ctx, renameHostedAccount); err != nil {
 		return nil, fmt.Errorf("error preparing query RenameHostedAccount: %w", err)
 	}
@@ -9647,6 +9650,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing removeDevicesFromDeviceSetStmt: %w", cerr)
 		}
 	}
+	if q.renameContainerStmt != nil {
+		if cerr := q.renameContainerStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing renameContainerStmt: %w", cerr)
+		}
+	}
 	if q.renameHostedAccountStmt != nil {
 		if cerr := q.renameHostedAccountStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing renameHostedAccountStmt: %w", cerr)
@@ -12026,6 +12034,7 @@ type Queries struct {
 	removeAllDevicesFromDeviceSetStmt                           *sql.Stmt
 	removeDevicesFromAnyRackStmt                                *sql.Stmt
 	removeDevicesFromDeviceSetStmt                              *sql.Stmt
+	renameContainerStmt                                         *sql.Stmt
 	renameHostedAccountStmt                                     *sql.Stmt
 	renewCurtailmentAutomationScheduleRevisionStmt              *sql.Stmt
 	renewFleetRuntimeLeaseStmt                                  *sql.Stmt
@@ -13388,6 +13397,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		removeAllDevicesFromDeviceSetStmt:                           q.removeAllDevicesFromDeviceSetStmt,
 		removeDevicesFromAnyRackStmt:                                q.removeDevicesFromAnyRackStmt,
 		removeDevicesFromDeviceSetStmt:                              q.removeDevicesFromDeviceSetStmt,
+		renameContainerStmt:                                         q.renameContainerStmt,
 		renameHostedAccountStmt:                                     q.renameHostedAccountStmt,
 		renewCurtailmentAutomationScheduleRevisionStmt:              q.renewCurtailmentAutomationScheduleRevisionStmt,
 		renewFleetRuntimeLeaseStmt:                                  q.renewFleetRuntimeLeaseStmt,

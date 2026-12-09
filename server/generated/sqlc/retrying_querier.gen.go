@@ -12314,6 +12314,18 @@ func (q *retryingQuerier) RemoveDevicesFromDeviceSet(ctx context.Context, arg Re
 	return result, err
 }
 
+func (q *retryingQuerier) RenameContainer(ctx context.Context, arg RenameContainerParams) (string, error) {
+	var result string
+	err := q.retrier.RetryQuery(ctx, "RenameContainer", func() error {
+		callResult, callErr := q.next.RenameContainer(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) RenameHostedAccount(ctx context.Context, arg RenameHostedAccountParams) error {
 	return q.retrier.RetryQuery(ctx, "RenameHostedAccount", func() error {
 		return q.next.RenameHostedAccount(ctx, arg)

@@ -1,11 +1,15 @@
 import { MemoryRouter, useLocation } from "react-router-dom";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import ContainerActionsMenu from "./ContainerActionsMenu";
-import { ContainerSchema } from "@/protoFleet/api/generated/containers/v1/containers_pb";
+import {
+  ContainerSchema,
+  type MiningGroupObservation,
+  MiningGroupObservationSchema,
+} from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { STATUSES } from "@/shared/features/toaster";
 
 vi.mock("@/protoFleet/features/fleetManagement/components/MinerActionsMenu/FirmwareUpdateModal", () => ({
@@ -22,8 +26,10 @@ const state = vi.hoisted(() => ({
   deleteMiners: vi.fn(),
   pushToast: vi.fn(),
   getState: vi.fn(),
+  getAssignments: vi.fn(),
   deactivate: vi.fn(),
   request: vi.fn(),
+  setPowerTarget: vi.fn(),
   statusRequest: vi.fn(),
   commandResult: vi.fn(),
   firmwareUpdate: vi.fn(),
@@ -40,9 +46,14 @@ vi.mock("@/protoFleet/api/clients", () => ({
     getMiningStatus: state.statusRequest,
     getPowerTarget: state.request,
     setMining: state.request,
-    setPowerTarget: state.request,
+    setPowerTarget: state.setPowerTarget,
     getEquipmentCommandResult: state.commandResult,
   },
+}));
+
+const poolClient = { getAssignments: state.getAssignments };
+vi.mock("@/protoFleet/features/poolConfigurations/api", () => ({
+  usePoolConfigurationClient: () => ({ client: poolClient, accountId: "", readOnly: false }),
 }));
 
 vi.mock("@/protoFleet/features/poolConfigurations/ConfigurationSelector", () => ({
@@ -62,6 +73,18 @@ vi.mock("@/protoFleet/features/poolConfigurations/ConfigurationSelector", () => 
       <p>{selectionDescription}</p>
       {removalOnly ? <p>Remove assignment only</p> : null}
       <button onClick={onDismiss}>Cancel pool edit</button>
+    </div>
+  ),
+}));
+
+vi.mock("@/protoFleet/features/poolConfigurations/WorkerNameDialog", () => ({
+  WorkerNameDialog: ({
+    deviceSelector,
+  }: {
+    deviceSelector: { selectionType: { value: { deviceIdentifiers: string[] } } };
+  }) => (
+    <div role="dialog" aria-label="Update worker names">
+      {deviceSelector.selectionType.value.deviceIdentifiers.join(",")}
     </div>
   ),
 }));
@@ -94,6 +117,17 @@ vi.mock("@/shared/components/Popover/usePopoverPosition", () => ({
   default: () => ({ popoverRef: { current: null }, popoverStyle: {}, popoverAnimation: "" }),
 }));
 
+let observation: MiningGroupObservation | undefined;
+const observe = (value: Partial<MiningGroupObservation> & Record<string, unknown>) => {
+  observation = create(MiningGroupObservationSchema, {
+    supported: value.supported,
+    enabled: value.enabled,
+    observedAt: value.observedAt,
+    status: value.status,
+    canResumeDeactivation: value.canResumeDeactivation,
+  });
+  state.getState.mockResolvedValue(value);
+};
 const container = create(ContainerSchema, {
   deviceIdentifier: "ct1/board",
   name: "Container 1",
@@ -111,14 +145,19 @@ const LocationProbe = () => <output data-testid="location">{useLocation().pathna
 const renderMenu = (overrides = {}, onUnpaired = vi.fn()) =>
   render(
     <MemoryRouter>
-      <ContainerActionsMenu container={{ ...container, ...overrides }} onUnpaired={onUnpaired} />
+      <ContainerActionsMenu
+        container={{ ...container, miningGroups: observation, ...overrides }}
+        onUnpaired={onUnpaired}
+      />
       <LocationProbe />
     </MemoryRouter>,
   );
 
 beforeEach(() => {
   state.pushToast.mockClear();
+  state.getAssignments.mockReset().mockResolvedValue({ assignments: [], selectedCount: 1n });
   state.getState.mockReset().mockResolvedValue({ enabled: false });
+  observation = create(MiningGroupObservationSchema, { enabled: false });
   state.deactivate.mockReset().mockResolvedValue({ operationId: "saved-deactivation" });
   state.permissions = [
     "miner:read",
@@ -135,6 +174,7 @@ beforeEach(() => {
     "miner:update_worker_names",
   ];
   request.mockReset().mockResolvedValue(json({}));
+  state.setPowerTarget.mockReset().mockImplementation((...args) => request(...args));
   state.deleteMiners.mockReset().mockResolvedValue({ deletedCount: 1 });
   statusRequest.mockReset().mockImplementation(async () => json({ mining: true }));
   state.commandResult
@@ -163,6 +203,20 @@ describe("container command dispatch", () => {
     renderMenu({ canAssignSite: false });
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
     expect(screen.queryByRole("button", { name: "Change site" })).not.toBeInTheDocument();
+  });
+
+  it("offers Rename only with the rename permission", async () => {
+    renderMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+    expect(screen.queryByRole("button", { name: "Rename" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+
+    state.permissions = [...state.permissions, "miner:rename"];
+    renderMenu();
+    fireEvent.click(screen.getAllByRole("button", { name: "Actions for Container 1" })[1]);
+    fireEvent.click(await screen.findByRole("button", { name: "Rename" }));
+    expect(await screen.findByText("Rename container")).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toHaveValue("Container 1");
   });
 
   it("hides Update controller software without the software update permission", () => {
@@ -374,14 +428,12 @@ describe("container command dispatch", () => {
     expect(
       within(menu)
         .getAllByRole("button")
-        .map((button) => button.textContent),
+        .map((button) => button.querySelector("span")?.textContent),
     ).toEqual([
       "View container",
       mining ? "Sleep container" : "Wake container",
       "Manage power",
-      "Edit pool",
       "Update firmware",
-      "Update worker name",
       "Unpair",
     ]);
     expect(statusRequest).toHaveBeenCalledWith(
@@ -450,7 +502,8 @@ describe("container command dispatch", () => {
     renderMenu();
     const trigger = screen.getByRole("button", { name: "Actions for Container 1" });
     fireEvent.click(trigger);
-    expect(await screen.findByRole("button", { name: "No applicable commands" })).toBeDisabled();
+    await waitFor(() => expect(statusRequest).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "No applicable commands" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Sleep container" })).not.toBeInTheDocument();
     fireEvent.click(trigger);
     statusRequest.mockResolvedValueOnce(json({ mining: false }));
@@ -462,7 +515,8 @@ describe("container command dispatch", () => {
     statusRequest.mockResolvedValueOnce(json({}));
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
-    expect(await screen.findByRole("button", { name: "Container status unavailable" })).toBeDisabled();
+    await waitFor(() => expect(statusRequest).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Container status unavailable" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Sleep container" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Wake container" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Manage power" })).toBeEnabled();
@@ -486,14 +540,12 @@ describe("container command dispatch", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/containers/ct1%2Fboard/controller-logs");
   });
 
-  it("keeps unsupported settings and pools with unknown readiness disabled", async () => {
+  it("hides pool and worker actions with unknown readiness", async () => {
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
     await screen.findByRole("button", { name: "Sleep container" });
-    for (const name of ["Edit pool", "Update worker name"]) {
-      const button = screen.getByRole("button", { name });
-      expect(button).toBeDisabled();
-      fireEvent.click(button);
+    for (const name of ["Edit pool configuration", "Update worker name"]) {
+      expect(screen.queryByRole("button", { name: new RegExp(`^${name}`) })).not.toBeInTheDocument();
     }
     expect(screen.queryByTestId("container-action-dialog")).not.toBeInTheDocument();
     expect(request).not.toHaveBeenCalled();
@@ -507,7 +559,7 @@ describe("container command dispatch", () => {
     expect(
       within(menu)
         .getAllByRole("button")
-        .map((button) => button.textContent),
+        .map((button) => button.querySelector("span")?.textContent),
     ).toEqual(["View container"]);
     expect(statusRequest).not.toHaveBeenCalled();
   });
@@ -515,8 +567,8 @@ describe("container command dispatch", () => {
   it.each([
     ["miner:reboot", "Update firmware"],
     ["miner:firmware_update", "Update firmware"],
-    ["pool:read", "Edit pool"],
-    ["miner:update_pools", "Edit pool"],
+    ["pool:read", "Edit pool configuration"],
+    ["miner:update_pools", "Edit pool configuration"],
     ["miner:update_worker_names", "Update worker name"],
   ])("hides %s-dependent settings without that permission", async (permission, label) => {
     state.permissions = state.permissions.filter((key) => key !== permission);
@@ -542,11 +594,11 @@ describe("container command dispatch", () => {
     const trigger = screen.getByRole("button", { name: "Actions for Container 1" });
     expect(trigger).toBeEnabled();
     fireEvent.click(trigger);
-    expect(await screen.findByRole("button", { name: "Container status unavailable" })).toBeDisabled();
+    await waitFor(() => expect(statusRequest).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Container status unavailable" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Sleep container" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Wake container" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Manage power" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Manage power" }));
+    expect(screen.getByRole("button", { name: "Manage power" })).toBeEnabled();
     expect(request).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "View container" }));
     expect(screen.getByTestId("location")).toHaveTextContent("/containers/ct1%2Fboard");
@@ -558,7 +610,7 @@ describe("container command dispatch", () => {
     renderMenu();
     const trigger = screen.getByRole("button", { name: "Actions for Container 1" });
     fireEvent.click(trigger);
-    expect(screen.getByRole("button", { name: "Manage power" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Manage power" })).toBeEnabled();
     await waitFor(() => expect(statusRequest).toHaveBeenCalledTimes(1));
     fireEvent.click(trigger);
     fireEvent.click(trigger);
@@ -663,7 +715,7 @@ describe("container unpair", () => {
 });
 
 it.each([true, false])("confirms default-group-only scope after activation (mining=%s)", async (mining) => {
-  state.getState.mockResolvedValue({ enabled: true });
+  observe({ enabled: true });
   statusRequest.mockImplementation(async () => json({ mining }));
   const verb = mining ? "Sleep" : "Wake";
   renderMenu();
@@ -679,6 +731,7 @@ it.each([true, false])("confirms default-group-only scope after activation (mini
 
 it.each([true, false])("keeps legacy controls available when group observation fails (mining=%s)", async (mining) => {
   state.getState.mockRejectedValue(new Error("Fleet Node requires protocol v6"));
+  observation = undefined;
   statusRequest.mockImplementation(async () => json({ mining }));
   renderMenu();
   fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
@@ -696,6 +749,7 @@ it.each([true, false])("keeps legacy controls available when group observation f
 
 it("does not wait for group observation before enabling legacy controls", async () => {
   state.getState.mockReturnValue(new Promise(() => {}));
+  observation = undefined;
   renderMenu();
   fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
   expect(await screen.findByRole("button", { name: "Sleep" })).toBeEnabled();
@@ -708,16 +762,16 @@ it.each([
   { supported: true, enabled: true, visible: false },
 ])("gates activation on controller support and state: %j", async ({ supported, enabled, visible }) => {
   state.permissions = ["miner:read", "miner:activate_mining_groups", "miner:start_mining", "miner:stop_mining"];
-  state.getState.mockResolvedValue({ supported, enabled });
+  observe({ supported, enabled });
   renderMenu();
   fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
-  await waitFor(() => expect(state.getState).toHaveBeenCalled());
+  expect(state.getState).not.toHaveBeenCalled();
   await waitFor(() => expect(!!screen.queryByRole("button", { name: "Enable mining groups" })).toBe(visible));
 });
 
 it("opens deactivation recovery after a lost reply without activation permission", async () => {
   state.permissions = ["miner:read", "miner:deactivate_mining_groups", "miner:start_mining", "miner:stop_mining"];
-  state.getState.mockResolvedValue({
+  observe({
     enabled: false,
     supported: true,
     status: "blocked",
@@ -745,10 +799,10 @@ it.each(["miner:start_mining", "miner:stop_mining"])("hides activation without %
   state.permissions = ["miner:read", "miner:activate_mining_groups", "miner:start_mining", "miner:stop_mining"].filter(
     (permission) => permission !== missing,
   );
-  state.getState.mockResolvedValue({ supported: true, enabled: false });
+  observe({ supported: true, enabled: false });
   renderMenu();
   fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
-  await waitFor(() => expect(state.getState).toHaveBeenCalled());
+  expect(state.getState).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "Enable mining groups" })).not.toBeInTheDocument();
 });
 
@@ -757,10 +811,10 @@ describe("whole-container pool configuration", () => {
 
   it("opens the shared picker for the whole container without activation or start/stop permissions", async () => {
     state.permissions = ["miner:read", "pool:read", "miner:update_pools"];
-    state.getState.mockResolvedValue(ready());
+    observe(ready());
     renderMenu();
-    await openAction("Edit pool");
-    const dialog = screen.getByRole("dialog", { name: "Pool configuration" });
+    await openAction("Edit pool configuration");
+    const dialog = await screen.findByRole("dialog", { name: "Pool configuration" });
     expect(dialog).toHaveTextContent("ct1/board");
     expect(dialog).toHaveTextContent("Applies to the whole container.");
     expect(request).not.toHaveBeenCalled();
@@ -768,43 +822,139 @@ describe("whole-container pool configuration", () => {
     expect(screen.queryByRole("dialog", { name: "Pool configuration" })).not.toBeInTheDocument();
   });
 
+  it("opens worker-name review for only the selected container when groups are disabled", async () => {
+    observe(ready());
+    renderMenu();
+    await openAction("Update worker name");
+    expect(await screen.findByRole("dialog", { name: "Update worker names" })).toHaveTextContent("ct1/board");
+  });
+
+  it.each(["miner:read", "miner:update_worker_names", "miner:update_pools", "pool:read"])(
+    "hides worker-name updates without %s even when groups are ready",
+    async (missing) => {
+      state.permissions = state.permissions.filter((permission) => permission !== missing);
+      observe(ready());
+      renderMenu({ canAssignSite: true });
+      fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+      await screen.findByRole("button", { name: "Change site" });
+      expect(screen.queryByRole("button", { name: "Update worker name" })).not.toBeInTheDocument();
+    },
+  );
+
   it.each([
-    { supported: false },
     { suspended: true },
     { observedAt: undefined },
     { observedAt: timestampFromDate(new Date(Date.now() - 180_000)) },
     { status: "pending" },
     { status: "applying" },
     { status: "blocked" },
-  ])("disables whole-container editing for unavailable mode %#", async (mode) => {
-    state.getState.mockResolvedValue({ ...ready(), ...mode });
+  ])("keeps whole-container editing available through transient readiness state %#", async (mode) => {
+    observe({ ...ready(), ...mode });
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
     await screen.findByRole("button", { name: /Sleep/ });
-    expect(screen.getByRole("button", { name: "Edit pool" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Edit pool/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Update worker name" })).toBeEnabled();
   });
 
-  it("offers assignment removal for an already-enabled container", async () => {
-    state.getState.mockResolvedValue({ ...ready(), enabled: true });
+  it("hides whole-container editing on unsupported firmware", async () => {
+    observe({ ...ready(), supported: false });
     renderMenu();
-    await openAction("Container pool assignment");
-    expect(screen.getByRole("dialog", { name: "Pool configuration" })).toHaveTextContent("Remove assignment only");
-    expect(screen.queryByRole("button", { name: "Edit pool" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+    await screen.findByRole("button", { name: /Sleep/ });
+    expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Update worker name" })).not.toBeInTheDocument();
   });
 
-  it("keeps editing disabled if group observation fails", async () => {
+  it("offers only assignment removal for a retained whole-container assignment with groups enabled", async () => {
+    observe({ ...ready(), enabled: true });
+    state.getAssignments.mockResolvedValue({ assignments: [{ configurationId: "retained" }], selectedCount: 1n });
+    renderMenu();
+    await openAction("Remove container pool assignment");
+    expect(screen.getByRole("dialog", { name: "Pool configuration" })).toHaveTextContent("Remove assignment only");
+    expect(screen.getByRole("dialog", { name: "Pool configuration" })).toHaveTextContent("ct1/board");
+    expect(state.getAssignments).toHaveBeenCalledWith(
+      { accountId: "", deviceIdentifiers: ["ct1/board"] },
+      expect.anything(),
+    );
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("invalidates retained assignment data when the removal dialog closes", async () => {
+    observe({ ...ready(), enabled: true });
+    state.getAssignments.mockResolvedValue({ assignments: [{ configurationId: "retained" }], selectedCount: 1n });
+    renderMenu();
+    await openAction("Remove container pool assignment");
+    let finish!: (value: unknown) => void;
+    state.getAssignments.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel pool edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+    expect(screen.queryByRole("button", { name: "Remove container pool assignment" })).not.toBeInTheDocument();
+    await act(async () => finish({ assignments: [], selectedCount: 1n }));
+    expect(screen.queryByRole("button", { name: "Remove container pool assignment" })).not.toBeInTheDocument();
+  });
+
+  it("clears retained-assignment visibility when changing containers", async () => {
+    observe({ ...ready(), enabled: true });
+    state.getAssignments.mockResolvedValue({ assignments: [{ configurationId: "retained" }], selectedCount: 1n });
+    const { rerender } = renderMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+    await screen.findByRole("button", { name: "Remove container pool assignment" });
+    state.getAssignments.mockReturnValue(new Promise(() => {}));
+    rerender(
+      <MemoryRouter>
+        <ContainerActionsMenu container={{ ...container, deviceIdentifier: "other" }} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("button", { name: "Remove container pool assignment" })).not.toBeInTheDocument();
+  });
+
+  it.each(["pool:read", "miner:update_pools", "miner:read"])(
+    "does not expose assignment recovery without %s",
+    async (permission) => {
+      state.permissions = state.permissions.filter((value) => value !== permission);
+      observe({ ...ready(), enabled: true });
+      renderMenu({ canAssignSite: true });
+      fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+      await screen.findByRole("button", { name: "Change site" });
+      expect(state.getAssignments).not.toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: "Remove container pool assignment" })).not.toBeInTheDocument();
+    },
+  );
+
+  it("hides pool and worker actions when mining groups are enabled", async () => {
+    observe({ ...ready(), enabled: true });
+    renderMenu();
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
+    await screen.findByRole("button", { name: "Sleep default mining group" });
+    expect(screen.queryByRole("button", { name: "Remove container pool assignment" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Container pool assignment" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Update worker name" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Update worker name" })).not.toBeInTheDocument();
+  });
+
+  it("hides editing if group observation fails", async () => {
     state.getState.mockRejectedValue(new Error("Controller unavailable"));
+    observation = undefined;
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
     await screen.findByRole("button", { name: "Sleep" });
-    expect(screen.getByRole("button", { name: "Edit pool" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Update worker name" })).not.toBeInTheDocument();
   });
 
-  it("keeps editing disabled until group mode is known", async () => {
+  it("hides editing until group mode is known", async () => {
     state.getState.mockReturnValue(new Promise(() => {}));
+    observation = undefined;
     renderMenu();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Container 1" }));
-    expect(screen.getByRole("button", { name: "Edit pool" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /^Edit pool/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Update worker name" })).not.toBeInTheDocument();
   });
 });
 
@@ -871,4 +1021,17 @@ describe("container firmware update", () => {
       }),
     );
   });
+});
+
+it("blocks power submission when status and power-target reads fail", async () => {
+  statusRequest.mockRejectedValue(new Error("status unavailable"));
+  request.mockRejectedValue(new Error("power target unavailable"));
+  renderMenu();
+  await openAction("Manage power");
+  expect(await screen.findByRole("alert")).toHaveTextContent("power target unavailable");
+  const confirm = screen.getByRole("button", { name: "Confirm" });
+  expect(confirm).toBeDisabled();
+  fireEvent.click(confirm);
+  expect(state.setPowerTarget).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledTimes(1);
 });

@@ -568,7 +568,7 @@ export default function PoolAssignmentDialog({
   }
   return (
     <ActionModal
-      title="Edit pool"
+      title="Edit pool configuration"
       initialFocus="dialog"
       confirm={target.unassignedOnly ? "Assign" : "Review assignment"}
       valid={Boolean(selected && !destinationFull && !state.error)}
