@@ -19,7 +19,7 @@ import (
 )
 
 func TestFleetNodeEmbeddedControlUsesAssignedNodeAndPreservesResponse(t *testing.T) {
-	for _, outcome := range []string{"success", "disconnect", "busy", "busy-succeeded", "busy-after-head"} {
+	for _, outcome := range []string{"success", "disconnect", "busy", "busy-succeeded", "busy-after-head", "identity-refused"} {
 		t.Run(outcome, func(t *testing.T) {
 			database, orgID, deviceID, h, original := proxyFenceFixture(t)
 			q := sqlc.New(database.DB)
@@ -77,6 +77,11 @@ func TestFleetNodeEmbeddedControlUsesAssignedNodeAndPreservesResponse(t *testing
 						stream.Unregister()
 						return
 					}
+					if outcome == "identity-refused" {
+						// The node refuses before any send when the device identity does not match.
+						stream.PublishAck(&pb.ControlAck{CommandId: command.CommandId, Code: pb.AckCode_ACK_CODE_FAILED_PRECONDITION})
+						return
+					}
 					if strings.HasPrefix(outcome, "busy") {
 						if outcome == "busy-after-head" {
 							stream.PublishMinerWebResponse(&pb.MinerWebResponseChunk{CommandId: command.CommandId, Part: &pb.MinerWebResponseChunk_Head{Head: &pb.MinerWebResponseHead{StatusCode: 200}}})
@@ -125,7 +130,7 @@ func TestFleetNodeEmbeddedControlUsesAssignedNodeAndPreservesResponse(t *testing
 			h.ServeHTTP(recorder, source)
 			<-workerDone
 			require.Zero(t, direct.calls.Load(), "cloud must never dial a node-owned miner")
-			if outcome == "busy" {
+			if outcome == "busy" || outcome == "identity-refused" {
 				require.Equal(t, 502, recorder.Code)
 				assertNoProxyAttempt(t, database, deviceID)
 			} else if outcome != "success" {

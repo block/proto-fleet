@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -121,9 +122,15 @@ func (c *NodeClient) Forward(ctx context.Context, request *pb.MinerWebRequest, p
 		passwordEnc: sql.NullString{String: "node-local", Valid: len(descriptor.GetCredentialPassword()) > 0},
 		password:    password, tokenKey: fmt.Sprintf("%x", sha256.Sum256(binding)),
 	}
-	verify := func(ctx context.Context) error { return c.verifyIdentity(ctx, base, descriptor) }
+	check := c.verifyIdentity
 	if descriptor.GetDeviceClass() == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
-		verify = func(ctx context.Context) error { return c.verifyContainerIdentity(ctx, base, descriptor) }
+		check = c.verifyContainerIdentity
+	}
+	verify := func(ctx context.Context) error {
+		if err := check(ctx, base, descriptor); err != nil {
+			return &identityRefusedError{err}
+		}
+		return nil
 	}
 	// Verify before decrypting credentials, and again before each physical send.
 	if err := verify(ctx); err != nil {
@@ -148,6 +155,20 @@ func (c *NodeClient) Forward(ctx context.Context, request *pb.MinerWebRequest, p
 	response.Body = &cancelResponseBody{ReadCloser: response.Body, cancel: cancel}
 	failed = false
 	return response, nil
+}
+
+// identityRefusedError marks a request that the node refused before it sent
+// the request. Each physical send checks the identity first, and a mutation
+// refused by miner authentication did not run, so no mutation reached the device.
+type identityRefusedError struct{ error }
+
+func (e *identityRefusedError) Unwrap() error { return e.error }
+
+// IsIdentityRefused reports a request that the node refused before any send to
+// the device, because the device identity check did not pass.
+func IsIdentityRefused(err error) bool {
+	var refused *identityRefusedError
+	return errors.As(err, &refused)
 }
 
 func (c *NodeClient) verifyIdentity(ctx context.Context, base string, target *pb.MinerConnectionDescriptor) error {
