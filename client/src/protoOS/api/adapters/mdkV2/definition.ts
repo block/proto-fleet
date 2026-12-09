@@ -14,9 +14,16 @@ const parseMdkV2ProbeResponse = (body: unknown): AdapterProbeMatch | undefined =
   };
 };
 
+// Same identities that CT1 discovery accepts: product CT1 or Frigate, or model CT1.
+const isCt1Identity = (body: unknown) => {
+  if (!isRecord(body) || !isRecord(body.info)) return false;
+  const product = optionalString(body.info.product)?.toUpperCase();
+  return product === "CT1" || product === "FRIGATE" || optionalString(body.info.model)?.toUpperCase() === "CT1";
+};
+
 const parseCt1ProbeResponse = (body: unknown): AdapterProbeMatch | undefined => {
   const match = parseMdkV2ProbeResponse(body);
-  return match?.product?.toUpperCase() === "CT1" ? match : undefined;
+  return match && isCt1Identity(body) ? match : undefined;
 };
 
 export const createMdkV2Ct1Definition = (

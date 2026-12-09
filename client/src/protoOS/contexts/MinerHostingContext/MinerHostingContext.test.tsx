@@ -92,7 +92,7 @@ describe("MinerHostingProvider adapter resolution", () => {
 
   test.each([
     { product: "R2", id: "rig-1" },
-    { product: "Frigate", id: "unknown-1" },
+    { product: "S1", id: "unknown-1" },
   ])("keeps an MDK v2 $product on the unsupported page", async ({ product, id }) => {
     vi.stubGlobal(
       "fetch",
