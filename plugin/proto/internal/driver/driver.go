@@ -56,6 +56,7 @@ var _ sdk.DefaultCredentialsProvider = (*Driver)(nil)
 type Driver struct {
 	requiredPort int
 	rigSessions  session.Cache[*proto.Client]
+	controllers  session.Cache[ct1.ControllerConnections]
 }
 
 // New creates a new Proto driver instance.
@@ -449,6 +450,24 @@ func (d *Driver) NewDevice(ctx context.Context, deviceID string, deviceInfo sdk.
 }
 
 func (d *Driver) OpenDevice(ctx context.Context, id string, info sdk.DeviceInfo, secret sdk.SecretBundle, options sdk.DeviceOpenOptions) (sdk.NewDeviceResult, error) {
+	if info.DeviceClass == sdk.DeviceClassContainer && len(info.Endpoints) != 0 && len(options.SessionScope) != 0 {
+		credentials, err := containerCredentials(secret)
+		if err != nil {
+			return sdk.NewDeviceResult{}, err
+		}
+		key, err := session.Key(options.SessionScope, info, credentials)
+		if err != nil {
+			return sdk.NewDeviceResult{}, err
+		}
+		connections, release, err := d.controllers.Acquire(key, func() (ct1.ControllerConnections, func() error, error) {
+			return ct1.OpenControllerConnections(info, credentials)
+		})
+		if err != nil {
+			return sdk.NewDeviceResult{}, err
+		}
+		return sdk.NewDeviceResult{Device: ct1.OpenWithConnections(id, info, connections, release)}, nil
+	}
+
 	if info.DeviceClass == sdk.DeviceClassRig && proto.HasDeviceIdentity(info.SerialNumber, info.MacAddress) {
 		return d.openRig(ctx, id, info, secret, options)
 	}

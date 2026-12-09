@@ -12,12 +12,14 @@ import (
 	"time"
 
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
+	"google.golang.org/grpc"
 )
 
 type Device struct {
 	id           string
 	info         sdk.DeviceInfo
 	clients      []*Client
+	release      func() error
 	writeMu      sync.Mutex
 	firmwareOnce sync.Once
 	firmware     *firmwareState
@@ -30,47 +32,77 @@ type Device struct {
 var _ sdk.Device = (*Device)(nil)
 
 func NewDevice(ctx context.Context, id string, info sdk.DeviceInfo, credentials sdk.UsernamePassword) (*Device, error) {
-	d := &Device{id: id, info: info}
-	if len(info.Endpoints) > 0 {
-		if len(info.Endpoints) > 2 {
-			return nil, fmt.Errorf("CT1 must have at most two endpoints")
-		}
-		if _, err := sdk.DeviceEndpointKey(info.Endpoints); err != nil {
-			return nil, err
-		}
-		for _, endpoint := range info.Endpoints {
-			member := info
-			member.Host, member.Port, member.URLScheme = endpoint.Host, endpoint.Port, endpoint.URLScheme
-			member.RPCPort, member.RPCTLS = endpoint.RPCPort, endpoint.RPCTLS
-			c, err := NewClient(member, credentials)
-			if err != nil {
-				_ = d.Close(ctx)
-				return nil, err
-			}
-			c.memberID = endpoint.ID
-			d.clients = append(d.clients, c)
-		}
-	} else {
-		c, err := NewClient(info, credentials)
+	if len(info.Endpoints) != 0 {
+		connections, closeConnections, err := OpenControllerConnections(info, credentials)
 		if err != nil {
 			return nil, err
 		}
-		d.clients = []*Client{c}
+		return OpenWithConnections(id, info, connections, closeConnections), nil
 	}
-	if len(info.Endpoints) == 0 {
-		verified, err := d.clients[0].Discover(ctx, info)
-		if err != nil {
-			_ = d.Close(ctx)
-			if isControllerConnectionFailure(err) {
-				err = sdk.WithDeviceProbeFailure(err)
-			}
-			return nil, identityMismatchGuidance(authFailure(id, err))
+	client, err := NewClient(info, credentials)
+	if err != nil {
+		return nil, err
+	}
+	verified, err := client.Discover(ctx, info)
+	if err != nil {
+		_ = client.Close()
+		if isControllerConnectionFailure(err) {
+			err = sdk.WithDeviceProbeFailure(err)
 		}
-		d.info = verified
-		d.clients[0].memberID = verified.SerialNumber
+		return nil, identityMismatchGuidance(authFailure(id, err))
 	}
-	return d, nil
+	client.memberID = verified.SerialNumber
+	return &Device{id: id, info: verified, clients: []*Client{client}}, nil
 }
+
+// ControllerConnections holds the transports shared by handles for a saved controller set.
+type ControllerConnections []controllerConnection
+
+type controllerConnection struct {
+	info sdk.DeviceInfo
+	id   string
+	conn *grpc.ClientConn
+}
+
+// OpenControllerConnections creates lazy gRPC connections to the saved endpoints.
+func OpenControllerConnections(info sdk.DeviceInfo, credentials sdk.UsernamePassword) (ControllerConnections, func() error, error) {
+	if len(info.Endpoints) > 2 {
+		return nil, nil, fmt.Errorf("CT1 must have at most two endpoints")
+	}
+	if _, err := sdk.DeviceEndpointKey(info.Endpoints); err != nil {
+		return nil, nil, err
+	}
+	connections := make(ControllerConnections, 0, len(info.Endpoints))
+	closeConnections := sync.OnceValue(func() error {
+		var err error
+		for _, connection := range connections {
+			err = errors.Join(err, connection.conn.Close())
+		}
+		return err
+	})
+	for _, endpoint := range info.Endpoints {
+		member := info
+		member.Host, member.Port, member.URLScheme = endpoint.Host, endpoint.Port, endpoint.URLScheme
+		member.RPCPort, member.RPCTLS = endpoint.RPCPort, endpoint.RPCTLS
+		conn, err := openControllerConn(member, credentials)
+		if err != nil {
+			_ = closeConnections()
+			return nil, nil, err
+		}
+		connections = append(connections, controllerConnection{info: member, id: endpoint.ID, conn: conn})
+	}
+	return connections, closeConnections, nil
+}
+
+// OpenWithConnections gives each handle its own clients and poll locks.
+func OpenWithConnections(id string, info sdk.DeviceInfo, connections ControllerConnections, release func() error) *Device {
+	clients := make([]*Client, len(connections))
+	for i, connection := range connections {
+		clients[i] = newClient(connection.info, connection.id, connection.conn)
+	}
+	return &Device{id: id, info: info, clients: clients, release: release}
+}
+
 func Capabilities() sdk.Capabilities {
 	return sdk.Capabilities{sdk.CapabilityWorkerNameDefaultNone: true, sdk.CapabilityFirmware: true, sdk.CapabilityManualUpload: true, sdk.CapabilityFirmwareSelfManaged: true, sdk.CapabilityContainerMining: true, sdk.CapabilityPoolConfig: true, sdk.CapabilityPoolClear: true, sdk.CapabilityPoolPriority: true, sdk.CapabilityMiningGroups: true, sdk.CapabilityMiningGroupPoolClear: true, sdk.CapabilityTankMining: true, sdk.CapabilityModuleMining: true, sdk.CapabilityBoardIdentify: true, sdk.CapabilityBoardASICStream: true, sdk.CapabilityControllerRecords: true, sdk.CapabilityContainerPowerFeed: true, sdk.CapabilityContainerPowerFeedControl: true, sdk.CapabilityContainerControl: true, sdk.CapabilityContainerAlarm: true, sdk.CapabilityFrigateServerUpdate: true, sdk.CapabilityPollingHost: true, sdk.CapabilityDiscovery: true, sdk.CapabilityPairing: true, sdk.CapabilityRealtimeTelemetry: true, sdk.CapabilityHashrateReported: true, sdk.CapabilityPowerUsage: true, sdk.CapabilityGetErrors: true}
 }
@@ -132,8 +164,15 @@ func (d *Device) Status(ctx context.Context) (sdk.DeviceMetrics, error) {
 	return metrics, authFailure(d.id, err)
 }
 func (d *Device) Close(context.Context) error {
+	if d.release != nil {
+		return d.release()
+	}
+	return closeControllerConnections(d.clients)
+}
+
+func closeControllerConnections(clients []*Client) error {
 	var errs []error
-	for _, c := range d.clients {
+	for _, c := range clients {
 		errs = append(errs, c.Close())
 	}
 	return errors.Join(errs...)

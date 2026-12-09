@@ -6,6 +6,7 @@ import (
 
 	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
 )
 
 // A new group needs confirmed durable identity. During an outage a retained ID
@@ -39,8 +40,8 @@ func haIdentity(report *mdk.HAStatus, id, savedKey string) (string, error) {
 
 // The same identity check serves discovery and live probes. Optional diagnostics
 // may be absent only before an endpoint group has been saved.
-func (c *Client) readHA(ctx context.Context, id, savedKey string) (*mdk.HAStatus, string, error) {
-	response, err := c.system.GetHAStatus(ctx, &mdk.GetHAStatusRequest{})
+func (c *Client) readHA(ctx context.Context, id, savedKey string, opts ...grpc.CallOption) (*mdk.HAStatus, string, error) {
+	response, err := c.system.GetHAStatus(ctx, &mdk.GetHAStatusRequest{}, opts...)
 	if err != nil {
 		if savedKey != "" || ctx.Err() != nil {
 			return nil, "", fmt.Errorf("read CT1 HA identity: %w", err)
