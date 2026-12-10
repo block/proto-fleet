@@ -58,6 +58,7 @@ service HostedAccountService {
   rpc ExportAccountActivities(ExportAccountActivitiesRequest) returns (stream ExportAccountActivitiesResponse);
   rpc GetAccountDashboard(GetAccountDashboardRequest) returns (GetAccountDashboardResponse);
   rpc GetAccountAssetDetail(GetAccountAssetDetailRequest) returns (GetAccountAssetDetailResponse);
+  rpc GetAccountModuleView(GetAccountModuleViewRequest) returns (GetAccountModuleViewResponse);
   rpc GetAccountMiningSummary(GetAccountMiningSummaryRequest) returns (GetAccountMiningSummaryResponse);
   rpc ListAccountAssets(ListAccountAssetsRequest) returns (ListAccountAssetsResponse);
   rpc AssignAccountAssets(AssignAccountAssetsRequest) returns (AssignAccountAssetsResponse);
@@ -682,6 +683,73 @@ message GetAccountAssetDetailRequest {
 message GetAccountAssetDetailResponse {
   // Current allocation and current site permission are required, even with history.
   AccountAsset asset = 1;
+}
+
+// The current hardware view of one module that the account holds. The account
+// must hold every board of the module, as for the module row in ListAccountAssets.
+message GetAccountModuleViewRequest {
+  string account_id = 1 [(buf.validate.field).string.uuid = true];
+  int64 module_id = 2 [(buf.validate.field).int64.gt = 0];
+}
+message GetAccountModuleViewResponse {
+  AccountModuleView module = 1;
+}
+message AccountModuleView {
+  // The same projection as GetAccountAssetDetail.
+  AccountAsset asset = 1;
+  // Controller tank and module slots.
+  int32 tank_position = 2;
+  int32 module_position = 3;
+  // Board positions 1 to 3. A position shows a board only when the board is
+  // allocated to the account and its observation is current.
+  repeated AccountModuleSlot slots = 4;
+  // The module PSU, from the most recent current board sample. Absent when no
+  // allocated board reports it.
+  AccountModulePsu psu = 5;
+  // Current PSU and module issues. Board issues are on each board.
+  repeated AccountModuleIssue issues = 6;
+}
+message AccountModuleSlot {
+  int32 position = 1;
+  // occupied, empty, or unknown.
+  string occupancy = 2;
+  AccountModuleBoard board = 3;
+}
+message AccountModuleBoard {
+  int64 hashboard_id = 1;
+  string mac_address = 2;
+  string serial = 3;
+  string state = 4;
+  string firmware_version = 5;
+  // Each reading is present only when its sample falls in the account's allocation window.
+  optional double hashrate_hs = 6;
+  optional double temperature_c = 7;
+  optional double power_w = 8;
+  google.protobuf.Timestamp observed_at = 9;
+  repeated AccountModuleIssue issues = 10;
+}
+message AccountModulePsu {
+  string serial = 1;
+  string vendor = 2;
+  string model = 3;
+  string firmware_version = 4;
+  optional double input_voltage_v = 5;
+  optional double input_power_w = 6;
+  optional double output_voltage_v = 7;
+  optional double output_power_w = 8;
+  optional double inlet_temperature_c = 9;
+  optional double sr_heatsink_temperature_c = 10;
+  optional double pfc_heatsink_temperature_c = 11;
+  google.protobuf.Timestamp electrical_observed_at = 12;
+  google.protobuf.Timestamp thermal_observed_at = 13;
+}
+message AccountModuleIssue {
+  // hashboard, psu, or module.
+  string component = 1;
+  string cause = 2;
+  // fault, warning, or observation.
+  string severity = 3;
+  google.protobuf.Timestamp observed_at = 4;
 }
 
 // Client ticket projections omit host operational notes, parts and other

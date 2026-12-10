@@ -85,3 +85,14 @@ func (h *Handler) GetAccountAssetDetail(ctx context.Context, request *connect.Re
 	}
 	return connect.NewResponse(result), nil
 }
+func (h *Handler) GetAccountModuleView(ctx context.Context, request *connect.Request[pb.GetAccountModuleViewRequest]) (*connect.Response[pb.GetAccountModuleViewResponse], error) {
+	info, err := principal(ctx, request.Msg.AccountId)
+	if err != nil {
+		return nil, err
+	}
+	result, err := h.accounts.ModuleView(ctx, info.UserID, info.OrganizationID, request.Msg)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(result), nil
+}
