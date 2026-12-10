@@ -77,6 +77,11 @@ RUN set -eux; \
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/postgresql.gpg] \
         https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
         > /etc/apt/sources.list.d/pgdg.list; \
+    # The main repository removes superseded builds such as the pinned 18.6
+    # and pgvector packages. The archive repository keeps all of them.
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/postgresql.gpg] \
+        https://apt-archive.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg-archive main" \
+        > /etc/apt/sources.list.d/pgdg-archive.list; \
     \
     # --- Timescale packagecloud repository ---
     curl -fsSL https://packagecloud.io/timescale/timescaledb/gpgkey \
