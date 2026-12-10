@@ -30,5 +30,6 @@ configs:
   local_admin_bootstrap:
     content: |
       location = /api-proxy/onboarding.v1.OnboardingService/CreateAdminLogin {
-          return 404;
+          default_type application/json;
+          return 403 '{"code":"permission_denied","message":"Create the first administrator on the active Fleet host."}';
       }

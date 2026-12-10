@@ -1,6 +1,7 @@
 package onboarding
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -23,15 +24,16 @@ func TestRequireLocalAdminBootstrap(t *testing.T) {
 	}{
 		{"local IPv4", onboardingv1connect.OnboardingServiceCreateAdminLoginProcedure, "127.0.0.1:12345", "", "", 204},
 		{"local IPv6", onboardingv1connect.OnboardingServiceCreateAdminLoginProcedure, "[::1]:12345", "", "", 204},
-		{"remote", onboardingv1connect.OnboardingServiceCreateAdminLoginProcedure, "192.0.2.1:12345", "", "", 404},
-		{"invalid peer", onboardingv1connect.OnboardingServiceCreateAdminLoginProcedure, "", "", "", 404},
-		{"proxy", onboardingv1connect.OnboardingServiceCreateAdminLoginProcedure, "127.0.0.1:12345", "X-Forwarded-For", "192.0.2.1", 404},
-		{"empty forwarding header", onboardingv1connect.OnboardingServiceCreateAdminLoginProcedure, "127.0.0.1:12345", "X-Forwarded-For", "", 404},
-		{"standard forwarding header", onboardingv1connect.OnboardingServiceCreateAdminLoginProcedure, "127.0.0.1:12345", "Forwarded", "for=192.0.2.1", 404},
+		{"remote", onboardingv1connect.OnboardingServiceCreateAdminLoginProcedure, "192.0.2.1:12345", "", "", 403},
+		{"invalid peer", onboardingv1connect.OnboardingServiceCreateAdminLoginProcedure, "", "", "", 403},
+		{"proxy", onboardingv1connect.OnboardingServiceCreateAdminLoginProcedure, "127.0.0.1:12345", "X-Forwarded-For", "192.0.2.1", 403},
+		{"empty forwarding header", onboardingv1connect.OnboardingServiceCreateAdminLoginProcedure, "127.0.0.1:12345", "X-Forwarded-For", "", 403},
+		{"standard forwarding header", onboardingv1connect.OnboardingServiceCreateAdminLoginProcedure, "127.0.0.1:12345", "Forwarded", "for=192.0.2.1", 403},
 		{"status through proxy", onboardingv1connect.OnboardingServiceGetFleetInitStatusProcedure, "127.0.0.1:12345", "X-Forwarded-For", "192.0.2.1", 204},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, tc.path, nil)
+			req.Header.Set("Content-Type", "application/json")
 			req.RemoteAddr = tc.peer
 			if tc.header != "" {
 				req.Header.Set(tc.header, tc.value)
@@ -40,6 +42,16 @@ func TestRequireLocalAdminBootstrap(t *testing.T) {
 			handler.ServeHTTP(response, req)
 			if response.Code != tc.want {
 				t.Errorf("got HTTP %d, want %d", response.Code, tc.want)
+			}
+			if tc.want != http.StatusForbidden {
+				return
+			}
+			var body struct{ Code, Message string }
+			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+				t.Fatalf("decode error body: %v", err)
+			}
+			if body.Code != "permission_denied" || body.Message != localAdminBootstrapMessage {
+				t.Errorf("got error %+v", body)
 			}
 		})
 	}

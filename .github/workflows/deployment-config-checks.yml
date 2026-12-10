@@ -40,7 +40,7 @@ jobs:
         run: ./deployment-files/ha/tests/test-profile.sh
 
       - name: Validate admin bootstrap access through Nginx
-        run: bash deployment-files/ha/tests/test-admin-bootstrap-proxy.sh
+        run: ./deployment-files/ha/tests/test-admin-bootstrap-proxy.sh
 
       - name: Validate etcd retention with the pinned HA image
         run: ./deployment-files/ha/tests/test-etcd-retention.sh

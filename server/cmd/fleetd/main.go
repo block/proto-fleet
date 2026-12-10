@@ -1004,7 +1004,7 @@ func start(config *Config) (result error) {
 	mux.Handle(hostedv1connect.NewHostedAccountServiceHandler(hostedaccountsHandler.NewHandler(hostedaccountsSvc, hostedInvitationsSvc, hostedKeysSvc, userStore, permissionResolver), li, hostedaccountsHandler.ReportingRequestReadLimitOption()))
 	mux.Handle(invitationv1connect.NewInvitationServiceHandler(invitationHandler.NewHandler(hostedInvitationsSvc, teamInvitationsSvc), li))
 	onboardingPath, onboardingHTTP := onboardingv1connect.NewOnboardingServiceHandler(onboarding.NewHandler(authSvc, onboardingSvc), li)
-	if config.HA.Enabled && config.HA.EndpointMode == "external" {
+	if config.HA.Enabled && config.HA.ExternalEndpoint() {
 		onboardingHTTP = onboarding.RequireLocalAdminBootstrap(onboardingHTTP)
 	}
 	mux.Handle(onboardingPath, onboardingHTTP)

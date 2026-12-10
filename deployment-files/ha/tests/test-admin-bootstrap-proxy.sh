@@ -8,7 +8,7 @@ compose=(docker compose -p "$project" -f "$test_dir/compose.yaml")
 external=("${compose[@]}" -f "$ha_dir/fleet-compose.external.yaml")
 
 cleanup() {
-    "${external[@]}" down --remove-orphans >/dev/null
+    "${external[@]}" down --remove-orphans >/dev/null || true
     rm -rf "$test_dir"
 }
 trap cleanup EXIT
@@ -55,5 +55,5 @@ check_proxy() {
 }
 
 check_proxy 204 "${compose[@]}"
-check_proxy 404 "${external[@]}"
+check_proxy 403 "${external[@]}"
 echo "Admin bootstrap proxy checks passed"
