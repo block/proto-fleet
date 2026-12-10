@@ -834,13 +834,23 @@ func (s *Service) stageError(ctx context.Context, job sqlc.FrigateUpdateJob, ins
 		return fmt.Errorf("staging interrupted: %w", ctxErr)
 	}
 	if refusal := sdk.AsFrigateRefusal(err); refusal != nil {
-		msg := fmt.Sprintf("Controller %s refused the package: %s", inst.InstanceID, withDetail(refusal.Reason, refusal.Message))
+		msg := withDetail(stageRefusalSummary(inst.InstanceID, refusal.Reason), withDetail(refusal.Reason, refusal.Message))
 		return s.failStaging(ctx, job, inst, fingerprint, staged, refusal.Reason, msg)
 	}
 	if _, perr := s.persistStaging(ctx, job.ID, inst.InstanceID, StageStaging, fingerprint, staged, "", "Retrying: "+err.Error()); perr != nil {
 		slog.WarnContext(ctx, "record frigate staging retry", "job_id", job.ID, "error", perr)
 	}
 	return err
+}
+
+// stageRefusalSummary names who refused a copy: FLEET_ reasons come from
+// Fleet's own checks, such as the HA identity check before a ProtoOS copy
+// begins, which never reach the controller.
+func stageRefusalSummary(instanceID, reason string) string {
+	if strings.HasPrefix(reason, "FLEET_") {
+		return fmt.Sprintf("Fleet stopped the copy to controller %s", instanceID)
+	}
+	return fmt.Sprintf("Controller %s refused the package", instanceID)
 }
 
 // failStaging marks one controller failed and fails the job. Staged copies on

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/block/proto-fleet/server/internal/domain/activity"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
@@ -270,6 +271,101 @@ func TestProtoOS_CommitRefusalFailsTheJob(t *testing.T) {
 			e.svc.runOnce(e.ctx)
 			assert.Equal(t, StateFailed, e.job(job.Row.ID).Row.State)
 			assert.Equal(t, 1, e.updater.commitCallCount(instanceB))
+		})
+	}
+}
+
+// pairMismatch is what the CT1 plugin returns from a ProtoOS Begin when a
+// controller of the pair is no longer this container's HA cluster.
+func pairMismatch() error {
+	return refusal(codes.FailedPrecondition, "FLEET_PAIR_MISMATCH", "controller frigate-b is not this device's CT1 cluster: CT1 cluster identity changed")
+}
+
+func TestProtoOS_PairMismatchAtBeginFailsTheJob(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		newEnv func(*testing.T) *env
+		// fromBegin is the Begin of each controller that the plugin refuses:
+		// 1 for Fleet's own Begin, 2 for the Begin in the Fleet Node's stage command.
+		fromBegin int
+	}{
+		{"direct copy", newProtoOSEnv, 1},
+		{"Fleet Node request", newProtoOSRelayEnv, 1},
+		{"Fleet Node stage command", newProtoOSRelayEnv, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := tc.newEnv(t)
+			var mu sync.Mutex
+			begins := map[string]int{}
+			e.updater.beginHook = func(id string) error {
+				mu.Lock()
+				defer mu.Unlock()
+				begins[id]++
+				if begins[id] >= tc.fromBegin {
+					return pairMismatch()
+				}
+				return nil
+			}
+			job := e.start("key-1")
+
+			e.svc.runOnce(e.ctx)
+
+			got := e.job(job.Row.ID)
+			require.Equal(t, StateFailed, got.Row.State, "%s: %s", got.Row.ErrorCode, got.Row.ErrorMessage)
+			assert.Equal(t, "FLEET_PAIR_MISMATCH", got.Row.ErrorCode)
+			assert.Contains(t, got.Row.ErrorMessage, "Fleet stopped the copy to controller")
+			assert.Contains(t, got.Row.ErrorMessage, "is not this device's CT1 cluster")
+			assert.NotContains(t, got.Row.ErrorMessage, "refused the package", "the controller did not refuse")
+			assert.False(t, got.Row.Retryable)
+			assert.False(t, isBlocking(got.Row))
+			assert.Zero(t, e.updater.commitCallCount(instanceA)+e.updater.commitCallCount(instanceB), "no copy commits")
+
+			// Fleet does not send the copy again while the stall timeout runs.
+			e.clock.advance(e.svc.cfg.StageStallTimeout)
+			e.svc.runOnce(e.ctx)
+			got = e.job(job.Row.ID)
+			assert.Equal(t, StateFailed, got.Row.State)
+			assert.Equal(t, "FLEET_PAIR_MISMATCH", got.Row.ErrorCode)
+			e.updater.mu.Lock()
+			assert.Empty(t, e.updater.appendOffset, "no package bytes reach a controller")
+			e.updater.mu.Unlock()
+			assert.Zero(t, e.updater.commitCallCount(instanceA)+e.updater.commitCallCount(instanceB))
+		})
+	}
+}
+
+// An HA identity that the plugin cannot read is not a mismatch: Fleet tries
+// the copy again until the stall timeout.
+func TestProtoOS_UnreadableHAIdentityAtBeginIsRetried(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		newEnv func(*testing.T) *env
+	}{
+		{"direct copy", newProtoOSEnv},
+		{"Fleet Node request", newProtoOSRelayEnv},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := tc.newEnv(t)
+			e.updater.beginHook = func(string) error {
+				return status.Error(codes.Unavailable, "cannot verify the HA identity of controller frigate-b: down")
+			}
+			job := e.start("key-1")
+
+			e.svc.runOnce(e.ctx)
+
+			require.Equal(t, StateStaging, e.job(job.Row.ID).Row.State)
+			for _, id := range []string{instanceA, instanceB} {
+				assert.Contains(t, e.instance(job, id).ErrorMessage, "Retrying: ")
+				assert.Contains(t, e.instance(job, id).ErrorMessage, "cannot verify the HA identity")
+			}
+			assert.Zero(t, e.updater.commitCallCount(instanceA)+e.updater.commitCallCount(instanceB))
+
+			e.clock.advance(e.svc.cfg.StageStallTimeout + time.Minute)
+			e.svc.runOnce(e.ctx)
+			got := e.job(job.Row.ID)
+			require.Equal(t, StateFailed, got.Row.State)
+			assert.Equal(t, CodeStageStalled, got.Row.ErrorCode)
+			assert.Contains(t, got.Row.ErrorMessage, "cannot verify the HA identity")
 		})
 	}
 }

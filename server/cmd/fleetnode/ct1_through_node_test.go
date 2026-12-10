@@ -581,6 +581,62 @@ func TestCT1SimulatorProtoOSCommitRefusalThroughNode(t *testing.T) {
 	}
 }
 
+// Controllers that keep their endpoints and instance IDs but report another HA
+// cluster are not the paired container any more. The plugin refuses each
+// ProtoOS copy before it begins, and the refusal reaches Fleet as a refusal,
+// both from a Begin request and from a stage command.
+func TestCT1SimulatorProtoOSBeginOnAnotherHAClusterThroughNode(t *testing.T) {
+	const job, tag, otherCluster = "d1e2f3a4-0000-4000-8000-000000000004", "v0.6.2", "11111111-1111-4111-8111-111111111111"
+	key, keyFile := ct1ReleaseKey(t)
+	container := startCT1BehindNode(t, true, "CT1_TANKS=1", "CT1_MODULES_PER_TANK=1", "CT1_PROTOOS_TRUSTED_KEY_FILES="+keyFile,
+		"CT1_HA_CLUSTER_ID="+otherCluster)
+	updater := container.miner.FrigateRelay()
+	instances := []string{"pair-a", "pair-b"}
+	require.Eventually(t, func() bool {
+		supports, err := updater.FrigateUpdateSupport(t.Context())
+		return err == nil && len(supports) == 2 && supports[0].Err == "" && supports[1].Err == ""
+	}, 20*time.Second, 100*time.Millisecond, "the controllers did not report update support")
+
+	pkg, digest, statement, signature := ct1SignedPackage(t, key, 1<<20+777, map[string]any{
+		"package": "proto-os", "version": sdk.ProtoOSDebianVersion(tag), "architecture": "all",
+		"repository": "block/proto-fleet", "min_installed_version": "",
+	})
+	ref := interfaces.FrigatePackageRef{ID: "pkg-" + job, Filename: sdk.ProtoOSAssetName(tag), SizeBytes: int64(len(pkg)), SHA256: digest}
+	container.artifacts.files[ref.ID] = pkg
+	requireMismatch := func(err error, instance string) {
+		t.Helper()
+		refusal := sdk.AsFrigateRefusal(err)
+		require.NotNil(t, refusal, "%s: %v", instance, err)
+		require.Equal(t, "FLEET_PAIR_MISMATCH", refusal.Reason, instance)
+		require.Equal(t, codes.FailedPrecondition, refusal.Code, instance)
+		require.Contains(t, refusal.Message, "is not this device's CT1 cluster", instance)
+	}
+	targets := make([]interfaces.FrigateStageTarget, 0, len(instances))
+	for _, instance := range instances {
+		manifest := sdk.FrigateManifest{
+			JobID: job, InstanceID: instance, ExpectedInstanceIDs: instances, ReleaseTag: tag, AssetName: sdk.ProtoOSAssetName(tag),
+			TargetVersion: sdk.ProtoOSDebianVersion(tag), SHA256: digest, SizeBytes: int64(len(pkg)), Actor: "fleet:tester@example.com",
+			Coordination: sdk.FrigateCoordinationSelf, Package: sdk.FrigatePackageProtoOS, ReleaseStatement: statement, ReleaseSignature: signature,
+		}
+		_, err := updater.FrigateStageBegin(t.Context(), instance, manifest)
+		requireMismatch(err, instance)
+		targets = append(targets, interfaces.FrigateStageTarget{InstanceID: instance, Manifest: manifest, ManifestSHA256: digest})
+	}
+
+	outcomes, err := interfaces.FrigatePackageStager(container.miner).FrigateStagePackage(t.Context(), ref, targets)
+
+	require.NoError(t, err)
+	require.Len(t, outcomes, len(instances))
+	for i, outcome := range outcomes {
+		requireMismatch(outcome.Err, instances[i])
+	}
+	supports, err := updater.FrigateUpdateSupport(t.Context())
+	require.NoError(t, err)
+	for _, s := range supports {
+		require.Empty(t, s.ProtoOS.Job.JobID, "%s started an install", s.InstanceID)
+	}
+}
+
 // The node refuses a package above its download limit before it downloads
 // anything. Fleet's handle returns that refusal as an invalid argument, which
 // tells the update runner that the same stage cannot succeed later.
