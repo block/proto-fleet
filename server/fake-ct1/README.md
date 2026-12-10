@@ -838,3 +838,15 @@ The simulator requires `restore_all_on=true`, standalone operation, and legacy m
 The simulator does not model switch-port wiring verification, mapping failures,
 soft mapping, or physical electrical behavior. These remain controller tests.
 Restart the simulator to restore its configured unlocated inventory.
+
+### Hashboard performance tests
+
+The simulator runs one test at a time in request order across all hashboards.
+It completes one power and temperature point every two seconds. When you cancel
+a running test, the simulator takes one second to finish cancellation. It keeps
+completed points and test history until it restarts.
+
+The compressed SQLite fixtures in `testdata/performance` contain synthetic
+measurements. Power targets below 1,100 W return 980 W and 40 TH/s. Targets at
+or above 1,100 W return 1,190 W and 46 TH/s. The simulator uses these samples
+at all temperature targets and keeps plant controls steady during a test.
