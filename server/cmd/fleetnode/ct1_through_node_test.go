@@ -581,6 +581,68 @@ func TestCT1SimulatorProtoOSCommitRefusalThroughNode(t *testing.T) {
 	}
 }
 
+// Controllers with MDK auth disabled report why they refuse ProtoOS packages,
+// and refuse each copy with their reason and message, both from a Begin
+// request and from a stage command.
+func TestCT1SimulatorProtoOSWithoutMDKAuthThroughNode(t *testing.T) {
+	const job, tag = "d1e2f3a4-0000-4000-8000-000000000005", "v0.6.2"
+	const reason = "server.mdk_auth is disabled; a direct caller cannot stage proto-os packages"
+	key, keyFile := ct1ReleaseKey(t)
+	container := startCT1BehindNode(t, true, "CT1_TANKS=1", "CT1_MODULES_PER_TANK=1", "CT1_PROTOOS_TRUSTED_KEY_FILES="+keyFile,
+		"CT1_PROTOOS_FAULT_MDK_AUTH_DISABLED=1")
+	updater := container.miner.FrigateRelay()
+	instances := []string{"pair-a", "pair-b"}
+	var supports []sdk.FrigateInstanceSupport
+	require.Eventually(t, func() bool {
+		var err error
+		supports, err = updater.FrigateUpdateSupport(t.Context())
+		return err == nil && len(supports) == 2 && supports[0].Err == "" && supports[1].Err == ""
+	}, 20*time.Second, 100*time.Millisecond, "the controllers did not report update support")
+	for _, s := range supports {
+		require.False(t, s.ProtoOS.SelfSupported, s.InstanceID)
+		require.Equal(t, reason, s.ProtoOS.SupportMessage, s.InstanceID)
+	}
+
+	pkg, digest, statement, signature := ct1SignedPackage(t, key, 1<<20+777, map[string]any{
+		"package": "proto-os", "version": sdk.ProtoOSDebianVersion(tag), "architecture": "all",
+		"repository": "block/proto-fleet", "min_installed_version": "",
+	})
+	ref := interfaces.FrigatePackageRef{ID: "pkg-" + job, Filename: sdk.ProtoOSAssetName(tag), SizeBytes: int64(len(pkg)), SHA256: digest}
+	container.artifacts.files[ref.ID] = pkg
+	requireMDKAuthRequired := func(err error, instance string) {
+		t.Helper()
+		refusal := sdk.AsFrigateRefusal(err)
+		require.NotNil(t, refusal, "%s: %v", instance, err)
+		require.Equal(t, "UPDATE_MDK_AUTH_REQUIRED", refusal.Reason, instance)
+		require.Equal(t, codes.FailedPrecondition, refusal.Code, instance)
+		require.Equal(t, reason, refusal.Message, instance)
+	}
+	targets := make([]interfaces.FrigateStageTarget, 0, len(instances))
+	for _, instance := range instances {
+		manifest := sdk.FrigateManifest{
+			JobID: job, InstanceID: instance, ExpectedInstanceIDs: instances, ReleaseTag: tag, AssetName: sdk.ProtoOSAssetName(tag),
+			TargetVersion: sdk.ProtoOSDebianVersion(tag), SHA256: digest, SizeBytes: int64(len(pkg)), Actor: "fleet:tester@example.com",
+			Coordination: sdk.FrigateCoordinationSelf, Package: sdk.FrigatePackageProtoOS, ReleaseStatement: statement, ReleaseSignature: signature,
+		}
+		_, err := updater.FrigateStageBegin(t.Context(), instance, manifest)
+		requireMDKAuthRequired(err, instance)
+		targets = append(targets, interfaces.FrigateStageTarget{InstanceID: instance, Manifest: manifest, ManifestSHA256: digest})
+	}
+
+	outcomes, err := interfaces.FrigatePackageStager(container.miner).FrigateStagePackage(t.Context(), ref, targets)
+
+	require.NoError(t, err)
+	require.Len(t, outcomes, len(instances))
+	for i, outcome := range outcomes {
+		requireMDKAuthRequired(outcome.Err, instances[i])
+	}
+	supports, err = updater.FrigateUpdateSupport(t.Context())
+	require.NoError(t, err)
+	for _, s := range supports {
+		require.Empty(t, s.ProtoOS.Job.JobID, "%s started an install", s.InstanceID)
+	}
+}
+
 // Controllers that keep their endpoints and instance IDs but report another HA
 // cluster are not the paired container any more. The plugin refuses each
 // ProtoOS copy before it begins, and the refusal reaches Fleet as a refusal,
