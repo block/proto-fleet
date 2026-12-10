@@ -161,7 +161,7 @@ const renderList = ({
             </>
           }
         />
-        <Route path="/containers/:id" element={<PathProbe />} />
+        <Route path="/miners/:id" element={<PathProbe />} />
         <Route path="/buildings/:id" element={<PathProbe />} />
         <Route path="/fleet/racks" element={<PathProbe />} />
         <Route path="/fleet/miners" element={<PathProbe />} />
@@ -292,7 +292,7 @@ describe("combined building and container rows", () => {
     expect(screen.getByTestId("probe-path")).toHaveTextContent("/fleet/buildings");
   });
   it("sorts both types together and shares columns and a count", () => {
-    renderList({ containers: [container] });
+    renderList({ containers: [{ ...container, embeddedWebViewAvailable: true }] });
     const rows = screen.getAllByTestId("list-row");
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent("A container");
@@ -303,7 +303,7 @@ describe("combined building and container rows", () => {
     expect(within(rows[0]).getByText("1")).toBeInTheDocument();
     expect(within(rows[0]).getByRole("img", { name: /14 healthy, 2 need attention/ })).toBeInTheDocument();
     fireEvent.click(within(rows[0]).getByText("A container"));
-    expect(screen.getByTestId("probe-path")).toHaveTextContent("/containers/42");
+    expect(screen.getByTestId("probe-path")).toHaveTextContent("/miners/42");
   });
 
   it("keeps containers out of building bulk actions even when IDs overlap", () => {
@@ -325,12 +325,12 @@ describe("combined building and container rows", () => {
   });
 });
 
-it("opens native details without a controller web view", () => {
+it("disables a container row without a controller web view", () => {
   const open = vi.spyOn(window, "open").mockImplementation(() => null);
   renderList({ containers: [{ ...container }] });
   fireEvent.click(screen.getByText("A container"));
   expect(open).not.toHaveBeenCalled();
-  expect(screen.getByTestId("probe-path")).toHaveTextContent("/containers/42");
+  expect(screen.getByTestId("probe-path")).toHaveTextContent("/fleet/buildings");
   open.mockRestore();
 });
 

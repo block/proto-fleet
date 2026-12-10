@@ -1,12 +1,12 @@
 import { useCallback } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 
 import type { ControllerSoftwareApi } from "./controllerSoftwareUtils";
 import { minerLabel, pairLabel } from "./rolloutStatus";
 import StatusChip from "./StatusChip";
 import { useRefreshingRead } from "./useRefreshingRead";
 import type { ReleaseChannelControllerSoftware } from "@/protoFleet/api/generated/rollout/v1/rollout_pb";
-import { containerDetailPath } from "@/protoFleet/features/containers/useOpenContainerView";
+import { embeddedContainerLink } from "@/protoFleet/features/containers/useOpenEmbeddedView";
 import { Alert } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
 import Callout, { intents } from "@/shared/components/Callout";
@@ -15,6 +15,17 @@ import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 // Fetch all pages only while this model's detail view is open. As in
 // ModelMinersModal, retain the last complete read if a later page fails.
+/** Opens the container in the embedded ProtoOS view; close returns to this page. */
+const ContainerLink = ({ deviceIdentifier, label }: { deviceIdentifier: string; label: string }) => {
+  const { pathname, search } = useLocation();
+  const link = embeddedContainerLink(deviceIdentifier, `${pathname}${search}`, { minerName: label });
+  return (
+    <Link className="underline" to={link.to} state={link.state} onClick={link.onClick}>
+      {label}
+    </Link>
+  );
+};
+
 const ControllerSoftwareContainersModal = ({
   channelId,
   channelName,
@@ -104,9 +115,10 @@ const ControllerSoftwareContainersModal = ({
                   data-testid={`controller-software-container-${container.deviceIdentifier}`}
                 >
                   <td className="py-2 pr-4">
-                    <Link className="underline" to={containerDetailPath(container)}>
-                      {minerLabel(container.deviceIdentifier, minerNames)}
-                    </Link>
+                    <ContainerLink
+                      deviceIdentifier={container.deviceIdentifier}
+                      label={minerLabel(container.deviceIdentifier, minerNames)}
+                    />
                   </td>
                   <td className="py-2 pr-4">{container.controllerSoftwareVersion || "Not reported"}</td>
                   <td className="py-2">
