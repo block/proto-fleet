@@ -65,8 +65,7 @@ const meta: Meta<typeof InteractiveTankCard> = {
     layout: "centered",
     docs: {
       description: {
-        component:
-          "A single tank on the container overview. Its body is the distinct TankModuleGrid visual (tall, spaced module bars — grey when healthy, two-tone orange when a module needs attention), the tank analogue of rack-detail's RackHealthModule rather than the dense fleet MiniRackGrid. Header pairs the power toggle with a circular info button; the footer spreads the readouts across the card width.",
+        component: "Tank overview with module status and three hashboard slots per module.",
       },
     },
   },

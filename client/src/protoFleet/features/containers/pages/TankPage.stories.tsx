@@ -51,20 +51,20 @@ const meta = {
   beforeEach: ({ args }) => {
     const now = Math.floor(Date.now() / 90_000) * 90;
     const states = [
-      "hashing",
-      "hashing",
-      "hashing",
-      "hashing",
-      "hashing",
-      "hashing",
-      "hashing",
-      "hashing",
-      "hashing",
-      "hashing",
-      "attention",
-      "attention",
-      "sleeping",
-      "isolated",
+      "active",
+      "active",
+      "active",
+      "active",
+      "active",
+      "active",
+      "active",
+      "active",
+      "active",
+      "active",
+      "active",
+      "active",
+      "inactive",
+      "inactive",
       "offline",
       "unknown",
     ];
@@ -171,8 +171,44 @@ const meta = {
           ),
         );
       }
-      if (request.url.endsWith("/GetModuleHashboards"))
-        return json(toJson(GetModuleHashboardsResponseSchema, create(GetModuleHashboardsResponseSchema)));
+      if (request.url.endsWith("/GetModuleHashboards")) {
+        const { moduleIds } = (await request.json()) as { moduleIds: string[] };
+        const results = modules
+          .filter((module) => moduleIds.includes(String(module.ref.id)))
+          .map((module) => ({
+            moduleId: module.ref.id,
+            slots: [1, 2, 3].map((position) => {
+              const observedAt = { seconds: BigInt(now) };
+              if (module.position === 11 && position === 1) return { position, occupancy: "unknown", observedAt };
+              const fault = module.position === 11 && position === 2;
+              const warning = module.position === 12 && position === 2;
+              return {
+                position,
+                occupancy: "occupied",
+                observedAt,
+                board: {
+                  state: fault ? "error" : module.state,
+                  observedAt,
+                  stateObservedAt: observedAt,
+                  issues:
+                    fault || warning
+                      ? [
+                          {
+                            severity: fault ? "fault" : "warning",
+                            component: "hashboard",
+                            cause: fault ? "HASHRAIL_NOT_OK" : "THERMAL_THROTTLE",
+                            observedAt,
+                          },
+                        ]
+                      : [],
+                },
+              };
+            }),
+          }));
+        return json(
+          toJson(GetModuleHashboardsResponseSchema, create(GetModuleHashboardsResponseSchema, { modules: results })),
+        );
+      }
       if (request.url.endsWith("/ListModuleHistory")) {
         const body = await request.json();
         return json(

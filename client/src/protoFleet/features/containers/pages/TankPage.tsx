@@ -16,7 +16,7 @@ import Header from "@/shared/components/Header";
 export default function TankPage() {
   const { identifier = "", tankId = "" } = useParams();
   const navigate = useNavigate();
-  const { data, loading, error, notFound, retry } = useContainerOverview(identifier);
+  const { data, loading, error, notFound, retry } = useContainerOverview(identifier, { tankId });
   const { sites } = useSitesContext();
   const unit = useTemperatureUnit();
   const target = data ? entityScopeTarget(data.container.site?.id, sites) : undefined;
@@ -45,6 +45,9 @@ export default function TankPage() {
   const { container } = data;
   const path = tankPath(identifier, tankId);
   const containerPath = `/containers/${encodeURIComponent(identifier)}`;
+  const hashboardNotice = view.hashboardNotice ? (
+    <p role={view.hashboardNotice.role}>{view.hashboardNotice.text}</p>
+  ) : null;
   return (
     <>
       <SubtankDetail
@@ -67,9 +70,10 @@ export default function TankPage() {
         onSelectModule={(id) => navigate(`${path}/modules/${id}`)}
         onViewMiners={() => navigate(scopedPath(`/fleet/miners?tank=${tankId}`, target ?? { kind: "all" }))}
         notice={
-          view.stale || error ? (
+          view.stale || error || hashboardNotice ? (
             <div className="flex flex-col gap-2 text-200 text-text-primary-70">
               {view.stale ? <p role="status">Readings unavailable or stale.</p> : null}
+              {hashboardNotice}
               {error ? (
                 <div role="alert">
                   <Callout

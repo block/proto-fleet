@@ -1,20 +1,21 @@
 import clsx from "clsx";
 
-import TankStatusMarker from "./TankStatusMarker";
+import TankModuleGrid, { type ModuleSlot, type TankModuleState } from "./TankModuleGrid";
+import { previewModuleSlots } from "./tankModuleSlots";
 import type { ModuleActionType } from "@/protoFleet/features/containers/components/moduleActions";
-import ModuleTile from "@/protoFleet/features/containers/components/ModuleTile";
-import type { ModuleSlot, TankModuleState } from "@/protoFleet/features/containers/components/TankModuleGrid";
 import {
   type StatusBreakdownItem,
   StatusBreakdownPanel,
 } from "@/protoFleet/features/dashboard/components/StatusBreakdownPanel";
+import { StateMarker } from "@/shared/components/ModuleStateTile/ModuleStateTile";
 import { countLabel } from "@/shared/utils/countLabel";
+import { moduleHasNoMappedBoards, type ModuleTileState, tileLabels } from "@/shared/utils/ct1ModuleState";
 
 interface TankHealthModuleProps {
-  /** Module-bar grid dimensions. A 16-module tank reads as 8 × 2. */
+  /** A tank of 16 modules renders as 8 × 2. */
   cols: number;
   rows: number;
-  /** One entry per module bar, row-major (matches the overview TankCard). */
+  /** Preview states in module position order. */
   modules: TankModuleState[];
   /** Tank PDU state; when false every populated module reads offline. */
   on: boolean | undefined;
@@ -23,16 +24,12 @@ interface TankHealthModuleProps {
   /** Human label for the tank, used to build per-module accessible labels. */
   label: string;
   /**
-   * When supplied each module bar becomes an action-menu trigger (View +
-   * Blink LEDs / Reboot / Sleep), called with the module's row-major index and
-   * the chosen action — the same menu the overview tank card exposes.
+   * Opens an action menu for each module. Reports the module index and action.
    */
   onModuleAction?: (moduleIndex: number, action: ModuleActionType) => void;
 }
 
-const moduleNumber = (index: number): string => String(index + 1).padStart(2, "0");
-
-/** Numbered module bars and health counts for both collected and preview data. */
+/** Shows the tank diagram and counts by module state. */
 const TankHealthModule = ({
   cols,
   rows,
@@ -43,44 +40,37 @@ const TankHealthModule = ({
   slots,
   onSelectModule,
 }: TankHealthModuleProps) => {
-  const entries: ModuleSlot[] =
-    slots ??
-    Array.from({ length: cols * rows }, (_, i) => ({
-      id: String(i),
-      label: `${label} module ${moduleNumber(i)}`,
-      state: on === false ? ("offline" as const) : (modules[i] ?? "unknown"),
-      row: Math.floor(i / cols) + 1,
-      column: (i % cols) + 1,
-    }));
-  const presentations: { key: TankModuleState; label: string; color: string }[] = [
-    { key: "healthy", label: slots ? "Mining" : "Healthy", color: "--color-text-primary" },
-    { key: "attention", label: "Needs Attention", color: "--color-intent-critical-fill" },
-    { key: "offline", label: "Offline", color: "--color-core-accent-fill" },
-    { key: "sleeping", label: "Sleeping", color: "--color-text-primary-30" },
+  const entries = slots ?? previewModuleSlots(cols, rows, modules, label, on);
+  const countedEntries = entries.filter(({ state, boards }) => {
+    return state === "attention" || state === "isolated" || !moduleHasNoMappedBoards(boards);
+  });
+  const presentations: { key: ModuleTileState; color: string }[] = [
+    { key: "healthy", color: "--color-text-primary" },
+    { key: "attention", color: "--color-intent-critical-fill" },
+    { key: "offline", color: "--color-intent-warning-fill" },
+    { key: "sleeping", color: "--color-intent-info-fill" },
   ];
   const breakdownItems: StatusBreakdownItem[] = presentations
-    .map(({ key, label: stateLabel, color }) => {
-      const count = entries.filter(
+    .map(({ key, color }) => {
+      const count = countedEntries.filter(
         (entry) => entry.state === key || (key === "attention" && entry.state === "isolated"),
       ).length;
       return {
         key,
         color,
-        label: stateLabel,
+        label: tileLabels[key],
         count,
-        icon: <TankStatusMarker state={key} />,
+        icon: (
+          <span className="flex items-center gap-1">
+            <StateMarker state={key} />
+            {key === "attention" ? <StateMarker state={key} severity="warning" /> : null}
+          </span>
+        ),
         percentageLabel: countLabel(count, "module"),
       };
     })
     .filter((item) => slots || item.count > 0 || ["healthy", "attention", "offline"].includes(item.key));
-  const unknownCount = entries.filter((entry) => entry.state === "unknown").length;
-
-  // Collected CT1 slots use the same service-side orientation as ProtoOS:
-  // 01 starts at bottom left; missing modules never shift their neighbors.
-  const columns = slots ? 8 : cols;
-  const position = (entry: ModuleSlot, index: number) =>
-    entry.position && entry.position > 0 ? entry.position : index + 1;
-  const gridRows = Math.max(slots ? 2 : rows, Math.ceil(Math.max(0, ...entries.map(position)) / columns));
+  const unknownCount = countedEntries.filter((entry) => entry.state === "unknown").length;
 
   return (
     <div
@@ -91,41 +81,20 @@ const TankHealthModule = ({
         {entries.length === 0 ? (
           <p>No modules reported.</p>
         ) : (
-          <div className={clsx("overflow-x-auto p-1", on === false && "opacity-40")} aria-label="Tank module positions">
-            <div
-              className="grid gap-1.5"
-              style={{
-                gridTemplateColumns: `repeat(${columns}, minmax(56px, 1fr))`,
-                gridTemplateRows: `repeat(${gridRows}, 142px)`,
-              }}
-              data-testid="tank-health-grid"
-            >
-              {entries.map((entry, i) => {
-                const slot = position(entry, i);
-                return (
-                  <div
-                    key={entry.id}
-                    style={{
-                      gridColumn: ((slot - 1) % columns) + 1,
-                      gridRow: gridRows - Math.floor((slot - 1) / columns),
-                    }}
-                  >
-                    <ModuleTile
-                      state={entry.state}
-                      label={entry.label}
-                      number={String(slot).padStart(2, "0")}
-                      onView={onSelectModule ? () => onSelectModule(entry.id) : undefined}
-                      onAction={on && onModuleAction ? (action) => onModuleAction(i, action) : undefined}
-                    />
-                  </div>
-                );
-              })}
-            </div>
+          <div className={clsx(on === false && "opacity-40")}>
+            <TankModuleGrid
+              testId="tank-health-grid"
+              slots={entries}
+              rows={rows}
+              cols={cols}
+              label={label}
+              onSelectModule={onSelectModule}
+              onModuleAction={on ? onModuleAction : undefined}
+            />
           </div>
         )}
       </div>
 
-      {/* Right: the shared status breakdown, in the tank's own state model. */}
       <div className="flex w-full flex-col laptop:w-2/5">
         <StatusBreakdownPanel
           items={breakdownItems}
@@ -133,7 +102,7 @@ const TankHealthModule = ({
         />
         {unknownCount > 0 ? (
           <p className="flex items-center gap-2 px-6 pb-6 text-200 text-text-primary-70 laptop:px-10 laptop:pb-10">
-            <TankStatusMarker state="unknown" />
+            <StateMarker state="unknown" />
             {countLabel(unknownCount, "module")} unknown
           </p>
         ) : null}

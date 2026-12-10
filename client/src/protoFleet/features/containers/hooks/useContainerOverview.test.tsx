@@ -6,6 +6,7 @@ import { useContainerOverview } from "./useContainerOverview";
 import { ContainerSchema } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import {
   EntityKind,
+  GetModuleHashboardsResponseSchema,
   InventoryItemSchema,
   InventoryView,
 } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
@@ -20,7 +21,7 @@ vi.mock("@/protoFleet/store", () => ({
     },
   }),
 }));
-const api = vi.hoisted(() => ({ getContainer: vi.fn(), listInventory: vi.fn() }));
+const api = vi.hoisted(() => ({ getContainer: vi.fn(), listInventory: vi.fn(), getModuleHashboards: vi.fn() }));
 vi.mock("@/protoFleet/api/clients", () => ({ containersClient: api, fleetInventoryClient: api }));
 const container = create(ContainerSchema, {
   id: 7n,
@@ -65,21 +66,35 @@ describe("native container loading", () => {
     expect(result.current.data).toBeUndefined();
   });
 
-  it("retains the current container through a transient poll failure and recovers", async () => {
+  it("retains board readings through a transient inventory failure and recovery", async () => {
     vi.useFakeTimers();
-    const { result } = renderHook(() => useContainerOverview("remote"));
+    const module = create(InventoryItemSchema, { ref: { kind: EntityKind.MODULE, id: 30n } });
+    api.listInventory.mockImplementation(async ({ view }) => ({
+      items: view === InventoryView.MINING_ASSETS ? [module] : [],
+      nextPageToken: "",
+    }));
+    const response = create(GetModuleHashboardsResponseSchema, {
+      modules: [{ moduleId: 30n, slots: [{ position: 1, occupancy: "occupied", board: { state: "error" } }] }],
+    });
+    api.getModuleHashboards.mockResolvedValueOnce(response);
+    // Keep the next board read pending while inventory fails and recovers.
+    api.getModuleHashboards.mockImplementation(() => new Promise(() => {}));
+    const { result } = renderHook(() => useContainerOverview("remote", "container"));
     await act(async () => {});
     expect(result.current.data?.container).toBe(container);
+    expect(result.current.data?.hashboards?.["30"]?.data).toEqual(response.modules[0]);
     api.getContainer.mockRejectedValueOnce(new ConnectError("Offline", Code.Unavailable));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     });
     expect(result.current.data?.container).toBe(container);
     expect(result.current.error).toContain("Offline");
+    expect(result.current.data?.hashboards?.["30"]?.data).toEqual(response.modules[0]);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     });
     expect(result.current.error).toBeUndefined();
+    expect(result.current.data?.hashboards?.["30"]?.data).toEqual(response.modules[0]);
   });
 
   it.each([Code.NotFound, Code.PermissionDenied, Code.Unauthenticated])(
@@ -123,4 +138,65 @@ it("logs out when the session expires during initial loading", async () => {
   const { result } = renderHook(() => useContainerOverview("remote"));
   await waitFor(() => expect(auth.logout).toHaveBeenCalledOnce());
   expect(result.current.data).toBeUndefined();
+});
+
+it("requests boards only for the selected tank and keeps inventory when board data is unavailable", async () => {
+  const items = [20n, 21n].map((id) =>
+    create(InventoryItemSchema, {
+      ref: { kind: EntityKind.MODULE, id: id + 10n },
+      ancestors: [{ kind: EntityKind.TANK, id }],
+    }),
+  );
+  api.listInventory.mockImplementation(async (request) => ({
+    items: request.view === InventoryView.MINING_ASSETS ? items : [],
+    nextPageToken: "",
+  }));
+  api.getModuleHashboards.mockRejectedValue(new Error("Unavailable"));
+  const { result } = renderHook(() => useContainerOverview("remote", { tankId: "20" }));
+  await waitFor(() => expect(result.current.data?.hashboards?.["30"]?.error).toBeTruthy());
+  expect(result.current.data?.modules).toEqual(items);
+  expect(api.getModuleHashboards.mock.calls[0][0].moduleIds).toEqual([30n]);
+
+  api.getModuleHashboards.mockResolvedValue(
+    create(GetModuleHashboardsResponseSchema, { modules: [{ moduleId: 30n }] }),
+  );
+  act(() => result.current.retry());
+  await waitFor(() => expect(result.current.data?.hashboards?.["30"]?.data?.moduleId).toBe(30n));
+  expect(api.getModuleHashboards).toHaveBeenCalledTimes(2);
+});
+
+it("distinguishes a pending board read, an omitted module, and confirmed empty slots", async () => {
+  const moduleId = 30n;
+  api.listInventory.mockImplementation(async (request) => ({
+    items:
+      request.view === InventoryView.MINING_ASSETS
+        ? [create(InventoryItemSchema, { ref: { kind: EntityKind.MODULE, id: moduleId } })]
+        : [],
+    nextPageToken: "",
+  }));
+  let finish!: (response: ReturnType<typeof create<typeof GetModuleHashboardsResponseSchema>>) => void;
+  api.getModuleHashboards.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const { result } = renderHook(() => useContainerOverview("remote", "container"));
+  await waitFor(() => expect(api.getModuleHashboards).toHaveBeenCalledOnce());
+  expect(result.current.data?.hashboards).toEqual({});
+
+  await act(async () => finish(create(GetModuleHashboardsResponseSchema)));
+  expect(result.current.data?.hashboards?.["30"]).toEqual({ error: "Hashboards unavailable" });
+
+  const slots = [1, 2, 3].map((position) => ({ position, occupancy: "empty" }));
+  api.getModuleHashboards.mockResolvedValue(
+    create(GetModuleHashboardsResponseSchema, { modules: [{ moduleId, slots }] }),
+  );
+  act(() => result.current.retry());
+  await waitFor(() =>
+    expect(result.current.data?.hashboards?.["30"]?.data?.slots).toEqual(
+      [1, 2, 3].map((position) => expect.objectContaining({ position, occupancy: "empty" })),
+    ),
+  );
+  expect(result.current.data?.hashboards?.["30"]?.error).toBeUndefined();
 });

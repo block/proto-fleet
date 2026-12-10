@@ -51,6 +51,14 @@ const SETPOINTS: Record<Exclude<Equipment, "Dry cooler">, { name: string; label:
 export class ContainerStandalonePage {
   constructor(private page: Page) {}
 
+  tankCard(tank: number) {
+    return this.page.getByRole("region", { name: `Tank ${tank}`, exact: true });
+  }
+
+  moduleTile(tank: number, module: number, state: string) {
+    return this.tankCard(tank).getByRole("button", { name: `Tank ${tank} module ${module}, ${state}`, exact: true });
+  }
+
   async openSystem() {
     await this.page.goto("/systems");
     await expect(this.page.getByRole("heading", { name: "Systems", level: 1, exact: true })).toBeVisible();

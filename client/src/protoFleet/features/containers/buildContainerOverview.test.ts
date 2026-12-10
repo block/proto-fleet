@@ -8,6 +8,8 @@ import {
   EntityKind,
   EntityRefSchema,
   InventoryItemSchema,
+  ModuleHashboardsSchema,
+  ModuleIssuesSchema,
 } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 
 function fixture(): ContainerOverviewData {
@@ -63,7 +65,7 @@ describe("collected container presentation", () => {
   it("uses shared PH/s formatting and keeps container power separate from equipment power", () => {
     const view = buildContainerOverview(fixture(), "C");
     expect(view.kpis.map((kpi) => kpi.value)).toEqual(["2.00 PH/s", "30.0 kW", "15.0 J/TH", "1/2"]);
-    expect(view.tanks[0].moduleSummary).toBe("1/2 modules hashing");
+    expect(view.tanks[0].moduleSummary).toBe("1/2 modules hashing · 1 module needs attention");
     expect(view.tanks[0].stats).toEqual(["60.0 °C – 70.0 °C", "24.0 kW"]);
     expect(view.tanks[0].on).toBeUndefined();
     expect(view.tanks[0].slots?.map((slot) => slot.id)).toEqual(["101", "102"]);
@@ -131,13 +133,37 @@ describe("collected container presentation", () => {
     expect(view.tanks[0].slots?.map((slot) => slot.id)).toEqual(["101", "102"]);
   });
 
-  it("keeps the row-major module list in step with the positioned slots", () => {
+  it("excludes a retired module and retains a second current module at a claimed position", () => {
+    const data = fixture();
+    const current = data.modules[1];
+    data.modules = [
+      create(InventoryItemSchema, {
+        ...current,
+        ref: create(EntityRefSchema, { kind: EntityKind.MODULE, id: 200n }),
+        state: "retired",
+      }),
+      ...data.modules,
+      create(InventoryItemSchema, { ...current, ref: create(EntityRefSchema, { kind: EntityKind.MODULE, id: 201n }) }),
+    ];
+    data.tanks[0].assetCount = 3n;
+    const view = buildContainerOverview(data, "C");
+    expect(view.kpis[3].value).toBe("2/3");
+    expect(view.tanks[0].slots).toEqual([
+      expect.objectContaining({ id: "101", row: 2, column: 1 }),
+      expect.objectContaining({ id: "201", position: 1 }),
+      expect.objectContaining({ id: "102", row: 1, column: 1 }),
+    ]);
+    expect(view.tanks[0].slots?.[1].row).toBeUndefined();
+    expect(view.tanks[0].slots?.[1].column).toBeUndefined();
+  });
+
+  it("keeps the module list in step with the positioned slots", () => {
     const view = buildContainerOverview(fixture(), "C");
     expect(view.tanks[0].modules).toEqual(view.tanks[0].slots?.map((slot) => slot.state));
     expect(view.tanks[0].modules).toEqual(["healthy", "attention"]);
   });
 
-  it("lays modules out eight per row in position order", () => {
+  it("places even modules above odd modules and preserves physical gaps", () => {
     const data = fixture();
     data.tanks[0].assetCount = 16n;
     data.modules = Array.from({ length: 16 }, (_, index) => 16 - index).map((position) =>
@@ -153,11 +179,19 @@ describe("collected container presentation", () => {
     expect(tank.cols).toBe(8);
     expect(tank.rows).toBe(2);
     expect(tank.slots?.map((slot) => slot.id)).toEqual(Array.from({ length: 16 }, (_, index) => String(101 + index)));
-    expect(tank.slots?.[7]).toMatchObject({ row: 1, column: 8 });
-    expect(tank.slots?.[8]).toMatchObject({ row: 2, column: 1 });
+    const rowPositions = (row: number) =>
+      tank.slots
+        ?.filter((slot) => slot.row === row)
+        .sort((a, b) => a.column! - b.column!)
+        .map((slot) => slot.position);
+    expect(rowPositions(1)).toEqual([2, 4, 6, 8, 10, 12, 14, 16]);
+    expect(rowPositions(2)).toEqual([1, 3, 5, 7, 9, 11, 13, 15]);
     data.modules = data.modules.slice(0, 9);
     data.tanks[0].assetCount = 9n;
-    expect(buildContainerOverview(data, "C").tanks[0].rows).toBe(2);
+    const partialTank = buildContainerOverview(data, "C").tanks[0];
+    expect(partialTank.rows).toBe(2);
+    expect(partialTank.slots?.find((slot) => slot.position === 8)).toMatchObject({ row: 1, column: 4 });
+    expect(partialTank.slots?.find((slot) => slot.position === 16)).toMatchObject({ row: 1, column: 8 });
   });
 
   it("shows unknown health and converts temperature preferences", () => {
@@ -167,5 +201,200 @@ describe("collected container presentation", () => {
     expect(view.kpis[3].value).toBe("—");
     expect(view.tanks[0].slots?.[1].state).toBe("unknown");
     expect(view.tanks[0].stats[0]).toBe("140.0 °F – 158.0 °F");
+  });
+});
+
+it("counts a known board fault once when another board is unavailable", () => {
+  const data = fixture();
+  data.modules[0].state = "unknown";
+  data.hashboards = {
+    "102": {
+      data: create(ModuleHashboardsSchema, {
+        moduleId: 102n,
+        slots: [
+          { position: 3, occupancy: "unknown" },
+          { position: 1, occupancy: "occupied", board: { state: "offline" } },
+          {
+            position: 2,
+            occupancy: "occupied",
+            board: { state: "active", issues: [{ component: "hashboard", severity: "warning" }] },
+          },
+        ],
+      }),
+    },
+  };
+  const tank = buildContainerOverview(data, "C").tanks[0];
+  expect(tank.slots?.[1]).toMatchObject({
+    state: "attention",
+    severity: "warning",
+    boards: ["offline", "warning", "unknown"],
+  });
+  expect(tank.moduleSummary).toContain("1 module needs attention");
+
+  data.modules[0].moduleIssues = create(ModuleIssuesSchema, {
+    complete: false,
+    items: [{ component: "psu", severity: "fault" }],
+  });
+  delete data.hashboards["102"];
+  expect(buildContainerOverview(data, "C").tanks[0].slots?.[1]).toMatchObject({
+    state: "attention",
+    severity: "critical",
+    boards: ["unknown", "unknown", "unknown"],
+  });
+  data.container.stale = true;
+  expect(buildContainerOverview(data, "C").tanks[0].slots?.[1]).toMatchObject({ state: "unknown" });
+});
+
+it.each([
+  ["with", true],
+  ["without", false],
+])("keeps a PSU fault off the boards %s module issue evidence", (_label, hasModuleIssue) => {
+  const data = fixture();
+  data.modules[1].state = "error";
+  if (hasModuleIssue) {
+    data.modules[1].moduleIssues = create(ModuleIssuesSchema, { items: [{ component: "psu", severity: "fault" }] });
+  }
+  data.hashboards = {
+    "101": {
+      data: create(ModuleHashboardsSchema, {
+        slots: [
+          { position: 1, occupancy: "occupied", board: { state: "error", miningState: "MINING_STATE_MINING" } },
+          {
+            position: 2,
+            occupancy: "occupied",
+            board: {
+              state: "error",
+              miningState: "MINING_STATE_MINING",
+              hashrailOk: false,
+              issues: [{ component: "hashboard", severity: "warning" }],
+            },
+          },
+          { position: 3, occupancy: "empty" },
+        ],
+      }),
+    },
+  };
+  expect(buildContainerOverview(data, "C").tanks[0].slots?.[0]).toMatchObject({
+    state: "attention",
+    severity: "critical",
+    boards: ["healthy", "attention", "empty"],
+  });
+});
+
+it("keeps a fresh board issue when its mining state and neighboring readings are unavailable", () => {
+  const data = fixture();
+  data.modules[0].state = "unknown";
+  data.hashboards = {
+    "102": {
+      data: create(ModuleHashboardsSchema, {
+        slots: [
+          {
+            position: 1,
+            occupancy: "occupied",
+            board: { state: "unknown", miningState: "MINING_STATE_ERROR" },
+          },
+          {
+            position: 2,
+            occupancy: "occupied",
+            board: { state: "unknown", issues: [{ component: "hashboard", severity: "fault" }] },
+          },
+          { position: 3, occupancy: "occupied", board: { state: "inactive", miningState: "MINING_STATE_STARTUP" } },
+        ],
+      }),
+    },
+  };
+  const tank = buildContainerOverview(data, "C").tanks[0];
+  expect(tank.slots?.[1]).toMatchObject({
+    state: "attention",
+    severity: "critical",
+    boards: ["unknown", "attention", "unknown"],
+  });
+  expect(tank.moduleSummary).toBe("2 modules · readings incomplete · 1 module needs attention");
+});
+
+it("counts a current issue from a disconnected board while keeping the board offline", () => {
+  const data = fixture();
+  data.modules[0].state = "unknown";
+  data.hashboards = {
+    "102": {
+      data: create(ModuleHashboardsSchema, {
+        slots: [
+          {
+            position: 1,
+            occupancy: "occupied",
+            board: { state: "offline", issues: [{ component: "hashboard", severity: "warning" }] },
+          },
+        ],
+      }),
+    },
+  };
+  const tank = buildContainerOverview(data, "C").tanks[0];
+  expect(tank.slots?.[1]).toMatchObject({
+    state: "attention",
+    severity: "warning",
+    boards: ["offline", "unknown", "unknown"],
+  });
+  expect(tank.moduleSummary).toBe("2 modules · readings incomplete · 1 module needs attention");
+});
+
+it.each([
+  ["error", "attention"],
+  ["maintenance", "sleeping"],
+  ["updating", "warning"],
+  ["needs_mining_pool", "warning"],
+  ["reboot_required", "warning"],
+] as const)("uses a reported board state of %s without a raw mining state", (state, expected) => {
+  const data = fixture();
+  data.hashboards = {
+    "101": {
+      data: create(ModuleHashboardsSchema, { slots: [{ position: 1, occupancy: "occupied", board: { state } }] }),
+    },
+  };
+  expect(buildContainerOverview(data, "C").tanks[0].slots?.[0].boards?.[0]).toBe(expected);
+});
+
+it("keeps a known PSU fault on the module when an aggregate error has no raw mining state", () => {
+  const data = fixture();
+  data.modules[1].moduleIssues = create(ModuleIssuesSchema, { items: [{ component: "psu", severity: "fault" }] });
+  data.hashboards = {
+    "101": {
+      data: create(ModuleHashboardsSchema, {
+        slots: [
+          { position: 1, occupancy: "occupied", board: { state: "error" } },
+          {
+            position: 2,
+            occupancy: "occupied",
+            board: { state: "error", issues: [{ component: "hashboard", severity: "fault" }] },
+          },
+        ],
+      }),
+    },
+  };
+  expect(buildContainerOverview(data, "C").tanks[0].slots?.[0]).toMatchObject({
+    state: "attention",
+    severity: "critical",
+    boards: ["unknown", "attention", "unknown"],
+  });
+});
+
+it.each([
+  ["MINING_STATE_STARTUP", "unknown", "unknown"],
+  ["MINING_STATE_CONFIGURING", "unknown", "unknown"],
+  ["MINING_STATE_IDLE", "sleeping", "attention"],
+])("distinguishes %s from sleeping while another board hashes", (miningState, boardState, moduleState) => {
+  const data = fixture();
+  data.hashboards = {
+    "101": {
+      data: create(ModuleHashboardsSchema, {
+        slots: [
+          { position: 1, occupancy: "occupied", board: { state: "active", miningState: "MINING_STATE_MINING" } },
+          { position: 2, occupancy: "occupied", board: { state: "inactive", miningState } },
+        ],
+      }),
+    },
+  };
+  expect(buildContainerOverview(data, "C").tanks[0].slots?.[0]).toMatchObject({
+    state: moduleState,
+    boards: ["healthy", boardState, "unknown"],
   });
 });

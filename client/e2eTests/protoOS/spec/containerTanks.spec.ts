@@ -11,17 +11,20 @@ test.describe("Container tank health", () => {
     expect(response.ok()).toBe(true);
     const map = (await response.json()) as V2GetContainerMapResponse;
     const tank = map.containerMap?.tanks?.find((tank) => tank.id === 4);
-    for (const [moduleNumber, state] of [
-      [4, "MINING_STATE_IDLE"],
-      [9, "MINING_STATE_DISCONNECTED"],
+    // The map drops the last health sample after a board has been offline for two minutes.
+    for (const [moduleNumber, state, minHealthSamples] of [
+      [4, "MINING_STATE_IDLE", 3],
+      [9, "MINING_STATE_DISCONNECTED", 0],
     ] as const) {
       const boards = tank?.modules?.find((module) => module.id === moduleNumber)?.slots?.map((slot) => slot.hashboard);
       expect(boards).toHaveLength(3);
-      for (const board of boards ?? []) {
-        expect(board?.miningState).toBe(state);
-        expect(board?.health?.hashrailOk).toBe(false);
-        expect(board?.health?.refclksOk).toBe(false);
-        expect(board?.health?.errors ?? []).toEqual([]);
+      expect(boards?.map((board) => board?.miningState)).toEqual([state, state, state]);
+      const samples = boards?.flatMap((board) => board?.health ?? []) ?? [];
+      expect(samples.length).toBeGreaterThanOrEqual(minHealthSamples);
+      for (const sample of samples) {
+        expect(sample.hashrailOk).toBe(false);
+        expect(sample.refclksOk).toBe(false);
+        expect(sample.errors ?? []).toEqual([]);
       }
     }
 

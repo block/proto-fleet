@@ -27,7 +27,7 @@ import Header from "@/shared/components/Header";
 export default function ContainerPage() {
   const { identifier = "" } = useParams<{ identifier: string }>();
   const navigate = useNavigate();
-  const { data, loading, error, notFound, retry } = useContainerOverview(identifier);
+  const { data, loading, error, notFound, retry } = useContainerOverview(identifier, "container");
   const { sites } = useSitesContext();
   const unit = useTemperatureUnit();
   const canUpdateFrigate = usePermissions().includes(FRIGATE_UPDATE_PERMISSION);
@@ -63,6 +63,9 @@ export default function ContainerPage() {
     );
   const view = buildContainerOverview(data, unit, !!error);
   const equipment = buildEquipmentOverview(container, !!error, unit);
+  const hashboardNotice = view.hashboardNotice ? (
+    <p role={view.hashboardNotice.role}>{view.hashboardNotice.text}</p>
+  ) : null;
   return (
     <>
       <ContainerOverviewLayout
@@ -102,7 +105,7 @@ export default function ContainerPage() {
           canWrite && !error ? (name, enabled) => void equipmentCommand.submit(name, enabled) : undefined
         }
         notice={
-          view.stale || error || canUpdateFrigate ? (
+          view.stale || error || canUpdateFrigate || hashboardNotice ? (
             <>
               {canUpdateFrigate ? (
                 <FrigateUpdatePanel
@@ -112,9 +115,10 @@ export default function ContainerPage() {
                   onChanged={frigateUpdates.refresh}
                 />
               ) : null}
-              {view.stale || error ? (
+              {view.stale || error || hashboardNotice ? (
                 <div className="flex flex-wrap items-center justify-between gap-3 text-200 text-text-primary-70">
                   {view.stale ? <p role="status">Readings unavailable or stale.</p> : null}
+                  {hashboardNotice}
                   {error ? (
                     <div role="alert" className="w-full">
                       <Callout

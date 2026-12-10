@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Code, ConnectError } from "@connectrpc/connect";
+import { isCurrentTankModule } from "../tankModuleReading";
 import { containersClient, fleetInventoryClient } from "@/protoFleet/api/clients";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import {
@@ -8,6 +9,7 @@ import {
   InventoryView,
 } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
+import { type ModuleHashboardResult, useModuleHashboards } from "@/protoFleet/api/useModuleHashboards";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import { useAuthErrors } from "@/protoFleet/store";
 import { useMountedCallback } from "@/shared/hooks/useMountedCallback";
@@ -17,6 +19,7 @@ export interface ContainerOverviewData {
   container: Container;
   tanks: InventoryItem[];
   modules: InventoryItem[];
+  hashboards?: Record<string, ModuleHashboardResult>;
 }
 
 async function loadChildren(id: bigint, view: InventoryView, signal: AbortSignal) {
@@ -44,7 +47,7 @@ async function loadChildren(id: bigint, view: InventoryView, signal: AbortSignal
   return [...new Map(items.map((item) => [item.ref?.id.toString(), item])).values()];
 }
 
-export function useContainerOverview(identifier: string) {
+export function useContainerOverview(identifier: string, boardsFor?: "container" | { tankId: string }) {
   const { handleAuthErrors } = useAuthErrors();
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{
@@ -84,7 +87,29 @@ export function useContainerOverview(identifier: string) {
       }
     },
   });
-  const retry = useMountedCallback(() => setRevision((value) => value + 1));
   const current = result?.key === identifier ? result : undefined;
-  return { ...current, loading: !!identifier && !current, retry };
+  const data = current?.data;
+  const visibleModuleIds =
+    boardsFor && data && !data.container.stale
+      ? data.modules.flatMap((item) => {
+          if (!isCurrentTankModule(item)) return [];
+          if (
+            boardsFor !== "container" &&
+            !item.ancestors.some((parent) => parent.kind === EntityKind.TANK && String(parent.id) === boardsFor.tankId)
+          )
+            return [];
+          return [item.ref.id];
+        })
+      : [];
+  const { modules: hashboards, retry: retryHashboards } = useModuleHashboards(visibleModuleIds, identifier);
+  const retry = useMountedCallback(() => {
+    setRevision((value) => value + 1);
+    if (visibleModuleIds.length > 0) retryHashboards();
+  });
+  return {
+    ...current,
+    ...(data && boardsFor && { data: { ...data, hashboards } }),
+    loading: !!identifier && !current,
+    retry,
+  };
 }

@@ -5,7 +5,11 @@ import { create } from "@bufbuild/protobuf";
 import type { useContainerOverview } from "../hooks/useContainerOverview";
 import TankPage from "./TankPage";
 import { ContainerSchema } from "@/protoFleet/api/generated/containers/v1/containers_pb";
-import { EntityKind, InventoryItemSchema } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
+import {
+  EntityKind,
+  InventoryItemSchema,
+  ModuleIssuesSchema,
+} from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { SiteWithCountsSchema } from "@/protoFleet/api/generated/sites/v1/sites_pb";
 
 const mocks = vi.hoisted(() => ({ load: vi.fn<typeof useContainerOverview>(), sync: vi.fn() }));
@@ -84,6 +88,23 @@ beforeEach(() => {
 });
 
 describe("native tank page", () => {
+  it.each([
+    ["status", "Loading hashboard readings…", {}],
+    [
+      "alert",
+      "Some hashboard readings are unavailable. Module health counts may be incomplete.",
+      { "91": { error: "Offline" } },
+    ],
+  ] as const)("shows a board-read %s and preserves a known module issue", (role, text, hashboards) => {
+    const data = mocks.load("remote").data!;
+    data.modules[0].state = "active";
+    data.modules[0].moduleIssues = create(ModuleIssuesSchema, { items: [{ component: "psu", severity: "warning" }] });
+    data.hashboards = hashboards;
+    renderPage();
+    expect(screen.getByText(text)).toHaveAttribute("role", role);
+    expect(screen.getByTestId("tank-module")).toHaveAttribute("data-module-state", "attention");
+  });
+
   it("shows unknown module status even while the controller remains fresh", () => {
     const data = mocks.load("remote").data!;
     data.container.stale = false;

@@ -1,6 +1,7 @@
 import { buildContainerOverview } from "./buildContainerOverview";
 import type { ContainerOverviewData } from "./hooks/useContainerOverview";
 import { tankMetricCoverage } from "./tankMetricCoverage";
+import { isCurrentTankModule } from "./tankModuleReading";
 import { EntityKind, type InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import {
@@ -22,8 +23,7 @@ export function buildTankOverview(data: ContainerOverviewData, tankId: string, u
   if (!tank) return undefined;
   const modules = data.modules.filter(
     (item) =>
-      item.ref?.kind === EntityKind.MODULE &&
-      item.state !== "retired" &&
+      isCurrentTankModule(item) &&
       belongsToContainer(item) &&
       item.ancestors.some((parent) => parent.kind === EntityKind.TANK && parent.id === tank.ref!.id),
   );
@@ -48,6 +48,7 @@ export function buildTankOverview(data: ContainerOverviewData, tankId: string, u
     card: view.tanks[0],
     title: `${data.container.name} Tank ${tank.position}`,
     stale: view.stale,
+    hashboardNotice: view.hashboardNotice,
     incomplete:
       !complete ||
       incompleteCoverage ||

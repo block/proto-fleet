@@ -14,9 +14,8 @@ import { slotNumberToRowCol } from "@/protoFleet/features/fleetManagement/utils/
  *
  * A tank powered off surfaces every rendered module as `offline` rather than
  * healthy/attention, mirroring how a de-energized rack reads in the fleet view.
- * Input modules keep TankModuleGrid's row-major order, and each module is placed
- * at the coordinate that the requested rack numbering origin displays as the
- * same one-based number. Module N therefore remains displayed slot N.
+ * The input array follows module position order. The rack numbering origin
+ * determines the coordinates. Module N appears in rack slot N.
  */
 export interface TankRackView {
   rows: number;
@@ -33,7 +32,7 @@ export interface TankRackView {
 export interface TankRackViewInput {
   cols: number;
   rows: number;
-  /** One entry per module bar, row-major (matches TankModuleGrid). */
+  /** Preview states in module position order, starting at position 1. */
   modules: TankModuleState[];
   /** Tank PDU state; when false every populated module reads offline. */
   on: boolean;

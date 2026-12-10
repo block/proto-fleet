@@ -7,7 +7,11 @@ import type { useContainerOverview } from "../hooks/useContainerOverview";
 import type { useEquipmentCommand } from "../hooks/useEquipmentCommand";
 import ContainerPage from "./ContainerPage";
 import { ContainerSchema } from "@/protoFleet/api/generated/containers/v1/containers_pb";
-import { EntityKind, InventoryItemSchema } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
+import {
+  EntityKind,
+  EntityRefSchema,
+  InventoryItemSchema,
+} from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import {
   FrigateRolloutPhase,
   FrigateUpdateState,
@@ -105,6 +109,71 @@ beforeEach(() => {
 });
 
 describe("native container detail", () => {
+  it("keeps unavailable placements outside the grid and shows reported position numbers", () => {
+    const data = mocks.load("ct1").data!;
+    const current = data.modules[0];
+    data.modules.unshift(
+      create(InventoryItemSchema, {
+        ...current,
+        ref: create(EntityRefSchema, { kind: EntityKind.MODULE, id: 90n }),
+        name: "Retired module",
+        state: "retired",
+      }),
+    );
+    data.modules.push(
+      create(InventoryItemSchema, {
+        ...current,
+        ref: create(EntityRefSchema, { kind: EntityKind.MODULE, id: 92n }),
+        name: "Second current module",
+      }),
+      create(InventoryItemSchema, {
+        ...current,
+        ref: create(EntityRefSchema, { kind: EntityKind.MODULE, id: 93n }),
+        name: "Module outside the tank grid",
+        position: 17,
+      }),
+      create(InventoryItemSchema, {
+        ...current,
+        ref: create(EntityRefSchema, { kind: EntityKind.MODULE, id: 94n }),
+        name: "Module without a position",
+        position: 0,
+      }),
+    );
+    data.tanks[0].assetCount = 4n;
+    renderPage();
+    const grid = within(screen.getByRole("group", { name: "Tank 1 module positions" }));
+    expect(grid.getAllByTestId("tank-module")).toHaveLength(1);
+    expect(grid.getByRole("button", { name: /Tank 1 module 1.*View module/ })).toBeInTheDocument();
+    const unplaced = within(screen.getByRole("group", { name: "Modules without a known position" }));
+    const duplicate = unplaced.getByRole("button", { name: /Second current module.*View module/ });
+    const outOfRange = unplaced.getByRole("button", { name: /Module outside the tank grid.*View module/ });
+    const missing = unplaced.getByRole("button", { name: /Module without a position.*View module/ });
+    expect(within(duplicate).getByText("01")).toBeVisible();
+    expect(within(outOfRange).getByText("17")).toBeVisible();
+    expect(within(missing).getByText("—")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Retired module.*View module/ })).not.toBeInTheDocument();
+    fireEvent.click(outOfRange);
+    expect(screen.getByTestId("location")).toHaveTextContent("/containers/ct1/tanks/81/modules/93");
+  });
+
+  it.each([
+    ["status", "Loading hashboard readings…", {}, "unknown"],
+    [
+      "alert",
+      "Some hashboard readings are unavailable. Module health counts may be incomplete.",
+      { "91": { error: "Offline" } },
+      "unknown",
+    ],
+  ] as const)("shows a board-read %s while keeping its independent hashing total", (role, text, hashboards, state) => {
+    const data = mocks.load("ct1").data!;
+    data.modules[0].state = "active";
+    data.hashboards = hashboards;
+    renderPage();
+    expect(screen.getByText(text)).toHaveAttribute("role", role);
+    expect(screen.getByTestId("tank-module")).toHaveAttribute("data-module-state", state);
+    expect(screen.getByText("1 module hashing")).toBeInTheDocument();
+  });
+
   it("shows the plant alarms panel only when the controller reports alarm state", () => {
     const container = mocks.load("ct1").data!.container;
     const { unmount } = renderPage();

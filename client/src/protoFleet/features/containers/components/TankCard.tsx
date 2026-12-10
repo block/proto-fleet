@@ -1,16 +1,17 @@
 import clsx from "clsx";
 import type { ModuleActionType } from "./moduleActions";
 import TankModuleGrid, { type ModuleSlot, type TankModuleState } from "./TankModuleGrid";
+import { previewModuleSlots } from "./tankModuleSlots";
 import { InfoInverted } from "@/shared/assets/icons";
 import { iconSizes } from "@/shared/assets/icons/constants";
 import Switch from "@/shared/components/Switch";
 
 interface TankCardProps {
   label: string;
-  /** Module-bar grid dimensions. A tank of 16 modules renders as 8 × 2. */
+  /** A tank of 16 modules renders as 8 × 2. */
   cols: number;
   rows: number;
-  /** One entry per module bar (two-state: healthy vs needs-attention). */
+  /** Preview states in module position order. */
   modules: TankModuleState[];
   on: boolean | undefined;
   toggleDisabled?: boolean;
@@ -27,20 +28,13 @@ interface TankCardProps {
   reportingSummary?: string[];
   onClick?: () => void;
   /**
-   * When supplied, each module bar becomes an action-menu trigger (View +
-   * Blink LEDs / Reboot / Sleep), called with the module's row-major index and
-   * the chosen action.
+   * Opens an action menu for each module. Reports the module index and action.
    */
   onModuleAction?: (moduleIndex: number, action: ModuleActionType) => void;
 }
 
 /**
- * A single tank on the container overview. Its body is the distinct
- * TankModuleGrid visual (tall, spaced module bars) — the tank analogue of the
- * rack-detail RackHealthModule, deliberately NOT the dense fleet MiniRackGrid.
- * Header pairs the power toggle with a circular info button; the footer spreads
- * the readouts across the card width. When the tank is off the body dims to
- * signal the inactive state without dropping the readouts.
+ * Shows the tank diagram and its readouts on the container overview.
  */
 const TankCard = ({
   label,
@@ -109,7 +103,6 @@ const TankCard = ({
         ))}
       </div>
 
-      {/* Module bars */}
       <div
         className={clsx(
           "px-5 pt-6 pb-5",
@@ -120,10 +113,9 @@ const TankCard = ({
         <TankModuleGrid
           cols={cols}
           rows={rows}
-          modules={modules}
           label={label}
           onModuleAction={onModuleAction}
-          slots={slots}
+          slots={slots ?? previewModuleSlots(cols, rows, modules, label, on)}
           onSelectModule={onSelectModule}
         />
       </div>

@@ -21,10 +21,10 @@ export interface SubtankDetailProps {
   /** Optional subtitle under the title (e.g. cooling type), like the rack page's zone. */
   subtitle?: string;
   kpis: SubtankKpi[];
-  /** Module-bar grid dimensions (a 16-module tank reads as 8 × 2). */
+  /** A tank of 16 modules uses eight columns and two rows. */
   rows: number;
   cols: number;
-  /** One entry per module bar, row-major — the same array the overview TankCard renders. */
+  /** Preview states in module position order, starting at position 1. */
   modules: TankModuleState[];
   /** Tank PDU state; when false every populated module reads offline. */
   on: boolean | undefined;
@@ -112,7 +112,6 @@ const SubtankDetail = ({
         padding=""
       />
 
-      {/* Health overview — the tank's own 3-segment module bars + breakdown */}
       <section data-testid="subtank-detail-health">
         <TankHealthModule
           rows={rows}

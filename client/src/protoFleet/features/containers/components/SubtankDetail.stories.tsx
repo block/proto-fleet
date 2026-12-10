@@ -31,8 +31,7 @@ function makeModules(total: number, attention = 0, seed = 7): TankModuleState[] 
   return seededShuffle(modules, seed);
 }
 
-// A 16-module tank reads as 8 columns × 2 rows in the rack-detail grid, the same
-// layout its overview tank card uses.
+// Both Fleet tank diagrams use eight columns and two rows.
 const TANK_COLS = 8;
 const TANK_ROWS = 2;
 const MODULES_PER_TANK = TANK_COLS * TANK_ROWS;
@@ -76,8 +75,7 @@ function makeMetrics(): Metric[] {
 
 const metrics = makeMetrics();
 
-// Tank 2 on the overview — 14/16 modules healthy, two need attention. modules
-// is the same row-major array the overview TankCard renders.
+// Tank 2 has 14 healthy modules and two modules that need attention.
 const tank2Modules = makeModules(MODULES_PER_TANK, 2, 23);
 
 const baseProps: SubtankDetailProps = {
@@ -113,7 +111,7 @@ const meta: Meta<typeof SubtankDetail> = {
     docs: {
       description: {
         component:
-          "Tank detail presentation with breadcrumbs, KPIs, tank health, and performance charts. Outlined module cards follow the ProtoOS drawing with numbering from the bottom left and status markers shared with the legend. Hashboard outlines remain neutral pending Fleet hashboard data in #163. These presentation stories demonstrate optional module action menus; the native Fleet page opens collected module history and offers no device commands.",
+          "Tank detail preview with module status, hashboard slots, and performance charts. Even positions appear in the top row. Odd positions appear in the bottom row. The preview shows an optional module action menu.",
       },
     },
   },

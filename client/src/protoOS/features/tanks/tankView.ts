@@ -12,22 +12,38 @@ export const statusLabels: Record<ModuleStatus, string> = {
   unknown: "Unknown",
 };
 
+export const boardDisconnected = (board: HashboardTelemetry | undefined) =>
+  board?.disconnected ?? (board?.health === "offline" && !board.isolated);
+
+export function boardHasHealthIssue(board: HashboardTelemetry | undefined) {
+  if (!board) return false;
+  if (board.faultSeverity || board.health === "fault" || board.miningStatus === "error") return true;
+  if (board.health !== "degraded") return false;
+  // MDK can report degraded health while a board starts, even without an issue.
+  return board.miningStatus !== "poweringOn" || board.faultSeverity !== null || (board.reportedIssueCount ?? 0) > 0;
+}
+
 export const boardStatus = (board: HashboardTelemetry | undefined): ModuleStatus => {
   if (!board) return "unknown";
-  if (board.isolated) return "isolated";
-  if (board.health === "fault" || board.health === "degraded" || board.miningStatus === "error") return "attention";
-  if (board.miningStatus === "stopped" || board.miningStatus === "curtailed") return "sleeping";
-  if (board.health === "offline") return "offline";
+  if (boardDisconnected(board)) return board.faultSeverity ? "attention" : "offline";
+  const sleeping = board.miningStatus === "stopped" || board.miningStatus === "curtailed";
+  if (board.isolated && !sleeping) return "isolated";
+  if (boardHasHealthIssue(board)) return "attention";
+  if (sleeping) return "sleeping";
   if (board.health === "ok" && board.miningStatus === "mining") return "healthy";
   return "unknown";
 };
 
-export const moduleStatus = (boards: (HashboardTelemetry | undefined)[]): ModuleStatus => {
+export const moduleStatus = (boards: (HashboardTelemetry | undefined)[], hasUnknownSlots = false): ModuleStatus => {
   if (!boards.length) return "unknown";
   const statuses = boards.map(boardStatus);
   if (statuses.includes("attention")) return "attention";
-  if (statuses.includes("offline")) return "offline";
-  if (statuses.includes("unknown")) return "unknown";
+  if (statuses.includes("offline")) {
+    if (!hasUnknownSlots && statuses.every((status) => status === "offline")) return "offline";
+    if (statuses.includes("healthy") || statuses.includes("sleeping")) return "attention";
+    return "unknown";
+  }
+  if (hasUnknownSlots || statuses.includes("unknown")) return "unknown";
   if (statuses.every((status) => status === "isolated")) return "isolated";
   if (statuses.every((status) => status === "sleeping")) return "sleeping";
   return statuses.every((status) => status === "healthy") ? "healthy" : "attention";
@@ -44,33 +60,19 @@ export const tankModules = (tank: TankNode, topology: ContainerTopology) =>
 export const moduleHashboards = (module: ModuleNode, topology: Topology) =>
   module.hashboardIds.map((id) => topology.hashboards.get(id)).filter((board) => board !== undefined);
 
+export function moduleBoardCoverage(module: ModuleNode, topology: Topology) {
+  const boards = moduleHashboards(module, topology);
+  const mappedSlots = new Set(boards.map((board) => board.location?.slot));
+  const missingSlots = [1, 2, 3].filter((slot) => !mappedSlots.has(slot));
+  return {
+    boards,
+    hasUnknownSlots: missingSlots.some((slot) => !module.unmappedHashboardSlots?.includes(slot)),
+  };
+}
+
 export const tankMiningScope = (tank: TankNode, modules: ModuleNode[]): MiningScope | undefined => {
   if (!Number.isSafeInteger(tank.slot) || !modules.length || modules.length !== tank.moduleIds.length) return undefined;
   if (modules.some((module) => !Number.isSafeInteger(module.location?.moduleSlot))) return undefined;
   // An empty scope means the entire container to CT1. Never send it for a tank action.
   return { modules: modules.map((module) => ({ tank: tank.slot!, module: module.location!.moduleSlot! })) };
-};
-
-const DEFAULT_COLUMNS = 8;
-const DEFAULT_ROWS = 2;
-
-export const tankGrid = (tank: TankNode, modules: ModuleNode[]) => {
-  const highestSlot = modules.reduce((max, module) => Math.max(max, module.location?.moduleSlot ?? 0), 0);
-  const columns = tank.moduleLayout?.columns ?? DEFAULT_COLUMNS;
-  const rows = tank.moduleLayout?.rows ?? Math.max(DEFAULT_ROWS, Math.ceil(highestSlot / columns));
-  const numbering = tank.moduleLayout?.numbering ?? "rowMajor";
-  return {
-    columns,
-    rows,
-    positions: modules.map((module) => {
-      const slot = module.location?.moduleSlot;
-      if (!slot || slot < 1 || slot > rows * columns) return undefined;
-      const index = slot - 1;
-      return {
-        column: numbering === "columnMajor" ? Math.floor(index / rows) + 1 : (index % columns) + 1,
-        // The drawing is viewed from the service side: module 01 is at bottom left.
-        row: rows - (numbering === "columnMajor" ? index % rows : Math.floor(index / columns)),
-      };
-    }),
-  };
 };

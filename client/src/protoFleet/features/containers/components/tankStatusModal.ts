@@ -12,12 +12,12 @@ import { countLabel, pluralize } from "@/shared/utils/countLabel";
 export interface TankStatusInput {
   label: string;
   on: boolean | undefined;
-  /** Grid dimensions; the card renders exactly cols * rows module slots. */
+  /** Grid dimensions for the tank preview. */
   cols: number;
   rows: number;
   /**
-   * Module states in row-major order. Missing entries read unknown, matching
-   * TankModuleGrid; entries beyond cols * rows are not rendered or counted.
+   * Preview states in module position order, starting at position 1.
+   * Missing entries count as unknown. The total is cols × rows.
    */
   modules: TankModuleState[];
   /** Temperature readout mirroring the card footer, e.g. "65.5°". */

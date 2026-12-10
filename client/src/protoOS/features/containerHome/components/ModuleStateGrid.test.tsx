@@ -1,6 +1,6 @@
 import { MemoryRouter } from "react-router-dom";
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import type { ModuleGrid } from "../types";
 import ModuleStateGrid from "./ModuleStateGrid";
 
@@ -24,13 +24,14 @@ describe("ModuleStateGrid", () => {
     } as ModuleGrid;
     render(
       <MemoryRouter>
-        <ModuleStateGrid grid={grid} />
+        <ModuleStateGrid grid={grid} onSelectModule={vi.fn()} />
       </MemoryRouter>,
     );
     const healthy = screen.getByRole("button", { name: "Tank 1 module 1, Hashing" });
     const faulty = screen.getByRole("button", { name: "Tank 1 module 2, Needs attention" });
     expect(within(healthy).queryByTestId("module-state-marker")).toBeNull();
     expect(within(faulty).getByTestId("module-state-marker")).toBeInTheDocument();
+    expect(screen.getByText("1 module needs attention")).toBeInTheDocument();
   });
   it("keeps six tanks in a three-column layout with numbered modules", () => {
     const grid: ModuleGrid = {
@@ -46,7 +47,7 @@ describe("ModuleStateGrid", () => {
     };
     render(
       <MemoryRouter>
-        <ModuleStateGrid grid={grid} />
+        <ModuleStateGrid grid={grid} onSelectModule={vi.fn()} />
       </MemoryRouter>,
     );
     const diagram = screen.getByLabelText("Tank layout");
@@ -73,9 +74,26 @@ describe("ModuleStateGrid", () => {
   });
 });
 
+it("keeps an unpositioned module selectable outside the physical grid", () => {
+  const unpositioned = { ...module(2, "attention"), position: undefined };
+  const onSelectModule = vi.fn();
+  const grid: ModuleGrid = {
+    counts: { healthy: 1, attention: 1, offline: 0, sleeping: 0, unknown: 0 },
+    tanks: [{ id: "tank:1", label: "Tank 1", columns: 8, rows: 2, modules: [module(1, "healthy"), unpositioned] }],
+  };
+  render(<ModuleStateGrid grid={grid} onSelectModule={onSelectModule} />);
+
+  const tank = screen.getByRole("region", { name: "Tank 1" });
+  const map = within(tank).getByLabelText("Tank 1 module positions");
+  expect(within(map).getAllByRole("button")).toHaveLength(1);
+  const unknownPosition = within(tank).getByRole("group", { name: "Modules without a known position" });
+  fireEvent.click(within(unknownPosition).getByRole("button", { name: "Tank 1 module 2, Needs attention" }));
+  expect(onSelectModule).toHaveBeenCalledWith(unpositioned.id);
+});
+
 it("renders blank slots, offline dots, and unknown question marks without moving modules", () => {
   const grid: ModuleGrid = {
-    counts: { healthy: 0, attention: 0, offline: 1, sleeping: 1, unknown: 1 },
+    counts: { healthy: 0, attention: 1, offline: 1, sleeping: 1, unknown: 1 },
     tanks: [
       {
         id: "tank:1",
@@ -83,17 +101,18 @@ it("renders blank slots, offline dots, and unknown question marks without moving
         columns: 8,
         rows: 2,
         modules: [
-          { ...module(1, "offline"), boards: ["healthy", "empty", "offline"] },
+          { ...module(1, "offline"), boards: ["offline", "empty", "offline"] },
           { ...module(2, "unknown"), boards: ["empty", "empty", "empty"] },
           { ...module(3, "unknown"), boards: ["healthy", "unknown", "healthy"] },
-          { ...module(4, "sleeping"), boards: ["sleeping", "attention", "sleeping"] },
+          { ...module(4, "sleeping"), boards: ["sleeping", "sleeping", "sleeping"] },
+          { ...module(5, "attention"), boards: ["sleeping", "attention", "sleeping"] },
         ],
       },
     ],
   };
   render(
     <MemoryRouter>
-      <ModuleStateGrid grid={grid} />
+      <ModuleStateGrid grid={grid} onSelectModule={vi.fn()} />
     </MemoryRouter>,
   );
   const emptyModule = screen.getByRole("button", { name: "Tank 1 module 2, No boards mapped" });
@@ -116,7 +135,8 @@ it("renders blank slots, offline dots, and unknown question marks without moving
   const sleeping = screen.getByRole("button", { name: /module 4, Sleeping/ });
   expect(within(sleeping).getAllByTestId("module-state-marker")).toHaveLength(1);
   expect(within(sleeping).getByTestId("module-state-marker").querySelector(".bg-intent-info-fill")).toBeInTheDocument();
-  expect(sleeping.querySelector('[data-board-state="attention"]')).toHaveClass("bg-intent-critical-80");
+  const faulty = screen.getByRole("button", { name: /module 5, Needs attention/ });
+  expect(faulty.querySelector('[data-board-state="attention"]')).toHaveClass("bg-intent-critical-80");
 });
 
 it.each(["critical", "warning"] as const)("shows %s PSU faults beside empty module numbers", (severity) => {
@@ -132,7 +152,7 @@ it.each(["critical", "warning"] as const)("shows %s PSU faults beside empty modu
       },
     ],
   };
-  render(<ModuleStateGrid grid={grid} />);
+  render(<ModuleStateGrid grid={grid} onSelectModule={vi.fn()} />);
   const tile = screen.getByRole("button", { name: "Tank 1 module 1, Needs attention, No boards mapped" });
   expect(tile).toHaveTextContent("01");
   expect(within(tile).getByTestId("module-state-marker").firstElementChild).toHaveClass(`bg-intent-${severity}-fill`);
