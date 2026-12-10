@@ -753,8 +753,9 @@ triggering by default.
 The pair also simulates ProtoOS package updates without Flotilla: a manifest
 with `package=SERVER_UPDATE_PACKAGE_PROTO_OS` and
 `coordination=SERVER_UPDATE_COORDINATION_SELF`. Support reports
-`proto_os_self_supported=true` and the accepted release repositories
-(`btc-mining/proto-fleet-internal` and `block/proto-fleet`). Each controller
+`proto_os_self_supported=true` and the release repositories that Frigate
+accepts: `block/proto-fleet` and the archived
+`btc-mining/proto-fleet-internal`. Each controller
 starts with no `proto-os` package installed and serves the bundled copy.
 
 - Begin refuses a manifest with `UPDATE_MANIFEST_INVALID` when the release
