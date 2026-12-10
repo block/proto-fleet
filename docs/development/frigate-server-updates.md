@@ -58,6 +58,13 @@ drive the install steps.
   controller's stored token on its CT1 gRPC connection (port 9095), but it cannot
   yet pair an HA pair whose controllers have `server.mdk_auth.enabled`. See
   [the gRPC transport guide](ct1-grpc.md) for the token and its limits.
+- **A ProtoOS update needs controllers with MDK auth.** A controller accepts a
+  ProtoOS package from Fleet only when it has `server.mdk_auth` enabled, and
+  Fleet must have the token of that controller. Fleet cannot yet pair an HA
+  pair whose controllers require a token (see
+  [Endpoints and credentials](ct1-grpc.md#endpoints-and-credentials)). Thus
+  Fleet cannot yet update ProtoOS on an HA pair that it must pair with a token.
+  A controller software update does not need MDK auth.
 - **A container behind a Fleet Node needs a node with command protocol V20.**
   For an older node, `GetSupport` and every update call return
   `FailedPrecondition` with a message that tells the operator to upgrade the
@@ -477,6 +484,14 @@ with a signed release statement. Fleet uploads, lists and deletes it with the
 same calls as a controller software package. `FrigatePackage.kind` is
 `FRIGATE_PACKAGE_KIND_PROTO_OS`.
 
+A controller accepts a ProtoOS package from Fleet only when it has
+`server.mdk_auth` enabled, and Fleet must have its token. While
+`server.mdk_auth` is disabled, update support reports
+`proto_os_self_supported` as false, and the controller refuses each copy with
+`UPDATE_MDK_AUTH_REQUIRED`. Fleet cannot yet pair an HA pair whose controllers
+require a token; see
+[Requirements and limits](#requirements-and-limits).
+
 ### Upload
 
 Fleet applies these rules to a statement with package `proto-os`, in addition
@@ -502,7 +517,10 @@ the signature against their ProtoOS release keys.
 
 - answer, and run no update job of either kind;
 - accept ProtoOS packages from Fleet (`proto_os.self_supported`), else
-  `FLEET_PROTOOS_UNSUPPORTED` with the controller's support message;
+  `FLEET_PROTOOS_UNSUPPORTED`. The reason includes the controller's reason
+  (`proto_os_self_support_message`), for example a disabled
+  `server.mdk_auth`. When the controller gives no reason, the reason tells the
+  operator to update the controller software;
 - allow remote triggers, else `FLEET_REMOTE_TRIGGER_DISABLED`. Each
   controller checks this switch again when a copy commits;
 - accept releases from the statement's repository, else
@@ -557,6 +575,12 @@ controller's message in its error message. Fleet does not send the copy again.
 The cleanup sweep aborts the uncommitted copy. A controller that committed its
 copy before the refusal continues its install to the end.
 
+A controller with `server.mdk_auth` disabled refuses a copy with
+`UPDATE_MDK_AUTH_REQUIRED`. The refusal can come when the copy begins and when
+it commits, directly or through a Fleet Node. Fleet handles it as every staging
+refusal: the job fails at once with that code and the controller's message,
+and Fleet does not send the copy again.
+
 While a controller installs a committed ProtoOS copy, it refuses an abort of
 that copy with `UPDATE_ACTIVE_JOB`. The cleanup sweep counts this refusal as
 done, as it counts every refusal, and does not ask that controller again.
@@ -610,7 +634,10 @@ maintenance-served status path.
 The fake pair also simulates ProtoOS installs. Set
 `CT1_PROTOOS_TRUSTED_KEY_FILES` to the ProtoOS release public keys, and put
 the same keys in `FRIGATE_UPDATE_PROTOOS_RELEASE_KEYS_DIR`. See the README of
-`server/fake-ct1` for the ProtoOS fault switches.
+`server/fake-ct1` for the ProtoOS fault switches. The fake has no MDK
+authentication and accepts ProtoOS packages by default. Set
+`CT1_PROTOOS_FAULT_MDK_AUTH_DISABLED` to make it refuse them, as real Frigate
+does with `server.mdk_auth` disabled.
 
 The domain tests (`server/internal/domain/frigateupdate`) cover the runner
 against an in-memory controller pair, for both package kinds. Three tests use
@@ -629,6 +656,9 @@ stages a ProtoOS package on the same path and reads the install of each
 controller. `TestCT1SimulatorProtoOSCommitRefusalThroughNode` makes the
 controllers refuse the commit on the same path, and checks that each refusal
 reaches Fleet with its reason, code and message.
+`TestCT1SimulatorProtoOSWithoutMDKAuthThroughNode` disables MDK auth on the
+fake pair. It checks that the controllers' reason reaches Fleet in update
+support, and that each copy is refused with `UPDATE_MDK_AUTH_REQUIRED`.
 
 ## Operating notes
 
