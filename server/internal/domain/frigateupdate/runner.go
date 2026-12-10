@@ -401,15 +401,11 @@ func (s *Service) forget(id uuid.UUID) {
 func manifestFor(job sqlc.FrigateUpdateJob, pkg sqlc.GetFrigateUpdatePackageRow, instanceID string) sdk.FrigateManifest {
 	expected := append([]string(nil), job.ExpectedInstanceIds...)
 	sort.Strings(expected)
-	rules := PackageKind(pkg.Kind).rules()
-	tag, asset := rules.releaseTag(pkg.Version)
-	return sdk.FrigateManifest{
+	m := sdk.FrigateManifest{
 		JobID:               job.ID.String(),
 		InstanceID:          instanceID,
 		ExpectedInstanceIDs: expected,
-		ReleaseTag:          tag,
-		AssetName:           asset,
-		Package:             rules.manifest,
+		Package:             sdk.FrigatePackageFrigate,
 		TargetVersion:       pkg.Version,
 		SHA256:              pkg.Sha256,
 		SizeBytes:           pkg.SizeBytes,
@@ -418,6 +414,11 @@ func manifestFor(job sqlc.FrigateUpdateJob, pkg sqlc.GetFrigateUpdatePackageRow,
 		ReleaseStatement:    pkg.Statement,
 		ReleaseSignature:    pkg.Signature,
 	}
+	if PackageKind(pkg.Kind) == PackageKindProtoOS {
+		tag, _ := sdk.ProtoOSReleaseTag(pkg.Version)
+		m.Package, m.ReleaseTag, m.AssetName = sdk.FrigatePackageProtoOS, tag, sdk.ProtoOSAssetName(tag)
+	}
+	return m
 }
 
 // stageJob copies the package to every controller that does not have it yet.

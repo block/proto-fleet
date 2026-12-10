@@ -682,12 +682,14 @@ func (s *Service) logTransition(ctx context.Context, before, after sqlc.FrigateU
 		slog.Warn("frigate update activity lookup failed", "job_id", after.ID, "error", err)
 		kind = PackageKindFrigate
 	}
-	rules := kind.rules()
-	noun := rules.noun
+	noun := kind.rules().noun
 	switch after.State {
 	case StateRunning:
-		s.logJobEvent(ctx, after, kind, "frigate_update_running",
-			fmt.Sprintf(rules.runningEntry, after.TargetVersion), activitymodels.ResultSuccess, "")
+		entry := fmt.Sprintf("The controller accepted the update to %s", after.TargetVersion)
+		if kind == PackageKindProtoOS {
+			entry = fmt.Sprintf("The controllers committed the package for ProtoOS %s and are installing it", after.TargetVersion)
+		}
+		s.logJobEvent(ctx, after, kind, "frigate_update_running", entry, activitymodels.ResultSuccess, "")
 	case StateSucceeded:
 		s.logJobEvent(ctx, after, kind, "frigate_update_succeeded",
 			fmt.Sprintf("%s updated to %s", sentenceCase(noun), after.TargetVersion), activitymodels.ResultSuccess, "")

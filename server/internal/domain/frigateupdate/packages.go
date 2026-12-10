@@ -162,7 +162,10 @@ func (s *Service) ValidateUploadStatement(ctx context.Context, statement, signat
 
 // maxPackageSize is the largest package of a kind that Fleet accepts.
 func (s *Service) maxPackageSize(kind PackageKind) int64 {
-	return min(s.cfg.MaxPackageSize, kind.rules().maxSize)
+	if kind == PackageKindProtoOS {
+		return min(s.cfg.MaxPackageSize, maxProtoOSPackageBytes)
+	}
+	return min(s.cfg.MaxPackageSize, frigaterelease.MaxPackageBytes)
 }
 
 func validateFilename(name string) error {
@@ -202,8 +205,10 @@ func (s *Service) checkRelease(statement, signature, publicKey []byte, filename 
 		return ReleaseCheck{}, fleeterror.NewInvalidArgumentErrorf("release statement rejected: %v", err)
 	}
 	kind := kindOfStatement(parsed)
-	if err := kind.rules().checkUpload(parsed, filename); err != nil {
-		return ReleaseCheck{}, err
+	if kind == PackageKindProtoOS {
+		if err := checkProtoOSUpload(parsed, filename); err != nil {
+			return ReleaseCheck{}, err
+		}
 	}
 	if limit := s.maxPackageSize(kind); parsed.Size > limit {
 		return ReleaseCheck{}, fleeterror.NewInvalidArgumentErrorf("package size exceeds the maximum allowed size (%d bytes)", limit)
@@ -327,7 +332,6 @@ func (s *Service) ImportPackage(ctx context.Context, in ImportInput) (ImportResu
 		return ImportResult{}, err
 	}
 	statement := check.Statement
-	rules := check.Kind.rules()
 
 	stat, err := os.Stat(in.StagedPath)
 	if err != nil {
@@ -350,7 +354,9 @@ func (s *Service) ImportPackage(ctx context.Context, in ImportInput) (ImportResu
 	if err := control.Matches(statement); err != nil {
 		return ImportResult{}, fleeterror.NewInvalidArgumentErrorf("package does not match the signed release statement: %v", err)
 	}
-	if rules.exactControlVersion && control.Version != statement.Version {
+	// A controller software package may add a Debian revision to the
+	// statement version; a ProtoOS package may not.
+	if check.Kind == PackageKindProtoOS && control.Version != statement.Version {
 		return ImportResult{}, fleeterror.NewInvalidArgumentErrorf("package version is %q, but the signed release statement says %q", control.Version, statement.Version)
 	}
 
@@ -396,7 +402,7 @@ func (s *Service) ImportPackage(ctx context.Context, in ImportInput) (ImportResu
 		return ImportResult{}, fleeterror.NewInternalErrorf("failed to record the package: %v", err)
 	}
 
-	description := fmt.Sprintf("Uploaded %s %s (%s)", rules.noun, statement.Version, statement.Architecture)
+	description := fmt.Sprintf("Uploaded %s %s (%s)", check.Kind.rules().noun, statement.Version, statement.Architecture)
 	if check.Signature == SignatureUnverified {
 		description += ", signature not verified"
 	}
