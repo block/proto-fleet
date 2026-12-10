@@ -25,6 +25,7 @@ const (
 	protoOSArchitecture     = "all"
 	maxProtoOSTagBytes      = 128
 	protoOSUnsupportedText  = "this Frigate does not accept self-coordinated proto-os packages"
+	protoOSMDKAuthText      = "server.mdk_auth is disabled; a direct caller cannot stage proto-os packages"
 	protoOSQueuedMessage    = "Waiting for the update helper to verify the package."
 	protoOSInstallingFormat = "Installing proto-os %s."
 )
@@ -65,6 +66,20 @@ func cloneProtoOSJob(job *mdk.ProtoOSPackageJob) *mdk.ProtoOSPackageJob {
 		return nil
 	}
 	return proto.Clone(job).(*mdk.ProtoOSPackageJob)
+}
+
+// protoOSSelfSupportMessageLocked is proto_os_self_support_message.
+func (s *updateSim) protoOSSelfSupportMessageLocked() string {
+	if s.cfg.Faults.ProtoOSMDKAuthDisabled {
+		return protoOSMDKAuthText
+	}
+	return ""
+}
+
+// mdkAuthRequired is Frigate's refusal of a proto-os copy from a direct caller
+// while server.mdk_auth is disabled.
+func mdkAuthRequired() error {
+	return refusal(codes.FailedPrecondition, "UPDATE_MDK_AUTH_REQUIRED", protoOSMDKAuthText)
 }
 
 func (s *updateSim) protoOSSupportMessageLocked() string {
@@ -133,19 +148,25 @@ func (s *updateSim) validateProtoOSManifestLocked(m *mdk.ServerUpdateManifest) e
 	if s.cfg.Faults.ProtoOSSelfUnsupported {
 		return status.Error(codes.FailedPrecondition, protoOSUnsupportedText)
 	}
+	if s.cfg.Faults.ProtoOSMDKAuthDisabled {
+		return mdkAuthRequired()
+	}
 	if s.cfg.Faults.RemoteTriggerDisabled {
 		return refusal(codes.FailedPrecondition, "UPDATE_REMOTE_TRIGGER_DISABLED", "update.allow_remote_trigger is off")
 	}
 	return nil
 }
 
-// checkProtoOSCommitLocked refuses the commit of a proto-os copy when remote
-// triggers are off at that moment, or when inst already holds a job. A refused
-// copy stays uncommitted until Abort.
+// checkProtoOSCommitLocked refuses the commit of a proto-os copy when MDK auth
+// is disabled or remote triggers are off at that moment, or when inst already
+// holds a job. A refused copy stays uncommitted until Abort.
 func (s *updateSim) checkProtoOSCommitLocked(inst *updateInstance) error {
 	if s.cfg.Faults.ProtoOSRemoteTriggerOffAtCommit {
 		s.cfg.Faults.ProtoOSRemoteTriggerOffAtCommit = false
 		s.cfg.Faults.RemoteTriggerDisabled = true
+	}
+	if s.cfg.Faults.ProtoOSMDKAuthDisabled {
+		return mdkAuthRequired()
 	}
 	if s.cfg.Faults.RemoteTriggerDisabled {
 		return refusal(codes.FailedPrecondition, "UPDATE_REMOTE_TRIGGER_DISABLED", "update.allow_remote_trigger is off")

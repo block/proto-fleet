@@ -70,6 +70,10 @@ type updateFaults struct {
 	// ProtoOSSelfUnsupported models a Frigate that does not accept a
 	// self-coordinated proto-os manifest.
 	ProtoOSSelfUnsupported bool
+	// ProtoOSMDKAuthDisabled models a Frigate with server.mdk_auth disabled:
+	// it refuses a proto-os copy from a direct caller when the copy begins and
+	// when it commits. Controller software updates do not change.
+	ProtoOSMDKAuthDisabled bool
 	// ProtoOSInstallFails makes every proto-os install fail after verification.
 	ProtoOSInstallFails bool
 	// ProtoOSRemoteTriggerOffAtCommit turns RemoteTriggerDisabled on when the
@@ -617,8 +621,9 @@ func (s *updateSim) supportFor(instanceID string) (*mdk.GetServerUpdateSupportRe
 		TrustedReleaseKeyIds:       keys,
 		SelfCoordinationSupported:  !s.cfg.Faults.SelfCoordinationUnsupported,
 		RemoteTriggerAllowed:       !s.cfg.Faults.RemoteTriggerDisabled,
-		ProtoOsSelfSupported:       !s.cfg.Faults.ProtoOSSelfUnsupported,
+		ProtoOsSelfSupported:       !s.cfg.Faults.ProtoOSSelfUnsupported && !s.cfg.Faults.ProtoOSMDKAuthDisabled,
 		ProtoOsSupportMessage:      s.protoOSSupportMessageLocked(),
+		ProtoOsSelfSupportMessage:  s.protoOSSelfSupportMessageLocked(),
 		ProtoOsInstalledVersion:    inst.protoOS.installed,
 		ProtoOsServed:              proto.Clone(inst.protoOS.served).(*mdk.ProtoOSBundleStatus),
 		ProtoOsJob:                 cloneProtoOSJob(inst.protoOS.job),

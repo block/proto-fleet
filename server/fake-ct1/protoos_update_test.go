@@ -429,3 +429,48 @@ func TestCompareDebianVersions(t *testing.T) {
 		}
 	}
 }
+
+func TestProtoOSIsRefusedWhileMDKAuthIsDisabled(t *testing.T) {
+	ctx := context.Background()
+	pkg := testPackage(900)
+
+	t.Run("support and begin", func(t *testing.T) {
+		h, key := newProtoOSHarness(t, func(cfg *updateSimConfig) { cfg.Faults.ProtoOSMDKAuthDisabled = true })
+		for i := range h.states {
+			support := h.support(i)
+			if support.GetProtoOsSelfSupported() || support.GetProtoOsSelfSupportMessage() != protoOSMDKAuthText || support.GetProtoOsSupportMessage() != "" {
+				t.Fatalf("support of controller %d = %v", i, support)
+			}
+		}
+		_, err := h.update(0).BeginServerUpdateStage(ctx, &mdk.BeginServerUpdateStageRequest{Manifest: protoOSManifest(t, key, protoOSJobA, "ct1-a", "v0.6.2", pkg, nil)})
+		requireRefusal(t, err, codes.FailedPrecondition, "UPDATE_MDK_AUTH_REQUIRED")
+		if msg := status.Convert(err).Message(); msg != protoOSMDKAuthText {
+			t.Fatalf("message = %q", msg)
+		}
+	})
+
+	t.Run("commit", func(t *testing.T) {
+		h, key := newProtoOSHarness(t, nil)
+		m := protoOSManifest(t, key, protoOSJobA, "ct1-a", "v0.6.2", pkg, nil)
+		fingerprint := h.fillProtoOSCopy(0, m, pkg)
+		h.sim.setFaults(func(f *updateFaults) { f.ProtoOSMDKAuthDisabled = true })
+
+		_, err := h.update(0).CommitServerUpdateStage(ctx, &mdk.CommitServerUpdateStageRequest{JobId: protoOSJobA, ManifestSha256: fingerprint})
+
+		requireRefusal(t, err, codes.FailedPrecondition, "UPDATE_MDK_AUTH_REQUIRED")
+		if support := h.support(0); support.GetProtoOsJob() != nil || support.GetProtoOsInstalledVersion() != "" {
+			t.Fatalf("a refused commit started an install: %v", support)
+		}
+	})
+
+	t.Run("controller software update", func(t *testing.T) {
+		h, _ := newProtoOSHarness(t, func(cfg *updateSimConfig) {
+			cfg.Faults.ProtoOSMDKAuthDisabled = true
+			cfg.StepDelay = time.Hour
+		})
+		const frigateJob = "b1b2c3d4-0000-4000-8000-000000000004"
+		if _, err := h.update(0).StartServerUpdate(ctx, startRequest(frigateJob, h.stageBoth(frigateJob, pkg))); err != nil {
+			t.Fatalf("start = %v", err)
+		}
+	})
+}

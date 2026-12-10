@@ -92,7 +92,8 @@ func envDuration(key string, fallback time.Duration) (time.Duration, error) {
 //	                                  STALE_CONTACT, DRIVER_REBOOT (booleans),
 //	                                  MIGRATE_FAILURES (count), COOLDOWN (duration)
 //	CT1_PROTOOS_TRUSTED_KEY_FILES     comma-separated PEM P-256 ProtoOS release public keys
-//	CT1_PROTOOS_FAULT_*               SELF_UNSUPPORTED, INSTALL_FAILED (booleans)
+//	CT1_PROTOOS_FAULT_*               SELF_UNSUPPORTED, MDK_AUTH_DISABLED, INSTALL_FAILED,
+//	                                  REMOTE_TRIGGER_OFF_AT_COMMIT (booleans)
 func haPairSettingsFromEnv(cfg ContainerConfig, grpcPort, httpPort int) (haPairSettings, bool, error) {
 	if !envBool("CT1_HA_PAIR") {
 		return haPairSettings{}, false, nil
@@ -173,6 +174,7 @@ func haPairSettingsFromEnv(cfg ContainerConfig, grpcPort, httpPort int) (haPairS
 			MigrateFailures:                 failures,
 			Cooldown:                        cooldown,
 			ProtoOSSelfUnsupported:          envBool("CT1_PROTOOS_FAULT_SELF_UNSUPPORTED"),
+			ProtoOSMDKAuthDisabled:          envBool("CT1_PROTOOS_FAULT_MDK_AUTH_DISABLED"),
 			ProtoOSInstallFails:             envBool("CT1_PROTOOS_FAULT_INSTALL_FAILED"),
 			ProtoOSRemoteTriggerOffAtCommit: envBool("CT1_PROTOOS_FAULT_REMOTE_TRIGGER_OFF_AT_COMMIT"),
 		},
