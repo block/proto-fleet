@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -317,7 +318,7 @@ func evaluateProtoOSSupport(instances []sdk.FrigateInstanceSupport, pkg *Package
 	for _, in := range instances {
 		switch {
 		case !in.ProtoOS.SelfSupported:
-			return false, CodeProtoOSUnsupported, withDetail(fmt.Sprintf("controller %s does not accept ProtoOS packages from Fleet; update its controller software first", in.InstanceID), in.ProtoOS.SupportMessage)
+			return false, CodeProtoOSUnsupported, protoOSUnsupportedReason(in)
 		case !in.RemoteTriggerAllowed:
 			return false, CodeRemoteTriggerDisabled, remoteTriggerDisabledReason(in.InstanceID)
 		case !slices.Contains(in.ProtoOS.ReleaseRepositories, pkg.Repository):
@@ -328,4 +329,15 @@ func evaluateProtoOSSupport(instances []sdk.FrigateInstanceSupport, pkg *Package
 		return false, CodeInstanceUnreachable, reason
 	}
 	return true, "", ""
+}
+
+// protoOSUnsupportedReason explains a controller that refuses ProtoOS packages
+// from Fleet. The controller's reason, for example a disabled server.mdk_auth,
+// replaces Fleet's advice, which fits only a controller too old to say why.
+func protoOSUnsupportedReason(in sdk.FrigateInstanceSupport) string {
+	msg := fmt.Sprintf("controller %s does not accept ProtoOS packages from Fleet", in.InstanceID)
+	if strings.TrimSpace(in.ProtoOS.SupportMessage) != "" {
+		return withDetail(msg, in.ProtoOS.SupportMessage)
+	}
+	return msg + "; update its controller software first"
 }

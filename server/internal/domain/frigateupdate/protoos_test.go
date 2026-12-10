@@ -275,6 +275,75 @@ func TestProtoOS_CommitRefusalFailsTheJob(t *testing.T) {
 	}
 }
 
+const mdkAuthRequiredMessage = "server.mdk_auth is disabled; Proto OS packages from a direct caller need MDK authentication"
+
+// A controller with MDK auth disabled refuses a ProtoOS copy when it begins,
+// and when it commits if MDK auth was disabled during the copy.
+func TestProtoOS_MDKAuthRefusalFailsTheJob(t *testing.T) {
+	mdkAuthRequired := func(id string) error {
+		if id == instanceB {
+			return refusal(codes.FailedPrecondition, "UPDATE_MDK_AUTH_REQUIRED", mdkAuthRequiredMessage)
+		}
+		return nil
+	}
+	for _, tc := range []struct {
+		name    string
+		newEnv  func(*testing.T) *env
+		atBegin bool
+	}{
+		{"begin, direct copy", newProtoOSEnv, true},
+		{"begin, Fleet Node", newProtoOSRelayEnv, true},
+		{"commit, direct copy", newProtoOSEnv, false},
+		{"commit, Fleet Node", newProtoOSRelayEnv, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := tc.newEnv(t)
+			e.updater.mu.Lock()
+			if tc.atBegin {
+				e.updater.beginHook = mdkAuthRequired
+			} else {
+				e.updater.commitHook = mdkAuthRequired
+			}
+			e.updater.mu.Unlock()
+			job := e.start("key-1")
+			copySentToB := func() (appends, commits int) {
+				e.updater.mu.Lock()
+				defer e.updater.mu.Unlock()
+				return len(e.updater.appendOffset[instanceB]), e.updater.commitCalls[instanceB]
+			}
+
+			e.svc.runOnce(e.ctx)
+
+			got := e.job(job.Row.ID)
+			require.Equal(t, StateFailed, got.Row.State, "%s: %s", got.Row.ErrorCode, got.Row.ErrorMessage)
+			assert.Equal(t, "UPDATE_MDK_AUTH_REQUIRED", got.Row.ErrorCode)
+			assert.Contains(t, got.Row.ErrorMessage, "Controller frigate-b refused the package")
+			assert.Contains(t, got.Row.ErrorMessage, mdkAuthRequiredMessage)
+			assert.False(t, got.Row.Retryable)
+			assert.False(t, isBlocking(got.Row))
+			b := e.instance(job, instanceB)
+			assert.Equal(t, StageFailed, b.StageState)
+			assert.Equal(t, "UPDATE_MDK_AUTH_REQUIRED", b.ErrorCode)
+			assert.Zero(t, e.updater.commitCount(instanceB), "the copy of B never commits")
+			appends, commits := copySentToB()
+			if tc.atBegin {
+				assert.Zero(t, appends, "no package bytes reach B")
+			}
+
+			// Fleet does not send the copy again while the stall timeout runs.
+			e.clock.advance(e.svc.cfg.StageStallTimeout)
+			e.svc.runOnce(e.ctx)
+			got = e.job(job.Row.ID)
+			assert.Equal(t, StateFailed, got.Row.State)
+			assert.Equal(t, "UPDATE_MDK_AUTH_REQUIRED", got.Row.ErrorCode)
+			againAppends, againCommits := copySentToB()
+			assert.Equal(t, appends, againAppends)
+			assert.Equal(t, commits, againCommits)
+			assert.Zero(t, e.updater.commitCount(instanceB))
+		})
+	}
+}
+
 // pairMismatch is what the CT1 plugin returns from a ProtoOS Begin when a
 // controller of the pair is no longer this container's HA cluster.
 func pairMismatch() error {
@@ -592,8 +661,8 @@ func TestProtoOS_Eligibility(t *testing.T) {
 		reason string
 	}{
 		"not self supported": {func(in *sdk.FrigateInstanceSupport) {
-			in.ProtoOS.SelfSupported, in.ProtoOS.SupportMessage = false, "this Frigate does not accept self-coordinated proto-os packages"
-		}, CodeProtoOSUnsupported, "this Frigate does not accept self-coordinated proto-os packages"},
+			in.ProtoOS.SelfSupported, in.ProtoOS.SupportMessage = false, "server.mdk_auth is disabled"
+		}, CodeProtoOSUnsupported, "server.mdk_auth is disabled"},
 		"remote triggers off": {func(in *sdk.FrigateInstanceSupport) { in.RemoteTriggerAllowed = false }, CodeRemoteTriggerDisabled, "allow_remote_trigger"},
 		"repository": {func(in *sdk.FrigateInstanceSupport) {
 			in.ProtoOS.ReleaseRepositories = []string{"btc-mining/proto-fleet-internal"}
@@ -622,6 +691,31 @@ func TestProtoOS_Eligibility(t *testing.T) {
 			_, err = e.svc.StartUpdate(e.ctx, StartInput{DeviceIdentifier: e.device.ID, PackageID: e.pkg.ID, IdempotencyKey: "key-1"})
 			assert.True(t, fleeterror.IsFailedPreconditionError(err), err)
 			assert.ErrorContains(t, err, tc.code)
+		})
+	}
+}
+
+func TestProtoOS_UnsupportedReason(t *testing.T) {
+	for name, tc := range map[string]struct {
+		message string
+		reason  string
+	}{
+		"controller gives a reason": {"server.mdk_auth is disabled; Proto OS packages from a direct caller need MDK authentication",
+			"controller frigate-b does not accept ProtoOS packages from Fleet: server.mdk_auth is disabled; Proto OS packages from a direct caller need MDK authentication"},
+		"controller gives no reason": {"", "controller frigate-b does not accept ProtoOS packages from Fleet; update its controller software first"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newProtoOSEnv(t)
+			e.updater.mu.Lock()
+			e.updater.support[1].ProtoOS.SelfSupported = false
+			e.updater.support[1].ProtoOS.SupportMessage = tc.message
+			e.updater.mu.Unlock()
+
+			support, err := e.svc.GetSupport(e.ctx, e.device.ID, e.pkg.ID)
+
+			require.NoError(t, err)
+			assert.Equal(t, CodeProtoOSUnsupported, support.IneligibleCode)
+			assert.Equal(t, tc.reason, support.IneligibleReason)
 		})
 	}
 }
