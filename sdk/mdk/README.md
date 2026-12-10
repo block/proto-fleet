@@ -15,8 +15,8 @@ source.
 `server_update.proto` is ahead of this pin. It also has the ProtoOS update
 contract for a direct MDK caller from Frigate
 [PR #1075](https://github.com/btc-mining/frigate/pull/1075):
-`proto_os_self_supported` and the comments that describe a `PROTO_OS` manifest
-with `SELF` coordination. Move the pin to a Frigate commit that contains that
+`proto_os_self_supported`, `proto_os_self_support_message`, and the comments
+that describe a `PROTO_OS` manifest with `SELF` coordination. Move the pin to a Frigate commit that contains that
 change at the next refresh, then remove this paragraph.
 
 No repository-root license file was present at this pin;

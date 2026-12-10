@@ -235,6 +235,9 @@ message GetServerUpdateSupportResponse {
   // signed release statement alone. Callers must not stage such a manifest
   // unless this field and remote_trigger_allowed are both true.
   bool proto_os_self_supported = 23;
+  // proto_os_self_support_message explains why proto_os_self_supported is
+  // false, for example a disabled server.mdk_auth. It is empty when supported.
+  string proto_os_self_support_message = 24;
 }
 
 // ServerUpdatePackage selects the Debian package that a staged manifest

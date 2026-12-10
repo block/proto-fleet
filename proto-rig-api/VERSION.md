@@ -54,9 +54,10 @@ Connect client encodes and decodes with, so this snapshot and those protos must
 describe compatible contracts. Refresh both from the same Frigate commit.
 
 One skew exists. The vendored `server_update.proto` also has
-`GetServerUpdateSupportResponse.proto_os_self_supported` from Frigate
+`GetServerUpdateSupportResponse.proto_os_self_supported` and
+`GetServerUpdateSupportResponse.proto_os_self_support_message` from Frigate
 [PR #1075](https://github.com/btc-mining/frigate/pull/1075). This snapshot does
-not have that field. ProtoOS does not read it.
+not have those fields. ProtoOS does not read them.
 
 ## Files Extracted
 
