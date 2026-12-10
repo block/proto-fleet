@@ -188,8 +188,7 @@ func protoOSSupportFromWire(wire *mdk.GetServerUpdateSupportResponse) sdk.Frigat
 			ReleaseTag: wire.GetProtoOsServed().GetReleaseTag(),
 		},
 		Job: sdk.FrigateProtoOSJob{
-			JobID: job.GetJobId(), ReleaseTag: job.GetReleaseTag(), TargetVersion: job.GetTargetVersion(),
-			State: protoOSJobStateFromWire(job.GetState()), Message: job.GetMessage(), UpdatedAt: timeFromWire(job.GetUpdatedAt()),
+			JobID: job.GetJobId(), State: protoOSJobStateFromWire(job.GetState()), Message: job.GetMessage(),
 		},
 	}
 }

@@ -109,12 +109,9 @@ type FrigateProtoOSBundle struct {
 // FrigateProtoOSJob mirrors mdk.v2.ProtoOSPackageJob: the most recent ProtoOS
 // package job on one controller.
 type FrigateProtoOSJob struct {
-	JobID         string
-	ReleaseTag    string
-	TargetVersion string
-	State         FrigateProtoOSJobState
-	Message       string
-	UpdatedAt     time.Time
+	JobID   string
+	State   FrigateProtoOSJobState
+	Message string
 }
 
 // FrigateProtoOSSupport mirrors the proto_os_* fields of

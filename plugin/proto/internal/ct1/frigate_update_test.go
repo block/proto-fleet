@@ -461,15 +461,13 @@ func TestFrigateProtoOSBeginChecksTheHAIdentity(t *testing.T) {
 
 func TestFrigateSupportReportsProtoOSState(t *testing.T) {
 	d, a, b := updatePair(t)
-	updated := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
 	a.mu.Lock()
 	a.support.ProtoOsSelfSupported = true
 	a.support.ProtoOsInstalledVersion = "0.6.2~internal.14"
 	a.support.ProtoOsReleaseRepositories = []string{"block/proto-fleet"}
 	a.support.ProtoOsServed = &mdk.ProtoOSBundleStatus{Source: mdk.ProtoOSBundleSource_PROTO_OS_BUNDLE_SOURCE_PACKAGE, ReleaseTag: "v0.6.2-internal.14"}
 	a.support.ProtoOsJob = &mdk.ProtoOSPackageJob{
-		JobId: testJobID, ReleaseTag: "v0.6.2-internal.14", TargetVersion: "0.6.2~internal.14",
-		State: mdk.ProtoOSPackageJobState_PROTO_OS_PACKAGE_JOB_STATE_SUCCEEDED, Message: "installed", UpdatedAt: timestamppb.New(updated),
+		JobId: testJobID, State: mdk.ProtoOSPackageJobState_PROTO_OS_PACKAGE_JOB_STATE_SUCCEEDED, Message: "installed",
 	}
 	a.mu.Unlock()
 	b.mu.Lock()
@@ -484,10 +482,7 @@ func TestFrigateSupportReportsProtoOSState(t *testing.T) {
 	require.Equal(t, sdk.FrigateProtoOSSupport{
 		SelfSupported: true, InstalledVersion: "0.6.2~internal.14", ReleaseRepositories: []string{"block/proto-fleet"},
 		Served: sdk.FrigateProtoOSBundle{Source: sdk.FrigateProtoOSBundlePackage, ReleaseTag: "v0.6.2-internal.14"},
-		Job: sdk.FrigateProtoOSJob{
-			JobID: testJobID, ReleaseTag: "v0.6.2-internal.14", TargetVersion: "0.6.2~internal.14",
-			State: sdk.FrigateProtoOSJobSucceeded, Message: "installed", UpdatedAt: updated,
-		},
+		Job:    sdk.FrigateProtoOSJob{JobID: testJobID, State: sdk.FrigateProtoOSJobSucceeded, Message: "installed"},
 	}, supports[0].ProtoOS)
 	require.False(t, supports[1].ProtoOS.SelfSupported)
 	require.Equal(t, "server.mdk_auth is disabled", supports[1].ProtoOS.SupportMessage, "the direct-caller reason, not the Flotilla one")

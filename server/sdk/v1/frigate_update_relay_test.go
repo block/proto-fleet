@@ -93,10 +93,7 @@ func TestFrigateProtoOSFieldsCrossThePluginAndTheRelay(t *testing.T) {
 			ProtoOS: FrigateProtoOSSupport{
 				SelfSupported: true, InstalledVersion: "0.6.1", ReleaseRepositories: []string{"btc-mining/proto-fleet-internal", "block/proto-fleet"},
 				Served: FrigateProtoOSBundle{Source: FrigateProtoOSBundlePackage, ReleaseTag: "v0.6.1"},
-				Job: FrigateProtoOSJob{
-					JobID: testFrigateJob, ReleaseTag: "v0.6.2-internal.14", TargetVersion: "0.6.2~internal.14",
-					State: FrigateProtoOSJobFailed, Message: "downgrade refused", UpdatedAt: frigateRoundTripTime,
-				},
+				Job:    FrigateProtoOSJob{JobID: testFrigateJob, State: FrigateProtoOSJobFailed, Message: "dpkg exited 1"},
 			},
 		},
 		{

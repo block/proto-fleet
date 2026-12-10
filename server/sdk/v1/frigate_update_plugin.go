@@ -237,10 +237,7 @@ func frigateProtoOSSupportToProto(s FrigateProtoOSSupport) *pb.FrigateProtoOSSup
 		SelfSupported: s.SelfSupported, SupportMessage: s.SupportMessage, InstalledVersion: s.InstalledVersion,
 		ReleaseRepositories: slices.Clone(s.ReleaseRepositories),
 		Served:              &pb.FrigateProtoOSBundle{Source: string(s.Served.Source), ReleaseTag: s.Served.ReleaseTag},
-		Job: &pb.FrigateProtoOSJob{
-			JobId: s.Job.JobID, ReleaseTag: s.Job.ReleaseTag, TargetVersion: s.Job.TargetVersion, State: string(s.Job.State),
-			Message: s.Job.Message, UpdatedAt: frigateTimeToProto(s.Job.UpdatedAt),
-		},
+		Job:                 &pb.FrigateProtoOSJob{JobId: s.Job.JobID, State: string(s.Job.State), Message: s.Job.Message},
 	}
 }
 
@@ -250,10 +247,7 @@ func frigateProtoOSSupportFromProto(s *pb.FrigateProtoOSSupport) FrigateProtoOSS
 		SelfSupported: s.GetSelfSupported(), SupportMessage: s.GetSupportMessage(), InstalledVersion: s.GetInstalledVersion(),
 		ReleaseRepositories: slices.Clone(s.GetReleaseRepositories()),
 		Served:              FrigateProtoOSBundle{Source: FrigateProtoOSBundleSource(s.GetServed().GetSource()), ReleaseTag: s.GetServed().GetReleaseTag()},
-		Job: FrigateProtoOSJob{
-			JobID: job.GetJobId(), ReleaseTag: job.GetReleaseTag(), TargetVersion: job.GetTargetVersion(), State: FrigateProtoOSJobState(job.GetState()),
-			Message: job.GetMessage(), UpdatedAt: frigateTimeFromProto(job.GetUpdatedAt()),
-		},
+		Job:                 FrigateProtoOSJob{JobID: job.GetJobId(), State: FrigateProtoOSJobState(job.GetState()), Message: job.GetMessage()},
 	}
 }
 

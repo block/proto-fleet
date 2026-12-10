@@ -188,17 +188,10 @@ func protoOSSupportToProto(in sdk.FrigateInstanceSupport) *pb.ProtoOSSupport {
 	p := in.ProtoOS
 	out := &pb.ProtoOSSupport{
 		SelfSupported: p.SelfSupported, SupportMessage: p.SupportMessage, InstalledVersion: p.InstalledVersion,
-		ReleaseRepositories: p.ReleaseRepositories, ServedSource: bundleSourceToProto(p.Served.Source),
-		ServedReleaseTag: p.Served.ReleaseTag,
+		ServedSource: bundleSourceToProto(p.Served.Source), ServedReleaseTag: p.Served.ReleaseTag,
 	}
 	if p.Job.JobID != "" {
-		out.Job = &pb.ProtoOSJob{
-			JobId: p.Job.JobID, ReleaseTag: p.Job.ReleaseTag, TargetVersion: p.Job.TargetVersion,
-			State: protoOSJobStateToProto(string(p.Job.State)), Message: p.Job.Message,
-		}
-		if !p.Job.UpdatedAt.IsZero() {
-			out.Job.UpdatedAt = timestamppb.New(p.Job.UpdatedAt)
-		}
+		out.Job = &pb.ProtoOSJob{JobId: p.Job.JobID, State: protoOSJobStateToProto(string(p.Job.State))}
 	}
 	return out
 }

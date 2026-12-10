@@ -1270,11 +1270,8 @@ message FrigateProtoOSBundle {
 // controller reports no job.
 message FrigateProtoOSJob {
   string job_id = 1;
-  string release_tag = 2;
-  string target_version = 3;
-  string state = 4; // "", "queued", "installing", "succeeded", "failed", or "unknown"
-  string message = 5;
-  google.protobuf.Timestamp updated_at = 6;
+  string state = 2; // "", "queued", "installing", "succeeded", "failed", or "unknown"
+  string message = 3;
 }
 
 // FrigateManifest mirrors the mdk.v2.ServerUpdateManifest fields a self-coordinated

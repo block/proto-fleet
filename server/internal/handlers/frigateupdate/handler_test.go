@@ -118,28 +118,20 @@ func TestPackageToProtoCarriesTheKind(t *testing.T) {
 }
 
 func TestInstanceSupportToProtoCarriesProtoOSSupport(t *testing.T) {
-	updated := time.Now().UTC().Truncate(time.Second)
 	out := instanceSupportToProto(sdk.FrigateInstanceSupport{InstanceID: "a", ProtoOS: sdk.FrigateProtoOSSupport{
 		SelfSupported: true, SupportMessage: "m", InstalledVersion: "0.6.1", ReleaseRepositories: []string{"block/proto-fleet"},
 		Served: sdk.FrigateProtoOSBundle{Source: sdk.FrigateProtoOSBundlePackage, ReleaseTag: "v0.6.1"},
-		Job: sdk.FrigateProtoOSJob{
-			JobID: "job-1", ReleaseTag: "v0.6.2", TargetVersion: "0.6.2", State: sdk.FrigateProtoOSJobInstalling, Message: "Installing", UpdatedAt: updated,
-		},
+		Job:    sdk.FrigateProtoOSJob{JobID: "job-1", State: sdk.FrigateProtoOSJobInstalling, Message: "Installing"},
 	}})
 	require.NotNil(t, out.ProtoOs)
 	assert.True(t, out.ProtoOs.SelfSupported)
 	assert.Equal(t, "m", out.ProtoOs.SupportMessage)
 	assert.Equal(t, "0.6.1", out.ProtoOs.InstalledVersion)
-	assert.Equal(t, []string{"block/proto-fleet"}, out.ProtoOs.ReleaseRepositories)
 	assert.Equal(t, pb.ProtoOSBundleSource_PROTO_OS_BUNDLE_SOURCE_PACKAGE, out.ProtoOs.ServedSource)
 	assert.Equal(t, "v0.6.1", out.ProtoOs.ServedReleaseTag)
 	require.NotNil(t, out.ProtoOs.Job)
 	assert.Equal(t, "job-1", out.ProtoOs.Job.JobId)
-	assert.Equal(t, "v0.6.2", out.ProtoOs.Job.ReleaseTag)
-	assert.Equal(t, "0.6.2", out.ProtoOs.Job.TargetVersion)
 	assert.Equal(t, pb.ProtoOSJobState_PROTO_OS_JOB_STATE_INSTALLING, out.ProtoOs.Job.State)
-	assert.Equal(t, "Installing", out.ProtoOs.Job.Message)
-	assert.Equal(t, updated, out.ProtoOs.Job.UpdatedAt.AsTime())
 
 	noJob := instanceSupportToProto(sdk.FrigateInstanceSupport{InstanceID: "a", ProtoOS: sdk.FrigateProtoOSSupport{SelfSupported: true}})
 	assert.Nil(t, noJob.ProtoOs.Job, "a controller that reports no job has none")

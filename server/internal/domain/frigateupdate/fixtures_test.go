@@ -240,7 +240,7 @@ func (f *fakeUpdater) FrigateStageCommit(_ context.Context, instanceID string, r
 	if st.manifest.Package == sdk.FrigatePackageProtoOS {
 		// The controller's update helper takes the job as soon as the copy commits.
 		f.setProtoOSLocked(instanceID, func(p *sdk.FrigateProtoOSSupport) {
-			p.Job = sdk.FrigateProtoOSJob{JobID: r.JobID, ReleaseTag: st.manifest.ReleaseTag, TargetVersion: st.manifest.TargetVersion, State: sdk.FrigateProtoOSJobQueued, UpdatedAt: time.Now()}
+			p.Job = sdk.FrigateProtoOSJob{JobID: r.JobID, State: sdk.FrigateProtoOSJobQueued}
 		})
 	}
 	sum := sha256.Sum256(st.data)
@@ -404,11 +404,13 @@ func (f *fakeUpdater) reportProtoOS(instanceID string, mutate func(p *sdk.Frigat
 
 // finishProtoOS ends a controller's ProtoOS job as its update helper does.
 func (f *fakeUpdater) finishProtoOS(instanceID string, state sdk.FrigateProtoOSJobState, message string) {
-	f.reportProtoOS(instanceID, func(p *sdk.FrigateProtoOSSupport) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.setProtoOSLocked(instanceID, func(p *sdk.FrigateProtoOSSupport) {
 		p.Job.State, p.Job.Message = state, message
-		if state == sdk.FrigateProtoOSJobSucceeded {
-			p.InstalledVersion = p.Job.TargetVersion
-			p.Served = sdk.FrigateProtoOSBundle{Source: sdk.FrigateProtoOSBundlePackage, ReleaseTag: p.Job.ReleaseTag}
+		if st := f.stages[instanceID+"/"+p.Job.JobID]; st != nil && state == sdk.FrigateProtoOSJobSucceeded {
+			p.InstalledVersion = st.manifest.TargetVersion
+			p.Served = sdk.FrigateProtoOSBundle{Source: sdk.FrigateProtoOSBundlePackage, ReleaseTag: st.manifest.ReleaseTag}
 		}
 	})
 }

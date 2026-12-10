@@ -507,7 +507,6 @@ func TestCT1SimulatorProtoOSPackageUpdateThroughNode(t *testing.T) {
 	require.Equal(t, 1, container.artifacts.downloadsOf(pb.CommandArtifactPurpose_COMMAND_ARTIFACT_PURPOSE_CONTROLLER_SOFTWARE_PACKAGE), "one download serves both controllers")
 	for _, s := range finished(job, instances) {
 		require.Equal(t, sdk.FrigateProtoOSJobSucceeded, s.ProtoOS.Job.State, "%s: %s", s.InstanceID, s.ProtoOS.Job.Message)
-		require.Equal(t, version, s.ProtoOS.Job.TargetVersion, s.InstanceID)
 		require.Equal(t, version, s.ProtoOS.InstalledVersion, s.InstanceID)
 		require.Equal(t, sdk.FrigateProtoOSBundle{Source: sdk.FrigateProtoOSBundlePackage, ReleaseTag: tag}, s.ProtoOS.Served, s.InstanceID)
 	}

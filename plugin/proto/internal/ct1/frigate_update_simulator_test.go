@@ -408,8 +408,6 @@ func TestFrigateUpdateSimulatorProtoOSPackage(t *testing.T) {
 	for i := range 2 {
 		support := pair.waitProtoOSJob(t, i, job)
 		require.Equal(t, sdk.FrigateProtoOSJobSucceeded, support.ProtoOS.Job.State, support.ProtoOS.Job.Message)
-		require.Equal(t, tag, support.ProtoOS.Job.ReleaseTag)
-		require.Equal(t, version, support.ProtoOS.Job.TargetVersion)
 		require.Equal(t, version, support.ProtoOS.InstalledVersion)
 		require.Equal(t, sdk.FrigateProtoOSBundle{Source: sdk.FrigateProtoOSBundlePackage, ReleaseTag: tag}, support.ProtoOS.Served)
 	}

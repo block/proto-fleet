@@ -1621,20 +1621,14 @@ class FrigateProtoOSBundle(_message.Message):
     def __init__(self, source: _Optional[str] = ..., release_tag: _Optional[str] = ...) -> None: ...
 
 class FrigateProtoOSJob(_message.Message):
-    __slots__ = ("job_id", "release_tag", "target_version", "state", "message", "updated_at")
+    __slots__ = ("job_id", "state", "message")
     JOB_ID_FIELD_NUMBER: _ClassVar[int]
-    RELEASE_TAG_FIELD_NUMBER: _ClassVar[int]
-    TARGET_VERSION_FIELD_NUMBER: _ClassVar[int]
     STATE_FIELD_NUMBER: _ClassVar[int]
     MESSAGE_FIELD_NUMBER: _ClassVar[int]
-    UPDATED_AT_FIELD_NUMBER: _ClassVar[int]
     job_id: str
-    release_tag: str
-    target_version: str
     state: str
     message: str
-    updated_at: _timestamp_pb2.Timestamp
-    def __init__(self, job_id: _Optional[str] = ..., release_tag: _Optional[str] = ..., target_version: _Optional[str] = ..., state: _Optional[str] = ..., message: _Optional[str] = ..., updated_at: _Optional[_Union[_timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+    def __init__(self, job_id: _Optional[str] = ..., state: _Optional[str] = ..., message: _Optional[str] = ...) -> None: ...
 
 class FrigateManifest(_message.Message):
     __slots__ = ("job_id", "site_id", "container_id", "instance_id", "expected_instance_ids", "release_tag", "target_version", "asset_id", "asset_name", "sha256", "size_bytes", "actor", "coordination", "release_statement", "release_signature", "package")

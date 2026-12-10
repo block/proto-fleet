@@ -207,27 +207,20 @@ message ProtoOSSupport {
   // installed_version is the Debian version of the installed proto-os
   // package. It is empty when none is installed.
   string installed_version = 3;
-  // release_repositories are the repositories whose ProtoOS releases the
-  // controller accepts.
-  repeated string release_repositories = 4;
-  ProtoOSBundleSource served_source = 5;
+  ProtoOSBundleSource served_source = 4;
   // served_release_tag is the release tag of the ProtoOS that the controller
   // serves now. It is empty for the bundled copy.
-  string served_release_tag = 6;
+  string served_release_tag = 5;
   // job is the controller's most recent ProtoOS job. It is absent when the
   // controller reports none.
-  ProtoOSJob job = 7;
+  ProtoOSJob job = 6;
 }
 
 // ProtoOSJob is one controller's ProtoOS install job.
 message ProtoOSJob {
   // job_id is the Fleet update job that staged the package.
   string job_id = 1;
-  string release_tag = 2;
-  string target_version = 3;
-  ProtoOSJobState state = 4;
-  string message = 5;
-  google.protobuf.Timestamp updated_at = 6;
+  ProtoOSJobState state = 2;
 }
 
 // FrigatePackage is an uploaded Frigate Debian package. Fleet checked the
