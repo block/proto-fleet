@@ -763,6 +763,9 @@ starts with no `proto-os` package installed and serves the bundled copy.
   release statement do not agree, when the statement names another package,
   architecture or repository, or when it sets `min_installed_version`. Begin
   refuses with `UPDATE_REMOTE_TRIGGER_DISABLED` when remote triggers are off.
+- Commit, and the end of the streaming `StageServerUpdate`, refuse with
+  `UPDATE_REMOTE_TRIGGER_DISABLED` when remote triggers are off at that
+  moment. No job starts, and the uncommitted copy stays until Abort.
 - When the copy is committed, that controller alone starts a job. Start is not
   used. The job goes from `QUEUED` to `INSTALLING` to `SUCCEEDED`, one step each
   `CT1_UPDATE_STEP`. Then support reports the new
@@ -776,9 +779,12 @@ starts with no `proto-os` package installed and serves the bundled copy.
 - A version older than the installed version ends the job `FAILED`. The same
   version ends it `SUCCEEDED` without an install.
 - A controller holds one job at a time. While a ProtoOS job is queued or
-  installing on a controller, Begin and Abort for that controller and Start for
-  the pair are refused with `UPDATE_ACTIVE_JOB`. While a Frigate rollout runs,
-  Begin of a ProtoOS manifest is refused the same way.
+  installing on a controller, Begin and Commit for that controller and Start
+  for the pair are refused with `UPDATE_ACTIVE_JOB`. While a Frigate rollout
+  runs, Begin of a ProtoOS manifest is refused the same way.
+- Abort of the committed copy of a ProtoOS job is refused with
+  `UPDATE_ACTIVE_JOB` until the job is `SUCCEEDED` or `FAILED`. After that,
+  Abort removes the copy.
 
 The legacy Flotilla path for ProtoOS (`coordination` unspecified) is not
 simulated, so support reports `proto_os_package_supported=false`.
@@ -800,7 +806,7 @@ CT1_HA_PAIR=1 CT1_UPDATE_TRUSTED_KEY_FILES=$PWD/release.pub GOWORK=off go run .
 | `CT1_UPDATE_TRUSTED_KEY_FILES` | Comma-separated PEM public keys; none means `UPDATE_NO_TRUSTED_KEYS`. |
 | `CT1_UPDATE_STEP` | Duration of each scripted rollout phase (default `2s`). |
 | `CT1_UPDATE_SPOOL_FREE_BYTES` | Advertised free spool space (`UPDATE_INSUFFICIENT_SPACE` when too small). |
-| `CT1_UPDATE_FAULT_REMOTE_TRIGGER_DISABLED` | Start refused with `UPDATE_REMOTE_TRIGGER_DISABLED`. |
+| `CT1_UPDATE_FAULT_REMOTE_TRIGGER_DISABLED` | Start, and Begin and Commit of a ProtoOS copy, refused with `UPDATE_REMOTE_TRIGGER_DISABLED`. |
 | `CT1_UPDATE_FAULT_SELF_COORDINATION_UNSUPPORTED` | Support reports no self coordination; staging and Start refuse. |
 | `CT1_UPDATE_FAULT_ETCD_UNHEALTHY` | Start refused with Unavailable `UPDATE_ETCD_UNHEALTHY`. |
 | `CT1_UPDATE_FAULT_HELPER_UNAVAILABLE` | Start refused with Unavailable `UPDATE_HELPER_UNAVAILABLE`. |
@@ -813,6 +819,7 @@ CT1_HA_PAIR=1 CT1_UPDATE_TRUSTED_KEY_FILES=$PWD/release.pub GOWORK=off go run .
 | `CT1_PROTOOS_TRUSTED_KEY_FILES` | Comma-separated PEM public keys that sign ProtoOS releases; none fails each ProtoOS job with `UPDATE_NO_TRUSTED_KEYS`. |
 | `CT1_PROTOOS_FAULT_SELF_UNSUPPORTED` | Support reports `proto_os_self_supported=false` with a message; Begin of a ProtoOS manifest returns `FailedPrecondition`. |
 | `CT1_PROTOOS_FAULT_INSTALL_FAILED` | Each ProtoOS job fails at INSTALLING with `UPDATE_INSTALL_FAILED`; the installed version does not change. |
+| `CT1_PROTOOS_FAULT_REMOTE_TRIGGER_OFF_AT_COMMIT` | Remote triggers turn off when the first ProtoOS copy commits, so that commit is refused with `UPDATE_REMOTE_TRIGGER_DISABLED`. After that, the pair acts as with `CT1_UPDATE_FAULT_REMOTE_TRIGGER_DISABLED`. |
 
 ### Hashboard mapping
 

@@ -275,6 +275,103 @@ func withManifest(m *mdk.ServerUpdateManifest, edit func(*mdk.ServerUpdateManife
 	return m
 }
 
+// fillProtoOSCopy begins m on instance i and sends every byte of pkg without
+// a commit. It returns the manifest fingerprint.
+func (h *updateHarness) fillProtoOSCopy(i int, m *mdk.ServerUpdateManifest, pkg []byte) string {
+	h.t.Helper()
+	ctx := context.Background()
+	begin, err := h.update(i).BeginServerUpdateStage(ctx, &mdk.BeginServerUpdateStageRequest{Manifest: m})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	if _, err := h.update(i).AppendServerUpdateStage(ctx, &mdk.AppendServerUpdateStageRequest{
+		JobId: m.GetJobId(), ManifestSha256: begin.GetManifestSha256(), Offset: 0, Chunk: pkg,
+	}); err != nil {
+		h.t.Fatal(err)
+	}
+	return begin.GetManifestSha256()
+}
+
+func TestProtoOSCommitIsRefusedWhileRemoteTriggersAreOff(t *testing.T) {
+	ctx := context.Background()
+	pkg := testPackage(900)
+
+	t.Run("commit", func(t *testing.T) {
+		h, key := newProtoOSHarness(t, nil)
+		m := protoOSManifest(t, key, protoOSJobA, "ct1-a", "v0.6.2", pkg, nil)
+		fingerprint := h.fillProtoOSCopy(0, m, pkg)
+		h.sim.setFaults(func(f *updateFaults) { f.RemoteTriggerDisabled = true })
+
+		_, err := h.update(0).CommitServerUpdateStage(ctx, &mdk.CommitServerUpdateStageRequest{JobId: protoOSJobA, ManifestSha256: fingerprint})
+		requireRefusal(t, err, codes.FailedPrecondition, "UPDATE_REMOTE_TRIGGER_DISABLED")
+		if support := h.support(0); support.GetProtoOsJob() != nil || support.GetProtoOsInstalledVersion() != "" {
+			t.Fatalf("a refused commit started an install: %v", support)
+		}
+
+		// The uncommitted copy stays until Abort.
+		h.sim.setFaults(func(f *updateFaults) { f.RemoteTriggerDisabled = false })
+		begin, err := h.update(0).BeginServerUpdateStage(ctx, &mdk.BeginServerUpdateStageRequest{Manifest: m})
+		if err != nil || begin.GetNextOffset() != int64(len(pkg)) {
+			t.Fatalf("begin after the refused commit = %v, %v", begin, err)
+		}
+		if _, err := h.update(0).AbortServerUpdateStage(ctx, &mdk.AbortServerUpdateStageRequest{JobId: protoOSJobA, ManifestSha256: fingerprint}); err != nil {
+			t.Fatal(err)
+		}
+		begin, err = h.update(0).BeginServerUpdateStage(ctx, &mdk.BeginServerUpdateStageRequest{Manifest: m})
+		if err != nil || begin.GetNextOffset() != 0 {
+			t.Fatalf("begin after the abort = %v, %v", begin, err)
+		}
+		if job := h.support(0).GetProtoOsJob(); job != nil {
+			t.Fatalf("proto-os job = %v", job)
+		}
+	})
+
+	t.Run("end of the streaming stage", func(t *testing.T) {
+		h, key := newProtoOSHarness(t, func(cfg *updateSimConfig) { cfg.Faults.ProtoOSRemoteTriggerOffAtCommit = true })
+		stream, err := h.update(0).StageServerUpdate(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := protoOSManifest(t, key, protoOSJobA, "ct1-a", "v0.6.2", pkg, nil)
+		if err := stream.Send(&mdk.StageServerUpdateRequest{Payload: &mdk.StageServerUpdateRequest_Manifest{Manifest: m}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := stream.Send(&mdk.StageServerUpdateRequest{Payload: &mdk.StageServerUpdateRequest_Chunk{Chunk: pkg}}); err != nil {
+			t.Fatal(err)
+		}
+		_, err = stream.CloseAndRecv()
+		requireRefusal(t, err, codes.FailedPrecondition, "UPDATE_REMOTE_TRIGGER_DISABLED")
+		support := h.support(0)
+		if support.GetRemoteTriggerAllowed() || support.GetProtoOsJob() != nil {
+			t.Fatalf("support after the refused commit = %v", support)
+		}
+	})
+}
+
+func TestProtoOSAbortIsRefusedUntilTheJobFinishes(t *testing.T) {
+	ctx := context.Background()
+	h, key := newProtoOSHarness(t, func(cfg *updateSimConfig) { cfg.StepDelay = 300 * time.Millisecond })
+	pkg := testPackage(900)
+	m := protoOSManifest(t, key, protoOSJobA, "ct1-a", "v0.6.2", pkg, nil)
+	fingerprint := h.stageManifest(0, m, pkg, 700)
+	abort := func() error {
+		_, err := h.update(0).AbortServerUpdateStage(ctx, &mdk.AbortServerUpdateStageRequest{JobId: protoOSJobA, ManifestSha256: fingerprint})
+		return err
+	}
+
+	requireRefusal(t, abort(), codes.FailedPrecondition, "UPDATE_ACTIVE_JOB")
+	support, _ := h.waitProtoOSJob(0, protoOSJobA)
+	requireProtoOSJob(t, support, mdk.ProtoOSPackageJobState_PROTO_OS_PACKAGE_JOB_STATE_SUCCEEDED, "installed")
+
+	if err := abort(); err != nil {
+		t.Fatalf("abort after the job finished = %v", err)
+	}
+	begin, err := h.update(0).BeginServerUpdateStage(ctx, &mdk.BeginServerUpdateStageRequest{Manifest: m})
+	if err != nil || begin.GetNextOffset() != 0 {
+		t.Fatalf("begin after the abort = %v, %v", begin, err)
+	}
+}
+
 func TestProtoOSAndFrigateJobsExcludeEachOther(t *testing.T) {
 	ctx := context.Background()
 	pkg := testPackage(900)

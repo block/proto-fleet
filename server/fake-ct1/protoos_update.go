@@ -139,6 +139,20 @@ func (s *updateSim) validateProtoOSManifestLocked(m *mdk.ServerUpdateManifest) e
 	return nil
 }
 
+// checkProtoOSCommitLocked refuses the commit of a proto-os copy when remote
+// triggers are off at that moment, or when inst already holds a job. A refused
+// copy stays uncommitted until Abort.
+func (s *updateSim) checkProtoOSCommitLocked(inst *updateInstance) error {
+	if s.cfg.Faults.ProtoOSRemoteTriggerOffAtCommit {
+		s.cfg.Faults.ProtoOSRemoteTriggerOffAtCommit = false
+		s.cfg.Faults.RemoteTriggerDisabled = true
+	}
+	if s.cfg.Faults.RemoteTriggerDisabled {
+		return refusal(codes.FailedPrecondition, "UPDATE_REMOTE_TRIGGER_DISABLED", "update.allow_remote_trigger is off")
+	}
+	return s.checkNoActiveJobLocked(inst)
+}
+
 // queueProtoOSLocked starts the helper's job for a committed proto-os copy.
 func (s *updateSim) queueProtoOSLocked(inst *updateInstance, staged *stagedPackage) {
 	m := staged.manifest

@@ -72,6 +72,10 @@ type updateFaults struct {
 	ProtoOSSelfUnsupported bool
 	// ProtoOSInstallFails makes every proto-os install fail after verification.
 	ProtoOSInstallFails bool
+	// ProtoOSRemoteTriggerOffAtCommit turns RemoteTriggerDisabled on when the
+	// first proto-os copy commits, as if an operator turned the switch off
+	// while the copy ran.
+	ProtoOSRemoteTriggerOffAtCommit bool
 }
 
 type updateSimConfig struct {
@@ -541,7 +545,7 @@ func (s *updateSim) commitStage(instanceID, jobID, fingerprint string) (*mdk.Com
 	}
 	protoOS := staged.manifest.GetPackage() == mdk.ServerUpdatePackage_SERVER_UPDATE_PACKAGE_PROTO_OS
 	if protoOS {
-		if err := s.checkNoActiveJobLocked(inst); err != nil {
+		if err := s.checkProtoOSCommitLocked(inst); err != nil {
 			return nil, err
 		}
 	}
@@ -554,7 +558,8 @@ func (s *updateSim) commitStage(instanceID, jobID, fingerprint string) (*mdk.Com
 
 // abortStage mirrors Frigate: it discards a matching partial stage, and
 // withdraws a committed one whose rollout never started or has finished. A
-// committed stage under a running rollout is refused, and aborting a job that
+// committed stage under a running rollout is refused, and so is the committed
+// copy of a proto-os job that the helper has not finished. Aborting a job that
 // is not staged is a no-op so cleanup can be repeated.
 func (s *updateSim) abortStage(instanceID, jobID, fingerprint string) error {
 	s.mu.Lock()
