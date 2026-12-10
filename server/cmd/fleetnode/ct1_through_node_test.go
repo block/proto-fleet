@@ -586,7 +586,7 @@ func TestCT1SimulatorProtoOSCommitRefusalThroughNode(t *testing.T) {
 // request and from a stage command.
 func TestCT1SimulatorProtoOSWithoutMDKAuthThroughNode(t *testing.T) {
 	const job, tag = "d1e2f3a4-0000-4000-8000-000000000005", "v0.6.2"
-	const reason = "server.mdk_auth is disabled; a direct caller cannot stage proto-os packages"
+	const reason = "proto-os updates from a direct MDK caller require MDK authentication; enable server.mdk_auth to allow them"
 	key, keyFile := ct1ReleaseKey(t)
 	container := startCT1BehindNode(t, true, "CT1_TANKS=1", "CT1_MODULES_PER_TANK=1", "CT1_PROTOOS_TRUSTED_KEY_FILES="+keyFile,
 		"CT1_PROTOOS_FAULT_MDK_AUTH_DISABLED=1")

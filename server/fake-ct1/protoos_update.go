@@ -25,7 +25,7 @@ const (
 	protoOSArchitecture     = "all"
 	maxProtoOSTagBytes      = 128
 	protoOSUnsupportedText  = "this Frigate does not accept self-coordinated proto-os packages"
-	protoOSMDKAuthText      = "server.mdk_auth is disabled; a direct caller cannot stage proto-os packages"
+	protoOSMDKAuthText      = "proto-os updates from a direct MDK caller require MDK authentication; enable server.mdk_auth to allow them"
 	protoOSQueuedMessage    = "Waiting for the update helper to verify the package."
 	protoOSInstallingFormat = "Installing proto-os %s."
 )
