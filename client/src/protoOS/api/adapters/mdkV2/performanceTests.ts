@@ -1,7 +1,6 @@
 import { durationFromMs, type Timestamp, timestampDate } from "@bufbuild/protobuf/wkt";
 import { type Client, Code, ConnectError } from "@connectrpc/connect";
 import {
-  checkTargetCounts,
   INLET_TARGET_CELSIUS,
   isValidTarget,
   isValidTestDuration,
@@ -10,6 +9,7 @@ import {
   type PerformanceTests,
   type PerformanceTestTarget,
   POWER_TARGET_WATTS,
+  targetCountError,
 } from "../performanceTests";
 import type { AdapterRequestOptions } from "../types";
 import { createSha256 } from "./firmwareDigest";
@@ -170,7 +170,8 @@ export function createPerformanceTests(
     async prepare({ mac, serial, watts, temperatures, minutes }) {
       const boardSerial = serial.trim();
       const points = watts.length * Math.max(1, temperatures.length);
-      checkTargetCounts(watts, temperatures);
+      const countError = targetCountError(watts, temperatures);
+      if (countError) throw new Error(countError.message);
       if (
         !boardSerial ||
         !watts.length ||

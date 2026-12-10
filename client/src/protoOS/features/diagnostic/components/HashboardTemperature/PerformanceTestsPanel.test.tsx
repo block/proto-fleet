@@ -102,12 +102,12 @@ test("discards saved settings after an unconfirmed start", async () => {
 });
 
 test.each([
-  [65, 1, "64 power targets"],
-  [1, 65, "64 inlet temperature targets"],
-  [33, 32, "1,024 combinations"],
+  [65, 1, "64 power targets", "Power targets (W)"],
+  [1, 65, "64 inlet temperature targets", "Inlet targets (°C, optional)"],
+  [33, 32, "1,024 combinations", undefined],
 ] as const)(
   "explains the target limit before saving %i power and %i temperature targets",
-  async (powers, temps, message) => {
+  async (powers, temps, message, field) => {
     const user = userEvent.setup();
     const prepare = vi.fn<PerformanceTests["prepare"]>();
     render(<PerformanceTestsPanel {...target} service={fakeService({ prepare })} />);
@@ -119,10 +119,34 @@ test.each([
       target: { value: Array(temps).fill(30).join(",") },
     });
     await user.click(screen.getByRole("button", { name: "Start test" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    if (field) {
+      const input = screen.getByLabelText(field);
+      expect(input).toHaveFocus();
+      expect(input).toBeInvalid();
+      expect(input).toHaveAccessibleDescription(expect.stringContaining(message));
+    } else {
+      expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    }
     expect(prepare).not.toHaveBeenCalled();
   },
 );
+
+test("shows a duration error on the field and clears it when corrected", async () => {
+  const user = userEvent.setup();
+  const prepare = vi.fn<PerformanceTests["prepare"]>();
+  render(<PerformanceTestsPanel {...target} service={fakeService({ prepare })} />);
+  await user.click(screen.getByText("Performance tests"));
+  await user.type(await screen.findByLabelText("Power targets (W)"), "1000");
+  const duration = screen.getByLabelText("Minutes per point");
+  fireEvent.change(duration, { target: { value: "0" } });
+  await user.click(screen.getByRole("button", { name: "Start test" }));
+  expect(duration).toHaveFocus();
+  expect(duration).toHaveAccessibleDescription("Enter a duration from 1 to 10,080 whole minutes.");
+  expect(prepare).not.toHaveBeenCalled();
+  fireEvent.change(duration, { target: { value: "5" } });
+  expect(duration).toBeValid();
+  expect(duration).not.toHaveAccessibleDescription();
+});
 
 test("shows a confirmed terminal test even when it is outside the history window", async () => {
   const user = userEvent.setup();
@@ -299,10 +323,12 @@ test("keeps recorded values and their cancellation status through a refresh fail
   );
 
   await screen.findByRole("table", { name: "Measured operating points" });
+  expect(screen.queryByRole("columnheader", { name: "Status" })).toBeNull();
   const next = screen.getByRole("button", { name: "Next points" });
   await user.click(next);
   await user.click(next);
   const lastPoint = await screen.findByRole("row", { name: /116 30 40 980 24.5 Canceled during measurement/ });
+  expect(screen.getByRole("columnheader", { name: "Status" })).toBeVisible();
   const refresh = screen.getByRole("button", { name: "Refresh results" });
   await user.click(refresh);
 

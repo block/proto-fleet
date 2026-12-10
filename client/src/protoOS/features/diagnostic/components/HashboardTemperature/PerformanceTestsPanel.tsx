@@ -1,15 +1,14 @@
 import { type RefObject, useId, useRef, useState } from "react";
 import PerformanceResults from "./PerformanceResults";
 import {
-  checkTargetCounts,
   INLET_TARGET_CELSIUS,
   isValidTarget,
   isValidTestDuration,
   type PerformanceTest,
   type PerformanceTests,
-  type PerformanceTestSettings,
   type PerformanceTestTarget,
   POWER_TARGET_WATTS,
+  targetCountError,
 } from "@/protoOS/api/adapters/performanceTests";
 import Button from "@/shared/components/Button";
 import Input from "@/shared/components/Input";
@@ -18,12 +17,12 @@ import { errorMessage } from "@/shared/utils/errorMessage";
 import { formatActivityTimestamp } from "@/shared/utils/formatTimestamp";
 
 function readTargets(text: string, range: readonly [number, number], label: string) {
-  const values = text.split(",").map((v) => (v.trim() ? Number(v) : NaN));
+  const values = text.trim() ? text.split(",").map((v) => (v.trim() ? Number(v) : NaN)) : [];
   if (values.some((v) => !isValidTarget(v, range))) {
     const [low, high] = range;
-    throw new Error(`Enter ${label} from ${low} to ${high}. Separate values with commas.`);
+    return { values, error: `Enter ${label} from ${low} to ${high}. Separate values with commas.` };
   }
-  return values;
+  return { values };
 }
 
 type Props = PerformanceTestTarget & { service: PerformanceTests };
@@ -109,6 +108,7 @@ function TestControls({ mac, serial, service, open }: Props & { open: boolean })
   const [watts, setWatts] = useState("");
   const [temperatures, setTemperatures] = useState("");
   const [minutes, setMinutes] = useState("5");
+  const [showValidation, setShowValidation] = useState(false);
   const [error, setError] = useState<{ message: string; cancelId?: string }>();
   const [busy, setBusy] = useState(false);
   const [startAttempt, setStartAttempt] = useState<{ id: string; error: string }>();
@@ -157,19 +157,27 @@ function TestControls({ mac, serial, service, open }: Props & { open: boolean })
   const cancel = (id: string) =>
     void act(() => service.cancel(id), "Could not confirm the cancellation. Check the test status.", id);
 
+  const powers = readTargets(watts, POWER_TARGET_WATTS, "power targets in watts");
+  const inlets = readTargets(temperatures, INLET_TARGET_CELSIUS, "inlet targets in °C");
+  const duration = Number(minutes);
+  const countError = targetCountError(powers.values, inlets.values);
+  const fieldErrors = {
+    power: powers.error ?? (countError?.field === "power" ? countError.message : undefined),
+    temperature: inlets.error ?? (countError?.field === "temperature" ? countError.message : undefined),
+    duration: isValidTestDuration(duration) ? undefined : "Enter a duration from 1 to 10,080 whole minutes.",
+  };
   const start = () => {
-    let settings: PerformanceTestSettings;
-    try {
-      const powers = readTargets(watts, POWER_TARGET_WATTS, "power targets in watts");
-      const temps = temperatures.trim() ? readTargets(temperatures, INLET_TARGET_CELSIUS, "inlet targets in °C") : [];
-      checkTargetCounts(powers, temps);
-      const duration = Number(minutes);
-      if (!isValidTestDuration(duration)) throw new Error("Enter a duration from 1 to 10,080 whole minutes.");
-      settings = { mac, serial, watts: powers, temperatures: temps, minutes: duration };
-    } catch (e) {
-      setError({ message: errorMessage(e, "Check the test settings.") });
-      return;
+    setError(undefined);
+    setShowValidation(true);
+    for (const [field, message] of Object.entries(fieldErrors)) {
+      if (message) {
+        document.getElementById(`${inputId}-${field}`)?.focus();
+        return;
+      }
     }
+    if (countError) return;
+    setShowValidation(false);
+    const settings = { mac, serial, watts: powers.values, temperatures: inlets.values, minutes: duration };
     void act(async () => requestStart(await service.prepare(settings)), "Could not save the test settings.");
   };
 
@@ -202,6 +210,7 @@ function TestControls({ mac, serial, service, open }: Props & { open: boolean })
           <div className="grid w-full gap-3 tablet:grid-cols-3">
             <Input
               id={`${inputId}-power`}
+              error={showValidation ? fieldErrors.power : undefined}
               label="Power targets (W)"
               initValue={watts}
               onChange={setWatts}
@@ -210,12 +219,14 @@ function TestControls({ mac, serial, service, open }: Props & { open: boolean })
             />
             <Input
               id={`${inputId}-temperature`}
+              error={showValidation ? fieldErrors.temperature : undefined}
               label="Inlet targets (°C, optional)"
               initValue={temperatures}
               onChange={setTemperatures}
             />
             <Input
               id={`${inputId}-duration`}
+              error={showValidation ? fieldErrors.duration : undefined}
               label="Minutes per point"
               inputMode="numeric"
               initValue={minutes}
@@ -223,6 +234,11 @@ function TestControls({ mac, serial, service, open }: Props & { open: boolean })
               required
             />
           </div>
+          {showValidation && countError?.field === "combinations" ? (
+            <p role="alert" className="text-text-critical">
+              {countError.message}
+            </p>
+          ) : null}
           {temperatures.trim() || history.data.prepared.some((d) => d.changesCooling) ? (
             <p>Each inlet target changes cooling for the entire container.</p>
           ) : null}
@@ -233,6 +249,11 @@ function TestControls({ mac, serial, service, open }: Props & { open: boolean })
             disabled={startBlocked || !!startAttempt || !watts.trim() || !minutes.trim()}
             onClick={start}
           />
+          {error && !error.cancelId ? (
+            <p role="alert" className="text-text-critical">
+              {error.message}
+            </p>
+          ) : null}
           {startAttempt && !busy ? (
             <div className="flex flex-col items-start gap-2">
               <p role="alert" className="text-text-critical">
@@ -295,7 +316,7 @@ function TestControls({ mac, serial, service, open }: Props & { open: boolean })
           ))}
         </>
       ) : null}
-      {error && !visibleRuns.some((run) => run.id === error.cancelId) ? (
+      {error?.cancelId && !visibleRuns.some((run) => run.id === error.cancelId) ? (
         <p role="alert" className="text-text-critical">
           {error.message}
         </p>
@@ -307,7 +328,7 @@ function TestControls({ mac, serial, service, open }: Props & { open: boolean })
 export default function PerformanceTestsPanel({ mac, serial, service }: Props) {
   const [open, setOpen] = useState(false);
   return (
-    <details onToggle={(e) => setOpen(e.currentTarget.open)} className="mb-8 min-w-0">
+    <details onToggle={(e) => setOpen(e.currentTarget.open)} className="mt-8 min-w-0 first:mt-0">
       <summary className="min-h-11 cursor-pointer py-2.5 text-heading-200">Performance tests</summary>
       <TestControls key={`${mac}:${serial}`} mac={mac} serial={serial} service={service} open={open} />
     </details>

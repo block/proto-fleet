@@ -34,11 +34,15 @@ export function isValidTestDuration(minutes: number) {
   return Number.isSafeInteger(minutes) && minutes >= 1 && minutes <= 10080;
 }
 
-export function checkTargetCounts(watts: number[], temperatures: number[]) {
-  if (watts.length > 64) throw new Error("Enter up to 64 power targets.");
-  if (temperatures.length > 64) throw new Error("Enter up to 64 inlet temperature targets.");
+export function targetCountError(watts: number[], temperatures: number[]) {
+  if (watts.length > 64) return { field: "power", message: "Enter up to 64 power targets." } as const;
+  if (temperatures.length > 64)
+    return { field: "temperature", message: "Enter up to 64 inlet temperature targets." } as const;
   if (watts.length * Math.max(1, temperatures.length) > 1024)
-    throw new Error("Use fewer targets. A test can measure up to 1,024 combinations of power and inlet temperature.");
+    return {
+      field: "combinations",
+      message: "Use fewer targets. A test can measure up to 1,024 combinations of power and inlet temperature.",
+    } as const;
 }
 
 export interface PerformanceTestSettings extends PerformanceTestTarget {

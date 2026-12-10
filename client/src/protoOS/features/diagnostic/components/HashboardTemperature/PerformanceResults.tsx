@@ -38,6 +38,7 @@ function PointTable({
     }
     return rows;
   });
+  const showStatus = result.data?.some(({ point, note }) => point.state || note);
   return (
     <div className="flex w-full min-w-0 flex-col items-start gap-2">
       {result.loading ? <p role="status">Reading measurements…</p> : null}
@@ -48,35 +49,42 @@ function PointTable({
       ) : null}
       {result.data?.length ? (
         <div role="region" aria-label="Operating point measurements" tabIndex={0} className="w-full overflow-x-auto">
-          <table className="w-full text-left text-200">
+          <table className="w-full text-left text-300 tabular-nums">
             <caption className="sr-only">Measured operating points</caption>
-            <thead>
+            <thead className="text-200 text-text-primary-70">
               <tr>
                 {[
-                  "Power target (W)",
-                  "Inlet target (°C)",
-                  "Hashrate (TH/s)",
-                  "Power (W)",
-                  "Efficiency (J/TH)",
-                  "Status",
-                ].map((label) => (
-                  <th key={label} scope="col" className="p-2">
-                    {label}
+                  ["Power target", "W"],
+                  ["Inlet target", "°C"],
+                  ["Hashrate", "TH/s"],
+                  ["Power", "W"],
+                  ["Efficiency", "J/TH"],
+                ].map(([label, unit]) => (
+                  <th key={label} scope="col" className="px-1 py-2 align-bottom font-normal tablet:px-3">
+                    <span className="whitespace-nowrap">{label}</span>{" "}
+                    <span className="whitespace-nowrap">({unit})</span>
                   </th>
                 ))}
+                {showStatus ? (
+                  <th scope="col" className="px-1 py-2 align-bottom font-normal tablet:px-3">
+                    Status
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
               {result.data.map(({ point, reading, note }) => (
                 <tr key={point.serverId + ":" + point.taskId} className="border-t border-border-10">
-                  <th scope="row" className="p-2">
+                  <th scope="row" className="px-1 py-2 tablet:px-3">
                     {formatReading(point.targetWatts)}
                   </th>
-                  <td className="p-2">{formatReading(point.targetC)}</td>
-                  <td className="p-2">{formatReading(reading?.hashrate)}</td>
-                  <td className="p-2">{formatReading(reading?.power)}</td>
-                  <td className="p-2">{formatReading(reading?.efficiency)}</td>
-                  <td className="p-2">{[point.state, note].filter(Boolean).join(" ")}</td>
+                  <td className="px-1 py-2 tablet:px-3">{formatReading(point.targetC)}</td>
+                  <td className="px-1 py-2 tablet:px-3">{formatReading(reading?.hashrate)}</td>
+                  <td className="px-1 py-2 tablet:px-3">{formatReading(reading?.power)}</td>
+                  <td className="px-1 py-2 tablet:px-3">{formatReading(reading?.efficiency)}</td>
+                  {showStatus ? (
+                    <td className="px-1 py-2 tablet:px-3">{[point.state, note].filter(Boolean).join(" ")}</td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
