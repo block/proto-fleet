@@ -69,7 +69,8 @@ drive the install steps.
   Debian-package installation, and a healthy etcd quorum. `GetSupport` reports
   the first failing condition with a stable code, for example
   `UPDATE_REMOTE_TRIGGER_DISABLED`. Fleet's verdict is advisory; Frigate checks
-  again when the update starts.
+  again when the update starts. For a ProtoOS package, the commit of each copy
+  starts the update.
 - **Controllers re-verify the signature.** Fleet checks the release statement
   only to reject a bad upload early. Each controller verifies the statement
   against the keys it trusts and refuses the package if they differ. Fleet's
@@ -502,7 +503,8 @@ the signature against their ProtoOS release keys.
 - answer, and run no update job of either kind;
 - accept ProtoOS packages from Fleet (`proto_os.self_supported`), else
   `FLEET_PROTOOS_UNSUPPORTED` with the controller's support message;
-- allow remote triggers, else `FLEET_REMOTE_TRIGGER_DISABLED`;
+- allow remote triggers, else `FLEET_REMOTE_TRIGGER_DISABLED`. Each
+  controller checks this switch again when a copy commits;
 - accept releases from the statement's repository, else
   `FLEET_PROTOOS_REPOSITORY_UNTRUSTED`;
 - name only an HA peer that Fleet knows, else `FLEET_INSTANCE_UNREACHABLE`.
@@ -539,6 +541,21 @@ with `InvalidArgument`. The job states are:
 
 The staging rules are the same as for controller software: the stall timeout,
 `FLEET_PACKAGE_MISSING`, the cleanup sweep and the 24-hour abandon rule.
+
+A controller refuses the commit of a copy with `UPDATE_REMOTE_TRIGGER_DISABLED`
+when remote triggers are off at that moment. The commit of a direct copy and
+the commit at the end of a Fleet Node `stage` command get the same refusal.
+That controller installs nothing and keeps the uncommitted copy until an abort
+or until the copy expires. Fleet handles the refusal as every staging refusal:
+the job fails at once, with the controller's reason as its error code and the
+controller's message in its error message. Fleet does not send the copy again.
+The cleanup sweep aborts the uncommitted copy. A controller that committed its
+copy before the refusal continues its install to the end.
+
+While a controller installs a committed ProtoOS copy, it refuses an abort of
+that copy with `UPDATE_ACTIVE_JOB`. The cleanup sweep counts this refusal as
+done, as it counts every refusal, and does not ask that controller again.
+After the install, the controller answers an abort as before.
 
 A controller that answers but does not report this job within
 `FRIGATE_UPDATE_START_TIMEOUT` after the last commit fails the job with
@@ -604,7 +621,9 @@ Fleet's handle for a container behind a node, the node's command handler, the
 Proto plugin process, and the fake pair. That test replaces only the control
 stream between Fleet and the node. `TestCT1SimulatorProtoOSPackageUpdateThroughNode`
 stages a ProtoOS package on the same path and reads the install of each
-controller.
+controller. `TestCT1SimulatorProtoOSCommitRefusalThroughNode` makes the
+controllers refuse the commit on the same path, and checks that each refusal
+reaches Fleet with its reason, code and message.
 
 ## Operating notes
 
