@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { MinerHostingProvider } from "./MinerHostingContext";
 import { useMinerHosting } from "./useMinerHosting";
+import { FleetAdapter } from "@/protoOS/api/adapters/fleet";
 
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -191,6 +192,31 @@ describe("MinerHostingProvider adapter resolution", () => {
 
     await screen.findByRole("heading", { name: "This miner isn't supported yet" });
     expect(screen.getByText("MDK v2 was detected, but ProtoOS support is still being built.")).toBeInTheDocument();
+  });
+
+  test("uses a host-built adapter without probing the device", () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchMock);
+    const adapter = FleetAdapter.fromSource({
+      product: "ct1",
+      scope: "module",
+      getModuleView: () => new Promise(() => {}),
+    });
+    const AdapterState = () => {
+      const { adapter: hosted } = useMinerHosting();
+      return <div data-testid="hosted">{String(hosted === adapter)}</div>;
+    };
+
+    render(
+      <MinerHostingProvider mode="fleet" adapter={adapter}>
+        <ContextState />
+        <AdapterState />
+      </MinerHostingProvider>,
+    );
+
+    expect(screen.getByTestId("resolution")).toHaveTextContent("ready:fleet");
+    expect(screen.getByTestId("hosted")).toHaveTextContent("true");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   test("shows a generic unsupported page when no registered probe matches", async () => {

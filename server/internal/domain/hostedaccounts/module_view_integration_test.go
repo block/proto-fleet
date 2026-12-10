@@ -22,13 +22,13 @@ func (f fixture) observeModuleBoards(t *testing.T, module int64) {
 	 WHERE module_id=$1 AND removed_at IS NULL`, module)
 	require.NoError(t, err)
 	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hashboard_latest_metrics(hashboard_id,installation_id,time,collected_at,state,mining_state,hashrate_hs,temperature_c,power_w,health)
-	 SELECT i.hashboard_id,i.id,clock_timestamp(),clock_timestamp(),'mining','MINING_STATE_MINING',30e12+i.position,60+i.position,1000+i.position,
+	 SELECT i.hashboard_id,i.id,clock_timestamp(),clock_timestamp(),'active','MINING_STATE_MINING',30e12+i.position,60+i.position,1000+i.position,
 	  jsonb_build_object('psuElectrical',jsonb_build_object('inputVoltage',240,'inputPower',3100+i.position,'outputVoltage',12,'outputPower',3000,'sampleAgeMs',i.position*100),
 	   'psuThermal',jsonb_build_object('inletTemperature',30,'srHeatsinkTemperature',40,'pfcHeatsinkTemperature',45,'temperaturesAgeMs',100))
 	 FROM hashboard_installation i WHERE i.module_id=$1 AND i.removed_at IS NULL
 	 ON CONFLICT (hashboard_id) DO UPDATE SET time=EXCLUDED.time,collected_at=EXCLUDED.collected_at,hashrate_hs=EXCLUDED.hashrate_hs,health=EXCLUDED.health`, module)
 	require.NoError(t, err)
-	_, err = f.db.ExecContext(t.Context(), `UPDATE hashboard_slot s SET health_observed_at=m.time,state='mining',state_observed_at=m.time
+	_, err = f.db.ExecContext(t.Context(), `UPDATE hashboard_slot s SET health_observed_at=m.time,state='active',state_observed_at=m.time
 	 FROM hashboard_latest_metrics m WHERE s.module_id=$1 AND m.hashboard_id=s.hashboard_id`, module)
 	require.NoError(t, err)
 	_, err = f.db.ExecContext(t.Context(), `UPDATE container_module SET issues=jsonb_build_object('observed_at',clock_timestamp(),'complete',true,'items',jsonb_build_array(
@@ -60,7 +60,7 @@ func TestAccountModuleViewShowsHeldModule(t *testing.T) {
 		require.NotNil(t, slot.Board)
 		require.Equal(t, fmt.Sprintf("aa:bb:cc:00:00:0%d", position), slot.Board.MacAddress)
 		require.Equal(t, fmt.Sprintf("1.2.%d", position), slot.Board.FirmwareVersion)
-		require.Equal(t, "mining", slot.Board.State)
+		require.Equal(t, "active", slot.Board.State)
 		require.InDelta(t, 30e12+float64(position), slot.Board.GetHashrateHs(), 1)
 		require.InDelta(t, 1000+float64(position), slot.Board.GetPowerW(), 0.001)
 	}

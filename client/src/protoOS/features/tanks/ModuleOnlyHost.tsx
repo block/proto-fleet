@@ -24,13 +24,24 @@ const HostMessage = ({ closeButton, children }: { closeButton: ReactNode; childr
   </div>
 );
 
+export interface ModuleOnlyHostProps {
+  /** Controller tank and module slots. Default: the `:tankId` and `:moduleId` route params. */
+  tankId?: string;
+  moduleId?: string;
+  /** Host controls shown in the module header. */
+  headerActions?: ReactNode;
+}
+
 /**
  * One module of a container, without the ProtoOS navigation. A host opens it at
- * `module/:tankId/:moduleId` (controller tank and module slots); close returns
- * to the host's page of origin instead of the container Home page.
+ * `module/:tankId/:moduleId` (controller tank and module slots), or gives the
+ * slots as props; close returns to the host's page of origin instead of the
+ * container Home page.
  */
-const ModuleOnlyHost = () => {
-  const { tankId, moduleId } = useParams();
+const ModuleOnlyHost = ({ tankId: tankSlot, moduleId: moduleSlot, headerActions }: ModuleOnlyHostProps) => {
+  const params = useParams();
+  const tankId = tankSlot ?? params.tankId;
+  const moduleId = moduleSlot ?? params.moduleId;
   const navigate = useNavigate();
   const { minerRoot, closeButton, onClose } = useMinerHosting();
   const topology = useMinerStore((state) => state.hardware.topology);
@@ -72,6 +83,7 @@ const ModuleOnlyHost = () => {
       keepHashboardsInModal
       // The host surface already played the entrance.
       animateIn={false}
+      headerActions={headerActions}
     />
   );
 };
