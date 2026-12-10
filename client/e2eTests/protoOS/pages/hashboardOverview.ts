@@ -46,7 +46,7 @@ export class HashboardOverviewPage {
     return {
       card,
       cancel: () => card.getByRole("button", { name: "Cancel test" }).click(),
-      compare: () => card.getByRole("button", { name: "Compare measurements" }).click(),
+      compare: () => card.getByText("Measurements", { exact: true }).click(),
       point: (name: string) =>
         card.getByRole("table", { name: "Measured operating points" }).getByRole("row", { name, exact: true }),
     };

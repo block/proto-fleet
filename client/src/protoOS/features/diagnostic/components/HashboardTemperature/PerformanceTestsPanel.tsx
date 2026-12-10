@@ -16,11 +16,11 @@ import { usePolledRead } from "@/shared/features/controllerLogs/usePolledRead";
 import { errorMessage } from "@/shared/utils/errorMessage";
 import { formatActivityTimestamp } from "@/shared/utils/formatTimestamp";
 
-function readTargets(text: string, range: readonly [number, number], label: string) {
+function readTargets(text: string, range: readonly [number, number], unit: string) {
   const values = text.trim() ? text.split(",").map((v) => (v.trim() ? Number(v) : NaN)) : [];
   if (values.some((v) => !isValidTarget(v, range))) {
     const [low, high] = range;
-    return { values, error: `Enter ${label} from ${low} to ${high}. Separate values with commas.` };
+    return { values, error: `Enter values from ${low} to ${high} ${unit}. Separate multiple values with commas.` };
   }
   return { values };
 }
@@ -71,32 +71,30 @@ function RunCard({
       {current.progress ? <p aria-live="polite">{current.progress}</p> : null}
       {status.error && current.active ? (
         <p role="alert" className="text-text-critical">
-          Could not refresh this test. {status.error}
+          {status.error} The test status may be out of date.
         </p>
       ) : null}
-      {current.active ? (
+      {current.active && !cancelRequested ? (
         <Button
           variant="secondary"
           size="compact"
-          text={cancelRequested ? "Cancel requested" : "Cancel test"}
-          disabled={busy || cancelRequested}
+          text="Cancel test"
+          disabled={busy}
           onClick={() => onCancel(run.id)}
         />
-      ) : (
-        <Button
-          variant="secondary"
-          size="compact"
-          text={expanded ? "Hide measurements" : "Compare measurements"}
-          ariaExpanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-        />
-      )}
+      ) : null}
+      {current.active && cancelRequested ? <p role="status">Cancel requested</p> : null}
+      {!current.active ? (
+        <details className="w-full min-w-0" onToggle={(event) => setExpanded(event.currentTarget.open)}>
+          <summary className="min-h-11 cursor-pointer py-2.5 text-emphasis-300">Measurements</summary>
+          {open && expanded ? <PerformanceResults service={service} run={current} /> : null}
+        </details>
+      ) : null}
       {cancelError && current.active && !cancelRequested ? (
         <p role="alert" className="text-text-critical">
           {cancelError}
         </p>
       ) : null}
-      {open && expanded ? <PerformanceResults service={service} run={current} /> : null}
     </article>
   );
 }
@@ -157,14 +155,14 @@ function TestControls({ mac, serial, service, open }: Props & { open: boolean })
   const cancel = (id: string) =>
     void act(() => service.cancel(id), "Could not confirm the cancellation. Check the test status.", id);
 
-  const powers = readTargets(watts, POWER_TARGET_WATTS, "power targets in watts");
-  const inlets = readTargets(temperatures, INLET_TARGET_CELSIUS, "inlet targets in °C");
+  const powers = readTargets(watts, POWER_TARGET_WATTS, "W");
+  const inlets = readTargets(temperatures, INLET_TARGET_CELSIUS, "°C");
   const duration = Number(minutes);
   const countError = targetCountError(powers.values, inlets.values);
   const fieldErrors = {
     power: powers.error ?? (countError?.field === "power" ? countError.message : undefined),
     temperature: inlets.error ?? (countError?.field === "temperature" ? countError.message : undefined),
-    duration: isValidTestDuration(duration) ? undefined : "Enter a duration from 1 to 10,080 whole minutes.",
+    duration: isValidTestDuration(duration) ? undefined : "Enter a whole number from 1 to 10,080.",
   };
   const start = () => {
     setError(undefined);
@@ -189,24 +187,20 @@ function TestControls({ mac, serial, service, open }: Props & { open: boolean })
       {history.loading ? <p role="status">Loading tests…</p> : null}
       {history.error ? (
         <p role="alert" className="text-text-critical">
-          {history.error} {history.data ? "Showing the last test list received." : null}
+          {history.error} {history.data ? "This list may be out of date." : null}
         </p>
       ) : null}
       {history.data?.historyAtLimit ? (
-        <p role="status">The controller lists up to 1,000 tests across all hashboards. Older tests can be missing.</p>
-      ) : null}
-      {history.data || history.error ? (
-        <Button
-          variant="secondary"
-          size="compact"
-          text="Refresh tests"
-          loading={history.reading}
-          onClick={history.refresh}
-        />
+        <p role="status">The controller limits history to 1,000 tests across all boards.</p>
       ) : null}
       {history.data ? (
         <>
-          <p>Hashboard {serial} leaves normal mining during the test. Separate multiple targets with commas.</p>
+          <p>
+            The test pauses normal mining on this board.
+            {temperatures.trim() || history.data.prepared.some((d) => d.changesCooling)
+              ? " Inlet temperature targets change cooling for the whole container."
+              : null}
+          </p>
           <div className="grid w-full gap-3 tablet:grid-cols-3">
             <Input
               id={`${inputId}-power`}
@@ -239,16 +233,15 @@ function TestControls({ mac, serial, service, open }: Props & { open: boolean })
               {countError.message}
             </p>
           ) : null}
-          {temperatures.trim() || history.data.prepared.some((d) => d.changesCooling) ? (
-            <p>Each inlet target changes cooling for the entire container.</p>
-          ) : null}
           {history.data.startUnavailable ? <p role="status">{history.data.startUnavailable}</p> : null}
-          <Button
-            variant="primary"
-            text="Start test"
-            disabled={startBlocked || !!startAttempt || !watts.trim() || !minutes.trim()}
-            onClick={start}
-          />
+          {!startAttempt ? (
+            <Button
+              variant="primary"
+              text="Start test"
+              disabled={startBlocked || !watts.trim() || !minutes.trim()}
+              onClick={start}
+            />
+          ) : null}
           {error && !error.cancelId ? (
             <p role="alert" className="text-text-critical">
               {error.message}
@@ -261,15 +254,13 @@ function TestControls({ mac, serial, service, open }: Props & { open: boolean })
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button
-                  variant="secondary"
-                  size="compact"
+                  variant="primary"
                   text="Retry start"
                   disabled={startBlocked}
                   onClick={() => startSaved(startAttempt.id)}
                 />
                 <Button
-                  variant="secondary"
-                  size="compact"
+                  variant="textOnly"
                   text={attemptIsSaved ? "Discard saved settings" : "Back to settings"}
                   disabled={unavailable}
                   onClick={() => {
@@ -285,7 +276,7 @@ function TestControls({ mac, serial, service, open }: Props & { open: boolean })
             .filter((d) => d.id !== startAttempt?.id && d.id !== confirmedRun?.definitionId)
             .map((d) => (
               <div key={d.id} className="flex flex-wrap items-center gap-3">
-                <span>{d.name} · Ready to start</span>
+                <span>{d.name}</span>
                 <Button
                   variant="secondary"
                   size="compact"
@@ -294,8 +285,7 @@ function TestControls({ mac, serial, service, open }: Props & { open: boolean })
                   onClick={() => startSaved(d.id)}
                 />
                 <Button
-                  variant="secondary"
-                  size="compact"
+                  variant="textOnly"
                   text="Discard saved settings"
                   disabled={unavailable}
                   onClick={() => discard(d.id)}
@@ -315,6 +305,14 @@ function TestControls({ mac, serial, service, open }: Props & { open: boolean })
             />
           ))}
         </>
+      ) : null}
+      {history.data || history.error ? (
+        <Button
+          variant="textOnly"
+          text={history.error ? "Retry loading tests" : "Refresh tests"}
+          loading={history.reading}
+          onClick={history.refresh}
+        />
       ) : null}
       {error?.cancelId && !visibleRuns.some((run) => run.id === error.cancelId) ? (
         <p role="alert" className="text-text-critical">

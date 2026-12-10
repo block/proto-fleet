@@ -13,11 +13,13 @@ function PointTable({
   service,
   refresh,
   refreshing,
+  listError,
 }: {
   points: PerformancePoint[];
   service: PerformanceTests;
   refresh: () => void;
   refreshing: boolean;
+  listError: boolean;
 }) {
   const result = usePolledRead(points, async (points, signal) => {
     const rows = [];
@@ -33,7 +35,7 @@ function PointTable({
         rows.push({ point, reading, note: reading.note });
       } catch (e) {
         signal.throwIfAborted();
-        rows.push({ point, note: errorMessage(e, "Could not read this result.") });
+        rows.push({ point, failed: true, note: errorMessage(e, "Could not read this result.") });
       }
     }
     return rows;
@@ -91,13 +93,9 @@ function PointTable({
           </table>
         </div>
       ) : null}
-      <Button
-        variant="secondary"
-        size="compact"
-        text="Refresh results"
-        loading={refreshing || result.reading}
-        onClick={refresh}
-      />
+      {listError || result.error || result.data?.some((row) => row.failed) ? (
+        <Button variant="textOnly" text="Retry results" loading={refreshing || result.reading} onClick={refresh} />
+      ) : null}
     </div>
   );
 }
@@ -119,28 +117,28 @@ export default function PerformanceResults({ run, service }: { run: PerformanceT
     <div className="flex w-full min-w-0 flex-col items-start gap-3">
       {manifest.error ? (
         <p role="alert" className="text-text-critical">
-          {manifest.error} {manifest.data ? "Showing the last operating points received." : null}
+          {manifest.error} {manifest.data ? "These results may be out of date." : null}
         </p>
       ) : null}
-      {manifest.loading ? <p role="status">Loading operating points…</p> : null}
-      {points?.length === 0 ? <p>No operating points were recorded.</p> : null}
+      {manifest.loading ? <p role="status">Loading results…</p> : null}
+      {points?.length === 0 ? <p>The controller recorded no test points.</p> : null}
       {points?.length ? (
-        <PointTable points={points} service={service} refresh={manifest.refresh} refreshing={manifest.reading} />
+        <PointTable
+          points={points}
+          service={service}
+          refresh={manifest.refresh}
+          refreshing={manifest.reading}
+          listError={!!manifest.error}
+        />
       ) : null}
       {manifest.error && !points?.length ? (
-        <Button
-          variant="secondary"
-          size="compact"
-          text="Refresh results"
-          loading={manifest.reading}
-          onClick={manifest.refresh}
-        />
+        <Button variant="textOnly" text="Retry results" loading={manifest.reading} onClick={manifest.refresh} />
       ) : null}
       {pageCount > 1 ? (
         <div className="flex flex-wrap items-center gap-2">
           <Button
-            variant="secondary"
-            size="compact"
+            variant="textOnly"
+            className="min-h-11 px-2"
             text="Previous points"
             disabled={currentPage === 0}
             onClick={() => setPage(currentPage - 1)}
@@ -149,8 +147,8 @@ export default function PerformanceResults({ run, service }: { run: PerformanceT
             Page {currentPage + 1} of {pageCount}
           </span>
           <Button
-            variant="secondary"
-            size="compact"
+            variant="textOnly"
+            className="min-h-11 px-2"
             text="Next points"
             disabled={currentPage + 1 >= pageCount}
             onClick={() => setPage(currentPage + 1)}

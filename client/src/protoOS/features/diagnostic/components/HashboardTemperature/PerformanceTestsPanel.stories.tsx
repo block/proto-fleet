@@ -53,7 +53,7 @@ export const CompareMeasurements: StoryObj<typeof meta> = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByText("Performance tests"));
-    await userEvent.click(await canvas.findByRole("button", { name: "Compare measurements" }));
+    await userEvent.click(await canvas.findByText("Measurements", { exact: true }));
     await expect(await canvas.findByRole("table", { name: "Measured operating points" })).toBeVisible();
   },
 };

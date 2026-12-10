@@ -58,7 +58,7 @@ test("retries the same saved start after a lost reply and reopening the section"
   const startButton = screen.getByRole("button", { name: "Start test" });
   await user.click(startButton);
   expect(await screen.findByRole("alert")).toHaveTextContent("The start reply did not arrive.");
-  expect(startButton).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Start test" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Start saved test" })).toBeNull();
 
   const summary = screen.getByText("Performance tests");
@@ -97,14 +97,14 @@ test("discards saved settings after an unconfirmed start", async () => {
   await screen.findByText("Start unconfirmed.");
   await user.click(screen.getByRole("button", { name: "Discard saved settings" }));
   expect(discard).toHaveBeenCalledExactlyOnceWith(definition.id, target.serial);
-  await waitFor(() => expect(screen.queryByText(/Ready to start/)).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Start saved test" })).toBeNull());
   expect(screen.queryByRole("button", { name: "Retry start" })).toBeNull();
 });
 
 test.each([
   [65, 1, "64 power targets", "Power targets (W)"],
   [1, 65, "64 inlet temperature targets", "Inlet targets (°C, optional)"],
-  [33, 32, "1,024 combinations", undefined],
+  [33, 32, "1,024 or fewer combinations", undefined],
 ] as const)(
   "explains the target limit before saving %i power and %i temperature targets",
   async (powers, temps, message, field) => {
@@ -141,7 +141,7 @@ test("shows a duration error on the field and clears it when corrected", async (
   fireEvent.change(duration, { target: { value: "0" } });
   await user.click(screen.getByRole("button", { name: "Start test" }));
   expect(duration).toHaveFocus();
-  expect(duration).toHaveAccessibleDescription("Enter a duration from 1 to 10,080 whole minutes.");
+  expect(duration).toHaveAccessibleDescription("Enter a whole number from 1 to 10,080.");
   expect(prepare).not.toHaveBeenCalled();
   fireEvent.change(duration, { target: { value: "5" } });
   expect(duration).toBeValid();
@@ -218,7 +218,7 @@ test("shows the controller's cancellation status when the command reply is lost"
   await user.click(screen.getByText("Performance tests"));
   await user.click(await screen.findByRole("button", { name: "Cancel test" }));
 
-  expect(await screen.findByRole("button", { name: "Cancel requested" })).toBeDisabled();
+  expect(await screen.findByText("Cancel requested")).toHaveAttribute("role", "status");
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -315,24 +315,34 @@ test("keeps recorded values and their cancellation status through a refresh fail
   const user = userEvent.setup();
   const points = vi
     .fn<PerformanceTests["points"]>()
-    .mockResolvedValueOnce(makePoints(17))
+    .mockResolvedValueOnce(makePoints(18))
     .mockRejectedValueOnce(new Error("Could not read the result list."))
     .mockResolvedValueOnce(makePoints(9));
   render(
-    <PerformanceResults run={{ ...queued, state: "Canceled", active: false }} service={fakeService({ points })} />,
+    <PerformanceResults
+      run={{ ...queued, state: "Canceled", active: false }}
+      service={fakeService({
+        points,
+        read: async (point) => {
+          if (point.taskId === "17") throw new Error("Could not read this file.");
+          return { hashrate: 40, power: 980, efficiency: 24.5 };
+        },
+      })}
+    />,
   );
 
   await screen.findByRole("table", { name: "Measured operating points" });
   expect(screen.queryByRole("columnheader", { name: "Status" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry results" })).toBeNull();
   const next = screen.getByRole("button", { name: "Next points" });
   await user.click(next);
   await user.click(next);
   const lastPoint = await screen.findByRole("row", { name: /116 30 40 980 24.5 Canceled during measurement/ });
   expect(screen.getByRole("columnheader", { name: "Status" })).toBeVisible();
-  const refresh = screen.getByRole("button", { name: "Refresh results" });
+  const refresh = screen.getByRole("button", { name: "Retry results" });
   await user.click(refresh);
 
-  expect(await screen.findByRole("alert")).toHaveTextContent("Showing the last operating points received.");
+  expect(await screen.findByRole("alert")).toHaveTextContent("These results may be out of date.");
   expect(lastPoint).toBeVisible();
   expect(screen.getByText("Page 3 of 3")).toBeVisible();
 

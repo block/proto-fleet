@@ -41,7 +41,7 @@ export function targetCountError(watts: number[], temperatures: number[]) {
   if (watts.length * Math.max(1, temperatures.length) > 1024)
     return {
       field: "combinations",
-      message: "Use fewer targets. A test can measure up to 1,024 combinations of power and inlet temperature.",
+      message: "Use 1,024 or fewer combinations of power and inlet temperature.",
     } as const;
 }
 

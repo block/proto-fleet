@@ -637,11 +637,11 @@ npm run storybook
 
 ### CT1 hashboard performance tests
 
-In standalone ProtoOS, open a hashboard and expand **Performance tests**. Enter one or more board power targets and the time to measure each point. Optional inlet temperature targets change cooling for the entire container. Frigate reserves the selected board and runs each power target at each requested temperature.
+In standalone ProtoOS, open a hashboard and expand **Performance tests**. Enter the power targets in watts. Separate multiple targets with commas. Set the number of minutes for each power and temperature combination.
 
-The controller must support retained results for each operating point. Each board needs a unique serial number. Before ProtoOS starts a test, it checks that the controller still reports that serial number for the selected MAC address.
+The test pauses normal mining on the selected board. If you enter inlet temperature targets, the controller changes cooling for the whole container. ProtoOS checks the board’s serial number before it starts the test. The controller must support saved test results.
 
-Reopen the board to see progress or cancel a queued or running test. After a test ends, select **Compare measurements**. ProtoOS reads the retained result for each measured point from its controller. Hashrate and power are averages from the file. When both averages are positive, ProtoOS divides power in watts by hashrate in TH/s to show efficiency in J/TH.
+Reopen the board to check progress or cancel a queued or running test. When the test ends, expand **Measurements** to compare average hashrate, average power, and efficiency. ProtoOS calculates efficiency in joules per terahash when both averages are greater than zero.
 
 ### ProtoOS controller diagnostics
 
