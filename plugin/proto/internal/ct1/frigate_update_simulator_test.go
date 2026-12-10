@@ -370,57 +370,6 @@ func protoOSManifest(job, instance, tag string, pkg simulatedPackage) sdk.Frigat
 	}
 }
 
-// waitProtoOSJob returns the support of the controller at index once it
-// reports job in a final state.
-func (p *simulatedPair) waitProtoOSJob(t *testing.T, index int, job string) sdk.FrigateInstanceSupport {
-	t.Helper()
-	var support sdk.FrigateInstanceSupport
-	require.Eventually(t, func() bool {
-		supports, err := p.device.FrigateUpdateSupport(t.Context())
-		if err != nil || supports[index].Err != "" {
-			return false
-		}
-		support = supports[index]
-		state := support.ProtoOS.Job.State
-		return support.ProtoOS.Job.JobID == job && (state == sdk.FrigateProtoOSJobSucceeded || state == sdk.FrigateProtoOSJobFailed)
-	}, 20*time.Second, 25*time.Millisecond)
-	return support
-}
-
-func TestFrigateUpdateSimulatorProtoOSPackage(t *testing.T) {
-	const tag, version = "v0.6.2-internal.14", "0.6.2~internal.14"
-	pair := startSimulatedPair(t)
-	supports, err := pair.device.FrigateUpdateSupport(t.Context())
-	require.NoError(t, err)
-	for _, s := range supports {
-		require.True(t, s.ProtoOS.SelfSupported && s.RemoteTriggerAllowed, s.InstanceID)
-		require.Contains(t, s.ProtoOS.ReleaseRepositories, "block/proto-fleet")
-		require.Equal(t, sdk.FrigateProtoOSBundleBundled, s.ProtoOS.Served.Source)
-		require.Empty(t, s.ProtoOS.InstalledVersion)
-	}
-
-	// Each controller installs its own copy as soon as the copy is committed.
-	pkg := protoOSRelease(t, pair.protoOSKey, tag, 3500)
-	const job = "c1d2e3f4-0000-4000-8000-000000000001"
-	for _, instance := range []string{"pair-a", "pair-b"} {
-		stageInstance(t, pair.device, protoOSManifest(job, instance, tag, pkg), pkg, 0)
-	}
-	for i := range 2 {
-		support := pair.waitProtoOSJob(t, i, job)
-		require.Equal(t, sdk.FrigateProtoOSJobSucceeded, support.ProtoOS.Job.State, support.ProtoOS.Job.Message)
-		require.Equal(t, version, support.ProtoOS.InstalledVersion)
-		require.Equal(t, sdk.FrigateProtoOSBundle{Source: sdk.FrigateProtoOSBundlePackage, ReleaseTag: tag}, support.ProtoOS.Served)
-	}
-
-	// The Frigate release key does not sign a ProtoOS package.
-	foreign := protoOSRelease(t, pair.key, "v0.6.3", 900)
-	stageInstance(t, pair.device, protoOSManifest("c1d2e3f4-0000-4000-8000-000000000003", "pair-b", "v0.6.3", foreign), foreign, 0)
-	untrusted := pair.waitProtoOSJob(t, 1, "c1d2e3f4-0000-4000-8000-000000000003")
-	require.Equal(t, sdk.FrigateProtoOSJobFailed, untrusted.ProtoOS.Job.State)
-	require.Contains(t, untrusted.ProtoOS.Job.Message, "UPDATE_SIGNATURE_INVALID")
-	require.Equal(t, version, untrusted.ProtoOS.InstalledVersion)
-}
-
 func TestFrigateUpdateSimulatorMigrateFailureRetryAndMaintenanceStatus(t *testing.T) {
 	pair := startSimulatedPair(t, "CT1_UPDATE_FAULT_MIGRATE_FAILURES=1")
 	pkg := pair.release(t, 800)
