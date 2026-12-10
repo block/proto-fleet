@@ -488,6 +488,25 @@ describe("FrigateUpdatePanel for a ProtoOS job", () => {
     );
   });
 
+  it("explains a copy that a controller refused because MDK authentication is off", () => {
+    renderPanel([
+      protoOSJob({
+        state: FrigateUpdateState.FAILED,
+        errorCode: "UPDATE_MDK_AUTH_REQUIRED",
+        errorMessage: "Controller frigate-a refused the package: server.mdk_auth is disabled",
+        instances: [instance({ errorCode: "UPDATE_MDK_AUTH_REQUIRED", errorMessage: "server.mdk_auth is disabled" })],
+      }),
+    ]);
+
+    const callout = screen.getByTestId("frigate-update-error");
+    expect(callout).toHaveTextContent(
+      "A controller accepts ProtoOS updates from Fleet only when MDK authentication is turned on. On that controller, turn on server.mdk_auth, then store its token in Fleet.",
+    );
+    expect(callout).toHaveTextContent("Controller frigate-a refused the package: server.mdk_auth is disabled");
+    expect(callout).toHaveTextContent("Code: UPDATE_MDK_AUTH_REQUIRED");
+    expect(within(row("frigate-a")).getByRole("alert")).toHaveTextContent("server.mdk_auth is disabled");
+  });
+
   it("shows an unknown failure code with the server's message", () => {
     renderPanel([
       protoOSJob({ state: FrigateUpdateState.FAILED, errorCode: "FLEET_PROTOOS_NEW", errorMessage: "odd state" }),

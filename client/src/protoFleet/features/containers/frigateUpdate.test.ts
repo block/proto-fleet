@@ -179,7 +179,13 @@ describe("package kinds", () => {
   });
 
   it("maps the ProtoOS refusal codes and keeps unknown ones generic", () => {
-    expect(frigateCodeText("FLEET_PROTOOS_UNSUPPORTED")).toMatch(/Update its controller software first/);
+    expect(frigateCodeText("FLEET_PROTOOS_UNSUPPORTED")).toBeUndefined();
+    expect(describeFrigateError("UPDATE_MDK_AUTH_REQUIRED", "server.mdk_auth is disabled")).toEqual({
+      title:
+        "A controller accepts ProtoOS updates from Fleet only when MDK authentication is turned on. On that controller, turn on server.mdk_auth, then store its token in Fleet.",
+      detail: "server.mdk_auth is disabled",
+      code: "UPDATE_MDK_AUTH_REQUIRED",
+    });
     expect(frigateCodeText("FLEET_PROTOOS_REPOSITORY_UNTRUSTED")).toMatch(/repository/);
     expect(describeFrigateError("FLEET_PROTOOS_INSTALL_FAILED", "dpkg exited 1")).toEqual({
       title: "A controller couldn't install ProtoOS.",
@@ -221,10 +227,20 @@ describe("ProtoOS controller support", () => {
   });
 
   it("says when a controller doesn't accept ProtoOS from Fleet, with its own message", () => {
-    expect(support(ready({ protoOs: { selfSupported: false, supportMessage: "frigate 1.2 is too old" } }))).toEqual({
+    expect(
+      support(ready({ protoOs: { selfSupported: false, supportMessage: "server.mdk_auth is disabled" } })),
+    ).toEqual({
+      summary: "ProtoOS version unknown",
+      problems: ["A controller doesn't accept ProtoOS updates from Fleet."],
+      note: "server.mdk_auth is disabled",
+    });
+  });
+
+  it("advises a controller software update only when the controller gives no reason", () => {
+    expect(support(ready({ protoOs: { selfSupported: false } }))).toEqual({
       summary: "ProtoOS version unknown",
       problems: ["A controller doesn't accept ProtoOS updates from Fleet. Update its controller software first."],
-      note: "frigate 1.2 is too old",
+      note: undefined,
     });
   });
 

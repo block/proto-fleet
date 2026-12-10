@@ -30,14 +30,16 @@ const UNSUPPORTED_INSTALLATION =
   "A controller wasn't installed from a Debian package, so it can't be updated from Fleet.";
 const CONTROLLER_UNREACHABLE =
   "Fleet can't reach a controller. Check its network connection and that its software is running.";
-const PROTOOS_UNSUPPORTED =
-  "A controller doesn't accept ProtoOS updates from Fleet. Update its controller software first.";
+const PROTOOS_UNSUPPORTED = "A controller doesn't accept ProtoOS updates from Fleet.";
+// Only a controller that gives no reason gets this advice; the server does the same.
+const PROTOOS_UNSUPPORTED_NO_REASON = `${PROTOOS_UNSUPPORTED} Update its controller software first.`;
 const UPDATE_RUNNING = "An update is already running on this controller.";
 
 // Codes are an open set with an UPDATE_ prefix from Frigate and a FLEET_ prefix
 // from Fleet, so lookups ignore the prefix. Frigate's own codes are worded once
 // for ProtoOS and Fleet; the entries here are Fleet's codes and the ones whose
-// next step is specific to Fleet.
+// next step is specific to Fleet. PROTOOS_UNSUPPORTED has no entry: the cause
+// is the controller's, so the server's reason is the text.
 const CODE_TEXT: Record<string, string> = {
   ...FRIGATE_UPDATE_MESSAGES_BY_CODE,
   REMOTE_TRIGGER_DISABLED,
@@ -63,7 +65,8 @@ const CODE_TEXT: Record<string, string> = {
   ROLLOUT_NOT_FOUND: "The controllers no longer know this update.",
   FIRMWARE_ACTIVE:
     "A hashboard or PSU firmware update is running on a controller. Wait for it to finish, then start the update again.",
-  PROTOOS_UNSUPPORTED,
+  MDK_AUTH_REQUIRED:
+    "A controller accepts ProtoOS updates from Fleet only when MDK authentication is turned on. On that controller, turn on server.mdk_auth, then store its token in Fleet.",
   PROTOOS_REPOSITORY_UNTRUSTED: "A controller doesn't accept ProtoOS releases from the repository of this package.",
   PROTOOS_INSTALL_FAILED: "A controller couldn't install ProtoOS.",
   PROTOOS_JOB_NOT_REPORTED: "A controller didn't report the ProtoOS install of this update.",
@@ -239,7 +242,9 @@ function protoOSSupport(instance: InstanceSupport): ControllerSupport {
   if (instance.error) return { summary, problems: [`Fleet couldn't read this controller: ${instance.error}`] };
   const support = instance.protoOs;
   const problems: string[] = [];
-  if (!support?.selfSupported) problems.push(PROTOOS_UNSUPPORTED);
+  if (!support?.selfSupported) {
+    problems.push(support?.supportMessage ? PROTOOS_UNSUPPORTED : PROTOOS_UNSUPPORTED_NO_REASON);
+  }
   if (!instance.remoteTriggerAllowed) problems.push(REMOTE_TRIGGER_DISABLED);
   if (instance.activeJobId || protoOSJobActive(support?.job)) problems.push(UPDATE_RUNNING);
   return { summary, problems, note: support?.supportMessage || undefined };
