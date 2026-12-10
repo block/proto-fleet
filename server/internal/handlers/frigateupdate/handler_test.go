@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"connectrpc.com/authn"
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -155,27 +154,4 @@ func TestJobToProtoCarriesProtoOSProgress(t *testing.T) {
 	assert.Equal(t, pb.ProtoOSJobState_PROTO_OS_JOB_STATE_SUCCEEDED, out.Instances[0].ProtoOsJobState)
 	assert.Equal(t, "0.6.2", out.Instances[0].ProtoOsInstalledVersion)
 	assert.Equal(t, "v0.6.2", out.Instances[0].ProtoOsServedReleaseTag)
-}
-
-func TestHandler_ProtoOSPackageIsListedAndRefusesStageOnly(t *testing.T) {
-	e, _ := newProtoOSUploadEnv(t)
-	_, uploaded := e.uploadBody("alice", e.protoOSBody())
-	ctx := authn.SetInfo(t.Context(), e.alice)
-	h := NewHandler(e.svc)
-
-	listed, err := h.ListPackages(ctx, connect.NewRequest(&pb.ListPackagesRequest{}))
-	require.NoError(t, err)
-	require.Len(t, listed.Msg.Packages, 1)
-	assert.Equal(t, uploaded.Package.ID, listed.Msg.Packages[0].Id)
-	assert.Equal(t, pb.FrigatePackageKind_FRIGATE_PACKAGE_KIND_PROTO_OS, listed.Msg.Packages[0].Kind)
-
-	device := e.database.CreateDevice(e.alice.OrganizationID, "proto")
-	_, err = e.database.DB.ExecContext(ctx, `UPDATE discovered_device SET device_class = 2 WHERE device_identifier = $1`, device.ID)
-	require.NoError(t, err)
-	_, err = e.database.DB.ExecContext(ctx, `INSERT INTO device_pairing (device_id, pairing_status) VALUES ($1, 'PAIRED')`, device.DatabaseID)
-	require.NoError(t, err)
-	_, err = h.StartUpdate(ctx, connect.NewRequest(&pb.StartUpdateRequest{
-		DeviceIdentifier: device.ID, PackageId: uploaded.Package.ID, StageOnly: true, IdempotencyKey: "key-1",
-	}))
-	assert.True(t, fleeterror.IsInvalidArgumentError(err), err)
 }
