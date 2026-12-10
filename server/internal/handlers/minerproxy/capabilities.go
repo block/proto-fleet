@@ -45,9 +45,11 @@ var (
 	permsCoolingMode = []string{authz.PermMinerSetCoolingMode}
 	permsRunIn       = []string{authz.PermMinerStartMining, authz.PermMinerStopMining, authz.PermMinerSetPowerTarget}
 	// Same write set as the Fleet equipment commands (authorizeEquipmentWrite).
-	permsEquipment    = []string{authz.PermMinerSetCoolingMode, authz.PermMinerSetPowerTarget}
-	permsPowerFeed    = []string{authz.PermContainerPowerFeed}
-	permsMainBreaker  = []string{authz.PermContainerMainBreaker}
+	permsEquipment = []string{authz.PermMinerSetCoolingMode, authz.PermMinerSetPowerTarget}
+	// Same reads as the Fleet power-feed RPCs (authorizePowerFeedControl), so a
+	// control grant without them cannot reach the controller through the proxy.
+	permsPowerFeed    = []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead, authz.PermContainerPowerFeed}
+	permsMainBreaker  = []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead, authz.PermContainerMainBreaker}
 	capMining         = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_MINING
 	capIdentify       = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_IDENTIFY
 	capPowerTarget    = containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_POWER_TARGET
