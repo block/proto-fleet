@@ -1014,8 +1014,6 @@ type Querier interface {
 	GetFrigateUpdateDeviceSite(ctx context.Context, id int64) (GetFrigateUpdateDeviceSiteRow, error)
 	GetFrigateUpdateJob(ctx context.Context, arg GetFrigateUpdateJobParams) (FrigateUpdateJob, error)
 	GetFrigateUpdateJobByRequestKey(ctx context.Context, arg GetFrigateUpdateJobByRequestKeyParams) (FrigateUpdateJob, error)
-	// The package kind selects the job's state machine.
-	GetFrigateUpdateJobPackageKind(ctx context.Context, id uuid.UUID) (string, error)
 	// Includes deleted packages so job history keeps resolving them.
 	GetFrigateUpdatePackage(ctx context.Context, arg GetFrigateUpdatePackageParams) (GetFrigateUpdatePackageRow, error)
 	GetFrigateUpdatePackageBySHA256(ctx context.Context, arg GetFrigateUpdatePackageBySHA256Params) (FrigateUpdatePackage, error)
@@ -2179,7 +2177,7 @@ type Querier interface {
 	ListRolesWithDetailsForOrg(ctx context.Context, organizationID sql.NullInt64) ([]ListRolesWithDetailsForOrgRow, error)
 	// Jobs the runner must advance. Retryable failures stay listed so a rollout
 	// that an operator retries elsewhere (or on the host) is noticed.
-	ListRunnableFrigateUpdateJobs(ctx context.Context) ([]FrigateUpdateJob, error)
+	ListRunnableFrigateUpdateJobs(ctx context.Context) ([]ListRunnableFrigateUpdateJobsRow, error)
 	ListScheduleIDStatuses(ctx context.Context, orgID int64) ([]ListScheduleIDStatusesRow, error)
 	ListSchedules(ctx context.Context, arg ListSchedulesParams) ([]ListSchedulesRow, error)
 	// Returns the (id, name, network_config) tuple for every live site in
@@ -2363,7 +2361,8 @@ type Querier interface {
 	// reconciliation. Call after locking the Fleet Node and before checking the
 	// device's current cloud-pairing state.
 	LockFleetNodePairingDevice(ctx context.Context, arg LockFleetNodePairingDeviceParams) ([]int64, error)
-	LockFrigateUpdateJob(ctx context.Context, id uuid.UUID) (FrigateUpdateJob, error)
+	// A job takes the kind of its package, which selects its state machine.
+	LockFrigateUpdateJob(ctx context.Context, id uuid.UUID) (LockFrigateUpdateJobRow, error)
 	LockFrigateUpdatePackage(ctx context.Context, arg LockFrigateUpdatePackageParams) (FrigateUpdatePackage, error)
 	LockFrigateUpdateTarget(ctx context.Context, arg LockFrigateUpdateTargetParams) (LockFrigateUpdateTargetRow, error)
 	LockHashboardOrganization(ctx context.Context, identifier string) (int64, error)

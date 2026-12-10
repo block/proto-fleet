@@ -109,14 +109,12 @@ WHERE j.device_id = $1
   AND (j.state IN ('staging', 'staged', 'starting', 'running') OR (j.state = 'failed' AND j.retryable));
 
 -- name: LockFrigateUpdateJob :one
-SELECT * FROM frigate_update_job WHERE id = $1 FOR UPDATE;
-
--- name: GetFrigateUpdateJobPackageKind :one
--- The package kind selects the job's state machine.
-SELECT p.kind
+-- A job takes the kind of its package, which selects its state machine.
+SELECT sqlc.embed(j), p.kind AS package_kind
 FROM frigate_update_job j
 JOIN frigate_update_package p ON p.id = j.package_id
-WHERE j.id = $1;
+WHERE j.id = $1
+FOR UPDATE OF j;
 
 -- name: ListFrigateUpdateJobsForDevice :many
 SELECT j.*
@@ -128,8 +126,9 @@ LIMIT $3;
 -- name: ListRunnableFrigateUpdateJobs :many
 -- Jobs the runner must advance. Retryable failures stay listed so a rollout
 -- that an operator retries elsewhere (or on the host) is noticed.
-SELECT j.*
+SELECT sqlc.embed(j), p.kind AS package_kind
 FROM frigate_update_job j
+JOIN frigate_update_package p ON p.id = j.package_id
 WHERE j.state IN ('staging', 'staged', 'starting', 'running')
    OR (j.state = 'failed' AND j.retryable)
 ORDER BY j.created_at, j.id;

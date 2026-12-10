@@ -57,7 +57,7 @@ func (s *Service) processProtoOSJob(ctx context.Context, job sqlc.FrigateUpdateJ
 // so a cancelled job never commits a copy, and a job with a committed copy is
 // never cancelled. It returns errStopStaging when the job left staging.
 func (s *Service) closeCancelWindow(ctx context.Context, id uuid.UUID) error {
-	_, after, _, err := s.mutate(ctx, id, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
+	_, after, _, _, err := s.mutate(ctx, id, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
 		if cur.State != StateStaging || !cur.Cancellable {
 			return false
 		}
@@ -77,7 +77,7 @@ func (s *Service) closeCancelWindow(ctx context.Context, id uuid.UUID) error {
 // The install deadline counts from start_attempted_at: the last commit is
 // what starts the install, as a Start does for a controller software job.
 func (s *Service) markProtoOSCommitted(ctx context.Context, id uuid.UUID) {
-	before, after, changed, err := s.mutate(ctx, id, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
+	before, after, kind, changed, err := s.mutate(ctx, id, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
 		if cur.State != StateStaging {
 			return false
 		}
@@ -95,7 +95,7 @@ func (s *Service) markProtoOSCommitted(ctx context.Context, id uuid.UUID) {
 	}
 	if changed {
 		s.forget(id)
-		s.logTransition(ctx, before, after)
+		s.logTransition(ctx, before, after, kind)
 	}
 }
 
@@ -134,12 +134,13 @@ func (s *Service) pollProtoOSJob(ctx context.Context, job sqlc.FrigateUpdateJob)
 // ends the job when the reports decide it.
 func (s *Service) applyProtoOSReports(ctx context.Context, id uuid.UUID, reports map[string]sdk.FrigateProtoOSSupport) error {
 	var before sqlc.FrigateUpdateJob
+	var kind PackageKind
 	after, err := runTx(ctx, s, func(q sqlc.Querier) (sqlc.FrigateUpdateJob, error) {
-		cur, err := q.LockFrigateUpdateJob(ctx, id)
+		cur, k, err := lockJob(ctx, q, id)
 		if err != nil {
 			return sqlc.FrigateUpdateJob{}, err
 		}
-		before = cur
+		before, kind = cur, k
 		if cur.State != StateRunning {
 			return cur, nil
 		}
@@ -181,12 +182,13 @@ func (s *Service) applyProtoOSReports(ctx context.Context, id uuid.UUID, reports
 		if err := q.UpdateFrigateUpdateJob(ctx, p); err != nil {
 			return sqlc.FrigateUpdateJob{}, err
 		}
-		return q.LockFrigateUpdateJob(ctx, id)
+		after, _, err := lockJob(ctx, q, id)
+		return after, err
 	})
 	if err != nil {
 		return err
 	}
-	s.logTransition(ctx, before, after)
+	s.logTransition(ctx, before, after, kind)
 	if isTerminal(after) {
 		s.forget(id)
 	}

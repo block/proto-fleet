@@ -4766,18 +4766,6 @@ func (q *retryingQuerier) GetFrigateUpdateJobByRequestKey(ctx context.Context, a
 	return result, err
 }
 
-func (q *retryingQuerier) GetFrigateUpdateJobPackageKind(ctx context.Context, id uuid.UUID) (string, error) {
-	var result string
-	err := q.retrier.RetryQuery(ctx, "GetFrigateUpdateJobPackageKind", func() error {
-		callResult, callErr := q.next.GetFrigateUpdateJobPackageKind(ctx, id)
-		if callErr == nil {
-			result = callResult
-		}
-		return callErr
-	})
-	return result, err
-}
-
 func (q *retryingQuerier) GetFrigateUpdatePackage(ctx context.Context, arg GetFrigateUpdatePackageParams) (GetFrigateUpdatePackageRow, error) {
 	var result GetFrigateUpdatePackageRow
 	err := q.retrier.RetryQuery(ctx, "GetFrigateUpdatePackage", func() error {
@@ -10244,8 +10232,8 @@ func (q *retryingQuerier) ListRolesWithDetailsForOrg(ctx context.Context, organi
 	return result, err
 }
 
-func (q *retryingQuerier) ListRunnableFrigateUpdateJobs(ctx context.Context) ([]FrigateUpdateJob, error) {
-	var result []FrigateUpdateJob
+func (q *retryingQuerier) ListRunnableFrigateUpdateJobs(ctx context.Context) ([]ListRunnableFrigateUpdateJobsRow, error) {
+	var result []ListRunnableFrigateUpdateJobsRow
 	err := q.retrier.RetryQuery(ctx, "ListRunnableFrigateUpdateJobs", func() error {
 		callResult, callErr := q.next.ListRunnableFrigateUpdateJobs(ctx)
 		if callErr == nil {
@@ -10946,8 +10934,8 @@ func (q *retryingQuerier) LockFleetNodePairingDevice(ctx context.Context, arg Lo
 	return result, err
 }
 
-func (q *retryingQuerier) LockFrigateUpdateJob(ctx context.Context, id uuid.UUID) (FrigateUpdateJob, error) {
-	var result FrigateUpdateJob
+func (q *retryingQuerier) LockFrigateUpdateJob(ctx context.Context, id uuid.UUID) (LockFrigateUpdateJobRow, error) {
+	var result LockFrigateUpdateJobRow
 	err := q.retrier.RetryQuery(ctx, "LockFrigateUpdateJob", func() error {
 		callResult, callErr := q.next.LockFrigateUpdateJob(ctx, id)
 		if callErr == nil {

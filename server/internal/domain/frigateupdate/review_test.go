@@ -507,8 +507,8 @@ func (e *env) failedJobWithStagedCopies(key string) Job {
 	runnable, err := e.svc.queries.ListRunnableFrigateUpdateJobs(e.ctx)
 	require.NoError(e.t, err)
 	for _, row := range runnable {
-		if row.ID == job.Row.ID {
-			e.svc.processJob(e.ctx, row)
+		if row.FrigateUpdateJob.ID == job.Row.ID {
+			e.svc.processJob(e.ctx, row.FrigateUpdateJob, PackageKind(row.PackageKind))
 		}
 	}
 	got := e.job(job.Row.ID)
@@ -896,8 +896,8 @@ func TestRunner_LostFirstBeginReplyIsStillCleanedUp(t *testing.T) {
 	runnable, err := e.svc.queries.ListRunnableFrigateUpdateJobs(e.ctx)
 	require.NoError(t, err)
 	for _, row := range runnable {
-		if row.ID == job.Row.ID {
-			e.svc.processJob(e.ctx, row)
+		if row.FrigateUpdateJob.ID == job.Row.ID {
+			e.svc.processJob(e.ctx, row.FrigateUpdateJob, PackageKind(row.PackageKind))
 		}
 	}
 	b := e.instance(e.job(job.Row.ID), instanceB)

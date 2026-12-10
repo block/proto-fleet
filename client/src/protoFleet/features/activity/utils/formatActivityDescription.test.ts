@@ -183,7 +183,7 @@ describe("formatActivityDescription", () => {
       ["frigate_update_cancelled", "Cancelled the ProtoOS update to 0.6.2~internal.14"],
       ["frigate_update_abandoned", "The ProtoOS update to 0.6.2~internal.14 was abandoned"],
     ])("keeps the server's text for %s, which names ProtoOS", (eventType, description) => {
-      const metadata = { package_kind: "proto_os", target_version: "0.6.2~internal.14" };
+      const metadata = { target_version: "0.6.2~internal.14" };
       expect(formatActivityDescription(entry(eventType, description, metadata))).toBe(description);
     });
 

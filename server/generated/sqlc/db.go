@@ -1326,9 +1326,6 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getFrigateUpdateJobByRequestKeyStmt, err = db.PrepareContext(ctx, getFrigateUpdateJobByRequestKey); err != nil {
 		return nil, fmt.Errorf("error preparing query GetFrigateUpdateJobByRequestKey: %w", err)
 	}
-	if q.getFrigateUpdateJobPackageKindStmt, err = db.PrepareContext(ctx, getFrigateUpdateJobPackageKind); err != nil {
-		return nil, fmt.Errorf("error preparing query GetFrigateUpdateJobPackageKind: %w", err)
-	}
 	if q.getFrigateUpdatePackageStmt, err = db.PrepareContext(ctx, getFrigateUpdatePackage); err != nil {
 		return nil, fmt.Errorf("error preparing query GetFrigateUpdatePackage: %w", err)
 	}
@@ -6274,11 +6271,6 @@ func (q *Queries) Close() error {
 	if q.getFrigateUpdateJobByRequestKeyStmt != nil {
 		if cerr := q.getFrigateUpdateJobByRequestKeyStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getFrigateUpdateJobByRequestKeyStmt: %w", cerr)
-		}
-	}
-	if q.getFrigateUpdateJobPackageKindStmt != nil {
-		if cerr := q.getFrigateUpdateJobPackageKindStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing getFrigateUpdateJobPackageKindStmt: %w", cerr)
 		}
 	}
 	if q.getFrigateUpdatePackageStmt != nil {
@@ -11374,7 +11366,6 @@ type Queries struct {
 	getFrigateUpdateDeviceSiteStmt                              *sql.Stmt
 	getFrigateUpdateJobStmt                                     *sql.Stmt
 	getFrigateUpdateJobByRequestKeyStmt                         *sql.Stmt
-	getFrigateUpdateJobPackageKindStmt                          *sql.Stmt
 	getFrigateUpdatePackageStmt                                 *sql.Stmt
 	getFrigateUpdatePackageBySHA256Stmt                         *sql.Stmt
 	getFrigateUpdateTargetStmt                                  *sql.Stmt
@@ -12739,7 +12730,6 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getFrigateUpdateDeviceSiteStmt:                              q.getFrigateUpdateDeviceSiteStmt,
 		getFrigateUpdateJobStmt:                                     q.getFrigateUpdateJobStmt,
 		getFrigateUpdateJobByRequestKeyStmt:                         q.getFrigateUpdateJobByRequestKeyStmt,
-		getFrigateUpdateJobPackageKindStmt:                          q.getFrigateUpdateJobPackageKindStmt,
 		getFrigateUpdatePackageStmt:                                 q.getFrigateUpdatePackageStmt,
 		getFrigateUpdatePackageBySHA256Stmt:                         q.getFrigateUpdatePackageBySHA256Stmt,
 		getFrigateUpdateTargetStmt:                                  q.getFrigateUpdateTargetStmt,

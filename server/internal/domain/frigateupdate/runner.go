@@ -80,10 +80,11 @@ func (s *Service) run(ctx context.Context, ticks <-chan time.Time) {
 			}
 			return
 		}
-		for _, job := range s.fairOrder(jobs) {
+		for _, row := range s.fairOrder(jobs) {
 			if ctx.Err() != nil {
 				return
 			}
+			job, kind := row.FrigateUpdateJob, PackageKind(row.PackageKind)
 			if !s.claim(job.ID) {
 				continue
 			}
@@ -103,7 +104,7 @@ func (s *Service) run(ctx context.Context, ticks <-chan time.Time) {
 				defer pending.Done()
 				defer func() { <-pool }()
 				defer s.release(job.ID)
-				s.processJob(ctx, job)
+				s.processJob(ctx, job, kind)
 			}()
 		}
 		report()
@@ -141,8 +142,8 @@ func (s *Service) runOnce(ctx context.Context) {
 		slog.ErrorContext(ctx, "list runnable frigate update jobs", "error", err)
 		return
 	}
-	for _, job := range jobs {
-		s.processJob(ctx, job)
+	for _, row := range jobs {
+		s.processJob(ctx, row.FrigateUpdateJob, PackageKind(row.PackageKind))
 	}
 }
 
@@ -153,21 +154,21 @@ func (s *Service) runOnce(ctx context.Context) {
 // keep the database's created_at order. It also forgets jobs that are no longer
 // runnable, which bounds the map. The order is in memory only: the runner runs
 // on the active replica, and a restart merely resets it to created_at order.
-func (s *Service) fairOrder(jobs []sqlc.FrigateUpdateJob) []sqlc.FrigateUpdateJob {
+func (s *Service) fairOrder(jobs []sqlc.ListRunnableFrigateUpdateJobsRow) []sqlc.ListRunnableFrigateUpdateJobsRow {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	runnable := make(map[uuid.UUID]struct{}, len(jobs))
 	for _, j := range jobs {
-		runnable[j.ID] = struct{}{}
+		runnable[j.FrigateUpdateJob.ID] = struct{}{}
 	}
 	for id := range s.dispatched {
 		if _, ok := runnable[id]; !ok {
 			delete(s.dispatched, id)
 		}
 	}
-	ordered := append([]sqlc.FrigateUpdateJob(nil), jobs...)
+	ordered := append([]sqlc.ListRunnableFrigateUpdateJobsRow(nil), jobs...)
 	sort.SliceStable(ordered, func(i, j int) bool {
-		return s.dispatched[ordered[i].ID] < s.dispatched[ordered[j].ID]
+		return s.dispatched[ordered[i].FrigateUpdateJob.ID] < s.dispatched[ordered[j].FrigateUpdateJob.ID]
 	})
 	return ordered
 }
@@ -199,14 +200,7 @@ func (s *Service) release(id uuid.UUID) {
 }
 
 // processJob advances one job by the state machine of its package kind.
-func (s *Service) processJob(ctx context.Context, job sqlc.FrigateUpdateJob) {
-	kind, err := s.jobKind(ctx, job.ID)
-	if err != nil {
-		if ctx.Err() == nil {
-			slog.ErrorContext(ctx, "read frigate update package kind", "job_id", job.ID, "error", err)
-		}
-		return
-	}
+func (s *Service) processJob(ctx context.Context, job sqlc.FrigateUpdateJob, kind PackageKind) {
 	if kind == PackageKindProtoOS {
 		s.processProtoOSJob(ctx, job)
 		return
@@ -223,28 +217,36 @@ func (s *Service) processJob(ctx context.Context, job sqlc.FrigateUpdateJob) {
 	}
 }
 
+// lockJob locks a job and reads the kind of its package. The kind of a job
+// never changes.
+func lockJob(ctx context.Context, q sqlc.Querier, id uuid.UUID) (sqlc.FrigateUpdateJob, PackageKind, error) {
+	row, err := q.LockFrigateUpdateJob(ctx, id)
+	return row.FrigateUpdateJob, PackageKind(row.PackageKind), err
+}
+
 // mutate applies fn to the locked job. fn returns false to leave it unchanged.
-func (s *Service) mutate(ctx context.Context, id uuid.UUID, fn func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool) (before, after sqlc.FrigateUpdateJob, changed bool, err error) {
+func (s *Service) mutate(ctx context.Context, id uuid.UUID, fn func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool) (before, after sqlc.FrigateUpdateJob, kind PackageKind, changed bool, err error) {
 	type result struct {
 		before, after sqlc.FrigateUpdateJob
+		kind          PackageKind
 		changed       bool
 	}
 	res, err := runTx(ctx, s, func(q sqlc.Querier) (result, error) {
-		cur, err := q.LockFrigateUpdateJob(ctx, id)
+		cur, kind, err := lockJob(ctx, q, id)
 		if err != nil {
 			return result{}, err
 		}
 		p := paramsFromJob(cur)
 		if !fn(cur, &p) {
-			return result{before: cur, after: cur}, nil
+			return result{before: cur, after: cur, kind: kind}, nil
 		}
 		if err := q.UpdateFrigateUpdateJob(ctx, p); err != nil {
 			return result{}, err
 		}
-		after, err := q.LockFrigateUpdateJob(ctx, id)
-		return result{before: cur, after: after, changed: true}, err
+		after, _, err := lockJob(ctx, q, id)
+		return result{before: cur, after: after, kind: kind, changed: true}, err
 	})
-	return res.before, res.after, res.changed, err
+	return res.before, res.after, res.kind, res.changed, err
 }
 
 // failJob ends a job that never reached a running rollout.
@@ -254,7 +256,7 @@ func (s *Service) failJob(ctx context.Context, id uuid.UUID, code, message strin
 
 // failJobUnless is failJob with a veto checked against the locked job.
 func (s *Service) failJobUnless(ctx context.Context, id uuid.UUID, code, message string, cleanup bool, veto func(cur sqlc.FrigateUpdateJob) bool) {
-	before, after, changed, err := s.mutate(ctx, id, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
+	before, after, kind, changed, err := s.mutate(ctx, id, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
 		switch cur.State {
 		case StateStaging, StateStaged, StateStarting:
 		default:
@@ -281,7 +283,7 @@ func (s *Service) failJobUnless(ctx context.Context, id uuid.UUID, code, message
 	}
 	if changed {
 		s.forget(id)
-		s.logTransition(ctx, before, after)
+		s.logTransition(ctx, before, after, kind)
 	}
 }
 
@@ -289,7 +291,7 @@ func (s *Service) failJobUnless(ctx context.Context, id uuid.UUID, code, message
 // answer for unreachableGiveUp is abandoned, so it stops blocking the container.
 func (s *Service) markUnreachable(ctx context.Context, id uuid.UUID, cause error) {
 	slog.WarnContext(ctx, "frigate update status unavailable", "job_id", id, "error", cause)
-	before, after, changed, err := s.mutate(ctx, id, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
+	before, after, kind, changed, err := s.mutate(ctx, id, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
 		if isTerminal(cur) {
 			return false
 		}
@@ -321,7 +323,7 @@ func (s *Service) markUnreachable(ctx context.Context, id uuid.UUID, cause error
 	if changed && after.State == StateAbandoned {
 		slog.WarnContext(ctx, "abandoned frigate update with unreachable controllers", "job_id", id, "unreachable_since", before.UnreachableSince.Time)
 		s.forget(id)
-		s.logTransition(ctx, before, after)
+		s.logTransition(ctx, before, after, kind)
 	}
 }
 
@@ -492,7 +494,7 @@ func (s *Service) stageJob(ctx context.Context, job sqlc.FrigateUpdateJob) bool 
 // markStaged moves a controller software job whose copies are all staged to
 // staged, and starts the rollout.
 func (s *Service) markStaged(ctx context.Context, id uuid.UUID) {
-	_, after, changed, err := s.mutate(ctx, id, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
+	_, after, _, changed, err := s.mutate(ctx, id, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
 		if cur.State != StateStaging {
 			return false
 		}
@@ -663,7 +665,7 @@ func (s *Service) stageThroughRelay(ctx context.Context, updater interfaces.Frig
 func (s *Service) requeueCleanupIfStopped(ctx context.Context, id uuid.UUID) bool {
 	mutateCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.cfg.CallTimeout)
 	defer cancel()
-	_, after, _, err := s.mutate(mutateCtx, id, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
+	_, after, _, _, err := s.mutate(mutateCtx, id, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
 		if cur.State == StateStaging {
 			return false
 		}
@@ -895,7 +897,7 @@ func (s *Service) startJob(ctx context.Context, job sqlc.FrigateUpdateJob) {
 
 	// Persist the intent before any network I/O: a crash after this point makes
 	// the next pass reconcile instead of assuming Start was never sent.
-	_, cur, changed, err := s.mutate(ctx, job.ID, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
+	_, cur, _, changed, err := s.mutate(ctx, job.ID, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
 		if cur.State != StateStaged && cur.State != StateStarting {
 			return false
 		}
@@ -959,7 +961,7 @@ func (s *Service) startJob(ctx context.Context, job sqlc.FrigateUpdateJob) {
 	// before the network call: an operator cancel that completed locally in the
 	// meantime must not be followed by a Start. The lease keeps a later local
 	// cancel from completing while this call can still be in flight.
-	_, leasedJob, leased, err := s.mutate(ctx, job.ID, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
+	_, leasedJob, _, leased, err := s.mutate(ctx, job.ID, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
 		// A cancel recorded since the list was read takes no lease: the next
 		// pass finishes the cancel instead of starting.
 		if cur.State != StateStarting || cur.CancelRequestedAt.Valid {
@@ -1076,17 +1078,20 @@ func (s *Service) finishPendingCancel(ctx context.Context, listed sqlc.FrigateUp
 // completePendingCancel ends a job as CANCELLED once a fresh status read proved
 // that Frigate has no record of it. The lease is re-checked under the job lock.
 func (s *Service) completePendingCancel(ctx context.Context, id uuid.UUID) {
-	type outcome struct{ before, after sqlc.FrigateUpdateJob }
+	type outcome struct {
+		before, after sqlc.FrigateUpdateJob
+		kind          PackageKind
+	}
 	res, err := runTx(ctx, s, func(q sqlc.Querier) (outcome, error) {
-		cur, err := q.LockFrigateUpdateJob(ctx, id)
+		cur, kind, err := lockJob(ctx, q, id)
 		if err != nil {
 			return outcome{}, err
 		}
 		if !CancelPending(cur) || (cur.StartLeaseUntil.Valid && cur.StartLeaseUntil.Time.After(s.now())) {
-			return outcome{before: cur, after: cur}, nil
+			return outcome{before: cur, after: cur, kind: kind}, nil
 		}
 		after, err := completeCancelLocally(ctx, q, cur, cur.CancelRequestKey, s.now())
-		return outcome{before: cur, after: after}, err
+		return outcome{before: cur, after: after, kind: kind}, err
 	})
 	if err != nil {
 		if ctx.Err() == nil {
@@ -1094,7 +1099,7 @@ func (s *Service) completePendingCancel(ctx context.Context, id uuid.UUID) {
 		}
 		return
 	}
-	s.logTransition(ctx, res.before, res.after)
+	s.logTransition(ctx, res.before, res.after, res.kind)
 	if isTerminal(res.after) {
 		s.forget(id)
 	}
@@ -1139,14 +1144,14 @@ func (s *Service) forwardCancel(ctx context.Context, updater interfaces.FrigateU
 		refusal := sdk.AsFrigateRefusal(err)
 		slog.WarnContext(ctx, "frigate refused a pending cancel", "job_id", job.ID, "error", err)
 		after := apply(ro, maintenance)
-		s.logJobEvent(ctx, after, PackageKindFrigate, "frigate_update_cancel_refused",
+		s.logJobEvent(ctx, after, "frigate_update_cancel_refused",
 			fmt.Sprintf("The controller refused to cancel the update to %s", after.TargetVersion), activitymodels.ResultFailure,
 			withDetail(refusal.Reason, refusal.Message))
 	default:
 		s.markUnreachable(ctx, job.ID, err)
 		return
 	}
-	if _, _, _, err := s.mutate(ctx, job.ID, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
+	if _, _, _, _, err := s.mutate(ctx, job.ID, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
 		p.CancelRequestedAt = sql.NullTime{}
 		return cur.CancelRequestedAt.Valid
 	}); err != nil && ctx.Err() == nil {
@@ -1259,7 +1264,7 @@ func (s *Service) rolloutMissing(ctx context.Context, job sqlc.FrigateUpdateJob)
 	if count < rolloutLostPolls {
 		return
 	}
-	before, after, changed, err := s.mutate(ctx, job.ID, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
+	before, after, kind, changed, err := s.mutate(ctx, job.ID, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
 		if cur.State != StateRunning && !(cur.State == StateFailed && cur.Retryable) {
 			return false
 		}
@@ -1280,7 +1285,7 @@ func (s *Service) rolloutMissing(ctx context.Context, job sqlc.FrigateUpdateJob)
 	}
 	if changed {
 		s.forget(job.ID)
-		s.logTransition(ctx, before, after)
+		s.logTransition(ctx, before, after, kind)
 	}
 }
 
@@ -1303,7 +1308,7 @@ func (s *Service) sweepCleanup(parent context.Context) {
 			return
 		}
 		if s.cleanupJob(ctx, job) {
-			if _, _, _, err := s.mutate(parent, job.ID, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
+			if _, _, _, _, err := s.mutate(parent, job.ID, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
 				p.CleanupPending = false
 				// A relay copy that ended during this pass may have queued
 				// cleanup again for a copy that this pass did not abort.
