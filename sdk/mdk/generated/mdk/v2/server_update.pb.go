@@ -566,7 +566,9 @@ type GetServerUpdateSupportResponse struct {
 	// SELF it gates both the start of the stage (StageServerUpdate,
 	// BeginServerUpdateStage) and its commit (the end of the StageServerUpdate
 	// stream, CommitServerUpdateStage), so a stage that was started while it
-	// was true is refused at commit if it is false then.
+	// was true is refused at commit if it is false then. That manifest also
+	// needs server.mdk_auth at both points, which proto_os_self_supported
+	// reports.
 	RemoteTriggerAllowed bool `protobuf:"varint,15,opt,name=remote_trigger_allowed,json=remoteTriggerAllowed,proto3" json:"remote_trigger_allowed,omitempty"`
 	// proto_os_package_supported is true only when the root update helper can
 	// install a static proto-os package without stopping Proto container firmware. Callers must
@@ -598,8 +600,11 @@ type GetServerUpdateSupportResponse struct {
 	// SERVER_UPDATE_PACKAGE_PROTO_OS manifest whose coordination is
 	// SERVER_UPDATE_COORDINATION_SELF. Such a manifest carries no Flotilla
 	// fields, and the root helper installs the package on the authority of its
-	// signed release statement alone. Callers must not stage such a manifest
-	// unless this field and remote_trigger_allowed are both true.
+	// signed release statement alone. It is false while server.mdk_auth is
+	// disabled, because then any caller that reaches the API could install the
+	// package; staging is then refused with UPDATE_MDK_AUTH_REQUIRED. Callers
+	// must not stage such a manifest unless this field and
+	// remote_trigger_allowed are both true.
 	ProtoOsSelfSupported bool `protobuf:"varint,23,opt,name=proto_os_self_supported,json=protoOsSelfSupported,proto3" json:"proto_os_self_supported,omitempty"`
 	// proto_os_self_support_message explains why proto_os_self_supported is
 	// false, for example a disabled server.mdk_auth. It is empty when supported.
@@ -1014,7 +1019,8 @@ type ServerUpdateManifest struct {
 	// manifest and proto_os_package_supported is required. With coordination
 	// SELF, no Flotilla takes part, site_id and container_id are informational,
 	// asset_id may be zero, and proto_os_self_supported and
-	// remote_trigger_allowed are required.
+	// remote_trigger_allowed are required; proto_os_self_supported requires
+	// server.mdk_auth.
 	Package       ServerUpdatePackage `protobuf:"varint,23,opt,name=package,proto3,enum=mdk.v2.ServerUpdatePackage" json:"package,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
