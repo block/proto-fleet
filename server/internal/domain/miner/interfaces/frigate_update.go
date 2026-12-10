@@ -44,6 +44,11 @@ type FrigatePackageStager interface {
 // controllers through a relay that may be too old to stage the ProtoOS
 // package. CheckProtoOSUpdates returns a FailedPrecondition error with
 // operator text in that case.
+//
+// GetSupport and StartUpdate call it so that the refusal comes before a job
+// exists. The support read runs on an older node, so without this check the
+// container shows as eligible. The node then refuses each copy before it is
+// sent, and staging retries that refusal until the stall timeout fails the job.
 type ProtoOSUpdateChecker interface {
 	CheckProtoOSUpdates(ctx context.Context) error
 }
