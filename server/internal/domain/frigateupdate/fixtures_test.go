@@ -105,8 +105,10 @@ type fakeUpdater struct {
 	// being answered from a recorded idempotency key.
 	hookRuns int
 
-	// commits counts the copies each controller committed.
-	commits map[string]int
+	// commits counts the copies each controller committed, and commitCalls
+	// the commits it was asked for.
+	commits     map[string]int
+	commitCalls map[string]int
 	// protoOSCheckErr is what CheckProtoOSUpdates returns, as for a Fleet
 	// Node that is too old to stage the ProtoOS package.
 	protoOSCheckErr error
@@ -116,20 +118,22 @@ type fakeUpdater struct {
 	// reply of a call the controller already carried out.
 	beginReplyHook func(instanceID string) error
 	appendHook     func(instanceID string, offset int64) error
-	abortHook      func(ctx context.Context, instanceID string, ref sdk.FrigateStageRef) error
-	statusHook     func(call int)
-	startHook      func(call int) (accept bool, err error)
-	statusErr      error
-	retryErr       error
-	cancelErr      error
-	retryHook      func(a sdk.FrigateAction) sdk.FrigateRollout
-	cancelHook     func(a sdk.FrigateAction) sdk.FrigateRollout
+	// commitHook refuses a commit before the copy commits.
+	commitHook func(instanceID string) error
+	abortHook  func(ctx context.Context, instanceID string, ref sdk.FrigateStageRef) error
+	statusHook func(call int)
+	startHook  func(call int) (accept bool, err error)
+	statusErr  error
+	retryErr   error
+	cancelErr  error
+	retryHook  func(a sdk.FrigateAction) sdk.FrigateRollout
+	cancelHook func(a sdk.FrigateAction) sdk.FrigateRollout
 }
 
 var _ interfaces.FrigateUpdater = (*fakeUpdater)(nil)
 
 func newFakeUpdater() *fakeUpdater {
-	f := &fakeUpdater{stages: map[string]*stagedCopy{}, appendOffset: map[string][]int64{}, startKeys: map[string]sdk.FrigateRollout{}, actionKeys: map[string]sdk.FrigateRollout{}, commits: map[string]int{}}
+	f := &fakeUpdater{stages: map[string]*stagedCopy{}, appendOffset: map[string][]int64{}, startKeys: map[string]sdk.FrigateRollout{}, actionKeys: map[string]sdk.FrigateRollout{}, commits: map[string]int{}, commitCalls: map[string]int{}}
 	for _, id := range []string{instanceA, instanceB} {
 		peer := instanceB
 		if id == instanceB {
@@ -225,6 +229,12 @@ func (f *fakeUpdater) FrigateStageCommit(_ context.Context, instanceID string, r
 	st, ok := f.stages[instanceID+"/"+r.JobID]
 	if !ok {
 		return sdk.FrigateStageCommit{}, fmt.Errorf("not staged")
+	}
+	f.commitCalls[instanceID]++
+	if f.commitHook != nil {
+		if err := f.commitHook(instanceID); err != nil {
+			return sdk.FrigateStageCommit{}, err
+		}
 	}
 	f.commits[instanceID]++
 	if st.manifest.Package == sdk.FrigatePackageProtoOS {
@@ -407,6 +417,12 @@ func (f *fakeUpdater) commitCount(instanceID string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.commits[instanceID]
+}
+
+func (f *fakeUpdater) commitCallCount(instanceID string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.commitCalls[instanceID]
 }
 
 // setRollout replaces the rollout Frigate reports.

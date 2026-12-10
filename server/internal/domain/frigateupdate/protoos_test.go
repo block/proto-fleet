@@ -1,11 +1,14 @@
 package frigateupdate
 
 import (
+	"context"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
 
 	"github.com/block/proto-fleet/server/internal/domain/activity"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
@@ -213,6 +216,100 @@ func TestProtoOS_RelayClosesTheCancelWindowBeforeTheStageCommand(t *testing.T) {
 	for _, target := range relay.calls()[0] {
 		assert.Equal(t, sdk.FrigatePackageProtoOS, target.Manifest.Package)
 	}
+}
+
+// newProtoOSRelayEnv is newRelayEnv with a proto-os package as e.pkg.
+func newProtoOSRelayEnv(t *testing.T) *env {
+	t.Helper()
+	e, relay := newRelayEnv(t)
+	e.pkg, e.blob = e.seedProtoOSPackage(protoOSTestTag)
+	relay.blob = e.blob
+	return e
+}
+
+// refuseCommitOnB makes controller B refuse its commit as a controller does
+// when remote triggers are off at that moment.
+func (e *env) refuseCommitOnB() {
+	e.updater.mu.Lock()
+	defer e.updater.mu.Unlock()
+	e.updater.commitHook = func(id string) error {
+		if id == instanceB {
+			return refusal(codes.FailedPrecondition, "UPDATE_REMOTE_TRIGGER_DISABLED", "update.allow_remote_trigger is off")
+		}
+		return nil
+	}
+}
+
+func TestProtoOS_CommitRefusalFailsTheJob(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		newEnv func(*testing.T) *env
+	}{
+		{"direct copy", newProtoOSEnv},
+		{"Fleet Node stage command", newProtoOSRelayEnv},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := tc.newEnv(t)
+			e.refuseCommitOnB()
+			job := e.start("key-1")
+
+			e.svc.runOnce(e.ctx)
+
+			got := e.job(job.Row.ID)
+			require.Equal(t, StateFailed, got.Row.State, "%s: %s", got.Row.ErrorCode, got.Row.ErrorMessage)
+			assert.Equal(t, "UPDATE_REMOTE_TRIGGER_DISABLED", got.Row.ErrorCode)
+			assert.Contains(t, got.Row.ErrorMessage, instanceB)
+			assert.Contains(t, got.Row.ErrorMessage, "update.allow_remote_trigger is off")
+			assert.False(t, isBlocking(got.Row))
+			b := e.instance(job, instanceB)
+			assert.Equal(t, StageFailed, b.StageState)
+			assert.Equal(t, "UPDATE_REMOTE_TRIGGER_DISABLED", b.ErrorCode)
+
+			// Fleet does not send the copy again while the stall timeout runs.
+			e.clock.advance(e.svc.cfg.StageStallTimeout)
+			e.svc.runOnce(e.ctx)
+			assert.Equal(t, StateFailed, e.job(job.Row.ID).Row.State)
+			assert.Equal(t, 1, e.updater.commitCallCount(instanceB))
+		})
+	}
+}
+
+func TestProtoOS_CleanupLeavesTheCopyOfAControllerThatInstalls(t *testing.T) {
+	// The relay copies to A before B, so A has committed when B refuses.
+	e := newProtoOSRelayEnv(t)
+	e.refuseCommitOnB()
+	var mu sync.Mutex
+	abortsOfA := 0
+	e.updater.abortHook = func(_ context.Context, id string, _ sdk.FrigateStageRef) error {
+		if id != instanceA {
+			return nil
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		abortsOfA++
+		return refusal(codes.FailedPrecondition, "UPDATE_ACTIVE_JOB", "proto-os package job is installing")
+	}
+	countAbortsOfA := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return abortsOfA
+	}
+	job := e.start("key-1")
+	e.svc.runOnce(e.ctx)
+	require.Equal(t, 1, e.updater.commitCount(instanceA), "A committed its copy and installs it")
+	require.True(t, e.job(job.Row.ID).Row.CleanupPending)
+
+	e.svc.runOnce(e.ctx)
+
+	assert.False(t, e.job(job.Row.ID).Row.CleanupPending, "the refusal of A ends the cleanup")
+	assert.Equal(t, 1, countAbortsOfA())
+	e.updater.mu.Lock()
+	assert.Equal(t, []string{instanceB}, e.updater.aborts, "the uncommitted copy of B is removed")
+	e.updater.mu.Unlock()
+
+	e.clock.advance(cleanupGiveUp - time.Minute)
+	e.svc.runOnce(e.ctx)
+	assert.Equal(t, 1, countAbortsOfA(), "cleanup does not ask A again")
 }
 
 func TestProtoOS_ControllerThatNeverReportsTheJob(t *testing.T) {
