@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 
@@ -41,6 +41,7 @@ const ModuleModal = ({
   moduleLabel,
   keepHashboardsInModal = false,
   animateIn,
+  headerActions,
 }: {
   module: ModuleNode;
   tank: TankNode;
@@ -51,6 +52,8 @@ const ModuleModal = ({
   moduleLabel?: (module: ModuleNode) => string;
   keepHashboardsInModal?: boolean;
   animateIn?: boolean;
+  /** Host controls shown next to the module health status. */
+  headerActions?: ReactNode;
 }) => {
   const { actions, poolActions, actionsFor } = useModuleMenu(topology, module.id);
   const boards = moduleHashboards(module, topology);
@@ -213,8 +216,9 @@ const ModuleModal = ({
               />
             </div>
           </div>
-          <div className="flex">
+          <div className="flex flex-wrap items-center gap-2">
             <HealthStatusButton key={module.id} scope={{ kind: "module", id: module.id }} />
+            {headerActions}
           </div>
           {voltageWriting ? (
             <p role="status" className="text-200 text-text-primary-70">

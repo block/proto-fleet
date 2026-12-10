@@ -42,7 +42,7 @@ describe("account mining asset details", () => {
             : method === "GetAccountAssetDetail"
               ? {
                   asset: {
-                    kind: "MINING_ASSET_KIND_MODULE",
+                    kind: "MINING_ASSET_KIND_HASHBOARD",
                     id: "7",
                     name: "Allocated module",
                     available: true,
@@ -54,7 +54,7 @@ describe("account mining asset details", () => {
       }),
     );
     render(
-      <MemoryRouter initialEntries={["/accounts/client/assets/module/7"]}>
+      <MemoryRouter initialEntries={["/accounts/client/assets/hashboard/7"]}>
         <HostedAccountsContext.Provider
           value={{
             reportingAccess: false,
@@ -75,7 +75,7 @@ describe("account mining asset details", () => {
     expect(screen.getAllByText("Allocated module").length).toBeGreaterThan(0);
     expect(calls.find((call) => call.method === "GetAccountAssetDetail")).toMatchObject({
       account: "client",
-      body: { accountId: "client", asset: { kind: "MINING_ASSET_KIND_MODULE", id: "7" } },
+      body: { accountId: "client", asset: { kind: "MINING_ASSET_KIND_HASHBOARD", id: "7" } },
     });
     for (const link of screen.getAllByRole("link", { name: "Mining assets" }))
       expect(link).toHaveAttribute("href", "/accounts/client/assets");
@@ -99,7 +99,6 @@ describe("account mining asset details", () => {
 
 it.each([
   { kind: "hashboard", assetId: "11", assetKind: "MINING_ASSET_KIND_HASHBOARD", boards: { hashboardIds: ["11"] } },
-  { kind: "module", assetId: "7", assetKind: "MINING_ASSET_KIND_MODULE", boards: { moduleIds: ["7"] } },
 ])(
   "uses the exact $kind identity and account scope for direct canonical pool assignment",
   async ({ kind, assetId, assetKind, boards }) => {

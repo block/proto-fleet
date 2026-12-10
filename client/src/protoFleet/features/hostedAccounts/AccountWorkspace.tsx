@@ -11,6 +11,7 @@ import AccountAssetDetail from "./components/AccountAssetDetail";
 import AccountAssets from "./components/AccountAssets";
 import AccountChildren from "./components/AccountChildren";
 import AccountDetails from "./components/AccountDetails";
+import AccountModuleView from "./components/AccountModuleView";
 import AccountOverview from "./components/AccountOverview";
 import AccountReports from "./components/AccountReports";
 import { AccountState } from "./components/AccountState";
@@ -186,6 +187,7 @@ const AccountPage = ({
       case "overview":
         return <AccountOverview key={authorityKey} />;
       case "assets":
+        if (kind === "module" && assetId) return <AccountModuleView key={assetId} />;
         if (kind && assetId) return <AccountAssetDetail key={`${kind}:${assetId}`} />;
         return <AccountAssets key={authorityKey} />;
       case "team":
