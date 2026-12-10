@@ -59,7 +59,7 @@ func TestProcessorDispatchMixedSiteSkipsUnsupportedContainers(t *testing.T) {
 	messageQueue := queue.NewDatabaseMessageQueue(&queue.Config{MaxFailureRetries: 1}, database.DB)
 	// No execution slots: inspect durable admission without contacting miners.
 	commandConfig := &command.Config{BatchStatusUpdatePollingInterval: 10 * time.Millisecond}
-	execution := command.NewExecutionService(commandConfig, database.DB, messageQueue, nil, nil, nil, deviceStore, nil, nil)
+	execution := command.NewExecutionService(commandConfig, database.DB, messageQueue, nil, nil, deviceStore, nil, nil)
 	require.NoError(t, execution.Start(ctx))
 	t.Cleanup(func() {
 		stopCtx, cancel := context.WithTimeout(context.Background(), time.Second)

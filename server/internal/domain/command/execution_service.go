@@ -26,7 +26,6 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/credentialblob"
-	tokenDomain "github.com/block/proto-fleet/server/internal/domain/token"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
@@ -64,7 +63,6 @@ type ExecutionService struct {
 	conn               *sql.DB
 	messageQueue       queue.MessageQueue
 	encryptService     *encrypt.Service
-	tokenService       *tokenDomain.Service
 	minerService       CachedMinerGetter
 	deviceStore        stores.DeviceStore
 	telemetryListener  TelemetryListener
@@ -105,7 +103,7 @@ func newExecutionRun(ctx context.Context) *executionRun {
 	}
 }
 
-func NewExecutionService(config *Config, conn *sql.DB, messageQueue queue.MessageQueue, encryptService *encrypt.Service, tokenService *tokenDomain.Service, minerService CachedMinerGetter, deviceStore stores.DeviceStore, telemetryListener TelemetryListener, filesService *files.Service) *ExecutionService {
+func NewExecutionService(config *Config, conn *sql.DB, messageQueue queue.MessageQueue, encryptService *encrypt.Service, minerService CachedMinerGetter, deviceStore stores.DeviceStore, telemetryListener TelemetryListener, filesService *files.Service) *ExecutionService {
 	if config.StuckMessageTimeout <= 0 {
 		config.StuckMessageTimeout = 5 * time.Minute
 	}
@@ -123,7 +121,6 @@ func NewExecutionService(config *Config, conn *sql.DB, messageQueue queue.Messag
 		conn:              conn,
 		messageQueue:      messageQueue,
 		encryptService:    encryptService,
-		tokenService:      tokenService,
 		minerService:      minerService,
 		deviceStore:       deviceStore,
 		telemetryListener: telemetryListener,
