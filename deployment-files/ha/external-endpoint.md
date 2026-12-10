@@ -64,8 +64,8 @@ dependencies before installation. Do not replace a missing data mount with an
 empty directory. Preserve the original host identity when recovering state.
 
 Keep public forwarding closed while you create the first administrator.
-On the active Fleet host, save the `username` and `password` in a JSON file.
-Set the file permissions to `0600`. Send the file to the loopback API:
+On the active Fleet host, create a JSON file with mode `0600`.
+Add the `username` and `password` fields. Send the file to the loopback API.
 
 ```sh
 curl --fail --silent --show-error --noproxy '*' --output /dev/null \
@@ -75,9 +75,7 @@ curl --fail --silent --show-error --noproxy '*' --output /dev/null \
   http://127.0.0.1:4000/onboarding.v1.OnboardingService/CreateAdminLogin
 ```
 
-Move the credential file to encrypted storage.
-
-Then enable forwarding and inspect both hosts with:
+After setup, remove the temporary file. Enable forwarding and check both hosts.
 
 ```sh
 sudo /opt/proto-fleet/deployment/ha/fleet-ha status /etc/proto-fleet/ha/node.env

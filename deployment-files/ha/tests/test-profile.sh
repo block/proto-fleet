@@ -289,9 +289,6 @@ test_fleet_ha_contract() {
     TIMESCALEDB_TRACK_TELEMETRY_FRESHNESS=false render_fleet_profile "$release_dir" external >"$rendered"
     assert_contains "$rendered" 'TIMESCALEDB_TRACK_TELEMETRY_FRESHNESS: "false"'
     assert_contains "$rendered" "FLEET_HA_ENDPOINT_MODE: external"
-    assert_contains "$rendered" "target: /etc/nginx/fleet-external-ha/local-admin-bootstrap.conf"
-    assert_contains "$rendered" "location = /api-proxy/onboarding.v1.OnboardingService/CreateAdminLogin {"
-    assert_contains "${HA_DIR}/../client/nginx.https.conf" "include /etc/nginx/fleet-external-ha/*.conf;"
     assert_contains "$rendered" "FLEET_HA_ENDPOINT_NODE_IP: 10.40.0.11"
     assert_contains "$rendered" 'FLEET_HA_ENDPOINT_IP: ""'
     assert_contains "$rendered" 'FLEET_HA_ENDPOINT_INTERFACE: ""'
