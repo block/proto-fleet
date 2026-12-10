@@ -118,8 +118,11 @@ export type GetServerUpdateSupportResponse = Message<"mdk.v2.GetServerUpdateSupp
 
   /**
    * remote_trigger_allowed reports the update.allow_remote_trigger setting. It
-   * gates StartServerUpdate and the staging of a PROTO_OS manifest whose
-   * coordination is SELF.
+   * gates StartServerUpdate. For a PROTO_OS manifest whose coordination is
+   * SELF it gates both the start of the stage (StageServerUpdate,
+   * BeginServerUpdateStage) and its commit (the end of the StageServerUpdate
+   * stream, CommitServerUpdateStage), so a stage that was started while it
+   * was true is refused at commit if it is false then.
    *
    * @generated from field: bool remote_trigger_allowed = 15;
    */

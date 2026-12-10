@@ -196,8 +196,11 @@ message GetServerUpdateSupportResponse {
   // manifest or call StartServerUpdate unless it is true.
   bool self_coordination_supported = 14;
   // remote_trigger_allowed reports the update.allow_remote_trigger setting. It
-  // gates StartServerUpdate and the staging of a PROTO_OS manifest whose
-  // coordination is SELF.
+  // gates StartServerUpdate. For a PROTO_OS manifest whose coordination is
+  // SELF it gates both the start of the stage (StageServerUpdate,
+  // BeginServerUpdateStage) and its commit (the end of the StageServerUpdate
+  // stream, CommitServerUpdateStage), so a stage that was started while it
+  // was true is refused at commit if it is false then.
   bool remote_trigger_allowed = 15;
   // proto_os_package_supported is true only when the root update helper can
   // install a static proto-os package without stopping Proto container firmware. Callers must

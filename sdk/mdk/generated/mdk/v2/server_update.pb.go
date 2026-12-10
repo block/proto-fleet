@@ -562,8 +562,11 @@ type GetServerUpdateSupportResponse struct {
 	// manifest or call StartServerUpdate unless it is true.
 	SelfCoordinationSupported bool `protobuf:"varint,14,opt,name=self_coordination_supported,json=selfCoordinationSupported,proto3" json:"self_coordination_supported,omitempty"`
 	// remote_trigger_allowed reports the update.allow_remote_trigger setting. It
-	// gates StartServerUpdate and the staging of a PROTO_OS manifest whose
-	// coordination is SELF.
+	// gates StartServerUpdate. For a PROTO_OS manifest whose coordination is
+	// SELF it gates both the start of the stage (StageServerUpdate,
+	// BeginServerUpdateStage) and its commit (the end of the StageServerUpdate
+	// stream, CommitServerUpdateStage), so a stage that was started while it
+	// was true is refused at commit if it is false then.
 	RemoteTriggerAllowed bool `protobuf:"varint,15,opt,name=remote_trigger_allowed,json=remoteTriggerAllowed,proto3" json:"remote_trigger_allowed,omitempty"`
 	// proto_os_package_supported is true only when the root update helper can
 	// install a static proto-os package without stopping Proto container firmware. Callers must
