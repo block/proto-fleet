@@ -179,7 +179,7 @@ func (l *ct1NodeLink) SendCommand(ctx context.Context, _ int64, version pb.Comma
 		return nil, fmt.Errorf("decode agent command: %w", err)
 	}
 	capture := &captureAcker{}
-	l.run.handleMinerCommand(ctx, l.client, capture, cmd.GetCommandId(), wire.GetMinerCommand(), nil, discardLogger(l.t))
+	l.run.handleMinerCommand(ctx, l.client, capture, cmd.GetCommandId(), wire.GetMinerCommand(), wire.GetSessionScope(), discardLogger(l.t))
 	capture.mu.Lock()
 	defer capture.mu.Unlock()
 	if len(capture.acks) != 1 {
@@ -240,10 +240,13 @@ func startCT1BehindNode(t *testing.T, pair bool, env ...string) *ct1BehindNode {
 	port := func(i int) string { return strconv.Itoa(int(ports[i])) }
 	process := exec.CommandContext(t.Context(), simulator)
 	process.Env = append(os.Environ(), "HTTP_PORT="+port(0), "GRPC_PORT="+port(1), "SERVER_ID=pair-a", "CT1_DEMO_MODULE_STATES=false")
+	// Fleet sends a session scope, so the plugin shares the controller
+	// connections of a saved pair between commands.
+	scope := sha256.Sum256([]byte("ct1-behind-node"))
 	config := remotenode.Config{
 		DeviceClass: commonpb.DeviceClass_DEVICE_CLASS_CONTAINER, DeviceIdentifier: "ct1-behind-node", DriverName: "proto",
 		IPAddress: "127.0.0.1", Port: port(0), URLScheme: "http", RPCPort: ports[1], SerialNumber: "pair-a",
-		FleetNodeID: 7, OrgID: 1,
+		FleetNodeID: 7, OrgID: 1, SessionScope: scope[:],
 	}
 	if pair {
 		process.Env = append(process.Env, "CT1_HA_PAIR=1", "CT1_HA_PEER_SERVER_ID=pair-b", "CT1_HA_PEER_HTTP_PORT="+port(2), "CT1_HA_PEER_GRPC_PORT="+port(3), "CT1_HA_CLUSTER_ID="+ct1NodeClusterID)
