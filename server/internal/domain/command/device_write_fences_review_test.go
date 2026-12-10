@@ -80,7 +80,7 @@ func TestNewQueuedCommandAfterSiteMoveResolvesCurrentBinding(t *testing.T) {
 			_, err = conn.ExecContext(t.Context(), "UPDATE device SET site_id=$1 WHERE id=$2", after.ID, deviceID)
 			require.NoError(t, err)
 			message, messages := enqueueFenceTestCommand(t, conn, deviceID, commandtype.StopMining, nil)
-			executor := NewExecutionService(&Config{MaxWorkers: 1}, conn, messages, crypto, nil, minerService, sqlstores.NewSQLDeviceStore(conn), nil, filesService)
+			executor := NewExecutionService(&Config{MaxWorkers: 1}, conn, messages, crypto, minerService, sqlstores.NewSQLDeviceStore(conn), nil, filesService)
 			executor.workerProcessCommand(t.Context(), message)
 			rows, err := q.GetQueueMessagesByBatch(t.Context(), message.BatchLogUUID)
 			require.NoError(t, err)
@@ -150,7 +150,7 @@ func TestQueuedSetupFailureDoesNotPoisonDeviceDrain(t *testing.T) {
 				miner.EXPECT().GetOrgID().Return(int64(1))
 				miner.EXPECT().GetSiteID().Return(int64(0))
 			}
-			service := NewExecutionService(&Config{MaxWorkers: 1}, conn, messages, nil, nil, getter, nil, nil, nil)
+			service := NewExecutionService(&Config{MaxWorkers: 1}, conn, messages, nil, getter, nil, nil, nil)
 			_, _, err := service.executeQueuedCommand(t.Context(), message)
 			require.Error(t, err)
 			if epoch == 0 {
@@ -202,7 +202,7 @@ func TestQueuedFirmwareFollowOnCannotCrossOwnershipReservation(t *testing.T) {
 	})
 	deviceStore.EXPECT().UpsertDeviceStatus(gomock.Any(), tmodels.DeviceIdentifier(identifier), models.MinerStatusUpdating, "").Return(nil)
 	deviceStore.EXPECT().UpsertDeviceStatus(gomock.Any(), tmodels.DeviceIdentifier(identifier), models.MinerStatusRebootRequired, "").Return(nil)
-	service := NewExecutionService(&Config{MaxWorkers: 1}, conn, messages, nil, nil, getter, deviceStore, nil, filesService)
+	service := NewExecutionService(&Config{MaxWorkers: 1}, conn, messages, nil, getter, deviceStore, nil, filesService)
 	_, _, err = service.executeQueuedCommand(t.Context(), message)
 	require.Error(t, err)
 	drained, err := fences.Drained(t.Context(), 1, deviceID, epoch)

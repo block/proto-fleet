@@ -27,7 +27,6 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/stableidentity"
 	"github.com/block/proto-fleet/server/internal/domain/stores/interfaces"
 	tmodels "github.com/block/proto-fleet/server/internal/domain/telemetry/models"
-	tokenDomain "github.com/block/proto-fleet/server/internal/domain/token"
 
 	pb "github.com/block/proto-fleet/server/generated/grpc/pairing/v1"
 	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
@@ -132,7 +131,6 @@ type Service struct {
 	discoveredDeviceStore interfaces.DiscoveredDeviceStore
 	deviceStore           interfaces.DeviceStore
 	transactor            interfaces.Transactor
-	tokenService          *tokenDomain.Service
 	encryptService        *encrypt.Service
 	discoverer            minerdiscovery.Discoverer
 	capabilitiesProvider  CapabilitiesProvider
@@ -151,7 +149,6 @@ func NewService(
 	discoveredDeviceStore interfaces.DiscoveredDeviceStore,
 	deviceStore interfaces.DeviceStore,
 	transactor interfaces.Transactor,
-	tokenService *tokenDomain.Service,
 	encryptService *encrypt.Service,
 	discoverer minerdiscovery.Discoverer,
 	capabilitiesProvider CapabilitiesProvider,
@@ -162,7 +159,6 @@ func NewService(
 		discoveredDeviceStore: discoveredDeviceStore,
 		deviceStore:           deviceStore,
 		transactor:            transactor,
-		tokenService:          tokenService,
 		encryptService:        encryptService,
 		discoverer:            discoverer,
 		capabilitiesProvider:  capabilitiesProvider,

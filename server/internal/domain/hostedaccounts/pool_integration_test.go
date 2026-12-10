@@ -27,7 +27,7 @@ func poolFixture(t *testing.T, f fixture) (*hostedaccounts.PoolService, *hosteda
 	cipher, err := encrypt.NewService(&encrypt.Config{ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32))})
 	require.NoError(t, err)
 	store := sqlstores.NewSQLUserStore(f.db)
-	verifier := domainauth.NewService(store, store, sqlstores.NewSQLTransactor(f.db), nil, nil, nil, nil, authz.NewPermissionResolver(f.db))
+	verifier := domainauth.NewService(store, store, sqlstores.NewSQLTransactor(f.db), nil, nil, authz.NewPermissionResolver(f.db))
 	credentials := apikey.NewService(sqlstores.NewSQLApiKeyStore(f.db), nil)
 	keys := hostedaccounts.NewKeyService(f.svc, credentials)
 	hash, err := bcrypt.GenerateFromPassword([]byte("actor-password"), bcrypt.MinCost)

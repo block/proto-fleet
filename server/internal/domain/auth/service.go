@@ -14,8 +14,6 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
-
 	"connectrpc.com/connect"
 	"github.com/block/proto-fleet/server/internal/domain/activity"
 	activitymodels "github.com/block/proto-fleet/server/internal/domain/activity/models"
@@ -29,7 +27,6 @@ import (
 	authv1 "github.com/block/proto-fleet/server/generated/grpc/auth/v1"
 	onboardingv1 "github.com/block/proto-fleet/server/generated/grpc/onboarding/v1"
 	stores "github.com/block/proto-fleet/server/internal/domain/stores/interfaces"
-	"github.com/block/proto-fleet/server/internal/domain/token"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -59,9 +56,7 @@ type Service struct {
 	userStore           stores.UserStore
 	userManagementStore stores.UserManagementStore
 	transactor          stores.Transactor
-	tokenSvc            *token.Service
 	sessionSvc          *session.Service
-	encryptSvc          *encrypt.Service
 	activitySvc         *activity.Service
 	permResolver        effectivePermissionResolver
 }
@@ -70,9 +65,7 @@ func NewService(
 	userStore stores.UserStore,
 	userManagementStore stores.UserManagementStore,
 	transactor stores.Transactor,
-	tokenSvc *token.Service,
 	sessionSvc *session.Service,
-	encryptSvc *encrypt.Service,
 	activitySvc *activity.Service,
 	permResolver *authz.PermissionResolver,
 ) *Service {
@@ -80,9 +73,7 @@ func NewService(
 		userStore:           userStore,
 		userManagementStore: userManagementStore,
 		transactor:          transactor,
-		tokenSvc:            tokenSvc,
 		sessionSvc:          sessionSvc,
-		encryptSvc:          encryptSvc,
 		activitySvc:         activitySvc,
 		permResolver:        permResolver,
 	}
