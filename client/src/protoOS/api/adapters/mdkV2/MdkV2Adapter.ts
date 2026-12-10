@@ -9,6 +9,7 @@ import {
   FAN_REVERSAL_MIN_MINUTES,
   FAN_REVERSAL_OUTCOME_UNKNOWN,
 } from "../fanReversalMessages";
+import { type PerformanceTestTarget, uniquePerformanceSerial } from "../performanceTests";
 import type { PlantHistoryPage, PlantHistoryRequest } from "../plantHistory";
 import type { PoolAssignmentService } from "../poolAssignment";
 import type { PoolHistoryRequest } from "../poolHistory";
@@ -48,6 +49,7 @@ import {
   V2PlantWriteConfirmationState,
   V2PLLAlgorithm,
 } from "./generated/generatedApi";
+import { RunInService } from "./generated/proto/mdk/v2/runin_pb";
 import { ServerUpdateService } from "./generated/proto/mdk/v2/server_update_pb";
 import { followHashboardStatus } from "./hashboardStream";
 import { modulePowerFeedInspection, recoveryCycle } from "./modulePowerFeed";
@@ -73,6 +75,7 @@ import {
   toCanonicalSystemInfo,
   toErrorObservations,
 } from "./normalize";
+import { createPerformanceTests } from "./performanceTests";
 import { readPlantHistory } from "./plantHistory";
 import { plantHistoryFetch } from "./plantHistoryErrors";
 import { createPoolAssignment } from "./poolAssignment";
@@ -115,6 +118,7 @@ export const CONTROLLER_DIAGNOSTICS_TIMEOUT_MS = 8_000;
 // Fleet's plugin gives the same reads ten seconds in all.
 export const POWER_FEED_READ_TIMEOUT_MS = 10_000;
 const BOARD_LAST_ONLINE_TIMEOUT_MS = 10_000;
+const TEST_TARGET_READ_TIMEOUT_MS = 10_000;
 const PLANT_HISTORY_READ_TIMEOUT_MS = 10_000;
 const SERIES_METRICS: Record<ContainerSeriesField, TelemetryServiceQueryTimeSeriesParams["metric"]> = {
   hashrate: "TIME_SERIES_METRIC_HASHRATE",
@@ -211,6 +215,7 @@ export class MdkV2Adapter implements MinerAdapter {
   }
 
   readonly hashboardFirmware;
+  readonly performanceTests?: MinerAdapter["performanceTests"];
   readonly feedMapping?: MinerAdapter["feedMapping"];
   readonly frigateServerUpdate?: MinerAdapter["frigateServerUpdate"];
   readonly getControllerLogs?: MinerAdapter["getControllerLogs"];
@@ -235,6 +240,7 @@ export class MdkV2Adapter implements MinerAdapter {
     match: AdapterProbeMatch = {},
     serverUpdate?: ServerUpdateClient,
     directConnection = false,
+    runIn?: Parameters<typeof createPerformanceTests>[0],
   ) {
     this.deviceId = match.deviceId;
     const mapping = client.feedMappingClient?.();
@@ -245,6 +251,12 @@ export class MdkV2Adapter implements MinerAdapter {
         (params) => this.decorate(params),
       );
     if (directConnection) {
+      if (runIn)
+        this.performanceTests = createPerformanceTests(
+          runIn,
+          (p) => this.decorate(p),
+          (target) => this.verifyPerformanceTarget(target),
+        );
       this.poolAssignment = createPoolAssignment(client, (params) => this.decorate(params));
       this.poolStatistics = createPoolStatistics(client, (params) => this.decorate(params));
     }
@@ -331,12 +343,28 @@ export class MdkV2Adapter implements MinerAdapter {
       match,
       createClient(ServerUpdateService, transport),
       true,
+      createClient(RunInService, transport),
     );
   }
 
   private containerDeviceId(context?: { deviceId: string }) {
     if (context) this.deviceId ??= toWireDeviceId(context.deviceId);
     return this.deviceId ?? DEFAULT_DEVICE_ID;
+  }
+
+  private async verifyPerformanceTarget({ mac, serial }: PerformanceTestTarget) {
+    const { data } = await withControllerDeadline(this.decorate(), TEST_TARGET_READ_TIMEOUT_MS, (options) =>
+      this.client.hashboardServiceGetContainerMap(options),
+    );
+    const boards = (data.containerMap?.tanks ?? []).flatMap((tank) =>
+      (tank.modules ?? []).flatMap((module) =>
+        (module.slots ?? []).filter((slot) => slot.occupied !== false).map((slot) => slot.hashboard),
+      ),
+    );
+    if (!serial.trim() || uniquePerformanceSerial(mac, boards)?.toLowerCase() !== serial.trim().toLowerCase())
+      throw new Error(
+        "The controller could not confirm the selected hashboard. Check its serial number before starting the test.",
+      );
   }
 
   private removeExpiredHashboardTimeSeriesCacheEntries(nowMs: number) {
