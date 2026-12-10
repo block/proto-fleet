@@ -2385,6 +2385,12 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listHostedAccountMiningAssetsStmt, err = db.PrepareContext(ctx, listHostedAccountMiningAssets); err != nil {
 		return nil, fmt.Errorf("error preparing query ListHostedAccountMiningAssets: %w", err)
 	}
+	if q.listHostedAccountModuleBoardsStmt, err = db.PrepareContext(ctx, listHostedAccountModuleBoards); err != nil {
+		return nil, fmt.Errorf("error preparing query ListHostedAccountModuleBoards: %w", err)
+	}
+	if q.listHostedAccountModuleIssuesStmt, err = db.PrepareContext(ctx, listHostedAccountModuleIssues); err != nil {
+		return nil, fmt.Errorf("error preparing query ListHostedAccountModuleIssues: %w", err)
+	}
 	if q.listHostedAccountPoolsStmt, err = db.PrepareContext(ctx, listHostedAccountPools); err != nil {
 		return nil, fmt.Errorf("error preparing query ListHostedAccountPools: %w", err)
 	}
@@ -8035,6 +8041,16 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listHostedAccountMiningAssetsStmt: %w", cerr)
 		}
 	}
+	if q.listHostedAccountModuleBoardsStmt != nil {
+		if cerr := q.listHostedAccountModuleBoardsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listHostedAccountModuleBoardsStmt: %w", cerr)
+		}
+	}
+	if q.listHostedAccountModuleIssuesStmt != nil {
+		if cerr := q.listHostedAccountModuleIssuesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listHostedAccountModuleIssuesStmt: %w", cerr)
+		}
+	}
 	if q.listHostedAccountPoolsStmt != nil {
 		if cerr := q.listHostedAccountPoolsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listHostedAccountPoolsStmt: %w", cerr)
@@ -11711,6 +11727,8 @@ type Queries struct {
 	listHostedAccountMembersStmt                                *sql.Stmt
 	listHostedAccountMiningAssetPageStmt                        *sql.Stmt
 	listHostedAccountMiningAssetsStmt                           *sql.Stmt
+	listHostedAccountModuleBoardsStmt                           *sql.Stmt
+	listHostedAccountModuleIssuesStmt                           *sql.Stmt
 	listHostedAccountPoolsStmt                                  *sql.Stmt
 	listHostedAccountRetainedReadingsStmt                       *sql.Stmt
 	listHostedAccountSitesStmt                                  *sql.Stmt
@@ -13074,6 +13092,8 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listHostedAccountMembersStmt:                                q.listHostedAccountMembersStmt,
 		listHostedAccountMiningAssetPageStmt:                        q.listHostedAccountMiningAssetPageStmt,
 		listHostedAccountMiningAssetsStmt:                           q.listHostedAccountMiningAssetsStmt,
+		listHostedAccountModuleBoardsStmt:                           q.listHostedAccountModuleBoardsStmt,
+		listHostedAccountModuleIssuesStmt:                           q.listHostedAccountModuleIssuesStmt,
 		listHostedAccountPoolsStmt:                                  q.listHostedAccountPoolsStmt,
 		listHostedAccountRetainedReadingsStmt:                       q.listHostedAccountRetainedReadingsStmt,
 		listHostedAccountSitesStmt:                                  q.listHostedAccountSitesStmt,

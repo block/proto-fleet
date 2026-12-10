@@ -667,6 +667,10 @@ an explicit selected account and a Fleet session. Allocation and site filters
 are resolved on the server; selecting a subclient is a reporting filter and does
 not resolve its private workspace authority. `GetAccountAssetDetail` independently
 requires a current, available allocation and live site access.
+`GetAccountModuleView` applies the same admission to one module. The account
+must hold every board of the module. It returns the board slots, the module PSU,
+and current module issues. Each reading, state, and issue must fall in the
+board's allocation window, so a sample from before the allocation is omitted.
 
 Migration 1031 records half-open assignment/delegation intervals, including device
 site and identity changes. Existing assignments establish ownership only from the
