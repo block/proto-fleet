@@ -171,8 +171,12 @@ Follow these steps when Patroni is running on the replacement etcd cluster.
    ```
 
    On both recovered database hosts, restore the source value for
-   `ENCRYPT_SERVICE_MASTER_KEY` from protected storage. Set only this value in
-   the installed `/etc/proto-fleet/ha/fleet.env`.
+   `ENCRYPT_SERVICE_MASTER_KEY` from protected storage. If the source
+   `fleet.env` contains `AUTH_CLIENT_SECRET_KEY`, also restore that value.
+   Set only these values in the installed `/etc/proto-fleet/ha/fleet.env`.
+   Fleet does not use `AUTH_CLIENT_SECRET_KEY`, but an older release can
+   require it. If the release that you start in step 5 requires the key and
+   the source has no key, add the key with a value of 32 characters or more.
    Keep the file root-owned with mode `0600`. Verify that `DB_DSN` uses the
    replacement endpoints and service CA. Verify that its password matches the
    `fleet` role on the recovered PostgreSQL cluster.
