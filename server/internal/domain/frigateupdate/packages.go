@@ -402,7 +402,7 @@ func (s *Service) ImportPackage(ctx context.Context, in ImportInput) (ImportResu
 		return ImportResult{}, fleeterror.NewInternalErrorf("failed to record the package: %v", err)
 	}
 
-	description := fmt.Sprintf("Uploaded %s %s (%s)", check.Kind.rules().noun, statement.Version, statement.Architecture)
+	description := fmt.Sprintf("Uploaded %s %s (%s)", check.Kind.noun(), statement.Version, statement.Architecture)
 	if check.Signature == SignatureUnverified {
 		description += ", signature not verified"
 	}
@@ -606,7 +606,7 @@ func (s *Service) DeletePackage(ctx context.Context, id uuid.UUID) error {
 		slog.Warn("failed to delete frigate package blob", "package_id", id, "error", err)
 	}
 	s.logPackageEvent(ctx, info.OrganizationID, packageDeletedEventType,
-		fmt.Sprintf("Deleted %s %s (%s)", PackageKind(deleted.Kind).rules().noun, deleted.Version, deleted.Architecture), deleted, info.ExternalUserID, info.Username, "")
+		fmt.Sprintf("Deleted %s %s (%s)", PackageKind(deleted.Kind).noun(), deleted.Version, deleted.Architecture), deleted, info.ExternalUserID, info.Username, "")
 	return nil
 }
 

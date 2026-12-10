@@ -154,7 +154,7 @@ func NewService(
 		queries:    db.NewFailoverResettingQuerier(db.NewRetryDB(conn)),
 		miners:     miners,
 		store:      store,
-		verifiers:  make(map[PackageKind]*frigaterelease.Verifier, len(packageKinds)),
+		verifiers:  make(map[PackageKind]*frigaterelease.Verifier, 2),
 		auth:       auth,
 		activity:   activitySvc,
 		cfg:        cfg.withDefaults(),

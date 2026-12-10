@@ -603,9 +603,10 @@ func (s *Service) stageThroughRelay(ctx context.Context, updater interfaces.Frig
 	if len(copies) == 0 {
 		return transient
 	}
-	// The relay commits each copy that it completes, so the stage command is
-	// the first call that may commit one.
-	if PackageKind(pkg.Kind).rules().commitInstalls {
+	// A controller installs a ProtoOS copy when the copy commits. The relay
+	// commits each copy that it completes, so the stage command is the first
+	// call that may commit one, and it ends the time in which a cancel is possible.
+	if PackageKind(pkg.Kind) == PackageKindProtoOS {
 		if err := s.closeCancelWindow(ctx, job.ID); err != nil {
 			if errors.Is(err, errStopStaging) {
 				return nil
@@ -793,7 +794,8 @@ func (s *Service) stageInstance(ctx context.Context, updater interfaces.FrigateU
 			return nil
 		},
 		BeforeCommit: func() error {
-			if !PackageKind(pkg.Kind).rules().commitInstalls {
+			// Only a ProtoOS commit installs, so only it ends the cancel window.
+			if PackageKind(pkg.Kind) != PackageKindProtoOS {
 				return nil
 			}
 			if err := s.closeCancelWindow(ctx, job.ID); err != nil {

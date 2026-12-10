@@ -105,8 +105,8 @@ func (s *Service) StartUpdate(ctx context.Context, in StartInput) (Job, error) {
 	if pkg.Deleted {
 		return Job{}, fleeterror.NewNotFoundError("package not found")
 	}
-	if in.StageOnly && pkg.Kind.rules().commitInstalls {
-		return Job{}, fleeterror.NewInvalidArgumentErrorf("stage_only is not available for a %s package: each controller installs its copy as soon as the copy is committed", pkg.Kind.rules().noun)
+	if in.StageOnly && pkg.Kind == PackageKindProtoOS {
+		return Job{}, fleeterror.NewInvalidArgumentErrorf("stage_only is not available for a %s package: each controller installs its copy as soon as the copy is committed", pkg.Kind.noun())
 	}
 	if !s.store.Exists(pkg.ID, pkg.SizeBytes) {
 		return Job{}, fleeterror.NewFailedPreconditionErrorf("%s: the package is not stored on this Fleet host; upload it again", CodePackageMissing)
@@ -203,7 +203,7 @@ func (s *Service) StartUpdate(ctx context.Context, in StartInput) (Job, error) {
 		return s.loadJob(ctx, row)
 	}
 	s.logJobEvent(ctx, row, "frigate_update_started",
-		fmt.Sprintf("Started %s update to %s", pkg.Kind.rules().noun, row.TargetVersion), activitymodels.ResultSuccess, "")
+		fmt.Sprintf("Started %s update to %s", pkg.Kind.noun(), row.TargetVersion), activitymodels.ResultSuccess, "")
 	return s.loadJob(ctx, row)
 }
 
@@ -670,7 +670,7 @@ func (s *Service) logTransition(ctx context.Context, before, after sqlc.FrigateU
 	if before.State == after.State || s.activity == nil {
 		return
 	}
-	noun := kind.rules().noun
+	noun := kind.noun()
 	switch after.State {
 	case StateRunning:
 		entry := fmt.Sprintf("The controller accepted the update to %s", after.TargetVersion)
