@@ -161,16 +161,30 @@ type systemInfoResponse struct {
 }
 
 type systemInfo struct {
-	ID            string    `json:"id"`
-	Version       string    `json:"version"`
-	Product       string    `json:"product"`
-	Hostname      string    `json:"hostname"`
-	UptimeSeconds int64str  `json:"uptimeSeconds"`
-	IPAddresses   []string  `json:"ipAddresses"`
-	Manufacturer  string    `json:"manufacturer"`
-	Model         string    `json:"model"`
-	OSBuild       osBuild   `json:"osBuild"`
-	ControlBoard  ctrlBoard `json:"controlBoard"`
+	Resources     systemResources `json:"resources"`
+	ID            string          `json:"id"`
+	Version       string          `json:"version"`
+	Product       string          `json:"product"`
+	Hostname      string          `json:"hostname"`
+	UptimeSeconds int64str        `json:"uptimeSeconds"`
+	IPAddresses   []string        `json:"ipAddresses"`
+	Manufacturer  string          `json:"manufacturer"`
+	Model         string          `json:"model"`
+	OSBuild       osBuild         `json:"osBuild"`
+	ControlBoard  ctrlBoard       `json:"controlBoard"`
+}
+
+type systemResources struct {
+	HostCPUUsagePercent    float64   `json:"hostCpuUsagePercent"`
+	HostMemoryUsedBytes    uint64str `json:"hostMemoryUsedBytes"`
+	HostMemoryTotalBytes   uint64str `json:"hostMemoryTotalBytes"`
+	HostDiskUsedBytes      uint64str `json:"hostDiskUsedBytes"`
+	HostDiskTotalBytes     uint64str `json:"hostDiskTotalBytes"`
+	ProcessCPUUsagePercent float64   `json:"processCpuUsagePercent"`
+	ProcessCPUUsageCores   float64   `json:"processCpuUsageCores"`
+	HostLogicalCPUCount    int       `json:"hostLogicalCpuCount"`
+	ProcessMemoryBytes     uint64str `json:"processMemoryBytes"`
+	ObservedAt             time.Time `json:"observedAt"`
 }
 
 type osBuild struct {
@@ -655,7 +669,19 @@ func (h *RESTApiHandler) handleSystemInfo(w http.ResponseWriter, r *http.Request
 }
 
 func (s *ContainerState) systemInfoDTO() systemInfoResponse {
-	resp := systemInfoResponse{Info: systemInfo{
+	return systemInfoResponse{Info: systemInfo{
+		Resources: systemResources{
+			HostCPUUsagePercent:    25,
+			HostLogicalCPUCount:    4,
+			HostMemoryUsedBytes:    3 << 30,
+			HostMemoryTotalBytes:   8 << 30,
+			HostDiskUsedBytes:      12 << 30,
+			HostDiskTotalBytes:     32 << 30,
+			ProcessCPUUsagePercent: 10,
+			ProcessCPUUsageCores:   0.4,
+			ProcessMemoryBytes:     256 << 20,
+			ObservedAt:             s.sampleTime,
+		},
 		ID:            s.ServerID,
 		Version:       s.Version,
 		Product:       product,
@@ -677,8 +703,6 @@ func (s *ContainerState) systemInfoDTO() systemInfoResponse {
 			MachineName:  s.Hostname,
 		},
 	}}
-
-	return resp
 }
 
 func (h *RESTApiHandler) handleSystemStatus(w http.ResponseWriter, r *http.Request) {

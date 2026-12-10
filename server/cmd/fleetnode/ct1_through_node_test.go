@@ -179,7 +179,7 @@ func (l *ct1NodeLink) SendCommand(ctx context.Context, _ int64, version pb.Comma
 		return nil, fmt.Errorf("decode agent command: %w", err)
 	}
 	capture := &captureAcker{}
-	l.run.handleMinerCommand(ctx, l.client, capture, cmd.GetCommandId(), wire.GetMinerCommand(), discardLogger(l.t))
+	l.run.handleMinerCommand(ctx, l.client, capture, cmd.GetCommandId(), wire.GetMinerCommand(), nil, discardLogger(l.t))
 	capture.mu.Lock()
 	defer capture.mu.Unlock()
 	if len(capture.acks) != 1 {

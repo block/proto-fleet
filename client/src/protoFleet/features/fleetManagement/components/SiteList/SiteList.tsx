@@ -83,30 +83,34 @@ const SiteList = ({
   );
 
   const buildExtraActions = useCallback(
-    (item: SiteListItem): RowAction[] => {
+    (item: SiteListItem): { navigation: RowAction[]; placement: RowAction[] } => {
       // Deep-link via `?site=<id>` rather than mutating SitePicker —
       // avoids racing FleetLayout's single-site-redirect effect.
-      return [
-        { label: "View site", icon: <ArrowRight />, onClick: () => navigate(`/sites/${item.id}`) },
-        {
-          label: "View buildings",
-          icon: <ArrowRight />,
-          onClick: () => navigate(siteTabHref("buildings", item.id)),
-        },
-        { label: "View racks", icon: <ArrowRight />, onClick: () => navigate(siteTabHref("racks", item.id)) },
-        {
-          label: "View miners",
-          icon: <ArrowRight />,
-          onClick: () => navigate(siteTabHref("miners", item.id)),
-          showGroupDivider: true,
-        },
-        {
-          label: "Edit site",
-          icon: <Edit />,
-          onClick: () => (item.site.site ? onEditSite?.(item.site.site) : undefined),
-          hidden: onEditSite === undefined,
-        },
-      ];
+      return {
+        navigation: [
+          { label: "View site", icon: <ArrowRight />, onClick: () => navigate(`/sites/${item.id}`) },
+          {
+            label: "View buildings",
+            icon: <ArrowRight />,
+            onClick: () => navigate(siteTabHref("buildings", item.id)),
+          },
+          { label: "View racks", icon: <ArrowRight />, onClick: () => navigate(siteTabHref("racks", item.id)) },
+          {
+            label: "View miners",
+            icon: <ArrowRight />,
+            onClick: () => navigate(siteTabHref("miners", item.id)),
+            showGroupDivider: true,
+          },
+        ],
+        placement: [
+          {
+            label: "Edit site",
+            icon: <Edit />,
+            onClick: () => (item.site.site ? onEditSite?.(item.site.site) : undefined),
+            hidden: onEditSite === undefined,
+          },
+        ],
+      };
     },
     [navigate, onEditSite],
   );
@@ -114,6 +118,7 @@ const SiteList = ({
   const renderName = useCallback(
     (item: SiteListItem) => {
       const siteId = item.site.site?.id;
+      const actions = buildExtraActions(item);
       const siteName = item.site.site?.name ?? "(unnamed)";
       return (
         <div className="grid w-full grid-cols-[1fr_auto] items-center gap-2">
@@ -123,7 +128,8 @@ const SiteList = ({
               scopes={[{ kind: "site", id: siteId, name: siteName }]}
               ariaLabel={`Actions for ${siteName}`}
               testIdPrefix={`site-list-row-${item.id}-actions`}
-              extraActions={buildExtraActions(item)}
+              navigationActions={actions.navigation}
+              extraActions={actions.placement}
             />
           ) : null}
         </div>

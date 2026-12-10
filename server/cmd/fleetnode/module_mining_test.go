@@ -42,7 +42,7 @@ func TestModuleMiningCommandBuildsControllerAndPreservesExactScope(t *testing.T)
 	run := &RunCmd{driverGetter: fakeDriverGetter{d: driver}, minerSecrets: nodeSecretProvider{}}
 	acker := &captureAcker{}
 	action := &pb.SetModuleMiningAction{Mining: new(false), Modules: []*pb.ModuleMiningTarget{{Tank: 1, Module: 3, ReportedId: "a"}, {Tank: 2, Module: 3, ReportedId: "b"}}}
-	run.handleMinerCommand(t.Context(), nil, acker, "modules", withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_SetModuleMining{SetModuleMining: action}}), discardLogger(t))
+	run.handleMinerCommand(t.Context(), nil, acker, "modules", withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_SetModuleMining{SetModuleMining: action}}), nil, discardLogger(t))
 	require.True(t, acker.only(t).Succeeded)
 	require.Equal(t, []sdk.ModuleMiningTarget{{Tank: 1, Module: 3, ReportedID: "a"}, {Tank: 2, Module: 3, ReportedID: "b"}}, device.received.Modules)
 	require.False(t, *device.received.Mining)
@@ -71,7 +71,7 @@ func TestBoardIdentifyCommandBuildsControllerAndPreservesTarget(t *testing.T) {
 	run := &RunCmd{driverGetter: fakeDriverGetter{d: driver}, minerSecrets: nodeSecretProvider{}}
 	acker := &captureAcker{}
 	action := &pb.SetBoardIdentifyAction{Tank: 1, Module: 4, Slot: 2, ModuleReportedId: "psu-4", MacAddress: "aa:bb:cc:dd:ee:01", Mode: "off"}
-	run.handleMinerCommand(t.Context(), nil, acker, "identify", withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_SetBoardIdentify{SetBoardIdentify: action}}), discardLogger(t))
+	run.handleMinerCommand(t.Context(), nil, acker, "identify", withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_SetBoardIdentify{SetBoardIdentify: action}}), nil, discardLogger(t))
 	require.True(t, acker.only(t).Succeeded)
 	require.Equal(t, sdk.BoardIdentifyRequest{Mode: sdk.BoardIdentifyOff, Board: sdk.BoardIdentifyTarget{Tank: 1, Module: 4, Slot: 2, ModuleReportedID: "psu-4", MACAddress: "aa:bb:cc:dd:ee:01"}}, device.received)
 }

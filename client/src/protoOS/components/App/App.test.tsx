@@ -1,7 +1,12 @@
 import type { ReactNode } from "react";
-import { render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import type { FrigateServerUpdate, FrigateUpdateStatus } from "@/protoOS/api/adapters/frigateServerUpdate";
+import { toCanonicalSystemInfo } from "@/protoOS/api/adapters/mdkV2/normalize";
+import { SYSTEM_INFO_POLL_INTERVAL_MS } from "@/protoOS/api/hooks/useSystemInfo";
+import { useIsMiningDriverRunning, useIsWebServerRunning } from "@/protoOS/store/hooks/useSystemInfo";
+import useMinerStore from "@/protoOS/store/useMinerStore";
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -12,14 +17,10 @@ const mocks = vi.hoisted(() => ({
   useHardware: vi.fn(),
   useMiningStart: vi.fn(),
   useMiningStatus: vi.fn(),
-  useSystemInfo: vi.fn(),
   useSystemStatus: vi.fn(),
   useAccessToken: vi.fn(),
   useDefaultPasswordActive: vi.fn(),
-  useDeviceType: vi.fn(),
   useDeviceTheme: vi.fn(),
-  useFirmwareUpdateInstalling: vi.fn(),
-  useFwUpdateStatus: vi.fn(),
   useIsMining: vi.fn(),
   useIsMiningDriverRunning: vi.fn(),
   useIsSleeping: vi.fn(),
@@ -35,7 +36,6 @@ const mocks = vi.hoisted(() => ({
   useShowLoginModal: vi.fn(),
   useTheme: vi.fn(),
   useWakeDialog: vi.fn(),
-  reloadSystemInfo: vi.fn(),
   fetchMiningStatus: vi.fn(),
   startMining: vi.fn(),
   prefetchRoutes: vi.fn(),
@@ -80,10 +80,6 @@ vi.mock("@/protoOS/api/hooks/useMiningStatus", () => ({
   useMiningStatus: (params: unknown) => mocks.useMiningStatus(params),
 }));
 
-vi.mock("@/protoOS/api/hooks/useSystemInfo", () => ({
-  useSystemInfo: (params: unknown) => mocks.useSystemInfo(params),
-}));
-
 vi.mock("@/protoOS/api/hooks/useSystemStatus", () => ({
   useSystemStatus: () => mocks.useSystemStatus(),
 }));
@@ -114,10 +110,6 @@ vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
   useMinerHosting: () => mocks.useMinerHosting(),
 }));
 
-vi.mock("@/protoOS/features/firmwareUpdate/components/ContainerFrigateUpdateDowntime", () => ({
-  default: () => <div>update during downtime</div>,
-}));
-
 vi.mock("@/protoOS/features/auth/components/LoginModal", () => ({
   default: (props: { onDismiss: () => void; onSuccess: () => void }) => {
     mocks.LoginModal(props);
@@ -125,13 +117,11 @@ vi.mock("@/protoOS/features/auth/components/LoginModal", () => ({
   },
 }));
 
-vi.mock("@/protoOS/store", () => ({
+vi.mock(import("@/protoOS/store"), async (importOriginal) => ({
+  ...(await importOriginal()),
   useAccessToken: () => mocks.useAccessToken(),
   useDefaultPasswordActive: () => mocks.useDefaultPasswordActive(),
-  useDeviceType: () => mocks.useDeviceType(),
   useDeviceTheme: () => mocks.useDeviceTheme(),
-  useFirmwareUpdateInstalling: () => mocks.useFirmwareUpdateInstalling(),
-  useFwUpdateStatus: () => mocks.useFwUpdateStatus(),
   useIsMining: () => mocks.useIsMining(),
   useIsMiningDriverRunning: () => mocks.useIsMiningDriverRunning(),
   useIsSleeping: () => mocks.useIsSleeping(),
@@ -194,13 +184,9 @@ describe("App auth gating", () => {
     });
     mocks.useMiningStart.mockReturnValue({ startMining: mocks.startMining });
     mocks.useMiningStatus.mockReturnValue({ data: {}, fetchData: mocks.fetchMiningStatus });
-    mocks.useSystemInfo.mockReturnValue({ reload: mocks.reloadSystemInfo });
     mocks.useAccessToken.mockReturnValue({ hasAccess: true });
     mocks.useDefaultPasswordActive.mockReturnValue(false);
-    mocks.useDeviceType.mockReturnValue("rig");
     mocks.useDeviceTheme.mockReturnValue("light");
-    mocks.useFirmwareUpdateInstalling.mockReturnValue(false);
-    mocks.useFwUpdateStatus.mockReturnValue(undefined);
     mocks.useIsMining.mockReturnValue(false);
     mocks.useIsMiningDriverRunning.mockReturnValue(true);
     mocks.useIsSleeping.mockReturnValue(false);
@@ -393,6 +379,82 @@ describe("App auth gating", () => {
     expect(callout).toHaveAttribute("data-pools-configured", "true");
   });
 
+  describe("direct CT1 Systems", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      useMinerStore.getState().resetDeviceData();
+      mocks.useLocation.mockReturnValue({ pathname: "/systems", state: null });
+      mocks.useIsWebServerRunning.mockImplementation(useIsWebServerRunning);
+      mocks.useIsMiningDriverRunning.mockImplementation(useIsMiningDriverRunning);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      useMinerStore.getState().resetDeviceData();
+    });
+
+    const renderSystems = async (updateStatus: FrigateUpdateStatus) => {
+      const getSystemInfo = vi
+        .fn()
+        .mockResolvedValueOnce(toCanonicalSystemInfo({ info: { id: "ct1-a" } }))
+        .mockRejectedValueOnce(new Error("Connection refused"));
+      const status = vi.fn<FrigateServerUpdate["status"]>().mockResolvedValue(updateStatus);
+      const adapter = { getSystemInfo, frigateServerUpdate: { status } };
+      mocks.useMinerHosting.mockReturnValue({
+        mode: "direct",
+        isFleetHosted: false,
+        adapter,
+        resolution: { status: "ready", adapterId: "mdk-v2", adapter },
+      });
+
+      render(
+        <App title="Systems">
+          <div>Controller readings</div>
+        </App>,
+      );
+      expect(screen.getByText("booting")).toBeVisible();
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      const readings = screen.getByText("Controller readings");
+
+      await act(() => vi.advanceTimersByTimeAsync(SYSTEM_INFO_POLL_INTERVAL_MS));
+      expect(getSystemInfo).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("Controller readings")).toBe(readings);
+      expect(screen.queryByText("booting")).not.toBeInTheDocument();
+      return status;
+    };
+
+    it("keeps Systems mounted when a refresh fails without a controller software update", async () => {
+      const status = await renderSystems({ servedByMaintenance: false });
+
+      expect(status).toHaveBeenCalledWith(undefined, expect.anything());
+      expect(screen.queryByRole("dialog", { name: "Controller software update" })).not.toBeInTheDocument();
+    });
+
+    it("shows a followed controller software update over Systems during maintenance", async () => {
+      const status = await renderSystems({
+        servedByMaintenance: true,
+        rollout: {
+          jobId: "job",
+          fromVersion: "1.0.0",
+          targetVersion: "2.0.0",
+          phase: "failed",
+          ended: true,
+          actor: "fleet",
+          releaseKeyId: "sha256:key",
+          retryable: true,
+          cancellable: true,
+          instances: [],
+        },
+      });
+
+      expect(status).toHaveBeenCalledWith("job", expect.anything());
+      const dialog = screen.getByRole("dialog", { name: "Controller software update" });
+      expect(within(dialog).getByText(/maintenance service is answering/)).toBeVisible();
+      expect(within(dialog).getByRole("button", { name: "Retry" })).toBeEnabled();
+      expect(within(dialog).getByRole("button", { name: "Cancel update" })).toBeEnabled();
+    });
+  });
+
   describe("route prefetch boot gate", () => {
     it("does not call prefetchRoutes while isWebServerRunning is false", () => {
       mocks.useIsWebServerRunning.mockReturnValue(false);
@@ -400,8 +462,7 @@ describe("App auth gating", () => {
       render(<App title="App" />);
 
       expect(mocks.prefetchRoutes).not.toHaveBeenCalled();
-      // A controller software update stays reachable behind the booting screen.
-      expect(screen.getByText("update during downtime")).toBeInTheDocument();
+      expect(screen.getByText("booting")).toBeInTheDocument();
     });
 
     it("does not call prefetchRoutes while isMiningDriverRunning is false", () => {
@@ -410,7 +471,7 @@ describe("App auth gating", () => {
       render(<App title="App" />);
 
       expect(mocks.prefetchRoutes).not.toHaveBeenCalled();
-      expect(screen.getByText("update during downtime")).toBeInTheDocument();
+      expect(screen.getByText("booting")).toBeInTheDocument();
     });
 
     it("calls prefetchRoutes once both flags are true", () => {
@@ -419,7 +480,7 @@ describe("App auth gating", () => {
       render(<App title="App" />);
 
       expect(mocks.prefetchRoutes).toHaveBeenCalledTimes(1);
-      expect(screen.queryByText("update during downtime")).not.toBeInTheDocument();
+      expect(screen.queryByText("booting")).not.toBeInTheDocument();
     });
 
     it("schedules prefetch once flags transition from false to true", () => {

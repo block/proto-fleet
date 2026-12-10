@@ -1,6 +1,7 @@
 import { isPlantAlarmEvent, type PlantAlarmEpisode, type PlantTransition } from "../plantHistory";
 import type { PoolRecordedShares } from "../poolHistory";
 import type { AsicTelemetrySample, HashboardStatus } from "../types";
+import { toControllerResources } from "./controllerDiagnostics";
 import type {
   V2ContainerPlantAlarmEpisode,
   V2ContainerPlantEvent,
@@ -188,6 +189,7 @@ const healthState = (board: V2Hashboard): HealthState => {
 export const toCanonicalSystemInfo = (wire: V2GetSystemInfoResponse): SystemInfoData => {
   const info = wire.info ?? {};
   return {
+    controllerResources: toControllerResources(wire),
     identity: {
       deviceId: ct1DeviceId(info.id),
       deviceType: "container",
@@ -195,7 +197,7 @@ export const toCanonicalSystemInfo = (wire: V2GetSystemInfoResponse): SystemInfo
       productName: info.product,
       model: info.product,
       manufacturer: info.manufacturer,
-      serialNumber: info.controlBoard?.serialNumber ?? info.id,
+      serialNumber: info.controlBoard?.serialNumber?.trim() || info.id?.trim() || undefined,
       macAddresses: [],
     },
     moduleModel: "ct1",
@@ -277,19 +279,24 @@ export const toCanonicalPools = (
     ),
   );
   return (wire.pools ?? [])
-    .map((pool, index) => ({
-      id: asPoolId(`pool:${pool.id ?? index}`),
-      name: pool.name,
-      url: pool.url,
-      username: pool.username,
-      priority: pool.priority ?? index,
-      status: poolStatus(
-        pool.enabled,
-        pool.id === undefined ? undefined : diagnosticsById.get(pool.id)?.connState,
-        pool.id === undefined ? undefined : diagnosticsById.get(pool.id)?.isActive,
-      ),
-      difficulty: pool.id === undefined ? undefined : diagnosticsById.get(pool.id)?.currentDifficulty,
-    }))
+    .map((pool, index) => {
+      const diagnostics = pool.id === undefined ? undefined : diagnosticsById.get(pool.id);
+      // Frigate's deactivatePoolLocked (pkg/pools/manager.go) records both fields
+      // on the pool it switched away from.
+      const reportedTime = diagnostics?.lastFailoverTime;
+      const time = reportedTime && Date.parse(reportedTime) > 0 ? reportedTime : undefined;
+      const reason = diagnostics?.lastFailoverReason?.trim();
+      return {
+        id: asPoolId(`pool:${pool.id ?? index}`),
+        name: pool.name,
+        url: pool.url,
+        username: pool.username,
+        priority: pool.priority ?? index,
+        status: poolStatus(pool.enabled, diagnostics?.connState, diagnostics?.isActive),
+        difficulty: diagnostics?.currentDifficulty,
+        lastSwitchAway: time || reason ? { time, reason } : undefined,
+      };
+    })
     .sort((left, right) => left.priority - right.priority);
 };
 
@@ -489,6 +496,21 @@ const toPlantAlarm = (alarm: V2PlantAlarm): PlantAlarm => ({
     (alarm.severity && PLANT_ALARM_SEVERITIES[alarm.severity as keyof typeof PLANT_ALARM_SEVERITIES]) || "unknown",
   componentId: alarm.componentId || undefined,
 });
+
+// The error list has three severities. An alarm that is not in this table is an "info" error.
+const PLANT_ALARM_ERROR_SEVERITIES: Partial<Record<PlantAlarm["severity"], MinerError["severity"]>> = {
+  critical: "critical",
+  error: "critical",
+  warning: "warning",
+};
+
+// The start of the error message of an alarm. An alarm that is not in this table has no known severity.
+const PLANT_ALARM_SEVERITY_LABELS: Partial<Record<PlantAlarm["severity"], string>> = {
+  critical: "Critical",
+  error: "Error",
+  warning: "Warning",
+  info: "Info",
+};
 
 export const toPlantAlarmEpisode = (episode: V2ContainerPlantAlarmEpisode): PlantAlarmEpisode => ({
   ...toPlantAlarm({ ...episode, id: episode.alarmId }),
@@ -963,32 +985,17 @@ export const toErrorObservations = (
       thermal.push({ id: thermalFaultId(component.id), component, samples });
     }
   }
-  for (const [index, alarm] of (health.alarms ?? []).entries()) {
-    const severity =
-      alarm.severity === V2Severity.SEVERITY_CRITICAL || alarm.severity === V2Severity.SEVERITY_ERROR
-        ? "critical"
-        : alarm.severity === V2Severity.SEVERITY_WARNING
-          ? "warning"
-          : "info";
-    const severityLabel =
-      alarm.severity === V2Severity.SEVERITY_CRITICAL
-        ? "Critical"
-        : alarm.severity === V2Severity.SEVERITY_ERROR
-          ? "Error"
-          : alarm.severity === V2Severity.SEVERITY_WARNING
-            ? "Warning"
-            : alarm.severity === V2Severity.SEVERITY_INFO
-              ? "Info"
-              : "Severity unknown";
-    const code = alarm.id || "PLANT_ALARM";
-    const name = alarm.name?.trim() || alarm.id || "Container alarm";
+  for (const [index, wireAlarm] of (health.alarms ?? []).entries()) {
+    // The error list and the plant telemetry show the same alarm, so they use one mapping.
+    const { id, name, severity, componentId } = toPlantAlarm(wireAlarm);
+    const severityLabel = PLANT_ALARM_SEVERITY_LABELS[severity] ?? "Severity unknown";
     errors.push({
-      id: `${containerId}:alarm:${alarm.id || `${alarm.componentId || name}:${index}`}`,
-      code,
+      id: `${containerId}:alarm:${id || `${componentId || name}:${index}`}`,
+      code: id || "PLANT_ALARM",
       title: name,
-      message: `${severityLabel}: ${name}${alarm.componentId ? ` · Component ${alarm.componentId}` : ""}`,
+      message: `${severityLabel}: ${name}${componentId ? ` · Component ${componentId}` : ""}`,
       owner: { kind: "container", id: containerId },
-      severity,
+      severity: PLANT_ALARM_ERROR_SEVERITIES[severity] ?? "info",
     });
   }
   return { reports: groupPsuErrors(errors), thermal };

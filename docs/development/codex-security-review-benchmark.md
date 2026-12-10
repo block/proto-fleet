@@ -14,9 +14,8 @@ budget, trusted finalizer, and human-review policy retain their existing behavio
 
 The 2026-11-11 paired validation runs used the same trusted workflow revision
 `6f3775f2eed3a2d73e495edf1aae7012015ff45f`. They ran in the internal repository
-before the repository consolidation, so their run pages are not public:
-[Astra](https://github.com/btc-mining/proto-fleet-internal/actions/runs/43078247871)
-and [Sol](https://github.com/btc-mining/proto-fleet-internal/actions/runs/43078250039).
+before the repository consolidation, so their run pages are not public. The
+workflow run IDs were 43078247871 for Astra and 43078250039 for Sol.
 Both completed 6/6 cases and kept both clean controls clean. Both detected the
 frozen #1077 finding and missed the other four required findings, including the
 two migration findings in #1090. Their additional #1090 findings do not count

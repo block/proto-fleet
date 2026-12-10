@@ -1,4 +1,4 @@
-import { motion } from "motion/react";
+import { motion, useIsPresent } from "motion/react";
 import { useEffect } from "react";
 import clsx from "clsx";
 
@@ -19,6 +19,7 @@ const extraPaddingForHover = 15;
 const initialTranslateY = 20;
 
 const Toast = ({ message, onClose, status, index, numToasts, ttl = defaultTtl, actions }: ToastProps) => {
+  const isPresent = useIsPresent();
   // If Toast is used outside of toaster and we don't have index or numToasts
   // we just assume it's on top with no stacking transform applied.
   const stackOffset = index !== undefined && numToasts !== undefined ? numToasts - index - 1 : 0;
@@ -41,6 +42,9 @@ const Toast = ({ message, onClose, status, index, numToasts, ttl = defaultTtl, a
 
   return (
     <motion.div
+      aria-hidden={!isPresent || undefined}
+      inert={!isPresent}
+      style={{ pointerEvents: isPresent ? undefined : "none" }}
       className={`absolute right-0 bottom-0 pb-[${extraPaddingForHover}px]`}
       initial={{ opacity: 0, y: initialTranslateY + extraPaddingForHover }}
       animate={{ opacity: 1, scale: scale, y: yOffset + extraPaddingForHover }}

@@ -3,6 +3,7 @@ import { createConnectTransport } from "@connectrpc/connect-web";
 import { ALARM_MUTE_OUTCOME_UNKNOWN, ALARM_RESET_OUTCOME_UNKNOWN } from "../alarmMessages";
 import { BREAKER_OUTCOME_UNKNOWN } from "../breakerMessages";
 import type { ContainerHistoryRequest } from "../containerHistory";
+import { httpStatus, isMissingEndpointStatus } from "../errors";
 import {
   FAN_REVERSAL_MAX_MINUTES,
   FAN_REVERSAL_MIN_MINUTES,
@@ -34,7 +35,7 @@ import { getRecoveryEvidence, listRecoveryEvidence, readBoardEvents } from "./bo
 import { createMdkV2Client, type MdkV2Client } from "./connectClient";
 import { queryContainerHistory } from "./containerHistory";
 import { toCanonicalControllerDiagnostics } from "./controllerDiagnostics";
-import { listControllerAuditEvents, readControllerLogs, withDeadline } from "./controllerRecords";
+import { listControllerAuditEvents, readControllerLogs, withControllerDeadline } from "./controllerRecords";
 import { toFanReversalStatus } from "./fanReversal";
 import { createFeedMapping } from "./feedMapping";
 import { createHashboardFirmware } from "./firmware";
@@ -106,6 +107,8 @@ const ACTOR = "proto-os";
 const DEFAULT_DEVICE_ID = "ct1";
 const HASHBOARD_CONCURRENCY = 8;
 const HASHBOARD_TIMESERIES_CACHE_MS = 5 * 60_000;
+// Release a stalled resource read before the next system info poll.
+const SYSTEM_INFO_TIMEOUT_MS = 30_000;
 // A diagnostics poll that stalls past this is reported as unavailable, well
 // before the 15-second role observations it would refresh go stale.
 export const CONTROLLER_DIAGNOSTICS_TIMEOUT_MS = 8_000;
@@ -347,7 +350,9 @@ export class MdkV2Adapter implements MinerAdapter {
   }
 
   async getSystemInfo(params: AdapterRequestOptions = {}) {
-    const { data: wire } = await this.client.systemServiceGetSystemInfo(this.decorate(params));
+    const { data: wire } = await withControllerDeadline(this.decorate(params), SYSTEM_INFO_TIMEOUT_MS, (options) =>
+      this.client.systemServiceGetSystemInfo(options),
+    );
     this.deviceId = wire.info?.id ?? this.deviceId;
     return toCanonicalSystemInfo(wire);
   }
@@ -367,10 +372,10 @@ export class MdkV2Adapter implements MinerAdapter {
     // Each read has its own deadline, so one stalled source cannot hide the
     // other's answer or hold up the next poll.
     const [ha, status] = await Promise.allSettled([
-      withDeadline(decorated, CONTROLLER_DIAGNOSTICS_TIMEOUT_MS, (options) =>
+      withControllerDeadline(decorated, CONTROLLER_DIAGNOSTICS_TIMEOUT_MS, (options) =>
         this.client.systemServiceGetHaStatus(options).then(({ data }) => data),
       ),
-      withDeadline(decorated, CONTROLLER_DIAGNOSTICS_TIMEOUT_MS, (options) =>
+      withControllerDeadline(decorated, CONTROLLER_DIAGNOSTICS_TIMEOUT_MS, (options) =>
         this.client.systemServiceGetSystemStatus(options).then(({ data }) => data),
       ),
     ]);
@@ -398,7 +403,7 @@ export class MdkV2Adapter implements MinerAdapter {
   private async refreshTelemetryClock(params: AdapterRequestOptions) {
     // Regular mining-status polls will discover a firmware upgrade on this connection.
     if (this.clock.supportsEvaluationTime === false) return;
-    await withDeadline(params, MAX_CLOCK_ROUND_TRIP_MS, (options) => this.readMiningStatus(options)).catch(
+    await withControllerDeadline(params, MAX_CLOCK_ROUND_TRIP_MS, (options) => this.readMiningStatus(options)).catch(
       () => undefined,
     );
   }
@@ -460,8 +465,7 @@ export class MdkV2Adapter implements MinerAdapter {
       this.client.telemetryServiceGetContainerHealth({}, decorated).catch((error) => {
         // A mixed-version CT1 deployment may not expose plant health yet.
         // Preserve the existing board/PSU errors in that case.
-        const status = (error as { status?: number })?.status;
-        if (status === 404 || status === 405 || status === 501) return { data: {} };
+        if (isMissingEndpointStatus(httpStatus(error))) return { data: {} };
         throw error;
       }),
     ]);
@@ -487,26 +491,26 @@ export class MdkV2Adapter implements MinerAdapter {
     } catch (error) {
       // Older Frigate versions reject the unknown query field at the REST
       // gateway. Keep the supplemental result absent during a rolling upgrade.
-      const status = (error as { status?: number })?.status;
-      if (status === 400 || status === 404 || status === 405 || status === 501) return {};
+      const status = httpStatus(error);
+      if (status === 400 || isMissingEndpointStatus(status)) return {};
       throw error;
     }
   }
 
   getPlantHistory(request: PlantHistoryRequest, params: AdapterRequestOptions = {}): Promise<PlantHistoryPage> {
-    return withDeadline(this.decorate(params), PLANT_HISTORY_READ_TIMEOUT_MS, (options) =>
+    return withControllerDeadline(this.decorate(params), PLANT_HISTORY_READ_TIMEOUT_MS, (options) =>
       readPlantHistory(this.client, request, options),
     );
   }
 
   getPoolHistory(request: PoolHistoryRequest, params: AdapterRequestOptions = {}) {
-    return withDeadline(this.decorate(params), POOL_READ_TIMEOUT_MS, (options) =>
+    return withControllerDeadline(this.decorate(params), POOL_READ_TIMEOUT_MS, (options) =>
       queryPoolHistory(this.client, request, options),
     );
   }
 
   async getPoolSettings(params: AdapterRequestOptions = {}) {
-    const { data } = await withDeadline(this.decorate(params), POOL_READ_TIMEOUT_MS, (options) =>
+    const { data } = await withControllerDeadline(this.decorate(params), POOL_READ_TIMEOUT_MS, (options) =>
       this.client.poolServiceListPools(options),
     );
     return (data.pools ?? [])
@@ -839,7 +843,9 @@ export class MdkV2Adapter implements MinerAdapter {
   async getModulePowerFeed(target: ModulePowerFeedTarget, params: AdapterRequestOptions = {}) {
     const decorated = this.decorate(params);
     const read = <T>(request: (options: AdapterRequestOptions) => Promise<{ data: T }>) =>
-      withDeadline(decorated, POWER_FEED_READ_TIMEOUT_MS, (options) => request(options).then(({ data }) => data));
+      withControllerDeadline(decorated, POWER_FEED_READ_TIMEOUT_MS, (options) =>
+        request(options).then(({ data }) => data),
+      );
     // Read together, like Fleet's plugin, so one inspection reflects one moment.
     // Each read has its own deadline, so a stalled one cannot hold the others.
     const [map, feeds, cycle] = await Promise.allSettled([
@@ -889,11 +895,6 @@ export class MdkV2Adapter implements MinerAdapter {
     params: AdapterRequestOptions = {},
   ) {
     return this.containerState(this.containerDeviceId(context), params);
-  }
-
-  async getHashboards(params: AdapterRequestOptions = {}) {
-    const response = await this.client.hashboardServiceGetContainerMap(this.decorate(params));
-    return toCanonicalHashboards(response.data);
   }
 
   async getHashboardStatus(identifiers: string[], params: AdapterRequestOptions = {}): Promise<HashboardStatus[]> {
@@ -1061,7 +1062,7 @@ export class MdkV2Adapter implements MinerAdapter {
 
   async getBoardLastOnline(mac: string, params: AdapterRequestOptions = {}) {
     if (!isMacAddress(mac)) throw new Error("The hashboard MAC address is invalid.");
-    const { data } = await withDeadline(this.decorate(params), BOARD_LAST_ONLINE_TIMEOUT_MS, (options) =>
+    const { data } = await withControllerDeadline(this.decorate(params), BOARD_LAST_ONLINE_TIMEOUT_MS, (options) =>
       this.client.hashboardServiceGetHashboard({ identifier: mac }, options),
     );
     const board = data?.hashboard;

@@ -40,6 +40,32 @@ test("preserves container controller details and hashboard serial separately fro
   });
 });
 
+test("keeps absent, invalid and zero controller resource readings distinct", () => {
+  expect(toCanonicalSystemInfo({ info: {} }).controllerResources).toBeUndefined();
+  for (const resources of [
+    {},
+    { observedAt: "2026-12-01T10:00:00Z" },
+    { hostCpuUsagePercent: -1, processCpuUsagePercent: 250, processMemoryBytes: "invalid" },
+    { hostMemoryTotalBytes: "1024", hostDiskUsedBytes: "50", hostDiskTotalBytes: "10" },
+  ]) {
+    expect(toCanonicalSystemInfo({ info: { id: "ct1-a", resources } }).controllerResources).toBeUndefined();
+  }
+  const resources = {
+    hostCpuUsagePercent: -1,
+    processCpuUsagePercent: 0,
+    hostDiskUsedBytes: "",
+    hostMemoryUsedBytes: "invalid",
+    observedAt: "1970-01-01T00:00:00Z",
+  };
+  expect(toCanonicalSystemInfo({ info: { resources } }).controllerResources).toMatchObject({
+    hostCpuPercent: undefined,
+    processCpuPercent: 0,
+    rootDisk: undefined,
+    hostMemory: undefined,
+    observedAtMs: undefined,
+  });
+});
+
 const map = {
   containerMap: {
     tanks: [
@@ -724,6 +750,40 @@ describe("MDK v2 CT1 normalization", () => {
     ]);
   });
 
+  test("keeps partial switch evidence on the pool that reported it", () => {
+    const pools = toCanonicalPools(
+      { pools: [{ id: "1" }, { id: "2" }, { id: "3" }] },
+      {
+        pools: [
+          { poolId: "2", lastFailoverTime: "2026-11-21T10:00:00Z" },
+          { poolId: "1", lastFailoverReason: "notify_timeout" },
+          { poolId: "3", lastFailoverReason: "  " },
+        ],
+      },
+    );
+    expect(pools.map((pool) => pool.lastSwitchAway)).toEqual([
+      { reason: "notify_timeout" },
+      { time: "2026-11-21T10:00:00Z" },
+      undefined,
+    ]);
+  });
+
+  test.each(["0001-01-01T00:00:00Z", "1970-01-01T00:00:00Z", "invalid"])(
+    "ignores a missing switch time encoded as %s and keeps a reported reason",
+    (lastFailoverTime) => {
+      const pools = toCanonicalPools(
+        { pools: [{ id: "1" }, { id: "2" }] },
+        {
+          pools: [
+            { poolId: "1", lastFailoverTime },
+            { poolId: "2", lastFailoverTime, lastFailoverReason: "health_check" },
+          ],
+        },
+      );
+      expect(pools.map((pool) => pool.lastSwitchAway)).toEqual([undefined, { reason: "health_check" }]);
+    },
+  );
+
   test("honors per-pool activity in weighted mode without enabling disabled pools", () => {
     const pools = toCanonicalPools(
       {
@@ -1073,10 +1133,7 @@ describe("MDK v2 CT1 normalization", () => {
       asicIds: [asicId],
     });
     expect(hardware.asics.get(asicId as never)?.hashboardId).toBe("mac:26:B0:3F:F0:D7:92");
-    expect(hardware.getAsicsByHashboard("26:B0:3F:F0:D7:92")).toEqual([
-      expect.objectContaining({ id: asicId, hashboardSerial: "26:B0:3F:F0:D7:92" }),
-    ]);
-    expect(hardware.getAsicRowsByHashboard("26:B0:3F:F0:D7:92")).toEqual([2]);
+    expect(hardware.getAsic(asicId)).toMatchObject({ id: asicId, hashboardSerial: "26:B0:3F:F0:D7:92", row: 2 });
   });
 });
 

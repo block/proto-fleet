@@ -27,7 +27,11 @@ var discrepancyReasons = map[string]string{
 	"missing":               "No board is present in the last known slot.",
 	"location_unknown":      "The board's current location is unknown.",
 	"inventory_unavailable": "Current inventory is unavailable, so this board cannot be verified.",
-	"needs_review":          "A likely replacement exists but is already allocated; review manually.",
+	// The view gives needs_review for more than one cause: the candidate has no
+	// current observation, it is already allocated, an account policy excludes
+	// it, or more than one absent board claims the slot. The text must be
+	// correct for each cause.
+	"needs_review": "Another board is in the last known slot, but it cannot be suggested as the replacement; review manually.",
 }
 
 // ListAssetDiscrepancies returns the host operator's read-only allocation

@@ -70,6 +70,7 @@ export default function ContainerPage() {
           <ContainerActionsMenu
             container={container}
             onSiteChanged={retry}
+            onRenamed={retry}
             onFrigateUpdateStarted={frigateUpdates.refresh}
           />
         }

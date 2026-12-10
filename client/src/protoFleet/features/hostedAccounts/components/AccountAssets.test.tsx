@@ -771,7 +771,7 @@ describe("account mining asset allocation", () => {
     ]);
     await user.click(await screen.findByRole("checkbox", { name: "Select Miner One" }));
     expect(screen.getByRole("checkbox", { name: "Select Module One" })).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "Edit pool" }));
+    await user.click(screen.getByRole("button", { name: "Edit pool configuration" }));
     expect(screen.getByRole("dialog", { name: "Pool selection" })).toHaveTextContent("1");
     expect(client.assignAccountAssets).not.toHaveBeenCalled();
     rerenderAccount(create(AccountSchema, { ...scope.account, effectiveCapabilities: 1n }));
@@ -785,7 +785,7 @@ describe("account mining asset allocation", () => {
     const user = userEvent.setup();
     mount(5n, [create(AccountAssetSchema, { ...boards[0], canChangePools: true })]);
     await user.click(await screen.findByRole("checkbox", { name: "Select Hashboard 1" }));
-    await user.click(screen.getByRole("button", { name: "Edit pool" }));
+    await user.click(screen.getByRole("button", { name: "Edit pool configuration" }));
     const selection = within(screen.getByRole("dialog", { name: "Pool selection" }));
     expect(selection.getByLabelText("Selected hashboards")).toHaveTextContent("11");
     expect(selection.getByLabelText("Selected miners")).toBeEmptyDOMElement();

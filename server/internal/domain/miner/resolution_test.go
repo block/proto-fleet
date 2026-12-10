@@ -2,6 +2,7 @@ package miner_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
@@ -11,8 +12,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	gatewaypb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
+	telemetrypb "github.com/block/proto-fleet/server/generated/grpc/telemetry/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/control"
@@ -26,23 +29,30 @@ import (
 )
 
 type fakeCommandSender struct {
-	called bool
-	cmd    *gatewaypb.ControlCommand
+	called     bool
+	cmd        *gatewaypb.ControlCommand
+	ackPayload []byte
 }
 
 func (f *fakeCommandSender) SendCommand(_ context.Context, _ int64, _ gatewaypb.CommandProtocolVersion, cmd *gatewaypb.ControlCommand) (*gatewaypb.ControlAck, error) {
 	f.called = true
 	f.cmd = cmd
-	return &gatewaypb.ControlAck{Succeeded: true, Code: gatewaypb.AckCode_ACK_CODE_OK}, nil
+	return &gatewaypb.ControlAck{Succeeded: true, Code: gatewaypb.AckCode_ACK_CODE_OK, Payload: f.ackPayload}, nil
 }
 
-func sentMinerCommand(t *testing.T, sender *fakeCommandSender) *gatewaypb.MinerCommand {
+func sentAgentCommand(t *testing.T, sender *fakeCommandSender) *gatewaypb.AgentCommand {
 	t.Helper()
 	require.NotNil(t, sender.cmd)
 	var env gatewaypb.AgentCommand
 	require.NoError(t, proto.Unmarshal(sender.cmd.GetPayload(), &env))
-	require.NotNil(t, env.GetMinerCommand())
-	return env.GetMinerCommand()
+	return &env
+}
+
+func sentMinerCommand(t *testing.T, sender *fakeCommandSender) *gatewaypb.MinerCommand {
+	t.Helper()
+	command := sentAgentCommand(t, sender).GetMinerCommand()
+	require.NotNil(t, command)
+	return command
 }
 
 func validFleetNodeCredentialBlob(suffix byte) []byte {
@@ -100,6 +110,20 @@ func TestMinerService_ResolvesFleetNodePairedDeviceToRemoteMiner(t *testing.T) {
 
 	require.NoError(t, m.Reboot(t.Context()))
 	assert.True(t, sender.called, "command should dispatch over the ControlStream sender")
+	command := sentAgentCommand(t, sender)
+	require.NotNil(t, command.GetMinerCommand())
+	require.Len(t, command.GetSessionScope(), sha256.Size)
+
+	sender.ackPayload, err = proto.Marshal(&telemetrypb.FleetNodeTelemetryResult{
+		DeviceIdentifier: deviceIdentifier,
+		Timestamp:        timestamppb.Now(),
+	})
+	require.NoError(t, err)
+	_, err = m.GetDeviceMetrics(t.Context())
+	require.NoError(t, err)
+	telemetry := sentAgentCommand(t, sender)
+	require.NotNil(t, telemetry.GetTelemetry())
+	require.Equal(t, command.GetSessionScope(), telemetry.GetSessionScope())
 }
 
 func TestMinerService_RoutesFleetNodeEncryptedCredentialsFromMinerCredentials(t *testing.T) {

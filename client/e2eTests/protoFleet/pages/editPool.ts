@@ -39,7 +39,7 @@ export class EditPoolPage extends BasePage {
   }
 
   private picker() {
-    return this.page.getByRole("dialog", { name: "Edit pool", exact: true });
+    return this.page.getByRole("dialog", { name: "Edit pool configuration", exact: true });
   }
 
   async openAccountSelection(accountId: string, count: number) {
@@ -49,7 +49,7 @@ export class EditPoolPage extends BasePage {
       await this.page.getByRole("checkbox", { name: "Select Miner 42", exact: true }).check();
       await this.page.getByRole("checkbox", { name: "Select Miner 43", exact: true }).check();
     }
-    await this.page.getByRole("button", { name: "Edit pool", exact: true }).click();
+    await this.page.getByRole("button", { name: "Edit pool configuration", exact: true }).click();
     await this.page.getByLabel("Username", { exact: true }).fill("customer-admin");
     await this.page.getByLabel("Password", { exact: true }).fill("first-password");
     await this.page.getByRole("button", { name: "Continue", exact: true }).click();

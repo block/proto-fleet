@@ -90,7 +90,7 @@ func newRPCFixture(t *testing.T) rpcFixture {
 	accounts := domain.NewService(db, ticketService)
 	keys := apikey.NewService(sqlstores.NewSQLApiKeyStore(db), nil)
 	accountKeys := domain.NewKeyService(accounts, keys)
-	authService := domainauth.NewService(users, users, sqlstores.NewSQLTransactor(db), nil, sessions, nil, nil, permissions)
+	authService := domainauth.NewService(users, users, sqlstores.NewSQLTransactor(db), sessions, nil, permissions)
 	poolSecrets, err := encrypt.NewService(&encrypt.Config{ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32))})
 	require.NoError(t, err)
 	pools := domain.NewPoolService(accounts, poolSecrets, accountKeys, authService)

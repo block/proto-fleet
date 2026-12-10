@@ -29,6 +29,120 @@ fn scoped_request(id: &str) -> pb::NewDeviceRequest {
     }
 }
 
+fn open_request(id: &str) -> pb::OpenDeviceRequest {
+    let request = scoped_request(id);
+    pb::OpenDeviceRequest {
+        device_id: request.device_id,
+        info: request.info,
+        secret: request.secret,
+        session_scope: vec![0xA5; 32],
+        observe: false,
+    }
+}
+
+#[tokio::test]
+async fn open_device_rejects_invalid_requests_before_registration() {
+    let service = service();
+    let valid = open_request("device");
+    for (name, request) in [
+        (
+            "missing ID",
+            pb::OpenDeviceRequest {
+                device_id: String::new(),
+                ..valid.clone()
+            },
+        ),
+        (
+            "missing info",
+            pb::OpenDeviceRequest {
+                info: None,
+                ..valid.clone()
+            },
+        ),
+        (
+            "missing secret",
+            pb::OpenDeviceRequest {
+                secret: None,
+                ..valid.clone()
+            },
+        ),
+        (
+            "short scope",
+            pb::OpenDeviceRequest {
+                session_scope: vec![0; 31],
+                ..valid.clone()
+            },
+        ),
+        (
+            "long scope",
+            pb::OpenDeviceRequest {
+                session_scope: vec![0; 33],
+                ..valid
+            },
+        ),
+    ] {
+        let err = service
+            .open_device(Request::new(request))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), tonic::Code::InvalidArgument, "{name}");
+        assert!(service.devices.read().await.is_empty(), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn open_device_preserves_active_registration() {
+    let service = service();
+    let request = open_request("device");
+    let opened = service
+        .open_device(Request::new(request.clone()))
+        .await
+        .unwrap()
+        .into_inner();
+    let reference = pb::DeviceRef {
+        device_id: opened.device_id,
+        backend_generation: opened.backend_generation,
+    };
+    let original = service.get_device(&reference).await.unwrap();
+
+    let err = service
+        .open_device(Request::new(request))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), tonic::Code::AlreadyExists);
+    assert!(Arc::ptr_eq(
+        &original,
+        &service.get_device(&reference).await.unwrap(),
+    ));
+}
+
+#[tokio::test]
+async fn open_device_uses_command_setup_only_for_unobserved_bound_devices() {
+    let service = service();
+    for (id, observe, serial, command_setup) in [
+        ("missing-identity", false, "", false),
+        ("observe", true, "serial-A", false),
+        ("command", false, "serial-A", true),
+    ] {
+        let mut request = open_request(id);
+        request.observe = observe;
+        request.info.as_mut().unwrap().serial_number = serial.into();
+        let opened = service
+            .open_device(Request::new(request))
+            .await
+            .unwrap()
+            .into_inner();
+        let device = service
+            .get_device(&pb::DeviceRef {
+                device_id: opened.device_id,
+                backend_generation: opened.backend_generation,
+            })
+            .await
+            .unwrap();
+        assert_eq!(device.uses_command_setup(), command_setup, "{id}");
+    }
+}
+
 async fn resolve(service: &DriverService, request: pb::NewDeviceRequest) -> Arc<AsicRsDevice> {
     let id = request.device_id.clone();
     let scope = request.reuse_scope_key.clone();

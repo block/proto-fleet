@@ -3,6 +3,7 @@ import { create } from "@bufbuild/protobuf";
 import { HashboardCell, HashboardIssues } from "../HashboardCell";
 import HashboardPoolAction from "../HashboardPoolAction";
 import { isCurrentJsonObservation, isCurrentObservation } from "../moduleDetail";
+import type { MiningGroupObservation } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import {
   HashboardReadingSchema,
   type HashboardSlot,
@@ -22,10 +23,12 @@ export default function ModuleHashboardCard({
   slot,
   now,
   deviceIdentifier,
+  groups,
 }: {
   slot: HashboardSlot;
   now: number;
   deviceIdentifier?: string;
+  groups?: MiningGroupObservation;
 }) {
   const unit = useTemperatureUnit();
   const occupied = slot.occupancy === "occupied" && isCurrentObservation(slot.observedAt, now);
@@ -87,7 +90,7 @@ export default function ModuleHashboardCard({
     >
       {board && deviceIdentifier ? (
         <div className="flex justify-end">
-          <HashboardPoolAction deviceIdentifier={deviceIdentifier} slot={slot} />
+          <HashboardPoolAction groups={groups} deviceIdentifier={deviceIdentifier} slot={slot} />
         </div>
       ) : null}
       {board ? (

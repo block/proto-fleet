@@ -155,7 +155,7 @@ func TestReaperIntegration(t *testing.T) {
 			MasterPollingInterval: 100 * time.Millisecond,
 			StuckMessageTimeout:   5 * time.Minute,
 			ReaperInterval:        50 * time.Millisecond,
-		}, conn, &noopMessageQueue{}, nil, nil, nil, nil, nil, nil)
+		}, conn, &noopMessageQueue{}, nil, nil, nil, nil, nil)
 		err := svc.Start(t.Context())
 		require.NoError(t, err)
 		batchUUID := "reap-test-batch-1"
@@ -188,7 +188,7 @@ func TestReaperIntegration(t *testing.T) {
 			MasterPollingInterval: 100 * time.Millisecond,
 			StuckMessageTimeout:   5 * time.Minute,
 			ReaperInterval:        50 * time.Millisecond,
-		}, conn, &noopMessageQueue{}, nil, nil, nil, nil, nil, nil)
+		}, conn, &noopMessageQueue{}, nil, nil, nil, nil, nil)
 		err := svc.Start(t.Context())
 		require.NoError(t, err)
 		batchUUID := "reap-test-batch-2"
@@ -238,7 +238,7 @@ func TestReaperIntegration(t *testing.T) {
 			MasterPollingInterval: 100 * time.Millisecond,
 			StuckMessageTimeout:   5 * time.Minute,
 			ReaperInterval:        50 * time.Millisecond,
-		}, conn, &noopMessageQueue{}, nil, nil, nil, nil, nil, nil)
+		}, conn, &noopMessageQueue{}, nil, nil, nil, nil, nil)
 
 		// Act
 		err = svc.Start(t.Context())
@@ -260,7 +260,7 @@ func TestReaperIntegration(t *testing.T) {
 			MasterPollingInterval: 100 * time.Millisecond,
 			StuckMessageTimeout:   5 * time.Minute,
 			ReaperInterval:        50 * time.Millisecond,
-		}, conn, &noopMessageQueue{}, nil, nil, nil, nil, nil, nil)
+		}, conn, &noopMessageQueue{}, nil, nil, nil, nil, nil)
 		err := svc.Start(t.Context())
 		require.NoError(t, err)
 		batchUUID := "reap-test-batch-4"
@@ -447,7 +447,6 @@ func TestExecutionServiceStartupPreservesPendingAndFailsProcessing(t *testing.T)
 		&command.Config{MaxWorkers: 1},
 		conn,
 		&noopMessageQueue{},
-		nil,
 		nil,
 		nil,
 		nil,

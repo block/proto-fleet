@@ -111,7 +111,7 @@ func runFrigateUpdateCommand(t *testing.T, client gatewayClient, device sdk.Devi
 		})
 	run := &RunCmd{driverGetter: fakeDriverGetter{d: driver}, minerSecrets: nodeSecretProvider{}, firmwareTempRoot: tempRoot}
 	capture := &captureAcker{}
-	run.handleMinerCommand(t.Context(), client, capture, "cmd-1", withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_FrigateUpdate{FrigateUpdate: action}}), discardLogger(t))
+	run.handleMinerCommand(t.Context(), client, capture, "cmd-1", withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_FrigateUpdate{FrigateUpdate: action}}), nil, discardLogger(t))
 	return capture.only(t)
 }
 
@@ -294,7 +294,7 @@ func TestFrigateUpdateNodeRejectsAnInvalidCommand(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			run := &RunCmd{driverGetter: fakeDriverGetter{d: mocks.NewMockDriver(gomock.NewController(t))}, minerSecrets: nodeSecretProvider{}}
 			capture := &captureAcker{}
-			run.handleMinerCommand(t.Context(), nil, capture, "cmd-1", withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_FrigateUpdate{FrigateUpdate: action}}), discardLogger(t))
+			run.handleMinerCommand(t.Context(), nil, capture, "cmd-1", withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_FrigateUpdate{FrigateUpdate: action}}), nil, discardLogger(t))
 			ack := capture.only(t)
 			assert.False(t, ack.GetSucceeded())
 			assert.Equal(t, pb.AckCode_ACK_CODE_BAD_REQUEST, ack.GetCode())

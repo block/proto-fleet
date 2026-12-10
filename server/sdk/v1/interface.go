@@ -612,6 +612,18 @@ type Driver interface {
 	NewDevice(ctx context.Context, deviceID string, deviceInfo DeviceInfo, secret SecretBundle) (NewDeviceResult, error)
 }
 
+// DeviceOpenOptions selects the work needed when opening an independent handle.
+type DeviceOpenOptions struct {
+	Observe      bool
+	SessionScope []byte
+}
+
+// DeviceOpener can defer observation to the operation and share safe state
+// below independent handles. An empty SessionScope disables sharing.
+type DeviceOpener interface {
+	OpenDevice(ctx context.Context, id string, info DeviceInfo, secret SecretBundle, options DeviceOpenOptions) (NewDeviceResult, error)
+}
+
 // DriverPoolReader reads live pools without registering a device handle.
 type DriverPoolReader interface {
 	ReadMiningPools(ctx context.Context, info DeviceInfo, secret SecretBundle) ([]ConfiguredPool, error)

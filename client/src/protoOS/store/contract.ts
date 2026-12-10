@@ -564,7 +564,19 @@ export interface FirmwareUpdateInfo {
   releaseNotes?: string;
 }
 
+/** One GetSystemInfo sample, identified by the controller that supplied it. */
+export interface ControllerResources {
+  controller?: string;
+  observedAtMs?: number;
+  hostCpuPercent?: number;
+  processCpuPercent?: number;
+  hostMemory?: { used: number; total: number };
+  processMemory?: number;
+  rootDisk?: { used: number; total: number };
+}
+
 export interface SystemInfoData {
+  controllerResources?: ControllerResources;
   identity: DeviceIdentity;
   moduleModel: ModuleModel;
   controlBoard?: { model?: string; serialNumber?: string; machineName?: string };
@@ -585,7 +597,7 @@ export interface SystemInfoData {
 }
 
 export interface SystemInfoState {
-  resource: ResourceState;
+  resource: ResourceState & { retryingAfterFailure?: boolean };
   data?: SystemInfoData;
   systemTag?: string;
 }
@@ -618,6 +630,7 @@ export interface PoolInfo {
   rejectedShares?: number;
   invalidShares?: number;
   difficulty?: number;
+  lastSwitchAway?: { time?: string; reason?: string };
   lastShareAtMs?: number;
   lastAssignedDifficulty?: string;
   lastShareOutcome?: "accepted" | "rejected" | "submitError" | "unknown";
@@ -707,7 +720,7 @@ export interface AuthToken {
 
 export type AuthState =
   | { mode: "bearer"; status: "loading" | "unauthenticated"; accessToken?: undefined; refreshToken?: undefined }
-  | { mode: "bearer"; status: "authenticated" | "refreshing"; accessToken: AuthToken; refreshToken: AuthToken }
+  | { mode: "bearer"; status: "authenticated"; accessToken: AuthToken; refreshToken: AuthToken }
   | { mode: "bearer"; status: "error"; accessToken?: AuthToken; refreshToken?: AuthToken; error: StoreError }
   | { mode: "actorHeader"; status: "ready"; actor?: string }
   | { mode: "fleetProxy"; status: "delegated" };

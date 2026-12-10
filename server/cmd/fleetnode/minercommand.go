@@ -96,7 +96,7 @@ func (nodeSecretProvider) Seal(_ sdk.SecretBundle) (*pb.EncryptedCredentials, er
 	return nil, cmdErr(pb.AckCode_ACK_CODE_AGENT_INCAPABLE, "fleet node has no credential sealer configured")
 }
 
-func (r *RunCmd) handleMinerCommand(ctx context.Context, client gatewayClient, stream acker, commandID string, mc *pb.MinerCommand, logger *slog.Logger) {
+func (r *RunCmd) handleMinerCommand(ctx context.Context, client gatewayClient, stream acker, commandID string, mc *pb.MinerCommand, sessionScope []byte, logger *slog.Logger) {
 	reject := func(code pb.AckCode, message string, stage sdk.WriteStage, reason sdk.WriteReason) {
 		r.sendAckWithWriteEvidence(stream, commandID, code, message, nil, sdk.NewWriteEvidence(sdk.WriteNotDispatched, stage, reason), logger)
 	}
@@ -197,18 +197,21 @@ func (r *RunCmd) handleMinerCommand(ctx context.Context, client gatewayClient, s
 	if mc.GetContainerMining() != nil || mc.GetSetContainerControl() != nil || mc.GetSetTankMining() != nil || mc.GetSetModuleMining() != nil || mc.GetSetBoardIdentify() != nil || mc.GetRunContainerAlarmAction() != nil || mc.GetControllerRecords() != nil || mc.GetContainerPowerFeed() != nil || mc.GetMiningGroups() != nil || mc.GetStreamBoardAsicReadings() != nil || mc.GetFrigateUpdate() != nil {
 		deviceInfo.DeviceClass = sdk.DeviceClassContainer
 	}
-	if mc.GetGetMiningPools() != nil {
-		if payload, handled, err := readProtoRigPools(cmdCtx, driver, target, deviceInfo, bundle); handled {
-			defer lease.release()
-			r.ackMinerAction(stream, commandID, mc, payload, err, logger)
-			return
-		}
-	}
-
-	// SDK IDs own a registration, not a physical miner. Concurrent commands and
-	// telemetry must not replace or close each other's device handles.
+	// Each operation owns its registration, even when the driver shares a session.
 	handleID := "command-" + uuid.NewString()
-	result, err := driver.NewDevice(cmdCtx, handleID, deviceInfo, bundle)
+	result, supported, err := openPluginDevice(cmdCtx, driver, handleID, deviceInfo, bundle, sdk.DeviceOpenOptions{
+		SessionScope: sessionScope,
+	})
+	if !supported {
+		if mc.GetGetMiningPools() != nil {
+			if payload, handled, err := readProtoRigPools(cmdCtx, driver, target, deviceInfo, bundle); handled {
+				defer lease.release()
+				r.ackMinerAction(stream, commandID, mc, payload, err, logger)
+				return
+			}
+		}
+		result, err = driver.NewDevice(cmdCtx, handleID, deviceInfo, bundle)
+	}
 	if err != nil {
 		lease.releaseAfterFailedCreation(cmdCtx, driver, handleID, err)
 		code, msg := classifyMinerCommandError("connect to miner", err)
@@ -260,6 +263,22 @@ func (r *RunCmd) ackMinerAction(stream acker, commandID string, mc *pb.MinerComm
 		return
 	}
 	r.sendAckWithPayload(stream, commandID, pb.AckCode_ACK_CODE_OK, "", payload, logger)
+}
+
+// An unsupported open has no registration and permits the legacy path. A
+// transport failure may have created the handle and requires normal cleanup.
+func openPluginDevice(ctx context.Context, driver sdk.Driver, id string, info sdk.DeviceInfo, bundle sdk.SecretBundle, options sdk.DeviceOpenOptions) (sdk.NewDeviceResult, bool, error) {
+	opener, ok := driver.(sdk.DeviceOpener)
+	if !ok {
+		return sdk.NewDeviceResult{}, false, nil
+	}
+	result, err := opener.OpenDevice(ctx, id, info, bundle, options)
+	var unsupported sdk.SDKError
+	if grpcstatus.Code(err) == codes.Unimplemented ||
+		(errors.As(err, &unsupported) && unsupported.Code == sdk.ErrCodeUnsupportedCapability) {
+		return sdk.NewDeviceResult{}, false, nil
+	}
+	return result, true, err
 }
 
 // readProtoRigPools skips the NewDevice status poll. handled is false when the
@@ -638,7 +657,9 @@ func runMinerAction(ctx context.Context, client gatewayClient, commandID, firmwa
 	case *pb.MinerCommand_GetMiningPools:
 		pools, err := dev.GetMiningPools(ctx)
 		if err != nil {
-			return nil, err
+			// Firmware errors can contain private pool configuration.
+			code, _ := classifyMinerCommandError("read mining pools", err)
+			return nil, cmdErr(code, "get mining pools failed")
 		}
 		payload, err := getMiningPoolsResultPayload(pools)
 		if err != nil {

@@ -12,6 +12,7 @@ const pools = ["Default pool", "Backup 1", "Backup 2"].map((name, index) => ({
   username: `ct1.worker-${index + 1}`,
   status: index === 0 ? "Active" : "Idle",
   difficulty: 524_300,
+  lastSwitchAway: index === 0 ? { time: "2026-11-18T16:09:40Z", reason: "notify_timeout" } : undefined,
 }));
 const meta = {
   title: "Proto OS/Pools/Statistics",

@@ -18,7 +18,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"net/http"
 	"os"
 	"strconv"
@@ -30,6 +29,7 @@ import (
 
 	"github.com/block/proto-fleet/plugin/proto/internal/ct1"
 	"github.com/block/proto-fleet/plugin/proto/internal/device"
+	"github.com/block/proto-fleet/plugin/proto/internal/session"
 	"github.com/block/proto-fleet/plugin/proto/pkg/proto"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
@@ -37,7 +37,6 @@ import (
 const (
 	driverName               = "proto"
 	apiVersion               = "v2"
-	maxValidPortNumber       = math.MaxUint16
 	containerFallbackTimeout = time.Second
 )
 
@@ -56,6 +55,8 @@ var _ sdk.DefaultCredentialsProvider = (*Driver)(nil)
 // Driver implements the SDK Driver interface for Proto miners.
 type Driver struct {
 	requiredPort int
+	rigSessions  session.Cache[*proto.Client]
+	controllers  session.Cache[ct1.ControllerConnections]
 }
 
 // New creates a new Proto driver instance.
@@ -445,6 +446,64 @@ func (d *Driver) NewDevice(ctx context.Context, deviceID string, deviceInfo sdk.
 		return sdk.NewDeviceResult{}, fmt.Errorf("failed to create device: %w", err)
 	}
 
+	return sdk.NewDeviceResult{Device: dev}, nil
+}
+
+func (d *Driver) OpenDevice(ctx context.Context, id string, info sdk.DeviceInfo, secret sdk.SecretBundle, options sdk.DeviceOpenOptions) (sdk.NewDeviceResult, error) {
+	if info.DeviceClass == sdk.DeviceClassContainer && len(info.Endpoints) != 0 && len(options.SessionScope) != 0 {
+		credentials, err := containerCredentials(secret)
+		if err != nil {
+			return sdk.NewDeviceResult{}, err
+		}
+		key, err := session.Key(options.SessionScope, info, credentials)
+		if err != nil {
+			return sdk.NewDeviceResult{}, err
+		}
+		connections, release, err := d.controllers.Acquire(key, func() (ct1.ControllerConnections, func() error, error) {
+			return ct1.OpenControllerConnections(info, credentials)
+		})
+		if err != nil {
+			return sdk.NewDeviceResult{}, err
+		}
+		return sdk.NewDeviceResult{Device: ct1.OpenWithConnections(id, info, connections, release)}, nil
+	}
+
+	if info.DeviceClass == sdk.DeviceClassRig && proto.HasDeviceIdentity(info.SerialNumber, info.MacAddress) {
+		return d.openRig(ctx, id, info, secret, options)
+	}
+	return d.NewDevice(ctx, id, info, secret)
+}
+
+func (d *Driver) openRig(ctx context.Context, id string, info sdk.DeviceInfo, secret sdk.SecretBundle, options sdk.DeviceOpenOptions) (sdk.NewDeviceResult, error) {
+	credentials, err := credentialsFromSecret(secret)
+	if err != nil {
+		return sdk.NewDeviceResult{}, err
+	}
+	open := func() (*proto.Client, func() error, error) {
+		client, err := device.NewBoundClient(info, credentials)
+		if err != nil {
+			return nil, nil, err
+		}
+		return client, client.Close, nil
+	}
+	var client *proto.Client
+	var release func() error
+	if len(options.SessionScope) == 0 {
+		client, _, err = open()
+	} else {
+		key, keyErr := session.Key(options.SessionScope, info, credentials)
+		if keyErr != nil {
+			return sdk.NewDeviceResult{}, keyErr
+		}
+		client, release, err = d.rigSessions.Acquire(key, open)
+	}
+	if err != nil {
+		return sdk.NewDeviceResult{}, err
+	}
+	dev, err := device.OpenWithClient(ctx, id, info, client, release, options.Observe)
+	if err != nil {
+		return sdk.NewDeviceResult{}, err
+	}
 	return sdk.NewDeviceResult{Device: dev}, nil
 }
 

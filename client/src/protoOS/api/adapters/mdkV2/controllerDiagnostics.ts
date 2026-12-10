@@ -9,8 +9,10 @@ import type {
   HaIdentityState,
   HaReport,
 } from "../controllerDiagnostics";
+import { httpStatus, isMissingEndpointStatus } from "../errors";
 import {
   type V2GetHAStatusResponse,
+  type V2GetSystemInfoResponse,
   type V2GetSystemStatusResponse,
   V2HAIdentityState,
   V2HAMemberRole,
@@ -24,12 +26,49 @@ import {
   type V2SystemStatus,
 } from "./generated/generatedApi";
 
+import type { ControllerResources } from "@/protoOS/store/contract";
+
 const text = (value: string | undefined) => value?.trim() || undefined;
 
 // Unset protobuf timestamps can arrive as the Unix epoch; neither is an observation time.
 const timeMs = (value: string | undefined) => {
   const ms = value ? Date.parse(value) : NaN;
   return Number.isFinite(ms) && ms > 0 ? ms : undefined;
+};
+
+const decimalCount = (value?: string) => (typeof value === "string" && /^\d+$/.test(value) ? value : undefined);
+
+const bytes = (value: string | undefined) => {
+  const count = Number(decimalCount(value));
+  return Number.isSafeInteger(count) ? count : undefined;
+};
+
+const capacity = (usedBytes?: string, totalBytes?: string) => {
+  const used = bytes(usedBytes);
+  const total = bytes(totalBytes);
+  return used !== undefined && total !== undefined && total > 0 && used <= total ? { used, total } : undefined;
+};
+
+const percent = (value: number | undefined) =>
+  value !== undefined && Number.isFinite(value) && value >= 0 && value <= 100 ? value : undefined;
+
+export const toControllerResources = ({ info }: V2GetSystemInfoResponse): ControllerResources | undefined => {
+  const sample = info?.resources;
+  if (!sample) return undefined;
+  const { observedAt, ...metrics } = sample;
+  // Connect expands absent metrics to zeros even when the controller supplies only a timestamp.
+  if (metrics.hostLogicalCpuCount === 0 && Object.values(metrics).every((v) => v === 0 || v === "0" || v == null)) {
+    return undefined;
+  }
+  const readings = {
+    hostCpuPercent: percent(sample.hostCpuUsagePercent),
+    processCpuPercent: percent(sample.processCpuUsagePercent),
+    hostMemory: capacity(sample.hostMemoryUsedBytes, sample.hostMemoryTotalBytes),
+    processMemory: bytes(sample.processMemoryBytes),
+    rootDisk: capacity(sample.hostDiskUsedBytes, sample.hostDiskTotalBytes),
+  };
+  if (Object.values(readings).every((value) => value === undefined)) return undefined;
+  return { ...readings, controller: text(info.id) ?? text(info.hostname), observedAtMs: timeMs(observedAt) };
 };
 
 const roles: Partial<Record<string, ControllerRole>> = {
@@ -90,6 +129,7 @@ const fromSystemStatus = (live: V2SystemStatus | undefined): ControllerDiagnosti
   role: roles[live?.haRole ?? ""] ?? "unknown",
   writePrimary: live?.containerWritePrimary,
   recovery: toRecovery(live?.haRecovery),
+  diskErrorsSinceBoot: decimalCount(live?.hostDiagnostics?.kernelBlockIoErrors),
 });
 
 const fromMember = (member: V2HAMemberStatus, local: boolean): ControllerDiagnostics => ({
@@ -108,15 +148,10 @@ const fromMember = (member: V2HAMemberStatus, local: boolean): ControllerDiagnos
 const errorMessage = (reason: unknown) =>
   text((reason as { message?: string } | undefined)?.message) ?? "The controller did not answer.";
 
-// Older or single-controller deployments answer GetHAStatus as missing or unimplemented.
-const isUnsupported = (reason: unknown) => {
-  const status = (reason as { status?: number } | undefined)?.status;
-  return status === 404 || status === 405 || status === 501;
-};
-
 const toHaReport = (result: PromiseSettledResult<V2GetHAStatusResponse>): HaReport => {
   if (result.status === "rejected") {
-    return isUnsupported(result.reason)
+    // Older or single-controller deployments answer GetHAStatus as missing or unimplemented.
+    return isMissingEndpointStatus(httpStatus(result.reason))
       ? { status: "unsupported" }
       : { status: "unavailable", message: errorMessage(result.reason) };
   }
@@ -172,11 +207,17 @@ export const toCanonicalControllerDiagnostics = (
   const controllers = ids.map((id): ControllerDiagnostics => {
     const local = id === reportingId;
     const member = members.find((candidate) => text(candidate.id) === id);
-    if (!member) return local ? { ...liveController, id } : { id, local, reported: false, role: "unknown" };
+    const matchesLive = local && (liveController.id === undefined || liveController.id === id);
+    if (!member) return matchesLive ? { ...liveController, id } : { id, local, reported: false, role: "unknown" };
     const controller = fromMember(member, local);
     // Only the answering controller reports its own version and live recovery.
-    return local && (liveController.id === undefined || liveController.id === id)
-      ? { ...controller, version: liveController.version, recovery: controller.recovery ?? liveController.recovery }
+    return matchesLive
+      ? {
+          ...controller,
+          version: liveController.version,
+          recovery: controller.recovery ?? liveController.recovery,
+          diskErrorsSinceBoot: liveController.diskErrorsSinceBoot,
+        }
       : controller;
   });
   return { ha, status, controllers: controllers.sort((a, b) => Number(b.local) - Number(a.local)) };

@@ -158,6 +158,34 @@ describe("toCanonicalControllerDiagnostics", () => {
     expect(result.controllers[1]).toEqual({ id: "ct1-b", local: false, reported: false, role: "unknown" });
   });
 
+  test("uses live status for a missing local member only when the reported IDs agree or the live ID is absent", () => {
+    const controllers = (serverId?: string) =>
+      toCanonicalControllerDiagnostics(
+        fulfilled(haReport([])),
+        fulfilled({ status: { ...liveStatus.status, serverId, hostDiagnostics: { kernelBlockIoErrors: "2" } } }),
+      ).controllers;
+
+    for (const id of ["ct1-a", undefined]) {
+      expect(controllers(id)[0]).toMatchObject({ id: "ct1-a", role: "primary", diskErrorsSinceBoot: "2" });
+    }
+    for (const id of ["CT1-A", "ct1-b"]) {
+      expect(controllers(id)[0]).toEqual({ id: "ct1-a", local: true, reported: false, role: "unknown" });
+    }
+  });
+
+  test.each([
+    ["", undefined],
+    ["invalid", undefined],
+    ["-1", undefined],
+    ["18446744073709551615", "18446744073709551615"],
+  ])("validates the disk error counter %j without losing integer precision", (count, expected) => {
+    const result = toCanonicalControllerDiagnostics(
+      fulfilled({ status: { enabled: false } }),
+      fulfilled({ status: { hostDiagnostics: { kernelBlockIoErrors: count } } }),
+    );
+    expect(result.controllers[0].diskErrorsSinceBoot).toBe(expected);
+  });
+
   test("treats unknown enum values, epoch timestamps and missing reachability as unreported", () => {
     const result = toCanonicalControllerDiagnostics(
       fulfilled(
@@ -212,10 +240,30 @@ describe("toCanonicalControllerDiagnostics", () => {
   });
 });
 
+test("a stalled system info read times out and the next read can return new resources", async () => {
+  vi.useFakeTimers();
+  try {
+    const getInfo = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValueOnce({ data: { info: { id: "ct1-a", resources: { hostCpuUsagePercent: 20 } } } });
+    const adapter = new MdkV2Adapter({ systemServiceGetSystemInfo: getInfo } as unknown as MdkV2Client);
+    const failed = expect(adapter.getSystemInfo()).rejects.toThrow(/did not respond/);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await failed;
+    expect(getInfo.mock.calls[0][0].signal.aborted).toBe(true);
+    expect((await adapter.getSystemInfo()).controllerResources?.hostCpuPercent).toBe(20);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 describe("MdkV2Adapter.getControllerDiagnostics", () => {
   test("reads HA and system status with the actor header", async () => {
     const getHa = vi.fn().mockResolvedValue({ data: haReport([localMember]) });
-    const getStatus = vi.fn().mockResolvedValue({ data: liveStatus });
+    const getStatus = vi.fn().mockResolvedValue({
+      data: { status: { ...liveStatus.status, hostDiagnostics: { kernelBlockIoErrors: "0", observedAt } } },
+    });
     const adapter = new MdkV2Adapter({
       systemServiceGetHaStatus: getHa,
       systemServiceGetSystemStatus: getStatus,
@@ -226,6 +274,8 @@ describe("MdkV2Adapter.getControllerDiagnostics", () => {
     const actor = expect.objectContaining({ headers: { "X-Frigate-Actor": "proto-os" } });
     expect(getHa).toHaveBeenCalledWith(actor);
     expect(getStatus).toHaveBeenCalledWith(actor);
+    expect(result.controllers[0].diskErrorsSinceBoot).toBe("0");
+    expect(result.controllers[1].diskErrorsSinceBoot).toBeUndefined();
     expect(result.controllers.map((controller) => controller.id)).toEqual(["ct1-a", "ct1-b"]);
   });
 

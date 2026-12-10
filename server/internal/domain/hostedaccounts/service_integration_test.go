@@ -164,7 +164,7 @@ func (f fixture) deactivation(t *testing.T) func() error {
 	require.NoError(t, err)
 	target, err := store.GetUserByID(t.Context(), f.user)
 	require.NoError(t, err)
-	svc := domainauth.NewService(store, store, sqlstores.NewSQLTransactor(f.db), nil, nil, nil, nil, authz.NewPermissionResolver(f.db))
+	svc := domainauth.NewService(store, store, sqlstores.NewSQLTransactor(f.db), nil, nil, authz.NewPermissionResolver(f.db))
 	ctx := authn.SetInfo(t.Context(), &session.Info{UserID: f.host, OrganizationID: f.org, ExternalUserID: host.UserID, Username: host.Username})
 	return func() error {
 		_, err := svc.DeactivateUser(ctx, &authv1.DeactivateUserRequest{UserId: target.UserID})
