@@ -22,7 +22,6 @@ const (
 	protoOSJobA = "a1b2c3d4-0000-4000-8000-000000000001"
 	protoOSJobB = "a1b2c3d4-0000-4000-8000-000000000002"
 	protoOSJobC = "a1b2c3d4-0000-4000-8000-000000000003"
-	protoOSJobD = "a1b2c3d4-0000-4000-8000-000000000004"
 )
 
 // newProtoOSHarness is a pair that trusts its own ProtoOS release key beside
@@ -162,7 +161,7 @@ func TestProtoOSPackageInstallsOnTheCommittedController(t *testing.T) {
 	requireProtoOSJob(t, h.support(0), mdk.ProtoOSPackageJobState_PROTO_OS_PACKAGE_JOB_STATE_SUCCEEDED, "installed")
 }
 
-func TestProtoOSPackageOrdersVersions(t *testing.T) {
+func TestProtoOSPackageInstallsAnyOtherVersion(t *testing.T) {
 	h, key := newProtoOSHarness(t, nil)
 	pkg := testPackage(900)
 	install := func(job, tag string) *mdk.GetServerUpdateSupportResponse {
@@ -173,18 +172,11 @@ func TestProtoOSPackageOrdersVersions(t *testing.T) {
 	}
 
 	requireProtoOSJob(t, install(protoOSJobA, "v0.6.2"), mdk.ProtoOSPackageJobState_PROTO_OS_PACKAGE_JOB_STATE_SUCCEEDED, "installed")
-	// A prerelease of the installed version is older.
-	downgrade := install(protoOSJobB, "v0.6.2-internal.14")
-	requireProtoOSJob(t, downgrade, mdk.ProtoOSPackageJobState_PROTO_OS_PACKAGE_JOB_STATE_FAILED, "refusing to downgrade proto-os from 0.6.2 to 0.6.2~internal.14")
-	if downgrade.GetProtoOsInstalledVersion() != "0.6.2" || downgrade.GetProtoOsServed().GetReleaseTag() != "v0.6.2" {
-		t.Fatalf("a refused downgrade changed the controller: %v", downgrade)
-	}
-	requireProtoOSJob(t, install(protoOSJobC, "v0.6.2"), mdk.ProtoOSPackageJobState_PROTO_OS_PACKAGE_JOB_STATE_SUCCEEDED, "is already installed")
-	// Versions compare by number, not as text.
-	upgrade := install(protoOSJobD, "v0.6.10")
-	requireProtoOSJob(t, upgrade, mdk.ProtoOSPackageJobState_PROTO_OS_PACKAGE_JOB_STATE_SUCCEEDED, "installed")
-	if upgrade.GetProtoOsInstalledVersion() != "0.6.10" {
-		t.Fatalf("installed = %q", upgrade.GetProtoOsInstalledVersion())
+	requireProtoOSJob(t, install(protoOSJobB, "v0.6.2"), mdk.ProtoOSPackageJobState_PROTO_OS_PACKAGE_JOB_STATE_SUCCEEDED, "is already installed")
+	other := install(protoOSJobC, "v0.6.1")
+	requireProtoOSJob(t, other, mdk.ProtoOSPackageJobState_PROTO_OS_PACKAGE_JOB_STATE_SUCCEEDED, "proto-os 0.6.1 is installed")
+	if other.GetProtoOsInstalledVersion() != "0.6.1" || other.GetProtoOsServed().GetReleaseTag() != "v0.6.1" {
+		t.Fatalf("an older version was not installed: %v", other)
 	}
 }
 
@@ -410,24 +402,6 @@ func TestProtoOSAndFrigateJobsExcludeEachOther(t *testing.T) {
 		_, err := h.update(1).BeginServerUpdateStage(ctx, &mdk.BeginServerUpdateStageRequest{Manifest: protoOSManifest(t, key, protoOSJobA, "ct1-b", "v0.6.2", pkg, nil)})
 		requireRefusal(t, err, codes.FailedPrecondition, "UPDATE_ACTIVE_JOB")
 	})
-}
-
-func TestCompareDebianVersions(t *testing.T) {
-	for _, tc := range []struct {
-		a, b string
-		want int
-	}{
-		{"0.6.2", "0.6.2", 0},
-		{"0.6.2~internal.14", "0.6.2", -1},
-		{"0.6.10", "0.6.9", 1},
-		{"0.6.2~internal.14", "0.6.2~internal.9", 1},
-		{"1.0.0~rc-1", "1.0.0~rc-2", -1},
-		{"1.0.0", "1.0.0~rc-1", 1},
-	} {
-		if got := compareDebianVersions(tc.a, tc.b); got != tc.want {
-			t.Errorf("compareDebianVersions(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
-		}
-	}
 }
 
 func TestProtoOSIsRefusedWhileMDKAuthIsDisabled(t *testing.T) {

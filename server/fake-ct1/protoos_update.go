@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -209,15 +208,9 @@ func (s *updateSim) advanceProtoOSLocked(inst *updateInstance, staged *stagedPac
 			s.finishProtoOSLocked(inst, staged, false, "UPDATE_SIGNATURE_INVALID: no trusted ProtoOS release key validates the signature")
 			return
 		}
-		if installed := inst.protoOS.installed; installed != "" {
-			switch order := compareDebianVersions(m.GetTargetVersion(), installed); {
-			case order < 0:
-				s.finishProtoOSLocked(inst, staged, false, fmt.Sprintf("refusing to downgrade proto-os from %s to %s", installed, m.GetTargetVersion()))
-				return
-			case order == 0:
-				s.finishProtoOSLocked(inst, staged, true, "proto-os "+installed+" is already installed")
-				return
-			}
+		if installed := inst.protoOS.installed; installed == m.GetTargetVersion() {
+			s.finishProtoOSLocked(inst, staged, true, "proto-os "+installed+" is already installed")
+			return
 		}
 		job.State = mdk.ProtoOSPackageJobState_PROTO_OS_PACKAGE_JOB_STATE_INSTALLING
 		job.Message = fmt.Sprintf(protoOSInstallingFormat, m.GetTargetVersion())
@@ -248,75 +241,4 @@ func (s *updateSim) finishProtoOSLocked(inst *updateInstance, staged *stagedPack
 	}
 	job.Message = message
 	staged.data = nil
-}
-
-// compareDebianVersions orders two Debian versions with dpkg's algorithm. The
-// simulator only sees versions that protoOSDebianVersion produced, so it skips
-// epochs.
-func compareDebianVersions(a, b string) int {
-	split := func(v string) (string, string) {
-		for i := len(v) - 1; i >= 0; i-- {
-			if v[i] == '-' {
-				return v[:i], v[i+1:]
-			}
-		}
-		return v, ""
-	}
-	aUpstream, aRevision := split(a)
-	bUpstream, bRevision := split(b)
-	if order := compareDebianFragment(aUpstream, bUpstream); order != 0 {
-		return order
-	}
-	return compareDebianFragment(aRevision, bRevision)
-}
-
-// compareDebianFragment is dpkg's verrevcmp.
-func compareDebianFragment(a, b string) int {
-	isDigit := func(c byte) bool { return c >= '0' && c <= '9' }
-	weight := func(v string, i int) int {
-		switch {
-		case i >= len(v) || isDigit(v[i]):
-			return 0
-		case (v[i] >= 'a' && v[i] <= 'z') || (v[i] >= 'A' && v[i] <= 'Z'):
-			return int(v[i])
-		case v[i] == '~':
-			return -1
-		default:
-			return int(v[i]) + 256
-		}
-	}
-	i, j := 0, 0
-	for i < len(a) || j < len(b) {
-		for (i < len(a) && !isDigit(a[i])) || (j < len(b) && !isDigit(b[j])) {
-			if wa, wb := weight(a, i), weight(b, j); wa != wb {
-				return cmp.Compare(wa, wb)
-			}
-			i++
-			j++
-		}
-		for i < len(a) && a[i] == '0' {
-			i++
-		}
-		for j < len(b) && b[j] == '0' {
-			j++
-		}
-		first := 0
-		for i < len(a) && j < len(b) && isDigit(a[i]) && isDigit(b[j]) {
-			if first == 0 {
-				first = int(a[i]) - int(b[j])
-			}
-			i++
-			j++
-		}
-		if i < len(a) && isDigit(a[i]) {
-			return 1
-		}
-		if j < len(b) && isDigit(b[j]) {
-			return -1
-		}
-		if first != 0 {
-			return cmp.Compare(first, 0)
-		}
-	}
-	return 0
 }

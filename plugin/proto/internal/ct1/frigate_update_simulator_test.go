@@ -412,14 +412,6 @@ func TestFrigateUpdateSimulatorProtoOSPackage(t *testing.T) {
 		require.Equal(t, sdk.FrigateProtoOSBundle{Source: sdk.FrigateProtoOSBundlePackage, ReleaseTag: tag}, support.ProtoOS.Served)
 	}
 
-	// An older release is refused, and the controller keeps its version.
-	older := protoOSRelease(t, pair.protoOSKey, "v0.6.1", 900)
-	stageInstance(t, pair.device, protoOSManifest("c1d2e3f4-0000-4000-8000-000000000002", "pair-a", "v0.6.1", older), older, 0)
-	refused := pair.waitProtoOSJob(t, 0, "c1d2e3f4-0000-4000-8000-000000000002")
-	require.Equal(t, sdk.FrigateProtoOSJobFailed, refused.ProtoOS.Job.State)
-	require.Contains(t, refused.ProtoOS.Job.Message, "downgrade")
-	require.Equal(t, version, refused.ProtoOS.InstalledVersion)
-
 	// The Frigate release key does not sign a ProtoOS package.
 	foreign := protoOSRelease(t, pair.key, "v0.6.3", 900)
 	stageInstance(t, pair.device, protoOSManifest("c1d2e3f4-0000-4000-8000-000000000003", "pair-b", "v0.6.3", foreign), foreign, 0)

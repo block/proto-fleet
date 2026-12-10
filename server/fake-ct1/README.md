@@ -784,8 +784,9 @@ authentication and accepts these packages by default. Set
   never verifies a Frigate package. A bad signature ends the job `FAILED` with
   `UPDATE_SIGNATURE_INVALID` in its message. With no ProtoOS key, the message
   starts with `UPDATE_NO_TRUSTED_KEYS`.
-- A version older than the installed version ends the job `FAILED`. The same
-  version ends it `SUCCEEDED` without an install.
+- The installed version ends the job `SUCCEEDED` without an install. Any
+  other version, older or newer, is installed. The simulator does not compare
+  versions.
 - A controller holds one job at a time. While a ProtoOS job is queued or
   installing on a controller, Begin and Commit for that controller and Start
   for the pair are refused with `UPDATE_ACTIVE_JOB`. While a Frigate rollout
