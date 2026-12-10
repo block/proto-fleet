@@ -100,36 +100,38 @@ const EmbeddedDeviceWrapper = ({ children }: { children: ReactNode }) => {
   }, []);
 
   return (
-    <MinerHostingProvider
-      baseUrl={`/api-proxy/miners/${safeId}`}
-      minerRoot={`/miners/${safeId}`}
-      closeButton={<CloseButton label={metadata.minerName} onClose={handleClose} />}
-      onClose={handleClose}
-      mode="fleet"
-      metadata={metadata}
-      adapterPolicy={adapterPolicy}
-      policyStatus={policyStatus}
-      onPolicyRetry={retryPolicy}
-      controllerRecords={controllerRecords}
-    >
-      <div className="min-h-screen bg-surface-base text-text-primary" data-testid="single-miner-surface">
-        {/* Mirror the full-screen modal: slide/fade in on open, then finish the
-            exit animation before routing back to the miners list on close. The
-            outer surface stays opaque while this content fades, avoiding a
-            route-transition flash against the document background. Mounted on
-            the parent route, so this plays once per visit (not per tab). */}
-        <motion.div
-          className="min-h-screen bg-surface-base"
-          data-testid="single-miner-content"
-          initial={slideUpAnimation.initial}
-          animate={isClosing ? slideUpAnimation.exit : slideUpAnimation.animate}
-          transition={slideUpAnimation.transition}
-          onAnimationComplete={() => {
-            if (isClosing && !hasNavigatedOnClose.current) {
-              hasNavigatedOnClose.current = true;
-              navigate(returnTo);
-            }
-          }}
+    <div className="min-h-screen bg-surface-base text-text-primary" data-testid="single-miner-surface">
+      {/* Mirror the full-screen modal: slide/fade in on open, then finish the
+          exit animation before routing back to the miners list on close. The
+          outer surface stays opaque while this content fades, avoiding a
+          route-transition flash against the document background. Mounted on
+          the parent route, so this plays once per visit (not per tab). It
+          stays outside the provider, so close also leaves the unsupported,
+          unreachable, and policy screens that replace the provider children. */}
+      <motion.div
+        className="min-h-screen bg-surface-base"
+        data-testid="single-miner-content"
+        initial={slideUpAnimation.initial}
+        animate={isClosing ? slideUpAnimation.exit : slideUpAnimation.animate}
+        transition={slideUpAnimation.transition}
+        onAnimationComplete={() => {
+          if (isClosing && !hasNavigatedOnClose.current) {
+            hasNavigatedOnClose.current = true;
+            navigate(returnTo);
+          }
+        }}
+      >
+        <MinerHostingProvider
+          baseUrl={`/api-proxy/miners/${safeId}`}
+          minerRoot={`/miners/${safeId}`}
+          closeButton={<CloseButton label={metadata.minerName} onClose={handleClose} />}
+          onClose={handleClose}
+          mode="fleet"
+          metadata={metadata}
+          adapterPolicy={adapterPolicy}
+          policyStatus={policyStatus}
+          onPolicyRetry={retryPolicy}
+          controllerRecords={controllerRecords}
         >
           {/* Key the hosted ProtoOS subtree by miner so a direct A->B route
               change (React Router reuses this element) remounts it: the store
@@ -137,9 +139,9 @@ const EmbeddedDeviceWrapper = ({ children }: { children: ReactNode }) => {
               (e.g. Cooling's local mode, MiningPools' local pools) so B never
               inherits A's UI. */}
           <Fragment key={safeId}>{children}</Fragment>
-        </motion.div>
-      </div>
-    </MinerHostingProvider>
+        </MinerHostingProvider>
+      </motion.div>
+    </div>
   );
 };
 

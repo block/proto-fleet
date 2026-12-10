@@ -127,6 +127,29 @@ describe("EmbeddedDeviceWrapper close", () => {
     expect(await screen.findByTestId("origin")).toHaveTextContent("/fleet/miners");
   });
 
+  it.each([
+    ["pending", () => new Promise(() => undefined)],
+    ["failed", () => Promise.reject(new Error("lookup failed"))],
+  ])("leaves a CT1 view while its policy lookup is %s", async (status, lookup) => {
+    stubProbe("ct1");
+    mocks.getContainer.mockImplementation(lookup);
+    renderEmbedded({ pathname: "/miners/ct-9/home", state: { kind: "container", returnTo: "/fleet/buildings?q=ct" } });
+    await screen.findByTestId(status === "pending" ? "embedded-policy-pending" : "unsupported-miner-page");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(await screen.findByTestId("origin")).toHaveTextContent("/fleet/buildings?q=ct");
+  });
+
+  it("leaves the unreachable screen of an offline device", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(() => Promise.reject(new TypeError("offline"))),
+    );
+    renderEmbedded({ pathname: "/miners/ct-10/home", state: { kind: "container", returnTo: "/fleet/buildings" } });
+    expect(await screen.findByText("Couldn't reach this miner")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(await screen.findByTestId("origin")).toHaveTextContent("/fleet/buildings");
+  });
+
   it("sends a bookmarked container with no navigation state to the buildings list", async () => {
     // A reload drops the kind; the Fleet lookup identifies the container so close
     // still returns to the right list.
