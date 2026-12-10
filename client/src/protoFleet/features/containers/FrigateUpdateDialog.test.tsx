@@ -13,6 +13,7 @@ import {
   GetSupportResponseSchema,
   InstanceSupportSchema,
   ProtoOSBundleSource,
+  ProtoOSJobState,
 } from "@/protoFleet/api/generated/frigateupdate/v1/frigateupdate_pb";
 import { STATUSES } from "@/shared/features/toaster";
 
@@ -155,6 +156,33 @@ describe("FrigateUpdateDialog", () => {
     const rows = within(screen.getByRole("list", { name: "Controllers" })).getAllByRole("listitem");
     expect(rows[1]).toHaveTextContent("update.allow_remote_trigger");
     expect(rows[0]).toHaveTextContent("Ready");
+    expect(startButton()).toBeDisabled();
+  });
+
+  it("names the controller whose ProtoOS install blocks a controller software update", async () => {
+    mocks.getSupport.mockResolvedValue(
+      create(GetSupportResponseSchema, {
+        eligible: false,
+        ineligibleCode: "FLEET_UPDATE_IN_PROGRESS",
+        ineligibleReason: "controller frigate-b is already installing ProtoOS update job-0",
+        instances: [
+          readyInstance("frigate-a"),
+          readyInstance("frigate-b", {
+            protoOs: { job: { jobId: "job-0", state: ProtoOSJobState.PROTO_OS_JOB_STATE_QUEUED } },
+          }),
+        ],
+      }),
+    );
+    renderDialog();
+
+    const callout = await screen.findByTestId("frigate-update-ineligible");
+    expect(callout).toHaveTextContent("Another update is already in progress for this container.");
+    const rows = within(screen.getByRole("list", { name: "Controllers" })).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("Ready");
+    expect(rows[1]).toHaveTextContent(
+      "A ProtoOS update is running on this controller. Wait for it to finish, then check again.",
+    );
+    expect(rows[1]).not.toHaveTextContent("Ready");
     expect(startButton()).toBeDisabled();
   });
 

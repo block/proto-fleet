@@ -139,6 +139,41 @@ describe("instanceSupportProblems", () => {
       "Fleet couldn't read this controller: timed out",
     ]);
   });
+
+  it.each([
+    ProtoOSJobState.PROTO_OS_JOB_STATE_QUEUED,
+    ProtoOSJobState.PROTO_OS_JOB_STATE_INSTALLING,
+    ProtoOSJobState.PROTO_OS_JOB_STATE_UNKNOWN,
+    42 as ProtoOSJobState,
+  ])("flags a ProtoOS job in state %s, which the server also refuses", (state) => {
+    const problems = instanceSupportProblems(
+      create(InstanceSupportSchema, { ...ready, protoOs: { job: { jobId: "job-0", state } } }),
+    );
+    expect(problems).toEqual([
+      "A ProtoOS update is running on this controller. Wait for it to finish, then check again.",
+    ]);
+  });
+
+  it.each([
+    ProtoOSJobState.PROTO_OS_JOB_STATE_UNSPECIFIED,
+    ProtoOSJobState.PROTO_OS_JOB_STATE_SUCCEEDED,
+    ProtoOSJobState.PROTO_OS_JOB_STATE_FAILED,
+  ])("ignores a ProtoOS job in the final state %s", (state) => {
+    expect(
+      instanceSupportProblems(create(InstanceSupportSchema, { ...ready, protoOs: { job: { jobId: "job-0", state } } })),
+    ).toEqual([]);
+  });
+
+  it("ignores a ProtoOS job state without a job ID", () => {
+    expect(
+      instanceSupportProblems(
+        create(InstanceSupportSchema, {
+          ...ready,
+          protoOs: { job: { state: ProtoOSJobState.PROTO_OS_JOB_STATE_INSTALLING } },
+        }),
+      ),
+    ).toEqual([]);
+  });
 });
 
 describe("package kinds", () => {

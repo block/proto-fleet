@@ -34,6 +34,8 @@ const PROTOOS_UNSUPPORTED = "A controller doesn't accept ProtoOS updates from Fl
 // Only a controller that gives no reason gets this advice; the server does the same.
 const PROTOOS_UNSUPPORTED_NO_REASON = `${PROTOOS_UNSUPPORTED} Update its controller software first.`;
 const UPDATE_RUNNING = "An update is already running on this controller.";
+const PROTOOS_UPDATE_RUNNING =
+  "A ProtoOS update is running on this controller. Wait for it to finish, then check again.";
 
 // Codes are an open set with an UPDATE_ prefix from Frigate and a FLEET_ prefix
 // from Fleet, so lookups ignore the prefix. Frigate's own codes are worded once
@@ -154,6 +156,16 @@ export function timestampSeconds(timestamp: Timestamp | undefined): number | und
   return timestamp ? timestampToSeconds(timestamp) : undefined;
 }
 
+// Match the server: a state this client doesn't know is not final.
+function protoOSJobActive(job: ProtoOSJob | undefined): boolean {
+  if (!job?.jobId) return false;
+  return ![
+    ProtoOSJobState.PROTO_OS_JOB_STATE_UNSPECIFIED,
+    ProtoOSJobState.PROTO_OS_JOB_STATE_SUCCEEDED,
+    ProtoOSJobState.PROTO_OS_JOB_STATE_FAILED,
+  ].includes(job.state);
+}
+
 /** What is wrong with one controller, from the fields GetSupport reports for it. */
 export function instanceSupportProblems(instance: InstanceSupport): string[] {
   if (instance.error) return [`Fleet couldn't read this controller: ${instance.error}`];
@@ -173,6 +185,8 @@ export function instanceSupportProblems(instance: InstanceSupport): string[] {
     );
   }
   if (instance.activeJobId) problems.push(UPDATE_RUNNING);
+  // A controller holds one update job at a time, of either kind.
+  if (protoOSJobActive(instance.protoOs?.job)) problems.push(PROTOOS_UPDATE_RUNNING);
   return problems;
 }
 
@@ -186,16 +200,6 @@ const PROTO_OS_JOB_STATE_LABELS: Partial<Record<ProtoOSJobState, string>> = {
 /** Empty while the controller reports no state for this job. */
 export const protoOSJobStateLabel = (state: ProtoOSJobState) =>
   state === ProtoOSJobState.PROTO_OS_JOB_STATE_UNSPECIFIED ? "" : (PROTO_OS_JOB_STATE_LABELS[state] ?? "Unknown state");
-
-// Match the server: a state this client doesn't know is not final.
-function protoOSJobActive(job: ProtoOSJob | undefined): boolean {
-  if (!job?.jobId) return false;
-  return ![
-    ProtoOSJobState.PROTO_OS_JOB_STATE_UNSPECIFIED,
-    ProtoOSJobState.PROTO_OS_JOB_STATE_SUCCEEDED,
-    ProtoOSJobState.PROTO_OS_JOB_STATE_FAILED,
-  ].includes(job.state);
-}
 
 /** One controller's readiness for an update of one package kind. */
 export interface ControllerSupport {
