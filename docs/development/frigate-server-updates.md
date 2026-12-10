@@ -523,7 +523,12 @@ with `InvalidArgument`. The job states are:
 
 1. `staging`: Fleet copies the package to each controller, directly or through
    a Fleet Node. Each controller installs its copy alone as soon as the copy
-   is committed. Fleet sends no Start.
+   is committed. Fleet sends no Start. Thus, before each copy begins, the CT1
+   plugin reads the HA identity of each controller again, as it does before a
+   controller software Start. If a controller is not in the HA cluster of the
+   container any more, the job fails at once with `FLEET_PAIR_MISMATCH`. If
+   the plugin cannot read the identity, Fleet tries again until the stall
+   timeout.
 2. `running`: every copy is committed. Fleet reads update support every poll
    interval and records, for each controller, the state of this job, the
    installed version and the release tag that it serves.

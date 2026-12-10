@@ -816,7 +816,9 @@ drive through etcd.
   acknowledged chunk is accepted without advancing. `Commit` verifies the
   digest and size. The manifest carries `coordination = SELF`, the release
   statement and signature, and the Fleet user as `actor`; no maintenance token
-  or Flotilla connection fields are ever set.
+  or Flotilla connection fields are ever set. For a ProtoOS manifest, `Begin`
+  first does the HA identity check of Start (see below), because the commit of
+  a ProtoOS copy starts its install.
 - Start: before sending, the plugin reads support from both controllers and
   fails clearly unless the instance IDs equal `expected_instance_ids`, each
   `cluster_id` matches the device key (`ct1:<cluster uuid>`), and each

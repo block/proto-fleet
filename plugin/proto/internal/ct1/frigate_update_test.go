@@ -76,10 +76,15 @@ func (h updateHAFake) GetHAStatus(ctx context.Context, _ *mdk.GetHAStatusRequest
 	}}, nil
 }
 
-func (f *updateFake) setHACluster(cluster string) {
+// anotherHAClusterID is an HA cluster that is not the device's.
+const anotherHAClusterID = "11111111-1111-4111-8111-111111111111"
+
+// joinAnotherHACluster makes the controller report anotherHAClusterID. Its
+// endpoint, instance ID and peer ID stay the same.
+func (f *updateFake) joinAnotherHACluster() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.haCluster = cluster
+	f.haCluster = anotherHAClusterID
 }
 
 func startUpdateFake(t *testing.T, id, peer string) *updateFake {
@@ -380,6 +385,80 @@ func TestFrigateStageSendsTheProtoOSPackageSelector(t *testing.T) {
 	require.Equal(t, mdk.ServerUpdatePackage_SERVER_UPDATE_PACKAGE_UNSPECIFIED, a.manifest.GetPackage())
 }
 
+func protoOSManifestFor(instanceID string) sdk.FrigateManifest {
+	return sdk.FrigateManifest{
+		JobID: testJobID, InstanceID: instanceID, ExpectedInstanceIDs: []string{"a", "b"}, ReleaseTag: "v0.6.2", AssetName: "proto-os_v0.6.2_all.deb",
+		TargetVersion: "0.6.2", SHA256: testDigest, SizeBytes: 4096, Coordination: sdk.FrigateCoordinationSelf,
+		Package: sdk.FrigatePackageProtoOS, ReleaseStatement: []byte("statement"), ReleaseSignature: []byte("signature"),
+	}
+}
+
+// A controller installs a ProtoOS copy when the copy commits, without a Start.
+// So the pair must still be this device's HA cluster before any copy begins.
+func TestFrigateProtoOSBeginChecksTheHAIdentity(t *testing.T) {
+	t.Run("controllers moved to another HA cluster", func(t *testing.T) {
+		d, a, b := updatePair(t)
+		a.joinAnotherHACluster()
+		b.joinAnotherHACluster()
+		for _, id := range []string{"a", "b"} {
+			_, err := d.FrigateStageBegin(t.Context(), id, protoOSManifestFor(id))
+			refusal := sdk.AsFrigateRefusal(err)
+			require.NotNil(t, refusal, "%v", err)
+			require.Equal(t, frigateReasonPairMismatch, refusal.Reason)
+			require.Equal(t, codes.FailedPrecondition, refusal.Code)
+			require.Contains(t, refusal.Message, "is not this device's CT1 cluster")
+		}
+		require.Zero(t, a.count("Begin")+b.count("Begin"), "no copy begins on a controller of another cluster")
+	})
+	t.Run("one controller moved to another HA cluster", func(t *testing.T) {
+		d, a, b := updatePair(t)
+		b.joinAnotherHACluster()
+		_, err := d.FrigateStageBegin(t.Context(), "a", protoOSManifestFor("a"))
+		refusal := sdk.AsFrigateRefusal(err)
+		require.NotNil(t, refusal, "%v", err)
+		require.Contains(t, refusal.Message, "controller b is not this device's CT1 cluster")
+		require.Zero(t, a.count("Begin")+b.count("Begin"))
+	})
+	t.Run("HA identity unreadable", func(t *testing.T) {
+		d, a, b := updatePair(t)
+		b.setErr("GetHAStatus", status.Error(codes.Unavailable, "down"))
+		_, err := d.FrigateStageBegin(t.Context(), "a", protoOSManifestFor("a"))
+		require.Nil(t, sdk.AsFrigateRefusal(err), "a transport failure is not a pair mismatch")
+		require.Equal(t, codes.Unavailable, status.Code(err))
+		require.Contains(t, err.Error(), "cannot verify the HA identity of controller b")
+		require.Zero(t, a.count("Begin")+b.count("Begin"))
+	})
+	t.Run("same HA cluster", func(t *testing.T) {
+		d, a, b := updatePair(t)
+		progress, err := d.FrigateStageBegin(t.Context(), "a", protoOSManifestFor("a"))
+		require.NoError(t, err)
+		require.Equal(t, testFPA, progress.ManifestSHA256)
+		require.Equal(t, 1, a.count("Begin"))
+		require.Equal(t, 1, a.count("GetHAStatus"))
+		require.Equal(t, 1, b.count("GetHAStatus"))
+	})
+	t.Run("device without a ct1 key", func(t *testing.T) {
+		d, a, b := updatePairWithKey(t, "legacy-device-key")
+		a.joinAnotherHACluster()
+		b.joinAnotherHACluster()
+		_, err := d.FrigateStageBegin(t.Context(), "a", protoOSManifestFor("a"))
+		require.NoError(t, err)
+		require.Equal(t, 1, a.count("Begin"))
+		require.Zero(t, a.count("GetHAStatus")+b.count("GetHAStatus"))
+	})
+	t.Run("controller software package", func(t *testing.T) {
+		d, a, b := updatePair(t)
+		a.joinAnotherHACluster()
+		b.joinAnotherHACluster()
+		manifest := protoOSManifestFor("a")
+		manifest.Package = sdk.FrigatePackageFrigate
+		_, err := d.FrigateStageBegin(t.Context(), "a", manifest)
+		require.NoError(t, err, "Start checks the identity of a controller software update")
+		require.Equal(t, 1, a.count("Begin"))
+		require.Zero(t, a.count("GetHAStatus")+b.count("GetHAStatus"))
+	})
+}
+
 func TestFrigateSupportReportsProtoOSState(t *testing.T) {
 	d, a, b := updatePair(t)
 	updated := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
@@ -486,7 +565,7 @@ func TestFrigateStartValidatesThePairBeforeStarting(t *testing.T) {
 		{"etcd cluster mismatch", func(_, b *updateFake) { b.support.ClusterId = "0000000000000001" }, func(t *testing.T, err error) {
 			require.Equal(t, frigateReasonPairMismatch, sdk.AsFrigateRefusal(err).Reason)
 		}},
-		{"HA cluster is not this device's", func(_, b *updateFake) { b.setHACluster("11111111-1111-4111-8111-111111111111") }, func(t *testing.T, err error) {
+		{"HA cluster is not this device's", func(_, b *updateFake) { b.joinAnotherHACluster() }, func(t *testing.T, err error) {
 			refusal := sdk.AsFrigateRefusal(err)
 			require.NotNil(t, refusal, "%v", err)
 			require.Equal(t, frigateReasonPairMismatch, refusal.Reason)
