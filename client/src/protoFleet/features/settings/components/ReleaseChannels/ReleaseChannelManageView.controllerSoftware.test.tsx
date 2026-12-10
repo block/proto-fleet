@@ -238,7 +238,7 @@ describe("controller software in a release channel", () => {
     expect(modal).toHaveTextContent("Update controller software from each container's page.");
 
     const onTarget = within(modal).getByTestId("controller-software-container-ct1:a");
-    expect(within(onTarget).getByRole("link", { name: "Container A" })).toHaveAttribute("href", "/containers/ct1%3Aa");
+    expect(within(onTarget).getByRole("link", { name: "Container A" })).toHaveAttribute("href", "/miners/ct1%3Aa");
     expect(onTarget).toHaveTextContent("On 1.6.0");
     const behind = within(modal).getByTestId("controller-software-container-ct1:b");
     expect(behind).toHaveTextContent("1.5.0");

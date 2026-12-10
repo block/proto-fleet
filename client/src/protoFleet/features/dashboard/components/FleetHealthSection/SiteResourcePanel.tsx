@@ -14,7 +14,7 @@ import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import BuildingCard from "@/protoFleet/features/buildings/components/BuildingCard";
 import ContainerCard from "@/protoFleet/features/containers/ContainerCard";
 import TankInventoryCard from "@/protoFleet/features/containers/TankInventoryCard";
-import { useOpenEmbeddedView } from "@/protoFleet/features/containers/useOpenEmbeddedView";
+import { canOpenTankView, useOpenEmbeddedView } from "@/protoFleet/features/containers/useOpenEmbeddedView";
 import { RackCard } from "@/protoFleet/features/fleetManagement/components/RackCard";
 import { minerHealthListPath } from "@/protoFleet/features/fleetManagement/utils/minerStatusLinks";
 import { mapRackToCardProps } from "@/protoFleet/features/fleetManagement/utils/rackCardMapper";
@@ -231,8 +231,8 @@ const SiteResourcePanel = ({ siteId, activeSite }: SiteResourcePanelProps) => {
         const tankId = entry.ref.id;
         return (
           <div key={`tank:${tankId}`} className="w-[300px] shrink-0">
-            {/* A tank whose controller identifier is missing has no route. */}
-            <TankInventoryCard item={entry} onClick={() => openTank(entry)} />
+            {/* A tank without an embedded view is disabled. */}
+            <TankInventoryCard item={entry} onClick={canOpenTankView(entry) ? () => openTank(entry) : undefined} />
           </div>
         );
       }

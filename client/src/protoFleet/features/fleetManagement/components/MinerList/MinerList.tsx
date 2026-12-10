@@ -50,7 +50,7 @@ import { AuthenticateMiners } from "@/protoFleet/features/auth/components/Authen
 import { HashboardCell } from "@/protoFleet/features/containers/HashboardCell";
 import { InventoryCell } from "@/protoFleet/features/containers/InventoryCell";
 import MiningActionsMenu from "@/protoFleet/features/containers/MiningActionsMenu";
-import { useOpenEmbeddedView } from "@/protoFleet/features/containers/useOpenEmbeddedView";
+import { canOpenModuleView, useOpenEmbeddedView } from "@/protoFleet/features/containers/useOpenEmbeddedView";
 import PoolSelectionPageWrapper from "@/protoFleet/features/fleetManagement/components/ActionBar/SettingsWidget/PoolSelectionPage";
 import MinerListActionBar from "@/protoFleet/features/fleetManagement/components/MinerList/MinerListActionBar";
 import type { BatchOperation } from "@/protoFleet/features/fleetManagement/hooks/useBatchOperations";
@@ -764,7 +764,7 @@ const ScopedMinerListBody = ({
         itemRef={handleItemRef}
         initialActiveFilters={initialActiveFilters}
         onSelectionModeChange={setSelectionMode}
-        isRowDisabled={(item) => item.kind === "miner" && isRowDisabled(item.row)}
+        isRowDisabled={(item) => (item.kind === "miner" ? isRowDisabled(item.row) : !canOpenModuleView(item.row))}
         isRowSelectable={(item) => selectionMode !== "all" || item.kind === "miner"}
         columnsExemptFromDisabledStyling={
           new Set([minerCols.name, minerCols.status, minerCols.issues, minerCols.firmware])
