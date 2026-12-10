@@ -473,7 +473,8 @@ func TestFrigateSupportReportsProtoOSState(t *testing.T) {
 	}
 	a.mu.Unlock()
 	b.mu.Lock()
-	b.support.ProtoOsSupportMessage = "the ProtoOS web UI is disabled"
+	b.support.ProtoOsSupportMessage = "a Flotilla destination is required"
+	b.support.ProtoOsSelfSupportMessage = "server.mdk_auth is disabled"
 	b.support.ProtoOsServed = &mdk.ProtoOSBundleStatus{Source: mdk.ProtoOSBundleSource(99)}
 	b.support.ProtoOsJob = &mdk.ProtoOSPackageJob{JobId: testJobID, State: mdk.ProtoOSPackageJobState(99)}
 	b.mu.Unlock()
@@ -489,9 +490,22 @@ func TestFrigateSupportReportsProtoOSState(t *testing.T) {
 		},
 	}, supports[0].ProtoOS)
 	require.False(t, supports[1].ProtoOS.SelfSupported)
-	require.Equal(t, "the ProtoOS web UI is disabled", supports[1].ProtoOS.SupportMessage)
+	require.Equal(t, "server.mdk_auth is disabled", supports[1].ProtoOS.SupportMessage, "the direct-caller reason, not the Flotilla one")
 	require.Equal(t, sdk.FrigateProtoOSBundleUnknown, supports[1].ProtoOS.Served.Source, "an unknown source is not dropped")
 	require.Equal(t, sdk.FrigateProtoOSJobUnknown, supports[1].ProtoOS.Job.State, "an unknown state is not dropped")
+}
+
+func TestFrigateSupportNeverReportsTheFlotillaReason(t *testing.T) {
+	d, a, _ := updatePair(t)
+	a.mu.Lock()
+	a.support.ProtoOsSupportMessage = "a Flotilla destination is required"
+	a.mu.Unlock()
+
+	supports, err := d.FrigateUpdateSupport(t.Context())
+
+	require.NoError(t, err)
+	require.False(t, supports[0].ProtoOS.SelfSupported)
+	require.Empty(t, supports[0].ProtoOS.SupportMessage, "a controller without proto_os_self_support_message gives no reason")
 }
 
 func TestFrigateStageRejectsUnknownOrMismatchedInstance(t *testing.T) {

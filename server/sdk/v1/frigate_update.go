@@ -123,7 +123,10 @@ type FrigateProtoOSJob struct {
 // RemoteTriggerAllowed are both true, and only for a release statement whose
 // repository is in ReleaseRepositories.
 type FrigateProtoOSSupport struct {
-	SelfSupported       bool
+	SelfSupported bool
+	// SupportMessage is proto_os_self_support_message: why the instance
+	// refuses a ProtoOS manifest from a direct caller. It is empty when the
+	// instance is supported or gives no reason.
 	SupportMessage      string
 	InstalledVersion    string
 	ReleaseRepositories []string
