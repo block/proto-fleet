@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	fleetmanagementv1 "github.com/block/proto-fleet/server/generated/grpc/fleetmanagement/v1"
+	gatewaypb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	minercommandv1 "github.com/block/proto-fleet/server/generated/grpc/minercommand/v1"
 	pairingpb "github.com/block/proto-fleet/server/generated/grpc/pairing/v1"
 	fleetnodepairing "github.com/block/proto-fleet/server/internal/domain/fleetnode/pairing"
@@ -106,6 +107,73 @@ func TestExplicitSelectionReachesOnlyDevicesThatTheRequestingNodeManages(t *test
 		assert.NotContains(t, candidates, managed)
 		assert.NotContains(t, discoveredIdentifiers(listedInOrg), managed)
 	}
+}
+
+// A re-authentication of a device that the node manages keeps the device, its
+// endpoints, its node binding and its pairing state, and replaces only its
+// credential. When the device refuses the new credential, or the node cannot
+// reach it, nothing changes and the operator sees a failure. A report with no
+// credential (AUTH_NEEDED) also changes nothing, as on the direct path.
+func TestReauthenticationKeepsAManagedDeviceAndReplacesOnlyItsCredential(t *testing.T) {
+	ctx := t.Context()
+	db, orgID, pairing, enrollment := setupPairingTest(t)
+	node := createFleetNode(t, enrollment, orgID, "node-reauth-persist")
+	const identifier = "mac:nb-reauth"
+	upsertNodeDiscovered(t, pairing, orgID, node, identifier)
+	ddID := discoveredDeviceID(t, db, orgID, identifier)
+	var deviceID int64
+	require.NoError(t, db.QueryRow(`INSERT INTO device (device_identifier, mac_address, serial_number, org_id, discovered_device_id)
+		VALUES ($1, 'aa:bb:cc:00:fd:01', 'sn-nb-reauth', $2, $3) RETURNING id`, identifier, orgID, ddID).Scan(&deviceID))
+	bindDeviceToNode(t, db, orgID, node, deviceID)
+	setPairingStatus(t, db, deviceID, "PAIRED")
+	upsertMinerCredentialsForDevice(t, db, deviceID, "b2xkLXVzZXI=", "b2xkLXBhc3M=")
+	type snapshot struct {
+		deviceIDs, nodes, endpoints, owner string
+	}
+	state := func() snapshot {
+		t.Helper()
+		var s snapshot
+		require.NoError(t, db.QueryRow(`SELECT
+			(SELECT string_agg(id::text, ',') FROM device WHERE org_id=$1 AND discovered_device_id=$2 AND deleted_at IS NULL),
+			(SELECT string_agg(fleet_node_id::text, ',') FROM fleet_node_device WHERE device_id=$3),
+			(SELECT endpoints::text FROM discovered_device WHERE id=$2),
+			(SELECT discovered_by_fleet_node_id::text FROM discovered_device WHERE id=$2)`,
+			orgID, ddID, deviceID).Scan(&s.deviceIDs, &s.nodes, &s.endpoints, &s.owner))
+		return s
+	}
+	before := state()
+	assignedBy := int64(1)
+	persist := func(result *gatewaypb.FleetNodePairResult) string {
+		t.Helper()
+		status, err := pairing.PersistFleetNodePairResult(ctx, pairPersistMeta(t, db, node, orgID, &assignedBy, identifier), result)
+		require.NoError(t, err)
+		return status
+	}
+
+	accepted := pairResult(identifier, gatewaypb.PairOutcome_PAIR_OUTCOME_PAIRED)
+	accepted.EncryptedCredentials = &gatewaypb.EncryptedCredentials{Username: []byte("sealed-empty-username"), Password: []byte("sealed-update-token")}
+	require.Equal(t, fleetnodepairing.StatusPaired, persist(accepted))
+	assert.Equal(t, before, state(), "the device, its node binding and its endpoints do not change")
+	assert.Equal(t, "PAIRED", devicePairingStatus(t, db, orgID, identifier))
+	username, password := fleetNodeEncryptedCredentials(t, db, orgID, identifier)
+	assert.Equal(t, []byte("sealed-empty-username"), username)
+	assert.Equal(t, []byte("sealed-update-token"), password)
+
+	refused := pairResult(identifier, gatewaypb.PairOutcome_PAIR_OUTCOME_AUTH_FAILED)
+	refused.EncryptedCredentials = nil
+	unreachable := pairResult(identifier, gatewaypb.PairOutcome_PAIR_OUTCOME_ERROR)
+	for _, result := range []*gatewaypb.FleetNodePairResult{refused, unreachable} {
+		require.Equal(t, fleetnodepairing.StatusFailed, persist(result), result.GetOutcome().String())
+		assert.Equal(t, before, state(), result.GetOutcome().String())
+		assert.Equal(t, "PAIRED", devicePairingStatus(t, db, orgID, identifier), result.GetOutcome().String())
+		username, password = fleetNodeEncryptedCredentials(t, db, orgID, identifier)
+		assert.Equal(t, []byte("sealed-update-token"), password, "%s keeps the stored credential", result.GetOutcome())
+		assert.Equal(t, []byte("sealed-empty-username"), username, result.GetOutcome().String())
+	}
+	require.Equal(t, fleetnodepairing.StatusPaired, persist(pairResult(identifier, gatewaypb.PairOutcome_PAIR_OUTCOME_AUTH_NEEDED)))
+	assert.Equal(t, before, state())
+	_, password = fleetNodeEncryptedCredentials(t, db, orgID, identifier)
+	assert.Equal(t, []byte("sealed-update-token"), password)
 }
 
 // A store call with IncludeNodeBound but with no node or no identifiers adds

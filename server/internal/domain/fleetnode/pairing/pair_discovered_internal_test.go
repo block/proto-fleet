@@ -25,6 +25,15 @@ type orderedPersistStore struct {
 	Store
 	events        *[]string
 	activePairing bool
+	boundToNode   bool
+}
+
+func (s *orderedPersistStore) ListFleetNodeDevices(_ context.Context, _ int64, fleetNodeID *int64) ([]FleetNodeDevice, error) {
+	*s.events = append(*s.events, "check_binding")
+	if !s.boundToNode {
+		return nil, nil
+	}
+	return []FleetNodeDevice{{FleetNodeID: *fleetNodeID, DeviceID: 42}}, nil
 }
 
 func (s *orderedPersistStore) GetDeviceIDByDeviceIdentifier(context.Context, string) (int64, error) {
@@ -100,12 +109,14 @@ func TestPersistPairResultLocksIdentityThenDeviceThenEnrollmentBeforeWrites(t *t
 		name           string
 		outcome        gatewaypb.PairOutcome
 		existingStatus string
+		boundToNode    bool
 	}{
 		{name: "paired", outcome: gatewaypb.PairOutcome_PAIR_OUTCOME_PAIRED},
 		{name: "auth_needed", outcome: gatewaypb.PairOutcome_PAIR_OUTCOME_AUTH_NEEDED},
 		{name: "auth_failed", outcome: gatewaypb.PairOutcome_PAIR_OUTCOME_AUTH_FAILED},
 		{name: "preserve_paired", outcome: gatewaypb.PairOutcome_PAIR_OUTCOME_AUTH_NEEDED, existingStatus: StatusPaired},
 		{name: "preserve_default_password", outcome: gatewaypb.PairOutcome_PAIR_OUTCOME_AUTH_FAILED, existingStatus: StatusDefaultPassword},
+		{name: "refused_reauthentication", outcome: gatewaypb.PairOutcome_PAIR_OUTCOME_AUTH_FAILED, existingStatus: StatusPaired, boundToNode: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctrl := gomock.NewController(t)
@@ -135,10 +146,16 @@ func TestPersistPairResultLocksIdentityThenDeviceThenEnrollmentBeforeWrites(t *t
 				wantEvents = append(wantEvents, "check_active_pairing")
 				wantStatus = StatusAuthenticationNeeded
 			}
-			if tc.existingStatus != "" {
+			if tc.outcome == gatewaypb.PairOutcome_PAIR_OUTCOME_AUTH_FAILED && tc.existingStatus != "" {
+				wantEvents = append(wantEvents, "check_binding")
+			}
+			switch {
+			case tc.boundToNode:
+				wantStatus = StatusFailed
+			case tc.existingStatus != "":
 				wantStatus = tc.existingStatus
 				deviceStore.EXPECT().GetDevicePairingStatusByIdentifier(gomock.Any(), identifier, orgID).Return(tc.existingStatus, nil)
-			} else {
+			default:
 				wantEvents = append(wantEvents, "save_discovered", "update_device")
 				discoveredStore.EXPECT().Save(gomock.Any(), gomock.Any(), dd).DoAndReturn(
 					func(context.Context, discoverymodels.DeviceOrgIdentifier, *discoverymodels.DiscoveredDevice) (*discoverymodels.DiscoveredDevice, error) {
@@ -162,7 +179,7 @@ func TestPersistPairResultLocksIdentityThenDeviceThenEnrollmentBeforeWrites(t *t
 			}
 
 			service := NewService(
-				&orderedPersistStore{events: &events, activePairing: tc.existingStatus != ""},
+				&orderedPersistStore{events: &events, activePairing: tc.existingStatus != "", boundToNode: tc.boundToNode},
 				orderedPersistEnrollmentStore{events: &events},
 				passThroughTransactor{},
 			).WithProvisioning(deviceStore, discoveredStore, nil)

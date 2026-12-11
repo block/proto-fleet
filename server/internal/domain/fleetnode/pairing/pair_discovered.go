@@ -195,7 +195,9 @@ func pairingStatusFilterValues(statuses []fleetmanagementv1.PairingStatus) ([]st
 // PersistFleetNodePairResult records one device's reported pairing outcome in a
 // single transaction and returns the resulting status. PAIRED binds the device to
 // the node and stores node-encrypted credentials when reported; AUTH_NEEDED/AUTH_FAILED
-// record AUTHENTICATION_NEEDED for retry; ERROR/UNSPECIFIED persist nothing.
+// record AUTHENTICATION_NEEDED for retry; ERROR/UNSPECIFIED persist nothing. A
+// non-PAIRED report never downgrades a paired-like device. AUTH_FAILED for a
+// device that this node already manages persists nothing and returns FAILED.
 // expected is the immutable target captured before dispatch, not a fresh lookup.
 func (s *Service) PersistFleetNodePairResult(ctx context.Context, meta control.PairPersistMeta, result *gatewaypb.FleetNodePairResult) (string, error) {
 	fleetNodeID, orgID, assignedBy := meta.FleetNodeID, meta.OrgID, meta.AssignedBy
@@ -294,6 +296,19 @@ func (s *Service) PersistFleetNodePairResult(ctx context.Context, meta control.P
 				return logInternal("check active pairing", clientErrPair, err)
 			}
 			if paired {
+				if outcome == gatewaypb.PairOutcome_PAIR_OUTCOME_AUTH_FAILED {
+					// The device refused the new credential of a re-authentication.
+					// Keep the device and its stored credential, and report a failure
+					// as the direct path does.
+					bound, err := s.deviceBoundToFleetNode(ctx, fleetNodeID, deviceID, orgID)
+					if err != nil {
+						return logInternal("check fleet node binding", clientErrPair, err)
+					}
+					if bound {
+						persisted = StatusFailed
+						return nil
+					}
+				}
 				status, err := s.deviceStore.GetDevicePairingStatusByIdentifier(ctx, identifier, orgID)
 				if err != nil {
 					return logInternal("load active pairing status", clientErrPair, err)
