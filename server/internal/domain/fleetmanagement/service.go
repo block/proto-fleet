@@ -114,7 +114,9 @@ type WorkerNamePoolReviewService interface {
 }
 
 type Service struct {
-	minerWebCapability    MinerWebCapability
+	minerWebCapability interface {
+		SupportsWebView(fleetNodeID int64, class commonpb.DeviceClass) bool
+	}
 	deviceStore           interfaces.DeviceStore
 	discoveredDeviceStore interfaces.DiscoveredDeviceStore
 	telemetry             TelemetryCollector
@@ -177,26 +179,11 @@ func NewService(
 	}
 }
 
-// MinerWebCapability reports which live Fleet Nodes relay the embedded view of
-// a rig, and of a container.
-type MinerWebCapability interface {
-	SupportsMinerWeb(fleetNodeID int64) bool
-	SupportsContainerWeb(fleetNodeID int64) bool
-}
-
 // WithMinerWebCapability enables views for compatible live Fleet Nodes.
-func (s *Service) WithMinerWebCapability(provider MinerWebCapability) {
+func (s *Service) WithMinerWebCapability(provider interface {
+	SupportsWebView(fleetNodeID int64, class commonpb.DeviceClass) bool
+}) {
 	s.minerWebCapability = provider
-}
-
-func (s *Service) nodeRelaysWebView(fleetNodeID int64, class commonpb.DeviceClass) bool {
-	if s.minerWebCapability == nil {
-		return false
-	}
-	if class == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
-		return s.minerWebCapability.SupportsContainerWeb(fleetNodeID)
-	}
-	return s.minerWebCapability.SupportsMinerWeb(fleetNodeID)
 }
 
 // WithOptionsCache wires the per-org options cache used to serve
@@ -863,7 +850,7 @@ func (s *Service) buildSnapshotsFromUnifiedQuery(
 			DeviceIdentifier:         row.DeviceIdentifier,
 			DriverName:               row.DriverName,
 			DeviceClass:              commonpb.DeviceClass(row.DeviceClass),
-			EmbeddedWebViewAvailable: row.EmbeddedWebViewAvailable && (!row.FleetNodeID.Valid || s.nodeRelaysWebView(row.FleetNodeID.Int64, commonpb.DeviceClass(row.DeviceClass))),
+			EmbeddedWebViewAvailable: row.EmbeddedWebViewAvailable && (!row.FleetNodeID.Valid || (s.minerWebCapability != nil && s.minerWebCapability.SupportsWebView(row.FleetNodeID.Int64, commonpb.DeviceClass_DEVICE_CLASS_RIG))),
 		}
 
 		if row.SiteID.Valid {

@@ -39,8 +39,12 @@ func (s *Service) WithActivity(activitySvc *activity.Service) *Service {
 
 // WithContainerWebRelay enables embedded views of containers behind a Fleet
 // Node whose live connection relays them.
-func (s *Service) WithContainerWebRelay(provider interface{ SupportsContainerWeb(fleetNodeID int64) bool }) *Service {
-	s.nodeRelays = provider.SupportsContainerWeb
+func (s *Service) WithContainerWebRelay(provider interface {
+	SupportsWebView(fleetNodeID int64, class commonpb.DeviceClass) bool
+}) *Service {
+	s.nodeRelays = func(fleetNodeID int64) bool {
+		return provider.SupportsWebView(fleetNodeID, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER)
+	}
 	return s
 }
 

@@ -102,10 +102,10 @@ func TestMinerWebRequiresCompleteResponseAndCurrentStream(t *testing.T) {
 
 func TestMinerWebCapabilityAndPreDispatchRefusal(t *testing.T) {
 	r := NewRegistry()
-	require.False(t, r.SupportsMinerWeb(7))
+	require.False(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_RIG))
 	legacy := r.Register(7)
 	defer legacy.Unregister()
-	require.False(t, r.SupportsMinerWeb(7))
+	require.False(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_RIG))
 	response, err := r.SendMinerWeb(t.Context(), 7, webCommand(t, "web", time.Second))
 	if response != nil {
 		require.NoError(t, response.Body.Close())
@@ -119,25 +119,25 @@ func TestMinerWebCapabilityAndPreDispatchRefusal(t *testing.T) {
 	}
 	current, err := r.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V8)
 	require.NoError(t, err)
-	require.True(t, r.SupportsMinerWeb(7))
+	require.True(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_RIG))
 	current.Unregister()
-	require.False(t, r.SupportsMinerWeb(7))
+	require.False(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_RIG))
 }
 
 func TestContainerWebNeedsTheContainerRelayProtocol(t *testing.T) {
 	r := NewRegistry()
 	rigOnly, err := r.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V20)
 	require.NoError(t, err)
-	require.True(t, r.SupportsMinerWeb(7))
-	require.False(t, r.SupportsContainerWeb(7), "a node before V21 does not know the container routes")
-	require.False(t, r.SupportsContainerWebForDispatch(7))
+	require.True(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_RIG))
+	require.False(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER), "a node before V21 does not know the container routes")
+	require.False(t, r.SupportsWebViewForDispatch(7, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER))
 	rigOnly.Unregister()
 	current, err := r.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V21)
 	require.NoError(t, err)
-	require.True(t, r.SupportsContainerWeb(7))
-	require.True(t, r.SupportsContainerWebForDispatch(7))
+	require.True(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER))
+	require.True(t, r.SupportsWebViewForDispatch(7, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER))
 	current.Unregister()
-	require.False(t, r.SupportsContainerWeb(7))
+	require.False(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER))
 }
 
 func TestContainerWebDispatchSelectsOnlyAContainerRelayConnection(t *testing.T) {

@@ -19,8 +19,7 @@ import (
 
 // MinerWebSender uses only the assigned node's authenticated live connection.
 type MinerWebSender interface {
-	SupportsMinerWebForDispatch(fleetNodeID int64) bool
-	SupportsContainerWebForDispatch(fleetNodeID int64) bool
+	SupportsWebViewForDispatch(fleetNodeID int64, class commonpb.DeviceClass) bool
 	SendMinerWeb(ctx context.Context, fleetNodeID int64, command *pb.ControlCommand) (*http.Response, error)
 }
 
@@ -37,12 +36,9 @@ func nodeCredential(value sql.NullString) ([]byte, error) {
 
 func (h *Handler) forwardViaNode(ctx context.Context, source *http.Request, target proxyTarget, path string, body []byte) (*http.Response, error) {
 	row := target.binding
-	container := commonpb.DeviceClass(row.DeviceClass) == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER
-	supported := h.nodeSender != nil && h.nodeSender.SupportsMinerWebForDispatch(row.FleetNodeID.Int64)
-	if container {
-		supported = h.nodeSender != nil && h.nodeSender.SupportsContainerWebForDispatch(row.FleetNodeID.Int64)
-	}
-	if !supported {
+	class := commonpb.DeviceClass(row.DeviceClass)
+	container := class == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER
+	if h.nodeSender == nil || !h.nodeSender.SupportsWebViewForDispatch(row.FleetNodeID.Int64, class) {
 		return nil, devicewrite.NotDispatched(fleeterror.NewUnavailableErrorf("embedded view requires a connected, upgraded Fleet Node"))
 	}
 	var username, password []byte

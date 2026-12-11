@@ -119,7 +119,7 @@ func TestContainerMiningReadMissingAckReleasesLocksAndCapacity(t *testing.T) {
 		<-finished
 		t.Fatal("connected node retained read beyond the caller deadline")
 	}
-	require.True(t, registry.SupportsMinerWeb(7), "timeout must not depend on disconnecting the node")
+	require.True(t, registry.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_RIG), "timeout must not depend on disconnecting the node")
 	require.Zero(t, f.conn.Stats().InUse, "read must return its database connection")
 	checkCtx, stopCheck := context.WithTimeout(t.Context(), time.Second)
 	defer stopCheck()
