@@ -50,14 +50,13 @@ func TestReauthenticatingAPairedHAContainerStoresItsUpdateToken(t *testing.T) {
 		{Id: "pair-a", DeviceKey: "ct1:cluster-1", MemberIds: []string{"pair-a", "pair-b"}, Host: "10.20.0.1", Port: 8080, UrlScheme: "http", RpcPort: 9095},
 		{Id: "pair-b", DeviceKey: "ct1:cluster-1", MemberIds: []string{"pair-a", "pair-b"}, Host: "10.20.0.2", Port: 8080, UrlScheme: "http", RpcPort: 9095},
 	}
-	container := pb.Device{
-		DeviceClass: commonpb.DeviceClass_DEVICE_CLASS_CONTAINER, DriverName: "proto", Model: "CT1", Manufacturer: "Proto",
-		IpAddress: "10.20.0.1", Port: "8080", UrlScheme: "http", RpcPort: 9095, SerialNumber: "pair-a", FirmwareVersion: "1.4.0",
-		Endpoints: endpoints,
-	}
 	ctx := testutil.MockAuthContextForTesting(t.Context(), admin.DatabaseID, admin.OrganizationID)
 	saved, err := discoveredStore.SaveDirect(ctx, discovery.DeviceOrgIdentifier{OrgID: admin.OrganizationID, DeviceIdentifier: "ct1-pair"},
-		&discovery.DiscoveredDevice{Device: container, OrgID: admin.OrganizationID, IsActive: true})
+		&discovery.DiscoveredDevice{Device: pb.Device{
+			DeviceClass: commonpb.DeviceClass_DEVICE_CLASS_CONTAINER, DriverName: "proto", Model: "CT1", Manufacturer: "Proto",
+			IpAddress: "10.20.0.1", Port: "8080", UrlScheme: "http", RpcPort: 9095, SerialNumber: "pair-a", FirmwareVersion: "1.4.0",
+			Endpoints: endpoints,
+		}, OrgID: admin.OrganizationID, IsActive: true})
 	require.NoError(t, err)
 	identifier := saved.DeviceIdentifier
 	require.NoError(t, deviceStore.InsertDevice(ctx, &saved.Device, admin.OrganizationID, identifier))
