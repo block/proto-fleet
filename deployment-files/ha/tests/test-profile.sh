@@ -192,6 +192,7 @@ test_fleet_ha_contract() {
     assert_contains "$rendered" 'TELEMETRY_METRIC_TIMEOUT: 8s'
     assert_contains "$rendered" 'TIMESCALEDB_TRACK_TELEMETRY_FRESHNESS: "false"'
     assert_contains "$rendered" "FLEET_HA_ENABLED: \"true\""
+    assert_not_contains "$rendered" "/etc/nginx/fleet-external-ha/"
     assert_contains "$rendered" "https://10.40.0.11:2379,https://10.40.0.12:2379,https://10.40.0.13:2379"
     assert_contains "$rendered" "FLEET_HA_ENDPOINT_IP: 10.40.0.100"
     assert_contains "$rendered" "FLEET_HA_ENDPOINT_INTERFACE: eth0"
@@ -288,6 +289,7 @@ test_fleet_ha_contract() {
     TIMESCALEDB_TRACK_TELEMETRY_FRESHNESS=false render_fleet_profile "$release_dir" external >"$rendered"
     assert_contains "$rendered" 'TIMESCALEDB_TRACK_TELEMETRY_FRESHNESS: "false"'
     assert_contains "$rendered" "FLEET_HA_ENDPOINT_MODE: external"
+    assert_contains "$rendered" "target: /etc/nginx/fleet-external-ha/local-admin-bootstrap.conf"
     assert_contains "$rendered" "FLEET_HA_ENDPOINT_NODE_IP: 10.40.0.11"
     assert_contains "$rendered" 'FLEET_HA_ENDPOINT_IP: ""'
     assert_contains "$rendered" 'FLEET_HA_ENDPOINT_INTERFACE: ""'

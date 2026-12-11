@@ -63,8 +63,20 @@ Cloud provisioning should attach retained storage and its fail-closed mount
 dependencies before installation. Do not replace a missing data mount with an
 empty directory. Preserve the original host identity when recovering state.
 
-Keep public forwarding closed while initializing the administrator privately.
-Then enable forwarding and inspect both hosts with:
+Keep public forwarding closed while you create the first administrator.
+The web setup page cannot create the administrator in this mode.
+On the active Fleet host, create a JSON file with mode `0600`.
+Add the `username` and `password` fields. Send the file to the loopback API.
+
+```sh
+curl --fail --silent --show-error --noproxy '*' --output /dev/null \
+  --header 'Content-Type: application/json' \
+  --header 'Connect-Protocol-Version: 1' \
+  --data-binary @/secure/path/fleet-admin.json \
+  http://127.0.0.1:4000/onboarding.v1.OnboardingService/CreateAdminLogin
+```
+
+After setup, remove the temporary file. Enable forwarding and check both hosts.
 
 ```sh
 sudo /opt/proto-fleet/deployment/ha/fleet-ha status /etc/proto-fleet/ha/node.env
