@@ -415,6 +415,9 @@ func TestCredentialRequestProceduresRedactErrors(t *testing.T) {
 		fleetnodeadminv1connect.FleetNodeAdminServicePairDiscoveredDevicesOnFleetNodeProcedure,
 		foremanimportv1connect.ForemanImportServiceImportFromForemanProcedure,
 		foremanimportv1connect.ForemanImportServiceCompleteImportProcedure,
+		foremanimportv1connect.ForemanImportServiceListForemanClientsProcedure,
+		foremanimportv1connect.ForemanImportServicePreviewCustomerImportProcedure,
+		foremanimportv1connect.ForemanImportServiceImportCustomersProcedure,
 		authv1connect.AuthServiceAuthenticateProcedure,
 	} {
 		assert.True(t, logging.redactsError(procedure), procedure)

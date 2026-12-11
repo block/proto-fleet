@@ -196,15 +196,41 @@ describe("MinersWrapper", () => {
       });
     });
 
-    async function discoverForemanMiners(mode: "onboarding" | "pairing") {
+    async function discoverForemanMiners(mode: "onboarding" | "pairing", clientId = "123") {
       renderMinersPage(mode);
       if (mode === "onboarding") fireEvent.click(screen.getByText("Get started"));
       fireEvent.click(screen.getByRole("button", { name: "Connect Foreman" }));
       fireEvent.change(screen.getByLabelText("API key"), { target: { value: "foreman-api-key" } });
-      fireEvent.change(screen.getByLabelText("Client ID"), { target: { value: "123" } });
+      if (clientId) fireEvent.change(screen.getByLabelText("Client ID (optional)"), { target: { value: clientId } });
       fireEvent.click(screen.getByRole("button", { name: "Import" }));
       await screen.findByRole("button", { name: "Continue with 2 miners" });
     }
+
+    it("imports all Foreman clients when the user gives the API key only", async () => {
+      mockPair.mockImplementation(async ({ onSuccess }) => onSuccess([]));
+      renderMinersPage("pairing");
+      fireEvent.click(screen.getByRole("button", { name: "Connect Foreman" }));
+      await waitFor(() =>
+        expect(
+          screen.getByText("To import all Foreman clients that the API key can read, give no client ID."),
+        ).toBeVisible(),
+      );
+      expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
+      fireEvent.change(screen.getByLabelText("API key"), { target: { value: "foreman-api-key" } });
+      fireEvent.click(screen.getByRole("button", { name: "Import" }));
+      await screen.findByRole("button", { name: "Continue with 2 miners" });
+
+      fireEvent.click(screen.getByRole("button", { name: "Continue with 2 miners" }));
+
+      expect(mockImportFromForeman).toHaveBeenCalledWith(
+        expect.objectContaining({ apiKey: "foreman-api-key", clientId: "" }),
+      );
+      await waitFor(() =>
+        expect(mockCompleteImport).toHaveBeenCalledWith(
+          expect.objectContaining({ apiKey: "foreman-api-key", clientId: "", importTags: true }),
+        ),
+      );
+    });
 
     it("explains before importing that pools need separate configuration because Foreman lacks passwords", async () => {
       renderMinersPage("pairing");
@@ -223,7 +249,7 @@ describe("MinersWrapper", () => {
     });
 
     it.each(["onboarding", "pairing"] as const)(
-      "imports groups, racks, and names without pools after successful %s pairing",
+      "imports groups, racks, tags, and names without pools after successful %s pairing",
       async (mode) => {
         mockPair.mockImplementation(async ({ onSuccess }) => onSuccess([]));
         await discoverForemanMiners(mode);
@@ -238,6 +264,7 @@ describe("MinersWrapper", () => {
               importPools: false,
               importGroups: true,
               importRacks: true,
+              importTags: true,
               pairedDeviceIdentifiers: ["miner-1", "miner-2"],
             }),
           ),
@@ -245,6 +272,23 @@ describe("MinersWrapper", () => {
         expect(pushToast).not.toHaveBeenCalledWith(expect.objectContaining({ status: "error" }));
       },
     );
+
+    it("tells the user what the Foreman import created", async () => {
+      mockPair.mockImplementation(async ({ onSuccess }) => onSuccess([]));
+      mockCompleteImport.mockImplementation(async ({ onSuccess }) => {
+        onSuccess(create(CompleteImportResponseSchema, { groupsCreated: 1, racksCreated: 2, tagGroupsCreated: 3 }));
+      });
+      await discoverForemanMiners("pairing");
+
+      fireEvent.click(screen.getByRole("button", { name: "Continue with 2 miners" }));
+
+      await waitFor(() =>
+        expect(pushToast).toHaveBeenCalledWith({
+          message: "The Foreman import created 1 group, 2 racks, and 3 tag groups.",
+          status: "success",
+        }),
+      );
+    });
 
     it("limits imported Foreman details to miners that paired successfully", async () => {
       mockPair.mockImplementation(async ({ onSuccess }) => onSuccess(["miner-2"]));
@@ -290,7 +334,7 @@ describe("MinersWrapper", () => {
 
         await waitFor(() =>
           expect(pushToast).toHaveBeenCalledWith({
-            message: "Miners added but failed to import groups, racks, and names from Foreman.",
+            message: "Miners added but failed to import groups, racks, tags, and names from Foreman.",
             status: "error",
           }),
         );

@@ -7,13 +7,30 @@ service ForemanImportService {
   // Does NOT create pools/groups/racks — call CompleteImport after pairing.
   rpc ImportFromForeman(ImportFromForemanRequest) returns (ImportFromForemanResponse);
 
-  // Creates pools/groups/racks and assigns paired devices to their collections.
+  // Creates groups and racks, imports tags as groups, and assigns paired devices
+  // to their collections.
   // Call this after miners from ImportFromForeman have been discovered and paired.
   rpc CompleteImport(CompleteImportRequest) returns (CompleteImportResponse);
+
+  // Lists the Foreman clients that the API key can read. Changes no data.
+  rpc ListForemanClients(ListForemanClientsRequest) returns (ListForemanClientsResponse);
+
+  // Shows the result that ImportCustomers gives for the same plan.
+  // Changes no data.
+  rpc PreviewCustomerImport(PreviewCustomerImportRequest) returns (PreviewCustomerImportResponse);
+
+  // Creates customer accounts for Foreman clients and allocates the paired
+  // miners of each Foreman client to its customer account. The server
+  // identifies a miner by its MAC address. The server does not keep the
+  // Foreman API key. The caller can send the same plan again safely.
+  rpc ImportCustomers(ImportCustomersRequest) returns (ImportCustomersResponse);
 }
 
 message ForemanCredentials {
   string api_key = 1;
+  // Foreman client to read. When empty, the server reads each Foreman client
+  // that the API key can read. A rack or group that has the same name in two
+  // Foreman clients becomes one rack or group in Fleet.
   string client_id = 2;
 }
 
@@ -47,6 +64,11 @@ message CompleteImportRequest {
   // Only process Foreman miners whose IPs were paired as these device identifiers.
   // If empty, all Foreman miners are processed (backward compatible).
   repeated string paired_device_identifiers = 5;
+
+  // Import Foreman tags as Fleet groups. Each tag becomes one group that has
+  // the tag name. The group contains the paired miners that have the tag.
+  // A tag with no paired miner does not become a group.
+  bool import_tags = 6;
 }
 
 message CompleteImportResponse {
@@ -56,4 +78,172 @@ message CompleteImportResponse {
   int32 devices_assigned = 4;
   int32 worker_names_set = 5;
   int32 miner_names_set = 6;
+  // Number of groups that the server created from Foreman tags. These groups
+  // are not included in groups_created.
+  int32 tag_groups_created = 7;
+}
+
+// ── Customer import (accounts + miner allocation) ───────────
+
+enum ForemanClientType {
+  FOREMAN_CLIENT_TYPE_UNSPECIFIED = 0;
+  // The miners belong to the operator of the Foreman account.
+  FOREMAN_CLIENT_TYPE_PRIVATE = 1;
+  // The miners belong to a hosting customer.
+  FOREMAN_CLIENT_TYPE_COLO = 2;
+}
+
+message ForemanClient {
+  string id = 1;
+  string name = 2;
+  ForemanClientType type = 3;
+  // Number of miners that Foreman reports for the client.
+  int32 miner_count = 4;
+  // ID of the Fleet customer account that has the same name as the Foreman
+  // client. Empty when no customer account has that name.
+  string matching_account_id = 5;
+}
+
+message ListForemanClientsRequest {
+  string api_key = 1;
+  // Fleet account that is the parent of the customer accounts.
+  string account_id = 2;
+}
+
+message ListForemanClientsResponse {
+  repeated ForemanClient clients = 1;
+}
+
+enum CustomerImportAction {
+  CUSTOMER_IMPORT_ACTION_UNSPECIFIED = 0;
+  // The miners stay with the parent account. The server allocates no miner.
+  CUSTOMER_IMPORT_ACTION_OWN_MINERS = 1;
+  // The server creates a customer account and allocates the miners to it.
+  // If a customer account with the same name exists, the server uses it.
+  CUSTOMER_IMPORT_ACTION_NEW_CUSTOMER = 2;
+  // The server allocates the miners to the customer account in child_account_id.
+  CUSTOMER_IMPORT_ACTION_EXISTING_CUSTOMER = 3;
+}
+
+// One Foreman client and its target in Fleet. A Foreman client that has no
+// mapping is not imported.
+message CustomerImportMapping {
+  string foreman_client_id = 1;
+  CustomerImportAction action = 2;
+  // Name of the new customer account. Used only for NEW_CUSTOMER. When empty,
+  // the server uses the name of the Foreman client.
+  string account_name = 3;
+  // Customer account that gets the miners. Used only for EXISTING_CUSTOMER.
+  string child_account_id = 4;
+}
+
+message CustomerImportPlan {
+  string api_key = 1;
+  // Fleet account that is the parent of the customer accounts.
+  string account_id = 2;
+  repeated CustomerImportMapping mappings = 3;
+  // Import Foreman tags as Fleet groups. Refer to CompleteImportRequest.import_tags.
+  bool import_tags = 4;
+  // Allocate miners to a customer account that has no default pool
+  // configuration. Fleet removes the pools from these miners. When false, the
+  // server does not allocate these miners. Refer to CustomerImportPoolState.
+  bool allow_pool_removal = 5;
+}
+
+// The default pool configuration of the customer account that gets the miners.
+// When the owner of a miner changes, Fleet applies the default pool
+// configuration of the new owner to the miner. If the new owner has no default
+// pool configuration, Fleet removes the pools from the miner.
+enum CustomerImportPoolState {
+  // The request allocates no miner for the Foreman client.
+  CUSTOMER_IMPORT_POOL_STATE_UNSPECIFIED = 0;
+  // The account has a default pool configuration.
+  CUSTOMER_IMPORT_POOL_STATE_DEFAULT = 1;
+  // The account has no default pool configuration.
+  CUSTOMER_IMPORT_POOL_STATE_NO_DEFAULT = 2;
+  // The caller cannot read the pool configurations of the account.
+  CUSTOMER_IMPORT_POOL_STATE_UNKNOWN = 3;
+}
+
+enum CustomerImportMinerStatus {
+  CUSTOMER_IMPORT_MINER_STATUS_UNSPECIFIED = 0;
+  // No paired miner in Fleet has the MAC address of the Foreman miner.
+  CUSTOMER_IMPORT_MINER_STATUS_NOT_IN_FLEET = 1;
+  // The miner is allocated to a different customer account. The server does
+  // not move it.
+  CUSTOMER_IMPORT_MINER_STATUS_OTHER_CUSTOMER = 2;
+  // A mapping earlier in the plan contains the same miner.
+  CUSTOMER_IMPORT_MINER_STATUS_DUPLICATE = 3;
+  // Fleet cannot allocate the miner at this time.
+  CUSTOMER_IMPORT_MINER_STATUS_NOT_AVAILABLE = 4;
+  // The allocation failed. Refer to CustomerImportClientResult.error.
+  CUSTOMER_IMPORT_MINER_STATUS_FAILED = 5;
+}
+
+// One Foreman miner that the import did not allocate.
+message CustomerImportMinerIssue {
+  string name = 1;
+  string mac_address = 2;
+  string ip_address = 3;
+  CustomerImportMinerStatus status = 4;
+  // Name of the customer account that has the miner. Set only for OTHER_CUSTOMER.
+  string owner_account_name = 5;
+}
+
+message CustomerImportClientResult {
+  string foreman_client_id = 1;
+  string foreman_client_name = 2;
+  CustomerImportAction action = 3;
+  // Customer account that gets the miners. Empty for OWN_MINERS, and in a
+  // preview when the import must create the account.
+  string account_id = 4;
+  string account_name = 5;
+  // Preview: the import must create the account. Import: the import created it.
+  bool account_created = 6;
+  int32 miners_in_foreman = 7;
+  // Preview: miners that the import will allocate. Import: miners that the
+  // import allocated.
+  int32 miners_allocated = 8;
+  // Miners that the target account had before this request, and for
+  // OWN_MINERS, miners that have no customer.
+  int32 miners_unchanged = 9;
+  // Number of miners for each status that prevents allocation.
+  int32 miners_not_in_fleet = 10;
+  int32 miners_other_customer = 11;
+  int32 miners_duplicate = 12;
+  int32 miners_not_available = 13;
+  int32 miners_failed = 14;
+  // The first miners that the import did not allocate. The counters give the
+  // full numbers.
+  repeated CustomerImportMinerIssue issues = 15;
+  // Reason why the import of this Foreman client stopped. Empty on success.
+  string error = 16;
+  CustomerImportPoolState pool_state = 17;
+  // Miners that the server does not allocate because pool_state is not DEFAULT
+  // and the plan does not allow pool removal. A subsequent request allocates
+  // them after the account gets a default pool configuration.
+  int32 miners_held = 18;
+}
+
+message CustomerImportResult {
+  repeated CustomerImportClientResult clients = 1;
+  // Preview: tags that have a paired miner. Import: groups that the import
+  // created from tags.
+  int32 tag_groups = 2;
+}
+
+message PreviewCustomerImportRequest {
+  CustomerImportPlan plan = 1;
+}
+
+message PreviewCustomerImportResponse {
+  CustomerImportResult result = 1;
+}
+
+message ImportCustomersRequest {
+  CustomerImportPlan plan = 1;
+}
+
+message ImportCustomersResponse {
+  CustomerImportResult result = 1;
 }
