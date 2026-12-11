@@ -37,6 +37,7 @@ import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import ContainerHomeLayout from "@/protoOS/features/containerHome/ContainerHomeLayout";
 import type { HomeTab } from "@/protoOS/features/containerHome/types";
 import KpiLayout from "@/protoOS/features/kpis/components/KpiLayout";
+import type { ModuleOnlyHostProps } from "@/protoOS/features/tanks/ModuleOnlyHost";
 import { settingsRouteMetadata } from "@/protoOS/routeAuth";
 import { useSystemInfo, useSystemInfoError } from "@/protoOS/store";
 import ProgressCircular from "@/shared/components/ProgressCircular";
@@ -340,6 +341,8 @@ export const routerConfig: RouteObject[] = [
   },
 ];
 
+const MODULE_ONLY_OPTIONS: CreateRouteOptions = { title: "Module", fullscreen: true };
+
 // Host-only route (not in the direct-mode tree): one module without the ProtoOS
 // navigation. ProtoFleet adds it under /miners/:id for module rows.
 export const embeddedModuleRoute: RouteObject = createRoute(
@@ -347,7 +350,14 @@ export const embeddedModuleRoute: RouteObject = createRoute(
   <ContainerRoute>
     <ModuleOnlyHost />
   </ContainerRoute>,
-  { title: "Module", fullscreen: true },
+  MODULE_ONLY_OPTIONS,
 );
+
+/**
+ * The host-only module view for a host that gives the slots as props. The host's own adapter
+ * supplies the topology, and ModuleOnlyHost reports a device that is not a container.
+ */
+export const ModuleOnlyView = (props: ModuleOnlyHostProps) =>
+  createRoute("", <ModuleOnlyHost {...props} />, MODULE_ONLY_OPTIONS).element;
 
 export const createRouter = () => createBrowserRouter(routerConfig);

@@ -8840,6 +8840,30 @@ func (q *retryingQuerier) ListHostedAccountMiningAssets(ctx context.Context, arg
 	return result, err
 }
 
+func (q *retryingQuerier) ListHostedAccountModuleBoards(ctx context.Context, arg ListHostedAccountModuleBoardsParams) ([]ListHostedAccountModuleBoardsRow, error) {
+	var result []ListHostedAccountModuleBoardsRow
+	err := q.retrier.RetryQuery(ctx, "ListHostedAccountModuleBoards", func() error {
+		callResult, callErr := q.next.ListHostedAccountModuleBoards(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) ListHostedAccountModuleIssues(ctx context.Context, arg ListHostedAccountModuleIssuesParams) ([]ListHostedAccountModuleIssuesRow, error) {
+	var result []ListHostedAccountModuleIssuesRow
+	err := q.retrier.RetryQuery(ctx, "ListHostedAccountModuleIssues", func() error {
+		callResult, callErr := q.next.ListHostedAccountModuleIssues(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListHostedAccountPools(ctx context.Context, arg ListHostedAccountPoolsParams) ([]ListHostedAccountPoolsRow, error) {
 	var result []ListHostedAccountPoolsRow
 	err := q.retrier.RetryQuery(ctx, "ListHostedAccountPools", func() error {
