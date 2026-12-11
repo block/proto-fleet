@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -18,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -178,7 +180,7 @@ func (l *ct1NodeLink) SendCommand(ctx context.Context, _ int64, version pb.Comma
 		return nil, fmt.Errorf("decode agent command: %w", err)
 	}
 	capture := &captureAcker{}
-	l.run.handleMinerCommand(ctx, l.client, capture, cmd.GetCommandId(), wire.GetMinerCommand(), nil, discardLogger(l.t))
+	l.run.handleMinerCommand(ctx, l.client, capture, cmd.GetCommandId(), wire.GetMinerCommand(), wire.GetSessionScope(), discardLogger(l.t))
 	capture.mu.Lock()
 	defer capture.mu.Unlock()
 	if len(capture.acks) != 1 {
@@ -211,11 +213,30 @@ func (l *ct1NodeLink) gatedWrites() []commandtype.Type {
 
 // ct1BehindNode is a simulated CT1 container that Fleet reaches through a node.
 type ct1BehindNode struct {
-	miner     *remotenode.Miner
-	link      *ct1NodeLink
-	artifacts *ct1NodeArtifacts
-	driver    sdk.Driver
-	info      sdk.DeviceInfo
+	miner       *remotenode.Miner
+	link        *ct1NodeLink
+	artifacts   *ct1NodeArtifacts
+	driver      sdk.Driver
+	info        sdk.DeviceInfo
+	config      remotenode.Config
+	credentials *credentialCodec
+}
+
+// withToken returns Fleet's handle for the container after Fleet stored token
+// as its credential: an empty username and the token as the password, sealed
+// with the node's key as Fleet stores it. A new credential gives the handle
+// its own session scope, as it does in Fleet.
+func (c *ct1BehindNode) withToken(t *testing.T, token string) *remotenode.Miner {
+	t.Helper()
+	sealed, err := c.credentials.Seal(sdk.SecretBundle{Kind: sdk.UsernamePassword{Password: token}})
+	require.NoError(t, err)
+	config := c.config
+	config.CredentialUsername, config.CredentialPassword = sealed.GetUsername(), sealed.GetPassword()
+	scope := sha256.Sum256([]byte("ct1-behind-node with token"))
+	config.SessionScope = scope[:]
+	miner, err := remotenode.New(config)
+	require.NoError(t, err)
+	return miner
 }
 
 // startCT1BehindNode starts the simulator with env and returns Fleet's handle
@@ -239,10 +260,13 @@ func startCT1BehindNode(t *testing.T, pair bool, env ...string) *ct1BehindNode {
 	port := func(i int) string { return strconv.Itoa(int(ports[i])) }
 	process := exec.CommandContext(t.Context(), simulator)
 	process.Env = append(os.Environ(), "HTTP_PORT="+port(0), "GRPC_PORT="+port(1), "SERVER_ID=pair-a", "CT1_DEMO_MODULE_STATES=false")
+	// Fleet sends a session scope, so the plugin shares the controller
+	// connections of a saved pair between commands.
+	scope := sha256.Sum256([]byte("ct1-behind-node"))
 	config := remotenode.Config{
 		DeviceClass: commonpb.DeviceClass_DEVICE_CLASS_CONTAINER, DeviceIdentifier: "ct1-behind-node", DriverName: "proto",
 		IPAddress: "127.0.0.1", Port: port(0), URLScheme: "http", RPCPort: ports[1], SerialNumber: "pair-a",
-		FleetNodeID: 7, OrgID: 1,
+		FleetNodeID: 7, OrgID: 1, SessionScope: scope[:],
 	}
 	if pair {
 		process.Env = append(process.Env, "CT1_HA_PAIR=1", "CT1_HA_PEER_SERVER_ID=pair-b", "CT1_HA_PEER_HTTP_PORT="+port(2), "CT1_HA_PEER_GRPC_PORT="+port(3), "CT1_HA_CLUSTER_ID="+ct1NodeClusterID)
@@ -288,9 +312,10 @@ func startCT1BehindNode(t *testing.T, pair bool, env ...string) *ct1BehindNode {
 	gateway := httptest.NewServer(mux)
 	t.Cleanup(gateway.Close)
 
+	credentials := &credentialCodec{key: bytes.Repeat([]byte{7}, credentialKeySize)}
 	link := &ct1NodeLink{
 		t:         t,
-		run:       &RunCmd{driverGetter: fakeDriverGetter{d: plugin.Driver}, minerSecrets: nodeSecretProvider{}, firmwareTempRoot: t.TempDir()},
+		run:       &RunCmd{driverGetter: fakeDriverGetter{d: plugin.Driver}, minerSecrets: credentials, firmwareTempRoot: t.TempDir(), pairer: newPluginPairer(manager, credentials)},
 		client:    fleetnodegatewayv1connect.NewFleetNodeGatewayServiceClient(gateway.Client(), gateway.URL),
 		artifacts: artifacts,
 	}
@@ -298,23 +323,51 @@ func startCT1BehindNode(t *testing.T, pair bool, env ...string) *ct1BehindNode {
 	miner, err := remotenode.New(config)
 	require.NoError(t, err)
 	info := sdk.DeviceInfo{DeviceClass: sdk.DeviceClassContainer, Host: "127.0.0.1", Port: ports[0], URLScheme: "http", RPCPort: ports[1], SerialNumber: "pair-a"}
-	return &ct1BehindNode{miner: miner, link: link, artifacts: artifacts, driver: plugin.Driver, info: info}
+	return &ct1BehindNode{miner: miner, link: link, artifacts: artifacts, driver: plugin.Driver, info: info, config: config, credentials: credentials}
 }
 
-func TestCT1SimulatorControllerSoftwareUpdateThroughNode(t *testing.T) {
-	const job, targetVersion, actor = "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4be1", "9.9.9", "fleet:tester@example.com"
+// ct1ReleaseKey returns a new release signing key and the path of its PEM
+// public key.
+func ct1ReleaseKey(t *testing.T) (*ecdsa.PrivateKey, string) {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	require.NoError(t, err)
 	keyFile := filepath.Join(t.TempDir(), "release.pub")
 	require.NoError(t, os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), 0o600))
+	return key, keyFile
+}
+
+// ct1SignedPackage returns a package of size bytes with its digest, and a
+// release statement for it that key signs.
+func ct1SignedPackage(t *testing.T, key *ecdsa.PrivateKey, size int, statement map[string]any) (pkg []byte, digest string, signed, signature []byte) {
+	t.Helper()
+	pkg = make([]byte, size)
+	for i := range pkg {
+		pkg[i] = byte(i*13 + 5)
+	}
+	sum := sha256.Sum256(pkg)
+	digest = hex.EncodeToString(sum[:])
+	statement["schema"], statement["sha256"], statement["size"], statement["issued_at"] = "frigate-release-statement/v1", digest, size, "2026-01-01T00:00:00Z"
+	signed, err := json.Marshal(statement)
+	require.NoError(t, err)
+	statementDigest := sha256.Sum256(signed)
+	signature, err = ecdsa.SignASN1(rand.Reader, key, statementDigest[:])
+	require.NoError(t, err)
+	return pkg, digest, signed, signature
+}
+
+func TestCT1SimulatorControllerSoftwareUpdateThroughNode(t *testing.T) {
+	const job, targetVersion, actor = "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4be1", "9.9.9", "fleet:tester@example.com"
+	key, keyFile := ct1ReleaseKey(t)
 	container := startCT1BehindNode(t, true, "CT1_TANKS=1", "CT1_MODULES_PER_TANK=1", "CT1_UPDATE_TRUSTED_KEY_FILES="+keyFile, "CT1_UPDATE_STEP=150ms")
 	updater := container.miner.FrigateRelay()
 	instances := []string{"pair-a", "pair-b"}
 
 	// A read does not go through the write gate.
 	var before []sdk.FrigateInstanceSupport
+	var err error
 	require.Eventually(t, func() bool {
 		before, err = updater.FrigateUpdateSupport(t.Context())
 		return err == nil && len(before) == 2 && before[0].Err == "" && before[1].Err == ""
@@ -323,20 +376,9 @@ func TestCT1SimulatorControllerSoftwareUpdateThroughNode(t *testing.T) {
 	require.Len(t, before[0].TrustedReleaseKeyIDs, 1)
 
 	// A signed release. The package is larger than two copy chunks.
-	pkg := make([]byte, 2<<20+4321)
-	for i := range pkg {
-		pkg[i] = byte(i*13 + 5)
-	}
-	sum := sha256.Sum256(pkg)
-	digest := hex.EncodeToString(sum[:])
-	statement, err := json.Marshal(map[string]any{
-		"schema": "frigate-release-statement/v1", "package": "frigate", "version": targetVersion, "architecture": "arm64",
-		"repository": "example/frigate", "sha256": digest, "size": len(pkg), "min_installed_version": "", "issued_at": "2026-01-01T00:00:00Z",
+	pkg, digest, statement, signature := ct1SignedPackage(t, key, 2<<20+4321, map[string]any{
+		"package": "frigate", "version": targetVersion, "architecture": "arm64", "repository": "example/frigate", "min_installed_version": "",
 	})
-	require.NoError(t, err)
-	statementDigest := sha256.Sum256(statement)
-	signature, err := ecdsa.SignASN1(rand.Reader, key, statementDigest[:])
-	require.NoError(t, err)
 	ref := interfaces.FrigatePackageRef{ID: "5a0c7a50-7a2b-4f0e-9d44-2f6f3f3a1b10", Filename: "frigate_9.9.9_linux_arm64.deb", SizeBytes: int64(len(pkg)), SHA256: digest}
 	container.artifacts.files[ref.ID] = pkg
 
@@ -408,6 +450,371 @@ func TestCT1SimulatorControllerSoftwareUpdateThroughNode(t *testing.T) {
 		require.Equal(t, commandtype.FrigateServerUpdate, kind)
 	}
 	require.Len(t, writes, 6, "two begins, one copy, two begins, one start")
+}
+
+func TestCT1SimulatorProtoOSPackageUpdateThroughNode(t *testing.T) {
+	const tag, version, actor = "v0.6.2-internal.14", "0.6.2~internal.14", "fleet:tester@example.com"
+	frigateKey, frigateKeyFile := ct1ReleaseKey(t)
+	protoOSKey, protoOSKeyFile := ct1ReleaseKey(t)
+	container := startCT1BehindNode(t, true, "CT1_TANKS=1", "CT1_MODULES_PER_TANK=1", "CT1_UPDATE_STEP=150ms",
+		"CT1_UPDATE_TRUSTED_KEY_FILES="+frigateKeyFile, "CT1_PROTOOS_TRUSTED_KEY_FILES="+protoOSKeyFile)
+	updater := container.miner.FrigateRelay()
+	instances := []string{"pair-a", "pair-b"}
+
+	var supports []sdk.FrigateInstanceSupport
+	var err error
+	require.Eventually(t, func() bool {
+		supports, err = updater.FrigateUpdateSupport(t.Context())
+		return err == nil && len(supports) == 2 && supports[0].Err == "" && supports[1].Err == ""
+	}, 20*time.Second, 100*time.Millisecond, "the controllers did not report update support: %v", err)
+	for _, s := range supports {
+		require.True(t, s.ProtoOS.SelfSupported && s.RemoteTriggerAllowed, s.InstanceID)
+		require.Contains(t, s.ProtoOS.ReleaseRepositories, "block/proto-fleet")
+	}
+
+	// stage begins a copy on each controller and then copies the package to
+	// all of them with one stage command, as Fleet does.
+	stage := func(job, tag string, key *ecdsa.PrivateKey, on []string) {
+		t.Helper()
+		pkg, digest, statement, signature := ct1SignedPackage(t, key, 1<<20+777, map[string]any{
+			"package": "proto-os", "version": sdk.ProtoOSDebianVersion(tag), "architecture": "all",
+			"repository": "block/proto-fleet", "min_installed_version": "",
+		})
+		ref := interfaces.FrigatePackageRef{ID: "pkg-" + job, Filename: sdk.ProtoOSAssetName(tag), SizeBytes: int64(len(pkg)), SHA256: digest}
+		container.artifacts.files[ref.ID] = pkg
+		targets := make([]interfaces.FrigateStageTarget, 0, len(on))
+		for _, instance := range on {
+			manifest := sdk.FrigateManifest{
+				JobID: job, InstanceID: instance, ExpectedInstanceIDs: instances, ReleaseTag: tag, AssetName: sdk.ProtoOSAssetName(tag),
+				TargetVersion: sdk.ProtoOSDebianVersion(tag), SHA256: digest, SizeBytes: int64(len(pkg)), Actor: actor,
+				Coordination: sdk.FrigateCoordinationSelf, Package: sdk.FrigatePackageProtoOS, ReleaseStatement: statement, ReleaseSignature: signature,
+			}
+			progress, err := updater.FrigateStageBegin(t.Context(), instance, manifest)
+			require.NoError(t, err)
+			targets = append(targets, interfaces.FrigateStageTarget{InstanceID: instance, Manifest: manifest, ManifestSHA256: progress.ManifestSHA256})
+		}
+		outcomes, err := interfaces.FrigatePackageStager(container.miner).FrigateStagePackage(t.Context(), ref, targets)
+		require.NoError(t, err)
+		require.Len(t, outcomes, len(on))
+		for i, outcome := range outcomes {
+			require.NoError(t, outcome.Err, on[i])
+			require.Equal(t, sdk.FrigateStageCommit{JobID: job, BytesStaged: int64(len(pkg)), SHA256: digest}, outcome.Commit, on[i])
+		}
+	}
+	// finished waits until the controllers in on report job in a final state.
+	finished := func(job string, on []string) []sdk.FrigateInstanceSupport {
+		t.Helper()
+		var done []sdk.FrigateInstanceSupport
+		require.Eventually(t, func() bool {
+			supports, err = updater.FrigateUpdateSupport(t.Context())
+			if err != nil {
+				return false
+			}
+			done = done[:0]
+			for _, s := range supports {
+				state := s.ProtoOS.Job.State
+				if slices.Contains(on, s.InstanceID) && s.ProtoOS.Job.JobID == job && (state == sdk.FrigateProtoOSJobSucceeded || state == sdk.FrigateProtoOSJobFailed) {
+					done = append(done, s)
+				}
+			}
+			return len(done) == len(on)
+		}, 40*time.Second, 50*time.Millisecond, "the controllers did not finish job %s: %+v", job, supports)
+		return done
+	}
+
+	// Each controller installs its copy when the copy is committed. No Start.
+	const job = "d1e2f3a4-0000-4000-8000-000000000001"
+	stage(job, tag, protoOSKey, instances)
+	require.Equal(t, 1, container.artifacts.downloadsOf(pb.CommandArtifactPurpose_COMMAND_ARTIFACT_PURPOSE_CONTROLLER_SOFTWARE_PACKAGE), "one download serves both controllers")
+	for _, s := range finished(job, instances) {
+		require.Equal(t, sdk.FrigateProtoOSJobSucceeded, s.ProtoOS.Job.State, "%s: %s", s.InstanceID, s.ProtoOS.Job.Message)
+		require.Equal(t, version, s.ProtoOS.InstalledVersion, s.InstanceID)
+		require.Equal(t, sdk.FrigateProtoOSBundle{Source: sdk.FrigateProtoOSBundlePackage, ReleaseTag: tag}, s.ProtoOS.Served, s.InstanceID)
+	}
+
+	// A ProtoOS package that the Frigate release key signs is refused, and the
+	// controller keeps the installed release.
+	const refusedJob = "d1e2f3a4-0000-4000-8000-000000000002"
+	stage(refusedJob, "v0.6.3", frigateKey, instances[:1])
+	refused := finished(refusedJob, instances[:1])[0]
+	require.Equal(t, sdk.FrigateProtoOSJobFailed, refused.ProtoOS.Job.State)
+	require.Contains(t, refused.ProtoOS.Job.Message, "UPDATE_SIGNATURE_INVALID")
+	require.Equal(t, version, refused.ProtoOS.InstalledVersion)
+	require.Equal(t, tag, refused.ProtoOS.Served.ReleaseTag)
+
+	// Each change went through the write gate as a controller software update.
+	writes := container.link.gatedWrites()
+	for _, kind := range writes {
+		require.Equal(t, commandtype.FrigateServerUpdate, kind)
+	}
+	require.Len(t, writes, 5, "two begins and one copy, then one begin and one copy")
+}
+
+// A controller that refuses the commit of a ProtoOS copy sends Fleet a refusal
+// with its reason and message, so Fleet fails the job and does not retry it.
+func TestCT1SimulatorProtoOSCommitRefusalThroughNode(t *testing.T) {
+	const job, tag = "d1e2f3a4-0000-4000-8000-000000000003", "v0.6.2"
+	key, keyFile := ct1ReleaseKey(t)
+	container := startCT1BehindNode(t, true, "CT1_TANKS=1", "CT1_MODULES_PER_TANK=1", "CT1_UPDATE_STEP=150ms",
+		"CT1_PROTOOS_TRUSTED_KEY_FILES="+keyFile, "CT1_PROTOOS_FAULT_REMOTE_TRIGGER_OFF_AT_COMMIT=1")
+	updater := container.miner.FrigateRelay()
+	instances := []string{"pair-a", "pair-b"}
+	require.Eventually(t, func() bool {
+		supports, err := updater.FrigateUpdateSupport(t.Context())
+		return err == nil && len(supports) == 2 && supports[0].Err == "" && supports[1].Err == ""
+	}, 20*time.Second, 100*time.Millisecond, "the controllers did not report update support")
+
+	pkg, digest, statement, signature := ct1SignedPackage(t, key, 1<<20+777, map[string]any{
+		"package": "proto-os", "version": sdk.ProtoOSDebianVersion(tag), "architecture": "all",
+		"repository": "block/proto-fleet", "min_installed_version": "",
+	})
+	ref := interfaces.FrigatePackageRef{ID: "pkg-" + job, Filename: sdk.ProtoOSAssetName(tag), SizeBytes: int64(len(pkg)), SHA256: digest}
+	container.artifacts.files[ref.ID] = pkg
+	targets := make([]interfaces.FrigateStageTarget, 0, len(instances))
+	for _, instance := range instances {
+		manifest := sdk.FrigateManifest{
+			JobID: job, InstanceID: instance, ExpectedInstanceIDs: instances, ReleaseTag: tag, AssetName: sdk.ProtoOSAssetName(tag),
+			TargetVersion: sdk.ProtoOSDebianVersion(tag), SHA256: digest, SizeBytes: int64(len(pkg)), Actor: "fleet:tester@example.com",
+			Coordination: sdk.FrigateCoordinationSelf, Package: sdk.FrigatePackageProtoOS, ReleaseStatement: statement, ReleaseSignature: signature,
+		}
+		progress, err := updater.FrigateStageBegin(t.Context(), instance, manifest)
+		require.NoError(t, err)
+		targets = append(targets, interfaces.FrigateStageTarget{InstanceID: instance, Manifest: manifest, ManifestSHA256: progress.ManifestSHA256})
+	}
+
+	outcomes, err := interfaces.FrigatePackageStager(container.miner).FrigateStagePackage(t.Context(), ref, targets)
+
+	require.NoError(t, err)
+	require.Len(t, outcomes, len(instances))
+	for i, outcome := range outcomes {
+		refusal := sdk.AsFrigateRefusal(outcome.Err)
+		require.NotNil(t, refusal, "%s: %v", instances[i], outcome.Err)
+		require.Equal(t, "UPDATE_REMOTE_TRIGGER_DISABLED", refusal.Reason, instances[i])
+		require.Equal(t, codes.FailedPrecondition, refusal.Code, instances[i])
+		require.Contains(t, refusal.Message, "allow_remote_trigger", instances[i])
+	}
+	supports, err := updater.FrigateUpdateSupport(t.Context())
+	require.NoError(t, err)
+	for _, s := range supports {
+		require.False(t, s.RemoteTriggerAllowed, s.InstanceID)
+		require.Empty(t, s.ProtoOS.Job.JobID, "%s started an install", s.InstanceID)
+	}
+}
+
+// Controllers with no update credential configured report why they refuse
+// ProtoOS packages, and refuse each copy with their reason and message, both
+// from a Begin request and from a stage command.
+func TestCT1SimulatorProtoOSWithNoCredentialConfiguredThroughNode(t *testing.T) {
+	const job, tag = "d1e2f3a4-0000-4000-8000-000000000005", "v0.6.2"
+	const reason = "proto-os updates from a direct MDK caller need a credential; configure update.remote_trigger_token_file or enable server.mdk_auth"
+	key, keyFile := ct1ReleaseKey(t)
+	container := startCT1BehindNode(t, true, "CT1_TANKS=1", "CT1_MODULES_PER_TANK=1", "CT1_PROTOOS_TRUSTED_KEY_FILES="+keyFile,
+		"CT1_PROTOOS_FAULT_AUTH_NOT_CONFIGURED=1")
+	updater := container.miner.FrigateRelay()
+	instances := []string{"pair-a", "pair-b"}
+	var supports []sdk.FrigateInstanceSupport
+	require.Eventually(t, func() bool {
+		var err error
+		supports, err = updater.FrigateUpdateSupport(t.Context())
+		return err == nil && len(supports) == 2 && supports[0].Err == "" && supports[1].Err == ""
+	}, 20*time.Second, 100*time.Millisecond, "the controllers did not report update support")
+	for _, s := range supports {
+		require.False(t, s.ProtoOS.SelfSupported, s.InstanceID)
+		require.Equal(t, reason, s.ProtoOS.SupportMessage, s.InstanceID)
+		require.Equal(t, "UPDATE_AUTH_NOT_CONFIGURED", s.ProtoOS.SupportReason, s.InstanceID)
+	}
+
+	pkg, digest, statement, signature := ct1SignedPackage(t, key, 1<<20+777, map[string]any{
+		"package": "proto-os", "version": sdk.ProtoOSDebianVersion(tag), "architecture": "all",
+		"repository": "block/proto-fleet", "min_installed_version": "",
+	})
+	ref := interfaces.FrigatePackageRef{ID: "pkg-" + job, Filename: sdk.ProtoOSAssetName(tag), SizeBytes: int64(len(pkg)), SHA256: digest}
+	container.artifacts.files[ref.ID] = pkg
+	requireNotConfigured := func(err error, instance string) {
+		t.Helper()
+		refusal := sdk.AsFrigateRefusal(err)
+		require.NotNil(t, refusal, "%s: %v", instance, err)
+		require.Equal(t, "UPDATE_AUTH_NOT_CONFIGURED", refusal.Reason, instance)
+		require.Equal(t, codes.FailedPrecondition, refusal.Code, instance)
+		require.Equal(t, reason, refusal.Message, instance)
+	}
+	targets := make([]interfaces.FrigateStageTarget, 0, len(instances))
+	for _, instance := range instances {
+		manifest := sdk.FrigateManifest{
+			JobID: job, InstanceID: instance, ExpectedInstanceIDs: instances, ReleaseTag: tag, AssetName: sdk.ProtoOSAssetName(tag),
+			TargetVersion: sdk.ProtoOSDebianVersion(tag), SHA256: digest, SizeBytes: int64(len(pkg)), Actor: "fleet:tester@example.com",
+			Coordination: sdk.FrigateCoordinationSelf, Package: sdk.FrigatePackageProtoOS, ReleaseStatement: statement, ReleaseSignature: signature,
+		}
+		_, err := updater.FrigateStageBegin(t.Context(), instance, manifest)
+		requireNotConfigured(err, instance)
+		targets = append(targets, interfaces.FrigateStageTarget{InstanceID: instance, Manifest: manifest, ManifestSHA256: digest})
+	}
+
+	outcomes, err := interfaces.FrigatePackageStager(container.miner).FrigateStagePackage(t.Context(), ref, targets)
+
+	require.NoError(t, err)
+	require.Len(t, outcomes, len(instances))
+	for i, outcome := range outcomes {
+		requireNotConfigured(outcome.Err, instances[i])
+	}
+	supports, err = updater.FrigateUpdateSupport(t.Context())
+	require.NoError(t, err)
+	for _, s := range supports {
+		require.Empty(t, s.ProtoOS.Job.JobID, "%s started an install", s.InstanceID)
+	}
+}
+
+// Controllers with an update token refuse a ProtoOS copy from a Fleet that
+// does not hold the token with Unauthenticated, and the refusal reaches Fleet
+// with that code and reason. Once Fleet stores the token as the container's
+// credential, the node opens it and sends it to both controllers as a bearer
+// credential, and each controller installs its copy.
+func TestCT1SimulatorProtoOSUpdateTokenThroughNode(t *testing.T) {
+	const token, tag = "update-token-1", "v0.6.2"
+	key, keyFile := ct1ReleaseKey(t)
+	container := startCT1BehindNode(t, true, "CT1_TANKS=1", "CT1_MODULES_PER_TANK=1", "CT1_UPDATE_STEP=150ms",
+		"CT1_PROTOOS_TRUSTED_KEY_FILES="+keyFile, "CT1_PROTOOS_UPDATE_TOKEN="+token)
+	instances := []string{"pair-a", "pair-b"}
+	pkg, digest, statement, signature := ct1SignedPackage(t, key, 1<<20+777, map[string]any{
+		"package": "proto-os", "version": sdk.ProtoOSDebianVersion(tag), "architecture": "all",
+		"repository": "block/proto-fleet", "min_installed_version": "",
+	})
+	manifest := func(job, instance string) sdk.FrigateManifest {
+		return sdk.FrigateManifest{
+			JobID: job, InstanceID: instance, ExpectedInstanceIDs: instances, ReleaseTag: tag, AssetName: sdk.ProtoOSAssetName(tag),
+			TargetVersion: sdk.ProtoOSDebianVersion(tag), SHA256: digest, SizeBytes: int64(len(pkg)), Actor: "fleet:tester@example.com",
+			Coordination: sdk.FrigateCoordinationSelf, Package: sdk.FrigatePackageProtoOS, ReleaseStatement: statement, ReleaseSignature: signature,
+		}
+	}
+	supportOf := func(updater sdk.DeviceFrigateUpdater) []sdk.FrigateInstanceSupport {
+		t.Helper()
+		var supports []sdk.FrigateInstanceSupport
+		require.Eventually(t, func() bool {
+			var err error
+			supports, err = updater.FrigateUpdateSupport(t.Context())
+			return err == nil && len(supports) == 2 && supports[0].Err == "" && supports[1].Err == ""
+		}, 20*time.Second, 100*time.Millisecond, "the controllers did not report update support")
+		return supports
+	}
+	requireUnauthenticated := func(err error, instance string) {
+		t.Helper()
+		refusal := sdk.AsFrigateRefusal(err)
+		require.NotNil(t, refusal, "%s: %v", instance, err)
+		require.Equal(t, "UPDATE_UNAUTHENTICATED", refusal.Reason, instance)
+		require.Equal(t, codes.Unauthenticated, refusal.Code, instance)
+	}
+
+	// Without the token.
+	const refusedJob = "d1e2f3a4-0000-4000-8000-000000000006"
+	updater := container.miner.FrigateRelay()
+	for _, s := range supportOf(updater) {
+		require.False(t, s.ProtoOS.SelfSupported, s.InstanceID)
+		require.Equal(t, "UPDATE_UNAUTHENTICATED", s.ProtoOS.SupportReason, s.InstanceID)
+	}
+	ref := interfaces.FrigatePackageRef{ID: "pkg-" + refusedJob, Filename: sdk.ProtoOSAssetName(tag), SizeBytes: int64(len(pkg)), SHA256: digest}
+	container.artifacts.files[ref.ID] = pkg
+	targets := make([]interfaces.FrigateStageTarget, 0, len(instances))
+	for _, instance := range instances {
+		_, err := updater.FrigateStageBegin(t.Context(), instance, manifest(refusedJob, instance))
+		requireUnauthenticated(err, instance)
+		targets = append(targets, interfaces.FrigateStageTarget{InstanceID: instance, Manifest: manifest(refusedJob, instance), ManifestSHA256: digest})
+	}
+	outcomes, err := interfaces.FrigatePackageStager(container.miner).FrigateStagePackage(t.Context(), ref, targets)
+	require.NoError(t, err, "a refusal is an outcome, not a failed command")
+	require.Len(t, outcomes, len(instances))
+	for i, outcome := range outcomes {
+		requireUnauthenticated(outcome.Err, instances[i])
+	}
+
+	// With the token that Fleet stored as the container's credential.
+	const job = "d1e2f3a4-0000-4000-8000-000000000007"
+	authorized := container.withToken(t, token)
+	updater = authorized.FrigateRelay()
+	for _, s := range supportOf(updater) {
+		require.True(t, s.ProtoOS.SelfSupported, s.InstanceID)
+		require.Empty(t, s.ProtoOS.SupportReason, s.InstanceID)
+	}
+	ref = interfaces.FrigatePackageRef{ID: "pkg-" + job, Filename: sdk.ProtoOSAssetName(tag), SizeBytes: int64(len(pkg)), SHA256: digest}
+	container.artifacts.files[ref.ID] = pkg
+	targets = targets[:0]
+	for _, instance := range instances {
+		progress, err := updater.FrigateStageBegin(t.Context(), instance, manifest(job, instance))
+		require.NoError(t, err, instance)
+		targets = append(targets, interfaces.FrigateStageTarget{InstanceID: instance, Manifest: manifest(job, instance), ManifestSHA256: progress.ManifestSHA256})
+	}
+	outcomes, err = interfaces.FrigatePackageStager(authorized).FrigateStagePackage(t.Context(), ref, targets)
+	require.NoError(t, err)
+	for i, outcome := range outcomes {
+		require.NoError(t, outcome.Err, instances[i])
+	}
+	require.Eventually(t, func() bool {
+		supports, err := updater.FrigateUpdateSupport(t.Context())
+		if err != nil || len(supports) != 2 {
+			return false
+		}
+		for _, s := range supports {
+			if s.ProtoOS.Job.JobID != job || s.ProtoOS.Job.State != sdk.FrigateProtoOSJobSucceeded || s.ProtoOS.InstalledVersion != sdk.ProtoOSDebianVersion(tag) {
+				return false
+			}
+		}
+		return true
+	}, 40*time.Second, 50*time.Millisecond, "both controllers install the package")
+}
+
+// Controllers that keep their endpoints and instance IDs but report another HA
+// cluster are not the paired container any more. The plugin refuses each
+// ProtoOS copy before it begins, and the refusal reaches Fleet as a refusal,
+// both from a Begin request and from a stage command.
+func TestCT1SimulatorProtoOSBeginOnAnotherHAClusterThroughNode(t *testing.T) {
+	const job, tag, otherCluster = "d1e2f3a4-0000-4000-8000-000000000004", "v0.6.2", "11111111-1111-4111-8111-111111111111"
+	key, keyFile := ct1ReleaseKey(t)
+	container := startCT1BehindNode(t, true, "CT1_TANKS=1", "CT1_MODULES_PER_TANK=1", "CT1_PROTOOS_TRUSTED_KEY_FILES="+keyFile,
+		"CT1_HA_CLUSTER_ID="+otherCluster)
+	updater := container.miner.FrigateRelay()
+	instances := []string{"pair-a", "pair-b"}
+	require.Eventually(t, func() bool {
+		supports, err := updater.FrigateUpdateSupport(t.Context())
+		return err == nil && len(supports) == 2 && supports[0].Err == "" && supports[1].Err == ""
+	}, 20*time.Second, 100*time.Millisecond, "the controllers did not report update support")
+
+	pkg, digest, statement, signature := ct1SignedPackage(t, key, 1<<20+777, map[string]any{
+		"package": "proto-os", "version": sdk.ProtoOSDebianVersion(tag), "architecture": "all",
+		"repository": "block/proto-fleet", "min_installed_version": "",
+	})
+	ref := interfaces.FrigatePackageRef{ID: "pkg-" + job, Filename: sdk.ProtoOSAssetName(tag), SizeBytes: int64(len(pkg)), SHA256: digest}
+	container.artifacts.files[ref.ID] = pkg
+	requireMismatch := func(err error, instance string) {
+		t.Helper()
+		refusal := sdk.AsFrigateRefusal(err)
+		require.NotNil(t, refusal, "%s: %v", instance, err)
+		require.Equal(t, "FLEET_PAIR_MISMATCH", refusal.Reason, instance)
+		require.Equal(t, codes.FailedPrecondition, refusal.Code, instance)
+		require.Contains(t, refusal.Message, "is not this device's CT1 cluster", instance)
+	}
+	targets := make([]interfaces.FrigateStageTarget, 0, len(instances))
+	for _, instance := range instances {
+		manifest := sdk.FrigateManifest{
+			JobID: job, InstanceID: instance, ExpectedInstanceIDs: instances, ReleaseTag: tag, AssetName: sdk.ProtoOSAssetName(tag),
+			TargetVersion: sdk.ProtoOSDebianVersion(tag), SHA256: digest, SizeBytes: int64(len(pkg)), Actor: "fleet:tester@example.com",
+			Coordination: sdk.FrigateCoordinationSelf, Package: sdk.FrigatePackageProtoOS, ReleaseStatement: statement, ReleaseSignature: signature,
+		}
+		_, err := updater.FrigateStageBegin(t.Context(), instance, manifest)
+		requireMismatch(err, instance)
+		targets = append(targets, interfaces.FrigateStageTarget{InstanceID: instance, Manifest: manifest, ManifestSHA256: digest})
+	}
+
+	outcomes, err := interfaces.FrigatePackageStager(container.miner).FrigateStagePackage(t.Context(), ref, targets)
+
+	require.NoError(t, err)
+	require.Len(t, outcomes, len(instances))
+	for i, outcome := range outcomes {
+		requireMismatch(outcome.Err, instances[i])
+	}
+	supports, err := updater.FrigateUpdateSupport(t.Context())
+	require.NoError(t, err)
+	for _, s := range supports {
+		require.Empty(t, s.ProtoOS.Job.JobID, "%s started an install", s.InstanceID)
+	}
 }
 
 // The node refuses a package above its download limit before it downloads

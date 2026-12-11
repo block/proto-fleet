@@ -1,14 +1,27 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { frigateCodeText, instanceSupportProblems, timestampSeconds } from "./frigateUpdate";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ControllerSupport,
+  frigateCodeText,
+  timestampSeconds,
+  UPDATABLE_KIND_RULES,
+  type UpdatableKind,
+  UPDATE_TOKEN_DOCS_URL,
+  UPDATE_TOKEN_MISSING_CODE,
+  UPDATE_TOKEN_NOT_CONFIGURED_CODE,
+} from "./frigateUpdate";
+import FrigateUpdateProgress from "./FrigateUpdateProgress";
+import UpdateTokenForm from "./UpdateTokenForm";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import {
   type FrigatePackage,
+  FrigateUpdateState,
   type GetSupportResponse,
+  type InstanceSupport,
   type UpdateJob,
 } from "@/protoFleet/api/generated/frigateupdate/v1/frigateupdate_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { useFrigatePackages } from "@/protoFleet/api/useFrigatePackages";
-import { useFrigateUpdateActions } from "@/protoFleet/api/useFrigateUpdates";
+import { isFrigateUpdateActive, useFrigateUpdateActions, useFrigateUpdates } from "@/protoFleet/api/useFrigateUpdates";
 import { useTicketOperationKey } from "@/protoFleet/features/maintenance/idempotency";
 import { Alert } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
@@ -32,16 +45,22 @@ function packageDescription(item: FrigatePackage) {
 
 type Loaded<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
 
+/** The start form, or the progress of one job. `job` shows until the job list has it. */
+type Mode = "form" | { jobId: string; job: UpdateJob };
+
 export default function FrigateUpdateDialog({
   container,
+  kind,
   onClose,
   onStarted,
 }: {
   container: Pick<Container, "deviceIdentifier" | "name">;
+  kind: UpdatableKind;
   onClose: () => void;
   onStarted?: (job: UpdateJob | undefined) => void;
 }) {
   const { deviceIdentifier, name } = container;
+  const rules = UPDATABLE_KIND_RULES[kind];
   const { listPackages } = useFrigatePackages();
   const { getSupport, startUpdate } = useFrigateUpdateActions();
   const { keyFor, reset } = useTicketOperationKey();
@@ -51,15 +70,41 @@ export default function FrigateUpdateDialog({
   const [packageId, setPackageId] = useState("");
   const [support, setSupport] = useState<Loaded<GetSupportResponse>>({ status: "loading" });
   const [recheck, setRecheck] = useState(0);
+  // The operator saved an update token in this dialog.
+  const [tokenSaved, setTokenSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const inFlight = useRef(false);
+  // Undefined until the job list shows whether an update of this kind runs.
+  const [mode, setMode] = useState<Mode>();
+  // The followed job was read in a final state, so polling stops.
+  const [settled, setSettled] = useState(false);
+  // The job list from before the operator changed the job. Its state is old.
+  const [staleJobs, setStaleJobs] = useState<UpdateJob[]>();
+  const following = typeof mode === "object";
+  const updates = useFrigateUpdates(deviceIdentifier, mode === undefined || (following && !settled));
+  const refreshUpdates = updates.refresh;
+  if (mode === undefined && !updates.loading) {
+    const latest = updates.latest;
+    // A failed job that can be retried blocks a new update, so the operator
+    // must see it to retry or cancel it.
+    const blocking =
+      !!latest && (isFrigateUpdateActive(latest) || (latest.state === FrigateUpdateState.FAILED && latest.retryable));
+    const current = blocking && latest.package?.kind === kind ? latest : undefined;
+    setMode(current ? { jobId: current.jobId, job: current } : "form");
+  }
+  const followed = following ? (updates.jobs.find((job) => job.jobId === mode.jobId) ?? mode.job) : undefined;
+  if (followed && !settled && updates.jobs !== staleJobs && !isFrigateUpdateActive(followed)) setSettled(true);
+  const showForm = mode === "form";
 
   useEffect(() => {
+    if (!showForm) return;
     const abort = new AbortController();
     listPackages(abort.signal)
-      .then((items) => {
+      .then((all) => {
         if (abort.signal.aborted) return;
+        // The server refuses a package of another kind, so it is never offered.
+        const items = all.filter((item) => item.kind === kind);
         const usable = items.filter((item) => item.storedOnThisHost);
         setElsewhereCount(items.length - usable.length);
         setPackages({ status: "ready", value: usable });
@@ -72,11 +117,12 @@ export default function FrigateUpdateDialog({
         }
       });
     return () => abort.abort();
-  }, [listPackages]);
+  }, [kind, listPackages, showForm]);
 
   // Readiness is read once without a package, then again for the chosen package
   // so architecture, signing key and version problems show before starting.
   useEffect(() => {
+    if (!showForm) return;
     const abort = new AbortController();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- show the loading state while the controllers are re-read
     setSupport({ status: "loading" });
@@ -90,7 +136,7 @@ export default function FrigateUpdateDialog({
         }
       });
     return () => abort.abort();
-  }, [getSupport, deviceIdentifier, packageId, recheck]);
+  }, [getSupport, deviceIdentifier, packageId, recheck, showForm]);
 
   const options = useMemo(
     () =>
@@ -105,6 +151,32 @@ export default function FrigateUpdateDialog({
   );
 
   const eligible = support.status === "ready" && support.value.eligible;
+  const verdictCode = support.status === "ready" && !eligible ? support.value.ineligibleCode : "";
+  let verdictAction: ReactNode = null;
+  if (verdictCode === UPDATE_TOKEN_MISSING_CODE) {
+    verdictAction = (
+      <UpdateTokenForm
+        deviceIdentifier={deviceIdentifier}
+        rejected={tokenSaved}
+        onSaved={() => {
+          setTokenSaved(true);
+          pushToast({ message: `${name}: update token saved.`, status: STATUSES.success });
+          setRecheck((value) => value + 1);
+        }}
+      />
+    );
+  } else if (verdictCode === UPDATE_TOKEN_NOT_CONFIGURED_CODE) {
+    verdictAction = (
+      <a
+        href={UPDATE_TOKEN_DOCS_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-300 text-core-accent-fill underline"
+      >
+        How to give the controllers an update token
+      </a>
+    );
+  }
   const canStart = !!packageId && eligible && !busy;
   // No signer key ID means Fleet stored the package without verifying its signature.
   const chosen = packages.status === "ready" ? packages.value.find((item) => item.id === packageId) : undefined;
@@ -124,21 +196,81 @@ export default function FrigateUpdateDialog({
         idempotencyKey: keyFor({ deviceIdentifier, packageId }),
       });
       reset();
-      pushToast({ message: `${name}: controller software update started.`, status: STATUSES.success });
+      pushToast({
+        message: `${name}: ${rules.noun} update started. To see its progress again, choose Update ${rules.noun} in the container's actions.`,
+        status: STATUSES.success,
+      });
       onStarted?.(job);
-      onClose();
+      if (job) {
+        setSettled(false);
+        setMode({ jobId: job.jobId, job });
+        refreshUpdates();
+      } else {
+        onClose();
+      }
     } catch (cause) {
       setError(getErrorMessage(cause, "Couldn't start the update."));
     } finally {
       inFlight.current = false;
       setBusy(false);
     }
-  }, [canStart, deviceIdentifier, keyFor, name, onClose, onStarted, packageId, reset, startUpdate]);
+  }, [
+    canStart,
+    deviceIdentifier,
+    keyFor,
+    name,
+    onClose,
+    onStarted,
+    packageId,
+    reset,
+    refreshUpdates,
+    rules.noun,
+    startUpdate,
+  ]);
+
+  const startAgain = () => {
+    setError(undefined);
+    setSettled(false);
+    setMode("form");
+    setRecheck((value) => value + 1);
+  };
+
+  if (!showForm) {
+    return (
+      <Dialog
+        open
+        title={`Update ${rules.noun}: ${name}`}
+        onDismiss={onClose}
+        testId="frigate-update-dialog"
+        buttons={[{ text: "Close", variant: variants.secondary, onClick: onClose }]}
+      >
+        {followed ? (
+          <FrigateUpdateProgress
+            job={followed}
+            rules={rules}
+            error={updates.error}
+            onChanged={() => {
+              // Read the job again before its state on screen can stop the polling.
+              setStaleJobs(updates.jobs);
+              setSettled(false);
+              refreshUpdates();
+            }}
+            onStartAgain={startAgain}
+          />
+        ) : (
+          <div role="status" className="flex items-center gap-2 text-300 text-text-primary-70">
+            <ProgressCircular indeterminate size={16} />
+            Checking for an update in progress…
+          </div>
+        )}
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog
       open
-      title={`Update controller software: ${name}`}
+      title={`Update ${rules.noun}: ${name}`}
       onDismiss={busy ? undefined : onClose}
       testId="frigate-update-dialog"
       buttons={[
@@ -155,8 +287,8 @@ export default function FrigateUpdateDialog({
         <Callout
           intent="warning"
           prefixIcon={<Alert />}
-          title="Both controllers stop mining control together, briefly."
-          subtitle="Miners keep hashing, but this container can't be managed from Fleet until both controllers restart."
+          title={rules.startWarning.title}
+          subtitle={rules.startWarning.subtitle}
           testId="frigate-update-disruption"
         />
         {packages.status === "error" ? (
@@ -165,7 +297,7 @@ export default function FrigateUpdateDialog({
           </p>
         ) : null}
         {packages.status === "ready" && packages.value.length === 0 && elsewhereCount === 0 ? (
-          <p role="status">No controller software is uploaded. Upload a package in Settings, Firmware.</p>
+          <p role="status">No {rules.noun} package is uploaded. Upload one in Settings, Firmware.</p>
         ) : null}
         {packages.status === "ready" && elsewhereCount > 0 ? (
           <p role="status">
@@ -190,7 +322,13 @@ export default function FrigateUpdateDialog({
             Fleet did not verify this package's signature. The controllers verify it before they install.
           </p>
         ) : null}
-        <SupportSummary support={support} onCheckAgain={() => setRecheck((value) => value + 1)} />
+        <SupportSummary
+          support={support}
+          describe={rules.support}
+          showVerdict={!rules.verdictNeedsPackage || !!packageId}
+          verdictAction={verdictAction}
+          onCheckAgain={() => setRecheck((value) => value + 1)}
+        />
         {error ? (
           <p role="alert" className="text-intent-critical-text">
             {error}
@@ -201,7 +339,20 @@ export default function FrigateUpdateDialog({
   );
 }
 
-function SupportSummary({ support, onCheckAgain }: { support: Loaded<GetSupportResponse>; onCheckAgain: () => void }) {
+function SupportSummary({
+  support,
+  describe,
+  showVerdict,
+  verdictAction,
+  onCheckAgain,
+}: {
+  support: Loaded<GetSupportResponse>;
+  describe: (instance: InstanceSupport) => ControllerSupport;
+  showVerdict: boolean;
+  /** What the operator can do about the verdict, below it. */
+  verdictAction?: ReactNode;
+  onCheckAgain: () => void;
+}) {
   if (support.status === "loading") {
     return (
       <div role="status" className="flex items-center gap-2 text-300 text-text-primary-70">
@@ -233,7 +384,7 @@ function SupportSummary({ support, onCheckAgain }: { support: Loaded<GetSupportR
       .join(" ") || undefined;
   return (
     <div className="flex flex-col gap-3">
-      {!eligible ? (
+      {!eligible && showVerdict ? (
         <Callout
           intent="warning"
           prefixIcon={<Alert />}
@@ -244,17 +395,14 @@ function SupportSummary({ support, onCheckAgain }: { support: Loaded<GetSupportR
           testId="frigate-update-ineligible"
         />
       ) : null}
+      {!eligible && showVerdict ? verdictAction : null}
       <ul aria-label="Controllers" className="flex flex-col gap-2">
         {instances.map((instance) => {
-          const problems = instanceSupportProblems(instance);
+          const { summary, problems, note } = describe(instance);
           return (
             <li key={instance.instanceId} className="rounded-lg border border-border-5 p-3">
               <div className="text-emphasis-300 text-text-primary">{instance.instanceId}</div>
-              <div className="text-200 text-text-primary-70">
-                {[instance.runningVersion && `Version ${instance.runningVersion}`, instance.architecture]
-                  .filter(Boolean)
-                  .join(", ") || "Version unknown"}
-              </div>
+              <div className="text-200 text-text-primary-70">{summary}</div>
               {problems.length > 0 ? (
                 <ul className="mt-1 list-disc pl-5 text-200 text-intent-critical-text">
                   {problems.map((problem) => (
@@ -264,9 +412,7 @@ function SupportSummary({ support, onCheckAgain }: { support: Loaded<GetSupportR
               ) : (
                 <div className="text-200 text-text-primary-70">Ready</div>
               )}
-              {instance.supportMessage ? (
-                <div className="text-200 text-text-primary-70">{instance.supportMessage}</div>
-              ) : null}
+              {note ? <div className="text-200 text-text-primary-70">{note}</div> : null}
             </li>
           );
         })}

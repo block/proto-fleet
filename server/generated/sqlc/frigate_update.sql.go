@@ -282,7 +282,7 @@ func (q *Queries) GetFrigateUpdateJobByRequestKey(ctx context.Context, arg GetFr
 }
 
 const getFrigateUpdatePackage = `-- name: GetFrigateUpdatePackage :one
-SELECT p.id, p.org_id, p.filename, p.version, p.architecture, p.sha256, p.size_bytes, p.repository, p.release_key_id, p.min_installed_version, p.issued_at, p.statement, p.signature, p.uploaded_by, p.uploaded_at, p.deleted_at, COALESCE(u.username, '')::text AS uploaded_by_username
+SELECT p.id, p.org_id, p.filename, p.version, p.architecture, p.sha256, p.size_bytes, p.repository, p.release_key_id, p.min_installed_version, p.issued_at, p.statement, p.signature, p.uploaded_by, p.uploaded_at, p.deleted_at, p.kind, COALESCE(u.username, '')::text AS uploaded_by_username
 FROM frigate_update_package p
 LEFT JOIN "user" u ON u.id = p.uploaded_by
 WHERE p.org_id = $1 AND p.id = $2
@@ -310,6 +310,7 @@ type GetFrigateUpdatePackageRow struct {
 	UploadedBy          sql.NullInt64
 	UploadedAt          time.Time
 	DeletedAt           sql.NullTime
+	Kind                string
 	UploadedByUsername  string
 }
 
@@ -334,13 +335,14 @@ func (q *Queries) GetFrigateUpdatePackage(ctx context.Context, arg GetFrigateUpd
 		&i.UploadedBy,
 		&i.UploadedAt,
 		&i.DeletedAt,
+		&i.Kind,
 		&i.UploadedByUsername,
 	)
 	return i, err
 }
 
 const getFrigateUpdatePackageBySHA256 = `-- name: GetFrigateUpdatePackageBySHA256 :one
-SELECT id, org_id, filename, version, architecture, sha256, size_bytes, repository, release_key_id, min_installed_version, issued_at, statement, signature, uploaded_by, uploaded_at, deleted_at FROM frigate_update_package
+SELECT id, org_id, filename, version, architecture, sha256, size_bytes, repository, release_key_id, min_installed_version, issued_at, statement, signature, uploaded_by, uploaded_at, deleted_at, kind FROM frigate_update_package
 WHERE org_id = $1 AND sha256 = $2 AND deleted_at IS NULL
 `
 
@@ -369,6 +371,7 @@ func (q *Queries) GetFrigateUpdatePackageBySHA256(ctx context.Context, arg GetFr
 		&i.UploadedBy,
 		&i.UploadedAt,
 		&i.DeletedAt,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -526,20 +529,21 @@ func (q *Queries) InsertFrigateUpdateJob(ctx context.Context, arg InsertFrigateU
 
 const insertFrigateUpdatePackage = `-- name: InsertFrigateUpdatePackage :one
 INSERT INTO frigate_update_package (
-    id, org_id, filename, version, architecture, sha256, size_bytes, repository,
+    id, org_id, kind, filename, version, architecture, sha256, size_bytes, repository,
     release_key_id, min_installed_version, issued_at, statement, signature, uploaded_by
 ) VALUES (
-    $1, $2, $3, $4, $5,
-    $6, $7, $8, $9,
-    $10, $11, $12, $13,
-    $14
+    $1, $2, $3, $4, $5, $6,
+    $7, $8, $9, $10,
+    $11, $12, $13, $14,
+    $15
 )
-RETURNING id, org_id, filename, version, architecture, sha256, size_bytes, repository, release_key_id, min_installed_version, issued_at, statement, signature, uploaded_by, uploaded_at, deleted_at
+RETURNING id, org_id, filename, version, architecture, sha256, size_bytes, repository, release_key_id, min_installed_version, issued_at, statement, signature, uploaded_by, uploaded_at, deleted_at, kind
 `
 
 type InsertFrigateUpdatePackageParams struct {
 	ID                  uuid.UUID
 	OrgID               int64
+	Kind                string
 	Filename            string
 	Version             string
 	Architecture        string
@@ -558,6 +562,7 @@ func (q *Queries) InsertFrigateUpdatePackage(ctx context.Context, arg InsertFrig
 	row := q.queryRow(ctx, q.insertFrigateUpdatePackageStmt, insertFrigateUpdatePackage,
 		arg.ID,
 		arg.OrgID,
+		arg.Kind,
 		arg.Filename,
 		arg.Version,
 		arg.Architecture,
@@ -589,6 +594,7 @@ func (q *Queries) InsertFrigateUpdatePackage(ctx context.Context, arg InsertFrig
 		&i.UploadedBy,
 		&i.UploadedAt,
 		&i.DeletedAt,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -666,7 +672,7 @@ func (q *Queries) ListFrigateUpdateCleanupJobs(ctx context.Context) ([]FrigateUp
 }
 
 const listFrigateUpdateInstances = `-- name: ListFrigateUpdateInstances :many
-SELECT job_id, instance_id, stage_state, manifest_sha256, staged_bytes, size_bytes, agent_phase, last_contact, contact_stale, running_version, migration_executed, error_code, error_message, updated_at FROM frigate_update_instance WHERE job_id = $1 ORDER BY instance_id
+SELECT job_id, instance_id, stage_state, manifest_sha256, staged_bytes, size_bytes, agent_phase, last_contact, contact_stale, running_version, migration_executed, error_code, error_message, updated_at, protoos_job_state, protoos_installed_version, protoos_served_release_tag FROM frigate_update_instance WHERE job_id = $1 ORDER BY instance_id
 `
 
 func (q *Queries) ListFrigateUpdateInstances(ctx context.Context, jobID uuid.UUID) ([]FrigateUpdateInstance, error) {
@@ -693,6 +699,9 @@ func (q *Queries) ListFrigateUpdateInstances(ctx context.Context, jobID uuid.UUI
 			&i.ErrorCode,
 			&i.ErrorMessage,
 			&i.UpdatedAt,
+			&i.ProtoosJobState,
+			&i.ProtoosInstalledVersion,
+			&i.ProtoosServedReleaseTag,
 		); err != nil {
 			return nil, err
 		}
@@ -708,7 +717,7 @@ func (q *Queries) ListFrigateUpdateInstances(ctx context.Context, jobID uuid.UUI
 }
 
 const listFrigateUpdateInstancesForJobs = `-- name: ListFrigateUpdateInstancesForJobs :many
-SELECT job_id, instance_id, stage_state, manifest_sha256, staged_bytes, size_bytes, agent_phase, last_contact, contact_stale, running_version, migration_executed, error_code, error_message, updated_at FROM frigate_update_instance WHERE job_id = ANY($1::uuid[]) ORDER BY job_id, instance_id
+SELECT job_id, instance_id, stage_state, manifest_sha256, staged_bytes, size_bytes, agent_phase, last_contact, contact_stale, running_version, migration_executed, error_code, error_message, updated_at, protoos_job_state, protoos_installed_version, protoos_served_release_tag FROM frigate_update_instance WHERE job_id = ANY($1::uuid[]) ORDER BY job_id, instance_id
 `
 
 func (q *Queries) ListFrigateUpdateInstancesForJobs(ctx context.Context, jobIds []uuid.UUID) ([]FrigateUpdateInstance, error) {
@@ -735,6 +744,9 @@ func (q *Queries) ListFrigateUpdateInstancesForJobs(ctx context.Context, jobIds 
 			&i.ErrorCode,
 			&i.ErrorMessage,
 			&i.UpdatedAt,
+			&i.ProtoosJobState,
+			&i.ProtoosInstalledVersion,
+			&i.ProtoosServedReleaseTag,
 		); err != nil {
 			return nil, err
 		}
@@ -826,7 +838,7 @@ func (q *Queries) ListFrigateUpdateJobsForDevice(ctx context.Context, arg ListFr
 }
 
 const listFrigateUpdatePackages = `-- name: ListFrigateUpdatePackages :many
-SELECT p.id, p.org_id, p.filename, p.version, p.architecture, p.sha256, p.size_bytes, p.repository, p.release_key_id, p.min_installed_version, p.issued_at, p.statement, p.signature, p.uploaded_by, p.uploaded_at, p.deleted_at, COALESCE(u.username, '')::text AS uploaded_by_username
+SELECT p.id, p.org_id, p.filename, p.version, p.architecture, p.sha256, p.size_bytes, p.repository, p.release_key_id, p.min_installed_version, p.issued_at, p.statement, p.signature, p.uploaded_by, p.uploaded_at, p.deleted_at, p.kind, COALESCE(u.username, '')::text AS uploaded_by_username
 FROM frigate_update_package p
 LEFT JOIN "user" u ON u.id = p.uploaded_by
 WHERE p.org_id = $1 AND p.deleted_at IS NULL
@@ -850,6 +862,7 @@ type ListFrigateUpdatePackagesRow struct {
 	UploadedBy          sql.NullInt64
 	UploadedAt          time.Time
 	DeletedAt           sql.NullTime
+	Kind                string
 	UploadedByUsername  string
 }
 
@@ -879,6 +892,7 @@ func (q *Queries) ListFrigateUpdatePackages(ctx context.Context, orgID int64) ([
 			&i.UploadedBy,
 			&i.UploadedAt,
 			&i.DeletedAt,
+			&i.Kind,
 			&i.UploadedByUsername,
 		); err != nil {
 			return nil, err
@@ -895,63 +909,70 @@ func (q *Queries) ListFrigateUpdatePackages(ctx context.Context, orgID int64) ([
 }
 
 const listRunnableFrigateUpdateJobs = `-- name: ListRunnableFrigateUpdateJobs :many
-SELECT j.id, j.org_id, j.device_id, j.package_id, j.state, j.stage_only, j.rollout_phase, j.from_version, j.target_version, j.expected_instance_ids, j.driver_instance_id, j.error_code, j.error_message, j.next_step, j.retryable, j.cancellable, j.disruption_started, j.served_by_maintenance, j.request_key, j.start_attempted, j.start_attempted_at, j.start_lease_until, j.cancel_requested_at, j.cancel_request_key, j.cancel_request_actor, j.action_counter, j.cleanup_pending, j.cleanup_attempted_at, j.actor_user_id, j.actor_external_id, j.actor_username, j.rollout_updated_at, j.last_polled_at, j.last_contact_at, j.unreachable_since, j.created_at, j.updated_at, j.completed_at
+SELECT j.id, j.org_id, j.device_id, j.package_id, j.state, j.stage_only, j.rollout_phase, j.from_version, j.target_version, j.expected_instance_ids, j.driver_instance_id, j.error_code, j.error_message, j.next_step, j.retryable, j.cancellable, j.disruption_started, j.served_by_maintenance, j.request_key, j.start_attempted, j.start_attempted_at, j.start_lease_until, j.cancel_requested_at, j.cancel_request_key, j.cancel_request_actor, j.action_counter, j.cleanup_pending, j.cleanup_attempted_at, j.actor_user_id, j.actor_external_id, j.actor_username, j.rollout_updated_at, j.last_polled_at, j.last_contact_at, j.unreachable_since, j.created_at, j.updated_at, j.completed_at, p.kind AS package_kind
 FROM frigate_update_job j
+JOIN frigate_update_package p ON p.id = j.package_id
 WHERE j.state IN ('staging', 'staged', 'starting', 'running')
    OR (j.state = 'failed' AND j.retryable)
 ORDER BY j.created_at, j.id
 `
 
+type ListRunnableFrigateUpdateJobsRow struct {
+	FrigateUpdateJob FrigateUpdateJob
+	PackageKind      string
+}
+
 // Jobs the runner must advance. Retryable failures stay listed so a rollout
 // that an operator retries elsewhere (or on the host) is noticed.
-func (q *Queries) ListRunnableFrigateUpdateJobs(ctx context.Context) ([]FrigateUpdateJob, error) {
+func (q *Queries) ListRunnableFrigateUpdateJobs(ctx context.Context) ([]ListRunnableFrigateUpdateJobsRow, error) {
 	rows, err := q.query(ctx, q.listRunnableFrigateUpdateJobsStmt, listRunnableFrigateUpdateJobs)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []FrigateUpdateJob
+	var items []ListRunnableFrigateUpdateJobsRow
 	for rows.Next() {
-		var i FrigateUpdateJob
+		var i ListRunnableFrigateUpdateJobsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.OrgID,
-			&i.DeviceID,
-			&i.PackageID,
-			&i.State,
-			&i.StageOnly,
-			&i.RolloutPhase,
-			&i.FromVersion,
-			&i.TargetVersion,
-			pq.Array(&i.ExpectedInstanceIds),
-			&i.DriverInstanceID,
-			&i.ErrorCode,
-			&i.ErrorMessage,
-			&i.NextStep,
-			&i.Retryable,
-			&i.Cancellable,
-			&i.DisruptionStarted,
-			&i.ServedByMaintenance,
-			&i.RequestKey,
-			&i.StartAttempted,
-			&i.StartAttemptedAt,
-			&i.StartLeaseUntil,
-			&i.CancelRequestedAt,
-			&i.CancelRequestKey,
-			&i.CancelRequestActor,
-			&i.ActionCounter,
-			&i.CleanupPending,
-			&i.CleanupAttemptedAt,
-			&i.ActorUserID,
-			&i.ActorExternalID,
-			&i.ActorUsername,
-			&i.RolloutUpdatedAt,
-			&i.LastPolledAt,
-			&i.LastContactAt,
-			&i.UnreachableSince,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.CompletedAt,
+			&i.FrigateUpdateJob.ID,
+			&i.FrigateUpdateJob.OrgID,
+			&i.FrigateUpdateJob.DeviceID,
+			&i.FrigateUpdateJob.PackageID,
+			&i.FrigateUpdateJob.State,
+			&i.FrigateUpdateJob.StageOnly,
+			&i.FrigateUpdateJob.RolloutPhase,
+			&i.FrigateUpdateJob.FromVersion,
+			&i.FrigateUpdateJob.TargetVersion,
+			pq.Array(&i.FrigateUpdateJob.ExpectedInstanceIds),
+			&i.FrigateUpdateJob.DriverInstanceID,
+			&i.FrigateUpdateJob.ErrorCode,
+			&i.FrigateUpdateJob.ErrorMessage,
+			&i.FrigateUpdateJob.NextStep,
+			&i.FrigateUpdateJob.Retryable,
+			&i.FrigateUpdateJob.Cancellable,
+			&i.FrigateUpdateJob.DisruptionStarted,
+			&i.FrigateUpdateJob.ServedByMaintenance,
+			&i.FrigateUpdateJob.RequestKey,
+			&i.FrigateUpdateJob.StartAttempted,
+			&i.FrigateUpdateJob.StartAttemptedAt,
+			&i.FrigateUpdateJob.StartLeaseUntil,
+			&i.FrigateUpdateJob.CancelRequestedAt,
+			&i.FrigateUpdateJob.CancelRequestKey,
+			&i.FrigateUpdateJob.CancelRequestActor,
+			&i.FrigateUpdateJob.ActionCounter,
+			&i.FrigateUpdateJob.CleanupPending,
+			&i.FrigateUpdateJob.CleanupAttemptedAt,
+			&i.FrigateUpdateJob.ActorUserID,
+			&i.FrigateUpdateJob.ActorExternalID,
+			&i.FrigateUpdateJob.ActorUsername,
+			&i.FrigateUpdateJob.RolloutUpdatedAt,
+			&i.FrigateUpdateJob.LastPolledAt,
+			&i.FrigateUpdateJob.LastContactAt,
+			&i.FrigateUpdateJob.UnreachableSince,
+			&i.FrigateUpdateJob.CreatedAt,
+			&i.FrigateUpdateJob.UpdatedAt,
+			&i.FrigateUpdateJob.CompletedAt,
+			&i.PackageKind,
 		); err != nil {
 			return nil, err
 		}
@@ -967,57 +988,68 @@ func (q *Queries) ListRunnableFrigateUpdateJobs(ctx context.Context) ([]FrigateU
 }
 
 const lockFrigateUpdateJob = `-- name: LockFrigateUpdateJob :one
-SELECT id, org_id, device_id, package_id, state, stage_only, rollout_phase, from_version, target_version, expected_instance_ids, driver_instance_id, error_code, error_message, next_step, retryable, cancellable, disruption_started, served_by_maintenance, request_key, start_attempted, start_attempted_at, start_lease_until, cancel_requested_at, cancel_request_key, cancel_request_actor, action_counter, cleanup_pending, cleanup_attempted_at, actor_user_id, actor_external_id, actor_username, rollout_updated_at, last_polled_at, last_contact_at, unreachable_since, created_at, updated_at, completed_at FROM frigate_update_job WHERE id = $1 FOR UPDATE
+SELECT j.id, j.org_id, j.device_id, j.package_id, j.state, j.stage_only, j.rollout_phase, j.from_version, j.target_version, j.expected_instance_ids, j.driver_instance_id, j.error_code, j.error_message, j.next_step, j.retryable, j.cancellable, j.disruption_started, j.served_by_maintenance, j.request_key, j.start_attempted, j.start_attempted_at, j.start_lease_until, j.cancel_requested_at, j.cancel_request_key, j.cancel_request_actor, j.action_counter, j.cleanup_pending, j.cleanup_attempted_at, j.actor_user_id, j.actor_external_id, j.actor_username, j.rollout_updated_at, j.last_polled_at, j.last_contact_at, j.unreachable_since, j.created_at, j.updated_at, j.completed_at, p.kind AS package_kind
+FROM frigate_update_job j
+JOIN frigate_update_package p ON p.id = j.package_id
+WHERE j.id = $1
+FOR UPDATE OF j
 `
 
-func (q *Queries) LockFrigateUpdateJob(ctx context.Context, id uuid.UUID) (FrigateUpdateJob, error) {
+type LockFrigateUpdateJobRow struct {
+	FrigateUpdateJob FrigateUpdateJob
+	PackageKind      string
+}
+
+// A job takes the kind of its package, which selects its state machine.
+func (q *Queries) LockFrigateUpdateJob(ctx context.Context, id uuid.UUID) (LockFrigateUpdateJobRow, error) {
 	row := q.queryRow(ctx, q.lockFrigateUpdateJobStmt, lockFrigateUpdateJob, id)
-	var i FrigateUpdateJob
+	var i LockFrigateUpdateJobRow
 	err := row.Scan(
-		&i.ID,
-		&i.OrgID,
-		&i.DeviceID,
-		&i.PackageID,
-		&i.State,
-		&i.StageOnly,
-		&i.RolloutPhase,
-		&i.FromVersion,
-		&i.TargetVersion,
-		pq.Array(&i.ExpectedInstanceIds),
-		&i.DriverInstanceID,
-		&i.ErrorCode,
-		&i.ErrorMessage,
-		&i.NextStep,
-		&i.Retryable,
-		&i.Cancellable,
-		&i.DisruptionStarted,
-		&i.ServedByMaintenance,
-		&i.RequestKey,
-		&i.StartAttempted,
-		&i.StartAttemptedAt,
-		&i.StartLeaseUntil,
-		&i.CancelRequestedAt,
-		&i.CancelRequestKey,
-		&i.CancelRequestActor,
-		&i.ActionCounter,
-		&i.CleanupPending,
-		&i.CleanupAttemptedAt,
-		&i.ActorUserID,
-		&i.ActorExternalID,
-		&i.ActorUsername,
-		&i.RolloutUpdatedAt,
-		&i.LastPolledAt,
-		&i.LastContactAt,
-		&i.UnreachableSince,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.CompletedAt,
+		&i.FrigateUpdateJob.ID,
+		&i.FrigateUpdateJob.OrgID,
+		&i.FrigateUpdateJob.DeviceID,
+		&i.FrigateUpdateJob.PackageID,
+		&i.FrigateUpdateJob.State,
+		&i.FrigateUpdateJob.StageOnly,
+		&i.FrigateUpdateJob.RolloutPhase,
+		&i.FrigateUpdateJob.FromVersion,
+		&i.FrigateUpdateJob.TargetVersion,
+		pq.Array(&i.FrigateUpdateJob.ExpectedInstanceIds),
+		&i.FrigateUpdateJob.DriverInstanceID,
+		&i.FrigateUpdateJob.ErrorCode,
+		&i.FrigateUpdateJob.ErrorMessage,
+		&i.FrigateUpdateJob.NextStep,
+		&i.FrigateUpdateJob.Retryable,
+		&i.FrigateUpdateJob.Cancellable,
+		&i.FrigateUpdateJob.DisruptionStarted,
+		&i.FrigateUpdateJob.ServedByMaintenance,
+		&i.FrigateUpdateJob.RequestKey,
+		&i.FrigateUpdateJob.StartAttempted,
+		&i.FrigateUpdateJob.StartAttemptedAt,
+		&i.FrigateUpdateJob.StartLeaseUntil,
+		&i.FrigateUpdateJob.CancelRequestedAt,
+		&i.FrigateUpdateJob.CancelRequestKey,
+		&i.FrigateUpdateJob.CancelRequestActor,
+		&i.FrigateUpdateJob.ActionCounter,
+		&i.FrigateUpdateJob.CleanupPending,
+		&i.FrigateUpdateJob.CleanupAttemptedAt,
+		&i.FrigateUpdateJob.ActorUserID,
+		&i.FrigateUpdateJob.ActorExternalID,
+		&i.FrigateUpdateJob.ActorUsername,
+		&i.FrigateUpdateJob.RolloutUpdatedAt,
+		&i.FrigateUpdateJob.LastPolledAt,
+		&i.FrigateUpdateJob.LastContactAt,
+		&i.FrigateUpdateJob.UnreachableSince,
+		&i.FrigateUpdateJob.CreatedAt,
+		&i.FrigateUpdateJob.UpdatedAt,
+		&i.FrigateUpdateJob.CompletedAt,
+		&i.PackageKind,
 	)
 	return i, err
 }
 
 const lockFrigateUpdatePackage = `-- name: LockFrigateUpdatePackage :one
-SELECT id, org_id, filename, version, architecture, sha256, size_bytes, repository, release_key_id, min_installed_version, issued_at, statement, signature, uploaded_by, uploaded_at, deleted_at FROM frigate_update_package
+SELECT id, org_id, filename, version, architecture, sha256, size_bytes, repository, release_key_id, min_installed_version, issued_at, statement, signature, uploaded_by, uploaded_at, deleted_at, kind FROM frigate_update_package
 WHERE org_id = $1 AND id = $2 AND deleted_at IS NULL
 FOR UPDATE
 `
@@ -1047,6 +1079,7 @@ func (q *Queries) LockFrigateUpdatePackage(ctx context.Context, arg LockFrigateU
 		&i.UploadedBy,
 		&i.UploadedAt,
 		&i.DeletedAt,
+		&i.Kind,
 	)
 	return i, err
 }
@@ -1167,6 +1200,45 @@ func (q *Queries) UpdateFrigateUpdateInstance(ctx context.Context, arg UpdateFri
 		arg.ContactStale,
 		arg.RunningVersion,
 		arg.MigrationExecuted,
+		arg.ErrorCode,
+		arg.ErrorMessage,
+		arg.JobID,
+		arg.InstanceID,
+	)
+	return err
+}
+
+const updateFrigateUpdateInstanceProtoOS = `-- name: UpdateFrigateUpdateInstanceProtoOS :exec
+UPDATE frigate_update_instance SET
+    protoos_job_state = $1,
+    protoos_installed_version = $2,
+    protoos_served_release_tag = $3,
+    last_contact = $4,
+    error_code = $5,
+    error_message = $6,
+    updated_at = CURRENT_TIMESTAMP
+WHERE job_id = $7 AND instance_id = $8
+`
+
+type UpdateFrigateUpdateInstanceProtoOSParams struct {
+	ProtoosJobState         string
+	ProtoosInstalledVersion string
+	ProtoosServedReleaseTag string
+	LastContact             sql.NullTime
+	ErrorCode               string
+	ErrorMessage            string
+	JobID                   uuid.UUID
+	InstanceID              string
+}
+
+// What one controller reports about a ProtoOS job. The staging columns are
+// Fleet's and stay as they are.
+func (q *Queries) UpdateFrigateUpdateInstanceProtoOS(ctx context.Context, arg UpdateFrigateUpdateInstanceProtoOSParams) error {
+	_, err := q.exec(ctx, q.updateFrigateUpdateInstanceProtoOSStmt, updateFrigateUpdateInstanceProtoOS,
+		arg.ProtoosJobState,
+		arg.ProtoosInstalledVersion,
+		arg.ProtoosServedReleaseTag,
+		arg.LastContact,
 		arg.ErrorCode,
 		arg.ErrorMessage,
 		arg.JobID,

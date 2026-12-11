@@ -3894,6 +3894,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.updateFrigateUpdateInstanceStmt, err = db.PrepareContext(ctx, updateFrigateUpdateInstance); err != nil {
 		return nil, fmt.Errorf("error preparing query UpdateFrigateUpdateInstance: %w", err)
 	}
+	if q.updateFrigateUpdateInstanceProtoOSStmt, err = db.PrepareContext(ctx, updateFrigateUpdateInstanceProtoOS); err != nil {
+		return nil, fmt.Errorf("error preparing query UpdateFrigateUpdateInstanceProtoOS: %w", err)
+	}
 	if q.updateFrigateUpdateInstanceStagingStmt, err = db.PrepareContext(ctx, updateFrigateUpdateInstanceStaging); err != nil {
 		return nil, fmt.Errorf("error preparing query UpdateFrigateUpdateInstanceStaging: %w", err)
 	}
@@ -10550,6 +10553,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing updateFrigateUpdateInstanceStmt: %w", cerr)
 		}
 	}
+	if q.updateFrigateUpdateInstanceProtoOSStmt != nil {
+		if cerr := q.updateFrigateUpdateInstanceProtoOSStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing updateFrigateUpdateInstanceProtoOSStmt: %w", cerr)
+		}
+	}
 	if q.updateFrigateUpdateInstanceStagingStmt != nil {
 		if cerr := q.updateFrigateUpdateInstanceStagingStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing updateFrigateUpdateInstanceStagingStmt: %w", cerr)
@@ -12214,6 +12222,7 @@ type Queries struct {
 	updateDiscoveredDeviceFirmwareVersionStmt                   *sql.Stmt
 	updateFleetNodeLastSeenAtStmt                               *sql.Stmt
 	updateFrigateUpdateInstanceStmt                             *sql.Stmt
+	updateFrigateUpdateInstanceProtoOSStmt                      *sql.Stmt
 	updateFrigateUpdateInstanceStagingStmt                      *sql.Stmt
 	updateFrigateUpdateJobStmt                                  *sql.Stmt
 	updateFrigateUpdatePackageReleaseStmt                       *sql.Stmt
@@ -13577,6 +13586,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		updateDiscoveredDeviceFirmwareVersionStmt:                   q.updateDiscoveredDeviceFirmwareVersionStmt,
 		updateFleetNodeLastSeenAtStmt:                               q.updateFleetNodeLastSeenAtStmt,
 		updateFrigateUpdateInstanceStmt:                             q.updateFrigateUpdateInstanceStmt,
+		updateFrigateUpdateInstanceProtoOSStmt:                      q.updateFrigateUpdateInstanceProtoOSStmt,
 		updateFrigateUpdateInstanceStagingStmt:                      q.updateFrigateUpdateInstanceStagingStmt,
 		updateFrigateUpdateJobStmt:                                  q.updateFrigateUpdateJobStmt,
 		updateFrigateUpdatePackageReleaseStmt:                       q.updateFrigateUpdatePackageReleaseStmt,

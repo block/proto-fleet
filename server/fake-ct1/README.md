@@ -748,9 +748,63 @@ ECDSA P-256 against `CT1_UPDATE_TRUSTED_KEY_FILES` and bound to the manifest.
 Once a rollout stops Frigate, every service except update Status/Retry/Cancel
 answers Unavailable and Status reports `served_by_maintenance=true`, as with
 the real maintenance service. Unlike real Frigate, the fake allows remote
-triggering by default. ProtoOS package updates
-(`SERVER_UPDATE_PACKAGE_PROTO_OS`) are not simulated: support reports
-`proto_os_package_supported=false`, and the manifest `package` field is ignored.
+triggering by default.
+
+The pair also simulates ProtoOS package updates without Flotilla: a manifest
+with `package=SERVER_UPDATE_PACKAGE_PROTO_OS` and
+`coordination=SERVER_UPDATE_COORDINATION_SELF`. Support reports
+`proto_os_self_supported=true` and the release repositories that Frigate
+accepts: `block/proto-fleet` and the archived
+`btc-mining/proto-fleet-internal`. Each controller
+starts with no `proto-os` package installed and serves the bundled copy.
+
+Real Frigate accepts a ProtoOS package from a direct caller, such as Fleet,
+only when the call is authorized: `server.mdk_auth` is enabled, or the
+controller has an update token (`update.remote_trigger_token_file`) and the
+call sends it as `authorization: Bearer <token>`. Real controllers therefore
+need the token, and Fleet must hold it. The simulator has no MDK
+authentication and accepts these packages from any caller by default. Set
+`CT1_PROTOOS_UPDATE_TOKEN` to require the token, or
+`CT1_PROTOOS_FAULT_AUTH_NOT_CONFIGURED` to get a controller with neither
+credential. Support then answers for the caller of that request:
+`proto_os_self_supported` is false when the caller is not authorized, with the
+reason in `proto_os_self_support_message` and its code in
+`proto_os_self_support_reason`.
+
+- Begin refuses a manifest with `UPDATE_MANIFEST_INVALID` when the release
+  tag, the asset name (`proto-os_<tag>_all.deb`), the Debian version and the
+  release statement do not agree, when the statement names another package,
+  architecture or repository, or when it sets `min_installed_version`.
+- Begin, Commit and the end of the streaming `StageServerUpdate` check the
+  caller first. They refuse with `FailedPrecondition`
+  `UPDATE_AUTH_NOT_CONFIGURED` when no credential is configured, and with
+  `Unauthenticated` `UPDATE_UNAUTHENTICATED` when the call does not send the
+  update token. Then they refuse with `UPDATE_REMOTE_TRIGGER_DISABLED` when
+  remote triggers are off at that moment. After a refused Commit, no job
+  starts, and the uncommitted copy stays until Abort.
+- When the copy is committed, that controller alone starts a job. Start is not
+  used. The job goes from `QUEUED` to `INSTALLING` to `SUCCEEDED`, one step each
+  `CT1_UPDATE_STEP`. Then support reports the new
+  `proto_os_installed_version` and serves the release tag from source
+  `PACKAGE`.
+- The job verifies the signature against `CT1_PROTOOS_TRUSTED_KEY_FILES` only.
+  A Frigate release key never verifies a ProtoOS package, and a ProtoOS key
+  never verifies a Frigate package. A bad signature ends the job `FAILED` with
+  `UPDATE_SIGNATURE_INVALID` in its message. With no ProtoOS key, the message
+  starts with `UPDATE_NO_TRUSTED_KEYS`.
+- The installed version ends the job `SUCCEEDED` without an install. Any
+  other version, older or newer, is installed. The simulator does not compare
+  versions.
+- A controller holds one job at a time. While a ProtoOS job is queued or
+  installing on a controller, Begin and Commit for that controller and Start
+  for the pair are refused with `UPDATE_ACTIVE_JOB`. While a Frigate rollout
+  runs, Begin of a ProtoOS manifest is refused the same way.
+- Abort of the committed copy of a ProtoOS job is refused with
+  `UPDATE_ACTIVE_JOB` until the job is `SUCCEEDED` or `FAILED`. After that,
+  Abort removes the copy.
+
+The legacy Flotilla path for ProtoOS (`coordination` unspecified) is not
+simulated, so support reports `proto_os_package_supported=false`.
 
 Generate a development signing key:
 
@@ -769,7 +823,7 @@ CT1_HA_PAIR=1 CT1_UPDATE_TRUSTED_KEY_FILES=$PWD/release.pub GOWORK=off go run .
 | `CT1_UPDATE_TRUSTED_KEY_FILES` | Comma-separated PEM public keys; none means `UPDATE_NO_TRUSTED_KEYS`. |
 | `CT1_UPDATE_STEP` | Duration of each scripted rollout phase (default `2s`). |
 | `CT1_UPDATE_SPOOL_FREE_BYTES` | Advertised free spool space (`UPDATE_INSUFFICIENT_SPACE` when too small). |
-| `CT1_UPDATE_FAULT_REMOTE_TRIGGER_DISABLED` | Start refused with `UPDATE_REMOTE_TRIGGER_DISABLED`. |
+| `CT1_UPDATE_FAULT_REMOTE_TRIGGER_DISABLED` | Start, and Begin and Commit of a ProtoOS copy, refused with `UPDATE_REMOTE_TRIGGER_DISABLED`. |
 | `CT1_UPDATE_FAULT_SELF_COORDINATION_UNSUPPORTED` | Support reports no self coordination; staging and Start refuse. |
 | `CT1_UPDATE_FAULT_ETCD_UNHEALTHY` | Start refused with Unavailable `UPDATE_ETCD_UNHEALTHY`. |
 | `CT1_UPDATE_FAULT_HELPER_UNAVAILABLE` | Start refused with Unavailable `UPDATE_HELPER_UNAVAILABLE`. |
@@ -779,6 +833,12 @@ CT1_HA_PAIR=1 CT1_UPDATE_TRUSTED_KEY_FILES=$PWD/release.pub GOWORK=off go run .
 | `CT1_UPDATE_FAULT_MIGRATE_FAILURES` | Number of rollouts that fail at MIGRATING (retryable, stays stopped). |
 | `CT1_UPDATE_FAULT_STALE_CONTACT` | Non-driver instance reports `contact_stale` with an old `last_contact`. |
 | `CT1_UPDATE_FAULT_DRIVER_REBOOT` | Driver role moves to the peer during INSTALLING. |
+| `CT1_PROTOOS_TRUSTED_KEY_FILES` | Comma-separated PEM public keys that sign ProtoOS releases; none fails each ProtoOS job with `UPDATE_NO_TRUSTED_KEYS`. |
+| `CT1_PROTOOS_FAULT_SELF_UNSUPPORTED` | Support reports `proto_os_self_supported=false` with a message; Begin of a ProtoOS manifest returns `FailedPrecondition`. |
+| `CT1_PROTOOS_UPDATE_TOKEN` | The update token. Begin and Commit of a ProtoOS copy need `authorization: Bearer <token>`, else they are refused with `Unauthenticated` `UPDATE_UNAUTHENTICATED`, and support reports that reason to a caller without the token. Controller software updates do not need it. |
+| `CT1_PROTOOS_FAULT_AUTH_NOT_CONFIGURED` | As real Frigate with neither `server.mdk_auth` nor an update token: support reports `proto_os_self_supported=false` with `UPDATE_AUTH_NOT_CONFIGURED`, and Begin and Commit of a ProtoOS copy are refused with it. Controller software updates do not change. Do not set it with `CT1_PROTOOS_UPDATE_TOKEN`. |
+| `CT1_PROTOOS_FAULT_INSTALL_FAILED` | Each ProtoOS job fails at INSTALLING with `UPDATE_INSTALL_FAILED`; the installed version does not change. |
+| `CT1_PROTOOS_FAULT_REMOTE_TRIGGER_OFF_AT_COMMIT` | Remote triggers turn off when the first ProtoOS copy commits, so that commit is refused with `UPDATE_REMOTE_TRIGGER_DISABLED`. After that, the pair acts as with `CT1_UPDATE_FAULT_REMOTE_TRIGGER_DISABLED`. |
 
 ### Hashboard mapping
 

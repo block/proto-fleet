@@ -403,7 +403,7 @@ type Querier interface {
 	ContainerOwnsCommandBatch(ctx context.Context, arg ContainerOwnsCommandBatchParams) (bool, error)
 	ContainsContainerIdentifiers(ctx context.Context, arg ContainsContainerIdentifiersParams) (bool, error)
 	// Whether the organization has an uploaded controller software package of this
-	// version, for any architecture.
+	// version, for any architecture. A ProtoOS package is not controller software.
 	ControllerSoftwareVersionUploaded(ctx context.Context, arg ControllerSoftwareVersionUploadedParams) (bool, error)
 	// Counts live (user_organization_role, user) pairs. Filtering on
 	// u.deleted_at IS NULL matches the resolver and the last-SUPER_ADMIN
@@ -1818,6 +1818,12 @@ type Querier interface {
 	// the d.id DESC tie-breaker yields one deterministic row per discovered device
 	// (the latest live device's pairing_status). Paginates by ascending id; a NULL
 	// limit returns all rows (the pairing batch path needs every candidate).
+	// include_node_bound lets an explicit selection re-authenticate a container
+	// (device_class 2) that the requesting node already manages. It applies only
+	// with a node and identifiers. Each live device row of the discovered device
+	// must link to this row by discovered_device_id and be bound to the requesting
+	// node. Thus miners, cloud-paired rows, rows bound to another node and
+	// re-created discovery rows stay excluded.
 	ListFleetNodeDiscoveredDevices(ctx context.Context, arg ListFleetNodeDiscoveredDevicesParams) ([]ListFleetNodeDiscoveredDevicesRow, error)
 	ListFleetNodeHAPairs(ctx context.Context) ([]ListFleetNodeHAPairsRow, error)
 	// A fleet node can have multiple pending_enrollment rows over its lifetime
@@ -2177,7 +2183,7 @@ type Querier interface {
 	ListRolesWithDetailsForOrg(ctx context.Context, organizationID sql.NullInt64) ([]ListRolesWithDetailsForOrgRow, error)
 	// Jobs the runner must advance. Retryable failures stay listed so a rollout
 	// that an operator retries elsewhere (or on the host) is noticed.
-	ListRunnableFrigateUpdateJobs(ctx context.Context) ([]FrigateUpdateJob, error)
+	ListRunnableFrigateUpdateJobs(ctx context.Context) ([]ListRunnableFrigateUpdateJobsRow, error)
 	ListScheduleIDStatuses(ctx context.Context, orgID int64) ([]ListScheduleIDStatusesRow, error)
 	ListSchedules(ctx context.Context, arg ListSchedulesParams) ([]ListSchedulesRow, error)
 	// Returns the (id, name, network_config) tuple for every live site in
@@ -2361,7 +2367,8 @@ type Querier interface {
 	// reconciliation. Call after locking the Fleet Node and before checking the
 	// device's current cloud-pairing state.
 	LockFleetNodePairingDevice(ctx context.Context, arg LockFleetNodePairingDeviceParams) ([]int64, error)
-	LockFrigateUpdateJob(ctx context.Context, id uuid.UUID) (FrigateUpdateJob, error)
+	// A job takes the kind of its package, which selects its state machine.
+	LockFrigateUpdateJob(ctx context.Context, id uuid.UUID) (LockFrigateUpdateJobRow, error)
 	LockFrigateUpdatePackage(ctx context.Context, arg LockFrigateUpdatePackageParams) (FrigateUpdatePackage, error)
 	LockFrigateUpdateTarget(ctx context.Context, arg LockFrigateUpdateTargetParams) (LockFrigateUpdateTargetRow, error)
 	LockHashboardOrganization(ctx context.Context, identifier string) (int64, error)
@@ -3172,6 +3179,9 @@ type Querier interface {
 	UpdateDiscoveredDeviceFirmwareVersion(ctx context.Context, arg UpdateDiscoveredDeviceFirmwareVersionParams) error
 	UpdateFleetNodeLastSeenAt(ctx context.Context, arg UpdateFleetNodeLastSeenAtParams) (int64, error)
 	UpdateFrigateUpdateInstance(ctx context.Context, arg UpdateFrigateUpdateInstanceParams) error
+	// What one controller reports about a ProtoOS job. The staging columns are
+	// Fleet's and stay as they are.
+	UpdateFrigateUpdateInstanceProtoOS(ctx context.Context, arg UpdateFrigateUpdateInstanceProtoOSParams) error
 	// Staging progress is written per acknowledgement without the job lock. It
 	// affects no row once the job has left staging, which tells the uploader to stop.
 	UpdateFrigateUpdateInstanceStaging(ctx context.Context, arg UpdateFrigateUpdateInstanceStagingParams) (int64, error)

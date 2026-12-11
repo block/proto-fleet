@@ -58,6 +58,11 @@ REST login and is never sent as RPC metadata. A nonempty `CT1_RPC_TOKEN_FILE`
 is still rejected before a connection is created and the file is never read: a
 process-wide token would reach every scanned host.
 
+A ProtoOS update from Fleet needs the controllers' update token
+(`update.remote_trigger_token_file`) when they do not have `server.mdk_auth`
+enabled. Fleet stores and sends that token in the same credential. See
+[Frigate server updates](frigate-server-updates.md#protoos-packages).
+
 A controller's `Unauthenticated` response becomes the SDK authentication-failed
 error during pairing, handle creation, `DescribeDevice`, and status polling.
 Fleet then shows the container as needing authentication rather than offline.
@@ -816,7 +821,9 @@ drive through etcd.
   acknowledged chunk is accepted without advancing. `Commit` verifies the
   digest and size. The manifest carries `coordination = SELF`, the release
   statement and signature, and the Fleet user as `actor`; no maintenance token
-  or Flotilla connection fields are ever set.
+  or Flotilla connection fields are ever set. For a ProtoOS manifest, `Begin`
+  first does the HA identity check of Start (see below), because the commit of
+  a ProtoOS copy starts its install.
 - Start: before sending, the plugin reads support from both controllers and
   fails clearly unless the instance IDs equal `expected_instance_ids`, each
   `cluster_id` matches the device key (`ct1:<cluster uuid>`), and each

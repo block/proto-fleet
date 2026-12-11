@@ -115,7 +115,7 @@ const ControllerSoftwareContainersModal = ({
         <>
           {targetVersion !== "" && data.containers.some((container) => !container.onTarget) ? (
             <p className="mb-4 text-200 text-text-primary-70">
-              Update controller software from each container&apos;s page.
+              To update a container, open its actions menu in Fleet, Buildings and choose Update controller software.
             </p>
           ) : null}
           <table className="w-full text-left text-200" aria-busy={isLoading}>

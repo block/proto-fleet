@@ -10232,8 +10232,8 @@ func (q *retryingQuerier) ListRolesWithDetailsForOrg(ctx context.Context, organi
 	return result, err
 }
 
-func (q *retryingQuerier) ListRunnableFrigateUpdateJobs(ctx context.Context) ([]FrigateUpdateJob, error) {
-	var result []FrigateUpdateJob
+func (q *retryingQuerier) ListRunnableFrigateUpdateJobs(ctx context.Context) ([]ListRunnableFrigateUpdateJobsRow, error) {
+	var result []ListRunnableFrigateUpdateJobsRow
 	err := q.retrier.RetryQuery(ctx, "ListRunnableFrigateUpdateJobs", func() error {
 		callResult, callErr := q.next.ListRunnableFrigateUpdateJobs(ctx)
 		if callErr == nil {
@@ -10934,8 +10934,8 @@ func (q *retryingQuerier) LockFleetNodePairingDevice(ctx context.Context, arg Lo
 	return result, err
 }
 
-func (q *retryingQuerier) LockFrigateUpdateJob(ctx context.Context, id uuid.UUID) (FrigateUpdateJob, error) {
-	var result FrigateUpdateJob
+func (q *retryingQuerier) LockFrigateUpdateJob(ctx context.Context, id uuid.UUID) (LockFrigateUpdateJobRow, error) {
+	var result LockFrigateUpdateJobRow
 	err := q.retrier.RetryQuery(ctx, "LockFrigateUpdateJob", func() error {
 		callResult, callErr := q.next.LockFrigateUpdateJob(ctx, id)
 		if callErr == nil {
@@ -13949,6 +13949,12 @@ func (q *retryingQuerier) UpdateFleetNodeLastSeenAt(ctx context.Context, arg Upd
 func (q *retryingQuerier) UpdateFrigateUpdateInstance(ctx context.Context, arg UpdateFrigateUpdateInstanceParams) error {
 	return q.retrier.RetryQuery(ctx, "UpdateFrigateUpdateInstance", func() error {
 		return q.next.UpdateFrigateUpdateInstance(ctx, arg)
+	})
+}
+
+func (q *retryingQuerier) UpdateFrigateUpdateInstanceProtoOS(ctx context.Context, arg UpdateFrigateUpdateInstanceProtoOSParams) error {
+	return q.retrier.RetryQuery(ctx, "UpdateFrigateUpdateInstanceProtoOS", func() error {
+		return q.next.UpdateFrigateUpdateInstanceProtoOS(ctx, arg)
 	})
 }
 

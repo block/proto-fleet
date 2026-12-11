@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -104,6 +105,9 @@ func (s *Service) StartUpdate(ctx context.Context, in StartInput) (Job, error) {
 	if pkg.Deleted {
 		return Job{}, fleeterror.NewNotFoundError("package not found")
 	}
+	if in.StageOnly && pkg.Kind == PackageKindProtoOS {
+		return Job{}, fleeterror.NewInvalidArgumentErrorf("stage_only is not available for a %s package: each controller installs its copy as soon as the copy is committed", pkg.Kind.noun())
+	}
 	if !s.store.Exists(pkg.ID, pkg.SizeBytes) {
 		return Job{}, fleeterror.NewFailedPreconditionErrorf("%s: the package is not stored on this Fleet host; upload it again", CodePackageMissing)
 	}
@@ -199,7 +203,7 @@ func (s *Service) StartUpdate(ctx context.Context, in StartInput) (Job, error) {
 		return s.loadJob(ctx, row)
 	}
 	s.logJobEvent(ctx, row, "frigate_update_started",
-		fmt.Sprintf("Started controller software update to %s", row.TargetVersion), activitymodels.ResultSuccess, "")
+		fmt.Sprintf("Started %s update to %s", pkg.Kind.noun(), row.TargetVersion), activitymodels.ResultSuccess, "")
 	return s.loadJob(ctx, row)
 }
 
@@ -369,12 +373,13 @@ func (s *Service) act(ctx context.Context, id uuid.UUID, key, kind string) (Job,
 	}
 
 	var before sqlc.FrigateUpdateJob
+	var pkgKind PackageKind
 	plan, err := db.WithTransaction(ctx, s.conn, func(q sqlc.Querier) (actionPlan, error) {
-		cur, err := q.LockFrigateUpdateJob(ctx, row.ID)
+		cur, k, err := lockJob(ctx, q, row.ID)
 		if err != nil {
 			return actionPlan{}, err
 		}
-		before = cur
+		before, pkgKind = cur, k
 		// Re-authorize against the container's current site under the job lock.
 		device, err := q.GetFrigateUpdateDeviceSite(ctx, cur.DeviceID)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -399,7 +404,7 @@ func (s *Service) act(ctx context.Context, id uuid.UUID, key, kind string) (Job,
 		case !errors.Is(err, sql.ErrNoRows):
 			return actionPlan{}, err
 		}
-		if err := checkActionAllowed(cur, kind); err != nil {
+		if err := checkActionAllowed(cur, pkgKind, kind); err != nil {
 			return actionPlan{}, err
 		}
 		recorded, err := q.CountFrigateUpdateActions(ctx, cur.ID)
@@ -439,7 +444,7 @@ func (s *Service) act(ctx context.Context, id uuid.UUID, key, kind string) (Job,
 			if err := q.MarkFrigateUpdateActionLocal(ctx, sqlc.MarkFrigateUpdateActionLocalParams{JobID: cur.ID, Kind: kind, RequestKey: key}); err != nil {
 				return actionPlan{}, err
 			}
-			after, err := q.LockFrigateUpdateJob(ctx, cur.ID)
+			after, _, err := lockJob(ctx, q, cur.ID)
 			return actionPlan{job: after, local: true}, err
 		}
 		// Persist the operator action before calling Frigate so a retried
@@ -458,7 +463,7 @@ func (s *Service) act(ctx context.Context, id uuid.UUID, key, kind string) (Job,
 		return Job{}, err
 	}
 	if plan.local {
-		s.logTransition(ctx, before, plan.job)
+		s.logTransition(ctx, before, plan.job, pkgKind)
 		if isTerminal(plan.job) {
 			s.forget(plan.job.ID)
 		}
@@ -521,18 +526,19 @@ func (s *Service) cancelUnstarted(ctx context.Context, updater interfaces.Frigat
 
 	type outcome struct {
 		before, after sqlc.FrigateUpdateJob
+		kind          PackageKind
 		refusal       error
 	}
 	res, err := runTx(ctx, s, func(q sqlc.Querier) (outcome, error) {
-		cur, err := q.LockFrigateUpdateJob(ctx, job.ID)
+		cur, kind, err := lockJob(ctx, q, job.ID)
 		if err != nil {
 			return outcome{}, err
 		}
 		if cur.State != StateStarting {
-			return outcome{before: cur, after: cur, refusal: fleeterror.NewFailedPreconditionError("the update changed state while it was being cancelled; check its status and try again")}, nil
+			return outcome{before: cur, after: cur, kind: kind, refusal: fleeterror.NewFailedPreconditionError("the update changed state while it was being cancelled; check its status and try again")}, nil
 		}
 		if CancelPending(cur) {
-			return outcome{before: cur, after: cur}, nil
+			return outcome{before: cur, after: cur, kind: kind}, nil
 		}
 		if cur.StartLeaseUntil.Valid && cur.StartLeaseUntil.Time.After(s.now()) {
 			// A Start may still be in flight. Record the intent; the runner
@@ -545,11 +551,11 @@ func (s *Service) cancelUnstarted(ctx context.Context, updater interfaces.Frigat
 			if err := q.UpdateFrigateUpdateJob(ctx, p); err != nil {
 				return outcome{}, err
 			}
-			after, err := q.LockFrigateUpdateJob(ctx, cur.ID)
-			return outcome{before: cur, after: after}, err
+			after, _, err := lockJob(ctx, q, cur.ID)
+			return outcome{before: cur, after: after, kind: kind}, err
 		}
 		after, err := completeCancelLocally(ctx, q, cur, key, s.now())
-		return outcome{before: cur, after: after}, err
+		return outcome{before: cur, after: after, kind: kind}, err
 	})
 	if err != nil {
 		return Job{}, err
@@ -557,7 +563,7 @@ func (s *Service) cancelUnstarted(ctx context.Context, updater interfaces.Frigat
 	if res.refusal != nil {
 		return Job{}, res.refusal
 	}
-	s.logTransition(ctx, res.before, res.after)
+	s.logTransition(ctx, res.before, res.after, res.kind)
 	if isTerminal(res.after) {
 		s.forget(job.ID)
 	}
@@ -583,10 +589,14 @@ func completeCancelLocally(ctx context.Context, q sqlc.Querier, cur sqlc.Frigate
 			return sqlc.FrigateUpdateJob{}, err
 		}
 	}
-	return q.LockFrigateUpdateJob(ctx, cur.ID)
+	after, _, err := lockJob(ctx, q, cur.ID)
+	return after, err
 }
 
-func checkActionAllowed(j sqlc.FrigateUpdateJob, kind string) error {
+func checkActionAllowed(j sqlc.FrigateUpdateJob, pkgKind PackageKind, kind string) error {
+	if pkgKind == PackageKindProtoOS {
+		return checkProtoOSAction(j, kind)
+	}
 	switch kind {
 	case actionRetry:
 		if j.State != StateFailed || !j.Retryable {
@@ -654,31 +664,45 @@ func (s *Service) logJobEvent(ctx context.Context, job sqlc.FrigateUpdateJob, ev
 	s.activity.Log(ctx, event)
 }
 
-// logTransition records the activity entry for a state change.
-func (s *Service) logTransition(ctx context.Context, before, after sqlc.FrigateUpdateJob) {
-	if before.State == after.State {
+// logTransition records the activity entry for a state change of a job of
+// kind.
+func (s *Service) logTransition(ctx context.Context, before, after sqlc.FrigateUpdateJob, kind PackageKind) {
+	if before.State == after.State || s.activity == nil {
 		return
 	}
+	noun := kind.noun()
 	switch after.State {
 	case StateRunning:
-		s.logJobEvent(ctx, after, "frigate_update_running",
-			fmt.Sprintf("The controller accepted the update to %s", after.TargetVersion), activitymodels.ResultSuccess, "")
+		entry := fmt.Sprintf("The controller accepted the update to %s", after.TargetVersion)
+		if kind == PackageKindProtoOS {
+			entry = fmt.Sprintf("The controllers committed the package for ProtoOS %s and are installing it", after.TargetVersion)
+		}
+		s.logJobEvent(ctx, after, "frigate_update_running", entry, activitymodels.ResultSuccess, "")
 	case StateSucceeded:
 		s.logJobEvent(ctx, after, "frigate_update_succeeded",
-			fmt.Sprintf("Controller software updated to %s", after.TargetVersion), activitymodels.ResultSuccess, "")
+			fmt.Sprintf("%s updated to %s", sentenceCase(noun), after.TargetVersion), activitymodels.ResultSuccess, "")
 	case StateVerified:
 		s.logJobEvent(ctx, after, "frigate_update_verified",
 			fmt.Sprintf("Verified the package for %s on every controller", after.TargetVersion), activitymodels.ResultSuccess, "")
 	case StateFailed:
 		s.logJobEvent(ctx, after, "frigate_update_failed",
-			fmt.Sprintf("Controller software update to %s failed", after.TargetVersion), activitymodels.ResultFailure, after.ErrorMessage)
+			fmt.Sprintf("%s update to %s failed", sentenceCase(noun), after.TargetVersion), activitymodels.ResultFailure, after.ErrorMessage)
 	case StateCancelled:
 		s.logJobEvent(ctx, after, "frigate_update_cancelled",
-			fmt.Sprintf("Cancelled the controller software update to %s", after.TargetVersion), activitymodels.ResultSuccess, "")
+			fmt.Sprintf("Cancelled the %s update to %s", noun, after.TargetVersion), activitymodels.ResultSuccess, "")
 	case StateAbandoned:
 		s.logJobEvent(ctx, after, "frigate_update_abandoned",
-			fmt.Sprintf("The controller software update to %s was abandoned", after.TargetVersion), activitymodels.ResultFailure, after.ErrorMessage)
+			fmt.Sprintf("The %s update to %s was abandoned", noun, after.TargetVersion), activitymodels.ResultFailure, after.ErrorMessage)
 	}
+}
+
+// sentenceCase makes the first letter of a noun upper case, for a noun that
+// starts a sentence.
+func sentenceCase(noun string) string {
+	if noun == "" {
+		return noun
+	}
+	return strings.ToUpper(noun[:1]) + noun[1:]
 }
 
 // paramsFromJob copies a job into update parameters so callers change only the

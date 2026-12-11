@@ -309,6 +309,7 @@ func TestFrigateUpdateStageUsesTheFirmwareCommandBudget(t *testing.T) {
 	assert.Equal(t, firmwareMinerCommandTimeout, minerCommandActionTimeout(stage))
 	assert.Equal(t, minerCommandTimeout, minerCommandActionTimeout(call))
 	assert.GreaterOrEqual(t, latestCommandProtocolVersion, pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V20, "the node tells Fleet that it runs update calls")
+	assert.GreaterOrEqual(t, latestCommandProtocolVersion, pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V22, "the node tells Fleet that it stages ProtoOS packages")
 }
 
 func TestFrigateUpdateOutcomeKeepsItsTextInTheContract(t *testing.T) {

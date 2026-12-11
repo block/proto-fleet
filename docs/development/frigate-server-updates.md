@@ -6,6 +6,11 @@ tracks the update. The controllers verify, coordinate, stop, install, migrate
 and restart themselves, and they keep reporting progress while Frigate is
 stopped.
 
+Fleet can also update the ProtoOS browser UI (the `proto-os` Debian package)
+on the controllers of a container, without Flotilla. Each controller installs
+its copy alone and keeps Frigate running. See
+[ProtoOS packages](#protoos-packages).
+
 This page is for operators and developers. The wire contract is
 `proto/frigateupdate/v1/frigateupdate.proto`; the controller side is the MDK
 `ServerUpdateService` (`sdk/mdk/proto/mdk/v2/server_update.proto`).
@@ -40,8 +45,28 @@ This page is for operators and developers. The wire contract is
    recently dispatched first (never-dispatched first, then oldest), so jobs that
    stay runnable, such as retryable failures, cannot take every slot on every
    pass and starve the others. The rotation is in memory on the active replica.
-3. The container page shows per-controller progress. `RetryUpdate` and
-   `CancelUpdate` forward to Frigate with idempotency keys derived from the job.
+3. `GetUpdate` and `ListUpdates` return the progress of each controller. The
+   activity log records when a job starts, when the controllers run it, and how
+   it ends. `RetryUpdate` and `CancelUpdate` forward to Frigate with
+   idempotency keys derived from the job.
+
+In the Fleet UI, a user with `controller:software_update` starts an update
+with **Update controller software** or **Update ProtoOS** in the actions menu
+of a container. The update dialog shows the packages of that kind and the
+eligibility of each controller before the start. After the start, the dialog
+stays open and shows the progress of the job. It polls the job list every 5
+seconds while the job is not final, and stops when the job is final or the
+dialog closes. When the dialog opens while an update of that kind runs, it
+shows the progress of that update instead of the start form. Closing the
+dialog does not stop the job; open the same action again to see its progress.
+The dialog shows, for each controller of a controller software job, the copy,
+the agent phase, the version and the last contact, with the rollout phase of
+the job. For a ProtoOS job, it shows the copy, then the install state, the
+installed version and the release tag that the controller serves. At the end,
+it shows the result, or the error code, the message and the next step. The
+dialog offers **Cancel update** while the job reports `cancellable`, and
+**Retry** only for a controller software job that reports `retryable`. After a
+failed or cancelled ProtoOS job, **Start again** returns to the start form.
 
 Every job uses `SERVER_UPDATE_COORDINATION_SELF`: the controllers coordinate the
 rollout between themselves. Fleet does not hold a maintenance token and does not
@@ -53,17 +78,29 @@ drive the install steps.
   controller's stored token on its CT1 gRPC connection (port 9095), but it cannot
   yet pair an HA pair whose controllers have `server.mdk_auth.enabled`. See
   [the gRPC transport guide](ct1-grpc.md) for the token and its limits.
+- **A ProtoOS update needs an update token on the controllers.** A
+  controller accepts a ProtoOS package from Fleet only when it has an update
+  token (`update.remote_trigger_token_file` in the controller configuration)
+  and Fleet sends that token, or when it has `server.mdk_auth` enabled. Fleet
+  must hold the token as the container's credential: an empty username and the
+  token as the password. The plugin sends it as `authorization: Bearer <token>`
+  (see [Endpoints and credentials](ct1-grpc.md#endpoints-and-credentials)).
+  Pair an HA pair with no token, then give Fleet the update token; see
+  [ProtoOS packages](#protoos-packages). A controller software update needs
+  neither the update token nor MDK auth.
 - **A container behind a Fleet Node needs a node with command protocol V20.**
   For an older node, `GetSupport` and every update call return
   `FailedPrecondition` with a message that tells the operator to upgrade the
-  node. See [Containers behind a Fleet Node](#containers-behind-a-fleet-node)
+  node. A ProtoOS update needs V22; see [ProtoOS packages](#protoos-packages).
+  See [Containers behind a Fleet Node](#containers-behind-a-fleet-node)
   for the other limits of that path.
 - **The controllers must allow remote triggers** (`update.allow_remote_trigger`
   on Frigate) and report self-coordination support, the update helper, a
   Debian-package installation, and a healthy etcd quorum. `GetSupport` reports
   the first failing condition with a stable code, for example
   `UPDATE_REMOTE_TRIGGER_DISABLED`. Fleet's verdict is advisory; Frigate checks
-  again when the update starts.
+  again when the update starts. For a ProtoOS package, the commit of each copy
+  starts the update.
 - **Controllers re-verify the signature.** Fleet checks the release statement
   only to reject a bad upload early. Each controller verifies the statement
   against the keys it trusts and refuses the package if they differ. Fleet's
@@ -82,6 +119,7 @@ drive the install steps.
   the package again and restart the update. A running rollout is unaffected,
   because Frigate already holds its own copy.
 - Frigate refuses packages over 1 GiB. Fleet's own default limit is 512 MiB.
+  A ProtoOS package can be 64 MiB at most.
 - `ListPackages` sets `stored_on_this_host` on each package. It is false when
   the package record is shared (the database is) but this replica holds no copy
   of the bytes, for example after a failover. Clients should disable "update"
@@ -131,6 +169,9 @@ Limits of this path:
 - The node must speak command protocol V20. Fleet does not send an update
   command to an older node. A new node works with an older Fleet, which sends
   no update commands. Upgrade Fleet and the node in any order.
+- A stage begin or a `stage` command for a ProtoOS package needs command
+  protocol V22, because an older node ignores the package selector of the
+  manifest.
 - The package can be 500 MiB at most. This is the download limit of the node,
   which is less than Fleet's default upload limit of 512 MiB. The node refuses
   a larger package, and the job fails with `FLEET_STAGE_STALLED` after the
@@ -173,7 +214,8 @@ has are not enough.
 
 A release channel can name the controller software version its containers
 should run. That target starts no update here; it holds the channel's firmware
-updates from containers that are behind. See
+updates from containers that are behind. Only a controller software package
+can supply the target version. A ProtoOS package of the same version does not. See
 [CT1 controller software version](firmware-rollout-api.md#ct1-controller-software-version).
 
 `ListPackages` also returns `has_updatable_container`: whether a container is
@@ -190,10 +232,11 @@ All settings are Fleet server flags with environment variables:
 | --- | --- | --- |
 | `FRIGATE_UPDATE_PACKAGE_DIR` | `firmware/frigate-packages` | Where uploaded packages are stored. The default is inside the persisted firmware volume (`artifacts/firmware` is mounted at `/app/firmware` by the standard compose files), so the packages survive container recreation. Any other directory must be on persistent storage and writable by the server user. |
 | `FRIGATE_UPDATE_MAX_PACKAGE_SIZE` | `536870912` | Largest package Fleet accepts, in bytes. |
-| `FRIGATE_UPDATE_RELEASE_KEYS_DIR` | empty | Directory of trusted release public keys. When it is empty, or holds no key, Fleet has no installed release key and checks an upload as [Signature check at upload](#signature-check-at-upload) describes. With the standard compose deployment, set it to `/app/frigate-release-keys` (see [Release key directory](#release-key-directory)). |
+| `FRIGATE_UPDATE_RELEASE_KEYS_DIR` | empty | Directory of trusted release public keys for controller software packages. When it is empty, or holds no key, Fleet has no installed release key and checks an upload as [Signature check at upload](#signature-check-at-upload) describes. With the standard compose deployment, set it to `/app/frigate-release-keys` (see [Release key directory](#release-key-directory)). |
+| `FRIGATE_UPDATE_PROTOOS_RELEASE_KEYS_DIR` | empty | Directory of trusted release public keys for ProtoOS packages. It has the same rules as `FRIGATE_UPDATE_RELEASE_KEYS_DIR`. A key in one directory never verifies a package of the other kind. |
 | `FRIGATE_UPDATE_POLL_INTERVAL` | `5s` | Runner tick and rollout status poll interval. |
 | `FRIGATE_UPDATE_STAGE_STALL_TIMEOUT` | `10m` | Staging that makes no progress for this long fails the job. |
-| `FRIGATE_UPDATE_START_TIMEOUT` | `10m` | A job that has been `starting` this long, with a fresh status read showing Frigate never accepted the job, is failed with `FLEET_START_TIMEOUT`. |
+| `FRIGATE_UPDATE_START_TIMEOUT` | `10m` | A job that has been `starting` this long, with a fresh status read showing Frigate never accepted the job, is failed with `FLEET_START_TIMEOUT`. A ProtoOS job fails when a controller that answers has not finished its install this long after the last copy was committed. |
 | `FRIGATE_UPDATE_CALL_TIMEOUT` | `30s` | Timeout for a controller call that carries no package bytes. |
 | `FRIGATE_UPDATE_CHUNK_TIMEOUT` | `60s` | Timeout for staging one 1 MiB chunk. |
 
@@ -210,7 +253,9 @@ The grace period keeps it from racing an import that is still recording its row.
 ### Signature check at upload
 
 What Fleet does with the release signature depends on whether it has a release
-key installed in its [release key directory](#release-key-directory).
+key installed in its [release key directory](#release-key-directory). Fleet
+uses the directory of the package kind that the statement names: `frigate` or
+`proto-os`.
 
 | Fleet has an installed key | Public key in the upload | Result |
 | --- | --- | --- |
@@ -254,6 +299,10 @@ The activity log entry for an upload records the outcome as `signature_check`:
 
 The key directory holds the public halves of the keys that sign Frigate
 releases: PEM `PUBLIC KEY` blocks for ECDSA P-256 keys in files ending `.pem`.
+The ProtoOS key directory (`FRIGATE_UPDATE_PROTOOS_RELEASE_KEYS_DIR`) holds the
+keys that sign ProtoOS releases in the same format. Fleet reads it with the
+same rules. The standard compose files do not mount a ProtoOS key directory
+yet.
 Fleet reads the directory on every verification, so adding or removing a key
 takes effect without a restart. A file that does not parse is an error rather
 than being skipped, so a bad rotation cannot silently shrink the trusted set.
@@ -308,8 +357,11 @@ present (possibly empty), `issued_at` as `2006-01-02T15:04:05Z`, and no whitespa
 fields or trailing data. Fleet parses the statement and re-marshals it; any
 difference from the input bytes is refused, because a statement Frigate would
 refuse after Fleet had staged the package wastes the whole staging step. The
-`.deb` version is matched against the statement by splitting at the last hyphen
-(Debian revisions), so `1.4.0-1` matches statement version `1.4.0`.
+`package` field is `frigate` for controller software or `proto-os` for
+ProtoOS. The `.deb` version of a controller software package is matched
+against the statement by splitting at the last hyphen (Debian revisions), so
+`1.4.0-1` matches statement version `1.4.0`. The `.deb` version of a ProtoOS
+package must equal the statement version.
 
 ### Upload request
 
@@ -318,14 +370,15 @@ POST /api/v1/frigate-packages/upload/chunked
 {"filename": "frigate_1.4.0_arm64.deb", "size": 123456789,
  "release_statement_b64": "...", "release_signature_b64": "...",
  "release_public_key_b64": "..."}
--> {"upload_id": "...", "version": "1.4.0", "architecture": "arm64"}
+-> {"upload_id": "...", "kind": "frigate", "version": "1.4.0", "architecture": "arm64"}
 
 PUT  /api/v1/frigate-packages/upload/chunked/{upload_id}      Content-Range: bytes 0-33554431/123456789
 POST /api/v1/frigate-packages/upload/chunked/{upload_id}/complete
 -> {"package": {...}, "reused": false}
 ```
 
-`release_public_key_b64` is optional. Both responses carry a `warning` string
+`kind` is `frigate` or `proto_os`; the package in the complete response has it
+too. `release_public_key_b64` is optional. Both responses carry a `warning` string
 when Fleet accepts the package without a verified signature; see
 [Signature check at upload](#signature-check-at-upload).
 
@@ -369,11 +422,14 @@ bodies of at least the chunk size.
 
 ## Job states
 
+This section is about controller software jobs. For ProtoOS jobs, see
+[ProtoOS packages](#protoos-packages).
+
 `staging` (uploading to the controllers), `staged`, `starting` (Start sent, not yet
 confirmed), `running` (Frigate accepted; see the rollout phase), then one of
 `succeeded`, `failed`, `cancelled`, `verified` (stage-only update completed) or
 `abandoned`. A `failed` job with `retryable` set still blocks a new update for
-that container; use Retry or Cancel.
+that container; use `RetryUpdate` or `CancelUpdate`.
 
 If Fleet cannot tell whether Frigate accepted a Start request (a timeout, for
 example) it does not send a second one. Every later pass reads the rollout back
@@ -398,8 +454,7 @@ call rather than letting it outlive the lease; when no time is left the runner
 sends nothing and retries on the next pass. If the lease is live, the cancel is not
 refused: Fleet records a durable cancel intent (`cancel_requested_at`, plus the
 operator's key and actor) and returns the job still `starting` with
-`cancellable` false and `UpdateJob.cancel_requested_at` set, which the UI shows
-as "cancel requested". From then on the runner takes no new start lease and sends
+`cancellable` false and `UpdateJob.cancel_requested_at` set. From then on the runner takes no new start lease and sends
 no Start, and the lease re-check under the row lock also honours the intent, so a
 failing Start cannot keep renewing the lease and block the cancel. After the
 existing lease expires the runner reads a fresh status:
@@ -435,14 +490,188 @@ exits (as it does on success); a failure after the point of no return is the
 exception, where Frigate keeps its copy for the retry.
 
 While Frigate is stopped for the install, the controllers' maintenance service
-answers status, retry and cancel on the same port, and the UI shows the
-update as served by maintenance. If no controller answers, the job stays in its
+answers status, retry and cancel on the same port, and the job reports the
+status of that controller as served by maintenance
+(`InstanceProgress.served_by_maintenance`). If no controller answers, the job stays in its
 state and records when contact was lost (`unreachable_since`). Any answer clears
 it. Once no controller has answered for 24 hours, including when the container
 is no longer paired, Fleet abandons the job: it becomes `abandoned` with
 `FLEET_CONTROLLERS_LOST`, not retryable or cancellable, with cleanup pending.
 The controllers may still be partway through installing, so the job's
 `next_step` asks the operator to check them on site.
+
+## ProtoOS packages
+
+A ProtoOS release from `block/proto-fleet` publishes `proto-os_<tag>_all.deb`
+with a signed release statement. Fleet uploads, lists and deletes it with the
+same calls as a controller software package. `FrigatePackage.kind` is
+`FRIGATE_PACKAGE_KIND_PROTO_OS`.
+
+A controller accepts a ProtoOS package from a direct caller, such as Fleet,
+only when the call is authorized. The call is authorized when the controller
+has `server.mdk_auth` enabled (its transport checked Fleet's token), or when
+the controller has an update token (`update.remote_trigger_token_file`) and the
+call carries `authorization: Bearer <token>` with that token. Both controllers
+of an HA pair use the same token. Fleet sends the container's stored
+credential as that bearer token on each call to the paired controllers. Pair
+the HA pair with no token, then store the update token as the container's
+credential. Update support answers for the caller of that request: for a
+caller that is not authorized, `proto_os_self_supported` is false,
+`proto_os_self_support_message` gives the reason and
+`proto_os_self_support_reason` gives its code. A controller software update
+does not need the update token.
+
+When the eligibility code is `UPDATE_UNAUTHENTICATED`, the Update ProtoOS
+dialog shows one field for the update token and a **Save token** action.
+Saving uses the existing re-authentication of the container: `Pair` with an
+empty username and the token as the password, which needs the `miner:pair`
+permission. Pairing checks the identity and the HA group of the controllers
+again, keeps the device, its endpoints and its pairing state, and replaces the
+stored credential. The dialog then reads update support again. The dialog never
+shows the token and clears the field when it sends the token. When the code is
+`UPDATE_AUTH_NOT_CONFIGURED`, the dialog links to this section; set the update
+token on the controllers first.
+
+For a container that a Fleet Node manages, `Pair` sends the token to that node
+in a pair command. An explicit selection of device identifiers reaches a
+container that the requesting node manages, also when the container is healthy.
+Pair-all, filter pairing and the list of discovered devices do not show it. A
+miner that a node manages gets a pair command only when it needs
+authentication, as before. The node
+checks both controllers with the token and seals it with its key. Fleet stores
+the sealed credential before `Pair` returns, so the dialog reads update support
+after the node holds the token. When the controllers refuse the token or the
+node cannot reach them, Fleet keeps the device and its stored credential,
+and `Pair` fails, as on the direct path. Controllers with `server.mdk_auth` off
+accept any bearer token on the calls that pairing makes, so Fleet saves a wrong
+token. Update support then still gives `UPDATE_UNAUTHENTICATED`, and the dialog
+asks for the token again.
+
+### Upload
+
+Fleet applies these rules to a statement with package `proto-os`, in addition
+to the rules for every package:
+
+- The architecture is `all`, and `min_installed_version` is empty.
+- The version is the Debian version of a release tag. The tag is the version
+  with a `v` prefix and the first `~` changed to `-`: version
+  `0.6.2~internal.14` has tag `v0.6.2-internal.14`.
+- The file name is `proto-os_<tag>_all.deb`.
+- The package is 64 MiB at most.
+- The `.deb` control file names package `proto-os`, architecture `all`, and
+  exactly the statement version.
+
+Fleet checks the signature against `FRIGATE_UPDATE_PROTOOS_RELEASE_KEYS_DIR`,
+as [Signature check at upload](#signature-check-at-upload) describes. A
+Frigate release key never verifies a ProtoOS package. The controllers verify
+the signature against their ProtoOS release keys.
+
+### Eligibility
+
+`GetSupport` with a ProtoOS package requires each controller to:
+
+- answer, and run no update job of either kind;
+- accept ProtoOS packages from Fleet (`proto_os.self_supported`). Else the
+  code is the controller's reason code (`proto_os_self_support_reason`), for
+  example `UPDATE_UNAUTHENTICATED` when Fleet does not hold the update token or
+  `UPDATE_AUTH_NOT_CONFIGURED` when the controllers have no update token and no
+  MDK auth. A controller that gives no code gets `FLEET_PROTOOS_UNSUPPORTED`.
+  The reason includes the controller's message
+  (`proto_os_self_support_message`). When the controller gives no message, the
+  reason tells the operator to update the controller software;
+- allow remote triggers, else `FLEET_REMOTE_TRIGGER_DISABLED`. Each
+  controller checks this switch again when a copy commits;
+- accept releases from the statement's repository, else
+  `FLEET_PROTOOS_REPOSITORY_UNTRUSTED`;
+- name only an HA peer that Fleet knows, else `FLEET_INSTANCE_UNREACHABLE`.
+
+Self coordination, etcd health, the HA cluster, the architecture and the
+Frigate release keys do not apply. A container behind a Fleet Node needs a
+node with command protocol V22. For an older node, `GetSupport` and
+`StartUpdate` return `FailedPrecondition` with a message that tells the
+operator to upgrade the node.
+
+### Job
+
+A ProtoOS job is a job of the same table, for one container. One blocking job
+per container is the rule for both kinds together. `stage_only` is refused
+with `InvalidArgument`. The job states are:
+
+1. `staging`: Fleet copies the package to each controller, directly or through
+   a Fleet Node. Each controller installs its copy alone as soon as the copy
+   is committed. Fleet sends no Start. Thus, before each copy begins, the CT1
+   plugin reads the HA identity of each controller again, as it does before a
+   controller software Start. If a controller is not in the HA cluster of the
+   container any more, the job fails at once with `FLEET_PAIR_MISMATCH`. If
+   the plugin cannot read the identity, Fleet tries again until the stall
+   timeout.
+2. `running`: every copy is committed. Fleet reads update support every poll
+   interval and records, for each controller, the state of this job, the
+   installed version and the release tag that it serves.
+3. `succeeded`: each controller reported this job as succeeded with the
+   target version installed. A controller that has the version installed
+   already reports success without an install. Fleet keeps the success of a
+   controller that does not answer in a later poll, so the job can succeed
+   while that controller is silent. A later answer from the controller
+   replaces its success: if it then reports another job, no job or another
+   version, it has not finished.
+4. `failed`: a controller reports this job as failed
+   (`FLEET_PROTOOS_INSTALL_FAILED`, with the controller's message). A failed
+   ProtoOS job does not block the container and cannot be retried. Start a new
+   job for the same package.
+
+The staging rules are the same as for controller software: the stall timeout,
+`FLEET_PACKAGE_MISSING`, the cleanup sweep and the 24-hour abandon rule.
+
+A controller refuses the commit of a copy with `UPDATE_REMOTE_TRIGGER_DISABLED`
+when remote triggers are off at that moment. The commit of a direct copy and
+the commit at the end of a Fleet Node `stage` command get the same refusal.
+That controller installs nothing and keeps the uncommitted copy until an abort
+or until the copy expires. Fleet handles the refusal as every staging refusal:
+the job fails at once, with the controller's reason as its error code and the
+controller's message in its error message. Fleet does not send the copy again.
+The cleanup sweep aborts the uncommitted copy. A controller that committed its
+copy before the refusal continues its install to the end.
+
+A controller checks the caller first, when a copy begins and when it
+commits. With no credential configured, it refuses with `FailedPrecondition`
+and `UPDATE_AUTH_NOT_CONFIGURED`. With a credential configured, a call without
+the right token gets the gRPC code `Unauthenticated` and
+`UPDATE_UNAUTHENTICATED`. The refusal keeps its code and reason through the
+plugin and the Fleet Node relay. Fleet handles it as every staging refusal: the
+job fails at once with that code and the controller's message, and Fleet does
+not send the copy again. An `Unauthenticated` refusal of a copy is not an
+authentication failure of the container: the container stays paired.
+
+While a controller installs a committed ProtoOS copy, it refuses an abort of
+that copy with `UPDATE_ACTIVE_JOB`. The cleanup sweep counts this refusal as
+done, as it counts every refusal, and does not ask that controller again.
+After the install, the controller answers an abort as before.
+
+A controller that answers but does not report this job within
+`FRIGATE_UPDATE_START_TIMEOUT` after the last commit fails the job with
+`FLEET_PROTOOS_JOB_NOT_REPORTED`. A controller that reports the job but does
+not finish it in that time fails the job with `FLEET_PROTOOS_INSTALL_TIMEOUT`.
+A controller that does not answer never fails the job. When a controller that
+has not finished stays silent for 24 hours after the last commit, Fleet
+abandons the job with `FLEET_CONTROLLERS_LOST`. These deadlines do not apply
+to a controller that has finished.
+
+`RetryUpdate` is refused for a ProtoOS job. `CancelUpdate` is accepted only
+until Fleet sends the first call that can commit a copy: the commit of a
+direct copy, or the `stage` command to a Fleet Node. The job lock orders that
+point with a cancel, so a cancelled job never commits a copy. After that
+point, `cancellable` is false and the cancel is refused, because the install
+runs to its end.
+
+`GetUpdate` and `ListUpdates` return, for each controller, the state of its
+install (`InstanceProgress.proto_os_job_state`), the installed version
+(`proto_os_installed_version`) and the release tag that it serves
+(`proto_os_served_release_tag`). The activity log records, with ProtoOS and
+the target version, when the job starts, when the controllers install it, and
+how it ends. The entry of a failed job includes its error message. The update
+dialog in the Fleet UI shows these fields for each controller, and offers
+Cancel while the job is `cancellable`.
 
 ## Running against the fake HA pair
 
@@ -468,13 +697,24 @@ export FRIGATE_UPDATE_PACKAGE_DIR=/tmp/frigate-packages
 Pair the fake container as a CT1 device, grant yourself
 `controller:software_update`, build a package whose control file matches the
 statement (the fake does not unpack it), sign the statement with `release.key`,
-and upload it from the container page or with the REST calls above. The fake
+and upload it under **Settings → Firmware → Files** or with the REST calls
+above. The fake
 steps through the rollout phases every `CT1_UPDATE_STEP` (default 2s) and stops
 answering ordinary services while it is "installing", which exercises the
 maintenance-served status path.
 
+The fake pair also simulates ProtoOS installs. Set
+`CT1_PROTOOS_TRUSTED_KEY_FILES` to the ProtoOS release public keys, and put
+the same keys in `FRIGATE_UPDATE_PROTOOS_RELEASE_KEYS_DIR`. See the README of
+`server/fake-ct1` for the ProtoOS fault switches. The fake has no MDK
+authentication and accepts ProtoOS packages from any caller by default. Set
+`CT1_PROTOOS_UPDATE_TOKEN` to make it require the update token, as real
+controllers do, or `CT1_PROTOOS_FAULT_AUTH_NOT_CONFIGURED` to make it refuse
+ProtoOS packages with `UPDATE_AUTH_NOT_CONFIGURED`.
+
 The domain tests (`server/internal/domain/frigateupdate`) cover the runner
-against an in-memory controller pair. Three tests use the fake pair.
+against an in-memory controller pair, for both package kinds. Three tests use
+the fake pair.
 `TestFleetNodeReleaseChannelFirmware` in `server/e2e` runs a full update
 through the public API, the Fleet runner, and a real Fleet Node. Start it with
 `just fleetnode-channel-e2e`. See the [E2E testing guide](../../server/e2e/README.md).
@@ -484,7 +724,20 @@ calls against it. `TestCT1SimulatorControllerSoftwareUpdateThroughNode` in
 `server/cmd/fleetnode` runs a full update through the Fleet Node path. It uses
 Fleet's handle for a container behind a node, the node's command handler, the
 Proto plugin process, and the fake pair. That test replaces only the control
-stream between Fleet and the node.
+stream between Fleet and the node. `TestCT1SimulatorProtoOSPackageUpdateThroughNode`
+stages a ProtoOS package on the same path and reads the install of each
+controller. `TestCT1SimulatorProtoOSCommitRefusalThroughNode` makes the
+controllers refuse the commit on the same path, and checks that each refusal
+reaches Fleet with its reason, code and message.
+`TestCT1SimulatorProtoOSWithNoCredentialConfiguredThroughNode` checks that
+the controllers' reason and code reach Fleet in update support, and that each
+copy is refused with `UPDATE_AUTH_NOT_CONFIGURED`.
+`TestCT1SimulatorProtoOSUpdateTokenThroughNode` makes the fake pair require an
+update token. It checks that each copy without the token is refused with
+`Unauthenticated` and `UPDATE_UNAUTHENTICATED`, and that the token that Fleet
+stored as the container's credential reaches both controllers through the node.
+`TestFrigateUpdateSimulatorProtoOSUpdateToken` in the CT1 plugin checks the same
+on the direct path.
 
 ## Operating notes
 

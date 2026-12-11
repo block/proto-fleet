@@ -170,7 +170,28 @@ func (c *Client) frigateSupport(ctx context.Context) supportResult {
 		TrustedReleaseKeyIDs:      slices.Clone(wire.GetTrustedReleaseKeyIds()),
 		SelfCoordinationSupported: wire.GetSelfCoordinationSupported(),
 		RemoteTriggerAllowed:      wire.GetRemoteTriggerAllowed(),
+		ProtoOS:                   protoOSSupportFromWire(wire),
 	}}
+}
+
+func protoOSSupportFromWire(wire *mdk.GetServerUpdateSupportResponse) sdk.FrigateProtoOSSupport {
+	job := wire.GetProtoOsJob()
+	return sdk.FrigateProtoOSSupport{
+		SelfSupported: wire.GetProtoOsSelfSupported(),
+		// proto_os_support_message explains the Flotilla path, which Fleet
+		// does not use, so it is never a fallback for an empty reason.
+		SupportMessage:      wire.GetProtoOsSelfSupportMessage(),
+		SupportReason:       wire.GetProtoOsSelfSupportReason(),
+		InstalledVersion:    wire.GetProtoOsInstalledVersion(),
+		ReleaseRepositories: slices.Clone(wire.GetProtoOsReleaseRepositories()),
+		Served: sdk.FrigateProtoOSBundle{
+			Source:     protoOSBundleSourceFromWire(wire.GetProtoOsServed().GetSource()),
+			ReleaseTag: wire.GetProtoOsServed().GetReleaseTag(),
+		},
+		Job: sdk.FrigateProtoOSJob{
+			JobID: job.GetJobId(), State: protoOSJobStateFromWire(job.GetState()), Message: job.GetMessage(),
+		},
+	}
 }
 
 func (d *Device) FrigateStageBegin(ctx context.Context, instanceID string, m sdk.FrigateManifest) (sdk.FrigateStageProgress, error) {
@@ -182,6 +203,13 @@ func (d *Device) FrigateStageBegin(ctx context.Context, instanceID string, m sdk
 	// never be staged on this controller.
 	if m.InstanceID != instanceID || (c.memberID != "" && m.InstanceID != c.memberID) {
 		return sdk.FrigateStageProgress{}, status.Errorf(codes.InvalidArgument, "manifest instance %q does not match target controller %q", m.InstanceID, instanceID)
+	}
+	// A controller installs a ProtoOS copy as soon as the copy commits, and no
+	// Start follows, so the pair must still be this device before any copy begins.
+	if m.Package == sdk.FrigatePackageProtoOS {
+		if err := d.verifyFrigateIdentity(ctx); err != nil {
+			return sdk.FrigateStageProgress{}, err
+		}
 	}
 	ctx, cancel := context.WithTimeout(withActor(ctx, sdk.FrigateAuditActor(m.Actor)), frigateUpdateCallTimeout)
 	defer cancel()
@@ -451,9 +479,9 @@ func (d *Device) validateFrigatePair(supports []sdk.FrigateInstanceSupport, expe
 }
 
 // verifyFrigateIdentity re-reads every controller's HA identity and requires it
-// to still be this device's paired cluster, so an update never starts on
-// controllers that were re-addressed into another cluster. A device without a
-// ct1:<uuid> key has no HA identity to check.
+// to still be this device's paired cluster, so an update never starts, and a
+// ProtoOS copy never begins, on controllers that were re-addressed into another
+// cluster. A device without a ct1:<uuid> key has no HA identity to check.
 func (d *Device) verifyFrigateIdentity(ctx context.Context) error {
 	key := d.frigateHAKey()
 	if key == "" {
@@ -472,7 +500,7 @@ func (d *Device) verifyFrigateIdentity(ctx context.Context) error {
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("frigate update start: %w", err)
+		return fmt.Errorf("verify CT1 HA identity: %w", err)
 	}
 	for i, err := range errs {
 		if err == nil {
@@ -516,7 +544,42 @@ func manifestToWire(m sdk.FrigateManifest) *mdk.ServerUpdateManifest {
 	if m.Coordination == sdk.FrigateCoordinationSelf {
 		wire.Coordination = mdk.ServerUpdateCoordination_SERVER_UPDATE_COORDINATION_SELF
 	}
+	if m.Package == sdk.FrigatePackageProtoOS {
+		wire.Package = mdk.ServerUpdatePackage_SERVER_UPDATE_PACKAGE_PROTO_OS
+	}
 	return wire
+}
+
+func protoOSBundleSourceFromWire(s mdk.ProtoOSBundleSource) sdk.FrigateProtoOSBundleSource {
+	switch s {
+	case mdk.ProtoOSBundleSource_PROTO_OS_BUNDLE_SOURCE_UNSPECIFIED:
+		return sdk.FrigateProtoOSBundleUnspecified
+	case mdk.ProtoOSBundleSource_PROTO_OS_BUNDLE_SOURCE_NONE:
+		return sdk.FrigateProtoOSBundleNone
+	case mdk.ProtoOSBundleSource_PROTO_OS_BUNDLE_SOURCE_PACKAGE:
+		return sdk.FrigateProtoOSBundlePackage
+	case mdk.ProtoOSBundleSource_PROTO_OS_BUNDLE_SOURCE_BUNDLED:
+		return sdk.FrigateProtoOSBundleBundled
+	default:
+		return sdk.FrigateProtoOSBundleUnknown
+	}
+}
+
+func protoOSJobStateFromWire(s mdk.ProtoOSPackageJobState) sdk.FrigateProtoOSJobState {
+	switch s {
+	case mdk.ProtoOSPackageJobState_PROTO_OS_PACKAGE_JOB_STATE_UNSPECIFIED:
+		return sdk.FrigateProtoOSJobUnspecified
+	case mdk.ProtoOSPackageJobState_PROTO_OS_PACKAGE_JOB_STATE_QUEUED:
+		return sdk.FrigateProtoOSJobQueued
+	case mdk.ProtoOSPackageJobState_PROTO_OS_PACKAGE_JOB_STATE_INSTALLING:
+		return sdk.FrigateProtoOSJobInstalling
+	case mdk.ProtoOSPackageJobState_PROTO_OS_PACKAGE_JOB_STATE_SUCCEEDED:
+		return sdk.FrigateProtoOSJobSucceeded
+	case mdk.ProtoOSPackageJobState_PROTO_OS_PACKAGE_JOB_STATE_FAILED:
+		return sdk.FrigateProtoOSJobFailed
+	default:
+		return sdk.FrigateProtoOSJobUnknown
+	}
 }
 
 func installationTypeFromWire(t mdk.ServerInstallationType) sdk.FrigateInstallationType {

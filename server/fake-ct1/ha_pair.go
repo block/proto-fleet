@@ -91,6 +91,10 @@ func envDuration(key string, fallback time.Duration) (time.Duration, error) {
 //	                                  ETCD_UNHEALTHY, HELPER_UNAVAILABLE, OUTSIDE_WINDOW,
 //	                                  STALE_CONTACT, DRIVER_REBOOT (booleans),
 //	                                  MIGRATE_FAILURES (count), COOLDOWN (duration)
+//	CT1_PROTOOS_TRUSTED_KEY_FILES     comma-separated PEM P-256 ProtoOS release public keys
+//	CT1_PROTOOS_UPDATE_TOKEN          update token that a ProtoOS Begin and Commit need as a bearer credential
+//	CT1_PROTOOS_FAULT_*               SELF_UNSUPPORTED, AUTH_NOT_CONFIGURED, INSTALL_FAILED,
+//	                                  REMOTE_TRIGGER_OFF_AT_COMMIT (booleans)
 func haPairSettingsFromEnv(cfg ContainerConfig, grpcPort, httpPort int) (haPairSettings, bool, error) {
 	if !envBool("CT1_HA_PAIR") {
 		return haPairSettings{}, false, nil
@@ -133,13 +137,11 @@ func haPairSettingsFromEnv(cfg ContainerConfig, grpcPort, httpPort int) (haPairS
 	if err != nil {
 		return settings, false, err
 	}
-	var keyFiles []string
-	for _, path := range strings.Split(os.Getenv("CT1_UPDATE_TRUSTED_KEY_FILES"), ",") {
-		if path = strings.TrimSpace(path); path != "" {
-			keyFiles = append(keyFiles, path)
-		}
+	keys, err := loadTrustedKeys(envList("CT1_UPDATE_TRUSTED_KEY_FILES"))
+	if err != nil {
+		return settings, false, err
 	}
-	keys, err := loadTrustedKeys(keyFiles)
+	protoOSKeys, err := loadTrustedKeys(envList("CT1_PROTOOS_TRUSTED_KEY_FILES"))
 	if err != nil {
 		return settings, false, err
 	}
@@ -155,26 +157,47 @@ func haPairSettingsFromEnv(cfg ContainerConfig, grpcPort, httpPort int) (haPairS
 			return settings, false, fmt.Errorf("invalid CT1_UPDATE_FAULT_MIGRATE_FAILURES=%q", value)
 		}
 	}
+	updateToken := os.Getenv("CT1_PROTOOS_UPDATE_TOKEN")
+	authNotConfigured := envBool("CT1_PROTOOS_FAULT_AUTH_NOT_CONFIGURED")
+	if updateToken != "" && authNotConfigured {
+		return settings, false, fmt.Errorf("CT1_PROTOOS_UPDATE_TOKEN and CT1_PROTOOS_FAULT_AUTH_NOT_CONFIGURED cannot both be set")
+	}
 	// Real Frigate reports the etcd cluster ID in update support, a different
 	// identifier from the HA cluster UUID in GetHAStatus, so the simulator does
 	// too.
 	etcdCluster := getEnv("CT1_UPDATE_ETCD_CLUSTER_ID", fmt.Sprintf("%x", sha256.Sum256([]byte(settings.ClusterID)))[:16])
 	settings.Update = updateSimConfig{
-		Primary: primary, EtcdClusterID: etcdCluster, StepDelay: step, SpoolFreeBytes: spool, TrustedKeys: keys,
+		Primary: primary, EtcdClusterID: etcdCluster, StepDelay: step, SpoolFreeBytes: spool, TrustedKeys: keys, ProtoOSTrustedKeys: protoOSKeys,
+		ProtoOSUpdateToken: updateToken,
 		Faults: updateFaults{
-			RemoteTriggerDisabled:       envBool("CT1_UPDATE_FAULT_REMOTE_TRIGGER_DISABLED"),
-			SelfCoordinationUnsupported: envBool("CT1_UPDATE_FAULT_SELF_COORDINATION_UNSUPPORTED"),
-			EtcdUnhealthy:               envBool("CT1_UPDATE_FAULT_ETCD_UNHEALTHY"),
-			HelperUnavailable:           envBool("CT1_UPDATE_FAULT_HELPER_UNAVAILABLE"),
-			OutsideWindow:               envBool("CT1_UPDATE_FAULT_OUTSIDE_WINDOW"),
-			StaleContact:                envBool("CT1_UPDATE_FAULT_STALE_CONTACT"),
-			DriverReboot:                envBool("CT1_UPDATE_FAULT_DRIVER_REBOOT"),
-			FirmwareActive:              envBool("CT1_UPDATE_FAULT_FIRMWARE_ACTIVE"),
-			MigrateFailures:             failures,
-			Cooldown:                    cooldown,
+			RemoteTriggerDisabled:           envBool("CT1_UPDATE_FAULT_REMOTE_TRIGGER_DISABLED"),
+			SelfCoordinationUnsupported:     envBool("CT1_UPDATE_FAULT_SELF_COORDINATION_UNSUPPORTED"),
+			EtcdUnhealthy:                   envBool("CT1_UPDATE_FAULT_ETCD_UNHEALTHY"),
+			HelperUnavailable:               envBool("CT1_UPDATE_FAULT_HELPER_UNAVAILABLE"),
+			OutsideWindow:                   envBool("CT1_UPDATE_FAULT_OUTSIDE_WINDOW"),
+			StaleContact:                    envBool("CT1_UPDATE_FAULT_STALE_CONTACT"),
+			DriverReboot:                    envBool("CT1_UPDATE_FAULT_DRIVER_REBOOT"),
+			FirmwareActive:                  envBool("CT1_UPDATE_FAULT_FIRMWARE_ACTIVE"),
+			MigrateFailures:                 failures,
+			Cooldown:                        cooldown,
+			ProtoOSSelfUnsupported:          envBool("CT1_PROTOOS_FAULT_SELF_UNSUPPORTED"),
+			ProtoOSAuthNotConfigured:        authNotConfigured,
+			ProtoOSInstallFails:             envBool("CT1_PROTOOS_FAULT_INSTALL_FAILED"),
+			ProtoOSRemoteTriggerOffAtCommit: envBool("CT1_PROTOOS_FAULT_REMOTE_TRIGGER_OFF_AT_COMMIT"),
 		},
 	}
 	return settings, true, nil
+}
+
+// envList splits a comma-separated variable and drops empty items.
+func envList(key string) []string {
+	var items []string
+	for _, item := range strings.Split(os.Getenv(key), ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			items = append(items, item)
+		}
+	}
+	return items
 }
 
 // peerConfig derives the second controller: the same container identity under
