@@ -1818,12 +1818,12 @@ type Querier interface {
 	// the d.id DESC tie-breaker yields one deterministic row per discovered device
 	// (the latest live device's pairing_status). Paginates by ascending id; a NULL
 	// limit returns all rows (the pairing batch path needs every candidate).
-	// include_node_bound lets an explicit selection re-authenticate a device that
-	// the requesting node already manages. It applies only with a node and
-	// identifiers. Each live device row of the discovered device must link to
-	// this row by discovered_device_id and be bound to the requesting node. Thus
-	// cloud-paired rows, rows bound to another node and re-created discovery rows
-	// stay excluded.
+	// include_node_bound lets an explicit selection re-authenticate a container
+	// (device_class 2) that the requesting node already manages. It applies only
+	// with a node and identifiers. Each live device row of the discovered device
+	// must link to this row by discovered_device_id and be bound to the requesting
+	// node. Thus miners, cloud-paired rows, rows bound to another node and
+	// re-created discovery rows stay excluded.
 	ListFleetNodeDiscoveredDevices(ctx context.Context, arg ListFleetNodeDiscoveredDevicesParams) ([]ListFleetNodeDiscoveredDevicesRow, error)
 	ListFleetNodeHAPairs(ctx context.Context) ([]ListFleetNodeHAPairsRow, error)
 	// A fleet node can have multiple pending_enrollment rows over its lifetime

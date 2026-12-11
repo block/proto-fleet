@@ -28,7 +28,7 @@ const MaxPairBatch = 128
 // ResolvePairTargets returns the pairable targets for a batch request. It draws
 // from devices the node discovered that are either not yet paired or are bound
 // to this node and need credentials. An explicit selection also reaches a
-// device that this node already manages, so that the operator can give the
+// container that this node already manages, so that the operator can give the
 // node a new credential for it, as the direct path does. The listing excludes
 // cloud-paired and foreign-node-bound devices, so a requested identifier that
 // is not pairable is silently dropped. Explicit selections are filtered in SQL

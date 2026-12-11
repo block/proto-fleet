@@ -410,6 +410,7 @@ WITH candidate AS (
       COALESCE($5::bool, FALSE)
       AND $4::bigint IS NOT NULL
       AND $6::text[] IS NOT NULL
+      AND dd.device_class = 2
       AND EXISTS (
         SELECT 1
         FROM device nbd
@@ -518,12 +519,12 @@ type ListFleetNodeDiscoveredDevicesRow struct {
 // the d.id DESC tie-breaker yields one deterministic row per discovered device
 // (the latest live device's pairing_status). Paginates by ascending id; a NULL
 // limit returns all rows (the pairing batch path needs every candidate).
-// include_node_bound lets an explicit selection re-authenticate a device that
-// the requesting node already manages. It applies only with a node and
-// identifiers. Each live device row of the discovered device must link to
-// this row by discovered_device_id and be bound to the requesting node. Thus
-// cloud-paired rows, rows bound to another node and re-created discovery rows
-// stay excluded.
+// include_node_bound lets an explicit selection re-authenticate a container
+// (device_class 2) that the requesting node already manages. It applies only
+// with a node and identifiers. Each live device row of the discovered device
+// must link to this row by discovered_device_id and be bound to the requesting
+// node. Thus miners, cloud-paired rows, rows bound to another node and
+// re-created discovery rows stay excluded.
 func (q *Queries) ListFleetNodeDiscoveredDevices(ctx context.Context, arg ListFleetNodeDiscoveredDevicesParams) ([]ListFleetNodeDiscoveredDevicesRow, error) {
 	rows, err := q.query(ctx, q.listFleetNodeDiscoveredDevicesStmt, listFleetNodeDiscoveredDevices,
 		arg.OrgID,

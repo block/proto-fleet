@@ -533,9 +533,11 @@ shows the token and clears the field when it sends the token. When the code is
 token on the controllers first.
 
 For a container that a Fleet Node manages, `Pair` sends the token to that node
-in a pair command. An explicit selection of device identifiers reaches a device
-that the requesting node manages, also when the device is healthy. Pair-all,
-filter pairing and the list of discovered devices do not show it. The node
+in a pair command. An explicit selection of device identifiers reaches a
+container that the requesting node manages, also when the container is healthy.
+Pair-all, filter pairing and the list of discovered devices do not show it. A
+miner that a node manages gets a pair command only when it needs
+authentication, as before. The node
 checks both controllers with the token and seals it with its key. Fleet stores
 the sealed credential before `Pair` returns, so the dialog reads update support
 after the node holds the token. When the controllers refuse the token or the

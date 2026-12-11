@@ -386,12 +386,12 @@ WHERE fnd.device_id = $1
 -- the d.id DESC tie-breaker yields one deterministic row per discovered device
 -- (the latest live device's pairing_status). Paginates by ascending id; a NULL
 -- limit returns all rows (the pairing batch path needs every candidate).
--- include_node_bound lets an explicit selection re-authenticate a device that
--- the requesting node already manages. It applies only with a node and
--- identifiers. Each live device row of the discovered device must link to
--- this row by discovered_device_id and be bound to the requesting node. Thus
--- cloud-paired rows, rows bound to another node and re-created discovery rows
--- stay excluded.
+-- include_node_bound lets an explicit selection re-authenticate a container
+-- (device_class 2) that the requesting node already manages. It applies only
+-- with a node and identifiers. Each live device row of the discovered device
+-- must link to this row by discovered_device_id and be bound to the requesting
+-- node. Thus miners, cloud-paired rows, rows bound to another node and
+-- re-created discovery rows stay excluded.
 WITH candidate AS (
   SELECT DISTINCT ON (dd.id)
          dd.id,
@@ -449,6 +449,7 @@ WITH candidate AS (
       COALESCE(sqlc.narg('include_node_bound')::bool, FALSE)
       AND sqlc.narg('fleet_node_id')::bigint IS NOT NULL
       AND sqlc.narg('identifiers')::text[] IS NOT NULL
+      AND dd.device_class = 2
       AND EXISTS (
         SELECT 1
         FROM device nbd

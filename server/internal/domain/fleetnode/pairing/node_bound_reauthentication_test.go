@@ -24,12 +24,13 @@ func discoveredDeviceID(t *testing.T, db *sql.DB, orgID int64, identifier string
 	return id
 }
 
-// An explicit selection reaches a device that the requesting node already
+// An explicit selection reaches a container that the requesting node already
 // manages, so that the node can re-authenticate it. Each other selection and
 // each other device stays as it was: pair-all, filter pairing and the listing
 // do not show a managed device, and an explicit selection does not reach a
-// cloud-paired device, a device that another node manages, a device whose
-// discovery row was re-created, or a device that has an unbound second row.
+// managed miner, a cloud-paired container, a container that another node
+// manages, a container whose discovery row was re-created, or a container that
+// has an unbound second row.
 func TestExplicitSelectionReachesOnlyDevicesThatTheRequestingNodeManages(t *testing.T) {
 	ctx := t.Context()
 	db, orgID, pairing, enrollment := setupPairingTest(t)
@@ -37,7 +38,7 @@ func TestExplicitSelectionReachesOnlyDevicesThatTheRequestingNodeManages(t *test
 	nodeB := createFleetNode(t, enrollment, orgID, "node-reauth-b")
 	ids := []string{
 		"mac:nb-paired", "mac:nb-default", "mac:nb-authneeded", "mac:nb-fresh",
-		"mac:nb-cloud", "mac:nb-other-node", "mac:nb-recreated", "mac:nb-multi",
+		"mac:nb-cloud", "mac:nb-other-node", "mac:nb-recreated", "mac:nb-multi", "mac:nb-miner",
 	}
 	for _, id := range ids {
 		upsertNodeDiscovered(t, pairing, orgID, nodeA, id)
@@ -54,6 +55,7 @@ func TestExplicitSelectionReachesOnlyDevicesThatTheRequestingNodeManages(t *test
 	setPairingStatus(t, db, deviceForDiscovered(t, db, orgID, "mac:nb-cloud"), "PAIRED")
 	boundTo(nodeB, "mac:nb-other-node", "PAIRED")
 	boundTo(nodeA, "mac:nb-multi", "PAIRED")
+	boundTo(nodeA, "mac:nb-miner", "PAIRED")
 	_, err := db.Exec(`INSERT INTO device (device_identifier, mac_address, serial_number, org_id, discovered_device_id)
 		VALUES ('dev-nb-multi-unbound', 'aa:bb:cc:00:fe:01', 'sn-nb-multi-unbound', $1, $2)`,
 		orgID, discoveredDeviceID(t, db, orgID, "mac:nb-multi"))
@@ -70,6 +72,9 @@ func TestExplicitSelectionReachesOnlyDevicesThatTheRequestingNodeManages(t *test
 	require.NoError(t, err)
 	upsertNodeDiscovered(t, pairing, orgID, nodeA, "mac:nb-recreated")
 	require.NotEqual(t, oldRow, discoveredDeviceID(t, db, orgID, "mac:nb-recreated"))
+	// upsertNodeDiscovered reports containers. The managed miner is a rig.
+	_, err = db.Exec(`UPDATE discovered_device SET device_class = 1 WHERE id = $1`, discoveredDeviceID(t, db, orgID, "mac:nb-miner"))
+	require.NoError(t, err)
 	password := "update-token-1"
 	credentials := &pairingpb.Credentials{Password: &password}
 
@@ -103,7 +108,7 @@ func TestExplicitSelectionReachesOnlyDevicesThatTheRequestingNodeManages(t *test
 	assert.ElementsMatch(t, unmanaged, discoveredIdentifiers(listed))
 	listedInOrg, _, err := pairing.ListDiscoveredDevicesForFleetNode(ctx, orgID, nil, nil, nil)
 	require.NoError(t, err)
-	for _, managed := range []string{"mac:nb-paired", "mac:nb-default", "mac:nb-cloud", "mac:nb-other-node", "mac:nb-recreated", "mac:nb-multi"} {
+	for _, managed := range []string{"mac:nb-paired", "mac:nb-default", "mac:nb-cloud", "mac:nb-other-node", "mac:nb-recreated", "mac:nb-multi", "mac:nb-miner"} {
 		assert.NotContains(t, candidates, managed)
 		assert.NotContains(t, discoveredIdentifiers(listedInOrg), managed)
 	}
@@ -177,7 +182,7 @@ func TestReauthenticationKeepsAManagedDeviceAndReplacesOnlyItsCredential(t *test
 }
 
 // A store call with IncludeNodeBound but with no node or no identifiers adds
-// nothing: only an explicit selection for one node reaches a managed device.
+// nothing: only an explicit selection for one node reaches a managed container.
 func TestIncludeNodeBoundNeedsANodeAndIdentifiers(t *testing.T) {
 	ctx := t.Context()
 	db, orgID, pairing, enrollment := setupPairingTest(t)
