@@ -1,3 +1,10 @@
+//go:build !race
+
+// This file holds the one test of this package that needs PostgreSQL. CI runs
+// this package two times: the Lint job runs it with the race detector and with
+// no database, and the `other` test shard runs it with a database and without
+// the race detector. The build constraint keeps this test in the shard only.
+
 package main
 
 import (
