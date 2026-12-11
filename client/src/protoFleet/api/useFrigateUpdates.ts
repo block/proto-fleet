@@ -15,6 +15,8 @@ export const FRIGATE_UPDATE_ACTIVE_POLL_MS = 5_000;
 export const FRIGATE_UPDATE_IDLE_POLL_MS = 30_000;
 const HISTORY_PAGE_SIZE = 10;
 const REQUEST_TIMEOUT_MS = 30_000;
+// A Fleet Node can take 60 s to pair one device before Pair returns.
+const SAVE_TOKEN_TIMEOUT_MS = 90_000;
 
 const ACTIVE_STATES = new Set<FrigateUpdateState>([
   FrigateUpdateState.STAGING,
@@ -159,7 +161,7 @@ export function useFrigateUpdateActions() {
         credentials: { username: "", password: token },
         deviceSelector: { selectionType: { case: "includeDevices", value: { deviceIdentifiers: [deviceIdentifier] } } },
       },
-      { timeoutMs: REQUEST_TIMEOUT_MS },
+      { timeoutMs: SAVE_TOKEN_TIMEOUT_MS },
     );
     return !response.failedDeviceIds.includes(deviceIdentifier);
   }, []);
