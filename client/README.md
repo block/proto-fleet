@@ -655,6 +655,19 @@ These two endpoints do not report disk transfer rates, database query rates, dat
 
 ### ProtoOS container Home
 
+The CT1 tank diagram appears in standalone ProtoOS and in Fleet's embedded
+ProtoOS view. Even module positions run across the top row from 2 to 16.
+Odd positions run across the bottom row from 1 to 15. Modules without a known
+position appear below the diagram.
+
+Each module tile shows three hashboard slots. A question mark means that the
+board reading is unavailable. A fault on another board remains visible and
+counts toward the number of modules that need attention. A power supply fault
+marks the module. Each board keeps its own state.
+
+An isolated board that reports idle or ready appears as **Sleeping** when it
+has no fault. Open its status details to see **Mining status** and **Isolation**.
+
 The container Home overview includes a live cooling schematic using its existing
 telemetry poll. Plant controls live on the Systems page. The Cooling section shows
 one card per piece of equipment (pump power and speed, dry-cooler power with its

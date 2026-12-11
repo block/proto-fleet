@@ -1,4 +1,11 @@
-import { moduleStatus, type ModuleStatus } from "@/protoOS/features/tanks/tankView";
+import {
+  boardHasHealthIssue,
+  moduleBoardCoverage,
+  modulePsuHealth,
+  moduleStatus,
+  type ModuleStatus,
+  moduleStatusWithPsu,
+} from "@/protoOS/features/tanks/tankView";
 import {
   asEntityKey,
   type ContainerTopology,
@@ -52,22 +59,15 @@ export const buildModuleRows = (
   topology: ContainerTopology,
   telemetry: TelemetryState,
   errors: MinerError[] = [],
+  now = Date.now(),
 ): ModuleListItem[] =>
   [...topology.modules.values()].map((module) => {
     const tank = module.tankId ? topology.tanks.get(module.tankId) : undefined;
-    const nodes = module.hashboardIds.flatMap((id) => {
-      const node = topology.hashboards.get(id);
-      return node ? [node] : [];
-    });
-    // Retain every board's evidence even when its physical position is unknown.
-    // Missing CT1 positions still leave coverage incomplete.
-    const occupiedSlots = new Set(nodes.map((node) => node.location?.slot));
-    const readings = [
-      ...module.hashboardIds.map((id) => telemetry.hashboards.get(id)),
-      ...[1, 2, 3].filter((slot) => !occupiedSlots.has(slot)).map(() => undefined),
-    ];
+    const { boards, hasUnknownSlots } = moduleBoardCoverage(module, topology);
+    const readings = module.hashboardIds.map((id) => telemetry.hashboards.get(id));
+    const psu = modulePsuHealth(module, telemetry.psus, readings, now);
     const counts = readings.map((reading) => reading?.reportedIssueCount);
-    const issuesComplete = counts.every((count) => count !== undefined && count !== null);
+    const issuesComplete = !hasUnknownSlots && counts.every((count) => count !== undefined && count !== null);
     const knownCount = counts.reduce<number>((sum, count) => sum + (count ?? 0), 0);
     const rollup = telemetry.rollupsByEntity.get(asEntityKey(module.id));
     const componentIds = new Set<string>([
@@ -75,20 +75,22 @@ export const buildModuleRows = (
       ...module.psuIds,
       ...module.controlBoardIds,
       ...module.fanIds,
-      ...nodes.flatMap((board) => board.asicIds),
+      ...boards.flatMap((board) => board.asicIds),
     ]);
     const hasErrors =
       knownCount > 0 ||
-      [
-        ...readings,
-        ...module.psuIds.map((id) => telemetry.psus.get(id)),
-        ...module.fanIds.map((id) => telemetry.fans.get(id)),
-      ].some((reading) => reading?.health === "fault" || reading?.health === "degraded") ||
+      readings.some(boardHasHealthIssue) ||
+      psu.hasFault ||
+      module.fanIds.some((id) => {
+        const health = telemetry.fans.get(id)?.health;
+        return health === "fault" || health === "degraded";
+      }) ||
       errors.some(
         (error) =>
-          error.owner.id === module.id ||
-          componentIds.has(error.owner.id) ||
-          (error.component && (componentIds.has(error.component.id) || error.component.owner.id === module.id)),
+          error.severity !== "info" &&
+          (error.owner.id === module.id ||
+            componentIds.has(error.owner.id) ||
+            (error.component && (componentIds.has(error.component.id) || error.component.owner.id === module.id))),
       );
 
     return {
@@ -97,7 +99,7 @@ export const buildModuleRows = (
       tank,
       name: moduleName(module, tank),
       position: `${tank?.slot ?? "?"}-${module.location?.moduleSlot === undefined ? "?" : String(module.location.moduleSlot).padStart(2, "0")}`,
-      status: moduleStatus(readings),
+      status: hasErrors ? "attention" : moduleStatusWithPsu(moduleStatus(readings, hasUnknownSlots), psu),
       hasErrors,
       issues: knownCount > 0 ? "present" : issuesComplete ? "none" : "unknown",
       issueCount: knownCount > 0 || issuesComplete ? knownCount : null,

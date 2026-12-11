@@ -67,10 +67,13 @@ const writeFailure = (error: unknown) => {
  */
 export default function ModuleVoltageSection({
   module,
+  moduleReplaced = false,
   onWritingChange,
 }: {
   module: ModuleNode;
-  /** Reports whether a write and its re-read are in flight, so the host can keep this module on screen. */
+  /** The host now shows a different module. Keep the original result visible and block writes. */
+  moduleReplaced?: boolean;
+  /** Reports the start and end of the write, including its re-read. */
   onWritingChange?: (writing: boolean) => void;
 }) {
   const { adapter } = useMinerHosting();
@@ -82,9 +85,10 @@ export default function ModuleVoltageSection({
   const [writing, setWriting] = useState<"fixed" | "automatic">();
   const [outcome, setOutcome] = useState<VoltageOutcome>();
   const isWriting = Boolean(writing);
-  useEffect(() => {
-    onWritingChange?.(isWriting);
-  }, [isWriting, onWritingChange]);
+  const updateWriting = (mode?: typeof writing) => {
+    setWriting(mode);
+    onWritingChange?.(mode !== undefined);
+  };
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -163,11 +167,11 @@ export default function ModuleVoltageSection({
   if (!supported) return null;
 
   const send = async (request: VoltageRequest) => {
-    if (!wireId) return;
+    if (!wireId || isWriting || moduleReplaced) return;
     const generation = useMinerStore.getState().connectionGeneration;
     const isCurrent = () => mounted.current && useMinerStore.getState().connectionGeneration === generation;
     const previous = load.state === "loaded" ? load.setting : undefined;
-    setWriting(request === undefined ? "automatic" : "fixed");
+    updateWriting(request === undefined ? "automatic" : "fixed");
     setOutcome(undefined);
     const controller = new AbortController();
     let result: ModuleVoltageWriteResult | undefined;
@@ -198,7 +202,7 @@ export default function ModuleVoltageSection({
       failed = error;
     }
     if (!isCurrent()) {
-      if (mounted.current) setWriting(undefined);
+      if (mounted.current) updateWriting();
       return;
     }
     let reread: ModuleVoltageSetting | null | undefined;
@@ -208,7 +212,7 @@ export default function ModuleVoltageSection({
       reread = undefined;
     }
     if (!isCurrent()) {
-      if (mounted.current) setWriting(undefined);
+      if (mounted.current) updateWriting();
       return;
     }
     setLoad(
@@ -230,7 +234,7 @@ export default function ModuleVoltageSection({
     } else {
       setOutcome(settled);
     }
-    setWriting(undefined);
+    updateWriting();
   };
 
   const setting = load.state === "loaded" ? load.setting : undefined;
@@ -245,6 +249,11 @@ export default function ModuleVoltageSection({
 
   return (
     <ComponentSection title="Voltage">
+      {moduleReplaced ? (
+        <p role="status" className="mb-4 text-200 text-text-primary-70">
+          The controller reported a different module ID. This voltage information is for the previous module.
+        </p>
+      ) : null}
       <div className="space-y-4" aria-busy={load.state === "loading" || Boolean(writing)}>
         {!wireId ? (
           <p role="status" className="text-200 text-text-primary-70">
@@ -297,7 +306,7 @@ export default function ModuleVoltageSection({
                 size="compact"
                 text={setting.fixedMillivolts === undefined ? "Set fixed voltage" : "Change fixed voltage"}
                 loading={writing === "fixed"}
-                disabled={Boolean(writing) || !canSetFixed(setting)}
+                disabled={isWriting || moduleReplaced || !canSetFixed(setting)}
                 onClick={() =>
                   setEditing({
                     kind: "fixed",
@@ -312,7 +321,7 @@ export default function ModuleVoltageSection({
                   size="compact"
                   text="Use automatic voltage"
                   loading={writing === "automatic"}
-                  disabled={Boolean(writing)}
+                  disabled={isWriting || moduleReplaced}
                   onClick={() => setEditing({ kind: "automatic" })}
                 />
               ) : null}

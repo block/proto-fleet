@@ -463,15 +463,14 @@ const toHashboardTelemetry = ({ board, moduleId, hashboardId }: BoardEntry): Has
 };
 
 const boardMiningStatus = (board: V2Hashboard): MiningStatus => {
-  if (board.isolated || board.miningState === V2MiningState.MINING_STATE_DISCONNECTED) return "unknown";
+  if (board.miningState === V2MiningState.MINING_STATE_IDLE || board.miningState === V2MiningState.MINING_STATE_READY)
+    return "stopped";
+  if (board.isolated) return "unknown";
   switch (board.miningState) {
     case V2MiningState.MINING_STATE_MINING:
       return "mining";
     case V2MiningState.MINING_STATE_ERROR:
       return "error";
-    case V2MiningState.MINING_STATE_IDLE:
-    case V2MiningState.MINING_STATE_READY:
-      return "stopped";
     case V2MiningState.MINING_STATE_INIT:
     case V2MiningState.MINING_STATE_STARTUP:
     case V2MiningState.MINING_STATE_IDENTIFYING:

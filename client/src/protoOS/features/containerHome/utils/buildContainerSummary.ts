@@ -1,32 +1,45 @@
-import { type IssueSummary, type ModuleGrid, type ModuleGridCell, overviewModuleStatuses } from "../types";
-import { getScopeHealth } from "@/protoOS/components/StatusModal/scopeHealth";
-import { moduleHashboards, tankGrid, tankModules } from "@/protoOS/features/tanks/tankView";
+import { type IssueSummary, type ModuleGrid, overviewModuleStatuses } from "../types";
+import {
+  boardDisconnected,
+  boardStatus,
+  hasMixedBoardActivity,
+  moduleHashboards,
+  modulePsuHealth,
+  moduleStatusWithPsu,
+  tankModules,
+} from "@/protoOS/features/tanks/tankView";
 import type { HardwareState, HashboardTelemetry, MinerError, TelemetryState } from "@/protoOS/store/contract";
-import { psuHealth } from "@/protoOS/store/utils/psuFreshness";
 import { moduleRouteValue, tankRouteValue } from "@/protoOS/topologyRouteParams";
+import { ct1ModulePosition, ct1TankLayout } from "@/shared/utils/ct1ModulePosition";
+import {
+  type BoardTileState,
+  type FaultSeverity,
+  moduleBoardActivity,
+  moduleHasNoMappedBoards,
+  moduleTileReading,
+} from "@/shared/utils/ct1ModuleState";
 
-const faultSeverity = (board: HashboardTelemetry | undefined) =>
-  board?.faultSeverity !== undefined
-    ? board.faultSeverity
-    : board?.health === "fault" || board?.miningStatus === "error"
-      ? "critical"
-      : board?.health === "degraded"
-        ? "warning"
-        : null;
+function faultSeverity(board: HashboardTelemetry | undefined) {
+  if (board?.faultSeverity !== undefined) return board.faultSeverity;
+  if (board?.health === "fault" || board?.miningStatus === "error") return "critical";
+  return board?.health === "degraded" ? "warning" : null;
+}
 
-const disconnected = (board: HashboardTelemetry | undefined) =>
-  board?.disconnected ?? (board?.health === "offline" && !board.isolated);
-
-const sleeping = (board: HashboardTelemetry | undefined) =>
-  board?.miningStatus === "stopped" || board?.miningStatus === "poweringOff";
-
-const boardDisplayState = (board: HashboardTelemetry | undefined): ModuleGridCell["boards"][number] => {
-  if (disconnected(board)) return "offline";
+const boardDisplayState = (board: HashboardTelemetry | undefined, issues: MinerError[]): BoardTileState => {
+  if (boardDisconnected(board)) return "offline";
   const severity = faultSeverity(board);
-  if (severity) return severity === "critical" ? "attention" : "warning";
-  if (sleeping(board)) return "sleeping";
-  if (board?.miningStatus === "mining") return "healthy";
-  return "unknown";
+  if (severity === "critical" || issues.some((issue) => issue.severity === "critical")) return "attention";
+  if (severity === "warning" || issues.some((issue) => issue.severity === "warning")) return "warning";
+  switch (board?.miningStatus) {
+    case "mining":
+      return board.isolated ? "unknown" : "healthy";
+    case "stopped":
+    case "poweringOff":
+    case "curtailed":
+      return "sleeping";
+    default:
+      return "unknown";
+  }
 };
 
 export function buildModuleGrid(
@@ -43,65 +56,55 @@ export function buildModuleGrid(
     .sort((a, b) => (a.slot ?? Infinity) - (b.slot ?? Infinity))
     .map((tank, tankIndex) => {
       const label = tank.label?.trim() || `Tank ${tank.slot ?? tankIndex + 1}`;
-      // Retain scoped PSU/fault checks; the overview icon follows the miner status pill priority.
-      const health = getScopeHealth({ kind: "tank", id: tank.id }, hardware, telemetry, errors, now);
       const members = tankModules(tank, topology);
-      // Container overview follows the physical pairs: odd slots above even slots.
-      const layout = tankGrid({ ...tank, moduleLayout: { columns: 8, rows: 2, numbering: "columnMajor" } }, members);
-      const modules = members.map((module, index) => {
+      const modules = members.map((module) => {
         const slot = module.location?.moduleSlot;
         const boardsBySlot = new Map(moduleHashboards(module, topology).map((board) => [board.location?.slot, board]));
-        const readings = [1, 2, 3].map((slot) => {
-          const board = boardsBySlot.get(slot);
-          return board ? telemetry.hashboards.get(board.id) : undefined;
-        });
-        const boards = readings.map((reading, index) =>
-          !boardsBySlot.has(index + 1) && module.unmappedHashboardSlots?.includes(index + 1)
-            ? ("empty" as const)
-            : boardDisplayState(reading),
-        );
-        const memberReadings = module.hashboardIds.map((id) => telemetry.hashboards.get(id));
-        const complete = module.hashboardIds.length + boards.filter((board) => board === "empty").length === 3;
         const moduleErrors = errors.filter((error) => error.owner.kind === "module" && error.owner.id === module.id);
+        const boards = [1, 2, 3].map((slot) => {
+          const board = boardsBySlot.get(slot);
+          if (!board) return module.unmappedHashboardSlots?.includes(slot) ? "empty" : "unknown";
+          return boardDisplayState(
+            telemetry.hashboards.get(board.id),
+            moduleErrors.filter((error) => error.component?.id === board.id),
+          );
+        });
+        const boardReadings = module.hashboardIds.map((id) => telemetry.hashboards.get(id));
+        const boardSeverities = boardReadings.map((reading) => {
+          // An explicit board fault remains on the module when its slot shows Offline.
+          return boardDisconnected(reading) ? reading?.faultSeverity : faultSeverity(reading);
+        });
+        const psus = modulePsuHealth(module, telemetry.psus, boardReadings, now);
+        const reportedSeverities = moduleErrors.map((error) => error.severity);
         const critical =
-          memberReadings.some((board) => faultSeverity(board) === "critical") ||
-          moduleErrors.some((error) => error.severity === "critical") ||
-          module.psuIds.some((id) => psuHealth(telemetry.psus.get(id), now) === "fault");
+          boardSeverities.includes("critical") ||
+          reportedSeverities.includes("critical") ||
+          psus.severity === "critical";
         const warning =
-          memberReadings.some((board) => faultSeverity(board) === "warning") ||
-          moduleErrors.some((error) => error.severity === "warning") ||
-          module.psuIds.some((id) => psuHealth(telemetry.psus.get(id), now) === "degraded");
-        const scopedState = health?.moduleStatuses.get(module.id);
-        const state = memberReadings.some(disconnected)
-          ? "offline"
-          : complete && memberReadings.length > 0 && memberReadings.every(sleeping)
-            ? "sleeping"
-            : critical || warning
-              ? "attention"
-              : complete &&
-                  memberReadings.length > 0 &&
-                  memberReadings.every((board) => board?.miningStatus === "mining") &&
-                  module.psuIds.length > 0 &&
-                  module.psuIds.every((id) => psuHealth(telemetry.psus.get(id), now) === "ok")
-                ? "healthy"
-                : scopedState === "isolated"
-                  ? "unknown"
-                  : (scopedState ?? "unknown");
-        if (!boards.every((board) => board === "empty")) counts[state] += 1;
+          boardSeverities.includes("warning") || reportedSeverities.includes("warning") || psus.severity === "warning";
+        const empty = moduleHasNoMappedBoards(boards);
+        // All member boards contribute activity, including boards with no known slot.
+        const boardActivity = hasMixedBoardActivity(boardReadings.map(boardStatus))
+          ? "attention"
+          : moduleBoardActivity(boards);
+        const reported = moduleStatusWithPsu(boardActivity, psus);
+        let severity: FaultSeverity | undefined;
+        if (critical) severity = "critical";
+        else if (warning) severity = "warning";
+        const { state, severity: attentionSeverity } = moduleTileReading(reported, boards, severity);
+        if (state === "attention" || !empty) counts[state] += 1;
         return {
           id: String(module.id),
           label: slot === undefined ? String(module.id) : String(slot).padStart(2, "0"),
-          position: layout.positions[index]
-            ? { ...layout.positions[index], row: layout.rows + 1 - layout.positions[index].row }
-            : undefined,
+          position: ct1ModulePosition(slot),
           name: `${label} module ${slot ?? module.id}`,
           to: `${minerRoot}/modules/${tankRouteValue(tank)}/${moduleRouteValue(module, tank.moduleIds.indexOf(module.id) + 1)}`,
           state,
           boards,
-          attentionSeverity: warning && !critical ? ("warning" as const) : ("critical" as const),
+          attentionSeverity,
         };
       });
-      return { id: String(tank.id), label, slot: tank.slot, columns: layout.columns, rows: layout.rows, modules };
+      return { id: String(tank.id), label, slot: tank.slot, ...ct1TankLayout, modules };
     });
   return { tanks, counts };
 }

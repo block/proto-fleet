@@ -8,10 +8,12 @@ import { MdkV2Adapter, type MdkV2Client } from "@/protoOS/api/adapters/mdkV2/Mdk
 import { moduleFixture } from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
 import { toCanonicalSystemInfo } from "@/protoOS/api/adapters/mdkV2/normalize";
 import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
+import type { ModuleVoltageSetting, ModuleVoltageWriteResult } from "@/protoOS/api/adapters/moduleVoltage";
 import type { ContainerSettings } from "@/protoOS/api/adapters/types";
 import { containerRoutePrefetch, importContainerHome, singleMinerRoutePrefetch } from "@/protoOS/routePrefetch";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { seedHardware } from "@/protoOS/tests/seedMinerStore";
+import { createDeferred } from "@/tests/deferred";
 
 const mocks = vi.hoisted(() => ({
   pushToast: vi.fn(),
@@ -21,6 +23,9 @@ const mocks = vi.hoisted(() => ({
     getContainerHistory: vi.fn(),
     getTimeSeries: vi.fn(),
     getContainerSettings: vi.fn(),
+    listModuleVoltageSettings: vi.fn(),
+    setModuleFixedVoltage: vi.fn(),
+    clearModuleFixedVoltage: vi.fn(),
     setContainerSetpoint: vi.fn(),
     setContainerControl: vi.fn(),
   },
@@ -353,6 +358,148 @@ describe("container Home integration", () => {
     );
     expect(screen.queryByRole("dialog", { name: "Modules" })).not.toBeInTheDocument();
     act(() => seedHardware(hardware));
+    expect(screen.queryByRole("dialog", { name: "Modules" })).not.toBeInTheDocument();
+  });
+
+  it("shows the original voltage write result when a replacement takes the same slot", async () => {
+    const originalId = "0011223344556677";
+    const replacementId = "1122334455667788";
+    const fixtureFor = (moduleId: string) =>
+      toCanonicalContainer(
+        {
+          containerMap: {
+            tanks: [{ id: 1, modules: [{ id: 1, slots: [{ hashboard: { moduleId, serial: `HB-${moduleId}` } }] }] }],
+          },
+        },
+        {},
+        {},
+        "ct1",
+        Date.now(),
+      );
+    const originalSetting: ModuleVoltageSetting = {
+      moduleId: originalId,
+      supportedRange: { minimumMillivolts: 26_000, maximumMillivolts: 30_000 },
+      boardCount: 1,
+      readiness: "ready",
+    };
+    const replacementSetting = { ...originalSetting, moduleId: replacementId, fixedMillivolts: 29_000 };
+    const write = createDeferred<ModuleVoltageWriteResult>();
+    const readback = createDeferred<ModuleVoltageSetting[]>();
+    mocks.adapter.listModuleVoltageSettings
+      .mockResolvedValueOnce([originalSetting])
+      .mockReturnValueOnce(readback.promise)
+      .mockResolvedValue([replacementSetting]);
+    mocks.adapter.setModuleFixedVoltage.mockReturnValue(write.promise);
+
+    const original = fixtureFor(originalId);
+    seedHardware(original.hardware);
+    mocks.adapter.getCurrentTelemetry.mockResolvedValue({ ...original.telemetry, containerInventory: undefined });
+    mocks.adapter.getHashboardStatus.mockResolvedValue([]);
+    const router = createMemoryRouter(routes, { initialEntries: ["/miners/ct1/"] });
+    render(<RouterProvider router={router} />);
+    const tile = () => screen.getByRole("button", { name: /^Tank 1 module 1,/ });
+    fireEvent.click(tile());
+    fireEvent.click(await screen.findByRole("button", { name: "Set fixed voltage" }));
+    const confirmation = within(screen.getByRole("dialog", { name: "Set a fixed module voltage?" }));
+    fireEvent.change(confirmation.getByLabelText("Fixed voltage"), { target: { value: "28000" } });
+    fireEvent.click(confirmation.getByRole("button", { name: "Set voltage" }));
+    expect(mocks.adapter.setModuleFixedVoltage).toHaveBeenCalledExactlyOnceWith(
+      `container:ct1:module:${originalId}`,
+      28_000,
+      expect.anything(),
+    );
+
+    await act(() => seedHardware(fixtureFor(replacementId).hardware));
+    const dialog = within(screen.getByRole("dialog", { name: "Modules" }));
+    expect(dialog.getByRole("button", { name: "Done" })).toBeDisabled();
+    expect(mocks.adapter.listModuleVoltageSettings).toHaveBeenCalledTimes(1);
+
+    await act(() =>
+      write.resolve({
+        boardsUpdated: 0,
+        boards: [{ macAddress: "aa:bb:cc:00:00:01", applied: false }],
+      }),
+    );
+    expect(mocks.adapter.listModuleVoltageSettings).toHaveBeenCalledTimes(2);
+    expect(dialog.getByRole("button", { name: "Done" })).toBeDisabled();
+
+    await act(() => readback.resolve([replacementSetting, { ...originalSetting, fixedMillivolts: 28_000 }]));
+    expect(dialog.getByText(/The controller reported a different module ID/)).toBeInTheDocument();
+    expect(dialog.getByText(/Fixed voltage of 28,000 mV saved, but 1 of 1 hashboards/)).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "Change fixed voltage" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Use automatic voltage" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Done" })).toBeEnabled();
+    expect(mocks.adapter.setModuleFixedVoltage).toHaveBeenCalledOnce();
+
+    fireEvent.click(dialog.getByRole("button", { name: "Done" }));
+    fireEvent.click(tile());
+    expect(await screen.findByText("Fixed at 29,000 mV")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change fixed voltage" })).toBeEnabled();
+  });
+
+  it.each([
+    { description: "a duplicate", moduleSlot: 1 },
+    { description: "an unknown", moduleSlot: undefined },
+  ])("selects the exact module with $description position and closes when it is removed", async ({ moduleSlot }) => {
+    const { hardware, telemetry } = moduleFixture();
+    const topology = hardware.topology;
+    if (topology?.kind !== "container") throw new Error("expected container");
+    const [first, other] = topology.modules.values();
+    const modules = new Map(topology.modules).set(other.id, { ...other, location: { ...other.location, moduleSlot } });
+    const readings = { ...telemetry, containerInventory: undefined };
+    seedHardware({ ...hardware, topology: { ...topology, modules } });
+    useMinerStore.getState().telemetry.mergeTelemetry(readings);
+    mocks.adapter.getCurrentTelemetry.mockResolvedValue(readings);
+    mocks.adapter.getHashboardStatus.mockResolvedValue([]);
+
+    const router = createMemoryRouter(routes, { initialEntries: ["/miners/ct1/"] });
+    render(<RouterProvider router={router} />);
+    const physicalGrid = screen.getByRole("group", { name: "Tank 1 module positions" });
+    fireEvent.click(within(physicalGrid).getByRole("button", { name: /^Tank 1 module 1,/ }));
+    const originalDialog = await screen.findByRole("dialog", { name: "Modules" });
+    expect(mocks.adapter.getHashboardStatus).toHaveBeenLastCalledWith(
+      ["T1-M1-HB1", "T1-M1-HB2", "T1-M1-HB3"],
+      expect.anything(),
+    );
+    fireEvent.click(within(originalDialog).getByRole("button", { name: "Close dialog" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    const unknownGroup = screen.getByRole("group", { name: "Modules without a known position" });
+    fireEvent.click(within(unknownGroup).getByRole("button"));
+    expect(await screen.findByRole("dialog", { name: "Modules" })).toBeInTheDocument();
+    expect(mocks.adapter.getHashboardStatus).toHaveBeenLastCalledWith(
+      ["T1-M2-HB1", "T1-M2-HB2", "T1-M2-HB3"],
+      expect.anything(),
+    );
+
+    const tanks = new Map([...topology.tanks].map(([id, tank]) => [id, { ...tank, moduleIds: [first.id] }]));
+    act(() => seedHardware({ ...hardware, topology: { ...topology, modules: new Map([[first.id, first]]), tanks } }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Tank 1 module positions" })).getAllByRole("button")).toHaveLength(
+      1,
+    );
+  });
+
+  it("keeps the module ID when an open slot becomes ambiguous", async () => {
+    const hardware = useMinerStore.getState().hardware;
+    const topology = hardware.topology;
+    if (topology?.kind !== "container") throw new Error("expected container");
+    const [first] = topology.modules.values();
+    const otherId = `${first.id}:other` as typeof first.id;
+    const other = { ...first, id: otherId, hashboardIds: [] };
+    const modules = new Map(topology.modules).set(otherId, other);
+    const tanks = new Map([...topology.tanks].map(([id, tank]) => [id, { ...tank, moduleIds: [first.id, otherId] }]));
+
+    const router = createMemoryRouter(routes, { initialEntries: ["/miners/ct1/"] });
+    render(<RouterProvider router={router} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Tank 1 module 1,/ }));
+    expect(await screen.findByRole("dialog", { name: "Modules" })).toBeInTheDocument();
+
+    act(() => seedHardware({ ...hardware, topology: { ...topology, modules, tanks } }));
+    expect(screen.getByRole("dialog", { name: "Modules" })).toBeInTheDocument();
+
+    const remainingModules = new Map([[otherId, other]]);
+    act(() => seedHardware({ ...hardware, topology: { ...topology, modules: remainingModules, tanks } }));
     expect(screen.queryByRole("dialog", { name: "Modules" })).not.toBeInTheDocument();
   });
 
