@@ -122,8 +122,8 @@ it to `fleet.env`. An update keeps the key in a `fleet.env` file that an older
 release wrote, and the HA tools accept the key there. Older releases require the
 key with a value of 32 characters or more. Thus, do not remove the key from an
 existing `fleet.env` file while a rollback to an older release is possible.
-Before rolling back a cluster that has no key to an older release, add the key
-to both hosts' `fleet.env` files.
+Before a rollback to an older release, make sure that both hosts' `fleet.env`
+files contain the key.
 
 Fleet API uses an 8-second timeout for telemetry polls by default. To set a
 different timeout, specify a positive duration in `TELEMETRY_METRIC_TIMEOUT`.
