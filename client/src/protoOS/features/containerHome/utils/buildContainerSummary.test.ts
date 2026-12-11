@@ -381,10 +381,12 @@ it("shows attention when a disconnected board has no reported slot", () => {
   expect(grid?.counts.attention).toBe(1);
 });
 
-it("shows attention when an isolated board shares a module with hashing boards", () => {
+it.each(["known", "unknown"])("counts mixed isolation with a %s board position", (position) => {
   const { hardware, telemetry } = moduleFixture();
-  const module = [...hardware.topology!.modules.values()][0];
+  const topology = hardware.topology!;
+  const module = [...topology.modules.values()][0];
   const [board] = module.hashboardIds;
+  if (position === "unknown") delete topology.hashboards.get(board)!.location;
   Object.assign(telemetry.hashboards.get(board)!, { isolated: true, miningStatus: "unknown" });
 
   const grid = buildModuleGrid(hardware, telemetry, [], "");

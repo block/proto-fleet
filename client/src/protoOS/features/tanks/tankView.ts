@@ -43,6 +43,7 @@ export const moduleStatus = (boards: (HashboardTelemetry | undefined)[], hasUnkn
     if (statuses.includes("healthy") || statuses.includes("sleeping")) return "attention";
     return "unknown";
   }
+  if (statuses.includes("isolated") && statuses.includes("healthy")) return "attention";
   if (hasUnknownSlots || statuses.includes("unknown")) return "unknown";
   if (statuses.every((status) => status === "isolated")) return "isolated";
   if (statuses.every((status) => status === "sleeping")) return "sleeping";
