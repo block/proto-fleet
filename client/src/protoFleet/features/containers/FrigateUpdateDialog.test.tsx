@@ -414,8 +414,10 @@ describe("FrigateUpdateDialog for ProtoOS", () => {
 
     expect(screen.getByRole("dialog", { name: "Update ProtoOS: Container 1" })).toBeInTheDocument();
     const warning = screen.getByTestId("frigate-update-disruption");
-    expect(warning).toHaveTextContent("An install can't be cancelled after a controller commits its copy.");
     expect(warning).toHaveTextContent("The controllers and mining keep running during the update.");
+    expect(warning).toHaveTextContent(
+      "Each controller installs the package as soon as it has its copy, so you can't stop the update after it starts.",
+    );
     expect(warning).not.toHaveTextContent("stop mining control");
   });
 

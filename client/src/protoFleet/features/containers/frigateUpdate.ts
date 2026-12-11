@@ -275,8 +275,9 @@ export const UPDATABLE_KIND_RULES: Record<UpdatableKind, UpdatableKindRules> = {
     title: "ProtoOS",
     noun: "ProtoOS",
     startWarning: {
-      title: "An install can't be cancelled after a controller commits its copy.",
-      subtitle: "The controllers and mining keep running during the update.",
+      title: "The controllers and mining keep running during the update.",
+      subtitle:
+        "Each controller installs the package as soon as it has its copy, so you can't stop the update after it starts.",
     },
     support: protoOSSupport,
     verdictNeedsPackage: true,
