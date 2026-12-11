@@ -51,8 +51,10 @@ func (h *Handler) ListContainers(ctx context.Context, req *connect.Request[pb.Li
 	if err != nil {
 		return nil, err
 	}
+	// The embedded view reads its capabilities from GetContainer only.
 	for _, container := range rows {
-		decorateCallerAccess(ctx, container)
+		container.CanControlEquipment = canWriteEquipment(ctx, container)
+		container.CanAssignSite = CanAssignSite(ctx, container)
 	}
 	return connect.NewResponse(&pb.ListContainersResponse{Containers: rows}), nil
 }
