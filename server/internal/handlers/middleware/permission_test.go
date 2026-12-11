@@ -143,7 +143,8 @@ func TestRequirePermission_SchedulerShortCircuitsToAllow(t *testing.T) {
 
 // Codex security regression (PR 2a MEDIUM): an unknown non-empty
 // Actor must NOT bypass the gate. Allowlist only known constants
-// (ActorScheduler, ActorCurtailment); fail closed for anything else.
+// (ActorScheduler, ActorCurtailment, ActorRolloutEnforcement); fail
+// closed for anything else.
 func TestRequirePermission_UnknownActorDoesNotBypass(t *testing.T) {
 	info := &session.Info{
 		AuthMethod: session.AuthMethodSession,
@@ -158,8 +159,8 @@ func TestRequirePermission_UnknownActorDoesNotBypass(t *testing.T) {
 }
 
 func TestRequirePermission_CurtailmentReconcilerActorAlsoAllowed(t *testing.T) {
-	// Any non-empty Actor short-circuits — the gate trusts internal
-	// orchestrators in general, not just the scheduler.
+	// Each Actor on the allowlist short-circuits, not just the
+	// scheduler.
 	info := &session.Info{
 		AuthMethod: session.AuthMethodSession,
 		Actor:      session.ActorCurtailment,

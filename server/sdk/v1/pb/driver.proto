@@ -860,6 +860,8 @@ service Driver {
 
   // Optional read without a device registration or a telemetry poll.
   rpc ReadMiningPools(ReadMiningPoolsRequest) returns (ReadMiningPoolsResponse);
+  // Optional. Unimplemented means the caller can use NewDevice.
+  rpc OpenDevice(OpenDeviceRequest) returns (NewDeviceResponse);
 }
 
 // Container topology and health are observations, not independently paired miners.
@@ -1391,4 +1393,17 @@ message ReadMiningPoolsRequest {
 
 message ReadMiningPoolsResponse {
   repeated ConfiguredPool pools = 1;
+}
+
+// Open one independent device registration for a command or telemetry poll.
+message OpenDeviceRequest {
+  string device_id = 1;
+  DeviceInfo info = 2;
+  SecretBundle secret = 3;
+  // Telemetry retains the driver's usual initial observation. A command can
+  // defer live checks to the operation that requires them.
+  bool observe = 4;
+  // Opaque Fleet binding for shared transport or authentication state.
+  // Empty disables sharing. This never identifies an SDK registration.
+  bytes session_scope = 5;
 }

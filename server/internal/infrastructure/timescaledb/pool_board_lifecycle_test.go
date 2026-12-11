@@ -6,9 +6,11 @@ import (
 	"testing"
 	"time"
 
+	pb "github.com/block/proto-fleet/server/generated/grpc/hosted/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/commandtype"
 	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
+	"github.com/block/proto-fleet/server/internal/domain/hostedaccounts"
 	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
@@ -20,6 +22,7 @@ func TestRemovedBoardPoolPolicyRetiresAndReinstallationCapturesCurrentDefault(t 
 	for _, reinstall := range []string{"operator default", "operator empty", "client replacement"} {
 		t.Run(reinstall, func(t *testing.T) {
 			r := newModulePSUIdentityRig(t)
+			svc := hostedaccounts.NewService(r.db, nil)
 			cipher, err := encrypt.NewService(&encrypt.Config{ServiceMasterKey: base64.StdEncoding.EncodeToString(make([]byte, 32))})
 			require.NoError(t, err)
 			repo := poolconfigurations.NewRepository(cipher)
@@ -31,15 +34,34 @@ func TestRemovedBoardPoolPolicyRetiresAndReinstallationCapturesCurrentDefault(t 
 				require.NoError(t, err)
 				return config
 			}
+			var root string
 			original := create(0, "original")
 			client := replacementAccount(t, r, 0)
 			clientConfig := create(client, "client")
 			require.NoError(t, r.store(t, replacementSnapshot(r.base, "old")))
+			require.NoError(t, r.db.QueryRowContext(t.Context(), `SELECT account_id FROM hosted_account WHERE organization_id=$1 AND depth=0`, r.orgID).Scan(&root))
 			old := r.boardID(t, "old")
 			assignReplacementBoard(t, r, old, client, 0, r.base.Add(time.Millisecond))
 			require.NoError(t, r.store(t, replacementSnapshot(r.base.Add(time.Second), "new")))
+			newBoard := r.boardID(t, "new")
+			revision := func(board int64) int64 {
+				var rev int64
+				require.NoError(t, r.db.QueryRowContext(t.Context(), `SELECT COALESCE((SELECT revision FROM hosted_account_asset WHERE organization_id=$1 AND kind=7 AND asset_id=$2),0)`, r.orgID, board).Scan(&rev))
+				return rev
+			}
+			replace := func(from, to int64) {
+				t.Helper()
+				require.NoError(t, svc.ReplaceHashboard(t.Context(), r.user, r.orgID, &pb.ReplaceAccountHashboardRequest{
+					AccountId:        root,
+					OldBoard:         &pb.HashboardAllocationSelection{Id: from, ExpectedRevision: revision(from)},
+					ReplacementBoard: &pb.HashboardAllocationSelection{Id: to, ExpectedRevision: revision(to)},
+				}))
+			}
+			// Ingestion left the allocation on the removed board; the operator confirms
+			// the swap, releasing the old board to the host and allocating the new one.
+			replace(old, newBoard)
 			require.Equal(t, [2]int64{}, replacementOwner(t, r, old))
-			require.Equal(t, [2]int64{client, 0}, replacementOwner(t, r, r.boardID(t, "new")))
+			require.Equal(t, [2]int64{client, 0}, replacementOwner(t, r, newBoard))
 			q := sqlc.New(r.db)
 			var retired uuid.UUID
 			require.NoError(t, r.db.QueryRowContext(t.Context(), `SELECT transition_id FROM pool_lifecycle_transition WHERE asset_kind=7 AND asset_id=$1 AND owner_account_id=0 ORDER BY created_at DESC LIMIT 1`, old).Scan(&retired))
@@ -58,9 +80,13 @@ func TestRemovedBoardPoolPolicyRetiresAndReinstallationCapturesCurrentDefault(t 
 			returned := replacementSnapshot(r.base.Add(2*time.Second), "new", "old")
 			if reinstall == "client replacement" {
 				returned = replacementSnapshot(r.base.Add(2*time.Second), "old")
-				wantOwner, wantConfig = client, clientConfig.ID
 			}
 			require.NoError(t, r.store(t, returned))
+			if reinstall == "client replacement" {
+				// The operator moves the client allocation back onto the returned board.
+				replace(newBoard, old)
+				wantOwner, wantConfig = client, clientConfig.ID
+			}
 			var active int
 			var owner int64
 			var captured string

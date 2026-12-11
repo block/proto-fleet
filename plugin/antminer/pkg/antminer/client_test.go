@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/block/proto-fleet/plugin/antminer/pkg/antminer/rpc"
@@ -134,6 +136,136 @@ func TestClient_UpdatePools(t *testing.T) {
 	err = client.UpdatePools(t.Context(), pools)
 	require.Error(t, err)
 	require.Nil(t, sdk.WriteEvidence(err), "a lost POST reply must remain uncertain")
+}
+
+func TestClient_VerifiesIdentityBeforeConfigWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		serial    string
+		mac       string
+		live      web.SystemInfo
+		probeErr  error
+		wantError error
+	}{
+		{
+			name: "bare firmware MAC", mac: "AA:BB:CC:DD:EE:FF",
+			live: web.SystemInfo{MacAddr: "aabbccddeeff"},
+		},
+		{
+			name: "bare saved MAC", mac: "AABBCCDDEEFF",
+			live: web.SystemInfo{MacAddr: "aa:bb:cc:dd:ee:ff"},
+		},
+		{
+			name: "different serial despite matching MAC", serial: "original", mac: "AA:BB:CC:DD:EE:FF",
+			live: web.SystemInfo{SerialNumber: "replacement", MacAddr: "aabbccddeeff"}, wantError: sdk.ErrDeviceIdentityMismatch,
+		},
+		{
+			name: "different MAC despite matching serial", serial: "original", mac: "AA:BB:CC:DD:EE:FF",
+			live: web.SystemInfo{SerialNumber: "original", MacAddr: "aabbccddee00"}, wantError: sdk.ErrDeviceIdentityMismatch,
+		},
+		{
+			name: "live identity missing", serial: "original", wantError: sdk.ErrDeviceIdentityMismatch,
+		},
+		{
+			name: "web probe fails", serial: "original", probeErr: assert.AnError, wantError: assert.AnError,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mockWebClient, _ := setupMockWebClient(t)
+			client := createTestClientWithMocks(t, mockWebClient, nil)
+			client.BindDeviceIdentity(tc.serial, tc.mac)
+			require.NoError(t, client.SetCredentials(sdk.UsernamePassword{Username: "admin", Password: "password"}))
+			config := &web.MinerConfig{}
+			readConfig := mockWebClient.EXPECT().GetMinerConfig(gomock.Any(), gomock.Any()).Return(config, nil)
+			probe := mockWebClient.EXPECT().GetSystemInfo(gomock.Any(), gomock.Any()).Return(&tc.live, tc.probeErr).After(readConfig)
+			if tc.wantError == nil {
+				mockWebClient.EXPECT().SetMinerConfig(gomock.Any(), gomock.Any(), config).Return(nil).After(probe)
+			}
+
+			err := client.UpdatePools(t.Context(), nil)
+			if tc.wantError == nil {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, tc.wantError)
+			require.Equal(t, sdk.WriteNotDispatched, sdk.WriteEvidence(err).GetReason())
+		})
+	}
+}
+
+func TestClient_RefusesDirectWritesToDifferentMiner(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(*Client, context.Context) error
+	}{
+		{"reboot", (*Client).Reboot},
+		{"change password", func(c *Client, ctx context.Context) error {
+			return c.ChangePassword(ctx, "current", "new")
+		}},
+		{"upload firmware", func(c *Client, ctx context.Context) error {
+			return c.UploadFirmware(ctx, sdk.FirmwareFile{
+				Reader: strings.NewReader("fixture"), Filename: "firmware.bin", Size: int64(len("fixture")),
+			})
+		}},
+		{"set miner config", func(c *Client, ctx context.Context) error {
+			return c.SetMinerConfig(ctx, &web.MinerConfig{})
+		}},
+		{"start LED blink", func(c *Client, ctx context.Context) error {
+			return c.BlinkLED(ctx, time.Second)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mockWebClient, _ := setupMockWebClient(t)
+			client := createTestClientWithMocks(t, mockWebClient, nil)
+			client.BindDeviceIdentity("original", "")
+			require.NoError(t, client.SetCredentials(sdk.UsernamePassword{Username: "admin", Password: "password"}))
+			mockWebClient.EXPECT().GetSystemInfo(gomock.Any(), gomock.Any()).Return(&web.SystemInfo{SerialNumber: "replacement"}, nil)
+
+			err := tc.run(client, t.Context())
+			require.ErrorIs(t, err, sdk.ErrDeviceIdentityMismatch)
+			require.Equal(t, sdk.WriteNotDispatched, sdk.WriteEvidence(err).GetReason())
+		})
+	}
+}
+
+func TestClient_SetPowerMode(t *testing.T) {
+	mockWebClient, _ := setupMockWebClient(t)
+	client := createTestClientWithMocks(t, mockWebClient, nil)
+	client.BindDeviceIdentity("original", "")
+	require.NoError(t, client.SetCredentials(sdk.UsernamePassword{Username: "admin", Password: "password"}))
+
+	config := &web.MinerConfig{MinerMode: "1", BitmainWorkMode: web.BitmainWorkModeStart}
+	wantConfig := &web.MinerConfig{MinerMode: "1", BitmainWorkMode: web.BitmainWorkModeLowPower}
+	gomock.InOrder(
+		mockWebClient.EXPECT().GetMinerConfig(gomock.Any(), gomock.Any()).Return(config, nil),
+		mockWebClient.EXPECT().GetSystemInfo(gomock.Any(), gomock.Any()).Return(&web.SystemInfo{SerialNumber: "original"}, nil),
+		mockWebClient.EXPECT().SetMinerConfig(gomock.Any(), gomock.Any(), wantConfig).Return(nil),
+	)
+	require.NoError(t, client.SetPowerMode(t.Context(), web.BitmainWorkModeLowPower))
+
+	mockWebClient.EXPECT().GetMinerConfig(gomock.Any(), gomock.Any()).Return(nil, sdk.NewErrorAuthenticationFailed("miner"))
+	err := client.SetPowerMode(t.Context(), web.BitmainWorkModeStart)
+	evidence := sdk.WriteEvidence(err)
+	require.Equal(t, sdk.WriteNotDispatched, evidence.GetReason())
+	require.Equal(t, string(sdk.WriteReasonAuthenticationFailed), evidence.GetMetadata()["reason"])
+}
+
+func TestClient_BlinkLEDChecksIdentityAgainBeforeDelayedWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		mockWebClient, _ := setupMockWebClient(t)
+		client := createTestClientWithMocks(t, mockWebClient, nil)
+		client.BindDeviceIdentity("original", "")
+		require.NoError(t, client.SetCredentials(sdk.UsernamePassword{Username: "admin", Password: "password"}))
+		gomock.InOrder(
+			mockWebClient.EXPECT().GetSystemInfo(gomock.Any(), gomock.Any()).Return(&web.SystemInfo{SerialNumber: "original"}, nil),
+			mockWebClient.EXPECT().StartBlink(gomock.Any(), gomock.Any()).Return(nil),
+			mockWebClient.EXPECT().GetSystemInfo(gomock.Any(), gomock.Any()).Return(&web.SystemInfo{SerialNumber: "replacement"}, nil),
+		)
+
+		require.NoError(t, client.BlinkLED(t.Context(), time.Second))
+		time.Sleep(time.Second)
+		synctest.Wait()
+	})
 }
 
 func TestClient_BlinkLED(t *testing.T) {

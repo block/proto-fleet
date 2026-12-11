@@ -886,67 +886,6 @@ func proxyPathFor(apiVersion string, method string, rest string) (string, bool) 
 	return proxyPath, path.Clean(proxyPath) == proxyPath
 }
 
-// v2Endpoint describes an allowed method and path. A single-segment wildcard
-// is used only for hashboard/module identifiers, never for control names.
-// Fleet authorization is required independently of miner bearer authentication.
-type v2Endpoint struct {
-	method       string
-	rest         string
-	requiresAuth bool
-	// nil keeps unclassified operations conservative; zero is StartMining.
-	commandKind *commandtype.Type
-}
-
-// proxyPath returns the canonical upstream path this endpoint forwards to.
-func (e v2Endpoint) proxyPath() string {
-	return "/api/v2/" + e.rest
-}
-
-// Board detail shares its path prefix with named control operations.
-const macOctetPattern = "[0-9a-fA-F][0-9a-fA-F]"
-
-// v2AllowlistedEndpoints is the single source of truth for which MDK v2
-// endpoints the proxy accepts, their miner authentication, and any qualified
-// synchronous command contract. Unclassified mutations retain recovery evidence.
-// CT1 endpoints do not use MDK v1 login; Fleet still authenticates the caller,
-// validates the miner target, and checks the operation permissions.
-var v2AllowlistedEndpoints = []v2Endpoint{
-	{method: http.MethodGet, rest: "system/info", requiresAuth: false},
-	{method: http.MethodGet, rest: "system/status", requiresAuth: false},
-	{method: http.MethodGet, rest: "container/map", requiresAuth: false},
-	{method: http.MethodGet, rest: "mining/status", requiresAuth: false},
-	{method: http.MethodGet, rest: "mining/target-power", requiresAuth: false},
-	{method: http.MethodGet, rest: "telemetry/container", requiresAuth: false},
-	{method: http.MethodGet, rest: "telemetry/container/alarms", requiresAuth: false},
-	{method: http.MethodGet, rest: "telemetry/container/events", requiresAuth: false},
-	{method: http.MethodGet, rest: "telemetry/timeseries", requiresAuth: false},
-	{method: http.MethodGet, rest: "telemetry/shares/history", requiresAuth: false},
-	{method: http.MethodGet, rest: "pools", requiresAuth: false},
-	{method: http.MethodGet, rest: "pools/diagnostics", requiresAuth: false},
-	{method: http.MethodGet, rest: "power/container/controls", requiresAuth: false},
-	{method: http.MethodGet, rest: "hashboards/" + strings.Repeat(macOctetPattern+":", 5) + macOctetPattern, requiresAuth: false},
-	{method: http.MethodGet, rest: "hashboards/*/asics", requiresAuth: false},
-	{method: http.MethodPut, rest: "mining/target-power", requiresAuth: false, commandKind: new(commandtype.SetPowerTarget)},
-	{method: http.MethodPost, rest: "mining/start", requiresAuth: false, commandKind: new(commandtype.StartMining)},
-	{method: http.MethodPost, rest: "mining/stop", requiresAuth: false, commandKind: new(commandtype.StopMining)},
-	{method: http.MethodPost, rest: "mining/scoped/start", requiresAuth: false, commandKind: new(commandtype.SetTankMining)},
-	{method: http.MethodPost, rest: "mining/scoped/stop", requiresAuth: false, commandKind: new(commandtype.SetTankMining)},
-	{method: http.MethodPost, rest: "hashboards/identify-led", requiresAuth: false},
-	{method: http.MethodPost, rest: "mining/isolation", requiresAuth: false},
-	{method: http.MethodPost, rest: "modules/*/run-in", requiresAuth: false},
-	{method: http.MethodPost, rest: "power/container/controls/coolant_pump", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/controls/dry_cooler", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/controls/dry_cooler_auto", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/controls/tank_led_light", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/controls/air_conditioner_1", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/controls/air_conditioner_2", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/setpoints/coolant_pump_speed_hz", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/setpoints/dry_cooler_auto_temp_c", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/setpoints/dry_cooler_manual_speed_percent", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/setpoints/air_conditioner_1_temp_c", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-	{method: http.MethodPost, rest: "power/container/setpoints/air_conditioner_2_temp_c", requiresAuth: false, commandKind: new(commandtype.SetContainerControl)},
-}
-
 // lookupV2Endpoint returns the allowlisted v2 endpoint for a {method, rest}, if
 // any.
 func lookupV2Endpoint(method string, rest string) (v2Endpoint, bool) {
@@ -1022,6 +961,11 @@ func isWriteMethod(method string) bool {
 // installs can reboot the miner, so they require both firmware-update and
 // reboot, matching the direct Fleet command path (command/handler.go).
 func permissionsFor(method string, proxyPath string) []string {
+	// MDK v2 routes are default-deny and carry their permissions in the
+	// allowlist table, which also defines the embedded capabilities.
+	if permissions, ok := v2EndpointPermissions(method, proxyPath); ok {
+		return permissions
+	}
 	// Reads: log retrieval gets its own permission; everything else is a plain
 	// read. Gate the logs prefix to read methods so a write under that prefix
 	// falls through to the mutating switch below rather than being authorized
@@ -1034,25 +978,6 @@ func permissionsFor(method string, proxyPath string) []string {
 	}
 
 	switch {
-	case proxyPath == "/api/v2/mining/scoped/start" || proxyPath == "/api/v2/mining/start":
-		return []string{authz.PermMinerStartMining}
-	case proxyPath == "/api/v2/mining/scoped/stop" || proxyPath == "/api/v2/mining/stop":
-		return []string{authz.PermMinerStopMining}
-	case proxyPath == "/api/v2/hashboards/identify-led":
-		return []string{authz.PermMinerBlinkLED}
-	case proxyPath == "/api/v2/mining/isolation":
-		// Clearing isolation re-aligns boards with the cluster's mining intent,
-		// which can either start or stop mining.
-		return []string{authz.PermMinerStartMining, authz.PermMinerStopMining}
-	case proxyPath == "/api/v2/mining/target-power":
-		return []string{authz.PermMinerSetPowerTarget}
-	case strings.HasPrefix(proxyPath, "/api/v2/modules/") && strings.HasSuffix(proxyPath, "/run-in") && strings.Count(proxyPath, "/") == 5:
-		return []string{authz.PermMinerStartMining, authz.PermMinerStopMining, authz.PermMinerSetPowerTarget}
-	case proxyPath == "/api/v2/power/container/controls/tank_led_light":
-		return []string{authz.PermMinerBlinkLED}
-	case strings.HasPrefix(proxyPath, "/api/v2/power/container/controls/") ||
-		strings.HasPrefix(proxyPath, "/api/v2/power/container/setpoints/"):
-		return []string{authz.PermMinerSetCoolingMode}
 	case method == http.MethodPost && proxyPath == "/api/v1/timeseries":
 		return []string{authz.PermMinerRead}
 	case strings.HasPrefix(proxyPath, "/api/v1/pools"):

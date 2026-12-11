@@ -1,6 +1,6 @@
 // Route import factories + prefetch tier definitions for the protoFleet
 // shell. Lives in a router-independent module so consumers (App,
-// SingleMinerWrapper, settings layout) can import tiers without
+// EmbeddedDeviceWrapper, settings layout) can import tiers without
 // creating a cycle through router.tsx — the router statically imports
 // those same component files to build the route tree.
 //
@@ -47,10 +47,6 @@ export const importSettingsAlerts = () => import("@/protoFleet/features/alerts/p
 export const importSettingsIntegrations = () => import("@/protoFleet/features/settings/components/ApiKeys");
 export const importSettingsUpdates = () => import("@/protoFleet/features/updates/components/Updates");
 export const importSiteDetailPage = () => import("@/protoFleet/features/sites/pages/SiteDetailPage");
-export const importTankPage = () => import("@/protoFleet/features/containers/pages/TankPage");
-export const importModulePage = () => import("@/protoFleet/features/containers/pages/ModulePage");
-export const importContainerPage = () => import("@/protoFleet/features/containers/pages/ContainerPage");
-export const importControllerLogsPage = () => import("@/protoFleet/features/containers/pages/ControllerLogsPage");
 export const importBuildingPage = () => import("@/protoFleet/features/buildings/pages/BuildingPage");
 export const importFleetLayout = () => import("@/protoFleet/features/fleetManagement/components/FleetLayout");
 export const importFleetBuildingsPage = () => import("@/protoFleet/features/fleetManagement/pages/FleetBuildingsPage");
@@ -67,8 +63,6 @@ export const globalRoutePrefetch: readonly RouteImporter[] = [
   importFleetLayout,
   importMiners,
   importRacksPage,
-  importTankPage,
-  importModulePage,
   importFleetBuildingsPage,
   importFleetSitesPage,
   importFleetInfraPage,

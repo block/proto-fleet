@@ -79,7 +79,7 @@ const AccountAssetDetail = () => {
           />
           {canChangePools ? (
             <div>
-              <Button variant="secondary" text="Edit pool" onClick={() => setChangingPools(true)} />
+              <Button variant="secondary" text="Edit pool configuration" onClick={() => setChangingPools(true)} />
             </div>
           ) : null}
           <div>

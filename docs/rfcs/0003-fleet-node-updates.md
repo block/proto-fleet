@@ -3,7 +3,7 @@
 - **Status**: draft
 - **Author(s)**: Rongxin (@rl-block)
 - **Created**: 2026-10-21
-- **Last updated**: 2026-11-05
+- **Last updated**: 2026-11-25
 
 ## Summary
 
@@ -138,7 +138,7 @@ Each Fleet Node release gains a signature file. The signed statement binds the a
 The phase 1 signing model is intentionally simple:
 
 - A single release-signing key signs Fleet Node release statements.
-- Phase 1 supports one publishing repository, `block/proto-fleet`, and only its release workflow can use the key. Releases from `btc-mining/proto-fleet-internal`, including its `-internal.N` builds, are not signed. Nodes running them show as needing a manual update, and moving such a Node to `block/proto-fleet` uses the documented manual pin-repair fix.
+- Phase 1 supports one publishing repository, `block/proto-fleet`, and only its release workflow can use the key. Releases from the archived `btc-mining/proto-fleet-internal` repository, including its `-internal.N` builds, are not signed. Nodes running them show as needing a manual update. To move such a Node to `block/proto-fleet`, use the installer's [`migrate-to-public` command](../../deployment-files/README.md#migrate-an-internal-fleet-node-to-the-public-repository).
 - The private key lives in the production AWS KMS and is used only by protected release workflows. Only tags that pass the release workflow's on-main gate (final releases and `-rc.N` candidates) are signed; branch test builds are not.
 - Each Node binary pins the public key.
 - Planned key replacement uses a transition release signed with the outgoing key. Its Node binaries pin the replacement key, and its Fleet build accepts both keys at ingest. Operators upgrade Fleet, roll the transition release out to Nodes, and sign later releases with the replacement key. A later Fleet release drops the outgoing key once no Node reports trusting only it. Emergency replacement uses the manual bootstrap path below.

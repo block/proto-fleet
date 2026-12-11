@@ -54,7 +54,7 @@ function ContainerSystemControlCards({
   sections = ALL_SECTIONS,
   form,
 }: Omit<ContainerSystemControlsProps, "onRead"> & { form: ContainerControlsForm }) {
-  const { adapter, isFleetHosted } = useMinerHosting();
+  const { adapter } = useMinerHosting();
   const unit = useTemperatureUnit();
   const {
     controls,
@@ -143,9 +143,7 @@ function ContainerSystemControlCards({
       <Switch
         ariaLabel="Main circuit breaker closed"
         checked={breakerClosed === true}
-        disabled={
-          controlPending || breakerClosed === undefined || isFleetHosted || !adapter?.setMainCircuitBreakerState
-        }
+        disabled={controlPending || breakerClosed === undefined || !adapter?.setMainCircuitBreakerState}
         setChecked={() =>
           setPowerConfirmation({
             name: MAIN_BREAKER,
@@ -278,7 +276,9 @@ function ContainerSystemControlCards({
   const coolerManageable = (hasControl("dry_cooler_auto") || coolerSetpoint) && automatic !== undefined;
   const saveCooler = async (auto: boolean, item: Setpoint | undefined, text: string | undefined) => {
     // The mode follows only a confirmed target; an accepted but unread save keeps the modal open.
-    if (item && text !== undefined && !(await saveSetpoint(item, text))) return false;
+    // A failed save here reports that the mode command was not sent.
+    const modeChange = hasControl("dry_cooler_auto") && auto !== automatic;
+    if (item && text !== undefined && !(await saveSetpoint(item, text, undefined, { modeChange }))) return false;
     // Always offered to `save`: it compares against the latest read, which the setpoint's confirming
     // read may just have changed, where this closure still holds the mode from before the save.
     return hasControl("dry_cooler_auto") ? save("dry_cooler_auto", auto, "Mode") : true;
@@ -335,7 +335,8 @@ function ContainerSystemControlCards({
           ? card("Main circuit breaker", [MAIN_BREAKER], {
               note: [
                 "Affects the whole container.",
-                isFleetHosted ? "Changing the breaker needs a direct connection to the controller." : undefined,
+                // A host policy removes the command when the caller cannot send it.
+                adapter?.setMainCircuitBreakerState ? undefined : "This connection cannot change the breaker.",
               ]
                 .filter(Boolean)
                 .join(" "),

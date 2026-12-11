@@ -18,7 +18,8 @@ interface UsePollProps {
   params?: any;
   /** When true, schedule recurring fetches after each response. When false, only the initial fetch runs. */
   poll?: boolean;
-  pollIntervalMs?: number;
+  /** A function chooses the next delay after a response; undefined stops until refetch or visibility recovery. */
+  pollIntervalMs?: number | (() => number | undefined);
   /** Gates the entire hook. When false, no fetches or polls run at all. @default true */
   enabled?: boolean;
   /**
@@ -127,7 +128,8 @@ const usePoll = ({
     // polling is enabled.
     const scheduleNext = () => {
       if (alive && poll && !isPaused()) {
-        timeoutId = setTimeout(fetchNow, pollIntervalMs);
+        const delay = typeof pollIntervalMs === "function" ? pollIntervalMs() : pollIntervalMs;
+        if (delay !== undefined) timeoutId = setTimeout(fetchNow, delay);
       }
     };
 

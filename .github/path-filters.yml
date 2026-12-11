@@ -16,6 +16,8 @@
 global: &global
   - .github/path-filters.yml
   - .github/workflows/pr-gate.yml
+  # Each job runs the action versions that this lockfile pins.
+  - .github/workflows/actions.lock
   - .github/actions/hermit-setup/**
   - bin/**
   - hermit-packages/**
@@ -215,6 +217,7 @@ developer_workflows:
   - lefthook.yml
   - scripts/check-changed.sh
   - scripts/check-changed_test.sh
+  - scripts/test-db.sh
   # scripts/check-changed_test.sh renders the fleetnode UI-test Compose overlay.
   - server/docker-compose*.yaml
 

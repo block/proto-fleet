@@ -154,10 +154,11 @@ func (i *AuthInterceptor) authenticate(ctx context.Context, procedure string, re
 	if err != nil {
 		return ctx, err
 	}
-	if _, selected := hostedaccounts.RequestAccountID(ctx); !selected && requiresSelectedAccount(procedure) {
+	_, selected := hostedaccounts.RequestAccountID(ctx)
+	if !selected && requiresSelectedAccount(procedure) {
 		return ctx, fleeterror.NewForbiddenError("account endpoints require an explicitly selected account workspace")
 	}
-	if _, selected := hostedaccounts.RequestAccountID(ctx); selected && !allowsSelectedAccount(procedure) {
+	if selected && !allowsSelectedAccount(procedure) {
 		return ctx, fleeterror.NewForbiddenError("this endpoint is not available in an account workspace")
 	}
 	// Only explicitly classified account operations accept bounded machine keys.
@@ -183,6 +184,11 @@ func (i *AuthInterceptor) authenticate(ctx context.Context, procedure string, re
 		return ctx, nil
 	}
 	_, sessionOnly := i.sessionOnlyList[procedure]
+	// Account keys always select an account and organization keys never may,
+	// so in a workspace this restricts API keys to the account-key allowlist.
+	if selected && !allowsAccountKey(procedure) {
+		sessionOnly = true
+	}
 	return i.authenticateRequest(ctx, requestHeader, sessionOnly)
 }
 
@@ -225,6 +231,7 @@ func requiresSelectedAccount(procedure string) bool {
 		hostedv1connect.HostedAccountServiceGetAccountAssetDetailProcedure,
 		hostedv1connect.HostedAccountServiceGetAccountMiningSummaryProcedure,
 		hostedv1connect.HostedAccountServiceListAccountAssetsProcedure,
+		hostedv1connect.HostedAccountServiceListAccountAssetDiscrepanciesProcedure,
 		hostedv1connect.HostedAccountServiceAssignAccountAssetsProcedure,
 		hostedv1connect.HostedAccountServiceReplaceAccountHashboardProcedure:
 		return true
@@ -233,6 +240,9 @@ func requiresSelectedAccount(procedure string) bool {
 	}
 }
 
+// allowsAccountKey is the complete list of RPCs an account key may call.
+// SetDefaultConfiguration is excluded: only an interactive user selects the
+// pool that receives work from newly admitted equipment.
 func allowsAccountKey(procedure string) bool {
 	switch procedure {
 	case poolconfigurationsv1connect.PoolConfigurationServiceCreateConfigurationProcedure,
@@ -293,6 +303,7 @@ func allowsSelectedAccount(procedure string) bool {
 		hostedv1connect.HostedAccountServiceGetAccountAssetDetailProcedure,
 		hostedv1connect.HostedAccountServiceGetAccountMiningSummaryProcedure,
 		hostedv1connect.HostedAccountServiceListAccountAssetsProcedure,
+		hostedv1connect.HostedAccountServiceListAccountAssetDiscrepanciesProcedure,
 		hostedv1connect.HostedAccountServiceAssignAccountAssetsProcedure,
 		hostedv1connect.HostedAccountServiceReplaceAccountHashboardProcedure,
 		hostedv1connect.HostedAccountServiceCreateAccountKeyProcedure,
@@ -479,13 +490,14 @@ func (i *AuthInterceptor) authenticateWithSession(ctx context.Context, requestHe
 	}
 
 	info := &session.Info{
-		AuthMethod:     session.AuthMethodSession,
-		SessionID:      sess.SessionID,
-		UserID:         sess.UserID,
-		OrganizationID: sess.OrganizationID,
-		ExternalUserID: user.UserID,
-		Username:       user.Username,
-		Role:           roleName,
+		AuthMethod:        session.AuthMethodSession,
+		SessionID:         sess.SessionID,
+		SessionDatabaseID: sess.ID,
+		UserID:            sess.UserID,
+		OrganizationID:    sess.OrganizationID,
+		ExternalUserID:    user.UserID,
+		Username:          user.Username,
+		Role:              roleName,
 	}
 
 	return i.loadEffectivePermissions(ctx, info)

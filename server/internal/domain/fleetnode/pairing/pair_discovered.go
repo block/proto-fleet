@@ -82,27 +82,10 @@ func (s *Service) resolvePairTargetsPage(ctx context.Context, fleetNodeID, orgID
 // Unsupported/unsatisfiable filters return no targets so the caller can safely
 // leave those requests to the server-local pairing path.
 func (s *Service) ResolvePairTargetsByFilterPage(ctx context.Context, fleetNodeID, orgID int64, filter *minercommandv1.DeviceFilter, credentials *pairingpb.Credentials, cursorID *int64) ([]*pairingpb.FleetNodePairTarget, *int64, error) {
-	if filter == nil || unsupportedFleetNodePairFilter(filter) {
-		return nil, nil, nil
-	}
-	statuses, supported := pairingStatusFilterValues(filter.GetPairingStatus())
-	if !supported {
-		return nil, nil, nil
-	}
-
-	usableCredentials := credentials != nil && credentials.Password != nil
-	excludeAuthNeeded := !usableCredentials
 	limit := int64(MaxPairBatch)
-	candidates, err := s.store.ListFleetNodeDiscoveredDevices(ctx, orgID, &fleetNodeID, FleetNodeDiscoveredDeviceFilter{
-		PairingStatuses:   statuses,
-		Models:            nonEmptyStrings(filter.GetModels()),
-		Manufacturers:     nonEmptyStrings(filter.GetManufacturers()),
-		CursorID:          cursorID,
-		Limit:             &limit,
-		ExcludeAuthNeeded: excludeAuthNeeded,
-	})
+	candidates, err := s.listPairCandidatesByFilter(ctx, &fleetNodeID, orgID, filter, credentials, FleetNodeDiscoveredDeviceFilter{CursorID: cursorID, Limit: &limit})
 	if err != nil {
-		return nil, nil, fleeterror.LogInternal(component, "list pair candidates", clientErrList, err)
+		return nil, nil, err
 	}
 	var nextCursor *int64
 	if len(candidates) == MaxPairBatch {
@@ -110,6 +93,41 @@ func (s *Service) ResolvePairTargetsByFilterPage(ctx context.Context, fleetNodeI
 		nextCursor = &last
 	}
 	return pairTargetsFromDiscoveredDevices(candidates), nextCursor, nil
+}
+
+// ListDiscoveredPairCandidateIDs lists matching discovery identifiers across
+// the organization, including those from disconnected Fleet Nodes.
+func (s *Service) ListDiscoveredPairCandidateIDs(ctx context.Context, orgID int64, filter *minercommandv1.DeviceFilter, credentials *pairingpb.Credentials) ([]string, error) {
+	candidates, err := s.listPairCandidatesByFilter(ctx, nil, orgID, filter, credentials, FleetNodeDiscoveredDeviceFilter{})
+	if err != nil {
+		return nil, err
+	}
+	identifiers := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		identifiers = append(identifiers, candidate.DeviceIdentifier)
+	}
+	return identifiers, nil
+}
+
+func (s *Service) listPairCandidatesByFilter(ctx context.Context, fleetNodeID *int64, orgID int64, filter *minercommandv1.DeviceFilter, credentials *pairingpb.Credentials, queryFilter FleetNodeDiscoveredDeviceFilter) ([]FleetNodeDiscoveredDevice, error) {
+	if filter == nil || unsupportedFleetNodePairFilter(filter) {
+		return nil, nil
+	}
+	statuses, supported := pairingStatusFilterValues(filter.GetPairingStatus())
+	if !supported {
+		return nil, nil
+	}
+
+	usableCredentials := credentials != nil && credentials.Password != nil
+	queryFilter.PairingStatuses = statuses
+	queryFilter.Models = nonEmptyStrings(filter.GetModels())
+	queryFilter.Manufacturers = nonEmptyStrings(filter.GetManufacturers())
+	queryFilter.ExcludeAuthNeeded = !usableCredentials
+	candidates, err := s.store.ListFleetNodeDiscoveredDevices(ctx, orgID, fleetNodeID, queryFilter)
+	if err != nil {
+		return nil, fleeterror.LogInternal(component, "list pair candidates", clientErrList, err)
+	}
+	return candidates, nil
 }
 
 func nonEmptyStrings(values []string) []string {

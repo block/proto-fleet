@@ -10,41 +10,6 @@ import (
 	"time"
 )
 
-const reconcileHostedHashboardReplacements = `-- name: ReconcileHostedHashboardReplacements :exec
-WITH locked_organization AS MATERIALIZED (
- SELECT id FROM organization WHERE id=$1::bigint AND deleted_at IS NULL
- FOR NO KEY UPDATE SKIP LOCKED
-), locked_fence AS MATERIALIZED (
- SELECT f.device_id,f.organization_id FROM device_write_fence f
- JOIN locked_organization o ON o.id=f.organization_id
- WHERE f.device_id=$2::bigint
- FOR UPDATE OF f SKIP LOCKED
-), locked_state AS MATERIALIZED (
- SELECT s.device_id FROM container_mining_group_state s
- JOIN locked_fence f ON f.device_id=s.device_id AND f.organization_id=s.organization_id
- FOR UPDATE OF s SKIP LOCKED
-)
-SELECT CASE WHEN EXISTS (SELECT 1 FROM locked_state) THEN
- CASE WHEN ct1_hashboard_allocation_ready($1::bigint,$2::bigint)
-  THEN reconcile_hosted_hashboard_replacements($1::bigint,$2::bigint,$3::timestamptz)
-  ELSE 0 END
- ELSE 0 END
-`
-
-type ReconcileHostedHashboardReplacementsParams struct {
-	OrganizationID int64
-	DeviceID       int64
-	ObservedAt     time.Time
-}
-
-// Keep accepted inventory even when physical admission or mode publication is
-// busy. Match admission order: organization, fence, then mode state. Retain
-// those locks through transfer, or defer replacement when any lock is busy.
-func (q *Queries) ReconcileHostedHashboardReplacements(ctx context.Context, arg ReconcileHostedHashboardReplacementsParams) error {
-	_, err := q.exec(ctx, q.reconcileHostedHashboardReplacementsStmt, reconcileHostedHashboardReplacements, arg.OrganizationID, arg.DeviceID, arg.ObservedAt)
-	return err
-}
-
 const recordHostedHashboardInventory = `-- name: RecordHostedHashboardInventory :exec
 UPDATE container_inventory
 SET hashboard_inventory_order=nextval('hosted_hashboard_allocation_order'),

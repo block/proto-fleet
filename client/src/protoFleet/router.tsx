@@ -3,15 +3,13 @@ import { lazy, ReactNode } from "react";
 import { createBrowserRouter, LoaderFunction, LoaderFunctionArgs, Navigate, Outlet, redirect } from "react-router-dom";
 
 import App from "./components/App";
-import SingleMinerWrapper from "./components/SingleMinerWrapper";
+import EmbeddedDeviceWrapper from "./components/EmbeddedDeviceWrapper";
 import {
   importAccountInvitation,
   importAccountRoutes,
   importActivityPage,
   importAuth,
   importBuildingPage,
-  importContainerPage,
-  importControllerLogsPage,
   importDashboard,
   importEnergyPage,
   importFleetBuildingsPage,
@@ -24,7 +22,6 @@ import {
   importMaintenancePage,
   importMiners,
   importMinersPage,
-  importModulePage,
   importOnboardingSettingsPage,
   importRackOverviewPage,
   importRacksPage,
@@ -44,7 +41,6 @@ import {
   importSettingsTeam,
   importSettingsUpdates,
   importSiteDetailPage,
-  importTankPage,
   importUpdatePassword,
   importWelcomePage,
 } from "./routePrefetch";
@@ -65,7 +61,7 @@ import {
 import { type ActiveSite, sanitizeActiveSite } from "@/protoFleet/store/types/activeSite";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 // eslint-disable-next-line no-restricted-imports -- Fleet shell embeds the protoOS single-miner experience
-import { routerConfig as singleMinerRoutes } from "@/protoOS/router";
+import { embeddedModuleRoute, routerConfig as singleMinerRoutes } from "@/protoOS/router";
 
 // Route import factories and prefetch tier arrays live in
 // `routePrefetch.ts` so consumers can import the tiers without a cycle
@@ -104,10 +100,6 @@ const SettingsIntegrations = lazy(importSettingsIntegrations);
 const SettingsUpdates = lazy(importSettingsUpdates);
 const SiteDetailPage = lazy(importSiteDetailPage);
 const BuildingPage = lazy(importBuildingPage);
-const TankPage = lazy(importTankPage);
-const ModulePage = lazy(importModulePage);
-const ContainerPage = lazy(importContainerPage);
-const ControllerLogsPage = lazy(importControllerLogsPage);
 const FleetLayout = lazy(importFleetLayout);
 const FleetBuildingsPage = lazy(importFleetBuildingsPage);
 const FleetSitesPage = lazy(importFleetSitesPage);
@@ -268,26 +260,22 @@ const router = createBrowserRouter([
   { path: "/sites", loader: sitesRedirectLoader },
   createRoute("/sites/:id", <SiteDetailPage />, { hideShellHeader: true }),
   createRoute("/buildings/:id", <BuildingPage />, { hideShellHeader: true }),
-  createRoute("/containers/:identifier/tanks/:tankId", <TankPage />, { hideShellHeader: true }),
-  createRoute("/containers/:identifier/tanks/:tankId/modules/:moduleId", <ModulePage />, { hideShellHeader: true }),
-  createRoute("/containers/:identifier", <ContainerPage />, { hideShellHeader: true }),
-  createRoute("/containers/:identifier/controller-logs", <ControllerLogsPage />, { hideShellHeader: true }),
 
   createRoute("/maintenance", <MaintenancePage />),
 
-  // Single miner (fullscreen - protoOS routes handle layout). SingleMinerWrapper
+  // Single miner (fullscreen - protoOS routes handle layout). EmbeddedDeviceWrapper
   // wraps the parent Outlet so it stays mounted across tab navigations — the
   // protoOS tabs redirect via loaders, which would otherwise remount it (and
   // replay its open animation) on every tab.
   {
     ...createRoute(
       "/miners/:id",
-      <SingleMinerWrapper>
+      <EmbeddedDeviceWrapper>
         <Outlet />
-      </SingleMinerWrapper>,
+      </EmbeddedDeviceWrapper>,
       { fullscreen: true },
     ),
-    children: singleMinerRoutes,
+    children: [...singleMinerRoutes, embeddedModuleRoute],
   },
 
   createRoute("/accounts/*", <AccountRoutes />, { fullscreen: true }),

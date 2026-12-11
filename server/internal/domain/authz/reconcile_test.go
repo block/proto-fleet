@@ -192,8 +192,8 @@ func TestReconcile_OperatorRevokedSensitivePermStaysRevokedOnRestart(t *testing.
 
 // Catalog growth (a new permission added in a future release) must NOT
 // silently propagate to an existing org's ADMIN or FIELD_TECH. Once
-// the role exists the operator owns it; new permissions only show up
-// when the operator adds them via the role editor.
+// the role exists, reconciliation does not change it; a new permission
+// reaches the role only through a migration.
 func TestReconcile_NewCatalogPermissionDoesNotPropagateToExistingBuiltins(t *testing.T) {
 	db := testutil.GetTestDB(t)
 	ctx := t.Context()

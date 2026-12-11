@@ -59,7 +59,7 @@ func TestRoleReplacementCompletesWhileDeactivationWaits(t *testing.T) {
 	var rolePID int
 	require.NoError(t, roleTx.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&rolePID))
 	observed := &observedDeactivationStore{SQLUserStore: store, locked: make(chan struct{})}
-	svc := domainauth.NewService(store, observed, sqlstores.NewSQLTransactor(f.db), nil, nil, nil, nil, authz.NewPermissionResolver(f.db))
+	svc := domainauth.NewService(store, observed, sqlstores.NewSQLTransactor(f.db), nil, nil, authz.NewPermissionResolver(f.db))
 	deactivateCtx := authn.SetInfo(ctx, &session.Info{UserID: f.host, OrganizationID: f.org, ExternalUserID: host.UserID, Username: host.Username})
 	finished := make(chan error, 1)
 	go func() {
@@ -119,7 +119,7 @@ func TestDeactivationPreservesRetryableOrganizationLockErrors(t *testing.T) {
 	target, err := store.GetUserByID(t.Context(), f.user)
 	require.NoError(t, err)
 	retrying := &retryingDeactivationStore{SQLUserStore: store}
-	svc := domainauth.NewService(store, retrying, sqlstores.NewSQLTransactor(f.db), nil, nil, nil, nil, authz.NewPermissionResolver(f.db))
+	svc := domainauth.NewService(store, retrying, sqlstores.NewSQLTransactor(f.db), nil, nil, authz.NewPermissionResolver(f.db))
 	ctx := authn.SetInfo(t.Context(), &session.Info{UserID: f.host, OrganizationID: f.org, ExternalUserID: host.UserID, Username: host.Username})
 	_, err = svc.DeactivateUser(ctx, &authv1.DeactivateUserRequest{UserId: target.UserID})
 	require.NoError(t, err)
@@ -147,7 +147,7 @@ func TestDeactivationPreservesRetryableEligibilityLockErrors(t *testing.T) {
 	target, err := store.GetUserByID(t.Context(), f.user)
 	require.NoError(t, err)
 	retrying := &retryingOrganizationEligibilityStore{SQLUserStore: store}
-	svc := domainauth.NewService(store, retrying, sqlstores.NewSQLTransactor(f.db), nil, nil, nil, nil, authz.NewPermissionResolver(f.db))
+	svc := domainauth.NewService(store, retrying, sqlstores.NewSQLTransactor(f.db), nil, nil, authz.NewPermissionResolver(f.db))
 	ctx := authn.SetInfo(t.Context(), &session.Info{UserID: f.host, OrganizationID: f.org, ExternalUserID: host.UserID, Username: host.Username})
 	_, err = svc.DeactivateUser(ctx, &authv1.DeactivateUserRequest{UserId: target.UserID})
 	require.NoError(t, err)

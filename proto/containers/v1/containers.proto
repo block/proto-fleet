@@ -39,6 +39,10 @@ service ContainerService {
   // Requires miner:download_logs at the container's site.
   rpc GetControllerLogs(GetControllerLogsRequest) returns (GetControllerLogsResponse);
   rpc ListControllerAuditEvents(ListControllerAuditEventsRequest) returns (ListControllerAuditEventsResponse);
+  // Sets the Fleet display name of one container. The name is stored in Fleet
+  // only; the controller does not receive it. Requires miner:rename at the
+  // container's current site.
+  rpc RenameContainer(RenameContainerRequest) returns (RenameContainerResponse);
 }
 message ListContainerPlacementsRequest {}
 message ListContainerPlacementsResponse {
@@ -73,7 +77,28 @@ message ContainerHA {
  bool degraded = 2;
  bool stale = 3;
 }
+// Last successful observation for display only. Writes must validate current state.
+message MiningGroupObservation {
+  bool supported = 1;
+  bool enabled = 2;
+  google.protobuf.Timestamp observed_at = 3;
+  string status = 4;
+  bool can_resume_deactivation = 5;
+}
+
 message Container {
+ MiningGroupObservation mining_groups = 24;
+ // The device is paired, uses the proto driver, and the Fleet miner proxy can
+ // reach it directly. Same rule as the miner list embedded web view.
+ bool embedded_web_view_available = 25;
+ // Embedded ProtoOS write functions that the caller holds at the container site.
+ // The miner proxy authorizes each request again; this list only hides controls
+ // that the proxy would reject.
+ repeated EmbeddedCapability embedded_capabilities = 26;
+ // The caller can read the controller logs at the container site.
+ bool can_read_controller_logs = 27;
+ // The caller can read the controller audit trail at the container site.
+ bool can_read_controller_audit = 28;
  // Latest accepted board inventory without physical placement.
  repeated UnlocatedHashboard unlocated_boards = 23;
  // Missing or stale HA evidence must be shown as degraded redundancy.
@@ -109,6 +134,25 @@ message Container {
   bool stale = 10;
 
 }
+// A group of embedded ProtoOS write routes that the miner proxy authorizes with
+// the same permissions at the device site.
+enum EmbeddedCapability {
+  EMBEDDED_CAPABILITY_UNSPECIFIED = 0;
+  // Start, stop, and isolation for the container, tanks, modules, and boards.
+  EMBEDDED_CAPABILITY_MINING = 1;
+  // Hashboard identify LEDs.
+  EMBEDDED_CAPABILITY_IDENTIFY = 2;
+  EMBEDDED_CAPABILITY_POWER_TARGET = 3;
+  // Plant controls and setpoints, including tank lights.
+  EMBEDDED_CAPABILITY_PLANT_CONTROLS = 4;
+  EMBEDDED_CAPABILITY_PLANT_ALARMS = 5;
+  EMBEDDED_CAPABILITY_FAN_REVERSAL = 6;
+  EMBEDDED_CAPABILITY_MAIN_BREAKER = 7;
+  EMBEDDED_CAPABILITY_POWER_FEEDS = 8;
+  EMBEDDED_CAPABILITY_MODULE_VOLTAGE = 9;
+  EMBEDDED_CAPABILITY_RUN_IN = 10;
+}
+
 message TankHealth {
   int32 position = 1;
   int32 hashing_count = 2;
@@ -626,4 +670,16 @@ message UnlocatedHashboard {
  bool issues_known = 10;
  optional double power_w = 11;
  optional double efficiency_jh = 12;
+}
+message RenameContainerRequest {
+  string device_identifier = 1 [(buf.validate.field).string = {min_len: 1, max_len: 255}];
+  // The server removes leading and trailing spaces. An empty name clears the
+  // custom name and restores the generated name. The server rejects a name
+  // that contains control characters.
+  string name = 2 [(buf.validate.field).string = {max_len: 100}];
+}
+message RenameContainerResponse {
+  // Display name after the change. This is the generated name when the custom
+  // name was cleared.
+  string name = 1;
 }

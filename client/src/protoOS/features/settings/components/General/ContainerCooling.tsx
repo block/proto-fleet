@@ -41,6 +41,9 @@ const ContainerCooling = () => {
   const controls: ContainerSettings["controls"] = settings?.supported ? settings.controls : unavailableControls;
   const setpoints: ContainerSettings["setpoints"] = settings?.supported ? settings.setpoints : unavailableSetpoints;
   const canEdit = settings?.supported === true && !unavailable;
+  // A host policy removes the setters that the caller cannot use; the readings stay.
+  const canEditControls = canEdit && !!adapter?.setContainerControl;
+  const canEditSetpoints = canEdit && !!adapter?.setContainerSetpoint;
 
   const refresh = useCallback(
     async (signal?: AbortSignal) => {
@@ -127,7 +130,7 @@ const ContainerCooling = () => {
             <span>
               {unavailable || setting.enabled === undefined ? "—" : plantControlState(setting.name, setting.enabled)}
             </span>
-            {canEdit ? (
+            {canEditControls ? (
               <Button
                 variant="textOnly"
                 text="Edit"
@@ -145,7 +148,7 @@ const ContainerCooling = () => {
                 ? "—"
                 : `${displayValue(setting.value, setting.unit)} ${displayUnit(setting.unit) ?? ""}`}
             </span>
-            {canEdit ? (
+            {canEditSetpoints ? (
               <Button
                 variant="textOnly"
                 text="Edit"

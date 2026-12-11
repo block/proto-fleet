@@ -23,9 +23,20 @@ ORDER BY d.id;
 
 -- name: ListContainers :many
 SELECT d.id, d.device_identifier, d.site_id, d.serial_number,
+ jsonb_build_object('supported',mg.observed->'supported','enabled',mg.observed->'enabled',
+ 'observed_at',mg.observed->'observed_at','status',mg.status,
+ 'can_resume_deactivation',mg.operation_kind='deactivate' AND mg.status='blocked' AND mg.step IS NOT NULL) AS mining_groups,
  ha.observed_at AS ha_observed_at, ha.degraded AS ha_degraded,
        COALESCE(d.custom_name, '')::text AS name,
        COALESCE(s.name, '')::text AS site_name,
+       -- Same eligibility as GetProtoMinerProxyTarget. A node-assigned
+       -- container also needs a live node that relays containers; the
+       -- projection checks that with fleet_node_id.
+       (dp.pairing_status IN ('PAIRED', 'DEFAULT_PASSWORD') AND dd.is_active AND dd.driver_name = 'proto'
+        AND (web_node.device_id IS NULL OR (
+            web_node.fleet_node_id IS NOT NULL
+            AND COALESCE(dd.discovered_by_fleet_node_id = web_node.fleet_node_id, FALSE))))::boolean AS embedded_web_view_available,
+       web_node.fleet_node_id AS web_view_fleet_node_id,
        COALESCE(fans.readings, '[]'::jsonb)::jsonb AS fans,
        COALESCE(plant.metrics, 'null'::jsonb)::jsonb AS plant,
        COALESCE(to_jsonb(controls) || jsonb_build_object('controls', COALESCE(control_states.readings, '[]'::jsonb), 'setpoints', COALESCE(setpoints.readings, '[]'::jsonb)), 'null'::jsonb)::jsonb AS controls,
@@ -36,8 +47,17 @@ FROM device d
 JOIN discovered_device dd ON dd.id = d.discovered_device_id AND dd.org_id = d.org_id
 JOIN device_pairing dp ON dp.device_id = d.id
 LEFT JOIN site s ON s.id = d.site_id AND s.org_id = d.org_id AND s.deleted_at IS NULL
+LEFT JOIN container_mining_group_state mg ON mg.device_id=d.id AND mg.organization_id=d.org_id
 LEFT JOIN container_inventory ci ON ci.device_id = d.id
 LEFT JOIN container_ha_observation ha ON ha.device_id = d.id
+LEFT JOIN LATERAL (
+ -- fleet_node_id is NULL when the assignment has no confirmed node.
+ SELECT fnd.device_id, fn.id AS fleet_node_id
+ FROM fleet_node_device fnd
+ LEFT JOIN fleet_node fn ON fn.id = fnd.fleet_node_id AND fn.org_id = fnd.org_id
+  AND fn.deleted_at IS NULL AND fn.enrollment_status = 'CONFIRMED'
+ WHERE fnd.device_id = d.id AND fnd.org_id = d.org_id
+) web_node ON TRUE
 LEFT JOIN LATERAL (
  SELECT metrics FROM container_plant_metrics WHERE device_id = d.id
  ORDER BY time DESC LIMIT 1
@@ -189,3 +209,14 @@ WHERE d.device_identifier=sqlc.arg('device_identifier') AND d.org_id=sqlc.arg('o
   AND d.deleted_at IS NULL AND dd.deleted_at IS NULL AND dd.is_active
   AND dd.device_class=2 AND dd.driver_name='proto'
   AND dp.pairing_status IN ('PAIRED','DEFAULT_PASSWORD');
+
+-- name: RenameContainer :one
+-- Fleet owns the container display name. An empty name restores the generated
+-- name. The site condition binds the write to the site that was authorized.
+UPDATE device d SET custom_name = NULLIF(sqlc.arg('name')::text, '')
+FROM discovered_device dd
+WHERE dd.id = d.discovered_device_id AND dd.org_id = d.org_id
+  AND d.org_id = sqlc.arg('org_id') AND d.device_identifier = sqlc.arg('device_identifier')
+  AND d.site_id IS NOT DISTINCT FROM sqlc.narg('site_id')::bigint
+  AND d.deleted_at IS NULL AND dd.deleted_at IS NULL AND dd.device_class = 2
+RETURNING COALESCE(NULLIF(d.custom_name, ''), 'Container ' || COALESCE(d.serial_number, ''))::text AS name;

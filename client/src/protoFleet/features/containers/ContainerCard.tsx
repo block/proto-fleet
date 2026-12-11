@@ -1,9 +1,9 @@
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import clsx from "clsx";
 import ContainerActionsMenu from "./ContainerActionsMenu";
 import { containerHealth } from "./containerHealth";
 import { InventoryCell } from "./InventoryCell";
-import { containerDetailPath } from "./useOpenContainerView";
+import { containerViewLink } from "./useOpenEmbeddedView";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import type { InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { HEAT_CLASS } from "@/protoFleet/features/buildings/components/cardHealth";
@@ -18,6 +18,8 @@ export default function ContainerCard({
   inventory?: InventoryItem;
   onUnpaired?: (deviceIdentifier: string) => void;
 }) {
+  const { pathname, search } = useLocation();
+  const link = containerViewLink(container, `${pathname}${search}`);
   const { tanks: states, total, affected, incomplete } = containerHealth(container);
   const className = "flex h-full flex-col rounded-2xl bg-surface-overlay p-5";
   const content = (
@@ -81,13 +83,26 @@ export default function ContainerCard({
   );
   return (
     <div className="relative h-full">
-      <Link
-        className={`${className} transition-opacity hover:opacity-80`}
-        data-testid={`container-card-${container.deviceIdentifier}`}
-        to={containerDetailPath(container)}
-      >
-        {content}
-      </Link>
+      {link ? (
+        <Link
+          className={`${className} transition-opacity hover:opacity-80`}
+          data-testid={`container-card-${container.deviceIdentifier}`}
+          to={link.to}
+          state={link.state}
+          onClick={link.onClick}
+        >
+          {content}
+        </Link>
+      ) : (
+        // Fleet cannot reach the controller, so the container has no view to open.
+        <div
+          className={`${className} opacity-50`}
+          data-testid={`container-card-${container.deviceIdentifier}`}
+          aria-disabled="true"
+        >
+          {content}
+        </div>
+      )}
       <div className="absolute top-4 right-5">
         <ContainerActionsMenu container={container} onUnpaired={onUnpaired} />
       </div>

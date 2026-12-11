@@ -1,5 +1,6 @@
 import { type ModuleColumn, type ModuleListItem, sortableModuleColumns } from "./moduleListModel";
 import { moduleStatuses, statusLabels } from "@/protoOS/features/tanks/tankView";
+import type { TankNode } from "@/protoOS/store/contract";
 import type { ActiveFilters, DropdownFilterItem, FilterItem } from "@/shared/components/List/Filters/types";
 import type { SortDirection } from "@/shared/components/List/types";
 
@@ -28,18 +29,29 @@ export const moduleFilters = (rows: ModuleListItem[]): FilterItem[] => {
       title: "Tanks",
       pluralTitle: "tanks",
       defaultOptionIds: [],
-      options: [...new Map(rows.flatMap((row) => (row.tank ? [[row.tank.id, row.tank] as const] : []))).values()]
-        .sort((a, b) => (a.slot ?? Infinity) - (b.slot ?? Infinity))
-        .map((tank) => ({ id: tank.id, label: tank.label || `Tank ${tank.slot ?? "?"}` })),
+      options: [
+        ...new Map(rows.flatMap((row) => (row.tank ? [[tankFilterValue(row.tank), row.tank] as const] : []))).entries(),
+      ]
+        .sort(([, a], [, b]) => (a.slot ?? Infinity) - (b.slot ?? Infinity))
+        .map(([id, tank]) => ({ id, label: tank.label || `Tank ${tank.slot ?? "?"}` })),
     },
   ];
   return [{ type: "nestedFilterDropdown", value: "all", title: "All filters", children: dropdowns }, ...dropdowns];
 };
 
+// The tank filter value is the controller tank slot, so a Fleet page can link to
+// `?tank=<position>` without the ProtoOS-derived tank ID. Older direct-mode links
+// used the tank ID; matching accepts both.
+export const tankFilterValue = (tank: TankNode) => String(tank.slot ?? tank.id);
+
+const matchesTank = (tank: TankNode | undefined, values: string[]) =>
+  !!tank && (values.includes(tankFilterValue(tank)) || values.includes(tank.id));
+
 export const matchesModuleFilters = (row: ModuleListItem, filters: ActiveFilters) =>
   keys.every((key) => {
     const values = filters.dropdownFilters[key] ?? [];
-    return !values.length || values.includes(key === "tank" ? (row.tank?.id ?? "") : row[key]);
+    if (!values.length) return true;
+    return key === "tank" ? matchesTank(row.tank, values) : values.includes(row[key]);
   });
 
 export const parseModuleListState = (params: URLSearchParams) => {

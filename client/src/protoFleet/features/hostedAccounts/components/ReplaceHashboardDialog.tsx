@@ -13,23 +13,19 @@ import { pushToast, STATUSES } from "@/shared/features/toaster";
 
 const SEARCH_DEBOUNCE_MS = 250;
 
-export const ReplaceHashboardDialog = ({
-  oldBoard,
-  onDismiss,
-  onReplaced,
-  onConflict,
-}: {
-  oldBoard: AccountAsset;
-  onDismiss: () => void;
-  onReplaced: () => void;
-  onConflict: () => void;
-}) => {
-  const { account, client, readOnly } = useRequiredAccountScope();
+// The outgoing board as a durable allocation selection plus a display label, so
+// the picker works both from a full asset row and from a discrepancy review row.
+export type ReplaceableBoard = { id: bigint; revision: bigint; label: string };
+
+// Shared candidate loading for a manual replacement: unallocated, available boards
+// within the old board's policy, searched and paged. Reused by the standalone
+// dialog and the inline discrepancy review step.
+const useReplacementCandidates = (oldBoard: ReplaceableBoard) => {
+  const { account, client } = useRequiredAccountScope();
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [pageToken, setPageToken] = useState("");
   const [loaded, setLoaded] = useState<{ page: ListAccountAssetsResponse; assets: AccountAsset[] } | null>(null);
-  const [replacement, setReplacement] = useState<AccountAsset | null>(null);
   const searchPending = debouncedSearch !== search;
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search), SEARCH_DEBOUNCE_MS);
@@ -62,10 +58,75 @@ export const ReplaceHashboardDialog = ({
   const candidates = visibleAssets.filter(
     (board) => board.available && !board.outsidePolicy && board.id !== oldBoard.id,
   );
-  const canReplace = replacement !== null && !readOnly && !searchPending && query.error === null;
   const loadMore = useCallback(() => {
     if (!query.loading && !query.error && query.data?.nextPageToken) setPageToken(query.data.nextPageToken);
   }, [query.loading, query.error, query.data]);
+  const onSearchChange = (value: string) => {
+    setSearch(value);
+    setLoaded(null);
+    setPageToken("");
+    if (!value) setDebouncedSearch("");
+  };
+  return { candidates, query, searchPending, search, onSearchChange, loadMore };
+};
+
+// Presentational replacement picker: a searchable, paged select of candidate
+// boards. Selecting clears while the search is in flight so a stale choice cannot
+// submit.
+export const ReplacementBoardSelect = ({
+  oldBoard,
+  replacement,
+  onChange,
+}: {
+  oldBoard: ReplaceableBoard;
+  replacement: AccountAsset | null;
+  onChange: (board: AccountAsset | null) => void;
+}) => {
+  const { candidates, query, searchPending, search, onSearchChange, loadMore } = useReplacementCandidates(oldBoard);
+  return (
+    <Select
+      id="replacement-hashboard"
+      label="Replacement hashboard"
+      placeholder="Select an unallocated hashboard"
+      emptyMessage="No matching hashboards"
+      value={replacement ? String(replacement.id) : ""}
+      options={candidates.map((board) => ({ value: String(board.id), label: assetName(board) }))}
+      onChange={(value) => onChange(candidates.find((board) => String(board.id) === value) ?? null)}
+      search={
+        <Search
+          id="replacement-hashboard-search"
+          label="Search hashboards"
+          variant="toolbar"
+          initValue={search}
+          onChange={(value) => {
+            onSearchChange(value);
+            onChange(null);
+          }}
+        />
+      }
+      isLoading={query.loading || searchPending}
+      hasMore={!!query.data?.nextPageToken}
+      onLoadMore={loadMore}
+      loadError={query.error}
+      onRetry={query.refresh}
+    />
+  );
+};
+
+export const ReplaceHashboardDialog = ({
+  oldBoard,
+  onDismiss,
+  onReplaced,
+  onConflict,
+}: {
+  oldBoard: ReplaceableBoard;
+  onDismiss: () => void;
+  onReplaced: () => void;
+  onConflict: () => void;
+}) => {
+  const { account, client, readOnly } = useRequiredAccountScope();
+  const [replacement, setReplacement] = useState<AccountAsset | null>(null);
+  const canReplace = replacement !== null && !readOnly;
   return (
     <ActionModal
       presentation="dialog"
@@ -93,38 +154,9 @@ export const ReplaceHashboardDialog = ({
       }}
     >
       <p>
-        Transfer the allocation for {assetName(oldBoard)} to the selected replacement. The client and subclient stay the
-        same. Past readings stay with the old board.
+        Transfer the allocation for {oldBoard.label} to the selected replacement. Past readings stay with the old board.
       </p>
-      <Select
-        id="replacement-hashboard"
-        label="Replacement hashboard"
-        placeholder="Select an unallocated hashboard"
-        emptyMessage="No matching hashboards"
-        value={replacement ? String(replacement.id) : ""}
-        options={candidates.map((board) => ({ value: String(board.id), label: assetName(board) }))}
-        onChange={(value) => setReplacement(candidates.find((board) => String(board.id) === value) ?? null)}
-        search={
-          <Search
-            id="replacement-hashboard-search"
-            label="Search hashboards"
-            variant="toolbar"
-            initValue={search}
-            onChange={(value) => {
-              setSearch(value);
-              setReplacement(null);
-              setLoaded(null);
-              setPageToken("");
-              if (!value) setDebouncedSearch("");
-            }}
-          />
-        }
-        isLoading={query.loading || searchPending}
-        hasMore={!!query.data?.nextPageToken}
-        onLoadMore={loadMore}
-        loadError={query.error}
-        onRetry={query.refresh}
-      />
+      <ReplacementBoardSelect oldBoard={oldBoard} replacement={replacement} onChange={setReplacement} />
     </ActionModal>
   );
 };

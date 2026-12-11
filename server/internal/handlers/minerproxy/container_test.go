@@ -46,6 +46,50 @@ func TestDirectContainerProxyPreservesViewsAndMenuActions(t *testing.T) {
 	}
 }
 
+// Routes that the embedded ProtoOS view sends through the proxy reach the controller.
+func TestDirectContainerProxyForwardsEmbeddedRoutes(t *testing.T) {
+	database, orgID, _, h, original := proxyFenceFixture(t)
+	_, err := sqlc.New(database.DB).UpsertDiscoveredDevice(t.Context(), sqlc.UpsertDiscoveredDeviceParams{
+		OrgID: orgID, DeviceIdentifier: original.deviceIdentifier, DriverName: "proto", DeviceClass: 2,
+		IpAddress: original.binding.IpAddress, Port: original.binding.Port, UrlScheme: "http", IsActive: true,
+		SerialNumber: original.binding.SerialNumber.String, MacAddress: original.binding.MacAddress,
+	})
+	require.NoError(t, err)
+	for _, action := range []struct{ method, path, body string }{
+		{http.MethodPost, "power/container/alarm/mute", `{}`},
+		{http.MethodPost, "power/container/alarm/reset", `{}`},
+		{http.MethodPost, "power/feeds/pdu-1-outlet-3/state", `{"disabled":true}`},
+		{http.MethodPost, "power/container/main-circuit-breaker", `{"closed":false}`},
+		{http.MethodGet, "power/feeds", ""},
+		{http.MethodGet, "power/recovery/active", ""},
+		{http.MethodGet, "mining/modules/voltage", ""},
+		{http.MethodPut, "mining/modules/T1-M01/voltage/fixed", `{"millivolts":"14000"}`},
+		{http.MethodDelete, "mining/modules/T1-M01/voltage/fixed", ""},
+		{http.MethodGet, "system/ha", ""},
+	} {
+		t.Run(action.method+" "+action.path, func(t *testing.T) {
+			var forwarded string
+			h.httpClient = &http.Client{Transport: proxyRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				forwarded = r.Method + " " + r.URL.Path
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": {"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{}`)),
+				}, nil
+			})}
+			source := authenticatedProxyRequest(t, database, h, original)
+			source.Method = action.method
+			source.SetPathValue("rest", action.path)
+			source.Header.Set("Origin", "http://fleet.test")
+			source.Body = io.NopCloser(strings.NewReader(action.body))
+			response := &nodeProxyRecorder{newDeadlineProxyRecorder()}
+			h.ServeHTTP(response, source)
+			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			require.Equal(t, action.method+" /api/v2/"+action.path, forwarded)
+		})
+	}
+}
+
 func TestDirectContainerProxyForwardsPlantHistory(t *testing.T) {
 	database, _, deviceID, h, target := proxyFenceFixture(t)
 	for _, endpoint := range []struct {

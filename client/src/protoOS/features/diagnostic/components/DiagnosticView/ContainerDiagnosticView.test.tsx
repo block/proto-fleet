@@ -185,15 +185,10 @@ describe("Container diagnostics", () => {
     expect(screen.queryByRole("checkbox", { name: "AC 1" })).not.toBeInTheDocument();
   });
 
-  test("offers the Controllers tab only when this controller serves its diagnostics", () => {
+  test("offers the Controllers tab only when the adapter serves controller diagnostics", () => {
     hosting.adapter = { getControllerDiagnostics: () => new Promise(() => {}) } as unknown as MinerAdapter;
-    hosting.isFleetHosted = false;
-    try {
-      render(<ContainerDiagnosticView />);
-      expect(screen.getByRole("button", { name: "Controllers" })).toBeInTheDocument();
-    } finally {
-      hosting.isFleetHosted = true;
-    }
+    render(<ContainerDiagnosticView />);
+    expect(screen.getByRole("button", { name: "Controllers" })).toBeInTheDocument();
   });
 
   test("polls plant-level telemetry on every tab", () => {

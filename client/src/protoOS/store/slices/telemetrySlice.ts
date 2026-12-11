@@ -12,17 +12,15 @@ import {
   type HardwareState,
   type HashboardId,
   type LevelRollup,
-  type Measurement,
   type MetricTelemetry,
   type PsuHardware,
-  type PsuTelemetry,
   ROOT_MODULE_KEY,
   type TelemetrySnapshot,
   type TelemetryState,
 } from "../contract";
 import type { MinerStore } from "../useMinerStore";
 import { createEmptyTelemetryState } from "../utils/createEmptyTelemetryState";
-import { getFanId, getHashboardId, getPsuId } from "../utils/entityIds";
+import { getHashboardId } from "../utils/entityIds";
 import { projectPsuReadings, psuRollupPower } from "../utils/psuFreshness";
 import { boardTemperatures, readingStatus } from "../utils/readingFreshness";
 import {
@@ -297,20 +295,9 @@ export interface TelemetrySlice extends TelemetryState {
   boardOnline: Map<HashboardId, BoardOnlineEvidence>;
   /** A hardware fetch includes topology and telemetry from one snapshot. */
   mergeTelemetry: (telemetry: TelemetrySnapshot, requestId?: number, hardware?: HardwareState) => void;
-  updateHashboardTemperatures: (
-    serial: string,
-    inlet?: Measurement,
-    outlet?: Measurement,
-    average?: Measurement,
-    maximum?: Measurement,
-  ) => void;
-  updatePsuTelemetry: (slot: number, telemetry: Partial<PsuTelemetry>) => void;
-  updateFanTelemetry: (slot: number, telemetry: Partial<FanTelemetry>) => void;
   replaceFanLiveTelemetry: (fans: FanTelemetry[]) => void;
   updateCoolingMode: (mode: CoolingMode) => void;
-  clearOldData: (olderThanTimestamp: number) => void;
   clearTimeSeriesData: () => void;
-  clearLatestData: () => void;
   recordBoardLastOnline: (mac: string, observedAt: number, now: number) => void;
   refreshBoardOnlineTimes: (now: number) => void;
   refreshBoardTemperatures: (now: number) => void;
@@ -318,14 +305,7 @@ export interface TelemetrySlice extends TelemetryState {
   clearAllData: () => void;
 }
 
-const clearMetricPart = (state: TelemetryState, part: "latest" | "timeSeries") => {
-  if (part === "latest") {
-    for (const rollup of state.rollupsByEntity.values()) {
-      delete rollup.boardTemperatureSnapshot;
-      delete rollup.psuInputIds;
-    }
-    for (const psu of state.psus.values()) delete psu.rawObservations;
-  }
+const clearTimeSeries = (state: TelemetryState) => {
   const values: object[] = [
     ...state.rollupsByEntity.values(),
     ...state.hashboards.values(),
@@ -337,7 +317,7 @@ const clearMetricPart = (state: TelemetryState, part: "latest" | "timeSeries") =
   values.forEach((value) =>
     metricFields.forEach((field) => {
       const metric = (value as MetricContainer)[field] as MetricTelemetry | undefined;
-      if (metric) delete metric[part];
+      if (metric) delete metric.timeSeries;
     }),
   );
 };
@@ -618,28 +598,6 @@ export const createTelemetrySlice: TelemetrySliceCreator = (set, get) => ({
         rollupChanges.forEach((rollup, key) => state.telemetry.rollupsByEntity.set(key, rollup));
       });
   },
-  updateHashboardTemperatures: (serial, inlet, outlet, average, maximum) =>
-    set((state) => {
-      const id = getHashboardId(serial);
-      const current = state.telemetry.hashboards.get(id) ?? { hashboardId: id };
-      if (inlet) current.inletTemperature = { latest: inlet };
-      if (outlet) current.outletTemperature = { latest: outlet };
-      if (average) current.averageAsicTemperature = { latest: average };
-      if (maximum) current.maximumAsicTemperature = { latest: maximum };
-      state.telemetry.hashboards.set(id, current);
-    }),
-  updatePsuTelemetry: (slot, input) =>
-    set((state) => {
-      const id = getPsuId(slot);
-      // Input is already the contract shape (Partial<PsuTelemetry>), so merge it
-      // straight in — mergeMetrics carries both `latest` and `timeSeries` per field.
-      state.telemetry.psus.set(id, mergeMetrics(state.telemetry.psus.get(id), { componentId: id, ...input }));
-    }),
-  updateFanTelemetry: (slot, input) =>
-    set((state) => {
-      const id = getFanId(slot);
-      state.telemetry.fans.set(id, mergeMetrics(state.telemetry.fans.get(id), { componentId: id, ...input }));
-    }),
   replaceFanLiveTelemetry: (fans) =>
     set((state) => {
       state.telemetry.fans.forEach((fan) => {
@@ -655,15 +613,7 @@ export const createTelemetrySlice: TelemetrySliceCreator = (set, get) => ({
     set((state) => {
       state.telemetry.coolingModeByOwner.set(ROOT_MODULE_KEY, mode);
     }),
-  clearOldData: (cutoff) =>
-    set((state) =>
-      state.telemetry.resourceByScope.forEach((resource, key) => {
-        if (resource.updatedAtMs !== undefined && resource.updatedAtMs < cutoff)
-          state.telemetry.resourceByScope.set(key, { status: "stale", updatedAtMs: resource.updatedAtMs });
-      }),
-    ),
-  clearTimeSeriesData: () => set((state) => clearMetricPart(state.telemetry, "timeSeries")),
-  clearLatestData: () => set((state) => clearMetricPart(state.telemetry, "latest")),
+  clearTimeSeriesData: () => set((state) => clearTimeSeries(state.telemetry)),
   clearAllData: () =>
     set((state) => {
       Object.assign(state.telemetry, createEmptyTelemetryState());

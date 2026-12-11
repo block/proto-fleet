@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/block/proto-fleet/tests/plugin-contract/harness"
 	"github.com/block/proto-fleet/tests/plugin-contract/miners"
 	"github.com/block/proto-fleet/tests/plugin-contract/mockapi/antminer"
@@ -55,6 +56,71 @@ func TestAntminerStock(t *testing.T) {
 		identity, _, err := result.Device.DescribeDevice(t.Context())
 		require.NoError(t, err)
 		require.Equal(t, "02:B3:B9:8C:1E:C8", identity.MacAddress)
+	})
+
+	t.Run("CommandSetup", func(t *testing.T) {
+		assertCommandSetup(t, tc, mock.RoundTrips,
+			commandSetupCase{name: "pools", commandRequests: 1, run: func(t *testing.T, d sdk.Device, ctx context.Context) {
+				pools, err := d.GetMiningPools(ctx)
+				require.NoError(t, err)
+				require.Contains(t, pools, sdk.ConfiguredPool{
+					Priority: 0, URL: "stratum+tcp://pool.example.com:3333", Username: "worker.001",
+				})
+			}},
+			observedCommand("reboot", mock.CommandCount, "reboot", sdk.Device.Reboot),
+		)
+	})
+
+	t.Run("CommandWithoutSavedIdentity", func(t *testing.T) {
+		ctx := miners.TestCtx(t)
+		info, err := driver.DiscoverDevice(ctx, tc.MinerIP, tc.MinerPort)
+		require.NoError(t, err)
+		require.Empty(t, info.SerialNumber)
+		require.Empty(t, info.MacAddress)
+
+		opener, ok := driver.(sdk.DeviceOpener)
+		require.True(t, ok)
+		before := mock.RoundTrips()
+		result, err := opener.OpenDevice(ctx, "command-without-identity", info, miners.TestSecret(), sdk.DeviceOpenOptions{
+			SessionScope: make([]byte, 32),
+		})
+		require.NoError(t, err)
+		defer result.Device.Close(ctx)
+		require.Equal(t, before, mock.RoundTrips(), "opening a command handle must not probe the miner")
+
+		pools, err := result.Device.GetMiningPools(ctx)
+		require.NoError(t, err)
+		require.NotEmpty(t, pools)
+		require.Equal(t, before+1, mock.RoundTrips(), "reading pools requires only the pool RPC")
+
+		err = result.Device.StopMining(ctx)
+		require.ErrorContains(t, err, "Saved miner identity is missing. Re-pair the miner.")
+		require.Equal(t, sdk.WriteNotDispatched, sdk.WriteEvidence(err).GetReason())
+		require.Equal(t, before+1, mock.RoundTrips(), "the write must stop before calling the miner")
+	})
+
+	t.Run("CommandSetupRejectsIdentityMismatch", func(t *testing.T) {
+		ctx := miners.TestCtx(t)
+		discovered, err := driver.DiscoverDevice(ctx, tc.MinerIP, tc.MinerPort)
+		require.NoError(t, err)
+		secret := miners.TestSecret()
+		info, err := driver.PairDevice(ctx, discovered, secret)
+		require.NoError(t, err)
+		info.MacAddress = "02:00:00:00:00:01"
+
+		opener, ok := driver.(sdk.DeviceOpener)
+		require.True(t, ok)
+		result, err := opener.OpenDevice(ctx, "command-wrong-mac", info, secret, sdk.DeviceOpenOptions{
+			SessionScope: make([]byte, 32),
+		})
+		require.NoError(t, err)
+		defer result.Device.Close(ctx)
+
+		writes := mock.CommandCount("set_miner_conf")
+		err = result.Device.StopMining(ctx)
+		require.ErrorContains(t, err, "device unavailable")
+		require.Equal(t, sdk.WriteNotDispatched, sdk.WriteEvidence(err).GetReason())
+		require.Equal(t, writes, mock.CommandCount("set_miner_conf"))
 	})
 
 	t.Run("DeviceLifecycle", func(t *testing.T) {

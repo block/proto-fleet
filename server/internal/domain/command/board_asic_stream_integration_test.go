@@ -66,7 +66,7 @@ func newBoardStreamService(t *testing.T, conn *sql.DB, supported bool, miner int
 	t.Helper()
 	config := &command.Config{MaxWorkers: 1, WorkerExecutionTimeout: time.Second}
 	messageQueue := queue.NewDatabaseMessageQueue(&queue.Config{DequeLimit: 10, MaxFailureRetries: 1}, conn)
-	execution := command.NewExecutionService(config, conn, messageQueue, nil, nil, boardStreamGetter{miner: miner}, nil, nil, nil)
+	execution := command.NewExecutionService(config, conn, messageQueue, nil, boardStreamGetter{miner: miner}, nil, nil, nil)
 	svc := command.NewService(config, conn, execution, messageQueue, command.NewStatusService(conn, messageQueue), nil, nil, nil, nil, nil, nil, nil, nil)
 	svc.SetPluginCapabilitiesProvider(boardStreamCapabilities{supported})
 	return svc

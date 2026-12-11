@@ -1,6 +1,6 @@
 import { fromJson } from "@bufbuild/protobuf";
 import { TimestampSchema } from "@bufbuild/protobuf/wkt";
-import { isAuthenticationError } from "../errors";
+import { httpStatus, isAuthenticationError } from "../errors";
 import {
   PLANT_HISTORY_MAX_TIMESTAMP_GROUP_EVENTS,
   PLANT_HISTORY_PAGE_SIZE,
@@ -99,7 +99,7 @@ async function readPlantEvents(
       timestampGroupMayContinue: true,
     };
   } catch (error) {
-    const status = (error as { status?: number } | undefined)?.status;
+    const status = httpStatus(error);
     if (options.signal?.aborted || isAbortError(error) || isAuthenticationError(error) || status === 403) throw error;
     return { events, timestampGroupMayContinue: true, eventPagingUnavailable: true };
   }

@@ -74,7 +74,20 @@ request. That request checks both revisions and preserves saved passwords.
 Restarting the simulator resets its pools.
 Weighted pool allocation and real pool connections are not simulated.
 
-SetContainerControl writes return controller-register confirmation. The dedicated main breaker remains unsupported, matching the REST
+SetContainerControl and SetContainerSetpoint writes return controller-register
+confirmation over Connect and native gRPC. Set `CT1_PLANT_WRITE_SCENARIO` to
+exercise readback failures; the REST routes carry no confirmation and ignore it:
+
+| Value | Behavior |
+| --- | --- |
+| `readback-mismatch` | The write is not applied; the confirmation is MISMATCH with the unchanged value as its readback |
+| `readback-unavailable` | The write is applied; the confirmation is UNAVAILABLE with no readback |
+
+Append `:` and comma-separated control or setpoint names to limit a scenario to
+them, for example `readback-mismatch:dry_cooler_manual_speed_percent` for a PLC
+that refuses a manual fan speed.
+
+The dedicated main breaker remains unsupported, matching the REST
 fixture. Other generated services and historical RPCs are not enabled. This
 development listener is plaintext without authentication; see
 [CT1 transport configuration](../../docs/development/ct1-grpc.md) for the
@@ -226,6 +239,54 @@ Share-history range validation follows Frigate's
 only one-hour or one-day buckets with aligned start/end timestamps are accepted.
 The response reports `HISTORY_SOURCE_HOURLY`; the retained hourly data is
 aggregated onto the requested grid, not returned at a mixed resolution.
+
+### Hashboard reconciliation scenarios
+
+Set `CT1_DEBUG_SCENARIOS=true` to expose a dev-only control route that drives a
+single board into a reconciliation state **that survives polling**, so Fleet's
+hosted-hashboard discrepancy flow can be exercised end to end through real
+ingestion instead of by editing the database. The mutation lands in the same
+in-memory tree every transport reads, so the next `GetContainerMap` poll reports
+the new topology. State still resets when the simulator restarts. Without the
+env var the route 404s like any unimplemented path.
+
+```
+POST /api/v2/debug/boards/{tank}/{module}/{position}
+{ "op": "remove" | "replace" | "unlocate" | "relocate" | "swap" | "restore",
+  "toTank": N, "toModule": N, "toPosition": N }   // relocate and swap only
+```
+
+Coordinates are 1-based and match a board's `ConfiguredLocation` in the map
+(`position` is the 1-based slot). Once the source board is an allocated client
+board, each op reproduces one Fleet condition:
+
+| `op` | effect | Fleet discrepancy |
+| --- | --- | --- |
+| `remove` | vacate the slot | `missing` / `replacement_suggested` |
+| `replace` | vacate, then seat a fresh-identity unallocated board in the slot | `replacement_suggested` |
+| `unlocate` | report the board present but under the map's inventory group (no slot) | `location_unknown` |
+| `relocate` | move the board to another empty slot, keeping its identity | moved — no discrepancy |
+| `swap` | exchange two occupied slots' boards, keeping both identities | moved — no discrepancy (each allocation follows its own board) |
+| `restore` | rebuild the slot's original board | clears the state |
+
+```sh
+# missing: the board at tank 1 / module 1 / slot 1 disappears from inventory
+curl -XPOST localhost:8090/api/v2/debug/boards/1/1/1 -d '{"op":"remove"}'
+
+# replacement_suggested: a new board now occupies that slot
+curl -XPOST localhost:8090/api/v2/debug/boards/1/1/1 -d '{"op":"replace"}'
+
+# moved (no discrepancy): same board, new empty slot
+curl -XPOST localhost:8090/api/v2/debug/boards/1/1/1 \
+  -d '{"op":"relocate","toTank":2,"toModule":3,"toPosition":3}'
+
+# swap two boards between slots (both allocations follow their own board)
+curl -XPOST localhost:8090/api/v2/debug/boards/1/1/1 \
+  -d '{"op":"swap","toTank":1,"toModule":1,"toPosition":2}'
+
+# back to the original board
+curl -XPOST localhost:8090/api/v2/debug/boards/1/1/1 -d '{"op":"restore"}'
+```
 
 ## Usage
 
@@ -436,7 +497,9 @@ update, a programming failure, and its recovery against the built simulator.
 | `CT1_PSU_FIRMWARE_SPEED` | Positive integer that divides the four-second duration of a module PSU update | `1` |
 | `CT1_LOG_SCENARIO` | Log and audit failure scenario: `logs-unavailable`, `logs-interrupted` or `audit-unavailable` (see [Logs and audit trail](#implemented-endpoints)) | unset |
 | `CT1_BOARD_HISTORY_SCENARIO` | Board history failure scenario: `events-unavailable` or `evidence-unavailable` (see [Board history](#implemented-endpoints)) | unset |
+| `CT1_PLANT_WRITE_SCENARIO` | Container control and setpoint readback scenario: `readback-mismatch` or `readback-unavailable`, optionally `:name,name` (see [Native gRPC and Connect](#native-grpc-and-connect)) | unset |
 | `CT1_MODULE_VOLTAGE_SCENARIO` | Module voltage write failure scenario: `write-refused` or `write-unknown` (see [Module voltage](#implemented-endpoints)) | unset |
+| `CT1_DEBUG_SCENARIOS` | `true` exposes the dev-only `POST /api/v2/debug/boards/{tank}/{module}/{position}` reconciliation control route (see [Hashboard reconciliation scenarios](#hashboard-reconciliation-scenarios)); otherwise the route 404s | unset |
 | `CT1_SEED`               | Positive integer controlling deterministic variation                                                                                           | `1`               |
 
 Shrink the tree for fast tests, e.g. `CT1_TANKS=1 CT1_MODULES_PER_TANK=2`.
@@ -734,3 +797,15 @@ The simulator requires `restore_all_on=true`, standalone operation, and legacy m
 The simulator does not model switch-port wiring verification, mapping failures,
 soft mapping, or physical electrical behavior. These remain controller tests.
 Restart the simulator to restore its configured unlocated inventory.
+
+### Hashboard performance tests
+
+The simulator runs one test at a time in request order across all hashboards.
+It completes one power and temperature point every two seconds. When you cancel
+a running test, the simulator takes one second to finish cancellation. It keeps
+completed points and test history until it restarts.
+
+The compressed SQLite fixtures in `testdata/performance` contain synthetic
+measurements. Power targets below 1,100 W return 980 W and 40 TH/s. Targets at
+or above 1,100 W return 1,190 W and 46 TH/s. The simulator uses these samples
+at all temperature targets and keeps plant controls steady during a test.

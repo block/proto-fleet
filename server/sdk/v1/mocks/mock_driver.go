@@ -1104,6 +1104,45 @@ func (mr *MockDriverMockRecorder) PairDevice(ctx, device, access any) *gomock.Ca
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PairDevice", reflect.TypeOf((*MockDriver)(nil).PairDevice), ctx, device, access)
 }
 
+// MockDeviceOpener is a mock of DeviceOpener interface.
+type MockDeviceOpener struct {
+	ctrl     *gomock.Controller
+	recorder *MockDeviceOpenerMockRecorder
+	isgomock struct{}
+}
+
+// MockDeviceOpenerMockRecorder is the mock recorder for MockDeviceOpener.
+type MockDeviceOpenerMockRecorder struct {
+	mock *MockDeviceOpener
+}
+
+// NewMockDeviceOpener creates a new mock instance.
+func NewMockDeviceOpener(ctrl *gomock.Controller) *MockDeviceOpener {
+	mock := &MockDeviceOpener{ctrl: ctrl}
+	mock.recorder = &MockDeviceOpenerMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockDeviceOpener) EXPECT() *MockDeviceOpenerMockRecorder {
+	return m.recorder
+}
+
+// OpenDevice mocks base method.
+func (m *MockDeviceOpener) OpenDevice(ctx context.Context, id string, info sdk.DeviceInfo, secret sdk.SecretBundle, options sdk.DeviceOpenOptions) (sdk.NewDeviceResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "OpenDevice", ctx, id, info, secret, options)
+	ret0, _ := ret[0].(sdk.NewDeviceResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// OpenDevice indicates an expected call of OpenDevice.
+func (mr *MockDeviceOpenerMockRecorder) OpenDevice(ctx, id, info, secret, options any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OpenDevice", reflect.TypeOf((*MockDeviceOpener)(nil).OpenDevice), ctx, id, info, secret, options)
+}
+
 // MockDriverPoolReader is a mock of DriverPoolReader interface.
 type MockDriverPoolReader struct {
 	ctrl     *gomock.Controller

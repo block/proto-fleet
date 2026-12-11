@@ -5,6 +5,7 @@ import type { FrigateServerUpdate } from "./frigateServerUpdate";
 import type { HashboardFirmware } from "./hashboardFirmware";
 import type { ChangePasswordRequest } from "./mdkV1";
 import type { ModuleVoltageSetting, ModuleVoltageWriteResult } from "./moduleVoltage";
+import type { PerformanceTests } from "./performanceTests";
 import type { PlantHistoryPage, PlantHistoryRequest } from "./plantHistory";
 import type { PoolAssignmentService } from "./poolAssignment";
 import type { ContainerPoolConfiguration, MiningGroupPoolSettings } from "./poolConfiguration";
@@ -28,7 +29,7 @@ import type {
   TelemetrySnapshot,
   TelemetryState,
 } from "@/protoOS/store/contract";
-import type { AsicHardwareData, HashboardHardwareData } from "@/protoOS/store/types";
+import type { AsicHardwareData } from "@/protoOS/store/types";
 import type { PowerFeedView, PowerRecoveryCycleView } from "@/shared/components/PowerFeedCard";
 import type {
   BoardEventPage,
@@ -241,6 +242,7 @@ export interface MinerAdapter {
   readonly commands: CommandCapabilities;
   /** CT1 commissioning through a direct controller connection. */
   feedMapping?: FeedMapping;
+  performanceTests?: PerformanceTests;
   hashboardFirmware?: HashboardFirmware;
   /** Frigate controller software update. Only on a direct CT1 connection. */
   frigateServerUpdate?: FrigateServerUpdate;
@@ -356,7 +358,6 @@ export interface MinerAdapter {
     context: { deviceId: string; profile: "r2" | "ct1" | "unknown" },
     params?: AdapterRequestOptions,
   ): Promise<{ hardware: HardwareState; telemetry: TelemetryState }>;
-  getHashboards(params?: AdapterRequestOptions): Promise<HashboardHardwareData[]>;
   getHashboardStatus(serials: string[], params?: AdapterRequestOptions): Promise<HashboardStatus[]>;
   /** Latest retained health observation time in milliseconds for one CT1 board by MAC. */
   getBoardLastOnline?(mac: string, params?: AdapterRequestOptions): Promise<number | undefined>;

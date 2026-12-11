@@ -40,17 +40,17 @@ import {
 import { MiningAssetKind } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import { DeviceStatus } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import { useModuleHashboards } from "@/protoFleet/api/useModuleHashboards";
+import { useOpenMinerView } from "@/protoFleet/components/EmbeddedDeviceWrapper/useOpenMinerView";
 import ListPagination from "@/protoFleet/components/ListPagination";
 import MinerSearchInput from "@/protoFleet/components/MinerSearchInput";
 import NoFilterResultsEmptyState from "@/protoFleet/components/NoFilterResultsEmptyState";
-import { useOpenMinerView } from "@/protoFleet/components/SingleMinerWrapper/useOpenMinerView";
 import { ProtoFleetStatusModal } from "@/protoFleet/components/StatusModal";
 import { PAGE_SCROLL_CHROME_WIDTH } from "@/protoFleet/constants/layout";
 import { AuthenticateMiners } from "@/protoFleet/features/auth/components/AuthenticateMiners";
 import { HashboardCell } from "@/protoFleet/features/containers/HashboardCell";
 import { InventoryCell } from "@/protoFleet/features/containers/InventoryCell";
 import MiningActionsMenu from "@/protoFleet/features/containers/MiningActionsMenu";
-import { modulePath } from "@/protoFleet/features/containers/moduleDetail";
+import { canOpenModuleView, useOpenEmbeddedView } from "@/protoFleet/features/containers/useOpenEmbeddedView";
 import PoolSelectionPageWrapper from "@/protoFleet/features/fleetManagement/components/ActionBar/SettingsWidget/PoolSelectionPage";
 import MinerListActionBar from "@/protoFleet/features/fleetManagement/components/MinerList/MinerListActionBar";
 import type { BatchOperation } from "@/protoFleet/features/fleetManagement/hooks/useBatchOperations";
@@ -381,7 +381,7 @@ const ScopedMinerListBody = ({
   }
   const sortableColumnsSet = useMemo(() => new Set(SORTABLE_COLUMNS), []);
 
-  const navigate = useNavigate();
+  const { openModule } = useOpenEmbeddedView();
   const location = useLocation();
   const [expansion, setExpansion] = useState<{ scope: string; ids: Set<string> }>({
     scope: location.key,
@@ -610,7 +610,12 @@ const ScopedMinerListBody = ({
             const cells: Partial<Record<MinerColumn, ReactNode>> = {};
             for (const column of Object.keys(minerColConfig) as MinerColumn[])
               cells[column] = (
-                <HashboardCell slot={slot} column={column} deviceIdentifier={item.row.deviceIdentifier} />
+                <HashboardCell
+                  groups={item.row.miningGroups}
+                  slot={slot}
+                  column={column}
+                  deviceIdentifier={item.row.deviceIdentifier}
+                />
               );
             if (!result) cells.status = <span role="status">Loading…</span>;
             if (result?.error && position === 1)
@@ -759,7 +764,7 @@ const ScopedMinerListBody = ({
         itemRef={handleItemRef}
         initialActiveFilters={initialActiveFilters}
         onSelectionModeChange={setSelectionMode}
-        isRowDisabled={(item) => item.kind === "miner" && isRowDisabled(item.row)}
+        isRowDisabled={(item) => (item.kind === "miner" ? isRowDisabled(item.row) : !canOpenModuleView(item.row))}
         isRowSelectable={(item) => selectionMode !== "all" || item.kind === "miner"}
         columnsExemptFromDisabledStyling={
           new Set([minerCols.name, minerCols.status, minerCols.issues, minerCols.firmware])
@@ -770,10 +775,7 @@ const ScopedMinerListBody = ({
         getDefaultSortDirection={getDefaultSortDirection}
         onRowClick={(item, index) => {
           if (item.kind === "miner") onRowClick(item.row, index);
-          else {
-            const destination = modulePath(item.row);
-            if (destination) navigate(destination);
-          }
+          else openModule(item.row);
         }}
         emptyStateRow={
           totalMiners === 0 || listItems.length === 0 ? (

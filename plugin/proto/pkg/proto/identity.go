@@ -108,17 +108,13 @@ func (c *Client) acceptIdentityLocked(observed deviceIdentity) error {
 // observeIdentity is also used by DescribeDevice. Pairing info is public, so
 // reading it must never send credentials or a cached token to an unchecked miner.
 func (c *Client) observeIdentity(ctx context.Context) (pairingInfoResponse, error) {
-	c.identityMu.Lock()
-	defer c.identityMu.Unlock()
-	return c.observeIdentityLocked(ctx)
-}
-
-func (c *Client) observeIdentityLocked(ctx context.Context) (pairingInfoResponse, error) {
 	var info pairingInfoResponse
 	resp, err := c.sendUncheckedRequest(ctx, http.MethodGet, pairingInfoPath, nil, "", nil)
 	if err == nil {
 		_, err = decodeGetResponse(resp, &info)
 	}
+	c.identityMu.Lock()
+	defer c.identityMu.Unlock()
 	if err != nil {
 		if c.expectedIdentity != nil {
 			// Do not classify an unavailable public identity endpoint as a rejected
@@ -145,10 +141,11 @@ func (c *Client) observeIdentityLocked(ctx context.Context) (pairingInfoResponse
 // MAC/serial are endpoint checks on the trusted miner LAN, not cryptographic proof.
 func (c *Client) verifyIdentity(ctx context.Context) error {
 	c.identityMu.Lock()
-	defer c.identityMu.Unlock()
-	if c.expectedIdentity == nil {
+	bound := c.expectedIdentity != nil
+	c.identityMu.Unlock()
+	if !bound {
 		return nil
 	}
-	_, err := c.observeIdentityLocked(ctx)
+	_, err := c.observeIdentity(ctx)
 	return err
 }

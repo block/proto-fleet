@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-import { asDeviceId, asHashboardId, asResourceKey, type HashboardTelemetry, ROOT_MODULE_KEY } from "./contract";
+import {
+  asComponentId,
+  asDeviceId,
+  asHashboardId,
+  asResourceKey,
+  type HashboardTelemetry,
+  type MetricUnit,
+  ROOT_MODULE_KEY,
+} from "./contract";
 import useMinerStore from "./useMinerStore";
 import { createEmptyTelemetryState } from "./utils/createEmptyTelemetryState";
 import { getFanId, getPsuId } from "./utils/entityIds";
@@ -237,6 +245,63 @@ describe("partial normalized store updates", () => {
       value: 65,
       units: "°C",
     });
+  });
+});
+
+describe("a change of the chart duration", () => {
+  beforeEach(() => {
+    useMinerStore.getState().resetDeviceData();
+    useMinerStore.getState().ui.setDuration("24h");
+  });
+
+  const metric = (value: number, units: MetricUnit) => ({
+    latest: { value, units },
+    timeSeries: { points: [{ timestampMs: 1_000, value }], bucketSizeMs: 1_000, units },
+  });
+  const hashboardId = asHashboardId("serial:HB-1");
+  const asicId = getAsicId("HB-1", 0);
+  const psuId = getPsuId(2);
+  const fanId = getFanId(3);
+  const plantId = asComponentId("plant:pump:1");
+  const boardTemperatureSnapshot = { samples: [{ at: 1_000, values: [60] }], evaluatedAt: 1_000, nextChangeAt: 2_000 };
+  const rawObservations = { electrical: [], temperatures: [], thermalState: [] };
+
+  const seedEachTelemetryMap = () =>
+    useMinerStore.getState().telemetry.mergeTelemetry({
+      ...createEmptyTelemetryState(),
+      rollupsByEntity: new Map([[ROOT_MODULE_KEY, { hashrate: metric(100, "TH/s"), boardTemperatureSnapshot }]]),
+      hashboards: new Map([[hashboardId, { hashboardId, inletTemperature: metric(65, "°C") }]]),
+      asics: new Map([[asicId, { asicId, frequency: metric(500, "MHz") }]]),
+      psus: new Map([[psuId, { componentId: psuId, inputPower: metric(3_000, "W"), rawObservations }]]),
+      fans: new Map([[fanId, { componentId: fanId, rpm: metric(4_800, "RPM") }]]),
+      plant: new Map([[plantId, { componentId: plantId, ambientTemperature: metric(25, "°C") }]]),
+    });
+
+  test("removes each time series and keeps the latest values and the source readings", () => {
+    seedEachTelemetryMap();
+
+    useMinerStore.getState().ui.setDuration("1h");
+
+    const telemetry = useMinerStore.getState().telemetry;
+    const rollup = telemetry.rollupsByEntity.get(ROOT_MODULE_KEY);
+    expect(rollup?.hashrate).toEqual({ latest: { value: 100, units: "TH/s" } });
+    expect(rollup?.boardTemperatureSnapshot).toEqual(boardTemperatureSnapshot);
+    expect(telemetry.hashboards.get(hashboardId)?.inletTemperature).toEqual({ latest: { value: 65, units: "°C" } });
+    expect(telemetry.asics.get(asicId)?.frequency).toEqual({ latest: { value: 500, units: "MHz" } });
+    expect(telemetry.psus.get(psuId)?.inputPower).toEqual({ latest: { value: 3_000, units: "W" } });
+    expect(telemetry.psus.get(psuId)?.rawObservations).toEqual(rawObservations);
+    expect(telemetry.fans.get(fanId)?.rpm).toEqual({ latest: { value: 4_800, units: "RPM" } });
+    expect(telemetry.plant.get(plantId)?.ambientTemperature).toEqual({ latest: { value: 25, units: "°C" } });
+  });
+
+  test("keeps each time series when the duration is set to the same value", () => {
+    seedEachTelemetryMap();
+
+    useMinerStore.getState().ui.setDuration("24h");
+
+    const telemetry = useMinerStore.getState().telemetry;
+    expect(telemetry.rollupsByEntity.get(ROOT_MODULE_KEY)?.hashrate).toEqual(metric(100, "TH/s"));
+    expect(telemetry.fans.get(fanId)?.rpm).toEqual(metric(4_800, "RPM"));
   });
 });
 

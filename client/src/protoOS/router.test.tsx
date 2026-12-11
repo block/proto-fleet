@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { MinerAdapter } from "./api/adapters/types";
 import type { ContentLayoutProps } from "./components/ContentLayout/types";
-import { routerConfig } from "./router";
+import { embeddedModuleRoute, routerConfig } from "./router";
 
 const mocks = vi.hoisted(() => ({
   minerRoot: "",
@@ -34,6 +34,7 @@ vi.mock("./routePrefetch", () => {
     importHashrate: route("hashrate"),
     importLogs: route("logs"),
     importModuleHashboardOverlay: route("module hashboard overlay"),
+    importModuleOnlyHost: route("module only"),
     importOnboarding: route("onboarding"),
     importOnboardingAuthentication: route("onboarding authentication"),
     importOnboardingMiningPool: route("onboarding mining pool"),
@@ -102,6 +103,20 @@ vi.mock("@/shared/components/ProgressCircular", () => ({
 }));
 
 describe("ProtoOS router", () => {
+  test("serves the host module route without the modules list", async () => {
+    mocks.systemInfo = { identity: { deviceType: "container" } };
+    const router = createMemoryRouter([...routerConfig, embeddedModuleRoute], { initialEntries: ["/module/1/2"] });
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByText("module only")).toBeInTheDocument();
+    expect(screen.queryByText("modules")).not.toBeInTheDocument();
+  });
+
+  test("keeps the host module route out of the direct-mode tree", () => {
+    expect(
+      matchRoutes(routerConfig, "/module/1/2")?.some((match) => match.route.path === "module/:tankId/:moduleId"),
+    ).toBeFalsy();
+  });
+
   test.each(["/modules/1/2", "/modules/1/2/board-id"])("keeps the modules list behind %s", async (path) => {
     mocks.systemInfo = { identity: { deviceType: "container" } };
     const router = createMemoryRouter(routerConfig, { initialEntries: [path] });

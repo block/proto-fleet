@@ -1,0 +1,25 @@
+services:
+  test-db:
+    extends:
+      file: docker-compose.yaml
+      service: timescaledb
+    environment:
+      # Each worktree's test login is valid only on its own local instance.
+      POSTGRES_PASSWORD: "${COMPOSE_PROJECT_NAME}"
+    ports: !override
+      - "127.0.0.1::5432"
+    # Probe over TCP. The entrypoint's temporary init server listens only on
+    # the Unix socket, so the inherited socket probe passes too early.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "fleet", "-d", "fleet"]
+    # The default bridge needs no per-project network or address pool.
+    network_mode: bridge
+    networks: !reset {}
+    restart: "no"
+
+# Compose names this volume for the worktree. Prune reads the label to find
+# volumes whose worktree is gone.
+volumes:
+  timescaledb-data:
+    labels:
+      fleet-test-db.working-dir: "${TEST_DB_WORKING_DIR:?Run scripts/test-db.sh}"

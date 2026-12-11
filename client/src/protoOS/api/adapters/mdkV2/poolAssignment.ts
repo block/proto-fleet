@@ -31,7 +31,7 @@ import { validateContainerPoolURL, validateMiningGroupPoolURL } from "../poolURL
 import type { AdapterRequestOptions } from "../types";
 import { mapWithConcurrency } from "../utils/async";
 import type { MdkV2Client } from "./connectClient";
-import { AUDIT_READ_TIMEOUT_MS, withDeadline } from "./controllerRecords";
+import { AUDIT_READ_TIMEOUT_MS, withControllerDeadline } from "./controllerRecords";
 import type { V2MiningGroupRecord } from "./generated/generatedApi";
 import { groupStamp, toPoolSettings } from "./miningGroupRecords";
 import { ct1DeviceId } from "./normalize";
@@ -154,7 +154,7 @@ export function createPoolAssignment(
   const read = <T>(
     params: AdapterRequestOptions | undefined,
     request: (options: AdapterRequestOptions) => Promise<T>,
-  ) => withDeadline(decorate(params), TIMEOUT, request);
+  ) => withControllerDeadline(decorate(params), TIMEOUT, request);
   const snapshot = (
     params?: AdapterRequestOptions,
     {
@@ -183,7 +183,7 @@ export function createPoolAssignment(
       else if (before.enabled) inventory = "none";
       const first = (await client.miningGroupServiceListMiningGroups(options)).data;
       const getInventory = () =>
-        withDeadline(options, OPTIONAL_INVENTORY_TIMEOUT_MS, (request) =>
+        withControllerDeadline(options, OPTIONAL_INVENTORY_TIMEOUT_MS, (request) =>
           client.hashboardServiceGetContainerMap(request),
         ).catch((error: unknown) => {
           if (options.signal?.aborted || isAuthenticationError(error)) throw error;
@@ -593,7 +593,7 @@ export function createPoolAssignment(
   const service = {
     listConfigurationUpdates: listAuditEvents
       ? (id, params) =>
-          withDeadline(decorate(params), AUDIT_READ_TIMEOUT_MS, (options) =>
+          withControllerDeadline(decorate(params), AUDIT_READ_TIMEOUT_MS, (options) =>
             readPoolConfigurationUpdates(listAuditEvents, id, options),
           )
       : undefined,
@@ -905,7 +905,7 @@ export function createPoolAssignment(
           const remaining = stopDeadline - Date.now();
           if (remaining <= 0)
             throw new Error("Container mining is still stopping. Check its status before continuing.");
-          const { data } = await withDeadline(decorate(params), Math.min(remaining, TIMEOUT), (options) =>
+          const { data } = await withControllerDeadline(decorate(params), Math.min(remaining, TIMEOUT), (options) =>
             client.miningServiceGetMiningStatus(options),
           );
           if (data.mining !== true && (data.activeBoards ?? 0) === 0) break;

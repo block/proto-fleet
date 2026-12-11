@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
-import { isCurrentObservation } from "./moduleDetail";
+import { isCurrentObservation } from "./observationFreshness";
 import ReturnHashboardsToDefaultDialog from "./ReturnHashboardsToDefaultDialog";
 import { miningGroupsClient } from "@/protoFleet/api/clients";
 import type { GetStateResponse } from "@/protoFleet/api/generated/mininggroups/v1/mininggroups_pb";

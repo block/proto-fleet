@@ -27,7 +27,6 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/stableidentity"
 	"github.com/block/proto-fleet/server/internal/domain/stores/interfaces"
 	tmodels "github.com/block/proto-fleet/server/internal/domain/telemetry/models"
-	tokenDomain "github.com/block/proto-fleet/server/internal/domain/token"
 
 	pb "github.com/block/proto-fleet/server/generated/grpc/pairing/v1"
 	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
@@ -132,7 +131,6 @@ type Service struct {
 	discoveredDeviceStore interfaces.DiscoveredDeviceStore
 	deviceStore           interfaces.DeviceStore
 	transactor            interfaces.Transactor
-	tokenService          *tokenDomain.Service
 	encryptService        *encrypt.Service
 	discoverer            minerdiscovery.Discoverer
 	capabilitiesProvider  CapabilitiesProvider
@@ -151,7 +149,6 @@ func NewService(
 	discoveredDeviceStore interfaces.DiscoveredDeviceStore,
 	deviceStore interfaces.DeviceStore,
 	transactor interfaces.Transactor,
-	tokenService *tokenDomain.Service,
 	encryptService *encrypt.Service,
 	discoverer minerdiscovery.Discoverer,
 	capabilitiesProvider CapabilitiesProvider,
@@ -162,7 +159,6 @@ func NewService(
 		discoveredDeviceStore: discoveredDeviceStore,
 		deviceStore:           deviceStore,
 		transactor:            transactor,
-		tokenService:          tokenService,
 		encryptService:        encryptService,
 		discoverer:            discoverer,
 		capabilitiesProvider:  capabilitiesProvider,
@@ -911,9 +907,8 @@ func (s *Service) reconcileCloudAuthenticationNeeded(ctx context.Context, device
 	return eligible, updated, err
 }
 
-// resolveDeviceIdentifiers resolves a DeviceSelector to a list of device identifiers.
-// This follows the same pattern as the command service's getDeviceIDs method.
-func (s *Service) resolveDeviceIdentifiers(ctx context.Context, selector *commandpb.DeviceSelector, orgID int64) ([]string, error) {
+// ResolveDeviceIdentifiers returns the identifiers selected for pairing.
+func (s *Service) ResolveDeviceIdentifiers(ctx context.Context, selector *commandpb.DeviceSelector, orgID int64) ([]string, error) {
 	if selector == nil {
 		return nil, fleeterror.NewInvalidArgumentError("device_selector is required")
 	}
@@ -994,7 +989,7 @@ func (s *Service) pairDevices(ctx context.Context, r *pb.PairRequest, allowAllFa
 	}
 
 	// Resolve device selector to identifiers
-	deviceIdentifiers, err := s.resolveDeviceIdentifiers(ctx, r.DeviceSelector, info.OrganizationID)
+	deviceIdentifiers, err := s.ResolveDeviceIdentifiers(ctx, r.DeviceSelector, info.OrganizationID)
 	if err != nil {
 		return nil, err
 	}

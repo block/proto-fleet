@@ -14,8 +14,6 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
-
 	"connectrpc.com/connect"
 	"github.com/block/proto-fleet/server/internal/domain/activity"
 	activitymodels "github.com/block/proto-fleet/server/internal/domain/activity/models"
@@ -29,7 +27,6 @@ import (
 	authv1 "github.com/block/proto-fleet/server/generated/grpc/auth/v1"
 	onboardingv1 "github.com/block/proto-fleet/server/generated/grpc/onboarding/v1"
 	stores "github.com/block/proto-fleet/server/internal/domain/stores/interfaces"
-	"github.com/block/proto-fleet/server/internal/domain/token"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -59,9 +56,7 @@ type Service struct {
 	userStore           stores.UserStore
 	userManagementStore stores.UserManagementStore
 	transactor          stores.Transactor
-	tokenSvc            *token.Service
 	sessionSvc          *session.Service
-	encryptSvc          *encrypt.Service
 	activitySvc         *activity.Service
 	permResolver        effectivePermissionResolver
 }
@@ -70,9 +65,7 @@ func NewService(
 	userStore stores.UserStore,
 	userManagementStore stores.UserManagementStore,
 	transactor stores.Transactor,
-	tokenSvc *token.Service,
 	sessionSvc *session.Service,
-	encryptSvc *encrypt.Service,
 	activitySvc *activity.Service,
 	permResolver *authz.PermissionResolver,
 ) *Service {
@@ -80,9 +73,7 @@ func NewService(
 		userStore:           userStore,
 		userManagementStore: userManagementStore,
 		transactor:          transactor,
-		tokenSvc:            tokenSvc,
 		sessionSvc:          sessionSvc,
-		encryptSvc:          encryptSvc,
 		activitySvc:         activitySvc,
 		permResolver:        permResolver,
 	}
@@ -1028,8 +1019,9 @@ func (s *Service) DeactivateUser(ctx context.Context, req *authv1.DeactivateUser
 //
 // Concurrency: the new role row, the target's current org-scope
 // assignment row, the caller/target effective-permission rows, and the
-// org's live SUPER_ADMIN set are all locked FOR UPDATE inside the tx so
-// concurrent role mutations against any of them serialize correctly.
+// org's live SUPER_ADMIN set are all locked inside the tx (the
+// effective-permission rows FOR NO KEY UPDATE, the others FOR UPDATE)
+// so concurrent role mutations against any of them serialize correctly.
 // Idempotent: assigning the role the user already holds returns OK
 // without writes or audit.
 func (s *Service) UpdateUserRole(ctx context.Context, req *authv1.UpdateUserRoleRequest) (*authv1.UpdateUserRoleResponse, error) {

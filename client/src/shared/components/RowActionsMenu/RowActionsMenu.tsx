@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useCallback, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 
 import { Ellipsis } from "@/shared/assets/icons";
@@ -11,6 +11,7 @@ import Row from "@/shared/components/Row";
 import { positions } from "@/shared/constants";
 import { useClickOutside } from "@/shared/hooks/useClickOutside";
 import { useWindowDimensions } from "@/shared/hooks/useWindowDimensions";
+import { filterActionsKeepingDividers } from "@/shared/utils/filterActionsKeepingDividers";
 
 export interface RowAction {
   label: string;
@@ -27,6 +28,7 @@ export interface RowAction {
 
 interface RowActionsMenuProps {
   actions: RowAction[];
+  hideDisabledActions?: boolean;
   ariaLabel?: string;
   testIdPrefix?: string;
   // Falls back to `${testIdPrefix}-trigger` / `row-actions-menu-trigger`.
@@ -42,6 +44,7 @@ interface RowActionsMenuProps {
 
 const RowActionsMenu = ({
   actions,
+  hideDisabledActions,
   ariaLabel = "Row actions",
   testIdPrefix,
   triggerTestId,
@@ -56,6 +59,7 @@ const RowActionsMenu = ({
   <PopoverProvider>
     <RowActionsMenuInner
       actions={actions}
+      hideDisabledActions={hideDisabledActions}
       ariaLabel={ariaLabel}
       testIdPrefix={testIdPrefix}
       triggerTestId={triggerTestId}
@@ -72,6 +76,7 @@ const RowActionsMenu = ({
 
 const RowActionsMenuInner = ({
   actions,
+  hideDisabledActions,
   ariaLabel,
   testIdPrefix,
   triggerTestId,
@@ -85,6 +90,7 @@ const RowActionsMenuInner = ({
 }: Required<Pick<RowActionsMenuProps, "actions" | "ariaLabel">> &
   Pick<
     RowActionsMenuProps,
+    | "hideDisabledActions"
     | "testIdPrefix"
     | "triggerTestId"
     | "disabled"
@@ -97,7 +103,8 @@ const RowActionsMenuInner = ({
   >) => {
   const { triggerRef, setPopoverRenderMode } = usePopover();
   const { isPhone } = useWindowDimensions();
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setMenuOpen] = useState(false);
+  const previousOpen = useRef(false);
   const resolvedTriggerTestId =
     triggerTestId ?? (testIdPrefix ? `${testIdPrefix}-trigger` : "row-actions-menu-trigger");
   const popoverTestId = popoverTestIdProp ?? (testIdPrefix ? `${testIdPrefix}-popover` : "row-actions-menu-popover");
@@ -110,13 +117,12 @@ const RowActionsMenuInner = ({
   // Disabled hard-closes; re-enable doesn't resurrect, operator must reopen.
   const open = isOpen && !disabled;
 
-  const setMenuOpen = useCallback(
-    (nextOpen: boolean) => {
-      setIsOpen(nextOpen);
-      onOpenChange?.(nextOpen);
-    },
-    [onOpenChange],
-  );
+  useEffect(() => {
+    if (previousOpen.current !== isOpen) {
+      previousOpen.current = isOpen;
+      onOpenChange?.(isOpen);
+    }
+  }, [isOpen, onOpenChange]);
 
   const onClickOutside = useCallback(() => setMenuOpen(false), [setMenuOpen]);
   useClickOutside({
@@ -126,8 +132,25 @@ const RowActionsMenuInner = ({
     ignoreSelectors: [".popover-content", `[data-testid="${popoverTestId}"]`],
   });
 
-  const visibleActions = actions.filter((action) => !action.hidden);
-  if (visibleActions.length === 0) return null;
+  // Assign duplicate occurrences before filtering, so hiding another row does
+  // not change the identity of a surviving action. Prefer explicit test IDs.
+  const occurrences = new Map<string, number>();
+  const keyedActions = actions.map((action) => {
+    const identity = action.testId ?? action.label;
+    const occurrence = occurrences.get(identity) ?? 0;
+    occurrences.set(identity, occurrence + 1);
+    return { ...action, rowKey: JSON.stringify([identity, occurrence]) };
+  });
+  const visibleActions = filterActionsKeepingDividers(
+    keyedActions,
+    (action) => !action.hidden && !(hideDisabledActions && action.disabled),
+  );
+
+  // Reset this component before committing an empty menu. Notify the parent
+  // through the open-state effect, so restored actions require a new click.
+  if (isOpen && visibleActions.length === 0) setMenuOpen(false);
+
+  if (!visibleActions.length) return null;
 
   return (
     <div className="relative" ref={triggerRef}>
@@ -181,7 +204,7 @@ const RowActionsMenuInner = ({
           testId={popoverTestId}
         >
           {visibleActions.map((action, index) => (
-            <Fragment key={action.testId ?? `${action.label}-${index}`}>
+            <Fragment key={action.rowKey}>
               <div
                 className={action.disabled ? "px-4 opacity-50" : "px-4"}
                 title={action.disabled ? action.disabledReason : undefined}

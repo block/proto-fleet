@@ -1,20 +1,15 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 
 import ActivityTable from "./ActivityTable";
+import { minerCommandClient } from "@/protoFleet/api/clients";
 import { ActivityEntrySchema } from "@/protoFleet/api/generated/activity/v1/activity_pb";
-
-const fetchBatchResultsMock = vi.hoisted(() => vi.fn());
-
-vi.mock("@/protoFleet/api/useCommandBatchDeviceResults", () => ({
-  useCommandBatchDeviceResults: () => ({
-    fetch: fetchBatchResultsMock,
-    getResult: () => null,
-  }),
-}));
+import { GetCommandBatchDeviceResultsResponseSchema } from "@/protoFleet/api/generated/minercommand/v1/command_pb";
 
 describe("ActivityTable", () => {
+  afterEach(() => vi.restoreAllMocks());
+
   const baseEntry = {
     eventCategory: "device_command",
     scopeType: "rack",
@@ -106,12 +101,75 @@ describe("ActivityTable", () => {
     expect(screen.queryByTestId("modal")).not.toBeInTheDocument();
   });
 
+  it("keeps the schedule row after command completion and opens the linked miner results", async () => {
+    const batchId = "scheduled-reboot";
+    const getResults = vi.spyOn(minerCommandClient, "getCommandBatchDeviceResults").mockResolvedValue(
+      create(GetCommandBatchDeviceResultsResponseSchema, {
+        batchIdentifier: batchId,
+        status: "finished",
+        totalCount: 2,
+        successCount: 1,
+        failureCount: 1,
+        deviceResults: [
+          { deviceIdentifier: "miner-a", status: "success", deviceName: "Rig A", ipAddress: "192.0.2.1" },
+          { deviceIdentifier: "miner-b", status: "failed", errorMessage: "Connection refused" },
+        ],
+      }),
+    );
+    const initiated = create(ActivityEntrySchema, {
+      ...baseEntry,
+      eventId: "initiated",
+      eventType: "reboot",
+      batchId,
+    });
+    const completed = create(ActivityEntrySchema, {
+      ...baseEntry,
+      eventId: "completed",
+      eventType: "reboot.completed",
+      batchId,
+      result: "failure",
+      metadata: { results_batch_id: "not-a-command-link" },
+    });
+    const schedule = create(ActivityEntrySchema, {
+      eventId: "dispatch",
+      eventType: "schedule_executed",
+      eventCategory: "schedule",
+      description: 'Schedule "Night shift" executed on 2 devices',
+      actorType: "scheduler",
+      metadata: { results_batch_id: batchId },
+    });
+
+    render(<ActivityTable activities={[completed, schedule, initiated]} />);
+
+    expect(screen.getAllByTestId("list-row")).toHaveLength(2);
+    expect(screen.queryByText("Rebooting miners")).not.toBeInTheDocument();
+    expect(getResults).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Ran schedule: Night shift"));
+    const detail = within(screen.getByRole("dialog", { name: "Ran schedule: Night shift" }));
+    expect(await detail.findByText("1/2 miners completed")).toBeInTheDocument();
+    expect(getResults).toHaveBeenCalledWith({ batchIdentifier: batchId });
+    expect(
+      within(detail.getByRole("region", { name: "Completed miners" })).getByText("Rig A · 192.0.2.1"),
+    ).toBeVisible();
+    expect(detail.getByText("miner-b")).toBeVisible();
+    expect(detail.getByText("Couldn't connect to miner. Connection was refused.")).toBeVisible();
+
+    fireEvent.click(detail.getByRole("button", { name: "Close dialog" }));
+    fireEvent.click(screen.getByText("Rebooted miners"));
+    const commandDetail = within(screen.getByRole("dialog", { name: "Rebooted miners" }));
+    expect(commandDetail.getByText("1/2 miners completed")).toBeInTheDocument();
+    expect(
+      within(commandDetail.getByRole("region", { name: "Completed miners" })).getByText("Rig A · 192.0.2.1"),
+    ).toBeInTheDocument();
+    expect(commandDetail.getByText("Rack A (2 miners)")).toBeInTheDocument();
+    expect(getResults).toHaveBeenCalledTimes(1); // The command uses the same cached batch.
+  });
+
   it("renders standalone dash table values in muted text", () => {
     const entry = create(ActivityEntrySchema, {
       eventId: "activity-1",
       eventType: "login",
       eventCategory: "auth",
-      actorType: "user",
       result: "success",
       createdAt: { seconds: 1_710_000_000n },
     });

@@ -10,6 +10,7 @@ import (
 
 func TestHashboardMigrationRoundTrip(t *testing.T) {
 	db := testutil.GetTestDB(t)
+	dropLaterDiscrepancyView(t, db)
 	rollbackEmptyHashboardAllocations(t, db)
 	rollbackEmptyClientTicketing(t, db)
 	rollbackEmptyMiningGroups(t, db)
@@ -48,7 +49,7 @@ func TestModuleIssuesMigrationRoundTrip(t *testing.T) {
 	// and apply it again last.
 	stateFromIssues := func(direction string) {
 		t.Helper()
-		script, err := migrations.Current.ReadFile("current/001121_shared_module_state_from_issues." + direction + ".sql")
+		script, err := migrations.Current.ReadFile("current/001126_shared_module_state_from_issues." + direction + ".sql")
 		require.NoError(t, err)
 		_, err = db.ExecContext(t.Context(), string(script))
 		require.NoError(t, err)

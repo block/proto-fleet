@@ -3,13 +3,11 @@ package driver
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
-	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -154,60 +152,15 @@ func TestReadMiningPoolsUsesOnlyIdentityLoginAndPools(t *testing.T) {
 		{name: "another login replaces the token", interleavedLogin: true, wantCode: codes.Unavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var mu sync.Mutex
-			var paths []string
-			var tokenGeneration int
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				mu.Lock()
-				defer mu.Unlock()
-				paths = append(paths, r.URL.Path)
-				w.Header().Set("Content-Type", "application/json")
-				switch r.URL.Path {
-				case "/api/v1/pairing/info":
-					if tc.identityChangesAfterLogin && tokenGeneration > 0 {
-						_, _ = w.Write([]byte(`{"cb_sn":"replacement-rig","mac":"00:11:22:33:44:55"}`))
-						return
-					}
-					_, _ = w.Write([]byte(`{"cb_sn":"proto-serial-1","mac":"00:11:22:33:44:55"}`))
-				case "/api/v1/auth/login":
-					if tc.rejectLogin {
-						http.Error(w, "invalid password", http.StatusUnauthorized)
-						return
-					}
-					tokenGeneration++
-					_, _ = fmt.Fprintf(w, `{"access_token":"token-%d"}`, tokenGeneration)
-				case "/api/v1/pools":
-					if tc.interleavedLogin {
-						tokenGeneration++
-					}
-					if r.Header.Get("Authorization") != fmt.Sprintf("Bearer token-%d", tokenGeneration) {
-						http.Error(w, "authentication required", http.StatusUnauthorized)
-						return
-					}
-					_, _ = w.Write([]byte(`{"pools":[{"id":0,"url":"stratum+tcp://pool.example:3333","user":"worker"}]}`))
-				default:
-					http.NotFound(w, r)
-				}
-			}))
-			t.Cleanup(server.Close)
-			host, portText, err := net.SplitHostPort(server.Listener.Addr().String())
-			require.NoError(t, err)
-			port, err := sdk.ParsePort(portText)
-			require.NoError(t, err)
-
-			driver, err := New(0)
-			require.NoError(t, err)
-			info := sdk.DeviceInfo{
-				DeviceClass: sdk.DeviceClassRig,
-				Host:        host, Port: port, URLScheme: "http",
-				SerialNumber: "proto-serial-1",
+			fixture := &rigCommandFixture{
+				serial: "proto-serial-1", rejectLogin: tc.rejectLogin,
+				replaceAfterLogin: tc.identityChangesAfterLogin, interleavedLogin: tc.interleavedLogin,
 			}
+			driver, info, secret := newRigCommandDriver(t, fixture)
 			if tc.wrongIdentity {
 				info.SerialNumber = "different-rig"
 			}
-			pools, err := driver.ReadMiningPools(t.Context(), info, sdk.SecretBundle{
-				Kind: sdk.UsernamePassword{Username: "admin", Password: "fixture-password"},
-			})
+			pools, err := driver.ReadMiningPools(t.Context(), info, secret)
 
 			require.Equal(t, tc.wantCode, grpcstatus.Code(err), "%v", err)
 			if tc.wrongIdentity || tc.identityChangesAfterLogin {
@@ -219,9 +172,7 @@ func TestReadMiningPoolsUsesOnlyIdentityLoginAndPools(t *testing.T) {
 				require.Empty(t, pools)
 			}
 			if tc.wantPaths != nil {
-				mu.Lock()
-				defer mu.Unlock()
-				require.Equal(t, tc.wantPaths, paths)
+				require.Equal(t, tc.wantPaths, fixture.takePaths())
 			}
 		})
 	}

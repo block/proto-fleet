@@ -85,6 +85,11 @@ func (s *Service) ConfirmReview(ctx context.Context, accountID, reviewID string,
 			result, err = s.repository.ConfirmReview(ctx, q, p.Scope, p.ActorID, reviewID, s.equipment, nil)
 			result.Replay = replay
 		} else {
+			if admission.kind == "edit" {
+				if err := requireInteractiveDefaultEdit(ctx, q, p, reviewID); err != nil {
+					return ReviewedSave{}, err
+				}
+			}
 			result, err = s.repository.ConfirmReview(ctx, q, p.Scope, p.ActorID, reviewID, s.equipment, authorize)
 		}
 		if err != nil {
@@ -96,9 +101,9 @@ func (s *Service) ConfirmReview(ctx context.Context, accountID, reviewID string,
 		}
 		result.AssignedCount = summary.AssignedCount
 		if !result.Replay && admission.kind != "remove" {
-			event := "update_pool_configuration"
+			event := EventUpdate
 			if admission.access == Read {
-				event = "apply_pool_configuration"
+				event = EventApply
 			}
 			if err := configurationAudit(ctx, q, p, event, result.Configuration.ID, result.Configuration.RevisionID); err != nil {
 				return ReviewedSave{}, err

@@ -212,7 +212,7 @@ func TestFleetNodeScaleDiscoveryAndPairing(t *testing.T) {
 	started = time.Now()
 	operatorCtx := authn.SetInfo(ctx, &session.Info{AuthMethod: session.AuthMethodSession, UserID: 1, OrganizationID: 1})
 	operatorCtx = middleware.WithEffectivePermissions(operatorCtx, authz.NewEffectivePermissions([]authz.Assignment{{AssignmentID: 1, ScopeType: authz.ScopeOrg, Permissions: []string{authz.PermMinerPair}}}))
-	response, err := pairinghandler.NewHandler(nil, discoverySvc, pairingSvc).Pair(operatorCtx, connect.NewRequest(&pairingpb.PairRequest{
+	response, err := pairinghandler.NewHandler(nil, discoverySvc, pairingSvc, false).Pair(operatorCtx, connect.NewRequest(&pairingpb.PairRequest{
 		DeviceSelector: &minercommandpb.DeviceSelector{SelectionType: &minercommandpb.DeviceSelector_IncludeDevices{IncludeDevices: &commonpb.DeviceIdentifierList{DeviceIdentifiers: selected}}},
 	}))
 	require.NoError(t, err)

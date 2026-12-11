@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import PoolStatisticsView from "./PoolStatisticsView";
+import PoolSwitchHistory from "./PoolSwitchHistory";
 import { configurationShares, usePoolConfigurationStatistics } from "./usePoolConfigurationStatistics";
 import { type PoolDuration, poolDurations } from "./usePoolStatistics";
 import {
@@ -49,9 +50,9 @@ export default function PoolConfigurationStatisticsPage({
   const poolsHref = `${minerRoot}/${navigationItems.pools}${summarySearch.size ? `?${summarySearch}` : ""}`;
   const configureHref = `${minerRoot}/${navigationItems.miningPools}`;
   const state = usePoolConfigurationStatistics(service, duration, page, selectedId);
-  if (state.enabled === false && !state.error) return legacy;
+  const showLegacy = state.enabled === false && !state.error;
   const title = selectedId ? (state.selected?.name ?? "Pool configuration") : "Pools";
-  const selected = state.readings?.find((configuration) => configuration.id === selectedId);
+  const selected = showLegacy ? undefined : state.readings?.find((configuration) => configuration.id === selectedId);
   const rows = (state.readings ?? []).map((configuration) => ({
     ...configuration,
     shares: configurationShares(configuration.pools, state.history),
@@ -68,27 +69,38 @@ export default function PoolConfigurationStatisticsPage({
     state.enabled === undefined ||
     (!state.readings && state.configurations.length > 0 && (!selectedId || Boolean(state.selected)));
   return (
-    <div className="min-w-0 pb-6">
-      <div className="flex flex-col gap-6 px-4 pt-6 tablet:px-10 tablet:pt-10">
-        <div className="flex flex-col gap-3">
-          {selectedId ? <Breadcrumb segments={[{ label: "Pools", to: poolsHref }, { label: title }]} /> : null}
-          <Header title={title} titleSize="text-heading-300" />
-        </div>
-        {selected?.observedBoards !== undefined && selected.observedBoards < selected.assignedCount ? (
-          <Callout
-            intent="warning"
-            prefixIcon={<Alert />}
-            title={`Connection status covers ${selected.observedBoards} of ${selected.assignedCount} hashboards.`}
-          />
-        ) : null}
-        {state.error ? (
-          <div role="alert" className="flex flex-col items-start gap-3">
-            <Callout intent="danger" prefixIcon={<Alert />} title={state.error} />
-            <Button variant="secondary" text="Retry" onClick={state.refresh} />
+    <div className={showLegacy ? "min-w-0" : "min-w-0 pb-6"}>
+      {!showLegacy ? (
+        <div className="flex flex-col gap-6 px-4 pt-6 tablet:px-10 tablet:pt-10">
+          <div className="flex flex-col gap-3">
+            {selectedId ? <Breadcrumb segments={[{ label: "Pools", to: poolsHref }, { label: title }]} /> : null}
+            <Header title={title} titleSize="text-heading-300" />
           </div>
-        ) : null}
-      </div>
-      {selectedId && selected ? (
+          {selected?.observedBoards !== undefined && selected.observedBoards < selected.assignedCount ? (
+            <Callout
+              intent="warning"
+              prefixIcon={<Alert />}
+              title={`Connection status covers ${selected.observedBoards} of ${selected.assignedCount} hashboards.`}
+            />
+          ) : null}
+          {selected?.recordedSharesUnavailable ? (
+            <p role="status" className="text-200 text-text-primary-50">
+              This update did not include the latest share results.
+            </p>
+          ) : null}
+          {state.error ? (
+            <div role="alert" className="flex flex-col items-start gap-3">
+              <Callout intent="danger" prefixIcon={<Alert />} title={state.error} />
+              <Button variant="secondary" text="Retry" onClick={state.refresh} />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {!selectedId || (!selected && state.enabled !== true) ? (
+        <PoolSwitchHistory className="mx-4 mt-6 tablet:mx-10" />
+      ) : null}
+      {showLegacy ? legacy : null}
+      {selected ? (
         <PoolStatisticsView
           pools={selected.stale ? undefined : selected.pools}
           history={state.history}
@@ -99,7 +111,8 @@ export default function PoolConfigurationStatisticsPage({
           usernameLabel="Username"
           error={selected.stale ? "Configuration changed. Waiting for current statistics." : selected.error}
         />
-      ) : (
+      ) : null}
+      {!showLegacy && !selected ? (
         <div className="px-4 pt-6 tablet:px-10">
           <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
             <DurationSelector duration={duration} durations={poolDurations} onSelect={setDuration} />
@@ -202,7 +215,7 @@ export default function PoolConfigurationStatisticsPage({
             </>
           ) : null}
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

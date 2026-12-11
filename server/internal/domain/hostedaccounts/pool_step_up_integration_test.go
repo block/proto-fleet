@@ -59,7 +59,7 @@ func newPoolStepUpFixture(t *testing.T) poolStepUpFixture {
 	info, err := session.GetInfo(ctx)
 	require.NoError(t, err)
 	store := sqlstores.NewSQLUserStore(f.db)
-	verifier := &recordingPoolVerifier{real: domainauth.NewService(store, store, sqlstores.NewSQLTransactor(f.db), nil, nil, nil, nil, authz.NewPermissionResolver(f.db))}
+	verifier := &recordingPoolVerifier{real: domainauth.NewService(store, store, sqlstores.NewSQLTransactor(f.db), nil, nil, authz.NewPermissionResolver(f.db))}
 	return poolStepUpFixture{f, account, hostedaccounts.NewPoolService(f.svc, cipher, keys, verifier), keys, credentials, verifier, *info}
 }
 func (f poolStepUpFixture) sessionContext(t *testing.T) context.Context {

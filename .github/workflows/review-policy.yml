@@ -98,7 +98,7 @@ jobs:
     steps:
       - name: Resolve pull request
         id: pr
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: actions/github-script@v9.0.0
         with:
           script: |
             async function getOpenPrByNumber(pullNumber) {
@@ -293,7 +293,7 @@ jobs:
 
       - name: Checkout trusted default-branch policy
         if: steps.pr.outputs.found == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           # Keep executable policy code anchored to trusted repository metadata,
           # never a ref derived from the pull request being evaluated.
@@ -434,7 +434,7 @@ jobs:
           steps.preflight.outputs.eligible == 'true'
         continue-on-error: true
         timeout-minutes: 10
-        uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1.14
+        uses: openai/codex-action@v1.14
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           model: ${{ env.CODEX_MODEL }}
@@ -608,7 +608,7 @@ jobs:
       statuses: write
     steps:
       - name: Publish review policy status
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: actions/github-script@v9.0.0
         env:
           PR_NUMBER: ${{ needs.evaluate.outputs.number }}
           BASE_SHA: ${{ needs.evaluate.outputs.base_sha }}
@@ -744,7 +744,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Sync review policy label
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: actions/github-script@v9.0.0
         env:
           DECISION: ${{ needs.evaluate.outputs.decision || 'needs-human-review' }}
           PR_NUMBER: ${{ needs.evaluate.outputs.number }}

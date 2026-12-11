@@ -114,7 +114,9 @@ type WorkerNamePoolReviewService interface {
 }
 
 type Service struct {
-	minerWebCapability    interface{ SupportsMinerWeb(fleetNodeID int64) bool }
+	minerWebCapability interface {
+		SupportsWebView(fleetNodeID int64, class commonpb.DeviceClass) bool
+	}
 	deviceStore           interfaces.DeviceStore
 	discoveredDeviceStore interfaces.DiscoveredDeviceStore
 	telemetry             TelemetryCollector
@@ -178,7 +180,9 @@ func NewService(
 }
 
 // WithMinerWebCapability enables views for compatible live Fleet Nodes.
-func (s *Service) WithMinerWebCapability(provider interface{ SupportsMinerWeb(fleetNodeID int64) bool }) {
+func (s *Service) WithMinerWebCapability(provider interface {
+	SupportsWebView(fleetNodeID int64, class commonpb.DeviceClass) bool
+}) {
 	s.minerWebCapability = provider
 }
 
@@ -846,7 +850,7 @@ func (s *Service) buildSnapshotsFromUnifiedQuery(
 			DeviceIdentifier:         row.DeviceIdentifier,
 			DriverName:               row.DriverName,
 			DeviceClass:              commonpb.DeviceClass(row.DeviceClass),
-			EmbeddedWebViewAvailable: row.EmbeddedWebViewAvailable && (!row.FleetNodeID.Valid || (s.minerWebCapability != nil && s.minerWebCapability.SupportsMinerWeb(row.FleetNodeID.Int64))),
+			EmbeddedWebViewAvailable: row.EmbeddedWebViewAvailable && (!row.FleetNodeID.Valid || (s.minerWebCapability != nil && s.minerWebCapability.SupportsWebView(row.FleetNodeID.Int64, commonpb.DeviceClass_DEVICE_CLASS_RIG))),
 		}
 
 		if row.SiteID.Valid {

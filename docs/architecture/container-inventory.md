@@ -60,8 +60,9 @@ older state evidence cannot overwrite newer state evidence.
 The `fleet_mining_asset` view supplies the module state that Fleet shows. A
 module with a current fault or warning has the state `error`, as a miner with an
 open error does. An offline or sleeping module keeps its state, and an
-observation does not change the state. The asset list, its status filter, the
-tank grid, the health counts and the module header all read this one state.
+observation does not change the state. The asset list, its status filter and
+the health counts all read this one state. The embedded ProtoOS container view
+reads the controller and has its own status rule.
 
 `container_module_metrics` retains ten days of raw observations. Container, tank,
 and module hourly summaries retain three months; daily summaries retain three
@@ -125,7 +126,15 @@ Module names use `<container name> T<tank position> M<module position>`;
 tank names use `<container name> T<tank position>`. The read projections derive
 these names from current container metadata so display, search, and sorting
 stay consistent after a rename. List names occupy a single line, with long
-names truncated and the full name available on hover.
+names truncated and the full name available on hover. In tank and module names
+only the container part truncates; the position stays visible.
+
+A container name is Fleet display metadata in `device.custom_name`, the same
+field that holds a miner name. `ContainerService.RenameContainer` sets it and
+requires `miner:rename` and the container read permissions at the container's
+current site. An empty name restores the generated `Container <serial>` name.
+The controller does not receive the name, so a different Fleet instance does
+not show it. A rename does not change hardware identity or pool worker names.
 
 Parent totals require complete reporting coverage for the respective metric.
 Reporting counts expose partial coverage rather than presenting an incomplete

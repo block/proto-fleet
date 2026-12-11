@@ -66,6 +66,16 @@ func TestPermissionsFor(t *testing.T) {
 		{name: "CT1 coolant pump", method: http.MethodPost, proxyPath: "/api/v2/power/container/controls/coolant_pump", want: []string{authz.PermMinerSetCoolingMode}},
 		{name: "CT1 dry cooler setpoint", method: http.MethodPost, proxyPath: "/api/v2/power/container/setpoints/dry_cooler_auto_temp_c", want: []string{authz.PermMinerSetCoolingMode}},
 		{name: "CT1 tank lights", method: http.MethodPost, proxyPath: "/api/v2/power/container/controls/tank_led_light", want: []string{authz.PermMinerBlinkLED}},
+		{name: "CT1 alarm mute", method: http.MethodPost, proxyPath: "/api/v2/power/container/alarm/mute", want: []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead, authz.PermMinerSetCoolingMode, authz.PermMinerSetPowerTarget}},
+		{name: "CT1 alarm reset", method: http.MethodPost, proxyPath: "/api/v2/power/container/alarm/reset", want: []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead, authz.PermMinerSetCoolingMode, authz.PermMinerSetPowerTarget}},
+		{name: "CT1 power feed state", method: http.MethodPost, proxyPath: "/api/v2/power/feeds/pdu-1-outlet-3/state", want: []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead, authz.PermContainerPowerFeed}},
+		{name: "CT1 main circuit breaker", method: http.MethodPost, proxyPath: "/api/v2/power/container/main-circuit-breaker", want: []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead, authz.PermContainerMainBreaker}},
+		{name: "CT1 power feeds read", method: http.MethodGet, proxyPath: "/api/v2/power/feeds", want: []string{authz.PermMinerRead}},
+		{name: "CT1 recovery cycle read", method: http.MethodGet, proxyPath: "/api/v2/power/recovery/active", want: []string{authz.PermMinerRead}},
+		{name: "CT1 module voltage read", method: http.MethodGet, proxyPath: "/api/v2/mining/modules/voltage", want: []string{authz.PermMinerRead}},
+		{name: "CT1 fixed module voltage", method: http.MethodPut, proxyPath: "/api/v2/mining/modules/T1-M01/voltage/fixed", want: []string{authz.PermMinerSetPowerTarget}},
+		{name: "CT1 automatic module voltage", method: http.MethodDelete, proxyPath: "/api/v2/mining/modules/T1-M01/voltage/fixed", want: []string{authz.PermMinerSetPowerTarget}},
+		{name: "CT1 controller HA read", method: http.MethodGet, proxyPath: "/api/v2/system/ha", want: []string{authz.PermMinerRead}},
 		{name: "CT1 controls read", method: http.MethodGet, proxyPath: "/api/v2/power/container/controls", want: []string{authz.PermMinerRead}},
 		{name: "CT1 pool history read", method: http.MethodGet, proxyPath: "/api/v2/telemetry/shares/history", want: []string{authz.PermMinerRead}},
 		{name: "CT1 hashboard read", method: http.MethodGet, proxyPath: "/api/v2/hashboards/02:00:00:00:01:01", want: []string{authz.PermMinerRead}},
@@ -711,6 +721,7 @@ func TestCT1SettingsPaths(t *testing.T) {
 		{http.MethodPut, "mining/target-power"}, {http.MethodPost, "modules/T1-M01/run-in"},
 		{http.MethodPost, "power/container/controls/coolant_pump"},
 		{http.MethodPost, "power/container/setpoints/dry_cooler_auto_temp_c"},
+		{http.MethodPost, "power/container/main-circuit-breaker"},
 	} {
 		t.Run(endpoint.rest, func(t *testing.T) {
 			upstream, ok := proxyPathFor("v2", endpoint.method, endpoint.rest)
@@ -724,7 +735,7 @@ func TestCT1SettingsPaths(t *testing.T) {
 		{http.MethodPost, "telemetry/container/alarms"}, {http.MethodPost, "telemetry/container/events"},
 		{http.MethodPost, "telemetry/shares/history"}, {http.MethodPut, "telemetry/shares/history"},
 		{http.MethodDelete, "telemetry/shares/history"}, {http.MethodGet, "telemetry/shares/history/extra"},
-		{http.MethodPost, "system/reboot"}, {http.MethodPost, "power/container/main-circuit-breaker"},
+		{http.MethodPost, "system/reboot"}, {http.MethodGet, "power/container/main-circuit-breaker"},
 		{http.MethodPost, "power/container/controls/unknown"},
 		{http.MethodDelete, "modules/T1-M01/run-in"}, {http.MethodPost, "modules/T1-M01/extra/run-in"},
 		{http.MethodPost, "modules/../run-in"}, {http.MethodPost, "modules//run-in"},
@@ -892,6 +903,10 @@ func TestCT1ModuleActionPermissionGates(t *testing.T) {
 		{"mining/scoped/stop", []string{authz.PermMinerStopMining}},
 		{"hashboards/identify-led", []string{authz.PermMinerBlinkLED}},
 		{"mining/isolation", []string{authz.PermMinerStartMining, authz.PermMinerStopMining}},
+		{"power/container/alarm/mute", []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead, authz.PermMinerSetCoolingMode, authz.PermMinerSetPowerTarget}},
+		{"power/container/alarm/reset", []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead, authz.PermMinerSetCoolingMode, authz.PermMinerSetPowerTarget}},
+		{"power/feeds/pdu-1-outlet-3/state", []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead, authz.PermContainerPowerFeed}},
+		{"power/container/main-circuit-breaker", []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead, authz.PermContainerMainBreaker}},
 	} {
 		t.Run(endpoint.rest, func(t *testing.T) {
 			check := func(permissions []string, grantedSite int64) bool {

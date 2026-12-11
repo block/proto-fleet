@@ -75,7 +75,7 @@ func newPairingHarnessWithPairingState(t *testing.T, pairingState pairingStateAn
 	discoverySvc := discovery.NewService(registry, enrollmentSvc)
 	haSvc := ha.NewService(db, transactor, registry, nil, nil)
 	if pairingState == nil {
-		pairingState = domainpairing.NewService(nil, sqlstores.NewSQLDeviceStore(db), nil, nil, nil, nil, nil, nil, nil)
+		pairingState = domainpairing.NewService(nil, sqlstores.NewSQLDeviceStore(db), nil, nil, nil, nil, nil, nil)
 	}
 	return &pairingHarness{
 		handler:    admin.NewHandler(enrollmentSvc, pairingSvc, discoverySvc, registry, haSvc, pairingState),

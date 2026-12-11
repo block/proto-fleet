@@ -177,11 +177,17 @@ SELECT pg_advisory_xact_lock(1146571076, stripe) FROM (
  FROM unnest(sqlc.arg(identity_keys)::text[]) AS identity ORDER BY stripe
 ) AS ordered_stripes;
 
+-- Filter by identity and status before the retirement join so the existence
+-- check can use the partial identity index even when no attempt matches.
 -- name: IsRetiredDeviceWriteDrained :one
+WITH matching_attempts AS MATERIALIZED (
+ SELECT device_id FROM device_write_attempt
+ WHERE status NOT IN ('complete','resolved')
+ AND identity_keys && sqlc.arg(identity_keys)::text[]
+)
 SELECT EXISTS (SELECT 1 WHERE NOT EXISTS (
- SELECT 1 FROM device_write_attempt a JOIN device d ON d.id=a.device_id
- WHERE d.deleted_at IS NOT NULL AND a.status NOT IN ('complete','resolved')
- AND a.identity_keys && sqlc.arg(identity_keys)::text[]
+ SELECT 1 FROM matching_attempts a JOIN device d ON d.id=a.device_id
+ WHERE d.deleted_at IS NOT NULL
 ))::boolean AS drained;
 
 -- name: GetDeviceWriteDeletionTargets :many

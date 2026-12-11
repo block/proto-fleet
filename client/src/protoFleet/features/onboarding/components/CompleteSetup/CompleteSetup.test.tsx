@@ -1,15 +1,17 @@
 import React from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CompleteSetup from "./CompleteSetup";
 import useAuthNeededMiners from "@/protoFleet/api/useAuthNeededMiners";
 import { useMinerCommand } from "@/protoFleet/api/useMinerCommand";
 import usePoolNeededCount from "@/protoFleet/api/usePoolNeededCount";
+import { useClientAssetDiscrepancies } from "@/protoFleet/features/hostedAccounts/useClientAssetDiscrepancies";
 
 vi.mock("@/protoFleet/api/useAuthNeededMiners");
 vi.mock("@/protoFleet/api/usePoolNeededCount");
 vi.mock("@/protoFleet/api/useMinerCommand");
+vi.mock("@/protoFleet/features/hostedAccounts/useClientAssetDiscrepancies");
 const mockRefetchMiners = vi.fn();
 vi.mock("@/shared/hooks/useReactiveLocalStorage");
 vi.mock("@/protoFleet/features/auth/components/AuthenticateMiners", () => ({
@@ -53,6 +55,11 @@ beforeEach(async () => {
     isLoading: false,
     hasInitialLoadCompleted: true,
     refetch: mockRefetchPoolNeededCount,
+  });
+
+  vi.mocked(useClientAssetDiscrepancies).mockReturnValue({
+    clients: [],
+    loading: false,
   });
 
   vi.mocked(useMinerCommand).mockReturnValue({
@@ -486,6 +493,62 @@ describe("CompleteSetup", () => {
       expect(screen.getByText("Complete setup")).toBeInTheDocument();
       expect(screen.queryByText("Configure pools")).not.toBeInTheDocument();
       expect(screen.getByText("Authenticate miners")).toBeInTheDocument();
+    });
+  });
+
+  describe("ReviewDiscrepanciesCard", () => {
+    const client = (accountId: string, name: string) =>
+      ({ accountId, name }) as ReturnType<typeof useClientAssetDiscrepancies>["clients"][number];
+
+    const renderWithLocation = () => {
+      let location = "";
+      const LocationProbe = () => {
+        location = useLocation().pathname + useLocation().search;
+        return null;
+      };
+      render(
+        <MemoryRouter initialEntries={["/"]}>
+          <CompleteSetup />
+          <LocationProbe />
+        </MemoryRouter>,
+      );
+      return () => location;
+    };
+
+    it("does not render when no client has discrepancies", () => {
+      renderCompleteSetup();
+      expect(screen.queryByText("Review asset discrepancies")).not.toBeInTheDocument();
+    });
+
+    it("renders and links to the single client's review when exactly one has discrepancies", () => {
+      vi.mocked(useClientAssetDiscrepancies).mockReturnValue({
+        clients: [client("acct-1", "Acme Mining")],
+        loading: false,
+      });
+
+      const getLocation = renderWithLocation();
+
+      expect(screen.getByText("Complete setup")).toBeInTheDocument();
+      expect(screen.getByText("Review asset discrepancies")).toBeInTheDocument();
+      expect(screen.getByText("Acme Mining needs review")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Review" }));
+      expect(getLocation()).toBe("/accounts/acct-1/manage/assets?review=1");
+    });
+
+    it("renders and links to the clients list when several have discrepancies", () => {
+      vi.mocked(useClientAssetDiscrepancies).mockReturnValue({
+        clients: [client("acct-1", "Acme Mining"), client("acct-2", "Beta Mining")],
+        loading: false,
+      });
+
+      const getLocation = renderWithLocation();
+
+      expect(screen.getByText("Review asset discrepancies")).toBeInTheDocument();
+      expect(screen.getByText("2 clients need review")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Review" }));
+      expect(getLocation()).toBe("/accounts");
     });
   });
 

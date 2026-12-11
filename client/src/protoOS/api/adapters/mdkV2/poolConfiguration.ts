@@ -8,7 +8,7 @@ import {
 } from "../poolConfiguration";
 import type { AdapterRequestOptions } from "../types";
 import type { MdkV2Client } from "./connectClient";
-import { withDeadline } from "./controllerRecords";
+import { withControllerDeadline } from "./controllerRecords";
 import type { V2GetContainerMapResponse, V2MiningGroupOperationRecord, V2Slot } from "./generated/generatedApi";
 import { toPoolSettings } from "./miningGroupRecords";
 import { readDefaultPools } from "./poolEdits";
@@ -89,7 +89,9 @@ export async function readContainerPoolConfiguration(
 ): Promise<ContainerPoolConfiguration> {
   let before;
   try {
-    before = await withDeadline(params, POOL_READ_TIMEOUT_MS, (options) => readGroupCapability(client, options));
+    before = await withControllerDeadline(params, POOL_READ_TIMEOUT_MS, (options) =>
+      readGroupCapability(client, options),
+    );
   } catch (error) {
     const failure = error as { status?: number; error?: { code?: number } } | undefined;
     if (
@@ -112,14 +114,14 @@ export async function readContainerPoolConfiguration(
   }
   // The optional board map has a separate deadline, so it cannot interrupt the membership read.
   const mapRequest = before.enabled
-    ? withDeadline(params, POOL_READ_TIMEOUT_MS, (options) => client.hashboardServiceGetContainerMap(options)).catch(
-        (error: unknown) => {
-          if (params.signal?.aborted) throw error;
-          return undefined;
-        },
-      )
+    ? withControllerDeadline(params, POOL_READ_TIMEOUT_MS, (options) =>
+        client.hashboardServiceGetContainerMap(options),
+      ).catch((error: unknown) => {
+        if (params.signal?.aborted) throw error;
+        return undefined;
+      })
     : undefined;
-  const groupRequest = withDeadline(params, POOL_READ_TIMEOUT_MS, async (options) => {
+  const groupRequest = withControllerDeadline(params, POOL_READ_TIMEOUT_MS, async (options) => {
     const { data: groupsBefore } = await client.miningGroupServiceListMiningGroups(options);
     // In legacy mode, leftover group records and topology do not describe the active pool configuration.
     const memberships = before.enabled
@@ -195,7 +197,7 @@ export function readMiningGroupPools(
   revision: string,
   params: AdapterRequestOptions,
 ) {
-  return withDeadline(params, POOL_READ_TIMEOUT_MS, async (options): Promise<MiningGroupPoolSettings[]> => {
+  return withControllerDeadline(params, POOL_READ_TIMEOUT_MS, async (options): Promise<MiningGroupPoolSettings[]> => {
     if (!groupId || !revision) throw new Error("Reload the group assignments before reading pools.");
     const pools =
       groupId === "default"
@@ -238,7 +240,7 @@ export async function requireContainerPoolMode(
 ) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await withDeadline(params, POOL_READ_TIMEOUT_MS, async (options) => {
+      return await withControllerDeadline(params, POOL_READ_TIMEOUT_MS, async (options) => {
         const state = await readGroupCapability(client, options);
         if (state.enabled)
           throw new Error("Mining groups are enabled. Container-wide pool editing is unavailable here.");

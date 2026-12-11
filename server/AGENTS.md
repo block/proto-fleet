@@ -1,5 +1,9 @@
 # Server guidance
 
+- From `server/`, use `just test-db <package> -run <pattern>` for a Go test that needs PostgreSQL or TimescaleDB.
+  This includes tests that call `testutil.GetTestDB` or `dbtest.GetTestDB` through a helper.
+  Use `go test` directly when the test does not need a database.
+  See the [server test instructions](../CONTRIBUTING.md#server) for setup and cleanup.
 - Prepared statements only: all database access goes through sqlc. After schema
   and query edits, run the appropriate command from the
   [generation skill](../.agents/skills/code-generation/SKILL.md) at the repo root.

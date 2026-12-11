@@ -62,9 +62,117 @@ describe("MinerHostingProvider adapter resolution", () => {
     await waitFor(() => expect(screen.getByTestId("resolution")).toHaveTextContent("ready:mdk-v2"));
   });
 
+  test("applies the host adapter policy to the resolved adapter", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(jsonResponse({ info: { id: "container-1", version: "v2", product: "CT1" } })),
+    );
+    const PolicyState = () => {
+      const { adapter, resolution, adapterPolicy } = useMinerHosting();
+      if (!adapter) return null;
+      return (
+        <div data-testid="policy">
+          {`${adapter.commands.startStop}:${String(Boolean(adapter.setContainerControl))}:${String(
+            resolution.adapter === adapter,
+          )}:${adapterPolicy?.allowed.size}`}
+        </div>
+      );
+    };
+
+    render(
+      <MinerHostingProvider mode="fleet" adapterPolicy={{ allowed: new Set() }}>
+        <PolicyState />
+      </MinerHostingProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("policy")).toHaveTextContent("unsupported:false:true:0"));
+  });
+
+  test("floors a fleet CT1 at read-only when the host sends no policy", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ info: { id: "c", version: "v2", product: "CT1" } })),
+    );
+    const Controls = () => {
+      const { adapter, adapterPolicy } = useMinerHosting();
+      if (!adapter) return null;
+      return (
+        <div data-testid="controls">{`${String(Boolean(adapter.setContainerControl))}:${adapterPolicy?.allowed.size}`}</div>
+      );
+    };
+
+    render(
+      <MinerHostingProvider mode="fleet" policyStatus="ready">
+        <Controls />
+      </MinerHostingProvider>,
+    );
+
+    // No policy prop, but a fleet CT1 is floored: the write method is removed and the policy is empty.
+    await waitFor(() => expect(screen.getByTestId("controls")).toHaveTextContent("false:0"));
+  });
+
+  test("does not floor a direct-mode CT1: it keeps full control", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ info: { id: "c", version: "v2", product: "CT1" } })),
+    );
+    const Controls = () => {
+      const { adapter, adapterPolicy } = useMinerHosting();
+      if (!adapter) return null;
+      return (
+        <div data-testid="controls">{`${String(Boolean(adapter.setContainerControl))}:${String(adapterPolicy)}`}</div>
+      );
+    };
+
+    render(
+      <MinerHostingProvider mode="direct">
+        <Controls />
+      </MinerHostingProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("controls")).toHaveTextContent("true:undefined"));
+  });
+
+  test("holds a fleet CT1 behind a spinner while the host policy is pending", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ info: { id: "c", version: "v2", product: "CT1" } })),
+    );
+
+    render(
+      <MinerHostingProvider mode="fleet" policyStatus="pending">
+        <div data-testid="view">Container view</div>
+      </MinerHostingProvider>,
+    );
+
+    await screen.findByTestId("embedded-policy-pending");
+    expect(screen.queryByTestId("view")).not.toBeInTheDocument();
+  });
+
+  test("shows a retry screen and re-runs the host lookup when the policy fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ info: { id: "c", version: "v2", product: "CT1" } })),
+    );
+    const onPolicyRetry = vi.fn();
+
+    render(
+      <MinerHostingProvider mode="fleet" policyStatus="failed" onPolicyRetry={onPolicyRetry}>
+        <div data-testid="view">Container view</div>
+      </MinerHostingProvider>,
+    );
+
+    await screen.findByRole("heading", { name: "Couldn't reach this miner" });
+    expect(screen.queryByTestId("view")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onPolicyRetry).toHaveBeenCalledTimes(1);
+  });
+
   test.each([
     { product: "R2", id: "rig-1" },
-    { product: "Frigate", id: "unknown-1" },
+    { product: "S1", id: "unknown-1" },
   ])("keeps an MDK v2 $product on the unsupported page", async ({ product, id }) => {
     vi.stubGlobal(
       "fetch",
@@ -205,17 +313,18 @@ describe("MinerHostingProvider adapter resolution", () => {
       jsonResponse({ info: { id: "container-1", version: "v2", product: "CT1" } }),
     );
     vi.stubGlobal("fetch", fetchMock);
-    const ReadHashboards = () => {
+    // The read of the errors requests the container map.
+    const ReadErrors = () => {
       const { adapter } = useMinerHosting();
       useEffect(() => {
-        adapter?.getHashboards().catch(() => undefined);
+        adapter?.getErrors().catch(() => undefined);
       }, [adapter]);
       return null;
     };
 
     render(
       <MinerHostingProvider baseUrl="/miner-one" mode={mode}>
-        <ReadHashboards />
+        <ReadErrors />
       </MinerHostingProvider>,
     );
 

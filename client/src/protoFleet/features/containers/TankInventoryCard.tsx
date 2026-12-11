@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import clsx from "clsx";
 import { InventoryCell } from "./InventoryCell";
 import type { InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 
@@ -8,15 +9,20 @@ export default function TankInventoryCard({
   actions,
 }: {
   item: InventoryItem;
-  onClick: () => void;
+  /** Absent when the tank has no view to open; the card is then disabled. */
+  onClick?: () => void;
   actions?: ReactNode;
 }) {
   return (
     <div className="relative h-full rounded-2xl bg-surface-overlay" data-testid="tank-inventory-card">
       <button
         type="button"
-        className="flex h-full w-full cursor-pointer flex-col rounded-2xl p-6 text-left transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-core-accent-fill"
+        className={clsx(
+          "flex h-full w-full flex-col rounded-2xl p-6 text-left focus-visible:outline-2 focus-visible:outline-core-accent-fill",
+          onClick ? "cursor-pointer transition-opacity hover:opacity-80" : "opacity-50",
+        )}
         onClick={onClick}
+        disabled={!onClick}
       >
         <div className="w-full pr-8">
           <InventoryCell item={item} column="name" />

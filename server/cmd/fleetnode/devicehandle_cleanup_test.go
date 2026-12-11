@@ -84,10 +84,10 @@ func runCleanupTestOperation(t *testing.T, ctx context.Context, operation string
 		ack := &captureAcker{}
 		run.handleMinerCommand(ctx, nil, ack, "cleanup-command", withTarget(&pb.MinerCommand{
 			Action: &pb.MinerCommand_Reboot{Reboot: &pb.RebootAction{}},
-		}), discardLogger(t))
+		}), nil, discardLogger(t))
 		return ack.only(t).GetCode()
 	}
-	result, err := fetcher.Fetch(ctx, handleTestTelemetryRequest())
+	result, err := fetcher.Fetch(ctx, handleTestTelemetryRequest(), nil)
 	if err != nil {
 		var commandErr *commandError
 		require.ErrorAs(t, err, &commandErr)
@@ -474,7 +474,7 @@ func TestUncertainCreationCleanupDoesNotDelayTelemetryResult(t *testing.T) {
 	// Keep the production grace: waiting it out inline would overrun the supervisor.
 	pool.creationGrace = time.Second
 	fetcher := newHandleTestTelemetryFetcher(t, newHandleTestGRPCDriver(t, blockingCreationDriver{}), pool)
-	_, err := supervisedTelemetryFetch(t.Context(), fetcher, handleTestTelemetryRequest(), 50*time.Millisecond, discardLogger(t))
+	_, err := supervisedTelemetryFetch(t.Context(), fetcher, handleTestTelemetryRequest(), nil, 50*time.Millisecond, discardLogger(t))
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "supervisor budget exceeded")
 	require.Contains(t, err.Error(), "create telemetry device")
@@ -506,7 +506,7 @@ func TestPluginBootstrapSharesHandleBudgetAndShutsItDown(t *testing.T) {
 	ack := &captureAcker{}
 	run.handleMinerCommand(t.Context(), nil, ack, "shared-budget", withTarget(&pb.MinerCommand{
 		Action: &pb.MinerCommand_Reboot{Reboot: &pb.RebootAction{}},
-	}), discardLogger(t))
+	}), nil, discardLogger(t))
 	require.Equal(t, pb.AckCode_ACK_CODE_BUSY, ack.only(t).GetCode(), "telemetry and commands must share one handle budget")
 
 	var attempts atomic.Int32

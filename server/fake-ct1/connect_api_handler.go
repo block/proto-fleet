@@ -366,3 +366,47 @@ func (a *connectAPI) CancelFeedMappingRun(ctx context.Context, req *connect.Requ
 func (a *connectAPI) GetFeedMappingReport(ctx context.Context, req *connect.Request[mdk.GetFeedMappingReportRequest]) (*connect.Response[mdk.GetFeedMappingReportResponse], error) {
 	return connectResult(a.native.GetFeedMappingReport(ctx, req.Msg))
 }
+
+func (a *connectAPI) GetRunInCapabilities(ctx context.Context, req *connect.Request[mdk.GetRunInCapabilitiesRequest]) (*connect.Response[mdk.GetRunInCapabilitiesResponse], error) {
+	return connectResult(a.native.GetRunInCapabilities(ctx, req.Msg))
+}
+
+func (a *connectAPI) CreateRunInDefinition(ctx context.Context, req *connect.Request[mdk.CreateRunInDefinitionRequest]) (*connect.Response[mdk.CreateRunInDefinitionResponse], error) {
+	return connectResult(a.native.CreateRunInDefinition(ctx, req.Msg))
+}
+
+func (a *connectAPI) DeleteRunInDefinition(ctx context.Context, req *connect.Request[mdk.DeleteRunInDefinitionRequest]) (*connect.Response[mdk.DeleteRunInDefinitionResponse], error) {
+	return connectResult(a.native.DeleteRunInDefinition(ctx, req.Msg))
+}
+
+func (a *connectAPI) GetRunInDefinition(ctx context.Context, req *connect.Request[mdk.GetRunInDefinitionRequest]) (*connect.Response[mdk.GetRunInDefinitionResponse], error) {
+	return connectResult(a.native.GetRunInDefinition(ctx, req.Msg))
+}
+
+func (a *connectAPI) ListRunInDefinitions(ctx context.Context, req *connect.Request[mdk.ListRunInDefinitionsRequest]) (*connect.Response[mdk.ListRunInDefinitionsResponse], error) {
+	return connectResult(a.native.ListRunInDefinitions(ctx, req.Msg))
+}
+
+func (a *connectAPI) EnqueueRunInCampaign(ctx context.Context, req *connect.Request[mdk.EnqueueRunInCampaignRequest]) (*connect.Response[mdk.EnqueueRunInCampaignResponse], error) {
+	return connectResult(a.native.EnqueueRunInCampaign(ctx, req.Msg))
+}
+
+func (a *connectAPI) GetRunInCampaign(ctx context.Context, req *connect.Request[mdk.GetRunInCampaignRequest]) (*connect.Response[mdk.GetRunInCampaignResponse], error) {
+	return connectResult(a.native.GetRunInCampaign(ctx, req.Msg))
+}
+
+func (a *connectAPI) ListRunInCampaigns(ctx context.Context, req *connect.Request[mdk.ListRunInCampaignsRequest]) (*connect.Response[mdk.ListRunInCampaignsResponse], error) {
+	return connectResult(a.native.ListRunInCampaigns(ctx, req.Msg))
+}
+
+func (a *connectAPI) CancelRunInCampaign(ctx context.Context, req *connect.Request[mdk.CancelRunInCampaignRequest]) (*connect.Response[mdk.CancelRunInCampaignResponse], error) {
+	return connectResult(a.native.CancelRunInCampaign(ctx, req.Msg))
+}
+
+func (a *connectAPI) ListRunInCampaignExecutions(ctx context.Context, req *connect.Request[mdk.ListRunInCampaignExecutionsRequest]) (*connect.Response[mdk.ListRunInCampaignExecutionsResponse], error) {
+	return connectResult(a.native.ListRunInCampaignExecutions(ctx, req.Msg))
+}
+
+func (a *connectAPI) ReadHashboardRunInResultChunk(ctx context.Context, req *connect.Request[mdk.ReadHashboardRunInResultChunkRequest]) (*connect.Response[mdk.ReadHashboardRunInResultChunkResponse], error) {
+	return connectResult(a.native.ReadHashboardRunInResultChunk(ctx, req.Msg))
+}

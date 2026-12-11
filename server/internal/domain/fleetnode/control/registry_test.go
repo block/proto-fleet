@@ -160,8 +160,9 @@ func TestRegistry_CommandProtocolUpgradeRecommended(t *testing.T) {
 		{gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V17, true},
 		{gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V18, true},
 		{gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V19, true},
-		{gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V20, false},
-		{gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V20 + 1, false},
+		{gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V20, true},
+		{gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V21, false},
+		{gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V21 + 1, false},
 	} {
 		t.Run(tc.version.String(), func(t *testing.T) {
 			stream, err := r.RegisterAuthenticated(7, "session", tc.version)
@@ -1761,7 +1762,7 @@ func TestProtocolMetricsForDispatchPrechecks(t *testing.T) {
 
 	require.False(t, r.CommandProtocolUpgradeRequiredForDispatch(nodeID, required))
 	require.False(t, r.SupportsCommandProtocolVersion(nodeID, required))
-	require.False(t, r.SupportsMinerWebForDispatch(nodeID))
+	require.False(t, r.SupportsWebViewForDispatch(nodeID, commonpb.DeviceClass_DEVICE_CLASS_RIG))
 	require.Empty(t, results)
 
 	stream, err := r.RegisterAuthenticated(nodeID, "session", installed)
@@ -1769,14 +1770,14 @@ func TestProtocolMetricsForDispatchPrechecks(t *testing.T) {
 	defer stream.Unregister()
 
 	require.True(t, r.CommandProtocolUpgradeRequiredForVersion(nodeID, required))
-	require.False(t, r.SupportsMinerWeb(nodeID))
+	require.False(t, r.SupportsWebView(nodeID, commonpb.DeviceClass_DEVICE_CLASS_RIG))
 	require.False(t, r.CommandProtocolUpgradeRequiredForDispatch(nodeID, installed))
 	require.True(t, r.SupportsCommandProtocolVersion(nodeID, installed))
 	require.Empty(t, results)
 
 	require.True(t, r.CommandProtocolUpgradeRequiredForDispatch(nodeID, required))
 	require.False(t, r.SupportsCommandProtocolVersion(nodeID, required))
-	require.False(t, r.SupportsMinerWebForDispatch(nodeID))
+	require.False(t, r.SupportsWebViewForDispatch(nodeID, commonpb.DeviceClass_DEVICE_CLASS_RIG))
 	require.Equal(t, []bool{false, false, false}, results)
 	_, _, err = r.addCmd(nodeID, installed, &inflightCommand{id: "compatible", done: make(chan struct{})})
 	require.NoError(t, err)

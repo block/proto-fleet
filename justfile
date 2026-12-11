@@ -166,9 +166,6 @@ build-plugins: (_build-go-plugins-native "server/plugins") _asicrs-build
 # build plugin binaries for Docker (Linux ARM64)
 build-plugins-docker: (_build-go-plugins-cross "linux" "arm64" "server/plugins") _asicrs-build-docker
 
-# build plugin binaries for multiple architectures (deployment)
-build-plugins-release: _build-go-plugins-multi-arch _asicrs-build-release
-
 # rebuild a specific plugin for the Docker runtime (linux/arm64): proto, antminer, virtual, or asicrs
 rebuild-plugin name:
   #!/usr/bin/env bash
@@ -377,7 +374,6 @@ fleetnode-ui-test-up:
   VITE_VERSION="$GIT_VERSION" \
   VITE_BUILD_DATE="$BUILD_DATE" \
   VITE_COMMIT="$GIT_COMMIT" \
-  VITE_NOTIFICATIONS_ENABLED=false \
   npm run dev:protoFleet
 
 # follow logs for the fleetnode manual UI-test stack
@@ -468,7 +464,7 @@ fleetnode-channel-e2e-down project="fnrc-e2e":
 
 # --- Dependency management ---
 
-# update all Go dependencies across workspace
+# update the Go dependencies of the server, the Go plugins, and the fake Proto rig
 update-go-deps:
   #!/usr/bin/env bash
   set -euo pipefail
@@ -698,6 +694,16 @@ _go-work-sync:
   sleep 1
   touch "$STAMP"
 
+# succeed when a plugin binary needs no build: the binary exists, its platform
+# marker has the wanted value, and no source file is newer than the binary
+[no-exit-message]
+_plugin-is-fresh bin marker platform +sources:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  [ -f "{{bin}}" ] \
+    && [ -f "{{marker}}" ] && [ "$(cat "{{marker}}")" = "{{platform}}" ] \
+    && [ -z "$(find {{sources}} -newer "{{bin}}" -type f 2>/dev/null | head -1)" ]
+
 _build-go-plugins-native outdir: _go-work-sync
   #!/usr/bin/env bash
   set -euo pipefail
@@ -708,10 +714,8 @@ _build-go-plugins-native outdir: _go-work-sync
   PLATFORM_MARKER={{outdir}}/.go-plugins-platform
   WANT_PLATFORM="native"
   rm -f {{outdir}}/virtual-plugin {{outdir}}/virtual-plugin.json {{outdir}}/config.json
-  if [ -f "$PROTO_BIN" ] && [ -f "$ANT_BIN" ] \
-     && [ -f "$PLATFORM_MARKER" ] && [ "$(cat "$PLATFORM_MARKER")" = "$WANT_PLATFORM" ] \
-     && [ -z "$(find $SOURCES -newer "$PROTO_BIN" -type f 2>/dev/null | head -1)" ] \
-     && [ -z "$(find $SOURCES -newer "$ANT_BIN" -type f 2>/dev/null | head -1)" ]; then
+  if just _plugin-is-fresh "$PROTO_BIN" "$PLATFORM_MARKER" "$WANT_PLATFORM" $SOURCES \
+     && just _plugin-is-fresh "$ANT_BIN" "$PLATFORM_MARKER" "$WANT_PLATFORM" $SOURCES; then
     echo "Go plugins up to date, skipping build."
     exit 0
   fi
@@ -735,10 +739,7 @@ _build-go-plugins-cross goos goarch outdir force="": _go-work-sync
     bin="{{outdir}}/${plugin}-plugin"
     sources="plugin/${plugin} ${COMMON_SOURCES}"
     if [ "$plugin" = "{{force}}" ] \
-       || [ ! -f "$bin" ] \
-       || [ ! -f "$PLATFORM_MARKER" ] \
-       || [ "$(cat "$PLATFORM_MARKER" 2>/dev/null || true)" != "$WANT_PLATFORM" ] \
-       || [ -n "$(find $sources -newer "$bin" -type f 2>/dev/null | head -1)" ]; then
+       || ! just _plugin-is-fresh "$bin" "$PLATFORM_MARKER" "$WANT_PLATFORM" $sources; then
       echo "Building ${plugin} plugin for {{goos}}/{{goarch}}..."
       (cd "plugin/${plugin}" && GOOS={{goos}} GOARCH={{goarch}} go build -o "../../${bin}" .)
       chmod +x "$bin"
@@ -749,20 +750,6 @@ _build-go-plugins-cross goos goarch outdir force="": _go-work-sync
     echo "Go plugins up to date for {{goos}}/{{goarch}}, skipping build."
   fi
   echo "$WANT_PLATFORM" > "$PLATFORM_MARKER"
-
-_build-go-plugins-multi-arch: _go-work-sync
-  #!/usr/bin/env bash
-  set -euo pipefail
-  echo "Building Go plugins for multiple architectures..."
-  mkdir -p deployment-files/server
-  (cd plugin/proto && GOOS=linux GOARCH=amd64 go build -o ../../deployment-files/server/proto-plugin-amd64 .)
-  (cd plugin/antminer && GOOS=linux GOARCH=amd64 go build -o ../../deployment-files/server/antminer-plugin-amd64 .)
-  (cd plugin/virtual && GOOS=linux GOARCH=amd64 go build -o ../../deployment-files/server/virtual-plugin-amd64 .)
-  (cd plugin/proto && GOOS=linux GOARCH=arm64 go build -o ../../deployment-files/server/proto-plugin-arm64 .)
-  (cd plugin/antminer && GOOS=linux GOARCH=arm64 go build -o ../../deployment-files/server/antminer-plugin-arm64 .)
-  (cd plugin/virtual && GOOS=linux GOARCH=arm64 go build -o ../../deployment-files/server/virtual-plugin-arm64 .)
-  cp plugin/virtual/config.json deployment-files/server/virtual-plugin.json
-  chmod +x deployment-files/server/*-plugin-*
 
 _asicrs-build outdir="server/plugins":
   #!/usr/bin/env bash
@@ -777,9 +764,7 @@ _asicrs-build outdir="server/plugins":
   else
     WANT_PLATFORM="native"
   fi
-  if [ -f "$BIN" ] \
-     && [ -f "$PLATFORM_MARKER" ] && [ "$(cat "$PLATFORM_MARKER")" = "$WANT_PLATFORM" ] \
-     && [ -z "$(find plugin/asicrs sdk/rust server/sdk/v1/pb -newer "$BIN" -type f 2>/dev/null | head -1)" ]; then
+  if just _plugin-is-fresh "$BIN" "$PLATFORM_MARKER" "$WANT_PLATFORM" plugin/asicrs sdk/rust server/sdk/v1/pb; then
     echo "asicrs plugin up to date, skipping build."
     exit 0
   fi
@@ -816,9 +801,7 @@ _asicrs-build-docker:
   BIN=server/plugins/asicrs-plugin
   PLATFORM_MARKER=server/plugins/.asicrs-platform
   WANT_PLATFORM="linux/arm64"
-  if [ -f "$BIN" ] \
-     && [ -f "$PLATFORM_MARKER" ] && [ "$(cat "$PLATFORM_MARKER")" = "$WANT_PLATFORM" ] \
-     && [ -z "$(find plugin/asicrs sdk/rust server/sdk/v1/pb -newer "$BIN" -type f 2>/dev/null | head -1)" ]; then
+  if just _plugin-is-fresh "$BIN" "$PLATFORM_MARKER" "$WANT_PLATFORM" plugin/asicrs sdk/rust server/sdk/v1/pb; then
     echo "asicrs plugin up to date for Docker (Linux ARM64), skipping build."
     exit 0
   fi
@@ -833,20 +816,3 @@ _asicrs-build-docker:
   # buildx --output type=local preserves the in-image mtime; touch so freshness checks see "now".
   touch "$BIN"
   echo "$WANT_PLATFORM" > "$PLATFORM_MARKER"
-
-_asicrs-build-release:
-  #!/usr/bin/env bash
-  set -euo pipefail
-  echo "Building asicrs plugin for multiple architectures..."
-  mkdir -p deployment-files/server
-  for arch in amd64 arm64; do
-    docker buildx build \
-      --platform "linux/${arch}" \
-      --file plugin/asicrs/Dockerfile.build \
-      --output "type=local,dest=/tmp/asicrs-${arch}" \
-      .
-    cp "/tmp/asicrs-${arch}/asicrs-plugin" "deployment-files/server/asicrs-plugin-${arch}"
-    cp "/tmp/asicrs-${arch}/asicrs-config.yaml" "deployment-files/server/asicrs-config.yaml"
-    rm -rf "/tmp/asicrs-${arch}"
-  done
-  chmod +x deployment-files/server/asicrs-plugin-*

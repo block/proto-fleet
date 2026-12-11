@@ -178,14 +178,16 @@ it.each([
       body: { accountId: "client", boards },
     });
     expect(calls.find((call) => call.method === "GetAssignments")!.body.boards).toEqual(boards);
-    await user.click(screen.getByRole("button", { name: "Edit pool" }));
+    await user.click(screen.getByRole("button", { name: "Edit pool configuration" }));
     await user.type(screen.getByLabelText("Username"), "pool-operator");
     await user.type(screen.getByLabelText("Password"), "actor-password");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await screen.findByRole("radio", { name: "Available pool" });
     await waitFor(() => expect(screen.getByRole("button", { name: "Assign" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "Assign" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit pool" })).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Edit pool configuration" })).not.toBeInTheDocument(),
+    );
     expect(calls.find((call) => call.method === "ReviewAssignment")).toMatchObject({
       account: "client",
       body: { accountId: "client", boards },

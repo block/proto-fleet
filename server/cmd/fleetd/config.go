@@ -16,7 +16,6 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/session"
 	"github.com/block/proto-fleet/server/internal/domain/telemetry"
 	"github.com/block/proto-fleet/server/internal/domain/telemetry/scheduler"
-	"github.com/block/proto-fleet/server/internal/domain/token"
 	"github.com/block/proto-fleet/server/internal/domain/updates"
 	"github.com/block/proto-fleet/server/internal/ha"
 	minerProxyHandler "github.com/block/proto-fleet/server/internal/handlers/minerproxy"
@@ -53,6 +52,8 @@ type HTTPConfig struct {
 type Config struct {
 	Mode string `help:"Execution mode" enum:"server,agent,combined" default:"combined" env:"MODE"`
 
+	NodeOnlyDiscovery bool `help:"Run miner discovery and pairing only on Fleet Nodes." default:"false" env:"FLEET_NODE_ONLY_DISCOVERY"`
+
 	// Operator-facing base URL of this instance, used in outbound alert notification links and, by its host,
 	// to name the sending instance when several of them post to one Slack channel.
 	PublicURL string `help:"Base URL of the proto-fleet instance, used in alert notification links and to name this instance in them (e.g. https://fleet.example.com)" default:"" env:"FLEET_PUBLIC_URL"`
@@ -61,7 +62,6 @@ type Config struct {
 	Log            logging.Config               `embed:"" prefix:"logging-" envprefix:"LOG_"`
 	MinerProxy     minerProxyHandler.Config     `embed:"" prefix:"miner-proxy-" envprefix:"MINER_PROXY_"`
 	HTTP           HTTPConfig                   `embed:"" prefix:"http-" envprefix:"HTTP_"`
-	Auth           token.Config                 `embed:"" prefix:"auth-" envprefix:"AUTH_"`
 	Session        session.Config               `embed:"" prefix:"session-" envprefix:"SESSION_"`
 	Pools          pools.Config                 `embed:"" prefix:"pools-" envprefix:"POOLS_"`
 	Encrypt        encrypt.Config               `embed:"" prefix:"encrypt-" envprefix:"ENCRYPT_"`
