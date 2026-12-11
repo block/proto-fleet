@@ -1,8 +1,5 @@
 import { useCallback, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { tankPath } from "./buildTankOverview";
-import { modulePath } from "./moduleDetail";
-import { containerDetailPath } from "./useOpenContainerView";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { EntityKind, type InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import {
@@ -23,26 +20,38 @@ export type EmbeddedViewLink = { to: string; state?: EmbeddedViewRouteState; onC
 export const embeddedModulePath = (identifier: string, tankSlot: number, moduleSlot: number) =>
   `${embeddedDevicePath(identifier)}/module/${encodeURIComponent(String(tankSlot))}/${encodeURIComponent(String(moduleSlot))}`;
 
-/** Link target for a container: the embedded ProtoOS shell, or the native page when the proxy cannot reach it. */
-export const containerViewLink = (container: Container, returnTo: string): EmbeddedViewLink => {
-  if (!container.embeddedWebViewAvailable) return { to: containerDetailPath(container) };
-  const state: EmbeddedViewRouteState = {
-    kind: "container",
-    returnTo,
-    singleMinerMetadata: buildContainerMetadata(container),
-  };
+/** Embedded ProtoOS link to a container page. `page` is a ProtoOS route, for example "logs". */
+export const embeddedContainerLink = (
+  identifier: string,
+  returnTo: string,
+  metadata?: EmbeddedViewRouteState["singleMinerMetadata"],
+  page?: string,
+): EmbeddedViewLink => {
+  const state: EmbeddedViewRouteState = { kind: "container", returnTo, singleMinerMetadata: metadata };
   return {
-    to: embeddedDevicePath(container.deviceIdentifier),
+    to: page ? `${embeddedDevicePath(identifier)}/${page}` : embeddedDevicePath(identifier),
     state,
-    onClick: () => rememberEmbeddedView(container.deviceIdentifier, state),
+    onClick: () => rememberEmbeddedView(identifier, state),
   };
 };
 
-/** Link target for a tank inventory item, or undefined when the tank has no controller route. */
+/** Embedded ProtoOS link for a container, or undefined when the proxy cannot reach it. */
+export const containerViewLink = (
+  container: Container,
+  returnTo: string,
+  page?: string,
+): EmbeddedViewLink | undefined =>
+  container.embeddedWebViewAvailable
+    ? embeddedContainerLink(container.deviceIdentifier, returnTo, buildContainerMetadata(container), page)
+    : undefined;
+
+/** A tank opens when Fleet can reach its controller and knows the controller tank slot. */
+export const canOpenTankView = (item: InventoryItem) =>
+  item.ref?.kind === EntityKind.TANK && !!item.deviceIdentifier && item.embeddedWebViewAvailable && item.position > 0;
+
+/** Embedded ProtoOS link for a tank, or undefined when the tank has no embedded route. */
 export const tankViewLink = (item: InventoryItem, returnTo: string): EmbeddedViewLink | undefined => {
-  if (item.ref?.kind !== EntityKind.TANK || !item.deviceIdentifier) return undefined;
-  if (!item.embeddedWebViewAvailable || item.position <= 0)
-    return { to: tankPath(item.deviceIdentifier, item.ref.id.toString()) };
+  if (!canOpenTankView(item)) return undefined;
   const state: EmbeddedViewRouteState = {
     kind: "container",
     returnTo,
@@ -55,13 +64,18 @@ export const tankViewLink = (item: InventoryItem, returnTo: string): EmbeddedVie
   };
 };
 
-/** Link target for a module inventory item, or undefined when the module has no route. */
+/** A module opens when Fleet can reach its controller and knows the tank and module slots. */
+export const canOpenModuleView = (item: InventoryItem) =>
+  item.ref?.kind === EntityKind.MODULE &&
+  !!item.deviceIdentifier &&
+  item.state !== "retired" &&
+  item.embeddedWebViewAvailable &&
+  item.tankPosition > 0 &&
+  item.position > 0;
+
+/** Embedded ProtoOS link for a module, or undefined when the module has no embedded route. */
 export const moduleViewLink = (item: InventoryItem, returnTo: string): EmbeddedViewLink | undefined => {
-  if (item.ref?.kind !== EntityKind.MODULE || !item.deviceIdentifier || item.state === "retired") return undefined;
-  if (!item.embeddedWebViewAvailable || item.tankPosition <= 0 || item.position <= 0) {
-    const native = modulePath(item);
-    return native ? { to: native } : undefined;
-  }
+  if (!canOpenModuleView(item)) return undefined;
   const state: EmbeddedViewRouteState = {
     kind: "module",
     returnTo,
@@ -93,7 +107,7 @@ export function useOpenEmbeddedView() {
   );
 
   const openContainer = useCallback(
-    (container: Container) => follow(containerViewLink(container, returnTo)),
+    (container: Container, page?: string) => follow(containerViewLink(container, returnTo, page)),
     [follow, returnTo],
   );
   const openTank = useCallback((item: InventoryItem) => follow(tankViewLink(item, returnTo)), [follow, returnTo]);

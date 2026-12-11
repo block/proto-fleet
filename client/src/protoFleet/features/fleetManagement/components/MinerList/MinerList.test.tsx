@@ -269,7 +269,10 @@ describe("MinerList", () => {
     expect(screen.queryByRole("button", { name: /reporting|coverage/i })).not.toBeInTheDocument();
   });
 
-  it("opens the native module route from the Miners list", () => {
+  it.each([
+    [true, "/miners/ct1/module/2/5"],
+    [false, "/fleet/miners"],
+  ])("opens the embedded module view only when it is available (%s)", (embeddedWebViewAvailable, path) => {
     renderMinerList(
       {
         onAddMiners: vi.fn(),
@@ -281,13 +284,16 @@ describe("MinerList", () => {
             name: "CT1 module",
             deviceIdentifier: "ct1",
             ancestors: [{ kind: EntityKind.TANK, id: 81n }],
+            tankPosition: 2,
+            position: 5,
+            embeddedWebViewAvailable,
           }),
         ],
       },
       ["/fleet/miners"],
     );
     fireEvent.click(screen.getByText("CT1 module"));
-    expect(screen.getByTestId("path-display")).toHaveTextContent("/containers/ct1/tanks/81/modules/91");
+    expect(screen.getByTestId("path-display")).toHaveTextContent(path);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 

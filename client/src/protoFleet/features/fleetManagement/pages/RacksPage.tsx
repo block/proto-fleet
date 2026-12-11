@@ -27,7 +27,7 @@ import { PAGE_SCROLL_CHROME_WIDTH } from "@/protoFleet/constants/layout";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import MiningActionsMenu from "@/protoFleet/features/containers/MiningActionsMenu";
 import TankInventoryCard from "@/protoFleet/features/containers/TankInventoryCard";
-import { useOpenEmbeddedView } from "@/protoFleet/features/containers/useOpenEmbeddedView";
+import { canOpenTankView, useOpenEmbeddedView } from "@/protoFleet/features/containers/useOpenEmbeddedView";
 import { useFleetCreateFlow } from "@/protoFleet/features/fleetManagement/components/FleetCreateFlow/context";
 import FleetGroupActionsMenu from "@/protoFleet/features/fleetManagement/components/FleetGroupActionsMenu";
 import FleetGroupListActionBar from "@/protoFleet/features/fleetManagement/components/FleetGroupActionsMenu/FleetGroupListActionBar";
@@ -1488,7 +1488,7 @@ const RacksPage = () => {
                       <TankInventoryCard
                         key={`tank:${entry.ref.id}`}
                         item={entry}
-                        onClick={() => openTank(entry)}
+                        onClick={canOpenTankView(entry) ? () => openTank(entry) : undefined}
                         actions={<MiningActionsMenu kind="tank" items={[entry]} onRefresh={refreshCurrentPage} />}
                       />
                     );

@@ -10,8 +10,6 @@ import {
   importActivityPage,
   importAuth,
   importBuildingPage,
-  importContainerPage,
-  importControllerLogsPage,
   importDashboard,
   importEnergyPage,
   importFleetBuildingsPage,
@@ -24,7 +22,6 @@ import {
   importMaintenancePage,
   importMiners,
   importMinersPage,
-  importModulePage,
   importOnboardingSettingsPage,
   importRackOverviewPage,
   importRacksPage,
@@ -44,7 +41,6 @@ import {
   importSettingsTeam,
   importSettingsUpdates,
   importSiteDetailPage,
-  importTankPage,
   importUpdatePassword,
   importWelcomePage,
 } from "./routePrefetch";
@@ -104,10 +100,6 @@ const SettingsIntegrations = lazy(importSettingsIntegrations);
 const SettingsUpdates = lazy(importSettingsUpdates);
 const SiteDetailPage = lazy(importSiteDetailPage);
 const BuildingPage = lazy(importBuildingPage);
-const TankPage = lazy(importTankPage);
-const ModulePage = lazy(importModulePage);
-const ContainerPage = lazy(importContainerPage);
-const ControllerLogsPage = lazy(importControllerLogsPage);
 const FleetLayout = lazy(importFleetLayout);
 const FleetBuildingsPage = lazy(importFleetBuildingsPage);
 const FleetSitesPage = lazy(importFleetSitesPage);
@@ -268,10 +260,6 @@ const router = createBrowserRouter([
   { path: "/sites", loader: sitesRedirectLoader },
   createRoute("/sites/:id", <SiteDetailPage />, { hideShellHeader: true }),
   createRoute("/buildings/:id", <BuildingPage />, { hideShellHeader: true }),
-  createRoute("/containers/:identifier/tanks/:tankId", <TankPage />, { hideShellHeader: true }),
-  createRoute("/containers/:identifier/tanks/:tankId/modules/:moduleId", <ModulePage />, { hideShellHeader: true }),
-  createRoute("/containers/:identifier", <ContainerPage />, { hideShellHeader: true }),
-  createRoute("/containers/:identifier/controller-logs", <ControllerLogsPage />, { hideShellHeader: true }),
 
   createRoute("/maintenance", <MaintenancePage />),
 
