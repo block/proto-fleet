@@ -14,6 +14,7 @@ import UpdateTokenForm from "./UpdateTokenForm";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import {
   type FrigatePackage,
+  FrigateUpdateState,
   type GetSupportResponse,
   type InstanceSupport,
   type UpdateJob,
@@ -78,16 +79,22 @@ export default function FrigateUpdateDialog({
   const [mode, setMode] = useState<Mode>();
   // The followed job was read in a final state, so polling stops.
   const [settled, setSettled] = useState(false);
+  // The job list from before the operator changed the job. Its state is old.
+  const [staleJobs, setStaleJobs] = useState<UpdateJob[]>();
   const following = typeof mode === "object";
   const updates = useFrigateUpdates(deviceIdentifier, mode === undefined || (following && !settled));
   const refreshUpdates = updates.refresh;
   if (mode === undefined && !updates.loading) {
     const latest = updates.latest;
-    const running = latest && isFrigateUpdateActive(latest) && latest.package?.kind === kind ? latest : undefined;
-    setMode(running ? { jobId: running.jobId, job: running } : "form");
+    // A failed job that can be retried blocks a new update, so the operator
+    // must see it to retry or cancel it.
+    const blocking =
+      !!latest && (isFrigateUpdateActive(latest) || (latest.state === FrigateUpdateState.FAILED && latest.retryable));
+    const current = blocking && latest.package?.kind === kind ? latest : undefined;
+    setMode(current ? { jobId: current.jobId, job: current } : "form");
   }
   const followed = following ? (updates.jobs.find((job) => job.jobId === mode.jobId) ?? mode.job) : undefined;
-  if (followed && !settled && !isFrigateUpdateActive(followed)) setSettled(true);
+  if (followed && !settled && updates.jobs !== staleJobs && !isFrigateUpdateActive(followed)) setSettled(true);
   const showForm = mode === "form";
 
   useEffect(() => {
@@ -243,6 +250,8 @@ export default function FrigateUpdateDialog({
             rules={rules}
             error={updates.error}
             onChanged={() => {
+              // Read the job again before its state on screen can stop the polling.
+              setStaleJobs(updates.jobs);
               setSettled(false);
               refreshUpdates();
             }}

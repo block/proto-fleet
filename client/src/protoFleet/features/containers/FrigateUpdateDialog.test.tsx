@@ -525,6 +525,62 @@ describe("FrigateUpdateDialog", () => {
     );
     expect(mocks.refresh).toHaveBeenCalled();
   });
+
+  it("reads the job again after a retry, and stops only when a new read shows a final state", async () => {
+    const failed = startedJob(FrigatePackageKind.CONTROLLER_SOFTWARE, {
+      state: FrigateUpdateState.FAILED,
+      retryable: true,
+      errorCode: "UPDATE_MIGRATE_FAILED",
+    });
+    mocks.updates.jobs = [failed];
+    mocks.retryUpdate.mockResolvedValue(
+      startedJob(FrigatePackageKind.CONTROLLER_SOFTWARE, { state: FrigateUpdateState.RUNNING }),
+    );
+    const user = userEvent.setup();
+    renderDialog();
+    await screen.findByTestId("frigate-update-progress");
+    expect(mocks.pollEnabled[mocks.pollEnabled.length - 1]).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await user.click(
+      within(screen.getByTestId("frigate-update-retry-dialog")).getByRole("button", { name: "Retry update" }),
+    );
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
+    // The job list still holds the failed job. It must not stop the polling.
+    expect(mocks.pollEnabled[mocks.pollEnabled.length - 1]).toBe(true);
+
+    setJobs([startedJob(FrigatePackageKind.CONTROLLER_SOFTWARE, { state: FrigateUpdateState.RUNNING })]);
+    expect(screen.getByTestId("frigate-update-state")).toHaveTextContent("Update in progress");
+    expect(mocks.pollEnabled[mocks.pollEnabled.length - 1]).toBe(true);
+
+    setJobs([startedJob(FrigatePackageKind.CONTROLLER_SOFTWARE, { state: FrigateUpdateState.SUCCEEDED })]);
+    expect(mocks.pollEnabled[mocks.pollEnabled.length - 1]).toBe(false);
+  });
+
+  it("opens on a failed update that can be retried, because it blocks a new update", async () => {
+    mocks.updates.jobs = [
+      startedJob(FrigatePackageKind.CONTROLLER_SOFTWARE, {
+        state: FrigateUpdateState.FAILED,
+        retryable: true,
+        errorCode: "UPDATE_MIGRATE_FAILED",
+      }),
+    ];
+    renderDialog();
+
+    expect(await screen.findByTestId("frigate-update-progress")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start update" })).not.toBeInTheDocument();
+  });
+
+  it("opens on the start form after a failed update that cannot be retried", async () => {
+    mocks.updates.jobs = [
+      startedJob(FrigatePackageKind.CONTROLLER_SOFTWARE, { state: FrigateUpdateState.FAILED, retryable: false }),
+    ];
+    renderDialog();
+
+    expect(await screen.findByRole("button", { name: "Start update" })).toBeInTheDocument();
+    expect(screen.queryByTestId("frigate-update-progress")).not.toBeInTheDocument();
+  });
 });
 
 describe("FrigateUpdateDialog for ProtoOS", () => {
