@@ -18,11 +18,13 @@ import { containerHistoryKey, type ContainerHistorySelection } from "@/protoOS/a
 import { ProtoOSStatusModal } from "@/protoOS/components/StatusModal";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import ModuleModal from "@/protoOS/features/tanks/components/ModuleModal/ModuleModal";
+import { tankModules } from "@/protoOS/features/tanks/tankView";
 import { usePsuObservationTime } from "@/protoOS/hooks/usePsuObservationTime";
 import { useDuration, useMinerStore, useSetDuration } from "@/protoOS/store";
-import type { MetricTimeSeries, ModuleNode } from "@/protoOS/store/contract";
+import type { ContainerId, MetricTimeSeries, ModuleId, ModuleNode } from "@/protoOS/store/contract";
 import { useDetailedErrors } from "@/protoOS/store/hooks/useMinerStatus";
 import { useTemperatureUnit } from "@/protoOS/store/hooks/useUI";
+import { ct1ModulePosition } from "@/shared/utils/ct1ModulePosition";
 import { formatHashrateWithUnit } from "@/shared/utils/telemetryFormat";
 
 const ORANGE = "var(--color-core-accent-fill)";
@@ -44,31 +46,65 @@ export default function ContainerHomePage({ tab }: { tab: HomeTab }) {
   const mode: HomeChartMode = tab === "temperature" && requestedMode === "fluid" ? "fluid" : "system";
   const errors = useDetailedErrors();
   const [issuesOpen, setIssuesOpen] = useState(false);
-  const [selectedLocation, setSelectedLocation] = useState<{
-    containerId: string;
-    tankSlot: number;
-    moduleSlot: number;
+  const [selection, setSelection] = useState<{
+    containerId: ContainerId;
+    moduleId: ModuleId;
+    location?: { tankSlot: number; moduleSlot: number };
   }>();
   const topology = hardware.topology;
-  const selectedTank =
-    topology?.kind === "container" && topology.containerId === selectedLocation?.containerId
-      ? [...topology.tanks.values()].find((tank) => tank.slot === selectedLocation.tankSlot)
+  const selectedTopology =
+    topology?.kind === "container" && topology.containerId === selection?.containerId ? topology : undefined;
+  const location = selection?.location;
+  const tankAtSelectedSlot =
+    location && selectedTopology
+      ? [...selectedTopology.tanks.values()].find((tank) => tank.slot === location.tankSlot)
       : undefined;
-  const selectedModule =
-    topology?.kind === "container" && selectedTank
-      ? [...topology.modules.values()].find(
-          (module) => module.tankId === selectedTank.id && module.location?.moduleSlot === selectedLocation?.moduleSlot,
+  const modulesAtSelectedSlot =
+    location && tankAtSelectedSlot && selectedTopology
+      ? tankModules(tankAtSelectedSlot, selectedTopology).filter(
+          (module) => module.location?.moduleSlot === location.moduleSlot,
         )
-      : undefined;
+      : [];
+  let selectedModule: ModuleNode | undefined;
+  if (location) {
+    selectedModule =
+      modulesAtSelectedSlot.length === 1
+        ? modulesAtSelectedSlot[0]
+        : modulesAtSelectedSlot.find((module) => module.id === selection.moduleId);
+  } else if (selection) {
+    selectedModule = selectedTopology?.modules.get(selection.moduleId);
+  }
+  const selectedTank = selectedModule?.tankId ? selectedTopology?.tanks.get(selectedModule.tankId) : undefined;
   // Clear selection on exit or removal so returning cannot reopen the dialog.
-  if (selectedLocation && (tab !== "overview" || !selectedModule)) setSelectedLocation(undefined);
+  if (selection && (tab !== "overview" || !selectedModule || !selectedTank)) {
+    setSelection(undefined);
+  } else if (
+    selection?.location &&
+    selectedModule &&
+    (modulesAtSelectedSlot.length > 1 || selectedModule.id !== selection.moduleId)
+  ) {
+    // If a refresh makes the slot ambiguous, keep the current module by ID.
+    setSelection({
+      ...selection,
+      moduleId: selectedModule.id,
+      location: modulesAtSelectedSlot.length === 1 ? selection.location : undefined,
+    });
+  }
   const selectModule = (module: ModuleNode | undefined) => {
     const tank = topology?.kind === "container" && module?.tankId ? topology.tanks.get(module.tankId) : undefined;
-    setSelectedLocation(
-      topology?.kind === "container" && tank?.slot !== undefined && module?.location?.moduleSlot !== undefined
-        ? { containerId: topology.containerId, tankSlot: tank.slot, moduleSlot: module.location.moduleSlot }
-        : undefined,
-    );
+    if (topology?.kind !== "container" || !tank || !module) {
+      setSelection(undefined);
+      return;
+    }
+    const moduleSlot = module.location?.moduleSlot;
+    const location =
+      tank.slot !== undefined &&
+      moduleSlot !== undefined &&
+      ct1ModulePosition(moduleSlot) &&
+      !tankModules(tank, topology).some((other) => other.id !== module.id && other.location?.moduleSlot === moduleSlot)
+        ? { tankSlot: tank.slot, moduleSlot }
+        : undefined;
+    setSelection({ containerId: topology.containerId, moduleId: module.id, location });
   };
   const live = useMemo(() => buildContainerLive(hardware, telemetry, unit), [hardware, telemetry, unit]);
   // PSU samples expire between polls, so module states follow the clock.
@@ -228,7 +264,7 @@ export default function ContainerHomePage({ tab }: { tab: HomeTab }) {
             module={selectedModule}
             tank={selectedTank}
             topology={topology}
-            onClose={() => setSelectedLocation(undefined)}
+            onClose={() => setSelection(undefined)}
             onSelectModule={selectModule}
             keepHashboardsInModal
           />

@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import { buildModuleRows, compareModuleRows } from "./moduleListModel";
 import { tanksFixture } from "@/protoOS/features/tanks/Tanks.fixtures";
-import { asEntityKey } from "@/protoOS/store/contract";
+import { asEntityKey, type MinerError } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 
 describe("module inventory", () => {
@@ -91,6 +91,28 @@ describe("module inventory", () => {
     expect(status()).toBe("offline");
     telemetry.hashboards.delete(third);
     expect(status()).toBe("unknown");
+  });
+
+  test("keeps a module with a power supply fault under Needs attention when all boards disconnect", () => {
+    const { topology, telemetry } = tanksFixture(1, 1);
+    const module = [...topology.modules.values()][0];
+    for (const id of module.hashboardIds)
+      Object.assign(telemetry.hashboards.get(id)!, { disconnected: true, health: "offline", miningStatus: "unknown" });
+    const owner = { kind: "module" as const, id: module.id };
+    const fault: MinerError = {
+      id: "psu-fault",
+      code: "OVERTEMP",
+      message: "Power supply temperature is too high",
+      owner,
+      component: { kind: "psu", id: module.psuIds[0], owner },
+      severity: "critical",
+    };
+
+    expect(buildModuleRows(topology, telemetry, [fault])[0]).toMatchObject({ status: "attention", hasErrors: true });
+    expect(buildModuleRows(topology, telemetry, [{ ...fault, severity: "info" }])[0]).toMatchObject({
+      status: "offline",
+      hasErrors: false,
+    });
   });
 
   test("excludes explicit empty slots from module status and keeps omitted slots unknown", () => {

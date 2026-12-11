@@ -81,9 +81,10 @@ export const buildModuleRows = (
       ) ||
       errors.some(
         (error) =>
-          error.owner.id === module.id ||
-          componentIds.has(error.owner.id) ||
-          (error.component && (componentIds.has(error.component.id) || error.component.owner.id === module.id)),
+          error.severity !== "info" &&
+          (error.owner.id === module.id ||
+            componentIds.has(error.owner.id) ||
+            (error.component && (componentIds.has(error.component.id) || error.component.owner.id === module.id))),
       );
 
     return {
@@ -92,7 +93,7 @@ export const buildModuleRows = (
       tank,
       name: moduleName(module, tank),
       position: `${tank?.slot ?? "?"}-${module.location?.moduleSlot === undefined ? "?" : String(module.location.moduleSlot).padStart(2, "0")}`,
-      status: moduleStatus(readings, hasUnknownSlots),
+      status: hasErrors ? "attention" : moduleStatus(readings, hasUnknownSlots),
       hasErrors,
       issues: knownCount > 0 ? "present" : issuesComplete ? "none" : "unknown",
       issueCount: knownCount > 0 || issuesComplete ? knownCount : null,

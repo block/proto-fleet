@@ -91,6 +91,31 @@ it("keeps an unpositioned module selectable outside the physical grid", () => {
   expect(onSelectModule).toHaveBeenCalledWith(unpositioned.id);
 });
 
+it("keeps both modules selectable when they report the same position", () => {
+  const first = module(1, "healthy");
+  const duplicate = { ...module(1, "attention"), id: "module:duplicate" };
+  const onSelectModule = vi.fn();
+  const grid: ModuleGrid = {
+    counts: { healthy: 1, attention: 1, offline: 0, sleeping: 0, unknown: 0 },
+    tanks: [{ id: "tank:1", label: "Tank 1", columns: 8, rows: 2, modules: [first, duplicate] }],
+  };
+  render(<ModuleStateGrid grid={grid} onSelectModule={onSelectModule} />);
+
+  const physicalGrid = screen.getByRole("group", { name: "Tank 1 module positions" });
+  const firstTile = within(physicalGrid).getByRole("button", { name: "Tank 1 module 1, Hashing" });
+  expect(within(physicalGrid).getAllByRole("button")).toEqual([firstTile]);
+  expect(firstTile).toHaveStyle({ gridRow: "2", gridColumn: "1" });
+
+  const unknownPosition = screen.getByRole("group", { name: "Modules without a known position" });
+  const duplicateTile = within(unknownPosition).getByRole("button", { name: "Tank 1 module 1, Needs attention" });
+  expect(duplicateTile.style.gridRow).toBe("");
+  expect(duplicateTile.style.gridColumn).toBe("");
+
+  fireEvent.click(firstTile);
+  fireEvent.click(duplicateTile);
+  expect(onSelectModule.mock.calls).toEqual([[first.id], [duplicate.id]]);
+});
+
 it("renders blank slots, offline dots, and unknown question marks without moving modules", () => {
   const grid: ModuleGrid = {
     counts: { healthy: 0, attention: 1, offline: 1, sleeping: 1, unknown: 1 },

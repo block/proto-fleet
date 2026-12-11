@@ -356,6 +356,72 @@ describe("container Home integration", () => {
     expect(screen.queryByRole("dialog", { name: "Modules" })).not.toBeInTheDocument();
   });
 
+  it.each([
+    { description: "a duplicate", moduleSlot: 1 },
+    { description: "an unknown", moduleSlot: undefined },
+  ])("selects the exact module with $description position and closes when it is removed", async ({ moduleSlot }) => {
+    const { hardware, telemetry } = moduleFixture();
+    const topology = hardware.topology;
+    if (topology?.kind !== "container") throw new Error("expected container");
+    const [first, other] = topology.modules.values();
+    const modules = new Map(topology.modules).set(other.id, { ...other, location: { ...other.location, moduleSlot } });
+    const readings = { ...telemetry, containerInventory: undefined };
+    seedHardware({ ...hardware, topology: { ...topology, modules } });
+    useMinerStore.getState().telemetry.mergeTelemetry(readings);
+    mocks.adapter.getCurrentTelemetry.mockResolvedValue(readings);
+    mocks.adapter.getHashboardStatus.mockResolvedValue([]);
+
+    const router = createMemoryRouter(routes, { initialEntries: ["/miners/ct1/"] });
+    render(<RouterProvider router={router} />);
+    const physicalGrid = screen.getByRole("group", { name: "Tank 1 module positions" });
+    fireEvent.click(within(physicalGrid).getByRole("button", { name: /^Tank 1 module 1,/ }));
+    const originalDialog = await screen.findByRole("dialog", { name: "Modules" });
+    expect(mocks.adapter.getHashboardStatus).toHaveBeenLastCalledWith(
+      ["T1-M1-HB1", "T1-M1-HB2", "T1-M1-HB3"],
+      expect.anything(),
+    );
+    fireEvent.click(within(originalDialog).getByRole("button", { name: "Close dialog" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    const unknownGroup = screen.getByRole("group", { name: "Modules without a known position" });
+    fireEvent.click(within(unknownGroup).getByRole("button"));
+    expect(await screen.findByRole("dialog", { name: "Modules" })).toBeInTheDocument();
+    expect(mocks.adapter.getHashboardStatus).toHaveBeenLastCalledWith(
+      ["T1-M2-HB1", "T1-M2-HB2", "T1-M2-HB3"],
+      expect.anything(),
+    );
+
+    const tanks = new Map([...topology.tanks].map(([id, tank]) => [id, { ...tank, moduleIds: [first.id] }]));
+    act(() => seedHardware({ ...hardware, topology: { ...topology, modules: new Map([[first.id, first]]), tanks } }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Tank 1 module positions" })).getAllByRole("button")).toHaveLength(
+      1,
+    );
+  });
+
+  it("keeps the module ID when an open slot becomes ambiguous", async () => {
+    const hardware = useMinerStore.getState().hardware;
+    const topology = hardware.topology;
+    if (topology?.kind !== "container") throw new Error("expected container");
+    const [first] = topology.modules.values();
+    const otherId = `${first.id}:other` as typeof first.id;
+    const other = { ...first, id: otherId, hashboardIds: [] };
+    const modules = new Map(topology.modules).set(otherId, other);
+    const tanks = new Map([...topology.tanks].map(([id, tank]) => [id, { ...tank, moduleIds: [first.id, otherId] }]));
+
+    const router = createMemoryRouter(routes, { initialEntries: ["/miners/ct1/"] });
+    render(<RouterProvider router={router} />);
+    fireEvent.click(screen.getByRole("button", { name: /^Tank 1 module 1,/ }));
+    expect(await screen.findByRole("dialog", { name: "Modules" })).toBeInTheDocument();
+
+    act(() => seedHardware({ ...hardware, topology: { ...topology, modules, tanks } }));
+    expect(screen.getByRole("dialog", { name: "Modules" })).toBeInTheDocument();
+
+    const remainingModules = new Map([[otherId, other]]);
+    act(() => seedHardware({ ...hardware, topology: { ...topology, modules: remainingModules, tanks } }));
+    expect(screen.queryByRole("dialog", { name: "Modules" })).not.toBeInTheDocument();
+  });
+
   it("switches modules without leaving Overview", async () => {
     const fixture = toCanonicalContainer(
       {

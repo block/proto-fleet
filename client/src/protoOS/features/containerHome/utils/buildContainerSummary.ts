@@ -1,5 +1,5 @@
 import { type IssueSummary, type ModuleGrid, overviewModuleStatuses } from "../types";
-import { boardDisconnected, moduleHashboards, tankModules } from "@/protoOS/features/tanks/tankView";
+import { boardDisconnected, moduleBoardCoverage, moduleStatus, tankModules } from "@/protoOS/features/tanks/tankView";
 import type { HardwareState, HashboardTelemetry, MinerError, TelemetryState } from "@/protoOS/store/contract";
 import { psuHealth } from "@/protoOS/store/utils/psuFreshness";
 import { moduleRouteValue, tankRouteValue } from "@/protoOS/topologyRouteParams";
@@ -52,7 +52,8 @@ export function buildModuleGrid(
       const members = tankModules(tank, topology);
       const modules = members.map((module) => {
         const slot = module.location?.moduleSlot;
-        const boardsBySlot = new Map(moduleHashboards(module, topology).map((board) => [board.location?.slot, board]));
+        const { boards: moduleBoards, hasUnknownSlots } = moduleBoardCoverage(module, topology);
+        const boardsBySlot = new Map(moduleBoards.map((board) => [board.location?.slot, board]));
         const moduleErrors = errors.filter((error) => error.owner.kind === "module" && error.owner.id === module.id);
         const boards = [1, 2, 3].map((slot) => {
           const board = boardsBySlot.get(slot);
@@ -62,8 +63,8 @@ export function buildModuleGrid(
             moduleErrors.filter((error) => error.component?.id === board.id),
           );
         });
-        const boardSeverities = module.hashboardIds.map((id) => {
-          const reading = telemetry.hashboards.get(id);
+        const boardReadings = module.hashboardIds.map((id) => telemetry.hashboards.get(id));
+        const boardSeverities = boardReadings.map((reading) => {
           // An explicit board fault remains on the module when its slot shows Offline.
           return boardDisconnected(reading) ? reading?.faultSeverity : faultSeverity(reading);
         });
@@ -78,10 +79,12 @@ export function buildModuleGrid(
           reportedSeverities.includes("warning") ||
           psuStates.includes("degraded");
         const empty = moduleHasNoMappedBoards(boards);
-        const reported = moduleBoardActivity(
-          boards,
-          psuStates.length > 0 && psuStates.every((state) => state === "ok"),
-        );
+        // Module membership gives connection and isolation evidence even when a slot is unknown.
+        const hasUnavailableBoard = boardReadings.some((board) => boardDisconnected(board) || board?.isolated);
+        const reportsAttention = hasUnavailableBoard && moduleStatus(boardReadings, hasUnknownSlots) === "attention";
+        const reported = reportsAttention
+          ? "attention"
+          : moduleBoardActivity(boards, psuStates.length > 0 && psuStates.every((state) => state === "ok"));
         let severity: FaultSeverity | undefined;
         if (critical) severity = "critical";
         else if (warning) severity = "warning";

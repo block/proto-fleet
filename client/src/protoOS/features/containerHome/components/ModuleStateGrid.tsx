@@ -21,7 +21,7 @@ export default function ModuleStateGrid({
     const row = Math.floor((tankOrder.get(tank.slot ?? 0) ?? index) / 3);
     rows.set(row, [...(rows.get(row) ?? []), tank]);
   });
-  const renderModule = (module: ModuleGridCell) => (
+  const renderModule = (module: ModuleGridCell, position?: ModuleGridCell["position"]) => (
     <ModuleStateTile
       key={module.id}
       state={module.state}
@@ -30,7 +30,7 @@ export default function ModuleStateGrid({
       number={module.label}
       name={module.name}
       onClick={onSelectModule ? () => onSelectModule(module.id) : undefined}
-      style={module.position ? { gridRow: module.position.row, gridColumn: module.position.column } : undefined}
+      style={position ? { gridRow: position.row, gridColumn: position.column } : undefined}
     />
   );
   return (
@@ -39,8 +39,19 @@ export default function ModuleStateGrid({
         {[...rows].map(([row, members]) => (
           <div key={row} className="grid grid-cols-1 gap-4 desktop:grid-cols-3">
             {members.map((tank) => {
-              const positioned = tank.modules.filter((module) => module.position);
-              const unpositioned = tank.modules.filter((module) => !module.position);
+              const positioned: ModuleGridCell[] = [];
+              const unpositioned: ModuleGridCell[] = [];
+              const occupiedPositions = new Set<string>();
+              for (const module of tank.modules) {
+                const position = module.position;
+                const positionKey = position && `${position.row}:${position.column}`;
+                if (positionKey && !occupiedPositions.has(positionKey)) {
+                  occupiedPositions.add(positionKey);
+                  positioned.push(module);
+                } else {
+                  unpositioned.push(module);
+                }
+              }
               const attention = tankAttentionLabel(tank.modules);
               return (
                 <section
@@ -69,7 +80,7 @@ export default function ModuleStateGrid({
                         gridTemplateRows: positioned.length ? `repeat(${tank.rows}, minmax(104px, auto))` : undefined,
                       }}
                     >
-                      {positioned.map(renderModule)}
+                      {positioned.map((module) => renderModule(module, module.position))}
                     </div>
                   </div>
                   {unpositioned.length > 0 ? (

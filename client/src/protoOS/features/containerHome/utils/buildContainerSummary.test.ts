@@ -90,7 +90,7 @@ describe("container summary", () => {
                 {
                   id: 1,
                   slots: [1, 2, 3].map((slot) => ({
-                    hashboard: { serial: `HB-${slot}`, isolated: true },
+                    hashboard: { serial: `HB-${slot}`, location: { hashboardPosition: slot }, isolated: true },
                   })),
                 },
               ],
@@ -360,6 +360,38 @@ it("counts one affected module when a disconnected board shares it with a faulty
     state: "attention",
     attentionSeverity: "warning",
     boards: ["offline", "warning", "healthy"],
+  });
+  expect(grid?.counts.attention).toBe(1);
+});
+
+it("shows attention when a disconnected board has no reported slot", () => {
+  const { hardware, telemetry } = moduleFixture();
+  const topology = hardware.topology!;
+  const module = [...topology.modules.values()][0];
+  const [board] = module.hashboardIds;
+  delete topology.hashboards.get(board)!.location;
+  Object.assign(telemetry.hashboards.get(board)!, { disconnected: true, miningStatus: "unknown" });
+
+  const grid = buildModuleGrid(hardware, telemetry, [], "");
+  expect(grid?.tanks[0].modules[0]).toMatchObject({
+    state: "attention",
+    attentionSeverity: "warning",
+    boards: ["unknown", "healthy", "healthy"],
+  });
+  expect(grid?.counts.attention).toBe(1);
+});
+
+it("shows attention when an isolated board shares a module with hashing boards", () => {
+  const { hardware, telemetry } = moduleFixture();
+  const module = [...hardware.topology!.modules.values()][0];
+  const [board] = module.hashboardIds;
+  Object.assign(telemetry.hashboards.get(board)!, { isolated: true, miningStatus: "unknown" });
+
+  const grid = buildModuleGrid(hardware, telemetry, [], "");
+  expect(grid?.tanks[0].modules[0]).toMatchObject({
+    state: "attention",
+    attentionSeverity: "warning",
+    boards: ["unknown", "healthy", "healthy"],
   });
   expect(grid?.counts.attention).toBe(1);
 });
