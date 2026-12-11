@@ -27,10 +27,12 @@ const MaxPairBatch = 128
 
 // ResolvePairTargets returns the pairable targets for a batch request. It draws
 // from devices the node discovered that are either not yet paired or are bound
-// to this node and need credentials. The listing excludes cloud-paired and
-// foreign-node-bound devices, so a requested identifier that is not pairable is
-// silently dropped. Explicit selections are filtered in SQL by identifier (no
-// whole-org scan); pair_all is capped at one batch.
+// to this node and need credentials. An explicit selection also reaches a
+// device that this node already manages, so that the operator can give the
+// node a new credential for it, as the direct path does. The listing excludes
+// cloud-paired and foreign-node-bound devices, so a requested identifier that
+// is not pairable is silently dropped. Explicit selections are filtered in SQL
+// by identifier (no whole-org scan); pair_all is capped at one batch.
 func (s *Service) ResolvePairTargets(ctx context.Context, fleetNodeID, orgID int64, identifiers []string, pairAllUnpaired bool, credentials *pairingpb.Credentials) ([]*pairingpb.FleetNodePairTarget, error) {
 	targets, _, err := s.resolvePairTargetsPage(ctx, fleetNodeID, orgID, identifiers, pairAllUnpaired, credentials, nil)
 	return targets, err
@@ -62,6 +64,7 @@ func (s *Service) resolvePairTargetsPage(ctx context.Context, fleetNodeID, orgID
 		CursorID:          cursorID,
 		Limit:             limit,
 		ExcludeAuthNeeded: excludeAuthNeeded,
+		IncludeNodeBound:  !pairAllUnpaired,
 	})
 	if err != nil {
 		return nil, nil, fleeterror.LogInternal(component, "list pair candidates", clientErrList, err)

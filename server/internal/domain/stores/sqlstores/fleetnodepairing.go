@@ -193,6 +193,7 @@ func (s *SQLFleetNodePairingStore) ListFleetNodeDiscoveredDevices(ctx context.Co
 		CursorID:          ptrToNullInt64(filter.CursorID),
 		Limit:             ptrToNullInt64(filter.Limit),
 		ExcludeAuthNeeded: sql.NullBool{Bool: filter.ExcludeAuthNeeded, Valid: filter.ExcludeAuthNeeded},
+		IncludeNodeBound:  sql.NullBool{Bool: filter.IncludeNodeBound, Valid: filter.IncludeNodeBound},
 		PairingStatuses:   filter.PairingStatuses,
 		Models:            filter.Models,
 		Manufacturers:     filter.Manufacturers,

@@ -380,7 +380,8 @@ WITH candidate AS (
     AND dd.is_active = TRUE
     AND dd.deleted_at IS NULL
     AND dd.discovered_by_fleet_node_id IS NOT NULL
-    AND NOT EXISTS (
+    AND ((
+    NOT EXISTS (
         SELECT 1
         FROM device db
         JOIN fleet_node_device fnd ON fnd.device_id = db.id AND fnd.org_id = dd.org_id
@@ -405,6 +406,35 @@ WITH candidate AS (
           AND dpd.deleted_at IS NULL
           AND dpp.pairing_status IN ('PAIRED', 'DEFAULT_PASSWORD')
     )
+    ) OR (
+      COALESCE($5::bool, FALSE)
+      AND $4::bigint IS NOT NULL
+      AND $6::text[] IS NOT NULL
+      AND EXISTS (
+        SELECT 1
+        FROM device nbd
+        WHERE nbd.discovered_device_id = dd.id
+          AND nbd.org_id = dd.org_id
+          AND nbd.deleted_at IS NULL
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM device od
+        WHERE (od.discovered_device_id = dd.id
+               OR (od.device_identifier = dd.device_identifier AND od.org_id = dd.org_id))
+          AND od.deleted_at IS NULL
+          AND NOT (
+            od.discovered_device_id IS NOT DISTINCT FROM dd.id
+            AND EXISTS (
+              SELECT 1
+              FROM fleet_node_device ofnd
+              WHERE ofnd.device_id = od.id
+                AND ofnd.org_id = od.org_id
+                AND ofnd.fleet_node_id = $4::bigint
+            )
+          )
+      )
+    ))
     AND ($4::bigint IS NULL OR dd.discovered_by_fleet_node_id = $4::bigint)
     -- pair-all without operator credentials can't satisfy AUTHENTICATION_NEEDED rows
     -- (they were already attempted and need credentials). Excluding them keeps a
@@ -413,7 +443,7 @@ WITH candidate AS (
     -- candidates. NULL/false keeps them (listing for display, and pair-all WITH
     -- credentials, which can retry them).
     AND (
-      NOT COALESCE($5::bool, FALSE)
+      NOT COALESCE($7::bool, FALSE)
       OR NOT EXISTS (
         SELECT 1
         FROM device adn
@@ -428,9 +458,9 @@ WITH candidate AS (
     -- scanned, not the whole org. NULL = no filter (listing + pair-all); an empty
     -- non-nil array matches nothing (explicit selection of none).
     AND ($6::text[] IS NULL OR dd.device_identifier = ANY($6::text[]))
-    AND ($7::text[] IS NULL OR COALESCE(dd.model, '') = ANY($7::text[]))
-    AND ($8::text[] IS NULL OR COALESCE(dd.manufacturer, '') = ANY($8::text[]))
-    AND ($9::bigint IS NULL OR dd.id > $9::bigint)
+    AND ($8::text[] IS NULL OR COALESCE(dd.model, '') = ANY($8::text[]))
+    AND ($9::text[] IS NULL OR COALESCE(dd.manufacturer, '') = ANY($9::text[]))
+    AND ($10::bigint IS NULL OR dd.id > $10::bigint)
   ORDER BY dd.id ASC, d.id DESC NULLS LAST
 )
 SELECT id, org_id, device_identifier, discovered_by_fleet_node_id, ip_address, port, url_scheme, rpc_port, rpc_tls, endpoints, driver_name, model, device_class, manufacturer, firmware_version, last_seen, pairing_status
@@ -445,8 +475,9 @@ type ListFleetNodeDiscoveredDevicesParams struct {
 	PairingStatuses   []string
 	Limit             sql.NullInt64
 	FleetNodeID       sql.NullInt64
-	ExcludeAuthNeeded sql.NullBool
+	IncludeNodeBound  sql.NullBool
 	Identifiers       []string
+	ExcludeAuthNeeded sql.NullBool
 	Models            []string
 	Manufacturers     []string
 	CursorID          sql.NullInt64
@@ -487,14 +518,21 @@ type ListFleetNodeDiscoveredDevicesRow struct {
 // the d.id DESC tie-breaker yields one deterministic row per discovered device
 // (the latest live device's pairing_status). Paginates by ascending id; a NULL
 // limit returns all rows (the pairing batch path needs every candidate).
+// include_node_bound lets an explicit selection re-authenticate a device that
+// the requesting node already manages. It applies only with a node and
+// identifiers. Each live device row of the discovered device must link to
+// this row by discovered_device_id and be bound to the requesting node. Thus
+// cloud-paired rows, rows bound to another node and re-created discovery rows
+// stay excluded.
 func (q *Queries) ListFleetNodeDiscoveredDevices(ctx context.Context, arg ListFleetNodeDiscoveredDevicesParams) ([]ListFleetNodeDiscoveredDevicesRow, error) {
 	rows, err := q.query(ctx, q.listFleetNodeDiscoveredDevicesStmt, listFleetNodeDiscoveredDevices,
 		arg.OrgID,
 		pq.Array(arg.PairingStatuses),
 		arg.Limit,
 		arg.FleetNodeID,
-		arg.ExcludeAuthNeeded,
+		arg.IncludeNodeBound,
 		pq.Array(arg.Identifiers),
+		arg.ExcludeAuthNeeded,
 		pq.Array(arg.Models),
 		pq.Array(arg.Manufacturers),
 		arg.CursorID,

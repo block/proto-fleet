@@ -299,6 +299,7 @@ func TestResolvePairAllPagesPreserveScopeAndCredentials(t *testing.T) {
 			require.NotNil(t, call.fleetNodeID)
 			assert.Equal(t, int64(7), *call.fleetNodeID)
 			assert.Equal(t, !usable, call.filter.ExcludeAuthNeeded)
+			assert.False(t, call.filter.IncludeNodeBound, "pair-all does not reach devices that the node manages")
 			assert.Equal(t, int64(MaxPairBatch), *call.filter.Limit)
 		}
 	}
@@ -313,6 +314,7 @@ func copyFleetNodeDiscoveredDeviceFilter(filter FleetNodeDiscoveredDeviceFilter)
 		CursorID:          copyInt64(filter.CursorID),
 		Limit:             copyInt64(filter.Limit),
 		ExcludeAuthNeeded: filter.ExcludeAuthNeeded,
+		IncludeNodeBound:  filter.IncludeNodeBound,
 	}
 }
 
@@ -359,6 +361,7 @@ func TestResolvePairTargetsByFilterPagePassesSupportedFiltersToStore(t *testing.
 	assert.Nil(t, store.calls[0].filter.CursorID)
 	assert.Equal(t, int64(MaxPairBatch), *store.calls[0].filter.Limit)
 	assert.False(t, store.calls[0].filter.ExcludeAuthNeeded)
+	assert.False(t, store.calls[0].filter.IncludeNodeBound, "filter pairing does not reach devices that the node manages")
 }
 
 func TestResolvePairTargetsByFilterPageNormalizesEmptyModelManufacturerFilters(t *testing.T) {
