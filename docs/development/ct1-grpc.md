@@ -58,6 +58,11 @@ REST login and is never sent as RPC metadata. A nonempty `CT1_RPC_TOKEN_FILE`
 is still rejected before a connection is created and the file is never read: a
 process-wide token would reach every scanned host.
 
+A ProtoOS update from Fleet needs the controllers' update token
+(`update.remote_trigger_token_file`) when they do not have `server.mdk_auth`
+enabled. Fleet stores and sends that token in the same credential. See
+[Frigate server updates](frigate-server-updates.md#protoos-packages).
+
 A controller's `Unauthenticated` response becomes the SDK authentication-failed
 error during pairing, handle creation, `DescribeDevice`, and status polling.
 Fleet then shows the container as needing authentication rather than offline.
