@@ -263,7 +263,7 @@ SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object(
  'can_resume_deactivation',mg.operation_kind='deactivate' AND mg.status='blocked' AND mg.step IS NOT NULL),
  'module_issues_last_seen_at',module.last_seen_at,
  'site_name',COALESCE(site.name,''), 'facility_name',COALESCE(parent_b.name,parent_d.custom_name,'Container '||parent_d.serial_number,''),
- 'group_name',COALESCE(parent_s.label,'Tank '||parent_t.position,''),
+ 'group_name',COALESCE(parent_s.label,'Tank '||parent_t.position,''),'tank_position',parent_t.position,
  'hashing_count',CASE WHEN p.telemetry_allowed AND a.state='active' THEN 1 ELSE 0 END,
  'sleeping_count',CASE WHEN p.telemetry_allowed AND a.state IN ('inactive','maintenance') THEN 1 ELSE 0 END,
  'offline_count',CASE WHEN p.telemetry_allowed AND a.state='offline' THEN 1 ELSE 0 END,

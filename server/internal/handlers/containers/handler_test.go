@@ -126,6 +126,25 @@ func TestGetContainerCurrentSite(t *testing.T) {
 	require.Len(t, response.Msg.Container.Fans, 1)
 	require.Equal(t, 25.0, *response.Msg.Container.Fans[0].SpeedPercent)
 	require.Equal(t, true, *response.Msg.Container.Controls.Controls[0].Enabled)
+	require.Empty(t, response.Msg.Container.EmbeddedCapabilities, "a read-only role holds no embedded write capability")
+	require.False(t, response.Msg.Container.CanReadControllerLogs)
+	require.False(t, response.Msg.Container.CanReadControllerAudit)
+	logReader, err := handler.GetContainer(withPermissions(append(append([]string{}, read...), authz.PermMinerDownloadLogs)), request)
+	require.NoError(t, err)
+	require.True(t, logReader.Msg.Container.CanReadControllerLogs)
+	require.False(t, logReader.Msg.Container.CanReadControllerAudit, "the audit trail also needs activity read")
+	auditReader, err := handler.GetContainer(withPermissions(append(append([]string{}, read...), authz.PermMinerDownloadLogs, authz.PermActivityRead)), request)
+	require.NoError(t, err)
+	require.True(t, auditReader.Msg.Container.CanReadControllerAudit)
+	operator := withPermissions(append(append([]string{}, read...), authz.PermMinerStartMining, authz.PermMinerStopMining))
+	mining := []pb.EmbeddedCapability{pb.EmbeddedCapability_EMBEDDED_CAPABILITY_MINING}
+	response, err = handler.GetContainer(operator, request)
+	require.NoError(t, err)
+	require.Equal(t, mining, response.Msg.Container.EmbeddedCapabilities)
+	listed, err := handler.ListContainers(operator, connect.NewRequest(&pb.ListContainersRequest{}))
+	require.NoError(t, err)
+	require.Len(t, listed.Msg.Containers, 1)
+	require.Empty(t, listed.Msg.Containers[0].EmbeddedCapabilities, "only GetContainer sets the embedded capabilities")
 	for _, tc := range []struct {
 		name        string
 		assignments []authz.Assignment

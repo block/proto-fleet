@@ -3,9 +3,11 @@ import { expect, userEvent, waitFor, within } from "storybook/test";
 import ContainerPlantAlarms from "./ContainerPlantAlarms";
 import { MdkV2Adapter, type MdkV2Client } from "@/protoOS/api/adapters/mdkV2";
 import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
+import { applyAdapterPolicy } from "@/protoOS/api/adapters/policy";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { MinerHostingStub } from "@/protoOS/tests/MinerHostingStub";
 import { seedHardware } from "@/protoOS/tests/seedMinerStore";
+import { READ_ONLY_POLICY } from "@/shared/types/adapterPolicy";
 
 type Outcome = "accepted" | "unknown" | "refused";
 
@@ -74,8 +76,10 @@ function Preview({ resetSupported = false, hosted = false, quiet = false, outcom
         if (!state.alarms.length) state.buzzer = false;
       }),
     };
-    return { adapter: new MdkV2Adapter(client as unknown as MdkV2Client, { deviceId: "ct1-story" }), health };
-  }, [quiet, outcome]);
+    const adapter = new MdkV2Adapter(client as unknown as MdkV2Client, { deviceId: "ct1-story" });
+    // A Fleet role without the alarm capability gets the adapter without the alarm commands.
+    return { adapter: hosted ? applyAdapterPolicy(adapter, READ_ONLY_POLICY) : adapter, health };
+  }, [quiet, outcome, hosted]);
   useEffect(() => {
     const fixture = toCanonicalContainer(map, {}, preview.health() as never, "ct1-story", NaN);
     const store = useMinerStore.getState();
@@ -105,7 +109,7 @@ const run =
 export const ActiveAlarmsMuteOnly = () => <Preview />;
 export const MuteAndResetSupported = () => <Preview resetSupported />;
 export const NoActiveAlarms = () => <Preview quiet />;
-export const FleetHosted = () => <Preview resetSupported hosted />;
+export const FleetHostedReadOnly = () => <Preview resetSupported hosted />;
 
 export const ConfirmMute = () => <Preview resetSupported />;
 ConfirmMute.play = async ({ canvasElement }: { canvasElement: HTMLElement }) => {

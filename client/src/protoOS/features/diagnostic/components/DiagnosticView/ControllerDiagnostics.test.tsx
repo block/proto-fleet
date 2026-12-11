@@ -11,15 +11,11 @@ import useMinerStore from "@/protoOS/store/useMinerStore";
 import { MinerHostingStub } from "@/protoOS/tests/MinerHostingStub";
 import { createDeferred } from "@/tests/deferred";
 
-const hosting = { adapter: {} as MinerAdapter, isFleetHosted: false };
+const hosting = { adapter: {} as MinerAdapter };
 
 const renderDiagnostics = (view = <ControllerDiagnostics />) =>
   render(view, {
-    wrapper: ({ children }) => (
-      <MinerHostingStub adapter={hosting.adapter} fleetHosted={hosting.isFleetHosted}>
-        {children}
-      </MinerHostingStub>
-    ),
+    wrapper: ({ children }) => <MinerHostingStub adapter={hosting.adapter}>{children}</MinerHostingStub>,
   });
 
 const now = Date.now();
@@ -63,7 +59,6 @@ const card = (heading: string) => screen.getByRole("heading", { name: heading })
 describe("ControllerDiagnostics", () => {
   beforeEach(() => {
     hosting.adapter = {} as MinerAdapter;
-    hosting.isFleetHosted = false;
     useMinerStore.getState().systemInfo.reset();
   });
 
@@ -75,17 +70,6 @@ describe("ControllerDiagnostics", () => {
     hosting.adapter = {} as MinerAdapter;
     const { container } = renderDiagnostics();
     expect(container).toBeEmptyDOMElement();
-  });
-
-  test("stays hidden and never polls when ProtoOS is embedded in Fleet", () => {
-    const getControllerDiagnostics = vi.fn();
-    hosting.adapter = { getControllerDiagnostics } as unknown as MinerAdapter;
-    hosting.isFleetHosted = true;
-
-    const { container } = renderDiagnostics();
-
-    expect(container).toBeEmptyDOMElement();
-    expect(getControllerDiagnostics).not.toHaveBeenCalled();
   });
 
   test("shows both controllers and keeps stale and missing observations distinct from healthy", async () => {

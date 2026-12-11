@@ -61,6 +61,11 @@ func (r *RunCmd) handleMinerWeb(ctx context.Context, stream acker, commandID str
 			r.sendAck(stream, commandID, pb.AckCode_ACK_CODE_BAD_REQUEST, "invalid embedded miner request", logger)
 			return
 		}
+		if minerproxy.IsIdentityRefused(err) {
+			// Nothing reached the device, so the server can record the write as not sent.
+			r.sendAck(stream, commandID, pb.AckCode_ACK_CODE_FAILED_PRECONDITION, "device identity does not match the paired device", logger)
+			return
+		}
 		r.sendAck(stream, commandID, pb.AckCode_ACK_CODE_INTERNAL, "embedded miner request failed", logger)
 		return
 	}

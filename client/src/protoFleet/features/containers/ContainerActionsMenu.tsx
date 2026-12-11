@@ -16,7 +16,8 @@ import FrigateUpdateDialog from "./FrigateUpdateDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
 import MiningGroupsDialog from "./MiningGroupsDialog";
 import PoolActionReadiness from "./PoolActionReadiness";
-import { controllerLogsPath, useOpenContainerView } from "./useOpenContainerView";
+import { controllerLogsPath } from "./useOpenContainerView";
+import { useOpenEmbeddedView } from "./useOpenEmbeddedView";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { DeviceSelectorSchema } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import type { UpdateJob } from "@/protoFleet/api/generated/frigateupdate/v1/frigateupdate_pb";
@@ -74,7 +75,7 @@ export default function ContainerActionsMenu({
   const [workerTarget, setWorkerTarget] = useState<string>();
   const [poolTarget, setPoolTarget] = useState<string>();
   const [poolRemovalTarget, setPoolRemovalTarget] = useState<string>();
-  const openContainerView = useOpenContainerView();
+  const { openContainer: openContainerView } = useOpenEmbeddedView();
   const navigate = useNavigate();
   const [action, setAction] = useState<ContainerAction>();
   const [unpairOpen, setUnpairOpen] = useState(false);

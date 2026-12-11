@@ -73,7 +73,7 @@ export default function ModuleVoltageSection({
   /** Reports whether a write and its re-read are in flight, so the host can keep this module on screen. */
   onWritingChange?: (writing: boolean) => void;
 }) {
-  const { adapter, isFleetHosted } = useMinerHosting();
+  const { adapter } = useMinerHosting();
   const authRetry = useAuthRetry();
   const wireId = ct1ReportedModuleId(module.id);
   const [load, setLoad] = useState<Load>({ state: "loading" });
@@ -156,11 +156,11 @@ export default function ModuleVoltageSection({
     fetchLatest.current = fetchSetting;
   });
   useEffect(() => {
-    if (supported && !isFleetHosted && wireId) fetchLatest.current();
-  }, [adapter, supported, isFleetHosted, wireId]);
+    if (supported && wireId) fetchLatest.current();
+  }, [adapter, supported, wireId]);
 
-  // Fleet-hosted sessions cannot reach these controller endpoints yet.
-  if (!supported || isFleetHosted) return null;
+  // A host policy removes the voltage writes when the caller cannot send them.
+  if (!supported) return null;
 
   const send = async (request: VoltageRequest) => {
     if (!wireId) return;

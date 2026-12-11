@@ -3,7 +3,7 @@ import { lazy, ReactNode } from "react";
 import { createBrowserRouter, LoaderFunction, LoaderFunctionArgs, Navigate, Outlet, redirect } from "react-router-dom";
 
 import App from "./components/App";
-import SingleMinerWrapper from "./components/SingleMinerWrapper";
+import EmbeddedDeviceWrapper from "./components/EmbeddedDeviceWrapper";
 import {
   importAccountInvitation,
   importAccountRoutes,
@@ -65,7 +65,7 @@ import {
 import { type ActiveSite, sanitizeActiveSite } from "@/protoFleet/store/types/activeSite";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
 // eslint-disable-next-line no-restricted-imports -- Fleet shell embeds the protoOS single-miner experience
-import { routerConfig as singleMinerRoutes } from "@/protoOS/router";
+import { embeddedModuleRoute, routerConfig as singleMinerRoutes } from "@/protoOS/router";
 
 // Route import factories and prefetch tier arrays live in
 // `routePrefetch.ts` so consumers can import the tiers without a cycle
@@ -275,19 +275,19 @@ const router = createBrowserRouter([
 
   createRoute("/maintenance", <MaintenancePage />),
 
-  // Single miner (fullscreen - protoOS routes handle layout). SingleMinerWrapper
+  // Single miner (fullscreen - protoOS routes handle layout). EmbeddedDeviceWrapper
   // wraps the parent Outlet so it stays mounted across tab navigations — the
   // protoOS tabs redirect via loaders, which would otherwise remount it (and
   // replay its open animation) on every tab.
   {
     ...createRoute(
       "/miners/:id",
-      <SingleMinerWrapper>
+      <EmbeddedDeviceWrapper>
         <Outlet />
-      </SingleMinerWrapper>,
+      </EmbeddedDeviceWrapper>,
       { fullscreen: true },
     ),
-    children: singleMinerRoutes,
+    children: [...singleMinerRoutes, embeddedModuleRoute],
   },
 
   createRoute("/accounts/*", <AccountRoutes />, { fullscreen: true }),

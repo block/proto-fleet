@@ -4,11 +4,16 @@ import { createMdkV1Definition } from "@/protoOS/api/adapters/mdkV1/definition";
 import { MdkV1Adapter } from "@/protoOS/api/adapters/mdkV1/MdkV1Adapter";
 import { createMdkV2Ct1Definition, mdkV2Definition } from "@/protoOS/api/adapters/mdkV2/definition";
 import { MdkV2Adapter } from "@/protoOS/api/adapters/mdkV2/MdkV2Adapter";
+import { applyAdapterPolicy } from "@/protoOS/api/adapters/policy";
 import { resolveMinerAdapter } from "@/protoOS/api/adapters/resolveMinerAdapter";
 import type { AdapterResolution, MinerAdapter } from "@/protoOS/api/adapters/types";
 import UnsupportedMiner from "@/protoOS/components/UnsupportedMiner";
+import type { MinerAdapterId } from "@/protoOS/store/contract";
 import { authTokensFromSlice } from "@/protoOS/store/slices/authSlice";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import ProgressCircular from "@/shared/components/ProgressCircular";
+import type { ControllerRecordsSource } from "@/shared/features/controllerLogs/types";
+import { type AdapterPolicy, READ_ONLY_POLICY } from "@/shared/types/adapterPolicy";
 import type { MinerMetadata } from "@/shared/types/minerMetadata";
 
 export type MinerHostingMode = "direct" | "fleet";
@@ -33,9 +38,25 @@ type MinerHostingContextType = {
   resolution: AdapterResolution;
   minerRoot: string;
   closeButton: ReactNode | null;
+  /** Host close action (the Fleet wrapper's exit and return). Absent in direct mode. */
+  onClose?: () => void;
   mode: MinerHostingMode;
   metadata: MinerHostingMetadata;
+  /** The write functions the host allows. Absent means the adapter is not restricted. */
+  adapterPolicy?: AdapterPolicy;
+  /** Host source for controller logs and the audit trail. Logs prefers it over the adapter. */
+  controllerRecords?: ControllerRecordsSource;
 };
+
+// A "ready" resolution with this id is a CT1 controller: only the supported CT1
+// definition yields a ready MDK v2 adapter; the generic MDK v2 probe resolves to
+// "unsupported". The host gates the CT1 view on its Fleet policy; a rig does not.
+const CONTAINER_ADAPTER_ID: MinerAdapterId = "mdk-v2";
+
+// Reports how far the host's CT1 policy lookup has progressed. The host passes it;
+// direct mode leaves it unset. "ready" covers both a resolved policy and a known
+// container with none (floored to read-only).
+export type EmbeddedPolicyStatus = "pending" | "ready" | "failed";
 
 const PROBING_RESOLUTION: AdapterResolution = {
   status: "probing",
@@ -69,8 +90,21 @@ type MinerHostingProviderProps = {
   baseUrl?: string;
   minerRoot?: string;
   closeButton?: ReactNode | null;
+  onClose?: () => void;
   mode?: MinerHostingMode;
   metadata?: MinerHostingMetadata;
+  /** Removes the write functions that the host does not allow from the resolved adapter. */
+  adapterPolicy?: AdapterPolicy;
+  /**
+   * How far the host's CT1 policy lookup has progressed. When the resolved adapter is a CT1, the
+   * host holds the view until this is "ready" and shows a retry screen on "failed". Unset (direct
+   * mode) renders the view as soon as the probe resolves.
+   */
+  policyStatus?: EmbeddedPolicyStatus;
+  /** Re-runs the host policy lookup from the "failed" retry screen. */
+  onPolicyRetry?: () => void;
+  /** Reads controller records through the host when the adapter transport cannot. */
+  controllerRecords?: ControllerRecordsSource;
 };
 
 export const MinerHostingProvider = ({
@@ -78,8 +112,13 @@ export const MinerHostingProvider = ({
   baseUrl = "",
   minerRoot = "",
   closeButton = null,
+  onClose,
   mode = "direct",
   metadata = EMPTY_METADATA,
+  adapterPolicy,
+  policyStatus,
+  onPolicyRetry,
+  controllerRecords,
 }: MinerHostingProviderProps) => {
   // The normalized base is the miner's transport identity: each adapter builds
   // its own generated client for this URL, and the probe fetches against it.
@@ -112,7 +151,22 @@ export const MinerHostingProvider = ({
   // `probing` instead of flashing the prior miner's adapter (a stale-adapter
   // flash). Mode is part of the key because it selects the credential the adapter
   // is built with, so a mode flip must not surface an adapter carrying the wrong one.
-  const resolution = resolved.url === url && resolved.mode === mode ? resolved.resolution : PROBING_RESOLUTION;
+  const currentResolution = resolved.url === url && resolved.mode === mode ? resolved.resolution : PROBING_RESOLUTION;
+  // A fleet-hosted CT1 is restricted even when the host sends no policy: a known
+  // container with no granted capability, or one Fleet could not describe, still
+  // floors at read-only so no write survives the probe-ready/lookup-pending window.
+  // Direct mode is the device talking to ProtoOS itself, so it keeps full control.
+  const isFleetHostedContainer =
+    mode === "fleet" && currentResolution.status === "ready" && currentResolution.adapterId === CONTAINER_ADAPTER_ID;
+  const effectivePolicy = isFleetHostedContainer ? (adapterPolicy ?? READ_ONLY_POLICY) : adapterPolicy;
+  // Consumers read the adapter from either field, so both carry the policy.
+  const resolution = useMemo<AdapterResolution>(
+    () =>
+      currentResolution.status === "ready" && effectivePolicy
+        ? { ...currentResolution, adapter: applyAdapterPolicy(currentResolution.adapter, effectivePolicy) }
+        : currentResolution,
+    [currentResolution, effectivePolicy],
+  );
   const adapter = resolution.status === "ready" ? resolution.adapter : null;
 
   const retry = useCallback(() => {
@@ -179,11 +233,38 @@ export const MinerHostingProvider = ({
   useResetDeviceStateOnMinerChange(baseUrl);
 
   return (
-    <MinerHostingContext.Provider value={{ adapter, resolution, minerRoot, closeButton, mode, metadata }}>
+    <MinerHostingContext.Provider
+      value={{
+        adapter,
+        resolution,
+        minerRoot,
+        closeButton,
+        onClose,
+        mode,
+        metadata,
+        // The effective policy (floored for a fleet CT1) so policy readers match the adapter.
+        adapterPolicy: effectivePolicy,
+        controllerRecords,
+      }}
+    >
       {resolution.status === "unsupported" ? (
         <UnsupportedMiner adapterId={resolution.adapterId} closeButton={closeButton} />
       ) : resolution.status === "unreachable" ? (
         <UnsupportedMiner closeButton={closeButton} onRetry={retry} />
+      ) : isFleetHostedContainer && policyStatus === "failed" ? (
+        // The device answered, but Fleet could not describe its container. Offer a
+        // retry rather than the view, which would otherwise render floored to read-only.
+        <UnsupportedMiner closeButton={closeButton} onRetry={onPolicyRetry} />
+      ) : isFleetHostedContainer && policyStatus === "pending" ? (
+        // Hold the CT1 view until the policy resolves: never a window where the
+        // container renders with every write control live.
+        <main
+          className="flex min-h-screen items-center justify-center bg-surface-base"
+          data-testid="embedded-policy-pending"
+        >
+          {closeButton ? <div className="absolute top-6 left-6">{closeButton}</div> : null}
+          <ProgressCircular indeterminate />
+        </main>
       ) : (
         children
       )}

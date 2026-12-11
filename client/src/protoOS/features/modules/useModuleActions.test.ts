@@ -5,10 +5,17 @@ import { useModuleActions } from "./useModuleActions";
 import { tanksFixture } from "@/protoOS/features/tanks/Tanks.fixtures";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { seedHardware } from "@/protoOS/tests/seedMinerStore";
+import type { AdapterPolicy } from "@/shared/types/adapterPolicy";
 
-const mocks = vi.hoisted(() => ({ command: vi.fn(), telemetry: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  command: vi.fn(),
+  telemetry: vi.fn(),
+  policy: undefined as AdapterPolicy | undefined,
+}));
 const adapter = { runHashboardAction: mocks.command, getCurrentTelemetry: mocks.telemetry };
-vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({ useMinerHosting: () => ({ adapter }) }));
+vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
+  useMinerHosting: () => ({ adapter, adapterPolicy: mocks.policy }),
+}));
 vi.mock("@/protoOS/store/hooks/useAuthRetry", () => ({
   useAuthRetry:
     () =>
@@ -33,6 +40,7 @@ vi.mock("@/protoOS/store/hooks/useAuthRetry", () => ({
 let fixture: ReturnType<typeof tanksFixture>;
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.policy = undefined;
   fixture = tanksFixture(2, 2);
   const state = useMinerStore.getState();
   state.resetDeviceData();
@@ -175,6 +183,21 @@ test("start and stop are disabled when a selected module does not support start-
   expect(actions.find((action) => action.testId === "module-action-start")?.disabled).toBe(true);
   expect(actions.find((action) => action.testId === "module-action-stop")?.disabled).toBe(true);
   expect(actions.find((action) => action.testId === "module-action-identify")?.disabled).toBe(false);
+});
+
+test("the host policy splits identify from the mining actions", () => {
+  mocks.policy = { allowed: new Set(["identify"]) };
+  const { rows, result } = setup();
+  const disabled = Object.fromEntries(
+    result.current.actionsFor([rows[0].id]).map((action) => [action.testId, action.disabled]),
+  );
+  expect(disabled).toEqual({
+    "module-action-start": true,
+    "module-action-stop": true,
+    "module-action-identify": false,
+    "module-action-isolate": true,
+    "module-action-clearIsolation": true,
+  });
 });
 
 test("capability changes after confirmation opens prevent the command", async () => {

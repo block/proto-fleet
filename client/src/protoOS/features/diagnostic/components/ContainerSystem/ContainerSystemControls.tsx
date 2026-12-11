@@ -54,7 +54,7 @@ function ContainerSystemControlCards({
   sections = ALL_SECTIONS,
   form,
 }: Omit<ContainerSystemControlsProps, "onRead"> & { form: ContainerControlsForm }) {
-  const { adapter, isFleetHosted } = useMinerHosting();
+  const { adapter } = useMinerHosting();
   const unit = useTemperatureUnit();
   const {
     controls,
@@ -143,9 +143,7 @@ function ContainerSystemControlCards({
       <Switch
         ariaLabel="Main circuit breaker closed"
         checked={breakerClosed === true}
-        disabled={
-          controlPending || breakerClosed === undefined || isFleetHosted || !adapter?.setMainCircuitBreakerState
-        }
+        disabled={controlPending || breakerClosed === undefined || !adapter?.setMainCircuitBreakerState}
         setChecked={() =>
           setPowerConfirmation({
             name: MAIN_BREAKER,
@@ -337,7 +335,8 @@ function ContainerSystemControlCards({
           ? card("Main circuit breaker", [MAIN_BREAKER], {
               note: [
                 "Affects the whole container.",
-                isFleetHosted ? "Changing the breaker needs a direct connection to the controller." : undefined,
+                // A host policy removes the command when the caller cannot send it.
+                adapter?.setMainCircuitBreakerState ? undefined : "This connection cannot change the breaker.",
               ]
                 .filter(Boolean)
                 .join(" "),

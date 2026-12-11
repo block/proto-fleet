@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
+	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	"github.com/stretchr/testify/require"
 )
@@ -101,10 +102,10 @@ func TestMinerWebRequiresCompleteResponseAndCurrentStream(t *testing.T) {
 
 func TestMinerWebCapabilityAndPreDispatchRefusal(t *testing.T) {
 	r := NewRegistry()
-	require.False(t, r.SupportsMinerWeb(7))
+	require.False(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_RIG))
 	legacy := r.Register(7)
 	defer legacy.Unregister()
-	require.False(t, r.SupportsMinerWeb(7))
+	require.False(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_RIG))
 	response, err := r.SendMinerWeb(t.Context(), 7, webCommand(t, "web", time.Second))
 	if response != nil {
 		require.NoError(t, response.Body.Close())
@@ -118,9 +119,49 @@ func TestMinerWebCapabilityAndPreDispatchRefusal(t *testing.T) {
 	}
 	current, err := r.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V8)
 	require.NoError(t, err)
-	require.True(t, r.SupportsMinerWeb(7))
+	require.True(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_RIG))
 	current.Unregister()
-	require.False(t, r.SupportsMinerWeb(7))
+	require.False(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_RIG))
+}
+
+func TestContainerWebNeedsTheContainerRelayProtocol(t *testing.T) {
+	r := NewRegistry()
+	rigOnly, err := r.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V20)
+	require.NoError(t, err)
+	require.True(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_RIG))
+	require.False(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER), "a node before V21 does not know the container routes")
+	require.False(t, r.SupportsWebViewForDispatch(7, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER))
+	rigOnly.Unregister()
+	current, err := r.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V21)
+	require.NoError(t, err)
+	require.True(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER))
+	require.True(t, r.SupportsWebViewForDispatch(7, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER))
+	current.Unregister()
+	require.False(t, r.SupportsWebView(7, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER))
+}
+
+func TestContainerWebDispatchSelectsOnlyAContainerRelayConnection(t *testing.T) {
+	r := NewRegistry()
+	// A V20 connection replaced the V21 connection after the preliminary check.
+	rigOnly, err := r.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V20)
+	require.NoError(t, err)
+	defer rigOnly.Unregister()
+	payload, err := proto.Marshal(&pb.AgentCommand{Command: &pb.AgentCommand_MinerWeb{MinerWeb: &pb.MinerWebRequest{
+		Target:  &pb.MinerConnectionDescriptor{DeviceClass: commonpb.DeviceClass_DEVICE_CLASS_CONTAINER},
+		Timeout: durationpb.New(time.Second),
+	}}})
+	require.NoError(t, err)
+	response, err := r.SendMinerWeb(t.Context(), 7, &pb.ControlCommand{CommandId: "container", Payload: payload})
+	if response != nil {
+		require.NoError(t, response.Body.Close())
+	}
+	require.Error(t, err)
+	require.True(t, IsCommandNotEnqueued(err))
+	select {
+	case <-rigOnly.Outgoing:
+		t.Fatal("sent a container request to a node that does not relay containers")
+	default:
+	}
 }
 
 func TestMinerWebStaleAckCannotCompleteCurrentResponse(t *testing.T) {

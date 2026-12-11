@@ -83,6 +83,37 @@ describe("AppNavigationItems", () => {
     expect(onClick).toHaveBeenCalledWith("");
   });
 
+  test("hides Logs for a fleet-hosted container without a controller log source", () => {
+    (useMinerHosting as Mock).mockReturnValue({ mode: "fleet", isFleetHosted: true, adapter: {} });
+    (useDeviceType as Mock).mockReturnValue("container");
+    const { rerender } = render(<AppNavigationItems onClick={vi.fn()} pageName="hashrate" />);
+    expect(screen.queryByText("Logs")).not.toBeInTheDocument();
+    expect(screen.getByText("Settings")).toBeInTheDocument();
+
+    (useMinerHosting as Mock).mockReturnValue({
+      mode: "fleet",
+      isFleetHosted: true,
+      adapter: { getControllerLogs: vi.fn() },
+    });
+    rerender(<AppNavigationItems onClick={vi.fn()} pageName="hashrate" />);
+    expect(screen.getByText("Logs")).toBeInTheDocument();
+
+    (useMinerHosting as Mock).mockReturnValue({
+      mode: "fleet",
+      isFleetHosted: true,
+      adapter: {},
+      controllerRecords: { readLogs: vi.fn() },
+    });
+    rerender(<AppNavigationItems onClick={vi.fn()} pageName="hashrate" />);
+    expect(screen.getByText("Logs")).toBeInTheDocument();
+  });
+
+  test("keeps Logs for a fleet-hosted rig", () => {
+    (useMinerHosting as Mock).mockReturnValue({ mode: "fleet", isFleetHosted: true, adapter: {} });
+    render(<AppNavigationItems onClick={vi.fn()} pageName="hashrate" />);
+    expect(screen.getByText("Logs")).toBeInTheDocument();
+  });
+
   test("keeps the rig navigation unchanged", () => {
     (useMinerHosting as Mock).mockReturnValue({ mode: "direct", isFleetHosted: false });
 

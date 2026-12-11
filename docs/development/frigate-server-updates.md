@@ -68,7 +68,7 @@ drive the install steps.
 - **A container behind a Fleet Node needs a node with command protocol V20.**
   For an older node, `GetSupport` and every update call return
   `FailedPrecondition` with a message that tells the operator to upgrade the
-  node. A ProtoOS update needs V21; see [ProtoOS packages](#protoos-packages).
+  node. A ProtoOS update needs V22; see [ProtoOS packages](#protoos-packages).
   See [Containers behind a Fleet Node](#containers-behind-a-fleet-node)
   for the other limits of that path.
 - **The controllers must allow remote triggers** (`update.allow_remote_trigger`
@@ -147,7 +147,7 @@ Limits of this path:
   command to an older node. A new node works with an older Fleet, which sends
   no update commands. Upgrade Fleet and the node in any order.
 - A stage begin or a `stage` command for a ProtoOS package needs command
-  protocol V21, because an older node ignores the package selector of the
+  protocol V22, because an older node ignores the package selector of the
   manifest.
 - The package can be 500 MiB at most. This is the download limit of the node,
   which is less than Fleet's default upload limit of 512 MiB. The node refuses
@@ -529,7 +529,7 @@ the signature against their ProtoOS release keys.
 
 Self coordination, etcd health, the HA cluster, the architecture and the
 Frigate release keys do not apply. A container behind a Fleet Node needs a
-node with command protocol V21. For an older node, `GetSupport` and
+node with command protocol V22. For an older node, `GetSupport` and
 `StartUpdate` return `FailedPrecondition` with a message that tells the
 operator to upgrade the node.
 

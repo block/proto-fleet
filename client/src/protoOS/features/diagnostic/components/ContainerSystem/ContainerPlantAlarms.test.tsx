@@ -3,20 +3,22 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import ContainerPlantAlarms from "./ContainerPlantAlarms";
 import { ALARM_MUTE_OUTCOME_UNKNOWN, ALARM_RESET_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/alarmMessages";
 import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
+import { applyAdapterPolicy } from "@/protoOS/api/adapters/policy";
+import type { MinerAdapter } from "@/protoOS/api/adapters/types";
 import { usePlantAlarmCommandTracking } from "@/protoOS/features/containerHome/hooks/usePlantAlarmCommandTracking";
 import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 import { removeToast } from "@/shared/features/toaster";
+import { READ_ONLY_POLICY } from "@/shared/types/adapterPolicy";
 
 const mocks = vi.hoisted(() => ({
-  isFleetHosted: false,
   telemetry: [] as { enabled?: boolean; pollIntervalMs?: number }[],
   toasts: [] as { message?: string; status?: string; onClose?: () => void }[],
   adapter: { muteContainerAlarm: vi.fn(), resetContainerAlarm: vi.fn() } as Record<string, unknown>,
 }));
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
-  useMinerHosting: () => ({ adapter: mocks.adapter, isFleetHosted: mocks.isFleetHosted }),
+  useMinerHosting: () => ({ adapter: mocks.adapter }),
 }));
 vi.mock("@/protoOS/api/hooks/useTelemetry", () => ({
   useTelemetry: (props: { enabled?: boolean; pollIntervalMs?: number }) => mocks.telemetry.push(props),
@@ -120,7 +122,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"] });
   vi.setSystemTime(START);
-  mocks.isFleetHosted = false;
   mocks.telemetry = [];
   mocks.toasts = [];
   mocks.adapter = {
@@ -232,20 +233,22 @@ describe("capability", () => {
     expect(button("Mute buzzer")).toBeEnabled();
   });
 
-  test("keeps showing evidence but disables both actions in a Fleet-hosted session", async () => {
-    mocks.isFleetHosted = true;
+  test("keeps showing evidence but disables both actions when the host policy removes them", async () => {
+    const { adapter } = mocks;
+    mocks.adapter = applyAdapterPolicy(
+      adapter as unknown as MinerAdapter,
+      READ_ONLY_POLICY,
+    ) as unknown as typeof adapter;
     await observe(active());
     renderAlarms();
     expect(screen.getByText("Coolant low pressure")).toBeInTheDocument();
     expect(button("Mute buzzer")).toBeDisabled();
     expect(button("Reset alarms")).toBeDisabled();
     // The reason is shared by both actions, so it shows once under the button row.
-    expect(screen.getAllByText("Muting or resetting alarms needs a direct connection to the controller.")).toHaveLength(
-      1,
-    );
+    expect(screen.getAllByText("This connection cannot send alarm commands.")).toHaveLength(1);
     fireEvent.click(button("Mute buzzer"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(mocks.adapter.muteContainerAlarm).not.toHaveBeenCalled();
+    expect(adapter.muteContainerAlarm).not.toHaveBeenCalled();
   });
 });
 

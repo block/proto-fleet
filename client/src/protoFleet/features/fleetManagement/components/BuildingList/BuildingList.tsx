@@ -10,7 +10,7 @@ import { type SiteWithCounts } from "@/protoFleet/api/generated/sites/v1/sites_p
 import { PAGE_SCROLL_CHROME_WIDTH } from "@/protoFleet/constants/layout";
 import ContainerActionsMenu from "@/protoFleet/features/containers/ContainerActionsMenu";
 import { containerHealth } from "@/protoFleet/features/containers/containerHealth";
-import { useOpenContainerView } from "@/protoFleet/features/containers/useOpenContainerView";
+import { useOpenEmbeddedView } from "@/protoFleet/features/containers/useOpenEmbeddedView";
 import { createBuildingColConfig } from "@/protoFleet/features/fleetManagement/components/BuildingList/buildingColConfig";
 import { buildingTabHref } from "@/protoFleet/features/fleetManagement/utils/fleetTabLinks";
 import { useTemperatureUnit } from "@/protoFleet/store";
@@ -122,7 +122,7 @@ const BuildingList = ({
   hasActiveFilters,
 }: BuildingListProps) => {
   const navigate = useNavigate();
-  const openContainerView = useOpenContainerView();
+  const { openContainer: openContainerView } = useOpenEmbeddedView();
   const temperatureUnit = useTemperatureUnit();
   const topRef = useRef<HTMLDivElement>(null);
 

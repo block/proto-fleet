@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import PowerTargetPopover from "./PowerTargetPopover";
 import { useMiningTarget } from "@/protoOS/api/hooks/useMiningTarget";
+import { offersCommand } from "@/protoOS/components/PageHeader/offersCommand";
 import WidgetWrapper from "@/protoOS/components/PageHeader/WidgetWrapper";
+import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { useBypassesAccessGate } from "@/protoOS/hooks/useBypassesAccessGate";
 import { useAccessToken } from "@/protoOS/store";
 import {
@@ -27,6 +29,9 @@ const PowerTarget = () => {
   const setPausedAuthAction = useSetPausedAuthAction();
   const [lastMiningTarget, setLastMiningTarget] = useState<MiningTargetUpdate | null>(null);
   const bypassesAccessGate = useBypassesAccessGate();
+  const { adapter } = useMinerHosting();
+  // Without the command the chip still shows the target, but it does not open the editor.
+  const canSetTarget = offersCommand(adapter, "powerTarget");
 
   const { hasAccess, checkAccess } = useAccessToken(!bypassesAccessGate && !!pausedAuthAction && !dismissedLoginModal);
 
@@ -123,12 +128,7 @@ const PowerTarget = () => {
 
   return (
     <div ref={widgetRef} className="relative">
-      <WidgetWrapper
-        testId="power-target-widget"
-        onClick={() => {
-          setShowPopover(true);
-        }}
-      >
+      <WidgetWrapper testId="power-target-widget" onClick={canSetTarget ? () => setShowPopover(true) : undefined}>
         <div className="flex items-center">
           {pending ? (
             <ProgressCircular className="mr-1" indeterminate dataTestId="mining-pool-spinner" size={12} />
@@ -136,7 +136,7 @@ const PowerTarget = () => {
           {chipText}
         </div>
       </WidgetWrapper>
-      {showPopover ? (
+      {showPopover && canSetTarget ? (
         <PowerTargetPopover onDismiss={() => setShowPopover(false)} onUpdateStart={handleUpdateStart} />
       ) : null}
     </div>
