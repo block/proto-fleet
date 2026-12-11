@@ -315,7 +315,7 @@ func startCT1BehindNode(t *testing.T, pair bool, env ...string) *ct1BehindNode {
 	credentials := &credentialCodec{key: bytes.Repeat([]byte{7}, credentialKeySize)}
 	link := &ct1NodeLink{
 		t:         t,
-		run:       &RunCmd{driverGetter: fakeDriverGetter{d: plugin.Driver}, minerSecrets: credentials, firmwareTempRoot: t.TempDir()},
+		run:       &RunCmd{driverGetter: fakeDriverGetter{d: plugin.Driver}, minerSecrets: credentials, firmwareTempRoot: t.TempDir(), pairer: newPluginPairer(manager, credentials)},
 		client:    fleetnodegatewayv1connect.NewFleetNodeGatewayServiceClient(gateway.Client(), gateway.URL),
 		artifacts: artifacts,
 	}
