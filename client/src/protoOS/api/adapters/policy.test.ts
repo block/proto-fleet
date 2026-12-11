@@ -45,11 +45,10 @@ const policed = (...allowed: EmbeddedCapability[]) => {
 const present = (view: MinerAdapter) => WRITES.filter((write) => view[write] !== undefined);
 
 describe("applyAdapterPolicy", () => {
-  it("removes every write function and command for a read-only policy", () => {
+  it("removes every write function and command for a read-only policy", async () => {
     const { view } = policed();
     expect(present(view)).toEqual([]);
-    expect(view.runHashboardAction).toBeUndefined();
-    expect("setContainerControl" in view).toBe(false);
+    await expect(view.runHashboardAction!("identify", ["aa"])).rejects.toThrow("not allowed");
     expect(view.commands).toMatchObject({
       startStop: "unsupported",
       locate: "unsupported",

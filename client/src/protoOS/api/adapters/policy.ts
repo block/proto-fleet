@@ -4,29 +4,31 @@ import type { AdapterPolicy, EmbeddedCapability } from "@/shared/types/adapterPo
 
 type AdapterMember = keyof MinerAdapter;
 
-const REMOVED_MEMBERS: Record<EmbeddedCapability, AdapterMember[]> = {
-  mining: ["startScopedMining", "stopScopedMining"],
-  identify: [],
-  powerTarget: ["setScopedPowerTarget", "clearScopedPowerTarget"],
-  plantControls: ["setContainerControl", "setContainerSetpoint"],
-  plantAlarms: ["muteContainerAlarm", "resetContainerAlarm"],
-  fanReversal: ["runDryCoolerFanReversal"],
-  mainBreaker: ["setMainCircuitBreakerState"],
-  powerFeeds: ["setPowerFeedState"],
-  moduleVoltage: ["setModuleFixedVoltage", "clearModuleFixedVoltage"],
-  runIn: ["startModuleRunIn"],
-};
+/**
+ * What a denied capability does to the adapter. `remove` hides optional members. `reject` replaces
+ * required members, which cannot be absent. `unsupported` marks commands as unsupported.
+ */
+interface DeniedCapability {
+  remove?: AdapterMember[];
+  reject?: AdapterMember[];
+  unsupported?: Array<keyof CommandCapabilities>;
+}
 
-// Required adapter members cannot be absent, so a denied capability makes them reject.
-const REJECTED_MEMBERS: Partial<Record<EmbeddedCapability, AdapterMember[]>> = {
-  mining: ["startMining", "stopMining"],
-};
-
-const UNSUPPORTED_COMMANDS: Partial<Record<EmbeddedCapability, Array<keyof CommandCapabilities>>> = {
-  mining: ["startStop"],
-  identify: ["locate"],
-  powerTarget: ["powerTarget"],
-  plantControls: ["cooling"],
+const DENIED: Record<EmbeddedCapability, DeniedCapability> = {
+  mining: {
+    remove: ["startScopedMining", "stopScopedMining"],
+    reject: ["startMining", "stopMining"],
+    unsupported: ["startStop"],
+  },
+  identify: { unsupported: ["locate"] },
+  powerTarget: { remove: ["setScopedPowerTarget", "clearScopedPowerTarget"], unsupported: ["powerTarget"] },
+  plantControls: { remove: ["setContainerControl", "setContainerSetpoint"], unsupported: ["cooling"] },
+  plantAlarms: { remove: ["muteContainerAlarm", "resetContainerAlarm"] },
+  fanReversal: { remove: ["runDryCoolerFanReversal"] },
+  mainBreaker: { remove: ["setMainCircuitBreakerState"] },
+  powerFeeds: { remove: ["setPowerFeedState"] },
+  moduleVoltage: { remove: ["setModuleFixedVoltage", "clearModuleFixedVoltage"] },
+  runIn: { remove: ["startModuleRunIn"] },
 };
 
 const HASHBOARD_ACTION_CAPABILITY: Record<HashboardAction, EmbeddedCapability> = {
@@ -47,50 +49,37 @@ export const allowsHashboardAction = (policy: AdapterPolicy | undefined, action:
  * still authorizes each request; the policy only removes controls that would fail.
  */
 export const applyAdapterPolicy = (adapter: MinerAdapter, policy: AdapterPolicy): MinerAdapter => {
-  const denied = (Object.keys(REMOVED_MEMBERS) as EmbeddedCapability[]).filter(
-    (capability) => !policy.allowed.has(capability),
-  );
-  const removed = new Set<PropertyKey>(denied.flatMap((capability) => REMOVED_MEMBERS[capability]));
-  const rejected = new Map<PropertyKey, () => Promise<never>>(
-    denied.flatMap((capability) =>
-      (REJECTED_MEMBERS[capability] ?? []).map(
-        (member) => [member, () => Promise.reject(new Error(`The "${capability}" function is not allowed.`))] as const,
-      ),
-    ),
-  );
   const commands: CommandCapabilities = { ...adapter.commands };
-  for (const capability of denied) {
-    for (const command of UNSUPPORTED_COMMANDS[capability] ?? []) commands[command] = "unsupported";
+  // Each member that the policy changes maps to its replacement value.
+  const overrides = new Map<PropertyKey, unknown>([["commands", commands]]);
+  for (const [capability, denied] of Object.entries(DENIED) as Array<[EmbeddedCapability, DeniedCapability]>) {
+    if (policy.allowed.has(capability)) continue;
+    for (const member of denied.remove ?? []) overrides.set(member, undefined);
+    for (const member of denied.reject ?? []) {
+      overrides.set(member, () => Promise.reject(new Error(`The "${capability}" function is not allowed.`)));
+    }
+    for (const command of denied.unsupported ?? []) commands[command] = "unsupported";
   }
   const runHashboardAction = adapter.runHashboardAction;
-  const allowsAnyAction = (Object.keys(HASHBOARD_ACTION_CAPABILITY) as HashboardAction[]).some((action) =>
-    allowsHashboardAction(policy, action),
-  );
-  const guardedRunHashboardAction: MinerAdapter["runHashboardAction"] =
-    runHashboardAction && allowsAnyAction
-      ? (action, identifiers, params) =>
-          allowsHashboardAction(policy, action)
-            ? runHashboardAction.call(adapter, action, identifiers, params)
-            : Promise.reject(new Error(`The hashboard action "${action}" is not allowed.`))
-      : undefined;
+  if (runHashboardAction) {
+    overrides.set("runHashboardAction", ((action, identifiers, params) =>
+      allowsHashboardAction(policy, action)
+        ? runHashboardAction.call(adapter, action, identifiers, params)
+        : Promise.reject(
+            new Error(`The hashboard action "${action}" is not allowed.`),
+          )) satisfies MinerAdapter["runHashboardAction"]);
+  }
 
   // One bound function per method keeps identities stable for hook dependencies.
   const bound = new Map<PropertyKey, unknown>();
   return new Proxy(adapter, {
     get(target, property) {
-      if (property === "commands") return commands;
-      if (property === "runHashboardAction") return guardedRunHashboardAction;
-      if (removed.has(property)) return undefined;
-      if (rejected.has(property)) return rejected.get(property);
+      if (overrides.has(property)) return overrides.get(property);
       const value: unknown = Reflect.get(target, property, target);
       if (typeof value !== "function") return value;
       // Methods keep the adapter as `this`, so private state stays on one object.
       if (!bound.has(property)) bound.set(property, value.bind(target));
       return bound.get(property);
-    },
-    has(target, property) {
-      if (property === "runHashboardAction") return guardedRunHashboardAction !== undefined;
-      return !removed.has(property) && Reflect.has(target, property);
     },
   });
 };
