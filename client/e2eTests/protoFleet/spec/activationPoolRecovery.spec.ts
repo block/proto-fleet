@@ -48,9 +48,12 @@ test("remove retained container intent before assigning module pools with mining
   });
   await context.route(/\/ListInventory$/, (route) => {
     const body = route.request().postDataJSON();
-    const items = body.kinds?.includes("ENTITY_KIND_TANK")
-      ? [tank]
-      : [{ ...module, observedAt: new Date().toISOString() }];
+    const items =
+      body.view === "INVENTORY_VIEW_FACILITIES"
+        ? [{ ref: parent, name: container.name, deviceIdentifier: container.deviceIdentifier, container }]
+        : body.kinds?.includes("ENTITY_KIND_TANK")
+          ? [tank]
+          : [{ ...module, observedAt: new Date().toISOString() }];
     return route.fulfill({ json: { items, totalCount: "1" } });
   });
   await context.route(/\/GetModuleHashboards$/, (route) =>

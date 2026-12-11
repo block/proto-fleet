@@ -38,6 +38,7 @@ const ModuleModal = ({
   modulePath: getModulePath,
   moduleLabel,
   keepHashboardsInModal = false,
+  animateIn,
 }: {
   module: ModuleNode;
   tank: TankNode;
@@ -47,6 +48,7 @@ const ModuleModal = ({
   modulePath?: (module: ModuleNode) => string;
   moduleLabel?: (module: ModuleNode) => string;
   keepHashboardsInModal?: boolean;
+  animateIn?: boolean;
 }) => {
   const poolActions = usePoolAssignmentActions();
   const boards = moduleHashboards(module, topology);
@@ -128,6 +130,7 @@ const ModuleModal = ({
       <Modal
         inert={!!selectedBoard}
         size="fullscreen"
+        animateIn={animateIn}
         title="Modules"
         dialogLabel="Modules"
         onDismiss={voltageWriting ? undefined : (onClose ?? (() => navigate(listPath)))}

@@ -7,7 +7,8 @@ import useMinerStore from "@/protoOS/store/useMinerStore";
 
 const mocks = vi.hoisted(() => ({
   changeConnectionAfterSuccess: false,
-  isFleetHosted: false,
+  // A host policy that removes the breaker command, as for a caller without the permission.
+  breakerRemoved: false,
   adapter: {
     getContainerSettings: vi.fn(),
     setContainerControl: vi.fn(),
@@ -17,7 +18,9 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
-  useMinerHosting: () => ({ adapter: mocks.adapter, isFleetHosted: mocks.isFleetHosted }),
+  useMinerHosting: () => ({
+    adapter: mocks.breakerRemoved ? { ...mocks.adapter, setMainCircuitBreakerState: undefined } : mocks.adapter,
+  }),
 }));
 vi.mock("@/protoOS/store/hooks/useAuthRetry", () => {
   const retry = async ({
@@ -65,7 +68,7 @@ const SplitControls = ({ sections }: { sections: ControlSection[][] }) => {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.changeConnectionAfterSuccess = false;
-  mocks.isFleetHosted = false;
+  mocks.breakerRemoved = false;
   useMinerStore.getState().resetDeviceData();
   mocks.adapter.getContainerSettings.mockResolvedValue({
     supported: true,
@@ -320,14 +323,14 @@ test("does not report a confirmed breaker write as failed when the state cannot 
   expect(mocks.adapter.setMainCircuitBreakerState).toHaveBeenCalledOnce();
 });
 
-test("keeps the breaker read-only when the miner is hosted in Fleet", async () => {
-  mocks.isFleetHosted = true;
+test("keeps the breaker read-only when the adapter cannot change it", async () => {
   mocks.adapter.getContainerSettings.mockResolvedValue(breakerOnly(true));
+  mocks.breakerRemoved = true;
   render(<Controls />);
   const breaker = await screen.findByRole("region", { name: "Main circuit breaker controls" });
   expect(within(breaker).getByText("Closed")).toBeInTheDocument();
   expect(within(breaker).getByLabelText("Main circuit breaker closed")).toBeDisabled();
-  expect(within(breaker).getByText(/needs a direct connection to the controller/)).toBeInTheDocument();
+  expect(within(breaker).getByText(/cannot change the breaker/)).toBeInTheDocument();
 });
 
 // A dry cooler whose manual speed has a documented range the controller may report outside of.

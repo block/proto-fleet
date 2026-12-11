@@ -120,10 +120,6 @@ func generateSecrets(outputDir string, hostIPs [3]string, virtualIP string, exte
 	}
 	// Both Fleet hosts share application identity because they alternate against
 	// the same database and encrypted state.
-	authSecret, err := randomHex(32)
-	if err != nil {
-		return fmt.Errorf("generate Fleet authentication secret: %w", err)
-	}
 	masterKey := make([]byte, 32)
 	if _, err := rand.Read(masterKey); err != nil {
 		return fmt.Errorf("generate Fleet encryption master key: %w", err)
@@ -141,8 +137,7 @@ func generateSecrets(outputDir string, hostIPs [3]string, virtualIP string, exte
 		return fmt.Errorf("generate alert webhook token: %w", err)
 	}
 	fleetEnvironment := []byte(fmt.Sprintf(
-		"AUTH_CLIENT_SECRET_KEY=%s\nENCRYPT_SERVICE_MASTER_KEY=%s\nDB_DSN=postgresql://fleet:%s@%s:5432,%s:5432/fleet?target_session_attrs=read-write&sslmode=verify-full&sslrootcert=/etc/proto-fleet/ha/service-ca.crt\nGRAFANA_ADMIN_PASSWORD=%s\nGRAFANA_DB_PASSWORD=%s\nGRAFANA_SECRET_KEY=%s\nFLEET_ALERTS_WEBHOOK_TOKEN=%s\n",
-		authSecret,
+		"ENCRYPT_SERVICE_MASTER_KEY=%s\nDB_DSN=postgresql://fleet:%s@%s:5432,%s:5432/fleet?target_session_attrs=read-write&sslmode=verify-full&sslrootcert=/etc/proto-fleet/ha/service-ca.crt\nGRAFANA_ADMIN_PASSWORD=%s\nGRAFANA_DB_PASSWORD=%s\nGRAFANA_SECRET_KEY=%s\nFLEET_ALERTS_WEBHOOK_TOKEN=%s\n",
 		base64.StdEncoding.EncodeToString(masterKey),
 		fleetDatabasePassword,
 		hostIPs[0],

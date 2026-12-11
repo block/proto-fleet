@@ -46,8 +46,6 @@ export default function ModuleStateTile({
   number,
   name,
   onClick,
-  menuOpen,
-  viewAction,
   style,
 }: {
   state: ModuleTileState;
@@ -56,8 +54,6 @@ export default function ModuleStateTile({
   number: string;
   name: string;
   onClick?: () => void;
-  menuOpen?: boolean;
-  viewAction?: boolean;
   style?: CSSProperties;
 }) {
   const empty = moduleHasNoMappedBoards(boards);
@@ -66,19 +62,14 @@ export default function ModuleStateTile({
   if (empty) status = state === "attention" ? `${status}, No boards mapped` : "No boards mapped";
   const boardSummary = boards.map((board, index) => `Hashboard ${index + 1}: ${boardLabels[board]}`).join(" · ");
   const severityLabel = severity ? severityLabels[severity] : undefined;
-  const hasMenu = menuOpen !== undefined;
-  const viewLabel = viewAction ? ". View module" : "";
-  const accessibleName = hasMenu ? `${name} actions` : `${name}, ${status}${viewLabel}`;
-  const description = [hasMenu ? status : undefined, severityLabel, boardSummary].filter(Boolean).join(". ");
+  const description = [severityLabel, boardSummary].filter(Boolean).join(". ");
   const Element = onClick ? "button" : "div";
   return (
     <Element
       type={onClick ? "button" : undefined}
       role={onClick ? undefined : "img"}
       onClick={onClick}
-      aria-haspopup={hasMenu ? "menu" : undefined}
-      aria-expanded={menuOpen}
-      aria-label={accessibleName}
+      aria-label={`${name}, ${status}`}
       aria-description={description}
       title={[name, status, severityLabel, boardSummary].filter(Boolean).join(" · ")}
       data-testid="tank-module"

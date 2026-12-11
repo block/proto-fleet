@@ -655,6 +655,16 @@ These two endpoints do not report disk transfer rates, database query rates, dat
 
 ### ProtoOS container Home
 
+The CT1 tank diagram appears in standalone ProtoOS and in Fleet's embedded
+ProtoOS view. Even module positions run across the top row from 2 to 16.
+Odd positions run across the bottom row from 1 to 15. Modules without a known
+position appear below the diagram.
+
+Each module tile shows three hashboard slots. A question mark means that the
+board reading is unavailable. A fault on another board remains visible and
+counts toward the number of modules that need attention. A power supply fault
+marks the module. Each board keeps its own state.
+
 The container Home overview includes a live cooling schematic using its existing
 telemetry poll. Plant controls live on the Systems page. The Cooling section shows
 one card per piece of equipment (pump power and speed, dry-cooler power with its
@@ -720,22 +730,13 @@ missing module readings; stale or entirely missing measurements remain unavailab
 Partial metric values include their reporting-module coverage in inventory, tank
 KPIs, and container tank cards, independently of module health.
 
-Fleet and ProtoOS use the same tank diagram. The top row shows the even module
-positions from 2 to 16. The bottom row shows the odd positions from 1 to 15.
-Modules without a known position appear below the diagram.
-Fleet excludes retired modules. If two current modules report the same position,
-Fleet shows the second module below the diagram with its reported number.
-Each module shows three hashboard slots. An empty slot is blank. A question
-mark means that the board reading is unavailable. A fault or warning on another
-board remains visible and counts toward the tank's modules that need attention.
-A power supply fault marks the module. The individual boards keep their own states.
-An isolated board shows as sleeping when it reports that it has stopped.
-Isolation alone does not establish whether the board is sleeping.
-If some boards are sleeping while others are hashing, the module shows a warning.
-This warning identifies partial operation. A board that is starting does not
-cause this warning on its own.
-If Fleet cannot read the hashboards, it shows a notice that the health counts
-may be incomplete. Any faults reported by the module remain visible.
+The tank drawing uses outlined module cards with numbering from the bottom left
+and module status markers shared with the legend. Isolated modules retain their
+state and count under Needs Attention with the same warning marker.
+Unknown modules use an outlined marker and, only when present, a small count
+annotation below the status legend, including when the controller remains fresh.
+The three hashboard outlines remain neutral; board states and
+drill-downs are not wired yet.
 
 Performance requests a single server-aggregated tank history response using the
 shared Fleet duration setting: 1h, 24h, 7d, 30d, 90d, or 1y. SQL averages each

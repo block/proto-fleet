@@ -125,7 +125,6 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/stores/sqlstores"
 	"github.com/block/proto-fleet/server/internal/domain/telemetry"
 	"github.com/block/proto-fleet/server/internal/domain/telemetry/scheduler"
-	tokenDomain "github.com/block/proto-fleet/server/internal/domain/token"
 	updatesDomain "github.com/block/proto-fleet/server/internal/domain/updates"
 	"github.com/block/proto-fleet/server/internal/ha"
 	"github.com/block/proto-fleet/server/internal/ha/deployment"
@@ -391,12 +390,6 @@ func start(config *Config) (result error) {
 	fleetNodeDiscoverySvc := fleetnodediscovery.NewService(fleetNodeControlRegistry, fleetNodeEnrollmentSvc)
 	fleetNodeAuthStore := sqlstores.NewSQLFleetNodeAuthStore(conn)
 	fleetNodeAuthSvc := fleetnodeauth.NewService(fleetNodeAuthStore, fleetNodeEnrollmentStore, apiKeySvc).WithOperationalMetrics(nodeMetrics)
-
-	// No service reads the client token settings. This call keeps their
-	// validation, so that a configuration that failed at start still fails.
-	if _, err := tokenDomain.NewService(config.Auth); err != nil {
-		return err
-	}
 
 	// Initialize session store and service
 	sessionStore := sqlstores.NewSQLSessionStore(conn)
@@ -1023,9 +1016,9 @@ func start(config *Config) (result error) {
 	mux.Handle(buildingsv1connect.NewBuildingServiceHandler(buildingsHandler.NewHandler(buildingsSvc), li))
 	mux.Handle(mininggroupsv1connect.NewMiningGroupServiceHandler(mininggroupsHandler.NewHandler(groupsSvc), li))
 	mux.Handle(frigateupdatev1connect.NewFrigateUpdateServiceHandler(frigateUpdateHandler.NewHandler(frigateUpdateSvc), li))
-	containersPath, containersHTTP := containersv1connect.NewContainerServiceHandler(containersHandler.NewHandler(containersDomain.NewService(sqlstores.NewSQLContainerStore(conn)).WithActivity(activitySvc)).WithCommands(commandSvc), li)
+	containersPath, containersHTTP := containersv1connect.NewContainerServiceHandler(containersHandler.NewHandler(containersDomain.NewService(sqlstores.NewSQLContainerStore(conn)).WithActivity(activitySvc).WithContainerWebRelay(fleetNodeControlRegistry)).WithCommands(commandSvc), li)
 	mux.Handle(containersPath, containersHandler.WithBoardASICStreamWriteDeadline(containersHTTP, commandDomain.BoardASICStreamWriteBudget()))
-	mux.Handle(fleetinventoryv1connect.NewFleetInventoryServiceHandler(fleetInventoryHandler.NewHandler(fleetInventoryDomain.NewService(db.NewFailoverResettingQuerier(db.NewRetryDB(conn))).WithBuildings(buildingStore).WithMiners(fleetMgmtSvc)), li))
+	mux.Handle(fleetinventoryv1connect.NewFleetInventoryServiceHandler(fleetInventoryHandler.NewHandler(fleetInventoryDomain.NewService(db.NewFailoverResettingQuerier(db.NewRetryDB(conn))).WithBuildings(buildingStore).WithMiners(fleetMgmtSvc).WithContainerWebRelay(fleetNodeControlRegistry)), li))
 	mux.Handle(infrastructurev1connect.NewInfrastructureServiceHandler(infrastructureHandler.NewHandler(infrastructureSvc), li))
 	mux.Handle(sitemapv1connect.NewSiteMapServiceHandler(
 		sitemapHandler.NewHandler(sitemapSvc),

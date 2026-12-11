@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { create } from "@bufbuild/protobuf";
 import ContainerActionDialog from "./ContainerActionDialog";
 import {
@@ -16,7 +15,7 @@ import FrigateUpdateDialog from "./FrigateUpdateDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
 import MiningGroupsDialog from "./MiningGroupsDialog";
 import PoolActionReadiness from "./PoolActionReadiness";
-import { controllerLogsPath, useOpenContainerView } from "./useOpenContainerView";
+import { useOpenEmbeddedView } from "./useOpenEmbeddedView";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { DeviceSelectorSchema } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import type { UpdateJob } from "@/protoFleet/api/generated/frigateupdate/v1/frigateupdate_pb";
@@ -74,8 +73,7 @@ export default function ContainerActionsMenu({
   const [workerTarget, setWorkerTarget] = useState<string>();
   const [poolTarget, setPoolTarget] = useState<string>();
   const [poolRemovalTarget, setPoolRemovalTarget] = useState<string>();
-  const openContainerView = useOpenContainerView();
-  const navigate = useNavigate();
+  const { openContainer: openContainerView } = useOpenEmbeddedView();
   const [action, setAction] = useState<ContainerAction>();
   const [unpairOpen, setUnpairOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
@@ -156,6 +154,8 @@ export default function ContainerActionsMenu({
           label: "View container",
           icon: <ArrowRight className="text-text-primary" />,
           showGroupDivider: true,
+          // Fleet cannot reach the controller, so there is no view to open.
+          hidden: !container.embeddedWebViewAvailable,
           onClick: () => openContainerView(container),
         },
         ...commands,
@@ -164,8 +164,8 @@ export default function ContainerActionsMenu({
           label: "Controller logs",
           showGroupDivider: true,
           icon: <Terminal />,
-          hidden: !hasActionPermissions(deviceActions.downloadLogs),
-          onClick: () => navigate(controllerLogsPath(container)),
+          hidden: !hasActionPermissions(deviceActions.downloadLogs) || !container.embeddedWebViewAvailable,
+          onClick: () => openContainerView(container, "logs"),
         },
         ...permittedActions
           .filter((entry) => entry.kind === "power")

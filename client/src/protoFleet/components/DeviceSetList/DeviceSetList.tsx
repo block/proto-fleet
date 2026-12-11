@@ -8,6 +8,7 @@ import type { DeviceSet, DeviceSetStats } from "@/protoFleet/api/generated/devic
 import { EntityKind, type InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { PAGE_SCROLL_CHROME_WIDTH } from "@/protoFleet/constants/layout";
 import { InventoryCell } from "@/protoFleet/features/containers/InventoryCell";
+import { canOpenTankView } from "@/protoFleet/features/containers/useOpenEmbeddedView";
 import { useTemperatureUnit } from "@/protoFleet/store";
 import { ChevronDown } from "@/shared/assets/icons";
 import Button, { sizes, variants } from "@/shared/components/Button";
@@ -183,6 +184,8 @@ const DeviceSetList = ({
     getDefaultSortDirection,
     onRowClick: (item: EquipmentItem, index: number) =>
       item.kind === "rack" ? onRowClick?.(item.row, index) : onTankClick?.(item.row),
+    // A tank without an embedded view has nothing to open.
+    isRowDisabled: (item: EquipmentItem) => item.kind === "tank" && !!onTankClick && !canOpenTankView(item.row),
     emptyStateRow,
     paddingLeft,
     overflowContainer,

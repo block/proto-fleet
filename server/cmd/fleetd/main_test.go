@@ -40,8 +40,6 @@ func TestFleetdMarketDataIsOptIn(t *testing.T) {
 			if tt.env == "" {
 				require.NoError(t, os.Unsetenv("MARKET_DATA_ENABLED"))
 			}
-			t.Setenv("AUTH_CLIENT_EXPIRATION_PERIOD", "1h")
-			t.Setenv("AUTH_CLIENT_SECRET_KEY", "test-client-secret")
 			t.Setenv("ENCRYPT_SERVICE_MASTER_KEY", "test-master-key")
 			for _, key := range []string{"MARKET_DATA_PRICE_PROVIDER", "MARKET_DATA_COINGECKO_URL", "MARKET_DATA_COINGECKO_API_KEY"} {
 				t.Setenv(key, "")
@@ -80,8 +78,6 @@ func TestFleetdCoinGeckoAPIKeyConfiguration(t *testing.T) {
 		{name: "enabled without key is rejected", missingKey: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("AUTH_CLIENT_EXPIRATION_PERIOD", "1h")
-			t.Setenv("AUTH_CLIENT_SECRET_KEY", "test-client-secret")
 			t.Setenv("ENCRYPT_SERVICE_MASTER_KEY", "test-master-key")
 			t.Setenv("MARKET_DATA_ENABLED", "true")
 			t.Setenv("MARKET_DATA_PRICE_PROVIDER", "coingecko")
@@ -111,8 +107,6 @@ func TestFleetdCoinGeckoAPIKeyConfiguration(t *testing.T) {
 func TestFleetdRepositoryCannotBeOverriddenAtRuntime(t *testing.T) {
 	t.Setenv("UPDATES_RELEASE_REPOSITORY", "other-owner/fleet")
 	t.Setenv("PROTO_FLEET_RELEASE_REPOSITORY", "other-owner/fleet")
-	t.Setenv("AUTH_CLIENT_EXPIRATION_PERIOD", "1h")
-	t.Setenv("AUTH_CLIENT_SECRET_KEY", "test-client-secret")
 	t.Setenv("ENCRYPT_SERVICE_MASTER_KEY", "test-master-key")
 	config := &Config{}
 	parser, err := kong.New(config, kong.Name("fleetd"))
@@ -129,11 +123,6 @@ func TestFleetdLoadsConfigFromYAML(t *testing.T) {
 	t.Parallel()
 
 	configPath := writeFleetdConfigFile(t, `
-auth:
-  client:
-    expiration-period: "1h"
-    secret-key: "test-client-secret"
-  miner-token-expiration-period: "30m"
 db:
   address: "db.internal:5432"
 encrypt:
@@ -166,9 +155,38 @@ logging:
 	require.False(t, config.IPScanner.EnableServerScanning)
 	require.Equal(t, "db.internal:5432", config.DB.Address)
 	require.True(t, config.Log.JSON)
-	require.Equal(t, "test-client-secret", config.Auth.ClientToken.SecretKey)
-	require.Equal(t, time.Hour, config.Auth.ClientToken.ExpirationPeriod)
 	require.Equal(t, "test-master-key", config.Encrypt.ServiceMasterKey)
+}
+
+// An installed deployment can still set the retired auth settings in its
+// environment or in its config file. fleetd must ignore them, also when a value
+// does not obey the rules that fleetd applied to it before.
+func TestFleetdIgnoresRetiredAuthSettings(t *testing.T) {
+	t.Setenv("AUTH_CLIENT_EXPIRATION_PERIOD", "0s")
+	t.Setenv("AUTH_CLIENT_SECRET_KEY", "short")
+	t.Setenv("ENCRYPT_SERVICE_MASTER_KEY", "test-master-key")
+	configPath := writeFleetdConfigFile(t, `
+auth:
+  client:
+    expiration-period: "0s"
+    secret-key: "short"
+  miner-token-expiration-period: "30m"
+`)
+
+	config := &Config{}
+	parser, err := kong.New(
+		config,
+		kong.Name("fleetd"),
+		kong.Configuration(kongyaml.Loader, configPath),
+	)
+	require.NoError(t, err)
+
+	_, err = parser.Parse(nil)
+	require.NoError(t, err)
+
+	// The command-line flags do not exist after the removal.
+	_, err = parser.Parse([]string{"--auth-client-secret-key=01234567890123456789012345678901"})
+	require.ErrorContains(t, err, "unknown flag")
 }
 
 func TestFleetdRejectsInvalidTrustedProxiesBeforeStartingServices(t *testing.T) {
@@ -180,11 +198,6 @@ func TestFleetdFlagsOverrideYAMLConfig(t *testing.T) {
 	t.Parallel()
 
 	configPath := writeFleetdConfigFile(t, `
-auth:
-  client:
-    expiration-period: "1h"
-    secret-key: "test-client-secret"
-  miner-token-expiration-period: "30m"
 encrypt:
   service-master-key: "test-master-key"
 http:
@@ -220,11 +233,6 @@ func TestFleetdLoadsExplicitDBDSNFromEnv(t *testing.T) {
 	t.Setenv("DB_DSN", explicitDSN)
 
 	configPath := writeFleetdConfigFile(t, `
-auth:
-  client:
-    expiration-period: "1h"
-    secret-key: "test-client-secret"
-  miner-token-expiration-period: "30m"
 encrypt:
   service-master-key: "test-master-key"
 `)
@@ -249,11 +257,6 @@ func TestFleetdParsesHAEnabledFromEnv(t *testing.T) {
 	t.Setenv("FLEET_HA_ENDPOINT_INTERFACE", "eth0")
 
 	configPath := writeFleetdConfigFile(t, `
-auth:
-  client:
-    expiration-period: "1h"
-    secret-key: "test-client-secret"
-  miner-token-expiration-period: "30m"
 encrypt:
   service-master-key: "test-master-key"
 `)
@@ -277,11 +280,6 @@ func TestFleetdInfrastructureOTControlSubnetsFlag(t *testing.T) {
 	t.Parallel()
 
 	configPath := writeFleetdConfigFile(t, `
-auth:
-  client:
-    expiration-period: "1h"
-    secret-key: "test-client-secret"
-  miner-token-expiration-period: "30m"
 encrypt:
   service-master-key: "test-master-key"
 `)
@@ -304,11 +302,6 @@ func TestFleetdInfrastructureOTControlSubnetsEnvironment(t *testing.T) {
 	t.Setenv("INFRASTRUCTURE_OT_CONTROL_SUBNETS", allowlist)
 
 	configPath := writeFleetdConfigFile(t, `
-auth:
-  client:
-    expiration-period: "1h"
-    secret-key: "test-client-secret"
-  miner-token-expiration-period: "30m"
 encrypt:
   service-master-key: "test-master-key"
 `)
@@ -340,11 +333,6 @@ func TestFleetdSystemMonitoringConfig(t *testing.T) {
 
 	// Arrange
 	configPath := writeFleetdConfigFile(t, `
-auth:
-  client:
-    expiration-period: "1h"
-    secret-key: "test-client-secret"
-  miner-token-expiration-period: "30m"
 encrypt:
   service-master-key: "test-master-key"
 `)
@@ -375,11 +363,6 @@ func TestFleetdSystemMonitoringDefaultsOff(t *testing.T) {
 
 	// Arrange
 	configPath := writeFleetdConfigFile(t, `
-auth:
-  client:
-    expiration-period: "1h"
-    secret-key: "test-client-secret"
-  miner-token-expiration-period: "30m"
 encrypt:
   service-master-key: "test-master-key"
 `)
