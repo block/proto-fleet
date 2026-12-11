@@ -71,7 +71,6 @@ write_valid_env() {
     printf '%s\n' \
         'DB_USERNAME=fleet' \
         'DB_PASSWORD=test-password' \
-        'AUTH_CLIENT_SECRET_KEY=01234567890123456789012345678901' \
         'ENCRYPT_SERVICE_MASTER_KEY=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=' \
         'SESSION_COOKIE_SECURE=true' \
         'SESSION_COOKIE_SECURE="false"' \
@@ -1298,7 +1297,6 @@ make_stage compose-env-credentials
 printf '%s\n' \
     'DB_USERNAME: "fleet" # database role' \
     "export DB_PASSWORD: 'test\$password' # literal dollar" \
-    'AUTH_CLIENT_SECRET_KEY: "01234567890123456789012345678901" # auth secret' \
     'ENCRYPT_SERVICE_MASTER_KEY: "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=" # encryption key' >> "$STAGE/.env"
 if run_stage "$STAGE" --non-interactive --preflight-only; then
     pass "Compose dotenv credential forms preflight"
@@ -1316,13 +1314,13 @@ fi
 assert_contains "colon-form host profile reaches Compose" "$HARNESS_CALL_LOG" "--env-file $STAGE/profiles/mini.env"
 
 make_stage interpolated-env
-printf 'AUTH_CLIENT_SECRET_KEY: "${SHORT_SECRET:-01234567890123456789012345678901}"\n' >> "$STAGE/.env"
+printf 'ENCRYPT_SERVICE_MASTER_KEY: "${OTHER_KEY:-MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=}"\n' >> "$STAGE/.env"
 if run_stage "$STAGE" --non-interactive --preflight-only; then
     fail "interpolated persisted secrets should fail closed"
 else
     pass "interpolated persisted secrets fail before validation diverges from Compose"
 fi
-assert_contains "unsupported interpolation is diagnosed without printing its value" "$HARNESS_OUTPUT_LOG" "AUTH_CLIENT_SECRET_KEY in $STAGE/.env uses unsupported Compose dotenv syntax"
+assert_contains "unsupported interpolation is diagnosed without printing its value" "$HARNESS_OUTPUT_LOG" "ENCRYPT_SERVICE_MASTER_KEY in $STAGE/.env uses unsupported Compose dotenv syntax"
 assert_not_contains "unsupported interpolation makes no Docker calls" "$HARNESS_CALL_LOG" "docker "
 
 # Optional overlay values are runner-consumed only while their overlay is
@@ -1394,27 +1392,17 @@ fi
 assert_contains "empty commented credential is diagnosed" "$HARNESS_OUTPUT_LOG" "Missing or empty required key in environment file: DB_PASSWORD"
 assert_not_contains "empty commented credential prevents image preparation" "$HARNESS_CALL_LOG" " pull"
 
-make_stage short-commented-secret
-printf 'AUTH_CLIENT_SECRET_KEY="short" # this padding must not count\n' >> "$STAGE/.env"
-if run_stage "$STAGE" --non-interactive --preflight-only; then
-    fail "a short quoted auth secret with a comment should fail"
-else
-    pass "comment text cannot satisfy auth secret length validation"
-fi
-assert_contains "short commented auth secret is diagnosed" "$HARNESS_OUTPUT_LOG" "AUTH_CLIENT_SECRET_KEY in $STAGE/.env must be at least 32 characters"
-assert_not_contains "short commented auth secret prevents image preparation" "$HARNESS_CALL_LOG" " pull"
-
 make_stage no-space-colon-secret
 printf '%s\n' \
-    'AUTH_CLIENT_SECRET_KEY=01234567890123456789012345678901' \
-    'AUTH_CLIENT_SECRET_KEY:short' >> "$STAGE/.env"
+    'ENCRYPT_SERVICE_MASTER_KEY=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=' \
+    'ENCRYPT_SERVICE_MASTER_KEY:not-base64' >> "$STAGE/.env"
 if run_stage "$STAGE" --non-interactive --preflight-only; then
     fail "a no-space colon must participate in Compose last-value precedence"
 else
-    pass "no-space colon syntax cannot hide a short effective auth secret"
+    pass "no-space colon syntax cannot hide an invalid effective encryption key"
 fi
-assert_contains "no-space colon supplies the Compose-effective short secret" "$HARNESS_OUTPUT_LOG" \
-    "AUTH_CLIENT_SECRET_KEY in $STAGE/.env must be at least 32 characters"
+assert_contains "no-space colon supplies the Compose-effective invalid key" "$HARNESS_OUTPUT_LOG" \
+    "ENCRYPT_SERVICE_MASTER_KEY in $STAGE/.env must decode to exactly 32 bytes"
 assert_not_contains "no-space colon bypass prevents image preparation" "$HARNESS_CALL_LOG" " pull"
 
 make_stage empty-process-secret
@@ -1580,6 +1568,9 @@ else
 fi
 
 make_stage preflight-parent/deployment
+# An environment file from an older release contains the retired auth secret.
+# The runner must not validate that value, and must not remove it.
+printf 'AUTH_CLIENT_SECRET_KEY=short\n' >> "$STAGE/.env"
 printf 'NO_TRAILING_NEWLINE=preserved' >> "$STAGE/.env"
 if ! preflight_env_owner=$(file_owner_group "$STAGE/.env"); then
     fail "preflight fixture could not read .env owner/group"
@@ -1622,7 +1613,7 @@ for persisted_boolean in ENABLE_BETA_ALERTS ENABLE_SYSTEM_MONITORING ENABLE_TRAC
 done
 for preserved_secret in \
     'DB_PASSWORD=test-password' \
-    'AUTH_CLIENT_SECRET_KEY=01234567890123456789012345678901' \
+    'AUTH_CLIENT_SECRET_KEY=short' \
     'ENCRYPT_SERVICE_MASTER_KEY=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE='; do
     if [ "$(grep -cFx "$preserved_secret" "$STAGE/.env")" -eq 1 ]; then
         pass "environment rewrite preserves ${preserved_secret%%=*}"
@@ -2207,7 +2198,6 @@ assert_not_contains "invalid settings prevent teardown" "$HARNESS_CALL_LOG" " do
 
 make_stage invalid-secrets
 sed -i.bak \
-    -e 's/^AUTH_CLIENT_SECRET_KEY=.*/AUTH_CLIENT_SECRET_KEY=too-short/' \
     -e 's|^ENCRYPT_SERVICE_MASTER_KEY=.*|ENCRYPT_SERVICE_MASTER_KEY=not-base64|' \
     "$STAGE/.env"
 rm -f "$STAGE/.env.bak"
@@ -2216,7 +2206,6 @@ if run_stage "$STAGE" --non-interactive --preflight-only; then
 else
     pass "malformed secrets fail preflight"
 fi
-assert_contains "short auth secret is diagnosed" "$HARNESS_OUTPUT_LOG" "must be at least 32 characters"
 assert_contains "invalid encryption key is diagnosed" "$HARNESS_OUTPUT_LOG" "must decode to exactly 32 bytes"
 assert_not_contains "malformed secrets prevent pulls" "$HARNESS_CALL_LOG" " pull"
 
