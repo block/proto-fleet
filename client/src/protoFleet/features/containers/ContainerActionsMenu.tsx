@@ -330,8 +330,8 @@ export default function ContainerActionsMenu({
                 pushToast({
                   message:
                     component === PSU_FIRMWARE_COMPONENT
-                      ? "PSU firmware update queued. PSU progress is available in module details."
-                      : "Hashboard firmware update queued. Board progress is available in module details.",
+                      ? "PSU firmware update queued. Activity shows the result when the update is complete."
+                      : "Hashboard firmware update queued. To see the progress of each board, expand the container's modules in Fleet, Miners.",
                   status: STATUSES.success,
                 }),
               onError: (message) => pushToast({ message, status: STATUSES.error }),

@@ -260,7 +260,9 @@ describe("controller software in a release channel", () => {
     );
     const modal = screen.getByTestId("controller-software-containers-modal");
     await within(modal).findByTestId("controller-software-container-ct1:a");
-    expect(modal).toHaveTextContent("Update controller software from each container's page.");
+    expect(modal).toHaveTextContent(
+      "To update a container, open its actions menu in Fleet, Buildings and choose Update controller software.",
+    );
 
     const onTarget = within(modal).getByTestId("controller-software-container-ct1:a");
     expect(within(onTarget).getByRole("link", { name: "Container A" })).toHaveAttribute("href", "/miners/ct1%3Aa");
