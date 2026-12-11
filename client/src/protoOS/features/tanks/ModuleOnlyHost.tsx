@@ -35,14 +35,17 @@ const ModuleOnlyHost = () => {
   const { minerRoot, closeButton, onClose } = useMinerHosting();
   const topology = useMinerStore((state) => state.hardware.topology);
   const resource = useMinerStore((state) => state.hardware.resource);
-  useTelemetry({ level: TELEMETRY_LEVELS });
+  // Telemetry keeps polling, so a later successful read replaces the error.
+  const { error } = useTelemetry({ level: TELEMETRY_LEVELS });
   const close = onClose ?? (() => navigate(`${minerRoot}/modules`));
 
-  if (!topology && (resource.status === "loading" || resource.status === "idle"))
+  if (!topology && !error && (resource.status === "loading" || resource.status === "idle"))
     return (
-      <div role="status" aria-label="Loading module" className="flex min-h-screen items-center justify-center">
-        <ProgressCircular indeterminate />
-      </div>
+      <HostMessage closeButton={closeButton}>
+        <div role="status" aria-label="Loading module" className="flex flex-1 items-center justify-center">
+          <ProgressCircular indeterminate />
+        </div>
+      </HostMessage>
     );
   if (topology?.kind !== "container")
     return (

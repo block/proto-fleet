@@ -8,7 +8,10 @@ import { tanksFixture } from "@/protoOS/features/tanks/Tanks.fixtures";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
-const mocks = vi.hoisted(() => ({ onClose: vi.fn() as (() => void) | undefined }));
+const mocks = vi.hoisted(() => ({
+  onClose: vi.fn() as (() => void) | undefined,
+  telemetryError: undefined as string | undefined,
+}));
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
   useMinerHosting: () => ({
     minerRoot: "/miners/ct-1",
@@ -17,7 +20,7 @@ vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
     onClose: mocks.onClose,
   }),
 }));
-vi.mock("@/protoOS/api/hooks/useTelemetry", () => ({ useTelemetry: () => ({ error: undefined }) }));
+vi.mock("@/protoOS/api/hooks/useTelemetry", () => ({ useTelemetry: () => ({ error: mocks.telemetryError }) }));
 vi.mock("@/protoOS/api/hooks/useHashboardStatus", () => ({
   useHashboardStatus: () => ({ error: undefined, pending: false }),
 }));
@@ -45,6 +48,7 @@ const showHost = (path: string) =>
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 40));
   mocks.onClose = vi.fn();
+  mocks.telemetryError = undefined;
   useMinerStore.getState().resetDeviceData();
 });
 
@@ -55,9 +59,29 @@ const seedContainer = () => {
 };
 
 describe("ModuleOnlyHost", () => {
-  test("shows a loading state before the topology arrives", () => {
+  test("shows a loading state with the host close before the topology arrives", () => {
     showHost("/miners/ct-1/module/1/2");
     expect(screen.getByRole("status", { name: "Loading module" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Host close" })).toBeInTheDocument();
+  });
+
+  test("shows a closable error when the topology reads fail, then the module after a successful read", () => {
+    mocks.telemetryError = "Container map unavailable";
+    const view = showHost("/miners/ct-1/module/2/3");
+    expect(screen.getByRole("alert")).toHaveTextContent("Unable to load the module.");
+    expect(screen.getByRole("button", { name: "Host close" })).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading module" })).not.toBeInTheDocument();
+
+    mocks.telemetryError = undefined;
+    seedContainer();
+    view.rerender(
+      <MemoryRouter initialEntries={["/miners/ct-1/module/2/3"]}>
+        <Routes>
+          <Route path="/miners/ct-1/module/:tankId/:moduleId" element={<ModuleOnlyHost />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(within(screen.getByRole("dialog", { name: "Modules" })).getByText("T2-P3")).toBeInTheDocument();
   });
 
   test("renders only the module modal and closes through the host", () => {
