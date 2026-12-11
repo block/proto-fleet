@@ -44,8 +44,8 @@ var (
 	permsPowerTarget = []string{authz.PermMinerSetPowerTarget}
 	permsCoolingMode = []string{authz.PermMinerSetCoolingMode}
 	permsRunIn       = []string{authz.PermMinerStartMining, authz.PermMinerStopMining, authz.PermMinerSetPowerTarget}
-	// Same write set as the Fleet equipment commands (authorizeEquipmentWrite).
-	permsEquipment = []string{authz.PermMinerSetCoolingMode, authz.PermMinerSetPowerTarget}
+	// Same permissions as the Fleet equipment commands (authorizeEquipmentWrite).
+	permsEquipment = []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead, authz.PermMinerSetCoolingMode, authz.PermMinerSetPowerTarget}
 	// Same reads as the Fleet power-feed RPCs (authorizePowerFeedControl), so a
 	// control grant without them cannot reach the controller through the proxy.
 	permsPowerFeed    = []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead, authz.PermContainerPowerFeed}
