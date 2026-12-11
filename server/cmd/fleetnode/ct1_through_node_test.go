@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -212,11 +213,30 @@ func (l *ct1NodeLink) gatedWrites() []commandtype.Type {
 
 // ct1BehindNode is a simulated CT1 container that Fleet reaches through a node.
 type ct1BehindNode struct {
-	miner     *remotenode.Miner
-	link      *ct1NodeLink
-	artifacts *ct1NodeArtifacts
-	driver    sdk.Driver
-	info      sdk.DeviceInfo
+	miner       *remotenode.Miner
+	link        *ct1NodeLink
+	artifacts   *ct1NodeArtifacts
+	driver      sdk.Driver
+	info        sdk.DeviceInfo
+	config      remotenode.Config
+	credentials *credentialCodec
+}
+
+// withToken returns Fleet's handle for the container after Fleet stored token
+// as its credential: an empty username and the token as the password, sealed
+// with the node's key as Fleet stores it. A new credential gives the handle
+// its own session scope, as it does in Fleet.
+func (c *ct1BehindNode) withToken(t *testing.T, token string) *remotenode.Miner {
+	t.Helper()
+	sealed, err := c.credentials.Seal(sdk.SecretBundle{Kind: sdk.UsernamePassword{Password: token}})
+	require.NoError(t, err)
+	config := c.config
+	config.CredentialUsername, config.CredentialPassword = sealed.GetUsername(), sealed.GetPassword()
+	scope := sha256.Sum256([]byte("ct1-behind-node with token"))
+	config.SessionScope = scope[:]
+	miner, err := remotenode.New(config)
+	require.NoError(t, err)
+	return miner
 }
 
 // startCT1BehindNode starts the simulator with env and returns Fleet's handle
@@ -292,9 +312,10 @@ func startCT1BehindNode(t *testing.T, pair bool, env ...string) *ct1BehindNode {
 	gateway := httptest.NewServer(mux)
 	t.Cleanup(gateway.Close)
 
+	credentials := &credentialCodec{key: bytes.Repeat([]byte{7}, credentialKeySize)}
 	link := &ct1NodeLink{
 		t:         t,
-		run:       &RunCmd{driverGetter: fakeDriverGetter{d: plugin.Driver}, minerSecrets: nodeSecretProvider{}, firmwareTempRoot: t.TempDir()},
+		run:       &RunCmd{driverGetter: fakeDriverGetter{d: plugin.Driver}, minerSecrets: credentials, firmwareTempRoot: t.TempDir()},
 		client:    fleetnodegatewayv1connect.NewFleetNodeGatewayServiceClient(gateway.Client(), gateway.URL),
 		artifacts: artifacts,
 	}
@@ -302,7 +323,7 @@ func startCT1BehindNode(t *testing.T, pair bool, env ...string) *ct1BehindNode {
 	miner, err := remotenode.New(config)
 	require.NoError(t, err)
 	info := sdk.DeviceInfo{DeviceClass: sdk.DeviceClassContainer, Host: "127.0.0.1", Port: ports[0], URLScheme: "http", RPCPort: ports[1], SerialNumber: "pair-a"}
-	return &ct1BehindNode{miner: miner, link: link, artifacts: artifacts, driver: plugin.Driver, info: info}
+	return &ct1BehindNode{miner: miner, link: link, artifacts: artifacts, driver: plugin.Driver, info: info, config: config, credentials: credentials}
 }
 
 // ct1ReleaseKey returns a new release signing key and the path of its PEM
@@ -642,6 +663,103 @@ func TestCT1SimulatorProtoOSWithNoCredentialConfiguredThroughNode(t *testing.T) 
 	for _, s := range supports {
 		require.Empty(t, s.ProtoOS.Job.JobID, "%s started an install", s.InstanceID)
 	}
+}
+
+// Controllers with an update token refuse a ProtoOS copy from a Fleet that
+// does not hold the token with Unauthenticated, and the refusal reaches Fleet
+// with that code and reason. Once Fleet stores the token as the container's
+// credential, the node opens it and sends it to both controllers as a bearer
+// credential, and each controller installs its copy.
+func TestCT1SimulatorProtoOSUpdateTokenThroughNode(t *testing.T) {
+	const token, tag = "update-token-1", "v0.6.2"
+	key, keyFile := ct1ReleaseKey(t)
+	container := startCT1BehindNode(t, true, "CT1_TANKS=1", "CT1_MODULES_PER_TANK=1", "CT1_UPDATE_STEP=150ms",
+		"CT1_PROTOOS_TRUSTED_KEY_FILES="+keyFile, "CT1_PROTOOS_UPDATE_TOKEN="+token)
+	instances := []string{"pair-a", "pair-b"}
+	pkg, digest, statement, signature := ct1SignedPackage(t, key, 1<<20+777, map[string]any{
+		"package": "proto-os", "version": sdk.ProtoOSDebianVersion(tag), "architecture": "all",
+		"repository": "block/proto-fleet", "min_installed_version": "",
+	})
+	manifest := func(job, instance string) sdk.FrigateManifest {
+		return sdk.FrigateManifest{
+			JobID: job, InstanceID: instance, ExpectedInstanceIDs: instances, ReleaseTag: tag, AssetName: sdk.ProtoOSAssetName(tag),
+			TargetVersion: sdk.ProtoOSDebianVersion(tag), SHA256: digest, SizeBytes: int64(len(pkg)), Actor: "fleet:tester@example.com",
+			Coordination: sdk.FrigateCoordinationSelf, Package: sdk.FrigatePackageProtoOS, ReleaseStatement: statement, ReleaseSignature: signature,
+		}
+	}
+	supportOf := func(updater sdk.DeviceFrigateUpdater) []sdk.FrigateInstanceSupport {
+		t.Helper()
+		var supports []sdk.FrigateInstanceSupport
+		require.Eventually(t, func() bool {
+			var err error
+			supports, err = updater.FrigateUpdateSupport(t.Context())
+			return err == nil && len(supports) == 2 && supports[0].Err == "" && supports[1].Err == ""
+		}, 20*time.Second, 100*time.Millisecond, "the controllers did not report update support")
+		return supports
+	}
+	requireUnauthenticated := func(err error, instance string) {
+		t.Helper()
+		refusal := sdk.AsFrigateRefusal(err)
+		require.NotNil(t, refusal, "%s: %v", instance, err)
+		require.Equal(t, "UPDATE_UNAUTHENTICATED", refusal.Reason, instance)
+		require.Equal(t, codes.Unauthenticated, refusal.Code, instance)
+	}
+
+	// Without the token.
+	const refusedJob = "d1e2f3a4-0000-4000-8000-000000000006"
+	updater := container.miner.FrigateRelay()
+	for _, s := range supportOf(updater) {
+		require.False(t, s.ProtoOS.SelfSupported, s.InstanceID)
+		require.Equal(t, "UPDATE_UNAUTHENTICATED", s.ProtoOS.SupportReason, s.InstanceID)
+	}
+	ref := interfaces.FrigatePackageRef{ID: "pkg-" + refusedJob, Filename: sdk.ProtoOSAssetName(tag), SizeBytes: int64(len(pkg)), SHA256: digest}
+	container.artifacts.files[ref.ID] = pkg
+	targets := make([]interfaces.FrigateStageTarget, 0, len(instances))
+	for _, instance := range instances {
+		_, err := updater.FrigateStageBegin(t.Context(), instance, manifest(refusedJob, instance))
+		requireUnauthenticated(err, instance)
+		targets = append(targets, interfaces.FrigateStageTarget{InstanceID: instance, Manifest: manifest(refusedJob, instance), ManifestSHA256: digest})
+	}
+	outcomes, err := interfaces.FrigatePackageStager(container.miner).FrigateStagePackage(t.Context(), ref, targets)
+	require.NoError(t, err, "a refusal is an outcome, not a failed command")
+	require.Len(t, outcomes, len(instances))
+	for i, outcome := range outcomes {
+		requireUnauthenticated(outcome.Err, instances[i])
+	}
+
+	// With the token that Fleet stored as the container's credential.
+	const job = "d1e2f3a4-0000-4000-8000-000000000007"
+	authorized := container.withToken(t, token)
+	updater = authorized.FrigateRelay()
+	for _, s := range supportOf(updater) {
+		require.True(t, s.ProtoOS.SelfSupported, s.InstanceID)
+		require.Empty(t, s.ProtoOS.SupportReason, s.InstanceID)
+	}
+	ref = interfaces.FrigatePackageRef{ID: "pkg-" + job, Filename: sdk.ProtoOSAssetName(tag), SizeBytes: int64(len(pkg)), SHA256: digest}
+	container.artifacts.files[ref.ID] = pkg
+	targets = targets[:0]
+	for _, instance := range instances {
+		progress, err := updater.FrigateStageBegin(t.Context(), instance, manifest(job, instance))
+		require.NoError(t, err, instance)
+		targets = append(targets, interfaces.FrigateStageTarget{InstanceID: instance, Manifest: manifest(job, instance), ManifestSHA256: progress.ManifestSHA256})
+	}
+	outcomes, err = interfaces.FrigatePackageStager(authorized).FrigateStagePackage(t.Context(), ref, targets)
+	require.NoError(t, err)
+	for i, outcome := range outcomes {
+		require.NoError(t, outcome.Err, instances[i])
+	}
+	require.Eventually(t, func() bool {
+		supports, err := updater.FrigateUpdateSupport(t.Context())
+		if err != nil || len(supports) != 2 {
+			return false
+		}
+		for _, s := range supports {
+			if s.ProtoOS.Job.JobID != job || s.ProtoOS.Job.State != sdk.FrigateProtoOSJobSucceeded || s.ProtoOS.InstalledVersion != sdk.ProtoOSDebianVersion(tag) {
+				return false
+			}
+		}
+		return true
+	}, 40*time.Second, 50*time.Millisecond, "both controllers install the package")
 }
 
 // Controllers that keep their endpoints and instance IDs but report another HA

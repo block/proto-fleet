@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"net"
 	"os"
 	"os/exec"
@@ -368,6 +369,56 @@ func protoOSManifest(job, instance, tag string, pkg simulatedPackage) sdk.Frigat
 		TargetVersion: sdk.ProtoOSDebianVersion(tag), SHA256: pkg.sha, SizeBytes: int64(len(pkg.bytes)), Actor: "fleet:tester@example.com",
 		Coordination: sdk.FrigateCoordinationSelf, Package: sdk.FrigatePackageProtoOS, ReleaseStatement: pkg.statement, ReleaseSignature: pkg.signature,
 	}
+}
+
+// A controller with an update token refuses a ProtoOS copy from a device that
+// does not hold the token. The refusal keeps Unauthenticated and its reason,
+// and it is not an authentication failure of the device. A device that holds
+// the token as its credential (an empty username and the token as the
+// password) sends it to both controllers, which then install the package.
+func TestFrigateUpdateSimulatorProtoOSUpdateToken(t *testing.T) {
+	const token, tag, job = "update-token-1", "v0.6.2-internal.14", "c1d2e3f4-0000-4000-8000-000000000004"
+	pair := startSimulatedPair(t, "CT1_PROTOOS_UPDATE_TOKEN="+token)
+	pkg := protoOSRelease(t, pair.protoOSKey, tag, 3500)
+
+	supports, err := pair.device.FrigateUpdateSupport(t.Context())
+	require.NoError(t, err)
+	for _, s := range supports {
+		require.False(t, s.ProtoOS.SelfSupported, s.InstanceID)
+		require.Equal(t, "UPDATE_UNAUTHENTICATED", s.ProtoOS.SupportReason, s.InstanceID)
+	}
+	_, err = pair.device.FrigateStageBegin(t.Context(), "pair-a", protoOSManifest(job, "pair-a", tag, pkg))
+	refusal := sdk.AsFrigateRefusal(err)
+	require.NotNil(t, refusal, "%v", err)
+	require.Equal(t, "UPDATE_UNAUTHENTICATED", refusal.Reason)
+	require.Equal(t, codes.Unauthenticated, refusal.Code)
+	var sdkErr sdk.SDKError
+	require.False(t, errors.As(err, &sdkErr), "a refusal is not an authentication failure of the device: %v", err)
+
+	withToken, err := NewDevice(t.Context(), "pair", pair.info, sdk.UsernamePassword{Password: token})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = withToken.Close(t.Context()) })
+	supports, err = withToken.FrigateUpdateSupport(t.Context())
+	require.NoError(t, err)
+	for _, s := range supports {
+		require.True(t, s.ProtoOS.SelfSupported, s.InstanceID)
+		require.Empty(t, s.ProtoOS.SupportReason, s.InstanceID)
+	}
+	for _, instance := range []string{"pair-a", "pair-b"} {
+		stageInstance(t, withToken, protoOSManifest(job, instance, tag, pkg), pkg, 0)
+	}
+	require.Eventually(t, func() bool {
+		supports, err := withToken.FrigateUpdateSupport(t.Context())
+		if err != nil {
+			return false
+		}
+		for _, s := range supports {
+			if s.ProtoOS.Job.JobID != job || s.ProtoOS.Job.State != sdk.FrigateProtoOSJobSucceeded || s.ProtoOS.InstalledVersion != sdk.ProtoOSDebianVersion(tag) {
+				return false
+			}
+		}
+		return true
+	}, 20*time.Second, 25*time.Millisecond, "both controllers install the package")
 }
 
 func TestFrigateUpdateSimulatorMigrateFailureRetryAndMaintenanceStatus(t *testing.T) {

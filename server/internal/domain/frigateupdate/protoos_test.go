@@ -275,14 +275,16 @@ func TestProtoOS_CommitRefusalFailsTheJob(t *testing.T) {
 	}
 }
 
-const mdkAuthRequiredMessage = "server.mdk_auth is disabled; Proto OS packages from a direct caller need MDK authentication"
+const protoOSUnauthenticatedMessage = "proto-os updates from a direct MDK caller need the update token as a bearer credential"
 
-// A controller with MDK auth disabled refuses a ProtoOS copy when it begins,
-// and when it commits if MDK auth was disabled during the copy.
-func TestProtoOS_MDKAuthRefusalFailsTheJob(t *testing.T) {
-	mdkAuthRequired := func(id string) error {
+// A controller that has an update token and does not get it refuses a ProtoOS
+// copy with Unauthenticated when it begins, and when it commits if the token
+// changed during the copy. The refusal ends the job and is not an
+// authentication failure of the container.
+func TestProtoOS_UnauthenticatedRefusalFailsTheJob(t *testing.T) {
+	unauthenticated := func(id string) error {
 		if id == instanceB {
-			return refusal(codes.FailedPrecondition, "UPDATE_MDK_AUTH_REQUIRED", mdkAuthRequiredMessage)
+			return refusal(codes.Unauthenticated, "UPDATE_UNAUTHENTICATED", protoOSUnauthenticatedMessage)
 		}
 		return nil
 	}
@@ -300,9 +302,9 @@ func TestProtoOS_MDKAuthRefusalFailsTheJob(t *testing.T) {
 			e := tc.newEnv(t)
 			e.updater.mu.Lock()
 			if tc.atBegin {
-				e.updater.beginHook = mdkAuthRequired
+				e.updater.beginHook = unauthenticated
 			} else {
-				e.updater.commitHook = mdkAuthRequired
+				e.updater.commitHook = unauthenticated
 			}
 			e.updater.mu.Unlock()
 			job := e.start("key-1")
@@ -316,14 +318,17 @@ func TestProtoOS_MDKAuthRefusalFailsTheJob(t *testing.T) {
 
 			got := e.job(job.Row.ID)
 			require.Equal(t, StateFailed, got.Row.State, "%s: %s", got.Row.ErrorCode, got.Row.ErrorMessage)
-			assert.Equal(t, "UPDATE_MDK_AUTH_REQUIRED", got.Row.ErrorCode)
+			assert.Equal(t, "UPDATE_UNAUTHENTICATED", got.Row.ErrorCode)
 			assert.Contains(t, got.Row.ErrorMessage, "Controller frigate-b refused the package")
-			assert.Contains(t, got.Row.ErrorMessage, mdkAuthRequiredMessage)
+			assert.Contains(t, got.Row.ErrorMessage, protoOSUnauthenticatedMessage)
 			assert.False(t, got.Row.Retryable)
 			assert.False(t, isBlocking(got.Row))
 			b := e.instance(job, instanceB)
 			assert.Equal(t, StageFailed, b.StageState)
-			assert.Equal(t, "UPDATE_MDK_AUTH_REQUIRED", b.ErrorCode)
+			assert.Equal(t, "UPDATE_UNAUTHENTICATED", b.ErrorCode)
+			var pairingStatus string
+			require.NoError(t, e.conn.QueryRowContext(e.ctx, `SELECT pairing_status FROM device_pairing WHERE device_id=$1`, e.device.DatabaseID).Scan(&pairingStatus))
+			assert.Equal(t, "PAIRED", pairingStatus, "the refusal does not make the container need authentication")
 			assert.Zero(t, e.updater.commitCount(instanceB), "the copy of B never commits")
 			appends, commits := copySentToB()
 			if tc.atBegin {
@@ -335,7 +340,7 @@ func TestProtoOS_MDKAuthRefusalFailsTheJob(t *testing.T) {
 			e.svc.runOnce(e.ctx)
 			got = e.job(job.Row.ID)
 			assert.Equal(t, StateFailed, got.Row.State)
-			assert.Equal(t, "UPDATE_MDK_AUTH_REQUIRED", got.Row.ErrorCode)
+			assert.Equal(t, "UPDATE_UNAUTHENTICATED", got.Row.ErrorCode)
 			againAppends, againCommits := copySentToB()
 			assert.Equal(t, appends, againAppends)
 			assert.Equal(t, commits, againCommits)

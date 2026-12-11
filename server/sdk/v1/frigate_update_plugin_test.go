@@ -193,6 +193,7 @@ func TestFrigateRefusalRoundTripsReasonAndCode(t *testing.T) {
 		{"UPDATE_ETCD_UNHEALTHY", codes.Unavailable},
 		{"UPDATE_NOT_FOUND", codes.NotFound},
 		{"UPDATE_MANIFEST_INVALID", codes.InvalidArgument},
+		{"UPDATE_UNAUTHENTICATED", codes.Unauthenticated},
 	} {
 		t.Run(tc.reason, func(t *testing.T) {
 			device := &frigateUpdaterDevice{err: &FrigateRefusal{Reason: tc.reason, Message: "no thanks", Code: tc.code}}
