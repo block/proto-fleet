@@ -34,16 +34,21 @@ export const boardStatus = (board: HashboardTelemetry | undefined): ModuleStatus
   return "unknown";
 };
 
+export function hasMixedBoardActivity(statuses: ModuleStatus[]) {
+  if (statuses.includes("offline") || statuses.includes("isolated")) {
+    return statuses.includes("healthy") || statuses.includes("sleeping");
+  }
+  return statuses.includes("healthy") && statuses.includes("sleeping");
+}
+
 export const moduleStatus = (boards: (HashboardTelemetry | undefined)[], hasUnknownSlots = false): ModuleStatus => {
   if (!boards.length) return "unknown";
   const statuses = boards.map(boardStatus);
-  if (statuses.includes("attention")) return "attention";
+  if (statuses.includes("attention") || hasMixedBoardActivity(statuses)) return "attention";
   if (statuses.includes("offline")) {
     if (!hasUnknownSlots && statuses.every((status) => status === "offline")) return "offline";
-    if (statuses.includes("healthy") || statuses.includes("sleeping")) return "attention";
     return "unknown";
   }
-  if (statuses.includes("isolated") && statuses.includes("healthy")) return "attention";
   if (hasUnknownSlots || statuses.includes("unknown")) return "unknown";
   if (statuses.every((status) => status === "isolated")) return "isolated";
   if (statuses.every((status) => status === "sleeping")) return "sleeping";

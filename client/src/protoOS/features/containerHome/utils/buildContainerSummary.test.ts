@@ -381,6 +381,24 @@ it("shows attention when a disconnected board has no reported slot", () => {
   expect(grid?.counts.attention).toBe(1);
 });
 
+it.each([0, 1])("counts mixed mining and sleeping when board index %i has no position", (unpositioned) => {
+  const { hardware, telemetry } = moduleFixture();
+  const topology = hardware.topology!;
+  const module = [...topology.modules.values()][0];
+  const [hashing, ...sleeping] = module.hashboardIds;
+  for (const id of sleeping) telemetry.hashboards.get(id)!.miningStatus = "stopped";
+  const board = module.hashboardIds[unpositioned];
+  delete topology.hashboards.get(board)!.location;
+
+  const grid = buildModuleGrid(hardware, telemetry, [], "");
+  expect(grid?.tanks[0].modules[0]).toMatchObject({
+    state: "attention",
+    attentionSeverity: "warning",
+    boards: board === hashing ? ["unknown", "sleeping", "sleeping"] : ["healthy", "unknown", "sleeping"],
+  });
+  expect(grid?.counts.attention).toBe(1);
+});
+
 it.each(["known", "unknown"])("counts mixed isolation with a %s board position", (position) => {
   const { hardware, telemetry } = moduleFixture();
   const topology = hardware.topology!;
