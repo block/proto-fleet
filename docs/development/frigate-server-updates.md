@@ -45,8 +45,17 @@ This page is for operators and developers. The wire contract is
    recently dispatched first (never-dispatched first, then oldest), so jobs that
    stay runnable, such as retryable failures, cannot take every slot on every
    pass and starve the others. The rotation is in memory on the active replica.
-3. The container page shows per-controller progress. `RetryUpdate` and
-   `CancelUpdate` forward to Frigate with idempotency keys derived from the job.
+3. `GetUpdate` and `ListUpdates` return the progress of each controller. The
+   activity log records when a job starts, when the controllers run it, and how
+   it ends. `RetryUpdate` and `CancelUpdate` forward to Frigate with
+   idempotency keys derived from the job.
+
+In the Fleet UI, a user with `controller:software_update` starts an update
+with **Update controller software** or **Update ProtoOS** in the actions menu
+of a container. The update dialog shows the packages of that kind and the
+eligibility of each controller before the start. The Fleet UI does not show
+the progress of a job, and it does not offer Retry or Cancel. Use the activity
+log or the API for these.
 
 Every job uses `SERVER_UPDATE_COORDINATION_SELF`: the controllers coordinate the
 rollout between themselves. Fleet does not hold a maintenance token and does not
@@ -406,7 +415,7 @@ This section is about controller software jobs. For ProtoOS jobs, see
 confirmed), `running` (Frigate accepted; see the rollout phase), then one of
 `succeeded`, `failed`, `cancelled`, `verified` (stage-only update completed) or
 `abandoned`. A `failed` job with `retryable` set still blocks a new update for
-that container; use Retry or Cancel.
+that container; use `RetryUpdate` or `CancelUpdate`.
 
 If Fleet cannot tell whether Frigate accepted a Start request (a timeout, for
 example) it does not send a second one. Every later pass reads the rollout back
@@ -431,8 +440,7 @@ call rather than letting it outlive the lease; when no time is left the runner
 sends nothing and retries on the next pass. If the lease is live, the cancel is not
 refused: Fleet records a durable cancel intent (`cancel_requested_at`, plus the
 operator's key and actor) and returns the job still `starting` with
-`cancellable` false and `UpdateJob.cancel_requested_at` set, which the UI shows
-as "cancel requested". From then on the runner takes no new start lease and sends
+`cancellable` false and `UpdateJob.cancel_requested_at` set. From then on the runner takes no new start lease and sends
 no Start, and the lease re-check under the row lock also honours the intent, so a
 failing Start cannot keep renewing the lease and block the cancel. After the
 existing lease expires the runner reads a fresh status:
@@ -468,8 +476,9 @@ exits (as it does on success); a failure after the point of no return is the
 exception, where Frigate keeps its copy for the retry.
 
 While Frigate is stopped for the install, the controllers' maintenance service
-answers status, retry and cancel on the same port, and the UI shows the
-update as served by maintenance. If no controller answers, the job stays in its
+answers status, retry and cancel on the same port, and the job reports the
+status of that controller as served by maintenance
+(`InstanceProgress.served_by_maintenance`). If no controller answers, the job stays in its
 state and records when contact was lost (`unreachable_since`). Any answer clears
 it. Once no controller has answered for 24 hours, including when the container
 is no longer paired, Fleet abandons the job: it becomes `abandoned` with
@@ -602,6 +611,15 @@ point with a cancel, so a cancelled job never commits a copy. After that
 point, `cancellable` is false and the cancel is refused, because the install
 runs to its end.
 
+`GetUpdate` and `ListUpdates` return, for each controller, the state of its
+install (`InstanceProgress.proto_os_job_state`), the installed version
+(`proto_os_installed_version`) and the release tag that it serves
+(`proto_os_served_release_tag`). The activity log records, with ProtoOS and
+the target version, when the job starts, when the controllers install it, and
+how it ends. The entry of a failed job includes its error message. The Fleet
+UI does not show the progress of a ProtoOS job and does not offer Cancel for
+it.
+
 ## Running against the fake HA pair
 
 `server/fake-ct1` can simulate both controllers of one CT1 cluster and the full
@@ -626,7 +644,8 @@ export FRIGATE_UPDATE_PACKAGE_DIR=/tmp/frigate-packages
 Pair the fake container as a CT1 device, grant yourself
 `controller:software_update`, build a package whose control file matches the
 statement (the fake does not unpack it), sign the statement with `release.key`,
-and upload it from the container page or with the REST calls above. The fake
+and upload it under **Settings → Firmware → Files** or with the REST calls
+above. The fake
 steps through the rollout phases every `CT1_UPDATE_STEP` (default 2s) and stops
 answering ordinary services while it is "installing", which exercises the
 maintenance-served status path.

@@ -67,12 +67,7 @@ const CODE_TEXT: Record<string, string> = {
   ROLLOUT_NOT_FOUND: "The controllers no longer know this update.",
   FIRMWARE_ACTIVE:
     "A hashboard or PSU firmware update is running on a controller. Wait for it to finish, then start the update again.",
-  MDK_AUTH_REQUIRED:
-    "A controller accepts ProtoOS updates from Fleet only when MDK authentication is turned on. On that controller, turn on server.mdk_auth, then store its token in Fleet.",
   PROTOOS_REPOSITORY_UNTRUSTED: "A controller doesn't accept ProtoOS releases from the repository of this package.",
-  PROTOOS_INSTALL_FAILED: "A controller couldn't install ProtoOS.",
-  PROTOOS_JOB_NOT_REPORTED: "A controller didn't report the ProtoOS install of this update.",
-  PROTOOS_INSTALL_TIMEOUT: "A controller didn't finish the ProtoOS install in time.",
 };
 
 function codeKey(code: string): string {
@@ -190,17 +185,6 @@ export function instanceSupportProblems(instance: InstanceSupport): string[] {
   return problems;
 }
 
-const PROTO_OS_JOB_STATE_LABELS: Partial<Record<ProtoOSJobState, string>> = {
-  [ProtoOSJobState.PROTO_OS_JOB_STATE_QUEUED]: "Verifying the copy",
-  [ProtoOSJobState.PROTO_OS_JOB_STATE_INSTALLING]: "Installing",
-  [ProtoOSJobState.PROTO_OS_JOB_STATE_SUCCEEDED]: "Installed",
-  [ProtoOSJobState.PROTO_OS_JOB_STATE_FAILED]: "Install failed",
-};
-
-/** Empty while the controller reports no state for this job. */
-export const protoOSJobStateLabel = (state: ProtoOSJobState) =>
-  state === ProtoOSJobState.PROTO_OS_JOB_STATE_UNSPECIFIED ? "" : (PROTO_OS_JOB_STATE_LABELS[state] ?? "Unknown state");
-
 /** One controller's readiness for an update of one package kind. */
 export interface ControllerSupport {
   /** What the controller runs now. */
@@ -254,23 +238,12 @@ function protoOSSupport(instance: InstanceSupport): ControllerSupport {
   return { summary, problems, note: support?.supportMessage || undefined };
 }
 
-/** How the panel shows the progress of each controller. */
-export type ProgressStyle =
-  // The controllers run one coordinated rollout through phases.
-  | "rollout"
-  // Each controller installs its copy alone as soon as the copy is committed.
-  | "install";
-
-/** What differs between the package kinds wherever a job or a package is shown. */
+/** What differs between the package kinds wherever a package is shown. */
 export interface PackageKindRules {
   /** Names the kind at the start of a sentence, in a heading or in a table cell. */
   title: string;
   /** Names the kind after a verb. */
   noun: string;
-  /** The Retry confirmation. Absent when the server refuses Retry for this kind. */
-  retryConfirm?: string;
-  cancel: { confirm: string; pending: string };
-  progress: ProgressStyle;
 }
 
 /** The rules of a kind that an operator can start an update for. */
@@ -295,14 +268,6 @@ export const UPDATABLE_KIND_RULES: Record<UpdatableKind, UpdatableKindRules> = {
       title: "Both controllers stop mining control together, briefly.",
       subtitle: "Miners keep hashing, but this container can't be managed from Fleet until both controllers restart.",
     },
-    retryConfirm:
-      "The update resumes from the step that failed. Both controllers stop mining control together, briefly.",
-    cancel: {
-      confirm:
-        "No controller has been stopped, so cancelling leaves the controller software unchanged. You can start a new update afterwards.",
-      pending: "Cancel requested. The update stops only if no controller has stopped yet.",
-    },
-    progress: "rollout",
     support: controllerSoftwareSupport,
     verdictNeedsPackage: false,
   },
@@ -313,12 +278,6 @@ export const UPDATABLE_KIND_RULES: Record<UpdatableKind, UpdatableKindRules> = {
       title: "An install can't be cancelled after a controller commits its copy.",
       subtitle: "The controllers and mining keep running during the update.",
     },
-    cancel: {
-      confirm:
-        "No controller has committed its copy, so cancelling leaves ProtoOS unchanged. You can start a new update afterwards.",
-      pending: "Cancel requested. The update stops only if no controller has committed its copy yet.",
-    },
-    progress: "install",
     support: protoOSSupport,
     verdictNeedsPackage: true,
   },
@@ -326,13 +285,10 @@ export const UPDATABLE_KIND_RULES: Record<UpdatableKind, UpdatableKindRules> = {
 
 export const UPDATABLE_KINDS: UpdatableKind[] = [FrigatePackageKind.CONTROLLER_SOFTWARE, FrigatePackageKind.PROTO_OS];
 
-// A kind this client doesn't know. It is never offered for an update, and no
-// action is offered whose effect the client can't describe.
+// A kind this client doesn't know. It is never offered for an update.
 const OTHER_KIND_RULES: PackageKindRules = {
   title: "Other software",
   noun: "other software",
-  cancel: { confirm: "You can start a new update afterwards.", pending: "Cancel requested." },
-  progress: "rollout",
 };
 
 const isUpdatableKind = (kind: FrigatePackageKind): kind is UpdatableKind =>

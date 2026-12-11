@@ -221,10 +221,17 @@ describe("SiteResourcePanel", () => {
     expect(screen.queryByTestId("site-resource-containers-error")).not.toBeInTheDocument();
   });
 
-  it("opens a tank only when it has a controller identifier", () => {
+  it("opens a tank only when it has an embedded view", () => {
     data.canReadInventory = true;
     data.inventoryItems = [
-      { name: "Tank with controller", deviceIdentifier: "ct1", ref: { kind: EntityKind.TANK, id: 5n }, details: {} },
+      {
+        name: "Tank with controller",
+        deviceIdentifier: "ct1",
+        position: 1,
+        embeddedWebViewAvailable: true,
+        ref: { kind: EntityKind.TANK, id: 5n },
+        details: {},
+      },
       { name: "Tank without controller", deviceIdentifier: "", ref: { kind: EntityKind.TANK, id: 6n }, details: {} },
     ];
     renderPanel();

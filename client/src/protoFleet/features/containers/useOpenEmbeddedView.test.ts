@@ -23,15 +23,20 @@ describe("containerViewLink", () => {
       embeddedWebViewAvailable: true,
     });
     const link = containerViewLink(container, "/fleet/buildings?q=north");
-    expect(link.to).toBe("/miners/ct%201");
-    expect(link.state).toMatchObject({ kind: "container", returnTo: "/fleet/buildings?q=north" });
-    link.onClick?.();
+    expect(link?.to).toBe("/miners/ct%201");
+    expect(link?.state).toMatchObject({ kind: "container", returnTo: "/fleet/buildings?q=north" });
+    link?.onClick?.();
     expect(recallEmbeddedView("ct 1")?.singleMinerMetadata?.minerName).toBe("CT North");
   });
 
-  it("falls back to the native page when the proxy cannot reach the controller", () => {
+  it("opens a ProtoOS page of the container", () => {
+    const container = create(ContainerSchema, { deviceIdentifier: "ct 1", embeddedWebViewAvailable: true });
+    expect(containerViewLink(container, "/fleet/buildings", "logs")?.to).toBe("/miners/ct%201/logs");
+  });
+
+  it("has no link when the proxy cannot reach the controller", () => {
     const container = create(ContainerSchema, { deviceIdentifier: "ct-2", embeddedWebViewAvailable: false });
-    expect(containerViewLink(container, "/fleet/buildings")).toEqual({ to: "/containers/ct-2" });
+    expect(containerViewLink(container, "/fleet/buildings")).toBeUndefined();
   });
 });
 
@@ -42,10 +47,8 @@ describe("tankViewLink", () => {
     expect(link?.state).toMatchObject({ kind: "container", returnTo: "/fleet/racks" });
   });
 
-  it("falls back to the native tank page when the embedded view is unavailable", () => {
-    expect(tankViewLink(tank({ embeddedWebViewAvailable: false }), "/fleet/racks")).toEqual({
-      to: "/containers/ct%201/tanks/41",
-    });
+  it("has no link when the embedded view is unavailable", () => {
+    expect(tankViewLink(tank({ embeddedWebViewAvailable: false }), "/fleet/racks")).toBeUndefined();
   });
 
   it("has no route without a controller identifier", () => {
@@ -71,13 +74,9 @@ describe("moduleViewLink", () => {
     expect(link?.state).toMatchObject({ kind: "module", returnTo: "/fleet/miners?status=offline" });
   });
 
-  it("falls back to the native module page without the embedded view or the tank slot", () => {
-    expect(moduleViewLink(module({ embeddedWebViewAvailable: false }), "/fleet/miners")?.to).toBe(
-      "/containers/ct-1/tanks/41/modules/77",
-    );
-    expect(moduleViewLink(module({ tankPosition: 0 }), "/fleet/miners")?.to).toBe(
-      "/containers/ct-1/tanks/41/modules/77",
-    );
+  it("has no link without the embedded view or the tank slot", () => {
+    expect(moduleViewLink(module({ embeddedWebViewAvailable: false }), "/fleet/miners")).toBeUndefined();
+    expect(moduleViewLink(module({ tankPosition: 0 }), "/fleet/miners")).toBeUndefined();
   });
 
   it("has no route for a retired module", () => {

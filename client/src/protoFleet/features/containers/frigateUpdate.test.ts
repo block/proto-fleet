@@ -10,7 +10,6 @@ import {
   instanceSupportProblems,
   packageKindFromName,
   packageKindRules,
-  protoOSJobStateLabel,
   UPDATABLE_KIND_RULES,
 } from "./frigateUpdate";
 import {
@@ -185,11 +184,6 @@ describe("package kinds", () => {
     expect([protoOS.title, protoOS.noun]).toEqual(["ProtoOS", "ProtoOS"]);
   });
 
-  it("offers Retry only for controller software, which the server can resume", () => {
-    expect(controllerSoftware.retryConfirm).toMatch(/resumes from the step that failed/);
-    expect(protoOS.retryConfirm).toBeUndefined();
-  });
-
   it("warns that a ProtoOS install keeps the controllers running and can't be cancelled after a commit", () => {
     expect(protoOS.startWarning.title).toBe("An install can't be cancelled after a controller commits its copy.");
     expect(protoOS.startWarning.subtitle).toBe("The controllers and mining keep running during the update.");
@@ -197,11 +191,9 @@ describe("package kinds", () => {
   });
 
   it.each([FrigatePackageKind.UNSPECIFIED, 42 as FrigatePackageKind])(
-    "treats the unknown kind %s as other software with no Retry",
+    "treats the unknown kind %s as other software",
     (kind) => {
-      const rules = packageKindRules(kind);
-      expect(rules.title).toBe("Other software");
-      expect(rules.retryConfirm).toBeUndefined();
+      expect(packageKindRules(kind).title).toBe("Other software");
     },
   );
 
@@ -213,29 +205,9 @@ describe("package kinds", () => {
     }
   });
 
-  it("maps the ProtoOS refusal codes and keeps unknown ones generic", () => {
+  it("maps the ProtoOS verdict codes, and keeps the server's reason for an unsupported controller", () => {
     expect(frigateCodeText("FLEET_PROTOOS_UNSUPPORTED")).toBeUndefined();
-    expect(describeFrigateError("UPDATE_MDK_AUTH_REQUIRED", "server.mdk_auth is disabled")).toEqual({
-      title:
-        "A controller accepts ProtoOS updates from Fleet only when MDK authentication is turned on. On that controller, turn on server.mdk_auth, then store its token in Fleet.",
-      detail: "server.mdk_auth is disabled",
-      code: "UPDATE_MDK_AUTH_REQUIRED",
-    });
     expect(frigateCodeText("FLEET_PROTOOS_REPOSITORY_UNTRUSTED")).toMatch(/repository/);
-    expect(describeFrigateError("FLEET_PROTOOS_INSTALL_FAILED", "dpkg exited 1")).toEqual({
-      title: "A controller couldn't install ProtoOS.",
-      detail: "dpkg exited 1",
-      code: "FLEET_PROTOOS_INSTALL_FAILED",
-    });
-    expect(frigateCodeText("FLEET_PROTOOS_JOB_NOT_REPORTED")).toBeDefined();
-    expect(frigateCodeText("FLEET_PROTOOS_INSTALL_TIMEOUT")).toBeDefined();
-  });
-
-  it("labels ProtoOS job states, with a neutral label for one this client doesn't know", () => {
-    expect(protoOSJobStateLabel(ProtoOSJobState.PROTO_OS_JOB_STATE_INSTALLING)).toBe("Installing");
-    expect(protoOSJobStateLabel(ProtoOSJobState.PROTO_OS_JOB_STATE_UNSPECIFIED)).toBe("");
-    expect(protoOSJobStateLabel(ProtoOSJobState.PROTO_OS_JOB_STATE_UNKNOWN)).toBe("Unknown state");
-    expect(protoOSJobStateLabel(42 as ProtoOSJobState)).toBe("Unknown state");
   });
 });
 

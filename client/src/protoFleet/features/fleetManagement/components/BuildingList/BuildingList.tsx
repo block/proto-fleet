@@ -312,6 +312,8 @@ const BuildingList = ({
       ? { singular: "facility", plural: "facilities" }
       : { singular: "building", plural: "buildings" },
     onRowClick: handleRowClick,
+    // A container that Fleet cannot reach has no embedded view to open.
+    isRowDisabled: (item: BuildingListItem) => item.kind === "container" && !item.container.embeddedWebViewAvailable,
     emptyStateRow,
     paddingLeft: { phone: "24px", tablet: "24px", laptop: "40px", desktop: "40px" },
     // See SiteList: page-scroll mode so the sticky header isn't trapped in a
