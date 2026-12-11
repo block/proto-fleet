@@ -144,7 +144,7 @@ func TestGetContainerCurrentSite(t *testing.T) {
 	listed, err := handler.ListContainers(operator, connect.NewRequest(&pb.ListContainersRequest{}))
 	require.NoError(t, err)
 	require.Len(t, listed.Msg.Containers, 1)
-	require.Equal(t, mining, listed.Msg.Containers[0].EmbeddedCapabilities)
+	require.Empty(t, listed.Msg.Containers[0].EmbeddedCapabilities, "only GetContainer sets the embedded capabilities")
 	for _, tc := range []struct {
 		name        string
 		assignments []authz.Assignment
