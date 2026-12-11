@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type ControllerSupport,
   frigateCodeText,
   timestampSeconds,
   UPDATABLE_KIND_RULES,
   type UpdatableKind,
+  UPDATE_TOKEN_DOCS_URL,
+  UPDATE_TOKEN_MISSING_CODE,
+  UPDATE_TOKEN_NOT_CONFIGURED_CODE,
 } from "./frigateUpdate";
+import UpdateTokenForm from "./UpdateTokenForm";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import {
   type FrigatePackage,
@@ -61,6 +65,8 @@ export default function FrigateUpdateDialog({
   const [packageId, setPackageId] = useState("");
   const [support, setSupport] = useState<Loaded<GetSupportResponse>>({ status: "loading" });
   const [recheck, setRecheck] = useState(0);
+  // The operator saved an update token in this dialog.
+  const [tokenSaved, setTokenSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const inFlight = useRef(false);
@@ -117,6 +123,32 @@ export default function FrigateUpdateDialog({
   );
 
   const eligible = support.status === "ready" && support.value.eligible;
+  const verdictCode = support.status === "ready" && !eligible ? support.value.ineligibleCode : "";
+  let verdictAction: ReactNode = null;
+  if (verdictCode === UPDATE_TOKEN_MISSING_CODE) {
+    verdictAction = (
+      <UpdateTokenForm
+        deviceIdentifier={deviceIdentifier}
+        rejected={tokenSaved}
+        onSaved={() => {
+          setTokenSaved(true);
+          pushToast({ message: `${name}: update token saved.`, status: STATUSES.success });
+          setRecheck((value) => value + 1);
+        }}
+      />
+    );
+  } else if (verdictCode === UPDATE_TOKEN_NOT_CONFIGURED_CODE) {
+    verdictAction = (
+      <a
+        href={UPDATE_TOKEN_DOCS_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-300 text-core-accent-fill underline"
+      >
+        How to give the controllers an update token
+      </a>
+    );
+  }
   const canStart = !!packageId && eligible && !busy;
   // No signer key ID means Fleet stored the package without verifying its signature.
   const chosen = packages.status === "ready" ? packages.value.find((item) => item.id === packageId) : undefined;
@@ -206,6 +238,7 @@ export default function FrigateUpdateDialog({
           support={support}
           describe={rules.support}
           showVerdict={!rules.verdictNeedsPackage || !!packageId}
+          verdictAction={verdictAction}
           onCheckAgain={() => setRecheck((value) => value + 1)}
         />
         {error ? (
@@ -222,11 +255,14 @@ function SupportSummary({
   support,
   describe,
   showVerdict,
+  verdictAction,
   onCheckAgain,
 }: {
   support: Loaded<GetSupportResponse>;
   describe: (instance: InstanceSupport) => ControllerSupport;
   showVerdict: boolean;
+  /** What the operator can do about the verdict, below it. */
+  verdictAction?: ReactNode;
   onCheckAgain: () => void;
 }) {
   if (support.status === "loading") {
@@ -271,6 +307,7 @@ function SupportSummary({
           testId="frigate-update-ineligible"
         />
       ) : null}
+      {!eligible && showVerdict ? verdictAction : null}
       <ul aria-label="Controllers" className="flex flex-col gap-2">
         {instances.map((instance) => {
           const { summary, problems, note } = describe(instance);

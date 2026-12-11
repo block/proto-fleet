@@ -21,14 +21,24 @@ const mocks = vi.hoisted(() => ({
   listPackages: vi.fn(),
   getSupport: vi.fn(),
   startUpdate: vi.fn(),
+  saveUpdateToken: vi.fn(),
   pushToast: vi.fn(),
+  permissions: [] as string[],
 }));
 
 vi.mock("@/protoFleet/api/useFrigatePackages", () => ({
   useFrigatePackages: () => ({ listPackages: mocks.listPackages }),
 }));
 vi.mock("@/protoFleet/api/useFrigateUpdates", () => ({
-  useFrigateUpdateActions: () => ({ getSupport: mocks.getSupport, startUpdate: mocks.startUpdate }),
+  useFrigateUpdateActions: () => ({
+    getSupport: mocks.getSupport,
+    startUpdate: mocks.startUpdate,
+    saveUpdateToken: mocks.saveUpdateToken,
+  }),
+}));
+vi.mock("@/protoFleet/store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/protoFleet/store")>()),
+  useHasPermission: (permission: string) => mocks.permissions.includes(permission),
 }));
 vi.mock("@/shared/features/toaster", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/shared/features/toaster")>()),
@@ -113,6 +123,8 @@ beforeEach(() => {
   mocks.listPackages.mockResolvedValue([pkg(PACKAGE_A, "1.4.0"), pkg(PACKAGE_B, "1.3.5")]);
   mocks.getSupport.mockImplementation(async () => eligible());
   mocks.startUpdate.mockResolvedValue({ jobId: "job-1" });
+  mocks.saveUpdateToken.mockResolvedValue(true);
+  mocks.permissions = ["miner:pair"];
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -538,6 +550,145 @@ describe("FrigateUpdateDialog for ProtoOS", () => {
     expect(mocks.pushToast).toHaveBeenCalledWith({
       message: "Container 1: ProtoOS update started.",
       status: STATUSES.success,
+    });
+  });
+
+  describe("update token", () => {
+    const TOKEN = "update-token-1";
+    const tokenMissing = () =>
+      create(GetSupportResponseSchema, {
+        eligible: false,
+        ineligibleCode: "UPDATE_UNAUTHENTICATED",
+        ineligibleReason:
+          "controller frigate-a does not accept ProtoOS packages from Fleet: proto-os updates from a direct MDK caller need the update token as a bearer credential",
+        instances: [
+          protoOSInstance("frigate-a", { protoOs: { selfSupported: false } }),
+          protoOSInstance("frigate-b", { protoOs: { selfSupported: false } }),
+        ],
+      });
+    const tokenField = () => screen.getByLabelText("Update token");
+    const saveButton = () => screen.getByRole("button", { name: "Save token" });
+
+    it("says that the controllers need their update token and offers one field to save it", async () => {
+      mocks.getSupport.mockResolvedValue(tokenMissing());
+      renderDialog(FrigatePackageKind.PROTO_OS);
+
+      expect(await screen.findByTestId("frigate-update-ineligible")).toHaveTextContent(
+        "Fleet doesn't have the update token of the controllers, so they refuse ProtoOS updates.",
+      );
+      expect(tokenField()).toHaveAttribute("type", "password");
+      expect(screen.getAllByLabelText("Update token")).toHaveLength(1);
+      expect(saveButton()).toBeDisabled();
+      expect(startButton()).toBeDisabled();
+    });
+
+    it("saves the token with re-authentication, reads support again and leaves no token on the page", async () => {
+      let saved = false;
+      mocks.saveUpdateToken.mockImplementation(async () => {
+        saved = true;
+        return true;
+      });
+      mocks.getSupport.mockImplementation(async () =>
+        saved
+          ? create(GetSupportResponseSchema, {
+              eligible: true,
+              instances: [protoOSInstance("frigate-a"), protoOSInstance("frigate-b")],
+            })
+          : tokenMissing(),
+      );
+      const user = userEvent.setup();
+      renderDialog(FrigatePackageKind.PROTO_OS);
+      await screen.findByTestId("update-token-form");
+      const reads = mocks.getSupport.mock.calls.length;
+
+      await user.type(tokenField(), TOKEN);
+      await user.click(saveButton());
+
+      await waitFor(() => expect(startButton()).toBeEnabled());
+      expect(mocks.saveUpdateToken).toHaveBeenCalledWith("ct1/board", TOKEN);
+      expect(mocks.getSupport.mock.calls.length).toBeGreaterThan(reads);
+      expect(mocks.pushToast).toHaveBeenCalledWith({
+        message: "Container 1: update token saved.",
+        status: STATUSES.success,
+      });
+      expect(screen.queryByTestId("update-token-form")).not.toBeInTheDocument();
+      expect(document.body.innerHTML).not.toContain(TOKEN);
+    });
+
+    it("says when the controllers still refuse after a save, with the field empty", async () => {
+      mocks.getSupport.mockResolvedValue(tokenMissing());
+      const user = userEvent.setup();
+      renderDialog(FrigatePackageKind.PROTO_OS);
+      await screen.findByTestId("update-token-form");
+
+      await user.type(tokenField(), TOKEN);
+      await user.click(saveButton());
+
+      expect(await screen.findByText(/The controllers didn't accept the saved token/)).toBeInTheDocument();
+      expect(tokenField()).toHaveValue("");
+      expect(document.body.innerHTML).not.toContain(TOKEN);
+    });
+
+    it("says when Fleet couldn't save the token, and clears the field", async () => {
+      mocks.getSupport.mockResolvedValue(tokenMissing());
+      mocks.saveUpdateToken.mockResolvedValue(false);
+      const user = userEvent.setup();
+      renderDialog(FrigatePackageKind.PROTO_OS);
+      await screen.findByTestId("update-token-form");
+
+      await user.type(tokenField(), TOKEN);
+      await user.click(saveButton());
+
+      expect(await screen.findByText(/Fleet couldn't save the update token/)).toBeInTheDocument();
+      expect(tokenField()).toHaveValue("");
+      expect(document.body.innerHTML).not.toContain(TOKEN);
+    });
+
+    it("tells an operator without permission to pair miners who can save the token, with no field", async () => {
+      mocks.getSupport.mockResolvedValue(tokenMissing());
+      mocks.permissions = [];
+      renderDialog(FrigatePackageKind.PROTO_OS);
+
+      expect(await screen.findByTestId("update-token-no-permission")).toHaveTextContent(
+        "You can't save the update token, because you don't have permission to pair miners.",
+      );
+      expect(screen.queryByLabelText("Update token")).not.toBeInTheDocument();
+    });
+
+    it("says the same when the server refuses the save for lack of permission", async () => {
+      mocks.getSupport.mockResolvedValue(tokenMissing());
+      mocks.saveUpdateToken.mockRejectedValue(new ConnectError("permission denied", Code.PermissionDenied));
+      const user = userEvent.setup();
+      renderDialog(FrigatePackageKind.PROTO_OS);
+      await screen.findByTestId("update-token-form");
+
+      await user.type(tokenField(), TOKEN);
+      await user.click(saveButton());
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "You can't save the update token, because you don't have permission to pair miners.",
+      );
+    });
+
+    it("says that the controllers have no update token and points to the docs, with no field", async () => {
+      mocks.getSupport.mockResolvedValue(
+        create(GetSupportResponseSchema, {
+          eligible: false,
+          ineligibleCode: "UPDATE_AUTH_NOT_CONFIGURED",
+          ineligibleReason: "controller frigate-a does not accept ProtoOS packages from Fleet",
+          instances: [protoOSInstance("frigate-a", { protoOs: { selfSupported: false } })],
+        }),
+      );
+      renderDialog(FrigatePackageKind.PROTO_OS);
+
+      expect(await screen.findByTestId("frigate-update-ineligible")).toHaveTextContent(
+        "The controllers have no update token, so they refuse ProtoOS updates from Fleet.",
+      );
+      expect(screen.getByRole("link", { name: "How to give the controllers an update token" })).toHaveAttribute(
+        "href",
+        expect.stringContaining("frigate-server-updates.md#protoos-packages"),
+      );
+      expect(screen.queryByLabelText("Update token")).not.toBeInTheDocument();
     });
   });
 });

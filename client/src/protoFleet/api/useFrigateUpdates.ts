@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { frigateUpdateClient } from "@/protoFleet/api/clients";
+import { frigateUpdateClient, pairingClient } from "@/protoFleet/api/clients";
 import {
   FrigateUpdateState,
   type GetSupportResponse,
@@ -148,8 +148,24 @@ export function useFrigateUpdateActions() {
     return response.job;
   }, []);
 
+  /**
+   * Stores the update token of a container's controllers as its credential, with
+   * the existing re-authentication: Pair with an empty username and the token as
+   * the password. Resolves to false when Fleet could not pair the container.
+   */
+  const saveUpdateToken = useCallback(async (deviceIdentifier: string, token: string) => {
+    const response = await pairingClient.pair(
+      {
+        credentials: { username: "", password: token },
+        deviceSelector: { selectionType: { case: "includeDevices", value: { deviceIdentifiers: [deviceIdentifier] } } },
+      },
+      { timeoutMs: REQUEST_TIMEOUT_MS },
+    );
+    return !response.failedDeviceIds.includes(deviceIdentifier);
+  }, []);
+
   return useMemo(
-    () => ({ getSupport, startUpdate, retryUpdate, cancelUpdate }),
-    [getSupport, startUpdate, retryUpdate, cancelUpdate],
+    () => ({ getSupport, startUpdate, retryUpdate, cancelUpdate, saveUpdateToken }),
+    [getSupport, startUpdate, retryUpdate, cancelUpdate, saveUpdateToken],
   );
 }

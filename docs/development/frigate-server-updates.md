@@ -510,6 +510,19 @@ caller that is not authorized, `proto_os_self_supported` is false,
 `proto_os_self_support_reason` gives its code. A controller software update
 does not need the update token.
 
+When the eligibility code is `UPDATE_UNAUTHENTICATED`, the Update ProtoOS
+dialog shows one field for the update token and a **Save token** action.
+Saving uses the existing re-authentication of the container: `Pair` with an
+empty username and the token as the password, which needs the `miner:pair`
+permission. Pairing checks the identity and the HA group of the controllers
+again, keeps the device, its endpoints and its pairing state, and replaces the
+stored credential. The dialog then reads update support again. The dialog never
+shows the token and clears the field when it sends the token. When the code is
+`UPDATE_AUTH_NOT_CONFIGURED`, the dialog links to this section; set the update
+token on the controllers first. A container that a Fleet Node manages can get
+a new credential this way only while it needs authentication: Fleet does not
+send a `Pair` for a healthy container to its node.
+
 ### Upload
 
 Fleet applies these rules to a statement with package `proto-os`, in addition
