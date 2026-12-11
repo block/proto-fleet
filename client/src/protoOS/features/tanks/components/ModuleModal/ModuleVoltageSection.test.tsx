@@ -6,7 +6,6 @@ import type { ModuleNode } from "@/protoOS/store/contract";
 
 const mocks = vi.hoisted(() => ({
   pushToast: vi.fn(),
-  isFleetHosted: false,
   /** Whether the token refresh that follows a 401 succeeds. */
   refreshSucceeds: false,
   adapter: {
@@ -16,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
-  useMinerHosting: () => ({ adapter: mocks.adapter, isFleetHosted: mocks.isFleetHosted }),
+  useMinerHosting: () => ({ adapter: mocks.adapter }),
 }));
 vi.mock("@/shared/features/toaster", () => ({ pushToast: mocks.pushToast }));
 // The real useAuthRetry runs; only the token refresh is stubbed. As in useAuthErrors, only a 401 is refreshed.
@@ -69,7 +68,6 @@ const setVoltage = async (value = "28000") => {
 const unauthenticated = { status: 401, error: { message: "token expired" } };
 
 beforeEach(() => {
-  mocks.isFleetHosted = false;
   mocks.refreshSucceeds = false;
   mocks.pushToast.mockReset();
   Object.values(mocks.adapter).forEach((fn) => fn.mockReset());
@@ -424,14 +422,7 @@ describe("ModuleVoltageSection", () => {
     expect(mocks.adapter.listModuleVoltageSettings).not.toHaveBeenCalled();
   });
 
-  test("reads the setting when the miner is hosted in Fleet", async () => {
-    mocks.isFleetHosted = true;
-    render(<ModuleVoltageSection module={module()} />);
-    await waitFor(() => expect(mocks.adapter.listModuleVoltageSettings).toHaveBeenCalledTimes(1));
-  });
-
   test("stays hidden when the host policy removes the voltage writes", () => {
-    mocks.isFleetHosted = true;
     const { listModuleVoltageSettings } = mocks.adapter;
     mocks.adapter = { listModuleVoltageSettings } as typeof mocks.adapter;
     const { container } = render(<ModuleVoltageSection module={module()} />);

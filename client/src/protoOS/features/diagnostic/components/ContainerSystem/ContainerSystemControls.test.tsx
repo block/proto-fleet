@@ -7,7 +7,6 @@ import useMinerStore from "@/protoOS/store/useMinerStore";
 
 const mocks = vi.hoisted(() => ({
   changeConnectionAfterSuccess: false,
-  isFleetHosted: false,
   // A host policy that removes the breaker command, as for a caller without the permission.
   breakerRemoved: false,
   adapter: {
@@ -21,7 +20,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
   useMinerHosting: () => ({
     adapter: mocks.breakerRemoved ? { ...mocks.adapter, setMainCircuitBreakerState: undefined } : mocks.adapter,
-    isFleetHosted: mocks.isFleetHosted,
   }),
 }));
 vi.mock("@/protoOS/store/hooks/useAuthRetry", () => {
@@ -70,7 +68,6 @@ const SplitControls = ({ sections }: { sections: ControlSection[][] }) => {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.changeConnectionAfterSuccess = false;
-  mocks.isFleetHosted = false;
   mocks.breakerRemoved = false;
   useMinerStore.getState().resetDeviceData();
   mocks.adapter.getContainerSettings.mockResolvedValue({
@@ -334,15 +331,6 @@ test("keeps the breaker read-only when the adapter cannot change it", async () =
   expect(within(breaker).getByText("Closed")).toBeInTheDocument();
   expect(within(breaker).getByLabelText("Main circuit breaker closed")).toBeDisabled();
   expect(within(breaker).getByText(/cannot change the breaker/)).toBeInTheDocument();
-});
-
-test("offers the breaker in a Fleet-hosted session when the adapter can change it", async () => {
-  mocks.isFleetHosted = true;
-  mocks.adapter.getContainerSettings.mockResolvedValue(breakerOnly(true));
-  render(<Controls />);
-  const breaker = await screen.findByRole("region", { name: "Main circuit breaker controls" });
-  expect(within(breaker).getByLabelText("Main circuit breaker closed")).toBeEnabled();
-  expect(within(breaker).queryByText(/cannot change the breaker/)).not.toBeInTheDocument();
 });
 
 // A dry cooler whose manual speed has a documented range the controller may report outside of.

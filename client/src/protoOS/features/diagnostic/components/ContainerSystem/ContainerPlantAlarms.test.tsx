@@ -13,13 +13,12 @@ import { removeToast } from "@/shared/features/toaster";
 import { READ_ONLY_POLICY } from "@/shared/types/adapterPolicy";
 
 const mocks = vi.hoisted(() => ({
-  isFleetHosted: false,
   telemetry: [] as { enabled?: boolean; pollIntervalMs?: number }[],
   toasts: [] as { message?: string; status?: string; onClose?: () => void }[],
   adapter: { muteContainerAlarm: vi.fn(), resetContainerAlarm: vi.fn() } as Record<string, unknown>,
 }));
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
-  useMinerHosting: () => ({ adapter: mocks.adapter, isFleetHosted: mocks.isFleetHosted }),
+  useMinerHosting: () => ({ adapter: mocks.adapter }),
 }));
 vi.mock("@/protoOS/api/hooks/useTelemetry", () => ({
   useTelemetry: (props: { enabled?: boolean; pollIntervalMs?: number }) => mocks.telemetry.push(props),
@@ -123,7 +122,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"] });
   vi.setSystemTime(START);
-  mocks.isFleetHosted = false;
   mocks.telemetry = [];
   mocks.toasts = [];
   mocks.adapter = {
@@ -235,16 +233,7 @@ describe("capability", () => {
     expect(button("Mute buzzer")).toBeEnabled();
   });
 
-  test("offers both actions in a Fleet-hosted session when the adapter can send them", async () => {
-    mocks.isFleetHosted = true;
-    await observe(active());
-    renderAlarms();
-    expect(button("Mute buzzer")).toBeEnabled();
-    expect(button("Reset alarms")).toBeEnabled();
-  });
-
   test("keeps showing evidence but disables both actions when the host policy removes them", async () => {
-    mocks.isFleetHosted = true;
     const { adapter } = mocks;
     mocks.adapter = applyAdapterPolicy(
       adapter as unknown as MinerAdapter,
