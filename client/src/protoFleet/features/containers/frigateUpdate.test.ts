@@ -53,6 +53,13 @@ describe("describeFrigateError", () => {
     },
   );
 
+  it("says that Fleet needs the update token, or that the controllers have none", () => {
+    expect(frigateCodeText("UPDATE_UNAUTHENTICATED")).toBe(
+      "Fleet doesn't have the update token of the controllers, so they refuse ProtoOS updates.",
+    );
+    expect(frigateCodeText("UPDATE_AUTH_NOT_CONFIGURED")).toMatch(/update\.remote_trigger_token_file/);
+  });
+
   it("falls back to the server message for an unknown code and still reports the code", () => {
     expect(describeFrigateError("UPDATE_SOMETHING_NEW", "the disk caught fire")).toEqual({
       title: "the disk caught fire",
@@ -237,11 +244,11 @@ describe("ProtoOS controller support", () => {
 
   it("says when a controller doesn't accept ProtoOS from Fleet, with its own message", () => {
     expect(
-      support(ready({ protoOs: { selfSupported: false, supportMessage: "server.mdk_auth is disabled" } })),
+      support(ready({ protoOs: { selfSupported: false, supportMessage: "the update helper is missing" } })),
     ).toEqual({
       summary: "ProtoOS version unknown",
       problems: ["A controller doesn't accept ProtoOS updates from Fleet."],
-      note: "server.mdk_auth is disabled",
+      note: "the update helper is missing",
     });
   });
 

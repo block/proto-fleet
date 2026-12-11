@@ -33,6 +33,13 @@ const CONTROLLER_UNREACHABLE =
 const PROTOOS_UNSUPPORTED = "A controller doesn't accept ProtoOS updates from Fleet.";
 // Only a controller that gives no reason gets this advice; the server does the same.
 const PROTOOS_UNSUPPORTED_NO_REASON = `${PROTOOS_UNSUPPORTED} Update its controller software first.`;
+/** A controller has an update token, and Fleet didn't send it. */
+export const UPDATE_TOKEN_MISSING_CODE = "UPDATE_UNAUTHENTICATED";
+/** A controller has neither an update token nor MDK auth. */
+export const UPDATE_TOKEN_NOT_CONFIGURED_CODE = "UPDATE_AUTH_NOT_CONFIGURED";
+const UPDATE_TOKEN_MISSING = "Fleet doesn't have the update token of the controllers, so they refuse ProtoOS updates.";
+const UPDATE_TOKEN_NOT_CONFIGURED =
+  "The controllers have no update token, so they refuse ProtoOS updates from Fleet. On each controller, set update.remote_trigger_token_file in its configuration, then save the token in Fleet.";
 const UPDATE_RUNNING = "An update is already running on this controller.";
 const PROTOOS_UPDATE_RUNNING =
   "A ProtoOS update is running on this controller. Wait for it to finish, then check again.";
@@ -68,6 +75,8 @@ const CODE_TEXT: Record<string, string> = {
   FIRMWARE_ACTIVE:
     "A hashboard or PSU firmware update is running on a controller. Wait for it to finish, then start the update again.",
   PROTOOS_REPOSITORY_UNTRUSTED: "A controller doesn't accept ProtoOS releases from the repository of this package.",
+  UNAUTHENTICATED: UPDATE_TOKEN_MISSING,
+  AUTH_NOT_CONFIGURED: UPDATE_TOKEN_NOT_CONFIGURED,
 };
 
 function codeKey(code: string): string {

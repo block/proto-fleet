@@ -440,7 +440,7 @@ describe("FrigateUpdateDialog for ProtoOS", () => {
 
   it("shows the server's reason for a ProtoOS refusal, with the code, and keeps starting disabled", async () => {
     const reason =
-      "controller frigate-b does not accept ProtoOS packages from Fleet: proto-os updates from a direct MDK caller require MDK authentication; enable server.mdk_auth to allow them";
+      "controller frigate-b does not accept ProtoOS packages from Fleet: the root update helper can't install the proto-os package";
     mocks.getSupport.mockResolvedValue(
       create(GetSupportResponseSchema, {
         eligible: false,
@@ -451,8 +451,7 @@ describe("FrigateUpdateDialog for ProtoOS", () => {
           protoOSInstance("frigate-b", {
             protoOs: {
               selfSupported: false,
-              supportMessage:
-                "proto-os updates from a direct MDK caller require MDK authentication; enable server.mdk_auth to allow them",
+              supportMessage: "the root update helper can't install the proto-os package",
             },
           }),
         ],
@@ -466,9 +465,7 @@ describe("FrigateUpdateDialog for ProtoOS", () => {
     expect(callout).not.toHaveTextContent("Update its controller software");
     const rows = within(screen.getByRole("list", { name: "Controllers" })).getAllByRole("listitem");
     expect(rows[1]).toHaveTextContent("A controller doesn't accept ProtoOS updates from Fleet.");
-    expect(rows[1]).toHaveTextContent(
-      "proto-os updates from a direct MDK caller require MDK authentication; enable server.mdk_auth to allow them",
-    );
+    expect(rows[1]).toHaveTextContent("the root update helper can't install the proto-os package");
     expect(rows[1]).not.toHaveTextContent("Update its controller software");
     expect(startButton()).toBeDisabled();
   });
