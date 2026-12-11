@@ -275,7 +275,7 @@ func TestProtoOS_CommitRefusalFailsTheJob(t *testing.T) {
 	}
 }
 
-const protoOSUnauthenticatedMessage = "proto-os updates from a direct MDK caller need the update token as a bearer credential"
+const protoOSUnauthenticatedMessage = "proto-os updates from a direct MDK caller need the update token; send it as authorization: Bearer <token>"
 
 // A controller that has an update token and does not get it refuses a ProtoOS
 // copy with Unauthenticated when it begins, and when it commits if the token
@@ -704,7 +704,7 @@ func TestProtoOS_Eligibility(t *testing.T) {
 }
 
 func TestProtoOS_UnsupportedReason(t *testing.T) {
-	const notConfigured = "proto-os updates from a direct MDK caller need an update token or MDK authentication"
+	const notConfigured = "proto-os updates from a direct MDK caller need a credential"
 	for name, tc := range map[string]struct {
 		code, message string
 		wantCode      string

@@ -606,8 +606,7 @@ func TestCT1SimulatorProtoOSCommitRefusalThroughNode(t *testing.T) {
 // from a Begin request and from a stage command.
 func TestCT1SimulatorProtoOSWithNoCredentialConfiguredThroughNode(t *testing.T) {
 	const job, tag = "d1e2f3a4-0000-4000-8000-000000000005", "v0.6.2"
-	const reason = "proto-os updates from a direct MDK caller need an update token or MDK authentication; " +
-		"set update.remote_trigger_token_file or enable server.mdk_auth"
+	const reason = "proto-os updates from a direct MDK caller need a credential; configure update.remote_trigger_token_file or enable server.mdk_auth"
 	key, keyFile := ct1ReleaseKey(t)
 	container := startCT1BehindNode(t, true, "CT1_TANKS=1", "CT1_MODULES_PER_TANK=1", "CT1_PROTOOS_TRUSTED_KEY_FILES="+keyFile,
 		"CT1_PROTOOS_FAULT_AUTH_NOT_CONFIGURED=1")

@@ -25,11 +25,10 @@ const (
 	protoOSArchitecture          = "all"
 	maxProtoOSTagBytes           = 128
 	protoOSUnsupportedText       = "this Frigate does not accept self-coordinated proto-os packages"
-	protoOSAuthNotConfiguredText = "proto-os updates from a direct MDK caller need an update token or MDK authentication; " +
-		"set update.remote_trigger_token_file or enable server.mdk_auth"
-	protoOSUnauthenticatedText = "proto-os updates from a direct MDK caller need the update token as a bearer credential"
-	protoOSQueuedMessage       = "Waiting for the update helper to verify the package."
-	protoOSInstallingFormat    = "Installing proto-os %s."
+	protoOSAuthNotConfiguredText = "proto-os updates from a direct MDK caller need a credential; configure update.remote_trigger_token_file or enable server.mdk_auth"
+	protoOSUnauthenticatedText   = "proto-os updates from a direct MDK caller need the update token; send it as authorization: Bearer <token>"
+	protoOSQueuedMessage         = "Waiting for the update helper to verify the package."
+	protoOSInstallingFormat      = "Installing proto-os %s."
 )
 
 // protoOSReleaseRepositories are the repositories whose proto-os release

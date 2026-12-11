@@ -902,7 +902,7 @@ describe("FrigateUpdateDialog for ProtoOS", () => {
         eligible: false,
         ineligibleCode: "UPDATE_UNAUTHENTICATED",
         ineligibleReason:
-          "controller frigate-a does not accept ProtoOS packages from Fleet: proto-os updates from a direct MDK caller need the update token as a bearer credential",
+          "controller frigate-a does not accept ProtoOS packages from Fleet: proto-os updates from a direct MDK caller need the update token; send it as authorization: Bearer <token>",
         instances: [
           protoOSInstance("frigate-a", { protoOs: { selfSupported: false } }),
           protoOSInstance("frigate-b", { protoOs: { selfSupported: false } }),

@@ -99,7 +99,7 @@ func TestFrigateProtoOSFieldsCrossThePluginAndTheRelay(t *testing.T) {
 		{
 			InstanceID: "b", PeerInstanceID: "a",
 			ProtoOS: FrigateProtoOSSupport{
-				SupportMessage: "proto-os updates from a direct MDK caller need the update token as a bearer credential", SupportReason: "UPDATE_UNAUTHENTICATED",
+				SupportMessage: "proto-os updates from a direct MDK caller need the update token; send it as authorization: Bearer <token>", SupportReason: "UPDATE_UNAUTHENTICATED",
 				Served: FrigateProtoOSBundle{Source: FrigateProtoOSBundleNone},
 			},
 		},

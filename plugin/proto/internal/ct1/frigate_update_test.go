@@ -472,7 +472,7 @@ func TestFrigateSupportReportsProtoOSState(t *testing.T) {
 	a.mu.Unlock()
 	b.mu.Lock()
 	b.support.ProtoOsSupportMessage = "a Flotilla destination is required"
-	b.support.ProtoOsSelfSupportMessage = "proto-os updates from a direct MDK caller need the update token as a bearer credential"
+	b.support.ProtoOsSelfSupportMessage = "proto-os updates from a direct MDK caller need the update token; send it as authorization: Bearer <token>"
 	b.support.ProtoOsSelfSupportReason = "UPDATE_UNAUTHENTICATED"
 	b.support.ProtoOsServed = &mdk.ProtoOSBundleStatus{Source: mdk.ProtoOSBundleSource(99)}
 	b.support.ProtoOsJob = &mdk.ProtoOSPackageJob{JobId: testJobID, State: mdk.ProtoOSPackageJobState(99)}
@@ -486,7 +486,7 @@ func TestFrigateSupportReportsProtoOSState(t *testing.T) {
 		Job:    sdk.FrigateProtoOSJob{JobID: testJobID, State: sdk.FrigateProtoOSJobSucceeded, Message: "installed"},
 	}, supports[0].ProtoOS)
 	require.False(t, supports[1].ProtoOS.SelfSupported)
-	require.Equal(t, "proto-os updates from a direct MDK caller need the update token as a bearer credential", supports[1].ProtoOS.SupportMessage, "the direct-caller reason, not the Flotilla one")
+	require.Equal(t, "proto-os updates from a direct MDK caller need the update token; send it as authorization: Bearer <token>", supports[1].ProtoOS.SupportMessage, "the direct-caller reason, not the Flotilla one")
 	require.Equal(t, "UPDATE_UNAUTHENTICATED", supports[1].ProtoOS.SupportReason)
 	require.Equal(t, sdk.FrigateProtoOSBundleUnknown, supports[1].ProtoOS.Served.Source, "an unknown source is not dropped")
 	require.Equal(t, sdk.FrigateProtoOSJobUnknown, supports[1].ProtoOS.Job.State, "an unknown state is not dropped")
