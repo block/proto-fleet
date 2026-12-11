@@ -50,7 +50,7 @@ WITH options AS (
    COALESCE(NULLIF(d.custom_name,''),concat_ws(' ',dd.manufacturer,dd.model))::text AS name,
    d.device_identifier::text AS device_identifier, COALESCE(d.serial_number,'')::text AS reported_id,
    1::int AS facility_kind, COALESCE(d.building_id,rack.building_id) AS facility_id,
-   3::int AS group_kind, rack.device_set_id AS group_id,
+   3::int AS group_kind, rack.device_set_id AS group_id, rack.building_id AS rack_building_id,
    dd.model, dd.firmware_version, dd.ip_address, dd.ip_address_inet,
    d.mac_address, d.worker_name, dp.pairing_status::text AS pairing_status, rack.zone
  FROM device d
@@ -67,12 +67,12 @@ WITH options AS (
    AND d.deleted_at IS NULL AND dd.deleted_at IS NULL AND dd.is_active AND dd.device_class<>2
    AND dp.pairing_status IN ('PAIRED','AUTHENTICATION_NEEDED','DEFAULT_PASSWORD')
  UNION ALL
- SELECT kind, id, org_id, site_id, name, device_identifier, reported_id, facility_kind, facility_id, group_kind, group_id,
+ SELECT kind, id, org_id, site_id, name, device_identifier, reported_id, facility_kind, facility_id, group_kind, group_id, NULL,
    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
  FROM fleet_mining_asset
  WHERE org_id=$4 AND kind=6 AND 6=ANY($5::int[])
 ), facts AS (
- SELECT r.kind, r.id, r.org_id, r.site_id, r.name, r.facility_kind, r.facility_id, r.group_kind, r.group_id,
+ SELECT r.kind, r.id, r.org_id, r.site_id, r.name, r.facility_kind, r.facility_id, r.group_kind, r.group_id, r.rack_building_id,
    details.state,
    CASE WHEN access.telemetry_allowed THEN details.hashrate_hs / 1e12 END AS hashrate_ths,
    CASE WHEN access.telemetry_allowed THEN details.power_w / 1e3 END AS power_kw,
@@ -154,7 +154,8 @@ WITH options AS (
    AND ($9::text = '' OR strpos(lower(r.search_text), lower($9)) > 0)
    AND ((NOT f.no_facility AND NOT EXISTS (
      SELECT 1 FROM jsonb_to_recordset($10::jsonb) AS p(kind int, id bigint) WHERE p.kind IN (1,2)
-   )) OR (f.no_facility AND r.kind=5 AND r.facility_id IS NULL AND (r.group_id IS NOT NULL OR f.no_group)) OR EXISTS (
+   )) OR (f.no_facility AND r.kind=5 AND ((r.group_id IS NOT NULL AND r.rack_building_id IS NULL)
+        OR (f.no_group AND r.group_id IS NULL AND r.facility_id IS NULL))) OR EXISTS (
      SELECT 1 FROM jsonb_to_recordset($10::jsonb) AS p(kind int, id bigint)
      WHERE r.facility_kind = p.kind AND r.facility_id = p.id
    ))
@@ -181,8 +182,10 @@ WITH options AS (
          AND NOT (f.no_rack AND COALESCE(cardinality(f.racks),0)=0)) OR
      (r.kind=5 AND (
        r.facility_id=ANY(f.building_ids)
+       -- no_building is about the rack: a racked miner whose rack has no building
+       -- matches even when the miner itself has a direct building, as in ListMinerStateSnapshots.
        OR (f.no_building AND NOT (f.no_rack AND COALESCE(cardinality(f.racks),0)=0)
-           AND r.group_id IS NOT NULL AND r.facility_id IS NULL)
+           AND r.group_id IS NOT NULL AND r.rack_building_id IS NULL)
        OR (f.no_rack AND (COALESCE(cardinality(f.racks),0)=0 OR f.no_building) AND r.kind=5 AND r.group_id IS NULL
            AND ((COALESCE(cardinality(f.building_ids),0)=0 AND NOT f.no_building) OR r.facility_id IS NULL))
      )))

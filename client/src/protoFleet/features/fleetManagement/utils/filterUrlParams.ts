@@ -41,6 +41,11 @@ export const MINER_SEARCH_URL_PARAM = URL_PARAMS.SEARCH;
 
 export const UNASSIGNED_URL_VALUE = "null";
 export const UNASSIGNED_FILTER_OPTION = { id: UNASSIGNED_URL_VALUE, label: "Unassigned" };
+// The miner list's building bucket (include_no_building) returns miners whose
+// rack has no building. Miners with no rack are the rack filter's
+// "Unassigned" bucket, so this option is not labelled "Unassigned".
+export const RACK_WITHOUT_BUILDING_LABEL = "Rack has no building";
+export const RACK_WITHOUT_BUILDING_FILTER_OPTION = { id: UNASSIGNED_URL_VALUE, label: RACK_WITHOUT_BUILDING_LABEL };
 
 // Telemetry numeric filters use `${key}_min` / `${key}_max` URL params, one
 // pair per field. Missing key = unbounded on that side.
