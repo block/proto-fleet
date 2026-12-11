@@ -57,6 +57,13 @@ Current module state lives with inventory; source observation time is retained
 separately from the last collection that saw the module. A newer poll containing
 older state evidence cannot overwrite newer state evidence.
 
+The `fleet_mining_asset` view supplies the module state that Fleet shows. A
+module with a current fault or warning has the state `error`, as a miner with an
+open error does. An offline or sleeping module keeps its state, and an
+observation does not change the state. The asset list, its status filter and
+the health counts all read this one state. The embedded ProtoOS container view
+reads the controller and has its own status rule.
+
 `container_module_metrics` retains ten days of raw observations. Container, tank,
 and module hourly summaries retain three months; daily summaries retain three
 years. Summaries preserve recorded site and topology-version boundaries. See
