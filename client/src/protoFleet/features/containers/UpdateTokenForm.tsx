@@ -9,7 +9,7 @@ import Input from "@/shared/components/Input";
 export const UPDATE_TOKEN_NO_PERMISSION =
   "You can't save the update token, because you don't have permission to pair miners. Ask a user who has this permission to save it.";
 const SAVE_FAILED =
-  "Fleet couldn't save the update token. Make sure that both controllers are reachable, then try again. A container that a Fleet Node manages gets a new token only when it needs authentication.";
+  "Fleet couldn't save the update token. Make sure that both controllers are reachable, then try again.";
 
 /**
  * One field for the update token of a container's controllers and one action to

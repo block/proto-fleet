@@ -986,6 +986,31 @@ describe("FrigateUpdateDialog for ProtoOS", () => {
       expect(document.body.innerHTML).not.toContain(TOKEN);
     });
 
+    it("reads support only after the save returns, and shows a failed save with no new read", async () => {
+      mocks.getSupport.mockResolvedValue(tokenMissing());
+      let fail: (cause: unknown) => void = () => {};
+      mocks.saveUpdateToken.mockReturnValue(
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+      );
+      const user = userEvent.setup();
+      renderDialog(FrigatePackageKind.PROTO_OS);
+      await screen.findByTestId("update-token-form");
+      const reads = mocks.getSupport.mock.calls.length;
+
+      await user.type(tokenField(), TOKEN);
+      await user.click(saveButton());
+      expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+      expect(mocks.getSupport.mock.calls.length).toBe(reads);
+      fail(new ConnectError("Failed to pair any devices", Code.Internal));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(/Fleet couldn't save the update token/);
+      expect(mocks.getSupport.mock.calls.length).toBe(reads);
+      expect(mocks.pushToast).not.toHaveBeenCalled();
+      expect(document.body.innerHTML).not.toContain(TOKEN);
+    });
+
     it("tells an operator without permission to pair miners who can save the token, with no field", async () => {
       mocks.getSupport.mockResolvedValue(tokenMissing());
       mocks.permissions = [];

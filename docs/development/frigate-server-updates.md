@@ -530,9 +530,20 @@ again, keeps the device, its endpoints and its pairing state, and replaces the
 stored credential. The dialog then reads update support again. The dialog never
 shows the token and clears the field when it sends the token. When the code is
 `UPDATE_AUTH_NOT_CONFIGURED`, the dialog links to this section; set the update
-token on the controllers first. A container that a Fleet Node manages can get
-a new credential this way only while it needs authentication: Fleet does not
-send a `Pair` for a healthy container to its node.
+token on the controllers first.
+
+For a container that a Fleet Node manages, `Pair` sends the token to that node
+in a pair command. An explicit selection of device identifiers reaches a device
+that the requesting node manages, also when the device is healthy. Pair-all,
+filter pairing and the list of discovered devices do not show it. The node
+checks both controllers with the token and seals it with its key. Fleet stores
+the sealed credential before `Pair` returns, so the dialog reads update support
+after the node holds the token. When the controllers refuse the token or the
+node cannot reach them, Fleet keeps the device and its stored credential,
+and `Pair` fails, as on the direct path. Controllers with `server.mdk_auth` off
+accept any bearer token on the calls that pairing makes, so Fleet saves a wrong
+token. Update support then still gives `UPDATE_UNAUTHENTICATED`, and the dialog
+asks for the token again.
 
 ### Upload
 
