@@ -349,6 +349,26 @@ it.each([
   });
 });
 
+it("warns about an offline power supply only while its reading is current and a board needs power", () => {
+  const { hardware, telemetry } = moduleFixture();
+  const module = [...hardware.topology!.modules.values()][0];
+  const id = module.psuIds[0];
+  const now = Date.now();
+  telemetry.psus.set(id, { componentId: id, health: "offline", observedAt: { thermalState: now } });
+  const grid = (at: number) => buildModuleGrid(hardware, telemetry, [], "", at)!;
+  const current = grid(now);
+  expect(current.tanks[0].modules[0]).toMatchObject({
+    state: "attention",
+    attentionSeverity: "warning",
+    boards: ["healthy", "healthy", "healthy"],
+  });
+  expect(current.counts.attention).toBe(1);
+  expect(grid(now + 120_000).tanks[0].modules[0].state).toBe("unknown");
+
+  for (const board of module.hashboardIds) telemetry.hashboards.get(board)!.miningStatus = "stopped";
+  expect(grid(now).tanks[0].modules[0].state).toBe("sleeping");
+});
+
 it("counts one affected module when a disconnected board shares it with a faulty board", () => {
   const { hardware, telemetry } = moduleFixture();
   const module = [...hardware.topology!.modules.values()][0];

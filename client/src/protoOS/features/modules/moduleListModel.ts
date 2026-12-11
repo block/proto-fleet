@@ -1,5 +1,6 @@
 import {
   boardHasHealthIssue,
+  boardNeedsPower,
   moduleBoardCoverage,
   moduleStatus,
   type ModuleStatus,
@@ -13,6 +14,7 @@ import {
   type TankNode,
   type TelemetryState,
 } from "@/protoOS/store/contract";
+import { psuHealth } from "@/protoOS/store/utils/psuFreshness";
 import type { SortDirection } from "@/shared/components/List/types";
 
 export type ModuleColumn =
@@ -57,6 +59,7 @@ export const buildModuleRows = (
   topology: ContainerTopology,
   telemetry: TelemetryState,
   errors: MinerError[] = [],
+  now?: number,
 ): ModuleListItem[] =>
   [...topology.modules.values()].map((module) => {
     const tank = module.tankId ? topology.tanks.get(module.tankId) : undefined;
@@ -87,13 +90,18 @@ export const buildModuleRows = (
             (error.component && (componentIds.has(error.component.id) || error.component.owner.id === module.id))),
       );
 
+    const offlinePsuNeedsAttention =
+      module.psuIds.some((id) => {
+        const psu = telemetry.psus.get(id);
+        return psu?.health === "offline" && psuHealth(psu, now) === "offline";
+      }) && readings.some(boardNeedsPower);
     return {
       id: module.id,
       module,
       tank,
       name: moduleName(module, tank),
       position: `${tank?.slot ?? "?"}-${module.location?.moduleSlot === undefined ? "?" : String(module.location.moduleSlot).padStart(2, "0")}`,
-      status: hasErrors ? "attention" : moduleStatus(readings, hasUnknownSlots),
+      status: hasErrors || offlinePsuNeedsAttention ? "attention" : moduleStatus(readings, hasUnknownSlots),
       hasErrors,
       issues: knownCount > 0 ? "present" : issuesComplete ? "none" : "unknown",
       issueCount: knownCount > 0 || issuesComplete ? knownCount : null,

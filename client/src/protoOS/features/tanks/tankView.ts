@@ -15,6 +15,11 @@ export const statusLabels: Record<ModuleStatus, string> = {
 export const boardDisconnected = (board: HashboardTelemetry | undefined) =>
   board?.disconnected ?? (board?.health === "offline" && !board.isolated);
 
+export const boardNeedsPower = (board: HashboardTelemetry | undefined) =>
+  !boardDisconnected(board) &&
+  !board?.isolated &&
+  (board?.miningStatus === "mining" || board?.miningStatus === "degradedMining");
+
 export function boardHasHealthIssue(board: HashboardTelemetry | undefined) {
   if (!board) return false;
   if (board.faultSeverity || board.health === "fault" || board.miningStatus === "error") return true;

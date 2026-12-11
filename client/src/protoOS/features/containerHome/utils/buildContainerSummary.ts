@@ -1,6 +1,7 @@
 import { type IssueSummary, type ModuleGrid, overviewModuleStatuses } from "../types";
 import {
   boardDisconnected,
+  boardNeedsPower,
   boardStatus,
   hasMixedBoardActivity,
   moduleHashboards,
@@ -82,7 +83,8 @@ export function buildModuleGrid(
         const warning =
           boardSeverities.includes("warning") ||
           reportedSeverities.includes("warning") ||
-          psuStates.includes("degraded");
+          psuStates.includes("degraded") ||
+          (psuStates.includes("offline") && boardReadings.some(boardNeedsPower));
         const empty = moduleHasNoMappedBoards(boards);
         // All member boards contribute activity, including boards with no known slot.
         const reported = hasMixedBoardActivity(boardReadings.map(boardStatus))

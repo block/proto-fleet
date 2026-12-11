@@ -1,6 +1,6 @@
 import {
-  boardDisconnected,
   boardHasHealthIssue,
+  boardNeedsPower,
   boardStatus,
   moduleBoardCoverage,
   moduleStatus,
@@ -105,12 +105,7 @@ export function getScopeHealth(
       );
     });
     if (!module.psuIds.length && status !== "attention" && status !== "offline") status = "unknown";
-    const expectsPower = boards.some(
-      (board) =>
-        !boardDisconnected(board) &&
-        !board?.isolated &&
-        (board?.miningStatus === "mining" || board?.miningStatus === "degradedMining"),
-    );
+    const expectsPower = boards.some(boardNeedsPower);
     for (const id of module.psuIds) {
       const health = psuHealth(telemetry.psus.get(id), now);
       if (health === "offline" && !expectsPower) continue;

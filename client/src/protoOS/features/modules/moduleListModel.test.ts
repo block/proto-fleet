@@ -115,6 +115,18 @@ describe("module inventory", () => {
     });
   });
 
+  test("shows an offline power supply as needing attention while a board is hashing", () => {
+    const { topology, telemetry } = tanksFixture(1, 1);
+    const module = [...topology.modules.values()][0];
+    const now = 100_000;
+    Object.assign(telemetry.psus.get(module.psuIds[0])!, { health: "offline", observedAt: { thermalState: now } });
+    const status = (at: number) => buildModuleRows(topology, telemetry, [], at)[0].status;
+    expect(status(now)).toBe("attention");
+    expect(status(now + 120_000)).toBe("healthy");
+    for (const board of module.hashboardIds) telemetry.hashboards.get(board)!.miningStatus = "stopped";
+    expect(status(now)).toBe("sleeping");
+  });
+
   test("excludes explicit empty slots from module status and keeps omitted slots unknown", () => {
     const { topology, telemetry } = tanksFixture(1, 1);
     const module = [...topology.modules.values()][0];
