@@ -5,14 +5,18 @@ import {
   FrigatePackageKind,
   FrigateRolloutPhase,
   FrigateUpdateState,
+  type InstanceProgress,
   InstanceStageState,
   type InstanceSupport,
   ProtoOSBundleSource,
   type ProtoOSJob,
   ProtoOSJobState,
+  type UpdateJob,
 } from "@/protoFleet/api/generated/frigateupdate/v1/frigateupdate_pb";
 import { timestampToSeconds } from "@/protoFleet/utils/timestamp";
+import { formatFileSize } from "@/shared/components/FileSizeValue";
 import { ETCD_UNHEALTHY, FRIGATE_UPDATE_MESSAGES_BY_CODE } from "@/shared/features/frigateUpdate/codeText";
+import { formatTimestamp } from "@/shared/utils/formatTimestamp";
 
 export const FRIGATE_UPDATE_PERMISSION = "controller:software_update";
 
@@ -158,6 +162,17 @@ const STAGE_LABELS: Partial<Record<InstanceStageState, string>> = {
 
 export const frigateStageLabel = (state: InstanceStageState) => STAGE_LABELS[state] ?? "";
 
+const PROTO_OS_JOB_STATE_LABELS: Partial<Record<ProtoOSJobState, string>> = {
+  [ProtoOSJobState.PROTO_OS_JOB_STATE_QUEUED]: "Verifying the copy",
+  [ProtoOSJobState.PROTO_OS_JOB_STATE_INSTALLING]: "Installing",
+  [ProtoOSJobState.PROTO_OS_JOB_STATE_SUCCEEDED]: "Installed",
+  [ProtoOSJobState.PROTO_OS_JOB_STATE_FAILED]: "Install failed",
+};
+
+/** Empty while the controller reports no state for this job. */
+export const protoOSJobStateLabel = (state: ProtoOSJobState) =>
+  state === ProtoOSJobState.PROTO_OS_JOB_STATE_UNSPECIFIED ? "" : (PROTO_OS_JOB_STATE_LABELS[state] ?? "Unknown state");
+
 export function timestampSeconds(timestamp: Timestamp | undefined): number | undefined {
   return timestamp ? timestampToSeconds(timestamp) : undefined;
 }
@@ -249,6 +264,53 @@ function protoOSSupport(instance: InstanceSupport): ControllerSupport {
   return { summary, problems, note: support?.supportMessage || undefined };
 }
 
+/** One controller's progress in a job: the main line, then details. */
+export interface InstanceProgressView {
+  status: string;
+  details: string[];
+}
+
+// The copy line while a controller has not got all of its copy.
+function copyStatus(instance: InstanceProgress): string {
+  const label = frigateStageLabel(instance.stageState) || "Not reported";
+  if (instance.stageState !== InstanceStageState.STAGING || instance.sizeBytes <= 0n) return label;
+  return `${label}, ${formatFileSize(Number(instance.stagedBytes))} of ${formatFileSize(Number(instance.sizeBytes))}`;
+}
+
+const formatContact = (seconds?: number) => (seconds ? formatTimestamp(seconds, { includeSeconds: true }) : "never");
+
+function controllerSoftwareProgress(instance: InstanceProgress, job: UpdateJob): InstanceProgressView {
+  return {
+    status:
+      instance.agentPhase === FrigateAgentPhase.UNSPECIFIED
+        ? copyStatus(instance)
+        : frigateAgentPhaseLabel(instance.agentPhase),
+    details: [
+      instance.instanceId === job.driverInstanceId ? "Driving the update" : "",
+      `Last contact ${formatContact(timestampSeconds(instance.lastContact))}`,
+      instance.contactStale ? "No report for over 30 seconds" : "",
+      instance.runningVersion ? `Version ${instance.runningVersion}` : "",
+    ].filter(Boolean),
+  };
+}
+
+// A controller copies the package, then installs it alone as soon as its copy
+// is committed.
+function protoOSProgress(instance: InstanceProgress): InstanceProgressView {
+  const install = protoOSJobStateLabel(instance.protoOsJobState);
+  let status = copyStatus(instance);
+  if (instance.stageState === InstanceStageState.STAGED) {
+    status = install || "Copied, waiting for the install to start";
+  }
+  return {
+    status,
+    details: [
+      instance.protoOsInstalledVersion ? `Installed version ${instance.protoOsInstalledVersion}` : "",
+      instance.protoOsServedReleaseTag ? `Serves ProtoOS ${instance.protoOsServedReleaseTag}` : "",
+    ].filter(Boolean),
+  };
+}
+
 /** What differs between the package kinds wherever a package is shown. */
 export interface PackageKindRules {
   /** Names the kind at the start of a sentence, in a heading or in a table cell. */
@@ -267,6 +329,12 @@ export interface UpdatableKindRules extends PackageKindRules {
    * rules, so for this kind it means nothing until a package is chosen.
    */
   verdictNeedsPackage: boolean;
+  instanceProgress: (instance: InstanceProgress, job: UpdateJob) => InstanceProgressView;
+  /** The Retry confirmation. Absent when the server refuses Retry for this kind. */
+  retryConfirm?: string;
+  cancel: { confirm: string; pending: string };
+  /** After a failed or cancelled job, the operator can start a new update from the same dialog. */
+  startAgain: boolean;
 }
 
 export type UpdatableKind = FrigatePackageKind.CONTROLLER_SOFTWARE | FrigatePackageKind.PROTO_OS;
@@ -281,6 +349,15 @@ export const UPDATABLE_KIND_RULES: Record<UpdatableKind, UpdatableKindRules> = {
     },
     support: controllerSoftwareSupport,
     verdictNeedsPackage: false,
+    instanceProgress: controllerSoftwareProgress,
+    retryConfirm:
+      "The update resumes from the step that failed. Both controllers stop mining control together, briefly.",
+    cancel: {
+      confirm:
+        "No controller has been stopped, so cancelling leaves the controller software unchanged. You can start a new update afterwards.",
+      pending: "Cancel requested. The update stops only if no controller has stopped yet.",
+    },
+    startAgain: false,
   },
   [FrigatePackageKind.PROTO_OS]: {
     title: "ProtoOS",
@@ -288,10 +365,17 @@ export const UPDATABLE_KIND_RULES: Record<UpdatableKind, UpdatableKindRules> = {
     startWarning: {
       title: "The controllers and mining keep running during the update.",
       subtitle:
-        "Each controller installs the package as soon as it has its copy, so you can't stop the update after it starts.",
+        "Each controller installs the package as soon as it has its copy. You can cancel the update only until then.",
     },
     support: protoOSSupport,
     verdictNeedsPackage: true,
+    instanceProgress: protoOSProgress,
+    cancel: {
+      confirm:
+        "No controller has committed its copy, so cancelling leaves ProtoOS unchanged. You can start a new update afterwards.",
+      pending: "Cancel requested. The update stops only if no controller has committed its copy yet.",
+    },
+    startAgain: true,
   },
 };
 

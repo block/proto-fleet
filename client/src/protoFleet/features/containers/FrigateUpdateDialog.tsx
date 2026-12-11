@@ -9,6 +9,7 @@ import {
   UPDATE_TOKEN_MISSING_CODE,
   UPDATE_TOKEN_NOT_CONFIGURED_CODE,
 } from "./frigateUpdate";
+import FrigateUpdateProgress from "./FrigateUpdateProgress";
 import UpdateTokenForm from "./UpdateTokenForm";
 import type { Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import {
@@ -19,7 +20,7 @@ import {
 } from "@/protoFleet/api/generated/frigateupdate/v1/frigateupdate_pb";
 import { getErrorMessage } from "@/protoFleet/api/getErrorMessage";
 import { useFrigatePackages } from "@/protoFleet/api/useFrigatePackages";
-import { useFrigateUpdateActions } from "@/protoFleet/api/useFrigateUpdates";
+import { isFrigateUpdateActive, useFrigateUpdateActions, useFrigateUpdates } from "@/protoFleet/api/useFrigateUpdates";
 import { useTicketOperationKey } from "@/protoFleet/features/maintenance/idempotency";
 import { Alert } from "@/shared/assets/icons";
 import { variants } from "@/shared/components/Button";
@@ -42,6 +43,9 @@ function packageDescription(item: FrigatePackage) {
 }
 
 type Loaded<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; value: T };
+
+/** The start form, or the progress of one job. `job` shows until the job list has it. */
+type Mode = "form" | { jobId: string; job: UpdateJob };
 
 export default function FrigateUpdateDialog({
   container,
@@ -70,8 +74,24 @@ export default function FrigateUpdateDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const inFlight = useRef(false);
+  // Undefined until the job list shows whether an update of this kind runs.
+  const [mode, setMode] = useState<Mode>();
+  // The followed job was read in a final state, so polling stops.
+  const [settled, setSettled] = useState(false);
+  const following = typeof mode === "object";
+  const updates = useFrigateUpdates(deviceIdentifier, mode === undefined || (following && !settled));
+  const refreshUpdates = updates.refresh;
+  if (mode === undefined && !updates.loading) {
+    const latest = updates.latest;
+    const running = latest && isFrigateUpdateActive(latest) && latest.package?.kind === kind ? latest : undefined;
+    setMode(running ? { jobId: running.jobId, job: running } : "form");
+  }
+  const followed = following ? (updates.jobs.find((job) => job.jobId === mode.jobId) ?? mode.job) : undefined;
+  if (followed && !settled && !isFrigateUpdateActive(followed)) setSettled(true);
+  const showForm = mode === "form";
 
   useEffect(() => {
+    if (!showForm) return;
     const abort = new AbortController();
     listPackages(abort.signal)
       .then((all) => {
@@ -90,11 +110,12 @@ export default function FrigateUpdateDialog({
         }
       });
     return () => abort.abort();
-  }, [kind, listPackages]);
+  }, [kind, listPackages, showForm]);
 
   // Readiness is read once without a package, then again for the chosen package
   // so architecture, signing key and version problems show before starting.
   useEffect(() => {
+    if (!showForm) return;
     const abort = new AbortController();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- show the loading state while the controllers are re-read
     setSupport({ status: "loading" });
@@ -108,7 +129,7 @@ export default function FrigateUpdateDialog({
         }
       });
     return () => abort.abort();
-  }, [getSupport, deviceIdentifier, packageId, recheck]);
+  }, [getSupport, deviceIdentifier, packageId, recheck, showForm]);
 
   const options = useMemo(
     () =>
@@ -168,16 +189,74 @@ export default function FrigateUpdateDialog({
         idempotencyKey: keyFor({ deviceIdentifier, packageId }),
       });
       reset();
-      pushToast({ message: `${name}: ${rules.noun} update started.`, status: STATUSES.success });
+      pushToast({
+        message: `${name}: ${rules.noun} update started. To see its progress again, choose Update ${rules.noun} in the container's actions.`,
+        status: STATUSES.success,
+      });
       onStarted?.(job);
-      onClose();
+      if (job) {
+        setSettled(false);
+        setMode({ jobId: job.jobId, job });
+        refreshUpdates();
+      } else {
+        onClose();
+      }
     } catch (cause) {
       setError(getErrorMessage(cause, "Couldn't start the update."));
     } finally {
       inFlight.current = false;
       setBusy(false);
     }
-  }, [canStart, deviceIdentifier, keyFor, name, onClose, onStarted, packageId, reset, rules.noun, startUpdate]);
+  }, [
+    canStart,
+    deviceIdentifier,
+    keyFor,
+    name,
+    onClose,
+    onStarted,
+    packageId,
+    reset,
+    refreshUpdates,
+    rules.noun,
+    startUpdate,
+  ]);
+
+  const startAgain = () => {
+    setError(undefined);
+    setSettled(false);
+    setMode("form");
+    setRecheck((value) => value + 1);
+  };
+
+  if (!showForm) {
+    return (
+      <Dialog
+        open
+        title={`Update ${rules.noun}: ${name}`}
+        onDismiss={onClose}
+        testId="frigate-update-dialog"
+        buttons={[{ text: "Close", variant: variants.secondary, onClick: onClose }]}
+      >
+        {followed ? (
+          <FrigateUpdateProgress
+            job={followed}
+            rules={rules}
+            error={updates.error}
+            onChanged={() => {
+              setSettled(false);
+              refreshUpdates();
+            }}
+            onStartAgain={startAgain}
+          />
+        ) : (
+          <div role="status" className="flex items-center gap-2 text-300 text-text-primary-70">
+            <ProgressCircular indeterminate size={16} />
+            Checking for an update in progress…
+          </div>
+        )}
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog

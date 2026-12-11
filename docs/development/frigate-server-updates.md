@@ -53,9 +53,20 @@ This page is for operators and developers. The wire contract is
 In the Fleet UI, a user with `controller:software_update` starts an update
 with **Update controller software** or **Update ProtoOS** in the actions menu
 of a container. The update dialog shows the packages of that kind and the
-eligibility of each controller before the start. The Fleet UI does not show
-the progress of a job, and it does not offer Retry or Cancel. Use the activity
-log or the API for these.
+eligibility of each controller before the start. After the start, the dialog
+stays open and shows the progress of the job. It polls the job list every 5
+seconds while the job is not final, and stops when the job is final or the
+dialog closes. When the dialog opens while an update of that kind runs, it
+shows the progress of that update instead of the start form. Closing the
+dialog does not stop the job; open the same action again to see its progress.
+The dialog shows, for each controller of a controller software job, the copy,
+the agent phase, the version and the last contact, with the rollout phase of
+the job. For a ProtoOS job, it shows the copy, then the install state, the
+installed version and the release tag that the controller serves. At the end,
+it shows the result, or the error code, the message and the next step. The
+dialog offers **Cancel update** while the job reports `cancellable`, and
+**Retry** only for a controller software job that reports `retryable`. After a
+failed or cancelled ProtoOS job, **Start again** returns to the start form.
 
 Every job uses `SERVER_UPDATE_COORDINATION_SELF`: the controllers coordinate the
 rollout between themselves. Fleet does not hold a maintenance token and does not
@@ -645,9 +656,9 @@ install (`InstanceProgress.proto_os_job_state`), the installed version
 (`proto_os_installed_version`) and the release tag that it serves
 (`proto_os_served_release_tag`). The activity log records, with ProtoOS and
 the target version, when the job starts, when the controllers install it, and
-how it ends. The entry of a failed job includes its error message. The Fleet
-UI does not show the progress of a ProtoOS job and does not offer Cancel for
-it.
+how it ends. The entry of a failed job includes its error message. The update
+dialog in the Fleet UI shows these fields for each controller, and offers
+Cancel while the job is `cancellable`.
 
 ## Running against the fake HA pair
 

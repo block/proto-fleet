@@ -194,7 +194,7 @@ describe("package kinds", () => {
   it("warns that a ProtoOS install keeps the controllers running and can't be cancelled after a commit", () => {
     expect(protoOS.startWarning.title).toBe("The controllers and mining keep running during the update.");
     expect(protoOS.startWarning.subtitle).toBe(
-      "Each controller installs the package as soon as it has its copy, so you can't stop the update after it starts.",
+      "Each controller installs the package as soon as it has its copy. You can cancel the update only until then.",
     );
     expect(controllerSoftware.startWarning.title).toBe("Both controllers stop mining control together, briefly.");
   });

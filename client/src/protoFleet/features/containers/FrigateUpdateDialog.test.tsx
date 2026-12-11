@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -6,14 +6,20 @@ import userEvent from "@testing-library/user-event";
 import type { UpdatableKind } from "./frigateUpdate";
 import FrigateUpdateDialog from "./FrigateUpdateDialog";
 import {
+  FrigateAgentPhase,
   FrigateInstallationType,
   FrigatePackageKind,
   FrigatePackageSchema,
+  FrigateRolloutPhase,
+  FrigateUpdateState,
   type GetSupportResponse,
   GetSupportResponseSchema,
+  InstanceStageState,
   InstanceSupportSchema,
   ProtoOSBundleSource,
   ProtoOSJobState,
+  type UpdateJob,
+  UpdateJobSchema,
 } from "@/protoFleet/api/generated/frigateupdate/v1/frigateupdate_pb";
 import { STATUSES } from "@/shared/features/toaster";
 
@@ -22,20 +28,55 @@ const mocks = vi.hoisted(() => ({
   getSupport: vi.fn(),
   startUpdate: vi.fn(),
   saveUpdateToken: vi.fn(),
+  cancelUpdate: vi.fn(),
+  retryUpdate: vi.fn(),
+  refresh: vi.fn(),
   pushToast: vi.fn(),
   permissions: [] as string[],
+  // The job list that useFrigateUpdates returns, and each value of its enabled flag.
+  updates: {
+    jobs: [] as UpdateJob[],
+    error: undefined as string | undefined,
+    listeners: new Set<() => void>(),
+  },
+  pollEnabled: [] as boolean[],
 }));
+
+function setJobs(jobs: UpdateJob[], error?: string) {
+  act(() => {
+    mocks.updates.jobs = jobs;
+    mocks.updates.error = error;
+    mocks.updates.listeners.forEach((listener) => listener());
+  });
+}
 
 vi.mock("@/protoFleet/api/useFrigatePackages", () => ({
   useFrigatePackages: () => ({ listPackages: mocks.listPackages }),
 }));
-vi.mock("@/protoFleet/api/useFrigateUpdates", () => ({
-  useFrigateUpdateActions: () => ({
-    getSupport: mocks.getSupport,
-    startUpdate: mocks.startUpdate,
-    saveUpdateToken: mocks.saveUpdateToken,
-  }),
-}));
+vi.mock("@/protoFleet/api/useFrigateUpdates", async (importOriginal) => {
+  const { useSyncExternalStore } = await import("react");
+  const subscribe = (listener: () => void) => {
+    mocks.updates.listeners.add(listener);
+    return () => mocks.updates.listeners.delete(listener);
+  };
+  return {
+    isFrigateUpdateActive: (await importOriginal<typeof import("@/protoFleet/api/useFrigateUpdates")>())
+      .isFrigateUpdateActive,
+    useFrigateUpdateActions: () => ({
+      getSupport: mocks.getSupport,
+      startUpdate: mocks.startUpdate,
+      saveUpdateToken: mocks.saveUpdateToken,
+      cancelUpdate: mocks.cancelUpdate,
+      retryUpdate: mocks.retryUpdate,
+    }),
+    useFrigateUpdates: (_deviceIdentifier: string, enabled: boolean) => {
+      mocks.pollEnabled.push(enabled);
+      const jobs = useSyncExternalStore(subscribe, () => mocks.updates.jobs);
+      const error = useSyncExternalStore(subscribe, () => mocks.updates.error);
+      return { jobs, error, loading: false, latest: jobs[0], refresh: mocks.refresh };
+    },
+  };
+});
 vi.mock("@/protoFleet/store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/protoFleet/store")>()),
   useHasPermission: (permission: string) => mocks.permissions.includes(permission),
@@ -96,6 +137,16 @@ const eligible = (): GetSupportResponse =>
 
 const container = { deviceIdentifier: "ct1/board", name: "Container 1" };
 
+const startedJob = (kind: FrigatePackageKind, overrides: Record<string, unknown> = {}) =>
+  create(UpdateJobSchema, {
+    jobId: "job-1",
+    deviceIdentifier: "ct1/board",
+    package: { kind },
+    state: FrigateUpdateState.STAGING,
+    targetVersion: kind === FrigatePackageKind.PROTO_OS ? "0.6.2~internal.14" : "1.4.0",
+    ...overrides,
+  });
+
 const renderDialog = (kind: UpdatableKind = FrigatePackageKind.CONTROLLER_SOFTWARE) => {
   const onClose = vi.fn();
   const onStarted = vi.fn();
@@ -122,9 +173,14 @@ beforeEach(() => {
   );
   mocks.listPackages.mockResolvedValue([pkg(PACKAGE_A, "1.4.0"), pkg(PACKAGE_B, "1.3.5")]);
   mocks.getSupport.mockImplementation(async () => eligible());
-  mocks.startUpdate.mockResolvedValue({ jobId: "job-1" });
+  mocks.startUpdate.mockImplementation(async ({ packageId }: { packageId: string }) =>
+    startedJob(packageId === PROTO_OS_PACKAGE ? FrigatePackageKind.PROTO_OS : FrigatePackageKind.CONTROLLER_SOFTWARE),
+  );
   mocks.saveUpdateToken.mockResolvedValue(true);
   mocks.permissions = ["miner:pair"];
+  mocks.updates.jobs = [];
+  mocks.updates.error = undefined;
+  mocks.pollEnabled = [];
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -327,7 +383,7 @@ describe("FrigateUpdateDialog", () => {
     expect(startButton()).toBeDisabled();
   });
 
-  it("starts the update with an idempotency key, reports it, and closes", async () => {
+  it("starts the update with an idempotency key, reports it, and shows its progress", async () => {
     const user = userEvent.setup();
     const { onClose, onStarted } = renderDialog();
     await choosePackage(user, "1.4.0");
@@ -335,15 +391,17 @@ describe("FrigateUpdateDialog", () => {
 
     await user.click(startButton());
 
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(await screen.findByTestId("frigate-update-progress")).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
     expect(mocks.startUpdate).toHaveBeenCalledWith({
       deviceIdentifier: "ct1/board",
       packageId: PACKAGE_A,
       idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
     });
-    expect(onStarted).toHaveBeenCalledWith({ jobId: "job-1" });
+    expect(onStarted).toHaveBeenCalledWith(expect.objectContaining({ jobId: "job-1" }));
     expect(mocks.pushToast).toHaveBeenCalledWith({
-      message: "Container 1: controller software update started.",
+      message:
+        "Container 1: controller software update started. To see its progress again, choose Update controller software in the container's actions.",
       status: STATUSES.success,
     });
   });
@@ -351,18 +409,17 @@ describe("FrigateUpdateDialog", () => {
   it("reuses the idempotency key when the same update is resubmitted after a failure", async () => {
     mocks.startUpdate
       .mockRejectedValueOnce(new ConnectError("deadline exceeded", Code.DeadlineExceeded))
-      .mockResolvedValueOnce({ jobId: "job-1" });
+      .mockResolvedValueOnce(startedJob(FrigatePackageKind.CONTROLLER_SOFTWARE));
     const user = userEvent.setup();
-    const { onClose } = renderDialog();
+    renderDialog();
     await choosePackage(user, "1.4.0");
     await waitFor(() => expect(startButton()).toBeEnabled());
 
     await user.click(startButton());
     expect(await screen.findByRole("alert")).toHaveTextContent("deadline exceeded");
-    expect(onClose).not.toHaveBeenCalled();
     await user.click(startButton());
 
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(await screen.findByTestId("frigate-update-progress")).toBeInTheDocument();
     const [first, second] = mocks.startUpdate.mock.calls;
     expect(second[0].idempotencyKey).toBe(first[0].idempotencyKey);
   });
@@ -394,6 +451,78 @@ describe("FrigateUpdateDialog", () => {
     await user.click(await screen.findByRole("button", { name: "Package" }));
     expect(screen.getByRole("option", { name: /1\.4\.0/ })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /0\.6\.2/ })).not.toBeInTheDocument();
+  });
+
+  it("shows the rollout of a controller software update in progress, with each controller's phase", async () => {
+    mocks.updates.jobs = [
+      startedJob(FrigatePackageKind.CONTROLLER_SOFTWARE, {
+        state: FrigateUpdateState.RUNNING,
+        rolloutPhase: FrigateRolloutPhase.INSTALLING,
+        fromVersion: "1.3.0",
+        driverInstanceId: "frigate-a",
+        instances: [
+          {
+            instanceId: "frigate-a",
+            stageState: InstanceStageState.STAGED,
+            agentPhase: FrigateAgentPhase.INSTALLED,
+            runningVersion: "1.3.0",
+          },
+          {
+            instanceId: "frigate-b",
+            stageState: InstanceStageState.STAGED,
+            agentPhase: FrigateAgentPhase.STOPPED,
+            contactStale: true,
+          },
+        ],
+      }),
+    ];
+    renderDialog();
+
+    expect(await screen.findByTestId("frigate-update-state")).toHaveTextContent("Update in progress: Installing");
+    expect(screen.getByText("1.3.0 to 1.4.0")).toBeInTheDocument();
+    const [a, b] = within(screen.getByRole("list", { name: "Controller progress" })).getAllByRole("listitem");
+    expect(a).toHaveTextContent("Installed");
+    expect(a).toHaveTextContent("Driving the update");
+    expect(a).toHaveTextContent("Last contact never");
+    expect(a).toHaveTextContent("Version 1.3.0");
+    expect(b).toHaveTextContent("Software stopped");
+    expect(b).toHaveTextContent("No report for over 30 seconds");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("offers Retry for a failed controller software update that reports it retryable", async () => {
+    mocks.retryUpdate.mockResolvedValue(
+      startedJob(FrigatePackageKind.CONTROLLER_SOFTWARE, { state: FrigateUpdateState.RUNNING }),
+    );
+    const user = userEvent.setup();
+    renderDialog();
+    await choosePackage(user, "1.4.0");
+    await waitFor(() => expect(startButton()).toBeEnabled());
+    await user.click(startButton());
+    await screen.findByTestId("frigate-update-progress");
+
+    setJobs([
+      startedJob(FrigatePackageKind.CONTROLLER_SOFTWARE, {
+        state: FrigateUpdateState.FAILED,
+        retryable: true,
+        errorCode: "UPDATE_MIGRATE_FAILED",
+        errorMessage: "migration 42 failed",
+      }),
+    ]);
+
+    expect(screen.getByTestId("frigate-update-error")).toHaveTextContent(
+      "The database migration failed after the package was installed.",
+    );
+    expect(screen.queryByRole("button", { name: "Start again" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await user.click(
+      within(screen.getByTestId("frigate-update-retry-dialog")).getByRole("button", { name: "Retry update" }),
+    );
+
+    await waitFor(() =>
+      expect(mocks.retryUpdate).toHaveBeenCalledWith("job-1", expect.stringMatching(/^[0-9a-f-]{36}$/)),
+    );
+    expect(mocks.refresh).toHaveBeenCalled();
   });
 });
 
@@ -428,7 +557,7 @@ describe("FrigateUpdateDialog for ProtoOS", () => {
     const warning = screen.getByTestId("frigate-update-disruption");
     expect(warning).toHaveTextContent("The controllers and mining keep running during the update.");
     expect(warning).toHaveTextContent(
-      "Each controller installs the package as soon as it has its copy, so you can't stop the update after it starts.",
+      "Each controller installs the package as soon as it has its copy. You can cancel the update only until then.",
     );
     expect(warning).not.toHaveTextContent("stop mining control");
   });
@@ -533,23 +662,235 @@ describe("FrigateUpdateDialog for ProtoOS", () => {
     expect(startButton()).toBeDisabled();
   });
 
-  it("starts a full ProtoOS update, never a package check only, and reports it", async () => {
-    const user = userEvent.setup();
-    const { onClose, onStarted } = renderDialog(FrigatePackageKind.PROTO_OS);
-    await waitFor(() => expect(startButton()).toBeEnabled());
-
-    await user.click(startButton());
-
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(mocks.startUpdate).toHaveBeenCalledWith({
-      deviceIdentifier: "ct1/board",
-      packageId: PROTO_OS_PACKAGE,
-      idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
+  describe("progress", () => {
+    const protoOSJob = (overrides: Record<string, unknown> = {}) =>
+      startedJob(FrigatePackageKind.PROTO_OS, { cancellable: true, ...overrides });
+    const instance = (instanceId: string, overrides: Record<string, unknown> = {}) => ({
+      instanceId,
+      stageState: InstanceStageState.STAGED,
+      sizeBytes: 2_097_152n,
+      stagedBytes: 2_097_152n,
+      ...overrides,
     });
-    expect(onStarted).toHaveBeenCalledWith({ jobId: "job-1" });
-    expect(mocks.pushToast).toHaveBeenCalledWith({
-      message: "Container 1: ProtoOS update started.",
-      status: STATUSES.success,
+    const rows = () => within(screen.getByRole("list", { name: "Controller progress" })).getAllByRole("listitem");
+    // Starts an update in the dialog, then shows the job in the state that `job` has.
+    const followTo = async (job: UpdateJob) => {
+      const user = userEvent.setup();
+      const rendered = renderDialog(FrigatePackageKind.PROTO_OS);
+      await waitFor(() => expect(startButton()).toBeEnabled());
+      await user.click(startButton());
+      await screen.findByTestId("frigate-update-progress");
+      setJobs([job]);
+      return { user, ...rendered };
+    };
+
+    it("starts a full ProtoOS update, stays open and shows the copy to each controller", async () => {
+      const user = userEvent.setup();
+      const { onClose, onStarted } = renderDialog(FrigatePackageKind.PROTO_OS);
+      await waitFor(() => expect(startButton()).toBeEnabled());
+
+      await user.click(startButton());
+
+      expect(await screen.findByTestId("frigate-update-state")).toHaveTextContent("Copying package to controllers");
+      expect(mocks.startUpdate).toHaveBeenCalledWith({
+        deviceIdentifier: "ct1/board",
+        packageId: PROTO_OS_PACKAGE,
+        idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      });
+      expect(onStarted).toHaveBeenCalledWith(expect.objectContaining({ jobId: "job-1" }));
+      expect(mocks.pushToast).toHaveBeenCalledWith({
+        message:
+          "Container 1: ProtoOS update started. To see its progress again, choose Update ProtoOS in the container's actions.",
+        status: STATUSES.success,
+      });
+      expect(onClose).not.toHaveBeenCalled();
+      expect(mocks.refresh).toHaveBeenCalled();
+      expect(mocks.pollEnabled[mocks.pollEnabled.length - 1]).toBe(true);
+
+      setJobs([
+        protoOSJob({
+          instances: [
+            instance("frigate-a", { stageState: InstanceStageState.STAGING, stagedBytes: 1_048_576n }),
+            instance("frigate-b", { stageState: InstanceStageState.PENDING, stagedBytes: 0n }),
+          ],
+        }),
+      ]);
+
+      expect(rows()[0]).toHaveTextContent("Copying, 1.0 MB of 2.0 MB");
+      expect(rows()[1]).toHaveTextContent("Waiting to copy");
+      expect(screen.getByRole("button", { name: "Cancel update" })).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Start update" })).not.toBeInTheDocument();
+    });
+
+    it("shows the install of each controller while the job runs, as text", async () => {
+      mocks.updates.jobs = [
+        protoOSJob({
+          state: FrigateUpdateState.RUNNING,
+          cancellable: false,
+          instances: [
+            instance("frigate-a", {
+              protoOsJobState: ProtoOSJobState.PROTO_OS_JOB_STATE_INSTALLING,
+              protoOsInstalledVersion: "0.6.1",
+              protoOsServedReleaseTag: "v0.6.1",
+            }),
+            instance("frigate-b", { protoOsJobState: ProtoOSJobState.PROTO_OS_JOB_STATE_QUEUED }),
+          ],
+        }),
+      ];
+      renderDialog(FrigatePackageKind.PROTO_OS);
+
+      expect(await screen.findByTestId("frigate-update-state")).toHaveTextContent("Update in progress");
+      expect(rows()[0]).toHaveTextContent("Installing");
+      expect(rows()[0]).toHaveTextContent("Installed version 0.6.1");
+      expect(rows()[0]).toHaveTextContent("Serves ProtoOS v0.6.1");
+      expect(rows()[1]).toHaveTextContent("Verifying the copy");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Cancel update" })).not.toBeInTheDocument();
+      expect(mocks.pollEnabled[mocks.pollEnabled.length - 1]).toBe(true);
+    });
+
+    it("opens on the progress of a running update of this kind, not on the start form", async () => {
+      mocks.updates.jobs = [protoOSJob({ instances: [instance("frigate-a")] })];
+      renderDialog(FrigatePackageKind.PROTO_OS);
+
+      expect(await screen.findByTestId("frigate-update-progress")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Start update" })).not.toBeInTheDocument();
+      expect(mocks.listPackages).not.toHaveBeenCalled();
+      expect(mocks.getSupport).not.toHaveBeenCalled();
+    });
+
+    it("opens on the start form while an update of the other kind runs", async () => {
+      mocks.updates.jobs = [startedJob(FrigatePackageKind.CONTROLLER_SOFTWARE)];
+      renderDialog(FrigatePackageKind.PROTO_OS);
+
+      expect(await screen.findByRole("button", { name: "Start update" })).toBeInTheDocument();
+      expect(screen.queryByTestId("frigate-update-progress")).not.toBeInTheDocument();
+    });
+
+    it("reports a success with the versions and stops reading the job", async () => {
+      await followTo(
+        protoOSJob({
+          state: FrigateUpdateState.SUCCEEDED,
+          cancellable: false,
+          instances: ["frigate-a", "frigate-b"].map((id) =>
+            instance(id, {
+              protoOsJobState: ProtoOSJobState.PROTO_OS_JOB_STATE_SUCCEEDED,
+              protoOsInstalledVersion: "0.6.2~internal.14",
+              protoOsServedReleaseTag: "v0.6.2-internal.14",
+            }),
+          ),
+        }),
+      );
+
+      expect(screen.getByTestId("frigate-update-state")).toHaveTextContent("Update complete");
+      expect(screen.getByText("To 0.6.2~internal.14")).toBeInTheDocument();
+      for (const row of rows()) {
+        expect(row).toHaveTextContent("Installed");
+        expect(row).toHaveTextContent("Installed version 0.6.2~internal.14");
+        expect(row).toHaveTextContent("Serves ProtoOS v0.6.2-internal.14");
+      }
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Start again" })).not.toBeInTheDocument();
+      await waitFor(() => expect(mocks.pollEnabled[mocks.pollEnabled.length - 1]).toBe(false));
+    });
+
+    it("reports a failure with the code, the controller's message and the next step, and starts again", async () => {
+      const { user } = await followTo(
+        protoOSJob({
+          state: FrigateUpdateState.FAILED,
+          cancellable: false,
+          errorCode: "FLEET_PROTOOS_INSTALL_FAILED",
+          errorMessage: "Controller frigate-b failed to install ProtoOS: dpkg exited 1",
+          nextStep: "Resolve the cause, then start the update again.",
+          instances: [
+            instance("frigate-a", { protoOsJobState: ProtoOSJobState.PROTO_OS_JOB_STATE_SUCCEEDED }),
+            instance("frigate-b", {
+              protoOsJobState: ProtoOSJobState.PROTO_OS_JOB_STATE_FAILED,
+              errorCode: "FLEET_PROTOOS_INSTALL_FAILED",
+              errorMessage: "dpkg exited 1",
+            }),
+          ],
+        }),
+      );
+
+      const failure = screen.getByTestId("frigate-update-error");
+      expect(failure).toHaveTextContent("Controller frigate-b failed to install ProtoOS: dpkg exited 1");
+      expect(failure).toHaveTextContent("Code: FLEET_PROTOOS_INSTALL_FAILED");
+      expect(screen.getByTestId("frigate-update-next-step")).toHaveTextContent(
+        "Resolve the cause, then start the update again.",
+      );
+      expect(within(rows()[0]).queryByRole("alert")).not.toBeInTheDocument();
+      expect(within(rows()[1]).getByRole("alert")).toHaveTextContent("dpkg exited 1");
+      expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Start again" }));
+
+      expect(await screen.findByRole("button", { name: "Start update" })).toBeInTheDocument();
+      await waitFor(() =>
+        expect(mocks.getSupport).toHaveBeenCalledWith("ct1/board", PROTO_OS_PACKAGE, expect.anything()),
+      );
+    });
+
+    it("offers no Retry for a ProtoOS job, even one that reports it retryable", async () => {
+      await followTo(
+        protoOSJob({ state: FrigateUpdateState.FAILED, retryable: true, errorCode: "FLEET_STAGE_FAILED" }),
+      );
+
+      expect(screen.getByTestId("frigate-update-error")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    });
+
+    it("starts again after a cancelled job", async () => {
+      const { user } = await followTo(protoOSJob({ state: FrigateUpdateState.CANCELLED, cancellable: false }));
+
+      await user.click(screen.getByRole("button", { name: "Start again" }));
+
+      expect(await screen.findByRole("button", { name: "Start update" })).toBeInTheDocument();
+    });
+
+    it("cancels a job that is still cancellable after a confirmation", async () => {
+      mocks.updates.jobs = [
+        protoOSJob({ instances: [instance("frigate-a", { stageState: InstanceStageState.STAGING })] }),
+      ];
+      mocks.cancelUpdate.mockResolvedValue(protoOSJob({ state: FrigateUpdateState.CANCELLED, cancellable: false }));
+      const user = userEvent.setup();
+      renderDialog(FrigatePackageKind.PROTO_OS);
+
+      await user.click(await screen.findByRole("button", { name: "Cancel update" }));
+      const confirm = screen.getByTestId("frigate-update-cancel-dialog");
+      expect(confirm).toHaveTextContent(
+        "No controller has committed its copy, so cancelling leaves ProtoOS unchanged.",
+      );
+      await user.click(within(confirm).getByRole("button", { name: "Cancel update" }));
+
+      await waitFor(() =>
+        expect(mocks.cancelUpdate).toHaveBeenCalledWith("job-1", expect.stringMatching(/^[0-9a-f-]{36}$/)),
+      );
+      expect(mocks.pushToast).toHaveBeenCalledWith({ message: "ProtoOS update cancelled.", status: STATUSES.success });
+      expect(mocks.refresh).toHaveBeenCalled();
+    });
+
+    it("lets the operator close the dialog during a job without stopping it", async () => {
+      mocks.updates.jobs = [protoOSJob()];
+      const user = userEvent.setup();
+      const { onClose } = renderDialog(FrigatePackageKind.PROTO_OS);
+
+      await user.click(await screen.findByRole("button", { name: "Close" }));
+
+      expect(onClose).toHaveBeenCalled();
+      expect(mocks.cancelUpdate).not.toHaveBeenCalled();
+    });
+
+    it("keeps the job on screen when a read fails", async () => {
+      mocks.updates.jobs = [protoOSJob()];
+      renderDialog(FrigatePackageKind.PROTO_OS);
+      await screen.findByTestId("frigate-update-progress");
+
+      setJobs([protoOSJob()], "Couldn't load the updates of this container.");
+
+      expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load the updates of this container.");
+      expect(screen.getByTestId("frigate-update-state")).toHaveTextContent("Copying package to controllers");
     });
   });
 
