@@ -115,6 +115,9 @@ const (
 	// site-scoped at the container's site and has no :read partner; reading a
 	// feed needs only the site, fleet and miner reads.
 	PermContainerPowerFeed = "container:power_feed"
+	// main_breaker opens and closes a container's main circuit breaker. It
+	// follows power_feed: site-scoped at the container's site, no :read partner.
+	PermContainerMainBreaker = "container:main_breaker"
 )
 
 // Resource identifiers used to group catalog entries for the admin UI
@@ -220,6 +223,7 @@ var catalog = []CatalogEntry{
 	{PermControllerSoftwareUpdate, "Upload controller software packages and update Proto Container controller software. Updates stop mining controllers while they install.", ResourceController},
 
 	{PermContainerPowerFeed, "Turn a CT1 module's power feed on or off, cycle it, and clear its operator override. Cutting a feed removes power from the module's boards without stopping mining first.", ResourceContainer},
+	{PermContainerMainBreaker, "Open or close a CT1 container's main circuit breaker. Opening it removes power from every module without stopping mining first.", ResourceContainer},
 }
 
 // AllPermissions returns the canonical permission keys in catalog order. The

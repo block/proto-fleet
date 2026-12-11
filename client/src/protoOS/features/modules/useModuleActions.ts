@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { moduleActions, moduleActionTarget, type ModuleActionTarget } from "./moduleActions";
 import { buildModuleRows, type ModuleListItem } from "./moduleListModel";
+import { allowsHashboardAction } from "@/protoOS/api/adapters/policy";
 import type { HashboardAction, HashboardActionResult } from "@/protoOS/api/adapters/types";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import type { Topology } from "@/protoOS/store/contract";
@@ -23,7 +24,7 @@ export interface ModuleActionOutcome {
 }
 
 export const useModuleActions = (rows: ModuleListItem[], topology?: Topology) => {
-  const { adapter } = useMinerHosting();
+  const { adapter, adapterPolicy } = useMinerHosting();
   const authRetry = useAuthRetry();
   const generation = useMinerStore((state) => state.connectionGeneration);
   const [request, setRequest] = useState<Request>();
@@ -47,6 +48,7 @@ export const useModuleActions = (rows: ModuleListItem[], topology?: Topology) =>
       testId: `module-action-${id}`,
       disabled:
         !adapter?.runHashboardAction ||
+        !allowsHashboardAction(adapterPolicy, id) ||
         !target ||
         pending ||
         ((id === "start" || id === "stop") &&

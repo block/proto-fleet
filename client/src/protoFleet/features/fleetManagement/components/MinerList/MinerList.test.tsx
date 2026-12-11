@@ -21,7 +21,7 @@ import {
   PairingStatus,
 } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import { DeviceStatus } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
-import type { SingleMinerRouteState } from "@/protoFleet/components/SingleMinerWrapper/routeState";
+import type { EmbeddedViewRouteState } from "@/protoFleet/components/EmbeddedDeviceWrapper/routeState";
 import { useFleetStore } from "@/protoFleet/store";
 
 const { mockMinerListActionBar } = vi.hoisted(() => ({
@@ -201,7 +201,7 @@ const PathDisplay = () => {
 
 const RouteStateDisplay = () => {
   const location = useLocation();
-  const metadata = (location.state as SingleMinerRouteState | undefined)?.singleMinerMetadata;
+  const metadata = (location.state as EmbeddedViewRouteState | undefined)?.singleMinerMetadata;
 
   return (
     <div>

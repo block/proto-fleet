@@ -13,6 +13,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/session"
 	"github.com/block/proto-fleet/server/internal/handlers/middleware"
+	"github.com/block/proto-fleet/server/internal/handlers/minerproxy"
 )
 
 type Handler struct {
@@ -50,6 +51,7 @@ func (h *Handler) ListContainers(ctx context.Context, req *connect.Request[pb.Li
 	if err != nil {
 		return nil, err
 	}
+	// The embedded view reads its capabilities from GetContainer only.
 	for _, container := range rows {
 		container.CanControlEquipment = canWriteEquipment(ctx, container)
 		container.CanAssignSite = CanAssignSite(ctx, container)
@@ -77,8 +79,7 @@ func (h *Handler) GetContainer(ctx context.Context, req *connect.Request[pb.GetC
 	if err != nil {
 		return nil, err
 	}
-	container.CanControlEquipment = canWriteEquipment(ctx, container)
-	container.CanAssignSite = CanAssignSite(ctx, container)
+	decorateCallerAccess(ctx, container)
 	return connect.NewResponse(&pb.GetContainerResponse{Container: container}), nil
 }
 
@@ -155,6 +156,20 @@ func (h *Handler) GetEquipmentCommandResult(ctx context.Context, req *connect.Re
 		return nil, err
 	}
 	return connect.NewResponse(&pb.GetEquipmentCommandResultResponse{Result: result}), nil
+}
+
+// decorateCallerAccess sets the fields that depend on the caller's permissions
+// at the container's current site.
+func decorateCallerAccess(ctx context.Context, container *pb.Container) {
+	container.CanControlEquipment = canWriteEquipment(ctx, container)
+	container.CanAssignSite = CanAssignSite(ctx, container)
+	var site *int64
+	if container.Site != nil {
+		site = &container.Site.Id
+	}
+	container.EmbeddedCapabilities = minerproxy.EmbeddedCapabilities(ctx, site)
+	container.CanReadControllerLogs = authorizeControllerLogs(ctx, site) == nil
+	container.CanReadControllerAudit = authorizeControllerAudit(ctx, site) == nil
 }
 
 func canWriteEquipment(ctx context.Context, container *pb.Container) bool {
