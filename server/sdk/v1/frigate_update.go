@@ -124,7 +124,12 @@ type FrigateProtoOSSupport struct {
 	// SupportMessage is proto_os_self_support_message: why the instance
 	// refuses a ProtoOS manifest from a direct caller. It is empty when the
 	// instance is supported or gives no reason.
-	SupportMessage      string
+	SupportMessage string
+	// SupportReason is proto_os_self_support_reason: the UPDATE_* reason with
+	// which the instance refuses a ProtoOS manifest from this caller, for
+	// example UPDATE_UNAUTHENTICATED. It is empty when the instance is
+	// supported or gives no reason.
+	SupportReason       string
 	InstalledVersion    string
 	ReleaseRepositories []string
 	Served              FrigateProtoOSBundle

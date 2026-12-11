@@ -181,6 +181,7 @@ func protoOSSupportFromWire(wire *mdk.GetServerUpdateSupportResponse) sdk.Frigat
 		// proto_os_support_message explains the Flotilla path, which Fleet
 		// does not use, so it is never a fallback for an empty reason.
 		SupportMessage:      wire.GetProtoOsSelfSupportMessage(),
+		SupportReason:       wire.GetProtoOsSelfSupportReason(),
 		InstalledVersion:    wire.GetProtoOsInstalledVersion(),
 		ReleaseRepositories: slices.Clone(wire.GetProtoOsReleaseRepositories()),
 		Served: sdk.FrigateProtoOSBundle{

@@ -661,8 +661,11 @@ func TestProtoOS_Eligibility(t *testing.T) {
 		reason string
 	}{
 		"not self supported": {func(in *sdk.FrigateInstanceSupport) {
-			in.ProtoOS.SelfSupported, in.ProtoOS.SupportMessage = false, "server.mdk_auth is disabled"
-		}, CodeProtoOSUnsupported, "server.mdk_auth is disabled"},
+			in.ProtoOS.SelfSupported, in.ProtoOS.SupportMessage = false, "the update helper is missing"
+		}, CodeProtoOSUnsupported, "the update helper is missing"},
+		"no update token": {func(in *sdk.FrigateInstanceSupport) {
+			in.ProtoOS.SelfSupported, in.ProtoOS.SupportReason, in.ProtoOS.SupportMessage = false, "UPDATE_UNAUTHENTICATED", "the call has no valid update token"
+		}, "UPDATE_UNAUTHENTICATED", "the call has no valid update token"},
 		"remote triggers off": {func(in *sdk.FrigateInstanceSupport) { in.RemoteTriggerAllowed = false }, CodeRemoteTriggerDisabled, "allow_remote_trigger"},
 		"repository": {func(in *sdk.FrigateInstanceSupport) {
 			in.ProtoOS.ReleaseRepositories = []string{"btc-mining/proto-fleet-internal"}
@@ -696,25 +699,35 @@ func TestProtoOS_Eligibility(t *testing.T) {
 }
 
 func TestProtoOS_UnsupportedReason(t *testing.T) {
+	const notConfigured = "proto-os updates from a direct MDK caller need an update token or MDK authentication"
 	for name, tc := range map[string]struct {
-		message string
-		reason  string
+		code, message string
+		wantCode      string
+		reason        string
 	}{
-		"controller gives a reason": {"server.mdk_auth is disabled; Proto OS packages from a direct caller need MDK authentication",
-			"controller frigate-b does not accept ProtoOS packages from Fleet: server.mdk_auth is disabled; Proto OS packages from a direct caller need MDK authentication"},
-		"controller gives no reason": {"", "controller frigate-b does not accept ProtoOS packages from Fleet; update its controller software first"},
+		"controller gives a code and a message": {"UPDATE_AUTH_NOT_CONFIGURED", notConfigured, "UPDATE_AUTH_NOT_CONFIGURED",
+			"controller frigate-b does not accept ProtoOS packages from Fleet: " + notConfigured},
+		"controller gives a message only": {"", notConfigured, CodeProtoOSUnsupported,
+			"controller frigate-b does not accept ProtoOS packages from Fleet: " + notConfigured},
+		"controller gives no reason": {"", "", CodeProtoOSUnsupported,
+			"controller frigate-b does not accept ProtoOS packages from Fleet; update its controller software first"},
+		"controller gives a code that is not an UPDATE_ reason": {"FLEET_NO_INSTANCES", notConfigured, CodeProtoOSUnsupported,
+			"controller frigate-b does not accept ProtoOS packages from Fleet: " + notConfigured},
+		"controller gives a malformed code": {"UPDATE_unauthenticated <b>", notConfigured, CodeProtoOSUnsupported,
+			"controller frigate-b does not accept ProtoOS packages from Fleet: " + notConfigured},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newProtoOSEnv(t)
 			e.updater.mu.Lock()
 			e.updater.support[1].ProtoOS.SelfSupported = false
+			e.updater.support[1].ProtoOS.SupportReason = tc.code
 			e.updater.support[1].ProtoOS.SupportMessage = tc.message
 			e.updater.mu.Unlock()
 
 			support, err := e.svc.GetSupport(e.ctx, e.device.ID, e.pkg.ID)
 
 			require.NoError(t, err)
-			assert.Equal(t, CodeProtoOSUnsupported, support.IneligibleCode)
+			assert.Equal(t, tc.wantCode, support.IneligibleCode)
 			assert.Equal(t, tc.reason, support.IneligibleReason)
 		})
 	}

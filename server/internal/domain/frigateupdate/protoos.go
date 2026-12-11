@@ -320,7 +320,7 @@ func evaluateProtoOSSupport(instances []sdk.FrigateInstanceSupport, pkg *Package
 	for _, in := range instances {
 		switch {
 		case !in.ProtoOS.SelfSupported:
-			return false, CodeProtoOSUnsupported, protoOSUnsupportedReason(in)
+			return false, protoOSUnsupportedCode(in), protoOSUnsupportedReason(in)
 		case !in.RemoteTriggerAllowed:
 			return false, CodeRemoteTriggerDisabled, remoteTriggerDisabledReason(in.InstanceID)
 		case !slices.Contains(in.ProtoOS.ReleaseRepositories, pkg.Repository):
@@ -333,8 +333,30 @@ func evaluateProtoOSSupport(instances []sdk.FrigateInstanceSupport, pkg *Package
 	return true, "", ""
 }
 
+// protoOSUnsupportedCode is the ineligible code of a controller that refuses
+// ProtoOS packages from Fleet: the controller's own UPDATE_* reason, for
+// example UPDATE_UNAUTHENTICATED, else FLEET_PROTOOS_UNSUPPORTED.
+func protoOSUnsupportedCode(in sdk.FrigateInstanceSupport) string {
+	if reason := in.ProtoOS.SupportReason; isUpdateReason(reason) {
+		return reason
+	}
+	return CodeProtoOSUnsupported
+}
+
+// isUpdateReason reports whether reason has the form of a Frigate UPDATE_*
+// reason, so that a controller cannot put any other text into a code.
+func isUpdateReason(reason string) bool {
+	const maxReasonBytes = 64
+	if len(reason) <= len("UPDATE_") || len(reason) > maxReasonBytes || !strings.HasPrefix(reason, "UPDATE_") {
+		return false
+	}
+	return !strings.ContainsFunc(reason, func(r rune) bool {
+		return (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_'
+	})
+}
+
 // protoOSUnsupportedReason explains a controller that refuses ProtoOS packages
-// from Fleet. The controller's reason, for example a disabled server.mdk_auth,
+// from Fleet. The controller's message, for example a missing update token,
 // replaces Fleet's advice, which fits only a controller too old to say why.
 func protoOSUnsupportedReason(in sdk.FrigateInstanceSupport) string {
 	msg := fmt.Sprintf("controller %s does not accept ProtoOS packages from Fleet", in.InstanceID)

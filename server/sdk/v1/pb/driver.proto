@@ -1258,6 +1258,9 @@ message FrigateProtoOSSupport {
   repeated string release_repositories = 4;
   FrigateProtoOSBundle served = 5;
   FrigateProtoOSJob job = 6;
+  // support_reason is proto_os_self_support_reason: the UPDATE_* reason
+  // with which the controller refuses a ProtoOS package from this caller.
+  string support_reason = 7;
 }
 
 // FrigateProtoOSBundle mirrors mdk.v2.ProtoOSBundleStatus.

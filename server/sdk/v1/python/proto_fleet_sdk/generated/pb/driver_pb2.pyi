@@ -1597,20 +1597,22 @@ class FrigateInstanceSupport(_message.Message):
     def __init__(self, instance_id: _Optional[str] = ..., peer_instance_id: _Optional[str] = ..., running_version: _Optional[str] = ..., architecture: _Optional[str] = ..., installation_type: _Optional[str] = ..., helper_available: bool = ..., support_message: _Optional[str] = ..., cluster_id: _Optional[str] = ..., active_job_id: _Optional[str] = ..., spool_free_bytes: _Optional[int] = ..., etcd_members_total: _Optional[int] = ..., etcd_members_healthy: _Optional[int] = ..., trusted_release_key_ids: _Optional[_Iterable[str]] = ..., self_coordination_supported: bool = ..., remote_trigger_allowed: bool = ..., error: _Optional[str] = ..., proto_os: _Optional[_Union[FrigateProtoOSSupport, _Mapping]] = ...) -> None: ...
 
 class FrigateProtoOSSupport(_message.Message):
-    __slots__ = ("self_supported", "support_message", "installed_version", "release_repositories", "served", "job")
+    __slots__ = ("self_supported", "support_message", "installed_version", "release_repositories", "served", "job", "support_reason")
     SELF_SUPPORTED_FIELD_NUMBER: _ClassVar[int]
     SUPPORT_MESSAGE_FIELD_NUMBER: _ClassVar[int]
     INSTALLED_VERSION_FIELD_NUMBER: _ClassVar[int]
     RELEASE_REPOSITORIES_FIELD_NUMBER: _ClassVar[int]
     SERVED_FIELD_NUMBER: _ClassVar[int]
     JOB_FIELD_NUMBER: _ClassVar[int]
+    SUPPORT_REASON_FIELD_NUMBER: _ClassVar[int]
     self_supported: bool
     support_message: str
     installed_version: str
     release_repositories: _containers.RepeatedScalarFieldContainer[str]
     served: FrigateProtoOSBundle
     job: FrigateProtoOSJob
-    def __init__(self, self_supported: bool = ..., support_message: _Optional[str] = ..., installed_version: _Optional[str] = ..., release_repositories: _Optional[_Iterable[str]] = ..., served: _Optional[_Union[FrigateProtoOSBundle, _Mapping]] = ..., job: _Optional[_Union[FrigateProtoOSJob, _Mapping]] = ...) -> None: ...
+    support_reason: str
+    def __init__(self, self_supported: bool = ..., support_message: _Optional[str] = ..., installed_version: _Optional[str] = ..., release_repositories: _Optional[_Iterable[str]] = ..., served: _Optional[_Union[FrigateProtoOSBundle, _Mapping]] = ..., job: _Optional[_Union[FrigateProtoOSJob, _Mapping]] = ..., support_reason: _Optional[str] = ...) -> None: ...
 
 class FrigateProtoOSBundle(_message.Message):
     __slots__ = ("source", "release_tag")

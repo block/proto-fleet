@@ -234,7 +234,7 @@ func frigateSupportToProto(s FrigateInstanceSupport) *pb.FrigateInstanceSupport 
 
 func frigateProtoOSSupportToProto(s FrigateProtoOSSupport) *pb.FrigateProtoOSSupport {
 	return &pb.FrigateProtoOSSupport{
-		SelfSupported: s.SelfSupported, SupportMessage: s.SupportMessage, InstalledVersion: s.InstalledVersion,
+		SelfSupported: s.SelfSupported, SupportMessage: s.SupportMessage, SupportReason: s.SupportReason, InstalledVersion: s.InstalledVersion,
 		ReleaseRepositories: slices.Clone(s.ReleaseRepositories),
 		Served:              &pb.FrigateProtoOSBundle{Source: string(s.Served.Source), ReleaseTag: s.Served.ReleaseTag},
 		Job:                 &pb.FrigateProtoOSJob{JobId: s.Job.JobID, State: string(s.Job.State), Message: s.Job.Message},
@@ -244,7 +244,7 @@ func frigateProtoOSSupportToProto(s FrigateProtoOSSupport) *pb.FrigateProtoOSSup
 func frigateProtoOSSupportFromProto(s *pb.FrigateProtoOSSupport) FrigateProtoOSSupport {
 	job := s.GetJob()
 	return FrigateProtoOSSupport{
-		SelfSupported: s.GetSelfSupported(), SupportMessage: s.GetSupportMessage(), InstalledVersion: s.GetInstalledVersion(),
+		SelfSupported: s.GetSelfSupported(), SupportMessage: s.GetSupportMessage(), SupportReason: s.GetSupportReason(), InstalledVersion: s.GetInstalledVersion(),
 		ReleaseRepositories: slices.Clone(s.GetReleaseRepositories()),
 		Served:              FrigateProtoOSBundle{Source: FrigateProtoOSBundleSource(s.GetServed().GetSource()), ReleaseTag: s.GetServed().GetReleaseTag()},
 		Job:                 FrigateProtoOSJob{JobID: job.GetJobId(), State: FrigateProtoOSJobState(job.GetState()), Message: job.GetMessage()},
