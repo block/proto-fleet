@@ -70,10 +70,11 @@ type updateFaults struct {
 	// ProtoOSSelfUnsupported models a Frigate that does not accept a
 	// self-coordinated proto-os manifest.
 	ProtoOSSelfUnsupported bool
-	// ProtoOSMDKAuthDisabled models a Frigate with server.mdk_auth disabled:
-	// it refuses a proto-os copy from a direct caller when the copy begins and
-	// when it commits. Controller software updates do not change.
-	ProtoOSMDKAuthDisabled bool
+	// ProtoOSAuthNotConfigured models a Frigate with neither server.mdk_auth
+	// nor an update token: it refuses a proto-os copy from a direct caller
+	// with UPDATE_AUTH_NOT_CONFIGURED when the copy begins and when it
+	// commits. Controller software updates do not change.
+	ProtoOSAuthNotConfigured bool
 	// ProtoOSInstallFails makes every proto-os install fail after verification.
 	ProtoOSInstallFails bool
 	// ProtoOSRemoteTriggerOffAtCommit turns RemoteTriggerDisabled on when the
@@ -93,6 +94,11 @@ type updateSimConfig struct {
 	// domain: a Frigate release key never verifies a proto-os package, and the
 	// reverse.
 	ProtoOSTrustedKeys []*ecdsa.PublicKey
+	// ProtoOSUpdateToken is the update token (update.remote_trigger_token_file
+	// on Frigate). When it is set, a proto-os copy from a direct caller begins
+	// and commits only with "authorization: Bearer <token>". When it is empty,
+	// the simulator accepts the copy as Frigate does with server.mdk_auth on.
+	ProtoOSUpdateToken string
 	Architecture       string
 	Faults             updateFaults
 	Now                func() time.Time
@@ -372,7 +378,9 @@ func invalidManifest(format string, args ...any) error {
 	return refusal(codes.InvalidArgument, "UPDATE_MANIFEST_INVALID", format, args...)
 }
 
-func (s *updateSim) validateManifestLocked(m *mdk.ServerUpdateManifest) error {
+// validateManifestLocked checks m for a Begin from the caller that holds
+// bearer.
+func (s *updateSim) validateManifestLocked(m *mdk.ServerUpdateManifest, bearer string) error {
 	switch {
 	case m == nil:
 		return invalidManifest("manifest is required")
@@ -391,7 +399,7 @@ func (s *updateSim) validateManifestLocked(m *mdk.ServerUpdateManifest) error {
 	switch m.GetPackage() {
 	case mdk.ServerUpdatePackage_SERVER_UPDATE_PACKAGE_UNSPECIFIED:
 	case mdk.ServerUpdatePackage_SERVER_UPDATE_PACKAGE_PROTO_OS:
-		return s.validateProtoOSManifestLocked(m)
+		return s.validateProtoOSManifestLocked(m, bearer)
 	default:
 		return invalidManifest("unknown manifest package")
 	}
@@ -445,10 +453,10 @@ func stageProgress(p *stagedPackage) *mdk.BeginServerUpdateStageResponse {
 // Like Frigate, it refuses a manifest whose instance_id is not the instance the
 // call reached (the connected controller or the x-frigate-server-id header), so
 // no byte is staged for the wrong host.
-func (s *updateSim) beginStage(m *mdk.ServerUpdateManifest, addressed string) (*mdk.BeginServerUpdateStageResponse, error) {
+func (s *updateSim) beginStage(m *mdk.ServerUpdateManifest, addressed, bearer string) (*mdk.BeginServerUpdateStageResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.validateManifestLocked(m); err != nil {
+	if err := s.validateManifestLocked(m, bearer); err != nil {
 		return nil, err
 	}
 	if addressed != m.GetInstanceId() {
@@ -525,7 +533,7 @@ func (s *updateSim) appendStage(instanceID, jobID, fingerprint string, offset in
 	return &mdk.AppendServerUpdateStageResponse{JobId: p.JobId, ManifestSha256: p.ManifestSha256, NextOffset: p.NextOffset, SizeBytes: p.SizeBytes}, nil
 }
 
-func (s *updateSim) commitStage(instanceID, jobID, fingerprint string) (*mdk.CommitServerUpdateStageResponse, error) {
+func (s *updateSim) commitStage(instanceID, jobID, fingerprint, bearer string) (*mdk.CommitServerUpdateStageResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	inst, err := s.instanceLocked(instanceID)
@@ -549,7 +557,7 @@ func (s *updateSim) commitStage(instanceID, jobID, fingerprint string) (*mdk.Com
 	}
 	protoOS := staged.manifest.GetPackage() == mdk.ServerUpdatePackage_SERVER_UPDATE_PACKAGE_PROTO_OS
 	if protoOS {
-		if err := s.checkProtoOSCommitLocked(inst); err != nil {
+		if err := s.checkProtoOSCommitLocked(inst, bearer); err != nil {
 			return nil, err
 		}
 	}
@@ -589,8 +597,8 @@ func (s *updateSim) abortStage(instanceID, jobID, fingerprint string) error {
 	return nil
 }
 
-// supportFor describes one instance.
-func (s *updateSim) supportFor(instanceID string) (*mdk.GetServerUpdateSupportResponse, error) {
+// supportFor describes one instance to the caller that holds bearer.
+func (s *updateSim) supportFor(instanceID, bearer string) (*mdk.GetServerUpdateSupportResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	inst, err := s.instanceLocked(instanceID)
@@ -606,6 +614,7 @@ func (s *updateSim) supportFor(instanceID string) (*mdk.GetServerUpdateSupportRe
 		keys = append(keys, id)
 	}
 	slices.Sort(keys)
+	_, authReason, authMessage := s.protoOSAuthLocked(bearer)
 	return &mdk.GetServerUpdateSupportResponse{
 		InstanceId:                 inst.id,
 		PeerInstanceId:             s.peerOfLocked(inst.id),
@@ -621,9 +630,10 @@ func (s *updateSim) supportFor(instanceID string) (*mdk.GetServerUpdateSupportRe
 		TrustedReleaseKeyIds:       keys,
 		SelfCoordinationSupported:  !s.cfg.Faults.SelfCoordinationUnsupported,
 		RemoteTriggerAllowed:       !s.cfg.Faults.RemoteTriggerDisabled,
-		ProtoOsSelfSupported:       !s.cfg.Faults.ProtoOSSelfUnsupported && !s.cfg.Faults.ProtoOSMDKAuthDisabled,
+		ProtoOsSelfSupported:       !s.cfg.Faults.ProtoOSSelfUnsupported && authReason == "",
 		ProtoOsSupportMessage:      s.protoOSSupportMessageLocked(),
-		ProtoOsSelfSupportMessage:  s.protoOSSelfSupportMessageLocked(),
+		ProtoOsSelfSupportMessage:  authMessage,
+		ProtoOsSelfSupportReason:   authReason,
 		ProtoOsInstalledVersion:    inst.protoOS.installed,
 		ProtoOsServed:              proto.Clone(inst.protoOS.served).(*mdk.ProtoOSBundleStatus),
 		ProtoOsJob:                 cloneProtoOSJob(inst.protoOS.job),

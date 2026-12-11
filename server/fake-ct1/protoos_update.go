@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/subtle"
 	"fmt"
 	"slices"
 	"strings"
@@ -20,13 +21,15 @@ import (
 // the peer is not involved.
 
 const (
-	protoOSPackageName      = "proto-os"
-	protoOSArchitecture     = "all"
-	maxProtoOSTagBytes      = 128
-	protoOSUnsupportedText  = "this Frigate does not accept self-coordinated proto-os packages"
-	protoOSMDKAuthText      = "proto-os updates from a direct MDK caller require MDK authentication; enable server.mdk_auth to allow them"
-	protoOSQueuedMessage    = "Waiting for the update helper to verify the package."
-	protoOSInstallingFormat = "Installing proto-os %s."
+	protoOSPackageName           = "proto-os"
+	protoOSArchitecture          = "all"
+	maxProtoOSTagBytes           = 128
+	protoOSUnsupportedText       = "this Frigate does not accept self-coordinated proto-os packages"
+	protoOSAuthNotConfiguredText = "proto-os updates from a direct MDK caller need an update token or MDK authentication; " +
+		"set update.remote_trigger_token_file or enable server.mdk_auth"
+	protoOSUnauthenticatedText = "proto-os updates from a direct MDK caller need the update token as a bearer credential"
+	protoOSQueuedMessage       = "Waiting for the update helper to verify the package."
+	protoOSInstallingFormat    = "Installing proto-os %s."
 )
 
 // protoOSReleaseRepositories are the repositories whose proto-os release
@@ -67,18 +70,30 @@ func cloneProtoOSJob(job *mdk.ProtoOSPackageJob) *mdk.ProtoOSPackageJob {
 	return proto.Clone(job).(*mdk.ProtoOSPackageJob)
 }
 
-// protoOSSelfSupportMessageLocked is proto_os_self_support_message.
-func (s *updateSim) protoOSSelfSupportMessageLocked() string {
-	if s.cfg.Faults.ProtoOSMDKAuthDisabled {
-		return protoOSMDKAuthText
+// protoOSAuthLocked is Frigate's authorization of a proto-os stage from a
+// direct caller that sends bearer. The simulator has no MDK auth, so with no
+// update token it accepts the caller, as Frigate does with server.mdk_auth on.
+// It returns the refusal's code, reason and message, or an empty reason when
+// the caller is authorized.
+func (s *updateSim) protoOSAuthLocked(bearer string) (codes.Code, string, string) {
+	token := s.cfg.ProtoOSUpdateToken
+	switch {
+	case s.cfg.Faults.ProtoOSAuthNotConfigured:
+		return codes.FailedPrecondition, "UPDATE_AUTH_NOT_CONFIGURED", protoOSAuthNotConfiguredText
+	case token != "" && subtle.ConstantTimeCompare([]byte(bearer), []byte(token)) != 1:
+		return codes.Unauthenticated, "UPDATE_UNAUTHENTICATED", protoOSUnauthenticatedText
+	default:
+		return codes.OK, "", ""
 	}
-	return ""
 }
 
-// mdkAuthRequired is Frigate's refusal of a proto-os copy from a direct caller
-// while server.mdk_auth is disabled.
-func mdkAuthRequired() error {
-	return refusal(codes.FailedPrecondition, "UPDATE_MDK_AUTH_REQUIRED", protoOSMDKAuthText)
+// checkProtoOSAuthLocked refuses a proto-os Begin or Commit from a caller
+// that protoOSAuthLocked does not authorize.
+func (s *updateSim) checkProtoOSAuthLocked(bearer string) error {
+	if code, reason, message := s.protoOSAuthLocked(bearer); reason != "" {
+		return refusal(code, reason, "%s", message)
+	}
+	return nil
 }
 
 func (s *updateSim) protoOSSupportMessageLocked() string {
@@ -108,9 +123,9 @@ func validProtoOSTag(tag string) bool {
 
 // validateProtoOSManifestLocked checks a proto-os manifest as Frigate does
 // before it accepts any byte: the identity fields, the statement syntax and
-// its binding to the manifest, then support. The signature is checked only by
-// the helper, after the copy is committed.
-func (s *updateSim) validateProtoOSManifestLocked(m *mdk.ServerUpdateManifest) error {
+// its binding to the manifest, then the caller's authorization and support.
+// The signature is checked only by the helper, after the copy is committed.
+func (s *updateSim) validateProtoOSManifestLocked(m *mdk.ServerUpdateManifest, bearer string) error {
 	if m.GetCoordination() != mdk.ServerUpdateCoordination_SERVER_UPDATE_COORDINATION_SELF {
 		return invalidManifest("the simulator accepts only self-coordinated proto-os manifests")
 	}
@@ -144,11 +159,11 @@ func (s *updateSim) validateProtoOSManifestLocked(m *mdk.ServerUpdateManifest) e
 	case decoded.MinInstalledVersion != "":
 		return invalidManifest("release statement for proto-os must not set min_installed_version")
 	}
+	if err := s.checkProtoOSAuthLocked(bearer); err != nil {
+		return err
+	}
 	if s.cfg.Faults.ProtoOSSelfUnsupported {
 		return status.Error(codes.FailedPrecondition, protoOSUnsupportedText)
-	}
-	if s.cfg.Faults.ProtoOSMDKAuthDisabled {
-		return mdkAuthRequired()
 	}
 	if s.cfg.Faults.RemoteTriggerDisabled {
 		return refusal(codes.FailedPrecondition, "UPDATE_REMOTE_TRIGGER_DISABLED", "update.allow_remote_trigger is off")
@@ -156,16 +171,16 @@ func (s *updateSim) validateProtoOSManifestLocked(m *mdk.ServerUpdateManifest) e
 	return nil
 }
 
-// checkProtoOSCommitLocked refuses the commit of a proto-os copy when MDK auth
-// is disabled or remote triggers are off at that moment, or when inst already
-// holds a job. A refused copy stays uncommitted until Abort.
-func (s *updateSim) checkProtoOSCommitLocked(inst *updateInstance) error {
+// checkProtoOSCommitLocked refuses the commit of a proto-os copy when the
+// caller is not authorized or remote triggers are off at that moment, or when
+// inst already holds a job. A refused copy stays uncommitted until Abort.
+func (s *updateSim) checkProtoOSCommitLocked(inst *updateInstance, bearer string) error {
 	if s.cfg.Faults.ProtoOSRemoteTriggerOffAtCommit {
 		s.cfg.Faults.ProtoOSRemoteTriggerOffAtCommit = false
 		s.cfg.Faults.RemoteTriggerDisabled = true
 	}
-	if s.cfg.Faults.ProtoOSMDKAuthDisabled {
-		return mdkAuthRequired()
+	if err := s.checkProtoOSAuthLocked(bearer); err != nil {
+		return err
 	}
 	if s.cfg.Faults.RemoteTriggerDisabled {
 		return refusal(codes.FailedPrecondition, "UPDATE_REMOTE_TRIGGER_DISABLED", "update.allow_remote_trigger is off")

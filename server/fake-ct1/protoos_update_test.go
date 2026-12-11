@@ -13,8 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
 
@@ -271,7 +273,12 @@ func withManifest(m *mdk.ServerUpdateManifest, edit func(*mdk.ServerUpdateManife
 // a commit. It returns the manifest fingerprint.
 func (h *updateHarness) fillProtoOSCopy(i int, m *mdk.ServerUpdateManifest, pkg []byte) string {
 	h.t.Helper()
-	ctx := context.Background()
+	return h.fillProtoOSCopyWith(context.Background(), i, m, pkg)
+}
+
+// fillProtoOSCopyWith is fillProtoOSCopy with the caller's context.
+func (h *updateHarness) fillProtoOSCopyWith(ctx context.Context, i int, m *mdk.ServerUpdateManifest, pkg []byte) string {
+	h.t.Helper()
 	begin, err := h.update(i).BeginServerUpdateStage(ctx, &mdk.BeginServerUpdateStageRequest{Manifest: m})
 	if err != nil {
 		h.t.Fatal(err)
@@ -404,42 +411,109 @@ func TestProtoOSAndFrigateJobsExcludeEachOther(t *testing.T) {
 	})
 }
 
-func TestProtoOSIsRefusedWhileMDKAuthIsDisabled(t *testing.T) {
+const protoOSTestToken = "update-token-1"
+
+// withBearer is ctx with the caller's "authorization: Bearer <token>" header.
+func withBearer(ctx context.Context, token string) context.Context {
+	return metadata.AppendToOutgoingContext(ctx, authorizationHeader, "Bearer "+token)
+}
+
+func TestProtoOSNeedsTheUpdateTokenWhenOneIsSet(t *testing.T) {
 	ctx := context.Background()
 	pkg := testPackage(900)
+	withToken := func(cfg *updateSimConfig) { cfg.ProtoOSUpdateToken = protoOSTestToken }
 
-	t.Run("support and begin", func(t *testing.T) {
-		h, key := newProtoOSHarness(t, func(cfg *updateSimConfig) { cfg.Faults.ProtoOSMDKAuthDisabled = true })
+	t.Run("support answers for the caller", func(t *testing.T) {
+		h, _ := newProtoOSHarness(t, withToken)
 		for i := range h.states {
-			support := h.support(i)
-			if support.GetProtoOsSelfSupported() || support.GetProtoOsSelfSupportMessage() != protoOSMDKAuthText || support.GetProtoOsSupportMessage() != "" {
-				t.Fatalf("support of controller %d = %v", i, support)
+			for name, call := range map[string]context.Context{"no token": ctx, "another token": withBearer(ctx, "update-token-2")} {
+				support, err := h.update(i).GetServerUpdateSupport(call, &mdk.GetServerUpdateSupportRequest{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if support.GetProtoOsSelfSupported() || support.GetProtoOsSelfSupportReason() != "UPDATE_UNAUTHENTICATED" ||
+					support.GetProtoOsSelfSupportMessage() != protoOSUnauthenticatedText || support.GetProtoOsSupportMessage() != "" {
+					t.Fatalf("support of controller %d with %s = %v", i, name, support)
+				}
+			}
+			support, err := h.update(i).GetServerUpdateSupport(withBearer(ctx, protoOSTestToken), &mdk.GetServerUpdateSupportRequest{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !support.GetProtoOsSelfSupported() || support.GetProtoOsSelfSupportReason() != "" || support.GetProtoOsSelfSupportMessage() != "" {
+				t.Fatalf("support of controller %d with the token = %v", i, support)
 			}
 		}
-		_, err := h.update(0).BeginServerUpdateStage(ctx, &mdk.BeginServerUpdateStageRequest{Manifest: protoOSManifest(t, key, protoOSJobA, "ct1-a", "v0.6.2", pkg, nil)})
-		requireRefusal(t, err, codes.FailedPrecondition, "UPDATE_MDK_AUTH_REQUIRED")
-		if msg := status.Convert(err).Message(); msg != protoOSMDKAuthText {
-			t.Fatalf("message = %q", msg)
+	})
+
+	t.Run("begin", func(t *testing.T) {
+		h, key := newProtoOSHarness(t, withToken)
+		m := protoOSManifest(t, key, protoOSJobA, "ct1-a", "v0.6.2", pkg, nil)
+		for name, call := range map[string]context.Context{"no token": ctx, "another token": withBearer(ctx, "update-token-2")} {
+			_, err := h.update(0).BeginServerUpdateStage(call, &mdk.BeginServerUpdateStageRequest{Manifest: m})
+			requireRefusal(t, err, codes.Unauthenticated, "UPDATE_UNAUTHENTICATED")
+			if msg := status.Convert(err).Message(); msg != protoOSUnauthenticatedText {
+				t.Fatalf("message with %s = %q", name, msg)
+			}
+		}
+		// The peer that routes a call to the addressed controller checks it too.
+		_, err := h.update(1).BeginServerUpdateStage(metadata.AppendToOutgoingContext(ctx, serverIDHeader, "ct1-a"), &mdk.BeginServerUpdateStageRequest{Manifest: m})
+		requireRefusal(t, err, codes.Unauthenticated, "UPDATE_UNAUTHENTICATED")
+		if _, err := h.update(0).BeginServerUpdateStage(withBearer(ctx, protoOSTestToken), &mdk.BeginServerUpdateStageRequest{Manifest: m}); err != nil {
+			t.Fatalf("begin with the token = %v", err)
 		}
 	})
 
 	t.Run("commit", func(t *testing.T) {
-		h, key := newProtoOSHarness(t, nil)
+		h, key := newProtoOSHarness(t, withToken)
 		m := protoOSManifest(t, key, protoOSJobA, "ct1-a", "v0.6.2", pkg, nil)
-		fingerprint := h.fillProtoOSCopy(0, m, pkg)
-		h.sim.setFaults(func(f *updateFaults) { f.ProtoOSMDKAuthDisabled = true })
+		fingerprint := h.fillProtoOSCopyWith(withBearer(ctx, protoOSTestToken), 0, m, pkg)
+		commit := &mdk.CommitServerUpdateStageRequest{JobId: protoOSJobA, ManifestSha256: fingerprint}
 
-		_, err := h.update(0).CommitServerUpdateStage(ctx, &mdk.CommitServerUpdateStageRequest{JobId: protoOSJobA, ManifestSha256: fingerprint})
+		_, err := h.update(0).CommitServerUpdateStage(ctx, commit)
 
-		requireRefusal(t, err, codes.FailedPrecondition, "UPDATE_MDK_AUTH_REQUIRED")
-		if support := h.support(0); support.GetProtoOsJob() != nil || support.GetProtoOsInstalledVersion() != "" {
+		requireRefusal(t, err, codes.Unauthenticated, "UPDATE_UNAUTHENTICATED")
+		if support := h.support(0); support.GetProtoOsJob() != nil {
 			t.Fatalf("a refused commit started an install: %v", support)
+		}
+		if _, err := h.update(0).CommitServerUpdateStage(withBearer(ctx, protoOSTestToken), commit); err != nil {
+			t.Fatalf("commit with the token = %v", err)
+		}
+		if support, _ := h.waitProtoOSJob(0, protoOSJobA); support.GetProtoOsInstalledVersion() != "0.6.2" {
+			t.Fatalf("the install did not finish: %v", support)
+		}
+	})
+
+	t.Run("authorization comes before remote triggers", func(t *testing.T) {
+		h, key := newProtoOSHarness(t, func(cfg *updateSimConfig) {
+			withToken(cfg)
+			cfg.Faults.RemoteTriggerDisabled = true
+		})
+		_, err := h.update(0).BeginServerUpdateStage(ctx, &mdk.BeginServerUpdateStageRequest{Manifest: protoOSManifest(t, key, protoOSJobA, "ct1-a", "v0.6.2", pkg, nil)})
+		requireRefusal(t, err, codes.Unauthenticated, "UPDATE_UNAUTHENTICATED")
+	})
+
+	t.Run("over Connect", func(t *testing.T) {
+		h, _ := newProtoOSHarness(t, withToken)
+		client := h.connectUpdateClient(0)
+		anonymous, err := client.GetServerUpdateSupport(ctx, connect.NewRequest(&mdk.GetServerUpdateSupportRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := connect.NewRequest(&mdk.GetServerUpdateSupportRequest{})
+		req.Header().Set(authorizationHeader, "bearer "+protoOSTestToken)
+		authorized, err := client.GetServerUpdateSupport(ctx, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if anonymous.Msg.GetProtoOsSelfSupportReason() != "UPDATE_UNAUTHENTICATED" || !authorized.Msg.GetProtoOsSelfSupported() {
+			t.Fatalf("support without the token = %v, with it = %v", anonymous.Msg, authorized.Msg)
 		}
 	})
 
 	t.Run("controller software update", func(t *testing.T) {
 		h, _ := newProtoOSHarness(t, func(cfg *updateSimConfig) {
-			cfg.Faults.ProtoOSMDKAuthDisabled = true
+			withToken(cfg)
 			cfg.StepDelay = time.Hour
 		})
 		const frigateJob = "b1b2c3d4-0000-4000-8000-000000000004"
@@ -447,4 +521,57 @@ func TestProtoOSIsRefusedWhileMDKAuthIsDisabled(t *testing.T) {
 			t.Fatalf("start = %v", err)
 		}
 	})
+}
+
+func TestProtoOSIsRefusedWithNoCredentialConfigured(t *testing.T) {
+	ctx := context.Background()
+	pkg := testPackage(900)
+	notConfigured := func(cfg *updateSimConfig) { cfg.Faults.ProtoOSAuthNotConfigured = true }
+
+	t.Run("support and begin", func(t *testing.T) {
+		h, key := newProtoOSHarness(t, func(cfg *updateSimConfig) {
+			notConfigured(cfg)
+			cfg.Faults.RemoteTriggerDisabled = true
+		})
+		for i := range h.states {
+			support := h.support(i)
+			if support.GetProtoOsSelfSupported() || support.GetProtoOsSelfSupportReason() != "UPDATE_AUTH_NOT_CONFIGURED" ||
+				support.GetProtoOsSelfSupportMessage() != protoOSAuthNotConfiguredText {
+				t.Fatalf("support of controller %d = %v", i, support)
+			}
+		}
+		_, err := h.update(0).BeginServerUpdateStage(withBearer(ctx, protoOSTestToken), &mdk.BeginServerUpdateStageRequest{Manifest: protoOSManifest(t, key, protoOSJobA, "ct1-a", "v0.6.2", pkg, nil)})
+		requireRefusal(t, err, codes.FailedPrecondition, "UPDATE_AUTH_NOT_CONFIGURED")
+	})
+
+	t.Run("commit", func(t *testing.T) {
+		h, key := newProtoOSHarness(t, nil)
+		m := protoOSManifest(t, key, protoOSJobA, "ct1-a", "v0.6.2", pkg, nil)
+		fingerprint := h.fillProtoOSCopy(0, m, pkg)
+		h.sim.setFaults(func(f *updateFaults) { f.ProtoOSAuthNotConfigured = true })
+
+		_, err := h.update(0).CommitServerUpdateStage(ctx, &mdk.CommitServerUpdateStageRequest{JobId: protoOSJobA, ManifestSha256: fingerprint})
+
+		requireRefusal(t, err, codes.FailedPrecondition, "UPDATE_AUTH_NOT_CONFIGURED")
+		if support := h.support(0); support.GetProtoOsJob() != nil || support.GetProtoOsInstalledVersion() != "" {
+			t.Fatalf("a refused commit started an install: %v", support)
+		}
+	})
+}
+
+func TestProtoOSUpdateTokenFromEnv(t *testing.T) {
+	t.Setenv("CT1_HA_PAIR", "1")
+	t.Setenv("CT1_PROTOOS_UPDATE_TOKEN", protoOSTestToken)
+	settings, _, err := haPairSettingsFromEnv(ContainerConfig{ServerID: "node"}, 9095, 8080)
+	if err != nil || settings.Update.ProtoOSUpdateToken != protoOSTestToken || settings.Update.Faults.ProtoOSAuthNotConfigured {
+		t.Fatalf("settings = %+v, %v", settings.Update, err)
+	}
+	t.Setenv("CT1_PROTOOS_FAULT_AUTH_NOT_CONFIGURED", "1")
+	if _, _, err := haPairSettingsFromEnv(ContainerConfig{ServerID: "node"}, 9095, 8080); err == nil {
+		t.Fatal("a token and no configured credential were both accepted")
+	}
+	t.Setenv("CT1_PROTOOS_UPDATE_TOKEN", "")
+	if settings, _, err := haPairSettingsFromEnv(ContainerConfig{ServerID: "node"}, 9095, 8080); err != nil || !settings.Update.Faults.ProtoOSAuthNotConfigured {
+		t.Fatalf("settings = %+v, %v", settings.Update, err)
+	}
 }

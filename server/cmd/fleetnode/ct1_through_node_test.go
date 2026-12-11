@@ -580,15 +580,16 @@ func TestCT1SimulatorProtoOSCommitRefusalThroughNode(t *testing.T) {
 	}
 }
 
-// Controllers with MDK auth disabled report why they refuse ProtoOS packages,
-// and refuse each copy with their reason and message, both from a Begin
-// request and from a stage command.
-func TestCT1SimulatorProtoOSWithoutMDKAuthThroughNode(t *testing.T) {
+// Controllers with no update credential configured report why they refuse
+// ProtoOS packages, and refuse each copy with their reason and message, both
+// from a Begin request and from a stage command.
+func TestCT1SimulatorProtoOSWithNoCredentialConfiguredThroughNode(t *testing.T) {
 	const job, tag = "d1e2f3a4-0000-4000-8000-000000000005", "v0.6.2"
-	const reason = "proto-os updates from a direct MDK caller require MDK authentication; enable server.mdk_auth to allow them"
+	const reason = "proto-os updates from a direct MDK caller need an update token or MDK authentication; " +
+		"set update.remote_trigger_token_file or enable server.mdk_auth"
 	key, keyFile := ct1ReleaseKey(t)
 	container := startCT1BehindNode(t, true, "CT1_TANKS=1", "CT1_MODULES_PER_TANK=1", "CT1_PROTOOS_TRUSTED_KEY_FILES="+keyFile,
-		"CT1_PROTOOS_FAULT_MDK_AUTH_DISABLED=1")
+		"CT1_PROTOOS_FAULT_AUTH_NOT_CONFIGURED=1")
 	updater := container.miner.FrigateRelay()
 	instances := []string{"pair-a", "pair-b"}
 	var supports []sdk.FrigateInstanceSupport
@@ -600,6 +601,7 @@ func TestCT1SimulatorProtoOSWithoutMDKAuthThroughNode(t *testing.T) {
 	for _, s := range supports {
 		require.False(t, s.ProtoOS.SelfSupported, s.InstanceID)
 		require.Equal(t, reason, s.ProtoOS.SupportMessage, s.InstanceID)
+		require.Equal(t, "UPDATE_AUTH_NOT_CONFIGURED", s.ProtoOS.SupportReason, s.InstanceID)
 	}
 
 	pkg, digest, statement, signature := ct1SignedPackage(t, key, 1<<20+777, map[string]any{
@@ -608,11 +610,11 @@ func TestCT1SimulatorProtoOSWithoutMDKAuthThroughNode(t *testing.T) {
 	})
 	ref := interfaces.FrigatePackageRef{ID: "pkg-" + job, Filename: sdk.ProtoOSAssetName(tag), SizeBytes: int64(len(pkg)), SHA256: digest}
 	container.artifacts.files[ref.ID] = pkg
-	requireMDKAuthRequired := func(err error, instance string) {
+	requireNotConfigured := func(err error, instance string) {
 		t.Helper()
 		refusal := sdk.AsFrigateRefusal(err)
 		require.NotNil(t, refusal, "%s: %v", instance, err)
-		require.Equal(t, "UPDATE_MDK_AUTH_REQUIRED", refusal.Reason, instance)
+		require.Equal(t, "UPDATE_AUTH_NOT_CONFIGURED", refusal.Reason, instance)
 		require.Equal(t, codes.FailedPrecondition, refusal.Code, instance)
 		require.Equal(t, reason, refusal.Message, instance)
 	}
@@ -624,7 +626,7 @@ func TestCT1SimulatorProtoOSWithoutMDKAuthThroughNode(t *testing.T) {
 			Coordination: sdk.FrigateCoordinationSelf, Package: sdk.FrigatePackageProtoOS, ReleaseStatement: statement, ReleaseSignature: signature,
 		}
 		_, err := updater.FrigateStageBegin(t.Context(), instance, manifest)
-		requireMDKAuthRequired(err, instance)
+		requireNotConfigured(err, instance)
 		targets = append(targets, interfaces.FrigateStageTarget{InstanceID: instance, Manifest: manifest, ManifestSHA256: digest})
 	}
 
@@ -633,7 +635,7 @@ func TestCT1SimulatorProtoOSWithoutMDKAuthThroughNode(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, outcomes, len(instances))
 	for i, outcome := range outcomes {
-		requireMDKAuthRequired(outcome.Err, instances[i])
+		requireNotConfigured(outcome.Err, instances[i])
 	}
 	supports, err = updater.FrigateUpdateSupport(t.Context())
 	require.NoError(t, err)
