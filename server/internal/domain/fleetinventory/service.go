@@ -13,6 +13,8 @@ import (
 	"math"
 	"time"
 
+	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
+
 	"github.com/block/proto-fleet/server/internal/domain/containerreadings"
 	"github.com/block/proto-fleet/server/internal/domain/containers"
 
@@ -79,8 +81,12 @@ func (s *Service) WithMiners(miners MinerReader) *Service { s.miners = miners; r
 
 // WithContainerWebRelay enables embedded views of containers behind a Fleet
 // Node whose live connection relays them.
-func (s *Service) WithContainerWebRelay(provider interface{ SupportsContainerWeb(fleetNodeID int64) bool }) *Service {
-	s.containerWebRelay = provider.SupportsContainerWeb
+func (s *Service) WithContainerWebRelay(provider interface {
+	SupportsWebView(fleetNodeID int64, class commonpb.DeviceClass) bool
+}) *Service {
+	s.containerWebRelay = func(fleetNodeID int64) bool {
+		return provider.SupportsWebView(fleetNodeID, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER)
+	}
 	return s
 }
 

@@ -233,6 +233,6 @@ func TestContainerPersistenceAndMinerSeparation(t *testing.T) {
 
 type containerRelayStub struct{ nodeID int64 }
 
-func (s *containerRelayStub) SupportsContainerWeb(fleetNodeID int64) bool {
-	return s.nodeID != 0 && fleetNodeID == s.nodeID
+func (s *containerRelayStub) SupportsWebView(fleetNodeID int64, class commonpb.DeviceClass) bool {
+	return class == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER && s.nodeID != 0 && fleetNodeID == s.nodeID
 }

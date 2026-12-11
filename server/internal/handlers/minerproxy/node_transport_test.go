@@ -3,6 +3,7 @@ package minerproxy
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"fmt"
 	"io"
 	"net/http"
@@ -225,6 +226,30 @@ func TestFleetNodeContainerRelayNeedsTheContainerProtocol(t *testing.T) {
 			}
 			require.NotEqual(t, http.StatusOK, recorder.Code)
 			require.Contains(t, recorder.Body.String(), "upgraded Fleet Node")
+		})
+	}
+}
+
+func TestFleetNodeWebViewRefusalChecksTheDeviceClassOnce(t *testing.T) {
+	for _, class := range []int32{1, 2} {
+		t.Run(fmt.Sprintf("class-%d", class), func(t *testing.T) {
+			var results []bool
+			registry := control.NewRegistry().WithProtocolObserver(func(compatible bool) { results = append(results, compatible) })
+			stream, err := registry.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V1)
+			require.NoError(t, err)
+			defer stream.Unregister()
+			h := &Handler{nodeSender: registry}
+			target := proxyTarget{binding: sqlc.GetProtoMinerProxyTargetRow{DeviceClass: class, FleetNodeID: sql.NullInt64{Int64: 7, Valid: true}}}
+			source, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+			require.NoError(t, err)
+
+			response, err := h.forwardViaNode(t.Context(), source, target, "/api/v2/system", nil)
+			if response != nil {
+				require.NoError(t, response.Body.Close())
+			}
+			require.Error(t, err)
+			// One early rejection per request, for rigs and containers alike.
+			require.Equal(t, []bool{false}, results)
 		})
 	}
 }

@@ -39,35 +39,29 @@ type minerWebResult struct {
 	receivedFrame bool
 }
 
-// SupportsMinerWeb reflects the live connection, not a version string reported
+// webProtocolVersion is the first command protocol whose node relays the
+// embedded view of the device class. A container needs the MDK v2 allowlist
+// and the controller identity check.
+func webProtocolVersion(class commonpb.DeviceClass) pb.CommandProtocolVersion {
+	if class == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
+		return containerWebProtocolVersion
+	}
+	return minerWebProtocolVersion
+}
+
+// SupportsWebView reflects the live connection, not a version string reported
 // in a heartbeat. Disconnected or old nodes cannot advertise an embedded view.
-func (r *Registry) SupportsMinerWeb(fleetNodeID int64) bool {
+func (r *Registry) SupportsWebView(fleetNodeID int64, class commonpb.DeviceClass) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	conn := r.conns[fleetNodeID]
-	return conn != nil && conn.maxCommandProtocolVersion >= minerWebProtocolVersion
+	return conn != nil && conn.maxCommandProtocolVersion >= webProtocolVersion(class)
 }
 
-// SupportsMinerWebForDispatch checks the live connection before dispatch and
-// records early protocol rejections. Use SupportsMinerWeb for display.
-func (r *Registry) SupportsMinerWebForDispatch(fleetNodeID int64) bool {
-	return r.SupportsCommandProtocolVersion(fleetNodeID, minerWebProtocolVersion)
-}
-
-// SupportsContainerWeb reports whether the live connection relays the CT1
-// container web view. The node must know the MDK v2 allowlist and the
-// controller identity check. Use SupportsContainerWebForDispatch before a send.
-func (r *Registry) SupportsContainerWeb(fleetNodeID int64) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	conn := r.conns[fleetNodeID]
-	return conn != nil && conn.maxCommandProtocolVersion >= containerWebProtocolVersion
-}
-
-// SupportsContainerWebForDispatch checks the live connection before a container
-// relay and records early protocol rejections.
-func (r *Registry) SupportsContainerWebForDispatch(fleetNodeID int64) bool {
-	return r.SupportsCommandProtocolVersion(fleetNodeID, containerWebProtocolVersion)
+// SupportsWebViewForDispatch checks the live connection before dispatch and
+// records early protocol rejections. Use SupportsWebView for display.
+func (r *Registry) SupportsWebViewForDispatch(fleetNodeID int64, class commonpb.DeviceClass) bool {
+	return r.SupportsCommandProtocolVersion(fleetNodeID, webProtocolVersion(class))
 }
 
 // SendMinerWeb collects response frames separately from the small terminal ack.
@@ -108,11 +102,7 @@ func (r *Registry) SendMinerWeb(ctx context.Context, fleetNodeID int64, cmd *pb.
 	c := &inflightCommand{id: cmd.GetCommandId(), ack: make(chan *pb.ControlAck, 1), done: make(chan struct{}), web: &minerWebResult{}}
 	// The connection that receives the command must relay its device class. A
 	// check before this call can see an older connection that replaced it.
-	protocolVersion := minerWebProtocolVersion
-	if envelope.GetMinerWeb().GetTarget().GetDeviceClass() == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
-		protocolVersion = containerWebProtocolVersion
-	}
-	outgoing, connDone, err := r.addCmd(fleetNodeID, protocolVersion, c)
+	outgoing, connDone, err := r.addCmd(fleetNodeID, webProtocolVersion(envelope.GetMinerWeb().GetTarget().GetDeviceClass()), c)
 	if err != nil {
 		return nil, commandNotEnqueued(err)
 	}
