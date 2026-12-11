@@ -10,11 +10,11 @@ export type ModuleTileState = keyof typeof tileLabels;
 export type BoardTileState = ModuleTileState | "empty" | "warning";
 export type FaultSeverity = "critical" | "warning";
 
-export function moduleBoardActivity(boards: readonly BoardTileState[], canConfirmHashing = true): ModuleTileState {
+export function moduleBoardActivity(boards: readonly BoardTileState[]): ModuleTileState {
   const populated = boards.filter((board) => board !== "empty");
   if (!populated.length) return "unknown";
   if (populated.every((board) => board === "sleeping")) return "sleeping";
-  if (canConfirmHashing && populated.every((board) => board === "healthy")) return "healthy";
+  if (populated.every((board) => board === "healthy")) return "healthy";
   return "unknown";
 }
 

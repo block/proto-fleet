@@ -103,8 +103,12 @@ const ModuleModal = ({
     };
   }, []);
   const navigate = useNavigate();
-  // Leaving the module mid-write would drop the write's outcome, so the ways out wait for it.
-  const [voltageWriting, setVoltageWriting] = useState(false);
+  const [voltageWrite, setVoltageWrite] = useState<{ module: ModuleNode; pending: boolean }>();
+  const voltageWriting = voltageWrite?.pending ?? false;
+  // Keep the write and its result if a topology refresh replaces the module in this slot.
+  const previousVoltageModule = voltageWrite && voltageWrite.module.id !== module.id ? voltageWrite.module : undefined;
+  if (voltageWrite && !voltageWriting && !previousVoltageModule) setVoltageWrite(undefined);
+  const voltageModule = previousVoltageModule ?? module;
   const { search } = useLocation();
   const { minerRoot } = useMinerHosting();
   const modules = tankModules(tank, topology);
@@ -188,6 +192,7 @@ const ModuleModal = ({
                   onSelect={(id) => {
                     const index = modules.findIndex((item) => item.id === id);
                     if (index >= 0) {
+                      setVoltageWrite(undefined);
                       if (onSelectModule) onSelectModule(modules[index]);
                       else navigate({ pathname: pathForModule(modules[index]), search }, { replace: true });
                     }
@@ -237,7 +242,14 @@ const ModuleModal = ({
               })}
             </div>
           </ComponentSection>
-          <ModuleVoltageSection key={module.id} module={module} onWritingChange={setVoltageWriting} />
+          <ModuleVoltageSection
+            key={voltageModule.id}
+            module={voltageModule}
+            moduleReplaced={Boolean(previousVoltageModule)}
+            onWritingChange={(pending) =>
+              setVoltageWrite((write) => (pending ? { module, pending } : write && { ...write, pending }))
+            }
+          />
           <ComponentSection title="Other hardware">
             {module.psuIds.length ? (
               module.psuIds.map((id) => <PsuStatusCard key={id} componentId={id} />)

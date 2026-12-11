@@ -665,6 +665,9 @@ board reading is unavailable. A fault on another board remains visible and
 counts toward the number of modules that need attention. A power supply fault
 marks the module. Each board keeps its own state.
 
+An isolated board that reports idle or ready appears as **Sleeping** when it
+has no fault. Open its status details to see **Mining status** and **Isolation**.
+
 The container Home overview includes a live cooling schematic using its existing
 telemetry poll. Plant controls live on the Systems page. The Cooling section shows
 one card per piece of equipment (pump power and speed, dry-cooler power with its

@@ -1,14 +1,14 @@
 import { type IssueSummary, type ModuleGrid, overviewModuleStatuses } from "../types";
 import {
   boardDisconnected,
-  boardNeedsPower,
   boardStatus,
   hasMixedBoardActivity,
   moduleHashboards,
+  modulePsuHealth,
+  moduleStatusWithPsu,
   tankModules,
 } from "@/protoOS/features/tanks/tankView";
 import type { HardwareState, HashboardTelemetry, MinerError, TelemetryState } from "@/protoOS/store/contract";
-import { psuHealth } from "@/protoOS/store/utils/psuFreshness";
 import { moduleRouteValue, tankRouteValue } from "@/protoOS/topologyRouteParams";
 import { ct1ModulePosition, ct1TankLayout } from "@/shared/utils/ct1ModulePosition";
 import {
@@ -74,22 +74,20 @@ export function buildModuleGrid(
           // An explicit board fault remains on the module when its slot shows Offline.
           return boardDisconnected(reading) ? reading?.faultSeverity : faultSeverity(reading);
         });
-        const psuStates = module.psuIds.map((id) => psuHealth(telemetry.psus.get(id), now));
+        const psus = modulePsuHealth(module, telemetry.psus, boardReadings, now);
         const reportedSeverities = moduleErrors.map((error) => error.severity);
         const critical =
           boardSeverities.includes("critical") ||
           reportedSeverities.includes("critical") ||
-          psuStates.includes("fault");
+          psus.severity === "critical";
         const warning =
-          boardSeverities.includes("warning") ||
-          reportedSeverities.includes("warning") ||
-          psuStates.includes("degraded") ||
-          (psuStates.includes("offline") && boardReadings.some(boardNeedsPower));
+          boardSeverities.includes("warning") || reportedSeverities.includes("warning") || psus.severity === "warning";
         const empty = moduleHasNoMappedBoards(boards);
         // All member boards contribute activity, including boards with no known slot.
-        const reported = hasMixedBoardActivity(boardReadings.map(boardStatus))
+        const boardActivity = hasMixedBoardActivity(boardReadings.map(boardStatus))
           ? "attention"
-          : moduleBoardActivity(boards, psuStates.length > 0 && psuStates.every((state) => state === "ok"));
+          : moduleBoardActivity(boards);
+        const reported = moduleStatusWithPsu(boardActivity, psus);
         let severity: FaultSeverity | undefined;
         if (critical) severity = "critical";
         else if (warning) severity = "warning";

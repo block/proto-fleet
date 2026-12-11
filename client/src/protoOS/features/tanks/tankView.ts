@@ -1,5 +1,14 @@
 import type { MiningScope } from "@/protoOS/api/adapters/types";
-import type { ContainerTopology, HashboardTelemetry, ModuleNode, TankNode, Topology } from "@/protoOS/store/contract";
+import type {
+  ContainerTopology,
+  HashboardTelemetry,
+  ModuleNode,
+  TankNode,
+  TelemetryState,
+  Topology,
+} from "@/protoOS/store/contract";
+import { psuHealth } from "@/protoOS/store/utils/psuFreshness";
+import type { FaultSeverity } from "@/shared/utils/ct1ModuleState";
 
 export const moduleStatuses = ["attention", "offline", "isolated", "sleeping", "healthy", "unknown"] as const;
 export type ModuleStatus = (typeof moduleStatuses)[number];
@@ -15,7 +24,7 @@ export const statusLabels: Record<ModuleStatus, string> = {
 export const boardDisconnected = (board: HashboardTelemetry | undefined) =>
   board?.disconnected ?? (board?.health === "offline" && !board.isolated);
 
-export const boardNeedsPower = (board: HashboardTelemetry | undefined) =>
+const boardNeedsPower = (board: HashboardTelemetry | undefined) =>
   !boardDisconnected(board) &&
   !board?.isolated &&
   (board?.miningStatus === "mining" || board?.miningStatus === "degradedMining");
@@ -24,8 +33,9 @@ export function boardHasHealthIssue(board: HashboardTelemetry | undefined) {
   if (!board) return false;
   if (board.faultSeverity || board.health === "fault" || board.miningStatus === "error") return true;
   if (board.health !== "degraded") return false;
-  // MDK can report degraded health while a board starts, even without an issue.
-  return board.miningStatus !== "poweringOn" || board.faultSeverity !== null || (board.reportedIssueCount ?? 0) > 0;
+  // MDK can report degraded health during startup or firmware flashing without a fault.
+  const canBeTransitional = board.miningStatus === "poweringOn" || board.miningStatus === "unknown";
+  return !canBeTransitional || board.faultSeverity !== null || (board.reportedIssueCount ?? 0) > 0;
 }
 
 export const boardStatus = (board: HashboardTelemetry | undefined): ModuleStatus => {
@@ -59,6 +69,37 @@ export const moduleStatus = (boards: (HashboardTelemetry | undefined)[], hasUnkn
   if (statuses.every((status) => status === "sleeping")) return "sleeping";
   return statuses.every((status) => status === "healthy") ? "healthy" : "attention";
 };
+
+export function modulePsuHealth(
+  module: ModuleNode,
+  psus: TelemetryState["psus"],
+  boards: readonly (HashboardTelemetry | undefined)[],
+  now: number,
+) {
+  const expectsPower = boards.some(boardNeedsPower);
+  const readings = module.psuIds.map((id) => {
+    const health = psuHealth(psus.get(id), now);
+    return { id, health: health === "offline" && !expectsPower ? undefined : health };
+  });
+  const critical = readings.some(({ health }) => health === "fault");
+  const degraded = readings.some(({ health }) => health === "degraded");
+  const offline = readings.some(({ health }) => health === "offline");
+  let severity: FaultSeverity | undefined;
+  if (critical) severity = "critical";
+  else if (degraded || offline) severity = "warning";
+  return { readings, severity, hasFault: critical || degraded };
+}
+
+export function moduleStatusWithPsu<Status extends ModuleStatus>(
+  status: Status,
+  psus: ReturnType<typeof modulePsuHealth>,
+): Status | "attention" | "unknown" {
+  if (psus.severity) return "attention";
+  if (status === "healthy" && (!psus.readings.length || psus.readings.some(({ health }) => health !== "ok"))) {
+    return "unknown";
+  }
+  return status;
+}
 
 export const tankModules = (tank: TankNode, topology: ContainerTopology) =>
   tank.moduleIds

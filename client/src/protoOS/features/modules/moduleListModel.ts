@@ -1,9 +1,10 @@
 import {
   boardHasHealthIssue,
-  boardNeedsPower,
   moduleBoardCoverage,
+  modulePsuHealth,
   moduleStatus,
   type ModuleStatus,
+  moduleStatusWithPsu,
 } from "@/protoOS/features/tanks/tankView";
 import {
   asEntityKey,
@@ -14,7 +15,6 @@ import {
   type TankNode,
   type TelemetryState,
 } from "@/protoOS/store/contract";
-import { psuHealth } from "@/protoOS/store/utils/psuFreshness";
 import type { SortDirection } from "@/shared/components/List/types";
 
 export type ModuleColumn =
@@ -59,12 +59,13 @@ export const buildModuleRows = (
   topology: ContainerTopology,
   telemetry: TelemetryState,
   errors: MinerError[] = [],
-  now?: number,
+  now = Date.now(),
 ): ModuleListItem[] =>
   [...topology.modules.values()].map((module) => {
     const tank = module.tankId ? topology.tanks.get(module.tankId) : undefined;
     const { boards, hasUnknownSlots } = moduleBoardCoverage(module, topology);
     const readings = module.hashboardIds.map((id) => telemetry.hashboards.get(id));
+    const psu = modulePsuHealth(module, telemetry.psus, readings, now);
     const counts = readings.map((reading) => reading?.reportedIssueCount);
     const issuesComplete = !hasUnknownSlots && counts.every((count) => count !== undefined && count !== null);
     const knownCount = counts.reduce<number>((sum, count) => sum + (count ?? 0), 0);
@@ -79,9 +80,11 @@ export const buildModuleRows = (
     const hasErrors =
       knownCount > 0 ||
       readings.some(boardHasHealthIssue) ||
-      [...module.psuIds.map((id) => telemetry.psus.get(id)), ...module.fanIds.map((id) => telemetry.fans.get(id))].some(
-        (reading) => reading?.health === "fault" || reading?.health === "degraded",
-      ) ||
+      psu.hasFault ||
+      module.fanIds.some((id) => {
+        const health = telemetry.fans.get(id)?.health;
+        return health === "fault" || health === "degraded";
+      }) ||
       errors.some(
         (error) =>
           error.severity !== "info" &&
@@ -90,18 +93,13 @@ export const buildModuleRows = (
             (error.component && (componentIds.has(error.component.id) || error.component.owner.id === module.id))),
       );
 
-    const offlinePsuNeedsAttention =
-      module.psuIds.some((id) => {
-        const psu = telemetry.psus.get(id);
-        return psu?.health === "offline" && psuHealth(psu, now) === "offline";
-      }) && readings.some(boardNeedsPower);
     return {
       id: module.id,
       module,
       tank,
       name: moduleName(module, tank),
       position: `${tank?.slot ?? "?"}-${module.location?.moduleSlot === undefined ? "?" : String(module.location.moduleSlot).padStart(2, "0")}`,
-      status: hasErrors || offlinePsuNeedsAttention ? "attention" : moduleStatus(readings, hasUnknownSlots),
+      status: hasErrors ? "attention" : moduleStatusWithPsu(moduleStatus(readings, hasUnknownSlots), psu),
       hasErrors,
       issues: knownCount > 0 ? "present" : issuesComplete ? "none" : "unknown",
       issueCount: knownCount > 0 || issuesComplete ? knownCount : null,

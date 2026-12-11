@@ -19,15 +19,15 @@ describe("module inventory", () => {
     try {
       const store = () => useMinerStore.getState().telemetry;
       store().mergeTelemetry(telemetry);
-      const hasErrors = () => buildModuleRows(topology, store())[0].hasErrors;
+      const hasErrors = (at: number) => buildModuleRows(topology, store(), [], at)[0].hasErrors;
       store().refreshPsuReadings(now);
-      expect(hasErrors()).toBe(true);
+      expect(hasErrors(now)).toBe(true);
       store().refreshPsuReadings(NaN);
-      expect(hasErrors()).toBe(false);
+      expect(hasErrors(NaN)).toBe(false);
       store().refreshPsuReadings(now + 1_000);
-      expect(hasErrors()).toBe(true);
+      expect(hasErrors(now + 1_000)).toBe(true);
       store().refreshPsuReadings(now + 120_000);
-      expect(hasErrors()).toBe(false);
+      expect(hasErrors(now + 120_000)).toBe(false);
     } finally {
       useMinerStore.getState().resetDeviceData();
     }
@@ -122,7 +122,7 @@ describe("module inventory", () => {
     Object.assign(telemetry.psus.get(module.psuIds[0])!, { health: "offline", observedAt: { thermalState: now } });
     const status = (at: number) => buildModuleRows(topology, telemetry, [], at)[0].status;
     expect(status(now)).toBe("attention");
-    expect(status(now + 120_000)).toBe("healthy");
+    expect(status(now + 120_000)).toBe("unknown");
     for (const board of module.hashboardIds) telemetry.hashboards.get(board)!.miningStatus = "stopped";
     expect(status(now)).toBe("sleeping");
   });

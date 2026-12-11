@@ -45,12 +45,15 @@ const Modules = () => {
   const topology = useMinerStore((state) => state.hardware.topology);
   const resource = useMinerStore((state) => state.hardware.resource);
   const telemetry = useMinerStore((state) => state.telemetry);
-  const hasTimedOfflinePsu = useMemo(
-    () => [...telemetry.psus.values()].some((psu) => psu.health === "offline" && psu.observedAt?.thermalState != null),
+  const hasTimedPsuHealth = useMemo(
+    () =>
+      [...telemetry.psus.values()].some(
+        (psu) => psu.observedAt?.thermalState != null || !!psu.rawObservations?.thermalState.length,
+      ),
     [telemetry.psus],
   );
-  const observationTime = usePsuObservationTime(hasTimedOfflinePsu);
-  const offlinePsuTime = hasTimedOfflinePsu ? observationTime : undefined;
+  const observationTime = usePsuObservationTime(hasTimedPsuHealth);
+  const psuTime = hasTimedPsuHealth ? observationTime : undefined;
   const errorsByOwner = useMinerStore((state) => state.minerStatus.errorsByOwner);
   const generation = useMinerStore((state) => state.connectionGeneration);
   const { error } = useTelemetry({ level: TELEMETRY_LEVELS, enabled: !serial });
@@ -62,9 +65,9 @@ const Modules = () => {
   const rows = useMemo(
     () =>
       topology?.kind === "container"
-        ? buildModuleRows(topology, telemetry, [...errorsByOwner.values()].flat(), offlinePsuTime)
+        ? buildModuleRows(topology, telemetry, [...errorsByOwner.values()].flat(), psuTime)
         : [],
-    [topology, telemetry, errorsByOwner, offlinePsuTime],
+    [topology, telemetry, errorsByOwner, psuTime],
   );
   const actions = useModuleActions(rows, topology);
   const poolActions = usePoolAssignmentActions();

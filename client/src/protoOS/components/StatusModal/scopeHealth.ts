@@ -1,10 +1,11 @@
 import {
   boardHasHealthIssue,
-  boardNeedsPower,
   boardStatus,
   moduleBoardCoverage,
+  modulePsuHealth,
   moduleStatus,
   type ModuleStatus,
+  moduleStatusWithPsu,
 } from "@/protoOS/features/tanks/tankView";
 import {
   asEntityKey,
@@ -18,7 +19,6 @@ import {
   type TankId,
   type TelemetryState,
 } from "@/protoOS/store/contract";
-import { psuHealth } from "@/protoOS/store/utils/psuFreshness";
 import { readingStatus } from "@/protoOS/store/utils/readingFreshness";
 
 export type HealthScope = { kind: "container" } | { kind: "tank"; id: TankId } | { kind: "module"; id: ModuleId };
@@ -84,6 +84,7 @@ export function getScopeHealth(
   for (const module of modules) {
     const boards = module.hashboardIds.map((id) => telemetry.hashboards.get(id));
     const { hasUnknownSlots } = moduleBoardCoverage(module, topology);
+    const psus = modulePsuHealth(module, telemetry.psus, boards, now);
     let status = moduleStatus(boards, hasUnknownSlots);
     const partiallyStopped = scopePartiallyStopped || shouldExplainStoppedBoards(boards);
     module.hashboardIds.forEach((id, index) => {
@@ -104,11 +105,8 @@ export function getScopeHealth(
               : "Readings unavailable",
       );
     });
-    if (!module.psuIds.length && status !== "attention" && status !== "offline") status = "unknown";
-    const expectsPower = boards.some(boardNeedsPower);
-    for (const id of module.psuIds) {
-      const health = psuHealth(telemetry.psus.get(id), now);
-      if (health === "offline" && !expectsPower) continue;
+    for (const { id, health } of psus.readings) {
+      if (health === undefined) continue;
       const psuStatus =
         health === "fault" || health === "degraded"
           ? "attention"
@@ -126,12 +124,10 @@ export function getScopeHealth(
             ? "Offline"
             : "Readings unavailable",
       );
-      if (psuStatus === "attention" || psuStatus === "offline") status = "attention";
-      else if (psuStatus === "unknown" && status !== "attention" && status !== "offline") status = "unknown";
     }
     if (scopedErrors.some((error) => error.owner.kind === "module" && error.owner.id === module.id))
       status = "attention";
-    moduleStatuses.set(module.id, status);
+    moduleStatuses.set(module.id, moduleStatusWithPsu(status, psus));
   }
   // Unlocated boards have container ownership; their faults must not disappear
   // when they are removed from physical module summaries.
