@@ -11,7 +11,6 @@ import {
   ProtoOSBundleSource,
   type ProtoOSJob,
   ProtoOSJobState,
-  type UpdateJob,
 } from "@/protoFleet/api/generated/frigateupdate/v1/frigateupdate_pb";
 import { timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import { formatFileSize } from "@/shared/components/FileSizeValue";
@@ -277,17 +276,15 @@ function copyStatus(instance: InstanceProgress): string {
   return `${label}, ${formatFileSize(Number(instance.stagedBytes))} of ${formatFileSize(Number(instance.sizeBytes))}`;
 }
 
-const formatContact = (seconds?: number) => (seconds ? formatTimestamp(seconds, { includeSeconds: true }) : "never");
-
-function controllerSoftwareProgress(instance: InstanceProgress, job: UpdateJob): InstanceProgressView {
+function controllerSoftwareProgress(instance: InstanceProgress): InstanceProgressView {
+  const contact = timestampSeconds(instance.lastContact);
   return {
     status:
       instance.agentPhase === FrigateAgentPhase.UNSPECIFIED
         ? copyStatus(instance)
         : frigateAgentPhaseLabel(instance.agentPhase),
     details: [
-      instance.instanceId === job.driverInstanceId ? "Driving the update" : "",
-      `Last contact ${formatContact(timestampSeconds(instance.lastContact))}`,
+      contact ? `Last contact ${formatTimestamp(contact, { includeSeconds: true })}` : "",
       instance.contactStale ? "No report for over 30 seconds" : "",
       instance.runningVersion ? `Version ${instance.runningVersion}` : "",
     ].filter(Boolean),
@@ -329,7 +326,7 @@ export interface UpdatableKindRules extends PackageKindRules {
    * rules, so for this kind it means nothing until a package is chosen.
    */
   verdictNeedsPackage: boolean;
-  instanceProgress: (instance: InstanceProgress, job: UpdateJob) => InstanceProgressView;
+  instanceProgress: (instance: InstanceProgress) => InstanceProgressView;
   /** The Retry confirmation. Absent when the server refuses Retry for this kind. */
   retryConfirm?: string;
   cancel: { confirm: string; pending: string };

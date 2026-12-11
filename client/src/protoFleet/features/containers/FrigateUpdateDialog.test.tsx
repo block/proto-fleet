@@ -471,6 +471,7 @@ describe("FrigateUpdateDialog", () => {
             instanceId: "frigate-b",
             stageState: InstanceStageState.STAGED,
             agentPhase: FrigateAgentPhase.STOPPED,
+            lastContact: { seconds: 1_800_000_000n, nanos: 0 },
             contactStale: true,
           },
         ],
@@ -482,10 +483,10 @@ describe("FrigateUpdateDialog", () => {
     expect(screen.getByText("1.3.0 to 1.4.0")).toBeInTheDocument();
     const [a, b] = within(screen.getByRole("list", { name: "Controller progress" })).getAllByRole("listitem");
     expect(a).toHaveTextContent("Installed");
-    expect(a).toHaveTextContent("Driving the update");
-    expect(a).toHaveTextContent("Last contact never");
+    expect(a).not.toHaveTextContent("Last contact");
     expect(a).toHaveTextContent("Version 1.3.0");
     expect(b).toHaveTextContent("Software stopped");
+    expect(b).toHaveTextContent(/Last contact \S/);
     expect(b).toHaveTextContent("No report for over 30 seconds");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });

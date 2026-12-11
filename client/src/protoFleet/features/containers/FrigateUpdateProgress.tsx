@@ -171,7 +171,7 @@ export default function FrigateUpdateProgress({
       {job.instances.length > 0 ? (
         <ul aria-label="Controller progress" className="flex flex-col gap-2">
           {job.instances.map((instance) => {
-            const { status, details } = rules.instanceProgress(instance, job);
+            const { status, details } = rules.instanceProgress(instance);
             const instanceFailure =
               instance.errorCode || instance.errorMessage
                 ? describeFrigateError(instance.errorCode, instance.errorMessage)
