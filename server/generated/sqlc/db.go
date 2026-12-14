@@ -2250,12 +2250,6 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listEffectivePermissionsForUserStmt, err = db.PrepareContext(ctx, listEffectivePermissionsForUser); err != nil {
 		return nil, fmt.Errorf("error preparing query ListEffectivePermissionsForUser: %w", err)
 	}
-	if q.listEffectivePermissionsForUserForShareStmt, err = db.PrepareContext(ctx, listEffectivePermissionsForUserForShare); err != nil {
-		return nil, fmt.Errorf("error preparing query ListEffectivePermissionsForUserForShare: %w", err)
-	}
-	if q.listEffectivePermissionsForUserForUpdateStmt, err = db.PrepareContext(ctx, listEffectivePermissionsForUserForUpdate); err != nil {
-		return nil, fmt.Errorf("error preparing query ListEffectivePermissionsForUserForUpdate: %w", err)
-	}
 	if q.listEligibleConfirmationTargetsStmt, err = db.PrepareContext(ctx, listEligibleConfirmationTargets); err != nil {
 		return nil, fmt.Errorf("error preparing query ListEligibleConfirmationTargets: %w", err)
 	}
@@ -3029,6 +3023,18 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.lockMiningGroupStateStmt, err = db.PrepareContext(ctx, lockMiningGroupState); err != nil {
 		return nil, fmt.Errorf("error preparing query LockMiningGroupState: %w", err)
+	}
+	if q.lockPermissionAssignmentsForShareStmt, err = db.PrepareContext(ctx, lockPermissionAssignmentsForShare); err != nil {
+		return nil, fmt.Errorf("error preparing query LockPermissionAssignmentsForShare: %w", err)
+	}
+	if q.lockPermissionAssignmentsForUpdateStmt, err = db.PrepareContext(ctx, lockPermissionAssignmentsForUpdate); err != nil {
+		return nil, fmt.Errorf("error preparing query LockPermissionAssignmentsForUpdate: %w", err)
+	}
+	if q.lockPermissionUserForShareStmt, err = db.PrepareContext(ctx, lockPermissionUserForShare); err != nil {
+		return nil, fmt.Errorf("error preparing query LockPermissionUserForShare: %w", err)
+	}
+	if q.lockPermissionUserForUpdateStmt, err = db.PrepareContext(ctx, lockPermissionUserForUpdate); err != nil {
+		return nil, fmt.Errorf("error preparing query LockPermissionUserForUpdate: %w", err)
 	}
 	if q.lockPoolAssignmentAdoptionSourcesStmt, err = db.PrepareContext(ctx, lockPoolAssignmentAdoptionSources); err != nil {
 		return nil, fmt.Errorf("error preparing query LockPoolAssignmentAdoptionSources: %w", err)
@@ -7810,16 +7816,6 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listEffectivePermissionsForUserStmt: %w", cerr)
 		}
 	}
-	if q.listEffectivePermissionsForUserForShareStmt != nil {
-		if cerr := q.listEffectivePermissionsForUserForShareStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing listEffectivePermissionsForUserForShareStmt: %w", cerr)
-		}
-	}
-	if q.listEffectivePermissionsForUserForUpdateStmt != nil {
-		if cerr := q.listEffectivePermissionsForUserForUpdateStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing listEffectivePermissionsForUserForUpdateStmt: %w", cerr)
-		}
-	}
 	if q.listEligibleConfirmationTargetsStmt != nil {
 		if cerr := q.listEligibleConfirmationTargetsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listEligibleConfirmationTargetsStmt: %w", cerr)
@@ -9108,6 +9104,26 @@ func (q *Queries) Close() error {
 	if q.lockMiningGroupStateStmt != nil {
 		if cerr := q.lockMiningGroupStateStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing lockMiningGroupStateStmt: %w", cerr)
+		}
+	}
+	if q.lockPermissionAssignmentsForShareStmt != nil {
+		if cerr := q.lockPermissionAssignmentsForShareStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing lockPermissionAssignmentsForShareStmt: %w", cerr)
+		}
+	}
+	if q.lockPermissionAssignmentsForUpdateStmt != nil {
+		if cerr := q.lockPermissionAssignmentsForUpdateStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing lockPermissionAssignmentsForUpdateStmt: %w", cerr)
+		}
+	}
+	if q.lockPermissionUserForShareStmt != nil {
+		if cerr := q.lockPermissionUserForShareStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing lockPermissionUserForShareStmt: %w", cerr)
+		}
+	}
+	if q.lockPermissionUserForUpdateStmt != nil {
+		if cerr := q.lockPermissionUserForUpdateStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing lockPermissionUserForUpdateStmt: %w", cerr)
 		}
 	}
 	if q.lockPoolAssignmentAdoptionSourcesStmt != nil {
@@ -11666,8 +11682,6 @@ type Queries struct {
 	listEarlierCurtailmentReservationDevicesStmt                *sql.Stmt
 	listEarlierCurtailmentTopologyReservationScopesStmt         *sql.Stmt
 	listEffectivePermissionsForUserStmt                         *sql.Stmt
-	listEffectivePermissionsForUserForShareStmt                 *sql.Stmt
-	listEffectivePermissionsForUserForUpdateStmt                *sql.Stmt
 	listEligibleConfirmationTargetsStmt                         *sql.Stmt
 	listEnabledCurtailmentAutomationRulesByMQTTSourceStmt       *sql.Stmt
 	listEnabledCurtailmentScheduleRulesStmt                     *sql.Stmt
@@ -11926,6 +11940,10 @@ type Queries struct {
 	lockMinerBindingPairingStmt                                 *sql.Stmt
 	lockMinerBindingRoutesStmt                                  *sql.Stmt
 	lockMiningGroupStateStmt                                    *sql.Stmt
+	lockPermissionAssignmentsForShareStmt                       *sql.Stmt
+	lockPermissionAssignmentsForUpdateStmt                      *sql.Stmt
+	lockPermissionUserForShareStmt                              *sql.Stmt
+	lockPermissionUserForUpdateStmt                             *sql.Stmt
 	lockPoolAssignmentAdoptionSourcesStmt                       *sql.Stmt
 	lockPoolConfigurationStmt                                   *sql.Stmt
 	lockPoolConfigurationImportOrganizationStmt                 *sql.Stmt
@@ -13029,8 +13047,6 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listEarlierCurtailmentReservationDevicesStmt:                q.listEarlierCurtailmentReservationDevicesStmt,
 		listEarlierCurtailmentTopologyReservationScopesStmt:         q.listEarlierCurtailmentTopologyReservationScopesStmt,
 		listEffectivePermissionsForUserStmt:                         q.listEffectivePermissionsForUserStmt,
-		listEffectivePermissionsForUserForShareStmt:                 q.listEffectivePermissionsForUserForShareStmt,
-		listEffectivePermissionsForUserForUpdateStmt:                q.listEffectivePermissionsForUserForUpdateStmt,
 		listEligibleConfirmationTargetsStmt:                         q.listEligibleConfirmationTargetsStmt,
 		listEnabledCurtailmentAutomationRulesByMQTTSourceStmt:       q.listEnabledCurtailmentAutomationRulesByMQTTSourceStmt,
 		listEnabledCurtailmentScheduleRulesStmt:                     q.listEnabledCurtailmentScheduleRulesStmt,
@@ -13289,6 +13305,10 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		lockMinerBindingPairingStmt:                                 q.lockMinerBindingPairingStmt,
 		lockMinerBindingRoutesStmt:                                  q.lockMinerBindingRoutesStmt,
 		lockMiningGroupStateStmt:                                    q.lockMiningGroupStateStmt,
+		lockPermissionAssignmentsForShareStmt:                       q.lockPermissionAssignmentsForShareStmt,
+		lockPermissionAssignmentsForUpdateStmt:                      q.lockPermissionAssignmentsForUpdateStmt,
+		lockPermissionUserForShareStmt:                              q.lockPermissionUserForShareStmt,
+		lockPermissionUserForUpdateStmt:                             q.lockPermissionUserForUpdateStmt,
 		lockPoolAssignmentAdoptionSourcesStmt:                       q.lockPoolAssignmentAdoptionSourcesStmt,
 		lockPoolConfigurationStmt:                                   q.lockPoolConfigurationStmt,
 		lockPoolConfigurationImportOrganizationStmt:                 q.lockPoolConfigurationImportOrganizationStmt,

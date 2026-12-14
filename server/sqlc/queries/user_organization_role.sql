@@ -39,9 +39,9 @@ WHERE id = $1
 
 -- name: GetOrgScopeAssignmentForUser :one
 -- Returns the user's live org-scope assignment_id, role_id, and the role's
--- builtin_key in one round-trip. Takes FOR UPDATE on both the assignment
--- row and the user row so concurrent UpdateUserRole / DeactivateUser
--- calls on the same target serialize correctly:
+-- builtin_key in one round-trip. Locks the user first, then the assignment
+-- with FOR UPDATE so concurrent UpdateUserRole / DeactivateUser calls on
+-- the same target serialize correctly:
 --
 --   - Two UpdateUserRole calls on the same user contend on uor; the
 --     second sees the first's swap and either sees a different current
@@ -52,24 +52,26 @@ WHERE id = $1
 --     pre-tx GetUserByExternalID and this read would leave the assignment
 --     row live (DeactivateUser only touches "user", not uor), so the
 --     swap would proceed against a soft-deleted user and leave stale
---     authz state. Joining "user" with deleted_at IS NULL and locking
---     it forces the swap to surface ErrNoRows once the deactivation
---     commits.
+--     authz state. Locking only active users makes the swap surface
+--     ErrNoRows once the deactivation commits.
+WITH locked_user AS MATERIALIZED (
+    SELECT u.id
+    FROM "user" u
+    WHERE u.id = sqlc.arg(user_id) AND u.deleted_at IS NULL
+    FOR UPDATE OF u
+)
 SELECT
     uor.id           AS assignment_id,
     uor.role_id      AS role_id,
     r.builtin_key    AS role_builtin_key
 FROM user_organization_role uor
-JOIN role r   ON r.id = uor.role_id
-             AND r.organization_id = uor.organization_id
-JOIN "user" u ON u.id = uor.user_id
-WHERE uor.user_id = $1
-  AND uor.organization_id = $2
+JOIN role r ON r.id = uor.role_id AND r.organization_id = uor.organization_id
+WHERE uor.user_id = (SELECT id FROM locked_user)
+  AND uor.organization_id = sqlc.arg(organization_id)
   AND uor.scope_type = 'org'
   AND uor.deleted_at IS NULL
   AND r.deleted_at IS NULL
-  AND u.deleted_at IS NULL
-FOR UPDATE OF uor, u;
+FOR UPDATE OF uor;
 
 -- name: ListAssignmentsForUser :many
 -- Returns every active assignment for a (user, org). The per-request
@@ -105,72 +107,81 @@ WHERE uor.role_id = $1
   AND uor.deleted_at IS NULL
   AND u.deleted_at IS NULL;
 
--- name: ListEffectivePermissionsForUserForUpdate :many
--- Race-safety variant of ListEffectivePermissionsForUser. Same join
--- shape, same row order, same narrowing semantics — but takes
--- FOR NO KEY UPDATE on every row whose mutation can revoke the caller's
--- effective permissions: the assignment row (uor), the caller's user
--- row (u), and the caller's role row (r). Concurrent:
---
---   - UnassignRole / DeleteCustomRole (target = caller's role)
---       blocks on uor / r
---   - DeactivateUser (caller)
---       blocks on u
---   - UpdateCustomRole (target = caller's role, edits role_permission)
---       blocks on r — getRoleInOrg's read inside the mutation tx then
---       sees our lock and waits, so the role_permission delete/insert
---       can't interleave between our recheck and our commit
---
--- The LEFT JOIN sides (role_permission, permission) cannot participate
--- in row locking because they may have no matching row for a
--- zero-permission assignment. We accept that role_permission edits
--- via paths other than UpdateCustomRole (none exist today) would race
--- this check; the practical lock graph through the existing surfaces
--- is closed.
---
--- The non-locking sibling's LEFT JOIN narrowing rule still applies.
-SELECT
-    uor.id          AS assignment_id,
-    uor.role_id     AS role_id,
-    uor.scope_type  AS scope_type,
-    uor.scope_id    AS scope_id,
-    p.key           AS permission_key
-FROM user_organization_role uor
-JOIN role r              ON r.id = uor.role_id
-                        AND r.organization_id = uor.organization_id
-JOIN "user" u            ON u.id = uor.user_id
-LEFT JOIN role_permission rp ON rp.role_id = r.id
-LEFT JOIN permission p       ON p.id = rp.permission_id
-WHERE uor.user_id = $1
-  AND uor.organization_id = $2
-  AND uor.deleted_at IS NULL
-  AND r.deleted_at IS NULL
+-- name: LockPermissionUserForUpdate :one
+-- Both permission checks start at the user row, matching callers that
+-- already hold a user lock. KEY SHARE from foreign keys can still proceed.
+SELECT u.id
+FROM "user" u
+WHERE u.id = sqlc.arg(user_id)
   AND u.deleted_at IS NULL
-ORDER BY uor.id, p.key NULLS FIRST
-FOR NO KEY UPDATE OF uor, u, r;
+  AND EXISTS (
+      SELECT 1 FROM user_organization_role a
+      WHERE a.user_id = u.id AND a.organization_id = sqlc.arg(organization_id)
+        AND a.deleted_at IS NULL
+  )
+FOR NO KEY UPDATE OF u;
 
--- name: ListEffectivePermissionsForUserForShare :many
--- Reporting rechecks may overlap while still excluding assignment revocation,
--- user deactivation and role-permission edits until the report commits.
-SELECT
-    uor.id          AS assignment_id,
-    uor.role_id     AS role_id,
-    uor.scope_type  AS scope_type,
-    uor.scope_id    AS scope_id,
-    p.key           AS permission_key
-FROM user_organization_role uor
-JOIN role r              ON r.id = uor.role_id
-                        AND r.organization_id = uor.organization_id
-JOIN "user" u            ON u.id = uor.user_id
-LEFT JOIN role_permission rp ON rp.role_id = r.id
-LEFT JOIN permission p       ON p.id = rp.permission_id
-WHERE uor.user_id = $1
-  AND uor.organization_id = $2
-  AND uor.deleted_at IS NULL
-  AND r.deleted_at IS NULL
+-- name: LockPermissionUserForShare :one
+SELECT u.id
+FROM "user" u
+WHERE u.id = sqlc.arg(user_id)
   AND u.deleted_at IS NULL
-ORDER BY uor.id, p.key NULLS FIRST
-FOR SHARE OF uor, u, r;
+  AND EXISTS (
+      SELECT 1 FROM user_organization_role a
+      WHERE a.user_id = u.id AND a.organization_id = sqlc.arg(organization_id)
+        AND a.deleted_at IS NULL
+  )
+FOR SHARE OF u;
+
+-- name: LockPermissionAssignmentsForUpdate :many
+-- After locking the user, lock assignments by ID, then roles by ID.
+-- The ARRAY subquery consumes all assignment locks before the role scan
+-- can take locks. Role order must not depend on who was assigned first.
+-- These locks protect the assignment from revocation and the role's
+-- permission rows from edits until the surrounding transaction ends.
+WITH locked_assignments AS MATERIALIZED (
+    SELECT a.id, a.role_id
+    FROM user_organization_role a
+    WHERE a.user_id = sqlc.arg(user_id) AND a.organization_id = sqlc.arg(organization_id)
+      AND a.deleted_at IS NULL
+    ORDER BY a.id
+    FOR NO KEY UPDATE OF a
+),
+locked_roles AS MATERIALIZED (
+    SELECT r.id
+    FROM role r
+    WHERE r.id = ANY(ARRAY(SELECT a.role_id FROM locked_assignments a))
+      AND r.organization_id = sqlc.arg(organization_id) AND r.deleted_at IS NULL
+    ORDER BY r.id
+    FOR NO KEY UPDATE OF r
+)
+SELECT a.id
+FROM locked_assignments a
+JOIN locked_roles r ON r.id = a.role_id
+ORDER BY a.id;
+
+-- name: LockPermissionAssignmentsForShare :many
+-- Same lock order as the update check, with compatible reader locks.
+WITH locked_assignments AS MATERIALIZED (
+    SELECT a.id, a.role_id
+    FROM user_organization_role a
+    WHERE a.user_id = sqlc.arg(user_id) AND a.organization_id = sqlc.arg(organization_id)
+      AND a.deleted_at IS NULL
+    ORDER BY a.id
+    FOR SHARE OF a
+),
+locked_roles AS MATERIALIZED (
+    SELECT r.id
+    FROM role r
+    WHERE r.id = ANY(ARRAY(SELECT a.role_id FROM locked_assignments a))
+      AND r.organization_id = sqlc.arg(organization_id) AND r.deleted_at IS NULL
+    ORDER BY r.id
+    FOR SHARE OF r
+)
+SELECT a.id
+FROM locked_assignments a
+JOIN locked_roles r ON r.id = a.role_id
+ORDER BY a.id;
 
 -- name: ListEffectivePermissionsForUser :many
 -- Single-query resolver source: one row per (assignment, permission)

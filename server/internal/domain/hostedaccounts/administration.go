@@ -146,7 +146,7 @@ func (s *Service) ListChildren(ctx context.Context, actorID, orgID int64, parent
 	if err != nil {
 		return nil, err
 	}
-	if _, err = authorize(ctx, s.queries, actorID, orgID, path, Delegate); err != nil {
+	if _, err = authorizeWithPermissions(ctx, s.queries, actorID, orgID, path, Delegate, authz.LoadEffectiveTx); err != nil {
 		return nil, err
 	}
 	parent := path[len(path)-1]
@@ -156,7 +156,7 @@ func (s *Service) ListChildren(ctx context.Context, actorID, orgID int64, parent
 	// parent's listing keeps its fixed round-trip count.
 	authority := json.RawMessage("[]")
 	if parent.Depth == 0 {
-		permissions, err := hostReadAuthority(ctx, s.queries, actorID, orgID, parent, miningRead)
+		permissions, err := authz.LoadEffectiveTx(ctx, s.queries, actorID, orgID)
 		if err != nil {
 			return nil, err
 		}
@@ -172,7 +172,7 @@ func (s *Service) ListMembers(ctx context.Context, actorID, orgID int64, account
 	if err != nil {
 		return nil, err
 	}
-	if _, err = authorize(ctx, s.queries, actorID, orgID, path, ManageMembers); err != nil {
+	if _, err = authorizeWithPermissions(ctx, s.queries, actorID, orgID, path, ManageMembers, authz.LoadEffectiveTx); err != nil {
 		return nil, err
 	}
 	rows, err := s.queries.ListHostedAccountMembers(ctx, sqlc.ListHostedAccountMembersParams{OrganizationID: orgID, AccountID: path[len(path)-1].ID})
@@ -193,7 +193,7 @@ func (s *Service) FindMember(ctx context.Context, actorID, orgID int64, accountI
 	if err != nil {
 		return 0, err
 	}
-	if _, err = authorize(ctx, s.queries, actorID, orgID, path, ManageMembers); err != nil {
+	if _, err = authorizeWithPermissions(ctx, s.queries, actorID, orgID, path, ManageMembers, authz.LoadEffectiveTx); err != nil {
 		return 0, err
 	}
 	id, err := s.queries.FindHostedAccountMemberByUUID(ctx, sqlc.FindHostedAccountMemberByUUIDParams{OrganizationID: orgID, AccountID: path[len(path)-1].ID, UserID: userID})
@@ -229,14 +229,14 @@ func (s *Service) Rename(ctx context.Context, actorID, orgID int64, accountID, n
 	})
 }
 
-func grantAuthority(ctx context.Context, q sqlc.Querier, actorID, orgID int64, path []Account) (Capabilities, error) {
+func grantAuthority(ctx context.Context, q sqlc.Querier, actorID, orgID int64, path []Account, loadEffective permissionLoader) (Capabilities, error) {
 	// Host policy administration may explicitly grant access. It confers no
 	// private access before that grant is written and audited.
 	live, err := q.HasHostedAccountHostAuthority(ctx, sqlc.HasHostedAccountHostAuthorityParams{UserID: actorID, OrganizationID: orgID})
 	if err != nil {
 		return 0, err
 	}
-	effective, err := authz.LoadEffectiveForUpdate(ctx, q, actorID, orgID)
+	effective, err := loadEffective(ctx, q, actorID, orgID)
 	if err != nil {
 		return 0, err
 	}
@@ -248,7 +248,7 @@ func grantAuthority(ctx context.Context, q sqlc.Querier, actorID, orgID int64, p
 		}
 		return ceiling, nil
 	}
-	return authorize(ctx, q, actorID, orgID, path, ManageMembers)
+	return authorizeWithPermissions(ctx, q, actorID, orgID, path, ManageMembers, loadEffective)
 }
 
 func ancestor(path []Account, accountID string) (Account, error) {
@@ -265,7 +265,7 @@ func (s *Service) ListAncestorGrants(ctx context.Context, actorID, orgID int64, 
 	if err != nil {
 		return nil, err
 	}
-	if _, err = grantAuthority(ctx, s.queries, actorID, orgID, path); err != nil {
+	if _, err = grantAuthority(ctx, s.queries, actorID, orgID, path, authz.LoadEffectiveTx); err != nil {
 		return nil, err
 	}
 	rows, err := s.queries.ListHostedAccountAncestorGrants(ctx, sqlc.ListHostedAccountAncestorGrantsParams{OrganizationID: orgID, AccountID: path[len(path)-1].ID})
@@ -304,7 +304,7 @@ func (s *Service) changeAncestorGrant(ctx context.Context, actorID, orgID int64,
 		if err != nil {
 			return err
 		}
-		ceiling, err := grantAuthority(ctx, q, actorID, orgID, path)
+		ceiling, err := grantAuthority(ctx, q, actorID, orgID, path, authz.LoadEffectiveForUpdate)
 		if err != nil {
 			return err
 		}

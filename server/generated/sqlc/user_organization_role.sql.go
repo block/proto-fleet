@@ -143,26 +143,29 @@ func (q *Queries) GetAssignmentByID(ctx context.Context, id int64) (UserOrganiza
 }
 
 const getOrgScopeAssignmentForUser = `-- name: GetOrgScopeAssignmentForUser :one
+WITH locked_user AS MATERIALIZED (
+    SELECT u.id
+    FROM "user" u
+    WHERE u.id = $2 AND u.deleted_at IS NULL
+    FOR UPDATE OF u
+)
 SELECT
     uor.id           AS assignment_id,
     uor.role_id      AS role_id,
     r.builtin_key    AS role_builtin_key
 FROM user_organization_role uor
-JOIN role r   ON r.id = uor.role_id
-             AND r.organization_id = uor.organization_id
-JOIN "user" u ON u.id = uor.user_id
-WHERE uor.user_id = $1
-  AND uor.organization_id = $2
+JOIN role r ON r.id = uor.role_id AND r.organization_id = uor.organization_id
+WHERE uor.user_id = (SELECT id FROM locked_user)
+  AND uor.organization_id = $1
   AND uor.scope_type = 'org'
   AND uor.deleted_at IS NULL
   AND r.deleted_at IS NULL
-  AND u.deleted_at IS NULL
-FOR UPDATE OF uor, u
+FOR UPDATE OF uor
 `
 
 type GetOrgScopeAssignmentForUserParams struct {
-	UserID         int64
 	OrganizationID int64
+	UserID         int64
 }
 
 type GetOrgScopeAssignmentForUserRow struct {
@@ -172,9 +175,9 @@ type GetOrgScopeAssignmentForUserRow struct {
 }
 
 // Returns the user's live org-scope assignment_id, role_id, and the role's
-// builtin_key in one round-trip. Takes FOR UPDATE on both the assignment
-// row and the user row so concurrent UpdateUserRole / DeactivateUser
-// calls on the same target serialize correctly:
+// builtin_key in one round-trip. Locks the user first, then the assignment
+// with FOR UPDATE so concurrent UpdateUserRole / DeactivateUser calls on
+// the same target serialize correctly:
 //
 //   - Two UpdateUserRole calls on the same user contend on uor; the
 //     second sees the first's swap and either sees a different current
@@ -185,11 +188,10 @@ type GetOrgScopeAssignmentForUserRow struct {
 //     pre-tx GetUserByExternalID and this read would leave the assignment
 //     row live (DeactivateUser only touches "user", not uor), so the
 //     swap would proceed against a soft-deleted user and leave stale
-//     authz state. Joining "user" with deleted_at IS NULL and locking
-//     it forces the swap to surface ErrNoRows once the deactivation
-//     commits.
+//     authz state. Locking only active users makes the swap surface
+//     ErrNoRows once the deactivation commits.
 func (q *Queries) GetOrgScopeAssignmentForUser(ctx context.Context, arg GetOrgScopeAssignmentForUserParams) (GetOrgScopeAssignmentForUserRow, error) {
-	row := q.queryRow(ctx, q.getOrgScopeAssignmentForUserStmt, getOrgScopeAssignmentForUser, arg.UserID, arg.OrganizationID)
+	row := q.queryRow(ctx, q.getOrgScopeAssignmentForUserStmt, getOrgScopeAssignmentForUser, arg.OrganizationID, arg.UserID)
 	var i GetOrgScopeAssignmentForUserRow
 	err := row.Scan(&i.AssignmentID, &i.RoleID, &i.RoleBuiltinKey)
 	return i, err
@@ -374,159 +376,6 @@ func (q *Queries) ListEffectivePermissionsForUser(ctx context.Context, arg ListE
 	return items, nil
 }
 
-const listEffectivePermissionsForUserForShare = `-- name: ListEffectivePermissionsForUserForShare :many
-SELECT
-    uor.id          AS assignment_id,
-    uor.role_id     AS role_id,
-    uor.scope_type  AS scope_type,
-    uor.scope_id    AS scope_id,
-    p.key           AS permission_key
-FROM user_organization_role uor
-JOIN role r              ON r.id = uor.role_id
-                        AND r.organization_id = uor.organization_id
-JOIN "user" u            ON u.id = uor.user_id
-LEFT JOIN role_permission rp ON rp.role_id = r.id
-LEFT JOIN permission p       ON p.id = rp.permission_id
-WHERE uor.user_id = $1
-  AND uor.organization_id = $2
-  AND uor.deleted_at IS NULL
-  AND r.deleted_at IS NULL
-  AND u.deleted_at IS NULL
-ORDER BY uor.id, p.key NULLS FIRST
-FOR SHARE OF uor, u, r
-`
-
-type ListEffectivePermissionsForUserForShareParams struct {
-	UserID         int64
-	OrganizationID int64
-}
-
-type ListEffectivePermissionsForUserForShareRow struct {
-	AssignmentID  int64
-	RoleID        int64
-	ScopeType     string
-	ScopeID       sql.NullInt64
-	PermissionKey sql.NullString
-}
-
-// Reporting rechecks may overlap while still excluding assignment revocation,
-// user deactivation and role-permission edits until the report commits.
-func (q *Queries) ListEffectivePermissionsForUserForShare(ctx context.Context, arg ListEffectivePermissionsForUserForShareParams) ([]ListEffectivePermissionsForUserForShareRow, error) {
-	rows, err := q.query(ctx, q.listEffectivePermissionsForUserForShareStmt, listEffectivePermissionsForUserForShare, arg.UserID, arg.OrganizationID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListEffectivePermissionsForUserForShareRow
-	for rows.Next() {
-		var i ListEffectivePermissionsForUserForShareRow
-		if err := rows.Scan(
-			&i.AssignmentID,
-			&i.RoleID,
-			&i.ScopeType,
-			&i.ScopeID,
-			&i.PermissionKey,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listEffectivePermissionsForUserForUpdate = `-- name: ListEffectivePermissionsForUserForUpdate :many
-SELECT
-    uor.id          AS assignment_id,
-    uor.role_id     AS role_id,
-    uor.scope_type  AS scope_type,
-    uor.scope_id    AS scope_id,
-    p.key           AS permission_key
-FROM user_organization_role uor
-JOIN role r              ON r.id = uor.role_id
-                        AND r.organization_id = uor.organization_id
-JOIN "user" u            ON u.id = uor.user_id
-LEFT JOIN role_permission rp ON rp.role_id = r.id
-LEFT JOIN permission p       ON p.id = rp.permission_id
-WHERE uor.user_id = $1
-  AND uor.organization_id = $2
-  AND uor.deleted_at IS NULL
-  AND r.deleted_at IS NULL
-  AND u.deleted_at IS NULL
-ORDER BY uor.id, p.key NULLS FIRST
-FOR NO KEY UPDATE OF uor, u, r
-`
-
-type ListEffectivePermissionsForUserForUpdateParams struct {
-	UserID         int64
-	OrganizationID int64
-}
-
-type ListEffectivePermissionsForUserForUpdateRow struct {
-	AssignmentID  int64
-	RoleID        int64
-	ScopeType     string
-	ScopeID       sql.NullInt64
-	PermissionKey sql.NullString
-}
-
-// Race-safety variant of ListEffectivePermissionsForUser. Same join
-// shape, same row order, same narrowing semantics — but takes
-// FOR NO KEY UPDATE on every row whose mutation can revoke the caller's
-// effective permissions: the assignment row (uor), the caller's user
-// row (u), and the caller's role row (r). Concurrent:
-//
-//   - UnassignRole / DeleteCustomRole (target = caller's role)
-//     blocks on uor / r
-//   - DeactivateUser (caller)
-//     blocks on u
-//   - UpdateCustomRole (target = caller's role, edits role_permission)
-//     blocks on r — getRoleInOrg's read inside the mutation tx then
-//     sees our lock and waits, so the role_permission delete/insert
-//     can't interleave between our recheck and our commit
-//
-// The LEFT JOIN sides (role_permission, permission) cannot participate
-// in row locking because they may have no matching row for a
-// zero-permission assignment. We accept that role_permission edits
-// via paths other than UpdateCustomRole (none exist today) would race
-// this check; the practical lock graph through the existing surfaces
-// is closed.
-//
-// The non-locking sibling's LEFT JOIN narrowing rule still applies.
-func (q *Queries) ListEffectivePermissionsForUserForUpdate(ctx context.Context, arg ListEffectivePermissionsForUserForUpdateParams) ([]ListEffectivePermissionsForUserForUpdateRow, error) {
-	rows, err := q.query(ctx, q.listEffectivePermissionsForUserForUpdateStmt, listEffectivePermissionsForUserForUpdate, arg.UserID, arg.OrganizationID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListEffectivePermissionsForUserForUpdateRow
-	for rows.Next() {
-		var i ListEffectivePermissionsForUserForUpdateRow
-		if err := rows.Scan(
-			&i.AssignmentID,
-			&i.RoleID,
-			&i.ScopeType,
-			&i.ScopeID,
-			&i.PermissionKey,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockAndCountOrgScopeSuperAdmins = `-- name: LockAndCountOrgScopeSuperAdmins :one
 WITH locked_super_admins AS (
     SELECT uor.id
@@ -567,6 +416,166 @@ func (q *Queries) LockAndCountOrgScopeSuperAdmins(ctx context.Context, organizat
 	var super_admin_count int64
 	err := row.Scan(&super_admin_count)
 	return super_admin_count, err
+}
+
+const lockPermissionAssignmentsForShare = `-- name: LockPermissionAssignmentsForShare :many
+WITH locked_assignments AS MATERIALIZED (
+    SELECT a.id, a.role_id
+    FROM user_organization_role a
+    WHERE a.user_id = $1 AND a.organization_id = $2
+      AND a.deleted_at IS NULL
+    ORDER BY a.id
+    FOR SHARE OF a
+),
+locked_roles AS MATERIALIZED (
+    SELECT r.id
+    FROM role r
+    WHERE r.id = ANY(ARRAY(SELECT a.role_id FROM locked_assignments a))
+      AND r.organization_id = $2 AND r.deleted_at IS NULL
+    ORDER BY r.id
+    FOR SHARE OF r
+)
+SELECT a.id
+FROM locked_assignments a
+JOIN locked_roles r ON r.id = a.role_id
+ORDER BY a.id
+`
+
+type LockPermissionAssignmentsForShareParams struct {
+	UserID         int64
+	OrganizationID int64
+}
+
+// Same lock order as the update check, with compatible reader locks.
+func (q *Queries) LockPermissionAssignmentsForShare(ctx context.Context, arg LockPermissionAssignmentsForShareParams) ([]int64, error) {
+	rows, err := q.query(ctx, q.lockPermissionAssignmentsForShareStmt, lockPermissionAssignmentsForShare, arg.UserID, arg.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockPermissionAssignmentsForUpdate = `-- name: LockPermissionAssignmentsForUpdate :many
+WITH locked_assignments AS MATERIALIZED (
+    SELECT a.id, a.role_id
+    FROM user_organization_role a
+    WHERE a.user_id = $1 AND a.organization_id = $2
+      AND a.deleted_at IS NULL
+    ORDER BY a.id
+    FOR NO KEY UPDATE OF a
+),
+locked_roles AS MATERIALIZED (
+    SELECT r.id
+    FROM role r
+    WHERE r.id = ANY(ARRAY(SELECT a.role_id FROM locked_assignments a))
+      AND r.organization_id = $2 AND r.deleted_at IS NULL
+    ORDER BY r.id
+    FOR NO KEY UPDATE OF r
+)
+SELECT a.id
+FROM locked_assignments a
+JOIN locked_roles r ON r.id = a.role_id
+ORDER BY a.id
+`
+
+type LockPermissionAssignmentsForUpdateParams struct {
+	UserID         int64
+	OrganizationID int64
+}
+
+// After locking the user, lock assignments by ID, then roles by ID.
+// The ARRAY subquery consumes all assignment locks before the role scan
+// can take locks. Role order must not depend on who was assigned first.
+// These locks protect the assignment from revocation and the role's
+// permission rows from edits until the surrounding transaction ends.
+func (q *Queries) LockPermissionAssignmentsForUpdate(ctx context.Context, arg LockPermissionAssignmentsForUpdateParams) ([]int64, error) {
+	rows, err := q.query(ctx, q.lockPermissionAssignmentsForUpdateStmt, lockPermissionAssignmentsForUpdate, arg.UserID, arg.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockPermissionUserForShare = `-- name: LockPermissionUserForShare :one
+SELECT u.id
+FROM "user" u
+WHERE u.id = $1
+  AND u.deleted_at IS NULL
+  AND EXISTS (
+      SELECT 1 FROM user_organization_role a
+      WHERE a.user_id = u.id AND a.organization_id = $2
+        AND a.deleted_at IS NULL
+  )
+FOR SHARE OF u
+`
+
+type LockPermissionUserForShareParams struct {
+	UserID         int64
+	OrganizationID int64
+}
+
+func (q *Queries) LockPermissionUserForShare(ctx context.Context, arg LockPermissionUserForShareParams) (int64, error) {
+	row := q.queryRow(ctx, q.lockPermissionUserForShareStmt, lockPermissionUserForShare, arg.UserID, arg.OrganizationID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const lockPermissionUserForUpdate = `-- name: LockPermissionUserForUpdate :one
+SELECT u.id
+FROM "user" u
+WHERE u.id = $1
+  AND u.deleted_at IS NULL
+  AND EXISTS (
+      SELECT 1 FROM user_organization_role a
+      WHERE a.user_id = u.id AND a.organization_id = $2
+        AND a.deleted_at IS NULL
+  )
+FOR NO KEY UPDATE OF u
+`
+
+type LockPermissionUserForUpdateParams struct {
+	UserID         int64
+	OrganizationID int64
+}
+
+// Both permission checks start at the user row, matching callers that
+// already hold a user lock. KEY SHARE from foreign keys can still proceed.
+func (q *Queries) LockPermissionUserForUpdate(ctx context.Context, arg LockPermissionUserForUpdateParams) (int64, error) {
+	row := q.queryRow(ctx, q.lockPermissionUserForUpdateStmt, lockPermissionUserForUpdate, arg.UserID, arg.OrganizationID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const unassignRole = `-- name: UnassignRole :exec

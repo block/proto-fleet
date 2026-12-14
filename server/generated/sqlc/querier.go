@@ -1140,9 +1140,9 @@ type Querier interface {
 	GetOrgDeviceStatusHourlyAggregates(ctx context.Context, arg GetOrgDeviceStatusHourlyAggregatesParams) ([]DeviceStatusHourly, error)
 	GetOrgFleetMetricRollups(ctx context.Context, arg GetOrgFleetMetricRollupsParams) ([]GetOrgFleetMetricRollupsRow, error)
 	// Returns the user's live org-scope assignment_id, role_id, and the role's
-	// builtin_key in one round-trip. Takes FOR UPDATE on both the assignment
-	// row and the user row so concurrent UpdateUserRole / DeactivateUser
-	// calls on the same target serialize correctly:
+	// builtin_key in one round-trip. Locks the user first, then the assignment
+	// with FOR UPDATE so concurrent UpdateUserRole / DeactivateUser calls on
+	// the same target serialize correctly:
 	//
 	//   - Two UpdateUserRole calls on the same user contend on uor; the
 	//     second sees the first's swap and either sees a different current
@@ -1153,9 +1153,8 @@ type Querier interface {
 	//     pre-tx GetUserByExternalID and this read would leave the assignment
 	//     row live (DeactivateUser only touches "user", not uor), so the
 	//     swap would proceed against a soft-deleted user and leave stale
-	//     authz state. Joining "user" with deleted_at IS NULL and locking
-	//     it forces the swap to surface ErrNoRows once the deactivation
-	//     commits.
+	//     authz state. Locking only active users makes the swap surface
+	//     ErrNoRows once the deactivation commits.
 	GetOrgScopeAssignmentForUser(ctx context.Context, arg GetOrgScopeAssignmentForUserParams) (GetOrgScopeAssignmentForUserRow, error)
 	GetOrganizationByID(ctx context.Context, id int64) (Organization, error)
 	GetOrganizationByName(ctx context.Context, name string) (Organization, error)
@@ -1699,33 +1698,6 @@ type Querier interface {
 	// with this narrowing rule: site-scope assignment overrides the
 	// org grant at that site; site-scope absence falls back to org-scope.
 	ListEffectivePermissionsForUser(ctx context.Context, arg ListEffectivePermissionsForUserParams) ([]ListEffectivePermissionsForUserRow, error)
-	// Reporting rechecks may overlap while still excluding assignment revocation,
-	// user deactivation and role-permission edits until the report commits.
-	ListEffectivePermissionsForUserForShare(ctx context.Context, arg ListEffectivePermissionsForUserForShareParams) ([]ListEffectivePermissionsForUserForShareRow, error)
-	// Race-safety variant of ListEffectivePermissionsForUser. Same join
-	// shape, same row order, same narrowing semantics — but takes
-	// FOR NO KEY UPDATE on every row whose mutation can revoke the caller's
-	// effective permissions: the assignment row (uor), the caller's user
-	// row (u), and the caller's role row (r). Concurrent:
-	//
-	//   - UnassignRole / DeleteCustomRole (target = caller's role)
-	//       blocks on uor / r
-	//   - DeactivateUser (caller)
-	//       blocks on u
-	//   - UpdateCustomRole (target = caller's role, edits role_permission)
-	//       blocks on r — getRoleInOrg's read inside the mutation tx then
-	//       sees our lock and waits, so the role_permission delete/insert
-	//       can't interleave between our recheck and our commit
-	//
-	// The LEFT JOIN sides (role_permission, permission) cannot participate
-	// in row locking because they may have no matching row for a
-	// zero-permission assignment. We accept that role_permission edits
-	// via paths other than UpdateCustomRole (none exist today) would race
-	// this check; the practical lock graph through the existing surfaces
-	// is closed.
-	//
-	// The non-locking sibling's LEFT JOIN narrowing rule still applies.
-	ListEffectivePermissionsForUserForUpdate(ctx context.Context, arg ListEffectivePermissionsForUserForUpdateParams) ([]ListEffectivePermissionsForUserForUpdateRow, error)
 	// System-scope (no org filter); reconciler-only fast-path confirmation read.
 	// MUST NOT be exposed through any RPC handler.
 	//
@@ -2423,6 +2395,18 @@ type Querier interface {
 	LockMinerBindingPairing(ctx context.Context, deviceID int64) ([]int64, error)
 	LockMinerBindingRoutes(ctx context.Context, deviceID int64) ([]int64, error)
 	LockMiningGroupState(ctx context.Context, arg LockMiningGroupStateParams) (ContainerMiningGroupState, error)
+	// Same lock order as the update check, with compatible reader locks.
+	LockPermissionAssignmentsForShare(ctx context.Context, arg LockPermissionAssignmentsForShareParams) ([]int64, error)
+	// After locking the user, lock assignments by ID, then roles by ID.
+	// The ARRAY subquery consumes all assignment locks before the role scan
+	// can take locks. Role order must not depend on who was assigned first.
+	// These locks protect the assignment from revocation and the role's
+	// permission rows from edits until the surrounding transaction ends.
+	LockPermissionAssignmentsForUpdate(ctx context.Context, arg LockPermissionAssignmentsForUpdateParams) ([]int64, error)
+	LockPermissionUserForShare(ctx context.Context, arg LockPermissionUserForShareParams) (int64, error)
+	// Both permission checks start at the user row, matching callers that
+	// already hold a user lock. KEY SHARE from foreign keys can still proceed.
+	LockPermissionUserForUpdate(ctx context.Context, arg LockPermissionUserForUpdateParams) (int64, error)
 	LockPoolAssignmentAdoptionSources(ctx context.Context) error
 	LockPoolConfiguration(ctx context.Context, arg LockPoolConfigurationParams) (PoolConfiguration, error)
 	// Preserve serialization without blocking foreign-key KEY SHARE admission.

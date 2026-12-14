@@ -8300,30 +8300,6 @@ func (q *retryingQuerier) ListEffectivePermissionsForUser(ctx context.Context, a
 	return result, err
 }
 
-func (q *retryingQuerier) ListEffectivePermissionsForUserForShare(ctx context.Context, arg ListEffectivePermissionsForUserForShareParams) ([]ListEffectivePermissionsForUserForShareRow, error) {
-	var result []ListEffectivePermissionsForUserForShareRow
-	err := q.retrier.RetryQuery(ctx, "ListEffectivePermissionsForUserForShare", func() error {
-		callResult, callErr := q.next.ListEffectivePermissionsForUserForShare(ctx, arg)
-		if callErr == nil {
-			result = callResult
-		}
-		return callErr
-	})
-	return result, err
-}
-
-func (q *retryingQuerier) ListEffectivePermissionsForUserForUpdate(ctx context.Context, arg ListEffectivePermissionsForUserForUpdateParams) ([]ListEffectivePermissionsForUserForUpdateRow, error) {
-	var result []ListEffectivePermissionsForUserForUpdateRow
-	err := q.retrier.RetryQuery(ctx, "ListEffectivePermissionsForUserForUpdate", func() error {
-		callResult, callErr := q.next.ListEffectivePermissionsForUserForUpdate(ctx, arg)
-		if callErr == nil {
-			result = callResult
-		}
-		return callErr
-	})
-	return result, err
-}
-
 func (q *retryingQuerier) ListEligibleConfirmationTargets(ctx context.Context, arg ListEligibleConfirmationTargetsParams) ([]ListEligibleConfirmationTargetsRow, error) {
 	var result []ListEligibleConfirmationTargetsRow
 	err := q.retrier.RetryQuery(ctx, "ListEligibleConfirmationTargets", func() error {
@@ -11286,6 +11262,54 @@ func (q *retryingQuerier) LockMiningGroupState(ctx context.Context, arg LockMini
 	var result ContainerMiningGroupState
 	err := q.retrier.RetryQuery(ctx, "LockMiningGroupState", func() error {
 		callResult, callErr := q.next.LockMiningGroupState(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) LockPermissionAssignmentsForShare(ctx context.Context, arg LockPermissionAssignmentsForShareParams) ([]int64, error) {
+	var result []int64
+	err := q.retrier.RetryQuery(ctx, "LockPermissionAssignmentsForShare", func() error {
+		callResult, callErr := q.next.LockPermissionAssignmentsForShare(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) LockPermissionAssignmentsForUpdate(ctx context.Context, arg LockPermissionAssignmentsForUpdateParams) ([]int64, error) {
+	var result []int64
+	err := q.retrier.RetryQuery(ctx, "LockPermissionAssignmentsForUpdate", func() error {
+		callResult, callErr := q.next.LockPermissionAssignmentsForUpdate(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) LockPermissionUserForShare(ctx context.Context, arg LockPermissionUserForShareParams) (int64, error) {
+	var result int64
+	err := q.retrier.RetryQuery(ctx, "LockPermissionUserForShare", func() error {
+		callResult, callErr := q.next.LockPermissionUserForShare(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) LockPermissionUserForUpdate(ctx context.Context, arg LockPermissionUserForUpdateParams) (int64, error) {
+	var result int64
+	err := q.retrier.RetryQuery(ctx, "LockPermissionUserForUpdate", func() error {
+		callResult, callErr := q.next.LockPermissionUserForUpdate(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}

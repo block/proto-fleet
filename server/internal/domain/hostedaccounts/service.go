@@ -368,7 +368,9 @@ func authorizeForRead(ctx context.Context, q sqlc.Querier, actorID, orgID int64,
 	return authorizeWithPermissions(ctx, q, actorID, orgID, path, required, authz.LoadEffectiveForShare)
 }
 
-func authorizeWithPermissions(ctx context.Context, q sqlc.Querier, actorID, orgID int64, path []sqlc.HostedAccount, required Capabilities, loadEffective func(context.Context, sqlc.Querier, int64, int64) (*authz.EffectivePermissions, error)) (Capabilities, error) {
+type permissionLoader func(context.Context, sqlc.Querier, int64, int64) (*authz.EffectivePermissions, error)
+
+func authorizeWithPermissions(ctx context.Context, q sqlc.Querier, actorID, orgID int64, path []sqlc.HostedAccount, required Capabilities, loadEffective permissionLoader) (Capabilities, error) {
 	ceiling := AllCapabilities
 	for _, account := range path {
 		if account.Suspended {

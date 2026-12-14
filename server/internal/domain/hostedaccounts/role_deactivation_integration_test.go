@@ -71,14 +71,14 @@ func TestRoleReplacementCompletesWhileDeactivationWaits(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("deactivation did not acquire the organization lock")
 	}
-	// Observe permission parity waiting on the same assignment lock,
+	// Observe admission waiting on the target's user lock,
 	// rather than relying on goroutine timing.
 	require.Eventually(t, func() bool {
 		var blocked bool
 		err := f.db.QueryRowContext(ctx, `SELECT EXISTS (
 			SELECT 1 FROM pg_stat_activity
 			WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))
-			AND query LIKE '%ListEffectivePermissionsForUserForUpdate%'
+			AND query LIKE '%LockActiveHostedAccountUser :one%'
 		)`, rolePID).Scan(&blocked)
 		return err == nil && blocked
 	}, 3*time.Second, 10*time.Millisecond)

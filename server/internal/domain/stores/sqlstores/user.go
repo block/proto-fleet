@@ -428,6 +428,14 @@ func (s *SQLUserStore) GetActiveUserRoleNameForUpdate(ctx context.Context, userI
 	if q == nil {
 		return "", fleeterror.NewInternalError("active organization role lookup requires a transaction")
 	}
+	if _, err := q.LockHostedAccountOrganization(ctx, organizationID); err != nil {
+		return "", err
+	}
+	// Lock the user before the role, then read the role in a fresh
+	// statement in case a concurrent role replacement held the user lock.
+	if _, err := q.LockActiveHostedAccountUser(ctx, sqlc.LockActiveHostedAccountUserParams{ID: userID, OrganizationID: organizationID}); err != nil {
+		return "", err
+	}
 	return q.GetActiveUserRoleNameForUpdate(ctx, sqlc.GetActiveUserRoleNameForUpdateParams{
 		UserID: userID, OrganizationID: organizationID,
 	})
