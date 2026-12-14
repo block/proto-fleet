@@ -72,7 +72,7 @@
     "@typescript/native": "npm:typescript@7.0.2",
     "@vitejs/plugin-react": "6.3.0",
     "concurrently": "10.0.7",
-    "eslint": "10.15.0",
+    "eslint": "10.17.0",
     "eslint-config-prettier": "10.1.8",
     "eslint-plugin-import-x": "4.18.1",
     "eslint-plugin-jsx-a11y": "6.10.2",
@@ -102,6 +102,6 @@
     "@joshwooding/vite-plugin-react-docgen-typescript": {
       "glob": "14.0.6"
     },
-    "eslint": "10.15.0"
+    "eslint": "10.17.0"
   }
 }
