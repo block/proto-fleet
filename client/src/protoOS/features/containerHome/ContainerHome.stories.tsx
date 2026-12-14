@@ -4,6 +4,7 @@ import ContainerMetricView from "./components/ContainerMetricView";
 import ContainerOverviewView from "./components/ContainerOverviewView";
 import type { HomeChartMode, HomeHistory, HomeReading, HomeSeries, ModuleGrid, OverviewModuleStatus } from "./types";
 import type { Duration } from "@/shared/components/DurationSelector";
+import { ct1ModulePosition } from "@/shared/utils/ct1ModulePosition";
 
 const end = Date.parse("2026-09-15T12:00:00Z");
 const colors = ["#ff7626", "#783bf0", "#258fbf", "var(--color-core-primary-fill)", "#ff3344"];
@@ -217,11 +218,11 @@ const overviewGrid: ModuleGrid = {
       return {
         id: `${tank}-${index}`,
         label: String(index + 1).padStart(2, "0"),
-        position: { column: Math.floor(index / 2) + 1, row: (index % 2) + 1 },
+        position: ct1ModulePosition(index + 1),
         name: `Tank ${tank} module ${index + 1}`,
         to: `/modules/${tank}/${index + 1}`,
         state,
-        boards: state === "attention" ? ["healthy", "attention", "healthy"] : [state, state, state],
+        boards: state === "attention" ? ["unknown", "attention", "healthy"] : [state, state, state],
       };
     }),
   })),

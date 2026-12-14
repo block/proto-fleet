@@ -157,6 +157,9 @@ func TestGenerateSecrets(t *testing.T) {
 			t.Fatalf("generated Fleet environment does not contain %s", key)
 		}
 	}
+	if strings.Contains(string(offlineFleetEnvironment), "AUTH_CLIENT_SECRET_KEY=") {
+		t.Fatal("generated Fleet environment contains the retired auth secret")
+	}
 	for _, node := range []string{"ha-a", "ha-b"} {
 		nodeFleetEnvironment, err := os.ReadFile(filepath.Join(output, node, fleetEnvironmentFile))
 		if err != nil {

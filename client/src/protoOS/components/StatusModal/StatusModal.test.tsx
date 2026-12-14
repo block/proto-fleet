@@ -362,7 +362,7 @@ test("uses the container modal while container topology is still loading", () =>
 test.each([
   { observation: "Sleeping", miningStatus: "stopped", isolated: false, statusLabel: "Stopped" },
   { observation: "Sleeping", miningStatus: "curtailed", isolated: false, statusLabel: "Curtailed" },
-  { observation: "Isolated", miningStatus: "stopped", isolated: true, statusLabel: "Stopped" },
+  { observation: "Sleeping", miningStatus: "stopped", isolated: true, statusLabel: "Stopped" },
 ] as const)(
   "retains $statusLabel / $observation details and updates them on recovery",
   ({ observation, miningStatus, isolated, statusLabel }) => {

@@ -87,16 +87,16 @@ test("marks module, tank, and container health unknown when a module has no PSU"
   }
 });
 
-test.each([
-  ["fault", "attention"],
-  ["offline", "offline"],
-] as const)("does not let a missing PSU suppress %s hashboard health", (health, expectedStatus) => {
+test.each(["fault", "offline"] as const)("does not let a missing PSU suppress %s hashboard health", (health) => {
   const initial = storeModuleFixture();
   const topology = initial.hardware.topology as ContainerTopology;
   const tank = [...topology.tanks.values()][0];
   const module = topology.modules.get(tank.moduleIds[0])!;
   useMinerStore.setState((state) => {
-    state.telemetry.hashboards.get(module.hashboardIds[0])!.health = health;
+    Object.assign(state.telemetry.hashboards.get(module.hashboardIds[0])!, {
+      health,
+      disconnected: health === "offline",
+    });
   });
   const { hardware, telemetry } = useMinerStore.getState();
 
@@ -107,8 +107,100 @@ test.each([
   ] as const) {
     const result = getScopeHealth(scope, hardware, telemetry, [])!;
     expect(result.title).toBe("Needs attention");
-    expect(result.moduleStatuses.get(module.id)).toBe(expectedStatus);
+    expect(result.moduleStatuses.get(module.id)).toBe("attention");
   }
+});
+
+test("requires offline readings for every mapped board and checks for omitted positions", () => {
+  const { hardware, telemetry, topology } = tanksFixture(1, 1);
+  const module = [...topology.modules.values()][0];
+  const [board, ...removed] = module.hashboardIds;
+  Object.assign(telemetry.hashboards.get(board)!, { disconnected: true, health: "offline", miningStatus: "unknown" });
+  for (const id of removed) {
+    topology.hashboards.delete(id);
+    telemetry.hashboards.delete(id);
+  }
+  module.hashboardIds = [board];
+  module.unmappedHashboardSlots = [2];
+  const scope = { kind: "module" as const, id: module.id };
+  const getStatus = () => getScopeHealth(scope, hardware, telemetry, [])!.moduleStatuses.get(module.id);
+
+  expect(getStatus()).toBe("unknown");
+  module.unmappedHashboardSlots = [2, 3];
+  expect(getStatus()).toBe("offline");
+  telemetry.hashboards.get(board)!.faultSeverity = "critical";
+  expect(getStatus()).toBe("attention");
+});
+
+test("does not treat a disconnected PSU as a module outage while boards are hashing", () => {
+  const { hardware, telemetry, topology } = tanksFixture(1, 1);
+  const module = [...topology.modules.values()][0];
+  const psu = module.psuIds[0];
+  telemetry.psus.get(psu)!.health = "offline";
+
+  const result = getScopeHealth({ kind: "module", id: module.id }, hardware, telemetry, [])!;
+  expect(result.moduleStatuses.get(module.id)).toBe("attention");
+  expect(result.observations).toEqual([{ component: hardware.psus.get(psu)!.ref, message: "Offline" }]);
+  expect(result).toMatchObject({ title: "Needs attention", affectedComponents: 1, affectedModules: 1 });
+});
+
+test.each([
+  ["stopped", false, "Sleeping"],
+  ["unknown", true, "Isolated"],
+  ["unknown", false, "Status unknown"],
+  [undefined, false, "Status unknown"],
+] as const)("does not flag an offline PSU with %s board telemetry (isolated: %s)", (miningStatus, isolated, title) => {
+  const { hardware, telemetry, topology } = tanksFixture(1, 1);
+  const module = [...topology.modules.values()][0];
+  const psu = module.psuIds[0];
+  telemetry.psus.get(psu)!.health = "offline";
+  for (const id of module.hashboardIds) {
+    if (miningStatus) Object.assign(telemetry.hashboards.get(id)!, { miningStatus, isolated });
+    else telemetry.hashboards.delete(id);
+  }
+
+  const result = getScopeHealth({ kind: "module", id: module.id }, hardware, telemetry, [])!;
+  expect(result).toMatchObject({ title, needsAttention: false, affectedComponents: 0, affectedModules: 0 });
+  expect(result.observations.some(({ component }) => component.id === psu)).toBe(false);
+});
+
+test("keeps a reported PSU fault visible while the module sleeps", () => {
+  const { hardware, telemetry, topology } = tanksFixture(1, 1);
+  const module = [...topology.modules.values()][0];
+  const psu = module.psuIds[0];
+  const component = hardware.psus.get(psu)!.ref;
+  telemetry.psus.get(psu)!.health = "offline";
+  for (const id of module.hashboardIds) telemetry.hashboards.get(id)!.miningStatus = "stopped";
+  const error: MinerError = {
+    id: "psu",
+    code: "psu",
+    message: "PSU fault",
+    severity: "critical",
+    owner: component.owner,
+    component,
+  };
+
+  const result = getScopeHealth({ kind: "module", id: module.id }, hardware, telemetry, [error])!;
+  expect(result).toMatchObject({
+    title: "Needs attention",
+    affectedComponents: 1,
+    affectedModules: 1,
+    errors: [error],
+  });
+  expect(result.observations).toEqual([]);
+});
+
+test("does not tag another module's sleeping boards when a single board is offline", () => {
+  const { hardware, telemetry, topology } = tanksFixture(1, 2);
+  const [hashing, sleeping] = [...topology.modules.values()];
+  const board = hashing.hashboardIds[0];
+  Object.assign(telemetry.hashboards.get(board)!, { disconnected: true, health: "offline", miningStatus: "unknown" });
+  for (const id of sleeping.hashboardIds) telemetry.hashboards.get(id)!.miningStatus = "stopped";
+
+  const result = getScopeHealth({ kind: "container" }, hardware, telemetry, [])!;
+  expect([...result.moduleStatuses.values()]).toEqual(["attention", "sleeping"]);
+  expect(result.observations).toEqual([{ component: hardware.hashboards.get(board)!.ref, message: "Offline" }]);
+  expect(result.affectedModules).toBe(1);
 });
 
 test.each(["fault", "degraded"] as const)("isolating a board does not hide its %s health", (health) => {
@@ -174,7 +266,8 @@ test("does not call a mixture of sleeping and isolated modules operational", () 
   const { hardware, telemetry } = moduleFixture();
   const modules = [...hardware.topology!.modules.values()];
   for (const reading of telemetry.hashboards.values()) reading.miningStatus = "stopped";
-  for (const id of modules[0].hashboardIds) telemetry.hashboards.get(id)!.isolated = true;
+  for (const id of modules[0].hashboardIds)
+    Object.assign(telemetry.hashboards.get(id)!, { miningStatus: "unknown", isolated: true });
   const result = getScopeHealth({ kind: "container" }, hardware, telemetry, [])!;
   expect(result.title).toBe("Needs attention");
   expect(result.affectedComponents).toBe(telemetry.hashboards.size);

@@ -21,8 +21,12 @@ import {
   toErrorObservations,
   toPlantTransition,
 } from "./normalize";
+import { getScopeHealth } from "@/protoOS/components/StatusModal/scopeHealth";
+import { buildModuleGrid } from "@/protoOS/features/containerHome/utils/buildContainerSummary";
+import { buildModuleRows } from "@/protoOS/features/modules/moduleListModel";
 import { asHashboardId, ROOT_MODULE_KEY } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { HEALTH_MAX_AGE_MS } from "@/protoOS/store/utils/readingFreshness";
 import { seedHardware, seedHashboard } from "@/protoOS/tests/seedMinerStore";
 
 const boardNow = Date.parse("2026-11-17T19:00:00Z");
@@ -330,6 +334,167 @@ describe("MDK v2 CT1 normalization", () => {
           miningStatus: expectedStatus,
         });
       }
+    },
+  );
+
+  test.each([
+    [V2MiningState.MINING_STATE_STARTUP, undefined, "unknown", "unknown"],
+    [V2MiningState.MINING_STATE_CONFIGURING, undefined, "unknown", "unknown"],
+    [V2MiningState.MINING_STATE_IDLE, undefined, "sleeping", "attention"],
+    [V2MiningState.MINING_STATE_READY, undefined, "sleeping", "attention"],
+    [V2MiningState.MINING_STATE_STARTUP, V2HashboardErrorCause.HASHBOARD_ERROR_CAUSE_ASIC_ECC, "warning", "attention"],
+    [V2MiningState.MINING_STATE_FLASHING, V2HashboardErrorCause.HASHBOARD_ERROR_CAUSE_ASIC_ECC, "warning", "attention"],
+    [
+      V2MiningState.MINING_STATE_STARTUP,
+      V2HashboardErrorCause.HASHBOARD_ERROR_CAUSE_BOARD_POWER_SUPPLY,
+      "unknown",
+      "attention",
+    ],
+  ] as const)("shows %s with issue %s beside hashing boards", (miningState, cause, boardState, state) => {
+    const states = [miningState, V2MiningState.MINING_STATE_MINING, V2MiningState.MINING_STATE_MINING];
+    const slots = states.map((miningState, index) => ({
+      hashboard: {
+        serial: `HB-${index + 1}`,
+        location: { hashboardPosition: index + 1 },
+        miningState,
+        health: index === 0 && cause ? { warnings: [{ cause }] } : undefined,
+      },
+    }));
+    const wire = { containerMap: { tanks: [{ id: 1, modules: [{ id: 1, slots }] }] } };
+    const { hardware, telemetry } = toCanonicalContainer(wire, {}, {}, "ct1", NaN);
+    const { topology } = hardware;
+    if (topology?.kind !== "container") throw new Error("Expected a container");
+    const module = [...topology.modules.values()][0];
+    const errors = toErrorObservations(wire, "ct1").reports;
+
+    const grid = buildModuleGrid(hardware, telemetry, errors, "");
+    expect(grid?.tanks[0].modules[0]).toMatchObject({
+      state,
+      boards: [boardState, "healthy", "healthy"],
+      attentionSeverity: state === "attention" ? "warning" : undefined,
+    });
+    expect(grid?.counts.attention).toBe(state === "attention" ? 1 : 0);
+    expect(buildModuleRows(topology, telemetry, errors)[0]).toMatchObject({
+      status: state,
+      hasErrors: cause !== undefined,
+    });
+    const health = getScopeHealth({ kind: "module", id: module.id }, hardware, telemetry, errors);
+    expect(health?.moduleStatuses.get(module.id)).toBe(state);
+  });
+
+  test("shows a board that is flashing without faults as unknown in each view", () => {
+    const slots = [1, 2, 3].map((hashboardPosition) => ({
+      hashboard: {
+        serial: `HB-${hashboardPosition}`,
+        location: { hashboardPosition },
+        miningState: hashboardPosition === 1 ? V2MiningState.MINING_STATE_FLASHING : V2MiningState.MINING_STATE_MINING,
+        psuIdentity: { serial: "PSU-1" },
+        health: { timestamp: boardTimestamp, psuThermal: { thermalStateValid: true } },
+      },
+    }));
+    const { hardware, telemetry } = toCanonicalContainer(
+      { containerMap: { tanks: [{ id: 1, modules: [{ id: 1, slots }] }] } },
+      {},
+      {},
+      "ct1",
+      boardNow,
+    );
+    const { topology } = hardware;
+    if (topology?.kind !== "container") throw new Error("Expected a container");
+    const module = [...topology.modules.values()][0];
+
+    expect(telemetry.hashboards.get(module.hashboardIds[0])).toMatchObject({
+      health: "degraded",
+      miningStatus: "unknown",
+      faultSeverity: null,
+      reportedIssueCount: 0,
+    });
+    expect(buildModuleGrid(hardware, telemetry, [], "", boardNow)?.tanks[0].modules[0]).toMatchObject({
+      state: "unknown",
+      boards: ["unknown", "healthy", "healthy"],
+    });
+    expect(buildModuleRows(topology, telemetry, [], boardNow)[0]).toMatchObject({
+      status: "unknown",
+      hasErrors: false,
+    });
+    const health = getScopeHealth({ kind: "module", id: module.id }, hardware, telemetry, [], boardNow);
+    expect(health).toMatchObject({ title: "Status unknown", needsAttention: false });
+    expect(health?.moduleStatuses.get(module.id)).toBe("unknown");
+  });
+
+  test.each([
+    [V2MiningState.MINING_STATE_MINING, "healthy", "unknown", "All components operational", "Status unknown"],
+    [V2MiningState.MINING_STATE_IDLE, "sleeping", "sleeping", "Sleeping", "Sleeping"],
+  ] as const)(
+    "uses the same power supply freshness rule for %s in each view",
+    (miningState, currentStatus, unavailableStatus, currentTitle, unavailableTitle) => {
+      const slots = [1, 2, 3].map((hashboardPosition) => ({
+        hashboard: {
+          serial: `HB-${hashboardPosition}`,
+          location: { hashboardPosition },
+          miningState,
+          psuIdentity: { serial: "PSU-1" },
+          health: { timestamp: boardTimestamp, psuThermal: { thermalStateValid: true } },
+        },
+      }));
+      const { hardware, telemetry } = toCanonicalContainer(
+        { containerMap: { tanks: [{ id: 1, modules: [{ id: 1, slots }] }] } },
+        {},
+        {},
+        "ct1",
+        boardNow,
+      );
+      const { topology } = hardware;
+      if (topology?.kind !== "container") throw new Error("Expected a container");
+      const module = [...topology.modules.values()][0];
+      const checkStatus = (now: number, status: string, title: string) => {
+        expect(buildModuleGrid(hardware, telemetry, [], "", now)?.tanks[0].modules[0].state).toBe(status);
+        expect(buildModuleRows(topology, telemetry, [], now)[0]).toMatchObject({ status, hasErrors: false });
+        const health = getScopeHealth({ kind: "module", id: module.id }, hardware, telemetry, [], now);
+        expect(health?.moduleStatuses.get(module.id)).toBe(status);
+        expect(health?.title).toBe(title);
+      };
+
+      checkStatus(boardNow, currentStatus, currentTitle);
+      checkStatus(boardNow + HEALTH_MAX_AGE_MS, unavailableStatus, unavailableTitle);
+      telemetry.psus.delete(module.psuIds[0]);
+      checkStatus(boardNow, unavailableStatus, unavailableTitle);
+      module.psuIds = [];
+      checkStatus(boardNow, unavailableStatus, unavailableTitle);
+    },
+  );
+
+  test.each([
+    [V2MiningState.MINING_STATE_IDLE, false, "stopped", "sleeping", "sleeping", "sleeping"],
+    [V2MiningState.MINING_STATE_READY, false, "stopped", "sleeping", "sleeping", "sleeping"],
+    [V2MiningState.MINING_STATE_UNSPECIFIED, false, "unknown", "unknown", "unknown", "isolated"],
+    [V2MiningState.MINING_STATE_MINING, false, "unknown", "unknown", "unknown", "isolated"],
+    [V2MiningState.MINING_STATE_DISCONNECTED, false, "unknown", "offline", "offline", "offline"],
+    [V2MiningState.MINING_STATE_IDLE, true, "stopped", "warning", "attention", "attention"],
+  ] as const)(
+    "shows isolated boards in state %s with fault %s",
+    (miningState, fault, miningStatus, boardState, state, listStatus) => {
+      const slots = [1, 2, 3].map((hashboardPosition) => ({
+        hashboard: {
+          serial: `HB-${hashboardPosition}`,
+          location: { hashboardPosition },
+          miningState,
+          isolated: true,
+          health: fault ? { warnings: [{ cause: V2HashboardErrorCause.HASHBOARD_ERROR_CAUSE_ASIC_ECC }] } : undefined,
+        },
+      }));
+      const wire = { containerMap: { tanks: [{ id: 1, modules: [{ id: 1, slots }] }] } };
+      const { hardware, telemetry } = toCanonicalContainer(wire, {}, {}, "ct1", NaN);
+      const { topology } = hardware;
+      if (topology?.kind !== "container") throw new Error("Expected a container");
+      const errors = toErrorObservations(wire, "ct1").reports;
+
+      expect([...telemetry.hashboards.values()][0]).toMatchObject({ isolated: true, miningStatus });
+      expect(buildModuleGrid(hardware, telemetry, errors, "")?.tanks[0].modules[0]).toMatchObject({
+        state,
+        boards: [boardState, boardState, boardState],
+      });
+      expect(buildModuleRows(topology, telemetry, errors)[0].status).toBe(listStatus);
     },
   );
 

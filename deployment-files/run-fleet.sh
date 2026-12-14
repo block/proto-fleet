@@ -493,7 +493,6 @@ validate_runner_env_values() {
         DB_USERNAME
         DB_PASSWORD
         DB_NAME
-        AUTH_CLIENT_SECRET_KEY
         ENCRYPT_SERVICE_MASTER_KEY
         SESSION_COOKIE_SECURE
         HTTP_TRUSTED_PROXY_CIDRS
@@ -1502,7 +1501,7 @@ validate_grafana_db_role_names() {
 }
 
 validate_non_interactive_environment() {
-    local key auth_secret encryption_key grafana_user db_name app_user invalid=0
+    local key encryption_key grafana_user db_name app_user invalid=0
     local -a alert_keys=(
         GRAFANA_ADMIN_PASSWORD
         GRAFANA_DB_USERNAME
@@ -1512,18 +1511,12 @@ validate_non_interactive_environment() {
         FLEET_ALERTS_GRAFANA_TOKEN
     )
 
-    for key in DB_USERNAME DB_PASSWORD AUTH_CLIENT_SECRET_KEY ENCRYPT_SERVICE_MASTER_KEY; do
+    for key in DB_USERNAME DB_PASSWORD ENCRYPT_SERVICE_MASTER_KEY; do
         if ! env_has_nonempty_value "$key"; then
             echo "Error: missing or empty required key in $ENV_FILE: $key" >&2
             invalid=1
         fi
     done
-
-    auth_secret=$(env_last_value AUTH_CLIENT_SECRET_KEY 2>/dev/null || true)
-    if [ -n "$auth_secret" ] && [ "${#auth_secret}" -lt 32 ]; then
-        echo "Error: AUTH_CLIENT_SECRET_KEY in $ENV_FILE must be at least 32 characters." >&2
-        invalid=1
-    fi
 
     encryption_key=$(env_last_value ENCRYPT_SERVICE_MASTER_KEY 2>/dev/null || true)
     if [ -n "$encryption_key" ] && ! validate_base64_key "$encryption_key"; then
@@ -2198,7 +2191,6 @@ if [ -f "$ENV_FILE" ]; then
     required_keys=(
         "DB_USERNAME"
         "DB_PASSWORD"
-        "AUTH_CLIENT_SECRET_KEY"
         "ENCRYPT_SERVICE_MASTER_KEY"
     )
 
@@ -2275,30 +2267,6 @@ if [ "$use_existing" == "no" ]; then
         echo
     fi
     echo "DB_PASSWORD=$DB_PASSWORD" >> "$ENV_FILE"
-
-    # Auth client secret key configuration
-    echo -n "Generate a random Auth client secret key? (Y/n): "
-    read gen_auth_key
-    if [[ -z "$gen_auth_key" || $gen_auth_key =~ ^[Yy]$ ]]; then
-        AUTH_CLIENT_SECRET_KEY=$(openssl rand -base64 32)
-        echo "Generated secure Auth client secret key."
-    else
-        while true; do
-            echo -n "Enter Auth client secret key (minimum 32 characters for security): "
-            read -s AUTH_CLIENT_SECRET_KEY
-            echo
-
-            byte_length=${#AUTH_CLIENT_SECRET_KEY}
-            if [ "$byte_length" -lt 32 ]; then
-                echo "Error: Secret key must be at least 32 characters long."
-                echo "Current length: $byte_length characters"
-            else
-                echo "Auth client secret key accepted."
-                break
-            fi
-        done
-    fi
-    echo "AUTH_CLIENT_SECRET_KEY=$AUTH_CLIENT_SECRET_KEY" >> "$ENV_FILE"
 
     # Encryption service master key configuration
     echo -n "Generate a random encryption service master key? (Y/n): "

@@ -864,11 +864,6 @@ automatically.
 At startup, `fleetd` also loads `/etc/fleetd/config.yaml` if that file exists. The YAML file can use nested groups that mirror the config sections, for example:
 
 ```yaml
-auth:
-  client:
-    secret-key: "replace-me"
-    expiration-period: "1h"
-  miner-token-expiration-period: "30m"
 encrypt:
   service-master-key: "replace-me"
 http:
