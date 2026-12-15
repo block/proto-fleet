@@ -138,10 +138,12 @@ func v2EndpointPermissions(method, proxyPath string) ([]string, bool) {
 	return endpoint.permissions, true
 }
 
-// capabilityPermissions is the union of the permissions of every route that a
-// capability unlocks. A capability with no route is never granted.
+// capabilityPermissions includes dedicated Fleet commands and the proxy routes each capability unlocks.
 func capabilityPermissions() map[containerspb.EmbeddedCapability][]string {
-	result := map[containerspb.EmbeddedCapability][]string{}
+	result := map[containerspb.EmbeddedCapability][]string{
+		// The PLC procedure exceeds the proxy timeout. Only the dedicated RPC can start it.
+		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_FAN_REVERSAL: permsCoolingMode,
+	}
 	for _, endpoint := range v2AllowlistedEndpoints {
 		if endpoint.capability == containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_UNSPECIFIED {
 			continue

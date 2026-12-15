@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/block/proto-fleet/server/internal/admissionctx"
 	"github.com/block/proto-fleet/server/internal/ha"
 	"github.com/block/proto-fleet/server/internal/runtimejobs"
 )
@@ -255,7 +256,9 @@ func serveFleetRuntimeWithContext(
 	defer cancelRuntime(context.Canceled)
 	requestCtx, cancelRequests := context.WithCancel(context.Background())
 	defer cancelRequests()
-	server.BaseContext = func(net.Listener) context.Context { return requestCtx }
+	server.BaseContext = func(net.Listener) context.Context {
+		return admissionctx.WithProcessLifetime(requestCtx, requestCtx)
+	}
 	if drain == nil {
 		drain = &httpRequestDrain{handler: server.Handler}
 		server.Handler = drain

@@ -1,19 +1,18 @@
 import { create } from "zustand";
-import { OUTCOME_TONES } from "./usePlantAlarmOutcome";
 import type { ContainerSettings, DryCoolerFanReversalStatus } from "@/protoOS/api/adapters/types";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { pushToast, removeToast } from "@/shared/features/toaster";
 
 export type FanReversalOutcome =
   /** The request is open; the controller answers only when the PLC procedure ends. */
-  | { phase: "running"; durationMinutes: number }
+  { phase: "running"; durationMinutes: number } | FanReversalResult;
+
+export type FanReversalResult =
   | { phase: "completed"; message: string; tone: "neutral" | "warning" }
   /** `refused`: nothing started. `stopped`: the procedure started but ended without finishing. */
   | { phase: "failed"; kind: "refused" | "stopped"; message: string }
-  /**
-   * The procedure may or may not have run; `settledAtMs` marks when the request ended. Dismissing
-   * hides the message only: the outcome stays so another run still waits for a newer reading.
-   */
-  | { phase: "unknown"; message: string; settledAtMs: number; dismissed?: boolean };
+  /** An uncertain run still requires a new reading after the operator closes the toast. */
+  | { phase: "unknown"; message: string; settledAtMs: number };
 
 /** The latest controller readback of the procedure, and when ProtoOS asked for it. */
 export interface FanReversalReadback {
@@ -31,30 +30,40 @@ const useFanReversalStore = create<{
   postRun?: { settings?: ContainerSettings; requestedAtMs?: number };
 }>(() => ({}));
 
-export const setFanReversalOutcome = (generation: number, outcome: FanReversalOutcome | undefined) =>
+let resultToastId: number | null = null;
+
+const clearResultToast = () => {
+  if (resultToastId !== null) removeToast(resultToastId);
+  resultToastId = null;
+};
+
+export const setFanReversalOutcome = (generation: number, outcome: FanReversalOutcome | undefined) => {
+  clearResultToast();
   useFanReversalStore.setState((state) => ({
     generation,
     outcome,
     readback: state.generation === generation ? state.readback : undefined,
     postRun: state.generation === generation ? state.postRun : undefined,
   }));
+};
 
 /** Records a run's outcome with the controller read taken after it. */
 export const settleFanReversal = (
   generation: number,
-  outcome: FanReversalOutcome,
+  outcome: FanReversalResult,
   postRun: { settings?: ContainerSettings; requestedAtMs?: number } = {},
 ) => {
   setFanReversalOutcome(generation, outcome);
   useFanReversalStore.setState({ postRun });
-};
 
-/** Hides the outcome's message. An uncertain run keeps holding another run until a newer reading. */
-export const dismissFanReversalOutcome = (generation: number) =>
-  useFanReversalStore.setState((state) => {
-    if (state.generation !== generation) return state;
-    return { outcome: state.outcome?.phase === "unknown" ? { ...state.outcome, dismissed: true } : undefined };
+  // Notify once, even if the operator left the Cooling section during the run.
+  const success = outcome.phase === "completed" && outcome.tone === "neutral";
+  resultToastId = pushToast({
+    message: outcome.message,
+    status: success ? "success" : "error",
+    ttl: success ? 5_000 : false,
   });
+};
 
 /** Keeps the readback requested last; an older read finishing late never replaces a newer one. */
 export const recordFanReversalReadback = (generation: number, readback: FanReversalReadback) =>
@@ -64,8 +73,12 @@ export const recordFanReversalReadback = (generation: number, readback: FanRever
     return { readback };
   });
 
-export const resetFanReversalOutcome = () =>
+export const resetFanReversalOutcome = () => {
+  clearResultToast();
   useFanReversalStore.setState({ generation: undefined, outcome: undefined, readback: undefined, postRun: undefined });
+};
+
+useMinerStore.subscribe((state) => state.connectionGeneration, resetFanReversalOutcome);
 
 export const isFanReversalActive = (status?: DryCoolerFanReversalStatus) =>
   status?.state === "starting" || status?.state === "inProgress";
@@ -78,20 +91,19 @@ export function useFanReversalOutcome() {
   return { generation, outcome, readback, postRun };
 }
 
-/** True after an uncertain run until a reading requested after it settled arrives. */
+/** Wait for a successful settings read requested after an uncertain run. */
 export const fanReversalAwaitsReading = (outcome?: FanReversalOutcome, readback?: FanReversalReadback) =>
-  outcome?.phase === "unknown" && (readback?.readAtMs ?? 0) <= outcome.settledAtMs;
+  outcome?.phase === "unknown" && (!readback || readback.readAtMs <= outcome.settledAtMs);
 
 /**
- * Why the dry cooler's settings must not be written now, or undefined when they can be. The PLC
- * owns the cooler while the procedure runs, and may still own it after an uncertain run until a
- * newer reading says otherwise: the same evidence that holds another run.
+ * A new settings read releases the controls unless the procedure is active.
+ * Starting another reversal also requires a known standby state.
  */
 export const dryCoolerHoldReason = (outcome?: FanReversalOutcome, readback?: FanReversalReadback) => {
   if (outcome?.phase === "running" || isFanReversalActive(readback?.status))
     return "Dry cooler settings are locked while the fan reversal runs.";
   if (fanReversalAwaitsReading(outcome, readback))
-    return "Dry cooler settings are locked until the controller reports whether the fan reversal ended.";
+    return "Dry cooler settings are locked until the controller sends a new reading.";
   return undefined;
 };
 
@@ -101,14 +113,4 @@ export const dryCoolerWriteHold = (name: string) => {
   const state = useFanReversalStore.getState();
   if (state.generation !== useMinerStore.getState().connectionGeneration) return undefined;
   return dryCoolerHoldReason(state.outcome, state.readback);
-};
-
-/** The message for a settled outcome, or undefined when none is shown or the run is still going. */
-export const fanReversalMessage = (
-  outcome: FanReversalOutcome | undefined,
-): { message: string; tone: keyof typeof OUTCOME_TONES } | undefined => {
-  if (!outcome || outcome.phase === "running") return undefined;
-  if (outcome.phase === "completed") return { message: outcome.message, tone: outcome.tone };
-  if (outcome.phase === "failed") return { message: outcome.message, tone: "critical" };
-  return outcome.dismissed ? undefined : { message: outcome.message, tone: "warning" };
 };

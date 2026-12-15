@@ -48,6 +48,8 @@ const (
 	// ControlPowerFeed turns one CT1 module's power feed on or off, cycles it,
 	// or clears its operator override.
 	ControlPowerFeed
+	// RunDryCoolerFanReversal starts a PLC-owned procedure outside the command queue.
+	RunDryCoolerFanReversal
 )
 
 func (t *Type) String() string {
@@ -94,6 +96,8 @@ func (t *Type) String() string {
 		return "FrigateServerUpdate"
 	case ContainerAlarmAction:
 		return "ContainerAlarmAction"
+	case RunDryCoolerFanReversal:
+		return "RunDryCoolerFanReversal"
 	case ControlPowerFeed:
 		return "ControlPowerFeed"
 
@@ -111,7 +115,7 @@ func (t *Type) IsCurtailmentControl() bool {
 // independent of pool configuration and reconciliation may overlap pool work.
 func (t *Type) MayAffectPools() bool {
 	switch *t {
-	case BlinkLED, SetBoardIdentify, DownloadLogs, SetCoolingMode, SetPowerTarget:
+	case BlinkLED, SetBoardIdentify, DownloadLogs, SetCoolingMode, SetPowerTarget, RunDryCoolerFanReversal:
 		return false
 	case FrigateServerUpdate:
 		// Frigate preserves pools across controller updates. Pool work must
@@ -171,6 +175,8 @@ func FromString(s string) (Type, error) {
 		return FrigateServerUpdate, nil
 	case "ContainerAlarmAction":
 		return ContainerAlarmAction, nil
+	case "RunDryCoolerFanReversal":
+		return RunDryCoolerFanReversal, nil
 	case "ControlPowerFeed":
 		return ControlPowerFeed, nil
 

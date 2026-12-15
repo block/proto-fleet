@@ -69,6 +69,8 @@ func commandKindLabel(t commandtype.Type) string {
 		return "frigate_server_update"
 	case commandtype.ControlPowerFeed:
 		return "control_power_feed"
+	case commandtype.RunDryCoolerFanReversal:
+		return "run_dry_cooler_fan_reversal"
 	default:
 		return strings.ToLower((&t).String())
 	}

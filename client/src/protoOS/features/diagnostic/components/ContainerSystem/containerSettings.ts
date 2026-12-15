@@ -56,6 +56,7 @@ export function useContainerSettings() {
     setRead((previous) =>
       previous && previous.requestId > sequence ? previous : { settings, requestedAtMs, requestId: sequence },
     );
+    setError(undefined);
   }, []);
   useEffect(() => {
     const controller = new AbortController();
