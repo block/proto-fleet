@@ -58,6 +58,7 @@ func TestAccountModuleViewShowsHeldModule(t *testing.T) {
 		require.EqualValues(t, position, slot.Position)
 		require.Equal(t, "occupied", slot.Occupancy)
 		require.NotNil(t, slot.Board)
+		require.Positive(t, slot.Board.InstallationId)
 		require.Equal(t, fmt.Sprintf("aa:bb:cc:00:00:0%d", position), slot.Board.MacAddress)
 		require.Equal(t, fmt.Sprintf("1.2.%d", position), slot.Board.FirmwareVersion)
 		require.Equal(t, "active", slot.Board.State)

@@ -127,7 +127,11 @@ const ModuleModal = ({
       }),
     ),
   );
-  const { error, pending } = useHashboardStatus({ hashboardSerialNumbers: serials, poll: true });
+  const { error, pending } = useHashboardStatus({
+    hashboardSerialNumbers: selectedBoard ? [] : serials,
+    poll: true,
+    stream: true,
+  });
   const listPath = `${minerRoot}/modules`;
   const pathForModule = (item: ModuleNode) =>
     getModulePath?.(item) ??

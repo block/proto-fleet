@@ -381,3 +381,16 @@ access is rechecked before each downloaded chunk. Host drafts, setup, actor IDs
 and delivery evidence are excluded from client responses. Existing general ticket
 submission is unchanged; representative records do not independently enable
 contractual ticket or S3 workflows.
+
+## Live ASIC readings
+
+The account module view uses `ContainerService.StreamBoardASICReadings` with the
+selected account header. Account requests require a Fleet session, live View
+access, current board allocation and the account's site policy. Host read
+permissions also apply when a host operator reads through an account. Requests
+without an account selection retain the existing host read checks.
+
+Each stream is bound to the board's installation. Authorization runs when the
+stream opens. An admitted stream can continue for up to five minutes after an
+allocation or access change. The next connection checks access again. ASIC
+readings are relayed from the controller and are not stored in Fleet.

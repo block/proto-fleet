@@ -34,7 +34,7 @@ WITH module AS (
  LEFT JOIN hosted_account_asset a ON a.organization_id=$2 AND a.kind=7 AND a.asset_id=i.hashboard_id
 )
 SELECT b.tank_position::int AS tank_position, b.module_position::int AS module_position, b.position::int AS position, b.occupancy::text AS occupancy,
- COALESCE(b.hashboard_id,0)::bigint AS hashboard_id, COALESCE(b.client_id,0)::bigint AS client_id, b.subclient_id,
+ COALESCE(b.hashboard_id,0)::bigint AS hashboard_id, COALESCE(b.installation_id,0)::bigint AS installation_id, COALESCE(b.client_id,0)::bigint AS client_id, b.subclient_id,
  COALESCE(b.metadata->>'macAddress','')::text AS mac_address,
  COALESCE(b.metadata->>'serial','')::text AS serial,
  COALESCE(b.metadata->>'firmwareVersion','')::text AS firmware_version,
@@ -78,6 +78,7 @@ type ListHostedAccountModuleBoardsRow struct {
 	Position        int32
 	Occupancy       string
 	HashboardID     int64
+	InstallationID  int64
 	ClientID        int64
 	SubclientID     sql.NullInt64
 	MacAddress      string
@@ -119,6 +120,7 @@ func (q *Queries) ListHostedAccountModuleBoards(ctx context.Context, arg ListHos
 			&i.Position,
 			&i.Occupancy,
 			&i.HashboardID,
+			&i.InstallationID,
 			&i.ClientID,
 			&i.SubclientID,
 			&i.MacAddress,

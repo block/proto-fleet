@@ -197,6 +197,7 @@ var ProcedurePermissions = map[string]string{
 	containersv1connect.ContainerServiceGetBoardIdentifyOptionsProcedure: authz.PermSiteRead,
 	containersv1connect.ContainerServiceSetBoardIdentifyProcedure:        authz.PermSiteRead,
 	// Handler resolves the board and enforces fleet:read and miner:read at its current site.
+	// The command service uses account View and allocation checks when an account is selected.
 	containersv1connect.ContainerServiceStreamBoardASICReadingsProcedure: authz.PermSiteRead,
 	// Handler enforces miner:download_logs and the container read permissions at its current site.
 	containersv1connect.ContainerServiceGetControllerLogsProcedure:         authz.PermSiteRead,

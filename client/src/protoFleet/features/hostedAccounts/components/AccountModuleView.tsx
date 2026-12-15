@@ -1,12 +1,14 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { createClient } from "@connectrpc/connect";
 
 import { accountModuleSource } from "../accountModuleSource";
 import { useRequiredAccountScope } from "../AccountScope";
-import { ACCOUNT_READ_TIMEOUT_MS } from "../api";
+import { ACCOUNT_READ_TIMEOUT_MS, createAccountTransport } from "../api";
 import { accountPath, can } from "../capabilities";
 import { useAccountQuery } from "../useAccountQuery";
 import { AccountState } from "./AccountState";
+import { ContainerService } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { ConfigurationSelector } from "@/protoFleet/features/poolConfigurations/ConfigurationSelector";
 // eslint-disable-next-line no-restricted-imports -- Fleet hosts the ProtoOS module view over its own API
 import { FleetAdapter } from "@/protoOS/api/adapters/fleet";
@@ -20,7 +22,11 @@ import Button, { sizes, variants } from "@/shared/components/Button";
 
 /** One module that the account holds, in the read-only ProtoOS module view. */
 const AccountModuleView = () => {
-  const { account, client, readOnly } = useRequiredAccountScope();
+  const scope = useRequiredAccountScope();
+  const { account, client, readOnly } = scope;
+  // Read the current lifetime at request time: StrictMode can reopen the scope.
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
   const { assetId = "" } = useParams();
   const navigate = useNavigate();
   const [changingPools, setChangingPools] = useState(false);
@@ -37,9 +43,17 @@ const AccountModuleView = () => {
     [account.accountId, client, moduleId],
   );
   const query = useAccountQuery(load, valid, true);
+  const containers = useMemo(
+    () =>
+      createClient(
+        ContainerService,
+        createAccountTransport(account.accountId, () => scopeRef.current.signal, { readOnly }),
+      ),
+    [account.accountId, readOnly],
+  );
   const adapter = useMemo(
-    () => FleetAdapter.fromSource(accountModuleSource(client, account.accountId, moduleId)),
-    [client, account.accountId, moduleId],
+    () => FleetAdapter.fromSource(accountModuleSource(client, account.accountId, moduleId, containers)),
+    [client, account.accountId, moduleId, containers],
   );
   const view = query.data?.module;
   const asset = view?.asset;

@@ -178,3 +178,32 @@ describe("FleetAdapter", () => {
     expect((adapter as MinerAdapter).runHashboardAction).toBeUndefined();
   });
 });
+
+test("exposes and normalizes a host-supplied ASIC stream", async () => {
+  const signal = new AbortController().signal;
+  const streamBoardReadings = vi.fn(async function* () {
+    yield {
+      asicsPerStack: 52,
+      asics: [
+        {
+          index: 0,
+          temperatureC: 60,
+          hashrateGhs: 100,
+          voltageV: 0.3,
+          frequencyMhz: 500,
+          passRatePercent: 99,
+          position: { stackId: 0, stackIndex: 0, x: 0, y: 0 },
+        },
+      ],
+    };
+  });
+  const adapter = FleetAdapter.fromSource({
+    product: "ct1",
+    scope: "module",
+    getModuleView: async () => moduleView(),
+    streamBoardReadings,
+  });
+  const stream = adapter.streamHashboardStatus!("aa:bb:cc:dd:ee:ff", { signal })[Symbol.asyncIterator]();
+  expect((await stream.next()).value?.asicTelemetry[0].temperature).toEqual({ value: 60, units: "°C" });
+  expect(streamBoardReadings).toHaveBeenCalledWith("aa:bb:cc:dd:ee:ff", signal);
+});

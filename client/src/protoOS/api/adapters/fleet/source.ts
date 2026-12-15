@@ -74,7 +74,23 @@ export interface FleetCt1ModuleSource {
   product: "ct1";
   scope: "module";
   getModuleView(signal?: AbortSignal | null): Promise<FleetCt1ModuleView>;
+  streamBoardReadings?(identifier: string, signal?: AbortSignal | null): AsyncIterable<FleetBoardASICFrame>;
 }
 
 // Add other products and scopes (for example an R2 rig) to this union.
 export type FleetSource = FleetCt1ModuleSource;
+
+/** Live readings from one authorized board; values use the named units. */
+export interface FleetBoardASICFrame {
+  observedAt?: string;
+  asicsPerStack: number;
+  asics: {
+    index: number;
+    temperatureC: number;
+    hashrateGhs: number;
+    voltageV: number;
+    frequencyMhz: number;
+    passRatePercent: number;
+    position?: { stackId: number; stackIndex: number; x: number; y: number };
+  }[];
+}

@@ -129,6 +129,7 @@ func finiteReading(ok bool, value float64) *float64 {
 func moduleBoard(row sqlc.ListHostedAccountModuleBoardsRow) *pb.AccountModuleBoard {
 	board := &pb.AccountModuleBoard{
 		HashboardId:     row.HashboardID,
+		InstallationId:  row.InstallationID,
 		MacAddress:      row.MacAddress,
 		Serial:          row.Serial,
 		State:           row.State,

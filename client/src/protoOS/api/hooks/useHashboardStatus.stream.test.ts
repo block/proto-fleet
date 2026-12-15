@@ -82,6 +82,42 @@ const mockAdapter = (adapter: object) =>
     .mockReturnValue({ adapter, isFleetHosted: false } as unknown as ReturnType<typeof useMinerHosting>);
 
 describe("useHashboardStatus streaming", () => {
+  test("one board's recovery does not clear another board's error", async () => {
+    const { result } = renderHook(() =>
+      useHashboardStatus({
+        hashboardSerialNumbers: ["AA:01", "AA:02"],
+        stream: true,
+      }),
+    );
+    await act(async () => streams[0].fail({ status: 503, error: { message: "board offline" } }));
+    await act(async () => streams[1].send(status("AA:02", 62)));
+    expect(result.current.error).toBe("board offline");
+    expect(temperature("AA:02")).toBe(62);
+  });
+
+  test("streams every module board and cancels all streams on close", async () => {
+    const { unmount } = renderHook(() =>
+      useHashboardStatus({
+        hashboardSerialNumbers: ["AA:01", "AA:02", "AA:03"],
+        poll: true,
+        stream: true,
+      }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(streams).toHaveLength(3);
+    await act(async () => {
+      streams[0].send(status("AA:01", 61));
+      streams[1].send(status("AA:02", 62));
+      streams[2].send(status("AA:03", 63));
+    });
+    expect(temperature("AA:01")).toBe(61);
+    expect(temperature("AA:02")).toBe(62);
+    expect(temperature("AA:03")).toBe(63);
+    expect(getHashboardStatus).not.toHaveBeenCalled();
+    unmount();
+    expect(streams.every(({ signal }) => signal?.aborted)).toBe(true);
+  });
+
   beforeEach(() => {
     vi.useFakeTimers();
     streams.length = 0;
@@ -318,15 +354,15 @@ describe("useHashboardStatus streaming", () => {
     expect(temperature("AA:01")).toBeUndefined();
   });
 
-  test.each([
-    ["the adapter cannot stream", { getHashboardStatus }, ["AA:01"]],
-    ["several boards are requested", { getHashboardStatus, streamHashboardStatus }, ["AA:01", "AA:02"]],
-  ])("polls when %s", async (_case, adapter, serials) => {
-    mockAdapter(adapter);
-    renderHook(() => useHashboardStatus({ hashboardSerialNumbers: serials, poll: true, stream: true }));
-    await act(() => vi.advanceTimersByTimeAsync(0));
-    expect(getHashboardStatus).toHaveBeenCalledWith(serials, expect.anything());
-    expect(streamHashboardStatus).not.toHaveBeenCalled();
-    expect(temperature("AA:01")).toBe(40);
-  });
+  test.each([["the adapter cannot stream", { getHashboardStatus }, ["AA:01"]]])(
+    "polls when %s",
+    async (_case, adapter, serials) => {
+      mockAdapter(adapter);
+      renderHook(() => useHashboardStatus({ hashboardSerialNumbers: serials, poll: true, stream: true }));
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(getHashboardStatus).toHaveBeenCalledWith(serials, expect.anything());
+      expect(streamHashboardStatus).not.toHaveBeenCalled();
+      expect(temperature("AA:01")).toBe(40);
+    },
+  );
 });

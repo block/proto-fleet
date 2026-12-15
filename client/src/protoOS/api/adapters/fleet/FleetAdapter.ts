@@ -1,4 +1,5 @@
-import type { AdapterRequestOptions, MinerAdapter, TelemetryLevel } from "../types";
+import type { AdapterRequestOptions, HashboardStatus, MinerAdapter, TelemetryLevel } from "../types";
+import { toFleetHashboardStatus } from "./ct1/asicReadings";
 import {
   FLEET_CT1_COMMANDS,
   fleetCt1Ids,
@@ -28,7 +29,21 @@ export class FleetAdapter implements MinerAdapter {
   private pending?: Promise<FleetCt1ModuleView>;
   private latest?: { view: FleetCt1ModuleView; atMs: number };
 
-  private constructor(private readonly source: FleetSource) {}
+  readonly streamHashboardStatus?: (
+    identifier: string,
+    params?: AdapterRequestOptions,
+  ) => AsyncIterable<HashboardStatus>;
+
+  private constructor(private readonly source: FleetSource) {
+    if (source.streamBoardReadings) {
+      const stream = source.streamBoardReadings.bind(source);
+      this.streamHashboardStatus = async function* (identifier, params = {}) {
+        for await (const frame of stream(identifier, params.signal)) {
+          yield toFleetHashboardStatus(identifier, frame);
+        }
+      };
+    }
+  }
 
   static fromSource(source: FleetSource) {
     return new FleetAdapter(source);
