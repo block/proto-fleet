@@ -20,30 +20,32 @@ import (
 const _ = grpc.SupportPackageIsVersion7
 
 const (
-	MiningGroupService_GetMiningGroupCapability_FullMethodName            = "/mdk.v2.MiningGroupService/GetMiningGroupCapability"
-	MiningGroupService_ListMiningGroups_FullMethodName                    = "/mdk.v2.MiningGroupService/ListMiningGroups"
-	MiningGroupService_GetMiningGroup_FullMethodName                      = "/mdk.v2.MiningGroupService/GetMiningGroup"
-	MiningGroupService_CreateMiningGroup_FullMethodName                   = "/mdk.v2.MiningGroupService/CreateMiningGroup"
-	MiningGroupService_UpdateMiningGroup_FullMethodName                   = "/mdk.v2.MiningGroupService/UpdateMiningGroup"
-	MiningGroupService_UpdateMiningGroupIntent_FullMethodName             = "/mdk.v2.MiningGroupService/UpdateMiningGroupIntent"
-	MiningGroupService_DeleteMiningGroup_FullMethodName                   = "/mdk.v2.MiningGroupService/DeleteMiningGroup"
-	MiningGroupService_ActivateMiningGroups_FullMethodName                = "/mdk.v2.MiningGroupService/ActivateMiningGroups"
-	MiningGroupService_DeactivateMiningGroups_FullMethodName              = "/mdk.v2.MiningGroupService/DeactivateMiningGroups"
-	MiningGroupService_SetContainerMiningSuspended_FullMethodName         = "/mdk.v2.MiningGroupService/SetContainerMiningSuspended"
-	MiningGroupService_ListMiningGroupMemberships_FullMethodName          = "/mdk.v2.MiningGroupService/ListMiningGroupMemberships"
-	MiningGroupService_RequestMiningGroupTransfer_FullMethodName          = "/mdk.v2.MiningGroupService/RequestMiningGroupTransfer"
-	MiningGroupService_GetMiningGroupOperation_FullMethodName             = "/mdk.v2.MiningGroupService/GetMiningGroupOperation"
-	MiningGroupService_GetMiningGroupTelemetry_FullMethodName             = "/mdk.v2.MiningGroupService/GetMiningGroupTelemetry"
-	MiningGroupService_QueryMiningGroupHistory_FullMethodName             = "/mdk.v2.MiningGroupService/QueryMiningGroupHistory"
-	MiningGroupService_ListMiningGroupPools_FullMethodName                = "/mdk.v2.MiningGroupService/ListMiningGroupPools"
-	MiningGroupService_ReplaceMiningGroupPools_FullMethodName             = "/mdk.v2.MiningGroupService/ReplaceMiningGroupPools"
-	MiningGroupService_CopyMiningGroupPools_FullMethodName                = "/mdk.v2.MiningGroupService/CopyMiningGroupPools"
-	MiningGroupService_UpdateDefaultMiningGroupWorkerNames_FullMethodName = "/mdk.v2.MiningGroupService/UpdateDefaultMiningGroupWorkerNames"
-	MiningGroupService_GetMiningGroupPoolDiagnostics_FullMethodName       = "/mdk.v2.MiningGroupService/GetMiningGroupPoolDiagnostics"
-	MiningGroupService_TestMiningGroupPoolConnection_FullMethodName       = "/mdk.v2.MiningGroupService/TestMiningGroupPoolConnection"
-	MiningGroupService_GetPoolConnectionSharingState_FullMethodName       = "/mdk.v2.MiningGroupService/GetPoolConnectionSharingState"
-	MiningGroupService_SetPoolConnectionSharingEnabled_FullMethodName     = "/mdk.v2.MiningGroupService/SetPoolConnectionSharingEnabled"
-	MiningGroupService_RetryPoolConnectionSharingProfile_FullMethodName   = "/mdk.v2.MiningGroupService/RetryPoolConnectionSharingProfile"
+	MiningGroupService_GetMiningGroupCapability_FullMethodName             = "/mdk.v2.MiningGroupService/GetMiningGroupCapability"
+	MiningGroupService_ListMiningGroups_FullMethodName                     = "/mdk.v2.MiningGroupService/ListMiningGroups"
+	MiningGroupService_GetMiningGroup_FullMethodName                       = "/mdk.v2.MiningGroupService/GetMiningGroup"
+	MiningGroupService_CreateMiningGroup_FullMethodName                    = "/mdk.v2.MiningGroupService/CreateMiningGroup"
+	MiningGroupService_UpdateMiningGroup_FullMethodName                    = "/mdk.v2.MiningGroupService/UpdateMiningGroup"
+	MiningGroupService_UpdateMiningGroupIntent_FullMethodName              = "/mdk.v2.MiningGroupService/UpdateMiningGroupIntent"
+	MiningGroupService_DeleteMiningGroup_FullMethodName                    = "/mdk.v2.MiningGroupService/DeleteMiningGroup"
+	MiningGroupService_ActivateMiningGroups_FullMethodName                 = "/mdk.v2.MiningGroupService/ActivateMiningGroups"
+	MiningGroupService_DeactivateMiningGroups_FullMethodName               = "/mdk.v2.MiningGroupService/DeactivateMiningGroups"
+	MiningGroupService_SetContainerMiningSuspended_FullMethodName          = "/mdk.v2.MiningGroupService/SetContainerMiningSuspended"
+	MiningGroupService_ListMiningGroupMemberships_FullMethodName           = "/mdk.v2.MiningGroupService/ListMiningGroupMemberships"
+	MiningGroupService_RequestMiningGroupTransfer_FullMethodName           = "/mdk.v2.MiningGroupService/RequestMiningGroupTransfer"
+	MiningGroupService_PrepareMiningGroupBoardRemoval_FullMethodName       = "/mdk.v2.MiningGroupService/PrepareMiningGroupBoardRemoval"
+	MiningGroupService_GetMiningGroupBoardPreviousOwnership_FullMethodName = "/mdk.v2.MiningGroupService/GetMiningGroupBoardPreviousOwnership"
+	MiningGroupService_GetMiningGroupOperation_FullMethodName              = "/mdk.v2.MiningGroupService/GetMiningGroupOperation"
+	MiningGroupService_GetMiningGroupTelemetry_FullMethodName              = "/mdk.v2.MiningGroupService/GetMiningGroupTelemetry"
+	MiningGroupService_QueryMiningGroupHistory_FullMethodName              = "/mdk.v2.MiningGroupService/QueryMiningGroupHistory"
+	MiningGroupService_ListMiningGroupPools_FullMethodName                 = "/mdk.v2.MiningGroupService/ListMiningGroupPools"
+	MiningGroupService_ReplaceMiningGroupPools_FullMethodName              = "/mdk.v2.MiningGroupService/ReplaceMiningGroupPools"
+	MiningGroupService_CopyMiningGroupPools_FullMethodName                 = "/mdk.v2.MiningGroupService/CopyMiningGroupPools"
+	MiningGroupService_UpdateDefaultMiningGroupWorkerNames_FullMethodName  = "/mdk.v2.MiningGroupService/UpdateDefaultMiningGroupWorkerNames"
+	MiningGroupService_GetMiningGroupPoolDiagnostics_FullMethodName        = "/mdk.v2.MiningGroupService/GetMiningGroupPoolDiagnostics"
+	MiningGroupService_TestMiningGroupPoolConnection_FullMethodName        = "/mdk.v2.MiningGroupService/TestMiningGroupPoolConnection"
+	MiningGroupService_GetPoolConnectionSharingState_FullMethodName        = "/mdk.v2.MiningGroupService/GetPoolConnectionSharingState"
+	MiningGroupService_SetPoolConnectionSharingEnabled_FullMethodName      = "/mdk.v2.MiningGroupService/SetPoolConnectionSharingEnabled"
+	MiningGroupService_RetryPoolConnectionSharingProfile_FullMethodName    = "/mdk.v2.MiningGroupService/RetryPoolConnectionSharingProfile"
 )
 
 // MiningGroupServiceClient is the client API for MiningGroupService service.
@@ -63,6 +65,12 @@ type MiningGroupServiceClient interface {
 	SetContainerMiningSuspended(ctx context.Context, in *SetContainerMiningSuspendedRequest, opts ...grpc.CallOption) (*SetContainerMiningSuspendedResponse, error)
 	ListMiningGroupMemberships(ctx context.Context, in *ListMiningGroupMembershipsRequest, opts ...grpc.CallOption) (*ListMiningGroupMembershipsResponse, error)
 	RequestMiningGroupTransfer(ctx context.Context, in *RequestMiningGroupTransferRequest, opts ...grpc.CallOption) (*RequestMiningGroupTransferResponse, error)
+	// PrepareMiningGroupBoardRemoval starts a durable stop operation for one
+	// current membership. Poll the returned operation before physical removal.
+	PrepareMiningGroupBoardRemoval(ctx context.Context, in *PrepareMiningGroupBoardRemovalRequest, opts ...grpc.CallOption) (*PrepareMiningGroupBoardRemovalResponse, error)
+	// GetMiningGroupBoardPreviousOwnership reads the latest closed ownership of
+	// a predecessor MAC with no current membership.
+	GetMiningGroupBoardPreviousOwnership(ctx context.Context, in *GetMiningGroupBoardPreviousOwnershipRequest, opts ...grpc.CallOption) (*GetMiningGroupBoardPreviousOwnershipResponse, error)
 	GetMiningGroupOperation(ctx context.Context, in *GetMiningGroupOperationRequest, opts ...grpc.CallOption) (*GetMiningGroupOperationResponse, error)
 	GetMiningGroupTelemetry(ctx context.Context, in *GetMiningGroupTelemetryRequest, opts ...grpc.CallOption) (*GetMiningGroupTelemetryResponse, error)
 	QueryMiningGroupHistory(ctx context.Context, in *QueryMiningGroupHistoryRequest, opts ...grpc.CallOption) (*QueryMiningGroupHistoryResponse, error)
@@ -198,6 +206,24 @@ func (c *miningGroupServiceClient) RequestMiningGroupTransfer(ctx context.Contex
 	return out, nil
 }
 
+func (c *miningGroupServiceClient) PrepareMiningGroupBoardRemoval(ctx context.Context, in *PrepareMiningGroupBoardRemovalRequest, opts ...grpc.CallOption) (*PrepareMiningGroupBoardRemovalResponse, error) {
+	out := new(PrepareMiningGroupBoardRemovalResponse)
+	err := c.cc.Invoke(ctx, MiningGroupService_PrepareMiningGroupBoardRemoval_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *miningGroupServiceClient) GetMiningGroupBoardPreviousOwnership(ctx context.Context, in *GetMiningGroupBoardPreviousOwnershipRequest, opts ...grpc.CallOption) (*GetMiningGroupBoardPreviousOwnershipResponse, error) {
+	out := new(GetMiningGroupBoardPreviousOwnershipResponse)
+	err := c.cc.Invoke(ctx, MiningGroupService_GetMiningGroupBoardPreviousOwnership_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *miningGroupServiceClient) GetMiningGroupOperation(ctx context.Context, in *GetMiningGroupOperationRequest, opts ...grpc.CallOption) (*GetMiningGroupOperationResponse, error) {
 	out := new(GetMiningGroupOperationResponse)
 	err := c.cc.Invoke(ctx, MiningGroupService_GetMiningGroupOperation_FullMethodName, in, out, opts...)
@@ -323,6 +349,12 @@ type MiningGroupServiceServer interface {
 	SetContainerMiningSuspended(context.Context, *SetContainerMiningSuspendedRequest) (*SetContainerMiningSuspendedResponse, error)
 	ListMiningGroupMemberships(context.Context, *ListMiningGroupMembershipsRequest) (*ListMiningGroupMembershipsResponse, error)
 	RequestMiningGroupTransfer(context.Context, *RequestMiningGroupTransferRequest) (*RequestMiningGroupTransferResponse, error)
+	// PrepareMiningGroupBoardRemoval starts a durable stop operation for one
+	// current membership. Poll the returned operation before physical removal.
+	PrepareMiningGroupBoardRemoval(context.Context, *PrepareMiningGroupBoardRemovalRequest) (*PrepareMiningGroupBoardRemovalResponse, error)
+	// GetMiningGroupBoardPreviousOwnership reads the latest closed ownership of
+	// a predecessor MAC with no current membership.
+	GetMiningGroupBoardPreviousOwnership(context.Context, *GetMiningGroupBoardPreviousOwnershipRequest) (*GetMiningGroupBoardPreviousOwnershipResponse, error)
 	GetMiningGroupOperation(context.Context, *GetMiningGroupOperationRequest) (*GetMiningGroupOperationResponse, error)
 	GetMiningGroupTelemetry(context.Context, *GetMiningGroupTelemetryRequest) (*GetMiningGroupTelemetryResponse, error)
 	QueryMiningGroupHistory(context.Context, *QueryMiningGroupHistoryRequest) (*QueryMiningGroupHistoryResponse, error)
@@ -382,6 +414,12 @@ func (UnimplementedMiningGroupServiceServer) ListMiningGroupMemberships(context.
 }
 func (UnimplementedMiningGroupServiceServer) RequestMiningGroupTransfer(context.Context, *RequestMiningGroupTransferRequest) (*RequestMiningGroupTransferResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method RequestMiningGroupTransfer not implemented")
+}
+func (UnimplementedMiningGroupServiceServer) PrepareMiningGroupBoardRemoval(context.Context, *PrepareMiningGroupBoardRemovalRequest) (*PrepareMiningGroupBoardRemovalResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method PrepareMiningGroupBoardRemoval not implemented")
+}
+func (UnimplementedMiningGroupServiceServer) GetMiningGroupBoardPreviousOwnership(context.Context, *GetMiningGroupBoardPreviousOwnershipRequest) (*GetMiningGroupBoardPreviousOwnershipResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetMiningGroupBoardPreviousOwnership not implemented")
 }
 func (UnimplementedMiningGroupServiceServer) GetMiningGroupOperation(context.Context, *GetMiningGroupOperationRequest) (*GetMiningGroupOperationResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetMiningGroupOperation not implemented")
@@ -644,6 +682,42 @@ func _MiningGroupService_RequestMiningGroupTransfer_Handler(srv interface{}, ctx
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(MiningGroupServiceServer).RequestMiningGroupTransfer(ctx, req.(*RequestMiningGroupTransferRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MiningGroupService_PrepareMiningGroupBoardRemoval_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PrepareMiningGroupBoardRemovalRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MiningGroupServiceServer).PrepareMiningGroupBoardRemoval(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MiningGroupService_PrepareMiningGroupBoardRemoval_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MiningGroupServiceServer).PrepareMiningGroupBoardRemoval(ctx, req.(*PrepareMiningGroupBoardRemovalRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MiningGroupService_GetMiningGroupBoardPreviousOwnership_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetMiningGroupBoardPreviousOwnershipRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MiningGroupServiceServer).GetMiningGroupBoardPreviousOwnership(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MiningGroupService_GetMiningGroupBoardPreviousOwnership_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MiningGroupServiceServer).GetMiningGroupBoardPreviousOwnership(ctx, req.(*GetMiningGroupBoardPreviousOwnershipRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -918,6 +992,14 @@ var MiningGroupService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RequestMiningGroupTransfer",
 			Handler:    _MiningGroupService_RequestMiningGroupTransfer_Handler,
+		},
+		{
+			MethodName: "PrepareMiningGroupBoardRemoval",
+			Handler:    _MiningGroupService_PrepareMiningGroupBoardRemoval_Handler,
+		},
+		{
+			MethodName: "GetMiningGroupBoardPreviousOwnership",
+			Handler:    _MiningGroupService_GetMiningGroupBoardPreviousOwnership_Handler,
 		},
 		{
 			MethodName: "GetMiningGroupOperation",

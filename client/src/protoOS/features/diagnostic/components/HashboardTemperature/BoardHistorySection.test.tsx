@@ -291,6 +291,27 @@ describe("Board history section", () => {
     expect(screen.getByTestId("board-history-later")).toBeEnabled();
   });
 
+  it("shows reported outcomes and distinguishes evidence capture from a power cycle", async () => {
+    const time = "2026-11-15T10:00:00Z";
+    const getBoardEvents = vi.fn().mockResolvedValue(
+      page({
+        partial: true,
+        events: [
+          { id: "1", time, kind: "readyRecovery", outcome: "HASHBOARD_RECOVERY_OUTCOME_EXHAUSTED" },
+          { id: "2", time, kind: "powerRecovery", outcome: "HASHBOARD_RECOVERY_OUTCOME_CAPTURE_ONLY" },
+          { id: "3", time, kind: "firmwareFlash", outcome: "HASHBOARD_FIRMWARE_FLASH_OUTCOME_FAILED" },
+        ],
+      }),
+    );
+    mocks.adapter = { getBoardEvents } as unknown as MinerAdapter;
+    render(<BoardHistorySection mac={MAC} />);
+
+    expect(await screen.findByText("Ready recovery: Exhausted")).toBeVisible();
+    expect(screen.getByText("Captured without power recovery")).toBeVisible();
+    expect(screen.getByText("Firmware update: Failed")).toBeVisible();
+    expect(screen.getByText("Board history may be incomplete")).toBeVisible();
+  });
+
   it("pages back to the live window through the windows it passed, and resets on a new range", async () => {
     type Query = { start: string; end: string };
     const getBoardEvents = vi.fn((_mac: string, query: Query) => Promise.resolve(page({ window: query })));

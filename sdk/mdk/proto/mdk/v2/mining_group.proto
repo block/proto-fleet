@@ -88,6 +88,21 @@ service MiningGroupService {
     option (mdk.v2.tunnel_mutation_route) = TUNNEL_MUTATION_ROUTE_SHARED_STATE;
     option (google.api.http) = {post: "/api/v2/mining-groups/transfers" body: "*"};
   }
+  // PrepareMiningGroupBoardRemoval starts a durable stop operation for one
+  // current membership. Poll the returned operation before physical removal.
+  rpc PrepareMiningGroupBoardRemoval(PrepareMiningGroupBoardRemovalRequest) returns (PrepareMiningGroupBoardRemovalResponse) {
+    option (mdk.v2.product) = PRODUCT_CT1;
+    option (mdk.v2.tunnel_access) = TUNNEL_ACCESS_MUTATE;
+    option (mdk.v2.tunnel_mutation_route) = TUNNEL_MUTATION_ROUTE_SHARED_STATE;
+    option (google.api.http) = {post: "/api/v2/mining-groups/by-id/{group_id}/board-removals" body: "*"};
+  }
+  // GetMiningGroupBoardPreviousOwnership reads the latest closed ownership of
+  // a predecessor MAC with no current membership.
+  rpc GetMiningGroupBoardPreviousOwnership(GetMiningGroupBoardPreviousOwnershipRequest) returns (GetMiningGroupBoardPreviousOwnershipResponse) {
+    option (mdk.v2.product) = PRODUCT_CT1;
+    option (mdk.v2.tunnel_access) = TUNNEL_ACCESS_READ;
+    option (google.api.http) = {get: "/api/v2/mining-groups/boards/{mac_address}/previous-ownership"};
+  }
   rpc GetMiningGroupOperation(GetMiningGroupOperationRequest) returns (GetMiningGroupOperationResponse) {
     option (mdk.v2.product) = PRODUCT_CT1;
     option (mdk.v2.tunnel_access) = TUNNEL_ACCESS_READ;
@@ -178,6 +193,10 @@ message MiningGroupCapability {
   // This controller can atomically update the saved Default pool usernames.
   // False when the store lacks support or native DATUM overrides Default pools.
   optional bool default_pool_worker_name_update_supported = 15;
+  // A current board assignment is sufficient for admission without a mapped outlet.
+  bool mac_assignment_supported = 16;
+  // This controller implements the prepare-for-removal and prior-ownership RPCs.
+  bool board_removal_supported = 17;
 }
 message GetMiningGroupCapabilityRequest {}
 message GetMiningGroupCapabilityResponse { MiningGroupCapability capability = 1; }
@@ -215,7 +234,8 @@ message MiningGroupInventoryIssue {
   string reason = 3;
   uint32 current_boards = 4;
   uint32 retained_boards = 5;
-  repeated string power_feed_ids = 6;
+  // Older CT1 releases included feed mapping in group inventory.
+  repeated string power_feed_ids = 6 [deprecated = true];
   string mac_address = 7;
   optional string physical_module_id = 8;
 }
@@ -296,11 +316,12 @@ message MiningGroupOperationRecord {
 }
 message MiningGroupStopBlocker {
   string mac_address = 1;
-  string power_feed_id = 2;
+  // Older CT1 releases included the captured feed for a transfer.
+  string power_feed_id = 2 [deprecated = true];
   google.protobuf.Timestamp last_seen_at = 3;
 }
 message RequestMiningGroupTransferRequest {
-  string source_group_id = 1; // Empty for explicit adoption of verified unassigned boards.
+  string source_group_id = 1; // Empty for explicit adoption of unassigned boards with a current owner.
   string destination_group_id = 2;
   reserved 3;
   reserved "module_ids";
@@ -312,6 +333,24 @@ message RequestMiningGroupTransferRequest {
   optional int64 source_expected_default_pool_revision = 8;
 }
 message RequestMiningGroupTransferResponse { MiningGroupOperationRecord operation = 1; }
+message PrepareMiningGroupBoardRemovalRequest {
+  string group_id = 1;
+  string mac_address = 2;
+  int64 expected_group_revision = 3;
+  int64 expected_membership_generation = 4;
+  string idempotency_key = 5;
+}
+message PrepareMiningGroupBoardRemovalResponse {
+  // A RETIRE operation is ready for physical removal only at COMPLETE.
+  MiningGroupOperationRecord operation = 1;
+}
+message GetMiningGroupBoardPreviousOwnershipRequest { string mac_address = 1; }
+message GetMiningGroupBoardPreviousOwnershipResponse {
+  string mac_address = 1;
+  string group_id = 2;
+  int64 membership_generation = 3;
+  google.protobuf.Timestamp closed_at = 4;
+}
 message GetMiningGroupOperationRequest { string id = 1; }
 message GetMiningGroupOperationResponse { MiningGroupOperationRecord operation = 1; }
 

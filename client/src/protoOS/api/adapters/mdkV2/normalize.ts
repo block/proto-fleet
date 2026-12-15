@@ -281,8 +281,8 @@ export const toCanonicalPools = (
   return (wire.pools ?? [])
     .map((pool, index) => {
       const diagnostics = pool.id === undefined ? undefined : diagnosticsById.get(pool.id);
-      // Frigate's deactivatePoolLocked (pkg/pools/manager.go) records both fields
-      // on the pool it switched away from.
+      // The controller software records both fields on the previous pool
+      // in deactivatePoolLocked (pkg/pools/manager.go).
       const reportedTime = diagnostics?.lastFailoverTime;
       const time = reportedTime && Date.parse(reportedTime) > 0 ? reportedTime : undefined;
       const reason = diagnostics?.lastFailoverReason?.trim();
@@ -300,7 +300,7 @@ export const toCanonicalPools = (
     .sort((left, right) => left.priority - right.priority);
 };
 
-/** An absent result is unavailable, including when an older Frigate ignores the opt-in query. */
+/** An absent result is unavailable, including when older controller software ignores the opt-in query. */
 export const toCanonicalPoolRecordedShares = (wire: V2GetPoolDiagnosticsResponse): PoolRecordedShares => {
   const byPool: PoolRecordedShares = {};
   for (const result of wire.lastRecordedShares ?? []) {
@@ -443,7 +443,7 @@ const boardFaultSeverity = (board: V2Hashboard, moduleId?: ModuleId) => {
 
 const toHashboardTelemetry = ({ board, moduleId, hashboardId }: BoardEntry): HashboardTelemetry => {
   const { health } = board;
-  // Frigate uses the stored firmware observation time, including after the board disconnects.
+  // The controller software uses the stored firmware observation time even after the board disconnects.
   const healthObservedAt = sourceObservationTime(health?.timestamp)?.observedAt;
   return {
     isolated: board.isolated ?? false,

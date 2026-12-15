@@ -13,7 +13,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file mdk/v2/server_update.proto.
  */
 export const file_mdk_v2_server_update: GenFile = /*@__PURE__*/
-  fileDesc("ChptZGsvdjIvc2VydmVyX3VwZGF0ZS5wcm90bxIGbWRrLnYyIh8KHUdldFNlcnZlclVwZGF0ZVN1cHBvcnRSZXF1ZXN0IusFCh5HZXRTZXJ2ZXJVcGRhdGVTdXBwb3J0UmVzcG9uc2USEwoLaW5zdGFuY2VfaWQYASABKAkSGAoQcGVlcl9pbnN0YW5jZV9pZBgCIAEoCRIXCg9ydW5uaW5nX3ZlcnNpb24YAyABKAkSFAoMYXJjaGl0ZWN0dXJlGAQgASgJEjkKEWluc3RhbGxhdGlvbl90eXBlGAUgASgOMh4ubWRrLnYyLlNlcnZlckluc3RhbGxhdGlvblR5cGUSGAoQaGVscGVyX2F2YWlsYWJsZRgGIAEoCBIXCg9zdXBwb3J0X21lc3NhZ2UYByABKAkSEgoKY2x1c3Rlcl9pZBgIIAEoCRIVCg1hY3RpdmVfam9iX2lkGAkgASgJEhgKEHNwb29sX2ZyZWVfYnl0ZXMYCiABKAMSGgoSZXRjZF9tZW1iZXJzX3RvdGFsGAsgASgNEhwKFGV0Y2RfbWVtYmVyc19oZWFsdGh5GAwgASgNEh8KF3RydXN0ZWRfcmVsZWFzZV9rZXlfaWRzGA0gAygJEiMKG3NlbGZfY29vcmRpbmF0aW9uX3N1cHBvcnRlZBgOIAEoCBIeChZyZW1vdGVfdHJpZ2dlcl9hbGxvd2VkGA8gASgIEiIKGnByb3RvX29zX3BhY2thZ2Vfc3VwcG9ydGVkGBAgASgIEiIKGnByb3RvX29zX2luc3RhbGxlZF92ZXJzaW9uGBEgASgJEjQKD3Byb3RvX29zX3NlcnZlZBgSIAEoCzIbLm1kay52Mi5Qcm90b09TQnVuZGxlU3RhdHVzEi8KDHByb3RvX29zX2pvYhgTIAEoCzIZLm1kay52Mi5Qcm90b09TUGFja2FnZUpvYhIgChhwcm90b19vc19zdXBwb3J0X21lc3NhZ2UYFCABKAkSIAoYcHJvdG9fb3Nfc2lnbmVkX3BhY2thZ2VzGBUgASgIEiUKHXByb3RvX29zX3JlbGVhc2VfcmVwb3NpdG9yaWVzGBYgAygJIrIBChNQcm90b09TQnVuZGxlU3RhdHVzEisKBnNvdXJjZRgBIAEoDjIbLm1kay52Mi5Qcm90b09TQnVuZGxlU291cmNlEhMKC3JlbGVhc2VfdGFnGAIgASgJEhYKDnJlbGVhc2VfY29tbWl0GAMgASgJEhIKCmdlbmVyYXRpb24YBCABKAkSLQoJbG9hZGVkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCLAAQoRUHJvdG9PU1BhY2thZ2VKb2ISDgoGam9iX2lkGAEgASgJEhMKC3JlbGVhc2VfdGFnGAIgASgJEhYKDnRhcmdldF92ZXJzaW9uGAMgASgJEi0KBXN0YXRlGAQgASgOMh4ubWRrLnYyLlByb3RvT1NQYWNrYWdlSm9iU3RhdGUSDwoHbWVzc2FnZRgFIAEoCRIuCgp1cGRhdGVkX2F0GAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCLVBAoUU2VydmVyVXBkYXRlTWFuaWZlc3QSDgoGam9iX2lkGAEgASgJEg8KB3NpdGVfaWQYAiABKAkSFAoMY29udGFpbmVyX2lkGAMgASgJEhMKC2luc3RhbmNlX2lkGAQgASgJEh0KFWV4cGVjdGVkX2luc3RhbmNlX2lkcxgFIAMoCRITCgtyZWxlYXNlX3RhZxgGIAEoCRIWCg50YXJnZXRfdmVyc2lvbhgHIAEoCRIQCghhc3NldF9pZBgIIAEoAxISCgphc3NldF9uYW1lGAkgASgJEg4KBnNoYTI1NhgKIAEoCRISCgpzaXplX2J5dGVzGAsgASgDEg0KBWFjdG9yGAwgASgJEhkKEW1haW50ZW5hbmNlX3Rva2VuGA0gASgJEhgKEGZsb3RpbGxhX2FkZHJlc3MYDiABKAkSFwoPdGxzX3NlcnZlcl9uYW1lGA8gASgJEhQKDHJvb3RfY2FfZmlsZRgQIAEoCRIfChdjbGllbnRfY2VydGlmaWNhdGVfZmlsZRgRIAEoCRIXCg9jbGllbnRfa2V5X2ZpbGUYEiABKAkSEgoKc2l0ZV90b2tlbhgTIAEoCRI2Cgxjb29yZGluYXRpb24YFCABKA4yIC5tZGsudjIuU2VydmVyVXBkYXRlQ29vcmRpbmF0aW9uEhkKEXJlbGVhc2Vfc3RhdGVtZW50GBUgASgMEhkKEXJlbGVhc2Vfc2lnbmF0dXJlGBYgASgMEiwKB3BhY2thZ2UYFyABKA4yGy5tZGsudjIuU2VydmVyVXBkYXRlUGFja2FnZSKtAgoYU3RhcnRTZXJ2ZXJVcGRhdGVSZXF1ZXN0Eg4KBmpvYl9pZBgBIAEoCRIWCg50YXJnZXRfdmVyc2lvbhgCIAEoCRIdChVleHBlY3RlZF9pbnN0YW5jZV9pZHMYAyADKAkSEgoKc3RhZ2Vfb25seRgEIAEoCBIXCg9pZGVtcG90ZW5jeV9rZXkYBSABKAkSXgoYZXhwZWN0ZWRfbWFuaWZlc3Rfc2hhMjU2GAYgAygLMjwubWRrLnYyLlN0YXJ0U2VydmVyVXBkYXRlUmVxdWVzdC5FeHBlY3RlZE1hbmlmZXN0U2hhMjU2RW50cnkaPQobRXhwZWN0ZWRNYW5pZmVzdFNoYTI1NkVudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiSQoZU3RhcnRTZXJ2ZXJVcGRhdGVSZXNwb25zZRIsCgdyb2xsb3V0GAEgASgLMhsubWRrLnYyLlNlcnZlclVwZGF0ZVJvbGxvdXQiLgocR2V0U2VydmVyVXBkYXRlU3RhdHVzUmVxdWVzdBIOCgZqb2JfaWQYASABKAkibAodR2V0U2VydmVyVXBkYXRlU3RhdHVzUmVzcG9uc2USLAoHcm9sbG91dBgBIAEoCzIbLm1kay52Mi5TZXJ2ZXJVcGRhdGVSb2xsb3V0Eh0KFXNlcnZlZF9ieV9tYWludGVuYW5jZRgCIAEoCCJDChhSZXRyeVNlcnZlclVwZGF0ZVJlcXVlc3QSDgoGam9iX2lkGAEgASgJEhcKD2lkZW1wb3RlbmN5X2tleRgCIAEoCSJJChlSZXRyeVNlcnZlclVwZGF0ZVJlc3BvbnNlEiwKB3JvbGxvdXQYASABKAsyGy5tZGsudjIuU2VydmVyVXBkYXRlUm9sbG91dCJEChlDYW5jZWxTZXJ2ZXJVcGRhdGVSZXF1ZXN0Eg4KBmpvYl9pZBgBIAEoCRIXCg9pZGVtcG90ZW5jeV9rZXkYAiABKAkiSgoaQ2FuY2VsU2VydmVyVXBkYXRlUmVzcG9uc2USLAoHcm9sbG91dBgBIAEoCzIbLm1kay52Mi5TZXJ2ZXJVcGRhdGVSb2xsb3V0IrEFChNTZXJ2ZXJVcGRhdGVSb2xsb3V0Eg4KBmpvYl9pZBgBIAEoCRIWCg50YXJnZXRfdmVyc2lvbhgCIAEoCRIvCgVwaGFzZRgDIAEoDjIgLm1kay52Mi5TZXJ2ZXJVcGRhdGVSb2xsb3V0UGhhc2USNwoJaW5zdGFuY2VzGAQgAygLMiQubWRrLnYyLlNlcnZlclVwZGF0ZUluc3RhbmNlUHJvZ3Jlc3MSGgoSZHJpdmVyX2luc3RhbmNlX2lkGAUgASgJEiYKHm1pZ3JhdGlvbl9leGVjdXRvcl9pbnN0YW5jZV9pZBgGIAEoCRISCgplcnJvcl9jb2RlGAcgASgJEhUKDWVycm9yX21lc3NhZ2UYCCABKAkSEQoJbmV4dF9zdGVwGAkgASgJEhIKCnN0YWdlX29ubHkYCiABKAgSGgoSZGlzcnVwdGlvbl9zdGFydGVkGAsgASgIEhEKCXJldHJ5YWJsZRgMIAEoCBITCgtjYW5jZWxsYWJsZRgNIAEoCBIZChFhdXRvbWF0aWNfcmV0cmllcxgOIAEoDRINCgVhY3RvchgPIAEoCRIuCgpjcmVhdGVkX2F0GBAgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgp1cGRhdGVkX2F0GBEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpzdG9wcGVkX2F0GBIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpleHBpcmVzX2F0GBMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIUCgxmcm9tX3ZlcnNpb24YFCABKAkSFgoOcGFja2FnZV9zaGEyNTYYFSABKAkSFgoOcmVsZWFzZV9rZXlfaWQYFiABKAkipQIKHFNlcnZlclVwZGF0ZUluc3RhbmNlUHJvZ3Jlc3MSEwoLaW5zdGFuY2VfaWQYASABKAkSLgoFcGhhc2UYAiABKA4yHy5tZGsudjIuRnJpZ2F0ZVVwZGF0ZUFnZW50UGhhc2USMAoMbGFzdF9jb250YWN0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIXCg9ydW5uaW5nX3ZlcnNpb24YBCABKAkSGgoSbWlncmF0aW9uX2V4ZWN1dGVkGAUgASgIEhIKCmVycm9yX2NvZGUYBiABKAkSFQoNZXJyb3JfbWVzc2FnZRgHIAEoCRIXCg9tYW5pZmVzdF9zaGEyNTYYCCABKAkSFQoNY29udGFjdF9zdGFsZRgJIAEoCCJoChhTdGFnZVNlcnZlclVwZGF0ZVJlcXVlc3QSMAoIbWFuaWZlc3QYASABKAsyHC5tZGsudjIuU2VydmVyVXBkYXRlTWFuaWZlc3RIABIPCgVjaHVuaxgCIAEoDEgAQgkKB3BheWxvYWQiUQoZU3RhZ2VTZXJ2ZXJVcGRhdGVSZXNwb25zZRIOCgZqb2JfaWQYASABKAkSFAoMYnl0ZXNfc3RhZ2VkGAIgASgDEg4KBnNoYTI1NhgDIAEoCSJPCh1CZWdpblNlcnZlclVwZGF0ZVN0YWdlUmVxdWVzdBIuCghtYW5pZmVzdBgBIAEoCzIcLm1kay52Mi5TZXJ2ZXJVcGRhdGVNYW5pZmVzdCJoCh5BcHBlbmRTZXJ2ZXJVcGRhdGVTdGFnZVJlcXVlc3QSDgoGam9iX2lkGAEgASgJEhcKD21hbmlmZXN0X3NoYTI1NhgCIAEoCRIOCgZvZmZzZXQYAyABKAMSDQoFY2h1bmsYBCABKAwiSQoeQ29tbWl0U2VydmVyVXBkYXRlU3RhZ2VSZXF1ZXN0Eg4KBmpvYl9pZBgBIAEoCRIXCg9tYW5pZmVzdF9zaGEyNTYYAiABKAkiSAodQWJvcnRTZXJ2ZXJVcGRhdGVTdGFnZVJlcXVlc3QSDgoGam9iX2lkGAEgASgJEhcKD21hbmlmZXN0X3NoYTI1NhgCIAEoCSIgCh5BYm9ydFNlcnZlclVwZGF0ZVN0YWdlUmVzcG9uc2UicgoeQmVnaW5TZXJ2ZXJVcGRhdGVTdGFnZVJlc3BvbnNlEg4KBmpvYl9pZBgBIAEoCRIXCg9tYW5pZmVzdF9zaGEyNTYYAiABKAkSEwoLbmV4dF9vZmZzZXQYAyABKAMSEgoKc2l6ZV9ieXRlcxgEIAEoAyJzCh9BcHBlbmRTZXJ2ZXJVcGRhdGVTdGFnZVJlc3BvbnNlEg4KBmpvYl9pZBgBIAEoCRIXCg9tYW5pZmVzdF9zaGEyNTYYAiABKAkSEwoLbmV4dF9vZmZzZXQYAyABKAMSEgoKc2l6ZV9ieXRlcxgEIAEoAyJXCh9Db21taXRTZXJ2ZXJVcGRhdGVTdGFnZVJlc3BvbnNlEg4KBmpvYl9pZBgBIAEoCRIUCgxieXRlc19zdGFnZWQYAiABKAMSDgoGc2hhMjU2GAMgASgJIr4CChhGcmlnYXRlVXBkYXRlQWdlbnRTdGF0dXMSDgoGam9iX2lkGAEgASgJEg8KB3NpdGVfaWQYAiABKAkSFAoMY29udGFpbmVyX2lkGAMgASgJEhMKC2luc3RhbmNlX2lkGAQgASgJEhkKEW1haW50ZW5hbmNlX3Rva2VuGAUgASgJEi4KBXBoYXNlGAYgASgOMh8ubWRrLnYyLkZyaWdhdGVVcGRhdGVBZ2VudFBoYXNlEhcKD3J1bm5pbmdfdmVyc2lvbhgHIAEoCRIaChJtaWdyYXRpb25fZXhlY3V0ZWQYCCABKAgSDQoFZXJyb3IYCSABKAkSLgoKdXBkYXRlZF9hdBgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFwoPbWFuaWZlc3Rfc2hhMjU2GAsgASgJInoKGUZyaWdhdGVVcGRhdGVBZ2VudENvbW1hbmQSMAoGYWN0aW9uGAEgASgOMiAubWRrLnYyLkZyaWdhdGVVcGRhdGVBZ2VudEFjdGlvbhIPCgdtZXNzYWdlGAIgASgJEhoKEnBvbGxfYWZ0ZXJfc2Vjb25kcxgDIAEoDSqbAQoWU2VydmVySW5zdGFsbGF0aW9uVHlwZRIoCiRTRVJWRVJfSU5TVEFMTEFUSU9OX1RZUEVfVU5TUEVDSUZJRUQQABIrCidTRVJWRVJfSU5TVEFMTEFUSU9OX1RZUEVfREVCSUFOX1BBQ0tBR0UQARIqCiZTRVJWRVJfSU5TVEFMTEFUSU9OX1RZUEVfRElSRUNUX0JJTkFSWRACKuECChdGcmlnYXRlVXBkYXRlQWdlbnRQaGFzZRIqCiZGUklHQVRFX1VQREFURV9BR0VOVF9QSEFTRV9VTlNQRUNJRklFRBAAEikKJUZSSUdBVEVfVVBEQVRFX0FHRU5UX1BIQVNFX0NPTk5FQ1RJTkcQARIlCiFGUklHQVRFX1VQREFURV9BR0VOVF9QSEFTRV9TVEFHRUQQAhImCiJGUklHQVRFX1VQREFURV9BR0VOVF9QSEFTRV9TVE9QUEVEEAMSKAokRlJJR0FURV9VUERBVEVfQUdFTlRfUEhBU0VfSU5TVEFMTEVEEAQSJwojRlJJR0FURV9VUERBVEVfQUdFTlRfUEhBU0VfTUlHUkFURUQQBRImCiJGUklHQVRFX1VQREFURV9BR0VOVF9QSEFTRV9TVEFSVEVEEAYSJQohRlJJR0FURV9VUERBVEVfQUdFTlRfUEhBU0VfRkFJTEVEEAcqsgIKGEZyaWdhdGVVcGRhdGVBZ2VudEFjdGlvbhIrCidGUklHQVRFX1VQREFURV9BR0VOVF9BQ1RJT05fVU5TUEVDSUZJRUQQABIkCiBGUklHQVRFX1VQREFURV9BR0VOVF9BQ1RJT05fV0FJVBABEiQKIEZSSUdBVEVfVVBEQVRFX0FHRU5UX0FDVElPTl9TVE9QEAISJwojRlJJR0FURV9VUERBVEVfQUdFTlRfQUNUSU9OX0lOU1RBTEwQAxInCiNGUklHQVRFX1VQREFURV9BR0VOVF9BQ1RJT05fTUlHUkFURRAEEiUKIUZSSUdBVEVfVVBEQVRFX0FHRU5UX0FDVElPTl9TVEFSVBAFEiQKIEZSSUdBVEVfVVBEQVRFX0FHRU5UX0FDVElPTl9FWElUEAYqawoYU2VydmVyVXBkYXRlQ29vcmRpbmF0aW9uEioKJlNFUlZFUl9VUERBVEVfQ09PUkRJTkFUSU9OX1VOU1BFQ0lGSUVEEAASIwofU0VSVkVSX1VQREFURV9DT09SRElOQVRJT05fU0VMRhABKvADChhTZXJ2ZXJVcGRhdGVSb2xsb3V0UGhhc2USKwonU0VSVkVSX1VQREFURV9ST0xMT1VUX1BIQVNFX1VOU1BFQ0lGSUVEEAASKQolU0VSVkVSX1VQREFURV9ST0xMT1VUX1BIQVNFX1ZFUklGWUlORxABEigKJFNFUlZFUl9VUERBVEVfUk9MTE9VVF9QSEFTRV9TVE9QUElORxACEioKJlNFUlZFUl9VUERBVEVfUk9MTE9VVF9QSEFTRV9JTlNUQUxMSU5HEAMSKQolU0VSVkVSX1VQREFURV9ST0xMT1VUX1BIQVNFX01JR1JBVElORxAEEigKJFNFUlZFUl9VUERBVEVfUk9MTE9VVF9QSEFTRV9TVEFSVElORxAFEikKJVNFUlZFUl9VUERBVEVfUk9MTE9VVF9QSEFTRV9TVUNDRUVERUQQBhImCiJTRVJWRVJfVVBEQVRFX1JPTExPVVRfUEhBU0VfRkFJTEVEEAcSKQolU0VSVkVSX1VQREFURV9ST0xMT1VUX1BIQVNFX0NBTkNFTExFRBAIEigKJFNFUlZFUl9VUERBVEVfUk9MTE9VVF9QSEFTRV9WRVJJRklFRBAJEikKJVNFUlZFUl9VUERBVEVfUk9MTE9VVF9QSEFTRV9BQkFORE9ORUQQCipgChNTZXJ2ZXJVcGRhdGVQYWNrYWdlEiUKIVNFUlZFUl9VUERBVEVfUEFDS0FHRV9VTlNQRUNJRklFRBAAEiIKHlNFUlZFUl9VUERBVEVfUEFDS0FHRV9QUk9UT19PUxABKqYBChNQcm90b09TQnVuZGxlU291cmNlEiYKIlBST1RPX09TX0JVTkRMRV9TT1VSQ0VfVU5TUEVDSUZJRUQQABIfChtQUk9UT19PU19CVU5ETEVfU09VUkNFX05PTkUQARIiCh5QUk9UT19PU19CVU5ETEVfU09VUkNFX1BBQ0tBR0UQAhIiCh5QUk9UT19PU19CVU5ETEVfU09VUkNFX0JVTkRMRUQQAyrnAQoWUHJvdG9PU1BhY2thZ2VKb2JTdGF0ZRIqCiZQUk9UT19PU19QQUNLQUdFX0pPQl9TVEFURV9VTlNQRUNJRklFRBAAEiUKIVBST1RPX09TX1BBQ0tBR0VfSk9CX1NUQVRFX1FVRVVFRBABEikKJVBST1RPX09TX1BBQ0tBR0VfSk9CX1NUQVRFX0lOU1RBTExJTkcQAhIoCiRQUk9UT19PU19QQUNLQUdFX0pPQl9TVEFURV9TVUNDRUVERUQQAxIlCiFQUk9UT19PU19QQUNLQUdFX0pPQl9TVEFURV9GQUlMRUQQBDLfCAoTU2VydmVyVXBkYXRlU2VydmljZRJxChZHZXRTZXJ2ZXJVcGRhdGVTdXBwb3J0EiUubWRrLnYyLkdldFNlcnZlclVwZGF0ZVN1cHBvcnRSZXF1ZXN0GiYubWRrLnYyLkdldFNlcnZlclVwZGF0ZVN1cHBvcnRSZXNwb25zZSIIgLUYAoi1GAESZAoRU3RhZ2VTZXJ2ZXJVcGRhdGUSIC5tZGsudjIuU3RhZ2VTZXJ2ZXJVcGRhdGVSZXF1ZXN0GiEubWRrLnYyLlN0YWdlU2VydmVyVXBkYXRlUmVzcG9uc2UiCIC1GAKItRgCKAEScQoWQmVnaW5TZXJ2ZXJVcGRhdGVTdGFnZRIlLm1kay52Mi5CZWdpblNlcnZlclVwZGF0ZVN0YWdlUmVxdWVzdBomLm1kay52Mi5CZWdpblNlcnZlclVwZGF0ZVN0YWdlUmVzcG9uc2UiCIC1GAKItRgCEnQKF0FwcGVuZFNlcnZlclVwZGF0ZVN0YWdlEiYubWRrLnYyLkFwcGVuZFNlcnZlclVwZGF0ZVN0YWdlUmVxdWVzdBonLm1kay52Mi5BcHBlbmRTZXJ2ZXJVcGRhdGVTdGFnZVJlc3BvbnNlIgiAtRgCiLUYAhJ0ChdDb21taXRTZXJ2ZXJVcGRhdGVTdGFnZRImLm1kay52Mi5Db21taXRTZXJ2ZXJVcGRhdGVTdGFnZVJlcXVlc3QaJy5tZGsudjIuQ29tbWl0U2VydmVyVXBkYXRlU3RhZ2VSZXNwb25zZSIIgLUYAoi1GAIScQoWQWJvcnRTZXJ2ZXJVcGRhdGVTdGFnZRIlLm1kay52Mi5BYm9ydFNlcnZlclVwZGF0ZVN0YWdlUmVxdWVzdBomLm1kay52Mi5BYm9ydFNlcnZlclVwZGF0ZVN0YWdlUmVzcG9uc2UiCIC1GAKItRgCEmIKEVN0YXJ0U2VydmVyVXBkYXRlEiAubWRrLnYyLlN0YXJ0U2VydmVyVXBkYXRlUmVxdWVzdBohLm1kay52Mi5TdGFydFNlcnZlclVwZGF0ZVJlc3BvbnNlIgiAtRgCiLUYAhJuChVHZXRTZXJ2ZXJVcGRhdGVTdGF0dXMSJC5tZGsudjIuR2V0U2VydmVyVXBkYXRlU3RhdHVzUmVxdWVzdBolLm1kay52Mi5HZXRTZXJ2ZXJVcGRhdGVTdGF0dXNSZXNwb25zZSIIgLUYAoi1GAESYgoRUmV0cnlTZXJ2ZXJVcGRhdGUSIC5tZGsudjIuUmV0cnlTZXJ2ZXJVcGRhdGVSZXF1ZXN0GiEubWRrLnYyLlJldHJ5U2VydmVyVXBkYXRlUmVzcG9uc2UiCIC1GAKItRgCEmUKEkNhbmNlbFNlcnZlclVwZGF0ZRIhLm1kay52Mi5DYW5jZWxTZXJ2ZXJVcGRhdGVSZXF1ZXN0GiIubWRrLnYyLkNhbmNlbFNlcnZlclVwZGF0ZVJlc3BvbnNlIgiAtRgCiLUYAjJyCh9GcmlnYXRlVXBkYXRlTWFpbnRlbmFuY2VTZXJ2aWNlEk8KCEV4Y2hhbmdlEiAubWRrLnYyLkZyaWdhdGVVcGRhdGVBZ2VudFN0YXR1cxohLm1kay52Mi5GcmlnYXRlVXBkYXRlQWdlbnRDb21tYW5kQpUBCgpjb20ubWRrLnYyQhFTZXJ2ZXJVcGRhdGVQcm90b1ABWjtnaXRodWIuY29tL2Jsb2NrL3Byb3RvLWZsZWV0L3Nkay9tZGsvZ2VuZXJhdGVkL21kay92MjttZGt2MqICA01YWKoCBk1kay5WMsoCBk1ka1xWMuICEk1ka1xWMlxHUEJNZXRhZGF0YeoCB01kazo6VjJiBnByb3RvMw", [file_google_protobuf_timestamp, file_mdk_v2_options]);
+  fileDesc("ChptZGsvdjIvc2VydmVyX3VwZGF0ZS5wcm90bxIGbWRrLnYyIh8KHUdldFNlcnZlclVwZGF0ZVN1cHBvcnRSZXF1ZXN0ItkGCh5HZXRTZXJ2ZXJVcGRhdGVTdXBwb3J0UmVzcG9uc2USEwoLaW5zdGFuY2VfaWQYASABKAkSGAoQcGVlcl9pbnN0YW5jZV9pZBgCIAEoCRIXCg9ydW5uaW5nX3ZlcnNpb24YAyABKAkSFAoMYXJjaGl0ZWN0dXJlGAQgASgJEjkKEWluc3RhbGxhdGlvbl90eXBlGAUgASgOMh4ubWRrLnYyLlNlcnZlckluc3RhbGxhdGlvblR5cGUSGAoQaGVscGVyX2F2YWlsYWJsZRgGIAEoCBIXCg9zdXBwb3J0X21lc3NhZ2UYByABKAkSEgoKY2x1c3Rlcl9pZBgIIAEoCRIVCg1hY3RpdmVfam9iX2lkGAkgASgJEhgKEHNwb29sX2ZyZWVfYnl0ZXMYCiABKAMSGgoSZXRjZF9tZW1iZXJzX3RvdGFsGAsgASgNEhwKFGV0Y2RfbWVtYmVyc19oZWFsdGh5GAwgASgNEh8KF3RydXN0ZWRfcmVsZWFzZV9rZXlfaWRzGA0gAygJEiMKG3NlbGZfY29vcmRpbmF0aW9uX3N1cHBvcnRlZBgOIAEoCBIeChZyZW1vdGVfdHJpZ2dlcl9hbGxvd2VkGA8gASgIEiIKGnByb3RvX29zX3BhY2thZ2Vfc3VwcG9ydGVkGBAgASgIEiIKGnByb3RvX29zX2luc3RhbGxlZF92ZXJzaW9uGBEgASgJEjQKD3Byb3RvX29zX3NlcnZlZBgSIAEoCzIbLm1kay52Mi5Qcm90b09TQnVuZGxlU3RhdHVzEi8KDHByb3RvX29zX2pvYhgTIAEoCzIZLm1kay52Mi5Qcm90b09TUGFja2FnZUpvYhIgChhwcm90b19vc19zdXBwb3J0X21lc3NhZ2UYFCABKAkSIAoYcHJvdG9fb3Nfc2lnbmVkX3BhY2thZ2VzGBUgASgIEiUKHXByb3RvX29zX3JlbGVhc2VfcmVwb3NpdG9yaWVzGBYgAygJEh8KF3Byb3RvX29zX3NlbGZfc3VwcG9ydGVkGBcgASgIEiUKHXByb3RvX29zX3NlbGZfc3VwcG9ydF9tZXNzYWdlGBggASgJEiQKHHByb3RvX29zX3NlbGZfc3VwcG9ydF9yZWFzb24YGSABKAkisgEKE1Byb3RvT1NCdW5kbGVTdGF0dXMSKwoGc291cmNlGAEgASgOMhsubWRrLnYyLlByb3RvT1NCdW5kbGVTb3VyY2USEwoLcmVsZWFzZV90YWcYAiABKAkSFgoOcmVsZWFzZV9jb21taXQYAyABKAkSEgoKZ2VuZXJhdGlvbhgEIAEoCRItCglsb2FkZWRfYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIsABChFQcm90b09TUGFja2FnZUpvYhIOCgZqb2JfaWQYASABKAkSEwoLcmVsZWFzZV90YWcYAiABKAkSFgoOdGFyZ2V0X3ZlcnNpb24YAyABKAkSLQoFc3RhdGUYBCABKA4yHi5tZGsudjIuUHJvdG9PU1BhY2thZ2VKb2JTdGF0ZRIPCgdtZXNzYWdlGAUgASgJEi4KCnVwZGF0ZWRfYXQYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wItUEChRTZXJ2ZXJVcGRhdGVNYW5pZmVzdBIOCgZqb2JfaWQYASABKAkSDwoHc2l0ZV9pZBgCIAEoCRIUCgxjb250YWluZXJfaWQYAyABKAkSEwoLaW5zdGFuY2VfaWQYBCABKAkSHQoVZXhwZWN0ZWRfaW5zdGFuY2VfaWRzGAUgAygJEhMKC3JlbGVhc2VfdGFnGAYgASgJEhYKDnRhcmdldF92ZXJzaW9uGAcgASgJEhAKCGFzc2V0X2lkGAggASgDEhIKCmFzc2V0X25hbWUYCSABKAkSDgoGc2hhMjU2GAogASgJEhIKCnNpemVfYnl0ZXMYCyABKAMSDQoFYWN0b3IYDCABKAkSGQoRbWFpbnRlbmFuY2VfdG9rZW4YDSABKAkSGAoQZmxvdGlsbGFfYWRkcmVzcxgOIAEoCRIXCg90bHNfc2VydmVyX25hbWUYDyABKAkSFAoMcm9vdF9jYV9maWxlGBAgASgJEh8KF2NsaWVudF9jZXJ0aWZpY2F0ZV9maWxlGBEgASgJEhcKD2NsaWVudF9rZXlfZmlsZRgSIAEoCRISCgpzaXRlX3Rva2VuGBMgASgJEjYKDGNvb3JkaW5hdGlvbhgUIAEoDjIgLm1kay52Mi5TZXJ2ZXJVcGRhdGVDb29yZGluYXRpb24SGQoRcmVsZWFzZV9zdGF0ZW1lbnQYFSABKAwSGQoRcmVsZWFzZV9zaWduYXR1cmUYFiABKAwSLAoHcGFja2FnZRgXIAEoDjIbLm1kay52Mi5TZXJ2ZXJVcGRhdGVQYWNrYWdlIq0CChhTdGFydFNlcnZlclVwZGF0ZVJlcXVlc3QSDgoGam9iX2lkGAEgASgJEhYKDnRhcmdldF92ZXJzaW9uGAIgASgJEh0KFWV4cGVjdGVkX2luc3RhbmNlX2lkcxgDIAMoCRISCgpzdGFnZV9vbmx5GAQgASgIEhcKD2lkZW1wb3RlbmN5X2tleRgFIAEoCRJeChhleHBlY3RlZF9tYW5pZmVzdF9zaGEyNTYYBiADKAsyPC5tZGsudjIuU3RhcnRTZXJ2ZXJVcGRhdGVSZXF1ZXN0LkV4cGVjdGVkTWFuaWZlc3RTaGEyNTZFbnRyeRo9ChtFeHBlY3RlZE1hbmlmZXN0U2hhMjU2RW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJJChlTdGFydFNlcnZlclVwZGF0ZVJlc3BvbnNlEiwKB3JvbGxvdXQYASABKAsyGy5tZGsudjIuU2VydmVyVXBkYXRlUm9sbG91dCIuChxHZXRTZXJ2ZXJVcGRhdGVTdGF0dXNSZXF1ZXN0Eg4KBmpvYl9pZBgBIAEoCSJsCh1HZXRTZXJ2ZXJVcGRhdGVTdGF0dXNSZXNwb25zZRIsCgdyb2xsb3V0GAEgASgLMhsubWRrLnYyLlNlcnZlclVwZGF0ZVJvbGxvdXQSHQoVc2VydmVkX2J5X21haW50ZW5hbmNlGAIgASgIIkMKGFJldHJ5U2VydmVyVXBkYXRlUmVxdWVzdBIOCgZqb2JfaWQYASABKAkSFwoPaWRlbXBvdGVuY3lfa2V5GAIgASgJIkkKGVJldHJ5U2VydmVyVXBkYXRlUmVzcG9uc2USLAoHcm9sbG91dBgBIAEoCzIbLm1kay52Mi5TZXJ2ZXJVcGRhdGVSb2xsb3V0IkQKGUNhbmNlbFNlcnZlclVwZGF0ZVJlcXVlc3QSDgoGam9iX2lkGAEgASgJEhcKD2lkZW1wb3RlbmN5X2tleRgCIAEoCSJKChpDYW5jZWxTZXJ2ZXJVcGRhdGVSZXNwb25zZRIsCgdyb2xsb3V0GAEgASgLMhsubWRrLnYyLlNlcnZlclVwZGF0ZVJvbGxvdXQisQUKE1NlcnZlclVwZGF0ZVJvbGxvdXQSDgoGam9iX2lkGAEgASgJEhYKDnRhcmdldF92ZXJzaW9uGAIgASgJEi8KBXBoYXNlGAMgASgOMiAubWRrLnYyLlNlcnZlclVwZGF0ZVJvbGxvdXRQaGFzZRI3CglpbnN0YW5jZXMYBCADKAsyJC5tZGsudjIuU2VydmVyVXBkYXRlSW5zdGFuY2VQcm9ncmVzcxIaChJkcml2ZXJfaW5zdGFuY2VfaWQYBSABKAkSJgoebWlncmF0aW9uX2V4ZWN1dG9yX2luc3RhbmNlX2lkGAYgASgJEhIKCmVycm9yX2NvZGUYByABKAkSFQoNZXJyb3JfbWVzc2FnZRgIIAEoCRIRCgluZXh0X3N0ZXAYCSABKAkSEgoKc3RhZ2Vfb25seRgKIAEoCBIaChJkaXNydXB0aW9uX3N0YXJ0ZWQYCyABKAgSEQoJcmV0cnlhYmxlGAwgASgIEhMKC2NhbmNlbGxhYmxlGA0gASgIEhkKEWF1dG9tYXRpY19yZXRyaWVzGA4gASgNEg0KBWFjdG9yGA8gASgJEi4KCmNyZWF0ZWRfYXQYECABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnVwZGF0ZWRfYXQYESABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnN0b3BwZWRfYXQYEiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCmV4cGlyZXNfYXQYEyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhQKDGZyb21fdmVyc2lvbhgUIAEoCRIWCg5wYWNrYWdlX3NoYTI1NhgVIAEoCRIWCg5yZWxlYXNlX2tleV9pZBgWIAEoCSKlAgocU2VydmVyVXBkYXRlSW5zdGFuY2VQcm9ncmVzcxITCgtpbnN0YW5jZV9pZBgBIAEoCRIuCgVwaGFzZRgCIAEoDjIfLm1kay52Mi5GcmlnYXRlVXBkYXRlQWdlbnRQaGFzZRIwCgxsYXN0X2NvbnRhY3QYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhcKD3J1bm5pbmdfdmVyc2lvbhgEIAEoCRIaChJtaWdyYXRpb25fZXhlY3V0ZWQYBSABKAgSEgoKZXJyb3JfY29kZRgGIAEoCRIVCg1lcnJvcl9tZXNzYWdlGAcgASgJEhcKD21hbmlmZXN0X3NoYTI1NhgIIAEoCRIVCg1jb250YWN0X3N0YWxlGAkgASgIImgKGFN0YWdlU2VydmVyVXBkYXRlUmVxdWVzdBIwCghtYW5pZmVzdBgBIAEoCzIcLm1kay52Mi5TZXJ2ZXJVcGRhdGVNYW5pZmVzdEgAEg8KBWNodW5rGAIgASgMSABCCQoHcGF5bG9hZCJRChlTdGFnZVNlcnZlclVwZGF0ZVJlc3BvbnNlEg4KBmpvYl9pZBgBIAEoCRIUCgxieXRlc19zdGFnZWQYAiABKAMSDgoGc2hhMjU2GAMgASgJIk8KHUJlZ2luU2VydmVyVXBkYXRlU3RhZ2VSZXF1ZXN0Ei4KCG1hbmlmZXN0GAEgASgLMhwubWRrLnYyLlNlcnZlclVwZGF0ZU1hbmlmZXN0ImgKHkFwcGVuZFNlcnZlclVwZGF0ZVN0YWdlUmVxdWVzdBIOCgZqb2JfaWQYASABKAkSFwoPbWFuaWZlc3Rfc2hhMjU2GAIgASgJEg4KBm9mZnNldBgDIAEoAxINCgVjaHVuaxgEIAEoDCJJCh5Db21taXRTZXJ2ZXJVcGRhdGVTdGFnZVJlcXVlc3QSDgoGam9iX2lkGAEgASgJEhcKD21hbmlmZXN0X3NoYTI1NhgCIAEoCSJICh1BYm9ydFNlcnZlclVwZGF0ZVN0YWdlUmVxdWVzdBIOCgZqb2JfaWQYASABKAkSFwoPbWFuaWZlc3Rfc2hhMjU2GAIgASgJIiAKHkFib3J0U2VydmVyVXBkYXRlU3RhZ2VSZXNwb25zZSJyCh5CZWdpblNlcnZlclVwZGF0ZVN0YWdlUmVzcG9uc2USDgoGam9iX2lkGAEgASgJEhcKD21hbmlmZXN0X3NoYTI1NhgCIAEoCRITCgtuZXh0X29mZnNldBgDIAEoAxISCgpzaXplX2J5dGVzGAQgASgDInMKH0FwcGVuZFNlcnZlclVwZGF0ZVN0YWdlUmVzcG9uc2USDgoGam9iX2lkGAEgASgJEhcKD21hbmlmZXN0X3NoYTI1NhgCIAEoCRITCgtuZXh0X29mZnNldBgDIAEoAxISCgpzaXplX2J5dGVzGAQgASgDIlcKH0NvbW1pdFNlcnZlclVwZGF0ZVN0YWdlUmVzcG9uc2USDgoGam9iX2lkGAEgASgJEhQKDGJ5dGVzX3N0YWdlZBgCIAEoAxIOCgZzaGEyNTYYAyABKAkivgIKGEZyaWdhdGVVcGRhdGVBZ2VudFN0YXR1cxIOCgZqb2JfaWQYASABKAkSDwoHc2l0ZV9pZBgCIAEoCRIUCgxjb250YWluZXJfaWQYAyABKAkSEwoLaW5zdGFuY2VfaWQYBCABKAkSGQoRbWFpbnRlbmFuY2VfdG9rZW4YBSABKAkSLgoFcGhhc2UYBiABKA4yHy5tZGsudjIuRnJpZ2F0ZVVwZGF0ZUFnZW50UGhhc2USFwoPcnVubmluZ192ZXJzaW9uGAcgASgJEhoKEm1pZ3JhdGlvbl9leGVjdXRlZBgIIAEoCBINCgVlcnJvchgJIAEoCRIuCgp1cGRhdGVkX2F0GAogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIXCg9tYW5pZmVzdF9zaGEyNTYYCyABKAkiegoZRnJpZ2F0ZVVwZGF0ZUFnZW50Q29tbWFuZBIwCgZhY3Rpb24YASABKA4yIC5tZGsudjIuRnJpZ2F0ZVVwZGF0ZUFnZW50QWN0aW9uEg8KB21lc3NhZ2UYAiABKAkSGgoScG9sbF9hZnRlcl9zZWNvbmRzGAMgASgNKpsBChZTZXJ2ZXJJbnN0YWxsYXRpb25UeXBlEigKJFNFUlZFUl9JTlNUQUxMQVRJT05fVFlQRV9VTlNQRUNJRklFRBAAEisKJ1NFUlZFUl9JTlNUQUxMQVRJT05fVFlQRV9ERUJJQU5fUEFDS0FHRRABEioKJlNFUlZFUl9JTlNUQUxMQVRJT05fVFlQRV9ESVJFQ1RfQklOQVJZEAIq4QIKF0ZyaWdhdGVVcGRhdGVBZ2VudFBoYXNlEioKJkZSSUdBVEVfVVBEQVRFX0FHRU5UX1BIQVNFX1VOU1BFQ0lGSUVEEAASKQolRlJJR0FURV9VUERBVEVfQUdFTlRfUEhBU0VfQ09OTkVDVElORxABEiUKIUZSSUdBVEVfVVBEQVRFX0FHRU5UX1BIQVNFX1NUQUdFRBACEiYKIkZSSUdBVEVfVVBEQVRFX0FHRU5UX1BIQVNFX1NUT1BQRUQQAxIoCiRGUklHQVRFX1VQREFURV9BR0VOVF9QSEFTRV9JTlNUQUxMRUQQBBInCiNGUklHQVRFX1VQREFURV9BR0VOVF9QSEFTRV9NSUdSQVRFRBAFEiYKIkZSSUdBVEVfVVBEQVRFX0FHRU5UX1BIQVNFX1NUQVJURUQQBhIlCiFGUklHQVRFX1VQREFURV9BR0VOVF9QSEFTRV9GQUlMRUQQByqyAgoYRnJpZ2F0ZVVwZGF0ZUFnZW50QWN0aW9uEisKJ0ZSSUdBVEVfVVBEQVRFX0FHRU5UX0FDVElPTl9VTlNQRUNJRklFRBAAEiQKIEZSSUdBVEVfVVBEQVRFX0FHRU5UX0FDVElPTl9XQUlUEAESJAogRlJJR0FURV9VUERBVEVfQUdFTlRfQUNUSU9OX1NUT1AQAhInCiNGUklHQVRFX1VQREFURV9BR0VOVF9BQ1RJT05fSU5TVEFMTBADEicKI0ZSSUdBVEVfVVBEQVRFX0FHRU5UX0FDVElPTl9NSUdSQVRFEAQSJQohRlJJR0FURV9VUERBVEVfQUdFTlRfQUNUSU9OX1NUQVJUEAUSJAogRlJJR0FURV9VUERBVEVfQUdFTlRfQUNUSU9OX0VYSVQQBiprChhTZXJ2ZXJVcGRhdGVDb29yZGluYXRpb24SKgomU0VSVkVSX1VQREFURV9DT09SRElOQVRJT05fVU5TUEVDSUZJRUQQABIjCh9TRVJWRVJfVVBEQVRFX0NPT1JESU5BVElPTl9TRUxGEAEq8AMKGFNlcnZlclVwZGF0ZVJvbGxvdXRQaGFzZRIrCidTRVJWRVJfVVBEQVRFX1JPTExPVVRfUEhBU0VfVU5TUEVDSUZJRUQQABIpCiVTRVJWRVJfVVBEQVRFX1JPTExPVVRfUEhBU0VfVkVSSUZZSU5HEAESKAokU0VSVkVSX1VQREFURV9ST0xMT1VUX1BIQVNFX1NUT1BQSU5HEAISKgomU0VSVkVSX1VQREFURV9ST0xMT1VUX1BIQVNFX0lOU1RBTExJTkcQAxIpCiVTRVJWRVJfVVBEQVRFX1JPTExPVVRfUEhBU0VfTUlHUkFUSU5HEAQSKAokU0VSVkVSX1VQREFURV9ST0xMT1VUX1BIQVNFX1NUQVJUSU5HEAUSKQolU0VSVkVSX1VQREFURV9ST0xMT1VUX1BIQVNFX1NVQ0NFRURFRBAGEiYKIlNFUlZFUl9VUERBVEVfUk9MTE9VVF9QSEFTRV9GQUlMRUQQBxIpCiVTRVJWRVJfVVBEQVRFX1JPTExPVVRfUEhBU0VfQ0FOQ0VMTEVEEAgSKAokU0VSVkVSX1VQREFURV9ST0xMT1VUX1BIQVNFX1ZFUklGSUVEEAkSKQolU0VSVkVSX1VQREFURV9ST0xMT1VUX1BIQVNFX0FCQU5ET05FRBAKKmAKE1NlcnZlclVwZGF0ZVBhY2thZ2USJQohU0VSVkVSX1VQREFURV9QQUNLQUdFX1VOU1BFQ0lGSUVEEAASIgoeU0VSVkVSX1VQREFURV9QQUNLQUdFX1BST1RPX09TEAEqpgEKE1Byb3RvT1NCdW5kbGVTb3VyY2USJgoiUFJPVE9fT1NfQlVORExFX1NPVVJDRV9VTlNQRUNJRklFRBAAEh8KG1BST1RPX09TX0JVTkRMRV9TT1VSQ0VfTk9ORRABEiIKHlBST1RPX09TX0JVTkRMRV9TT1VSQ0VfUEFDS0FHRRACEiIKHlBST1RPX09TX0JVTkRMRV9TT1VSQ0VfQlVORExFRBADKucBChZQcm90b09TUGFja2FnZUpvYlN0YXRlEioKJlBST1RPX09TX1BBQ0tBR0VfSk9CX1NUQVRFX1VOU1BFQ0lGSUVEEAASJQohUFJPVE9fT1NfUEFDS0FHRV9KT0JfU1RBVEVfUVVFVUVEEAESKQolUFJPVE9fT1NfUEFDS0FHRV9KT0JfU1RBVEVfSU5TVEFMTElORxACEigKJFBST1RPX09TX1BBQ0tBR0VfSk9CX1NUQVRFX1NVQ0NFRURFRBADEiUKIVBST1RPX09TX1BBQ0tBR0VfSk9CX1NUQVRFX0ZBSUxFRBAEMt8IChNTZXJ2ZXJVcGRhdGVTZXJ2aWNlEnEKFkdldFNlcnZlclVwZGF0ZVN1cHBvcnQSJS5tZGsudjIuR2V0U2VydmVyVXBkYXRlU3VwcG9ydFJlcXVlc3QaJi5tZGsudjIuR2V0U2VydmVyVXBkYXRlU3VwcG9ydFJlc3BvbnNlIgiAtRgCiLUYARJkChFTdGFnZVNlcnZlclVwZGF0ZRIgLm1kay52Mi5TdGFnZVNlcnZlclVwZGF0ZVJlcXVlc3QaIS5tZGsudjIuU3RhZ2VTZXJ2ZXJVcGRhdGVSZXNwb25zZSIIgLUYAoi1GAIoARJxChZCZWdpblNlcnZlclVwZGF0ZVN0YWdlEiUubWRrLnYyLkJlZ2luU2VydmVyVXBkYXRlU3RhZ2VSZXF1ZXN0GiYubWRrLnYyLkJlZ2luU2VydmVyVXBkYXRlU3RhZ2VSZXNwb25zZSIIgLUYAoi1GAISdAoXQXBwZW5kU2VydmVyVXBkYXRlU3RhZ2USJi5tZGsudjIuQXBwZW5kU2VydmVyVXBkYXRlU3RhZ2VSZXF1ZXN0GicubWRrLnYyLkFwcGVuZFNlcnZlclVwZGF0ZVN0YWdlUmVzcG9uc2UiCIC1GAKItRgCEnQKF0NvbW1pdFNlcnZlclVwZGF0ZVN0YWdlEiYubWRrLnYyLkNvbW1pdFNlcnZlclVwZGF0ZVN0YWdlUmVxdWVzdBonLm1kay52Mi5Db21taXRTZXJ2ZXJVcGRhdGVTdGFnZVJlc3BvbnNlIgiAtRgCiLUYAhJxChZBYm9ydFNlcnZlclVwZGF0ZVN0YWdlEiUubWRrLnYyLkFib3J0U2VydmVyVXBkYXRlU3RhZ2VSZXF1ZXN0GiYubWRrLnYyLkFib3J0U2VydmVyVXBkYXRlU3RhZ2VSZXNwb25zZSIIgLUYAoi1GAISYgoRU3RhcnRTZXJ2ZXJVcGRhdGUSIC5tZGsudjIuU3RhcnRTZXJ2ZXJVcGRhdGVSZXF1ZXN0GiEubWRrLnYyLlN0YXJ0U2VydmVyVXBkYXRlUmVzcG9uc2UiCIC1GAKItRgCEm4KFUdldFNlcnZlclVwZGF0ZVN0YXR1cxIkLm1kay52Mi5HZXRTZXJ2ZXJVcGRhdGVTdGF0dXNSZXF1ZXN0GiUubWRrLnYyLkdldFNlcnZlclVwZGF0ZVN0YXR1c1Jlc3BvbnNlIgiAtRgCiLUYARJiChFSZXRyeVNlcnZlclVwZGF0ZRIgLm1kay52Mi5SZXRyeVNlcnZlclVwZGF0ZVJlcXVlc3QaIS5tZGsudjIuUmV0cnlTZXJ2ZXJVcGRhdGVSZXNwb25zZSIIgLUYAoi1GAISZQoSQ2FuY2VsU2VydmVyVXBkYXRlEiEubWRrLnYyLkNhbmNlbFNlcnZlclVwZGF0ZVJlcXVlc3QaIi5tZGsudjIuQ2FuY2VsU2VydmVyVXBkYXRlUmVzcG9uc2UiCIC1GAKItRgCMnIKH0ZyaWdhdGVVcGRhdGVNYWludGVuYW5jZVNlcnZpY2USTwoIRXhjaGFuZ2USIC5tZGsudjIuRnJpZ2F0ZVVwZGF0ZUFnZW50U3RhdHVzGiEubWRrLnYyLkZyaWdhdGVVcGRhdGVBZ2VudENvbW1hbmRClQEKCmNvbS5tZGsudjJCEVNlcnZlclVwZGF0ZVByb3RvUAFaO2dpdGh1Yi5jb20vYmxvY2svcHJvdG8tZmxlZXQvc2RrL21kay9nZW5lcmF0ZWQvbWRrL3YyO21ka3YyogIDTVhYqgIGTWRrLlYyygIGTWRrXFYy4gISTWRrXFYyXEdQQk1ldGFkYXRh6gIHTWRrOjpWMmIGcHJvdG8z", [file_google_protobuf_timestamp, file_mdk_v2_options]);
 
 /**
  * @generated from message mdk.v2.GetServerUpdateSupportRequest
@@ -108,34 +108,40 @@ export type GetServerUpdateSupportResponse = Message<"mdk.v2.GetServerUpdateSupp
   trustedReleaseKeyIds: string[];
 
   /**
-   * self_coordination_supported is true only when this server implements
-   * SERVER_UPDATE_COORDINATION_SELF end to end. Callers must not stage a SELF
-   * manifest or call StartServerUpdate unless it is true.
+   * self_coordination_supported is required to stage a SELF controller software package
+   * or call StartServerUpdate. It does not apply to SELF ProtoOS installs,
+   * which require proto_os_self_supported instead.
    *
    * @generated from field: bool self_coordination_supported = 14;
    */
   selfCoordinationSupported: boolean;
 
   /**
-   * remote_trigger_allowed reports whether the site allows StartServerUpdate
-   * (the update.allow_remote_trigger setting).
+   * remote_trigger_allowed reports the update.allow_remote_trigger setting. It
+   * gates StartServerUpdate. For a PROTO_OS manifest whose coordination is
+   * SELF it gates both the start of the stage (StageServerUpdate,
+   * BeginServerUpdateStage) and its commit (the end of the StageServerUpdate
+   * stream, CommitServerUpdateStage), including interrupted commits that have
+   * not yet queued an install. Both begin and commit check authorization
+   * before the switch. After acceptance, reading the offset with Begin or
+   * repeating Commit requires authorization but not an enabled switch.
    *
    * @generated from field: bool remote_trigger_allowed = 15;
    */
   remoteTriggerAllowed: boolean;
 
   /**
-   * proto_os_package_supported is true only when the root update helper can
-   * install a static proto-os package without stopping Proto container firmware. Callers must
-   * not stage a SERVER_UPDATE_PACKAGE_PROTO_OS manifest unless it is true.
+   * proto_os_package_supported is required only for Flotilla-coordinated
+   * PROTO_OS manifests (coordination UNSPECIFIED). It can be false on a host
+   * that accepts direct installs with SELF coordination.
    *
    * @generated from field: bool proto_os_package_supported = 16;
    */
   protoOsPackageSupported: boolean;
 
   /**
-   * proto_os_installed_version is the dpkg version of the installed proto-os
-   * package. It is empty when the package is not installed.
+   * The installed proto-os Debian version, or empty if not installed, the
+   * probe failed, or this host cannot install ProtoOS packages.
    *
    * @generated from field: string proto_os_installed_version = 17;
    */
@@ -150,6 +156,10 @@ export type GetServerUpdateSupportResponse = Message<"mdk.v2.GetServerUpdateSupp
 
   /**
    * proto_os_job is the most recent proto-os package job on this instance.
+   * For SELF installs, it reports QUEUED from acceptance until the helper
+   * reports its own state, even if the caller lost the commit reply.
+   * Flotilla tunnel reads report the most recent Flotilla job so a later
+   * SELF install cannot hide its outcome during rollout verification.
    *
    * @generated from field: mdk.v2.ProtoOSPackageJob proto_os_job = 19;
    */
@@ -184,6 +194,39 @@ export type GetServerUpdateSupportResponse = Message<"mdk.v2.GetServerUpdateSupp
    * @generated from field: repeated string proto_os_release_repositories = 22;
    */
   protoOsReleaseRepositories: string[];
+
+  /**
+   * Host and caller readiness for PROTO_OS with SELF coordination. Neither
+   * etcd nor Flotilla is required. Use the MDK bearer if server.mdk_auth is
+   * enabled, otherwise send the update.remote_trigger_token_file credential
+   * as "authorization: Bearer <token>". This answer is caller-specific and
+   * false during maintenance. It is independent of remote_trigger_allowed.
+   * Require this field, remote_trigger_allowed and proto_os_signed_packages,
+   * and check proto_os_release_repositories. Commit triggers installation;
+   * do not call StartServerUpdate.
+   *
+   * @generated from field: bool proto_os_self_supported = 23;
+   */
+  protoOsSelfSupported: boolean;
+
+  /**
+   * proto_os_self_support_message explains why proto_os_self_supported is
+   * false, for example that no update token is configured or that this
+   * request does not carry it. It is empty when supported.
+   *
+   * @generated from field: string proto_os_self_support_message = 24;
+   */
+  protoOsSelfSupportMessage: string;
+
+  /**
+   * proto_os_self_support_reason is UPDATE_AUTH_NOT_CONFIGURED when the
+   * controller has no usable credential, or UPDATE_UNAUTHENTICATED when the
+   * caller did not present the configured update token. It is empty for
+   * host-only failures and when supported.
+   *
+   * @generated from field: string proto_os_self_support_reason = 25;
+   */
+  protoOsSelfSupportReason: string;
 };
 
 /**
@@ -382,8 +425,7 @@ export type ServerUpdateManifest = Message<"mdk.v2.ServerUpdateManifest"> & {
   siteToken: string;
 
   /**
-   * coordination selects the barrier coordinator. UNSPECIFIED is the legacy
-   * Flotilla-coordinated path and must be used by existing callers.
+   * Flotilla uses UNSPECIFIED. Direct MDK callers use SELF.
    *
    * @generated from field: mdk.v2.ServerUpdateCoordination coordination = 20;
    */
@@ -392,7 +434,8 @@ export type ServerUpdateManifest = Message<"mdk.v2.ServerUpdateManifest"> & {
   /**
    * release_statement holds the exact signed bytes of the release statement
    * (frigate-release-statement/v1 JSON). Required when coordination is SELF
-   * or package is PROTO_OS; forbidden otherwise.
+   * or package is PROTO_OS; forbidden otherwise. For PROTO_OS with SELF
+   * coordination it is the only authority for the install.
    *
    * @generated from field: bytes release_statement = 21;
    */
@@ -402,7 +445,8 @@ export type ServerUpdateManifest = Message<"mdk.v2.ServerUpdateManifest"> & {
    * release_signature holds the DER ECDSA P-256 signature over
    * release_statement. Required when coordination is SELF or package is
    * PROTO_OS; forbidden otherwise. A PROTO_OS signature must verify against
-   * the ProtoOS release keys, never the Proto container firmware release keys.
+   * the ProtoOS release keys, never the controller software release keys, in both
+   * coordination modes.
    *
    * @generated from field: bytes release_signature = 22;
    */
@@ -410,11 +454,15 @@ export type ServerUpdateManifest = Message<"mdk.v2.ServerUpdateManifest"> & {
 
   /**
    * package selects the Debian package this manifest installs. UNSPECIFIED is
-   * frigate. PROTO_OS requires proto_os_package_supported and
-   * proto_os_signed_packages, coordination UNSPECIFIED, an asset named
+   * frigate. PROTO_OS requires proto_os_signed_packages, an asset named
    * proto-os_<release_tag>_all.deb, the Debian version of that package in
    * target_version, and a release statement and signature for exactly that
-   * package.
+   * package. With coordination UNSPECIFIED, Flotilla authenticates the
+   * manifest and proto_os_package_supported is required. With coordination
+   * SELF, no Flotilla takes part, site_id and container_id are informational,
+   * asset_id may be zero, proto_os_self_supported and remote_trigger_allowed
+   * are required, and the calls that begin and commit the stage must carry
+   * the update token unless server.mdk_auth is enabled.
    *
    * @generated from field: mdk.v2.ServerUpdatePackage package = 23;
    */
@@ -540,7 +588,7 @@ export type GetServerUpdateStatusResponse = Message<"mdk.v2.GetServerUpdateStatu
 
   /**
    * served_by_maintenance is true when the answering process is the
-   * maintenance service rather than the regular Proto container firmware daemon.
+   * maintenance service rather than the regular controller software daemon.
    *
    * @generated from field: bool served_by_maintenance = 2;
    */
@@ -690,7 +738,7 @@ export type ServerUpdateRollout = Message<"mdk.v2.ServerUpdateRollout"> & {
    * UPDATE_IDEMPOTENCY_CONFLICT (same idempotency key, different request),
    * UPDATE_MANIFEST_INVALID (malformed manifest) and UPDATE_FIRMWARE_ACTIVE (a
    * hashboard or PSU firmware update is running on an instance; retry after it
-   * finishes). While a rollout that can stop Proto container firmware is in progress, hashboard
+   * finishes). While a rollout that can stop the controller software is in progress, hashboard
    * and PSU firmware updates are refused with FIRMWARE_SERVER_UPDATE_ACTIVE.
    *
    * Runtime failures recorded while a rollout runs: UPDATE_PACKAGE_REJECTED
@@ -1351,23 +1399,26 @@ export const FrigateUpdateAgentActionSchema: GenEnum<FrigateUpdateAgentAction> =
   enumDesc(file_mdk_v2_server_update, 2);
 
 /**
- * ServerUpdateCoordination selects who coordinates the stop, install, migrate
- * and start barriers between the HA instances.
+ * ServerUpdateCoordination selects how the helper approves the update.
+ * Only controller software packages use stop, install, migrate and start barriers.
  *
  * @generated from enum mdk.v2.ServerUpdateCoordination
  */
 export enum ServerUpdateCoordination {
   /**
-   * The legacy path: each instance's root helper dials the Flotilla
-   * FrigateUpdateMaintenanceService.Exchange endpoint named in the manifest.
+   * The helper authenticates the manifest through the locally pinned
+   * Flotilla FrigateUpdateMaintenanceService.Exchange endpoint.
    *
    * @generated from enum value: SERVER_UPDATE_COORDINATION_UNSPECIFIED = 0;
    */
   UNSPECIFIED = 0,
 
   /**
-   * The root helpers coordinate through the shared etcd cluster. The manifest
-   * must carry a signed release statement and no Flotilla connection fields.
+   * No Flotilla takes part. The manifest must carry a signed release statement
+   * and no Flotilla connection fields or maintenance token. For the frigate
+   * package the root helpers coordinate through the shared etcd cluster. For
+   * the proto-os package the root helper installs on the authority of the
+   * signed release statement alone, with no barrier.
    *
    * @generated from enum value: SERVER_UPDATE_COORDINATION_SELF = 1;
    */
@@ -1450,7 +1501,7 @@ export enum ServerUpdateRolloutPhase {
 
   /**
    * An operator ran the on-host abandon command. The rollout is terminal, but
-   * if ServerUpdateRollout.disruption_started is true Proto container firmware may still be held
+   * if ServerUpdateRollout.disruption_started is true, the controller software may still be held
    * stopped on one or both instances until the operator restores service.
    *
    * @generated from enum value: SERVER_UPDATE_ROLLOUT_PHASE_ABANDONED = 10;
@@ -1480,7 +1531,7 @@ export enum ServerUpdatePackage {
 
   /**
    * PROTO_OS is the arch-independent, static proto-os web UI package. The root
-   * helper installs it on one instance without stopping Proto container firmware or holding
+   * helper installs it on one instance without stopping the controller software or holding
    * HA peers at barriers.
    *
    * @generated from enum value: SERVER_UPDATE_PACKAGE_PROTO_OS = 1;
@@ -1570,8 +1621,12 @@ export const ProtoOSPackageJobStateSchema: GenEnum<ProtoOSPackageJobState> = /*@
   enumDesc(file_mdk_v2_server_update, 7);
 
 /**
- * ServerUpdateService stages one verified Proto container firmware package on an exact host and,
- * for self-coordinated updates, starts and tracks one site-wide rollout.
+ * ServerUpdateService stages a controller software or ProtoOS package on an exact host.
+ * Only a SELF controller software update uses the site-wide rollout RPCs. A SELF ProtoOS
+ * commit queues installation on that instance; read proto_os_job for its result.
+ * SELF ProtoOS staging refusals carry google.rpc.ErrorInfo in mdk.v2.frigate:
+ * UPDATE_PROTO_OS_SELF_UNSUPPORTED for a host that cannot install the package,
+ * and UPDATE_STAGE_MISMATCH for a different controller or peer set.
  *
  * The staging methods and GetServerUpdateSupport are instance-scoped: they are
  * the only ServerUpdateService methods that may be dispatched to a specific
@@ -1581,14 +1636,11 @@ export const ProtoOSPackageJobStateSchema: GenEnum<ProtoOSPackageJobState> = /*@
  * a standby's MDK peer router forwards it there. It is never executed on, or
  * dispatched over a tunnel to, a warm standby. GetServerUpdateStatus,
  * RetryServerUpdate and CancelServerUpdate operate on shared rollout state
- * (routed SharedState) and are not instance-scoped. None of the four new
- * methods is on the Flotilla tunnel registry yet, so no Flotilla destination can
- * call them; MDK clients call the Proto container firmware API directly.
+ * (routed SharedState) and are not instance-scoped. These four rollout
+ * methods are available directly over MDK, not through the Flotilla tunnel.
  *
- * StartServerUpdate, GetServerUpdateStatus, RetryServerUpdate and
- * CancelServerUpdate are a published contract only: current servers return
- * UNIMPLEMENTED for them, and GetServerUpdateSupportResponse
- * .self_coordination_supported reports false until a server implements them.
+ * Check GetServerUpdateSupport for the selected package and coordination
+ * mode before staging.
  *
  * @generated from service mdk.v2.ServerUpdateService
  */
@@ -1602,6 +1654,10 @@ export const ServerUpdateService: GenService<{
     output: typeof GetServerUpdateSupportResponseSchema;
   },
   /**
+   * Closing the stream commits the upload. A SELF ProtoOS stream refused at
+   * that point must be uploaded again. For a lost reply, retry Begin with
+   * the same manifest to check the acknowledged offset.
+   *
    * @generated from rpc mdk.v2.ServerUpdateService.StageServerUpdate
    */
   stageServerUpdate: {
@@ -1610,8 +1666,10 @@ export const ServerUpdateService: GenService<{
     output: typeof StageServerUpdateResponseSchema;
   },
   /**
-   * The additive unary staging surface is instance-scoped over the tunnel and
-   * lets Flotilla resume an acknowledged partial package after reconnecting.
+   * Resume at next_offset. For either ProtoOS mode an exact retry after the
+   * helper took the package returns the full offset without reinstallation.
+   * A full offset alone does not prove acceptance: repeat Commit to confirm.
+   * An expired upload that never entered the queue starts at offset zero.
    *
    * @generated from rpc mdk.v2.ServerUpdateService.BeginServerUpdateStage
    */
@@ -1637,6 +1695,9 @@ export const ServerUpdateService: GenService<{
     output: typeof CommitServerUpdateStageResponseSchema;
   },
   /**
+   * A committed SELF ProtoOS install cannot be withdrawn. Abort returns
+   * UPDATE_ACTIVE_JOB while the job is queued or claimed.
+   *
    * @generated from rpc mdk.v2.ServerUpdateService.AbortServerUpdateStage
    */
   abortServerUpdateStage: {
@@ -1645,7 +1706,7 @@ export const ServerUpdateService: GenService<{
     output: typeof AbortServerUpdateStageResponseSchema;
   },
   /**
-   * StartServerUpdate begins a self-coordinated rollout of a package that is
+   * StartServerUpdate begins a self-coordinated rollout of a controller software package
    * already staged on every expected instance. The caller must have staged each
    * instance with a manifest whose coordination is SERVER_UPDATE_COORDINATION_SELF
    * and that carries the signed release statement. The rollout id is job_id.
@@ -1661,7 +1722,7 @@ export const ServerUpdateService: GenService<{
     output: typeof StartServerUpdateResponseSchema;
   },
   /**
-   * GetServerUpdateStatus returns the shared rollout state. While Proto container firmware is
+   * GetServerUpdateStatus returns the shared rollout state. While the controller software is
    * stopped for an update the response may be served by the maintenance
    * service, which sets served_by_maintenance.
    *
@@ -1701,7 +1762,7 @@ export const ServerUpdateService: GenService<{
 
 /**
  * FrigateUpdateMaintenanceService keeps a package installer reachable while
- * the main Proto container firmware process and its regular tunnel are stopped.
+ * the main controller software process and its regular tunnel are stopped.
  *
  * @generated from service mdk.v2.FrigateUpdateMaintenanceService
  */

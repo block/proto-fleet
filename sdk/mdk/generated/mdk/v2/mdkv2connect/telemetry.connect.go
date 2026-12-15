@@ -82,12 +82,15 @@ const (
 	// TelemetryServiceGetHashboardLifetimeProcedure is the fully-qualified name of the
 	// TelemetryService's GetHashboardLifetime RPC.
 	TelemetryServiceGetHashboardLifetimeProcedure = "/mdk.v2.TelemetryService/GetHashboardLifetime"
+	// TelemetryServiceGetHashboardStatesAsOfProcedure is the fully-qualified name of the
+	// TelemetryService's GetHashboardStatesAsOf RPC.
+	TelemetryServiceGetHashboardStatesAsOfProcedure = "/mdk.v2.TelemetryService/GetHashboardStatesAsOf"
 )
 
 // TelemetryServiceClient is a client for the mdk.v2.TelemetryService service.
 type TelemetryServiceClient interface {
 	// QueryTankSensorHistory reads source-identified C1 acquisitions from the
-	// owning Proto container firmware's durable PostgreSQL/TimescaleDB store.
+	// owning controller software instance's durable PostgreSQL/TimescaleDB store.
 	QueryTankSensorHistory(context.Context, *connect.Request[v2.QueryTankSensorHistoryRequest]) (*connect.Response[v2.QueryTankSensorHistoryResponse], error)
 	QueryTankProductionHistory(context.Context, *connect.Request[v2.QueryTankProductionHistoryRequest]) (*connect.Response[v2.QueryTankProductionHistoryResponse], error)
 	// StreamHashboardHealth streams hashboard health snapshots at ~1Hz.
@@ -133,6 +136,14 @@ type TelemetryServiceClient interface {
 	// observed for one hashboard. It is preserved independently of retained raw
 	// health samples and excludes unobserved telemetry gaps.
 	GetHashboardLifetime(context.Context, *connect.Request[v2.GetHashboardLifetimeRequest]) (*connect.Response[v2.GetHashboardLifetimeResponse], error)
+	// GetHashboardStatesAsOf reads, for a bounded set of CT1 hashboards, the
+	// firmware mining state each board recorded in its latest health sample at
+	// or before a time and the ASIC count of its latest durable ASIC snapshot at
+	// or before it, each with the time it was recorded and only within an age
+	// limit. It reads retained shared history only, so either controller software instance in an HA
+	// pair answers for every board, and it never reaches hardware. A controller software instance
+	// advertises it in TunnelHello.mdk_methods; an older one does not have it.
+	GetHashboardStatesAsOf(context.Context, *connect.Request[v2.GetHashboardStatesAsOfRequest]) (*connect.Response[v2.GetHashboardStatesAsOfResponse], error)
 }
 
 // NewTelemetryServiceClient constructs a client for the mdk.v2.TelemetryService service. By
@@ -225,6 +236,11 @@ func NewTelemetryServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			baseURL+TelemetryServiceGetHashboardLifetimeProcedure,
 			opts...,
 		),
+		getHashboardStatesAsOf: connect.NewClient[v2.GetHashboardStatesAsOfRequest, v2.GetHashboardStatesAsOfResponse](
+			httpClient,
+			baseURL+TelemetryServiceGetHashboardStatesAsOfProcedure,
+			opts...,
+		),
 	}
 }
 
@@ -246,6 +262,7 @@ type telemetryServiceClient struct {
 	listContainerPlantAlarmEpisodes *connect.Client[v2.ListContainerPlantAlarmEpisodesRequest, v2.ListContainerPlantAlarmEpisodesResponse]
 	getShareQuality                 *connect.Client[v2.GetShareQualityRequest, v2.GetShareQualityResponse]
 	getHashboardLifetime            *connect.Client[v2.GetHashboardLifetimeRequest, v2.GetHashboardLifetimeResponse]
+	getHashboardStatesAsOf          *connect.Client[v2.GetHashboardStatesAsOfRequest, v2.GetHashboardStatesAsOfResponse]
 }
 
 // QueryTankSensorHistory calls mdk.v2.TelemetryService.QueryTankSensorHistory.
@@ -328,10 +345,15 @@ func (c *telemetryServiceClient) GetHashboardLifetime(ctx context.Context, req *
 	return c.getHashboardLifetime.CallUnary(ctx, req)
 }
 
+// GetHashboardStatesAsOf calls mdk.v2.TelemetryService.GetHashboardStatesAsOf.
+func (c *telemetryServiceClient) GetHashboardStatesAsOf(ctx context.Context, req *connect.Request[v2.GetHashboardStatesAsOfRequest]) (*connect.Response[v2.GetHashboardStatesAsOfResponse], error) {
+	return c.getHashboardStatesAsOf.CallUnary(ctx, req)
+}
+
 // TelemetryServiceHandler is an implementation of the mdk.v2.TelemetryService service.
 type TelemetryServiceHandler interface {
 	// QueryTankSensorHistory reads source-identified C1 acquisitions from the
-	// owning Proto container firmware's durable PostgreSQL/TimescaleDB store.
+	// owning controller software instance's durable PostgreSQL/TimescaleDB store.
 	QueryTankSensorHistory(context.Context, *connect.Request[v2.QueryTankSensorHistoryRequest]) (*connect.Response[v2.QueryTankSensorHistoryResponse], error)
 	QueryTankProductionHistory(context.Context, *connect.Request[v2.QueryTankProductionHistoryRequest]) (*connect.Response[v2.QueryTankProductionHistoryResponse], error)
 	// StreamHashboardHealth streams hashboard health snapshots at ~1Hz.
@@ -377,6 +399,14 @@ type TelemetryServiceHandler interface {
 	// observed for one hashboard. It is preserved independently of retained raw
 	// health samples and excludes unobserved telemetry gaps.
 	GetHashboardLifetime(context.Context, *connect.Request[v2.GetHashboardLifetimeRequest]) (*connect.Response[v2.GetHashboardLifetimeResponse], error)
+	// GetHashboardStatesAsOf reads, for a bounded set of CT1 hashboards, the
+	// firmware mining state each board recorded in its latest health sample at
+	// or before a time and the ASIC count of its latest durable ASIC snapshot at
+	// or before it, each with the time it was recorded and only within an age
+	// limit. It reads retained shared history only, so either controller software instance in an HA
+	// pair answers for every board, and it never reaches hardware. A controller software instance
+	// advertises it in TunnelHello.mdk_methods; an older one does not have it.
+	GetHashboardStatesAsOf(context.Context, *connect.Request[v2.GetHashboardStatesAsOfRequest]) (*connect.Response[v2.GetHashboardStatesAsOfResponse], error)
 }
 
 // NewTelemetryServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -465,6 +495,11 @@ func NewTelemetryServiceHandler(svc TelemetryServiceHandler, opts ...connect.Han
 		svc.GetHashboardLifetime,
 		opts...,
 	)
+	telemetryServiceGetHashboardStatesAsOfHandler := connect.NewUnaryHandler(
+		TelemetryServiceGetHashboardStatesAsOfProcedure,
+		svc.GetHashboardStatesAsOf,
+		opts...,
+	)
 	return "/mdk.v2.TelemetryService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case TelemetryServiceQueryTankSensorHistoryProcedure:
@@ -499,6 +534,8 @@ func NewTelemetryServiceHandler(svc TelemetryServiceHandler, opts ...connect.Han
 			telemetryServiceGetShareQualityHandler.ServeHTTP(w, r)
 		case TelemetryServiceGetHashboardLifetimeProcedure:
 			telemetryServiceGetHashboardLifetimeHandler.ServeHTTP(w, r)
+		case TelemetryServiceGetHashboardStatesAsOfProcedure:
+			telemetryServiceGetHashboardStatesAsOfHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -570,4 +607,8 @@ func (UnimplementedTelemetryServiceHandler) GetShareQuality(context.Context, *co
 
 func (UnimplementedTelemetryServiceHandler) GetHashboardLifetime(context.Context, *connect.Request[v2.GetHashboardLifetimeRequest]) (*connect.Response[v2.GetHashboardLifetimeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mdk.v2.TelemetryService.GetHashboardLifetime is not implemented"))
+}
+
+func (UnimplementedTelemetryServiceHandler) GetHashboardStatesAsOf(context.Context, *connect.Request[v2.GetHashboardStatesAsOfRequest]) (*connect.Response[v2.GetHashboardStatesAsOfResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mdk.v2.TelemetryService.GetHashboardStatesAsOf is not implemented"))
 }

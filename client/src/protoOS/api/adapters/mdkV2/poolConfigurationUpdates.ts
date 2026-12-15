@@ -103,7 +103,7 @@ export async function readPoolConfigurationUpdates(
         if (page + 1 === maxPages) break;
         const oldest = auditTimestamp(events[events.length - 1]?.time);
         if (oldest === undefined) break;
-        // Frigate's end bound is exclusive and PostgreSQL uses microseconds.
+        // The controller software excludes the end timestamp. PostgreSQL uses microseconds.
         // Include the oldest timestamp so this read can find any unseen ties.
         const nextEnd = oldest + NANOS_PER_MICROSECOND;
         if (nextEnd >= end) break;
