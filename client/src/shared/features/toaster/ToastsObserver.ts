@@ -40,6 +40,7 @@ const ToastsObserver = Object.freeze({
   },
   subscribe: (func: cbType) => {
     observers.push(func);
+    return () => ToastsObserver.unsubscribe(func);
   },
   unsubscribe: (func: cbType) => {
     [...observers].forEach((observer, idx) => {

@@ -115,6 +115,8 @@ func fanReversalError(err error) error {
 		return nil
 	case errors.Is(err, errFanReversalLocationChanged):
 		return fleeterror.NewFailedPreconditionError(errFanReversalLocationChanged.Error())
+	case errors.Is(err, devicewrite.ErrFanReversalPending):
+		return fleeterror.NewFailedPreconditionError("Fleet cannot start another fan reversal until the previous request is resolved.")
 	case errors.Is(err, devicewrite.ErrStaleBinding):
 		return fleeterror.NewFailedPreconditionError("The container connection changed. Refresh the view before you try again.")
 	case errors.Is(err, control.ErrCommandProtocolUpgradeRequired):

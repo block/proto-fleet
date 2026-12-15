@@ -34,6 +34,9 @@ const (
 var processInstanceID = uuid.New()
 var logProcessOwner sync.Once
 
+// ErrFanReversalPending prevents a second start while the first can still reach the controller.
+var ErrFanReversalPending = errors.New("unresolved fan reversal")
+
 type Service struct {
 	conn    *sql.DB
 	queries sqlc.Querier
@@ -377,6 +380,21 @@ func (s *Service) beginHost(ctx context.Context, organizationID, deviceID, epoch
 		}
 		if curtailmentCommand != "" {
 			epoch = fence.Epoch
+		}
+		if commandKind == commandtype.RunDryCoolerFanReversal {
+			// The fence serializes this check with attempt creation. A delayed
+			// start can still arrive after the controller reports standby.
+			attempts, err := q.ListUnresolvedDeviceWriteAttempts(ctx, sqlc.ListUnresolvedDeviceWriteAttemptsParams{
+				OrganizationID: organizationID, DeviceID: deviceID,
+			})
+			if err != nil {
+				return nil, err
+			}
+			for _, pending := range attempts {
+				if pending.CommandType == commandKind.String() {
+					return nil, ErrFanReversalPending
+				}
+			}
 		}
 		kind := operationMutation
 		if observation {

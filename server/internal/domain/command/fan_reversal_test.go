@@ -10,6 +10,7 @@ import (
 	gatewaypb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/activity"
+	"github.com/block/proto-fleet/server/internal/domain/commandtype"
 	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/control"
@@ -158,6 +159,9 @@ func TestFanReversalUnknownResultAndUncertainDelivery(t *testing.T) {
 	miner.siteID = f.siteA
 	f.execution.minerService = containerMiningSiteGetter{miner: miner}
 	ctx := authn.SetInfo(t.Context(), f.session)
+	start := func() (sdk.FanReversalResult, error) {
+		return f.svc.RunDryCoolerFanReversal(ctx, f.identifier, 3, func(context.Context, *int64) error { return nil })
+	}
 	for _, tc := range []struct {
 		name, status string
 		deliveryErr  error
@@ -169,7 +173,7 @@ func TestFanReversalUnknownResultAndUncertainDelivery(t *testing.T) {
 			miner.run = func(ctx context.Context, _ uint32) (sdk.FanReversalResult, error) {
 				return sdk.FanReversalUnknown, devicewrite.Dispatch(ctx, func(context.Context) error { return tc.deliveryErr })
 			}
-			result, err := f.svc.RunDryCoolerFanReversal(ctx, f.identifier, 3, func(context.Context, *int64) error { return nil })
+			result, err := start()
 			require.NoError(t, err)
 			require.Equal(t, sdk.FanReversalUnknown, result)
 			var count int
@@ -177,6 +181,30 @@ func TestFanReversalUnknownResultAndUncertainDelivery(t *testing.T) {
 			require.Equal(t, 1, count)
 		})
 	}
+	// A timeout confirmed by the plugin allowed the second call. The missing
+	// node reply must prevent a third one, even with the same host and epoch.
+	_, err := start()
+	require.True(t, fleeterror.IsFailedPreconditionError(err))
+	require.ErrorContains(t, err, "previous request")
+	require.Equal(t, 2, miner.calls)
+}
+
+func TestFanReversalBlocksOnlyAnotherReversalDuringDispatch(t *testing.T) {
+	f := setupContainerMiningSiteTest(t)
+	f.move(t, f.siteA)
+	ctx := authn.SetInfo(t.Context(), f.session)
+	target, err := f.q.GetContainerMiningTarget(ctx, sqlc.GetContainerMiningTargetParams{DeviceIdentifier: f.identifier, OrgID: f.orgID})
+	require.NoError(t, err)
+	writes := devicewrite.NewService(f.conn)
+	err = writes.WithHostAttempt(ctx, f.orgID, f.deviceID, target.WriteEpoch, commandtype.RunDryCoolerFanReversal, func(context.Context) error {
+		// Use the original context to model a separate request.
+		_, err := f.svc.RunDryCoolerFanReversal(ctx, f.identifier, 3, func(context.Context, *int64) error { return nil })
+		require.ErrorContains(t, err, "previous request")
+		return writes.WithHostAttempt(ctx, f.orgID, f.deviceID, target.WriteEpoch, commandtype.SetPowerTarget, func(context.Context) error {
+			return nil
+		})
+	})
+	require.NoError(t, err)
 }
 
 func TestFanReversalSiteMoveWaitsOnlyUntilHandoff(t *testing.T) {

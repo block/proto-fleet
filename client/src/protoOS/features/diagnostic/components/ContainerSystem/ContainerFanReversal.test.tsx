@@ -118,7 +118,9 @@ test("names the duration and the affected fans before sending one dedicated comm
   expect(screen.getByText("Dry cooler settings are locked while the fan reversal runs.")).toBeInTheDocument();
 
   await act(async () => finish({ state: "finished", durationMinutes: 7 }));
-  expect(await screen.findByTestId("toast")).toHaveTextContent("Fan reversal finished after 7 minutes.");
+  expect(await within(screen.getByTestId("toast")).findByRole("status")).toHaveTextContent(
+    "Fan reversal finished after 7 minutes.",
+  );
   expect(within(section()).getByText("Finished, on standby")).toBeInTheDocument();
   expect(within(section()).queryByText(/finished after/)).not.toBeInTheDocument();
   expect(within(section()).queryByRole("button", { name: "Dismiss" })).not.toBeInTheDocument();
@@ -152,7 +154,7 @@ test("reports a controller refusal and sends nothing else", async () => {
   render(<Cooling />);
   fireEvent.click(within(await openConfirmation()).getByRole("button", { name: "Reverse fans" }));
 
-  expect(await screen.findByTestId("toast")).toHaveTextContent(refusal.message);
+  expect(within(await screen.findByTestId("toast")).getByRole("alert")).toHaveTextContent(refusal.message);
   expect(mocks.adapter.runDryCoolerFanReversal).toHaveBeenCalledOnce();
   expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeEnabled();
 });
