@@ -418,7 +418,7 @@ export const HANetworkInterfaceSchema: GenMessage<HANetworkInterface> = /*@__PUR
  */
 export type HAMemberStatus = Message<"mdk.v2.HAMemberStatus"> & {
   /**
-   * Id is the configured Frigate server ID or provisioned witness name.
+   * Id is the configured controller software server ID or provisioned witness name.
    * The pair (kind, id) identifies a member; etcd names are separate.
    *
    * @generated from field: string id = 1;
@@ -709,7 +709,7 @@ export type SystemStatus = Message<"mdk.v2.SystemStatus"> & {
   /**
    * DcsHealthy reports whether the latest distributed-configuration-store
    * snapshot read succeeded and validated. It is absent for standalone
-   * deployments and older Frigate versions that do not publish DCS health.
+   * deployments and older controller software versions that do not publish DCS health.
    *
    * @generated from field: optional bool dcs_healthy = 14;
    */
@@ -726,7 +726,7 @@ export type SystemStatus = Message<"mdk.v2.SystemStatus"> & {
 
   /**
    * FlotillaOperationalHealth is populated by Flotilla from its retained
-   * Frigate status. It is independent of health, whose publication boundary
+   * controller software status. It is independent of health, whose publication boundary
    * remains unchanged for legacy clients, and is absent on older servers.
    *
    * @generated from field: optional mdk.v2.HealthStatus flotilla_operational_health = 16;
@@ -735,7 +735,7 @@ export type SystemStatus = Message<"mdk.v2.SystemStatus"> & {
 
   /**
    * HostDiagnostics reports additive, locally observed host safety signals.
-   * Older Frigate/Flotilla versions omit it, so consumers must render absence
+   * Older versions of the controller software or Flotilla omit it, so consumers must render absence
    * as "not reported" rather than healthy.
    *
    * @generated from field: mdk.v2.HostDiagnostics host_diagnostics = 17;
@@ -755,7 +755,7 @@ export type SystemStatus = Message<"mdk.v2.SystemStatus"> & {
   /**
    * ProtoOsReleaseTag is the release tag of the ProtoOS browser bundle this
    * server currently serves, read from the bundle manifest. It is empty when
-   * no bundle is served or the server is an older Frigate that does not
+   * no bundle is served or the server runs older controller software that does not
    * report it, so consumers must render absence as "not reported".
    *
    * @generated from field: string proto_os_release_tag = 20;
@@ -822,7 +822,7 @@ export type HostDiagnostics = Message<"mdk.v2.HostDiagnostics"> & {
   cpuMaxFrequencyMhz?: number | undefined;
 
   /**
-   * CpuQuota is the cgroup v2 CPU bandwidth state of the Frigate service.
+   * CpuQuota is the cgroup v2 CPU bandwidth state of the controller software service.
    *
    * @generated from field: mdk.v2.HostCPUQuota cpu_quota = 8;
    */
@@ -861,7 +861,7 @@ export type HostDiagnostics = Message<"mdk.v2.HostDiagnostics"> & {
 
   /**
    * RootFilesystemUsedPercent is the share of the root filesystem in use,
-   * 0 to 100. Absent when it could not be read or Frigate does not report it.
+   * 0 to 100. Absent when it could not be read or the controller software does not report it.
    *
    * @generated from field: optional double root_filesystem_used_percent = 13;
    */
@@ -869,7 +869,7 @@ export type HostDiagnostics = Message<"mdk.v2.HostDiagnostics"> & {
 
   /**
    * MemoryUsedPercent is the share of host memory in use (total less
-   * available), 0 to 100. Absent when it could not be read or Frigate does
+   * available), 0 to 100. Absent when it could not be read or the controller software does
    * not report it.
    *
    * @generated from field: optional double memory_used_percent = 14;
@@ -950,7 +950,7 @@ export const HostThrottleStateSchema: GenMessage<HostThrottleState> = /*@__PURE_
   messageDesc(file_mdk_v2_system, 17);
 
 /**
- * HostCPUQuota reports the Frigate service's cgroup v2 CPU bandwidth limit and
+ * HostCPUQuota reports the controller software service's cgroup v2 CPU bandwidth limit and
  * cumulative throttling counters.
  *
  * @generated from message mdk.v2.HostCPUQuota
@@ -1077,7 +1077,7 @@ export type HAMember = Message<"mdk.v2.HAMember"> & {
   role: HAMemberRole;
 
   /**
-   * Local reports whether this member runs on the reporting Frigate host.
+   * Local reports whether this member runs on the reporting controller software host.
    *
    * @generated from field: bool local = 3;
    */
@@ -1182,7 +1182,7 @@ export const GetSystemStatusResponseSchema: GenMessage<GetSystemStatusResponse> 
   messageDesc(file_mdk_v2_system, 22);
 
 /**
- * SystemResources contains one point-in-time host and Frigate process sample.
+ * SystemResources contains one sample of host and controller software process metrics.
  *
  * @generated from message mdk.v2.SystemResources
  */
@@ -1228,7 +1228,7 @@ export type SystemResources = Message<"mdk.v2.SystemResources"> & {
   observedAt?: Timestamp | undefined;
 
   /**
-   * Host disk values describe the root filesystem visible to Frigate.
+   * Host disk values describe the root filesystem visible to the controller software.
    *
    * @generated from field: uint64 host_disk_used_bytes = 9;
    */
@@ -2943,7 +2943,7 @@ export const HARoleSchema: GenEnum<HARole> = /*@__PURE__*/
   enumDesc(file_mdk_v2_system, 4);
 
 /**
- * HARecoveryState describes whether this Frigate process has returned to a
+ * HARecoveryState describes whether this controller software process has returned to a
  * trustworthy steady state after a Patroni primary transition.
  *
  * @generated from enum mdk.v2.HARecoveryState
@@ -3032,7 +3032,7 @@ export enum HAMemberRole {
   HA_MEMBER_ROLE_UNSPECIFIED = 0,
 
   /**
-   * HA_MEMBER_ROLE_FRIGATE is a Frigate control-server peer.
+   * HA_MEMBER_ROLE_FRIGATE is a peer that runs the controller software.
    *
    * @generated from enum value: HA_MEMBER_ROLE_FRIGATE = 1;
    */
@@ -3463,7 +3463,7 @@ export const SystemService: GenService<{
     output: typeof SetCoolingConfigResponseSchema;
   },
   /**
-   * GetUnlockStatus returns the R2 hardware lock status. CT1 Frigate servers
+   * GetUnlockStatus returns the R2 hardware lock status. CT1 servers that run the controller software
    * do not implement this R2-only RPC. Implementations without an authoritative
    * hardware observation must report LOCK_STATE_UNKNOWN, never infer UNLOCKED.
    *

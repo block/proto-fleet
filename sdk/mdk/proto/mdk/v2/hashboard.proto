@@ -118,7 +118,7 @@ service HashboardService {
   // keeps only the requested kinds before its row limit and counts what it
   // kept, so a reader can say how many events it did not receive. It reads
   // the same shared state as GetHashboardEvents and answers on either HA
-  // node. It is a CT1 extension sent only to a Frigate that advertises it.
+  // node. It is a CT1 extension sent only to a controller software instance that advertises it.
   rpc ListHashboardEvents(ListHashboardEventsRequest) returns (ListHashboardEventsResponse) {
     option (mdk.v2.product) = PRODUCT_CT1;
     option (mdk.v2.tunnel_access) = TUNNEL_ACCESS_READ;
@@ -146,7 +146,7 @@ message SetIdentifyLEDResponse {
 
 // PsuIdentity is manufacturer metadata for the shared power supply
 // identified by Hashboard.module_id. It is absent until compatible firmware
-// has reported and Frigate has durably retained the details.
+// has reported and the controller software has durably retained the details.
 message PsuIdentity {
   string psu_type = 1;
   string vendor = 2;
@@ -223,7 +223,7 @@ message Hashboard {
   // asic_silicon summarizes the board's persisted per-ASIC eFuse identity by
   // lot and wafer. It is read from shared storage, so peer-owned boards carry
   // it too. Absent means no identity has been persisted for the board, or the
-  // serving Frigate predates the field; it never means zero ASICs.
+  // controller software predates the field; it never means zero ASICs.
   HashboardASICSilicon asic_silicon = 27;
 }
 
@@ -286,7 +286,7 @@ message HashboardLocation {
   // slot is the optional one-based R2 chassis slot.
   optional uint32 slot = 5;
   // hashboard_position is the resolved one-based board position within a CT1
-  // module. Values 1-3 are displayed as HB1-HB3. It is absent when Frigate
+  // module. Values 1-3 are displayed as HB1-HB3. It is absent when the controller software
   // cannot place the board safely.
   optional uint32 hashboard_position = 6;
   // hashboard_position_source describes whether the resolved position came
@@ -433,8 +433,8 @@ message HashboardHealth {
   HashboardFirmwareRestarts firmware_restarts = 25;
 }
 
-// HashboardErrorCause identifies a firmware-reported or Frigate-derived
-// hashboard error or warning cause.
+// HashboardErrorCause identifies the cause of a hashboard error or warning.
+// Firmware reports the cause or the controller software derives it.
 enum HashboardErrorCause {
   HASHBOARD_ERROR_CAUSE_UNSPECIFIED = 0;
   HASHBOARD_ERROR_CAUSE_BOARD_OVER_CURRENT = 1;
@@ -462,7 +462,7 @@ enum HashboardErrorCause {
   HASHBOARD_ERROR_CAUSE_MC3_NO_STACK_RUNNING = 24;
   HASHBOARD_ERROR_CAUSE_MC3_RUNTIME_COMMS_BUSY_TIMEOUT = 25;
   HASHBOARD_ERROR_CAUSE_MC3_KNOWN_GOOD_STARTUP_DROP = 26;
-  // Frigate derives thermal throttling from asic_thermal_throttle; firmware
+  // The controller software derives thermal throttling from asic_thermal_throttle; firmware
   // does not emit this value in its errors or warnings arrays.
   HASHBOARD_ERROR_CAUSE_ASIC_THERMAL_THROTTLING = 27;
   HASHBOARD_ERROR_CAUSE_STACK_ENUMERATION = 30;
@@ -472,7 +472,7 @@ enum HashboardErrorCause {
   // Firmware observed a stack transition from RUNNING to FAILED.
   HASHBOARD_ERROR_CAUSE_STACK_RUNTIME_FAILED = 33;
   HASHBOARD_ERROR_CAUSE_UNKNOWN_ERROR = 99;
-  // Frigate derives a stack dropout warning when a stack that hashed in the
+  // The controller software derives a stack dropout warning when a stack that hashed in the
   // current mining session, whether enumerated at session start or joining
   // later, stops hashing while other stacks continue. The warning clears when
   // the stack hashes again. Firmware does not emit this value; it sits outside
@@ -502,10 +502,10 @@ message HashboardASICErrorState {
   double voltage = 2;
   double temperature = 3;
   HashboardVoltageDomain voltage_domain = 4;
-  // PhysicalPosition is the owning Frigate's mapping of id onto the board's
+  // PhysicalPosition is the owning controller software instance's mapping of id onto the board's
   // physical ASIC layout at capture time. Its index uses the same physical
   // index space as ASIC.index. It is absent when the layout could not
-  // resolve id unambiguously, from older Frigate releases, and for latched
+  // resolve id unambiguously, from older controller software releases, and for latched
   // last-shutdown errors whose firmware topology may predate the current one.
   HashboardASICPhysicalPosition physical_position = 5;
 }
@@ -522,8 +522,8 @@ message HashboardASICPhysicalPosition {
   uint32 stack_index = 3;
 }
 
-// HashboardHealthError is a firmware-reported or Frigate-derived error or
-// warning.
+// HashboardHealthError describes an error or warning that firmware reports
+// or the controller software derives.
 message HashboardHealthError {
   HashboardErrorCause cause = 1;
   uint32 firmware_timestamp = 2;
@@ -554,7 +554,7 @@ message ASIC {
   optional int32 compact_index = 8;
   // debug_health is the newest sampled production debug-health observation
   // for this ASIC from the shared database, which may have been recorded by
-  // either HA node. It is absent when the Frigate node serving this request
+  // either HA node. It is absent when the controller software instance serving this request
   // has opt-in production debug-health capture disabled (even if its HA peer
   // captures the board), when firmware does not publish debug-health frames,
   // when no sample is newer than three sample intervals, or when the newest
@@ -576,7 +576,7 @@ message ASICECCCounters {
 // ASICDebugHealth is one sampled firmware debug-health observation for one
 // ASIC: ECC counters and raw voltage-domain sensor readings.
 message ASICDebugHealth {
-  // observed_at is when Frigate accepted the sampled firmware frame.
+  // observed_at is when the controller software accepted the sampled firmware frame.
   google.protobuf.Timestamp observed_at = 1;
   // ecc_total holds the cumulative firmware counters at observed_at.
   ASICECCCounters ecc_total = 2;

@@ -731,7 +731,7 @@ type GetTargetPowerResponse struct {
 	// curtailment_percent is the percentage of curtailment_reference_watts that
 	// produced watts, present only while the effective target comes from a
 	// percentage (an MQTT curtailment source) rather than a watt setting. A
-	// Frigate that does not report it omits it, which means not reported.
+	// controller software version that does not report it omits it, which means not reported.
 	CurtailmentPercent *float64 `protobuf:"fixed64,8,opt,name=curtailment_percent,json=curtailmentPercent,proto3,oneof" json:"curtailment_percent,omitempty"`
 	// curtailment_reference_watts is the 100 percent reference the percentage
 	// is applied to, present together with curtailment_percent.

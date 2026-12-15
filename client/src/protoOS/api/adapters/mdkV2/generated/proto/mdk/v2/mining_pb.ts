@@ -290,7 +290,7 @@ export type GetTargetPowerResponse = Message<"mdk.v2.GetTargetPowerResponse"> & 
    * curtailment_percent is the percentage of curtailment_reference_watts that
    * produced watts, present only while the effective target comes from a
    * percentage (an MQTT curtailment source) rather than a watt setting. A
-   * Frigate that does not report it omits it, which means not reported.
+   * controller software version that does not report it omits it, which means not reported.
    *
    * @generated from field: optional double curtailment_percent = 8;
    */

@@ -1,10 +1,10 @@
-/** CT1 (Frigate) hashboard event history and recovery evidence, read by ProtoOS and Fleet. */
+/** Hashboard event history and recovery evidence from the CT1 controller software. */
 
 import type { ControllerRecordsRead } from "@/shared/features/controllerLogs/types";
 
-/** Frigate returns at most seven days of events per read. */
+/** The controller software returns at most seven days of events per read. */
 export const BOARD_EVENT_WINDOW_MAX_MS = 7 * 24 * 60 * 60 * 1000;
-/** Frigate keeps recovery evidence for 30 days, at most ten snapshots per board. */
+/** The controller software keeps at most ten snapshots per board for up to 30 days. */
 export const RECOVERY_EVIDENCE_RETENTION_DAYS = 30;
 export const RECOVERY_EVIDENCE_PER_BOARD = 10;
 

@@ -14,7 +14,7 @@ const parseMdkV2ProbeResponse = (body: unknown): AdapterProbeMatch | undefined =
   };
 };
 
-// Same identities that CT1 discovery accepts: product CT1 or Frigate, or model CT1.
+// Match the product and model identifiers that CT1 discovery accepts from the controller software.
 const isCt1Identity = (body: unknown) => {
   if (!isRecord(body) || !isRecord(body.info)) return false;
   const product = optionalString(body.info.product)?.toUpperCase();

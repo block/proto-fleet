@@ -1343,7 +1343,7 @@ export type GetContainerHealthResponse = Message<"mdk.v2.GetContainerHealthRespo
 
   /**
    * Whether the controller can honor PowerService.MuteContainerAlarm on its
-   * active command path, reported with live plant telemetry. Older Frigate
+   * active command path, reported with live plant telemetry. Older controller software
    * releases omit it; consumers then keep assuming mute is supported.
    *
    * @generated from field: optional bool alarm_mute_supported = 17;
@@ -2380,7 +2380,7 @@ export type GetHashboardStatesAsOfRequest = Message<"mdk.v2.GetHashboardStatesAs
 
   /**
    * asic_count_max_age_seconds is how far before at the ASIC snapshot may lie,
-   * 1 to 3600; 0 means 900. Frigate writes a durable ASIC snapshot of each
+   * 1 to 3600; 0 means 900. The controller software writes a durable ASIC snapshot of each
    * mining board every collection.asic_snapshot_interval (10 minutes by
    * default).
    *
@@ -2704,7 +2704,7 @@ export const ShareQualityWindowSchema: GenEnum<ShareQualityWindow> = /*@__PURE__
 export const TelemetryService: GenService<{
   /**
    * QueryTankSensorHistory reads source-identified C1 acquisitions from the
-   * owning Frigate's durable PostgreSQL/TimescaleDB store.
+   * owning controller software instance's durable PostgreSQL/TimescaleDB store.
    *
    * @generated from rpc mdk.v2.TelemetryService.QueryTankSensorHistory
    */
@@ -2881,8 +2881,8 @@ export const TelemetryService: GenService<{
    * firmware mining state each board recorded in its latest health sample at
    * or before a time and the ASIC count of its latest durable ASIC snapshot at
    * or before it, each with the time it was recorded and only within an age
-   * limit. It reads retained shared history only, so either Frigate of an HA
-   * pair answers for every board, and it never reaches hardware. A Frigate
+   * limit. It reads retained shared history only, so either controller software instance in an HA
+   * pair answers for every board, and it never reaches hardware. A controller software instance
    * advertises it in TunnelHello.mdk_methods; an older one does not have it.
    *
    * @generated from rpc mdk.v2.TelemetryService.GetHashboardStatesAsOf

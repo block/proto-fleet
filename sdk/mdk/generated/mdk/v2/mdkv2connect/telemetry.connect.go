@@ -90,7 +90,7 @@ const (
 // TelemetryServiceClient is a client for the mdk.v2.TelemetryService service.
 type TelemetryServiceClient interface {
 	// QueryTankSensorHistory reads source-identified C1 acquisitions from the
-	// owning Frigate's durable PostgreSQL/TimescaleDB store.
+	// owning controller software instance's durable PostgreSQL/TimescaleDB store.
 	QueryTankSensorHistory(context.Context, *connect.Request[v2.QueryTankSensorHistoryRequest]) (*connect.Response[v2.QueryTankSensorHistoryResponse], error)
 	QueryTankProductionHistory(context.Context, *connect.Request[v2.QueryTankProductionHistoryRequest]) (*connect.Response[v2.QueryTankProductionHistoryResponse], error)
 	// StreamHashboardHealth streams hashboard health snapshots at ~1Hz.
@@ -140,8 +140,8 @@ type TelemetryServiceClient interface {
 	// firmware mining state each board recorded in its latest health sample at
 	// or before a time and the ASIC count of its latest durable ASIC snapshot at
 	// or before it, each with the time it was recorded and only within an age
-	// limit. It reads retained shared history only, so either Frigate of an HA
-	// pair answers for every board, and it never reaches hardware. A Frigate
+	// limit. It reads retained shared history only, so either controller software instance in an HA
+	// pair answers for every board, and it never reaches hardware. A controller software instance
 	// advertises it in TunnelHello.mdk_methods; an older one does not have it.
 	GetHashboardStatesAsOf(context.Context, *connect.Request[v2.GetHashboardStatesAsOfRequest]) (*connect.Response[v2.GetHashboardStatesAsOfResponse], error)
 }
@@ -353,7 +353,7 @@ func (c *telemetryServiceClient) GetHashboardStatesAsOf(ctx context.Context, req
 // TelemetryServiceHandler is an implementation of the mdk.v2.TelemetryService service.
 type TelemetryServiceHandler interface {
 	// QueryTankSensorHistory reads source-identified C1 acquisitions from the
-	// owning Frigate's durable PostgreSQL/TimescaleDB store.
+	// owning controller software instance's durable PostgreSQL/TimescaleDB store.
 	QueryTankSensorHistory(context.Context, *connect.Request[v2.QueryTankSensorHistoryRequest]) (*connect.Response[v2.QueryTankSensorHistoryResponse], error)
 	QueryTankProductionHistory(context.Context, *connect.Request[v2.QueryTankProductionHistoryRequest]) (*connect.Response[v2.QueryTankProductionHistoryResponse], error)
 	// StreamHashboardHealth streams hashboard health snapshots at ~1Hz.
@@ -403,8 +403,8 @@ type TelemetryServiceHandler interface {
 	// firmware mining state each board recorded in its latest health sample at
 	// or before a time and the ASIC count of its latest durable ASIC snapshot at
 	// or before it, each with the time it was recorded and only within an age
-	// limit. It reads retained shared history only, so either Frigate of an HA
-	// pair answers for every board, and it never reaches hardware. A Frigate
+	// limit. It reads retained shared history only, so either controller software instance in an HA
+	// pair answers for every board, and it never reaches hardware. A controller software instance
 	// advertises it in TunnelHello.mdk_methods; an older one does not have it.
 	GetHashboardStatesAsOf(context.Context, *connect.Request[v2.GetHashboardStatesAsOfRequest]) (*connect.Response[v2.GetHashboardStatesAsOfResponse], error)
 }

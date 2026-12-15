@@ -2744,7 +2744,7 @@ type GetContainerHealthResponse struct {
 	// Present only when include_module_distribution is requested and supported.
 	ModuleDistribution *ModuleDistribution `protobuf:"bytes,16,opt,name=module_distribution,json=moduleDistribution,proto3" json:"module_distribution,omitempty"`
 	// Whether the controller can honor PowerService.MuteContainerAlarm on its
-	// active command path, reported with live plant telemetry. Older Frigate
+	// active command path, reported with live plant telemetry. Older controller software
 	// releases omit it; consumers then keep assuming mute is supported.
 	AlarmMuteSupported *bool `protobuf:"varint,17,opt,name=alarm_mute_supported,json=alarmMuteSupported,proto3,oneof" json:"alarm_mute_supported,omitempty"`
 	unknownFields      protoimpl.UnknownFields
@@ -4721,7 +4721,7 @@ type GetHashboardStatesAsOfRequest struct {
 	// 1 to 3600; 0 means 300.
 	StateMaxAgeSeconds uint32 `protobuf:"varint,3,opt,name=state_max_age_seconds,json=stateMaxAgeSeconds,proto3" json:"state_max_age_seconds,omitempty"`
 	// asic_count_max_age_seconds is how far before at the ASIC snapshot may lie,
-	// 1 to 3600; 0 means 900. Frigate writes a durable ASIC snapshot of each
+	// 1 to 3600; 0 means 900. The controller software writes a durable ASIC snapshot of each
 	// mining board every collection.asic_snapshot_interval (10 minutes by
 	// default).
 	AsicCountMaxAgeSeconds uint32 `protobuf:"varint,4,opt,name=asic_count_max_age_seconds,json=asicCountMaxAgeSeconds,proto3" json:"asic_count_max_age_seconds,omitempty"`

@@ -244,7 +244,7 @@ export interface MinerAdapter {
   feedMapping?: FeedMapping;
   performanceTests?: PerformanceTests;
   hashboardFirmware?: HashboardFirmware;
-  /** Frigate controller software update. Only on a direct CT1 connection. */
+  /** Controller software update. Only on a direct CT1 connection. */
   frigateServerUpdate?: FrigateServerUpdate;
   /**
    * Merge this adapter's own request decoration (auth headers, actor

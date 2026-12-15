@@ -70,7 +70,7 @@ export const SetIdentifyLEDResponseSchema: GenMessage<SetIdentifyLEDResponse> = 
 /**
  * PsuIdentity is manufacturer metadata for the shared power supply
  * identified by Hashboard.module_id. It is absent until compatible firmware
- * has reported and Frigate has durably retained the details.
+ * has reported and the controller software has durably retained the details.
  *
  * @generated from message mdk.v2.PsuIdentity
  */
@@ -284,7 +284,7 @@ export type Hashboard = Message<"mdk.v2.Hashboard"> & {
    * asic_silicon summarizes the board's persisted per-ASIC eFuse identity by
    * lot and wafer. It is read from shared storage, so peer-owned boards carry
    * it too. Absent means no identity has been persisted for the board, or the
-   * serving Frigate predates the field; it never means zero ASICs.
+   * controller software predates the field; it never means zero ASICs.
    *
    * @generated from field: mdk.v2.HashboardASICSilicon asic_silicon = 27;
    */
@@ -469,7 +469,7 @@ export type HashboardLocation = Message<"mdk.v2.HashboardLocation"> & {
 
   /**
    * hashboard_position is the resolved one-based board position within a CT1
-   * module. Values 1-3 are displayed as HB1-HB3. It is absent when Frigate
+   * module. Values 1-3 are displayed as HB1-HB3. It is absent when the controller software
    * cannot place the board safely.
    *
    * @generated from field: optional uint32 hashboard_position = 6;
@@ -873,10 +873,10 @@ export type HashboardASICErrorState = Message<"mdk.v2.HashboardASICErrorState"> 
   voltageDomain: HashboardVoltageDomain;
 
   /**
-   * PhysicalPosition is the owning Frigate's mapping of id onto the board's
+   * PhysicalPosition is the owning controller software instance's mapping of id onto the board's
    * physical ASIC layout at capture time. Its index uses the same physical
    * index space as ASIC.index. It is absent when the layout could not
-   * resolve id unambiguously, from older Frigate releases, and for latched
+   * resolve id unambiguously, from older controller software releases, and for latched
    * last-shutdown errors whose firmware topology may predate the current one.
    *
    * @generated from field: mdk.v2.HashboardASICPhysicalPosition physical_position = 5;
@@ -929,8 +929,8 @@ export const HashboardASICPhysicalPositionSchema: GenMessage<HashboardASICPhysic
   messageDesc(file_mdk_v2_hashboard, 14);
 
 /**
- * HashboardHealthError is a firmware-reported or Frigate-derived error or
- * warning.
+ * HashboardHealthError describes an error or warning that firmware reports
+ * or the controller software derives.
  *
  * @generated from message mdk.v2.HashboardHealthError
  */
@@ -1032,7 +1032,7 @@ export type ASIC = Message<"mdk.v2.ASIC"> & {
   /**
    * debug_health is the newest sampled production debug-health observation
    * for this ASIC from the shared database, which may have been recorded by
-   * either HA node. It is absent when the Frigate node serving this request
+   * either HA node. It is absent when the controller software instance serving this request
    * has opt-in production debug-health capture disabled (even if its HA peer
    * captures the board), when firmware does not publish debug-health frames,
    * when no sample is newer than three sample intervals, or when the newest
@@ -1091,7 +1091,7 @@ export const ASICECCCountersSchema: GenMessage<ASICECCCounters> = /*@__PURE__*/
  */
 export type ASICDebugHealth = Message<"mdk.v2.ASICDebugHealth"> & {
   /**
-   * observed_at is when Frigate accepted the sampled firmware frame.
+   * observed_at is when the controller software accepted the sampled firmware frame.
    *
    * @generated from field: google.protobuf.Timestamp observed_at = 1;
    */
@@ -2988,8 +2988,8 @@ export const HashboardPerformanceTuningAlgorithmSchema: GenEnum<HashboardPerform
   enumDesc(file_mdk_v2_hashboard, 5);
 
 /**
- * HashboardErrorCause identifies a firmware-reported or Frigate-derived
- * hashboard error or warning cause.
+ * HashboardErrorCause identifies the cause of a hashboard error or warning.
+ * Firmware reports the cause or the controller software derives it.
  *
  * @generated from enum mdk.v2.HashboardErrorCause
  */
@@ -3125,7 +3125,7 @@ export enum HashboardErrorCause {
   MC3_KNOWN_GOOD_STARTUP_DROP = 26,
 
   /**
-   * Frigate derives thermal throttling from asic_thermal_throttle; firmware
+   * The controller software derives thermal throttling from asic_thermal_throttle; firmware
    * does not emit this value in its errors or warnings arrays.
    *
    * @generated from enum value: HASHBOARD_ERROR_CAUSE_ASIC_THERMAL_THROTTLING = 27;
@@ -3162,7 +3162,7 @@ export enum HashboardErrorCause {
   UNKNOWN_ERROR = 99,
 
   /**
-   * Frigate derives a stack dropout warning when a stack that hashed in the
+   * The controller software derives a stack dropout warning when a stack that hashed in the
    * current mining session, whether enumerated at session start or joining
    * later, stops hashing while other stacks continue. The warning clears when
    * the stack hashes again. Firmware does not emit this value; it sits outside
@@ -3659,7 +3659,7 @@ export const HashboardService: GenService<{
    * keeps only the requested kinds before its row limit and counts what it
    * kept, so a reader can say how many events it did not receive. It reads
    * the same shared state as GetHashboardEvents and answers on either HA
-   * node. It is a CT1 extension sent only to a Frigate that advertises it.
+   * node. It is a CT1 extension sent only to a controller software instance that advertises it.
    *
    * @generated from rpc mdk.v2.HashboardService.ListHashboardEvents
    */

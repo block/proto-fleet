@@ -17,10 +17,9 @@ import (
 	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
 )
 
-// Board history follows Frigate's HashboardService event and recovery
-// evidence reads. Each board has a deterministic fault episode every
-// boardEpisodeInterval, offset per slot, so history is stable across restarts
-// and different boards show different times.
+// Board history models how the controller software serves HashboardService
+// events and recovery evidence. Each board has a fault every boardEpisodeInterval.
+// A fixed offset per slot keeps the times distinct and stable across restarts.
 const (
 	boardEpisodeInterval   = 9 * time.Hour
 	boardEpisodeBackfill   = 40 * 24 * time.Hour
@@ -82,9 +81,9 @@ func (s *ContainerState) boardEpisodes(board *Hashboard, start, end time.Time) [
 	}
 }
 
-// boardEventWindow mirrors Frigate's eventWindow: a missing bound is filled
-// from the default span, a span over seven days keeps the end and moves the
-// start, and the window is half-open.
+// boardEventWindow follows eventWindow in the controller software. It uses
+// the default span for a missing bound. For spans over seven days, it moves
+// the start and keeps the end. The window is half-open.
 func boardEventWindow(window *mdk.TimeRange, now time.Time) (time.Time, time.Time, error) {
 	start, end := window.GetStart(), window.GetEnd()
 	switch {
@@ -107,9 +106,9 @@ func boardEventWindow(window *mdk.TimeRange, now time.Time) (time.Time, time.Tim
 
 func inWindow(at, start, end time.Time) bool { return !at.Before(start) && at.Before(end) }
 
-// boardEvents builds Frigate's merged event list. Like Frigate, error and
-// last-shutdown causes aggregate per cause within the window, counting health
-// samples, and the current isolation record is appended whatever the window.
+// boardEvents merges events as the controller software does. It counts health
+// samples per error or last-shutdown cause within the window. It appends the
+// current isolation record regardless of the window.
 func (s *ContainerState) boardEvents(board *Hashboard, start, end time.Time) ([]*mdk.HashboardEvent, *mdk.HashboardEventSources) {
 	now := s.now()
 	end = minTime(end, now)
@@ -275,7 +274,8 @@ func (s *ContainerState) getHashboardEvents(req *mdk.GetHashboardEventsRequest) 
 }
 
 // boardEvidence returns the board's retained snapshots, newest first. Every
-// third episode captured one; Frigate keeps 30 days and ten per board.
+// third episode has one. The controller software keeps at most ten snapshots
+// per board for up to 30 days.
 func (s *ContainerState) boardEvidence(board *Hashboard) []*mdk.GetRecoveryEvidenceResponse {
 	now := s.now()
 	var out []*mdk.GetRecoveryEvidenceResponse

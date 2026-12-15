@@ -89,7 +89,7 @@ type ServerUpdateServiceClient interface {
 	// A committed SELF ProtoOS install cannot be withdrawn. Abort returns
 	// UPDATE_ACTIVE_JOB while the job is queued or claimed.
 	AbortServerUpdateStage(context.Context, *connect.Request[v2.AbortServerUpdateStageRequest]) (*connect.Response[v2.AbortServerUpdateStageResponse], error)
-	// StartServerUpdate begins a self-coordinated rollout of a Frigate package
+	// StartServerUpdate begins a self-coordinated rollout of a controller software package
 	// already staged on every expected instance. The caller must have staged each
 	// instance with a manifest whose coordination is SERVER_UPDATE_COORDINATION_SELF
 	// and that carries the signed release statement. The rollout id is job_id.
@@ -97,7 +97,7 @@ type ServerUpdateServiceClient interface {
 	// google.rpc.ErrorInfo in domain mdk.v2.frigate with one of the UPDATE_*
 	// reasons documented on ServerUpdateRollout.error_code.
 	StartServerUpdate(context.Context, *connect.Request[v2.StartServerUpdateRequest]) (*connect.Response[v2.StartServerUpdateResponse], error)
-	// GetServerUpdateStatus returns the shared rollout state. While Frigate is
+	// GetServerUpdateStatus returns the shared rollout state. While the controller software is
 	// stopped for an update the response may be served by the maintenance
 	// service, which sets served_by_maintenance.
 	GetServerUpdateStatus(context.Context, *connect.Request[v2.GetServerUpdateStatusRequest]) (*connect.Response[v2.GetServerUpdateStatusResponse], error)
@@ -255,7 +255,7 @@ type ServerUpdateServiceHandler interface {
 	// A committed SELF ProtoOS install cannot be withdrawn. Abort returns
 	// UPDATE_ACTIVE_JOB while the job is queued or claimed.
 	AbortServerUpdateStage(context.Context, *connect.Request[v2.AbortServerUpdateStageRequest]) (*connect.Response[v2.AbortServerUpdateStageResponse], error)
-	// StartServerUpdate begins a self-coordinated rollout of a Frigate package
+	// StartServerUpdate begins a self-coordinated rollout of a controller software package
 	// already staged on every expected instance. The caller must have staged each
 	// instance with a manifest whose coordination is SERVER_UPDATE_COORDINATION_SELF
 	// and that carries the signed release statement. The rollout id is job_id.
@@ -263,7 +263,7 @@ type ServerUpdateServiceHandler interface {
 	// google.rpc.ErrorInfo in domain mdk.v2.frigate with one of the UPDATE_*
 	// reasons documented on ServerUpdateRollout.error_code.
 	StartServerUpdate(context.Context, *connect.Request[v2.StartServerUpdateRequest]) (*connect.Response[v2.StartServerUpdateResponse], error)
-	// GetServerUpdateStatus returns the shared rollout state. While Frigate is
+	// GetServerUpdateStatus returns the shared rollout state. While the controller software is
 	// stopped for an update the response may be served by the maintenance
 	// service, which sets served_by_maintenance.
 	GetServerUpdateStatus(context.Context, *connect.Request[v2.GetServerUpdateStatusRequest]) (*connect.Response[v2.GetServerUpdateStatusResponse], error)

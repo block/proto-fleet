@@ -584,7 +584,7 @@ export enum TimeSeriesMetric {
    * HASHRATE and sums across boards the same way, so a bucket of the two
    * divides readings of one sample set. A board that is not mining reports an
    * ideal of zero. It has no hourly rollup, so it is retained only in the raw
-   * tier; a Frigate release without it refuses the metric.
+   * tier; a controller software release without it refuses the metric.
    *
    * @generated from enum value: TIME_SERIES_METRIC_HASHRATE_IDEAL = 62;
    */
@@ -599,7 +599,7 @@ export enum TimeSeriesMetric {
    * never a negative delta. avg, min and max all carry the bucket's sum, count
    * is the ASIC samples counted, reporting contributors are boards with a
    * counted delta and expected contributors are boards with any sample in the
-   * bucket. A bucket with no counted delta is omitted. A Frigate that does not
+   * bucket. A bucket with no counted delta is omitted. A controller software instance that does not
    * sample ASIC debug health refuses the metric with FAILED_PRECONDITION; a
    * release without it refuses it as an unknown metric.
    *

@@ -106,7 +106,7 @@ export interface FirmwareServiceAbortFirmwareArtifactUploadParams {
 
 export interface FirmwareServiceCancelFirmwareUpdateParams {
   /**
-   * server_id optionally selects which Frigate node owns task_id. Empty means
+   * server_id optionally selects which controller software instance owns task_id. Empty means
    * the connected node, preserving pre-cluster behavior.
    */
   serverId?: string;
@@ -119,7 +119,7 @@ export interface FirmwareServiceCommitFirmwareArtifactUploadParams {
 
 export interface FirmwareServiceGetFirmwareUpdateParams {
   /**
-   * server_id optionally selects which Frigate node owns task_id. Empty means
+   * server_id optionally selects which controller software instance owns task_id. Empty means
    * the connected node, preserving pre-cluster behavior.
    */
   serverId?: string;
@@ -528,7 +528,7 @@ export interface PowerServiceSetContainerControlBody {
   /** enabled selects the target state: true starts/enables, false stops/disables. */
   enabled?: boolean;
   /**
-   * Deprecated compatibility bit for Frigate versions that enforced
+   * Deprecated compatibility bit for controller software versions that enforced
    * application-side plant safety policy. Current servers ignore it.
    */
   force?: boolean;
@@ -542,7 +542,7 @@ export interface PowerServiceSetContainerControlParams {
 /** SetContainerSetpointRequest writes one analog container setpoint. */
 export interface PowerServiceSetContainerSetpointBody {
   /**
-   * Deprecated compatibility bit for Frigate versions that enforced
+   * Deprecated compatibility bit for controller software versions that enforced
    * application-side plant safety policy. Current servers ignore it.
    */
   force?: boolean;
@@ -562,7 +562,7 @@ export interface PowerServiceSetContainerSetpointParams {
 export interface PowerServiceSetPowerFeedStateBody {
   disabled?: boolean;
   /**
-   * Deprecated compatibility bit for Frigate versions that enforced
+   * Deprecated compatibility bit for controller software versions that enforced
    * application-side plant safety policy. Current servers ignore it.
    */
   force?: boolean;
@@ -858,7 +858,7 @@ export interface TelemetryServiceGetHashboardLifetimeParams {
 export interface TelemetryServiceGetHashboardStatesAsOfParams {
   /**
    * asic_count_max_age_seconds is how far before at the ASIC snapshot may lie,
-   * 1 to 3600; 0 means 900. Frigate writes a durable ASIC snapshot of each
+   * 1 to 3600; 0 means 900. The controller software writes a durable ASIC snapshot of each
    * mining board every collection.asic_snapshot_interval (10 minutes by
    * default).
    * @format int64
@@ -1042,7 +1042,7 @@ export interface TelemetryServiceQueryTimeSeriesParams {
    * HASHRATE and sums across boards the same way, so a bucket of the two
    * divides readings of one sample set. A board that is not mining reports an
    * ideal of zero. It has no hourly rollup, so it is retained only in the raw
-   * tier; a Frigate release without it refuses the metric.
+   * tier; a controller software release without it refuses the metric.
    *  - TIME_SERIES_METRIC_UECC_ERRORS: Uncorrectable ECC errors per bucket, summed over ASICs and all three UECC
    * counters, from opt-in ASIC debug-health samples. A sample's delta counts
    * in the bucket of the sample; samples without a delta (a new debug-health
@@ -1051,7 +1051,7 @@ export interface TelemetryServiceQueryTimeSeriesParams {
    * never a negative delta. avg, min and max all carry the bucket's sum, count
    * is the ASIC samples counted, reporting contributors are boards with a
    * counted delta and expected contributors are boards with any sample in the
-   * bucket. A bucket with no counted delta is omitted. A Frigate that does not
+   * bucket. A bucket with no counted delta is omitted. A controller software instance that does not
    * sample ASIC debug health refuses the metric with FAILED_PRECONDITION; a
    * release without it refuses it as an unknown metric.
    *  - TIME_SERIES_METRIC_FIRMWARE_RESTARTS: Firmware restarts per bucket, detected from health-row firmware uptimes by
@@ -1159,7 +1159,7 @@ export interface V2ASIC {
   /**
    * debug_health is the newest sampled production debug-health observation
    * for this ASIC from the shared database, which may have been recorded by
-   * either HA node. It is absent when the Frigate node serving this request
+   * either HA node. It is absent when the controller software instance serving this request
    * has opt-in production debug-health capture disabled (even if its HA peer
    * captures the board), when firmware does not publish debug-health frames,
    * when no sample is newer than three sample intervals, or when the newest
@@ -1236,7 +1236,7 @@ export interface V2ASICDebugHealth {
   /** ecc_total holds the cumulative firmware counters at observed_at. */
   eccTotal?: V2ASICECCCounters;
   /**
-   * observed_at is when Frigate accepted the sampled firmware frame.
+   * observed_at is when the controller software accepted the sampled firmware frame.
    * @format date-time
    */
   observedAt?: string;
@@ -1734,7 +1734,7 @@ export interface V2ContainerSetpoint {
   /** @format double */
   max?: number;
   /**
-   * Documented PLC range metadata for operator display. Frigate does not use
+   * Documented PLC range metadata for operator display. The controller software does not use
    * these values as an application-side write limit.
    * @format double
    */
@@ -2316,7 +2316,7 @@ export interface V2FirmwareUpdate {
    */
   options?: V2FirmwareUpdateOptions;
   /**
-   * server_id is the CT1 Frigate node that owns this update job. It is empty
+   * server_id is the CT1 controller software instance that owns this update job. It is empty
    * for R2, whose singleton device service already identifies the owner.
    */
   serverId?: string;
@@ -2489,7 +2489,7 @@ export interface V2GetContainerControlsResponse {
 export interface V2GetContainerHealthResponse {
   /**
    * Whether the controller can honor PowerService.MuteContainerAlarm on its
-   * active command path, reported with live plant telemetry. Older Frigate
+   * active command path, reported with live plant telemetry. Older controller software
    * releases omit it; consumers then keep assuming mute is supported.
    */
   alarmMuteSupported?: boolean;
@@ -2947,7 +2947,7 @@ export interface V2GetTargetPowerResponse {
    * curtailment_percent is the percentage of curtailment_reference_watts that
    * produced watts, present only while the effective target comes from a
    * percentage (an MQTT curtailment source) rather than a watt setting. A
-   * Frigate that does not report it omits it, which means not reported.
+   * controller software version that does not report it omits it, which means not reported.
    * @format double
    */
   curtailmentPercent?: number;
@@ -3030,7 +3030,7 @@ export interface V2HAMember {
    * @format date-time
    */
   lastSeenAt?: string;
-  /** Local reports whether this member runs on the reporting Frigate host. */
+  /** Local reports whether this member runs on the reporting controller software host. */
   local?: boolean;
   /**
    * Name is the etcd member name, or the configured witness name when etcd
@@ -3051,7 +3051,7 @@ export interface V2HAMember {
   /**
    * HAMemberRole identifies why a host participates in the HA control plane.
    *
-   *  - HA_MEMBER_ROLE_FRIGATE: HA_MEMBER_ROLE_FRIGATE is a Frigate control-server peer.
+   *  - HA_MEMBER_ROLE_FRIGATE: HA_MEMBER_ROLE_FRIGATE is a peer that runs the controller software.
    *  - HA_MEMBER_ROLE_WITNESS: HA_MEMBER_ROLE_WITNESS is an etcd-only voting witness.
    */
   role?: V2HAMemberRole;
@@ -3065,7 +3065,7 @@ export interface V2HAMember {
 /**
  * HAMemberRole identifies why a host participates in the HA control plane.
  *
- *  - HA_MEMBER_ROLE_FRIGATE: HA_MEMBER_ROLE_FRIGATE is a Frigate control-server peer.
+ *  - HA_MEMBER_ROLE_FRIGATE: HA_MEMBER_ROLE_FRIGATE is a peer that runs the controller software.
  *  - HA_MEMBER_ROLE_WITNESS: HA_MEMBER_ROLE_WITNESS is an etcd-only voting witness.
  * @default "HA_MEMBER_ROLE_UNSPECIFIED"
  */
@@ -3089,7 +3089,7 @@ export interface V2HAMemberStatus {
   haRole?: V2HARole;
   hostname?: string;
   /**
-   * Id is the configured Frigate server ID or provisioned witness name.
+   * Id is the configured controller software server ID or provisioned witness name.
    * The pair (kind, id) identifies a member; etcd names are separate.
    */
   id?: string;
@@ -3099,7 +3099,7 @@ export interface V2HAMemberStatus {
   /**
    * HAMemberRole identifies why a host participates in the HA control plane.
    *
-   *  - HA_MEMBER_ROLE_FRIGATE: HA_MEMBER_ROLE_FRIGATE is a Frigate control-server peer.
+   *  - HA_MEMBER_ROLE_FRIGATE: HA_MEMBER_ROLE_FRIGATE is a peer that runs the controller software.
    *  - HA_MEMBER_ROLE_WITNESS: HA_MEMBER_ROLE_WITNESS is an etcd-only voting witness.
    */
   kind?: V2HAMemberRole;
@@ -3155,7 +3155,7 @@ export enum V2HARecoveryPhase {
 }
 
 /**
- * HARecoveryState describes whether this Frigate process has returned to a
+ * HARecoveryState describes whether this controller software process has returned to a
  * trustworthy steady state after a Patroni primary transition.
  * @default "HA_RECOVERY_STATE_UNSPECIFIED"
  */
@@ -3190,7 +3190,7 @@ export interface V2HARecoveryStatus {
   /** @format date-time */
   startedAt?: string;
   /**
-   * HARecoveryState describes whether this Frigate process has returned to a
+   * HARecoveryState describes whether this controller software process has returned to a
    * trustworthy steady state after a Patroni primary transition.
    */
   state?: V2HARecoveryState;
@@ -3296,7 +3296,7 @@ export interface V2Hashboard {
    * asic_silicon summarizes the board's persisted per-ASIC eFuse identity by
    * lot and wafer. It is read from shared storage, so peer-owned boards carry
    * it too. Absent means no identity has been persisted for the board, or the
-   * serving Frigate predates the field; it never means zero ASICs.
+   * controller software predates the field; it never means zero ASICs.
    */
   asicSilicon?: V2HashboardASICSilicon;
   chipId?: string;
@@ -3378,10 +3378,10 @@ export interface V2HashboardASICErrorState {
    */
   id?: number;
   /**
-   * PhysicalPosition is the owning Frigate's mapping of id onto the board's
+   * PhysicalPosition is the owning controller software instance's mapping of id onto the board's
    * physical ASIC layout at capture time. Its index uses the same physical
    * index space as ASIC.index. It is absent when the layout could not
-   * resolve id unambiguously, from older Frigate releases, and for latched
+   * resolve id unambiguously, from older controller software releases, and for latched
    * last-shutdown errors whose firmware topology may predate the current one.
    */
   physicalPosition?: V2HashboardASICPhysicalPosition;
@@ -3490,14 +3490,14 @@ export interface V2HashboardASICWafer {
 }
 
 /**
- * HashboardErrorCause identifies a firmware-reported or Frigate-derived
- * hashboard error or warning cause.
+ * HashboardErrorCause identifies the cause of a hashboard error or warning.
+ * Firmware reports the cause or the controller software derives it.
  *
- *  - HASHBOARD_ERROR_CAUSE_ASIC_THERMAL_THROTTLING: Frigate derives thermal throttling from asic_thermal_throttle; firmware
+ *  - HASHBOARD_ERROR_CAUSE_ASIC_THERMAL_THROTTLING: The controller software derives thermal throttling from asic_thermal_throttle; firmware
  * does not emit this value in its errors or warnings arrays.
  *  - HASHBOARD_ERROR_CAUSE_STACK_BRINGUP_FAILED: Firmware enumerated the stack, but it failed before it could start mining.
  *  - HASHBOARD_ERROR_CAUSE_STACK_RUNTIME_FAILED: Firmware observed a stack transition from RUNNING to FAILED.
- *  - HASHBOARD_ERROR_CAUSE_STACK_DROPOUT: Frigate derives a stack dropout warning when a stack that hashed in the
+ *  - HASHBOARD_ERROR_CAUSE_STACK_DROPOUT: The controller software derives a stack dropout warning when a stack that hashed in the
  * current mining session, whether enumerated at session start or joining
  * later, stops hashing while other stacks continue. The warning clears when
  * the stack hashes again. Firmware does not emit this value; it sits outside
@@ -3812,21 +3812,21 @@ export interface V2HashboardHealth {
 }
 
 /**
- * HashboardHealthError is a firmware-reported or Frigate-derived error or
- * warning.
+ * HashboardHealthError describes an error or warning that firmware reports
+ * or the controller software derives.
  */
 export interface V2HashboardHealthError {
   /** HashboardASICErrorState contains ASIC-specific detail for an error. */
   asic?: V2HashboardASICErrorState;
   /**
-   * HashboardErrorCause identifies a firmware-reported or Frigate-derived
-   * hashboard error or warning cause.
+   * HashboardErrorCause identifies the cause of a hashboard error or warning.
+   * Firmware reports the cause or the controller software derives it.
    *
-   *  - HASHBOARD_ERROR_CAUSE_ASIC_THERMAL_THROTTLING: Frigate derives thermal throttling from asic_thermal_throttle; firmware
+   *  - HASHBOARD_ERROR_CAUSE_ASIC_THERMAL_THROTTLING: The controller software derives thermal throttling from asic_thermal_throttle; firmware
    * does not emit this value in its errors or warnings arrays.
    *  - HASHBOARD_ERROR_CAUSE_STACK_BRINGUP_FAILED: Firmware enumerated the stack, but it failed before it could start mining.
    *  - HASHBOARD_ERROR_CAUSE_STACK_RUNTIME_FAILED: Firmware observed a stack transition from RUNNING to FAILED.
-   *  - HASHBOARD_ERROR_CAUSE_STACK_DROPOUT: Frigate derives a stack dropout warning when a stack that hashed in the
+   *  - HASHBOARD_ERROR_CAUSE_STACK_DROPOUT: The controller software derives a stack dropout warning when a stack that hashed in the
    * current mining session, whether enumerated at session start or joining
    * later, stops hashing while other stacks continue. The warning clears when
    * the stack hashes again. Firmware does not emit this value; it sits outside
@@ -3871,7 +3871,7 @@ export interface V2HashboardLocation {
   expectedPowerFeedId?: string;
   /**
    * hashboard_position is the resolved one-based board position within a CT1
-   * module. Values 1-3 are displayed as HB1-HB3. It is absent when Frigate
+   * module. Values 1-3 are displayed as HB1-HB3. It is absent when the controller software
    * cannot place the board safely.
    * @format int64
    */
@@ -3976,14 +3976,14 @@ export interface V2HashboardPower {
 /** HashboardRecovery is the shared HA-safe automatic READY retry state. */
 export interface V2HashboardRecovery {
   /**
-   * HashboardErrorCause identifies a firmware-reported or Frigate-derived
-   * hashboard error or warning cause.
+   * HashboardErrorCause identifies the cause of a hashboard error or warning.
+   * Firmware reports the cause or the controller software derives it.
    *
-   *  - HASHBOARD_ERROR_CAUSE_ASIC_THERMAL_THROTTLING: Frigate derives thermal throttling from asic_thermal_throttle; firmware
+   *  - HASHBOARD_ERROR_CAUSE_ASIC_THERMAL_THROTTLING: The controller software derives thermal throttling from asic_thermal_throttle; firmware
    * does not emit this value in its errors or warnings arrays.
    *  - HASHBOARD_ERROR_CAUSE_STACK_BRINGUP_FAILED: Firmware enumerated the stack, but it failed before it could start mining.
    *  - HASHBOARD_ERROR_CAUSE_STACK_RUNTIME_FAILED: Firmware observed a stack transition from RUNNING to FAILED.
-   *  - HASHBOARD_ERROR_CAUSE_STACK_DROPOUT: Frigate derives a stack dropout warning when a stack that hashed in the
+   *  - HASHBOARD_ERROR_CAUSE_STACK_DROPOUT: The controller software derives a stack dropout warning when a stack that hashed in the
    * current mining session, whether enumerated at session start or joining
    * later, stops hashing while other stacks continue. The warning clears when
    * the stack hashes again. Firmware does not emit this value; it sits outside
@@ -4476,7 +4476,7 @@ export enum V2HistorySource {
 }
 
 /**
- * HostCPUQuota reports the Frigate service's cgroup v2 CPU bandwidth limit and
+ * HostCPUQuota reports the controller software service's cgroup v2 CPU bandwidth limit and
  * cumulative throttling counters.
  */
 export interface V2HostCPUQuota {
@@ -4525,7 +4525,7 @@ export interface V2HostDiagnostics {
    * @format double
    */
   cpuMaxFrequencyMhz?: number;
-  /** CpuQuota is the cgroup v2 CPU bandwidth state of the Frigate service. */
+  /** CpuQuota is the cgroup v2 CPU bandwidth state of the controller software service. */
   cpuQuota?: V2HostCPUQuota;
   /**
    * HostBootId is the kernel boot ID from /proc/sys/kernel/random/boot_id.
@@ -4541,7 +4541,7 @@ export interface V2HostDiagnostics {
   kernelBlockIoErrors?: string;
   /**
    * MemoryUsedPercent is the share of host memory in use (total less
-   * available), 0 to 100. Absent when it could not be read or Frigate does
+   * available), 0 to 100. Absent when it could not be read or the controller software does
    * not report it.
    * @format double
    */
@@ -4553,7 +4553,7 @@ export interface V2HostDiagnostics {
   rootFilesystemReadOnly?: boolean;
   /**
    * RootFilesystemUsedPercent is the share of the root filesystem in use,
-   * 0 to 100. Absent when it could not be read or Frigate does not report it.
+   * 0 to 100. Absent when it could not be read or the controller software does not report it.
    * @format double
    */
   rootFilesystemUsedPercent?: number;
@@ -4915,7 +4915,7 @@ export interface V2ManagedDuration {
 export interface V2ManagedErrorCauses {
   causes?: V2HashboardErrorCause[];
   managed?: boolean;
-  /** Legacy numeric values retained for mixed-version Frigate deployments. */
+  /** Legacy numeric values retained for mixed-version controller software deployments. */
   values?: number[];
 }
 
@@ -4924,7 +4924,7 @@ export interface V2ManagedOperationalPolicy {
   insideAmbientCriticalC?: V2ManagedDouble;
   insideAmbientHysteresisC?: V2ManagedDouble;
   /**
-   * Container thermal alarm thresholds. Older Frigate releases ignore these
+   * Container thermal alarm thresholds. Older controller software releases ignore these
    * fields and report thermal_alarms_active false, so Flotilla shows the
    * profile as inactive rather than silently applied.
    */
@@ -5601,7 +5601,7 @@ export interface V2OperationalPolicyCapabilities {
   mappedFeedsAvailable?: boolean;
   powerControllerActive?: boolean;
   recoveryActive?: boolean;
-  /** True when this Frigate evaluates container thermal alarms. */
+  /** True when the controller software evaluates container thermal alarms. */
   thermalAlarmsActive?: boolean;
 }
 
@@ -5787,12 +5787,12 @@ export interface V2PSUFirmwareUpdate {
   members?: V2PSUFirmwareUpdateMember[];
   moduleId?: string;
   recover?: boolean;
-  /** server_id is the Frigate node that owns this job. */
+  /** server_id is the controller software instance that owns this job. */
   serverId?: string;
   /** @format date-time */
   startedAt?: string;
   /**
-   * PSUFirmwareUpdateState is the Frigate job lifecycle.
+   * PSUFirmwareUpdateState is the controller software job lifecycle.
    *
    *  - PSU_FIRMWARE_UPDATE_STATE_QUEUED: QUEUED waits for a module update slot.
    *  - PSU_FIRMWARE_UPDATE_STATE_PREPARING: PREPARING stops member mining and resolves the PSU leader.
@@ -5811,7 +5811,7 @@ export interface V2PSUFirmwareUpdateMember {
   /** mining_before reports whether mining intent was set when the job started. */
   miningBefore?: boolean;
   /**
-   * reserved reports whether Frigate reserved the member. Disconnected or
+   * reserved reports whether the controller software reserved the member. Disconnected or
    * unmanaged members are not reserved; board firmware still fences them.
    */
   reserved?: boolean;
@@ -5820,7 +5820,7 @@ export interface V2PSUFirmwareUpdateMember {
 }
 
 /**
- * PSUFirmwareUpdateState is the Frigate job lifecycle.
+ * PSUFirmwareUpdateState is the controller software job lifecycle.
  *
  *  - PSU_FIRMWARE_UPDATE_STATE_QUEUED: QUEUED waits for a module update slot.
  *  - PSU_FIRMWARE_UPDATE_STATE_PREPARING: PREPARING stops member mining and resolves the PSU leader.
@@ -6540,7 +6540,7 @@ export interface V2PsuElectricalHealth {
 /**
  * PsuIdentity is manufacturer metadata for the shared power supply
  * identified by Hashboard.module_id. It is absent until compatible firmware
- * has reported and Frigate has durably retained the details.
+ * has reported and the controller software has durably retained the details.
  */
 export interface V2PsuIdentity {
   /**
@@ -6651,7 +6651,7 @@ export interface V2QueryTimeSeriesResponse {
    * HASHRATE and sums across boards the same way, so a bucket of the two
    * divides readings of one sample set. A board that is not mining reports an
    * ideal of zero. It has no hourly rollup, so it is retained only in the raw
-   * tier; a Frigate release without it refuses the metric.
+   * tier; a controller software release without it refuses the metric.
    *  - TIME_SERIES_METRIC_UECC_ERRORS: Uncorrectable ECC errors per bucket, summed over ASICs and all three UECC
    * counters, from opt-in ASIC debug-health samples. A sample's delta counts
    * in the bucket of the sample; samples without a delta (a new debug-health
@@ -6660,7 +6660,7 @@ export interface V2QueryTimeSeriesResponse {
    * never a negative delta. avg, min and max all carry the bucket's sum, count
    * is the ASIC samples counted, reporting contributors are boards with a
    * counted delta and expected contributors are boards with any sample in the
-   * bucket. A bucket with no counted delta is omitted. A Frigate that does not
+   * bucket. A bucket with no counted delta is omitted. A controller software instance that does not
    * sample ASIC debug health refuses the metric with FAILED_PRECONDITION; a
    * release without it refuses it as an unknown metric.
    *  - TIME_SERIES_METRIC_FIRMWARE_RESTARTS: Firmware restarts per bucket, detected from health-row firmware uptimes by
@@ -7805,14 +7805,14 @@ export interface V2SystemInfo {
   version?: string;
 }
 
-/** SystemResources contains one point-in-time host and Frigate process sample. */
+/** SystemResources contains one sample of host and controller software process metrics. */
 export interface V2SystemResources {
   /** @format double */
   hostCpuUsagePercent?: number;
   /** @format uint64 */
   hostDiskTotalBytes?: string;
   /**
-   * Host disk values describe the root filesystem visible to Frigate.
+   * Host disk values describe the root filesystem visible to the controller software.
    * @format uint64
    */
   hostDiskUsedBytes?: string;
@@ -7842,12 +7842,12 @@ export interface V2SystemStatus {
   /**
    * DcsHealthy reports whether the latest distributed-configuration-store
    * snapshot read succeeded and validated. It is absent for standalone
-   * deployments and older Frigate versions that do not publish DCS health.
+   * deployments and older controller software versions that do not publish DCS health.
    */
   dcsHealthy?: boolean;
   /**
    * FlotillaOperationalHealth is populated by Flotilla from its retained
-   * Frigate status. It is independent of health, whose publication boundary
+   * controller software status. It is independent of health, whose publication boundary
    * remains unchanged for legacy clients, and is absent on older servers.
    */
   flotillaOperationalHealth?: V2HealthStatus;
@@ -7876,7 +7876,7 @@ export interface V2SystemStatus {
   health?: V2HealthStatus;
   /**
    * HostDiagnostics reports additive, locally observed host safety signals.
-   * Older Frigate/Flotilla versions omit it, so consumers must render absence
+   * Older versions of the controller software or Flotilla omit it, so consumers must render absence
    * as "not reported" rather than healthy.
    */
   hostDiagnostics?: V2HostDiagnostics;
@@ -7884,7 +7884,7 @@ export interface V2SystemStatus {
   /**
    * ProtoOsReleaseTag is the release tag of the ProtoOS browser bundle this
    * server currently serves, read from the bundle manifest. It is empty when
-   * no bundle is served or the server is an older Frigate that does not
+   * no bundle is served or the server runs older controller software that does not
    * report it, so consumers must render absence as "not reported".
    */
   protoOsReleaseTag?: string;
@@ -8030,7 +8030,7 @@ export interface V2TimeSeriesBucket {
  * HASHRATE and sums across boards the same way, so a bucket of the two
  * divides readings of one sample set. A board that is not mining reports an
  * ideal of zero. It has no hourly rollup, so it is retained only in the raw
- * tier; a Frigate release without it refuses the metric.
+ * tier; a controller software release without it refuses the metric.
  *  - TIME_SERIES_METRIC_UECC_ERRORS: Uncorrectable ECC errors per bucket, summed over ASICs and all three UECC
  * counters, from opt-in ASIC debug-health samples. A sample's delta counts
  * in the bucket of the sample; samples without a delta (a new debug-health
@@ -8039,7 +8039,7 @@ export interface V2TimeSeriesBucket {
  * never a negative delta. avg, min and max all carry the bucket's sum, count
  * is the ASIC samples counted, reporting contributors are boards with a
  * counted delta and expected contributors are boards with any sample in the
- * bucket. A bucket with no counted delta is omitted. A Frigate that does not
+ * bucket. A bucket with no counted delta is omitted. A controller software instance that does not
  * sample ASIC debug health refuses the metric with FAILED_PRECONDITION; a
  * release without it refuses it as an unknown metric.
  *  - TIME_SERIES_METRIC_FIRMWARE_RESTARTS: Firmware restarts per bucket, detected from health-row firmware uptimes by
@@ -9413,7 +9413,7 @@ export class Api<
      *
      * @tags Hashboards, CT1
      * @name HashboardServiceListHashboardEvents
-     * @summary ListHashboardEvents returns many hashboards' events in one read: the listed boards, or every board this container knows, over one window. It keeps only the requested kinds before its row limit and counts what it kept, so a reader can say how many events it did not receive. It reads the same shared state as GetHashboardEvents and answers on either HA node. It is a CT1 extension sent only to a Frigate that advertises it.
+     * @summary ListHashboardEvents returns many hashboards' events in one read: the listed boards, or every board this container knows, over one window. It keeps only the requested kinds before its row limit and counts what it kept, so a reader can say how many events it did not receive. It reads the same shared state as GetHashboardEvents and answers on either HA node. It is a CT1 extension sent only to a controller software instance that advertises it.
      * @request GET:/api/v2/hashboard-events
      */
     hashboardServiceListHashboardEvents: (
@@ -10847,7 +10847,7 @@ export class Api<
      *
      * @tags Power, CT1
      * @name PowerServiceSetContainerSetpoint
-     * @summary SetContainerSetpoint writes one analog tank/container setpoint and echoes the applied value. Temperature setpoints are Celsius. Frigate validates only the finite float32 wire representation; the PLC owns operational limits and final command acceptance. CT1 only.
+     * @summary SetContainerSetpoint writes one analog tank/container setpoint and echoes the applied value. Temperature setpoints are Celsius. The controller software validates only the finite float32 wire representation; the PLC owns operational limits and final command acceptance. CT1 only.
      * @request POST:/api/v2/power/container/setpoints/{name}
      */
     powerServiceSetContainerSetpoint: (
@@ -10945,7 +10945,7 @@ export class Api<
      *
      * @tags Power, CT1
      * @name PowerServiceCyclePowerFeed
-     * @summary CyclePowerFeed disables one enabled container power feed, holds it off for 30 seconds, and restores it as one durable Frigate-owned operation. The restore survives disconnects, restart, and HA handoff. CT1 only.
+     * @summary CyclePowerFeed disables one enabled container power feed, holds it off for 30 seconds, and restores it as one durable operation that the controller software manages. The restore survives disconnects, restart, and HA handoff. CT1 only.
      * @request POST:/api/v2/power/feeds/{powerFeedId}:cycle
      */
     powerServiceCyclePowerFeed: (
@@ -11718,7 +11718,7 @@ export class Api<
      *
      * @tags System, R2
      * @name SystemServiceGetUnlockStatus
-     * @summary GetUnlockStatus returns the R2 hardware lock status. CT1 Frigate servers do not implement this R2-only RPC. Implementations without an authoritative hardware observation must report LOCK_STATE_UNKNOWN, never infer UNLOCKED.
+     * @summary GetUnlockStatus returns the R2 hardware lock status. CT1 servers that run the controller software do not implement this R2-only RPC. Implementations without an authoritative hardware observation must report LOCK_STATE_UNKNOWN, never infer UNLOCKED.
      * @request GET:/api/v2/system/unlock
      */
     systemServiceGetUnlockStatus: (params: RequestParams = {}) =>
@@ -11895,7 +11895,7 @@ export class Api<
      *
      * @tags Telemetry
      * @name TelemetryServiceQueryTankSensorHistory
-     * @summary QueryTankSensorHistory reads source-identified C1 acquisitions from the owning Frigate's durable PostgreSQL/TimescaleDB store.
+     * @summary QueryTankSensorHistory reads source-identified C1 acquisitions from the owning controller software instance's durable PostgreSQL/TimescaleDB store.
      * @request GET:/api/v2/telemetry/foghashing/tanks/{tankKey}/history
      */
     telemetryServiceQueryTankSensorHistory: (
@@ -11934,7 +11934,7 @@ export class Api<
      *
      * @tags Telemetry, CT1
      * @name TelemetryServiceGetHashboardStatesAsOf
-     * @summary GetHashboardStatesAsOf reads, for a bounded set of CT1 hashboards, the firmware mining state each board recorded in its latest health sample at or before a time and the ASIC count of its latest durable ASIC snapshot at or before it, each with the time it was recorded and only within an age limit. It reads retained shared history only, so either Frigate of an HA pair answers for every board, and it never reaches hardware. A Frigate advertises it in TunnelHello.mdk_methods; an older one does not have it.
+     * @summary GetHashboardStatesAsOf reads, for a bounded set of CT1 hashboards, the firmware mining state each board recorded in its latest health sample at or before a time and the ASIC count of its latest durable ASIC snapshot at or before it, each with the time it was recorded and only within an age limit. It reads retained shared history only, so either controller software instance in an HA pair answers for every board, and it never reaches hardware. A controller software instance advertises it in TunnelHello.mdk_methods; an older one does not have it.
      * @request GET:/api/v2/telemetry/hashboards/states-as-of
      */
     telemetryServiceGetHashboardStatesAsOf: (

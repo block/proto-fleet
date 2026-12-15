@@ -78,7 +78,7 @@ type HashboardServiceClient interface {
 	// keeps only the requested kinds before its row limit and counts what it
 	// kept, so a reader can say how many events it did not receive. It reads
 	// the same shared state as GetHashboardEvents and answers on either HA
-	// node. It is a CT1 extension sent only to a Frigate that advertises it.
+	// node. It is a CT1 extension sent only to a controller software instance that advertises it.
 	ListHashboardEvents(ctx context.Context, in *ListHashboardEventsRequest, opts ...grpc.CallOption) (*ListHashboardEventsResponse, error)
 }
 
@@ -242,7 +242,7 @@ type HashboardServiceServer interface {
 	// keeps only the requested kinds before its row limit and counts what it
 	// kept, so a reader can say how many events it did not receive. It reads
 	// the same shared state as GetHashboardEvents and answers on either HA
-	// node. It is a CT1 extension sent only to a Frigate that advertises it.
+	// node. It is a CT1 extension sent only to a controller software instance that advertises it.
 	ListHashboardEvents(context.Context, *ListHashboardEventsRequest) (*ListHashboardEventsResponse, error)
 	mustEmbedUnimplementedHashboardServiceServer()
 }

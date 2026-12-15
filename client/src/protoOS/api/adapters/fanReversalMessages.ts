@@ -1,4 +1,4 @@
-// Bounds Frigate enforces for the dry-cooler fan reversal duration, in whole minutes.
+// The controller software limits the dry-cooler fan reversal duration to this range in whole minutes.
 export const FAN_REVERSAL_MIN_MINUTES = 3;
 export const FAN_REVERSAL_MAX_MINUTES = 10;
 

@@ -198,7 +198,7 @@ func (FrigateUpdateAgentAction) EnumDescriptor() ([]byte, []int) {
 }
 
 // ServerUpdateCoordination selects how the helper approves the update.
-// Only Frigate packages use stop, install, migrate and start barriers.
+// Only controller software packages use stop, install, migrate and start barriers.
 type ServerUpdateCoordination int32
 
 const (
@@ -275,7 +275,7 @@ const (
 	// stopped.
 	ServerUpdateRolloutPhase_SERVER_UPDATE_ROLLOUT_PHASE_VERIFIED ServerUpdateRolloutPhase = 9
 	// An operator ran the on-host abandon command. The rollout is terminal, but
-	// if ServerUpdateRollout.disruption_started is true Frigate may still be held
+	// if ServerUpdateRollout.disruption_started is true, the controller software may still be held
 	// stopped on one or both instances until the operator restores service.
 	ServerUpdateRolloutPhase_SERVER_UPDATE_ROLLOUT_PHASE_ABANDONED ServerUpdateRolloutPhase = 10
 )
@@ -345,7 +345,7 @@ const (
 	// UNSPECIFIED is the frigate package. Legacy manifests use it.
 	ServerUpdatePackage_SERVER_UPDATE_PACKAGE_UNSPECIFIED ServerUpdatePackage = 0
 	// PROTO_OS is the arch-independent, static proto-os web UI package. The root
-	// helper installs it on one instance without stopping Frigate or holding
+	// helper installs it on one instance without stopping the controller software or holding
 	// HA peers at barriers.
 	ServerUpdatePackage_SERVER_UPDATE_PACKAGE_PROTO_OS ServerUpdatePackage = 1
 )
@@ -557,7 +557,7 @@ type GetServerUpdateSupportResponse struct {
 	// trusts, each as "sha256:" followed by the lowercase hex SHA-256 of the
 	// DER SubjectPublicKeyInfo.
 	TrustedReleaseKeyIds []string `protobuf:"bytes,13,rep,name=trusted_release_key_ids,json=trustedReleaseKeyIds,proto3" json:"trusted_release_key_ids,omitempty"`
-	// self_coordination_supported is required to stage a SELF Frigate package
+	// self_coordination_supported is required to stage a SELF controller software package
 	// or call StartServerUpdate. It does not apply to SELF ProtoOS installs,
 	// which require proto_os_self_supported instead.
 	SelfCoordinationSupported bool `protobuf:"varint,14,opt,name=self_coordination_supported,json=selfCoordinationSupported,proto3" json:"self_coordination_supported,omitempty"`
@@ -1023,7 +1023,7 @@ type ServerUpdateManifest struct {
 	// release_signature holds the DER ECDSA P-256 signature over
 	// release_statement. Required when coordination is SELF or package is
 	// PROTO_OS; forbidden otherwise. A PROTO_OS signature must verify against
-	// the ProtoOS release keys, never the Frigate release keys, in both
+	// the ProtoOS release keys, never the controller software release keys, in both
 	// coordination modes.
 	ReleaseSignature []byte `protobuf:"bytes,22,opt,name=release_signature,json=releaseSignature,proto3" json:"release_signature,omitempty"`
 	// package selects the Debian package this manifest installs. UNSPECIFIED is
@@ -1426,7 +1426,7 @@ type GetServerUpdateStatusResponse struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Rollout *ServerUpdateRollout   `protobuf:"bytes,1,opt,name=rollout,proto3" json:"rollout,omitempty"`
 	// served_by_maintenance is true when the answering process is the
-	// maintenance service rather than the regular Frigate daemon.
+	// maintenance service rather than the regular controller software daemon.
 	ServedByMaintenance bool `protobuf:"varint,2,opt,name=served_by_maintenance,json=servedByMaintenance,proto3" json:"served_by_maintenance,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
@@ -1696,7 +1696,7 @@ type ServerUpdateRollout struct {
 	// UPDATE_IDEMPOTENCY_CONFLICT (same idempotency key, different request),
 	// UPDATE_MANIFEST_INVALID (malformed manifest) and UPDATE_FIRMWARE_ACTIVE (a
 	// hashboard or PSU firmware update is running on an instance; retry after it
-	// finishes). While a rollout that can stop Frigate is in progress, hashboard
+	// finishes). While a rollout that can stop the controller software is in progress, hashboard
 	// and PSU firmware updates are refused with FIRMWARE_SERVER_UPDATE_ACTIVE.
 	//
 	// Runtime failures recorded while a rollout runs: UPDATE_PACKAGE_REJECTED
