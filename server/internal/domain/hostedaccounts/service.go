@@ -380,7 +380,10 @@ func authorizeWithPermissions(ctx context.Context, q sqlc.Querier, actorID, orgI
 	}
 	account := path[len(path)-1]
 	if account.Depth == 0 {
-		// Root control is a host permission, never inherited customer access.
+		// Only host operators with account management permission can delegate at the root.
+		if required != Delegate {
+			return 0, denied()
+		}
 		live, err := q.HasHostedAccountHostAuthority(ctx, sqlc.HasHostedAccountHostAuthorityParams{UserID: actorID, OrganizationID: orgID})
 		if err != nil {
 			return 0, err
@@ -389,7 +392,7 @@ func authorizeWithPermissions(ctx context.Context, q sqlc.Querier, actorID, orgI
 		if err != nil {
 			return 0, err
 		}
-		if required != Delegate || !live || !effective.Has(authz.PermAccountManage, authz.ResourceContext{}) {
+		if !live || !effective.Has(authz.PermAccountManage, authz.ResourceContext{}) {
 			return 0, denied()
 		}
 		return ceiling, nil

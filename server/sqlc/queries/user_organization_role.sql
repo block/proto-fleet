@@ -38,22 +38,8 @@ WHERE id = $1
   AND deleted_at IS NULL;
 
 -- name: GetOrgScopeAssignmentForUser :one
--- Returns the user's live org-scope assignment_id, role_id, and the role's
--- builtin_key in one round-trip. Locks the user first, then the assignment
--- with FOR UPDATE so concurrent UpdateUserRole / DeactivateUser calls on
--- the same target serialize correctly:
---
---   - Two UpdateUserRole calls on the same user contend on uor; the
---     second sees the first's swap and either sees a different current
---     role or, if the prior swap soft-deleted the assignment, gets
---     ErrNoRows.
---   - UpdateUserRole vs DeactivateUser contend on the user row. Without
---     the user lock, a DeactivateUser that commits between the caller's
---     pre-tx GetUserByExternalID and this read would leave the assignment
---     row live (DeactivateUser only touches "user", not uor), so the
---     swap would proceed against a soft-deleted user and leave stale
---     authz state. Locking only active users makes the swap surface
---     ErrNoRows once the deactivation commits.
+-- Lock the active user before the assignment. A role replacement that waits
+-- for deactivation then returns no rows.
 WITH locked_user AS MATERIALIZED (
     SELECT u.id
     FROM "user" u
@@ -146,18 +132,17 @@ WITH locked_assignments AS MATERIALIZED (
       AND a.deleted_at IS NULL
     ORDER BY a.id
     FOR NO KEY UPDATE OF a
-),
-locked_roles AS MATERIALIZED (
-    SELECT r.id
-    FROM role r
-    WHERE r.id = ANY(ARRAY(SELECT a.role_id FROM locked_assignments a))
-      AND r.organization_id = sqlc.arg(organization_id) AND r.deleted_at IS NULL
-    ORDER BY r.id
-    FOR NO KEY UPDATE OF r
 )
 SELECT a.id
 FROM locked_assignments a
-JOIN locked_roles r ON r.id = a.role_id
+JOIN (
+    SELECT r.id
+    FROM role r
+    WHERE r.id = ANY(ARRAY(SELECT role_id FROM locked_assignments))
+      AND r.organization_id = sqlc.arg(organization_id)::bigint AND r.deleted_at IS NULL
+    ORDER BY r.id
+    FOR NO KEY UPDATE OF r
+) r ON r.id = a.role_id
 ORDER BY a.id;
 
 -- name: LockPermissionAssignmentsForShare :many
@@ -169,18 +154,17 @@ WITH locked_assignments AS MATERIALIZED (
       AND a.deleted_at IS NULL
     ORDER BY a.id
     FOR SHARE OF a
-),
-locked_roles AS MATERIALIZED (
-    SELECT r.id
-    FROM role r
-    WHERE r.id = ANY(ARRAY(SELECT a.role_id FROM locked_assignments a))
-      AND r.organization_id = sqlc.arg(organization_id) AND r.deleted_at IS NULL
-    ORDER BY r.id
-    FOR SHARE OF r
 )
 SELECT a.id
 FROM locked_assignments a
-JOIN locked_roles r ON r.id = a.role_id
+JOIN (
+    SELECT r.id
+    FROM role r
+    WHERE r.id = ANY(ARRAY(SELECT role_id FROM locked_assignments))
+      AND r.organization_id = sqlc.arg(organization_id)::bigint AND r.deleted_at IS NULL
+    ORDER BY r.id
+    FOR SHARE OF r
+) r ON r.id = a.role_id
 ORDER BY a.id;
 
 -- name: ListEffectivePermissionsForUser :many

@@ -172,7 +172,7 @@ func (s *Service) ListMembers(ctx context.Context, actorID, orgID int64, account
 	if err != nil {
 		return nil, err
 	}
-	if _, err = authorizeWithPermissions(ctx, s.queries, actorID, orgID, path, ManageMembers, authz.LoadEffectiveTx); err != nil {
+	if _, err = authorize(ctx, s.queries, actorID, orgID, path, ManageMembers); err != nil {
 		return nil, err
 	}
 	rows, err := s.queries.ListHostedAccountMembers(ctx, sqlc.ListHostedAccountMembersParams{OrganizationID: orgID, AccountID: path[len(path)-1].ID})
@@ -193,7 +193,7 @@ func (s *Service) FindMember(ctx context.Context, actorID, orgID int64, accountI
 	if err != nil {
 		return 0, err
 	}
-	if _, err = authorizeWithPermissions(ctx, s.queries, actorID, orgID, path, ManageMembers, authz.LoadEffectiveTx); err != nil {
+	if _, err = authorize(ctx, s.queries, actorID, orgID, path, ManageMembers); err != nil {
 		return 0, err
 	}
 	id, err := s.queries.FindHostedAccountMemberByUUID(ctx, sqlc.FindHostedAccountMemberByUUIDParams{OrganizationID: orgID, AccountID: path[len(path)-1].ID, UserID: userID})
@@ -248,7 +248,7 @@ func grantAuthority(ctx context.Context, q sqlc.Querier, actorID, orgID int64, p
 		}
 		return ceiling, nil
 	}
-	return authorizeWithPermissions(ctx, q, actorID, orgID, path, ManageMembers, loadEffective)
+	return authorize(ctx, q, actorID, orgID, path, ManageMembers)
 }
 
 func ancestor(path []Account, accountID string) (Account, error) {

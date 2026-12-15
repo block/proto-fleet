@@ -588,8 +588,8 @@ func (s *Service) authorizeCallerForUser(ctx context.Context, callerUserID, orgI
 }
 
 // authorizeOrganizationUserInTx closes the gap between the optimistic target
-// lookup and the mutation. The active-role query takes organization first,
-// then affiliation/role locks; permission parity is rechecked on locked state.
+// lookup and the mutation. Lock the organization, user, affiliation, and role
+// before the permission parity check.
 func (s *Service) authorizeOrganizationUserInTx(ctx context.Context, callerUserID, orgID, targetID int64) error {
 	if _, err := s.userManagementStore.GetActiveUserRoleNameForUpdate(ctx, targetID, orgID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -968,12 +968,6 @@ func (s *Service) DeactivateUser(ctx context.Context, req *authv1.DeactivateUser
 		current, err := s.userManagementStore.GetOrgScopeAssignmentForUser(ctx, user.ID, orgID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return fleeterror.NewInternalErrorf("error getting target assignment: %w", err)
-		}
-		// GetOrgScopeAssignmentForUser also locks the user when a current
-		// assignment exists. Lock it explicitly as well so legacy users without
-		// a migrated assignment still serialize with maintenance assignment.
-		if _, lockErr := s.userStore.GetUserByIDForUpdate(ctx, user.ID); lockErr != nil {
-			return fleeterror.NewInternalErrorf("error locking target user: %w", lockErr)
 		}
 		// If the target holds an org-scope SUPER_ADMIN seat, lock every
 		// live SA assignment in the org and require count > 1 (the

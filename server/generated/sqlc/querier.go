@@ -778,9 +778,8 @@ type Querier interface {
 	GetAccountTicketAccess(ctx context.Context, arg GetAccountTicketAccessParams) (GetAccountTicketAccessRow, error)
 	GetActiveFirmwareRolloutForPair(ctx context.Context, arg GetActiveFirmwareRolloutForPairParams) (FirmwareRollout, error)
 	GetActiveSchedules(ctx context.Context) ([]Schedule, error)
-	// Organization user management must not target customer-only affiliations.
-	// Lock organization first to serialize account/role mutations, but allow the
-	// key-share locks needed by concurrent affiliation/session foreign keys.
+	// The caller holds locks on the active organization, user, and affiliation.
+	// Lock the role to confirm the affiliation is eligible for user management.
 	GetActiveUserRoleNameForUpdate(ctx context.Context, arg GetActiveUserRoleNameForUpdateParams) (string, error)
 	// Returns prior + target site_id for devices being added to a rack
 	// where they differ. Empty for racks without a stamped site.
@@ -1139,22 +1138,8 @@ type Querier interface {
 	// Returns hourly status aggregates for the current devices in an org.
 	GetOrgDeviceStatusHourlyAggregates(ctx context.Context, arg GetOrgDeviceStatusHourlyAggregatesParams) ([]DeviceStatusHourly, error)
 	GetOrgFleetMetricRollups(ctx context.Context, arg GetOrgFleetMetricRollupsParams) ([]GetOrgFleetMetricRollupsRow, error)
-	// Returns the user's live org-scope assignment_id, role_id, and the role's
-	// builtin_key in one round-trip. Locks the user first, then the assignment
-	// with FOR UPDATE so concurrent UpdateUserRole / DeactivateUser calls on
-	// the same target serialize correctly:
-	//
-	//   - Two UpdateUserRole calls on the same user contend on uor; the
-	//     second sees the first's swap and either sees a different current
-	//     role or, if the prior swap soft-deleted the assignment, gets
-	//     ErrNoRows.
-	//   - UpdateUserRole vs DeactivateUser contend on the user row. Without
-	//     the user lock, a DeactivateUser that commits between the caller's
-	//     pre-tx GetUserByExternalID and this read would leave the assignment
-	//     row live (DeactivateUser only touches "user", not uor), so the
-	//     swap would proceed against a soft-deleted user and leave stale
-	//     authz state. Locking only active users makes the swap surface
-	//     ErrNoRows once the deactivation commits.
+	// Lock the active user before the assignment. A role replacement that waits
+	// for deactivation then returns no rows.
 	GetOrgScopeAssignmentForUser(ctx context.Context, arg GetOrgScopeAssignmentForUserParams) (GetOrgScopeAssignmentForUserRow, error)
 	GetOrganizationByID(ctx context.Context, id int64) (Organization, error)
 	GetOrganizationByName(ctx context.Context, name string) (Organization, error)

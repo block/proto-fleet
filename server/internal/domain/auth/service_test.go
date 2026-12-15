@@ -1341,7 +1341,6 @@ func TestDeactivateUser_LastSuperAdminGuard(t *testing.T) {
 						RoleID:       999,
 						BuiltinKey:   tc.currentBuiltinKey,
 					}, nil)
-				mockUserStore.EXPECT().GetUserByIDForUpdate(gomock.Any(), targetInternalID).Return(target, nil)
 			}
 			if tc.expectLockCount {
 				mockMgmtStore.EXPECT().LockAndCountOrgScopeSuperAdmins(gomock.Any(), orgID).
