@@ -288,12 +288,18 @@ describe("MDK v1 normalization", () => {
   });
 
   it("preserves error source and location without inventing unresolved component ids", () => {
-    const [fanError, hashboardError] = toCanonicalErrors([
+    const [rigError, bayError, fanError, psuError, hashboardError] = toCanonicalErrors([
+      { error_code: "LowHashRate", source: "rig", slot: null },
+      { error_code: "InsufficientCooling", source: "rig", slot: 2 },
       { error_code: "FanUnknown", source: "fan" },
+      { error_code: "PsuUnknown", source: "psu", slot: null },
       { error_code: "BoardFault", source: "hashboard", slot: 2 },
     ]);
 
+    expect(rigError).toMatchObject({ source: { kind: "rig", slot: undefined }, component: undefined });
+    expect(bayError).toMatchObject({ source: { kind: "rig", slot: 2 }, component: undefined });
     expect(fanError).toMatchObject({ source: { kind: "fan" }, component: undefined });
+    expect(psuError).toMatchObject({ source: { kind: "psu", slot: undefined }, component: undefined });
     expect(hashboardError).toMatchObject({
       source: { kind: "hashboard", slot: 2 },
       component: undefined,
