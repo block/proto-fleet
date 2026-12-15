@@ -12,8 +12,12 @@
   491c4ab679ee4e870896d21147deeba63d8ed79b, identical to the source file
 
 The only change since `461b880a` is the type of `NotificationError.slot`.
-`GET /api/v1/errors` returns `null` for a rig error or a one-based slot
-number for a component error. ProtoOS treats a null slot as absent.
+In this firmware revision, `GET /api/v1/errors` sets `slot` to `null` for
+rig errors, even when the message names a bay. Component slots start at 1.
+
+ProtoOS treats a null or missing slot as absent. It keeps numeric slots for
+all error sources. If a rig error includes a positive slot, the Proto plugin
+uses it as the bay number.
 
 The `GET /api/v1/system/logs` contract counts `lines` in journal
 entries and returns an empty result for `lines=0`. The default `miner_sw`

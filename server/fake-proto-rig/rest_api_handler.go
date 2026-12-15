@@ -554,7 +554,7 @@ type NetworkInfoInner struct {
 // ErrorsResponse contains system errors
 type ErrorsResponse []NotificationError
 
-// NotificationError uses a null slot for the rig and a one-based slot for a component.
+// NotificationError preserves the reported slot. A nil slot encodes as JSON null.
 type NotificationError struct {
 	Source    string  `json:"source"`
 	Slot      *uint32 `json:"slot"`
