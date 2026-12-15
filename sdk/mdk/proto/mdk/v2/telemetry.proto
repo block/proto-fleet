@@ -20,7 +20,7 @@ service TelemetryService {
     description: "Real-time health streaming for hashboards, ASICs, containers, and device metrics."
   };
   // QueryTankSensorHistory reads source-identified C1 acquisitions from the
-  // owning Proto container firmware's durable PostgreSQL/TimescaleDB store.
+  // owning Frigate's durable PostgreSQL/TimescaleDB store.
   rpc QueryTankSensorHistory(QueryTankSensorHistoryRequest) returns (QueryTankSensorHistoryResponse) {
     option (mdk.v2.product) = PRODUCT_FOGHASHING_C1;
     option (mdk.v2.tunnel_access) = TUNNEL_ACCESS_READ;
@@ -139,6 +139,19 @@ service TelemetryService {
     option (mdk.v2.product) = PRODUCT_COMMON;
     option (mdk.v2.tunnel_access) = TUNNEL_ACCESS_READ;
     option (google.api.http) = {get: "/api/v2/telemetry/hashboards/{identifier}/lifetime"};
+  }
+
+  // GetHashboardStatesAsOf reads, for a bounded set of CT1 hashboards, the
+  // firmware mining state each board recorded in its latest health sample at
+  // or before a time and the ASIC count of its latest durable ASIC snapshot at
+  // or before it, each with the time it was recorded and only within an age
+  // limit. It reads retained shared history only, so either Frigate of an HA
+  // pair answers for every board, and it never reaches hardware. A Frigate
+  // advertises it in TunnelHello.mdk_methods; an older one does not have it.
+  rpc GetHashboardStatesAsOf(GetHashboardStatesAsOfRequest) returns (GetHashboardStatesAsOfResponse) {
+    option (mdk.v2.product) = PRODUCT_CT1;
+    option (mdk.v2.tunnel_access) = TUNNEL_ACCESS_READ;
+    option (google.api.http) = {get: "/api/v2/telemetry/hashboards/states-as-of"};
   }
 }
 
@@ -363,6 +376,9 @@ enum ShareQualityHistoryGrouping {
   SHARE_QUALITY_HISTORY_GROUPING_TOTAL = 1;
   SHARE_QUALITY_HISTORY_GROUPING_BOARD = 2;
   SHARE_QUALITY_HISTORY_GROUPING_POOL = 3;
+  // Rows per hosted mining group, keyed by group ID, from the hourly group
+  // share rollup. It does not accept identifier or pool_id.
+  SHARE_QUALITY_HISTORY_GROUPING_MINING_GROUP = 4;
 }
 
 message QueryShareQualityHistoryRequest {
@@ -371,6 +387,8 @@ message QueryShareQualityHistoryRequest {
   ShareQualityHistoryGrouping grouping = 3;
   string identifier = 4;
   optional int32 pool_id = 5;
+  // Restricts SHARE_QUALITY_HISTORY_GROUPING_MINING_GROUP to one group.
+  optional string mining_group_id = 6;
 }
 
 message ShareQualityHistoryBucket {
@@ -389,12 +407,17 @@ message ShareQualityHistoryBucket {
   optional int64 pool_id = 12;
   // The stable categories of recorded rejected share results in this bucket.
   ShareRejectCategoryCounts reject_categories = 13;
+  // Present only for mining group grouping: the group's ID, also the key.
+  optional string mining_group_id = 14;
 }
 
 message QueryShareQualityHistoryResponse {
   repeated ShareQualityHistoryBucket buckets = 1;
   ShareQualityHistoryGrouping grouping = 2;
   HistorySource source = 3;
+  // Present only for mining group grouping: the first hour the group share
+  // rollup holds. Earlier hours were not recorded and are not zero.
+  google.protobuf.Timestamp mining_group_history_start = 4;
 }
 
 message ExportPlantMinuteHistoryRequest {
@@ -472,7 +495,7 @@ message GetContainerHealthResponse {
   // Present only when include_module_distribution is requested and supported.
   ModuleDistribution module_distribution = 16;
   // Whether the controller can honor PowerService.MuteContainerAlarm on its
-  // active command path, reported with live plant telemetry. Older Proto container firmware
+  // active command path, reported with live plant telemetry. Older Frigate
   // releases omit it; consumers then keep assuming mute is supported.
   optional bool alarm_mute_supported = 17;
 }
@@ -647,14 +670,15 @@ message ShareRejectReason {
   int64 count = 2;
 }
 
-// ShareRejectCategoryCounts groups recorded rejected share results without
-// requiring clients to interpret pool-specific or legacy reason strings.
+// ShareRejectCategoryCounts groups pool rejections by reason and counts local
+// submission failures separately.
 // Invalid includes invalid time, low difficulty, and invalid user. Unknown
 // includes unclassified, unfamiliar, or otherwise unattributed results.
 message ShareRejectCategoryCounts {
   int64 stale = 1;
   int64 invalid = 2;
   int64 duplicate = 3;
+  // Local submission failures are excluded from rejected totals and rates.
   int64 submit_failure = 4;
   int64 unknown = 5;
 }
@@ -680,6 +704,9 @@ message ShareQualityStats {
   optional int64 pool_id = 9;
   // Present for CT1 share quality; absent when categories are unsupported.
   ShareRejectCategoryCounts reject_categories = 10;
+  // Present only for by_mining_group entries: the hosted mining group the
+  // shares' work was issued for, which is also the entry's key.
+  optional string mining_group_id = 11;
 }
 
 message GetShareQualityRequest {
@@ -688,6 +715,9 @@ message GetShareQualityRequest {
   // restricts only the by_board breakdown. It does not filter by
   // pool and is not a pool name.
   string identifier = 2;
+  // Opt in to by_mining_group. The default false keeps the response and its
+  // database cost unchanged for existing callers.
+  bool include_mining_groups = 3;
 }
 
 message GetShareQualityResponse {
@@ -695,6 +725,16 @@ message GetShareQualityResponse {
   ShareQualityStats total = 2;
   repeated ShareQualityStats by_board = 3;
   repeated ShareQualityStats by_pool = 4;
+  // Per hosted mining group share results over the window, from the group
+  // each share's work was issued for (recorded only while hosting is
+  // enabled). Every HA node's shares are counted. Populated only when
+  // include_mining_groups was requested; a group with no recorded share in
+  // the window is absent.
+  repeated ShareQualityStats by_mining_group = 5;
+  // mining_groups_reported is true when this server honored
+  // include_mining_groups. False means by_mining_group is not available, not
+  // that no group recorded a share.
+  bool mining_groups_reported = 6;
 }
 
 // GetHashboardLifetimeRequest selects a board by CT1 MAC address or R2 serial
@@ -748,4 +788,58 @@ message HashboardObservedUptimeWindow {
   uint32 window_days = 1;
   uint64 powered_time_ms = 2;
   uint64 observed_time_ms = 3;
+}
+
+// GetHashboardStatesAsOfRequest names the boards and the moment to read.
+message GetHashboardStatesAsOfRequest {
+  // identifiers are CT1 MAC addresses or serial numbers, at most 320. A
+  // repeated identifier is answered once.
+  repeated string identifiers = 1;
+  // at is the moment to read; a sample recorded at or before it answers.
+  google.protobuf.Timestamp at = 2;
+  // state_max_age_seconds is how far before at the health sample may lie,
+  // 1 to 3600; 0 means 300.
+  uint32 state_max_age_seconds = 3;
+  // asic_count_max_age_seconds is how far before at the ASIC snapshot may lie,
+  // 1 to 3600; 0 means 900. Frigate writes a durable ASIC snapshot of each
+  // mining board every collection.asic_snapshot_interval (10 minutes by
+  // default).
+  uint32 asic_count_max_age_seconds = 4;
+}
+
+// HashboardStateAsOf is one board's recorded state and ASIC count at a time.
+// An absent value means nothing was recorded inside its age limit, which is
+// never a zero or a disconnected board.
+message HashboardStateAsOf {
+  // identifier echoes the requested identifier.
+  string identifier = 1;
+  // mac_address is the resolved board, empty when the identifier is unknown.
+  string mac_address = 2;
+  // mining_state is the firmware state of the latest health sample, mapped
+  // as live health is: INIT, STARTUP, READY, MINING or ERROR. It is
+  // unspecified when no sample lies inside the age limit or the firmware
+  // reported a state with no public mapping.
+  MiningState mining_state = 3;
+  // state_observed_at is when that health sample was recorded; absent when
+  // none lies inside the age limit.
+  google.protobuf.Timestamp state_observed_at = 4;
+  // observed_asic_count is the number of distinct ASICs in the latest durable
+  // ASIC snapshot inside its age limit.
+  optional uint32 observed_asic_count = 5;
+  // asic_observed_at is when that snapshot was recorded.
+  google.protobuf.Timestamp asic_observed_at = 6;
+  // expected_asic_count is the ASIC capacity (stack count times ASICs per
+  // stack) of the layout in force when the snapshot was recorded, or at the
+  // time when no snapshot answered; absent when no such layout is known.
+  optional uint32 expected_asic_count = 7;
+}
+
+// GetHashboardStatesAsOfResponse answers every requested identifier once, in
+// request order.
+message GetHashboardStatesAsOfResponse {
+  repeated HashboardStateAsOf boards = 1;
+  // state_max_age_seconds and asic_count_max_age_seconds are the age limits
+  // applied.
+  uint32 state_max_age_seconds = 2;
+  uint32 asic_count_max_age_seconds = 3;
 }

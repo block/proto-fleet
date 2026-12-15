@@ -84,6 +84,25 @@
       },
       "type": "object"
     },
+    "MiningGroupServicePrepareMiningGroupBoardRemovalBody": {
+      "properties": {
+        "expectedGroupRevision": {
+          "format": "int64",
+          "type": "string"
+        },
+        "expectedMembershipGeneration": {
+          "format": "int64",
+          "type": "string"
+        },
+        "idempotencyKey": {
+          "type": "string"
+        },
+        "macAddress": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "MiningGroupServiceReplaceMiningGroupPoolsBody": {
       "properties": {
         "expectedRevision": {
@@ -233,7 +252,7 @@
           "type": "boolean"
         },
         "force": {
-          "description": "Deprecated compatibility bit for Proto container firmware versions that enforced\napplication-side plant safety policy. Current servers ignore it.",
+          "description": "Deprecated compatibility bit for Frigate versions that enforced\napplication-side plant safety policy. Current servers ignore it.",
           "type": "boolean"
         }
       },
@@ -243,7 +262,7 @@
       "description": "SetContainerSetpointRequest writes one analog container setpoint.",
       "properties": {
         "force": {
-          "description": "Deprecated compatibility bit for Proto container firmware versions that enforced\napplication-side plant safety policy. Current servers ignore it.",
+          "description": "Deprecated compatibility bit for Frigate versions that enforced\napplication-side plant safety policy. Current servers ignore it.",
           "type": "boolean"
         },
         "value": {
@@ -260,7 +279,7 @@
           "type": "boolean"
         },
         "force": {
-          "description": "Deprecated compatibility bit for Proto container firmware versions that enforced\napplication-side plant safety policy. Current servers ignore it.",
+          "description": "Deprecated compatibility bit for Frigate versions that enforced\napplication-side plant safety policy. Current servers ignore it.",
           "type": "boolean"
         }
       },
@@ -322,7 +341,7 @@
         },
         "debugHealth": {
           "$ref": "#/definitions/v2ASICDebugHealth",
-          "description": "debug_health is the newest sampled production debug-health observation\nfor this ASIC from the shared database, which may have been recorded by\neither HA node. It is absent when the Proto container firmware node serving this request\nhas opt-in production debug-health capture disabled (even if its HA peer\ncaptures the board), when firmware does not publish debug-health frames,\nwhen no sample is newer than three sample intervals, or when the newest\nsample reported a different ASIC count than this health frame. It can lag\nthe health frame by up to one sample interval plus a short read cache;\ncompare observed_at with the frame time before treating both as current."
+          "description": "debug_health is the newest sampled production debug-health observation\nfor this ASIC from the shared database, which may have been recorded by\neither HA node. It is absent when the Frigate node serving this request\nhas opt-in production debug-health capture disabled (even if its HA peer\ncaptures the board), when firmware does not publish debug-health frames,\nwhen no sample is newer than three sample intervals, or when the newest\nsample reported a different ASIC count than this health frame. It can lag\nthe health frame by up to one sample interval plus a short read cache;\ncompare observed_at with the frame time before treating both as current."
         },
         "frequencyMhz": {
           "description": "frequency_mhz is the ASIC clock frequency in megahertz.",
@@ -382,7 +401,7 @@
           "description": "ecc_total holds the cumulative firmware counters at observed_at."
         },
         "observedAt": {
-          "description": "observed_at is when Proto container firmware accepted the sampled firmware frame.",
+          "description": "observed_at is when Frigate accepted the sampled firmware frame.",
           "format": "date-time",
           "type": "string"
         },
@@ -1215,7 +1234,7 @@
           "type": "number"
         },
         "min": {
-          "description": "Documented PLC range metadata for operator display. Proto container firmware does not use\nthese values as an application-side write limit.",
+          "description": "Documented PLC range metadata for operator display. Frigate does not use\nthese values as an application-side write limit.",
           "format": "double",
           "type": "number"
         },
@@ -2157,7 +2176,7 @@
           "$ref": "#/definitions/v2FirmwareUpdateOptions"
         },
         "serverId": {
-          "description": "server_id is the CT1 Proto container firmware node that owns this update job. It is empty\nfor R2, whose singleton device service already identifies the owner.",
+          "description": "server_id is the CT1 Frigate node that owns this update job. It is empty\nfor R2, whose singleton device service already identifies the owner.",
           "type": "string"
         },
         "startedAt": {
@@ -2417,7 +2436,7 @@
       "description": "GetContainerHealthResponse contains a point-in-time container health snapshot.",
       "properties": {
         "alarmMuteSupported": {
-          "description": "Whether the controller can honor PowerService.MuteContainerAlarm on its\nactive command path, reported with live plant telemetry. Older Proto container firmware\nreleases omit it; consumers then keep assuming mute is supported.",
+          "description": "Whether the controller can honor PowerService.MuteContainerAlarm on its\nactive command path, reported with live plant telemetry. Older Frigate\nreleases omit it; consumers then keep assuming mute is supported.",
           "type": "boolean"
         },
         "alarms": {
@@ -2659,6 +2678,10 @@
           "$ref": "#/definitions/v2TimeRange",
           "description": "effective_window is the actual [start, end) window the server used after\napplying the default span and clamping, so clients know the real span\ncovered by the returned events."
         },
+        "eventSources": {
+          "$ref": "#/definitions/v2HashboardEventSources",
+          "description": "event_sources reports which recovery and firmware flash sources the\nserver read and whether each is complete. Older servers leave it unset,\nwhich means recovery and flash events are not reported at all."
+        },
         "events": {
           "items": {
             "$ref": "#/definitions/v2HashboardEvent",
@@ -2678,6 +2701,10 @@
           "description": "slot is the optional one-based R2 chassis slot.",
           "format": "int64",
           "type": "integer"
+        },
+        "stackDropoutEpisodes": {
+          "description": "stack_dropout_episodes is true when the stack-dropout events are complete\nepisodes: each carries stack_dropout_cleared_at once it ended, and\ndropouts detected before the window that were still active at its start\nare included, so a reader can tell which stacks were missing at any\nmoment inside the window. Older servers leave it false. A current server\nalso leaves it false when a bounded read may have dropped episodes; the\nevents it did return still carry their cleared times and may include\nepisodes detected before the window, but the set is not complete.",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -2768,6 +2795,28 @@
       },
       "type": "object"
     },
+    "v2GetHashboardStatesAsOfResponse": {
+      "description": "GetHashboardStatesAsOfResponse answers every requested identifier once, in\nrequest order.",
+      "properties": {
+        "asicCountMaxAgeSeconds": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "boards": {
+          "items": {
+            "$ref": "#/definitions/v2HashboardStateAsOf",
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "stateMaxAgeSeconds": {
+          "description": "state_max_age_seconds and asic_count_max_age_seconds are the age limits\napplied.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
     "v2GetLogsResponse": {
       "description": "GetLogsResponse contains a single log entry from the stream.",
       "properties": {
@@ -2799,6 +2848,25 @@
       "properties": {
         "test": {
           "$ref": "#/definitions/v2ManufacturingSelfTest"
+        }
+      },
+      "type": "object"
+    },
+    "v2GetMiningGroupBoardPreviousOwnershipResponse": {
+      "properties": {
+        "closedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "groupId": {
+          "type": "string"
+        },
+        "macAddress": {
+          "type": "string"
+        },
+        "membershipGeneration": {
+          "format": "int64",
+          "type": "string"
         }
       },
       "type": "object"
@@ -2931,6 +2999,7 @@
           "type": "number"
         },
         "shareAcceptanceRate": {
+          "description": "Fraction accepted among recent pool share outcomes. CT1 excludes local submit failures.",
           "format": "double",
           "type": "number"
         },
@@ -3047,12 +3116,24 @@
           },
           "type": "array"
         },
+        "byMiningGroup": {
+          "description": "Per hosted mining group share results over the window, from the group\neach share's work was issued for (recorded only while hosting is\nenabled). Every HA node's shares are counted. Populated only when\ninclude_mining_groups was requested; a group with no recorded share in\nthe window is absent.",
+          "items": {
+            "$ref": "#/definitions/v2ShareQualityStats",
+            "type": "object"
+          },
+          "type": "array"
+        },
         "byPool": {
           "items": {
             "$ref": "#/definitions/v2ShareQualityStats",
             "type": "object"
           },
           "type": "array"
+        },
+        "miningGroupsReported": {
+          "description": "mining_groups_reported is true when this server honored\ninclude_mining_groups. False means by_mining_group is not available, not\nthat no group recorded a share.",
+          "type": "boolean"
         },
         "total": {
           "$ref": "#/definitions/v2ShareQualityStats"
@@ -3099,6 +3180,16 @@
       "properties": {
         "balanceBays": {
           "type": "boolean"
+        },
+        "curtailmentPercent": {
+          "description": "curtailment_percent is the percentage of curtailment_reference_watts that\nproduced watts, present only while the effective target comes from a\npercentage (an MQTT curtailment source) rather than a watt setting. A\nFrigate that does not report it omits it, which means not reported.",
+          "format": "double",
+          "type": "number"
+        },
+        "curtailmentReferenceWatts": {
+          "description": "curtailment_reference_watts is the 100 percent reference the percentage\nis applied to, present together with curtailment_percent.",
+          "format": "double",
+          "type": "number"
         },
         "defaultWatts": {
           "format": "double",
@@ -3181,7 +3272,7 @@
           "type": "string"
         },
         "local": {
-          "description": "Local reports whether this member runs on the reporting Proto container firmware host.",
+          "description": "Local reports whether this member runs on the reporting Frigate host.",
           "type": "boolean"
         },
         "name": {
@@ -3210,7 +3301,7 @@
     },
     "v2HAMemberRole": {
       "default": "HA_MEMBER_ROLE_UNSPECIFIED",
-      "description": "HAMemberRole identifies why a host participates in the HA control plane.\n\n - HA_MEMBER_ROLE_FRIGATE: HA_MEMBER_ROLE_FRIGATE is a Proto container firmware control-server peer.\n - HA_MEMBER_ROLE_WITNESS: HA_MEMBER_ROLE_WITNESS is an etcd-only voting witness.",
+      "description": "HAMemberRole identifies why a host participates in the HA control plane.\n\n - HA_MEMBER_ROLE_FRIGATE: HA_MEMBER_ROLE_FRIGATE is a Frigate control-server peer.\n - HA_MEMBER_ROLE_WITNESS: HA_MEMBER_ROLE_WITNESS is an etcd-only voting witness.",
       "enum": [
         "HA_MEMBER_ROLE_UNSPECIFIED",
         "HA_MEMBER_ROLE_FRIGATE",
@@ -3247,7 +3338,7 @@
           "type": "string"
         },
         "id": {
-          "description": "Id is the configured Proto container firmware server ID or provisioned witness name.\nThe pair (kind, id) identifies a member; etcd names are separate.",
+          "description": "Id is the configured Frigate server ID or provisioned witness name.\nThe pair (kind, id) identifies a member; etcd names are separate.",
           "type": "string"
         },
         "interfaces": {
@@ -3343,7 +3434,7 @@
     },
     "v2HARecoveryState": {
       "default": "HA_RECOVERY_STATE_UNSPECIFIED",
-      "description": "HARecoveryState describes whether this Proto container firmware process has returned to a\ntrustworthy steady state after a Patroni primary transition.",
+      "description": "HARecoveryState describes whether this Frigate process has returned to a\ntrustworthy steady state after a Patroni primary transition.",
       "enum": [
         "HA_RECOVERY_STATE_UNSPECIFIED",
         "HA_RECOVERY_STATE_STEADY",
@@ -3536,6 +3627,10 @@
         "asicModel": {
           "type": "string"
         },
+        "asicSilicon": {
+          "$ref": "#/definitions/v2HashboardASICSilicon",
+          "description": "asic_silicon summarizes the board's persisted per-ASIC eFuse identity by\nlot and wafer. It is read from shared storage, so peer-owned boards carry\nit too. Absent means no identity has been persisted for the board, or the\nserving Frigate predates the field; it never means zero ASICs."
+        },
         "chipId": {
           "type": "string"
         },
@@ -3623,7 +3718,7 @@
         },
         "physicalPosition": {
           "$ref": "#/definitions/v2HashboardASICPhysicalPosition",
-          "description": "PhysicalPosition is the owning Proto container firmware's mapping of id onto the board's\nphysical ASIC layout at capture time. Its index uses the same physical\nindex space as ASIC.index. It is absent when the layout could not\nresolve id unambiguously, from older Proto container firmware releases, and for latched\nlast-shutdown errors whose firmware topology may predate the current one."
+          "description": "PhysicalPosition is the owning Frigate's mapping of id onto the board's\nphysical ASIC layout at capture time. Its index uses the same physical\nindex space as ASIC.index. It is absent when the layout could not\nresolve id unambiguously, from older Frigate releases, and for latched\nlast-shutdown errors whose firmware topology may predate the current one."
         },
         "temperature": {
           "format": "double",
@@ -3685,6 +3780,48 @@
       },
       "type": "object"
     },
+    "v2HashboardASICSilicon": {
+      "description": "HashboardASICSilicon is a bounded board-level summary of decoded ASIC eFuse\nidentity. Lot and wafer identifiers are silicon identity and are comparable\nacross boards and containers.",
+      "properties": {
+        "distinctLotCount": {
+          "description": "distinct_lot_count and distinct_wafer_count count every lot and every\nlot-qualified wafer among the identified ASICs.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "distinctWaferCount": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "dominantLotAsicCount": {
+          "description": "dominant_lot_asic_count is how many identified ASICs came from that lot.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "dominantLotId": {
+          "description": "dominant_lot_id is the lot holding the most identified ASICs, ties broken\nby the lexically smallest lot.",
+          "type": "string"
+        },
+        "identifiedAsicCount": {
+          "description": "identified_asic_count counts persisted ASICs whose identity is valid and\nnames a lot.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "recordedAsicCount": {
+          "description": "recorded_asic_count counts every persisted ASIC row for the board,\nincluding invalid ones.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "wafers": {
+          "description": "wafers lists the lot-qualified wafers with the most identified ASICs, most\nfirst, at most eight. The first entry is the dominant wafer.",
+          "items": {
+            "$ref": "#/definitions/v2HashboardASICWafer",
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "v2HashboardASICThermalThrottleHealth": {
       "description": "HashboardASICThermalThrottleHealth is one firmware-reported FMargin\nthermal-throttle snapshot. quarantined_asic_ids are compact firmware ASIC\nidentities and must be joined through ASIC.compact_index before display.",
       "properties": {
@@ -3702,9 +3839,25 @@
       },
       "type": "object"
     },
+    "v2HashboardASICWafer": {
+      "description": "HashboardASICWafer is one lot-qualified wafer's share of a board's ASICs.",
+      "properties": {
+        "asicCount": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "lotId": {
+          "type": "string"
+        },
+        "waferId": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "v2HashboardErrorCause": {
       "default": "HASHBOARD_ERROR_CAUSE_UNSPECIFIED",
-      "description": "HashboardErrorCause identifies a firmware-reported or Proto container firmware-derived\nhashboard error or warning cause.\n\n - HASHBOARD_ERROR_CAUSE_ASIC_THERMAL_THROTTLING: Proto container firmware derives thermal throttling from asic_thermal_throttle; firmware\ndoes not emit this value in its errors or warnings arrays.\n - HASHBOARD_ERROR_CAUSE_STACK_BRINGUP_FAILED: Firmware enumerated the stack, but it failed before it could start mining.\n - HASHBOARD_ERROR_CAUSE_STACK_RUNTIME_FAILED: Firmware observed a stack transition from RUNNING to FAILED.\n - HASHBOARD_ERROR_CAUSE_STACK_DROPOUT: Proto container firmware derives a stack dropout warning when a stack that hashed in the\ncurrent mining session, whether enumerated at session start or joining\nlater, stops hashing while other stacks continue. The warning clears when\nthe stack hashes again. Firmware does not emit this value; it sits outside\nthe firmware numbering range so future firmware causes cannot collide\nwith it.",
+      "description": "HashboardErrorCause identifies a firmware-reported or Frigate-derived\nhashboard error or warning cause.\n\n - HASHBOARD_ERROR_CAUSE_ASIC_THERMAL_THROTTLING: Frigate derives thermal throttling from asic_thermal_throttle; firmware\ndoes not emit this value in its errors or warnings arrays.\n - HASHBOARD_ERROR_CAUSE_STACK_BRINGUP_FAILED: Firmware enumerated the stack, but it failed before it could start mining.\n - HASHBOARD_ERROR_CAUSE_STACK_RUNTIME_FAILED: Firmware observed a stack transition from RUNNING to FAILED.\n - HASHBOARD_ERROR_CAUSE_STACK_DROPOUT: Frigate derives a stack dropout warning when a stack that hashed in the\ncurrent mining session, whether enumerated at session start or joining\nlater, stops hashing while other stacks continue. The warning clears when\nthe stack hashes again. Firmware does not emit this value; it sits outside\nthe firmware numbering range so future firmware causes cannot collide\nwith it.",
       "enum": [
         "HASHBOARD_ERROR_CAUSE_UNSPECIFIED",
         "HASHBOARD_ERROR_CAUSE_BOARD_OVER_CURRENT",
@@ -3762,6 +3915,10 @@
           "description": "human-readable summary.",
           "type": "string"
         },
+        "firmwareFlash": {
+          "$ref": "#/definitions/v2HashboardFirmwareFlash",
+          "description": "firmware_flash describes FIRMWARE_FLASH events."
+        },
         "fromState": {
           "$ref": "#/definitions/v2MiningState",
           "description": "state-change only."
@@ -3779,10 +3936,19 @@
           "format": "date-time",
           "type": "string"
         },
+        "recoveryEpisode": {
+          "$ref": "#/definitions/v2HashboardRecoveryEpisode",
+          "description": "recovery_episode describes READY_RECOVERY and POWER_RECOVERY events. It\ncarries only that an episode happened, its causes, attempt count and\noutcome; recovery evidence payloads are never included."
+        },
         "stack": {
           "description": "raw zero-based firmware stack index, when reported.",
           "format": "int64",
           "type": "integer"
+        },
+        "stackDropoutClearedAt": {
+          "description": "stack_dropout_cleared_at is when a stack-dropout episode ended because the\nstack hashed again. It is unset while the episode is still active, and on\nevery event from an older server that predates\nGetHashboardEventsResponse.stack_dropout_episodes. A server that knows the\nfield sets it on every cleared episode it returns, even when a bounded\nread truncated the result and stack_dropout_episodes is false.",
+          "format": "date-time",
+          "type": "string"
         },
         "time": {
           "description": "For aggregated cause events, first-seen time.",
@@ -3799,9 +3965,53 @@
       },
       "type": "object"
     },
+    "v2HashboardEventRow": {
+      "description": "HashboardEventRow is one board's event in a ListHashboardEvents response.",
+      "properties": {
+        "event": {
+          "$ref": "#/definitions/v2HashboardEvent"
+        },
+        "identifier": {
+          "description": "identifier is the requested identifier that selected the board, empty\nwhen the request selected every board.",
+          "type": "string"
+        },
+        "macAddress": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "v2HashboardEventSources": {
+      "description": "HashboardEventSources discloses coverage of the recovery and firmware\nflash events in a GetHashboardEvents response.",
+      "properties": {
+        "firmwareFlashesComplete": {
+          "description": "firmware_flashes_complete is true when every HA node's firmware job\nhistory was read and none was truncated. Job history is node-local and\nretention-bounded, so it is never more than what the nodes still retain.",
+          "type": "boolean"
+        },
+        "firmwareServersRead": {
+          "description": "firmware_servers_read lists the HA server IDs whose job history was read.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "firmwareServersUnavailable": {
+          "description": "firmware_servers_unavailable lists HA server IDs that could not be read.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "recoveryComplete": {
+          "description": "recovery_complete is true when every recovery read succeeded without\nhitting its bound. Ended READY episodes are known only from retained,\nbest-effort evidence snapshots (thirty days, ten per board), so even a\ncomplete read cannot list an ended episode whose snapshot was never\ncaptured or was already pruned.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "v2HashboardEventType": {
       "default": "HASHBOARD_EVENT_TYPE_UNSPECIFIED",
-      "description": "HashboardEventType categorizes an entry in a hashboard event history.\n\n - HASHBOARD_EVENT_TYPE_STACK_DROPOUT: A stack that hashed earlier in the mining session, at session start or\nafter joining later, stopped hashing.",
+      "description": "HashboardEventType categorizes an entry in a hashboard event history.\n\n - HASHBOARD_EVENT_TYPE_STACK_DROPOUT: A stack that hashed earlier in the mining session, at session start or\nafter joining later, stopped hashing.\n - HASHBOARD_EVENT_TYPE_READY_RECOVERY: A bounded READY recovery episode; see HashboardEvent.recovery_episode.\n - HASHBOARD_EVENT_TYPE_POWER_RECOVERY: An automatic PDU power-recovery cycle or capture-only notice that named\nthis board as a trigger; see HashboardEvent.recovery_episode.\n - HASHBOARD_EVENT_TYPE_FIRMWARE_FLASH: A hashboard firmware flash outcome; see HashboardEvent.firmware_flash.",
       "enum": [
         "HASHBOARD_EVENT_TYPE_UNSPECIFIED",
         "HASHBOARD_EVENT_TYPE_MINING_STATE_CHANGE",
@@ -3809,9 +4019,79 @@
         "HASHBOARD_EVENT_TYPE_WARNING",
         "HASHBOARD_EVENT_TYPE_ISOLATION",
         "HASHBOARD_EVENT_TYPE_LAST_SHUTDOWN",
-        "HASHBOARD_EVENT_TYPE_STACK_DROPOUT"
+        "HASHBOARD_EVENT_TYPE_STACK_DROPOUT",
+        "HASHBOARD_EVENT_TYPE_READY_RECOVERY",
+        "HASHBOARD_EVENT_TYPE_POWER_RECOVERY",
+        "HASHBOARD_EVENT_TYPE_FIRMWARE_FLASH"
       ],
       "type": "string"
+    },
+    "v2HashboardFirmwareFlash": {
+      "description": "HashboardFirmwareFlash is one board's outcome in one firmware update job.",
+      "properties": {
+        "fromVersion": {
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/definitions/v2HashboardFirmwareFlashOutcome"
+        },
+        "reason": {
+          "description": "reason is the closed machine-readable failure or skip reason.",
+          "type": "string"
+        },
+        "serverId": {
+          "description": "server_id is the HA node whose job history recorded the flash.",
+          "type": "string"
+        },
+        "taskId": {
+          "type": "string"
+        },
+        "toVersion": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "v2HashboardFirmwareFlashOutcome": {
+      "default": "HASHBOARD_FIRMWARE_FLASH_OUTCOME_UNSPECIFIED",
+      "description": "HashboardFirmwareFlashOutcome is the per-board result of a firmware job.",
+      "enum": [
+        "HASHBOARD_FIRMWARE_FLASH_OUTCOME_UNSPECIFIED",
+        "HASHBOARD_FIRMWARE_FLASH_OUTCOME_IN_PROGRESS",
+        "HASHBOARD_FIRMWARE_FLASH_OUTCOME_SUCCEEDED",
+        "HASHBOARD_FIRMWARE_FLASH_OUTCOME_UP_TO_DATE",
+        "HASHBOARD_FIRMWARE_FLASH_OUTCOME_FAILED"
+      ],
+      "type": "string"
+    },
+    "v2HashboardFirmwareRestarts": {
+      "description": "HashboardFirmwareRestarts counts firmware restarts detected from the owner\nwritten health history: a restart is a health sample whose firmware uptime\nis lower than the previous sample's uptime plus the elapsed time, beyond a\ntolerance and excluding 32-bit uptime wraps. Several restarts between two\nsamples count once and a restart is only seen once the board reports again,\nso the count is a lower bound.",
+      "properties": {
+        "lastRestartAt": {
+          "description": "Estimated boot time of the most recent restart inside the window.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "observedSince": {
+          "description": "Oldest and newest health samples read inside the window.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "observedUntil": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "restartCount": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "windowSeconds": {
+          "description": "Length of the trailing window in seconds.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "type": "object"
     },
     "v2HashboardHealth": {
       "description": "HashboardHealth contains real-time health metrics for a hashboard.",
@@ -3839,6 +4119,10 @@
             "type": "object"
           },
           "type": "array"
+        },
+        "firmwareRestarts": {
+          "$ref": "#/definitions/v2HashboardFirmwareRestarts",
+          "description": "Firmware restarts detected from durable health rows over a trailing\nwindow. Absent until the serving node has read the whole window and from\nreleases that do not publish it."
         },
         "fmarginMeanMhz": {
           "description": "Mean ASIC Fbest headroom in MHz, present only after firmware FMargin has\nproduced a valid sample for the current controller run.",
@@ -3899,6 +4183,10 @@
           "format": "date-time",
           "type": "string"
         },
+        "ueccSummary": {
+          "$ref": "#/definitions/v2HashboardUECCSummary",
+          "description": "Trailing-window uncorrectable ECC summary derived from opt-in ASIC\ndebug-health samples. Absent from releases that do not publish it."
+        },
         "uptime": {
           "description": "Firmware RTOS uptime in milliseconds.",
           "format": "uint64",
@@ -3922,7 +4210,7 @@
       "type": "object"
     },
     "v2HashboardHealthError": {
-      "description": "HashboardHealthError is a firmware-reported or Proto container firmware-derived error or\nwarning.",
+      "description": "HashboardHealthError is a firmware-reported or Frigate-derived error or\nwarning.",
       "properties": {
         "asic": {
           "$ref": "#/definitions/v2HashboardASICErrorState"
@@ -3972,7 +4260,7 @@
           "type": "string"
         },
         "hashboardPosition": {
-          "description": "hashboard_position is the resolved one-based board position within a CT1\nmodule. Values 1-3 are displayed as HB1-HB3. It is absent when Proto container firmware\ncannot place the board safely.",
+          "description": "hashboard_position is the resolved one-based board position within a CT1\nmodule. Values 1-3 are displayed as HB1-HB3. It is absent when Frigate\ncannot place the board safely.",
           "format": "int64",
           "type": "integer"
         },
@@ -4125,6 +4413,73 @@
       },
       "type": "object"
     },
+    "v2HashboardRecoveryEpisode": {
+      "description": "HashboardRecoveryEpisode is the metadata of one READY or power recovery\nepisode. It never carries evidence payloads or log lines.",
+      "properties": {
+        "attempts": {
+          "description": "attempts is how many recovery attempts ran; unset when not recorded.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "causes": {
+          "items": {
+            "$ref": "#/definitions/v2HashboardErrorCause"
+          },
+          "type": "array"
+        },
+        "endedAt": {
+          "description": "ended_at is when the episode ended; unset while open or when unknown.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "episodeId": {
+          "description": "episode_id is the stable episode identifier when the server knows it.",
+          "type": "string"
+        },
+        "evidenceCaptured": {
+          "description": "evidence_captured is true when a recovery evidence snapshot exists for\nthe episode. Its contents are only available through\nListRecoveryEvidence/GetRecoveryEvidence.",
+          "type": "boolean"
+        },
+        "maxAttempts": {
+          "description": "max_attempts is the attempt ceiling; unset when not applicable.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "outcome": {
+          "$ref": "#/definitions/v2HashboardRecoveryOutcome"
+        },
+        "outletCount": {
+          "description": "outlet_count is how many outlets a power cycle switched.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "powerScope": {
+          "description": "power_scope is mapped or all for power cycles; empty otherwise.",
+          "type": "string"
+        },
+        "restoreFailures": {
+          "description": "restore_failures counts failed outlet restore attempts in a power cycle.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "v2HashboardRecoveryOutcome": {
+      "default": "HASHBOARD_RECOVERY_OUTCOME_UNSPECIFIED",
+      "description": "HashboardRecoveryOutcome is how a recovery episode ended, as far as durable\nrecords show.\n\n - HASHBOARD_RECOVERY_OUTCOME_IN_PROGRESS: The episode is still open.\n - HASHBOARD_RECOVERY_OUTCOME_EXHAUSTED: READY recovery used every attempt and now waits for an operator.\n - HASHBOARD_RECOVERY_OUTCOME_ENDED: The episode ended but the server did not record how.\n - HASHBOARD_RECOVERY_OUTCOME_RESTORED: The power cycle ran and every outlet was restored.\n - HASHBOARD_RECOVERY_OUTCOME_RESTORE_FAILED: Restoring outlets failed at least once and no successful restore was\nrecorded afterwards inside the read.\n - HASHBOARD_RECOVERY_OUTCOME_POWER_OFF_FAILED: Switching outlets off failed; outlets were restored without a cycle.\n - HASHBOARD_RECOVERY_OUTCOME_CAPTURE_ONLY: Evidence was captured instead of power cycling.",
+      "enum": [
+        "HASHBOARD_RECOVERY_OUTCOME_UNSPECIFIED",
+        "HASHBOARD_RECOVERY_OUTCOME_IN_PROGRESS",
+        "HASHBOARD_RECOVERY_OUTCOME_EXHAUSTED",
+        "HASHBOARD_RECOVERY_OUTCOME_ENDED",
+        "HASHBOARD_RECOVERY_OUTCOME_RESTORED",
+        "HASHBOARD_RECOVERY_OUTCOME_RESTORE_FAILED",
+        "HASHBOARD_RECOVERY_OUTCOME_POWER_OFF_FAILED",
+        "HASHBOARD_RECOVERY_OUTCOME_CAPTURE_ONLY"
+      ],
+      "type": "string"
+    },
     "v2HashboardRunInConfig": {
       "description": "HashboardRunInConfig configures a single hashboard run-in task.",
       "properties": {
@@ -4238,6 +4593,40 @@
         "originalIdentifier": {
           "type": "string"
         },
+        "pointResults": {
+          "description": "point_results are bounded per-board tuning sweep point measurements,\nreturned only by GetHashboardRunInStatus for a finished task. They are\nabsent from list responses.",
+          "items": {
+            "$ref": "#/definitions/v2RunInPointResult",
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "pointResultsDigest": {
+          "description": "point_results_digest is \"sha256:\" and the hex digest of every retained\nresult in canonical order. Pages with different digests come from\ndifferent result sets and must not be combined.",
+          "type": "string"
+        },
+        "pointResultsNextPageToken": {
+          "description": "point_results_next_page_token continues a paged read, or is empty when\nthis response reaches the last result.",
+          "type": "string"
+        },
+        "pointResultsOffset": {
+          "description": "point_results_offset is the canonical position of the first result in\nthis response.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "pointResultsReported": {
+          "description": "point_results_reported is true when point_results is authoritative for\nthe task. Older servers, tasks without a tuning sweep, tasks finished\nbefore results were recorded, and list responses leave it false.",
+          "type": "boolean"
+        },
+        "pointResultsTotal": {
+          "description": "point_results_total counts every point result the server retains for\nthe task. It is set only by servers that page point results, so its\nabsence means the response came from an older server that returned all\nof them at once.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "pointResultsTruncated": {
+          "description": "point_results_truncated is true when a bound dropped point results.\nFor a paged read it reports only the recording bound; for an unpaged\nread it also reports the response cap.",
+          "type": "boolean"
+        },
         "reason": {
           "type": "string"
         },
@@ -4301,6 +4690,44 @@
         "HASHBOARD_SOURCE_INVENTORY"
       ],
       "type": "string"
+    },
+    "v2HashboardStateAsOf": {
+      "description": "HashboardStateAsOf is one board's recorded state and ASIC count at a time.\nAn absent value means nothing was recorded inside its age limit, which is\nnever a zero or a disconnected board.",
+      "properties": {
+        "asicObservedAt": {
+          "description": "asic_observed_at is when that snapshot was recorded.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "expectedAsicCount": {
+          "description": "expected_asic_count is the ASIC capacity (stack count times ASICs per\nstack) of the layout in force when the snapshot was recorded, or at the\ntime when no snapshot answered; absent when no such layout is known.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "identifier": {
+          "description": "identifier echoes the requested identifier.",
+          "type": "string"
+        },
+        "macAddress": {
+          "description": "mac_address is the resolved board, empty when the identifier is unknown.",
+          "type": "string"
+        },
+        "miningState": {
+          "$ref": "#/definitions/v2MiningState",
+          "description": "mining_state is the firmware state of the latest health sample, mapped\nas live health is: INIT, STARTUP, READY, MINING or ERROR. It is\nunspecified when no sample lies inside the age limit or the firmware\nreported a state with no public mapping."
+        },
+        "observedAsicCount": {
+          "description": "observed_asic_count is the number of distinct ASICs in the latest durable\nASIC snapshot inside its age limit.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "stateObservedAt": {
+          "description": "state_observed_at is when that health sample was recorded; absent when\nnone lies inside the age limit.",
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "type": "object"
     },
     "v2HashboardStopCriteria": {
       "description": "HashboardStopCriteria applies to board-level telemetry.",
@@ -4380,6 +4807,67 @@
       },
       "type": "object"
     },
+    "v2HashboardUECCSummary": {
+      "description": "HashboardUECCSummary is a bounded per-board summary of uncorrectable ECC\ndeltas. Deltas never span debug-health sessions: only deltas whose baseline\nlies inside the window are counted, and overlapping deltas are skipped.",
+      "properties": {
+        "affectedAsics": {
+          "description": "ASICs (compact firmware index, newest frame layout) with a non-zero\ndelta over the covered span. Set only in the READING state.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "coveredSeconds": {
+          "description": "Seconds of the window covered by compared deltas.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "observedAt": {
+          "description": "Time of the newest debug-health sample, when one exists.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "reportingAsics": {
+          "description": "ASIC count of the newest sample.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "sampleIntervalSeconds": {
+          "description": "Serving node sample interval in seconds; zero when capture is disabled.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/definitions/v2HashboardUECCSummaryState"
+        },
+        "ueccDelta": {
+          "description": "Sum of all three UECC counter deltas over the covered span. Set only in\nthe READING state.",
+          "format": "uint64",
+          "type": "string"
+        },
+        "uncomparedAsicSamples": {
+          "description": "Per-ASIC rows inside the window that carried no delta (reset, new\nsession, or no comparable baseline), disclosed as partial coverage.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "windowSeconds": {
+          "description": "Length of the trailing window in seconds.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "v2HashboardUECCSummaryState": {
+      "default": "HASHBOARD_UECC_SUMMARY_STATE_UNSPECIFIED",
+      "description": "HashboardUECCSummaryState says whether a UECC summary carries a reading.\nOnly READING carries counts; every other state means \"not available\" and\nmust never be shown as zero.\n\n - HASHBOARD_UECC_SUMMARY_STATE_CAPTURE_DISABLED: The serving node does not sample ASIC debug health.\n - HASHBOARD_UECC_SUMMARY_STATE_NO_FRESH_SAMPLE: No debug-health sample is newer than three sample intervals.\n - HASHBOARD_UECC_SUMMARY_STATE_BASELINE_ONLY: A fresh sample exists, but no comparable delta lies inside the window\n(a new debug-health session, counter reset, or first baseline).\n - HASHBOARD_UECC_SUMMARY_STATE_READING: Counts below are measured over covered_seconds of the window.",
+      "enum": [
+        "HASHBOARD_UECC_SUMMARY_STATE_UNSPECIFIED",
+        "HASHBOARD_UECC_SUMMARY_STATE_CAPTURE_DISABLED",
+        "HASHBOARD_UECC_SUMMARY_STATE_NO_FRESH_SAMPLE",
+        "HASHBOARD_UECC_SUMMARY_STATE_BASELINE_ONLY",
+        "HASHBOARD_UECC_SUMMARY_STATE_READING"
+      ],
+      "type": "string"
+    },
     "v2HashboardVoltageDomain": {
       "default": "HASHBOARD_VOLTAGE_DOMAIN_UNSPECIFIED",
       "description": "HashboardVoltageDomain identifies the ASIC voltage domain involved in an error.",
@@ -4431,7 +4919,7 @@
       "type": "string"
     },
     "v2HostCPUQuota": {
-      "description": "HostCPUQuota reports the Proto container firmware service's cgroup v2 CPU bandwidth limit and\ncumulative throttling counters.",
+      "description": "HostCPUQuota reports the Frigate service's cgroup v2 CPU bandwidth limit and\ncumulative throttling counters.",
       "properties": {
         "nrPeriods": {
           "format": "uint64",
@@ -4489,7 +4977,7 @@
         },
         "cpuQuota": {
           "$ref": "#/definitions/v2HostCPUQuota",
-          "description": "CpuQuota is the cgroup v2 CPU bandwidth state of the Proto container firmware service."
+          "description": "CpuQuota is the cgroup v2 CPU bandwidth state of the Frigate service."
         },
         "hostBootId": {
           "description": "HostBootId is the kernel boot ID from /proc/sys/kernel/random/boot_id.\nPer-boot counters such as kernel_block_io_errors rebase when it changes.",
@@ -4499,6 +4987,11 @@
           "description": "KernelBlockIoErrors counts kernel I/O error messages for any block device\n(NVMe, SD card, or USB storage) logged during the host boot named by\nhost_boot_id. It is absent unless the sample belongs to that boot.",
           "format": "uint64",
           "type": "string"
+        },
+        "memoryUsedPercent": {
+          "description": "MemoryUsedPercent is the share of host memory in use (total less\navailable), 0 to 100. Absent when it could not be read or Frigate does\nnot report it.",
+          "format": "double",
+          "type": "number"
         },
         "nvme": {
           "description": "Nvme contains the most recent fresh SMART sample for each NVMe controller.",
@@ -4514,6 +5007,11 @@
         },
         "rootFilesystemReadOnly": {
           "type": "boolean"
+        },
+        "rootFilesystemUsedPercent": {
+          "description": "RootFilesystemUsedPercent is the share of the root filesystem in use,\n0 to 100. Absent when it could not be read or Frigate does not report it.",
+          "format": "double",
+          "type": "number"
         },
         "socTemperatureC": {
           "description": "SocTemperatureC is the SoC thermal-zone temperature in degrees Celsius.",
@@ -4734,6 +5232,52 @@
           "items": {
             "$ref": "#/definitions/v2FirmwareUpdate",
             "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "v2ListHashboardEventsResponse": {
+      "properties": {
+        "boards": {
+          "description": "boards counts the boards selected; boards_read counts those read, which\nis fewer only when every board was selected and there were more than the\nread's bound.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "boardsRead": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "effectiveWindow": {
+          "$ref": "#/definitions/v2TimeRange",
+          "description": "effective_window is the [start, end) window the server read."
+        },
+        "eventSources": {
+          "$ref": "#/definitions/v2HashboardEventSources",
+          "description": "event_sources reports the recovery and firmware flash sources over every\nboard read: complete only when each board's would be. Sources a request's\nkinds do not need are not read and count as complete."
+        },
+        "events": {
+          "description": "events are the newest kept events, newest first, at most limit and a\nbounded encoded size.",
+          "items": {
+            "$ref": "#/definitions/v2HashboardEventRow",
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "matched": {
+          "description": "matched counts the kept events inside the window across every board\nread, before limit and the size bound.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "stackDropoutEpisodes": {
+          "description": "stack_dropout_episodes is true when every board read reports its stack\ndropouts as complete episodes, as in GetHashboardEvents, or when the\nrequest's kinds exclude stack dropouts.",
+          "type": "boolean"
+        },
+        "unknownIdentifiers": {
+          "description": "unknown_identifiers lists requested serial numbers no board matched.",
+          "items": {
+            "type": "string"
           },
           "type": "array"
         }
@@ -5140,7 +5684,7 @@
           "type": "boolean"
         },
         "values": {
-          "description": "Legacy numeric values retained for mixed-version Proto container firmware deployments.",
+          "description": "Legacy numeric values retained for mixed-version Frigate deployments.",
           "items": {
             "format": "int32",
             "type": "integer"
@@ -5163,7 +5707,7 @@
         },
         "insideAmbientWarningC": {
           "$ref": "#/definitions/v2ManagedDouble",
-          "description": "Container thermal alarm thresholds. Older Proto container firmware releases ignore these\nfields and report thermal_alarms_active false, so Flotilla shows the\nprofile as inactive rather than silently applied."
+          "description": "Container thermal alarm thresholds. Older Frigate releases ignore these\nfields and report thermal_alarms_active false, so Flotilla shows the\nprofile as inactive rather than silently applied."
         },
         "maxBoardWatts": {
           "$ref": "#/definitions/v2ManagedDouble"
@@ -5597,6 +6141,10 @@
         "assignmentGranularity": {
           "type": "string"
         },
+        "boardRemovalSupported": {
+          "description": "This controller implements the prepare-for-removal and prior-ownership RPCs.",
+          "type": "boolean"
+        },
         "defaultPoolWorkerNameUpdateSupported": {
           "description": "This controller can atomically update the saved Default pool usernames.\nFalse when the store lacks support or native DATUM overrides Default pools.",
           "type": "boolean"
@@ -5606,6 +6154,10 @@
           "type": "boolean"
         },
         "enabled": {
+          "type": "boolean"
+        },
+        "macAssignmentSupported": {
+          "description": "A current board assignment is sufficient for admission without a mapped outlet.",
           "type": "boolean"
         },
         "maxBoardsPerGroup": {
@@ -5711,6 +6263,7 @@
           "type": "string"
         },
         "powerFeedIds": {
+          "description": "Older CT1 releases included feed mapping in group inventory.",
           "items": {
             "type": "string"
           },
@@ -5946,6 +6499,7 @@
           "type": "string"
         },
         "powerFeedId": {
+          "description": "Older CT1 releases included the captured feed for a transfer.",
           "type": "string"
         }
       },
@@ -6380,7 +6934,7 @@
           "type": "boolean"
         },
         "thermalAlarmsActive": {
-          "description": "True when this Proto container firmware evaluates container thermal alarms.",
+          "description": "True when this Frigate evaluates container thermal alarms.",
           "type": "boolean"
         }
       },
@@ -6674,7 +7228,7 @@
           "type": "boolean"
         },
         "serverId": {
-          "description": "server_id is the Proto container firmware node that owns this job.",
+          "description": "server_id is the Frigate node that owns this job.",
           "type": "string"
         },
         "startedAt": {
@@ -6701,7 +7255,7 @@
           "type": "boolean"
         },
         "reserved": {
-          "description": "reserved reports whether Proto container firmware reserved the member. Disconnected or\nunmanaged members are not reserved; board firmware still fences them.",
+          "description": "reserved reports whether Frigate reserved the member. Disconnected or\nunmanaged members are not reserved; board firmware still fences them.",
           "type": "boolean"
         },
         "restoreError": {
@@ -6713,7 +7267,7 @@
     },
     "v2PSUFirmwareUpdateState": {
       "default": "PSU_FIRMWARE_UPDATE_STATE_UNSPECIFIED",
-      "description": "PSUFirmwareUpdateState is the Proto container firmware job lifecycle.\n\n - PSU_FIRMWARE_UPDATE_STATE_QUEUED: QUEUED waits for a module update slot.\n - PSU_FIRMWARE_UPDATE_STATE_PREPARING: PREPARING stops member mining and resolves the PSU leader.\n - PSU_FIRMWARE_UPDATE_STATE_STAGING: STAGING transfers the capsule to the leader.\n - PSU_FIRMWARE_UPDATE_STATE_VALIDATING: VALIDATING waits for the leader to verify the staged capsule.\n - PSU_FIRMWARE_UPDATE_STATE_APPLYING: APPLYING waits for board firmware to program and verify the PSU.\n - PSU_FIRMWARE_UPDATE_STATE_RESTORING: RESTORING restores mining on members that were mining before the job.",
+      "description": "PSUFirmwareUpdateState is the Frigate job lifecycle.\n\n - PSU_FIRMWARE_UPDATE_STATE_QUEUED: QUEUED waits for a module update slot.\n - PSU_FIRMWARE_UPDATE_STATE_PREPARING: PREPARING stops member mining and resolves the PSU leader.\n - PSU_FIRMWARE_UPDATE_STATE_STAGING: STAGING transfers the capsule to the leader.\n - PSU_FIRMWARE_UPDATE_STATE_VALIDATING: VALIDATING waits for the leader to verify the staged capsule.\n - PSU_FIRMWARE_UPDATE_STATE_APPLYING: APPLYING waits for board firmware to program and verify the PSU.\n - PSU_FIRMWARE_UPDATE_STATE_RESTORING: RESTORING restores mining on members that were mining before the job.",
       "enum": [
         "PSU_FIRMWARE_UPDATE_STATE_UNSPECIFIED",
         "PSU_FIRMWARE_UPDATE_STATE_QUEUED",
@@ -7714,6 +8268,15 @@
       },
       "type": "object"
     },
+    "v2PrepareMiningGroupBoardRemovalResponse": {
+      "properties": {
+        "operation": {
+          "$ref": "#/definitions/v2MiningGroupOperationRecord",
+          "description": "A RETIRE operation is ready for physical removal only at COMPLETE."
+        }
+      },
+      "type": "object"
+    },
     "v2ProductionHistoryBucket": {
       "properties": {
         "boardPowerAvgW": {
@@ -7862,7 +8425,7 @@
       "type": "object"
     },
     "v2PsuIdentity": {
-      "description": "PsuIdentity is manufacturer metadata for the shared power supply\nidentified by Hashboard.module_id. It is absent until compatible firmware\nhas reported and Proto container firmware has durably retained the details.",
+      "description": "PsuIdentity is manufacturer metadata for the shared power supply\nidentified by Hashboard.module_id. It is absent until compatible firmware\nhas reported and Frigate has durably retained the details.",
       "properties": {
         "firmwareVersion": {
           "description": "firmware_version is the latest reported PSU firmware; empty means unavailable.\nIt can change without changing the module identity.",
@@ -8012,6 +8575,11 @@
         },
         "grouping": {
           "$ref": "#/definitions/v2ShareQualityHistoryGrouping"
+        },
+        "miningGroupHistoryStart": {
+          "description": "Present only for mining group grouping: the first hour the group share\nrollup holds. Earlier hours were not recorded and are not zero.",
+          "format": "date-time",
+          "type": "string"
         },
         "source": {
           "$ref": "#/definitions/v2HistorySource"
@@ -8302,7 +8870,7 @@
           "type": "string"
         },
         "sourceGroupId": {
-          "description": "Empty for explicit adoption of verified unassigned boards.",
+          "description": "Empty for explicit adoption of unassigned boards with a current owner.",
           "type": "string"
         }
       },
@@ -8435,6 +9003,73 @@
         "RUN_IN_BOARD_STATUS_CANCELED"
       ],
       "type": "string"
+    },
+    "v2RunInPointResult": {
+      "description": "RunInPointResult is one board's measured outcome for one tuning sweep\npoint. Means cover only valid dwell samples accepted for the point and are\nunset when none was observed.",
+      "properties": {
+        "efficiencyJPerTh": {
+          "description": "efficiency_j_per_th is mean power over mean hashrate.",
+          "format": "double",
+          "type": "number"
+        },
+        "endedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "frequencyMhz": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "macAddress": {
+          "type": "string"
+        },
+        "meanHashrateThs": {
+          "format": "double",
+          "type": "number"
+        },
+        "meanPowerWatts": {
+          "format": "double",
+          "type": "number"
+        },
+        "pllAlgorithm": {
+          "$ref": "#/definitions/v2PLLAlgorithm"
+        },
+        "pointIndex": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "powerTargetWatts": {
+          "format": "double",
+          "type": "number"
+        },
+        "reason": {
+          "description": "reason is a bounded failure or skip reason.",
+          "type": "string"
+        },
+        "recoveries": {
+          "description": "recoveries counts board recoveries the point needed.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "sampleCount": {
+          "description": "sample_count is how many valid dwell samples were averaged.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "startedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "status": {
+          "description": "status is RUNNING, COMPLETED, FAILED, SKIPPED, CANCELED, or INTERRUPTED.",
+          "type": "string"
+        },
+        "voltageMillivolts": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "type": "object"
     },
     "v2RunInSourceCoverage": {
       "description": "RunInSourceCoverage reports one HA owner's read capability and reachability.",
@@ -8967,6 +9602,10 @@
         "key": {
           "type": "string"
         },
+        "miningGroupId": {
+          "description": "Present only for mining group grouping: the group's ID, also the key.",
+          "type": "string"
+        },
         "poolId": {
           "description": "Present only for pool grouping. Zero is the legacy unattributed pool ID.",
           "format": "int64",
@@ -9012,11 +9651,13 @@
     },
     "v2ShareQualityHistoryGrouping": {
       "default": "SHARE_QUALITY_HISTORY_GROUPING_UNSPECIFIED",
+      "description": " - SHARE_QUALITY_HISTORY_GROUPING_MINING_GROUP: Rows per hosted mining group, keyed by group ID, from the hourly group\nshare rollup. It does not accept identifier or pool_id.",
       "enum": [
         "SHARE_QUALITY_HISTORY_GROUPING_UNSPECIFIED",
         "SHARE_QUALITY_HISTORY_GROUPING_TOTAL",
         "SHARE_QUALITY_HISTORY_GROUPING_BOARD",
-        "SHARE_QUALITY_HISTORY_GROUPING_POOL"
+        "SHARE_QUALITY_HISTORY_GROUPING_POOL",
+        "SHARE_QUALITY_HISTORY_GROUPING_MINING_GROUP"
       ],
       "type": "string"
     },
@@ -9037,6 +9678,10 @@
           "type": "number"
         },
         "key": {
+          "type": "string"
+        },
+        "miningGroupId": {
+          "description": "Present only for by_mining_group entries: the hosted mining group the\nshares' work was issued for, which is also the entry's key.",
           "type": "string"
         },
         "poolId": {
@@ -9083,7 +9728,7 @@
       "type": "string"
     },
     "v2ShareRejectCategoryCounts": {
-      "description": "ShareRejectCategoryCounts groups recorded rejected share results without\nrequiring clients to interpret pool-specific or legacy reason strings.\nInvalid includes invalid time, low difficulty, and invalid user. Unknown\nincludes unclassified, unfamiliar, or otherwise unattributed results.",
+      "description": "ShareRejectCategoryCounts groups pool rejections by reason and counts local\nsubmission failures separately.\nInvalid includes invalid time, low difficulty, and invalid user. Unknown\nincludes unclassified, unfamiliar, or otherwise unattributed results.",
       "properties": {
         "duplicate": {
           "format": "int64",
@@ -9098,6 +9743,7 @@
           "type": "string"
         },
         "submitFailure": {
+          "description": "Local submission failures are excluded from rejected totals and rates.",
           "format": "int64",
           "type": "string"
         },
@@ -9822,7 +10468,7 @@
       "type": "object"
     },
     "v2SystemResources": {
-      "description": "SystemResources contains one point-in-time host and Proto container firmware process sample.",
+      "description": "SystemResources contains one point-in-time host and Frigate process sample.",
       "properties": {
         "hostCpuUsagePercent": {
           "format": "double",
@@ -9833,7 +10479,7 @@
           "type": "string"
         },
         "hostDiskUsedBytes": {
-          "description": "Host disk values describe the root filesystem visible to Proto container firmware.",
+          "description": "Host disk values describe the root filesystem visible to Frigate.",
           "format": "uint64",
           "type": "string"
         },
@@ -9885,12 +10531,12 @@
           "type": "boolean"
         },
         "dcsHealthy": {
-          "description": "DcsHealthy reports whether the latest distributed-configuration-store\nsnapshot read succeeded and validated. It is absent for standalone\ndeployments and older Proto container firmware versions that do not publish DCS health.",
+          "description": "DcsHealthy reports whether the latest distributed-configuration-store\nsnapshot read succeeded and validated. It is absent for standalone\ndeployments and older Frigate versions that do not publish DCS health.",
           "type": "boolean"
         },
         "flotillaOperationalHealth": {
           "$ref": "#/definitions/v2HealthStatus",
-          "description": "FlotillaOperationalHealth is populated by Flotilla from its retained\nProto container firmware status. It is independent of health, whose publication boundary\nremains unchanged for legacy clients, and is absent on older servers."
+          "description": "FlotillaOperationalHealth is populated by Flotilla from its retained\nFrigate status. It is independent of health, whose publication boundary\nremains unchanged for legacy clients, and is absent on older servers."
         },
         "flotillaTunnelConnected": {
           "description": "FlotillaTunnelConnected is populated by Flotilla when projecting a\ncontainer. It reports raw tunnel transport independently from the legacy\ncomposite Container.connection field and is absent on older servers.",
@@ -9915,10 +10561,14 @@
         },
         "hostDiagnostics": {
           "$ref": "#/definitions/v2HostDiagnostics",
-          "description": "HostDiagnostics reports additive, locally observed host safety signals.\nOlder Proto container firmware/Flotilla versions omit it, so consumers must render absence\nas \"not reported\" rather than healthy."
+          "description": "HostDiagnostics reports additive, locally observed host safety signals.\nOlder Frigate/Flotilla versions omit it, so consumers must render absence\nas \"not reported\" rather than healthy."
         },
         "mining": {
           "type": "boolean"
+        },
+        "protoOsReleaseTag": {
+          "description": "ProtoOsReleaseTag is the release tag of the ProtoOS browser bundle this\nserver currently serves, read from the bundle manifest. It is empty when\nno bundle is served or the server is an older Frigate that does not\nreport it, so consumers must render absence as \"not reported\".",
+          "type": "string"
         },
         "serverId": {
           "type": "string"
@@ -10140,7 +10790,7 @@
     },
     "v2TimeSeriesMetric": {
       "default": "TIME_SERIES_METRIC_UNSPECIFIED",
-      "description": "TimeSeriesMetric identifies the metric type for time series queries.\n\n - TIME_SERIES_METRIC_PLANT_INLET_TEMPERATURE: Plant metrics are container-scoped and ignore the identifier field.\n - TIME_SERIES_METRIC_PLANT_PHASE_POWER: Component metrics require identifier to select a phase, distribution\nunit, fan, or power feed.\n - TIME_SERIES_METRIC_TEMPERATURE_SENSOR: Sensor-specific board or PSU temperature history. Requests must include a\nTemperatureSeriesSelector; the legacy TEMPERATURE metric remains the\naggregate across every board sensor.\n - TIME_SERIES_METRIC_ASIC_TEMPERATURE: Each board's mean ASIC die temperature from its recent ASIC frames,\nseparate from the board sensors that TEMPERATURE aggregates. Without an\nidentifier the buckets pool every reporting board. It has no hourly\nrollup, so it is retained only in the raw tier.",
+      "description": "TimeSeriesMetric identifies the metric type for time series queries.\n\n - TIME_SERIES_METRIC_PLANT_INLET_TEMPERATURE: Plant metrics are container-scoped and ignore the identifier field.\n - TIME_SERIES_METRIC_PLANT_PHASE_POWER: Component metrics require identifier to select a phase, distribution\nunit, fan, or power feed.\n - TIME_SERIES_METRIC_TEMPERATURE_SENSOR: Sensor-specific board or PSU temperature history. Requests must include a\nTemperatureSeriesSelector; the legacy TEMPERATURE metric remains the\naggregate across every board sensor.\n - TIME_SERIES_METRIC_ASIC_TEMPERATURE: Each board's mean ASIC die temperature from its recent ASIC frames,\nseparate from the board sensors that TEMPERATURE aggregates. Without an\nidentifier the buckets pool every reporting board. It has no hourly\nrollup, so it is retained only in the raw tier.\n - TIME_SERIES_METRIC_HASHRATE_IDEAL: Each board's firmware-reported ideal hashrate: what its ASICs should hash\nat their current frequencies. It is read from the same health samples as\nHASHRATE and sums across boards the same way, so a bucket of the two\ndivides readings of one sample set. A board that is not mining reports an\nideal of zero. It has no hourly rollup, so it is retained only in the raw\ntier; a Frigate release without it refuses the metric.\n - TIME_SERIES_METRIC_UECC_ERRORS: Uncorrectable ECC errors per bucket, summed over ASICs and all three UECC\ncounters, from opt-in ASIC debug-health samples. A sample's delta counts\nin the bucket of the sample; samples without a delta (a new debug-health\nsession, a counter reset, a first baseline) and samples whose baseline\nprecedes the board's previous sample count nothing, so a counter reset is\nnever a negative delta. avg, min and max all carry the bucket's sum, count\nis the ASIC samples counted, reporting contributors are boards with a\ncounted delta and expected contributors are boards with any sample in the\nbucket. A bucket with no counted delta is omitted. A Frigate that does not\nsample ASIC debug health refuses the metric with FAILED_PRECONDITION; a\nrelease without it refuses it as an unknown metric.\n - TIME_SERIES_METRIC_FIRMWARE_RESTARTS: Firmware restarts per bucket, detected from health-row firmware uptimes by\nthe same rule as HashboardFirmwareRestarts and dated by the estimated boot\ntime. A restart is counted once, whatever the bucket width, so the sums\nnever go negative across a restart or power cycle. avg, min and max all\ncarry the bucket's count, count is the health samples read (at least one\nwhen the bucket holds a restart), reporting contributors are boards with a\nknown uptime or a restart in the bucket. A bucket with neither is omitted,\nand a bucket with uptimes and no restart is a measured zero. A release\nwithout it refuses it as an unknown metric.",
       "enum": [
         "TIME_SERIES_METRIC_UNSPECIFIED",
         "TIME_SERIES_METRIC_HASHRATE",
@@ -10203,7 +10853,10 @@
         "TIME_SERIES_METRIC_PLANT_INSIDE_AMBIENT_HUMIDITY",
         "TIME_SERIES_METRIC_PLANT_OUTSIDE_AMBIENT_TEMPERATURE",
         "TIME_SERIES_METRIC_PLANT_OUTSIDE_AMBIENT_HUMIDITY",
-        "TIME_SERIES_METRIC_ASIC_TEMPERATURE"
+        "TIME_SERIES_METRIC_ASIC_TEMPERATURE",
+        "TIME_SERIES_METRIC_HASHRATE_IDEAL",
+        "TIME_SERIES_METRIC_UECC_ERRORS",
+        "TIME_SERIES_METRIC_FIRMWARE_RESTARTS"
       ],
       "type": "string"
     },
@@ -10475,6 +11128,10 @@
         "portId": {
           "type": "string"
         },
+        "previousMacAddress": {
+          "description": "Immediate previous occupant of this confirmed switch port. Omitted when\ncurrent physical observations do not establish the association.",
+          "type": "string"
+        },
         "queued": {
           "type": "boolean"
         },
@@ -10668,7 +11325,7 @@
   "info": {
     "description": "Latest MDK v2 REST contract. Device support depends on product and firmware version.",
     "title": "Proto MDK v2",
-    "version": "2-86148743bfb7d20f"
+    "version": "2-f352383fc9173a67"
   },
   "paths": {
     "/api/v2/alerts": {
@@ -11728,7 +12385,7 @@
             "type": "string"
           },
           {
-            "description": "server_id optionally selects which Proto container firmware node owns task_id. Empty means\nthe connected node, preserving pre-cluster behavior.",
+            "description": "server_id optionally selects which Frigate node owns task_id. Empty means\nthe connected node, preserving pre-cluster behavior.",
             "in": "query",
             "name": "serverId",
             "required": false,
@@ -11766,7 +12423,7 @@
             "type": "string"
           },
           {
-            "description": "server_id optionally selects which Proto container firmware node owns task_id. Empty means\nthe connected node, preserving pre-cluster behavior.",
+            "description": "server_id optionally selects which Frigate node owns task_id. Empty means\nthe connected node, preserving pre-cluster behavior.",
             "in": "query",
             "name": "serverId",
             "required": false,
@@ -11927,6 +12584,88 @@
         "summary": "CommitFirmwareArtifactUpload validates and caches a complete upload,\nexactly like the final step of UploadFirmwareArtifact. An incomplete\nupload is refused without discarding received bytes.",
         "tags": [
           "Firmware",
+          "CT1"
+        ]
+      }
+    },
+    "/api/v2/hashboard-events": {
+      "get": {
+        "operationId": "HashboardService_ListHashboardEvents",
+        "parameters": [
+          {
+            "collectionFormat": "multi",
+            "description": "identifiers selects CT1 hashboards by MAC address or serial number, at\nmost 320. Empty selects every board this container knows, of which at\nmost 320 are read.",
+            "in": "query",
+            "items": {
+              "type": "string"
+            },
+            "name": "identifiers",
+            "required": false,
+            "type": "array"
+          },
+          {
+            "format": "date-time",
+            "in": "query",
+            "name": "window.start",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "format": "date-time",
+            "in": "query",
+            "name": "window.end",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "collectionFormat": "multi",
+            "description": "types keeps only these kinds; empty keeps every kind. Kinds are applied\nbefore limit, so matched counts only kept events.\n\n - HASHBOARD_EVENT_TYPE_STACK_DROPOUT: A stack that hashed earlier in the mining session, at session start or\nafter joining later, stopped hashing.\n - HASHBOARD_EVENT_TYPE_READY_RECOVERY: A bounded READY recovery episode; see HashboardEvent.recovery_episode.\n - HASHBOARD_EVENT_TYPE_POWER_RECOVERY: An automatic PDU power-recovery cycle or capture-only notice that named\nthis board as a trigger; see HashboardEvent.recovery_episode.\n - HASHBOARD_EVENT_TYPE_FIRMWARE_FLASH: A hashboard firmware flash outcome; see HashboardEvent.firmware_flash.",
+            "in": "query",
+            "items": {
+              "enum": [
+                "HASHBOARD_EVENT_TYPE_UNSPECIFIED",
+                "HASHBOARD_EVENT_TYPE_MINING_STATE_CHANGE",
+                "HASHBOARD_EVENT_TYPE_ERROR",
+                "HASHBOARD_EVENT_TYPE_WARNING",
+                "HASHBOARD_EVENT_TYPE_ISOLATION",
+                "HASHBOARD_EVENT_TYPE_LAST_SHUTDOWN",
+                "HASHBOARD_EVENT_TYPE_STACK_DROPOUT",
+                "HASHBOARD_EVENT_TYPE_READY_RECOVERY",
+                "HASHBOARD_EVENT_TYPE_POWER_RECOVERY",
+                "HASHBOARD_EVENT_TYPE_FIRMWARE_FLASH"
+              ],
+              "type": "string"
+            },
+            "name": "types",
+            "required": false,
+            "type": "array"
+          },
+          {
+            "description": "limit bounds the events returned, newest first. The server defaults it\nto 100 and caps it at 500.",
+            "format": "int64",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v2ListHashboardEventsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "summary": "ListHashboardEvents returns many hashboards' events in one read: the\nlisted boards, or every board this container knows, over one window. It\nkeeps only the requested kinds before its row limit and counts what it\nkept, so a reader can say how many events it did not receive. It reads\nthe same shared state as GetHashboardEvents and answers on either HA\nnode. It is a CT1 extension sent only to a Frigate that advertises it.",
+        "tags": [
+          "Hashboards",
           "CT1"
         ]
       }
@@ -12420,6 +13159,78 @@
             }
           }
         },
+        "tags": [
+          "Mining groups",
+          "CT1"
+        ]
+      }
+    },
+    "/api/v2/mining-groups/boards/{macAddress}/previous-ownership": {
+      "get": {
+        "operationId": "MiningGroupService_GetMiningGroupBoardPreviousOwnership",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "macAddress",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v2GetMiningGroupBoardPreviousOwnershipResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "summary": "GetMiningGroupBoardPreviousOwnership reads the latest closed ownership of\na predecessor MAC with no current membership.",
+        "tags": [
+          "Mining groups",
+          "CT1"
+        ]
+      }
+    },
+    "/api/v2/mining-groups/by-id/{groupId}/board-removals": {
+      "post": {
+        "operationId": "MiningGroupService_PrepareMiningGroupBoardRemoval",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "groupId",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "in": "body",
+            "name": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/MiningGroupServicePrepareMiningGroupBoardRemovalBody"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v2PrepareMiningGroupBoardRemovalResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "summary": "PrepareMiningGroupBoardRemoval starts a durable stop operation for one\ncurrent membership. Poll the returned operation before physical removal.",
         "tags": [
           "Mining groups",
           "CT1"
@@ -14279,7 +15090,7 @@
             }
           }
         },
-        "summary": "SetContainerSetpoint writes one analog tank/container setpoint and echoes\nthe applied value. Temperature setpoints are Celsius. Proto container firmware validates\nonly the finite float32 wire representation; the PLC owns operational\nlimits and final command acceptance. CT1 only.",
+        "summary": "SetContainerSetpoint writes one analog tank/container setpoint and echoes\nthe applied value. Temperature setpoints are Celsius. Frigate validates\nonly the finite float32 wire representation; the PLC owns operational\nlimits and final command acceptance. CT1 only.",
         "tags": [
           "Power",
           "CT1"
@@ -14448,7 +15259,7 @@
             }
           }
         },
-        "summary": "CyclePowerFeed disables one enabled container power feed, holds it off for\n30 seconds, and restores it as one durable Proto container firmware-owned operation. The\nrestore survives disconnects, restart, and HA handoff. CT1 only.",
+        "summary": "CyclePowerFeed disables one enabled container power feed, holds it off for\n30 seconds, and restores it as one durable Frigate-owned operation. The\nrestore survives disconnects, restart, and HA handoff. CT1 only.",
         "tags": [
           "Power",
           "CT1"
@@ -14943,6 +15754,21 @@
             "description": "Blank preserves the legacy local-only lookup during rolling deployment.",
             "in": "query",
             "name": "serverId",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "description": "point_results_page_size, when greater than zero, asks for one page of\nthe task's point results in canonical order (point index, then board\nMAC address). The server returns at most 512 results and at most 48 KiB\nof encoded results per page, whichever is reached first, and at least\none result while any remain. Zero keeps the unpaged answer, which is\ncapped at 2048 results and 256 KiB and sets point_results_truncated when\nthe cap dropped results.",
+            "format": "int64",
+            "in": "query",
+            "name": "pointResultsPageSize",
+            "required": false,
+            "type": "integer"
+          },
+          {
+            "description": "point_results_page_token continues from a previous page's\npoint_results_next_page_token. It is opaque, and a server refuses it\nwith ABORTED when the task's point results no longer match the digest\nthe token was issued for.",
+            "in": "query",
+            "name": "pointResultsPageToken",
             "required": false,
             "type": "string"
           }
@@ -15742,7 +16568,7 @@
             }
           }
         },
-        "summary": "GetUnlockStatus returns the R2 hardware lock status. CT1 Proto container firmware servers\ndo not implement this R2-only RPC. Implementations without an authoritative\nhardware observation must report LOCK_STATE_UNKNOWN, never infer UNLOCKED.",
+        "summary": "GetUnlockStatus returns the R2 hardware lock status. CT1 Frigate servers\ndo not implement this R2-only RPC. Implementations without an authoritative\nhardware observation must report LOCK_STATE_UNKNOWN, never infer UNLOCKED.",
         "tags": [
           "System",
           "R2"
@@ -16090,7 +16916,7 @@
             }
           }
         },
-        "summary": "QueryTankSensorHistory reads source-identified C1 acquisitions from the\nowning Proto container firmware's durable PostgreSQL/TimescaleDB store.",
+        "summary": "QueryTankSensorHistory reads source-identified C1 acquisitions from the\nowning Frigate's durable PostgreSQL/TimescaleDB store.",
         "tags": [
           "Telemetry"
         ]
@@ -16144,6 +16970,67 @@
         },
         "tags": [
           "Telemetry"
+        ]
+      }
+    },
+    "/api/v2/telemetry/hashboards/states-as-of": {
+      "get": {
+        "operationId": "TelemetryService_GetHashboardStatesAsOf",
+        "parameters": [
+          {
+            "collectionFormat": "multi",
+            "description": "identifiers are CT1 MAC addresses or serial numbers, at most 320. A\nrepeated identifier is answered once.",
+            "in": "query",
+            "items": {
+              "type": "string"
+            },
+            "name": "identifiers",
+            "required": false,
+            "type": "array"
+          },
+          {
+            "description": "at is the moment to read; a sample recorded at or before it answers.",
+            "format": "date-time",
+            "in": "query",
+            "name": "at",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "description": "state_max_age_seconds is how far before at the health sample may lie,\n1 to 3600; 0 means 300.",
+            "format": "int64",
+            "in": "query",
+            "name": "stateMaxAgeSeconds",
+            "required": false,
+            "type": "integer"
+          },
+          {
+            "description": "asic_count_max_age_seconds is how far before at the ASIC snapshot may lie,\n1 to 3600; 0 means 900. Frigate writes a durable ASIC snapshot of each\nmining board every collection.asic_snapshot_interval (10 minutes by\ndefault).",
+            "format": "int64",
+            "in": "query",
+            "name": "asicCountMaxAgeSeconds",
+            "required": false,
+            "type": "integer"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v2GetHashboardStatesAsOfResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "summary": "GetHashboardStatesAsOf reads, for a bounded set of CT1 hashboards, the\nfirmware mining state each board recorded in its latest health sample at\nor before a time and the ASIC count of its latest durable ASIC snapshot at\nor before it, each with the time it was recorded and only within an age\nlimit. It reads retained shared history only, so either Frigate of an HA\npair answers for every board, and it never reaches hardware. A Frigate\nadvertises it in TunnelHello.mdk_methods; an older one does not have it.",
+        "tags": [
+          "Telemetry",
+          "CT1"
         ]
       }
     },
@@ -16356,11 +17243,13 @@
           },
           {
             "default": "SHARE_QUALITY_HISTORY_GROUPING_UNSPECIFIED",
+            "description": " - SHARE_QUALITY_HISTORY_GROUPING_MINING_GROUP: Rows per hosted mining group, keyed by group ID, from the hourly group\nshare rollup. It does not accept identifier or pool_id.",
             "enum": [
               "SHARE_QUALITY_HISTORY_GROUPING_UNSPECIFIED",
               "SHARE_QUALITY_HISTORY_GROUPING_TOTAL",
               "SHARE_QUALITY_HISTORY_GROUPING_BOARD",
-              "SHARE_QUALITY_HISTORY_GROUPING_POOL"
+              "SHARE_QUALITY_HISTORY_GROUPING_POOL",
+              "SHARE_QUALITY_HISTORY_GROUPING_MINING_GROUP"
             ],
             "in": "query",
             "name": "grouping",
@@ -16379,6 +17268,13 @@
             "name": "poolId",
             "required": false,
             "type": "integer"
+          },
+          {
+            "description": "Restricts SHARE_QUALITY_HISTORY_GROUPING_MINING_GROUP to one group.",
+            "in": "query",
+            "name": "miningGroupId",
+            "required": false,
+            "type": "string"
           }
         ],
         "responses": {
@@ -16425,6 +17321,13 @@
             "name": "identifier",
             "required": false,
             "type": "string"
+          },
+          {
+            "description": "Opt in to by_mining_group. The default false keeps the response and its\ndatabase cost unchanged for existing callers.",
+            "in": "query",
+            "name": "includeMiningGroups",
+            "required": false,
+            "type": "boolean"
           }
         ],
         "responses": {
@@ -16453,7 +17356,7 @@
         "parameters": [
           {
             "default": "TIME_SERIES_METRIC_UNSPECIFIED",
-            "description": " - TIME_SERIES_METRIC_PLANT_INLET_TEMPERATURE: Plant metrics are container-scoped and ignore the identifier field.\n - TIME_SERIES_METRIC_PLANT_PHASE_POWER: Component metrics require identifier to select a phase, distribution\nunit, fan, or power feed.\n - TIME_SERIES_METRIC_TEMPERATURE_SENSOR: Sensor-specific board or PSU temperature history. Requests must include a\nTemperatureSeriesSelector; the legacy TEMPERATURE metric remains the\naggregate across every board sensor.\n - TIME_SERIES_METRIC_ASIC_TEMPERATURE: Each board's mean ASIC die temperature from its recent ASIC frames,\nseparate from the board sensors that TEMPERATURE aggregates. Without an\nidentifier the buckets pool every reporting board. It has no hourly\nrollup, so it is retained only in the raw tier.",
+            "description": " - TIME_SERIES_METRIC_PLANT_INLET_TEMPERATURE: Plant metrics are container-scoped and ignore the identifier field.\n - TIME_SERIES_METRIC_PLANT_PHASE_POWER: Component metrics require identifier to select a phase, distribution\nunit, fan, or power feed.\n - TIME_SERIES_METRIC_TEMPERATURE_SENSOR: Sensor-specific board or PSU temperature history. Requests must include a\nTemperatureSeriesSelector; the legacy TEMPERATURE metric remains the\naggregate across every board sensor.\n - TIME_SERIES_METRIC_ASIC_TEMPERATURE: Each board's mean ASIC die temperature from its recent ASIC frames,\nseparate from the board sensors that TEMPERATURE aggregates. Without an\nidentifier the buckets pool every reporting board. It has no hourly\nrollup, so it is retained only in the raw tier.\n - TIME_SERIES_METRIC_HASHRATE_IDEAL: Each board's firmware-reported ideal hashrate: what its ASICs should hash\nat their current frequencies. It is read from the same health samples as\nHASHRATE and sums across boards the same way, so a bucket of the two\ndivides readings of one sample set. A board that is not mining reports an\nideal of zero. It has no hourly rollup, so it is retained only in the raw\ntier; a Frigate release without it refuses the metric.\n - TIME_SERIES_METRIC_UECC_ERRORS: Uncorrectable ECC errors per bucket, summed over ASICs and all three UECC\ncounters, from opt-in ASIC debug-health samples. A sample's delta counts\nin the bucket of the sample; samples without a delta (a new debug-health\nsession, a counter reset, a first baseline) and samples whose baseline\nprecedes the board's previous sample count nothing, so a counter reset is\nnever a negative delta. avg, min and max all carry the bucket's sum, count\nis the ASIC samples counted, reporting contributors are boards with a\ncounted delta and expected contributors are boards with any sample in the\nbucket. A bucket with no counted delta is omitted. A Frigate that does not\nsample ASIC debug health refuses the metric with FAILED_PRECONDITION; a\nrelease without it refuses it as an unknown metric.\n - TIME_SERIES_METRIC_FIRMWARE_RESTARTS: Firmware restarts per bucket, detected from health-row firmware uptimes by\nthe same rule as HashboardFirmwareRestarts and dated by the estimated boot\ntime. A restart is counted once, whatever the bucket width, so the sums\nnever go negative across a restart or power cycle. avg, min and max all\ncarry the bucket's count, count is the health samples read (at least one\nwhen the bucket holds a restart), reporting contributors are boards with a\nknown uptime or a restart in the bucket. A bucket with neither is omitted,\nand a bucket with uptimes and no restart is a measured zero. A release\nwithout it refuses it as an unknown metric.",
             "enum": [
               "TIME_SERIES_METRIC_UNSPECIFIED",
               "TIME_SERIES_METRIC_HASHRATE",
@@ -16516,7 +17419,10 @@
               "TIME_SERIES_METRIC_PLANT_INSIDE_AMBIENT_HUMIDITY",
               "TIME_SERIES_METRIC_PLANT_OUTSIDE_AMBIENT_TEMPERATURE",
               "TIME_SERIES_METRIC_PLANT_OUTSIDE_AMBIENT_HUMIDITY",
-              "TIME_SERIES_METRIC_ASIC_TEMPERATURE"
+              "TIME_SERIES_METRIC_ASIC_TEMPERATURE",
+              "TIME_SERIES_METRIC_HASHRATE_IDEAL",
+              "TIME_SERIES_METRIC_UECC_ERRORS",
+              "TIME_SERIES_METRIC_FIRMWARE_RESTARTS"
             ],
             "in": "query",
             "name": "metric",
@@ -16663,7 +17569,7 @@
       "name": "Manufacturing"
     },
     {
-      "description": "Allowlisted live Proto container firmware guardrail and recovery policy.",
+      "description": "Allowlisted live Frigate guardrail and recovery policy.",
       "name": "Operational policy"
     },
     {

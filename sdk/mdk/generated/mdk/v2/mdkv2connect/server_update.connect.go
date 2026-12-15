@@ -75,14 +75,21 @@ const (
 // ServerUpdateServiceClient is a client for the mdk.v2.ServerUpdateService service.
 type ServerUpdateServiceClient interface {
 	GetServerUpdateSupport(context.Context, *connect.Request[v2.GetServerUpdateSupportRequest]) (*connect.Response[v2.GetServerUpdateSupportResponse], error)
+	// Closing the stream commits the upload. A SELF ProtoOS stream refused at
+	// that point must be uploaded again. For a lost reply, retry Begin with
+	// the same manifest to check the acknowledged offset.
 	StageServerUpdate(context.Context) *connect.ClientStreamForClient[v2.StageServerUpdateRequest, v2.StageServerUpdateResponse]
-	// The additive unary staging surface is instance-scoped over the tunnel and
-	// lets Flotilla resume an acknowledged partial package after reconnecting.
+	// Resume at next_offset. For either ProtoOS mode an exact retry after the
+	// helper took the package returns the full offset without reinstallation.
+	// A full offset alone does not prove acceptance: repeat Commit to confirm.
+	// An expired upload that never entered the queue starts at offset zero.
 	BeginServerUpdateStage(context.Context, *connect.Request[v2.BeginServerUpdateStageRequest]) (*connect.Response[v2.BeginServerUpdateStageResponse], error)
 	AppendServerUpdateStage(context.Context, *connect.Request[v2.AppendServerUpdateStageRequest]) (*connect.Response[v2.AppendServerUpdateStageResponse], error)
 	CommitServerUpdateStage(context.Context, *connect.Request[v2.CommitServerUpdateStageRequest]) (*connect.Response[v2.CommitServerUpdateStageResponse], error)
+	// A committed SELF ProtoOS install cannot be withdrawn. Abort returns
+	// UPDATE_ACTIVE_JOB while the job is queued or claimed.
 	AbortServerUpdateStage(context.Context, *connect.Request[v2.AbortServerUpdateStageRequest]) (*connect.Response[v2.AbortServerUpdateStageResponse], error)
-	// StartServerUpdate begins a self-coordinated rollout of a package that is
+	// StartServerUpdate begins a self-coordinated rollout of a Frigate package
 	// already staged on every expected instance. The caller must have staged each
 	// instance with a manifest whose coordination is SERVER_UPDATE_COORDINATION_SELF
 	// and that carries the signed release statement. The rollout id is job_id.
@@ -90,7 +97,7 @@ type ServerUpdateServiceClient interface {
 	// google.rpc.ErrorInfo in domain mdk.v2.frigate with one of the UPDATE_*
 	// reasons documented on ServerUpdateRollout.error_code.
 	StartServerUpdate(context.Context, *connect.Request[v2.StartServerUpdateRequest]) (*connect.Response[v2.StartServerUpdateResponse], error)
-	// GetServerUpdateStatus returns the shared rollout state. While Proto container firmware is
+	// GetServerUpdateStatus returns the shared rollout state. While Frigate is
 	// stopped for an update the response may be served by the maintenance
 	// service, which sets served_by_maintenance.
 	GetServerUpdateStatus(context.Context, *connect.Request[v2.GetServerUpdateStatusRequest]) (*connect.Response[v2.GetServerUpdateStatusResponse], error)
@@ -234,14 +241,21 @@ func (c *serverUpdateServiceClient) CancelServerUpdate(ctx context.Context, req 
 // ServerUpdateServiceHandler is an implementation of the mdk.v2.ServerUpdateService service.
 type ServerUpdateServiceHandler interface {
 	GetServerUpdateSupport(context.Context, *connect.Request[v2.GetServerUpdateSupportRequest]) (*connect.Response[v2.GetServerUpdateSupportResponse], error)
+	// Closing the stream commits the upload. A SELF ProtoOS stream refused at
+	// that point must be uploaded again. For a lost reply, retry Begin with
+	// the same manifest to check the acknowledged offset.
 	StageServerUpdate(context.Context, *connect.ClientStream[v2.StageServerUpdateRequest]) (*connect.Response[v2.StageServerUpdateResponse], error)
-	// The additive unary staging surface is instance-scoped over the tunnel and
-	// lets Flotilla resume an acknowledged partial package after reconnecting.
+	// Resume at next_offset. For either ProtoOS mode an exact retry after the
+	// helper took the package returns the full offset without reinstallation.
+	// A full offset alone does not prove acceptance: repeat Commit to confirm.
+	// An expired upload that never entered the queue starts at offset zero.
 	BeginServerUpdateStage(context.Context, *connect.Request[v2.BeginServerUpdateStageRequest]) (*connect.Response[v2.BeginServerUpdateStageResponse], error)
 	AppendServerUpdateStage(context.Context, *connect.Request[v2.AppendServerUpdateStageRequest]) (*connect.Response[v2.AppendServerUpdateStageResponse], error)
 	CommitServerUpdateStage(context.Context, *connect.Request[v2.CommitServerUpdateStageRequest]) (*connect.Response[v2.CommitServerUpdateStageResponse], error)
+	// A committed SELF ProtoOS install cannot be withdrawn. Abort returns
+	// UPDATE_ACTIVE_JOB while the job is queued or claimed.
 	AbortServerUpdateStage(context.Context, *connect.Request[v2.AbortServerUpdateStageRequest]) (*connect.Response[v2.AbortServerUpdateStageResponse], error)
-	// StartServerUpdate begins a self-coordinated rollout of a package that is
+	// StartServerUpdate begins a self-coordinated rollout of a Frigate package
 	// already staged on every expected instance. The caller must have staged each
 	// instance with a manifest whose coordination is SERVER_UPDATE_COORDINATION_SELF
 	// and that carries the signed release statement. The rollout id is job_id.
@@ -249,7 +263,7 @@ type ServerUpdateServiceHandler interface {
 	// google.rpc.ErrorInfo in domain mdk.v2.frigate with one of the UPDATE_*
 	// reasons documented on ServerUpdateRollout.error_code.
 	StartServerUpdate(context.Context, *connect.Request[v2.StartServerUpdateRequest]) (*connect.Response[v2.StartServerUpdateResponse], error)
-	// GetServerUpdateStatus returns the shared rollout state. While Proto container firmware is
+	// GetServerUpdateStatus returns the shared rollout state. While Frigate is
 	// stopped for an update the response may be served by the maintenance
 	// service, which sets served_by_maintenance.
 	GetServerUpdateStatus(context.Context, *connect.Request[v2.GetServerUpdateStatusRequest]) (*connect.Response[v2.GetServerUpdateStatusResponse], error)

@@ -27,21 +27,18 @@ fake-proto-rig simulator is updated for the `lines=0` and `message` changes.
 
 - Published mirror: btc-mining/proto-api
   - Source path: `mdk/v2/spec-all.json`
-  - Specification version: `2-86148743bfb7d20f`
-  - Mirror commit SHA: 0b9f5ca18d7ec1e98ecd0bf96ee1b3ec8412a753
-  - SHA-256: `acb1393b539e7496af93cf295ebc94314dce97388d1a488f08ce7689dedf2480`
-  - Extraction Date: 2026-11-28
-- Contract source: Frigate [PR #1090](https://github.com/btc-mining/frigate/pull/1090)
+  - Specification version: `2-f352383fc9173a67`
+  - Mirror commit SHA: 1ad5b2a3b7db85d25a4c0426097babafbf50030f
+  - SHA-256: `218a7bdc95eeb18c49fa5ce4223165593e9c62be15d775ca8310479fc0c75908`
+  - Extraction Date: 2026-12-15
+- Contract source: Frigate (private)
   - Source path: `proto/mdk/v2/`
-  - Commit SHA: 41756dc6e26ce0dccc594d7794f1ca3a107d4192
-  - Commit Date: 2026-11-27
+  - Commit SHA: cd79f9e19d29f43cc76a86bb9da5409514d73d16
+  - Commit Date: 2026-12-15
 
-`openapi/MDK-v2-API.json` is the published `spec-all.json` with one change:
-descriptions say `Proto container firmware` where the publication says
-`Frigate`. The SHA-256 above is that of the published file.
-The Frigate export at the commit above reproduces the mirror's checksum
-manifest. The vendored protobuf files come from the same Frigate commit and
-have the same change.
+The Frigate export at this commit matches all three checksums in the mirror's
+`mdk/v2/source.json`. The SHA-256 above identifies the published `spec-all.json`.
+The protobuf sources also include RPCs that have no REST route.
 
 The snapshot documents the protobuf-first `/api/v2/...` REST/JSON gateway.
 ProtoOS generates a private TypeScript client from it under the MDK v2 adapter,
@@ -87,9 +84,8 @@ To update the MDK v2 API specification:
    at a candidate Frigate `main` commit and confirm that
    `gen/mdkv2-public/source.json` matches the mirror's `source.json`
 3. Copy that commit's `proto/mdk/v2` sources to `sdk/mdk/proto/mdk/v2` and
-   update the pin in `sdk/mdk/README.md`
-4. Replace the name in both vendored copies with the command in
-   `sdk/mdk/README.md`
+   update the pin in `sdk/mdk/README.md` and `docs/development/ct1-grpc.md`
+4. Verify that the copied files match the sources before you regenerate.
 5. Update this VERSION.md with the mirror version, both commit SHAs, and dates
 6. Regenerate the dependent generated code:
    - Client: `cd client && npm run generate-api-types`

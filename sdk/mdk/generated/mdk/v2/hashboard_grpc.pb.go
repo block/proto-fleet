@@ -31,6 +31,7 @@ const (
 	HashboardService_SetIdentifyLED_FullMethodName           = "/mdk.v2.HashboardService/SetIdentifyLED"
 	HashboardService_ListRecoveryEvidence_FullMethodName     = "/mdk.v2.HashboardService/ListRecoveryEvidence"
 	HashboardService_GetRecoveryEvidence_FullMethodName      = "/mdk.v2.HashboardService/GetRecoveryEvidence"
+	HashboardService_ListHashboardEvents_FullMethodName      = "/mdk.v2.HashboardService/ListHashboardEvents"
 )
 
 // HashboardServiceClient is the client API for HashboardService service.
@@ -72,6 +73,13 @@ type HashboardServiceClient interface {
 	// GetRecoveryEvidence returns one recovery evidence snapshot, including its
 	// bounded JSON payload.
 	GetRecoveryEvidence(ctx context.Context, in *GetRecoveryEvidenceRequest, opts ...grpc.CallOption) (*GetRecoveryEvidenceResponse, error)
+	// ListHashboardEvents returns many hashboards' events in one read: the
+	// listed boards, or every board this container knows, over one window. It
+	// keeps only the requested kinds before its row limit and counts what it
+	// kept, so a reader can say how many events it did not receive. It reads
+	// the same shared state as GetHashboardEvents and answers on either HA
+	// node. It is a CT1 extension sent only to a Frigate that advertises it.
+	ListHashboardEvents(ctx context.Context, in *ListHashboardEventsRequest, opts ...grpc.CallOption) (*ListHashboardEventsResponse, error)
 }
 
 type hashboardServiceClient struct {
@@ -181,6 +189,15 @@ func (c *hashboardServiceClient) GetRecoveryEvidence(ctx context.Context, in *Ge
 	return out, nil
 }
 
+func (c *hashboardServiceClient) ListHashboardEvents(ctx context.Context, in *ListHashboardEventsRequest, opts ...grpc.CallOption) (*ListHashboardEventsResponse, error) {
+	out := new(ListHashboardEventsResponse)
+	err := c.cc.Invoke(ctx, HashboardService_ListHashboardEvents_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // HashboardServiceServer is the server API for HashboardService service.
 // All implementations must embed UnimplementedHashboardServiceServer
 // for forward compatibility
@@ -220,6 +237,13 @@ type HashboardServiceServer interface {
 	// GetRecoveryEvidence returns one recovery evidence snapshot, including its
 	// bounded JSON payload.
 	GetRecoveryEvidence(context.Context, *GetRecoveryEvidenceRequest) (*GetRecoveryEvidenceResponse, error)
+	// ListHashboardEvents returns many hashboards' events in one read: the
+	// listed boards, or every board this container knows, over one window. It
+	// keeps only the requested kinds before its row limit and counts what it
+	// kept, so a reader can say how many events it did not receive. It reads
+	// the same shared state as GetHashboardEvents and answers on either HA
+	// node. It is a CT1 extension sent only to a Frigate that advertises it.
+	ListHashboardEvents(context.Context, *ListHashboardEventsRequest) (*ListHashboardEventsResponse, error)
 	mustEmbedUnimplementedHashboardServiceServer()
 }
 
@@ -259,6 +283,9 @@ func (UnimplementedHashboardServiceServer) ListRecoveryEvidence(context.Context,
 }
 func (UnimplementedHashboardServiceServer) GetRecoveryEvidence(context.Context, *GetRecoveryEvidenceRequest) (*GetRecoveryEvidenceResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetRecoveryEvidence not implemented")
+}
+func (UnimplementedHashboardServiceServer) ListHashboardEvents(context.Context, *ListHashboardEventsRequest) (*ListHashboardEventsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListHashboardEvents not implemented")
 }
 func (UnimplementedHashboardServiceServer) mustEmbedUnimplementedHashboardServiceServer() {}
 
@@ -471,6 +498,24 @@ func _HashboardService_GetRecoveryEvidence_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HashboardService_ListHashboardEvents_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListHashboardEventsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HashboardServiceServer).ListHashboardEvents(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HashboardService_ListHashboardEvents_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HashboardServiceServer).ListHashboardEvents(ctx, req.(*ListHashboardEventsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // HashboardService_ServiceDesc is the grpc.ServiceDesc for HashboardService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -521,6 +566,10 @@ var HashboardService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetRecoveryEvidence",
 			Handler:    _HashboardService_GetRecoveryEvidence_Handler,
+		},
+		{
+			MethodName: "ListHashboardEvents",
+			Handler:    _HashboardService_ListHashboardEvents_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

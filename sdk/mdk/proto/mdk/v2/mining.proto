@@ -220,6 +220,7 @@ message GetMiningStatusResponse {
   double efficiency = 8;
   bool mining = 9;
   map<string, int32> boards_by_state = 10;
+  // Fraction accepted among recent pool share outcomes. CT1 excludes local submit failures.
   double share_acceptance_rate = 11;
   MiningOperatingState operating_state = 12;
   optional double average_asic_temperature_c = 13;
@@ -286,6 +287,14 @@ message GetTargetPowerResponse {
   PerformanceMode performance_mode = 5;
   optional bool balance_bays = 6;
   optional bool hash_on_disconnect = 7;
+  // curtailment_percent is the percentage of curtailment_reference_watts that
+  // produced watts, present only while the effective target comes from a
+  // percentage (an MQTT curtailment source) rather than a watt setting. A
+  // Frigate that does not report it omits it, which means not reported.
+  optional double curtailment_percent = 8;
+  // curtailment_reference_watts is the 100 percent reference the percentage
+  // is applied to, present together with curtailment_percent.
+  optional double curtailment_reference_watts = 9;
 }
 
 message SetTargetPowerRequest {

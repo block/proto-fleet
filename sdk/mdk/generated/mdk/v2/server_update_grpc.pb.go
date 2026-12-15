@@ -37,14 +37,21 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type ServerUpdateServiceClient interface {
 	GetServerUpdateSupport(ctx context.Context, in *GetServerUpdateSupportRequest, opts ...grpc.CallOption) (*GetServerUpdateSupportResponse, error)
+	// Closing the stream commits the upload. A SELF ProtoOS stream refused at
+	// that point must be uploaded again. For a lost reply, retry Begin with
+	// the same manifest to check the acknowledged offset.
 	StageServerUpdate(ctx context.Context, opts ...grpc.CallOption) (ServerUpdateService_StageServerUpdateClient, error)
-	// The additive unary staging surface is instance-scoped over the tunnel and
-	// lets Flotilla resume an acknowledged partial package after reconnecting.
+	// Resume at next_offset. For either ProtoOS mode an exact retry after the
+	// helper took the package returns the full offset without reinstallation.
+	// A full offset alone does not prove acceptance: repeat Commit to confirm.
+	// An expired upload that never entered the queue starts at offset zero.
 	BeginServerUpdateStage(ctx context.Context, in *BeginServerUpdateStageRequest, opts ...grpc.CallOption) (*BeginServerUpdateStageResponse, error)
 	AppendServerUpdateStage(ctx context.Context, in *AppendServerUpdateStageRequest, opts ...grpc.CallOption) (*AppendServerUpdateStageResponse, error)
 	CommitServerUpdateStage(ctx context.Context, in *CommitServerUpdateStageRequest, opts ...grpc.CallOption) (*CommitServerUpdateStageResponse, error)
+	// A committed SELF ProtoOS install cannot be withdrawn. Abort returns
+	// UPDATE_ACTIVE_JOB while the job is queued or claimed.
 	AbortServerUpdateStage(ctx context.Context, in *AbortServerUpdateStageRequest, opts ...grpc.CallOption) (*AbortServerUpdateStageResponse, error)
-	// StartServerUpdate begins a self-coordinated rollout of a package that is
+	// StartServerUpdate begins a self-coordinated rollout of a Frigate package
 	// already staged on every expected instance. The caller must have staged each
 	// instance with a manifest whose coordination is SERVER_UPDATE_COORDINATION_SELF
 	// and that carries the signed release statement. The rollout id is job_id.
@@ -52,7 +59,7 @@ type ServerUpdateServiceClient interface {
 	// google.rpc.ErrorInfo in domain mdk.v2.frigate with one of the UPDATE_*
 	// reasons documented on ServerUpdateRollout.error_code.
 	StartServerUpdate(ctx context.Context, in *StartServerUpdateRequest, opts ...grpc.CallOption) (*StartServerUpdateResponse, error)
-	// GetServerUpdateStatus returns the shared rollout state. While Proto container firmware is
+	// GetServerUpdateStatus returns the shared rollout state. While Frigate is
 	// stopped for an update the response may be served by the maintenance
 	// service, which sets served_by_maintenance.
 	GetServerUpdateStatus(ctx context.Context, in *GetServerUpdateStatusRequest, opts ...grpc.CallOption) (*GetServerUpdateStatusResponse, error)
@@ -194,14 +201,21 @@ func (c *serverUpdateServiceClient) CancelServerUpdate(ctx context.Context, in *
 // for forward compatibility
 type ServerUpdateServiceServer interface {
 	GetServerUpdateSupport(context.Context, *GetServerUpdateSupportRequest) (*GetServerUpdateSupportResponse, error)
+	// Closing the stream commits the upload. A SELF ProtoOS stream refused at
+	// that point must be uploaded again. For a lost reply, retry Begin with
+	// the same manifest to check the acknowledged offset.
 	StageServerUpdate(ServerUpdateService_StageServerUpdateServer) error
-	// The additive unary staging surface is instance-scoped over the tunnel and
-	// lets Flotilla resume an acknowledged partial package after reconnecting.
+	// Resume at next_offset. For either ProtoOS mode an exact retry after the
+	// helper took the package returns the full offset without reinstallation.
+	// A full offset alone does not prove acceptance: repeat Commit to confirm.
+	// An expired upload that never entered the queue starts at offset zero.
 	BeginServerUpdateStage(context.Context, *BeginServerUpdateStageRequest) (*BeginServerUpdateStageResponse, error)
 	AppendServerUpdateStage(context.Context, *AppendServerUpdateStageRequest) (*AppendServerUpdateStageResponse, error)
 	CommitServerUpdateStage(context.Context, *CommitServerUpdateStageRequest) (*CommitServerUpdateStageResponse, error)
+	// A committed SELF ProtoOS install cannot be withdrawn. Abort returns
+	// UPDATE_ACTIVE_JOB while the job is queued or claimed.
 	AbortServerUpdateStage(context.Context, *AbortServerUpdateStageRequest) (*AbortServerUpdateStageResponse, error)
-	// StartServerUpdate begins a self-coordinated rollout of a package that is
+	// StartServerUpdate begins a self-coordinated rollout of a Frigate package
 	// already staged on every expected instance. The caller must have staged each
 	// instance with a manifest whose coordination is SERVER_UPDATE_COORDINATION_SELF
 	// and that carries the signed release statement. The rollout id is job_id.
@@ -209,7 +223,7 @@ type ServerUpdateServiceServer interface {
 	// google.rpc.ErrorInfo in domain mdk.v2.frigate with one of the UPDATE_*
 	// reasons documented on ServerUpdateRollout.error_code.
 	StartServerUpdate(context.Context, *StartServerUpdateRequest) (*StartServerUpdateResponse, error)
-	// GetServerUpdateStatus returns the shared rollout state. While Proto container firmware is
+	// GetServerUpdateStatus returns the shared rollout state. While Frigate is
 	// stopped for an update the response may be served by the maintenance
 	// service, which sets served_by_maintenance.
 	GetServerUpdateStatus(context.Context, *GetServerUpdateStatusRequest) (*GetServerUpdateStatusResponse, error)

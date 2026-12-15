@@ -110,7 +110,7 @@ func inWindow(at, start, end time.Time) bool { return !at.Before(start) && at.Be
 // boardEvents builds Frigate's merged event list. Like Frigate, error and
 // last-shutdown causes aggregate per cause within the window, counting health
 // samples, and the current isolation record is appended whatever the window.
-func (s *ContainerState) boardEvents(board *Hashboard, start, end time.Time) []*mdk.HashboardEvent {
+func (s *ContainerState) boardEvents(board *Hashboard, start, end time.Time) ([]*mdk.HashboardEvent, *mdk.HashboardEventSources) {
 	now := s.now()
 	end = minTime(end, now)
 	var events []*mdk.HashboardEvent
@@ -176,6 +176,25 @@ func (s *ContainerState) boardEvents(board *Hashboard, start, end time.Time) []*
 			Detail: fmt.Sprintf("error %s reported %d times", cause, agg.count),
 		})
 	}
+	sources := &mdk.HashboardEventSources{
+		RecoveryComplete:        boardHistoryScenario() != "evidence-unavailable",
+		FirmwareFlashesComplete: true,
+		FirmwareServersRead:     []string{s.ServerID},
+	}
+	if sources.RecoveryComplete {
+		for _, snapshot := range s.boardEvidence(board) {
+			if inWindow(snapshot.Summary.CapturedAt.AsTime(), start, end) {
+				events = append(events, recoveryEvent(snapshot.Summary))
+			}
+		}
+	}
+	for _, job := range s.firmware.jobs {
+		for _, target := range job.Targets {
+			if target.MacAddress == board.MAC && inWindow(target.UpdatedAt.AsTime(), start, end) {
+				events = append(events, firmwareFlashEvent(job, target))
+			}
+		}
+	}
 	sort.SliceStable(events, func(i, j int) bool { return events[i].GetTime().AsTime().Before(events[j].GetTime().AsTime()) })
 	if board.Isolated {
 		events = append(events, &mdk.HashboardEvent{
@@ -183,7 +202,50 @@ func (s *ContainerState) boardEvents(board *Hashboard, start, end time.Time) []*
 			IsolationReason: "isolated by operator", IsolatedBy: "proto-os", Detail: "hashboard is isolated",
 		})
 	}
-	return events
+	return events, sources
+}
+
+func recoveryEvent(summary *mdk.RecoveryEvidenceSummary) *mdk.HashboardEvent {
+	kind := mdk.HashboardEventType_HASHBOARD_EVENT_TYPE_POWER_RECOVERY
+	outcome := mdk.HashboardRecoveryOutcome_HASHBOARD_RECOVERY_OUTCOME_UNSPECIFIED
+	switch summary.Trigger {
+	case "ready_recovery":
+		kind = mdk.HashboardEventType_HASHBOARD_EVENT_TYPE_READY_RECOVERY
+		outcome = mdk.HashboardRecoveryOutcome_HASHBOARD_RECOVERY_OUTCOME_ENDED
+	case "power_recovery":
+		outcome = mdk.HashboardRecoveryOutcome_HASHBOARD_RECOVERY_OUTCOME_RESTORED
+	case "power_recovery_capture_only":
+		outcome = mdk.HashboardRecoveryOutcome_HASHBOARD_RECOVERY_OUTCOME_CAPTURE_ONLY
+	}
+	return &mdk.HashboardEvent{
+		Time: summary.CapturedAt, Type: kind,
+		RecoveryEpisode: &mdk.HashboardRecoveryEpisode{
+			EpisodeId: summary.EpisodeId, Causes: summary.Causes, Outcome: outcome, EvidenceCaptured: true,
+		},
+	}
+}
+
+func firmwareFlashEvent(job *mdk.FirmwareUpdate, target *mdk.FirmwareUpdateTarget) *mdk.HashboardEvent {
+	outcome := mdk.HashboardFirmwareFlashOutcome_HASHBOARD_FIRMWARE_FLASH_OUTCOME_UNSPECIFIED
+	switch target.Status {
+	case mdk.FirmwareTargetStatus_FIRMWARE_TARGET_STATUS_SUCCEEDED:
+		outcome = mdk.HashboardFirmwareFlashOutcome_HASHBOARD_FIRMWARE_FLASH_OUTCOME_SUCCEEDED
+	case mdk.FirmwareTargetStatus_FIRMWARE_TARGET_STATUS_SKIPPED_UP_TO_DATE:
+		outcome = mdk.HashboardFirmwareFlashOutcome_HASHBOARD_FIRMWARE_FLASH_OUTCOME_UP_TO_DATE
+	case mdk.FirmwareTargetStatus_FIRMWARE_TARGET_STATUS_FAILED:
+		outcome = mdk.HashboardFirmwareFlashOutcome_HASHBOARD_FIRMWARE_FLASH_OUTCOME_FAILED
+	case mdk.FirmwareTargetStatus_FIRMWARE_TARGET_STATUS_QUEUED, mdk.FirmwareTargetStatus_FIRMWARE_TARGET_STATUS_FLASHING:
+		if job.CompletedAt == nil {
+			outcome = mdk.HashboardFirmwareFlashOutcome_HASHBOARD_FIRMWARE_FLASH_OUTCOME_IN_PROGRESS
+		}
+	}
+	return &mdk.HashboardEvent{
+		Time: target.UpdatedAt, Type: mdk.HashboardEventType_HASHBOARD_EVENT_TYPE_FIRMWARE_FLASH,
+		FirmwareFlash: &mdk.HashboardFirmwareFlash{
+			TaskId: job.TaskId, ServerId: job.ServerId, Outcome: outcome, Reason: target.Reason,
+			FromVersion: target.FromVersion, ToVersion: target.ToVersion,
+		},
+	}
 }
 
 func (s *ContainerState) getHashboardEvents(req *mdk.GetHashboardEventsRequest) (*mdk.GetHashboardEventsResponse, error) {
@@ -203,9 +265,11 @@ func (s *ContainerState) getHashboardEvents(req *mdk.GetHashboardEventsRequest) 
 	if err != nil {
 		return nil, err
 	}
+	events, sources := s.boardEvents(board, start, end)
 	return &mdk.GetHashboardEventsResponse{
 		MacAddress:      board.MAC,
-		Events:          s.boardEvents(board, start, end),
+		Events:          events,
+		EventSources:    sources,
 		EffectiveWindow: &mdk.TimeRange{Start: timestamppb.New(start), End: timestamppb.New(end)},
 	}, nil
 }

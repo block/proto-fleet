@@ -112,6 +112,18 @@ service HashboardService {
     option (mdk.v2.product) = PRODUCT_CT1;
     option (google.api.http) = {get: "/api/v2/recovery-evidence/{evidence_id}"};
   }
+
+  // ListHashboardEvents returns many hashboards' events in one read: the
+  // listed boards, or every board this container knows, over one window. It
+  // keeps only the requested kinds before its row limit and counts what it
+  // kept, so a reader can say how many events it did not receive. It reads
+  // the same shared state as GetHashboardEvents and answers on either HA
+  // node. It is a CT1 extension sent only to a Frigate that advertises it.
+  rpc ListHashboardEvents(ListHashboardEventsRequest) returns (ListHashboardEventsResponse) {
+    option (mdk.v2.product) = PRODUCT_CT1;
+    option (mdk.v2.tunnel_access) = TUNNEL_ACCESS_READ;
+    option (google.api.http) = {get: "/api/v2/hashboard-events"};
+  }
 }
 
 // HashboardIdentifyLEDMode is the operator-requested identification LED mode.
@@ -134,7 +146,7 @@ message SetIdentifyLEDResponse {
 
 // PsuIdentity is manufacturer metadata for the shared power supply
 // identified by Hashboard.module_id. It is absent until compatible firmware
-// has reported and Proto container firmware has durably retained the details.
+// has reported and Frigate has durably retained the details.
 message PsuIdentity {
   string psu_type = 1;
   string vendor = 2;
@@ -208,6 +220,42 @@ message Hashboard {
   string asic_bin = 25;
   // psu_identity is durable module-level enrichment keyed by module_id.
   PsuIdentity psu_identity = 26;
+  // asic_silicon summarizes the board's persisted per-ASIC eFuse identity by
+  // lot and wafer. It is read from shared storage, so peer-owned boards carry
+  // it too. Absent means no identity has been persisted for the board, or the
+  // serving Frigate predates the field; it never means zero ASICs.
+  HashboardASICSilicon asic_silicon = 27;
+}
+
+// HashboardASICSilicon is a bounded board-level summary of decoded ASIC eFuse
+// identity. Lot and wafer identifiers are silicon identity and are comparable
+// across boards and containers.
+message HashboardASICSilicon {
+  // dominant_lot_id is the lot holding the most identified ASICs, ties broken
+  // by the lexically smallest lot.
+  string dominant_lot_id = 1;
+  // dominant_lot_asic_count is how many identified ASICs came from that lot.
+  uint32 dominant_lot_asic_count = 2;
+  // identified_asic_count counts persisted ASICs whose identity is valid and
+  // names a lot.
+  uint32 identified_asic_count = 3;
+  // recorded_asic_count counts every persisted ASIC row for the board,
+  // including invalid ones.
+  uint32 recorded_asic_count = 4;
+  // distinct_lot_count and distinct_wafer_count count every lot and every
+  // lot-qualified wafer among the identified ASICs.
+  uint32 distinct_lot_count = 5;
+  uint32 distinct_wafer_count = 6;
+  // wafers lists the lot-qualified wafers with the most identified ASICs, most
+  // first, at most eight. The first entry is the dominant wafer.
+  repeated HashboardASICWafer wafers = 7;
+}
+
+// HashboardASICWafer is one lot-qualified wafer's share of a board's ASICs.
+message HashboardASICWafer {
+  string lot_id = 1;
+  string wafer_id = 2;
+  uint32 asic_count = 3;
 }
 
 // HashboardRecovery is the shared HA-safe automatic READY retry state.
@@ -238,7 +286,7 @@ message HashboardLocation {
   // slot is the optional one-based R2 chassis slot.
   optional uint32 slot = 5;
   // hashboard_position is the resolved one-based board position within a CT1
-  // module. Values 1-3 are displayed as HB1-HB3. It is absent when Proto container firmware
+  // module. Values 1-3 are displayed as HB1-HB3. It is absent when Frigate
   // cannot place the board safely.
   optional uint32 hashboard_position = 6;
   // hashboard_position_source describes whether the resolved position came
@@ -376,9 +424,16 @@ message HashboardHealth {
   optional double maximum_asic_temperature_c = 22;
   // Observation time of the ASIC frame supplying the temperature summary.
   google.protobuf.Timestamp asic_temperature_observed_at = 23;
+  // Trailing-window uncorrectable ECC summary derived from opt-in ASIC
+  // debug-health samples. Absent from releases that do not publish it.
+  HashboardUECCSummary uecc_summary = 24;
+  // Firmware restarts detected from durable health rows over a trailing
+  // window. Absent until the serving node has read the whole window and from
+  // releases that do not publish it.
+  HashboardFirmwareRestarts firmware_restarts = 25;
 }
 
-// HashboardErrorCause identifies a firmware-reported or Proto container firmware-derived
+// HashboardErrorCause identifies a firmware-reported or Frigate-derived
 // hashboard error or warning cause.
 enum HashboardErrorCause {
   HASHBOARD_ERROR_CAUSE_UNSPECIFIED = 0;
@@ -407,7 +462,7 @@ enum HashboardErrorCause {
   HASHBOARD_ERROR_CAUSE_MC3_NO_STACK_RUNNING = 24;
   HASHBOARD_ERROR_CAUSE_MC3_RUNTIME_COMMS_BUSY_TIMEOUT = 25;
   HASHBOARD_ERROR_CAUSE_MC3_KNOWN_GOOD_STARTUP_DROP = 26;
-  // Proto container firmware derives thermal throttling from asic_thermal_throttle; firmware
+  // Frigate derives thermal throttling from asic_thermal_throttle; firmware
   // does not emit this value in its errors or warnings arrays.
   HASHBOARD_ERROR_CAUSE_ASIC_THERMAL_THROTTLING = 27;
   HASHBOARD_ERROR_CAUSE_STACK_ENUMERATION = 30;
@@ -417,7 +472,7 @@ enum HashboardErrorCause {
   // Firmware observed a stack transition from RUNNING to FAILED.
   HASHBOARD_ERROR_CAUSE_STACK_RUNTIME_FAILED = 33;
   HASHBOARD_ERROR_CAUSE_UNKNOWN_ERROR = 99;
-  // Proto container firmware derives a stack dropout warning when a stack that hashed in the
+  // Frigate derives a stack dropout warning when a stack that hashed in the
   // current mining session, whether enumerated at session start or joining
   // later, stops hashing while other stacks continue. The warning clears when
   // the stack hashes again. Firmware does not emit this value; it sits outside
@@ -447,10 +502,10 @@ message HashboardASICErrorState {
   double voltage = 2;
   double temperature = 3;
   HashboardVoltageDomain voltage_domain = 4;
-  // PhysicalPosition is the owning Proto container firmware's mapping of id onto the board's
+  // PhysicalPosition is the owning Frigate's mapping of id onto the board's
   // physical ASIC layout at capture time. Its index uses the same physical
   // index space as ASIC.index. It is absent when the layout could not
-  // resolve id unambiguously, from older Proto container firmware releases, and for latched
+  // resolve id unambiguously, from older Frigate releases, and for latched
   // last-shutdown errors whose firmware topology may predate the current one.
   HashboardASICPhysicalPosition physical_position = 5;
 }
@@ -467,7 +522,7 @@ message HashboardASICPhysicalPosition {
   uint32 stack_index = 3;
 }
 
-// HashboardHealthError is a firmware-reported or Proto container firmware-derived error or
+// HashboardHealthError is a firmware-reported or Frigate-derived error or
 // warning.
 message HashboardHealthError {
   HashboardErrorCause cause = 1;
@@ -499,7 +554,7 @@ message ASIC {
   optional int32 compact_index = 8;
   // debug_health is the newest sampled production debug-health observation
   // for this ASIC from the shared database, which may have been recorded by
-  // either HA node. It is absent when the Proto container firmware node serving this request
+  // either HA node. It is absent when the Frigate node serving this request
   // has opt-in production debug-health capture disabled (even if its HA peer
   // captures the board), when firmware does not publish debug-health frames,
   // when no sample is newer than three sample intervals, or when the newest
@@ -521,7 +576,7 @@ message ASICECCCounters {
 // ASICDebugHealth is one sampled firmware debug-health observation for one
 // ASIC: ECC counters and raw voltage-domain sensor readings.
 message ASICDebugHealth {
-  // observed_at is when Proto container firmware accepted the sampled firmware frame.
+  // observed_at is when Frigate accepted the sampled firmware frame.
   google.protobuf.Timestamp observed_at = 1;
   // ecc_total holds the cumulative firmware counters at observed_at.
   ASICECCCounters ecc_total = 2;
@@ -761,6 +816,13 @@ enum HashboardEventType {
   // A stack that hashed earlier in the mining session, at session start or
   // after joining later, stopped hashing.
   HASHBOARD_EVENT_TYPE_STACK_DROPOUT = 6;
+  // A bounded READY recovery episode; see HashboardEvent.recovery_episode.
+  HASHBOARD_EVENT_TYPE_READY_RECOVERY = 7;
+  // An automatic PDU power-recovery cycle or capture-only notice that named
+  // this board as a trigger; see HashboardEvent.recovery_episode.
+  HASHBOARD_EVENT_TYPE_POWER_RECOVERY = 8;
+  // A hashboard firmware flash outcome; see HashboardEvent.firmware_flash.
+  HASHBOARD_EVENT_TYPE_FIRMWARE_FLASH = 9;
 }
 
 // HashboardEvent is a single entry in a hashboard's event history.
@@ -777,6 +839,19 @@ message HashboardEvent {
   string isolated_by = 10; // isolation only.
   string detail = 11; // human-readable summary.
   optional uint32 stack = 12; // raw zero-based firmware stack index, when reported.
+  // stack_dropout_cleared_at is when a stack-dropout episode ended because the
+  // stack hashed again. It is unset while the episode is still active, and on
+  // every event from an older server that predates
+  // GetHashboardEventsResponse.stack_dropout_episodes. A server that knows the
+  // field sets it on every cleared episode it returns, even when a bounded
+  // read truncated the result and stack_dropout_episodes is false.
+  google.protobuf.Timestamp stack_dropout_cleared_at = 13;
+  // recovery_episode describes READY_RECOVERY and POWER_RECOVERY events. It
+  // carries only that an episode happened, its causes, attempt count and
+  // outcome; recovery evidence payloads are never included.
+  HashboardRecoveryEpisode recovery_episode = 14;
+  // firmware_flash describes FIRMWARE_FLASH events.
+  HashboardFirmwareFlash firmware_flash = 15;
 }
 
 message GetHashboardEventsRequest {
@@ -798,6 +873,19 @@ message GetHashboardEventsResponse {
   string serial = 4;
   // slot is the optional one-based R2 chassis slot.
   optional uint32 slot = 5;
+  // stack_dropout_episodes is true when the stack-dropout events are complete
+  // episodes: each carries stack_dropout_cleared_at once it ended, and
+  // dropouts detected before the window that were still active at its start
+  // are included, so a reader can tell which stacks were missing at any
+  // moment inside the window. Older servers leave it false. A current server
+  // also leaves it false when a bounded read may have dropped episodes; the
+  // events it did return still carry their cleared times and may include
+  // episodes detected before the window, but the set is not complete.
+  bool stack_dropout_episodes = 6;
+  // event_sources reports which recovery and firmware flash sources the
+  // server read and whether each is complete. Older servers leave it unset,
+  // which means recovery and flash events are not reported at all.
+  HashboardEventSources event_sources = 7;
 }
 
 // RecoveryEvidenceSummary describes one evidence snapshot without its payload.
@@ -842,4 +930,201 @@ message GetRecoveryEvidenceResponse {
   // evidence_json is the bounded JSON snapshot. Its sources carry explicit
   // ok, unavailable, or error status so readers tolerate missing data.
   string evidence_json = 2;
+}
+
+// HashboardUECCSummaryState says whether a UECC summary carries a reading.
+// Only READING carries counts; every other state means "not available" and
+// must never be shown as zero.
+enum HashboardUECCSummaryState {
+  HASHBOARD_UECC_SUMMARY_STATE_UNSPECIFIED = 0;
+  // The serving node does not sample ASIC debug health.
+  HASHBOARD_UECC_SUMMARY_STATE_CAPTURE_DISABLED = 1;
+  // No debug-health sample is newer than three sample intervals.
+  HASHBOARD_UECC_SUMMARY_STATE_NO_FRESH_SAMPLE = 2;
+  // A fresh sample exists, but no comparable delta lies inside the window
+  // (a new debug-health session, counter reset, or first baseline).
+  HASHBOARD_UECC_SUMMARY_STATE_BASELINE_ONLY = 3;
+  // Counts below are measured over covered_seconds of the window.
+  HASHBOARD_UECC_SUMMARY_STATE_READING = 4;
+}
+
+// HashboardUECCSummary is a bounded per-board summary of uncorrectable ECC
+// deltas. Deltas never span debug-health sessions: only deltas whose baseline
+// lies inside the window are counted, and overlapping deltas are skipped.
+message HashboardUECCSummary {
+  HashboardUECCSummaryState state = 1;
+  // Length of the trailing window in seconds.
+  uint32 window_seconds = 2;
+  // Time of the newest debug-health sample, when one exists.
+  google.protobuf.Timestamp observed_at = 3;
+  // Serving node sample interval in seconds; zero when capture is disabled.
+  uint32 sample_interval_seconds = 4;
+  // Sum of all three UECC counter deltas over the covered span. Set only in
+  // the READING state.
+  optional uint64 uecc_delta = 5;
+  // ASICs (compact firmware index, newest frame layout) with a non-zero
+  // delta over the covered span. Set only in the READING state.
+  optional uint32 affected_asics = 6;
+  // ASIC count of the newest sample.
+  uint32 reporting_asics = 7;
+  // Seconds of the window covered by compared deltas.
+  uint32 covered_seconds = 8;
+  // Per-ASIC rows inside the window that carried no delta (reset, new
+  // session, or no comparable baseline), disclosed as partial coverage.
+  uint32 uncompared_asic_samples = 9;
+}
+
+// HashboardFirmwareRestarts counts firmware restarts detected from the owner
+// written health history: a restart is a health sample whose firmware uptime
+// is lower than the previous sample's uptime plus the elapsed time, beyond a
+// tolerance and excluding 32-bit uptime wraps. Several restarts between two
+// samples count once and a restart is only seen once the board reports again,
+// so the count is a lower bound.
+message HashboardFirmwareRestarts {
+  // Length of the trailing window in seconds.
+  uint32 window_seconds = 1;
+  uint32 restart_count = 2;
+  // Estimated boot time of the most recent restart inside the window.
+  google.protobuf.Timestamp last_restart_at = 3;
+  // Oldest and newest health samples read inside the window.
+  google.protobuf.Timestamp observed_since = 4;
+  google.protobuf.Timestamp observed_until = 5;
+}
+
+// HashboardRecoveryOutcome is how a recovery episode ended, as far as durable
+// records show.
+enum HashboardRecoveryOutcome {
+  HASHBOARD_RECOVERY_OUTCOME_UNSPECIFIED = 0;
+  // The episode is still open.
+  HASHBOARD_RECOVERY_OUTCOME_IN_PROGRESS = 1;
+  // READY recovery used every attempt and now waits for an operator.
+  HASHBOARD_RECOVERY_OUTCOME_EXHAUSTED = 2;
+  // The episode ended but the server did not record how.
+  HASHBOARD_RECOVERY_OUTCOME_ENDED = 3;
+  // The power cycle ran and every outlet was restored.
+  HASHBOARD_RECOVERY_OUTCOME_RESTORED = 4;
+  // Restoring outlets failed at least once and no successful restore was
+  // recorded afterwards inside the read.
+  HASHBOARD_RECOVERY_OUTCOME_RESTORE_FAILED = 5;
+  // Switching outlets off failed; outlets were restored without a cycle.
+  HASHBOARD_RECOVERY_OUTCOME_POWER_OFF_FAILED = 6;
+  // Evidence was captured instead of power cycling.
+  HASHBOARD_RECOVERY_OUTCOME_CAPTURE_ONLY = 7;
+}
+
+// HashboardRecoveryEpisode is the metadata of one READY or power recovery
+// episode. It never carries evidence payloads or log lines.
+message HashboardRecoveryEpisode {
+  // episode_id is the stable episode identifier when the server knows it.
+  string episode_id = 1;
+  repeated HashboardErrorCause causes = 2;
+  // attempts is how many recovery attempts ran; unset when not recorded.
+  optional uint32 attempts = 3;
+  // max_attempts is the attempt ceiling; unset when not applicable.
+  optional uint32 max_attempts = 4;
+  HashboardRecoveryOutcome outcome = 5;
+  // ended_at is when the episode ended; unset while open or when unknown.
+  google.protobuf.Timestamp ended_at = 6;
+  // power_scope is mapped or all for power cycles; empty otherwise.
+  string power_scope = 7;
+  // outlet_count is how many outlets a power cycle switched.
+  optional uint32 outlet_count = 8;
+  // evidence_captured is true when a recovery evidence snapshot exists for
+  // the episode. Its contents are only available through
+  // ListRecoveryEvidence/GetRecoveryEvidence.
+  bool evidence_captured = 9;
+  // restore_failures counts failed outlet restore attempts in a power cycle.
+  optional uint32 restore_failures = 10;
+}
+
+// HashboardFirmwareFlashOutcome is the per-board result of a firmware job.
+enum HashboardFirmwareFlashOutcome {
+  HASHBOARD_FIRMWARE_FLASH_OUTCOME_UNSPECIFIED = 0;
+  HASHBOARD_FIRMWARE_FLASH_OUTCOME_IN_PROGRESS = 1;
+  HASHBOARD_FIRMWARE_FLASH_OUTCOME_SUCCEEDED = 2;
+  HASHBOARD_FIRMWARE_FLASH_OUTCOME_UP_TO_DATE = 3;
+  HASHBOARD_FIRMWARE_FLASH_OUTCOME_FAILED = 4;
+}
+
+// HashboardFirmwareFlash is one board's outcome in one firmware update job.
+message HashboardFirmwareFlash {
+  string task_id = 1;
+  HashboardFirmwareFlashOutcome outcome = 2;
+  string from_version = 3;
+  string to_version = 4;
+  // reason is the closed machine-readable failure or skip reason.
+  string reason = 5;
+  // server_id is the HA node whose job history recorded the flash.
+  string server_id = 6;
+}
+
+// HashboardEventSources discloses coverage of the recovery and firmware
+// flash events in a GetHashboardEvents response.
+message HashboardEventSources {
+  // recovery_complete is true when every recovery read succeeded without
+  // hitting its bound. Ended READY episodes are known only from retained,
+  // best-effort evidence snapshots (thirty days, ten per board), so even a
+  // complete read cannot list an ended episode whose snapshot was never
+  // captured or was already pruned.
+  bool recovery_complete = 1;
+  // firmware_flashes_complete is true when every HA node's firmware job
+  // history was read and none was truncated. Job history is node-local and
+  // retention-bounded, so it is never more than what the nodes still retain.
+  bool firmware_flashes_complete = 2;
+  // firmware_servers_read lists the HA server IDs whose job history was read.
+  repeated string firmware_servers_read = 3;
+  // firmware_servers_unavailable lists HA server IDs that could not be read.
+  repeated string firmware_servers_unavailable = 4;
+}
+
+// ListHashboardEventsRequest selects several hashboards' events.
+message ListHashboardEventsRequest {
+  // identifiers selects CT1 hashboards by MAC address or serial number, at
+  // most 320. Empty selects every board this container knows, of which at
+  // most 320 are read.
+  repeated string identifiers = 1;
+  // window bounds the events as GetHashboardEvents bounds them: a missing
+  // bound is defaulted and the span is capped at seven days.
+  TimeRange window = 2;
+  // types keeps only these kinds; empty keeps every kind. Kinds are applied
+  // before limit, so matched counts only kept events.
+  repeated HashboardEventType types = 3;
+  // limit bounds the events returned, newest first. The server defaults it
+  // to 100 and caps it at 500.
+  uint32 limit = 4;
+}
+
+// HashboardEventRow is one board's event in a ListHashboardEvents response.
+message HashboardEventRow {
+  string mac_address = 1;
+  // identifier is the requested identifier that selected the board, empty
+  // when the request selected every board.
+  string identifier = 2;
+  HashboardEvent event = 3;
+}
+
+message ListHashboardEventsResponse {
+  // events are the newest kept events, newest first, at most limit and a
+  // bounded encoded size.
+  repeated HashboardEventRow events = 1;
+  // matched counts the kept events inside the window across every board
+  // read, before limit and the size bound.
+  uint32 matched = 2;
+  // boards counts the boards selected; boards_read counts those read, which
+  // is fewer only when every board was selected and there were more than the
+  // read's bound.
+  uint32 boards = 3;
+  uint32 boards_read = 4;
+  // unknown_identifiers lists requested serial numbers no board matched.
+  repeated string unknown_identifiers = 5;
+  // effective_window is the [start, end) window the server read.
+  TimeRange effective_window = 6;
+  // event_sources reports the recovery and firmware flash sources over every
+  // board read: complete only when each board's would be. Sources a request's
+  // kinds do not need are not read and count as complete.
+  HashboardEventSources event_sources = 7;
+  // stack_dropout_episodes is true when every board read reports its stack
+  // dropouts as complete episodes, as in GetHashboardEvents, or when the
+  // request's kinds exclude stack dropouts.
+  bool stack_dropout_episodes = 8;
 }

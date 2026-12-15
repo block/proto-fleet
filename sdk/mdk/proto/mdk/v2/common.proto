@@ -128,6 +128,35 @@ enum TimeSeriesMetric {
   // identifier the buckets pool every reporting board. It has no hourly
   // rollup, so it is retained only in the raw tier.
   TIME_SERIES_METRIC_ASIC_TEMPERATURE = 61;
+  // Each board's firmware-reported ideal hashrate: what its ASICs should hash
+  // at their current frequencies. It is read from the same health samples as
+  // HASHRATE and sums across boards the same way, so a bucket of the two
+  // divides readings of one sample set. A board that is not mining reports an
+  // ideal of zero. It has no hourly rollup, so it is retained only in the raw
+  // tier; a Frigate release without it refuses the metric.
+  TIME_SERIES_METRIC_HASHRATE_IDEAL = 62;
+  // Uncorrectable ECC errors per bucket, summed over ASICs and all three UECC
+  // counters, from opt-in ASIC debug-health samples. A sample's delta counts
+  // in the bucket of the sample; samples without a delta (a new debug-health
+  // session, a counter reset, a first baseline) and samples whose baseline
+  // precedes the board's previous sample count nothing, so a counter reset is
+  // never a negative delta. avg, min and max all carry the bucket's sum, count
+  // is the ASIC samples counted, reporting contributors are boards with a
+  // counted delta and expected contributors are boards with any sample in the
+  // bucket. A bucket with no counted delta is omitted. A Frigate that does not
+  // sample ASIC debug health refuses the metric with FAILED_PRECONDITION; a
+  // release without it refuses it as an unknown metric.
+  TIME_SERIES_METRIC_UECC_ERRORS = 63;
+  // Firmware restarts per bucket, detected from health-row firmware uptimes by
+  // the same rule as HashboardFirmwareRestarts and dated by the estimated boot
+  // time. A restart is counted once, whatever the bucket width, so the sums
+  // never go negative across a restart or power cycle. avg, min and max all
+  // carry the bucket's count, count is the health samples read (at least one
+  // when the bucket holds a restart), reporting contributors are boards with a
+  // known uptime or a restart in the bucket. A bucket with neither is omitted,
+  // and a bucket with uptimes and no restart is a measured zero. A release
+  // without it refuses it as an unknown metric.
+  TIME_SERIES_METRIC_FIRMWARE_RESTARTS = 64;
 }
 
 // HealthStatus represents the overall health of the system.

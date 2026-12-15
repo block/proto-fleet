@@ -67,6 +67,9 @@ const (
 	// HashboardServiceGetRecoveryEvidenceProcedure is the fully-qualified name of the
 	// HashboardService's GetRecoveryEvidence RPC.
 	HashboardServiceGetRecoveryEvidenceProcedure = "/mdk.v2.HashboardService/GetRecoveryEvidence"
+	// HashboardServiceListHashboardEventsProcedure is the fully-qualified name of the
+	// HashboardService's ListHashboardEvents RPC.
+	HashboardServiceListHashboardEventsProcedure = "/mdk.v2.HashboardService/ListHashboardEvents"
 )
 
 // HashboardServiceClient is a client for the mdk.v2.HashboardService service.
@@ -106,6 +109,13 @@ type HashboardServiceClient interface {
 	// GetRecoveryEvidence returns one recovery evidence snapshot, including its
 	// bounded JSON payload.
 	GetRecoveryEvidence(context.Context, *connect.Request[v2.GetRecoveryEvidenceRequest]) (*connect.Response[v2.GetRecoveryEvidenceResponse], error)
+	// ListHashboardEvents returns many hashboards' events in one read: the
+	// listed boards, or every board this container knows, over one window. It
+	// keeps only the requested kinds before its row limit and counts what it
+	// kept, so a reader can say how many events it did not receive. It reads
+	// the same shared state as GetHashboardEvents and answers on either HA
+	// node. It is a CT1 extension sent only to a Frigate that advertises it.
+	ListHashboardEvents(context.Context, *connect.Request[v2.ListHashboardEventsRequest]) (*connect.Response[v2.ListHashboardEventsResponse], error)
 }
 
 // NewHashboardServiceClient constructs a client for the mdk.v2.HashboardService service. By
@@ -173,6 +183,11 @@ func NewHashboardServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			baseURL+HashboardServiceGetRecoveryEvidenceProcedure,
 			opts...,
 		),
+		listHashboardEvents: connect.NewClient[v2.ListHashboardEventsRequest, v2.ListHashboardEventsResponse](
+			httpClient,
+			baseURL+HashboardServiceListHashboardEventsProcedure,
+			opts...,
+		),
 	}
 }
 
@@ -189,6 +204,7 @@ type hashboardServiceClient struct {
 	setIdentifyLED           *connect.Client[v2.SetIdentifyLEDRequest, v2.SetIdentifyLEDResponse]
 	listRecoveryEvidence     *connect.Client[v2.ListRecoveryEvidenceRequest, v2.ListRecoveryEvidenceResponse]
 	getRecoveryEvidence      *connect.Client[v2.GetRecoveryEvidenceRequest, v2.GetRecoveryEvidenceResponse]
+	listHashboardEvents      *connect.Client[v2.ListHashboardEventsRequest, v2.ListHashboardEventsResponse]
 }
 
 // ListHashboards calls mdk.v2.HashboardService.ListHashboards.
@@ -246,6 +262,11 @@ func (c *hashboardServiceClient) GetRecoveryEvidence(ctx context.Context, req *c
 	return c.getRecoveryEvidence.CallUnary(ctx, req)
 }
 
+// ListHashboardEvents calls mdk.v2.HashboardService.ListHashboardEvents.
+func (c *hashboardServiceClient) ListHashboardEvents(ctx context.Context, req *connect.Request[v2.ListHashboardEventsRequest]) (*connect.Response[v2.ListHashboardEventsResponse], error) {
+	return c.listHashboardEvents.CallUnary(ctx, req)
+}
+
 // HashboardServiceHandler is an implementation of the mdk.v2.HashboardService service.
 type HashboardServiceHandler interface {
 	// ListHashboards returns currently visible hashboards with their latest health snapshots.
@@ -283,6 +304,13 @@ type HashboardServiceHandler interface {
 	// GetRecoveryEvidence returns one recovery evidence snapshot, including its
 	// bounded JSON payload.
 	GetRecoveryEvidence(context.Context, *connect.Request[v2.GetRecoveryEvidenceRequest]) (*connect.Response[v2.GetRecoveryEvidenceResponse], error)
+	// ListHashboardEvents returns many hashboards' events in one read: the
+	// listed boards, or every board this container knows, over one window. It
+	// keeps only the requested kinds before its row limit and counts what it
+	// kept, so a reader can say how many events it did not receive. It reads
+	// the same shared state as GetHashboardEvents and answers on either HA
+	// node. It is a CT1 extension sent only to a Frigate that advertises it.
+	ListHashboardEvents(context.Context, *connect.Request[v2.ListHashboardEventsRequest]) (*connect.Response[v2.ListHashboardEventsResponse], error)
 }
 
 // NewHashboardServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -346,6 +374,11 @@ func NewHashboardServiceHandler(svc HashboardServiceHandler, opts ...connect.Han
 		svc.GetRecoveryEvidence,
 		opts...,
 	)
+	hashboardServiceListHashboardEventsHandler := connect.NewUnaryHandler(
+		HashboardServiceListHashboardEventsProcedure,
+		svc.ListHashboardEvents,
+		opts...,
+	)
 	return "/mdk.v2.HashboardService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case HashboardServiceListHashboardsProcedure:
@@ -370,6 +403,8 @@ func NewHashboardServiceHandler(svc HashboardServiceHandler, opts ...connect.Han
 			hashboardServiceListRecoveryEvidenceHandler.ServeHTTP(w, r)
 		case HashboardServiceGetRecoveryEvidenceProcedure:
 			hashboardServiceGetRecoveryEvidenceHandler.ServeHTTP(w, r)
+		case HashboardServiceListHashboardEventsProcedure:
+			hashboardServiceListHashboardEventsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -421,4 +456,8 @@ func (UnimplementedHashboardServiceHandler) ListRecoveryEvidence(context.Context
 
 func (UnimplementedHashboardServiceHandler) GetRecoveryEvidence(context.Context, *connect.Request[v2.GetRecoveryEvidenceRequest]) (*connect.Response[v2.GetRecoveryEvidenceResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mdk.v2.HashboardService.GetRecoveryEvidence is not implemented"))
+}
+
+func (UnimplementedHashboardServiceHandler) ListHashboardEvents(context.Context, *connect.Request[v2.ListHashboardEventsRequest]) (*connect.Response[v2.ListHashboardEventsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mdk.v2.HashboardService.ListHashboardEvents is not implemented"))
 }
