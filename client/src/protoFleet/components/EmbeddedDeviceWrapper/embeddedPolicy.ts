@@ -53,6 +53,7 @@ export const fleetFanReversal =
       );
       if (result === FanReversalResult.FINISHED) return { state: "finished" };
       if (result === FanReversalResult.STOPPED) return { state: "stopped" };
+      if (result === FanReversalResult.RECOVERY_REQUIRED) return { state: "unknown", recoveryRequired: true };
       return { state: "unknown" };
     } catch (error) {
       const failure = ConnectError.from(error);

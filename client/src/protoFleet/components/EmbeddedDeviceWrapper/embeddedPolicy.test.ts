@@ -34,17 +34,18 @@ describe("fleetFanReversal", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it.each([
-    [FanReversalResult.FINISHED, "finished"],
-    [FanReversalResult.STOPPED, "stopped"],
-    [FanReversalResult.UNKNOWN, "unknown"],
-    [FanReversalResult.UNSPECIFIED, "unknown"],
-  ] as const)("reads the Fleet command result %s", async (result, state) => {
+    [FanReversalResult.FINISHED, { state: "finished" }],
+    [FanReversalResult.STOPPED, { state: "stopped" }],
+    [FanReversalResult.UNKNOWN, { state: "unknown" }],
+    [FanReversalResult.RECOVERY_REQUIRED, { state: "unknown", recoveryRequired: true }],
+    [FanReversalResult.UNSPECIFIED, { state: "unknown" }],
+  ] as const)("reads the Fleet command result %s", async (result, expected) => {
     const call = vi.spyOn(containersClient, "runDryCoolerFanReversal").mockResolvedValue({
       $typeName: "containers.v1.RunDryCoolerFanReversalResponse",
       result,
     });
     const { signal } = new AbortController();
-    await expect(fleetFanReversal("ct1", vi.fn())(7, { signal })).resolves.toEqual({ state });
+    await expect(fleetFanReversal("ct1", vi.fn())(7, { signal })).resolves.toEqual(expected);
     expect(call).toHaveBeenCalledExactlyOnceWith({ deviceIdentifier: "ct1", durationMinutes: 7 }, { signal });
   });
 

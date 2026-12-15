@@ -138,6 +138,16 @@ describe("fanReversalOutcome", () => {
     expect(fanReversalOutcome({ ...base, result: { state } })).toMatchObject({ phase: "unknown" });
   });
 
+  test("directs the operator to an administrator only when Fleet requires recovery", () => {
+    const result = { state: "unknown" } as const;
+    expect(fanReversalOutcome({ ...base, result }).message).toBe(FAN_REVERSAL_OUTCOME_UNKNOWN);
+    expect(fanReversalOutcome({ ...base, result: { ...result, recoveryRequired: true } })).toEqual({
+      phase: "unknown",
+      message: expect.stringContaining("Ask a Fleet administrator to resolve the request"),
+      settledAtMs: base.nowMs,
+    });
+  });
+
   test("reports the controller's duration for a finished run", () => {
     expect(
       fanReversalOutcome({

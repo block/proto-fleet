@@ -54,9 +54,9 @@ func (s *Service) WithBindingDispatch(ctx context.Context, deviceID int64, valid
 	return s.withBindingDispatch(ctx, deviceID, true, bindingLockExclusive, validate, call)
 }
 
-// WithFanReversalDispatch locks the authorized binding until Fleet hands the
-// command to the plugin transport or the Fleet Node queue. The durable write
-// attempt stays open while the controller runs the procedure.
+// WithFanReversalDispatch locks the authorized binding until the plugin transport
+// accepts the request or the Fleet Node gateway takes it from the queue. The
+// durable write attempt stays open while the controller runs the procedure.
 func (s *Service) WithFanReversalDispatch(ctx context.Context, deviceID int64, validate func(sqlc.Querier) error, call func(context.Context) error) error {
 	locked := make(chan context.Context)
 	release := make(chan struct{})

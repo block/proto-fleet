@@ -231,6 +231,31 @@ test("keeps reading until the controller reports a settled state", async () => {
   await waitFor(() => expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeEnabled());
 });
 
+test("locks the dry cooler when another operator starts a reversal after standby", async () => {
+  mocks.isFleetHosted = true;
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  render(<Cooling />);
+  const power = await screen.findByLabelText("Dry cooler power");
+  expect(power).toBeEnabled();
+  fireEvent.click(power);
+  const dialog = await screen.findByRole("dialog", { name: "Turn off Dry cooler?" });
+  const turnOff = within(dialog).getByRole("button", { name: "Turn off" });
+  expect(turnOff).toBeEnabled();
+
+  mocks.adapter.getContainerSettings.mockResolvedValue(settings({ state: "inProgress", durationMinutes: 7 }));
+  await act(() => vi.advanceTimersByTimeAsync(15_000));
+  expect(turnOff).toBeDisabled();
+  expect(power).toBeDisabled();
+  fireEvent.click(turnOff);
+  expect(mocks.adapter.setContainerControl).not.toHaveBeenCalled();
+  expect(mocks.adapter.runDryCoolerFanReversal).not.toHaveBeenCalled();
+
+  mocks.adapter.getContainerSettings.mockResolvedValue(settings({ state: "finished", durationMinutes: 7 }));
+  await act(() => vi.advanceTimersByTimeAsync(3_000));
+  expect(turnOff).toBeEnabled();
+  expect(power).toBeEnabled();
+});
+
 test("keeps holding another run after the unknown outcome is dismissed", async () => {
   mocks.adapter.runDryCoolerFanReversal.mockRejectedValue(
     Object.assign(new Error(FAN_REVERSAL_OUTCOME_UNKNOWN), { writeOutcome: "unknown" }),
@@ -349,8 +374,11 @@ test("starts one readback poll while the Fleet request waits", async () => {
 });
 
 test("hides the procedure unless the controller advertises it", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   mocks.adapter.getContainerSettings.mockResolvedValue({ ...standby, dryCoolerFanReversal: undefined });
   render(<Cooling />);
   await screen.findByLabelText("Dry cooler power");
   expect(screen.queryByRole("region", { name: "Fan reversal" })).not.toBeInTheDocument();
+  await act(() => vi.advanceTimersByTimeAsync(15_000));
+  expect(mocks.adapter.getContainerSettings).toHaveBeenCalledOnce();
 });

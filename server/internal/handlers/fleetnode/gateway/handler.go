@@ -853,6 +853,9 @@ func (h *Handler) ControlStream(ctx context.Context, stream *connect.BidiStream[
 	}()
 
 	sendCommand := func(cmd *pb.ControlCommand) error {
+		if !regHandle.ClaimOutgoingCommand(ctx, cmd) {
+			return nil
+		}
 		observeSend := regHandle.ObserveCommandSend(ctx, cmd)
 		err := sendControlCommand(stream.Send, cmd)
 		observeSend(err)

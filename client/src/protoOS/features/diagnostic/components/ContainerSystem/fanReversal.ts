@@ -3,7 +3,11 @@ import {
   FAN_REVERSAL_MIN_MINUTES,
   FAN_REVERSAL_OUTCOME_UNKNOWN,
 } from "@/protoOS/api/adapters/fanReversalMessages";
-import type { DryCoolerFanReversalStatus, MinerAdapter } from "@/protoOS/api/adapters/types";
+import type {
+  DryCoolerFanReversalResult,
+  DryCoolerFanReversalStatus,
+  MinerAdapter,
+} from "@/protoOS/api/adapters/types";
 import type {
   FanReversalOutcome,
   FanReversalReadback,
@@ -84,7 +88,7 @@ export const fanReversalOutcome = ({
   nowMs,
 }: {
   durationMinutes: number;
-  result?: DryCoolerFanReversalStatus;
+  result?: DryCoolerFanReversalResult;
   error?: unknown;
   /** `dry_cooler_auto` before the run, unset when unknown. */
   modeBefore?: boolean;
@@ -113,7 +117,10 @@ export const fanReversalOutcome = ({
     };
   }
   if (result.state !== "finished") {
-    return { phase: "unknown", message: FAN_REVERSAL_OUTCOME_UNKNOWN, settledAtMs: nowMs };
+    const message = result.recoveryRequired
+      ? "Fleet could not confirm the fan reversal. Ask a Fleet administrator to resolve the request before another run."
+      : FAN_REVERSAL_OUTCOME_UNKNOWN;
+    return { phase: "unknown", message, settledAtMs: nowMs };
   }
   const ran = result.durationMinutes ?? durationMinutes;
   const finished = `Fan reversal finished after ${minutes(ran)}.`;

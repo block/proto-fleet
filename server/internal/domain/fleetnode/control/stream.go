@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"log/slog"
 	"sync"
 	"time"
@@ -9,6 +10,7 @@ import (
 
 	gatewaypb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	pairingpb "github.com/block/proto-fleet/server/generated/grpc/pairing/v1"
+	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
 
 // Agent/ControlStream side of a Registry entry (fleetnode/gateway handler):
@@ -72,6 +74,32 @@ func (s *Stream) ConfirmCT1FanReversal() {
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
 	s.conn.supportsCT1FanReversal = true
+}
+
+// ClaimOutgoingCommand checks a dequeued command before the gateway sends it.
+// The gateway can discard a fan reversal start up to this point. A replacement
+// stream can return the reply only after this claim.
+func (s *Stream) ClaimOutgoingCommand(ctx context.Context, cmd *gatewaypb.ControlCommand) bool {
+	s.r.mu.Lock()
+	if _, queued := s.conn.queuedFanReversals[cmd]; !queued {
+		s.r.mu.Unlock()
+		return true
+	}
+	delete(s.conn.queuedFanReversals, cmd)
+	c := s.conn.cmds[cmd.GetCommandId()]
+	if c == nil || c.fanReversal == nil || c.fanReversal.command != cmd || c.fanReversal.ctx.Err() != nil || ctx.Err() != nil {
+		s.r.mu.Unlock()
+		return false
+	}
+	fan := c.fanReversal
+	fan.claimed = true
+	if _, bounded := fan.ctx.Deadline(); bounded {
+		s.r.fanReversals[fanReversalKey{s.fleetNodeID, c.id}] = c
+	}
+	s.r.mu.Unlock()
+	// The callback can release Fleet's device binding while the node runs the procedure.
+	sdk.ConfirmFanReversalHandoff(fan.ctx)
+	return true
 }
 
 // PendingFanReversalIDs requests replies from the same authenticated node.
@@ -588,8 +616,8 @@ func (r *Registry) deliverAckLocked(fleetNodeID int64, ack *gatewaypb.ControlAck
 		// connection can finish a reversal for this node and command ID only.
 		cmd = r.fanReversals[fanReversalKey{fleetNodeID, ack.GetCommandId()}]
 	}
-	if cmd == nil {
-		return // unknown/stale/duplicate command_id
+	if cmd == nil || (cmd.fanReversal != nil && !cmd.fanReversal.claimed) {
+		return // unknown, stale, or unsent command_id
 	}
 	if cmd.reportBearing() {
 		// The terminal ack must reach the operator even when the batch buffer is

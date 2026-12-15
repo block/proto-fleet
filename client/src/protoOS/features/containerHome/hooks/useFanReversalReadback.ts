@@ -11,7 +11,8 @@ import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { withDeadline } from "@/shared/utils/withDeadline";
 
-const READBACK_POLL_MS = 3_000;
+const ACTIVE_READBACK_POLL_MS = 3_000;
+const STANDBY_READBACK_POLL_MS = 15_000;
 const READBACK_TIMEOUT_MS = 10_000;
 
 type AuthRetry = ReturnType<typeof useAuthRetry>;
@@ -53,9 +54,8 @@ export const toFanReversalReadback = (
 ): FanReversalReadback => ({ status: settings?.dryCoolerFanReversal?.status, readAtMs });
 
 /**
- * Follows the procedure while the dry cooler is held (a run is open here, the controller reports
- * one, or an uncertain run awaits a newer reading), and returns why it is held. The controls can
- * also request a known state before offering a run.
+ * Checks for a run started elsewhere after the controller first reports its fan reversal status.
+ * Reads more often while the dry cooler is held or the run control needs a known state.
  */
 export function useDryCoolerHold({ enabled = true, waitForState = false } = {}) {
   const { adapter } = useMinerHosting();
@@ -64,7 +64,9 @@ export function useDryCoolerHold({ enabled = true, waitForState = false } = {}) 
   const reason = dryCoolerHoldReason(outcome, readback);
   const state = readback?.status?.state;
   const stateUnknown = waitForState && (!state || state === "unknown");
-  const shouldPoll = enabled && Boolean(adapter?.getContainerSettings) && (reason !== undefined || stateUnknown);
+  const needsFastPoll = reason !== undefined || stateUnknown;
+  const pollIntervalMs = needsFastPoll ? ACTIVE_READBACK_POLL_MS : STANDBY_READBACK_POLL_MS;
+  const shouldPoll = enabled && (needsFastPoll || readback !== undefined);
   useEffect(() => {
     if (!shouldPoll || !adapter?.getContainerSettings) return;
     const isCurrent = () => useMinerStore.getState().connectionGeneration === generation;
@@ -84,11 +86,11 @@ export function useDryCoolerHold({ enabled = true, waitForState = false } = {}) 
         inFlight = false;
       }
     };
-    const id = setInterval(() => void poll(), READBACK_POLL_MS);
+    const id = setInterval(() => void poll(), pollIntervalMs);
     return () => {
       stopped = true;
       clearInterval(id);
     };
-  }, [adapter, authRetry, generation, shouldPoll]);
+  }, [adapter, authRetry, generation, pollIntervalMs, shouldPoll]);
   return reason;
 }

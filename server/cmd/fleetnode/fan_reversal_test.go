@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"testing"
 	"time"
 
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	"github.com/block/proto-fleet/server/internal/domain/commandtype"
+	"github.com/block/proto-fleet/server/internal/fleetnode/bootstrap"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/block/proto-fleet/server/sdk/v1/mocks"
 	"github.com/stretchr/testify/require"
@@ -134,6 +136,94 @@ func TestFanReversalRestoresOnlyRequestedRepliesOnReconnect(t *testing.T) {
 		}
 	}
 	require.ElementsMatch(t, []string{"lost in transit", "finished offline", "still running"}, ids)
+}
+
+func TestControlSession_FanReversalReplySurvivesReconnect(t *testing.T) {
+	const commandID = "fan-reversal"
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	started := make(chan context.Context, 1)
+	finishDevice := make(chan struct{})
+	mockController := gomock.NewController(t)
+	device := mocks.NewMockDevice(mockController)
+	device.EXPECT().Close(gomock.Any()).Return(nil).Times(1)
+	fan := &fanReversalTestDevice{Device: device, onRun: func(runCtx context.Context) {
+		started <- runCtx
+		select {
+		case <-finishDevice:
+		case <-ctx.Done():
+		}
+	}}
+	driver := mocks.NewMockDriver(mockController)
+	driver.EXPECT().NewDevice(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(sdk.NewDeviceResult{Device: fan}, nil).Times(1)
+	run := &RunCmd{
+		driverGetter: fakeDriverGetter{d: &fanReversalModelDriver{
+			Driver: driver,
+			caps:   sdk.Capabilities{sdk.CapabilityFanReversal: true},
+		}},
+		minerSecrets: nodeSecretProvider{},
+	}
+	command := withTarget(&pb.MinerCommand{
+		Action: &pb.MinerCommand_RunDryCoolerFanReversal{
+			RunDryCoolerFanReversal: &pb.RunDryCoolerFanReversalAction{DurationMinutes: 3},
+		},
+	})
+	payload := mustMarshal(t, &pb.AgentCommand{
+		Command: &pb.AgentCommand_MinerCommand{MinerCommand: command},
+	})
+	gateway := &reconnectControlGateway{
+		firstCommands:                    []pendingCommand{{id: commandID, payload: payload}},
+		replacementPendingFanReversalIDs: []string{commandID},
+		closeFirst:                       make(chan struct{}),
+		acksBySession:                    make(map[int32][]*pb.ControlAck),
+	}
+	client := newControlClient(t, gateway)
+	logger := discardLogger(t)
+	state := &bootstrap.State{FleetNodeID: 7}
+	startSession := func() <-chan error {
+		done := make(chan error, 1)
+		go func() { done <- run.runControlSession(ctx, logger, client, state) }()
+		return done
+	}
+
+	first := startSession()
+	var runCtx context.Context
+	select {
+	case runCtx = <-started:
+	case <-ctx.Done():
+		t.Fatal("the first stream did not start the fan reversal")
+	}
+	close(gateway.closeFirst)
+	select {
+	case err := <-first:
+		require.ErrorIs(t, err, io.EOF)
+	case <-ctx.Done():
+		t.Fatal("the first control session did not close")
+	}
+	require.NoError(t, runCtx.Err(), "closing the stream must leave the device call active")
+	close(finishDevice)
+	run.waitForControlWorkers(logger)
+	require.Empty(t, gateway.sessionAcks(1))
+
+	second := startSession()
+	require.Eventually(t, func() bool { return len(gateway.sessionAcks(2)) > 0 }, 3*time.Second, 20*time.Millisecond,
+		"the second stream did not receive the original fan reversal reply")
+	cancel()
+	select {
+	case err := <-second:
+		require.NoError(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("the second control session did not close")
+	}
+	run.waitForControlWorkers(logger)
+	replies := gateway.sessionAcks(2)
+	require.Len(t, replies, 1)
+	require.Equal(t, commandID, replies[0].GetCommandId())
+	require.Equal(t, pb.AckCode_ACK_CODE_OK, replies[0].GetCode())
+	require.True(t, replies[0].GetSucceeded())
+	require.Equal(t, []byte(sdk.FanReversalStopped), replies[0].GetPayload())
+	require.Equal(t, []uint32{3}, fan.minutes)
 }
 
 func TestCT1SimulatorFanReversalThroughNode(t *testing.T) {

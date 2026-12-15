@@ -42,6 +42,9 @@ func (s *Service) SupportsFanReversal(ctx context.Context, orgID, deviceID int64
 
 var errFanReversalLocationChanged = errors.New("The container location changed. Refresh the view.")
 
+// ErrFanReversalRecoveryRequired means Fleet still has an unresolved write attempt.
+var ErrFanReversalRecoveryRequired = errors.New("Fleet could not confirm delivery of the fan reversal request.")
+
 // RunDryCoolerFanReversal waits for one PLC procedure under committed host
 // admission. The handle rechecks its captured binding before it sends the start.
 func (s *Service) RunDryCoolerFanReversal(ctx context.Context, identifier string, minutes uint32, authorize func(context.Context, *int64) error) (sdk.FanReversalResult, error) {
@@ -100,10 +103,10 @@ func (s *Service) RunDryCoolerFanReversal(ctx context.Context, identifier string
 		err = devicewrite.NotDispatched(err)
 	}
 	s.recordFanReversal(ctx, info, site, identifier, minutes, result, err)
-	// A lost acknowledgement does not tell the operator whether the PLC ran.
-	// Record the transport error on the attempt before returning an unknown result.
+	// Only a missing delivery confirmation requires recovery. The plugin can
+	// return an unknown controller state and still complete the write attempt.
 	if devicewrite.IsUncertainDelivery(err) {
-		return sdk.FanReversalUnknown, nil
+		return sdk.FanReversalUnknown, ErrFanReversalRecoveryRequired
 	}
 	return result, fanReversalError(err)
 }

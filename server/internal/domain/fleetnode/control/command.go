@@ -6,9 +6,14 @@ import (
 
 	gatewaypb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
-	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"google.golang.org/protobuf/proto"
 )
+
+type fanReversalDispatch struct {
+	command *gatewaypb.ControlCommand
+	ctx     context.Context //nolint:containedctx // The gateway checks cancellation and confirms handoff for this call.
+	claimed bool            // guarded by Registry.mu
+}
 
 // SendCommand dispatches a single ack-only ControlCommand to fleetNodeID and BLOCKS
 // until the terminal ControlAck, the connection drops, or ctx expires. A fan
@@ -46,11 +51,11 @@ func (r *Registry) SendCommandWithArtifactResults(ctx context.Context, fleetNode
 		artifacts: cloneArtifactExpectations(artifacts),
 		done:      make(chan struct{}),
 	}
-	// Only the dedicated fan reversal can outlive a stream. Never resend
-	// the start or extend the caller's deadline.
-	if _, bounded := ctx.Deadline(); bounded && minimumCommandProtocolVersion == gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V22 && len(artifacts) == 0 {
+	if minimumCommandProtocolVersion == gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V22 && len(artifacts) == 0 {
 		var envelope gatewaypb.AgentCommand
-		c.awaitReconnect = proto.Unmarshal(cmd.Payload, &envelope) == nil && envelope.GetMinerCommand().GetRunDryCoolerFanReversal() != nil
+		if proto.Unmarshal(cmd.GetPayload(), &envelope) == nil && envelope.GetMinerCommand().GetRunDryCoolerFanReversal() != nil {
+			c.fanReversal = &fanReversalDispatch{command: cmd, ctx: ctx}
+		}
 	}
 	outgoing, connDone, err := r.addCmd(fleetNodeID, minimumCommandProtocolVersion, c)
 	if err != nil {
@@ -63,34 +68,57 @@ func (r *Registry) SendCommandWithArtifactResults(ctx context.Context, fleetNode
 	defer r.removeCmd(fleetNodeID, c)
 
 	if err := r.enqueue(ctx, outgoing, connDone, cmd); err != nil {
+		if c.fanReversal != nil {
+			r.mu.Lock()
+			if conn := r.conns[fleetNodeID]; conn != nil && conn.outgoing == outgoing {
+				delete(conn.queuedFanReversals, cmd)
+			}
+			r.mu.Unlock()
+		}
 		return nil, nil, commandNotEnqueued(err)
 	}
-	// Fleet can release the binding while the node runs the procedure.
-	sdk.ConfirmFanReversalHandoff(ctx)
 
 	disconnected := c.done
-	if c.awaitReconnect {
-		disconnected = nil
-	}
-	select {
-	case ack := <-c.ack:
-		recordCommandAck(span, ack)
-		refs, resultErr := r.completedUploadRefs(ack, c)
-		return ack, refs, resultErr
-	case <-disconnected:
-		// teardown raced the ack; drain a late ack before giving up so select
-		// randomness can't drop a terminal result that landed with the teardown.
+	for {
 		select {
 		case ack := <-c.ack:
 			recordCommandAck(span, ack)
 			refs, resultErr := r.completedUploadRefs(ack, c)
 			return ack, refs, resultErr
-		default:
-			return nil, nil, ErrNoActiveStream
+		case <-disconnected:
+			if c.fanReversal != nil {
+				if !r.fanReversalClaimed(c.fanReversal) {
+					return nil, nil, &commandRejectedBeforeDispatchError{ErrNoActiveStream}
+				}
+				if _, bounded := ctx.Deadline(); bounded {
+					// A replacement stream may return the ack for the original start.
+					disconnected = nil
+					continue
+				}
+			}
+			// A terminal ack that arrived before teardown can still be in the channel.
+			select {
+			case ack := <-c.ack:
+				recordCommandAck(span, ack)
+				refs, resultErr := r.completedUploadRefs(ack, c)
+				return ack, refs, resultErr
+			default:
+				return nil, nil, ErrNoActiveStream
+			}
+		case <-ctx.Done():
+			err := fleeterror.NewInternalErrorf("await ack: %w", ctx.Err())
+			if c.fanReversal != nil && !r.fanReversalClaimed(c.fanReversal) {
+				return nil, nil, &commandRejectedBeforeDispatchError{err}
+			}
+			return nil, nil, err
 		}
-	case <-ctx.Done():
-		return nil, nil, fleeterror.NewInternalErrorf("await ack: %w", ctx.Err())
 	}
+}
+
+func (r *Registry) fanReversalClaimed(fan *fanReversalDispatch) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return fan.claimed
 }
 
 func (r *Registry) completedUploadRefs(ack *gatewaypb.ControlAck, c *inflightCommand) ([]*gatewaypb.CommandArtifactRef, error) {

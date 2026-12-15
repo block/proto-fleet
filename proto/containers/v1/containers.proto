@@ -700,6 +700,8 @@ enum FanReversalResult {
   FAN_REVERSAL_RESULT_STOPPED = 2;
   // The controller did not confirm a terminal state. Read the current state before another start.
   FAN_REVERSAL_RESULT_UNKNOWN = 3;
+  // Fleet cannot confirm delivery. An administrator must resolve the request before another start.
+  FAN_REVERSAL_RESULT_RECOVERY_REQUIRED = 4;
 }
 
 message RunDryCoolerFanReversalResponse {

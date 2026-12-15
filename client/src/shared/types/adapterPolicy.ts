@@ -18,7 +18,7 @@ export interface AdapterPolicy {
   runFanReversal?: (
     durationMinutes: number,
     options?: { signal?: AbortSignal | null },
-  ) => Promise<{ state: "finished" | "stopped" | "unknown" }>;
+  ) => Promise<{ state: "finished" | "stopped" | "unknown"; recoveryRequired?: boolean }>;
 }
 
 /** No write function. Use it while the host cannot tell what the caller can do. */

@@ -183,9 +183,10 @@ type artifactExpectation struct {
 type connection struct {
 	discoveryConfig           *gatewaypb.DiscoveryConfig
 	outgoing                  chan *gatewaypb.ControlCommand // commands to the ControlStream handler (buffered, never closed)
-	cancels                   chan string                    // command_ids to cancel on the node (buffered, never closed)
-	done                      chan struct{}                  // closed once on evict/Unregister; wakes the handler and blocked senders
-	cmds                      map[string]*inflightCommand    // in-flight commands by command_id
+	queuedFanReversals        map[*gatewaypb.ControlCommand]struct{}
+	cancels                   chan string                 // command_ids to cancel on the node (buffered, never closed)
+	done                      chan struct{}               // closed once on evict/Unregister; wakes the handler and blocked senders
+	cmds                      map[string]*inflightCommand // in-flight commands by command_id
 	maxCommandProtocolVersion gatewaypb.CommandProtocolVersion
 	supportsCT1FanReversal    bool
 	connectedAt               time.Time
@@ -212,8 +213,8 @@ type inflightCommand struct {
 	pair *PairMeta
 
 	// ack-only (ack != nil): the terminal ack for a per-miner command.
-	ack            chan *gatewaypb.ControlAck // cap 1, never closed
-	awaitReconnect bool                       // fan reversal only, bounded by the original command deadline
+	ack         chan *gatewaypb.ControlAck // cap 1, never closed
+	fanReversal *fanReversalDispatch
 
 	artifacts []artifactExpectation
 	web       *minerWebResult // only for a restricted miner-web command; guarded by Registry.mu
@@ -448,11 +449,18 @@ func (r *Registry) addCmd(fleetNodeID int64, minimumCommandProtocolVersion gatew
 	if c.frames != nil && commandStreamsLocked(conn) >= MaxConcurrentCommandStreamsPerNode {
 		return nil, nil, ErrCommandStreamCapacity
 	}
+	if fan := c.fanReversal; fan != nil {
+		if _, exists := conn.queuedFanReversals[fan.command]; exists {
+			return nil, nil, errDuplicateCommandID
+		}
+		if conn.queuedFanReversals == nil {
+			conn.queuedFanReversals = make(map[*gatewaypb.ControlCommand]struct{})
+		}
+		// Keep this entry until dequeue, even if the caller stops waiting first.
+		conn.queuedFanReversals[fan.command] = struct{}{}
+	}
 	c.dispatchedAt = time.Now()
 	conn.cmds[c.id] = c
-	if c.awaitReconnect {
-		r.fanReversals[key] = c
-	}
 	return conn.outgoing, conn.done, nil
 }
 
@@ -462,8 +470,11 @@ func (r *Registry) addCmd(fleetNodeID int64, minimumCommandProtocolVersion gatew
 func (r *Registry) removeCmd(fleetNodeID int64, c *inflightCommand) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if c.awaitReconnect {
-		delete(r.fanReversals, fanReversalKey{fleetNodeID, c.id})
+	if c.fanReversal != nil {
+		key := fanReversalKey{fleetNodeID, c.id}
+		if r.fanReversals[key] == c {
+			delete(r.fanReversals, key)
+		}
 	}
 	conn := r.conns[fleetNodeID]
 	if conn == nil {

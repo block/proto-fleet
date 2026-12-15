@@ -2,10 +2,12 @@ package containers
 
 import (
 	"context"
+	"errors"
 
 	"connectrpc.com/connect"
 	pb "github.com/block/proto-fleet/server/generated/grpc/containers/v1"
 	"github.com/block/proto-fleet/server/internal/domain/authz"
+	"github.com/block/proto-fleet/server/internal/domain/command"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
@@ -16,14 +18,19 @@ func (h *Handler) RunDryCoolerFanReversal(ctx context.Context, req *connect.Requ
 	if h.commands == nil {
 		return nil, fleeterror.NewUnimplementedError("equipment commands unavailable")
 	}
-	result, err := h.commands.RunDryCoolerFanReversal(ctx, req.Msg.DeviceIdentifier, req.Msg.DurationMinutes, authorizeFanReversal)
-	if err != nil {
-		return nil, err
-	}
+	return fanReversalResponse(h.commands.RunDryCoolerFanReversal(ctx, req.Msg.DeviceIdentifier, req.Msg.DurationMinutes, authorizeFanReversal))
+}
+
+func fanReversalResponse(result sdk.FanReversalResult, err error) (*connect.Response[pb.RunDryCoolerFanReversalResponse], error) {
 	state := pb.FanReversalResult_FAN_REVERSAL_RESULT_UNKNOWN
-	if result == sdk.FanReversalFinished {
+	switch {
+	case errors.Is(err, command.ErrFanReversalRecoveryRequired):
+		state = pb.FanReversalResult_FAN_REVERSAL_RESULT_RECOVERY_REQUIRED
+	case err != nil:
+		return nil, err
+	case result == sdk.FanReversalFinished:
 		state = pb.FanReversalResult_FAN_REVERSAL_RESULT_FINISHED
-	} else if result == sdk.FanReversalStopped {
+	case result == sdk.FanReversalStopped:
 		state = pb.FanReversalResult_FAN_REVERSAL_RESULT_STOPPED
 	}
 	return connect.NewResponse(&pb.RunDryCoolerFanReversalResponse{Result: state}), nil

@@ -258,13 +258,13 @@ func (b *minerWebBody) Close() error {
 	return nil
 }
 
-// commandRejectedBeforeDispatchError preserves definitive node rejection evidence
-// separately from local enqueue failures. Neither outcome started miner I/O.
 type commandRejectedBeforeDispatchError struct{ error }
 
 func (e *commandRejectedBeforeDispatchError) Unwrap() error { return e.error }
 
-// IsCommandRejectedBeforeDispatch reports a terminal rejection before miner I/O.
+// IsCommandRejectedBeforeDispatch reports that a queued command could not start
+// miner I/O. The gateway can discard an unsent fan reversal, and a node can
+// reject a miner web request before contacting the miner.
 func IsCommandRejectedBeforeDispatch(err error) bool {
 	var rejected *commandRejectedBeforeDispatchError
 	return errors.As(err, &rejected)

@@ -162,25 +162,20 @@ func TestFanReversalUnknownResultAndUncertainDelivery(t *testing.T) {
 	start := func() (sdk.FanReversalResult, error) {
 		return f.svc.RunDryCoolerFanReversal(ctx, f.identifier, 3, func(context.Context, *int64) error { return nil })
 	}
-	for _, tc := range []struct {
-		name, status string
-		deliveryErr  error
-	}{
-		{"plugin confirms controller timeout", "complete", nil},
-		{"node disconnects after handoff", "unknown", devicewrite.UncertainDelivery(errors.New("Fleet Node disconnected"))},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			miner.run = func(ctx context.Context, _ uint32) (sdk.FanReversalResult, error) {
-				return sdk.FanReversalUnknown, devicewrite.Dispatch(ctx, func(context.Context) error { return tc.deliveryErr })
-			}
-			result, err := start()
-			require.NoError(t, err)
-			require.Equal(t, sdk.FanReversalUnknown, result)
-			var count int
-			require.NoError(t, f.conn.QueryRowContext(ctx, "SELECT count(*) FROM device_write_attempt WHERE device_id = $1 AND status = $2", f.deviceID, tc.status).Scan(&count))
-			require.Equal(t, 1, count)
-		})
+	checkAttempt := func(deliveryErr, wantErr error, status string) {
+		t.Helper()
+		miner.run = func(ctx context.Context, _ uint32) (sdk.FanReversalResult, error) {
+			return sdk.FanReversalUnknown, devicewrite.Dispatch(ctx, func(context.Context) error { return deliveryErr })
+		}
+		result, err := start()
+		require.ErrorIs(t, err, wantErr)
+		require.Equal(t, sdk.FanReversalUnknown, result)
+		var count int
+		require.NoError(t, f.conn.QueryRowContext(ctx, "SELECT count(*) FROM device_write_attempt WHERE device_id = $1 AND status = $2", f.deviceID, status).Scan(&count))
+		require.Equal(t, 1, count)
 	}
+	checkAttempt(nil, nil, "complete")
+	checkAttempt(devicewrite.UncertainDelivery(errors.New("Fleet Node disconnected")), ErrFanReversalRecoveryRequired, "unknown")
 	// A timeout confirmed by the plugin allowed the second call. The missing
 	// node reply must prevent a third one, even with the same host and epoch.
 	_, err := start()
