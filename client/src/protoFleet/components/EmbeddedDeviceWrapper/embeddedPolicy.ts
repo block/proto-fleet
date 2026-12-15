@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { containersClient } from "@/protoFleet/api/clients";
-import { EmbeddedCapability } from "@/protoFleet/api/generated/containers/v1/containers_pb";
+import { EmbeddedCapability, FanReversalResult } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { fleetControllerRecords } from "@/protoFleet/features/containers/controllerRecords";
+import { isPermanentMenuError, useMenuRefresh } from "@/protoFleet/features/containers/useMenuRefresh";
 import { useAuthErrors } from "@/protoFleet/store";
 import type { ControllerRecordsSource } from "@/shared/features/controllerLogs/types";
 import { type AdapterPolicy, type EmbeddedCapability as PolicyCapability } from "@/shared/types/adapterPolicy";
@@ -28,6 +30,42 @@ export const policyFromCapabilities = (capabilities: readonly EmbeddedCapability
     }),
   ),
 });
+
+const FAN_REVERSAL_REFUSALS = new Set([
+  Code.InvalidArgument,
+  Code.FailedPrecondition,
+  Code.ResourceExhausted,
+  Code.PermissionDenied,
+  Code.Unimplemented,
+  Code.NotFound,
+]);
+
+export const fleetFanReversal =
+  (
+    identifier: string,
+    handleAuthErrors: (props: { error: unknown }) => void,
+  ): NonNullable<AdapterPolicy["runFanReversal"]> =>
+  async (durationMinutes, options) => {
+    try {
+      const { result } = await containersClient.runDryCoolerFanReversal(
+        { deviceIdentifier: identifier, durationMinutes },
+        { signal: options?.signal ?? undefined },
+      );
+      if (result === FanReversalResult.FINISHED) return { state: "finished" };
+      if (result === FanReversalResult.STOPPED) return { state: "stopped" };
+      return { state: "unknown" };
+    } catch (error) {
+      const failure = ConnectError.from(error);
+      if (failure.code === Code.Unauthenticated) {
+        handleAuthErrors({ error: failure });
+        throw Object.assign(new Error(failure.rawMessage), { status: 401 });
+      }
+      if (FAN_REVERSAL_REFUSALS.has(failure.code)) {
+        throw Object.assign(new Error(failure.rawMessage), { writeOutcome: "refused" });
+      }
+      throw error;
+    }
+  };
 
 type Lookup = {
   identifier: string;
@@ -60,34 +98,41 @@ export function useEmbeddedContainerAccess(identifier: string) {
   const [state, setState] = useState<LookupState>({ status: "pending" });
   // Bumped by retryPolicy to re-run the lookup after a failure.
   const [retryToken, setRetryToken] = useState(0);
-  useEffect(() => {
-    if (!identifier) return;
-    const controller = new AbortController();
-    containersClient
-      .getContainer({ deviceIdentifier: identifier }, { signal: controller.signal })
-      .then(({ container }) => {
-        if (controller.signal.aborted) return;
-        setState({
-          status: "ready",
-          lookup:
-            container && container.id > 0n
-              ? {
-                  identifier,
-                  isContainer: true,
-                  name: container.name || undefined,
-                  capabilities: container.embeddedCapabilities,
-                  canReadLogs: container.canReadControllerLogs,
-                  canReadAudit: container.canReadControllerAudit,
-                }
-              : { identifier, isContainer: false },
-        });
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        handleAuthErrors({ error, onError: () => setState({ status: "failed", identifier }) });
+  const current = state.status === "ready" && state.lookup.identifier === identifier ? state.lookup : undefined;
+  useMenuRefresh(`${identifier}:${retryToken}`, !!identifier, async (signal) => {
+    try {
+      const { container, recheckFanReversal } = await containersClient.getContainer(
+        { deviceIdentifier: identifier },
+        { signal, timeoutMs: 10_000 },
+      );
+      if (signal.aborted) return;
+      if (!container || container.id <= 0n) {
+        setState({ status: "ready", lookup: { identifier, isContainer: false } });
+        return;
+      }
+      // Keep the adapter stable while the node checks its plugin. Fleet
+      // returns the capabilities in sorted order.
+      const next = container.embeddedCapabilities;
+      const previous = current?.capabilities;
+      const unchanged = previous?.length === next.length && previous.every((cap, index) => cap === next[index]);
+      setState({
+        status: "ready",
+        lookup: {
+          identifier,
+          isContainer: true,
+          name: container.name || undefined,
+          capabilities: unchanged ? previous : next,
+          canReadLogs: container.canReadControllerLogs,
+          canReadAudit: container.canReadControllerAudit,
+        },
       });
-    return () => controller.abort();
-  }, [identifier, handleAuthErrors, retryToken]);
+      if (recheckFanReversal) return "retry";
+    } catch (error) {
+      if (signal.aborted) return;
+      if (current?.isContainer && !isPermanentMenuError(error)) return "retry";
+      handleAuthErrors({ error, onError: () => setState({ status: "failed", identifier }) });
+    }
+  });
 
   // Clear the settled state so retry shows the spinner, then re-run the lookup via the token bump.
   // A changed identifier needs no reset: the render-time guard below already reads it as pending.
@@ -97,16 +142,17 @@ export function useEmbeddedContainerAccess(identifier: string) {
   }, []);
 
   // Ignore a settled result that belongs to a prior identifier: a fresh lookup is already pending.
-  const current = state.status === "ready" && state.lookup.identifier === identifier ? state.lookup : undefined;
   const failed = state.status === "failed" && state.identifier === identifier;
   const policyStatus: EmbeddedPolicyStatus = current ? "ready" : failed ? "failed" : "pending";
 
   const capabilities = current?.capabilities;
   // A stable policy keeps the hosted adapter identity stable across renders.
-  const policy = useMemo<AdapterPolicy | undefined>(
-    () => (capabilities ? policyFromCapabilities(capabilities) : undefined),
-    [capabilities],
-  );
+  const policy = useMemo<AdapterPolicy | undefined>(() => {
+    if (!capabilities) return undefined;
+    const policy = policyFromCapabilities(capabilities);
+    if (policy.allowed.has("fanReversal")) policy.runFanReversal = fleetFanReversal(identifier, handleAuthErrors);
+    return policy;
+  }, [capabilities, identifier, handleAuthErrors]);
   const { canReadLogs, canReadAudit } = current ?? {};
   const controllerRecords = useMemo<ControllerRecordsSource | undefined>(() => {
     if (!canReadLogs) return undefined;

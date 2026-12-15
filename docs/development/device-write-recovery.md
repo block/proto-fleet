@@ -18,6 +18,16 @@ run-in jobs, identify-LED calls, and isolation changes remain unclassified.
 Completion still waits for response consumption, downstream flush, and body close;
 a later completed control never clears an earlier unresolved attempt.
 
+For a CT1 dry-cooler fan reversal, Fleet waits for the original result across
+a Fleet Node reconnect. Fleet requests only the replies for pending command
+IDs on that node. The node keeps recent replies in memory. It never repeats
+the start command. A reply can confirm that the plugin returned even if the
+controller did not report how the reversal ended.
+
+If the deadline expires without a reply, the write attempt stays unresolved.
+Use the recovery procedure below. A cooler reading alone cannot show whether
+the node still has a start command to send.
+
 Reboot, firmware installation, Unpair, and unclassified operations retain
 `unknown` attempts after dispatch, including successful acknowledgements, because
 they do not use this configuration-write completion contract. A failed plugin RPC

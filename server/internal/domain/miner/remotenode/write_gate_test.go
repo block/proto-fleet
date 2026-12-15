@@ -55,6 +55,10 @@ func TestRemotePhysicalWritesRequireAdmissionBeforeTransport(t *testing.T) {
 		{commandtype.SetContainerControl, func(m *Miner) error {
 			return m.SetContainerControl(t.Context(), sdk.ContainerControlRequest{Name: "dry_cooler", Enabled: new(false)})
 		}},
+		{commandtype.RunDryCoolerFanReversal, func(m *Miner) error {
+			_, err := m.RunDryCoolerFanReversal(t.Context(), 3)
+			return err
+		}},
 		{commandtype.ContainerAlarmAction, func(m *Miner) error {
 			return m.RunContainerAlarmAction(t.Context(), sdk.ContainerAlarmRequest{Action: sdk.ContainerAlarmActionMute})
 		}},
@@ -207,13 +211,14 @@ func TestPhysicalWriteKindCoversEveryProtocolAction(t *testing.T) {
 		"set_cooling_mode": commandtype.SetCoolingMode, "set_power_target": commandtype.SetPowerTarget,
 		"update_mining_pools": commandtype.UpdateMiningPools, "update_miner_password": commandtype.UpdateMinerPassword,
 		"firmware_update": commandtype.FirmwareUpdate, "set_container_control": commandtype.SetContainerControl,
-		"run_container_alarm_action": commandtype.ContainerAlarmAction,
-		"set_tank_mining":            commandtype.SetTankMining,
-		"set_module_mining":          commandtype.SetModuleMining,
-		"mining_groups":              commandtype.Type(-1),
-		"container_power_feed":       commandtype.ControlPowerFeed,
-		"container_mining":           commandtype.ContainerMining,
-		"frigate_update":             commandtype.FrigateServerUpdate,
+		"run_container_alarm_action":  commandtype.ContainerAlarmAction,
+		"run_dry_cooler_fan_reversal": commandtype.RunDryCoolerFanReversal,
+		"set_tank_mining":             commandtype.SetTankMining,
+		"set_module_mining":           commandtype.SetModuleMining,
+		"mining_groups":               commandtype.Type(-1),
+		"container_power_feed":        commandtype.ControlPowerFeed,
+		"container_mining":            commandtype.ContainerMining,
+		"frigate_update":              commandtype.FrigateServerUpdate,
 	}
 	actions := (&gatewaypb.MinerCommand{}).ProtoReflect().Descriptor().Oneofs().ByName("action").Fields()
 	require.Equal(t, len(readAndIndicator)+len(mutationKinds), actions.Len(), "classify new protocol actions explicitly")

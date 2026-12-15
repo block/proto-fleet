@@ -938,7 +938,7 @@ func requiresMinerAuthentication(proxyPath string) bool {
 // Pool reads stay proxyable; only mutating methods are blocked there.
 func isUnproxyableEndpoint(method string, proxyPath string) bool {
 	switch proxyPath {
-	case "/api/v1/auth/password", "/api/v1/auth/change-password":
+	case "/api/v1/auth/password", "/api/v1/auth/change-password", "/api/v2/power/container/dry-cooler/fan-reverse":
 		return true
 	}
 	if isWriteMethod(method) && (strings.HasPrefix(proxyPath, "/api/v1/pools") || strings.HasPrefix(proxyPath, "/api/v2/pools")) {

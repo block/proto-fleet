@@ -3,10 +3,12 @@ package devicewrite
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	"github.com/block/proto-fleet/server/internal/runtimepolicy"
+	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
 
 // WithBindingTransaction shares one non-retrying transaction between placement
@@ -50,6 +52,39 @@ func RecheckIdentityAdmission(ctx context.Context, q sqlc.Querier, organizationI
 // while a context-ignoring adapter is still running.
 func (s *Service) WithBindingDispatch(ctx context.Context, deviceID int64, validate func(sqlc.Querier) error, call func(context.Context) error) error {
 	return s.withBindingDispatch(ctx, deviceID, true, bindingLockExclusive, validate, call)
+}
+
+// WithFanReversalDispatch locks the authorized binding until Fleet hands the
+// command to the plugin transport or the Fleet Node queue. The durable write
+// attempt stays open while the controller runs the procedure.
+func (s *Service) WithFanReversalDispatch(ctx context.Context, deviceID int64, validate func(sqlc.Querier) error, call func(context.Context) error) error {
+	locked := make(chan context.Context)
+	release := make(chan struct{})
+	handedOff := sync.OnceFunc(func() { close(release) })
+	bindingDone := make(chan error, 1)
+	go func() {
+		bindingDone <- s.WithExclusiveBindingObservation(ctx, deviceID, validate, func(lockedCtx context.Context) error {
+			locked <- lockedCtx
+			<-release
+			return nil
+		})
+	}()
+	select {
+	case err := <-bindingDone:
+		return err
+	case lockedCtx := <-locked:
+		defer func() {
+			handedOff() // A refusal can return before the transport sends anything.
+			<-bindingDone
+		}()
+		// Recheck the attempt on the locked connection. Give the transport a
+		// separate context so it cannot use the transaction after handoff.
+		return Dispatch(lockedCtx, func(context.Context) error {
+			sendCtx, cancel := context.WithTimeout(ctx, runtimepolicy.CommandTransactionBound)
+			defer cancel()
+			return call(sdk.WithFanReversalHandoff(sendCtx, handedOff))
+		})
+	}
 }
 
 // WithBindingObservation retains the binding without marking a physical mutation.

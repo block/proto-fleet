@@ -63,6 +63,41 @@ func WithDiscoveryConfig(config *gatewaypb.DiscoveryConfig) RegisterOption {
 	return func(c *connection) { c.discoveryConfig = proto.CloneOf(config) }
 }
 
+func WithCT1FanReversal(supported bool) RegisterOption {
+	return func(c *connection) { c.supportsCT1FanReversal = supported }
+}
+
+// ConfirmCT1FanReversal updates only the connection that sent the report.
+func (s *Stream) ConfirmCT1FanReversal() {
+	s.r.mu.Lock()
+	defer s.r.mu.Unlock()
+	s.conn.supportsCT1FanReversal = true
+}
+
+// PendingFanReversalIDs requests replies from the same authenticated node.
+// The start request never crosses to the replacement stream.
+func (s *Stream) PendingFanReversalIDs() []string {
+	s.r.mu.Lock()
+	defer s.r.mu.Unlock()
+	if s.r.conns[s.fleetNodeID] != s.conn || s.conn.maxCommandProtocolVersion < gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V22 {
+		return nil
+	}
+	var ids []string
+	for key := range s.r.fanReversals {
+		if key.nodeID == s.fleetNodeID {
+			ids = append(ids, key.commandID)
+		}
+	}
+	return ids
+}
+
+func (r *Registry) SupportsCT1FanReversal(fleetNodeID int64) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	conn := r.conns[fleetNodeID]
+	return conn != nil && conn.supportsCT1FanReversal && conn.maxCommandProtocolVersion >= gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V22
+}
+
 func (r *Registry) registerLocked(
 	fleetNodeID int64,
 	maxCommandProtocolVersion gatewaypb.CommandProtocolVersion,
@@ -548,6 +583,11 @@ func (r *Registry) deliverEvent(fleetNodeID int64, commandID string, ev CommandE
 // deliverAck routes a terminal ack to its in-flight command under the mutex, by kind.
 func (r *Registry) deliverAckLocked(fleetNodeID int64, ack *gatewaypb.ControlAck) {
 	cmd := r.inflightFor(fleetNodeID, ack.GetCommandId())
+	if conn := r.conns[fleetNodeID]; cmd == nil && conn != nil && conn.maxCommandProtocolVersion >= gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V22 {
+		// PublishAck accepts only the current authenticated stream. A new
+		// connection can finish a reversal for this node and command ID only.
+		cmd = r.fanReversals[fanReversalKey{fleetNodeID, ack.GetCommandId()}]
+	}
 	if cmd == nil {
 		return // unknown/stale/duplicate command_id
 	}

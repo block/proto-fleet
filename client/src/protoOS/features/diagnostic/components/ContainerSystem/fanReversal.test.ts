@@ -1,18 +1,23 @@
 import { describe, expect, test } from "vitest";
-import {
-  fanReversalAvailability,
-  fanReversalDeadlineMs,
-  fanReversalOutcome,
-  HOSTED_FAN_REVERSAL_REASON,
-} from "./fanReversal";
+import { fanReversalAvailability, fanReversalDeadlineMs, fanReversalOutcome } from "./fanReversal";
 import { FAN_REVERSAL_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/fanReversalMessages";
+import { dryCoolerHoldReason } from "@/protoOS/features/containerHome/hooks/useFanReversalOutcome";
 
 const adapter = { runDryCoolerFanReversal: async () => ({ state: "finished" as const }) };
 const standby = { status: { state: "finished" as const, durationMinutes: 5 }, readAtMs: 2_000 };
 
 describe("fanReversalAvailability", () => {
+  test.each([undefined, "unknown", "starting", "inProgress"] as const)(
+    "requires standby for a new run when a newer settings read reports %s",
+    (state) => {
+      const outcome = { phase: "unknown" as const, message: FAN_REVERSAL_OUTCOME_UNKNOWN, settledAtMs: 1_999 };
+      const readback = { status: state ? { state } : undefined, readAtMs: 2_000 };
+      expect(fanReversalAvailability({ adapter, outcome, readback }).available).toBe(false);
+      expect(Boolean(dryCoolerHoldReason(outcome, readback))).toBe(state === "starting" || state === "inProgress");
+    },
+  );
+
   test.each([
-    ["Fleet hosting", { isFleetHosted: true, readback: standby }, HOSTED_FAN_REVERSAL_REASON],
     ["no command", { adapter: {}, readback: standby }, "This connection cannot run a fan reversal."],
     ["a setting still saving", { readback: standby, settingsPending: true }, "Wait for the current setting to save."],
     [
@@ -53,7 +58,7 @@ describe("fanReversalAvailability", () => {
       "Waiting for a new controller reading before another run.",
     ],
   ])("is unavailable with %s", (_name, input, reason) => {
-    expect(fanReversalAvailability({ adapter, isFleetHosted: false, ...input })).toEqual({
+    expect(fanReversalAvailability({ adapter, ...input })).toEqual({
       available: false,
       reason,
     });
@@ -63,7 +68,6 @@ describe("fanReversalAvailability", () => {
     expect(
       fanReversalAvailability({
         adapter,
-        isFleetHosted: false,
         readback: standby,
         outcome: { phase: "running", durationMinutes: 5 },
       }),
@@ -74,14 +78,13 @@ describe("fanReversalAvailability", () => {
     ["stopped", { status: { state: "stopped" as const }, readAtMs: 1 }],
     ["finished", standby],
   ])("is available on standby (%s)", (_name, readback) => {
-    expect(fanReversalAvailability({ adapter, isFleetHosted: false, readback })).toEqual({ available: true });
+    expect(fanReversalAvailability({ adapter, readback })).toEqual({ available: true });
   });
 
   test("is available after an uncertain run once a newer reading reports standby", () => {
     expect(
       fanReversalAvailability({
         adapter,
-        isFleetHosted: false,
         readback: standby,
         outcome: { phase: "unknown", message: FAN_REVERSAL_OUTCOME_UNKNOWN, settledAtMs: 1_999 },
       }),
@@ -170,4 +173,8 @@ describe("fanReversalOutcome", () => {
 test("waits past Frigate's activation and completion windows", () => {
   expect(fanReversalDeadlineMs(3)).toBe(15_000 + 5 * 60_000 + 30_000);
   expect(fanReversalDeadlineMs(10)).toBe(15_000 + 12 * 60_000 + 30_000);
+});
+
+test("allows time for the Fleet reply after the command deadline", () => {
+  expect(fanReversalDeadlineMs(10, true)).toBe(14 * 60_000 + 30_000);
 });

@@ -2,6 +2,7 @@ package containers
 
 import (
 	"context"
+	"slices"
 
 	"github.com/block/proto-fleet/server/internal/domain/command"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
@@ -80,7 +81,15 @@ func (h *Handler) GetContainer(ctx context.Context, req *connect.Request[pb.GetC
 		return nil, err
 	}
 	decorateCallerAccess(ctx, container)
-	return connect.NewResponse(&pb.GetContainerResponse{Container: container}), nil
+	response := &pb.GetContainerResponse{Container: container}
+	const reversal = pb.EmbeddedCapability_EMBEDDED_CAPABILITY_FAN_REVERSAL
+	if i := slices.Index(container.EmbeddedCapabilities, reversal); i >= 0 {
+		if h.commands == nil || !h.commands.SupportsFanReversal(ctx, info.OrganizationID, container.Id, container.DeviceIdentifier) {
+			container.EmbeddedCapabilities = slices.Delete(container.EmbeddedCapabilities, i, i+1)
+			response.RecheckFanReversal = true
+		}
+	}
+	return connect.NewResponse(response), nil
 }
 
 func (h *Handler) WithCommands(commands *command.Service) *Handler { h.commands = commands; return h }

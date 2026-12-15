@@ -54,15 +54,17 @@ export const toFanReversalReadback = (
 
 /**
  * Follows the procedure while the dry cooler is held (a run is open here, the controller reports
- * one, or an uncertain run awaits a newer reading), and returns why it is held. `alsoWhile` keeps
- * reading for a host that still needs a settled state. Reads only; a poll never sends the command.
+ * one, or an uncertain run awaits a newer reading), and returns why it is held. The controls can
+ * also request a known state before offering a run.
  */
-export function useDryCoolerHold(alsoWhile = false) {
+export function useDryCoolerHold({ enabled = true, waitForState = false } = {}) {
   const { adapter } = useMinerHosting();
   const authRetry = useAuthRetry();
   const { generation, outcome, readback } = useFanReversalOutcome();
   const reason = dryCoolerHoldReason(outcome, readback);
-  const shouldPoll = Boolean(adapter?.getContainerSettings) && (reason !== undefined || alsoWhile);
+  const state = readback?.status?.state;
+  const stateUnknown = waitForState && (!state || state === "unknown");
+  const shouldPoll = enabled && Boolean(adapter?.getContainerSettings) && (reason !== undefined || stateUnknown);
   useEffect(() => {
     if (!shouldPoll || !adapter?.getContainerSettings) return;
     const isCurrent = () => useMinerStore.getState().connectionGeneration === generation;
@@ -74,7 +76,7 @@ export function useDryCoolerHold(alsoWhile = false) {
       try {
         const requestedAtMs = Date.now();
         const current = await readFanReversalSettings(adapter, authRetry, () => isCurrent() && !stopped);
-        if (!stopped && isCurrent())
+        if (current && !stopped && isCurrent())
           recordFanReversalReadback(generation, toFanReversalReadback(current, requestedAtMs));
       } catch {
         // The last reading stays on screen; the next poll tries again.

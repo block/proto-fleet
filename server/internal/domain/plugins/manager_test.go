@@ -274,6 +274,14 @@ func (s *managerCapabilityServer) DescribeDriver(ctx context.Context, _ *emptypb
 	}, nil
 }
 
+func (s *managerCapabilityServer) NewDevice(_ context.Context, req *pb.NewDeviceRequest) (*pb.NewDeviceResponse, error) {
+	return &pb.NewDeviceResponse{DeviceId: req.GetDeviceId()}, nil
+}
+
+func (s *managerCapabilityServer) RunDryCoolerFanReversal(context.Context, *pb.RunDryCoolerFanReversalRequest) (*pb.RunDryCoolerFanReversalResponse, error) {
+	return &pb.RunDryCoolerFanReversalResponse{Result: string(sdk.FanReversalFinished)}, nil
+}
+
 func TestManagerLoadRequiresScopedRuntime(t *testing.T) {
 	t.Setenv("PROTO_FLEET_PLUGIN_MANAGER_TEST_HELPER", "1")
 	testBinary, err := os.Executable()
@@ -303,6 +311,25 @@ func TestManagerLoadRequiresScopedRuntime(t *testing.T) {
 			require.True(t, loaded.Caps[sdk.CapabilityScopedDeviceReuse])
 			require.Len(t, manager.GetAllPlugins(), 1)
 		})
+	}
+}
+
+func TestManagerFanReversalPublishesTransportHandoff(t *testing.T) {
+	manager := NewManager(&Config{MaxStartupTimeSeconds: 10})
+	loaded := loadShutdownTestPlugin(t, manager, "fan-reversal", "clean")
+	created, err := loaded.Driver.NewDevice(t.Context(), "ct1", sdk.DeviceInfo{}, sdk.SecretBundle{})
+	require.NoError(t, err)
+	miner := createTestPluginMinerWithDevice(created.Device)
+	miner.caps = sdk.Capabilities{sdk.CapabilityFanReversal: true}
+	handedOff := make(chan struct{})
+	ctx := sdk.WithFanReversalHandoff(t.Context(), func() { close(handedOff) })
+	result, err := miner.RunDryCoolerFanReversal(ctx, 3)
+	require.NoError(t, err)
+	require.Equal(t, sdk.FanReversalFinished, result)
+	select {
+	case <-handedOff:
+	default:
+		t.Fatal("the plugin connection did not report handoff")
 	}
 }
 

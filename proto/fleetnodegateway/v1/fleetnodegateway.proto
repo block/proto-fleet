@@ -340,6 +340,8 @@ enum CommandProtocolVersion {
     // V21 relays the embedded web view of a CT1 container: MDK v2 routes on the
     // proxy allowlist, after a live controller identity check on the node.
     COMMAND_PROTOCOL_VERSION_V21 = 21;
+    // V22 sends a single dry-cooler fan reversal and waits for the controller.
+    COMMAND_PROTOCOL_VERSION_V22 = 22;
 }
 
 message ControlHello {
@@ -347,6 +349,8 @@ message ControlHello {
     CommandProtocolVersion max_command_protocol_version = 1;
     // Effective node-local configuration. Absent on older nodes.
     DiscoveryConfig discovery_config = 2;
+    // The node's installed Proto plugin supports CT1 dry-cooler fan reversal.
+    bool supports_ct1_fan_reversal = 3;
 }
 
 message DiscoveryConfig {
@@ -359,9 +363,16 @@ message ControlAccepted {
     // ControlPing at this interval; either side ends the stream after three
     // intervals without a message from the other.
     google.protobuf.Duration keepalive_interval = 2;
+    // On reconnect, return any saved results for these command IDs.
+    // Never start a second reversal.
+    repeated string pending_fan_reversal_ids = 3;
 }
 
-message ControlPing {}
+message ControlPing {
+    // A node can confirm support after its initial plugin check timed out.
+    // Ordinary keepalives leave the capability unchanged.
+    bool supports_ct1_fan_reversal = 1;
+}
 
 // Asks the node to stop one in-flight command the server no longer needs. The
 // node stops a command that only reads: telemetry, discovery, and a miner
@@ -564,6 +575,7 @@ message MinerCommand {
         RunContainerAlarmAction run_container_alarm_action = 28;
         StreamBoardASICReadingsAction stream_board_asic_readings = 29;
         FrigateUpdateAction frigate_update = 30;
+        RunDryCoolerFanReversalAction run_dry_cooler_fan_reversal = 31;
     }
 }
 
@@ -1022,4 +1034,8 @@ message FrigateUpdateRefusal {
   string message = 2 [(buf.validate.field).string.max_len = 4096];
   // The gRPC status code that the controller used.
   uint32 code = 3 [(buf.validate.field).uint32.lte = 16];
+}
+
+message RunDryCoolerFanReversalAction {
+    uint32 duration_minutes = 1 [(buf.validate.field).uint32 = {gte: 3, lte: 10}];
 }

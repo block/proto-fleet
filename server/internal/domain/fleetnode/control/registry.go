@@ -187,6 +187,7 @@ type connection struct {
 	done                      chan struct{}                  // closed once on evict/Unregister; wakes the handler and blocked senders
 	cmds                      map[string]*inflightCommand    // in-flight commands by command_id
 	maxCommandProtocolVersion gatewaypb.CommandProtocolVersion
+	supportsCT1FanReversal    bool
 	connectedAt               time.Time
 }
 
@@ -211,7 +212,8 @@ type inflightCommand struct {
 	pair *PairMeta
 
 	// ack-only (ack != nil): the terminal ack for a per-miner command.
-	ack chan *gatewaypb.ControlAck // cap 1, never closed
+	ack            chan *gatewaypb.ControlAck // cap 1, never closed
+	awaitReconnect bool                       // fan reversal only, bounded by the original command deadline
 
 	artifacts []artifactExpectation
 	web       *minerWebResult // only for a restricted miner-web command; guarded by Registry.mu
@@ -226,6 +228,11 @@ type inflightCommand struct {
 // and receive their terminal ack on `events`; false for ack-only per-miner commands.
 func (c *inflightCommand) reportBearing() bool { return c.events != nil }
 
+type fanReversalKey struct {
+	nodeID    int64
+	commandID string
+}
+
 type Registry struct {
 	dispatchObserver func(context.Context, string, string, string, time.Duration)
 	protocolObserver func(bool)
@@ -233,6 +240,7 @@ type Registry struct {
 	minerWebSlots            chan struct{}
 	mu                       sync.Mutex
 	conns                    map[int64]*connection
+	fanReversals             map[fanReversalKey]*inflightCommand
 	sessionFences            map[int64]sessionFence
 	commandArtifactUploads   map[int64]int
 	commandArtifactDownloads map[int64]int
@@ -249,6 +257,7 @@ func NewRegistry() *Registry {
 	return &Registry{
 		minerWebSlots:            make(chan struct{}, MaxConcurrentMinerWebRequests),
 		conns:                    make(map[int64]*connection),
+		fanReversals:             make(map[fanReversalKey]*inflightCommand),
 		sessionFences:            make(map[int64]sessionFence),
 		commandArtifactUploads:   make(map[int64]int),
 		commandArtifactDownloads: make(map[int64]int),
@@ -418,7 +427,8 @@ func (r *Registry) addCmd(fleetNodeID int64, minimumCommandProtocolVersion gatew
 			ErrCommandProtocolUpgradeRequired,
 		)
 	}
-	if _, dup := conn.cmds[c.id]; dup {
+	key := fanReversalKey{fleetNodeID, c.id}
+	if conn.cmds[c.id] != nil || r.fanReversals[key] != nil {
 		return nil, nil, errDuplicateCommandID
 	}
 	if c.requestBudget != nil && c.requestBudget.Exhausted() {
@@ -440,6 +450,9 @@ func (r *Registry) addCmd(fleetNodeID int64, minimumCommandProtocolVersion gatew
 	}
 	c.dispatchedAt = time.Now()
 	conn.cmds[c.id] = c
+	if c.awaitReconnect {
+		r.fanReversals[key] = c
+	}
 	return conn.outgoing, conn.done, nil
 }
 
@@ -449,6 +462,9 @@ func (r *Registry) addCmd(fleetNodeID int64, minimumCommandProtocolVersion gatew
 func (r *Registry) removeCmd(fleetNodeID int64, c *inflightCommand) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if c.awaitReconnect {
+		delete(r.fanReversals, fanReversalKey{fleetNodeID, c.id})
+	}
 	conn := r.conns[fleetNodeID]
 	if conn == nil {
 		return

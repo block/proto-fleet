@@ -6,10 +6,13 @@ import (
 
 	gatewaypb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
+	sdk "github.com/block/proto-fleet/server/sdk/v1"
+	"google.golang.org/protobuf/proto"
 )
 
 // SendCommand dispatches a single ack-only ControlCommand to fleetNodeID and BLOCKS
-// until the terminal ControlAck, the connection drops, or ctx expires. No batches,
+// until the terminal ControlAck, the connection drops, or ctx expires. A fan
+// reversal can receive its original acknowledgement after reconnect. No batches,
 // no report scope. This is the transport the remote-node Miner adapter calls from
 // inside a command-execution worker; many such calls (and a concurrent discovery)
 // may be in flight to one node at once.
@@ -43,6 +46,12 @@ func (r *Registry) SendCommandWithArtifactResults(ctx context.Context, fleetNode
 		artifacts: cloneArtifactExpectations(artifacts),
 		done:      make(chan struct{}),
 	}
+	// Only the dedicated fan reversal can outlive a stream. Never resend
+	// the start or extend the caller's deadline.
+	if _, bounded := ctx.Deadline(); bounded && minimumCommandProtocolVersion == gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V22 && len(artifacts) == 0 {
+		var envelope gatewaypb.AgentCommand
+		c.awaitReconnect = proto.Unmarshal(cmd.Payload, &envelope) == nil && envelope.GetMinerCommand().GetRunDryCoolerFanReversal() != nil
+	}
 	outgoing, connDone, err := r.addCmd(fleetNodeID, minimumCommandProtocolVersion, c)
 	if err != nil {
 		if errors.Is(err, errDuplicateCommandID) {
@@ -56,13 +65,19 @@ func (r *Registry) SendCommandWithArtifactResults(ctx context.Context, fleetNode
 	if err := r.enqueue(ctx, outgoing, connDone, cmd); err != nil {
 		return nil, nil, commandNotEnqueued(err)
 	}
+	// Fleet can release the binding while the node runs the procedure.
+	sdk.ConfirmFanReversalHandoff(ctx)
 
+	disconnected := c.done
+	if c.awaitReconnect {
+		disconnected = nil
+	}
 	select {
 	case ack := <-c.ack:
 		recordCommandAck(span, ack)
 		refs, resultErr := r.completedUploadRefs(ack, c)
 		return ack, refs, resultErr
-	case <-c.done:
+	case <-disconnected:
 		// teardown raced the ack; drain a late ack before giving up so select
 		// randomness can't drop a terminal result that landed with the teardown.
 		select {

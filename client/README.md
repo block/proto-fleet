@@ -683,6 +683,13 @@ the display preference and write Celsius to MDKv2. Flow and pressures remain
 readings. Fluid levels are reported per bank in mm; the schematic does not infer
 individual tank fill percentages.
 
+The embedded view shows the **Run** button for dry-cooler fan reversal when the
+operator has cooling permission at the site and the Proto plugin supports the
+procedure. Remote containers also need a connected Fleet Node with command
+protocol V22 or later. Fleet sends the command once. The controller runs the
+procedure for 3 to 10 minutes. The Cooling section shows its state. Closing
+the view does not stop the fans.
+
 The Power page shows facility total, mining power, each reported PDU, and combined
 fan history as separate lines over the selected period. These measurements overlap
 and are not stacked. PDU readings appear in the chart legend rather than the top

@@ -100,6 +100,9 @@ const (
 	// ContainerServiceRenameContainerProcedure is the fully-qualified name of the ContainerService's
 	// RenameContainer RPC.
 	ContainerServiceRenameContainerProcedure = "/containers.v1.ContainerService/RenameContainer"
+	// ContainerServiceRunDryCoolerFanReversalProcedure is the fully-qualified name of the
+	// ContainerService's RunDryCoolerFanReversal RPC.
+	ContainerServiceRunDryCoolerFanReversalProcedure = "/containers.v1.ContainerService/RunDryCoolerFanReversal"
 )
 
 // ContainerServiceClient is a client for the containers.v1.ContainerService service.
@@ -137,6 +140,8 @@ type ContainerServiceClient interface {
 	// only; the controller does not receive it. Requires miner:rename at the
 	// container's current site.
 	RenameContainer(context.Context, *connect.Request[v1.RenameContainerRequest]) (*connect.Response[v1.RenameContainerResponse], error)
+	// Start the controller's fan reversal procedure and wait for the result.
+	RunDryCoolerFanReversal(context.Context, *connect.Request[v1.RunDryCoolerFanReversalRequest]) (*connect.Response[v1.RunDryCoolerFanReversalResponse], error)
 }
 
 // NewContainerServiceClient constructs a client for the containers.v1.ContainerService service. By
@@ -259,6 +264,11 @@ func NewContainerServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			baseURL+ContainerServiceRenameContainerProcedure,
 			opts...,
 		),
+		runDryCoolerFanReversal: connect.NewClient[v1.RunDryCoolerFanReversalRequest, v1.RunDryCoolerFanReversalResponse](
+			httpClient,
+			baseURL+ContainerServiceRunDryCoolerFanReversalProcedure,
+			opts...,
+		),
 	}
 }
 
@@ -286,6 +296,7 @@ type containerServiceClient struct {
 	getControllerLogs         *connect.Client[v1.GetControllerLogsRequest, v1.GetControllerLogsResponse]
 	listControllerAuditEvents *connect.Client[v1.ListControllerAuditEventsRequest, v1.ListControllerAuditEventsResponse]
 	renameContainer           *connect.Client[v1.RenameContainerRequest, v1.RenameContainerResponse]
+	runDryCoolerFanReversal   *connect.Client[v1.RunDryCoolerFanReversalRequest, v1.RunDryCoolerFanReversalResponse]
 }
 
 // GetMiningStatus calls containers.v1.ContainerService.GetMiningStatus.
@@ -398,6 +409,11 @@ func (c *containerServiceClient) RenameContainer(ctx context.Context, req *conne
 	return c.renameContainer.CallUnary(ctx, req)
 }
 
+// RunDryCoolerFanReversal calls containers.v1.ContainerService.RunDryCoolerFanReversal.
+func (c *containerServiceClient) RunDryCoolerFanReversal(ctx context.Context, req *connect.Request[v1.RunDryCoolerFanReversalRequest]) (*connect.Response[v1.RunDryCoolerFanReversalResponse], error) {
+	return c.runDryCoolerFanReversal.CallUnary(ctx, req)
+}
+
 // ContainerServiceHandler is an implementation of the containers.v1.ContainerService service.
 type ContainerServiceHandler interface {
 	GetMiningStatus(context.Context, *connect.Request[v1.GetMiningStatusRequest]) (*connect.Response[v1.GetMiningStatusResponse], error)
@@ -433,6 +449,8 @@ type ContainerServiceHandler interface {
 	// only; the controller does not receive it. Requires miner:rename at the
 	// container's current site.
 	RenameContainer(context.Context, *connect.Request[v1.RenameContainerRequest]) (*connect.Response[v1.RenameContainerResponse], error)
+	// Start the controller's fan reversal procedure and wait for the result.
+	RunDryCoolerFanReversal(context.Context, *connect.Request[v1.RunDryCoolerFanReversalRequest]) (*connect.Response[v1.RunDryCoolerFanReversalResponse], error)
 }
 
 // NewContainerServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -551,6 +569,11 @@ func NewContainerServiceHandler(svc ContainerServiceHandler, opts ...connect.Han
 		svc.RenameContainer,
 		opts...,
 	)
+	containerServiceRunDryCoolerFanReversalHandler := connect.NewUnaryHandler(
+		ContainerServiceRunDryCoolerFanReversalProcedure,
+		svc.RunDryCoolerFanReversal,
+		opts...,
+	)
 	return "/containers.v1.ContainerService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ContainerServiceGetMiningStatusProcedure:
@@ -597,6 +620,8 @@ func NewContainerServiceHandler(svc ContainerServiceHandler, opts ...connect.Han
 			containerServiceListControllerAuditEventsHandler.ServeHTTP(w, r)
 		case ContainerServiceRenameContainerProcedure:
 			containerServiceRenameContainerHandler.ServeHTTP(w, r)
+		case ContainerServiceRunDryCoolerFanReversalProcedure:
+			containerServiceRunDryCoolerFanReversalHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -692,4 +717,8 @@ func (UnimplementedContainerServiceHandler) ListControllerAuditEvents(context.Co
 
 func (UnimplementedContainerServiceHandler) RenameContainer(context.Context, *connect.Request[v1.RenameContainerRequest]) (*connect.Response[v1.RenameContainerResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("containers.v1.ContainerService.RenameContainer is not implemented"))
+}
+
+func (UnimplementedContainerServiceHandler) RunDryCoolerFanReversal(context.Context, *connect.Request[v1.RunDryCoolerFanReversalRequest]) (*connect.Response[v1.RunDryCoolerFanReversalResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("containers.v1.ContainerService.RunDryCoolerFanReversal is not implemented"))
 }

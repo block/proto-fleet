@@ -19,13 +19,9 @@ export const FAN_REVERSAL_DURATIONS = Array.from(
 );
 export const DEFAULT_FAN_REVERSAL_MINUTES = 5;
 
-// Frigate waits up to 15 seconds for the PLC to start the procedure, then up to the duration plus
-// two minutes (at most 12) for it to end. ProtoOS waits a little longer so the controller, which
-// reads the PLC, decides the outcome; only a silent connection reaches this deadline.
-export const fanReversalDeadlineMs = (durationMinutes: number) =>
-  15_000 + Math.min(durationMinutes + 2, 12) * 60_000 + 30_000;
-
-export const HOSTED_FAN_REVERSAL_REASON = "Running a fan reversal needs a direct connection to the controller.";
+// Fleet adds one minute for plugin and node delivery. Allow another 45 seconds for admission and the reply.
+export const fanReversalDeadlineMs = (durationMinutes: number, isFleetHosted = false) =>
+  15_000 + Math.min(durationMinutes + 2, 12) * 60_000 + 30_000 + (isFleetHosted ? 105_000 : 0);
 
 const minutes = (count: number) => `${count} minute${count === 1 ? "" : "s"}`;
 
@@ -41,19 +37,16 @@ export type FanReversalAvailability = { available: true } | { available: false; 
 
 export const fanReversalAvailability = ({
   adapter,
-  isFleetHosted,
   outcome,
   readback,
   settingsPending,
 }: {
   adapter?: Pick<MinerAdapter, "runDryCoolerFanReversal"> | null;
-  isFleetHosted: boolean;
   /** True while a plant controls change is still being saved. */
   settingsPending?: boolean;
   outcome?: FanReversalOutcome;
   readback?: FanReversalReadback;
 }): FanReversalAvailability => {
-  if (isFleetHosted) return { available: false, reason: HOSTED_FAN_REVERSAL_REASON };
   if (!adapter?.runDryCoolerFanReversal)
     return { available: false, reason: "This connection cannot run a fan reversal." };
   // The live state is shown beside the button while this run is open.

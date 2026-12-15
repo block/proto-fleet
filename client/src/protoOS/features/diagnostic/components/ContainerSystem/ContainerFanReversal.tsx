@@ -22,7 +22,6 @@ import {
 import {
   readFanReversalSettings,
   toFanReversalReadback,
-  useDryCoolerHold,
 } from "@/protoOS/features/containerHome/hooks/useFanReversalReadback";
 import { OUTCOME_TONES } from "@/protoOS/features/containerHome/hooks/usePlantAlarmOutcome";
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
@@ -38,9 +37,6 @@ const dryCoolerMode = (settings?: Pick<ContainerSettings, "controls">) =>
   settings?.controls.find((control) => control.name === "dry_cooler_auto")?.enabled;
 
 interface ContainerFanReversalProps {
-  settings: ContainerSettings;
-  /** When `settings` was requested from the controller. */
-  settingsRequestedAtMs: number;
   /** True while a plant controls change is still being saved; a run waits for it. */
   settingsPending?: boolean;
   /** Called once when a run settles, with the controller read taken after it (unset if it failed) and when it was requested. */
@@ -49,13 +45,7 @@ interface ContainerFanReversalProps {
   dryCoolerAuto?: boolean;
 }
 
-export default function ContainerFanReversal({
-  settings,
-  settingsRequestedAtMs,
-  settingsPending,
-  dryCoolerAuto,
-  onSettled,
-}: ContainerFanReversalProps) {
+export default function ContainerFanReversal({ settingsPending, dryCoolerAuto, onSettled }: ContainerFanReversalProps) {
   const { adapter, isFleetHosted } = useMinerHosting();
   const authRetry = useAuthRetry();
   const { generation, outcome, readback, postRun } = useFanReversalOutcome();
@@ -64,14 +54,6 @@ export default function ContainerFanReversal({
   );
   const [confirming, setConfirming] = useState<{ durationMinutes: number; generation: number }>();
   const [managing, setManaging] = useState(false);
-
-  // The settings this modal loaded are a reading too; keep whichever is newer.
-  useEffect(() => {
-    recordFanReversalReadback(
-      useMinerStore.getState().connectionGeneration,
-      toFanReversalReadback(settings, settingsRequestedAtMs),
-    );
-  }, [settings, settingsRequestedAtMs]);
 
   // Hand the read taken after a run to the host, whichever instance of this section started it;
   // a read from before this one mounted is older than the settings it loaded.
@@ -83,12 +65,7 @@ export default function ContainerFanReversal({
   }, [postRun, onSettled]);
 
   const status = readback?.status;
-  const active = isFanReversalActive(status);
   const running = outcome?.phase === "running";
-  // Follow the procedure while it holds the cooler, and until the controller reports a settled
-  // state: without one the section says it is waiting, so it has to keep reading.
-  useDryCoolerHold(!status || status.state === "unknown");
-
   const retained = status?.durationMinutes;
   const [duration, setDuration] = useState<number>();
   const selectedDuration =
@@ -122,7 +99,7 @@ export default function ContainerFanReversal({
             },
           }),
         controller,
-        fanReversalDeadlineMs(durationMinutes),
+        fanReversalDeadlineMs(durationMinutes, isFleetHosted),
       );
     } catch (error) {
       failed = error;
@@ -153,21 +130,21 @@ export default function ContainerFanReversal({
     );
   };
 
-  const availability = fanReversalAvailability({ adapter, isFleetHosted, outcome, readback, settingsPending });
+  const availability = fanReversalAvailability({ adapter, outcome, readback, settingsPending });
   const result = fanReversalMessage(outcome);
   // While the procedure is away from standby the button carries the controller's state instead of
   // the command. The retained duration is the picker's default; only a run in progress shows it.
-  const stateLabel = running
-    ? `Running · ${outcome.durationMinutes} min`
-    : status && active
-      ? [FAN_REVERSAL_STATE_LABELS[status.state], status.durationMinutes && `${status.durationMinutes} min`]
-          .filter(Boolean)
-          .join(" · ")
-      : !status || status.state === "unknown"
-        ? "Checking controller state"
-        : fanReversalAwaitsReading(outcome, readback)
-          ? "Waiting for a new reading"
-          : undefined;
+  let stateLabel: string | undefined;
+  if (status && isFanReversalActive(status)) {
+    const label = FAN_REVERSAL_STATE_LABELS[status.state];
+    stateLabel = status.durationMinutes ? `${label} · ${status.durationMinutes} min` : label;
+  } else if (running) {
+    stateLabel = `Running · ${outcome.durationMinutes} min`;
+  } else if (!status || status.state === "unknown") {
+    stateLabel = "Checking controller state";
+  } else if (fanReversalAwaitsReading(outcome, readback)) {
+    stateLabel = "Waiting for a new reading";
+  }
 
   const scope = fanCount > 0 ? `all ${fanCount} dry cooler fans` : "every dry cooler fan";
   const durationSelect = (
@@ -210,7 +187,7 @@ export default function ContainerFanReversal({
   const confirmation = confirming ? (
     <Dialog
       title={`Run fan reversal for ${confirming.durationMinutes} minutes?`}
-      subtitle={`Affects ${scope}: they run in reverse for ${confirming.durationMinutes} minutes, then the controller ends the procedure. ProtoOS cannot stop it early and does not change the dry cooler's power, Auto or Manual mode, or speed.`}
+      subtitle={`Affects ${scope}: they run in reverse for ${confirming.durationMinutes} minutes, then the controller ends the procedure. The controller keeps running if you close this view. It keeps the dry cooler's power, mode, and speed settings.`}
       manageFocus
       preventScroll
       onDismiss={() => setConfirming(undefined)}
@@ -248,6 +225,14 @@ export default function ContainerFanReversal({
           preformatted
           valueClassName="tabular-nums"
         />
+        {status && (status.state === "finished" || status.state === "stopped") ? (
+          <Stat
+            size="small"
+            headingLevel={4}
+            label="Last reported state"
+            value={FAN_REVERSAL_STATE_LABELS[status.state]}
+          />
+        ) : null}
         <Button
           variant="textOnly"
           text="Manage"

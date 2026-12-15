@@ -1,6 +1,7 @@
 import { type ComponentType, useEffect, useMemo, useState } from "react";
 import { userEvent, within } from "storybook/test";
 import ContainerFanReversal from "./ContainerFanReversal";
+import ContainerSystemControls from "./ContainerSystemControls";
 import { FAN_REVERSAL_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/fanReversalMessages";
 import type { ContainerSettings, DryCoolerFanReversalStatus, MinerAdapter } from "@/protoOS/api/adapters/types";
 import { resetFanReversalOutcome } from "@/protoOS/features/containerHome/hooks/useFanReversalOutcome";
@@ -47,14 +48,15 @@ function Preview({ state = "stopped", answer = "finished", hosted = false }: Pre
       },
     } as unknown as MinerAdapter;
   }, [state, answer]);
-  useEffect(() => {
-    resetFanReversalOutcome();
-    return resetFanReversalOutcome;
-  }, [adapter]);
+  useEffect(() => resetFanReversalOutcome, [adapter]);
   return (
     <MinerHostingStub adapter={adapter} fleetHosted={hosted}>
       <div className="max-w-xl space-y-6 bg-surface-base p-6 text-text-primary">
-        <ContainerFanReversal settings={settingsFor(state)} settingsRequestedAtMs={requestedAtMs} dryCoolerAuto />
+        <ContainerSystemControls
+          sections={["fanReversal"]}
+          settings={settingsFor(state)}
+          settingsRequestedAtMs={requestedAtMs}
+        />
       </div>
     </MinerHostingStub>
   );

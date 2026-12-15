@@ -68,6 +68,7 @@ const (
 	Driver_GetErrors_FullMethodName               = "/sdk.v1.Driver/GetErrors"
 	Driver_ReadMiningPools_FullMethodName         = "/sdk.v1.Driver/ReadMiningPools"
 	Driver_OpenDevice_FullMethodName              = "/sdk.v1.Driver/OpenDevice"
+	Driver_RunDryCoolerFanReversal_FullMethodName = "/sdk.v1.Driver/RunDryCoolerFanReversal"
 )
 
 // DriverClient is the client API for Driver service.
@@ -157,6 +158,8 @@ type DriverClient interface {
 	ReadMiningPools(ctx context.Context, in *ReadMiningPoolsRequest, opts ...grpc.CallOption) (*ReadMiningPoolsResponse, error)
 	// Optional. Unimplemented means the caller can use NewDevice.
 	OpenDevice(ctx context.Context, in *OpenDeviceRequest, opts ...grpc.CallOption) (*NewDeviceResponse, error)
+	// Start the controller's fan reversal procedure and wait for the result.
+	RunDryCoolerFanReversal(ctx context.Context, in *RunDryCoolerFanReversalRequest, opts ...grpc.CallOption) (*RunDryCoolerFanReversalResponse, error)
 }
 
 type driverClient struct {
@@ -636,6 +639,15 @@ func (c *driverClient) OpenDevice(ctx context.Context, in *OpenDeviceRequest, op
 	return out, nil
 }
 
+func (c *driverClient) RunDryCoolerFanReversal(ctx context.Context, in *RunDryCoolerFanReversalRequest, opts ...grpc.CallOption) (*RunDryCoolerFanReversalResponse, error) {
+	out := new(RunDryCoolerFanReversalResponse)
+	err := c.cc.Invoke(ctx, Driver_RunDryCoolerFanReversal_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DriverServer is the server API for Driver service.
 // All implementations must embed UnimplementedDriverServer
 // for forward compatibility
@@ -723,6 +735,8 @@ type DriverServer interface {
 	ReadMiningPools(context.Context, *ReadMiningPoolsRequest) (*ReadMiningPoolsResponse, error)
 	// Optional. Unimplemented means the caller can use NewDevice.
 	OpenDevice(context.Context, *OpenDeviceRequest) (*NewDeviceResponse, error)
+	// Start the controller's fan reversal procedure and wait for the result.
+	RunDryCoolerFanReversal(context.Context, *RunDryCoolerFanReversalRequest) (*RunDryCoolerFanReversalResponse, error)
 	mustEmbedUnimplementedDriverServer()
 }
 
@@ -870,6 +884,9 @@ func (UnimplementedDriverServer) ReadMiningPools(context.Context, *ReadMiningPoo
 }
 func (UnimplementedDriverServer) OpenDevice(context.Context, *OpenDeviceRequest) (*NewDeviceResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method OpenDevice not implemented")
+}
+func (UnimplementedDriverServer) RunDryCoolerFanReversal(context.Context, *RunDryCoolerFanReversalRequest) (*RunDryCoolerFanReversalResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RunDryCoolerFanReversal not implemented")
 }
 func (UnimplementedDriverServer) mustEmbedUnimplementedDriverServer() {}
 
@@ -1736,6 +1753,24 @@ func _Driver_OpenDevice_Handler(srv interface{}, ctx context.Context, dec func(i
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Driver_RunDryCoolerFanReversal_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RunDryCoolerFanReversalRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DriverServer).RunDryCoolerFanReversal(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Driver_RunDryCoolerFanReversal_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DriverServer).RunDryCoolerFanReversal(ctx, req.(*RunDryCoolerFanReversalRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Driver_ServiceDesc is the grpc.ServiceDesc for Driver service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1922,6 +1957,10 @@ var Driver_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "OpenDevice",
 			Handler:    _Driver_OpenDevice_Handler,
+		},
+		{
+			MethodName: "RunDryCoolerFanReversal",
+			Handler:    _Driver_RunDryCoolerFanReversal_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

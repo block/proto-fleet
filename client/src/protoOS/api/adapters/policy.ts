@@ -52,6 +52,8 @@ export const applyAdapterPolicy = (adapter: MinerAdapter, policy: AdapterPolicy)
   const commands: CommandCapabilities = { ...adapter.commands };
   // Each member that the policy changes maps to its replacement value.
   const overrides = new Map<PropertyKey, unknown>([["commands", commands]]);
+  // The reversal can outlast the miner proxy timeout. Only Fleet can supply the hosted command.
+  overrides.set("runDryCoolerFanReversal", policy.runFanReversal);
   for (const [capability, denied] of Object.entries(DENIED) as Array<[EmbeddedCapability, DeniedCapability]>) {
     if (policy.allowed.has(capability)) continue;
     for (const member of denied.remove ?? []) overrides.set(member, undefined);

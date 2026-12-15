@@ -9,6 +9,7 @@ import useMinerStore from "@/protoOS/store/useMinerStore";
 
 const mocks = vi.hoisted(() => ({
   isFleetHosted: false,
+  readOnly: false,
   adapter: {
     getContainerSettings: vi.fn(),
     setContainerControl: vi.fn(),
@@ -17,8 +18,12 @@ const mocks = vi.hoisted(() => ({
     getCurrentTelemetry: vi.fn(),
   },
 }));
+const readOnlyAdapter = { ...mocks.adapter, runDryCoolerFanReversal: undefined };
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
-  useMinerHosting: () => ({ adapter: mocks.adapter, isFleetHosted: mocks.isFleetHosted }),
+  useMinerHosting: () => ({
+    adapter: mocks.readOnly ? readOnlyAdapter : mocks.adapter,
+    isFleetHosted: mocks.isFleetHosted,
+  }),
 }));
 // The real useAuthRetry runs; only the token refresh is stubbed, and it always succeeds. The stub
 // is one stable object, as the real hook's result is, so effects that depend on it do not re-run.
@@ -64,6 +69,7 @@ const standby = settings({ state: "stopped", durationMinutes: 7 });
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.isFleetHosted = false;
+  mocks.readOnly = false;
   useMinerStore.getState().resetDeviceData();
   useMinerStore.setState((state) => {
     for (const slot of [1, 2, 3]) {
@@ -97,7 +103,8 @@ test("names the duration and the affected fans before sending one dedicated comm
 
   const dialog = await openConfirmation();
   expect(dialog).toHaveTextContent("Affects all 3 dry cooler fans: they run in reverse for 7 minutes");
-  expect(dialog).toHaveTextContent("does not change the dry cooler's power, Auto or Manual mode, or speed");
+  expect(dialog).toHaveTextContent("The controller keeps running if you close this view.");
+  expect(dialog).toHaveTextContent("It keeps the dry cooler's power, mode, and speed settings.");
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(mocks.adapter.runDryCoolerFanReversal).not.toHaveBeenCalled();
 
@@ -154,8 +161,13 @@ test("holds another run after an unknown outcome until a newer reading, and neve
 
   expect(await within(section()).findByRole("alert")).toHaveTextContent(FAN_REVERSAL_OUTCOME_UNKNOWN);
   expect(screen.getByRole("button", { name: "Waiting for a new reading" })).toBeDisabled();
-  // The PLC may still be running the procedure, so the cooler stays locked on the same evidence.
+  // Wait for a new settings read before allowing a change.
   expect(screen.getByLabelText("Dry cooler power")).toBeDisabled();
+
+  mocks.adapter.getContainerSettings.mockResolvedValueOnce(settings({ state: "unknown" }));
+  await act(() => vi.advanceTimersByTimeAsync(3_000));
+  expect(screen.getByRole("button", { name: "Checking controller state" })).toBeDisabled();
+  expect(screen.getByLabelText("Dry cooler power")).toBeEnabled();
 
   await act(() => vi.advanceTimersByTimeAsync(3_000));
   await waitFor(() => expect(screen.getByRole("button", { name: "Run fan reversal" })).toBeEnabled());
@@ -279,11 +291,45 @@ test("keeps the procedure read-only while the controller reports it running", as
   expect(screen.getByLabelText("Dry cooler power")).toBeDisabled();
 });
 
-test("shows the readback but no command when the miner is hosted in Fleet", async () => {
+test.each([
+  ["starting", "Starting · 7 min"],
+  ["inProgress", "Running · 7 min"],
+] as const)("shows the controller's %s state in Fleet", async (state, label) => {
+  mocks.isFleetHosted = true;
+  mocks.adapter.getContainerSettings.mockResolvedValue(settings({ state, durationMinutes: 7 }));
+  render(<Cooling />);
+  expect(await screen.findByRole("button", { name: label })).toBeDisabled();
+});
+
+test("offers confirmation for the Fleet command", async () => {
   mocks.isFleetHosted = true;
   render(<Cooling />);
-  expect(await screen.findByRole("button", { name: "Run fan reversal" })).toBeDisabled();
-  expect(screen.getByText(/needs a direct connection to the controller/)).toBeInTheDocument();
+  expect(await openConfirmation()).toBeInTheDocument();
+  expect(screen.getByText("Stopped")).toBeInTheDocument();
+});
+
+test("hides the reversal control when Fleet does not grant it", async () => {
+  mocks.isFleetHosted = true;
+  mocks.readOnly = true;
+  render(<Cooling />);
+  await screen.findByLabelText("Dry cooler power");
+  expect(screen.queryByRole("region", { name: "Fan reversal" })).not.toBeInTheDocument();
+});
+
+test("starts one readback poll while the Fleet request waits", async () => {
+  mocks.isFleetHosted = true;
+  mocks.adapter.runDryCoolerFanReversal.mockReturnValue(new Promise(() => undefined));
+  render(<Cooling />);
+  const dialog = await openConfirmation();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  mocks.adapter.getContainerSettings.mockResolvedValue(settings({ state: "starting", durationMinutes: 7 }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Run fan reversal" }));
+
+  await act(() => vi.advanceTimersByTimeAsync(3_000));
+
+  expect(screen.getByRole("button", { name: "Starting · 7 min" })).toBeDisabled();
+  expect(mocks.adapter.getContainerSettings).toHaveBeenCalledTimes(2);
+  expect(mocks.adapter.runDryCoolerFanReversal).toHaveBeenCalledOnce();
 });
 
 test("hides the procedure unless the controller advertises it", async () => {

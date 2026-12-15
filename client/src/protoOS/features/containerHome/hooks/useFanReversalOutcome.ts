@@ -78,20 +78,19 @@ export function useFanReversalOutcome() {
   return { generation, outcome, readback, postRun };
 }
 
-/** True after an uncertain run until a reading requested after it settled arrives. */
+/** Wait for a successful settings read requested after an uncertain run. */
 export const fanReversalAwaitsReading = (outcome?: FanReversalOutcome, readback?: FanReversalReadback) =>
-  outcome?.phase === "unknown" && (readback?.readAtMs ?? 0) <= outcome.settledAtMs;
+  outcome?.phase === "unknown" && (!readback || readback.readAtMs <= outcome.settledAtMs);
 
 /**
- * Why the dry cooler's settings must not be written now, or undefined when they can be. The PLC
- * owns the cooler while the procedure runs, and may still own it after an uncertain run until a
- * newer reading says otherwise: the same evidence that holds another run.
+ * A new settings read releases the controls unless the procedure is active.
+ * Starting another reversal also requires a known standby state.
  */
 export const dryCoolerHoldReason = (outcome?: FanReversalOutcome, readback?: FanReversalReadback) => {
   if (outcome?.phase === "running" || isFanReversalActive(readback?.status))
     return "Dry cooler settings are locked while the fan reversal runs.";
   if (fanReversalAwaitsReading(outcome, readback))
-    return "Dry cooler settings are locked until the controller reports whether the fan reversal ended.";
+    return "Dry cooler settings are locked until the controller sends a new reading.";
   return undefined;
 };
 

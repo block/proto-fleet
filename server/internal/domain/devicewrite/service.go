@@ -497,6 +497,9 @@ func isOrderedWrite(kind commandtype.Type) bool {
 		commandtype.Curtail, commandtype.Uncurtail, commandtype.ApplyCurtailmentConfig,
 		commandtype.SetContainerControl, commandtype.ContainerAlarmAction, commandtype.SetTankMining, commandtype.SetModuleMining, commandtype.ContainerMining:
 		return true
+	case commandtype.RunDryCoolerFanReversal:
+		// The PLC owns the procedure, refuses overlapping runs, and exposes its live state.
+		return true
 	case commandtype.ControlPowerFeed:
 		// Each feed write is one synchronous controller call. A cycle's restore
 		// outlives it, but the controller owns that restore durably and reports

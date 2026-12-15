@@ -1580,6 +1580,8 @@ func TestTryAcquireControlCommandSlot_ReservesCapacityForGeneralCommands(t *test
 	}
 	_, ok := cmd.tryAcquireControlCommandSlot(controlCommandAdmissionDeferrableRead)
 	assert.False(t, ok, "deferrable reads must stop at their dedicated cap")
+	_, ok = cmd.tryAcquireControlCommandSlot(controlCommandAdmissionProcedure)
+	assert.False(t, ok, "a long procedure must leave the general reservation available")
 	assert.Len(t, cmd.controlDeferrableReadSlots, deferrableReadCommandPoolSize)
 	assert.Len(t, cmd.controlCommandSlots, deferrableReadCommandPoolSize,
 		"a rejected deferrable read must not leak a shared permit")

@@ -9,5 +9,6 @@ type controlCommandAdmissionClass = fleetnodecontrol.CommandAdmissionClass
 const (
 	controlCommandAdmissionGeneral        = fleetnodecontrol.CommandAdmissionGeneral
 	controlCommandAdmissionDeferrableRead = fleetnodecontrol.CommandAdmissionDeferrableRead
+	controlCommandAdmissionProcedure      = fleetnodecontrol.CommandAdmissionProcedure
 	controlCommandAdmissionExclusive      = fleetnodecontrol.CommandAdmissionExclusive
 )
