@@ -7,6 +7,7 @@ import type { DryCoolerFanReversalStatus, MinerAdapter } from "@/protoOS/api/ada
 import type {
   FanReversalOutcome,
   FanReversalReadback,
+  FanReversalResult,
 } from "@/protoOS/features/containerHome/hooks/useFanReversalOutcome";
 import {
   fanReversalAwaitsReading,
@@ -90,7 +91,7 @@ export const fanReversalOutcome = ({
   /** `dry_cooler_auto` read after the run; `null` when that read failed. */
   modeAfter?: boolean | null;
   nowMs: number;
-}): FanReversalOutcome => {
+}): FanReversalResult => {
   if (error !== undefined || !result) {
     const failed = error as FailedWrite;
     if (failed?.writeOutcome === "refused" && failed.message)
@@ -100,7 +101,7 @@ export const fanReversalOutcome = ({
       return {
         phase: "failed",
         kind: "refused",
-        message: "Sign in again before trying again. The fan reversal did not start.",
+        message: "The fan reversal did not start. Sign in and try again.",
       };
     return { phase: "unknown", message: FAN_REVERSAL_OUTCOME_UNKNOWN, settledAtMs: nowMs };
   }
@@ -108,26 +109,25 @@ export const fanReversalOutcome = ({
     return {
       phase: "failed",
       kind: "stopped",
-      message:
-        "The fan reversal stopped before the controller reported it finished. Check the dry cooler and its alarms before running it again.",
+      message: "Fan reversal stopped early. Check the dry cooler and its alarms before you try again.",
     };
   }
   if (result.state !== "finished") {
     return { phase: "unknown", message: FAN_REVERSAL_OUTCOME_UNKNOWN, settledAtMs: nowMs };
   }
   const ran = result.durationMinutes ?? durationMinutes;
-  const finished = `The controller reports the fan reversal finished after ${minutes(ran)}.`;
+  const finished = `Fan reversal finished after ${minutes(ran)}.`;
   if (modeBefore === undefined) return { phase: "completed", message: finished, tone: "neutral" };
   if (modeAfter === null)
     return {
       phase: "completed",
-      message: `${finished} The dry cooler mode could not be re-read; check it is still ${modeLabel(modeBefore)}.`,
+      message: `${finished} Check that the dry cooler is still in ${modeLabel(modeBefore)} mode.`,
       tone: "warning",
     };
   if (modeAfter !== undefined && modeAfter !== modeBefore)
     return {
       phase: "completed",
-      message: `${finished} The dry cooler mode now reads ${modeLabel(modeAfter)}; it was ${modeLabel(modeBefore)} before the run.`,
+      message: `${finished} Dry cooler mode changed from ${modeLabel(modeBefore)} to ${modeLabel(modeAfter)}.`,
       tone: "warning",
     };
   return { phase: "completed", message: finished, tone: "neutral" };

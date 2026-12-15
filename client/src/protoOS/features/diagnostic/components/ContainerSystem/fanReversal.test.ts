@@ -21,14 +21,13 @@ describe("fanReversalAvailability", () => {
     ["no command", { adapter: {}, readback: standby }, "This connection cannot run a fan reversal."],
     ["a setting still saving", { readback: standby, settingsPending: true }, "Wait for the current setting to save."],
     [
-      "a dismissed uncertain run without a newer reading",
+      "an uncertain run without a newer reading",
       {
         readback: standby,
         outcome: {
           phase: "unknown" as const,
           message: FAN_REVERSAL_OUTCOME_UNKNOWN,
           settledAtMs: 2_000,
-          dismissed: true,
         },
       },
       "Waiting for a new controller reading before another run.",
@@ -149,7 +148,7 @@ describe("fanReversalOutcome", () => {
       }),
     ).toEqual({
       phase: "completed",
-      message: "The controller reports the fan reversal finished after 4 minutes.",
+      message: "Fan reversal finished after 4 minutes.",
       tone: "neutral",
     });
   });
@@ -159,14 +158,17 @@ describe("fanReversalOutcome", () => {
       fanReversalOutcome({ ...base, result: { state: "finished" }, modeBefore: true, modeAfter: false }),
     ).toMatchObject({
       tone: "warning",
-      message: expect.stringContaining("now reads Manual; it was Auto before the run"),
+      message: expect.stringContaining("Dry cooler mode changed from Auto to Manual."),
     });
   });
 
   test("warns when the dry cooler mode could not be re-read", () => {
     expect(
       fanReversalOutcome({ ...base, result: { state: "finished" }, modeBefore: false, modeAfter: null }),
-    ).toMatchObject({ tone: "warning", message: expect.stringContaining("check it is still Manual") });
+    ).toMatchObject({
+      tone: "warning",
+      message: expect.stringContaining("Check that the dry cooler is still in Manual mode."),
+    });
   });
 });
 

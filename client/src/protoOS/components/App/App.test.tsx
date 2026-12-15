@@ -160,7 +160,7 @@ vi.mock("@/shared/features/toaster", () => ({
     error: "error",
     success: "success",
   },
-  Toaster: () => null,
+  Toaster: () => <div data-testid="protoos-toaster" />,
   pushToast: vi.fn(),
 }));
 
@@ -325,7 +325,7 @@ describe("App auth gating", () => {
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
-  it("does not render a direct ProtoOS login modal while fleet-hosted", () => {
+  it("uses Fleet's login and toaster while embedded", () => {
     const setShowLoginModal = vi.fn();
     mocks.useMinerHosting.mockReturnValue({
       mode: "fleet",
@@ -339,6 +339,7 @@ describe("App auth gating", () => {
 
     expect(mocks.LoginModal).not.toHaveBeenCalled();
     expect(setShowLoginModal).toHaveBeenCalledWith(false);
+    expect(screen.queryByTestId("protoos-toaster")).not.toBeInTheDocument();
   });
 
   it("hides the no-pools callout on the mining pools null state page", () => {

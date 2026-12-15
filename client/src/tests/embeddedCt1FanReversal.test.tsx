@@ -98,8 +98,9 @@ describe("EmbeddedDeviceWrapper fan reversal", () => {
     renderEmbeddedCooling();
 
     fireEvent.click(await screen.findByRole("button", { name: "Run fan reversal" }));
-    const dialog = await screen.findByRole("dialog", { name: "Run fan reversal for 7 minutes?" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Run fan reversal" }));
+    const dialog = await screen.findByRole("dialog", { name: "Fan reversal" });
+    expect(dialog).toHaveTextContent("Reverse all dry cooler fans for 7 minutes?");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reverse fans" }));
 
     expect(await screen.findByText("Finished, on standby")).toBeInTheDocument();
     expect(start).toHaveBeenCalledExactlyOnceWith({ deviceIdentifier: "ct-1", durationMinutes: 7 });

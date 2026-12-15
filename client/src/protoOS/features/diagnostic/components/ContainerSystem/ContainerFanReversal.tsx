@@ -10,9 +10,7 @@ import {
 import type { AdapterRequestOptions, ContainerSettings, MinerAdapter } from "@/protoOS/api/adapters/types";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import {
-  dismissFanReversalOutcome,
   fanReversalAwaitsReading,
-  fanReversalMessage,
   isFanReversalActive,
   recordFanReversalReadback,
   setFanReversalOutcome,
@@ -23,7 +21,6 @@ import {
   readFanReversalSettings,
   toFanReversalReadback,
 } from "@/protoOS/features/containerHome/hooks/useFanReversalReadback";
-import { OUTCOME_TONES } from "@/protoOS/features/containerHome/hooks/usePlantAlarmOutcome";
 import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import Button, { variants } from "@/shared/components/Button";
@@ -48,7 +45,7 @@ interface ContainerFanReversalProps {
 export default function ContainerFanReversal({ settingsPending, dryCoolerAuto, onSettled }: ContainerFanReversalProps) {
   const { adapter, isFleetHosted } = useMinerHosting();
   const authRetry = useAuthRetry();
-  const { generation, outcome, readback, postRun } = useFanReversalOutcome();
+  const { outcome, readback, postRun } = useFanReversalOutcome();
   const fanCount = useMinerStore(
     (state) => [...state.hardware.fans.values()].filter((fan) => fan.ref.owner.kind === "container").length,
   );
@@ -131,7 +128,6 @@ export default function ContainerFanReversal({ settingsPending, dryCoolerAuto, o
   };
 
   const availability = fanReversalAvailability({ adapter, outcome, readback, settingsPending });
-  const result = fanReversalMessage(outcome);
   // While the procedure is away from standby the button carries the controller's state instead of
   // the command. The retained duration is the picker's default; only a run in progress shows it.
   let stateLabel: string | undefined;
@@ -146,7 +142,7 @@ export default function ContainerFanReversal({ settingsPending, dryCoolerAuto, o
     stateLabel = "Waiting for a new reading";
   }
 
-  const scope = fanCount > 0 ? `all ${fanCount} dry cooler fans` : "every dry cooler fan";
+  const scope = fanCount > 1 ? `all ${fanCount} dry cooler fans` : "all dry cooler fans";
   const durationSelect = (
     <Select
       id="system-fan-reversal-duration"
@@ -176,25 +172,17 @@ export default function ContainerFanReversal({ settingsPending, dryCoolerAuto, o
     stateLabel === undefined && !availability.available && availability.reason ? (
       <p className="text-200 text-text-primary-70">{availability.reason}</p>
     ) : null;
-  const resultBlock = result ? (
-    <div className="flex items-start justify-between gap-4">
-      <p role={result.tone === "neutral" ? "status" : "alert"} className={`text-200 ${OUTCOME_TONES[result.tone]}`}>
-        {result.message}
-      </p>
-      <Button variant="textOnly" text="Dismiss" onClick={() => dismissFanReversalOutcome(generation)} />
-    </div>
-  ) : null;
   const confirmation = confirming ? (
     <Dialog
-      title={`Run fan reversal for ${confirming.durationMinutes} minutes?`}
-      subtitle={`Affects ${scope}: they run in reverse for ${confirming.durationMinutes} minutes, then the controller ends the procedure. The controller keeps running if you close this view. It keeps the dry cooler's power, mode, and speed settings.`}
+      title="Fan reversal"
+      subtitle={`Reverse ${scope} for ${confirming.durationMinutes} minutes?`}
       manageFocus
       preventScroll
       onDismiss={() => setConfirming(undefined)}
       buttons={[
         { text: "Cancel", variant: variants.secondary, onClick: () => setConfirming(undefined) },
         {
-          text: "Run fan reversal",
+          text: "Reverse fans",
           variant: variants.primary,
           disabled: !availability.available,
           onClick: () => {
@@ -242,7 +230,6 @@ export default function ContainerFanReversal({ settingsPending, dryCoolerAuto, o
         />
       </div>
       {reason}
-      {resultBlock}
       {managing ? (
         <Modal
           open
