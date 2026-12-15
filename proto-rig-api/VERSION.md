@@ -5,15 +5,17 @@
 ### MDK v1
 
 - Repository: miner-firmware (private)
-  - Commit SHA: 461b880ae3f2c04177d14335fabcfa531ad1cc0b
-  - Commit Date: 2026-11-05
-  - Extraction Date: 2026-11-06
+  - Commit SHA: 9eaacc60c90c081e89fc11f83ec904c673acd9fa
+  - Commit Date: 2026-12-14
+  - Extraction Date: 2026-12-15
 - Published mirror: btc-mining/proto-api `mdk/MDK-API.json` at
-  c6fdc5a0fae634ea0853b885f65ae32e3e2f0592, identical to the source file
+  491c4ab679ee4e870896d21147deeba63d8ed79b, identical to the source file
 
-The spec is unchanged since `10bc4cdf`, 12 commits after the `proto-apps-1.9.4`
-source revision
-(`def3bae4`). The `GET /api/v1/system/logs` contract counts `lines` in journal
+The only change since `461b880a` is the type of `NotificationError.slot`.
+`GET /api/v1/errors` returns `null` for a rig error or a one-based slot
+number for a component error. ProtoOS treats a null slot as absent.
+
+The `GET /api/v1/system/logs` contract counts `lines` in journal
 entries and returns an empty result for `lines=0`. The default `miner_sw`
 source now scans until the requested matching tail is complete or the journal
 ends, within a 20-second read deadline, and fails rather than truncating when
