@@ -2766,8 +2766,8 @@ type Querier interface {
 	// Resolve identity, membership, suspension, and ancestor ceilings in one snapshot.
 	ResolveHostedAccountMembership(ctx context.Context, arg ResolveHostedAccountMembershipParams) (ResolveHostedAccountMembershipRow, error)
 	ResolveInventorySiteByName(ctx context.Context, arg ResolveInventorySiteByNameParams) (int64, error)
-	// Assignment writes call this inside their transaction. Shared locks on the
-	// membership and user serialize with membership removal and user deactivation.
+	// Lock the active user before the organization affiliation, as user administration
+	// does. Keep both locks until the assignment transaction ends.
 	ResolveMaintenanceAssignee(ctx context.Context, arg ResolveMaintenanceAssigneeParams) (ResolveMaintenanceAssigneeRow, error)
 	ResolveMaintenanceLocationContext(ctx context.Context, arg ResolveMaintenanceLocationContextParams) (ResolveMaintenanceLocationContextRow, error)
 	ResolveMaintenanceMinerContext(ctx context.Context, arg ResolveMaintenanceMinerContextParams) (ResolveMaintenanceMinerContextRow, error)
