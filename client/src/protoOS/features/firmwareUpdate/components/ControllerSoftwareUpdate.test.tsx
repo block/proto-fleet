@@ -95,12 +95,12 @@ const selectPackage = async () => {
   return { update, submit };
 };
 
-function expectIncompleteCopyWarning() {
+function expectIncompleteUploadWarning() {
   const warning = screen.getByRole("alert");
-  expect(warning).toHaveTextContent("The copy is incomplete.");
-  expect(warning).toHaveTextContent("If another tab is copying the package, wait.");
+  expect(warning).toHaveTextContent("The software upload is incomplete.");
+  expect(warning).toHaveTextContent("If another tab is uploading the update, wait.");
   expect(warning).toHaveTextContent("select Discard and choose the files again.");
-  expect(screen.queryByRole("button", { name: "Copy again" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Upload again" })).not.toBeInTheDocument();
 }
 
 describe("ControllerSoftwareUpdate", () => {
@@ -126,7 +126,7 @@ describe("ControllerSoftwareUpdate", () => {
     expect(screen.getByRole("button", { name: "Update" })).toBeDisabled();
   });
 
-  it("follows an update that starts elsewhere after package selection without copying the package", async () => {
+  it("follows an update that starts elsewhere after package selection without uploading the package", async () => {
     const { update, submit } = await selectPackage();
 
     update.plan.mockResolvedValueOnce({
@@ -154,9 +154,9 @@ describe("ControllerSoftwareUpdate", () => {
     fireEvent.click(submit);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      step === "staging" ? "The copy is incomplete." : "Another tab copied this package.",
+      step === "staging" ? "The software upload is incomplete." : "Another tab uploaded this update.",
     );
-    expect(screen.queryByRole("button", { name: "Copy again" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Upload again" })).not.toBeInTheDocument();
     expect(update.stage).not.toHaveBeenCalled();
     expect(update.start).not.toHaveBeenCalled();
     expect(saved()).toEqual([other]);
@@ -171,17 +171,17 @@ describe("ControllerSoftwareUpdate", () => {
     });
     fireEvent.click(submit);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Another tab copied this package.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Another tab uploaded this update.");
     expect(screen.getByRole("button", { name: "Start update" })).toBeEnabled();
     expect(update.stage).not.toHaveBeenCalled();
     expect(update.start).not.toHaveBeenCalled();
     expect(saved()).toEqual([other]);
   });
 
-  it("explains how to recover an incomplete copy after reopening Settings", async () => {
+  it("explains how to recover an incomplete upload after reopening Settings", async () => {
     setup(staged({ step: "staging" }));
     open("Controller software update status");
-    expectIncompleteCopyWarning();
+    expectIncompleteUploadWarning();
 
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect(await screen.findByLabelText("Controller software release files")).toBeInTheDocument();
@@ -195,7 +195,7 @@ describe("ControllerSoftwareUpdate", () => {
       act(() => void window.dispatchEvent(new StorageEvent("storage", { key })));
     };
     saveStep("staging");
-    expectIncompleteCopyWarning();
+    expectIncompleteUploadWarning();
     saveStep("staged");
     expect(screen.getByRole("alert")).toHaveTextContent("Check the version before you start the update.");
 
@@ -210,7 +210,7 @@ describe("ControllerSoftwareUpdate", () => {
     const key = prefix + "job";
     localStorage.setItem(key, JSON.stringify(staged()));
     act(() => void window.dispatchEvent(new StorageEvent("storage", { key })));
-    expect(screen.getByRole("alert")).toHaveTextContent("Another tab copied this package.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Another tab uploaded this update.");
     expect(screen.getByRole("button", { name: "Start update" })).toBeEnabled();
 
     localStorage.removeItem(key);
@@ -514,8 +514,8 @@ describe("ControllerSoftwareUpdate", () => {
     expect(saved()).toEqual([]);
   });
 
-  it("does not start an update that another tab discarded while it was copying", async () => {
-    let copyStopped: boolean | undefined;
+  it("does not start an update that another tab discarded while it was uploading", async () => {
+    let uploadStopped: boolean | undefined;
     const update = setup(undefined, (fake) =>
       fake.stage.mockImplementation(async (_, planned, onProgress, params) => {
         const fingerprints = Object.fromEntries(planned.instanceIds.map((id) => [id, `m-${id}`]));
@@ -523,7 +523,7 @@ describe("ControllerSoftwareUpdate", () => {
         // Another tab adopts the record and discards it.
         localStorage.removeItem(prefix + planned.jobId);
         onProgress(60, fingerprints);
-        copyStopped = params?.signal?.aborted;
+        uploadStopped = params?.signal?.aborted;
         throw new Error("aborted");
       }),
     );
@@ -532,9 +532,9 @@ describe("ControllerSoftwareUpdate", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Update" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Update" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Another tab discarded the copy. The update did not start.",
+      "Another tab discarded the upload. The update did not start.",
     );
-    expect(copyStopped).toBe(true);
+    expect(uploadStopped).toBe(true);
     expect(update.start).not.toHaveBeenCalled();
     expect(update.discard).toHaveBeenCalledWith(
       expect.objectContaining({ fingerprints: { "ct1-a": "m-ct1-a", "ct1-b": "m-ct1-b" } }),
@@ -544,13 +544,13 @@ describe("ControllerSoftwareUpdate", () => {
     expect(screen.getByRole("dialog", { name: "Update controller software" })).toBeInTheDocument();
   });
 
-  it("does not start a copied package that another tab discarded", async () => {
+  it("does not start an uploaded package that another tab discarded", async () => {
     const update = setup(staged());
     open("Controller software update status");
     localStorage.clear();
     fireEvent.click(screen.getByRole("button", { name: "Start update" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Another tab discarded the copy. The update did not start.",
+      "Another tab discarded the upload. The update did not start.",
     );
     expect(update.start).not.toHaveBeenCalled();
   });
@@ -575,7 +575,7 @@ describe("ControllerSoftwareUpdate", () => {
     expect(update.plan).not.toHaveBeenCalled();
   });
 
-  it("discards a copied package that never started", async () => {
+  it("discards an uploaded package that never started", async () => {
     const update = setup(staged());
     open("Controller software update status");
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
@@ -621,7 +621,7 @@ describe("ControllerSoftwareUpdate", () => {
     expect(update.discard).toHaveBeenCalledTimes(2);
   });
 
-  it("follows another tab's progress instead of acting on a stale copy", async () => {
+  it("follows another tab's progress instead of acting on a stale upload", async () => {
     const update = setup(staged(), (fake) =>
       fake.status.mockResolvedValue({ rollout: rollout({ phase: "stopping" }), servedByMaintenance: false }),
     );
@@ -650,7 +650,7 @@ describe("ControllerSoftwareUpdate", () => {
     expect(saved()).toEqual([expect.objectContaining({ step: "started" })]);
   });
 
-  it("refuses to copy when the recovery record can't be saved", async () => {
+  it("refuses to upload when the recovery record can't be saved", async () => {
     const update = setup();
     open("Update controller software");
     choose();
@@ -751,7 +751,7 @@ describe("ControllerSoftwareUpdate", () => {
     open("Controller software update status");
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     await waitFor(() => expect(update.discard).toHaveBeenCalledTimes(1));
-    // Meanwhile another tab discards the same package and begins copying a new one.
+    // Meanwhile another tab discards the same package and begins uploading a new one.
     localStorage.removeItem(prefix + "job");
     localStorage.setItem(prefix + "next", JSON.stringify(staged({ jobId: "next", step: "staging" })));
     act(() => void window.dispatchEvent(new StorageEvent("storage", { key: prefix + "next" })));
@@ -785,7 +785,7 @@ describe("ControllerSoftwareUpdate", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("follows someone else's failed update past a copy that never started, and keeps the copy", async () => {
+  it("keeps the uploaded package while showing another user's failed update", async () => {
     const failed = rollout({ jobId: "fleet-job", phase: "failed", ended: true, retryable: true, cancellable: false });
     const update = setup(
       staged(),
@@ -800,12 +800,12 @@ describe("ControllerSoftwareUpdate", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
     await waitFor(() => expect(update.retry).toHaveBeenCalledWith("fleet-job", expect.any(String), expect.anything()));
     expect(await screen.findByText("Update complete")).toBeInTheDocument();
-    // Done releases the update that was followed. The copy is still this browser's to start or discard.
+    // After Done, the operator can still start the saved update or discard the upload.
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(saved()).toEqual([expect.objectContaining({ jobId: "job", step: "staged" })]);
   });
 
-  it("follows its own copy when status shows it started", async () => {
+  it("follows its own upload when status shows it started", async () => {
     setup(staged(), (fake) =>
       fake.status.mockResolvedValue({ rollout: rollout({ phase: "installing" }), servedByMaintenance: false }),
     );
@@ -814,7 +814,7 @@ describe("ControllerSoftwareUpdate", () => {
     expect(saved()).toEqual([expect.objectContaining({ step: "started" })]);
   });
 
-  it("keeps a copy that can't be discarded while someone else's update runs", async () => {
+  it("keeps an upload that can't be discarded while someone else's update runs", async () => {
     const update = setup(staged(), (fake) => {
       fake.discard.mockRejectedValue(new ControllerUpdateRefusedError("UPDATE_ACTIVE_JOB", "another job is active"));
       fake.status
@@ -833,7 +833,7 @@ describe("ControllerSoftwareUpdate", () => {
     expect(saved()).toEqual([expect.objectContaining({ jobId: "job", step: "staged" })]);
   });
 
-  it("offers to stop tracking a copy whose discard failed", async () => {
+  it("offers to stop tracking an upload whose discard failed", async () => {
     setup(staged(), (fake) => fake.discard.mockRejectedValue(new Error("Controller ct1-b can't be reached.")));
     open("Controller software update status");
     expect(screen.queryByRole("button", { name: "Stop tracking" })).not.toBeInTheDocument();
@@ -876,16 +876,16 @@ describe("ControllerSoftwareUpdate", () => {
     vi.useRealTimers();
   });
 
-  it("requires a new Update after another tab discards an interrupted copy", async () => {
+  it("requires a new Update after another tab discards an interrupted upload", async () => {
     const { update, submit } = await selectPackage();
-    update.stage.mockRejectedValue(new Error("Copy interrupted"));
+    update.stage.mockRejectedValue(new Error("Upload interrupted"));
     fireEvent.click(submit);
-    const again = await screen.findByRole("button", { name: "Copy again" });
+    const again = await screen.findByRole("button", { name: "Upload again" });
     localStorage.removeItem(prefix + saved()[0].jobId);
     fireEvent.click(again);
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Another tab discarded the copy.");
+    expect(alert).toHaveTextContent("Another tab discarded the upload.");
     expect(alert).toHaveTextContent("Select Update to try again.");
     expect(screen.getByRole("button", { name: "Update" })).toBeEnabled();
     expect(update.stage).toHaveBeenCalledOnce();
@@ -893,11 +893,11 @@ describe("ControllerSoftwareUpdate", () => {
     expect(saved()).toEqual([]);
 
     fireEvent.click(screen.getByRole("button", { name: "Update" }));
-    expect(await screen.findByRole("button", { name: "Copy again" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Upload again" })).toBeEnabled();
     expect(update.stage.mock.calls[1][1].jobId).not.toBe(update.stage.mock.calls[0][1].jobId);
   });
 
-  it("resumes a stopped copy with the same job and fingerprints, without starting it", async () => {
+  it("resumes a stopped upload with the same job and fingerprints before starting the update", async () => {
     const update = setup(undefined, (fake) => {
       fake.stage.mockImplementationOnce(async (_, _planned, onProgress, params) => {
         onProgress(50, { "ct1-a": "m-ct1-a" });
@@ -912,9 +912,12 @@ describe("ControllerSoftwareUpdate", () => {
     choose();
     await waitFor(() => expect(screen.getByRole("button", { name: "Update" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Update" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Stop copying" }));
+    const stop = await screen.findByRole("button", { name: "Stop upload" });
+    expect(screen.getByRole("status")).toHaveTextContent("Uploading the update to the controllers: 50%");
+    fireEvent.click(stop);
 
-    const again = await screen.findByRole("button", { name: "Copy again" });
+    const again = await screen.findByRole("button", { name: "Upload again" });
+    expect(screen.getByRole("status")).toHaveTextContent("The upload stopped. Select Upload again to resume.");
     expect(update.start).not.toHaveBeenCalled();
     const [stopped] = saved();
     expect(stopped).toEqual(expect.objectContaining({ step: "staging", fingerprints: { "ct1-a": "m-ct1-a" } }));

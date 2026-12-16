@@ -37,11 +37,11 @@ const phaseText: Record<ControllerRolloutPhase, string> = {
 const activityText: Record<ControllerUpdateActivity, string> = {
   checking: "Checking the controllers…",
   reading: "Reading the release…",
-  staging: "Copying the package to the controllers",
+  staging: "Uploading the update to the controllers",
   starting: "Starting the update…",
   retrying: "Retrying the update…",
   cancelling: "Cancelling the update…",
-  discarding: "Discarding the copied package…",
+  discarding: "Discarding the upload…",
 };
 
 /** What the dialog is doing right now, if anything. */
@@ -149,36 +149,36 @@ function RolloutProgress({ state }: { state: UpdateState }) {
   );
 }
 
-function CopyStatus({ state }: { state: UpdateState }) {
+function UploadStatus({ state }: { state: UpdateState }) {
   const progress = progressText(state);
   if (progress) return <p role="status">{progress}</p>;
-  if (state.resumable) return <p role="status">The copy stopped. Select Copy again to resume.</p>;
-  const copied = state.record?.step === "staged";
-  if (copied && !state.fromAnotherTab)
+  if (state.resumable) return <p role="status">The upload stopped. Select Upload again to resume.</p>;
+  const uploaded = state.record?.step === "staged";
+  if (uploaded && !state.fromAnotherTab)
     return <p role="status">The controllers have the package. The update has not started.</p>;
   return (
     <div role="alert">
       <Callout
         intent="warning"
         prefixIcon={<Alert />}
-        title={copied ? "Another tab copied this package." : "The copy is incomplete."}
+        title={uploaded ? "Another tab uploaded this update." : "The software upload is incomplete."}
         subtitle={
-          copied
+          uploaded
             ? "Check the version before you start the update."
-            : "If another tab is copying the package, wait. Otherwise, select Discard and choose the files again."
+            : "If another tab is uploading the update, wait. Otherwise, select Discard and choose the files again."
         }
       />
     </div>
   );
 }
 
-function CopiedPackage({ state, record }: { state: UpdateState; record: ControllerUpdateRecord }) {
+function UploadedPackage({ state, record }: { state: UpdateState; record: ControllerUpdateRecord }) {
   return (
     <>
       <p className="break-all">
         Version {record.targetVersion} · {record.packageName}
       </p>
-      <CopyStatus state={state} />
+      <UploadStatus state={state} />
       {record.notStarted ? <Problem message={record.notStarted} /> : null}
       <Problems messages={state.alerts} />
     </>
@@ -255,7 +255,7 @@ export default function ControllerSoftwareUpdate({
 
   const dialogBody = () => {
     if (tracking) return <RolloutProgress state={state} />;
-    if (record) return <CopiedPackage state={state} record={record} />;
+    if (record) return <UploadedPackage state={state} record={record} />;
     return <ReleaseChoice state={state} />;
   };
 
@@ -266,7 +266,7 @@ export default function ControllerSoftwareUpdate({
     disabled: state.busy,
     onClick: () => setConfirmingRelease(true),
   };
-  if (state.activity === "staging") buttons.push({ text: "Stop copying", variant: "primary", onClick: state.abort });
+  if (state.activity === "staging") buttons.push({ text: "Stop upload", variant: "primary", onClick: state.abort });
   else if (tracking) {
     if (rollout?.ended && !rollout.retryable)
       buttons.push({
@@ -286,13 +286,13 @@ export default function ControllerSoftwareUpdate({
         buttons.push({ text: "Retry", variant: "primary", disabled: state.busy, onClick: state.retry });
     }
   } else if (record) {
-    // A controller that stays unreachable can never confirm the discard, and the copy would block every later update.
+    // If a controller cannot confirm the discard, the saved upload would block later updates.
     if (state.discardFailed) buttons.push(stopTrackingButton);
     buttons.push({ text: "Discard", variant: "secondary", disabled: state.busy, onClick: state.discard });
     if (record.step === "staged")
       buttons.push({ text: "Start update", variant: "primary", disabled: state.busy, onClick: state.start });
     else if (state.resumable)
-      buttons.push({ text: "Copy again", variant: "primary", disabled: state.busy, onClick: state.install });
+      buttons.push({ text: "Upload again", variant: "primary", disabled: state.busy, onClick: state.install });
   } else buttons.push({ text: "Update", variant: "primary", disabled: state.busy || !ready, onClick: state.install });
 
   if (duringDowntime && !tracking) return null;
@@ -319,7 +319,7 @@ export default function ControllerSoftwareUpdate({
           subtitle={
             tracking
               ? "This browser will no longer show it. Nothing changes on the controllers."
-              : "This browser will no longer show it. The copied package may stay on the controllers, and it can't be discarded from here afterwards."
+              : "This browser will no longer show it. The uploaded package may stay on the controllers. You cannot discard it here later."
           }
           subtitleSize="text-300"
           manageFocus

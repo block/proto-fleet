@@ -351,7 +351,7 @@ describe("MdkV2Adapter.controllerUpdate", () => {
     it("refuses to continue a saved copy when the controller holds a different package", async () => {
       const { client, copy } = await staging();
       await expect(copy({ fingerprints: { "ct1-a": "saved" } })).rejects.toThrow(
-        "Controller ct1-a restarted the copy with a different package.",
+        "Controller ct1-a restarted the upload with a different package.",
       );
       expect(client.appendServerUpdateStage).not.toHaveBeenCalled();
     });
@@ -370,14 +370,14 @@ describe("MdkV2Adapter.controllerUpdate", () => {
       client.beginServerUpdateStage
         .mockResolvedValueOnce({ manifestSha256: "m", nextOffset: 0n })
         .mockResolvedValueOnce({ manifestSha256: "other", nextOffset: 0n });
-      await expect(copy()).rejects.toThrow("Controller ct1-a restarted the copy with a different package.");
+      await expect(copy()).rejects.toThrow("Controller ct1-a restarted the upload with a different package.");
       expect(client.appendServerUpdateStage).toHaveBeenCalledOnce();
     });
 
     it("resumes from the controller's offset when it acknowledges an unexpected one", async () => {
       const { client, copy } = await staging();
       client.appendServerUpdateStage.mockResolvedValue({ nextOffset: 3n });
-      await expect(copy()).rejects.toThrow("Controller ct1-a reported an unexpected copy offset.");
+      await expect(copy()).rejects.toThrow("Controller ct1-a reported an unexpected number of uploaded bytes.");
       expect(client.commitServerUpdateStage).not.toHaveBeenCalled();
     });
 

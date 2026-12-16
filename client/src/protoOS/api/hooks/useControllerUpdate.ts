@@ -35,9 +35,9 @@ const NOT_STARTED: ControllerUpdateMessage = {
   title: "The controllers have no record of this update starting. Start it again, or discard it.",
 };
 const START_UNCONFIRMED = "The controller didn't confirm the start. Checking whether the update started…";
-const DISCARDED_ELSEWHERE = "Another tab discarded the copy. The update did not start.";
+const DISCARDED_ELSEWHERE = "Another tab discarded the upload. The update did not start.";
 const OTHER_UPDATE_ACTIVE =
-  "Another software update is running on the controllers. Discard this copy once that update has finished.";
+  "Another software update is running on the controllers. When it finishes, discard this upload.";
 
 function controllerUpdateMessage(error: unknown): ControllerUpdateMessage {
   if (error instanceof ControllerUpdateError) return describeControllerUpdateProblem(error.code, error.message);
@@ -376,7 +376,7 @@ export function useControllerUpdate(update: ControllerUpdate, deviceId: string) 
       if (job && job.step !== "staging") return;
       if (!job) {
         if (resumable) {
-          setAlerts([{ title: "Another tab discarded the copy.", detail: "Select Update to try again." }]);
+          setAlerts([{ title: "Another tab discarded the upload.", detail: "Select Update to try again." }]);
           return;
         }
         // Support can change while the dialog is open, so read it again just before copying.

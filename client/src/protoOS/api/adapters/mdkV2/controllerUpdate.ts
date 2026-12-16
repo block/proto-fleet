@@ -401,10 +401,10 @@ export function createControllerUpdate(
         let started = await begin();
         const manifestSha256 = started.manifestSha256;
         if (!manifestSha256) throw new Error(`Controller ${instanceId} didn't accept the package.`);
-        // A copy that is resumed after a reload must continue the stage this update began, not another package's.
+        // A resumed upload must match the package this controller accepted earlier.
         const known = record.fingerprints[instanceId];
         if (known && known !== manifestSha256)
-          throw new Error(`Controller ${instanceId} restarted the copy with a different package.`);
+          throw new Error(`Controller ${instanceId} restarted the upload with a different package.`);
         fingerprints[instanceId] = manifestSha256;
         const report = (offset: number) =>
           onProgress(Math.floor(((index * size + offset) / total) * 100), { ...fingerprints });
@@ -422,16 +422,19 @@ export function createControllerUpdate(
             );
             const next = Number(appended.nextOffset);
             if (next !== offset + chunk.length)
-              throw new Error(`Controller ${instanceId} reported an unexpected copy offset.`);
+              throw new Error(`Controller ${instanceId} reported an unexpected number of uploaded bytes.`);
             offset = next;
             resumes = 0;
           } catch (error) {
             if (params?.signal?.aborted || ++resumes > STAGE_RESUMES) throw error;
             started = await begin();
             if (started.manifestSha256 !== manifestSha256)
-              throw Object.assign(new Error(`Controller ${instanceId} restarted the copy with a different package.`), {
-                cause: error,
-              });
+              throw Object.assign(
+                new Error(`Controller ${instanceId} restarted the upload with a different package.`),
+                {
+                  cause: error,
+                },
+              );
             offset = Number(started.nextOffset);
           }
           report(offset);
