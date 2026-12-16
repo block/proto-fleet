@@ -1,0 +1,7 @@
+{
+  "name": "proto-fleet-testmo",
+  "private": true,
+  "dependencies": {
+    "@testmo/testmo-cli": "1.5.0"
+  }
+}
