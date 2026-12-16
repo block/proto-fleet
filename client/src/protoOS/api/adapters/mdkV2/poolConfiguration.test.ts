@@ -47,7 +47,7 @@ const fixture = (overrides: Partial<MdkV2Client> = {}) => {
                 {
                   id: 2,
                   slots: [
-                    { occupied: true, hashboard: { macAddress: MAC, location: { hashboardPosition: 3 } } },
+                    { hashboard: { macAddress: MAC, location: { hashboardPosition: 3 } } },
                     {
                       occupied: true,
                       hashboard: { macAddress: "aa:bb:cc:00:00:04", isolated: true },

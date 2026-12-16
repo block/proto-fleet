@@ -707,11 +707,14 @@ export class MdkV2Adapter implements MinerAdapter {
     if (!identifiers.length || identifiers.some((id) => !id.trim())) throw new Error("No hashboards selected.");
     const scope = { identifiers: [...new Set(identifiers)] };
     const options = this.decorate(params);
-    if (action === "identify") {
+    if (action === "identify" || action === "stopIdentify") {
       const { data } = await this.client.hashboardServiceSetIdentifyLed(
         {
           scope,
-          mode: V2HashboardIdentifyLEDMode.HASHBOARD_IDENTIFY_LED_MODE_BLINK,
+          mode:
+            action === "identify"
+              ? V2HashboardIdentifyLEDMode.HASHBOARD_IDENTIFY_LED_MODE_BLINK
+              : V2HashboardIdentifyLEDMode.HASHBOARD_IDENTIFY_LED_MODE_OFF,
         },
         options,
       );

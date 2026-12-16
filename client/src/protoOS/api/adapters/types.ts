@@ -62,7 +62,7 @@ export interface MiningScope {
 }
 
 /** Hashboard commands that do not require prior isolation. */
-export type HashboardAction = "start" | "stop" | "identify" | "isolate" | "clearIsolation";
+export type HashboardAction = "start" | "stop" | "identify" | "stopIdentify" | "isolate" | "clearIsolation";
 export interface HashboardActionResult {
   accepted: number;
   failures: Array<{ identifier: string; message: string }>;

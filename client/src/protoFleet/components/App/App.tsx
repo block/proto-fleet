@@ -133,12 +133,7 @@ const App = ({ children, fullscreen }: AppProps) => {
     <ErrorBoundary onError={handleRenderError}>
       <HostedAccountsProvider>
         {/* Toaster - Fixed position, renders above overlays (z-50) and dialogs (z-40) */}
-        <div
-          className={clsx(
-            "fixed right-4 z-60 transition-[bottom] duration-200 phone:right-2",
-            isActionBarVisible ? "bottom-24 phone:bottom-30 tablet-only:bottom-30" : "bottom-4 phone:bottom-2",
-          )}
-        >
+        <div className={clsx("app-toaster", isActionBarVisible && "above-action-bar")}>
           <Toaster />
         </div>
 
