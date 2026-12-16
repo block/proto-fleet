@@ -3,6 +3,7 @@ package minerproxy
 import (
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -85,6 +86,7 @@ func (h *Handler) GetAccountBoardASICReadings(ctx context.Context, actorID, orgI
 				}
 			}()
 			if response.StatusCode != http.StatusOK {
+				slog.WarnContext(ctx, "controller ASIC snapshot failed", "status", response.StatusCode, "device_id", board.DeviceID)
 				return fleeterror.NewUnavailableErrorf("controller ASIC readings unavailable")
 			}
 			// Snapshot debug fields are not returned to Fleet. Bound their input too.
