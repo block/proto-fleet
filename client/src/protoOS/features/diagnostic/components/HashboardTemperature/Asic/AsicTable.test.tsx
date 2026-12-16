@@ -120,6 +120,23 @@ test("shows zeros and missing readings, ignores history, and clears a selection 
   expect(screen.queryByTestId("asic-popover")).not.toBeInTheDocument();
 });
 
+test("keeps empty CU1 rows and cells in place without adding controls", () => {
+  const board = samples();
+  const { container } = render(<Harness asics={[board[53], board[77]]} />);
+  const rows = container.querySelectorAll(".asic-table-row");
+  expect(rows).toHaveLength(12);
+  expect(rows[2].children).toHaveLength(26);
+  expect(rows[2].children[1]).toHaveTextContent("E2");
+  expect(rows[2].children[25]).toHaveTextContent("E26");
+  expect(screen.getAllByRole("button")).toHaveLength(2);
+});
+
+test("keeps readings on boards with more than twelve rows", () => {
+  const { container } = render(<Harness asics={[{ ...samples()[0], row: 12 }]} />);
+  expect(container.querySelectorAll(".asic-table-row")).toHaveLength(13);
+  expect(screen.getByRole("button")).toHaveAccessibleName(/Temperature.*70/);
+});
+
 test("retains printed readings for rigs", () => {
   mocks.rig = true;
   render(<Harness />);

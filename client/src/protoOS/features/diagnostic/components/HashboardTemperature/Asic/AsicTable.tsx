@@ -13,6 +13,7 @@ import { useAsicPalette } from "@/protoOS/features/kpis/hooks";
 import { type AsicData, useTemperatureUnit } from "@/protoOS/store";
 import { PopoverProvider, usePopover } from "@/shared/components/Popover";
 import ProgressCircular from "@/shared/components/ProgressCircular";
+import { buildAsicGrid } from "@/shared/utils/asicGrid";
 
 interface AsicTableProps {
   asics: AsicData[];
@@ -40,7 +41,11 @@ const AsicGrid = ({ asics, hashboardSerialNumber, pending, showPopover, setShowP
     }
   }, [hashboardSerialNumber, setShowPopover]);
 
-  const rows = useMemo(() => groupAsicsByRow(asics), [asics]);
+  const rows = useMemo(() => {
+    if (!layout.grid.minSize) return groupAsicsByRow(asics);
+    const grid = buildAsicGrid(asics, (asic) => asic.column, layout.grid.minSize);
+    return grid.map((cells, row) => ({ row, asics: cells }));
+  }, [asics, layout.grid.minSize]);
   const values = useMemo(
     () => new Map(asics.map((asic) => [asic, getMetricValue(asic, selectedMetric)])),
     [asics, selectedMetric],
@@ -71,18 +76,26 @@ const AsicGrid = ({ asics, hashboardSerialNumber, pending, showPopover, setShowP
           <div className={layout.grid.frame}>
             {rows.map(({ row, asics: rowAsics }) => (
               <div className={clsx("flex", layout.grid.row, layout.grid.rowClass(row))} key={`asic-${row}`}>
-                {rowAsics.map((asic) => (
-                  <AsicButton
-                    key={`asic-${asic.row}-${asic.column}`}
-                    asic={asic}
-                    backgroundColor={getMetricColor(palette, selectedMetric, values.get(asic), range)}
-                    isOpen={asic === openAsic}
-                    onSelect={selectAsic}
-                    totalAsicCount={asics.length}
-                    metricValue={formatMetric(selectedMetric, values.get(asic), temperatureUnit, false)}
-                    accessibleReading={`${metricLabels[selectedMetric]} ${formatMetric(selectedMetric, values.get(asic), temperatureUnit)}`}
-                  />
-                ))}
+                {rowAsics.map((asic, column) =>
+                  asic ? (
+                    <AsicButton
+                      key={`asic-${asic.row}-${asic.column}`}
+                      asic={asic}
+                      backgroundColor={getMetricColor(palette, selectedMetric, values.get(asic), range)}
+                      isOpen={asic === openAsic}
+                      onSelect={selectAsic}
+                      totalAsicCount={asics.length}
+                      metricValue={formatMetric(selectedMetric, values.get(asic), temperatureUnit, false)}
+                      accessibleReading={`${metricLabels[selectedMetric]} ${formatMetric(selectedMetric, values.get(asic), temperatureUnit)}`}
+                    />
+                  ) : (
+                    <div
+                      key={column}
+                      aria-hidden="true"
+                      className="asic-cell-responsive flex-1 rounded-lg bg-surface-5"
+                    />
+                  ),
+                )}
               </div>
             ))}
           </div>

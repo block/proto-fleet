@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import type { AsicCellProps, AsicTablePreviewProps } from "./types";
+import { buildAsicGrid } from "@/shared/utils/asicGrid";
 import { map } from "@/shared/utils/math";
 
 // Get color and opacity for a temperature value
@@ -57,6 +58,7 @@ const AsicCell = ({
 
 const AsicTablePreview = ({
   asics,
+  minSize,
   min = 0,
   warningThreshold = 65,
   dangerThreshold = 82,
@@ -70,41 +72,18 @@ const AsicTablePreview = ({
   rowHeight,
   className = "",
 }: AsicTablePreviewProps) => {
-  // Calculate grid dimensions and populate values
-  const grid = useMemo(() => {
-    if (!asics || asics.length === 0) {
-      return [];
-    }
-
-    // reduce, not a spread: a large enough list would exceed the argument limit.
-    const maxRow = asics.reduce((max, a) => Math.max(max, a.row), 0) + 1;
-    const maxCol = asics.reduce((max, a) => Math.max(max, a.col), 0) + 1;
-
-    // Create a 2D array for the grid
-    const gridArray: Array<Array<number | null>> = Array(maxRow)
-      .fill(null)
-      .map(() => Array(maxCol).fill(null));
-
-    // Populate the grid with values
-    asics.forEach((asic) => {
-      if (asic.row >= 0 && asic.col >= 0) {
-        gridArray[asic.row][asic.col] = asic.value;
-      }
-    });
-
-    return gridArray;
-  }, [asics]);
+  const grid = useMemo(() => buildAsicGrid(asics, (asic) => asic.col, minSize), [asics, minSize]);
 
   return (
     <div className={`flex flex-col gap-1 ${className}`}>
       {grid.map((row, rowIndex) => (
         <div key={rowIndex} className="flex gap-1">
-          {row.map((value, colIndex) => (
+          {row.map((asic, colIndex) => (
             <AsicCell
               key={`${rowIndex}-${colIndex}`}
               row={rowIndex}
               col={colIndex}
-              value={value}
+              value={asic?.value ?? null}
               min={min}
               warningThreshold={warningThreshold}
               criticalThreshold={criticalThreshold}

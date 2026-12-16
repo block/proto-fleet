@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
 import { useHashboardStatus } from "./useHashboardStatus";
+import { toCanonicalHashboardStatus } from "@/protoOS/api/adapters/mdkV2/normalize";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { asAsicId } from "@/protoOS/store/contract";
 import { usePoll } from "@/shared/hooks/usePoll";
@@ -122,6 +123,22 @@ describe("useHashboardStatus", () => {
     expect(mockBatchAddHashboards).toHaveBeenCalledWith([
       expect.objectContaining({ serial: "HB-1", asicIds: ["serial:HB-1:asic:0"] }),
     ]);
+  });
+
+  test("clears a cached position when the controller withdraws the layout", async () => {
+    mockGetAsic.mockReturnValue({ id: "serial:HB-1:asic:0", row: 10, column: 0 });
+    const status = toCanonicalHashboardStatus("HB-1", {
+      layout: { stackCount: 6, asicsPerStack: 52, entries: [] },
+      asics: [{ index: 0, temperatureDc: 710 }],
+    });
+    mockGetHashboardStatus.mockResolvedValue([status]);
+    renderHook(() => useHashboardStatus({ hashboardSerialNumbers: ["HB-1"], poll: false }));
+    await act(async () => (usePoll as Mock).mock.calls[0][0].fetchData());
+
+    const [asic] = mockBatchAddAsics.mock.calls[0][0];
+    expect(asic.id).toBe("serial:HB-1:asic:0");
+    expect(asic.row).toBeUndefined();
+    expect(asic.column).toBeUndefined();
   });
 
   test("preserves the device-local index when creating ASIC hardware", async () => {
