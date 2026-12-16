@@ -91,7 +91,7 @@ drive the install steps.
 - **A container behind a Fleet Node needs a node with command protocol V20.**
   For an older node, `GetSupport` and every update call return
   `FailedPrecondition` with a message that tells the operator to upgrade the
-  node. A ProtoOS update needs V22; see [ProtoOS packages](#protoos-packages).
+  node. A ProtoOS update needs V23; see [ProtoOS packages](#protoos-packages).
   See [Containers behind a Fleet Node](#containers-behind-a-fleet-node)
   for the other limits of that path.
 - **The controllers must allow remote triggers** (`update.allow_remote_trigger`
@@ -170,7 +170,7 @@ Limits of this path:
   command to an older node. A new node works with an older Fleet, which sends
   no update commands. Upgrade Fleet and the node in any order.
 - A stage begin or a `stage` command for a ProtoOS package needs command
-  protocol V22, because an older node ignores the package selector of the
+  protocol V23, because an older node ignores the package selector of the
   manifest.
 - The package can be 500 MiB at most. This is the download limit of the node,
   which is less than Fleet's default upload limit of 512 MiB. The node refuses
@@ -507,19 +507,12 @@ with a signed release statement. Fleet uploads, lists and deletes it with the
 same calls as a controller software package. `FrigatePackage.kind` is
 `FRIGATE_PACKAGE_KIND_PROTO_OS`.
 
-A controller accepts a ProtoOS package from a direct caller, such as Fleet,
-only when the call is authorized. The call is authorized when the controller
-has `server.mdk_auth` enabled (its transport checked Fleet's token), or when
-the controller has an update token (`update.remote_trigger_token_file`) and the
-call carries `authorization: Bearer <token>` with that token. Both controllers
-of an HA pair use the same token. Fleet sends the container's stored
-credential as that bearer token on each call to the paired controllers. Pair
-the HA pair with no token, then store the update token as the container's
-credential. Update support answers for the caller of that request: for a
-caller that is not authorized, `proto_os_self_supported` is false,
-`proto_os_self_support_message` gives the reason and
-`proto_os_self_support_reason` gives its code. A controller software update
-does not need the update token.
+Direct ProtoOS installs require controller software v0.2.33 or later.
+Upgrade both controllers before you set `update.remote_trigger_token_file`.
+Use the same token and file path on both controllers. Enable `update.allow_remote_trigger`.
+Pair the container without a token, then save the update token in Fleet.
+If `server.mdk_auth` is already enabled, the controller uses its MDK credential instead.
+Controller software updates do not need the ProtoOS update token.
 
 When the eligibility code is `UPDATE_UNAUTHENTICATED`, the Update ProtoOS
 dialog shows one field for the update token and a **Save token** action.
@@ -532,20 +525,14 @@ shows the token and clears the field when it sends the token. When the code is
 `UPDATE_AUTH_NOT_CONFIGURED`, the dialog links to this section; set the update
 token on the controllers first.
 
-For a container that a Fleet Node manages, `Pair` sends the token to that node
-in a pair command. An explicit selection of device identifiers reaches a
-container that the requesting node manages, also when the container is healthy.
-Pair-all, filter pairing and the list of discovered devices do not show it. A
-miner that a node manages gets a pair command only when it needs
-authentication, as before. The node
-checks both controllers with the token and seals it with its key. Fleet stores
-the sealed credential before `Pair` returns, so the dialog reads update support
-after the node holds the token. When the controllers refuse the token or the
-node cannot reach them, Fleet keeps the device and its stored credential,
-and `Pair` fails, as on the direct path. Controllers with `server.mdk_auth` off
-accept any bearer token on the calls that pairing makes, so Fleet saves a wrong
-token. Update support then still gives `UPDATE_UNAUTHENTICATED`, and the dialog
-asks for the token again.
+For a healthy container behind a Fleet Node, `Pair` requires an explicit
+selection and a nonempty password. Only the node that manages the container
+receives the command. Pair-all, filters and discovery lists exclude healthy
+containers. The node seals the credential and Fleet stores it before `Pair` returns.
+
+When `server.mdk_auth` is off, pairing does not validate the update token.
+If Fleet saves an incorrect token, update support returns `UPDATE_UNAUTHENTICATED`
+and the dialog asks for the token again.
 
 ### Upload
 
@@ -571,7 +558,7 @@ the signature against their ProtoOS release keys.
 `GetSupport` with a ProtoOS package requires each controller to:
 
 - answer, and run no update job of either kind;
-- accept ProtoOS packages from Fleet (`proto_os.self_supported`). Else the
+- accept direct installs and verify signed packages (`proto_os.self_supported`). Else the
   code is the controller's reason code (`proto_os_self_support_reason`), for
   example `UPDATE_UNAUTHENTICATED` when Fleet does not hold the update token or
   `UPDATE_AUTH_NOT_CONFIGURED` when the controllers have no update token and no
@@ -587,7 +574,7 @@ the signature against their ProtoOS release keys.
 
 Self coordination, etcd health, the HA cluster, the architecture and the
 Frigate release keys do not apply. A container behind a Fleet Node needs a
-node with command protocol V22. For an older node, `GetSupport` and
+node with command protocol V23. For an older node, `GetSupport` and
 `StartUpdate` return `FailedPrecondition` with a message that tells the
 operator to upgrade the node.
 

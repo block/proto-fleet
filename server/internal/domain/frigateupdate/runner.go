@@ -201,15 +201,19 @@ func (s *Service) release(id uuid.UUID) {
 
 // processJob advances one job by the state machine of its package kind.
 func (s *Service) processJob(ctx context.Context, job sqlc.FrigateUpdateJob, kind PackageKind) {
+	if job.State == StateStaging {
+		if s.stageJob(ctx, job) {
+			s.markStaged(ctx, job.ID, kind)
+		}
+		return
+	}
 	if kind == PackageKindProtoOS {
-		s.processProtoOSJob(ctx, job)
+		if job.State == StateRunning {
+			s.pollProtoOSJob(ctx, job)
+		}
 		return
 	}
 	switch job.State {
-	case StateStaging:
-		if s.stageJob(ctx, job) {
-			s.markStaged(ctx, job.ID)
-		}
 	case StateStaged, StateStarting:
 		s.startJob(ctx, job)
 	case StateRunning, StateFailed:
@@ -401,12 +405,10 @@ func (s *Service) forget(id uuid.UUID) {
 // function of the job and package, so every attempt yields the same Frigate
 // fingerprint and an interrupted upload resumes.
 func manifestFor(job sqlc.FrigateUpdateJob, pkg sqlc.GetFrigateUpdatePackageRow, instanceID string) sdk.FrigateManifest {
-	expected := append([]string(nil), job.ExpectedInstanceIds...)
-	sort.Strings(expected)
 	m := sdk.FrigateManifest{
 		JobID:               job.ID.String(),
 		InstanceID:          instanceID,
-		ExpectedInstanceIDs: expected,
+		ExpectedInstanceIDs: sortedCopy(job.ExpectedInstanceIds),
 		Package:             sdk.FrigatePackageFrigate,
 		TargetVersion:       pkg.Version,
 		SHA256:              pkg.Sha256,
@@ -491,15 +493,21 @@ func (s *Service) stageJob(ctx context.Context, job sqlc.FrigateUpdateJob) bool 
 	return true
 }
 
-// markStaged moves a controller software job whose copies are all staged to
-// staged, and starts the rollout.
-func (s *Service) markStaged(ctx context.Context, id uuid.UUID) {
-	_, after, _, changed, err := s.mutate(ctx, id, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
+// A commit starts the ProtoOS install. Only controller software needs Start.
+func (s *Service) markStaged(ctx context.Context, id uuid.UUID, kind PackageKind) {
+	before, after, _, changed, err := s.mutate(ctx, id, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
 		if cur.State != StateStaging {
 			return false
 		}
-		p.State = StateStaged
-		p.Cancellable = true
+		if kind == PackageKindProtoOS {
+			p.State = StateRunning
+			p.Cancellable = false
+			p.StartAttempted = true
+			p.StartAttemptedAt = nullTime(s.now())
+		} else {
+			p.State = StateStaged
+			p.Cancellable = true
+		}
 		return true
 	})
 	if err != nil {
@@ -508,10 +516,15 @@ func (s *Service) markStaged(ctx context.Context, id uuid.UUID) {
 		}
 		return
 	}
-	if changed {
-		s.forget(id)
-		s.startJob(ctx, after)
+	if !changed {
+		return
 	}
+	s.forget(id)
+	if kind == PackageKindProtoOS {
+		s.logTransition(ctx, before, after, kind)
+		return
+	}
+	s.startJob(ctx, after)
 }
 
 // stageTransient handles a retryable staging failure: the next pass resumes,

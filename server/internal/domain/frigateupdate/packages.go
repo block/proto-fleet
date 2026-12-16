@@ -113,6 +113,19 @@ func packageFromRow(r sqlc.GetFrigateUpdatePackageRow) Package {
 	}
 }
 
+// Support and Start must both reject deleted packages. Job history can still
+// refer to them.
+func (s *Service) packageForUpdate(ctx context.Context, orgID int64, id uuid.UUID) (Package, error) {
+	row, err := s.queries.GetFrigateUpdatePackage(ctx, sqlc.GetFrigateUpdatePackageParams{OrgID: orgID, ID: id})
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && row.DeletedAt.Valid) {
+		return Package{}, fleeterror.NewNotFoundError("package not found")
+	}
+	if err != nil {
+		return Package{}, err
+	}
+	return packageFromRow(row), nil
+}
+
 func packageFromListRow(r sqlc.ListFrigateUpdatePackagesRow) Package {
 	return Package{
 		ID: r.ID, Kind: PackageKind(r.Kind), Filename: r.Filename, Version: r.Version, Architecture: r.Architecture, SHA256: r.Sha256,
@@ -204,8 +217,9 @@ func (s *Service) checkRelease(statement, signature, publicKey []byte, filename 
 	if err != nil {
 		return ReleaseCheck{}, fleeterror.NewInvalidArgumentErrorf("release statement rejected: %v", err)
 	}
-	kind := kindOfStatement(parsed)
-	if kind == PackageKindProtoOS {
+	kind := PackageKindFrigate
+	if parsed.Package == frigaterelease.ProtoOSPackageName {
+		kind = PackageKindProtoOS
 		if err := checkProtoOSUpload(parsed, filename); err != nil {
 			return ReleaseCheck{}, err
 		}
@@ -213,18 +227,13 @@ func (s *Service) checkRelease(statement, signature, publicKey []byte, filename 
 	if limit := s.maxPackageSize(kind); parsed.Size > limit {
 		return ReleaseCheck{}, fleeterror.NewInvalidArgumentErrorf("package size exceeds the maximum allowed size (%d bytes)", limit)
 	}
-	check, err := s.checkSignature(kind, statement, signature, publicKey)
-	check.Kind = kind
-	return check, err
-}
-
-// checkSignature is the signature part of checkRelease.
-func (s *Service) checkSignature(kind PackageKind, statement, signature, publicKey []byte) (ReleaseCheck, error) {
+	check := ReleaseCheck{Statement: parsed, Kind: kind}
 	if verifier := s.verifiers[kind]; verifier != nil {
 		verified, err := verifier.Verify(statement, signature, "")
 		switch {
 		case err == nil:
-			return ReleaseCheck{Statement: verified.Statement, KeyID: verified.KeyID, Signature: SignatureInstalledKey}, nil
+			check.KeyID, check.Signature = verified.KeyID, SignatureInstalledKey
+			return check, nil
 		case errors.Is(err, frigaterelease.ErrNoTrustedKeys):
 			// The key directory is empty: continue without an installed key.
 		case errors.Is(err, frigaterelease.ErrSignatureInvalid),
@@ -236,22 +245,15 @@ func (s *Service) checkSignature(kind PackageKind, statement, signature, publicK
 			return ReleaseCheck{}, fleeterror.NewInternalError("failed to verify the release statement")
 		}
 	}
-	return checkReleaseWithoutInstalledKey(statement, signature, publicKey)
+	return checkReleaseWithoutInstalledKey(check, statement, signature, publicKey)
 }
 
-// checkReleaseWithoutInstalledKey is checkRelease for a Fleet that has no
-// installed release key. The statement must still be canonical and the
-// signature within the size limit: Fleet reads the package facts from the
-// statement, and the controllers refuse a manifest that breaks either rule.
-func checkReleaseWithoutInstalledKey(statement, signature, publicKey []byte) (ReleaseCheck, error) {
+// An uploaded key can verify the signature only when Fleet has no installed key.
+func checkReleaseWithoutInstalledKey(check ReleaseCheck, statement, signature, publicKey []byte) (ReleaseCheck, error) {
 	if len(signature) == 0 || len(signature) > frigaterelease.MaxSignatureBytes {
 		return ReleaseCheck{}, fleeterror.NewInvalidArgumentError(errSignatureFile)
 	}
-	parsed, err := frigaterelease.ParseStatement(statement)
-	if err != nil {
-		return ReleaseCheck{}, fleeterror.NewInvalidArgumentErrorf("release statement rejected: %v", err)
-	}
-	check := ReleaseCheck{Statement: parsed, Signature: SignatureUnverified, Warning: warnNoReleaseKey}
+	check.Signature, check.Warning = SignatureUnverified, warnNoReleaseKey
 	if len(publicKey) == 0 {
 		return check, nil
 	}

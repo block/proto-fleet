@@ -39,18 +39,6 @@ import (
 
 const nextStepProtoOSRestart = "Resolve the cause, then start the update again. A controller that already has this version installed does not install it again."
 
-// processProtoOSJob advances a ProtoOS job by one step.
-func (s *Service) processProtoOSJob(ctx context.Context, job sqlc.FrigateUpdateJob) {
-	switch job.State {
-	case StateStaging:
-		if s.stageJob(ctx, job) {
-			s.markProtoOSCommitted(ctx, job.ID)
-		}
-	case StateRunning:
-		s.pollProtoOSJob(ctx, job)
-	}
-}
-
 // closeCancelWindow ends the time in which an operator may cancel a job. Fleet
 // calls it before the first call that can commit a copy of a package whose
 // commit starts its install. The job lock orders it with an operator cancel,
@@ -73,32 +61,6 @@ func (s *Service) closeCancelWindow(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// markProtoOSCommitted moves a job whose copies are all committed to running.
-// The install deadline counts from start_attempted_at: the last commit is
-// what starts the install, as a Start does for a controller software job.
-func (s *Service) markProtoOSCommitted(ctx context.Context, id uuid.UUID) {
-	before, after, kind, changed, err := s.mutate(ctx, id, func(cur sqlc.FrigateUpdateJob, p *sqlc.UpdateFrigateUpdateJobParams) bool {
-		if cur.State != StateStaging {
-			return false
-		}
-		p.State = StateRunning
-		p.Cancellable = false
-		p.StartAttempted = true
-		p.StartAttemptedAt = nullTime(s.now())
-		return true
-	})
-	if err != nil {
-		if ctx.Err() == nil {
-			slog.ErrorContext(ctx, "mark protoos update running", "job_id", id, "error", err)
-		}
-		return
-	}
-	if changed {
-		s.forget(id)
-		s.logTransition(ctx, before, after, kind)
-	}
-}
-
 // pollProtoOSJob reads each controller's ProtoOS report and applies it.
 func (s *Service) pollProtoOSJob(ctx context.Context, job sqlc.FrigateUpdateJob) {
 	updater, err := s.updaterFor(ctx, job.DeviceID)
@@ -114,7 +76,7 @@ func (s *Service) pollProtoOSJob(ctx context.Context, job sqlc.FrigateUpdateJob)
 	}
 	reports := make(map[string]sdk.FrigateProtoOSSupport, len(instances))
 	for _, in := range instances {
-		if in.Err == "" && slices.Contains(job.ExpectedInstanceIds, in.InstanceID) {
+		if in.Err == "" && in.ErrReason == "" && slices.Contains(job.ExpectedInstanceIds, in.InstanceID) {
 			reports[in.InstanceID] = in.ProtoOS
 		}
 	}
@@ -170,7 +132,7 @@ func (s *Service) applyProtoOSReports(ctx context.Context, id uuid.UUID, reports
 		p.LastPolledAt = nullTime(now)
 		p.LastContactAt = nullTime(now)
 		p.UnreachableSince = sql.NullTime{}
-		if v := protoOSOutcome(cur, protoOSControllers(cur, reports, rows), now, s.cfg.StartTimeout); v.state != StateRunning {
+		if v := protoOSOutcome(cur, rows, reports, now, s.cfg.StartTimeout); v.state != StateRunning {
 			p.State = v.state
 			p.ErrorCode = v.code
 			p.ErrorMessage = truncate(v.message, maxStoredMessage)
@@ -200,70 +162,37 @@ type protoOSVerdict struct {
 	state, code, message, nextStep string
 }
 
-// protoOSController is what Fleet knows about one controller of a running
-// ProtoOS job when it decides the job.
-type protoOSController struct {
-	// answered is true when the controller answered in this poll; report is
-	// then its answer.
-	answered bool
-	report   sdk.FrigateProtoOSSupport
-	// finished is true when the controller reports this job as succeeded with
-	// the target version installed. For a controller that did not answer in
-	// this poll, its last saved answer applies.
-	finished bool
-}
-
-// protoOSControllers merges the reports of this poll with the saved instance
-// rows. The report of a controller that answers replaces its row.
-func protoOSControllers(job sqlc.FrigateUpdateJob, reports map[string]sdk.FrigateProtoOSSupport, rows []sqlc.FrigateUpdateInstance) map[string]protoOSController {
-	controllers := make(map[string]protoOSController, len(rows))
-	for _, row := range rows {
-		controllers[row.InstanceID] = protoOSController{
-			finished: row.ProtoosJobState == string(sdk.FrigateProtoOSJobSucceeded) && row.ProtoosInstalledVersion == job.TargetVersion,
-		}
+// The transaction already saved each new report and cleared the state for
+// unrelated jobs. A silent controller keeps its last result. Only a fresh
+// report can fail the job, and an explicit failure takes priority over a timeout.
+func protoOSOutcome(job sqlc.FrigateUpdateJob, rows []sqlc.FrigateUpdateInstance, reports map[string]sdk.FrigateProtoOSSupport, now time.Time, installTimeout time.Duration) protoOSVerdict {
+	finished := func(row sqlc.FrigateUpdateInstance) bool {
+		return row.ProtoosJobState == string(sdk.FrigateProtoOSJobSucceeded) && row.ProtoosInstalledVersion == job.TargetVersion
 	}
-	for id, r := range reports {
-		controllers[id] = protoOSController{
-			answered: true,
-			report:   r,
-			finished: r.Job.JobID == job.ID.String() && r.Job.State == sdk.FrigateProtoOSJobSucceeded && r.InstalledVersion == job.TargetVersion,
-		}
-	}
-	return controllers
-}
-
-// protoOSOutcome decides a running job. A controller that did not answer never
-// fails the job; the job is abandoned when one that has not finished stays
-// silent for unreachableGiveUp after the last commit. installTimeout bounds how
-// long a controller that answers may take to finish this job after the last
-// commit.
-func protoOSOutcome(job sqlc.FrigateUpdateJob, controllers map[string]protoOSController, now time.Time, installTimeout time.Duration) protoOSVerdict {
-	jobID := job.ID.String()
-	expected := sortedCopy(job.ExpectedInstanceIds)
 	succeeded := 0
-	for _, id := range expected {
-		c := controllers[id]
-		switch {
-		case c.answered && c.report.Job.JobID == jobID && c.report.Job.State == sdk.FrigateProtoOSJobFailed:
+	for _, row := range rows {
+		if r, ok := reports[row.InstanceID]; ok && row.ProtoosJobState == string(sdk.FrigateProtoOSJobFailed) {
 			return protoOSVerdict{state: StateFailed, code: CodeProtoOSInstallFailed, nextStep: nextStepProtoOSRestart,
-				message: withDetail(fmt.Sprintf("Controller %s could not install ProtoOS %s", id, job.TargetVersion), c.report.Job.Message)}
-		case c.finished:
+				message: withDetail(fmt.Sprintf("Controller %s could not install ProtoOS %s", row.InstanceID, job.TargetVersion), r.Job.Message)}
+		}
+		if finished(row) {
 			succeeded++
 		}
 	}
-	if succeeded == len(expected) {
+	if succeeded == len(job.ExpectedInstanceIds) {
 		return protoOSVerdict{state: StateSucceeded}
 	}
 	elapsed := now.Sub(job.StartAttemptedAt.Time)
 	if elapsed <= installTimeout {
 		return protoOSVerdict{state: StateRunning}
 	}
-	for _, id := range expected {
-		c := controllers[id]
-		r := c.report
+	for _, row := range rows {
+		id := row.InstanceID
+		r, answered := reports[id]
 		switch {
-		case !c.answered || c.finished:
-		case r.Job.JobID != jobID:
+		case !answered || finished(row):
+			continue
+		case r.Job.JobID != job.ID.String():
 			return protoOSVerdict{state: StateFailed, code: CodeProtoOSJobNotReported, nextStep: nextStepProtoOSRestart,
 				message: fmt.Sprintf("Controller %s did not report the ProtoOS install of this update within %s after its copy was committed.", id, installTimeout)}
 		default:

@@ -30,15 +30,6 @@ func (k PackageKind) noun() string {
 	return "controller software"
 }
 
-// kindOfStatement returns the kind of the package that a parsed statement
-// names. frigaterelease accepts no other package name.
-func kindOfStatement(st frigaterelease.Statement) PackageKind {
-	if st.Package == frigaterelease.ProtoOSPackageName {
-		return PackageKindProtoOS
-	}
-	return PackageKindFrigate
-}
-
 // checkProtoOSUpload applies the rules that Frigate applies to a proto-os
 // manifest, so that Fleet refuses a package that no controller would install.
 func checkProtoOSUpload(st frigaterelease.Statement, filename string) error {

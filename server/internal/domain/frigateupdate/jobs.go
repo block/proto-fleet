@@ -94,16 +94,9 @@ func (s *Service) StartUpdate(ctx context.Context, in StartInput) (Job, error) {
 		return job, err
 	}
 
-	pkgRow, err := s.queries.GetFrigateUpdatePackage(ctx, sqlc.GetFrigateUpdatePackageParams{OrgID: info.OrganizationID, ID: in.PackageID})
+	pkg, err := s.packageForUpdate(ctx, info.OrganizationID, in.PackageID)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return Job{}, fleeterror.NewNotFoundError("package not found")
-		}
 		return Job{}, err
-	}
-	pkg := packageFromRow(pkgRow)
-	if pkg.Deleted {
-		return Job{}, fleeterror.NewNotFoundError("package not found")
 	}
 	if in.StageOnly && pkg.Kind == PackageKindProtoOS {
 		return Job{}, fleeterror.NewInvalidArgumentErrorf("stage_only is not available for a %s package: each controller installs its copy as soon as the copy is committed", pkg.Kind.noun())

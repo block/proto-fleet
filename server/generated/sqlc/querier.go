@@ -1803,27 +1803,11 @@ type Querier interface {
 	ListFleetMiningAssets(ctx context.Context, arg ListFleetMiningAssetsParams) (ListFleetMiningAssetsRow, error)
 	ListFleetNodeDevices(ctx context.Context, arg ListFleetNodeDevicesParams) ([]ListFleetNodeDevicesRow, error)
 	ListFleetNodeDevicesForRevocation(ctx context.Context, arg ListFleetNodeDevicesForRevocationParams) ([]ListFleetNodeDevicesForRevocationRow, error)
-	// Fleet-node-discovered devices available for pairing or credential retry. A
-	// discovered device is excluded when ANY live device row is cloud-paired-like
-	// or bound to another node. A row bound to the requesting node surfaces only
-	// in AUTHENTICATION_NEEDED so recovery-triggered failures remain retryable.
-	// Other AUTHENTICATION_NEEDED rows also surface for retry. Inverse of
-	// CountActiveUnpairedDiscoveredDevices, which excludes fleet-node rows.
-	// The exclusions use NOT EXISTS so a device with more than one live row is
-	// judged across all of them, not just the joined row. They match by
-	// discovered_device_id OR device_identifier: a paired device whose original
-	// discovery row was soft-deleted and re-created by a node keeps the same
-	// identifier but a different linkage, and must not be dispatched for pairing
-	// (the node would mutate a miner persistence then rejects). DISTINCT ON (dd.id) with
-	// the d.id DESC tie-breaker yields one deterministic row per discovered device
-	// (the latest live device's pairing_status). Paginates by ascending id; a NULL
-	// limit returns all rows (the pairing batch path needs every candidate).
-	// include_node_bound lets an explicit selection re-authenticate a container
-	// (device_class 2) that the requesting node already manages. It applies only
-	// with a node and identifiers. Each live device row of the discovered device
-	// must link to this row by discovered_device_id and be bound to the requesting
-	// node. Thus miners, cloud-paired rows, rows bound to another node and
-	// re-created discovery rows stay excluded.
+	// List unpaired devices and authentication retries. Only an explicit selection
+	// with a credential can also reach a healthy container on its own node.
+	// Check all live devices, not just the latest row that supplies pairing_status.
+	// A re-created discovery row can have the same identifier but a different ID.
+	// Do not dispatch a command that would change a device before persistence fails.
 	ListFleetNodeDiscoveredDevices(ctx context.Context, arg ListFleetNodeDiscoveredDevicesParams) ([]ListFleetNodeDiscoveredDevicesRow, error)
 	ListFleetNodeHAPairs(ctx context.Context) ([]ListFleetNodeHAPairsRow, error)
 	// A fleet node can have multiple pending_enrollment rows over its lifetime

@@ -87,6 +87,11 @@ func TestExplicitSelectionReachesOnlyDevicesThatTheRequestingNodeManages(t *test
 
 	// The selections and the listing that existed before stay the same.
 	unmanaged := []string{"mac:nb-authneeded", "mac:nb-fresh"}
+	for _, creds := range []*pairingpb.Credentials{nil, {Password: new(string)}} {
+		withoutToken, err := pairing.ResolvePairTargets(ctx, nodeA, orgID, ids, false, creds)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, unmanaged, targetIdentifiers(withoutToken), "no new credential for a healthy container")
+	}
 	pairAll, err := pairing.ResolvePairTargets(ctx, nodeA, orgID, nil, true, credentials)
 	require.NoError(t, err)
 	assert.ElementsMatch(t, unmanaged, targetIdentifiers(pairAll))

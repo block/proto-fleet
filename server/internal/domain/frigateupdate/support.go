@@ -39,16 +39,9 @@ func (s *Service) GetSupport(ctx context.Context, deviceIdentifier string, packa
 	}
 	var pkg *Package
 	if packageID != uuid.Nil {
-		row, err := s.queries.GetFrigateUpdatePackage(ctx, sqlc.GetFrigateUpdatePackageParams{OrgID: info.OrganizationID, ID: packageID})
+		p, err := s.packageForUpdate(ctx, info.OrganizationID, packageID)
 		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return Support{}, fleeterror.NewNotFoundError("package not found")
-			}
 			return Support{}, err
-		}
-		p := packageFromRow(row)
-		if p.Deleted {
-			return Support{}, fleeterror.NewNotFoundError("package not found")
 		}
 		pkg = &p
 	}
