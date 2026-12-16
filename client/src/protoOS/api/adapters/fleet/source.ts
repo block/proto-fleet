@@ -85,6 +85,8 @@ export type FleetSource = FleetCt1ModuleSource;
 
 /** Live readings from one authorized board; values use the named units. */
 export interface FleetBoardASICFrame {
+  /** Explicit withdrawal, distinct from an empty response with no layout. */
+  layoutCleared?: boolean;
   observedAt?: string;
   asicsPerStack: number;
   asics: {

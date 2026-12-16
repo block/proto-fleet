@@ -156,7 +156,8 @@ func decodeAccountASICSnapshot(boardID int64, body []byte) (*hostedpb.GetAccount
 		}
 		positions[entry.Index] = &containerpb.BoardASICPosition{StackId: entry.StackId, StackIndex: entry.StackIndex, X: entry.X, Y: entry.Y}
 	}
-	result := &hostedpb.GetAccountBoardASICReadingsResponse{HashboardId: boardID, AsicsPerStack: snapshot.GetLayout().GetAsicsPerStack()}
+	result := &hostedpb.GetAccountBoardASICReadingsResponse{HashboardId: boardID, AsicsPerStack: snapshot.GetLayout().GetAsicsPerStack(),
+		LayoutCleared: snapshot.Layout != nil && len(snapshot.Layout.Entries) == 0 && len(snapshot.Asics) == 0}
 	seen := map[int32]bool{}
 	for _, asic := range snapshot.Asics {
 		if asic.Index < 0 || seen[asic.Index] {

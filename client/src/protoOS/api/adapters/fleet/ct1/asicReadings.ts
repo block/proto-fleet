@@ -12,6 +12,7 @@ export const toFleetHashboardStatus = (identifier: string, frame: FleetBoardASIC
   );
   return {
     serial: identifier,
+    layoutCleared: frame.layoutCleared,
     observedAt: frame.observedAt,
     asicIds: frame.asics.map((asic) => id(asic.index)),
     asics: frame.asics.map((asic) => ({

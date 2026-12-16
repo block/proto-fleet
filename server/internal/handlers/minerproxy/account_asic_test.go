@@ -150,3 +150,20 @@ func TestAccountASICSnapshotRejectsInvalidResponse(t *testing.T) {
 		require.Error(t, err)
 	}
 }
+
+func TestAccountASICSnapshotPreservesLayoutWithdrawal(t *testing.T) {
+	for _, test := range []struct {
+		body    string
+		cleared bool
+	}{
+		{`{"asics":[]}`, false},
+		{`{"layout":null,"asics":[]}`, false},
+		{`{"layout":{"entries":[]},"asics":[]}`, true},
+		{`{"layout":{"entries":[{"index":0}]},"asics":[]}`, false},
+		{`{"layout":{"entries":[]},"asics":[{"index":0}]}`, false},
+	} {
+		result, err := decodeAccountASICSnapshot(1, []byte(test.body))
+		require.NoError(t, err)
+		require.Equal(t, test.cleared, result.LayoutCleared, test.body)
+	}
+}

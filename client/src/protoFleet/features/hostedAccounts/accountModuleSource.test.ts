@@ -95,3 +95,19 @@ test("shares one installation lookup per poll and cancels before the next board"
     );
   });
 });
+
+test("preserves explicit layout withdrawals from the account response", async () => {
+  const getAccountModuleView = vi.fn(async () =>
+    create(GetAccountModuleViewResponseSchema, {
+      module: { slots: [{ board: { hashboardId: 7n, installationId: 12n } }] },
+    }),
+  );
+  const getAccountBoardASICReadings = vi.fn(async () =>
+    create(GetAccountBoardASICReadingsResponseSchema, {
+      hashboardId: 7n,
+      layoutCleared: true,
+    }),
+  );
+  const source = accountModuleSource({ getAccountModuleView, getAccountBoardASICReadings } as never, "account-a", 42n);
+  expect(await source.getBoardReadings!(["7"])).toEqual([{ asicsPerStack: 0, asics: [], layoutCleared: true }]);
+});

@@ -103,7 +103,11 @@ export const accountModuleSource = (
         { accountId, hashboardId: board.hashboardId, installationId: board.installationId },
         { timeoutMs: ACCOUNT_READ_TIMEOUT_MS, signal: signal ?? undefined },
       );
-      snapshots.push({ asicsPerStack: snapshot.asicsPerStack, asics: snapshot.asics });
+      snapshots.push({
+        asicsPerStack: snapshot.asicsPerStack,
+        asics: snapshot.asics,
+        layoutCleared: snapshot.layoutCleared,
+      });
     }
     return snapshots;
   },

@@ -2,6 +2,8 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { useHashboardStatus } from "./useHashboardStatus";
+import { FleetAdapter } from "@/protoOS/api/adapters/fleet";
+import type { FleetBoardASICFrame } from "@/protoOS/api/adapters/fleet/source";
 import { toCanonicalHashboardStatus } from "@/protoOS/api/adapters/mdkV2/normalize";
 import type { HashboardStatus } from "@/protoOS/api/adapters/types";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
@@ -89,6 +91,41 @@ describe("useHashboardStatus polling", () => {
     expect(asicIds()).toHaveLength(1);
 
     getHashboardStatus.mockResolvedValue([toCanonicalHashboardStatus(serial, { layout: { entries: [] }, asics: [] })]);
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(asicIds()).toEqual([]);
+  });
+
+  test("clears an explicitly withdrawn layout through the Fleet adapter and store", async () => {
+    const serial = "HB-1";
+    let snapshot: FleetBoardASICFrame = {
+      asicsPerStack: 52,
+      asics: [{ index: 0, temperatureC: 61, voltageV: 0.3, hashrateGhs: 100, frequencyMhz: 500, passRatePercent: 99 }],
+    };
+    const adapter = FleetAdapter.fromSource({
+      product: "ct1",
+      scope: "module",
+      getModuleView: async () => ({
+        moduleKey: "module:1",
+        name: "Module",
+        tankPosition: 1,
+        modulePosition: 1,
+        state: "active",
+        issues: [],
+        slots: [{ position: 1, occupancy: "occupied", board: { boardKey: "1", serial, state: "active", issues: [] } }],
+      }),
+      getBoardReadings: async () => [snapshot],
+    });
+    mockAdapter(adapter);
+    renderHook(() => useHashboardStatus({ hashboardSerialNumbers: [serial], poll: true }));
+    const asicIds = () => useMinerStore.getState().hardware.getHashboard(serial)?.asicIds;
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(asicIds()).toHaveLength(1);
+
+    snapshot = { asicsPerStack: 0, asics: [] };
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(asicIds()).toHaveLength(1);
+
+    snapshot = { ...snapshot, layoutCleared: true };
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     expect(asicIds()).toEqual([]);
   });

@@ -840,4 +840,6 @@ message GetAccountBoardASICReadingsResponse {
   int64 hashboard_id = 1;
   int32 asics_per_stack = 2;
   repeated containers.v1.BoardASICReading asics = 3;
+  // The controller explicitly withdrew its layout and returned no ASIC readings.
+  bool layout_cleared = 4;
 }
