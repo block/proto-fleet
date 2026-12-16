@@ -149,22 +149,42 @@ function RolloutProgress({ state }: { state: UpdateState }) {
   );
 }
 
-/** A package this browser copied to the controllers that has not started. */
+function CopyStatus({ state }: { state: UpdateState }) {
+  const progress = progressText(state);
+  if (progress) return <p role="status">{progress}</p>;
+  const copied = state.record?.step === "staged";
+  if (state.fromAnotherTab)
+    return (
+      <div role="alert">
+        <Callout
+          intent="warning"
+          prefixIcon={<Alert />}
+          title={copied ? "Another tab copied this package." : "Another tab started this copy."}
+          subtitle={
+            copied
+              ? "Check the version before you start the update."
+              : "Wait for the copy to finish. If it stopped, select Discard."
+          }
+        />
+      </div>
+    );
+  if (copied) return <p role="status">The controllers have the package. The update has not started.</p>;
+  if (state.resumable) return <p role="status">The copy stopped. Select Copy again to resume.</p>;
+  return (
+    <p role="status">
+      The copy is incomplete. If another tab is copying the package, wait. Otherwise, select Discard and choose the
+      files again.
+    </p>
+  );
+}
+
 function CopiedPackage({ state, record }: { state: UpdateState; record: ControllerUpdateRecord }) {
-  const copyStatus = state.resumable
-    ? "Copying the package was interrupted. Copy it again, or discard it."
-    : "The copy is incomplete. If another tab is copying the package, wait for it to finish. Otherwise, select Discard and choose the release again.";
   return (
     <>
       <p className="break-all">
         Version {record.targetVersion} · {record.packageName}
       </p>
-      <p role="status">
-        {progressText(state) ??
-          (record.step === "staged"
-            ? "The package is copied to the controllers but the update hasn't started."
-            : copyStatus)}
-      </p>
+      <CopyStatus state={state} />
       {record.notStarted ? <Problem message={record.notStarted} /> : null}
       <Problems messages={state.alerts} />
     </>
@@ -177,10 +197,8 @@ function ReleaseChoice({ state }: { state: UpdateState }) {
   const progress = progressText(state);
   return (
     <>
-      <p>
-        The controller software stops and restarts on each controller during the update. The controllers verify the
-        release signature before anything stops.
-      </p>
+      <Problems messages={state.alerts} />
+      <p>The update restarts the software on each controller.</p>
       <ReleaseFilePicker
         kinds={RELEASE_PACKAGE_FILE_KINDS}
         files={state.files}
@@ -214,7 +232,6 @@ function ReleaseChoice({ state }: { state: UpdateState }) {
       ) : null}
       {progress ? <p role="status">{progress}</p> : null}
       <Problems messages={(plan?.blockers ?? []).map((title) => ({ title }))} />
-      <Problems messages={state.alerts} />
     </>
   );
 }

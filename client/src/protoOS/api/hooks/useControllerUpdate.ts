@@ -35,13 +35,9 @@ const NOT_STARTED: ControllerUpdateMessage = {
   title: "The controllers have no record of this update starting. Start it again, or discard it.",
 };
 const START_UNCONFIRMED = "The controller didn't confirm the start. Checking whether the update started…";
-const DISCARDED_ELSEWHERE = "This update was discarded in another tab, so it was not started.";
-const ALREADY_TRACKED = "Another software update is already tracked in this browser. Check its status first.";
+const DISCARDED_ELSEWHERE = "Another tab discarded the copy. The update did not start.";
 const OTHER_UPDATE_ACTIVE =
   "Another software update is running on the controllers. Discard this copy once that update has finished.";
-
-const withoutTrackingNotice = (alerts: ControllerUpdateMessage[]) =>
-  alerts.filter((alert) => alert.title !== ALREADY_TRACKED);
 
 function controllerUpdateMessage(error: unknown): ControllerUpdateMessage {
   if (error instanceof ControllerUpdateError) return describeControllerUpdateProblem(error.code, error.message);
@@ -76,6 +72,8 @@ export function useControllerUpdate(update: ControllerUpdate, deviceId: string) 
   const [stagePercent, setStagePercent] = useState(0);
   // Only the tab that began a copy can resume it. Other tabs can select the same release.
   const [copyJobId, setCopyJobId] = useState<string>();
+  // Warn when another tab's copy replaces the release the operator selected here.
+  const [otherCopyId, setOtherCopyId] = useState<string>();
   // The job whose Discard failed, so the dialog can offer to stop tracking a copy that can't be removed.
   const [undiscarded, setUndiscarded] = useState<string>();
   const request = useRef<AbortController | null>(null);
@@ -131,12 +129,7 @@ export function useControllerUpdate(update: ControllerUpdate, deviceId: string) 
       if (!isControllerUpdateKey(deviceId, event.key)) return;
       const previousId = recordRef.current?.jobId;
       const next = sync();
-      if (previousId === next?.jobId) return;
-      setAlerts((shown) => {
-        const remaining = withoutTrackingNotice(shown);
-        if (!previousId && next && pkg && !following) return [...remaining, { title: ALREADY_TRACKED }];
-        return remaining;
-      });
+      if (!previousId && next && pkg && !following) setOtherCopyId(next.jobId);
     };
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
@@ -255,6 +248,7 @@ export function useControllerUpdate(update: ControllerUpdate, deviceId: string) 
     running.current = kind;
     setActivity(kind);
     setAlerts([]);
+    setOtherCopyId(undefined);
     try {
       await operation(controller.signal);
     } catch (failure) {
@@ -378,17 +372,21 @@ export function useControllerUpdate(update: ControllerUpdate, deviceId: string) 
     run("staging", async (signal) => {
       if (!pkg) return;
       let job = sync();
-      if (job && (!resumable || job.jobId !== copyJobId)) throw new Error(ALREADY_TRACKED);
+      if (job && (!resumable || job.jobId !== copyJobId)) return setOtherCopyId(job.jobId);
       if (job && job.step !== "staging") return;
       if (!job) {
-        if (resumable) throw new Error("Another tab discarded this copy. Select Update to copy the package again.");
+        if (resumable) {
+          setAlerts([{ title: "Another tab discarded the copy.", detail: "Select Update to try again." }]);
+          return;
+        }
         // Support can change while the dialog is open, so read it again just before copying.
         const checked = await update.plan(pkg, read(signal));
         signal.throwIfAborted();
         applyPlan(checked);
         if (checked.blockers.length) return;
         // Another tab may have saved its update while the controllers checked the package.
-        if (sync()) throw new Error(ALREADY_TRACKED);
+        const other = sync();
+        if (other) return setOtherCopyId(other.jobId);
         job = {
           jobId: newUUID(),
           idempotencyKey: newUUID(),
@@ -549,7 +547,8 @@ export function useControllerUpdate(update: ControllerUpdate, deviceId: string) 
     servedByMaintenance: !!rollout && !!status?.servedByMaintenance,
     lastAnswer,
     unanswered,
-    alerts: following ? withoutTrackingNotice(alerts) : alerts,
+    alerts,
+    fromAnotherTab: !!record && record.jobId === otherCopyId,
     activity,
     busy,
     stagePercent,

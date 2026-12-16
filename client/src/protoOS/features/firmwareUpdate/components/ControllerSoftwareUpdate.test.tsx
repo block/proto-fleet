@@ -145,7 +145,9 @@ describe("ControllerSoftwareUpdate", () => {
     localStorage.setItem(prefix + other.jobId, JSON.stringify(other));
     fireEvent.click(submit);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Another software update is already tracked");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      step === "staging" ? "Another tab started this copy." : "Another tab copied this package.",
+    );
     expect(screen.queryByRole("button", { name: "Copy again" })).not.toBeInTheDocument();
     expect(update.stage).not.toHaveBeenCalled();
     expect(update.start).not.toHaveBeenCalled();
@@ -161,7 +163,7 @@ describe("ControllerSoftwareUpdate", () => {
     });
     fireEvent.click(submit);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Another software update is already tracked");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Another tab copied this package.");
     expect(screen.getByRole("button", { name: "Start update" })).toBeEnabled();
     expect(update.stage).not.toHaveBeenCalled();
     expect(update.start).not.toHaveBeenCalled();
@@ -174,7 +176,7 @@ describe("ControllerSoftwareUpdate", () => {
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent("The copy is incomplete.");
     expect(status).toHaveTextContent("another tab");
-    expect(status).toHaveTextContent("select Discard and choose the release again");
+    expect(status).toHaveTextContent("select Discard and choose the files again");
     expect(screen.queryByRole("button", { name: "Copy again" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
@@ -189,9 +191,10 @@ describe("ControllerSoftwareUpdate", () => {
       act(() => void window.dispatchEvent(new StorageEvent("storage", { key })));
     };
     saveStep("staging");
-    expect(screen.getByRole("alert")).toHaveTextContent("Another software update is already tracked");
+    expect(screen.getByRole("alert")).toHaveTextContent("Wait for the copy to finish.");
+    expect(screen.queryByText(/The copy is incomplete/)).not.toBeInTheDocument();
     saveStep("staged");
-    expect(screen.getByRole("alert")).toHaveTextContent("Another software update is already tracked");
+    expect(screen.getByRole("alert")).toHaveTextContent("Check the version before you start the update.");
 
     update.status.mockResolvedValue({ rollout: rollout({ phase: "installing" }), servedByMaintenance: false });
     saveStep("started");
@@ -204,7 +207,7 @@ describe("ControllerSoftwareUpdate", () => {
     const key = prefix + "job";
     localStorage.setItem(key, JSON.stringify(staged()));
     act(() => void window.dispatchEvent(new StorageEvent("storage", { key })));
-    expect(screen.getByRole("alert")).toHaveTextContent("Another software update is already tracked");
+    expect(screen.getByRole("alert")).toHaveTextContent("Another tab copied this package.");
     expect(screen.getByRole("button", { name: "Start update" })).toBeEnabled();
 
     localStorage.removeItem(key);
@@ -525,7 +528,9 @@ describe("ControllerSoftwareUpdate", () => {
     choose();
     await waitFor(() => expect(screen.getByRole("button", { name: "Update" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Update" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("discarded in another tab");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Another tab discarded the copy. The update did not start.",
+    );
     expect(copyStopped).toBe(true);
     expect(update.start).not.toHaveBeenCalled();
     expect(update.discard).toHaveBeenCalledWith(
@@ -541,7 +546,9 @@ describe("ControllerSoftwareUpdate", () => {
     open("Controller software update status");
     localStorage.clear();
     fireEvent.click(screen.getByRole("button", { name: "Start update" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("discarded in another tab");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Another tab discarded the copy. The update did not start.",
+    );
     expect(update.start).not.toHaveBeenCalled();
   });
 
@@ -874,7 +881,9 @@ describe("ControllerSoftwareUpdate", () => {
     localStorage.removeItem(prefix + saved()[0].jobId);
     fireEvent.click(again);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Another tab discarded this copy.");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Another tab discarded the copy.");
+    expect(alert).toHaveTextContent("Select Update to try again.");
     expect(screen.getByRole("button", { name: "Update" })).toBeEnabled();
     expect(update.stage).toHaveBeenCalledOnce();
     expect(update.start).not.toHaveBeenCalled();
