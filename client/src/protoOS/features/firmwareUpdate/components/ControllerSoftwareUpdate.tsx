@@ -1,12 +1,15 @@
 import { useState } from "react";
 import type {
-  FrigateRollout,
-  FrigateRolloutPhase,
-  FrigateServerUpdate,
-  FrigateUpdateRecord,
-} from "@/protoOS/api/adapters/frigateServerUpdate";
-import { describeFrigateUpdateProblem, type FrigateUpdateMessage } from "@/protoOS/api/adapters/frigateUpdateMessages";
-import { type FrigateUpdateActivity, useFrigateServerUpdate } from "@/protoOS/api/hooks/useFrigateServerUpdate";
+  ControllerRollout,
+  ControllerRolloutPhase,
+  ControllerUpdate,
+  ControllerUpdateRecord,
+} from "@/protoOS/api/adapters/controllerUpdate";
+import {
+  type ControllerUpdateMessage,
+  describeControllerUpdateProblem,
+} from "@/protoOS/api/adapters/controllerUpdateMessages";
+import { type ControllerUpdateActivity, useControllerUpdate } from "@/protoOS/api/hooks/useControllerUpdate";
 import { Alert } from "@/shared/assets/icons";
 import Button from "@/shared/components/Button";
 import { ButtonProps } from "@/shared/components/ButtonGroup/types";
@@ -15,9 +18,9 @@ import Dialog from "@/shared/components/Dialog";
 import ReleaseFilePicker from "@/shared/features/frigateUpdate/ReleaseFilePicker";
 import { RELEASE_PACKAGE_FILE_KINDS } from "@/shared/features/frigateUpdate/releaseFiles";
 
-type UpdateState = ReturnType<typeof useFrigateServerUpdate>;
+type UpdateState = ReturnType<typeof useControllerUpdate>;
 
-const phaseText: Record<FrigateRolloutPhase, string> = {
+const phaseText: Record<ControllerRolloutPhase, string> = {
   verifying: "Verifying the package",
   stopping: "Stopping controller software",
   installing: "Installing",
@@ -31,7 +34,7 @@ const phaseText: Record<FrigateRolloutPhase, string> = {
   unknown: "Checking update status…",
 };
 
-const activityText: Record<FrigateUpdateActivity, string> = {
+const activityText: Record<ControllerUpdateActivity, string> = {
   checking: "Checking the controllers…",
   reading: "Reading the release…",
   staging: "Copying the package to the controllers",
@@ -50,7 +53,7 @@ const progressText = ({ activity, stagePercent }: UpdateState) =>
 const time = (value: Date) => value.toLocaleTimeString();
 
 /** A blocker, refusal or failure. It stays beside the action it explains until that state changes. */
-function Problem({ message }: { message: FrigateUpdateMessage }) {
+function Problem({ message }: { message: ControllerUpdateMessage }) {
   return (
     <div role="alert">
       <Callout
@@ -70,11 +73,11 @@ function Problem({ message }: { message: FrigateUpdateMessage }) {
   );
 }
 
-function Problems({ messages }: { messages: FrigateUpdateMessage[] }) {
+function Problems({ messages }: { messages: ControllerUpdateMessage[] }) {
   return messages.map((message) => <Problem key={message.title} message={message} />);
 }
 
-function ControllerProgress({ rollout }: { rollout: FrigateRollout }) {
+function ControllerProgress({ rollout }: { rollout: ControllerRollout }) {
   return (
     <ul className="space-y-3" aria-label="Controller update progress">
       {rollout.instances.map((instance) => (
@@ -92,7 +95,7 @@ function ControllerProgress({ rollout }: { rollout: FrigateRollout }) {
           </p>
           {instance.problem ? (
             <p className="text-text-critical">
-              {describeFrigateUpdateProblem(instance.problem.code, instance.problem.message).title}
+              {describeControllerUpdateProblem(instance.problem.code, instance.problem.message).title}
             </p>
           ) : null}
         </li>
@@ -127,7 +130,7 @@ function RolloutProgress({ state }: { state: UpdateState }) {
         </p>
       ) : null}
       {rollout?.problem ? (
-        <Problem message={describeFrigateUpdateProblem(rollout.problem.code, rollout.problem.message)} />
+        <Problem message={describeControllerUpdateProblem(rollout.problem.code, rollout.problem.message)} />
       ) : null}
       {rollout?.nextStep ? <p>{rollout.nextStep}</p> : null}
       <Problems messages={state.alerts} />
@@ -147,18 +150,10 @@ function RolloutProgress({ state }: { state: UpdateState }) {
 }
 
 /** A package this browser copied to the controllers that has not started. */
-function CopiedPackage({
-  state,
-  record,
-  resumable,
-}: {
-  state: UpdateState;
-  record: FrigateUpdateRecord;
-  resumable: boolean;
-}) {
-  const interrupted = resumable
+function CopiedPackage({ state, record }: { state: UpdateState; record: ControllerUpdateRecord }) {
+  const copyStatus = state.resumable
     ? "Copying the package was interrupted. Copy it again, or discard it."
-    : "Copying the package was interrupted. Discard it, then choose the release again.";
+    : "The copy is incomplete. If another tab is copying the package, wait for it to finish. Otherwise, select Discard and choose the release again.";
   return (
     <>
       <p className="break-all">
@@ -168,7 +163,7 @@ function CopiedPackage({
         {progressText(state) ??
           (record.step === "staged"
             ? "The package is copied to the controllers but the update hasn't started."
-            : interrupted)}
+            : copyStatus)}
       </p>
       {record.notStarted ? <Problem message={record.notStarted} /> : null}
       <Problems messages={state.alerts} />
@@ -224,17 +219,17 @@ function ReleaseChoice({ state }: { state: UpdateState }) {
   );
 }
 
-export default function ContainerFrigateSoftwareUpdate({
+export default function ControllerSoftwareUpdate({
   update,
   deviceId,
   duringDowntime = false,
 }: {
-  update: FrigateServerUpdate;
+  update: ControllerUpdate;
   deviceId: string;
-  /** Shown in place of the app while Frigate isn't answering: only an update being followed, with its dialog open. */
+  /** During downtime, show only the tracked update and open its dialog. */
   duringDowntime?: boolean;
 }) {
-  const state = useFrigateServerUpdate(update, deviceId);
+  const state = useControllerUpdate(update, deviceId);
   const [open, setOpen] = useState(duringDowntime);
   const [confirmingRelease, setConfirmingRelease] = useState(false);
   const { record, rollout, pkg, plan } = state;
@@ -242,12 +237,24 @@ export default function ContainerFrigateSoftwareUpdate({
     if (!state.busy) setOpen(false);
   };
   const tracking = !!state.following;
-  const title = tracking || record ? "Controller software update" : "Update controller software";
+  const hasUpdate = tracking || !!record;
+  const title = hasUpdate ? "Controller software update" : "Update controller software";
   const ready = !!pkg && !!plan && !plan.blockers.length && !record;
-  const resumable = record?.step === "staging" && pkg?.version === record.targetVersion;
-  const releasing = confirmingRelease && (tracking || !!record);
+  const releasing = confirmingRelease && hasUpdate;
+
+  const dialogBody = () => {
+    if (tracking) return <RolloutProgress state={state} />;
+    if (record) return <CopiedPackage state={state} record={record} />;
+    return <ReleaseChoice state={state} />;
+  };
 
   const buttons: ButtonProps[] = [{ text: "Close", variant: "secondary", disabled: state.busy, onClick: close }];
+  const stopTrackingButton: ButtonProps = {
+    text: "Stop tracking",
+    variant: "secondary",
+    disabled: state.busy,
+    onClick: () => setConfirmingRelease(true),
+  };
   if (state.activity === "staging") buttons.push({ text: "Stop copying", variant: "primary", onClick: state.abort });
   else if (tracking) {
     if (rollout?.ended && !rollout.retryable)
@@ -260,16 +267,8 @@ export default function ContainerFrigateSoftwareUpdate({
         },
       });
     else {
-      // Releasing changes nothing on the controllers, so it is offered whenever the update can't be followed. A failure
-      // that can be retried is always shown: Frigate may stay stopped until it is retried or cancelled. While the app
-      // waits for Frigate it isn't offered: an unanswered poll is expected then, and nothing else leads back here.
-      if (!duringDowntime && (state.lost || state.unanswered))
-        buttons.push({
-          text: "Stop tracking",
-          variant: "secondary",
-          disabled: state.busy,
-          onClick: () => setConfirmingRelease(true),
-        });
+      // During downtime, a poll can go unanswered. Keep tracking so the operator can still retry or cancel.
+      if (!duringDowntime && (state.lost || state.unanswered)) buttons.push(stopTrackingButton);
       if (rollout?.cancellable)
         buttons.push({ text: "Cancel update", variant: "secondary", disabled: state.busy, onClick: state.cancel });
       if (rollout?.retryable)
@@ -277,17 +276,11 @@ export default function ContainerFrigateSoftwareUpdate({
     }
   } else if (record) {
     // A controller that stays unreachable can never confirm the discard, and the copy would block every later update.
-    if (state.discardFailed)
-      buttons.push({
-        text: "Stop tracking",
-        variant: "secondary",
-        disabled: state.busy,
-        onClick: () => setConfirmingRelease(true),
-      });
+    if (state.discardFailed) buttons.push(stopTrackingButton);
     buttons.push({ text: "Discard", variant: "secondary", disabled: state.busy, onClick: state.discard });
     if (record.step === "staged")
       buttons.push({ text: "Start update", variant: "primary", disabled: state.busy, onClick: state.start });
-    else if (resumable)
+    else if (state.resumable)
       buttons.push({ text: "Copy again", variant: "primary", disabled: state.busy, onClick: state.install });
   } else buttons.push({ text: "Update", variant: "primary", disabled: state.busy || !ready, onClick: state.install });
 
@@ -299,22 +292,14 @@ export default function ContainerFrigateSoftwareUpdate({
         size="compact"
         onClick={() => {
           setOpen(true);
-          if (!record && !tracking) void state.check();
+          if (!hasUpdate) void state.check();
         }}
       >
-        {tracking || record ? "Controller software update status" : "Update controller software"}
+        {hasUpdate ? "Controller software update status" : "Update controller software"}
       </Button>
       {open ? (
         <Dialog title={title} manageFocus inert={releasing} onDismiss={close} buttons={buttons}>
-          <div className="space-y-4 text-300">
-            {tracking ? (
-              <RolloutProgress state={state} />
-            ) : record ? (
-              <CopiedPackage state={state} record={record} resumable={resumable} />
-            ) : (
-              <ReleaseChoice state={state} />
-            )}
-          </div>
+          <div className="space-y-4 text-300">{dialogBody()}</div>
         </Dialog>
       ) : null}
       {open && releasing ? (

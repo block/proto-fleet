@@ -2,19 +2,19 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BinaryWriter, WireType } from "@bufbuild/protobuf/wire";
 import { Code, ConnectError } from "@connectrpc/connect";
-import ContainerFrigateSoftwareUpdate from "./ContainerFrigateSoftwareUpdate";
+import ControllerSoftwareUpdate from "./ControllerSoftwareUpdate";
 import {
-  type FrigatePackage,
-  type FrigateRollout,
-  type FrigateServerUpdate,
-  type FrigateUpdatePlan,
-  type FrigateUpdateRecord,
-  FrigateUpdateRefusedError,
-} from "@/protoOS/api/adapters/frigateServerUpdate";
-import { createFrigateServerUpdate, type ServerUpdateClient } from "@/protoOS/api/adapters/mdkV2/frigateServerUpdate";
+  type ControllerRollout,
+  type ControllerUpdate,
+  type ControllerUpdatePackage,
+  type ControllerUpdatePlan,
+  type ControllerUpdateRecord,
+  ControllerUpdateRefusedError,
+} from "@/protoOS/api/adapters/controllerUpdate";
+import { createControllerUpdate, type ServerUpdateClient } from "@/protoOS/api/adapters/mdkV2/controllerUpdate";
 
 const prefix = "proto-os:frigate-update:device:";
-const pkg: FrigatePackage = {
+const pkg: ControllerUpdatePackage = {
   deb: new File([new Uint8Array(10)], "frigate_9.9.9_linux_arm64.deb"),
   statement: new Uint8Array(),
   signature: new Uint8Array(1),
@@ -24,14 +24,14 @@ const pkg: FrigatePackage = {
   sha256: "a".repeat(64),
   sizeBytes: 10,
 };
-const plan = (blockers: string[] = []): FrigateUpdatePlan => ({
+const plan = (blockers: string[] = []): ControllerUpdatePlan => ({
   controllers: [
     { instanceId: "ct1-a", runningVersion: "1.0.0", architecture: "arm64", spoolFreeBytes: 1e9, trustedKeyIds: ["k"] },
     { instanceId: "ct1-b", runningVersion: "1.0.0", architecture: "arm64", spoolFreeBytes: 1e9, trustedKeyIds: ["k"] },
   ],
   blockers,
 });
-const rollout = (fields: Partial<FrigateRollout> = {}): FrigateRollout => ({
+const rollout = (fields: Partial<ControllerRollout> = {}): ControllerRollout => ({
   jobId: "job",
   targetVersion: "9.9.9",
   fromVersion: "1.0.0",
@@ -44,7 +44,7 @@ const rollout = (fields: Partial<FrigateRollout> = {}): FrigateRollout => ({
   instances: [],
   ...fields,
 });
-const staged = (fields: Partial<FrigateUpdateRecord> = {}): FrigateUpdateRecord => ({
+const staged = (fields: Partial<ControllerUpdateRecord> = {}): ControllerUpdateRecord => ({
   jobId: "job",
   idempotencyKey: "key",
   targetVersion: "9.9.9",
@@ -57,27 +57,27 @@ const staged = (fields: Partial<FrigateUpdateRecord> = {}): FrigateUpdateRecord 
 const saved = () =>
   Object.keys(localStorage)
     .filter((key) => key.startsWith(prefix))
-    .map((key) => JSON.parse(localStorage.getItem(key)!) as FrigateUpdateRecord);
+    .map((key) => JSON.parse(localStorage.getItem(key)!) as ControllerUpdateRecord);
 
-type FakeUpdate = { [K in keyof FrigateServerUpdate]: ReturnType<typeof vi.fn<FrigateServerUpdate[K]>> };
-const setup = (record?: FrigateUpdateRecord, configure?: (update: FakeUpdate) => void, duringDowntime = false) => {
+type FakeUpdate = { [K in keyof ControllerUpdate]: ReturnType<typeof vi.fn<ControllerUpdate[K]>> };
+const setup = (record?: ControllerUpdateRecord, configure?: (update: FakeUpdate) => void, duringDowntime = false) => {
   const update = {
-    readPackage: vi.fn<FrigateServerUpdate["readPackage"]>().mockResolvedValue(pkg),
-    plan: vi.fn<FrigateServerUpdate["plan"]>().mockResolvedValue(plan()),
-    stage: vi.fn<FrigateServerUpdate["stage"]>(async (_, planned, onProgress) => {
+    readPackage: vi.fn<ControllerUpdate["readPackage"]>().mockResolvedValue(pkg),
+    plan: vi.fn<ControllerUpdate["plan"]>().mockResolvedValue(plan()),
+    stage: vi.fn<ControllerUpdate["stage"]>(async (_, planned, onProgress) => {
       const fingerprints = Object.fromEntries(planned.instanceIds.map((id) => [id, `m-${id}`]));
       onProgress(50, fingerprints);
       return fingerprints;
     }),
-    discard: vi.fn<FrigateServerUpdate["discard"]>().mockResolvedValue(),
-    start: vi.fn<FrigateServerUpdate["start"]>(),
-    status: vi.fn<FrigateServerUpdate["status"]>().mockResolvedValue({ servedByMaintenance: false }),
-    retry: vi.fn<FrigateServerUpdate["retry"]>(),
-    cancel: vi.fn<FrigateServerUpdate["cancel"]>(),
+    discard: vi.fn<ControllerUpdate["discard"]>().mockResolvedValue(),
+    start: vi.fn<ControllerUpdate["start"]>(),
+    status: vi.fn<ControllerUpdate["status"]>().mockResolvedValue({ servedByMaintenance: false }),
+    retry: vi.fn<ControllerUpdate["retry"]>(),
+    cancel: vi.fn<ControllerUpdate["cancel"]>(),
   };
   configure?.(update);
   if (record) localStorage.setItem(prefix + record.jobId, JSON.stringify(record));
-  render(<ContainerFrigateSoftwareUpdate update={update} deviceId="device" duringDowntime={duringDowntime} />);
+  render(<ControllerSoftwareUpdate update={update} deviceId="device" duringDowntime={duringDowntime} />);
   return update;
 };
 const open = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
@@ -86,7 +86,16 @@ const choose = () =>
     target: { files: [pkg.deb, new File(["{}"], "x.deb.statement.json"), new File(["s"], "x.deb.statement.sig")] },
   });
 
-describe("ContainerFrigateSoftwareUpdate", () => {
+const selectPackage = async () => {
+  const update = setup();
+  open("Update controller software");
+  choose();
+  const submit = screen.getByRole("button", { name: "Update" });
+  await waitFor(() => expect(submit).toBeEnabled());
+  return { update, submit };
+};
+
+describe("ControllerSoftwareUpdate", () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => vi.restoreAllMocks());
 
@@ -109,9 +118,128 @@ describe("ContainerFrigateSoftwareUpdate", () => {
     expect(screen.getByRole("button", { name: "Update" })).toBeDisabled();
   });
 
+  it("follows an update that starts elsewhere after package selection without copying the package", async () => {
+    const { update, submit } = await selectPackage();
+
+    update.plan.mockResolvedValueOnce({
+      ...plan(["Another software update is already running on these controllers."]),
+      activeJobId: "other-job",
+    });
+    update.status.mockImplementation(async (jobId) => ({
+      rollout: jobId === "other-job" ? rollout({ jobId, phase: "migrating" }) : undefined,
+      servedByMaintenance: false,
+    }));
+    fireEvent.click(submit);
+
+    expect(await screen.findByText("Migrating the database")).toBeInTheDocument();
+    expect(update.stage).not.toHaveBeenCalled();
+    expect(update.start).not.toHaveBeenCalled();
+    expect(saved()).toEqual([]);
+  });
+
+  it.each(["staging", "staged"] as const)("warns when another tab saved a %s job before Update", async (step) => {
+    const { update, submit } = await selectPackage();
+
+    // The other tab selected the same version. Its storage event has not arrived yet.
+    const other = staged({ step });
+    localStorage.setItem(prefix + other.jobId, JSON.stringify(other));
+    fireEvent.click(submit);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Another software update is already tracked");
+    expect(screen.queryByRole("button", { name: "Copy again" })).not.toBeInTheDocument();
+    expect(update.stage).not.toHaveBeenCalled();
+    expect(update.start).not.toHaveBeenCalled();
+    expect(saved()).toEqual([other]);
+  });
+
+  it("checks for another tab's update after the final controller check", async () => {
+    const { update, submit } = await selectPackage();
+    const other = staged();
+    update.plan.mockImplementationOnce(async () => {
+      localStorage.setItem(prefix + other.jobId, JSON.stringify(other));
+      return plan();
+    });
+    fireEvent.click(submit);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Another software update is already tracked");
+    expect(screen.getByRole("button", { name: "Start update" })).toBeEnabled();
+    expect(update.stage).not.toHaveBeenCalled();
+    expect(update.start).not.toHaveBeenCalled();
+    expect(saved()).toEqual([other]);
+  });
+
+  it("explains how to recover an incomplete copy after reopening Settings", async () => {
+    setup(staged({ step: "staging" }));
+    open("Controller software update status");
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("The copy is incomplete.");
+    expect(status).toHaveTextContent("another tab");
+    expect(status).toHaveTextContent("select Discard and choose the release again");
+    expect(screen.queryByRole("button", { name: "Copy again" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(await screen.findByLabelText("Controller software release files")).toBeInTheDocument();
+  });
+
+  it("clears the other tab's warning when it starts the same update", async () => {
+    const { update } = await selectPackage();
+    const saveStep = (step: ControllerUpdateRecord["step"]) => {
+      const key = prefix + "job";
+      localStorage.setItem(key, JSON.stringify(staged({ step })));
+      act(() => void window.dispatchEvent(new StorageEvent("storage", { key })));
+    };
+    saveStep("staging");
+    expect(screen.getByRole("alert")).toHaveTextContent("Another software update is already tracked");
+    saveStep("staged");
+    expect(screen.getByRole("alert")).toHaveTextContent("Another software update is already tracked");
+
+    update.status.mockResolvedValue({ rollout: rollout({ phase: "installing" }), servedByMaintenance: false });
+    saveStep("started");
+    expect(await screen.findByText("Installing")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("explains why another tab's saved update replaced the selected package", async () => {
+    await selectPackage();
+    const key = prefix + "job";
+    localStorage.setItem(key, JSON.stringify(staged()));
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key })));
+    expect(screen.getByRole("alert")).toHaveTextContent("Another software update is already tracked");
+    expect(screen.getByRole("button", { name: "Start update" })).toBeEnabled();
+
+    localStorage.removeItem(key);
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key })));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Update" })).toBeEnabled();
+  });
+
+  it.each(["removes", "replaces"])("keeps a Cancel error when another tab %s the update", async (change) => {
+    const { update, submit } = await selectPackage();
+    update.start.mockImplementation(async ({ jobId }) => rollout({ jobId }));
+    update.status.mockImplementation(async (jobId) => ({ rollout: rollout({ jobId }), servedByMaintenance: false }));
+    update.cancel.mockRejectedValue(new Error("Could not cancel the update."));
+    fireEvent.click(submit);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel update" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not cancel the update.");
+
+    const key = prefix + saved()[0].jobId;
+    localStorage.removeItem(key);
+    if (change === "replaces") localStorage.setItem(prefix + "job", JSON.stringify(staged()));
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key })));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not cancel the update.");
+    expect(screen.getByRole("button", { name: change === "replaces" ? "Start update" : "Update" })).toBeEnabled();
+  });
+
   it("saves the record before staging and before Start, then follows the rollout to the end", async () => {
-    let savedBeforeStart: FrigateUpdateRecord[] = [];
+    let savedBeforeStage: ControllerUpdateRecord[] = [];
+    let savedBeforeStart: ControllerUpdateRecord[] = [];
     const update = setup(undefined, (fake) => {
+      const stage = fake.stage.getMockImplementation()!;
+      fake.stage.mockImplementationOnce((...args) => {
+        savedBeforeStage = saved();
+        return stage(...args);
+      });
       fake.start.mockImplementation(async (record) => {
         savedBeforeStart = saved();
         return rollout({ jobId: record.jobId });
@@ -132,6 +260,7 @@ describe("ContainerFrigateSoftwareUpdate", () => {
 
     expect(await screen.findByText("Update complete")).toBeInTheDocument();
     const [, planned] = update.stage.mock.calls[0];
+    expect(savedBeforeStage).toEqual([planned]);
     expect(planned.jobId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(planned.instanceIds).toEqual(["ct1-a", "ct1-b"]);
     expect(update.start).toHaveBeenCalledWith(
@@ -139,7 +268,9 @@ describe("ContainerFrigateSoftwareUpdate", () => {
       expect.anything(),
     );
     // The record is saved as "starting" before Start is sent, so a lost answer is never sent again blindly.
-    expect(savedBeforeStart).toEqual([expect.objectContaining({ jobId: planned.jobId, step: "starting" })]);
+    expect(savedBeforeStart).toEqual([
+      expect.objectContaining({ jobId: planned.jobId, idempotencyKey: planned.idempotencyKey, step: "starting" }),
+    ]);
     expect(saved()).toEqual([expect.objectContaining({ step: "started" })]);
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(saved()).toEqual([]);
@@ -149,7 +280,7 @@ describe("ContainerFrigateSoftwareUpdate", () => {
     const update = setup(staged(), (fake) => {
       fake.start
         .mockRejectedValueOnce(
-          new FrigateUpdateRefusedError("UPDATE_FIRMWARE_ACTIVE", "a firmware update is running: ct1-b/flash-1"),
+          new ControllerUpdateRefusedError("UPDATE_FIRMWARE_ACTIVE", "a firmware update is running: ct1-b/flash-1"),
         )
         .mockResolvedValueOnce(rollout());
       // The controllers have no rollout for this job until the second Start is accepted.
@@ -175,7 +306,7 @@ describe("ContainerFrigateSoftwareUpdate", () => {
 
   it("follows the rollout when a refused Start finds one already there", async () => {
     const update = setup(staged(), (fake) => {
-      fake.start.mockRejectedValue(new FrigateUpdateRefusedError("UPDATE_IDEMPOTENCY_CONFLICT", "key already used"));
+      fake.start.mockRejectedValue(new ControllerUpdateRefusedError("UPDATE_IDEMPOTENCY_CONFLICT", "key already used"));
       fake.status.mockResolvedValue({ rollout: rollout({ phase: "installing" }), servedByMaintenance: false });
     });
     open("Controller software update status");
@@ -190,7 +321,7 @@ describe("ContainerFrigateSoftwareUpdate", () => {
     const update = setup(staged(), (fake) => fake.start.mockRejectedValue(new Error("Failed to fetch")));
     open("Controller software update status");
     fireEvent.click(screen.getByRole("button", { name: "Start update" }));
-    // Status has no rollout yet, but Frigate saves it only after its checks, so the update may still be starting.
+    // The controller saves the rollout after its checks. The update can still be starting.
     expect(await screen.findByText(/didn't confirm the start/)).toBeInTheDocument();
     await vi.advanceTimersByTimeAsync(30_000);
     expect(update.status).toHaveBeenCalledWith("job", expect.anything());
@@ -216,7 +347,7 @@ describe("ContainerFrigateSoftwareUpdate", () => {
 
   it("does not ask status while Start is in flight, and sends one Start for two presses", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    let answer!: (started: FrigateRollout) => void;
+    let answer!: (started: ControllerRollout) => void;
     const update = setup(staged(), (fake) => {
       fake.start.mockReturnValue(new Promise((resolve) => (answer = resolve)));
       fake.status.mockResolvedValue({ rollout: rollout(), servedByMaintenance: false });
@@ -236,7 +367,7 @@ describe("ContainerFrigateSoftwareUpdate", () => {
     vi.useRealTimers();
   });
 
-  it("settles Start through the real adapter when Frigate can't say whether its write landed", async () => {
+  it("settles Start through the real adapter when the controller cannot confirm the write", async () => {
     const reason = new BinaryWriter()
       .tag(1, WireType.LengthDelimited)
       .string("UPDATE_ETCD_UNAVAILABLE")
@@ -255,8 +386,8 @@ describe("ContainerFrigateSoftwareUpdate", () => {
     };
     localStorage.setItem(prefix + "job", JSON.stringify(staged()));
     render(
-      <ContainerFrigateSoftwareUpdate
-        update={createFrigateServerUpdate(client as unknown as ServerUpdateClient, (params = {}) => params)}
+      <ControllerSoftwareUpdate
+        update={createControllerUpdate(client as unknown as ServerUpdateClient, (params = {}) => params)}
         deviceId="device"
       />,
     );
@@ -307,7 +438,7 @@ describe("ContainerFrigateSoftwareUpdate", () => {
       });
       fake.retry
         .mockRejectedValueOnce(new Error("Failed to fetch"))
-        .mockRejectedValueOnce(new FrigateUpdateRefusedError("UPDATE_HELPER_UNAVAILABLE", "helper is down"))
+        .mockRejectedValueOnce(new ControllerUpdateRefusedError("UPDATE_HELPER_UNAVAILABLE", "helper is down"))
         .mockImplementationOnce(async () => {
           // The poll that resumes after the answer must agree with it.
           fake.status.mockResolvedValue({ rollout: rollout({ phase: "migrating" }), servedByMaintenance: true });
@@ -462,7 +593,7 @@ describe("ContainerFrigateSoftwareUpdate", () => {
     const update = setup(staged(), (fake) => {
       fake.discard
         .mockRejectedValueOnce(new Error("Controller ct1-b didn't confirm the package was removed."))
-        .mockRejectedValueOnce(new FrigateUpdateRefusedError("UPDATE_ACTIVE_JOB", "cancel it instead"));
+        .mockRejectedValueOnce(new ControllerUpdateRefusedError("UPDATE_ACTIVE_JOB", "cancel it instead"));
       fake.status.mockImplementation(async (jobId) =>
         jobId
           ? { rollout: rollout({ phase: "installing" }), servedByMaintenance: false }
@@ -535,7 +666,7 @@ describe("ContainerFrigateSoftwareUpdate", () => {
     });
     open("Controller software update status");
     expect(await screen.findByText("Update failed")).toBeInTheDocument();
-    // Frigate may be stopped until this is retried or cancelled, so it can't be dismissed.
+    // The controller software can remain stopped until the operator retries or cancels the update.
     expect(screen.queryByRole("button", { name: "Stop tracking" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Cancel update" }));
     expect(await screen.findByText("Update cancelled")).toBeInTheDocument();
@@ -588,8 +719,8 @@ describe("ContainerFrigateSoftwareUpdate", () => {
       await waitFor(() => expect(update.retry).toHaveBeenCalledTimes(times));
     };
     await press(1);
-    // Frigate had accepted it, and the attempt failed again before the next status answer: the rollout looks
-    // retryable throughout, and only its change time shows the key was used.
+    // The controller accepted the retry, but it failed before the next poll.
+    // Only the change time shows that the controller used the key.
     update.status.mockResolvedValue({ rollout: failed(2_000), servedByMaintenance: true });
     await vi.advanceTimersByTimeAsync(3_000);
     await waitFor(() => expect(saved()[0].pendingAction).toBeUndefined());
@@ -619,7 +750,7 @@ describe("ContainerFrigateSoftwareUpdate", () => {
     expect(saved().map((record) => record.jobId)).toEqual(["next"]);
   });
 
-  it("shows a followed update with its dialog open while the app waits for Frigate", async () => {
+  it("shows a followed update with its dialog open while the app waits for the controller software", async () => {
     const failed = rollout({ phase: "failed", ended: true, retryable: true, cancellable: false });
     const update = setup(
       staged({ step: "started" }),
@@ -638,7 +769,7 @@ describe("ContainerFrigateSoftwareUpdate", () => {
     expect(update.retry).toHaveBeenCalledTimes(1);
   });
 
-  it("shows nothing while the app waits for Frigate unless an update is followed", async () => {
+  it("shows nothing while the app waits for the controller software unless an update is followed", async () => {
     const update = setup(staged(), undefined, true);
     await waitFor(() => expect(update.status).toHaveBeenCalledWith(undefined, expect.anything()));
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
@@ -675,7 +806,7 @@ describe("ContainerFrigateSoftwareUpdate", () => {
 
   it("keeps a copy that can't be discarded while someone else's update runs", async () => {
     const update = setup(staged(), (fake) => {
-      fake.discard.mockRejectedValue(new FrigateUpdateRefusedError("UPDATE_ACTIVE_JOB", "another job is active"));
+      fake.discard.mockRejectedValue(new ControllerUpdateRefusedError("UPDATE_ACTIVE_JOB", "another job is active"));
       fake.status
         .mockResolvedValueOnce({ servedByMaintenance: false })
         .mockImplementation(async (jobId) =>
@@ -704,7 +835,7 @@ describe("ContainerFrigateSoftwareUpdate", () => {
     expect(await screen.findByRole("button", { name: "Update controller software" })).toBeInTheDocument();
   });
 
-  it("keeps a followed update on screen through an unanswered poll while the app waits for Frigate", async () => {
+  it("keeps a followed update on screen through an unanswered poll while the app waits for the controller software", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const update = setup(
       staged({ step: "started" }),
@@ -712,7 +843,7 @@ describe("ContainerFrigateSoftwareUpdate", () => {
       true,
     );
     expect(await screen.findByText(/The controller isn't answering/)).toBeInTheDocument();
-    // Stopping here would leave no way back to Retry: the page can't be reloaded while Frigate is stopped.
+    // The page cannot reload during downtime. If tracking stops, the operator loses access to Retry.
     expect(screen.queryByRole("button", { name: "Stop tracking" })).not.toBeInTheDocument();
     update.status.mockResolvedValue({
       rollout: rollout({ phase: "failed", ended: true, retryable: true, cancellable: false }),
@@ -726,13 +857,32 @@ describe("ContainerFrigateSoftwareUpdate", () => {
   it("stops looking for a rollout once the controller refuses the question", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const update = setup(undefined, (fake) =>
-      fake.status.mockRejectedValue(new FrigateUpdateRefusedError("", "unimplemented")),
+      fake.status.mockRejectedValue(new ControllerUpdateRefusedError("", "unimplemented")),
     );
     await waitFor(() => expect(update.status).toHaveBeenCalledTimes(1));
     await vi.advanceTimersByTimeAsync(10_000);
     expect(update.status).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Update controller software" })).toBeInTheDocument();
     vi.useRealTimers();
+  });
+
+  it("requires a new Update after another tab discards an interrupted copy", async () => {
+    const { update, submit } = await selectPackage();
+    update.stage.mockRejectedValue(new Error("Copy interrupted"));
+    fireEvent.click(submit);
+    const again = await screen.findByRole("button", { name: "Copy again" });
+    localStorage.removeItem(prefix + saved()[0].jobId);
+    fireEvent.click(again);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Another tab discarded this copy.");
+    expect(screen.getByRole("button", { name: "Update" })).toBeEnabled();
+    expect(update.stage).toHaveBeenCalledOnce();
+    expect(update.start).not.toHaveBeenCalled();
+    expect(saved()).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    expect(await screen.findByRole("button", { name: "Copy again" })).toBeEnabled();
+    expect(update.stage.mock.calls[1][1].jobId).not.toBe(update.stage.mock.calls[0][1].jobId);
   });
 
   it("resumes a stopped copy with the same job and fingerprints, without starting it", async () => {
@@ -765,7 +915,7 @@ describe("ContainerFrigateSoftwareUpdate", () => {
     expect(update.start).toHaveBeenCalledWith(expect.objectContaining({ jobId: stopped.jobId }), expect.anything());
   });
 
-  it("shows an update started elsewhere while the app waits for Frigate", async () => {
+  it("shows an update started elsewhere while the app waits for the controller software", async () => {
     setup(
       undefined,
       (fake) =>
@@ -791,7 +941,7 @@ describe("ContainerFrigateSoftwareUpdate", () => {
   });
 });
 
-describe("ContainerFrigateSoftwareUpdate release files", () => {
+describe("ControllerSoftwareUpdate release files", () => {
   const statement = new File(["{}"], "frigate_9.9.9_linux_arm64.deb.statement.json");
   const signature = new File(["s"], "frigate_9.9.9_linux_arm64.deb.statement.sig");
   const select = (...files: File[]) =>

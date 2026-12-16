@@ -1318,7 +1318,7 @@ describe("CT1 worker names", () => {
     expect(client.miningGroupServiceCreateMiningGroup).not.toHaveBeenCalled();
   });
 
-  test("keeps memberships unchanged when Frigate has not confirmed the copy", async () => {
+  test("keeps memberships unchanged when the controller has not confirmed the copy", async () => {
     const { service, state, client } = fixture();
     state.capability.poolCopySupported = true;
     const copy = client.miningGroupServiceCopyMiningGroupPools.getMockImplementation()!;

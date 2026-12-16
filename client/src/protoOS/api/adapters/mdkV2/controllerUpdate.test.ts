@@ -4,20 +4,15 @@ import { BinaryWriter, WireType } from "@bufbuild/protobuf/wire";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { File } from "node:buffer";
 import { createHash } from "node:crypto";
-import {
-  type FrigatePackage,
-  FrigateUpdateError,
-  type FrigateUpdateRecord,
-  FrigateUpdateRefusedError,
-} from "../frigateServerUpdate";
-import { createFrigateServerUpdate, type ServerUpdateClient } from "./frigateServerUpdate";
+import { ControllerUpdateError, type ControllerUpdateRecord, ControllerUpdateRefusedError } from "../controllerUpdate";
+import type { ServerUpdateClient } from "./controllerUpdate";
 import {
   GetServerUpdateSupportResponseSchema,
   ServerInstallationType,
   ServerUpdateRolloutPhase,
   ServerUpdateRolloutSchema,
 } from "./generated/proto/mdk/v2/server_update_pb";
-import { MdkV2Adapter } from "./MdkV2Adapter";
+import { MdkV2Adapter, type MdkV2Client } from "./MdkV2Adapter";
 
 const MiB = 1024 * 1024;
 const encoder = new TextEncoder();
@@ -101,14 +96,11 @@ const setup = () => {
     retryServerUpdate: vi.fn(),
     cancelServerUpdate: vi.fn(),
   };
-  const update = createFrigateServerUpdate(client as unknown as ServerUpdateClient, (params = {}) => ({
-    ...params,
-    headers: { "X-Frigate-Actor": "proto-os", ...params.headers },
-  }));
-  return { client, update };
+  const adapter = new MdkV2Adapter({} as MdkV2Client, {}, client as unknown as ServerUpdateClient);
+  return { client, update: adapter.controllerUpdate! };
 };
 
-const record = (fields: Partial<FrigateUpdateRecord> = {}): FrigateUpdateRecord => ({
+const record = (fields: Partial<ControllerUpdateRecord> = {}): ControllerUpdateRecord => ({
   jobId: "job",
   idempotencyKey: "key",
   targetVersion: "9.9.9",
@@ -119,7 +111,7 @@ const record = (fields: Partial<FrigateUpdateRecord> = {}): FrigateUpdateRecord 
   ...fields,
 });
 
-describe("createFrigateServerUpdate", () => {
+describe("MdkV2Adapter.controllerUpdate", () => {
   describe("readPackage", () => {
     it("reads a release whose package matches its statement", async () => {
       const { update } = setup();
@@ -287,7 +279,7 @@ describe("createFrigateServerUpdate", () => {
       const { client, update } = setup();
       const size = 2 * MiB + 5;
       const { files } = release(size);
-      const pkg = (await update.readPackage(files)) as FrigatePackage;
+      const pkg = await update.readPackage(files);
       const staged = new Map<string, number>();
       client.beginServerUpdateStage.mockImplementation(({ manifest }) => ({
         manifestSha256: `m-${manifest.instanceId}`,
@@ -413,13 +405,13 @@ describe("createFrigateServerUpdate", () => {
       expect(headerOf(options, "x-frigate-server-id")).toBeUndefined();
     });
 
-    it("reports Frigate's refusal reason", async () => {
+    it("reports the controller's refusal reason", async () => {
       const { client, update } = setup();
       client.startServerUpdate.mockRejectedValue(
         refusal(Code.FailedPrecondition, "UPDATE_FIRMWARE_ACTIVE", "a firmware update is running"),
       );
       const failure = await update.start(record()).catch((error: unknown) => error);
-      expect(failure).toBeInstanceOf(FrigateUpdateRefusedError);
+      expect(failure).toBeInstanceOf(ControllerUpdateRefusedError);
       expect(failure).toMatchObject({ code: "UPDATE_FIRMWARE_ACTIVE", message: "a firmware update is running" });
     });
 
@@ -430,10 +422,12 @@ describe("createFrigateServerUpdate", () => {
       async (code) => {
         const { client, update } = setup();
         client.startServerUpdate.mockRejectedValueOnce(new ConnectError("refused", code));
-        expect(await update.start(record()).catch((error: unknown) => error)).toBeInstanceOf(FrigateUpdateRefusedError);
+        expect(await update.start(record()).catch((error: unknown) => error)).toBeInstanceOf(
+          ControllerUpdateRefusedError,
+        );
         client.retryServerUpdate.mockRejectedValueOnce(refusal(code, "UPDATE_NOT_RETRYABLE"));
         expect(await update.retry("job", "key").catch((error: unknown) => error)).toBeInstanceOf(
-          FrigateUpdateRefusedError,
+          ControllerUpdateRefusedError,
         );
       },
     );
@@ -453,11 +447,11 @@ describe("createFrigateServerUpdate", () => {
       const { client, update } = setup();
       client.startServerUpdate.mockRejectedValueOnce(new ConnectError("frigate is stopped", code));
       const bare = await update.start(record()).catch((error: unknown) => error);
-      expect(bare).not.toBeInstanceOf(FrigateUpdateError);
+      expect(bare).not.toBeInstanceOf(ControllerUpdateError);
       expect(bare).toMatchObject({ message: "frigate is stopped" });
       client.cancelServerUpdate.mockRejectedValueOnce(refusal(code, "UPDATE_ETCD_UNAVAILABLE", "etcd is down"));
       const reasoned = await update.cancel("job", "key").catch((error: unknown) => error);
-      expect(reasoned).not.toBeInstanceOf(FrigateUpdateRefusedError);
+      expect(reasoned).not.toBeInstanceOf(ControllerUpdateRefusedError);
       // The reason still words the failure.
       expect(reasoned).toMatchObject({ code: "UPDATE_ETCD_UNAVAILABLE", message: "etcd is down" });
     });
@@ -558,7 +552,7 @@ describe("createFrigateServerUpdate", () => {
 
 describe("MdkV2Adapter", () => {
   it("offers local software updates only over Connect", () => {
-    expect(MdkV2Adapter.fromConfig({ baseUrl: "http://ct1", protocol: "connect" }).frigateServerUpdate).toBeDefined();
-    expect(MdkV2Adapter.fromConfig({ baseUrl: "http://ct1", protocol: "rest" }).frigateServerUpdate).toBeUndefined();
+    expect(MdkV2Adapter.fromConfig({ baseUrl: "http://ct1", protocol: "connect" }).controllerUpdate).toBeDefined();
+    expect(MdkV2Adapter.fromConfig({ baseUrl: "http://ct1", protocol: "rest" }).controllerUpdate).toBeUndefined();
   });
 });

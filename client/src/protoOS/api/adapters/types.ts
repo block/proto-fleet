@@ -1,7 +1,7 @@
 import type { ContainerHistoryRequest, ContainerHistoryResult } from "./containerHistory";
 import type { ControllerDiagnosticsResult } from "./controllerDiagnostics";
+import type { ControllerUpdate } from "./controllerUpdate";
 import type { FeedMapping } from "./feedMapping";
-import type { FrigateServerUpdate } from "./frigateServerUpdate";
 import type { HashboardFirmware } from "./hashboardFirmware";
 import type { ChangePasswordRequest } from "./mdkV1";
 import type { ModuleVoltageSetting, ModuleVoltageWriteResult } from "./moduleVoltage";
@@ -252,7 +252,7 @@ export interface MinerAdapter {
   performanceTests?: PerformanceTests;
   hashboardFirmware?: HashboardFirmware;
   /** Controller software update. Only on a direct CT1 connection. */
-  frigateServerUpdate?: FrigateServerUpdate;
+  controllerUpdate?: ControllerUpdate;
   /**
    * Merge this adapter's own request decoration (auth headers, actor
    * attribution, …) into `params`. Each generation owns what its firmware
