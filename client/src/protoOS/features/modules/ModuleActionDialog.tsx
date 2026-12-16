@@ -1,41 +1,27 @@
-import type { ComponentProps } from "react";
-import { moduleActions } from "./moduleActions";
+import { moduleActionText } from "./moduleActions";
 import type { useModuleActions } from "./useModuleActions";
-import Modal from "@/shared/components/Modal";
+import Dialog from "@/shared/components/Dialog";
 
 const ModuleActionDialog = ({ controls }: { controls: ReturnType<typeof useModuleActions> }) => {
   const { request, pending, confirm, dismiss } = controls;
   if (!request) return null;
-  const action = moduleActions.find((item) => item.id === request.action)!;
-  const { target } = request;
-  const buttons: ComponentProps<typeof Modal>["buttons"] = [
-    { text: "Cancel", variant: "secondary", onClick: dismiss },
-    {
-      text: action.label,
-      variant: "primary",
-      onClick: () => void confirm(),
-      disabled: pending,
-      dismissModalOnClick: false,
-    },
-  ];
+  const { action, fromTable, target } = request;
   return (
-    <Modal
-      title={action.label}
-      dialogLabel={action.label}
+    <Dialog
+      open
       manageFocus
+      preventScroll
+      title={fromTable ? `${moduleActionText(action, target.names.length).title}?` : action.label}
+      subtitle={action.description}
+      subtitleSize="text-300"
       onDismiss={dismiss}
-      buttons={buttons}
-      phoneFooterButtons={buttons}
+      buttons={[
+        { text: "Cancel", variant: "secondary", onClick: dismiss },
+        { text: action.label, variant: "primary", onClick: () => void confirm(), disabled: pending },
+      ]}
     >
-      <div className="space-y-4 text-300">
-        <p>{action.description}</p>
-        <p>
-          {target.identifiers.length} hashboards in {target.names.length}{" "}
-          {target.names.length === 1 ? "module" : "modules"}:
-        </p>
-        <p className="max-h-32 overflow-y-auto text-text-primary-70">{target.names.join(", ")}</p>
-      </div>
-    </Modal>
+      {fromTable ? <p className="max-h-32 overflow-y-auto text-300">{target.names.join(", ")}</p> : null}
+    </Dialog>
   );
 };
 

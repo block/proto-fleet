@@ -465,6 +465,31 @@ export class ContainerStandalonePage {
     await expect(actions).toBeFocused();
   }
 
+  async selectTwoModules() {
+    await this.page.goto("/modules");
+    for (const name of ["T1-P1", "T1-P2"]) {
+      await this.page.getByRole("checkbox", { name: `Select ${name}`, exact: true }).check();
+    }
+    await this.page.getByRole("button", { name: "Actions for selected modules" }).click();
+    await this.page.getByText("Stop blinking LEDs", { exact: true }).click();
+  }
+
+  async confirmStopBlinkingOnTwoModules() {
+    const dialog = this.page.getByRole("dialog", { name: "Stop blinking LEDs on 2 modules?" });
+    await expect(dialog).toContainText("T1-P1, T1-P2");
+    await dialog.getByRole("button", { name: "Stop blinking LEDs", exact: true }).click();
+    const toast = this.page.getByTestId("toast");
+    const bar = this.page.getByTestId("action-bar");
+    await expect(toast.getByRole("status")).toHaveText("Turned off the identification LEDs on 2 modules.");
+    await expect(bar).toContainText("2 modules selected");
+    await expect
+      .poll(async () => {
+        const [notice, actions] = await Promise.all([toast.boundingBox(), bar.boundingBox()]);
+        return notice && actions && notice.y + notice.height <= actions.y;
+      })
+      .toBe(true);
+  }
+
   async stopModuleBlinking() {
     const module = this.page.getByRole("dialog", { name: "Modules", exact: true });
     const actions = module.getByRole("button", { name: "Actions for T1-P1" });
@@ -472,7 +497,7 @@ export class ContainerStandalonePage {
     const label = "Stop blinking LEDs";
     await this.page.getByText(label, { exact: true }).click();
     const dialog = this.page.getByRole("dialog", { name: label, exact: true });
-    await expect(dialog).toContainText("T1-P1");
+    await expect(dialog).not.toContainText("T1-P1");
     const procedure = "/mdk.v2.HashboardService/SetIdentifyLED";
     const [response] = await Promise.all([
       this.page.waitForResponse((response) => new URL(response.url()).pathname === procedure),
@@ -480,9 +505,7 @@ export class ContainerStandalonePage {
     ]);
     expect(response.ok()).toBe(true);
     await expect(dialog).toBeHidden();
-    await expect(this.page.getByTestId("toast").getByRole("status")).toContainText(
-      "Stop blinking LEDs · T1-P1. Command accepted for 3 of 3 hashboards.",
-    );
+    await expect(this.page.getByTestId("toast").getByRole("status")).toHaveText("Turned off the identification LEDs.");
     await expect(actions).toBeFocused();
     return connectRequest(response, procedure, SetIdentifyLEDRequestSchema);
   }

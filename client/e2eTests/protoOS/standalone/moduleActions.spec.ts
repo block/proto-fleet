@@ -20,3 +20,12 @@ test("stop blinking LEDs from the module dialog targets only that module", async
     expect(request?.scope?.identifiers).toEqual(boards.map((board) => board.identifier).sort());
   });
 });
+
+test("the module table shows the selection and keeps the actions visible below the toast", async ({ page }) => {
+  const container = new ContainerStandalonePage(page);
+
+  await test.step("Select two modules and choose Stop blinking LEDs", () => container.selectTwoModules());
+
+  await test.step("Check the selected names and confirm the command", () =>
+    container.confirmStopBlinkingOnTwoModules());
+});

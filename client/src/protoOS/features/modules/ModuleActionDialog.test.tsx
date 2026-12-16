@@ -1,13 +1,15 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import ModuleActionDialog from "./ModuleActionDialog";
+import { moduleActions } from "./moduleActions";
 import type { useModuleActions } from "./useModuleActions";
 
 const controls = (): ReturnType<typeof useModuleActions> => ({
   actionsFor: vi.fn(),
   available: true,
   request: {
-    action: "stop",
+    action: moduleActions.find((item) => item.id === "stop")!,
+    fromTable: true,
     generation: 1,
     target: {
       moduleIds: ["module-1"],
@@ -23,17 +25,16 @@ const controls = (): ReturnType<typeof useModuleActions> => ({
 test("shows the targets before confirmation", () => {
   const actions = controls();
   render(<ModuleActionDialog controls={actions} />);
-  const dialog = screen.getByRole("dialog", { name: "Stop mining" });
-  expect(dialog).toHaveTextContent("3 hashboards in 1 module");
+  const dialog = screen.getByRole("dialog", { name: "Stop mining on 1 module?" });
   expect(dialog).toHaveTextContent("T1-P1");
-  fireEvent.click(within(dialog).getAllByRole("button", { name: "Stop mining" })[0]);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Stop mining" }));
   expect(actions.confirm).toHaveBeenCalledTimes(1);
 });
 
 test("cancel closes the dialog without sending a command", () => {
   const actions = controls();
   render(<ModuleActionDialog controls={actions} />);
-  fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0]);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(actions.dismiss).toHaveBeenCalled();
   expect(actions.confirm).not.toHaveBeenCalled();
 });

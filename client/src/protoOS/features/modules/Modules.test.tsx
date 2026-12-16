@@ -102,27 +102,36 @@ describe("Modules", () => {
     await waitFor(() => expect(screen.getByText("23 modules selected")).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "Actions for T1-P1" }));
     fireEvent.click(await screen.findByTestId("module-action-stop"));
-    const dialog = await screen.findByRole("dialog", { name: "Stop mining" });
-    expect(dialog).toHaveTextContent("3 hashboards in 1 module");
-    fireEvent.click(within(dialog).getAllByRole("button", { name: "Stop mining" })[0]);
+    const dialog = await screen.findByRole("dialog", { name: "Stop mining on 1 module?" });
+    expect(dialog).toHaveTextContent("T1-P1");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stop mining" }));
     await waitFor(() => expect(mocks.command).toHaveBeenCalledTimes(1));
     expect(mocks.command.mock.calls[0][1]).toEqual(["T1-M1-HB1", "T1-M1-HB2", "T1-M1-HB3"]);
     expect(dialog).not.toBeInTheDocument();
-    expect(await screen.findByText(/Stop mining · T1-P1.*3 of 3 hashboards/)).toHaveAttribute("role", "status");
+    expect(await screen.findByText("The controller accepted the request to stop mining on 1 module.")).toHaveAttribute(
+      "role",
+      "status",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
     await waitFor(() => expect(screen.queryByTestId("action-bar")).not.toBeInTheDocument());
   });
 
   test("bulk menus use all and only the filtered selection", async () => {
     showPage("/modules?status=attention");
+    mocks.command.mockResolvedValueOnce({ accepted: 6, failures: [] });
     const selectedRows = [...fixture.topology.modules.values()].filter((module) =>
       module.hashboardIds.some((id) => fixture.telemetry.hashboards.get(id)?.health === "fault"),
     );
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all modules" }));
     fireEvent.click(await screen.findByRole("button", { name: "Actions for selected modules" }));
     fireEvent.click(await screen.findByTestId("module-action-identify"));
-    const dialog = await screen.findByRole("dialog", { name: "Blink LEDs" });
-    fireEvent.click(within(dialog).getAllByRole("button", { name: "Blink LEDs" })[0]);
+    const dialog = await screen.findByRole("dialog", { name: "Blink LEDs on 2 modules?" });
+    expect(dialog).toHaveTextContent(/T\d+-P\d+, T\d+-P\d+/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Blink LEDs" }));
+    expect(await screen.findByText("The identification LEDs are blinking on 2 modules.")).toHaveAttribute(
+      "role",
+      "status",
+    );
     await waitFor(() => expect(mocks.command).toHaveBeenCalledTimes(1));
     expect(mocks.command.mock.calls[0][1]).toEqual(
       selectedRows
@@ -142,8 +151,8 @@ describe("Modules", () => {
     await screen.findByText("2 modules selected");
     fireEvent.click(screen.getByRole("button", { name: "Actions for selected modules" }));
     fireEvent.click(await screen.findByTestId("module-action-identify"));
-    const dialog = await screen.findByRole("dialog", { name: "Blink LEDs" });
-    fireEvent.click(within(dialog).getAllByRole("button", { name: "Blink LEDs" })[0]);
+    const dialog = await screen.findByRole("dialog", { name: "Blink LEDs on 2 modules?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Blink LEDs" }));
     await waitFor(() => expect(mocks.command).toHaveBeenCalledTimes(1));
     const expected = [...fixture.topology.modules.values()]
       .filter((module) => module.hashboardIds.some((id) => fixture.telemetry.hashboards.get(id)?.health === "fault"))
@@ -277,8 +286,8 @@ describe("Modules", () => {
     const [first] = updated.topology.modules.values();
     first.incompleteHashboardMap = true;
     act(() => seedHardware(updated.hardware));
-    fireEvent.click(within(dialog).getAllByRole("button", { name: "Stop mining" })[0]);
-    expect(await screen.findByText(/selected modules changed/)).toHaveAttribute("role", "alert");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stop mining" }));
+    expect(await screen.findByText(/hashboards changed/)).toHaveAttribute("role", "alert");
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     expect(mocks.command).not.toHaveBeenCalled();
   });
@@ -292,15 +301,19 @@ describe("Modules", () => {
     fireEvent.click(within(modal).getByRole("button", { name: "Actions for T1-P1" }));
     fireEvent.click(await screen.findByTestId("module-action-stopIdentify"));
     const dialog = await screen.findByRole("dialog", { name: "Stop blinking LEDs" });
-    fireEvent.click(within(dialog).getAllByRole("button", { name: "Stop blinking LEDs" })[0]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stop blinking LEDs" }));
     expect(mocks.command).toHaveBeenCalledTimes(1);
     expect(dialog).not.toBeInTheDocument();
     expect(modal).not.toHaveAttribute("inert");
-    expect(screen.getByTestId("toaster-container")).toHaveTextContent("Waiting for the controller");
+    expect(screen.getByTestId("toaster-container")).toHaveTextContent("Turning off the identification LEDs");
+    expect(screen.getByTestId("toaster-container")).not.toHaveTextContent("T1-P1");
     fireEvent.click(screen.getByText("History back"));
     await waitFor(() => expect(modal).not.toBeInTheDocument());
     response.resolve({ accepted: 2, failures: [] });
-    expect(await screen.findByText(/Stop blinking LEDs · T1-P1.*2 of 3 hashboards/)).toHaveAttribute("role", "alert");
+    expect(await screen.findByText("Stop blinking LEDs. Command accepted for 2 of 3 hashboards.")).toHaveAttribute(
+      "role",
+      "alert",
+    );
     expect(mocks.telemetry).toHaveBeenCalledTimes(1);
   });
 
@@ -310,9 +323,10 @@ describe("Modules", () => {
     fireEvent.click(within(modal).getByRole("button", { name: "Actions for T2-P2" }));
     fireEvent.click(await screen.findByTestId("module-action-stopIdentify"));
     const dialog = await screen.findByRole("dialog", { name: "Stop blinking LEDs" });
-    expect(dialog).toHaveTextContent("T2-P2");
+    expect(dialog).not.toHaveTextContent("T2-P2");
+    expect(dialog).not.toHaveTextContent("1 module");
     expect(mocks.command).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getAllByRole("button", { name: "Stop blinking LEDs" })[0]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Stop blinking LEDs" }));
     await waitFor(() =>
       expect(mocks.command).toHaveBeenCalledExactlyOnceWith(
         "stopIdentify",
@@ -321,7 +335,7 @@ describe("Modules", () => {
       ),
     );
     expect(dialog).not.toBeInTheDocument();
-    expect(await screen.findByText(/Stop blinking LEDs · T2-P2.*3 of 3 hashboards/)).toHaveAttribute("role", "status");
+    expect(await screen.findByText("Turned off the identification LEDs.")).toHaveAttribute("role", "status");
     await waitFor(() => expect(modal).not.toHaveAttribute("inert"));
     expect(screen.getByTestId("location")).toHaveTextContent("/modules/2/2");
   });

@@ -2,7 +2,13 @@ import { useState } from "react";
 import { create } from "zustand";
 import { shallow } from "zustand/shallow";
 
-import { moduleActions, moduleActionTarget, type ModuleActionTarget } from "./moduleActions";
+import {
+  type ModuleAction,
+  moduleActions,
+  type ModuleActionTarget,
+  moduleActionTarget,
+  moduleActionText,
+} from "./moduleActions";
 import { allowsHashboardAction } from "@/protoOS/api/adapters/policy";
 import type { HashboardAction, HashboardActionResult } from "@/protoOS/api/adapters/types";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
@@ -17,7 +23,8 @@ import { pushToast, removeToast } from "@/shared/features/toaster";
 import { withDeadline } from "@/shared/utils/withDeadline";
 
 interface Request {
-  action: HashboardAction;
+  action: ModuleAction;
+  fromTable: boolean;
   target: ModuleActionTarget;
   generation: number;
 }
@@ -39,21 +46,27 @@ useMinerStore.subscribe(
   },
 );
 
-const commandLabel = ({ action, target }: Request) => {
-  const label = moduleActions.find((item) => item.id === action)!.label;
-  const scope = target.names.length === 1 ? target.names[0] : `${target.names.length} modules`;
-  return `${label} · ${scope}`;
-};
+const commandText = ({ action, target, fromTable }: Request) =>
+  moduleActionText(action, fromTable ? target.names.length : undefined);
 
 const notifyResult = (request: Request, { result, error, refreshFailed }: ModuleActionOutcome) => {
+  const text = commandText(request);
   const total = request.target.identifiers.length;
   const failure = result?.failures[0];
-  const success = result?.accepted === total && !failure && !refreshFailed;
-  const message = result ? `Command accepted for ${result.accepted} of ${total} hashboards.` : error;
-  const detail = failure ? ` ${failure.identifier}: ${failure.message}` : "";
-  const warning = refreshFailed ? " Could not refresh module status." : "";
+  const accepted = result?.accepted === total && !failure;
+  const success = accepted && !refreshFailed;
+  let message: string;
+  if (accepted) {
+    message = `${text.success}.`;
+  } else if (result) {
+    message = `${text.title}. Command accepted for ${result.accepted} of ${total} hashboards.`;
+    if (failure) message += ` ${failure.identifier}: ${failure.message}`;
+  } else {
+    message = `${text.title}. ${error}`;
+  }
+  if (refreshFailed) message += " Could not refresh module status.";
   return pushToast({
-    message: `${commandLabel(request)}. ${message}${detail}${warning}`,
+    message,
     status: success ? "success" : "error",
     ttl: success ? 5_000 : false,
   });
@@ -106,7 +119,8 @@ export const useModuleActions = (topology?: Topology, detailModuleId?: string) =
         if (id === "clearIsolation") return isolation.some((value) => value !== false);
         return true;
       })
-      .map(({ id, label }) => {
+      .map((action) => {
+        const { id, label } = action;
         const reason = disabledReason(id);
         return {
           label,
@@ -116,7 +130,7 @@ export const useModuleActions = (topology?: Topology, detailModuleId?: string) =
           showGroupDivider: id === "start" || id === "stopIdentify",
           onClick: () => {
             if (reason || !target || useModuleCommand.getState().controller) return;
-            setRequest({ action: id, target, generation });
+            setRequest({ action, fromTable: !detailModuleId, target, generation });
           },
         };
       });
@@ -132,21 +146,23 @@ export const useModuleActions = (topology?: Topology, detailModuleId?: string) =
       const { hardware, connectionGeneration } = useMinerStore.getState();
       if (connectionGeneration !== generation) return false;
       const currentTopology = hardware.topology;
-      if (currentTopology?.kind !== "container" || !allowsHashboardAction(adapterPolicy, action)) return false;
+      if (currentTopology?.kind !== "container" || !allowsHashboardAction(adapterPolicy, action.id)) return false;
       const current = moduleActionTarget(currentTopology, target.moduleIds);
       // A module can move to another slot without changing its ID or boards.
       if (!current || !shallow(current.names, target.names) || !shallow(current.identifiers, target.identifiers))
         return false;
-      return supportsModuleAction(currentTopology, target.moduleIds, action);
+      return supportsModuleAction(currentTopology, target.moduleIds, action.id);
     };
-    const changedMessage = "The selected modules changed. Select them again.";
+    const changedMessage = detailModuleId
+      ? "The hashboards changed. Check them and try again."
+      : "The selected modules changed. Select them again.";
     if (!adapter?.runHashboardAction || !targetIsCurrent()) {
       useModuleCommand.setState({ toastId: notifyResult(activeRequest, { error: changedMessage }) });
       return;
     }
     const abort = new AbortController();
     const progress = pushToast({
-      message: `${commandLabel(activeRequest)}. Waiting for the controller.`,
+      message: commandText(activeRequest).progress,
       status: "loading",
       ttl: false,
     });
@@ -166,7 +182,7 @@ export const useModuleActions = (topology?: Topology, detailModuleId?: string) =
             request: async (params) => {
               if (!isCurrent()) return undefined;
               if (!targetIsCurrent()) throw new Error(changedMessage);
-              return adapter.runHashboardAction!(action, target.identifiers, params);
+              return adapter.runHashboardAction!(action.id, target.identifiers, params);
             },
             onSuccess: (result) => {
               if (!isCurrent() || !result) return;

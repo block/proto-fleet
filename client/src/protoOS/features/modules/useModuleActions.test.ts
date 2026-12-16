@@ -133,7 +133,7 @@ test("a stalled refresh preserves accepted results and ignores late telemetry", 
     await vi.advanceTimersByTimeAsync(15_000);
   });
   expect(result.current.pending).toBe(false);
-  expectErrorToast("3 of 3 hashboards. Could not refresh module status.");
+  expectErrorToast("stop mining on 1 module. Could not refresh module status.");
   expect(mocks.telemetry.mock.calls[0][1].signal.aborted).toBe(true);
   await command;
   const telemetry = useMinerStore.getState().telemetry;
@@ -171,7 +171,7 @@ test("leaving a module keeps the command active and reports its result once", as
   expect(mocks.telemetry).toHaveBeenCalledTimes(1);
   expect(mocks.toast).toHaveBeenCalledTimes(2);
   expect(mocks.toast).toHaveBeenLastCalledWith(
-    expect.objectContaining({ status: "success", message: expect.stringContaining("Stop mining · T1-P1") }),
+    expect.objectContaining({ status: "success", message: expect.stringContaining("stop mining on 1 module.") }),
   );
   act(() => useMinerStore.getState().resetDeviceData());
   expect(mocks.removeToast).toHaveBeenCalledWith(123);
@@ -201,7 +201,7 @@ test("reopening the same Fleet container retains the command but does not write 
   expect(mocks.command).toHaveBeenCalledTimes(1);
   expect(mocks.telemetry).not.toHaveBeenCalled();
   expect(mocks.toast).toHaveBeenLastCalledWith(
-    expect.objectContaining({ status: "success", message: expect.stringContaining("3 of 3 hashboards") }),
+    expect.objectContaining({ status: "success", message: expect.stringContaining("stop mining on 1 module.") }),
   );
   reopened.unmount();
   mocks.removeToast.mockClear();
@@ -363,7 +363,7 @@ test("duplicate confirmation cannot replay a pending command; failed refresh doe
     await pending;
   });
   expect(mocks.command).toHaveBeenCalledTimes(1);
-  expectErrorToast("3 of 3 hashboards. Could not refresh module status.");
+  expectErrorToast("stop mining on 1 module. Could not refresh module status.");
 });
 
 test.each([undefined, "/api-proxy/miners/a"])(
