@@ -95,6 +95,14 @@ const selectPackage = async () => {
   return { update, submit };
 };
 
+function expectIncompleteCopyWarning() {
+  const warning = screen.getByRole("alert");
+  expect(warning).toHaveTextContent("The copy is incomplete.");
+  expect(warning).toHaveTextContent("If another tab is copying the package, wait.");
+  expect(warning).toHaveTextContent("select Discard and choose the files again.");
+  expect(screen.queryByRole("button", { name: "Copy again" })).not.toBeInTheDocument();
+}
+
 describe("ControllerSoftwareUpdate", () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => vi.restoreAllMocks());
@@ -146,7 +154,7 @@ describe("ControllerSoftwareUpdate", () => {
     fireEvent.click(submit);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      step === "staging" ? "Another tab started this copy." : "Another tab copied this package.",
+      step === "staging" ? "The copy is incomplete." : "Another tab copied this package.",
     );
     expect(screen.queryByRole("button", { name: "Copy again" })).not.toBeInTheDocument();
     expect(update.stage).not.toHaveBeenCalled();
@@ -173,11 +181,7 @@ describe("ControllerSoftwareUpdate", () => {
   it("explains how to recover an incomplete copy after reopening Settings", async () => {
     setup(staged({ step: "staging" }));
     open("Controller software update status");
-    const status = screen.getByRole("status");
-    expect(status).toHaveTextContent("The copy is incomplete.");
-    expect(status).toHaveTextContent("another tab");
-    expect(status).toHaveTextContent("select Discard and choose the files again");
-    expect(screen.queryByRole("button", { name: "Copy again" })).not.toBeInTheDocument();
+    expectIncompleteCopyWarning();
 
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
     expect(await screen.findByLabelText("Controller software release files")).toBeInTheDocument();
@@ -191,8 +195,7 @@ describe("ControllerSoftwareUpdate", () => {
       act(() => void window.dispatchEvent(new StorageEvent("storage", { key })));
     };
     saveStep("staging");
-    expect(screen.getByRole("alert")).toHaveTextContent("Wait for the copy to finish.");
-    expect(screen.queryByText(/The copy is incomplete/)).not.toBeInTheDocument();
+    expectIncompleteCopyWarning();
     saveStep("staged");
     expect(screen.getByRole("alert")).toHaveTextContent("Check the version before you start the update.");
 

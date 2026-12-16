@@ -152,29 +152,23 @@ function RolloutProgress({ state }: { state: UpdateState }) {
 function CopyStatus({ state }: { state: UpdateState }) {
   const progress = progressText(state);
   if (progress) return <p role="status">{progress}</p>;
-  const copied = state.record?.step === "staged";
-  if (state.fromAnotherTab)
-    return (
-      <div role="alert">
-        <Callout
-          intent="warning"
-          prefixIcon={<Alert />}
-          title={copied ? "Another tab copied this package." : "Another tab started this copy."}
-          subtitle={
-            copied
-              ? "Check the version before you start the update."
-              : "Wait for the copy to finish. If it stopped, select Discard."
-          }
-        />
-      </div>
-    );
-  if (copied) return <p role="status">The controllers have the package. The update has not started.</p>;
   if (state.resumable) return <p role="status">The copy stopped. Select Copy again to resume.</p>;
+  const copied = state.record?.step === "staged";
+  if (copied && !state.fromAnotherTab)
+    return <p role="status">The controllers have the package. The update has not started.</p>;
   return (
-    <p role="status">
-      The copy is incomplete. If another tab is copying the package, wait. Otherwise, select Discard and choose the
-      files again.
-    </p>
+    <div role="alert">
+      <Callout
+        intent="warning"
+        prefixIcon={<Alert />}
+        title={copied ? "Another tab copied this package." : "The copy is incomplete."}
+        subtitle={
+          copied
+            ? "Check the version before you start the update."
+            : "If another tab is copying the package, wait. Otherwise, select Discard and choose the files again."
+        }
+      />
+    </div>
   );
 }
 
