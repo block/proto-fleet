@@ -5,6 +5,9 @@
     "@testmo/testmo-cli": "1.5.0"
   },
   "overrides": {
+    "@testmo/testmo-cli@1.5.0": {
+      "glob": "15.0.3"
+    },
     "get-uri@6.0.5": {
       "basic-ftp": "6.2.6"
     }
