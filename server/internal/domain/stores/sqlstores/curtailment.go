@@ -16,6 +16,7 @@ import (
 	"github.com/sqlc-dev/pqtype"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
+	"github.com/block/proto-fleet/server/internal/domain/authz"
 	domainCurtailment "github.com/block/proto-fleet/server/internal/domain/curtailment"
 	"github.com/block/proto-fleet/server/internal/domain/curtailment/models"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
@@ -2413,13 +2414,7 @@ func (s *SQLCurtailmentStore) WithCurtailmentTopologyDispatchFence(
 				return err
 			}
 		} else {
-			if _, err := q.ListEffectivePermissionsForUserForUpdate(
-				ctx,
-				sqlc.ListEffectivePermissionsForUserForUpdateParams{
-					UserID:         locked.CreatedByUserID,
-					OrganizationID: locked.OrgID,
-				},
-			); err != nil {
+			if _, err := authz.LoadEffectiveForUpdate(ctx, q, locked.CreatedByUserID, locked.OrgID); err != nil {
 				return fleeterror.NewInternalErrorf("failed to lock event creator permissions for topology dispatch: %v", err)
 			}
 		}

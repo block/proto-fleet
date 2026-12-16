@@ -509,7 +509,7 @@ func (s *Service) ReturnToDefault(ctx context.Context, identifier, token, reques
 	if done, err := replay(s.queries); done || err != nil {
 		return id, err
 	}
-	if err := authorize(ctx, s.queries, info.UserID, info.OrganizationID, target.SiteID, authz.PermMinerUpdatePools, authz.PermMinerStartMining, authz.PermMinerStopMining); err != nil {
+	if err := s.authorizePreflight(ctx, info.UserID, info.OrganizationID, target.SiteID, authz.PermMinerUpdatePools, authz.PermMinerStartMining, authz.PermMinerStopMining); err != nil {
 		return uuid.Nil, err
 	}
 	current, currentErr := s.readReviewedDefault(ctx, target.ID)

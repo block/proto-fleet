@@ -243,18 +243,24 @@ func (q *Queries) RecordMaintenanceModuleModel(ctx context.Context, arg RecordMa
 }
 
 const resolveMaintenanceAssignee = `-- name: ResolveMaintenanceAssignee :one
+WITH locked_user AS MATERIALIZED (
+    SELECT u.id, u.username, uo.id AS affiliation_id
+    FROM "user" u
+    JOIN user_organization uo ON uo.user_id = u.id
+    WHERE u.id = $1 AND u.deleted_at IS NULL
+      AND uo.organization_id = $2 AND uo.deleted_at IS NULL
+    FOR SHARE OF u
+)
 SELECT u.id AS user_id, u.username, COALESCE(r.name, '') AS role_name
-FROM user_organization uo
-JOIN "user" u ON u.id = uo.user_id AND u.deleted_at IS NULL
+FROM locked_user u
+JOIN user_organization uo ON uo.id = u.affiliation_id AND uo.deleted_at IS NULL
 JOIN role r ON r.id = uo.role_id AND r.organization_id = uo.organization_id AND r.deleted_at IS NULL
-WHERE uo.organization_id = $1 AND uo.user_id = $2
-  AND uo.deleted_at IS NULL
-FOR SHARE OF uo, u
+FOR SHARE OF uo
 `
 
 type ResolveMaintenanceAssigneeParams struct {
-	OrgID  int64
 	UserID int64
+	OrgID  int64
 }
 
 type ResolveMaintenanceAssigneeRow struct {
@@ -263,10 +269,10 @@ type ResolveMaintenanceAssigneeRow struct {
 	RoleName string
 }
 
-// Assignment writes call this inside their transaction. Shared locks on the
-// membership and user serialize with membership removal and user deactivation.
+// Lock the active user before the organization affiliation, as user administration
+// does. Keep both locks until the assignment transaction ends.
 func (q *Queries) ResolveMaintenanceAssignee(ctx context.Context, arg ResolveMaintenanceAssigneeParams) (ResolveMaintenanceAssigneeRow, error) {
-	row := q.queryRow(ctx, q.resolveMaintenanceAssigneeStmt, resolveMaintenanceAssignee, arg.OrgID, arg.UserID)
+	row := q.queryRow(ctx, q.resolveMaintenanceAssigneeStmt, resolveMaintenanceAssignee, arg.UserID, arg.OrgID)
 	var i ResolveMaintenanceAssigneeRow
 	err := row.Scan(&i.UserID, &i.Username, &i.RoleName)
 	return i, err
