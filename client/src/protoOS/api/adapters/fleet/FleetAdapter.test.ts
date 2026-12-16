@@ -185,20 +185,22 @@ describe("FleetAdapter", () => {
 test("normalizes a host-supplied ASIC snapshot", async () => {
   const signal = new AbortController().signal;
   const getBoardReadings = vi.fn(async () => {
-    return {
-      asicsPerStack: 52,
-      asics: [
-        {
-          index: 0,
-          temperatureC: 60,
-          hashrateGhs: 100,
-          voltageV: 0.3,
-          frequencyMhz: 500,
-          passRatePercent: 99,
-          position: { stackId: 0, stackIndex: 0, x: 0, y: 0 },
-        },
-      ],
-    };
+    return [
+      {
+        asicsPerStack: 52,
+        asics: [
+          {
+            index: 0,
+            temperatureC: 60,
+            hashrateGhs: 100,
+            voltageV: 0.3,
+            frequencyMhz: 500,
+            passRatePercent: 99,
+            position: { stackId: 0, stackIndex: 0, x: 0, y: 0 },
+          },
+        ],
+      },
+    ];
   });
   const adapter = FleetAdapter.fromSource({
     product: "ct1",
@@ -208,7 +210,7 @@ test("normalizes a host-supplied ASIC snapshot", async () => {
   });
   const snapshots = await adapter.getHashboardStatus(["aa:bb:cc:00:00:01"], { signal });
   expect(snapshots[0].asicTelemetry[0].temperature).toEqual({ value: 60, units: "°C" });
-  expect(getBoardReadings).toHaveBeenCalledWith("board-1", signal);
+  expect(getBoardReadings).toHaveBeenCalledWith(["board-1"], signal);
 });
 
 test("clears expired readings when complete snapshots merge into the store", () => {
@@ -251,7 +253,7 @@ test.each([
   const { hardware } = toFleetCt1Hardware(view);
   expect([...hardware.hashboards.values()][0].identity.value).toBe(identifier);
   const getBoardReadings = vi.fn(async () => {
-    return { asicsPerStack: 52, asics: [] };
+    return [{ asicsPerStack: 52, asics: [] }];
   });
   const adapter = FleetAdapter.fromSource({
     product: "ct1",
@@ -260,29 +262,30 @@ test.each([
     getBoardReadings,
   });
   expect((await adapter.getHashboardStatus([identifier!]))[0].serial).toBe(identifier);
-  expect(getBoardReadings).toHaveBeenCalledWith("board-1", undefined);
+  expect(getBoardReadings).toHaveBeenCalledWith(["board-1"], undefined);
   await expect(adapter.getHashboardStatus(["missing"])).rejects.toThrow(/unavailable/);
   expect(getBoardReadings).toHaveBeenCalledTimes(1);
 });
 
-test("reads boards sequentially and stops dispatching when cancelled", async () => {
-  let finish!: (snapshot: { asicsPerStack: number; asics: [] }) => void;
-  const getBoardReadings = vi.fn(
-    () => new Promise<{ asicsPerStack: number; asics: [] }>((resolve) => (finish = resolve)),
-  );
+test("returns no readings without an ASIC source and makes no requests", async () => {
+  const getModuleView = vi.fn(async () => moduleView());
+  const adapter = FleetAdapter.fromSource({ product: "ct1", scope: "module", getModuleView });
+  await expect(adapter.getHashboardStatus(["HB-1"])).resolves.toEqual([]);
+  expect(getModuleView).not.toHaveBeenCalled();
+});
+
+test("requests all selected boards in one source call", async () => {
+  const getBoardReadings = vi.fn(async () => [
+    { asicsPerStack: 52, asics: [] },
+    { asicsPerStack: 52, asics: [] },
+  ]);
   const adapter = FleetAdapter.fromSource({
     product: "ct1",
     scope: "module",
     getModuleView: async () => moduleView(),
     getBoardReadings,
   });
-  const controller = new AbortController();
-  const pending = adapter.getHashboardStatus(["aa:bb:cc:00:00:01", "HB-2"], { signal: controller.signal });
-  const rejected = expect(pending).rejects.toThrow("left");
-  await vi.waitFor(() => expect(getBoardReadings).toHaveBeenCalledTimes(1));
-  expect(getBoardReadings).toHaveBeenCalledWith("board-1", controller.signal);
-  controller.abort(new Error("left"));
-  finish({ asicsPerStack: 52, asics: [] });
-  await rejected;
-  expect(getBoardReadings).toHaveBeenCalledTimes(1);
+  const result = await adapter.getHashboardStatus(["aa:bb:cc:00:00:01", "HB-2"]);
+  expect(result.map((board) => board.serial)).toEqual(["aa:bb:cc:00:00:01", "HB-2"]);
+  expect(getBoardReadings).toHaveBeenCalledExactlyOnceWith(["board-1", "board-2"], undefined);
 });

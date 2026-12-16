@@ -111,18 +111,17 @@ export class FleetAdapter implements MinerAdapter {
   async getHashboardStatus(identifiers: string[], params: AdapterRequestOptions = {}): Promise<HashboardStatus[]> {
     if (!this.source.getBoardReadings || identifiers.length === 0) return [];
     const view = await this.read(params);
-    const result: HashboardStatus[] = [];
-    // One request at a time leaves proxy capacity for the rest of the page.
-    for (const identifier of identifiers) {
-      params.signal?.throwIfAborted();
+    params.signal?.throwIfAborted();
+    const keys = identifiers.map((identifier) => {
       const board = view.slots
         .map((slot) => slot.board)
         .find((board) => board && boardIdentity(board)?.value === identifier);
       if (!board) throw new Error("The board is unavailable in this module.");
-      const snapshot = await this.source.getBoardReadings(board.boardKey, params.signal);
-      result.push(toFleetHashboardStatus(identifier, snapshot));
-    }
-    return result;
+      return board.boardKey;
+    });
+    const snapshots = await this.source.getBoardReadings(keys, params.signal);
+    params.signal?.throwIfAborted();
+    return snapshots.map((snapshot, index) => toFleetHashboardStatus(identifiers[index], snapshot));
   }
 
   async login() {

@@ -32,9 +32,11 @@ test("opens only a board from the selected module, with its installation and can
   const source = accountModuleSource({ getAccountModuleView, getAccountBoardASICReadings } as never, "account-a", 42n);
   expect((await source.getModuleView()).slots[0].board?.boardKey).toBe("7");
   const signal = new AbortController().signal;
-  expect(await source.getBoardReadings!("7", signal)).toMatchObject({
-    asics: [{ temperatureC: 61 }],
-  });
+  expect(await source.getBoardReadings!(["7"], signal)).toMatchObject([
+    {
+      asics: [{ temperatureC: 61 }],
+    },
+  ]);
   expect(getAccountModuleView).toHaveBeenCalledWith(
     { accountId: "account-a", moduleId: 42n },
     expect.objectContaining({ signal }),
@@ -43,17 +45,53 @@ test("opens only a board from the selected module, with its installation and can
     { accountId: "account-a", hashboardId: 7n, installationId: 12n },
     expect.objectContaining({ signal }),
   );
-  await expect(source.getBoardReadings!("another-board", signal)).rejects.toThrow(/unavailable/);
+  await expect(source.getBoardReadings!(["another-board"], signal)).rejects.toThrow(/unavailable/);
   expect(getAccountBoardASICReadings).toHaveBeenCalledTimes(1);
   // Each poll resolves the current installation, without using MAC or serial.
   module.module!.slots[0].board!.macAddress = "invalid";
   module.module!.slots[0].board!.installationId = 13n;
-  await source.getBoardReadings!("7", signal);
+  await source.getBoardReadings!(["7"], signal);
   expect(getAccountBoardASICReadings).toHaveBeenLastCalledWith(
     { accountId: "account-a", hashboardId: 7n, installationId: 13n },
     expect.objectContaining({ signal }),
   );
   module.module!.slots[0].board!.installationId = 0n;
-  await expect(source.getBoardReadings!("7", signal)).rejects.toThrow(/unavailable/);
+  await expect(source.getBoardReadings!(["7"], signal)).rejects.toThrow(/unavailable/);
   expect(getAccountBoardASICReadings).toHaveBeenCalledTimes(2);
+});
+
+test("shares one installation lookup per poll and cancels before the next board", async () => {
+  const module = create(GetAccountModuleViewResponseSchema, {
+    module: { slots: [7n, 8n, 9n].map((id) => ({ board: { hashboardId: id, installationId: id + 10n } })) },
+  });
+  const getAccountModuleView = vi.fn(async () => module);
+  let finish!: (response: ReturnType<typeof create<typeof GetAccountBoardASICReadingsResponseSchema>>) => void;
+  const getAccountBoardASICReadings = vi.fn(
+    () =>
+      new Promise<ReturnType<typeof create<typeof GetAccountBoardASICReadingsResponseSchema>>>(
+        (resolve) => (finish = resolve),
+      ),
+  );
+  const source = accountModuleSource({ getAccountModuleView, getAccountBoardASICReadings } as never, "account-a", 42n);
+  const controller = new AbortController();
+  const pending = source.getBoardReadings!(["7", "8", "9"], controller.signal);
+  const rejected = expect(pending).rejects.toThrow("left");
+  await vi.waitFor(() => expect(getAccountBoardASICReadings).toHaveBeenCalledTimes(1));
+  expect(getAccountModuleView).toHaveBeenCalledTimes(1);
+  controller.abort(new Error("left"));
+  finish(create(GetAccountBoardASICReadingsResponseSchema));
+  await rejected;
+  expect(getAccountBoardASICReadings).toHaveBeenCalledTimes(1);
+
+  getAccountBoardASICReadings.mockImplementation(async () => create(GetAccountBoardASICReadingsResponseSchema));
+  await source.getBoardReadings!(["7", "8", "9"]);
+  expect(getAccountModuleView).toHaveBeenCalledTimes(2);
+  expect(getAccountBoardASICReadings).toHaveBeenCalledTimes(4);
+  [7n, 8n, 9n].forEach((id, index) => {
+    expect(getAccountBoardASICReadings).toHaveBeenNthCalledWith(
+      index + 2,
+      { accountId: "account-a", hashboardId: id, installationId: id + 10n },
+      expect.any(Object),
+    );
+  });
 });

@@ -80,22 +80,32 @@ export const accountModuleSource = (
 ): FleetCt1ModuleSource => ({
   product: "ct1",
   scope: "module",
-  async getBoardReadings(boardKey, signal) {
-    // Resolve the stable Fleet identity through the same account-scoped module read.
+  async getBoardReadings(boardKeys, signal) {
+    if (boardKeys.length === 0) return [];
+    // Resolve all installations once per poll, even when board requests are slow.
     const { module } = await client.getAccountModuleView(
       { accountId, moduleId },
       { timeoutMs: ACCOUNT_READ_TIMEOUT_MS, signal: signal ?? undefined },
     );
-    const board = module?.slots
-      .map((slot) => slot.board)
-      .find((board) => board && String(board.hashboardId) === boardKey);
-    if (!board || board.installationId <= 0n)
-      throw new ConnectError("The board is unavailable in this account.", Code.NotFound);
-    const snapshot = await client.getAccountBoardASICReadings(
-      { accountId, hashboardId: board.hashboardId, installationId: board.installationId },
-      { timeoutMs: ACCOUNT_READ_TIMEOUT_MS, signal: signal ?? undefined },
-    );
-    return { asicsPerStack: snapshot.asicsPerStack, asics: snapshot.asics };
+    const boards = boardKeys.map((boardKey) => {
+      const board = module?.slots
+        .map((slot) => slot.board)
+        .find((board) => board && String(board.hashboardId) === boardKey);
+      if (!board || board.installationId <= 0n)
+        throw new ConnectError("The board is unavailable in this account.", Code.NotFound);
+      return board;
+    });
+    const snapshots = [];
+    // Each request keeps its own server authorization and uses only one proxy slot.
+    for (const board of boards) {
+      signal?.throwIfAborted();
+      const snapshot = await client.getAccountBoardASICReadings(
+        { accountId, hashboardId: board.hashboardId, installationId: board.installationId },
+        { timeoutMs: ACCOUNT_READ_TIMEOUT_MS, signal: signal ?? undefined },
+      );
+      snapshots.push({ asicsPerStack: snapshot.asicsPerStack, asics: snapshot.asics });
+    }
+    return snapshots;
   },
   getModuleView: async (signal) => {
     const { module } = await client.getAccountModuleView(

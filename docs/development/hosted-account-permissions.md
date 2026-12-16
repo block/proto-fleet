@@ -399,7 +399,8 @@ readings and layout; controller debug fields are excluded.
 
 ProtoOS module and board views use the shared polling hook. Recurring reads run
 ten seconds after the preceding request completes and pause while the page is
-hidden. The Fleet adapter reads selected boards sequentially. These snapshots
+hidden. The account source resolves installations once per poll and reads selected
+boards sequentially. These snapshots
 do not hold command-stream slots and are not stored in Fleet. The controller's
 snapshot response does not include a sample timestamp, so Fleet does not
 present a request time as a measurement time.

@@ -76,7 +76,8 @@ export interface FleetCt1ModuleSource {
   product: "ct1";
   scope: "module";
   getModuleView(signal?: AbortSignal | null): Promise<FleetCt1ModuleView>;
-  getBoardReadings?(boardKey: string, signal?: AbortSignal | null): Promise<FleetBoardASICFrame>;
+  /** Returns snapshots in boardKeys order, sharing one installation lookup per call. */
+  getBoardReadings?(boardKeys: string[], signal?: AbortSignal | null): Promise<FleetBoardASICFrame[]>;
 }
 
 // Add other products and scopes (for example an R2 rig) to this union.
