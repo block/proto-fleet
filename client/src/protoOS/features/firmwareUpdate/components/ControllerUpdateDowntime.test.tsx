@@ -1,12 +1,12 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import ContainerFrigateUpdateDowntime from "./ContainerFrigateUpdateDowntime";
+import ControllerUpdateDowntime from "./ControllerUpdateDowntime";
 
 const mocks = vi.hoisted(() => ({ useSystemInfo: vi.fn(), useMinerHosting: vi.fn() }));
 
 vi.mock("@/protoOS/store", () => ({ useSystemInfo: mocks.useSystemInfo }));
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({ useMinerHosting: mocks.useMinerHosting }));
-vi.mock("./ContainerFrigateSoftwareUpdate", () => ({
+vi.mock("./ControllerSoftwareUpdate", () => ({
   default: (props: { deviceId: string; duringDowntime?: boolean }) => (
     <div>
       update for {props.deviceId} {props.duringDowntime ? "during downtime" : ""}
@@ -15,16 +15,16 @@ vi.mock("./ContainerFrigateSoftwareUpdate", () => ({
 }));
 
 const container = { identity: { deviceType: "container", deviceId: "device" } };
-const hosting = { adapter: { frigateServerUpdate: {} }, isFleetHosted: false };
+const hosting = { adapter: { controllerUpdate: {} }, isFleetHosted: false };
 
-describe("ContainerFrigateUpdateDowntime", () => {
+describe("ControllerUpdateDowntime", () => {
   beforeEach(() => {
     mocks.useSystemInfo.mockReturnValue(container);
     mocks.useMinerHosting.mockReturnValue(hosting);
   });
 
   it("shows the update for a container reached directly", () => {
-    render(<ContainerFrigateUpdateDowntime />);
+    render(<ControllerUpdateDowntime />);
     expect(screen.getByText("update for device during downtime")).toBeInTheDocument();
   });
 
@@ -37,7 +37,7 @@ describe("ContainerFrigateUpdateDowntime", () => {
   ])("shows nothing when %s", (_, systemInfo, minerHosting) => {
     mocks.useSystemInfo.mockReturnValue(systemInfo);
     mocks.useMinerHosting.mockReturnValue(minerHosting);
-    const { container: root } = render(<ContainerFrigateUpdateDowntime />);
+    const { container: root } = render(<ControllerUpdateDowntime />);
     expect(root).toBeEmptyDOMElement();
   });
 });

@@ -469,14 +469,18 @@ remote updates.
   reports, and shows anything that blocks the update. The controllers verify
   the signature themselves when the update starts, and the controller's
   `update.allow_remote_trigger` setting applies.
-- **Copy.** The package is hashed and copied to each controller in 1 MiB
-  pieces, resuming an interrupted copy. A recovery record is saved in browser
-  storage first, and is shared between tabs of one browser.
-- **Start.** Start is sent once to the HA primary and never re-sent
-  automatically. A failed Start is settled by Status: an existing rollout is
-  followed; otherwise the copied package is offered again, at once after a
-  refusal (`InvalidArgument`, `FailedPrecondition`, `Unimplemented`) and after
-  Start's 60 s timeout plus a margin when the outcome is unknown.
+- **Upload.** ProtoOS checks the package hash against the release statement.
+  It saves a recovery record that all tabs in the same browser can read.
+  It uploads the package to each controller in 1 MiB parts.
+  Only the tab that started the upload can resume it with **Upload again**.
+  After a reload, wait if another tab is uploading the update. Otherwise,
+  select **Discard** and choose the files again.
+- **Start.** ProtoOS sends Start to the primary controller once. If the
+  request fails, ProtoOS checks the update status. It follows an existing
+  update. If the controller refused the request (`InvalidArgument`,
+  `FailedPrecondition`, `Unimplemented`), ProtoOS offers the uploaded package
+  again immediately. If the outcome is unknown, ProtoOS waits for the 60 s
+  timeout and a short delay before it offers the package again.
 - **Follow.** The dialog polls Status. While Frigate is stopped its
   maintenance service answers Status, Retry and Cancel, and ProtoOS shows its
   booting screen; an update being followed stays on that screen with its
@@ -485,7 +489,7 @@ remote updates.
 - **Retry and Cancel** appear when the rollout allows them. Each keeps its
   idempotency key until the action is no longer offered or the rollout's
   `updated_at` has changed, so a lost answer replays the same request.
-- **Discard** removes the copy from both controllers and keeps the record
+- **Discard** removes the upload from both controllers and keeps the record
   until each confirms. **Stop tracking** is offered when the update can't be
   followed; it changes nothing on the controllers.
 

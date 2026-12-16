@@ -1,15 +1,16 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
-import ContainerFrigateSoftwareUpdate from "./ContainerFrigateSoftwareUpdate";
+import ControllerSoftwareUpdate from "./ControllerSoftwareUpdate";
 import type {
-  FrigateRollout,
-  FrigateServerUpdate,
-  FrigateUpdatePlan,
-  FrigateUpdateRecord,
-} from "@/protoOS/api/adapters/frigateServerUpdate";
-import { REMOTE_TRIGGER_DISABLED } from "@/protoOS/api/adapters/frigateUpdateMessages";
+  ControllerRollout,
+  ControllerUpdate,
+  ControllerUpdatePlan,
+  ControllerUpdateRecord,
+} from "@/protoOS/api/adapters/controllerUpdate";
+import { REMOTE_TRIGGER_DISABLED } from "@/protoOS/api/adapters/controllerUpdateMessages";
+import { isControllerUpdateKey, saveControllerUpdate } from "@/protoOS/api/hooks/controllerUpdateStorage";
 
 const deviceId = "storybook-container";
-const record: FrigateUpdateRecord = {
+const record: ControllerUpdateRecord = {
   jobId: "6f1c2b7e-0d1a-4c8e-9a51-3f7b2d9e4c10",
   idempotencyKey: "0b4f6a2c-8e1d-4f3a-b7c9-5d2e1a6f8b30",
   targetVersion: "1.3.0",
@@ -18,14 +19,14 @@ const record: FrigateUpdateRecord = {
   fingerprints: { "ct1-a": "a1", "ct1-b": "b2" },
   step: "started",
 };
-const plan = (blockers: string[] = []): FrigateUpdatePlan => ({
+const plan = (blockers: string[] = []): ControllerUpdatePlan => ({
   controllers: [
     { instanceId: "ct1-a", runningVersion: "1.2.0", architecture: "arm64", spoolFreeBytes: 2e9, trustedKeyIds: ["k"] },
     { instanceId: "ct1-b", runningVersion: "1.2.0", architecture: "arm64", spoolFreeBytes: 2e9, trustedKeyIds: ["k"] },
   ],
   blockers,
 });
-const rollout = (fields: Partial<FrigateRollout> = {}): FrigateRollout => ({
+const rollout = (fields: Partial<ControllerRollout> = {}): ControllerRollout => ({
   jobId: record.jobId,
   targetVersion: "1.3.0",
   fromVersion: "1.2.0",
@@ -48,7 +49,7 @@ const rollout = (fields: Partial<FrigateRollout> = {}): FrigateRollout => ({
   ...fields,
 });
 
-const update = (overrides: Partial<FrigateServerUpdate> = {}): FrigateServerUpdate => ({
+const update = (overrides: Partial<ControllerUpdate> = {}): ControllerUpdate => ({
   readPackage: async ([deb]) => ({
     deb,
     statement: new Uint8Array(),
@@ -75,17 +76,18 @@ const update = (overrides: Partial<FrigateServerUpdate> = {}): FrigateServerUpda
 
 /** Seeds this browser's recovery record, as a reload during an update would find it. */
 const tracked =
-  (saved?: FrigateUpdateRecord): Decorator =>
+  (saved?: ControllerUpdateRecord): Decorator =>
   (Story) => {
-    for (const key of Object.keys(localStorage))
-      if (key.startsWith(`proto-os:frigate-update:${deviceId}:`)) localStorage.removeItem(key);
-    if (saved) localStorage.setItem(`proto-os:frigate-update:${deviceId}:${saved.jobId}`, JSON.stringify(saved));
+    for (const key of Object.keys(localStorage)) {
+      if (isControllerUpdateKey(deviceId, key)) localStorage.removeItem(key);
+    }
+    if (saved) saveControllerUpdate(deviceId, saved);
     return <Story />;
   };
 
-const meta: Meta<typeof ContainerFrigateSoftwareUpdate> = {
+const meta: Meta<typeof ControllerSoftwareUpdate> = {
   title: "Proto OS/Firmware Update/Container controller software update",
-  component: ContainerFrigateSoftwareUpdate,
+  component: ControllerSoftwareUpdate,
   parameters: { layout: "centered" },
   args: { deviceId, update: update() },
   decorators: [tracked()],
@@ -114,7 +116,7 @@ export const RefusedWhileFlashing: Story = {
   ],
 };
 
-export const InstallingWhileFrigateIsStopped: Story = {
+export const InstallingWhileControllerSoftwareIsStopped: Story = {
   decorators: [tracked(record)],
   args: { update: update({ status: async () => ({ rollout: rollout(), servedByMaintenance: true }) }) },
 };

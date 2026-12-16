@@ -1,15 +1,12 @@
-import type { FrigateUpdateMessage } from "./frigateUpdateMessages";
+import type { ControllerUpdateMessage } from "./controllerUpdateMessages";
 import type { AdapterRequestOptions } from "./types";
-import { newUUID } from "@/shared/utils/uuid";
-
-export const newFrigateJobId = newUUID;
 
 /**
  * A controller software release includes the Debian package, release statement, and signature.
  * ProtoOS checks that the three files agree with each other and with the controllers.
  * The controllers verify the signature against their trusted keys when the update starts.
  */
-export interface FrigatePackage {
+export interface ControllerUpdatePackage {
   deb: File;
   /** The statement's exact bytes, as signed. */
   statement: Uint8Array;
@@ -24,7 +21,7 @@ export interface FrigatePackage {
 }
 
 /** What one controller reports about its own update support. */
-export interface FrigateController {
+export interface ControllerUpdateTarget {
   instanceId: string;
   runningVersion: string;
   architecture: string;
@@ -32,9 +29,9 @@ export interface FrigateController {
   trustedKeyIds: string[];
 }
 
-export interface FrigateUpdatePlan {
+export interface ControllerUpdatePlan {
   /** The controller this page is connected to comes first. */
-  controllers: FrigateController[];
+  controllers: ControllerUpdateTarget[];
   /** Plain-language reasons the update can't start now. Empty when it can. */
   blockers: string[];
   /** Set when a controller reports a rollout in progress. Follow that rollout instead of starting another. */
@@ -45,13 +42,13 @@ export interface FrigateUpdatePlan {
  * Where a local update stands. "staging" and "staged" can be discarded. "starting" means Start was sent and its answer
  * is not known yet; "started" means the controllers have the rollout.
  */
-export type FrigateUpdateStep = "staging" | "staged" | "starting" | "started";
+export type ControllerUpdateStep = "staging" | "staged" | "starting" | "started";
 
 /**
  * Saved before staging and updated before Start, so a reload can discard an abandoned stage and an uncertain Start is
  * checked by status rather than sent again.
  */
-export interface FrigateUpdateRecord {
+export interface ControllerUpdateRecord {
   jobId: string;
   /** Start's idempotency key. Sending Start again with it returns the existing rollout instead of a second one. */
   idempotencyKey: string;
@@ -64,10 +61,10 @@ export interface FrigateUpdateRecord {
    * What identifies the package to a controller, saved before copying. A controller can accept the start of a copy
    * and its answer be lost, leaving no fingerprint here; Discard asks again with this to learn it.
    */
-  release?: FrigateUpdateRelease;
-  step: FrigateUpdateStep;
+  release?: ControllerUpdateRelease;
+  step: ControllerUpdateStep;
   /** Why the last Start attempt did not start the update. */
-  notStarted?: FrigateUpdateMessage;
+  notStarted?: ControllerUpdateMessage;
   /**
    * While "starting": until this time (ms since the epoch) Start may still be in flight, so a status answer without
    * the rollout doesn't yet mean it wasn't created. Absent once the controller refused Start.
@@ -77,11 +74,11 @@ export interface FrigateUpdateRecord {
    * A retry or cancel that status hasn't shown taking effect yet. The same key replays its recorded outcome. `since`
    * is the rollout's `updatedAt` when it was sent: a rollout that changed after that has used the key up.
    */
-  pendingAction?: FrigateUpdateAction;
+  pendingAction?: ControllerUpdateAction;
 }
 
 /** The statement and signature are base64, so the record can be saved as JSON. */
-export interface FrigateUpdateRelease {
+export interface ControllerUpdateRelease {
   sha256: string;
   sizeBytes: number;
   statement: string;
@@ -95,20 +92,20 @@ export const encodeBytes = (bytes: Uint8Array) => {
 };
 export const decodeBytes = (text: string) => Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
 
-export const releaseOf = (pkg: FrigatePackage): FrigateUpdateRelease => ({
+export const releaseOf = (pkg: ControllerUpdatePackage): ControllerUpdateRelease => ({
   sha256: pkg.sha256,
   sizeBytes: pkg.sizeBytes,
   statement: encodeBytes(pkg.statement),
   signature: encodeBytes(pkg.signature),
 });
 
-export interface FrigateUpdateAction {
+export interface ControllerUpdateAction {
   kind: "retry" | "cancel";
   key: string;
   since?: number;
 }
 
-export type FrigateRolloutPhase =
+export type ControllerRolloutPhase =
   | "verifying"
   | "stopping"
   | "installing"
@@ -121,26 +118,26 @@ export type FrigateRolloutPhase =
   | "abandoned"
   | "unknown";
 
-export interface FrigateUpdateProblem {
+export interface ControllerUpdateProblem {
   code: string;
   message: string;
 }
 
-export interface FrigateRolloutInstance {
+export interface ControllerRolloutInstance {
   instanceId: string;
   /** The update helper's last reported phase, worded for display. */
   phase: string;
   runningVersion?: string;
   lastContact?: Date;
   contactStale: boolean;
-  problem?: FrigateUpdateProblem;
+  problem?: ControllerUpdateProblem;
 }
 
-export interface FrigateRollout {
+export interface ControllerRollout {
   jobId: string;
   targetVersion: string;
   fromVersion: string;
-  phase: FrigateRolloutPhase;
+  phase: ControllerRolloutPhase;
   /** No more changes will happen to this rollout unless it is retried. */
   ended: boolean;
   actor: string;
@@ -149,52 +146,52 @@ export interface FrigateRollout {
   cancellable: boolean;
   /** When the controller software last changed this rollout, in milliseconds. */
   updatedAt?: number;
-  problem?: FrigateUpdateProblem;
+  problem?: ControllerUpdateProblem;
   nextStep?: string;
-  instances: FrigateRolloutInstance[];
+  instances: ControllerRolloutInstance[];
 }
 
-export interface FrigateUpdateStatus {
+export interface ControllerUpdateStatus {
   /** Absent when the controllers have no rollout with that job id (or none at all). */
-  rollout?: FrigateRollout;
+  rollout?: ControllerRollout;
   /** The maintenance service answered while the controller software was stopped for the update. */
   servedByMaintenance: boolean;
 }
 
 /**
  * `code` is the reason the controller software reported, or empty if it gave none.
- * Use the reason only for the message. Unless this is a `FrigateUpdateRefusedError`, the write might have succeeded.
+ * Use the reason only for the message. Unless this is a `ControllerUpdateRefusedError`, the write might have succeeded.
  */
-export class FrigateUpdateError extends Error {
+export class ControllerUpdateError extends Error {
   constructor(
     readonly code: string,
     message: string,
   ) {
     super(message);
-    this.name = "FrigateUpdateError";
+    this.name = "ControllerUpdateError";
   }
 }
 
 /** The controller refused before changing anything. */
-export class FrigateUpdateRefusedError extends FrigateUpdateError {
+export class ControllerUpdateRefusedError extends ControllerUpdateError {
   constructor(code: string, message: string) {
     super(code, message);
-    this.name = "FrigateUpdateRefusedError";
+    this.name = "ControllerUpdateRefusedError";
   }
 }
 
-export interface FrigateServerUpdate {
+export interface ControllerUpdate {
   /** Reads the chosen release files, or rejects naming what is missing or inconsistent. */
-  readPackage(files: File[], params?: AdapterRequestOptions): Promise<FrigatePackage>;
+  readPackage(files: File[], params?: AdapterRequestOptions): Promise<ControllerUpdatePackage>;
   /** Reads both controllers' support. Package checks are added when `pkg` is given. */
-  plan(pkg: FrigatePackage | undefined, params?: AdapterRequestOptions): Promise<FrigateUpdatePlan>;
+  plan(pkg: ControllerUpdatePackage | undefined, params?: AdapterRequestOptions): Promise<ControllerUpdatePlan>;
   /**
    * Copies the package to every controller in the record and returns each one's manifest fingerprint. `onProgress`
    * also reports the fingerprints learned so far, so an interrupted copy can still be discarded.
    */
   stage(
-    pkg: FrigatePackage,
-    record: FrigateUpdateRecord,
+    pkg: ControllerUpdatePackage,
+    record: ControllerUpdateRecord,
     onProgress: (percent: number, fingerprints: Record<string, string>) => void,
     params?: AdapterRequestOptions,
   ): Promise<Record<string, string>>;
@@ -202,11 +199,11 @@ export interface FrigateServerUpdate {
    * Removes a staged package that was never started. Rejects when a controller may still hold it: with code
    * `UPDATE_ACTIVE_JOB` when the update has started after all, otherwise with that controller's failure.
    */
-  discard(record: FrigateUpdateRecord, params?: AdapterRequestOptions): Promise<void>;
-  /** Never retried. Rejects with `FrigateUpdateRefusedError` only when the controller refused before any write. */
-  start(record: FrigateUpdateRecord, params?: AdapterRequestOptions): Promise<FrigateRollout>;
+  discard(record: ControllerUpdateRecord, params?: AdapterRequestOptions): Promise<void>;
+  /** Never retried. Rejects with `ControllerUpdateRefusedError` only when the controller refused before any write. */
+  start(record: ControllerUpdateRecord, params?: AdapterRequestOptions): Promise<ControllerRollout>;
   /** With no job id, the active rollout or else the most recent one. */
-  status(jobId: string | undefined, params?: AdapterRequestOptions): Promise<FrigateUpdateStatus>;
-  retry(jobId: string, idempotencyKey: string, params?: AdapterRequestOptions): Promise<FrigateRollout>;
-  cancel(jobId: string, idempotencyKey: string, params?: AdapterRequestOptions): Promise<FrigateRollout>;
+  status(jobId: string | undefined, params?: AdapterRequestOptions): Promise<ControllerUpdateStatus>;
+  retry(jobId: string, idempotencyKey: string, params?: AdapterRequestOptions): Promise<ControllerRollout>;
+  cancel(jobId: string, idempotencyKey: string, params?: AdapterRequestOptions): Promise<ControllerRollout>;
 }

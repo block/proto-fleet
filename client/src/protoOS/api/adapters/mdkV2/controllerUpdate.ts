@@ -2,31 +2,31 @@ import { BinaryReader, WireType } from "@bufbuild/protobuf/wire";
 import { type Timestamp, timestampDate } from "@bufbuild/protobuf/wkt";
 import { type Client, ConnectError } from "@connectrpc/connect";
 import {
+  type ControllerRollout,
+  type ControllerRolloutPhase,
+  type ControllerUpdate,
+  ControllerUpdateError,
+  type ControllerUpdatePackage,
+  type ControllerUpdatePlan,
+  type ControllerUpdateProblem,
+  type ControllerUpdateRecord,
+  ControllerUpdateRefusedError,
+  type ControllerUpdateRelease,
+  type ControllerUpdateTarget,
   decodeBytes,
-  type FrigateController,
-  type FrigatePackage,
-  type FrigateRollout,
-  type FrigateRolloutPhase,
-  type FrigateServerUpdate,
-  FrigateUpdateError,
-  type FrigateUpdatePlan,
-  type FrigateUpdateProblem,
-  type FrigateUpdateRecord,
-  FrigateUpdateRefusedError,
-  type FrigateUpdateRelease,
   releaseOf,
-} from "../frigateServerUpdate";
-import { describeFrigateUpdateProblem, ETCD_UNHEALTHY, REMOTE_TRIGGER_DISABLED } from "../frigateUpdateMessages";
+} from "../controllerUpdate";
+import { describeControllerUpdateProblem, ETCD_UNHEALTHY, REMOTE_TRIGGER_DISABLED } from "../controllerUpdateMessages";
 import type { AdapterRequestOptions } from "../types";
 import { createSha256 } from "./firmwareDigest";
 import {
-  FrigateUpdateAgentPhase,
   type GetServerUpdateSupportResponse,
   ServerInstallationType,
   ServerUpdateCoordination,
   type ServerUpdateRollout,
   ServerUpdateRolloutPhase,
   type ServerUpdateService,
+  FrigateUpdateAgentPhase as UpdateAgentPhase,
 } from "./generated/proto/mdk/v2/server_update_pb";
 import { CONTAINER_REFUSAL_CODES } from "./writeErrors";
 
@@ -87,15 +87,18 @@ function updateError(error: unknown, signal?: AbortSignal | null): unknown {
   if (signal?.aborted) return signal.reason;
   const connectError = ConnectError.from(error);
   const reason = refusalReason(connectError);
-  const failure = CONTAINER_REFUSAL_CODES.has(connectError.code)
-    ? new FrigateUpdateRefusedError(reason, connectError.rawMessage)
-    : reason
-      ? new FrigateUpdateError(reason, connectError.rawMessage)
-      : new Error(connectError.rawMessage || "The controller didn't answer.");
+  let failure: Error;
+  if (CONTAINER_REFUSAL_CODES.has(connectError.code)) {
+    failure = new ControllerUpdateRefusedError(reason, connectError.rawMessage);
+  } else if (reason) {
+    failure = new ControllerUpdateError(reason, connectError.rawMessage);
+  } else {
+    failure = new Error(connectError.rawMessage || "The controller didn't answer.");
+  }
   return Object.assign(failure, { cause: error });
 }
 
-const rolloutPhases: Record<ServerUpdateRolloutPhase, FrigateRolloutPhase> = {
+const rolloutPhases: Record<ServerUpdateRolloutPhase, ControllerRolloutPhase> = {
   [ServerUpdateRolloutPhase.UNSPECIFIED]: "unknown",
   [ServerUpdateRolloutPhase.VERIFYING]: "verifying",
   [ServerUpdateRolloutPhase.STOPPING]: "stopping",
@@ -108,23 +111,23 @@ const rolloutPhases: Record<ServerUpdateRolloutPhase, FrigateRolloutPhase> = {
   [ServerUpdateRolloutPhase.VERIFIED]: "verified",
   [ServerUpdateRolloutPhase.ABANDONED]: "abandoned",
 };
-const endedPhases = new Set<FrigateRolloutPhase>(["succeeded", "failed", "cancelled", "verified", "abandoned"]);
+const endedPhases = new Set<ControllerRolloutPhase>(["succeeded", "failed", "cancelled", "verified", "abandoned"]);
 
-const agentPhases: Partial<Record<FrigateUpdateAgentPhase, string>> = {
-  [FrigateUpdateAgentPhase.CONNECTING]: "Connecting",
-  [FrigateUpdateAgentPhase.STAGED]: "Staged",
-  [FrigateUpdateAgentPhase.STOPPED]: "Software stopped",
-  [FrigateUpdateAgentPhase.INSTALLED]: "Installed",
-  [FrigateUpdateAgentPhase.MIGRATED]: "Migrated",
-  [FrigateUpdateAgentPhase.STARTED]: "Software started",
-  [FrigateUpdateAgentPhase.FAILED]: "Failed",
+const agentPhases: Partial<Record<UpdateAgentPhase, string>> = {
+  [UpdateAgentPhase.CONNECTING]: "Connecting",
+  [UpdateAgentPhase.STAGED]: "Staged",
+  [UpdateAgentPhase.STOPPED]: "Software stopped",
+  [UpdateAgentPhase.INSTALLED]: "Installed",
+  [UpdateAgentPhase.MIGRATED]: "Migrated",
+  [UpdateAgentPhase.STARTED]: "Software started",
+  [UpdateAgentPhase.FAILED]: "Failed",
 };
 
 const date = (timestamp: Timestamp | undefined) => (timestamp ? timestampDate(timestamp) : undefined);
-const problem = (code: string, message: string): FrigateUpdateProblem | undefined =>
+const problem = (code: string, message: string): ControllerUpdateProblem | undefined =>
   code || message ? { code, message } : undefined;
 
-export function toFrigateRollout(rollout: ServerUpdateRollout): FrigateRollout {
+export function toControllerRollout(rollout: ServerUpdateRollout): ControllerRollout {
   const phase = rolloutPhases[rollout.phase] ?? "unknown";
   return {
     jobId: rollout.jobId,
@@ -155,7 +158,7 @@ export function toFrigateRollout(rollout: ServerUpdateRollout): FrigateRollout {
 const RELEASE_FILES =
   "Choose the three files of one controller software release: the .deb package, its .deb.statement.json, and its .deb.statement.sig.";
 
-function parseStatement(bytes: Uint8Array): Omit<FrigatePackage, "deb" | "statement" | "signature"> {
+function parseStatement(bytes: Uint8Array): Omit<ControllerUpdatePackage, "deb" | "statement" | "signature"> {
   const invalid = (detail: string) => new Error(`The release statement is not valid: ${detail}.`);
   let value: unknown;
   try {
@@ -196,7 +199,7 @@ function parseStatement(bytes: Uint8Array): Omit<FrigatePackage, "deb" | "statem
   };
 }
 
-function controllerOf(support: GetServerUpdateSupportResponse): FrigateController {
+function controllerOf(support: GetServerUpdateSupportResponse): ControllerUpdateTarget {
   return {
     instanceId: support.instanceId,
     runningVersion: support.runningVersion,
@@ -207,8 +210,8 @@ function controllerOf(support: GetServerUpdateSupportResponse): FrigateControlle
 }
 
 /** Plain-language reasons one controller can't take a self-coordinated update now. */
-function supportBlockers(support: GetServerUpdateSupportResponse, pkg: FrigatePackage | undefined): string[] {
-  const text = (code: string) => describeFrigateUpdateProblem(code, "").title;
+function supportBlockers(support: GetServerUpdateSupportResponse, pkg: ControllerUpdatePackage | undefined): string[] {
+  const text = (code: string) => describeControllerUpdateProblem(code, "").title;
   const blockers: string[] = [];
   if (!support.selfCoordinationSupported) blockers.push(text("UPDATE_SELF_COORDINATION_UNSUPPORTED"));
   if (support.installationType !== ServerInstallationType.DEBIAN_PACKAGE)
@@ -260,10 +263,10 @@ async function readChunk(deb: File, offset: number): Promise<Uint8Array> {
   }
 }
 
-export function createFrigateServerUpdate(
+export function createControllerUpdate(
   client: ServerUpdateClient,
   decorate: (params?: AdapterRequestOptions) => AdapterRequestOptions,
-): FrigateServerUpdate {
+): ControllerUpdate {
   const call = async <T>(
     params: AdapterRequestOptions | undefined,
     instanceId: string | undefined,
@@ -279,9 +282,9 @@ export function createFrigateServerUpdate(
   };
   /** Begins a controller's copy, or returns the copy this update already began there. */
   const beginStage = (
-    record: FrigateUpdateRecord,
+    record: ControllerUpdateRecord,
     instanceId: string,
-    release: FrigateUpdateRelease,
+    release: ControllerUpdateRelease,
     params: AdapterRequestOptions | undefined,
   ) =>
     call(params, instanceId, (options) =>
@@ -305,7 +308,7 @@ export function createFrigateServerUpdate(
     );
   const rolloutOf = (rollout: ServerUpdateRollout | undefined) => {
     if (!rollout?.jobId) throw new Error("The controller didn't return the update.");
-    return toFrigateRollout(rollout);
+    return toControllerRollout(rollout);
   };
 
   return {
@@ -385,7 +388,7 @@ export function createFrigateServerUpdate(
         controllers: supports.map(controllerOf),
         blockers: [...new Set(blockers)],
         activeJobId: supports.find((support) => support.activeJobId)?.activeJobId,
-      } satisfies FrigateUpdatePlan;
+      } satisfies ControllerUpdatePlan;
     },
 
     async stage(pkg, record, onProgress, params) {
@@ -398,10 +401,10 @@ export function createFrigateServerUpdate(
         let started = await begin();
         const manifestSha256 = started.manifestSha256;
         if (!manifestSha256) throw new Error(`Controller ${instanceId} didn't accept the package.`);
-        // A copy that is resumed after a reload must continue the stage this update began, not another package's.
+        // A resumed upload must match the package this controller accepted earlier.
         const known = record.fingerprints[instanceId];
         if (known && known !== manifestSha256)
-          throw new Error(`Controller ${instanceId} restarted the copy with a different package.`);
+          throw new Error(`Controller ${instanceId} restarted the upload with a different package.`);
         fingerprints[instanceId] = manifestSha256;
         const report = (offset: number) =>
           onProgress(Math.floor(((index * size + offset) / total) * 100), { ...fingerprints });
@@ -419,16 +422,19 @@ export function createFrigateServerUpdate(
             );
             const next = Number(appended.nextOffset);
             if (next !== offset + chunk.length)
-              throw new Error(`Controller ${instanceId} reported an unexpected copy offset.`);
+              throw new Error(`Controller ${instanceId} reported an unexpected number of uploaded bytes.`);
             offset = next;
             resumes = 0;
           } catch (error) {
             if (params?.signal?.aborted || ++resumes > STAGE_RESUMES) throw error;
             started = await begin();
             if (started.manifestSha256 !== manifestSha256)
-              throw Object.assign(new Error(`Controller ${instanceId} restarted the copy with a different package.`), {
-                cause: error,
-              });
+              throw Object.assign(
+                new Error(`Controller ${instanceId} restarted the upload with a different package.`),
+                {
+                  cause: error,
+                },
+              );
             offset = Number(started.nextOffset);
           }
           report(offset);
@@ -453,7 +459,7 @@ export function createFrigateServerUpdate(
         try {
           return (await beginStage(record, instanceId, release, params)).manifestSha256;
         } catch (failure) {
-          if (failure instanceof FrigateUpdateRefusedError && failure.code !== "UPDATE_ACTIVE_JOB") return undefined;
+          if (failure instanceof ControllerUpdateRefusedError && failure.code !== "UPDATE_ACTIVE_JOB") return undefined;
           throw failure;
         }
       };
@@ -476,11 +482,11 @@ export function createFrigateServerUpdate(
       // A refusal without a reason means the controller holds no stage of this update (a different one, or none), so
       // there is nothing to remove there.
       const kept = failures.filter(
-        (result) => result && !(result.failure instanceof FrigateUpdateRefusedError && !result.failure.code),
+        (result) => result && !(result.failure instanceof ControllerUpdateRefusedError && !result.failure.code),
       ) as { instanceId: string; failure: unknown }[];
       // The job started and uses the package. The controller software requires cancellation instead.
       const active = kept.find(
-        ({ failure }) => failure instanceof FrigateUpdateError && failure.code === "UPDATE_ACTIVE_JOB",
+        ({ failure }) => failure instanceof ControllerUpdateError && failure.code === "UPDATE_ACTIVE_JOB",
       );
       if (active) throw active.failure;
       if (kept.length) {
@@ -516,7 +522,7 @@ export function createFrigateServerUpdate(
         );
         return { rollout: rolloutOf(response.rollout), servedByMaintenance: response.servedByMaintenance };
       } catch (error) {
-        if (error instanceof FrigateUpdateError && error.code === "UPDATE_NOT_FOUND")
+        if (error instanceof ControllerUpdateError && error.code === "UPDATE_NOT_FOUND")
           return { servedByMaintenance: false };
         throw error;
       }
