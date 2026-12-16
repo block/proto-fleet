@@ -296,6 +296,19 @@ message GetHashboardRunInStatusRequest {
   string task_id = 1;
   // Blank preserves the legacy local-only lookup during rolling deployment.
   string server_id = 2;
+  // point_results_page_size, when greater than zero, asks for one page of
+  // the task's point results in canonical order (point index, then board
+  // MAC address). The server returns at most 512 results and at most 48 KiB
+  // of encoded results per page, whichever is reached first, and at least
+  // one result while any remain. Zero keeps the unpaged answer, which is
+  // capped at 2048 results and 256 KiB and sets point_results_truncated when
+  // the cap dropped results.
+  uint32 point_results_page_size = 3;
+  // point_results_page_token continues from a previous page's
+  // point_results_next_page_token. It is opaque, and a server refuses it
+  // with ABORTED when the task's point results no longer match the digest
+  // the token was issued for.
+  string point_results_page_token = 4;
 }
 
 message GetHashboardRunInStatusResponse {
@@ -408,6 +421,33 @@ message HashboardRunInTask {
   string validation_stage = 23;
   google.protobuf.Timestamp artifact_finalized_at = 24;
   google.protobuf.Timestamp retention_expires_at = 25;
+  // point_results are bounded per-board tuning sweep point measurements,
+  // returned only by GetHashboardRunInStatus for a finished task. They are
+  // absent from list responses.
+  repeated RunInPointResult point_results = 26;
+  // point_results_reported is true when point_results is authoritative for
+  // the task. Older servers, tasks without a tuning sweep, tasks finished
+  // before results were recorded, and list responses leave it false.
+  bool point_results_reported = 27;
+  // point_results_truncated is true when a bound dropped point results.
+  // For a paged read it reports only the recording bound; for an unpaged
+  // read it also reports the response cap.
+  bool point_results_truncated = 28;
+  // point_results_total counts every point result the server retains for
+  // the task. It is set only by servers that page point results, so its
+  // absence means the response came from an older server that returned all
+  // of them at once.
+  optional uint32 point_results_total = 29;
+  // point_results_offset is the canonical position of the first result in
+  // this response.
+  uint32 point_results_offset = 30;
+  // point_results_next_page_token continues a paged read, or is empty when
+  // this response reaches the last result.
+  string point_results_next_page_token = 31;
+  // point_results_digest is "sha256:" and the hex digest of every retained
+  // result in canonical order. Pages with different digests come from
+  // different result sets and must not be combined.
+  string point_results_digest = 32;
 }
 
 // RunInTaskBoard is one board's participation state in a module run-in.
@@ -752,4 +792,30 @@ message CancelRunInCampaignRequest {
 
 message CancelRunInCampaignResponse {
   RunInCampaign campaign = 1;
+}
+
+// RunInPointResult is one board's measured outcome for one tuning sweep
+// point. Means cover only valid dwell samples accepted for the point and are
+// unset when none was observed.
+message RunInPointResult {
+  uint32 point_index = 1;
+  string mac_address = 2;
+  optional uint32 voltage_millivolts = 3;
+  optional uint32 frequency_mhz = 4;
+  optional double power_target_watts = 5;
+  PLLAlgorithm pll_algorithm = 6;
+  // status is RUNNING, COMPLETED, FAILED, SKIPPED, CANCELED, or INTERRUPTED.
+  string status = 7;
+  // reason is a bounded failure or skip reason.
+  string reason = 8;
+  // recoveries counts board recoveries the point needed.
+  uint32 recoveries = 9;
+  // sample_count is how many valid dwell samples were averaged.
+  uint32 sample_count = 10;
+  optional double mean_hashrate_ths = 11;
+  optional double mean_power_watts = 12;
+  // efficiency_j_per_th is mean power over mean hashrate.
+  optional double efficiency_j_per_th = 13;
+  google.protobuf.Timestamp started_at = 14;
+  google.protobuf.Timestamp ended_at = 15;
 }

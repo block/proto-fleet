@@ -423,8 +423,8 @@ describe("createFrigateServerUpdate", () => {
       expect(failure).toMatchObject({ code: "UPDATE_FIRMWARE_ACTIVE", message: "a firmware update is running" });
     });
 
-    // Only these codes mean Frigate changed nothing. A reason never does: Frigate also attaches one when it can't
-    // tell whether its write landed (a failed etcd commit is Unavailable with UPDATE_ETCD_UNAVAILABLE).
+    // Only these codes confirm that the controller software changed nothing. A reason alone does not.
+    // For example, a failed etcd commit returns Unavailable with UPDATE_ETCD_UNAVAILABLE.
     it.each([Code.InvalidArgument, Code.FailedPrecondition, Code.Unimplemented])(
       "reads code %s as a refusal, with or without a reason",
       async (code) => {

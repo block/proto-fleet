@@ -1,5 +1,5 @@
 import { motion, useIsPresent } from "motion/react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import clsx from "clsx";
 
 import { defaultTtl, STATUSES } from "../../constants";
@@ -20,6 +20,13 @@ const initialTranslateY = 20;
 
 const Toast = ({ message, onClose, status, index, numToasts, ttl = defaultTtl, actions }: ToastProps) => {
   const isPresent = useIsPresent();
+  // Screen readers need a mounted live region. Avoid a second announcement
+  // when Strict Mode repeats the effect or only the toast controls change.
+  const messageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const region = messageRef.current;
+    if (region && region.textContent !== message) region.textContent = message;
+  }, [message]);
   // If Toast is used outside of toaster and we don't have index or numToasts
   // we just assume it's on top with no stacking transform applied.
   const stackOffset = index !== undefined && numToasts !== undefined ? numToasts - index - 1 : 0;
@@ -69,7 +76,11 @@ const Toast = ({ message, onClose, status, index, numToasts, ttl = defaultTtl, a
             {status === STATUSES.loading ? <ProgressCircular indeterminate /> : null}
             {status === STATUSES.success ? <Success className="text-intent-success-fill" /> : null}
             {status === STATUSES.error ? <Alert className="text-intent-critical-fill" /> : null}
-            <div className="text-heading-100 text-text-primary">{message}</div>
+            <div
+              ref={messageRef}
+              role={status === STATUSES.error ? "alert" : "status"}
+              className="text-heading-100 text-text-primary"
+            />
           </div>
           <button onClick={onClose} aria-label="Dismiss notification">
             <Dismiss className="text-text-primary-30" width={iconSizes.small} />

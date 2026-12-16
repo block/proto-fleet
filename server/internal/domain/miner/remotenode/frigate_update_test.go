@@ -316,51 +316,56 @@ func TestProtoOSStagingRequiresV22(t *testing.T) {
 			require.NotNil(t, sender.cmd, name)
 			require.Equal(t, tc.want, sender.minimumCommandProtocolVersion, name)
 		}
-		require.Equal(t, gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V22, ProtoOSUpdateCommandProtocolVersion)
+		require.Equal(t, gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V23, ProtoOSUpdateCommandProtocolVersion)
 	})
 
-	t.Run("a V20 node is refused for ProtoOS before anything is sent", func(t *testing.T) {
+	for _, version := range []gatewaypb.CommandProtocolVersion{
+		gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V20,
+		gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V22,
+	} {
+		t.Run(version.String()+" refuses ProtoOS before dispatch", func(t *testing.T) {
+			registry := control.NewRegistry()
+			stream, err := registry.RegisterAuthenticated(7, "session", version)
+			require.NoError(t, err)
+			defer stream.Unregister()
+			miner := newTestMiner(t, registry)
+
+			for name, call := range map[string]func() error{
+				"check": func() error { return miner.CheckProtoOSUpdates(t.Context()) },
+				"begin": func() error {
+					_, err := miner.FrigateRelay().FrigateStageBegin(t.Context(), "a", protoOSTestManifest("a"))
+					return err
+				},
+				"stage": func() error {
+					_, err := miner.FrigateStagePackage(t.Context(), pkg, stage(protoOSTestManifest("a")))
+					return err
+				},
+			} {
+				err := call()
+				require.True(t, fleeterror.IsFailedPreconditionError(err), "%s: %v", name, err)
+				require.ErrorContains(t, err, ProtoOSUpdateUpgradeReason, name)
+			}
+			select {
+			case <-stream.Outgoing:
+				t.Fatal("a ProtoOS call was sent to a node that cannot run it")
+			default:
+			}
+
+			// A controller software call still goes to the same node.
+			ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+			defer cancel()
+			go func() { _, _ = miner.FrigateRelay().FrigateStageBegin(ctx, "a", frigateTestManifest("a")) }()
+			select {
+			case <-stream.Outgoing:
+			case <-time.After(time.Second):
+				t.Fatal("the node did not receive the controller software call")
+			}
+		})
+	}
+
+	t.Run("a V23 node runs the ProtoOS stage", func(t *testing.T) {
 		registry := control.NewRegistry()
-		stream, err := registry.RegisterAuthenticated(7, "v20", gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V20)
-		require.NoError(t, err)
-		defer stream.Unregister()
-		miner := newTestMiner(t, registry)
-
-		for name, call := range map[string]func() error{
-			"check": func() error { return miner.CheckProtoOSUpdates(t.Context()) },
-			"begin": func() error {
-				_, err := miner.FrigateRelay().FrigateStageBegin(t.Context(), "a", protoOSTestManifest("a"))
-				return err
-			},
-			"stage": func() error {
-				_, err := miner.FrigateStagePackage(t.Context(), pkg, stage(protoOSTestManifest("a")))
-				return err
-			},
-		} {
-			err := call()
-			require.True(t, fleeterror.IsFailedPreconditionError(err), "%s: %v", name, err)
-			require.ErrorContains(t, err, ProtoOSUpdateUpgradeReason, name)
-		}
-		select {
-		case <-stream.Outgoing:
-			t.Fatal("a ProtoOS call was sent to a node that cannot run it")
-		default:
-		}
-
-		// A controller software call still goes to the same node.
-		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-		defer cancel()
-		go func() { _, _ = miner.FrigateRelay().FrigateStageBegin(ctx, "a", frigateTestManifest("a")) }()
-		select {
-		case <-stream.Outgoing:
-		case <-time.After(time.Second):
-			t.Fatal("a controller software call was not sent to a V20 node")
-		}
-	})
-
-	t.Run("a V22 node runs the ProtoOS stage", func(t *testing.T) {
-		registry := control.NewRegistry()
-		stream, err := registry.RegisterAuthenticated(7, "v22", ProtoOSUpdateCommandProtocolVersion)
+		stream, err := registry.RegisterAuthenticated(7, "v23", ProtoOSUpdateCommandProtocolVersion)
 		require.NoError(t, err)
 		defer stream.Unregister()
 		require.NoError(t, newTestMiner(t, registry).CheckProtoOSUpdates(t.Context()))

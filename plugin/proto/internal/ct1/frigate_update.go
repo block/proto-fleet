@@ -177,7 +177,7 @@ func (c *Client) frigateSupport(ctx context.Context) supportResult {
 func protoOSSupportFromWire(wire *mdk.GetServerUpdateSupportResponse) sdk.FrigateProtoOSSupport {
 	job := wire.GetProtoOsJob()
 	return sdk.FrigateProtoOSSupport{
-		SelfSupported: wire.GetProtoOsSelfSupported(),
+		SelfSupported: wire.GetProtoOsSelfSupported() && wire.GetProtoOsSignedPackages(),
 		// proto_os_support_message explains the Flotilla path, which Fleet
 		// does not use, so it is never a fallback for an empty reason.
 		SupportMessage:      wire.GetProtoOsSelfSupportMessage(),

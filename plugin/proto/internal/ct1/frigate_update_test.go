@@ -463,6 +463,7 @@ func TestFrigateSupportReportsProtoOSState(t *testing.T) {
 	d, a, b := updatePair(t)
 	a.mu.Lock()
 	a.support.ProtoOsSelfSupported = true
+	a.support.ProtoOsSignedPackages = true
 	a.support.ProtoOsInstalledVersion = "0.6.2~internal.14"
 	a.support.ProtoOsReleaseRepositories = []string{"block/proto-fleet"}
 	a.support.ProtoOsServed = &mdk.ProtoOSBundleStatus{Source: mdk.ProtoOSBundleSource_PROTO_OS_BUNDLE_SOURCE_PACKAGE, ReleaseTag: "v0.6.2-internal.14"}
@@ -490,6 +491,11 @@ func TestFrigateSupportReportsProtoOSState(t *testing.T) {
 	require.Equal(t, "UPDATE_UNAUTHENTICATED", supports[1].ProtoOS.SupportReason)
 	require.Equal(t, sdk.FrigateProtoOSBundleUnknown, supports[1].ProtoOS.Served.Source, "an unknown source is not dropped")
 	require.Equal(t, sdk.FrigateProtoOSJobUnknown, supports[1].ProtoOS.Job.State, "an unknown state is not dropped")
+}
+
+func TestProtoOSSupportRequiresSignatureVerification(t *testing.T) {
+	wire := &mdk.GetServerUpdateSupportResponse{ProtoOsSelfSupported: true}
+	require.False(t, protoOSSupportFromWire(wire).SelfSupported)
 }
 
 func TestFrigateSupportNeverReportsTheFlotillaReason(t *testing.T) {

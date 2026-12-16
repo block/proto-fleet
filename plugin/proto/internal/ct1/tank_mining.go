@@ -88,7 +88,8 @@ func (d *Device) setScopedMining(ctx context.Context, positions []int32, targets
 }
 
 // verifiedWriteClient selects the write backend and confirms it still serves
-// the paired container. Callers must hold writeMu.
+// the paired container. Callers that depend on a consistent read and write
+// hold writeMu across both operations.
 func (d *Device) verifiedWriteClient(ctx context.Context) (*Client, error) {
 	c, err := d.selectClient(ctx, true)
 	if err != nil {

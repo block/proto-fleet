@@ -5,9 +5,9 @@ import { newUUID } from "@/shared/utils/uuid";
 export const newFrigateJobId = newUUID;
 
 /**
- * A Frigate release as published: the Debian package plus its signed release statement. ProtoOS only checks that the
- * three files agree with each other and with the controllers. The controllers verify the signature against their own
- * trusted keys when the update starts, and that is the trust decision.
+ * A controller software release includes the Debian package, release statement, and signature.
+ * ProtoOS checks that the three files agree with each other and with the controllers.
+ * The controllers verify the signature against their trusted keys when the update starts.
  */
 export interface FrigatePackage {
   deb: File;
@@ -147,7 +147,7 @@ export interface FrigateRollout {
   releaseKeyId: string;
   retryable: boolean;
   cancellable: boolean;
-  /** When Frigate last changed this rollout, in milliseconds. */
+  /** When the controller software last changed this rollout, in milliseconds. */
   updatedAt?: number;
   problem?: FrigateUpdateProblem;
   nextStep?: string;
@@ -157,13 +157,13 @@ export interface FrigateRollout {
 export interface FrigateUpdateStatus {
   /** Absent when the controllers have no rollout with that job id (or none at all). */
   rollout?: FrigateRollout;
-  /** Frigate is stopped for the update and its maintenance service answered. */
+  /** The maintenance service answered while the controller software was stopped for the update. */
   servedByMaintenance: boolean;
 }
 
 /**
- * The controller answered with a failure. `code` is Frigate's reason, or empty when it gave none. The reason is for
- * wording only: unless this is a `FrigateUpdateRefusedError`, a write may still have been applied.
+ * `code` is the reason the controller software reported, or empty if it gave none.
+ * Use the reason only for the message. Unless this is a `FrigateUpdateRefusedError`, the write might have succeeded.
  */
 export class FrigateUpdateError extends Error {
   constructor(

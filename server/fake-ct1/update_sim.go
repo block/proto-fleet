@@ -630,6 +630,7 @@ func (s *updateSim) supportFor(instanceID, bearer string) (*mdk.GetServerUpdateS
 		TrustedReleaseKeyIds:       keys,
 		SelfCoordinationSupported:  !s.cfg.Faults.SelfCoordinationUnsupported,
 		RemoteTriggerAllowed:       !s.cfg.Faults.RemoteTriggerDisabled,
+		ProtoOsSignedPackages:      true,
 		ProtoOsSelfSupported:       !s.cfg.Faults.ProtoOSSelfUnsupported && authReason == "",
 		ProtoOsSupportMessage:      s.protoOSSupportMessageLocked(),
 		ProtoOsSelfSupportMessage:  authMessage,

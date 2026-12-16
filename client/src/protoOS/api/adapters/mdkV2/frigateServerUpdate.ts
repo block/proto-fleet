@@ -32,7 +32,7 @@ import { CONTAINER_REFUSAL_CODES } from "./writeErrors";
 
 export type ServerUpdateClient = Client<typeof ServerUpdateService>;
 
-// Frigate's limits for a self-coordinated package (frigateupdate.Stager).
+// Controller software limits for a self-coordinated package (frigateupdate.Stager).
 const CHUNK_BYTES = 1024 * 1024;
 const MAX_PACKAGE_BYTES = 512 * 1024 * 1024;
 const MAX_STATEMENT_BYTES = 64 * 1024;
@@ -80,8 +80,8 @@ function refusalReason(error: ConnectError): string {
 
 /**
  * Whether a write was refused is decided by the gRPC code alone, with the same codes as the other container writes.
- * Frigate also attaches a reason when it can't tell whether its write landed (a failed etcd commit is `Unavailable`
- * with `UPDATE_ETCD_UNAVAILABLE`), so a reason only words the failure.
+ * The controller software can report a reason even when the write outcome is unknown.
+ * For example, a failed etcd commit returns `Unavailable` with `UPDATE_ETCD_UNAVAILABLE`.
  */
 function updateError(error: unknown, signal?: AbortSignal | null): unknown {
   if (signal?.aborted) return signal.reason;
@@ -359,8 +359,8 @@ export function createFrigateServerUpdate(
       }
       for (const support of supports) blockers.push(...supportBlockers(support, pkg));
       if (pkg) {
-        // Frigate installs only a strict upgrade on each controller, so one that already runs the release blocks the
-        // update for both.
+        // The controller software accepts only a newer release. If either controller already runs this release,
+        // the update cannot start on either one.
         const current = supports.filter((support) => support.runningVersion === pkg.version);
         if (current.length && current.length === (local.peerInstanceId ? 2 : 1))
           blockers.push(`The controllers already run version ${pkg.version}.`);
@@ -478,7 +478,7 @@ export function createFrigateServerUpdate(
       const kept = failures.filter(
         (result) => result && !(result.failure instanceof FrigateUpdateRefusedError && !result.failure.code),
       ) as { instanceId: string; failure: unknown }[];
-      // The job started after all, so its package is in use: Frigate says to cancel the update instead.
+      // The job started and uses the package. The controller software requires cancellation instead.
       const active = kept.find(
         ({ failure }) => failure instanceof FrigateUpdateError && failure.code === "UPDATE_ACTIVE_JOB",
       );

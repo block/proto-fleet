@@ -5,7 +5,7 @@ export { ETCD_UNHEALTHY };
 export const REMOTE_TRIGGER_DISABLED =
   "Software updates through the controller API are turned off for this container. Set update.allow_remote_trigger to true in the controller configuration, then check again.";
 
-// Frigate's codes as Fleet shows them too, plus the ones whose next step is specific to this dialog.
+// Controller software messages shared with Fleet, plus the next steps specific to this dialog.
 const CODE_TEXT: Record<string, string> = {
   ...FRIGATE_UPDATE_MESSAGES_BY_CODE,
   REMOTE_TRIGGER_DISABLED,

@@ -106,7 +106,7 @@ export interface FirmwareServiceAbortFirmwareArtifactUploadParams {
 
 export interface FirmwareServiceCancelFirmwareUpdateParams {
   /**
-   * server_id optionally selects which Proto container firmware node owns task_id. Empty means
+   * server_id optionally selects which controller software instance owns task_id. Empty means
    * the connected node, preserving pre-cluster behavior.
    */
   serverId?: string;
@@ -119,7 +119,7 @@ export interface FirmwareServiceCommitFirmwareArtifactUploadParams {
 
 export interface FirmwareServiceGetFirmwareUpdateParams {
   /**
-   * server_id optionally selects which Proto container firmware node owns task_id. Empty means
+   * server_id optionally selects which controller software instance owns task_id. Empty means
    * the connected node, preserving pre-cluster behavior.
    */
   serverId?: string;
@@ -179,6 +179,48 @@ export interface HashboardServiceGetHashboardParams {
 
 export interface HashboardServiceGetRecoveryEvidenceParams {
   evidenceId: string;
+}
+
+export interface HashboardServiceListHashboardEventsParams {
+  /** @format date-time */
+  "window.end"?: string;
+  /** @format date-time */
+  "window.start"?: string;
+  /**
+   * identifiers selects CT1 hashboards by MAC address or serial number, at
+   * most 320. Empty selects every board this container knows, of which at
+   * most 320 are read.
+   */
+  identifiers?: string[];
+  /**
+   * limit bounds the events returned, newest first. The server defaults it
+   * to 100 and caps it at 500.
+   * @format int64
+   */
+  limit?: number;
+  /**
+   * types keeps only these kinds; empty keeps every kind. Kinds are applied
+   * before limit, so matched counts only kept events.
+   *
+   *  - HASHBOARD_EVENT_TYPE_STACK_DROPOUT: A stack that hashed earlier in the mining session, at session start or
+   * after joining later, stopped hashing.
+   *  - HASHBOARD_EVENT_TYPE_READY_RECOVERY: A bounded READY recovery episode; see HashboardEvent.recovery_episode.
+   *  - HASHBOARD_EVENT_TYPE_POWER_RECOVERY: An automatic PDU power-recovery cycle or capture-only notice that named
+   * this board as a trigger; see HashboardEvent.recovery_episode.
+   *  - HASHBOARD_EVENT_TYPE_FIRMWARE_FLASH: A hashboard firmware flash outcome; see HashboardEvent.firmware_flash.
+   */
+  types?: (
+    | "HASHBOARD_EVENT_TYPE_UNSPECIFIED"
+    | "HASHBOARD_EVENT_TYPE_MINING_STATE_CHANGE"
+    | "HASHBOARD_EVENT_TYPE_ERROR"
+    | "HASHBOARD_EVENT_TYPE_WARNING"
+    | "HASHBOARD_EVENT_TYPE_ISOLATION"
+    | "HASHBOARD_EVENT_TYPE_LAST_SHUTDOWN"
+    | "HASHBOARD_EVENT_TYPE_STACK_DROPOUT"
+    | "HASHBOARD_EVENT_TYPE_READY_RECOVERY"
+    | "HASHBOARD_EVENT_TYPE_POWER_RECOVERY"
+    | "HASHBOARD_EVENT_TYPE_FIRMWARE_FLASH"
+  )[];
 }
 
 export interface HashboardServiceListRecoveryEvidenceParams {
@@ -250,6 +292,10 @@ export interface MiningGroupServiceDeleteMiningGroupParams {
   idempotencyKey?: string;
 }
 
+export interface MiningGroupServiceGetMiningGroupBoardPreviousOwnershipParams {
+  macAddress: string;
+}
+
 export interface MiningGroupServiceGetMiningGroupOperationParams {
   id: string;
 }
@@ -273,6 +319,19 @@ export interface MiningGroupServiceListMiningGroupMembershipsParams {
 }
 
 export interface MiningGroupServiceListMiningGroupPoolsParams {
+  groupId: string;
+}
+
+export interface MiningGroupServicePrepareMiningGroupBoardRemovalBody {
+  /** @format int64 */
+  expectedGroupRevision?: string;
+  /** @format int64 */
+  expectedMembershipGeneration?: string;
+  idempotencyKey?: string;
+  macAddress?: string;
+}
+
+export interface MiningGroupServicePrepareMiningGroupBoardRemovalParams {
   groupId: string;
 }
 
@@ -469,7 +528,7 @@ export interface PowerServiceSetContainerControlBody {
   /** enabled selects the target state: true starts/enables, false stops/disables. */
   enabled?: boolean;
   /**
-   * Deprecated compatibility bit for Proto container firmware versions that enforced
+   * Deprecated compatibility bit for controller software versions that enforced
    * application-side plant safety policy. Current servers ignore it.
    */
   force?: boolean;
@@ -483,7 +542,7 @@ export interface PowerServiceSetContainerControlParams {
 /** SetContainerSetpointRequest writes one analog container setpoint. */
 export interface PowerServiceSetContainerSetpointBody {
   /**
-   * Deprecated compatibility bit for Proto container firmware versions that enforced
+   * Deprecated compatibility bit for controller software versions that enforced
    * application-side plant safety policy. Current servers ignore it.
    */
   force?: boolean;
@@ -503,7 +562,7 @@ export interface PowerServiceSetContainerSetpointParams {
 export interface PowerServiceSetPowerFeedStateBody {
   disabled?: boolean;
   /**
-   * Deprecated compatibility bit for Proto container firmware versions that enforced
+   * Deprecated compatibility bit for controller software versions that enforced
    * application-side plant safety policy. Current servers ignore it.
    */
   force?: boolean;
@@ -700,6 +759,24 @@ export interface RunInServiceDownloadHashboardRunInResultsParams {
 }
 
 export interface RunInServiceGetHashboardRunInStatusParams {
+  /**
+   * point_results_page_size, when greater than zero, asks for one page of
+   * the task's point results in canonical order (point index, then board
+   * MAC address). The server returns at most 512 results and at most 48 KiB
+   * of encoded results per page, whichever is reached first, and at least
+   * one result while any remain. Zero keeps the unpaged answer, which is
+   * capped at 2048 results and 256 KiB and sets point_results_truncated when
+   * the cap dropped results.
+   * @format int64
+   */
+  pointResultsPageSize?: number;
+  /**
+   * point_results_page_token continues from a previous page's
+   * point_results_next_page_token. It is opaque, and a server refuses it
+   * with ABORTED when the task's point results no longer match the digest
+   * the token was issued for.
+   */
+  pointResultsPageToken?: string;
   /** Blank preserves the legacy local-only lookup during rolling deployment. */
   serverId?: string;
   taskId: string;
@@ -778,6 +855,33 @@ export interface TelemetryServiceGetHashboardLifetimeParams {
   identifier: string;
 }
 
+export interface TelemetryServiceGetHashboardStatesAsOfParams {
+  /**
+   * asic_count_max_age_seconds is how far before at the ASIC snapshot may lie,
+   * 1 to 3600; 0 means 900. The controller software writes a durable ASIC snapshot of each
+   * mining board every collection.asic_snapshot_interval (10 minutes by
+   * default).
+   * @format int64
+   */
+  asicCountMaxAgeSeconds?: number;
+  /**
+   * at is the moment to read; a sample recorded at or before it answers.
+   * @format date-time
+   */
+  at?: string;
+  /**
+   * identifiers are CT1 MAC addresses or serial numbers, at most 320. A
+   * repeated identifier is answered once.
+   */
+  identifiers?: string[];
+  /**
+   * state_max_age_seconds is how far before at the health sample may lie,
+   * 1 to 3600; 0 means 300.
+   * @format int64
+   */
+  stateMaxAgeSeconds?: number;
+}
+
 export interface TelemetryServiceGetShareQualityParams {
   /**
    * identifier is an optional CT1 MAC address or R2 serial number that
@@ -785,6 +889,11 @@ export interface TelemetryServiceGetShareQualityParams {
    * pool and is not a pool name.
    */
   identifier?: string;
+  /**
+   * Opt in to by_mining_group. The default false keeps the response and its
+   * database cost unchanged for existing callers.
+   */
+  includeMiningGroups?: boolean;
   /** @default "SHARE_QUALITY_WINDOW_UNSPECIFIED" */
   window?:
     | "SHARE_QUALITY_WINDOW_UNSPECIFIED"
@@ -852,13 +961,20 @@ export interface TelemetryServiceQueryShareQualityHistoryParams {
     | "BUCKET_SIZE_15M"
     | "BUCKET_SIZE_1H"
     | "BUCKET_SIZE_1D";
-  /** @default "SHARE_QUALITY_HISTORY_GROUPING_UNSPECIFIED" */
+  /**
+   *  - SHARE_QUALITY_HISTORY_GROUPING_MINING_GROUP: Rows per hosted mining group, keyed by group ID, from the hourly group
+   * share rollup. It does not accept identifier or pool_id.
+   * @default "SHARE_QUALITY_HISTORY_GROUPING_UNSPECIFIED"
+   */
   grouping?:
     | "SHARE_QUALITY_HISTORY_GROUPING_UNSPECIFIED"
     | "SHARE_QUALITY_HISTORY_GROUPING_TOTAL"
     | "SHARE_QUALITY_HISTORY_GROUPING_BOARD"
-    | "SHARE_QUALITY_HISTORY_GROUPING_POOL";
+    | "SHARE_QUALITY_HISTORY_GROUPING_POOL"
+    | "SHARE_QUALITY_HISTORY_GROUPING_MINING_GROUP";
   identifier?: string;
+  /** Restricts SHARE_QUALITY_HISTORY_GROUPING_MINING_GROUP to one group. */
+  miningGroupId?: string;
   /** @format int32 */
   poolId?: number;
 }
@@ -921,6 +1037,32 @@ export interface TelemetryServiceQueryTimeSeriesParams {
    * separate from the board sensors that TEMPERATURE aggregates. Without an
    * identifier the buckets pool every reporting board. It has no hourly
    * rollup, so it is retained only in the raw tier.
+   *  - TIME_SERIES_METRIC_HASHRATE_IDEAL: Each board's firmware-reported ideal hashrate: what its ASICs should hash
+   * at their current frequencies. It is read from the same health samples as
+   * HASHRATE and sums across boards the same way, so a bucket of the two
+   * divides readings of one sample set. A board that is not mining reports an
+   * ideal of zero. It has no hourly rollup, so it is retained only in the raw
+   * tier; a controller software release without it refuses the metric.
+   *  - TIME_SERIES_METRIC_UECC_ERRORS: Uncorrectable ECC errors per bucket, summed over ASICs and all three UECC
+   * counters, from opt-in ASIC debug-health samples. A sample's delta counts
+   * in the bucket of the sample; samples without a delta (a new debug-health
+   * session, a counter reset, a first baseline) and samples whose baseline
+   * precedes the board's previous sample count nothing, so a counter reset is
+   * never a negative delta. avg, min and max all carry the bucket's sum, count
+   * is the ASIC samples counted, reporting contributors are boards with a
+   * counted delta and expected contributors are boards with any sample in the
+   * bucket. A bucket with no counted delta is omitted. A controller software instance that does not
+   * sample ASIC debug health refuses the metric with FAILED_PRECONDITION; a
+   * release without it refuses it as an unknown metric.
+   *  - TIME_SERIES_METRIC_FIRMWARE_RESTARTS: Firmware restarts per bucket, detected from health-row firmware uptimes by
+   * the same rule as HashboardFirmwareRestarts and dated by the estimated boot
+   * time. A restart is counted once, whatever the bucket width, so the sums
+   * never go negative across a restart or power cycle. avg, min and max all
+   * carry the bucket's count, count is the health samples read (at least one
+   * when the bucket holds a restart), reporting contributors are boards with a
+   * known uptime or a restart in the bucket. A bucket with neither is omitted,
+   * and a bucket with uptimes and no restart is a measured zero. A release
+   * without it refuses it as an unknown metric.
    * @default "TIME_SERIES_METRIC_UNSPECIFIED"
    */
   metric?:
@@ -985,7 +1127,10 @@ export interface TelemetryServiceQueryTimeSeriesParams {
     | "TIME_SERIES_METRIC_PLANT_INSIDE_AMBIENT_HUMIDITY"
     | "TIME_SERIES_METRIC_PLANT_OUTSIDE_AMBIENT_TEMPERATURE"
     | "TIME_SERIES_METRIC_PLANT_OUTSIDE_AMBIENT_HUMIDITY"
-    | "TIME_SERIES_METRIC_ASIC_TEMPERATURE";
+    | "TIME_SERIES_METRIC_ASIC_TEMPERATURE"
+    | "TIME_SERIES_METRIC_HASHRATE_IDEAL"
+    | "TIME_SERIES_METRIC_UECC_ERRORS"
+    | "TIME_SERIES_METRIC_FIRMWARE_RESTARTS";
 }
 
 export interface TelemetryServiceStreamAsicHealthParams {
@@ -1014,7 +1159,7 @@ export interface V2ASIC {
   /**
    * debug_health is the newest sampled production debug-health observation
    * for this ASIC from the shared database, which may have been recorded by
-   * either HA node. It is absent when the Proto container firmware node serving this request
+   * either HA node. It is absent when the controller software instance serving this request
    * has opt-in production debug-health capture disabled (even if its HA peer
    * captures the board), when firmware does not publish debug-health frames,
    * when no sample is newer than three sample intervals, or when the newest
@@ -1091,7 +1236,7 @@ export interface V2ASICDebugHealth {
   /** ecc_total holds the cumulative firmware counters at observed_at. */
   eccTotal?: V2ASICECCCounters;
   /**
-   * observed_at is when Proto container firmware accepted the sampled firmware frame.
+   * observed_at is when the controller software accepted the sampled firmware frame.
    * @format date-time
    */
   observedAt?: string;
@@ -1589,7 +1734,7 @@ export interface V2ContainerSetpoint {
   /** @format double */
   max?: number;
   /**
-   * Documented PLC range metadata for operator display. Proto container firmware does not use
+   * Documented PLC range metadata for operator display. The controller software does not use
    * these values as an application-side write limit.
    * @format double
    */
@@ -2171,7 +2316,7 @@ export interface V2FirmwareUpdate {
    */
   options?: V2FirmwareUpdateOptions;
   /**
-   * server_id is the CT1 Proto container firmware node that owns this update job. It is empty
+   * server_id is the CT1 controller software instance that owns this update job. It is empty
    * for R2, whose singleton device service already identifies the owner.
    */
   serverId?: string;
@@ -2344,7 +2489,7 @@ export interface V2GetContainerControlsResponse {
 export interface V2GetContainerHealthResponse {
   /**
    * Whether the controller can honor PowerService.MuteContainerAlarm on its
-   * active command path, reported with live plant telemetry. Older Proto container firmware
+   * active command path, reported with live plant telemetry. Older controller software
    * releases omit it; consumers then keep assuming mute is supported.
    */
   alarmMuteSupported?: boolean;
@@ -2450,6 +2595,12 @@ export interface V2GetHashboardEventsResponse {
    * covered by the returned events.
    */
   effectiveWindow?: V2TimeRange;
+  /**
+   * event_sources reports which recovery and firmware flash sources the
+   * server read and whether each is complete. Older servers leave it unset,
+   * which means recovery and flash events are not reported at all.
+   */
+  eventSources?: V2HashboardEventSources;
   events?: V2HashboardEvent[];
   /** mac_address is the legacy CT1 identity and is empty for R2. */
   macAddress?: string;
@@ -2460,6 +2611,17 @@ export interface V2GetHashboardEventsResponse {
    * @format int64
    */
   slot?: number;
+  /**
+   * stack_dropout_episodes is true when the stack-dropout events are complete
+   * episodes: each carries stack_dropout_cleared_at once it ended, and
+   * dropouts detected before the window that were still active at its start
+   * are included, so a reader can tell which stacks were missing at any
+   * moment inside the window. Older servers leave it false. A current server
+   * also leaves it false when a bounded read may have dropped episodes; the
+   * events it did return still carry their cleared times and may include
+   * episodes detected before the window, but the set is not complete.
+   */
+  stackDropoutEpisodes?: boolean;
 }
 
 /**
@@ -2543,6 +2705,22 @@ export interface V2GetHashboardRunInStatusResponse {
   task?: V2HashboardRunInTask;
 }
 
+/**
+ * GetHashboardStatesAsOfResponse answers every requested identifier once, in
+ * request order.
+ */
+export interface V2GetHashboardStatesAsOfResponse {
+  /** @format int64 */
+  asicCountMaxAgeSeconds?: number;
+  boards?: V2HashboardStateAsOf[];
+  /**
+   * state_max_age_seconds and asic_count_max_age_seconds are the age limits
+   * applied.
+   * @format int64
+   */
+  stateMaxAgeSeconds?: number;
+}
+
 /** GetLogsResponse contains a single log entry from the stream. */
 export interface V2GetLogsResponse {
   component?: string;
@@ -2559,6 +2737,15 @@ export interface V2GetManagedOperationalPolicyResponse {
 
 export interface V2GetManufacturingSelfTestResponse {
   test?: V2ManufacturingSelfTest;
+}
+
+export interface V2GetMiningGroupBoardPreviousOwnershipResponse {
+  /** @format date-time */
+  closedAt?: string;
+  groupId?: string;
+  macAddress?: string;
+  /** @format int64 */
+  membershipGeneration?: string;
 }
 
 export interface V2GetMiningGroupCapabilityResponse {
@@ -2626,7 +2813,10 @@ export interface V2GetMiningStatusResponse {
    * @format double
    */
   power?: number;
-  /** @format double */
+  /**
+   * Fraction accepted among recent pool share outcomes. CT1 excludes local submit failures.
+   * @format double
+   */
   shareAcceptanceRate?: number;
   /** @format int32 */
   totalBoards?: number;
@@ -2706,7 +2896,21 @@ export interface V2GetSSHConfigResponse {
 
 export interface V2GetShareQualityResponse {
   byBoard?: V2ShareQualityStats[];
+  /**
+   * Per hosted mining group share results over the window, from the group
+   * each share's work was issued for (recorded only while hosting is
+   * enabled). Every HA node's shares are counted. Populated only when
+   * include_mining_groups was requested; a group with no recorded share in
+   * the window is absent.
+   */
+  byMiningGroup?: V2ShareQualityStats[];
   byPool?: V2ShareQualityStats[];
+  /**
+   * mining_groups_reported is true when this server honored
+   * include_mining_groups. False means by_mining_group is not available, not
+   * that no group recorded a share.
+   */
+  miningGroupsReported?: boolean;
   /**
    * ShareQualityStats contains share acceptance metrics for a single grouping.
    * key is the CT1 MAC address for by_board entries, the pool name for by_pool
@@ -2739,6 +2943,20 @@ export interface V2GetSystemStatusResponse {
 
 export interface V2GetTargetPowerResponse {
   balanceBays?: boolean;
+  /**
+   * curtailment_percent is the percentage of curtailment_reference_watts that
+   * produced watts, present only while the effective target comes from a
+   * percentage (an MQTT curtailment source) rather than a watt setting. A
+   * controller software version that does not report it omits it, which means not reported.
+   * @format double
+   */
+  curtailmentPercent?: number;
+  /**
+   * curtailment_reference_watts is the 100 percent reference the percentage
+   * is applied to, present together with curtailment_percent.
+   * @format double
+   */
+  curtailmentReferenceWatts?: number;
   /** @format double */
   defaultWatts?: number;
   hashOnDisconnect?: boolean;
@@ -2812,7 +3030,7 @@ export interface V2HAMember {
    * @format date-time
    */
   lastSeenAt?: string;
-  /** Local reports whether this member runs on the reporting Proto container firmware host. */
+  /** Local reports whether this member runs on the reporting controller software host. */
   local?: boolean;
   /**
    * Name is the etcd member name, or the configured witness name when etcd
@@ -2833,7 +3051,7 @@ export interface V2HAMember {
   /**
    * HAMemberRole identifies why a host participates in the HA control plane.
    *
-   *  - HA_MEMBER_ROLE_FRIGATE: HA_MEMBER_ROLE_FRIGATE is a Proto container firmware control-server peer.
+   *  - HA_MEMBER_ROLE_FRIGATE: HA_MEMBER_ROLE_FRIGATE is a peer that runs the controller software.
    *  - HA_MEMBER_ROLE_WITNESS: HA_MEMBER_ROLE_WITNESS is an etcd-only voting witness.
    */
   role?: V2HAMemberRole;
@@ -2847,7 +3065,7 @@ export interface V2HAMember {
 /**
  * HAMemberRole identifies why a host participates in the HA control plane.
  *
- *  - HA_MEMBER_ROLE_FRIGATE: HA_MEMBER_ROLE_FRIGATE is a Proto container firmware control-server peer.
+ *  - HA_MEMBER_ROLE_FRIGATE: HA_MEMBER_ROLE_FRIGATE is a peer that runs the controller software.
  *  - HA_MEMBER_ROLE_WITNESS: HA_MEMBER_ROLE_WITNESS is an etcd-only voting witness.
  * @default "HA_MEMBER_ROLE_UNSPECIFIED"
  */
@@ -2871,7 +3089,7 @@ export interface V2HAMemberStatus {
   haRole?: V2HARole;
   hostname?: string;
   /**
-   * Id is the configured Proto container firmware server ID or provisioned witness name.
+   * Id is the configured controller software server ID or provisioned witness name.
    * The pair (kind, id) identifies a member; etcd names are separate.
    */
   id?: string;
@@ -2881,7 +3099,7 @@ export interface V2HAMemberStatus {
   /**
    * HAMemberRole identifies why a host participates in the HA control plane.
    *
-   *  - HA_MEMBER_ROLE_FRIGATE: HA_MEMBER_ROLE_FRIGATE is a Proto container firmware control-server peer.
+   *  - HA_MEMBER_ROLE_FRIGATE: HA_MEMBER_ROLE_FRIGATE is a peer that runs the controller software.
    *  - HA_MEMBER_ROLE_WITNESS: HA_MEMBER_ROLE_WITNESS is an etcd-only voting witness.
    */
   kind?: V2HAMemberRole;
@@ -2937,7 +3155,7 @@ export enum V2HARecoveryPhase {
 }
 
 /**
- * HARecoveryState describes whether this Proto container firmware process has returned to a
+ * HARecoveryState describes whether this controller software process has returned to a
  * trustworthy steady state after a Patroni primary transition.
  * @default "HA_RECOVERY_STATE_UNSPECIFIED"
  */
@@ -2972,7 +3190,7 @@ export interface V2HARecoveryStatus {
   /** @format date-time */
   startedAt?: string;
   /**
-   * HARecoveryState describes whether this Proto container firmware process has returned to a
+   * HARecoveryState describes whether this controller software process has returned to a
    * trustworthy steady state after a Patroni primary transition.
    */
   state?: V2HARecoveryState;
@@ -3074,6 +3292,13 @@ export interface V2Hashboard {
    */
   asicBin?: string;
   asicModel?: string;
+  /**
+   * asic_silicon summarizes the board's persisted per-ASIC eFuse identity by
+   * lot and wafer. It is read from shared storage, so peer-owned boards carry
+   * it too. Absent means no identity has been persisted for the board, or the
+   * controller software predates the field; it never means zero ASICs.
+   */
+  asicSilicon?: V2HashboardASICSilicon;
   chipId?: string;
   /** @format int64 */
   expectedAsicCount?: number;
@@ -3153,10 +3378,10 @@ export interface V2HashboardASICErrorState {
    */
   id?: number;
   /**
-   * PhysicalPosition is the owning Proto container firmware's mapping of id onto the board's
+   * PhysicalPosition is the owning controller software instance's mapping of id onto the board's
    * physical ASIC layout at capture time. Its index uses the same physical
    * index space as ASIC.index. It is absent when the layout could not
-   * resolve id unambiguously, from older Proto container firmware releases, and for latched
+   * resolve id unambiguously, from older controller software releases, and for latched
    * last-shutdown errors whose firmware topology may predate the current one.
    */
   physicalPosition?: V2HashboardASICPhysicalPosition;
@@ -3203,6 +3428,49 @@ export interface V2HashboardASICPhysicalPosition {
 }
 
 /**
+ * HashboardASICSilicon is a bounded board-level summary of decoded ASIC eFuse
+ * identity. Lot and wafer identifiers are silicon identity and are comparable
+ * across boards and containers.
+ */
+export interface V2HashboardASICSilicon {
+  /**
+   * distinct_lot_count and distinct_wafer_count count every lot and every
+   * lot-qualified wafer among the identified ASICs.
+   * @format int64
+   */
+  distinctLotCount?: number;
+  /** @format int64 */
+  distinctWaferCount?: number;
+  /**
+   * dominant_lot_asic_count is how many identified ASICs came from that lot.
+   * @format int64
+   */
+  dominantLotAsicCount?: number;
+  /**
+   * dominant_lot_id is the lot holding the most identified ASICs, ties broken
+   * by the lexically smallest lot.
+   */
+  dominantLotId?: string;
+  /**
+   * identified_asic_count counts persisted ASICs whose identity is valid and
+   * names a lot.
+   * @format int64
+   */
+  identifiedAsicCount?: number;
+  /**
+   * recorded_asic_count counts every persisted ASIC row for the board,
+   * including invalid ones.
+   * @format int64
+   */
+  recordedAsicCount?: number;
+  /**
+   * wafers lists the lot-qualified wafers with the most identified ASICs, most
+   * first, at most eight. The first entry is the dominant wafer.
+   */
+  wafers?: V2HashboardASICWafer[];
+}
+
+/**
  * HashboardASICThermalThrottleHealth is one firmware-reported FMargin
  * thermal-throttle snapshot. quarantined_asic_ids are compact firmware ASIC
  * identities and must be joined through ASIC.compact_index before display.
@@ -3213,15 +3481,23 @@ export interface V2HashboardASICThermalThrottleHealth {
   quarantinedAsicIds?: number[];
 }
 
+/** HashboardASICWafer is one lot-qualified wafer's share of a board's ASICs. */
+export interface V2HashboardASICWafer {
+  /** @format int64 */
+  asicCount?: number;
+  lotId?: string;
+  waferId?: string;
+}
+
 /**
- * HashboardErrorCause identifies a firmware-reported or Proto container firmware-derived
- * hashboard error or warning cause.
+ * HashboardErrorCause identifies the cause of a hashboard error or warning.
+ * Firmware reports the cause or the controller software derives it.
  *
- *  - HASHBOARD_ERROR_CAUSE_ASIC_THERMAL_THROTTLING: Proto container firmware derives thermal throttling from asic_thermal_throttle; firmware
+ *  - HASHBOARD_ERROR_CAUSE_ASIC_THERMAL_THROTTLING: The controller software derives thermal throttling from asic_thermal_throttle; firmware
  * does not emit this value in its errors or warnings arrays.
  *  - HASHBOARD_ERROR_CAUSE_STACK_BRINGUP_FAILED: Firmware enumerated the stack, but it failed before it could start mining.
  *  - HASHBOARD_ERROR_CAUSE_STACK_RUNTIME_FAILED: Firmware observed a stack transition from RUNNING to FAILED.
- *  - HASHBOARD_ERROR_CAUSE_STACK_DROPOUT: Proto container firmware derives a stack dropout warning when a stack that hashed in the
+ *  - HASHBOARD_ERROR_CAUSE_STACK_DROPOUT: The controller software derives a stack dropout warning when a stack that hashed in the
  * current mining session, whether enumerated at session start or joining
  * later, stops hashing while other stacks continue. The warning clears when
  * the stack hashes again. Firmware does not emit this value; it sits outside
@@ -3278,6 +3554,8 @@ export interface V2HashboardEvent {
   count?: number;
   /** human-readable summary. */
   detail?: string;
+  /** firmware_flash describes FIRMWARE_FLASH events. */
+  firmwareFlash?: V2HashboardFirmwareFlash;
   /** state-change only. */
   fromState?: V2MiningState;
   /** isolation only. */
@@ -3290,10 +3568,26 @@ export interface V2HashboardEvent {
    */
   lastSeen?: string;
   /**
+   * recovery_episode describes READY_RECOVERY and POWER_RECOVERY events. It
+   * carries only that an episode happened, its causes, attempt count and
+   * outcome; recovery evidence payloads are never included.
+   */
+  recoveryEpisode?: V2HashboardRecoveryEpisode;
+  /**
    * raw zero-based firmware stack index, when reported.
    * @format int64
    */
   stack?: number;
+  /**
+   * stack_dropout_cleared_at is when a stack-dropout episode ended because the
+   * stack hashed again. It is unset while the episode is still active, and on
+   * every event from an older server that predates
+   * GetHashboardEventsResponse.stack_dropout_episodes. A server that knows the
+   * field sets it on every cleared episode it returns, even when a bounded
+   * read truncated the result and stack_dropout_episodes is false.
+   * @format date-time
+   */
+  stackDropoutClearedAt?: string;
   /**
    * For aggregated cause events, first-seen time.
    * @format date-time
@@ -3306,8 +3600,49 @@ export interface V2HashboardEvent {
    *
    *  - HASHBOARD_EVENT_TYPE_STACK_DROPOUT: A stack that hashed earlier in the mining session, at session start or
    * after joining later, stopped hashing.
+   *  - HASHBOARD_EVENT_TYPE_READY_RECOVERY: A bounded READY recovery episode; see HashboardEvent.recovery_episode.
+   *  - HASHBOARD_EVENT_TYPE_POWER_RECOVERY: An automatic PDU power-recovery cycle or capture-only notice that named
+   * this board as a trigger; see HashboardEvent.recovery_episode.
+   *  - HASHBOARD_EVENT_TYPE_FIRMWARE_FLASH: A hashboard firmware flash outcome; see HashboardEvent.firmware_flash.
    */
   type?: V2HashboardEventType;
+}
+
+/** HashboardEventRow is one board's event in a ListHashboardEvents response. */
+export interface V2HashboardEventRow {
+  /** HashboardEvent is a single entry in a hashboard's event history. */
+  event?: V2HashboardEvent;
+  /**
+   * identifier is the requested identifier that selected the board, empty
+   * when the request selected every board.
+   */
+  identifier?: string;
+  macAddress?: string;
+}
+
+/**
+ * HashboardEventSources discloses coverage of the recovery and firmware
+ * flash events in a GetHashboardEvents response.
+ */
+export interface V2HashboardEventSources {
+  /**
+   * firmware_flashes_complete is true when every HA node's firmware job
+   * history was read and none was truncated. Job history is node-local and
+   * retention-bounded, so it is never more than what the nodes still retain.
+   */
+  firmwareFlashesComplete?: boolean;
+  /** firmware_servers_read lists the HA server IDs whose job history was read. */
+  firmwareServersRead?: string[];
+  /** firmware_servers_unavailable lists HA server IDs that could not be read. */
+  firmwareServersUnavailable?: string[];
+  /**
+   * recovery_complete is true when every recovery read succeeded without
+   * hitting its bound. Ended READY episodes are known only from retained,
+   * best-effort evidence snapshots (thirty days, ten per board), so even a
+   * complete read cannot list an ended episode whose snapshot was never
+   * captured or was already pruned.
+   */
+  recoveryComplete?: boolean;
 }
 
 /**
@@ -3315,6 +3650,10 @@ export interface V2HashboardEvent {
  *
  *  - HASHBOARD_EVENT_TYPE_STACK_DROPOUT: A stack that hashed earlier in the mining session, at session start or
  * after joining later, stopped hashing.
+ *  - HASHBOARD_EVENT_TYPE_READY_RECOVERY: A bounded READY recovery episode; see HashboardEvent.recovery_episode.
+ *  - HASHBOARD_EVENT_TYPE_POWER_RECOVERY: An automatic PDU power-recovery cycle or capture-only notice that named
+ * this board as a trigger; see HashboardEvent.recovery_episode.
+ *  - HASHBOARD_EVENT_TYPE_FIRMWARE_FLASH: A hashboard firmware flash outcome; see HashboardEvent.firmware_flash.
  * @default "HASHBOARD_EVENT_TYPE_UNSPECIFIED"
  */
 export enum V2HashboardEventType {
@@ -3325,6 +3664,64 @@ export enum V2HashboardEventType {
   HASHBOARD_EVENT_TYPE_ISOLATION = "HASHBOARD_EVENT_TYPE_ISOLATION",
   HASHBOARD_EVENT_TYPE_LAST_SHUTDOWN = "HASHBOARD_EVENT_TYPE_LAST_SHUTDOWN",
   HASHBOARD_EVENT_TYPE_STACK_DROPOUT = "HASHBOARD_EVENT_TYPE_STACK_DROPOUT",
+  HASHBOARD_EVENT_TYPE_READY_RECOVERY = "HASHBOARD_EVENT_TYPE_READY_RECOVERY",
+  HASHBOARD_EVENT_TYPE_POWER_RECOVERY = "HASHBOARD_EVENT_TYPE_POWER_RECOVERY",
+  HASHBOARD_EVENT_TYPE_FIRMWARE_FLASH = "HASHBOARD_EVENT_TYPE_FIRMWARE_FLASH",
+}
+
+/** HashboardFirmwareFlash is one board's outcome in one firmware update job. */
+export interface V2HashboardFirmwareFlash {
+  fromVersion?: string;
+  /** HashboardFirmwareFlashOutcome is the per-board result of a firmware job. */
+  outcome?: V2HashboardFirmwareFlashOutcome;
+  /** reason is the closed machine-readable failure or skip reason. */
+  reason?: string;
+  /** server_id is the HA node whose job history recorded the flash. */
+  serverId?: string;
+  taskId?: string;
+  toVersion?: string;
+}
+
+/**
+ * HashboardFirmwareFlashOutcome is the per-board result of a firmware job.
+ * @default "HASHBOARD_FIRMWARE_FLASH_OUTCOME_UNSPECIFIED"
+ */
+export enum V2HashboardFirmwareFlashOutcome {
+  HASHBOARD_FIRMWARE_FLASH_OUTCOME_UNSPECIFIED = "HASHBOARD_FIRMWARE_FLASH_OUTCOME_UNSPECIFIED",
+  HASHBOARD_FIRMWARE_FLASH_OUTCOME_IN_PROGRESS = "HASHBOARD_FIRMWARE_FLASH_OUTCOME_IN_PROGRESS",
+  HASHBOARD_FIRMWARE_FLASH_OUTCOME_SUCCEEDED = "HASHBOARD_FIRMWARE_FLASH_OUTCOME_SUCCEEDED",
+  HASHBOARD_FIRMWARE_FLASH_OUTCOME_UP_TO_DATE = "HASHBOARD_FIRMWARE_FLASH_OUTCOME_UP_TO_DATE",
+  HASHBOARD_FIRMWARE_FLASH_OUTCOME_FAILED = "HASHBOARD_FIRMWARE_FLASH_OUTCOME_FAILED",
+}
+
+/**
+ * HashboardFirmwareRestarts counts firmware restarts detected from the owner
+ * written health history: a restart is a health sample whose firmware uptime
+ * is lower than the previous sample's uptime plus the elapsed time, beyond a
+ * tolerance and excluding 32-bit uptime wraps. Several restarts between two
+ * samples count once and a restart is only seen once the board reports again,
+ * so the count is a lower bound.
+ */
+export interface V2HashboardFirmwareRestarts {
+  /**
+   * Estimated boot time of the most recent restart inside the window.
+   * @format date-time
+   */
+  lastRestartAt?: string;
+  /**
+   * Oldest and newest health samples read inside the window.
+   * @format date-time
+   */
+  observedSince?: string;
+  /** @format date-time */
+  observedUntil?: string;
+  /** @format int64 */
+  restartCount?: number;
+  /**
+   * Length of the trailing window in seconds.
+   * @format int64
+   */
+  windowSeconds?: number;
 }
 
 /** HashboardHealth contains real-time health metrics for a hashboard. */
@@ -3349,6 +3746,12 @@ export interface V2HashboardHealth {
   /** @format double */
   current?: number;
   errors?: V2HashboardHealthError[];
+  /**
+   * Firmware restarts detected from durable health rows over a trailing
+   * window. Absent until the serving node has read the whole window and from
+   * releases that do not publish it.
+   */
+  firmwareRestarts?: V2HashboardFirmwareRestarts;
   /**
    * Mean ASIC Fbest headroom in MHz, present only after firmware FMargin has
    * produced a valid sample for the current controller run.
@@ -3388,6 +3791,11 @@ export interface V2HashboardHealth {
   /** @format date-time */
   timestamp?: string;
   /**
+   * Trailing-window uncorrectable ECC summary derived from opt-in ASIC
+   * debug-health samples. Absent from releases that do not publish it.
+   */
+  ueccSummary?: V2HashboardUECCSummary;
+  /**
    * Firmware RTOS uptime in milliseconds.
    * @format uint64
    */
@@ -3404,21 +3812,21 @@ export interface V2HashboardHealth {
 }
 
 /**
- * HashboardHealthError is a firmware-reported or Proto container firmware-derived error or
- * warning.
+ * HashboardHealthError describes an error or warning that firmware reports
+ * or the controller software derives.
  */
 export interface V2HashboardHealthError {
   /** HashboardASICErrorState contains ASIC-specific detail for an error. */
   asic?: V2HashboardASICErrorState;
   /**
-   * HashboardErrorCause identifies a firmware-reported or Proto container firmware-derived
-   * hashboard error or warning cause.
+   * HashboardErrorCause identifies the cause of a hashboard error or warning.
+   * Firmware reports the cause or the controller software derives it.
    *
-   *  - HASHBOARD_ERROR_CAUSE_ASIC_THERMAL_THROTTLING: Proto container firmware derives thermal throttling from asic_thermal_throttle; firmware
+   *  - HASHBOARD_ERROR_CAUSE_ASIC_THERMAL_THROTTLING: The controller software derives thermal throttling from asic_thermal_throttle; firmware
    * does not emit this value in its errors or warnings arrays.
    *  - HASHBOARD_ERROR_CAUSE_STACK_BRINGUP_FAILED: Firmware enumerated the stack, but it failed before it could start mining.
    *  - HASHBOARD_ERROR_CAUSE_STACK_RUNTIME_FAILED: Firmware observed a stack transition from RUNNING to FAILED.
-   *  - HASHBOARD_ERROR_CAUSE_STACK_DROPOUT: Proto container firmware derives a stack dropout warning when a stack that hashed in the
+   *  - HASHBOARD_ERROR_CAUSE_STACK_DROPOUT: The controller software derives a stack dropout warning when a stack that hashed in the
    * current mining session, whether enumerated at session start or joining
    * later, stops hashing while other stacks continue. The warning clears when
    * the stack hashes again. Firmware does not emit this value; it sits outside
@@ -3463,7 +3871,7 @@ export interface V2HashboardLocation {
   expectedPowerFeedId?: string;
   /**
    * hashboard_position is the resolved one-based board position within a CT1
-   * module. Values 1-3 are displayed as HB1-HB3. It is absent when Proto container firmware
+   * module. Values 1-3 are displayed as HB1-HB3. It is absent when the controller software
    * cannot place the board safely.
    * @format int64
    */
@@ -3568,14 +3976,14 @@ export interface V2HashboardPower {
 /** HashboardRecovery is the shared HA-safe automatic READY retry state. */
 export interface V2HashboardRecovery {
   /**
-   * HashboardErrorCause identifies a firmware-reported or Proto container firmware-derived
-   * hashboard error or warning cause.
+   * HashboardErrorCause identifies the cause of a hashboard error or warning.
+   * Firmware reports the cause or the controller software derives it.
    *
-   *  - HASHBOARD_ERROR_CAUSE_ASIC_THERMAL_THROTTLING: Proto container firmware derives thermal throttling from asic_thermal_throttle; firmware
+   *  - HASHBOARD_ERROR_CAUSE_ASIC_THERMAL_THROTTLING: The controller software derives thermal throttling from asic_thermal_throttle; firmware
    * does not emit this value in its errors or warnings arrays.
    *  - HASHBOARD_ERROR_CAUSE_STACK_BRINGUP_FAILED: Firmware enumerated the stack, but it failed before it could start mining.
    *  - HASHBOARD_ERROR_CAUSE_STACK_RUNTIME_FAILED: Firmware observed a stack transition from RUNNING to FAILED.
-   *  - HASHBOARD_ERROR_CAUSE_STACK_DROPOUT: Proto container firmware derives a stack dropout warning when a stack that hashed in the
+   *  - HASHBOARD_ERROR_CAUSE_STACK_DROPOUT: The controller software derives a stack dropout warning when a stack that hashed in the
    * current mining session, whether enumerated at session start or joining
    * later, stops hashing while other stacks continue. The warning clears when
    * the stack hashes again. Firmware does not emit this value; it sits outside
@@ -3591,6 +3999,88 @@ export interface V2HashboardRecovery {
   nextRetryAt?: string;
   /** @format int64 */
   retryCount?: number;
+}
+
+/**
+ * HashboardRecoveryEpisode is the metadata of one READY or power recovery
+ * episode. It never carries evidence payloads or log lines.
+ */
+export interface V2HashboardRecoveryEpisode {
+  /**
+   * attempts is how many recovery attempts ran; unset when not recorded.
+   * @format int64
+   */
+  attempts?: number;
+  causes?: V2HashboardErrorCause[];
+  /**
+   * ended_at is when the episode ended; unset while open or when unknown.
+   * @format date-time
+   */
+  endedAt?: string;
+  /** episode_id is the stable episode identifier when the server knows it. */
+  episodeId?: string;
+  /**
+   * evidence_captured is true when a recovery evidence snapshot exists for
+   * the episode. Its contents are only available through
+   * ListRecoveryEvidence/GetRecoveryEvidence.
+   */
+  evidenceCaptured?: boolean;
+  /**
+   * max_attempts is the attempt ceiling; unset when not applicable.
+   * @format int64
+   */
+  maxAttempts?: number;
+  /**
+   * HashboardRecoveryOutcome is how a recovery episode ended, as far as durable
+   * records show.
+   *
+   *  - HASHBOARD_RECOVERY_OUTCOME_IN_PROGRESS: The episode is still open.
+   *  - HASHBOARD_RECOVERY_OUTCOME_EXHAUSTED: READY recovery used every attempt and now waits for an operator.
+   *  - HASHBOARD_RECOVERY_OUTCOME_ENDED: The episode ended but the server did not record how.
+   *  - HASHBOARD_RECOVERY_OUTCOME_RESTORED: The power cycle ran and every outlet was restored.
+   *  - HASHBOARD_RECOVERY_OUTCOME_RESTORE_FAILED: Restoring outlets failed at least once and no successful restore was
+   * recorded afterwards inside the read.
+   *  - HASHBOARD_RECOVERY_OUTCOME_POWER_OFF_FAILED: Switching outlets off failed; outlets were restored without a cycle.
+   *  - HASHBOARD_RECOVERY_OUTCOME_CAPTURE_ONLY: Evidence was captured instead of power cycling.
+   */
+  outcome?: V2HashboardRecoveryOutcome;
+  /**
+   * outlet_count is how many outlets a power cycle switched.
+   * @format int64
+   */
+  outletCount?: number;
+  /** power_scope is mapped or all for power cycles; empty otherwise. */
+  powerScope?: string;
+  /**
+   * restore_failures counts failed outlet restore attempts in a power cycle.
+   * @format int64
+   */
+  restoreFailures?: number;
+}
+
+/**
+ * HashboardRecoveryOutcome is how a recovery episode ended, as far as durable
+ * records show.
+ *
+ *  - HASHBOARD_RECOVERY_OUTCOME_IN_PROGRESS: The episode is still open.
+ *  - HASHBOARD_RECOVERY_OUTCOME_EXHAUSTED: READY recovery used every attempt and now waits for an operator.
+ *  - HASHBOARD_RECOVERY_OUTCOME_ENDED: The episode ended but the server did not record how.
+ *  - HASHBOARD_RECOVERY_OUTCOME_RESTORED: The power cycle ran and every outlet was restored.
+ *  - HASHBOARD_RECOVERY_OUTCOME_RESTORE_FAILED: Restoring outlets failed at least once and no successful restore was
+ * recorded afterwards inside the read.
+ *  - HASHBOARD_RECOVERY_OUTCOME_POWER_OFF_FAILED: Switching outlets off failed; outlets were restored without a cycle.
+ *  - HASHBOARD_RECOVERY_OUTCOME_CAPTURE_ONLY: Evidence was captured instead of power cycling.
+ * @default "HASHBOARD_RECOVERY_OUTCOME_UNSPECIFIED"
+ */
+export enum V2HashboardRecoveryOutcome {
+  HASHBOARD_RECOVERY_OUTCOME_UNSPECIFIED = "HASHBOARD_RECOVERY_OUTCOME_UNSPECIFIED",
+  HASHBOARD_RECOVERY_OUTCOME_IN_PROGRESS = "HASHBOARD_RECOVERY_OUTCOME_IN_PROGRESS",
+  HASHBOARD_RECOVERY_OUTCOME_EXHAUSTED = "HASHBOARD_RECOVERY_OUTCOME_EXHAUSTED",
+  HASHBOARD_RECOVERY_OUTCOME_ENDED = "HASHBOARD_RECOVERY_OUTCOME_ENDED",
+  HASHBOARD_RECOVERY_OUTCOME_RESTORED = "HASHBOARD_RECOVERY_OUTCOME_RESTORED",
+  HASHBOARD_RECOVERY_OUTCOME_RESTORE_FAILED = "HASHBOARD_RECOVERY_OUTCOME_RESTORE_FAILED",
+  HASHBOARD_RECOVERY_OUTCOME_POWER_OFF_FAILED = "HASHBOARD_RECOVERY_OUTCOME_POWER_OFF_FAILED",
+  HASHBOARD_RECOVERY_OUTCOME_CAPTURE_ONLY = "HASHBOARD_RECOVERY_OUTCOME_CAPTURE_ONLY",
 }
 
 /** HashboardRunInConfig configures a single hashboard run-in task. */
@@ -3659,6 +4149,49 @@ export interface V2HashboardRunInTask {
   macAddress?: string;
   moduleId?: string;
   originalIdentifier?: string;
+  /**
+   * point_results are bounded per-board tuning sweep point measurements,
+   * returned only by GetHashboardRunInStatus for a finished task. They are
+   * absent from list responses.
+   */
+  pointResults?: V2RunInPointResult[];
+  /**
+   * point_results_digest is "sha256:" and the hex digest of every retained
+   * result in canonical order. Pages with different digests come from
+   * different result sets and must not be combined.
+   */
+  pointResultsDigest?: string;
+  /**
+   * point_results_next_page_token continues a paged read, or is empty when
+   * this response reaches the last result.
+   */
+  pointResultsNextPageToken?: string;
+  /**
+   * point_results_offset is the canonical position of the first result in
+   * this response.
+   * @format int64
+   */
+  pointResultsOffset?: number;
+  /**
+   * point_results_reported is true when point_results is authoritative for
+   * the task. Older servers, tasks without a tuning sweep, tasks finished
+   * before results were recorded, and list responses leave it false.
+   */
+  pointResultsReported?: boolean;
+  /**
+   * point_results_total counts every point result the server retains for
+   * the task. It is set only by servers that page point results, so its
+   * absence means the response came from an older server that returned all
+   * of them at once.
+   * @format int64
+   */
+  pointResultsTotal?: number;
+  /**
+   * point_results_truncated is true when a bound dropped point results.
+   * For a paged read it reports only the recording bound; for an unpaged
+   * read it also reports the response cap.
+   */
+  pointResultsTruncated?: boolean;
   reason?: string;
   resultReady?: boolean;
   /** @format date-time */
@@ -3698,6 +4231,49 @@ export enum V2HashboardSource {
   HASHBOARD_SOURCE_LOCAL = "HASHBOARD_SOURCE_LOCAL",
   HASHBOARD_SOURCE_REMOTE = "HASHBOARD_SOURCE_REMOTE",
   HASHBOARD_SOURCE_INVENTORY = "HASHBOARD_SOURCE_INVENTORY",
+}
+
+/**
+ * HashboardStateAsOf is one board's recorded state and ASIC count at a time.
+ * An absent value means nothing was recorded inside its age limit, which is
+ * never a zero or a disconnected board.
+ */
+export interface V2HashboardStateAsOf {
+  /**
+   * asic_observed_at is when that snapshot was recorded.
+   * @format date-time
+   */
+  asicObservedAt?: string;
+  /**
+   * expected_asic_count is the ASIC capacity (stack count times ASICs per
+   * stack) of the layout in force when the snapshot was recorded, or at the
+   * time when no snapshot answered; absent when no such layout is known.
+   * @format int64
+   */
+  expectedAsicCount?: number;
+  /** identifier echoes the requested identifier. */
+  identifier?: string;
+  /** mac_address is the resolved board, empty when the identifier is unknown. */
+  macAddress?: string;
+  /**
+   * mining_state is the firmware state of the latest health sample, mapped
+   * as live health is: INIT, STARTUP, READY, MINING or ERROR. It is
+   * unspecified when no sample lies inside the age limit or the firmware
+   * reported a state with no public mapping.
+   */
+  miningState?: V2MiningState;
+  /**
+   * observed_asic_count is the number of distinct ASICs in the latest durable
+   * ASIC snapshot inside its age limit.
+   * @format int64
+   */
+  observedAsicCount?: number;
+  /**
+   * state_observed_at is when that health sample was recorded; absent when
+   * none lies inside the age limit.
+   * @format date-time
+   */
+  stateObservedAt?: string;
 }
 
 /** HashboardStopCriteria applies to board-level telemetry. */
@@ -3765,6 +4341,89 @@ export interface V2HashboardTopologySlot {
 }
 
 /**
+ * HashboardUECCSummary is a bounded per-board summary of uncorrectable ECC
+ * deltas. Deltas never span debug-health sessions: only deltas whose baseline
+ * lies inside the window are counted, and overlapping deltas are skipped.
+ */
+export interface V2HashboardUECCSummary {
+  /**
+   * ASICs (compact firmware index, newest frame layout) with a non-zero
+   * delta over the covered span. Set only in the READING state.
+   * @format int64
+   */
+  affectedAsics?: number;
+  /**
+   * Seconds of the window covered by compared deltas.
+   * @format int64
+   */
+  coveredSeconds?: number;
+  /**
+   * Time of the newest debug-health sample, when one exists.
+   * @format date-time
+   */
+  observedAt?: string;
+  /**
+   * ASIC count of the newest sample.
+   * @format int64
+   */
+  reportingAsics?: number;
+  /**
+   * Serving node sample interval in seconds; zero when capture is disabled.
+   * @format int64
+   */
+  sampleIntervalSeconds?: number;
+  /**
+   * HashboardUECCSummaryState says whether a UECC summary carries a reading.
+   * Only READING carries counts; every other state means "not available" and
+   * must never be shown as zero.
+   *
+   *  - HASHBOARD_UECC_SUMMARY_STATE_CAPTURE_DISABLED: The serving node does not sample ASIC debug health.
+   *  - HASHBOARD_UECC_SUMMARY_STATE_NO_FRESH_SAMPLE: No debug-health sample is newer than three sample intervals.
+   *  - HASHBOARD_UECC_SUMMARY_STATE_BASELINE_ONLY: A fresh sample exists, but no comparable delta lies inside the window
+   * (a new debug-health session, counter reset, or first baseline).
+   *  - HASHBOARD_UECC_SUMMARY_STATE_READING: Counts below are measured over covered_seconds of the window.
+   */
+  state?: V2HashboardUECCSummaryState;
+  /**
+   * Sum of all three UECC counter deltas over the covered span. Set only in
+   * the READING state.
+   * @format uint64
+   */
+  ueccDelta?: string;
+  /**
+   * Per-ASIC rows inside the window that carried no delta (reset, new
+   * session, or no comparable baseline), disclosed as partial coverage.
+   * @format int64
+   */
+  uncomparedAsicSamples?: number;
+  /**
+   * Length of the trailing window in seconds.
+   * @format int64
+   */
+  windowSeconds?: number;
+}
+
+/**
+ * HashboardUECCSummaryState says whether a UECC summary carries a reading.
+ * Only READING carries counts; every other state means "not available" and
+ * must never be shown as zero.
+ *
+ *  - HASHBOARD_UECC_SUMMARY_STATE_CAPTURE_DISABLED: The serving node does not sample ASIC debug health.
+ *  - HASHBOARD_UECC_SUMMARY_STATE_NO_FRESH_SAMPLE: No debug-health sample is newer than three sample intervals.
+ *  - HASHBOARD_UECC_SUMMARY_STATE_BASELINE_ONLY: A fresh sample exists, but no comparable delta lies inside the window
+ * (a new debug-health session, counter reset, or first baseline).
+ *  - HASHBOARD_UECC_SUMMARY_STATE_READING: Counts below are measured over covered_seconds of the window.
+ * @default "HASHBOARD_UECC_SUMMARY_STATE_UNSPECIFIED"
+ */
+export enum V2HashboardUECCSummaryState {
+  HASHBOARD_UECC_SUMMARY_STATE_UNSPECIFIED = "HASHBOARD_UECC_SUMMARY_STATE_UNSPECIFIED",
+  HASHBOARD_UECC_SUMMARY_STATE_CAPTURE_DISABLED = "HASHBOARD_UECC_SUMMARY_STATE_CAPTURE_DISABLED",
+  HASHBOARD_UECC_SUMMARY_STATE_NO_FRESH_SAMPLE = "HASHBOARD_UECC_SUMMARY_STATE_NO_FRESH_SAMPLE",
+  HASHBOARD_UECC_SUMMARY_STATE_BASELINE_ONLY = "HASHBOARD_UECC_SUMMARY_STATE_BASELINE_ONLY",
+  HASHBOARD_UECC_SUMMARY_STATE_READING = "HASHBOARD_UECC_SUMMARY_STATE_READING",
+}
+
+/**
  * HashboardVoltageDomain identifies the ASIC voltage domain involved in an error.
  * @default "HASHBOARD_VOLTAGE_DOMAIN_UNSPECIFIED"
  */
@@ -3817,7 +4476,7 @@ export enum V2HistorySource {
 }
 
 /**
- * HostCPUQuota reports the Proto container firmware service's cgroup v2 CPU bandwidth limit and
+ * HostCPUQuota reports the controller software service's cgroup v2 CPU bandwidth limit and
  * cumulative throttling counters.
  */
 export interface V2HostCPUQuota {
@@ -3866,7 +4525,7 @@ export interface V2HostDiagnostics {
    * @format double
    */
   cpuMaxFrequencyMhz?: number;
-  /** CpuQuota is the cgroup v2 CPU bandwidth state of the Proto container firmware service. */
+  /** CpuQuota is the cgroup v2 CPU bandwidth state of the controller software service. */
   cpuQuota?: V2HostCPUQuota;
   /**
    * HostBootId is the kernel boot ID from /proc/sys/kernel/random/boot_id.
@@ -3880,11 +4539,24 @@ export interface V2HostDiagnostics {
    * @format uint64
    */
   kernelBlockIoErrors?: string;
+  /**
+   * MemoryUsedPercent is the share of host memory in use (total less
+   * available), 0 to 100. Absent when it could not be read or the controller software does
+   * not report it.
+   * @format double
+   */
+  memoryUsedPercent?: number;
   /** Nvme contains the most recent fresh SMART sample for each NVMe controller. */
   nvme?: V2HostNVMeHealth[];
   /** @format date-time */
   observedAt?: string;
   rootFilesystemReadOnly?: boolean;
+  /**
+   * RootFilesystemUsedPercent is the share of the root filesystem in use,
+   * 0 to 100. Absent when it could not be read or the controller software does not report it.
+   * @format double
+   */
+  rootFilesystemUsedPercent?: number;
   /**
    * SocTemperatureC is the SoC thermal-zone temperature in degrees Celsius.
    * @format double
@@ -4012,6 +4684,45 @@ export interface V2ListFirmwarePolicyBoardsResponse {
 
 export interface V2ListFirmwareUpdatesResponse {
   updates?: V2FirmwareUpdate[];
+}
+
+export interface V2ListHashboardEventsResponse {
+  /**
+   * boards counts the boards selected; boards_read counts those read, which
+   * is fewer only when every board was selected and there were more than the
+   * read's bound.
+   * @format int64
+   */
+  boards?: number;
+  /** @format int64 */
+  boardsRead?: number;
+  /** effective_window is the [start, end) window the server read. */
+  effectiveWindow?: V2TimeRange;
+  /**
+   * event_sources reports the recovery and firmware flash sources over every
+   * board read: complete only when each board's would be. Sources a request's
+   * kinds do not need are not read and count as complete.
+   */
+  eventSources?: V2HashboardEventSources;
+  /**
+   * events are the newest kept events, newest first, at most limit and a
+   * bounded encoded size.
+   */
+  events?: V2HashboardEventRow[];
+  /**
+   * matched counts the kept events inside the window across every board
+   * read, before limit and the size bound.
+   * @format int64
+   */
+  matched?: number;
+  /**
+   * stack_dropout_episodes is true when every board read reports its stack
+   * dropouts as complete episodes, as in GetHashboardEvents, or when the
+   * request's kinds exclude stack dropouts.
+   */
+  stackDropoutEpisodes?: boolean;
+  /** unknown_identifiers lists requested serial numbers no board matched. */
+  unknownIdentifiers?: string[];
 }
 
 export interface V2ListHashboardPowerResponse {
@@ -4204,7 +4915,7 @@ export interface V2ManagedDuration {
 export interface V2ManagedErrorCauses {
   causes?: V2HashboardErrorCause[];
   managed?: boolean;
-  /** Legacy numeric values retained for mixed-version Proto container firmware deployments. */
+  /** Legacy numeric values retained for mixed-version controller software deployments. */
   values?: number[];
 }
 
@@ -4213,7 +4924,7 @@ export interface V2ManagedOperationalPolicy {
   insideAmbientCriticalC?: V2ManagedDouble;
   insideAmbientHysteresisC?: V2ManagedDouble;
   /**
-   * Container thermal alarm thresholds. Older Proto container firmware releases ignore these
+   * Container thermal alarm thresholds. Older controller software releases ignore these
    * fields and report thermal_alarms_active false, so Flotilla shows the
    * profile as inactive rather than silently applied.
    */
@@ -4440,6 +5151,8 @@ export interface V2MiningGroupBoardTelemetryRecord {
 
 export interface V2MiningGroupCapability {
   assignmentGranularity?: string;
+  /** This controller implements the prepare-for-removal and prior-ownership RPCs. */
+  boardRemovalSupported?: boolean;
   /**
    * This controller can atomically update the saved Default pool usernames.
    * False when the store lacks support or native DATUM overrides Default pools.
@@ -4451,6 +5164,8 @@ export interface V2MiningGroupCapability {
    */
   defaultPoolWritesSupported?: boolean;
   enabled?: boolean;
+  /** A current board assignment is sufficient for admission without a mapped outlet. */
+  macAssignmentSupported?: boolean;
   /** @format int64 */
   maxBoardsPerGroup?: number;
   /** @format int64 */
@@ -4500,6 +5215,7 @@ export interface V2MiningGroupInventoryIssue {
   groupId?: string;
   macAddress?: string;
   physicalModuleId?: string;
+  /** Older CT1 releases included feed mapping in group inventory. */
   powerFeedIds?: string[];
   reason?: string;
   /** @format int64 */
@@ -4605,6 +5321,7 @@ export interface V2MiningGroupStopBlocker {
   /** @format date-time */
   lastSeenAt?: string;
   macAddress?: string;
+  /** Older CT1 releases included the captured feed for a transfer. */
   powerFeedId?: string;
 }
 
@@ -4884,7 +5601,7 @@ export interface V2OperationalPolicyCapabilities {
   mappedFeedsAvailable?: boolean;
   powerControllerActive?: boolean;
   recoveryActive?: boolean;
-  /** True when this Proto container firmware evaluates container thermal alarms. */
+  /** True when the controller software evaluates container thermal alarms. */
   thermalAlarmsActive?: boolean;
 }
 
@@ -5070,12 +5787,12 @@ export interface V2PSUFirmwareUpdate {
   members?: V2PSUFirmwareUpdateMember[];
   moduleId?: string;
   recover?: boolean;
-  /** server_id is the Proto container firmware node that owns this job. */
+  /** server_id is the controller software instance that owns this job. */
   serverId?: string;
   /** @format date-time */
   startedAt?: string;
   /**
-   * PSUFirmwareUpdateState is the Proto container firmware job lifecycle.
+   * PSUFirmwareUpdateState is the controller software job lifecycle.
    *
    *  - PSU_FIRMWARE_UPDATE_STATE_QUEUED: QUEUED waits for a module update slot.
    *  - PSU_FIRMWARE_UPDATE_STATE_PREPARING: PREPARING stops member mining and resolves the PSU leader.
@@ -5094,7 +5811,7 @@ export interface V2PSUFirmwareUpdateMember {
   /** mining_before reports whether mining intent was set when the job started. */
   miningBefore?: boolean;
   /**
-   * reserved reports whether Proto container firmware reserved the member. Disconnected or
+   * reserved reports whether the controller software reserved the member. Disconnected or
    * unmanaged members are not reserved; board firmware still fences them.
    */
   reserved?: boolean;
@@ -5103,7 +5820,7 @@ export interface V2PSUFirmwareUpdateMember {
 }
 
 /**
- * PSUFirmwareUpdateState is the Proto container firmware job lifecycle.
+ * PSUFirmwareUpdateState is the controller software job lifecycle.
  *
  *  - PSU_FIRMWARE_UPDATE_STATE_QUEUED: QUEUED waits for a module update slot.
  *  - PSU_FIRMWARE_UPDATE_STATE_PREPARING: PREPARING stops member mining and resolves the PSU leader.
@@ -5740,6 +6457,11 @@ export interface V2PowerTargetRange {
   stepPowerTargetWatts?: number;
 }
 
+export interface V2PrepareMiningGroupBoardRemovalResponse {
+  /** A RETIRE operation is ready for physical removal only at COMPLETE. */
+  operation?: V2MiningGroupOperationRecord;
+}
+
 export interface V2ProductionHistoryBucket {
   /** @format double */
   boardPowerAvgW?: number;
@@ -5818,7 +6540,7 @@ export interface V2PsuElectricalHealth {
 /**
  * PsuIdentity is manufacturer metadata for the shared power supply
  * identified by Hashboard.module_id. It is absent until compatible firmware
- * has reported and Proto container firmware has durably retained the details.
+ * has reported and the controller software has durably retained the details.
  */
 export interface V2PsuIdentity {
   /**
@@ -5886,7 +6608,17 @@ export interface V2QueryReadOnlySQLResponse {
 
 export interface V2QueryShareQualityHistoryResponse {
   buckets?: V2ShareQualityHistoryBucket[];
+  /**
+   *  - SHARE_QUALITY_HISTORY_GROUPING_MINING_GROUP: Rows per hosted mining group, keyed by group ID, from the hourly group
+   * share rollup. It does not accept identifier or pool_id.
+   */
   grouping?: V2ShareQualityHistoryGrouping;
+  /**
+   * Present only for mining group grouping: the first hour the group share
+   * rollup holds. Earlier hours were not recorded and are not zero.
+   * @format date-time
+   */
+  miningGroupHistoryStart?: string;
   /** HistorySource identifies the retained resolution used for a response bucket. */
   source?: V2HistorySource;
 }
@@ -5914,6 +6646,32 @@ export interface V2QueryTimeSeriesResponse {
    * separate from the board sensors that TEMPERATURE aggregates. Without an
    * identifier the buckets pool every reporting board. It has no hourly
    * rollup, so it is retained only in the raw tier.
+   *  - TIME_SERIES_METRIC_HASHRATE_IDEAL: Each board's firmware-reported ideal hashrate: what its ASICs should hash
+   * at their current frequencies. It is read from the same health samples as
+   * HASHRATE and sums across boards the same way, so a bucket of the two
+   * divides readings of one sample set. A board that is not mining reports an
+   * ideal of zero. It has no hourly rollup, so it is retained only in the raw
+   * tier; a controller software release without it refuses the metric.
+   *  - TIME_SERIES_METRIC_UECC_ERRORS: Uncorrectable ECC errors per bucket, summed over ASICs and all three UECC
+   * counters, from opt-in ASIC debug-health samples. A sample's delta counts
+   * in the bucket of the sample; samples without a delta (a new debug-health
+   * session, a counter reset, a first baseline) and samples whose baseline
+   * precedes the board's previous sample count nothing, so a counter reset is
+   * never a negative delta. avg, min and max all carry the bucket's sum, count
+   * is the ASIC samples counted, reporting contributors are boards with a
+   * counted delta and expected contributors are boards with any sample in the
+   * bucket. A bucket with no counted delta is omitted. A controller software instance that does not
+   * sample ASIC debug health refuses the metric with FAILED_PRECONDITION; a
+   * release without it refuses it as an unknown metric.
+   *  - TIME_SERIES_METRIC_FIRMWARE_RESTARTS: Firmware restarts per bucket, detected from health-row firmware uptimes by
+   * the same rule as HashboardFirmwareRestarts and dated by the estimated boot
+   * time. A restart is counted once, whatever the bucket width, so the sums
+   * never go negative across a restart or power cycle. avg, min and max all
+   * carry the bucket's count, count is the health samples read (at least one
+   * when the bucket holds a restart), reporting contributors are boards with a
+   * known uptime or a restart in the bucket. A bucket with neither is omitted,
+   * and a bucket with uptimes and no restart is a measured zero. A release
+   * without it refuses it as an unknown metric.
    */
   metric?: V2TimeSeriesMetric;
   unit?: string;
@@ -6050,7 +6808,7 @@ export interface V2RequestMiningGroupTransferRequest {
   sourceExpectedDefaultPoolRevision?: string;
   /** @format int64 */
   sourceExpectedRevision?: string;
-  /** Empty for explicit adoption of verified unassigned boards. */
+  /** Empty for explicit adoption of unassigned boards with a current owner. */
   sourceGroupId?: string;
 }
 
@@ -6130,6 +6888,52 @@ export enum V2RunInBoardStatus {
   RUN_IN_BOARD_STATUS_COMPLETED_WITH_WARNINGS = "RUN_IN_BOARD_STATUS_COMPLETED_WITH_WARNINGS",
   RUN_IN_BOARD_STATUS_FAILED = "RUN_IN_BOARD_STATUS_FAILED",
   RUN_IN_BOARD_STATUS_CANCELED = "RUN_IN_BOARD_STATUS_CANCELED",
+}
+
+/**
+ * RunInPointResult is one board's measured outcome for one tuning sweep
+ * point. Means cover only valid dwell samples accepted for the point and are
+ * unset when none was observed.
+ */
+export interface V2RunInPointResult {
+  /**
+   * efficiency_j_per_th is mean power over mean hashrate.
+   * @format double
+   */
+  efficiencyJPerTh?: number;
+  /** @format date-time */
+  endedAt?: string;
+  /** @format int64 */
+  frequencyMhz?: number;
+  macAddress?: string;
+  /** @format double */
+  meanHashrateThs?: number;
+  /** @format double */
+  meanPowerWatts?: number;
+  /** PLLAlgorithm selects firmware PLL tuning used with a power-target point. */
+  pllAlgorithm?: V2PLLAlgorithm;
+  /** @format int64 */
+  pointIndex?: number;
+  /** @format double */
+  powerTargetWatts?: number;
+  /** reason is a bounded failure or skip reason. */
+  reason?: string;
+  /**
+   * recoveries counts board recoveries the point needed.
+   * @format int64
+   */
+  recoveries?: number;
+  /**
+   * sample_count is how many valid dwell samples were averaged.
+   * @format int64
+   */
+  sampleCount?: number;
+  /** @format date-time */
+  startedAt?: string;
+  /** status is RUNNING, COMPLETED, FAILED, SKIPPED, CANCELED, or INTERRUPTED. */
+  status?: string;
+  /** @format int64 */
+  voltageMillivolts?: number;
 }
 
 /** RunInSourceCoverage reports one HA owner's read capability and reachability. */
@@ -6475,6 +7279,8 @@ export interface V2ShareQualityHistoryBucket {
   /** @format int64 */
   expectedBoards?: number;
   key?: string;
+  /** Present only for mining group grouping: the group's ID, also the key. */
+  miningGroupId?: string;
   /**
    * Present only for pool grouping. Zero is the legacy unattributed pool ID.
    * @format int64
@@ -6497,12 +7303,17 @@ export interface V2ShareQualityHistoryBucket {
   time?: string;
 }
 
-/** @default "SHARE_QUALITY_HISTORY_GROUPING_UNSPECIFIED" */
+/**
+ *  - SHARE_QUALITY_HISTORY_GROUPING_MINING_GROUP: Rows per hosted mining group, keyed by group ID, from the hourly group
+ * share rollup. It does not accept identifier or pool_id.
+ * @default "SHARE_QUALITY_HISTORY_GROUPING_UNSPECIFIED"
+ */
 export enum V2ShareQualityHistoryGrouping {
   SHARE_QUALITY_HISTORY_GROUPING_UNSPECIFIED = "SHARE_QUALITY_HISTORY_GROUPING_UNSPECIFIED",
   SHARE_QUALITY_HISTORY_GROUPING_TOTAL = "SHARE_QUALITY_HISTORY_GROUPING_TOTAL",
   SHARE_QUALITY_HISTORY_GROUPING_BOARD = "SHARE_QUALITY_HISTORY_GROUPING_BOARD",
   SHARE_QUALITY_HISTORY_GROUPING_POOL = "SHARE_QUALITY_HISTORY_GROUPING_POOL",
+  SHARE_QUALITY_HISTORY_GROUPING_MINING_GROUP = "SHARE_QUALITY_HISTORY_GROUPING_MINING_GROUP",
 }
 
 /**
@@ -6522,6 +7333,11 @@ export interface V2ShareQualityStats {
    */
   acceptedHashrateThs?: number;
   key?: string;
+  /**
+   * Present only for by_mining_group entries: the hosted mining group the
+   * shares' work was issued for, which is also the entry's key.
+   */
+  miningGroupId?: string;
   /**
    * Present only for by_pool entries. Zero is the legacy unattributed pool ID.
    * @format int64
@@ -6556,8 +7372,8 @@ export enum V2ShareQualityWindow {
 }
 
 /**
- * ShareRejectCategoryCounts groups recorded rejected share results without
- * requiring clients to interpret pool-specific or legacy reason strings.
+ * ShareRejectCategoryCounts groups pool rejections by reason and counts local
+ * submission failures separately.
  * Invalid includes invalid time, low difficulty, and invalid user. Unknown
  * includes unclassified, unfamiliar, or otherwise unattributed results.
  */
@@ -6568,7 +7384,10 @@ export interface V2ShareRejectCategoryCounts {
   invalid?: string;
   /** @format int64 */
   stale?: string;
-  /** @format int64 */
+  /**
+   * Local submission failures are excluded from rejected totals and rates.
+   * @format int64
+   */
   submitFailure?: string;
   /** @format int64 */
   unknown?: string;
@@ -6986,14 +7805,14 @@ export interface V2SystemInfo {
   version?: string;
 }
 
-/** SystemResources contains one point-in-time host and Proto container firmware process sample. */
+/** SystemResources contains one sample of host and controller software process metrics. */
 export interface V2SystemResources {
   /** @format double */
   hostCpuUsagePercent?: number;
   /** @format uint64 */
   hostDiskTotalBytes?: string;
   /**
-   * Host disk values describe the root filesystem visible to Proto container firmware.
+   * Host disk values describe the root filesystem visible to the controller software.
    * @format uint64
    */
   hostDiskUsedBytes?: string;
@@ -7023,12 +7842,12 @@ export interface V2SystemStatus {
   /**
    * DcsHealthy reports whether the latest distributed-configuration-store
    * snapshot read succeeded and validated. It is absent for standalone
-   * deployments and older Proto container firmware versions that do not publish DCS health.
+   * deployments and older controller software versions that do not publish DCS health.
    */
   dcsHealthy?: boolean;
   /**
    * FlotillaOperationalHealth is populated by Flotilla from its retained
-   * Proto container firmware status. It is independent of health, whose publication boundary
+   * controller software status. It is independent of health, whose publication boundary
    * remains unchanged for legacy clients, and is absent on older servers.
    */
   flotillaOperationalHealth?: V2HealthStatus;
@@ -7057,11 +7876,18 @@ export interface V2SystemStatus {
   health?: V2HealthStatus;
   /**
    * HostDiagnostics reports additive, locally observed host safety signals.
-   * Older Proto container firmware/Flotilla versions omit it, so consumers must render absence
+   * Older versions of the controller software or Flotilla omit it, so consumers must render absence
    * as "not reported" rather than healthy.
    */
   hostDiagnostics?: V2HostDiagnostics;
   mining?: boolean;
+  /**
+   * ProtoOsReleaseTag is the release tag of the ProtoOS browser bundle this
+   * server currently serves, read from the bundle manifest. It is empty when
+   * no bundle is served or the server runs older controller software that does not
+   * report it, so consumers must render absence as "not reported".
+   */
+  protoOsReleaseTag?: string;
   serverId?: string;
   /** @format int32 */
   totalBoards?: number;
@@ -7199,6 +8025,32 @@ export interface V2TimeSeriesBucket {
  * separate from the board sensors that TEMPERATURE aggregates. Without an
  * identifier the buckets pool every reporting board. It has no hourly
  * rollup, so it is retained only in the raw tier.
+ *  - TIME_SERIES_METRIC_HASHRATE_IDEAL: Each board's firmware-reported ideal hashrate: what its ASICs should hash
+ * at their current frequencies. It is read from the same health samples as
+ * HASHRATE and sums across boards the same way, so a bucket of the two
+ * divides readings of one sample set. A board that is not mining reports an
+ * ideal of zero. It has no hourly rollup, so it is retained only in the raw
+ * tier; a controller software release without it refuses the metric.
+ *  - TIME_SERIES_METRIC_UECC_ERRORS: Uncorrectable ECC errors per bucket, summed over ASICs and all three UECC
+ * counters, from opt-in ASIC debug-health samples. A sample's delta counts
+ * in the bucket of the sample; samples without a delta (a new debug-health
+ * session, a counter reset, a first baseline) and samples whose baseline
+ * precedes the board's previous sample count nothing, so a counter reset is
+ * never a negative delta. avg, min and max all carry the bucket's sum, count
+ * is the ASIC samples counted, reporting contributors are boards with a
+ * counted delta and expected contributors are boards with any sample in the
+ * bucket. A bucket with no counted delta is omitted. A controller software instance that does not
+ * sample ASIC debug health refuses the metric with FAILED_PRECONDITION; a
+ * release without it refuses it as an unknown metric.
+ *  - TIME_SERIES_METRIC_FIRMWARE_RESTARTS: Firmware restarts per bucket, detected from health-row firmware uptimes by
+ * the same rule as HashboardFirmwareRestarts and dated by the estimated boot
+ * time. A restart is counted once, whatever the bucket width, so the sums
+ * never go negative across a restart or power cycle. avg, min and max all
+ * carry the bucket's count, count is the health samples read (at least one
+ * when the bucket holds a restart), reporting contributors are boards with a
+ * known uptime or a restart in the bucket. A bucket with neither is omitted,
+ * and a bucket with uptimes and no restart is a measured zero. A release
+ * without it refuses it as an unknown metric.
  * @default "TIME_SERIES_METRIC_UNSPECIFIED"
  */
 export enum V2TimeSeriesMetric {
@@ -7264,6 +8116,9 @@ export enum V2TimeSeriesMetric {
   TIME_SERIES_METRIC_PLANT_OUTSIDE_AMBIENT_TEMPERATURE = "TIME_SERIES_METRIC_PLANT_OUTSIDE_AMBIENT_TEMPERATURE",
   TIME_SERIES_METRIC_PLANT_OUTSIDE_AMBIENT_HUMIDITY = "TIME_SERIES_METRIC_PLANT_OUTSIDE_AMBIENT_HUMIDITY",
   TIME_SERIES_METRIC_ASIC_TEMPERATURE = "TIME_SERIES_METRIC_ASIC_TEMPERATURE",
+  TIME_SERIES_METRIC_HASHRATE_IDEAL = "TIME_SERIES_METRIC_HASHRATE_IDEAL",
+  TIME_SERIES_METRIC_UECC_ERRORS = "TIME_SERIES_METRIC_UECC_ERRORS",
+  TIME_SERIES_METRIC_FIRMWARE_RESTARTS = "TIME_SERIES_METRIC_FIRMWARE_RESTARTS",
 }
 
 /**
@@ -7438,6 +8293,11 @@ export interface V2WiringBoard {
   observedAt?: string;
   observedFeedId?: string;
   portId?: string;
+  /**
+   * Immediate previous occupant of this confirmed switch port. Omitted when
+   * current physical observations do not establish the association.
+   */
+  previousMacAddress?: string;
   queued?: boolean;
   reasons?: string[];
   reducedCoverage?: string[];
@@ -7781,7 +8641,7 @@ export class HttpClient<SecurityDataType = unknown> {
 
 /**
  * @title Proto MDK v2
- * @version 2-86148743bfb7d20f
+ * @version 2-f352383fc9173a67
  *
  * Latest MDK v2 REST contract. Device support depends on product and firmware version.
  */
@@ -8551,6 +9411,26 @@ export class Api<
     /**
      * No description
      *
+     * @tags Hashboards, CT1
+     * @name HashboardServiceListHashboardEvents
+     * @summary ListHashboardEvents returns many hashboards' events in one read: the listed boards, or every board this container knows, over one window. It keeps only the requested kinds before its row limit and counts what it kept, so a reader can say how many events it did not receive. It reads the same shared state as GetHashboardEvents and answers on either HA node. It is a CT1 extension sent only to a controller software instance that advertises it.
+     * @request GET:/api/v2/hashboard-events
+     */
+    hashboardServiceListHashboardEvents: (
+      query: HashboardServiceListHashboardEventsParams = {},
+      params: RequestParams = {},
+    ) =>
+      this.request<V2ListHashboardEventsResponse, RpcStatus>({
+        path: `/api/v2/hashboard-events`,
+        method: "GET",
+        query: query,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
      * @tags Hashboards
      * @name HashboardServiceListHashboards
      * @summary ListHashboards returns currently visible hashboards with their latest health snapshots.
@@ -8826,6 +9706,49 @@ export class Api<
     ) =>
       this.request<V2ActivateMiningGroupsResponse, RpcStatus>({
         path: `/api/v2/mining-groups/activate`,
+        method: "POST",
+        body: body,
+        type: ContentType.Json,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Mining groups, CT1
+     * @name MiningGroupServiceGetMiningGroupBoardPreviousOwnership
+     * @summary GetMiningGroupBoardPreviousOwnership reads the latest closed ownership of a predecessor MAC with no current membership.
+     * @request GET:/api/v2/mining-groups/boards/{macAddress}/previous-ownership
+     */
+    miningGroupServiceGetMiningGroupBoardPreviousOwnership: (
+      {
+        macAddress,
+      }: MiningGroupServiceGetMiningGroupBoardPreviousOwnershipParams,
+      params: RequestParams = {},
+    ) =>
+      this.request<V2GetMiningGroupBoardPreviousOwnershipResponse, RpcStatus>({
+        path: `/api/v2/mining-groups/boards/${macAddress}/previous-ownership`,
+        method: "GET",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Mining groups, CT1
+     * @name MiningGroupServicePrepareMiningGroupBoardRemoval
+     * @summary PrepareMiningGroupBoardRemoval starts a durable stop operation for one current membership. Poll the returned operation before physical removal.
+     * @request POST:/api/v2/mining-groups/by-id/{groupId}/board-removals
+     */
+    miningGroupServicePrepareMiningGroupBoardRemoval: (
+      { groupId }: MiningGroupServicePrepareMiningGroupBoardRemovalParams,
+      body: MiningGroupServicePrepareMiningGroupBoardRemovalBody,
+      params: RequestParams = {},
+    ) =>
+      this.request<V2PrepareMiningGroupBoardRemovalResponse, RpcStatus>({
+        path: `/api/v2/mining-groups/by-id/${groupId}/board-removals`,
         method: "POST",
         body: body,
         type: ContentType.Json,
@@ -9924,7 +10847,7 @@ export class Api<
      *
      * @tags Power, CT1
      * @name PowerServiceSetContainerSetpoint
-     * @summary SetContainerSetpoint writes one analog tank/container setpoint and echoes the applied value. Temperature setpoints are Celsius. Proto container firmware validates only the finite float32 wire representation; the PLC owns operational limits and final command acceptance. CT1 only.
+     * @summary SetContainerSetpoint writes one analog tank/container setpoint and echoes the applied value. Temperature setpoints are Celsius. The controller software validates only the finite float32 wire representation; the PLC owns operational limits and final command acceptance. CT1 only.
      * @request POST:/api/v2/power/container/setpoints/{name}
      */
     powerServiceSetContainerSetpoint: (
@@ -10022,7 +10945,7 @@ export class Api<
      *
      * @tags Power, CT1
      * @name PowerServiceCyclePowerFeed
-     * @summary CyclePowerFeed disables one enabled container power feed, holds it off for 30 seconds, and restores it as one durable Proto container firmware-owned operation. The restore survives disconnects, restart, and HA handoff. CT1 only.
+     * @summary CyclePowerFeed disables one enabled container power feed, holds it off for 30 seconds, and restores it as one durable operation that the controller software manages. The restore survives disconnects, restart, and HA handoff. CT1 only.
      * @request POST:/api/v2/power/feeds/{powerFeedId}:cycle
      */
     powerServiceCyclePowerFeed: (
@@ -10795,7 +11718,7 @@ export class Api<
      *
      * @tags System, R2
      * @name SystemServiceGetUnlockStatus
-     * @summary GetUnlockStatus returns the R2 hardware lock status. CT1 Proto container firmware servers do not implement this R2-only RPC. Implementations without an authoritative hardware observation must report LOCK_STATE_UNKNOWN, never infer UNLOCKED.
+     * @summary GetUnlockStatus returns the R2 hardware lock status. CT1 servers that run the controller software do not implement this R2-only RPC. Implementations without an authoritative hardware observation must report LOCK_STATE_UNKNOWN, never infer UNLOCKED.
      * @request GET:/api/v2/system/unlock
      */
     systemServiceGetUnlockStatus: (params: RequestParams = {}) =>
@@ -10972,7 +11895,7 @@ export class Api<
      *
      * @tags Telemetry
      * @name TelemetryServiceQueryTankSensorHistory
-     * @summary QueryTankSensorHistory reads source-identified C1 acquisitions from the owning Proto container firmware's durable PostgreSQL/TimescaleDB store.
+     * @summary QueryTankSensorHistory reads source-identified C1 acquisitions from the owning controller software instance's durable PostgreSQL/TimescaleDB store.
      * @request GET:/api/v2/telemetry/foghashing/tanks/{tankKey}/history
      */
     telemetryServiceQueryTankSensorHistory: (
@@ -11000,6 +11923,26 @@ export class Api<
     ) =>
       this.request<V2QueryTankProductionHistoryResponse, RpcStatus>({
         path: `/api/v2/telemetry/foghashing/tanks/${tankKey}/production`,
+        method: "GET",
+        query: query,
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags Telemetry, CT1
+     * @name TelemetryServiceGetHashboardStatesAsOf
+     * @summary GetHashboardStatesAsOf reads, for a bounded set of CT1 hashboards, the firmware mining state each board recorded in its latest health sample at or before a time and the ASIC count of its latest durable ASIC snapshot at or before it, each with the time it was recorded and only within an age limit. It reads retained shared history only, so either controller software instance in an HA pair answers for every board, and it never reaches hardware. A controller software instance advertises it in TunnelHello.mdk_methods; an older one does not have it.
+     * @request GET:/api/v2/telemetry/hashboards/states-as-of
+     */
+    telemetryServiceGetHashboardStatesAsOf: (
+      query: TelemetryServiceGetHashboardStatesAsOfParams = {},
+      params: RequestParams = {},
+    ) =>
+      this.request<V2GetHashboardStatesAsOfResponse, RpcStatus>({
+        path: `/api/v2/telemetry/hashboards/states-as-of`,
         method: "GET",
         query: query,
         format: "json",

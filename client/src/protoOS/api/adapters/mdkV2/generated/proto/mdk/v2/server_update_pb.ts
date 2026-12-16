@@ -108,9 +108,9 @@ export type GetServerUpdateSupportResponse = Message<"mdk.v2.GetServerUpdateSupp
   trustedReleaseKeyIds: string[];
 
   /**
-   * self_coordination_supported is true only when this server implements
-   * SERVER_UPDATE_COORDINATION_SELF end to end. Callers must not stage a SELF
-   * manifest or call StartServerUpdate unless it is true.
+   * self_coordination_supported is required to stage a SELF controller software package
+   * or call StartServerUpdate. It does not apply to SELF ProtoOS installs,
+   * which require proto_os_self_supported instead.
    *
    * @generated from field: bool self_coordination_supported = 14;
    */
@@ -121,27 +121,27 @@ export type GetServerUpdateSupportResponse = Message<"mdk.v2.GetServerUpdateSupp
    * gates StartServerUpdate. For a PROTO_OS manifest whose coordination is
    * SELF it gates both the start of the stage (StageServerUpdate,
    * BeginServerUpdateStage) and its commit (the end of the StageServerUpdate
-   * stream, CommitServerUpdateStage), so a stage that was started while it
-   * was true is refused at commit if it is false then. At both points that
-   * manifest also needs an authorized call, which proto_os_self_supported
-   * reports; authorization is checked first.
+   * stream, CommitServerUpdateStage), including interrupted commits that have
+   * not yet queued an install. Both begin and commit check authorization
+   * before the switch. After acceptance, reading the offset with Begin or
+   * repeating Commit requires authorization but not an enabled switch.
    *
    * @generated from field: bool remote_trigger_allowed = 15;
    */
   remoteTriggerAllowed: boolean;
 
   /**
-   * proto_os_package_supported is true only when the root update helper can
-   * install a static proto-os package without stopping Proto container firmware. Callers must
-   * not stage a SERVER_UPDATE_PACKAGE_PROTO_OS manifest unless it is true.
+   * proto_os_package_supported is required only for Flotilla-coordinated
+   * PROTO_OS manifests (coordination UNSPECIFIED). It can be false on a host
+   * that accepts direct installs with SELF coordination.
    *
    * @generated from field: bool proto_os_package_supported = 16;
    */
   protoOsPackageSupported: boolean;
 
   /**
-   * proto_os_installed_version is the dpkg version of the installed proto-os
-   * package. It is empty when the package is not installed.
+   * The installed proto-os Debian version, or empty if not installed, the
+   * probe failed, or this host cannot install ProtoOS packages.
    *
    * @generated from field: string proto_os_installed_version = 17;
    */
@@ -156,6 +156,10 @@ export type GetServerUpdateSupportResponse = Message<"mdk.v2.GetServerUpdateSupp
 
   /**
    * proto_os_job is the most recent proto-os package job on this instance.
+   * For SELF installs, it reports QUEUED from acceptance until the helper
+   * reports its own state, even if the caller lost the commit reply.
+   * Flotilla tunnel reads report the most recent Flotilla job so a later
+   * SELF install cannot hide its outcome during rollout verification.
    *
    * @generated from field: mdk.v2.ProtoOSPackageJob proto_os_job = 19;
    */
@@ -192,17 +196,14 @@ export type GetServerUpdateSupportResponse = Message<"mdk.v2.GetServerUpdateSupp
   protoOsReleaseRepositories: string[];
 
   /**
-   * proto_os_self_supported is true only when this instance accepts a
-   * SERVER_UPDATE_PACKAGE_PROTO_OS manifest whose coordination is
-   * SERVER_UPDATE_COORDINATION_SELF. Such a manifest carries no Flotilla
-   * fields, and the root helper installs the package on the authority of its
-   * signed release statement alone, so a stage of it must come from an
-   * authorized call: server.mdk_auth is enabled, or the call carries the
-   * update token of update.remote_trigger_token_file as
-   * "authorization: Bearer <token>". The answer is for the caller of this
-   * request: it is false when this request is not authorized in that way.
-   * Callers must not stage such a manifest unless this field and
-   * remote_trigger_allowed are both true.
+   * Host and caller readiness for PROTO_OS with SELF coordination. Neither
+   * etcd nor Flotilla is required. Use the MDK bearer if server.mdk_auth is
+   * enabled, otherwise send the update.remote_trigger_token_file credential
+   * as "authorization: Bearer <token>". This answer is caller-specific and
+   * false during maintenance. It is independent of remote_trigger_allowed.
+   * Require this field, remote_trigger_allowed and proto_os_signed_packages,
+   * and check proto_os_release_repositories. Commit triggers installation;
+   * do not call StartServerUpdate.
    *
    * @generated from field: bool proto_os_self_supported = 23;
    */
@@ -218,10 +219,10 @@ export type GetServerUpdateSupportResponse = Message<"mdk.v2.GetServerUpdateSupp
   protoOsSelfSupportMessage: string;
 
   /**
-   * proto_os_self_support_reason is the UPDATE_* reason with which this
-   * instance refuses such a manifest from the caller of this request, for
-   * example UPDATE_AUTH_NOT_CONFIGURED or UPDATE_UNAUTHENTICATED. It is empty
-   * when supported, and when the cause has no reason.
+   * proto_os_self_support_reason is UPDATE_AUTH_NOT_CONFIGURED when the
+   * controller has no usable credential, or UPDATE_UNAUTHENTICATED when the
+   * caller did not present the configured update token. It is empty for
+   * host-only failures and when supported.
    *
    * @generated from field: string proto_os_self_support_reason = 25;
    */
@@ -424,8 +425,7 @@ export type ServerUpdateManifest = Message<"mdk.v2.ServerUpdateManifest"> & {
   siteToken: string;
 
   /**
-   * coordination selects the barrier coordinator. UNSPECIFIED is the legacy
-   * Flotilla-coordinated path and must be used by existing callers.
+   * Flotilla uses UNSPECIFIED. Direct MDK callers use SELF.
    *
    * @generated from field: mdk.v2.ServerUpdateCoordination coordination = 20;
    */
@@ -445,7 +445,7 @@ export type ServerUpdateManifest = Message<"mdk.v2.ServerUpdateManifest"> & {
    * release_signature holds the DER ECDSA P-256 signature over
    * release_statement. Required when coordination is SELF or package is
    * PROTO_OS; forbidden otherwise. A PROTO_OS signature must verify against
-   * the ProtoOS release keys, never the Proto container firmware release keys, in both
+   * the ProtoOS release keys, never the controller software release keys, in both
    * coordination modes.
    *
    * @generated from field: bytes release_signature = 22;
@@ -588,7 +588,7 @@ export type GetServerUpdateStatusResponse = Message<"mdk.v2.GetServerUpdateStatu
 
   /**
    * served_by_maintenance is true when the answering process is the
-   * maintenance service rather than the regular Proto container firmware daemon.
+   * maintenance service rather than the regular controller software daemon.
    *
    * @generated from field: bool served_by_maintenance = 2;
    */
@@ -738,7 +738,7 @@ export type ServerUpdateRollout = Message<"mdk.v2.ServerUpdateRollout"> & {
    * UPDATE_IDEMPOTENCY_CONFLICT (same idempotency key, different request),
    * UPDATE_MANIFEST_INVALID (malformed manifest) and UPDATE_FIRMWARE_ACTIVE (a
    * hashboard or PSU firmware update is running on an instance; retry after it
-   * finishes). While a rollout that can stop Proto container firmware is in progress, hashboard
+   * finishes). While a rollout that can stop the controller software is in progress, hashboard
    * and PSU firmware updates are refused with FIRMWARE_SERVER_UPDATE_ACTIVE.
    *
    * Runtime failures recorded while a rollout runs: UPDATE_PACKAGE_REJECTED
@@ -1399,15 +1399,15 @@ export const FrigateUpdateAgentActionSchema: GenEnum<FrigateUpdateAgentAction> =
   enumDesc(file_mdk_v2_server_update, 2);
 
 /**
- * ServerUpdateCoordination selects who coordinates the stop, install, migrate
- * and start barriers between the HA instances.
+ * ServerUpdateCoordination selects how the helper approves the update.
+ * Only controller software packages use stop, install, migrate and start barriers.
  *
  * @generated from enum mdk.v2.ServerUpdateCoordination
  */
 export enum ServerUpdateCoordination {
   /**
-   * The legacy path: each instance's root helper dials the Flotilla
-   * FrigateUpdateMaintenanceService.Exchange endpoint named in the manifest.
+   * The helper authenticates the manifest through the locally pinned
+   * Flotilla FrigateUpdateMaintenanceService.Exchange endpoint.
    *
    * @generated from enum value: SERVER_UPDATE_COORDINATION_UNSPECIFIED = 0;
    */
@@ -1501,7 +1501,7 @@ export enum ServerUpdateRolloutPhase {
 
   /**
    * An operator ran the on-host abandon command. The rollout is terminal, but
-   * if ServerUpdateRollout.disruption_started is true Proto container firmware may still be held
+   * if ServerUpdateRollout.disruption_started is true, the controller software may still be held
    * stopped on one or both instances until the operator restores service.
    *
    * @generated from enum value: SERVER_UPDATE_ROLLOUT_PHASE_ABANDONED = 10;
@@ -1531,7 +1531,7 @@ export enum ServerUpdatePackage {
 
   /**
    * PROTO_OS is the arch-independent, static proto-os web UI package. The root
-   * helper installs it on one instance without stopping Proto container firmware or holding
+   * helper installs it on one instance without stopping the controller software or holding
    * HA peers at barriers.
    *
    * @generated from enum value: SERVER_UPDATE_PACKAGE_PROTO_OS = 1;
@@ -1621,8 +1621,12 @@ export const ProtoOSPackageJobStateSchema: GenEnum<ProtoOSPackageJobState> = /*@
   enumDesc(file_mdk_v2_server_update, 7);
 
 /**
- * ServerUpdateService stages one verified Proto container firmware package on an exact host and,
- * for self-coordinated updates, starts and tracks one site-wide rollout.
+ * ServerUpdateService stages a controller software or ProtoOS package on an exact host.
+ * Only a SELF controller software update uses the site-wide rollout RPCs. A SELF ProtoOS
+ * commit queues installation on that instance; read proto_os_job for its result.
+ * SELF ProtoOS staging refusals carry google.rpc.ErrorInfo in mdk.v2.frigate:
+ * UPDATE_PROTO_OS_SELF_UNSUPPORTED for a host that cannot install the package,
+ * and UPDATE_STAGE_MISMATCH for a different controller or peer set.
  *
  * The staging methods and GetServerUpdateSupport are instance-scoped: they are
  * the only ServerUpdateService methods that may be dispatched to a specific
@@ -1632,14 +1636,11 @@ export const ProtoOSPackageJobStateSchema: GenEnum<ProtoOSPackageJobState> = /*@
  * a standby's MDK peer router forwards it there. It is never executed on, or
  * dispatched over a tunnel to, a warm standby. GetServerUpdateStatus,
  * RetryServerUpdate and CancelServerUpdate operate on shared rollout state
- * (routed SharedState) and are not instance-scoped. None of the four new
- * methods is on the Flotilla tunnel registry yet, so no Flotilla destination can
- * call them; MDK clients call the Proto container firmware API directly.
+ * (routed SharedState) and are not instance-scoped. These four rollout
+ * methods are available directly over MDK, not through the Flotilla tunnel.
  *
- * StartServerUpdate, GetServerUpdateStatus, RetryServerUpdate and
- * CancelServerUpdate are a published contract only: current servers return
- * UNIMPLEMENTED for them, and GetServerUpdateSupportResponse
- * .self_coordination_supported reports false until a server implements them.
+ * Check GetServerUpdateSupport for the selected package and coordination
+ * mode before staging.
  *
  * @generated from service mdk.v2.ServerUpdateService
  */
@@ -1653,6 +1654,10 @@ export const ServerUpdateService: GenService<{
     output: typeof GetServerUpdateSupportResponseSchema;
   },
   /**
+   * Closing the stream commits the upload. A SELF ProtoOS stream refused at
+   * that point must be uploaded again. For a lost reply, retry Begin with
+   * the same manifest to check the acknowledged offset.
+   *
    * @generated from rpc mdk.v2.ServerUpdateService.StageServerUpdate
    */
   stageServerUpdate: {
@@ -1661,8 +1666,10 @@ export const ServerUpdateService: GenService<{
     output: typeof StageServerUpdateResponseSchema;
   },
   /**
-   * The additive unary staging surface is instance-scoped over the tunnel and
-   * lets Flotilla resume an acknowledged partial package after reconnecting.
+   * Resume at next_offset. For either ProtoOS mode an exact retry after the
+   * helper took the package returns the full offset without reinstallation.
+   * A full offset alone does not prove acceptance: repeat Commit to confirm.
+   * An expired upload that never entered the queue starts at offset zero.
    *
    * @generated from rpc mdk.v2.ServerUpdateService.BeginServerUpdateStage
    */
@@ -1688,6 +1695,9 @@ export const ServerUpdateService: GenService<{
     output: typeof CommitServerUpdateStageResponseSchema;
   },
   /**
+   * A committed SELF ProtoOS install cannot be withdrawn. Abort returns
+   * UPDATE_ACTIVE_JOB while the job is queued or claimed.
+   *
    * @generated from rpc mdk.v2.ServerUpdateService.AbortServerUpdateStage
    */
   abortServerUpdateStage: {
@@ -1696,7 +1706,7 @@ export const ServerUpdateService: GenService<{
     output: typeof AbortServerUpdateStageResponseSchema;
   },
   /**
-   * StartServerUpdate begins a self-coordinated rollout of a package that is
+   * StartServerUpdate begins a self-coordinated rollout of a controller software package
    * already staged on every expected instance. The caller must have staged each
    * instance with a manifest whose coordination is SERVER_UPDATE_COORDINATION_SELF
    * and that carries the signed release statement. The rollout id is job_id.
@@ -1712,7 +1722,7 @@ export const ServerUpdateService: GenService<{
     output: typeof StartServerUpdateResponseSchema;
   },
   /**
-   * GetServerUpdateStatus returns the shared rollout state. While Proto container firmware is
+   * GetServerUpdateStatus returns the shared rollout state. While the controller software is
    * stopped for an update the response may be served by the maintenance
    * service, which sets served_by_maintenance.
    *
@@ -1752,7 +1762,7 @@ export const ServerUpdateService: GenService<{
 
 /**
  * FrigateUpdateMaintenanceService keeps a package installer reachable while
- * the main Proto container firmware process and its regular tunnel are stopped.
+ * the main controller software process and its regular tunnel are stopped.
  *
  * @generated from service mdk.v2.FrigateUpdateMaintenanceService
  */

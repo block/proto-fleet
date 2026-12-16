@@ -271,6 +271,11 @@ class DriverStub(object):
                 request_serializer=pb_dot_driver__pb2.OpenDeviceRequest.SerializeToString,
                 response_deserializer=pb_dot_driver__pb2.NewDeviceResponse.FromString,
                 _registered_method=True)
+        self.RunDryCoolerFanReversal = channel.unary_unary(
+                '/sdk.v1.Driver/RunDryCoolerFanReversal',
+                request_serializer=pb_dot_driver__pb2.RunDryCoolerFanReversalRequest.SerializeToString,
+                response_deserializer=pb_dot_driver__pb2.RunDryCoolerFanReversalResponse.FromString,
+                _registered_method=True)
 
 
 class DriverServicer(object):
@@ -595,6 +600,13 @@ class DriverServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def RunDryCoolerFanReversal(self, request, context):
+        """Start the controller's fan reversal procedure and wait for the result.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_DriverServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -832,6 +844,11 @@ def add_DriverServicer_to_server(servicer, server):
                     servicer.OpenDevice,
                     request_deserializer=pb_dot_driver__pb2.OpenDeviceRequest.FromString,
                     response_serializer=pb_dot_driver__pb2.NewDeviceResponse.SerializeToString,
+            ),
+            'RunDryCoolerFanReversal': grpc.unary_unary_rpc_method_handler(
+                    servicer.RunDryCoolerFanReversal,
+                    request_deserializer=pb_dot_driver__pb2.RunDryCoolerFanReversalRequest.FromString,
+                    response_serializer=pb_dot_driver__pb2.RunDryCoolerFanReversalResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -2104,6 +2121,33 @@ class Driver(object):
             '/sdk.v1.Driver/OpenDevice',
             pb_dot_driver__pb2.OpenDeviceRequest.SerializeToString,
             pb_dot_driver__pb2.NewDeviceResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RunDryCoolerFanReversal(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/sdk.v1.Driver/RunDryCoolerFanReversal',
+            pb_dot_driver__pb2.RunDryCoolerFanReversalRequest.SerializeToString,
+            pb_dot_driver__pb2.RunDryCoolerFanReversalResponse.FromString,
             options,
             channel_credentials,
             insecure,

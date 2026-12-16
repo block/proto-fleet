@@ -52,6 +52,13 @@ func TestEmbeddedCapabilitiesUseEveryRoutePermissionAtTheSite(t *testing.T) {
 		[]containerspb.EmbeddedCapability{containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_IDENTIFY},
 		capabilitiesFor(authz.ScopeOrg, nil, authz.PermMinerBlinkLED), "plant controls also need cooling mode")
 
+	fanReversal := containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_FAN_REVERSAL
+	require.Contains(t, capabilitiesFor(authz.ScopeSite, &site, authz.PermMinerSetCoolingMode), fanReversal)
+	require.NotContains(t, capabilitiesFor(authz.ScopeSite, &other, authz.PermMinerSetCoolingMode), fanReversal)
+	_, allowed := v2EndpointPermissions(http.MethodPost, "/api/v2/power/container/dry-cooler/fan-reverse")
+	require.False(t, allowed)
+	require.True(t, isUnproxyableEndpoint(http.MethodPost, "/api/v2/power/container/dry-cooler/fan-reverse"))
+
 	all := capabilitiesFor(authz.ScopeOrg, nil, authz.PermMinerStartMining, authz.PermMinerStopMining, authz.PermMinerBlinkLED, authz.PermMinerSetPowerTarget, authz.PermMinerSetCoolingMode, authz.PermContainerPowerFeed, authz.PermContainerMainBreaker, authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead)
 	require.Equal(t, []containerspb.EmbeddedCapability{
 		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_MINING,
@@ -59,6 +66,7 @@ func TestEmbeddedCapabilitiesUseEveryRoutePermissionAtTheSite(t *testing.T) {
 		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_POWER_TARGET,
 		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_PLANT_CONTROLS,
 		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_PLANT_ALARMS,
+		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_FAN_REVERSAL,
 		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_MAIN_BREAKER,
 		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_POWER_FEEDS,
 		containerspb.EmbeddedCapability_EMBEDDED_CAPABILITY_MODULE_VOLTAGE,

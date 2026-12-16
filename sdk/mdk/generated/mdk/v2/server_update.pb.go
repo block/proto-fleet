@@ -197,13 +197,13 @@ func (FrigateUpdateAgentAction) EnumDescriptor() ([]byte, []int) {
 	return file_mdk_v2_server_update_proto_rawDescGZIP(), []int{2}
 }
 
-// ServerUpdateCoordination selects who coordinates the stop, install, migrate
-// and start barriers between the HA instances.
+// ServerUpdateCoordination selects how the helper approves the update.
+// Only controller software packages use stop, install, migrate and start barriers.
 type ServerUpdateCoordination int32
 
 const (
-	// The legacy path: each instance's root helper dials the Flotilla
-	// FrigateUpdateMaintenanceService.Exchange endpoint named in the manifest.
+	// The helper authenticates the manifest through the locally pinned
+	// Flotilla FrigateUpdateMaintenanceService.Exchange endpoint.
 	ServerUpdateCoordination_SERVER_UPDATE_COORDINATION_UNSPECIFIED ServerUpdateCoordination = 0
 	// No Flotilla takes part. The manifest must carry a signed release statement
 	// and no Flotilla connection fields or maintenance token. For the frigate
@@ -275,7 +275,7 @@ const (
 	// stopped.
 	ServerUpdateRolloutPhase_SERVER_UPDATE_ROLLOUT_PHASE_VERIFIED ServerUpdateRolloutPhase = 9
 	// An operator ran the on-host abandon command. The rollout is terminal, but
-	// if ServerUpdateRollout.disruption_started is true Proto container firmware may still be held
+	// if ServerUpdateRollout.disruption_started is true, the controller software may still be held
 	// stopped on one or both instances until the operator restores service.
 	ServerUpdateRolloutPhase_SERVER_UPDATE_ROLLOUT_PHASE_ABANDONED ServerUpdateRolloutPhase = 10
 )
@@ -345,7 +345,7 @@ const (
 	// UNSPECIFIED is the frigate package. Legacy manifests use it.
 	ServerUpdatePackage_SERVER_UPDATE_PACKAGE_UNSPECIFIED ServerUpdatePackage = 0
 	// PROTO_OS is the arch-independent, static proto-os web UI package. The root
-	// helper installs it on one instance without stopping Proto container firmware or holding
+	// helper installs it on one instance without stopping the controller software or holding
 	// HA peers at barriers.
 	ServerUpdatePackage_SERVER_UPDATE_PACKAGE_PROTO_OS ServerUpdatePackage = 1
 )
@@ -557,29 +557,33 @@ type GetServerUpdateSupportResponse struct {
 	// trusts, each as "sha256:" followed by the lowercase hex SHA-256 of the
 	// DER SubjectPublicKeyInfo.
 	TrustedReleaseKeyIds []string `protobuf:"bytes,13,rep,name=trusted_release_key_ids,json=trustedReleaseKeyIds,proto3" json:"trusted_release_key_ids,omitempty"`
-	// self_coordination_supported is true only when this server implements
-	// SERVER_UPDATE_COORDINATION_SELF end to end. Callers must not stage a SELF
-	// manifest or call StartServerUpdate unless it is true.
+	// self_coordination_supported is required to stage a SELF controller software package
+	// or call StartServerUpdate. It does not apply to SELF ProtoOS installs,
+	// which require proto_os_self_supported instead.
 	SelfCoordinationSupported bool `protobuf:"varint,14,opt,name=self_coordination_supported,json=selfCoordinationSupported,proto3" json:"self_coordination_supported,omitempty"`
 	// remote_trigger_allowed reports the update.allow_remote_trigger setting. It
 	// gates StartServerUpdate. For a PROTO_OS manifest whose coordination is
 	// SELF it gates both the start of the stage (StageServerUpdate,
 	// BeginServerUpdateStage) and its commit (the end of the StageServerUpdate
-	// stream, CommitServerUpdateStage), so a stage that was started while it
-	// was true is refused at commit if it is false then. At both points that
-	// manifest also needs an authorized call, which proto_os_self_supported
-	// reports; authorization is checked first.
+	// stream, CommitServerUpdateStage), including interrupted commits that have
+	// not yet queued an install. Both begin and commit check authorization
+	// before the switch. After acceptance, reading the offset with Begin or
+	// repeating Commit requires authorization but not an enabled switch.
 	RemoteTriggerAllowed bool `protobuf:"varint,15,opt,name=remote_trigger_allowed,json=remoteTriggerAllowed,proto3" json:"remote_trigger_allowed,omitempty"`
-	// proto_os_package_supported is true only when the root update helper can
-	// install a static proto-os package without stopping Proto container firmware. Callers must
-	// not stage a SERVER_UPDATE_PACKAGE_PROTO_OS manifest unless it is true.
+	// proto_os_package_supported is required only for Flotilla-coordinated
+	// PROTO_OS manifests (coordination UNSPECIFIED). It can be false on a host
+	// that accepts direct installs with SELF coordination.
 	ProtoOsPackageSupported bool `protobuf:"varint,16,opt,name=proto_os_package_supported,json=protoOsPackageSupported,proto3" json:"proto_os_package_supported,omitempty"`
-	// proto_os_installed_version is the dpkg version of the installed proto-os
-	// package. It is empty when the package is not installed.
+	// The installed proto-os Debian version, or empty if not installed, the
+	// probe failed, or this host cannot install ProtoOS packages.
 	ProtoOsInstalledVersion string `protobuf:"bytes,17,opt,name=proto_os_installed_version,json=protoOsInstalledVersion,proto3" json:"proto_os_installed_version,omitempty"`
 	// proto_os_served describes the ProtoOS bundle this instance serves now.
 	ProtoOsServed *ProtoOSBundleStatus `protobuf:"bytes,18,opt,name=proto_os_served,json=protoOsServed,proto3" json:"proto_os_served,omitempty"`
 	// proto_os_job is the most recent proto-os package job on this instance.
+	// For SELF installs, it reports QUEUED from acceptance until the helper
+	// reports its own state, even if the caller lost the commit reply.
+	// Flotilla tunnel reads report the most recent Flotilla job so a later
+	// SELF install cannot hide its outcome during rollout verification.
 	ProtoOsJob *ProtoOSPackageJob `protobuf:"bytes,19,opt,name=proto_os_job,json=protoOsJob,proto3" json:"proto_os_job,omitempty"`
 	// proto_os_support_message explains why proto_os_package_supported is
 	// false, for example a disabled browser UI. It is empty when supported.
@@ -596,26 +600,23 @@ type GetServerUpdateSupportResponse struct {
 	// a PROTO_OS manifest whose statement names a repository missing here. An
 	// instance that omits the field accepts only btc-mining/proto-fleet-internal.
 	ProtoOsReleaseRepositories []string `protobuf:"bytes,22,rep,name=proto_os_release_repositories,json=protoOsReleaseRepositories,proto3" json:"proto_os_release_repositories,omitempty"`
-	// proto_os_self_supported is true only when this instance accepts a
-	// SERVER_UPDATE_PACKAGE_PROTO_OS manifest whose coordination is
-	// SERVER_UPDATE_COORDINATION_SELF. Such a manifest carries no Flotilla
-	// fields, and the root helper installs the package on the authority of its
-	// signed release statement alone, so a stage of it must come from an
-	// authorized call: server.mdk_auth is enabled, or the call carries the
-	// update token of update.remote_trigger_token_file as
-	// "authorization: Bearer <token>". The answer is for the caller of this
-	// request: it is false when this request is not authorized in that way.
-	// Callers must not stage such a manifest unless this field and
-	// remote_trigger_allowed are both true.
+	// Host and caller readiness for PROTO_OS with SELF coordination. Neither
+	// etcd nor Flotilla is required. Use the MDK bearer if server.mdk_auth is
+	// enabled, otherwise send the update.remote_trigger_token_file credential
+	// as "authorization: Bearer <token>". This answer is caller-specific and
+	// false during maintenance. It is independent of remote_trigger_allowed.
+	// Require this field, remote_trigger_allowed and proto_os_signed_packages,
+	// and check proto_os_release_repositories. Commit triggers installation;
+	// do not call StartServerUpdate.
 	ProtoOsSelfSupported bool `protobuf:"varint,23,opt,name=proto_os_self_supported,json=protoOsSelfSupported,proto3" json:"proto_os_self_supported,omitempty"`
 	// proto_os_self_support_message explains why proto_os_self_supported is
 	// false, for example that no update token is configured or that this
 	// request does not carry it. It is empty when supported.
 	ProtoOsSelfSupportMessage string `protobuf:"bytes,24,opt,name=proto_os_self_support_message,json=protoOsSelfSupportMessage,proto3" json:"proto_os_self_support_message,omitempty"`
-	// proto_os_self_support_reason is the UPDATE_* reason with which this
-	// instance refuses such a manifest from the caller of this request, for
-	// example UPDATE_AUTH_NOT_CONFIGURED or UPDATE_UNAUTHENTICATED. It is empty
-	// when supported, and when the cause has no reason.
+	// proto_os_self_support_reason is UPDATE_AUTH_NOT_CONFIGURED when the
+	// controller has no usable credential, or UPDATE_UNAUTHENTICATED when the
+	// caller did not present the configured update token. It is empty for
+	// host-only failures and when supported.
 	ProtoOsSelfSupportReason string `protobuf:"bytes,25,opt,name=proto_os_self_support_reason,json=protoOsSelfSupportReason,proto3" json:"proto_os_self_support_reason,omitempty"`
 	unknownFields            protoimpl.UnknownFields
 	sizeCache                protoimpl.SizeCache
@@ -1012,8 +1013,7 @@ type ServerUpdateManifest struct {
 	ClientCertificateFile string                 `protobuf:"bytes,17,opt,name=client_certificate_file,json=clientCertificateFile,proto3" json:"client_certificate_file,omitempty"`
 	ClientKeyFile         string                 `protobuf:"bytes,18,opt,name=client_key_file,json=clientKeyFile,proto3" json:"client_key_file,omitempty"`
 	SiteToken             string                 `protobuf:"bytes,19,opt,name=site_token,json=siteToken,proto3" json:"site_token,omitempty"`
-	// coordination selects the barrier coordinator. UNSPECIFIED is the legacy
-	// Flotilla-coordinated path and must be used by existing callers.
+	// Flotilla uses UNSPECIFIED. Direct MDK callers use SELF.
 	Coordination ServerUpdateCoordination `protobuf:"varint,20,opt,name=coordination,proto3,enum=mdk.v2.ServerUpdateCoordination" json:"coordination,omitempty"`
 	// release_statement holds the exact signed bytes of the release statement
 	// (frigate-release-statement/v1 JSON). Required when coordination is SELF
@@ -1023,7 +1023,7 @@ type ServerUpdateManifest struct {
 	// release_signature holds the DER ECDSA P-256 signature over
 	// release_statement. Required when coordination is SELF or package is
 	// PROTO_OS; forbidden otherwise. A PROTO_OS signature must verify against
-	// the ProtoOS release keys, never the Proto container firmware release keys, in both
+	// the ProtoOS release keys, never the controller software release keys, in both
 	// coordination modes.
 	ReleaseSignature []byte `protobuf:"bytes,22,opt,name=release_signature,json=releaseSignature,proto3" json:"release_signature,omitempty"`
 	// package selects the Debian package this manifest installs. UNSPECIFIED is
@@ -1426,7 +1426,7 @@ type GetServerUpdateStatusResponse struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Rollout *ServerUpdateRollout   `protobuf:"bytes,1,opt,name=rollout,proto3" json:"rollout,omitempty"`
 	// served_by_maintenance is true when the answering process is the
-	// maintenance service rather than the regular Proto container firmware daemon.
+	// maintenance service rather than the regular controller software daemon.
 	ServedByMaintenance bool `protobuf:"varint,2,opt,name=served_by_maintenance,json=servedByMaintenance,proto3" json:"served_by_maintenance,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
@@ -1696,7 +1696,7 @@ type ServerUpdateRollout struct {
 	// UPDATE_IDEMPOTENCY_CONFLICT (same idempotency key, different request),
 	// UPDATE_MANIFEST_INVALID (malformed manifest) and UPDATE_FIRMWARE_ACTIVE (a
 	// hashboard or PSU firmware update is running on an instance; retry after it
-	// finishes). While a rollout that can stop Proto container firmware is in progress, hashboard
+	// finishes). While a rollout that can stop the controller software is in progress, hashboard
 	// and PSU firmware updates are refused with FIRMWARE_SERVER_UPDATE_ACTIVE.
 	//
 	// Runtime failures recorded while a rollout runs: UPDATE_PACKAGE_REJECTED

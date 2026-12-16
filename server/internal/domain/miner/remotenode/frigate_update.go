@@ -27,7 +27,7 @@ const FrigateUpdateUpgradeReason = "The Fleet Node that manages this container d
 // ProtoOSUpdateCommandProtocolVersion is the oldest command protocol whose
 // nodes stage the ProtoOS package. An older node ignores the manifest's package
 // selector and would stage the package as controller software.
-const ProtoOSUpdateCommandProtocolVersion = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V22
+const ProtoOSUpdateCommandProtocolVersion = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V23
 
 // ProtoOSUpdateUpgradeReason tells the operator why a node older than
 // ProtoOSUpdateCommandProtocolVersion is refused.
@@ -36,17 +36,14 @@ const ProtoOSUpdateUpgradeReason = "The Fleet Node that manages this container d
 // frigateUpdateCommandVersion returns the oldest command protocol whose nodes
 // run action, and the operator text for an older node.
 func frigateUpdateCommandVersion(action *gatewaypb.FrigateUpdateAction) (gatewaypb.CommandProtocolVersion, string) {
-	requests := [][]byte{action.GetRequest()}
 	if stage := action.GetStage(); stage != nil {
-		requests = requests[:0]
 		for _, target := range stage.GetTargets() {
-			requests = append(requests, target.GetBeginRequest())
+			if sdk.FrigateRelayStagesProtoOS(target.GetBeginRequest()) {
+				return ProtoOSUpdateCommandProtocolVersion, ProtoOSUpdateUpgradeReason
+			}
 		}
-	}
-	for _, request := range requests {
-		if sdk.FrigateRelayStagesProtoOS(request) {
-			return ProtoOSUpdateCommandProtocolVersion, ProtoOSUpdateUpgradeReason
-		}
+	} else if sdk.FrigateRelayStagesProtoOS(action.GetRequest()) {
+		return ProtoOSUpdateCommandProtocolVersion, ProtoOSUpdateUpgradeReason
 	}
 	return FrigateUpdateCommandProtocolVersion, FrigateUpdateUpgradeReason
 }

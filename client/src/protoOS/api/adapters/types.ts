@@ -114,6 +114,11 @@ export interface DryCoolerFanReversalStatus {
   durationMinutes?: number;
 }
 
+export interface DryCoolerFanReversalResult extends DryCoolerFanReversalStatus {
+  /** Fleet cannot confirm delivery. A new controller reading cannot resolve the request. */
+  recoveryRequired?: boolean;
+}
+
 /** A module's controller position and its canonical ID, which records the module ID the operator saw there. */
 export interface ModulePowerFeedTarget {
   tank: number;
@@ -244,7 +249,7 @@ export interface MinerAdapter {
   feedMapping?: FeedMapping;
   performanceTests?: PerformanceTests;
   hashboardFirmware?: HashboardFirmware;
-  /** Frigate controller software update. Only on a direct CT1 connection. */
+  /** Controller software update. Only on a direct CT1 connection. */
   frigateServerUpdate?: FrigateServerUpdate;
   /**
    * Merge this adapter's own request decoration (auth headers, actor
@@ -343,7 +348,7 @@ export interface MinerAdapter {
   runDryCoolerFanReversal?(
     durationMinutes: number,
     params?: AdapterRequestOptions,
-  ): Promise<DryCoolerFanReversalStatus>;
+  ): Promise<DryCoolerFanReversalResult>;
   /** Reads the module's feed on request; it never polls. Rejects only when the controller map cannot be read. */
   getModulePowerFeed?(
     target: ModulePowerFeedTarget,

@@ -51,7 +51,7 @@ import ErrorBoundary from "@/shared/components/ErrorBoundary";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import { BootingUp } from "@/shared/components/Setup";
 import { useApplyTheme } from "@/shared/features/preferences";
-import { pushToast, STATUSES as TOAST_STATUSES, Toaster } from "@/shared/features/toaster";
+import { pushToast, STATUSES as TOAST_STATUSES } from "@/shared/features/toaster";
 import { useNavigate } from "@/shared/hooks/useNavigate";
 import { prefetchRoutes } from "@/shared/utils/prefetchRoutes";
 
@@ -410,12 +410,6 @@ const App = ({
     <ErrorBoundary>
       {!isFleetHosted && !isWebServerRunning ? <ContainerFrigateUpdateDowntime /> : null}
       {canAccessProtectedApi ? <AuthenticatedShell reloadSystemInfo={reloadSystemInfo} /> : null}
-
-      {isFleetHosted ? (
-        <div className="fixed right-4 bottom-4 z-60 phone:right-2 phone:bottom-2">
-          <Toaster />
-        </div>
-      ) : null}
 
       {/* Login Modal - Layout agnostic */}
       {!bypassesAuthentication && showLoginModal ? (

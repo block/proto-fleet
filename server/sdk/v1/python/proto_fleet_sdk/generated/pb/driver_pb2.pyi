@@ -1896,3 +1896,17 @@ class OpenDeviceRequest(_message.Message):
     observe: bool
     session_scope: bytes
     def __init__(self, device_id: _Optional[str] = ..., info: _Optional[_Union[DeviceInfo, _Mapping]] = ..., secret: _Optional[_Union[SecretBundle, _Mapping]] = ..., observe: bool = ..., session_scope: _Optional[bytes] = ...) -> None: ...
+
+class RunDryCoolerFanReversalRequest(_message.Message):
+    __slots__ = ("ref", "duration_minutes")
+    REF_FIELD_NUMBER: _ClassVar[int]
+    DURATION_MINUTES_FIELD_NUMBER: _ClassVar[int]
+    ref: DeviceRef
+    duration_minutes: int
+    def __init__(self, ref: _Optional[_Union[DeviceRef, _Mapping]] = ..., duration_minutes: _Optional[int] = ...) -> None: ...
+
+class RunDryCoolerFanReversalResponse(_message.Message):
+    __slots__ = ("result",)
+    RESULT_FIELD_NUMBER: _ClassVar[int]
+    result: str
+    def __init__(self, result: _Optional[str] = ...) -> None: ...

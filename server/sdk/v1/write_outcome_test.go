@@ -20,14 +20,15 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func outcomeRPCDevice(t *testing.T, device Device) *DeviceGRPCClient {
+func outcomeRPCDevice(t *testing.T, device Device, opts ...grpc.DialOption) *DeviceGRPCClient {
 	t.Helper()
 	listener := bufconn.Listen(1 << 20)
 	server := grpc.NewServer()
 	pb.RegisterDriverServer(server, &DriverGRPCServer{devices: map[string]Device{"device": device}})
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
-	conn, err := grpc.NewClient("passthrough:///write-outcome", grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }))
+	dialOpts := []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) })}
+	conn, err := grpc.NewClient("passthrough:///write-outcome", append(dialOpts, opts...)...)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 	return &DeviceGRPCClient{client: pb.NewDriverClient(conn), deviceID: "device"}

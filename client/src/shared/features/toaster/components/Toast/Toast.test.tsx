@@ -1,10 +1,36 @@
 import { AnimatePresence, usePresence } from "motion/react";
+import { StrictMode } from "react";
 import { act, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
-import { pushToast } from "../../ToastsObserver";
+import { pushToast, updateToast } from "../../ToastsObserver";
 import Toaster from "../Toaster";
 import Toast from "./Toast";
+
+it.each([
+  ["success", "status"],
+  ["error", "alert"],
+] as const)("announces %s once without reading the toast controls", (status, role) => {
+  render(
+    <StrictMode>
+      <Toaster />
+    </StrictMode>,
+  );
+  let id: number;
+  act(() => {
+    id = pushToast({ message: "Result received.", status, ttl: false });
+  });
+  const announcement = screen.getByRole(role);
+  expect(announcement.textContent).toBe("Result received.");
+  expect(announcement.querySelector("button")).toBeNull();
+  const message = announcement.firstChild;
+  act(() => {
+    updateToast(id, { actions: [{ label: "Details", onClick: vi.fn() }] });
+  });
+  expect(screen.getByRole(role)).toBe(announcement);
+  expect(announcement.firstChild).toBe(message);
+  expect(screen.getAllByTestId("toast")).toHaveLength(1);
+});
 
 it("renders and invokes a completion toast action", async () => {
   const onClick = vi.fn();

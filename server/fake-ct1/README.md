@@ -231,8 +231,11 @@ its end and moves its start. Errors are aggregated per cause within the window,
 episode captured recovery evidence. Snapshots are kept for 30 days and at most
 ten per board, newest first. A JSON payload carries `sources`, `omitted` and
 stack dropout `cleared_at` times. Every seventh episode's snapshot is truncated.
+Board history includes recovery events from retained snapshots and firmware
+update results from the board's simulated jobs.
 Set `CT1_BOARD_HISTORY_SCENARIO=events-unavailable` or `evidence-unavailable`
-to make those reads fail with Unavailable.
+to make the corresponding reads fail with Unavailable. With `evidence-unavailable`,
+board history still returns other events and reports incomplete recovery data.
 
 Share-history range validation follows Frigate's
 [`validateIndefiniteHistoryRange`](https://github.com/btc-mining/frigate/blob/5225b5fa64f8d81d95329dcd5bbd6b9c70005198/pkg/api/telemetry_service.go):
