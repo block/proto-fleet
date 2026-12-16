@@ -84,26 +84,31 @@ func (s *Service) ModuleView(ctx context.Context, actorID, orgID int64, request 
 		}
 		view := &pb.AccountModuleView{Asset: asset, TankPosition: boards[0].TankPosition, ModulePosition: boards[0].ModulePosition}
 		var psu modulePsu
-		owner := struct {
-			client    int64
-			subclient sql.NullInt64
-		}{}
+		owner := rows[0]
+		authorizeSample := func(at time.Time) (bool, error) {
+			if isRoot {
+				return true, nil
+			}
+			return q.IsHostedAccountModuleSampleAuthorized(ctx, sqlc.IsHostedAccountModuleSampleAuthorizedParams{
+				OrganizationID: orgID, ModuleID: request.ModuleId, ClientID: owner.ClientID,
+				SubclientID: owner.SubclientID, SampleAt: at,
+			})
+		}
 		now := time.Now()
 		for _, row := range boards {
 			slot := &pb.AccountModuleSlot{Position: row.Position, Occupancy: row.Occupancy}
 			if row.HashboardID > 0 {
 				slot.Board = moduleBoard(row)
-				if owner.client == 0 {
-					owner.client, owner.subclient = row.ClientID, row.SubclientID
+				if err := psu.add(row, now, authorizeSample); err != nil {
+					return nil, err
 				}
-				psu.add(row, now)
 			}
 			view.Slots = append(view.Slots, slot)
 		}
 		view.Psu = psu.view()
 		// Module evidence needs an owner; the host root reads without one.
-		if isRoot || owner.client > 0 {
-			issues, err := q.ListHostedAccountModuleIssues(ctx, sqlc.ListHostedAccountModuleIssuesParams{ModuleID: request.ModuleId, OrganizationID: orgID, IsRoot: isRoot, ClientID: owner.client, SubclientID: owner.subclient})
+		if isRoot || owner.ClientID > 0 {
+			issues, err := q.ListHostedAccountModuleIssues(ctx, sqlc.ListHostedAccountModuleIssuesParams{ModuleID: request.ModuleId, OrganizationID: orgID, IsRoot: isRoot, ClientID: owner.ClientID, SubclientID: sql.NullInt64{Int64: owner.SubclientID, Valid: true}})
 			if err != nil {
 				return nil, err
 			}
@@ -158,7 +163,7 @@ type modulePsu struct {
 	electricalAt, thermalAt time.Time
 }
 
-func (p *modulePsu) add(row sqlc.ListHostedAccountModuleBoardsRow, now time.Time) {
+func (p *modulePsu) add(row sqlc.ListHostedAccountModuleBoardsRow, now time.Time, authorize func(time.Time) (bool, error)) error {
 	if p.identity == nil {
 		var identity modulePsuIdentity
 		if json.Unmarshal(row.PsuIdentity, &identity) == nil && identity != (modulePsuIdentity{}) {
@@ -166,8 +171,9 @@ func (p *modulePsu) add(row sqlc.ListHostedAccountModuleBoardsRow, now time.Time
 		}
 	}
 	var health moduleBoardHealth
-	if row.ObservedAt.IsZero() || json.Unmarshal(row.Health, &health) != nil {
-		return
+	hasHealth := json.Unmarshal(row.Health, &health) == nil
+	if row.ObservedAt.IsZero() || !hasHealth {
+		return nil
 	}
 	sampleAt := func(age *float64) (time.Time, bool) {
 		if age == nil || *age < 0 || math.IsInf(*age, 0) || math.IsNaN(*age) {
@@ -178,14 +184,27 @@ func (p *modulePsu) add(row sqlc.ListHostedAccountModuleBoardsRow, now time.Time
 	}
 	if electrical := health.PsuElectrical; electrical != nil {
 		if at, ok := sampleAt(electrical.SampleAgeMs); ok && at.After(p.electricalAt) {
-			p.electrical, p.electricalAt = electrical, at
+			allowed, err := authorize(at)
+			if err != nil {
+				return err
+			}
+			if allowed {
+				p.electrical, p.electricalAt = electrical, at
+			}
 		}
 	}
 	if thermal := health.PsuThermal; thermal != nil {
 		if at, ok := sampleAt(thermal.TemperaturesAgeMs); ok && at.After(p.thermalAt) {
-			p.thermal, p.thermalAt = thermal, at
+			allowed, err := authorize(at)
+			if err != nil {
+				return err
+			}
+			if allowed {
+				p.thermal, p.thermalAt = thermal, at
+			}
 		}
 	}
+	return nil
 }
 
 func finitePtr(value *float64) *float64 {

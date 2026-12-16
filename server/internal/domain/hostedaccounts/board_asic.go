@@ -10,8 +10,8 @@ import (
 )
 
 // AuthorizeBoardASICRead checks current account authority in the caller's short
-// admission transaction. An admitted stream may run for five minutes; each new
-// connection repeats this check. It must never fall back to host authority.
+// admission transaction. Each snapshot repeats this check and must never fall
+// back to host authority.
 func AuthorizeBoardASICRead(ctx context.Context, q sqlc.Querier, actorID, orgID, hashboardID int64, siteID *int64) error {
 	accountID, selected := RequestAccountID(ctx)
 	if !selected {

@@ -74,7 +74,7 @@ describe("useHashboardStatus", () => {
     const pollArgs = (usePoll as Mock).mock.calls[0][0];
 
     await act(async () => {
-      await pollArgs.fetchData();
+      await pollArgs.fetchData(new AbortController().signal);
     });
 
     expect(mockGetHashboardStatus).toHaveBeenCalledWith(["HB-1"], expect.any(Object));
@@ -107,7 +107,7 @@ describe("useHashboardStatus", () => {
     const pollArgs = (usePoll as Mock).mock.calls[0][0];
 
     await act(async () => {
-      await pollArgs.fetchData();
+      await pollArgs.fetchData(new AbortController().signal);
     });
 
     expect(mockBatchAddAsics).toHaveBeenCalledWith([
@@ -133,7 +133,7 @@ describe("useHashboardStatus", () => {
     });
     mockGetHashboardStatus.mockResolvedValue([status]);
     renderHook(() => useHashboardStatus({ hashboardSerialNumbers: ["HB-1"], poll: false }));
-    await act(async () => (usePoll as Mock).mock.calls[0][0].fetchData());
+    await act(async () => (usePoll as Mock).mock.calls[0][0].fetchData(new AbortController().signal));
 
     const [asic] = mockBatchAddAsics.mock.calls[0][0];
     expect(asic.id).toBe("serial:HB-1:asic:0");
@@ -163,7 +163,7 @@ describe("useHashboardStatus", () => {
     const pollArgs = (usePoll as Mock).mock.calls[0][0];
 
     await act(async () => {
-      await pollArgs.fetchData();
+      await pollArgs.fetchData(new AbortController().signal);
     });
 
     expect(mockBatchAddAsics).toHaveBeenCalledWith([
@@ -209,7 +209,7 @@ describe("useHashboardStatus", () => {
     const pollArgs = (usePoll as Mock).mock.calls[0][0];
 
     await act(async () => {
-      await pollArgs.fetchData();
+      await pollArgs.fetchData(new AbortController().signal);
     });
 
     const asic = asics.get(asAsicId("serial:HB-1:asic:0"));

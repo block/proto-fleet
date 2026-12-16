@@ -30,7 +30,7 @@ const HashboardTemperatureWrapper = ({
   const container = topology?.kind === "container";
   // Other miners load the board once and keep refreshing through telemetry, so
   // a failed load leaves their readings current.
-  const { error } = useHashboardStatus({ hashboardSerialNumbers, poll: container, stream: container });
+  const { error } = useHashboardStatus({ hashboardSerialNumbers, poll: container });
   if (moduleId && !topology) return <p role="status">Loading module…</p>;
   if (!valid)
     return (

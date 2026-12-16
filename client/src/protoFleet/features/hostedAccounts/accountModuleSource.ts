@@ -1,10 +1,9 @@
 import { type Timestamp, timestampMs } from "@bufbuild/protobuf/wkt";
-import { type Client, Code, ConnectError } from "@connectrpc/connect";
+import { Code, ConnectError } from "@connectrpc/connect";
 
 import { ACCOUNT_READ_TIMEOUT_MS, type createAccountClient } from "./api";
-import type { ContainerService } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import type { AccountModuleIssue, AccountModuleView } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
-// eslint-disable-next-line no-restricted-imports -- Fleet supplies the source for the hosted ProtoOS view
+// eslint-disable-next-line no-restricted-imports -- ProtoOS embedding exception; see client/AGENTS.md
 import type { FleetCt1ModuleSource, FleetCt1ModuleView, FleetModuleIssue } from "@/protoOS/api/adapters/fleet";
 
 type AccountClient = ReturnType<typeof createAccountClient>;
@@ -39,6 +38,7 @@ export const toFleetModuleView = (moduleId: bigint, view: AccountModuleView): Fl
       occupancy: slot.occupancy === "occupied" || slot.occupancy === "empty" ? slot.occupancy : "unknown",
       board: slot.board
         ? {
+            boardKey: String(slot.board.hashboardId),
             macAddress: text(slot.board.macAddress),
             serial: text(slot.board.serial),
             state: slot.board.state || "unknown",
@@ -77,11 +77,10 @@ export const accountModuleSource = (
   client: AccountClient,
   accountId: string,
   moduleId: bigint,
-  containers: Pick<Client<typeof ContainerService>, "streamBoardASICReadings">,
 ): FleetCt1ModuleSource => ({
   product: "ct1",
   scope: "module",
-  async *streamBoardReadings(identifier, signal) {
+  async getBoardReadings(boardKey, signal) {
     // Resolve the stable Fleet identity through the same account-scoped module read.
     const { module } = await client.getAccountModuleView(
       { accountId, moduleId },
@@ -89,25 +88,14 @@ export const accountModuleSource = (
     );
     const board = module?.slots
       .map((slot) => slot.board)
-      .find(
-        (board) =>
-          board &&
-          (board.macAddress
-            ? board.macAddress.toLowerCase() === identifier.toLowerCase()
-            : board.serial === identifier),
-      );
+      .find((board) => board && String(board.hashboardId) === boardKey);
     if (!board || board.installationId <= 0n)
       throw new ConnectError("The board is unavailable in this account.", Code.NotFound);
-    for await (const frame of containers.streamBoardASICReadings(
-      { board: { hashboardId: board.hashboardId, installationId: board.installationId } },
-      { signal: signal ?? undefined },
-    )) {
-      yield {
-        asicsPerStack: frame.asicsPerStack,
-        asics: frame.asics,
-        observedAt: frame.observedAt ? new Date(timestampMs(frame.observedAt)).toISOString() : undefined,
-      };
-    }
+    const snapshot = await client.getAccountBoardASICReadings(
+      { accountId, hashboardId: board.hashboardId, installationId: board.installationId },
+      { timeoutMs: ACCOUNT_READ_TIMEOUT_MS, signal: signal ?? undefined },
+    );
+    return { asicsPerStack: snapshot.asicsPerStack, asics: snapshot.asics };
   },
   getModuleView: async (signal) => {
     const { module } = await client.getAccountModuleView(

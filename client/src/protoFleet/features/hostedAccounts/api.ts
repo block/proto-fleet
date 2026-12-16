@@ -32,7 +32,6 @@ export const createAccountTransport = (
         "ExportAccountAnalysis",
         "CheckConfiguration",
         "ReadDevicePools",
-        "StreamBoardASICReadings",
       ].includes(request.method.name)
     )
       throw new ConnectError("Actions are unavailable in this read-only preview.", Code.PermissionDenied);

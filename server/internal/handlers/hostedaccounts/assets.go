@@ -2,6 +2,7 @@ package hostedaccounts
 
 import (
 	"context"
+	"errors"
 
 	"connectrpc.com/connect"
 	pb "github.com/block/proto-fleet/server/generated/grpc/hosted/v1"
@@ -91,6 +92,21 @@ func (h *Handler) GetAccountModuleView(ctx context.Context, request *connect.Req
 		return nil, err
 	}
 	result, err := h.accounts.ModuleView(ctx, info.UserID, info.OrganizationID, request.Msg)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(result), nil
+}
+
+func (h *Handler) GetAccountBoardASICReadings(ctx context.Context, request *connect.Request[pb.GetAccountBoardASICReadingsRequest]) (*connect.Response[pb.GetAccountBoardASICReadingsResponse], error) {
+	info, err := principal(ctx, request.Msg.AccountId)
+	if err != nil {
+		return nil, err
+	}
+	if h.boardASICs == nil {
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("ASIC readings are unavailable"))
+	}
+	result, err := h.boardASICs.GetAccountBoardASICReadings(ctx, info.UserID, info.OrganizationID, request.Msg.HashboardId, request.Msg.InstallationId)
 	if err != nil {
 		return nil, err
 	}

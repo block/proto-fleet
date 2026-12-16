@@ -1,9 +1,10 @@
 import { expect, test, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
-import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { accountModuleSource } from "./accountModuleSource";
-import { StreamBoardASICReadingsResponseSchema } from "@/protoFleet/api/generated/containers/v1/containers_pb";
-import { GetAccountModuleViewResponseSchema } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
+import {
+  GetAccountBoardASICReadingsResponseSchema,
+  GetAccountModuleViewResponseSchema,
+} from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 
 test("opens only a board from the selected module, with its installation and cancellation signal", async () => {
   const module = create(GetAccountModuleViewResponseSchema, {
@@ -21,33 +22,38 @@ test("opens only a board from the selected module, with its installation and can
     },
   });
   const getAccountModuleView = vi.fn(async () => module);
-  const streamBoardASICReadings = vi.fn(async function* () {
-    yield create(StreamBoardASICReadingsResponseSchema, {
+  const getAccountBoardASICReadings = vi.fn(async () => {
+    return create(GetAccountBoardASICReadingsResponseSchema, {
       hashboardId: 7n,
-      observedAt: timestampFromDate(new Date("2026-12-15T12:00:00Z")),
       asicsPerStack: 52,
       asics: [{ index: 0, temperatureC: 61 }],
     });
   });
-  const source = accountModuleSource({ getAccountModuleView } as never, "account-a", 42n, { streamBoardASICReadings });
+  const source = accountModuleSource({ getAccountModuleView, getAccountBoardASICReadings } as never, "account-a", 42n);
+  expect((await source.getModuleView()).slots[0].board?.boardKey).toBe("7");
   const signal = new AbortController().signal;
-  const stream = source.streamBoardReadings!("aa:bb:cc:dd:ee:ff", signal)[Symbol.asyncIterator]();
-  expect((await stream.next()).value).toMatchObject({
-    observedAt: "2026-12-15T12:00:00.000Z",
+  expect(await source.getBoardReadings!("7", signal)).toMatchObject({
     asics: [{ temperatureC: 61 }],
   });
   expect(getAccountModuleView).toHaveBeenCalledWith(
     { accountId: "account-a", moduleId: 42n },
     expect.objectContaining({ signal }),
   );
-  expect(streamBoardASICReadings).toHaveBeenCalledWith({ board: { hashboardId: 7n, installationId: 12n } }, { signal });
-  await expect(source.streamBoardReadings!("another-board", signal)[Symbol.asyncIterator]().next()).rejects.toThrow(
-    /unavailable/,
+  expect(getAccountBoardASICReadings).toHaveBeenCalledWith(
+    { accountId: "account-a", hashboardId: 7n, installationId: 12n },
+    expect.objectContaining({ signal }),
   );
-  expect(streamBoardASICReadings).toHaveBeenCalledTimes(1);
+  await expect(source.getBoardReadings!("another-board", signal)).rejects.toThrow(/unavailable/);
+  expect(getAccountBoardASICReadings).toHaveBeenCalledTimes(1);
+  // Each poll resolves the current installation, without using MAC or serial.
+  module.module!.slots[0].board!.macAddress = "invalid";
+  module.module!.slots[0].board!.installationId = 13n;
+  await source.getBoardReadings!("7", signal);
+  expect(getAccountBoardASICReadings).toHaveBeenLastCalledWith(
+    { accountId: "account-a", hashboardId: 7n, installationId: 13n },
+    expect.objectContaining({ signal }),
+  );
   module.module!.slots[0].board!.installationId = 0n;
-  await expect(source.streamBoardReadings!("aa:bb:cc:dd:ee:ff", signal)[Symbol.asyncIterator]().next()).rejects.toThrow(
-    /unavailable/,
-  );
-  expect(streamBoardASICReadings).toHaveBeenCalledTimes(1);
+  await expect(source.getBoardReadings!("7", signal)).rejects.toThrow(/unavailable/);
+  expect(getAccountBoardASICReadings).toHaveBeenCalledTimes(2);
 });

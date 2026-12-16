@@ -7388,6 +7388,18 @@ func (q *retryingQuerier) IsFleetNodeHAStandby(ctx context.Context, arg IsFleetN
 	return result, err
 }
 
+func (q *retryingQuerier) IsHostedAccountModuleSampleAuthorized(ctx context.Context, arg IsHostedAccountModuleSampleAuthorizedParams) (bool, error) {
+	var result bool
+	err := q.retrier.RetryQuery(ctx, "IsHostedAccountModuleSampleAuthorized", func() error {
+		callResult, callErr := q.next.IsHostedAccountModuleSampleAuthorized(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) IsRetiredDeviceWriteDrained(ctx context.Context, identityKeys []string) (bool, error) {
 	var result bool
 	err := q.retrier.RetryQuery(ctx, "IsRetiredDeviceWriteDrained", func() error {

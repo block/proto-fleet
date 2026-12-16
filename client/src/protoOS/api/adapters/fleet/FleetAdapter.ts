@@ -1,6 +1,7 @@
 import type { AdapterRequestOptions, HashboardStatus, MinerAdapter, TelemetryLevel } from "../types";
 import { toFleetHashboardStatus } from "./ct1/asicReadings";
 import {
+  boardIdentity,
   FLEET_CT1_COMMANDS,
   fleetCt1Ids,
   toFleetCt1Errors,
@@ -29,21 +30,7 @@ export class FleetAdapter implements MinerAdapter {
   private pending?: Promise<FleetCt1ModuleView>;
   private latest?: { view: FleetCt1ModuleView; atMs: number };
 
-  readonly streamHashboardStatus?: (
-    identifier: string,
-    params?: AdapterRequestOptions,
-  ) => AsyncIterable<HashboardStatus>;
-
-  private constructor(private readonly source: FleetSource) {
-    if (source.streamBoardReadings) {
-      const stream = source.streamBoardReadings.bind(source);
-      this.streamHashboardStatus = async function* (identifier, params = {}) {
-        for await (const frame of stream(identifier, params.signal)) {
-          yield toFleetHashboardStatus(identifier, frame);
-        }
-      };
-    }
-  }
+  private constructor(private readonly source: FleetSource) {}
 
   static fromSource(source: FleetSource) {
     return new FleetAdapter(source);
@@ -121,9 +108,21 @@ export class FleetAdapter implements MinerAdapter {
     return toFleetCt1Hardware(await this.read(params));
   }
 
-  async getHashboardStatus() {
-    // Fleet keeps no per-ASIC readings.
-    return [];
+  async getHashboardStatus(identifiers: string[], params: AdapterRequestOptions = {}): Promise<HashboardStatus[]> {
+    if (!this.source.getBoardReadings || identifiers.length === 0) return [];
+    const view = await this.read(params);
+    const result: HashboardStatus[] = [];
+    // One request at a time leaves proxy capacity for the rest of the page.
+    for (const identifier of identifiers) {
+      params.signal?.throwIfAborted();
+      const board = view.slots
+        .map((slot) => slot.board)
+        .find((board) => board && boardIdentity(board)?.value === identifier);
+      if (!board) throw new Error("The board is unavailable in this module.");
+      const snapshot = await this.source.getBoardReadings(board.boardKey, params.signal);
+      result.push(toFleetHashboardStatus(identifier, snapshot));
+    }
+    return result;
   }
 
   async login() {

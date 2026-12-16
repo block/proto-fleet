@@ -1,20 +1,19 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { createClient } from "@connectrpc/connect";
 
 import { accountModuleSource } from "../accountModuleSource";
 import { useRequiredAccountScope } from "../AccountScope";
-import { ACCOUNT_READ_TIMEOUT_MS, createAccountTransport } from "../api";
+import { ACCOUNT_READ_TIMEOUT_MS } from "../api";
 import { accountPath, can } from "../capabilities";
 import { useAccountQuery } from "../useAccountQuery";
 import { AccountState } from "./AccountState";
-import { ContainerService } from "@/protoFleet/api/generated/containers/v1/containers_pb";
+import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import { ConfigurationSelector } from "@/protoFleet/features/poolConfigurations/ConfigurationSelector";
-// eslint-disable-next-line no-restricted-imports -- Fleet hosts the ProtoOS module view over its own API
+// eslint-disable-next-line no-restricted-imports -- ProtoOS embedding exception; see client/AGENTS.md
 import { FleetAdapter } from "@/protoOS/api/adapters/fleet";
-// eslint-disable-next-line no-restricted-imports -- Fleet hosts the ProtoOS module view over its own API
+// eslint-disable-next-line no-restricted-imports -- ProtoOS embedding exception; see client/AGENTS.md
 import { MinerHostingProvider } from "@/protoOS/contexts/MinerHostingContext";
-// eslint-disable-next-line no-restricted-imports -- Fleet hosts the ProtoOS module view over its own API
+// eslint-disable-next-line no-restricted-imports -- ProtoOS embedding exception; see client/AGENTS.md
 import { ModuleOnlyView } from "@/protoOS/router";
 import { Dismiss } from "@/shared/assets/icons";
 import Breadcrumb from "@/shared/components/Breadcrumb";
@@ -24,16 +23,13 @@ import Button, { sizes, variants } from "@/shared/components/Button";
 const AccountModuleView = () => {
   const scope = useRequiredAccountScope();
   const { account, client, readOnly } = scope;
-  // Read the current lifetime at request time: StrictMode can reopen the scope.
-  const scopeRef = useRef(scope);
-  scopeRef.current = scope;
   const { assetId = "" } = useParams();
   const navigate = useNavigate();
   const [changingPools, setChangingPools] = useState(false);
   const valid = /^[1-9]\d*$/.test(assetId);
   const moduleId = valid ? BigInt(assetId) : 0n;
   const assetsPath = accountPath(account.accountId, "assets");
-  // The first read gives the controller slots and the name; the adapter then polls the same view.
+  // Revalidate admission as well as the readings fetched by the adapter.
   const load = useCallback(
     (signal: AbortSignal) =>
       client.getAccountModuleView(
@@ -42,18 +38,10 @@ const AccountModuleView = () => {
       ),
     [account.accountId, client, moduleId],
   );
-  const query = useAccountQuery(load, valid, true);
-  const containers = useMemo(
-    () =>
-      createClient(
-        ContainerService,
-        createAccountTransport(account.accountId, () => scopeRef.current.signal, { readOnly }),
-      ),
-    [account.accountId, readOnly],
-  );
+  const query = useAccountQuery(load, valid, true, POLL_INTERVAL_MS);
   const adapter = useMemo(
-    () => FleetAdapter.fromSource(accountModuleSource(client, account.accountId, moduleId, containers)),
-    [client, account.accountId, moduleId, containers],
+    () => FleetAdapter.fromSource(accountModuleSource(client, account.accountId, moduleId)),
+    [client, account.accountId, moduleId],
   );
   const view = query.data?.module;
   const asset = view?.asset;
@@ -102,14 +90,21 @@ const AccountModuleView = () => {
           tankId={String(view.tankPosition)}
           moduleId={String(view.modulePosition)}
           headerActions={
-            canChangePools ? (
-              <Button
-                variant={variants.secondary}
-                size={sizes.compact}
-                text="Edit pool"
-                onClick={() => setChangingPools(true)}
-              />
-            ) : null
+            <>
+              {query.error ? (
+                <div className="w-full">
+                  <AccountState error={query.error} retry={query.refresh} title="Could not refresh module" />
+                </div>
+              ) : null}
+              {canChangePools ? (
+                <Button
+                  variant={variants.secondary}
+                  size={sizes.compact}
+                  text="Edit pool"
+                  onClick={() => setChangingPools(true)}
+                />
+              ) : null}
+            </>
           }
         />
       </MinerHostingProvider>

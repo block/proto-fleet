@@ -85,13 +85,17 @@ func TestHostedDashboardAndDetailRPCRequireSelectedAccount(t *testing.T) {
 	end := time.Now()
 	request := &pb.GetAccountDashboardRequest{AccountId: account.AccountID, StartTime: timestamppb.New(end.Add(-time.Hour)), EndTime: timestamppb.New(end), BucketSeconds: 3600}
 	for _, selected := range []string{"", sibling.AccountID} {
-		_, err := f.client.GetAccountDashboard(t.Context(), rpcRequest(request, f.cookie, selected))
+		_, err := f.client.GetAccountBoardASICReadings(t.Context(), rpcRequest(&pb.GetAccountBoardASICReadingsRequest{AccountId: account.AccountID, HashboardId: 1, InstallationId: 1}, f.cookie, selected))
+		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+		_, err = f.client.GetAccountDashboard(t.Context(), rpcRequest(request, f.cookie, selected))
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 		_, err = f.client.GetAccountAssetDetail(t.Context(), rpcRequest(&pb.GetAccountAssetDetailRequest{AccountId: account.AccountID, Asset: &pb.MiningAssetReference{Kind: 5, Id: 1}}, f.cookie, selected))
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 		_, err = f.client.GetAccountModuleView(t.Context(), rpcRequest(&pb.GetAccountModuleViewRequest{AccountId: account.AccountID, ModuleId: 1}, f.cookie, selected))
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 	}
+	_, snapshotErr := f.client.GetAccountBoardASICReadings(t.Context(), rpcRequest(&pb.GetAccountBoardASICReadingsRequest{AccountId: account.AccountID, HashboardId: 1, InstallationId: 1}, f.cookie, account.AccountID))
+	require.Equal(t, connect.CodeNotFound, connect.CodeOf(snapshotErr))
 	result, err := f.client.GetAccountDashboard(t.Context(), rpcRequest(request, f.cookie, account.AccountID))
 	require.NoError(t, err)
 	require.Zero(t, result.Msg.Totals.AssetCount)

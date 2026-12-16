@@ -382,15 +382,24 @@ and delivery evidence are excluded from client responses. Existing general ticke
 submission is unchanged; representative records do not independently enable
 contractual ticket or S3 workflows.
 
-## Live ASIC readings
+## ASIC snapshots
 
-The account module view uses `ContainerService.StreamBoardASICReadings` with the
-selected account header. Account requests require a Fleet session, live View
-access, current board allocation and the account's site policy. Host read
-permissions also apply when a host operator reads through an account. Requests
-without an account selection retain the existing host read checks.
+The account module view polls `HostedAccountService.GetAccountBoardASICReadings`
+with the selected account header. Each request requires a Fleet session, live
+View access, current board allocation, the expected installation, and the
+account's site policy. Host read permissions also apply when a host operator
+reads through an account.
 
-Each stream is bound to the board's installation. Authorization runs when the
-stream opens. An admitted stream can continue for up to five minutes after an
-allocation or access change. The next connection checks access again. ASIC
-readings are relayed from the controller and are not stored in Fleet.
+The server resolves the board's controller and MAC address. It checks access
+again at dispatch, then reads only `GET /api/v2/hashboards/{mac}/asics` through
+the existing REST proxy transport. Remote controllers use the Fleet Node HTTP
+relay; local controllers use the direct HTTP transport. The general raw proxy
+remains unavailable in account workspaces. Responses contain normalized ASIC
+readings and layout; controller debug fields are excluded.
+
+ProtoOS module and board views use the shared polling hook. Recurring reads run
+ten seconds after the preceding request completes and pause while the page is
+hidden. The Fleet adapter reads selected boards sequentially. These snapshots
+do not hold command-stream slots and are not stored in Fleet. The controller's
+snapshot response does not include a sample timestamp, so Fleet does not
+present a request time as a measurement time.

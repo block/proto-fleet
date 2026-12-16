@@ -22,9 +22,9 @@ func (f fixture) observeModuleBoards(t *testing.T, module int64) {
 	 WHERE module_id=$1 AND removed_at IS NULL`, module)
 	require.NoError(t, err)
 	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hashboard_latest_metrics(hashboard_id,installation_id,time,collected_at,state,mining_state,hashrate_hs,temperature_c,power_w,health)
-	 SELECT i.hashboard_id,i.id,clock_timestamp(),clock_timestamp(),'active','MINING_STATE_MINING',30e12+i.position,60+i.position,1000+i.position,
-	  jsonb_build_object('psuElectrical',jsonb_build_object('inputVoltage',240,'inputPower',3100+i.position,'outputVoltage',12,'outputPower',3000,'sampleAgeMs',i.position*100),
-	   'psuThermal',jsonb_build_object('inletTemperature',30,'srHeatsinkTemperature',40,'pfcHeatsinkTemperature',45,'temperaturesAgeMs',100))
+	 SELECT i.hashboard_id,i.id,statement_timestamp(),clock_timestamp(),'active','MINING_STATE_MINING',30e12+i.position,60+i.position,1000+i.position,
+	  jsonb_build_object('psuElectrical',jsonb_build_object('inputVoltage',240,'inputPower',3100+i.position,'outputVoltage',12,'outputPower',3000,'sampleAgeMs',0),
+	   'psuThermal',jsonb_build_object('inletTemperature',30,'srHeatsinkTemperature',40,'pfcHeatsinkTemperature',45,'temperaturesAgeMs',0))
 	 FROM hashboard_installation i WHERE i.module_id=$1 AND i.removed_at IS NULL
 	 ON CONFLICT (hashboard_id) DO UPDATE SET time=EXCLUDED.time,collected_at=EXCLUDED.collected_at,hashrate_hs=EXCLUDED.hashrate_hs,health=EXCLUDED.health`, module)
 	require.NoError(t, err)
@@ -71,7 +71,7 @@ func TestAccountModuleViewShowsHeldModule(t *testing.T) {
 	require.NotNil(t, view.Psu)
 	require.Equal(t, "PSU-1", view.Psu.Serial)
 	require.Equal(t, "4.5", view.Psu.FirmwareVersion)
-	// Boards repeat one PSU sample: the freshest one wins, never a sum.
+	// Boards repeat one PSU sample at the same time: keep one, never a sum.
 	require.InDelta(t, 3101, view.Psu.GetInputPowerW(), 0.001)
 	require.InDelta(t, 30, view.Psu.GetInletTemperatureC(), 0.001)
 	require.Len(t, view.Issues, 1)
@@ -118,4 +118,49 @@ func TestAccountModuleViewRequiresTheWholeModule(t *testing.T) {
 		require.ErrorAs(t, err, &fleetErr)
 		require.Equal(t, connect.CodeNotFound, fleetErr.GRPCCode)
 	}
+}
+
+func TestAccountModuleViewAuthorizesNestedPsuSamples(t *testing.T) {
+	f := setup(t)
+	client := f.client(t, "Customer", f.user, hostedaccounts.AllCapabilities)
+	module, _ := f.miningModule(t)
+	require.NoError(t, f.allocate(t, f.host, f.root, client.AccountID, pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, f.moduleSelection(t, module)))
+	f.publishCurrentModule(t, module)
+	f.observeModuleBoards(t, module)
+	_, err := f.db.ExecContext(t.Context(), `UPDATE hashboard_latest_metrics mm SET health=jsonb_set(jsonb_set(health,
+ '{psuElectrical,sampleAgeMs}', '60000'), '{psuThermal,temperaturesAgeMs}', '60000')
+ FROM hashboard_installation i WHERE mm.installation_id=i.id AND i.module_id=$1`, module)
+	require.NoError(t, err)
+	result, err := f.svc.ModuleView(t.Context(), f.user, f.org, &pb.GetAccountModuleViewRequest{AccountId: client.AccountID, ModuleId: module})
+	require.NoError(t, err)
+	require.NotNil(t, result.Module.Slots[0].Board.HashrateHs, "the enclosing frame is authorized")
+	require.NotNil(t, result.Module.Psu)
+	require.Nil(t, result.Module.Psu.InputPowerW, "electrical sample predates allocation")
+	require.Nil(t, result.Module.Psu.InletTemperatureC, "thermal sample predates allocation")
+	// Host access does not depend on the client allocation window.
+	host, err := f.svc.ModuleView(t.Context(), f.host, f.org, &pb.GetAccountModuleViewRequest{AccountId: f.root, ModuleId: module})
+	require.NoError(t, err)
+	require.NotNil(t, host.Module.Psu.InputPowerW)
+	require.NotNil(t, host.Module.Psu.InletTemperatureC)
+}
+
+func TestAccountModuleViewParentReadsModuleAcrossSubclients(t *testing.T) {
+	f := setup(t)
+	client := f.client(t, "Customer", f.user, hostedaccounts.AllCapabilities)
+	module, _ := f.miningModule(t)
+	require.NoError(t, f.allocate(t, f.host, f.root, client.AccountID, pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, f.moduleSelection(t, module)))
+	for index, board := range f.moduleSelection(t, module).Boards {
+		child, err := f.svc.CreateChild(t.Context(), f.user, f.org, client.AccountID, fmt.Sprintf("Child %d", index), f.host, hostedaccounts.AllCapabilities)
+		require.NoError(t, err)
+		require.NoError(t, f.allocate(t, f.user, client.AccountID, child.AccountID, pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN,
+			selected(pb.MiningAssetKind_MINING_ASSET_KIND_HASHBOARD, board.Id, board.ExpectedRevision)))
+	}
+	f.publishCurrentModule(t, module)
+	f.observeModuleBoards(t, module)
+	result, err := f.svc.ModuleView(t.Context(), f.user, f.org, &pb.GetAccountModuleViewRequest{AccountId: client.AccountID, ModuleId: module})
+	require.NoError(t, err)
+	require.Len(t, result.Module.Issues, 1)
+	require.Equal(t, "psu", result.Module.Issues[0].Component)
+	require.NotNil(t, result.Module.Psu.InputPowerW)
+	require.NotNil(t, result.Module.Psu.InletTemperatureC)
 }

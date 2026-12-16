@@ -11,7 +11,6 @@ import (
 	"github.com/block/proto-fleet/server/generated/grpc/poolconfigurations/v1/poolconfigurationsv1connect"
 
 	"github.com/block/proto-fleet/server/generated/grpc/auth/v1/authv1connect"
-	"github.com/block/proto-fleet/server/generated/grpc/containers/v1/containersv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/hosted/v1/hostedv1connect"
 
 	"connectrpc.com/authn"
@@ -231,6 +230,7 @@ func requiresSelectedAccount(procedure string) bool {
 		hostedv1connect.HostedAccountServiceGetAccountDashboardProcedure,
 		hostedv1connect.HostedAccountServiceGetAccountAssetDetailProcedure,
 		hostedv1connect.HostedAccountServiceGetAccountModuleViewProcedure,
+		hostedv1connect.HostedAccountServiceGetAccountBoardASICReadingsProcedure,
 		hostedv1connect.HostedAccountServiceGetAccountMiningSummaryProcedure,
 		hostedv1connect.HostedAccountServiceListAccountAssetsProcedure,
 		hostedv1connect.HostedAccountServiceListAccountAssetDiscrepanciesProcedure,
@@ -268,8 +268,6 @@ func allowsSelectedAccount(procedure string) bool {
 	// explicit decision before they can be called from a customer workspace.
 	// Invitation redemption precedes selection and is excluded.
 	switch procedure {
-	case containersv1connect.ContainerServiceStreamBoardASICReadingsProcedure:
-		return true
 	case poolconfigurationsv1connect.PoolConfigurationServiceGetAssignmentsProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceCheckConfigurationProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceReadDevicePoolsProcedure,
@@ -306,6 +304,7 @@ func allowsSelectedAccount(procedure string) bool {
 		hostedv1connect.HostedAccountServiceGetAccountDashboardProcedure,
 		hostedv1connect.HostedAccountServiceGetAccountAssetDetailProcedure,
 		hostedv1connect.HostedAccountServiceGetAccountModuleViewProcedure,
+		hostedv1connect.HostedAccountServiceGetAccountBoardASICReadingsProcedure,
 		hostedv1connect.HostedAccountServiceGetAccountMiningSummaryProcedure,
 		hostedv1connect.HostedAccountServiceListAccountAssetsProcedure,
 		hostedv1connect.HostedAccountServiceListAccountAssetDiscrepanciesProcedure,

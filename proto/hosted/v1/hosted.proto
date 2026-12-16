@@ -9,6 +9,7 @@ import "activity/v1/activity.proto";
 import "maintenance/v1/maintenance.proto";
 import "common/v1/equipment_coverage.proto";
 import "common/v1/sort.proto";
+import "containers/v1/containers.proto";
 import "telemetry/v1/telemetry.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -58,6 +59,7 @@ service HostedAccountService {
   rpc ExportAccountActivities(ExportAccountActivitiesRequest) returns (stream ExportAccountActivitiesResponse);
   rpc GetAccountDashboard(GetAccountDashboardRequest) returns (GetAccountDashboardResponse);
   rpc GetAccountAssetDetail(GetAccountAssetDetailRequest) returns (GetAccountAssetDetailResponse);
+  rpc GetAccountBoardASICReadings(GetAccountBoardASICReadingsRequest) returns (GetAccountBoardASICReadingsResponse);
   rpc GetAccountModuleView(GetAccountModuleViewRequest) returns (GetAccountModuleViewResponse);
   rpc GetAccountMiningSummary(GetAccountMiningSummaryRequest) returns (GetAccountMiningSummaryResponse);
   rpc ListAccountAssets(ListAccountAssetsRequest) returns (ListAccountAssetsResponse);
@@ -826,3 +828,16 @@ message GetAccountTicketResponse { AccountTicketDetail detail = 1; }
 message CreateAccountTicketResponse { AccountTicketDetail detail = 1; }
 message CommentAccountTicketResponse { AccountTicketDetail detail = 1; }
 message ChangeAccountTicketStatusResponse { AccountTicketDetail detail = 1; }
+
+
+// One bounded controller snapshot. Every poll checks current account access.
+message GetAccountBoardASICReadingsRequest {
+  string account_id = 1 [(buf.validate.field).string.uuid = true];
+  int64 hashboard_id = 2 [(buf.validate.field).int64.gt = 0];
+  int64 installation_id = 3 [(buf.validate.field).int64.gt = 0];
+}
+message GetAccountBoardASICReadingsResponse {
+  int64 hashboard_id = 1;
+  int32 asics_per_stack = 2;
+  repeated containers.v1.BoardASICReading asics = 3;
+}

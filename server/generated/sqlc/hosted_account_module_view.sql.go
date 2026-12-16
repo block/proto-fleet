@@ -12,6 +12,36 @@ import (
 	"time"
 )
 
+const isHostedAccountModuleSampleAuthorized = `-- name: IsHostedAccountModuleSampleAuthorized :one
+SELECT hosted_account_source_authorized(d.org_id,6,m.id,$1::bigint,
+ $2::bigint,d.site_id,d.device_identifier,
+ $3::timestamptz,$3::timestamptz)::boolean AS authorized
+FROM container_module m JOIN container_tank t ON t.id=m.tank_id JOIN device d ON d.id=t.device_id
+WHERE m.id=$4 AND d.org_id=$5
+`
+
+type IsHostedAccountModuleSampleAuthorizedParams struct {
+	ClientID       int64
+	SubclientID    int64
+	SampleAt       time.Time
+	ModuleID       int64
+	OrganizationID int64
+}
+
+// PSU samples belong to the module, at their own time rather than the board frame time.
+func (q *Queries) IsHostedAccountModuleSampleAuthorized(ctx context.Context, arg IsHostedAccountModuleSampleAuthorizedParams) (bool, error) {
+	row := q.queryRow(ctx, q.isHostedAccountModuleSampleAuthorizedStmt, isHostedAccountModuleSampleAuthorized,
+		arg.ClientID,
+		arg.SubclientID,
+		arg.SampleAt,
+		arg.ModuleID,
+		arg.OrganizationID,
+	)
+	var authorized bool
+	err := row.Scan(&authorized)
+	return authorized, err
+}
+
 const listHostedAccountModuleBoards = `-- name: ListHostedAccountModuleBoards :many
 WITH module AS (
  SELECT m.id, m.position AS module_position, t.position AS tank_position, d.site_id, d.device_identifier, m.issues

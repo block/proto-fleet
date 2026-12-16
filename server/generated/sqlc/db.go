@@ -2019,6 +2019,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.isFleetNodeHAStandbyStmt, err = db.PrepareContext(ctx, isFleetNodeHAStandby); err != nil {
 		return nil, fmt.Errorf("error preparing query IsFleetNodeHAStandby: %w", err)
 	}
+	if q.isHostedAccountModuleSampleAuthorizedStmt, err = db.PrepareContext(ctx, isHostedAccountModuleSampleAuthorized); err != nil {
+		return nil, fmt.Errorf("error preparing query IsHostedAccountModuleSampleAuthorized: %w", err)
+	}
 	if q.isRetiredDeviceWriteDrainedStmt, err = db.PrepareContext(ctx, isRetiredDeviceWriteDrained); err != nil {
 		return nil, fmt.Errorf("error preparing query IsRetiredDeviceWriteDrained: %w", err)
 	}
@@ -7437,6 +7440,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing isFleetNodeHAStandbyStmt: %w", cerr)
 		}
 	}
+	if q.isHostedAccountModuleSampleAuthorizedStmt != nil {
+		if cerr := q.isHostedAccountModuleSampleAuthorizedStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing isHostedAccountModuleSampleAuthorizedStmt: %w", cerr)
+		}
+	}
 	if q.isRetiredDeviceWriteDrainedStmt != nil {
 		if cerr := q.isRetiredDeviceWriteDrainedStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing isRetiredDeviceWriteDrainedStmt: %w", cerr)
@@ -11621,6 +11629,7 @@ type Queries struct {
 	isDeletionUnpairIdentityCurrentStmt                         *sql.Stmt
 	isDeviceWriteFenceDrainedStmt                               *sql.Stmt
 	isFleetNodeHAStandbyStmt                                    *sql.Stmt
+	isHostedAccountModuleSampleAuthorizedStmt                   *sql.Stmt
 	isRetiredDeviceWriteDrainedStmt                             *sql.Stmt
 	issueHostedReportStmt                                       *sql.Stmt
 	latestIssuedHostedReportStmt                                *sql.Stmt
@@ -12988,6 +12997,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		isDeletionUnpairIdentityCurrentStmt:                         q.isDeletionUnpairIdentityCurrentStmt,
 		isDeviceWriteFenceDrainedStmt:                               q.isDeviceWriteFenceDrainedStmt,
 		isFleetNodeHAStandbyStmt:                                    q.isFleetNodeHAStandbyStmt,
+		isHostedAccountModuleSampleAuthorizedStmt:                   q.isHostedAccountModuleSampleAuthorizedStmt,
 		isRetiredDeviceWriteDrainedStmt:                             q.isRetiredDeviceWriteDrainedStmt,
 		issueHostedReportStmt:                                       q.issueHostedReportStmt,
 		latestIssuedHostedReportStmt:                                q.latestIssuedHostedReportStmt,

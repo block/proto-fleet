@@ -18,8 +18,6 @@ import {
   type HashboardTelemetry,
   type HealthState,
   type LevelRollup,
-  type Measurement,
-  type MetricTelemetry,
   type MinerError,
   type MiningStatus,
   type ModuleId,
@@ -33,6 +31,7 @@ import {
 } from "@/protoOS/store/contract";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
 import { getHashboardId, getPsuId } from "@/protoOS/store/utils/entityIds";
+import { sensorReading } from "@/protoOS/store/utils/sensorReading";
 import { isMacAddress } from "@/protoOS/utils/macAddress";
 
 /** The Fleet API is read-only for this scope: no device command runs. */
@@ -49,8 +48,6 @@ export const FLEET_CT1_COMMANDS: CommandCapabilities = {
 };
 
 const ready = (updatedAtMs: number) => ({ status: "ready" as const, updatedAtMs });
-const latest = <U extends Measurement["units"]>(value: number | undefined, units: U): MetricTelemetry | undefined =>
-  value === undefined || !Number.isFinite(value) ? undefined : { latest: { value, units } };
 const terahash = (hashrateHs: number | undefined) => (hashrateHs === undefined ? undefined : hashrateHs / 1e12);
 
 export const fleetCt1Ids = (view: FleetCt1ModuleView) => {
@@ -61,7 +58,7 @@ export const fleetCt1Ids = (view: FleetCt1ModuleView) => {
   return { deviceId, containerId, tankId, moduleId, psuId: getPsuId(1, moduleId) };
 };
 
-const boardIdentity = (board: FleetCt1Board): BoardIdentity | undefined => {
+export const boardIdentity = (board: FleetCt1Board): BoardIdentity | undefined => {
   const mac = board.macAddress?.toLowerCase();
   if (mac && isMacAddress(mac)) return { kind: "mac", value: mac };
   if (board.serial) return { kind: "serial", value: board.serial };
@@ -175,9 +172,9 @@ export const toFleetCt1Hardware = (
           ? "warning"
           : null,
       reportedIssueCount: board.issues.length,
-      hashrate: latest(hashrate, "TH/s"),
-      power: latest(board.powerW, "W"),
-      averageAsicTemperature: latest(board.temperatureC, "°C"),
+      hashrate: sensorReading(hashrate, "TH/s"),
+      power: sensorReading(board.powerW, "W"),
+      averageAsicTemperature: sensorReading(board.temperatureC, "°C"),
     };
     telemetry.hashboards.set(id, boardTelemetry);
   }
@@ -200,18 +197,18 @@ export const toFleetCt1Hardware = (
     const psuTelemetry: PsuTelemetry = {
       componentId: psuId,
       observedAt: { electrical: psu.electricalObservedAtMs, temperatures: psu.thermalObservedAtMs },
-      inputVoltage: latest(psu.inputVoltageV, "V"),
-      inputPower: latest(psu.inputPowerW, "W"),
-      outputVoltage: latest(psu.outputVoltageV, "V"),
-      outputPower: latest(psu.outputPowerW, "W"),
-      inletTemperature: latest(psu.inletTemperatureC, "°C"),
-      srHeatsinkTemperature: latest(psu.srHeatsinkTemperatureC, "°C"),
-      pfcHeatsinkTemperature: latest(psu.pfcHeatsinkTemperatureC, "°C"),
-      averageTemperature: latest(
+      inputVoltage: sensorReading(psu.inputVoltageV, "V"),
+      inputPower: sensorReading(psu.inputPowerW, "W"),
+      outputVoltage: sensorReading(psu.outputVoltageV, "V"),
+      outputPower: sensorReading(psu.outputPowerW, "W"),
+      inletTemperature: sensorReading(psu.inletTemperatureC, "°C"),
+      srHeatsinkTemperature: sensorReading(psu.srHeatsinkTemperatureC, "°C"),
+      pfcHeatsinkTemperature: sensorReading(psu.pfcHeatsinkTemperatureC, "°C"),
+      averageTemperature: sensorReading(
         temperatures.length ? temperatures.reduce((sum, value) => sum + value, 0) / temperatures.length : undefined,
         "°C",
       ),
-      hotspotTemperature: latest(temperatures.length ? Math.max(...temperatures) : undefined, "°C"),
+      hotspotTemperature: sensorReading(temperatures.length ? Math.max(...temperatures) : undefined, "°C"),
     };
     telemetry.psus.set(psuId, psuTelemetry);
     psuIds.push(psuId);
@@ -273,10 +270,10 @@ export const toFleetCt1Hardware = (
 
   const issues = [...view.issues, ...entries.flatMap((entry) => entry.board.issues)];
   const rollup: LevelRollup = {
-    hashrate: latest(terahash(view.hashrateHs), "TH/s"),
-    power: latest(view.powerW, "W"),
-    efficiency: latest(view.efficiencyJTh, "J/TH"),
-    averageAsicTemperature: latest(view.temperatureC, "°C"),
+    hashrate: sensorReading(terahash(view.hashrateHs), "TH/s"),
+    power: sensorReading(view.powerW, "W"),
+    efficiency: sensorReading(view.efficiencyJTh, "J/TH"),
+    averageAsicTemperature: sensorReading(view.temperatureC, "°C"),
     miningStatus: fleetMiningStatus(view.state),
     health: fleetHealth(view.state, issues),
     boardCount: entries.length,

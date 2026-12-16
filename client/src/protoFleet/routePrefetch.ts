@@ -9,7 +9,7 @@
 // route tree. The tier addition isn't lint-enforced — a missed entry
 // leaves the chunk un-warmed without breaking the build.
 
-import { singleMinerRoutePrefetch } from "@/protoOS/routePrefetch"; // eslint-disable-line no-restricted-imports -- Fleet shell embeds the protoOS single-miner experience
+import { singleMinerRoutePrefetch } from "@/protoOS/routePrefetch"; // eslint-disable-line no-restricted-imports -- ProtoOS embedding exception; see client/AGENTS.md
 import type { RouteImporter } from "@/shared/utils/prefetchRoutes";
 
 export { singleMinerRoutePrefetch };

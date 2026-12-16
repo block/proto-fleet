@@ -65,3 +65,11 @@ WHERE m.id=sqlc.arg(module_id) AND d.org_id=sqlc.arg(organization_id) AND m.reti
  AND (issue->>'observed_at')::timestamptz > now()-INTERVAL '2 minutes' AND (issue->>'observed_at')::timestamptz <= now()+INTERVAL '5 seconds'
  AND (sqlc.arg(is_root)::boolean OR hosted_account_source_authorized(d.org_id,6,m.id,sqlc.arg(client_id)::bigint,sqlc.narg(subclient_id)::bigint,d.site_id,d.device_identifier,(issue->>'observed_at')::timestamptz,(issue->>'observed_at')::timestamptz))
 ORDER BY issue->>'component', issue->>'cause';
+
+-- name: IsHostedAccountModuleSampleAuthorized :one
+-- PSU samples belong to the module, at their own time rather than the board frame time.
+SELECT hosted_account_source_authorized(d.org_id,6,m.id,sqlc.arg(client_id)::bigint,
+ sqlc.arg(subclient_id)::bigint,d.site_id,d.device_identifier,
+ sqlc.arg(sample_at)::timestamptz,sqlc.arg(sample_at)::timestamptz)::boolean AS authorized
+FROM container_module m JOIN container_tank t ON t.id=m.tank_id JOIN device d ON d.id=t.device_id
+WHERE m.id=sqlc.arg(module_id) AND d.org_id=sqlc.arg(organization_id);

@@ -68,16 +68,10 @@ func (s *Service) StreamBoardASICReadings(ctx context.Context, target BoardIdent
 			return sqlc.ListBoardIdentifyTargetsRow{}, err
 		}
 		row := rows[0]
-		var authErr error
 		if _, selected := hostedaccounts.RequestAccountID(ctx); selected {
-			if info.AuthMethod == session.AuthMethodAPIKey {
-				return sqlc.ListBoardIdentifyTargetsRow{}, fleeterror.NewForbiddenError("account ASIC readings require a session")
-			}
-			authErr = hostedaccounts.AuthorizeBoardASICRead(ctx, q, info.UserID, info.OrganizationID, row.HashboardID, boardIdentifySite(row))
-		} else {
-			authErr = authorize(ctx, boardIdentifySite(row))
+			return sqlc.ListBoardIdentifyTargetsRow{}, fleeterror.NewForbiddenError("account ASIC readings require the snapshot endpoint")
 		}
-		if err := authErr; err != nil {
+		if err := authorize(ctx, boardIdentifySite(row)); err != nil {
 			return sqlc.ListBoardIdentifyTargetsRow{}, err
 		}
 		if row.InstallationID != target.InstallationID {

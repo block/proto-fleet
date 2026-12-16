@@ -45,6 +45,7 @@ import (
 	invitationhandler "github.com/block/proto-fleet/server/internal/handlers/invitation"
 	maintenancehandler "github.com/block/proto-fleet/server/internal/handlers/maintenance"
 	"github.com/block/proto-fleet/server/internal/handlers/middleware"
+	"github.com/block/proto-fleet/server/internal/handlers/minerproxy"
 	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
 	"github.com/block/proto-fleet/server/internal/testutil/dbtest"
 	"github.com/google/uuid"
@@ -108,7 +109,7 @@ func newRPCFixture(t *testing.T) rpcFixture {
 	mux.Handle(poolconfigurationsv1connect.NewPoolConfigurationServiceHandler(poolhandler.NewHandler(configurationService), options))
 	mux.Handle(maintenancev1connect.NewMaintenanceServiceHandler(maintenancehandler.NewHandler(ticketService), options))
 	invitations := domain.NewInvitationService(accounts, sessions)
-	mux.Handle(hostedv1connect.NewHostedAccountServiceHandler(hostedhandler.NewHandler(accounts, invitations, accountKeys, users, permissions), options, hostedhandler.ReportingRequestReadLimitOption()))
+	mux.Handle(hostedv1connect.NewHostedAccountServiceHandler(hostedhandler.NewHandler(accounts, invitations, accountKeys, users, permissions, minerproxy.NewHandler(db, sessions, users, permissions, poolSecrets, minerproxy.Config{}, nil)), options, hostedhandler.ReportingRequestReadLimitOption()))
 	mux.Handle(invitationv1connect.NewInvitationServiceHandler(invitationhandler.NewHandler(invitations, domain.NewTeamInvitationService(accounts, sessions)), options))
 	mux.Handle(authv1connect.NewAuthServiceHandler(authhandler.NewHandler(authService), options))
 	clientIP, err := middleware.NewClientIPMiddleware("")

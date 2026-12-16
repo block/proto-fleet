@@ -5,6 +5,7 @@ import { fleetMiningStatus, toFleetCt1Errors, toFleetCt1Hardware } from "./ct1/n
 import { FleetAdapter } from "./FleetAdapter";
 import type { FleetCt1ModuleView } from "./source";
 import { asEntityKey, ROOT_MODULE_KEY } from "@/protoOS/store/contract";
+import useMinerStore from "@/protoOS/store/useMinerStore";
 
 const NOW = Date.parse("2026-12-09T12:00:00Z");
 
@@ -22,6 +23,7 @@ const moduleView = (overrides: Partial<FleetCt1ModuleView> = {}): FleetCt1Module
       position: 1,
       occupancy: "occupied",
       board: {
+        boardKey: "board-1",
         macAddress: "AA:BB:CC:00:00:01",
         serial: "HB-1",
         state: "active",
@@ -37,6 +39,7 @@ const moduleView = (overrides: Partial<FleetCt1ModuleView> = {}): FleetCt1Module
       position: 2,
       occupancy: "occupied",
       board: {
+        boardKey: "board-2",
         serial: "HB-2",
         state: "error",
         observedAtMs: NOW,
@@ -96,7 +99,7 @@ describe("Fleet CT1 normalize", () => {
   test("leaves out a board that has no identity and a PSU that no board reports", () => {
     const view = moduleView({
       psu: undefined,
-      slots: [{ position: 1, occupancy: "occupied", board: { state: "active", issues: [] } }],
+      slots: [{ position: 1, occupancy: "occupied", board: { boardKey: "unknown", state: "active", issues: [] } }],
     });
     const { hardware } = toFleetCt1Hardware(view, NOW);
     expect(hardware.hashboards.size).toBe(0);
@@ -179,10 +182,10 @@ describe("FleetAdapter", () => {
   });
 });
 
-test("exposes and normalizes a host-supplied ASIC stream", async () => {
+test("normalizes a host-supplied ASIC snapshot", async () => {
   const signal = new AbortController().signal;
-  const streamBoardReadings = vi.fn(async function* () {
-    yield {
+  const getBoardReadings = vi.fn(async () => {
+    return {
       asicsPerStack: 52,
       asics: [
         {
@@ -201,9 +204,85 @@ test("exposes and normalizes a host-supplied ASIC stream", async () => {
     product: "ct1",
     scope: "module",
     getModuleView: async () => moduleView(),
-    streamBoardReadings,
+    getBoardReadings,
   });
-  const stream = adapter.streamHashboardStatus!("aa:bb:cc:dd:ee:ff", { signal })[Symbol.asyncIterator]();
-  expect((await stream.next()).value?.asicTelemetry[0].temperature).toEqual({ value: 60, units: "°C" });
-  expect(streamBoardReadings).toHaveBeenCalledWith("aa:bb:cc:dd:ee:ff", signal);
+  const snapshots = await adapter.getHashboardStatus(["aa:bb:cc:00:00:01"], { signal });
+  expect(snapshots[0].asicTelemetry[0].temperature).toEqual({ value: 60, units: "°C" });
+  expect(getBoardReadings).toHaveBeenCalledWith("board-1", signal);
+});
+
+test("clears expired readings when complete snapshots merge into the store", () => {
+  useMinerStore.getState().resetDeviceData();
+  const view = moduleView();
+  const initial = toFleetCt1Hardware(view, NOW);
+  useMinerStore.getState().telemetry.mergeTelemetry(initial.telemetry, undefined, initial.hardware);
+  const boardId = [...initial.hardware.hashboards.keys()][0];
+  const psuId = [...initial.hardware.psus.keys()][0];
+  expect(useMinerStore.getState().telemetry.hashboards.get(boardId)?.power?.latest?.value).toBe(1001);
+  expect(useMinerStore.getState().telemetry.psus.get(psuId)?.inputPower?.latest?.value).toBe(3101);
+
+  view.slots[0].board!.hashrateHs = undefined;
+  view.slots[0].board!.powerW = undefined;
+  view.slots[0].board!.temperatureC = Number.NaN;
+  view.psu = { serial: "PSU-1" };
+  view.hashrateHs = undefined;
+  view.powerW = undefined;
+  const expired = toFleetCt1Hardware(view, NOW + 120_000);
+  useMinerStore.getState().telemetry.mergeTelemetry(expired.telemetry);
+  const state = useMinerStore.getState().telemetry;
+  const board = state.hashboards.get(boardId);
+  expect(board?.hashrate?.latest?.value).toBeNull();
+  expect(board?.power?.latest?.value).toBeNull();
+  expect(board?.averageAsicTemperature?.latest?.value).toBeNull();
+  expect(state.psus.get(psuId)?.inputPower?.latest?.value).toBeNull();
+  expect(state.psus.get(psuId)?.hotspotTemperature?.latest?.value).toBeNull();
+  expect(state.rollupsByEntity.get(ROOT_MODULE_KEY)?.hashrate?.latest?.value).toBeNull();
+  expect(state.rollupsByEntity.get(ROOT_MODULE_KEY)?.power?.latest?.value).toBeNull();
+  useMinerStore.getState().resetDeviceData();
+});
+
+test.each([
+  ["invalid-mac", "HB-1", "HB-1"],
+  [undefined, "HB-1", "HB-1"],
+  ["AA:BB:CC:00:00:01", "HB-1", "aa:bb:cc:00:00:01"],
+])("polls the displayed identity for MAC %s", async (macAddress, serial, identifier) => {
+  const view = moduleView();
+  Object.assign(view.slots[0].board!, { macAddress, serial });
+  const { hardware } = toFleetCt1Hardware(view);
+  expect([...hardware.hashboards.values()][0].identity.value).toBe(identifier);
+  const getBoardReadings = vi.fn(async () => {
+    return { asicsPerStack: 52, asics: [] };
+  });
+  const adapter = FleetAdapter.fromSource({
+    product: "ct1",
+    scope: "module",
+    getModuleView: async () => view,
+    getBoardReadings,
+  });
+  expect((await adapter.getHashboardStatus([identifier!]))[0].serial).toBe(identifier);
+  expect(getBoardReadings).toHaveBeenCalledWith("board-1", undefined);
+  await expect(adapter.getHashboardStatus(["missing"])).rejects.toThrow(/unavailable/);
+  expect(getBoardReadings).toHaveBeenCalledTimes(1);
+});
+
+test("reads boards sequentially and stops dispatching when cancelled", async () => {
+  let finish!: (snapshot: { asicsPerStack: number; asics: [] }) => void;
+  const getBoardReadings = vi.fn(
+    () => new Promise<{ asicsPerStack: number; asics: [] }>((resolve) => (finish = resolve)),
+  );
+  const adapter = FleetAdapter.fromSource({
+    product: "ct1",
+    scope: "module",
+    getModuleView: async () => moduleView(),
+    getBoardReadings,
+  });
+  const controller = new AbortController();
+  const pending = adapter.getHashboardStatus(["aa:bb:cc:00:00:01", "HB-2"], { signal: controller.signal });
+  const rejected = expect(pending).rejects.toThrow("left");
+  await vi.waitFor(() => expect(getBoardReadings).toHaveBeenCalledTimes(1));
+  expect(getBoardReadings).toHaveBeenCalledWith("board-1", controller.signal);
+  controller.abort(new Error("left"));
+  finish({ asicsPerStack: 52, asics: [] });
+  await rejected;
+  expect(getBoardReadings).toHaveBeenCalledTimes(1);
 });

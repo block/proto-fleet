@@ -1432,6 +1432,8 @@ type Querier interface {
 	IsDeletionUnpairIdentityCurrent(ctx context.Context, arg IsDeletionUnpairIdentityCurrentParams) (bool, error)
 	IsDeviceWriteFenceDrained(ctx context.Context, arg IsDeviceWriteFenceDrainedParams) (bool, error)
 	IsFleetNodeHAStandby(ctx context.Context, arg IsFleetNodeHAStandbyParams) (bool, error)
+	// PSU samples belong to the module, at their own time rather than the board frame time.
+	IsHostedAccountModuleSampleAuthorized(ctx context.Context, arg IsHostedAccountModuleSampleAuthorizedParams) (bool, error)
 	// Filter by identity and status before the retirement join so the existence
 	// check can use the partial identity index even when no attempt matches.
 	IsRetiredDeviceWriteDrained(ctx context.Context, identityKeys []string) (bool, error)

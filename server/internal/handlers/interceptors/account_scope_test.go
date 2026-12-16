@@ -234,9 +234,11 @@ func TestSelectedAccountRejectsAPIKeysOutsideAccountKeyAllowlist(t *testing.T) {
 	}
 }
 
-func TestAccountBoardASICStreamScope(t *testing.T) {
-	const procedure = "/containers.v1.ContainerService/StreamBoardASICReadings"
+func TestAccountBoardASICSnapshotScope(t *testing.T) {
+	const procedure = "/hosted.v1.HostedAccountService/GetAccountBoardASICReadings"
 	require.True(t, allowsSelectedAccount(procedure))
-	require.False(t, requiresSelectedAccount(procedure), "host callers keep using this endpoint")
-	require.False(t, allowsAccountKey(procedure), "account telemetry requires a session")
+	require.True(t, requiresSelectedAccount(procedure))
+	require.False(t, allowsAccountKey(procedure))
+	require.Contains(t, SessionOnlyProcedures, procedure)
+	require.False(t, allowsSelectedAccount("/containers.v1.ContainerService/StreamBoardASICReadings"))
 }

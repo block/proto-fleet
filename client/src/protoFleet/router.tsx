@@ -60,7 +60,7 @@ import {
 } from "@/protoFleet/routing/siteScope";
 import { type ActiveSite, sanitizeActiveSite } from "@/protoFleet/store/types/activeSite";
 import { useFleetStore } from "@/protoFleet/store/useFleetStore";
-// eslint-disable-next-line no-restricted-imports -- Fleet shell embeds the protoOS single-miner experience
+// eslint-disable-next-line no-restricted-imports -- ProtoOS embedding exception; see client/AGENTS.md
 import { embeddedModuleRoute, routerConfig as singleMinerRoutes } from "@/protoOS/router";
 
 // Route import factories and prefetch tier arrays live in
