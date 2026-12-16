@@ -13,6 +13,8 @@ export type PopoverContentProps = {
   title?: string;
   titleSize?: string;
   closePopover?: () => void;
+  /** Move keyboard focus into the popover and return it to the trigger on Escape. */
+  focusOnOpen?: boolean;
   closeIgnoreSelectors?: string[];
   // Ignore specific outside pointer events without changing focus or Escape dismissal.
   closeShouldIgnore?: (event: MouseEvent | TouchEvent) => boolean;

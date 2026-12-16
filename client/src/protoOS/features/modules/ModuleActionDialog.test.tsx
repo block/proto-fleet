@@ -5,6 +5,7 @@ import type { useModuleActions } from "./useModuleActions";
 
 const controls = (outcome?: ReturnType<typeof useModuleActions>["outcome"]): ReturnType<typeof useModuleActions> => ({
   actionsFor: vi.fn(),
+  available: true,
   request: {
     action: "stop",
     generation: 1,

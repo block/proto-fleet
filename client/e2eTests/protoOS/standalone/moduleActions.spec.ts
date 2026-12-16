@@ -1,0 +1,22 @@
+import { expect, test } from "@playwright/test";
+import { HashboardIdentifyLEDMode } from "../../../src/protoOS/api/adapters/mdkV2/generated/proto/mdk/v2/hashboard_pb";
+import { ContainerStandalonePage } from "../pages/containerStandalone";
+
+test("the module row menu keeps keyboard focus with the selected row", async ({ page, isMobile }) => {
+  const container = new ContainerStandalonePage(page);
+  await container.checkModuleRowMenuTabOrder(isMobile);
+});
+
+test("stop blinking LEDs from the module dialog targets only that module", async ({ page }) => {
+  const container = new ContainerStandalonePage(page);
+
+  const boards = await test.step("Open the first module and identify its three boards", () => container.openModule());
+
+  await test.step("Cancel a command with the keyboard and pointer", () => container.checkModuleMenuFocus());
+
+  await test.step("Confirm the LED command and return to the same module", async () => {
+    const request = await container.stopModuleBlinking();
+    expect(request?.mode).toBe(HashboardIdentifyLEDMode.HASHBOARD_IDENTIFY_LED_MODE_OFF);
+    expect(request?.scope?.identifiers).toEqual(boards.map((board) => board.identifier).sort());
+  });
+});

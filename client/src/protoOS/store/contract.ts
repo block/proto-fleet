@@ -181,6 +181,8 @@ export interface ModuleNode {
   capabilities: ModuleCapabilities;
   tankId?: TankId;
   hashboardIds: HashboardId[];
+  /** An occupied slot has no usable identity, or its mapping is ambiguous. */
+  incompleteHashboardMap?: boolean;
   /** Configured positions explicitly reported without a mapped board; not physical presence detection. */
   unmappedHashboardSlots?: number[];
   controlBoardIds: ComponentId[];

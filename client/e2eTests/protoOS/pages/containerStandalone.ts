@@ -5,6 +5,7 @@ import { TimeSeriesMetric } from "../../../src/protoOS/api/adapters/mdkV2/genera
 import {
   GetHashboardASICsRequestSchema,
   GetHashboardASICsResponseSchema,
+  SetIdentifyLEDRequestSchema,
 } from "../../../src/protoOS/api/adapters/mdkV2/generated/proto/mdk/v2/hashboard_pb";
 import {
   SetContainerControlRequestSchema,
@@ -410,6 +411,79 @@ export class ContainerStandalonePage {
     }
     await expect(dialog.getByRole("alert")).toHaveCount(0);
     return targets;
+  }
+
+  async checkModuleRowMenuTabOrder(isMobile: boolean) {
+    await this.page.goto("/modules");
+    const trigger = this.page.getByRole("button", { name: "Actions for T1-P1" });
+    const items = this.page.getByTestId("row-actions-menu-popover").getByRole("button", { disabled: false });
+    await trigger.press("Enter");
+    await expect(items.first()).toBeFocused();
+    await this.page.keyboard.press("Shift+Tab");
+    if (isMobile) {
+      // The phone sheet is a dialog. Tab stays inside it until dismissal.
+      await expect(items.last()).toBeFocused();
+      await this.page.keyboard.press("Tab");
+      await expect(items.first()).toBeFocused();
+      await this.page.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
+      return;
+    }
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    await trigger.press("Enter");
+    await expect(items.first()).toBeFocused();
+    await items.last().press("Tab");
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  }
+
+  async checkModuleMenuFocus() {
+    const dialog = this.page.getByRole("dialog", { name: "Modules", exact: true });
+    const actions = dialog.getByRole("button", { name: "Actions for T1-P1" });
+    await actions.press("Enter");
+    await expect(this.page.getByRole("button", { name: "Stop mining", exact: true })).toBeFocused();
+    await this.page.keyboard.press("Tab");
+    await expect(this.page.getByRole("button", { name: "Start mining", exact: true })).toBeFocused();
+    await this.page.keyboard.press("Escape");
+    await expect(actions).toBeFocused();
+    await expect(actions).toHaveAttribute("aria-expanded", "false");
+
+    await actions.press("Enter");
+    await expect(this.page.getByRole("button", { name: "Stop mining", exact: true })).toBeFocused();
+    await this.page.keyboard.press("Enter");
+    const confirmation = this.page.getByRole("dialog", { name: "Stop mining", exact: true });
+    await expect(confirmation).toBeVisible();
+    await this.page.keyboard.press("Escape");
+    await expect(confirmation).toBeHidden();
+    await expect(actions).toBeFocused();
+
+    await actions.click();
+    await this.page.getByRole("button", { name: "Stop mining", exact: true }).click();
+    await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(actions).toBeFocused();
+  }
+
+  async stopModuleBlinking() {
+    const module = this.page.getByRole("dialog", { name: "Modules", exact: true });
+    const actions = module.getByRole("button", { name: "Actions for T1-P1" });
+    await actions.click();
+    const label = "Stop blinking LEDs";
+    await this.page.getByText(label, { exact: true }).click();
+    const dialog = this.page.getByRole("dialog", { name: label, exact: true });
+    await expect(dialog).toContainText("T1-P1");
+    const procedure = "/mdk.v2.HashboardService/SetIdentifyLED";
+    const [response] = await Promise.all([
+      this.page.waitForResponse((response) => new URL(response.url()).pathname === procedure),
+      dialog.getByRole("button", { name: label, exact: true }).click(),
+    ]);
+    expect(response.ok()).toBe(true);
+    await expect(dialog.getByRole("status")).toContainText("Command accepted for 3 of 3 hashboards.");
+    await dialog.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(actions).toBeFocused();
+    return connectRequest(response, procedure, SetIdentifyLEDRequestSchema);
   }
 
   async expectNoLogin() {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import type { V2GetContainerHealthResponse, V2Hashboard } from "./generated/generatedApi";
+import { type V2GetContainerHealthResponse, type V2Hashboard, V2HashboardSource } from "./generated/generatedApi";
 import { toCanonicalContainer, toCanonicalHashboardStatus } from "./normalize";
 import { containerInventory } from "@/protoOS/features/settings/components/Hardware/containerInventory";
 import { asEntityKey, ROOT_MODULE_KEY } from "@/protoOS/store/contract";
@@ -618,6 +618,17 @@ describe("CT1 ASIC display positions", () => {
     expect(result.asics[1].row).toBeUndefined();
     expect(result.asics[1].column).toBeUndefined();
   });
+});
+
+test("keeps peer isolation unknown when the serving controller reports false", () => {
+  const { telemetry } = normalizeModules([
+    [
+      {},
+      { source: V2HashboardSource.HASHBOARD_SOURCE_REMOTE, isolated: false },
+      { source: V2HashboardSource.HASHBOARD_SOURCE_REMOTE, isolated: true },
+    ],
+  ]);
+  expect([...telemetry.hashboards.values()].map((board) => board.isolated)).toEqual([false, undefined, true]);
 });
 
 test("retains explicit isolation separately from offline health", () => {

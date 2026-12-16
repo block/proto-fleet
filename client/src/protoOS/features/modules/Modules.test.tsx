@@ -9,16 +9,24 @@ import { tanksFixture } from "@/protoOS/features/tanks/Tanks.fixtures";
 import { asEntityKey } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { seedHardware } from "@/protoOS/tests/seedMinerStore";
+import { Toaster } from "@/shared/features/toaster";
+import { createDeferred } from "@/tests/deferred";
 
 const mocks = vi.hoisted(() => ({
   minerRoot: "",
+  readOnly: false,
   error: undefined as string | undefined,
   command: vi.fn(),
   telemetry: vi.fn(),
 }));
 const adapter = { runHashboardAction: mocks.command, getCurrentTelemetry: mocks.telemetry };
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
-  useMinerHosting: () => ({ minerRoot: mocks.minerRoot, adapter }),
+  useMinerHosting: () => ({
+    minerRoot: mocks.minerRoot,
+    isFleetHosted: Boolean(mocks.minerRoot),
+    adapterPolicy: mocks.readOnly ? { allowed: new Set() } : undefined,
+    adapter,
+  }),
 }));
 vi.mock("@/protoOS/store/hooks/useAuthRetry", () => ({
   useAuthRetry:
@@ -74,6 +82,7 @@ beforeEach(() => {
   mocks.command.mockReset().mockResolvedValue({ accepted: 3, failures: [] });
   mocks.telemetry.mockReset().mockResolvedValue({});
   mocks.minerRoot = "";
+  mocks.readOnly = false;
   mocks.error = undefined;
   fixture = tanksFixture(2, 12);
   const store = useMinerStore.getState();
@@ -229,6 +238,94 @@ describe("Modules", () => {
     );
     expect(screen.getByText("T2-P2").closest("tr")).toBe(row);
     expect(row).toHaveFocus();
+  });
+
+  test("a read-only Fleet view hides module menus and bulk selection", async () => {
+    mocks.minerRoot = "/miners/ct1";
+    mocks.readOnly = true;
+    showPage("/miners/ct1/modules");
+    expect(screen.queryByRole("button", { name: /Actions for T/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Select all modules" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("T1-P1"));
+    const modal = await screen.findByRole("dialog", { name: "Modules" });
+    expect(within(modal).queryByRole("button", { name: "Actions for T1-P1" })).not.toBeInTheDocument();
+  });
+
+  test("replacing the module in the open slot closes an unsubmitted confirmation", async () => {
+    showPage("/modules/1/1");
+    const modal = await screen.findByRole("dialog", { name: "Modules" });
+    fireEvent.click(within(modal).getByRole("button", { name: "Actions for T1-P1" }));
+    fireEvent.click(await screen.findByTestId("module-action-stop"));
+    expect(await screen.findByRole("dialog", { name: "Stop mining" })).toBeVisible();
+    const updated = tanksFixture(2, 12);
+    const [first, second] = updated.topology.modules.values();
+    [first.location, second.location] = [second.location, first.location];
+    act(() => seedHardware(updated.hardware));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Stop mining" })).not.toBeInTheDocument());
+    expect(within(modal).getByRole("button", { name: "Actions for T1-P1" })).toBeEnabled();
+    expect(mocks.command).not.toHaveBeenCalled();
+  });
+
+  test("changing the open module closes a stale confirmation error", async () => {
+    showPage("/modules/1/1");
+    const modal = await screen.findByRole("dialog", { name: "Modules" });
+    fireEvent.click(within(modal).getByRole("button", { name: "Actions for T1-P1" }));
+    fireEvent.click(await screen.findByTestId("module-action-stop"));
+    const dialog = await screen.findByRole("dialog", { name: "Stop mining" });
+    const updated = tanksFixture(2, 12);
+    const [first, second] = updated.topology.modules.values();
+    first.incompleteHashboardMap = true;
+    act(() => seedHardware(updated.hardware));
+    fireEvent.click(within(dialog).getAllByRole("button", { name: "Stop mining" })[0]);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("selected modules changed");
+    const replacement = tanksFixture(2, 12);
+    replacement.topology.modules.get(first.id)!.location = second.location;
+    replacement.topology.modules.get(second.id)!.location = first.location;
+    act(() => seedHardware(replacement.hardware));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(mocks.command).not.toHaveBeenCalled();
+  });
+
+  test("Back during a command keeps the request and shows its partial result on the list", async () => {
+    const response = createDeferred<{ accepted: number; failures: [] }>();
+    mocks.command.mockReturnValueOnce(response.promise);
+    render(<Toaster />);
+    showPage();
+    fireEvent.click(screen.getByText("T1-P1"));
+    const modal = await screen.findByRole("dialog", { name: "Modules" });
+    fireEvent.click(within(modal).getByRole("button", { name: "Actions for T1-P1" }));
+    fireEvent.click(await screen.findByTestId("module-action-stopIdentify"));
+    const dialog = await screen.findByRole("dialog", { name: "Stop blinking LEDs" });
+    fireEvent.click(within(dialog).getAllByRole("button", { name: "Stop blinking LEDs" })[0]);
+    expect(mocks.command).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText("History back"));
+    await waitFor(() => expect(modal).not.toBeInTheDocument());
+    response.resolve({ accepted: 2, failures: [] });
+    expect(await screen.findByText(/Stop blinking LEDs · T1-P1.*2 of 3 hashboards/)).toBeInTheDocument();
+    expect(mocks.telemetry).toHaveBeenCalledTimes(1);
+  });
+
+  test("the detail menu stops blinking only on the current module and returns to it", async () => {
+    showPage("/modules/2/2");
+    const modal = await screen.findByRole("dialog", { name: "Modules" });
+    fireEvent.click(within(modal).getByRole("button", { name: "Actions for T2-P2" }));
+    fireEvent.click(await screen.findByTestId("module-action-stopIdentify"));
+    const dialog = await screen.findByRole("dialog", { name: "Stop blinking LEDs" });
+    expect(dialog).toHaveTextContent("T2-P2");
+    expect(mocks.command).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getAllByRole("button", { name: "Stop blinking LEDs" })[0]);
+    await waitFor(() =>
+      expect(mocks.command).toHaveBeenCalledExactlyOnceWith(
+        "stopIdentify",
+        ["T2-M2-HB1", "T2-M2-HB2", "T2-M2-HB3"],
+        expect.anything(),
+      ),
+    );
+    const done = (await within(dialog).findAllByRole("button", { name: "Done" }))[0];
+    await waitFor(() => expect(done).toBeEnabled());
+    fireEvent.click(done);
+    await waitFor(() => expect(modal).not.toHaveAttribute("inert"));
+    expect(screen.getByTestId("location")).toHaveTextContent("/modules/2/2");
   });
 
   test("handles invalid deep links without opening the wrong module", () => {

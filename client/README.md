@@ -226,11 +226,21 @@ If the controller does not support the group protocol, saved container pools
 remain visible in a read-only list. Other capability-read failures keep the page
 unavailable. Pool reads time out after ten seconds so **Reload pools** stays usable.
 Use **Reload pools** to refresh the configuration.
-In **Modules**, choose **Edit
-pool** from a module's actions or the selected-module action bar. Module details
-also show the action bar when you select hashboards. Use **Select all** to select
-the installed boards in the module. Open **Actions** to edit pools or update
-worker names. Each board also has its own actions menu.
+In **Modules**, open the actions menu in a row or beside the module selector in
+the detail view. To apply an action to several modules, select them and open
+**Actions**. The menu shows only actions you have permission to use.
+Choose **Blink LEDs** to locate the selected modules. Choose **Stop blinking LEDs**
+to turn off their identification lights.
+If you leave the page after you confirm a command, a notification shows
+progress and the result. You can reopen the same container in Fleet.
+Opening a different device clears the notification. It does not undo a command
+that the controller already received.
+
+In standalone ProtoOS, choose **Edit pool configuration** or **Update worker names**
+for the selected modules. To change only some hashboards, select them in module
+details and open **Actions** in the selection bar. Each board also has its own
+actions menu. ProtoOS must identify and locate every board in the module
+before you can change pools. This lets it check that the board set did not change.
 
 ProtoOS reuses Fleet's configuration picker, primary/backup form, and
 modal presentation. It opens **Edit pool** directly without Fleet's password
