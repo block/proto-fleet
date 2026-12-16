@@ -5,7 +5,13 @@ import { tanksFixture } from "@/protoOS/features/tanks/Tanks.fixtures";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { seedHardware } from "@/protoOS/tests/seedMinerStore";
 
-const mocks = vi.hoisted(() => ({ command: vi.fn(), telemetry: vi.fn(), authErrors: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  command: vi.fn(),
+  telemetry: vi.fn(),
+  authErrors: vi.fn(),
+  toast: vi.fn(() => 123),
+}));
+vi.mock("@/shared/features/toaster", () => ({ pushToast: mocks.toast, removeToast: vi.fn() }));
 const adapter = { runHashboardAction: mocks.command, getCurrentTelemetry: mocks.telemetry };
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
   useMinerHosting: () => ({ adapter, isFleetHosted: false }),
@@ -46,7 +52,9 @@ test.each(["timeout", "device change"])("%s during auth refresh prevents a late 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000);
     });
-    expect(result.current.outcome?.error).toContain("outcome is unknown");
+    expect(mocks.toast).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: "error", message: expect.stringContaining("outcome is unknown") }),
+    );
   } else {
     await act(async () => {
       useMinerStore.getState().resetDeviceData();
@@ -60,6 +68,6 @@ test.each(["timeout", "device change"])("%s during auth refresh prevents a late 
   });
   expect(mocks.command).toHaveBeenCalledTimes(1);
   expect(mocks.telemetry).not.toHaveBeenCalled();
-  expect(result.current.outcome?.result).toBeUndefined();
+  expect(mocks.toast).toHaveBeenCalledTimes(cancel === "timeout" ? 2 : 1);
   expect(vi.getTimerCount()).toBe(0);
 });

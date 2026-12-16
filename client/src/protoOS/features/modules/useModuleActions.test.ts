@@ -72,7 +72,24 @@ const setup = (fixture = tanksFixture(2, 2), minerKey?: string) => {
   return { first, second, telemetry: fixture.telemetry, result, unmount, open };
 };
 
-test("a stalled command times out, releases the dialog, and ignores a late result", async () => {
+const expectErrorToast = (message: string) => {
+  expect(mocks.toast).toHaveBeenLastCalledWith(
+    expect.objectContaining({ status: "error", ttl: false, message: expect.stringContaining(message) }),
+  );
+};
+
+test("a failed command replaces the progress toast with an error", async () => {
+  const { result, open } = setup();
+  mocks.command.mockRejectedValueOnce(new Error("offline"));
+  open("stop");
+  await act(() => result.current.confirm());
+  expect(result.current.request).toBeUndefined();
+  expect(mocks.removeToast).toHaveBeenCalledWith(123);
+  expectErrorToast("Could not complete the command");
+  expect(mocks.telemetry).not.toHaveBeenCalled();
+});
+
+test("a stalled command times out and ignores a late result", async () => {
   vi.useFakeTimers();
   const { result, open } = setup();
   const response = createDeferred<HashboardActionResult>();
@@ -86,22 +103,20 @@ test("a stalled command times out, releases the dialog, and ignores a late resul
     await vi.advanceTimersByTimeAsync(30_000);
   });
   expect(result.current.pending).toBe(false);
-  expect(result.current.outcome?.error).toContain("timed out");
-  expect(result.current.outcome?.error).toContain("Check module status");
+  expectErrorToast("timed out");
   expect(mocks.command.mock.calls[0][2].signal.aborted).toBe(true);
   await command;
   await act(async () => {
     response.resolve({ accepted: 3, failures: [] });
   });
-  expect(result.current.outcome?.result).toBeUndefined();
+  expect(mocks.toast).toHaveBeenCalledTimes(2);
   expect(mocks.telemetry).not.toHaveBeenCalled();
   expect(mocks.command).toHaveBeenCalledTimes(1);
   expect(vi.getTimerCount()).toBe(0);
-  act(() => result.current.dismiss());
   expect(result.current.request).toBeUndefined();
 });
 
-test("a stalled refresh preserves accepted results, releases the dialog, and ignores late telemetry", async () => {
+test("a stalled refresh preserves accepted results and ignores late telemetry", async () => {
   vi.useFakeTimers();
   const { result, open } = setup();
   const response = createDeferred<TelemetryState>();
@@ -111,12 +126,14 @@ test("a stalled refresh preserves accepted results, releases the dialog, and ign
   await act(async () => {
     command = result.current.confirm();
   });
-  expect(result.current.outcome?.result?.accepted).toBe(3);
+  expect(result.current.request).toBeUndefined();
+  expect(result.current.pending).toBe(true);
+  expect(mocks.toast).toHaveBeenLastCalledWith(expect.objectContaining({ status: "loading" }));
   await act(async () => {
     await vi.advanceTimersByTimeAsync(15_000);
   });
   expect(result.current.pending).toBe(false);
-  expect(result.current.outcome).toMatchObject({ result: { accepted: 3 }, refreshFailed: true });
+  expectErrorToast("3 of 3 hashboards. Could not refresh module status.");
   expect(mocks.telemetry.mock.calls[0][1].signal.aborted).toBe(true);
   await command;
   const telemetry = useMinerStore.getState().telemetry;
@@ -225,9 +242,7 @@ test("confirmation preserves the exact row target and reports partial results", 
     ["T1-M1-HB1", "T1-M1-HB2", "T1-M1-HB3"],
     expect.anything(),
   );
-  expect(result.current.outcome?.result?.accepted).toBe(2);
-  expect(result.current.outcome?.result?.failures).toHaveLength(1);
-  expect(mocks.toast).not.toHaveBeenCalled();
+  expectErrorToast("2 of 3 hashboards. board: disconnected");
 });
 
 test.each(["removed", "replaced"])("rejects a stale confirmation when a board is %s", async (change) => {
@@ -240,7 +255,7 @@ test.each(["removed", "replaced"])("rejects a stale confirmation when a board is
   act(() => seedHardware(updated.hardware));
   await act(() => result.current.confirm());
   expect(mocks.command).not.toHaveBeenCalled();
-  expect(result.current.outcome?.error).toContain("changed");
+  expectErrorToast("selected modules changed");
 });
 
 test("start and stop are disabled when a selected module does not support start-stop commands", () => {
@@ -317,7 +332,7 @@ test("capability changes after confirmation opens prevent the command", async ()
   await act(() => result.current.confirm());
 
   expect(mocks.command).not.toHaveBeenCalled();
-  expect(result.current.outcome?.error).toContain("changed");
+  expectErrorToast("selected modules changed");
 });
 
 test("rejects a confirmation if the same module and boards move to another position", async () => {
@@ -329,7 +344,7 @@ test("rejects a confirmation if the same module and boards move to another posit
   act(() => seedHardware(updated.hardware));
   await act(() => result.current.confirm());
   expect(mocks.command).not.toHaveBeenCalled();
-  expect(result.current.outcome?.error).toContain("changed");
+  expectErrorToast("selected modules changed");
 });
 
 test("duplicate confirmation cannot replay a pending command; failed refresh does not replay it", async () => {
@@ -348,7 +363,7 @@ test("duplicate confirmation cannot replay a pending command; failed refresh doe
     await pending;
   });
   expect(mocks.command).toHaveBeenCalledTimes(1);
-  expect(result.current.outcome).toMatchObject({ result: { accepted: 3 }, refreshFailed: true });
+  expectErrorToast("3 of 3 hashboards. Could not refresh module status.");
 });
 
 test.each([undefined, "/api-proxy/miners/a"])(

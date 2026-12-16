@@ -479,9 +479,10 @@ export class ContainerStandalonePage {
       dialog.getByRole("button", { name: label, exact: true }).click(),
     ]);
     expect(response.ok()).toBe(true);
-    await expect(dialog.getByRole("status")).toContainText("Command accepted for 3 of 3 hashboards.");
-    await dialog.getByRole("button", { name: "Done", exact: true }).click();
     await expect(dialog).toBeHidden();
+    await expect(this.page.getByTestId("toast").getByRole("status")).toContainText(
+      "Stop blinking LEDs · T1-P1. Command accepted for 3 of 3 hashboards.",
+    );
     await expect(actions).toBeFocused();
     return connectRequest(response, procedure, SetIdentifyLEDRequestSchema);
   }

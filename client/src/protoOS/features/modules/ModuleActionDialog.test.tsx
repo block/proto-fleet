@@ -3,7 +3,7 @@ import { expect, test, vi } from "vitest";
 import ModuleActionDialog from "./ModuleActionDialog";
 import type { useModuleActions } from "./useModuleActions";
 
-const controls = (outcome?: ReturnType<typeof useModuleActions>["outcome"]): ReturnType<typeof useModuleActions> => ({
+const controls = (): ReturnType<typeof useModuleActions> => ({
   actionsFor: vi.fn(),
   available: true,
   request: {
@@ -16,60 +16,24 @@ const controls = (outcome?: ReturnType<typeof useModuleActions>["outcome"]): Ret
     },
   },
   pending: false,
-  outcome,
   confirm: vi.fn(),
   dismiss: vi.fn(),
 });
 
-test("shows command errors in the open dialog", () => {
-  render(<ModuleActionDialog controls={controls({ error: "The selected modules changed." })} />);
-
+test("shows the targets before confirmation", () => {
+  const actions = controls();
+  render(<ModuleActionDialog controls={actions} />);
   const dialog = screen.getByRole("dialog", { name: "Stop mining" });
-  expect(within(dialog).getByRole("alert")).toHaveTextContent("The selected modules changed.");
-  expect(within(dialog).getByText("3 hashboards in 1 module:")).toBeInTheDocument();
-  expect(within(dialog).getByText("T1-P1")).toBeInTheDocument();
+  expect(dialog).toHaveTextContent("3 hashboards in 1 module");
+  expect(dialog).toHaveTextContent("T1-P1");
+  fireEvent.click(within(dialog).getAllByRole("button", { name: "Stop mining" })[0]);
+  expect(actions.confirm).toHaveBeenCalledTimes(1);
 });
 
-test("reports accepted counts and board failures for a partial result", () => {
-  render(
-    <ModuleActionDialog
-      controls={controls({
-        result: {
-          accepted: 2,
-          failures: [{ identifier: "T1-M1-HB3", message: "Board is disconnected." }],
-        },
-      })}
-    />,
-  );
-
-  const status = screen.getByRole("status");
-  expect(status).toHaveTextContent("Command accepted for 2 of 3 hashboards.");
-  expect(status).toHaveTextContent("Some hashboards did not accept the command.");
-  expect(status).toHaveTextContent("T1-M1-HB3: Board is disconnected.");
-});
-
-test("reports a refresh warning after the command is fully accepted", () => {
-  render(
-    <ModuleActionDialog
-      controls={controls({
-        result: { accepted: 3, failures: [] },
-        refreshFailed: true,
-      })}
-    />,
-  );
-
-  const status = screen.getByRole("status");
-  expect(status).toHaveTextContent("Command accepted for 3 of 3 hashboards.");
-  expect(status).toHaveTextContent("Could not refresh module status. Waiting for the next update.");
-  expect(status).not.toHaveTextContent("Some hashboards did not accept the command.");
-});
-
-test("Done dismisses a completed command dialog", () => {
-  const dialogControls = controls({ result: { accepted: 3, failures: [] } });
-  render(<ModuleActionDialog controls={dialogControls} />);
-
-  const dialog = screen.getByRole("dialog", { name: "Stop mining" });
-  fireEvent.click(within(dialog).getAllByRole("button", { name: "Done" })[0]);
-
-  expect(dialogControls.dismiss).toHaveBeenCalled();
+test("cancel closes the dialog without sending a command", () => {
+  const actions = controls();
+  render(<ModuleActionDialog controls={actions} />);
+  fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0]);
+  expect(actions.dismiss).toHaveBeenCalled();
+  expect(actions.confirm).not.toHaveBeenCalled();
 });

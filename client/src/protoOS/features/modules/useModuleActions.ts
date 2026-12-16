@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { create } from "zustand";
 import { shallow } from "zustand/shallow";
 
@@ -21,14 +21,14 @@ interface Request {
   target: ModuleActionTarget;
   generation: number;
 }
-export interface ModuleActionOutcome {
+interface ModuleActionOutcome {
   result?: HashboardActionResult;
   error?: string;
   refreshFailed?: boolean;
 }
 
 // A confirmed command belongs to the device. The list and details can unmount during the write.
-const useModuleCommand = create<{ controller?: AbortController; request?: Request; toastId?: number }>(() => ({}));
+const useModuleCommand = create<{ controller?: AbortController; toastId?: number }>(() => ({}));
 useMinerStore.subscribe(
   (state) => state.minerKey || state.connectionGeneration,
   () => {
@@ -47,11 +47,13 @@ const commandLabel = ({ action, target }: Request) => {
 
 const notifyResult = (request: Request, { result, error, refreshFailed }: ModuleActionOutcome) => {
   const total = request.target.identifiers.length;
-  const success = result?.accepted === total && !refreshFailed;
+  const failure = result?.failures[0];
+  const success = result?.accepted === total && !failure && !refreshFailed;
   const message = result ? `Command accepted for ${result.accepted} of ${total} hashboards.` : error;
+  const detail = failure ? ` ${failure.identifier}: ${failure.message}` : "";
   const warning = refreshFailed ? " Could not refresh module status." : "";
   return pushToast({
-    message: `${commandLabel(request)}. ${message}${warning}`,
+    message: `${commandLabel(request)}. ${message}${detail}${warning}`,
     status: success ? "success" : "error",
     ttl: success ? 5_000 : false,
   });
@@ -78,25 +80,9 @@ export const useModuleActions = (topology?: Topology, detailModuleId?: string) =
   const generation = useMinerStore((state) => state.connectionGeneration);
   const [request, setRequest] = useState<Request>();
   const pending = useModuleCommand((state) => !!state.controller);
-  const [outcome, setOutcome] = useState<ModuleActionOutcome>();
   // A history change can replace the module without unmounting the details view.
   if (request && detailModuleId && request.target.moduleIds[0] !== detailModuleId) setRequest(undefined);
   const activeRequest = request?.generation === generation ? request : undefined;
-  const visibleRequest = useRef<Request | undefined>(undefined);
-  useLayoutEffect(() => {
-    visibleRequest.current = activeRequest;
-    return () => {
-      visibleRequest.current = undefined;
-      const current = useModuleCommand.getState();
-      if (!activeRequest || current.request !== activeRequest || current.toastId !== undefined) return;
-      const toastId = pushToast({
-        message: `${commandLabel(activeRequest)}. Waiting for the controller.`,
-        status: "loading",
-        ttl: false,
-      });
-      useModuleCommand.setState({ toastId });
-    };
-  }, [activeRequest]);
 
   const permitted = moduleActions.filter(({ id }) => allowsHashboardAction(adapterPolicy, id));
   const actionsFor = (ids: string[]): RowAction[] => {
@@ -130,7 +116,6 @@ export const useModuleActions = (topology?: Topology, detailModuleId?: string) =
           showGroupDivider: id === "start" || id === "stopIdentify",
           onClick: () => {
             if (reason || !target || useModuleCommand.getState().controller) return;
-            setOutcome(undefined);
             setRequest({ action: id, target, generation });
           },
         };
@@ -138,7 +123,10 @@ export const useModuleActions = (topology?: Topology, detailModuleId?: string) =
   };
 
   const confirm = async () => {
-    if (!activeRequest || !adapter?.runHashboardAction || useModuleCommand.getState().controller) return;
+    const { controller, toastId } = useModuleCommand.getState();
+    if (!activeRequest || controller) return;
+    setRequest(undefined);
+    if (toastId !== undefined) removeToast(toastId);
     const { target, action } = activeRequest;
     const targetIsCurrent = () => {
       const { hardware, connectionGeneration } = useMinerStore.getState();
@@ -152,20 +140,21 @@ export const useModuleActions = (topology?: Topology, detailModuleId?: string) =
       return supportsModuleAction(currentTopology, target.moduleIds, action);
     };
     const changedMessage = "The selected modules changed. Select them again.";
-    if (!targetIsCurrent()) {
-      setOutcome({ error: changedMessage });
+    if (!adapter?.runHashboardAction || !targetIsCurrent()) {
+      useModuleCommand.setState({ toastId: notifyResult(activeRequest, { error: changedMessage }) });
       return;
     }
     const abort = new AbortController();
-    const { toastId } = useModuleCommand.getState();
-    if (toastId !== undefined) removeToast(toastId);
-    useModuleCommand.setState({ controller: abort, request: activeRequest, toastId: undefined });
+    const progress = pushToast({
+      message: `${commandLabel(activeRequest)}. Waiting for the controller.`,
+      status: "loading",
+      ttl: false,
+    });
+    useModuleCommand.setState({ controller: abort, toastId: progress });
     const isActive = () => useModuleCommand.getState().controller === abort;
     const isCurrent = () => !abort.signal.aborted && isActive();
-    let report: ModuleActionOutcome | undefined;
-    const publish = (next: ModuleActionOutcome) => {
-      report = next;
-      if (visibleRequest.current === activeRequest) setOutcome(next);
+    let report: ModuleActionOutcome = {
+      error: "Could not confirm the command. Check module status before trying again.",
     };
     let commandResult: HashboardActionResult | undefined;
     try {
@@ -184,25 +173,19 @@ export const useModuleActions = (topology?: Topology, detailModuleId?: string) =
               commandResult = result;
             },
             onError: () => {
-              if (isCurrent())
-                publish({
-                  error:
-                    useMinerStore.getState().connectionGeneration === generation && !targetIsCurrent()
-                      ? changedMessage
-                      : "Could not complete the command. Check module status before trying again.",
-                });
+              report = {
+                error:
+                  useMinerStore.getState().connectionGeneration === generation && !targetIsCurrent()
+                    ? changedMessage
+                    : "Could not complete the command. Check module status before trying again.",
+              };
             },
           }),
         abort,
         30_000,
       );
-      if (!isCurrent()) return;
-      if (!commandResult) {
-        if (!report) publish({ error: "Could not confirm the command. Check module status before trying again." });
-        return;
-      }
-      const result = commandResult;
-      publish({ result });
+      if (!isCurrent() || !commandResult) return;
+      report = { result: commandResult };
       // A reopened Fleet view owns its own telemetry, even for the same container.
       if (useMinerStore.getState().connectionGeneration !== generation) return;
       const accept = beginStoreWrite("telemetry:current:hashboard,miner");
@@ -214,20 +197,16 @@ export const useModuleActions = (topology?: Topology, detailModuleId?: string) =
         );
         if (isCurrent() && accept()) useMinerStore.getState().telemetry.mergeTelemetry(telemetry, accept.requestId);
       } catch {
-        if (isActive()) publish({ result, refreshFailed: true });
+        report.refreshFailed = true;
       }
     } catch {
-      if (isActive())
-        publish({
-          error: "The command timed out and its outcome is unknown. Check module status before trying again.",
-        });
+      report = {
+        error: "The command timed out and its outcome is unknown. Check module status before trying again.",
+      };
     } finally {
       if (isActive()) {
-        const progress = useModuleCommand.getState().toastId;
-        if (progress !== undefined) removeToast(progress);
-        const toastId =
-          visibleRequest.current !== activeRequest && report ? notifyResult(activeRequest, report) : undefined;
-        useModuleCommand.setState({ toastId }, true);
+        removeToast(progress);
+        useModuleCommand.setState({ toastId: notifyResult(activeRequest, report) }, true);
       }
     }
   };
@@ -237,11 +216,8 @@ export const useModuleActions = (topology?: Topology, detailModuleId?: string) =
     available: permitted.length > 0,
     request: activeRequest,
     pending,
-    outcome,
     confirm,
-    dismiss: () => {
-      if (!useModuleCommand.getState().controller) setRequest(undefined);
-    },
+    dismiss: () => setRequest(undefined),
   };
 };
 

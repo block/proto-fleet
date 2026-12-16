@@ -231,8 +231,8 @@ the detail view. To apply an action to several modules, select them and open
 **Actions**. The menu shows only actions you have permission to use.
 Choose **Blink LEDs** to locate the selected modules. Choose **Stop blinking LEDs**
 to turn off their identification lights.
-If you leave the page after you confirm a command, a notification shows
-progress and the result. You can reopen the same container in Fleet.
+When you confirm a command, the dialog closes. A notification shows the
+progress and the result, even if you leave the page or reopen the same container in Fleet.
 Opening a different device clears the notification. It does not undo a command
 that the controller already received.
 
