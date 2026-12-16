@@ -12,10 +12,42 @@ const topologyFor = (slots: V2Slot[][]) => {
   return topology;
 };
 
-const board = (macAddress: string, hashboardPosition = 1, serial?: string): V2Slot => ({
+const board = (macAddress: string, hashboardPosition: number | string = 1, serial?: string): V2Slot => ({
   occupied: true,
-  hashboard: { macAddress, serial, location: { hashboardPosition } },
+  hashboard: { macAddress, serial, location: { hashboardPosition: hashboardPosition as number } },
 });
+
+test("whole-module commands accept positions reported as strings or numbers", () => {
+  const topology = topologyFor([[board("a", "1"), board("b", 2), board("c", "3")]]);
+  const [id] = topology.modules.keys();
+  expect(moduleActionTarget(topology, [id])?.identifiers).toEqual(["a", "b", "c"]);
+  expect(modulePoolTarget(topology, [id])?.macs).toEqual(["a", "b", "c"]);
+});
+
+test("whole-module commands reject duplicate positions reported as a number and a string", () => {
+  const topology = topologyFor([[board("a", 1), board("b", "1")]]);
+  const [id] = topology.modules.keys();
+  expect(moduleActionTarget(topology, [id])).toBeUndefined();
+  expect(modulePoolTarget(topology, [id])).toBeUndefined();
+});
+
+test.each([undefined, "", "unknown", "0", "4", "1.5", true])(
+  "whole-module commands reject an invalid reported position (%j) even with a configured position",
+  (position) => {
+    const topology = topologyFor([
+      [
+        {
+          occupied: true,
+          configuredLocation: { hashboardPosition: 1 },
+          hashboard: { macAddress: "a", location: { hashboardPosition: position as number | undefined } },
+        },
+      ],
+    ]);
+    const [id] = topology.modules.keys();
+    expect(moduleActionTarget(topology, [id])).toBeUndefined();
+    expect(modulePoolTarget(topology, [id])).toBeUndefined();
+  },
+);
 
 test("a repeated serial only blocks boards that rely on that serial for commands", () => {
   const macs = ["aa:bb:cc:00:00:01", "aa:bb:cc:00:00:02"];

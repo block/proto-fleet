@@ -131,7 +131,7 @@ const ModuleModal = ({
     `${listPath}/${tankRouteValue(tank)}/${moduleRouteValue(item, modules.findIndex((candidate) => candidate.id === item.id) + 1)}`;
   const modulePath = pathForModule(module);
   const showActionBar = poolActions.available && poolTarget && selectedBoards.length > 0;
-  const footerInert = poolActions.open || !!actions.request || voltageWriting;
+  const footerInert = poolActions.open || !!actions.request || !!selectedBoard || voltageWriting;
 
   return (
     <>
@@ -147,7 +147,7 @@ const ModuleModal = ({
         className="overflow-y-auto"
         fixedFooter={
           showActionBar ? (
-            <div inert={footerInert} className={footerInert ? "invisible" : undefined}>
+            <div inert={footerInert} className={footerInert ? "invisible" : "hashboard-action-bar"}>
               <ActionBar
                 selectedItems={selectedBoards}
                 itemNoun={{ singular: "hashboard", plural: "hashboards" }}

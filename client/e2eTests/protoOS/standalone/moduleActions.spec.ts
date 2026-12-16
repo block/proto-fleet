@@ -24,8 +24,27 @@ test("stop blinking LEDs from the module dialog targets only that module", async
 test("the module table shows the selection and keeps the actions visible below the toast", async ({ page }) => {
   const container = new ContainerStandalonePage(page);
 
-  await test.step("Select two modules and choose Stop blinking LEDs", () => container.selectTwoModules());
+  const boards = await test.step("Select two modules and choose Stop blinking LEDs", () =>
+    container.selectTwoModules());
 
-  await test.step("Check the selected names and confirm the command", () =>
-    container.confirmStopBlinkingOnTwoModules());
+  await test.step("Confirm the command and check all six board identifiers", async () => {
+    const request = await container.confirmStopBlinkingOnTwoModules();
+    expect(request?.mode).toBe(HashboardIdentifyLEDMode.HASHBOARD_IDENTIFY_LED_MODE_OFF);
+    expect(request?.scope?.identifiers).toEqual(boards.map((board) => board.identifier).sort());
+  });
+});
+
+test("the module command toast stays above the selected hashboard controls", async ({ page }) => {
+  const container = new ContainerStandalonePage(page);
+
+  const boards = await test.step("Open the first module", () => container.openModule());
+
+  await test.step("Select one hashboard for pool actions", () => container.selectFirstHashboard());
+
+  await test.step("Stop blinking on the whole module and keep the board selection", async () => {
+    const request = await container.stopModuleBlinking();
+    expect(request?.mode).toBe(HashboardIdentifyLEDMode.HASHBOARD_IDENTIFY_LED_MODE_OFF);
+    expect(request?.scope?.identifiers).toEqual(boards.map((board) => board.identifier).sort());
+    await container.expectHashboardSelectionBelowToast();
+  });
 });

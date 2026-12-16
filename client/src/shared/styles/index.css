@@ -7,9 +7,13 @@
     @apply fixed right-4 bottom-4 z-60 transition-[bottom] duration-200 phone:right-2 phone:bottom-2;
   }
 
-  /* ProtoOS renders its selection bar directly under body in both apps. */
-  body:has(> .fixed-action-bar) .app-toaster,
+  body:has(> .fixed-action-bar, .hashboard-action-bar) .app-toaster,
   .app-toaster.above-action-bar {
     @apply bottom-24 phone:bottom-30 tablet-only:bottom-30;
+  }
+
+  /* The hashboard footer has a third row for selection controls on phones. */
+  body:has(.hashboard-action-bar) .app-toaster {
+    @apply phone:bottom-40;
   }
 }

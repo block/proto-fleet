@@ -352,9 +352,9 @@ export const hasIncompleteHashboardMap = (module: V2Module) => {
     const { hashboardPosition, wiringReasons } = hashboard.location ?? {};
     if (wiringReasons?.includes("duplicate_slot_occupancy") || wiringReasons?.includes("psu_group_location_conflict"))
       return true;
-    if (hashboardPosition === undefined || ![1, 2, 3].includes(hashboardPosition) || positions.has(hashboardPosition))
-      return true;
-    positions.add(hashboardPosition);
+    const position = typeof hashboardPosition === "string" ? Number(hashboardPosition) : hashboardPosition;
+    if (position === undefined || ![1, 2, 3].includes(position) || positions.has(position)) return true;
+    positions.add(position);
   }
   return false;
 };

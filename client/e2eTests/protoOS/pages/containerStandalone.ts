@@ -1,5 +1,5 @@
 import { type DescMessage, fromBinary, type MessageShape } from "@bufbuild/protobuf";
-import { expect, type Page, type Response } from "@playwright/test";
+import { expect, type Locator, type Page, type Response } from "@playwright/test";
 import type { V2GetContainerMapResponse } from "../../../src/protoOS/api/adapters/mdkV2/generated/generatedApi";
 import { TimeSeriesMetric } from "../../../src/protoOS/api/adapters/mdkV2/generated/proto/mdk/v2/common_pb";
 import {
@@ -360,22 +360,31 @@ export class ContainerStandalonePage {
     return response;
   }
 
-  async openModule(reload = false) {
+  private async firstTankBoards(moduleIds: number[]) {
     const mapResponse = await this.page.request.get("/api/v2/container/map");
     expect(mapResponse.ok()).toBe(true);
     const map = (await mapResponse.json()) as V2GetContainerMapResponse;
-    const module = map.containerMap?.tanks?.find((tank) => tank.id === 1)?.modules?.find((module) => module.id === 1);
-    expect(module).toBeDefined();
-    const boards = (module!.slots ?? []).flatMap(({ hashboard }) => (hashboard ? [hashboard] : []));
-    expect(boards).toHaveLength(3);
-    const targets = boards.map((board) => {
-      expect(board.macAddress).toBeTruthy();
-      const slot = Number(board.location?.hashboardPosition);
-      expect([1, 2, 3]).toContain(slot);
-      return { identifier: board.macAddress!, slot };
+    const modules = map.containerMap?.tanks?.find((tank) => tank.id === 1)?.modules;
+    const targets = moduleIds.flatMap((id) => {
+      const module = modules?.find((entry) => entry.id === id);
+      expect(module).toBeDefined();
+      const boards = (module?.slots ?? []).flatMap(({ hashboard }) => (hashboard ? [hashboard] : []));
+      expect(boards).toHaveLength(3);
+      const positions = boards.map((board) => {
+        expect(board.macAddress).toBeTruthy();
+        const slot = Number(board.location?.hashboardPosition);
+        expect([1, 2, 3]).toContain(slot);
+        return { identifier: board.macAddress!, slot };
+      });
+      expect(new Set(positions.map((target) => target.slot)).size).toBe(3);
+      return positions;
     });
-    expect(new Set(targets.map((target) => target.identifier)).size).toBe(3);
-    expect(new Set(targets.map((target) => target.slot)).size).toBe(3);
+    expect(new Set(targets.map((target) => target.identifier)).size).toBe(moduleIds.length * 3);
+    return targets;
+  }
+
+  async openModule(reload = false) {
+    const targets = await this.firstTankBoards([1]);
     const reads = targets.map(({ identifier }) =>
       this.page.waitForResponse(
         (response) =>
@@ -466,28 +475,48 @@ export class ContainerStandalonePage {
   }
 
   async selectTwoModules() {
+    const boards = await this.firstTankBoards([1, 2]);
     await this.page.goto("/modules");
     for (const name of ["T1-P1", "T1-P2"]) {
       await this.page.getByRole("checkbox", { name: `Select ${name}`, exact: true }).check();
     }
     await this.page.getByRole("button", { name: "Actions for selected modules" }).click();
     await this.page.getByText("Stop blinking LEDs", { exact: true }).click();
+    return boards;
   }
 
-  async confirmStopBlinkingOnTwoModules() {
-    const dialog = this.page.getByRole("dialog", { name: "Stop blinking LEDs on 2 modules?" });
-    await expect(dialog).toContainText("T1-P1, T1-P2");
-    await dialog.getByRole("button", { name: "Stop blinking LEDs", exact: true }).click();
+  private async confirmStopBlinking(dialog: Locator) {
+    const procedure = "/mdk.v2.HashboardService/SetIdentifyLED";
+    const [response] = await Promise.all([
+      this.page.waitForResponse((response) => new URL(response.url()).pathname === procedure),
+      dialog.getByRole("button", { name: "Stop blinking LEDs", exact: true }).click(),
+    ]);
+    expect(response.ok()).toBe(true);
+    await expect(dialog).toBeHidden();
+    return connectRequest(response, procedure, SetIdentifyLEDRequestSchema);
+  }
+
+  private async expectToastAboveSelection(selection: string) {
     const toast = this.page.getByTestId("toast");
-    const bar = this.page.getByTestId("action-bar");
-    await expect(toast.getByRole("status")).toHaveText("Turned off the identification LEDs on 2 modules.");
-    await expect(bar).toContainText("2 modules selected");
+    const bar = this.page.getByTestId("action-bar").filter({ hasText: selection });
+    await expect(bar).toBeVisible();
     await expect
       .poll(async () => {
         const [notice, actions] = await Promise.all([toast.boundingBox(), bar.boundingBox()]);
         return notice && actions && notice.y + notice.height <= actions.y;
       })
       .toBe(true);
+  }
+
+  async confirmStopBlinkingOnTwoModules() {
+    const dialog = this.page.getByRole("dialog", { name: "Stop blinking LEDs on 2 modules?" });
+    await expect(dialog).toContainText("T1-P1, T1-P2");
+    const request = await this.confirmStopBlinking(dialog);
+    await expect(this.page.getByTestId("toast").getByRole("status")).toHaveText(
+      "Turned off the identification LEDs on 2 modules.",
+    );
+    await this.expectToastAboveSelection("2 modules selected");
+    return request;
   }
 
   async stopModuleBlinking() {
@@ -498,16 +527,19 @@ export class ContainerStandalonePage {
     await this.page.getByText(label, { exact: true }).click();
     const dialog = this.page.getByRole("dialog", { name: label, exact: true });
     await expect(dialog).not.toContainText("T1-P1");
-    const procedure = "/mdk.v2.HashboardService/SetIdentifyLED";
-    const [response] = await Promise.all([
-      this.page.waitForResponse((response) => new URL(response.url()).pathname === procedure),
-      dialog.getByRole("button", { name: label, exact: true }).click(),
-    ]);
-    expect(response.ok()).toBe(true);
-    await expect(dialog).toBeHidden();
+    const request = await this.confirmStopBlinking(dialog);
     await expect(this.page.getByTestId("toast").getByRole("status")).toHaveText("Turned off the identification LEDs.");
     await expect(actions).toBeFocused();
-    return connectRequest(response, procedure, SetIdentifyLEDRequestSchema);
+    return request;
+  }
+
+  async selectFirstHashboard() {
+    await this.page.getByRole("checkbox", { name: "Select Board 1", exact: true }).check();
+  }
+
+  async expectHashboardSelectionBelowToast() {
+    await expect(this.page.getByRole("checkbox", { name: "Select Board 1", exact: true })).toBeChecked();
+    await this.expectToastAboveSelection("1 hashboard selected");
   }
 
   async expectNoLogin() {
