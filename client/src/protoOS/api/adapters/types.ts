@@ -203,6 +203,8 @@ export interface HashboardStatus {
   asicIds: string[];
   asics: AsicHardwareData[];
   asicTelemetry: AsicTelemetrySample[];
+  /** The controller explicitly removed all chip positions. */
+  layoutCleared?: boolean;
   /** When the controller took this sample, where it reports one. */
   observedAt?: string;
 }

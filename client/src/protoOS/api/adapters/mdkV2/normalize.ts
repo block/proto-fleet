@@ -1029,12 +1029,15 @@ export const toCanonicalHashboardStatus = (identifier: string, wire: V2GetHashbo
   for (const asic of wire.asics ?? []) {
     if (asic.index === undefined) continue;
     const normalizedId = asicId(id, asic.index);
+    // A replacement layout can withdraw a position. Clear it when the store merges this update.
+    const { row, column } = place(positions.get(asic.index));
     asicIds.push(normalizedId);
     asics.push({
       id: normalizedId,
       hashboardSerial: identifier,
       index: asic.index,
-      ...place(positions.get(asic.index)),
+      row,
+      column,
     });
     samples.push({
       asicId: normalizedId,
@@ -1050,6 +1053,7 @@ export const toCanonicalHashboardStatus = (identifier: string, wire: V2GetHashbo
     asicIds,
     asics,
     asicTelemetry: samples,
+    layoutCleared: !!wire.layout && !wire.layout.entries?.length && !wire.asics?.length,
   };
 };
 

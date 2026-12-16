@@ -59,6 +59,19 @@ it("shows the board's live readings and stops streaming when closed", async () =
   expect(opened[0].signal.aborted).toBe(true);
 });
 
+it("keeps F1 in the top left when only part of a CU1 board reports", async () => {
+  const { opened } = renderDialog();
+  const frame = boardAsicFrame({ temperature: () => 71 });
+  const f1 = frame.asics[260];
+  Object.assign(f1.position!, { x: 11, y: 0 });
+  frame.asics = [f1];
+  await act(async () => opened[0].push(frame));
+
+  expect(screen.getAllByTestId(/^asic-/)).toHaveLength(312);
+  expect(screen.getByTestId("asic-0-0")).toHaveAttribute("data-value", "71");
+  expect(screen.getByTestId("asic-11-25")).not.toHaveAttribute("data-value");
+});
+
 it("reconnects at once when the server ends a stream after readings", async () => {
   const { opened } = renderDialog();
   await act(async () => opened[0].push(boardAsicFrame()));

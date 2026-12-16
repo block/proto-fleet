@@ -146,7 +146,7 @@ function HashboardStatusCard({
           )
         }
       >
-        <AsicTablePreview asics={asicData} rowHeight={layout.card.previewRowHeight} />
+        <AsicTablePreview asics={asicData} minSize={layout.grid.minSize} rowHeight={layout.card.previewRowHeight} />
       </HashboardCard>
       {showComponentStatusModal && component ? (
         <StatusModal

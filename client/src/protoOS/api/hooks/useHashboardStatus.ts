@@ -179,10 +179,8 @@ const useHashboardStatus = ({ hashboardSerialNumbers, poll, stream }: UseHashboa
     const hashboardsToUpdate: Array<HashboardHardwareData> = [];
 
     data.forEach((hashboard) => {
-      // No ASIC identities reported for this hashboard yet — nothing to record.
-      if (hashboard.asicIds.length === 0) {
-        return;
-      }
+      // A frame without readings can still withdraw the previous layout.
+      if (!hashboard.asicIds.length && !hashboard.layoutCleared) return;
 
       // Initialize hardware store with hashboard and ASIC structure
       const existingHashboard = useMinerStore.getState().hardware.getHashboard(hashboard.serial);
