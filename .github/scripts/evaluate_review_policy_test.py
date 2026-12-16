@@ -1804,7 +1804,7 @@ class ReviewPolicyTest(unittest.TestCase):
         )
         self.assertEqual(source_job["permissions"], {"actions": "read"})
         relay_job = relay["jobs"]["reevaluate"]
-        self.assertEqual(relay_job["uses"], "./.github/workflows/review-policy.yml")
+        self.assertEqual(relay_job["uses"], "$/.github/workflows/review-policy.yml")
         self.assertEqual(relay_job["needs"], "source")
         self.assertEqual(relay_job["if"], "needs.source.outputs.evaluate == 'true'")
         self.assertNotIn("inherit", str(relay_job.get("secrets")))

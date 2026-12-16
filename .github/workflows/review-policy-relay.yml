@@ -50,7 +50,7 @@ jobs:
   reevaluate:
     needs: source
     if: needs.source.outputs.evaluate == 'true'
-    uses: ./.github/workflows/review-policy.yml
+    uses: $/.github/workflows/review-policy.yml
     permissions:
       actions: read
       checks: read

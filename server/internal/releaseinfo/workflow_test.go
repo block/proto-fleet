@@ -50,7 +50,7 @@ func TestPublishingWorkflowsCarryRepository(t *testing.T) {
 		workflow := readReleaseWorkflow(t, name)
 		foundBuild, foundInstallers := false, false
 		for _, job := range workflow.Jobs {
-			if job.Uses == "./.github/workflows/proto-fleet-artifact-build.yml" {
+			if job.Uses == "$/.github/workflows/proto-fleet-artifact-build.yml" {
 				foundBuild = true
 				require.Equal(t, "${{ github.repository }}", job.With["release_repository"])
 			}
