@@ -3,5 +3,10 @@
   "private": true,
   "dependencies": {
     "@testmo/testmo-cli": "1.5.0"
+  },
+  "overrides": {
+    "get-uri@6.0.5": {
+      "basic-ftp": "6.2.6"
+    }
   }
 }
