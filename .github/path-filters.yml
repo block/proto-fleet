@@ -234,6 +234,7 @@ protofleet_e2e:
   - *global
   - *e2e_excludes
   - .github/actions/go-cache-setup/**
+  - .github/scripts/testmo/**
   - .github/workflows/protofleet-e2e-tests.yml
   - .dockerignore
   - client/.npmrc
@@ -259,6 +260,7 @@ protoos_e2e:
   - *global
   - *e2e_excludes
   - .github/actions/go-cache-setup/**
+  - .github/scripts/testmo/**
   - .github/workflows/protoos-e2e-tests.yml
   - .dockerignore
   - sdk/mdk/**
