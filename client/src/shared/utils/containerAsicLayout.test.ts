@@ -25,6 +25,14 @@ describe("containerAsicPlacement", () => {
     expect(place(chip)).toEqual({ row: 0, column: 18 });
   });
 
+  it("places F52 directly below F1 when only those two chips report", () => {
+    const f1 = { x: 11, y: 0, stackId: 5, stackIndex: 0 };
+    const f52 = { x: 10, y: 0, stackId: 5, stackIndex: 51 };
+    const place = containerAsicPlacement([f1, f52], 52);
+    expect(place(f1)).toEqual({ row: 0, column: 0 });
+    expect(place(f52)).toEqual({ row: 1, column: 0 });
+  });
+
   it("ignores an invalid position when detecting the board orientation", () => {
     const corner = { x: 11, y: 25 };
     const invalid = { x: 26, y: 2_147_483_647 };

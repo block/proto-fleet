@@ -2,6 +2,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { HASHBOARD_STREAM_RETRY_MS, HASHBOARD_STREAM_STALL_MS, useHashboardStatus } from "./useHashboardStatus";
+import { toCanonicalHashboardStatus } from "@/protoOS/api/adapters/mdkV2/normalize";
 import type { AdapterRequestOptions, HashboardStatus } from "@/protoOS/api/adapters/types";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { asAsicId } from "@/protoOS/store/contract";
@@ -119,6 +120,21 @@ describe("useHashboardStatus streaming", () => {
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(streamHashboardStatus).toHaveBeenCalledTimes(1);
     expect(getHashboardStatus).not.toHaveBeenCalled();
+  });
+
+  test("clears the previous board map only when the controller sends an empty layout", async () => {
+    const serial = "AA:01";
+    renderHook(() => useHashboardStatus({ hashboardSerialNumbers: [serial], stream: true }));
+    const asicIds = () => useMinerStore.getState().hardware.getHashboard(serial)?.asicIds;
+    await act(async () => streams[0].send(status(serial, 61)));
+    expect(asicIds()).toHaveLength(1);
+
+    await act(async () => streams[0].send(toCanonicalHashboardStatus(serial, { asics: [] })));
+    expect(asicIds()).toHaveLength(1);
+
+    const empty = toCanonicalHashboardStatus(serial, { layout: { entries: [] }, asics: [] });
+    await act(async () => streams[0].send(empty));
+    expect(asicIds()).toEqual([]);
   });
 
   test("reports a failed stream, keeps the last readings and reconnects", async () => {

@@ -120,6 +120,20 @@ test("shows zeros and missing readings, ignores history, and clears a selection 
   expect(screen.queryByTestId("asic-popover")).not.toBeInTheDocument();
 });
 
+test("clears the selection when a reporting chip loses its cell", async () => {
+  const [f1] = samples();
+  const { rerender } = render(<Harness asics={[f1]} />);
+  await userEvent.click(screen.getByRole("button"));
+  expect(screen.getByTestId("asic-popover")).toHaveTextContent("F1");
+
+  rerender(<Harness asics={[{ ...f1, row: undefined, column: undefined }]} />);
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("asic-popover")).not.toBeInTheDocument();
+
+  rerender(<Harness asics={[f1]} />);
+  expect(screen.getByRole("button")).toHaveAttribute("aria-expanded", "false");
+});
+
 test("keeps empty CU1 rows and cells in place without adding controls", () => {
   const board = samples();
   const { container } = render(<Harness asics={[board[53], board[77]]} />);

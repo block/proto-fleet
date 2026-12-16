@@ -1053,6 +1053,7 @@ export const toCanonicalHashboardStatus = (identifier: string, wire: V2GetHashbo
     asicIds,
     asics,
     asicTelemetry: samples,
+    layoutCleared: !!wire.layout && !wire.layout.entries?.length && !wire.asics?.length,
   };
 };
 

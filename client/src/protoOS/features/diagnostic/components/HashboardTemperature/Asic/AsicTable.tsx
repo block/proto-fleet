@@ -1,5 +1,5 @@
 import "./AsicTable.css";
-import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo } from "react";
 import clsx from "clsx";
 import { useAsicMetric } from "../AsicMetricContext";
 import { groupAsicsByRow } from "../utility";
@@ -29,17 +29,10 @@ const AsicGrid = ({ asics, hashboardSerialNumber, pending, showPopover, setShowP
   const { selectedMetric } = useAsicMetric();
   const { triggerRef, setPopoverRenderMode } = usePopover();
   const palette = useAsicPalette();
-  const previousSerial = useRef(hashboardSerialNumber);
 
   useEffect(() => {
     setPopoverRenderMode("portal-scrolling");
   }, [setPopoverRenderMode]);
-  useEffect(() => {
-    if (previousSerial.current !== hashboardSerialNumber) {
-      setShowPopover(undefined);
-      previousSerial.current = hashboardSerialNumber;
-    }
-  }, [hashboardSerialNumber, setShowPopover]);
 
   const rows = useMemo(() => {
     if (!layout.grid.minSize) return groupAsicsByRow(asics);
@@ -51,9 +44,17 @@ const AsicGrid = ({ asics, hashboardSerialNumber, pending, showPopover, setShowP
     [asics, selectedMetric],
   );
   const range = useMemo(() => getMetricRange(selectedMetric, [...values.values()]), [selectedMetric, values]);
-  const openAsic = asics.find(
-    (asic) => asic.index !== undefined && getAsicUniqueId(asic.index, hashboardSerialNumber) === showPopover,
-  );
+  const openAsic = showPopover
+    ? rows
+        .flatMap((row) => row.asics)
+        .find((asic) => asic?.index !== undefined && getAsicUniqueId(asic.index, hashboardSerialNumber) === showPopover)
+    : undefined;
+  useEffect(() => {
+    if (openAsic) return;
+    triggerRef.current = null;
+    if (showPopover) setShowPopover(undefined);
+  }, [openAsic, showPopover, setShowPopover, triggerRef]);
+
   const selectAsic = useCallback(
     (asic: AsicData, trigger: HTMLDivElement) => {
       if (asic.index === undefined) return;
