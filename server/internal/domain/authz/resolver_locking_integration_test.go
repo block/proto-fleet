@@ -62,26 +62,33 @@ func TestEffectivePermissionChecksLockSharedRolesByRoleID(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	reader, writer := beginPermissionTx(t, ctx, conn), beginPermissionTx(t, ctx, conn)
-	_, err := sqlc.New(writer).GetRoleByIDForUpdate(ctx, firstRole)
-	require.NoError(t, err)
-	readerPID, writerPID := permissionTxPID(t, ctx, reader), permissionTxPID(t, ctx, writer)
+	for name, load := range map[string]func(context.Context, sqlc.Querier, int64, int64) (*authz.EffectivePermissions, error){
+		"share":  authz.LoadEffectiveForShare,
+		"update": authz.LoadEffectiveForUpdate,
+	} {
+		t.Run(name, func(t *testing.T) {
+			reader, writer := beginPermissionTx(t, ctx, conn), beginPermissionTx(t, ctx, conn)
+			_, err := sqlc.New(writer).GetRoleByIDForUpdate(ctx, firstRole)
+			require.NoError(t, err)
+			readerPID, writerPID := permissionTxPID(t, ctx, reader), permissionTxPID(t, ctx, writer)
 
-	finished := make(chan error, 1)
-	go func() {
-		_, err := authz.LoadEffectiveForShare(ctx, sqlc.New(reader), readerID, orgID)
-		finished <- err
-	}()
-	waitForPermissionLock(t, ctx, conn, readerPID, writerPID)
+			finished := make(chan error, 1)
+			go func() {
+				_, err := load(ctx, sqlc.New(reader), readerID, orgID)
+				finished <- err
+			}()
+			waitForPermissionLock(t, ctx, conn, readerPID, writerPID)
 
-	// A reader that follows assignment order already holds the second role
-	// here. By role ID it waits on the first without holding the second.
-	permissions, err := authz.LoadEffectiveForUpdate(ctx, sqlc.New(writer), writerID, orgID)
-	require.NoError(t, err)
-	require.True(t, permissions.Has(authz.PermMinerRead, authz.ResourceContext{SiteID: &secondSite}))
-	require.NoError(t, writer.Commit())
-	require.NoError(t, <-finished)
-	require.NoError(t, reader.Commit())
+			// A reader that follows assignment order already holds the second role
+			// here. By role ID it waits on the first without holding the second.
+			permissions, err := authz.LoadEffectiveForUpdate(ctx, sqlc.New(writer), writerID, orgID)
+			require.NoError(t, err)
+			require.True(t, permissions.Has(authz.PermMinerRead, authz.ResourceContext{SiteID: &secondSite}))
+			require.NoError(t, writer.Commit())
+			require.NoError(t, <-finished)
+			require.NoError(t, reader.Commit())
+		})
+	}
 }
 
 func TestEffectivePermissionChecksReadRoleEditsAfterWaiting(t *testing.T) {
@@ -117,6 +124,41 @@ func TestEffectivePermissionChecksReadRoleEditsAfterWaiting(t *testing.T) {
 	require.NoError(t, got.err)
 	require.False(t, got.permissions.Has(authz.PermMinerRead, authz.ResourceContext{}))
 	require.NoError(t, reader.Commit())
+}
+
+func TestEffectivePermissionChecksRejectAssignmentsAddedWhileWaiting(t *testing.T) {
+	conn := testutil.GetTestDB(t)
+	orgID, _ := setupOrgWithSuperAdmin(t, conn)
+	userID := insertTestUser(t, conn)
+	orgRole := createCustomRoleWithPermissions(t, conn, orgID, "Organization operator", []string{authz.PermMinerRead})
+	siteRole := createCustomRoleWithPermissions(t, conn, orgID, "Site restriction", nil)
+	siteID := insertTestSite(t, conn, orgID)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	_, err := sqlc.New(conn).AssignRole(ctx, sqlc.AssignRoleParams{
+		UserID: userID, OrganizationID: orgID, RoleID: orgRole, ScopeType: "org",
+	})
+	require.NoError(t, err)
+	editor, reader := beginPermissionTx(t, ctx, conn), beginPermissionTx(t, ctx, conn)
+	edit := sqlc.New(editor)
+	_, err = edit.GetRoleByIDForUpdate(ctx, orgRole)
+	require.NoError(t, err)
+	editorPID, readerPID := permissionTxPID(t, ctx, editor), permissionTxPID(t, ctx, reader)
+
+	finished := make(chan error, 1)
+	go func() {
+		_, err := authz.LoadEffectiveForShare(ctx, sqlc.New(reader), userID, orgID)
+		finished <- err
+	}()
+	waitForPermissionLock(t, ctx, conn, readerPID, editorPID)
+	// The new site assignment narrows the organization grant at this site.
+	_, err = edit.AssignRole(ctx, sqlc.AssignRoleParams{
+		UserID: userID, OrganizationID: orgID, RoleID: siteRole, ScopeType: "site",
+		ScopeID: sql.NullInt64{Int64: siteID, Valid: true},
+	})
+	require.NoError(t, err)
+	require.NoError(t, editor.Commit())
+	require.ErrorContains(t, <-finished, "permission assignments changed while acquiring locks")
 }
 
 func beginPermissionTx(t *testing.T, ctx context.Context, conn *sql.DB) *sql.Tx {

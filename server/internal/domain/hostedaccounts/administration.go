@@ -343,7 +343,7 @@ func (s *Service) SitePolicy(ctx context.Context, actorID, orgID int64, accountI
 	if err != nil {
 		return Sites{}, err
 	}
-	parentControlled, err := sitePolicyAuthority(ctx, s.queries, actorID, orgID, path, View)
+	parentControlled, err := sitePolicyAuthority(ctx, s.queries, actorID, orgID, path, View, authz.LoadEffectiveTx)
 	if err != nil {
 		return Sites{}, err
 	}
@@ -352,15 +352,15 @@ func (s *Service) SitePolicy(ctx context.Context, actorID, orgID int64, accountI
 
 // The selected workspace chooses the independently editable policy. A parent
 // always controls its child's ceiling, even when it also has private authority.
-func sitePolicyAuthority(ctx context.Context, q sqlc.Querier, actorID, orgID int64, path []Account, required Capabilities) (bool, error) {
+func sitePolicyAuthority(ctx context.Context, q sqlc.Querier, actorID, orgID int64, path []Account, required Capabilities, loadEffective permissionLoader) (bool, error) {
 	if len(path) == 1 {
-		_, err := authorize(ctx, q, actorID, orgID, path, Delegate)
+		_, err := authorizeWithPermissions(ctx, q, actorID, orgID, path, Delegate, loadEffective)
 		return false, err
 	}
 	selected, scoped := RequestAccountID(ctx)
 	parent := path[:len(path)-1]
 	if scoped && selected == parent[len(parent)-1].AccountID {
-		_, err := authorize(ctx, q, actorID, orgID, parent, Delegate)
+		_, err := authorizeWithPermissions(ctx, q, actorID, orgID, parent, Delegate, loadEffective)
 		return true, err
 	}
 	if scoped && selected != path[len(path)-1].AccountID {
@@ -368,7 +368,7 @@ func sitePolicyAuthority(ctx context.Context, q sqlc.Querier, actorID, orgID int
 	}
 	// An account-only request consistently selects its own policy. Parent
 	// ceilings require an explicitly selected parent workspace or child target.
-	_, err := authorize(ctx, q, actorID, orgID, path, required)
+	_, err := authorizeWithPermissions(ctx, q, actorID, orgID, path, required, loadEffective)
 	return false, err
 }
 
@@ -440,7 +440,7 @@ func (s *Service) ConfigureSites(ctx context.Context, actorID, orgID int64, acco
 			return err
 		}
 		a := path[len(path)-1]
-		parentControlled, err := sitePolicyAuthority(ctx, q, actorID, orgID, path, ManageMembers)
+		parentControlled, err := sitePolicyAuthority(ctx, q, actorID, orgID, path, ManageMembers, authz.LoadEffectiveForUpdate)
 		if err != nil {
 			return err
 		}

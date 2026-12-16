@@ -292,7 +292,7 @@ func TestMaintenanceAssigneeWaitsForUserBeforeLockingAffiliation(t *testing.T) {
 	require.NoError(t, admin.QueryRowContext(ctx, `
 		SELECT id FROM user_organization WHERE user_id = $1 AND organization_id = $2 FOR UPDATE NOWAIT
 	`, userID, orgID).Scan(&affiliationID))
-	_, err = users.GetActiveUserRoleNameForUpdate(adminCtx, userID, orgID)
+	_, err = users.GetActiveUserRoleNameForUpdate(adminCtx, userID, userID, orgID)
 	require.NoError(t, err)
 	require.NoError(t, users.SoftDeleteUser(adminCtx, userID))
 	require.NoError(t, admin.Commit())

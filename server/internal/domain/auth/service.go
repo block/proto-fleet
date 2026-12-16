@@ -588,10 +588,10 @@ func (s *Service) authorizeCallerForUser(ctx context.Context, callerUserID, orgI
 }
 
 // authorizeOrganizationUserInTx closes the gap between the optimistic target
-// lookup and the mutation. Lock the organization, user, affiliation, and role
-// before the permission parity check.
+// lookup and the mutation. Lock the caller and target before locking their
+// roles and checking permission parity.
 func (s *Service) authorizeOrganizationUserInTx(ctx context.Context, callerUserID, orgID, targetID int64) error {
-	if _, err := s.userManagementStore.GetActiveUserRoleNameForUpdate(ctx, targetID, orgID); err != nil {
+	if _, err := s.userManagementStore.GetActiveUserRoleNameForUpdate(ctx, callerUserID, targetID, orgID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return fleeterror.NewInvalidArgumentError("invalid user_id")
 		}
@@ -1011,11 +1011,8 @@ func (s *Service) DeactivateUser(ctx context.Context, req *authv1.DeactivateUser
 // Authorization is enforced by the Connect handler; callers outside the
 // handler layer must add their own permission gate.
 //
-// Concurrency: the new role row, the target's current org-scope
-// assignment row, the caller/target effective-permission rows, and the
-// org's live SUPER_ADMIN set are all locked inside the tx (the
-// effective-permission rows FOR NO KEY UPDATE, the others FOR UPDATE)
-// so concurrent role mutations against any of them serialize correctly.
+// Lock the organization and both users before locking the requested role.
+// Hold the assignment and permission locks through the role change.
 // Idempotent: assigning the role the user already holds returns OK
 // without writes or audit.
 func (s *Service) UpdateUserRole(ctx context.Context, req *authv1.UpdateUserRoleRequest) (*authv1.UpdateUserRoleResponse, error) {
@@ -1057,19 +1054,6 @@ func (s *Service) UpdateUserRole(ctx context.Context, req *authv1.UpdateUserRole
 		if _, err := s.userManagementStore.LockAndCountSoleHostedAccountAdministrations(ctx, orgID, 0); err != nil {
 			return err
 		}
-		newRole, err := s.userManagementStore.GetRoleByIDForUpdate(ctx, parsed)
-		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return fleeterror.NewInvalidArgumentError("invalid role_id")
-			}
-			return fleeterror.NewInternalErrorf("error looking up role: %v", err)
-		}
-		if newRole.OrganizationID == nil || *newRole.OrganizationID != orgID {
-			return fleeterror.NewInvalidArgumentError("invalid role_id")
-		}
-		if newRole.BuiltinKey == string(authz.BuiltinKeySuperAdmin) {
-			return fleeterror.NewInvalidArgumentError("invalid role_id")
-		}
 
 		// GetOrgScopeAssignmentForUser takes FOR UPDATE on the assignment row
 		// and filters by (user, org), so ErrNoRows here doubles as the
@@ -1081,7 +1065,29 @@ func (s *Service) UpdateUserRole(ctx context.Context, req *authv1.UpdateUserRole
 			if errors.Is(err, sql.ErrNoRows) {
 				return fleeterror.NewInvalidArgumentError("invalid user_id")
 			}
-			return fleeterror.NewInternalErrorf("error getting target assignment: %v", err)
+			return fleeterror.NewInternalErrorf("error getting target assignment: %w", err)
+		}
+
+		// Dispatch takes the creator's user lock before any shared role lock.
+		// The assignment query locked the target. Lock the caller next.
+		if info.UserID != target.ID {
+			if _, err := s.userStore.GetUserByIDForUpdate(ctx, info.UserID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return fleeterror.NewInternalErrorf("error locking caller: %w", err)
+			}
+		}
+
+		newRole, err := s.userManagementStore.GetRoleByIDForUpdate(ctx, parsed)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return fleeterror.NewInvalidArgumentError("invalid role_id")
+			}
+			return fleeterror.NewInternalErrorf("error looking up role: %w", err)
+		}
+		if newRole.OrganizationID == nil || *newRole.OrganizationID != orgID {
+			return fleeterror.NewInvalidArgumentError("invalid role_id")
+		}
+		if newRole.BuiltinKey == string(authz.BuiltinKeySuperAdmin) {
+			return fleeterror.NewInvalidArgumentError("invalid role_id")
 		}
 
 		if current.RoleID == newRole.ID {

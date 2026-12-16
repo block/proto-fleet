@@ -3,6 +3,7 @@ package sqlstores
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
@@ -423,7 +424,7 @@ func (s *SQLUserStore) GetUserRoleName(ctx context.Context, userID int64, organi
 	})
 }
 
-func (s *SQLUserStore) GetActiveUserRoleNameForUpdate(ctx context.Context, userID, organizationID int64) (string, error) {
+func (s *SQLUserStore) GetActiveUserRoleNameForUpdate(ctx context.Context, callerID, targetID, organizationID int64) (string, error) {
 	q := s.GetTxQueries(ctx)
 	if q == nil {
 		return "", fleeterror.NewInternalError("active organization role lookup requires a transaction")
@@ -431,13 +432,18 @@ func (s *SQLUserStore) GetActiveUserRoleNameForUpdate(ctx context.Context, userI
 	if _, err := q.LockHostedAccountOrganization(ctx, organizationID); err != nil {
 		return "", err
 	}
-	// Lock the user before the role, then read the role in a fresh
-	// statement in case a concurrent role replacement held the user lock.
-	if _, err := q.LockActiveHostedAccountUser(ctx, sqlc.LockActiveHostedAccountUserParams{ID: userID, OrganizationID: organizationID}); err != nil {
+	if _, err := q.LockActiveHostedAccountUser(ctx, sqlc.LockActiveHostedAccountUserParams{ID: targetID, OrganizationID: organizationID}); err != nil {
 		return "", err
 	}
+	// Dispatch takes the creator's user lock before any shared role lock.
+	// Lock the caller as well before reading and locking the target's role.
+	if callerID != targetID {
+		if _, err := q.GetUserByIdForUpdate(ctx, callerID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", err
+		}
+	}
 	return q.GetActiveUserRoleNameForUpdate(ctx, sqlc.GetActiveUserRoleNameForUpdateParams{
-		UserID: userID, OrganizationID: organizationID,
+		UserID: targetID, OrganizationID: organizationID,
 	})
 }
 

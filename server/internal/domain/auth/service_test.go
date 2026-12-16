@@ -1091,6 +1091,9 @@ func TestUpdateUserRole_ValidationBranches(t *testing.T) {
 				us.EXPECT().GetOrganizationsForUser(gomock.Any(), callerInternalID).
 					Return([]interfaces.Organization{{ID: orgID}}, nil)
 				us.EXPECT().GetUserByExternalID(gomock.Any(), targetExternalID).Return(target, nil)
+				us.EXPECT().GetUserByIDForUpdate(gomock.Any(), callerInternalID).Return(interfaces.User{ID: callerInternalID}, nil)
+				mgmt.EXPECT().GetOrgScopeAssignmentForUser(gomock.Any(), targetInternalID, orgID).
+					Return(interfaces.OrgScopeAssignment{AssignmentID: 200, RoleID: 99}, nil)
 				mgmt.EXPECT().GetRoleByIDForUpdate(gomock.Any(), int64(55)).
 					Return(interfaces.Role{}, sql.ErrNoRows)
 			},
@@ -1105,6 +1108,9 @@ func TestUpdateUserRole_ValidationBranches(t *testing.T) {
 					Return([]interfaces.Organization{{ID: orgID}}, nil)
 				us.EXPECT().GetUserByExternalID(gomock.Any(), targetExternalID).Return(target, nil)
 				other := otherOrgID
+				us.EXPECT().GetUserByIDForUpdate(gomock.Any(), callerInternalID).Return(interfaces.User{ID: callerInternalID}, nil)
+				mgmt.EXPECT().GetOrgScopeAssignmentForUser(gomock.Any(), targetInternalID, orgID).
+					Return(interfaces.OrgScopeAssignment{AssignmentID: 200, RoleID: 99}, nil)
 				mgmt.EXPECT().GetRoleByIDForUpdate(gomock.Any(), int64(55)).
 					Return(interfaces.Role{ID: 55, Name: "other-org-role", OrganizationID: &other}, nil)
 			},
@@ -1118,6 +1124,9 @@ func TestUpdateUserRole_ValidationBranches(t *testing.T) {
 				us.EXPECT().GetOrganizationsForUser(gomock.Any(), callerInternalID).
 					Return([]interfaces.Organization{{ID: orgID}}, nil)
 				us.EXPECT().GetUserByExternalID(gomock.Any(), targetExternalID).Return(target, nil)
+				us.EXPECT().GetUserByIDForUpdate(gomock.Any(), callerInternalID).Return(interfaces.User{ID: callerInternalID}, nil)
+				mgmt.EXPECT().GetOrgScopeAssignmentForUser(gomock.Any(), targetInternalID, orgID).
+					Return(interfaces.OrgScopeAssignment{AssignmentID: 200, RoleID: 99}, nil)
 				mgmt.EXPECT().GetRoleByIDForUpdate(gomock.Any(), int64(55)).
 					Return(interfaces.Role{
 						ID:             55,
@@ -1138,8 +1147,6 @@ func TestUpdateUserRole_ValidationBranches(t *testing.T) {
 				us.EXPECT().GetOrganizationsForUser(gomock.Any(), callerInternalID).
 					Return([]interfaces.Organization{{ID: orgID}}, nil)
 				us.EXPECT().GetUserByExternalID(gomock.Any(), targetExternalID).Return(target, nil)
-				mgmt.EXPECT().GetRoleByIDForUpdate(gomock.Any(), int64(55)).
-					Return(interfaces.Role{ID: 55, Name: "Field Tech", OrganizationID: &owner, BuiltinKey: string(authz.BuiltinKeyFieldTech)}, nil)
 				mgmt.EXPECT().GetOrgScopeAssignmentForUser(gomock.Any(), targetInternalID, orgID).
 					Return(interfaces.OrgScopeAssignment{}, sql.ErrNoRows)
 			},
@@ -1197,6 +1204,7 @@ func TestUpdateUserRole_NoOpWhenSameRole(t *testing.T) {
 	mockUserStore.EXPECT().GetOrganizationsForUser(gomock.Any(), callerInternalID).
 		Return([]interfaces.Organization{{ID: orgID}}, nil)
 	mockUserStore.EXPECT().GetUserByExternalID(gomock.Any(), targetExternalID).Return(target, nil)
+	mockUserStore.EXPECT().GetUserByIDForUpdate(gomock.Any(), callerInternalID).Return(interfaces.User{ID: callerInternalID}, nil)
 	mockMgmtStore.EXPECT().GetRoleByIDForUpdate(gomock.Any(), sameRoleID).
 		Return(interfaces.Role{ID: sameRoleID, Name: "Field Tech", OrganizationID: &owner, BuiltinKey: string(authz.BuiltinKeyFieldTech)}, nil)
 	mockMgmtStore.EXPECT().GetOrgScopeAssignmentForUser(gomock.Any(), targetInternalID, orgID).
@@ -1331,7 +1339,7 @@ func TestDeactivateUser_LastSuperAdminGuard(t *testing.T) {
 				mockMgmtStore.EXPECT().GetUserRoleName(gomock.Any(), targetInternalID, orgID).Return("FIELD_TECH", nil)
 				mockMgmtStore.EXPECT().LockAndCountSoleHostedAccountAdministrations(gomock.Any(), orgID, targetInternalID).
 					Return(tc.soleHostedAccounts, nil)
-				mockMgmtStore.EXPECT().GetActiveUserRoleNameForUpdate(gomock.Any(), targetInternalID, orgID).Return("FIELD_TECH", nil)
+				mockMgmtStore.EXPECT().GetActiveUserRoleNameForUpdate(gomock.Any(), callerInternalID, targetInternalID, orgID).Return("FIELD_TECH", nil)
 			}
 			if tc.expectGetAssignment && tc.soleHostedAccounts == 0 {
 				// In-tx assignment fetch
@@ -1519,6 +1527,7 @@ func TestUpdateUserRole_ParityAndLastSuperAdmin(t *testing.T) {
 			mockUserStore.EXPECT().GetOrganizationsForUser(gomock.Any(), callerInternalID).
 				Return([]interfaces.Organization{{ID: orgID}}, nil)
 			mockUserStore.EXPECT().GetUserByExternalID(gomock.Any(), targetExternalID).Return(target, nil)
+			mockUserStore.EXPECT().GetUserByIDForUpdate(gomock.Any(), callerInternalID).Return(interfaces.User{ID: callerInternalID}, nil)
 			mockMgmtStore.EXPECT().GetRoleByIDForUpdate(gomock.Any(), newRoleID).
 				Return(interfaces.Role{ID: newRoleID, Name: "FIELD_TECH", OrganizationID: &owner, BuiltinKey: string(authz.BuiltinKeyFieldTech)}, nil)
 			mockMgmtStore.EXPECT().GetOrgScopeAssignmentForUser(gomock.Any(), targetInternalID, orgID).
