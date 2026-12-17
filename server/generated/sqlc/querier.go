@@ -1194,7 +1194,8 @@ type Querier interface {
 	GetPoolLifecycleTransition(ctx context.Context, transitionID uuid.UUID) (GetPoolLifecycleTransitionRow, error)
 	GetPoolOperationKey(ctx context.Context, arg GetPoolOperationKeyParams) (sql.NullInt64, error)
 	GetPoolReadbackController(ctx context.Context, id int64) (int64, error)
-	// Include assignment/work changes even when the physical binding is unchanged.
+	// Include assignment/work changes and newer evidence publications even when
+	// the physical binding is unchanged. A delayed read cannot replace a newer check.
 	GetPoolReadbackSnapshot(ctx context.Context, deviceID int64) (json.RawMessage, error)
 	// Removal-specific preflight is stored in the shared immutable review target.
 	// The operation and target records own execution, progress and recovery.

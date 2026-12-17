@@ -106,7 +106,7 @@ Evidence older than three minutes is stale.
 Controller load, downtime, and retries can delay checks.
 A failed check preserves the last successful report only for the same binding.
 Fleet reads hardware without holding the organization lock.
-It checks bindings, assignments, and ownership again before saving the observation.
+It checks bindings, assignments, ownership, and newer evidence before saving the observation.
 A change during the read causes Fleet to discard that observation.
 
 Fleet rejects unauthorized, unknown, or unavailable board selections as a whole.

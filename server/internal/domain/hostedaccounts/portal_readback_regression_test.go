@@ -298,3 +298,28 @@ func TestPortalReadbackUnreadyBoardDoesNotOverwriteControllerVerification(t *tes
 	require.False(t, statuses[0].Stale, "a later sibling cache write must not stale the ready board's evidence")
 	require.NotEqual(t, "verified", statuses[1].State, "the unready board retains its separate unavailable evidence")
 }
+func TestPortalReadbackDiscardsReadWhenNewerEvidenceWasPublished(t *testing.T) {
+	f := newPortalReadbackRegressionFixture(t, false)
+	_, err := f.db.ExecContext(f.accountContext(t), `UPDATE pool_lifecycle_transition SET state='superseded' WHERE organization_id=$1`, f.org)
+	require.NoError(t, err)
+	// Establish a cache row before the delayed check captures its snapshot.
+	require.NoError(t, f.checker.CheckControllerPools(t.Context(), f.controller))
+	release, done := f.holdReadback(t)
+	// Another completed check can publish evidence while this read is waiting
+	// for the controller. Assignment and physical binding inputs are unchanged.
+	_, err = f.db.ExecContext(f.accountContext(t), `UPDATE pool_hashboard_readback
+	 SET reported='[{"priority":0,"url":"stratum+tcp://newer.example","username":"newer-payout"}]'::jsonb,
+	 state='device_configuration',result_code='',checked_at=clock_timestamp(),observed_at=clock_timestamp()
+	 WHERE installation_id=$1`, f.boards[0].InstallationID)
+	release()
+	checkErr := <-done
+	require.NoError(t, err)
+	require.Error(t, checkErr, "a delayed read must not replace evidence published after its snapshot")
+	var username string
+	require.NoError(t, f.db.QueryRowContext(f.accountContext(t), `SELECT reported->0->>'username' FROM pool_hashboard_readback WHERE installation_id=$1`, f.boards[0].InstallationID).Scan(&username))
+	require.Equal(t, "newer-payout", username)
+	statuses, err := f.service.GetHashboardPoolStatus(f.accountContext(t), f.account.AccountID, []int64{f.boards[0].HashboardID})
+	require.NoError(t, err)
+	require.Len(t, statuses[0].Reported, 1)
+	require.Equal(t, "newer-payout", statuses[0].Reported[0].Username)
+}

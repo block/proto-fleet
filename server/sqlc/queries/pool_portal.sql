@@ -62,7 +62,8 @@ SELECT EXISTS(SELECT 1 FROM pool_hashboard_readback
  AND binding IS DISTINCT FROM pool_hashboard_readback_binding(installation_id))::boolean;
 
 -- name: GetPoolReadbackSnapshot :one
--- Include assignment/work changes even when the physical binding is unchanged.
+-- Include assignment/work changes and newer evidence publications even when
+-- the physical binding is unchanged. A delayed read cannot replace a newer check.
 SELECT jsonb_build_array(
  (SELECT jsonb_agg(jsonb_build_array(i.id,pool_hashboard_readback_binding(i.id)) ORDER BY i.id)
   FROM hashboard_installation i WHERE i.device_id=$1 AND i.removed_at IS NULL),
@@ -73,7 +74,13 @@ SELECT jsonb_build_array(
    ON a.organization_id=w.organization_id AND a.target_kind=w.target_kind AND a.target_id=w.target_id
   WHERE a.device_id=$1 AND a.retired_at IS NULL AND w.operation_id=a.operation_id AND w.assignment_version=a.version),
  (SELECT jsonb_agg(to_jsonb(l) ORDER BY l.transition_id)
-  FROM pool_lifecycle_transition l WHERE l.device_id=$1 AND l.state<>'superseded')
+  FROM pool_lifecycle_transition l WHERE l.device_id=$1 AND l.state<>'superseded'),
+ (SELECT jsonb_agg(jsonb_build_array(r.installation_id,r.checked_at) ORDER BY r.installation_id)
+  FROM pool_hashboard_readback r JOIN hashboard_installation i ON i.id=r.installation_id WHERE i.device_id=$1),
+ (SELECT jsonb_agg(jsonb_build_array(o.target_kind,o.target_id,o.observed_at) ORDER BY o.target_kind,o.target_id)
+  FROM pool_configuration_observation o JOIN pool_configuration_assignment a
+   ON a.organization_id=o.organization_id AND a.target_kind=o.target_kind AND a.target_id=o.target_id
+  WHERE a.device_id=$1 AND a.retired_at IS NULL)
 )::jsonb AS snapshot;
 
 -- name: ListPoolReadbackBoundaries :many
