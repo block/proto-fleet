@@ -208,9 +208,12 @@ func TestScheduledReconciliationPreservesRequestsAndRecovers(t *testing.T) {
 	// Delayed scheduling for the old operation cannot postpone a new one.
 	require.NoError(t, f.service.queries.ScheduleMiningGroupReconciliation(ctx, sqlc.ScheduleMiningGroupReconciliationParams{DeviceID: f.target.DeviceID, OrganizationID: f.target.OrganizationID, AttemptID: prepared.AttemptID, Failed: true, FailureDelayMs: time.Minute.Milliseconds()}))
 	require.Equal(t, fresh.NextReconcileAt, f.state(t).NextReconcileAt)
-	rows, err := f.service.queries.ListMiningGroupControllers(ctx)
-	require.NoError(t, err)
-	require.Len(t, rows, 1, "a fresh operation must be eligible immediately")
+	// Allow small clock differences between the app and the database VM.
+	require.Eventually(t, func() bool {
+		rows, err := f.service.queries.ListMiningGroupControllers(ctx)
+		require.NoError(t, err)
+		return len(rows) == 1
+	}, time.Second, 10*time.Millisecond, "a fresh operation must be eligible without retry backoff")
 }
 
 func TestScheduledReconciliationBacksOffErrorsBeforeBlock(t *testing.T) {
