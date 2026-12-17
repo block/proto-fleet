@@ -391,6 +391,17 @@ func saveExplicitBoardReadback(ctx context.Context, q sqlc.Querier, p poolconfig
 		}
 		return nil
 	}
+	// Explicit checks can inspect hardware while lifecycle work remains open.
+	// Do not publish that evidence to the portal until ownership has settled.
+	boundaries, err := q.ListPoolReadbackBoundaries(ctx, target.DeviceID)
+	if err != nil {
+		return err
+	}
+	for _, boundary := range boundaries {
+		if boundary.InstallationID == target.ID && (!boundary.Settled.Valid || !boundary.Settled.Bool) {
+			return q.DeleteHashboardReadback(ctx, target.ID)
+		}
+	}
 	expected, err := json.Marshal(result.Expected)
 	if err != nil {
 		return fleeterror.NewInternalError("encode pool evidence")

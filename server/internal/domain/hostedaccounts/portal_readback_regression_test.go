@@ -95,6 +95,32 @@ func TestPortalReadbackDoesNotExposePoolsDuringOwnershipTransition(t *testing.T)
 	}
 }
 
+func TestExplicitPoolCheckDoesNotPublishDuringOwnershipTransition(t *testing.T) {
+	for _, kind := range []string{poolconfigurations.TargetDevice, poolconfigurations.TargetInstallation} {
+		t.Run(kind, func(t *testing.T) {
+			f := newPortalReadbackRegressionFixture(t, false)
+			ctx := f.accountContext(t)
+			f.device.result = sdk.MiningGroupResult{Supported: true}
+			f.device.pools = []dto.MiningPool{{URL: "stratum+tcp://pool.example", Username: "previous-owner"}}
+			target := poolconfigurations.AssignmentTarget{Kind: kind, ID: f.controller, DeviceID: f.controller}
+			if kind == poolconfigurations.TargetInstallation {
+				target.ID = f.boards[0].InstallationID
+			}
+			checked, err := f.service.CheckConfiguration(ctx, f.account.AccountID, "", target)
+			require.NoError(t, err)
+			require.True(t, checked.ReadbackAvailable, "explicit checks must still inspect the hardware")
+			require.Len(t, checked.Reported, 1)
+			var cached int
+			require.NoError(t, f.db.QueryRowContext(ctx, `SELECT count(*) FROM pool_hashboard_readback WHERE organization_id=$1`, f.org).Scan(&cached))
+			require.Zero(t, cached, "unresolved ownership must block portal cache publication")
+			statuses, err := f.service.GetHashboardPoolStatus(ctx, f.account.AccountID, []int64{f.boards[0].HashboardID})
+			require.NoError(t, err)
+			require.Len(t, statuses, 1)
+			require.Empty(t, statuses[0].Reported)
+		})
+	}
+}
+
 func TestPortalReadbackDoesNotVerifyFailedCredentialUpdate(t *testing.T) {
 	f := newPortalReadbackRegressionFixture(t, false)
 	_, err := f.db.ExecContext(f.accountContext(t), `UPDATE pool_lifecycle_transition SET state='superseded' WHERE organization_id=$1`, f.org)

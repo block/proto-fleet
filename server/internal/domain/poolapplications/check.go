@@ -95,17 +95,6 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 			if err != nil {
 				return err
 			}
-			boundaries, err := q.ListPoolReadbackBoundaries(ctx, target.DeviceID)
-			if err != nil {
-				return err
-			}
-			for _, boundary := range boundaries {
-				if (target.Kind == poolconfigurations.TargetDevice || boundary.InstallationID == target.ID) && (!boundary.Settled.Valid || !boundary.Settled.Bool) {
-					result.State, result.ResultCode = resultUnverified, codeReadbackUnavailable
-					result.CheckedAt = time.Now()
-					return q.DeleteHashboardReadback(ctx, boundary.InstallationID)
-				}
-			}
 			if a.OperationID.Valid {
 				work, err := q.GetPoolConfigurationWork(ctx, sqlc.GetPoolConfigurationWorkParams{OrganizationID: p.Scope.OrganizationID, OperationID: a.OperationID.String, TargetKind: target.Kind, TargetID: target.ID})
 				if err != nil {
