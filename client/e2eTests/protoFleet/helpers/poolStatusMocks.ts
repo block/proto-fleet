@@ -76,7 +76,11 @@ export async function mockPoolStatuses(context: BrowserContext) {
     }),
   );
   await context.route(/\/GetAssignments$/, (route) => {
-    const request = route.request().postDataJSON() as { deviceIdentifiers?: string[] };
+    const request = route.request().postDataJSON() as { deviceIdentifiers?: string[]; boards?: unknown };
+    if (request.deviceIdentifiers?.length && request.boards) {
+      workspace.unexpected.push("GetAssignments mixed device and board selection");
+      return route.fulfill({ status: 400, json: { code: "invalid_argument", message: "select devices or boards" } });
+    }
     return route.fulfill({
       json: { assignments: assignments().filter((a) => request.deviceIdentifiers?.includes(a.deviceIdentifier)) },
     });

@@ -130,6 +130,8 @@ func (c *Checker) authorizeDevicePoolRead(ctx context.Context, q sqlc.Querier, p
 		assignment, hasAssignment := assigned[poolconfigurations.AssignmentTarget{Kind: targets[i].Kind, ID: targets[i].ID}]
 		if !hasAssignment && targets[i].Kind == poolconfigurations.TargetInstallation {
 			assignment, hasAssignment = assigned[poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: targets[i].DeviceID}]
+			// Match GetBoardAssignments: adopted container pools have no board intent.
+			hasAssignment = hasAssignment && assignment.OperationID.Valid
 		}
 		if hasAssignment {
 			if assignment.AccountID.Int64 != p.Scope.AccountID || assignment.DeviceID != targets[i].DeviceID {
@@ -205,10 +207,20 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 			if len(bindings) == 0 {
 				return nil
 			}
+			writeStatus, err := poolReadbackWriteStatus(ctx, q, p.Scope.OrganizationID, targets[0].DeviceID)
+			if err != nil {
+				return err
+			}
+			for i := range bindings {
+				if writeStatus != "" {
+					results[i].ResultCode = writeStatus
+				}
+			}
 			return c.writes.WithBindingObservation(ctx, targets[0].DeviceID, func(sqlc.Querier) error { return nil }, func(ctx context.Context) error {
 				miner, err := c.miners.GetMinerForCommand(ctx, targets[0].DeviceID)
 				if err != nil {
-					return err
+					slog.WarnContext(ctx, "device unavailable for pool readback", "device_id", targets[0].DeviceID, "error_type", fmt.Sprintf("%T", err))
+					return nil
 				}
 				var observed sdk.MiningGroupResult
 				if commonpb.DeviceClass(runtime.DeviceClass) == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
@@ -218,7 +230,8 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 					}
 					observed, err = groups.MiningGroups(ctx, sdk.MiningGroupRequest{Action: "observe"})
 					if err != nil {
-						return err
+						slog.WarnContext(ctx, "mining groups unavailable for pool readback", "device_id", targets[0].DeviceID, "error_type", fmt.Sprintf("%T", err))
+						return nil
 					}
 					var macs []string
 					for i, binding := range bindings {
@@ -241,6 +254,9 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 					if !wholeRead {
 						pools, err := miner.GetMiningPools(ctx)
 						wholeErr = err
+						if err != nil {
+							slog.WarnContext(ctx, "device pools unavailable for readback", "device_id", targets[0].DeviceID, "error_type", fmt.Sprintf("%T", err))
+						}
 						if err == nil {
 							whole.Available = true
 							for _, pool := range pools {
@@ -253,10 +269,6 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 					return whole
 				}
 				checkedAt := time.Now()
-				writeStatus, err := poolReadbackWriteStatus(ctx, q, p.Scope.OrganizationID, targets[0].DeviceID)
-				if err != nil {
-					return err
-				}
 				comparisons := make(map[poolconfigurations.AssignmentTarget]poolconfigurations.CheckResult)
 				for i, binding := range bindings {
 					if binding.assignment.ConfigurationID != "" {
@@ -309,12 +321,12 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 						reading = readWhole()
 					}
 					if wholeErr != nil {
-						return wholeErr
+						continue
 					}
 					if !reading.Available {
 						continue
 					}
-					results[i] = poolconfigurations.CheckResult{ReadbackAvailable: true, Reported: reading.Pools, CheckedAt: checkedAt}
+					results[i] = poolconfigurations.CheckResult{ReadbackAvailable: true, Reported: reading.Pools, CheckedAt: checkedAt, ResultCode: writeStatus}
 					if targets[i].Kind == poolconfigurations.TargetInstallation && wholeContainerPoolMode(observed) {
 						results[i].State = stateContainerConfiguration
 					} else if len(reading.Pools) > 0 {

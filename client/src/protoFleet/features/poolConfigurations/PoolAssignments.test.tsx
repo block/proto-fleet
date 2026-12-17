@@ -340,7 +340,10 @@ it("keeps an unlocated pending board separate from its container", async () => {
   expect(mocks.readDevicePools).not.toHaveBeenCalled();
 });
 
-it("does not overwrite a newer saved comparison with an older automatic reading", async () => {
+it.each([
+  [200n, "different", "Settings differ"],
+  [100n, "applied_unverified", "Not verified"],
+])("preserves saved evidence at timestamp %s", async (seconds, state, label) => {
   const assignment = {
     deviceId: 1n,
     deviceIdentifier: "miner-a",
@@ -375,9 +378,9 @@ it("does not overwrite a newer saved comparison with an older automatic reading"
   mocks.readDevicePools.mockImplementation(() => new Promise(() => {}));
   mocks.getAssignments.mockResolvedValue(
     create(GetAssignmentsResponseSchema, {
-      assignments: [{ ...assignment, state: "different", updatedAt: { seconds: 200n, nanos: 0 } }],
+      assignments: [{ ...assignment, state, updatedAt: { seconds, nanos: 0 } }],
     }),
   );
   fireEvent.click(screen.getByRole("button", { name: "Refresh pools" }));
-  expect(await screen.findByRole("button", { name: "Settings differ" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: label })).toBeVisible();
 });

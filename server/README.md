@@ -69,6 +69,8 @@ failures remain in the failure toast and operation history.
 An unknown command outcome appears under the equipment's Needs attention status.
 Its pool details explain the blocked write and direct the operator to administrator
 recovery. Matching settings do not release the write fence or resolve the command.
+This can also follow a completed firmware update: asynchronous firmware and reboot
+attempts retain their existing recovery fence until their outcome is resolved.
 
 ## Worker names
 

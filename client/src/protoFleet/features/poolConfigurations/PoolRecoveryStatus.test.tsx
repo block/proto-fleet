@@ -52,3 +52,33 @@ it.each([
     expect(usePoolAssignmentProgress.getState().detailsSelection?.hashboardIds).toEqual([11n]);
   }
 });
+
+it("selects only the miner when opening recovery details", async () => {
+  const miner = create(EquipmentAssignmentSchema, {
+    deviceIdentifier: "miner-a",
+    state: "verified",
+    resultCode: "write_uncertain",
+  });
+  render(
+    <PoolAssignmentsContext.Provider
+      value={{
+        boards: [],
+        byId: new Map(),
+        byIdentifier: new Map([["miner-a", miner]]),
+        readable: true,
+        loading: false,
+        error: null,
+        refresh: vi.fn(),
+      }}
+    >
+      <PoolRecoveryStatus deviceIdentifier="miner-a">Hashing</PoolRecoveryStatus>
+    </PoolAssignmentsContext.Provider>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Needs attention" }));
+  expect(usePoolAssignmentProgress.getState().detailsSelection).toEqual({
+    accountId: "",
+    deviceIdentifiers: ["miner-a"],
+    moduleIds: undefined,
+    hashboardIds: undefined,
+  });
+});

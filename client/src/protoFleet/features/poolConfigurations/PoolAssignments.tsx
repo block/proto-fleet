@@ -122,7 +122,7 @@ export const PoolAssignments = ({
           check &&
           check.checkedAt &&
           a.updatedAt &&
-          timestampToMilliseconds(a.updatedAt, "exact") > timestampToMilliseconds(check.checkedAt, "exact")
+          timestampToMilliseconds(a.updatedAt, "exact") >= timestampToMilliseconds(check.checkedAt, "exact")
         )
           return a;
         return check

@@ -14,6 +14,9 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
+	"github.com/block/proto-fleet/server/internal/domain/commandtype"
+	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/miner/dto"
 	"github.com/block/proto-fleet/server/internal/domain/miner/interfaces"
@@ -516,7 +519,7 @@ func TestReadDevicePoolsComparesAssignedBoardsWithOneObservation(t *testing.T) {
 		require.Equal(t, results[i].State, observation.State)
 		require.Equal(t, config.ID, results[i].ConfigurationID)
 	}
-	// A whole-container assignment is compared once for all inheriting boards.
+	// An adopted whole-container assignment has no board intent in either endpoint.
 	_, err = f.db.ExecContext(ctx, `UPDATE pool_configuration_assignment SET retired_at=now(),version=version+1 WHERE device_id=$1`, controller)
 	require.NoError(t, err)
 	_, err = f.db.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at) VALUES($1,'device',$2,$2,$3,$4,1,now())`, f.org, controller, config.ID, config.RevisionID)
@@ -527,11 +530,17 @@ func TestReadDevicePoolsComparesAssignedBoardsWithOneObservation(t *testing.T) {
 	device.onRead = func(context.Context) error { poolReads++; return nil }
 	results, err = service.ReadDevicePools(ctx, f.account.AccountID, targets)
 	require.NoError(t, err)
-	for _, result := range results {
-		require.Equal(t, "verified", result.State)
+	listed, err := service.GetBoardAssignments(ctx, f.account.AccountID, poolconfigurations.BoardSelection{ModuleIDs: []int64{module}})
+	require.NoError(t, err)
+	require.Len(t, listed.Assignments, len(results))
+	for i, result := range results {
+		require.Equal(t, "container_configuration", result.State)
+		require.Empty(t, result.ConfigurationID)
+		require.Equal(t, listed.Assignments[i].ConfigurationID, result.ConfigurationID)
+		require.Equal(t, listed.Assignments[i].OperationID, result.OperationID)
 	}
 	require.Equal(t, 2, device.observations, "one additional controller observation")
-	require.Equal(t, 2, poolReads, "one runtime and one saved-pool read for the controller")
+	require.Equal(t, 1, poolReads, "one inherited pool read for the controller")
 	require.Zero(t, device.writes)
 
 }
@@ -576,4 +585,50 @@ func TestPoolComparisonEvidenceExpires(t *testing.T) {
 	_, err = f.db.ExecContext(ctx, `UPDATE pool_configuration_observation SET observed_at=now()-interval '3 minutes' WHERE organization_id=$1`, f.org)
 	require.NoError(t, err)
 	read("applied_unverified")
+}
+
+func TestReadDevicePoolsPreservesUnmanagedWriteRecovery(t *testing.T) {
+	for _, kind := range []commandtype.Type{commandtype.UpdateMiningPools, commandtype.FirmwareUpdate} {
+		t.Run(kind.String(), func(t *testing.T) {
+			f := newPoolStepUpFixture(t)
+			_, _, _, cipher, _ := poolFixture(t, f.fixture)
+			ctx, err := hostedaccounts.WithRequestAccountID(f.sessionContext(t), f.account.AccountID)
+			require.NoError(t, err)
+			miner := f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
+			require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selected(5, miner, 0)))
+			device := &poolDevice{pools: []dto.MiningPool{{URL: "stratum+tcp://pool.example", Username: "worker"}}}
+			reviewer := poolapplications.NewReviewer(f.pools, poolCapabilities{sdk.CapabilityPoolConfig: true})
+			service := poolconfigurations.NewService(f.db, poolconfigurations.NewRepository(cipher), f.pools, reviewer).WithChecker(poolapplications.NewChecker(f.db, reviewer, poolMinerGetter{device}, cipher, f.pools))
+			writes := devicewrite.NewService(f.db)
+			outcome := writes.WithHostAttempt(ctx, f.org, miner, 0, kind, func(ctx context.Context) error {
+				return devicewrite.Dispatch(ctx, func(context.Context) error {
+					if kind == commandtype.FirmwareUpdate {
+						return nil
+					}
+					return devicewrite.UncertainDelivery(errors.New("lost response"))
+				})
+			})
+			if kind == commandtype.FirmwareUpdate {
+				require.NoError(t, outcome)
+			} else {
+				require.Error(t, outcome)
+			}
+			for _, readable := range []bool{true, false} {
+				if !readable {
+					device.readError = errors.New("device unavailable")
+				}
+				readings, err := service.ReadDevicePools(ctx, f.account.AccountID, []poolconfigurations.AssignmentTarget{{Kind: poolconfigurations.TargetDevice, ID: miner}})
+				require.NoError(t, err)
+				require.Len(t, readings, 1)
+				require.Equal(t, "write_uncertain", readings[0].ResultCode)
+				require.Equal(t, readable, readings[0].ReadbackAvailable)
+				if readable {
+					require.Equal(t, "device_configuration", readings[0].State)
+				} else {
+					require.Equal(t, "unavailable", readings[0].State)
+				}
+			}
+			require.Zero(t, device.writes)
+		})
+	}
 }

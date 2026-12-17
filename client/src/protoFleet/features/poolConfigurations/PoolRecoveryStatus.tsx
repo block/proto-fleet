@@ -35,9 +35,9 @@ export function PoolRecoveryStatus({
           detailsJobId: undefined,
           detailsSelection: {
             accountId,
-            deviceIdentifiers: deviceIdentifier ? [deviceIdentifier] : [],
-            moduleIds: moduleId !== undefined ? [moduleId] : [],
-            hashboardIds: hashboardId !== undefined ? [hashboardId] : [],
+            deviceIdentifiers: deviceIdentifier ? [deviceIdentifier] : undefined,
+            moduleIds: moduleId !== undefined ? [moduleId] : undefined,
+            hashboardIds: hashboardId !== undefined ? [hashboardId] : undefined,
           },
         })
       }
