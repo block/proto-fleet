@@ -209,14 +209,19 @@ func TestMiningGroupsNativeTransport(t *testing.T) {
 	require.True(t, result.RevisionConflict)
 }
 
-func TestMiningGroupsExplicitDefaultStartUsesReviewedRevision(t *testing.T) {
+func TestMiningGroupsDefaultStartCannotOverrideAnOperatorStop(t *testing.T) {
 	stub := &groupsServer{defaultGroup: &mdk.MiningGroupRecord{Id: "default", Revision: 7}}
 	device := newMiningGroupsTestDevice(t, stub)
-	_, err := device.MiningGroups(t.Context(), sdk.MiningGroupRequest{Action: "start", GroupID: "default", Revision: 7, Key: "reviewed-start"})
-	require.NoError(t, err)
-	require.EqualValues(t, 7, stub.intent.ExpectedRevision)
-	require.True(t, stub.intent.DesiredMining)
-	require.Equal(t, []string{"desired_mining"}, stub.intent.UpdateMask.Paths)
+	request := sdk.MiningGroupRequest{Action: "start", GroupID: "default", Revision: 7, Key: "resume"}
+
+	for range 2 {
+		_, err := device.MiningGroups(t.Context(), request)
+		require.Equal(t, codes.FailedPrecondition, status.Code(err))
+		stub.defaultGroup.Revision++
+	}
+	require.Zero(t, stub.starts)
+	require.False(t, stub.defaultGroup.DesiredMining)
+	require.Nil(t, stub.intent)
 }
 
 func TestDefaultPoolEndpointsRemovePrivateURLComponents(t *testing.T) {

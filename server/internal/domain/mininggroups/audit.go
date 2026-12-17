@@ -11,6 +11,8 @@ import (
 	"github.com/sqlc-dev/pqtype"
 )
 
+const auditOutcomeCompleted = "completed"
+
 // Audit metadata contains references only, never pool endpoints or credentials.
 type activityMetadata struct {
 	OperationID    string  `json:"operation_id"`

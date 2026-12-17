@@ -705,7 +705,7 @@ func (s *Service) completeWithMessage(ctx context.Context, q sqlc.Querier, row s
 	if err := q.FinishPoolGroupAttempt(ctx, sqlc.FinishPoolGroupAttemptParams{OrganizationID: row.OrganizationID, PhysicalAttemptID: row.AttemptID, State: "verified"}); err != nil {
 		return err
 	}
-	if err := recordOutcomeActivity(ctx, q, row, "completed"); err != nil {
+	if err := recordOutcomeActivity(ctx, q, row, auditOutcomeCompleted); err != nil {
 		return err
 	}
 	if err := devicewrite.CompleteWorkflow(ctx, q, row.AttemptID.UUID); err != nil {

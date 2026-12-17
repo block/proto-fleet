@@ -160,9 +160,10 @@ Success confirms requested mining state, not observed hashing. An already-set
 state does not send another write. Lost responses retain the same request ID
 and physical write admission. Explicit stops on Fleet-managed groups remain in
 effect during subsequent pool reconciliation until an explicit start succeeds.
-The updated Proto driver permits an explicit, revision-checked Default group
-start. Automatic activation and pool assignment still do not start Default.
-Deploy this driver with the Fleet server change.
+Frigate requires legacy container controls for Default. A selection that includes
+Default is rejected before admission and directs the operator to **Wake default
+mining group** or **Sleep default mining group** in the Fleet container menu.
+Automatic activation and pool assignment still do not start Default.
 
 Mining-group changes run as an HA-managed background job: the passive Fleet
 server does not reconcile them, and loss of active ownership cancels the job.

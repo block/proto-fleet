@@ -54,6 +54,27 @@ func TestMiningControlRequestsGroupIntent(t *testing.T) {
 	require.Equal(t, "complete", f.state(t).Status)
 	require.True(t, firmware.snapshot.Groups[1].Mining)
 }
+
+func TestMiningControlDefaultRequiresContainerControls(t *testing.T) {
+	ctx, f, firmware, ids := newMiningControlFixture(t)
+	firmware.snapshot.Groups[0].MACs = firmware.snapshot.Groups[1].MACs
+	firmware.snapshot.Groups = firmware.snapshot.Groups[:1]
+	for _, mining := range []bool{false, true} {
+		action := "Sleep"
+		if mining {
+			action = "Wake"
+		}
+		_, err := f.service.ReviewMining(ctx, nil, ids, mining)
+		require.ErrorContains(t, err, "Choose "+action+" default mining group")
+		_, err = f.service.SetMining(ctx, f.target.DeviceIdentifier, "default", strings.Repeat("a", 64), uuid.NewString(), ids, mining)
+		require.ErrorContains(t, err, "Choose "+action+" default mining group")
+		require.Equal(t, "idle", f.state(t).Status)
+	}
+	for _, call := range firmware.calls {
+		require.True(t, call.ReadOnly(), "Default must be rejected before dispatch")
+	}
+}
+
 func TestMiningControlChangedMembershipRequiresConfirmation(t *testing.T) {
 	ctx, f, firmware, ids := newMiningControlFixture(t)
 	reviews, err := f.service.ReviewMining(ctx, nil, ids, true)

@@ -162,6 +162,13 @@ func (s *Service) reviewMiningGroup(ctx context.Context, q sqlc.Querier, userID 
 	if err := authorize(ctx, q, userID, row.OrganizationID, target.SiteID, miningPermission(mining)); err != nil {
 		return MiningReview{}, err
 	}
+	if group.ID == "default" {
+		action := "Sleep"
+		if mining {
+			action = "Wake"
+		}
+		return MiningReview{}, fleeterror.NewFailedPreconditionError("Choose " + action + " default mining group from the Fleet container menu.")
+	}
 	all, err := q.ListDefaultReturnBoards(ctx, sqlc.ListDefaultReturnBoardsParams{OrganizationID: row.OrganizationID, DeviceIdentifier: target.DeviceIdentifier})
 	if err != nil {
 		return MiningReview{}, err
@@ -411,7 +418,7 @@ func (s *Service) finishMining(ctx context.Context, q sqlc.Querier, row sqlc.Con
 				return err
 			}
 		}
-		outcome = "completed"
+		outcome = auditOutcomeCompleted
 		row.Status = statusComplete
 	}
 	if err := recordOutcomeActivity(ctx, q, row, outcome); err != nil {
