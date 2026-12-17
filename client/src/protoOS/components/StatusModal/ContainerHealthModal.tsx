@@ -8,10 +8,10 @@ import { useCoolingStatus } from "@/protoOS/api/hooks/useCoolingStatus";
 import { useErrors } from "@/protoOS/api/hooks/useErrors";
 import { useTelemetry } from "@/protoOS/api/hooks/useTelemetry";
 import { WakingDialog } from "@/protoOS/components/Power";
-import { boardHealthUnavailable } from "@/protoOS/features/tanks/tankView";
+import { boardHasHealthIssue, boardHealthUnavailable } from "@/protoOS/features/tanks/tankView";
 import { usePsuObservationTime } from "@/protoOS/hooks/usePsuObservationTime";
 import { useWakeMiner } from "@/protoOS/hooks/useWakeMiner";
-import type { ComponentRef } from "@/protoOS/store/contract";
+import type { ComponentRef, MinerError } from "@/protoOS/store/contract";
 import { useDetailedErrors, useIsSleeping } from "@/protoOS/store/hooks/useMinerStatus";
 import { useTemperatureUnit } from "@/protoOS/store/hooks/useUI";
 import useMinerStore from "@/protoOS/store/useMinerStore";
@@ -40,10 +40,9 @@ const ContainerHealthModal = ({
   const hardware = useMinerStore((state) => state.hardware);
   const summary = useScopeHealth(scope);
   const errors = useDetailedErrors();
-  const selectionFor = (ref?: ComponentRef) => {
+  const selectionFor = (ref?: ComponentRef, error?: MinerError) => {
     if (ref?.kind !== "psu") return { ref };
-    const report = errors.find((error) => error.component?.id === ref.id)?.source?.modulePosition;
-    const position = report ?? psuPosition(ref, hardware);
+    const position = error?.source?.modulePosition ?? psuPosition(ref, hardware);
     return {
       ref,
       label: componentName(ref, hardware),
@@ -52,7 +51,7 @@ const ContainerHealthModal = ({
     };
   };
   const [selection, setSelection] = useState(() => selectionFor(resolveComponentAddress(componentAddress, hardware)));
-  const setComponent = (ref?: ComponentRef) => setSelection(selectionFor(ref));
+  const setComponent = (ref?: ComponentRef, error?: MinerError) => setSelection(selectionFor(ref, error));
   const resolved = selection.position ? resolvePsuRef(selection.position, hardware) : selection.ref;
   const component = resolved ?? selection.ref;
   const refresh = useErrors({ enabled: open, poll: open, pollIntervalMs: 15_000 });
@@ -71,17 +70,17 @@ const ContainerHealthModal = ({
   let label = component && name(component);
   if (component?.kind === "psu") {
     const serial = hardware.psus.get(component.id)?.serialNumber;
-    const changed = !resolved || (selection.serial && serial && selection.serial !== serial);
+    const reports = errors.filter((error) => error.component?.id === component.id);
+    const serials = [selection.serial, serial, ...reports.map((report) => report.source?.modulePosition?.serial)];
+    const changed = !resolved || new Set(serials.filter(Boolean)).size > 1;
     const module = component.owner.kind === "module" ? hardware.topology?.modules.get(component.owner.id) : undefined;
     if (changed || !module) {
       label = selection.label;
       // The selected fault can arrive before the hardware map lists the new supply.
-      const reports = errors.filter(
-        (error) => error.component?.id === component.id && error.source?.modulePosition?.serial === selection.serial,
-      );
+      const selected = reports.filter((error) => error.source?.modulePosition?.serial === selection.serial);
       supplyNotice = {
         message: changed ? "The power supply has changed." : "The controller cannot locate this power supply.",
-        errors: transformErrorsForModal(reports, name, undefined, now),
+        errors: transformErrorsForModal(selected, name, undefined, now),
       };
     }
   }
@@ -92,8 +91,10 @@ const ContainerHealthModal = ({
   if (detail && component?.kind === "hashboard") {
     const board = telemetry && "hashboardId" in telemetry ? telemetry : undefined;
     if (boardHealthUnavailable(board)) {
-      detail.health = "unknown";
-      detail.summary = `${label} · Status unknown`;
+      if (!boardHasHealthIssue(board)) {
+        detail.health = "unknown";
+        detail.summary = `${label} · Status unknown`;
+      }
       detail.notice ??= "Health readings are unavailable.";
     }
     detail.metadata = {

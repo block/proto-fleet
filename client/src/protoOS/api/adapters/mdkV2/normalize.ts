@@ -30,8 +30,8 @@ import {
   V2PoolConnState,
   V2Severity,
 } from "./generated/generatedApi";
-import { modulePsuIdentity, modulePsuRef, normalizeModulePsu, psuThermalState } from "./modulePsu";
-import { groupPsuErrors, isPsuFaultCause, thermalFaultId } from "./modulePsuErrors";
+import { modulePsuRef, normalizeModulePsu, psuSerial, psuThermalState } from "./modulePsu";
+import { groupPsuErrors, isPsuFaultCause, psuFaultId } from "./modulePsuErrors";
 import {
   asAsicId,
   asComponentId,
@@ -985,7 +985,7 @@ export const toErrorObservations = (
       slot: 1,
       modulePosition: {
         originalRef: modulePsuRef(moduleId),
-        serial: modulePsuIdentity(members.map(({ board }) => board))?.serial?.trim() || undefined,
+        serial: psuSerial(entry.board),
         tankId: entry.tankId,
         slot: entry.module,
         boardIds: members.map((board) => board.hashboardId),
@@ -1054,10 +1054,17 @@ export const toErrorObservations = (
   const thermal: MinerErrorObservations["thermal"] = [];
   for (const [moduleId, entries] of byModule) {
     if (!moduleId) continue;
-    const samples = entries.flatMap(({ board }) => psuThermalState(board));
-    if (samples.some((sample) => sample.health === "fault" || sample.health === "degraded")) {
-      const component = modulePsuRef(moduleId);
-      thermal.push({ id: thermalFaultId(component.id), component, source: psuSource(entries[0], moduleId), samples });
+    const component = modulePsuRef(moduleId);
+    for (const [serial, reporters] of groupBoards(entries, ({ board }) => psuSerial(board))) {
+      const samples = reporters.flatMap(({ board }) => psuThermalState(board));
+      if (samples.some((sample) => sample.health === "fault" || sample.health === "degraded")) {
+        thermal.push({
+          id: psuFaultId(component.id, serial),
+          component,
+          source: psuSource(reporters[0], moduleId),
+          samples,
+        });
+      }
     }
   }
   for (const [index, wireAlarm] of (health.alarms ?? []).entries()) {

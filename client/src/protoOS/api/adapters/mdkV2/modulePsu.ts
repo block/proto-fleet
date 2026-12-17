@@ -46,8 +46,13 @@ function thermalHealth(value: V2PsuThermalHealth): PsuThermalObservation["health
   return value.overTemperatureWarning ? "degraded" : "ok";
 }
 
-export const modulePsuIdentity = (boards: V2Hashboard[]) =>
-  (boards.find((board) => board.psuIdentity?.serial?.trim()) ?? boards.find((board) => board.psuIdentity))?.psuIdentity;
+export const psuSerial = (board: V2Hashboard) => board.psuIdentity?.serial?.trim() || undefined;
+
+function modulePsuIdentity(boards: V2Hashboard[]): V2Hashboard["psuIdentity"] {
+  // Conflicting serials confirm a supply is present but cannot identify it.
+  if (new Set(boards.map(psuSerial).filter(Boolean)).size > 1) return {};
+  return (boards.find(psuSerial) ?? boards.find((board) => board.psuIdentity))?.psuIdentity;
+}
 
 export const modulePsuRef = (moduleId: ModuleId) =>
   ({ id: getPsuId(1, moduleId), kind: "psu", owner: { kind: "module", id: moduleId } }) as const;

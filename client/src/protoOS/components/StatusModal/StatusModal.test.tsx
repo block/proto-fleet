@@ -5,7 +5,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import StatusModal from "./StatusModal";
 import { toCanonicalErrors as rigErrors } from "@/protoOS/api/adapters/mdkV1/normalize";
-import { moduleFixture, partialModuleFixture } from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
+import {
+  boardFaultWithoutHealthFixture,
+  moduleFixture,
+  partialModuleFixture,
+} from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
 import { toCanonicalSystemInfo, toErrorObservations } from "@/protoOS/api/adapters/mdkV2/normalize";
 import ModuleModal from "@/protoOS/features/tanks/components/ModuleModal/ModuleModal";
 import { type ContainerTopology, type MinerError, ROOT_MODULE_KEY } from "@/protoOS/store/contract";
@@ -341,6 +345,48 @@ test("keeps an open power supply warning when a partial map changes the module I
   expect(detail()).not.toHaveTextContent("Power supply fault");
 });
 
+test("keeps a replacement fault out of the previous supply's open details before inventory updates", () => {
+  const old = partialModuleFixture("M1", "OLD");
+  const current = partialModuleFixture("M1", "NEW");
+  seed(old.original);
+  const store = useMinerStore.getState();
+  const sequence = () => store.beginStoreWrite().requestId;
+  store.telemetry.mergeTelemetry(old.original.telemetry, sequence());
+  store.minerStatus.setErrors(old.errors, NaN, sequence());
+  render(<StatusModal scope={{ kind: "container" }} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /Power supply fault.*PSU 1/ }));
+  const details = () => screen.getByRole("dialog", { name: /PSU status/ });
+  expect(details()).toHaveTextContent("OLD");
+  act(() => store.minerStatus.setErrors(current.errors, NaN, sequence()));
+  expect(details()).toHaveTextContent("The power supply has changed.");
+  expect(details()).not.toHaveTextContent("OLD");
+  expect(details()).not.toHaveTextContent("Power supply fault");
+  fireEvent.click(within(details()).getByRole("button", { name: /Back to/ }));
+  expect(screen.getByRole("button", { name: /Power supply fault.*PSU 1/ })).toBeInTheDocument();
+});
+
+test("opens the selected fault when two supply serials share a module position", () => {
+  const old = partialModuleFixture("M1", "OLD");
+  const current = partialModuleFixture("M1", "NEW");
+  seed(old.original);
+  const store = useMinerStore.getState();
+  const report = (fixture: typeof old) => fixture.errors.reports.find((error) => error.component?.kind === "psu")!;
+  store.minerStatus.setErrors(
+    [
+      { ...report(old), message: "Previous fault" },
+      { ...report(current), message: "Replacement fault" },
+    ],
+    NaN,
+    store.beginStoreWrite().requestId,
+  );
+  render(<StatusModal scope={{ kind: "container" }} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /Replacement fault.*PSU 1/ }));
+  const detail = screen.getByRole("dialog", { name: /PSU status/ });
+  expect(detail).toHaveTextContent("Replacement fault");
+  expect(detail).not.toHaveTextContent("Previous fault");
+  expect(detail).not.toHaveTextContent("OLD");
+});
+
 test("shows a replacement supply fault without showing the old serial while the hardware map catches up", () => {
   const old = partialModuleFixture("M1", "OLD");
   const current = partialModuleFixture("M1", "NEW");
@@ -390,6 +436,16 @@ test("does not repeat missing health notices for offline boards", () => {
   fireEvent.click(screen.getByRole("button", { name: /Offline.*Board 1/ }));
   expect(screen.getByRole("dialog")).toHaveTextContent("Offline");
   expect(screen.queryByText("Health readings are unavailable.")).not.toBeInTheDocument();
+});
+
+test("keeps the operating fault in board details when the controller omits health", () => {
+  seed(boardFaultWithoutHealthFixture());
+  render(<StatusModal scope={{ kind: "container" }} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /Fault reported.*Board 1/ }));
+  const detail = screen.getByRole("dialog", { name: /Hashboard status.*Board 1/ });
+  expect(detail).toHaveTextContent("Board 1 · Fault");
+  expect(detail).toHaveTextContent("Health readings are unavailable.");
+  expect(detail).not.toHaveTextContent("Status unknown");
 });
 
 test("explains missing health in board details while keeping the reported mining state", () => {

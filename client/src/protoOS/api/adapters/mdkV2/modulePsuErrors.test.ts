@@ -44,6 +44,36 @@ test("treats blank supply serial numbers as missing in both faults and hardware"
   expect(fault.source!.modulePosition!.serial).toBe(psu.serialNumber);
 });
 
+test("keeps reports and thermal readings separate when boards disagree on the supply serial", () => {
+  const response = wire([
+    [
+      {
+        psuIdentity: { serial: "OLD" },
+        health: { timestamp, errors: [{ cause: supply }], psuThermal: { thermalStateValid: true } },
+      },
+      {
+        psuIdentity: { serial: " NEW " },
+        health: { timestamp, warnings: [{ cause: supply }, { cause: thermal }] },
+      },
+      {
+        psuIdentity: { serial: "NEW" },
+        health: { timestamp, psuThermal: { thermalStateValid: true, overTemperatureFault: true } },
+      },
+    ],
+  ]);
+  const observations = toErrorObservations(response, "ct1");
+  const faults = visibleMinerErrors(observations, at);
+  expect(faults).toHaveLength(3);
+  const mixed = toCanonicalContainer(response, {}, {}, "ct1", at).hardware;
+  expect(faults.every((fault) => resolveReportedPsu(fault, mixed))).toBe(true);
+  const current = wire([[{ psuIdentity: { serial: "NEW" } }]]);
+  const { hardware } = toCanonicalContainer(current, {}, {}, "ct1", at);
+  expect(faults.flatMap((fault) => resolveReportedPsu(fault, hardware) ?? [])).toMatchObject([
+    { code: supply, severity: "warning", reportedBy: [{ label: "Board 2" }] },
+    { code: "PSU_OVER_TEMPERATURE_FAULT", severity: "critical", reportedBy: [{ label: "Board 2" }] },
+  ]);
+});
+
 test("groups explicit PSU reports per module, retains reporters, and uses the highest severity", () => {
   const response = wire([
     [

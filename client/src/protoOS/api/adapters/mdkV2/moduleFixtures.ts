@@ -8,6 +8,16 @@ import { asAsicId } from "@/protoOS/store/contract";
 
 export type ModuleFixtureState = "healthy" | "attention" | "missingBoard" | "noPsu" | "partialPsu";
 
+export function boardFaultWithoutHealthFixture() {
+  const hashboard = {
+    serial: "HB1",
+    location: { hashboardPosition: 1 },
+    miningState: V2MiningState.MINING_STATE_ERROR,
+  };
+  const wire = { containerMap: { tanks: [{ id: 1, modules: [{ id: 1, slots: [{ hashboard }] }] }] } };
+  return toCanonicalContainer(wire, {}, {}, "ct1-story", NaN);
+}
+
 export function partialModuleFixture(moduleId = "M1", psuSerial = "PSU2") {
   const board = { serial: "HB2", location: { hashboardPosition: 2 }, psuIdentity: { serial: psuSerial } };
   const warnings = [{ stack: 2 }, { cause: V2HashboardErrorCause.HASHBOARD_ERROR_CAUSE_BOARD_POWER_SUPPLY }];
