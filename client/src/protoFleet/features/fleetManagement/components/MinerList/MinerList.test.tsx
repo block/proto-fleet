@@ -301,6 +301,7 @@ describe("MinerList", () => {
     const miner = createMinerSnapshot("A miner");
     renderMinerList({
       onAddMiners: vi.fn(),
+      onExportCsv: vi.fn(),
       minerIds: ["A miner"],
       miners: { "A miner": miner },
       totalMiners: 2,
@@ -999,6 +1000,17 @@ describe("MinerList", () => {
   });
 
   describe("export csv", () => {
+    it.each(["/?pool-config=alpha", "/?sort=pool-config", "/?container=1"])(
+      "hides desktop and mobile export controls without a callback (%s)",
+      async (url) => {
+        const user = userEvent.setup();
+        renderMinerList({ minerIds: ["m1"], totalMiners: 1, onAddMiners: vi.fn(), onExportCsv: undefined }, [url]);
+        expect(screen.queryByRole("button", { name: /Export.*CSV/ })).not.toBeInTheDocument();
+        await user.click(screen.getByTestId("overflow-menu-trigger"));
+        expect(screen.getByTestId("list-header-action-sheet-content")).not.toHaveTextContent(/Export.*CSV/);
+      },
+    );
+
     it("renders an export button and calls the export handler", async () => {
       const user = userEvent.setup();
       const onExportCsv = vi.fn();
@@ -1023,6 +1035,7 @@ describe("MinerList", () => {
         minerIds: ["m1"],
         totalMiners: 1,
         onAddMiners: vi.fn(),
+        onExportCsv: vi.fn(),
         exportCsvLoading: true,
         loading: false,
       });
@@ -1037,6 +1050,7 @@ describe("MinerList", () => {
           minerIds: [],
           totalMiners: 0,
           onAddMiners: vi.fn(),
+          onExportCsv: vi.fn(),
           loading: false,
         },
         ["/?status=hashing"],

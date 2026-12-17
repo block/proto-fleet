@@ -97,10 +97,40 @@ WITH options AS (
    WHERE r.kind=6 AND i.module_id=r.id AND i.removed_at IS NULL
      AND i.site_id IS NOT DISTINCT FROM r.site_id
  ) workers ON r.kind=6
+ -- Whole-container assignments are visible only with disabled mining groups
+ -- and complete, operator-owned membership (ListPoolEquipmentAssignments).
+ LEFT JOIN LATERAL (
+   SELECT d.id AS device_id
+   FROM container_module m
+   JOIN container_tank tank ON tank.id=m.tank_id AND tank.present
+   JOIN device d ON d.id=tank.device_id AND d.org_id=r.org_id AND d.deleted_at IS NULL
+   JOIN discovered_device dd ON dd.id=d.discovered_device_id AND dd.org_id=d.org_id
+     AND dd.device_class=2 AND dd.deleted_at IS NULL
+   JOIN container_mining_group_state g ON g.device_id=d.id AND g.organization_id=d.org_id
+   WHERE r.kind=6 AND m.id=r.id AND m.retired_at IS NULL
+     AND (sqlc.arg('sort_field')::int=14 OR cardinality((SELECT pool_configuration_ids FROM options))>0)
+     AND g.observed_at IS NOT NULL AND g.status NOT IN ('pending','applying','blocked')
+     AND COALESCE(g.observed->>'supported','false')='true'
+     AND COALESCE(g.observed->>'enabled','false')='false'
+     AND COALESCE(g.observed->>'pending','false')='false'
+     AND COALESCE(g.observed->>'suspended','false')='false'
+     AND EXISTS (
+       SELECT 1 FROM hashboard_installation i JOIN hashboard_slot slot
+         ON slot.module_id=i.module_id AND slot.position=i.position AND slot.hashboard_id=i.hashboard_id
+       WHERE i.module_id=m.id AND i.device_id=d.id AND i.removed_at IS NULL
+         AND i.site_id IS NOT DISTINCT FROM d.site_id AND slot.occupancy='occupied')
+     AND NOT EXISTS (
+       SELECT 1 FROM container_module sibling JOIN container_tank sibling_tank ON sibling_tank.id=sibling.tank_id
+       LEFT JOIN hosted_module_membership membership ON membership.module_id=sibling.id AND membership.org_id=d.org_id
+       LEFT JOIN LATERAL unnest(membership.board_ids) board(id) ON true
+       LEFT JOIN hosted_account_asset owner ON owner.organization_id=d.org_id AND owner.kind=7 AND owner.asset_id=board.id
+       WHERE sibling_tank.device_id=d.id AND sibling_tank.present AND sibling.retired_at IS NULL
+         AND (membership.module_id IS NULL OR COALESCE(owner.subclient_id,owner.client_id,0)<>0))
+ ) container_pool ON r.kind=6
  LEFT JOIN LATERAL (
    SELECT array_agg(DISTINCT c.configuration_id::text) AS configuration_ids,
      CASE WHEN count(DISTINCT c.configuration_id)>1
-       OR (r.kind=6 AND count(DISTINCT a.target_id)>0 AND count(DISTINCT a.target_id)<(
+       OR (r.kind=6 AND NOT bool_or(a.target_kind='device') AND count(DISTINCT a.target_id)>0 AND count(DISTINCT a.target_id)<(
          SELECT count(*) FROM hashboard_installation i WHERE i.module_id=r.id
            AND i.removed_at IS NULL AND i.site_id IS NOT DISTINCT FROM r.site_id))
        THEN 'Mixed configurations'
@@ -113,7 +143,9 @@ WITH options AS (
      AND ((r.kind=5 AND a.target_kind='device' AND a.target_id=r.id)
        OR (r.kind=6 AND a.target_kind='hashboard_installation' AND a.target_id=ANY(ARRAY(
          SELECT i.id FROM hashboard_installation i WHERE i.module_id=r.id
-           AND i.removed_at IS NULL AND i.site_id IS NOT DISTINCT FROM r.site_id))))
+           AND i.removed_at IS NULL AND i.site_id IS NOT DISTINCT FROM r.site_id)))
+       OR (r.kind=6 AND a.target_kind='device' AND a.target_id=container_pool.device_id
+         AND a.device_id=container_pool.device_id AND a.operation_id IS NOT NULL))
  ) pools ON TRUE
  LEFT JOIN device_status ds ON r.kind=5 AND ds.device_id=r.id
  LEFT JOIN fleet_node_device fnd ON r.kind=5 AND fnd.device_id=r.id AND fnd.org_id=r.org_id

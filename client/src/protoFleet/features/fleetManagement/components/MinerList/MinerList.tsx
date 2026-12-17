@@ -541,13 +541,17 @@ const ScopedMinerListBody = ({
         testId: "manage-columns-button",
         variant: variants.secondary,
       },
-      {
-        disabled: (inventoryMinerCount ?? totalMiners) === 0,
-        loading: exportCsvLoading,
-        onClick: onExportCsv,
-        text: inventoryItems ? "Export miners CSV" : "Export CSV",
-        variant: variants.secondary,
-      },
+      ...(onExportCsv
+        ? [
+            {
+              disabled: (inventoryMinerCount ?? totalMiners) === 0,
+              loading: exportCsvLoading,
+              onClick: onExportCsv,
+              text: inventoryItems ? "Export miners CSV" : "Export CSV",
+              variant: variants.secondary,
+            },
+          ]
+        : []),
       {
         onClick: onAddMiners,
         text: "Add miners",
@@ -698,14 +702,16 @@ const ScopedMinerListBody = ({
                 onClick={onOpenManageColumns}
                 testId="manage-columns-button"
               />
-              <Button
-                text={inventoryItems ? "Export miners CSV" : "Export CSV"}
-                variant={variants.secondary}
-                size={sizes.compact}
-                onClick={onExportCsv}
-                loading={exportCsvLoading}
-                disabled={(inventoryMinerCount ?? totalMiners) === 0}
-              />
+              {onExportCsv ? (
+                <Button
+                  text={inventoryItems ? "Export miners CSV" : "Export CSV"}
+                  variant={variants.secondary}
+                  size={sizes.compact}
+                  onClick={onExportCsv}
+                  loading={exportCsvLoading}
+                  disabled={(inventoryMinerCount ?? totalMiners) === 0}
+                />
+              ) : null}
               <Button text="Add miners" variant={variants.secondary} size={sizes.compact} onClick={onAddMiners} />
             </div>
             <ResponsiveActionGroup

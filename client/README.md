@@ -87,7 +87,9 @@ Routes `/api-proxy` requests to the fleet server. If you are implementing a new 
 
 In the Fleet mining-assets list, **Add Filter → Pool Config** selects one or more
 saved operator configurations. A module matches when any installed hashboard
-uses a selected configuration. Other filters still apply.
+uses a selected configuration, including an inherited whole-container assignment
+when mining groups are disabled and the container has complete, operator-owned
+board membership. Other filters still apply.
 
 Select the **Pool configuration** column header to sort A–Z or Z–A, ignoring
 case. Mixed module assignments sort as **Mixed configurations**. Assets without
@@ -97,7 +99,7 @@ and inventory-read access. With this filter active, bulk selection stays on
 the displayed page. Bulk rename and worker-name updates require another sort.
 Pool URL parameters are ignored without the required access. Catalog choices
 refresh automatically after a failed load. CSV export is unavailable with this
-filter or sort; the existing export controls can remain visible without an action.
+filter or sort; both desktop and mobile export controls are hidden.
 
 ## Fleet equipment action menus
 

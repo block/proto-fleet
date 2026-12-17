@@ -150,3 +150,110 @@ func TestPoolConfigurationFilterAndSort(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, result.TotalCount)
 }
+
+func TestPoolConfigurationInheritedContainer(t *testing.T) {
+	infra := testutil.InitializeDBServiceInfrastructure(t)
+	org := infra.DatabaseService.CreateSuperAdminUser().OrganizationID
+	db, ctx := infra.ServiceProvider.DB, t.Context()
+	devices := infra.DatabaseService.CreateTestMiners(org, 2, "https://192.0.4.1:80")
+	container, miner := devices[0], devices[1]
+	_, err := db.ExecContext(ctx, `UPDATE discovered_device SET device_class=CASE WHEN device_identifier=$1 THEN 2 ELSE 1 END WHERE org_id=$2`, container, org)
+	require.NoError(t, err)
+	metrics, err := timescaledb.NewTelemetryStore(db, timescaledb.DefaultConfig())
+	require.NoError(t, err)
+	now := time.Now().UTC()
+	require.NoError(t, metrics.StoreDeviceMetrics(ctx, telemetry.DeviceMetrics{DeviceIdentifier: container, Timestamp: now, Container: &sdk.ContainerSnapshot{
+		ObservedAt: now, TopologyComplete: true, Tanks: []sdk.ContainerTank{{Position: 1, Modules: []sdk.ContainerModule{{Position: 1, ObservedAt: now, Hashboards: []sdk.ContainerHashboard{
+			{Position: 1, Occupancy: "occupied", MACAddress: "aa:bb:cc:dd:ff:01", ObservedAt: now},
+			{Position: 2, Occupancy: "occupied", MACAddress: "aa:bb:cc:dd:ff:02", ObservedAt: now},
+			{Position: 3, Occupancy: "occupied", MACAddress: "aa:bb:cc:dd:ff:03", ObservedAt: now},
+		}}}}},
+	}}))
+	for index, config := range []string{"Alpha", "Beta"} {
+		_, err = db.ExecContext(ctx, `INSERT INTO pool_configuration(configuration_id,organization_id,name) VALUES($1,$2,$1)`, config, org)
+		require.NoError(t, err)
+		_, err = db.ExecContext(ctx, `INSERT INTO pool_configuration_revision(revision_id,organization_id,configuration_id,number,slots)
+      VALUES($1,$2,$1,1,'[{"id":"primary","url":"stratum+tcp://pool:3333","username":"worker","worker_template":"","password_ciphertext":"encrypted","has_password":false}]')`, config, org)
+		require.NoError(t, err)
+		_, err = db.ExecContext(ctx, `INSERT INTO pool_configuration_operation(operation_id,organization_id,configuration_id,revision_id,actor_id) VALUES($1,$2,$1,$1,1)`, config, org)
+		require.NoError(t, err)
+		_, err = db.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,operation_id,version)
+      SELECT org_id,'device',id,id,$1,$1,$1,1 FROM device WHERE device_identifier=$2`, config, devices[index])
+		require.NoError(t, err)
+	}
+	_, err = db.ExecContext(ctx, `INSERT INTO container_mining_group_state(device_id,organization_id,observed,observed_at)
+    SELECT id,org_id,'{"supported":true,"enabled":false,"pending":false,"suspended":false}',now() FROM device WHERE device_identifier=$1
+    ON CONFLICT(device_id) DO UPDATE SET observed=EXCLUDED.observed,observed_at=EXCLUDED.observed_at`, container)
+	require.NoError(t, err)
+	service := fleetinventory.NewService(sqlc.New(db))
+	scopes := []fleetinventory.Scope{{OrgWide: true}}
+	assertFilter := func(want int64) {
+		t.Helper()
+		result, err := service.List(ctx, org, &pb.ListInventoryRequest{View: pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS, PoolConfigurationIds: []string{"Alpha"}}, scopes)
+		require.NoError(t, err)
+		require.EqualValues(t, want, result.TotalCount)
+		if want > 0 {
+			require.Equal(t, pb.EntityKind_ENTITY_KIND_MODULE, result.Items[0].Ref.Kind)
+		}
+	}
+	assertFilter(1)
+	for _, descending := range []bool{false, true} {
+		result, err := service.List(ctx, org, &pb.ListInventoryRequest{View: pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS, Sort: pb.InventorySort_INVENTORY_SORT_POOL_CONFIGURATION, Descending: descending, PageSize: 1}, scopes)
+		require.NoError(t, err)
+		require.EqualValues(t, 2, result.TotalCount)
+		if descending {
+			require.Equal(t, miner, result.Items[0].DeviceIdentifier)
+		} else {
+			require.Equal(t, pb.EntityKind_ENTITY_KIND_MODULE, result.Items[0].Ref.Kind)
+		}
+		require.NotEmpty(t, result.NextPageToken)
+	}
+	// A retained container assignment must not match when groups are active or transitioning.
+	for _, state := range []string{
+		`{"supported":true,"enabled":true}`,
+		`{"supported":true,"enabled":false,"pending":true}`,
+		`{"supported":true,"enabled":false,"suspended":true}`,
+		`{"supported":false,"enabled":false}`,
+	} {
+		_, err = db.ExecContext(ctx, `UPDATE container_mining_group_state SET observed=$1 WHERE device_id=(SELECT id FROM device WHERE device_identifier=$2)`, state, container)
+		require.NoError(t, err)
+		assertFilter(0)
+	}
+	_, err = db.ExecContext(ctx, `UPDATE container_mining_group_state SET observed='{"supported":true,"enabled":false}' WHERE device_id=(SELECT id FROM device WHERE device_identifier=$1)`, container)
+	require.NoError(t, err)
+	assertFilter(1)
+
+	for _, status := range []string{"pending", "applying", "blocked"} {
+		_, err = db.ExecContext(ctx, `UPDATE container_mining_group_state SET status=$1 WHERE device_id=(SELECT id FROM device WHERE device_identifier=$2)`, status, container)
+		require.NoError(t, err)
+		assertFilter(0)
+	}
+	_, err = db.ExecContext(ctx, `UPDATE container_mining_group_state SET status='idle' WHERE device_id=(SELECT id FROM device WHERE device_identifier=$1)`, container)
+	require.NoError(t, err)
+	assertFilter(1)
+	site, err := sqlc.New(db).CreateSite(ctx, sqlc.CreateSiteParams{OrgID: org, Name: "New site", Slug: "new-site"})
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `UPDATE device SET site_id=$1 WHERE device_identifier=$2`, site.ID, container)
+	require.NoError(t, err)
+	assertFilter(0)
+	_, err = db.ExecContext(ctx, `UPDATE device SET site_id=NULL WHERE device_identifier=$1`, container)
+	require.NoError(t, err)
+	assertFilter(1)
+	_, err = db.ExecContext(ctx, `UPDATE hashboard_slot SET unavailable_reason='missing' WHERE module_id IN (SELECT m.id FROM container_module m JOIN container_tank tank ON tank.id=m.tank_id JOIN device d ON d.id=tank.device_id WHERE d.device_identifier=$1) AND position=3`, container)
+	require.NoError(t, err)
+	assertFilter(0)
+	_, err = db.ExecContext(ctx, `UPDATE hashboard_slot SET unavailable_reason='' WHERE module_id IN (SELECT m.id FROM container_module m JOIN container_tank tank ON tank.id=m.tank_id JOIN device d ON d.id=tank.device_id WHERE d.device_identifier=$1)`, container)
+	require.NoError(t, err)
+	assertFilter(1)
+	var accountID int64
+	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO hosted_account(account_id,organization_id,parent_id,depth,name,capabilities) SELECT 'board-owner',$1,id,1,'Board owner',1 FROM hosted_account WHERE organization_id=$1 AND depth=0 RETURNING id`, org).Scan(&accountID))
+	_, err = db.ExecContext(ctx, `INSERT INTO hosted_account_asset(organization_id,kind,asset_id,device_id,hashboard_id,client_id)
+    SELECT d.org_id,7,i.hashboard_id,d.id,i.hashboard_id,$1 FROM hashboard_installation i JOIN device d ON d.id=i.device_id
+    WHERE d.device_identifier=$2 AND i.position=3 AND i.removed_at IS NULL`, accountID, container)
+	require.NoError(t, err)
+	// Keep stale intent active to prove the read-side ownership check.
+	_, err = db.ExecContext(ctx, `UPDATE pool_configuration_assignment SET retired_at=NULL,version=version+1 WHERE organization_id=$1 AND configuration_id='Alpha'`, org)
+	require.NoError(t, err)
+	assertFilter(0)
+
+}
