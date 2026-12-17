@@ -632,3 +632,39 @@ func TestReadDevicePoolsPreservesUnmanagedWriteRecovery(t *testing.T) {
 		})
 	}
 }
+
+func TestReadDevicePoolsPreservesAssignedRecoveryWhenObservationFails(t *testing.T) {
+	f := newPoolStepUpFixture(t)
+	_, _, _, cipher, _ := poolFixture(t, f.fixture)
+	ctx, err := hostedaccounts.WithRequestAccountID(f.sessionContext(t), f.account.AccountID)
+	require.NoError(t, err)
+	module, controller := f.miningModule(t)
+	require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selected(6, module, 0)))
+	device := &poolContainer{result: sdk.MiningGroupResult{Supported: true}}
+	reviewer := poolapplications.NewReviewer(f.pools, poolCapabilities{sdk.CapabilityPoolConfig: true})
+	getter := poolMinerGetter{device}
+	service := poolconfigurations.NewService(f.db, poolconfigurations.NewRepository(cipher), f.pools, reviewer).WithChecker(poolapplications.NewChecker(f.db, reviewer, getter, cipher, f.pools)).WithReadiness(poolapplications.NewReadiness(f.db, reviewer, getter))
+	config, err := service.Create(ctx, f.account.AccountID, poolconfigurations.RevisionOptions{Name: "Assigned", Slots: []poolconfigurations.SlotOptions{{URL: "stratum+tcp://pool.example", Username: "worker"}}})
+	require.NoError(t, err)
+	targets := []poolconfigurations.AssignmentTarget{{Kind: poolconfigurations.TargetDevice, ID: controller, DeviceID: controller}}
+	review, err := service.ReviewAssignment(ctx, f.account.AccountID, config.ID, config.Version, targets)
+	require.NoError(t, err)
+	saved, err := service.ConfirmReview(ctx, f.account.AccountID, review.ID, poolconfigurations.Confirmation{Password: "actor-password"})
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(ctx, `UPDATE pool_configuration_operation_target SET state='failed',result_code='interrupted' WHERE operation_id=$1`, saved.Operation.ID)
+	require.NoError(t, err)
+	require.Error(t, devicewrite.NewService(f.db).WithHostAttempt(ctx, f.org, controller, 0, commandtype.UpdateMiningPools, func(ctx context.Context) error {
+		return devicewrite.Dispatch(ctx, func(context.Context) error { return devicewrite.UncertainDelivery(errors.New("lost response")) })
+	}))
+	device.observe = func(context.Context) (sdk.MiningGroupResult, error) {
+		return sdk.MiningGroupResult{}, errors.New("observation unavailable")
+	}
+	readings, err := service.ReadDevicePools(ctx, f.account.AccountID, targets)
+	require.NoError(t, err)
+	require.Len(t, readings, 1)
+	require.Equal(t, config.ID, readings[0].ConfigurationID)
+	require.Equal(t, saved.Operation.ID, readings[0].OperationID)
+	require.Equal(t, "write_uncertain", readings[0].ResultCode)
+	require.False(t, readings[0].ReadbackAvailable)
+	require.Empty(t, readings[0].Reported)
+}

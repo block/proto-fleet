@@ -211,7 +211,9 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 			if err != nil {
 				return err
 			}
-			for i := range bindings {
+			for i, binding := range bindings {
+				results[i].ConfigurationID = binding.assignment.ConfigurationID
+				results[i].OperationID = binding.assignment.OperationID.String
 				if writeStatus != "" {
 					results[i].ResultCode = writeStatus
 				}
