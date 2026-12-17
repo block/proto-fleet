@@ -21,8 +21,10 @@ import { Alert, ArrowRight, Info, Success } from "@/shared/assets/icons";
 import { DialogIcon } from "@/shared/components/Dialog";
 import Modal from "@/shared/components/Modal";
 import ComponentStatusModalContent from "@/shared/components/StatusModal/ComponentStatusModalContent";
+import ErrorRow from "@/shared/components/StatusModal/ErrorRow";
 import StatusModalLayout from "@/shared/components/StatusModal/StatusModalLayout";
-import type { ComponentStatusModalProps } from "@/shared/components/StatusModal/types";
+import type { ErrorData } from "@/shared/components/StatusModal/types";
+import { formatReportedTimestamp } from "@/shared/components/StatusModal/utils";
 import { getComponentTitle } from "@/shared/constants/componentVocabulary";
 import { convertCtoF } from "@/shared/utils/telemetryFormat";
 
@@ -65,7 +67,7 @@ const ContainerHealthModal = ({
   const now = usePsuObservationTime();
   const componentHardware = useComponentHardware(component);
   const name = (ref: ComponentRef) => componentName(ref, hardware);
-  let detail: ComponentStatusModalProps | undefined;
+  let supplyNotice: { message: string; errors: ErrorData[] } | undefined;
   let label = component && name(component);
   if (component?.kind === "psu") {
     const serial = hardware.psus.get(component.id)?.serialNumber;
@@ -77,17 +79,16 @@ const ContainerHealthModal = ({
       const reports = errors.filter(
         (error) => error.component?.id === component.id && error.source?.modulePosition?.serial === selection.serial,
       );
-      const message = changed ? "The power supply has changed." : "The controller cannot locate this power supply.";
-      detail = {
-        componentType: "psu",
-        summary: reports.length ? label : message,
-        notice: reports.length ? message : undefined,
+      supplyNotice = {
+        message: changed ? "The power supply has changed." : "The controller cannot locate this power supply.",
         errors: transformErrorsForModal(reports, name, undefined, now),
       };
     }
   }
-  if (component && label && !detail)
-    detail = buildComponentStatusProps(component, label, errors, telemetry, componentHardware, now);
+  const detail =
+    component && label && !supplyNotice
+      ? buildComponentStatusProps(component, label, errors, telemetry, componentHardware, now)
+      : undefined;
   if (detail && component?.kind === "hashboard") {
     const board = telemetry && "hashboardId" in telemetry ? telemetry : undefined;
     if (boardHealthUnavailable(board)) {
@@ -106,9 +107,10 @@ const ContainerHealthModal = ({
   }
   const back = component && showBackButton ? () => setComponent(undefined) : undefined;
   const dismiss = back ?? onClose;
-  const title =
-    detail && label
-      ? `${getComponentTitle(detail.componentType)} · ${label}`
+  const componentType = supplyNotice ? "psu" : detail?.componentType;
+  const dialogLabel =
+    componentType && label
+      ? `${getComponentTitle(componentType)} · ${label}`
       : `${summary?.label ?? "Container"} status`;
   const rows = summary
     ? [
@@ -151,8 +153,8 @@ const ContainerHealthModal = ({
     <Modal
       open={open}
       manageFocus
-      title={title}
-      dialogLabel={title}
+      title={supplyNotice ? label : dialogLabel}
+      dialogLabel={dialogLabel}
       navigationKey={component ? `${component.kind}:${component.id}` : "summary"}
       icon={back ? <ArrowRight className="rotate-180" /> : undefined}
       iconAriaLabel={back ? `Back to ${summary?.label ?? "container"}` : "Close dialog"}
@@ -168,9 +170,22 @@ const ContainerHealthModal = ({
       {refresh.error || readings.error ? (
         <p role="alert">Could not refresh component health. Displayed readings and issues may be out of date.</p>
       ) : null}
-      {detail ? (
-        <ComponentStatusModalContent {...detail} />
-      ) : (
+      {supplyNotice ? (
+        <>
+          <p role="status">{supplyNotice.message}</p>
+          {supplyNotice.errors.map((error, index) => (
+            <ErrorRow
+              key={`${error.message}:${index}`}
+              icon={<Alert className="text-intent-critical-fill" />}
+              title={error.message}
+              subtitle={formatReportedTimestamp(error.timestamp)}
+              divider={index < supplyNotice.errors.length - 1}
+            />
+          ))}
+        </>
+      ) : null}
+      {detail ? <ComponentStatusModalContent {...detail} /> : null}
+      {!detail && !supplyNotice ? (
         <StatusModalLayout
           icon={
             <DialogIcon
@@ -217,7 +232,7 @@ const ContainerHealthModal = ({
           </dl>
           <p>Mining status: {miningStatusLabels[rollup?.miningStatus ?? "unknown"]}</p>
         </StatusModalLayout>
-      )}
+      ) : null}
     </Modal>
   );
 };

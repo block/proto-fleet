@@ -273,7 +273,7 @@ test("does not switch open power supply details to a replacement module after a 
   act(() => useMinerStore.getState().telemetry.mergeTelemetry(replacement.telemetry));
   const detail = screen.getByRole("dialog", { name: /PSU status/ });
   expect(detail).not.toHaveTextContent("PSU2");
-  expect(detail).toHaveTextContent("The controller cannot locate this power supply.");
+  expect(within(detail).getByRole("status")).toHaveTextContent("The controller cannot locate this power supply.");
   expect(screen.getByRole("button", { name: /Back to Container/ })).toBeInTheDocument();
 });
 
@@ -289,7 +289,8 @@ test("drops the previous supply fault after a replacement in the same module", (
   const detail = screen.getByRole("dialog", { name: /PSU status/ });
   expect(detail).not.toHaveTextContent("Power supply fault");
   expect(detail).not.toHaveTextContent("PSU3");
-  expect(detail).toHaveTextContent("The power supply has changed.");
+  expect(within(detail).getByText("Tank 1 · Module 1 · PSU 1")).toBeInTheDocument();
+  expect(within(detail).getByRole("status")).toHaveTextContent("The power supply has changed.");
   fireEvent.click(screen.getByRole("button", { name: /Back to Container/ }));
   expect(screen.getByRole("button", { name: /Stack 2.*Board 2/ })).toBeInTheDocument();
 });
@@ -352,7 +353,7 @@ test("shows a replacement supply fault without showing the old serial while the 
   fireEvent.click(screen.getByRole("button", { name: /Power supply fault.*PSU 1/ }));
   const details = () => screen.getByRole("dialog", { name: /PSU status/ });
   expect(details()).toHaveTextContent("Power supply fault");
-  expect(details()).toHaveTextContent("The power supply has changed.");
+  expect(within(details()).getByRole("status")).toHaveTextContent("The power supply has changed.");
   expect(details()).not.toHaveTextContent("OLD");
   act(() => store.telemetry.mergeTelemetry(current.original.telemetry, sequence()));
   expect(details()).toHaveTextContent("NEW");
