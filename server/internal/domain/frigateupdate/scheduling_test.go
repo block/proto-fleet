@@ -139,21 +139,22 @@ func TestFairOrder_LeastRecentlyDispatchedFirstAndPrunesTheRest(t *testing.T) {
 		require.NoError(t, err)
 		jobs[i] = job
 	}
-	rows := []sqlc.FrigateUpdateJob{jobs[0].Row, jobs[1].Row, jobs[2].Row}
-	ids := func(in []sqlc.FrigateUpdateJob) []uuid.UUID {
+	rows := []sqlc.ListRunnableFrigateUpdateJobsRow{{FrigateUpdateJob: jobs[0].Row}, {FrigateUpdateJob: jobs[1].Row}, {FrigateUpdateJob: jobs[2].Row}}
+	ids := func(in []sqlc.ListRunnableFrigateUpdateJobsRow) []uuid.UUID {
 		out := make([]uuid.UUID, len(in))
 		for i, r := range in {
-			out[i] = r.ID
+			out[i] = r.FrigateUpdateJob.ID
 		}
 		return out
 	}
-	assert.Equal(t, ids(rows), ids(e.svc.fairOrder(rows)), "never-dispatched jobs keep created_at order")
+	a, b, c := jobs[0].Row.ID, jobs[1].Row.ID, jobs[2].Row.ID
+	assert.Equal(t, []uuid.UUID{a, b, c}, ids(e.svc.fairOrder(rows)), "never-dispatched jobs keep created_at order")
 
-	e.svc.noteDispatched(rows[0].ID)
-	e.svc.noteDispatched(rows[1].ID)
-	assert.Equal(t, []uuid.UUID{rows[2].ID, rows[0].ID, rows[1].ID}, ids(e.svc.fairOrder(rows)))
-	e.svc.noteDispatched(rows[0].ID)
-	assert.Equal(t, []uuid.UUID{rows[2].ID, rows[1].ID, rows[0].ID}, ids(e.svc.fairOrder(rows)))
+	e.svc.noteDispatched(a)
+	e.svc.noteDispatched(b)
+	assert.Equal(t, []uuid.UUID{c, a, b}, ids(e.svc.fairOrder(rows)))
+	e.svc.noteDispatched(a)
+	assert.Equal(t, []uuid.UUID{c, b, a}, ids(e.svc.fairOrder(rows)))
 
 	// A job that left the runnable set is forgotten.
 	e.svc.fairOrder(rows[:1])

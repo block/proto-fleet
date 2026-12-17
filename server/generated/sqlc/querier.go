@@ -403,7 +403,7 @@ type Querier interface {
 	ContainerOwnsCommandBatch(ctx context.Context, arg ContainerOwnsCommandBatchParams) (bool, error)
 	ContainsContainerIdentifiers(ctx context.Context, arg ContainsContainerIdentifiersParams) (bool, error)
 	// Whether the organization has an uploaded controller software package of this
-	// version, for any architecture.
+	// version, for any architecture. A ProtoOS package is not controller software.
 	ControllerSoftwareVersionUploaded(ctx context.Context, arg ControllerSoftwareVersionUploadedParams) (bool, error)
 	// Counts live (user_organization_role, user) pairs. Filtering on
 	// u.deleted_at IS NULL matches the resolver and the last-SUPER_ADMIN
@@ -1762,21 +1762,11 @@ type Querier interface {
 	ListFleetMiningAssets(ctx context.Context, arg ListFleetMiningAssetsParams) (ListFleetMiningAssetsRow, error)
 	ListFleetNodeDevices(ctx context.Context, arg ListFleetNodeDevicesParams) ([]ListFleetNodeDevicesRow, error)
 	ListFleetNodeDevicesForRevocation(ctx context.Context, arg ListFleetNodeDevicesForRevocationParams) ([]ListFleetNodeDevicesForRevocationRow, error)
-	// Fleet-node-discovered devices available for pairing or credential retry. A
-	// discovered device is excluded when ANY live device row is cloud-paired-like
-	// or bound to another node. A row bound to the requesting node surfaces only
-	// in AUTHENTICATION_NEEDED so recovery-triggered failures remain retryable.
-	// Other AUTHENTICATION_NEEDED rows also surface for retry. Inverse of
-	// CountActiveUnpairedDiscoveredDevices, which excludes fleet-node rows.
-	// The exclusions use NOT EXISTS so a device with more than one live row is
-	// judged across all of them, not just the joined row. They match by
-	// discovered_device_id OR device_identifier: a paired device whose original
-	// discovery row was soft-deleted and re-created by a node keeps the same
-	// identifier but a different linkage, and must not be dispatched for pairing
-	// (the node would mutate a miner persistence then rejects). DISTINCT ON (dd.id) with
-	// the d.id DESC tie-breaker yields one deterministic row per discovered device
-	// (the latest live device's pairing_status). Paginates by ascending id; a NULL
-	// limit returns all rows (the pairing batch path needs every candidate).
+	// List unpaired devices and authentication retries. Only an explicit selection
+	// with a credential can also reach a healthy container on its own node.
+	// Check all live devices, not just the latest row that supplies pairing_status.
+	// A re-created discovery row can have the same identifier but a different ID.
+	// Do not dispatch a command that would change a device before persistence fails.
 	ListFleetNodeDiscoveredDevices(ctx context.Context, arg ListFleetNodeDiscoveredDevicesParams) ([]ListFleetNodeDiscoveredDevicesRow, error)
 	ListFleetNodeHAPairs(ctx context.Context) ([]ListFleetNodeHAPairsRow, error)
 	// A fleet node can have multiple pending_enrollment rows over its lifetime
@@ -2143,7 +2133,7 @@ type Querier interface {
 	ListRolesWithDetailsForOrg(ctx context.Context, organizationID sql.NullInt64) ([]ListRolesWithDetailsForOrgRow, error)
 	// Jobs the runner must advance. Retryable failures stay listed so a rollout
 	// that an operator retries elsewhere (or on the host) is noticed.
-	ListRunnableFrigateUpdateJobs(ctx context.Context) ([]FrigateUpdateJob, error)
+	ListRunnableFrigateUpdateJobs(ctx context.Context) ([]ListRunnableFrigateUpdateJobsRow, error)
 	ListScheduleIDStatuses(ctx context.Context, orgID int64) ([]ListScheduleIDStatusesRow, error)
 	ListSchedules(ctx context.Context, arg ListSchedulesParams) ([]ListSchedulesRow, error)
 	// Returns the (id, name, network_config) tuple for every live site in
@@ -2327,7 +2317,8 @@ type Querier interface {
 	// reconciliation. Call after locking the Fleet Node and before checking the
 	// device's current cloud-pairing state.
 	LockFleetNodePairingDevice(ctx context.Context, arg LockFleetNodePairingDeviceParams) ([]int64, error)
-	LockFrigateUpdateJob(ctx context.Context, id uuid.UUID) (FrigateUpdateJob, error)
+	// A job takes the kind of its package, which selects its state machine.
+	LockFrigateUpdateJob(ctx context.Context, id uuid.UUID) (LockFrigateUpdateJobRow, error)
 	LockFrigateUpdatePackage(ctx context.Context, arg LockFrigateUpdatePackageParams) (FrigateUpdatePackage, error)
 	LockFrigateUpdateTarget(ctx context.Context, arg LockFrigateUpdateTargetParams) (LockFrigateUpdateTargetRow, error)
 	LockHashboardOrganization(ctx context.Context, identifier string) (int64, error)
@@ -3150,6 +3141,9 @@ type Querier interface {
 	UpdateDiscoveredDeviceFirmwareVersion(ctx context.Context, arg UpdateDiscoveredDeviceFirmwareVersionParams) error
 	UpdateFleetNodeLastSeenAt(ctx context.Context, arg UpdateFleetNodeLastSeenAtParams) (int64, error)
 	UpdateFrigateUpdateInstance(ctx context.Context, arg UpdateFrigateUpdateInstanceParams) error
+	// What one controller reports about a ProtoOS job. The staging columns are
+	// Fleet's and stay as they are.
+	UpdateFrigateUpdateInstanceProtoOS(ctx context.Context, arg UpdateFrigateUpdateInstanceProtoOSParams) error
 	// Staging progress is written per acknowledgement without the job lock. It
 	// affects no row once the job has left staging, which tells the uploader to stop.
 	UpdateFrigateUpdateInstanceStaging(ctx context.Context, arg UpdateFrigateUpdateInstanceStagingParams) (int64, error)

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"net"
 	"os"
 	"os/exec"
@@ -83,29 +84,39 @@ func freePorts(t *testing.T, n int) []string {
 	return ports
 }
 
-// simulatedPair is a fake-ct1 HA pair, its release signing key and a Device.
+// simulatedPair is a fake-ct1 HA pair, its Frigate and ProtoOS release
+// signing keys and a Device.
 type simulatedPair struct {
-	key     *ecdsa.PrivateKey
-	process *exec.Cmd
-	info    sdk.DeviceInfo
-	device  *Device
+	key        *ecdsa.PrivateKey
+	protoOSKey *ecdsa.PrivateKey
+	process    *exec.Cmd
+	info       sdk.DeviceInfo
+	device     *Device
 }
 
-func startSimulatedPair(t *testing.T, env ...string) *simulatedPair {
+// releaseKey returns a new signing key and the path of its PEM public key.
+func releaseKey(t *testing.T) (*ecdsa.PrivateKey, string) {
 	t.Helper()
-	binary := fakeCT1(t)
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	der, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
 	require.NoError(t, err)
 	keyFile := filepath.Join(t.TempDir(), "release.pub")
 	require.NoError(t, os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), 0o600))
+	return key, keyFile
+}
+
+func startSimulatedPair(t *testing.T, env ...string) *simulatedPair {
+	t.Helper()
+	binary := fakeCT1(t)
+	key, keyFile := releaseKey(t)
+	protoOSKey, protoOSKeyFile := releaseKey(t)
 	ports := freePorts(t, 4)
 	process := exec.CommandContext(t.Context(), binary)
 	process.Env = append(os.Environ(),
 		"HTTP_PORT="+ports[0], "GRPC_PORT="+ports[1], "SERVER_ID=pair-a", "CT1_TANKS=1", "CT1_MODULES_PER_TANK=1", "CT1_DEMO_MODULE_STATES=false",
 		"CT1_HA_PAIR=1", "CT1_HA_PEER_SERVER_ID=pair-b", "CT1_HA_PEER_HTTP_PORT="+ports[2], "CT1_HA_PEER_GRPC_PORT="+ports[3], "CT1_HA_CLUSTER_ID="+testClusterID,
-		"CT1_UPDATE_TRUSTED_KEY_FILES="+keyFile, "CT1_UPDATE_STEP=150ms")
+		"CT1_UPDATE_TRUSTED_KEY_FILES="+keyFile, "CT1_PROTOOS_TRUSTED_KEY_FILES="+protoOSKeyFile, "CT1_UPDATE_STEP=150ms")
 	process.Env = append(process.Env, env...)
 	require.NoError(t, process.Start())
 	t.Cleanup(func() { _ = process.Process.Kill(); _ = process.Wait() })
@@ -115,7 +126,7 @@ func startSimulatedPair(t *testing.T, env ...string) *simulatedPair {
 	}
 	info := sdk.DeviceInfo{Host: "127.0.0.1", Port: atoi(ports[0]), RPCPort: atoi(ports[1]), URLScheme: "http", SerialNumber: "pair-a",
 		Endpoints: []sdk.DeviceEndpoint{endpoint("pair-a", ports[0], ports[1]), endpoint("pair-b", ports[2], ports[3])}}
-	pair := &simulatedPair{key: key, process: process, info: info}
+	pair := &simulatedPair{key: key, protoOSKey: protoOSKey, process: process, info: info}
 	pair.device = pair.connect(t)
 	require.Eventually(t, func() bool {
 		supports, err := pair.device.FrigateUpdateSupport(t.Context())
@@ -307,6 +318,14 @@ func TestFrigateUpdateSimulatorRefusals(t *testing.T) {
 		refusal := sdk.AsFrigateRefusal(err)
 		require.NotNil(t, refusal, "%v", err)
 		require.Equal(t, "UPDATE_REMOTE_TRIGGER_DISABLED", refusal.Reason)
+
+		// A ProtoOS package installs at commit, so staging it is refused.
+		pkg := protoOSRelease(t, pair.protoOSKey, "v0.6.2", 800)
+		_, err = pair.device.FrigateStageBegin(t.Context(), "pair-a", protoOSManifest("7b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4be8", "pair-a", "v0.6.2", pkg))
+		refusal = sdk.AsFrigateRefusal(err)
+		require.NotNil(t, refusal, "%v", err)
+		require.Equal(t, "UPDATE_REMOTE_TRIGGER_DISABLED", refusal.Reason)
+		require.Equal(t, codes.FailedPrecondition, refusal.Code)
 	})
 	t.Run("insufficient space", func(t *testing.T) {
 		pair := startSimulatedPair(t, "CT1_UPDATE_SPOOL_FREE_BYTES=10")
@@ -323,6 +342,83 @@ func TestFrigateUpdateSimulatorRefusals(t *testing.T) {
 		require.Equal(t, "UPDATE_NOT_FOUND", refusal.Reason)
 		require.Equal(t, codes.NotFound, refusal.Code)
 	})
+}
+
+// protoOSRelease is a proto-os package for tag whose statement key signs.
+func protoOSRelease(t *testing.T, key *ecdsa.PrivateKey, tag string, size int) simulatedPackage {
+	t.Helper()
+	pkg := make([]byte, size)
+	for i := range pkg {
+		pkg[i] = byte(i*7 + 3)
+	}
+	sum := sha256.Sum256(pkg)
+	statement, err := json.Marshal(map[string]any{
+		"schema": "frigate-release-statement/v1", "package": "proto-os", "version": sdk.ProtoOSDebianVersion(tag), "architecture": "all",
+		"repository": "block/proto-fleet", "sha256": hex.EncodeToString(sum[:]), "size": size, "min_installed_version": "", "issued_at": "2026-01-01T00:00:00Z",
+	})
+	require.NoError(t, err)
+	digest := sha256.Sum256(statement)
+	signature, err := ecdsa.SignASN1(rand.Reader, key, digest[:])
+	require.NoError(t, err)
+	return simulatedPackage{bytes: pkg, sha: hex.EncodeToString(sum[:]), statement: statement, signature: signature}
+}
+
+func protoOSManifest(job, instance, tag string, pkg simulatedPackage) sdk.FrigateManifest {
+	return sdk.FrigateManifest{
+		JobID: job, InstanceID: instance, ExpectedInstanceIDs: []string{"pair-a", "pair-b"}, ReleaseTag: tag, AssetName: sdk.ProtoOSAssetName(tag),
+		TargetVersion: sdk.ProtoOSDebianVersion(tag), SHA256: pkg.sha, SizeBytes: int64(len(pkg.bytes)), Actor: "fleet:tester@example.com",
+		Coordination: sdk.FrigateCoordinationSelf, Package: sdk.FrigatePackageProtoOS, ReleaseStatement: pkg.statement, ReleaseSignature: pkg.signature,
+	}
+}
+
+// A controller with an update token refuses a ProtoOS copy from a device that
+// does not hold the token. The refusal keeps Unauthenticated and its reason,
+// and it is not an authentication failure of the device. A device that holds
+// the token as its credential (an empty username and the token as the
+// password) sends it to both controllers, which then install the package.
+func TestFrigateUpdateSimulatorProtoOSUpdateToken(t *testing.T) {
+	const token, tag, job = "update-token-1", "v0.6.2-internal.14", "c1d2e3f4-0000-4000-8000-000000000004"
+	pair := startSimulatedPair(t, "CT1_PROTOOS_UPDATE_TOKEN="+token)
+	pkg := protoOSRelease(t, pair.protoOSKey, tag, 3500)
+
+	supports, err := pair.device.FrigateUpdateSupport(t.Context())
+	require.NoError(t, err)
+	for _, s := range supports {
+		require.False(t, s.ProtoOS.SelfSupported, s.InstanceID)
+		require.Equal(t, "UPDATE_UNAUTHENTICATED", s.ProtoOS.SupportReason, s.InstanceID)
+	}
+	_, err = pair.device.FrigateStageBegin(t.Context(), "pair-a", protoOSManifest(job, "pair-a", tag, pkg))
+	refusal := sdk.AsFrigateRefusal(err)
+	require.NotNil(t, refusal, "%v", err)
+	require.Equal(t, "UPDATE_UNAUTHENTICATED", refusal.Reason)
+	require.Equal(t, codes.Unauthenticated, refusal.Code)
+	var sdkErr sdk.SDKError
+	require.False(t, errors.As(err, &sdkErr), "a refusal is not an authentication failure of the device: %v", err)
+
+	withToken, err := NewDevice(t.Context(), "pair", pair.info, sdk.UsernamePassword{Password: token})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = withToken.Close(t.Context()) })
+	supports, err = withToken.FrigateUpdateSupport(t.Context())
+	require.NoError(t, err)
+	for _, s := range supports {
+		require.True(t, s.ProtoOS.SelfSupported, s.InstanceID)
+		require.Empty(t, s.ProtoOS.SupportReason, s.InstanceID)
+	}
+	for _, instance := range []string{"pair-a", "pair-b"} {
+		stageInstance(t, withToken, protoOSManifest(job, instance, tag, pkg), pkg, 0)
+	}
+	require.Eventually(t, func() bool {
+		supports, err := withToken.FrigateUpdateSupport(t.Context())
+		if err != nil {
+			return false
+		}
+		for _, s := range supports {
+			if s.ProtoOS.Job.JobID != job || s.ProtoOS.Job.State != sdk.FrigateProtoOSJobSucceeded || s.ProtoOS.InstalledVersion != sdk.ProtoOSDebianVersion(tag) {
+				return false
+			}
+		}
+		return true
+	}, 20*time.Second, 25*time.Millisecond, "both controllers install the package")
 }
 
 func TestFrigateUpdateSimulatorMigrateFailureRetryAndMaintenanceStatus(t *testing.T) {

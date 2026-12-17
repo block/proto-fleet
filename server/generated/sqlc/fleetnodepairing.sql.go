@@ -380,7 +380,8 @@ WITH candidate AS (
     AND dd.is_active = TRUE
     AND dd.deleted_at IS NULL
     AND dd.discovered_by_fleet_node_id IS NOT NULL
-    AND NOT EXISTS (
+    AND ((
+      NOT EXISTS (
         SELECT 1
         FROM device db
         JOIN fleet_node_device fnd ON fnd.device_id = db.id AND fnd.org_id = dd.org_id
@@ -395,8 +396,8 @@ WITH candidate AS (
               AND fnd.fleet_node_id != $4::bigint
             )
           )
-    )
-    AND NOT EXISTS (
+      )
+      AND NOT EXISTS (
         SELECT 1
         FROM device dpd
         JOIN device_pairing dpp ON dpp.device_id = dpd.id
@@ -404,7 +405,26 @@ WITH candidate AS (
                OR (dpd.device_identifier = dd.device_identifier AND dpd.org_id = dd.org_id))
           AND dpd.deleted_at IS NULL
           AND dpp.pairing_status IN ('PAIRED', 'DEFAULT_PASSWORD')
-    )
+      )
+    ) OR (
+      COALESCE($5::bool, FALSE)
+      AND $4::bigint IS NOT NULL
+      AND $6::text[] IS NOT NULL
+      AND dd.device_class = 2
+      AND d.org_id = dd.org_id
+      AND d.discovered_device_id = dd.id
+      AND NOT EXISTS (
+        SELECT 1
+        FROM device od
+        LEFT JOIN fleet_node_device owner
+          ON owner.device_id = od.id AND owner.org_id = dd.org_id
+          AND owner.fleet_node_id = $4::bigint
+        WHERE (od.discovered_device_id = dd.id
+               OR (od.device_identifier = dd.device_identifier AND od.org_id = dd.org_id))
+          AND od.deleted_at IS NULL
+          AND (od.discovered_device_id IS DISTINCT FROM dd.id OR owner.device_id IS NULL)
+      )
+    ))
     AND ($4::bigint IS NULL OR dd.discovered_by_fleet_node_id = $4::bigint)
     -- pair-all without operator credentials can't satisfy AUTHENTICATION_NEEDED rows
     -- (they were already attempted and need credentials). Excluding them keeps a
@@ -413,7 +433,7 @@ WITH candidate AS (
     -- candidates. NULL/false keeps them (listing for display, and pair-all WITH
     -- credentials, which can retry them).
     AND (
-      NOT COALESCE($5::bool, FALSE)
+      NOT COALESCE($7::bool, FALSE)
       OR NOT EXISTS (
         SELECT 1
         FROM device adn
@@ -428,9 +448,9 @@ WITH candidate AS (
     -- scanned, not the whole org. NULL = no filter (listing + pair-all); an empty
     -- non-nil array matches nothing (explicit selection of none).
     AND ($6::text[] IS NULL OR dd.device_identifier = ANY($6::text[]))
-    AND ($7::text[] IS NULL OR COALESCE(dd.model, '') = ANY($7::text[]))
-    AND ($8::text[] IS NULL OR COALESCE(dd.manufacturer, '') = ANY($8::text[]))
-    AND ($9::bigint IS NULL OR dd.id > $9::bigint)
+    AND ($8::text[] IS NULL OR COALESCE(dd.model, '') = ANY($8::text[]))
+    AND ($9::text[] IS NULL OR COALESCE(dd.manufacturer, '') = ANY($9::text[]))
+    AND ($10::bigint IS NULL OR dd.id > $10::bigint)
   ORDER BY dd.id ASC, d.id DESC NULLS LAST
 )
 SELECT id, org_id, device_identifier, discovered_by_fleet_node_id, ip_address, port, url_scheme, rpc_port, rpc_tls, endpoints, driver_name, model, device_class, manufacturer, firmware_version, last_seen, pairing_status
@@ -445,8 +465,9 @@ type ListFleetNodeDiscoveredDevicesParams struct {
 	PairingStatuses   []string
 	Limit             sql.NullInt64
 	FleetNodeID       sql.NullInt64
-	ExcludeAuthNeeded sql.NullBool
+	IncludeNodeBound  sql.NullBool
 	Identifiers       []string
+	ExcludeAuthNeeded sql.NullBool
 	Models            []string
 	Manufacturers     []string
 	CursorID          sql.NullInt64
@@ -472,29 +493,20 @@ type ListFleetNodeDiscoveredDevicesRow struct {
 	PairingStatus           string
 }
 
-// Fleet-node-discovered devices available for pairing or credential retry. A
-// discovered device is excluded when ANY live device row is cloud-paired-like
-// or bound to another node. A row bound to the requesting node surfaces only
-// in AUTHENTICATION_NEEDED so recovery-triggered failures remain retryable.
-// Other AUTHENTICATION_NEEDED rows also surface for retry. Inverse of
-// CountActiveUnpairedDiscoveredDevices, which excludes fleet-node rows.
-// The exclusions use NOT EXISTS so a device with more than one live row is
-// judged across all of them, not just the joined row. They match by
-// discovered_device_id OR device_identifier: a paired device whose original
-// discovery row was soft-deleted and re-created by a node keeps the same
-// identifier but a different linkage, and must not be dispatched for pairing
-// (the node would mutate a miner persistence then rejects). DISTINCT ON (dd.id) with
-// the d.id DESC tie-breaker yields one deterministic row per discovered device
-// (the latest live device's pairing_status). Paginates by ascending id; a NULL
-// limit returns all rows (the pairing batch path needs every candidate).
+// List unpaired devices and authentication retries. Only an explicit selection
+// with a credential can also reach a healthy container on its own node.
+// Check all live devices, not just the latest row that supplies pairing_status.
+// A re-created discovery row can have the same identifier but a different ID.
+// Do not dispatch a command that would change a device before persistence fails.
 func (q *Queries) ListFleetNodeDiscoveredDevices(ctx context.Context, arg ListFleetNodeDiscoveredDevicesParams) ([]ListFleetNodeDiscoveredDevicesRow, error) {
 	rows, err := q.query(ctx, q.listFleetNodeDiscoveredDevicesStmt, listFleetNodeDiscoveredDevices,
 		arg.OrgID,
 		pq.Array(arg.PairingStatuses),
 		arg.Limit,
 		arg.FleetNodeID,
-		arg.ExcludeAuthNeeded,
+		arg.IncludeNodeBound,
 		pq.Array(arg.Identifiers),
+		arg.ExcludeAuthNeeded,
 		pq.Array(arg.Models),
 		pq.Array(arg.Manufacturers),
 		arg.CursorID,

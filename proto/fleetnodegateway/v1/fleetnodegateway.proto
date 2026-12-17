@@ -342,6 +342,8 @@ enum CommandProtocolVersion {
     COMMAND_PROTOCOL_VERSION_V21 = 21;
     // V22 sends a single dry-cooler fan reversal and waits for the controller.
     COMMAND_PROTOCOL_VERSION_V22 = 22;
+    // V23 stages ProtoOS packages on CT1 controllers.
+    COMMAND_PROTOCOL_VERSION_V23 = 23;
 }
 
 message ControlHello {
@@ -980,7 +982,8 @@ message ContainerPowerFeedAction {
 // refuse unknown operations. A new operation, or a new request field that a
 // node must obey, needs a new command protocol version. The server must require
 // that version before it sends such a request. Servers ignore unknown response
-// fields.
+// fields. A stage begin or a stage whose manifest selects the ProtoOS package
+// needs V23, because an older node ignores the package selector.
 message FrigateUpdateAction {
   oneof call {
     option (buf.validate.oneof).required = true;

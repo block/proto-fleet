@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { frigateUpdateClient } from "@/protoFleet/api/clients";
+import { frigateUpdateClient, pairingClient } from "@/protoFleet/api/clients";
 import {
   FrigateUpdateState,
   type GetSupportResponse,
@@ -15,6 +15,8 @@ export const FRIGATE_UPDATE_ACTIVE_POLL_MS = 5_000;
 export const FRIGATE_UPDATE_IDLE_POLL_MS = 30_000;
 const HISTORY_PAGE_SIZE = 10;
 const REQUEST_TIMEOUT_MS = 30_000;
+// A Fleet Node can take 60 s to pair one device before Pair returns.
+const SAVE_TOKEN_TIMEOUT_MS = 90_000;
 
 const ACTIVE_STATES = new Set<FrigateUpdateState>([
   FrigateUpdateState.STAGING,
@@ -78,7 +80,7 @@ export function useFrigateUpdates(deviceIdentifier: string, enabled: boolean) {
             setResult((previous) => ({
               key: deviceIdentifier,
               jobs: previous?.key === deviceIdentifier ? previous.jobs : undefined,
-              error: getErrorMessage(error, "Couldn't load controller software updates."),
+              error: getErrorMessage(error, "Couldn't load the updates of this container."),
             })),
         });
       }
@@ -148,8 +150,24 @@ export function useFrigateUpdateActions() {
     return response.job;
   }, []);
 
+  /**
+   * Stores the update token of a container's controllers as its credential, with
+   * the existing re-authentication: Pair with an empty username and the token as
+   * the password. Resolves to false when Fleet could not pair the container.
+   */
+  const saveUpdateToken = useCallback(async (deviceIdentifier: string, token: string) => {
+    const response = await pairingClient.pair(
+      {
+        credentials: { username: "", password: token },
+        deviceSelector: { selectionType: { case: "includeDevices", value: { deviceIdentifiers: [deviceIdentifier] } } },
+      },
+      { timeoutMs: SAVE_TOKEN_TIMEOUT_MS },
+    );
+    return !response.failedDeviceIds.includes(deviceIdentifier);
+  }, []);
+
   return useMemo(
-    () => ({ getSupport, startUpdate, retryUpdate, cancelUpdate }),
-    [getSupport, startUpdate, retryUpdate, cancelUpdate],
+    () => ({ getSupport, startUpdate, retryUpdate, cancelUpdate, saveUpdateToken }),
+    [getSupport, startUpdate, retryUpdate, cancelUpdate, saveUpdateToken],
   );
 }
