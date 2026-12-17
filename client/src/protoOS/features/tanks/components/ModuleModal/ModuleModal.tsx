@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 
@@ -41,6 +41,7 @@ const ModuleModal = ({
   moduleLabel,
   keepHashboardsInModal = false,
   animateIn,
+  headerActions,
 }: {
   module: ModuleNode;
   tank: TankNode;
@@ -51,6 +52,8 @@ const ModuleModal = ({
   moduleLabel?: (module: ModuleNode) => string;
   keepHashboardsInModal?: boolean;
   animateIn?: boolean;
+  /** Host controls shown next to the module health status. */
+  headerActions?: ReactNode;
 }) => {
   const { actions, poolActions, actionsFor } = useModuleMenu(topology, module.id);
   const boards = moduleHashboards(module, topology);
@@ -124,7 +127,10 @@ const ModuleModal = ({
       }),
     ),
   );
-  const { error, pending } = useHashboardStatus({ hashboardSerialNumbers: serials, poll: true });
+  const { error, pending } = useHashboardStatus({
+    hashboardSerialNumbers: selectedBoard ? [] : serials,
+    poll: true,
+  });
   const listPath = `${minerRoot}/modules`;
   const pathForModule = (item: ModuleNode) =>
     getModulePath?.(item) ??
@@ -195,7 +201,7 @@ const ModuleModal = ({
                   }))}
                   onSelect={(id) => {
                     const index = modules.findIndex((item) => item.id === id);
-                    if (index >= 0) {
+                    if (index >= 0 && id !== module.id) {
                       setVoltageWrite(undefined);
                       if (onSelectModule) onSelectModule(modules[index]);
                       else navigate({ pathname: pathForModule(modules[index]), search }, { replace: true });
@@ -213,8 +219,9 @@ const ModuleModal = ({
               />
             </div>
           </div>
-          <div className="flex">
+          <div className="flex flex-wrap items-center gap-2">
             <HealthStatusButton key={module.id} scope={{ kind: "module", id: module.id }} />
+            {headerActions}
           </div>
           {voltageWriting ? (
             <p role="status" className="text-200 text-text-primary-70">
@@ -249,7 +256,13 @@ const ModuleModal = ({
                     viewDisabled={voltageWriting}
                   />
                 ) : (
-                  <EmptySlotCard key={slot} type="hashboard" position={slot} title={`Board ${slot}`} />
+                  <EmptySlotCard
+                    key={slot}
+                    type="hashboard"
+                    position={slot}
+                    title={`Board ${slot}`}
+                    unavailable={module.unavailableHashboardSlots?.includes(slot)}
+                  />
                 );
               })}
             </div>

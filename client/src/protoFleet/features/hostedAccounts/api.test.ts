@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createClient } from "@connectrpc/connect";
 import { createAccountClient, createAccountConnection, createAccountTransport, hostedAccountsClient } from "./api";
+import { HostedAccountService } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import { PoolConfigurationService } from "@/protoFleet/api/generated/poolconfigurations/v1/poolconfigurations_pb";
 
 const accountA = "11111111-1111-4111-8111-111111111111";
@@ -8,6 +9,34 @@ const accountB = "22222222-2222-4222-8222-222222222222";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("hosted account request scope", () => {
+  it("scopes ASIC snapshots in read-only preview and cancels them with the workspace", async () => {
+    let requestSignal: AbortSignal | undefined;
+    const fetcher = vi.fn(
+      async (_input: Parameters<typeof fetch>[0], init: NonNullable<Parameters<typeof fetch>[1]>) => {
+        expect(new Headers(init.headers).get("X-Fleet-Account-ID")).toBe(accountA);
+        expect(init.credentials).toBe("include");
+        requestSignal = init.signal as AbortSignal;
+        return new Response("{}", {
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const controller = new AbortController();
+    const client = createClient(
+      HostedAccountService,
+      createAccountTransport(accountA, controller.signal, { readOnly: true }),
+    );
+    await client.getAccountBoardASICReadings({ accountId: accountA, hashboardId: 1n, installationId: 2n });
+    expect(fetcher).toHaveBeenCalledOnce();
+    controller.abort();
+    expect(requestSignal?.aborted).toBe(true);
+    await expect(
+      client.getAccountBoardASICReadings({ accountId: accountA, hashboardId: 1n, installationId: 2n }),
+    ).rejects.toThrow(/no longer active/);
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
   it("permits preview reads but blocks mutations before sending them", async () => {
     const fetcher = vi.fn(async () => new Response("{}", { headers: { "Content-Type": "application/json" } }));
     vi.stubGlobal("fetch", fetcher);

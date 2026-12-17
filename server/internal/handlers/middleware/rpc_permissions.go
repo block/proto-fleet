@@ -197,6 +197,7 @@ var ProcedurePermissions = map[string]string{
 	containersv1connect.ContainerServiceGetBoardIdentifyOptionsProcedure: authz.PermSiteRead,
 	containersv1connect.ContainerServiceSetBoardIdentifyProcedure:        authz.PermSiteRead,
 	// Handler resolves the board and enforces fleet:read and miner:read at its current site.
+	// Selected accounts use GetAccountBoardASICReadings instead of this host-only stream.
 	containersv1connect.ContainerServiceStreamBoardASICReadingsProcedure: authz.PermSiteRead,
 	// Handler enforces miner:download_logs and the container read permissions at its current site.
 	containersv1connect.ContainerServiceGetControllerLogsProcedure:         authz.PermSiteRead,
@@ -613,6 +614,8 @@ var AccountProcedureCapabilities = map[string]hostedaccounts.Capabilities{
 	hostedv1connect.HostedAccountServiceExportAccountActivitiesProcedure:            hostedaccounts.View,
 	hostedv1connect.HostedAccountServiceGetAccountDashboardProcedure:                hostedaccounts.View,
 	hostedv1connect.HostedAccountServiceGetAccountAssetDetailProcedure:              hostedaccounts.View,
+	hostedv1connect.HostedAccountServiceGetAccountModuleViewProcedure:               hostedaccounts.View,
+	hostedv1connect.HostedAccountServiceGetAccountBoardASICReadingsProcedure:        hostedaccounts.View,
 	hostedv1connect.HostedAccountServiceGetAccountMiningSummaryProcedure:            hostedaccounts.View,
 	hostedv1connect.HostedAccountServiceListAccountAssetsProcedure:                  hostedaccounts.View,
 	hostedv1connect.HostedAccountServiceListAccountAssetDiscrepanciesProcedure:      hostedaccounts.Delegate,

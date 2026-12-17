@@ -52,6 +52,8 @@ type MinerHostingContextType = {
 // definition yields a ready MDK v2 adapter; the generic MDK v2 probe resolves to
 // "unsupported". The host gates the CT1 view on its Fleet policy; a rig does not.
 const CONTAINER_ADAPTER_ID: MinerAdapterId = "mdk-v2";
+// A host-built adapter reads the host's API, never the device.
+const HOST_ADAPTER_ID: MinerAdapterId = "fleet";
 
 // Reports how far the host's CT1 policy lookup has progressed. The host passes it;
 // direct mode leaves it unset. "ready" covers both a resolved policy and a known
@@ -105,6 +107,8 @@ type MinerHostingProviderProps = {
   onPolicyRetry?: () => void;
   /** Reads controller records through the host when the adapter transport cannot. */
   controllerRecords?: ControllerRecordsSource;
+  /** An adapter that the host builds over its own API. The provider uses it and does not probe `baseUrl`. */
+  adapter?: MinerAdapter;
 };
 
 export const MinerHostingProvider = ({
@@ -119,6 +123,7 @@ export const MinerHostingProvider = ({
   policyStatus,
   onPolicyRetry,
   controllerRecords,
+  adapter: hostAdapter,
 }: MinerHostingProviderProps) => {
   // The normalized base is the miner's transport identity: each adapter builds
   // its own generated client for this URL, and the probe fetches against it.
@@ -151,7 +156,12 @@ export const MinerHostingProvider = ({
   // `probing` instead of flashing the prior miner's adapter (a stale-adapter
   // flash). Mode is part of the key because it selects the credential the adapter
   // is built with, so a mode flip must not surface an adapter carrying the wrong one.
-  const currentResolution = resolved.url === url && resolved.mode === mode ? resolved.resolution : PROBING_RESOLUTION;
+  const hostResolution = useMemo<AdapterResolution | undefined>(
+    () => (hostAdapter ? { status: "ready", adapterId: HOST_ADAPTER_ID, adapter: hostAdapter } : undefined),
+    [hostAdapter],
+  );
+  const currentResolution =
+    hostResolution ?? (resolved.url === url && resolved.mode === mode ? resolved.resolution : PROBING_RESOLUTION);
   // A fleet-hosted CT1 is restricted even when the host sends no policy: a known
   // container with no granted capability, or one Fleet could not describe, still
   // floors at read-only so no write survives the probe-ready/lookup-pending window.
@@ -176,6 +186,7 @@ export const MinerHostingProvider = ({
   }, [url, mode]);
 
   useEffect(() => {
+    if (hostAdapter) return;
     const controller = new AbortController();
     // Probe with plain fetch, not a generation-specific client: identification
     // must not depend on any one adapter's wire (probing v2 with the v1 client
@@ -226,7 +237,7 @@ export const MinerHostingProvider = ({
       });
 
     return () => controller.abort();
-  }, [definitions, url, mode, retryToken]);
+  }, [definitions, url, mode, retryToken, hostAdapter]);
 
   // baseUrl is per-miner in fleet mode, so this clears the singleton device
   // store when switching miners (no-op in direct mode, where baseUrl is fixed).

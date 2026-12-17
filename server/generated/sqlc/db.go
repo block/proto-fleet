@@ -2019,6 +2019,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.isFleetNodeHAStandbyStmt, err = db.PrepareContext(ctx, isFleetNodeHAStandby); err != nil {
 		return nil, fmt.Errorf("error preparing query IsFleetNodeHAStandby: %w", err)
 	}
+	if q.isHostedAccountModuleSampleAuthorizedStmt, err = db.PrepareContext(ctx, isHostedAccountModuleSampleAuthorized); err != nil {
+		return nil, fmt.Errorf("error preparing query IsHostedAccountModuleSampleAuthorized: %w", err)
+	}
 	if q.isRetiredDeviceWriteDrainedStmt, err = db.PrepareContext(ctx, isRetiredDeviceWriteDrained); err != nil {
 		return nil, fmt.Errorf("error preparing query IsRetiredDeviceWriteDrained: %w", err)
 	}
@@ -2378,6 +2381,12 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.listHostedAccountMiningAssetsStmt, err = db.PrepareContext(ctx, listHostedAccountMiningAssets); err != nil {
 		return nil, fmt.Errorf("error preparing query ListHostedAccountMiningAssets: %w", err)
+	}
+	if q.listHostedAccountModuleBoardsStmt, err = db.PrepareContext(ctx, listHostedAccountModuleBoards); err != nil {
+		return nil, fmt.Errorf("error preparing query ListHostedAccountModuleBoards: %w", err)
+	}
+	if q.listHostedAccountModuleIssuesStmt, err = db.PrepareContext(ctx, listHostedAccountModuleIssues); err != nil {
+		return nil, fmt.Errorf("error preparing query ListHostedAccountModuleIssues: %w", err)
 	}
 	if q.listHostedAccountPoolsStmt, err = db.PrepareContext(ctx, listHostedAccountPools); err != nil {
 		return nil, fmt.Errorf("error preparing query ListHostedAccountPools: %w", err)
@@ -7431,6 +7440,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing isFleetNodeHAStandbyStmt: %w", cerr)
 		}
 	}
+	if q.isHostedAccountModuleSampleAuthorizedStmt != nil {
+		if cerr := q.isHostedAccountModuleSampleAuthorizedStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing isHostedAccountModuleSampleAuthorizedStmt: %w", cerr)
+		}
+	}
 	if q.isRetiredDeviceWriteDrainedStmt != nil {
 		if cerr := q.isRetiredDeviceWriteDrainedStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing isRetiredDeviceWriteDrainedStmt: %w", cerr)
@@ -8029,6 +8043,16 @@ func (q *Queries) Close() error {
 	if q.listHostedAccountMiningAssetsStmt != nil {
 		if cerr := q.listHostedAccountMiningAssetsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listHostedAccountMiningAssetsStmt: %w", cerr)
+		}
+	}
+	if q.listHostedAccountModuleBoardsStmt != nil {
+		if cerr := q.listHostedAccountModuleBoardsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listHostedAccountModuleBoardsStmt: %w", cerr)
+		}
+	}
+	if q.listHostedAccountModuleIssuesStmt != nil {
+		if cerr := q.listHostedAccountModuleIssuesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listHostedAccountModuleIssuesStmt: %w", cerr)
 		}
 	}
 	if q.listHostedAccountPoolsStmt != nil {
@@ -11605,6 +11629,7 @@ type Queries struct {
 	isDeletionUnpairIdentityCurrentStmt                         *sql.Stmt
 	isDeviceWriteFenceDrainedStmt                               *sql.Stmt
 	isFleetNodeHAStandbyStmt                                    *sql.Stmt
+	isHostedAccountModuleSampleAuthorizedStmt                   *sql.Stmt
 	isRetiredDeviceWriteDrainedStmt                             *sql.Stmt
 	issueHostedReportStmt                                       *sql.Stmt
 	latestIssuedHostedReportStmt                                *sql.Stmt
@@ -11725,6 +11750,8 @@ type Queries struct {
 	listHostedAccountMembersStmt                                *sql.Stmt
 	listHostedAccountMiningAssetPageStmt                        *sql.Stmt
 	listHostedAccountMiningAssetsStmt                           *sql.Stmt
+	listHostedAccountModuleBoardsStmt                           *sql.Stmt
+	listHostedAccountModuleIssuesStmt                           *sql.Stmt
 	listHostedAccountPoolsStmt                                  *sql.Stmt
 	listHostedAccountRetainedReadingsStmt                       *sql.Stmt
 	listHostedAccountSitesStmt                                  *sql.Stmt
@@ -12970,6 +12997,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		isDeletionUnpairIdentityCurrentStmt:                         q.isDeletionUnpairIdentityCurrentStmt,
 		isDeviceWriteFenceDrainedStmt:                               q.isDeviceWriteFenceDrainedStmt,
 		isFleetNodeHAStandbyStmt:                                    q.isFleetNodeHAStandbyStmt,
+		isHostedAccountModuleSampleAuthorizedStmt:                   q.isHostedAccountModuleSampleAuthorizedStmt,
 		isRetiredDeviceWriteDrainedStmt:                             q.isRetiredDeviceWriteDrainedStmt,
 		issueHostedReportStmt:                                       q.issueHostedReportStmt,
 		latestIssuedHostedReportStmt:                                q.latestIssuedHostedReportStmt,
@@ -13090,6 +13118,8 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listHostedAccountMembersStmt:                                q.listHostedAccountMembersStmt,
 		listHostedAccountMiningAssetPageStmt:                        q.listHostedAccountMiningAssetPageStmt,
 		listHostedAccountMiningAssetsStmt:                           q.listHostedAccountMiningAssetsStmt,
+		listHostedAccountModuleBoardsStmt:                           q.listHostedAccountModuleBoardsStmt,
+		listHostedAccountModuleIssuesStmt:                           q.listHostedAccountModuleIssuesStmt,
 		listHostedAccountPoolsStmt:                                  q.listHostedAccountPoolsStmt,
 		listHostedAccountRetainedReadingsStmt:                       q.listHostedAccountRetainedReadingsStmt,
 		listHostedAccountSitesStmt:                                  q.listHostedAccountSitesStmt,

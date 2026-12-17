@@ -199,6 +199,8 @@ export interface AsicTelemetrySample {
  * latest telemetry, with all v1 field-name and unit knowledge already applied.
  */
 export interface HashboardStatus {
+  /** This board failed to refresh; other boards may still have fresh readings. */
+  error?: string;
   serial: string;
   asicIds: string[];
   asics: AsicHardwareData[];

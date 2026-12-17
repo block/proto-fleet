@@ -136,7 +136,7 @@ func NewHandler(
 	encryptService *encrypt.Service,
 	config Config,
 	nodeSender MinerWebSender,
-) http.Handler {
+) *Handler {
 	return &Handler{
 		nodeSender:         nodeSender,
 		conn:               conn,

@@ -15,7 +15,7 @@ export type ResourceKey = Brand<string, "ResourceKey">;
 
 export type DeviceType = "rig" | "container";
 /** Stable application-owned identifier for the API adapter selected for a miner. */
-export type MinerAdapterId = "mdk-v1" | "mdk-v2";
+export type MinerAdapterId = "mdk-v1" | "mdk-v2" | "fleet";
 export type ModuleModel = "r2" | "ct1" | "unknown";
 export type CapabilitySupport = "supported" | "unsupported" | "unknown";
 
@@ -183,6 +183,8 @@ export interface ModuleNode {
   hashboardIds: HashboardId[];
   /** An occupied slot has no usable identity, or its mapping is ambiguous. */
   incompleteHashboardMap?: boolean;
+  /** Slots whose occupancy or board identity is unavailable. */
+  unavailableHashboardSlots?: number[];
   /** Configured positions explicitly reported without a mapped board; not physical presence detection. */
   unmappedHashboardSlots?: number[];
   controlBoardIds: ComponentId[];

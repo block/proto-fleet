@@ -94,6 +94,14 @@ describe("ModuleOnlyHost", () => {
     expect(mocks.onClose).toHaveBeenCalledTimes(1);
   });
 
+  test("warns when telemetry fails after topology was loaded", () => {
+    seedContainer();
+    mocks.telemetryError = "Read failed";
+    showHost("/miners/ct-1/module/2/3");
+    expect(screen.getByRole("dialog", { name: "Modules" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not refresh module readings");
+  });
+
   test("keeps sibling selection on the module-only route", () => {
     seedContainer();
     showHost("/miners/ct-1/module/2/3");

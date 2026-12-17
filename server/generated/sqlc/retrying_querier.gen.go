@@ -7388,6 +7388,18 @@ func (q *retryingQuerier) IsFleetNodeHAStandby(ctx context.Context, arg IsFleetN
 	return result, err
 }
 
+func (q *retryingQuerier) IsHostedAccountModuleSampleAuthorized(ctx context.Context, arg IsHostedAccountModuleSampleAuthorizedParams) (bool, error) {
+	var result bool
+	err := q.retrier.RetryQuery(ctx, "IsHostedAccountModuleSampleAuthorized", func() error {
+		callResult, callErr := q.next.IsHostedAccountModuleSampleAuthorized(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) IsRetiredDeviceWriteDrained(ctx context.Context, identityKeys []string) (bool, error) {
 	var result bool
 	err := q.retrier.RetryQuery(ctx, "IsRetiredDeviceWriteDrained", func() error {
@@ -8808,6 +8820,30 @@ func (q *retryingQuerier) ListHostedAccountMiningAssets(ctx context.Context, arg
 	var result []ListHostedAccountMiningAssetsRow
 	err := q.retrier.RetryQuery(ctx, "ListHostedAccountMiningAssets", func() error {
 		callResult, callErr := q.next.ListHostedAccountMiningAssets(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) ListHostedAccountModuleBoards(ctx context.Context, arg ListHostedAccountModuleBoardsParams) ([]ListHostedAccountModuleBoardsRow, error) {
+	var result []ListHostedAccountModuleBoardsRow
+	err := q.retrier.RetryQuery(ctx, "ListHostedAccountModuleBoards", func() error {
+		callResult, callErr := q.next.ListHostedAccountModuleBoards(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) ListHostedAccountModuleIssues(ctx context.Context, arg ListHostedAccountModuleIssuesParams) ([]ListHostedAccountModuleIssuesRow, error) {
+	var result []ListHostedAccountModuleIssuesRow
+	err := q.retrier.RetryQuery(ctx, "ListHostedAccountModuleIssues", func() error {
+		callResult, callErr := q.next.ListHostedAccountModuleIssues(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}

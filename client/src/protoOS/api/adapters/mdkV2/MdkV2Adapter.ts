@@ -933,7 +933,11 @@ export class MdkV2Adapter implements MinerAdapter {
       async (identifier) =>
         toCanonicalHashboardStatus(
           identifier,
-          (await this.client.hashboardServiceGetHashboardAsiCs({ identifier }, decorated)).data,
+          (
+            await withControllerDeadline(decorated, 10_000, (options) =>
+              this.client.hashboardServiceGetHashboardAsiCs({ identifier }, options),
+            )
+          ).data,
         ),
       params.signal ?? undefined,
     );

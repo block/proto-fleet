@@ -11,6 +11,7 @@ import (
 	containerpb "github.com/block/proto-fleet/server/generated/grpc/containers/v1"
 	"github.com/block/proto-fleet/server/internal/domain/command"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
+	"github.com/block/proto-fleet/server/internal/domain/hostedaccounts"
 	"github.com/block/proto-fleet/server/internal/domain/miner/interfaces"
 	"github.com/block/proto-fleet/server/internal/infrastructure/queue"
 	"github.com/block/proto-fleet/server/internal/testutil"
@@ -226,4 +227,22 @@ func TestBoardASICStreamEndsAnOpenStream(t *testing.T) {
 		require.Error(t, err)
 		require.False(t, fleeterror.IsUnavailableError(err), "leaving is not a controller failure: %v", err)
 	})
+}
+
+func TestBoardASICStreamAccountNeverFallsBackToHost(t *testing.T) {
+	conn, dbs, user := setupRetentionTest(t)
+	_, _, tanks := seedTankController(t, conn, dbs, user.OrganizationID)
+	_, boards := seedIdentifyModule(t, conn, user.OrganizationID, tanks[0], 2)
+	miner := &boardStreamMiner{}
+	svc := newBoardStreamService(t, conn, true, miner)
+	ctx := testutil.MockAuthContextForTesting(t.Context(), user.DatabaseID, user.OrganizationID)
+	ctx, err := hostedaccounts.WithRequestAccountID(ctx, "32b42406-c1b1-4a02-8af6-9dfb55bd1f43")
+	require.NoError(t, err)
+	called := false
+	allowHost := func(context.Context, *int64) error { called = true; return nil }
+	frames, err := collectBoardStream(ctx, svc, command.BoardIdentifyTarget{HashboardID: boards[0].hashboard, InstallationID: boards[0].installation}, allowHost)
+	require.Error(t, err)
+	require.False(t, called, "a selected account must never borrow host permissions")
+	require.Empty(t, frames)
+	require.Empty(t, miner.boards)
 }

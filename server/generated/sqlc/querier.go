@@ -1432,6 +1432,8 @@ type Querier interface {
 	IsDeletionUnpairIdentityCurrent(ctx context.Context, arg IsDeletionUnpairIdentityCurrentParams) (bool, error)
 	IsDeviceWriteFenceDrained(ctx context.Context, arg IsDeviceWriteFenceDrainedParams) (bool, error)
 	IsFleetNodeHAStandby(ctx context.Context, arg IsFleetNodeHAStandbyParams) (bool, error)
+	// PSU samples belong to the module, at their own time rather than the board frame time.
+	IsHostedAccountModuleSampleAuthorized(ctx context.Context, arg IsHostedAccountModuleSampleAuthorizedParams) (bool, error)
 	// Filter by identity and status before the retirement join so the existence
 	// check can use the partial identity index even when no attempt matches.
 	IsRetiredDeviceWriteDrained(ctx context.Context, identityKeys []string) (bool, error)
@@ -1827,6 +1829,13 @@ type Querier interface {
 	ListHostedAccountMiningAssetPage(ctx context.Context, arg ListHostedAccountMiningAssetPageParams) ([]ListHostedAccountMiningAssetPageRow, error)
 	// Include retained assignments even after retirement or policy changes.
 	ListHostedAccountMiningAssets(ctx context.Context, arg ListHostedAccountMiningAssetsParams) ([]ListHostedAccountMiningAssetsRow, error)
+	// One row per board position. Board columns are set only for a current board
+	// that the account holds (any board for the host root). Each reading, state and
+	// issue must fit wholly within that board's allocation window and site.
+	ListHostedAccountModuleBoards(ctx context.Context, arg ListHostedAccountModuleBoardsParams) ([]ListHostedAccountModuleBoardsRow, error)
+	// Current PSU and module issues. The module branch of the source check needs
+	// every current board of the module in this owner's allocation window.
+	ListHostedAccountModuleIssues(ctx context.Context, arg ListHostedAccountModuleIssuesParams) ([]ListHostedAccountModuleIssuesRow, error)
 	ListHostedAccountPools(ctx context.Context, arg ListHostedAccountPoolsParams) ([]ListHostedAccountPoolsRow, error)
 	// Share interval-level physical-site authority with raw reads, then preserve
 	// independent sums/counts and source windows before combining assets.
