@@ -3,6 +3,7 @@
  * presets. See issue #398.
  */
 
+import { URL_PARAMS } from "@/protoFleet/features/fleetManagement/utils/filterUrlParams";
 import { TELEMETRY_FILTER_BOUNDS } from "@/protoFleet/features/fleetManagement/utils/telemetryFilterBounds";
 import { newUUID } from "@/shared/utils/uuid";
 
@@ -31,7 +32,7 @@ const MINER_FILTER_KEYS: readonly string[] = [
   "group",
   "rack",
   "firmware",
-  "pool-config",
+  URL_PARAMS.POOL_CONFIGURATION,
   "zone",
   "subnet",
   "search",

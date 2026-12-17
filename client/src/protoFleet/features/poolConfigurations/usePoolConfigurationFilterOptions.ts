@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { usePoolConfigurationClient, usePoolConfigurationPermissions } from "./api";
 import type { FilterLabelSource } from "@/protoFleet/api/filterLabelSource";
+import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import { ACCOUNT_READ_TIMEOUT_MS } from "@/protoFleet/features/hostedAccounts/api";
 import { useAccountQuery } from "@/protoFleet/features/hostedAccounts/useAccountQuery";
 
@@ -23,6 +24,6 @@ export function usePoolConfigurationFilterOptions(enabled: boolean) {
     },
     [client, accountId],
   );
-  const query = useAccountQuery(load, enabled && read, true);
+  const query = useAccountQuery(load, enabled && read, true, POLL_INTERVAL_MS);
   return useMemo(() => (enabled && read ? (query.data ?? []) : undefined), [enabled, read, query.data]);
 }

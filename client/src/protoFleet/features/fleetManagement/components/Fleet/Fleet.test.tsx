@@ -47,7 +47,8 @@ vi.mock("@/protoFleet/api/useTankFilterOptions", () => ({
 }));
 
 vi.mock("@/protoFleet/features/poolConfigurations/usePoolConfigurationFilterOptions", () => ({
-  usePoolConfigurationFilterOptions: () => [],
+  usePoolConfigurationFilterOptions: (enabled: boolean) =>
+    enabled && mockUseHasPermission("pool:read") ? [] : undefined,
 }));
 
 // Mock all dependencies
@@ -319,6 +320,23 @@ describe("Fleet - Component Integration", () => {
     mockMinerList.mockClear();
     mockUseHasPermission.mockReturnValue(true);
   });
+
+  it.each(["pool:read", "site:read", "fleet:read"])(
+    "ignores pool URL filters and sort without %s",
+    async (missingPermission) => {
+      const { default: useFleet } = await import("@/protoFleet/api/useFleet");
+      mockUseHasPermission.mockImplementation((permission) => permission !== missingPermission);
+      renderFleet("/?pool-config=private&sort=pool-config&dir=desc");
+      expect(useFleet).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          inventory: missingPermission === "pool:read",
+          poolConfigurationIds: [],
+          sort: expect.objectContaining({ field: 1, direction: 1 }),
+          enabled: true,
+        }),
+      );
+    },
+  );
 
   it("publishes tank labels to the list and saved views when inventory access is available", () => {
     renderFleet();

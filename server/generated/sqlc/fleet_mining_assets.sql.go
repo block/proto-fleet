@@ -111,7 +111,11 @@ WITH options AS (
  ) workers ON r.kind=6
  LEFT JOIN LATERAL (
    SELECT array_agg(DISTINCT c.configuration_id::text) AS configuration_ids,
-     CASE WHEN count(DISTINCT c.configuration_id)>1 THEN 'Mixed configurations'
+     CASE WHEN count(DISTINCT c.configuration_id)>1
+       OR (r.kind=6 AND count(DISTINCT a.target_id)>0 AND count(DISTINCT a.target_id)<(
+         SELECT count(*) FROM hashboard_installation i WHERE i.module_id=r.id
+           AND i.removed_at IS NULL AND i.site_id IS NOT DISTINCT FROM r.site_id))
+       THEN 'Mixed configurations'
           ELSE min(c.name) END AS name
    FROM pool_configuration_assignment a
    JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id

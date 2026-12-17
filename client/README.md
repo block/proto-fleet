@@ -94,7 +94,10 @@ case. Mixed module assignments sort as **Mixed configurations**. Assets without
 a saved operator configuration sort last. Filtering and sorting apply before
 pagination and are saved with Fleet views. These controls require pool-read
 and inventory-read access. With this filter active, bulk selection stays on
-the displayed page. CSV export is unavailable with this filter or sort.
+the displayed page. Bulk rename and worker-name updates require another sort.
+Pool URL parameters are ignored without the required access. Catalog choices
+refresh automatically after a failed load. CSV export is unavailable with this
+filter or sort; the existing export controls can remain visible without an action.
 
 ## Fleet equipment action menus
 

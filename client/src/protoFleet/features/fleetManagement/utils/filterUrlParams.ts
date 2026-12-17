@@ -21,7 +21,7 @@ import {
 import type { ActiveFilters, NumericRangeValue } from "@/shared/components/List/Filters/types";
 import { classifySubnetLine, normalizeSubnetLine, validateSubnetLine } from "@/shared/utils/filterValidation";
 
-const URL_PARAMS = {
+export const URL_PARAMS = {
   STATUS: "status",
   ISSUES: "issues",
   MODEL: "model",

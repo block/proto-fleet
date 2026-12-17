@@ -69,6 +69,7 @@ import {
   parseUrlToActiveFilters,
   UNASSIGNED_FILTER_OPTION,
   UNASSIGNED_URL_VALUE,
+  URL_PARAMS,
 } from "@/protoFleet/features/fleetManagement/utils/filterUrlParams";
 import { encodeSortToURL, parseSortFromURL } from "@/protoFleet/features/fleetManagement/utils/sortUrlParams";
 import {
@@ -369,7 +370,7 @@ const ScopedMinerListBody = ({
   const [selectedKeys, setSelectedKeys] = useState<MiningSelectionKey[]>([]);
   const [selectionMode, setSelectionMode] = useState<SelectionMode>("none");
   const hasInventoryOnlyFilter =
-    (initialActiveFilters.dropdownFilters["pool-config"]?.length ?? 0) > 0 ||
+    (initialActiveFilters.dropdownFilters[URL_PARAMS.POOL_CONFIGURATION]?.length ?? 0) > 0 ||
     splitInventoryValues(initialActiveFilters.dropdownFilters.building ?? [], "container").ct1.length > 0 ||
     splitInventoryValues(initialActiveFilters.dropdownFilters.rack ?? [], "tank").ct1.length > 0;
   const [searchExpanded, setSearchExpanded] = useState(Boolean(searchQuery));
@@ -1203,7 +1204,7 @@ const MinerList = ({
       type: "dropdown",
       title: "Pool Config",
       pluralTitle: "pool configurations",
-      value: "pool-config",
+      value: URL_PARAMS.POOL_CONFIGURATION,
       options: availablePoolConfigurations ?? [],
       defaultOptionIds: [],
     }),
@@ -1454,7 +1455,7 @@ const MinerList = ({
       // Start fresh with filter params, then preserve existing sort + active
       // view so dirtying a view doesn't lose its identity.
       const params = encodeFilterToURL(minerFilter);
-      for (const key of ["tank", "container", "pool-config"]) {
+      for (const key of ["tank", "container", URL_PARAMS.POOL_CONFIGURATION]) {
         (filters.dropdownFilters[key] ?? []).forEach((id) => params.append(key, id));
       }
       const searchQuery = searchParams.get(MINER_SEARCH_URL_PARAM)?.trim();

@@ -35,7 +35,7 @@ import {
 } from "@/protoFleet/features/fleetManagement/components/MinerList/sortConfig";
 import { useBatchOperations } from "@/protoFleet/features/fleetManagement/hooks/useBatchOperations";
 import { hasReachedExpectedStatus } from "@/protoFleet/features/fleetManagement/utils/batchStatusCheck";
-import { parseFilterFromURL } from "@/protoFleet/features/fleetManagement/utils/filterUrlParams";
+import { parseFilterFromURL, URL_PARAMS } from "@/protoFleet/features/fleetManagement/utils/filterUrlParams";
 import { inventoryAncestorsFromURL } from "@/protoFleet/features/fleetManagement/utils/inventoryFilterUrl";
 import { encodeSortToURL, parseSortFromURL } from "@/protoFleet/features/fleetManagement/utils/sortUrlParams";
 import Miners from "@/protoFleet/features/onboarding/components/Miners";
@@ -171,7 +171,14 @@ const Fleet = () => {
   );
   const currentFilter = currentScopedFilter.filter;
   const siteScopeMatchesNoRows = currentScopedFilter.matchNone || (!useInventory && inventoryAncestors.length > 0);
-  const currentSortConfig = useMemo(() => parseSortFromURL(searchParams) ?? DEFAULT_SORT_CONFIG, [searchParams]);
+  const canUsePoolConfigurations = availablePoolConfigurations !== undefined;
+  const currentSortConfig = useMemo(() => {
+    const sort = parseSortFromURL(searchParams) ?? DEFAULT_SORT_CONFIG;
+    return !canUsePoolConfigurations && sort.field === SortField.POOL_CONFIGURATION ? DEFAULT_SORT_CONFIG : sort;
+  }, [searchParams, canUsePoolConfigurations]);
+  const hasPoolConfigurationQuery =
+    canUsePoolConfigurations &&
+    (searchParams.has(URL_PARAMS.POOL_CONFIGURATION) || currentSortConfig.field === SortField.POOL_CONFIGURATION);
 
   // Convert proto SortField to MinerColumn for UI component
   const currentSort = useMemo(() => {
@@ -249,10 +256,9 @@ const Fleet = () => {
     goToNextPage,
     goToPrevPage,
   } = useFleet({
-    inventory:
-      useInventory || searchParams.has("pool-config") || currentSortConfig.field === SortField.POOL_CONFIGURATION,
+    inventory: useInventory,
     ancestors: inventoryAncestors,
-    poolConfigurationIds: searchParams.getAll("pool-config"),
+    poolConfigurationIds: canUsePoolConfigurations ? searchParams.getAll(URL_PARAMS.POOL_CONFIGURATION) : [],
     pageSize: MINERS_PAGE_SIZE,
     filter: currentFilter,
     sort: currentSortConfig,
@@ -448,9 +454,7 @@ const Fleet = () => {
           currentFilter={currentFilter}
           currentSortConfig={currentSortConfig}
           onExportCsv={
-            inventoryAncestors.length > 0 ||
-            searchParams.has("pool-config") ||
-            currentSortConfig.field === SortField.POOL_CONFIGURATION
+            inventoryAncestors.length > 0 || hasPoolConfigurationQuery
               ? undefined
               : siteScopeMatchesNoRows
                 ? () => undefined
