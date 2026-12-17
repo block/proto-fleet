@@ -59,14 +59,17 @@ type State struct {
 	CanReturnToDefault        bool
 }
 type binding struct {
+	// An explicit group stop must survive later pool reconciliation.
+	Paused     bool   `json:"paused,omitempty"`
 	ConfigID   string `json:"config_id"`
 	Configured bool   `json:"configured"`
 	Inherited  bool   `json:"inherited,omitempty"`
 }
 type savedStep struct {
-	Ciphertext   string   `json:"ciphertext"`
-	ConfigID     string   `json:"config_id"`
-	AffectedMACs []string `json:"affected_macs,omitempty"`
+	MiningReview *miningCapture `json:"mining_review,omitempty"`
+	Ciphertext   string         `json:"ciphertext"`
+	ConfigID     string         `json:"config_id"`
+	AffectedMACs []string       `json:"affected_macs,omitempty"`
 }
 
 func active(status string) bool {

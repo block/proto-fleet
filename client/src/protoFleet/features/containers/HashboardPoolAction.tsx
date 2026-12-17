@@ -2,13 +2,14 @@ import { useState } from "react";
 import BoardAsicReadingsDialog from "./BoardAsicReadingsDialog";
 import BoardIdentifyDialog from "./BoardIdentifyDialog";
 import EditHashboardPoolDialog from "./EditHashboardPoolDialog";
+import GroupMiningDialog from "./GroupMiningDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
 import PoolActionReadiness from "./PoolActionReadiness";
 import type { MiningGroupObservation } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import type { HashboardSlot } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { WorkerNameDialog } from "@/protoFleet/features/poolConfigurations/WorkerNameDialog";
 import { usePermissions } from "@/protoFleet/store";
-import { Asic, LEDIndicator, MiningPools } from "@/shared/assets/icons";
+import { Asic, LEDIndicator, MiningPools, Play, Power } from "@/shared/assets/icons";
 import RowActionsMenu from "@/shared/components/RowActionsMenu";
 
 export default function HashboardPoolAction({
@@ -21,6 +22,9 @@ export default function HashboardPoolAction({
   groups?: MiningGroupObservation;
 }) {
   const permissions = usePermissions();
+  const [miningTarget, setMiningTarget] = useState<{ hashboardId: bigint; mining: boolean }>();
+  const canStart = !!groups?.enabled && permissions.includes("miner:start_mining");
+  const canStop = !!groups?.enabled && permissions.includes("miner:stop_mining");
   const [selectedBoardID, setSelectedBoardID] = useState<bigint>();
   const [identify, setIdentify] = useState<{ hashboardId: bigint; blink: boolean }>();
   const [workerBoardID, setWorkerBoardID] = useState<bigint>();
@@ -34,7 +38,7 @@ export default function HashboardPoolAction({
   const canEdit = hasMiningGroupPermissions(permissions, "pools") && permissions.includes("pool:read");
   const canIdentify = permissions.includes("miner:blink_led");
   const canViewReadings = ["site:read", "fleet:read", "miner:read"].every((p) => permissions.includes(p));
-  if (!canEdit && !canRename && !canIdentify && !canViewReadings) return null;
+  if (!canStart && !canStop && !canEdit && !canRename && !canIdentify && !canViewReadings) return null;
   const board = slot.occupancy === "occupied" ? slot.board : undefined;
   const available = !!board?.hashboardId;
   return (
@@ -43,6 +47,15 @@ export default function HashboardPoolAction({
         hideDisabledActions
         ariaLabel={`Actions for hashboard ${slot.position}`}
         actions={[
+          ...[false, true].map((mining) => ({
+            label: mining ? "Start mining group" : "Stop mining group",
+            icon: mining ? <Play /> : <Power />,
+            hidden: mining ? !canStart : !canStop,
+            disabled: !available,
+            onClick: () => {
+              if (board?.hashboardId) setMiningTarget({ hashboardId: board.hashboardId, mining });
+            },
+          })),
           {
             label: "View ASIC readings",
             showGroupDivider: true,
@@ -81,6 +94,14 @@ export default function HashboardPoolAction({
           },
         ]}
       />
+      {miningTarget ? (
+        <GroupMiningDialog
+          key={`${miningTarget.hashboardId}:${miningTarget.mining}`}
+          hashboardIds={[miningTarget.hashboardId]}
+          mining={miningTarget.mining}
+          onClose={() => setMiningTarget(undefined)}
+        />
+      ) : null}
       {workerBoardID !== undefined ? (
         <PoolActionReadiness deviceIdentifiers={[deviceIdentifier]} enabled onClose={() => setWorkerBoardID(undefined)}>
           {(beforeReview) => (

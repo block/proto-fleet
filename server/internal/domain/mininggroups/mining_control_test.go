@@ -1,0 +1,190 @@
+package mininggroups
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/block/proto-fleet/server/internal/domain/authz"
+	"github.com/block/proto-fleet/server/internal/domain/miner/interfaces"
+	sdk "github.com/block/proto-fleet/server/sdk/v1"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+)
+
+func TestSelectedMiningGroupsIncludesWholeGroups(t *testing.T) {
+	observed := sdk.MiningGroupResult{Supported: true, Enabled: true, Groups: []sdk.MiningGroup{
+		{ID: "a", Revision: 2, MACs: []string{"one", "sibling"}},
+		{ID: "b", Revision: 3, MACs: []string{"two"}},
+	}}
+	groups, err := selectedMiningGroups(observed, []string{"one", "two"})
+	require.NoError(t, err)
+	require.Len(t, groups, 2)
+	require.Equal(t, []string{"one", "sibling"}, groups[0].MACs)
+	_, err = selectedMiningGroups(observed, []string{"missing"})
+	require.Error(t, err)
+	observed.Groups[1].MACs = append(observed.Groups[1].MACs, "one")
+	_, err = selectedMiningGroups(observed, []string{"one"})
+	require.Error(t, err)
+}
+
+func newMiningControlFixture(t *testing.T) (context.Context, retryFixture, *simulatedGroups, []int64) {
+	t.Helper()
+	ctx, f := newIdleRetryFixture(t)
+	_, ids := preparePermissionPoolAssignment(t, ctx, f)
+	_, err := f.conn.ExecContext(ctx, `UPDATE hashboard_installation i SET site_id=d.site_id FROM device d WHERE i.device_id=d.id AND d.id=$1`, f.target.DeviceID)
+	require.NoError(t, err)
+	publishSharedBoardInventory(t, ctx, f)
+	_, err = f.conn.ExecContext(ctx, `UPDATE pool_lifecycle_transition SET state='completed' WHERE device_id=$1`, f.target.DeviceID)
+	require.NoError(t, err)
+	firmware := &simulatedGroups{snapshot: sdk.MiningGroupResult{Supported: true, Enabled: true, Revision: 1, MaxGroups: 4, Groups: []sdk.MiningGroup{{ID: "default", Revision: 1}, {ID: "g", Revision: 2, MACs: []string{"02:00:00:00:00:01"}}}}, receipts: map[string]sdk.MiningGroupResult{}}
+	f.service.miners = firmware
+	return ctx, f, firmware, ids
+}
+func TestMiningControlRequestsGroupIntent(t *testing.T) {
+	ctx, f, firmware, ids := newMiningControlFixture(t)
+	reviews, err := f.service.ReviewMining(ctx, nil, ids, true)
+	require.NoError(t, err)
+	require.Len(t, reviews, 1)
+	review := reviews[0]
+	_, err = f.service.SetMining(ctx, review.Identifier, review.Capture.Group.ID, review.Token, uuid.NewString(), ids, true)
+	require.NoError(t, err)
+	f.reconcile(t, ctx)
+	require.Equal(t, "complete", f.state(t).Status)
+	require.True(t, firmware.snapshot.Groups[1].Mining)
+}
+func TestMiningControlChangedMembershipRequiresConfirmation(t *testing.T) {
+	ctx, f, firmware, ids := newMiningControlFixture(t)
+	reviews, err := f.service.ReviewMining(ctx, nil, ids, true)
+	require.NoError(t, err)
+	review := reviews[0]
+	_, err = f.service.SetMining(ctx, review.Identifier, "g", review.Token, uuid.NewString(), ids, true)
+	require.NoError(t, err)
+	firmware.snapshot.Groups[1].MACs = append(firmware.snapshot.Groups[1].MACs, "02:00:00:00:00:99")
+	firmware.snapshot.Groups[1].Revision++
+	f.reconcile(t, ctx)
+	require.Equal(t, "failed", f.state(t).Status)
+	require.False(t, firmware.snapshot.Groups[1].Mining)
+}
+func TestMiningControlAlreadyRequestedDoesNotWrite(t *testing.T) {
+	ctx, f, firmware, ids := newMiningControlFixture(t)
+	firmware.snapshot.Groups[1].Mining = true
+	reviews, err := f.service.ReviewMining(ctx, nil, ids, true)
+	require.NoError(t, err)
+	_, err = f.service.SetMining(ctx, reviews[0].Identifier, "g", reviews[0].Token, uuid.NewString(), ids, true)
+	require.NoError(t, err)
+	firmware.calls = nil
+	f.reconcile(t, ctx)
+	require.Equal(t, "complete", f.state(t).Status)
+	for _, call := range firmware.calls {
+		require.True(t, call.ReadOnly())
+	}
+}
+
+func TestMiningControlReviewsUnselectedGroupMembers(t *testing.T) {
+	ctx, f, firmware, ids := newMiningControlFixture(t)
+	var sibling int64
+	require.NoError(t, f.conn.QueryRowContext(ctx, `INSERT INTO hashboard(org_id,first_seen_at,last_seen_at) VALUES($1,now(),now()) RETURNING id`, f.target.OrganizationID).Scan(&sibling))
+	_, err := f.conn.ExecContext(ctx, `INSERT INTO hashboard_installation(hashboard_id,module_id,position,installed_at,last_seen_at,site_id,metadata) SELECT $1,module_id,2,now(),now(),site_id,'{"macAddress":"02:00:00:00:00:02"}' FROM hashboard_installation WHERE hashboard_id=$2 AND removed_at IS NULL`, sibling, ids[0])
+	require.NoError(t, err)
+	_, err = f.conn.ExecContext(ctx, `UPDATE hashboard_slot SET hashboard_id=$1,occupancy='occupied',observed_at=now() WHERE module_id=(SELECT module_id FROM hashboard_installation WHERE hashboard_id=$2 AND removed_at IS NULL) AND position=2`, sibling, ids[0])
+	require.NoError(t, err)
+	firmware.snapshot.Groups[1].MACs = append(firmware.snapshot.Groups[1].MACs, "02:00:00:00:00:02")
+	reviews, err := f.service.ReviewMining(ctx, nil, ids, true)
+	require.NoError(t, err)
+	require.Equal(t, []int64{ids[0], sibling}, miningBoardIDs(reviews[0].Capture.Boards))
+	_, err = f.service.SetMining(ctx, reviews[0].Identifier, "g", reviews[0].Token, uuid.NewString(), ids, true)
+	require.ErrorContains(t, err, "Review and confirm again")
+	_, err = f.service.SetMining(ctx, reviews[0].Identifier, "g", reviews[0].Token, uuid.NewString(), []int64{ids[0], sibling}, true)
+	require.NoError(t, err)
+	f.reconcile(t, ctx)
+	require.Equal(t, "complete", f.state(t).Status)
+}
+func TestMiningControlRequiresOnlyTheRequestedPermission(t *testing.T) {
+	ctx, f, _, ids := newMiningControlFixture(t)
+	setMiningGroupPermissions(t, ctx, f, []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead, authz.PermMinerStopMining})
+	_, err := f.service.ReviewMining(ctx, nil, ids, true)
+	require.Error(t, err)
+	reviews, err := f.service.ReviewMining(ctx, nil, ids, false)
+	require.NoError(t, err)
+	_, err = f.service.SetMining(ctx, reviews[0].Identifier, "g", reviews[0].Token, uuid.NewString(), ids, false)
+	require.NoError(t, err)
+	setMiningGroupPermissions(t, ctx, f, []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead})
+	f.reconcile(t, ctx)
+	require.Equal(t, "failed", f.state(t).Status)
+}
+
+type lostMiningReply struct {
+	*simulatedGroups
+	lost bool
+}
+
+func (m *lostMiningReply) GetMinerForCommand(context.Context, int64) (interfaces.Miner, error) {
+	return m, nil
+}
+func (m *lostMiningReply) MiningGroups(ctx context.Context, request sdk.MiningGroupRequest) (sdk.MiningGroupResult, error) {
+	result, err := m.simulatedGroups.MiningGroups(ctx, request)
+	if request.Action == "start" && !m.lost {
+		m.lost = true
+		return sdk.MiningGroupResult{}, errors.New("lost response")
+	}
+	return result, err
+}
+func TestMiningControlLostResponseReplaysSameRequest(t *testing.T) {
+	ctx, f, firmware, ids := newMiningControlFixture(t)
+	f.service.miners = &lostMiningReply{simulatedGroups: firmware}
+	reviews, err := f.service.ReviewMining(ctx, nil, ids, true)
+	require.NoError(t, err)
+	requestID := uuid.NewString()
+	_, err = f.service.SetMining(ctx, reviews[0].Identifier, "g", reviews[0].Token, requestID, ids, true)
+	require.NoError(t, err)
+	err = f.service.Reconcile(ctx, f.target.OrganizationID, f.target.DeviceID, f.target.DeviceIdentifier)
+	require.Error(t, err)
+	require.Equal(t, "blocked", f.state(t).Status)
+	original := f.state(t).StepKey
+	_, err = f.service.SetMining(ctx, reviews[0].Identifier, "g", reviews[0].Token, requestID, ids, true)
+	require.NoError(t, err)
+	f.reconcile(t, ctx)
+	require.Equal(t, "complete", f.state(t).Status)
+	var keys []string
+	for _, call := range firmware.calls {
+		if call.Action == "start" {
+			keys = append(keys, call.Key)
+		}
+	}
+	require.Equal(t, []string{original.UUID.String(), original.UUID.String()}, keys)
+}
+
+func TestMiningControlResolvesModuleBoards(t *testing.T) {
+	ctx, f, _, ids := newMiningControlFixture(t)
+	var module int64
+	require.NoError(t, f.conn.QueryRowContext(ctx, `UPDATE container_module SET identity_confirmed=true WHERE id=(SELECT module_id FROM hashboard_installation WHERE hashboard_id=$1 AND removed_at IS NULL) RETURNING id`, ids[0]).Scan(&module))
+	reviews, err := f.service.ReviewMining(ctx, []int64{module}, nil, false)
+	require.NoError(t, err)
+	require.Len(t, reviews, 1)
+	require.Equal(t, ids, miningBoardIDs(reviews[0].Capture.Boards))
+}
+func TestMiningControlRejectsEmptyGroupWithoutDispatch(t *testing.T) {
+	ctx, f, _, ids := newMiningControlFixture(t)
+	_, err := f.service.SetMining(ctx, f.target.DeviceIdentifier, "default", strings.Repeat("a", 64), uuid.NewString(), ids, true)
+	require.ErrorContains(t, err, "membership changed")
+	require.Equal(t, "idle", f.state(t).Status)
+}
+func TestMiningControlStopAndStartPersistPoolReconciliationPolicy(t *testing.T) {
+	ctx, f, firmware, ids := newMiningControlFixture(t)
+	_, err := f.conn.ExecContext(ctx, `UPDATE container_mining_group_state SET bindings='{"g":{"config_id":"pools","configured":true}}' WHERE device_id=$1`, f.target.DeviceID)
+	require.NoError(t, err)
+	firmware.snapshot.Groups[1].Mining = true
+	for _, mining := range []bool{false, true} {
+		reviews, err := f.service.ReviewMining(ctx, nil, ids, mining)
+		require.NoError(t, err)
+		_, err = f.service.SetMining(ctx, reviews[0].Identifier, "g", reviews[0].Token, uuid.NewString(), ids, mining)
+		require.NoError(t, err)
+		f.reconcile(t, ctx)
+		require.Equal(t, "complete", f.state(t).Status)
+		bindings := map[string]binding{}
+		require.NoError(t, decode(f.state(t).Bindings, &bindings))
+		require.Equal(t, !mining, bindings["g"].Paused)
+	}
+}

@@ -9,6 +9,8 @@ import { EntityKind, InventoryItemSchema } from "@/protoFleet/api/generated/flee
 const mocks = vi.hoisted(() => ({
   options: vi.fn(),
   groups: vi.fn(),
+  reviewGroups: vi.fn(),
+  submitGroups: vi.fn(),
   submit: vi.fn(),
   results: vi.fn(),
   permissions: [] as string[],
@@ -16,7 +18,7 @@ const mocks = vi.hoisted(() => ({
   updateToast: vi.fn(),
 }));
 vi.mock("@/protoFleet/api/clients", () => ({
-  miningGroupsClient: { getState: mocks.groups },
+  miningGroupsClient: { getState: mocks.groups, reviewMining: mocks.reviewGroups, setMining: mocks.submitGroups },
   containersClient: {
     getModuleMiningOptions: mocks.options,
     setModuleMining: mocks.submit,
@@ -195,4 +197,36 @@ it.each(["pending", "failure"])("recovers site-scoped module actions after %s wi
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("uses group confirmation for group-enabled modules with site-scoped access", async () => {
+  mocks.permissions = [];
+  mocks.reviewGroups.mockResolvedValue({
+    groups: [
+      {
+        deviceIdentifier: "north",
+        groupId: "g",
+        reviewToken: "review",
+        mining: false,
+        boards: [{ hashboardId: 1n, name: "Outside board" }],
+      },
+    ],
+  });
+  mocks.submitGroups.mockResolvedValue({ operationId: "op" });
+  mocks.groups.mockResolvedValue({ operationId: "op", status: "complete" });
+  render(
+    <MiningActionsMenu
+      kind="module"
+      items={[
+        { ...modules[0], miningGroups: create(MiningGroupObservationSchema, { supported: true, enabled: true }) },
+      ]}
+    />,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: /Actions for/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Start mining group" }));
+  await screen.findByText("Outside board");
+  expect(mocks.submitGroups).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Start mining group" }));
+  await waitFor(() => expect(mocks.submitGroups).toHaveBeenCalledOnce());
+  expect(mocks.submit).not.toHaveBeenCalled();
 });

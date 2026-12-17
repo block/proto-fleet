@@ -144,6 +144,26 @@ placement evidence only from its upgrade boundary.
 
 ## Mining-group reconciliation
 
+With mining groups enabled, Fleet module and hashboard menus offer group start
+and stop. The confirmation lists every affected board, including boards outside
+the selection. Fleet resolves actual controller membership; equal pool values do
+not merge separate groups. Mixed selections with group mode enabled and disabled
+must use separate actions.
+
+Review requires host operator access and the requested start or stop permission
+for every affected container. Confirmation binds the request to group revisions,
+board installations, ownership, and site. Execution checks this scope again.
+Changed scope requires a new review. Multiple groups run in sequence; a failure
+keeps completed results and stops submission of the remaining groups.
+
+Success confirms requested mining state, not observed hashing. An already-set
+state does not send another write. Lost responses retain the same request ID
+and physical write admission. Explicit stops on Fleet-managed groups remain in
+effect during subsequent pool reconciliation until an explicit start succeeds.
+The updated Proto driver permits an explicit, revision-checked Default group
+start. Automatic activation and pool assignment still do not start Default.
+Deploy this driver with the Fleet server change.
+
 Mining-group changes run as an HA-managed background job: the passive Fleet
 server does not reconcile them, and loss of active ownership cancels the job.
 Normal progress uses the three-second worker cadence. Up to eight accepted

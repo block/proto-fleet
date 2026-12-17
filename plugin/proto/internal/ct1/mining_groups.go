@@ -32,9 +32,6 @@ func (d *Device) MiningGroups(ctx context.Context, r sdk.MiningGroupRequest) (ou
 	if err := r.Validate(); err != nil {
 		return out, err
 	}
-	if r.Action == "start" && r.GroupID == "default" {
-		return out, fmt.Errorf("mining group start refused: %w", status.Error(codes.FailedPrecondition, "Start Default mining from the container's mining controls"))
-	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	if write {
