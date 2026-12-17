@@ -1,6 +1,7 @@
 package poolapplications
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -63,8 +64,8 @@ func (c *Checker) RunReadbacks(ctx context.Context) {
 	}
 }
 
-// CheckControllerPools shares one fresh observation across current installations.
-// Binding locks span I/O and persistence, excluding assignment and ownership changes.
+// CheckControllerPools reads hardware without holding an organization lock.
+// A changed snapshot invalidates the entire observation before publication.
 func (c *Checker) CheckControllerPools(ctx context.Context, deviceID int64) error {
 	q := db.NewFailoverResettingQuerier(db.NewRetryDB(c.conn))
 	orgID, err := q.GetPoolReadbackController(ctx, deviceID)
@@ -77,9 +78,19 @@ func (c *Checker) CheckControllerPools(ctx context.Context, deviceID int64) erro
 	}
 	scope := poolconfigurations.Scope{OrganizationID: orgID}
 	unavailable := false
-	err = c.writes.WithHostObservation(ctx, orgID, deviceID, runtime.Epoch, func(ctx context.Context) error {
-		return c.writes.WithBindingTransaction(ctx, func(ctx context.Context, q sqlc.Querier) error {
-			target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: deviceID, DeviceID: deviceID}
+	err = c.writes.WithHostObservation(ctx, orgID, deviceID, runtime.Epoch, func(ctx context.Context) (err error) {
+		// Recover before WithHostObservation finishes its durable admission.
+		defer func() {
+			if recover() != nil {
+				err = fleeterror.NewInternalError("pool readback failed")
+			}
+		}()
+		var snapshot []byte
+		var boards []sqlc.ListPoolSelectionBoardsRow
+		var desired []dto.MiningPool
+		var wholeConfiguration string
+		target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: deviceID, DeviceID: deviceID}
+		err = c.writes.WithBindingUpdateTransaction(ctx, func(ctx context.Context, q sqlc.Querier) error {
 			if err := lockPoolBindings(ctx, q, scope, []poolconfigurations.AssignmentTarget{target}, true); err != nil {
 				return err
 			}
@@ -87,50 +98,134 @@ func (c *Checker) CheckControllerPools(ctx context.Context, deviceID int64) erro
 			if err != nil {
 				return err
 			}
-			boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: orgID, InstallationIds: ids})
+			boards, err = q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: orgID, InstallationIds: ids})
 			if err != nil {
 				return err
 			}
-			if len(boards) == 0 {
-				return nil
-			}
-			var observed sdk.MiningGroupResult
-			var whole boardPoolReadback
-			if err := c.writes.WithBindingObservation(ctx, deviceID, func(sqlc.Querier) error { return nil }, func(ctx context.Context) error {
-				miner, err := c.miners.GetMinerForCommand(ctx, deviceID)
-				if err != nil {
-					return nil //nolint:nilerr // Store unavailable without exposing driver errors.
-				}
-				groups, ok := miner.(sdk.DeviceMiningGroups)
-				if !ok {
-					return nil
-				}
-				observed, err = groups.MiningGroups(ctx, sdk.MiningGroupRequest{Action: "observe"})
-				if err != nil {
-					observed = sdk.MiningGroupResult{}
-					return nil //nolint:nilerr // Store unavailable without exposing driver errors.
-				}
-				macs := make([]string, 0, len(boards))
-				for _, b := range boards {
-					macs = append(macs, b.MacAddress)
-				}
-				observed = sdk.WithDefaultMiningPools(observed, func() (sdk.MiningGroup, error) { return sdk.ReadDefaultMiningGroup(ctx, groups) }, macs...)
-				if wholeContainerPoolMode(observed) {
-					whole = readCurrentPoolStack(ctx, miner)
-				}
-				return nil
-			}); err != nil {
+			desired, wholeConfiguration = nil, ""
+			a, err := q.GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{OrganizationID: orgID, TargetKind: target.Kind, TargetID: target.ID})
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
 			}
-			unavailable = !observed.Supported || observed.Pending || observed.Suspended
+			if err == nil && !a.RetiredAt.Valid {
+				slots, err := poolconfigurations.RenderAssignmentSlots(ctx, q, scope, a, c.reviewer)
+				if err != nil {
+					return err
+				}
+				wholeConfiguration = a.ConfigurationID
+				desired = nil
+				for i, slot := range slots {
+					password, err := c.secrets.Decrypt(slot.PasswordCiphertext)
+					if err != nil {
+						return fleeterror.NewInternalError("configuration credential unavailable")
+					}
+					desired = append(desired, dto.MiningPool{Priority: uint32(i), URL: slot.URL, Username: slot.Username, Password: string(password)}) // #nosec G115 -- at most three pools.
+				}
+			}
+			snapshot, err = q.GetPoolReadbackSnapshot(ctx, deviceID)
+			return err
+		})
+		if err != nil || len(boards) == 0 {
+			return err
+		}
+		var observed sdk.MiningGroupResult
+		var whole boardPoolReadback
+		wholeChecks := map[string]poolconfigurations.CheckResult{}
+		err = c.writes.WithBindingObservation(ctx, deviceID, func(sqlc.Querier) error { return nil }, func(ctx context.Context) error {
+			miner, err := c.miners.GetMinerForCommand(ctx, deviceID)
+			if err != nil {
+				return nil //nolint:nilerr // Persist unavailable without driver details.
+			}
+			groups, ok := miner.(sdk.DeviceMiningGroups)
+			if !ok {
+				return nil
+			}
+			observed, err = groups.MiningGroups(ctx, sdk.MiningGroupRequest{Action: "observe"})
+			if err != nil {
+				observed = sdk.MiningGroupResult{}
+				return nil //nolint:nilerr // Driver errors can contain credentials.
+			}
+			macs := make([]string, 0, len(boards))
+			for _, b := range boards {
+				macs = append(macs, b.MacAddress)
+			}
+			observed = sdk.WithDefaultMiningPools(observed, func() (sdk.MiningGroup, error) { return sdk.ReadDefaultMiningGroup(ctx, groups) }, macs...)
+			if wholeContainerPoolMode(observed) {
+				whole = readCurrentPoolStack(ctx, miner)
+				if wholeConfiguration != "" {
+					result := poolconfigurations.CheckResult{}
+					result.State, result.ResultCode, result.Reported = readPools(ctx, miner, desired)
+					result.ReadbackAvailable = result.State != resultUnverified || len(result.Reported) > 0
+					if result.ResultCode == codeReadbackUnavailable {
+						result.ResultCode = removalReadbackUnavailable
+					}
+					wholeChecks[wholeConfiguration] = result
+					unavailable = !result.ReadbackAvailable
+				}
+				unavailable = unavailable || !whole.Available
+			} else {
+				for _, b := range boards {
+					if b.Ready && !reportedBoardPools(observed, b.MacAddress).Available {
+						unavailable = true
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		unavailable = unavailable || !observed.Supported || observed.Pending || observed.Suspended
+		return c.writes.WithBindingUpdateTransaction(ctx, func(ctx context.Context, q sqlc.Querier) error {
+			if err := lockPoolBindings(ctx, q, scope, []poolconfigurations.AssignmentTarget{target}, true); err != nil {
+				return err
+			}
+			current, err := q.GetPoolReadbackSnapshot(ctx, deviceID)
+			if err != nil {
+				return err
+			}
+			if !bytes.Equal(snapshot, current) {
+				return fleeterror.NewUnavailableErrorf("pool readback binding changed")
+			}
 			conflict := devicewrite.RequireNoConflictingPoolWrites(ctx, q, orgID, deviceID)
 			if conflict != nil && !fleeterror.IsFailedPreconditionError(conflict) {
 				return conflict
 			}
-			uncertain := conflict != nil
-			wholeChecks := map[string]poolconfigurations.CheckResult{}
+			boundaries, err := q.ListPoolReadbackBoundaries(ctx, deviceID)
+			if err != nil {
+				return err
+			}
+			settled := map[int64]bool{}
+			for _, b := range boundaries {
+				settled[b.InstallationID] = b.Settled.Valid && b.Settled.Bool
+			}
+			owners := map[int64]bool{}
+			savedWhole := map[string]bool{}
 			for _, board := range boards {
-				if err := c.saveBoardReadback(ctx, q, scope, board, observed, whole, uncertain, wholeChecks); err != nil {
+				if !settled[board.InstallationID] {
+					if err := q.DeleteHashboardReadback(ctx, board.InstallationID); err != nil {
+						return err
+					}
+					continue
+				}
+				if wholeContainerPoolMode(observed) {
+					allowed, checked := owners[board.AccountID]
+					if !checked {
+						devices, err := q.ListPoolEquipmentAssignments(ctx, sqlc.ListPoolEquipmentAssignmentsParams{OrganizationID: orgID, AccountID: sql.NullInt64{Int64: board.AccountID, Valid: board.AccountID != 0}, DeviceIds: []int64{deviceID}})
+						if err != nil {
+							return err
+						}
+						allowed = len(devices) == 1
+						owners[board.AccountID] = allowed
+					}
+					if !allowed {
+						if err := q.DeleteHashboardReadback(ctx, board.InstallationID); err != nil {
+							return err
+						}
+						continue
+					}
+				}
+				if err := c.saveBoardReadback(ctx, q, scope, board, observed, whole, conflict != nil, wholeChecks, savedWhole); err != nil {
 					return err
 				}
 			}
@@ -146,7 +241,7 @@ func (c *Checker) CheckControllerPools(ctx context.Context, deviceID int64) erro
 	return nil
 }
 
-func (c *Checker) saveBoardReadback(ctx context.Context, q sqlc.Querier, scope poolconfigurations.Scope, board sqlc.ListPoolSelectionBoardsRow, observed sdk.MiningGroupResult, whole boardPoolReadback, uncertain bool, wholeChecks map[string]poolconfigurations.CheckResult) error {
+func (c *Checker) saveBoardReadback(ctx context.Context, q sqlc.Querier, scope poolconfigurations.Scope, board sqlc.ListPoolSelectionBoardsRow, observed sdk.MiningGroupResult, whole boardPoolReadback, uncertain bool, wholeChecks map[string]poolconfigurations.CheckResult, savedWhole map[string]bool) error {
 	target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: board.InstallationID, DeviceID: board.DeviceID}
 	a, err := q.GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{OrganizationID: scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -178,7 +273,7 @@ func (c *Checker) saveBoardReadback(ctx context.Context, q sqlc.Querier, scope p
 			if err != nil {
 				return err
 			}
-			if work.State == "pending" || work.State == stateApplying {
+			if work.State == "pending" || work.State == stateApplying || work.State == "failed" {
 				return nil
 			}
 		}
@@ -220,41 +315,26 @@ func (c *Checker) saveBoardReadback(ctx context.Context, q sqlc.Querier, scope p
 		}
 	}
 
-	if assigned && target.Kind == poolconfigurations.TargetDevice && board.Ready && wholeContainerPoolMode(observed) {
-		result, ok := wholeChecks[a.ConfigurationID]
-		if !ok {
-			slots, err := poolconfigurations.RenderAssignmentSlots(ctx, q, scope, a, c.reviewer)
-			if err != nil {
+	if assigned && target.Kind == poolconfigurations.TargetDevice && wholeContainerPoolMode(observed) {
+		result := wholeChecks[a.ConfigurationID]
+		// The controller result is independent of any individual board's readiness.
+		if !savedWhole[a.ConfigurationID] {
+			state, code := result.State, result.ResultCode
+			if uncertain {
+				if state == resultVerified {
+					state = resultUnverified
+				}
+				code = codeWriteUncertain
+			}
+			if err := q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: version, State: state, ResultCode: code}); err != nil {
 				return err
 			}
-			desired := make([]dto.MiningPool, len(slots))
-			for i, slot := range slots {
-				password, err := c.secrets.Decrypt(slot.PasswordCiphertext)
-				if err != nil {
-					return fleeterror.NewInternalError("configuration credential unavailable")
-				}
-				desired[i] = dto.MiningPool{Priority: uint32(i), URL: slot.URL, Username: slot.Username, Password: string(password)} // #nosec G115 -- at most three pools.
-			}
-			result.State, result.ResultCode = resultUnverified, removalReadbackUnavailable
-			err = c.writes.WithBindingObservation(ctx, board.DeviceID, func(sqlc.Querier) error { return nil }, func(ctx context.Context) error {
-				miner, err := c.miners.GetMinerForCommand(ctx, board.DeviceID)
-				if err != nil {
-					return nil //nolint:nilerr // Driver errors can contain credentials.
-				}
-				result.State, result.ResultCode, result.Reported = readPools(ctx, miner, desired)
-				result.ReadbackAvailable = result.State != resultUnverified || len(result.Reported) > 0
-				return nil
-			})
-			if err != nil {
-				return err
-			}
-			if result.ResultCode == codeReadbackUnavailable {
-				result.ResultCode = removalReadbackUnavailable
-			}
-			wholeChecks[a.ConfigurationID] = result
+			savedWhole[a.ConfigurationID] = true
 		}
-		state, code, readback.Pools = result.State, result.ResultCode, result.Reported
-		observedAt = sql.NullTime{Time: time.Now(), Valid: result.ReadbackAvailable}
+		if board.Ready {
+			state, code, readback.Pools = result.State, result.ResultCode, result.Reported
+			observedAt = sql.NullTime{Time: time.Now(), Valid: result.ReadbackAvailable}
+		}
 	}
 
 	if uncertain && assigned {
@@ -267,11 +347,11 @@ func (c *Checker) saveBoardReadback(ctx context.Context, q sqlc.Querier, scope p
 	if err != nil {
 		return fleeterror.NewInternalError("encode pool evidence")
 	}
-	reportedJSON, err := json.Marshal(readback.Pools)
+	reportedJSON, err := json.Marshal(poolconfigurations.PublicPoolReadings(readback.Pools))
 	if err != nil {
 		return fleeterror.NewInternalError("encode pool evidence")
 	}
-	if assigned {
+	if assigned && target.Kind != poolconfigurations.TargetDevice {
 		if err := q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: version, State: state, ResultCode: code}); err != nil {
 			return err
 		}
@@ -315,7 +395,7 @@ func saveExplicitBoardReadback(ctx context.Context, q sqlc.Querier, p poolconfig
 	if err != nil {
 		return fleeterror.NewInternalError("encode pool evidence")
 	}
-	reported, err := json.Marshal(result.Reported)
+	reported, err := json.Marshal(poolconfigurations.PublicPoolReadings(result.Reported))
 	if err != nil {
 		return fleeterror.NewInternalError("encode pool evidence")
 	}

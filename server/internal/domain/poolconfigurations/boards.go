@@ -92,6 +92,7 @@ func (s *Service) ReviewBoards(ctx context.Context, accountID, id string, versio
 type BoardAssignments struct {
 	Assignments   []sqlc.ListPoolBoardAssignmentsRow
 	SelectedCount int64
+	readbacks     *readbackQueries
 }
 
 func (s *Service) GetBoardAssignments(ctx context.Context, accountID string, selection BoardSelection) (BoardAssignments, error) {
@@ -234,8 +235,12 @@ func (s *Service) boardAssignments(ctx context.Context, q sqlc.Querier, p Princi
 			selected[row.HashboardID] = true
 		}
 	}
-	if err := projectBoardReadbacks(ctx, q, p.Scope, assignments, protected); err != nil {
+	readbacks, err := loadReadbackQueries(ctx, q, p.Scope, rows, byDevice)
+	if err != nil {
 		return BoardAssignments{}, err
 	}
-	return BoardAssignments{Assignments: assignments, SelectedCount: int64(len(selected))}, nil
+	if err := projectBoardReadbacks(ctx, readbacks, p.Scope, assignments, protected); err != nil {
+		return BoardAssignments{}, err
+	}
+	return BoardAssignments{Assignments: assignments, SelectedCount: int64(len(selected)), readbacks: readbacks}, nil
 }

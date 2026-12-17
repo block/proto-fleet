@@ -181,6 +181,10 @@ func (s *Service) GetHashboardPoolStatus(ctx context.Context, accountID string, 
 		if len(assignments.Assignments) != len(ids) {
 			return nil, fleeterror.NewForbiddenError("selected hashboards are unavailable")
 		}
+		if err := assignments.readbacks.loadRendering(ctx); err != nil {
+			return nil, err
+		}
+		q = assignments.readbacks
 		byID := map[int64]*pb.HashboardPoolStatus{}
 		for _, a := range assignments.Assignments {
 			status := &pb.HashboardPoolStatus{HashboardId: a.HashboardID, State: a.State, ResultCode: a.ResultCode, ConfigurationId: a.ConfigurationID, OperationId: a.OperationID, Stale: true}
@@ -214,7 +218,7 @@ func (s *Service) GetHashboardPoolStatus(ctx context.Context, accountID string, 
 					if pool.Priority < 0 {
 						return nil, fleeterror.NewInternalError("invalid pool priority")
 					}
-					status.Reported = append(status.Reported, &pb.ReportedPool{Priority: uint32(pool.Priority), Url: pool.URL, Username: pool.Username})
+					status.Reported = append(status.Reported, &pb.ReportedPool{Priority: uint32(pool.Priority), Url: PublicPoolURL(pool.URL), Username: pool.Username})
 				}
 			} else if !errors.Is(err, sql.ErrNoRows) {
 				return nil, err
@@ -275,11 +279,11 @@ func projectBoardReadbacks(ctx context.Context, q sqlc.Querier, scope Scope, row
 		if err != nil {
 			return err
 		}
-		if time.Since(evidence.CheckedAt) > ReadbackFreshness {
-			a.State, a.ResultCode = stateUnavailable, checkUnavailable
+		if evidence.CheckedAt.Before(a.UpdatedAt) {
 			continue
 		}
-		if evidence.CheckedAt.Before(a.UpdatedAt) {
+		if time.Since(evidence.CheckedAt) > ReadbackFreshness {
+			a.State, a.ResultCode = stateUnavailable, checkUnavailable
 			continue
 		}
 		a.State, a.ResultCode, a.UpdatedAt = evidence.State, evidence.ResultCode, evidence.CheckedAt

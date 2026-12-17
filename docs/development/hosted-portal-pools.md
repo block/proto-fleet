@@ -85,7 +85,9 @@ Each board includes:
 | currentAssignment | Cached evidence matches the current assignment and hardware binding |
 | stale | Successful evidence is absent, too old, or the latest check failed |
 
-Passwords never appear in status.
+Passwords never appear in status. Fleet removes credentials embedded in reported URLs.
+Reported settings remain hidden while an ownership transition is unfinished.
+Whole-controller settings require ownership of the whole controller.
 An empty expected list means there is no renderable current assignment.
 An empty reported list can mean no observation or an observed empty configuration.
 Use timestamps and flags to distinguish these cases.
@@ -103,6 +105,9 @@ Failed controller checks back off from two to sixteen minutes.
 Evidence older than three minutes is stale.
 Controller load, downtime, and retries can delay checks.
 A failed check preserves the last successful report only for the same binding.
+Fleet reads hardware without holding the organization lock.
+It checks bindings, assignments, and ownership again before saving the observation.
+A change during the read causes Fleet to discard that observation.
 
 Fleet rejects unauthorized, unknown, or unavailable board selections as a whole.
 Reconcile inventory before retrying a changed selection.

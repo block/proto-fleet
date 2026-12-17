@@ -9,8 +9,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 const claimPoolReadbackControllers = `-- name: ClaimPoolReadbackControllers :many
@@ -79,6 +81,15 @@ func (q *Queries) CreatePortalPoolConfiguration(ctx context.Context, arg CreateP
 		&i.PortalManaged,
 	)
 	return i, err
+}
+
+const deleteHashboardReadback = `-- name: DeleteHashboardReadback :exec
+DELETE FROM pool_hashboard_readback WHERE installation_id=$1
+`
+
+func (q *Queries) DeleteHashboardReadback(ctx context.Context, installationID int64) error {
+	_, err := q.exec(ctx, q.deleteHashboardReadbackStmt, deleteHashboardReadback, installationID)
+	return err
 }
 
 const finishPoolReadbackController = `-- name: FinishPoolReadbackController :exec
@@ -166,6 +177,29 @@ func (q *Queries) GetPoolReadbackController(ctx context.Context, id int64) (int6
 	return org_id, err
 }
 
+const getPoolReadbackSnapshot = `-- name: GetPoolReadbackSnapshot :one
+SELECT jsonb_build_array(
+ (SELECT jsonb_agg(jsonb_build_array(i.id,pool_hashboard_readback_binding(i.id)) ORDER BY i.id)
+  FROM hashboard_installation i WHERE i.device_id=$1 AND i.removed_at IS NULL),
+ (SELECT jsonb_agg(to_jsonb(a) ORDER BY a.target_kind,a.target_id)
+  FROM pool_configuration_assignment a WHERE a.device_id=$1 AND a.retired_at IS NULL),
+ (SELECT jsonb_agg(to_jsonb(w) ORDER BY w.operation_id,w.target_kind,w.target_id)
+  FROM pool_configuration_operation_target w JOIN pool_configuration_assignment a
+   ON a.organization_id=w.organization_id AND a.target_kind=w.target_kind AND a.target_id=w.target_id
+  WHERE a.device_id=$1 AND a.retired_at IS NULL AND w.operation_id=a.operation_id AND w.assignment_version=a.version),
+ (SELECT jsonb_agg(to_jsonb(l) ORDER BY l.transition_id)
+  FROM pool_lifecycle_transition l WHERE l.device_id=$1 AND l.state<>'superseded')
+)::jsonb AS snapshot
+`
+
+// Include assignment/work changes even when the physical binding is unchanged.
+func (q *Queries) GetPoolReadbackSnapshot(ctx context.Context, deviceID int64) (json.RawMessage, error) {
+	row := q.queryRow(ctx, q.getPoolReadbackSnapshotStmt, getPoolReadbackSnapshot, deviceID)
+	var snapshot json.RawMessage
+	err := row.Scan(&snapshot)
+	return snapshot, err
+}
+
 const getPortalPoolRequest = `-- name: GetPortalPoolRequest :one
 SELECT organization_id, account_id, request_id, request_mac, operation_id FROM pool_portal_request WHERE organization_id=$1 AND account_id=$2 AND request_id=$3
 `
@@ -217,6 +251,208 @@ func (q *Queries) HasInvalidHashboardReadback(ctx context.Context, arg HasInvali
 	return column_1, err
 }
 
+const listHashboardReadbacks = `-- name: ListHashboardReadbacks :many
+SELECT r.organization_id, r.installation_id, r.account_id, r.assignment_version, r.configuration_id, r.state, r.result_code, r.binding, r.expected, r.reported, r.checked_at, r.observed_at, COALESCE(r.binding=pool_hashboard_readback_binding(r.installation_id),false)::boolean AS binding_valid
+FROM pool_hashboard_readback r JOIN hashboard_installation i ON i.id=r.installation_id
+WHERE r.organization_id=$1 AND r.account_id=$2 AND r.installation_id=ANY($3::bigint[])
+ AND NOT EXISTS(SELECT 1 FROM pool_lifecycle_transition l WHERE l.device_id=i.device_id
+  AND (l.asset_kind<>7 OR l.asset_id=i.hashboard_id)
+  AND l.state IN ('pending','ready','applying','failed','uncertain'))
+`
+
+type ListHashboardReadbacksParams struct {
+	OrganizationID  int64
+	AccountID       int64
+	InstallationIds []int64
+}
+
+type ListHashboardReadbacksRow struct {
+	PoolHashboardReadback PoolHashboardReadback
+	BindingValid          bool
+}
+
+func (q *Queries) ListHashboardReadbacks(ctx context.Context, arg ListHashboardReadbacksParams) ([]ListHashboardReadbacksRow, error) {
+	rows, err := q.query(ctx, q.listHashboardReadbacksStmt, listHashboardReadbacks, arg.OrganizationID, arg.AccountID, pq.Array(arg.InstallationIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListHashboardReadbacksRow
+	for rows.Next() {
+		var i ListHashboardReadbacksRow
+		if err := rows.Scan(
+			&i.PoolHashboardReadback.OrganizationID,
+			&i.PoolHashboardReadback.InstallationID,
+			&i.PoolHashboardReadback.AccountID,
+			&i.PoolHashboardReadback.AssignmentVersion,
+			&i.PoolHashboardReadback.ConfigurationID,
+			&i.PoolHashboardReadback.State,
+			&i.PoolHashboardReadback.ResultCode,
+			&i.PoolHashboardReadback.Binding,
+			&i.PoolHashboardReadback.Expected,
+			&i.PoolHashboardReadback.Reported,
+			&i.PoolHashboardReadback.CheckedAt,
+			&i.PoolHashboardReadback.ObservedAt,
+			&i.BindingValid,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPoolReadbackAdoptedSlots = `-- name: ListPoolReadbackAdoptedSlots :many
+SELECT a.target_id,s.slots FROM pool_configuration_assignment a
+JOIN pool_configuration_board_intent b ON b.organization_id=a.organization_id AND b.installation_id=a.target_id AND b.device_id=a.device_id
+JOIN pool_configuration_group_snapshot s ON s.organization_id=b.organization_id AND s.device_id=b.device_id AND s.snapshot_id=b.group_snapshot_id
+WHERE a.organization_id=$1 AND a.target_kind='hashboard_installation' AND a.target_id=ANY($2::bigint[])
+ AND a.retired_at IS NULL AND a.operation_id IS NULL
+ AND s.configuration_id=a.configuration_id AND s.revision_id=a.revision_id
+`
+
+type ListPoolReadbackAdoptedSlotsParams struct {
+	OrganizationID  int64
+	InstallationIds []int64
+}
+
+type ListPoolReadbackAdoptedSlotsRow struct {
+	TargetID int64
+	Slots    json.RawMessage
+}
+
+func (q *Queries) ListPoolReadbackAdoptedSlots(ctx context.Context, arg ListPoolReadbackAdoptedSlotsParams) ([]ListPoolReadbackAdoptedSlotsRow, error) {
+	rows, err := q.query(ctx, q.listPoolReadbackAdoptedSlotsStmt, listPoolReadbackAdoptedSlots, arg.OrganizationID, pq.Array(arg.InstallationIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPoolReadbackAdoptedSlotsRow
+	for rows.Next() {
+		var i ListPoolReadbackAdoptedSlotsRow
+		if err := rows.Scan(&i.TargetID, &i.Slots); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPoolReadbackAssignments = `-- name: ListPoolReadbackAssignments :many
+SELECT a.organization_id, a.target_kind, a.target_id, a.device_id, a.configuration_id, a.revision_id, a.version, a.operation_id, a.retired_at, a.updated_at, a.adopted_at, a.inherited_worker_name,c.account_id FROM pool_configuration_assignment a
+JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
+WHERE a.organization_id=$1 AND
+ ((a.target_kind='hashboard_installation' AND a.target_id=ANY($2::bigint[]))
+ OR (a.target_kind='device' AND a.target_id=ANY($3::bigint[])))
+`
+
+type ListPoolReadbackAssignmentsParams struct {
+	OrganizationID  int64
+	InstallationIds []int64
+	DeviceIds       []int64
+}
+
+type ListPoolReadbackAssignmentsRow struct {
+	OrganizationID      int64
+	TargetKind          string
+	TargetID            int64
+	DeviceID            int64
+	ConfigurationID     string
+	RevisionID          string
+	Version             int64
+	OperationID         sql.NullString
+	RetiredAt           sql.NullTime
+	UpdatedAt           time.Time
+	AdoptedAt           sql.NullTime
+	InheritedWorkerName sql.NullString
+	AccountID           sql.NullInt64
+}
+
+func (q *Queries) ListPoolReadbackAssignments(ctx context.Context, arg ListPoolReadbackAssignmentsParams) ([]ListPoolReadbackAssignmentsRow, error) {
+	rows, err := q.query(ctx, q.listPoolReadbackAssignmentsStmt, listPoolReadbackAssignments, arg.OrganizationID, pq.Array(arg.InstallationIds), pq.Array(arg.DeviceIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPoolReadbackAssignmentsRow
+	for rows.Next() {
+		var i ListPoolReadbackAssignmentsRow
+		if err := rows.Scan(
+			&i.OrganizationID,
+			&i.TargetKind,
+			&i.TargetID,
+			&i.DeviceID,
+			&i.ConfigurationID,
+			&i.RevisionID,
+			&i.Version,
+			&i.OperationID,
+			&i.RetiredAt,
+			&i.UpdatedAt,
+			&i.AdoptedAt,
+			&i.InheritedWorkerName,
+			&i.AccountID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPoolReadbackBoundaries = `-- name: ListPoolReadbackBoundaries :many
+SELECT i.id AS installation_id,
+ NOT EXISTS(SELECT 1 FROM pool_lifecycle_transition l WHERE l.device_id=i.device_id
+  AND (l.asset_kind<>7 OR l.asset_id=i.hashboard_id)
+  AND l.state IN ('pending','ready','applying','failed','uncertain'))::boolean AS settled
+FROM hashboard_installation i WHERE i.device_id=$1 AND i.removed_at IS NULL
+`
+
+type ListPoolReadbackBoundariesRow struct {
+	InstallationID int64
+	Settled        sql.NullBool
+}
+
+func (q *Queries) ListPoolReadbackBoundaries(ctx context.Context, deviceID int64) ([]ListPoolReadbackBoundariesRow, error) {
+	rows, err := q.query(ctx, q.listPoolReadbackBoundariesStmt, listPoolReadbackBoundaries, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPoolReadbackBoundariesRow
+	for rows.Next() {
+		var i ListPoolReadbackBoundariesRow
+		if err := rows.Scan(&i.InstallationID, &i.Settled); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPoolReadbackInstallations = `-- name: ListPoolReadbackInstallations :many
 SELECT id FROM hashboard_installation WHERE device_id=$1 AND removed_at IS NULL ORDER BY id
 `
@@ -234,6 +470,117 @@ func (q *Queries) ListPoolReadbackInstallations(ctx context.Context, deviceID in
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPoolReadbackRevisions = `-- name: ListPoolReadbackRevisions :many
+SELECT r.revision_id, r.organization_id, r.configuration_id, r.number, r.slots, r.created_at FROM pool_configuration_revision r JOIN pool_configuration c
+ ON c.organization_id=r.organization_id AND c.configuration_id=r.configuration_id
+WHERE r.organization_id=$1 AND c.account_id IS NOT DISTINCT FROM $2::bigint
+ AND r.revision_id=ANY($3::text[])
+`
+
+type ListPoolReadbackRevisionsParams struct {
+	OrganizationID int64
+	AccountID      sql.NullInt64
+	RevisionIds    []string
+}
+
+func (q *Queries) ListPoolReadbackRevisions(ctx context.Context, arg ListPoolReadbackRevisionsParams) ([]PoolConfigurationRevision, error) {
+	rows, err := q.query(ctx, q.listPoolReadbackRevisionsStmt, listPoolReadbackRevisions, arg.OrganizationID, arg.AccountID, pq.Array(arg.RevisionIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PoolConfigurationRevision
+	for rows.Next() {
+		var i PoolConfigurationRevision
+		if err := rows.Scan(
+			&i.RevisionID,
+			&i.OrganizationID,
+			&i.ConfigurationID,
+			&i.Number,
+			&i.Slots,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPoolReadbackRuntimes = `-- name: ListPoolReadbackRuntimes :many
+SELECT d.id,d.device_identifier,COALESCE(d.worker_name,'')::text AS worker_name,
+ (d.worker_name IS NOT NULL)::boolean AS worker_name_set,COALESCE(d.mac_address,'')::text AS mac_address,
+ dd.id AS discovery_id,dd.driver_name,COALESCE(dd.manufacturer,'')::text AS manufacturer,COALESCE(dd.model,'')::text AS model,
+ dd.device_class,f.epoch,f.state,device_write_identity_keys(d.id)::text[] AS identity_keys
+FROM device d JOIN discovered_device dd ON dd.id=d.discovered_device_id AND dd.org_id=d.org_id
+JOIN device_write_fence f ON f.device_id=d.id AND f.organization_id=d.org_id
+WHERE d.org_id=$1 AND d.id=ANY($2::bigint[]) AND d.deleted_at IS NULL AND dd.deleted_at IS NULL
+`
+
+type ListPoolReadbackRuntimesParams struct {
+	OrgID     int64
+	DeviceIds []int64
+}
+
+type ListPoolReadbackRuntimesRow struct {
+	ID               int64
+	DeviceIdentifier string
+	WorkerName       string
+	WorkerNameSet    bool
+	MacAddress       string
+	DiscoveryID      int64
+	DriverName       string
+	Manufacturer     string
+	Model            string
+	DeviceClass      int32
+	Epoch            int64
+	State            string
+	IdentityKeys     []string
+}
+
+func (q *Queries) ListPoolReadbackRuntimes(ctx context.Context, arg ListPoolReadbackRuntimesParams) ([]ListPoolReadbackRuntimesRow, error) {
+	rows, err := q.query(ctx, q.listPoolReadbackRuntimesStmt, listPoolReadbackRuntimes, arg.OrgID, pq.Array(arg.DeviceIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPoolReadbackRuntimesRow
+	for rows.Next() {
+		var i ListPoolReadbackRuntimesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DeviceIdentifier,
+			&i.WorkerName,
+			&i.WorkerNameSet,
+			&i.MacAddress,
+			&i.DiscoveryID,
+			&i.DriverName,
+			&i.Manufacturer,
+			&i.Model,
+			&i.DeviceClass,
+			&i.Epoch,
+			&i.State,
+			pq.Array(&i.IdentityKeys),
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

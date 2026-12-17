@@ -619,6 +619,7 @@ type Querier interface {
 	// A ready active pair must hand off before cleanup, even if the standby is
 	// disconnected or readiness changed after the revocation decision.
 	DeleteFleetNodeHAPairForNode(ctx context.Context, arg DeleteFleetNodeHAPairForNodeParams) (int64, error)
+	DeleteHashboardReadback(ctx context.Context, installationID int64) error
 	DeleteHostedAccountSites(ctx context.Context, arg DeleteHostedAccountSitesParams) error
 	DeleteMinerCredentialsByDeviceIDAndOrgID(ctx context.Context, arg DeleteMinerCredentialsByDeviceIDAndOrgIDParams) (int64, error)
 	// Deletes miner credentials for devices that are being removed from the fleet.
@@ -1193,6 +1194,8 @@ type Querier interface {
 	GetPoolLifecycleTransition(ctx context.Context, transitionID uuid.UUID) (GetPoolLifecycleTransitionRow, error)
 	GetPoolOperationKey(ctx context.Context, arg GetPoolOperationKeyParams) (sql.NullInt64, error)
 	GetPoolReadbackController(ctx context.Context, id int64) (int64, error)
+	// Include assignment/work changes even when the physical binding is unchanged.
+	GetPoolReadbackSnapshot(ctx context.Context, deviceID int64) (json.RawMessage, error)
 	// Removal-specific preflight is stored in the shared immutable review target.
 	// The operation and target records own execution, progress and recovery.
 	GetPoolRemoval(ctx context.Context, arg GetPoolRemovalParams) (GetPoolRemovalRow, error)
@@ -1806,6 +1809,7 @@ type Querier interface {
 	ListHashboardHistory(ctx context.Context, arg ListHashboardHistoryParams) ([]ListHashboardHistoryRow, error)
 	ListHashboardModules(ctx context.Context, deviceID int64) ([]ListHashboardModulesRow, error)
 	ListHashboardPoolIntents(ctx context.Context, arg ListHashboardPoolIntentsParams) ([]HashboardPoolIntent, error)
+	ListHashboardReadbacks(ctx context.Context, arg ListHashboardReadbacksParams) ([]ListHashboardReadbacksRow, error)
 	ListHostMiningGroupPoolRevisions(ctx context.Context, organizationID int64) ([]HostedAccountPoolRevision, error)
 	ListHostReportingAccounts(ctx context.Context, arg ListHostReportingAccountsParams) ([]ListHostReportingAccountsRow, error)
 	// Host-only review rows, classified identically to the per-client counts. Labels
@@ -1986,7 +1990,12 @@ type Querier interface {
 	ListPoolGroupIntents(ctx context.Context, arg ListPoolGroupIntentsParams) ([]ListPoolGroupIntentsRow, error)
 	ListPoolGroupWork(ctx context.Context, arg ListPoolGroupWorkParams) ([]ListPoolGroupWorkRow, error)
 	ListPoolImportControllerBindings(ctx context.Context, organizationID int64) ([]ListPoolImportControllerBindingsRow, error)
+	ListPoolReadbackAdoptedSlots(ctx context.Context, arg ListPoolReadbackAdoptedSlotsParams) ([]ListPoolReadbackAdoptedSlotsRow, error)
+	ListPoolReadbackAssignments(ctx context.Context, arg ListPoolReadbackAssignmentsParams) ([]ListPoolReadbackAssignmentsRow, error)
+	ListPoolReadbackBoundaries(ctx context.Context, deviceID int64) ([]ListPoolReadbackBoundariesRow, error)
 	ListPoolReadbackInstallations(ctx context.Context, deviceID int64) ([]int64, error)
+	ListPoolReadbackRevisions(ctx context.Context, arg ListPoolReadbackRevisionsParams) ([]PoolConfigurationRevision, error)
+	ListPoolReadbackRuntimes(ctx context.Context, arg ListPoolReadbackRuntimesParams) ([]ListPoolReadbackRuntimesRow, error)
 	ListPoolSelectionBoards(ctx context.Context, arg ListPoolSelectionBoardsParams) ([]ListPoolSelectionBoardsRow, error)
 	ListPoolSelectionModules(ctx context.Context, arg ListPoolSelectionModulesParams) ([]ListPoolSelectionModulesRow, error)
 	ListPools(ctx context.Context, orgID int64) ([]Pool, error)

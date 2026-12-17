@@ -759,6 +759,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.deleteFleetNodeHAPairForNodeStmt, err = db.PrepareContext(ctx, deleteFleetNodeHAPairForNode); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteFleetNodeHAPairForNode: %w", err)
 	}
+	if q.deleteHashboardReadbackStmt, err = db.PrepareContext(ctx, deleteHashboardReadback); err != nil {
+		return nil, fmt.Errorf("error preparing query DeleteHashboardReadback: %w", err)
+	}
 	if q.deleteHostedAccountSitesStmt, err = db.PrepareContext(ctx, deleteHostedAccountSites); err != nil {
 		return nil, fmt.Errorf("error preparing query DeleteHostedAccountSites: %w", err)
 	}
@@ -1671,6 +1674,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getPoolReadbackControllerStmt, err = db.PrepareContext(ctx, getPoolReadbackController); err != nil {
 		return nil, fmt.Errorf("error preparing query GetPoolReadbackController: %w", err)
 	}
+	if q.getPoolReadbackSnapshotStmt, err = db.PrepareContext(ctx, getPoolReadbackSnapshot); err != nil {
+		return nil, fmt.Errorf("error preparing query GetPoolReadbackSnapshot: %w", err)
+	}
 	if q.getPoolRemovalStmt, err = db.PrepareContext(ctx, getPoolRemoval); err != nil {
 		return nil, fmt.Errorf("error preparing query GetPoolRemoval: %w", err)
 	}
@@ -2361,6 +2367,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listHashboardPoolIntentsStmt, err = db.PrepareContext(ctx, listHashboardPoolIntents); err != nil {
 		return nil, fmt.Errorf("error preparing query ListHashboardPoolIntents: %w", err)
 	}
+	if q.listHashboardReadbacksStmt, err = db.PrepareContext(ctx, listHashboardReadbacks); err != nil {
+		return nil, fmt.Errorf("error preparing query ListHashboardReadbacks: %w", err)
+	}
 	if q.listHostMiningGroupPoolRevisionsStmt, err = db.PrepareContext(ctx, listHostMiningGroupPoolRevisions); err != nil {
 		return nil, fmt.Errorf("error preparing query ListHostMiningGroupPoolRevisions: %w", err)
 	}
@@ -2592,8 +2601,23 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listPoolImportControllerBindingsStmt, err = db.PrepareContext(ctx, listPoolImportControllerBindings); err != nil {
 		return nil, fmt.Errorf("error preparing query ListPoolImportControllerBindings: %w", err)
 	}
+	if q.listPoolReadbackAdoptedSlotsStmt, err = db.PrepareContext(ctx, listPoolReadbackAdoptedSlots); err != nil {
+		return nil, fmt.Errorf("error preparing query ListPoolReadbackAdoptedSlots: %w", err)
+	}
+	if q.listPoolReadbackAssignmentsStmt, err = db.PrepareContext(ctx, listPoolReadbackAssignments); err != nil {
+		return nil, fmt.Errorf("error preparing query ListPoolReadbackAssignments: %w", err)
+	}
+	if q.listPoolReadbackBoundariesStmt, err = db.PrepareContext(ctx, listPoolReadbackBoundaries); err != nil {
+		return nil, fmt.Errorf("error preparing query ListPoolReadbackBoundaries: %w", err)
+	}
 	if q.listPoolReadbackInstallationsStmt, err = db.PrepareContext(ctx, listPoolReadbackInstallations); err != nil {
 		return nil, fmt.Errorf("error preparing query ListPoolReadbackInstallations: %w", err)
+	}
+	if q.listPoolReadbackRevisionsStmt, err = db.PrepareContext(ctx, listPoolReadbackRevisions); err != nil {
+		return nil, fmt.Errorf("error preparing query ListPoolReadbackRevisions: %w", err)
+	}
+	if q.listPoolReadbackRuntimesStmt, err = db.PrepareContext(ctx, listPoolReadbackRuntimes); err != nil {
+		return nil, fmt.Errorf("error preparing query ListPoolReadbackRuntimes: %w", err)
 	}
 	if q.listPoolSelectionBoardsStmt, err = db.PrepareContext(ctx, listPoolSelectionBoards); err != nil {
 		return nil, fmt.Errorf("error preparing query ListPoolSelectionBoards: %w", err)
@@ -5376,6 +5400,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing deleteFleetNodeHAPairForNodeStmt: %w", cerr)
 		}
 	}
+	if q.deleteHashboardReadbackStmt != nil {
+		if cerr := q.deleteHashboardReadbackStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing deleteHashboardReadbackStmt: %w", cerr)
+		}
+	}
 	if q.deleteHostedAccountSitesStmt != nil {
 		if cerr := q.deleteHostedAccountSitesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing deleteHostedAccountSitesStmt: %w", cerr)
@@ -6896,6 +6925,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getPoolReadbackControllerStmt: %w", cerr)
 		}
 	}
+	if q.getPoolReadbackSnapshotStmt != nil {
+		if cerr := q.getPoolReadbackSnapshotStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getPoolReadbackSnapshotStmt: %w", cerr)
+		}
+	}
 	if q.getPoolRemovalStmt != nil {
 		if cerr := q.getPoolRemovalStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getPoolRemovalStmt: %w", cerr)
@@ -8046,6 +8080,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listHashboardPoolIntentsStmt: %w", cerr)
 		}
 	}
+	if q.listHashboardReadbacksStmt != nil {
+		if cerr := q.listHashboardReadbacksStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listHashboardReadbacksStmt: %w", cerr)
+		}
+	}
 	if q.listHostMiningGroupPoolRevisionsStmt != nil {
 		if cerr := q.listHostMiningGroupPoolRevisionsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listHostMiningGroupPoolRevisionsStmt: %w", cerr)
@@ -8431,9 +8470,34 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listPoolImportControllerBindingsStmt: %w", cerr)
 		}
 	}
+	if q.listPoolReadbackAdoptedSlotsStmt != nil {
+		if cerr := q.listPoolReadbackAdoptedSlotsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listPoolReadbackAdoptedSlotsStmt: %w", cerr)
+		}
+	}
+	if q.listPoolReadbackAssignmentsStmt != nil {
+		if cerr := q.listPoolReadbackAssignmentsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listPoolReadbackAssignmentsStmt: %w", cerr)
+		}
+	}
+	if q.listPoolReadbackBoundariesStmt != nil {
+		if cerr := q.listPoolReadbackBoundariesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listPoolReadbackBoundariesStmt: %w", cerr)
+		}
+	}
 	if q.listPoolReadbackInstallationsStmt != nil {
 		if cerr := q.listPoolReadbackInstallationsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listPoolReadbackInstallationsStmt: %w", cerr)
+		}
+	}
+	if q.listPoolReadbackRevisionsStmt != nil {
+		if cerr := q.listPoolReadbackRevisionsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listPoolReadbackRevisionsStmt: %w", cerr)
+		}
+	}
+	if q.listPoolReadbackRuntimesStmt != nil {
+		if cerr := q.listPoolReadbackRuntimesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listPoolReadbackRuntimesStmt: %w", cerr)
 		}
 	}
 	if q.listPoolSelectionBoardsStmt != nil {
@@ -11305,6 +11369,7 @@ type Queries struct {
 	deleteFleetNodeCredentialsStmt                              *sql.Stmt
 	deleteFleetNodeDevicePairingsStmt                           *sql.Stmt
 	deleteFleetNodeHAPairForNodeStmt                            *sql.Stmt
+	deleteHashboardReadbackStmt                                 *sql.Stmt
 	deleteHostedAccountSitesStmt                                *sql.Stmt
 	deleteMinerCredentialsByDeviceIDAndOrgIDStmt                *sql.Stmt
 	deleteMinerCredentialsForDeviceIdentifiersStmt              *sql.Stmt
@@ -11609,6 +11674,7 @@ type Queries struct {
 	getPoolLifecycleTransitionStmt                              *sql.Stmt
 	getPoolOperationKeyStmt                                     *sql.Stmt
 	getPoolReadbackControllerStmt                               *sql.Stmt
+	getPoolReadbackSnapshotStmt                                 *sql.Stmt
 	getPoolRemovalStmt                                          *sql.Stmt
 	getPortalPoolRequestStmt                                    *sql.Stmt
 	getPreferredContainerPoolPolicyStmt                         *sql.Stmt
@@ -11839,6 +11905,7 @@ type Queries struct {
 	listHashboardHistoryStmt                                    *sql.Stmt
 	listHashboardModulesStmt                                    *sql.Stmt
 	listHashboardPoolIntentsStmt                                *sql.Stmt
+	listHashboardReadbacksStmt                                  *sql.Stmt
 	listHostMiningGroupPoolRevisionsStmt                        *sql.Stmt
 	listHostReportingAccountsStmt                               *sql.Stmt
 	listHostedAccountAllocationDiscrepanciesStmt                *sql.Stmt
@@ -11916,7 +11983,12 @@ type Queries struct {
 	listPoolGroupIntentsStmt                                    *sql.Stmt
 	listPoolGroupWorkStmt                                       *sql.Stmt
 	listPoolImportControllerBindingsStmt                        *sql.Stmt
+	listPoolReadbackAdoptedSlotsStmt                            *sql.Stmt
+	listPoolReadbackAssignmentsStmt                             *sql.Stmt
+	listPoolReadbackBoundariesStmt                              *sql.Stmt
 	listPoolReadbackInstallationsStmt                           *sql.Stmt
+	listPoolReadbackRevisionsStmt                               *sql.Stmt
+	listPoolReadbackRuntimesStmt                                *sql.Stmt
 	listPoolSelectionBoardsStmt                                 *sql.Stmt
 	listPoolSelectionModulesStmt                                *sql.Stmt
 	listPoolsStmt                                               *sql.Stmt
@@ -12685,6 +12757,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		deleteFleetNodeCredentialsStmt:                              q.deleteFleetNodeCredentialsStmt,
 		deleteFleetNodeDevicePairingsStmt:                           q.deleteFleetNodeDevicePairingsStmt,
 		deleteFleetNodeHAPairForNodeStmt:                            q.deleteFleetNodeHAPairForNodeStmt,
+		deleteHashboardReadbackStmt:                                 q.deleteHashboardReadbackStmt,
 		deleteHostedAccountSitesStmt:                                q.deleteHostedAccountSitesStmt,
 		deleteMinerCredentialsByDeviceIDAndOrgIDStmt:                q.deleteMinerCredentialsByDeviceIDAndOrgIDStmt,
 		deleteMinerCredentialsForDeviceIdentifiersStmt:              q.deleteMinerCredentialsForDeviceIdentifiersStmt,
@@ -12989,6 +13062,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getPoolLifecycleTransitionStmt:                              q.getPoolLifecycleTransitionStmt,
 		getPoolOperationKeyStmt:                                     q.getPoolOperationKeyStmt,
 		getPoolReadbackControllerStmt:                               q.getPoolReadbackControllerStmt,
+		getPoolReadbackSnapshotStmt:                                 q.getPoolReadbackSnapshotStmt,
 		getPoolRemovalStmt:                                          q.getPoolRemovalStmt,
 		getPortalPoolRequestStmt:                                    q.getPortalPoolRequestStmt,
 		getPreferredContainerPoolPolicyStmt:                         q.getPreferredContainerPoolPolicyStmt,
@@ -13219,6 +13293,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listHashboardHistoryStmt:                                    q.listHashboardHistoryStmt,
 		listHashboardModulesStmt:                                    q.listHashboardModulesStmt,
 		listHashboardPoolIntentsStmt:                                q.listHashboardPoolIntentsStmt,
+		listHashboardReadbacksStmt:                                  q.listHashboardReadbacksStmt,
 		listHostMiningGroupPoolRevisionsStmt:                        q.listHostMiningGroupPoolRevisionsStmt,
 		listHostReportingAccountsStmt:                               q.listHostReportingAccountsStmt,
 		listHostedAccountAllocationDiscrepanciesStmt:                q.listHostedAccountAllocationDiscrepanciesStmt,
@@ -13296,7 +13371,12 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listPoolGroupIntentsStmt:                                    q.listPoolGroupIntentsStmt,
 		listPoolGroupWorkStmt:                                       q.listPoolGroupWorkStmt,
 		listPoolImportControllerBindingsStmt:                        q.listPoolImportControllerBindingsStmt,
+		listPoolReadbackAdoptedSlotsStmt:                            q.listPoolReadbackAdoptedSlotsStmt,
+		listPoolReadbackAssignmentsStmt:                             q.listPoolReadbackAssignmentsStmt,
+		listPoolReadbackBoundariesStmt:                              q.listPoolReadbackBoundariesStmt,
 		listPoolReadbackInstallationsStmt:                           q.listPoolReadbackInstallationsStmt,
+		listPoolReadbackRevisionsStmt:                               q.listPoolReadbackRevisionsStmt,
+		listPoolReadbackRuntimesStmt:                                q.listPoolReadbackRuntimesStmt,
 		listPoolSelectionBoardsStmt:                                 q.listPoolSelectionBoardsStmt,
 		listPoolSelectionModulesStmt:                                q.listPoolSelectionModulesStmt,
 		listPoolsStmt:                                               q.listPoolsStmt,

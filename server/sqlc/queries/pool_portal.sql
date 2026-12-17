@@ -60,3 +60,66 @@ SELECT EXISTS(SELECT 1 FROM pool_hashboard_readback
  WHERE organization_id=$1 AND installation_id=$2 AND account_id=$3
  AND assignment_version=$4 AND configuration_id=$5
  AND binding IS DISTINCT FROM pool_hashboard_readback_binding(installation_id))::boolean;
+
+-- name: GetPoolReadbackSnapshot :one
+-- Include assignment/work changes even when the physical binding is unchanged.
+SELECT jsonb_build_array(
+ (SELECT jsonb_agg(jsonb_build_array(i.id,pool_hashboard_readback_binding(i.id)) ORDER BY i.id)
+  FROM hashboard_installation i WHERE i.device_id=$1 AND i.removed_at IS NULL),
+ (SELECT jsonb_agg(to_jsonb(a) ORDER BY a.target_kind,a.target_id)
+  FROM pool_configuration_assignment a WHERE a.device_id=$1 AND a.retired_at IS NULL),
+ (SELECT jsonb_agg(to_jsonb(w) ORDER BY w.operation_id,w.target_kind,w.target_id)
+  FROM pool_configuration_operation_target w JOIN pool_configuration_assignment a
+   ON a.organization_id=w.organization_id AND a.target_kind=w.target_kind AND a.target_id=w.target_id
+  WHERE a.device_id=$1 AND a.retired_at IS NULL AND w.operation_id=a.operation_id AND w.assignment_version=a.version),
+ (SELECT jsonb_agg(to_jsonb(l) ORDER BY l.transition_id)
+  FROM pool_lifecycle_transition l WHERE l.device_id=$1 AND l.state<>'superseded')
+)::jsonb AS snapshot;
+
+-- name: ListPoolReadbackBoundaries :many
+SELECT i.id AS installation_id,
+ NOT EXISTS(SELECT 1 FROM pool_lifecycle_transition l WHERE l.device_id=i.device_id
+  AND (l.asset_kind<>7 OR l.asset_id=i.hashboard_id)
+  AND l.state IN ('pending','ready','applying','failed','uncertain'))::boolean AS settled
+FROM hashboard_installation i WHERE i.device_id=$1 AND i.removed_at IS NULL;
+
+-- name: DeleteHashboardReadback :exec
+DELETE FROM pool_hashboard_readback WHERE installation_id=$1;
+
+-- name: ListPoolReadbackAssignments :many
+SELECT a.*,c.account_id FROM pool_configuration_assignment a
+JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
+WHERE a.organization_id=$1 AND
+ ((a.target_kind='hashboard_installation' AND a.target_id=ANY(sqlc.arg(installation_ids)::bigint[]))
+ OR (a.target_kind='device' AND a.target_id=ANY(sqlc.arg(device_ids)::bigint[])));
+
+-- name: ListHashboardReadbacks :many
+SELECT sqlc.embed(r), COALESCE(r.binding=pool_hashboard_readback_binding(r.installation_id),false)::boolean AS binding_valid
+FROM pool_hashboard_readback r JOIN hashboard_installation i ON i.id=r.installation_id
+WHERE r.organization_id=$1 AND r.account_id=$2 AND r.installation_id=ANY(sqlc.arg(installation_ids)::bigint[])
+ AND NOT EXISTS(SELECT 1 FROM pool_lifecycle_transition l WHERE l.device_id=i.device_id
+  AND (l.asset_kind<>7 OR l.asset_id=i.hashboard_id)
+  AND l.state IN ('pending','ready','applying','failed','uncertain'));
+
+-- name: ListPoolReadbackRevisions :many
+SELECT r.* FROM pool_configuration_revision r JOIN pool_configuration c
+ ON c.organization_id=r.organization_id AND c.configuration_id=r.configuration_id
+WHERE r.organization_id=$1 AND c.account_id IS NOT DISTINCT FROM sqlc.narg(account_id)::bigint
+ AND r.revision_id=ANY(sqlc.arg(revision_ids)::text[]);
+
+-- name: ListPoolReadbackAdoptedSlots :many
+SELECT a.target_id,s.slots FROM pool_configuration_assignment a
+JOIN pool_configuration_board_intent b ON b.organization_id=a.organization_id AND b.installation_id=a.target_id AND b.device_id=a.device_id
+JOIN pool_configuration_group_snapshot s ON s.organization_id=b.organization_id AND s.device_id=b.device_id AND s.snapshot_id=b.group_snapshot_id
+WHERE a.organization_id=$1 AND a.target_kind='hashboard_installation' AND a.target_id=ANY(sqlc.arg(installation_ids)::bigint[])
+ AND a.retired_at IS NULL AND a.operation_id IS NULL
+ AND s.configuration_id=a.configuration_id AND s.revision_id=a.revision_id;
+
+-- name: ListPoolReadbackRuntimes :many
+SELECT d.id,d.device_identifier,COALESCE(d.worker_name,'')::text AS worker_name,
+ (d.worker_name IS NOT NULL)::boolean AS worker_name_set,COALESCE(d.mac_address,'')::text AS mac_address,
+ dd.id AS discovery_id,dd.driver_name,COALESCE(dd.manufacturer,'')::text AS manufacturer,COALESCE(dd.model,'')::text AS model,
+ dd.device_class,f.epoch,f.state,device_write_identity_keys(d.id)::text[] AS identity_keys
+FROM device d JOIN discovered_device dd ON dd.id=d.discovered_device_id AND dd.org_id=d.org_id
+JOIN device_write_fence f ON f.device_id=d.id AND f.organization_id=d.org_id
+WHERE d.org_id=$1 AND d.id=ANY(sqlc.arg(device_ids)::bigint[]) AND d.deleted_at IS NULL AND dd.deleted_at IS NULL;
