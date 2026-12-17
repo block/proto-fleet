@@ -44,6 +44,38 @@ test("treats blank supply serial numbers as missing in both faults and hardware"
   expect(fault.source!.modulePosition!.serial).toBe(psu.serialNumber);
 });
 
+test("uses the latest thermal state when only one board identifies the supply", () => {
+  const response = wire([
+    [
+      {
+        psuIdentity: { serial: " PSU1 " },
+        health: {
+          timestamp,
+          psuThermal: { thermalStateValid: true, thermalStateAgeMs: 10_000, overTemperatureFault: true },
+        },
+      },
+      { health: { timestamp, psuThermal: { thermalStateValid: true, thermalStateAgeMs: 1_000 } } },
+    ],
+  ]);
+  expect(visibleMinerErrors(toErrorObservations(response, "ct1"), at)).toEqual([]);
+});
+
+test("groups reports with and without a serial when only one supply is identified", () => {
+  const response = wire([
+    [
+      { health: { timestamp, warnings: [{ cause: supply }] } },
+      { psuIdentity: { serial: " PSU1 " }, health: { timestamp, errors: [{ cause: supply }] } },
+    ],
+  ]);
+  expect(toErrorObservations(response, "ct1").reports).toMatchObject([
+    {
+      source: { modulePosition: { serial: "PSU1" } },
+      severity: "critical",
+      reportedBy: [{ label: "Board 1" }, { label: "Board 2" }],
+    },
+  ]);
+});
+
 test("keeps reports and thermal readings separate when boards disagree on the supply serial", () => {
   const response = wire([
     [

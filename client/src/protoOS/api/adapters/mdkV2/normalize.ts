@@ -30,7 +30,7 @@ import {
   V2PoolConnState,
   V2Severity,
 } from "./generated/generatedApi";
-import { modulePsuRef, normalizeModulePsu, psuSerial, psuThermalState } from "./modulePsu";
+import { modulePsuIdentity, modulePsuRef, normalizeModulePsu, psuSerial, psuThermalState } from "./modulePsu";
 import { groupPsuErrors, isPsuFaultCause, psuFaultId } from "./modulePsuErrors";
 import {
   asAsicId,
@@ -978,6 +978,13 @@ export const toErrorObservations = (
   const containerId = ct1ContainerId(deviceId);
   const boards = flattenBoards(wire, containerId);
   const byModule = groupBoards(boards, (entry) => entry.moduleId);
+  // A board can omit the serial. Use the shared identity only if the other boards agree.
+  const reportSerial = (entry: BoardEntry) => {
+    const serial = psuSerial(entry.board);
+    if (serial || !entry.moduleId) return serial;
+    const members = byModule.get(entry.moduleId) ?? [];
+    return modulePsuIdentity(members.map(({ board }) => board))?.serial?.trim() || undefined;
+  };
   const psuSource = (entry: BoardEntry, moduleId: ModuleId): ErrorSourceLocator => {
     const members = byModule.get(moduleId) ?? [];
     return {
@@ -985,7 +992,7 @@ export const toErrorObservations = (
       slot: 1,
       modulePosition: {
         originalRef: modulePsuRef(moduleId),
-        serial: psuSerial(entry.board),
+        serial: reportSerial(entry),
         tankId: entry.tankId,
         slot: entry.module,
         boardIds: members.map((board) => board.hashboardId),
@@ -1055,7 +1062,7 @@ export const toErrorObservations = (
   for (const [moduleId, entries] of byModule) {
     if (!moduleId) continue;
     const component = modulePsuRef(moduleId);
-    for (const [serial, reporters] of groupBoards(entries, ({ board }) => psuSerial(board))) {
+    for (const [serial, reporters] of groupBoards(entries, reportSerial)) {
       const samples = reporters.flatMap(({ board }) => psuThermalState(board));
       if (samples.some((sample) => sample.health === "fault" || sample.health === "degraded")) {
         thermal.push({

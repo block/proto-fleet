@@ -48,7 +48,7 @@ function thermalHealth(value: V2PsuThermalHealth): PsuThermalObservation["health
 
 export const psuSerial = (board: V2Hashboard) => board.psuIdentity?.serial?.trim() || undefined;
 
-function modulePsuIdentity(boards: V2Hashboard[]): V2Hashboard["psuIdentity"] {
+export function modulePsuIdentity(boards: V2Hashboard[]): V2Hashboard["psuIdentity"] {
   // Conflicting serials confirm a supply is present but cannot identify it.
   if (new Set(boards.map(psuSerial).filter(Boolean)).size > 1) return {};
   return (boards.find(psuSerial) ?? boards.find((board) => board.psuIdentity))?.psuIdentity;
