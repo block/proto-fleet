@@ -3,11 +3,13 @@ import { type ReactNode, useCallback, useEffect, useMemo } from "react";
 import { usePoolConfigurationClient, usePoolConfigurationPermissions } from "./api";
 import { PoolAssignmentsContext } from "./assignmentContext";
 import { usePoolAssignmentProgress } from "./assignmentProgress";
+import { poolNeedsRecovery } from "./status";
 import { poolTargetKey, useDevicePoolReadings, usesDevicePoolReadback } from "./useDevicePoolReadings";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import { ACCOUNT_READ_TIMEOUT_MS } from "@/protoFleet/features/hostedAccounts/api";
 import { useAccountQuery } from "@/protoFleet/features/hostedAccounts/useAccountQuery";
 import { useFleetStore } from "@/protoFleet/store";
+import { timestampToMilliseconds } from "@/protoFleet/utils/timestamp";
 
 // Fetch once per visible table page, never once per row. Account/session changes
 // discard the previous scope's response through useAccountQuery's load identity.
@@ -116,7 +118,21 @@ export const PoolAssignments = ({
     () =>
       query.data?.response.assignments.map((a) => {
         const check = usesDevicePoolReadback(a) && reported.readings[poolTargetKey(a)];
-        return check ? { ...a, state: check.state, resultCode: check.resultCode } : a;
+        if (
+          check &&
+          check.checkedAt &&
+          a.updatedAt &&
+          timestampToMilliseconds(a.updatedAt, "exact") > timestampToMilliseconds(check.checkedAt, "exact")
+        )
+          return a;
+        return check
+          ? {
+              ...a,
+              state: check.state,
+              resultCode: !check.readbackAvailable && poolNeedsRecovery(a) ? a.resultCode : check.resultCode,
+              updatedAt: check.checkedAt ?? a.updatedAt,
+            }
+          : a;
       }) ?? [],
     [query.data, reported.readings],
   );

@@ -104,42 +104,9 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 			}
 			var desired []dto.MiningPool
 			if configID != "" {
-				revision, err := q.GetPoolConfigurationRevision(ctx, sqlc.GetPoolConfigurationRevisionParams{OrganizationID: p.Scope.OrganizationID, AccountID: a.AccountID, ConfigurationID: a.ConfigurationID, RevisionID: a.RevisionID})
+				desired, result.Expected, err = c.expectedPools(ctx, q, p, target, runtime, a)
 				if err != nil {
 					return err
-				}
-				slots, err := poolconfigurations.DecodeSlots(revision.Slots)
-				if err != nil {
-					return err
-				}
-				if target.Kind == poolconfigurations.TargetInstallation && !a.OperationID.Valid {
-					frozen, err := q.GetAdoptedPoolBoardSnapshot(ctx, sqlc.GetAdoptedPoolBoardSnapshotParams{OrganizationID: p.Scope.OrganizationID, TargetID: target.ID})
-					if err != nil && !errors.Is(err, sql.ErrNoRows) {
-						return err
-					}
-					if err == nil {
-						slots, err = poolconfigurations.DecodeSlots(frozen)
-						if err != nil {
-							return err
-						}
-					}
-				}
-				workerID, workerName, err := c.reviewer.WorkerInputs(ctx, q, p.Scope, target, runtime)
-				if err != nil {
-					return err
-				}
-				desired = make([]dto.MiningPool, len(slots))
-				for i, slot := range slots {
-					username, err := poolconfigurations.RenderWorker(slot.Username, slot.WorkerTemplate, workerID, workerName)
-					if err != nil {
-						return err
-					}
-					password, err := c.secrets.Decrypt(slot.PasswordCiphertext)
-					if err != nil {
-						return fleeterror.NewInternalError("configuration credential unavailable")
-					}
-					desired[i] = dto.MiningPool{Priority: uint32(i), URL: slot.URL, Username: username, Password: string(password)}                  // #nosec G115 -- configuration has at most three pools.
-					result.Expected = append(result.Expected, poolconfigurations.PoolReading{Priority: int32(i), URL: slot.URL, Username: username}) // #nosec G115 -- at most three pools.
 				}
 			}
 			err = c.writes.WithBindingObservation(ctx, target.DeviceID, func(sqlc.Querier) error { return nil }, func(ctx context.Context) error {
@@ -221,15 +188,12 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 				result.CheckedAt = time.Now()
 				return nil
 			}
-			conflict := devicewrite.RequireNoConflictingPoolWrites(ctx, q, p.Scope.OrganizationID, target.DeviceID)
-			if conflict != nil {
-				if !fleeterror.IsFailedPreconditionError(conflict) {
-					return conflict
-				}
-				if result.State != resultDifferent {
-					result.State = resultUnverified
-				}
-				result.ResultCode = "write_uncertain"
+			writeStatus, err := poolReadbackWriteStatus(ctx, q, p.Scope.OrganizationID, target.DeviceID)
+			if err != nil {
+				return err
+			}
+			if writeStatus != "" {
+				result.ResultCode = writeStatus
 			}
 			if result.ResultCode == codeReadbackUnavailable {
 				result.ResultCode = "check_unavailable"
@@ -296,4 +260,69 @@ func reportedBoardPools(observed sdk.MiningGroupResult, mac string) boardPoolRea
 	slices.SortFunc(result.Pools, func(a, b poolconfigurations.PoolReading) int { return int(a.Priority) - int(b.Priority) })
 	result.Available = found == 1
 	return result
+}
+
+// expectedPools uses the same revision and worker-name inputs for manual and automatic checks.
+func (c *Checker) expectedPools(ctx context.Context, q sqlc.Querier, p poolconfigurations.Principal, target poolconfigurations.AssignmentTarget, runtime sqlc.GetPoolConfigurationRuntimeRow, a sqlc.GetPoolConfigurationAssignmentRow) ([]dto.MiningPool, []poolconfigurations.PoolReading, error) {
+	var expected []poolconfigurations.PoolReading
+	revision, err := q.GetPoolConfigurationRevision(ctx, sqlc.GetPoolConfigurationRevisionParams{OrganizationID: p.Scope.OrganizationID, AccountID: a.AccountID, ConfigurationID: a.ConfigurationID, RevisionID: a.RevisionID})
+	if err != nil {
+		return nil, nil, err
+	}
+	slots, err := poolconfigurations.DecodeSlots(revision.Slots)
+	if err != nil {
+		return nil, nil, err
+	}
+	if target.Kind == poolconfigurations.TargetInstallation && !a.OperationID.Valid {
+		frozen, err := q.GetAdoptedPoolBoardSnapshot(ctx, sqlc.GetAdoptedPoolBoardSnapshotParams{OrganizationID: p.Scope.OrganizationID, TargetID: target.ID})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, nil, err
+		}
+		if err == nil {
+			slots, err = poolconfigurations.DecodeSlots(frozen)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+	workerID, workerName, err := c.reviewer.WorkerInputs(ctx, q, p.Scope, target, runtime)
+	if err != nil {
+		return nil, nil, err
+	}
+	desired := make([]dto.MiningPool, len(slots))
+	for i, slot := range slots {
+		username, err := poolconfigurations.RenderWorker(slot.Username, slot.WorkerTemplate, workerID, workerName)
+		if err != nil {
+			return nil, nil, err
+		}
+		password, err := c.secrets.Decrypt(slot.PasswordCiphertext)
+		if err != nil {
+			return nil, nil, fleeterror.NewInternalError("configuration credential unavailable")
+		}
+		desired[i] = dto.MiningPool{Priority: uint32(i), URL: slot.URL, Username: username, Password: string(password)}    // #nosec G115 -- configuration has at most three pools.
+		expected = append(expected, poolconfigurations.PoolReading{Priority: int32(i), URL: slot.URL, Username: username}) // #nosec G115 -- at most three pools.
+	}
+	return desired, expected, nil
+}
+
+// A queued or running command is still progressing. Unknown delivery needs
+// recovery; neither case changes the settings comparison or releases a fence.
+func poolReadbackWriteStatus(ctx context.Context, q sqlc.Querier, organizationID, deviceID int64) (string, error) {
+	conflict := devicewrite.RequireNoConflictingPoolWrites(ctx, q, organizationID, deviceID)
+	if conflict == nil {
+		return "", nil
+	}
+	if !fleeterror.IsFailedPreconditionError(conflict) {
+		return "", conflict
+	}
+	attempts, err := q.ListUnresolvedDeviceWriteAttempts(ctx, sqlc.ListUnresolvedDeviceWriteAttemptsParams{OrganizationID: organizationID, DeviceID: deviceID})
+	if err != nil {
+		return "", err
+	}
+	for _, attempt := range attempts {
+		if attempt.Status == "unknown" && devicewrite.MayAffectPools(attempt.OperationKind, attempt.CommandType) {
+			return "write_uncertain", nil
+		}
+	}
+	return "update_in_progress", nil
 }

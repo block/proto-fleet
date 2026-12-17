@@ -12,6 +12,7 @@ import {
 } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import type { HashboardSlot } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { BoardPoolConfigurationCell } from "@/protoFleet/features/poolConfigurations/BoardPoolConfigurationCell";
+import { PoolRecoveryStatus } from "@/protoFleet/features/poolConfigurations/PoolRecoveryStatus";
 import { useTemperatureUnit } from "@/protoFleet/store";
 import ComponentMetadata from "@/shared/components/StatusModal/ComponentMetadata";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
@@ -131,10 +132,17 @@ export function HashboardCell({
       if (board.isolated)
         return (
           <span className="flex gap-2">
-            <ModuleStatus state={board.state} /> · Isolated
+            <PoolRecoveryStatus hashboardId={board.hashboardId}>
+              <ModuleStatus state={board.state} />
+            </PoolRecoveryStatus>{" "}
+            · Isolated
           </span>
         );
-      return <ModuleStatus state={board.state} />;
+      return (
+        <PoolRecoveryStatus hashboardId={board.hashboardId}>
+          <ModuleStatus state={board.state} />
+        </PoolRecoveryStatus>
+      );
     case "hashrate":
       return <span>{formatHashrateOrDash(board?.hashrateHs === undefined ? null : board.hashrateHs / 1e12)}</span>;
     case "power":

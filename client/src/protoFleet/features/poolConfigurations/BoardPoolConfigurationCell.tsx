@@ -1,7 +1,7 @@
 import { useSavedPoolAssignments } from "./assignmentContext";
 import { usePoolAssignmentProgress } from "./assignmentProgress";
 import { PoolStatus } from "./PoolStatus";
-import { poolUpdateStatus } from "./status";
+import { poolConfigurationStatus } from "./status";
 import { useAccountScope } from "@/protoFleet/features/hostedAccounts/AccountScope";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
@@ -27,7 +27,7 @@ export const BoardPoolConfigurationCell = ({ moduleId, hashboardId }: { moduleId
     ) ?? [];
   const local = saved?.readable && job && (saved.loadedAt ?? 0) <= job.acceptedAt;
   const assigned = rows.filter((row) => row.configurationId);
-  const statuses = rows.map(poolUpdateStatus);
+  const statuses = rows.map(poolConfigurationStatus);
   const same = statuses.every((status) => status === statuses[0]);
   const verified = rows.length > 0 && statuses.every((status) => status === "Verified");
   const mixed = rows.some((row) => row.configurationId !== rows[0]?.configurationId);
@@ -50,9 +50,11 @@ export const BoardPoolConfigurationCell = ({ moduleId, hashboardId }: { moduleId
             ? "Verified"
             : same
               ? statuses[0]
-              : statuses.every((status) => status === "Verified" || status === "Updating…")
+              : statuses.includes("Updating…")
                 ? "Updating…"
-                : "Needs attention";
+                : statuses.includes("Settings differ")
+                  ? "Settings differ"
+                  : "Not verified";
   return (
     <PoolStatus
       status={status}

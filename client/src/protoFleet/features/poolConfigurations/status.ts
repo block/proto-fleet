@@ -5,6 +5,7 @@ type Result = Pick<OperationTarget, "state" | "resultCode">;
 
 export const poolUpdateStatus = ({ state, resultCode }: Result): string => {
   if (state === "superseded") return "Replaced by a newer update";
+  if (resultCode === "update_in_progress") return "Updating…";
   if (state === "different") return "Settings differ";
   if (resultCode === "write_uncertain") return "Not verified";
   if (resultCode === "interrupted") return "Update failed";
@@ -28,6 +29,18 @@ export const poolUpdateStatus = ({ state, resultCode }: Result): string => {
   );
 };
 
+// Live configuration status is independent of the last update outcome.
+export const poolConfigurationStatus = ({
+  state,
+  resultCode,
+  configurationId,
+}: Result & { configurationId?: string }): string => {
+  if (resultCode === "update_in_progress") return "Updating…";
+  if (state === "unavailable" && configurationId) return "Not verified";
+  if (["failed", "uncertain", "superseded"].includes(state)) return "Not verified";
+  return poolUpdateStatus({ state, resultCode: "" });
+};
+
 export const poolStatusIsProblem = (status: string) =>
   [
     "Assignment pending",
@@ -40,6 +53,7 @@ export const poolStatusIsProblem = (status: string) =>
   ].includes(status);
 
 export const poolStatusExplanation = ({ state, resultCode }: Result): string => {
+  if (resultCode === "update_in_progress") return "Fleet is waiting for an earlier configuration command to finish.";
   if (state === "placement_pending")
     return "Fleet preserved this board’s pool assignment. Its location or ownership must be confirmed before pool changes are allowed. Other mapped boards can be updated.";
   if (state === "recoverable")
@@ -127,3 +141,11 @@ export const poolRemovalOutcome = (state: string, keep: boolean, resultCode?: st
     message: "Clearing pools and verifying removal. The Fleet assignment stays until verification completes.",
   };
 };
+
+export const poolNeedsRecovery = ({ state, resultCode }: Result): boolean =>
+  !["superseded", "cleared"].includes(state) &&
+  (resultCode === "operator_recovery_required" ||
+    (!["pending", "applying"].includes(state) && resultCode === "write_uncertain"));
+
+export const poolRecoveryExplanation =
+  "Fleet cannot confirm that an earlier command finished. Contact an administrator to recover the operation before another pool change.";

@@ -6,7 +6,13 @@ import { Code } from "@connectrpc/connect";
 import { usePoolConfigurationClient, usePoolConfigurationPermissions } from "./api";
 import { ConfigurationReview, type ConfigurationReviewData } from "./ConfigurationReview";
 import { PoolSettingsComparison } from "./PoolSettingsComparison";
-import { poolRemovalOutcome, poolStatusExplanation, poolUpdateStatus } from "./status";
+import {
+  poolConfigurationStatus,
+  poolRecoveryExplanation,
+  poolRemovalOutcome,
+  poolStatusExplanation,
+  poolUpdateStatus,
+} from "./status";
 import { poolTargetKey, useDevicePoolReadings, usesDevicePoolReadback } from "./useDevicePoolReadings";
 import {
   type CheckConfigurationResponse,
@@ -85,7 +91,12 @@ export const OperationResults = ({
   const mutation = useAccountMutation();
   const [review, setReview] = useState<ConfigurationReviewData>();
   const [checks, setChecks] = useState<Record<string, CheckConfigurationResponse>>({});
-  const deviceReadings = useDevicePoolReadings(client, accountId, assignments, change && !readOnly && !accessDenied);
+  const deviceReadings = useDevicePoolReadings(
+    client,
+    accountId,
+    assignments.filter((a) => !a.configurationId),
+    change && !readOnly && !accessDenied,
+  );
   const refresh = () => {
     query.refresh();
     deviceReadings.refresh();
@@ -213,7 +224,11 @@ export const OperationResults = ({
         const outcome = removal
           ? poolRemovalOutcome(result.state, row.operationKind === "unassign", result.resultCode)
           : undefined;
-        const status = outcome?.status ?? poolUpdateStatus(result);
+        const status =
+          outcome?.status ??
+          (explicitOperation
+            ? poolUpdateStatus(result)
+            : poolConfigurationStatus({ ...result, configurationId: row.configurationId }));
         const canActOnAssignment = !removal && change && !readOnly && !assignmentChanged;
         const canCheck =
           canActOnAssignment && !["pending", "applying", "superseded", "placement_pending"].includes(result.state);
@@ -221,7 +236,7 @@ export const OperationResults = ({
           canActOnAssignment &&
           row.operationId &&
           ["failed", "different", "applied_unverified"].includes(result.state) &&
-          result.resultCode !== "write_uncertain";
+          !["write_uncertain", "update_in_progress"].includes(result.resultCode);
         const checkConfiguration = () =>
           void mutation.run(async () => {
             const checked = await client.checkConfiguration(
@@ -284,8 +299,8 @@ export const OperationResults = ({
                     <Callout
                       intent="warning"
                       prefixIcon={<Alert />}
-                      title="Reapply unavailable"
-                      subtitle="Fleet couldn’t confirm that an earlier device update finished. Another pool update is blocked until that is resolved."
+                      title="Pool changes blocked"
+                      subtitle={poolRecoveryExplanation}
                     />
                   ) : null}
                   <div className="flex flex-wrap items-center justify-end gap-3">

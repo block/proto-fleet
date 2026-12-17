@@ -3,6 +3,7 @@ package hostedaccounts_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -168,7 +169,7 @@ func (g batchMinerGetter) GetMinerForCommand(_ context.Context, id int64) (inter
 	return g[id], nil
 }
 
-func TestReadDevicePoolsPreservesHealthyControllersAndSkipsAssignedTargets(t *testing.T) {
+func TestReadDevicePoolsPreservesHealthyControllersAndSkipsRunningUpdates(t *testing.T) {
 	f := newPoolStepUpFixture(t)
 	_, _, _, cipher, _ := poolFixture(t, f.fixture)
 	ctx, err := hostedaccounts.WithRequestAccountID(f.sessionContext(t), f.account.AccountID)
@@ -206,7 +207,7 @@ func TestReadDevicePoolsPreservesHealthyControllersAndSkipsAssignedTargets(t *te
 	require.Empty(t, results[2].Reported)
 	require.Equal(t, 1, devices[0].observations)
 	require.Equal(t, 1, devices[1].observations)
-	require.Zero(t, devices[2].observations, "canonical assignments use explicit verification only")
+	require.Zero(t, devices[2].observations, "running updates are not compared")
 	for _, device := range devices {
 		require.Zero(t, device.writes)
 	}
@@ -474,4 +475,105 @@ type inheritedPoolContainer struct {
 func (m *inheritedPoolContainer) GetMiningPools(ctx context.Context) ([]interfaces.MinerConfiguredPool, error) {
 	m.poolReads++
 	return m.poolDevice.GetMiningPools(ctx)
+}
+
+func TestReadDevicePoolsComparesAssignedBoardsWithOneObservation(t *testing.T) {
+	f := newPoolStepUpFixture(t)
+	_, _, _, cipher, _ := poolFixture(t, f.fixture)
+	ctx, err := hostedaccounts.WithRequestAccountID(f.sessionContext(t), f.account.AccountID)
+	require.NoError(t, err)
+	module, controller := f.miningModule(t)
+	require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selected(6, module, 0)))
+	_, err = f.db.ExecContext(ctx, `UPDATE hashboard_installation SET metadata=jsonb_build_object('macAddress','board-' || id::text) WHERE module_id=$1`, module)
+	require.NoError(t, err)
+	boards, err := sqlc.New(f.db).ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: f.org, ModuleIds: []int64{module}})
+	require.NoError(t, err)
+	require.Len(t, boards, 3)
+	device := &poolContainer{result: sdk.MiningGroupResult{Supported: true, Enabled: true}}
+	reviewer := poolapplications.NewReviewer(f.pools, poolCapabilities{sdk.CapabilityPoolConfig: true})
+	service := poolconfigurations.NewService(f.db, poolconfigurations.NewRepository(cipher), f.pools, reviewer).WithChecker(poolapplications.NewChecker(f.db, reviewer, poolMinerGetter{device}, cipher, f.pools))
+	config, err := service.Create(ctx, f.account.AccountID, poolconfigurations.RevisionOptions{Name: "Assigned", Slots: []poolconfigurations.SlotOptions{{URL: "stratum+tcp://pool.example", Username: "payout"}}})
+	require.NoError(t, err)
+	var targets []poolconfigurations.AssignmentTarget
+	for _, board := range boards {
+		_, err = f.db.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at) VALUES($1,'hashboard_installation',$2,$3,$4,$5,1,now())`, f.org, board.InstallationID, controller, config.ID, config.RevisionID)
+		require.NoError(t, err)
+		targets = append(targets, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: board.InstallationID})
+		device.result.Groups = append(device.result.Groups, sdk.MiningGroup{MACs: []string{board.MacAddress}, Pools: []sdk.MiningGroupPool{{URL: "stratum+tcp://pool.example", Username: "payout", Enabled: true}}})
+	}
+	device.result.Groups[1].Pools[0].Username = "old-worker"
+	results, err := service.ReadDevicePools(ctx, f.account.AccountID, targets)
+	require.NoError(t, err)
+	require.Len(t, results, 3)
+	require.Equal(t, "verified", results[0].State)
+	require.Equal(t, "different", results[1].State)
+	require.Equal(t, "verified", results[2].State)
+	require.Equal(t, 1, device.observations)
+	require.Zero(t, device.writes)
+	for i, target := range targets {
+		observation, err := sqlc.New(f.db).GetPoolConfigurationObservation(ctx, sqlc.GetPoolConfigurationObservationParams{OrganizationID: f.org, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: 1})
+		require.NoError(t, err)
+		require.Equal(t, results[i].State, observation.State)
+		require.Equal(t, config.ID, results[i].ConfigurationID)
+	}
+	// A whole-container assignment is compared once for all inheriting boards.
+	_, err = f.db.ExecContext(ctx, `UPDATE pool_configuration_assignment SET retired_at=now(),version=version+1 WHERE device_id=$1`, controller)
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at) VALUES($1,'device',$2,$2,$3,$4,1,now())`, f.org, controller, config.ID, config.RevisionID)
+	require.NoError(t, err)
+	device.result = sdk.MiningGroupResult{Supported: true}
+	device.pools = []dto.MiningPool{{URL: "stratum+tcp://pool.example", Username: "payout"}}
+	poolReads := 0
+	device.onRead = func(context.Context) error { poolReads++; return nil }
+	results, err = service.ReadDevicePools(ctx, f.account.AccountID, targets)
+	require.NoError(t, err)
+	for _, result := range results {
+		require.Equal(t, "verified", result.State)
+	}
+	require.Equal(t, 2, device.observations, "one additional controller observation")
+	require.Equal(t, 2, poolReads, "one runtime and one saved-pool read for the controller")
+	require.Zero(t, device.writes)
+
+}
+
+func TestPoolComparisonEvidenceExpires(t *testing.T) {
+	f := newPoolStepUpFixture(t)
+	_, _, _, cipher, _ := poolFixture(t, f.fixture)
+	ctx, err := hostedaccounts.WithRequestAccountID(f.sessionContext(t), f.account.AccountID)
+	require.NoError(t, err)
+	reviewer := poolapplications.NewReviewer(f.pools, poolCapabilities{sdk.CapabilityPoolConfig: true})
+	service := poolconfigurations.NewService(f.db, poolconfigurations.NewRepository(cipher), f.pools, reviewer)
+	config, err := service.Create(ctx, f.account.AccountID, poolconfigurations.RevisionOptions{Name: "Assigned", Slots: []poolconfigurations.SlotOptions{{URL: "stratum+tcp://pool.example", Username: "payout"}}})
+	require.NoError(t, err)
+	module, controller := f.miningModule(t)
+	require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selected(6, module, 0)))
+	boardModule, boardController := f.miningModule(t)
+	require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selected(6, boardModule, 0)))
+	boards, err := sqlc.New(f.db).ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: f.org, ModuleIds: []int64{boardModule}})
+	require.NoError(t, err)
+	q := sqlc.New(f.db)
+	for _, target := range []poolconfigurations.AssignmentTarget{{Kind: "device", ID: controller, DeviceID: controller}, {Kind: "hashboard_installation", ID: boards[0].InstallationID, DeviceID: boardController}} {
+		_, err = f.db.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,1,now()-interval '10 minutes',now()-interval '10 minutes')`, f.org, target.Kind, target.ID, target.DeviceID, config.ID, config.RevisionID)
+		require.NoError(t, err)
+		require.NoError(t, q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: f.org, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: 1, State: "verified", ResultCode: "update_in_progress"}))
+	}
+	read := func(expected string) {
+		t.Helper()
+		devices, err := q.ListPoolEquipmentAssignments(ctx, sqlc.ListPoolEquipmentAssignmentsParams{OrganizationID: f.org, AccountID: sql.NullInt64{Int64: f.account.ID, Valid: true}, DeviceIds: []int64{controller}})
+		require.NoError(t, err)
+		require.Len(t, devices, 1)
+		require.Equal(t, expected, devices[0].State)
+		rows, err := q.ListPoolBoardAssignments(ctx, sqlc.ListPoolBoardAssignmentsParams{OrganizationID: f.org, AccountID: sql.NullInt64{Int64: f.account.ID, Valid: true}, InstallationIds: []int64{boards[0].InstallationID}})
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.Equal(t, expected, rows[0].State)
+		if expected == "applied_unverified" {
+			require.Equal(t, "check_unavailable", rows[0].ResultCode)
+			require.Equal(t, "check_unavailable", devices[0].ResultCode)
+		}
+	}
+	read("verified")
+	_, err = f.db.ExecContext(ctx, `UPDATE pool_configuration_observation SET observed_at=now()-interval '3 minutes' WHERE organization_id=$1`, f.org)
+	require.NoError(t, err)
+	read("applied_unverified")
 }

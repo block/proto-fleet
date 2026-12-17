@@ -26,7 +26,7 @@ func (c *Checker) ReadDevicePools(ctx context.Context, p poolconfigurations.Prin
 	results := make([]poolconfigurations.CheckResult, len(targets))
 	grouped := make(map[int64][]int)
 	for i, target := range targets {
-		results[i] = poolconfigurations.CheckResult{State: codeUnavailable, ResultCode: "check_unavailable"}
+		results[i] = poolconfigurations.CheckResult{State: codeUnavailable, ResultCode: removalReadbackUnavailable}
 		if target.DeviceID > 0 {
 			grouped[target.DeviceID] = append(grouped[target.DeviceID], i)
 		}
@@ -82,8 +82,9 @@ func (c *Checker) readControllerPoolsSafely(ctx context.Context, p poolconfigura
 }
 
 type devicePoolBinding struct {
-	owner string
-	board BoardBinding
+	owner      string
+	board      BoardBinding
+	assignment sqlc.GetPoolConfigurationAssignmentRow
 }
 
 // authorizeDevicePoolRead retains the same physical and ownership locks used by
@@ -106,7 +107,8 @@ func (c *Checker) authorizeDevicePoolRead(ctx context.Context, q sqlc.Querier, p
 	if err != nil {
 		return runtime, nil, err
 	}
-	var deviceIDs, installations []int64
+	deviceIDs := []int64{targets[0].DeviceID}
+	var installations []int64
 	for _, target := range targets {
 		if target.Kind == poolconfigurations.TargetInstallation {
 			installations = append(installations, target.ID)
@@ -118,15 +120,32 @@ func (c *Checker) authorizeDevicePoolRead(ctx context.Context, q sqlc.Querier, p
 	if err != nil {
 		return runtime, nil, err
 	}
-	assigned := make(map[poolconfigurations.AssignmentTarget]bool, len(assignments))
+	assigned := make(map[poolconfigurations.AssignmentTarget]sqlc.ListActivePoolAssignmentsForTargetsRow, len(assignments))
 	for _, assignment := range assignments {
-		assigned[poolconfigurations.AssignmentTarget{Kind: assignment.TargetKind, ID: assignment.TargetID}] = true
+		assigned[poolconfigurations.AssignmentTarget{Kind: assignment.TargetKind, ID: assignment.TargetID}] = assignment
 	}
 	bindings := make(map[int]devicePoolBinding, len(owners))
 	for i, owner := range owners {
-		if !assigned[poolconfigurations.AssignmentTarget{Kind: targets[i].Kind, ID: targets[i].ID}] {
-			bindings[i] = devicePoolBinding{owner: owner}
+		binding := devicePoolBinding{owner: owner}
+		assignment, hasAssignment := assigned[poolconfigurations.AssignmentTarget{Kind: targets[i].Kind, ID: targets[i].ID}]
+		if !hasAssignment && targets[i].Kind == poolconfigurations.TargetInstallation {
+			assignment, hasAssignment = assigned[poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: targets[i].DeviceID}]
 		}
+		if hasAssignment {
+			if assignment.AccountID.Int64 != p.Scope.AccountID || assignment.DeviceID != targets[i].DeviceID {
+				continue
+			}
+			if assignment.WorkState == "pending" || assignment.WorkState == stateApplying {
+				continue
+			}
+			binding.assignment = sqlc.GetPoolConfigurationAssignmentRow{
+				OrganizationID: assignment.OrganizationID, TargetKind: assignment.TargetKind, TargetID: assignment.TargetID,
+				DeviceID: assignment.DeviceID, ConfigurationID: assignment.ConfigurationID, RevisionID: assignment.RevisionID,
+				Version: assignment.Version, OperationID: assignment.OperationID, AccountID: assignment.AccountID,
+				UpdatedAt: assignment.UpdatedAt, InheritedWorkerName: assignment.InheritedWorkerName,
+			}
+		}
+		bindings[i] = binding
 	}
 	boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: p.Scope.OrganizationID, InstallationIds: installations})
 	if err != nil {
@@ -170,7 +189,7 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 	}
 	results := make([]poolconfigurations.CheckResult, len(targets))
 	for i := range results {
-		results[i] = poolconfigurations.CheckResult{State: codeUnavailable, ResultCode: "check_unavailable"}
+		results[i] = poolconfigurations.CheckResult{State: codeUnavailable, ResultCode: removalReadbackUnavailable}
 	}
 	err = c.writes.WithHostObservation(ctx, p.Scope.OrganizationID, targets[0].DeviceID, runtime.Epoch, func(ctx context.Context) error {
 		return c.writes.WithBindingTransaction(ctx, func(ctx context.Context, q sqlc.Querier) error {
@@ -234,7 +253,48 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 					return whole
 				}
 				checkedAt := time.Now()
+				writeStatus, err := poolReadbackWriteStatus(ctx, q, p.Scope.OrganizationID, targets[0].DeviceID)
+				if err != nil {
+					return err
+				}
+				comparisons := make(map[poolconfigurations.AssignmentTarget]poolconfigurations.CheckResult)
 				for i, binding := range bindings {
+					if binding.assignment.ConfigurationID != "" {
+						target := poolconfigurations.AssignmentTarget{Kind: binding.assignment.TargetKind, ID: binding.assignment.TargetID, DeviceID: binding.assignment.DeviceID}
+						if result, ok := comparisons[target]; ok {
+							results[i] = result
+							continue
+						}
+						result := poolconfigurations.CheckResult{State: resultUnverified, ResultCode: removalReadbackUnavailable, CheckedAt: checkedAt, ConfigurationID: binding.assignment.ConfigurationID, OperationID: binding.assignment.OperationID.String}
+						desired, expected, err := c.expectedPools(ctx, q, p, target, runtime, binding.assignment)
+						if err != nil {
+							return err
+						}
+						result.Expected = expected
+						if target.Kind == poolconfigurations.TargetInstallation {
+							result.State, result.ResultCode, result.Reported = CheckBoardPools(observed, binding.board.MAC, expected)
+						} else if commonpb.DeviceClass(runtime.DeviceClass) != commonpb.DeviceClass_DEVICE_CLASS_CONTAINER || wholeContainerPoolMode(observed) {
+							result.State, result.ResultCode, result.Reported = readPools(ctx, miner, desired)
+						}
+						result.ReadbackAvailable = result.State != resultUnverified || len(result.Reported) > 0
+						if result.ResultCode == codeReadbackUnavailable {
+							result.ResultCode = removalReadbackUnavailable
+						}
+						if writeStatus != "" {
+							result.ResultCode = writeStatus
+						}
+						if err := q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: p.Scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: binding.assignment.Version, State: result.State, ResultCode: result.ResultCode}); err != nil {
+							return err
+						}
+						observation, err := q.GetPoolConfigurationObservation(ctx, sqlc.GetPoolConfigurationObservationParams{OrganizationID: p.Scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: binding.assignment.Version})
+						if err != nil {
+							return err
+						}
+						result.CheckedAt = observation.ObservedAt
+						results[i] = result
+						comparisons[target] = result
+						continue
+					}
 					var reading boardPoolReadback
 					if targets[i].Kind == poolconfigurations.TargetInstallation {
 						if wholeContainerPoolMode(observed) {

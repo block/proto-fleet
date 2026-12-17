@@ -124,7 +124,7 @@ it("explains uncertainty without offering a blind retry", async () => {
   expect(screen.getByText("Fleet couldn’t confirm that an earlier device update finished.")).toBeVisible();
   expect(
     screen.getByText(
-      "Fleet couldn’t confirm that an earlier device update finished. Another pool update is blocked until that is resolved.",
+      "Fleet cannot confirm that an earlier command finished. Contact an administrator to recover the operation before another pool change.",
     ),
   ).toBeVisible();
   expect(screen.getByRole("button", { name: "Reapply" })).toBeDisabled();
@@ -223,7 +223,7 @@ it("keeps problem details open when a table refresh removes its row", async () =
       {host}
     </>,
   );
-  await userEvent.setup().click(screen.getByRole("button", { name: "Update failed" }));
+  await userEvent.setup().click(screen.getByRole("button", { name: "Not verified" }));
   await waitFor(() =>
     expect(screen.getByText("Fleet could not access the equipment to apply this configuration.")).toBeVisible(),
   );
@@ -380,10 +380,10 @@ it("shows each board only under its current assignment's operation", async () =>
     }),
   );
   render(<OperationResults assignments={assignments} onOperationChange={vi.fn()} onDismiss={vi.fn()} />);
-  await screen.findByRole("heading", { name: "Update failed" });
+  await screen.findByRole("heading", { name: "Not verified" });
   expect(screen.getAllByRole("region", { name: "Board 101" })).toHaveLength(1);
   expect(
-    within(screen.getByRole("region", { name: "Board 101" })).getByRole("heading", { name: "Update failed" }),
+    within(screen.getByRole("region", { name: "Board 101" })).getByRole("heading", { name: "Not verified" }),
   ).toBeVisible();
   expect(screen.getAllByRole("heading", { name: "Verified" })).toHaveLength(2);
   expect(screen.queryByRole("region", { name: "Board 999" })).not.toBeInTheDocument();
@@ -510,7 +510,7 @@ it("keeps a fresh check over older polls but discards it for newer assignment ev
       ]}
     />,
   );
-  expect(screen.getByRole("heading", { name: "Update failed" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Not verified" })).toBeVisible();
   expect(screen.queryByText("verified.worker")).not.toBeInTheDocument();
 });
 

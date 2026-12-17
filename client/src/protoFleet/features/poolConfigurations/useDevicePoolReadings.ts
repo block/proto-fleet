@@ -12,12 +12,17 @@ import { useFleetStore } from "@/protoFleet/store";
 export const poolTargetKey = (a: EquipmentAssignment) =>
   `${a.installationId ? "hashboard_installation" : "device"}:${a.installationId || a.deviceId}`;
 
-// Clears have no configuration ID, but their tracked outcome still owns status.
-export const usesDevicePoolReadback = (a: Pick<EquipmentAssignment, "configurationId" | "operationId">) =>
-  !a.configurationId && !a.operationId;
+// Removal and active-update outcomes own their status until the work settles.
+export const usesDevicePoolReadback = (a: Pick<EquipmentAssignment, "configurationId" | "operationId" | "state">) =>
+  a.configurationId
+    ? !["pending", "applying", "placement_pending", "recoverable", "superseded"].includes(a.state)
+    : !a.operationId;
 
-// Batch equipment without Fleet intent so the server can share one observation
-// per controller. Assigned configurations retain their explicit verification flow.
+// Include intent in the evidence key so a new assignment cannot reuse an old read.
+const readingKey = (a: EquipmentAssignment) =>
+  `${a.deviceId}/${poolTargetKey(a)}/${encodeURIComponent(a.configurationId)}/${encodeURIComponent(a.operationId)}`;
+
+// Share one controller observation across both assigned and unmanaged equipment.
 export const useDevicePoolReadings = (
   client: Client<typeof PoolConfigurationService>,
   accountId: string,
@@ -25,11 +30,7 @@ export const useDevicePoolReadings = (
   enabled: boolean,
 ) => {
   // Include controller routing so moving a board invalidates an in-flight read.
-  const selection = [
-    ...new Set(assignments.filter(usesDevicePoolReadback).map((a) => `${a.deviceId}/${poolTargetKey(a)}`)),
-  ]
-    .sort()
-    .join(",");
+  const selection = [...new Set(assignments.filter(usesDevicePoolReadback).map(readingKey))].sort().join(",");
   const generation = useFleetStore((state) => state.auth.sessionGeneration);
   const [revision, setRevision] = useState(0);
   const inFlight = useRef<AbortController | null>(null);
@@ -119,11 +120,19 @@ export const useDevicePoolReadings = (
             { accountId, targets: requestTargets },
             { signal: controller.signal, timeoutMs: 35_000 },
           );
-          for (const { target, reading } of response.readings) {
+          for (const { target, reading, configurationId, operationId } of response.readings) {
             if (!target || !reading) continue;
             const key = `${target.kind}:${target.targetId}`;
             const route = routes.get(key);
-            if (route) batch[route] = reading;
+            if (route) {
+              const [, , expectedConfiguration, expectedOperation] = route.split("/");
+              if (
+                encodeURIComponent(configurationId || "") === expectedConfiguration &&
+                encodeURIComponent(operationId || "") === expectedOperation
+              ) {
+                batch[route] = reading;
+              }
+            }
           }
         } catch {
           // Failed or missing results replace previous evidence with unavailable;

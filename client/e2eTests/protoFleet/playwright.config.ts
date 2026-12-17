@@ -19,6 +19,7 @@ const MOCKED_SPEC_GLOBS = [
   "**/clientWorkspace.spec.ts",
   "**/hostedReporting.spec.ts",
   "**/poolConfigurations.spec.ts",
+  "**/poolStatus.spec.ts",
   "**/remoteNetworkSetup.spec.ts",
 ];
 const skipProjectDeps = process.env.PW_UI_NO_DEPS === "1";

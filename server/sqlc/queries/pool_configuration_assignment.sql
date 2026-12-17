@@ -152,7 +152,11 @@ WHERE t.organization_id = sqlc.arg(organization_id) AND t.operation_id = sqlc.ar
  AND c.account_id IS NOT DISTINCT FROM sqlc.narg(account_id)::bigint;
 
 -- name: ListActivePoolAssignmentsForTargets :many
-SELECT a.target_kind, a.target_id FROM pool_configuration_assignment a
+SELECT a.*, c.account_id, COALESCE(t.state,'')::text AS work_state
+FROM pool_configuration_assignment a
+JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
+LEFT JOIN pool_configuration_operation_target t ON t.organization_id=a.organization_id AND t.operation_id=a.operation_id
+ AND t.target_kind=a.target_kind AND t.target_id=a.target_id AND t.assignment_version=a.version
 WHERE a.organization_id = sqlc.arg(organization_id) AND a.retired_at IS NULL
  AND ((a.target_kind = 'device' AND a.target_id = ANY(sqlc.arg(device_ids)::bigint[]))
   OR (a.target_kind = 'hashboard_installation' AND a.target_id = ANY(sqlc.arg(installation_ids)::bigint[])));
