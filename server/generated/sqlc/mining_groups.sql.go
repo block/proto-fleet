@@ -705,16 +705,21 @@ SET retry_count=CASE WHEN $1::boolean OR s.status='blocked' THEN LEAST(s.retry_c
  next_reconcile_at=LEAST(clock_timestamp() +
    (CASE WHEN $1::boolean OR s.status='blocked' THEN $2::bigint
     WHEN s.status NOT IN ('pending','applying','blocked') THEN 60000 ELSE 0 END) * INTERVAL '1 millisecond',
-   -- Backoff must not defer the five-minute activation deadline. Confirmed
-   -- activation and other workflows retain their normal retry schedule.
+   -- Cap preparation backoff at the future deadline. Dispatched activation
+   -- and cleanup failures after expiry retain their normal retry schedule.
    (SELECT a.created_at+INTERVAL '5 minutes' FROM device_write_attempt a
     WHERE a.attempt_id=s.attempt_id AND s.operation_kind='activate'
+      AND a.created_at+INTERVAL '5 minutes' > clock_timestamp()
+      AND NOT EXISTS(SELECT 1 FROM mining_group_step_dispatch d
+        WHERE d.attempt_id=a.attempt_id AND d.dispatch_started)
+      AND (s.step IS NULL OR EXISTS(SELECT 1 FROM mining_group_step_dispatch d
+        WHERE d.attempt_id=a.attempt_id AND d.step_key=s.step_key AND NOT d.dispatch_started))
       AND s.status IN ('pending','applying','blocked')
       AND (s.step IS NOT NULL OR NOT COALESCE((s.observed->>'enabled')::boolean,false))
       AND NOT EXISTS(SELECT 1 FROM mining_group_pool_handoff h
         WHERE h.organization_id=s.organization_id AND h.device_id=s.device_id
           AND h.operation_id=s.operation_id
-          AND (h.completed_at IS NOT NULL OR COALESCE((h.captured->>'Confirmed')::boolean,false)))))
+          AND h.completed_at IS NOT NULL)))
 WHERE s.device_id=$3 AND s.organization_id=$4
  AND s.attempt_id IS NOT DISTINCT FROM $5::uuid
 `

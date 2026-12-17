@@ -11,20 +11,18 @@ import (
 	"github.com/sqlc-dev/pqtype"
 )
 
-const activationRetryTimeoutMessage = "Fleet stopped retrying activation after five minutes. The controller outcome is unconfirmed. Check its mining-group state and resolve any reported prerequisite before trying again."
-
 const activationPreparationTimeoutMessage = "Activation preparation timed out after five minutes. Fleet did not send the activation request. Check the controller connection and stop any remaining mining, including isolated boards, then try again."
 
-// Expire preparation and activation retries before controller I/O or prerequisite checks. A failed
-// read, stale inventory, or lost stop reply must not prevent timeout cleanup.
-// A confirmed success continues through the existing verification workflow.
+// Expire preparation before controller I/O or prerequisite checks. A failed read,
+// stale inventory, or lost stop reply must not prevent timeout cleanup. Once
+// activation may have been dispatched, retain its reservation and normal recovery.
 func (s *Service) expireActivation(ctx context.Context, initial sqlc.ContainerMiningGroupState) (bool, error) {
 	if initial.OperationKind != operationActivate {
 		return false, nil
 	}
 	// Avoid a second binding transaction on normal reconciliation passes.
 	deadline, err := s.queries.GetMiningGroupActivationDeadline(ctx, initial.AttemptID.UUID)
-	if err != nil || !deadline.Expired {
+	if err != nil || !deadline.Expired || deadline.Dispatched {
 		return false, err
 	}
 	var ended bool
@@ -57,16 +55,17 @@ func (s *Service) expireLockedActivation(ctx context.Context, q sqlc.Querier, ro
 		return false, nil
 	}
 	deadline, err := q.GetMiningGroupActivationDeadline(ctx, row.AttemptID.UUID)
-	if err != nil || !deadline.Expired {
+	if err != nil || !deadline.Expired || deadline.Dispatched {
 		return false, err
 	}
-	dispatched := deadline.Dispatched
-	if row.Step.Valid && !dispatched {
+	if row.Step.Valid {
 		unsent, err := q.MiningGroupStepIsUnsent(ctx, sqlc.MiningGroupStepIsUnsentParams{StepKey: row.StepKey.UUID, AttemptID: row.AttemptID.UUID})
 		if err != nil {
 			return false, err
 		}
-		dispatched = !unsent
+		if !unsent {
+			return false, nil
+		}
 	}
 	// An enabled observation with no outstanding request can continue verification.
 	var observed sdk.MiningGroupResult
@@ -81,18 +80,11 @@ func (s *Service) expireLockedActivation(ctx context.Context, q sqlc.Querier, ro
 		return false, err
 	}
 	if err == nil {
-		var capture activationPoolCapture
-		if err := decode(handoff.Captured, &capture); err != nil {
-			return false, err
-		}
-		if capture.Confirmed || handoff.CompletedAt.Valid {
+		if handoff.CompletedAt.Valid {
 			return false, nil
 		}
 	}
 	message, resultCode, outcome := activationPreparationTimeoutMessage, "activation_preparation_timeout", "not_sent"
-	if dispatched {
-		message, resultCode, outcome = activationRetryTimeoutMessage, "activation_retry_timeout", "unconfirmed"
-	}
 	writeOutcome, err := encode(map[string]string{"activation": outcome, "reason": resultCode, "stop_outcome": "unconfirmed"})
 	if err != nil {
 		return false, err
@@ -118,18 +110,4 @@ func (s *Service) expireLockedActivation(ctx context.Context, q sqlc.Querier, ro
 	row.Status = "failed"
 	row.Message = message
 	return true, save(ctx, q, row)
-}
-
-// Persist confirmation with the successful receipt, before waiting for readback.
-func (s *Service) confirmActivation(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState) error {
-	capture, _, err := s.activationPoolCapture(ctx, q, row)
-	if err != nil {
-		return err
-	}
-	capture.Confirmed = true
-	encoded, err := encode(capture)
-	if err != nil {
-		return err
-	}
-	return q.UpdateMiningGroupPoolHandoffCapture(ctx, sqlc.UpdateMiningGroupPoolHandoffCaptureParams{OrganizationID: row.OrganizationID, DeviceID: row.DeviceID, OperationID: row.OperationID.UUID, Captured: encoded})
 }

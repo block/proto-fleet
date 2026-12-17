@@ -662,9 +662,6 @@ func (s *Service) apply(ctx context.Context, q sqlc.Querier, row sqlc.ContainerM
 		if !response.Enabled {
 			return s.block(ctx, q, row, "Waiting for mining group activation")
 		}
-		if err := s.confirmActivation(ctx, q, row); err != nil {
-			return err
-		}
 	case operationDeactivate:
 		if !response.Deactivated {
 			return s.block(ctx, q, row, "Waiting for mining group deactivation")

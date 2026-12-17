@@ -135,10 +135,9 @@ func newRetryFixture(t *testing.T) (context.Context, retryFixture) {
 	ctx, f := newIdleRetryFixture(t)
 	_, err := f.service.submitLegacyRequest(ctx, f.target.DeviceIdentifier, uuid.NewString(), "", nil, 0)
 	require.NoError(t, err)
-	rows, err := f.service.queries.ListMiningGroupControllers(ctx)
-	require.NoError(t, err)
-	require.Len(t, rows, 1)
-	f.target = rows[0]
+	// Use the database clock for fixture eligibility. The app and database
+	// clocks can differ slightly when PostgreSQL runs in a local VM.
+	f.target = f.makeDue(t)
 	return ctx, f
 }
 

@@ -17,21 +17,22 @@ enables groups. Default keeps its pools and stays stopped until an operator
 starts it. Release factory-test reservations before activation. Every configured
 controller must also meet Frigate's activation prerequisites.
 
-Activation has a five-minute deadline from the saved operation's start time.
-This includes preparation and retries of the activation request. Retries and
-Fleet restarts do not reset the deadline. Retry backoff cannot postpone the
-deadline check. At the next worker pass after expiry,
-Fleet ends an unconfirmed attempt and releases its write reservation. This also
-applies to controller prerequisite errors, including factory run-in reservations.
-Fleet preserves request history and requires a new operator request to retry.
+Activation preparation has a five-minute deadline from the saved operation's
+start time. Preparation retries and Fleet restarts do not reset the deadline.
+Before activation is sent, retry backoff cannot postpone the deadline check.
+At the next worker pass after expiry, Fleet ends preparation and releases its
+write reservation. Fleet does not send activation after ending preparation.
+Container pool assignments stay unchanged. A new operator request is required
+to retry. A previously sent stop-mining command can still take effect; Fleet
+does not undo that command or restart mining.
 
-If activation was sent, Fleet reports the controller outcome as unconfirmed.
-A lost reply does not prove that activation failed. The controller can still
-complete accepted work after Fleet stops retrying. Container pool assignments
-stay unchanged when Fleet ends the attempt before the assignment handoff.
-Fleet does not restart mining or automatically finish an expired attempt's handoff.
-A successful activation response is saved before verification; that confirmed
-workflow keeps its existing readback and pool-assignment verification behavior.
+Once activation may have been sent, this deadline no longer applies. Fleet
+retains the saved request and write reservation until the existing recovery
+flow resolves it. This includes lost replies, unknown dispatch history, and
+controller prerequisite errors such as factory run-in reservations. A successful
+activation keeps normal readback and pool-assignment verification. Existing
+attempts retain their dispatch history across deployment; no new confirmation
+field is required.
 
 Activation reads the complete controller map through Fleet Node. It verifies
 each MAC and serial against one stored hashboard identity and its current owner.
@@ -238,8 +239,8 @@ configuration and start. That affected membership is saved with the request so
 retries retain the same checks even if later observations change.
 Saved requests without a confirmed receipt remain protected: Fleet cannot safely
 replay them after authority or installation changes, or forget them because of a
-timeout. The activation deadline is an exception: Fleet can end an unconfirmed activation
-workflow without claiming that its controller calls were canceled or completed.
+timeout. Activation preparation can end before activation is sent, even if an
+earlier stop-mining command has an unknown outcome. That stop can still take effect.
 Revocation never triggers an automatic resume. Restoring valid prerequisites can
 resume unresolved work. There is no unsafe force-complete API.
 
@@ -286,7 +287,7 @@ groups. Frigate creates the Default group while mining-group mode is disabled.
 Fleet reads its saved intent before stopping and uses a durable request to enable
 groups. Completion requires fresh confirmation that groups are enabled. When
 ready, choose **Wake default mining group** from the Fleet container menu.
-If activation times out after stopping, mining stays paused and the dialog
+If activation preparation times out after stopping, mining stays paused and the dialog
 shows an error. Closing and reopening the dialog allows a new request. Each
 active status has a spinner; terminal success and failure have matching icons.
 While waiting,
