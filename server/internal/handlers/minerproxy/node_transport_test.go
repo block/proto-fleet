@@ -80,7 +80,7 @@ func TestFleetNodeEmbeddedControlUsesAssignedNodeAndPreservesResponse(t *testing
 					}
 					if outcome == "identity-refused" {
 						// The node refuses before any send when the device identity does not match.
-						stream.PublishAck(&pb.ControlAck{CommandId: command.CommandId, Code: pb.AckCode_ACK_CODE_FAILED_PRECONDITION})
+						stream.PublishAck(&pb.ControlAck{CommandId: command.CommandId, Code: pb.AckCode_ACK_CODE_FAILED_PRECONDITION, ErrorMessage: "sensitive node detail"})
 						return
 					}
 					if strings.HasPrefix(outcome, "busy") {
@@ -131,6 +131,10 @@ func TestFleetNodeEmbeddedControlUsesAssignedNodeAndPreservesResponse(t *testing
 			h.ServeHTTP(recorder, source)
 			<-workerDone
 			require.Zero(t, direct.calls.Load(), "cloud must never dial a node-owned miner")
+			if outcome == "identity-refused" {
+				require.Contains(t, recorder.Body.String(), "identity verification failed")
+				require.NotContains(t, recorder.Body.String(), "sensitive node detail")
+			}
 			if outcome == "busy" || outcome == "identity-refused" {
 				require.Equal(t, 502, recorder.Code)
 				assertNoProxyAttempt(t, database, deviceID)

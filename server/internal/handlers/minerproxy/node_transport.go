@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/base64"
+	"errors"
 	"net/http"
+	"net/url"
 
 	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
@@ -52,10 +54,14 @@ func (h *Handler) forwardViaNode(ctx context.Context, source *http.Request, targ
 			return nil, devicewrite.NotDispatched(err)
 		}
 	}
+	endpoint, err := url.Parse(target.baseURL)
+	if err != nil {
+		return nil, devicewrite.NotDispatched(fleeterror.NewFailedPreconditionError("invalid miner proxy endpoint"))
+	}
 	request := &pb.MinerWebRequest{
 		Target: &pb.MinerConnectionDescriptor{
 			DeviceIdentifier: row.DeviceIdentifier, DriverName: row.DriverName, DeviceClass: commonpb.DeviceClass(row.DeviceClass),
-			IpAddress: row.IpAddress, Port: row.Port, UrlScheme: sourceScheme(target.baseURL),
+			IpAddress: endpoint.Hostname(), Port: endpoint.Port(), UrlScheme: endpoint.Scheme,
 			SerialNumber: row.SerialNumber.String, MacAddress: row.MacAddress,
 			CredentialUsername: username, CredentialPassword: password,
 		},
@@ -84,17 +90,13 @@ func (h *Handler) forwardViaNode(ctx context.Context, source *http.Request, targ
 			return nil
 		}
 		safeErr := fleeterror.NewUnavailableErrorf("Fleet Node miner request did not complete")
+		if errors.Is(sendErr, control.ErrMinerWebIdentityRefused) {
+			safeErr = fleeterror.NewUnavailableErrorf("%s", control.ErrMinerWebIdentityRefused)
+		}
 		if control.IsCommandNotEnqueued(sendErr) || control.IsCommandRejectedBeforeDispatch(sendErr) {
 			return devicewrite.NotDispatched(safeErr)
 		}
 		return devicewrite.UncertainDelivery(safeErr)
 	})
 	return response, err
-}
-
-func sourceScheme(base string) string {
-	if len(base) >= 8 && base[:8] == "https://" {
-		return "https"
-	}
-	return "http"
 }

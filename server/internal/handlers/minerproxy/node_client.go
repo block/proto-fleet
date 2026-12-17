@@ -196,9 +196,8 @@ func (c *NodeClient) verifyIdentity(ctx context.Context, base string, target *pb
 }
 
 // verifyContainerIdentity reads the controller's own ID, as the CT1 plugin does
-// before it sends to a saved address. The ID must equal the paired serial
-// number. After an HA failover the peer answers with a different ID, so the
-// relay refuses until Fleet records the new address.
+// before it sends to a saved address. Fleet selects the saved endpoint for
+// the paired controller. HA role changes do not change this controller ID.
 func (c *NodeClient) verifyContainerIdentity(ctx context.Context, base string, target *pb.MinerConnectionDescriptor) error {
 	serial := strings.TrimSpace(target.GetSerialNumber())
 	if serial == "" {

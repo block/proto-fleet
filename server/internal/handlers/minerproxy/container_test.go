@@ -1,6 +1,9 @@
 package minerproxy
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -135,6 +138,42 @@ func TestDirectContainerProxyForwardsPlantHistory(t *testing.T) {
 			require.Equal(t, endpoint.contentType, response.Header().Get("Content-Type"))
 			require.Equal(t, endpoint.body, response.Body.String())
 			assertNoProxyAttempt(t, database, deviceID)
+		})
+	}
+}
+
+func TestContainerProxyUsesPairedControllerEndpoint(t *testing.T) {
+	database, orgID, _, h, original := proxyFenceFixture(t)
+	require.NoError(t, sqlc.New(database.DB).UpdateDeviceInfo(t.Context(), sqlc.UpdateDeviceInfoParams{
+		DeviceIdentifier: original.deviceIdentifier, OrgID: orgID, SerialNumber: "controller-b",
+	}))
+	var previous *proxyTarget
+	for _, address := range []string{"10.0.0.21", "10.0.0.22"} {
+		t.Run(address, func(t *testing.T) {
+			endpoints, err := json.Marshal(map[string]any{
+				"controller-b": map[string]any{"ID": "controller-b", "DeviceKey": "ha-pair", "Host": address, "Port": 8443, "URLScheme": "https"},
+				"peer":         map[string]any{"ID": "peer", "DeviceKey": "ha-pair", "Host": "10.0.0.20", "Port": 80, "URLScheme": "http"},
+			})
+			require.NoError(t, err)
+			_, err = sqlc.New(database.DB).UpsertDiscoveredDevice(t.Context(), sqlc.UpsertDiscoveredDeviceParams{
+				OrgID: orgID, DeviceIdentifier: original.deviceIdentifier, DriverName: "proto", DeviceClass: 2,
+				IpAddress: "10.0.0.20", Port: "80", UrlScheme: "http", IsActive: true,
+				SerialNumber: "controller-b", MacAddress: original.binding.MacAddress,
+				Endpoints: endpoints, EndpointKey: "ha-pair", TrustedIdentity: true, DirectDiscovery: true,
+			})
+			require.NoError(t, err)
+			if previous != nil {
+				require.ErrorContains(t, h.dispatchTarget(t.Context(), *previous, false, func(context.Context) error {
+					t.Fatal("stale endpoint reached dispatch")
+					return nil
+				}), "connection changed")
+			}
+			target, err := h.resolveTarget(t.Context(), original.deviceIdentifier, orgID)
+			require.NoError(t, err)
+			require.Equal(t, fmt.Sprintf("https://%s:8443", address), target.baseURL)
+			require.Equal(t, "10.0.0.20", target.binding.IpAddress, "retain the database binding for dispatch checks")
+			require.NoError(t, h.dispatchTarget(t.Context(), target, false, func(context.Context) error { return nil }))
+			previous = &target
 		})
 	}
 }

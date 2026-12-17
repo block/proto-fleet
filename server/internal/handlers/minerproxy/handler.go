@@ -23,9 +23,11 @@ import (
 	"connectrpc.com/authn"
 	"golang.org/x/sync/semaphore"
 
+	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/commandtype"
+	"github.com/block/proto-fleet/server/internal/domain/deviceendpoints"
 	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/hostedaccounts"
@@ -474,29 +476,11 @@ func (h *Handler) resolveTarget(ctx context.Context, deviceIdentifier string, or
 		return proxyTarget{}, fleeterror.NewInternalErrorf("failed to resolve miner proxy target: %v", err)
 	}
 
-	scheme := strings.ToLower(row.UrlScheme)
-	if scheme == "" {
-		scheme = defaultProtoURLScheme
-	}
-	if scheme != "http" && scheme != "https" {
-		return proxyTarget{}, fleeterror.NewFailedPreconditionErrorf("miner URL scheme %q cannot be proxied", row.UrlScheme)
-	}
-
-	// The proxy dials this address and POSTs decrypted miner credentials to it,
-	// so the discovery-sourced address must be a routable miner IP — never a
-	// loopback/link-local/metadata/multicast target that would turn fleet-api
-	// into an SSRF primitive or leak credentials to an unexpected host.
-	addr, err := parseRoutableMinerAddr(row.IpAddress)
+	base, err := proxyBaseURL(row)
 	if err != nil {
 		return proxyTarget{}, err
 	}
 
-	host, err := minerHost(addr, row.Port)
-	if err != nil {
-		return proxyTarget{}, err
-	}
-
-	base := url.URL{Scheme: scheme, Host: host}
 	var siteID *int64
 	if row.SiteID.Valid {
 		site := row.SiteID.Int64
@@ -513,10 +497,59 @@ func (h *Handler) resolveTarget(ctx context.Context, deviceIdentifier string, or
 			return h.writeService.WithBindingObservation(ctx, row.ID, validate, call)
 		},
 		deviceIdentifier: row.DeviceIdentifier,
-		baseURL:          base.String(),
+		baseURL:          base,
 		siteID:           siteID,
 		passwordEnc:      row.PasswordEnc,
 	}, nil
+}
+
+// proxyBaseURL keeps the selected address and paired controller identity together.
+func proxyBaseURL(row sqlc.GetProtoMinerProxyTargetRow) (string, error) {
+	address, port, urlScheme := row.IpAddress, row.Port, row.UrlScheme
+	if commonpb.DeviceClass(row.DeviceClass) == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
+		endpoints, err := deviceendpoints.Decode([]byte(row.Endpoints))
+		if err != nil {
+			return "", fleeterror.NewFailedPreconditionError("saved controller endpoints are invalid; discover and pair the container again")
+		}
+		if len(endpoints) > 0 {
+			var matched bool
+			for _, endpoint := range endpoints {
+				if endpoint.GetId() == strings.TrimSpace(row.SerialNumber.String) {
+					address, port, urlScheme = endpoint.GetHost(), strconv.Itoa(int(endpoint.GetPort())), endpoint.GetUrlScheme()
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				return "", fleeterror.NewFailedPreconditionError("paired controller has no saved endpoint; discover and pair the container again")
+			}
+		}
+	}
+
+	scheme := strings.ToLower(urlScheme)
+	if scheme == "" {
+		scheme = defaultProtoURLScheme
+	}
+	if scheme != "http" && scheme != "https" {
+		return "", fleeterror.NewFailedPreconditionErrorf("miner URL scheme %q cannot be proxied", urlScheme)
+	}
+
+	// The proxy dials this address and POSTs decrypted miner credentials to it,
+	// so the discovery-sourced address must be a routable miner IP — never a
+	// loopback/link-local/metadata/multicast target that would turn fleet-api
+	// into an SSRF primitive or leak credentials to an unexpected host.
+	addr, err := parseRoutableMinerAddr(address)
+	if err != nil {
+		return "", err
+	}
+
+	host, err := minerHost(addr, port)
+	if err != nil {
+		return "", err
+	}
+
+	base := url.URL{Scheme: scheme, Host: host}
+	return base.String(), nil
 }
 
 func (h *Handler) forward(

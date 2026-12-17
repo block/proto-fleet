@@ -159,6 +159,9 @@ func (r *Registry) SendMinerWeb(ctx context.Context, fleetNodeID int64, cmd *pb.
 		// identity check, which the node runs before each send.
 		refused := ack.GetCode() == pb.AckCode_ACK_CODE_BUSY || ack.GetCode() == pb.AckCode_ACK_CODE_FAILED_PRECONDITION
 		if refused && !ack.GetSucceeded() && !c.web.receivedFrame {
+			if ack.GetCode() == pb.AckCode_ACK_CODE_FAILED_PRECONDITION {
+				err = ErrMinerWebIdentityRefused
+			}
 			return nil, &commandRejectedBeforeDispatchError{err}
 		}
 		return nil, err
@@ -257,6 +260,9 @@ func (b *minerWebBody) Close() error {
 	}
 	return nil
 }
+
+// ErrMinerWebIdentityRefused is a safe diagnostic for a failed node identity check.
+var ErrMinerWebIdentityRefused = errors.New("Fleet Node device identity verification failed; check the saved device endpoint and pairing")
 
 type commandRejectedBeforeDispatchError struct{ error }
 

@@ -462,3 +462,24 @@ func TestMinerWebReconnectRetainsAdmissionUntilServerDeadline(t *testing.T) {
 
 	})
 }
+
+func TestMinerWebIdentityRefusalDoesNotExposeNodeDetails(t *testing.T) {
+	r := NewRegistry()
+	s, err := r.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V21)
+	require.NoError(t, err)
+	defer s.Unregister()
+	go func() {
+		cmd := <-s.Outgoing
+		s.PublishAck(&pb.ControlAck{CommandId: cmd.CommandId, Code: pb.AckCode_ACK_CODE_FAILED_PRECONDITION, ErrorMessage: "sensitive node detail"})
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	response, err := r.SendMinerWeb(ctx, 7, webCommand(t, "identity", time.Second))
+	if response != nil {
+		require.NoError(t, response.Body.Close())
+	}
+	require.Nil(t, response)
+	require.True(t, IsCommandRejectedBeforeDispatch(err))
+	require.ErrorContains(t, err, "identity verification failed")
+	require.NotContains(t, err.Error(), "sensitive node detail")
+}
