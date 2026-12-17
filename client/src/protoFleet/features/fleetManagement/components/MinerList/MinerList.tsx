@@ -237,6 +237,7 @@ type MinerListProps = {
   availableBuildings?: FilterLabelSource[];
   availableContainers?: FilterLabelSource[];
   availableTanks?: FilterLabelSource[];
+  availablePoolConfigurations?: FilterLabelSource[];
   /**
    * Exports the full paired miner list as CSV.
    */
@@ -367,7 +368,8 @@ const ScopedMinerListBody = ({
 }: ScopedMinerListBodyProps) => {
   const [selectedKeys, setSelectedKeys] = useState<MiningSelectionKey[]>([]);
   const [selectionMode, setSelectionMode] = useState<SelectionMode>("none");
-  const hasCT1PlacementFilter =
+  const hasInventoryOnlyFilter =
+    (initialActiveFilters.dropdownFilters["pool-config"]?.length ?? 0) > 0 ||
     splitInventoryValues(initialActiveFilters.dropdownFilters.building ?? [], "container").ct1.length > 0 ||
     splitInventoryValues(initialActiveFilters.dropdownFilters.rack ?? [], "tank").ct1.length > 0;
   const [searchExpanded, setSearchExpanded] = useState(Boolean(searchQuery));
@@ -379,7 +381,17 @@ const ScopedMinerListBody = ({
     setSelectedKeys([]);
     setSelectionMode("none");
   }
-  const sortableColumnsSet = useMemo(() => new Set(SORTABLE_COLUMNS), []);
+  const { read: canReadPoolConfigurations } = usePoolConfigurationPermissions();
+  const hasInventory = inventoryItems !== undefined;
+  const sortableColumnsSet = useMemo(
+    () =>
+      new Set(
+        SORTABLE_COLUMNS.filter(
+          (column) => column !== minerCols.poolConfiguration || (hasInventory && canReadPoolConfigurations),
+        ),
+      ),
+    [hasInventory, canReadPoolConfigurations],
+  );
 
   const { openModule } = useOpenEmbeddedView();
   const location = useLocation();
@@ -546,14 +558,14 @@ const ScopedMinerListBody = ({
 
   const handleSelectAllMiners = useCallback(() => {
     // Filter-based commands cannot express typed CT1 placement scopes.
-    if (hasCT1PlacementFilter) return;
+    if (hasInventoryOnlyFilter) return;
     setSelectedKeys(
       selectAllOnPage
         ? currentPageSelectionKeys
         : listItems.filter((item) => item.kind === "miner").map((item) => item.selectionKey),
     );
     setSelectionMode(selectAllOnPage ? "subset" : "all");
-  }, [currentPageSelectionKeys, hasCT1PlacementFilter, listItems, selectAllOnPage]);
+  }, [currentPageSelectionKeys, hasInventoryOnlyFilter, listItems, selectAllOnPage]);
 
   const handleSelectNoneMiners = useCallback(() => {
     setSelectedKeys([]);
@@ -725,7 +737,7 @@ const ScopedMinerListBody = ({
                   item.kind === "module" && selectedItemKeys.has(item.selectionKey) ? [item.row] : [],
                 )}
                 onClearSelection={clearSelection}
-                onSelectAll={hasCT1PlacementFilter ? undefined : handleSelectAllMiners}
+                onSelectAll={hasInventoryOnlyFilter ? undefined : handleSelectAllMiners}
                 selectAllOnPage={selectAllOnPage}
                 onSelectNone={handleSelectNoneMiners}
                 filtersActive={hasActiveFilters}
@@ -850,6 +862,7 @@ const MinerList = ({
   availableBuildings = [],
   availableContainers,
   availableTanks,
+  availablePoolConfigurations,
   onExportCsv,
   exportCsvLoading = false,
   currentFilter,
@@ -1185,6 +1198,18 @@ const MinerList = ({
     [availableRacks, availableTanks],
   );
 
+  const poolConfigurationFilter: DropdownFilterItem = useMemo(
+    () => ({
+      type: "dropdown",
+      title: "Pool Config",
+      pluralTitle: "pool configurations",
+      value: "pool-config",
+      options: availablePoolConfigurations ?? [],
+      defaultOptionIds: [],
+    }),
+    [availablePoolConfigurations],
+  );
+
   const firmwareFilter: DropdownFilterItem = useMemo(
     () => ({
       type: "dropdown",
@@ -1250,6 +1275,7 @@ const MinerList = ({
           statusFilter,
           { ...issuesFilter, showGroupDivider: true },
           modelFilter,
+          ...(availablePoolConfigurations ? [poolConfigurationFilter] : []),
           { ...firmwareFilter, showGroupDivider: true },
           sitesFilter,
           buildingsFilter,
@@ -1273,6 +1299,8 @@ const MinerList = ({
       buildingsFilter,
       racksFilter,
       firmwareFilter,
+      availablePoolConfigurations,
+      poolConfigurationFilter,
       zonesFilter,
       hashrateFilter,
       efficiencyFilter,
@@ -1426,7 +1454,7 @@ const MinerList = ({
       // Start fresh with filter params, then preserve existing sort + active
       // view so dirtying a view doesn't lose its identity.
       const params = encodeFilterToURL(minerFilter);
-      for (const key of ["tank", "container"]) {
+      for (const key of ["tank", "container", "pool-config"]) {
         (filters.dropdownFilters[key] ?? []).forEach((id) => params.append(key, id));
       }
       const searchQuery = searchParams.get(MINER_SEARCH_URL_PARAM)?.trim();

@@ -31,6 +31,7 @@ const MINER_FILTER_KEYS: readonly string[] = [
   "group",
   "rack",
   "firmware",
+  "pool-config",
   "zone",
   "subnet",
   "search",

@@ -39,6 +39,7 @@ import { parseFilterFromURL } from "@/protoFleet/features/fleetManagement/utils/
 import { inventoryAncestorsFromURL } from "@/protoFleet/features/fleetManagement/utils/inventoryFilterUrl";
 import { encodeSortToURL, parseSortFromURL } from "@/protoFleet/features/fleetManagement/utils/sortUrlParams";
 import Miners from "@/protoFleet/features/onboarding/components/Miners";
+import { usePoolConfigurationFilterOptions } from "@/protoFleet/features/poolConfigurations/usePoolConfigurationFilterOptions";
 import { intersectSiteFilters, isMatchNoneSiteFilter, siteFilterFromActive } from "@/protoFleet/routing/siteFilter";
 import { isPathScopable } from "@/protoFleet/routing/siteScope";
 import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
@@ -91,6 +92,7 @@ const Fleet = () => {
   const canReadInventorySites = useHasPermission("site:read");
   const canReadInventoryFleet = useHasPermission("fleet:read");
   const useInventory = canReadInventorySites && canReadInventoryFleet;
+  const availablePoolConfigurations = usePoolConfigurationFilterOptions(useInventory);
   const canReadRacks = useHasPermission("rack:read");
   const { listGroups, listRacks } = useDeviceSets();
   const { listAllBuildings } = useBuildings();
@@ -247,8 +249,10 @@ const Fleet = () => {
     goToNextPage,
     goToPrevPage,
   } = useFleet({
-    inventory: useInventory,
+    inventory:
+      useInventory || searchParams.has("pool-config") || currentSortConfig.field === SortField.POOL_CONFIGURATION,
     ancestors: inventoryAncestors,
+    poolConfigurationIds: searchParams.getAll("pool-config"),
     pageSize: MINERS_PAGE_SIZE,
     filter: currentFilter,
     sort: currentSortConfig,
@@ -333,9 +337,11 @@ const Fleet = () => {
       availableSites,
       availableContainers,
       availableTanks,
+      availablePoolConfigurations,
     });
   }, [
     publishViewFilterContext,
+    availablePoolConfigurations,
     availableGroups,
     availableRacks,
     readableAvailableBuildings,
@@ -430,6 +436,7 @@ const Fleet = () => {
           onPrevPage={goToPrevPage}
           currentSort={currentSort}
           onSort={handleSort}
+          availablePoolConfigurations={availablePoolConfigurations}
           availableModels={availableModels}
           availableFirmwareVersions={availableFirmwareVersions}
           availableGroups={availableGroups}
@@ -440,7 +447,15 @@ const Fleet = () => {
           availableTanks={useInventory ? availableTanks : undefined}
           currentFilter={currentFilter}
           currentSortConfig={currentSortConfig}
-          onExportCsv={inventoryAncestors.length > 0 ? undefined : siteScopeMatchesNoRows ? () => undefined : exportCsv}
+          onExportCsv={
+            inventoryAncestors.length > 0 ||
+            searchParams.has("pool-config") ||
+            currentSortConfig.field === SortField.POOL_CONFIGURATION
+              ? undefined
+              : siteScopeMatchesNoRows
+                ? () => undefined
+                : exportCsv
+          }
           exportCsvLoading={siteScopeMatchesNoRows ? false : isExportingCsv}
           onRefetchMiners={refreshAfterAction}
           onRefreshMinersComplete={refreshVisibleRows}

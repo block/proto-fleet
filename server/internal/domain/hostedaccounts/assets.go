@@ -445,7 +445,7 @@ func (s *Service) ListAssets(ctx context.Context, actorID, orgID int64, request 
 		case commonpb.SortField_SORT_FIELD_UNSPECIFIED, commonpb.SortField_SORT_FIELD_NAME:
 		case commonpb.SortField_SORT_FIELD_MODEL, commonpb.SortField_SORT_FIELD_HASHRATE, commonpb.SortField_SORT_FIELD_TEMPERATURE, commonpb.SortField_SORT_FIELD_POWER, commonpb.SortField_SORT_FIELD_EFFICIENCY:
 			field = request.Sort.Field
-		case commonpb.SortField_SORT_FIELD_IP_ADDRESS, commonpb.SortField_SORT_FIELD_MAC_ADDRESS, commonpb.SortField_SORT_FIELD_ISSUE_COUNT, commonpb.SortField_SORT_FIELD_FIRMWARE, commonpb.SortField_SORT_FIELD_DEVICE_COUNT, commonpb.SortField_SORT_FIELD_LOCATION, commonpb.SortField_SORT_FIELD_WORKER_NAME:
+		case commonpb.SortField_SORT_FIELD_IP_ADDRESS, commonpb.SortField_SORT_FIELD_MAC_ADDRESS, commonpb.SortField_SORT_FIELD_ISSUE_COUNT, commonpb.SortField_SORT_FIELD_FIRMWARE, commonpb.SortField_SORT_FIELD_DEVICE_COUNT, commonpb.SortField_SORT_FIELD_LOCATION, commonpb.SortField_SORT_FIELD_WORKER_NAME, commonpb.SortField_SORT_FIELD_POOL_CONFIGURATION:
 			return nil, fleeterror.NewInvalidArgumentError("unsupported asset sort field")
 		default:
 			return nil, fleeterror.NewInvalidArgumentError("unsupported asset sort field")

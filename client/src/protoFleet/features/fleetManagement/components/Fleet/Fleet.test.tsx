@@ -46,6 +46,10 @@ vi.mock("@/protoFleet/api/useTankFilterOptions", () => ({
   useTankFilterOptions: vi.fn(() => [{ id: "7", label: "CT1 T1 · North" }]),
 }));
 
+vi.mock("@/protoFleet/features/poolConfigurations/usePoolConfigurationFilterOptions", () => ({
+  usePoolConfigurationFilterOptions: () => [],
+}));
+
 // Mock all dependencies
 vi.mock("@/protoFleet/api/useFleet", () => ({
   default: vi.fn(() => ({

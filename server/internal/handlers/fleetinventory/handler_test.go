@@ -208,3 +208,16 @@ func TestContainerReadIncludesChildrenWithoutRackPermission(t *testing.T) {
 	require.True(t, fleeterror.IsForbiddenError(err), "tank history follows current site: %v", err)
 
 }
+
+func TestPoolConfigurationQueriesRequirePoolRead(t *testing.T) {
+	ctx := authn.SetInfo(t.Context(), &session.Info{UserID: 1, OrganizationID: 1})
+	ctx = middleware.WithEffectivePermissions(ctx, authz.NewEffectivePermissions([]authz.Assignment{{ScopeType: authz.ScopeOrg, Permissions: []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead}}}))
+	handler := fleetinventory.NewHandler(nil)
+	for _, request := range []*pb.ListInventoryRequest{
+		{View: pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS, PoolConfigurationIds: []string{"alpha"}},
+		{View: pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS, Sort: pb.InventorySort_INVENTORY_SORT_POOL_CONFIGURATION},
+	} {
+		_, err := handler.ListInventory(ctx, connect.NewRequest(request))
+		require.True(t, fleeterror.IsForbiddenError(err), "%v", err)
+	}
+}

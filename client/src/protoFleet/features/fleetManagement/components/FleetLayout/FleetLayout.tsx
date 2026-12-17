@@ -223,6 +223,7 @@ const FleetLayout = () => {
     availableBuildings: [],
     availableContainers: [],
     availableTanks: [],
+    availablePoolConfigurations: [],
     availableSites: [],
   });
   // Partial publish: a child tab only overwrites the keys it knows about,
@@ -235,6 +236,7 @@ const FleetLayout = () => {
         availableBuildings: ctx.availableBuildings ?? prev.availableBuildings,
         availableContainers: ctx.availableContainers ?? prev.availableContainers,
         availableTanks: ctx.availableTanks ?? prev.availableTanks,
+        availablePoolConfigurations: ctx.availablePoolConfigurations ?? prev.availablePoolConfigurations,
         availableSites: ctx.availableSites ?? prev.availableSites,
       };
       const unchanged =
@@ -243,6 +245,7 @@ const FleetLayout = () => {
         next.availableBuildings === prev.availableBuildings &&
         next.availableContainers === prev.availableContainers &&
         next.availableTanks === prev.availableTanks &&
+        next.availablePoolConfigurations === prev.availablePoolConfigurations &&
         next.availableSites === prev.availableSites;
       return unchanged ? prev : next;
     });

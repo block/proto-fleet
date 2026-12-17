@@ -3,6 +3,7 @@
 -- name: ListFleetMiningAssets :one
 WITH options AS (
  SELECT COALESCE((sqlc.arg('special_filters')::jsonb->>'miner_only')::boolean,FALSE) AS miner_only,
+   ARRAY(SELECT value::text FROM jsonb_array_elements_text(NULLIF(sqlc.arg('special_filters')::jsonb->'pool_configuration_ids','null'::jsonb)))::text[] AS pool_configuration_ids,
    COALESCE((sqlc.arg('special_filters')::jsonb->>'no_facility')::boolean,FALSE) AS no_facility,
    COALESCE((sqlc.arg('special_filters')::jsonb->>'no_group')::boolean,FALSE) AS no_group,
    COALESCE((sqlc.arg('special_filters')::jsonb->>'no_building')::boolean,FALSE) AS no_building,
@@ -69,6 +70,7 @@ WITH options AS (
    access.telemetry_allowed, r.model, r.firmware_version, r.ip_address_inet, r.mac_address,
    CASE WHEN r.kind=6 THEN workers.summary ELSE r.worker_name END AS worker_name,
    workers.summary AS worker_name_summary,
+   pools.configuration_ids, pools.name AS pool_configuration_name,
    r.pairing_status, r.zone,
    CASE WHEN fn.last_seen_at < now()-INTERVAL '2 minutes' AND fn.enrollment_status='CONFIRMED' AND fn.deleted_at IS NULL THEN 'OFFLINE' ELSE ds.status::text END AS device_status,
    issues.issue_count, issues.issue_types, issues.actionable,
@@ -95,6 +97,20 @@ WITH options AS (
    WHERE r.kind=6 AND i.module_id=r.id AND i.removed_at IS NULL
      AND i.site_id IS NOT DISTINCT FROM r.site_id
  ) workers ON r.kind=6
+ LEFT JOIN LATERAL (
+   SELECT array_agg(DISTINCT c.configuration_id::text) AS configuration_ids,
+     CASE WHEN count(DISTINCT c.configuration_id)>1 THEN 'Mixed configurations'
+          ELSE min(c.name) END AS name
+   FROM pool_configuration_assignment a
+   JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
+     AND c.account_id IS NULL AND NOT c.archived
+   WHERE a.organization_id=r.org_id AND a.retired_at IS NULL
+     AND (sqlc.arg('sort_field')::int=14 OR cardinality((SELECT pool_configuration_ids FROM options))>0)
+     AND ((r.kind=5 AND a.target_kind='device' AND a.target_id=r.id)
+       OR (r.kind=6 AND a.target_kind='hashboard_installation' AND a.target_id=ANY(ARRAY(
+         SELECT i.id FROM hashboard_installation i WHERE i.module_id=r.id
+           AND i.removed_at IS NULL AND i.site_id IS NOT DISTINCT FROM r.site_id))))
+ ) pools ON TRUE
  LEFT JOIN device_status ds ON r.kind=5 AND ds.device_id=r.id
  LEFT JOIN fleet_node_device fnd ON r.kind=5 AND fnd.device_id=r.id AND fnd.org_id=r.org_id
  LEFT JOIN fleet_node_live fn ON fn.id=fnd.fleet_node_id AND fn.org_id=r.org_id
@@ -121,7 +137,7 @@ WITH options AS (
  SELECT r.kind, r.id, r.org_id, r.telemetry_allowed, r.worker_name_summary,
    COALESCE(CASE sqlc.arg('sort_field')::int WHEN 1 THEN r.name
      WHEN 8 THEN r.model WHEN 9 THEN r.firmware_version WHEN 10 THEN encode(inet_send(r.ip_address_inet),'hex')
-     WHEN 11 THEN r.mac_address WHEN 12 THEN r.worker_name ELSE '' END, '')::text AS sort_text,
+     WHEN 11 THEN r.mac_address WHEN 12 THEN r.worker_name WHEN 14 THEN lower(r.pool_configuration_name) ELSE '' END, '')::text AS sort_text,
    CASE sqlc.arg('sort_field')::int WHEN 2 THEN r.hashrate_ths WHEN 3 THEN r.power_kw
      WHEN 4 THEN r.temperature_c WHEN 5 THEN r.efficiency_jth
      WHEN 6 THEN 1::double precision WHEN 7 THEN r.issue_count::double precision
@@ -130,6 +146,7 @@ WITH options AS (
      WHEN 10 THEN CASE WHEN r.ip_address_inet IS NOT NULL THEN 0 END
      WHEN 11 THEN CASE WHEN r.mac_address IS NOT NULL THEN 0 END
      WHEN 12 THEN CASE WHEN r.worker_name IS NOT NULL THEN 0 END
+     WHEN 14 THEN CASE WHEN r.pool_configuration_name IS NOT NULL THEN 0 END
      ELSE 0::double precision END AS sort_number
  FROM facts r CROSS JOIN options f
  WHERE NOT EXISTS (
@@ -153,6 +170,7 @@ WITH options AS (
      WHERE r.group_kind = p.kind AND r.group_id = p.id
    ))
    AND (NOT f.miner_only OR r.kind=5)
+   AND (cardinality(f.pool_configuration_ids)=0 OR r.configuration_ids && f.pool_configuration_ids)
    AND (COALESCE(cardinality(f.states),0)=0 OR r.state=ANY(f.states))
    AND (COALESCE(cardinality(f.issues),0)=0 OR r.issue_types && f.issues)
    AND (COALESCE(cardinality(f.models),0)=0 OR r.model=ANY(f.models))

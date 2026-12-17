@@ -83,6 +83,19 @@ FLEET_PROXY_URL=http://127.0.0.1:4000
 
 Routes `/api-proxy` requests to the fleet server. If you are implementing a new API endpoint, you may need to add the path to `vite.config.ts`.
 
+## Fleet Pool Config filter and sort
+
+In the Fleet mining-assets list, **Add Filter → Pool Config** selects one or more
+saved operator configurations. A module matches when any installed hashboard
+uses a selected configuration. Other filters still apply.
+
+Select the **Pool configuration** column header to sort A–Z or Z–A, ignoring
+case. Mixed module assignments sort as **Mixed configurations**. Assets without
+a saved operator configuration sort last. Filtering and sorting apply before
+pagination and are saved with Fleet views. These controls require pool-read
+and inventory-read access. With this filter active, bulk selection stays on
+the displayed page. CSV export is unavailable with this filter or sort.
+
 ## Fleet equipment action menus
 
 Shared actions use this order for buildings, containers, racks, tanks, miners,

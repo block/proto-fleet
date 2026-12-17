@@ -38,6 +38,8 @@ enum SortField {
   SORT_FIELD_LOCATION = 13;
   // Sort by the worker name stored on fleet
   SORT_FIELD_WORKER_NAME = 14;
+  // Sort by saved pool configuration name.
+  SORT_FIELD_POOL_CONFIGURATION = 16;
 }
 
 // Direction to sort results
