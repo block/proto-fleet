@@ -100,7 +100,7 @@ function action(kind: "module" | "hashboard", groups: MiningGroupObservation | u
         position: 1,
         occupancy: "occupied",
         observedAt: timestampFromDate(new Date()),
-        board: { hashboardId: 101n, workerName: "rack-one", workerNameMode: "custom" },
+        board: { hashboardId: 101n, moduleId: 11n, workerName: "rack-one", workerNameMode: "custom" },
       })}
     />
   );
@@ -201,7 +201,7 @@ it("preserves the selected hashboard and credentials across inventory changes", 
     position: 1,
     occupancy: "occupied",
     observedAt: timestampFromDate(new Date()),
-    board: { hashboardId: 101n, workerName: "rack-one", workerNameMode: "custom" },
+    board: { hashboardId: 101n, moduleId: 11n, workerName: "rack-one", workerNameMode: "custom" },
   });
   const { rerender } = render(<HashboardPoolAction groups={observation} deviceIdentifier="ct1" slot={slot} />);
   await openEditor();

@@ -5,10 +5,12 @@ import EditHashboardPoolDialog from "./EditHashboardPoolDialog";
 import GroupMiningDialog from "./GroupMiningDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
 import PoolActionReadiness from "./PoolActionReadiness";
+import { isPermanentMenuError, useMenuRefresh } from "./useMenuRefresh";
+import { containersClient } from "@/protoFleet/api/clients";
 import type { MiningGroupObservation } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import type { HashboardSlot } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { WorkerNameDialog } from "@/protoFleet/features/poolConfigurations/WorkerNameDialog";
-import { usePermissions } from "@/protoFleet/store";
+import { useFleetStore, usePermissions } from "@/protoFleet/store";
 import { Asic, LEDIndicator, MiningPools, Play, Power } from "@/shared/assets/icons";
 import RowActionsMenu from "@/shared/components/RowActionsMenu";
 
@@ -22,9 +24,32 @@ export default function HashboardPoolAction({
   groups?: MiningGroupObservation;
 }) {
   const permissions = usePermissions();
+  const sessionGeneration = useFleetStore((state) => state.auth.sessionGeneration);
+  const board = slot.occupancy === "occupied" ? slot.board : undefined;
+  const available = !!board?.hashboardId;
+  const [open, setOpen] = useState(false);
+  const [miningOptions, setMiningOptions] = useState<{ key: string; canStart: boolean; canStop: boolean }>();
+  const miningKey = `${sessionGeneration}:${deviceIdentifier}:${board?.moduleId}:${board?.hashboardId}:${board?.installationId}`;
+  const canReadMiningOptions = !!groups?.enabled && available && !!board?.moduleId;
+  const currentOptions = canReadMiningOptions && miningOptions?.key === miningKey ? miningOptions : undefined;
   const [miningTarget, setMiningTarget] = useState<{ hashboardId: bigint; mining: boolean }>();
-  const canStart = !!groups?.enabled && permissions.includes("miner:start_mining");
-  const canStop = !!groups?.enabled && permissions.includes("miner:stop_mining");
+  const canStart = currentOptions?.canStart ?? false;
+  const canStop = currentOptions?.canStop ?? false;
+  useMenuRefresh(`${miningKey}:${open}`, canReadMiningOptions, async (signal) => {
+    try {
+      // The server includes site grants and site-level restrictions on org grants.
+      const options = await containersClient.getModuleMiningOptions(
+        { moduleIds: [board!.moduleId] },
+        { signal, timeoutMs: 10_000 },
+      );
+      if (!signal.aborted) setMiningOptions({ key: miningKey, canStart: options.canStart, canStop: options.canStop });
+      if (!options.canStart && !options.canStop) return "retry";
+    } catch (error) {
+      if (isPermanentMenuError(error)) {
+        if (!signal.aborted) setMiningOptions(undefined);
+      } else return "retry";
+    }
+  });
   const [selectedBoardID, setSelectedBoardID] = useState<bigint>();
   const [identify, setIdentify] = useState<{ hashboardId: bigint; blink: boolean }>();
   const [workerBoardID, setWorkerBoardID] = useState<bigint>();
@@ -39,12 +64,11 @@ export default function HashboardPoolAction({
   const canIdentify = permissions.includes("miner:blink_led");
   const canViewReadings = ["site:read", "fleet:read", "miner:read"].every((p) => permissions.includes(p));
   if (!canStart && !canStop && !canEdit && !canRename && !canIdentify && !canViewReadings) return null;
-  const board = slot.occupancy === "occupied" ? slot.board : undefined;
-  const available = !!board?.hashboardId;
   return (
     <div onClick={(e) => e.stopPropagation()}>
       <RowActionsMenu
         hideDisabledActions
+        onOpenChange={setOpen}
         ariaLabel={`Actions for hashboard ${slot.position}`}
         actions={[
           ...[false, true].map((mining) => ({
