@@ -233,11 +233,19 @@ func TestPoolConfigurationInheritedContainer(t *testing.T) {
 	assertFilter(1)
 	site, err := sqlc.New(db).CreateSite(ctx, sqlc.CreateSiteParams{OrgID: org, Name: "New site", Slug: "new-site"})
 	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, `UPDATE device SET site_id=$1 WHERE device_identifier=$2`, site.ID, container)
+	// Site changes advance the inventory watermark. Roll back the entire move
+	// instead of moving back, which still requires a fresh controller snapshot.
+	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
-	assertFilter(0)
-	_, err = db.ExecContext(ctx, `UPDATE device SET site_id=NULL WHERE device_identifier=$1`, container)
+	t.Cleanup(func() { _ = tx.Rollback() })
+	_, err = tx.ExecContext(ctx, `UPDATE device SET site_id=$1 WHERE device_identifier=$2`, site.ID, container)
 	require.NoError(t, err)
+	moved, err := fleetinventory.NewService(sqlc.New(tx)).List(ctx, org, &pb.ListInventoryRequest{
+		View: pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS, PoolConfigurationIds: []string{"Alpha"},
+	}, scopes)
+	require.NoError(t, err)
+	require.Zero(t, moved.TotalCount)
+	require.NoError(t, tx.Rollback())
 	assertFilter(1)
 	_, err = db.ExecContext(ctx, `UPDATE hashboard_slot SET unavailable_reason='missing' WHERE module_id IN (SELECT m.id FROM container_module m JOIN container_tank tank ON tank.id=m.tank_id JOIN device d ON d.id=tank.device_id WHERE d.device_identifier=$1) AND position=3`, container)
 	require.NoError(t, err)
