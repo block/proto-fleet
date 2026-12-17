@@ -5,6 +5,7 @@ on:
   # or deletion can make a locked pin unreachable with no change in this repo,
   # and a path-filtered check can't be made required.
   pull_request:
+  merge_group:
   push:
     branches: [main]
 
