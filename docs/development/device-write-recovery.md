@@ -176,6 +176,44 @@ operator attests to external evidence; the command verifies its binding to the
 database record, not the truth of external runtime or hardware receipts. Do not
 use it unless the operator can establish all the required facts.
 
+## Live super-admin override
+
+In ProtoFleet, open **Settings → Blocking operations**. Only signed-in
+`SUPER_ADMIN` users can inspect or clear operations. API keys cannot use this flow.
+The list includes unresolved physical attempts and completed pool clears that
+still need verification recovery. It includes retired devices with retained work.
+
+Select **Review and clear** to inspect the device, operation, saved outcome, and
+possible effects of late completion. The preview lists linked records and their
+expected states. Select **Clear wait** to accept the displayed risk. No reason
+or completion evidence is required.
+
+This override works while Fleet runs. It does not stop device work, certify
+completion, or mark the interrupted request successful. A late command can change
+pools, restart equipment, or conflict with newer work. Check the device before
+submitting another request.
+
+Apply locks and checks the exact attempt, fence, and linked records against the
+preview. The preview also includes other unresolved attempts and processing
+commands on the device. New or changed work requires a new preview. One transaction preserves the
+attempt, interrupts its applicable workflow and unfinished results, advances the
+fence version, and cancels stale pending ordinary commands. Settled results and
+unrelated attempt records remain unchanged. The new fence version prevents
+ordinary work from dispatching with the old version, but sent commands can finish.
+Ownership remains unchanged; this action
+cannot release an active allocation. Global curtailment authority remains active.
+
+The recovery audit records `mode: live_override`, the user ID, session database
+ID, prior state, expected resulting state, and explicit late-completion risk
+acceptance. Its timestamp comes from the database. These fields are separate
+from the offline procedure's termination and device-completion evidence.
+
+The flow does not acquire the device binding locks held during physical calls.
+A transaction that holds a required workflow or organization lock can still
+prevent recovery. Fleet returns an explanation instead of waiting indefinitely.
+Wait for that transaction to end, then review again. Clearing a saved wait cannot
+release locks held by another active request.
+
 ## Historical failures
 
 Migration 1057 does not infer outcomes for older records. An unsupported error

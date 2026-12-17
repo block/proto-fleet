@@ -1,0 +1,65 @@
+syntax = "proto3";
+package devicewrite.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/block/proto-fleet/server/generated/grpc/devicewrite/v1;devicewritev1";
+
+// BlockingOperation describes saved work, without device credentials or command payloads.
+message BlockingOperation {
+  string attempt_id = 1;
+  int64 device_id = 2;
+  string device_identifier = 3;
+  string device_name = 4;
+  string command_type = 5;
+  string description = 6;
+  string late_completion_risk = 7;
+  string status = 8;
+  string outcome = 9;
+  google.protobuf.Timestamp created_at = 10;
+}
+message RecoveryEffect {
+  string kind = 1;
+  string record_id = 2;
+  string prior_state = 3;
+  string resulting_state = 4;
+}
+message ListBlockingOperationsRequest {
+  string after_attempt_id = 1 [(buf.validate.field).ignore = IGNORE_IF_UNPOPULATED, (buf.validate.field).string.uuid = true];
+  int32 page_size = 2 [(buf.validate.field).int32 = {gte: 0, lte: 100}];
+}
+message ListBlockingOperationsResponse {
+  repeated BlockingOperation operations = 1;
+  string next_after_attempt_id = 2;
+}
+message PreviewClearRequest {
+  string attempt_id = 1 [(buf.validate.field).string.uuid = true];
+}
+message PreviewClearResponse {
+  BlockingOperation operation = 1;
+  string preview_token = 2;
+  repeated RecoveryEffect effects = 3;
+  int64 fence_epoch = 4;
+  string fence_state = 5;
+}
+message ClearBlockingOperationRequest {
+  string attempt_id = 1 [(buf.validate.field).string.uuid = true];
+  string preview_token = 2 [(buf.validate.field).string = {len: 64, pattern: "^[0-9a-f]+$"}];
+  bool accept_late_completion_risk = 3 [(buf.validate.field).bool.const = true];
+}
+message ClearBlockingOperationResponse {
+  string recovery_id = 1;
+  int64 fence_epoch = 2;
+}
+// Only SUPER_ADMIN browser sessions can use this organization-scoped service.
+// Clear records risk acceptance. It does not certify termination or cancel device work.
+service DeviceWriteRecoveryService {
+  rpc ListBlockingOperations(ListBlockingOperationsRequest) returns (ListBlockingOperationsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc PreviewClear(PreviewClearRequest) returns (PreviewClearResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc ClearBlockingOperation(ClearBlockingOperationRequest) returns (ClearBlockingOperationResponse);
+}

@@ -31,7 +31,14 @@ func recoveryEvidence(t *testing.T, ctx context.Context, f retryFixture) devicew
 }
 
 func TestOfflineRecoverySettlesSharedPoolWorkflow(t *testing.T) {
-	for _, status := range []string{"pending", "applying", "blocked"} {
+	testRecoverySettlesSharedPoolWorkflow(t, false)
+}
+func TestLiveRecoverySettlesSharedPoolWorkflow(t *testing.T) {
+	testRecoverySettlesSharedPoolWorkflow(t, true)
+}
+
+func testRecoverySettlesSharedPoolWorkflow(t *testing.T, live bool) {
+	for _, status := range []string{"pending", "applying", "blocked", "superseded"} {
 		t.Run(status, func(t *testing.T) {
 			ctx, f := newIdleRetryFixture(t)
 			_, boards := preparePermissionPoolAssignment(t, ctx, f)
@@ -62,7 +69,13 @@ func TestOfflineRecoverySettlesSharedPoolWorkflow(t *testing.T) {
 			if status != "pending" {
 				f.reconcile(t, ctx) // Persist a step without dispatching it.
 			}
-			_, err = f.conn.ExecContext(ctx, `UPDATE container_mining_group_state SET status=$2 WHERE device_id=$1`, f.target.DeviceID, status)
+			workflowStatus := status
+			if status == "superseded" {
+				workflowStatus = "applying"
+				_, err = f.conn.ExecContext(ctx, `UPDATE pool_configuration_operation_target SET state='superseded' WHERE operation_id=$1`, saved.Operation.ID)
+				require.NoError(t, err)
+			}
+			_, err = f.conn.ExecContext(ctx, `UPDATE container_mining_group_state SET status=$2 WHERE device_id=$1`, f.target.DeviceID, workflowStatus)
 			require.NoError(t, err)
 			if status == "blocked" {
 				// The background worker may already have exposed write uncertainty.
@@ -73,7 +86,19 @@ func TestOfflineRecoverySettlesSharedPoolWorkflow(t *testing.T) {
 			}
 			before := f.state(t)
 			evidence := recoveryEvidence(t, ctx, f)
-			preview, err := f.service.writes.ResolveOffline(ctx, evidence, false)
+			var token string
+			resolve := func(apply bool) (devicewrite.RecoveryResult, error) {
+				if !live {
+					return f.service.writes.ResolveOffline(ctx, evidence, apply)
+				}
+				if !apply {
+					p, err := f.service.writes.PreviewLiveRecovery(ctx, info.OrganizationID, evidence.AttemptID)
+					token = p.Token
+					return devicewrite.RecoveryResult{Preview: true}, err
+				}
+				return f.service.writes.ClearLiveRecovery(ctx, info.OrganizationID, evidence.AttemptID, token, info.UserID, 1)
+			}
+			preview, err := resolve(false)
 			require.NoError(t, err)
 			require.True(t, preview.Preview)
 			require.Equal(t, before, f.state(t))
@@ -82,7 +107,7 @@ func TestOfflineRecoverySettlesSharedPoolWorkflow(t *testing.T) {
 				// A target bookkeeping failure must roll back the recovery, too.
 				_, err = f.conn.ExecContext(ctx, `CREATE FUNCTION reject_recovered_target() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'target bookkeeping unavailable'; END $$; CREATE TRIGGER reject_recovered_target BEFORE UPDATE ON pool_configuration_operation_target FOR EACH ROW EXECUTE FUNCTION reject_recovered_target()`)
 				require.NoError(t, err)
-				_, err = f.service.writes.ResolveOffline(ctx, evidence, true)
+				_, err = resolve(true)
 				require.ErrorContains(t, err, "target bookkeeping unavailable")
 				require.Equal(t, before, f.state(t))
 				require.Equal(t, evidence, recoveryEvidence(t, ctx, f))
@@ -94,19 +119,23 @@ func TestOfflineRecoverySettlesSharedPoolWorkflow(t *testing.T) {
 			}
 
 			calls := len(firmware.calls)
-			result, err := f.service.writes.ResolveOffline(ctx, evidence, true)
+			result, err := resolve(true)
 			require.NoError(t, err)
 			require.NotEqual(t, uuid.Nil, result.RecoveryID)
 			after := f.state(t)
 			require.Equal(t, "failed", after.Status)
-			require.Contains(t, after.Message, "offline recovery")
+			require.Contains(t, after.Message, "operator recovery")
 			require.Equal(t, before.AttemptID, after.AttemptID, "retain the recovered attempt for diagnosis")
 			require.Equal(t, before.Step, after.Step, "retain the interrupted step as evidence")
 			require.Equal(t, before.Bindings, after.Bindings, "recovery cannot claim hardware changed")
 			operation, err := service.GetOperation(ctx, "", saved.Operation.ID)
 			require.NoError(t, err)
-			require.Equal(t, "failed", operation.Targets[0].State)
-			require.Equal(t, "interrupted", operation.Targets[0].ResultCode)
+			if status == "superseded" {
+				require.Equal(t, "superseded", operation.Targets[0].State)
+			} else {
+				require.Equal(t, "failed", operation.Targets[0].State)
+				require.Equal(t, "interrupted", operation.Targets[0].ResultCode)
+			}
 			intents, err := f.service.queries.ListPoolGroupIntents(ctx, sqlc.ListPoolGroupIntentsParams{OrganizationID: info.OrganizationID, DeviceID: f.target.DeviceID})
 			require.NoError(t, err)
 			require.Empty(t, intents, "an unrelated future update must not replay recovered intent")

@@ -1076,6 +1076,8 @@ type Querier interface {
 	// history independently of wall-clock corrections.
 	GetLatestFirmwareRolloutForPair(ctx context.Context, arg GetLatestFirmwareRolloutForPairParams) (FirmwareRollout, error)
 	GetLatestFleetMetricRollupBucket(ctx context.Context) (time.Time, error)
+	GetLiveRecoveryAttemptDevice(ctx context.Context, arg GetLiveRecoveryAttemptDeviceParams) (int64, error)
+	GetLiveRecoveryDevice(ctx context.Context, arg GetLiveRecoveryDeviceParams) (GetLiveRecoveryDeviceRow, error)
 	GetMQTTSourceConfigByOrg(ctx context.Context, arg GetMQTTSourceConfigByOrgParams) (CurtailmentMqttSourceConfig, error)
 	GetMQTTSourceStateByID(ctx context.Context, sourceConfigID int64) (CurtailmentMqttSourceState, error)
 	GetMaxPriority(ctx context.Context, orgID int64) (int32, error)
@@ -1929,6 +1931,7 @@ type Querier interface {
 	ListInfrastructureDevicesByOrg(ctx context.Context, arg ListInfrastructureDevicesByOrgParams) ([]ListInfrastructureDevicesByOrgRow, error)
 	ListInventoryParts(ctx context.Context, arg ListInventoryPartsParams) ([]ListInventoryPartsRow, error)
 	ListLegacyHashboardPoolAdoptions(ctx context.Context, organizationID int64) ([]ListLegacyHashboardPoolAdoptionsRow, error)
+	ListLiveRecoveryCandidates(ctx context.Context, arg ListLiveRecoveryCandidatesParams) ([]ListLiveRecoveryCandidatesRow, error)
 	ListMQTTSourceConfigsByOrg(ctx context.Context, organizationID int64) ([]CurtailmentMqttSourceConfig, error)
 	ListMQTTSourceStatesByOrg(ctx context.Context, organizationID int64) ([]CurtailmentMqttSourceState, error)
 	// Sources (enabled or not) whose automation started a curtailment event that
@@ -2399,6 +2402,9 @@ type Querier interface {
 	LockInvitationTokenHash(ctx context.Context, tokenHash string) error
 	// A maintenance import must also exclude new rows from the legacy library.
 	LockLegacyPoolLibraryForImport(ctx context.Context) error
+	// The caller holds the organization pool lock, device fence and exact attempt.
+	// Lock dependent records so preview comparison and apply see the same state.
+	LockLiveRecoveryEffects(ctx context.Context, arg LockLiveRecoveryEffectsParams) ([]LockLiveRecoveryEffectsRow, error)
 	LockMaintenanceBuildingForTicket(ctx context.Context, arg LockMaintenanceBuildingForTicketParams) (int64, error)
 	LockMaintenanceMinerForTicket(ctx context.Context, arg LockMaintenanceMinerForTicketParams) (int64, error)
 	LockMaintenanceModelDevice(ctx context.Context, arg LockMaintenanceModelDeviceParams) (int64, error)
@@ -2803,7 +2809,7 @@ type Querier interface {
 	ResolveMaintenanceLocationContext(ctx context.Context, arg ResolveMaintenanceLocationContextParams) (ResolveMaintenanceLocationContextRow, error)
 	ResolveMaintenanceMinerContext(ctx context.Context, arg ResolveMaintenanceMinerContextParams) (ResolveMaintenanceMinerContextRow, error)
 	ResolveMaintenanceMinerIdentifierByID(ctx context.Context, arg ResolveMaintenanceMinerIdentifierByIDParams) (string, error)
-	// Called only inside verified offline recovery, with the fence and attempt
+	// Called only inside audited operator recovery, with the fence and attempt
 	// locked. Retain the journal's step and bindings as evidence, but retire only
 	// the exact active workflow and its intent so later work cannot replay it.
 	ResolveRecoveredMiningGroupWorkflow(ctx context.Context, arg ResolveRecoveredMiningGroupWorkflowParams) error
@@ -2907,6 +2913,7 @@ type Querier interface {
 	// Explicitly replaces the commissioned OT allowlist. Empty text
 	// decommissions the site. Canonicalization happens in the sites domain.
 	SetInfrastructureControlSubnets(ctx context.Context, arg SetInfrastructureControlSubnetsParams) (string, error)
+	SetLiveRecoveryLockTimeout(ctx context.Context) error
 	// Contended advisory admission or fence creation must release the entire
 	// deletion batch promptly instead of holding shared identity stripes for I/O.
 	SetLocalDeviceDeletionLockTimeout(ctx context.Context) error

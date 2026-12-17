@@ -55,8 +55,8 @@ const Navigation = ({ items, className, closeMenu, isFloatingMenu = false, rail,
   const [settingsManuallyToggled, setSettingsManuallyToggled] = useState(false);
   const directory = useHostedAccounts();
   const visibleItems = useMemo(
-    () => items.filter((item) => isNavItemAllowedByPermissions(item, permissions)),
-    [items, permissions],
+    () => items.filter((item) => isNavItemAllowedByPermissions(item, permissions, fleetRole)),
+    [items, permissions, fleetRole],
   );
   const [showSettingsHover, setShowSettingsHover] = useState(false);
 
@@ -73,11 +73,11 @@ const Navigation = ({ items, className, closeMenu, isFloatingMenu = false, rail,
     () =>
       (settingsItem?.children ?? secondaryNavItems)
         .filter((nav) => nav.parent === settingsItem?.path)
-        .filter((nav) => isNavItemAllowedByPermissions(nav, permissions))
+        .filter((nav) => isNavItemAllowedByPermissions(nav, permissions, fleetRole))
         .filter((nav) => !nav.requiredFeature || featureEnabled[nav.requiredFeature])
         .filter((nav) => !nav.requiresReportingAccess || directory?.reportingAccess)
         .filter((nav) => !nav.requiresHostedAccounts || (directory?.hostAccess && directory.accounts.length > 0)),
-    [featureEnabled, permissions, directory, settingsItem],
+    [featureEnabled, permissions, directory, settingsItem, fleetRole],
   );
   const visibleSettingsGroups = useMemo(
     () =>

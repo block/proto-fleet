@@ -9,6 +9,7 @@ import {
   importAccountRoutes,
   importActivityPage,
   importAuth,
+  importBlockingOperationsPage,
   importBuildingPage,
   importDashboard,
   importEnergyPage,
@@ -74,6 +75,7 @@ const Dashboard = lazy(importDashboard);
 const Miners = lazy(importMiners);
 const ActivityPage = lazy(importActivityPage);
 const EnergyPage = lazy(importEnergyPage);
+const BlockingOperationsPage = lazy(importBlockingOperationsPage);
 const ServerLogsPage = lazy(importServerLogsPage);
 const GroupsPage = lazy(importGroupsPage);
 const GroupOverviewPage = lazy(importGroupOverviewPage);
@@ -362,6 +364,12 @@ const router = createBrowserRouter([
     "/settings/integrations",
     <SettingsLayout>
       <SettingsIntegrations />
+    </SettingsLayout>,
+  ),
+  createRoute(
+    "/settings/blocking-operations",
+    <SettingsLayout>
+      <BlockingOperationsPage />
     </SettingsLayout>,
   ),
   createRoute(

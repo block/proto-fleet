@@ -899,7 +899,7 @@ func (q *Queries) ResolveDeviceWriteAttempt(ctx context.Context, attemptID uuid.
 const resolveRecoveredMiningGroupWorkflow = `-- name: ResolveRecoveredMiningGroupWorkflow :exec
 WITH retired AS (
  UPDATE container_mining_group_state s
- SET status='failed',message='Interrupted by verified offline recovery; submit a new request to retry',updated_at=clock_timestamp()
+ SET status='failed',message='Interrupted by operator recovery; submit a new request to retry',updated_at=clock_timestamp()
  WHERE s.organization_id=$1 AND s.device_id=$2
   AND s.attempt_id=$3 AND s.write_epoch=$4
   AND s.status IN ('pending','applying','blocked')
@@ -921,7 +921,7 @@ type ResolveRecoveredMiningGroupWorkflowParams struct {
 	AttemptEpoch   int64
 }
 
-// Called only inside verified offline recovery, with the fence and attempt
+// Called only inside audited operator recovery, with the fence and attempt
 // locked. Retain the journal's step and bindings as evidence, but retire only
 // the exact active workflow and its intent so later work cannot replay it.
 func (q *Queries) ResolveRecoveredMiningGroupWorkflow(ctx context.Context, arg ResolveRecoveredMiningGroupWorkflowParams) error {
