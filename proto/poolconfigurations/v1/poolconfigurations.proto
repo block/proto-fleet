@@ -406,6 +406,17 @@ message HashboardPoolInput {
   string username = 2 [(buf.validate.field).string = {min_len: 1, max_bytes: 255}];
   string password = 3 [(buf.validate.field).string.max_bytes = 255];
 }
+// Selects the existing Fleet worker-name setting for each selected hashboard.
+message HashboardWorkerName {
+  option (buf.validate.message).cel = {
+    id: "hashboard_worker_name.choice"
+    message: "custom requires a name; mac_address and none do not accept a name"
+    expression: "this.mode == 'custom' ? this.name != '' : this.name == ''"
+  };
+  string mode = 1 [(buf.validate.field).string = {in: ["custom", "mac_address", "none"]}];
+  string name = 2 [(buf.validate.field).string.max_len = 100];
+}
+
 message SetHashboardPoolsRequest {
   string account_id = 1 [(buf.validate.field).string.uuid = true];
   // Account-scoped replay identity, retained with operation history. Reusing it
@@ -413,6 +424,9 @@ message SetHashboardPoolsRequest {
   string request_id = 2 [(buf.validate.field).string.uuid = true];
   repeated int64 hashboard_ids = 3 [(buf.validate.field).repeated = {min_items: 1, max_items: 500, unique: true, items: {int64: {gt: 0}}}];
   repeated HashboardPoolInput pools = 4 [(buf.validate.field).repeated = {min_items: 1, max_items: 3}];
+  // Omission preserves current naming. Custom applies one name to all selected
+  // boards; mac_address uses each board's MAC; none appends no suffix.
+  HashboardWorkerName worker_name = 5;
 }
 message SetHashboardPoolsResponse {
   // Identifies the accepted assignment as well as its asynchronous operation.
@@ -440,6 +454,11 @@ message HashboardPoolStatus {
   // True only when the cached evidence belongs to the current assignment and
   // installation. reported may retain the last successful observation on failure.
   bool current_assignment = 12;
+  // Saved board choice. Absent when Fleet uses an inherited or default setting.
+  HashboardWorkerName worker_name = 13;
+  // Resolved suffix used by {miner_name}. Empty means no suffix; absent means
+  // the current hardware binding cannot supply the worker-name inputs.
+  optional string effective_worker_name = 14;
 }
 message GetHashboardPoolStatusResponse {
   repeated HashboardPoolStatus boards = 1;

@@ -40,11 +40,27 @@ The Connect RPC path is:
 
 Select 1–500 distinct hashboards. Supply 1–3 ordered pools: primary first, then backups.
 Hardware capabilities can impose stricter limits.
-The request contains no worker template or worker-name setting.
-Fleet preserves existing custom, MAC-address, or empty worker naming.
+The request contains no worker template. It accepts an optional workerName object:
+
+| workerName | Behavior |
+| --- | --- |
+| Omitted | Preserve each board's current naming |
+| {"mode":"custom","name":"customer-rig"} | Save the same custom suffix on every selected board |
+| {"mode":"mac_address"} | Save each board's own full, lowercase, colon-separated MAC address as its suffix |
+| {"mode":"none"} | Save an explicit empty suffix |
+
+Custom names must contain 1–100 characters, with no whitespace or control characters.
+Only custom mode accepts name. The rendered pool username must fit within 255 bytes.
+For example, username customer042 and custom name rig-1 produce customer042.rig-1.
+Use none if the submitted pool username is already complete.
+Fleet uses the existing hashboard worker-name fields; it does not create another naming entity.
 
 Fleet validates the complete selection before acceptance.
-It creates an internal configuration, assigns it, and queues hardware work in one transaction.
+It creates an internal configuration, saves any worker-name choice, assigns pools, and queues hardware work in one transaction.
+If any database step fails, all these changes roll back for the complete selection.
+Hardware application is asynchronous and is not an atomic transaction across controllers.
+After acceptance, a hardware failure retains the desired names and pools; status reports the application result.
+Some boards can succeed while others fail. Fleet does not automatically reverse successful hardware changes.
 The request does not change the account default.
 Acceptance does not mean hardware application has completed.
 Preflight readiness checks can contact controllers before acceptance.
@@ -52,7 +68,7 @@ Preflight readiness checks can contact controllers before acceptance.
 The response contains operationId.
 Keep one request UUID per form submission.
 Retry an interrupted request with the same UUID and content.
-Board order does not affect replay; pool order does.
+Board order does not affect replay; pool order and the worker-name choice do.
 A successful replay returns the original operation ID without creating more work.
 Changed content with the same UUID returns already_exists.
 Replay records remain with operation history; there is no automatic expiry.
@@ -78,6 +94,8 @@ Each board includes:
 | --- | --- |
 | state, resultCode | Fleet pool-column state and reason |
 | configurationId, operationId, assignmentVersion | Current assignment identity, when available |
+| workerName | Saved board choice; absent when there is no explicit choice |
+| effectiveWorkerName | Resolved worker suffix; empty means none, absent means inputs are unavailable |
 | expected | Current desired URLs and rendered usernames |
 | reported | Last successful readback for the current binding |
 | checkedAt | Latest persisted check time |
@@ -116,6 +134,12 @@ Queued operations also recheck the initiating key before device writes.
 Previously completed device changes are not reversed by key revocation.
 
 ## Operational limits
+
+Each new request UUID creates a configuration, even when another configuration has identical pools.
+Replaying the same request UUID reuses its operation and configuration.
+Different configuration revisions remain separate mining-group identities.
+Within one revision, boards with different rendered usernames also require separate groups.
+Fleet uses the controller's reported maxGroups limit, including its default group.
 
 Internal configurations remain in the account's configuration history.
 They cannot become defaults. No automatic retention cleanup runs.

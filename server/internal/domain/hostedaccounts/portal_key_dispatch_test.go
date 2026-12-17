@@ -32,7 +32,7 @@ func TestPortalQueuedWorkRetainsLiveKeyAuthority(t *testing.T) {
 			require.NoError(t, err)
 			reviewer := poolapplications.NewReviewer(f.pools, poolCapabilities{sdk.CapabilityPoolConfig: true})
 			service := poolconfigurations.NewService(f.db, poolconfigurations.NewRepository(cipher), f.pools, reviewer)
-			operation, err := service.SetHashboardPools(keyCtx, &pb.SetHashboardPoolsRequest{AccountId: f.account.AccountID, RequestId: uuid.NewString(), HashboardIds: []int64{boards[0].HashboardID}, Pools: []*pb.HashboardPoolInput{{Url: "stratum+tcp://pool.example.com", Username: "payout"}}})
+			operation, err := service.SetHashboardPools(keyCtx, &pb.SetHashboardPoolsRequest{AccountId: f.account.AccountID, RequestId: uuid.NewString(), WorkerName: &pb.HashboardWorkerName{Mode: "custom", Name: "portal-worker"}, HashboardIds: []int64{boards[0].HashboardID}, Pools: []*pb.HashboardPoolInput{{Url: "stratum+tcp://pool.example.com", Username: "payout"}}})
 			require.NoError(t, err)
 			restored, err := hostedaccounts.WithPoolOperationIdentity(t.Context(), sqlc.New(f.db), f.org, f.user, f.account.AccountID, operation)
 			require.NoError(t, err)

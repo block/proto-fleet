@@ -49,6 +49,10 @@ func (s *Service) SetHashboardPools(ctx context.Context, req *pb.SetHashboardPoo
 			return "", fleeterror.NewInvalidArgumentError("select unique hashboards")
 		}
 	}
+	naming, err := portalWorkerNameOptions(req.WorkerName)
+	if err != nil {
+		return "", err
+	}
 	options := RevisionOptions{Name: "Portal " + requestID.String()}
 	for _, pool := range req.Pools {
 		if pool == nil {
@@ -62,9 +66,10 @@ func (s *Service) SetHashboardPools(ctx context.Context, req *pb.SetHashboardPoo
 		return "", err
 	}
 	payload, err := json.Marshal(struct {
-		Boards []int64
-		Pools  []SlotOptions
-	}{ids, options.Slots})
+		Boards     []int64
+		Pools      []SlotOptions
+		WorkerName *pb.HashboardWorkerName `json:",omitempty"`
+	}{ids, options.Slots, req.WorkerName})
 	if err != nil {
 		return "", fleeterror.NewInternalError("encode pool submission")
 	}
@@ -110,6 +115,11 @@ func (s *Service) SetHashboardPools(ctx context.Context, req *pb.SetHashboardPoo
 		if err != nil {
 			return "", err
 		}
+		if naming != nil {
+			if err := s.savePortalWorkerNames(ctx, q, p, targets, config.Slots, *naming); err != nil {
+				return "", err
+			}
+		}
 		review, err := s.repository.ReviewAssignment(ctx, q, p.Scope, p.ActorID, config.ID, config.Version, targets, s.equipment)
 		if err != nil {
 			return "", err
@@ -130,6 +140,75 @@ func (s *Service) SetHashboardPools(ctx context.Context, req *pb.SetHashboardPoo
 		}
 		return id, nil
 	})
+}
+
+// This runs only inside the authorized portal submission transaction. Lock and
+// authorize the entire selection before changing any equipment metadata. The
+// ordinary assignment review then validates and freezes the final pool/name pair.
+func (s *Service) savePortalWorkerNames(ctx context.Context, q sqlc.Querier, p Principal, targets []AssignmentTarget, slots []Endpoint, naming WorkerNameOptions) error {
+	// The old suffix does not belong to the proposed configuration. Validate
+	// destinations and ownership now, and render with the new names below.
+	admissionSlots := slices.Clone(slots)
+	for i := range admissionSlots {
+		admissionSlots[i].WorkerTemplate = ""
+	}
+	if _, err := reviewTargets(ctx, q, p.Scope, p.ActorID, targets, admissionSlots, s.equipment); err != nil {
+		return err
+	}
+	ids := make([]int64, len(targets))
+	for i, target := range targets {
+		ids[i] = target.ID
+	}
+	boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: p.Scope.OrganizationID, InstallationIds: ids})
+	if err != nil {
+		return err
+	}
+	if len(boards) != len(targets) {
+		return staleAssignment()
+	}
+	for _, board := range boards {
+		name, err := naming.Name(board.MacAddress)
+		if err != nil {
+			return err
+		}
+		assignment, err := q.GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{OrganizationID: p.Scope.OrganizationID, TargetKind: TargetInstallation, TargetID: board.InstallationID})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err == nil {
+			if _, err := q.ClearInheritedPoolWorkerName(ctx, sqlc.ClearInheritedPoolWorkerNameParams{OrganizationID: p.Scope.OrganizationID, TargetKind: TargetInstallation, TargetID: board.InstallationID, Version: assignment.Version}); err != nil {
+				return err
+			}
+		}
+		n, err := q.UpdateHashboardWorkerName(ctx, sqlc.UpdateHashboardWorkerNameParams{OrgID: p.Scope.OrganizationID, HashboardID: board.HashboardID, WorkerName: name, WorkerNameMode: naming.mode()})
+		if err := targetMutationResult(n, err); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Validate at the service boundary as well as the RPC boundary.
+func portalWorkerNameOptions(choice *pb.HashboardWorkerName) (*WorkerNameOptions, error) {
+	if choice == nil {
+		return nil, nil
+	}
+	options := &WorkerNameOptions{}
+	switch choice.Mode {
+	case "custom":
+		if choice.Name == "" || !validWorkerName(choice.Name) {
+			return nil, fleeterror.NewInvalidArgumentError("invalid custom worker name")
+		}
+		options.Custom = choice.Name
+	case "mac_address", "none":
+		if choice.Name != "" {
+			return nil, fleeterror.NewInvalidArgumentError("only custom worker naming accepts a name")
+		}
+		options.MACAddress = choice.Mode == "mac_address"
+	default:
+		return nil, fleeterror.NewInvalidArgumentError("select custom, mac_address, or none worker naming")
+	}
+	return options, nil
 }
 
 func (s *Service) portalReplay(ctx context.Context, q sqlc.Querier, p Principal, id uuid.UUID, mac []byte) (string, error) {
@@ -188,6 +267,24 @@ func (s *Service) GetHashboardPoolStatus(ctx context.Context, accountID string, 
 		byID := map[int64]*pb.HashboardPoolStatus{}
 		for _, a := range assignments.Assignments {
 			status := &pb.HashboardPoolStatus{HashboardId: a.HashboardID, State: a.State, ResultCode: a.ResultCode, ConfigurationId: a.ConfigurationID, OperationId: a.OperationID, Stale: true}
+			board := assignments.readbacks.boards[a.InstallationID]
+			if board.WorkerNameSet {
+				status.WorkerName = &pb.HashboardWorkerName{Mode: board.WorkerNameMode}
+				if board.WorkerNameMode == "custom" {
+					status.WorkerName.Name = board.WorkerName
+				}
+			}
+			if runtime, ok := assignments.readbacks.runtimes[a.DeviceID]; ok {
+				resolver, ok := s.equipment.(WorkerInputResolver)
+				if !ok {
+					return nil, fleeterror.NewInternalError("worker naming is unavailable")
+				}
+				_, name, err := resolver.WorkerInputs(ctx, q, p.Scope, AssignmentTarget{Kind: TargetInstallation, ID: a.InstallationID, DeviceID: a.DeviceID}, runtime)
+				if err != nil {
+					return nil, err
+				}
+				status.EffectiveWorkerName = &name
+			}
 			evidence, assignment, err := boardReadback(ctx, q, p.Scope, a)
 			status.AssignmentVersion = assignment.Version
 			if assignment.ConfigurationID != "" {
