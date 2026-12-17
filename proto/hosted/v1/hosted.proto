@@ -729,7 +729,7 @@ message AccountModuleBoard {
   optional double power_w = 8;
   google.protobuf.Timestamp observed_at = 9;
   repeated AccountModuleIssue issues = 10;
-  // Pins a live ASIC stream to the installation shown in this view.
+  // Pins an ASIC snapshot request to the installation shown in this view.
   int64 installation_id = 11;
 }
 message AccountModulePsu {

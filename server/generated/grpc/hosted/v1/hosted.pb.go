@@ -5539,7 +5539,7 @@ type AccountModuleBoard struct {
 	PowerW       *float64               `protobuf:"fixed64,8,opt,name=power_w,json=powerW,proto3,oneof" json:"power_w,omitempty"`
 	ObservedAt   *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=observed_at,json=observedAt,proto3" json:"observed_at,omitempty"`
 	Issues       []*AccountModuleIssue  `protobuf:"bytes,10,rep,name=issues,proto3" json:"issues,omitempty"`
-	// Pins a live ASIC stream to the installation shown in this view.
+	// Pins an ASIC snapshot request to the installation shown in this view.
 	InstallationId int64 `protobuf:"varint,11,opt,name=installation_id,json=installationId,proto3" json:"installation_id,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache

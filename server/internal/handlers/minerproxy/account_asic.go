@@ -53,7 +53,11 @@ func (h *Handler) GetAccountBoardASICReadings(ctx context.Context, actorID, orgI
 			if err := h.revalidateTarget(ctx, q, target.binding); err != nil {
 				return err
 			}
-			fresh, err := accountASICBoard(ctx, q, actorID, orgID, boardID, installationID)
+			// Account locks protect admission only. Retain the binding locks, but
+			// release organization and membership locks before controller I/O.
+			fresh, err := db.WithTransaction(ctx, h.conn, func(admission sqlc.Querier) (sqlc.ListBoardIdentifyTargetsRow, error) {
+				return accountASICBoard(ctx, admission, actorID, orgID, boardID, installationID)
+			})
 			if err != nil {
 				return err
 			}

@@ -2769,7 +2769,7 @@ export type AccountModuleBoard = Message<"hosted.v1.AccountModuleBoard"> & {
   issues: AccountModuleIssue[];
 
   /**
-   * Pins a live ASIC stream to the installation shown in this view.
+   * Pins an ASIC snapshot request to the installation shown in this view.
    *
    * @generated from field: int64 installation_id = 11;
    */

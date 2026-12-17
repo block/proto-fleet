@@ -183,6 +183,8 @@ export interface ModuleNode {
   hashboardIds: HashboardId[];
   /** An occupied slot has no usable identity, or its mapping is ambiguous. */
   incompleteHashboardMap?: boolean;
+  /** Slots whose occupancy or board identity is unavailable. */
+  unavailableHashboardSlots?: number[];
   /** Configured positions explicitly reported without a mapped board; not physical presence detection. */
   unmappedHashboardSlots?: number[];
   controlBoardIds: ComponentId[];

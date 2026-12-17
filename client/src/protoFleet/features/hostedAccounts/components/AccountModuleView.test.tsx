@@ -1,4 +1,4 @@
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
@@ -51,7 +51,10 @@ const moduleView = (canChangePools: boolean) => ({
   },
 });
 
+const Location = () => <span data-testid="location">{useLocation().pathname}</span>;
+
 const renderModule = (respond: (method: string) => Response | undefined) => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 40));
   vi.stubGlobal(
     "matchMedia",
     vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
@@ -74,6 +77,7 @@ const renderModule = (respond: (method: string) => Response | undefined) => {
   );
   render(
     <MemoryRouter initialEntries={["/accounts/client/assets/module/7"]}>
+      <Location />
       <HostedAccountsContext.Provider
         value={{
           accounts: [],
@@ -106,6 +110,11 @@ describe("account module view", () => {
       account: "client",
       body: { accountId: "client", moduleId: "7" },
     });
+    expect(screen.getByText("Board data is unavailable")).toBeInTheDocument();
+    expect(screen.getByText("No hashboard detected in this slot")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "T2-P4" }));
+    await user.click(await screen.findByRole("button", { name: "T2-P4", pressed: true }));
+    expect(screen.getByTestId("location")).toHaveTextContent("/accounts/client/assets/module/7");
     // The view reads only Fleet; it never calls the device.
     expect(calls.some((call) => call.method.startsWith("api-proxy") || call.method === "info")).toBe(false);
 
@@ -158,4 +167,39 @@ it.each([
     expect(
       within(screen.getByRole("dialog", { name: "Modules" })).getByText("Could not refresh module"),
     ).toBeInTheDocument();
+});
+
+it("reviews and confirms the exact module assignment in the selected account", async () => {
+  const user = userEvent.setup();
+  const configuration = {
+    configurationId: "config-1",
+    name: "Available pool",
+    version: "1",
+    pools: [{ slotId: "slot-1", url: "stratum+tcp://pool.example:3333", username: "payout" }],
+  };
+  const calls = renderModule((method) => {
+    if (method === "GetAccountModuleView") return json(moduleView(true));
+    if (method === "ListConfigurations") return json({ configurations: [configuration] });
+    if (method === "ReviewAssignment")
+      return json({ reviewId: "review-1", configuration, affectedMiners: "0", affectedHashboards: "3" });
+    if (method === "ConfirmReview") return json({ configuration });
+    return undefined;
+  });
+  await user.click(await screen.findByRole("button", { name: "Edit pool" }));
+  await user.type(screen.getByLabelText("Username"), "pool-operator");
+  await user.type(screen.getByLabelText("Password"), "actor-password");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.click(await screen.findByRole("radio", { name: "Available pool" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Assign" })).toBeEnabled());
+  await user.click(screen.getByRole("button", { name: "Assign" }));
+  await waitFor(() => expect(calls.find((call) => call.method === "ConfirmReview")).toBeDefined());
+  expect(calls.find((call) => call.method === "ReviewAssignment")).toMatchObject({
+    account: "client",
+    body: { accountId: "client", boards: { moduleIds: ["7"] } },
+  });
+  expect(calls.find((call) => call.method === "ReviewAssignment")!.body.boards).toEqual({ moduleIds: ["7"] });
+  expect(calls.find((call) => call.method === "ConfirmReview")).toMatchObject({
+    account: "client",
+    body: { accountId: "client", reviewId: "review-1", password: "actor-password" },
+  });
 });

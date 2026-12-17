@@ -99,15 +99,22 @@ export const accountModuleSource = (
     // Each request keeps its own server authorization and uses only one proxy slot.
     for (const board of boards) {
       signal?.throwIfAborted();
-      const snapshot = await client.getAccountBoardASICReadings(
-        { accountId, hashboardId: board.hashboardId, installationId: board.installationId },
-        { timeoutMs: ACCOUNT_READ_TIMEOUT_MS, signal: signal ?? undefined },
-      );
-      snapshots.push({
-        asicsPerStack: snapshot.asicsPerStack,
-        asics: snapshot.asics,
-        layoutCleared: snapshot.layoutCleared,
-      });
+      try {
+        const snapshot = await client.getAccountBoardASICReadings(
+          { accountId, hashboardId: board.hashboardId, installationId: board.installationId },
+          { timeoutMs: ACCOUNT_READ_TIMEOUT_MS, signal: signal ?? undefined },
+        );
+        snapshots.push({
+          asicsPerStack: snapshot.asicsPerStack,
+          asics: snapshot.asics,
+          layoutCleared: snapshot.layoutCleared,
+        });
+      } catch (error) {
+        signal?.throwIfAborted();
+        const failure = ConnectError.from(error);
+        if (failure.code === Code.Unauthenticated || failure.code === Code.PermissionDenied) throw error;
+        snapshots.push({ error: failure.rawMessage });
+      }
     }
     return snapshots;
   },

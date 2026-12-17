@@ -10,9 +10,10 @@ interface EmptySlotCardProps {
   type: "fan" | "hashboard" | "psu";
   position: number;
   title: string;
+  unavailable?: boolean;
 }
 
-function EmptySlotCard({ type, position, title }: EmptySlotCardProps) {
+function EmptySlotCard({ type, position, title, unavailable }: EmptySlotCardProps) {
   const getComponentIcon = () => {
     switch (type) {
       case "fan":
@@ -28,7 +29,9 @@ function EmptySlotCard({ type, position, title }: EmptySlotCardProps) {
     <Card>
       <HardwareCardHeader title={title} componentIcon={getComponentIcon()} />
       <div className="flex items-center justify-center py-8">
-        <p className="text-300 text-text-primary-70">No {type} detected in this slot</p>
+        <p className="text-300 text-text-primary-70">
+          {unavailable ? "Board data is unavailable" : `No ${type} detected in this slot`}
+        </p>
       </div>
     </Card>
   );

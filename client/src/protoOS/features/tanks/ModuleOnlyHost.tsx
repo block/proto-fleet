@@ -86,7 +86,12 @@ const ModuleOnlyHost = ({ tankId: tankSlot, moduleId: moduleSlot, headerActions 
       keepHashboardsInModal
       // The host surface already played the entrance.
       animateIn={false}
-      headerActions={headerActions}
+      headerActions={
+        <>
+          {error ? <p role="alert">Could not refresh module readings. Displayed values may be out of date.</p> : null}
+          {headerActions}
+        </>
+      }
     />
   );
 };

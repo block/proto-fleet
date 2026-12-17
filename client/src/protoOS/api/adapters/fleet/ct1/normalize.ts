@@ -248,6 +248,10 @@ export const toFleetCt1Hardware = (
           capabilities: { commands: FLEET_CT1_COMMANDS },
           tankId,
           hashboardIds: entries.map((entry) => entry.id),
+          unmappedHashboardSlots: view.slots.filter((slot) => slot.occupancy === "empty").map((slot) => slot.position),
+          unavailableHashboardSlots: view.slots
+            .filter((slot) => slot.occupancy !== "empty" && !entries.some((entry) => entry.slot === slot.position))
+            .map((slot) => slot.position),
           controlBoardIds: [],
           psuIds,
           fanIds: [],

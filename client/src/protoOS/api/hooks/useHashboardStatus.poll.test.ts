@@ -9,6 +9,7 @@ import type { HashboardStatus } from "@/protoOS/api/adapters/types";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { asAsicId } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
+import { getHashboardId } from "@/protoOS/store/utils/entityIds";
 
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({ useMinerHosting: vi.fn() }));
 // Use the real auth retry with a handler that refreshes on a 401.
@@ -81,7 +82,7 @@ describe("useHashboardStatus polling", () => {
 
   test("clears the previous board map only when the controller sends an empty layout", async () => {
     const serial = "AA:01";
-    renderHook(() => useHashboardStatus({ hashboardSerialNumbers: [serial], poll: true }));
+    const { result } = renderHook(() => useHashboardStatus({ hashboardSerialNumbers: [serial], poll: true }));
     const asicIds = () => useMinerStore.getState().hardware.getHashboard(serial)?.asicIds;
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(asicIds()).toHaveLength(1);
@@ -93,6 +94,10 @@ describe("useHashboardStatus polling", () => {
     getHashboardStatus.mockResolvedValue([toCanonicalHashboardStatus(serial, { layout: { entries: [] }, asics: [] })]);
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     expect(asicIds()).toEqual([]);
+    expect(result.current.error).toBeUndefined();
+    expect(
+      useMinerStore.getState().telemetry.hashboards.get(getHashboardId(serial))?.maximumAsicTemperature?.latest?.value,
+    ).toBeNull();
   });
 
   test("clears an explicitly withdrawn layout through the Fleet adapter and store", async () => {
@@ -116,7 +121,7 @@ describe("useHashboardStatus polling", () => {
       getBoardReadings: async () => [snapshot],
     });
     mockAdapter(adapter);
-    renderHook(() => useHashboardStatus({ hashboardSerialNumbers: [serial], poll: true }));
+    const { result } = renderHook(() => useHashboardStatus({ hashboardSerialNumbers: [serial], poll: true }));
     const asicIds = () => useMinerStore.getState().hardware.getHashboard(serial)?.asicIds;
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(asicIds()).toHaveLength(1);
@@ -124,10 +129,15 @@ describe("useHashboardStatus polling", () => {
     snapshot = { asicsPerStack: 0, asics: [] };
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     expect(asicIds()).toHaveLength(1);
+    expect(result.current.error).toMatch(/no ASIC readings/);
 
     snapshot = { ...snapshot, layoutCleared: true };
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     expect(asicIds()).toEqual([]);
+    expect(result.current.error).toBeUndefined();
+    expect(
+      useMinerStore.getState().telemetry.hashboards.get(getHashboardId(serial))?.maximumAsicTemperature?.latest?.value,
+    ).toBeNull();
   });
 
   test("drops deselected readings and ignores the old in-flight poll", async () => {
@@ -170,6 +180,21 @@ describe("useHashboardStatus polling", () => {
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     expect(result.current.error).toBeUndefined();
     expect(temperature("AA:01")).toBe(50);
+  });
+
+  test("updates healthy boards while retaining failed board readings and a warning", async () => {
+    const { result } = renderHook(() =>
+      useHashboardStatus({ hashboardSerialNumbers: ["AA:01", "AA:02", "AA:03"], poll: true }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    getHashboardStatus.mockResolvedValue([
+      status("AA:01", 50),
+      { serial: "AA:02", error: "unavailable", asicIds: [], asics: [], asicTelemetry: [] },
+      status("AA:03", 60),
+    ]);
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect([temperature("AA:01"), temperature("AA:02"), temperature("AA:03")]).toEqual([50, 40, 60]);
+    expect(result.current.error).toBe("unavailable");
   });
 
   test("refreshes authentication for a failed poll", async () => {

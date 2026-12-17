@@ -118,6 +118,28 @@ func TestAccountASICSnapshotAuthorizationAndTransport(t *testing.T) {
 			} else {
 				require.Equal(t, 2, calls)
 			}
+			if !remote {
+				// Hold the snapshot body open while another account changes its site
+				// policy. The observation must not retain the organization read lock.
+				reader, writer := io.Pipe()
+				h.httpClient = &http.Client{Transport: proxyRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+					return &http.Response{StatusCode: http.StatusOK, Body: reader}, nil
+				})}
+				finished := make(chan error, 1)
+				go func() {
+					_, err := call(account.AccountID, board, installation, session.AuthMethodSession)
+					finished <- err
+				}()
+				// Writing the first byte waits until the handler starts reading.
+				_, err := writer.Write([]byte(accountASICBody[:1]))
+				require.NoError(t, err)
+				writeErr := accounts.ConfigureSites(ctx, actor, org, other.AccountID, true, nil)
+				_, err = writer.Write([]byte(accountASICBody[1:]))
+				require.NoError(t, err)
+				require.NoError(t, writer.Close())
+				require.NoError(t, <-finished)
+				require.NoError(t, writeErr, "account writes must finish while the snapshot is still open")
+			}
 			for _, invalid := range []struct {
 				account        string
 				board, install int64

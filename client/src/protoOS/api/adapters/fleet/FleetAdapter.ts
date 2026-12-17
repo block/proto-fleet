@@ -121,7 +121,11 @@ export class FleetAdapter implements MinerAdapter {
     });
     const snapshots = await this.source.getBoardReadings(keys, params.signal);
     params.signal?.throwIfAborted();
-    return snapshots.map((snapshot, index) => toFleetHashboardStatus(identifiers[index], snapshot));
+    return snapshots.map((snapshot, index) =>
+      "error" in snapshot
+        ? { serial: identifiers[index], error: snapshot.error, asicIds: [], asics: [], asicTelemetry: [] }
+        : toFleetHashboardStatus(identifiers[index], snapshot),
+    );
   }
 
   async login() {

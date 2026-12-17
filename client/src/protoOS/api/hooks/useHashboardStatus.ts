@@ -47,12 +47,30 @@ const useHashboardStatus = ({ hashboardSerialNumbers, poll }: UseHashboardStatus
         signal,
         onSuccess: (results) => {
           if (signal.aborted || fetchId !== fetchIdRef.current) return;
-          setData(results);
-          // Cleared here, not before the request, so a failing poll keeps its
-          // error until a refresh succeeds.
-          setFailure(undefined);
+          const refreshed = results.filter(
+            (board) => !board.error && (board.layoutCleared || board.asicTelemetry.length > 0),
+          );
+          const failed = results.find(
+            (board) => board.error || (!board.layoutCleared && board.asicTelemetry.length === 0),
+          );
+          setData((previous) =>
+            hashboardSerialNumbers.flatMap((serial) => {
+              const board =
+                refreshed.find((item) => item.serial === serial) ?? previous.find((item) => item.serial === serial);
+              return board ? [board] : [];
+            }),
+          );
+          setFailure(
+            failed
+              ? { serials: serialsKey, message: failed.error || "The controller returned no ASIC readings." }
+              : undefined,
+          );
         },
-        onError: (err) => setFailure({ serials: serialsKey, message: err?.error?.message ?? "Unknown error occurred" }),
+        onError: (err) =>
+          setFailure({
+            serials: serialsKey,
+            message: err?.error?.message ?? (err instanceof Error ? err.message : "Unknown error occurred"),
+          }),
       }).finally(() => {
         if (!signal.aborted && fetchId === fetchIdRef.current) setPending(false);
       });
@@ -112,11 +130,11 @@ const useHashboardStatus = ({ hashboardSerialNumbers, poll }: UseHashboardStatus
             : [],
         );
         const id = getHashboardId(hashboard.serial);
-        if (temperatures.length) {
+        if (temperatures.length || hashboard.layoutCleared) {
           const board = state.telemetry.hashboards.get(id) ?? { hashboardId: id };
           board.maximumAsicTemperature = {
             ...board.maximumAsicTemperature,
-            latest: { value: Math.max(...temperatures), units: "°C" },
+            latest: { value: temperatures.length ? Math.max(...temperatures) : null, units: "°C" },
           };
           state.telemetry.hashboards.set(id, board);
         }

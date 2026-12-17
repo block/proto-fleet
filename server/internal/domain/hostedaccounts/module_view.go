@@ -176,14 +176,14 @@ func (p *modulePsu) add(row sqlc.ListHostedAccountModuleBoardsRow, now time.Time
 		return nil
 	}
 	sampleAt := func(age *float64) (time.Time, bool) {
-		if age == nil || *age < 0 || math.IsInf(*age, 0) || math.IsNaN(*age) {
+		if age == nil || *age < 0 || math.IsInf(*age, 0) || math.IsNaN(*age) || *age > float64(math.MaxInt64/int64(time.Millisecond)) {
 			return time.Time{}, false
 		}
 		at := row.ObservedAt.Add(-time.Duration(*age * float64(time.Millisecond)))
 		return at, now.Sub(at) < sdk.ContainerReadingMaxAge && at.Sub(now) <= sdk.ContainerClockSkewAllowance
 	}
 	if electrical := health.PsuElectrical; electrical != nil {
-		if at, ok := sampleAt(electrical.SampleAgeMs); ok && at.After(p.electricalAt) {
+		if at, ok := sampleAt(electrical.SampleAgeMs); ok && (at.After(p.electricalAt) || (at.Equal(p.electricalAt) && nonnegativePower(electrical.InputPower) == nil)) {
 			allowed, err := authorize(at)
 			if err != nil {
 				return err
@@ -207,6 +207,13 @@ func (p *modulePsu) add(row sqlc.ListHostedAccountModuleBoardsRow, now time.Time
 	return nil
 }
 
+func nonnegativePower(value *float64) *float64 {
+	if value == nil || *value < 0 {
+		return nil
+	}
+	return finitePtr(value)
+}
+
 func finitePtr(value *float64) *float64 {
 	if value == nil {
 		return nil
@@ -224,7 +231,7 @@ func (p *modulePsu) view() *pb.AccountModulePsu {
 	}
 	if electrical := p.electrical; electrical != nil {
 		view.InputVoltageV = finitePtr(electrical.InputVoltage)
-		view.InputPowerW = finitePtr(electrical.InputPower)
+		view.InputPowerW = nonnegativePower(electrical.InputPower)
 		view.OutputVoltageV = finitePtr(electrical.OutputVoltage)
 		view.OutputPowerW = finitePtr(electrical.OutputPower)
 		view.ElectricalObservedAt = timestamppb.New(p.electricalAt)

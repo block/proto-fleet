@@ -289,3 +289,32 @@ test("requests all selected boards in one source call", async () => {
   expect(result.map((board) => board.serial)).toEqual(["aa:bb:cc:00:00:01", "HB-2"]);
   expect(getBoardReadings).toHaveBeenCalledExactlyOnceWith(["board-1", "board-2"], undefined);
 });
+
+test("distinguishes confirmed empty slots from unavailable board data", () => {
+  const { hardware } = toFleetCt1Hardware(
+    moduleView({
+      slots: [
+        { position: 1, occupancy: "empty" },
+        { position: 2, occupancy: "unknown" },
+        { position: 3, occupancy: "occupied", board: { boardKey: "hidden", state: "unknown", issues: [] } },
+      ],
+    }),
+  );
+  const module = [...hardware.topology!.modules.values()][0];
+  expect(module.hashboardIds).toEqual([]);
+  expect(module.unmappedHashboardSlots).toEqual([1]);
+  expect(module.unavailableHashboardSlots).toEqual([2, 3]);
+});
+
+test("keeps board errors associated with their requested identities", async () => {
+  const adapter = FleetAdapter.fromSource({
+    product: "ct1",
+    scope: "module",
+    getModuleView: async () => moduleView(),
+    getBoardReadings: async () => [{ error: "unavailable" }, { asicsPerStack: 0, asics: [], layoutCleared: true }],
+  });
+  expect(await adapter.getHashboardStatus(["aa:bb:cc:00:00:01", "HB-2"])).toMatchObject([
+    { serial: "aa:bb:cc:00:00:01", error: "unavailable" },
+    { serial: "HB-2", layoutCleared: true },
+  ]);
+});

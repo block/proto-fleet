@@ -111,3 +111,22 @@ test("preserves explicit layout withdrawals from the account response", async ()
   const source = accountModuleSource({ getAccountModuleView, getAccountBoardASICReadings } as never, "account-a", 42n);
   expect(await source.getBoardReadings!(["7"])).toEqual([{ asicsPerStack: 0, asics: [], layoutCleared: true }]);
 });
+
+test("keeps successful snapshots when the middle board fails", async () => {
+  const getAccountModuleView = vi.fn(async () =>
+    create(GetAccountModuleViewResponseSchema, {
+      module: { slots: [7n, 8n, 9n].map((id) => ({ board: { hashboardId: id, installationId: id + 10n } })) },
+    }),
+  );
+  const getAccountBoardASICReadings = vi.fn(async ({ hashboardId }: { hashboardId: bigint }) => {
+    if (hashboardId === 8n) throw new Error("controller unavailable");
+    return create(GetAccountBoardASICReadingsResponseSchema, { asics: [{ temperatureC: Number(hashboardId) }] });
+  });
+  const source = accountModuleSource({ getAccountModuleView, getAccountBoardASICReadings } as never, "account-a", 42n);
+  expect(await source.getBoardReadings!(["7", "8", "9"])).toMatchObject([
+    { asics: [{ temperatureC: 7 }] },
+    { error: "controller unavailable" },
+    { asics: [{ temperatureC: 9 }] },
+  ]);
+  expect(getAccountBoardASICReadings).toHaveBeenCalledTimes(3);
+});

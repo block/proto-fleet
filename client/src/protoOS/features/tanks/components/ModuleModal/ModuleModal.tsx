@@ -201,7 +201,7 @@ const ModuleModal = ({
                   }))}
                   onSelect={(id) => {
                     const index = modules.findIndex((item) => item.id === id);
-                    if (index >= 0) {
+                    if (index >= 0 && id !== module.id) {
                       setVoltageWrite(undefined);
                       if (onSelectModule) onSelectModule(modules[index]);
                       else navigate({ pathname: pathForModule(modules[index]), search }, { replace: true });
@@ -256,7 +256,13 @@ const ModuleModal = ({
                     viewDisabled={voltageWriting}
                   />
                 ) : (
-                  <EmptySlotCard key={slot} type="hashboard" position={slot} title={`Board ${slot}`} />
+                  <EmptySlotCard
+                    key={slot}
+                    type="hashboard"
+                    position={slot}
+                    title={`Board ${slot}`}
+                    unavailable={module.unavailableHashboardSlots?.includes(slot)}
+                  />
                 );
               })}
             </div>
