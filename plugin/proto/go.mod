@@ -5,7 +5,7 @@ go 1.26.11
 require (
 	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2
 	github.com/block/proto-fleet/sdk/mdk v0.0.0
-	github.com/block/proto-fleet/server v0.0.0-20261007052907-473e33e96af5
+	github.com/block/proto-fleet/server v0.0.0-20261211193902-42a58532c729
 	github.com/google/uuid v1.6.0
 	github.com/hashicorp/go-plugin v1.8.0
 	github.com/moby/moby/api v1.57.0

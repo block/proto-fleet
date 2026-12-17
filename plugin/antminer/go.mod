@@ -3,7 +3,7 @@ module github.com/block/proto-fleet/plugin/antminer
 go 1.26.11
 
 require (
-	github.com/block/proto-fleet/server v0.0.0-20261007052907-473e33e96af5
+	github.com/block/proto-fleet/server v0.0.0-20261211193902-42a58532c729
 	github.com/hashicorp/go-plugin v1.8.0
 	github.com/stretchr/testify v1.12.1
 	go.uber.org/mock v0.6.0
