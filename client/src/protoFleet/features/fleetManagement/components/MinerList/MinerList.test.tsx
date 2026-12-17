@@ -1785,6 +1785,17 @@ describe("MinerList", () => {
       expect(screen.queryByTestId("mock-action-bar-select-all")).not.toBeInTheDocument();
     });
 
+    it("labels the building bucket by what it returns, keeping Unassigned for racks", async () => {
+      const user = userEvent.setup();
+      renderMinerList({ minerIds: ["m1"], totalMiners: 1, onAddMiners: vi.fn() });
+
+      await user.click(screen.getByRole("button", { name: "Add Filter" }));
+      await user.click(screen.getByText("Buildings", { exact: true, selector: "button *" }));
+      expect(screen.queryByText("Unassigned", { exact: true })).not.toBeInTheDocument();
+      await user.click(screen.getByText("Rack has no building", { exact: true }));
+      await waitFor(() => expect(screen.getByTestId("path-display")).toHaveTextContent("building=null"));
+    });
+
     it.each(["container=9", "tank=9"])(
       "keeps bulk selection limited to displayed miner IDs for a mixed %s scope",
       async (ct1Scope) => {
