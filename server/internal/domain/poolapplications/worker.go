@@ -190,7 +190,7 @@ func (w *Worker) Execute(ctx context.Context, orgID int64, operationID string, t
 		p := poolconfigurations.Principal{Scope: poolconfigurations.Scope{OrganizationID: orgID, AccountID: work.AccountID.Int64}, ActorID: work.ActorID, AccountID: work.ExternalAccountID}
 		return w.removals.ExecuteRemoval(ctx, p, operationID)
 	}
-	if target.Kind == poolconfigurations.TargetInstallation && w.boards != nil {
+	if target.Kind == poolconfigurations.TargetHashboard && w.boards != nil {
 		return w.boards.ExecutePoolConfiguration(ctx, orgID, operationID, target.DeviceID)
 	}
 	scope := poolconfigurations.Scope{OrganizationID: orgID, AccountID: work.AccountID.Int64}

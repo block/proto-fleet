@@ -186,7 +186,7 @@ func TestActivationJournalWithoutInventoryRecoversAfterUpgrade(t *testing.T) {
 			capture.Ownership, err = f.service.pools.AuthorizePoolEquipment(actorCtx, q, scope, row.ActorID.Int64, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: row.DeviceID, DeviceID: row.DeviceID})
 			require.NoError(t, err)
 			for i := range capture.Boards {
-				capture.Boards[i].Ownership, err = f.service.pools.AuthorizePoolEquipment(actorCtx, q, scope, row.ActorID.Int64, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: capture.Boards[i].Binding.InstallationID, DeviceID: row.DeviceID})
+				capture.Boards[i].Ownership, err = f.service.pools.AuthorizePoolEquipment(actorCtx, q, scope, row.ActorID.Int64, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: capture.Boards[i].Binding.HashboardID, DeviceID: row.DeviceID})
 				require.NoError(t, err)
 			}
 			encoded, err := encode(capture)
@@ -228,7 +228,7 @@ func TestIncompleteActivationPlacementDoesNotReadAssignmentsPerBoard(t *testing.
 	_, err = f.conn.ExecContext(ctx, `DELETE FROM hashboard_slot WHERE hashboard_id=$1`, boards[0])
 	require.NoError(t, err)
 	counted := &assignmentReadCounter{Querier: q}
-	_, complete, err := activationPoolPlacements(ctx, counted, f.state(t), inventory)
+	_, complete, err := activationPoolPlacements(ctx, counted, f.state(t), inventory, time.Time{})
 	require.NoError(t, err)
 	require.False(t, complete)
 	require.Zero(t, counted.reads, "placement recovery must use a batch assignment check")
@@ -239,21 +239,23 @@ func TestActivationPlacementBatchPreservesAssignmentConflicts(t *testing.T) {
 	q := sqlc.New(f.conn)
 	inventory, _, err := resolveActivationInventory(ctx, q, f.state(t), true, miner.inventory)
 	require.NoError(t, err)
-	var installation int64
-	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT id FROM hashboard_installation WHERE hashboard_id=$1 AND removed_at IS NULL`, boards[1]).Scan(&installation))
+	board := boards[1]
 	_, err = f.conn.ExecContext(ctx, `UPDATE pool_configuration_assignment SET retired_at=now(),version=version+1 WHERE device_id=$1 AND target_kind='device'`, f.target.DeviceID)
 	require.NoError(t, err)
-	_, err = f.conn.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at) SELECT organization_id,'hashboard_installation',$2,device_id,configuration_id,revision_id,1,now() FROM pool_configuration_assignment WHERE device_id=$1 AND target_kind='device'`, f.target.DeviceID, installation)
+	_, err = f.conn.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at) SELECT organization_id,'hashboard',$2,device_id,configuration_id,revision_id,1,now() FROM pool_configuration_assignment WHERE device_id=$1 AND target_kind='device'`, f.target.DeviceID, board)
 	require.NoError(t, err)
 	for _, retired := range []bool{false, true} {
 		if retired {
-			_, err = f.conn.ExecContext(ctx, `UPDATE pool_configuration_assignment SET retired_at=now(),version=version+1 WHERE target_kind='hashboard_installation' AND target_id=$1`, installation)
+			_, err = f.conn.ExecContext(ctx, `UPDATE pool_configuration_assignment SET retired_at=now(),version=version+1 WHERE target_kind='hashboard' AND target_id=$1`, board)
 			require.NoError(t, err)
 		}
-		_, _, err = activationPoolPlacements(ctx, q, f.state(t), inventory)
+		_, _, err = activationPoolPlacements(ctx, q, f.state(t), inventory, time.Time{})
 		require.ErrorContains(t, err, activationPoolRecovery)
 	}
-	found, err := q.HasActivationPoolInstallationAssignments(ctx, sqlc.HasActivationPoolInstallationAssignmentsParams{OrganizationID: f.target.OrganizationID + 1, InstallationIds: []int64{installation}})
+	// A container assignment saved after the board row was retired is newer intent.
+	_, _, err = activationPoolPlacements(ctx, q, f.state(t), inventory, time.Now())
+	require.NoError(t, err, "a board generation retired before the source assignment is replaceable")
+	found, err := q.HasActivationPoolBoardAssignments(ctx, sqlc.HasActivationPoolBoardAssignmentsParams{OrganizationID: f.target.OrganizationID + 1, HashboardIds: []int64{board}, ReplaceableBefore: time.Time{}})
 	require.NoError(t, err)
 	require.False(t, found, "assignments from another organization must not affect recovery")
 }

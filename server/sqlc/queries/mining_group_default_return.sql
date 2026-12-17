@@ -6,7 +6,7 @@ SELECT h.id AS hashboard_id,i.id AS installation_id,COALESCE(i.metadata->>'macAd
  COALESCE(a.revision,0)::bigint AS allocation_revision,COALESCE(pa.version,0)::bigint AS pool_assignment_version,
  (EXISTS (
   SELECT 1 FROM pool_configuration_operation_target work WHERE work.organization_id=h.org_id
-   AND ((work.target_kind='hashboard_installation' AND work.target_id=i.id) OR (work.target_kind='device' AND work.target_id=d.id))
+   AND ((work.target_kind='hashboard' AND work.target_id=h.id) OR (work.target_kind='device' AND work.target_id=d.id))
    AND (work.state IN ('pending','applying','uncertain') OR (work.state='failed' AND work.result_code='write_uncertain'))
  ) OR EXISTS (
   SELECT 1 FROM pool_lifecycle_transition policy WHERE policy.organization_id=h.org_id AND policy.device_id=d.id
@@ -17,7 +17,7 @@ FROM hashboard h JOIN hashboard_installation i ON i.hashboard_id=h.id AND i.remo
 JOIN container_module m ON m.id=i.module_id JOIN container_tank t ON t.id=m.tank_id
 JOIN device d ON d.id=t.device_id AND d.org_id=h.org_id
 LEFT JOIN hosted_account_asset a ON a.organization_id=h.org_id AND a.kind=7 AND a.asset_id=h.id
-LEFT JOIN pool_configuration_assignment pa ON pa.organization_id=h.org_id AND pa.target_kind='hashboard_installation' AND pa.target_id=i.id
+LEFT JOIN pool_configuration_assignment pa ON pa.organization_id=h.org_id AND pa.target_kind='hashboard' AND pa.target_id=h.id
 WHERE h.org_id=sqlc.arg(organization_id) AND d.deleted_at IS NULL
  AND (sqlc.arg(device_identifier)::text='' OR d.device_identifier=sqlc.arg(device_identifier))
  AND (COALESCE(cardinality(sqlc.arg(hashboard_ids)::bigint[]),0)=0 OR h.id=ANY(sqlc.arg(hashboard_ids)::bigint[]))
@@ -53,7 +53,7 @@ SELECT EXISTS (
 -- clear intent. Keep history, but never reapply it in a later workflow.
 UPDATE pool_configuration_assignment a SET retired_at=COALESCE(a.retired_at,clock_timestamp()),version=a.version+1,updated_at=clock_timestamp()
 WHERE a.organization_id=sqlc.arg(organization_id) AND a.device_id=sqlc.arg(device_id)
- AND a.target_kind='hashboard_installation' AND a.target_id=ANY(sqlc.arg(installation_ids)::bigint[])
+ AND a.target_kind='hashboard' AND a.target_id=ANY(sqlc.arg(hashboard_ids)::bigint[])
  AND (a.retired_at IS NULL OR EXISTS (
   SELECT 1 FROM pool_configuration_operation_target t
   JOIN pool_configuration_operation o ON o.organization_id=t.organization_id AND o.operation_id=t.operation_id AND o.kind='clear'
@@ -64,11 +64,11 @@ WHERE a.organization_id=sqlc.arg(organization_id) AND a.device_id=sqlc.arg(devic
 
 -- name: SupersedeDefaultReturnClears :exec
 UPDATE pool_lifecycle_transition SET state='superseded',result_code='returned_to_default',updated_at=clock_timestamp()
-WHERE organization_id=sqlc.arg(organization_id) AND device_id=sqlc.arg(device_id) AND target_kind='hashboard_installation'
- AND target_id=ANY(sqlc.arg(installation_ids)::bigint[]) AND state IN ('completed','verified');
+WHERE organization_id=sqlc.arg(organization_id) AND device_id=sqlc.arg(device_id) AND target_kind='hashboard'
+ AND target_id=ANY(sqlc.arg(hashboard_ids)::bigint[]) AND state IN ('completed','verified');
 
 -- name: DeleteDefaultReturnBoardIntents :exec
-DELETE FROM pool_configuration_board_intent WHERE organization_id=sqlc.arg(organization_id) AND device_id=sqlc.arg(device_id) AND installation_id=ANY(sqlc.arg(installation_ids)::bigint[]);
+DELETE FROM pool_configuration_board_intent WHERE organization_id=sqlc.arg(organization_id) AND device_id=sqlc.arg(device_id) AND hashboard_id=ANY(sqlc.arg(hashboard_ids)::bigint[]);
 
 -- name: DeleteDefaultReturnLegacyIntents :exec
-DELETE FROM hashboard_pool_intent WHERE organization_id=sqlc.arg(organization_id) AND device_id=sqlc.arg(device_id) AND installation_id=ANY(sqlc.arg(installation_ids)::bigint[]);
+DELETE FROM hashboard_pool_intent WHERE organization_id=sqlc.arg(organization_id) AND device_id=sqlc.arg(device_id) AND hashboard_id=ANY(sqlc.arg(hashboard_ids)::bigint[]);

@@ -3104,7 +3104,6 @@ type PoolConfigurationAssignment struct {
 
 type PoolConfigurationBoardIntent struct {
 	OrganizationID    int64
-	InstallationID    int64
 	DeviceID          int64
 	HashboardID       int64
 	MacAddress        string
@@ -3211,6 +3210,17 @@ type PoolConfigurationRevision struct {
 	Number          int64
 	Slots           json.RawMessage
 	CreatedAt       time.Time
+}
+
+type PoolHashboardAssignment struct {
+	OrganizationID int64
+	InstallationID int64
+	HashboardID    int64
+}
+
+type PoolHashboardTarget struct {
+	InstallationID int64
+	HashboardID    int64
 }
 
 type PoolLifecycleRemoval struct {

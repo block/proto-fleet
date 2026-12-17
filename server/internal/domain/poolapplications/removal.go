@@ -132,16 +132,16 @@ func (c *Checker) removalBinding(ctx context.Context, q sqlc.Querier, p poolconf
 			return a, binding, fleeterror.NewFailedPreconditionError("wait for the mining-group operation to finish before removing the assignment")
 		}
 	}
-	if target.Kind == poolconfigurations.TargetInstallation {
-		rows, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: p.Scope.OrganizationID, InstallationIds: []int64{target.ID}})
+	if target.Kind == poolconfigurations.TargetHashboard {
+		rows, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: p.Scope.OrganizationID, HashboardIds: []int64{target.ID}})
 		if err != nil {
 			return a, binding, err
 		}
 		if len(rows) != 1 || !rows[0].Ready || rows[0].DeviceID != a.DeviceID {
-			return a, binding, fleeterror.NewFailedPreconditionError("board installation changed or its inventory is stale")
+			return a, binding, fleeterror.NewFailedPreconditionError("hashboard moved or its inventory is stale")
 		}
 		b := rows[0]
-		binding.Board = &BoardBinding{InstallationID: b.InstallationID, HashboardID: b.HashboardID, ModuleID: b.ModuleID, Position: b.Position, MAC: b.MacAddress}
+		binding.Board = &BoardBinding{HashboardID: b.HashboardID, MAC: b.MacAddress}
 	}
 	return a, binding, nil
 }
@@ -185,7 +185,7 @@ func (c *Checker) ReviewRemoval(ctx context.Context, p poolconfigurations.Princi
 		checked.State = "unavailable"
 	}
 	caps := c.reviewer.capabilities.GetRawCapabilitiesForDevice(observationCtx, binding.Device.DriverName, binding.Device.Manufacturer, binding.Device.Model)
-	supported := target.Kind == poolconfigurations.TargetDevice && caps[sdk.CapabilityPoolClear] || target.Kind == poolconfigurations.TargetInstallation && c.boardRemovals != nil && caps[sdk.CapabilityMiningGroupPoolClear]
+	supported := target.Kind == poolconfigurations.TargetDevice && caps[sdk.CapabilityPoolClear] || target.Kind == poolconfigurations.TargetHashboard && c.boardRemovals != nil && caps[sdk.CapabilityMiningGroupPoolClear]
 	if binding.ActivationHandoff || binding.RetainedRecovery {
 		supported = false
 	}
@@ -202,7 +202,7 @@ func (c *Checker) ReviewRemoval(ctx context.Context, p poolconfigurations.Princi
 					return fleeterror.NewFailedPreconditionError("equipment changed during verification")
 				}
 				return c.writes.WithBindingObservation(ctx, target.DeviceID, func(sqlc.Querier) error { return nil }, func(ctx context.Context) error {
-					if target.Kind == poolconfigurations.TargetInstallation {
+					if target.Kind == poolconfigurations.TargetHashboard {
 						return c.boardRemovals.ReviewBoardRemoval(ctx, q, p, target)
 					}
 					miner, err := c.miners.GetMinerForCommand(ctx, target.DeviceID)
@@ -376,7 +376,7 @@ func (c *Checker) ExecuteRemoval(ctx context.Context, p poolconfigurations.Princ
 	}
 	ctx = devicewrite.WithPoolOperation(ctx, row.RemovalID)
 	proof := func(ctx context.Context, q sqlc.Querier) error { return c.ValidateRemoval(ctx, q, p, row, true) }
-	if row.TargetKind == poolconfigurations.TargetInstallation {
+	if row.TargetKind == poolconfigurations.TargetHashboard {
 		if c.boardRemovals == nil {
 			return fleeterror.NewUnavailableErrorf("hashboard pool clearing is unavailable")
 		}
@@ -577,7 +577,7 @@ func removalPoolsEmpty(ctx context.Context, miner interfaces.Miner, container bo
 // Retrying an accepted removal observes only. It never sends another clear.
 // Unresolved transport attempts must first use the existing write recovery flow.
 func (c *Checker) recoverRemoval(ctx context.Context, p poolconfigurations.Principal, row sqlc.GetPoolRemovalRow) (poolconfigurations.Removal, error) {
-	if (row.State != "applying" && row.State != removalUncertain) || row.TargetKind == poolconfigurations.TargetInstallation || row.AttemptStatus != "complete" || row.KeepDeviceSettings {
+	if (row.State != "applying" && row.State != removalUncertain) || row.TargetKind == poolconfigurations.TargetHashboard || row.AttemptStatus != "complete" || row.KeepDeviceSettings {
 		return c.GetRemoval(ctx, p, row.RemovalID.String())
 	}
 	var binding Binding

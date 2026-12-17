@@ -16,12 +16,13 @@ import (
 )
 
 const (
-	TargetDevice       = "device"
-	TargetInstallation = "hashboard_installation"
+	TargetDevice    = "device"
+	TargetHashboard = "hashboard"
 )
 
-// AssignmentTarget identifies a whole miner/container or one physical board
-// installation, never a module slot whose future occupant could inherit intent.
+// AssignmentTarget identifies a whole miner/container or one physical board,
+// never a module slot whose future occupant could inherit intent. A board target
+// survives module and slot changes on the same controller.
 type AssignmentTarget struct {
 	Kind         string
 	ID, DeviceID int64
@@ -93,7 +94,7 @@ func (r *Repository) Assign(ctx context.Context, q sqlc.Querier, scope Scope, ac
 			}
 		}
 		if target.ID <= 0 || target.DeviceID <= 0 || change.ExpectedVersion < 0 ||
-			(target.Kind != TargetDevice && target.Kind != TargetInstallation) || (target.Kind == TargetDevice && target.ID != target.DeviceID) ||
+			(target.Kind != TargetDevice && target.Kind != TargetHashboard) || (target.Kind == TargetDevice && target.ID != target.DeviceID) ||
 			(i > 0 && target.Kind == changes[i-1].Target.Kind && target.ID == changes[i-1].Target.ID) {
 			return Operation{}, fleeterror.NewInvalidArgumentError("select unique pool assignment targets")
 		}
@@ -113,9 +114,9 @@ func (r *Repository) Assign(ctx context.Context, q sqlc.Querier, scope Scope, ac
 				return Operation{}, assignmentKindConflict(target.Kind)
 			}
 		}
-		if target.Kind == TargetInstallation {
-			if _, err := q.GetPoolAssignmentInstallation(ctx, sqlc.GetPoolAssignmentInstallationParams{OrgID: scope.OrganizationID, ID: target.ID, DeviceID: target.DeviceID}); err != nil {
-				return Operation{}, fleeterror.NewFailedPreconditionError("hashboard installation changed; refresh and review again")
+		if target.Kind == TargetHashboard {
+			if _, err := q.GetPoolAssignmentHashboard(ctx, sqlc.GetPoolAssignmentHashboardParams{OrgID: scope.OrganizationID, HashboardID: target.ID, DeviceID: target.DeviceID}); err != nil {
+				return Operation{}, fleeterror.NewFailedPreconditionError("hashboard moved; refresh and review again")
 			}
 		}
 		previous, err := q.GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{OrganizationID: scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID})
@@ -129,7 +130,7 @@ func (r *Repository) Assign(ctx context.Context, q sqlc.Querier, scope Scope, ac
 			if !previous.RetiredAt.Valid && previous.AccountID != scope.account() {
 				return Operation{}, fleeterror.NewForbiddenError("equipment belongs to another configuration owner")
 			}
-			if previous.Version != change.ExpectedVersion || previous.DeviceID != target.DeviceID {
+			if previous.Version != change.ExpectedVersion || (!previous.RetiredAt.Valid && previous.DeviceID != target.DeviceID) {
 				return Operation{}, staleAssignment()
 			}
 		}
@@ -146,6 +147,11 @@ func (r *Repository) Assign(ctx context.Context, q sqlc.Querier, scope Scope, ac
 	result := Operation{Kind: operation.Kind, Name: config.Name, CreatedAt: operation.CreatedAt.UTC(), ID: operation.OperationID, ConfigurationID: configID, RevisionID: revisionID, Targets: make([]OperationTarget, 0, len(changes))}
 	for _, change := range changes {
 		target := change.Target
+		if target.Kind == TargetDevice {
+			if err := q.RetireAbsentPoolBoardAssignments(ctx, sqlc.RetireAbsentPoolBoardAssignmentsParams{OrganizationID: scope.OrganizationID, DeviceID: target.DeviceID}); err != nil {
+				return Operation{}, storageError(err)
+			}
+		}
 		if err := q.SupersedePoolConfigurationTarget(ctx, sqlc.SupersedePoolConfigurationTargetParams{OrganizationID: scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID}); err != nil {
 			return Operation{}, storageError(err)
 		}
@@ -170,7 +176,7 @@ func staleAssignment() error {
 // other kind still holds the container. Whole-device and per-hashboard intent
 // cannot coexist; the operator must remove the retained one before assigning.
 func assignmentKindConflict(kind string) error {
-	if kind == TargetInstallation {
+	if kind == TargetHashboard {
 		return fleeterror.NewFailedPreconditionError("A whole-container pool assignment is still active on this container. Remove it before assigning hashboards.")
 	}
 	return fleeterror.NewFailedPreconditionError("Hashboard pool assignments are still active on this container. Remove them before assigning the whole container.")

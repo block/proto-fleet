@@ -123,7 +123,7 @@ func TestAutomaticClearRepreparesWholeContainerAsBoardAfterModeChange(t *testing
 	}
 	row, err := sqlc.New(f.conn).GetPoolLifecycleTransition(ctx, id)
 	require.NoError(t, err)
-	require.Equal(t, poolconfigurations.TargetInstallation, row.TargetKind)
+	require.Equal(t, poolconfigurations.TargetHashboard, row.TargetKind)
 	require.Equal(t, "completed", row.State)
 	require.Equal(t, "complete", f.state(t).Status)
 }

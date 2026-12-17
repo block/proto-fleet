@@ -57,8 +57,8 @@ export const PoolAssignmentFeedback = () => {
           selectedTargets={
             selection
               ? assignments.map((a) => ({
-                  kind: a.installationId ? "hashboard_installation" : "device",
-                  targetId: a.installationId || a.deviceId,
+                  kind: a.hashboardId ? "hashboard" : "device",
+                  targetId: a.hashboardId || a.deviceId,
                 }))
               : undefined
           }

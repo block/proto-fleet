@@ -104,23 +104,23 @@ func TestHistoricalBoardMustBeAvailableForAffectedStep(t *testing.T) {
 	}
 }
 
-func TestHistoricalReplacementDoesNotInheritIntent(t *testing.T) {
+// Pool intent follows the board. Reinstallation of the same board on the same
+// controller, in a new installation, keeps the intent and the operation.
+func TestHistoricalBoardReinstalledOnControllerKeepsIntent(t *testing.T) {
 	ctx, f, m, _, boards := newTransferFailureFixture(t)
 	old := addHistoricalPoolBoard(t, ctx, f, boards[0])
 	m.groups[1].MACs = []string{historicalBoardMAC}
+	before, err := f.service.queries.ListHashboardPoolIntents(ctx, sqlc.ListHashboardPoolIntentsParams{OrganizationID: f.target.OrganizationID, DeviceID: f.target.DeviceID})
+	require.NoError(t, err)
 	detachPoolBoard(t, ctx, f, old)
-	_, err := f.conn.ExecContext(ctx, `INSERT INTO hashboard_installation(hashboard_id,module_id,position,installed_at,last_seen_at,metadata)
+	_, err = f.conn.ExecContext(ctx, `INSERT INTO hashboard_installation(hashboard_id,module_id,position,installed_at,last_seen_at,metadata)
  SELECT hashboard_id,module_id,position,now(),now(),metadata FROM hashboard_installation WHERE hashboard_id=$1 ORDER BY id DESC LIMIT 1`, old)
 	require.NoError(t, err)
-	m.calls = nil
 	f.reconcile(t, ctx)
-	require.Equal(t, "failed", f.state(t).Status)
-	intents, err := f.service.queries.ListHashboardPoolIntents(ctx, sqlc.ListHashboardPoolIntentsParams{OrganizationID: f.target.OrganizationID, DeviceID: f.target.DeviceID})
+	require.NotEqual(t, "failed", f.state(t).Status)
+	after, err := f.service.queries.ListHashboardPoolIntents(ctx, sqlc.ListHashboardPoolIntentsParams{OrganizationID: f.target.OrganizationID, DeviceID: f.target.DeviceID})
 	require.NoError(t, err)
-	require.Empty(t, intents)
-	for _, call := range m.calls {
-		require.True(t, call.ReadOnly())
-	}
+	require.Equal(t, before, after)
 }
 
 func TestHistoricalStepChecksSurviveObservationRefreshAndRestart(t *testing.T) {

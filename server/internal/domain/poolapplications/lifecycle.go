@@ -228,7 +228,7 @@ func lifecycleTarget(ctx context.Context, q sqlc.Querier, row sqlc.GetPoolLifecy
 	if len(boards) != 1 || boards[0].DeviceID != row.DeviceID || !boards[0].Ready {
 		return poolconfigurations.AssignmentTarget{}, fleeterror.NewFailedPreconditionError("board inventory is unavailable")
 	}
-	return poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: boards[0].InstallationID, DeviceID: row.DeviceID}, nil
+	return poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: boards[0].HashboardID, DeviceID: row.DeviceID}, nil
 }
 
 func (w *Worker) resolveLifecycle(ctx context.Context, id uuid.UUID) (sqlc.GetPoolLifecycleTransitionRow, error) {

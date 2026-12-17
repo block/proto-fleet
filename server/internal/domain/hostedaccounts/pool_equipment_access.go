@@ -53,7 +53,7 @@ type poolEquipmentAccess struct {
 	host          *authz.EffectivePermissions
 	owners        []sqlc.ListPoolEquipmentModuleOwnersRow
 	ownersByBoard map[[2]int64][]sqlc.ListPoolEquipmentModuleOwnersRow
-	installations map[int64]sqlc.ListPoolEquipmentInstallationsRow
+	boards        map[int64]sqlc.ListPoolEquipmentBoardsRow
 }
 
 func (s *PoolService) poolEquipmentAccess(ctx context.Context, q sqlc.Querier, scope poolconfigurations.Scope, actorID int64, targets []poolconfigurations.AssignmentTarget) (*poolEquipmentAccess, error) {
@@ -64,13 +64,13 @@ func (s *PoolService) poolEquipmentAccess(ctx context.Context, q sqlc.Querier, s
 		return nil, fleeterror.NewInvalidArgumentError("select equipment")
 	}
 	deviceID := targets[0].DeviceID
-	var installationIDs []int64
+	var hashboardIDs []int64
 	for _, target := range targets {
-		if target.ID <= 0 || deviceID <= 0 || target.DeviceID != deviceID || (target.Kind != poolconfigurations.TargetDevice && target.Kind != poolconfigurations.TargetInstallation) || (target.Kind == poolconfigurations.TargetDevice && target.ID != deviceID) {
+		if target.ID <= 0 || deviceID <= 0 || target.DeviceID != deviceID || (target.Kind != poolconfigurations.TargetDevice && target.Kind != poolconfigurations.TargetHashboard) || (target.Kind == poolconfigurations.TargetDevice && target.ID != deviceID) {
 			return nil, fleeterror.NewInvalidArgumentError("invalid pool assignment target")
 		}
-		if target.Kind == poolconfigurations.TargetInstallation {
-			installationIDs = append(installationIDs, target.ID)
+		if target.Kind == poolconfigurations.TargetHashboard {
+			hashboardIDs = append(hashboardIDs, target.ID)
 		}
 	}
 	if poolconfigurations.LifecycleTransitionID(ctx) != uuid.Nil {
@@ -129,7 +129,7 @@ func (s *PoolService) poolEquipmentAccess(ctx context.Context, q sqlc.Querier, s
 	}
 	access := &poolEquipmentAccess{device: device, host: host,
 		ownersByBoard: make(map[[2]int64][]sqlc.ListPoolEquipmentModuleOwnersRow),
-		installations: make(map[int64]sqlc.ListPoolEquipmentInstallationsRow)}
+		boards:        make(map[int64]sqlc.ListPoolEquipmentBoardsRow)}
 	switch commonpb.DeviceClass(device.DeviceClass) {
 	case commonpb.DeviceClass_DEVICE_CLASS_RIG:
 		owner, err := q.GetPoolEquipmentMinerOwner(ctx, sqlc.GetPoolEquipmentMinerOwnerParams{OrgID: scope.OrganizationID, ID: deviceID})
@@ -149,15 +149,15 @@ func (s *PoolService) poolEquipmentAccess(ctx context.Context, q sqlc.Querier, s
 			key := [2]int64{owner.AssetID, owner.HashboardID}
 			access.ownersByBoard[key] = append(access.ownersByBoard[key], owner)
 		}
-		if len(installationIDs) > 0 {
-			installations, err := q.ListPoolEquipmentInstallations(ctx, sqlc.ListPoolEquipmentInstallationsParams{OrgID: scope.OrganizationID, InstallationIds: installationIDs, DeviceID: deviceID})
+		if len(hashboardIDs) > 0 {
+			boards, err := q.ListPoolEquipmentBoards(ctx, sqlc.ListPoolEquipmentBoardsParams{OrgID: scope.OrganizationID, HashboardIds: hashboardIDs, DeviceID: deviceID})
 			if err != nil {
 				return nil, accessError(err)
 			}
-			for _, installation := range installations {
-				access.installations[installation.ID] = installation
-				access.ownersByBoard[[2]int64{installation.ModuleID, installation.HashboardID}] = []sqlc.ListPoolEquipmentModuleOwnersRow{{
-					AssetID: installation.ModuleID, HashboardID: installation.HashboardID, AccountID: installation.AccountID, Revision: installation.Revision,
+			for _, board := range boards {
+				access.boards[board.HashboardID] = board
+				access.ownersByBoard[[2]int64{board.ModuleID, board.HashboardID}] = []sqlc.ListPoolEquipmentModuleOwnersRow{{
+					AssetID: board.ModuleID, HashboardID: board.HashboardID, AccountID: board.AccountID, Revision: board.Revision,
 				}}
 			}
 		}
@@ -176,7 +176,7 @@ func (a *poolEquipmentAccess) authorize(scope poolconfigurations.Scope, target p
 			site = &a.device.SiteID.Int64
 		}
 		permissions := []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead, authz.PermMinerUpdatePools}
-		if target.Kind == poolconfigurations.TargetInstallation {
+		if target.Kind == poolconfigurations.TargetHashboard {
 			permissions = append(permissions, authz.PermMinerStartMining, authz.PermMinerStopMining)
 		}
 		for _, permission := range permissions {
@@ -186,15 +186,15 @@ func (a *poolEquipmentAccess) authorize(scope poolconfigurations.Scope, target p
 		}
 	}
 	owners := a.owners
-	if target.Kind == poolconfigurations.TargetInstallation {
+	if target.Kind == poolconfigurations.TargetHashboard {
 		if commonpb.DeviceClass(a.device.DeviceClass) != commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
 			return "", denied()
 		}
-		installation, ok := a.installations[target.ID]
+		board, ok := a.boards[target.ID]
 		if !ok {
 			return "", accessError(sql.ErrNoRows)
 		}
-		owners = a.ownersByBoard[[2]int64{installation.ModuleID, installation.HashboardID}]
+		owners = a.ownersByBoard[[2]int64{board.ModuleID, board.HashboardID}]
 	}
 	if len(owners) == 0 {
 		return "", fleeterror.NewFailedPreconditionError("equipment inventory is unavailable; refresh and review again")

@@ -13,6 +13,50 @@ import (
 	"github.com/lib/pq"
 )
 
+const adoptActivationPoolBoardAssignment = `-- name: AdoptActivationPoolBoardAssignment :one
+WITH discarded AS (
+ DELETE FROM pool_configuration_board_intent p USING pool_configuration_assignment a
+ WHERE a.organization_id=$1 AND a.target_kind='hashboard' AND a.target_id=$2
+  AND a.retired_at <= $7::timestamptz AND p.organization_id=a.organization_id AND p.hashboard_id=a.target_id
+)
+INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at,inherited_worker_name)
+VALUES($1,'hashboard',$2,$3,$4,$5,1,CURRENT_TIMESTAMP,$6::text)
+ON CONFLICT (organization_id,target_kind,target_id) DO UPDATE SET
+ device_id=EXCLUDED.device_id, configuration_id=EXCLUDED.configuration_id, revision_id=EXCLUDED.revision_id,
+ version=pool_configuration_assignment.version+1, operation_id=NULL, adopted_at=EXCLUDED.adopted_at,
+ inherited_worker_name=EXCLUDED.inherited_worker_name, retired_at=NULL, updated_at=clock_timestamp()
+WHERE pool_configuration_assignment.retired_at <= $7::timestamptz
+RETURNING version
+`
+
+type AdoptActivationPoolBoardAssignmentParams struct {
+	OrganizationID      int64
+	HashboardID         int64
+	DeviceID            int64
+	ConfigurationID     string
+	RevisionID          string
+	InheritedWorkerName sql.NullString
+	SourceUpdatedAt     time.Time
+}
+
+// A board target belongs to one durable board. Activation can replace that
+// board's own generation only when it was retired before the source container
+// assignment was saved. A later board change wins.
+func (q *Queries) AdoptActivationPoolBoardAssignment(ctx context.Context, arg AdoptActivationPoolBoardAssignmentParams) (int64, error) {
+	row := q.queryRow(ctx, q.adoptActivationPoolBoardAssignmentStmt, adoptActivationPoolBoardAssignment,
+		arg.OrganizationID,
+		arg.HashboardID,
+		arg.DeviceID,
+		arg.ConfigurationID,
+		arg.RevisionID,
+		arg.InheritedWorkerName,
+		arg.SourceUpdatedAt,
+	)
+	var version int64
+	err := row.Scan(&version)
+	return version, err
+}
+
 const adoptPoolConfigurationAssignment = `-- name: AdoptPoolConfigurationAssignment :execrows
 INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at,inherited_worker_name)
 VALUES($1,$2,$3,$4,$5,$6,1,CURRENT_TIMESTAMP,$7::text)
@@ -246,24 +290,23 @@ func (q *Queries) GetPoolAssignmentDevice(ctx context.Context, arg GetPoolAssign
 	return id, err
 }
 
-const getPoolAssignmentInstallation = `-- name: GetPoolAssignmentInstallation :one
+const getPoolAssignmentHashboard = `-- name: GetPoolAssignmentHashboard :one
 SELECT i.id FROM hashboard_installation i
 JOIN hashboard h ON h.id = i.hashboard_id
-JOIN container_module m ON m.id = i.module_id
-JOIN container_tank t ON t.id = m.tank_id
-WHERE h.org_id = $1 AND i.id = $2 AND t.device_id = $3 AND i.device_id = $3
- AND i.removed_at IS NULL AND m.retired_at IS NULL AND t.present
-FOR SHARE OF i, h, m, t
+WHERE h.org_id = $1 AND i.hashboard_id = $2 AND i.device_id = $3
+ AND i.removed_at IS NULL
+FOR SHARE OF i, h
 `
 
-type GetPoolAssignmentInstallationParams struct {
-	OrgID    int64
-	ID       int64
-	DeviceID int64
+type GetPoolAssignmentHashboardParams struct {
+	OrgID       int64
+	HashboardID int64
+	DeviceID    int64
 }
 
-func (q *Queries) GetPoolAssignmentInstallation(ctx context.Context, arg GetPoolAssignmentInstallationParams) (int64, error) {
-	row := q.queryRow(ctx, q.getPoolAssignmentInstallationStmt, getPoolAssignmentInstallation, arg.OrgID, arg.ID, arg.DeviceID)
+// The board may be in any module or slot of the controller.
+func (q *Queries) GetPoolAssignmentHashboard(ctx context.Context, arg GetPoolAssignmentHashboardParams) (int64, error) {
+	row := q.queryRow(ctx, q.getPoolAssignmentHashboardStmt, getPoolAssignmentHashboard, arg.OrgID, arg.HashboardID, arg.DeviceID)
 	var id int64
 	err := row.Scan(&id)
 	return id, err
@@ -349,8 +392,10 @@ func (q *Queries) GetPoolConfigurationOperation(ctx context.Context, arg GetPool
 
 const hasPoolAssignmentKindConflict = `-- name: HasPoolAssignmentKindConflict :one
 SELECT EXISTS (
- SELECT 1 FROM pool_configuration_assignment WHERE organization_id=$1 AND device_id=$2
- AND target_kind<>$3 AND retired_at IS NULL
+ SELECT 1 FROM pool_configuration_assignment a WHERE a.organization_id=$1 AND a.device_id=$2
+ AND a.target_kind<>$3 AND a.retired_at IS NULL
+ AND (a.target_kind<>'hashboard' OR EXISTS (SELECT 1 FROM hashboard_installation i
+  WHERE i.hashboard_id=a.target_id AND i.device_id=a.device_id AND i.removed_at IS NULL))
 )
 `
 
@@ -360,6 +405,8 @@ type HasPoolAssignmentKindConflictParams struct {
 	TargetKind     string
 }
 
+// A whole-container assignment replaces the assignments of boards that are no
+// longer installed on the controller, so those boards do not conflict.
 func (q *Queries) HasPoolAssignmentKindConflict(ctx context.Context, arg HasPoolAssignmentKindConflictParams) (bool, error) {
 	row := q.queryRow(ctx, q.hasPoolAssignmentKindConflictStmt, hasPoolAssignmentKindConflict, arg.OrganizationID, arg.DeviceID, arg.TargetKind)
 	var exists bool
@@ -371,13 +418,13 @@ const listActivePoolAssignmentsForTargets = `-- name: ListActivePoolAssignmentsF
 SELECT a.target_kind, a.target_id FROM pool_configuration_assignment a
 WHERE a.organization_id = $1 AND a.retired_at IS NULL
  AND ((a.target_kind = 'device' AND a.target_id = ANY($2::bigint[]))
-  OR (a.target_kind = 'hashboard_installation' AND a.target_id = ANY($3::bigint[])))
+  OR (a.target_kind = 'hashboard' AND a.target_id = ANY($3::bigint[])))
 `
 
 type ListActivePoolAssignmentsForTargetsParams struct {
-	OrganizationID  int64
-	DeviceIds       []int64
-	InstallationIds []int64
+	OrganizationID int64
+	DeviceIds      []int64
+	HashboardIds   []int64
 }
 
 type ListActivePoolAssignmentsForTargetsRow struct {
@@ -386,7 +433,7 @@ type ListActivePoolAssignmentsForTargetsRow struct {
 }
 
 func (q *Queries) ListActivePoolAssignmentsForTargets(ctx context.Context, arg ListActivePoolAssignmentsForTargetsParams) ([]ListActivePoolAssignmentsForTargetsRow, error) {
-	rows, err := q.query(ctx, q.listActivePoolAssignmentsForTargetsStmt, listActivePoolAssignmentsForTargets, arg.OrganizationID, pq.Array(arg.DeviceIds), pq.Array(arg.InstallationIds))
+	rows, err := q.query(ctx, q.listActivePoolAssignmentsForTargetsStmt, listActivePoolAssignmentsForTargets, arg.OrganizationID, pq.Array(arg.DeviceIds), pq.Array(arg.HashboardIds))
 	if err != nil {
 		return nil, err
 	}
@@ -633,6 +680,33 @@ func (q *Queries) LockCurrentPoolConfigurationOperationTarget(ctx context.Contex
 	return operation_id, err
 }
 
+const retireAbsentPoolBoardAssignments = `-- name: RetireAbsentPoolBoardAssignments :exec
+WITH retired AS (
+ UPDATE pool_configuration_assignment a
+ SET retired_at=clock_timestamp(),version=a.version+1,updated_at=clock_timestamp()
+ WHERE a.organization_id=$1 AND a.device_id=$2
+  AND a.target_kind='hashboard' AND a.retired_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM hashboard_installation i
+   WHERE i.hashboard_id=a.target_id AND i.device_id=a.device_id AND i.removed_at IS NULL)
+ RETURNING a.organization_id,a.target_kind,a.target_id
+)
+UPDATE pool_configuration_operation_target t SET state='superseded',updated_at=clock_timestamp()
+FROM retired a WHERE t.organization_id=a.organization_id AND t.target_kind=a.target_kind AND t.target_id=a.target_id
+ AND t.state IN ('pending','applying','failed','different','applied_unverified')
+`
+
+type RetireAbsentPoolBoardAssignmentsParams struct {
+	OrganizationID int64
+	DeviceID       int64
+}
+
+// A whole-container assignment retires the assignments of boards that are no
+// longer installed on the controller. Installed boards still conflict.
+func (q *Queries) RetireAbsentPoolBoardAssignments(ctx context.Context, arg RetireAbsentPoolBoardAssignmentsParams) error {
+	_, err := q.exec(ctx, q.retireAbsentPoolBoardAssignmentsStmt, retireAbsentPoolBoardAssignments, arg.OrganizationID, arg.DeviceID)
+	return err
+}
+
 const retirePoolConfigurationAssignment = `-- name: RetirePoolConfigurationAssignment :execrows
 UPDATE pool_configuration_assignment a SET retired_at = clock_timestamp(), version = a.version + 1, updated_at = clock_timestamp()
 FROM pool_configuration c
@@ -708,12 +782,12 @@ const setPoolConfigurationAssignment = `-- name: SetPoolConfigurationAssignment 
 WITH discarded AS (
  DELETE FROM pool_configuration_board_intent p USING pool_configuration_assignment a
  WHERE a.organization_id=$1 AND a.target_kind=$2 AND a.target_id=$3 AND a.retired_at IS NOT NULL
-  AND p.organization_id=a.organization_id AND p.installation_id=a.target_id AND a.target_kind='hashboard_installation'
+  AND p.organization_id=a.organization_id AND p.hashboard_id=a.target_id AND a.target_kind='hashboard'
 )
 INSERT INTO pool_configuration_assignment(organization_id, target_kind, target_id, device_id, configuration_id, revision_id, version, operation_id, updated_at)
 VALUES($1, $2, $3, $4, $5, $6, 1, $7, clock_timestamp())
 ON CONFLICT (organization_id, target_kind, target_id) DO UPDATE SET
- configuration_id = EXCLUDED.configuration_id, revision_id = EXCLUDED.revision_id,
+ device_id = EXCLUDED.device_id, configuration_id = EXCLUDED.configuration_id, revision_id = EXCLUDED.revision_id,
  version = pool_configuration_assignment.version + 1, operation_id = EXCLUDED.operation_id,
  inherited_worker_name = CASE WHEN pool_configuration_assignment.retired_at IS NULL THEN pool_configuration_assignment.inherited_worker_name ELSE NULL END,
  retired_at = NULL, updated_at = EXCLUDED.updated_at
@@ -733,6 +807,7 @@ type SetPoolConfigurationAssignmentParams struct {
 // Policy ordering uses save time after serialization locks, not transaction start.
 // Explicitly returning retired equipment must not resurrect its former intent
 // while the new reviewed operation is pending or if admission later fails.
+// A retired board row takes the board's current controller.
 func (q *Queries) SetPoolConfigurationAssignment(ctx context.Context, arg SetPoolConfigurationAssignmentParams) (PoolConfigurationAssignment, error) {
 	row := q.queryRow(ctx, q.setPoolConfigurationAssignmentStmt, setPoolConfigurationAssignment,
 		arg.OrganizationID,

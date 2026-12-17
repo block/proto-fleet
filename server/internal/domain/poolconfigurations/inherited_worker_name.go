@@ -13,7 +13,7 @@ import (
 // An adopted assignment has no operation to retry. Its immutable snapshot is
 // the evidence for whether an explicit worker-name application would change it.
 func adoptedWorkerNameChange(ctx context.Context, q sqlc.Querier, scope Scope, target AssignmentTarget, revisionID, desired string) (bool, *string, error) {
-	if target.Kind != TargetInstallation {
+	if target.Kind != TargetHashboard {
 		return false, nil, nil
 	}
 	a, err := q.GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{OrganizationID: scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID})

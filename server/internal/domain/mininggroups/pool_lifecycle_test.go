@@ -35,7 +35,7 @@ func TestAutomaticBoardDefaultUsesMiningGroupExecutor(t *testing.T) {
 	row, err := sqlc.New(f.conn).GetPoolLifecycleTransition(ctx, id)
 	require.NoError(t, err)
 	require.True(t, row.OperationID.Valid)
-	require.Equal(t, poolconfigurations.TargetInstallation, row.TargetKind)
+	require.Equal(t, poolconfigurations.TargetHashboard, row.TargetKind)
 	require.NoError(t, worker.Execute(ctx, f.target.OrganizationID, row.OperationID.String, poolconfigurations.AssignmentTarget{Kind: row.TargetKind, ID: row.TargetID, DeviceID: row.DeviceID}))
 	for i := 0; i < 40 && active(f.state(t).Status); i++ {
 		require.NoError(t, f.service.Reconcile(ctx, f.target.OrganizationID, f.target.DeviceID, f.target.DeviceIdentifier))
@@ -125,7 +125,7 @@ func TestAutomaticClearMovesUnmanagedBoardOutOfDefaultGroup(t *testing.T) {
 	intents, err := sqlc.New(f.conn).ListClearedBoardPoolIntents(ctx, sqlc.ListClearedBoardPoolIntentsParams{OrganizationID: scope.OrganizationID, DeviceID: target.DeviceID})
 	require.NoError(t, err)
 	require.Empty(t, intents)
-	visible, err := sqlc.New(f.conn).ListVisiblePoolLifecycleTransitions(ctx, sqlc.ListVisiblePoolLifecycleTransitionsParams{OrganizationID: scope.OrganizationID, InstallationIds: []int64{target.ID}})
+	visible, err := sqlc.New(f.conn).ListVisiblePoolLifecycleTransitions(ctx, sqlc.ListVisiblePoolLifecycleTransitionsParams{OrganizationID: scope.OrganizationID, HashboardIds: []int64{target.ID}})
 	require.NoError(t, err)
 	require.Empty(t, visible)
 }

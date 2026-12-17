@@ -123,9 +123,7 @@ func TestBoardPoolRemovalRegroupsAndPreservesOtherAssignments(t *testing.T) {
 	first, second := groupFor(macA), groupFor(macC)
 	require.ElementsMatch(t, []string{macA, macB}, first.MACs)
 	require.ElementsMatch(t, []string{macC, macD}, second.MACs)
-	var installation int64
-	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT id FROM hashboard_installation WHERE hashboard_id=$1 AND removed_at IS NULL`, boards[1]).Scan(&installation))
-	target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: installation, DeviceID: f.target.DeviceID}
+	target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: boards[1], DeviceID: f.target.DeviceID}
 	removal, err := service.ReviewRemoval(ctx, "", target)
 	require.NoError(t, err)
 	require.True(t, removal.ClearSupported)

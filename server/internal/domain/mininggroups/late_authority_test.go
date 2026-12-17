@@ -19,7 +19,7 @@ func TestSharedHistoricalBoardAuthorityLossRetiresOnlyUnsentWork(t *testing.T) {
 				require.NoError(t, f.service.ExecutePoolConfiguration(ctx, f.target.OrganizationID, saved.Operation.ID, f.target.DeviceID))
 				var selected, historical, installation int64
 				var snapshot string
-				require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT i.hashboard_id,t.group_snapshot_id FROM pool_configuration_operation_target t JOIN hashboard_installation i ON i.id=t.target_id WHERE t.organization_id=$1 AND t.operation_id=$2`, f.target.OrganizationID, saved.Operation.ID).Scan(&selected, &snapshot))
+				require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT t.target_id,t.group_snapshot_id FROM pool_configuration_operation_target t WHERE t.organization_id=$1 AND t.operation_id=$2`, f.target.OrganizationID, saved.Operation.ID).Scan(&selected, &snapshot))
 				require.NoError(t, f.conn.QueryRowContext(ctx, `INSERT INTO hashboard(org_id,first_seen_at,last_seen_at) VALUES($1,now(),now()) RETURNING id`, f.target.OrganizationID).Scan(&historical))
 				require.NoError(t, f.conn.QueryRowContext(ctx, `INSERT INTO hashboard_installation(hashboard_id,module_id,position,installed_at,last_seen_at,site_id,metadata)
  SELECT $1,module_id,2,now(),now(),site_id,jsonb_build_object('macAddress',$3::text) FROM hashboard_installation WHERE hashboard_id=$2 AND removed_at IS NULL RETURNING id`, historical, selected, historicalBoardMAC).Scan(&installation))
@@ -29,9 +29,9 @@ func TestSharedHistoricalBoardAuthorityLossRetiresOnlyUnsentWork(t *testing.T) {
 				// This board has an established assignment, but it is not a target
 				// of the current operation. Only a group-wide step must authorize it.
 				_, err = f.conn.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at)
- SELECT organization_id,target_kind,$1,device_id,configuration_id,revision_id,1,now() FROM pool_configuration_assignment WHERE organization_id=$2 AND target_id=$3 AND target_kind='hashboard_installation'`, installation, f.target.OrganizationID, saved.Operation.Targets[0].ID)
+ SELECT organization_id,target_kind,$1,device_id,configuration_id,revision_id,1,now() FROM pool_configuration_assignment WHERE organization_id=$2 AND target_id=$3 AND target_kind='hashboard'`, historical, f.target.OrganizationID, saved.Operation.Targets[0].ID)
 				require.NoError(t, err)
-				_, err = f.conn.ExecContext(ctx, `INSERT INTO pool_configuration_board_intent(organization_id,installation_id,device_id,hashboard_id,mac_address,group_snapshot_id,adopted_at) VALUES($1,$2,$3,$4,$5,$6,now())`, f.target.OrganizationID, installation, f.target.DeviceID, historical, historicalBoardMAC, snapshot)
+				_, err = f.conn.ExecContext(ctx, `INSERT INTO pool_configuration_board_intent(organization_id,device_id,hashboard_id,mac_address,group_snapshot_id,adopted_at) VALUES($1,$2,$3,$4,$5,now())`, f.target.OrganizationID, f.target.DeviceID, historical, historicalBoardMAC, snapshot)
 				require.NoError(t, err)
 				group := sdk.MiningGroup{ID: "configured", Revision: 1, MACs: []string{"02:00:00:00:00:01", historicalBoardMAC}, Pools: []sdk.MiningGroupPool{{ID: 1, URL: "stratum+tcp://pool.example:3333", Username: "worker", Enabled: true}}}
 				if action == actionReplacePools {

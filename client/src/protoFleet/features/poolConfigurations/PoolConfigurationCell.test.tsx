@@ -128,7 +128,7 @@ it("replaces unavailable operation progress with fresh server evidence", async (
 });
 
 it("maps an accepted board operation to its module and hashboard until fresh assignments arrive", async () => {
-  const equipment = [create(ReviewedEquipmentSchema, { kind: "hashboard_installation", targetId: 101n })];
+  const equipment = [create(ReviewedEquipmentSchema, { kind: "hashboard", targetId: 11n })];
   await act(async () => {
     void start("pending", equipment);
   });

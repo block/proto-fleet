@@ -93,7 +93,7 @@ func TestPartialActivationRecoveryRejectsChangedOwner(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, pending, 1)
 	var assigned int
-	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT count(*) FROM pool_configuration_assignment WHERE device_id=$1 AND target_kind='hashboard_installation' AND retired_at IS NULL`, f.target.DeviceID).Scan(&assigned))
+	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT count(*) FROM pool_configuration_assignment WHERE device_id=$1 AND target_kind='hashboard' AND retired_at IS NULL`, f.target.DeviceID).Scan(&assigned))
 	require.Zero(t, assigned)
 }
 

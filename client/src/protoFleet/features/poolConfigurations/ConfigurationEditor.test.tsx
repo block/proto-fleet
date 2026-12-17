@@ -533,8 +533,8 @@ it("confirms mixed equipment with concise counts before assigning", async () => 
     affectedHashboards: 2n,
     equipment: [
       { kind: "device", targetId: 7n, label: "North miner" },
-      { kind: "hashboard_installation", targetId: 101n, label: "Container A / Module 2 / Slot 1" },
-      { kind: "hashboard_installation", targetId: 103n, label: "Container A / Module 2 / Slot 3" },
+      { kind: "hashboard", targetId: 101n, label: "Container A / Module 2 / Slot 1" },
+      { kind: "hashboard", targetId: 103n, label: "Container A / Module 2 / Slot 3" },
     ],
   });
   render(

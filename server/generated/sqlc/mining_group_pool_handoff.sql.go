@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -117,9 +118,9 @@ func (q *Queries) DeleteActivationPoolBoardIntent(ctx context.Context, arg Delet
 
 const getAdoptedPoolBoardSnapshot = `-- name: GetAdoptedPoolBoardSnapshot :one
 SELECT s.slots FROM pool_configuration_assignment a
-JOIN pool_configuration_board_intent b ON b.organization_id=a.organization_id AND b.installation_id=a.target_id AND b.device_id=a.device_id
+JOIN pool_configuration_board_intent b ON b.organization_id=a.organization_id AND b.hashboard_id=a.target_id AND b.device_id=a.device_id
 JOIN pool_configuration_group_snapshot s ON s.organization_id=b.organization_id AND s.device_id=b.device_id AND s.snapshot_id=b.group_snapshot_id
-WHERE a.organization_id=$1 AND a.target_kind='hashboard_installation' AND a.target_id=$2
+WHERE a.organization_id=$1 AND a.target_kind='hashboard' AND a.target_id=$2
  AND a.retired_at IS NULL AND a.operation_id IS NULL
  AND s.configuration_id=a.configuration_id AND s.revision_id=a.revision_id
 `
@@ -162,20 +163,23 @@ func (q *Queries) GetMiningGroupPoolHandoff(ctx context.Context, arg GetMiningGr
 	return i, err
 }
 
-const hasActivationPoolInstallationAssignments = `-- name: HasActivationPoolInstallationAssignments :one
+const hasActivationPoolBoardAssignments = `-- name: HasActivationPoolBoardAssignments :one
 SELECT EXISTS(SELECT 1 FROM pool_configuration_assignment
- WHERE organization_id=$1 AND target_kind='hashboard_installation'
- AND target_id=ANY($2::bigint[]))::boolean
+ WHERE organization_id=$1 AND target_kind='hashboard'
+ AND target_id=ANY($2::bigint[])
+ AND (retired_at IS NULL OR retired_at > $3::timestamptz))::boolean
 `
 
-type HasActivationPoolInstallationAssignmentsParams struct {
-	OrganizationID  int64
-	InstallationIds []int64
+type HasActivationPoolBoardAssignmentsParams struct {
+	OrganizationID    int64
+	HashboardIds      []int64
+	ReplaceableBefore time.Time
 }
 
-// Include retired rows: activation must not overwrite an earlier assignment generation.
-func (q *Queries) HasActivationPoolInstallationAssignments(ctx context.Context, arg HasActivationPoolInstallationAssignmentsParams) (bool, error) {
-	row := q.queryRow(ctx, q.hasActivationPoolInstallationAssignmentsStmt, hasActivationPoolInstallationAssignments, arg.OrganizationID, pq.Array(arg.InstallationIds))
+// Include retired rows: activation must not overwrite an earlier assignment
+// generation, except one retired before the source container assignment was saved.
+func (q *Queries) HasActivationPoolBoardAssignments(ctx context.Context, arg HasActivationPoolBoardAssignmentsParams) (bool, error) {
+	row := q.queryRow(ctx, q.hasActivationPoolBoardAssignmentsStmt, hasActivationPoolBoardAssignments, arg.OrganizationID, pq.Array(arg.HashboardIds), arg.ReplaceableBefore)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -185,9 +189,9 @@ const hasPendingActivationPoolTarget = `-- name: HasPendingActivationPoolTarget 
 SELECT COALESCE(EXISTS(SELECT 1 FROM mining_group_pool_handoff h
  WHERE h.organization_id=$1 AND h.device_id=$2 AND h.placement_pending
  AND ($3::text='device' OR NOT COALESCE((h.captured->>'PartialTransfer')::boolean,false)))
- OR EXISTS(SELECT 1 FROM activation_pool_board_intent p JOIN hashboard_installation i ON i.hashboard_id=p.hashboard_id
- WHERE p.organization_id=$1 AND i.id=$4
- AND $3::text='hashboard_installation') ,false)::boolean AS pending
+ OR EXISTS(SELECT 1 FROM activation_pool_board_intent p
+ WHERE p.organization_id=$1 AND p.hashboard_id=$4
+ AND $3::text='hashboard') ,false)::boolean AS pending
 `
 
 type HasPendingActivationPoolTargetParams struct {

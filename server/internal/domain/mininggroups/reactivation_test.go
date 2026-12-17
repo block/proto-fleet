@@ -104,13 +104,14 @@ func TestReactivationAfterDeactivationReleasesOldGroupBindings(t *testing.T) {
 			require.NoError(t, err, "completed request replay keeps its original identity")
 
 			if tc.newSource {
-				// Accepted removal retires the old installation's assignment. Its
-				// returning board receives a new installation generation.
-				var oldInstallation int64
-				require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT id FROM hashboard_installation WHERE device_id=$1 AND removed_at IS NULL`, f.target.DeviceID).Scan(&oldInstallation))
+				// An absent board keeps its assignment. Accepted removal retires
+				// it, and the returning board receives a new installation generation.
+				var oldInstallation, oldBoard int64
+				require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT id,hashboard_id FROM hashboard_installation WHERE device_id=$1 AND removed_at IS NULL`, f.target.DeviceID).Scan(&oldInstallation, &oldBoard))
 				_, err = f.conn.ExecContext(ctx, `UPDATE hashboard_installation SET removed_at=clock_timestamp() WHERE id=$1`, oldInstallation)
 				require.NoError(t, err)
-				require.NoError(t, sqlc.New(f.conn).RetirePoolConfigurationEquipmentAssignments(ctx, sqlc.RetirePoolConfigurationEquipmentAssignmentsParams{OrganizationID: f.target.OrganizationID, InstallationIds: []int64{oldInstallation}}))
+				_, err = f.conn.ExecContext(ctx, `UPDATE pool_configuration_assignment SET retired_at=clock_timestamp(),version=version+1 WHERE organization_id=$1 AND target_kind='hashboard' AND target_id=$2 AND retired_at IS NULL`, f.target.OrganizationID, oldBoard)
+				require.NoError(t, err)
 				_, err = f.conn.ExecContext(ctx, `INSERT INTO hashboard_installation(hashboard_id,module_id,position,installed_at,last_seen_at,metadata)
  SELECT hashboard_id,module_id,position,clock_timestamp(),clock_timestamp(),metadata FROM hashboard_installation WHERE id=$1`, oldInstallation)
 				require.NoError(t, err)

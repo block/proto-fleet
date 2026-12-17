@@ -230,6 +230,18 @@ func (q *retryingQuerier) AdminTerminateCurtailmentEvent(ctx context.Context, ar
 	return result, err
 }
 
+func (q *retryingQuerier) AdoptActivationPoolBoardAssignment(ctx context.Context, arg AdoptActivationPoolBoardAssignmentParams) (int64, error) {
+	var result int64
+	err := q.retrier.RetryQuery(ctx, "AdoptActivationPoolBoardAssignment", func() error {
+		callResult, callErr := q.next.AdoptActivationPoolBoardAssignment(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) AdoptLegacyPoolBoardAssignments(ctx context.Context, arg AdoptLegacyPoolBoardAssignmentsParams) ([]AdoptLegacyPoolBoardAssignmentsRow, error) {
 	var result []AdoptLegacyPoolBoardAssignmentsRow
 	err := q.retrier.RetryQuery(ctx, "AdoptLegacyPoolBoardAssignments", func() error {
@@ -5894,10 +5906,10 @@ func (q *retryingQuerier) GetPoolAssignmentDevice(ctx context.Context, arg GetPo
 	return result, err
 }
 
-func (q *retryingQuerier) GetPoolAssignmentInstallation(ctx context.Context, arg GetPoolAssignmentInstallationParams) (int64, error) {
+func (q *retryingQuerier) GetPoolAssignmentHashboard(ctx context.Context, arg GetPoolAssignmentHashboardParams) (int64, error) {
 	var result int64
-	err := q.retrier.RetryQuery(ctx, "GetPoolAssignmentInstallation", func() error {
-		callResult, callErr := q.next.GetPoolAssignmentInstallation(ctx, arg)
+	err := q.retrier.RetryQuery(ctx, "GetPoolAssignmentHashboard", func() error {
+		callResult, callErr := q.next.GetPoolAssignmentHashboard(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}
@@ -6776,10 +6788,10 @@ func (q *retryingQuerier) HaltFirmwareRolloutDevices(ctx context.Context, arg Ha
 	})
 }
 
-func (q *retryingQuerier) HasActivationPoolInstallationAssignments(ctx context.Context, arg HasActivationPoolInstallationAssignmentsParams) (bool, error) {
+func (q *retryingQuerier) HasActivationPoolBoardAssignments(ctx context.Context, arg HasActivationPoolBoardAssignmentsParams) (bool, error) {
 	var result bool
-	err := q.retrier.RetryQuery(ctx, "HasActivationPoolInstallationAssignments", func() error {
-		callResult, callErr := q.next.HasActivationPoolInstallationAssignments(ctx, arg)
+	err := q.retrier.RetryQuery(ctx, "HasActivationPoolBoardAssignments", func() error {
+		callResult, callErr := q.next.HasActivationPoolBoardAssignments(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}
@@ -7380,6 +7392,18 @@ func (q *retryingQuerier) IsFleetNodeHAStandby(ctx context.Context, arg IsFleetN
 	var result bool
 	err := q.retrier.RetryQuery(ctx, "IsFleetNodeHAStandby", func() error {
 		callResult, callErr := q.next.IsFleetNodeHAStandby(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) IsHashboardInstalledOnDevice(ctx context.Context, arg IsHashboardInstalledOnDeviceParams) (bool, error) {
+	var result bool
+	err := q.retrier.RetryQuery(ctx, "IsHashboardInstalledOnDevice", func() error {
+		callResult, callErr := q.next.IsHashboardInstalledOnDevice(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}
@@ -9344,18 +9368,6 @@ func (q *retryingQuerier) ListPoolAffectedBoards(ctx context.Context, arg ListPo
 	return result, err
 }
 
-func (q *retryingQuerier) ListPoolAssignmentPhysicalBindings(ctx context.Context, arg ListPoolAssignmentPhysicalBindingsParams) ([]ListPoolAssignmentPhysicalBindingsRow, error) {
-	var result []ListPoolAssignmentPhysicalBindingsRow
-	err := q.retrier.RetryQuery(ctx, "ListPoolAssignmentPhysicalBindings", func() error {
-		callResult, callErr := q.next.ListPoolAssignmentPhysicalBindings(ctx, arg)
-		if callErr == nil {
-			result = callResult
-		}
-		return callErr
-	})
-	return result, err
-}
-
 func (q *retryingQuerier) ListPoolBoardAssignments(ctx context.Context, arg ListPoolBoardAssignmentsParams) ([]ListPoolBoardAssignmentsRow, error) {
 	var result []ListPoolBoardAssignmentsRow
 	err := q.retrier.RetryQuery(ctx, "ListPoolBoardAssignments", func() error {
@@ -9488,10 +9500,10 @@ func (q *retryingQuerier) ListPoolEquipmentAssignments(ctx context.Context, arg 
 	return result, err
 }
 
-func (q *retryingQuerier) ListPoolEquipmentIdentities(ctx context.Context, arg ListPoolEquipmentIdentitiesParams) ([]ListPoolEquipmentIdentitiesRow, error) {
-	var result []ListPoolEquipmentIdentitiesRow
-	err := q.retrier.RetryQuery(ctx, "ListPoolEquipmentIdentities", func() error {
-		callResult, callErr := q.next.ListPoolEquipmentIdentities(ctx, arg)
+func (q *retryingQuerier) ListPoolEquipmentBoards(ctx context.Context, arg ListPoolEquipmentBoardsParams) ([]ListPoolEquipmentBoardsRow, error) {
+	var result []ListPoolEquipmentBoardsRow
+	err := q.retrier.RetryQuery(ctx, "ListPoolEquipmentBoards", func() error {
+		callResult, callErr := q.next.ListPoolEquipmentBoards(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}
@@ -9500,10 +9512,10 @@ func (q *retryingQuerier) ListPoolEquipmentIdentities(ctx context.Context, arg L
 	return result, err
 }
 
-func (q *retryingQuerier) ListPoolEquipmentInstallations(ctx context.Context, arg ListPoolEquipmentInstallationsParams) ([]ListPoolEquipmentInstallationsRow, error) {
-	var result []ListPoolEquipmentInstallationsRow
-	err := q.retrier.RetryQuery(ctx, "ListPoolEquipmentInstallations", func() error {
-		callResult, callErr := q.next.ListPoolEquipmentInstallations(ctx, arg)
+func (q *retryingQuerier) ListPoolEquipmentIdentities(ctx context.Context, arg ListPoolEquipmentIdentitiesParams) ([]ListPoolEquipmentIdentitiesRow, error) {
+	var result []ListPoolEquipmentIdentitiesRow
+	err := q.retrier.RetryQuery(ctx, "ListPoolEquipmentIdentities", func() error {
+		callResult, callErr := q.next.ListPoolEquipmentIdentities(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}
@@ -12743,6 +12755,12 @@ func (q *retryingQuerier) ResumePausedSchedule(ctx context.Context, arg ResumePa
 func (q *retryingQuerier) RetainAppliedPoolGroupIntents(ctx context.Context, arg RetainAppliedPoolGroupIntentsParams) error {
 	return q.retrier.RetryQuery(ctx, "RetainAppliedPoolGroupIntents", func() error {
 		return q.next.RetainAppliedPoolGroupIntents(ctx, arg)
+	})
+}
+
+func (q *retryingQuerier) RetireAbsentPoolBoardAssignments(ctx context.Context, arg RetireAbsentPoolBoardAssignmentsParams) error {
+	return q.retrier.RetryQuery(ctx, "RetireAbsentPoolBoardAssignments", func() error {
+		return q.next.RetireAbsentPoolBoardAssignments(ctx, arg)
 	})
 }
 

@@ -43,7 +43,7 @@ and normal write-admission fencing. A later ownership change or explicit pool
 assignment invalidates older queued work.
 
 For CT1s, Fleet observes mining-group mode before preparing work and checks it
-again during execution. Enabled groups use physical hashboard installations.
+again during execution. Enabled groups use physical hashboards.
 Disabled groups use one whole-container operation only when every installed board
 has the same destination owner. If several pending policies cover that container,
 preparation uses the newest valid captured policy and supersedes only older

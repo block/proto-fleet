@@ -15,36 +15,36 @@ import (
 
 const adoptLegacyPoolBoardAssignments = `-- name: AdoptLegacyPoolBoardAssignments :many
 WITH candidates AS (
- SELECT i.installation_id,i.device_id,m.configuration_id,m.revision_id
+ SELECT i.hashboard_id,i.device_id,m.configuration_id,m.revision_id
  FROM hashboard_pool_intent i
  JOIN hosted_account_pool_revision r ON r.organization_id=i.organization_id AND r.revision_id=i.pool_revision_id
  JOIN pool_configuration_import m ON m.organization_id=i.organization_id
   AND m.source_kind='hosted_revision' AND m.source_id=i.pool_revision_id AND m.source_version=r.number::text
  JOIN pool_configuration c ON c.organization_id=m.organization_id AND c.configuration_id=m.configuration_id
- WHERE i.organization_id=$1 AND i.installation_id=ANY($2::bigint[])
+ WHERE i.organization_id=$1 AND i.hashboard_id=ANY($2::bigint[])
   AND NOT c.archived AND c.current_revision_id=m.revision_id
   AND NOT EXISTS(SELECT 1 FROM pool_configuration_assignment a WHERE a.organization_id=m.organization_id
-   AND a.device_id=i.device_id AND a.target_kind<>'hashboard_installation' AND a.retired_at IS NULL)
+   AND a.device_id=i.device_id AND a.target_kind<>'hashboard' AND a.retired_at IS NULL)
 ), inserted AS (
  INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at)
- SELECT $1,'hashboard_installation',c.installation_id,c.device_id,c.configuration_id,c.revision_id,1,clock_timestamp()
+ SELECT $1,'hashboard',c.hashboard_id,c.device_id,c.configuration_id,c.revision_id,1,clock_timestamp()
  FROM candidates c WHERE NOT EXISTS(SELECT 1 FROM pool_configuration_assignment a
-  WHERE a.organization_id=$1 AND a.target_kind='hashboard_installation' AND a.target_id=c.installation_id)
+  WHERE a.organization_id=$1 AND a.target_kind='hashboard' AND a.target_id=c.hashboard_id)
  RETURNING target_id,device_id,configuration_id,revision_id
 )
 SELECT target_id, device_id, configuration_id, revision_id FROM inserted
 UNION ALL
 SELECT a.target_id,a.device_id,a.configuration_id,a.revision_id
 FROM candidates c JOIN pool_configuration_assignment a ON a.organization_id=$1
- AND a.target_kind='hashboard_installation' AND a.target_id=c.installation_id AND a.device_id=c.device_id
+ AND a.target_kind='hashboard' AND a.target_id=c.hashboard_id AND a.device_id=c.device_id
  AND a.configuration_id=c.configuration_id AND a.revision_id=c.revision_id
 WHERE a.operation_id IS NULL AND a.retired_at IS NULL
 ORDER BY target_id
 `
 
 type AdoptLegacyPoolBoardAssignmentsParams struct {
-	OrganizationID  int64
-	InstallationIds []int64
+	OrganizationID int64
+	HashboardIds   []int64
 }
 
 type AdoptLegacyPoolBoardAssignmentsRow struct {
@@ -57,7 +57,7 @@ type AdoptLegacyPoolBoardAssignmentsRow struct {
 // Eligibility was checked under the maintenance source locks. Join the durable
 // source mapping once and never fire insert triggers for idempotent reruns.
 func (q *Queries) AdoptLegacyPoolBoardAssignments(ctx context.Context, arg AdoptLegacyPoolBoardAssignmentsParams) ([]AdoptLegacyPoolBoardAssignmentsRow, error) {
-	rows, err := q.query(ctx, q.adoptLegacyPoolBoardAssignmentsStmt, adoptLegacyPoolBoardAssignments, arg.OrganizationID, pq.Array(arg.InstallationIds))
+	rows, err := q.query(ctx, q.adoptLegacyPoolBoardAssignmentsStmt, adoptLegacyPoolBoardAssignments, arg.OrganizationID, pq.Array(arg.HashboardIds))
 	if err != nil {
 		return nil, err
 	}

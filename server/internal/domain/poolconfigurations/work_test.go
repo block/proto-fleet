@@ -28,10 +28,11 @@ func TestPendingWorkSkipsBusyControllerBeforeBatchLimit(t *testing.T) {
 		if i%3 == 0 {
 			require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO container_module(tank_id,position,reported_id,first_seen_at,last_seen_at) VALUES($1,$2,$3,now(),now()) RETURNING id`, tank, i/3+1, fmt.Sprintf("module-%d", i/3)).Scan(&module))
 		}
-		var board, installation int64
+		var board int64
 		require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO hashboard(org_id,first_seen_at,last_seen_at) VALUES($1,now(),now()) RETURNING id`, scope.OrganizationID).Scan(&board))
-		require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO hashboard_installation(hashboard_id,module_id,position,installed_at,last_seen_at) VALUES($1,$2,$3,now(),now()) RETURNING id`, board, module, i%3+1).Scan(&installation))
-		changes[i] = AssignmentChange{Target: AssignmentTarget{Kind: TargetInstallation, ID: installation, DeviceID: controller.DeviceID}}
+		_, err := conn.ExecContext(ctx, `INSERT INTO hashboard_installation(hashboard_id,module_id,position,installed_at,last_seen_at) VALUES($1,$2,$3,now(),now())`, board, module, i%3+1)
+		require.NoError(t, err)
+		changes[i] = AssignmentChange{Target: AssignmentTarget{Kind: TargetHashboard, ID: board, DeviceID: controller.DeviceID}}
 	}
 	config, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (Configuration, error) {
 		return repo.Create(ctx, q, scope, RevisionOptions{Name: "Pools", Slots: []SlotOptions{{URL: "stratum+tcp://pool.example", Username: "worker"}}})

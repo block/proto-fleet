@@ -106,16 +106,15 @@ func TestPartialActivationAllowsUncapturedBoardAllocation(t *testing.T) {
 	ready, err := q.CT1HashboardAllocationReady(ctx, sqlc.CT1HashboardAllocationReadyParams{OrganizationID: f.target.OrganizationID, DeviceID: f.target.DeviceID})
 	require.NoError(t, err)
 	require.True(t, ready)
-	var account, installation int64
+	var account int64
 	require.NoError(t, f.conn.QueryRowContext(ctx, `INSERT INTO hosted_account(account_id,organization_id,parent_id,depth,name,capabilities) SELECT gen_random_uuid()::text,organization_id,id,1,'Client',31 FROM hosted_account WHERE organization_id=$1 AND depth=0 RETURNING id`, f.target.OrganizationID).Scan(&account))
 	_, err = f.conn.ExecContext(ctx, `INSERT INTO hosted_account_asset(organization_id,kind,asset_id,hashboard_id,device_id,client_id) VALUES($1,7,$2,$2,$3,$4)`, f.target.OrganizationID, boards[1], f.target.DeviceID, account)
 	require.NoError(t, err)
-	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT id FROM hashboard_installation WHERE hashboard_id=$1 AND removed_at IS NULL`, boards[1]).Scan(&installation))
-	pending, err := q.HasPendingActivationPoolTarget(ctx, sqlc.HasPendingActivationPoolTargetParams{OrganizationID: f.target.OrganizationID, DeviceID: f.target.DeviceID, TargetKind: "hashboard_installation", TargetID: installation})
+	pending, err := q.HasPendingActivationPoolTarget(ctx, sqlc.HasPendingActivationPoolTargetParams{OrganizationID: f.target.OrganizationID, DeviceID: f.target.DeviceID, TargetKind: "hashboard", TargetID: boards[1]})
 	require.NoError(t, err)
 	require.False(t, pending, "new customer board must not inherit another board's pool fence")
 	var activeAssignments int
-	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT count(*) FROM pool_configuration_assignment WHERE device_id=$1 AND retired_at IS NULL AND (target_kind='device' OR target_id=$2)`, f.target.DeviceID, installation).Scan(&activeAssignments))
+	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT count(*) FROM pool_configuration_assignment WHERE device_id=$1 AND retired_at IS NULL AND (target_kind='device' OR target_id=$2)`, f.target.DeviceID, boards[1]).Scan(&activeAssignments))
 	require.Zero(t, activeAssignments, "allocation retires operator intent for the newly owned board")
 }
 
