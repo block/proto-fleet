@@ -357,6 +357,15 @@ func (s *Service) reconcileMining(ctx context.Context, q sqlc.Querier, row sqlc.
 	if request.Key != row.StepKey.UUID.String() {
 		return fmt.Errorf("mining request identity changed")
 	}
+	unsent, err := q.MiningGroupStepIsUnsent(ctx, sqlc.MiningGroupStepIsUnsentParams{StepKey: row.StepKey.UUID, AttemptID: row.AttemptID.UUID})
+	if err != nil {
+		return err
+	}
+	// Sent work is settled by observation, even if the original operator or
+	// board installation no longer has authority to submit a new command.
+	if !unsent {
+		return s.pollMining(ctx, q, row, request, capture.Mining)
+	}
 	review, err := s.reviewMiningGroup(ctx, q, row.ActorID.Int64, row, capture.Group, capture.Mining)
 	if err != nil {
 		return s.interrupt(ctx, q, row, err.Error())
@@ -364,26 +373,20 @@ func (s *Service) reconcileMining(ctx context.Context, q sqlc.Querier, row sqlc.
 	if !reflect.DeepEqual(review.Capture, *capture) {
 		return s.interrupt(ctx, q, row, "Affected hashboard ownership or installations changed. Review again.")
 	}
-	unsent, err := q.MiningGroupStepIsUnsent(ctx, sqlc.MiningGroupStepIsUnsentParams{StepKey: row.StepKey.UUID, AttemptID: row.AttemptID.UUID})
+	observed, err := s.call(ctx, row.DeviceID, sdk.MiningGroupRequest{Action: "observe"})
 	if err != nil {
-		return err
+		return s.block(ctx, q, row, "Waiting for current mining group membership.")
 	}
-	if unsent {
-		observed, err := s.call(ctx, row.DeviceID, sdk.MiningGroupRequest{Action: "observe"})
-		if err != nil {
-			return s.block(ctx, q, row, "Waiting for current mining group membership.")
-		}
-		groups, err := selectedMiningGroups(observed, capture.Group.MACs)
-		if err != nil || len(groups) != 1 || !reflect.DeepEqual(groups[0], capture.Group) {
-			return s.finishMining(ctx, q, row, false, "Mining group membership or settings changed. Review and confirm again.")
-		}
-		if capture.Group.Mining == capture.Mining {
-			return s.finishMining(ctx, q, row, true, "The group already has the requested mining state. Check hashboard status for observed hashing.")
-		}
+	groups, err := selectedMiningGroups(observed, capture.Group.MACs)
+	if err != nil || len(groups) != 1 || !reflect.DeepEqual(groups[0], capture.Group) {
+		return s.finishMining(ctx, q, row, false, "Mining group membership or settings changed. Review and confirm again.")
+	}
+	if capture.Group.Mining == capture.Mining {
+		return s.finishMining(ctx, q, row, true, "The group already has the requested mining state. Check hashboard status for observed hashing.")
 	}
 	response, err := s.dispatchStep(ctx, row, request)
 	if err != nil {
-		return s.blockWithDiagnostic(ctx, q, row, "Controller has not confirmed the mining request: "+err.Error()+". Fleet will retry the same request.", err)
+		return s.blockWithDiagnostic(ctx, q, row, "Controller has not confirmed the mining request: "+err.Error()+". Fleet will poll the controller for the requested state.", err)
 	}
 	if response.RevisionConflict {
 		return s.finishMining(ctx, q, row, false, "Mining group changed. Review and confirm again.")
@@ -397,6 +400,34 @@ func (s *Service) reconcileMining(ctx context.Context, q sqlc.Querier, row sqlc.
 	}
 	return s.finishMining(ctx, q, row, true, message)
 }
+
+// pollMining runs under the original physical attempt and controller binding
+// locks. Never replay a mutation whose delivery is uncertain.
+func (s *Service) pollMining(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState, request sdk.MiningGroupRequest, mining bool) error {
+	observationRequest := sdk.MiningGroupRequest{Action: "observe"}
+	observed, err := s.call(ctx, row.DeviceID, observationRequest)
+	if err != nil || observed.Validate(observationRequest) != nil ||
+		!observed.Supported || !observed.Enabled || observed.Pending || observed.Suspended ||
+		time.Since(observed.ObservedAt) > 2*time.Minute || time.Until(observed.ObservedAt) > 5*time.Second {
+		return s.block(ctx, q, row, "Waiting for a fresh, settled mining group observation.")
+	}
+	for _, group := range observed.Groups {
+		if group.ID != request.GroupID {
+			continue
+		}
+		// A newer revision fences out the original compare-and-swap request,
+		// including a delayed request that has not reached the controller yet.
+		if group.Revision > request.Revision {
+			if group.Mining == mining {
+				return s.finishMining(ctx, q, row, true, "Requested state confirmed by observation.")
+			}
+			return s.finishMining(ctx, q, row, false, "Superseded by a later change.")
+		}
+		break
+	}
+	return s.block(ctx, q, row, "Waiting for the mining group revision to advance. The request remains unconfirmed.")
+}
+
 func (s *Service) finishMining(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState, success bool, message string) error {
 	outcome := "failed"
 	row.Status = "failed"

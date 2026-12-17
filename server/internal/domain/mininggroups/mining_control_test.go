@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/miner/interfaces"
@@ -138,7 +139,8 @@ func TestMiningControlRequiresOnlyTheRequestedPermission(t *testing.T) {
 
 type lostMiningReply struct {
 	*simulatedGroups
-	lost bool
+	lost        bool
+	observation func(sdk.MiningGroupResult) (sdk.MiningGroupResult, error)
 }
 
 func (m *lostMiningReply) GetMinerForCommand(context.Context, int64) (interfaces.Miner, error) {
@@ -146,35 +148,49 @@ func (m *lostMiningReply) GetMinerForCommand(context.Context, int64) (interfaces
 }
 func (m *lostMiningReply) MiningGroups(ctx context.Context, request sdk.MiningGroupRequest) (sdk.MiningGroupResult, error) {
 	result, err := m.simulatedGroups.MiningGroups(ctx, request)
-	if request.Action == "start" && !m.lost {
+	if request.Action == "observe" && m.lost && m.observation != nil {
+		return m.observation(result)
+	}
+	if (request.Action == "start" || request.Action == "stop") && !m.lost {
 		m.lost = true
 		return sdk.MiningGroupResult{}, errors.New("lost response")
 	}
 	return result, err
 }
-func TestMiningControlLostResponseReplaysSameRequest(t *testing.T) {
-	ctx, f, firmware, ids := newMiningControlFixture(t)
-	f.service.miners = &lostMiningReply{simulatedGroups: firmware}
-	reviews, err := f.service.ReviewMining(ctx, nil, ids, true)
-	require.NoError(t, err)
-	requestID := uuid.NewString()
-	_, err = f.service.SetMining(ctx, reviews[0].Identifier, "g", reviews[0].Token, requestID, ids, true)
-	require.NoError(t, err)
-	err = f.service.Reconcile(ctx, f.target.OrganizationID, f.target.DeviceID, f.target.DeviceIdentifier)
-	require.Error(t, err)
-	require.Equal(t, "blocked", f.state(t).Status)
-	original := f.state(t).StepKey
-	_, err = f.service.SetMining(ctx, reviews[0].Identifier, "g", reviews[0].Token, requestID, ids, true)
-	require.NoError(t, err)
-	f.reconcile(t, ctx)
-	require.Equal(t, "complete", f.state(t).Status)
-	var keys []string
-	for _, call := range firmware.calls {
-		if call.Action == "start" {
-			keys = append(keys, call.Key)
-		}
+func TestMiningControlLostResponseResolvedByObservation(t *testing.T) {
+	for _, mining := range []bool{false, true} {
+		t.Run(map[bool]string{false: "stop", true: "start"}[mining], func(t *testing.T) {
+			ctx, f, firmware, ids := newMiningControlFixture(t)
+			firmware.snapshot.Groups[1].Mining = !mining
+			_, err := f.conn.ExecContext(ctx, `UPDATE container_mining_group_state SET bindings='{"g":{"config_id":"pools","configured":true}}' WHERE device_id=$1`, f.target.DeviceID)
+			require.NoError(t, err)
+			f.service.miners = &lostMiningReply{simulatedGroups: firmware}
+			reviews, err := f.service.ReviewMining(ctx, nil, ids, mining)
+			require.NoError(t, err)
+			requestID := uuid.NewString()
+			_, err = f.service.SetMining(ctx, reviews[0].Identifier, "g", reviews[0].Token, requestID, ids, mining)
+			require.NoError(t, err)
+			err = f.service.Reconcile(ctx, f.target.OrganizationID, f.target.DeviceID, f.target.DeviceIdentifier)
+			require.Error(t, err)
+			require.Equal(t, "blocked", f.state(t).Status)
+			original := f.state(t).StepKey
+			_, err = f.service.SetMining(ctx, reviews[0].Identifier, "g", reviews[0].Token, requestID, ids, mining)
+			require.NoError(t, err)
+			f.reconcile(t, ctx)
+			require.Equal(t, "complete", f.state(t).Status)
+			require.Equal(t, "Requested state confirmed by observation.", f.state(t).Message)
+			bindings := map[string]binding{}
+			require.NoError(t, decode(f.state(t).Bindings, &bindings))
+			require.Equal(t, !mining, bindings["g"].Paused)
+			var keys []string
+			for _, call := range firmware.calls {
+				if !call.ReadOnly() {
+					keys = append(keys, call.Key)
+				}
+			}
+			require.Equal(t, []string{original.UUID.String()}, keys)
+		})
 	}
-	require.Equal(t, []string{original.UUID.String(), original.UUID.String()}, keys)
 }
 
 func TestMiningControlResolvesModuleBoards(t *testing.T) {
@@ -207,5 +223,104 @@ func TestMiningControlStopAndStartPersistPoolReconciliationPolicy(t *testing.T) 
 		bindings := map[string]binding{}
 		require.NoError(t, decode(f.state(t).Bindings, &bindings))
 		require.Equal(t, !mining, bindings["g"].Paused)
+	}
+}
+
+func TestMiningControlSentRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		change  func(*testing.T, context.Context, retryFixture, *lostMiningReply, []int64)
+		status  string
+		message string
+	}{
+		{name: "permission revoked", change: func(t *testing.T, ctx context.Context, f retryFixture, _ *lostMiningReply, _ []int64) {
+			setMiningGroupPermissions(t, ctx, f, []string{authz.PermSiteRead})
+		}, status: "complete", message: "Requested state confirmed by observation."},
+		{name: "installation removed", change: func(t *testing.T, ctx context.Context, f retryFixture, _ *lostMiningReply, ids []int64) {
+			_, err := f.conn.ExecContext(ctx, `UPDATE hashboard_installation SET removed_at=now() WHERE hashboard_id=$1 AND removed_at IS NULL`, ids[0])
+			require.NoError(t, err)
+		}, status: "complete"},
+		{name: "superseded", change: func(_ *testing.T, _ context.Context, _ retryFixture, m *lostMiningReply, _ []int64) {
+			m.snapshot.Groups[1].Revision++
+			m.snapshot.Groups[1].Mining = false
+		}, status: "failed", message: "Superseded by a later change."},
+		{name: "unchanged revision", change: func(_ *testing.T, _ context.Context, _ retryFixture, m *lostMiningReply, _ []int64) {
+			m.snapshot.Groups[1].Revision = 2
+		}, status: "blocked"},
+		{name: "older revision", change: func(_ *testing.T, _ context.Context, _ retryFixture, m *lostMiningReply, _ []int64) {
+			m.snapshot.Groups[1].Revision = 1
+		}, status: "blocked"},
+		{name: "missing group", change: func(_ *testing.T, _ context.Context, _ retryFixture, m *lostMiningReply, _ []int64) {
+			m.snapshot.Groups = m.snapshot.Groups[:1]
+		}, status: "blocked"},
+		{name: "unavailable", change: func(_ *testing.T, _ context.Context, _ retryFixture, m *lostMiningReply, _ []int64) {
+			m.observation = func(r sdk.MiningGroupResult) (sdk.MiningGroupResult, error) { return r, errors.New("offline") }
+		}, status: "blocked"},
+		{name: "stale", change: func(_ *testing.T, _ context.Context, _ retryFixture, m *lostMiningReply, _ []int64) {
+			m.observation = func(r sdk.MiningGroupResult) (sdk.MiningGroupResult, error) {
+				r.ObservedAt = time.Now().Add(-3 * time.Minute)
+				return r, nil
+			}
+		}, status: "blocked"},
+		{name: "future", change: func(_ *testing.T, _ context.Context, _ retryFixture, m *lostMiningReply, _ []int64) {
+			m.observation = func(r sdk.MiningGroupResult) (sdk.MiningGroupResult, error) {
+				r.ObservedAt = time.Now().Add(time.Minute)
+				return r, nil
+			}
+		}, status: "blocked"},
+		{name: "invalid", change: func(_ *testing.T, _ context.Context, _ retryFixture, m *lostMiningReply, _ []int64) {
+			m.snapshot.Groups[1].Revision = 0
+		}, status: "blocked"},
+		{name: "pending", change: func(_ *testing.T, _ context.Context, _ retryFixture, m *lostMiningReply, _ []int64) {
+			m.snapshot.Pending = true
+		}, status: "blocked"},
+		{name: "suspended", change: func(_ *testing.T, _ context.Context, _ retryFixture, m *lostMiningReply, _ []int64) {
+			m.snapshot.Suspended = true
+		}, status: "blocked"},
+		{name: "controller replaced", change: func(t *testing.T, ctx context.Context, f retryFixture, _ *lostMiningReply, _ []int64) {
+			_, err := f.conn.ExecContext(ctx, `UPDATE device SET mac_address='02:00:00:00:ff:99' WHERE id=$1`, f.target.DeviceID)
+			require.NoError(t, err)
+		}, status: "blocked"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, f, firmware, ids := newMiningControlFixture(t)
+			m := &lostMiningReply{simulatedGroups: firmware}
+			f.service.miners = m
+			reviews, err := f.service.ReviewMining(ctx, nil, ids, true)
+			require.NoError(t, err)
+			_, err = f.service.SetMining(ctx, reviews[0].Identifier, "g", reviews[0].Token, uuid.NewString(), ids, true)
+			require.NoError(t, err)
+			require.Error(t, f.service.Reconcile(ctx, f.target.OrganizationID, f.target.DeviceID, f.target.DeviceIdentifier))
+			before := f.state(t)
+			tc.change(t, ctx, f, m, ids)
+			firmware.calls = nil
+			for range 2 {
+				err = f.service.Reconcile(ctx, f.target.OrganizationID, f.target.DeviceID, f.target.DeviceIdentifier)
+				if tc.name == "controller replaced" {
+					require.Error(t, err)
+					require.Empty(t, firmware.calls, "must not poll a replacement controller")
+				} else {
+					require.NoError(t, err)
+				}
+				after := f.state(t)
+				require.Equal(t, tc.status, after.Status)
+				if tc.message != "" {
+					require.Equal(t, tc.message, after.Message)
+				}
+				require.Equal(t, before.AttemptID, after.AttemptID)
+				var attemptStatus string
+				require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT status FROM device_write_attempt WHERE attempt_id=$1`, before.AttemptID.UUID).Scan(&attemptStatus))
+				if tc.status == "blocked" {
+					require.Equal(t, before.StepKey, after.StepKey)
+					require.Equal(t, "running", attemptStatus)
+				} else {
+					require.False(t, after.StepKey.Valid)
+					require.Equal(t, "complete", attemptStatus)
+				}
+			}
+			for _, call := range firmware.calls {
+				require.True(t, call.ReadOnly(), "sent work must never resend a mutation")
+			}
+		})
 	}
 }
