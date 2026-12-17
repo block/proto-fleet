@@ -137,7 +137,7 @@ func TestCanonicalAppliedBoardSurvivesFailedWorkflowAndLaterRejectedRequest(t *t
 		require.Equal(t, "observe", call.Action, "rejected admission cannot mutate the applied board")
 	}
 	require.NoError(t, db.WithTransactionNoResult(ctx, f.conn, func(q sqlc.Querier) error {
-		return repo.RetireAssignment(ctx, q, scope, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: applied[0].InstallationID, DeviceID: f.target.DeviceID}, next.Operation.Targets[0].AssignmentVersion)
+		return repo.RetireAssignment(ctx, q, scope, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: applied[0].HashboardID, DeviceID: f.target.DeviceID}, next.Operation.Targets[0].AssignmentVersion)
 	}))
 	require.Empty(t, canonical(), "explicit retirement removes retained intent instead of resurrecting previous assignments")
 	setMiningGroupPermissions(t, ctx, f, []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead, authz.PermPoolRead, authz.PermMinerUpdatePools, authz.PermMinerStartMining, authz.PermMinerStopMining})

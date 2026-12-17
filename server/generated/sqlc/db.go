@@ -81,6 +81,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.adminTerminateCurtailmentEventStmt, err = db.PrepareContext(ctx, adminTerminateCurtailmentEvent); err != nil {
 		return nil, fmt.Errorf("error preparing query AdminTerminateCurtailmentEvent: %w", err)
 	}
+	if q.adoptActivationPoolBoardAssignmentStmt, err = db.PrepareContext(ctx, adoptActivationPoolBoardAssignment); err != nil {
+		return nil, fmt.Errorf("error preparing query AdoptActivationPoolBoardAssignment: %w", err)
+	}
 	if q.adoptLegacyPoolBoardAssignmentsStmt, err = db.PrepareContext(ctx, adoptLegacyPoolBoardAssignments); err != nil {
 		return nil, fmt.Errorf("error preparing query AdoptLegacyPoolBoardAssignments: %w", err)
 	}
@@ -1608,8 +1611,8 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getPoolAssignmentDeviceStmt, err = db.PrepareContext(ctx, getPoolAssignmentDevice); err != nil {
 		return nil, fmt.Errorf("error preparing query GetPoolAssignmentDevice: %w", err)
 	}
-	if q.getPoolAssignmentInstallationStmt, err = db.PrepareContext(ctx, getPoolAssignmentInstallation); err != nil {
-		return nil, fmt.Errorf("error preparing query GetPoolAssignmentInstallation: %w", err)
+	if q.getPoolAssignmentHashboardStmt, err = db.PrepareContext(ctx, getPoolAssignmentHashboard); err != nil {
+		return nil, fmt.Errorf("error preparing query GetPoolAssignmentHashboard: %w", err)
 	}
 	if q.getPoolConfigurationStmt, err = db.PrepareContext(ctx, getPoolConfiguration); err != nil {
 		return nil, fmt.Errorf("error preparing query GetPoolConfiguration: %w", err)
@@ -1830,8 +1833,8 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.haltFirmwareRolloutDevicesStmt, err = db.PrepareContext(ctx, haltFirmwareRolloutDevices); err != nil {
 		return nil, fmt.Errorf("error preparing query HaltFirmwareRolloutDevices: %w", err)
 	}
-	if q.hasActivationPoolInstallationAssignmentsStmt, err = db.PrepareContext(ctx, hasActivationPoolInstallationAssignments); err != nil {
-		return nil, fmt.Errorf("error preparing query HasActivationPoolInstallationAssignments: %w", err)
+	if q.hasActivationPoolBoardAssignmentsStmt, err = db.PrepareContext(ctx, hasActivationPoolBoardAssignments); err != nil {
+		return nil, fmt.Errorf("error preparing query HasActivationPoolBoardAssignments: %w", err)
 	}
 	if q.hasBlockedTelemetrySeedRecoveryStmt, err = db.PrepareContext(ctx, hasBlockedTelemetrySeedRecovery); err != nil {
 		return nil, fmt.Errorf("error preparing query HasBlockedTelemetrySeedRecovery: %w", err)
@@ -2018,6 +2021,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.isFleetNodeHAStandbyStmt, err = db.PrepareContext(ctx, isFleetNodeHAStandby); err != nil {
 		return nil, fmt.Errorf("error preparing query IsFleetNodeHAStandby: %w", err)
+	}
+	if q.isHashboardInstalledOnDeviceStmt, err = db.PrepareContext(ctx, isHashboardInstalledOnDevice); err != nil {
+		return nil, fmt.Errorf("error preparing query IsHashboardInstalledOnDevice: %w", err)
 	}
 	if q.isHostedAccountModuleSampleAuthorizedStmt, err = db.PrepareContext(ctx, isHostedAccountModuleSampleAuthorized); err != nil {
 		return nil, fmt.Errorf("error preparing query IsHostedAccountModuleSampleAuthorized: %w", err)
@@ -2511,9 +2517,6 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listPoolAffectedBoardsStmt, err = db.PrepareContext(ctx, listPoolAffectedBoards); err != nil {
 		return nil, fmt.Errorf("error preparing query ListPoolAffectedBoards: %w", err)
 	}
-	if q.listPoolAssignmentPhysicalBindingsStmt, err = db.PrepareContext(ctx, listPoolAssignmentPhysicalBindings); err != nil {
-		return nil, fmt.Errorf("error preparing query ListPoolAssignmentPhysicalBindings: %w", err)
-	}
 	if q.listPoolBoardAssignmentsStmt, err = db.PrepareContext(ctx, listPoolBoardAssignments); err != nil {
 		return nil, fmt.Errorf("error preparing query ListPoolBoardAssignments: %w", err)
 	}
@@ -2547,11 +2550,11 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listPoolEquipmentAssignmentsStmt, err = db.PrepareContext(ctx, listPoolEquipmentAssignments); err != nil {
 		return nil, fmt.Errorf("error preparing query ListPoolEquipmentAssignments: %w", err)
 	}
+	if q.listPoolEquipmentBoardsStmt, err = db.PrepareContext(ctx, listPoolEquipmentBoards); err != nil {
+		return nil, fmt.Errorf("error preparing query ListPoolEquipmentBoards: %w", err)
+	}
 	if q.listPoolEquipmentIdentitiesStmt, err = db.PrepareContext(ctx, listPoolEquipmentIdentities); err != nil {
 		return nil, fmt.Errorf("error preparing query ListPoolEquipmentIdentities: %w", err)
-	}
-	if q.listPoolEquipmentInstallationsStmt, err = db.PrepareContext(ctx, listPoolEquipmentInstallations); err != nil {
-		return nil, fmt.Errorf("error preparing query ListPoolEquipmentInstallations: %w", err)
 	}
 	if q.listPoolEquipmentModuleOwnersStmt, err = db.PrepareContext(ctx, listPoolEquipmentModuleOwners); err != nil {
 		return nil, fmt.Errorf("error preparing query ListPoolEquipmentModuleOwners: %w", err)
@@ -3477,6 +3480,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.retainAppliedPoolGroupIntentsStmt, err = db.PrepareContext(ctx, retainAppliedPoolGroupIntents); err != nil {
 		return nil, fmt.Errorf("error preparing query RetainAppliedPoolGroupIntents: %w", err)
 	}
+	if q.retireAbsentPoolBoardAssignmentsStmt, err = db.PrepareContext(ctx, retireAbsentPoolBoardAssignments); err != nil {
+		return nil, fmt.Errorf("error preparing query RetireAbsentPoolBoardAssignments: %w", err)
+	}
 	if q.retireContainerModulesStmt, err = db.PrepareContext(ctx, retireContainerModules); err != nil {
 		return nil, fmt.Errorf("error preparing query RetireContainerModules: %w", err)
 	}
@@ -4208,6 +4214,11 @@ func (q *Queries) Close() error {
 	if q.adminTerminateCurtailmentEventStmt != nil {
 		if cerr := q.adminTerminateCurtailmentEventStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing adminTerminateCurtailmentEventStmt: %w", cerr)
+		}
+	}
+	if q.adoptActivationPoolBoardAssignmentStmt != nil {
+		if cerr := q.adoptActivationPoolBoardAssignmentStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing adoptActivationPoolBoardAssignmentStmt: %w", cerr)
 		}
 	}
 	if q.adoptLegacyPoolBoardAssignmentsStmt != nil {
@@ -6755,9 +6766,9 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getPoolAssignmentDeviceStmt: %w", cerr)
 		}
 	}
-	if q.getPoolAssignmentInstallationStmt != nil {
-		if cerr := q.getPoolAssignmentInstallationStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing getPoolAssignmentInstallationStmt: %w", cerr)
+	if q.getPoolAssignmentHashboardStmt != nil {
+		if cerr := q.getPoolAssignmentHashboardStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getPoolAssignmentHashboardStmt: %w", cerr)
 		}
 	}
 	if q.getPoolConfigurationStmt != nil {
@@ -7125,9 +7136,9 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing haltFirmwareRolloutDevicesStmt: %w", cerr)
 		}
 	}
-	if q.hasActivationPoolInstallationAssignmentsStmt != nil {
-		if cerr := q.hasActivationPoolInstallationAssignmentsStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing hasActivationPoolInstallationAssignmentsStmt: %w", cerr)
+	if q.hasActivationPoolBoardAssignmentsStmt != nil {
+		if cerr := q.hasActivationPoolBoardAssignmentsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing hasActivationPoolBoardAssignmentsStmt: %w", cerr)
 		}
 	}
 	if q.hasBlockedTelemetrySeedRecoveryStmt != nil {
@@ -7438,6 +7449,11 @@ func (q *Queries) Close() error {
 	if q.isFleetNodeHAStandbyStmt != nil {
 		if cerr := q.isFleetNodeHAStandbyStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing isFleetNodeHAStandbyStmt: %w", cerr)
+		}
+	}
+	if q.isHashboardInstalledOnDeviceStmt != nil {
+		if cerr := q.isHashboardInstalledOnDeviceStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing isHashboardInstalledOnDeviceStmt: %w", cerr)
 		}
 	}
 	if q.isHostedAccountModuleSampleAuthorizedStmt != nil {
@@ -8260,11 +8276,6 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listPoolAffectedBoardsStmt: %w", cerr)
 		}
 	}
-	if q.listPoolAssignmentPhysicalBindingsStmt != nil {
-		if cerr := q.listPoolAssignmentPhysicalBindingsStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing listPoolAssignmentPhysicalBindingsStmt: %w", cerr)
-		}
-	}
 	if q.listPoolBoardAssignmentsStmt != nil {
 		if cerr := q.listPoolBoardAssignmentsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listPoolBoardAssignmentsStmt: %w", cerr)
@@ -8320,14 +8331,14 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listPoolEquipmentAssignmentsStmt: %w", cerr)
 		}
 	}
+	if q.listPoolEquipmentBoardsStmt != nil {
+		if cerr := q.listPoolEquipmentBoardsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listPoolEquipmentBoardsStmt: %w", cerr)
+		}
+	}
 	if q.listPoolEquipmentIdentitiesStmt != nil {
 		if cerr := q.listPoolEquipmentIdentitiesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listPoolEquipmentIdentitiesStmt: %w", cerr)
-		}
-	}
-	if q.listPoolEquipmentInstallationsStmt != nil {
-		if cerr := q.listPoolEquipmentInstallationsStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing listPoolEquipmentInstallationsStmt: %w", cerr)
 		}
 	}
 	if q.listPoolEquipmentModuleOwnersStmt != nil {
@@ -9870,6 +9881,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing retainAppliedPoolGroupIntentsStmt: %w", cerr)
 		}
 	}
+	if q.retireAbsentPoolBoardAssignmentsStmt != nil {
+		if cerr := q.retireAbsentPoolBoardAssignmentsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing retireAbsentPoolBoardAssignmentsStmt: %w", cerr)
+		}
+	}
 	if q.retireContainerModulesStmt != nil {
 		if cerr := q.retireContainerModulesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing retireContainerModulesStmt: %w", cerr)
@@ -10983,6 +10999,7 @@ type Queries struct {
 	adjustReportingFactSiteStmt                                 *sql.Stmt
 	adminResetUserPasswordStmt                                  *sql.Stmt
 	adminTerminateCurtailmentEventStmt                          *sql.Stmt
+	adoptActivationPoolBoardAssignmentStmt                      *sql.Stmt
 	adoptLegacyPoolBoardAssignmentsStmt                         *sql.Stmt
 	adoptPoolConfigurationAssignmentStmt                        *sql.Stmt
 	adoptPoolGroupIntentStmt                                    *sql.Stmt
@@ -11492,7 +11509,7 @@ type Queries struct {
 	getPermissionsByKeysStmt                                    *sql.Stmt
 	getPoolStmt                                                 *sql.Stmt
 	getPoolAssignmentDeviceStmt                                 *sql.Stmt
-	getPoolAssignmentInstallationStmt                           *sql.Stmt
+	getPoolAssignmentHashboardStmt                              *sql.Stmt
 	getPoolConfigurationStmt                                    *sql.Stmt
 	getPoolConfigurationAssignmentStmt                          *sql.Stmt
 	getPoolConfigurationImportStmt                              *sql.Stmt
@@ -11566,7 +11583,7 @@ type Queries struct {
 	getUserRoleNameForUpdateStmt                                *sql.Stmt
 	getUsersForOrganizationStmt                                 *sql.Stmt
 	haltFirmwareRolloutDevicesStmt                              *sql.Stmt
-	hasActivationPoolInstallationAssignmentsStmt                *sql.Stmt
+	hasActivationPoolBoardAssignmentsStmt                       *sql.Stmt
 	hasBlockedTelemetrySeedRecoveryStmt                         *sql.Stmt
 	hasDetachedHashboardPoolIntentsStmt                         *sql.Stmt
 	hasDetachedPoolGroupIntentsStmt                             *sql.Stmt
@@ -11629,6 +11646,7 @@ type Queries struct {
 	isDeletionUnpairIdentityCurrentStmt                         *sql.Stmt
 	isDeviceWriteFenceDrainedStmt                               *sql.Stmt
 	isFleetNodeHAStandbyStmt                                    *sql.Stmt
+	isHashboardInstalledOnDeviceStmt                            *sql.Stmt
 	isHostedAccountModuleSampleAuthorizedStmt                   *sql.Stmt
 	isRetiredDeviceWriteDrainedStmt                             *sql.Stmt
 	issueHostedReportStmt                                       *sql.Stmt
@@ -11793,7 +11811,6 @@ type Queries struct {
 	listPendingPoolLifecycleTransitionsStmt                     *sql.Stmt
 	listPermissionsStmt                                         *sql.Stmt
 	listPoolAffectedBoardsStmt                                  *sql.Stmt
-	listPoolAssignmentPhysicalBindingsStmt                      *sql.Stmt
 	listPoolBoardAssignmentsStmt                                *sql.Stmt
 	listPoolConfigurationAssignmentsStmt                        *sql.Stmt
 	listPoolConfigurationAssignmentsForBoardsStmt               *sql.Stmt
@@ -11805,8 +11822,8 @@ type Queries struct {
 	listPoolCutoverGapsStmt                                     *sql.Stmt
 	listPoolDeviceImportSourcesStmt                             *sql.Stmt
 	listPoolEquipmentAssignmentsStmt                            *sql.Stmt
+	listPoolEquipmentBoardsStmt                                 *sql.Stmt
 	listPoolEquipmentIdentitiesStmt                             *sql.Stmt
-	listPoolEquipmentInstallationsStmt                          *sql.Stmt
 	listPoolEquipmentModuleOwnersStmt                           *sql.Stmt
 	listPoolGroupAttemptTargetsStmt                             *sql.Stmt
 	listPoolGroupIntentsStmt                                    *sql.Stmt
@@ -12115,6 +12132,7 @@ type Queries struct {
 	resumeFirmwareRolloutStmt                                   *sql.Stmt
 	resumePausedScheduleStmt                                    *sql.Stmt
 	retainAppliedPoolGroupIntentsStmt                           *sql.Stmt
+	retireAbsentPoolBoardAssignmentsStmt                        *sql.Stmt
 	retireContainerModulesStmt                                  *sql.Stmt
 	retireDefaultReturnAssignmentsStmt                          *sql.Stmt
 	retireHostedReportQueueStmt                                 *sql.Stmt
@@ -12351,6 +12369,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		adjustReportingFactSiteStmt:                                 q.adjustReportingFactSiteStmt,
 		adminResetUserPasswordStmt:                                  q.adminResetUserPasswordStmt,
 		adminTerminateCurtailmentEventStmt:                          q.adminTerminateCurtailmentEventStmt,
+		adoptActivationPoolBoardAssignmentStmt:                      q.adoptActivationPoolBoardAssignmentStmt,
 		adoptLegacyPoolBoardAssignmentsStmt:                         q.adoptLegacyPoolBoardAssignmentsStmt,
 		adoptPoolConfigurationAssignmentStmt:                        q.adoptPoolConfigurationAssignmentStmt,
 		adoptPoolGroupIntentStmt:                                    q.adoptPoolGroupIntentStmt,
@@ -12860,7 +12879,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getPermissionsByKeysStmt:                                    q.getPermissionsByKeysStmt,
 		getPoolStmt:                                                 q.getPoolStmt,
 		getPoolAssignmentDeviceStmt:                                 q.getPoolAssignmentDeviceStmt,
-		getPoolAssignmentInstallationStmt:                           q.getPoolAssignmentInstallationStmt,
+		getPoolAssignmentHashboardStmt:                              q.getPoolAssignmentHashboardStmt,
 		getPoolConfigurationStmt:                                    q.getPoolConfigurationStmt,
 		getPoolConfigurationAssignmentStmt:                          q.getPoolConfigurationAssignmentStmt,
 		getPoolConfigurationImportStmt:                              q.getPoolConfigurationImportStmt,
@@ -12934,7 +12953,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getUserRoleNameForUpdateStmt:                                q.getUserRoleNameForUpdateStmt,
 		getUsersForOrganizationStmt:                                 q.getUsersForOrganizationStmt,
 		haltFirmwareRolloutDevicesStmt:                              q.haltFirmwareRolloutDevicesStmt,
-		hasActivationPoolInstallationAssignmentsStmt:                q.hasActivationPoolInstallationAssignmentsStmt,
+		hasActivationPoolBoardAssignmentsStmt:                       q.hasActivationPoolBoardAssignmentsStmt,
 		hasBlockedTelemetrySeedRecoveryStmt:                         q.hasBlockedTelemetrySeedRecoveryStmt,
 		hasDetachedHashboardPoolIntentsStmt:                         q.hasDetachedHashboardPoolIntentsStmt,
 		hasDetachedPoolGroupIntentsStmt:                             q.hasDetachedPoolGroupIntentsStmt,
@@ -12997,6 +13016,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		isDeletionUnpairIdentityCurrentStmt:                         q.isDeletionUnpairIdentityCurrentStmt,
 		isDeviceWriteFenceDrainedStmt:                               q.isDeviceWriteFenceDrainedStmt,
 		isFleetNodeHAStandbyStmt:                                    q.isFleetNodeHAStandbyStmt,
+		isHashboardInstalledOnDeviceStmt:                            q.isHashboardInstalledOnDeviceStmt,
 		isHostedAccountModuleSampleAuthorizedStmt:                   q.isHostedAccountModuleSampleAuthorizedStmt,
 		isRetiredDeviceWriteDrainedStmt:                             q.isRetiredDeviceWriteDrainedStmt,
 		issueHostedReportStmt:                                       q.issueHostedReportStmt,
@@ -13161,7 +13181,6 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listPendingPoolLifecycleTransitionsStmt:                     q.listPendingPoolLifecycleTransitionsStmt,
 		listPermissionsStmt:                                         q.listPermissionsStmt,
 		listPoolAffectedBoardsStmt:                                  q.listPoolAffectedBoardsStmt,
-		listPoolAssignmentPhysicalBindingsStmt:                      q.listPoolAssignmentPhysicalBindingsStmt,
 		listPoolBoardAssignmentsStmt:                                q.listPoolBoardAssignmentsStmt,
 		listPoolConfigurationAssignmentsStmt:                        q.listPoolConfigurationAssignmentsStmt,
 		listPoolConfigurationAssignmentsForBoardsStmt:               q.listPoolConfigurationAssignmentsForBoardsStmt,
@@ -13173,8 +13192,8 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listPoolCutoverGapsStmt:                                     q.listPoolCutoverGapsStmt,
 		listPoolDeviceImportSourcesStmt:                             q.listPoolDeviceImportSourcesStmt,
 		listPoolEquipmentAssignmentsStmt:                            q.listPoolEquipmentAssignmentsStmt,
+		listPoolEquipmentBoardsStmt:                                 q.listPoolEquipmentBoardsStmt,
 		listPoolEquipmentIdentitiesStmt:                             q.listPoolEquipmentIdentitiesStmt,
-		listPoolEquipmentInstallationsStmt:                          q.listPoolEquipmentInstallationsStmt,
 		listPoolEquipmentModuleOwnersStmt:                           q.listPoolEquipmentModuleOwnersStmt,
 		listPoolGroupAttemptTargetsStmt:                             q.listPoolGroupAttemptTargetsStmt,
 		listPoolGroupIntentsStmt:                                    q.listPoolGroupIntentsStmt,
@@ -13483,6 +13502,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		resumeFirmwareRolloutStmt:                                   q.resumeFirmwareRolloutStmt,
 		resumePausedScheduleStmt:                                    q.resumePausedScheduleStmt,
 		retainAppliedPoolGroupIntentsStmt:                           q.retainAppliedPoolGroupIntentsStmt,
+		retireAbsentPoolBoardAssignmentsStmt:                        q.retireAbsentPoolBoardAssignmentsStmt,
 		retireContainerModulesStmt:                                  q.retireContainerModulesStmt,
 		retireDefaultReturnAssignmentsStmt:                          q.retireDefaultReturnAssignmentsStmt,
 		retireHostedReportQueueStmt:                                 q.retireHostedReportQueueStmt,

@@ -47,17 +47,19 @@ ORDER BY h.id;
 -- Frozen effective usernames belong to the adopted assignment, not today's
 -- worker metadata. A subsequent reviewed assignment uses its own rendering.
 SELECT s.slots FROM pool_configuration_assignment a
-JOIN pool_configuration_board_intent b ON b.organization_id=a.organization_id AND b.installation_id=a.target_id AND b.device_id=a.device_id
+JOIN pool_configuration_board_intent b ON b.organization_id=a.organization_id AND b.hashboard_id=a.target_id AND b.device_id=a.device_id
 JOIN pool_configuration_group_snapshot s ON s.organization_id=b.organization_id AND s.device_id=b.device_id AND s.snapshot_id=b.group_snapshot_id
-WHERE a.organization_id=$1 AND a.target_kind='hashboard_installation' AND a.target_id=$2
+WHERE a.organization_id=$1 AND a.target_kind='hashboard' AND a.target_id=$2
  AND a.retired_at IS NULL AND a.operation_id IS NULL
  AND s.configuration_id=a.configuration_id AND s.revision_id=a.revision_id;
 
--- name: HasActivationPoolInstallationAssignments :one
--- Include retired rows: activation must not overwrite an earlier assignment generation.
+-- name: HasActivationPoolBoardAssignments :one
+-- Include retired rows: activation must not overwrite an earlier assignment
+-- generation, except one retired before the source container assignment was saved.
 SELECT EXISTS(SELECT 1 FROM pool_configuration_assignment
- WHERE organization_id=sqlc.arg(organization_id) AND target_kind='hashboard_installation'
- AND target_id=ANY(sqlc.arg(installation_ids)::bigint[]))::boolean;
+ WHERE organization_id=sqlc.arg(organization_id) AND target_kind='hashboard'
+ AND target_id=ANY(sqlc.arg(hashboard_ids)::bigint[])
+ AND (retired_at IS NULL OR retired_at > sqlc.arg(replaceable_before)::timestamptz))::boolean;
 
 -- name: CreateActivationPoolBoardIntent :exec
 INSERT INTO activation_pool_board_intent(organization_id,device_id,hashboard_id,operation_id,snapshot_id,mac_address,serial,account_id,ownership_revision)
@@ -78,9 +80,9 @@ SELECT EXISTS(SELECT 1 FROM mining_group_pool_handoff
 SELECT COALESCE(EXISTS(SELECT 1 FROM mining_group_pool_handoff h
  WHERE h.organization_id=sqlc.arg(organization_id) AND h.device_id=sqlc.arg(device_id) AND h.placement_pending
  AND (sqlc.arg(target_kind)::text='device' OR NOT COALESCE((h.captured->>'PartialTransfer')::boolean,false)))
- OR EXISTS(SELECT 1 FROM activation_pool_board_intent p JOIN hashboard_installation i ON i.hashboard_id=p.hashboard_id
- WHERE p.organization_id=sqlc.arg(organization_id) AND i.id=sqlc.arg(target_id)
- AND sqlc.arg(target_kind)::text='hashboard_installation') ,false)::boolean AS pending;
+ OR EXISTS(SELECT 1 FROM activation_pool_board_intent p
+ WHERE p.organization_id=sqlc.arg(organization_id) AND p.hashboard_id=sqlc.arg(target_id)
+ AND sqlc.arg(target_kind)::text='hashboard') ,false)::boolean AS pending;
 
 -- name: ListPendingActivationBoardAssignments :many
 SELECT COALESCE(i.id,0)::bigint AS installation_id,p.hashboard_id,COALESCE(i.module_id,0)::bigint AS module_id,

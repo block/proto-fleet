@@ -330,13 +330,6 @@ func storeHashboards(ctx context.Context, q *sqlc.Queries, orgID, deviceID int64
 	if err := q.CloseHashboardInstallations(ctx, sqlc.CloseHashboardInstallationsParams{ObservedAt: snapshot.ObservedAt, Ids: closeIDs}); err != nil {
 		return err
 	}
-	// Destination-controller inventory may close a source controller's board
-	// installation, even when the module itself did not move.
-	if len(closeIDs) > 0 {
-		if err := q.RetirePoolConfigurationEquipmentAssignments(ctx, sqlc.RetirePoolConfigurationEquipmentAssignmentsParams{OrganizationID: orgID, InstallationIds: closeIDs}); err != nil {
-			return err
-		}
-	}
 	if err := q.ReleaseHashboardObservations(ctx, sqlc.ReleaseHashboardObservationsParams{DeviceID: deviceID, ObservedAt: snapshot.ObservedAt, InstallationIds: closeIDs}); err != nil {
 		return err
 	}
@@ -353,6 +346,18 @@ func storeHashboards(ctx context.Context, q *sqlc.Queries, orgID, deviceID int64
 	}
 	if err := q.UpsertHashboardInstallations(ctx, sqlc.UpsertHashboardInstallationsParams{ObservedAt: snapshot.ObservedAt, Boards: data}); err != nil {
 		return err
+	}
+	// Pool assignments follow the board, not its module or slot, and an absent
+	// board keeps its assignment. Retire an assignment only when this controller
+	// now has the board and the assignment names another controller.
+	installedBoards := make([]int64, 0, len(occupied))
+	for _, v := range occupied {
+		installedBoards = append(installedBoards, v.BoardID)
+	}
+	if len(installedBoards) > 0 {
+		if err := q.RetirePoolConfigurationEquipmentAssignments(ctx, sqlc.RetirePoolConfigurationEquipmentAssignmentsParams{OrganizationID: orgID, HashboardIds: installedBoards}); err != nil {
+			return err
+		}
 	}
 	completeInventory := snapshot.TopologyComplete && len(snapshot.UnlocatedHashboards) == 0
 	for _, observation := range observations {

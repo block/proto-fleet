@@ -113,7 +113,7 @@ test("remove retained container intent before assigning module pools with mining
           reviewId: "board-review",
           configuration,
           affectedHashboards: "1",
-          equipment: [{ kind: "hashboard_installation", targetId: "201", label: "Hashboard 101" }],
+          equipment: [{ kind: "hashboard", targetId: "101", label: "Hashboard 101" }],
         },
       });
     }
@@ -154,7 +154,7 @@ test("remove retained container intent before assigning module pools with mining
           operationId: "board-op",
           configurationId: "config-1",
           configurationName: "Production",
-          targets: [{ kind: "hashboard_installation", targetId: "201", state: "verified" }],
+          targets: [{ kind: "hashboard", targetId: "101", state: "verified" }],
         },
       });
     }

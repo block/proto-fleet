@@ -156,5 +156,5 @@ func adoptBoardExecution(ctx context.Context, q sqlc.Querier, orgID int64, row s
 			return err
 		}
 	}
-	return q.AdoptPoolGroupIntent(ctx, sqlc.AdoptPoolGroupIntentParams{OrganizationID: orgID, InstallationID: row.InstallationID, GroupSnapshotID: snapshotID})
+	return q.AdoptPoolGroupIntent(ctx, sqlc.AdoptPoolGroupIntentParams{OrganizationID: orgID, HashboardID: row.HashboardID, GroupSnapshotID: snapshotID})
 }

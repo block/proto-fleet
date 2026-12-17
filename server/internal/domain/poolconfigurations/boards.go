@@ -7,7 +7,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 )
 
-// BoardSelection expands modules once, to their current physical installations.
+// BoardSelection expands modules once, to their currently installed boards.
 // Neither future occupants nor a second reference to the same board add targets.
 type BoardSelection struct{ ModuleIDs, HashboardIDs, DeviceIDs []int64 }
 
@@ -59,7 +59,7 @@ func resolveBoards(ctx context.Context, q sqlc.Querier, p Principal, selection B
 	}
 	for _, id := range selection.HashboardIDs {
 		if !found[id] {
-			return nil, fleeterror.NewFailedPreconditionError("selected board installation is unavailable")
+			return nil, fleeterror.NewFailedPreconditionError("selected hashboard is unavailable")
 		}
 	}
 	if fresh && len(rows) == 0 {
@@ -76,7 +76,7 @@ func (s *Service) ReviewBoards(ctx context.Context, accountID, id string, versio
 		}
 		targets := make([]AssignmentTarget, 0, len(rows)+len(selection.DeviceIDs))
 		for _, row := range rows {
-			targets = append(targets, AssignmentTarget{Kind: TargetInstallation, ID: row.InstallationID, DeviceID: row.DeviceID})
+			targets = append(targets, AssignmentTarget{Kind: TargetHashboard, ID: row.HashboardID, DeviceID: row.DeviceID})
 		}
 		for _, id := range selection.DeviceIDs {
 			targets = append(targets, AssignmentTarget{Kind: TargetDevice, ID: id, DeviceID: id})
@@ -132,23 +132,23 @@ func (s *Service) GetBoardAssignments(ctx context.Context, accountID string, sel
 		seenDevices := map[int64]bool{}
 		for _, row := range rows {
 			if row.AccountID == p.Scope.AccountID && visible(row.SiteID) {
-				ids = append(ids, row.InstallationID)
+				ids = append(ids, row.HashboardID)
 				if row.UsesContainerPools && !seenDevices[row.DeviceID] {
 					deviceIDs = append(deviceIDs, row.DeviceID)
 					seenDevices[row.DeviceID] = true
 				}
 			}
 		}
-		assignments, err := q.ListPoolBoardAssignments(ctx, sqlc.ListPoolBoardAssignmentsParams{OrganizationID: p.Scope.OrganizationID, AccountID: p.Scope.account(), InstallationIds: ids})
+		assignments, err := q.ListPoolBoardAssignments(ctx, sqlc.ListPoolBoardAssignmentsParams{OrganizationID: p.Scope.OrganizationID, AccountID: p.Scope.account(), HashboardIds: ids})
 		if err != nil {
 			return BoardAssignments{}, storageError(err)
 		}
 		byID := map[int64]bool{}
 		for _, a := range assignments {
-			byID[a.InstallationID] = true
+			byID[a.HashboardID] = true
 		}
 		for _, row := range rows {
-			if row.AccountID == p.Scope.AccountID && visible(row.SiteID) && !byID[row.InstallationID] {
+			if row.AccountID == p.Scope.AccountID && visible(row.SiteID) && !byID[row.HashboardID] {
 				assignments = append(assignments, sqlc.ListPoolBoardAssignmentsRow{State: "unavailable", InstallationID: row.InstallationID, HashboardID: row.HashboardID, ModuleID: row.ModuleID, DeviceID: row.DeviceID, DeviceIdentifier: row.DeviceIdentifier, SiteID: row.SiteID})
 			}
 		}
@@ -173,7 +173,7 @@ func (s *Service) GetBoardAssignments(ctx context.Context, accountID string, sel
 		}
 		for i := range assignments {
 			a := &assignments[i]
-			event, hasEvent := events[AssignmentTarget{Kind: TargetInstallation, ID: a.InstallationID, DeviceID: a.DeviceID}]
+			event, hasEvent := events[AssignmentTarget{Kind: TargetHashboard, ID: a.HashboardID, DeviceID: a.DeviceID}]
 			if device, visible := byDevice[a.DeviceID]; visible && device.OperationID != "" {
 				container, ok := events[AssignmentTarget{Kind: TargetDevice, ID: a.DeviceID, DeviceID: a.DeviceID}]
 				if ok && !event.CreatedAt.After(container.CreatedAt) {

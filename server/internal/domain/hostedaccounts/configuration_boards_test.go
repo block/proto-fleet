@@ -100,12 +100,13 @@ func TestSharedBoardConfigurationsRespectSplitModuleOwnership(t *testing.T) {
 	got, err := service.GetBoardAssignments(ctx, account.AccountID, poolconfigurations.BoardSelection{ModuleIDs: []int64{module}})
 	require.NoError(t, err)
 	require.Len(t, got.Assignments, 1)
+	require.Equal(t, board, got.Assignments[0].HashboardID)
 	require.Equal(t, installation, got.Assignments[0].InstallationID)
 	require.Equal(t, config.ID, got.Assignments[0].ConfigurationID)
-	var otherInstallation int64
-	require.NoError(t, f.db.QueryRowContext(ctx, `SELECT id FROM hashboard_installation WHERE module_id=$1 AND position=2 AND removed_at IS NULL`, module).Scan(&otherInstallation))
+	var otherBoard int64
+	require.NoError(t, f.db.QueryRowContext(ctx, `SELECT hashboard_id FROM hashboard_installation WHERE module_id=$1 AND position=2 AND removed_at IS NULL`, module).Scan(&otherBoard))
 	err = db.WithTransactionNoResult(ctx, f.db, func(q sqlc.Querier) error {
-		return repo.Adopt(ctx, q, scope, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: otherInstallation, DeviceID: controller}, config.ID, config.RevisionID)
+		return repo.Adopt(ctx, q, scope, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: otherBoard, DeviceID: controller}, config.ID, config.RevisionID)
 	})
 	require.Error(t, err, "adoption cannot attach the customer's configuration to another owner's board")
 }

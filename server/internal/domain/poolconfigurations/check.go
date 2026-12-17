@@ -32,7 +32,7 @@ type ConfigurationChecker interface {
 
 func (s *Service) WithChecker(checker ConfigurationChecker) *Service { s.checker = checker; return s }
 func (s *Service) CheckConfiguration(ctx context.Context, accountID, configurationID string, target AssignmentTarget) (CheckResult, error) {
-	if target.ID <= 0 || (target.Kind != TargetDevice && target.Kind != TargetInstallation) {
+	if target.ID <= 0 || (target.Kind != TargetDevice && target.Kind != TargetHashboard) {
 		return CheckResult{}, fleeterror.NewInvalidArgumentError("select valid equipment")
 	}
 	p, err := withAuthority(ctx, s, accountID, Observe, func(q sqlc.Querier, p Principal) (Principal, error) {
@@ -40,7 +40,7 @@ func (s *Service) CheckConfiguration(ctx context.Context, accountID, configurati
 			if target.Kind == TargetDevice {
 				target.DeviceID = target.ID
 			} else {
-				boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: p.Scope.OrganizationID, InstallationIds: []int64{target.ID}})
+				boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: p.Scope.OrganizationID, HashboardIds: []int64{target.ID}})
 				if err != nil {
 					return p, storageError(err)
 				}
@@ -86,26 +86,26 @@ func (s *Service) ReadDevicePools(ctx context.Context, accountID string, targets
 	}
 	targets = append([]AssignmentTarget(nil), targets...)
 	seen := make(map[AssignmentTarget]bool, len(targets))
-	var installations []int64
+	var hashboards []int64
 	for i := range targets {
 		target := &targets[i]
 		target.DeviceID = 0 // Resolve routing exclusively from current server bindings.
-		if target.ID <= 0 || (target.Kind != TargetDevice && target.Kind != TargetInstallation) || seen[*target] {
+		if target.ID <= 0 || (target.Kind != TargetDevice && target.Kind != TargetHashboard) || seen[*target] {
 			return nil, fleeterror.NewInvalidArgumentError("select distinct valid equipment")
 		}
 		seen[*target] = true
-		if target.Kind == TargetInstallation {
-			installations = append(installations, target.ID)
+		if target.Kind == TargetHashboard {
+			hashboards = append(hashboards, target.ID)
 		}
 	}
 	p, err := withAuthority(ctx, s, accountID, Observe, func(q sqlc.Querier, p Principal) (Principal, error) {
-		boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: p.Scope.OrganizationID, InstallationIds: installations})
+		boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: p.Scope.OrganizationID, HashboardIds: hashboards})
 		if err != nil {
 			return p, storageError(err)
 		}
 		devices := make(map[int64]int64, len(boards))
 		for _, board := range boards {
-			devices[board.InstallationID] = board.DeviceID
+			devices[board.HashboardID] = board.DeviceID
 		}
 		for i := range targets {
 			if targets[i].Kind == TargetDevice {

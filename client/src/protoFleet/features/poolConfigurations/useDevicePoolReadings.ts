@@ -10,7 +10,7 @@ import type {
 import { useFleetStore } from "@/protoFleet/store";
 
 export const poolTargetKey = (a: EquipmentAssignment) =>
-  `${a.installationId ? "hashboard_installation" : "device"}:${a.installationId || a.deviceId}`;
+  `${a.hashboardId ? "hashboard" : "device"}:${a.hashboardId || a.deviceId}`;
 
 // Clears have no configuration ID, but their tracked outcome still owns status.
 export const usesDevicePoolReadback = (a: Pick<EquipmentAssignment, "configurationId" | "operationId">) =>

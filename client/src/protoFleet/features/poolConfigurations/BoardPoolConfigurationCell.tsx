@@ -16,7 +16,7 @@ export const BoardPoolConfigurationCell = ({ moduleId, hashboardId }: { moduleId
           job.accountId === accountId &&
           saved?.boards?.some(
             (board) =>
-              job.installationIds.includes(String(board.installationId)) &&
+              job.hashboardIds.includes(String(board.hashboardId)) &&
               (moduleId !== undefined ? board.moduleId === moduleId : board.hashboardId === hashboardId),
           ),
       ),

@@ -28,7 +28,7 @@ const review = (id = "review", verificationState = "verified", clearSupported = 
 const operation = (operationId = "review", state = "completed", keep = false) => {
   const id = operationId === "review" ? 1n : BigInt(operationId.replace("review-", ""));
   const target = api.reviewAssignment.mock.calls.map(([r]) => r.removalTarget).find((t) => t.targetId === id) ?? {
-    kind: id >= 10n ? "hashboard_installation" : "device",
+    kind: id >= 10n ? "hashboard" : "device",
     targetId: id,
   };
   return create(GetOperationResponseSchema, {
@@ -56,8 +56,7 @@ const show = (assignments = [assignment], onRemoved = vi.fn()) =>
       onRemoved={onRemoved}
     />,
   );
-const boards = () =>
-  [11n, 12n].map((installationId) => create(EquipmentAssignmentSchema, { ...assignment, installationId }));
+const boards = () => [11n, 12n].map((hashboardId) => create(EquipmentAssignmentSchema, { ...assignment, hashboardId }));
 const submit = async () => {
   const button = screen.getByRole("button", { name: "Clear pools and remove assignment" });
   await waitFor(() => expect(button).toBeEnabled());
@@ -183,7 +182,7 @@ it("allows assignment-only removal for three unsupported hashboards", async () =
     review(`review-${removalTarget.targetId}`, "verified", false),
   );
   api.getOperation.mockImplementation(async ({ operationId }) => operation(operationId, "completed", true));
-  show([...boards(), create(EquipmentAssignmentSchema, { ...assignment, installationId: 13n })]);
+  show([...boards(), create(EquipmentAssignmentSchema, { ...assignment, hashboardId: 13n })]);
   expect(await screen.findAllByText(/current software does not support verified pool clearing/)).toHaveLength(3);
   expect(screen.getByRole("button", { name: "Clear pools and remove assignment" })).toBeDisabled();
   await userEvent.setup().click(screen.getByRole("checkbox"));

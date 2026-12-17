@@ -129,24 +129,25 @@ WHERE d.org_id=$1 AND d.device_identifier=$2 AND d.deleted_at IS NULL;
 -- name: PruneDetachedHashboardPoolIntents :exec
 -- Called only while admitting new intent or settling an interrupted workflow
 -- after all controller work is known to be terminal.
--- A new board/installation never inherits the previous occupant's intent.
+-- A new board never inherits the previous occupant's intent. A module or slot
+-- change of the same board on this controller keeps the intent.
 DELETE FROM hashboard_pool_intent p WHERE p.organization_id=$1 AND p.device_id=$2
 AND NOT EXISTS (
  SELECT 1 FROM hashboard_installation i JOIN container_module m ON m.id=i.module_id
  JOIN container_tank t ON t.id=m.tank_id
- WHERE i.id=p.installation_id AND i.hashboard_id=p.hashboard_id AND i.removed_at IS NULL
+ WHERE i.hashboard_id=p.hashboard_id AND i.device_id=p.device_id AND i.removed_at IS NULL
  AND m.retired_at IS NULL AND t.device_id=p.device_id AND i.metadata->>'macAddress'=p.mac_address
 );
 
 -- name: HasDetachedHashboardPoolIntents :one
 -- Stale telemetry alone is not evidence of removal. Match the exact saved
--- installation, controller and MAC without imposing a freshness requirement.
+-- board, controller and MAC without imposing a freshness requirement.
 SELECT EXISTS (
  SELECT 1 FROM hashboard_pool_intent p WHERE p.organization_id=$1 AND p.device_id=$2
  AND NOT EXISTS (
   SELECT 1 FROM hashboard_installation i JOIN container_module m ON m.id=i.module_id
   JOIN container_tank t ON t.id=m.tank_id
-  WHERE i.id=p.installation_id AND i.hashboard_id=p.hashboard_id AND i.removed_at IS NULL
+  WHERE i.hashboard_id=p.hashboard_id AND i.device_id=p.device_id AND i.removed_at IS NULL
   AND m.retired_at IS NULL AND t.device_id=p.device_id AND i.metadata->>'macAddress'=p.mac_address
  )
 );

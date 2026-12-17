@@ -47,7 +47,7 @@ func TestActivationRetainsPoolIntentUntilPlacementIsComplete(t *testing.T) {
 	var inherited int
 	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT placement_pending AND completed_at IS NOT NULL FROM mining_group_pool_handoff WHERE organization_id=$1 AND operation_id=$2`, f.target.OrganizationID, operationID).Scan(&pending))
 	require.True(t, pending)
-	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT count(*) FROM pool_configuration_assignment WHERE device_id=$1 AND target_kind='hashboard_installation' AND retired_at IS NULL`, f.target.DeviceID).Scan(&inherited))
+	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT count(*) FROM pool_configuration_assignment WHERE device_id=$1 AND target_kind='hashboard' AND retired_at IS NULL`, f.target.DeviceID).Scan(&inherited))
 	require.Equal(t, 1, inherited, "the mapped board inherits immediately")
 
 	_, err = f.conn.ExecContext(ctx, `INSERT INTO hashboard_slot(module_id,hashboard_id,position,occupancy,observed_at) SELECT module_id,hashboard_id,1,'occupied',now() FROM hashboard_installation WHERE hashboard_id=$1 AND removed_at IS NULL`, boards[0])

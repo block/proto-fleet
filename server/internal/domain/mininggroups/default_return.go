@@ -719,20 +719,20 @@ func (s *Service) reconcileDefaultReturn(ctx context.Context, q sqlc.Querier, ro
 	return nil
 }
 
-func retireDefaultReturnIntent(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState, installations []int64) error {
-	if len(installations) == 0 {
+func retireDefaultReturnIntent(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState, hashboards []int64) error {
+	if len(hashboards) == 0 {
 		return nil
 	}
-	if err := q.RetireDefaultReturnAssignments(ctx, sqlc.RetireDefaultReturnAssignmentsParams{OrganizationID: row.OrganizationID, DeviceID: row.DeviceID, InstallationIds: installations}); err != nil {
+	if err := q.RetireDefaultReturnAssignments(ctx, sqlc.RetireDefaultReturnAssignmentsParams{OrganizationID: row.OrganizationID, DeviceID: row.DeviceID, HashboardIds: hashboards}); err != nil {
 		return err
 	}
-	if err := q.SupersedeDefaultReturnClears(ctx, sqlc.SupersedeDefaultReturnClearsParams{OrganizationID: row.OrganizationID, DeviceID: row.DeviceID, InstallationIds: installations}); err != nil {
+	if err := q.SupersedeDefaultReturnClears(ctx, sqlc.SupersedeDefaultReturnClearsParams{OrganizationID: row.OrganizationID, DeviceID: row.DeviceID, HashboardIds: hashboards}); err != nil {
 		return err
 	}
-	if err := q.DeleteDefaultReturnBoardIntents(ctx, sqlc.DeleteDefaultReturnBoardIntentsParams{OrganizationID: row.OrganizationID, DeviceID: row.DeviceID, InstallationIds: installations}); err != nil {
+	if err := q.DeleteDefaultReturnBoardIntents(ctx, sqlc.DeleteDefaultReturnBoardIntentsParams{OrganizationID: row.OrganizationID, DeviceID: row.DeviceID, HashboardIds: hashboards}); err != nil {
 		return err
 	}
-	return q.DeleteDefaultReturnLegacyIntents(ctx, sqlc.DeleteDefaultReturnLegacyIntentsParams{OrganizationID: row.OrganizationID, DeviceID: row.DeviceID, InstallationIds: installations})
+	return q.DeleteDefaultReturnLegacyIntents(ctx, sqlc.DeleteDefaultReturnLegacyIntentsParams{OrganizationID: row.OrganizationID, DeviceID: row.DeviceID, HashboardIds: hashboards})
 }
 
 func (s *Service) finishDefaultReturn(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState, success bool, message string) error {
@@ -786,7 +786,7 @@ func retireObservedDefaultReturns(ctx context.Context, q sqlc.Querier, row sqlc.
 	var returned []int64
 	for _, board := range current {
 		if slices.Contains(capture.Boards, board) && slices.Contains(target.MACs, board.MacAddress) {
-			returned = append(returned, board.InstallationID)
+			returned = append(returned, board.HashboardID)
 		}
 	}
 	return retireDefaultReturnIntent(ctx, q, row, returned)

@@ -27,7 +27,7 @@ export type PoolAssignmentProgress = {
   deviceIds: string[];
   operationId: string;
   acceptedAt: number;
-  installationIds: string[];
+  hashboardIds: string[];
   phase: "pending" | "done" | "unknown";
   targets: OperationTarget[];
 };
@@ -165,7 +165,7 @@ async function monitorOperation(
         } else if (attention) {
           message = `Pool configuration update: ${verified ? `${verified} verified, ` : ""}${attention} need attention.`;
         } else {
-          message = `Pool configuration applied to ${verified} ${targets.every((target) => target.kind === "hashboard_installation") ? "hashboards" : "selected items"}.`;
+          message = `Pool configuration applied to ${verified} ${targets.every((target) => target.kind === "hashboard") ? "hashboards" : "selected items"}.`;
         }
         notify(id, message, attention ? STATUSES.error : STATUSES.success);
         return;
@@ -179,7 +179,7 @@ async function monitorOperation(
 }
 
 const equipmentSelection = (equipment: ReviewedEquipment[]) => ({
-  installationIds: equipment.filter((t) => t.kind === "hashboard_installation").map((t) => String(t.targetId)),
+  hashboardIds: equipment.filter((t) => t.kind === "hashboard").map((t) => String(t.targetId)),
   deviceIdentifiers: equipment.filter((t) => t.kind === "device").map((t) => t.deviceIdentifier),
   deviceIds: equipment.filter((t) => t.kind === "device").map((t) => String(t.targetId)),
 });

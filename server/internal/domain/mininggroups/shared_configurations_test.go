@@ -263,8 +263,8 @@ func TestSharedBoardApplicationRechecksPermissionAndInstallation(t *testing.T) {
 			if phase == "board removed" {
 				_, err = f.conn.ExecContext(ctx, `UPDATE hashboard_installation SET removed_at=now() WHERE hashboard_id=$1`, boards[0])
 				require.NoError(t, err)
-				// Simulate the explicit inventory lifecycle action after this raw fixture update.
-				require.NoError(t, sqlc.New(f.conn).RetirePoolConfigurationEquipmentAssignments(ctx, sqlc.RetirePoolConfigurationEquipmentAssignmentsParams{OrganizationID: info.OrganizationID, InstallationIds: []int64{saved.Operation.Targets[0].ID}}))
+				// Inventory keeps an absent board's assignment.
+				require.NoError(t, sqlc.New(f.conn).RetirePoolConfigurationEquipmentAssignments(ctx, sqlc.RetirePoolConfigurationEquipmentAssignmentsParams{OrganizationID: info.OrganizationID, HashboardIds: []int64{saved.Operation.Targets[0].ID}}))
 			} else {
 				setMiningGroupPermissions(t, ctx, f, []string{authz.PermSiteRead, authz.PermFleetRead, authz.PermMinerRead, authz.PermPoolRead, authz.PermMinerStartMining, authz.PermMinerStopMining})
 			}
@@ -281,12 +281,14 @@ func TestSharedBoardApplicationRechecksPermissionAndInstallation(t *testing.T) {
 			}
 			result, err := service.GetOperation(ctx, "", saved.Operation.ID)
 			require.NoError(t, err)
-			if phase == "board removed" {
-				require.Equal(t, "superseded", result.Targets[0].State, "a removed installation retires its assignment")
-			} else {
-				require.Equal(t, "failed", result.Targets[0].State)
-			}
+			require.Equal(t, "failed", result.Targets[0].State)
 			require.False(t, active(f.state(t).Status))
+			if phase == "board removed" {
+				require.Equal(t, "failed", f.state(t).Status, "a removed board ends the workflow instead of waiting for it")
+				var retired bool
+				require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT retired_at IS NOT NULL FROM pool_configuration_assignment WHERE target_kind='hashboard' AND target_id=$1`, boards[0]).Scan(&retired))
+				require.False(t, retired, "a removed board keeps its assignment")
+			}
 		})
 	}
 }

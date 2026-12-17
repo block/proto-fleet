@@ -58,6 +58,7 @@ message EquipmentAssignment {
   // "adopted" denotes imported settings that Fleet has not applied or verified.
   string state = 6;
   string result_code = 7;
+  // Current installation, for display only. Board pool targets use hashboard_id.
   int64 installation_id = 8;
   int64 hashboard_id = 9;
   int64 module_id = 10;
@@ -296,7 +297,7 @@ message ReviewAssignmentResponse {
 }
 
 message RetryTarget {
-  string kind = 1 [(buf.validate.field).string.in = "device", (buf.validate.field).string.in = "hashboard_installation"];
+  string kind = 1 [(buf.validate.field).string.in = "device", (buf.validate.field).string.in = "hashboard"];
   int64 target_id = 2 [(buf.validate.field).int64.gt = 0];
 }
 message ReviewRetryRequest {

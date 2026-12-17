@@ -101,9 +101,9 @@ WHERE o.operation_id=t.operation_id AND o.organization_id=t.organization_id AND 
 SELECT ((SELECT count(*) FROM lifecycle)+(SELECT count(*) FROM manual))::bigint AS changed;
 
 -- name: GetBoardPoolRemovalAttempt :one
-SELECT o.operation_id::uuid AS removal_id,o.actor_id,COALESCE(a.account_id,'')::text AS external_account_id FROM pool_configuration_operation o JOIN pool_configuration_operation_target t USING(operation_id) JOIN pool_configuration c ON c.configuration_id=o.configuration_id LEFT JOIN hosted_account a ON a.id=c.account_id AND a.organization_id=o.organization_id WHERE o.organization_id=$1 AND t.physical_attempt_id=$2 AND t.target_kind='hashboard_installation' AND o.kind='clear' AND t.state IN ('applying','uncertain')
+SELECT o.operation_id::uuid AS removal_id,o.actor_id,COALESCE(a.account_id,'')::text AS external_account_id FROM pool_configuration_operation o JOIN pool_configuration_operation_target t USING(operation_id) JOIN pool_configuration c ON c.configuration_id=o.configuration_id LEFT JOIN hosted_account a ON a.id=c.account_id AND a.organization_id=o.organization_id WHERE o.organization_id=$1 AND t.physical_attempt_id=$2 AND t.target_kind='hashboard' AND o.kind='clear' AND t.state IN ('applying','uncertain')
 UNION ALL
-SELECT l.transition_id AS removal_id,0::bigint AS actor_id,COALESCE(a.account_id,'')::text AS external_account_id FROM pool_lifecycle_transition l LEFT JOIN hosted_account a ON a.id=l.owner_account_id AND a.organization_id=l.organization_id WHERE l.organization_id=$1 AND l.physical_attempt_id=$2 AND l.target_kind='hashboard_installation' AND l.configuration_id IS NULL AND l.state IN ('applying','uncertain');
+SELECT l.transition_id AS removal_id,0::bigint AS actor_id,COALESCE(a.account_id,'')::text AS external_account_id FROM pool_lifecycle_transition l LEFT JOIN hosted_account a ON a.id=l.owner_account_id AND a.organization_id=l.organization_id WHERE l.organization_id=$1 AND l.physical_attempt_id=$2 AND l.target_kind='hashboard' AND l.configuration_id IS NULL AND l.state IN ('applying','uncertain');
 
 -- name: ListClearedBoardPoolIntents :many
 SELECT o.operation_id::uuid AS removal_id,c.account_id,t.target_id,t.assignment_version,t.reviewed_binding,t.state,t.physical_attempt_id,
@@ -112,16 +112,16 @@ FROM pool_configuration_operation o
 JOIN pool_configuration_operation_target t ON t.operation_id=o.operation_id AND t.organization_id=o.organization_id
 JOIN pool_configuration c ON c.configuration_id=o.configuration_id AND c.organization_id=o.organization_id
 JOIN pool_configuration_assignment a ON a.organization_id=t.organization_id AND a.target_kind=t.target_kind AND a.target_id=t.target_id
-JOIN hashboard_installation i ON i.id=t.target_id AND i.removed_at IS NULL
-WHERE o.organization_id=$1 AND a.device_id=$2 AND t.target_kind='hashboard_installation' AND o.kind='clear'
+JOIN hashboard_installation i ON i.hashboard_id=t.target_id AND i.device_id=a.device_id AND i.removed_at IS NULL
+WHERE o.organization_id=$1 AND a.device_id=$2 AND t.target_kind='hashboard' AND o.kind='clear'
  AND ((t.state IN ('pending','applying','uncertain') AND a.version=t.assignment_version AND a.retired_at IS NULL)
  OR (t.state='completed' AND a.version=t.assignment_version+1 AND a.retired_at IS NOT NULL))
 UNION ALL
 SELECT l.transition_id,NULLIF(l.owner_account_id,0)::bigint,l.target_id,l.allocation_revision,l.reviewed_binding,l.state,l.physical_attempt_id,
  COALESCE(i.metadata->>'macAddress','')::text AS mac_address
-FROM pool_lifecycle_transition l JOIN hashboard_installation i ON i.id=l.target_id AND i.removed_at IS NULL AND i.device_id=l.device_id
+FROM pool_lifecycle_transition l JOIN hashboard_installation i ON i.hashboard_id=l.target_id AND i.removed_at IS NULL AND i.device_id=l.device_id
 LEFT JOIN hosted_account_asset owner ON owner.organization_id=l.organization_id AND owner.kind=l.asset_kind AND owner.asset_id=l.asset_id
-WHERE l.organization_id=$1 AND l.device_id=$2 AND l.target_kind='hashboard_installation' AND l.configuration_id IS NULL
+WHERE l.organization_id=$1 AND l.device_id=$2 AND l.target_kind='hashboard' AND l.configuration_id IS NULL
  AND l.state IN ('ready','applying','uncertain','completed')
  AND COALESCE(owner.revision,0)=l.allocation_revision AND COALESCE(owner.subclient_id,owner.client_id,0)=l.owner_account_id
  AND NOT EXISTS(SELECT 1 FROM pool_configuration_assignment a WHERE a.organization_id=l.organization_id AND a.target_kind=l.target_kind AND a.target_id=l.target_id AND (a.retired_at IS NULL OR a.updated_at>l.created_at))

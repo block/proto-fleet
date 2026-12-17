@@ -7,7 +7,16 @@ the shared configuration picker after login confirmation. Module selections expa
 into currently installed boards at review, with overlapping module/board selections
 deduplicated. Selections can span controllers and include ordinary miners. Missing
 boards, replacements and stale inventory are rejected. Replacement boards do not
-inherit an earlier installation's assignment.
+inherit an earlier board's assignment. A board keeps its assignment when its
+module ID, module position, or slot changes on the same controller. A board
+that is absent from inventory also keeps its assignment, but Fleet removes it
+from the controller's mining groups. Apply the assignment again after the board
+is installed again. If a board is removed while Fleet applies its assignment,
+the operation ends and the assignment stays. Installation on a different
+controller retires the assignment. The board can then be assigned on its new
+controller. A whole-container assignment retires the assignments of boards that
+are not installed on the controller. Assignments of installed boards must be
+removed first.
 
 Enable mining groups requires `miner:activate_mining_groups`, `miner:start_mining`,
 and `miner:stop_mining` at the container's site. The activation permission is initially
@@ -29,7 +38,7 @@ from the Fleet container menu when ready.
 
 If Fleet has a container pool assignment, activation preserves its revision and
 rendered worker names for every identified board. Fleet transfers the assignment
-to each valid installation immediately. For an unresolved board, it saves pending
+to each valid board immediately. For an unresolved board, it saves pending
 intent by physical board identity, with the original owner and allocation revision.
 It retires the container assignment in the same transaction. The device keeps its
 existing pools.
@@ -105,7 +114,7 @@ conflicts. These attempts retain their existing ownership-recovery protections.
 ## Desired and observed state
 
 `pool_configuration_assignment` records the desired shared configuration and
-revision for an exact installation. The approved target freezes its board, MAC,
+revision for an exact physical board. The approved target freezes its board, MAC,
 controller and ownership. `hashboard_pool_intent` is retained only for legacy
 assignments; new shared work replaces the selected legacy intents atomically. `container_mining_group_state` records the
 last successful controller observation, timestamp, Fleet group bindings, and
@@ -203,18 +212,18 @@ One durable `device_write_attempt` spans the workflow. Its identity and epoch ar
 checked before dispatch, and active journals block configuration custody
 reservation. Non-retrying binding transactions serialize each controller's
 journal across replicas and hold the device route through dispatch. Permission,
-profile availability, and exact board installation are checked again on every
+profile availability, and board placement on the controller are checked again on every
 step. A known transfer receipt continues to be polled read-only even if the
 original operator loses permission or a selected board is removed. Once all
 dispatched work is terminal, a fresh observation with no pending controller work
 allows Fleet to end an interrupted request as failed and release its admission.
-Removed or reinstalled boards lose the old installation's intent. Other applied
+Boards that leave the controller lose their intent. Other applied
 assignments and group bindings are preserved; unapplied desires are removed. A
 currently authorized operator can then submit a new request.
 
 Stale telemetry alone does not prove removal or erase a saved assignment. Boards
 selected in the current request must remain available with fresh inventory.
-Historical assignments still require the same installation, controller, and MAC,
+Historical assignments still require the same board, controller, and MAC,
 but an unavailable historical board does not pause unrelated work. Before saving
 and dispatching a step, Fleet also checks availability for historical boards that
 the action affects: the moved MACs for a transfer, or all group members for pool

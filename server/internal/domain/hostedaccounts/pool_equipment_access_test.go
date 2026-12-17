@@ -138,7 +138,7 @@ func TestPoolEquipmentBoardOwnershipAndReplacement(t *testing.T) {
 	require.NoError(t, err)
 	check := func() error {
 		return db.WithTransactionNoResult(ctx, f.db, func(q sqlc.Querier) error {
-			_, err := pools.AuthorizePoolEquipment(ctx, q, poolconfigurations.Scope{OrganizationID: f.org, AccountID: account.ID}, f.user, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: installation, DeviceID: controller})
+			_, err := pools.AuthorizePoolEquipment(ctx, q, poolconfigurations.Scope{OrganizationID: f.org, AccountID: account.ID}, f.user, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: board, DeviceID: controller})
 			return err
 		})
 	}
@@ -147,7 +147,7 @@ func TestPoolEquipmentBoardOwnershipAndReplacement(t *testing.T) {
 	require.NoError(t, err)
 	_, err = f.db.ExecContext(t.Context(), `INSERT INTO hashboard_installation(hashboard_id,module_id,position,installed_at,last_seen_at) VALUES($1,$2,1,now(),now())`, board, module)
 	require.NoError(t, err)
-	require.True(t, fleeterror.IsForbiddenError(check()), "even reinstalling the same board invalidates its old installation target")
+	require.NoError(t, check(), "a board reinstalled on the same controller remains a valid target")
 }
 
 func TestPoolEquipmentAccountSitePolicyIsRechecked(t *testing.T) {

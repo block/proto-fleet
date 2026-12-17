@@ -85,10 +85,10 @@ func Import(ctx context.Context, q sqlc.Querier, secrets *encrypt.Service, orgID
 			report.Unresolved = append(report.Unresolved, poolconfigurations.ImportIssue{Source: source, Reason: reason})
 			continue
 		}
-		candidates = append(candidates, row.InstallationID)
-		eligible[row.InstallationID] = row
+		candidates = append(candidates, row.HashboardID)
+		eligible[row.HashboardID] = row
 	}
-	adopted, err := q.AdoptLegacyPoolBoardAssignments(ctx, sqlc.AdoptLegacyPoolBoardAssignmentsParams{OrganizationID: orgID, InstallationIds: candidates})
+	adopted, err := q.AdoptLegacyPoolBoardAssignments(ctx, sqlc.AdoptLegacyPoolBoardAssignmentsParams{OrganizationID: orgID, HashboardIds: candidates})
 	if err != nil {
 		return report, err
 	}
@@ -103,7 +103,7 @@ func Import(ctx context.Context, q sqlc.Querier, secrets *encrypt.Service, orgID
 			delete(eligible, assignment.TargetID)
 			continue
 		}
-		report.AdoptedAssignments = append(report.AdoptedAssignments, poolconfigurations.ImportedAssignment{Target: poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: row.InstallationID, DeviceID: row.DeviceID}, ConfigurationID: assignment.ConfigurationID, RevisionID: assignment.RevisionID})
+		report.AdoptedAssignments = append(report.AdoptedAssignments, poolconfigurations.ImportedAssignment{Target: poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: row.HashboardID, DeviceID: row.DeviceID}, ConfigurationID: assignment.ConfigurationID, RevisionID: assignment.RevisionID})
 		delete(eligible, assignment.TargetID)
 	}
 	for _, row := range eligible {

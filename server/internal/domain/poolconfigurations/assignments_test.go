@@ -198,7 +198,7 @@ func TestWholeContainerAndInstalledBoardAssignments(t *testing.T) {
 	require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO container_module(tank_id,position,reported_id,first_seen_at,last_seen_at) VALUES($1,1,'module',now(),now()) RETURNING id`, tank).Scan(&module))
 	require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO hashboard(org_id,first_seen_at,last_seen_at) VALUES($1,now(),now()) RETURNING id`, scope.OrganizationID).Scan(&board))
 	require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO hashboard_installation(hashboard_id,module_id,position,installed_at,last_seen_at) VALUES($1,$2,1,now(),now()) RETURNING id`, board, module).Scan(&installation))
-	boardTarget := AssignmentTarget{Kind: TargetInstallation, ID: installation, DeviceID: target.DeviceID}
+	boardTarget := AssignmentTarget{Kind: TargetHashboard, ID: board, DeviceID: target.DeviceID}
 	_, err = assign(boardTarget, 0)
 	require.Error(t, err, "whole-container and board intent cannot be active simultaneously")
 	err = db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
@@ -218,28 +218,87 @@ func TestWholeContainerAndInstalledBoardAssignments(t *testing.T) {
 	require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO container_tank(device_id,position,first_seen_at,last_seen_at) VALUES($1,1,now(),now()) RETURNING id`, otherDevice).Scan(&otherTank))
 	_, err = conn.ExecContext(ctx, `UPDATE container_module SET tank_id=$1 WHERE id=$2`, otherTank, module)
 	require.NoError(t, err)
-	_, err = sqlc.New(conn).GetPoolAssignmentInstallation(ctx, sqlc.GetPoolAssignmentInstallationParams{OrgID: scope.OrganizationID, ID: installation, DeviceID: otherDevice})
-	require.ErrorIs(t, err, sql.ErrNoRows, "moving a module does not move its old installation identity")
-	// This fixture bypasses inventory reconciliation; explicitly perform its
-	// lifecycle action. Real move-and-return coverage lives with inventory.
-	require.NoError(t, sqlc.New(conn).RetirePoolConfigurationEquipmentAssignments(ctx, sqlc.RetirePoolConfigurationEquipmentAssignmentsParams{OrganizationID: scope.OrganizationID, InstallationIds: []int64{installation}}))
-	_, err = conn.ExecContext(ctx, `UPDATE container_module SET tank_id=$1 WHERE id=$2`, tank, module)
-	require.NoError(t, err)
+	_, err = sqlc.New(conn).GetPoolAssignmentHashboard(ctx, sqlc.GetPoolAssignmentHashboardParams{OrgID: scope.OrganizationID, HashboardID: board, DeviceID: otherDevice})
+	require.ErrorIs(t, err, sql.ErrNoRows, "moving a module does not move its open installation to another controller")
+	// An open installation on the assignment's controller keeps the assignment.
+	require.NoError(t, sqlc.New(conn).RetirePoolConfigurationEquipmentAssignments(ctx, sqlc.RetirePoolConfigurationEquipmentAssignmentsParams{OrganizationID: scope.OrganizationID, HashboardIds: []int64{board}}))
 	var retired bool
 	var version int64
-	require.NoError(t, conn.QueryRowContext(ctx, `SELECT retired_at IS NOT NULL,version FROM pool_configuration_assignment WHERE target_kind='hashboard_installation' AND target_id=$1`, installation).Scan(&retired, &version))
-	require.True(t, retired, "returning a moved module must not revive its previous assignment")
+	require.NoError(t, conn.QueryRowContext(ctx, `SELECT retired_at IS NOT NULL,version FROM pool_configuration_assignment WHERE target_kind='hashboard' AND target_id=$1`, board).Scan(&retired, &version))
+	require.False(t, retired, "a board still installed on its controller keeps its assignment")
+	// This fixture bypasses inventory reconciliation; explicitly perform its
+	// lifecycle action. Real move-and-return coverage lives with inventory.
+	_, err = conn.ExecContext(ctx, `UPDATE hashboard_installation SET removed_at=now() WHERE id=$1`, installation)
+	require.NoError(t, err)
+	require.NoError(t, sqlc.New(conn).RetirePoolConfigurationEquipmentAssignments(ctx, sqlc.RetirePoolConfigurationEquipmentAssignmentsParams{OrganizationID: scope.OrganizationID, HashboardIds: []int64{board}}))
+	require.NoError(t, conn.QueryRowContext(ctx, `SELECT retired_at IS NOT NULL FROM pool_configuration_assignment WHERE target_kind='hashboard' AND target_id=$1`, board).Scan(&retired))
+	require.False(t, retired, "an absent board keeps its assignment")
+	var moved int64
+	require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO hashboard_installation(hashboard_id,module_id,position,installed_at,last_seen_at) VALUES($1,$2,1,now(),now()) RETURNING id`, board, module).Scan(&moved))
+	require.NoError(t, sqlc.New(conn).RetirePoolConfigurationEquipmentAssignments(ctx, sqlc.RetirePoolConfigurationEquipmentAssignmentsParams{OrganizationID: scope.OrganizationID, HashboardIds: []int64{board}}))
+	_, err = conn.ExecContext(ctx, `UPDATE hashboard_installation SET removed_at=now() WHERE id=$1`, moved)
+	require.NoError(t, err)
+	_, err = conn.ExecContext(ctx, `UPDATE container_module SET tank_id=$1 WHERE id=$2`, tank, module)
+	require.NoError(t, err)
+	require.NoError(t, conn.QueryRowContext(ctx, `SELECT retired_at IS NOT NULL,version FROM pool_configuration_assignment WHERE target_kind='hashboard' AND target_id=$1`, board).Scan(&retired, &version))
+	require.True(t, retired, "a board installed on another controller retires its assignment")
 	require.Equal(t, assigned.Targets[0].AssignmentVersion+1, version)
 	prior, err := repo.GetOperation(ctx, sqlc.New(conn), scope, assigned.ID)
 	require.NoError(t, err)
 	require.Equal(t, "superseded", prior.Targets[0].State)
-	_, err = conn.ExecContext(ctx, `UPDATE hashboard_installation SET removed_at=now() WHERE id=$1`, installation)
+	_, err = conn.ExecContext(ctx, `INSERT INTO hashboard_installation(hashboard_id,module_id,position,installed_at,last_seen_at) VALUES($1,$2,1,now(),now())`, board, module)
 	require.NoError(t, err)
-	var replacement int64
-	require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO hashboard_installation(hashboard_id,module_id,position,installed_at,last_seen_at) VALUES($1,$2,1,now(),now()) RETURNING id`, board, module).Scan(&replacement))
 	_, err = assign(boardTarget, assigned.Targets[0].AssignmentVersion)
-	require.True(t, fleeterror.IsFailedPreconditionError(err), "an old installation cannot target the replacement occupant")
-	var count int
-	require.NoError(t, conn.QueryRowContext(ctx, `SELECT count(*) FROM pool_configuration_assignment WHERE target_kind='hashboard_installation' AND target_id=$1`, replacement).Scan(&count))
-	require.Zero(t, count, "replacement installations never inherit intent")
+	require.True(t, fleeterror.IsFailedPreconditionError(err), "a stale review cannot revive a retired assignment")
+	require.NoError(t, conn.QueryRowContext(ctx, `SELECT retired_at IS NOT NULL FROM pool_configuration_assignment WHERE target_kind='hashboard' AND target_id=$1`, board).Scan(&retired))
+	require.True(t, retired, "a returning board does not revive its previous assignment")
+}
+
+func TestWholeContainerAssignmentRetiresAbsentBoardAssignments(t *testing.T) {
+	conn, scope, repo, target := assignmentFixture(t)
+	ctx := t.Context()
+	_, err := conn.ExecContext(ctx, `UPDATE discovered_device SET device_class=2 WHERE id=(SELECT discovered_device_id FROM device WHERE id=$1)`, target.DeviceID)
+	require.NoError(t, err)
+	var identifier string
+	require.NoError(t, conn.QueryRowContext(ctx, `SELECT device_identifier FROM device WHERE id=$1`, target.DeviceID).Scan(&identifier))
+	_, err = sqlc.New(conn).AdvanceContainerInventory(ctx, sqlc.AdvanceContainerInventoryParams{DeviceIdentifier: identifier, ObservedAt: time.Now()})
+	require.NoError(t, err)
+	config, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (Configuration, error) {
+		return repo.Create(ctx, q, scope, RevisionOptions{Name: "Container pools", Slots: []SlotOptions{{URL: "stratum+tcp://pool.example", Username: "payout"}}})
+	})
+	require.NoError(t, err)
+	assign := func(target AssignmentTarget, expected int64) (Operation, error) {
+		return db.WithTransaction(ctx, conn, func(q sqlc.Querier) (Operation, error) {
+			return repo.Assign(ctx, q, scope, 1, config.ID, config.RevisionID, []AssignmentChange{{Target: target, ExpectedVersion: expected}})
+		})
+	}
+	var tank, module int64
+	require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO container_tank(device_id,position,first_seen_at,last_seen_at) VALUES($1,1,now(),now()) RETURNING id`, target.DeviceID).Scan(&tank))
+	require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO container_module(tank_id,position,reported_id,first_seen_at,last_seen_at) VALUES($1,1,'module',now(),now()) RETURNING id`, tank).Scan(&module))
+	boards, installations, operations := make([]int64, 2), make([]int64, 2), make([]Operation, 2)
+	for i := range boards {
+		require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO hashboard(org_id,first_seen_at,last_seen_at) VALUES($1,now(),now()) RETURNING id`, scope.OrganizationID).Scan(&boards[i]))
+		require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO hashboard_installation(hashboard_id,module_id,position,installed_at,last_seen_at) VALUES($1,$2,$3,now(),now()) RETURNING id`, boards[i], module, i+1).Scan(&installations[i]))
+		operations[i], err = assign(AssignmentTarget{Kind: TargetHashboard, ID: boards[i], DeviceID: target.DeviceID}, 0)
+		require.NoError(t, err)
+	}
+	_, err = conn.ExecContext(ctx, `UPDATE hashboard_installation SET removed_at=now() WHERE id=$1`, installations[1])
+	require.NoError(t, err)
+	_, err = assign(target, 0)
+	require.True(t, fleeterror.IsFailedPreconditionError(err), "an installed board's assignment still conflicts")
+	require.ErrorContains(t, err, "Hashboard pool assignments are still active")
+	err = db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error {
+		return repo.RetireAssignment(ctx, q, scope, AssignmentTarget{Kind: TargetHashboard, ID: boards[0], DeviceID: target.DeviceID}, operations[0].Targets[0].AssignmentVersion)
+	})
+	require.NoError(t, err)
+	_, err = assign(target, 0)
+	require.NoError(t, err, "an absent board's assignment does not block the whole container")
+	var retired bool
+	var version int64
+	require.NoError(t, conn.QueryRowContext(ctx, `SELECT retired_at IS NOT NULL,version FROM pool_configuration_assignment WHERE target_kind='hashboard' AND target_id=$1`, boards[1]).Scan(&retired, &version))
+	require.True(t, retired, "the whole-container assignment retires the absent board's assignment")
+	require.Equal(t, operations[1].Targets[0].AssignmentVersion+1, version)
+	prior, err := repo.GetOperation(ctx, sqlc.New(conn), scope, operations[1].ID)
+	require.NoError(t, err)
+	require.Equal(t, "superseded", prior.Targets[0].State)
 }

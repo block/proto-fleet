@@ -289,9 +289,7 @@ func TestDefaultReturnSupersedesCompletedClearAndEnablesDeactivation(t *testing.
 	ctx, f, firmware, ids := newDefaultReturnFixture(t)
 	// Only the selected inventory board exists; remove the simulated sibling.
 	firmware.snapshot.Groups[1].MACs = firmware.snapshot.Groups[1].MACs[:1]
-	var installation int64
-	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT id FROM hashboard_installation WHERE hashboard_id=$1`, ids[0]).Scan(&installation))
-	_, err := f.conn.ExecContext(ctx, `INSERT INTO pool_lifecycle_transition(organization_id,device_id,asset_kind,asset_id,reason,state,target_kind,target_id,reviewed_binding) VALUES($1,$2,7,$3,'ownership','completed','hashboard_installation',$4,'{"board":{"mac":"02:00:00:00:00:01"}}')`, f.target.OrganizationID, f.target.DeviceID, ids[0], installation)
+	_, err := f.conn.ExecContext(ctx, `INSERT INTO pool_lifecycle_transition(organization_id,device_id,asset_kind,asset_id,reason,state,target_kind,target_id,reviewed_binding) VALUES($1,$2,7,$3,'ownership','completed','hashboard',$3,'{"board":{"mac":"02:00:00:00:00:01"}}')`, f.target.OrganizationID, f.target.DeviceID, ids[0])
 	require.NoError(t, err)
 	review := reviewDefaultReturn(t, ctx, f, ids)
 	_, err = f.service.ReturnToDefault(ctx, f.target.DeviceIdentifier, review.Token, uuid.NewString(), ids)

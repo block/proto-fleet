@@ -42,22 +42,22 @@ func (q *Queries) CreatePoolGroupSnapshot(ctx context.Context, arg CreatePoolGro
 }
 
 const deleteReplacedLegacyPoolIntents = `-- name: DeleteReplacedLegacyPoolIntents :exec
-DELETE FROM hashboard_pool_intent WHERE organization_id=$1 AND installation_id=ANY($2::bigint[])
+DELETE FROM hashboard_pool_intent WHERE organization_id=$1 AND hashboard_id=ANY($2::bigint[])
 `
 
 type DeleteReplacedLegacyPoolIntentsParams struct {
-	OrganizationID  int64
-	InstallationIds []int64
+	OrganizationID int64
+	HashboardIds   []int64
 }
 
 func (q *Queries) DeleteReplacedLegacyPoolIntents(ctx context.Context, arg DeleteReplacedLegacyPoolIntentsParams) error {
-	_, err := q.exec(ctx, q.deleteReplacedLegacyPoolIntentsStmt, deleteReplacedLegacyPoolIntents, arg.OrganizationID, pq.Array(arg.InstallationIds))
+	_, err := q.exec(ctx, q.deleteReplacedLegacyPoolIntentsStmt, deleteReplacedLegacyPoolIntents, arg.OrganizationID, pq.Array(arg.HashboardIds))
 	return err
 }
 
 const finishPoolGroupAttempt = `-- name: FinishPoolGroupAttempt :exec
 UPDATE pool_configuration_operation_target SET state=$3,result_code=$4,updated_at=clock_timestamp()
-WHERE organization_id=$1 AND physical_attempt_id=$2 AND target_kind='hashboard_installation' AND state='applying'
+WHERE organization_id=$1 AND physical_attempt_id=$2 AND target_kind='hashboard' AND state='applying'
 `
 
 type FinishPoolGroupAttemptParams struct {
@@ -120,9 +120,26 @@ func (q *Queries) InitializeHashboardWorkerName(ctx context.Context, arg Initial
 	return err
 }
 
+const isHashboardInstalledOnDevice = `-- name: IsHashboardInstalledOnDevice :one
+SELECT EXISTS(SELECT 1 FROM hashboard_installation
+ WHERE hashboard_id=$1 AND device_id=$2 AND removed_at IS NULL)::boolean
+`
+
+type IsHashboardInstalledOnDeviceParams struct {
+	HashboardID int64
+	DeviceID    int64
+}
+
+func (q *Queries) IsHashboardInstalledOnDevice(ctx context.Context, arg IsHashboardInstalledOnDeviceParams) (bool, error) {
+	row := q.queryRow(ctx, q.isHashboardInstalledOnDeviceStmt, isHashboardInstalledOnDevice, arg.HashboardID, arg.DeviceID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const linkPoolGroupSnapshot = `-- name: LinkPoolGroupSnapshot :execrows
 UPDATE pool_configuration_operation_target SET group_snapshot_id=$5
-WHERE organization_id=$1 AND operation_id=$2 AND target_kind='hashboard_installation' AND target_id=$3 AND attempts=$4
+WHERE organization_id=$1 AND operation_id=$2 AND target_kind='hashboard' AND target_id=$3 AND attempts=$4
  AND state='applying' AND group_snapshot_id IS NULL
 `
 
@@ -149,7 +166,7 @@ func (q *Queries) LinkPoolGroupSnapshot(ctx context.Context, arg LinkPoolGroupSn
 }
 
 const listPoolAffectedBoards = `-- name: ListPoolAffectedBoards :many
-SELECT i.id AS installation_id,COALESCE(i.metadata->>'macAddress','')::text AS mac_address
+SELECT i.hashboard_id,COALESCE(i.metadata->>'macAddress','')::text AS mac_address
 FROM hashboard_installation i JOIN container_module m ON m.id=i.module_id
 JOIN container_tank tank ON tank.id=m.tank_id JOIN device d ON d.id=tank.device_id
 JOIN hashboard_slot s ON s.module_id=i.module_id AND s.position=i.position AND s.hashboard_id=i.hashboard_id
@@ -167,8 +184,8 @@ type ListPoolAffectedBoardsParams struct {
 }
 
 type ListPoolAffectedBoardsRow struct {
-	InstallationID int64
-	MacAddress     string
+	HashboardID int64
+	MacAddress  string
 }
 
 func (q *Queries) ListPoolAffectedBoards(ctx context.Context, arg ListPoolAffectedBoardsParams) ([]ListPoolAffectedBoardsRow, error) {
@@ -180,7 +197,7 @@ func (q *Queries) ListPoolAffectedBoards(ctx context.Context, arg ListPoolAffect
 	var items []ListPoolAffectedBoardsRow
 	for rows.Next() {
 		var i ListPoolAffectedBoardsRow
-		if err := rows.Scan(&i.InstallationID, &i.MacAddress); err != nil {
+		if err := rows.Scan(&i.HashboardID, &i.MacAddress); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -195,21 +212,21 @@ func (q *Queries) ListPoolAffectedBoards(ctx context.Context, arg ListPoolAffect
 }
 
 const listPoolBoardAssignments = `-- name: ListPoolBoardAssignments :many
-SELECT a.target_id AS installation_id,i.hashboard_id,i.module_id,a.device_id,d.device_identifier,d.site_id,
+SELECT i.id AS installation_id,a.target_id AS hashboard_id,i.module_id,a.device_id,d.device_identifier,d.site_id,
  c.configuration_id,c.name,COALESCE(a.operation_id,'')::text AS operation_id,
  COALESCE(ob.state,t.state,'adopted')::text AS state,COALESCE(ob.result_code,t.result_code,'')::text AS result_code,
  COALESCE(ob.observed_at,t.updated_at,a.updated_at)::timestamptz AS updated_at
 FROM pool_configuration_assignment a
 JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
-JOIN hashboard_installation i ON i.id=a.target_id AND i.device_id=a.device_id AND i.removed_at IS NULL
+JOIN hashboard_installation i ON i.hashboard_id=a.target_id AND i.device_id=a.device_id AND i.removed_at IS NULL
 JOIN container_module m ON m.id=i.module_id JOIN container_tank tank ON tank.id=m.tank_id AND tank.device_id=a.device_id
 JOIN device d ON d.id=a.device_id AND d.org_id=a.organization_id
-LEFT JOIN hosted_account_asset owner ON owner.organization_id=a.organization_id AND owner.kind=7 AND owner.asset_id=i.hashboard_id
+LEFT JOIN hosted_account_asset owner ON owner.organization_id=a.organization_id AND owner.kind=7 AND owner.asset_id=a.target_id
 LEFT JOIN pool_configuration_operation_target t ON t.organization_id=a.organization_id AND t.operation_id=a.operation_id
  AND t.target_kind=a.target_kind AND t.target_id=a.target_id AND t.assignment_version=a.version
 LEFT JOIN pool_configuration_observation ob ON ob.organization_id=a.organization_id AND ob.target_kind=a.target_kind
  AND ob.target_id=a.target_id AND ob.assignment_version=a.version AND ob.observed_at>COALESCE(t.updated_at,a.updated_at)
-WHERE a.organization_id=$1 AND a.target_kind='hashboard_installation' AND a.retired_at IS NULL
+WHERE a.organization_id=$1 AND a.target_kind='hashboard' AND a.retired_at IS NULL
  AND a.target_id=ANY($2::bigint[]) AND d.deleted_at IS NULL AND m.retired_at IS NULL AND tank.present
  AND c.account_id IS NOT DISTINCT FROM $3::bigint
  AND COALESCE(owner.subclient_id,owner.client_id,0)=COALESCE(c.account_id,0)
@@ -217,9 +234,9 @@ ORDER BY a.target_id
 `
 
 type ListPoolBoardAssignmentsParams struct {
-	OrganizationID  int64
-	InstallationIds []int64
-	AccountID       sql.NullInt64
+	OrganizationID int64
+	HashboardIds   []int64
+	AccountID      sql.NullInt64
 }
 
 type ListPoolBoardAssignmentsRow struct {
@@ -238,7 +255,7 @@ type ListPoolBoardAssignmentsRow struct {
 }
 
 func (q *Queries) ListPoolBoardAssignments(ctx context.Context, arg ListPoolBoardAssignmentsParams) ([]ListPoolBoardAssignmentsRow, error) {
-	rows, err := q.query(ctx, q.listPoolBoardAssignmentsStmt, listPoolBoardAssignments, arg.OrganizationID, pq.Array(arg.InstallationIds), arg.AccountID)
+	rows, err := q.query(ctx, q.listPoolBoardAssignmentsStmt, listPoolBoardAssignments, arg.OrganizationID, pq.Array(arg.HashboardIds), arg.AccountID)
 	if err != nil {
 		return nil, err
 	}
@@ -274,18 +291,18 @@ func (q *Queries) ListPoolBoardAssignments(ctx context.Context, arg ListPoolBoar
 }
 
 const listPoolConfigurationAssignmentsForBoards = `-- name: ListPoolConfigurationAssignmentsForBoards :many
-SELECT i.id AS target_id, COALESCE(h.worker_name,'')::text AS worker_name,(h.worker_name IS NOT NULL)::boolean AS worker_name_set,h.worker_name_mode,
+SELECT h.id AS target_id, COALESCE(h.worker_name,'')::text AS worker_name,(h.worker_name IS NOT NULL)::boolean AS worker_name_set,h.worker_name_mode,
  COALESCE(a.configuration_id,'')::text AS configuration_id,a.retired_at,c.account_id
 FROM hashboard_installation i JOIN hashboard h ON h.id=i.hashboard_id
-LEFT JOIN pool_configuration_assignment a ON a.organization_id=h.org_id AND a.target_kind='hashboard_installation' AND a.target_id=i.id
+LEFT JOIN pool_configuration_assignment a ON a.organization_id=h.org_id AND a.target_kind='hashboard' AND a.target_id=h.id
 LEFT JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
 WHERE h.org_id=$1 AND i.removed_at IS NULL
- AND i.id=ANY($2::bigint[])
+ AND h.id=ANY($2::bigint[])
 `
 
 type ListPoolConfigurationAssignmentsForBoardsParams struct {
-	OrganizationID  int64
-	InstallationIds []int64
+	OrganizationID int64
+	HashboardIds   []int64
 }
 
 type ListPoolConfigurationAssignmentsForBoardsRow struct {
@@ -299,7 +316,7 @@ type ListPoolConfigurationAssignmentsForBoardsRow struct {
 }
 
 func (q *Queries) ListPoolConfigurationAssignmentsForBoards(ctx context.Context, arg ListPoolConfigurationAssignmentsForBoardsParams) ([]ListPoolConfigurationAssignmentsForBoardsRow, error) {
-	rows, err := q.query(ctx, q.listPoolConfigurationAssignmentsForBoardsStmt, listPoolConfigurationAssignmentsForBoards, arg.OrganizationID, pq.Array(arg.InstallationIds))
+	rows, err := q.query(ctx, q.listPoolConfigurationAssignmentsForBoardsStmt, listPoolConfigurationAssignmentsForBoards, arg.OrganizationID, pq.Array(arg.HashboardIds))
 	if err != nil {
 		return nil, err
 	}
@@ -336,7 +353,7 @@ JOIN pool_configuration_operation o ON o.organization_id=t.organization_id AND o
 JOIN pool_configuration c ON c.organization_id=o.organization_id AND c.configuration_id=o.configuration_id
 JOIN pool_configuration_assignment a ON a.organization_id=t.organization_id AND a.target_kind=t.target_kind AND a.target_id=t.target_id
 LEFT JOIN hosted_account account ON account.id=c.account_id AND account.organization_id=c.organization_id
-WHERE t.organization_id=$1 AND t.physical_attempt_id=$2 AND t.target_kind='hashboard_installation' AND o.kind='apply' ORDER BY t.target_id
+WHERE t.organization_id=$1 AND t.physical_attempt_id=$2 AND t.target_kind='hashboard' AND o.kind='apply' ORDER BY t.target_id
 `
 
 type ListPoolGroupAttemptTargetsParams struct {
@@ -405,29 +422,33 @@ func (q *Queries) ListPoolGroupAttemptTargets(ctx context.Context, arg ListPoolG
 
 const listPoolGroupIntents = `-- name: ListPoolGroupIntents :many
 WITH candidates AS (
- SELECT a.organization_id,a.target_id AS installation_id,a.device_id,t.group_snapshot_id,
+ SELECT a.organization_id,a.target_id AS hashboard_id,a.device_id,t.group_snapshot_id,
   t.operation_id,t.physical_attempt_id,0 AS priority
  FROM pool_configuration_assignment a
  JOIN pool_configuration_operation_target t ON t.organization_id=a.organization_id AND t.operation_id=a.operation_id
   AND t.target_kind=a.target_kind AND t.target_id=a.target_id AND t.assignment_version=a.version
- WHERE a.organization_id=$1 AND a.device_id=$2 AND a.target_kind='hashboard_installation' AND a.retired_at IS NULL
+ WHERE a.organization_id=$1 AND a.device_id=$2 AND a.target_kind='hashboard' AND a.retired_at IS NULL
   AND t.state='applying' AND t.group_snapshot_id IS NOT NULL
  UNION ALL
- SELECT p.organization_id,p.installation_id,p.device_id,p.group_snapshot_id,p.operation_id,NULL::uuid,1
+ SELECT p.organization_id,p.hashboard_id,p.device_id,p.group_snapshot_id,p.operation_id,NULL::uuid,1
  FROM pool_configuration_board_intent p
- JOIN pool_configuration_assignment a ON a.organization_id=p.organization_id AND a.target_kind='hashboard_installation' AND a.target_id=p.installation_id
+ JOIN pool_configuration_assignment a ON a.organization_id=p.organization_id AND a.target_kind='hashboard' AND a.target_id=p.hashboard_id
  JOIN pool_configuration_group_snapshot s ON s.organization_id=p.organization_id AND s.snapshot_id=p.group_snapshot_id
  JOIN pool_configuration c ON c.organization_id=s.organization_id AND c.configuration_id=s.configuration_id
  JOIN pool_configuration current_config ON current_config.organization_id=a.organization_id AND current_config.configuration_id=a.configuration_id
  WHERE p.organization_id=$1 AND p.device_id=$2 AND a.retired_at IS NULL
   AND c.account_id IS NOT DISTINCT FROM current_config.account_id
 ), selected AS (
- SELECT DISTINCT ON(installation_id) organization_id, installation_id, device_id, group_snapshot_id, operation_id, physical_attempt_id, priority FROM candidates ORDER BY installation_id,priority
+ SELECT DISTINCT ON(hashboard_id) organization_id, hashboard_id, device_id, group_snapshot_id, operation_id, physical_attempt_id, priority FROM candidates ORDER BY hashboard_id,priority
 )
-SELECT i.hashboard_id,i.id AS installation_id,i.module_id,COALESCE(i.metadata->>'macAddress','')::text AS mac_address,
+SELECT p.hashboard_id,i.id AS installation_id,i.module_id,COALESCE(i.metadata->>'macAddress','')::text AS mac_address,
  p.device_id,p.group_snapshot_id,COALESCE(p.operation_id,'')::text AS operation_id,p.physical_attempt_id
-FROM selected p JOIN hashboard_installation i ON i.id=p.installation_id
-ORDER BY i.hashboard_id
+FROM selected p CROSS JOIN LATERAL (
+ SELECT i.id,i.module_id,i.metadata FROM hashboard_installation i
+ WHERE i.hashboard_id=p.hashboard_id AND i.device_id=p.device_id
+ ORDER BY i.removed_at IS NULL DESC,i.installed_at DESC,i.id DESC LIMIT 1
+) i
+ORDER BY p.hashboard_id
 `
 
 type ListPoolGroupIntentsParams struct {
@@ -448,6 +469,7 @@ type ListPoolGroupIntentsRow struct {
 
 // An admitted operation overlays retained effects only while it is applying.
 // A later rejected/pending/failed request cannot erase previously applied intent.
+// Use the board's current installation on the controller, else its latest one there.
 func (q *Queries) ListPoolGroupIntents(ctx context.Context, arg ListPoolGroupIntentsParams) ([]ListPoolGroupIntentsRow, error) {
 	rows, err := q.query(ctx, q.listPoolGroupIntentsStmt, listPoolGroupIntents, arg.OrganizationID, arg.DeviceID)
 	if err != nil {
@@ -483,7 +505,7 @@ func (q *Queries) ListPoolGroupIntents(ctx context.Context, arg ListPoolGroupInt
 const listPoolGroupWork = `-- name: ListPoolGroupWork :many
 SELECT t.target_id,a.device_id FROM pool_configuration_operation_target t
 JOIN pool_configuration_assignment a ON a.organization_id=t.organization_id AND a.target_kind=t.target_kind AND a.target_id=t.target_id
-WHERE t.organization_id=$1 AND t.operation_id=$2 AND a.device_id=$3 AND t.target_kind='hashboard_installation'
+WHERE t.organization_id=$1 AND t.operation_id=$2 AND a.device_id=$3 AND t.target_kind='hashboard'
  AND t.state='pending' AND a.retired_at IS NULL AND a.operation_id=t.operation_id AND a.version=t.assignment_version ORDER BY t.target_id
 `
 
@@ -537,21 +559,20 @@ FROM hashboard_installation i JOIN hashboard h ON h.id=i.hashboard_id
 JOIN container_module m ON m.id=i.module_id JOIN container_tank tank ON tank.id=m.tank_id
 JOIN device d ON d.id=tank.device_id
 LEFT JOIN container_mining_group_state g ON g.device_id=d.id AND g.organization_id=d.org_id
-LEFT JOIN pool_configuration_assignment a ON a.organization_id=h.org_id AND a.target_kind='hashboard_installation'
- AND a.target_id=i.id AND a.device_id=d.id AND a.retired_at IS NULL
+LEFT JOIN pool_configuration_assignment a ON a.organization_id=h.org_id AND a.target_kind='hashboard'
+ AND a.target_id=i.hashboard_id AND a.device_id=d.id AND a.retired_at IS NULL
 LEFT JOIN hosted_account_asset owner ON owner.organization_id=d.org_id AND owner.kind=7 AND owner.asset_id=i.hashboard_id
 JOIN hashboard_slot s ON s.module_id=i.module_id AND s.position=i.position AND s.hashboard_id=i.hashboard_id
 WHERE d.org_id=$1 AND h.org_id=$1 AND d.deleted_at IS NULL AND tank.present AND m.retired_at IS NULL
  AND i.removed_at IS NULL AND i.device_id=d.id AND s.occupancy='occupied'
- AND (m.id=ANY($2::bigint[]) OR h.id=ANY($3::bigint[]) OR i.id=ANY($4::bigint[]))
-ORDER BY i.id
+ AND (m.id=ANY($2::bigint[]) OR h.id=ANY($3::bigint[]))
+ORDER BY h.id
 `
 
 type ListPoolSelectionBoardsParams struct {
-	OrgID           int64
-	ModuleIds       []int64
-	HashboardIds    []int64
-	InstallationIds []int64
+	OrgID        int64
+	ModuleIds    []int64
+	HashboardIds []int64
 }
 
 type ListPoolSelectionBoardsRow struct {
@@ -574,12 +595,7 @@ type ListPoolSelectionBoardsRow struct {
 }
 
 func (q *Queries) ListPoolSelectionBoards(ctx context.Context, arg ListPoolSelectionBoardsParams) ([]ListPoolSelectionBoardsRow, error) {
-	rows, err := q.query(ctx, q.listPoolSelectionBoardsStmt, listPoolSelectionBoards,
-		arg.OrgID,
-		pq.Array(arg.ModuleIds),
-		pq.Array(arg.HashboardIds),
-		pq.Array(arg.InstallationIds),
-	)
+	rows, err := q.query(ctx, q.listPoolSelectionBoardsStmt, listPoolSelectionBoards, arg.OrgID, pq.Array(arg.ModuleIds), pq.Array(arg.HashboardIds))
 	if err != nil {
 		return nil, err
 	}
@@ -672,8 +688,8 @@ SELECT intent.organization_id, intent.hashboard_id, intent.device_id, intent.ins
 WHERE intent.organization_id=$1 AND intent.device_id=$2
  AND NOT EXISTS (
   SELECT 1 FROM pool_configuration_assignment a
-  WHERE a.organization_id=intent.organization_id AND a.target_kind='hashboard_installation'
-   AND a.target_id=intent.installation_id AND (a.operation_id IS NOT NULL OR a.retired_at IS NOT NULL)
+  WHERE a.organization_id=intent.organization_id AND a.target_kind='hashboard'
+   AND a.target_id=intent.hashboard_id AND (a.operation_id IS NOT NULL OR a.retired_at IS NOT NULL)
  )
 ORDER BY intent.hashboard_id
 `

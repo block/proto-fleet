@@ -68,9 +68,8 @@ func TestReplacementInheritsOutgoingBoardPoolConfiguration(t *testing.T) {
 	boardConfig, err := service.Create(ctx, account.AccountID, poolconfigurations.RevisionOptions{Name: "Board override", Slots: []poolconfigurations.SlotOptions{{URL: "stratum+tcp://override.example:3333", Username: "override"}}})
 	require.NoError(t, err)
 	scope := poolconfigurations.Scope{OrganizationID: f.org, AccountID: account.ID}
-	installation := f.outgoingInstallation(t, board)
 	require.NoError(t, db.WithTransactionNoResult(ctx, f.db, func(q sqlc.Querier) error {
-		return repo.Adopt(ctx, q, scope, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: installation, DeviceID: controller}, boardConfig.ID, boardConfig.RevisionID)
+		return repo.Adopt(ctx, q, scope, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: board, DeviceID: controller}, boardConfig.ID, boardConfig.RevisionID)
 	}))
 
 	require.NoError(t, f.svc.ReplaceHashboard(t.Context(), f.host, f.org, &pb.ReplaceAccountHashboardRequest{AccountId: f.root, OldBoard: hbSel(board, 1), ReplacementBoard: hbSel(spare, 0)}))
@@ -109,7 +108,7 @@ func TestReplacementInheritsConfigAfterOutgoingInstallationRemoved(t *testing.T)
 	scope := poolconfigurations.Scope{OrganizationID: f.org, AccountID: account.ID}
 	installation := f.outgoingInstallation(t, board)
 	require.NoError(t, db.WithTransactionNoResult(ctx, f.db, func(q sqlc.Querier) error {
-		return repo.Adopt(ctx, q, scope, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: installation, DeviceID: controller}, boardConfig.ID, boardConfig.RevisionID)
+		return repo.Adopt(ctx, q, scope, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: board, DeviceID: controller}, boardConfig.ID, boardConfig.RevisionID)
 	}))
 
 	// Ingestion closed the vanished board's installation and then retired its pool
@@ -119,7 +118,7 @@ func TestReplacementInheritsConfigAfterOutgoingInstallationRemoved(t *testing.T)
 	_, err = f.db.ExecContext(t.Context(), `UPDATE hashboard_installation SET installed_at=now()-interval '1 hour',removed_at=now()-interval '1 second' WHERE id=$1`, installation)
 	require.NoError(t, err)
 	require.NoError(t, sqlc.New(f.db).RetirePoolConfigurationEquipmentAssignments(t.Context(), sqlc.RetirePoolConfigurationEquipmentAssignmentsParams{
-		OrganizationID: f.org, InstallationIds: []int64{installation}, DeviceIdentifiers: []string{},
+		OrganizationID: f.org, HashboardIds: []int64{board}, DeviceIdentifiers: []string{},
 	}))
 
 	require.NoError(t, f.svc.ReplaceHashboard(t.Context(), f.host, f.org, &pb.ReplaceAccountHashboardRequest{AccountId: f.root, OldBoard: hbSel(board, 1), ReplacementBoard: hbSel(spare, 0)}))
@@ -158,12 +157,12 @@ func TestReplacementIgnoresConfigRetiredBeforeInstallationClosed(t *testing.T) {
 	scope := poolconfigurations.Scope{OrganizationID: f.org, AccountID: account.ID}
 	installation := f.outgoingInstallation(t, board)
 	require.NoError(t, db.WithTransactionNoResult(ctx, f.db, func(q sqlc.Querier) error {
-		return repo.Adopt(ctx, q, scope, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: installation, DeviceID: controller}, boardConfig.ID, boardConfig.RevisionID)
+		return repo.Adopt(ctx, q, scope, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: board, DeviceID: controller}, boardConfig.ID, boardConfig.RevisionID)
 	}))
 
 	// The assignment was retired a second before the installation closed: a prior
 	// generation's intent, not the outgoing board's current configuration.
-	_, err = f.db.ExecContext(t.Context(), `UPDATE pool_configuration_assignment SET retired_at=now()-interval '2 seconds',version=version+1 WHERE target_id=$1`, installation)
+	_, err = f.db.ExecContext(t.Context(), `UPDATE pool_configuration_assignment SET retired_at=now()-interval '2 seconds',version=version+1 WHERE target_kind='hashboard' AND target_id=$1`, board)
 	require.NoError(t, err)
 	_, err = f.db.ExecContext(t.Context(), `UPDATE hashboard_installation SET installed_at=now()-interval '1 hour',removed_at=now()-interval '1 second' WHERE id=$1`, installation)
 	require.NoError(t, err)
@@ -210,25 +209,23 @@ func TestReplacementReadsOnlyLatestInstallationIgnoringSupersededConfig(t *testi
 	// its own it would be an eligible configuration to inherit.
 	installationA := f.outgoingInstallation(t, board)
 	require.NoError(t, db.WithTransactionNoResult(ctx, f.db, func(q sqlc.Querier) error {
-		return repo.Adopt(ctx, q, scope, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: installationA, DeviceID: controller}, oldConfig.ID, oldConfig.RevisionID)
-	}))
-	require.NoError(t, sqlc.New(f.db).RetirePoolConfigurationEquipmentAssignments(t.Context(), sqlc.RetirePoolConfigurationEquipmentAssignmentsParams{
-		OrganizationID: f.org, InstallationIds: []int64{installationA}, DeviceIdentifiers: []string{},
+		return repo.Adopt(ctx, q, scope, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: board, DeviceID: controller}, oldConfig.ID, oldConfig.RevisionID)
 	}))
 	_, err = f.db.ExecContext(t.Context(), `UPDATE hashboard_installation SET installed_at=now()-interval '2 hours',removed_at=now()-interval '90 minutes' WHERE id=$1`, installationA)
 	require.NoError(t, err)
+	require.NoError(t, sqlc.New(f.db).RetirePoolConfigurationEquipmentAssignments(t.Context(), sqlc.RetirePoolConfigurationEquipmentAssignmentsParams{
+		OrganizationID: f.org, HashboardIds: []int64{board}, DeviceIdentifiers: []string{},
+	}))
 
 	// The board returns as a newer installation running newConfig, which is then
 	// explicitly unassigned (its assignment retired while it stays installed).
-	var installationB int64
-	require.NoError(t, f.db.QueryRowContext(t.Context(),
+	_, err = f.db.ExecContext(t.Context(),
 		`INSERT INTO hashboard_installation(hashboard_id,module_id,position,site_id,installed_at,last_seen_at,removed_at,metadata)
-		 SELECT hashboard_id,module_id,position,site_id,now()-interval '1 hour',now(),NULL,metadata FROM hashboard_installation WHERE id=$1 RETURNING id`, installationA,
-	).Scan(&installationB))
-	require.NoError(t, db.WithTransactionNoResult(ctx, f.db, func(q sqlc.Querier) error {
-		return repo.Adopt(ctx, q, scope, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: installationB, DeviceID: controller}, newConfig.ID, newConfig.RevisionID)
-	}))
-	_, err = f.db.ExecContext(t.Context(), `UPDATE pool_configuration_assignment SET retired_at=now(),version=version+1 WHERE target_id=$1`, installationB)
+		 SELECT hashboard_id,module_id,position,site_id,now()-interval '1 hour',now(),NULL,metadata FROM hashboard_installation WHERE id=$1`, installationA)
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(t.Context(), `UPDATE pool_configuration_assignment SET configuration_id=$2,revision_id=$3,retired_at=NULL,version=version+1 WHERE target_kind='hashboard' AND target_id=$1`, board, newConfig.ID, newConfig.RevisionID)
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(t.Context(), `UPDATE pool_configuration_assignment SET retired_at=now(),version=version+1 WHERE target_kind='hashboard' AND target_id=$1`, board)
 	require.NoError(t, err)
 
 	require.NoError(t, f.svc.ReplaceHashboard(t.Context(), f.host, f.org, &pb.ReplaceAccountHashboardRequest{AccountId: f.root, OldBoard: hbSel(board, 1), ReplacementBoard: hbSel(spare, 0)}))
@@ -280,7 +277,7 @@ func TestReplacementIgnoresConfigOwnedByRecalledSubclient(t *testing.T) {
 	scope := poolconfigurations.Scope{OrganizationID: f.org, AccountID: sub.ID}
 	installation := f.outgoingInstallation(t, board)
 	require.NoError(t, db.WithTransactionNoResult(subCtx, f.db, func(q sqlc.Querier) error {
-		return repo.Adopt(subCtx, q, scope, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: installation, DeviceID: controller}, subConfig.ID, subConfig.RevisionID)
+		return repo.Adopt(subCtx, q, scope, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: board, DeviceID: controller}, subConfig.ID, subConfig.RevisionID)
 	}))
 
 	// The board vanishes: ingestion closes the installation and retires the pool
@@ -288,7 +285,7 @@ func TestReplacementIgnoresConfigOwnedByRecalledSubclient(t *testing.T) {
 	_, err = f.db.ExecContext(t.Context(), `UPDATE hashboard_installation SET installed_at=now()-interval '1 hour',removed_at=now()-interval '1 second' WHERE id=$1`, installation)
 	require.NoError(t, err)
 	require.NoError(t, sqlc.New(f.db).RetirePoolConfigurationEquipmentAssignments(t.Context(), sqlc.RetirePoolConfigurationEquipmentAssignmentsParams{
-		OrganizationID: f.org, InstallationIds: []int64{installation}, DeviceIdentifiers: []string{},
+		OrganizationID: f.org, HashboardIds: []int64{board}, DeviceIdentifiers: []string{},
 	}))
 
 	// The parent recalls the allocation from the subclient before the host confirms
