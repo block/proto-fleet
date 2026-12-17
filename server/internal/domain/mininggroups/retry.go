@@ -10,8 +10,8 @@ import (
 	"github.com/block/proto-fleet/server/generated/sqlc"
 )
 
-// The HA runtime owns execution. These fields only schedule retries; they never
-// release write admission, replace a saved request, or expire controller work.
+// The HA runtime owns execution. After each pass, check preparation expiry
+// before scheduling retries. Dispatched controller work retains its reservation.
 func (s *Service) reconcileScheduled(ctx context.Context, row sqlc.ListMiningGroupControllersRow) error {
 	return s.reconcileScheduledWithTimeout(ctx, row, reconciliationTimeout)
 }
@@ -27,6 +27,20 @@ func (s *Service) reconcileScheduledWithTimeout(ctx context.Context, row sqlc.Li
 	cancel()
 	if ctx.Err() != nil {
 		return err
+	}
+	if !row.Readiness {
+		// A controller read can cross the preparation deadline. Recheck after
+		// its transaction closes, before scheduling another retry. Use a fresh
+		// context because the controller call may have exhausted its timeout.
+		cleanupCtx, stopCleanup := context.WithTimeout(ctx, 5*time.Second)
+		current, cleanupErr := s.queries.GetMiningGroupState(cleanupCtx, sqlc.GetMiningGroupStateParams{OrganizationID: row.OrganizationID, DeviceID: row.DeviceID})
+		if cleanupErr == nil && current.AttemptID == row.AttemptID && active(current.Status) {
+			_, cleanupErr = s.expireActivation(cleanupCtx, current)
+		}
+		stopCleanup()
+		if cleanupErr != nil {
+			err = errors.Join(err, fmt.Errorf("expire mining group preparation after reconciliation: %w", cleanupErr))
+		}
 	}
 	// Use the active lifetime, not the expired attempt context, so timeouts and
 	// transaction rollbacks also get backoff. HA shutdown cancels both contexts.

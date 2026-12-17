@@ -1,8 +1,10 @@
 package mininggroups
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/authz"
@@ -238,4 +240,40 @@ func TestActivationPreparationTimeoutExemptions(t *testing.T) {
 			require.False(t, ended)
 		})
 	}
+}
+
+func TestActivationPreparationExpiresWhenReadCrossesDeadline(t *testing.T) {
+	ctx, f := newRetryFixture(t)
+	// Enter reconciliation before expiry, then let the controller call time out
+	// after expiry. The scheduler must release preparation before retry backoff.
+	_, err := f.conn.ExecContext(ctx, `UPDATE device_write_attempt SET created_at=clock_timestamp()-INTERVAL '4 minutes 59 seconds' WHERE attempt_id=$1`, f.state(t).AttemptID.UUID)
+	require.NoError(t, err)
+	f.miner.wait = true
+	row := f.makeDue(t)
+	row.RetryCount = 7
+	err = f.service.reconcileScheduledWithTimeout(ctx, row, 1500*time.Millisecond)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.NotEmpty(t, f.miner.calls, "the controller read must start before expiry")
+	ended := f.state(t)
+	require.Equal(t, "failed", ended.Status)
+	require.Contains(t, ended.Message, "Fleet did not send the activation request")
+	var physicalStatus string
+	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT status FROM device_write_attempt WHERE attempt_id=$1`, ended.AttemptID.UUID).Scan(&physicalStatus))
+	require.Equal(t, "resolved", physicalStatus)
+}
+
+func TestActivationPreparationCleanupFailureRetainsBackoff(t *testing.T) {
+	ctx, f := newRetryFixture(t)
+	expireActivationDeadline(t, f)
+	_, err := f.conn.ExecContext(ctx, `CREATE FUNCTION reject_test_expiry() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.status='resolved' THEN RAISE EXCEPTION 'test cleanup failure'; END IF; RETURN NEW; END $$;
+CREATE TRIGGER reject_test_expiry BEFORE UPDATE ON device_write_attempt FOR EACH ROW EXECUTE FUNCTION reject_test_expiry();`)
+	require.NoError(t, err)
+	row := f.makeDue(t)
+	row.RetryCount = 7
+	require.ErrorContains(t, f.service.reconcileScheduled(ctx, row), "test cleanup failure")
+	current := f.state(t)
+	require.NotEqual(t, "failed", current.Status)
+	var backedOff bool
+	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT next_reconcile_at > clock_timestamp()+INTERVAL '3 minutes' FROM container_mining_group_state WHERE device_id=$1`, current.DeviceID).Scan(&backedOff))
+	require.True(t, backedOff, "failed cleanup must not cause a retry on every worker tick")
 }
