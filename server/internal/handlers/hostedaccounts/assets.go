@@ -9,7 +9,7 @@ import (
 )
 
 func (h *Handler) ReplaceAccountHashboard(ctx context.Context, request *connect.Request[pb.ReplaceAccountHashboardRequest]) (*connect.Response[pb.ReplaceAccountHashboardResponse], error) {
-	info, err := readPrincipal(ctx, request.Msg.AccountId)
+	info, err := principal(ctx, request.Msg.AccountId)
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +43,7 @@ func (h *Handler) GetAccountMiningSummary(ctx context.Context, request *connect.
 	return connect.NewResponse(result), nil
 }
 func (h *Handler) ListAccountAssets(ctx context.Context, request *connect.Request[pb.ListAccountAssetsRequest]) (*connect.Response[pb.ListAccountAssetsResponse], error) {
-	info, err := principal(ctx, request.Msg.AccountId)
+	info, err := readPrincipal(ctx, request.Msg.AccountId)
 	if err != nil {
 		return nil, err
 	}

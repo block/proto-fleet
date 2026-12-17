@@ -156,3 +156,18 @@ func TestPortalConcurrentReplayAndAccountBoundaries(t *testing.T) {
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 
 }
+
+func TestPortalInventoryReadKey(t *testing.T) {
+	f := newRPCFixture(t)
+	account := f.account(t, "Portal inventory", f.host, domain.AllCapabilities)
+	portalBoard(t, f, account.ID)
+	key, err := f.client.CreateAccountKey(t.Context(), rpcRequest(&hostedpb.CreateAccountKeyRequest{AccountId: account.AccountID, Name: "Read", Capabilities: 1}, f.cookie, account.AccountID))
+	require.NoError(t, err)
+	response, err := f.client.ListAccountAssets(t.Context(), keyRequest(&hostedpb.ListAccountAssetsRequest{AccountId: account.AccountID, HashboardsOnly: true}, key.Msg.Secret, account.AccountID))
+	require.NoError(t, err)
+	require.NotEmpty(t, response.Msg.Assets)
+	_, err = f.client.ListAccountAssets(t.Context(), keyRequest(&hostedpb.ListAccountAssetsRequest{AccountId: account.AccountID, OwnerAccountId: &account.AccountID}, key.Msg.Secret, account.AccountID))
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	_, err = f.client.ReplaceAccountHashboard(t.Context(), keyRequest(&hostedpb.ReplaceAccountHashboardRequest{AccountId: account.AccountID}, key.Msg.Secret, account.AccountID))
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+}
