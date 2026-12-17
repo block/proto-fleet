@@ -1,9 +1,11 @@
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { type ComponentRef, type MinerError as NormalizedMinerError, ROOT_MODULE_KEY } from "../contract";
+import { containerModuleInventoryKey } from "../slices/hardwareSlice";
 import type { ErrorSource, MinerError } from "../types";
 import useMinerStore from "../useMinerStore";
 import { resolveComponentAddress } from "../utils/componentSelection";
+import { resolveReportedPsu } from "../utils/visibleMinerErrors";
 
 const selectOperationalStatus = (state: ReturnType<typeof useMinerStore.getState>) =>
   state.minerStatus.operationalByOwner.get(ROOT_MODULE_KEY);
@@ -143,8 +145,8 @@ export const useHideWakeDialog = () => {
  * hashboard, psu, or fan is treated as RIG.
  * @returns Object with group names as keys and arrays of errors as values
  */
-export const useGroupedErrors = () => {
-  const detailedErrors = useDetailedErrors();
+export const useGroupedErrors = (mode: "all" | "issues" = "all") => {
+  const detailedErrors = useStatusReports(mode);
 
   return useMemo(() => {
     // Pool-related errors are RIG source errors with pool-specific error codes
@@ -184,34 +186,50 @@ export const useErrors = (): MinerError[] => {
   return useMemo(() => errors.map(toLegacyError), [errors]);
 };
 
-/**
- * Returns whether the miner has any issues
- */
-export const useHasIssues = (): boolean => {
-  return useMinerStore((state) => [...state.minerStatus.errorsByOwner.values()].some((errors) => errors.length > 0));
-};
-
 /** Current detailed errors across every owner; preserve canonical component refs. */
 export const useDetailedErrors = () => {
   const byOwner = useMinerStore((state) => state.minerStatus.errorsByOwner);
+  const newerReport = useMinerStore(({ hardware, telemetry, minerStatus }) => {
+    const topology = hardware.topology;
+    if (topology?.kind !== "container" || minerStatus.errorRequestId === undefined) return false;
+    const inventory = telemetry.lastAppliedRequestByEntity.get(containerModuleInventoryKey(topology.containerId));
+    return inventory === undefined || minerStatus.errorRequestId > inventory;
+  });
   const hardware = useMinerStore((state) => state.hardware);
   return useMemo(
     () =>
-      [...byOwner.values()].flat().map((error) => {
-        if (error.component || !error.source) return error;
-        const component = resolveComponentAddress(
-          {
-            source: errorSource(error),
-            slot: error.source.slot,
-            moduleId: error.owner.kind === "module" ? error.owner.id : undefined,
-          },
-          hardware,
-        );
+      [...byOwner.values()].flat().flatMap((error) => {
+        if (error.component) return resolveReportedPsu(error, hardware, newerReport) ?? [];
+        let component: ComponentRef | undefined;
+        if (error.owner.kind === "hashboard" && (!error.source || error.source.kind === "hashboard")) {
+          component = hardware.hashboards.get(error.owner.id)?.ref;
+        } else if (error.source) {
+          component = resolveComponentAddress(
+            {
+              source: errorSource(error),
+              slot: error.source.slot,
+              moduleId: error.owner.kind === "module" ? error.owner.id : undefined,
+            },
+            hardware,
+          );
+        }
         return component ? { ...error, component } : error;
       }),
-    [byOwner, hardware],
+    [byOwner, hardware, newerReport],
   );
 };
+
+// Keep informational alarms in diagnostics, but exclude them from CT1 fault counts and alerts.
+function useStatusReports(mode: "all" | "issues") {
+  const reports = useDetailedErrors();
+  const container = useMinerStore((state) => state.hardware.topology?.kind === "container");
+  return useMemo(
+    () => (container && mode === "issues" ? reports.filter((report) => report.severity !== "info") : reports),
+    [container, mode, reports],
+  );
+}
+
+export const useHasIssues = () => useStatusReports("issues").length > 0;
 
 export const useErrorsByRef = (component: ComponentRef | undefined) => {
   const errors = useDetailedErrors();

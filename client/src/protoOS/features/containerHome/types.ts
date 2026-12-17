@@ -60,7 +60,7 @@ export interface ModuleGrid {
 export interface IssueGroup {
   id: string;
   label: string;
-  severity: "critical" | "warning";
+  severity: "critical" | "warning" | "unknown";
   /** What the group affects, such as "154 boards". */
   affected: string;
 }
@@ -68,5 +68,6 @@ export interface IssueGroup {
 export interface IssueSummary {
   critical: number;
   warning: number;
+  unknown: number;
   groups: IssueGroup[];
 }

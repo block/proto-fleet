@@ -658,6 +658,14 @@ export interface OperationalStatus {
 export interface ErrorSourceLocator {
   kind: "rig" | "fan" | "psu" | "hashboard";
   slot?: number;
+  /** A shared power supply stays at its module position when a reporting board moves. */
+  modulePosition?: {
+    originalRef: PsuRef;
+    serial?: string;
+    tankId: TankId;
+    slot: number;
+    boardIds: HashboardId[];
+  };
 }
 
 export interface MinerError {
@@ -669,7 +677,7 @@ export interface MinerError {
   owner: EntityRef;
   source?: ErrorSourceLocator;
   component?: ComponentRef;
-  severity: "info" | "warning" | "critical";
+  severity: "info" | "warning" | "critical" | "unknown";
   timestampMs?: number;
   /** Boards reporting a shared PSU issue; health sample times qualify report freshness. */
   reportedBy?: { component: ComponentRef; label: string; observedAt?: number }[];
@@ -677,7 +685,7 @@ export interface MinerError {
 
 export interface MinerErrorObservations {
   reports: MinerError[];
-  thermal: { id: string; component: ComponentRef; samples: PsuThermalObservation[] }[];
+  thermal: { id: string; component: ComponentRef; source?: ErrorSourceLocator; samples: PsuThermalObservation[] }[];
 }
 
 export interface DeviceLifecycle {

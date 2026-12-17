@@ -5,7 +5,7 @@ export const isPsuFaultCause = (cause: string | undefined) =>
   cause === "HASHBOARD_ERROR_CAUSE_BOARD_POWER_SUPPLY_OVER_TEMPERATURE";
 
 export const thermalFaultId = (psuId: string) => `${psuId}:PSU_OVER_TEMPERATURE`;
-const severityRank = { info: 0, warning: 1, critical: 2 };
+const severityRank = { info: 0, unknown: 1, warning: 2, critical: 3 };
 const stronger = (left: MinerError, right: MinerError) =>
   severityRank[left.severity] >= severityRank[right.severity] ? left : right;
 

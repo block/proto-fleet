@@ -8,6 +8,7 @@ import { useCoolingStatus } from "@/protoOS/api/hooks/useCoolingStatus";
 import { useErrors } from "@/protoOS/api/hooks/useErrors";
 import { useTelemetry } from "@/protoOS/api/hooks/useTelemetry";
 import { WakingDialog } from "@/protoOS/components/Power";
+import { boardHealthUnavailable } from "@/protoOS/features/tanks/tankView";
 import { usePsuObservationTime } from "@/protoOS/hooks/usePsuObservationTime";
 import { useWakeMiner } from "@/protoOS/hooks/useWakeMiner";
 import type { ComponentRef } from "@/protoOS/store/contract";
@@ -15,11 +16,13 @@ import { useDetailedErrors, useIsSleeping } from "@/protoOS/store/hooks/useMiner
 import { useTemperatureUnit } from "@/protoOS/store/hooks/useUI";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { componentName, resolveComponentAddress } from "@/protoOS/store/utils/componentSelection";
+import { psuPosition, resolvePsuRef } from "@/protoOS/store/utils/visibleMinerErrors";
 import { Alert, ArrowRight, Info, Success } from "@/shared/assets/icons";
 import { DialogIcon } from "@/shared/components/Dialog";
 import Modal from "@/shared/components/Modal";
 import ComponentStatusModalContent from "@/shared/components/StatusModal/ComponentStatusModalContent";
 import StatusModalLayout from "@/shared/components/StatusModal/StatusModalLayout";
+import type { ComponentStatusModalProps } from "@/shared/components/StatusModal/types";
 import { getComponentTitle } from "@/shared/constants/componentVocabulary";
 import { convertCtoF } from "@/shared/utils/telemetryFormat";
 
@@ -33,9 +36,23 @@ const ContainerHealthModal = ({
   isSleeping = false,
 }: ProtoOSStatusModalProps & { onWake?: () => void; isSleeping?: boolean }) => {
   const hardware = useMinerStore((state) => state.hardware);
-  const [component, setComponent] = useState(() => resolveComponentAddress(componentAddress, hardware));
   const summary = useScopeHealth(scope);
   const errors = useDetailedErrors();
+  const selectionFor = (ref?: ComponentRef) => {
+    if (ref?.kind !== "psu") return { ref };
+    const report = errors.find((error) => error.component?.id === ref.id)?.source?.modulePosition;
+    const position = report ?? psuPosition(ref, hardware);
+    return {
+      ref,
+      label: componentName(ref, hardware),
+      position,
+      serial: position?.serial ?? hardware.psus.get(ref.id)?.serialNumber,
+    };
+  };
+  const [selection, setSelection] = useState(() => selectionFor(resolveComponentAddress(componentAddress, hardware)));
+  const setComponent = (ref?: ComponentRef) => setSelection(selectionFor(ref));
+  const resolved = selection.position ? resolvePsuRef(selection.position, hardware) : selection.ref;
+  const component = resolved ?? selection.ref;
   const refresh = useErrors({ enabled: open, poll: open, pollIntervalMs: 15_000 });
   useCoolingStatus({ enabled: open, poll: open });
   const readings = useTelemetry({
@@ -48,11 +65,36 @@ const ContainerHealthModal = ({
   const now = usePsuObservationTime();
   const componentHardware = useComponentHardware(component);
   const name = (ref: ComponentRef) => componentName(ref, hardware);
-  const detail = component
-    ? buildComponentStatusProps(component, name(component), errors, telemetry, componentHardware, now)
-    : undefined;
+  let detail: ComponentStatusModalProps | undefined;
+  let label = component && name(component);
+  if (component?.kind === "psu") {
+    const serial = hardware.psus.get(component.id)?.serialNumber;
+    const changed = !resolved || (selection.serial && serial && selection.serial !== serial);
+    const module = component.owner.kind === "module" ? hardware.topology?.modules.get(component.owner.id) : undefined;
+    if (changed || !module) {
+      label = selection.label;
+      // The selected fault can arrive before the hardware map lists the new supply.
+      const reports = errors.filter(
+        (error) => error.component?.id === component.id && error.source?.modulePosition?.serial === selection.serial,
+      );
+      const message = changed ? "The power supply has changed." : "The controller cannot locate this power supply.";
+      detail = {
+        componentType: "psu",
+        summary: reports.length ? label : message,
+        notice: reports.length ? message : undefined,
+        errors: transformErrorsForModal(reports, name, undefined, now),
+      };
+    }
+  }
+  if (component && label && !detail)
+    detail = buildComponentStatusProps(component, label, errors, telemetry, componentHardware, now);
   if (detail && component?.kind === "hashboard") {
     const board = telemetry && "hashboardId" in telemetry ? telemetry : undefined;
+    if (boardHealthUnavailable(board)) {
+      detail.health = "unknown";
+      detail.summary = `${label} · Status unknown`;
+      detail.notice ??= "Health readings are unavailable.";
+    }
     detail.metadata = {
       ...detail.metadata,
       miningStatus: { label: "Mining status", value: miningStatusLabels[board?.miningStatus ?? "unknown"] },
@@ -65,18 +107,25 @@ const ContainerHealthModal = ({
   const back = component && showBackButton ? () => setComponent(undefined) : undefined;
   const dismiss = back ?? onClose;
   const title =
-    detail && component
-      ? `${getComponentTitle(detail.componentType)} · ${name(component)}`
+    detail && label
+      ? `${getComponentTitle(detail.componentType)} · ${label}`
       : `${summary?.label ?? "Container"} status`;
   const rows = summary
     ? [
-        ...transformErrorsForModal(summary.errors, name, setComponent, now),
-        ...summary.observations.map(({ component: ref, message }) => ({
+        ...transformErrorsForModal(summary.errors, name, setComponent, now).map((row) => ({
+          ...row,
+          unavailable: false,
+        })),
+        ...summary.observations.map(({ component: ref, message, status }) => ({
           componentName: name(ref),
           message,
+          unavailable: status === "unknown",
           onClick: () => setComponent(ref),
         })),
-      ].sort((a, b) => a.componentName.localeCompare(b.componentName, undefined, { numeric: true }))
+      ].sort((a, b) => {
+        if (a.unavailable !== b.unavailable) return a.unavailable ? 1 : -1;
+        return a.componentName.localeCompare(b.componentName, undefined, { numeric: true });
+      })
     : [];
   const rollup = summary?.rollup;
   const temperatureUnit = useTemperatureUnit();
@@ -154,7 +203,7 @@ const ContainerHealthModal = ({
             key: `${row.componentName}:${row.message}:${index}`,
             title: row.message,
             subtitle: row.componentName,
-            icon: <Alert className="text-intent-critical-fill" />,
+            icon: row.unavailable ? <Info /> : <Alert className="text-intent-critical-fill" />,
             onClick: row.onClick,
           }))}
         >

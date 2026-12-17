@@ -30,7 +30,7 @@ import {
   V2PoolConnState,
   V2Severity,
 } from "./generated/generatedApi";
-import { modulePsuRef, normalizeModulePsu, psuThermalState } from "./modulePsu";
+import { modulePsuIdentity, modulePsuRef, normalizeModulePsu, psuThermalState } from "./modulePsu";
 import { groupPsuErrors, isPsuFaultCause, thermalFaultId } from "./modulePsuErrors";
 import {
   asAsicId,
@@ -45,6 +45,7 @@ import {
   asTankId,
   type CommandCapabilities,
   type ComponentId,
+  type ErrorSourceLocator,
   type FanHardware,
   type FanTelemetry,
   type HardwareState,
@@ -80,6 +81,7 @@ import {
 import type { HashboardHardwareData } from "@/protoOS/store/types";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
 import { efficiencyValue } from "@/protoOS/store/utils/efficiency";
+import { getModuleIdAt } from "@/protoOS/store/utils/entityIds";
 import { psuRollupPower } from "@/protoOS/store/utils/psuFreshness";
 import { boardTemperatures, sourceObservationTime } from "@/protoOS/store/utils/readingFreshness";
 import { sensorReading } from "@/protoOS/store/utils/sensorReading";
@@ -122,8 +124,6 @@ export const ct1DeviceId = (value: string | undefined) => asDeviceId(`device:${v
 export const ct1ContainerId = (value: string | undefined) => asContainerId(`container:${value || "ct1"}`);
 const tankId = (containerId: string, tank: number) => asTankId(`${containerId}:tank:${tank}`);
 const MODULE_MARKER = ":module:";
-const moduleId = (containerId: string, tank: number, module: number, reported?: string) =>
-  asModuleId(reported ? `${containerId}:module:${reported}` : `${containerId}:tank:${tank}:module:${module}`);
 /**
  * The controller-reported module identifier inside a canonical CT1 module ID, or undefined when the
  * topology only placed the module by tank and slot. A slot position never names a module on the wire.
@@ -337,7 +337,9 @@ type BoardEntry = {
 
 const canonicalModuleId = (containerId: string, tank: number, module: V2Module) => {
   const reported = module.slots?.find((slot) => slot.hashboard?.moduleId)?.hashboard?.moduleId;
-  return moduleId(containerId, tank, module.id!, reported);
+  return reported
+    ? asModuleId(`${containerId}:module:${reported}`)
+    : getModuleIdAt(tankId(containerId, tank), module.id!);
 };
 
 // The controller retains conflicting slot claims in the map. A module command
@@ -468,6 +470,17 @@ export const hashboardIsolation = (board: V2Hashboard) => {
   return board.source === V2HashboardSource.HASHBOARD_SOURCE_REMOTE ? undefined : false;
 };
 
+function reportedIssueCount(health: V2Hashboard["health"], moduleId?: ModuleId) {
+  if (!health) return null;
+  const count = (health.errors?.length ?? 0) + (health.warnings?.length ?? 0);
+  if (!moduleId || count < 2) return count;
+  // Match groupPsuErrors. A board can repeat a power supply cause at different severities.
+  const causes = [...(health.errors ?? []), ...(health.warnings ?? [])]
+    .map((issue) => issue.cause)
+    .filter(isPsuFaultCause);
+  return count - causes.length + new Set(causes).size;
+}
+
 const toHashboardTelemetry = ({ board, moduleId, hashboardId }: BoardEntry): HashboardTelemetry => {
   const { health } = board;
   // The controller software uses the stored firmware observation time even after the board disconnects.
@@ -480,7 +493,7 @@ const toHashboardTelemetry = ({ board, moduleId, hashboardId }: BoardEntry): Has
     health: healthState(board),
     healthObservedAt,
     miningStatus: boardMiningStatus(board),
-    reportedIssueCount: health ? (health.errors?.length ?? 0) + (health.warnings?.length ?? 0) : null,
+    reportedIssueCount: reportedIssueCount(health, moduleId),
     hashrate: latest(health?.hashrate, "TH/s"),
     power: latest(health?.power, "W"),
     efficiency: efficiencyMetric(health?.power, health?.hashrate),
@@ -522,13 +535,6 @@ const toPlantAlarm = (alarm: V2PlantAlarm): PlantAlarm => ({
     (alarm.severity && PLANT_ALARM_SEVERITIES[alarm.severity as keyof typeof PLANT_ALARM_SEVERITIES]) || "unknown",
   componentId: alarm.componentId || undefined,
 });
-
-// The error list has three severities. An alarm that is not in this table is an "info" error.
-const PLANT_ALARM_ERROR_SEVERITIES: Partial<Record<PlantAlarm["severity"], MinerError["severity"]>> = {
-  critical: "critical",
-  error: "critical",
-  warning: "warning",
-};
 
 // The start of the error message of an alarm. An alarm that is not in this table has no known severity.
 const PLANT_ALARM_SEVERITY_LABELS: Partial<Record<PlantAlarm["severity"], string>> = {
@@ -971,6 +977,21 @@ export const toErrorObservations = (
 ): MinerErrorObservations => {
   const containerId = ct1ContainerId(deviceId);
   const boards = flattenBoards(wire, containerId);
+  const byModule = groupBoards(boards, (entry) => entry.moduleId);
+  const psuSource = (entry: BoardEntry, moduleId: ModuleId): ErrorSourceLocator => {
+    const members = byModule.get(moduleId) ?? [];
+    return {
+      kind: "psu",
+      slot: 1,
+      modulePosition: {
+        originalRef: modulePsuRef(moduleId),
+        serial: modulePsuIdentity(members.map(({ board }) => board))?.serial?.trim() || undefined,
+        tankId: entry.tankId,
+        slot: entry.module,
+        boardIds: members.map((board) => board.hashboardId),
+      },
+    };
+  };
   const errors: MinerError[] = [];
   for (const entry of boards) {
     const { moduleId } = entry;
@@ -1008,7 +1029,7 @@ export const toErrorObservations = (
           message: details.join(" · "),
           owner,
           component: psuFault ? modulePsuRef(moduleId) : component,
-          source: psuFault ? { kind: "psu", slot: 1 } : { kind: "hashboard", slot: entry.slot },
+          source: psuFault ? psuSource(entry, moduleId) : { kind: "hashboard", slot: entry.slot },
           severity,
           ...(psuFault
             ? {
@@ -1031,12 +1052,12 @@ export const toErrorObservations = (
     }
   }
   const thermal: MinerErrorObservations["thermal"] = [];
-  for (const [moduleId, entries] of groupBoards(boards, (entry) => entry.moduleId)) {
+  for (const [moduleId, entries] of byModule) {
     if (!moduleId) continue;
     const samples = entries.flatMap(({ board }) => psuThermalState(board));
     if (samples.some((sample) => sample.health === "fault" || sample.health === "degraded")) {
       const component = modulePsuRef(moduleId);
-      thermal.push({ id: thermalFaultId(component.id), component, samples });
+      thermal.push({ id: thermalFaultId(component.id), component, source: psuSource(entries[0], moduleId), samples });
     }
   }
   for (const [index, wireAlarm] of (health.alarms ?? []).entries()) {
@@ -1049,7 +1070,7 @@ export const toErrorObservations = (
       title: name,
       message: `${severityLabel}: ${name}${componentId ? ` · Component ${componentId}` : ""}`,
       owner: { kind: "container", id: containerId },
-      severity: PLANT_ALARM_ERROR_SEVERITIES[severity] ?? "info",
+      severity: severity === "error" ? "critical" : severity,
     });
   }
   return { reports: groupPsuErrors(errors), thermal };

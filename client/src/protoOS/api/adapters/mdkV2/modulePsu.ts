@@ -46,6 +46,9 @@ function thermalHealth(value: V2PsuThermalHealth): PsuThermalObservation["health
   return value.overTemperatureWarning ? "degraded" : "ok";
 }
 
+export const modulePsuIdentity = (boards: V2Hashboard[]) =>
+  (boards.find((board) => board.psuIdentity?.serial?.trim()) ?? boards.find((board) => board.psuIdentity))?.psuIdentity;
+
 export const modulePsuRef = (moduleId: ModuleId) =>
   ({ id: getPsuId(1, moduleId), kind: "psu", owner: { kind: "module", id: moduleId } }) as const;
 
@@ -58,7 +61,7 @@ export function psuThermalState({ health }: V2Hashboard): PsuThermalObservation[
 
 /** The three boards report snapshots of the same module-owned PSU. */
 export const normalizeModulePsu = (moduleId: ModuleId, boards: V2Hashboard[], controllerNow: number) => {
-  const identity = boards.find((board) => board.psuIdentity)?.psuIdentity;
+  const identity = modulePsuIdentity(boards);
   const electrical = boards.flatMap(({ health }) => {
     if (!health?.psuElectrical) return [];
     const value = health.psuElectrical;
@@ -76,7 +79,7 @@ export const normalizeModulePsu = (moduleId: ModuleId, boards: V2Hashboard[], co
   const hardware: PsuHardware = {
     ref,
     slot: 1,
-    serialNumber: identity?.serial,
+    serialNumber: identity?.serial?.trim() || undefined,
     manufacturer: identity?.vendor,
     model: identity?.model,
     hardwareRevision: identity?.revision,

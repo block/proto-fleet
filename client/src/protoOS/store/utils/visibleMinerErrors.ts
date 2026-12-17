@@ -1,6 +1,71 @@
-import type { MinerError, MinerErrorObservations, PsuThermalObservation } from "../contract";
+import type {
+  ErrorSourceLocator,
+  HardwareState,
+  MinerError,
+  MinerErrorObservations,
+  ModuleId,
+  PsuRef,
+  PsuThermalObservation,
+} from "../contract";
+import { getModuleIdAt, getPsuId } from "./entityIds";
 import { selectPsuObservation } from "./psuFreshness";
 import { readingStatus } from "./readingFreshness";
+
+export function psuPosition(ref: PsuRef, hardware: HardwareState): ErrorSourceLocator["modulePosition"] {
+  const module = ref.owner.kind === "module" ? hardware.topology?.modules.get(ref.owner.id) : undefined;
+  const slot = module?.location?.moduleSlot;
+  if (!module?.tankId || slot === undefined) return undefined;
+  return {
+    originalRef: ref,
+    tankId: module.tankId,
+    slot,
+    boardIds: module.hashboardIds,
+    serial: hardware.psus.get(ref.id)?.serialNumber,
+  };
+}
+
+/** Match a shared supply only when the same boards still identify its original position. */
+function matchPsuRef(position: NonNullable<ErrorSourceLocator["modulePosition"]>, hardware: HardwareState): PsuRef {
+  const { originalRef: ref } = position;
+  const { topology } = hardware;
+  if (topology?.kind !== "container" || ref.owner.kind !== "module" || topology.modules.has(ref.owner.id)) return ref;
+  let id: ModuleId | undefined;
+  for (const boardId of position.boardIds) {
+    const current = topology.hashboards.get(boardId)?.moduleId;
+    if (!current) continue;
+    if (id && current !== id) return ref;
+    id = current;
+  }
+  if (!id) return ref;
+  // Two different controller-supplied IDs can mean a replacement at the same position.
+  const fallbackId = getModuleIdAt(position.tankId, position.slot);
+  if (ref.owner.id !== fallbackId && id !== fallbackId) return ref;
+  const module = topology.modules.get(id);
+  if (module?.tankId !== position.tankId || module.location?.moduleSlot !== position.slot) return ref;
+  return { kind: "psu", id: getPsuId(1, id), owner: { kind: "module", id } };
+}
+
+/** A replacement supply can have the same module and slot as the previous supply. */
+export function resolvePsuRef(position: NonNullable<ErrorSourceLocator["modulePosition"]>, hardware: HardwareState) {
+  const ref = matchPsuRef(position, hardware);
+  const serial = hardware.psus.get(ref.id)?.serialNumber;
+  if (serial && position.serial && serial !== position.serial) return undefined;
+  return ref;
+}
+
+export function resolveReportedPsu(
+  error: MinerError,
+  hardware: HardwareState,
+  newerReport = false,
+): MinerError | undefined {
+  if (!error.source?.modulePosition || error.component?.kind !== "psu") return error;
+  // A new supply can report a fault before its inventory request completes.
+  const component = newerReport
+    ? matchPsuRef(error.source.modulePosition, hardware)
+    : resolvePsuRef(error.source.modulePosition, hardware);
+  if (!component) return undefined;
+  return component.id === error.component.id ? error : { ...error, owner: component.owner, component };
+}
 
 export function thermalFaultSeverity(samples: PsuThermalObservation[], now: number) {
   const sample = selectPsuObservation(samples, now);
@@ -14,7 +79,7 @@ export function thermalFaultSeverity(samples: PsuThermalObservation[], now: numb
 export function visibleMinerErrors({ reports, thermal }: MinerErrorObservations, now: number): MinerError[] {
   if (!thermal.length) return reports;
   const errors = new Map(reports.map((report) => [report.id, report]));
-  for (const { id, component, samples } of thermal) {
+  for (const { id, component, source, samples } of thermal) {
     const severity = thermalFaultSeverity(samples, now);
     if (!severity) continue;
     const board = errors.get(id);
@@ -25,7 +90,7 @@ export function visibleMinerErrors({ reports, thermal }: MinerErrorObservations,
       id,
       component,
       owner: component.owner,
-      source: { kind: "psu", slot: 1 },
+      source: board?.source ?? source ?? { kind: "psu", slot: 1 },
       severity,
       code: critical ? "PSU_OVER_TEMPERATURE_FAULT" : "PSU_OVER_TEMPERATURE_WARNING",
       message: critical ? "PSU over temperature fault" : "PSU over temperature warning",

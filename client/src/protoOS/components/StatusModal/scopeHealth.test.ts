@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { getScopeHealth } from "./scopeHealth";
 import { moduleFixture } from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
+import { toCanonicalContainer, toErrorObservations } from "@/protoOS/api/adapters/mdkV2/normalize";
 import { tanksFixture } from "@/protoOS/features/tanks/Tanks.fixtures";
 import { asHashboardId, type ContainerTopology, type MinerError } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
@@ -35,6 +36,32 @@ test("scopes faults by module ownership, counts components once, and includes PS
   expect(result.title).toBe("Needs attention");
 });
 
+test("informational reports do not require attention at any level", () => {
+  const { topology, hardware, telemetry } = tanksFixture(1, 1);
+  const [module] = topology.modules.values();
+  const component = hardware.hashboards.get(module.hashboardIds[0])!.ref;
+  const info: MinerError = {
+    id: "info",
+    code: "info",
+    message: "Ready",
+    component,
+    owner: component.owner,
+    severity: "info",
+  };
+  for (const scope of [
+    { kind: "container" },
+    { kind: "tank", id: module.tankId! },
+    { kind: "module", id: module.id },
+  ] as const) {
+    expect(getScopeHealth(scope, hardware, telemetry, [info])).toMatchObject({
+      title: "All components operational",
+      errors: [],
+      affectedComponents: 0,
+      needsAttention: false,
+    });
+  }
+});
+
 test("tank scope excludes another tank even when module and board slots match", () => {
   const { hardware, telemetry, topology } = tanksFixture(2, 2);
   const tanks = [...topology.tanks.values()];
@@ -54,6 +81,30 @@ test("tank scope excludes another tank even when module and board slots match", 
   ).toEqual(["Tank 2 fault"]);
 });
 
+test("a tank keeps the controller fault when a position is missing or confirmed empty", () => {
+  const board = { serial: "HB1", location: { hashboardPosition: 1 }, health: { errors: [{ stack: 2 }] } };
+  const read = (emptyPositions: number[]) => {
+    const slots = [
+      { occupied: true, hashboard: board },
+      ...emptyPositions.map((hashboardPosition) => ({ occupied: false, configuredLocation: { hashboardPosition } })),
+    ];
+    const wire = { containerMap: { tanks: [{ id: 1, modules: [{ id: 1, slots }] }] } };
+    const { hardware, telemetry } = toCanonicalContainer(wire, {}, {}, "ct1", NaN);
+    const [tank] = [...(hardware.topology as ContainerTopology).tanks.values()];
+    const { reports } = toErrorObservations(wire, "ct1");
+    return getScopeHealth({ kind: "tank", id: tank.id }, hardware, telemetry, reports)!;
+  };
+  const partial = read([2]);
+  expect(partial.title).toBe("Needs attention");
+  expect(partial.affectedModules).toBe(1);
+  expect(partial.errors).toHaveLength(1);
+  expect(partial.subtitle).toContain("Some hashboard positions are unknown.");
+  expect(partial.subtitle).not.toContain("readings are unavailable");
+  const complete = read([2, 3]);
+  expect(complete.errors).toEqual(partial.errors);
+  expect(complete.subtitle).not.toContain("positions are unknown");
+});
+
 test("reports health-only faults and unknown readings without manufacturing active errors", () => {
   const { hardware, telemetry } = moduleFixture();
   const topology = hardware.topology as ContainerTopology;
@@ -62,6 +113,7 @@ test("reports health-only faults and unknown readings without manufacturing acti
   board.health = "fault";
   let result = getScopeHealth({ kind: "module", id: module.id }, hardware, telemetry, [])!;
   expect(result.errors).toEqual([]);
+  expect(result.subtitle).toBe("1 component affected");
   expect(result.observations.some((item) => item.message === "Fault reported; details unavailable")).toBe(true);
   expect(result.affectedComponents).toBe(1);
   board.health = "ok";
@@ -140,7 +192,9 @@ test("does not treat a disconnected PSU as a module outage while boards are hash
 
   const result = getScopeHealth({ kind: "module", id: module.id }, hardware, telemetry, [])!;
   expect(result.moduleStatuses.get(module.id)).toBe("attention");
-  expect(result.observations).toEqual([{ component: hardware.psus.get(psu)!.ref, message: "Offline" }]);
+  expect(result.observations).toEqual([
+    { component: hardware.psus.get(psu)!.ref, message: "Offline", status: "offline" },
+  ]);
   expect(result).toMatchObject({ title: "Needs attention", affectedComponents: 1, affectedModules: 1 });
 });
 
@@ -195,11 +249,15 @@ test("does not tag another module's sleeping boards when a single board is offli
   const [hashing, sleeping] = [...topology.modules.values()];
   const board = hashing.hashboardIds[0];
   Object.assign(telemetry.hashboards.get(board)!, { disconnected: true, health: "offline", miningStatus: "unknown" });
+  telemetry.hashboards.get(board)!.reportedIssueCount = null;
   for (const id of sleeping.hashboardIds) telemetry.hashboards.get(id)!.miningStatus = "stopped";
 
   const result = getScopeHealth({ kind: "container" }, hardware, telemetry, [])!;
+  expect(result.subtitle).not.toContain("unavailable");
   expect([...result.moduleStatuses.values()]).toEqual(["attention", "sleeping"]);
-  expect(result.observations).toEqual([{ component: hardware.hashboards.get(board)!.ref, message: "Offline" }]);
+  expect(result.observations).toEqual([
+    { component: hardware.hashboards.get(board)!.ref, message: "Offline", status: "offline" },
+  ]);
   expect(result.affectedModules).toBe(1);
 });
 
@@ -213,6 +271,53 @@ test.each(["fault", "degraded"] as const)("isolating a board does not hide its %
   expect(result.title).toBe("Needs attention");
 });
 
+test.each([false, true])(
+  "explains mixed activity even without health data from the mining boards (isolated: %s)",
+  (isolated) => {
+    const { hardware, telemetry } = moduleFixture();
+    const [module] = hardware.topology!.modules.values();
+    const [stopped, ...mining] = module.hashboardIds;
+    Object.assign(telemetry.hashboards.get(stopped)!, { isolated, miningStatus: isolated ? "unknown" : "stopped" });
+    for (const id of mining) telemetry.hashboards.get(id)!.reportedIssueCount = null;
+    const summary = getScopeHealth({ kind: "module", id: module.id }, hardware, telemetry, [])!;
+    expect(summary.title).toBe("Needs attention");
+    expect(summary.observations).toContainEqual({
+      component: hardware.hashboards.get(stopped)!.ref,
+      message: isolated ? "Isolated" : "Sleeping",
+      status: "attention",
+    });
+    expect(summary.subtitle).toContain("1 component affected");
+  },
+);
+
+test("does not flag sleeping boards during startup when board activity is unknown", () => {
+  const { hardware, telemetry } = moduleFixture();
+  const [starting, sleeping] = hardware.topology!.modules.values();
+  const [mining, stopped, missing] = starting.hashboardIds;
+  for (const id of [stopped, ...sleeping.hashboardIds]) telemetry.hashboards.get(id)!.miningStatus = "stopped";
+  telemetry.hashboards.delete(missing);
+  const summary = getScopeHealth({ kind: "container" }, hardware, telemetry, [])!;
+  expect(summary.moduleStatuses.get(sleeping.id)).toBe("sleeping");
+  expect(summary.observations.map((row) => row.message)).not.toContain("Sleeping");
+  expect(summary.affectedComponents).toBe(0);
+  expect(summary.subtitle).toBe("1 module affected. Some hashboard readings are unavailable.");
+  telemetry.hashboards.set(missing, { ...telemetry.hashboards.get(mining)!, hashboardId: missing });
+  expect(getScopeHealth({ kind: "container" }, hardware, telemetry, [])!.affectedComponents).toBe(4);
+});
+
+test("distinguishes an absent board reading from a known mining state without health data", () => {
+  const { hardware, telemetry } = moduleFixture();
+  const [module] = hardware.topology!.modules.values();
+  const [mining, stopped, missing] = module.hashboardIds;
+  telemetry.hashboards.get(mining)!.reportedIssueCount = null;
+  telemetry.hashboards.get(stopped)!.miningStatus = "stopped";
+  telemetry.hashboards.delete(missing);
+  const summary = getScopeHealth({ kind: "module", id: module.id }, hardware, telemetry, [])!;
+  expect(summary.title).toBe("Needs attention");
+  expect(summary.subtitle).toBe("1 module affected. Some hashboard readings are unavailable.");
+  expect(summary.observations.map((row) => row.message)).not.toContain("Sleeping");
+});
+
 test("explains a partially sleeping module with a component drill-down", () => {
   const { hardware, telemetry } = moduleFixture();
   const module = [...hardware.topology!.modules.values()][0];
@@ -222,6 +327,7 @@ test("explains a partially sleeping module with a component drill-down", () => {
   expect(result.observations).toContainEqual({
     component: hardware.hashboards.get(module.hashboardIds[0])!.ref,
     message: "Sleeping",
+    status: "attention",
   });
 });
 
@@ -245,6 +351,7 @@ test.each([
       module.hashboardIds.map((id) => ({
         component: hardware.hashboards.get(id)!.ref,
         message: title,
+        status: "attention",
       })),
     );
   }
@@ -285,6 +392,7 @@ test.each(["unknown", "offline"] as const)("keeps partial-module observations wh
   expect(result.observations).toContainEqual({
     component: hardware.hashboards.get(partial.hashboardIds[0])!.ref,
     message: "Sleeping",
+    status: "attention",
   });
 });
 
@@ -300,6 +408,33 @@ const withUnlocatedBoard = () => {
   });
   return { ...fixture, id };
 };
+
+test("keeps the affected count for an unlocated board with a detailed report", () => {
+  const { hardware, telemetry, topology, id } = withUnlocatedBoard();
+  const owner = { kind: "container", id: topology.containerId } as const;
+  telemetry.hashboards.get(id)!.health = "fault";
+  const fault: MinerError = {
+    id: "fault",
+    code: "fault",
+    message: "Board fault",
+    component: { kind: "hashboard", id, owner },
+    owner,
+    severity: "critical",
+  };
+  const summary = getScopeHealth({ kind: "container" }, hardware, telemetry, [fault])!;
+  expect(summary.subtitle).toBe("1 component affected · 1 reported issue");
+  expect(summary.observations).toEqual([]);
+});
+
+test("includes missing readings for a board without a location when another board has a fault", () => {
+  const { hardware, telemetry, topology, id } = withUnlocatedBoard();
+  telemetry.hashboards.delete(id);
+  const [module] = topology.modules.values();
+  telemetry.hashboards.get(module.hashboardIds[0])!.health = "fault";
+  const summary = getScopeHealth({ kind: "container" }, hardware, telemetry, [])!;
+  expect(summary.title).toBe("Needs attention");
+  expect(summary.subtitle).toContain("Some hashboard readings are unavailable.");
+});
 
 test.each(["missing", "expired", "future"] as const)(
   "marks %s unlocated health unknown beside healthy modules",
@@ -317,6 +452,7 @@ test.each(["missing", "expired", "future"] as const)(
         owner: { kind: "container", id: topology.containerId },
       },
       message: "Readings unavailable",
+      status: "unknown",
     });
     expect(result.affectedModules).toBe(0);
   },
