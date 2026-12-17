@@ -910,7 +910,7 @@ UPDATE pool_configuration_operation_target t
 SET state='failed',result_code='interrupted',updated_at=clock_timestamp()
 FROM retired r
 WHERE t.organization_id=r.organization_id AND t.physical_attempt_id=r.attempt_id
- AND t.target_kind='hashboard_installation'
+ AND t.target_kind='hashboard'
  AND (t.state='applying' OR (t.state='failed' AND t.result_code='write_uncertain'))
 `
 

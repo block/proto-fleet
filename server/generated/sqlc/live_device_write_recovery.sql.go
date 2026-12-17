@@ -229,7 +229,7 @@ SELECT 'workflow'::text AS kind,operation_id::text AS record_id,status::text AS 
  md5(to_jsonb(workflow)::text)::text AS revision FROM workflow
 UNION ALL
 SELECT 'pool target',t.operation_id||'/'||t.target_kind||'/'||t.target_id::text,t.state||CASE WHEN t.result_code<>'' THEN ' / '||t.result_code ELSE '' END,
- CASE WHEN (t.target_kind='hashboard_installation' AND (t.state='applying' OR (t.state='failed' AND t.result_code='write_uncertain'))
+ CASE WHEN (t.target_kind='hashboard' AND (t.state='applying' OR (t.state='failed' AND t.result_code='write_uncertain'))
  AND EXISTS(SELECT 1 FROM workflow WHERE status IN ('pending','applying','blocked')))
  OR (t.state IN ('pending','applying','uncertain') AND EXISTS(
  SELECT 1 FROM pool_configuration_operation o JOIN pool_configuration_assignment a

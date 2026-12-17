@@ -144,21 +144,21 @@ FROM pool_configuration_operation_target t WHERE l.operation_id=t.operation_id A
 -- Retirement ends current intent even when it retains the automatic operation
 -- ID for history. Only retirements newer than the policy suppress its display.
 SELECT l.*,COALESCE(c.name,'')::text AS configuration_name,COALESCE(w.status,'')::text AS physical_attempt_status,
- COALESCE(NULLIF(l.target_kind,''),CASE WHEN l.asset_kind=7 THEN 'hashboard_installation' ELSE 'device' END)::text AS display_kind,
- COALESCE(NULLIF(l.target_id,0),CASE WHEN l.asset_kind=7 THEN i.id ELSE l.device_id END)::bigint AS display_id
+ COALESCE(NULLIF(l.target_kind,''),CASE WHEN l.asset_kind=7 THEN 'hashboard' ELSE 'device' END)::text AS display_kind,
+ COALESCE(NULLIF(l.target_id,0),CASE WHEN l.asset_kind=7 THEN l.asset_id ELSE l.device_id END)::bigint AS display_id
 FROM pool_lifecycle_transition l
 LEFT JOIN device_write_attempt w ON w.attempt_id=l.physical_attempt_id
 LEFT JOIN pool_configuration c ON c.organization_id=l.organization_id AND c.configuration_id=l.configuration_id
 LEFT JOIN hashboard_installation i ON l.asset_kind=7 AND i.hashboard_id=l.asset_id AND i.device_id=l.device_id AND i.removed_at IS NULL
 LEFT JOIN hosted_account_asset owner ON owner.organization_id=l.organization_id AND owner.kind=l.asset_kind AND owner.asset_id=l.asset_id
 WHERE l.organization_id=sqlc.arg(organization_id) AND l.owner_account_id=sqlc.arg(owner_account_id)::bigint
- AND (l.device_id=ANY(sqlc.arg(device_ids)::bigint[]) OR i.id=ANY(sqlc.arg(installation_ids)::bigint[]))
+ AND (l.device_id=ANY(sqlc.arg(device_ids)::bigint[]) OR (l.asset_kind=7 AND l.asset_id=ANY(sqlc.arg(hashboard_ids)::bigint[])))
  AND l.state<>'superseded' AND (l.asset_kind<>0 OR l.state IN ('pending','deferred'))
  AND (l.asset_kind<>7 OR l.target_id>0 OR i.id IS NOT NULL)
  AND COALESCE(owner.subclient_id,owner.client_id,0)=l.owner_account_id AND COALESCE(owner.revision,0)=l.allocation_revision
  AND NOT EXISTS(SELECT 1 FROM pool_configuration_assignment a WHERE a.organization_id=l.organization_id
-  AND a.device_id=l.device_id AND a.target_kind=COALESCE(NULLIF(l.target_kind,''),CASE WHEN l.asset_kind=7 THEN 'hashboard_installation' ELSE 'device' END)
-  AND a.target_id=COALESCE(NULLIF(l.target_id,0),CASE WHEN l.asset_kind=7 THEN i.id ELSE l.device_id END)
+  AND a.device_id=l.device_id AND a.target_kind=COALESCE(NULLIF(l.target_kind,''),CASE WHEN l.asset_kind=7 THEN 'hashboard' ELSE 'device' END)
+  AND a.target_id=COALESCE(NULLIF(l.target_id,0),CASE WHEN l.asset_kind=7 THEN l.asset_id ELSE l.device_id END)
   AND ((a.operation_id IS DISTINCT FROM l.operation_id AND a.updated_at>l.created_at)
    OR a.retired_at>l.created_at))
 ORDER BY l.created_at DESC,l.transition_id DESC;
@@ -177,7 +177,7 @@ SELECT EXISTS(SELECT 1 FROM pool_configuration_assignment a JOIN pool_lifecycle_
  WHERE a.organization_id=l.organization_id AND a.device_id=l.device_id
  AND a.operation_id IS DISTINCT FROM l.operation_id
  AND (COALESCE(origin.created_at,a.updated_at)>l.created_at OR a.retired_at>l.created_at)
- AND ((a.target_kind='device') OR (a.target_kind='hashboard_installation' AND EXISTS(SELECT 1 FROM hashboard_installation i WHERE i.id=a.target_id AND i.hashboard_id=l.asset_id AND l.asset_kind=7))));
+ AND ((a.target_kind='device') OR (a.target_kind='hashboard' AND l.asset_kind=7 AND a.target_id=l.asset_id)));
 
 -- name: RetryUndispatchedPoolLifecycleRemoval :exec
 -- Require explicit no-dispatch evidence from the direct executor plus a
@@ -197,8 +197,9 @@ WHERE transition_id=$1 AND state='ready' AND reason='ownership' AND configuratio
 -- name: GetReplacedHashboardPoolConfiguration :one
 -- The configuration the outgoing board is currently running, read before the
 -- replacement clears its allocation. A suggested replacement exists only for a
--- vanished board, and when inventory closes that board's installation it also
--- retires its pool assignment (hashboards.go RetirePoolConfigurationEquipmentAssignments),
+-- vanished board, and when inventory closes that board's installation without
+-- another one on the controller it also retires its pool assignment
+-- (hashboards.go RetirePoolConfigurationEquipmentAssignments),
 -- so the current configuration is usually already retired by confirmation time.
 -- Match the live assignment, or a retired one that inventory retired no earlier
 -- than it closed the installation: the installation's removed_at is stamped with
@@ -215,11 +216,10 @@ WHERE transition_id=$1 AND state='ready' AND reason='ownership' AND configuratio
 -- Inheriting that one would enqueue a transition the pool worker cannot apply
 -- (GetPoolConfigurationRevision requires the configuration belong to the current
 -- owner), so match ownership the same way and fall back to the owner default.
--- Resolve the board's single latest installation first, then read only its
--- assignment. A board that vanished and returned has a newer installation; if the
--- board was explicitly unassigned since, that latest installation has no eligible
--- assignment and nothing is inherited. Scanning every historical installation
--- would otherwise resurrect an obsolete configuration from a superseded one.
+-- Use the board's single latest installation for the retirement boundary. A board
+-- that vanished and returned has a newer installation; if the board was explicitly
+-- unassigned since, its assignment is retired before that installation closed and
+-- nothing is inherited.
 WITH latest_installation AS (
  SELECT i.id, i.removed_at
  FROM hashboard_installation i
@@ -229,7 +229,7 @@ WITH latest_installation AS (
 )
 SELECT c.configuration_id,c.current_revision_id::text AS revision_id
 FROM latest_installation i
-JOIN pool_configuration_assignment a ON a.target_kind='hashboard_installation' AND a.target_id=i.id
+JOIN pool_configuration_assignment a ON a.target_kind='hashboard' AND a.target_id=sqlc.arg(old_asset_id)::bigint
 JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
 WHERE a.organization_id=sqlc.arg(organization_id)::bigint AND a.device_id=sqlc.arg(device_id)::bigint
  AND (a.retired_at IS NULL OR (i.removed_at IS NOT NULL AND a.retired_at>=i.removed_at))

@@ -44,7 +44,7 @@ func TestLegacyIntentSurvivesAdoptionButNotManagedOrRetiredAssignments(t *testin
 	intents, err := q.ListHashboardPoolIntents(ctx, sqlc.ListHashboardPoolIntentsParams{OrganizationID: row.OrganizationID, DeviceID: row.DeviceID})
 	require.NoError(t, err)
 	require.Len(t, intents, 1)
-	target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: intents[0].InstallationID, DeviceID: row.DeviceID}
+	target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: intents[0].HashboardID, DeviceID: row.DeviceID}
 	scope := poolconfigurations.Scope{OrganizationID: row.OrganizationID}
 	repo := poolconfigurations.NewRepository(f.service.secrets)
 	config, err := db.WithTransaction(ctx, f.conn, func(q sqlc.Querier) (poolconfigurations.Configuration, error) {

@@ -42,7 +42,7 @@ func TestDefaultReturnBlocksOnlyRetryEligibleFailedClears(t *testing.T) {
 			}
 			kind := "device"
 			if tc.board {
-				kind = "hashboard_installation"
+				kind = "hashboard"
 			}
 			var transition uuid.UUID
 			// Admission binds only applying work. Record failure after that binding,

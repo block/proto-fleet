@@ -17,18 +17,26 @@ func reapplyCutoverMigration(t *testing.T, conn *sql.DB, orgID int64) []byte {
 	ctx := t.Context()
 	_, err := conn.ExecContext(ctx, `DELETE FROM pool_configuration_board_intent WHERE organization_id=$1`, orgID)
 	require.NoError(t, err)
-	down, err := migrations.Current.ReadFile("current/001056_internal_pool_configuration_cutover.down.sql")
-	require.NoError(t, err)
-	up, err := migrations.Current.ReadFile("current/001056_internal_pool_configuration_cutover.up.sql")
+	read := func(name string) []byte {
+		body, err := migrations.Current.ReadFile("current/" + name)
+		require.NoError(t, err)
+		return body
+	}
+	// The cutover predates board pool targets. Replay it on the installation
+	// target schema it was written for, then upgrade again.
+	down := read("001056_internal_pool_configuration_cutover.down.sql")
+	_, err = conn.ExecContext(ctx, string(read("001126_shared_pool_hashboard_targets.down.sql")))
 	require.NoError(t, err)
 	tx, err := conn.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer tx.Rollback()
 	_, err = tx.ExecContext(ctx, string(down))
 	require.NoError(t, err)
-	_, err = tx.ExecContext(ctx, string(up))
+	_, err = tx.ExecContext(ctx, string(read("001056_internal_pool_configuration_cutover.up.sql")))
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
+	_, err = conn.ExecContext(ctx, string(read("001126_shared_pool_hashboard_targets.up.sql")))
+	require.NoError(t, err)
 	return down
 }
 
@@ -68,7 +76,7 @@ func TestCutoverUpgradeBackfillsOnlyVerifiedBoardEffectsWithoutDeviceWrites(t *t
 			require.NoError(t, err)
 			if outcome == "verified" {
 				require.Len(t, intents, 1, "verified pre-upgrade board state must remain canonical after migration")
-				require.Equal(t, operation.Targets[0].ID, intents[0].InstallationID)
+				require.Equal(t, operation.Targets[0].ID, intents[0].HashboardID)
 				require.Equal(t, work.GroupSnapshotID.String, intents[0].GroupSnapshotID.String)
 				_, err = f.conn.ExecContext(ctx, string(down))
 				require.ErrorContains(t, err, "retained execution intent cannot be discarded", "rollback must refuse to erase backfilled board effects")
@@ -109,7 +117,7 @@ func TestCutoverUpgradePreservesEarlierVerifiedEffectsAfterLaterUnappliedRequest
 			require.Len(t, original, 1)
 			if laterState == "retired_then_pending" {
 				require.NoError(t, db.WithTransactionNoResult(ctx, f.conn, func(q sqlc.Querier) error {
-					return f.service.sharedRepository.RetireAssignment(ctx, q, poolconfigurations.Scope{OrganizationID: f.target.OrganizationID}, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: original[0].InstallationID, DeviceID: f.target.DeviceID}, saved.Operation.Targets[0].AssignmentVersion)
+					return f.service.sharedRepository.RetireAssignment(ctx, q, poolconfigurations.Scope{OrganizationID: f.target.OrganizationID}, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: original[0].HashboardID, DeviceID: f.target.DeviceID}, saved.Operation.Targets[0].AssignmentVersion)
 				}))
 			}
 			nextConfig, err := service.Create(ctx, "", poolconfigurations.RevisionOptions{Name: "Later unapplied settings", Slots: []poolconfigurations.SlotOptions{{URL: "stratum+tcp://later.example:3333", Username: "later"}}})

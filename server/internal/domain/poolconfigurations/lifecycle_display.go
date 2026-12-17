@@ -6,8 +6,8 @@ import (
 	"github.com/block/proto-fleet/server/generated/sqlc"
 )
 
-func lifecycleStates(ctx context.Context, q sqlc.Querier, scope Scope, devices, installations []int64) (map[AssignmentTarget]sqlc.ListVisiblePoolLifecycleTransitionsRow, error) {
-	rows, err := q.ListVisiblePoolLifecycleTransitions(ctx, sqlc.ListVisiblePoolLifecycleTransitionsParams{OrganizationID: scope.OrganizationID, OwnerAccountID: scope.AccountID, DeviceIds: devices, InstallationIds: installations})
+func lifecycleStates(ctx context.Context, q sqlc.Querier, scope Scope, devices, hashboards []int64) (map[AssignmentTarget]sqlc.ListVisiblePoolLifecycleTransitionsRow, error) {
+	rows, err := q.ListVisiblePoolLifecycleTransitions(ctx, sqlc.ListVisiblePoolLifecycleTransitionsParams{OrganizationID: scope.OrganizationID, OwnerAccountID: scope.AccountID, DeviceIds: devices, HashboardIds: hashboards})
 	if err != nil {
 		return nil, err
 	}

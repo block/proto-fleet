@@ -14,32 +14,32 @@ import (
 )
 
 const deleteDefaultReturnBoardIntents = `-- name: DeleteDefaultReturnBoardIntents :exec
-DELETE FROM pool_configuration_board_intent WHERE organization_id=$1 AND device_id=$2 AND installation_id=ANY($3::bigint[])
+DELETE FROM pool_configuration_board_intent WHERE organization_id=$1 AND device_id=$2 AND hashboard_id=ANY($3::bigint[])
 `
 
 type DeleteDefaultReturnBoardIntentsParams struct {
-	OrganizationID  int64
-	DeviceID        int64
-	InstallationIds []int64
+	OrganizationID int64
+	DeviceID       int64
+	HashboardIds   []int64
 }
 
 func (q *Queries) DeleteDefaultReturnBoardIntents(ctx context.Context, arg DeleteDefaultReturnBoardIntentsParams) error {
-	_, err := q.exec(ctx, q.deleteDefaultReturnBoardIntentsStmt, deleteDefaultReturnBoardIntents, arg.OrganizationID, arg.DeviceID, pq.Array(arg.InstallationIds))
+	_, err := q.exec(ctx, q.deleteDefaultReturnBoardIntentsStmt, deleteDefaultReturnBoardIntents, arg.OrganizationID, arg.DeviceID, pq.Array(arg.HashboardIds))
 	return err
 }
 
 const deleteDefaultReturnLegacyIntents = `-- name: DeleteDefaultReturnLegacyIntents :exec
-DELETE FROM hashboard_pool_intent WHERE organization_id=$1 AND device_id=$2 AND installation_id=ANY($3::bigint[])
+DELETE FROM hashboard_pool_intent WHERE organization_id=$1 AND device_id=$2 AND hashboard_id=ANY($3::bigint[])
 `
 
 type DeleteDefaultReturnLegacyIntentsParams struct {
-	OrganizationID  int64
-	DeviceID        int64
-	InstallationIds []int64
+	OrganizationID int64
+	DeviceID       int64
+	HashboardIds   []int64
 }
 
 func (q *Queries) DeleteDefaultReturnLegacyIntents(ctx context.Context, arg DeleteDefaultReturnLegacyIntentsParams) error {
-	_, err := q.exec(ctx, q.deleteDefaultReturnLegacyIntentsStmt, deleteDefaultReturnLegacyIntents, arg.OrganizationID, arg.DeviceID, pq.Array(arg.InstallationIds))
+	_, err := q.exec(ctx, q.deleteDefaultReturnLegacyIntentsStmt, deleteDefaultReturnLegacyIntents, arg.OrganizationID, arg.DeviceID, pq.Array(arg.HashboardIds))
 	return err
 }
 
@@ -118,7 +118,7 @@ SELECT h.id AS hashboard_id,i.id AS installation_id,COALESCE(i.metadata->>'macAd
  COALESCE(a.revision,0)::bigint AS allocation_revision,COALESCE(pa.version,0)::bigint AS pool_assignment_version,
  (EXISTS (
   SELECT 1 FROM pool_configuration_operation_target work WHERE work.organization_id=h.org_id
-   AND ((work.target_kind='hashboard_installation' AND work.target_id=i.id) OR (work.target_kind='device' AND work.target_id=d.id))
+   AND ((work.target_kind='hashboard' AND work.target_id=h.id) OR (work.target_kind='device' AND work.target_id=d.id))
    AND (work.state IN ('pending','applying','uncertain') OR (work.state='failed' AND work.result_code='write_uncertain'))
  ) OR EXISTS (
   SELECT 1 FROM pool_lifecycle_transition policy WHERE policy.organization_id=h.org_id AND policy.device_id=d.id
@@ -129,7 +129,7 @@ FROM hashboard h JOIN hashboard_installation i ON i.hashboard_id=h.id AND i.remo
 JOIN container_module m ON m.id=i.module_id JOIN container_tank t ON t.id=m.tank_id
 JOIN device d ON d.id=t.device_id AND d.org_id=h.org_id
 LEFT JOIN hosted_account_asset a ON a.organization_id=h.org_id AND a.kind=7 AND a.asset_id=h.id
-LEFT JOIN pool_configuration_assignment pa ON pa.organization_id=h.org_id AND pa.target_kind='hashboard_installation' AND pa.target_id=i.id
+LEFT JOIN pool_configuration_assignment pa ON pa.organization_id=h.org_id AND pa.target_kind='hashboard' AND pa.target_id=h.id
 WHERE h.org_id=$1 AND d.deleted_at IS NULL
  AND ($2::text='' OR d.device_identifier=$2)
  AND (COALESCE(cardinality($3::bigint[]),0)=0 OR h.id=ANY($3::bigint[]))
@@ -192,7 +192,7 @@ func (q *Queries) ListDefaultReturnBoards(ctx context.Context, arg ListDefaultRe
 const retireDefaultReturnAssignments = `-- name: RetireDefaultReturnAssignments :exec
 UPDATE pool_configuration_assignment a SET retired_at=COALESCE(a.retired_at,clock_timestamp()),version=a.version+1,updated_at=clock_timestamp()
 WHERE a.organization_id=$1 AND a.device_id=$2
- AND a.target_kind='hashboard_installation' AND a.target_id=ANY($3::bigint[])
+ AND a.target_kind='hashboard' AND a.target_id=ANY($3::bigint[])
  AND (a.retired_at IS NULL OR EXISTS (
   SELECT 1 FROM pool_configuration_operation_target t
   JOIN pool_configuration_operation o ON o.organization_id=t.organization_id AND o.operation_id=t.operation_id AND o.kind='clear'
@@ -203,15 +203,15 @@ WHERE a.organization_id=$1 AND a.device_id=$2
 `
 
 type RetireDefaultReturnAssignmentsParams struct {
-	OrganizationID  int64
-	DeviceID        int64
-	InstallationIds []int64
+	OrganizationID int64
+	DeviceID       int64
+	HashboardIds   []int64
 }
 
 // A confirmed move supersedes the previous board policy, including completed
 // clear intent. Keep history, but never reapply it in a later workflow.
 func (q *Queries) RetireDefaultReturnAssignments(ctx context.Context, arg RetireDefaultReturnAssignmentsParams) error {
-	_, err := q.exec(ctx, q.retireDefaultReturnAssignmentsStmt, retireDefaultReturnAssignments, arg.OrganizationID, arg.DeviceID, pq.Array(arg.InstallationIds))
+	_, err := q.exec(ctx, q.retireDefaultReturnAssignmentsStmt, retireDefaultReturnAssignments, arg.OrganizationID, arg.DeviceID, pq.Array(arg.HashboardIds))
 	return err
 }
 
@@ -232,17 +232,17 @@ func (q *Queries) SaveMiningGroupDefaultReturn(ctx context.Context, arg SaveMini
 
 const supersedeDefaultReturnClears = `-- name: SupersedeDefaultReturnClears :exec
 UPDATE pool_lifecycle_transition SET state='superseded',result_code='returned_to_default',updated_at=clock_timestamp()
-WHERE organization_id=$1 AND device_id=$2 AND target_kind='hashboard_installation'
+WHERE organization_id=$1 AND device_id=$2 AND target_kind='hashboard'
  AND target_id=ANY($3::bigint[]) AND state IN ('completed','verified')
 `
 
 type SupersedeDefaultReturnClearsParams struct {
-	OrganizationID  int64
-	DeviceID        int64
-	InstallationIds []int64
+	OrganizationID int64
+	DeviceID       int64
+	HashboardIds   []int64
 }
 
 func (q *Queries) SupersedeDefaultReturnClears(ctx context.Context, arg SupersedeDefaultReturnClearsParams) error {
-	_, err := q.exec(ctx, q.supersedeDefaultReturnClearsStmt, supersedeDefaultReturnClears, arg.OrganizationID, arg.DeviceID, pq.Array(arg.InstallationIds))
+	_, err := q.exec(ctx, q.supersedeDefaultReturnClearsStmt, supersedeDefaultReturnClears, arg.OrganizationID, arg.DeviceID, pq.Array(arg.HashboardIds))
 	return err
 }

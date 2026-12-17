@@ -109,7 +109,7 @@ func (r *Repository) reviewAssignment(ctx context.Context, q sqlc.Querier, scope
 	slices.SortFunc(targets, func(a, b AssignmentTarget) int { return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.ID, b.ID)) })
 	changes := make([]reviewedTarget, len(targets))
 	for i, target := range targets {
-		if target.ID <= 0 || target.DeviceID <= 0 || (target.Kind != TargetDevice && target.Kind != TargetInstallation) ||
+		if target.ID <= 0 || target.DeviceID <= 0 || (target.Kind != TargetDevice && target.Kind != TargetHashboard) ||
 			(target.Kind == TargetDevice && target.ID != target.DeviceID) || (i > 0 && target.Kind == targets[i-1].Kind && target.ID == targets[i-1].ID) {
 			return Review{}, fleeterror.NewInvalidArgumentError("select unique pool assignment targets")
 		}
@@ -131,7 +131,8 @@ func (r *Repository) reviewAssignment(ctx context.Context, q sqlc.Querier, scope
 			if !previous.RetiredAt.Valid && previous.AccountID != scope.account() {
 				return Review{}, fleeterror.NewForbiddenError("equipment belongs to another configuration owner")
 			}
-			if previous.DeviceID != target.DeviceID {
+			// A retired board row can take the board's new controller.
+			if !previous.RetiredAt.Valid && previous.DeviceID != target.DeviceID {
 				return Review{}, staleAssignment()
 			}
 			change.ExpectedVersion = previous.Version
@@ -362,7 +363,7 @@ func (r *Repository) ConfirmReview(ctx context.Context, q sqlc.Querier, scope Sc
 			return ReviewedSave{}, err
 		}
 		for i, item := range reviewed {
-			if item.DesiredWorkerName == nil || item.Change.Target.Kind != TargetInstallation {
+			if item.DesiredWorkerName == nil || item.Change.Target.Kind != TargetHashboard {
 				continue
 			}
 			n, err := q.ClearInheritedPoolWorkerName(ctx, sqlc.ClearInheritedPoolWorkerNameParams{OrganizationID: scope.OrganizationID, TargetKind: item.Change.Target.Kind, TargetID: item.Change.Target.ID, Version: item.Change.ExpectedVersion})

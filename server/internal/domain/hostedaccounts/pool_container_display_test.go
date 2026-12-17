@@ -111,8 +111,8 @@ func TestWholeContainerPoolStatusAppearsOnEveryBoard(t *testing.T) {
 					// A later board-specific assignment must replace container status.
 					_, err = f.db.ExecContext(ctx, `UPDATE container_mining_group_state SET observed='{"supported":true,"enabled":true}' WHERE device_id=$1`, controller)
 					require.NoError(t, err)
-					var installation int64
-					require.NoError(t, f.db.QueryRowContext(ctx, `SELECT id FROM hashboard_installation WHERE module_id=$1 AND position=1 AND removed_at IS NULL`, module).Scan(&installation))
+					var board int64
+					require.NoError(t, f.db.QueryRowContext(ctx, `SELECT hashboard_id FROM hashboard_installation WHERE module_id=$1 AND position=1 AND removed_at IS NULL`, module).Scan(&board))
 					direct, err := db.WithTransaction(ctx, f.db, func(q sqlc.Querier) (poolconfigurations.Operation, error) {
 						current, err := q.GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{OrganizationID: f.org, TargetKind: "device", TargetID: controller})
 						if err != nil {
@@ -121,14 +121,14 @@ func TestWholeContainerPoolStatusAppearsOnEveryBoard(t *testing.T) {
 						if err := repo.RetireAssignment(ctx, q, scope, poolconfigurations.AssignmentTarget{Kind: "device", ID: controller, DeviceID: controller}, current.Version); err != nil {
 							return poolconfigurations.Operation{}, err
 						}
-						return repo.Assign(ctx, q, scope, f.host, config.ID, config.RevisionID, []poolconfigurations.AssignmentChange{{Target: poolconfigurations.AssignmentTarget{Kind: "hashboard_installation", ID: installation, DeviceID: controller}}})
+						return repo.Assign(ctx, q, scope, f.host, config.ID, config.RevisionID, []poolconfigurations.AssignmentChange{{Target: poolconfigurations.AssignmentTarget{Kind: "hashboard", ID: board, DeviceID: controller}}})
 					})
 					require.NoError(t, err)
 					got, err := service.GetBoardAssignments(ctx, accountID, poolconfigurations.BoardSelection{ModuleIDs: []int64{module}})
 					require.NoError(t, err)
 					require.Len(t, got.Assignments, 3)
 					for _, a := range got.Assignments {
-						if a.InstallationID == installation {
+						if a.HashboardID == board {
 							require.Equal(t, direct.ID, a.OperationID)
 						} else {
 							require.Empty(t, a.OperationID, "enabled groups must not inherit obsolete container work")

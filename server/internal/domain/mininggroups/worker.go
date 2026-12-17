@@ -447,13 +447,13 @@ func (s *Service) liveIntent(ctx context.Context, q sqlc.Querier, row sqlc.Conta
 	}
 	for i, b := range boards {
 		want := required[i]
-		if b.HashboardID != want.HashboardID || b.InstallationID != want.InstallationID || b.DeviceID != row.DeviceID || b.MacAddress != want.MacAddress {
-			return nil, newWorkflowChangedError("Board installation changed; review the selected hashboards.")
+		if b.HashboardID != want.HashboardID || b.DeviceID != row.DeviceID || b.MacAddress != want.MacAddress {
+			return nil, newWorkflowChangedError("Board moved; review the selected hashboards.")
 		}
 	}
 	affectedBoards := make([]poolconfigurations.AssignmentTarget, len(required))
 	for i, intent := range required {
-		affectedBoards[i] = poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: intent.InstallationID, DeviceID: row.DeviceID}
+		affectedBoards[i] = poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: intent.HashboardID, DeviceID: row.DeviceID}
 	}
 	if err := s.authorizeWorkflowBoards(ctx, q, row, affectedBoards); err != nil {
 		return nil, err

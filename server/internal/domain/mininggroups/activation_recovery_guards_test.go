@@ -66,7 +66,7 @@ func TestPartialActivationRecoveryKeepsIntentWhenEvidenceChanges(t *testing.T) {
 			fenced, err := q.HasPendingMiningGroupPoolHandoff(ctx, sqlc.HasPendingMiningGroupPoolHandoffParams{OrganizationID: f.target.OrganizationID, DeviceID: f.target.DeviceID})
 			require.NoError(t, err)
 			var assignments int
-			require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT count(*) FROM pool_configuration_assignment a JOIN hashboard_installation i ON a.target_kind='hashboard_installation' AND a.target_id=i.id WHERE i.hashboard_id=$1 AND a.retired_at IS NULL`, boards[0]).Scan(&assignments))
+			require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT count(*) FROM pool_configuration_assignment a WHERE a.target_kind='hashboard' AND a.target_id=$1 AND a.retired_at IS NULL`, boards[0]).Scan(&assignments))
 			if change == "unchanged evidence" {
 				require.Empty(t, remaining)
 				require.False(t, fenced)

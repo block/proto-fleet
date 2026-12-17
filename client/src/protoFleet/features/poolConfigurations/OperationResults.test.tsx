@@ -275,7 +275,7 @@ it.each([
   mocks.readDevicePools.mockResolvedValue({
     readings: [
       {
-        target: { kind: board ? "hashboard_installation" : "device", targetId: board ? 101n : 38n },
+        target: { kind: board ? "hashboard" : "device", targetId: board ? 11n : 38n },
         reading: create(CheckConfigurationResponseSchema, {
           state,
           readbackAvailable: true,
@@ -331,7 +331,7 @@ it.each([
   expect(dialog.getByText("stratum+tcp://backup.example:3333")).toBeVisible();
   expect(dialog.getByText("backup.worker")).toBeVisible();
   expect(mocks.readDevicePools).toHaveBeenCalledWith(
-    { accountId: "", targets: [{ kind: board ? "hashboard_installation" : "device", targetId: board ? 101n : 38n }] },
+    { accountId: "", targets: [{ kind: board ? "hashboard" : "device", targetId: board ? 11n : 38n }] },
     expect.anything(),
   );
   expect(mocks.getOperation).not.toHaveBeenCalled();
@@ -344,7 +344,7 @@ it("shows each board only under its current assignment's operation", async () =>
     configurationId: "config",
     configurationName: "Original",
     targets: [101n, 102n, 103n, 999n].map((targetId) => ({
-      kind: "hashboard_installation",
+      kind: "hashboard",
       targetId,
       label: `Board ${targetId}`,
       state: "verified",
@@ -356,7 +356,7 @@ it("shows each board only under its current assignment's operation", async () =>
     configurationName: "Replacement",
     targets: [
       {
-        kind: "hashboard_installation",
+        kind: "hashboard",
         targetId: 101n,
         label: "Board 101",
         state: "failed",
@@ -367,16 +367,16 @@ it("shows each board only under its current assignment's operation", async () =>
   mocks.getOperation.mockImplementation(({ operationId }) =>
     Promise.resolve(operationId === earlier.operationId ? earlier : latest),
   );
-  const assignments = [101n, 102n, 103n].map((installationId) =>
+  const assignments = [101n, 102n, 103n].map((hashboardId) =>
     create(EquipmentAssignmentSchema, {
-      installationId,
+      hashboardId,
       deviceId: 38n,
       moduleId: 10n,
-      deviceName: `Board ${installationId}`,
-      operationId: installationId === 101n ? latest.operationId : earlier.operationId,
-      configurationId: installationId === 101n ? latest.configurationId : earlier.configurationId,
-      state: installationId === 101n ? "failed" : "verified",
-      resultCode: installationId === 101n ? "unavailable" : "",
+      deviceName: `Board ${hashboardId}`,
+      operationId: hashboardId === 101n ? latest.operationId : earlier.operationId,
+      configurationId: hashboardId === 101n ? latest.configurationId : earlier.configurationId,
+      state: hashboardId === 101n ? "failed" : "verified",
+      resultCode: hashboardId === 101n ? "unavailable" : "",
     }),
   );
   render(<OperationResults assignments={assignments} onOperationChange={vi.fn()} onDismiss={vi.fn()} />);
@@ -396,7 +396,7 @@ it("preserves all operation targets when viewing explicit history", async () => 
       configurationId: "config",
       configurationName: "Original",
       targets: [101n, 102n].map((targetId) => ({
-        kind: "hashboard_installation",
+        kind: "hashboard",
         targetId,
         label: `Board ${targetId}`,
         state: "verified",
@@ -408,7 +408,7 @@ it("preserves all operation targets when viewing explicit history", async () => 
       operationId="original"
       assignments={[
         create(EquipmentAssignmentSchema, {
-          installationId: 101n,
+          hashboardId: 101n,
           configurationId: "new-config",
           operationId: "new-operation",
           state: "failed",
@@ -642,10 +642,10 @@ it.each([
 });
 
 it.each(["pending", "verified"])("shows a whole-container %s operation from selected board rows", async (state) => {
-  const assignments = [101n, 102n].map((installationId) =>
+  const assignments = [101n, 102n].map((hashboardId) =>
     create(EquipmentAssignmentSchema, {
       deviceId: 38n,
-      installationId,
+      hashboardId,
       operationId: "operation",
       configurationId: "config",
       name: "default 2",
@@ -656,7 +656,7 @@ it.each(["pending", "verified"])("shows a whole-container %s operation from sele
   render(
     <OperationResults
       assignments={assignments}
-      selectedTargets={assignments.map((a) => ({ kind: "hashboard_installation", targetId: a.installationId }))}
+      selectedTargets={assignments.map((a) => ({ kind: "hashboard", targetId: a.hashboardId }))}
       onOperationChange={vi.fn()}
       onDismiss={vi.fn()}
     />,
@@ -678,8 +678,8 @@ it("does not display a container operation for a board with a different current 
   render(
     <OperationResults
       operationId="operation"
-      assignments={[create(EquipmentAssignmentSchema, { deviceId: 38n, installationId: 101n, operationId: "newer" })]}
-      selectedTargets={[{ kind: "hashboard_installation", targetId: 101n }]}
+      assignments={[create(EquipmentAssignmentSchema, { deviceId: 38n, hashboardId: 101n, operationId: "newer" })]}
+      selectedTargets={[{ kind: "hashboard", targetId: 101n }]}
       onOperationChange={vi.fn()}
       onDismiss={vi.fn()}
     />,
@@ -692,7 +692,7 @@ it("does not display a container operation for a board with a different current 
 it("shows administrator recovery for a whole-container automatic clear selected through a board", async () => {
   const assignment = create(EquipmentAssignmentSchema, {
     deviceId: 38n,
-    installationId: 101n,
+    hashboardId: 101n,
     operationId: "operation",
     state: "uncertain",
   });
@@ -707,7 +707,7 @@ it("shows administrator recovery for a whole-container automatic clear selected 
   render(
     <OperationResults
       assignments={[assignment]}
-      selectedTargets={[{ kind: "hashboard_installation", targetId: 101n }]}
+      selectedTargets={[{ kind: "hashboard", targetId: 101n }]}
       onOperationChange={vi.fn()}
       onDismiss={vi.fn()}
     />,

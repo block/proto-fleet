@@ -260,13 +260,13 @@ func TestActivationRetainedBoardNameCanCorrectInheritedPools(t *testing.T) {
 				tx, err := f.conn.BeginTx(ctx, nil)
 				require.NoError(t, err)
 				t.Cleanup(func() { _ = tx.Rollback() })
-				_, err = tx.ExecContext(ctx, `UPDATE pool_configuration_assignment SET version=version+1 WHERE device_id=$1 AND target_kind='hashboard_installation'`, f.target.DeviceID)
+				_, err = tx.ExecContext(ctx, `UPDATE pool_configuration_assignment SET version=version+1 WHERE device_id=$1 AND target_kind='hashboard'`, f.target.DeviceID)
 				require.NoError(t, err)
 				_, err = repo.ConfirmReview(ctx, sqlc.New(tx), poolconfigurations.Scope{OrganizationID: info.OrganizationID}, info.UserID, reviews[0].ID, f.service.sharedReviewer, nil)
 				require.Error(t, err)
 				require.NoError(t, tx.Rollback())
 				var inherited string
-				require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT inherited_worker_name FROM pool_configuration_assignment WHERE device_id=$1 AND target_kind='hashboard_installation'`, f.target.DeviceID).Scan(&inherited))
+				require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT inherited_worker_name FROM pool_configuration_assignment WHERE device_id=$1 AND target_kind='hashboard'`, f.target.DeviceID).Scan(&inherited))
 				require.Equal(t, "controller-worker", inherited)
 				require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT worker_name FROM hashboard WHERE id=$1`, boards[0]).Scan(&savedName))
 				require.Equal(t, savedWorker, savedName)
@@ -283,7 +283,7 @@ func TestActivationRetainedBoardNameCanCorrectInheritedPools(t *testing.T) {
 				require.Equal(t, statusComplete, f.state(t).Status)
 				assignments, err := service.GetBoardAssignments(ctx, "", poolconfigurations.BoardSelection{HashboardIDs: boards})
 				require.NoError(t, err)
-				checked, err := service.CheckConfiguration(ctx, "", config.ID, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: assignments.Assignments[0].InstallationID})
+				checked, err := service.CheckConfiguration(ctx, "", config.ID, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: assignments.Assignments[0].HashboardID})
 				require.NoError(t, err)
 				require.Equal(t, "verified", checked.State)
 				expected := "account"
@@ -311,7 +311,7 @@ func TestActivationPreservesEmptyControllerWorkerInput(t *testing.T) {
 	require.Equal(t, statusComplete, f.state(t).Status)
 	require.Equal(t, "account", miner.snapshot.Groups[0].Pools[0].Username)
 	var name, mode, inherited string
-	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT h.worker_name,h.worker_name_mode,a.inherited_worker_name FROM hashboard h JOIN hashboard_installation i ON i.hashboard_id=h.id JOIN pool_configuration_assignment a ON a.target_kind='hashboard_installation' AND a.target_id=i.id WHERE h.id=$1`, boards[0]).Scan(&name, &mode, &inherited))
+	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT h.worker_name,h.worker_name_mode,a.inherited_worker_name FROM hashboard h JOIN pool_configuration_assignment a ON a.target_kind='hashboard' AND a.target_id=h.id WHERE h.id=$1`, boards[0]).Scan(&name, &mode, &inherited))
 	require.Empty(t, name)
 	require.Equal(t, "none", mode)
 	require.Empty(t, inherited)
@@ -370,16 +370,16 @@ func TestActivationPoolHandoffRetriesAndObservations(t *testing.T) {
 			require.Equal(t, config.ID, got.Assignments[0].ConfigurationID)
 			require.Equal(t, expectedState, got.Assignments[0].State)
 			var inherited string
-			require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT inherited_worker_name FROM pool_configuration_assignment WHERE target_kind='hashboard_installation' AND target_id=$1`, got.Assignments[0].InstallationID).Scan(&inherited))
+			require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT inherited_worker_name FROM pool_configuration_assignment WHERE target_kind='hashboard' AND target_id=$1`, got.Assignments[0].HashboardID).Scan(&inherited))
 			require.Equal(t, "controller-worker", inherited)
 			require.False(t, miner.snapshot.Groups[0].Mining)
-			checked, err := service.CheckConfiguration(ctx, "", config.ID, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: got.Assignments[0].InstallationID})
+			checked, err := service.CheckConfiguration(ctx, "", config.ID, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: got.Assignments[0].HashboardID})
 			require.NoError(t, err)
 			require.Equal(t, expectedState, checked.State)
 			_, err = f.service.Activate(ctx, f.target.DeviceIdentifier, requestID)
 			require.NoError(t, err)
 			var version int64
-			require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT version FROM pool_configuration_assignment WHERE target_kind='hashboard_installation' AND target_id=$1`, got.Assignments[0].InstallationID).Scan(&version))
+			require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT version FROM pool_configuration_assignment WHERE target_kind='hashboard' AND target_id=$1`, got.Assignments[0].HashboardID).Scan(&version))
 			require.EqualValues(t, 1, version)
 			require.Equal(t, 1, miner.writes)
 		})
@@ -406,9 +406,9 @@ func TestActivationPoolHandoffNeverOverwritesChangedEvidence(t *testing.T) {
 			case "new board assignment":
 				// Live container/board assignments are mutually exclusive at the database
 				// boundary. A newer retired board intent can coexist and must also win.
-				_, conflictErr := f.conn.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at) SELECT a.organization_id,'hashboard_installation',i.id,a.device_id,a.configuration_id,a.revision_id,1,now() FROM pool_configuration_assignment a JOIN hashboard_installation i ON i.device_id=a.device_id WHERE a.device_id=$1 AND a.target_kind='device'`, f.target.DeviceID)
+				_, conflictErr := f.conn.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at) SELECT a.organization_id,'hashboard',i.hashboard_id,a.device_id,a.configuration_id,a.revision_id,1,now() FROM pool_configuration_assignment a JOIN hashboard_installation i ON i.device_id=a.device_id WHERE a.device_id=$1 AND a.target_kind='device'`, f.target.DeviceID)
 				require.ErrorContains(t, conflictErr, "retire whole-device intent")
-				statement = `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at,retired_at) SELECT a.organization_id,'hashboard_installation',i.id,a.device_id,a.configuration_id,a.revision_id,1,now(),now() FROM pool_configuration_assignment a JOIN hashboard_installation i ON i.device_id=a.device_id WHERE a.device_id=$1 AND a.target_kind='device'`
+				statement = `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at,retired_at) SELECT a.organization_id,'hashboard',i.hashboard_id,a.device_id,a.configuration_id,a.revision_id,1,now(),now() FROM pool_configuration_assignment a JOIN hashboard_installation i ON i.device_id=a.device_id WHERE a.device_id=$1 AND a.target_kind='device'`
 			}
 			if scenario == "ownership generation" {
 				_, err = f.conn.ExecContext(ctx, `INSERT INTO hosted_account_asset(organization_id,kind,asset_id,hashboard_id,device_id,revision) VALUES($1,7,$2,$2,$3,2)`, f.target.OrganizationID, boards[0], f.target.DeviceID)
@@ -427,7 +427,7 @@ func TestActivationPoolHandoffNeverOverwritesChangedEvidence(t *testing.T) {
 			require.False(t, old.RetiredAt.Valid)
 			if scenario == "new board assignment" {
 				var count int
-				require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT count(*) FROM pool_configuration_assignment WHERE device_id=$1 AND target_kind='hashboard_installation' AND version=1 AND retired_at IS NOT NULL`, f.target.DeviceID).Scan(&count))
+				require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT count(*) FROM pool_configuration_assignment WHERE device_id=$1 AND target_kind='hashboard' AND version=1 AND retired_at IS NOT NULL`, f.target.DeviceID).Scan(&count))
 				require.Equal(t, 1, count)
 			}
 		})
@@ -468,7 +468,7 @@ func TestActivationPoolHandoffRollsBackRetirementAndRetries(t *testing.T) {
 	got, err = service.GetBoardAssignments(ctx, "", poolconfigurations.BoardSelection{HashboardIDs: boards})
 	require.NoError(t, err)
 	require.Equal(t, config.ID, got.Assignments[0].ConfigurationID)
-	snapshot, err := sqlc.New(f.conn).GetAdoptedPoolBoardSnapshot(ctx, sqlc.GetAdoptedPoolBoardSnapshotParams{OrganizationID: f.target.OrganizationID, TargetID: got.Assignments[0].InstallationID})
+	snapshot, err := sqlc.New(f.conn).GetAdoptedPoolBoardSnapshot(ctx, sqlc.GetAdoptedPoolBoardSnapshotParams{OrganizationID: f.target.OrganizationID, TargetID: got.Assignments[0].HashboardID})
 	require.NoError(t, err)
 	slots, err := poolconfigurations.DecodeSlots(snapshot)
 	require.NoError(t, err)
@@ -740,7 +740,7 @@ func TestActivationPoolHandoffVerifiesOnlyFreshReadback(t *testing.T) {
 				require.Len(t, got.Assignments, 1)
 				require.Equal(t, want, got.Assignments[0].State)
 				var verified bool
-				require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT last_verified_at IS NOT NULL FROM pool_configuration_observation WHERE target_kind='hashboard_installation' AND target_id=$1`, got.Assignments[0].InstallationID).Scan(&verified))
+				require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT last_verified_at IS NOT NULL FROM pool_configuration_observation WHERE target_kind='hashboard' AND target_id=$1`, got.Assignments[0].HashboardID).Scan(&verified))
 				require.Equal(t, want == "verified", verified)
 			}
 			assertState("applied_unverified")
@@ -801,7 +801,7 @@ func TestActivationPoolHandoffRevalidatesAfterReleasingObservationLocks(t *testi
 			require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT retired_at IS NOT NULL FROM pool_configuration_assignment WHERE device_id=$1 AND target_kind='device'`, f.target.DeviceID).Scan(&retired))
 			require.False(t, retired)
 			var adopted int
-			require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT count(*) FROM pool_configuration_assignment WHERE device_id=$1 AND target_kind='hashboard_installation'`, f.target.DeviceID).Scan(&adopted))
+			require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT count(*) FROM pool_configuration_assignment WHERE device_id=$1 AND target_kind='hashboard'`, f.target.DeviceID).Scan(&adopted))
 			require.Zero(t, adopted)
 		})
 	}
@@ -823,7 +823,7 @@ func TestActivationPoolHandoffCommitFailurePreservesEvidence(t *testing.T) {
 	require.False(t, retired)
 	require.False(t, completed)
 	var adopted int
-	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT count(*) FROM pool_configuration_assignment WHERE device_id=$1 AND target_kind='hashboard_installation'`, f.target.DeviceID).Scan(&adopted))
+	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT count(*) FROM pool_configuration_assignment WHERE device_id=$1 AND target_kind='hashboard'`, f.target.DeviceID).Scan(&adopted))
 	require.Zero(t, adopted)
 	_, err = f.conn.ExecContext(ctx, `DROP TRIGGER reject_handoff_commit ON mining_group_pool_handoff; DROP FUNCTION reject_handoff_commit()`)
 	require.NoError(t, err)

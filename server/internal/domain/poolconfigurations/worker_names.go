@@ -104,7 +104,7 @@ func (s *Service) ReviewBoardWorkerNames(ctx context.Context, selection BoardSel
 		targets := make([]AssignmentTarget, len(rows))
 		names := make(map[AssignmentTarget]string, len(rows))
 		for i, row := range rows {
-			targets[i] = AssignmentTarget{Kind: TargetInstallation, ID: row.InstallationID, DeviceID: row.DeviceID}
+			targets[i] = AssignmentTarget{Kind: TargetHashboard, ID: row.HashboardID, DeviceID: row.DeviceID}
 			name, err := options.Name(row.MacAddress)
 			if err != nil {
 				return nil, nil, err
@@ -142,10 +142,10 @@ func (s *Service) reviewWorkerNames(ctx context.Context, resolve workerNameResol
 		if err != nil {
 			return nil, err
 		}
-		var deviceIDs, installationIDs []int64
+		var deviceIDs, hashboardIDs []int64
 		for _, target := range targets {
-			if target.Kind == TargetInstallation {
-				installationIDs = append(installationIDs, target.ID)
+			if target.Kind == TargetHashboard {
+				hashboardIDs = append(hashboardIDs, target.ID)
 			} else {
 				deviceIDs = append(deviceIDs, target.ID)
 			}
@@ -160,19 +160,19 @@ func (s *Service) reviewWorkerNames(ctx context.Context, resolve workerNameResol
 				byTarget[AssignmentTarget{Kind: TargetDevice, ID: a.TargetID}] = a
 			}
 		}
-		if len(installationIDs) > 0 {
-			assignments, err := q.ListPoolConfigurationAssignmentsForBoards(ctx, sqlc.ListPoolConfigurationAssignmentsForBoardsParams{OrganizationID: p.Scope.OrganizationID, InstallationIds: installationIDs})
+		if len(hashboardIDs) > 0 {
+			assignments, err := q.ListPoolConfigurationAssignmentsForBoards(ctx, sqlc.ListPoolConfigurationAssignmentsForBoardsParams{OrganizationID: p.Scope.OrganizationID, HashboardIds: hashboardIDs})
 			if err != nil {
 				return nil, err
 			}
 			for _, a := range assignments {
-				byTarget[AssignmentTarget{Kind: TargetInstallation, ID: a.TargetID}] = sqlc.ListPoolConfigurationAssignmentsForDevicesRow(a)
+				byTarget[AssignmentTarget{Kind: TargetHashboard, ID: a.TargetID}] = sqlc.ListPoolConfigurationAssignmentsForDevicesRow(a)
 			}
 		}
 		groups := map[string][]AssignmentTarget{}
 		for _, target := range targets {
 			assignment, ok := byTarget[AssignmentTarget{Kind: target.Kind, ID: target.ID}]
-			if ok && (assignment.ConfigurationID == "" || assignment.RetiredAt.Valid) && assignment.WorkerNameSet && sameWorkerName(assignment.WorkerName, desired[target]) && (target.Kind != TargetInstallation || assignment.WorkerNameMode == mode) {
+			if ok && (assignment.ConfigurationID == "" || assignment.RetiredAt.Valid) && assignment.WorkerNameSet && sameWorkerName(assignment.WorkerName, desired[target]) && (target.Kind != TargetHashboard || assignment.WorkerNameMode == mode) {
 				continue
 			}
 			if !ok || assignment.ConfigurationID == "" || assignment.RetiredAt.Valid {
@@ -196,7 +196,7 @@ func (s *Service) reviewWorkerNames(ctx context.Context, resolve workerNameResol
 			}
 			selected := make([]AssignmentTarget, 0, len(groups[id]))
 			for _, target := range groups[id] {
-				if assignment := byTarget[AssignmentTarget{Kind: target.Kind, ID: target.ID}]; assignment.WorkerNameSet && sameWorkerName(assignment.WorkerName, desired[target]) && (target.Kind != TargetInstallation || assignment.WorkerNameMode == mode) {
+				if assignment := byTarget[AssignmentTarget{Kind: target.Kind, ID: target.ID}]; assignment.WorkerNameSet && sameWorkerName(assignment.WorkerName, desired[target]) && (target.Kind != TargetHashboard || assignment.WorkerNameMode == mode) {
 					retry, err := workerNameRetryEligible(ctx, q, p.Scope, target, config.RevisionID, desired[target])
 					if err != nil {
 						return nil, err

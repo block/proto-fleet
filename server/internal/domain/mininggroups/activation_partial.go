@@ -128,7 +128,7 @@ func (s *Service) finishPendingActivationPlacement(ctx context.Context, orgID, d
 				}
 				valid = append(valid, activationPoolIdentity{HashboardID: board.HashboardID, MAC: board.MacAddress, Serial: board.Serial, AccountID: board.AccountID, Revision: board.Revision})
 			}
-			boards, _, err := activationPoolPlacements(ctx, q, row, valid)
+			boards, _, err := activationPoolPlacements(ctx, q, row, valid, time.Time{})
 			if err != nil {
 				return err
 			}

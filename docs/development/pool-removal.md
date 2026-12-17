@@ -25,10 +25,10 @@ serialized because their implementation may change fallback pools.
 ## Durability and recovery
 
 Each target has a removal review bound to the actor, organization/account,
-assignment generation, and current physical installation/route. Reviews expire
+assignment generation, and current physical board/route. Reviews expire
 after fifteen minutes. One password verification authorizes the exact reviewed selection,
 bound to the initiating session and current credentials. Each confirmation still
-rechecks permissions and physical identity. Module selections resolve to physical installations through the
+rechecks permissions and physical identity. Module selections resolve to physical boards through the
 existing assignment selector; future occupants never inherit removal requests.
 
 Removal uses the shared pool configuration review, operation, and target records.
@@ -184,7 +184,7 @@ keeps the Fleet assignment and the workflow reservation in place.
 
 Only successful verification retires the Fleet assignment. The completed operation target
 retains pool-free intent for that exact retired assignment generation and physical
-installation, so later library edits do not restore pools. Explicit reassignment
+board, so later library edits do not restore pools. Explicit reassignment
 replaces this intent and can move the board back into a configured group. Unused
 Fleet-managed groups are then removed. Module removal progresses one board at a
 time. The dialog polls accepted work and automatically submits the remaining

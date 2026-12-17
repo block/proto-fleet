@@ -85,9 +85,9 @@ it.each(["failure", "missing"])(
 it.each(["account", "route", "disabled", "session", "clear"])(
   "invalidates old readings on a %s change, ignores the prior response, and reads again",
   async (change) => {
-    const board = create(EquipmentAssignmentSchema, { installationId: 101n, deviceId: 1n });
+    const board = create(EquipmentAssignmentSchema, { hashboardId: 101n, deviceId: 1n });
     const initial = { accountId: "account-a", assignments: [board], enabled: true };
-    const key = "hashboard_installation:101";
+    const key = "hashboard:101";
     const { result, rerender } = renderHook(
       ({ accountId, assignments, enabled }) => useDevicePoolReadings(client, accountId, assignments, enabled),
       { initialProps: initial },
@@ -122,7 +122,7 @@ it.each(["account", "route", "disabled", "session", "clear"])(
     // A disabled or cleared target has no read until it returns. The other changes read immediately.
     const readsNow = change !== "disabled" && change !== "clear";
     if (readsNow) await waitFor(() => expect(result.current.readings[key]?.state).toBe("different"));
-    await act(async () => old.resolve(reply([{ kind: "hashboard_installation", targetId: 101n }])));
+    await act(async () => old.resolve(reply([{ kind: "hashboard", targetId: 101n }])));
     expect(result.current.readings[key]?.state).toBe(readsNow ? "different" : undefined);
     if (!readsNow) {
       rerender(initial);
@@ -161,7 +161,7 @@ it("keeps successful siblings while marking the failed target unavailable", asyn
 it("batches assigned and unassigned boards and deduplicates targets", async () => {
   readDevicePools.mockResolvedValue({ readings: [] });
   const boards = Array.from({ length: 150 }, (_, i) =>
-    create(EquipmentAssignmentSchema, { deviceId: 1n, installationId: BigInt(i + 1) }),
+    create(EquipmentAssignmentSchema, { deviceId: 1n, hashboardId: BigInt(i + 1) }),
   );
   const assignments = [
     ...boards,
@@ -174,7 +174,7 @@ it("batches assigned and unassigned boards and deduplicates targets", async () =
   expect(readDevicePools.mock.calls[0][0].accountId).toBe("account");
   expect(readDevicePools.mock.calls[0][0].targets).toHaveLength(151);
   expect(result.current.readings["device:2"]?.state).toBe("unavailable");
-  expect(result.current.readings["hashboard_installation:1"].state).toBe("unavailable");
+  expect(result.current.readings["hashboard:1"].state).toBe("unavailable");
 });
 
 it("chunks larger selections at 500 targets and preserves successful batches", async () => {
@@ -187,7 +187,7 @@ it("chunks larger selections at 500 targets and preserves successful batches", a
     }))
     .mockRejectedValueOnce(new Error("offline"));
   const assignments = Array.from({ length: 501 }, (_, i) =>
-    create(EquipmentAssignmentSchema, { deviceId: 1n, installationId: BigInt(i + 1) }),
+    create(EquipmentAssignmentSchema, { deviceId: 1n, hashboardId: BigInt(i + 1) }),
   );
   const { result } = renderHook(() => useDevicePoolReadings(client, "", assignments, true));
   await waitFor(() => expect(Object.keys(result.current.readings)).toHaveLength(501));

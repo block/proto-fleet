@@ -74,7 +74,7 @@ func (q *Queries) GetPoolEquipmentMinerOwner(ctx context.Context, arg GetPoolEqu
 	return i, err
 }
 
-const listPoolEquipmentInstallations = `-- name: ListPoolEquipmentInstallations :many
+const listPoolEquipmentBoards = `-- name: ListPoolEquipmentBoards :many
 SELECT i.id,i.module_id,i.hashboard_id,COALESCE(owner.subclient_id,owner.client_id,0)::bigint AS account_id,COALESCE(owner.revision,0)::bigint AS revision FROM hashboard_installation i
 JOIN hashboard h ON h.id=i.hashboard_id
 JOIN container_module m ON m.id=i.module_id JOIN container_tank t ON t.id=m.tank_id
@@ -82,20 +82,20 @@ JOIN device d ON d.id=t.device_id
 JOIN hashboard_slot s ON s.module_id=i.module_id AND s.position=i.position AND s.hashboard_id=i.hashboard_id
 LEFT JOIN hosted_account_asset owner ON owner.organization_id=h.org_id AND owner.kind=7 AND owner.asset_id=h.id
 WHERE h.org_id=$1 AND d.org_id=$1
- AND i.id=ANY($2::bigint[]) AND d.id=$3 AND i.device_id=$3
+ AND i.hashboard_id=ANY($2::bigint[]) AND d.id=$3 AND i.device_id=$3
  AND i.removed_at IS NULL AND m.retired_at IS NULL AND t.present AND d.deleted_at IS NULL
  AND s.occupancy='occupied' AND s.unavailable_reason='' AND i.site_id IS NOT DISTINCT FROM d.site_id
 ORDER BY i.id
 FOR SHARE OF i,h,m,t,s
 `
 
-type ListPoolEquipmentInstallationsParams struct {
-	OrgID           int64
-	InstallationIds []int64
-	DeviceID        int64
+type ListPoolEquipmentBoardsParams struct {
+	OrgID        int64
+	HashboardIds []int64
+	DeviceID     int64
 }
 
-type ListPoolEquipmentInstallationsRow struct {
+type ListPoolEquipmentBoardsRow struct {
 	ID          int64
 	ModuleID    int64
 	HashboardID int64
@@ -103,15 +103,15 @@ type ListPoolEquipmentInstallationsRow struct {
 	Revision    int64
 }
 
-func (q *Queries) ListPoolEquipmentInstallations(ctx context.Context, arg ListPoolEquipmentInstallationsParams) ([]ListPoolEquipmentInstallationsRow, error) {
-	rows, err := q.query(ctx, q.listPoolEquipmentInstallationsStmt, listPoolEquipmentInstallations, arg.OrgID, pq.Array(arg.InstallationIds), arg.DeviceID)
+func (q *Queries) ListPoolEquipmentBoards(ctx context.Context, arg ListPoolEquipmentBoardsParams) ([]ListPoolEquipmentBoardsRow, error) {
+	rows, err := q.query(ctx, q.listPoolEquipmentBoardsStmt, listPoolEquipmentBoards, arg.OrgID, pq.Array(arg.HashboardIds), arg.DeviceID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListPoolEquipmentInstallationsRow
+	var items []ListPoolEquipmentBoardsRow
 	for rows.Next() {
-		var i ListPoolEquipmentInstallationsRow
+		var i ListPoolEquipmentBoardsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.ModuleID,

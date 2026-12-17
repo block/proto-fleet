@@ -145,7 +145,7 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 					}
 					return nil
 				}
-				boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: p.Scope.OrganizationID, InstallationIds: []int64{target.ID}})
+				boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: p.Scope.OrganizationID, HashboardIds: []int64{target.ID}})
 				if err != nil {
 					return err
 				}
@@ -270,7 +270,7 @@ func (c *Checker) expectedPools(ctx context.Context, q sqlc.Querier, p poolconfi
 	if err != nil {
 		return nil, nil, err
 	}
-	if target.Kind == poolconfigurations.TargetInstallation && !a.OperationID.Valid {
+	if target.Kind == poolconfigurations.TargetHashboard && !a.OperationID.Valid {
 		frozen, err := q.GetAdoptedPoolBoardSnapshot(ctx, sqlc.GetAdoptedPoolBoardSnapshotParams{OrganizationID: p.Scope.OrganizationID, TargetID: target.ID})
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, nil, err

@@ -14,7 +14,7 @@ SELECT 'legacy_board_intent'::text AS kind,i.hashboard_id::text AS source_id,i.d
  'Legacy board intent has no canonical effective state.'::text AS reason
 FROM hashboard_pool_intent i
 WHERE i.organization_id=$1 AND NOT EXISTS(
- SELECT 1 FROM pool_configuration_board_intent p WHERE p.organization_id=i.organization_id AND p.installation_id=i.installation_id
+ SELECT 1 FROM pool_configuration_board_intent p WHERE p.organization_id=i.organization_id AND p.hashboard_id=i.hashboard_id
 )
 UNION ALL
 SELECT 'controller_binding',s.device_id::text||':'||binding.key,s.device_id,
@@ -40,10 +40,10 @@ JOIN LATERAL (
  SELECT t.group_snapshot_id FROM pool_configuration_operation_target t
  WHERE t.organization_id=a.organization_id AND t.target_kind=a.target_kind AND t.target_id=a.target_id
   AND t.group_snapshot_id IS NOT NULL AND t.physical_attempt_id IS NOT NULL
- ORDER BY t.assignment_version DESC LIMIT 1
+ ORDER BY t.updated_at DESC,t.assignment_version DESC LIMIT 1
 ) attempted ON true
-LEFT JOIN pool_configuration_board_intent p ON p.organization_id=a.organization_id AND p.installation_id=a.target_id
-WHERE a.organization_id=$1 AND a.target_kind='hashboard_installation' AND a.retired_at IS NULL
+LEFT JOIN pool_configuration_board_intent p ON p.organization_id=a.organization_id AND p.hashboard_id=a.target_id
+WHERE a.organization_id=$1 AND a.target_kind='hashboard' AND a.retired_at IS NULL
  AND p.group_snapshot_id IS DISTINCT FROM attempted.group_snapshot_id
 UNION ALL
 SELECT 'legacy_library',p.id::text,0::bigint,'Operator library source has not been imported at its current version.'

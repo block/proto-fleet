@@ -63,12 +63,12 @@ func (s *Service) ReviewBoardRemoval(ctx context.Context, q sqlc.Querier, p pool
 	if err := s.overlayClearedIntents(ctx, q, row, desired, nil); err != nil {
 		return err
 	}
-	boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: p.Scope.OrganizationID, InstallationIds: []int64{target.ID}})
+	boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: p.Scope.OrganizationID, HashboardIds: []int64{target.ID}})
 	if err != nil {
 		return err
 	}
 	if len(boards) != 1 || !boards[0].Ready || boards[0].DeviceID != target.DeviceID {
-		return fleeterror.NewFailedPreconditionError("board installation is unavailable")
+		return fleeterror.NewFailedPreconditionError("hashboard is unavailable")
 	}
 	desired[boards[0].MacAddress] = poolconfigurations.ClearedPoolIntent(p.Scope.AccountID)
 	snapshot, err := s.plannerSnapshot(ctx, q, row, observed, desired)
@@ -237,13 +237,13 @@ func (s *Service) overlayClearedIntents(ctx context.Context, q sqlc.Querier, row
 	if len(ids) == 0 {
 		return nil
 	}
-	boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: row.OrganizationID, InstallationIds: ids})
+	boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: row.OrganizationID, HashboardIds: ids})
 	if err != nil {
 		return err
 	}
-	byInstallation := make(map[int64]sqlc.ListPoolSelectionBoardsRow, len(boards))
+	byBoard := make(map[int64]sqlc.ListPoolSelectionBoardsRow, len(boards))
 	for _, board := range boards {
-		byInstallation[board.InstallationID] = board
+		byBoard[board.HashboardID] = board
 	}
 	for _, r := range removals {
 		var saved poolapplications.Binding
@@ -256,12 +256,12 @@ func (s *Service) overlayClearedIntents(ctx context.Context, q sqlc.Querier, row
 			}
 			return fmt.Errorf("cleared board identity changed")
 		}
-		board, found := byInstallation[r.TargetID]
+		board, found := byBoard[r.TargetID]
 		if !found || board.DeviceID != row.DeviceID || board.MacAddress != saved.Board.MAC {
 			if r.State == removalCompleted {
 				continue
 			}
-			return fmt.Errorf("cleared board installation changed")
+			return fmt.Errorf("cleared board moved")
 		}
 		if (r.PhysicalAttemptID == row.AttemptID || slices.Contains(affected, r.MacAddress)) && !board.Ready {
 			return fmt.Errorf("cleared board inventory is stale")

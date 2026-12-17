@@ -11,7 +11,7 @@ import type {
 import { useFleetStore } from "@/protoFleet/store";
 
 export const poolTargetKey = (a: EquipmentAssignment) =>
-  `${a.installationId ? "hashboard_installation" : "device"}:${a.installationId || a.deviceId}`;
+  `${a.hashboardId ? "hashboard" : "device"}:${a.hashboardId || a.deviceId}`;
 
 type PoolReading = CheckConfigurationResponse & { failed?: boolean; observationAtStart?: Timestamp };
 

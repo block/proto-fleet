@@ -53,6 +53,10 @@ type Querier interface {
 	// forced termination. Zero-row return lets the caller route active,
 	// in-flight, and already-terminal cases.
 	AdminTerminateCurtailmentEvent(ctx context.Context, arg AdminTerminateCurtailmentEventParams) (CurtailmentEvent, error)
+	// A board target belongs to one durable board. Activation can replace that
+	// board's own generation only when it was retired before the source container
+	// assignment was saved. A later board change wins.
+	AdoptActivationPoolBoardAssignment(ctx context.Context, arg AdoptActivationPoolBoardAssignmentParams) (int64, error)
 	// Eligibility was checked under the maintenance source locks. Join the durable
 	// source mapping once and never fire insert triggers for idempotent reruns.
 	AdoptLegacyPoolBoardAssignments(ctx context.Context, arg AdoptLegacyPoolBoardAssignmentsParams) ([]AdoptLegacyPoolBoardAssignmentsRow, error)
@@ -1176,7 +1180,8 @@ type Querier interface {
 	GetPermissionsByKeys(ctx context.Context, keys []string) ([]Permission, error)
 	GetPool(ctx context.Context, arg GetPoolParams) (Pool, error)
 	GetPoolAssignmentDevice(ctx context.Context, arg GetPoolAssignmentDeviceParams) (int64, error)
-	GetPoolAssignmentInstallation(ctx context.Context, arg GetPoolAssignmentInstallationParams) (int64, error)
+	// The board may be in any module or slot of the controller.
+	GetPoolAssignmentHashboard(ctx context.Context, arg GetPoolAssignmentHashboardParams) (int64, error)
 	GetPoolConfiguration(ctx context.Context, arg GetPoolConfigurationParams) (GetPoolConfigurationRow, error)
 	GetPoolConfigurationAssignment(ctx context.Context, arg GetPoolConfigurationAssignmentParams) (GetPoolConfigurationAssignmentRow, error)
 	GetPoolConfigurationImport(ctx context.Context, arg GetPoolConfigurationImportParams) (PoolConfigurationImport, error)
@@ -1231,8 +1236,9 @@ type Querier interface {
 	GetRepairTicketMetadata(ctx context.Context, arg GetRepairTicketMetadataParams) ([]GetRepairTicketMetadataRow, error)
 	// The configuration the outgoing board is currently running, read before the
 	// replacement clears its allocation. A suggested replacement exists only for a
-	// vanished board, and when inventory closes that board's installation it also
-	// retires its pool assignment (hashboards.go RetirePoolConfigurationEquipmentAssignments),
+	// vanished board, and when inventory closes that board's installation without
+	// another one on the controller it also retires its pool assignment
+	// (hashboards.go RetirePoolConfigurationEquipmentAssignments),
 	// so the current configuration is usually already retired by confirmation time.
 	// Match the live assignment, or a retired one that inventory retired no earlier
 	// than it closed the installation: the installation's removed_at is stamped with
@@ -1249,11 +1255,10 @@ type Querier interface {
 	// Inheriting that one would enqueue a transition the pool worker cannot apply
 	// (GetPoolConfigurationRevision requires the configuration belong to the current
 	// owner), so match ownership the same way and fall back to the owner default.
-	// Resolve the board's single latest installation first, then read only its
-	// assignment. A board that vanished and returned has a newer installation; if the
-	// board was explicitly unassigned since, that latest installation has no eligible
-	// assignment and nothing is inherited. Scanning every historical installation
-	// would otherwise resurrect an obsolete configuration from a superseded one.
+	// Use the board's single latest installation for the retirement boundary. A board
+	// that vanished and returned has a newer installation; if the board was explicitly
+	// unassigned since, its assignment is retired before that installation closed and
+	// nothing is inherited.
 	GetReplacedHashboardPoolConfiguration(ctx context.Context, arg GetReplacedHashboardPoolConfigurationParams) (GetReplacedHashboardPoolConfigurationRow, error)
 	GetReportingAuthority(ctx context.Context, arg GetReportingAuthorityParams) (HostedReportingAuthority, error)
 	GetReportingFact(ctx context.Context, arg GetReportingFactParams) (HostedReportingFact, error)
@@ -1319,12 +1324,15 @@ type Querier interface {
 	// 'canceled' (operator canceled the remaining updates) or 'skipped' (a caller
 	// settled them without updating, with its note).
 	HaltFirmwareRolloutDevices(ctx context.Context, arg HaltFirmwareRolloutDevicesParams) error
-	// Include retired rows: activation must not overwrite an earlier assignment generation.
-	HasActivationPoolInstallationAssignments(ctx context.Context, arg HasActivationPoolInstallationAssignmentsParams) (bool, error)
+	// Include retired rows: activation must not overwrite an earlier assignment
+	// generation, except one retired before the source container assignment was saved.
+	HasActivationPoolBoardAssignments(ctx context.Context, arg HasActivationPoolBoardAssignmentsParams) (bool, error)
 	HasBlockedTelemetrySeedRecovery(ctx context.Context) (bool, error)
 	// Stale telemetry alone is not evidence of removal. Match the exact saved
-	// installation, controller and MAC without imposing a freshness requirement.
+	// board, controller and MAC without imposing a freshness requirement.
 	HasDetachedHashboardPoolIntents(ctx context.Context, arg HasDetachedHashboardPoolIntentsParams) (bool, error)
+	// A board intent stays attached while the board is installed on its controller,
+	// in any module or slot.
 	HasDetachedPoolGroupIntents(ctx context.Context, arg HasDetachedPoolGroupIntentsParams) (bool, error)
 	HasDueTelemetrySeedRecovery(ctx context.Context) (bool, error)
 	HasHostedAccountHostAuthority(ctx context.Context, arg HasHostedAccountHostAuthorityParams) (bool, error)
@@ -1333,6 +1341,8 @@ type Querier interface {
 	HasPendingContainerCommand(ctx context.Context, arg HasPendingContainerCommandParams) (bool, error)
 	HasPendingDefaultReturnPoolPolicy(ctx context.Context, arg HasPendingDefaultReturnPoolPolicyParams) (sql.NullBool, error)
 	HasPendingMiningGroupPoolHandoff(ctx context.Context, arg HasPendingMiningGroupPoolHandoffParams) (bool, error)
+	// A whole-container assignment replaces the assignments of boards that are no
+	// longer installed on the controller, so those boards do not conflict.
 	HasPoolAssignmentKindConflict(ctx context.Context, arg HasPoolAssignmentKindConflictParams) (bool, error)
 	HasPoolConfigurationCutover(ctx context.Context, organizationID int64) (bool, error)
 	// Confirmation holds the review lock and checks replay/expiry first. Use that
@@ -1441,6 +1451,7 @@ type Querier interface {
 	IsDeletionUnpairIdentityCurrent(ctx context.Context, arg IsDeletionUnpairIdentityCurrentParams) (bool, error)
 	IsDeviceWriteFenceDrained(ctx context.Context, arg IsDeviceWriteFenceDrainedParams) (bool, error)
 	IsFleetNodeHAStandby(ctx context.Context, arg IsFleetNodeHAStandbyParams) (bool, error)
+	IsHashboardInstalledOnDevice(ctx context.Context, arg IsHashboardInstalledOnDeviceParams) (bool, error)
 	// PSU samples belong to the module, at their own time rather than the board frame time.
 	IsHostedAccountModuleSampleAuthorized(ctx context.Context, arg IsHostedAccountModuleSampleAuthorizedParams) (bool, error)
 	// Filter by identity and status before the retirement join so the existence
@@ -1954,11 +1965,6 @@ type Querier interface {
 	ListPendingPoolLifecycleTransitions(ctx context.Context) ([]PoolLifecycleTransition, error)
 	ListPermissions(ctx context.Context) ([]Permission, error)
 	ListPoolAffectedBoards(ctx context.Context, arg ListPoolAffectedBoardsParams) ([]ListPoolAffectedBoardsRow, error)
-	// Called around accepted inventory reconciliation under its organization lock.
-	// Include incoming module identities so a destination poll also invalidates
-	// assignments left behind on the source controller. Telemetry timestamps are
-	// deliberately absent: only a physical change ends the assignment generation.
-	ListPoolAssignmentPhysicalBindings(ctx context.Context, arg ListPoolAssignmentPhysicalBindingsParams) ([]ListPoolAssignmentPhysicalBindingsRow, error)
 	ListPoolBoardAssignments(ctx context.Context, arg ListPoolBoardAssignmentsParams) ([]ListPoolBoardAssignmentsRow, error)
 	ListPoolConfigurationAssignments(ctx context.Context, arg ListPoolConfigurationAssignmentsParams) ([]PoolConfigurationAssignment, error)
 	ListPoolConfigurationAssignmentsForBoards(ctx context.Context, arg ListPoolConfigurationAssignmentsForBoardsParams) ([]ListPoolConfigurationAssignmentsForBoardsRow, error)
@@ -1979,12 +1985,13 @@ type Querier interface {
 	// automatic adoption when hardware is recalled or returns to a previous owner.
 	ListPoolDeviceImportSources(ctx context.Context, orgID int64) ([]ListPoolDeviceImportSourcesRow, error)
 	ListPoolEquipmentAssignments(ctx context.Context, arg ListPoolEquipmentAssignmentsParams) ([]ListPoolEquipmentAssignmentsRow, error)
+	ListPoolEquipmentBoards(ctx context.Context, arg ListPoolEquipmentBoardsParams) ([]ListPoolEquipmentBoardsRow, error)
 	ListPoolEquipmentIdentities(ctx context.Context, arg ListPoolEquipmentIdentitiesParams) ([]ListPoolEquipmentIdentitiesRow, error)
-	ListPoolEquipmentInstallations(ctx context.Context, arg ListPoolEquipmentInstallationsParams) ([]ListPoolEquipmentInstallationsRow, error)
 	ListPoolEquipmentModuleOwners(ctx context.Context, arg ListPoolEquipmentModuleOwnersParams) ([]ListPoolEquipmentModuleOwnersRow, error)
 	ListPoolGroupAttemptTargets(ctx context.Context, arg ListPoolGroupAttemptTargetsParams) ([]ListPoolGroupAttemptTargetsRow, error)
 	// An admitted operation overlays retained effects only while it is applying.
 	// A later rejected/pending/failed request cannot erase previously applied intent.
+	// Use the board's current installation on the controller, else its latest one there.
 	ListPoolGroupIntents(ctx context.Context, arg ListPoolGroupIntentsParams) ([]ListPoolGroupIntentsRow, error)
 	ListPoolGroupWork(ctx context.Context, arg ListPoolGroupWorkParams) ([]ListPoolGroupWorkRow, error)
 	ListPoolImportControllerBindings(ctx context.Context, organizationID int64) ([]ListPoolImportControllerBindingsRow, error)
@@ -2549,7 +2556,8 @@ type Querier interface {
 	PreserveFirmwareRolloutRetryBaselines(ctx context.Context, rolloutID int64) error
 	// Called only while admitting new intent or settling an interrupted workflow
 	// after all controller work is known to be terminal.
-	// A new board/installation never inherits the previous occupant's intent.
+	// A new board never inherits the previous occupant's intent. A module or slot
+	// change of the same board on this controller keeps the intent.
 	PruneDetachedHashboardPoolIntents(ctx context.Context, arg PruneDetachedHashboardPoolIntentsParams) error
 	PruneDetachedPoolGroupIntents(ctx context.Context, arg PruneDetachedPoolGroupIntentsParams) error
 	// Retention: reclaims the org's expired windows (ends_at <= now) that ended before the cutoff,
@@ -2831,6 +2839,9 @@ type Querier interface {
 	// Called with a settled controller observation or a successful configuration
 	// receipt, before operation outcomes change. Never invent a successful attempt.
 	RetainAppliedPoolGroupIntents(ctx context.Context, arg RetainAppliedPoolGroupIntentsParams) error
+	// A whole-container assignment retires the assignments of boards that are no
+	// longer installed on the controller. Installed boards still conflict.
+	RetireAbsentPoolBoardAssignments(ctx context.Context, arg RetireAbsentPoolBoardAssignmentsParams) error
 	// Detach changed placements before inserting their replacements, including swaps.
 	// Identity rows survive retirement; a returning PSU reuses its original ID.
 	RetireContainerModules(ctx context.Context, arg RetireContainerModulesParams) error
@@ -2842,6 +2853,9 @@ type Querier interface {
 	// Explicit lifecycle action. The caller retains inventory/deletion locks and
 	// commits retirement and supersession with the physical change. Never erase
 	// the device-write journal: superseding intent is not proof of physical drain.
+	// A listed board's assignment is retired only when the board is installed on
+	// another controller. Module identity, module or slot changes on the same
+	// controller keep it, and so does a board that is absent from inventory.
 	RetirePoolConfigurationEquipmentAssignments(ctx context.Context, arg RetirePoolConfigurationEquipmentAssignmentsParams) error
 	RetryCurtailmentAutomationExecution(ctx context.Context, arg RetryCurtailmentAutomationExecutionParams) error
 	RetryHostedReportQueueNotification(ctx context.Context, arg RetryHostedReportQueueNotificationParams) (int64, error)
@@ -2916,6 +2930,7 @@ type Querier interface {
 	// Policy ordering uses save time after serialization locks, not transaction start.
 	// Explicitly returning retired equipment must not resurrect its former intent
 	// while the new reviewed operation is pending or if admission later fails.
+	// A retired board row takes the board's current controller.
 	SetPoolConfigurationAssignment(ctx context.Context, arg SetPoolConfigurationAssignmentParams) (PoolConfigurationAssignment, error)
 	SetPoolConfigurationCurrentRevision(ctx context.Context, arg SetPoolConfigurationCurrentRevisionParams) (PoolConfiguration, error)
 	SetPoolConfigurationDefault(ctx context.Context, arg SetPoolConfigurationDefaultParams) error

@@ -104,11 +104,9 @@ export const RemoveConfigurationDialog = ({
     assignments
       .filter((a) => a.configurationId)
       .map((a) => ({
-        label: a.installationId
-          ? `Hashboard ${a.macAddress || a.hashboardId || a.installationId}`
-          : a.deviceName || a.deviceIdentifier,
-        kind: a.installationId ? "hashboard_installation" : "device",
-        targetId: String(a.installationId || a.deviceId),
+        label: a.hashboardId ? `Hashboard ${a.macAddress || a.hashboardId}` : a.deviceName || a.deviceIdentifier,
+        kind: a.hashboardId ? "hashboard" : "device",
+        targetId: String(a.hashboardId || a.deviceId),
       })),
   );
   const load = useCallback(
@@ -321,7 +319,7 @@ export const RemoveConfigurationDialog = ({
             ) : null}
             {r?.state === "reviewed" && !r.clearSupported && !keep ? (
               <p>
-                {r.target?.kind === "hashboard_installation"
+                {r.target?.kind === "hashboard"
                   ? "The controller’s current software does not support verified pool clearing for selected hashboards."
                   : "Clearing all pools isn’t supported through Fleet for this equipment or firmware."}{" "}
                 Select “Keep the device’s current pool settings” to remove only the Fleet assignment.

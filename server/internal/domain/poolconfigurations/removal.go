@@ -39,7 +39,7 @@ func (s *Service) removalPrincipal(ctx context.Context, accountID string) (Princ
 }
 
 func (s *Service) ReviewRemoval(ctx context.Context, accountID string, target AssignmentTarget) (Removal, error) {
-	if target.ID <= 0 || (target.Kind != TargetDevice && target.Kind != TargetInstallation) {
+	if target.ID <= 0 || (target.Kind != TargetDevice && target.Kind != TargetHashboard) {
 		return Removal{}, fleeterror.NewInvalidArgumentError("select valid equipment")
 	}
 	p, manager, err := s.removalPrincipal(ctx, accountID)

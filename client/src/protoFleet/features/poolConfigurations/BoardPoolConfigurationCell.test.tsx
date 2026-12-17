@@ -19,10 +19,10 @@ it.each([
   ["uncertain", "Not verified"],
 ])("aggregates a cleared board with a %s board as %s", (state, expected) => {
   const boards = [
-    create(EquipmentAssignmentSchema, { moduleId: 1n, installationId: 1n, state: "cleared" }),
+    create(EquipmentAssignmentSchema, { moduleId: 1n, hashboardId: 1n, state: "cleared" }),
     create(EquipmentAssignmentSchema, {
       moduleId: 1n,
-      installationId: 2n,
+      hashboardId: 2n,
       configurationId: state === "cleared" ? "" : "configured",
       state,
     }),

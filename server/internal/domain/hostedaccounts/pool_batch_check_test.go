@@ -60,7 +60,7 @@ func TestReadDevicePoolsObservesControllerOnceFor150Boards(t *testing.T) {
 	macs := make([]string, len(boards))
 	for i, board := range boards {
 		require.True(t, board.Ready, fmt.Sprintf("board %d must be readable", board.InstallationID))
-		targets[i] = poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: board.InstallationID}
+		targets[i] = poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: board.HashboardID}
 		macs[i] = board.MacAddress
 	}
 	device := &poolContainer{result: sdk.MiningGroupResult{Supported: true, Enabled: true, Groups: []sdk.MiningGroup{{MACs: macs, Pools: []sdk.MiningGroupPool{{URL: "stratum+tcp://pool.example", Username: "payout.worker", Enabled: true}}}}}}
@@ -91,7 +91,7 @@ func TestReadDevicePoolsObservesControllerOnceFor150Boards(t *testing.T) {
 	}
 	require.Equal(t, 2, counts["db.ListPoolEquipmentModuleOwners"], "once per authorization pass")
 	require.Equal(t, 2, counts["db.ListActivePoolAssignmentsForTargets"], "once per authorization pass")
-	require.Equal(t, 2, counts["db.ListPoolEquipmentInstallations"], "lock all selected installations in each pass")
+	require.Equal(t, 2, counts["db.ListPoolEquipmentBoards"], "lock all selected installations in each pass")
 	require.Zero(t, counts["db.GetPoolConfigurationAssignment"], "no per-board assignment queries")
 	require.Zero(t, counts["db.GetPoolEquipmentInstallation"], "no per-board installation queries")
 
@@ -109,7 +109,7 @@ func TestReadDevicePoolsObservesControllerOnceFor150Boards(t *testing.T) {
 	config, err := service.Create(ctx, f.account.AccountID, poolconfigurations.RevisionOptions{Name: "Assigned", Slots: []poolconfigurations.SlotOptions{{URL: "stratum+tcp://pool.example", Username: "changed.worker"}}})
 	require.NoError(t, err)
 	for _, target := range targets {
-		_, err = f.db.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at) VALUES($1,'hashboard_installation',$2,$3,$4,$5,1,now())`, f.org, target.ID, controller, config.ID, config.RevisionID)
+		_, err = f.db.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at) VALUES($1,'hashboard',$2,$3,$4,$5,1,now())`, f.org, target.ID, controller, config.ID, config.RevisionID)
 		require.NoError(t, err)
 	}
 	beforeSpans := len(recorder.Ended())
@@ -149,10 +149,10 @@ func TestReadDevicePoolsFiltersUnauthorizedAndStaleBoards(t *testing.T) {
 	device := &poolContainer{result: sdk.MiningGroupResult{Supported: true, Enabled: true}}
 	targets := []poolconfigurations.AssignmentTarget{}
 	for i, board := range boards {
-		targets = append(targets, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: board.InstallationID})
+		targets = append(targets, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: board.HashboardID})
 		device.result.Groups = append(device.result.Groups, sdk.MiningGroup{MACs: []string{board.MacAddress}, Pools: []sdk.MiningGroupPool{{URL: "stratum+tcp://pool.example", Username: fmt.Sprintf("private-%d", i), Enabled: true}}})
 	}
-	targets = append(targets, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: controller}, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: 999999})
+	targets = append(targets, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: controller}, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: 999999})
 	reviewer := poolapplications.NewReviewer(f.pools, poolCapabilities{sdk.CapabilityPoolConfig: true})
 	service := poolconfigurations.NewService(f.db, poolconfigurations.NewRepository(cipher), f.pools, reviewer).WithChecker(poolapplications.NewChecker(f.db, reviewer, poolMinerGetter{device}, cipher, f.pools))
 	results, err := service.ReadDevicePools(ctx, f.account.AccountID, targets)
@@ -290,7 +290,7 @@ func TestReadDevicePoolsRechecksBindingAndAuthorityBeforeObservation(t *testing.
 			if change == "assignment" {
 				config, createErr := assignmentService.Create(ctx, f.account.AccountID, poolconfigurations.RevisionOptions{Name: "Canonical", Slots: []poolconfigurations.SlotOptions{{URL: "stratum+tcp://pool.example", Username: "account"}}})
 				require.NoError(t, createErr)
-				review, reviewErr := assignmentService.ReviewAssignment(ctx, f.account.AccountID, config.ID, config.Version, []poolconfigurations.AssignmentTarget{{Kind: poolconfigurations.TargetInstallation, ID: board.InstallationID, DeviceID: board.DeviceID}})
+				review, reviewErr := assignmentService.ReviewAssignment(ctx, f.account.AccountID, config.ID, config.Version, []poolconfigurations.AssignmentTarget{{Kind: poolconfigurations.TargetHashboard, ID: board.HashboardID, DeviceID: board.DeviceID}})
 				require.NoError(t, reviewErr)
 				assignmentReviewID = review.ID
 				device.observations = 0
@@ -313,7 +313,7 @@ func TestReadDevicePoolsRechecksBindingAndAuthorityBeforeObservation(t *testing.
 				require.NoError(t, err)
 			}}
 			service := poolconfigurations.NewService(f.db, poolconfigurations.NewRepository(cipher), f.pools, reviewer).WithChecker(poolapplications.NewChecker(f.db, reviewer, poolMinerGetter{device}, cipher, authority))
-			results, err := service.ReadDevicePools(ctx, f.account.AccountID, []poolconfigurations.AssignmentTarget{{Kind: poolconfigurations.TargetInstallation, ID: board.InstallationID}})
+			results, err := service.ReadDevicePools(ctx, f.account.AccountID, []poolconfigurations.AssignmentTarget{{Kind: poolconfigurations.TargetHashboard, ID: board.HashboardID}})
 			require.NoError(t, err)
 			require.Equal(t, "unavailable", results[0].State)
 			require.Empty(t, results[0].Reported)
@@ -449,7 +449,7 @@ func TestReadDevicePoolsInheritsContainerConfigurationWithoutGroups(t *testing.T
 	targets := make([]poolconfigurations.AssignmentTarget, len(boards))
 	for i, board := range boards {
 		require.True(t, board.Ready)
-		targets[i] = poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: board.InstallationID}
+		targets[i] = poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: board.HashboardID}
 	}
 	device := &inheritedPoolContainer{poolContainer: poolContainer{result: sdk.MiningGroupResult{Supported: true}, poolDevice: poolDevice{pools: []dto.MiningPool{{URL: "stratum+tcp://container.example:3333", Username: "container.worker"}, {URL: "stratum+tcp://backup.example:3333", Username: "backup.worker", Priority: 1}}}}}
 	reviewer := poolapplications.NewReviewer(f.pools, poolCapabilities{sdk.CapabilityPoolConfig: true})
@@ -522,9 +522,9 @@ func TestReadDevicePoolsComparesAssignedBoardsWithOneObservation(t *testing.T) {
 	require.NoError(t, err)
 	var targets []poolconfigurations.AssignmentTarget
 	for _, board := range boards {
-		_, err = f.db.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at) VALUES($1,'hashboard_installation',$2,$3,$4,$5,1,now())`, f.org, board.InstallationID, controller, config.ID, config.RevisionID)
+		_, err = f.db.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at) VALUES($1,'hashboard',$2,$3,$4,$5,1,now())`, f.org, board.HashboardID, controller, config.ID, config.RevisionID)
 		require.NoError(t, err)
-		targets = append(targets, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: board.InstallationID})
+		targets = append(targets, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: board.HashboardID})
 		device.result.Groups = append(device.result.Groups, sdk.MiningGroup{MACs: []string{board.MacAddress}, Pools: []sdk.MiningGroupPool{{URL: "stratum+tcp://pool.example", Username: "payout", Enabled: true}}})
 	}
 	device.result.Groups[1].Pools[0].Username = "old-worker"
@@ -612,7 +612,7 @@ func TestPoolComparisonEvidenceExpires(t *testing.T) {
 	boards, err := sqlc.New(f.db).ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: f.org, ModuleIds: []int64{boardModule}})
 	require.NoError(t, err)
 	q := sqlc.New(f.db)
-	for _, target := range []poolconfigurations.AssignmentTarget{{Kind: "device", ID: controller, DeviceID: controller}, {Kind: "hashboard_installation", ID: boards[0].InstallationID, DeviceID: boardController}} {
+	for _, target := range []poolconfigurations.AssignmentTarget{{Kind: "device", ID: controller, DeviceID: controller}, {Kind: "hashboard", ID: boards[0].HashboardID, DeviceID: boardController}} {
 		_, err = f.db.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,1,now()-interval '10 minutes',now()-interval '10 minutes')`, f.org, target.Kind, target.ID, target.DeviceID, config.ID, config.RevisionID)
 		require.NoError(t, err)
 		_, err = q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: f.org, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: 1, State: "verified", ResultCode: "update_in_progress"})
@@ -624,7 +624,7 @@ func TestPoolComparisonEvidenceExpires(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, devices, 1)
 		require.Equal(t, expected, devices[0].State)
-		rows, err := q.ListPoolBoardAssignments(ctx, sqlc.ListPoolBoardAssignmentsParams{OrganizationID: f.org, AccountID: sql.NullInt64{Int64: f.account.ID, Valid: true}, InstallationIds: []int64{boards[0].InstallationID}})
+		rows, err := q.ListPoolBoardAssignments(ctx, sqlc.ListPoolBoardAssignmentsParams{OrganizationID: f.org, AccountID: sql.NullInt64{Int64: f.account.ID, Valid: true}, HashboardIds: []int64{boards[0].HashboardID}})
 		require.NoError(t, err)
 		require.Len(t, rows, 1)
 		require.Equal(t, expected, rows[0].State)

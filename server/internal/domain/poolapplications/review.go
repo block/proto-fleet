@@ -62,14 +62,16 @@ type Binding struct {
 	MiningGroups        bool
 }
 
+// BoardBinding identifies a board by its physical identity. Module and slot
+// are not part of it, so a module or slot change on the same controller does
+// not invalidate reviewed intent.
 type BoardBinding struct {
-	InstallationID, HashboardID, ModuleID int64
-	Position                              int32
-	MAC                                   string
-	WorkerName                            string
-	WorkerNameSet                         bool
-	WorkerNameMode                        string
-	InheritedWorkerName                   sql.NullString
+	HashboardID         int64
+	MAC                 string
+	WorkerName          string
+	WorkerNameSet       bool
+	WorkerNameMode      string
+	InheritedWorkerName sql.NullString
 }
 
 func (r *Reviewer) ReviewTargets(ctx context.Context, q sqlc.Querier, scope poolconfigurations.Scope, actorID int64, targets []poolconfigurations.AssignmentTarget, slots []poolconfigurations.Endpoint) ([]poolconfigurations.TargetApproval, error) {
@@ -130,7 +132,7 @@ func (r *Reviewer) reviewTargets(ctx context.Context, q sqlc.Querier, scope pool
 			}
 			// The reviewed target fixes the required mode. Execution validates it
 			// against fresh hardware state, rather than an expiring cached read.
-			binding.MiningGroups = target.Kind == poolconfigurations.TargetInstallation
+			binding.MiningGroups = target.Kind == poolconfigurations.TargetHashboard
 			if requireReadiness {
 				if !state.ObservedAt.Valid || time.Since(state.ObservedAt.Time) > 2*time.Minute || time.Until(state.ObservedAt.Time) > 5*time.Second {
 					return nil, fleeterror.NewFailedPreconditionError("refresh container mining-group readiness before reviewing pools")
@@ -146,16 +148,16 @@ func (r *Reviewer) reviewTargets(ctx context.Context, q sqlc.Querier, scope pool
 					return nil, fleeterror.NewFailedPreconditionError("select whole containers with mining groups disabled, or installed hashboards with mining groups enabled")
 				}
 			}
-			if target.Kind == poolconfigurations.TargetInstallation {
-				boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: scope.OrganizationID, InstallationIds: []int64{target.ID}})
+			if target.Kind == poolconfigurations.TargetHashboard {
+				boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: scope.OrganizationID, HashboardIds: []int64{target.ID}})
 				if err != nil {
 					return nil, err
 				}
 				if len(boards) != 1 || !boards[0].Ready || boards[0].DeviceID != target.DeviceID {
-					return nil, fleeterror.NewFailedPreconditionError("selected board installation changed or is stale")
+					return nil, fleeterror.NewFailedPreconditionError("selected hashboard moved or is stale")
 				}
 				board := boards[0]
-				binding.Board = &BoardBinding{InstallationID: board.InstallationID, HashboardID: board.HashboardID, ModuleID: board.ModuleID, Position: board.Position, MAC: board.MacAddress, WorkerName: board.WorkerName, WorkerNameSet: board.WorkerNameSet, WorkerNameMode: board.WorkerNameMode, InheritedWorkerName: board.InheritedWorkerName}
+				binding.Board = &BoardBinding{HashboardID: board.HashboardID, MAC: board.MacAddress, WorkerName: board.WorkerName, WorkerNameSet: board.WorkerNameSet, WorkerNameMode: board.WorkerNameMode, InheritedWorkerName: board.InheritedWorkerName}
 				binding.Label = fmt.Sprintf("%s · Hashboard %d", board.ModuleName, board.Position)
 			}
 			seen := map[string]bool{}
@@ -313,13 +315,13 @@ func equipmentWorkerName(caps sdk.Capabilities, name string, explicit bool, mac 
 // WorkerInputs resolves the same plugin policy used during review, for readback.
 func (r *Reviewer) WorkerInputs(ctx context.Context, q sqlc.Querier, scope poolconfigurations.Scope, target poolconfigurations.AssignmentTarget, device sqlc.GetPoolConfigurationRuntimeRow) (string, string, error) {
 	caps := r.capabilities.GetRawCapabilitiesForDevice(ctx, device.DriverName, device.Manufacturer, device.Model)
-	if target.Kind == poolconfigurations.TargetInstallation {
-		rows, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: scope.OrganizationID, InstallationIds: []int64{target.ID}})
+	if target.Kind == poolconfigurations.TargetHashboard {
+		rows, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: scope.OrganizationID, HashboardIds: []int64{target.ID}})
 		if err != nil {
 			return "", "", err
 		}
 		if len(rows) != 1 || rows[0].DeviceID != target.DeviceID {
-			return "", "", fleeterror.NewFailedPreconditionError("board installation changed")
+			return "", "", fleeterror.NewFailedPreconditionError("hashboard moved")
 		}
 		board := rows[0]
 		return device.DeviceIdentifier, boardWorkerName(caps, BoardBinding{WorkerName: board.WorkerName, WorkerNameSet: board.WorkerNameSet, MAC: board.MacAddress, InheritedWorkerName: board.InheritedWorkerName}), nil

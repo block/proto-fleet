@@ -111,6 +111,14 @@ func TestHashboardWorkerNamesMigrationPreservesAssignedSuffixes(t *testing.T) {
 			require.NoError(t, err)
 			down, err := migrations.Current.ReadFile("current/001081_internal_hashboard_worker_names.down.sql")
 			require.NoError(t, err)
+			// 001081 predates hashboard targets. Replay it on the earlier target
+			// shape, then apply the target migration again.
+			targetsUp, err := migrations.Current.ReadFile("current/001126_shared_pool_hashboard_targets.up.sql")
+			require.NoError(t, err)
+			targetsDown, err := migrations.Current.ReadFile("current/001126_shared_pool_hashboard_targets.down.sql")
+			require.NoError(t, err)
+			_, err = conn.ExecContext(ctx, string(targetsDown))
+			require.NoError(t, err)
 			_, err = conn.ExecContext(ctx, string(down))
 			require.NoError(t, err)
 
@@ -160,6 +168,11 @@ func TestHashboardWorkerNamesMigrationPreservesAssignedSuffixes(t *testing.T) {
 			}
 			_, err = conn.ExecContext(ctx, string(up))
 			require.NoError(t, err)
+			_, err = conn.ExecContext(ctx, string(targetsUp))
+			require.NoError(t, err)
+			if tc.targetKind != "device" {
+				target = poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: board, DeviceID: device}
+			}
 			var controllerName sql.NullString
 			require.NoError(t, conn.QueryRowContext(ctx, `SELECT worker_name FROM device WHERE id=$1`, device).Scan(&controllerName))
 			expectedController := tc.worker

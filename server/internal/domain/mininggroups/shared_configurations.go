@@ -41,7 +41,7 @@ func (s *Service) ExecutePoolConfiguration(ctx context.Context, orgID int64, ope
 	if s.sharedRepository == nil || s.sharedReviewer == nil {
 		return fleeterror.NewInternalError("shared board applications are unavailable")
 	}
-	first, err := s.queries.GetPoolConfigurationWork(ctx, sqlc.GetPoolConfigurationWorkParams{OrganizationID: orgID, OperationID: operationID, TargetKind: poolconfigurations.TargetInstallation, TargetID: rows[0].TargetID})
+	first, err := s.queries.GetPoolConfigurationWork(ctx, sqlc.GetPoolConfigurationWorkParams{OrganizationID: orgID, OperationID: operationID, TargetKind: poolconfigurations.TargetHashboard, TargetID: rows[0].TargetID})
 	if err != nil {
 		return err
 	}
@@ -75,7 +75,7 @@ func (s *Service) ExecutePoolConfiguration(ctx context.Context, orgID int64, ope
 		targets := make([]poolconfigurations.AssignmentTarget, len(current))
 		works := make([]sqlc.GetPoolConfigurationWorkRow, len(current))
 		for i, row := range current {
-			targets[i] = poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: row.TargetID, DeviceID: deviceID}
+			targets[i] = poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: row.TargetID, DeviceID: deviceID}
 			works[i], err = q.GetPoolConfigurationWork(ctx, sqlc.GetPoolConfigurationWorkParams{OrganizationID: orgID, OperationID: operationID, TargetKind: targets[i].Kind, TargetID: targets[i].ID})
 			if err != nil {
 				return err
@@ -154,16 +154,16 @@ func (s *Service) ExecutePoolConfiguration(ctx context.Context, orgID int64, ope
 			}
 			boards[i] = binding.Board.HashboardID
 		}
-		installationIDs := make([]int64, len(targets))
+		hashboardIDs := make([]int64, len(targets))
 		for i, target := range targets {
-			installationIDs[i] = target.ID
+			hashboardIDs[i] = target.ID
 		}
 		cutover, err := q.HasPoolConfigurationCutover(ctx, orgID)
 		if err != nil {
 			return err
 		}
 		if !cutover {
-			if err := q.DeleteReplacedLegacyPoolIntents(ctx, sqlc.DeleteReplacedLegacyPoolIntentsParams{OrganizationID: orgID, InstallationIds: installationIDs}); err != nil {
+			if err := q.DeleteReplacedLegacyPoolIntents(ctx, sqlc.DeleteReplacedLegacyPoolIntentsParams{OrganizationID: orgID, HashboardIds: hashboardIDs}); err != nil {
 				return err
 			}
 		}
@@ -221,7 +221,7 @@ func (s *Service) finishPoolConfigurationAdmission(ctx context.Context, scope po
 	// Preserve the durable failure so the UI can offer a fresh reviewed retry.
 	return db.WithTransactionNoResult(ctx, s.conn, func(q sqlc.Querier) error {
 		for _, row := range rows {
-			target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: row.TargetID, DeviceID: row.DeviceID}
+			target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: row.TargetID, DeviceID: row.DeviceID}
 			attempt, claimErr := s.sharedRepository.ClaimTarget(ctx, q, scope, operationID, target)
 			if fleeterror.IsFailedPreconditionError(claimErr) {
 				continue
@@ -307,7 +307,7 @@ func (s *Service) authorizeSharedWorkflow(ctx context.Context, q sqlc.Querier, r
 			return true, err
 		}
 		scope := poolconfigurations.Scope{OrganizationID: row.OrganizationID, AccountID: target.AccountID.Int64}
-		selected := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: target.TargetID, DeviceID: row.DeviceID}
+		selected := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: target.TargetID, DeviceID: row.DeviceID}
 		ownership, err := s.authorizeWorkflowBoard(actorCtx, q, scope, target.ActorID, selected)
 		if err != nil {
 			return true, err
@@ -326,7 +326,7 @@ func (s *Service) authorizeSharedWorkflow(ctx context.Context, q sqlc.Querier, r
 		if !reflect.DeepEqual(runtime, saved.Device) {
 			return true, newWorkflowChangedError("Device settings changed. Review the boards again.")
 		}
-		boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: row.OrganizationID, InstallationIds: []int64{target.TargetID}})
+		boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: row.OrganizationID, HashboardIds: []int64{target.TargetID}})
 		if err != nil {
 			return true, err
 		}
@@ -334,7 +334,7 @@ func (s *Service) authorizeSharedWorkflow(ctx context.Context, q sqlc.Querier, r
 			return true, fmt.Errorf("missing reviewed board binding")
 		}
 		if len(boards) == 0 {
-			return true, newInventoryStaleError("Board inventory is unavailable. Waiting for a fresh inventory.")
+			return true, boardUnavailable(ctx, q, row.DeviceID, target.TargetID)
 		}
 		if len(boards) != 1 || boards[0].MacAddress != saved.Board.MAC || boards[0].DeviceID != row.DeviceID || boards[0].WorkerName != saved.Board.WorkerName || boards[0].WorkerNameSet != saved.Board.WorkerNameSet || boards[0].WorkerNameMode != saved.Board.WorkerNameMode || boards[0].InheritedWorkerName != saved.Board.InheritedWorkerName {
 			return true, newWorkflowChangedError("Board installation or worker settings changed. Review the boards again.")
@@ -365,25 +365,25 @@ func (s *Service) sharedIntents(ctx context.Context, q sqlc.Querier, row sqlc.Co
 	if len(intents) == 0 {
 		return desired, nil
 	}
-	installations := make([]int64, len(intents))
+	hashboards := make([]int64, len(intents))
 	for i, intent := range intents {
-		installations[i] = intent.InstallationID
+		hashboards[i] = intent.HashboardID
 	}
-	boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: row.OrganizationID, InstallationIds: installations})
+	boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: row.OrganizationID, HashboardIds: hashboards})
 	if err != nil {
 		return nil, err
 	}
-	byInstallation := make(map[int64]sqlc.ListPoolSelectionBoardsRow, len(boards))
+	byBoard := make(map[int64]sqlc.ListPoolSelectionBoardsRow, len(boards))
 	for _, board := range boards {
-		byInstallation[board.InstallationID] = board
+		byBoard[board.HashboardID] = board
 	}
 	for _, intent := range intents {
-		board, found := byInstallation[intent.InstallationID]
+		board, found := byBoard[intent.HashboardID]
 		if !found {
-			return nil, newInventoryStaleError("Board inventory is unavailable. Waiting for a fresh inventory.")
+			return nil, boardUnavailable(ctx, q, row.DeviceID, intent.HashboardID)
 		}
 		if board.DeviceID != row.DeviceID || board.MacAddress != intent.MacAddress {
-			return nil, newWorkflowChangedError("Board installation changed. Review the boards again.")
+			return nil, newWorkflowChangedError("Board moved. Review the boards again.")
 		}
 		required := intent.PhysicalAttemptID == row.AttemptID
 		for _, mac := range affected {
@@ -393,7 +393,7 @@ func (s *Service) sharedIntents(ctx context.Context, q sqlc.Querier, row sqlc.Co
 			return nil, newInventoryStaleError("Board inventory is stale. Waiting for a fresh inventory.")
 		}
 		if required {
-			requiredBoards = append(requiredBoards, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: intent.InstallationID, DeviceID: row.DeviceID})
+			requiredBoards = append(requiredBoards, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: intent.HashboardID, DeviceID: row.DeviceID})
 		}
 		if desired[intent.MacAddress] != "" {
 			return nil, newWorkflowChangedError("Board identity is ambiguous. Review the boards again.")
@@ -441,6 +441,19 @@ func (s *Service) authorizeWorkflowBoards(ctx context.Context, q sqlc.Querier, r
 	return nil
 }
 
+// A board removed from the controller keeps its assignment, but the workflow
+// cannot write it. End the workflow instead of waiting for the board to return.
+func boardUnavailable(ctx context.Context, q sqlc.Querier, deviceID, hashboardID int64) error {
+	installed, err := q.IsHashboardInstalledOnDevice(ctx, sqlc.IsHashboardInstalledOnDeviceParams{HashboardID: hashboardID, DeviceID: deviceID})
+	if err != nil {
+		return err
+	}
+	if !installed {
+		return newWorkflowChangedError("A board was removed from the controller. Its assignment was kept; submit a new request when the board is installed again.")
+	}
+	return newInventoryStaleError("Board inventory is unavailable or stale. Waiting for a fresh inventory.")
+}
+
 func (s *Service) authorizeWorkflowBoard(ctx context.Context, q sqlc.Querier, scope poolconfigurations.Scope, actorID int64, target poolconfigurations.AssignmentTarget) (string, error) {
 	ownership, err := s.pools.AuthorizePoolEquipment(ctx, q, scope, actorID, target)
 	if err == nil || (!fleeterror.IsForbiddenError(err) && !fleeterror.IsFailedPreconditionError(err)) {
@@ -448,9 +461,12 @@ func (s *Service) authorizeWorkflowBoard(ctx context.Context, q sqlc.Querier, sc
 	}
 	// Equipment authorization also rejects incomplete inventory. Diagnose that
 	// case before treating its rejection as a lasting authority change.
-	boards, inventoryErr := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: scope.OrganizationID, InstallationIds: []int64{target.ID}})
+	boards, inventoryErr := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: scope.OrganizationID, HashboardIds: []int64{target.ID}})
 	if inventoryErr != nil {
 		return "", inventoryErr
+	}
+	if len(boards) == 0 {
+		return "", boardUnavailable(ctx, q, target.DeviceID, target.ID)
 	}
 	if len(boards) != 1 || !boards[0].Ready {
 		return "", newInventoryStaleError("Board inventory is unavailable or stale. Waiting for a fresh inventory.")
@@ -500,7 +516,7 @@ func (s *Service) authorizeAffectedWorkflowBoards(ctx context.Context, q sqlc.Qu
 			return newWorkflowChangedError("Board identity is ambiguous. Review the boards again.")
 		}
 		found[board.MacAddress] = true
-		targets[i] = poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: board.InstallationID, DeviceID: row.DeviceID}
+		targets[i] = poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: board.HashboardID, DeviceID: row.DeviceID}
 	}
 	for _, mac := range affected {
 		if !found[mac] {

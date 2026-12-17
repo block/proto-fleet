@@ -42,23 +42,23 @@ func (c *Checker) lifecycleRemovalBinding(ctx context.Context, q sqlc.Querier, p
 		return binding, fleeterror.NewFailedPreconditionError("equipment is reserved for another operation")
 	}
 	caps := c.reviewer.capabilities.GetRawCapabilitiesForDevice(ctx, device.DriverName, device.Manufacturer, device.Model)
-	if target.Kind == poolconfigurations.TargetDevice && !caps[sdk.CapabilityPoolClear] || target.Kind == poolconfigurations.TargetInstallation && !caps[sdk.CapabilityMiningGroupPoolClear] {
+	if target.Kind == poolconfigurations.TargetDevice && !caps[sdk.CapabilityPoolClear] || target.Kind == poolconfigurations.TargetHashboard && !caps[sdk.CapabilityMiningGroupPoolClear] {
 		return binding, fleeterror.NewUnimplementedError("device does not support pool clearing")
 	}
 	binding = Binding{Version: 1, Ownership: owner, Device: device}
-	if target.Kind == poolconfigurations.TargetInstallation {
+	if target.Kind == poolconfigurations.TargetHashboard {
 		if commonpb.DeviceClass(device.DeviceClass) != commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
 			return binding, fleeterror.NewFailedPreconditionError("board clearing requires a container")
 		}
-		boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: p.Scope.OrganizationID, InstallationIds: []int64{target.ID}})
+		boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: p.Scope.OrganizationID, HashboardIds: []int64{target.ID}})
 		if err != nil {
 			return binding, err
 		}
 		if len(boards) != 1 || !boards[0].Ready || boards[0].DeviceID != target.DeviceID {
-			return binding, fleeterror.NewFailedPreconditionError("board installation changed")
+			return binding, fleeterror.NewFailedPreconditionError("hashboard moved")
 		}
 		b := boards[0]
-		binding.Board = &BoardBinding{InstallationID: b.InstallationID, HashboardID: b.HashboardID, ModuleID: b.ModuleID, Position: b.Position, MAC: b.MacAddress}
+		binding.Board = &BoardBinding{HashboardID: b.HashboardID, MAC: b.MacAddress}
 	}
 	return binding, nil
 }

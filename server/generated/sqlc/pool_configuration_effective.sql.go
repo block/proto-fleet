@@ -15,22 +15,23 @@ import (
 )
 
 const adoptPoolGroupIntent = `-- name: AdoptPoolGroupIntent :exec
-INSERT INTO pool_configuration_board_intent(organization_id,installation_id,device_id,hashboard_id,mac_address,group_snapshot_id,adopted_at)
-SELECT a.organization_id,a.target_id,a.device_id,i.hashboard_id,i.metadata->>'macAddress',$1,a.adopted_at
-FROM pool_configuration_assignment a JOIN hashboard_installation i ON i.id=a.target_id
+INSERT INTO pool_configuration_board_intent(organization_id,device_id,hashboard_id,mac_address,group_snapshot_id,adopted_at)
+SELECT a.organization_id,a.device_id,a.target_id,i.metadata->>'macAddress',$1,a.adopted_at
+FROM pool_configuration_assignment a JOIN hashboard_installation i ON i.hashboard_id=a.target_id
+ AND i.device_id=a.device_id AND i.removed_at IS NULL
 WHERE a.organization_id=$2 AND a.target_id=$3
- AND a.target_kind='hashboard_installation' AND a.operation_id IS NULL AND a.retired_at IS NULL
-ON CONFLICT(organization_id,installation_id) DO NOTHING
+ AND a.target_kind='hashboard' AND a.operation_id IS NULL AND a.retired_at IS NULL
+ON CONFLICT(organization_id,hashboard_id) DO NOTHING
 `
 
 type AdoptPoolGroupIntentParams struct {
 	GroupSnapshotID string
 	OrganizationID  int64
-	InstallationID  int64
+	HashboardID     int64
 }
 
 func (q *Queries) AdoptPoolGroupIntent(ctx context.Context, arg AdoptPoolGroupIntentParams) error {
-	_, err := q.exec(ctx, q.adoptPoolGroupIntentStmt, adoptPoolGroupIntent, arg.GroupSnapshotID, arg.OrganizationID, arg.InstallationID)
+	_, err := q.exec(ctx, q.adoptPoolGroupIntentStmt, adoptPoolGroupIntent, arg.GroupSnapshotID, arg.OrganizationID, arg.HashboardID)
 	return err
 }
 
@@ -38,10 +39,8 @@ const hasDetachedPoolGroupIntents = `-- name: HasDetachedPoolGroupIntents :one
 SELECT EXISTS (
  SELECT 1 FROM pool_configuration_board_intent p WHERE p.organization_id=$1 AND p.device_id=$2
  AND NOT EXISTS (
-  SELECT 1 FROM hashboard_installation i JOIN container_module m ON m.id=i.module_id
-  JOIN container_tank t ON t.id=m.tank_id
-  WHERE i.id=p.installation_id AND i.hashboard_id=p.hashboard_id AND i.removed_at IS NULL
-   AND m.retired_at IS NULL AND t.device_id=p.device_id AND i.device_id=p.device_id
+  SELECT 1 FROM hashboard_installation i
+  WHERE i.hashboard_id=p.hashboard_id AND i.removed_at IS NULL AND i.device_id=p.device_id
    AND i.metadata->>'macAddress'=p.mac_address
  )
 )
@@ -52,6 +51,8 @@ type HasDetachedPoolGroupIntentsParams struct {
 	DeviceID       int64
 }
 
+// A board intent stays attached while the board is installed on its controller,
+// in any module or slot.
 func (q *Queries) HasDetachedPoolGroupIntents(ctx context.Context, arg HasDetachedPoolGroupIntentsParams) (bool, error) {
 	row := q.queryRow(ctx, q.hasDetachedPoolGroupIntentsStmt, hasDetachedPoolGroupIntents, arg.OrganizationID, arg.DeviceID)
 	var exists bool
@@ -73,10 +74,8 @@ func (q *Queries) HasPoolConfigurationCutover(ctx context.Context, organizationI
 const pruneDetachedPoolGroupIntents = `-- name: PruneDetachedPoolGroupIntents :exec
 DELETE FROM pool_configuration_board_intent p WHERE p.organization_id=$1 AND p.device_id=$2
 AND NOT EXISTS (
- SELECT 1 FROM hashboard_installation i JOIN container_module m ON m.id=i.module_id
- JOIN container_tank t ON t.id=m.tank_id
- WHERE i.id=p.installation_id AND i.hashboard_id=p.hashboard_id AND i.removed_at IS NULL
-  AND m.retired_at IS NULL AND t.device_id=p.device_id AND i.device_id=p.device_id
+ SELECT 1 FROM hashboard_installation i
+ WHERE i.hashboard_id=p.hashboard_id AND i.removed_at IS NULL AND i.device_id=p.device_id
   AND i.metadata->>'macAddress'=p.mac_address
 )
 `
@@ -106,19 +105,19 @@ func (q *Queries) RecordPoolConfigurationCutover(ctx context.Context, arg Record
 }
 
 const retainAppliedPoolGroupIntents = `-- name: RetainAppliedPoolGroupIntents :exec
-INSERT INTO pool_configuration_board_intent(organization_id,installation_id,device_id,hashboard_id,mac_address,group_snapshot_id,operation_id,physical_attempt_id)
-SELECT a.organization_id,a.target_id,a.device_id,i.hashboard_id,i.metadata->>'macAddress',t.group_snapshot_id,t.operation_id,t.physical_attempt_id
+INSERT INTO pool_configuration_board_intent(organization_id,device_id,hashboard_id,mac_address,group_snapshot_id,operation_id,physical_attempt_id)
+SELECT a.organization_id,a.device_id,a.target_id,i.metadata->>'macAddress',t.group_snapshot_id,t.operation_id,t.physical_attempt_id
 FROM pool_configuration_operation_target t
 JOIN pool_configuration_assignment a ON a.organization_id=t.organization_id AND a.target_kind=t.target_kind AND a.target_id=t.target_id
-JOIN hashboard_installation i ON i.id=a.target_id
+JOIN hashboard_installation i ON i.hashboard_id=a.target_id AND i.device_id=a.device_id
 WHERE t.organization_id=$1 AND t.physical_attempt_id=$2::uuid
- AND t.target_kind='hashboard_installation' AND t.group_snapshot_id=$3
+ AND t.target_kind='hashboard' AND t.group_snapshot_id=$3
  AND i.metadata->>'macAddress'=ANY($4::text[]) AND i.removed_at IS NULL
-ON CONFLICT(organization_id,installation_id) DO UPDATE SET
- group_snapshot_id=EXCLUDED.group_snapshot_id,operation_id=EXCLUDED.operation_id,
+ON CONFLICT(organization_id,hashboard_id) DO UPDATE SET
+ device_id=EXCLUDED.device_id,mac_address=EXCLUDED.mac_address,group_snapshot_id=EXCLUDED.group_snapshot_id,operation_id=EXCLUDED.operation_id,
  physical_attempt_id=EXCLUDED.physical_attempt_id,adopted_at=NULL,updated_at=clock_timestamp()
-WHERE (pool_configuration_board_intent.group_snapshot_id,pool_configuration_board_intent.operation_id,pool_configuration_board_intent.physical_attempt_id)
- IS DISTINCT FROM (EXCLUDED.group_snapshot_id,EXCLUDED.operation_id,EXCLUDED.physical_attempt_id)
+WHERE (pool_configuration_board_intent.device_id,pool_configuration_board_intent.mac_address,pool_configuration_board_intent.group_snapshot_id,pool_configuration_board_intent.operation_id,pool_configuration_board_intent.physical_attempt_id)
+ IS DISTINCT FROM (EXCLUDED.device_id,EXCLUDED.mac_address,EXCLUDED.group_snapshot_id,EXCLUDED.operation_id,EXCLUDED.physical_attempt_id)
 `
 
 type RetainAppliedPoolGroupIntentsParams struct {

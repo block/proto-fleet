@@ -183,7 +183,9 @@ func sameActivationPoolOwner(previous, current string) bool {
 	return true
 }
 
-func activationPoolPlacements(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState, inventory []activationPoolIdentity) ([]activationPoolBoard, bool, error) {
+// Board rows retired at or before replaceableBefore are older generations that
+// activation can replace. A zero time keeps every earlier row.
+func activationPoolPlacements(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState, inventory []activationPoolIdentity, replaceableBefore time.Time) ([]activationPoolBoard, bool, error) {
 	ids := make([]int64, len(inventory))
 	byID := map[int64]activationPoolIdentity{}
 	for i, board := range inventory {
@@ -193,11 +195,11 @@ func activationPoolPlacements(ctx context.Context, q sqlc.Querier, row sqlc.Cont
 	if err != nil {
 		return nil, false, err
 	}
-	installationIDs := make([]int64, len(boards))
+	hashboardIDs := make([]int64, len(boards))
 	for i, board := range boards {
-		installationIDs[i] = board.InstallationID
+		hashboardIDs[i] = board.HashboardID
 	}
-	assigned, err := q.HasActivationPoolInstallationAssignments(ctx, sqlc.HasActivationPoolInstallationAssignmentsParams{OrganizationID: row.OrganizationID, InstallationIds: installationIDs})
+	assigned, err := q.HasActivationPoolBoardAssignments(ctx, sqlc.HasActivationPoolBoardAssignmentsParams{OrganizationID: row.OrganizationID, HashboardIds: hashboardIDs, ReplaceableBefore: replaceableBefore})
 	if err != nil {
 		return nil, false, err
 	}
@@ -211,7 +213,7 @@ func activationPoolPlacements(ctx context.Context, q sqlc.Querier, row sqlc.Cont
 			complete = false
 			continue
 		}
-		selected = append(selected, activationPoolBoard{Binding: poolapplications.BoardBinding{InstallationID: board.InstallationID, HashboardID: board.HashboardID, ModuleID: board.ModuleID, Position: board.Position, MAC: board.MacAddress}})
+		selected = append(selected, activationPoolBoard{Binding: poolapplications.BoardBinding{HashboardID: board.HashboardID, MAC: board.MacAddress}})
 	}
 	return selected, complete, nil
 }
@@ -252,9 +254,9 @@ func validateActivationPoolEvidence(ctx context.Context, q sqlc.Querier, row sql
 	}
 	ids := make([]int64, len(capture.Boards))
 	for i, board := range capture.Boards {
-		ids[i] = board.Binding.InstallationID
+		ids[i] = board.Binding.HashboardID
 	}
-	boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: row.OrganizationID, InstallationIds: ids})
+	boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: row.OrganizationID, HashboardIds: ids})
 	if err != nil {
 		return err
 	}
@@ -262,19 +264,19 @@ func validateActivationPoolEvidence(ctx context.Context, q sqlc.Querier, row sql
 		return fleeterror.NewFailedPreconditionError(activationPoolRecovery)
 	}
 	for i, board := range boards {
-		binding := poolapplications.BoardBinding{InstallationID: board.InstallationID, HashboardID: board.HashboardID, ModuleID: board.ModuleID, Position: board.Position, MAC: board.MacAddress}
+		binding := poolapplications.BoardBinding{HashboardID: board.HashboardID, MAC: board.MacAddress}
 		if !board.Ready || board.DeviceID != row.DeviceID || binding != capture.Boards[i].Binding {
 			return fleeterror.NewFailedPreconditionError(activationPoolRecovery)
 		}
-		assignment, err := q.GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{OrganizationID: row.OrganizationID, TargetKind: poolconfigurations.TargetInstallation, TargetID: board.InstallationID})
+		assignment, err := q.GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{OrganizationID: row.OrganizationID, TargetKind: poolconfigurations.TargetHashboard, TargetID: board.HashboardID})
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 		if transferred {
-			if err != nil || assignment.RetiredAt.Valid || assignment.Version != 1 || assignment.OperationID.Valid || assignment.ConfigurationID != capture.Source.ConfigurationID || assignment.RevisionID != capture.Source.RevisionID {
+			if err != nil || !activationAdopted(assignment, capture) {
 				return fleeterror.NewFailedPreconditionError(activationPoolRecovery)
 			}
-		} else if err == nil {
+		} else if err == nil && !activationReplaceable(assignment, capture) {
 			return fleeterror.NewFailedPreconditionError(activationPoolRecovery)
 		}
 	}

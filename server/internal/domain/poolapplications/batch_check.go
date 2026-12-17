@@ -109,15 +109,15 @@ func (c *Checker) authorizeDevicePoolRead(ctx context.Context, q sqlc.Querier, p
 		return runtime, nil, err
 	}
 	deviceIDs := []int64{targets[0].DeviceID}
-	var installations []int64
+	var hashboards []int64
 	for _, target := range targets {
-		if target.Kind == poolconfigurations.TargetInstallation {
-			installations = append(installations, target.ID)
+		if target.Kind == poolconfigurations.TargetHashboard {
+			hashboards = append(hashboards, target.ID)
 		} else {
 			deviceIDs = append(deviceIDs, target.ID)
 		}
 	}
-	assignments, err := q.ListActivePoolAssignmentsForTargets(ctx, sqlc.ListActivePoolAssignmentsForTargetsParams{OrganizationID: p.Scope.OrganizationID, DeviceIds: deviceIDs, InstallationIds: installations})
+	assignments, err := q.ListActivePoolAssignmentsForTargets(ctx, sqlc.ListActivePoolAssignmentsForTargetsParams{OrganizationID: p.Scope.OrganizationID, DeviceIds: deviceIDs, HashboardIds: hashboards})
 	if err != nil {
 		return runtime, nil, err
 	}
@@ -125,7 +125,7 @@ func (c *Checker) authorizeDevicePoolRead(ctx context.Context, q sqlc.Querier, p
 	for _, assignment := range assignments {
 		assigned[poolconfigurations.AssignmentTarget{Kind: assignment.TargetKind, ID: assignment.TargetID}] = assignment
 	}
-	boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: p.Scope.OrganizationID, InstallationIds: installations})
+	boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: p.Scope.OrganizationID, HashboardIds: hashboards})
 	if err != nil {
 		return runtime, nil, err
 	}
@@ -133,15 +133,15 @@ func (c *Checker) authorizeDevicePoolRead(ctx context.Context, q sqlc.Querier, p
 	usesContainerPools := make(map[int64]bool, len(boards))
 	for _, board := range boards {
 		if board.Ready && board.DeviceID == targets[0].DeviceID {
-			usesContainerPools[board.InstallationID] = board.UsesContainerPools
-			byID[board.InstallationID] = BoardBinding{InstallationID: board.InstallationID, HashboardID: board.HashboardID, ModuleID: board.ModuleID, Position: board.Position, MAC: board.MacAddress, WorkerName: board.WorkerName, WorkerNameSet: board.WorkerNameSet, WorkerNameMode: board.WorkerNameMode, InheritedWorkerName: board.InheritedWorkerName}
+			usesContainerPools[board.HashboardID] = board.UsesContainerPools
+			byID[board.HashboardID] = BoardBinding{HashboardID: board.HashboardID, MAC: board.MacAddress, WorkerName: board.WorkerName, WorkerNameSet: board.WorkerNameSet, WorkerNameMode: board.WorkerNameMode, InheritedWorkerName: board.InheritedWorkerName}
 		}
 	}
 	bindings := make(map[int]devicePoolBinding, len(owners))
 	for i, owner := range owners {
 		binding := devicePoolBinding{owner: owner}
 		assignment, hasAssignment := assigned[poolconfigurations.AssignmentTarget{Kind: targets[i].Kind, ID: targets[i].ID}]
-		if !hasAssignment && targets[i].Kind == poolconfigurations.TargetInstallation && usesContainerPools[targets[i].ID] {
+		if !hasAssignment && targets[i].Kind == poolconfigurations.TargetHashboard && usesContainerPools[targets[i].ID] {
 			assignment, hasAssignment = assigned[poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: targets[i].DeviceID}]
 			// Match GetBoardAssignments: adopted container pools have no board intent.
 			hasAssignment = hasAssignment && assignment.OperationID.Valid
@@ -164,7 +164,7 @@ func (c *Checker) authorizeDevicePoolRead(ctx context.Context, q sqlc.Querier, p
 	}
 
 	for i, binding := range bindings {
-		if targets[i].Kind == poolconfigurations.TargetInstallation {
+		if targets[i].Kind == poolconfigurations.TargetHashboard {
 			board, ok := byID[targets[i].ID]
 			if !ok {
 				delete(bindings, i)
@@ -222,7 +222,7 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 					results[i].ResultCode = writeStatus
 				}
 			}
-			var deviceIDs, installationIDs []int64
+			var deviceIDs, hashboardIDs []int64
 			for _, binding := range bindings {
 				a := binding.assignment
 				if a.ConfigurationID == "" {
@@ -231,12 +231,12 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 				if a.TargetKind == poolconfigurations.TargetDevice {
 					deviceIDs = append(deviceIDs, a.TargetID)
 				} else {
-					installationIDs = append(installationIDs, a.TargetID)
+					hashboardIDs = append(hashboardIDs, a.TargetID)
 				}
 			}
 			expectedSlots := make(map[poolconfigurations.AssignmentTarget][]poolconfigurations.StoredSlot)
-			if len(deviceIDs)+len(installationIDs) > 0 {
-				rows, err := q.ListPoolReadbackSlots(ctx, sqlc.ListPoolReadbackSlotsParams{OrganizationID: p.Scope.OrganizationID, AccountID: sql.NullInt64{Int64: p.Scope.AccountID, Valid: p.Scope.AccountID != 0}, DeviceID: targets[0].DeviceID, DeviceIds: deviceIDs, InstallationIds: installationIDs})
+			if len(deviceIDs)+len(hashboardIDs) > 0 {
+				rows, err := q.ListPoolReadbackSlots(ctx, sqlc.ListPoolReadbackSlotsParams{OrganizationID: p.Scope.OrganizationID, AccountID: sql.NullInt64{Int64: p.Scope.AccountID, Valid: p.Scope.AccountID != 0}, DeviceID: targets[0].DeviceID, DeviceIds: deviceIDs, HashboardIds: hashboardIDs})
 				if err != nil {
 					return err
 				}
@@ -268,7 +268,7 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 					}
 					var macs []string
 					for i, binding := range bindings {
-						if targets[i].Kind == poolconfigurations.TargetInstallation {
+						if targets[i].Kind == poolconfigurations.TargetHashboard {
 							macs = append(macs, binding.board.MAC)
 						}
 					}
@@ -316,7 +316,7 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 							return fleeterror.NewFailedPreconditionError("assignment changed; refresh its status")
 						}
 						workerName := equipmentWorkerName(caps, runtime.WorkerName, runtime.WorkerNameSet, runtime.MacAddress)
-						if target.Kind == poolconfigurations.TargetInstallation {
+						if target.Kind == poolconfigurations.TargetHashboard {
 							workerName = boardWorkerName(caps, binding.board)
 						}
 						desired, expected, err := c.renderExpectedPools(slots, runtime.DeviceIdentifier, workerName)
@@ -324,7 +324,7 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 							return err
 						}
 						result.Expected = expected
-						if target.Kind == poolconfigurations.TargetInstallation {
+						if target.Kind == poolconfigurations.TargetHashboard {
 							result.State, result.ResultCode, result.Reported = CheckBoardPools(observed, binding.board.MAC, expected)
 						} else if commonpb.DeviceClass(runtime.DeviceClass) != commonpb.DeviceClass_DEVICE_CLASS_CONTAINER || wholeContainerPoolMode(observed) {
 							result.State, result.ResultCode, result.Reported = readPools(ctx, miner, desired)
@@ -342,7 +342,7 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 						continue
 					}
 					var reading boardPoolReadback
-					if targets[i].Kind == poolconfigurations.TargetInstallation {
+					if targets[i].Kind == poolconfigurations.TargetHashboard {
 						if wholeContainerPoolMode(observed) {
 							reading = readWhole()
 						} else {
@@ -361,7 +361,7 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 						continue
 					}
 					results[i] = poolconfigurations.CheckResult{ReadbackAvailable: true, Reported: reading.Pools, CheckedAt: checkedAt, ResultCode: writeStatus}
-					if targets[i].Kind == poolconfigurations.TargetInstallation && wholeContainerPoolMode(observed) {
+					if targets[i].Kind == poolconfigurations.TargetHashboard && wholeContainerPoolMode(observed) {
 						results[i].State = stateContainerConfiguration
 					} else if len(reading.Pools) > 0 {
 						results[i].State = "device_configuration"

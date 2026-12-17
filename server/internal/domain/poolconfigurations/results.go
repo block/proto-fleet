@@ -87,14 +87,8 @@ func (r *Repository) GetOperation(ctx context.Context, q sqlc.Querier, scope Sco
 			target.Kind = TargetDevice
 			target.ID = event.DeviceID
 			if event.AssetKind == 7 {
-				target.Kind = TargetInstallation
-				boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: scope.OrganizationID, HashboardIds: []int64{event.AssetID}})
-				if err != nil {
-					return Operation{}, err
-				}
-				if len(boards) == 1 {
-					target.ID = boards[0].InstallationID
-				}
+				target.Kind = TargetHashboard
+				target.ID = event.AssetID
 			}
 		}
 		return Operation{Kind: kind, Name: name, ID: operationID, ConfigurationID: event.ConfigurationID.String, RevisionID: event.RevisionID.String, CreatedAt: event.CreatedAt, Targets: []OperationTarget{target}}, nil

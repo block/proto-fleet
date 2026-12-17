@@ -133,7 +133,7 @@ func (s *Service) captureActivationPools(ctx context.Context, q sqlc.Querier, ro
 			}
 		}
 		var complete bool
-		capture.Boards, complete, err = activationPoolPlacements(ctx, q, row, capture.Inventory)
+		capture.Boards, complete, err = activationPoolPlacements(ctx, q, row, capture.Inventory, source.UpdatedAt)
 		if err != nil {
 			return capture, err
 		}
@@ -216,14 +216,14 @@ func (s *Service) validateActivationPools(ctx context.Context, q sqlc.Querier, r
 	targets := make([]poolconfigurations.AssignmentTarget, len(capture.Boards))
 	ids := make([]int64, len(capture.Boards))
 	for i, board := range capture.Boards {
-		ids[i] = board.Binding.InstallationID
-		targets[i] = poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: ids[i], DeviceID: row.DeviceID}
+		ids[i] = board.Binding.HashboardID
+		targets[i] = poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: ids[i], DeviceID: row.DeviceID}
 	}
 	owners, err := s.pools.AuthorizePoolEquipmentBatch(actorCtx, q, scope, row.ActorID.Int64, targets)
 	if err != nil {
 		return err
 	}
-	boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: row.OrganizationID, InstallationIds: ids})
+	boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: row.OrganizationID, HashboardIds: ids})
 	if err != nil {
 		return err
 	}
@@ -232,19 +232,19 @@ func (s *Service) validateActivationPools(ctx context.Context, q sqlc.Querier, r
 	}
 	for i, board := range boards {
 		saved := capture.Boards[i]
-		current := poolapplications.BoardBinding{InstallationID: board.InstallationID, HashboardID: board.HashboardID, ModuleID: board.ModuleID, Position: board.Position, MAC: board.MacAddress}
+		current := poolapplications.BoardBinding{HashboardID: board.HashboardID, MAC: board.MacAddress}
 		if !board.Ready || board.DeviceID != row.DeviceID || saved.Binding != current || owners[i] != saved.Ownership {
 			return fleeterror.NewFailedPreconditionError(activationPoolRecovery)
 		}
-		assignment, err := q.GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{OrganizationID: row.OrganizationID, TargetKind: poolconfigurations.TargetInstallation, TargetID: board.InstallationID})
+		assignment, err := q.GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{OrganizationID: row.OrganizationID, TargetKind: poolconfigurations.TargetHashboard, TargetID: board.HashboardID})
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 		if transferred {
-			if err != nil || assignment.RetiredAt.Valid || assignment.Version != 1 || assignment.OperationID.Valid || assignment.ConfigurationID != capture.Source.ConfigurationID || assignment.RevisionID != capture.Source.RevisionID {
+			if err != nil || !activationAdopted(assignment, capture) {
 				return fleeterror.NewFailedPreconditionError(activationPoolRecovery)
 			}
-		} else if err == nil {
+		} else if err == nil && !activationReplaceable(assignment, capture) {
 			return fleeterror.NewFailedPreconditionError(activationPoolRecovery)
 		}
 	}
@@ -295,20 +295,20 @@ func (s *Service) adoptActivationPoolBoards(ctx context.Context, q sqlc.Querier,
 			return err
 		}
 		// A transfer preserves the assigned revision even when the library has since
-		// advanced. It never creates physical work or overwrites a prior board row.
-		n, err := q.AdoptPoolConfigurationAssignment(ctx, sqlc.AdoptPoolConfigurationAssignmentParams{OrganizationID: row.OrganizationID, TargetKind: poolconfigurations.TargetInstallation, TargetID: board.Binding.InstallationID, DeviceID: row.DeviceID, ConfigurationID: capture.Source.ConfigurationID, RevisionID: capture.Source.RevisionID, InheritedWorkerName: sql.NullString{String: name, Valid: true}})
+		// advanced. It never creates physical work or overwrites an active board row.
+		version, err := q.AdoptActivationPoolBoardAssignment(ctx, sqlc.AdoptActivationPoolBoardAssignmentParams{OrganizationID: row.OrganizationID, HashboardID: board.Binding.HashboardID, DeviceID: row.DeviceID, ConfigurationID: capture.Source.ConfigurationID, RevisionID: capture.Source.RevisionID, SourceUpdatedAt: capture.Source.UpdatedAt, InheritedWorkerName: sql.NullString{String: name, Valid: true}})
+		if errors.Is(err, sql.ErrNoRows) {
+			return fleeterror.NewFailedPreconditionError(activationPoolRecovery)
+		}
 		if err != nil {
 			return err
 		}
-		if n != 1 {
-			return fleeterror.NewFailedPreconditionError(activationPoolRecovery)
-		}
-		if err := q.AdoptPoolGroupIntent(ctx, sqlc.AdoptPoolGroupIntentParams{OrganizationID: row.OrganizationID, InstallationID: board.Binding.InstallationID, GroupSnapshotID: capture.SnapshotID}); err != nil {
+		if err := q.AdoptPoolGroupIntent(ctx, sqlc.AdoptPoolGroupIntentParams{OrganizationID: row.OrganizationID, HashboardID: board.Binding.HashboardID, GroupSnapshotID: capture.SnapshotID}); err != nil {
 			return err
 		}
 		// The controller observation predates the lock gap. Adopt the durable
 		// assignment evidence now, but verify only from the next fresh readback.
-		if _, err := q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: row.OrganizationID, TargetKind: poolconfigurations.TargetInstallation, TargetID: board.Binding.InstallationID, AssignmentVersion: 1, State: "applied_unverified", ResultCode: "readback_unavailable"}); err != nil {
+		if _, err := q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: row.OrganizationID, TargetKind: poolconfigurations.TargetHashboard, TargetID: board.Binding.HashboardID, AssignmentVersion: version, State: "applied_unverified", ResultCode: "readback_unavailable"}); err != nil {
 			return err
 		}
 	}
@@ -317,7 +317,7 @@ func (s *Service) adoptActivationPoolBoards(ctx context.Context, q sqlc.Querier,
 
 func (s *Service) finishActivationPools(ctx context.Context, q sqlc.Querier, row *sqlc.ContainerMiningGroupState, observed sdk.MiningGroupResult, capture activationPoolCapture) error {
 	if capture.PartialTransfer {
-		boards, complete, err := activationPoolPlacements(ctx, q, *row, capture.Inventory)
+		boards, complete, err := activationPoolPlacements(ctx, q, *row, capture.Inventory, capture.Source.UpdatedAt)
 		if err != nil {
 			return err
 		}
@@ -400,8 +400,12 @@ func (s *Service) observeActivationPools(ctx context.Context, q sqlc.Querier, ro
 		expected[i] = poolconfigurations.PoolReading{Priority: int32(i), URL: slot.URL, Username: slot.Username}
 	} // #nosec G115 -- at most three pools.
 	for _, board := range capture.Boards {
+		assignment, err := q.GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{OrganizationID: row.OrganizationID, TargetKind: poolconfigurations.TargetHashboard, TargetID: board.Binding.HashboardID})
+		if err != nil {
+			return err
+		}
 		state, code, _ := poolapplications.CheckBoardPools(observed, board.Binding.MAC, expected)
-		if _, err := q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: row.OrganizationID, TargetKind: poolconfigurations.TargetInstallation, TargetID: board.Binding.InstallationID, AssignmentVersion: 1, State: state, ResultCode: code}); err != nil {
+		if _, err := q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: row.OrganizationID, TargetKind: poolconfigurations.TargetHashboard, TargetID: board.Binding.HashboardID, AssignmentVersion: assignment.Version, State: state, ResultCode: code}); err != nil {
 			return err
 		}
 	}
@@ -497,4 +501,18 @@ func (s *Service) commitActivationPoolHandoff(ctx context.Context, ready *activa
 		})
 	})
 	return applied, err
+}
+
+// The adopted generation is unchanged. Each later assignment change sets an
+// operation, retires the row, or clears the inherited worker name. Activation
+// can replace an older retired generation, so the version need not be 1.
+func activationAdopted(assignment sqlc.GetPoolConfigurationAssignmentRow, capture activationPoolCapture) bool {
+	return !assignment.RetiredAt.Valid && !assignment.OperationID.Valid && assignment.AdoptedAt.Valid && assignment.InheritedWorkerName.Valid &&
+		assignment.ConfigurationID == capture.Source.ConfigurationID && assignment.RevisionID == capture.Source.RevisionID
+}
+
+// A board row retired before the source container assignment was saved is an
+// older generation of the same board. Activation can replace it.
+func activationReplaceable(assignment sqlc.GetPoolConfigurationAssignmentRow, capture activationPoolCapture) bool {
+	return assignment.RetiredAt.Valid && !assignment.RetiredAt.Time.After(capture.Source.UpdatedAt)
 }

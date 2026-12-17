@@ -59,9 +59,7 @@ func TestBoardAdmissionOrdersOrganizationBeforeCollidingIdentity(t *testing.T) {
 				checker := poolapplications.NewChecker(f.conn, reviewer, miner, f.service.secrets, f.service.pools)
 				f.service.WithPoolRemovals(checker)
 				service.WithChecker(checker)
-				var installation int64
-				require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT id FROM hashboard_installation WHERE hashboard_id=$1 AND removed_at IS NULL`, boards[0]).Scan(&installation))
-				review, err := service.ReviewRemoval(ctx, "", poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: installation, DeviceID: f.target.DeviceID})
+				review, err := service.ReviewRemoval(ctx, "", poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetHashboard, ID: boards[0], DeviceID: f.target.DeviceID})
 				require.NoError(t, err)
 				p, err := f.service.pools.AuthorizePoolConfiguration(ctx, sqlc.New(f.conn), "", poolconfigurations.Read)
 				require.NoError(t, err)

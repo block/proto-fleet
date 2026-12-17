@@ -17,7 +17,7 @@ func (r *Repository) Adopt(ctx context.Context, q sqlc.Querier, scope Scope, tar
 	if err := scope.validate(); err != nil {
 		return err
 	}
-	if target.ID <= 0 || target.DeviceID <= 0 || (target.Kind != TargetDevice && target.Kind != TargetInstallation) ||
+	if target.ID <= 0 || target.DeviceID <= 0 || (target.Kind != TargetDevice && target.Kind != TargetHashboard) ||
 		(target.Kind == TargetDevice && target.ID != target.DeviceID) {
 		return fleeterror.NewInvalidArgumentError("invalid adoption target")
 	}
@@ -53,9 +53,9 @@ func (r *Repository) Adopt(ctx context.Context, q sqlc.Querier, scope Scope, tar
 	if _, err := q.GetPoolAssignmentDevice(ctx, sqlc.GetPoolAssignmentDeviceParams{OrgID: scope.OrganizationID, ID: target.DeviceID}); err != nil {
 		return storageError(err)
 	}
-	if target.Kind == TargetInstallation {
-		if _, err := q.GetPoolAssignmentInstallation(ctx, sqlc.GetPoolAssignmentInstallationParams{OrgID: scope.OrganizationID, ID: target.ID, DeviceID: target.DeviceID}); err != nil {
-			return fleeterror.NewFailedPreconditionError("hashboard installation changed before adoption")
+	if target.Kind == TargetHashboard {
+		if _, err := q.GetPoolAssignmentHashboard(ctx, sqlc.GetPoolAssignmentHashboardParams{OrgID: scope.OrganizationID, HashboardID: target.ID, DeviceID: target.DeviceID}); err != nil {
+			return fleeterror.NewFailedPreconditionError("hashboard moved before adoption")
 		}
 	}
 	n, err := q.AdoptPoolConfigurationAssignment(ctx, sqlc.AdoptPoolConfigurationAssignmentParams{OrganizationID: scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID, DeviceID: target.DeviceID, ConfigurationID: configID, RevisionID: revisionID})
