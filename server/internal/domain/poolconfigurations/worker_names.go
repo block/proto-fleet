@@ -15,6 +15,8 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 )
 
+const workerNameMACAddress = "mac_address"
+
 type WorkerNameChange struct {
 	DeviceIdentifier, Before, After string
 	DisplayName                     string
@@ -30,7 +32,7 @@ type WorkerNameOptions struct {
 
 func (o WorkerNameOptions) mode() string {
 	if o.MACAddress {
-		return "mac_address"
+		return workerNameMACAddress
 	}
 	if o.Custom != "" {
 		return "custom"

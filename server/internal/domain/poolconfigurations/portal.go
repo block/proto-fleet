@@ -200,11 +200,11 @@ func portalWorkerNameOptions(choice *pb.HashboardWorkerName) (*WorkerNameOptions
 			return nil, fleeterror.NewInvalidArgumentError("invalid custom worker name")
 		}
 		options.Custom = choice.Name
-	case "mac_address", "none":
+	case workerNameMACAddress, "none":
 		if choice.Name != "" {
 			return nil, fleeterror.NewInvalidArgumentError("only custom worker naming accepts a name")
 		}
-		options.MACAddress = choice.Mode == "mac_address"
+		options.MACAddress = choice.Mode == workerNameMACAddress
 	default:
 		return nil, fleeterror.NewInvalidArgumentError("select custom, mac_address, or none worker naming")
 	}
