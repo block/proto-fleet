@@ -133,6 +133,7 @@ func TestFleetNodeEmbeddedControlUsesAssignedNodeAndPreservesResponse(t *testing
 			require.Zero(t, direct.calls.Load(), "cloud must never dial a node-owned miner")
 			if outcome == "identity-refused" {
 				require.Contains(t, recorder.Body.String(), "identity verification failed")
+				require.Equal(t, "identity-refused", recorder.Header().Get("X-Fleet-Proxy-Error"))
 				require.NotContains(t, recorder.Body.String(), "sensitive node detail")
 			}
 			if outcome == "busy" || outcome == "identity-refused" {

@@ -91,7 +91,7 @@ func (h *Handler) forwardViaNode(ctx context.Context, source *http.Request, targ
 		}
 		safeErr := fleeterror.NewUnavailableErrorf("Fleet Node miner request did not complete")
 		if errors.Is(sendErr, control.ErrMinerWebIdentityRefused) {
-			safeErr = fleeterror.NewUnavailableErrorf("%s", control.ErrMinerWebIdentityRefused)
+			return devicewrite.NotDispatched(&identityRefusedError{fleeterror.NewUnavailableErrorf("%s", control.ErrMinerWebIdentityRefused)})
 		}
 		if control.IsCommandNotEnqueued(sendErr) || control.IsCommandRejectedBeforeDispatch(sendErr) {
 			return devicewrite.NotDispatched(safeErr)

@@ -26,6 +26,64 @@ describe("MinerHostingProvider adapter resolution", () => {
     vi.useRealTimers();
   });
 
+  test("shows pairing guidance for a Fleet identity refusal and retries", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response("private diagnostic", {
+          status: 502,
+          headers: { "X-Fleet-Proxy-Error": "identity-refused" },
+        }),
+      )
+      .mockResolvedValue(jsonResponse({ info: { id: "container-1", product: "CT1", version: "v2" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <MinerHostingProvider mode="fleet">
+        <ContextState />
+      </MinerHostingProvider>,
+    );
+    await screen.findByRole("heading", { name: "Miner identity could not be verified" });
+    expect(
+      screen.getByText("Check the miner's saved address and pairing in Fleet, then try again."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("private diagnostic")).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByTestId("resolution")).toHaveTextContent("ready:mdk-v2"));
+  });
+
+  test("ignores the Fleet refusal header outside Fleet mode", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockImplementation(
+        async () =>
+          new Response("", {
+            status: 502,
+            headers: { "X-Fleet-Proxy-Error": "identity-refused" },
+          }),
+      ),
+    );
+    render(
+      <MinerHostingProvider>
+        <ContextState />
+      </MinerHostingProvider>,
+    );
+    await screen.findByRole("heading", { name: "Couldn't reach this miner" });
+  });
+
+  test("keeps ordinary Fleet failures on the connection retry screen", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockImplementation(async () => new Response("", { status: 502 })),
+    );
+    render(
+      <MinerHostingProvider mode="fleet">
+        <ContextState />
+      </MinerHostingProvider>,
+    );
+    await screen.findByRole("heading", { name: "Couldn't reach this miner" });
+  });
+
   test("probes MDK v2 before MDK v1 and exposes the resolved v1 adapter", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()

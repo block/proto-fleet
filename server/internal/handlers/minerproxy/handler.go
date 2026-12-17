@@ -235,6 +235,9 @@ func (h *Handler) responseTimeout(target proxyTarget) time.Duration {
 // browser request's own cancellation still interrupts delivery immediately.
 func writeProxyError(w http.ResponseWriter, r *http.Request, err error, timeout time.Duration) {
 	slog.Warn("miner proxy request failed", "error", err)
+	if IsIdentityRefused(err) {
+		w.Header().Set("X-Fleet-Proxy-Error", "identity-refused")
+	}
 	finish, boundErr := boundProxyResponse(r.Context(), w, timeout)
 	if boundErr == nil {
 		defer finish()
@@ -491,6 +494,15 @@ func (h *Handler) resolveTarget(ctx context.Context, deviceIdentifier string, or
 		binding: row,
 		dispatch: func(ctx context.Context, mutation bool, call func(context.Context) error) error {
 			validate := func(q sqlc.Querier) error { return h.revalidateTarget(ctx, q, row) }
+			if commonpb.DeviceClass(row.DeviceClass) == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER && !row.FleetNodeID.Valid {
+				send := call
+				call = func(ctx context.Context) error {
+					if err := h.verifyContainerIdentity(ctx, base, row.SerialNumber.String); err != nil {
+						return devicewrite.NotDispatched(&identityRefusedError{err})
+					}
+					return send(ctx)
+				}
+			}
 			if mutation {
 				return h.writeService.WithBindingDispatch(ctx, row.ID, validate, call)
 			}

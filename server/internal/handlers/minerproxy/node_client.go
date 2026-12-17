@@ -124,7 +124,9 @@ func (c *NodeClient) Forward(ctx context.Context, request *pb.MinerWebRequest, p
 	}
 	check := c.verifyIdentity
 	if descriptor.GetDeviceClass() == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
-		check = c.verifyContainerIdentity
+		check = func(ctx context.Context, base string, target *pb.MinerConnectionDescriptor) error {
+			return c.transport.verifyContainerIdentity(ctx, base, target.GetSerialNumber())
+		}
 	}
 	verify := func(ctx context.Context) error {
 		if err := check(ctx, base, descriptor); err != nil {
@@ -198,8 +200,8 @@ func (c *NodeClient) verifyIdentity(ctx context.Context, base string, target *pb
 // verifyContainerIdentity reads the controller's own ID, as the CT1 plugin does
 // before it sends to a saved address. Fleet selects the saved endpoint for
 // the paired controller. HA role changes do not change this controller ID.
-func (c *NodeClient) verifyContainerIdentity(ctx context.Context, base string, target *pb.MinerConnectionDescriptor) error {
-	serial := strings.TrimSpace(target.GetSerialNumber())
+func (h *Handler) verifyContainerIdentity(ctx context.Context, base string, serial string) error {
+	serial = strings.TrimSpace(serial)
 	if serial == "" {
 		return fleeterror.NewUnavailableErrorf("container identity unavailable")
 	}
@@ -208,7 +210,7 @@ func (c *NodeClient) verifyContainerIdentity(ctx context.Context, base string, t
 		return fmt.Errorf("build identity request: %w", err)
 	}
 	request.Header.Set("Accept", "application/json")
-	response, err := c.transport.clientFor(base).Do(request)
+	response, err := h.clientFor(base).Do(request)
 	if err != nil {
 		return fleeterror.NewUnavailableErrorf("container identity check failed")
 	}

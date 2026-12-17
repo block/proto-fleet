@@ -15,6 +15,7 @@ import (
 
 func TestDirectContainerProxyPreservesViewsAndMenuActions(t *testing.T) {
 	database, orgID, _, h, original := proxyFenceFixture(t)
+	require.NoError(t, sqlc.New(database.DB).UpdateDeviceInfo(t.Context(), sqlc.UpdateDeviceInfoParams{DeviceIdentifier: original.deviceIdentifier, OrgID: orgID, SerialNumber: "controller-b"}))
 	_, err := sqlc.New(database.DB).UpsertDiscoveredDevice(t.Context(), sqlc.UpsertDiscoveredDeviceParams{
 		OrgID: orgID, DeviceIdentifier: original.deviceIdentifier, DriverName: "proto", DeviceClass: 2,
 		IpAddress: original.binding.IpAddress, Port: original.binding.Port, UrlScheme: "http", IsActive: true,
@@ -22,7 +23,12 @@ func TestDirectContainerProxyPreservesViewsAndMenuActions(t *testing.T) {
 	})
 	require.NoError(t, err)
 	transport := &countingProxyTransport{}
-	h.httpClient = &http.Client{Transport: transport}
+	h.httpClient = &http.Client{Transport: proxyRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/api/v2/system/info" {
+			return controllerInfoResponse(), nil
+		}
+		return transport.RoundTrip(r)
+	})}
 	for _, action := range []struct{ method, path string }{
 		{http.MethodGet, "system/info"},
 		{http.MethodGet, "mining/status"},
@@ -43,8 +49,12 @@ func TestDirectContainerProxyPreservesViewsAndMenuActions(t *testing.T) {
 			response := &nodeProxyRecorder{newDeadlineProxyRecorder()}
 			h.ServeHTTP(response, source)
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())
-			require.JSONEq(t, `{}`, response.Body.String())
-			require.Equal(t, before+1, transport.calls.Load(), "direct CT1 actions must reach the controller")
+			if action.path == "system/info" {
+				require.Contains(t, response.Body.String(), "controller-b")
+			} else {
+				require.JSONEq(t, `{}`, response.Body.String())
+				require.Equal(t, before+1, transport.calls.Load(), "direct CT1 actions must reach the controller")
+			}
 		})
 	}
 }
@@ -52,6 +62,7 @@ func TestDirectContainerProxyPreservesViewsAndMenuActions(t *testing.T) {
 // Routes that the embedded ProtoOS view sends through the proxy reach the controller.
 func TestDirectContainerProxyForwardsEmbeddedRoutes(t *testing.T) {
 	database, orgID, _, h, original := proxyFenceFixture(t)
+	require.NoError(t, sqlc.New(database.DB).UpdateDeviceInfo(t.Context(), sqlc.UpdateDeviceInfoParams{DeviceIdentifier: original.deviceIdentifier, OrgID: orgID, SerialNumber: "controller-b"}))
 	_, err := sqlc.New(database.DB).UpsertDiscoveredDevice(t.Context(), sqlc.UpsertDiscoveredDeviceParams{
 		OrgID: orgID, DeviceIdentifier: original.deviceIdentifier, DriverName: "proto", DeviceClass: 2,
 		IpAddress: original.binding.IpAddress, Port: original.binding.Port, UrlScheme: "http", IsActive: true,
@@ -73,6 +84,9 @@ func TestDirectContainerProxyForwardsEmbeddedRoutes(t *testing.T) {
 		t.Run(action.method+" "+action.path, func(t *testing.T) {
 			var forwarded string
 			h.httpClient = &http.Client{Transport: proxyRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path == "/api/v2/system/info" {
+					return controllerInfoResponse(), nil
+				}
 				forwarded = r.Method + " " + r.URL.Path
 				return &http.Response{
 					StatusCode: http.StatusOK,
@@ -144,6 +158,7 @@ func TestDirectContainerProxyForwardsPlantHistory(t *testing.T) {
 
 func TestContainerProxyUsesPairedControllerEndpoint(t *testing.T) {
 	database, orgID, _, h, original := proxyFenceFixture(t)
+	h.httpsClient.Transport = proxyRoundTripFunc(func(*http.Request) (*http.Response, error) { return controllerInfoResponse(), nil })
 	require.NoError(t, sqlc.New(database.DB).UpdateDeviceInfo(t.Context(), sqlc.UpdateDeviceInfoParams{
 		DeviceIdentifier: original.deviceIdentifier, OrgID: orgID, SerialNumber: "controller-b",
 	}))
@@ -176,4 +191,36 @@ func TestContainerProxyUsesPairedControllerEndpoint(t *testing.T) {
 			previous = &target
 		})
 	}
+}
+
+func TestDirectContainerProxyRefusesChangedIdentity(t *testing.T) {
+	database, orgID, deviceID, h, original := proxyFenceFixture(t)
+	q := sqlc.New(database.DB)
+	require.NoError(t, q.UpdateDeviceInfo(t.Context(), sqlc.UpdateDeviceInfoParams{DeviceIdentifier: original.deviceIdentifier, OrgID: orgID, SerialNumber: "paired-controller"}))
+	_, err := q.UpsertDiscoveredDevice(t.Context(), sqlc.UpsertDiscoveredDeviceParams{
+		OrgID: orgID, DeviceIdentifier: original.deviceIdentifier, DriverName: "proto", DeviceClass: 2,
+		IpAddress: original.binding.IpAddress, Port: original.binding.Port, UrlScheme: "http", IsActive: true,
+	})
+	require.NoError(t, err)
+	var writes int
+	h.httpClient.Transport = proxyRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodGet {
+			writes++
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"info":{"id":"other-controller","product":"CT1"}}`))}, nil
+	})
+	source := authenticatedProxyRequest(t, database, h, original)
+	source.Method = http.MethodPost
+	source.SetPathValue("rest", "mining/stop")
+	source.Header.Set("Origin", "http://fleet.test")
+	response := &nodeProxyRecorder{newDeadlineProxyRecorder()}
+	h.ServeHTTP(response, source)
+	require.Equal(t, http.StatusBadGateway, response.Code, response.Body.String())
+	require.Equal(t, "identity-refused", response.Header().Get("X-Fleet-Proxy-Error"))
+	require.Zero(t, writes)
+	assertNoProxyAttempt(t, database, deviceID)
+}
+
+func controllerInfoResponse() *http.Response {
+	return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"info":{"id":"controller-b","product":"CT1"}}`))}
 }
