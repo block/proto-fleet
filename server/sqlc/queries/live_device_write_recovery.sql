@@ -36,13 +36,16 @@ WITH workflow AS MATERIALIZED (
  WHERE a.organization_id=sqlc.arg(organization_id) AND a.device_id=sqlc.arg(device_id)
  AND a.attempt_id<>sqlc.arg(attempt_id)::uuid AND a.status IN ('running','unknown')
  ORDER BY a.attempt_id FOR UPDATE
+), queued AS MATERIALIZED (
+ -- One locking scan retains rows that move between these statuses while it waits.
+ SELECT m.* FROM queue_message m WHERE m.device_id=sqlc.arg(device_id)
+ AND m.status IN ('PENDING','PROCESSING')
+ ORDER BY m.id FOR UPDATE
 ), processing AS MATERIALIZED (
- SELECT m.* FROM queue_message m WHERE m.device_id=sqlc.arg(device_id) AND m.status='PROCESSING'
- ORDER BY m.id FOR UPDATE
+ SELECT * FROM queued WHERE status='PROCESSING'
 ), pending AS MATERIALIZED (
- SELECT m.* FROM queue_message m WHERE m.device_id=sqlc.arg(device_id) AND m.status='PENDING'
- AND m.command_type NOT IN ('Curtail','Uncurtail','ApplyCurtailmentConfig')
- ORDER BY m.id FOR UPDATE
+ SELECT * FROM queued WHERE status='PENDING'
+ AND command_type NOT IN ('Curtail','Uncurtail','ApplyCurtailmentConfig')
 ), intents AS MATERIALIZED (
  SELECT i.* FROM hashboard_pool_intent i JOIN workflow w
  ON w.organization_id=i.organization_id AND w.device_id=i.device_id AND w.operation_id=i.operation_id
@@ -74,7 +77,9 @@ SELECT 'other active attempt',attempt_id::text,status,
  md5(to_jsonb(active_attempts)::text) FROM active_attempts
 UNION ALL
 SELECT 'processing command',id::text,status::text,
- 'PROCESSING / fence advances; ordinary work may fail its next check; sent commands may finish',
+ CASE WHEN id=(SELECT queue_message_id FROM device_write_attempt WHERE attempt_id=sqlc.arg(attempt_id)::uuid)
+ THEN 'FAILED / interrupted'
+ ELSE 'PROCESSING / fence advances; ordinary work may fail its next check; sent commands may finish' END,
  md5(to_jsonb(processing)::text) FROM processing
 UNION ALL
 SELECT 'legacy pool intent',hashboard_id::text,'pending','discarded',md5(to_jsonb(intents)::text) FROM intents
@@ -82,3 +87,28 @@ ORDER BY kind,record_id;
 
 -- name: SetLiveRecoveryLockTimeout :exec
 SELECT set_config('lock_timeout','1s',TRUE);
+
+-- name: InterruptRecoveredProcessingCommand :exec
+-- Only retire the selected attempt's queue entry. The worker's PROCESSING guard
+-- prevents late completion from replacing this interrupted result.
+WITH interrupted AS (
+ UPDATE queue_message m SET status='FAILED',
+ error_info='Interrupted by operator recovery; the device command may still finish',
+ updated_at=statement_timestamp()
+ FROM device_write_attempt a
+ WHERE a.attempt_id=sqlc.arg(attempt_id)::uuid AND a.queue_message_id=m.id
+ AND m.status='PROCESSING'
+ RETURNING m.command_batch_log_uuid,m.device_id,m.error_info,m.updated_at
+)
+INSERT INTO command_on_device_log (
+ command_batch_log_id,device_id,status,updated_at,error_info,org_id,site_id,
+ custom_name,manufacturer,model,ip_address,mac_address
+)
+SELECT b.id,r.device_id,'FAILED'::device_command_status_enum,r.updated_at,r.error_info,d.org_id,d.site_id,
+ d.custom_name,dd.manufacturer,dd.model,dd.ip_address,d.mac_address
+FROM interrupted r
+JOIN command_batch_log b ON b.uuid=r.command_batch_log_uuid
+JOIN device d ON d.id=r.device_id
+JOIN discovered_device dd ON dd.id=d.discovered_device_id
+ON CONFLICT (command_batch_log_id,device_id) DO UPDATE SET
+ status=EXCLUDED.status,updated_at=EXCLUDED.updated_at,error_info=EXCLUDED.error_info;

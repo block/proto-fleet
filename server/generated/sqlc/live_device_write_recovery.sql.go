@@ -53,6 +53,37 @@ func (q *Queries) GetLiveRecoveryDevice(ctx context.Context, arg GetLiveRecovery
 	return i, err
 }
 
+const interruptRecoveredProcessingCommand = `-- name: InterruptRecoveredProcessingCommand :exec
+WITH interrupted AS (
+ UPDATE queue_message m SET status='FAILED',
+ error_info='Interrupted by operator recovery; the device command may still finish',
+ updated_at=statement_timestamp()
+ FROM device_write_attempt a
+ WHERE a.attempt_id=$1::uuid AND a.queue_message_id=m.id
+ AND m.status='PROCESSING'
+ RETURNING m.command_batch_log_uuid,m.device_id,m.error_info,m.updated_at
+)
+INSERT INTO command_on_device_log (
+ command_batch_log_id,device_id,status,updated_at,error_info,org_id,site_id,
+ custom_name,manufacturer,model,ip_address,mac_address
+)
+SELECT b.id,r.device_id,'FAILED'::device_command_status_enum,r.updated_at,r.error_info,d.org_id,d.site_id,
+ d.custom_name,dd.manufacturer,dd.model,dd.ip_address,d.mac_address
+FROM interrupted r
+JOIN command_batch_log b ON b.uuid=r.command_batch_log_uuid
+JOIN device d ON d.id=r.device_id
+JOIN discovered_device dd ON dd.id=d.discovered_device_id
+ON CONFLICT (command_batch_log_id,device_id) DO UPDATE SET
+ status=EXCLUDED.status,updated_at=EXCLUDED.updated_at,error_info=EXCLUDED.error_info
+`
+
+// Only retire the selected attempt's queue entry. The worker's PROCESSING guard
+// prevents late completion from replacing this interrupted result.
+func (q *Queries) InterruptRecoveredProcessingCommand(ctx context.Context, attemptID uuid.UUID) error {
+	_, err := q.exec(ctx, q.interruptRecoveredProcessingCommandStmt, interruptRecoveredProcessingCommand, attemptID)
+	return err
+}
+
 const listLiveRecoveryCandidates = `-- name: ListLiveRecoveryCandidates :many
 SELECT w.attempt_id, w.device_id, w.organization_id, w.epoch, w.queue_message_id, w.owner_instance_id, w.operation_kind, w.identity_snapshot, w.status, w.created_at, w.finished_at, w.identity_keys, w.curtailment_command, w.command_type, w.write_outcome,d.device_identifier,COALESCE(NULLIF(d.custom_name,''),d.device_identifier)::text AS device_name FROM device_write_attempt w JOIN device d ON d.id=w.device_id AND d.org_id=w.organization_id
 WHERE w.organization_id=$1 AND w.attempt_id>$2::uuid AND (w.status IN ('running','unknown') OR
@@ -150,13 +181,16 @@ WITH workflow AS MATERIALIZED (
  WHERE a.organization_id=$1 AND a.device_id=$2
  AND a.attempt_id<>$3::uuid AND a.status IN ('running','unknown')
  ORDER BY a.attempt_id FOR UPDATE
+), queued AS MATERIALIZED (
+ -- One locking scan retains rows that move between these statuses while it waits.
+ SELECT m.id, m.command_batch_log_uuid, m.device_id, m.command_type, m.status, m.retry_count, m.error_info, m.payload, m.created_at, m.updated_at, m.write_epoch, m.processing_started_at FROM queue_message m WHERE m.device_id=$2
+ AND m.status IN ('PENDING','PROCESSING')
+ ORDER BY m.id FOR UPDATE
 ), processing AS MATERIALIZED (
- SELECT m.id, m.command_batch_log_uuid, m.device_id, m.command_type, m.status, m.retry_count, m.error_info, m.payload, m.created_at, m.updated_at, m.write_epoch, m.processing_started_at FROM queue_message m WHERE m.device_id=$2 AND m.status='PROCESSING'
- ORDER BY m.id FOR UPDATE
+ SELECT id, command_batch_log_uuid, device_id, command_type, status, retry_count, error_info, payload, created_at, updated_at, write_epoch, processing_started_at FROM queued WHERE status='PROCESSING'
 ), pending AS MATERIALIZED (
- SELECT m.id, m.command_batch_log_uuid, m.device_id, m.command_type, m.status, m.retry_count, m.error_info, m.payload, m.created_at, m.updated_at, m.write_epoch, m.processing_started_at FROM queue_message m WHERE m.device_id=$2 AND m.status='PENDING'
- AND m.command_type NOT IN ('Curtail','Uncurtail','ApplyCurtailmentConfig')
- ORDER BY m.id FOR UPDATE
+ SELECT id, command_batch_log_uuid, device_id, command_type, status, retry_count, error_info, payload, created_at, updated_at, write_epoch, processing_started_at FROM queued WHERE status='PENDING'
+ AND command_type NOT IN ('Curtail','Uncurtail','ApplyCurtailmentConfig')
 ), intents AS MATERIALIZED (
  SELECT i.organization_id, i.hashboard_id, i.device_id, i.installation_id, i.mac_address, i.account_id, i.pool_revision_id, i.operation_id, i.updated_at FROM hashboard_pool_intent i JOIN workflow w
  ON w.organization_id=i.organization_id AND w.device_id=i.device_id AND w.operation_id=i.operation_id
@@ -188,7 +222,9 @@ SELECT 'other active attempt',attempt_id::text,status,
  md5(to_jsonb(active_attempts)::text) FROM active_attempts
 UNION ALL
 SELECT 'processing command',id::text,status::text,
- 'PROCESSING / fence advances; ordinary work may fail its next check; sent commands may finish',
+ CASE WHEN id=(SELECT queue_message_id FROM device_write_attempt WHERE attempt_id=$3::uuid)
+ THEN 'FAILED / interrupted'
+ ELSE 'PROCESSING / fence advances; ordinary work may fail its next check; sent commands may finish' END,
  md5(to_jsonb(processing)::text) FROM processing
 UNION ALL
 SELECT 'legacy pool intent',hashboard_id::text,'pending','discarded',md5(to_jsonb(intents)::text) FROM intents

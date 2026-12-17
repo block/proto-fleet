@@ -131,7 +131,14 @@ func (s *Service) ClearLiveRecovery(ctx context.Context, orgID int64, id uuid.UU
 			return empty, fmt.Errorf("encode live recovery audit: %w", err)
 		}
 		binding := RecoveryEvidence{AttemptID: id, PoolRemovalID: p.PoolRemovalID, OrganizationID: orgID, DeviceID: p.Attempt.DeviceID, Operator: fmt.Sprintf("user:%d", userID)}
-		return applyRecovery(ctx, q, binding, p.Attempt, p.Fence, body)
+		result, err := applyRecovery(ctx, q, binding, p.Attempt, p.Fence, body)
+		if err != nil {
+			return empty, err
+		}
+		if err := q.InterruptRecoveredProcessingCommand(ctx, id); err != nil {
+			return empty, fmt.Errorf("interrupt recovered command: %w", err)
+		}
+		return result, nil
 	})
 	return result, liveRecoveryError(err)
 }

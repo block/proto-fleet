@@ -7328,6 +7328,12 @@ func (q *retryingQuerier) InsertRepairTicketPart(ctx context.Context, arg Insert
 	})
 }
 
+func (q *retryingQuerier) InterruptRecoveredProcessingCommand(ctx context.Context, attemptID uuid.UUID) error {
+	return q.retrier.RetryQuery(ctx, "InterruptRecoveredProcessingCommand", func() error {
+		return q.next.InterruptRecoveredProcessingCommand(ctx, attemptID)
+	})
+}
+
 func (q *retryingQuerier) InventoryPartExistsBySiteAndName(ctx context.Context, arg InventoryPartExistsBySiteAndNameParams) (bool, error) {
 	var result bool
 	err := q.retrier.RetryQuery(ctx, "InventoryPartExistsBySiteAndName", func() error {

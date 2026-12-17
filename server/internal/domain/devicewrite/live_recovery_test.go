@@ -176,6 +176,8 @@ func TestLiveRecoveryRejectsWorkAdmittedAfterPreview(t *testing.T) {
 	var status string
 	require.NoError(t, database.DB.QueryRow(`SELECT status FROM device_write_attempt WHERE queue_message_id=$1`, claimed[0].ID).Scan(&status))
 	require.Equal(t, "running", status, "only the selected attempt is resolved")
+	require.NoError(t, database.DB.QueryRow(`SELECT status FROM queue_message WHERE id=$1`, claimed[0].ID).Scan(&status))
+	require.Equal(t, "PROCESSING", status, "unrelated processing messages remain unchanged")
 }
 
 func TestLiveRecoveryLockContentionIsActionableAndAtomic(t *testing.T) {
@@ -215,4 +217,70 @@ func TestLiveRecoveryLockContentionIsActionableAndAtomic(t *testing.T) {
 			require.Zero(t, count)
 		})
 	}
+}
+
+func TestLiveRecoveryRejectsConcurrentDequeue(t *testing.T) {
+	database, org, device, message, messages := queuedFenceFixture(t)
+	service := devicewrite.NewService(database.DB)
+	_, err := service.BeginQueuedHost(t.Context(), message)
+	require.NoError(t, err)
+	_, err = database.DB.Exec(`UPDATE device_write_attempt SET status='unknown',finished_at=clock_timestamp() WHERE queue_message_id=$1`, message.ID)
+	require.NoError(t, err)
+	_, err = sqlc.New(database.DB).UpdateMessageStatus(t.Context(), sqlc.UpdateMessageStatusParams{ID: message.ID, Status: sqlc.QueueStatusEnumFAILED})
+	require.NoError(t, err)
+	rows, err := service.ListLiveRecovery(t.Context(), org, uuid.Nil, 50)
+	require.NoError(t, err)
+	p, err := service.PreviewLiveRecovery(t.Context(), org, rows[0].AttemptID)
+	require.NoError(t, err)
+	ctx, batch := curtailmentBatch(t, database.DB, org, message.BatchLogUUID, commandtype.BlinkLED, 1)
+	require.NoError(t, messages.Enqueue(ctx, batch, commandtype.BlinkLED, []int64{device}, nil))
+	pending, err := sqlc.New(database.DB).GetQueueMessagesByBatch(ctx, batch)
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	// Hold the same status transition used by Dequeue until recovery waits on it.
+	tx, err := database.DB.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	var pid int
+	require.NoError(t, tx.QueryRow(`SELECT pg_backend_pid()`).Scan(&pid))
+	_, err = sqlc.New(tx).ClaimMessageForProcessing(ctx, pending[0].ID)
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() { _, err := service.ClearLiveRecovery(ctx, org, p.Attempt.AttemptID, p.Token, 1, 1); done <- err }()
+	require.Eventually(t, func() bool {
+		var waiting bool
+		err := database.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)) AND query LIKE '%LockLiveRecoveryEffects%')`, pid).Scan(&waiting)
+		return err == nil && waiting
+	}, 750*time.Millisecond, 5*time.Millisecond)
+	require.NoError(t, tx.Commit())
+	err = <-done
+	require.True(t, fleeterror.IsFailedPreconditionError(err), "%v", err)
+	var count int
+	require.NoError(t, database.DB.QueryRow(`SELECT count(*) FROM device_write_recovery`).Scan(&count))
+	require.Zero(t, count)
+	fresh, err := service.PreviewLiveRecovery(ctx, org, p.Attempt.AttemptID)
+	require.NoError(t, err)
+	require.NotEqual(t, p.Token, fresh.Token)
+	require.Equal(t, p.Fence.Epoch, fresh.Fence.Epoch)
+}
+
+func TestLiveRecoveryQueueResultFailureRollsBack(t *testing.T) {
+	database, org, _, message, _ := queuedFenceFixture(t)
+	service := devicewrite.NewService(database.DB)
+	_, err := service.BeginQueuedHost(t.Context(), message)
+	require.NoError(t, err)
+	rows, err := service.ListLiveRecovery(t.Context(), org, uuid.Nil, 50)
+	require.NoError(t, err)
+	preview, err := service.PreviewLiveRecovery(t.Context(), org, rows[0].AttemptID)
+	require.NoError(t, err)
+	_, err = database.DB.Exec(`CREATE FUNCTION reject_recovery_result() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'result unavailable'; END $$; CREATE TRIGGER reject_recovery_result BEFORE INSERT ON command_on_device_log FOR EACH ROW EXECUTE FUNCTION reject_recovery_result()`)
+	require.NoError(t, err)
+	_, err = service.ClearLiveRecovery(t.Context(), org, rows[0].AttemptID, preview.Token, 1, 1)
+	require.ErrorContains(t, err, "result unavailable")
+	after, err := service.PreviewLiveRecovery(t.Context(), org, rows[0].AttemptID)
+	require.NoError(t, err)
+	require.Equal(t, preview.Token, after.Token)
+	var count int
+	require.NoError(t, database.DB.QueryRow(`SELECT count(*) FROM device_write_recovery`).Scan(&count))
+	require.Zero(t, count)
 }

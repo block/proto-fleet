@@ -1441,6 +1441,9 @@ type Querier interface {
 	InsertRepairTicketOpeningAudience(ctx context.Context, arg InsertRepairTicketOpeningAudienceParams) error
 	InsertRepairTicketOpeningTarget(ctx context.Context, arg InsertRepairTicketOpeningTargetParams) error
 	InsertRepairTicketPart(ctx context.Context, arg InsertRepairTicketPartParams) error
+	// Only retire the selected attempt's queue entry. The worker's PROCESSING guard
+	// prevents late completion from replacing this interrupted result.
+	InterruptRecoveredProcessingCommand(ctx context.Context, attemptID uuid.UUID) error
 	InventoryPartExistsBySiteAndName(ctx context.Context, arg InventoryPartExistsBySiteAndNameParams) (bool, error)
 	// Team and customer account invitations share one code namespace, so public
 	// redemption resolves each code to exactly one invitation.

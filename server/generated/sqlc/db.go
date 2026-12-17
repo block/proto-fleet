@@ -2004,6 +2004,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.insertRepairTicketPartStmt, err = db.PrepareContext(ctx, insertRepairTicketPart); err != nil {
 		return nil, fmt.Errorf("error preparing query InsertRepairTicketPart: %w", err)
 	}
+	if q.interruptRecoveredProcessingCommandStmt, err = db.PrepareContext(ctx, interruptRecoveredProcessingCommand); err != nil {
+		return nil, fmt.Errorf("error preparing query InterruptRecoveredProcessingCommand: %w", err)
+	}
 	if q.inventoryPartExistsBySiteAndNameStmt, err = db.PrepareContext(ctx, inventoryPartExistsBySiteAndName); err != nil {
 		return nil, fmt.Errorf("error preparing query InventoryPartExistsBySiteAndName: %w", err)
 	}
@@ -7415,6 +7418,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing insertRepairTicketPartStmt: %w", cerr)
 		}
 	}
+	if q.interruptRecoveredProcessingCommandStmt != nil {
+		if cerr := q.interruptRecoveredProcessingCommandStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing interruptRecoveredProcessingCommandStmt: %w", cerr)
+		}
+	}
 	if q.inventoryPartExistsBySiteAndNameStmt != nil {
 		if cerr := q.inventoryPartExistsBySiteAndNameStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing inventoryPartExistsBySiteAndNameStmt: %w", cerr)
@@ -11624,6 +11632,7 @@ type Queries struct {
 	insertRepairTicketOpeningAudienceStmt                       *sql.Stmt
 	insertRepairTicketOpeningTargetStmt                         *sql.Stmt
 	insertRepairTicketPartStmt                                  *sql.Stmt
+	interruptRecoveredProcessingCommandStmt                     *sql.Stmt
 	inventoryPartExistsBySiteAndNameStmt                        *sql.Stmt
 	invitationTokenHashInUseStmt                                *sql.Stmt
 	isBatchFinishedStmt                                         *sql.Stmt
@@ -12992,6 +13001,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		insertRepairTicketOpeningAudienceStmt:                       q.insertRepairTicketOpeningAudienceStmt,
 		insertRepairTicketOpeningTargetStmt:                         q.insertRepairTicketOpeningTargetStmt,
 		insertRepairTicketPartStmt:                                  q.insertRepairTicketPartStmt,
+		interruptRecoveredProcessingCommandStmt:                     q.interruptRecoveredProcessingCommandStmt,
 		inventoryPartExistsBySiteAndNameStmt:                        q.inventoryPartExistsBySiteAndNameStmt,
 		invitationTokenHashInUseStmt:                                q.invitationTokenHashInUseStmt,
 		isBatchFinishedStmt:                                         q.isBatchFinishedStmt,

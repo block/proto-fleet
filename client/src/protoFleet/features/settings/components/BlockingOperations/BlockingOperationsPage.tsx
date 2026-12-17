@@ -45,7 +45,7 @@ export function ClearWaitDialog({
           {preview.operation?.deviceName} · {preview.operation?.description}
         </p>
         <Callout
-          intent="warning"
+          intent="danger"
           prefixIcon={<Alert />}
           title="The device command can still finish."
           subtitle={preview.operation?.lateCompletionRisk}
