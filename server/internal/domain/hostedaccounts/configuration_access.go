@@ -97,6 +97,9 @@ func (s *PoolService) AuthorizePoolConfiguration(ctx context.Context, q sqlc.Que
 	if access == poolconfigurations.Manage {
 		required = ManagePools
 	}
+	if poolconfigurations.PortalEquipment(ctx) {
+		required = View | ManagePools | ChangePools
+	}
 	account, err := s.authorizePoolAccess(ctx, q, info.UserID, info.OrganizationID, accountID, required)
 	if err != nil {
 		return poolconfigurations.Principal{}, err

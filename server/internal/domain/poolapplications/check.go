@@ -20,6 +20,8 @@ import (
 
 const stateApplying = "applying"
 const codeUnavailable = "unavailable"
+const stateDeviceConfiguration = "device_configuration"
+const codeWriteUncertain = "write_uncertain"
 
 type Checker struct {
 	boardRemovals BoardRemovalCoordinator
@@ -219,7 +221,7 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 					}
 				}
 				result.CheckedAt = time.Now()
-				return nil
+				return saveExplicitBoardReadback(ctx, q, p, target, "", 0, result)
 			}
 			conflict := devicewrite.RequireNoConflictingPoolWrites(ctx, q, p.Scope.OrganizationID, target.DeviceID)
 			if conflict != nil {
@@ -244,7 +246,7 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 				return err
 			}
 			result.CheckedAt = observation.ObservedAt
-			return nil
+			return saveExplicitBoardReadback(ctx, q, p, target, configID, a.Version, result)
 		})
 	})
 	return result, err

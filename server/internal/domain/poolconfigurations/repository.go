@@ -62,6 +62,10 @@ func NewRepository(secrets *encrypt.Service) *Repository {
 }
 
 func (r *Repository) Create(ctx context.Context, q sqlc.Querier, scope Scope, options RevisionOptions) (Configuration, error) {
+	return r.create(ctx, q, scope, options, false)
+}
+
+func (r *Repository) create(ctx context.Context, q sqlc.Querier, scope Scope, options RevisionOptions, portal bool) (Configuration, error) {
 	if err := scope.validate(); err != nil {
 		return Configuration{}, err
 	}
@@ -80,9 +84,12 @@ func (r *Repository) Create(ctx context.Context, q sqlc.Querier, scope Scope, op
 	if err != nil {
 		return Configuration{}, err
 	}
-	config, err := q.CreatePoolConfiguration(ctx, sqlc.CreatePoolConfigurationParams{
-		ConfigurationID: uuid.NewString(), OrganizationID: scope.OrganizationID, AccountID: scope.account(), Name: options.Name,
-	})
+	var config sqlc.PoolConfiguration
+	if portal {
+		config, err = q.CreatePortalPoolConfiguration(ctx, sqlc.CreatePortalPoolConfigurationParams{ConfigurationID: uuid.NewString(), OrganizationID: scope.OrganizationID, AccountID: scope.account(), Name: options.Name})
+	} else {
+		config, err = q.CreatePoolConfiguration(ctx, sqlc.CreatePoolConfigurationParams{ConfigurationID: uuid.NewString(), OrganizationID: scope.OrganizationID, AccountID: scope.account(), Name: options.Name})
+	}
 	if err != nil {
 		return Configuration{}, storageError(err)
 	}

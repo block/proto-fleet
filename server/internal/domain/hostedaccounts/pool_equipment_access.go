@@ -82,7 +82,7 @@ func (s *PoolService) poolEquipmentAccess(ctx context.Context, q sqlc.Querier, s
 		}
 	} else {
 		info, err := session.GetInfo(ctx)
-		if err != nil || info.Actor != "" || info.UserID != actorID || actorID <= 0 || info.OrganizationID != scope.OrganizationID || info.AuthMethod != session.AuthMethodSession || info.AccountKey {
+		if err != nil || info.Actor != "" || info.UserID != actorID || actorID <= 0 || info.OrganizationID != scope.OrganizationID || (info.AuthMethod != session.AuthMethodSession || info.AccountKey) && !(poolconfigurations.PortalEquipment(ctx) && info.AccountKey && info.AuthMethod == session.AuthMethodAPIKey && scope.AccountID > 0) {
 			return nil, denied()
 		}
 		selected, hasSelection := RequestAccountID(ctx)
@@ -96,7 +96,11 @@ func (s *PoolService) poolEquipmentAccess(ctx context.Context, q sqlc.Querier, s
 			host, err = authz.LoadEffectiveForShare(ctx, q, actorID, scope.OrganizationID)
 		} else {
 			var account Account
-			account, err = s.authorizePoolAccess(ctx, q, actorID, scope.OrganizationID, selected, View|ChangePools)
+			required := View | ChangePools
+			if poolconfigurations.PortalEquipment(ctx) {
+				required |= ManagePools
+			}
+			account, err = s.authorizePoolAccess(ctx, q, actorID, scope.OrganizationID, selected, required)
 			if err == nil && account.ID != scope.AccountID {
 				return nil, denied()
 			}

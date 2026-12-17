@@ -247,7 +247,11 @@ func requiresSelectedAccount(procedure string) bool {
 // pool that receives work from newly admitted equipment.
 func allowsAccountKey(procedure string) bool {
 	switch procedure {
-	case poolconfigurationsv1connect.PoolConfigurationServiceCreateConfigurationProcedure,
+	case poolconfigurationsv1connect.PoolConfigurationServiceSetHashboardPoolsProcedure,
+		poolconfigurationsv1connect.PoolConfigurationServiceGetHashboardPoolStatusProcedure,
+		poolconfigurationsv1connect.PoolConfigurationServiceGetOperationProcedure,
+		hostedv1connect.HostedAccountServiceListAccountAssetsProcedure,
+		poolconfigurationsv1connect.PoolConfigurationServiceCreateConfigurationProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceGetConfigurationProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceListConfigurationsProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceDuplicateConfigurationProcedure,
@@ -268,7 +272,9 @@ func allowsSelectedAccount(procedure string) bool {
 	// explicit decision before they can be called from a customer workspace.
 	// Invitation redemption precedes selection and is excluded.
 	switch procedure {
-	case poolconfigurationsv1connect.PoolConfigurationServiceGetAssignmentsProcedure,
+	case poolconfigurationsv1connect.PoolConfigurationServiceSetHashboardPoolsProcedure,
+		poolconfigurationsv1connect.PoolConfigurationServiceGetHashboardPoolStatusProcedure,
+		poolconfigurationsv1connect.PoolConfigurationServiceGetAssignmentsProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceCheckConfigurationProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceReadDevicePoolsProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceReviewAssignmentProcedure,

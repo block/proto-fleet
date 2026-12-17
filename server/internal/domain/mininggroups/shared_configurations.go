@@ -49,7 +49,7 @@ func (s *Service) ExecutePoolConfiguration(ctx context.Context, orgID int64, ope
 		ctx = poolconfigurations.WithLifecycleTransition(ctx, first.LifecycleID.UUID)
 	}
 	scope := poolconfigurations.Scope{OrganizationID: orgID, AccountID: first.AccountID.Int64}
-	ctx, err = poolActorContext(ctx, orgID, first.ActorID, first.ExternalAccountID)
+	ctx, err = hostedaccounts.WithPoolOperationIdentity(ctx, s.queries, orgID, first.ActorID, first.ExternalAccountID, operationID)
 	if err != nil {
 		return err
 	}
@@ -302,7 +302,7 @@ func (s *Service) authorizeSharedWorkflow(ctx context.Context, q sqlc.Querier, r
 		if work.LifecycleID.Valid {
 			lifecycleCtx = poolconfigurations.WithLifecycleTransition(ctx, work.LifecycleID.UUID)
 		}
-		actorCtx, err := poolActorContext(lifecycleCtx, row.OrganizationID, target.ActorID, target.ExternalAccountID)
+		actorCtx, err := hostedaccounts.WithPoolOperationIdentity(lifecycleCtx, q, row.OrganizationID, target.ActorID, target.ExternalAccountID, target.OperationID)
 		if err != nil {
 			return true, err
 		}
@@ -429,7 +429,7 @@ func (s *Service) authorizeWorkflowBoards(ctx context.Context, q sqlc.Querier, r
 	if work.LifecycleID.Valid {
 		ctx = poolconfigurations.WithLifecycleTransition(ctx, work.LifecycleID.UUID)
 	}
-	actorCtx, err := poolActorContext(ctx, row.OrganizationID, actor.ActorID, actor.ExternalAccountID)
+	actorCtx, err := hostedaccounts.WithPoolOperationIdentity(ctx, q, row.OrganizationID, actor.ActorID, actor.ExternalAccountID, actor.OperationID)
 	if err != nil {
 		return err
 	}

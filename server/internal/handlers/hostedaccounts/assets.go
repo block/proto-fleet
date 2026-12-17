@@ -9,7 +9,7 @@ import (
 )
 
 func (h *Handler) ReplaceAccountHashboard(ctx context.Context, request *connect.Request[pb.ReplaceAccountHashboardRequest]) (*connect.Response[pb.ReplaceAccountHashboardResponse], error) {
-	info, err := principal(ctx, request.Msg.AccountId)
+	info, err := readPrincipal(ctx, request.Msg.AccountId)
 	if err != nil {
 		return nil, err
 	}

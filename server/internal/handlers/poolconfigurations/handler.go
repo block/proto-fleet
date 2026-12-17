@@ -303,3 +303,18 @@ func (h *Handler) SetDefaultConfiguration(ctx context.Context, req *connect.Requ
 	}
 	return connect.NewResponse(&pb.SetDefaultConfigurationResponse{}), nil
 }
+
+func (h *Handler) SetHashboardPools(ctx context.Context, req *connect.Request[pb.SetHashboardPoolsRequest]) (*connect.Response[pb.SetHashboardPoolsResponse], error) {
+	id, err := h.service.SetHashboardPools(ctx, req.Msg)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&pb.SetHashboardPoolsResponse{OperationId: id}), nil
+}
+func (h *Handler) GetHashboardPoolStatus(ctx context.Context, req *connect.Request[pb.GetHashboardPoolStatusRequest]) (*connect.Response[pb.GetHashboardPoolStatusResponse], error) {
+	rows, err := h.service.GetHashboardPoolStatus(ctx, req.Msg.AccountId, req.Msg.HashboardIds)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&pb.GetHashboardPoolStatusResponse{Boards: rows}), nil
+}

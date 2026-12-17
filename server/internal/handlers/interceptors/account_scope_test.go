@@ -185,7 +185,7 @@ func TestSelectedAccountCannotControlHostCurtailment(t *testing.T) {
 }
 
 func TestMiningMethodsAreExplicitlySessionOnlyAndAccountScoped(t *testing.T) {
-	for _, method := range []string{"ListAccountActivities", "ExportAccountActivities", "GetAccountDashboard", "GetAccountAssetDetail", "GetAccountModuleView", "GetAccountMiningSummary", "ListAccountAssets", "AssignAccountAssets", "ReplaceAccountHashboard"} {
+	for _, method := range []string{"ListAccountActivities", "ExportAccountActivities", "GetAccountDashboard", "GetAccountAssetDetail", "GetAccountModuleView", "GetAccountMiningSummary", "AssignAccountAssets", "ReplaceAccountHashboard"} {
 		procedure := hostedAccountProcedurePrefix + method
 		require.True(t, requiresSelectedAccount(procedure))
 		require.True(t, allowsSelectedAccount(procedure))
@@ -241,4 +241,13 @@ func TestAccountBoardASICSnapshotScope(t *testing.T) {
 	require.False(t, allowsAccountKey(procedure))
 	require.Contains(t, SessionOnlyProcedures, procedure)
 	require.False(t, allowsSelectedAccount("/containers.v1.ContainerService/StreamBoardASICReadings"))
+}
+
+func TestPortalMethodsAcceptBoundedAccountKeys(t *testing.T) {
+	for _, procedure := range []string{hostedAccountProcedurePrefix + "ListAccountAssets", poolconfigurationsv1connect.PoolConfigurationServiceSetHashboardPoolsProcedure, poolconfigurationsv1connect.PoolConfigurationServiceGetHashboardPoolStatusProcedure, poolconfigurationsv1connect.PoolConfigurationServiceGetOperationProcedure} {
+		require.True(t, allowsAccountKey(procedure))
+		require.True(t, allowsSelectedAccount(procedure))
+	}
+	require.Contains(t, RedactedRequestProcedures, poolconfigurationsv1connect.PoolConfigurationServiceSetHashboardPoolsProcedure)
+	require.True(t, SensitiveBodyProcedures[poolconfigurationsv1connect.PoolConfigurationServiceSetHashboardPoolsProcedure])
 }

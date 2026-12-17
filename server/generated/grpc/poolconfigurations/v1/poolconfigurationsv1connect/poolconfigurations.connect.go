@@ -34,6 +34,12 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// PoolConfigurationServiceSetHashboardPoolsProcedure is the fully-qualified name of the
+	// PoolConfigurationService's SetHashboardPools RPC.
+	PoolConfigurationServiceSetHashboardPoolsProcedure = "/poolconfigurations.v1.PoolConfigurationService/SetHashboardPools"
+	// PoolConfigurationServiceGetHashboardPoolStatusProcedure is the fully-qualified name of the
+	// PoolConfigurationService's GetHashboardPoolStatus RPC.
+	PoolConfigurationServiceGetHashboardPoolStatusProcedure = "/poolconfigurations.v1.PoolConfigurationService/GetHashboardPoolStatus"
 	// PoolConfigurationServiceCreateConfigurationProcedure is the fully-qualified name of the
 	// PoolConfigurationService's CreateConfiguration RPC.
 	PoolConfigurationServiceCreateConfigurationProcedure = "/poolconfigurations.v1.PoolConfigurationService/CreateConfiguration"
@@ -93,6 +99,10 @@ const (
 // PoolConfigurationServiceClient is a client for the poolconfigurations.v1.PoolConfigurationService
 // service.
 type PoolConfigurationServiceClient interface {
+	// Account-key portal submission. Queues application; never waits for hardware.
+	SetHashboardPools(context.Context, *connect.Request[v1.SetHashboardPoolsRequest]) (*connect.Response[v1.SetHashboardPoolsResponse], error)
+	// Cached evidence only. Fleet refreshes hardware observations in the background.
+	GetHashboardPoolStatus(context.Context, *connect.Request[v1.GetHashboardPoolStatusRequest]) (*connect.Response[v1.GetHashboardPoolStatusResponse], error)
 	CreateConfiguration(context.Context, *connect.Request[v1.CreateConfigurationRequest]) (*connect.Response[v1.CreateConfigurationResponse], error)
 	GetConfiguration(context.Context, *connect.Request[v1.GetConfigurationRequest]) (*connect.Response[v1.GetConfigurationResponse], error)
 	ListConfigurations(context.Context, *connect.Request[v1.ListConfigurationsRequest]) (*connect.Response[v1.ListConfigurationsResponse], error)
@@ -124,6 +134,16 @@ type PoolConfigurationServiceClient interface {
 func NewPoolConfigurationServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) PoolConfigurationServiceClient {
 	baseURL = strings.TrimRight(baseURL, "/")
 	return &poolConfigurationServiceClient{
+		setHashboardPools: connect.NewClient[v1.SetHashboardPoolsRequest, v1.SetHashboardPoolsResponse](
+			httpClient,
+			baseURL+PoolConfigurationServiceSetHashboardPoolsProcedure,
+			opts...,
+		),
+		getHashboardPoolStatus: connect.NewClient[v1.GetHashboardPoolStatusRequest, v1.GetHashboardPoolStatusResponse](
+			httpClient,
+			baseURL+PoolConfigurationServiceGetHashboardPoolStatusProcedure,
+			opts...,
+		),
 		createConfiguration: connect.NewClient[v1.CreateConfigurationRequest, v1.CreateConfigurationResponse](
 			httpClient,
 			baseURL+PoolConfigurationServiceCreateConfigurationProcedure,
@@ -219,6 +239,8 @@ func NewPoolConfigurationServiceClient(httpClient connect.HTTPClient, baseURL st
 
 // poolConfigurationServiceClient implements PoolConfigurationServiceClient.
 type poolConfigurationServiceClient struct {
+	setHashboardPools          *connect.Client[v1.SetHashboardPoolsRequest, v1.SetHashboardPoolsResponse]
+	getHashboardPoolStatus     *connect.Client[v1.GetHashboardPoolStatusRequest, v1.GetHashboardPoolStatusResponse]
 	createConfiguration        *connect.Client[v1.CreateConfigurationRequest, v1.CreateConfigurationResponse]
 	getConfiguration           *connect.Client[v1.GetConfigurationRequest, v1.GetConfigurationResponse]
 	listConfigurations         *connect.Client[v1.ListConfigurationsRequest, v1.ListConfigurationsResponse]
@@ -237,6 +259,17 @@ type poolConfigurationServiceClient struct {
 	getAssignments             *connect.Client[v1.GetAssignmentsRequest, v1.GetAssignmentsResponse]
 	checkConfiguration         *connect.Client[v1.CheckConfigurationRequest, v1.CheckConfigurationResponse]
 	readDevicePools            *connect.Client[v1.ReadDevicePoolsRequest, v1.ReadDevicePoolsResponse]
+}
+
+// SetHashboardPools calls poolconfigurations.v1.PoolConfigurationService.SetHashboardPools.
+func (c *poolConfigurationServiceClient) SetHashboardPools(ctx context.Context, req *connect.Request[v1.SetHashboardPoolsRequest]) (*connect.Response[v1.SetHashboardPoolsResponse], error) {
+	return c.setHashboardPools.CallUnary(ctx, req)
+}
+
+// GetHashboardPoolStatus calls
+// poolconfigurations.v1.PoolConfigurationService.GetHashboardPoolStatus.
+func (c *poolConfigurationServiceClient) GetHashboardPoolStatus(ctx context.Context, req *connect.Request[v1.GetHashboardPoolStatusRequest]) (*connect.Response[v1.GetHashboardPoolStatusResponse], error) {
+	return c.getHashboardPoolStatus.CallUnary(ctx, req)
 }
 
 // CreateConfiguration calls poolconfigurations.v1.PoolConfigurationService.CreateConfiguration.
@@ -335,6 +368,10 @@ func (c *poolConfigurationServiceClient) ReadDevicePools(ctx context.Context, re
 // PoolConfigurationServiceHandler is an implementation of the
 // poolconfigurations.v1.PoolConfigurationService service.
 type PoolConfigurationServiceHandler interface {
+	// Account-key portal submission. Queues application; never waits for hardware.
+	SetHashboardPools(context.Context, *connect.Request[v1.SetHashboardPoolsRequest]) (*connect.Response[v1.SetHashboardPoolsResponse], error)
+	// Cached evidence only. Fleet refreshes hardware observations in the background.
+	GetHashboardPoolStatus(context.Context, *connect.Request[v1.GetHashboardPoolStatusRequest]) (*connect.Response[v1.GetHashboardPoolStatusResponse], error)
 	CreateConfiguration(context.Context, *connect.Request[v1.CreateConfigurationRequest]) (*connect.Response[v1.CreateConfigurationResponse], error)
 	GetConfiguration(context.Context, *connect.Request[v1.GetConfigurationRequest]) (*connect.Response[v1.GetConfigurationResponse], error)
 	ListConfigurations(context.Context, *connect.Request[v1.ListConfigurationsRequest]) (*connect.Response[v1.ListConfigurationsResponse], error)
@@ -361,6 +398,16 @@ type PoolConfigurationServiceHandler interface {
 // By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
 // and JSON codecs. They also support gzip compression.
 func NewPoolConfigurationServiceHandler(svc PoolConfigurationServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	poolConfigurationServiceSetHashboardPoolsHandler := connect.NewUnaryHandler(
+		PoolConfigurationServiceSetHashboardPoolsProcedure,
+		svc.SetHashboardPools,
+		opts...,
+	)
+	poolConfigurationServiceGetHashboardPoolStatusHandler := connect.NewUnaryHandler(
+		PoolConfigurationServiceGetHashboardPoolStatusProcedure,
+		svc.GetHashboardPoolStatus,
+		opts...,
+	)
 	poolConfigurationServiceCreateConfigurationHandler := connect.NewUnaryHandler(
 		PoolConfigurationServiceCreateConfigurationProcedure,
 		svc.CreateConfiguration,
@@ -453,6 +500,10 @@ func NewPoolConfigurationServiceHandler(svc PoolConfigurationServiceHandler, opt
 	)
 	return "/poolconfigurations.v1.PoolConfigurationService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case PoolConfigurationServiceSetHashboardPoolsProcedure:
+			poolConfigurationServiceSetHashboardPoolsHandler.ServeHTTP(w, r)
+		case PoolConfigurationServiceGetHashboardPoolStatusProcedure:
+			poolConfigurationServiceGetHashboardPoolStatusHandler.ServeHTTP(w, r)
 		case PoolConfigurationServiceCreateConfigurationProcedure:
 			poolConfigurationServiceCreateConfigurationHandler.ServeHTTP(w, r)
 		case PoolConfigurationServiceGetConfigurationProcedure:
@@ -497,6 +548,14 @@ func NewPoolConfigurationServiceHandler(svc PoolConfigurationServiceHandler, opt
 
 // UnimplementedPoolConfigurationServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedPoolConfigurationServiceHandler struct{}
+
+func (UnimplementedPoolConfigurationServiceHandler) SetHashboardPools(context.Context, *connect.Request[v1.SetHashboardPoolsRequest]) (*connect.Response[v1.SetHashboardPoolsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("poolconfigurations.v1.PoolConfigurationService.SetHashboardPools is not implemented"))
+}
+
+func (UnimplementedPoolConfigurationServiceHandler) GetHashboardPoolStatus(context.Context, *connect.Request[v1.GetHashboardPoolStatusRequest]) (*connect.Response[v1.GetHashboardPoolStatusResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("poolconfigurations.v1.PoolConfigurationService.GetHashboardPoolStatus is not implemented"))
+}
 
 func (UnimplementedPoolConfigurationServiceHandler) CreateConfiguration(context.Context, *connect.Request[v1.CreateConfigurationRequest]) (*connect.Response[v1.CreateConfigurationResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("poolconfigurations.v1.PoolConfigurationService.CreateConfiguration is not implemented"))

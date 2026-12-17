@@ -2,7 +2,7 @@
 INSERT INTO pool_configuration(configuration_id, organization_id, account_id, name, is_default)
 VALUES (sqlc.arg(configuration_id), sqlc.arg(organization_id), sqlc.narg(account_id), sqlc.arg(name),
  NOT EXISTS (SELECT 1 FROM pool_configuration c WHERE c.organization_id=sqlc.arg(organization_id)
-  AND c.account_id IS NOT DISTINCT FROM sqlc.narg(account_id)::bigint AND NOT c.archived)) RETURNING *;
+  AND c.account_id IS NOT DISTINCT FROM sqlc.narg(account_id)::bigint AND NOT c.archived AND NOT c.portal_managed)) RETURNING *;
 
 -- name: CreatePoolConfigurationRevision :one
 INSERT INTO pool_configuration_revision(revision_id, organization_id, configuration_id, number, slots)
@@ -53,7 +53,7 @@ WHERE c.organization_id=sqlc.arg(organization_id) AND c.configuration_id=sqlc.ar
 UPDATE pool_configuration c SET archived=TRUE, is_default=FALSE, version=version+1, updated_at=CURRENT_TIMESTAMP
 WHERE c.organization_id=sqlc.arg(organization_id) AND c.configuration_id=sqlc.arg(configuration_id)
  AND c.account_id IS NOT DISTINCT FROM sqlc.narg(account_id)::bigint
- AND c.version=sqlc.arg(expected_version) AND NOT c.archived
+ AND c.version=sqlc.arg(expected_version) AND NOT c.archived AND NOT c.portal_managed
  AND NOT EXISTS (SELECT 1 FROM pool_configuration_assignment a WHERE a.organization_id=c.organization_id AND a.configuration_id=c.configuration_id AND a.retired_at IS NULL);
 
 -- name: LockPoolConfigurationImportOrganization :one
@@ -96,13 +96,13 @@ WHERE organization_id=sqlc.arg(organization_id)
 -- name: SetPoolConfigurationDefault :exec
 UPDATE pool_configuration SET is_default=TRUE, version=version+1, updated_at=CURRENT_TIMESTAMP
 WHERE organization_id=sqlc.arg(organization_id) AND configuration_id=sqlc.arg(configuration_id)
- AND account_id IS NOT DISTINCT FROM sqlc.narg(account_id)::bigint AND NOT archived;
+ AND account_id IS NOT DISTINCT FROM sqlc.narg(account_id)::bigint AND NOT archived AND NOT portal_managed;
 
 -- name: EnsurePoolConfigurationDefault :exec
 UPDATE pool_configuration SET is_default=TRUE, version=version+1, updated_at=CURRENT_TIMESTAMP
 WHERE configuration_id=(SELECT c.configuration_id FROM pool_configuration c
  WHERE c.organization_id=sqlc.arg(organization_id)
- AND c.account_id IS NOT DISTINCT FROM sqlc.narg(account_id)::bigint AND NOT c.archived
+ AND c.account_id IS NOT DISTINCT FROM sqlc.narg(account_id)::bigint AND NOT c.archived AND NOT c.portal_managed
  AND NOT EXISTS (SELECT 1 FROM pool_configuration d WHERE d.organization_id=c.organization_id
   AND d.account_id IS NOT DISTINCT FROM c.account_id AND d.is_default)
  ORDER BY c.created_at,c.configuration_id LIMIT 1);

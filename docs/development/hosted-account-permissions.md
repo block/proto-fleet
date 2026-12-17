@@ -10,7 +10,7 @@ bits; changing a label does not change authorization.
 | --- | ----------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | `View`            | View account data          | Read the selected account's permitted data. Authentication method also limits which endpoints can be called.                                                                                                           |
 | 2   | `ManagePools`     | Manage pool configurations | Create, revise and archive saved pool configurations.                                                                                                                                                                  |
-| 4   | `ChangePools`     | Change pools               | Apply shared configurations to currently owned miners or installed module boards using a Fleet session and current login password.                                                                                     |
+| 4   | `ChangePools`     | Change pools               | Apply shared configurations to currently owned miners or installed module boards using a Fleet session and current login password, or the dedicated portal API with an account key.                                                                                     |
 | 8   | `ManageMembers`   | Manage memberships         | Manage the account's team, invitations and explicit ancestor grants; also rename the account and manage site policy within the permitted scope.                                                                        |
 | 16  | `Delegate`        | Allocate and recall assets | Manage permitted child accounts and reporting allocations. Customer administrators allocate directly held miners or hashboards (including module selections) to subclients and recall those allocations to the parent. |
 | 32  | `GenerateReports` | Generate ad hoc reports    | Generate saved operational analyses. This also requires direct account-administrator membership; host preview cannot generate.                                                                                         |
@@ -227,7 +227,7 @@ Host recovery and direct-parent management paths have additional checks.
 | Endpoints                                                                                                              | Required capability                                                    | Fleet session | Account API key                            |
 | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------- | ------------------------------------------ |
 | `GetAccount`, `GetSitePolicy`                                                                                          | `View`                                                                 | Yes           | Yes, for the key's selected target account |
-| `GetAccountDashboard`, `GetAccountMiningSummary`, `ListAccountAssets`, `GetAccountAssetDetail`, `GetAccountModuleView` | `View`                                                                 | Yes           | No                                         |
+| `GetAccountDashboard`, `GetAccountMiningSummary`, `GetAccountAssetDetail`, `GetAccountModuleView` | `View`                                                                 | Yes           | No                                         |
 | `ListAccountActivities`, `ExportAccountActivities`                                                                     | `View`                                                                 | Yes           | No                                         |
 | `AssignAccountAssets`, `ReplaceAccountHashboard`                                                                       | `Delegate`                                                             | Yes           | No                                         |
 | `ListChildren`, `CreateAccount`, `ConfigureAccount`                                                                    | `Delegate` or checked host management authority                        | Yes           | No                                         |
@@ -237,28 +237,27 @@ Host recovery and direct-parent management paths have additional checks.
 | `CreateAccountKey`, `ListAccountKeys`, `RevokeAccountKey`                                                              | `View`, with issuer/administrator restrictions                         | Yes           | No                                         |
 | `ListAccounts`                                                                                                         | Live identity and account discovery authority                          | Yes           | No                                         |
 
-Account keys therefore do **not** provide dashboard, inventory, historical or
+Account keys can call ListAccountAssets with View for allocation reconciliation.
+They do **not** provide dashboard, asset-detail, historical or
 activity reporting, even when their `View` bit is set. Organization API keys
 cannot access customer accounts. Account keys cannot borrow the issuer's host,
 sibling-account or other organization permissions.
 
 ## API-key scope and lifecycle
 
-The key form requires View and offers optional Manage pool configurations. It
-does not offer stored profile selection. The server's existing machine capability
-mask still accepts `View | ManagePools | ChangePools` (bits 1–7), but a stored
-`ChangePools` bit does not authorize profile selection: the authentication
-allowlist excludes that RPC, and the domain operation independently requires a
-session and password verification.
+Account keys require View. The server accepts View, ManagePools, and ChangePools
+(bits 1–7). Use all three bits for SetHashboardPools.
 
-The authentication allowlist applies to every service, not only
-`HostedAccountService`. In an account workspace, an account key can call only
-these `PoolConfigurationService` methods: `CreateConfiguration`,
-`GetConfiguration`, `ListConfigurations`, `DuplicateConfiguration`,
-`ArchiveConfiguration`, `ReviewEdit`, `TestConnection` and `ConfirmReview`.
-Other methods, which include `SetDefaultConfiguration` and the assignment and
-operation methods, require a Fleet session. This is true when the key has
-`ManagePools` and its issuer has pool-management permission.
+The authentication allowlist applies to every service.
+Account keys can call these PoolConfigurationService methods:
+CreateConfiguration, GetConfiguration, ListConfigurations,
+DuplicateConfiguration, ArchiveConfiguration, ReviewEdit,
+TestConnection, ConfirmReview, SetHashboardPools,
+GetHashboardPoolStatus, and GetOperation.
+The dedicated portal submission creates and assigns a configuration in one transaction.
+It requires no human password. Other equipment mutation methods require a Fleet session.
+
+Read the [portal pool API procedure](hosted-portal-pools.md) before integrating a customer portal.
 
 Fleet uses the default pool for new equipment. Use a Fleet session with
 `ManagePools` to set the account default, create or duplicate the first
@@ -267,8 +266,7 @@ configuration version and writes an audit event. It needs no password
 confirmation.
 
 An account key with `ManagePools` can rename configurations and edit pool
-settings on non-default configurations with no assigned equipment. Changing
-pool settings on assigned equipment requires a Fleet session with `ChangePools`
+settings on non-default configurations with no assigned equipment. Editing pool settings on an existing assigned configuration requires a Fleet session with `ChangePools`
 and password verification.
 
 Key creation requires a customer or subclient account, View, and requested bits
@@ -281,7 +279,8 @@ Each request rechecks the credential and intersects its stored mask with the
 issuer's live effective capabilities on both the issuing account and the selected
 target. Role changes, grant revocation, account ceilings, suspension on either
 path, user/organization removal, key revocation and expiry can narrow or deny
-access. Selecting future subclients never bypasses these checks. Requests must
+access. Queued portal operations retain the initiating key identity and repeat these checks before device writes.
+Selecting future subclients never bypasses these checks. Requests must
 select the target account consistently with `X-Fleet-Account-ID` and the RPC body.
 
 Members can list and revoke their own keys; users with Manage memberships can

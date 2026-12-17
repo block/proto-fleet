@@ -1,7 +1,9 @@
 # Default pool configurations
 
 Each operator organization and client/subclient library has one default while it
-contains active configurations. The first configuration becomes the default.
+contains active library configurations. The first library configuration becomes the default.
+Configurations created by SetHashboardPools cannot become defaults.
+They do not count when Fleet selects the first or next library default.
 Migration 1078 chooses the oldest active configuration for existing libraries,
 with configuration ID as the tie breaker. Library managers can select another
 default. Deleting a default promotes the oldest remaining configuration; deleting

@@ -32,8 +32,8 @@ WHERE a.organization_id = sqlc.arg(organization_id) AND a.configuration_id = sql
 ORDER BY a.target_kind, a.target_id;
 
 -- name: CreatePoolConfigurationOperation :one
-INSERT INTO pool_configuration_operation(operation_id, organization_id, configuration_id, revision_id, actor_id)
-VALUES($1, $2, $3, $4, $5) RETURNING *;
+INSERT INTO pool_configuration_operation(operation_id, organization_id, configuration_id, revision_id, actor_id, api_key_id)
+VALUES($1, $2, $3, $4, $5, $6) RETURNING *;
 
 -- name: SetPoolConfigurationAssignment :one
 -- Policy ordering uses save time after serialization locks, not transaction start.

@@ -10,6 +10,7 @@ import (
 	_ "net/http/pprof" // #nosec G108 -- pprof endpoint intentionally exposed for debugging
 	"os"
 	"strings"
+	"sync"
 	"time"
 	_ "time/tzdata"
 
@@ -887,7 +888,12 @@ func start(config *Config) (result error) {
 		ipScanner:                 ipScannerService,
 		commandExecution:          executionService,
 		miningGroupReconciliation: newBackgroundLoop(groupsSvc.Run),
-		poolConfigurationUpdates:  newBackgroundLoop(poolWorker.Run),
+		poolConfigurationUpdates: newBackgroundLoop(func(ctx context.Context) {
+			var loops sync.WaitGroup
+			loops.Go(func() { poolChecker.RunReadbacks(ctx) })
+			poolWorker.Run(ctx)
+			loops.Wait()
+		}),
 		scheduleProcessor:         scheduleProcessor,
 		rolloutEnforcement:        rolloutEnforcement,
 		curtailmentReconciler:     curtailmentRec,
