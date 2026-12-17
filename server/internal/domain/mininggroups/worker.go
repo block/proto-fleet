@@ -201,6 +201,9 @@ func (s *Service) Reconcile(ctx context.Context, orgID, deviceID int64, identifi
 	if !active(initial.Status) {
 		return nil
 	}
+	if ended, err := s.expireActivation(ctx, initial); ended || err != nil {
+		return err
+	}
 	attempt, err := s.writes.ResumeWorkflow(ctx, orgID, deviceID, initial.AttemptID.UUID)
 	if err != nil {
 		return err
@@ -659,6 +662,9 @@ func (s *Service) apply(ctx context.Context, q sqlc.Querier, row sqlc.ContainerM
 		if !response.Enabled {
 			return s.block(ctx, q, row, "Waiting for mining group activation")
 		}
+		if err := s.confirmActivation(ctx, q, row); err != nil {
+			return err
+		}
 	case operationDeactivate:
 		if !response.Deactivated {
 			return s.block(ctx, q, row, "Waiting for mining group deactivation")
@@ -780,7 +786,7 @@ func (s *Service) failOperation(ctx context.Context, q sqlc.Querier, row sqlc.Co
 
 func (s *Service) validateStepBoards(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState, affected []string) error {
 	if row.OperationKind == operationReturnDefault {
-		_, err := s.validateDefaultReturn(ctx, q, row)
+		_, err := s.validateDefaultReturn(ctx, q, row, affected)
 		return err
 	}
 	_, err := s.liveIntent(ctx, q, row, affected)

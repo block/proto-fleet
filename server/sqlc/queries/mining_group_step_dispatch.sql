@@ -31,3 +31,10 @@ WHERE step_key=$1 AND attempt_id=$2 AND dispatch_token=$3;
 -- name: MiningGroupStepIsUnsent :one
 -- The caller holds the workflow's journal and binding locks through retirement.
 SELECT EXISTS(SELECT 1 FROM mining_group_step_dispatch WHERE step_key=$1 AND attempt_id=$2 AND NOT dispatch_started)::boolean;
+
+-- name: GetMiningGroupActivationDeadline :one
+-- Check all saved steps because a revision conflict can clear the current step.
+SELECT (a.created_at <= clock_timestamp()-INTERVAL '5 minutes')::boolean AS expired,
+ EXISTS(SELECT 1 FROM mining_group_step_dispatch d
+        WHERE d.attempt_id=a.attempt_id AND d.dispatch_started)::boolean AS dispatched
+FROM device_write_attempt a WHERE a.attempt_id=$1;

@@ -55,13 +55,23 @@ FROM due ORDER BY organization_rank,due_at,organization_id,device_id LIMIT 1000;
 -- A successful RPC can still leave a blocked operation (including FAILED
 -- transfers). Only a successful reconciliation outcome resets the backoff.
 -- Guard the workflow identity so delayed bookkeeping cannot affect a new request.
-UPDATE container_mining_group_state
-SET retry_count=CASE WHEN sqlc.arg(failed)::boolean OR status='blocked' THEN LEAST(retry_count+1,7) ELSE 0 END,
- next_reconcile_at=clock_timestamp() +
-   (CASE WHEN sqlc.arg(failed)::boolean OR status='blocked' THEN sqlc.arg(failure_delay_ms)::bigint
-    WHEN status NOT IN ('pending','applying','blocked') THEN 60000 ELSE 0 END) * INTERVAL '1 millisecond'
-WHERE device_id=sqlc.arg(device_id) AND organization_id=sqlc.arg(organization_id)
- AND attempt_id IS NOT DISTINCT FROM sqlc.narg(attempt_id)::uuid;
+UPDATE container_mining_group_state AS s
+SET retry_count=CASE WHEN sqlc.arg(failed)::boolean OR s.status='blocked' THEN LEAST(s.retry_count+1,7) ELSE 0 END,
+ next_reconcile_at=LEAST(clock_timestamp() +
+   (CASE WHEN sqlc.arg(failed)::boolean OR s.status='blocked' THEN sqlc.arg(failure_delay_ms)::bigint
+    WHEN s.status NOT IN ('pending','applying','blocked') THEN 60000 ELSE 0 END) * INTERVAL '1 millisecond',
+   -- Backoff must not defer the five-minute activation deadline. Confirmed
+   -- activation and other workflows retain their normal retry schedule.
+   (SELECT a.created_at+INTERVAL '5 minutes' FROM device_write_attempt a
+    WHERE a.attempt_id=s.attempt_id AND s.operation_kind='activate'
+      AND s.status IN ('pending','applying','blocked')
+      AND (s.step IS NOT NULL OR NOT COALESCE((s.observed->>'enabled')::boolean,false))
+      AND NOT EXISTS(SELECT 1 FROM mining_group_pool_handoff h
+        WHERE h.organization_id=s.organization_id AND h.device_id=s.device_id
+          AND h.operation_id=s.operation_id
+          AND (h.completed_at IS NOT NULL OR COALESCE((h.captured->>'Confirmed')::boolean,false)))))
+WHERE s.device_id=sqlc.arg(device_id) AND s.organization_id=sqlc.arg(organization_id)
+ AND s.attempt_id IS NOT DISTINCT FROM sqlc.narg(attempt_id)::uuid;
 
 -- name: GetMiningGroupBoards :many
 SELECT h.id AS hashboard_id,i.id AS installation_id,i.module_id,COALESCE(i.metadata->>'macAddress','')::text AS mac_address,

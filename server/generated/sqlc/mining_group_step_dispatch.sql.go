@@ -11,6 +11,26 @@ import (
 	"github.com/google/uuid"
 )
 
+const getMiningGroupActivationDeadline = `-- name: GetMiningGroupActivationDeadline :one
+SELECT (a.created_at <= clock_timestamp()-INTERVAL '5 minutes')::boolean AS expired,
+ EXISTS(SELECT 1 FROM mining_group_step_dispatch d
+        WHERE d.attempt_id=a.attempt_id AND d.dispatch_started)::boolean AS dispatched
+FROM device_write_attempt a WHERE a.attempt_id=$1
+`
+
+type GetMiningGroupActivationDeadlineRow struct {
+	Expired    bool
+	Dispatched bool
+}
+
+// Check all saved steps because a revision conflict can clear the current step.
+func (q *Queries) GetMiningGroupActivationDeadline(ctx context.Context, attemptID uuid.UUID) (GetMiningGroupActivationDeadlineRow, error) {
+	row := q.queryRow(ctx, q.getMiningGroupActivationDeadlineStmt, getMiningGroupActivationDeadline, attemptID)
+	var i GetMiningGroupActivationDeadlineRow
+	err := row.Scan(&i.Expired, &i.Dispatched)
+	return i, err
+}
+
 const markMiningGroupStepDispatch = `-- name: MarkMiningGroupStepDispatch :one
 WITH previous AS MATERIALIZED (
  SELECT tracking.dispatch_started FROM mining_group_step_dispatch tracking

@@ -1105,6 +1105,8 @@ type Querier interface {
 	// DISTINCT ON keeps one state per device per bucket so summed counts always
 	// equal a real fleet size regardless of snapshot alignment within the bucket.
 	GetMinerStateSnapshots(ctx context.Context, arg GetMinerStateSnapshotsParams) ([]GetMinerStateSnapshotsRow, error)
+	// Check all saved steps because a revision conflict can clear the current step.
+	GetMiningGroupActivationDeadline(ctx context.Context, attemptID uuid.UUID) (GetMiningGroupActivationDeadlineRow, error)
 	GetMiningGroupBoards(ctx context.Context, arg GetMiningGroupBoardsParams) ([]GetMiningGroupBoardsRow, error)
 	// The caller holds organization admission and the device fence. Keep queued
 	// policy separate from physical attempts: recalling the final board does not

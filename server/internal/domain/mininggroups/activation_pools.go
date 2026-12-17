@@ -28,6 +28,7 @@ type activationPoolBoard struct {
 // Only immutable references and credential-free bindings enter the journal.
 // Encrypted execution material lives in the existing group snapshot store.
 type activationPoolCapture struct {
+	Confirmed       bool
 	PartialTransfer bool
 	Inventory       []activationPoolIdentity
 	Deferred        bool

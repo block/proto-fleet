@@ -17,6 +17,22 @@ enables groups. Default keeps its pools and stays stopped until an operator
 starts it. Release factory-test reservations before activation. Every configured
 controller must also meet Frigate's activation prerequisites.
 
+Activation has a five-minute deadline from the saved operation's start time.
+This includes preparation and retries of the activation request. Retries and
+Fleet restarts do not reset the deadline. Retry backoff cannot postpone the
+deadline check. At the next worker pass after expiry,
+Fleet ends an unconfirmed attempt and releases its write reservation. This also
+applies to controller prerequisite errors, including factory run-in reservations.
+Fleet preserves request history and requires a new operator request to retry.
+
+If activation was sent, Fleet reports the controller outcome as unconfirmed.
+A lost reply does not prove that activation failed. The controller can still
+complete accepted work after Fleet stops retrying. Container pool assignments
+stay unchanged when Fleet ends the attempt before the assignment handoff.
+Fleet does not restart mining or automatically finish an expired attempt's handoff.
+A successful activation response is saved before verification; that confirmed
+workflow keeps its existing readback and pool-assignment verification behavior.
+
 Activation reads the complete controller map through Fleet Node. It verifies
 each MAC and serial against one stored hashboard identity and its current owner.
 Unlocated boards and conflicting slot positions do not prevent this check.
@@ -222,8 +238,9 @@ configuration and start. That affected membership is saved with the request so
 retries retain the same checks even if later observations change.
 Saved requests without a confirmed receipt remain protected: Fleet cannot safely
 replay them after authority or installation changes, or forget them because of a
-timeout. Activation's legacy stop is also retained until its outcome is known;
-revocation never triggers an automatic resume. Restoring valid prerequisites can
+timeout. The activation deadline is an exception: Fleet can end an unconfirmed activation
+workflow without claiming that its controller calls were canceled or completed.
+Revocation never triggers an automatic resume. Restoring valid prerequisites can
 resume unresolved work. There is no unsafe force-complete API.
 
 The request ledger retains request identities after completion. Reusing an ID
@@ -246,6 +263,14 @@ V18. Fleet reads the saved Default settings before stopping mining for
 activation. Return reviews use committed Default settings. Fleet reads them
 again before it accepts a return and while it verifies the transfer. If an
 eligible review has no saved settings, Fleet refreshes them on demand.
+Container-wide Return to Default selects only members of non-default groups.
+Unassigned inventory boards are excluded, even if offline. Explicit board
+selection can include unassigned boards for deliberate adoption. Boards already
+in Default need no transfer and do not need live inventory for that move. After a transfer
+receipt confirms completion, an offline returned board does not block the remaining
+moves. Fleet still checks every selected board's identity, installation, ownership,
+and pool policy. A saved transfer awaiting its receipt keeps its exact board set.
+
 Direct controllers use the same SDK operation contract.
 The underlying MDK sources and pins are documented in [sdk/mdk](../sdk/mdk/README.md).
 
@@ -261,8 +286,10 @@ groups. Frigate creates the Default group while mining-group mode is disabled.
 Fleet reads its saved intent before stopping and uses a durable request to enable
 groups. Completion requires fresh confirmation that groups are enabled. When
 ready, choose **Wake default mining group** from the Fleet container menu.
-If activation is blocked after stopping, mining stays paused until the
-prerequisite is resolved and activation can finish. While waiting,
+If activation times out after stopping, mining stays paused and the dialog
+shows an error. Closing and reopening the dialog allows a new request. Each
+active status has a spinner; terminal success and failure have matching icons.
+While waiting,
 known controller prerequisites produce specific guidance; unknown failures use a
 neutral retry message without exposing raw controller errors. The open dialog
 polls until it can display **Mining groups enabled**. Its button says **Close**
