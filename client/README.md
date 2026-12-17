@@ -89,7 +89,9 @@ In the Fleet mining-assets list, **Add Filter → Pool Config** selects one or m
 saved operator configurations. A module matches when any installed hashboard
 uses a selected configuration, including an inherited whole-container assignment
 when mining groups are disabled and the container has complete, operator-owned
-board membership. Other filters still apply.
+board membership. Retained pool intent from a partial mining-group activation
+also matches and takes precedence over an older assignment for the same board.
+Archived and account-owned configurations do not match. Other filters still apply.
 
 Select the **Pool configuration** column header to sort A–Z or Z–A, ignoring
 case. Mixed module assignments sort as **Mixed configurations**. Assets without

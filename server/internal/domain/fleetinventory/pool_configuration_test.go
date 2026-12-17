@@ -1,6 +1,7 @@
 package fleetinventory_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -119,6 +120,98 @@ func TestPoolConfigurationFilterAndSort(t *testing.T) {
 	result, err := service.List(ctx, org, &pb.ListInventoryRequest{View: pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS, Sort: pb.InventorySort_INVENTORY_SORT_POOL_CONFIGURATION}, scopes)
 	require.NoError(t, err)
 	require.Equal(t, pb.EntityKind_ENTITY_KIND_MODULE, result.Items[2].Ref.Kind, "mixed configurations sort between Beta and Zebra")
+
+	for _, pendingOnly := range []bool{false, true} {
+		t.Run(fmt.Sprintf("pending activation intent only=%t", pendingOnly), func(t *testing.T) {
+			tx, err := db.BeginTx(ctx, nil)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = tx.Rollback() })
+			if pendingOnly {
+				_, err = tx.ExecContext(ctx, `UPDATE pool_configuration SET name='Aardvark' WHERE organization_id=$1 AND configuration_id='z'`, org)
+				require.NoError(t, err)
+				_, err = tx.ExecContext(ctx, `UPDATE pool_configuration_assignment SET retired_at=now(),version=version+1 WHERE organization_id=$1 AND target_kind='hashboard_installation'`, org)
+				require.NoError(t, err)
+				_, err = tx.ExecContext(ctx, `DELETE FROM hashboard_slot WHERE module_id=$1`, result.Items[2].Ref.Id)
+				require.NoError(t, err)
+			}
+			_, err = tx.ExecContext(ctx, `INSERT INTO mining_group_request(organization_id,request_id,device_id,fingerprint)
+        SELECT org_id,'00000000-0000-0000-0000-000000000001',id,'pending-test' FROM device WHERE device_identifier=$1`, container)
+			require.NoError(t, err)
+			_, err = tx.ExecContext(ctx, `INSERT INTO mining_group_pool_handoff(organization_id,operation_id,device_id,captured,completed_at,placement_pending)
+        SELECT org_id,'00000000-0000-0000-0000-000000000001',id,'{"PartialTransfer":true}',now(),true FROM device WHERE device_identifier=$1`, container)
+			require.NoError(t, err)
+			_, err = tx.ExecContext(ctx, `INSERT INTO pool_configuration_group_snapshot(snapshot_id,organization_id,device_id,configuration_id,revision_id,slots)
+        SELECT 'pending-z',d.org_id,d.id,'z','z',rev.slots FROM device d JOIN pool_configuration_revision rev ON rev.organization_id=d.org_id AND rev.revision_id='z' WHERE d.device_identifier=$1`, container)
+			require.NoError(t, err)
+			_, err = tx.ExecContext(ctx, `INSERT INTO activation_pool_board_intent(organization_id,device_id,hashboard_id,operation_id,snapshot_id,mac_address,serial,account_id,ownership_revision)
+        SELECT d.org_id,d.id,i.hashboard_id,'00000000-0000-0000-0000-000000000001','pending-z','aa:bb:cc:dd:ee:01','pending-board',0,0
+        FROM hashboard_installation i JOIN device d ON d.id=i.device_id WHERE d.device_identifier=$1 AND i.position=1 AND i.removed_at IS NULL`, container)
+			require.NoError(t, err)
+			q := sqlc.New(tx)
+			shown, err := q.ListPendingActivationBoardAssignments(ctx, sqlc.ListPendingActivationBoardAssignmentsParams{OrganizationID: org, ModuleIds: []int64{result.Items[2].Ref.Id}})
+			require.NoError(t, err)
+			require.Len(t, shown, 1)
+			require.Equal(t, "z", shown[0].ConfigurationID)
+			scoped := fleetinventory.NewService(q)
+			assertCount := func(config string, want int64) {
+				t.Helper()
+				filtered, err := scoped.List(ctx, org, &pb.ListInventoryRequest{View: pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS, PoolConfigurationIds: []string{config}}, scopes)
+				require.NoError(t, err)
+				require.EqualValues(t, want, filtered.TotalCount)
+			}
+			assertCount("z", 2)
+			assertCount("a", 1) // Pending z overrides any stale mapped a assignment.
+			if !pendingOnly {
+				assertCount("b", 2)
+			}
+			if pendingOnly {
+				for _, descending := range []bool{false, true} {
+					request := &pb.ListInventoryRequest{View: pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS, Sort: pb.InventorySort_INVENTORY_SORT_POOL_CONFIGURATION, Descending: descending, PageSize: 1}
+					var ordered []*pb.InventoryItem
+					for {
+						page, err := scoped.List(ctx, org, request, scopes)
+						require.NoError(t, err)
+						ordered = append(ordered, page.Items...)
+						if page.NextPageToken == "" {
+							break
+						}
+						request.PageToken = page.NextPageToken
+					}
+					moduleIndex, betaIndex := -1, -1
+					for i, item := range ordered {
+						if item.Ref.Kind == pb.EntityKind_ENTITY_KIND_MODULE {
+							moduleIndex = i
+						}
+						if item.DeviceIdentifier == miners[2] {
+							betaIndex = i
+						}
+					}
+					require.NotEqual(t, -1, moduleIndex)
+					require.NotEqual(t, -1, betaIndex)
+					require.Equal(t, miners[3], ordered[len(ordered)-1].DeviceIdentifier, "pending intent is configured, not missing")
+					if descending {
+						require.Greater(t, moduleIndex, betaIndex)
+					} else {
+						require.Less(t, moduleIndex, betaIndex)
+					}
+				}
+			}
+			if pendingOnly {
+				_, err = tx.ExecContext(ctx, `INSERT INTO hosted_account_asset(organization_id,kind,asset_id,device_id,hashboard_id,client_id)
+        SELECT d.org_id,7,i.hashboard_id,d.id,i.hashboard_id,$1 FROM hashboard_installation i JOIN device d ON d.id=i.device_id
+        WHERE d.device_identifier=$2 AND i.position=1 AND i.removed_at IS NULL`, accountID, container)
+				require.NoError(t, err)
+				assertCount("z", 1) // A customer's retained intent is not operator-visible.
+			}
+			if !pendingOnly {
+				_, err = tx.ExecContext(ctx, `UPDATE pool_configuration SET archived=true WHERE organization_id=$1 AND configuration_id='z'`, org)
+				require.NoError(t, err)
+				assertCount("z", 0)
+				assertCount("a", 1) // Archiving pending intent must not revive the stale assignment.
+			}
+			require.NoError(t, tx.Rollback())
+		})
+	}
 
 	t.Run("customer boards do not change the displayed operator sort label", func(t *testing.T) {
 		tx, err := db.BeginTx(ctx, nil)

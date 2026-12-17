@@ -3,7 +3,9 @@ package mininggroups
 import (
 	"testing"
 
+	inventorypb "github.com/block/proto-fleet/server/generated/grpc/fleetinventory/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
+	"github.com/block/proto-fleet/server/internal/domain/fleetinventory"
 	"github.com/block/proto-fleet/server/internal/domain/poolapplications"
 	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
 	"github.com/block/proto-fleet/server/migrations"
@@ -46,6 +48,16 @@ func TestPartialActivationEditRestartAndRepair(t *testing.T) {
 	op, err := service.GetOperation(ctx, "", saved.Operation.ID)
 	require.NoError(t, err)
 	require.Equal(t, "verified", op.Targets[0].State, "journal=%s target=%+v", f.state(t).Message, op.Targets[0])
+	// Fleet must match both the retained board intent and the edited sibling.
+	inventory := fleetinventory.NewService(q)
+	for _, configurationID := range []string{original.ID, changed.ID} {
+		filtered, err := inventory.List(ctx, f.target.OrganizationID, &inventorypb.ListInventoryRequest{
+			View: inventorypb.InventoryView_INVENTORY_VIEW_MINING_ASSETS, PoolConfigurationIds: []string{configurationID},
+		}, []fleetinventory.Scope{{OrgWide: true}})
+		require.NoError(t, err)
+		require.EqualValues(t, 1, filtered.TotalCount)
+		require.Equal(t, inventorypb.EntityKind_ENTITY_KIND_MODULE, filtered.Items[0].Ref.Kind)
+	}
 	// The unresolved board stays in default with its original pool settings.
 	require.Contains(t, miner.snapshot.Groups[0].MACs, pending[0].MacAddress)
 	require.Equal(t, "stratum+tcp://pool.example:3333", miner.snapshot.Groups[0].Pools[0].URL)

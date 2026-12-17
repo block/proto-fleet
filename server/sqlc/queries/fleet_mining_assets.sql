@@ -60,6 +60,25 @@ WITH options AS (
    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
  FROM fleet_mining_asset
  WHERE org_id=sqlc.arg('org_id') AND kind=6 AND 6=ANY(sqlc.arg('kinds')::int[])
+), pending_pool_boards AS (
+ -- Match ListPendingActivationBoardAssignments: unresolved placement does not
+ -- require an occupied slot, but must resolve to this controller's latest
+ -- current installation before it can contribute to a module.
+ SELECT i.id AS installation_id,i.module_id,p.device_id,p.hashboard_id,
+   c.configuration_id::text AS configuration_id,c.name,c.archived
+ FROM activation_pool_board_intent p
+ JOIN device d ON d.id=p.device_id AND d.org_id=p.organization_id AND d.deleted_at IS NULL
+ JOIN pool_configuration_group_snapshot snapshot ON snapshot.organization_id=p.organization_id AND snapshot.snapshot_id=p.snapshot_id
+ JOIN pool_configuration c ON c.organization_id=snapshot.organization_id AND c.configuration_id=snapshot.configuration_id
+ LEFT JOIN hosted_account_asset owner ON owner.organization_id=p.organization_id AND owner.kind=7 AND owner.asset_id=p.hashboard_id
+ JOIN LATERAL (
+   SELECT inst.id,inst.module_id FROM hashboard_installation inst
+   WHERE inst.hashboard_id=p.hashboard_id AND inst.device_id=p.device_id AND inst.removed_at IS NULL
+   ORDER BY inst.id DESC LIMIT 1
+ ) i ON TRUE
+ WHERE p.organization_id=sqlc.arg('org_id') AND c.account_id IS NULL
+   AND COALESCE(owner.subclient_id,owner.client_id,0)=0
+   AND (sqlc.arg('sort_field')::int=14 OR cardinality((SELECT pool_configuration_ids FROM options))>0)
 ), facts AS (
  SELECT r.kind, r.id, r.org_id, r.site_id, r.name, r.facility_kind, r.facility_id, r.group_kind, r.group_id,
    details.state,
@@ -112,6 +131,8 @@ WITH options AS (
    WHERE r.kind=6 AND i.module_id=r.id AND i.device_id=d.id AND i.removed_at IS NULL
      AND i.site_id IS NOT DISTINCT FROM r.site_id
      AND COALESCE(owner.subclient_id,owner.client_id,0)=0
+     AND NOT EXISTS (SELECT 1 FROM pending_pool_boards pending
+       WHERE pending.module_id=r.id AND pending.hashboard_id=i.hashboard_id)
      AND (sqlc.arg('sort_field')::int=14 OR cardinality((SELECT pool_configuration_ids FROM options))>0)
  ) pool_boards ON r.kind=6
  -- Whole-container assignments are visible only with disabled mining groups
@@ -145,21 +166,32 @@ WITH options AS (
          AND (membership.module_id IS NULL OR COALESCE(owner.subclient_id,owner.client_id,0)<>0))
  ) container_pool ON r.kind=6
  LEFT JOIN LATERAL (
-   SELECT array_agg(DISTINCT c.configuration_id::text) AS configuration_ids,
-     CASE WHEN count(DISTINCT c.configuration_id)>1
-       OR (r.kind=6 AND NOT bool_or(a.target_kind='device') AND count(DISTINCT a.target_id)>0 AND count(DISTINCT a.target_id)<cardinality(pool_boards.installation_ids))
+   SELECT array_agg(DISTINCT assignment.configuration_id) AS configuration_ids,
+     CASE WHEN count(DISTINCT assignment.configuration_id)>1
+       OR (r.kind=6 AND NOT bool_or(assignment.target_kind='device')
+         AND count(DISTINCT assignment.target_id)>0
+         AND count(DISTINCT assignment.target_id)<COALESCE(cardinality(pool_boards.installation_ids),0)
+           +(SELECT count(*) FROM pending_pool_boards pending WHERE pending.module_id=r.id))
        THEN 'Mixed configurations'
-          ELSE min(c.name) END AS name
-   FROM pool_configuration_assignment a
-   JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
-     AND c.account_id IS NULL AND NOT c.archived
-   WHERE a.organization_id=r.org_id AND a.retired_at IS NULL
-     AND (sqlc.arg('sort_field')::int=14 OR cardinality((SELECT pool_configuration_ids FROM options))>0)
-     AND ((r.kind=5 AND a.target_kind='device' AND a.target_id=r.id)
-       OR (r.kind=6 AND a.target_kind='hashboard_installation' AND a.device_id=pool_boards.device_id
-         AND a.target_id=ANY(pool_boards.installation_ids))
-       OR (r.kind=6 AND a.target_kind='device' AND a.target_id=container_pool.device_id
-         AND a.device_id=container_pool.device_id AND a.operation_id IS NOT NULL))
+       ELSE min(assignment.name) END AS name
+   FROM (
+     SELECT a.target_kind,a.target_id,c.configuration_id::text AS configuration_id,c.name
+     FROM pool_configuration_assignment a
+     JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
+       AND c.account_id IS NULL AND NOT c.archived
+     WHERE a.organization_id=r.org_id AND a.retired_at IS NULL
+       AND (sqlc.arg('sort_field')::int=14 OR cardinality((SELECT pool_configuration_ids FROM options))>0)
+       AND ((r.kind=5 AND a.target_kind='device' AND a.target_id=r.id)
+         OR (r.kind=6 AND a.target_kind='hashboard_installation' AND a.device_id=pool_boards.device_id
+           AND a.target_id=ANY(pool_boards.installation_ids))
+         OR (r.kind=6 AND a.target_kind='device' AND a.target_id=container_pool.device_id
+           AND a.device_id=container_pool.device_id AND a.operation_id IS NOT NULL
+           AND cardinality(pool_boards.installation_ids)>0))
+     UNION ALL
+     SELECT 'hashboard_installation'::text AS target_kind,pending.installation_id AS target_id,
+       pending.configuration_id,pending.name
+     FROM pending_pool_boards pending WHERE r.kind=6 AND pending.module_id=r.id AND NOT pending.archived
+   ) assignment
  ) pools ON TRUE
  LEFT JOIN device_status ds ON r.kind=5 AND ds.device_id=r.id
  LEFT JOIN fleet_node_device fnd ON r.kind=5 AND fnd.device_id=r.id AND fnd.org_id=r.org_id
