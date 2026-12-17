@@ -182,8 +182,7 @@ export function getScopeHealth(
     if (scopedErrors.length) details.push(count(scopedErrors.length, "reported issue"));
     if (!details.length && affectedModules) details.push(`${count(affectedModules, "module")} affected`);
     subtitle = details.join(" · ");
-    if (missingBoardReadings) subtitle += ". Some hashboard readings are unavailable.";
-    else if (missingPositions) subtitle += ". Some hashboard positions are unknown.";
+    if (missingPositions && !missingBoardReadings) subtitle += ". Some hashboard positions are unknown.";
   } else if (unknown) {
     title = "Status unknown";
     subtitle =

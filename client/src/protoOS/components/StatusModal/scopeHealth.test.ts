@@ -300,7 +300,7 @@ test("does not flag sleeping boards during startup when board activity is unknow
   expect(summary.moduleStatuses.get(sleeping.id)).toBe("sleeping");
   expect(summary.observations.map((row) => row.message)).not.toContain("Sleeping");
   expect(summary.affectedComponents).toBe(0);
-  expect(summary.subtitle).toBe("1 module affected. Some hashboard readings are unavailable.");
+  expect(summary.subtitle).toBe("1 module affected");
   telemetry.hashboards.set(missing, { ...telemetry.hashboards.get(mining)!, hashboardId: missing });
   expect(getScopeHealth({ kind: "container" }, hardware, telemetry, [])!.affectedComponents).toBe(4);
 });
@@ -314,7 +314,7 @@ test("distinguishes an absent board reading from a known mining state without he
   telemetry.hashboards.delete(missing);
   const summary = getScopeHealth({ kind: "module", id: module.id }, hardware, telemetry, [])!;
   expect(summary.title).toBe("Needs attention");
-  expect(summary.subtitle).toBe("1 module affected. Some hashboard readings are unavailable.");
+  expect(summary.subtitle).toBe("1 module affected");
   expect(summary.observations.map((row) => row.message)).not.toContain("Sleeping");
 });
 
@@ -433,7 +433,12 @@ test("includes missing readings for a board without a location when another boar
   telemetry.hashboards.get(module.hashboardIds[0])!.health = "fault";
   const summary = getScopeHealth({ kind: "container" }, hardware, telemetry, [])!;
   expect(summary.title).toBe("Needs attention");
-  expect(summary.subtitle).toContain("Some hashboard readings are unavailable.");
+  expect(summary.subtitle).toBe("1 component affected across 1 module");
+  expect(summary.observations).toContainEqual({
+    component: { kind: "hashboard", id, owner: { kind: "container", id: topology.containerId } },
+    message: "Readings unavailable",
+    status: "unknown",
+  });
 });
 
 test.each(["missing", "expired", "future"] as const)(

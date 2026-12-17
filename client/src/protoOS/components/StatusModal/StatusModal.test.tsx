@@ -233,7 +233,7 @@ test("module status shows a known warning until it clears even when another boar
   render(<StatusModal scope={{ kind: "module", id: module.id }} onClose={() => {}} />);
   const summary = screen.getByRole("dialog", { name: "Tank 1 · Module 1 status" });
   expect(summary).toHaveTextContent("Needs attention");
-  expect(summary).toHaveTextContent("Some hashboard readings are unavailable.");
+  expect(within(summary).getByText("1 component affected · 1 reported issue")).toBeInTheDocument();
   expect(summary).not.toHaveTextContent("Other module fault");
   const [warning, unavailable] = within(summary).getAllByRole("button", { name: /Board [12]/ });
   expect(warning).toHaveAccessibleName(/High temperature.*Board 2/);
