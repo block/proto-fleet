@@ -119,6 +119,58 @@ func TestPoolConfigurationFilterAndSort(t *testing.T) {
 	result, err := service.List(ctx, org, &pb.ListInventoryRequest{View: pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS, Sort: pb.InventorySort_INVENTORY_SORT_POOL_CONFIGURATION}, scopes)
 	require.NoError(t, err)
 	require.Equal(t, pb.EntityKind_ENTITY_KIND_MODULE, result.Items[2].Ref.Kind, "mixed configurations sort between Beta and Zebra")
+
+	t.Run("customer boards do not change the displayed operator sort label", func(t *testing.T) {
+		tx, err := db.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = tx.Rollback() })
+		_, err = tx.ExecContext(ctx, `INSERT INTO hosted_account_asset(organization_id,kind,asset_id,device_id,hashboard_id,client_id)
+      SELECT d.org_id,7,i.hashboard_id,d.id,i.hashboard_id,$1 FROM hashboard_installation i JOIN device d ON d.id=i.device_id
+      WHERE d.device_identifier=$2 AND i.position=2 AND i.removed_at IS NULL`, accountID, container)
+		require.NoError(t, err)
+		// Stale operator intent on a customer board must not enter the match set.
+		_, err = tx.ExecContext(ctx, `UPDATE pool_configuration_assignment SET retired_at=NULL,version=version+1
+      WHERE organization_id=$1 AND target_kind='hashboard_installation' AND configuration_id='b'`, org)
+		require.NoError(t, err)
+		q := sqlc.New(tx)
+		boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: org, ModuleIds: []int64{result.Items[2].Ref.Id}})
+		require.NoError(t, err)
+		var visibleIDs []int64
+		for _, board := range boards {
+			if board.AccountID == 0 {
+				visibleIDs = append(visibleIDs, board.InstallationID)
+			}
+		}
+		assignments, err := q.ListPoolBoardAssignments(ctx, sqlc.ListPoolBoardAssignmentsParams{OrganizationID: org, InstallationIds: visibleIDs})
+		require.NoError(t, err)
+		require.Len(t, assignments, 1)
+		require.Equal(t, "alpha", assignments[0].Name, "the operator cell displays only alpha")
+		scoped := fleetinventory.NewService(q)
+		for _, descending := range []bool{false, true} {
+			sorted, err := scoped.List(ctx, org, &pb.ListInventoryRequest{View: pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS, Sort: pb.InventorySort_INVENTORY_SORT_POOL_CONFIGURATION, Descending: descending}, scopes)
+			require.NoError(t, err)
+			moduleIndex, betaIndex := -1, -1
+			for i, item := range sorted.Items {
+				if item.Ref.Kind == pb.EntityKind_ENTITY_KIND_MODULE {
+					moduleIndex = i
+				}
+				if item.DeviceIdentifier == miners[2] {
+					betaIndex = i
+				}
+			}
+			require.NotEqual(t, -1, moduleIndex)
+			require.NotEqual(t, -1, betaIndex)
+			if descending {
+				require.Greater(t, moduleIndex, betaIndex)
+			} else {
+				require.Less(t, moduleIndex, betaIndex)
+			}
+		}
+		filtered, err := scoped.List(ctx, org, &pb.ListInventoryRequest{View: pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS, PoolConfigurationIds: []string{"b"}}, scopes)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, filtered.TotalCount, "customer board intent must not match")
+		require.NoError(t, tx.Rollback())
+	})
 	// A cleared board still participates in the displayed mixed-configuration label.
 	_, err = db.ExecContext(ctx, `UPDATE pool_configuration_assignment SET retired_at=now(),version=version+1 WHERE organization_id=$1 AND target_kind='hashboard_installation' AND configuration_id='b'`, org)
 	require.NoError(t, err)

@@ -109,6 +109,23 @@ WITH options AS (
    WHERE r.kind=6 AND i.module_id=r.id AND i.removed_at IS NULL
      AND i.site_id IS NOT DISTINCT FROM r.site_id
  ) workers ON r.kind=6
+ -- Use the operator-visible selection for both assignment matching and the
+ -- mixed-configuration denominator (GetBoardAssignments/ListPoolSelectionBoards).
+ LEFT JOIN LATERAL (
+   SELECT array_agg(i.id) AS installation_ids, max(d.id) AS device_id
+   FROM hashboard_installation i
+   JOIN hashboard h ON h.id=i.hashboard_id AND h.org_id=r.org_id
+   JOIN container_module m ON m.id=i.module_id AND m.retired_at IS NULL
+   JOIN container_tank tank ON tank.id=m.tank_id AND tank.present
+   JOIN device d ON d.id=tank.device_id AND d.org_id=r.org_id AND d.deleted_at IS NULL
+   JOIN hashboard_slot slot ON slot.module_id=i.module_id AND slot.position=i.position
+     AND slot.hashboard_id=i.hashboard_id AND slot.occupancy='occupied'
+   LEFT JOIN hosted_account_asset owner ON owner.organization_id=d.org_id AND owner.kind=7 AND owner.asset_id=i.hashboard_id
+   WHERE r.kind=6 AND i.module_id=r.id AND i.device_id=d.id AND i.removed_at IS NULL
+     AND i.site_id IS NOT DISTINCT FROM r.site_id
+     AND COALESCE(owner.subclient_id,owner.client_id,0)=0
+     AND ($2::int=14 OR cardinality((SELECT pool_configuration_ids FROM options))>0)
+ ) pool_boards ON r.kind=6
  -- Whole-container assignments are visible only with disabled mining groups
  -- and complete, operator-owned membership (ListPoolEquipmentAssignments).
  LEFT JOIN LATERAL (
@@ -142,9 +159,7 @@ WITH options AS (
  LEFT JOIN LATERAL (
    SELECT array_agg(DISTINCT c.configuration_id::text) AS configuration_ids,
      CASE WHEN count(DISTINCT c.configuration_id)>1
-       OR (r.kind=6 AND NOT bool_or(a.target_kind='device') AND count(DISTINCT a.target_id)>0 AND count(DISTINCT a.target_id)<(
-         SELECT count(*) FROM hashboard_installation i WHERE i.module_id=r.id
-           AND i.removed_at IS NULL AND i.site_id IS NOT DISTINCT FROM r.site_id))
+       OR (r.kind=6 AND NOT bool_or(a.target_kind='device') AND count(DISTINCT a.target_id)>0 AND count(DISTINCT a.target_id)<cardinality(pool_boards.installation_ids))
        THEN 'Mixed configurations'
           ELSE min(c.name) END AS name
    FROM pool_configuration_assignment a
@@ -153,9 +168,8 @@ WITH options AS (
    WHERE a.organization_id=r.org_id AND a.retired_at IS NULL
      AND ($2::int=14 OR cardinality((SELECT pool_configuration_ids FROM options))>0)
      AND ((r.kind=5 AND a.target_kind='device' AND a.target_id=r.id)
-       OR (r.kind=6 AND a.target_kind='hashboard_installation' AND a.target_id=ANY(ARRAY(
-         SELECT i.id FROM hashboard_installation i WHERE i.module_id=r.id
-           AND i.removed_at IS NULL AND i.site_id IS NOT DISTINCT FROM r.site_id)))
+       OR (r.kind=6 AND a.target_kind='hashboard_installation' AND a.device_id=pool_boards.device_id
+         AND a.target_id=ANY(pool_boards.installation_ids))
        OR (r.kind=6 AND a.target_kind='device' AND a.target_id=container_pool.device_id
          AND a.device_id=container_pool.device_id AND a.operation_id IS NOT NULL))
  ) pools ON TRUE
