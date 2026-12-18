@@ -1,11 +1,13 @@
 import type { MinerError } from "@/protoOS/store/contract";
 
+const thermalCause = "HASHBOARD_ERROR_CAUSE_BOARD_POWER_SUPPLY_OVER_TEMPERATURE";
 export const isPsuFaultCause = (cause: string | undefined) =>
-  cause === "HASHBOARD_ERROR_CAUSE_BOARD_POWER_SUPPLY" ||
-  cause === "HASHBOARD_ERROR_CAUSE_BOARD_POWER_SUPPLY_OVER_TEMPERATURE";
+  cause === "HASHBOARD_ERROR_CAUSE_BOARD_POWER_SUPPLY" || cause === thermalCause;
 
-export const thermalFaultId = (psuId: string) => `${psuId}:PSU_OVER_TEMPERATURE`;
-const severityRank = { info: 0, warning: 1, critical: 2 };
+export const psuFaultId = (psuId: string, serial: string | undefined, code = thermalCause) =>
+  `${psuId}:${serial ?? ""}:${code}`;
+
+const severityRank = { info: 0, unknown: 1, warning: 2, critical: 3 };
 const stronger = (left: MinerError, right: MinerError) =>
   severityRank[left.severity] >= severityRank[right.severity] ? left : right;
 
@@ -17,10 +19,7 @@ export function groupPsuErrors(errors: MinerError[]): MinerError[] {
       grouped.set(error.id, [error]);
       continue;
     }
-    const id =
-      error.code === "HASHBOARD_ERROR_CAUSE_BOARD_POWER_SUPPLY_OVER_TEMPERATURE"
-        ? thermalFaultId(error.component.id)
-        : `${error.component.id}:${error.code}`;
+    const id = psuFaultId(error.component.id, error.source?.modulePosition?.serial, error.code);
     const group = grouped.get(id);
     if (group) group.push(error);
     else grouped.set(id, [error]);

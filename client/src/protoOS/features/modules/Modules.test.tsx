@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import ModuleHashboardOverlay from "./ModuleHashboardOverlay";
 import Modules from "./Modules";
+import { partialModuleFixture } from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
 import { CONTAINER_MODULE_LAYOUT } from "@/protoOS/features/diagnostic/hashboardLayout/layouts";
 import { tanksFixture } from "@/protoOS/features/tanks/Tanks.fixtures";
 import { asEntityKey } from "@/protoOS/store/contract";
@@ -93,6 +94,32 @@ beforeEach(() => {
 });
 
 describe("Modules", () => {
+  test("counts both board and power supply warnings after the map loses the module ID", () => {
+    const { partial, errors } = partialModuleFixture();
+    seedHardware(partial.hardware);
+    const store = useMinerStore.getState();
+    store.telemetry.mergeTelemetry(partial.telemetry);
+    store.minerStatus.setErrors(errors);
+    showPage();
+    expect(screen.getByText("2+ issues")).toBeInTheDocument();
+  });
+
+  test("removes a previous supply fault from the list and counts new reports", () => {
+    const { original, errors } = partialModuleFixture();
+    seedHardware(original.hardware);
+    const store = useMinerStore.getState();
+    store.telemetry.mergeTelemetry(original.telemetry);
+    store.minerStatus.setErrors(errors);
+    showPage();
+    expect(screen.getByText("2+ issues")).toBeInTheDocument();
+
+    const replacement = partialModuleFixture("M1", "PSU3");
+    act(() => store.telemetry.mergeTelemetry(replacement.partial.telemetry));
+    expect(screen.getByText("1+ issue")).toBeInTheDocument();
+    act(() => store.minerStatus.setErrors(replacement.errors));
+    expect(screen.getByText("2+ issues")).toBeInTheDocument();
+  });
+
   test("selects/deselects visible modules, and row actions ignore the bulk selection", async () => {
     showPage();
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all modules" }));

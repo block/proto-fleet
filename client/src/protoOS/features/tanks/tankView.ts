@@ -2,6 +2,7 @@ import type { MiningScope } from "@/protoOS/api/adapters/types";
 import type {
   ContainerTopology,
   HashboardTelemetry,
+  MinerError,
   ModuleNode,
   TankNode,
   TelemetryState,
@@ -24,6 +25,9 @@ export const statusLabels: Record<ModuleStatus, string> = {
 export const boardDisconnected = (board: HashboardTelemetry | undefined) =>
   board?.disconnected ?? (board?.health === "offline" && !board.isolated);
 
+export const boardHealthUnavailable = (board: HashboardTelemetry | undefined) =>
+  !boardDisconnected(board) && board?.reportedIssueCount === null;
+
 const boardNeedsPower = (board: HashboardTelemetry | undefined) =>
   !boardDisconnected(board) &&
   !board?.isolated &&
@@ -45,9 +49,17 @@ export const boardStatus = (board: HashboardTelemetry | undefined): ModuleStatus
   if (board.isolated && !sleeping) return "isolated";
   if (boardHasHealthIssue(board)) return "attention";
   if (sleeping) return "sleeping";
-  if (board.health === "ok" && board.miningStatus === "mining") return "healthy";
+  // A mining state can arrive without a health report.
+  if (board.health === "ok" && board.miningStatus === "mining" && !boardHealthUnavailable(board)) return "healthy";
   return "unknown";
 };
+
+/** The controller can confirm mining even if the health report is missing. */
+export function boardActivity(board: HashboardTelemetry | undefined): ModuleStatus {
+  const status = boardStatus(board);
+  if (status === "unknown" && board?.miningStatus === "mining" && boardHealthUnavailable(board)) return "healthy";
+  return status;
+}
 
 export function hasMixedBoardActivity(statuses: ModuleStatus[]) {
   if (statuses.includes("offline") || statuses.includes("isolated")) {
@@ -59,7 +71,7 @@ export function hasMixedBoardActivity(statuses: ModuleStatus[]) {
 export const moduleStatus = (boards: (HashboardTelemetry | undefined)[], hasUnknownSlots = false): ModuleStatus => {
   if (!boards.length) return "unknown";
   const statuses = boards.map(boardStatus);
-  if (statuses.includes("attention") || hasMixedBoardActivity(statuses)) return "attention";
+  if (statuses.includes("attention") || hasMixedBoardActivity(boards.map(boardActivity))) return "attention";
   if (statuses.includes("offline")) {
     if (!hasUnknownSlots && statuses.every((status) => status === "offline")) return "offline";
     return "unknown";
@@ -111,6 +123,41 @@ export const tankModules = (tank: TankNode, topology: ContainerTopology) =>
 
 export const moduleHashboards = (module: ModuleNode, topology: Topology) =>
   module.hashboardIds.map((id) => topology.hashboards.get(id)).filter((board) => board !== undefined);
+
+export function issueHashboardId({ component, owner }: MinerError) {
+  if (component?.kind === "hashboard") return component.id;
+  if (component?.owner.kind === "hashboard") return component.owner.id;
+  if (owner.kind === "hashboard") return owner.id;
+}
+
+/** The map and error polls can disagree on the module ID when a board drops out. */
+export function moduleIssues(module: ModuleNode, topology: ContainerTopology, errors: readonly MinerError[]) {
+  return errors.filter((error) => {
+    if (error.severity === "info") return false;
+    const boardId = issueHashboardId(error);
+    const board = boardId && topology.hashboards.get(boardId);
+    if (board) return board.moduleId === module.id;
+
+    const { owner, component } = error;
+    if (owner.kind === "module") return owner.id === module.id;
+    if (!component) return false;
+    if (component.owner.kind === "module") return component.owner.id === module.id;
+    switch (component.kind) {
+      case "hashboard":
+        return module.hashboardIds.includes(component.id);
+      case "psu":
+        return module.psuIds.includes(component.id);
+      case "controlBoard":
+        return module.controlBoardIds.includes(component.id);
+      case "fan":
+        return module.fanIds.includes(component.id);
+      case "asic":
+        return module.hashboardIds.some((id) => topology.hashboards.get(id)?.asicIds.includes(component.id));
+      case "plant":
+        return false;
+    }
+  });
+}
 
 export function moduleBoardCoverage(module: ModuleNode, topology: Topology) {
   const boards = moduleHashboards(module, topology);

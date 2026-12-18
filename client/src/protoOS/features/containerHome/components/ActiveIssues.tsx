@@ -3,7 +3,7 @@ import type { IssueSummary } from "../types";
 
 const MAX_ROWS = 6;
 
-const severityLabels = { critical: "Errors", warning: "Warnings" } as const;
+const severityLabels = { critical: "Errors", warning: "Warnings", unknown: "Severity unknown" } as const;
 
 const SeverityMark = ({ severity }: { severity: "critical" | "warning" }) => (
   <span
@@ -24,13 +24,13 @@ export default function ActiveIssues({ issues }: { issues: IssueSummary }) {
   const hidden = issues.groups.length - shown.length;
   return (
     <div className="flex flex-col gap-4">
-      {(["critical", "warning"] as const).map((severity) => {
+      {(["critical", "warning", "unknown"] as const).map((severity) => {
         const rows = shown.filter((group) => group.severity === severity);
         if (!rows.length) return null;
         return (
           <section key={severity} aria-label={severityLabels[severity]}>
             <h3 className="flex items-center gap-2 text-200 text-text-primary-50">
-              <SeverityMark severity={severity} />
+              {severity !== "unknown" ? <SeverityMark severity={severity} /> : null}
               {severityLabels[severity]}
               <span className="tabular-nums">{issues[severity]}</span>
             </h3>
