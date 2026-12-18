@@ -39,7 +39,8 @@ SELECT a.target_id AS installation_id,i.hashboard_id,i.module_id,a.device_id,d.d
   WHEN ob.observed_at IS NOT NULL THEN
    CASE WHEN ob.observed_at > now()-INTERVAL '2 minutes' THEN ob.state ELSE 'applied_unverified' END
   WHEN t.state IN ('verified','different') AND t.updated_at <= now()-INTERVAL '2 minutes' THEN 'applied_unverified'
-  ELSE COALESCE(t.state,'adopted') END::text AS state,CASE WHEN ob.observed_at <= now()-INTERVAL '2 minutes' AND ob.result_code <> 'write_uncertain' THEN 'check_unavailable'
+  ELSE COALESCE(t.state,'adopted') END::text AS state,CASE WHEN ob.observed_at <= now()-INTERVAL '2 minutes' AND ob.result_code <> 'write_uncertain' THEN 'check_expired'
+  WHEN ob.observed_at IS NULL AND t.state IN ('verified','different') AND t.updated_at <= now()-INTERVAL '2 minutes' AND t.result_code <> 'write_uncertain' THEN 'check_expired'
   ELSE COALESCE(ob.result_code,t.result_code,'') END::text AS result_code,
  COALESCE(ob.observed_at,t.updated_at,a.updated_at)::timestamptz AS updated_at
 FROM pool_configuration_assignment a

@@ -758,3 +758,69 @@ it.each([0n, 101n])(
     expect(mocks.readDevicePools).not.toHaveBeenCalled();
   },
 );
+
+it("expires an equal-timestamp manual check without offering Retry", async () => {
+  mocks.getOperation.mockResolvedValue(operation("verified", ""));
+  const assignment = create(EquipmentAssignmentSchema, {
+    deviceId: 38n,
+    configurationId: "config",
+    operationId: "operation",
+    state: "verified",
+    updatedAt: { seconds: 1n, nanos: 0 },
+  });
+  mocks.checkConfiguration.mockResolvedValue(
+    create(CheckConfigurationResponseSchema, {
+      state: "verified",
+      checkedAt: { seconds: 3n, nanos: 0 },
+      readbackAvailable: true,
+    }),
+  );
+  const props = { onOperationChange: vi.fn(), onDismiss: vi.fn() };
+  const view = render(<OperationResults {...props} assignments={[assignment]} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Check configuration" }));
+  expect(await screen.findByRole("button", { name: "Check again" })).toBeVisible();
+  view.rerender(
+    <OperationResults
+      {...props}
+      assignments={[
+        create(EquipmentAssignmentSchema, {
+          ...assignment,
+          state: "applied_unverified",
+          resultCode: "check_expired",
+          updatedAt: create(TimestampSchema, { seconds: 3n, nanos: 0 }),
+        }),
+      ]}
+    />,
+  );
+  expect(screen.getByRole("heading", { name: "Not verified" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Check configuration" })).toBeVisible();
+});
+
+it("shows unmanaged recovery without claiming that settings match", async () => {
+  mocks.readDevicePools.mockResolvedValue({
+    readings: [
+      {
+        target: { kind: "device", targetId: 38n },
+        configurationId: "",
+        operationId: "",
+        reading: create(CheckConfigurationResponseSchema, {
+          state: "device_configuration",
+          resultCode: "write_uncertain",
+          readbackAvailable: true,
+          reported: [{ url: "stratum+tcp://pool.example", username: "worker" }],
+        }),
+      },
+    ],
+  });
+  render(
+    <OperationResults
+      assignments={[create(EquipmentAssignmentSchema, { deviceId: 38n })]}
+      onOperationChange={vi.fn()}
+      onDismiss={vi.fn()}
+    />,
+  );
+  expect(await screen.findByText("Pool changes blocked")).toBeVisible();
+  expect(screen.queryByText(/The reported settings match/)).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Reapply" })).toBeDisabled();
+});

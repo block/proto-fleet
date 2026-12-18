@@ -53,6 +53,8 @@ export const poolStatusIsProblem = (status: string) =>
   ].includes(status);
 
 export const poolStatusExplanation = ({ state, resultCode }: Result): string => {
+  if (resultCode === "check_expired")
+    return "The last comparison has expired. Check the configuration to read the current settings.";
   if (resultCode === "update_in_progress") return "Fleet is waiting for an earlier configuration command to finish.";
   if (state === "placement_pending")
     return "Fleet preserved this board’s pool assignment. Its location or ownership must be confirmed before pool changes are allowed. Other mapped boards can be updated.";

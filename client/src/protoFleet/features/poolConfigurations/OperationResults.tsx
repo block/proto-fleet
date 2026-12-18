@@ -38,11 +38,26 @@ const assignmentTarget = (a: EquipmentAssignment) => ({
   targetId: a.installationId || a.hashboardId || a.deviceId,
 });
 
-const isNewerThan = (evidence: Timestamp | undefined, checkedAt: Timestamp | undefined) =>
+const isAtLeastAsNewAs = (evidence: Timestamp | undefined, checkedAt: Timestamp | undefined) =>
   !!evidence &&
   (!checkedAt ||
     evidence.seconds > checkedAt.seconds ||
-    (evidence.seconds === checkedAt.seconds && evidence.nanos > checkedAt.nanos));
+    (evidence.seconds === checkedAt.seconds && evidence.nanos >= checkedAt.nanos));
+
+// Keep the comparison payload for the same persisted result. On a tie, changed
+// server state (including expiry) takes priority over the cached manual check.
+const supersedesCheck = (
+  evidence: { updatedAt?: Timestamp; state: string; resultCode: string } | undefined,
+  check: CheckConfigurationResponse,
+) => {
+  if (!evidence || !isAtLeastAsNewAs(evidence.updatedAt, check.checkedAt)) return false;
+  return (
+    evidence.updatedAt?.seconds !== check.checkedAt?.seconds ||
+    evidence.updatedAt?.nanos !== check.checkedAt?.nanos ||
+    evidence.state !== check.state ||
+    evidence.resultCode !== check.resultCode
+  );
+};
 
 export const OperationResults = ({
   operationId,
@@ -211,9 +226,7 @@ export const OperationResults = ({
         const serverResult = removal || row.target.state === "superseded" ? row.target : (assignment ?? row.target);
         const check =
           !removal && !assignmentChanged && serverResult.state !== "superseded"
-            ? ((cached &&
-              !isNewerThan(row.target.updatedAt, cached.checkedAt) &&
-              !isNewerThan(assignment?.updatedAt, cached.checkedAt)
+            ? ((cached && !supersedesCheck(row.target, cached) && !supersedesCheck(assignment, cached)
                 ? cached
                 : undefined) ??
               (assignment && usesDevicePoolReadback(assignment)
@@ -236,7 +249,7 @@ export const OperationResults = ({
           canActOnAssignment &&
           row.operationId &&
           ["failed", "different", "applied_unverified"].includes(result.state) &&
-          !["write_uncertain", "update_in_progress"].includes(result.resultCode);
+          !["write_uncertain", "update_in_progress", "check_expired"].includes(result.resultCode);
         const checkConfiguration = () =>
           void mutation.run(async () => {
             const checked = await client.checkConfiguration(
@@ -254,7 +267,7 @@ export const OperationResults = ({
           poolUpdateStatus(row.target) === "Verified" ? row.target.updatedAt : undefined,
           assignment && poolUpdateStatus(assignment) === "Verified" ? assignment.updatedAt : undefined,
           check && poolUpdateStatus(check) === "Verified" ? check.checkedAt : undefined,
-        ].reduce<Timestamp | undefined>((latest, time) => (isNewerThan(time, latest) ? time : latest), undefined);
+        ].reduce<Timestamp | undefined>((latest, time) => (isAtLeastAsNewAs(time, latest) ? time : latest), undefined);
         const blocked =
           !removal && !assignmentChanged && result.state !== "superseded" && result.resultCode === "write_uncertain";
         const readable = check?.readbackAvailable || (check && check.reported.length > 0);
@@ -264,7 +277,7 @@ export const OperationResults = ({
           `${row.target.kind === "device" ? "Miner" : "Hashboard"} ${row.target.targetId}`;
         const explanation =
           outcome?.message ??
-          (blocked && result.state !== "different" && readable
+          (blocked && !!row.configurationId && result.state === "verified" && readable
             ? "The reported settings match, but Fleet couldn’t confirm that an earlier update finished."
             : poolStatusExplanation(result));
         return (

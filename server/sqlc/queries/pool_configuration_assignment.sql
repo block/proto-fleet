@@ -169,3 +169,17 @@ JOIN pool_configuration_assignment a ON a.organization_id=t.organization_id AND 
  AND a.operation_id=t.operation_id AND a.version=t.assignment_version
 WHERE t.organization_id=$1 AND t.target_kind=$2 AND t.target_id=$3 AND a.retired_at IS NULL
 FOR UPDATE OF t;
+
+-- name: ListPoolReadbackSlots :many
+-- Load expected settings once per authorized controller, including frozen adoption.
+SELECT a.target_kind,a.target_id,COALESCE(s.slots,r.slots)::jsonb AS slots
+FROM pool_configuration_assignment a
+JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
+JOIN pool_configuration_revision r ON r.organization_id=a.organization_id AND r.configuration_id=a.configuration_id AND r.revision_id=a.revision_id
+LEFT JOIN pool_configuration_board_intent b ON a.target_kind='hashboard_installation' AND a.operation_id IS NULL
+ AND b.organization_id=a.organization_id AND b.installation_id=a.target_id AND b.device_id=a.device_id
+LEFT JOIN pool_configuration_group_snapshot s ON s.organization_id=b.organization_id AND s.device_id=b.device_id AND s.snapshot_id=b.group_snapshot_id
+WHERE a.organization_id=sqlc.arg(organization_id) AND c.account_id IS NOT DISTINCT FROM sqlc.narg(account_id)::bigint
+ AND a.device_id=sqlc.arg(device_id) AND a.retired_at IS NULL
+ AND ((a.target_kind='device' AND a.target_id=ANY(sqlc.arg(device_ids)::bigint[]))
+ OR (a.target_kind='hashboard_installation' AND a.target_id=ANY(sqlc.arg(installation_ids)::bigint[])));

@@ -105,6 +105,29 @@ func TestReadDevicePoolsObservesControllerOnceFor150Boards(t *testing.T) {
 	require.NoError(t, f.db.QueryRowContext(context.Background(), `SELECT (SELECT count(*) FROM pool_configuration_assignment), (SELECT count(*) FROM pool_configuration_operation)`).Scan(&assignments, &operations))
 	require.Zero(t, assignments)
 	require.Zero(t, operations)
+	// Assigned/adopted boards must keep SQL reads bounded too.
+	config, err := service.Create(ctx, f.account.AccountID, poolconfigurations.RevisionOptions{Name: "Assigned", Slots: []poolconfigurations.SlotOptions{{URL: "stratum+tcp://pool.example", Username: "changed.worker"}}})
+	require.NoError(t, err)
+	for _, target := range targets {
+		_, err = f.db.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at) VALUES($1,'hashboard_installation',$2,$3,$4,$5,1,now())`, f.org, target.ID, controller, config.ID, config.RevisionID)
+		require.NoError(t, err)
+	}
+	beforeSpans := len(recorder.Ended())
+	results, err = service.ReadDevicePools(ctx, f.account.AccountID, targets)
+	require.NoError(t, err)
+	for _, result := range results {
+		require.Equal(t, "verified", result.State)
+	}
+	counts = map[string]int{}
+	for _, recorded := range recorder.Ended()[beforeSpans:] {
+		counts[recorded.Name()]++
+	}
+	require.Equal(t, 1, counts["db.ListPoolReadbackSlots"])
+	require.Equal(t, 3, counts["db.ListPoolSelectionBoards"], "one selection read plus two authorization reads; no per-board reads")
+	require.Zero(t, counts["db.GetPoolConfigurationRevision"])
+	require.Zero(t, counts["db.GetAdoptedPoolBoardSnapshot"])
+	require.Zero(t, counts["db.GetPoolConfigurationObservation"])
+	require.Equal(t, 150, counts["db.SavePoolConfigurationObservation"])
 }
 
 func TestReadDevicePoolsFiltersUnauthorizedAndStaleBoards(t *testing.T) {
@@ -564,7 +587,8 @@ func TestPoolComparisonEvidenceExpires(t *testing.T) {
 	for _, target := range []poolconfigurations.AssignmentTarget{{Kind: "device", ID: controller, DeviceID: controller}, {Kind: "hashboard_installation", ID: boards[0].InstallationID, DeviceID: boardController}} {
 		_, err = f.db.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,1,now()-interval '10 minutes',now()-interval '10 minutes')`, f.org, target.Kind, target.ID, target.DeviceID, config.ID, config.RevisionID)
 		require.NoError(t, err)
-		require.NoError(t, q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: f.org, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: 1, State: "verified", ResultCode: "update_in_progress"}))
+		_, err = q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: f.org, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: 1, State: "verified", ResultCode: "update_in_progress"})
+		require.NoError(t, err)
 	}
 	read := func(expected string) {
 		t.Helper()
@@ -577,8 +601,8 @@ func TestPoolComparisonEvidenceExpires(t *testing.T) {
 		require.Len(t, rows, 1)
 		require.Equal(t, expected, rows[0].State)
 		if expected == "applied_unverified" {
-			require.Equal(t, "check_unavailable", rows[0].ResultCode)
-			require.Equal(t, "check_unavailable", devices[0].ResultCode)
+			require.Equal(t, "check_expired", rows[0].ResultCode)
+			require.Equal(t, "check_expired", devices[0].ResultCode)
 		}
 	}
 	read("verified")
@@ -622,6 +646,10 @@ func TestReadDevicePoolsPreservesUnmanagedWriteRecovery(t *testing.T) {
 				require.Len(t, readings, 1)
 				require.Equal(t, "write_uncertain", readings[0].ResultCode)
 				require.Equal(t, readable, readings[0].ReadbackAvailable)
+				checked, err := service.CheckConfiguration(ctx, f.account.AccountID, "", poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: miner})
+				require.NoError(t, err)
+				require.Equal(t, "write_uncertain", checked.ResultCode)
+				require.Equal(t, readable, checked.ReadbackAvailable)
 				if readable {
 					require.Equal(t, "device_configuration", readings[0].State)
 				} else {
@@ -667,4 +695,10 @@ func TestReadDevicePoolsPreservesAssignedRecoveryWhenObservationFails(t *testing
 	require.Equal(t, "write_uncertain", readings[0].ResultCode)
 	require.False(t, readings[0].ReadbackAvailable)
 	require.Empty(t, readings[0].Reported)
+	assignments, err := service.GetAssignments(ctx, f.account.AccountID, nil, []int64{controller}, nil)
+	require.NoError(t, err)
+	require.Len(t, assignments.Assignments, 1)
+	require.Equal(t, "write_uncertain", assignments.Assignments[0].ResultCode)
+	require.Equal(t, "applied_unverified", assignments.Assignments[0].State)
+	require.Equal(t, readings[0].CheckedAt, assignments.Assignments[0].UpdatedAt)
 }

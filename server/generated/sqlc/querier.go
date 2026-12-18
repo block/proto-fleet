@@ -1978,6 +1978,8 @@ type Querier interface {
 	ListPoolGroupIntents(ctx context.Context, arg ListPoolGroupIntentsParams) ([]ListPoolGroupIntentsRow, error)
 	ListPoolGroupWork(ctx context.Context, arg ListPoolGroupWorkParams) ([]ListPoolGroupWorkRow, error)
 	ListPoolImportControllerBindings(ctx context.Context, organizationID int64) ([]ListPoolImportControllerBindingsRow, error)
+	// Load expected settings once per authorized controller, including frozen adoption.
+	ListPoolReadbackSlots(ctx context.Context, arg ListPoolReadbackSlotsParams) ([]ListPoolReadbackSlotsRow, error)
 	ListPoolSelectionBoards(ctx context.Context, arg ListPoolSelectionBoardsParams) ([]ListPoolSelectionBoardsRow, error)
 	ListPoolSelectionModules(ctx context.Context, arg ListPoolSelectionModulesParams) ([]ListPoolSelectionModulesRow, error)
 	ListPools(ctx context.Context, orgID int64) ([]Pool, error)
@@ -2852,7 +2854,7 @@ type Querier interface {
 	RollbackTelemetryFreshnessSavepoint(ctx context.Context) error
 	SaveMiningGroupDefaultReturn(ctx context.Context, arg SaveMiningGroupDefaultReturnParams) error
 	SaveMiningGroupState(ctx context.Context, arg SaveMiningGroupStateParams) error
-	SavePoolConfigurationObservation(ctx context.Context, arg SavePoolConfigurationObservationParams) error
+	SavePoolConfigurationObservation(ctx context.Context, arg SavePoolConfigurationObservationParams) (time.Time, error)
 	SavePoolConfigurationReviewResult(ctx context.Context, arg SavePoolConfigurationReviewResultParams) (int64, error)
 	// A successful RPC can still leave a blocked operation (including FAILED
 	// transfers). Only a successful reconciliation outcome resets the backoff.

@@ -322,11 +322,15 @@ func (r *Reviewer) WorkerInputs(ctx context.Context, q sqlc.Querier, scope poolc
 			return "", "", fleeterror.NewFailedPreconditionError("board installation changed")
 		}
 		board := rows[0]
-		name := equipmentWorkerName(caps, board.WorkerName, board.WorkerNameSet, board.MacAddress)
-		if board.InheritedWorkerName.Valid {
-			name = board.InheritedWorkerName.String
-		}
-		return device.DeviceIdentifier, name, nil
+		return device.DeviceIdentifier, boardWorkerName(caps, BoardBinding{WorkerName: board.WorkerName, WorkerNameSet: board.WorkerNameSet, MAC: board.MacAddress, InheritedWorkerName: board.InheritedWorkerName}), nil
 	}
 	return device.DeviceIdentifier, equipmentWorkerName(caps, device.WorkerName, device.WorkerNameSet, device.MacAddress), nil
+}
+
+func boardWorkerName(caps sdk.Capabilities, board BoardBinding) string {
+	name := equipmentWorkerName(caps, board.WorkerName, board.WorkerNameSet, board.MAC)
+	if board.InheritedWorkerName.Valid {
+		name = board.InheritedWorkerName.String
+	}
+	return name
 }

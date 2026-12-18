@@ -384,3 +384,40 @@ it.each([
   fireEvent.click(screen.getByRole("button", { name: "Refresh pools" }));
   expect(await screen.findByRole("button", { name: label })).toBeVisible();
 });
+
+it("does not let a failed batch hide an observation saved after that batch started", async () => {
+  const assignment = {
+    deviceId: 1n,
+    deviceIdentifier: "miner-a",
+    configurationId: "config",
+    name: "Production",
+    state: "verified",
+    updatedAt: { seconds: 100n },
+  };
+  mocks.getAssignments.mockResolvedValue(create(GetAssignmentsResponseSchema, { assignments: [assignment] }));
+  let reject!: (error: Error) => void;
+  mocks.readDevicePools.mockImplementation(
+    () =>
+      new Promise((_, fail) => {
+        reject = fail;
+      }),
+  );
+  render(
+    <PoolAssignments deviceIdentifiers={["miner-a"]}>
+      <PoolConfigurationCell deviceIdentifier="miner-a" />
+      <RefreshAssignments />
+    </PoolAssignments>,
+  );
+  await waitFor(() => expect(mocks.readDevicePools).toHaveBeenCalledTimes(1));
+  // First publish the failed response, then load the newer persisted observation.
+  await act(async () => reject(new Error("timeout")));
+  expect(await screen.findByRole("button", { name: "Not verified" })).toBeVisible();
+  mocks.readDevicePools.mockImplementation(() => new Promise(() => {}));
+  mocks.getAssignments.mockResolvedValue(
+    create(GetAssignmentsResponseSchema, {
+      assignments: [{ ...assignment, state: "different", updatedAt: { seconds: 200n } }],
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Refresh pools" }));
+  expect(await screen.findByRole("button", { name: "Settings differ" })).toBeVisible();
+});

@@ -120,6 +120,14 @@ export const PoolAssignments = ({
         const check = usesDevicePoolReadback(a) && reported.readings[poolTargetKey(a)];
         if (
           check &&
+          check.failed &&
+          a.updatedAt &&
+          (!check.observationAtStart ||
+            timestampToMilliseconds(a.updatedAt, "exact") > timestampToMilliseconds(check.observationAtStart, "exact"))
+        )
+          return a;
+        if (
+          check &&
           check.checkedAt &&
           a.updatedAt &&
           timestampToMilliseconds(a.updatedAt, "exact") >= timestampToMilliseconds(check.checkedAt, "exact")

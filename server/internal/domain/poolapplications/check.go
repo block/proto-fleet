@@ -109,6 +109,10 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 					return err
 				}
 			}
+			writeStatus, err := poolReadbackWriteStatus(ctx, q, p.Scope.OrganizationID, target.DeviceID)
+			if err != nil {
+				return err
+			}
 			err = c.writes.WithBindingObservation(ctx, target.DeviceID, func(sqlc.Querier) error { return nil }, func(ctx context.Context) error {
 				result.State, result.ResultCode = resultUnverified, codeReadbackUnavailable
 				miner, err := c.miners.GetMinerForCommand(ctx, target.DeviceID)
@@ -185,12 +189,11 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 						result.State = "device_configuration"
 					}
 				}
+				if writeStatus != "" {
+					result.ResultCode = writeStatus
+				}
 				result.CheckedAt = time.Now()
 				return nil
-			}
-			writeStatus, err := poolReadbackWriteStatus(ctx, q, p.Scope.OrganizationID, target.DeviceID)
-			if err != nil {
-				return err
 			}
 			if writeStatus != "" {
 				result.ResultCode = writeStatus
@@ -198,16 +201,11 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 			if result.ResultCode == codeReadbackUnavailable {
 				result.ResultCode = "check_unavailable"
 			}
-			if err := q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: p.Scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: a.Version, State: result.State, ResultCode: result.ResultCode}); err != nil {
-				return err
-			}
-			// Return the persisted evidence timestamp so assignment polling does
-			// not make this same check look like a newer, separate observation.
-			observation, err := q.GetPoolConfigurationObservation(ctx, sqlc.GetPoolConfigurationObservationParams{OrganizationID: p.Scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: a.Version})
+			observedAt, err := q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: p.Scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: a.Version, State: result.State, ResultCode: result.ResultCode})
 			if err != nil {
 				return err
 			}
-			result.CheckedAt = observation.ObservedAt
+			result.CheckedAt = observedAt
 			return nil
 		})
 	})
@@ -264,7 +262,6 @@ func reportedBoardPools(observed sdk.MiningGroupResult, mac string) boardPoolRea
 
 // expectedPools uses the same revision and worker-name inputs for manual and automatic checks.
 func (c *Checker) expectedPools(ctx context.Context, q sqlc.Querier, p poolconfigurations.Principal, target poolconfigurations.AssignmentTarget, runtime sqlc.GetPoolConfigurationRuntimeRow, a sqlc.GetPoolConfigurationAssignmentRow) ([]dto.MiningPool, []poolconfigurations.PoolReading, error) {
-	var expected []poolconfigurations.PoolReading
 	revision, err := q.GetPoolConfigurationRevision(ctx, sqlc.GetPoolConfigurationRevisionParams{OrganizationID: p.Scope.OrganizationID, AccountID: a.AccountID, ConfigurationID: a.ConfigurationID, RevisionID: a.RevisionID})
 	if err != nil {
 		return nil, nil, err
@@ -289,6 +286,11 @@ func (c *Checker) expectedPools(ctx context.Context, q sqlc.Querier, p poolconfi
 	if err != nil {
 		return nil, nil, err
 	}
+	return c.renderExpectedPools(slots, workerID, workerName)
+}
+
+func (c *Checker) renderExpectedPools(slots []poolconfigurations.StoredSlot, workerID, workerName string) ([]dto.MiningPool, []poolconfigurations.PoolReading, error) {
+	var expected []poolconfigurations.PoolReading
 	desired := make([]dto.MiningPool, len(slots))
 	for i, slot := range slots {
 		username, err := poolconfigurations.RenderWorker(slot.Username, slot.WorkerTemplate, workerID, workerName)

@@ -8,6 +8,7 @@ package sqlc
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 
 	"github.com/lib/pq"
@@ -628,6 +629,64 @@ func (q *Queries) ListPoolConfigurationOperationTargets(ctx context.Context, arg
 			&i.PoolConfigurationOperationTarget.GroupSnapshotID,
 			&i.PhysicalAttemptStatus,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPoolReadbackSlots = `-- name: ListPoolReadbackSlots :many
+SELECT a.target_kind,a.target_id,COALESCE(s.slots,r.slots)::jsonb AS slots
+FROM pool_configuration_assignment a
+JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
+JOIN pool_configuration_revision r ON r.organization_id=a.organization_id AND r.configuration_id=a.configuration_id AND r.revision_id=a.revision_id
+LEFT JOIN pool_configuration_board_intent b ON a.target_kind='hashboard_installation' AND a.operation_id IS NULL
+ AND b.organization_id=a.organization_id AND b.installation_id=a.target_id AND b.device_id=a.device_id
+LEFT JOIN pool_configuration_group_snapshot s ON s.organization_id=b.organization_id AND s.device_id=b.device_id AND s.snapshot_id=b.group_snapshot_id
+WHERE a.organization_id=$1 AND c.account_id IS NOT DISTINCT FROM $2::bigint
+ AND a.device_id=$3 AND a.retired_at IS NULL
+ AND ((a.target_kind='device' AND a.target_id=ANY($4::bigint[]))
+ OR (a.target_kind='hashboard_installation' AND a.target_id=ANY($5::bigint[])))
+`
+
+type ListPoolReadbackSlotsParams struct {
+	OrganizationID  int64
+	AccountID       sql.NullInt64
+	DeviceID        int64
+	DeviceIds       []int64
+	InstallationIds []int64
+}
+
+type ListPoolReadbackSlotsRow struct {
+	TargetKind string
+	TargetID   int64
+	Slots      json.RawMessage
+}
+
+// Load expected settings once per authorized controller, including frozen adoption.
+func (q *Queries) ListPoolReadbackSlots(ctx context.Context, arg ListPoolReadbackSlotsParams) ([]ListPoolReadbackSlotsRow, error) {
+	rows, err := q.query(ctx, q.listPoolReadbackSlotsStmt, listPoolReadbackSlots,
+		arg.OrganizationID,
+		arg.AccountID,
+		arg.DeviceID,
+		pq.Array(arg.DeviceIds),
+		pq.Array(arg.InstallationIds),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPoolReadbackSlotsRow
+	for rows.Next() {
+		var i ListPoolReadbackSlotsRow
+		if err := rows.Scan(&i.TargetKind, &i.TargetID, &i.Slots); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

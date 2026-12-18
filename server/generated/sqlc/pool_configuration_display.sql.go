@@ -22,7 +22,8 @@ SELECT d.id AS device_id, d.device_identifier, d.site_id,
   WHEN ob.observed_at IS NOT NULL THEN
    CASE WHEN ob.observed_at > now()-INTERVAL '2 minutes' THEN ob.state ELSE 'applied_unverified' END
   WHEN t.state IN ('verified','different') AND t.updated_at <= now()-INTERVAL '2 minutes' THEN 'applied_unverified'
-  ELSE COALESCE(t.state,CASE WHEN c.configuration_id IS NULL THEN 'unavailable' ELSE 'adopted' END) END::text AS state, CASE WHEN ob.observed_at <= now()-INTERVAL '2 minutes' AND ob.result_code <> 'write_uncertain' THEN 'check_unavailable'
+  ELSE COALESCE(t.state,CASE WHEN c.configuration_id IS NULL THEN 'unavailable' ELSE 'adopted' END) END::text AS state, CASE WHEN ob.observed_at <= now()-INTERVAL '2 minutes' AND ob.result_code <> 'write_uncertain' THEN 'check_expired'
+  WHEN ob.observed_at IS NULL AND t.state IN ('verified','different') AND t.updated_at <= now()-INTERVAL '2 minutes' AND t.result_code <> 'write_uncertain' THEN 'check_expired'
   ELSE COALESCE(ob.result_code,t.result_code,'') END::text AS result_code,
  COALESCE(ob.observed_at,t.updated_at,a.updated_at,d.created_at)::timestamptz AS updated_at
 FROM device d
