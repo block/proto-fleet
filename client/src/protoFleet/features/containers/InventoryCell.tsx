@@ -4,6 +4,7 @@ import { type TankMetric, tankMetricCoverage } from "./tankMetricCoverage";
 import { EntityKind, type InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { HealthBar } from "@/protoFleet/components/HealthBar";
 import { BoardPoolConfigurationCell } from "@/protoFleet/features/poolConfigurations/BoardPoolConfigurationCell";
+import { PoolRecoveryStatus } from "@/protoFleet/features/poolConfigurations/PoolRecoveryStatus";
 import { useTemperatureUnit } from "@/protoFleet/store";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { getDisplayValue } from "@/shared/utils/stringUtils";
@@ -112,7 +113,11 @@ export function InventoryCell({
     case "issues":
       return item.ref?.kind === EntityKind.MODULE ? <ModuleIssues item={item} /> : <span>{INACTIVE_PLACEHOLDER}</span>;
     case "status":
-      return <ModuleStatus state={item.state} />;
+      return (
+        <PoolRecoveryStatus moduleId={item.ref?.kind === EntityKind.MODULE ? item.ref.id : undefined}>
+          <ModuleStatus state={item.state} />
+        </PoolRecoveryStatus>
+      );
     case "health":
       return stats ? (
         <HealthBar

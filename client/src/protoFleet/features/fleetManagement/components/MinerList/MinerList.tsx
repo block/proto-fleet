@@ -597,7 +597,7 @@ const ScopedMinerListBody = ({
     <PoolAssignments
       deviceIdentifiers={deviceItems.map((item) => item.deviceIdentifier)}
       moduleIds={listItems.flatMap((item) => (item.kind === "module" && item.row.ref ? [item.row.ref.id] : []))}
-      enabled={activeCols.includes("poolConfiguration")}
+      enabled={activeCols.includes("poolConfiguration") || activeCols.includes("status")}
     >
       <List<MiningListItem, MiningSelectionKey, MinerColumn>
         getChildRows={(item) => {

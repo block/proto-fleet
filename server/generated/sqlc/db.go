@@ -2583,6 +2583,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listPoolImportControllerBindingsStmt, err = db.PrepareContext(ctx, listPoolImportControllerBindings); err != nil {
 		return nil, fmt.Errorf("error preparing query ListPoolImportControllerBindings: %w", err)
 	}
+	if q.listPoolReadbackSlotsStmt, err = db.PrepareContext(ctx, listPoolReadbackSlots); err != nil {
+		return nil, fmt.Errorf("error preparing query ListPoolReadbackSlots: %w", err)
+	}
 	if q.listPoolSelectionBoardsStmt, err = db.PrepareContext(ctx, listPoolSelectionBoards); err != nil {
 		return nil, fmt.Errorf("error preparing query ListPoolSelectionBoards: %w", err)
 	}
@@ -8404,6 +8407,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listPoolImportControllerBindingsStmt: %w", cerr)
 		}
 	}
+	if q.listPoolReadbackSlotsStmt != nil {
+		if cerr := q.listPoolReadbackSlotsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listPoolReadbackSlotsStmt: %w", cerr)
+		}
+	}
 	if q.listPoolSelectionBoardsStmt != nil {
 		if cerr := q.listPoolSelectionBoardsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listPoolSelectionBoardsStmt: %w", cerr)
@@ -11881,6 +11889,7 @@ type Queries struct {
 	listPoolGroupIntentsStmt                                    *sql.Stmt
 	listPoolGroupWorkStmt                                       *sql.Stmt
 	listPoolImportControllerBindingsStmt                        *sql.Stmt
+	listPoolReadbackSlotsStmt                                   *sql.Stmt
 	listPoolSelectionBoardsStmt                                 *sql.Stmt
 	listPoolSelectionModulesStmt                                *sql.Stmt
 	listPoolsStmt                                               *sql.Stmt
@@ -13257,6 +13266,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listPoolGroupIntentsStmt:                                    q.listPoolGroupIntentsStmt,
 		listPoolGroupWorkStmt:                                       q.listPoolGroupWorkStmt,
 		listPoolImportControllerBindingsStmt:                        q.listPoolImportControllerBindingsStmt,
+		listPoolReadbackSlotsStmt:                                   q.listPoolReadbackSlotsStmt,
 		listPoolSelectionBoardsStmt:                                 q.listPoolSelectionBoardsStmt,
 		listPoolSelectionModulesStmt:                                q.listPoolSelectionModulesStmt,
 		listPoolsStmt:                                               q.listPoolsStmt,

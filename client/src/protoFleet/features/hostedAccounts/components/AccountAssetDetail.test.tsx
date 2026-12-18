@@ -143,13 +143,21 @@ it.each([
                       },
                     ],
                   }
-                : method === "ListConfigurations"
-                  ? { configurations: [configuration] }
-                  : method === "ReviewAssignment"
-                    ? { reviewId: "review-1", configuration, affectedMiners: "0", affectedHashboards: "1" }
-                    : method === "ConfirmReview"
-                      ? { configuration }
-                      : {};
+                : method === "ReadDevicePools"
+                  ? {
+                      readings: body.targets.map((target: { kind: string; targetId: string }) => ({
+                        target,
+                        configurationId: "config-1",
+                        reading: { state: "verified", readbackAvailable: true },
+                      })),
+                    }
+                  : method === "ListConfigurations"
+                    ? { configurations: [configuration] }
+                    : method === "ReviewAssignment"
+                      ? { reviewId: "review-1", configuration, affectedMiners: "0", affectedHashboards: "1" }
+                      : method === "ConfirmReview"
+                        ? { configuration }
+                        : {};
         return new Response(JSON.stringify(data), { headers: { "Content-Type": "application/json" } });
       }),
     );

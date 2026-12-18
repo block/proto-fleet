@@ -55,6 +55,27 @@ The SDK reserves an ID during creation and rejected-result cleanup, returning a
 retryable close error while either is running. IDs being closed cannot be reused
 until cleanup succeeds.
 
+## Pool configuration status
+
+The miners list compares assigned pool settings with device readback. It checks
+visible equipment after updates and during table polling. Boards on one
+controller share a fresh controller observation. Checks require the existing
+pool-change permission and do not run in a read-only account preview.
+
+The pool column shows Verified, Settings differ, or Not verified. Saved comparison
+evidence expires after two minutes. Expiry offers a fresh check, not a retry of
+a successful update. Saved evidence takes priority over cached checks at the
+same timestamp. Active updates show Updating. Terminal
+failures remain in the failure toast and operation history.
+
+An unknown command outcome appears under the equipment's Needs attention status.
+Its pool details explain the blocked write and direct the operator to administrator
+recovery. Failed controller reads retain this recovery status in saved evidence.
+Manual checks also retain it for equipment without an assignment. Matching
+settings do not release the write fence or resolve the command.
+This can also follow a completed firmware update: asynchronous firmware and reboot
+attempts retain their existing recovery fence until their outcome is resolved.
+
 ## Worker names
 
 `ReviewWorkerNames` accepts a miner selector or CT1 module/hashboard IDs. Select

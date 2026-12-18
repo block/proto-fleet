@@ -9620,6 +9620,18 @@ func (q *retryingQuerier) ListPoolImportControllerBindings(ctx context.Context, 
 	return result, err
 }
 
+func (q *retryingQuerier) ListPoolReadbackSlots(ctx context.Context, arg ListPoolReadbackSlotsParams) ([]ListPoolReadbackSlotsRow, error) {
+	var result []ListPoolReadbackSlotsRow
+	err := q.retrier.RetryQuery(ctx, "ListPoolReadbackSlots", func() error {
+		callResult, callErr := q.next.ListPoolReadbackSlots(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListPoolSelectionBoards(ctx context.Context, arg ListPoolSelectionBoardsParams) ([]ListPoolSelectionBoardsRow, error) {
 	var result []ListPoolSelectionBoardsRow
 	err := q.retrier.RetryQuery(ctx, "ListPoolSelectionBoards", func() error {
@@ -13022,10 +13034,16 @@ func (q *retryingQuerier) SaveMiningGroupState(ctx context.Context, arg SaveMini
 	})
 }
 
-func (q *retryingQuerier) SavePoolConfigurationObservation(ctx context.Context, arg SavePoolConfigurationObservationParams) error {
-	return q.retrier.RetryQuery(ctx, "SavePoolConfigurationObservation", func() error {
-		return q.next.SavePoolConfigurationObservation(ctx, arg)
+func (q *retryingQuerier) SavePoolConfigurationObservation(ctx context.Context, arg SavePoolConfigurationObservationParams) (time.Time, error) {
+	var result time.Time
+	err := q.retrier.RetryQuery(ctx, "SavePoolConfigurationObservation", func() error {
+		callResult, callErr := q.next.SavePoolConfigurationObservation(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
 	})
+	return result, err
 }
 
 func (q *retryingQuerier) SavePoolConfigurationReviewResult(ctx context.Context, arg SavePoolConfigurationReviewResultParams) (int64, error) {
