@@ -98,7 +98,17 @@ func (d *Device) setScopedMining(ctx context.Context, positions []int32, targets
 		return fmt.Errorf("controller returned incomplete board results; outcome unconfirmed")
 	}
 	if len(failures) > 0 {
-		return fmt.Errorf("%s mining partially applied (%d/%d boards failed): %s", scopeName, len(failures), len(expected), strings.Join(failures, "; "))
+		outcome := "partially applied"
+		if len(failures) == len(expected) {
+			outcome = "failed"
+		}
+		err := fmt.Errorf("%s mining %s (%d/%d boards failed): %s", scopeName, outcome, len(failures), len(expected), strings.Join(failures, "; "))
+		if len(failures) == len(expected) {
+			// Accept a complete all-target rejection for admission. This is a
+			// policy decision, not proof that downstream work has ended.
+			return sdk.WithWriteOutcome(err, sdk.WriteRejected, sdk.WriteStageDispatch, sdk.WriteReasonRejected)
+		}
+		return err
 	}
 	return nil
 }

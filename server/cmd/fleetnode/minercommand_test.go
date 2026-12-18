@@ -1785,7 +1785,7 @@ func TestHandleMinerCommand_RejectsLegacyPlaintextPoolWrite(t *testing.T) {
 }
 
 func TestMinerCommandAckPreservesExecutionEvidence(t *testing.T) {
-	for _, outcome := range []string{sdk.WriteNotDispatched, sdk.WriteCompleted, sdk.WriteUnknown, ""} {
+	for _, outcome := range []string{sdk.WriteNotDispatched, sdk.WriteCompleted, sdk.WriteRejected, sdk.WriteUnknown, ""} {
 		t.Run(outcome, func(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			dev := mocks.NewMockDevice(ctrl)
