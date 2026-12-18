@@ -3,6 +3,7 @@ package poolconfigurations
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
@@ -174,4 +175,51 @@ func TestAssignmentReviewFreezesSelectionAndRejectsInterveningAssignment(t *test
 	retry, err := confirm(first.ID)
 	require.NoError(t, err)
 	require.Equal(t, result.Operation.ID, retry.Operation.ID)
+}
+
+func TestEditSkipsBoardsThatAreNotInstalled(t *testing.T) {
+	conn, scope, repo, target := assignmentFixture(t)
+	ctx := t.Context()
+	_, err := conn.ExecContext(ctx, `UPDATE discovered_device SET device_class=2 WHERE id=(SELECT discovered_device_id FROM device WHERE id=$1)`, target.DeviceID)
+	require.NoError(t, err)
+	var identifier string
+	require.NoError(t, conn.QueryRowContext(ctx, `SELECT device_identifier FROM device WHERE id=$1`, target.DeviceID).Scan(&identifier))
+	_, err = sqlc.New(conn).AdvanceContainerInventory(ctx, sqlc.AdvanceContainerInventoryParams{DeviceIdentifier: identifier, ObservedAt: time.Now()})
+	require.NoError(t, err)
+	options := RevisionOptions{Name: "Board pools", Slots: []SlotOptions{{URL: "stratum+tcp://pool.example", Username: "payout"}}}
+	config, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (Configuration, error) { return repo.Create(ctx, q, scope, options) })
+	require.NoError(t, err)
+	var tank, module int64
+	require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO container_tank(device_id,position,first_seen_at,last_seen_at) VALUES($1,1,now(),now()) RETURNING id`, target.DeviceID).Scan(&tank))
+	require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO container_module(tank_id,position,reported_id,first_seen_at,last_seen_at) VALUES($1,1,'module',now(),now()) RETURNING id`, tank).Scan(&module))
+	boards, installations := make([]int64, 2), make([]int64, 2)
+	for i := range boards {
+		require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO hashboard(org_id,first_seen_at,last_seen_at) VALUES($1,now(),now()) RETURNING id`, scope.OrganizationID).Scan(&boards[i]))
+		require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO hashboard_installation(hashboard_id,module_id,position,installed_at,last_seen_at) VALUES($1,$2,$3,now(),now()) RETURNING id`, boards[i], module, i+1).Scan(&installations[i]))
+		_, err = db.WithTransaction(ctx, conn, func(q sqlc.Querier) (Operation, error) {
+			return repo.Assign(ctx, q, scope, 1, config.ID, config.RevisionID, []AssignmentChange{{Target: AssignmentTarget{Kind: TargetHashboard, ID: boards[i], DeviceID: target.DeviceID}}})
+		})
+		require.NoError(t, err)
+	}
+	_, err = conn.ExecContext(ctx, `UPDATE hashboard_installation SET removed_at=now() WHERE id=$1`, installations[1])
+	require.NoError(t, err)
+	options.Slots[0].ID = config.Slots[0].ID
+	options.Slots[0].URL = "stratum+tcp://backup.example"
+	empty := ""
+	options.Slots[0].Password = &empty
+	authority := &reviewAuthority{binding: "board"}
+	review, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (Review, error) {
+		return repo.ReviewEdit(ctx, q, scope, 1, config.ID, config.Version, options, authority)
+	})
+	require.NoError(t, err, "an absent board does not block a settings edit")
+	require.Equal(t, []AssignmentTarget{{Kind: TargetHashboard, ID: boards[0], DeviceID: target.DeviceID}}, review.Targets)
+	_, err = db.WithTransaction(ctx, conn, func(q sqlc.Querier) (ReviewedSave, error) {
+		return repo.ConfirmReview(ctx, q, scope, 1, review.ID, authority, nil)
+	})
+	require.NoError(t, err)
+	var revision string
+	var retired bool
+	require.NoError(t, conn.QueryRowContext(ctx, `SELECT revision_id,retired_at IS NOT NULL FROM pool_configuration_assignment WHERE target_kind='hashboard' AND target_id=$1`, boards[1]).Scan(&revision, &retired))
+	require.False(t, retired, "the absent board keeps its assignment")
+	require.Equal(t, config.RevisionID, revision, "the absent board stays on the earlier revision")
 }

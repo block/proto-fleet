@@ -1,6 +1,7 @@
 package poolconfigurations
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -8,6 +9,7 @@ import (
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	"github.com/block/proto-fleet/server/migrations"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -89,6 +91,19 @@ func TestHashboardTargetMigrationMergesInstallationHistory(t *testing.T) {
 	require.NoError(t, err)
 	_, err = sqlc.New(tx).SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: scope.OrganizationID, TargetKind: "hashboard_installation", TargetID: earlier, AssignmentVersion: 9, State: "verified"})
 	require.NoError(t, err)
+	// An accepted removal review keeps its target and binding in the review.
+	legacyBinding := fmt.Sprintf(`{"EffectiveWorkerName":"","Version":1,"Board":{"InstallationID":%d,"HashboardID":%d,"ModuleID":%d,"Position":1,"MAC":"02:00:00:00:00:01","WorkerName":""}}`, current, board, currentModule)
+	reviewTargets, err := json.Marshal([]map[string]any{
+		{"Change": map[string]any{"Target": map[string]any{"Kind": "hashboard_installation", "ID": current, "DeviceID": device.DeviceID}, "ExpectedVersion": 1}, "Binding": legacyBinding, "ClearSupported": true},
+		{"Change": map[string]any{"Target": map[string]any{"Kind": "device", "ID": device.DeviceID, "DeviceID": device.DeviceID}, "ExpectedVersion": 1}, "Binding": "{}", "ClearSupported": true},
+	})
+	require.NoError(t, err)
+	review := uuid.NewString()
+	_, err = tx.ExecContext(ctx, `INSERT INTO pool_configuration_review(review_id,organization_id,configuration_id,actor_id,configuration_version,assignment_version,name,slots,settings_changed,targets,kind)
+ SELECT $1,o.organization_id,o.configuration_id,o.actor_id,c.version,c.assignment_version,c.name,r.slots,false,$3,'remove'
+ FROM pool_configuration_operation o JOIN pool_configuration c ON c.configuration_id=o.configuration_id
+ JOIN pool_configuration_revision r ON r.revision_id=c.current_revision_id WHERE o.operation_id=$2`, review, operation.ID, reviewTargets)
+	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
 
 	_, err = conn.ExecContext(ctx, string(up))
@@ -117,6 +132,13 @@ func TestHashboardTargetMigrationMergesInstallationHistory(t *testing.T) {
 	require.Equal(t, TargetHashboard, kind)
 	require.Equal(t, board, target)
 	require.Equal(t, fmt.Sprintf(`{"EffectiveWorkerName":"","Version":1,"Board":{"HashboardID":%d,"MAC":"02:00:00:00:00:01","WorkerName":""}}`, board), binding, "the binding loses only installation, module and slot")
+	var reviewKind, reviewBinding, deviceKind string
+	var reviewTarget int64
+	require.NoError(t, conn.QueryRowContext(ctx, `SELECT targets->0->'Change'->'Target'->>'Kind',(targets->0->'Change'->'Target'->>'ID')::bigint,targets->0->>'Binding',targets->1->'Change'->'Target'->>'Kind' FROM pool_configuration_review WHERE review_id=$1`, review).Scan(&reviewKind, &reviewTarget, &reviewBinding, &deviceKind))
+	require.Equal(t, TargetHashboard, reviewKind)
+	require.Equal(t, board, reviewTarget)
+	require.Equal(t, binding, reviewBinding, "the review binding matches the migrated operation binding")
+	require.Equal(t, TargetDevice, deviceKind, "device targets keep their identity")
 	var observations int
 	require.NoError(t, conn.QueryRowContext(ctx, `SELECT count(*) FROM pool_configuration_observation WHERE organization_id=$1 AND target_kind=$2 AND target_id=$3`, scope.OrganizationID, TargetHashboard, board).Scan(&observations))
 	require.Equal(t, 1, observations)

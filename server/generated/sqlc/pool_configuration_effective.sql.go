@@ -109,6 +109,7 @@ INSERT INTO pool_configuration_board_intent(organization_id,device_id,hashboard_
 SELECT a.organization_id,a.device_id,a.target_id,i.metadata->>'macAddress',t.group_snapshot_id,t.operation_id,t.physical_attempt_id
 FROM pool_configuration_operation_target t
 JOIN pool_configuration_assignment a ON a.organization_id=t.organization_id AND a.target_kind=t.target_kind AND a.target_id=t.target_id
+JOIN pool_configuration_group_snapshot s ON s.organization_id=t.organization_id AND s.device_id=a.device_id AND s.snapshot_id=t.group_snapshot_id
 JOIN hashboard_installation i ON i.hashboard_id=a.target_id AND i.device_id=a.device_id
 WHERE t.organization_id=$1 AND t.physical_attempt_id=$2::uuid
  AND t.target_kind='hashboard' AND t.group_snapshot_id=$3
@@ -129,6 +130,7 @@ type RetainAppliedPoolGroupIntentsParams struct {
 
 // Called with a settled controller observation or a successful configuration
 // receipt, before operation outcomes change. Never invent a successful attempt.
+// A board assigned again on another controller keeps nothing from this attempt.
 func (q *Queries) RetainAppliedPoolGroupIntents(ctx context.Context, arg RetainAppliedPoolGroupIntentsParams) error {
 	_, err := q.exec(ctx, q.retainAppliedPoolGroupIntentsStmt, retainAppliedPoolGroupIntents,
 		arg.OrganizationID,

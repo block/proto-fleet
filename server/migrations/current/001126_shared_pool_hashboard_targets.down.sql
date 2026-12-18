@@ -23,6 +23,16 @@ UPDATE pool_configuration_operation_target t SET target_kind = 'hashboard_instal
 FROM pool_hashboard_target m WHERE t.target_kind = 'hashboard' AND m.hashboard_id = t.target_id;
 UPDATE pool_lifecycle_transition l SET target_kind = 'hashboard_installation', target_id = m.installation_id
 FROM pool_hashboard_target m WHERE l.target_kind = 'hashboard' AND m.hashboard_id = l.target_id;
+ALTER TABLE pool_configuration_review DISABLE TRIGGER pool_configuration_review_immutable;
+UPDATE pool_configuration_review r SET targets = (
+ SELECT jsonb_agg(CASE WHEN m.installation_id IS NULL THEN e ELSE
+  jsonb_set(jsonb_set(e, '{Change,Target,Kind}', '"hashboard_installation"'), '{Change,Target,ID}', to_jsonb(m.installation_id))
+  END ORDER BY x.ord)
+ FROM jsonb_array_elements(r.targets) WITH ORDINALITY x(e, ord)
+ LEFT JOIN pool_hashboard_target m ON e->'Change'->'Target'->>'Kind' = 'hashboard'
+  AND m.hashboard_id = (e->'Change'->'Target'->>'ID')::bigint)
+WHERE r.targets @> '[{"Change":{"Target":{"Kind":"hashboard"}}}]';
+ALTER TABLE pool_configuration_review ENABLE TRIGGER pool_configuration_review_immutable;
 
 ALTER TABLE pool_configuration_assignment ENABLE TRIGGER USER;
 ALTER TABLE pool_configuration_operation_target ENABLE TRIGGER USER;

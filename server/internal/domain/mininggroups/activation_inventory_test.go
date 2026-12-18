@@ -75,6 +75,46 @@ func TestActivationRetainsPoolIntentUntilPlacementIsComplete(t *testing.T) {
 	require.False(t, pending)
 }
 
+func TestDelayedActivationPlacementReplacesOlderRetiredBoardAssignment(t *testing.T) {
+	ctx, f, _, service, config, boards, _ := newActivationPoolFixture(t, true)
+	_, err := f.conn.ExecContext(ctx, `DELETE FROM hashboard_slot WHERE module_id=(SELECT module_id FROM hashboard_installation WHERE hashboard_id=$1 AND removed_at IS NULL) AND position=1`, boards[0])
+	require.NoError(t, err)
+	// A generation retired before the container assignment was saved.
+	tx, err := f.conn.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.ExecContext(ctx, `ALTER TABLE pool_configuration_assignment DISABLE TRIGGER USER`)
+	require.NoError(t, err)
+	_, err = tx.ExecContext(ctx, `INSERT INTO pool_configuration_assignment(organization_id,target_kind,target_id,device_id,configuration_id,revision_id,version,adopted_at,retired_at,updated_at)
+ SELECT organization_id,'hashboard',$1,device_id,configuration_id,revision_id,4,now()-interval '1 day',now()-interval '1 day',now()-interval '1 day'
+ FROM pool_configuration_assignment WHERE target_kind='device' AND target_id=$2`, boards[0], f.target.DeviceID)
+	require.NoError(t, err)
+	_, err = tx.ExecContext(ctx, `ALTER TABLE pool_configuration_assignment ENABLE TRIGGER USER`)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	_, err = f.service.Activate(ctx, f.target.DeviceIdentifier, uuid.NewString())
+	require.NoError(t, err)
+	for range 12 {
+		if active(f.state(t).Status) {
+			f.reconcile(t, ctx)
+		}
+	}
+	require.Equal(t, statusComplete, f.state(t).Status)
+	_, err = f.conn.ExecContext(ctx, `INSERT INTO hashboard_slot(module_id,hashboard_id,position,occupancy,observed_at) SELECT module_id,hashboard_id,1,'occupied',now() FROM hashboard_installation WHERE hashboard_id=$1 AND removed_at IS NULL`, boards[0])
+	require.NoError(t, err)
+	_, err = f.service.GetState(ctx, f.target.DeviceIdentifier)
+	require.NoError(t, err)
+	assignments, err := service.GetBoardAssignments(ctx, "", poolconfigurations.BoardSelection{HashboardIDs: boards})
+	require.NoError(t, err)
+	require.Len(t, assignments.Assignments, len(boards), "delayed placement replaces a generation retired before the source assignment")
+	for _, assignment := range assignments.Assignments {
+		require.Equal(t, config.ID, assignment.ConfigurationID)
+	}
+	var pending int
+	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT count(*) FROM activation_pool_board_intent WHERE device_id=$1`, f.target.DeviceID).Scan(&pending))
+	require.Zero(t, pending, "the placement reservation is released")
+}
+
 func TestActivationDoesNotRequireAnObservationForEveryEmptySlot(t *testing.T) {
 	ctx, f, miner, service, config, boards, _ := newActivationPoolFixture(t)
 	_, err := f.conn.ExecContext(ctx, `DELETE FROM hashboard_slot WHERE module_id=(SELECT module_id FROM hashboard_installation WHERE hashboard_id=$1 AND removed_at IS NULL) AND position=2`, boards[0])

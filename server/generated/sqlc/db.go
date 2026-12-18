@@ -2538,14 +2538,14 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listPoolBoardAssignmentsStmt, err = db.PrepareContext(ctx, listPoolBoardAssignments); err != nil {
 		return nil, fmt.Errorf("error preparing query ListPoolBoardAssignments: %w", err)
 	}
-	if q.listPoolConfigurationAssignmentsStmt, err = db.PrepareContext(ctx, listPoolConfigurationAssignments); err != nil {
-		return nil, fmt.Errorf("error preparing query ListPoolConfigurationAssignments: %w", err)
-	}
 	if q.listPoolConfigurationAssignmentsForBoardsStmt, err = db.PrepareContext(ctx, listPoolConfigurationAssignmentsForBoards); err != nil {
 		return nil, fmt.Errorf("error preparing query ListPoolConfigurationAssignmentsForBoards: %w", err)
 	}
 	if q.listPoolConfigurationAssignmentsForDevicesStmt, err = db.PrepareContext(ctx, listPoolConfigurationAssignmentsForDevices); err != nil {
 		return nil, fmt.Errorf("error preparing query ListPoolConfigurationAssignmentsForDevices: %w", err)
+	}
+	if q.listPoolConfigurationEditAssignmentsStmt, err = db.PrepareContext(ctx, listPoolConfigurationEditAssignments); err != nil {
+		return nil, fmt.Errorf("error preparing query ListPoolConfigurationEditAssignments: %w", err)
 	}
 	if q.listPoolConfigurationOperationSitesStmt, err = db.PrepareContext(ctx, listPoolConfigurationOperationSites); err != nil {
 		return nil, fmt.Errorf("error preparing query ListPoolConfigurationOperationSites: %w", err)
@@ -8341,11 +8341,6 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listPoolBoardAssignmentsStmt: %w", cerr)
 		}
 	}
-	if q.listPoolConfigurationAssignmentsStmt != nil {
-		if cerr := q.listPoolConfigurationAssignmentsStmt.Close(); cerr != nil {
-			err = fmt.Errorf("error closing listPoolConfigurationAssignmentsStmt: %w", cerr)
-		}
-	}
 	if q.listPoolConfigurationAssignmentsForBoardsStmt != nil {
 		if cerr := q.listPoolConfigurationAssignmentsForBoardsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listPoolConfigurationAssignmentsForBoardsStmt: %w", cerr)
@@ -8354,6 +8349,11 @@ func (q *Queries) Close() error {
 	if q.listPoolConfigurationAssignmentsForDevicesStmt != nil {
 		if cerr := q.listPoolConfigurationAssignmentsForDevicesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listPoolConfigurationAssignmentsForDevicesStmt: %w", cerr)
+		}
+	}
+	if q.listPoolConfigurationEditAssignmentsStmt != nil {
+		if cerr := q.listPoolConfigurationEditAssignmentsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listPoolConfigurationEditAssignmentsStmt: %w", cerr)
 		}
 	}
 	if q.listPoolConfigurationOperationSitesStmt != nil {
@@ -11898,9 +11898,9 @@ type Queries struct {
 	listPermissionsStmt                                         *sql.Stmt
 	listPoolAffectedBoardsStmt                                  *sql.Stmt
 	listPoolBoardAssignmentsStmt                                *sql.Stmt
-	listPoolConfigurationAssignmentsStmt                        *sql.Stmt
 	listPoolConfigurationAssignmentsForBoardsStmt               *sql.Stmt
 	listPoolConfigurationAssignmentsForDevicesStmt              *sql.Stmt
+	listPoolConfigurationEditAssignmentsStmt                    *sql.Stmt
 	listPoolConfigurationOperationSitesStmt                     *sql.Stmt
 	listPoolConfigurationOperationTargetsStmt                   *sql.Stmt
 	listPoolConfigurationOperationsStmt                         *sql.Stmt
@@ -13278,9 +13278,9 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listPermissionsStmt:                                         q.listPermissionsStmt,
 		listPoolAffectedBoardsStmt:                                  q.listPoolAffectedBoardsStmt,
 		listPoolBoardAssignmentsStmt:                                q.listPoolBoardAssignmentsStmt,
-		listPoolConfigurationAssignmentsStmt:                        q.listPoolConfigurationAssignmentsStmt,
 		listPoolConfigurationAssignmentsForBoardsStmt:               q.listPoolConfigurationAssignmentsForBoardsStmt,
 		listPoolConfigurationAssignmentsForDevicesStmt:              q.listPoolConfigurationAssignmentsForDevicesStmt,
+		listPoolConfigurationEditAssignmentsStmt:                    q.listPoolConfigurationEditAssignmentsStmt,
 		listPoolConfigurationOperationSitesStmt:                     q.listPoolConfigurationOperationSitesStmt,
 		listPoolConfigurationOperationTargetsStmt:                   q.listPoolConfigurationOperationTargetsStmt,
 		listPoolConfigurationOperationsStmt:                         q.listPoolConfigurationOperationsStmt,

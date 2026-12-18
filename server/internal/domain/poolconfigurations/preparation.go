@@ -57,7 +57,7 @@ func (s *Service) refreshEdit(ctx context.Context, accountID, id string, options
 		if err != nil || equal {
 			return nil, err
 		}
-		assignments, err := q.ListPoolConfigurationAssignments(ctx, sqlc.ListPoolConfigurationAssignmentsParams{OrganizationID: p.Scope.OrganizationID, AccountID: p.Scope.account(), ConfigurationID: id})
+		assignments, err := q.ListPoolConfigurationEditAssignments(ctx, sqlc.ListPoolConfigurationEditAssignmentsParams{OrganizationID: p.Scope.OrganizationID, AccountID: p.Scope.account(), ConfigurationID: id})
 		if err != nil {
 			return nil, storageError(err)
 		}

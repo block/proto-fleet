@@ -248,7 +248,7 @@ func (r *Repository) ReviewEdit(ctx context.Context, q sqlc.Querier, scope Scope
 	result := Review{Configuration: public, SettingsChanged: !equal, Targets: []AssignmentTarget{}}
 	changes := []reviewedTarget{}
 	if !equal {
-		assignments, err := q.ListPoolConfigurationAssignments(ctx, sqlc.ListPoolConfigurationAssignmentsParams{OrganizationID: scope.OrganizationID, AccountID: scope.account(), ConfigurationID: id})
+		assignments, err := q.ListPoolConfigurationEditAssignments(ctx, sqlc.ListPoolConfigurationEditAssignmentsParams{OrganizationID: scope.OrganizationID, AccountID: scope.account(), ConfigurationID: id})
 		if err != nil {
 			return Review{}, storageError(err)
 		}

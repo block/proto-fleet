@@ -487,56 +487,6 @@ func (q *Queries) ListActivePoolAssignmentsForTargets(ctx context.Context, arg L
 	return items, nil
 }
 
-const listPoolConfigurationAssignments = `-- name: ListPoolConfigurationAssignments :many
-SELECT a.organization_id, a.target_kind, a.target_id, a.device_id, a.configuration_id, a.revision_id, a.version, a.operation_id, a.retired_at, a.updated_at, a.adopted_at, a.inherited_worker_name FROM pool_configuration_assignment a
-JOIN pool_configuration c ON c.organization_id = a.organization_id AND c.configuration_id = a.configuration_id
-WHERE a.organization_id = $1 AND a.configuration_id = $2
- AND c.account_id IS NOT DISTINCT FROM $3::bigint AND a.retired_at IS NULL
-ORDER BY a.target_kind, a.target_id
-`
-
-type ListPoolConfigurationAssignmentsParams struct {
-	OrganizationID  int64
-	ConfigurationID string
-	AccountID       sql.NullInt64
-}
-
-func (q *Queries) ListPoolConfigurationAssignments(ctx context.Context, arg ListPoolConfigurationAssignmentsParams) ([]PoolConfigurationAssignment, error) {
-	rows, err := q.query(ctx, q.listPoolConfigurationAssignmentsStmt, listPoolConfigurationAssignments, arg.OrganizationID, arg.ConfigurationID, arg.AccountID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []PoolConfigurationAssignment
-	for rows.Next() {
-		var i PoolConfigurationAssignment
-		if err := rows.Scan(
-			&i.OrganizationID,
-			&i.TargetKind,
-			&i.TargetID,
-			&i.DeviceID,
-			&i.ConfigurationID,
-			&i.RevisionID,
-			&i.Version,
-			&i.OperationID,
-			&i.RetiredAt,
-			&i.UpdatedAt,
-			&i.AdoptedAt,
-			&i.InheritedWorkerName,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPoolConfigurationAssignmentsForDevices = `-- name: ListPoolConfigurationAssignmentsForDevices :many
 SELECT d.id AS target_id, COALESCE(d.worker_name, '')::text AS worker_name, (d.worker_name IS NOT NULL)::boolean AS worker_name_set, ''::text AS worker_name_mode,
  COALESCE(a.configuration_id, '')::text AS configuration_id, a.retired_at, c.account_id
@@ -579,6 +529,61 @@ func (q *Queries) ListPoolConfigurationAssignmentsForDevices(ctx context.Context
 			&i.ConfigurationID,
 			&i.RetiredAt,
 			&i.AccountID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPoolConfigurationEditAssignments = `-- name: ListPoolConfigurationEditAssignments :many
+SELECT a.organization_id, a.target_kind, a.target_id, a.device_id, a.configuration_id, a.revision_id, a.version, a.operation_id, a.retired_at, a.updated_at, a.adopted_at, a.inherited_worker_name FROM pool_configuration_assignment a
+JOIN pool_configuration c ON c.organization_id = a.organization_id AND c.configuration_id = a.configuration_id
+WHERE a.organization_id = $1 AND a.configuration_id = $2
+ AND c.account_id IS NOT DISTINCT FROM $3::bigint AND a.retired_at IS NULL
+ AND (a.target_kind <> 'hashboard' OR EXISTS (SELECT 1 FROM hashboard_installation i
+  WHERE i.hashboard_id = a.target_id AND i.device_id = a.device_id AND i.removed_at IS NULL))
+ORDER BY a.target_kind, a.target_id
+`
+
+type ListPoolConfigurationEditAssignmentsParams struct {
+	OrganizationID  int64
+	ConfigurationID string
+	AccountID       sql.NullInt64
+}
+
+// Equipment that a settings edit writes. A board that is not installed on its
+// controller keeps its assignment on the earlier revision and is applied
+// again after it returns.
+func (q *Queries) ListPoolConfigurationEditAssignments(ctx context.Context, arg ListPoolConfigurationEditAssignmentsParams) ([]PoolConfigurationAssignment, error) {
+	rows, err := q.query(ctx, q.listPoolConfigurationEditAssignmentsStmt, listPoolConfigurationEditAssignments, arg.OrganizationID, arg.ConfigurationID, arg.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PoolConfigurationAssignment
+	for rows.Next() {
+		var i PoolConfigurationAssignment
+		if err := rows.Scan(
+			&i.OrganizationID,
+			&i.TargetKind,
+			&i.TargetID,
+			&i.DeviceID,
+			&i.ConfigurationID,
+			&i.RevisionID,
+			&i.Version,
+			&i.OperationID,
+			&i.RetiredAt,
+			&i.UpdatedAt,
+			&i.AdoptedAt,
+			&i.InheritedWorkerName,
 		); err != nil {
 			return nil, err
 		}

@@ -29,7 +29,7 @@ func TestAdoptionCreatesIntentWithoutWorkAndNeverOverwritesLaterAssignments(t *t
 	var assignmentVersion int64
 	require.NoError(t, conn.QueryRowContext(ctx, `SELECT assignment_version FROM pool_configuration WHERE configuration_id=$1`, configuration.ID).Scan(&assignmentVersion))
 	require.EqualValues(t, 1, assignmentVersion, "import replays must not invalidate an outstanding review")
-	assignments, err := q.ListPoolConfigurationAssignments(ctx, sqlc.ListPoolConfigurationAssignmentsParams{OrganizationID: scope.OrganizationID, ConfigurationID: configuration.ID})
+	assignments, err := q.ListPoolConfigurationEditAssignments(ctx, sqlc.ListPoolConfigurationEditAssignmentsParams{OrganizationID: scope.OrganizationID, ConfigurationID: configuration.ID})
 	require.NoError(t, err)
 	require.Len(t, assignments, 1)
 	require.EqualValues(t, 1, assignments[0].Version)
@@ -59,7 +59,7 @@ func TestAdoptionCreatesIntentWithoutWorkAndNeverOverwritesLaterAssignments(t *t
 		return repository.RetireAssignment(ctx, q, scope, target, 2)
 	}))
 	require.Error(t, adopt(), "import cannot revive retired intent")
-	assignments, err = q.ListPoolConfigurationAssignments(ctx, sqlc.ListPoolConfigurationAssignmentsParams{OrganizationID: scope.OrganizationID, ConfigurationID: configuration.ID})
+	assignments, err = q.ListPoolConfigurationEditAssignments(ctx, sqlc.ListPoolConfigurationEditAssignmentsParams{OrganizationID: scope.OrganizationID, ConfigurationID: configuration.ID})
 	require.NoError(t, err)
 	require.Empty(t, assignments)
 }

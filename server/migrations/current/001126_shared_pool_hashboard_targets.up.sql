@@ -65,6 +65,20 @@ WHERE target_kind = 'hashboard' AND reviewed_binding LIKE '%"InstallationID":%';
 UPDATE pool_lifecycle_transition SET reviewed_binding = regexp_replace(reviewed_binding,
  '"Board":\{"InstallationID":-?\d+,"HashboardID":(-?\d+),"ModuleID":-?\d+,"Position":-?\d+,', '"Board":{"HashboardID":\1,')
 WHERE target_kind = 'hashboard' AND reviewed_binding LIKE '%"InstallationID":%';
+-- Accepted removals read their target and binding from the review itself.
+-- Reviews are immutable to the application; this upgrade changes only identity.
+ALTER TABLE pool_configuration_review DISABLE TRIGGER pool_configuration_review_immutable;
+UPDATE pool_configuration_review r SET targets = (
+ SELECT jsonb_agg(CASE WHEN m.hashboard_id IS NULL THEN e ELSE
+  jsonb_set(jsonb_set(jsonb_set(e, '{Change,Target,Kind}', '"hashboard"'), '{Change,Target,ID}', to_jsonb(m.hashboard_id)),
+   '{Binding}', to_jsonb(regexp_replace(e->>'Binding',
+    '"Board":\{"InstallationID":-?\d+,"HashboardID":(-?\d+),"ModuleID":-?\d+,"Position":-?\d+,', '"Board":{"HashboardID":\1,')))
+  END ORDER BY x.ord)
+ FROM jsonb_array_elements(r.targets) WITH ORDINALITY x(e, ord)
+ LEFT JOIN pool_hashboard_target m ON e->'Change'->'Target'->>'Kind' = 'hashboard_installation'
+  AND m.installation_id = (e->'Change'->'Target'->>'ID')::bigint AND jsonb_typeof(e->'Binding') = 'string')
+WHERE r.targets @> '[{"Change":{"Target":{"Kind":"hashboard_installation"}}}]';
+ALTER TABLE pool_configuration_review ENABLE TRIGGER pool_configuration_review_immutable;
 
 ALTER TABLE pool_configuration_assignment ENABLE TRIGGER USER;
 ALTER TABLE pool_configuration_operation_target ENABLE TRIGGER USER;

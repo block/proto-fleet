@@ -23,11 +23,16 @@ LEFT JOIN pool_configuration c ON c.organization_id = a.organization_id AND c.co
 WHERE d.org_id = sqlc.arg(organization_id) AND d.deleted_at IS NULL
  AND d.id = ANY(sqlc.arg(device_ids)::bigint[]);
 
--- name: ListPoolConfigurationAssignments :many
+-- name: ListPoolConfigurationEditAssignments :many
+-- Equipment that a settings edit writes. A board that is not installed on its
+-- controller keeps its assignment on the earlier revision and is applied
+-- again after it returns.
 SELECT a.* FROM pool_configuration_assignment a
 JOIN pool_configuration c ON c.organization_id = a.organization_id AND c.configuration_id = a.configuration_id
 WHERE a.organization_id = sqlc.arg(organization_id) AND a.configuration_id = sqlc.arg(configuration_id)
  AND c.account_id IS NOT DISTINCT FROM sqlc.narg(account_id)::bigint AND a.retired_at IS NULL
+ AND (a.target_kind <> 'hashboard' OR EXISTS (SELECT 1 FROM hashboard_installation i
+  WHERE i.hashboard_id = a.target_id AND i.device_id = a.device_id AND i.removed_at IS NULL))
 ORDER BY a.target_kind, a.target_id;
 
 -- name: CreatePoolConfigurationOperation :one

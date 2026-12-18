@@ -11,7 +11,8 @@ inherit an earlier board's assignment. A board keeps its assignment when its
 module ID, module position, or slot changes on the same controller. A board
 that is absent from inventory also keeps its assignment, but Fleet removes it
 from the controller's mining groups. Apply the assignment again after the board
-is installed again. If a board is removed while Fleet applies its assignment,
+is installed again. A pool-settings edit skips such a board, so its assignment
+stays on the earlier revision. If a board is removed while Fleet applies its assignment,
 the operation ends and the assignment stays. Installation on a different
 controller retires the assignment. The board can then be assigned on its new
 controller. A whole-container assignment retires the assignments of boards that

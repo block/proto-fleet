@@ -1966,9 +1966,12 @@ type Querier interface {
 	ListPermissions(ctx context.Context) ([]Permission, error)
 	ListPoolAffectedBoards(ctx context.Context, arg ListPoolAffectedBoardsParams) ([]ListPoolAffectedBoardsRow, error)
 	ListPoolBoardAssignments(ctx context.Context, arg ListPoolBoardAssignmentsParams) ([]ListPoolBoardAssignmentsRow, error)
-	ListPoolConfigurationAssignments(ctx context.Context, arg ListPoolConfigurationAssignmentsParams) ([]PoolConfigurationAssignment, error)
 	ListPoolConfigurationAssignmentsForBoards(ctx context.Context, arg ListPoolConfigurationAssignmentsForBoardsParams) ([]ListPoolConfigurationAssignmentsForBoardsRow, error)
 	ListPoolConfigurationAssignmentsForDevices(ctx context.Context, arg ListPoolConfigurationAssignmentsForDevicesParams) ([]ListPoolConfigurationAssignmentsForDevicesRow, error)
+	// Equipment that a settings edit writes. A board that is not installed on its
+	// controller keeps its assignment on the earlier revision and is applied
+	// again after it returns.
+	ListPoolConfigurationEditAssignments(ctx context.Context, arg ListPoolConfigurationEditAssignmentsParams) ([]PoolConfigurationAssignment, error)
 	// Assignment identity is retained across retirement and reassignment. Use its
 	// device's current committed site for read authorization, not the old reviewed
 	// snapshot. This read must not take device locks held across hardware I/O;
@@ -2838,6 +2841,7 @@ type Querier interface {
 	ResumePausedSchedule(ctx context.Context, arg ResumePausedScheduleParams) (int64, error)
 	// Called with a settled controller observation or a successful configuration
 	// receipt, before operation outcomes change. Never invent a successful attempt.
+	// A board assigned again on another controller keeps nothing from this attempt.
 	RetainAppliedPoolGroupIntents(ctx context.Context, arg RetainAppliedPoolGroupIntentsParams) error
 	// A whole-container assignment retires the assignments of boards that are no
 	// longer installed on the controller. Installed boards still conflict.

@@ -17,6 +17,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/session"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -416,4 +417,64 @@ func TestSharedBoardApplicationActivityRetainsControllerSite(t *testing.T) {
 			require.Empty(t, visible)
 		})
 	}
+}
+
+func TestRetainedBoardIntentStaysOnTheSnapshotController(t *testing.T) {
+	ctx, f := newIdleRetryFixture(t)
+	_, boards := preparePermissionPoolAssignment(t, ctx, f)
+	publishSharedBoardInventory(t, ctx, f)
+	firmware := &simulatedGroups{snapshot: sdk.MiningGroupResult{Supported: true, Enabled: true, Revision: 1, MaxGroups: 4, Groups: []sdk.MiningGroup{{ID: "default", Revision: 1, MACs: []string{"02:00:00:00:00:01"}}}}, receipts: map[string]sdk.MiningGroupResult{}}
+	f.service.miners = firmware
+	_, err := f.service.GetState(ctx, f.target.DeviceIdentifier)
+	require.NoError(t, err)
+	repo := poolconfigurations.NewRepository(f.service.secrets)
+	reviewer := poolapplications.NewReviewer(f.service.pools, sharedCapabilities{})
+	f.service.WithPoolConfigurations(repo, reviewer)
+	service := poolconfigurations.NewService(f.conn, repo, f.service.pools, reviewer)
+	config, err := service.Create(ctx, "", poolconfigurations.RevisionOptions{Name: "Shared", Slots: []poolconfigurations.SlotOptions{{URL: "stratum+tcp://pool.example:3333", Username: "worker"}}})
+	require.NoError(t, err)
+	review, err := service.ReviewBoards(ctx, "", config.ID, config.Version, poolconfigurations.BoardSelection{HashboardIDs: boards[:1]})
+	require.NoError(t, err)
+	info, err := session.GetInfo(ctx)
+	require.NoError(t, err)
+	saved, err := db.WithTransaction(ctx, f.conn, func(q sqlc.Querier) (poolconfigurations.ReviewedSave, error) {
+		return repo.ConfirmReview(ctx, q, poolconfigurations.Scope{OrganizationID: info.OrganizationID}, info.UserID, review.ID, reviewer, nil)
+	})
+	require.NoError(t, err)
+	require.NoError(t, f.service.ExecutePoolConfiguration(ctx, info.OrganizationID, saved.Operation.ID, f.target.DeviceID))
+	for i := 0; i < 20 && f.state(t).ControllerOperationID == ""; i++ {
+		require.NoError(t, f.service.Reconcile(ctx, info.OrganizationID, f.target.DeviceID, f.target.DeviceIdentifier))
+	}
+	var snapshot string
+	var attempt uuid.UUID
+	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT group_snapshot_id,physical_attempt_id FROM pool_configuration_operation_target WHERE target_kind='hashboard' AND target_id=$1`, boards[0]).Scan(&snapshot, &attempt))
+
+	// The board moves to controller B and is assigned there before A settles.
+	identifier := uuid.NewString()
+	var discovery, other, tank, module int64
+	require.NoError(t, f.conn.QueryRowContext(ctx, `INSERT INTO discovered_device(org_id,device_identifier,ip_address,port,url_scheme,driver_name,device_class) VALUES($1,$2,'192.0.2.9','80','http','proto',2) RETURNING id`, info.OrganizationID, identifier).Scan(&discovery))
+	require.NoError(t, f.conn.QueryRowContext(ctx, `INSERT INTO device(org_id,device_identifier,mac_address,discovered_device_id) VALUES($1,$2,'02:00:00:00:00:09',$3) RETURNING id`, info.OrganizationID, identifier, discovery).Scan(&other))
+	_, err = sqlc.New(f.conn).AdvanceContainerInventory(ctx, sqlc.AdvanceContainerInventoryParams{DeviceIdentifier: identifier, ObservedAt: time.Now()})
+	require.NoError(t, err)
+	require.NoError(t, f.conn.QueryRowContext(ctx, `INSERT INTO container_tank(device_id,position,first_seen_at,last_seen_at) VALUES($1,1,now(),now()) RETURNING id`, other).Scan(&tank))
+	require.NoError(t, f.conn.QueryRowContext(ctx, `INSERT INTO container_module(tank_id,position,reported_id,first_seen_at,last_seen_at) VALUES($1,1,'module-b',now(),now()) RETURNING id`, tank).Scan(&module))
+	var mac string
+	require.NoError(t, f.conn.QueryRowContext(ctx, `UPDATE hashboard_installation SET removed_at=now() WHERE hashboard_id=$1 AND removed_at IS NULL RETURNING metadata->>'macAddress'`, boards[0]).Scan(&mac))
+	_, err = f.conn.ExecContext(ctx, `INSERT INTO hashboard_installation(hashboard_id,module_id,position,installed_at,last_seen_at,metadata) VALUES($1,$2,1,now(),now(),jsonb_build_object('macAddress',$3::text))`, boards[0], module, mac)
+	require.NoError(t, err)
+	q := sqlc.New(f.conn)
+	require.NoError(t, q.RetirePoolConfigurationEquipmentAssignments(ctx, sqlc.RetirePoolConfigurationEquipmentAssignmentsParams{OrganizationID: info.OrganizationID, HashboardIds: []int64{boards[0]}}))
+	assignment, err := q.GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{OrganizationID: info.OrganizationID, TargetKind: poolconfigurations.TargetHashboard, TargetID: boards[0]})
+	require.NoError(t, err)
+	require.True(t, assignment.RetiredAt.Valid)
+	operation, err := q.CreatePoolConfigurationOperation(ctx, sqlc.CreatePoolConfigurationOperationParams{OperationID: uuid.NewString(), OrganizationID: info.OrganizationID, ConfigurationID: assignment.ConfigurationID, RevisionID: assignment.RevisionID, ActorID: info.UserID})
+	require.NoError(t, err)
+	_, err = q.SetPoolConfigurationAssignment(ctx, sqlc.SetPoolConfigurationAssignmentParams{OrganizationID: info.OrganizationID, TargetKind: poolconfigurations.TargetHashboard, TargetID: boards[0], DeviceID: other, ConfigurationID: assignment.ConfigurationID, RevisionID: assignment.RevisionID, OperationID: sql.NullString{String: operation.OperationID, Valid: true}})
+	require.NoError(t, err)
+
+	require.NoError(t, q.RetainAppliedPoolGroupIntents(ctx, sqlc.RetainAppliedPoolGroupIntentsParams{OrganizationID: info.OrganizationID, PhysicalAttemptID: uuid.NullUUID{UUID: attempt, Valid: true}, GroupSnapshotID: sql.NullString{String: snapshot, Valid: true}, MacAddresses: []string{mac}}),
+		"controller A's attempt cannot pair its snapshot with controller B")
+	var retained int
+	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT count(*) FROM pool_configuration_board_intent WHERE hashboard_id=$1 AND device_id=$2`, boards[0], other).Scan(&retained))
+	require.Zero(t, retained)
 }

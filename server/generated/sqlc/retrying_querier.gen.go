@@ -9440,18 +9440,6 @@ func (q *retryingQuerier) ListPoolBoardAssignments(ctx context.Context, arg List
 	return result, err
 }
 
-func (q *retryingQuerier) ListPoolConfigurationAssignments(ctx context.Context, arg ListPoolConfigurationAssignmentsParams) ([]PoolConfigurationAssignment, error) {
-	var result []PoolConfigurationAssignment
-	err := q.retrier.RetryQuery(ctx, "ListPoolConfigurationAssignments", func() error {
-		callResult, callErr := q.next.ListPoolConfigurationAssignments(ctx, arg)
-		if callErr == nil {
-			result = callResult
-		}
-		return callErr
-	})
-	return result, err
-}
-
 func (q *retryingQuerier) ListPoolConfigurationAssignmentsForBoards(ctx context.Context, arg ListPoolConfigurationAssignmentsForBoardsParams) ([]ListPoolConfigurationAssignmentsForBoardsRow, error) {
 	var result []ListPoolConfigurationAssignmentsForBoardsRow
 	err := q.retrier.RetryQuery(ctx, "ListPoolConfigurationAssignmentsForBoards", func() error {
@@ -9468,6 +9456,18 @@ func (q *retryingQuerier) ListPoolConfigurationAssignmentsForDevices(ctx context
 	var result []ListPoolConfigurationAssignmentsForDevicesRow
 	err := q.retrier.RetryQuery(ctx, "ListPoolConfigurationAssignmentsForDevices", func() error {
 		callResult, callErr := q.next.ListPoolConfigurationAssignmentsForDevices(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) ListPoolConfigurationEditAssignments(ctx context.Context, arg ListPoolConfigurationEditAssignmentsParams) ([]PoolConfigurationAssignment, error) {
+	var result []PoolConfigurationAssignment
+	err := q.retrier.RetryQuery(ctx, "ListPoolConfigurationEditAssignments", func() error {
+		callResult, callErr := q.next.ListPoolConfigurationEditAssignments(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}
