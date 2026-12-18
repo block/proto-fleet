@@ -1,6 +1,7 @@
 package minerproxy
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -19,6 +20,7 @@ import (
 
 	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
+	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/stableidentity"
 )
@@ -124,11 +126,13 @@ func (c *NodeClient) Forward(ctx context.Context, request *pb.MinerWebRequest, p
 	}
 	check := c.verifyIdentity
 	if descriptor.GetDeviceClass() == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
-		check = c.verifyContainerIdentity
+		check = func(ctx context.Context, base string, target *pb.MinerConnectionDescriptor) error {
+			return c.transport.verifyContainerIdentity(ctx, base, target.GetSerialNumber())
+		}
 	}
 	verify := func(ctx context.Context) error {
 		if err := check(ctx, base, descriptor); err != nil {
-			return &identityRefusedError{err}
+			return devicewrite.NotDispatched(err)
 		}
 		return nil
 	}
@@ -157,15 +161,13 @@ func (c *NodeClient) Forward(ctx context.Context, request *pb.MinerWebRequest, p
 	return response, nil
 }
 
-// identityRefusedError marks a request that the node refused before it sent
-// the request. Each physical send checks the identity first, and a mutation
-// refused by miner authentication did not run, so no mutation reached the device.
+// identityRefusedError marks an identity mismatch or missing paired identity.
+// Connection failures during the check do not imply a pairing problem.
 type identityRefusedError struct{ error }
 
 func (e *identityRefusedError) Unwrap() error { return e.error }
 
-// IsIdentityRefused reports a request that the node refused before any send to
-// the device, because the device identity check did not pass.
+// IsIdentityRefused reports an identity problem that needs pairing guidance.
 func IsIdentityRefused(err error) bool {
 	var refused *identityRefusedError
 	return errors.As(err, &refused)
@@ -190,33 +192,43 @@ func (c *NodeClient) verifyIdentity(ctx context.Context, base string, target *pb
 		MAC    string `json:"mac"`
 	}
 	if json.Unmarshal(body, &identity) != nil || !stableidentity.New(target.GetSerialNumber(), target.GetMacAddress()).Matches(stableidentity.New(identity.Serial, identity.MAC)) {
-		return fleeterror.NewUnavailableErrorf("miner identity does not match the paired rig")
+		return &identityRefusedError{fleeterror.NewUnavailableErrorf("miner identity does not match the paired rig")}
 	}
 	return nil
 }
 
 // verifyContainerIdentity reads the controller's own ID, as the CT1 plugin does
-// before it sends to a saved address. The ID must equal the paired serial
-// number. After an HA failover the peer answers with a different ID, so the
-// relay refuses until Fleet records the new address.
-func (c *NodeClient) verifyContainerIdentity(ctx context.Context, base string, target *pb.MinerConnectionDescriptor) error {
-	serial := strings.TrimSpace(target.GetSerialNumber())
+// before it sends to a saved address. Fleet selects the saved endpoint for
+// the paired controller. HA role changes do not change this controller ID.
+func (h *Handler) verifyContainerIdentity(ctx context.Context, base string, serial string) error {
+	response, err := h.verifiedContainerInfo(ctx, base, serial)
+	if err != nil {
+		return err
+	}
+	if err := response.Body.Close(); err != nil {
+		return fmt.Errorf("close verified controller info: %w", err)
+	}
+	return nil
+}
+
+func (h *Handler) verifiedContainerInfo(ctx context.Context, base string, serial string) (*http.Response, error) {
+	serial = strings.TrimSpace(serial)
 	if serial == "" {
-		return fleeterror.NewUnavailableErrorf("container identity unavailable")
+		return nil, &identityRefusedError{fleeterror.NewUnavailableErrorf("container identity unavailable")}
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/v2/system/info", nil)
 	if err != nil {
-		return fmt.Errorf("build identity request: %w", err)
+		return nil, fmt.Errorf("build identity request: %w", err)
 	}
 	request.Header.Set("Accept", "application/json")
-	response, err := c.transport.clientFor(base).Do(request)
+	response, err := h.clientFor(base).Do(request)
 	if err != nil {
-		return fleeterror.NewUnavailableErrorf("container identity check failed")
+		return nil, fleeterror.NewUnavailableErrorf("container identity check failed")
 	}
 	defer response.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxLoginResponseBytes+1))
 	if err != nil || len(body) > maxLoginResponseBytes || response.StatusCode != http.StatusOK {
-		return fleeterror.NewUnavailableErrorf("container identity check failed")
+		return nil, fleeterror.NewUnavailableErrorf("container identity check failed")
 	}
 	var identity struct {
 		Info struct {
@@ -226,14 +238,16 @@ func (c *NodeClient) verifyContainerIdentity(ctx context.Context, base string, t
 		} `json:"info"`
 	}
 	if json.Unmarshal(body, &identity) != nil {
-		return fleeterror.NewUnavailableErrorf("container identity check failed")
+		return nil, fleeterror.NewUnavailableErrorf("container identity check failed")
 	}
 	info := identity.Info
 	ct1 := strings.EqualFold(info.Product, "Frigate") || strings.EqualFold(info.Product, "CT1") || strings.EqualFold(info.Model, "CT1")
 	if !ct1 || strings.TrimSpace(info.ID) != serial {
-		return fleeterror.NewUnavailableErrorf("controller identity does not match the paired container")
+		return nil, &identityRefusedError{fleeterror.NewUnavailableErrorf("controller identity does not match the paired container")}
 	}
-	return nil
+	verified := *response
+	verified.Body = io.NopCloser(bytes.NewReader(body))
+	return &verified, nil
 }
 
 func nodeRequestHeaderAllowed(name string) bool {

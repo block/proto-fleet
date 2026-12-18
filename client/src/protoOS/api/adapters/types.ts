@@ -166,7 +166,7 @@ export type AdapterResolution =
   // A probe errored or the miner was unreachable, so identification is
   // inconclusive rather than a confirmed "unsupported miner". Recoverable: the
   // caller can re-probe. Distinct from "unsupported", which is terminal.
-  | { status: "unreachable"; adapterId: undefined; adapter: undefined };
+  | { status: "unreachable"; adapterId: undefined; adapter: undefined; reason?: "identity-refused" };
 
 /** Access/refresh token pair returned by the miner auth endpoints. */
 export interface AuthTokens {
