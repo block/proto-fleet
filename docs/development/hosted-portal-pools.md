@@ -142,7 +142,7 @@ Display `state` and `resultCode` with the returned timestamps and freshness fiel
 
 - `verified`: Fleet observed the expected settings.
 - `device_configuration`: Fleet observed settings without a Fleet assignment.
-- `mismatch`: observed settings differ from the assignment.
+- `different`: observed settings differ from the assignment; display this as a mismatch.
 - Pending, applying, failed, and unavailable states describe work or readback problems.
 - `stale` or missing current evidence means the portal must not present the settings as currently verified.
 
