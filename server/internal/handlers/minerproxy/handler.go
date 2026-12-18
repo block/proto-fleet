@@ -41,6 +41,7 @@ import (
 
 const (
 	minerLoginPath        = "/api/v1/auth/login"
+	systemInfoPath        = "/api/v2/system/info"
 	proxyClientTimeout    = runtimepolicy.MinerWebRequestTimeout
 	maxProxyBodyBytes     = 64 << 20
 	maxLoginResponseBytes = 64 << 10
@@ -612,7 +613,7 @@ func (h *Handler) forward(
 			if err != nil {
 				return devicewrite.NotDispatched(err)
 			}
-			if source.Method == http.MethodGet && proxyPath == "/api/v2/system/info" && source.URL.RawQuery == "" && source.Header.Get("Range") == "" && source.Header.Get("If-Range") == "" {
+			if source.Method == http.MethodGet && proxyPath == systemInfoPath && source.URL.RawQuery == "" && source.Header.Get("Range") == "" && source.Header.Get("If-Range") == "" {
 				resp = info
 				return nil
 			}
