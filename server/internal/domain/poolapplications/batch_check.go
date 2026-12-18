@@ -211,14 +211,14 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 			if len(bindings) == 0 {
 				return nil
 			}
-			writeStatus, err := poolReadbackWriteStatus(ctx, q, p.Scope.OrganizationID, targets[0].DeviceID)
+			write, err := poolReadbackWriteStatus(ctx, q, p.Scope.OrganizationID, targets[0].DeviceID)
 			if err != nil {
 				return err
 			}
 			for i, binding := range bindings {
 				results[i].ConfigurationID = binding.assignment.ConfigurationID
 				results[i].OperationID = binding.assignment.OperationID.String
-				if writeStatus != "" {
+				if writeStatus := write.forTarget(targets[i]); writeStatus != "" {
 					results[i].ResultCode = writeStatus
 				}
 			}
@@ -333,7 +333,7 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 						if result.ResultCode == codeReadbackUnavailable {
 							result.ResultCode = removalReadbackUnavailable
 						}
-						if writeStatus != "" {
+						if writeStatus := write.forTarget(target); writeStatus != "" {
 							result.ResultCode = writeStatus
 						}
 
@@ -360,7 +360,7 @@ func (c *Checker) readControllerPools(ctx context.Context, p poolconfigurations.
 					if !reading.Available {
 						continue
 					}
-					results[i] = poolconfigurations.CheckResult{ReadbackAvailable: true, Reported: reading.Pools, CheckedAt: checkedAt, ResultCode: writeStatus}
+					results[i] = poolconfigurations.CheckResult{ReadbackAvailable: true, Reported: reading.Pools, CheckedAt: checkedAt, ResultCode: write.forTarget(targets[i])}
 					if targets[i].Kind == poolconfigurations.TargetInstallation && wholeContainerPoolMode(observed) {
 						results[i].State = stateContainerConfiguration
 					} else if len(reading.Pools) > 0 {
