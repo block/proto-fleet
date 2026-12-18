@@ -556,7 +556,6 @@ type Querier interface {
 	CreatePoolConfigurationRevision(ctx context.Context, arg CreatePoolConfigurationRevisionParams) (PoolConfigurationRevision, error)
 	CreatePoolGroupSnapshot(ctx context.Context, arg CreatePoolGroupSnapshotParams) error
 	CreatePoolLifecycleBoardTransition(ctx context.Context, arg CreatePoolLifecycleBoardTransitionParams) error
-	CreatePortalPoolConfiguration(ctx context.Context, arg CreatePortalPoolConfigurationParams) (PoolConfiguration, error)
 	CreateQueueMessage(ctx context.Context, arg CreateQueueMessageParams) error
 	CreateQueueMessages(ctx context.Context, arg CreateQueueMessagesParams) error
 	// org_id is denormalized onto device_set_rack so the building FK can be
@@ -1200,7 +1199,6 @@ type Querier interface {
 	// Removal-specific preflight is stored in the shared immutable review target.
 	// The operation and target records own execution, progress and recovery.
 	GetPoolRemoval(ctx context.Context, arg GetPoolRemovalParams) (GetPoolRemovalRow, error)
-	GetPortalPoolRequest(ctx context.Context, arg GetPortalPoolRequestParams) (PoolPortalRequest, error)
 	// Called only after current whole-container ownership and disabled mode are
 	// established. Ignore stale ownership, removed boards, ended pairing cycles,
 	// and pairing-without-default (which requests no settings change).
@@ -2875,7 +2873,6 @@ type Querier interface {
 	SaveMiningGroupState(ctx context.Context, arg SaveMiningGroupStateParams) error
 	SavePoolConfigurationObservation(ctx context.Context, arg SavePoolConfigurationObservationParams) error
 	SavePoolConfigurationReviewResult(ctx context.Context, arg SavePoolConfigurationReviewResultParams) (int64, error)
-	SavePortalPoolRequest(ctx context.Context, arg SavePortalPoolRequestParams) error
 	// A successful RPC can still leave a blocked operation (including FAILED
 	// transfers). Only a successful reconciliation outcome resets the backoff.
 	// Guard the workflow identity so delayed bookkeeping cannot affect a new request.

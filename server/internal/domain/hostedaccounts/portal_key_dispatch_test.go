@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	hostedpb "github.com/block/proto-fleet/server/generated/grpc/hosted/v1"
-	pb "github.com/block/proto-fleet/server/generated/grpc/poolconfigurations/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/hostedaccounts"
 	"github.com/block/proto-fleet/server/internal/domain/poolapplications"
@@ -12,7 +11,6 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/session"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -32,8 +30,15 @@ func TestPortalQueuedWorkRetainsLiveKeyAuthority(t *testing.T) {
 			require.NoError(t, err)
 			reviewer := poolapplications.NewReviewer(f.pools, poolCapabilities{sdk.CapabilityPoolConfig: true})
 			service := poolconfigurations.NewService(f.db, poolconfigurations.NewRepository(cipher), f.pools, reviewer)
-			operation, err := service.SetHashboardPools(keyCtx, &pb.SetHashboardPoolsRequest{AccountId: f.account.AccountID, RequestId: uuid.NewString(), WorkerName: &pb.HashboardWorkerName{Mode: "custom", Name: "portal-worker"}, HashboardIds: []int64{boards[0].HashboardID}, Pools: []*pb.HashboardPoolInput{{Url: "stratum+tcp://pool.example.com", Username: "payout"}}})
+			selectedCtx, err := hostedaccounts.WithRequestAccountID(f.sessionContext(t), f.account.AccountID)
 			require.NoError(t, err)
+			config, err := service.Create(selectedCtx, f.account.AccountID, poolconfigurations.RevisionOptions{Name: "Customer", Slots: []poolconfigurations.SlotOptions{{URL: "stratum+tcp://pool.example.com", Username: "payout", WorkerTemplate: "{miner_name}"}}})
+			require.NoError(t, err)
+			review, err := service.ReviewBoards(keyCtx, f.account.AccountID, config.ID, config.Version, poolconfigurations.BoardSelection{HashboardIDs: []int64{boards[0].HashboardID}})
+			require.NoError(t, err)
+			saved, err := service.ConfirmReview(keyCtx, f.account.AccountID, review.ID, poolconfigurations.Confirmation{})
+			require.NoError(t, err)
+			operation := saved.Operation.ID
 			restored, err := hostedaccounts.WithPoolOperationIdentity(t.Context(), sqlc.New(f.db), f.org, f.user, f.account.AccountID, operation)
 			require.NoError(t, err)
 			info, err := session.GetInfo(restored)

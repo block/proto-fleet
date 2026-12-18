@@ -52,7 +52,7 @@ func (s *PoolService) AuthorizePoolConfiguration(ctx context.Context, q sqlc.Que
 	if err != nil || info.Actor != "" || info.UserID <= 0 || info.OrganizationID <= 0 {
 		return poolconfigurations.Principal{}, denied()
 	}
-	if access != poolconfigurations.Read && access != poolconfigurations.Manage && access != poolconfigurations.Observe {
+	if access != poolconfigurations.Read && access != poolconfigurations.Manage && access != poolconfigurations.Observe && access != poolconfigurations.Apply {
 		return poolconfigurations.Principal{}, denied()
 	}
 	selected, hasSelection := RequestAccountID(ctx)
@@ -97,8 +97,8 @@ func (s *PoolService) AuthorizePoolConfiguration(ctx context.Context, q sqlc.Que
 	if access == poolconfigurations.Manage {
 		required = ManagePools
 	}
-	if poolconfigurations.PortalEquipment(ctx) {
-		required = View | ManagePools | ChangePools
+	if access == poolconfigurations.Apply {
+		required = View | ChangePools
 	}
 	account, err := s.authorizePoolAccess(ctx, q, info.UserID, info.OrganizationID, accountID, required)
 	if err != nil {

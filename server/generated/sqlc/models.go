@@ -3085,7 +3085,6 @@ type PoolConfiguration struct {
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 	IsDefault         bool
-	PortalManaged     bool
 }
 
 type PoolConfigurationAssignment struct {
@@ -3281,14 +3280,6 @@ type PoolLifecycleTransition struct {
 type PoolPairingCycle struct {
 	DeviceID int64
 	CycleID  uuid.UUID
-}
-
-type PoolPortalRequest struct {
-	OrganizationID int64
-	AccountID      int64
-	RequestID      uuid.UUID
-	RequestMac     []byte
-	OperationID    string
 }
 
 type PoolReadbackSchedule struct {

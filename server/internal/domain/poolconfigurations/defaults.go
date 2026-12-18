@@ -22,7 +22,7 @@ func (r *Repository) SetDefault(ctx context.Context, q sqlc.Querier, scope Scope
 	if err != nil {
 		return storageError(err)
 	}
-	if c.Archived || c.PortalManaged || c.Version != expectedVersion {
+	if c.Archived || c.Version != expectedVersion {
 		return fleeterror.NewFailedPreconditionError("configuration changed; refresh and try again")
 	}
 	if c.IsDefault {

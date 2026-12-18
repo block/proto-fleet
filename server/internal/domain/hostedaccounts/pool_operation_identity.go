@@ -5,7 +5,6 @@ import (
 
 	"connectrpc.com/authn"
 	"github.com/block/proto-fleet/server/generated/sqlc"
-	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
 	"github.com/block/proto-fleet/server/internal/domain/session"
 )
 
@@ -21,7 +20,6 @@ func WithPoolOperationIdentity(ctx context.Context, q sqlc.Querier, orgID, actor
 		info.AuthMethod = session.AuthMethodAPIKey
 		info.AccountKey = true
 		info.APIKeyDatabaseID = key.Int64
-		ctx = poolconfigurations.WithPortalEquipment(ctx)
 		ctx, err = WithMachineScope(ctx, accountID, MachineCapabilities)
 		if err != nil {
 			return ctx, err

@@ -2270,18 +2270,6 @@ func (q *retryingQuerier) CreatePoolLifecycleBoardTransition(ctx context.Context
 	})
 }
 
-func (q *retryingQuerier) CreatePortalPoolConfiguration(ctx context.Context, arg CreatePortalPoolConfigurationParams) (PoolConfiguration, error) {
-	var result PoolConfiguration
-	err := q.retrier.RetryQuery(ctx, "CreatePortalPoolConfiguration", func() error {
-		callResult, callErr := q.next.CreatePortalPoolConfiguration(ctx, arg)
-		if callErr == nil {
-			result = callResult
-		}
-		return callErr
-	})
-	return result, err
-}
-
 func (q *retryingQuerier) CreateQueueMessage(ctx context.Context, arg CreateQueueMessageParams) error {
 	return q.retrier.RetryQuery(ctx, "CreateQueueMessage", func() error {
 		return q.next.CreateQueueMessage(ctx, arg)
@@ -6162,18 +6150,6 @@ func (q *retryingQuerier) GetPoolRemoval(ctx context.Context, arg GetPoolRemoval
 	var result GetPoolRemovalRow
 	err := q.retrier.RetryQuery(ctx, "GetPoolRemoval", func() error {
 		callResult, callErr := q.next.GetPoolRemoval(ctx, arg)
-		if callErr == nil {
-			result = callResult
-		}
-		return callErr
-	})
-	return result, err
-}
-
-func (q *retryingQuerier) GetPortalPoolRequest(ctx context.Context, arg GetPortalPoolRequestParams) (PoolPortalRequest, error) {
-	var result PoolPortalRequest
-	err := q.retrier.RetryQuery(ctx, "GetPortalPoolRequest", func() error {
-		callResult, callErr := q.next.GetPortalPoolRequest(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}
@@ -13170,12 +13146,6 @@ func (q *retryingQuerier) SavePoolConfigurationReviewResult(ctx context.Context,
 		return callErr
 	})
 	return result, err
-}
-
-func (q *retryingQuerier) SavePortalPoolRequest(ctx context.Context, arg SavePortalPoolRequestParams) error {
-	return q.retrier.RetryQuery(ctx, "SavePortalPoolRequest", func() error {
-		return q.next.SavePortalPoolRequest(ctx, arg)
-	})
 }
 
 func (q *retryingQuerier) ScheduleMiningGroupReconciliation(ctx context.Context, arg ScheduleMiningGroupReconciliationParams) error {

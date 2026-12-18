@@ -29,7 +29,6 @@ import (
 // logged at debug level. Errors can echo request input, so error logs record
 // only the RPC code for these procedures.
 var RedactedRequestProcedures = []string{
-	poolconfigurationsv1connect.PoolConfigurationServiceSetHashboardPoolsProcedure,
 	pairingv1connect.PairingServicePairProcedure,
 	poolconfigurationsv1connect.PoolConfigurationServiceAuthorizeReviewsProcedure,
 	poolconfigurationsv1connect.PoolConfigurationServiceAuthorizeWorkerNameReviewsProcedure,
@@ -325,7 +324,6 @@ var SensitiveBodyProcedures = map[string]bool{
 	hostedv1connect.HostedAccountServiceRetryHostReportQueueNotificationProcedure:           true,
 	poolconfigurationsv1connect.PoolConfigurationServiceConfirmReviewProcedure:              true,
 	poolconfigurationsv1connect.PoolConfigurationServiceCreateConfigurationProcedure:        true,
-	poolconfigurationsv1connect.PoolConfigurationServiceSetHashboardPoolsProcedure:          true,
 	poolconfigurationsv1connect.PoolConfigurationServiceReviewEditProcedure:                 true,
 	poolconfigurationsv1connect.PoolConfigurationServiceTestConnectionProcedure:             true,
 	poolconfigurationsv1connect.PoolConfigurationServiceAuthorizeWorkerNameReviewsProcedure: true,

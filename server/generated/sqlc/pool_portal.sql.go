@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
 
@@ -44,43 +43,6 @@ func (q *Queries) ClaimPoolReadbackControllers(ctx context.Context) ([]int64, er
 		return nil, err
 	}
 	return items, nil
-}
-
-const createPortalPoolConfiguration = `-- name: CreatePortalPoolConfiguration :one
-INSERT INTO pool_configuration(configuration_id,organization_id,account_id,name,portal_managed)
-VALUES($1,$2,$3,$4,TRUE) RETURNING configuration_id, organization_id, account_id, name, archived, version, assignment_version, current_revision_id, created_at, updated_at, is_default, portal_managed
-`
-
-type CreatePortalPoolConfigurationParams struct {
-	ConfigurationID string
-	OrganizationID  int64
-	AccountID       sql.NullInt64
-	Name            string
-}
-
-func (q *Queries) CreatePortalPoolConfiguration(ctx context.Context, arg CreatePortalPoolConfigurationParams) (PoolConfiguration, error) {
-	row := q.queryRow(ctx, q.createPortalPoolConfigurationStmt, createPortalPoolConfiguration,
-		arg.ConfigurationID,
-		arg.OrganizationID,
-		arg.AccountID,
-		arg.Name,
-	)
-	var i PoolConfiguration
-	err := row.Scan(
-		&i.ConfigurationID,
-		&i.OrganizationID,
-		&i.AccountID,
-		&i.Name,
-		&i.Archived,
-		&i.Version,
-		&i.AssignmentVersion,
-		&i.CurrentRevisionID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.IsDefault,
-		&i.PortalManaged,
-	)
-	return i, err
 }
 
 const deleteHashboardReadback = `-- name: DeleteHashboardReadback :exec
@@ -205,29 +167,6 @@ func (q *Queries) GetPoolReadbackSnapshot(ctx context.Context, deviceID int64) (
 	var snapshot json.RawMessage
 	err := row.Scan(&snapshot)
 	return snapshot, err
-}
-
-const getPortalPoolRequest = `-- name: GetPortalPoolRequest :one
-SELECT organization_id, account_id, request_id, request_mac, operation_id FROM pool_portal_request WHERE organization_id=$1 AND account_id=$2 AND request_id=$3
-`
-
-type GetPortalPoolRequestParams struct {
-	OrganizationID int64
-	AccountID      int64
-	RequestID      uuid.UUID
-}
-
-func (q *Queries) GetPortalPoolRequest(ctx context.Context, arg GetPortalPoolRequestParams) (PoolPortalRequest, error) {
-	row := q.queryRow(ctx, q.getPortalPoolRequestStmt, getPortalPoolRequest, arg.OrganizationID, arg.AccountID, arg.RequestID)
-	var i PoolPortalRequest
-	err := row.Scan(
-		&i.OrganizationID,
-		&i.AccountID,
-		&i.RequestID,
-		&i.RequestMac,
-		&i.OperationID,
-	)
-	return i, err
 }
 
 const hasInvalidHashboardReadback = `-- name: HasInvalidHashboardReadback :one
@@ -649,29 +588,6 @@ func (q *Queries) SaveHashboardReadback(ctx context.Context, arg SaveHashboardRe
 		arg.Expected,
 		arg.Reported,
 		arg.ObservedAt,
-	)
-	return err
-}
-
-const savePortalPoolRequest = `-- name: SavePortalPoolRequest :exec
-INSERT INTO pool_portal_request(organization_id,account_id,request_id,request_mac,operation_id) VALUES($1,$2,$3,$4,$5)
-`
-
-type SavePortalPoolRequestParams struct {
-	OrganizationID int64
-	AccountID      int64
-	RequestID      uuid.UUID
-	RequestMac     []byte
-	OperationID    string
-}
-
-func (q *Queries) SavePortalPoolRequest(ctx context.Context, arg SavePortalPoolRequestParams) error {
-	_, err := q.exec(ctx, q.savePortalPoolRequestStmt, savePortalPoolRequest,
-		arg.OrganizationID,
-		arg.AccountID,
-		arg.RequestID,
-		arg.RequestMac,
-		arg.OperationID,
 	)
 	return err
 }

@@ -1,13 +1,3 @@
--- name: CreatePortalPoolConfiguration :one
-INSERT INTO pool_configuration(configuration_id,organization_id,account_id,name,portal_managed)
-VALUES($1,$2,$3,$4,TRUE) RETURNING *;
-
--- name: GetPortalPoolRequest :one
-SELECT * FROM pool_portal_request WHERE organization_id=$1 AND account_id=$2 AND request_id=$3;
-
--- name: SavePortalPoolRequest :exec
-INSERT INTO pool_portal_request(organization_id,account_id,request_id,request_mac,operation_id) VALUES($1,$2,$3,$4,$5);
-
 -- name: GetPoolOperationKey :one
 SELECT api_key_id FROM pool_configuration_operation WHERE organization_id=$1 AND operation_id=$2;
 

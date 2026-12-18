@@ -217,7 +217,6 @@ func TestSelectedAccountRejectsAPIKeysOutsideAccountKeyAllowlist(t *testing.T) {
 	for _, procedure := range []string{
 		poolconfigurationsv1connect.PoolConfigurationServiceSetDefaultConfigurationProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceGetAssignmentsProcedure,
-		poolconfigurationsv1connect.PoolConfigurationServiceReviewAssignmentProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceListOperationsProcedure,
 	} {
 		t.Run(procedure, func(t *testing.T) {
@@ -244,10 +243,8 @@ func TestAccountBoardASICSnapshotScope(t *testing.T) {
 }
 
 func TestPortalMethodsAcceptBoundedAccountKeys(t *testing.T) {
-	for _, procedure := range []string{hostedAccountProcedurePrefix + "ListAccountAssets", poolconfigurationsv1connect.PoolConfigurationServiceSetHashboardPoolsProcedure, poolconfigurationsv1connect.PoolConfigurationServiceGetHashboardPoolStatusProcedure, poolconfigurationsv1connect.PoolConfigurationServiceGetOperationProcedure} {
+	for _, procedure := range []string{hostedAccountProcedurePrefix + "ListAccountAssets", poolconfigurationsv1connect.PoolConfigurationServiceReviewAssignmentProcedure, "/fleetmanagement.v1.FleetManagementService/ReviewWorkerNames", poolconfigurationsv1connect.PoolConfigurationServiceGetHashboardPoolStatusProcedure, poolconfigurationsv1connect.PoolConfigurationServiceGetOperationProcedure} {
 		require.True(t, allowsAccountKey(procedure))
 		require.True(t, allowsSelectedAccount(procedure))
 	}
-	require.Contains(t, RedactedRequestProcedures, poolconfigurationsv1connect.PoolConfigurationServiceSetHashboardPoolsProcedure)
-	require.True(t, SensitiveBodyProcedures[poolconfigurationsv1connect.PoolConfigurationServiceSetHashboardPoolsProcedure])
 }

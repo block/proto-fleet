@@ -247,7 +247,7 @@ func TestActivationRetainedBoardNameCanCorrectInheritedPools(t *testing.T) {
 					require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT worker_name FROM hashboard WHERE id=$1`, boards[0]).Scan(&savedName))
 					require.Equal(t, savedWorker, savedName)
 				}
-				reviews, count, err := service.ReviewBoardWorkerNames(ctx, poolconfigurations.BoardSelection{HashboardIDs: boards}, poolconfigurations.WorkerNameOptions{Custom: savedWorker})
+				reviews, count, err := service.ReviewBoardWorkerNames(ctx, "", poolconfigurations.BoardSelection{HashboardIDs: boards}, poolconfigurations.WorkerNameOptions{Custom: savedWorker})
 				require.NoError(t, err)
 				require.Equal(t, 1, count)
 				require.Len(t, reviews, 1, "matching saved metadata is not proof that inherited settings match")
@@ -270,7 +270,7 @@ func TestActivationRetainedBoardNameCanCorrectInheritedPools(t *testing.T) {
 				require.Equal(t, "controller-worker", inherited)
 				require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT worker_name FROM hashboard WHERE id=$1`, boards[0]).Scan(&savedName))
 				require.Equal(t, savedWorker, savedName)
-				reviews, _, err = service.ReviewBoardWorkerNames(ctx, poolconfigurations.BoardSelection{HashboardIDs: boards}, poolconfigurations.WorkerNameOptions{Custom: savedWorker})
+				reviews, _, err = service.ReviewBoardWorkerNames(ctx, "", poolconfigurations.BoardSelection{HashboardIDs: boards}, poolconfigurations.WorkerNameOptions{Custom: savedWorker})
 				require.NoError(t, err)
 				require.Len(t, reviews, 1)
 				saved := confirm(reviews[0])
@@ -291,7 +291,7 @@ func TestActivationRetainedBoardNameCanCorrectInheritedPools(t *testing.T) {
 					expected += "." + savedWorker
 				}
 				require.Equal(t, expected, checked.Reported[0].Username)
-				reviews, _, err = service.ReviewBoardWorkerNames(ctx, poolconfigurations.BoardSelection{HashboardIDs: boards}, poolconfigurations.WorkerNameOptions{Custom: savedWorker})
+				reviews, _, err = service.ReviewBoardWorkerNames(ctx, "", poolconfigurations.BoardSelection{HashboardIDs: boards}, poolconfigurations.WorkerNameOptions{Custom: savedWorker})
 				require.NoError(t, err)
 				require.Empty(t, reviews, "already applied names remain a no-op")
 			})

@@ -1,15 +1,4 @@
-ALTER TABLE pool_configuration ADD COLUMN portal_managed BOOLEAN NOT NULL DEFAULT FALSE;
-ALTER TABLE pool_configuration ADD CONSTRAINT ck_pool_configuration_portal_default CHECK (NOT (portal_managed AND is_default));
 ALTER TABLE pool_configuration_operation ADD COLUMN api_key_id BIGINT REFERENCES api_key(id);
-
-CREATE TABLE pool_portal_request (
- organization_id BIGINT NOT NULL REFERENCES organization(id),
- account_id BIGINT NOT NULL REFERENCES hosted_account(id),
- request_id UUID NOT NULL,
- request_mac BYTEA NOT NULL,
- operation_id VARCHAR(36) NOT NULL REFERENCES pool_configuration_operation(operation_id),
- PRIMARY KEY (organization_id, account_id, request_id)
-);
 
 -- Private, password-free readback evidence. The installation and assignment
 -- generation prevent evidence from following replacement hardware or new intent.

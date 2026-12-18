@@ -1,152 +1,173 @@
-# Customer portal pool updates
+# Client portal: configure hashboard pools
 
-A hosted customer uses one Fleet client account. Its portal manages end-customer access.
-Fleet enforces account ownership, site policy, and live account-key permissions.
-The portal must enforce each end customer's access to its selected boards.
+A client portal uses Fleet's configuration library, assignment reviews, and worker-name reviews.
+Fleet has one client account. The portal maintains its own end-customer identities and board allocations.
 
-## Procedure
+## Before integration
 
-1. Allocate hashboards to the client account. Verify board locations and mining-group readiness in Fleet.
-2. Create an account key with View, ManagePools, and ChangePools (capability mask 7).
-3. Store the key in the portal backend. Never send it to an end customer's browser.
-4. Call HostedAccountService.ListAccountAssets to reconcile allocated board IDs with the portal database.
-5. Authenticate the end customer. Check that they control every selected board in the portal.
-6. Submit their pool form to PoolConfigurationService.SetHashboardPools.
-7. Show the change as pending after Fleet returns an operation ID.
-8. Poll PoolConfigurationService.GetHashboardPoolStatus for the selected boards.
-9. Show Fleet's state, reason, observation time, and stale indicator.
-10. Investigate mismatches or unavailable boards in Fleet. Use GetOperation for submission details.
+1. Obtain your Fleet URL and client account ID from your host.
+2. Ask an account administrator to create the account's first pool configuration in Fleet.
+3. Create an account API key with `View`, `ManagePools`, and `ChangePools` (capability mask `7`).
+4. Store the key in your portal backend. Never send it to browsers or end customers.
+5. Associate each end customer with their permitted Fleet hashboard IDs.
 
-Send the account API key in the Authorization header as Bearer <key>.
-Set X-Fleet-Account-ID and the request's accountId to the same account UUID.
+The first configuration becomes the account default. This setup step requires a Fleet session.
+Keys cannot create, change, or remove the default through library changes.
+Fleet uses that default when new equipment enters the account.
 
-## Submit settings
+For each request, send these headers:
 
-The Connect RPC path is:
-/poolconfigurations.v1.PoolConfigurationService/SetHashboardPools.
+```http
+Authorization: Bearer <account-key>
+X-Fleet-Account-ID: <account-id>
+Content-Type: application/json
+```
 
-    {
-      "accountId": "<client-account-uuid>",
-      "requestId": "<new-request-uuid>",
-      "hashboardIds": ["101", "102"],
-      "pools": [
-        {
-          "url": "stratum+tcp://pool.example.com:3333",
-          "username": "customer042",
-          "password": "x"
-        }
-      ]
-    }
+Also set `accountId` in the request body to the selected account ID.
+Use `HostedAccountService.ListAccountAssets` with `hashboardsOnly: true` to reconcile allocated boards.
+Fleet checks client-account ownership. Your backend must also check end-customer ownership before each request.
 
-Select 1–500 distinct hashboards. Supply 1–3 ordered pools: primary first, then backups.
-Hardware capabilities can impose stricter limits.
-The request contains no worker template. It accepts an optional workerName object:
+## 1. Create and save a configuration
 
-| workerName | Behavior |
+Call `poolconfigurations.v1.PoolConfigurationService/CreateConfiguration`:
+
+```json
+{
+  "accountId": "<account-id>",
+  "configuration": {
+    "name": "Customer A pools",
+    "pools": [
+      {
+        "url": "stratum+tcp://pool.example.com:3333",
+        "username": "customer-payout-account",
+        "password": "x",
+        "workerTemplate": "{miner_name}"
+      }
+    ]
+  }
+}
+```
+
+Supply one to three pools in priority order. The username identifies the payout account.
+Use `{miner_name}` to append Fleet's resolved equipment worker name. An empty template appends no worker suffix.
+
+Save the returned `configurationId` and `version` in your portal.
+Reuse that ID when the customer configures more boards with the same settings.
+Creating identical content again creates another configuration; Fleet does not merge configurations by content.
+`GetConfiguration` and `ListConfigurations` can retrieve saved configuration metadata. Responses do not return passwords.
+
+Creation and assignment are separate calls. If assignment fails, the saved configuration remains available.
+CreateConfiguration has no request replay key. Reconcile an uncertain creation result before creating another configuration.
+
+## 2. Assign the configuration
+
+Call `poolconfigurations.v1.PoolConfigurationService/ReviewAssignment`:
+
+```json
+{
+  "accountId": "<account-id>",
+  "configurationId": "<configuration-id>",
+  "expectedVersion": "<version>",
+  "boards": { "hashboardIds": ["101", "102"] }
+}
+```
+
+Fleet checks current ownership, permissions, installation, and controller readiness.
+The response contains an expiring `reviewId`. Review alone does not change boards.
+
+Call `poolconfigurations.v1.PoolConfigurationService/ConfirmReview`:
+
+```json
+{
+  "accountId": "<account-id>",
+  "reviewId": "<review-id>"
+}
+```
+
+Omit `password` when using an account key. Fleet sessions retain password confirmation.
+Save the returned `operationId`. Fleet saves the assignment and queues hardware application in one transaction.
+
+Retry the same confirmation if its response is lost. An accepted review returns its original result without another operation.
+An expired, unaccepted review requires a new review. A changed configuration version also requires another review.
+
+## 3. Set worker names separately
+
+Assign a configuration before changing worker names. Fleet reviews names against each board's current assigned configuration.
+
+Call `fleetmanagement.v1.FleetManagementService/ReviewWorkerNames`:
+
+```json
+{
+  "accountId": "<account-id>",
+  "hashboardIds": ["101", "102"],
+  "workerName": {
+    "mode": "WORKER_NAME_MODE_CUSTOM",
+    "name": "customer-rig"
+  }
+}
+```
+
+Choose one option:
+
+| Mode | Result |
 | --- | --- |
-| Omitted | Preserve each board's current naming |
-| {"mode":"custom","name":"customer-rig"} | Save the same custom suffix on every selected board |
-| {"mode":"mac_address"} | Save each board's own full, lowercase, colon-separated MAC address as its suffix |
-| {"mode":"none"} | Save an explicit empty suffix |
+| `WORKER_NAME_MODE_CUSTOM` | Uses the supplied name on every selected board. |
+| `WORKER_NAME_MODE_MAC_ADDRESS` | Uses each board's own lowercase, colon-separated MAC address. Omit `name`. |
+| `WORKER_NAME_MODE_NONE` | Uses no suffix. Omit `name`. |
 
-Custom names must contain 1–100 characters, with no whitespace or control characters.
-Only custom mode accepts name. The rendered pool username must fit within 255 bytes.
-For example, username customer042 and custom name rig-1 produce customer042.rig-1.
-Use none if the submitted pool username is already complete.
-Fleet uses the existing hashboard worker-name fields; it does not create another naming entity.
+Do not call this endpoint if existing names should remain unchanged.
+The response contains one review per affected configuration. Unchanged selections can return no reviews.
+Confirm each returned `reviewId` with `PoolConfigurationService.ConfirmReview`.
+Each confirmation saves its worker names, assignments, and queued work in one transaction.
+Separate reviews are separate transactions; the portal must track each result.
 
-Fleet validates the complete selection before acceptance.
-It creates an internal configuration, saves any worker-name choice, assigns pools, and queues hardware work in one transaction.
-If any database step fails, all these changes roll back for the complete selection.
-Hardware application is asynchronous and is not an atomic transaction across controllers.
-After acceptance, a hardware failure retains the desired names and pools; status reports the application result.
-Some boards can succeed while others fail. Fleet does not automatically reverse successful hardware changes.
-The request does not change the account default.
-Acceptance does not mean hardware application has completed.
-Preflight readiness checks can contact controllers before acceptance.
+The template in the assigned configuration controls whether the worker name appears in the pool username.
+With `{miner_name}`, Fleet renders `payout.worker`; an empty worker name renders only `payout`.
 
-The response contains operationId.
-Keep one request UUID per form submission.
-Retry an interrupted request with the same UUID and content.
-Board order does not affect replay; pool order and the worker-name choice do.
-A successful replay returns the original operation ID without creating more work.
-Changed content with the same UUID returns already_exists.
-Replay records remain with operation history; there is no automatic expiry.
+## 4. Display the latest status
 
-Concurrent submissions serialize their database changes.
-A later accepted assignment supersedes earlier intent on overlapping boards.
-Already-dispatched physical work retains Fleet's existing recovery protections.
+Call `poolconfigurations.v1.PoolConfigurationService/GetHashboardPoolStatus` for up to 500 board IDs:
 
-## Read current status
+```json
+{
+  "accountId": "<account-id>",
+  "hashboardIds": ["101", "102"]
+}
+```
 
-The Connect RPC path is:
-/poolconfigurations.v1.PoolConfigurationService/GetHashboardPoolStatus.
+Fleet returns the latest stored status used by its pool column. This call does not contact hardware.
+Fleet checks controllers in the background, with backoff after failures.
 
-    {
-      "accountId": "<client-account-uuid>",
-      "hashboardIds": ["101", "102"]
-    }
+Display `state` and `resultCode` with the returned timestamps and freshness fields:
 
-The response contains boards, in request order.
-Each board includes:
+- `verified`: Fleet observed the expected settings.
+- `device_configuration`: Fleet observed settings without a Fleet assignment.
+- `mismatch`: observed settings differ from the assignment.
+- Pending, applying, failed, and unavailable states describe work or readback problems.
+- `stale` or missing current evidence means the portal must not present the settings as currently verified.
 
-| Field | Meaning |
-| --- | --- |
-| state, resultCode | Fleet pool-column state and reason |
-| configurationId, operationId, assignmentVersion | Current assignment identity, when available |
-| workerName | Saved board choice; absent when there is no explicit choice |
-| effectiveWorkerName | Resolved worker suffix; empty means none, absent means inputs are unavailable |
-| expected | Current desired URLs and rendered usernames |
-| reported | Last successful readback for the current binding |
-| checkedAt | Latest persisted check time |
-| observedAt | Latest successful observation time |
-| currentAssignment | Cached evidence matches the current assignment and hardware binding |
-| stale | Successful evidence is absent, too old, or the latest check failed |
+`expected` and `reported` contain URLs and rendered usernames, never passwords.
+`workerName` contains the explicit saved choice; it is absent for inherited or default naming.
+`effectiveWorkerName` contains the resolved suffix. Empty means no suffix; absent means Fleet cannot resolve it.
+`checkedAt` records the latest check. `observedAt` records the last successful observation.
+Fleet can retain that observation after a failed check, with `stale: true`.
 
-Passwords never appear in status. Fleet removes credentials embedded in reported URLs.
-Reported settings remain hidden while an ownership transition is unfinished.
-Whole-controller settings require ownership of the whole controller.
-An empty expected list means there is no renderable current assignment.
-An empty reported list can mean no observation or an observed empty configuration.
-Use timestamps and flags to distinguish these cases.
+Use `GetOperation` with an `operationId` to inspect a particular operation.
+Use `ReviewRetry` and then `ConfirmReview` for eligible failed assignment targets.
+Neither operation acceptance nor a saved worker name proves successful hardware application.
+Hardware changes are asynchronous and can partially succeed. Fleet does not roll back successful device changes after another device fails.
 
-States use Fleet's existing values. For example, different means mismatch.
-device_configuration means device settings have no Fleet assignment.
-verified confirms observed settings; it does not prove accepted shares or payouts.
-Pending and applying states describe unfinished work.
-A later submission can change operationId; status always describes current intent.
+## Permissions and shared hardware
 
-Status polling reads the database and does not contact hardware.
-Fleet checks controllers in bounded background batches.
-Healthy controllers become eligible again after one minute.
-Failed controller checks back off from two to sixteen minutes.
-Evidence older than three minutes is stale.
-Controller load, downtime, and retries can delay checks.
-A failed check preserves the last successful report only for the same binding.
-Fleet reads hardware without holding the organization lock.
-It checks bindings, assignments, ownership, and newer evidence before saving the observation.
-A change during the read causes Fleet to discard that observation.
+Read calls require `View`. Configuration creation requires `ManagePools`.
+Assignment and worker-name changes require `View` and `ChangePools`; they do not require `ManagePools`.
+Editing pool settings on assigned boards requires both management and equipment-change authority.
+Fleet checks permissions and ownership again at confirmation and before hardware writes.
+Revocation, expiry, capability changes, account suspension, and allocation changes can stop queued work.
 
-Fleet rejects unauthorized, unknown, or unavailable board selections as a whole.
-Reconcile inventory before retrying a changed selection.
-A revoked, expired, or restricted key loses access.
-Queued operations also recheck the initiating key before device writes.
-Previously completed device changes are not reversed by key revocation.
+The portal controls which end customer can use each configuration ID.
+Editing a shared configuration can affect every board assigned to it. Use separate configurations when customers must edit settings independently.
 
-## Operational limits
-
-Each new request UUID creates a configuration, even when another configuration has identical pools.
-Replaying the same request UUID reuses its operation and configuration.
-Different configuration revisions remain separate mining-group identities.
-Within one revision, boards with different rendered usernames also require separate groups.
-Fleet uses the controller's reported maxGroups limit, including its default group.
-
-Internal configurations remain in the account's configuration history.
-They cannot become defaults. No automatic retention cleanup runs.
-The library API does not archive portal-managed configurations.
-Schema downgrade refuses portal operation history to preserve the initiating key identity.
-Use a coordinated application/database backup if rollback is necessary.
-
-Validate this workflow on shared-controller hardware before customer rollout.
-Use two portal customers with different pools and verify board isolation.
-Automated tests use simulated devices and a real database.
+Fleet groups compatible board assignments on each controller. Worker names can require separate groups.
+Client keys cannot start or stop mining directly. Pool application can start destination groups.
+Independent end-customer start/stop control requires a separate design because group controls affect all group members.

@@ -14,6 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/block/proto-fleet/server/generated/grpc/fleetmanagement/v1/fleetmanagementv1connect"
+	"github.com/block/proto-fleet/server/internal/domain/fleetmanagement"
+	fleethandler "github.com/block/proto-fleet/server/internal/handlers/fleetmanagement"
+
 	"github.com/block/proto-fleet/server/internal/domain/miner/interfaces"
 	"github.com/block/proto-fleet/server/internal/domain/poolapplications"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
@@ -58,6 +62,7 @@ var rpcClientSequence atomic.Uint32
 const rpcPassword = "customer-password123"
 
 type rpcFixture struct {
+	fleet                fleetmanagementv1connect.FleetManagementServiceClient
 	configurationService *poolconfigurations.Service
 	configurations       poolconfigurationsv1connect.PoolConfigurationServiceClient
 	maintenance          maintenancev1connect.MaintenanceServiceClient
@@ -106,6 +111,7 @@ func newRPCFixture(t *testing.T) rpcFixture {
 	reviewer := poolapplications.NewReviewer(pools, rpcPoolCapabilities{})
 	configurationService := poolconfigurations.NewService(db, poolconfigurations.NewRepository(poolSecrets), pools, reviewer).
 		WithChecker(poolapplications.NewChecker(db, reviewer, rpcUnavailableMiner{}, poolSecrets, pools))
+	mux.Handle(fleetmanagementv1connect.NewFleetManagementServiceHandler(fleethandler.NewHandler((&fleetmanagement.Service{}).WithWorkerNameReviews(configurationService)), options))
 	mux.Handle(poolconfigurationsv1connect.NewPoolConfigurationServiceHandler(poolhandler.NewHandler(configurationService), options))
 	mux.Handle(maintenancev1connect.NewMaintenanceServiceHandler(maintenancehandler.NewHandler(ticketService), options))
 	invitations := domain.NewInvitationService(accounts, sessions)
@@ -125,7 +131,7 @@ func newRPCFixture(t *testing.T) rpcFixture {
 		wrapped.ServeHTTP(w, r)
 	}))
 	t.Cleanup(server.Close)
-	f := rpcFixture{configurationService: configurationService, db: db, accounts: accounts, keys: keys, org: org, peerAddress: peerAddress,
+	f := rpcFixture{fleet: fleetmanagementv1connect.NewFleetManagementServiceClient(server.Client(), server.URL), configurationService: configurationService, db: db, accounts: accounts, keys: keys, org: org, peerAddress: peerAddress,
 		configurations: poolconfigurationsv1connect.NewPoolConfigurationServiceClient(server.Client(), server.URL),
 		maintenance:    maintenancev1connect.NewMaintenanceServiceClient(server.Client(), server.URL),
 		client:         hostedv1connect.NewHostedAccountServiceClient(server.Client(), server.URL),

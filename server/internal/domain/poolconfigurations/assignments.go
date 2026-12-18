@@ -136,7 +136,7 @@ func (r *Repository) Assign(ctx context.Context, q sqlc.Querier, scope Scope, ac
 		}
 	}
 	var keyID sql.NullInt64
-	if PortalEquipment(ctx) {
+	if isAccountKey(ctx) {
 		info, err := session.GetInfo(ctx)
 		if err != nil || !info.AccountKey || info.APIKeyDatabaseID <= 0 {
 			return Operation{}, fleeterror.NewForbiddenError("account key required")

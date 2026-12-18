@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/block/proto-fleet/server/generated/grpc/fleetmanagement/v1/fleetmanagementv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/poolconfigurations/v1/poolconfigurationsv1connect"
 
 	"github.com/block/proto-fleet/server/generated/grpc/auth/v1/authv1connect"
@@ -247,7 +248,9 @@ func requiresSelectedAccount(procedure string) bool {
 // pool that receives work from newly admitted equipment.
 func allowsAccountKey(procedure string) bool {
 	switch procedure {
-	case poolconfigurationsv1connect.PoolConfigurationServiceSetHashboardPoolsProcedure,
+	case fleetmanagementv1connect.FleetManagementServiceReviewWorkerNamesProcedure,
+		poolconfigurationsv1connect.PoolConfigurationServiceReviewAssignmentProcedure,
+		poolconfigurationsv1connect.PoolConfigurationServiceReviewRetryProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceGetHashboardPoolStatusProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceGetOperationProcedure,
 		hostedv1connect.HostedAccountServiceListAccountAssetsProcedure,
@@ -272,7 +275,7 @@ func allowsSelectedAccount(procedure string) bool {
 	// explicit decision before they can be called from a customer workspace.
 	// Invitation redemption precedes selection and is excluded.
 	switch procedure {
-	case poolconfigurationsv1connect.PoolConfigurationServiceSetHashboardPoolsProcedure,
+	case fleetmanagementv1connect.FleetManagementServiceReviewWorkerNamesProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceGetHashboardPoolStatusProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceGetAssignmentsProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceCheckConfigurationProcedure,

@@ -10,7 +10,7 @@ bits; changing a label does not change authorization.
 | --- | ----------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | `View`            | View account data          | Read the selected account's permitted data. Authentication method also limits which endpoints can be called.                                                                                                           |
 | 2   | `ManagePools`     | Manage pool configurations | Create, revise and archive saved pool configurations.                                                                                                                                                                  |
-| 4   | `ChangePools`     | Change pools               | Apply shared configurations to owned miners or installed module boards with a Fleet session and current login password. A customer portal can use the dedicated portal API with an account key.                                                                                     |
+| 4   | `ChangePools`     | Change pools               | Apply shared configurations to owned miners or installed module boards with a Fleet session and current login password. Client keys can assign configurations and change board worker names without a session password.                                                                                     |
 | 8   | `ManageMembers`   | Manage memberships         | Manage the account's team, invitations and explicit ancestor grants; also rename the account and manage site policy within the permitted scope.                                                                        |
 | 16  | `Delegate`        | Allocate and recall assets | Manage permitted child accounts and reporting allocations. Customer administrators allocate directly held miners or hashboards (including module selections) to subclients and recall those allocations to the parent. |
 | 32  | `GenerateReports` | Generate ad hoc reports    | Generate saved operational analyses. This also requires direct account-administrator membership; host preview cannot generate.                                                                                         |
@@ -246,16 +246,18 @@ sibling-account or other organization permissions.
 ## API-key scope and lifecycle
 
 Account keys require View. The server accepts View, ManagePools, and ChangePools
-(bits 1–7). Use all three bits for SetHashboardPools.
+(bits 1–7). Configuration creation needs ManagePools; board assignments and worker names need ChangePools.
 
 The authentication allowlist applies to every service.
 Account keys can call these PoolConfigurationService methods:
 CreateConfiguration, GetConfiguration, ListConfigurations,
 DuplicateConfiguration, ArchiveConfiguration, ReviewEdit,
-TestConnection, ConfirmReview, SetHashboardPools,
+TestConnection, ConfirmReview, ReviewAssignment, ReviewRetry,
 GetHashboardPoolStatus, and GetOperation.
-The dedicated portal submission creates and assigns a configuration in one transaction.
-It requires no human password. Other equipment mutation methods require a Fleet session.
+Keys can also call FleetManagementService.ReviewWorkerNames for selected hashboards or modules.
+Use ConfirmReview to save each assignment or worker-name review without a human password.
+Account keys cannot remove assignments or control mining directly.
+Equipment changes through account keys are limited to hashboards.
 
 Read the [portal pool API procedure](hosted-portal-pools.md) before integrating a customer portal.
 
@@ -266,8 +268,9 @@ configuration version and writes an audit event. It needs no password
 confirmation.
 
 An account key with `ManagePools` can rename configurations and edit pool
-settings on non-default configurations with no assigned equipment. Editing pool settings on an existing assigned configuration requires a Fleet session with `ChangePools`
-and password verification.
+settings on non-default configurations. Changes to assigned boards also require `ChangePools`.
+A Fleet session requires password verification for equipment changes.
+An account key instead uses its live capability and ownership checks.
 
 Key creation requires a customer or subclient account, View, and requested bits
 within the issuer's current effective authority. A key is account-only by default.
