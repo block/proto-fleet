@@ -125,11 +125,23 @@ func (c *Checker) authorizeDevicePoolRead(ctx context.Context, q sqlc.Querier, p
 	for _, assignment := range assignments {
 		assigned[poolconfigurations.AssignmentTarget{Kind: assignment.TargetKind, ID: assignment.TargetID}] = assignment
 	}
+	boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: p.Scope.OrganizationID, InstallationIds: installations})
+	if err != nil {
+		return runtime, nil, err
+	}
+	byID := make(map[int64]BoardBinding, len(boards))
+	usesContainerPools := make(map[int64]bool, len(boards))
+	for _, board := range boards {
+		if board.Ready && board.DeviceID == targets[0].DeviceID {
+			usesContainerPools[board.InstallationID] = board.UsesContainerPools
+			byID[board.InstallationID] = BoardBinding{InstallationID: board.InstallationID, HashboardID: board.HashboardID, ModuleID: board.ModuleID, Position: board.Position, MAC: board.MacAddress, WorkerName: board.WorkerName, WorkerNameSet: board.WorkerNameSet, WorkerNameMode: board.WorkerNameMode, InheritedWorkerName: board.InheritedWorkerName}
+		}
+	}
 	bindings := make(map[int]devicePoolBinding, len(owners))
 	for i, owner := range owners {
 		binding := devicePoolBinding{owner: owner}
 		assignment, hasAssignment := assigned[poolconfigurations.AssignmentTarget{Kind: targets[i].Kind, ID: targets[i].ID}]
-		if !hasAssignment && targets[i].Kind == poolconfigurations.TargetInstallation {
+		if !hasAssignment && targets[i].Kind == poolconfigurations.TargetInstallation && usesContainerPools[targets[i].ID] {
 			assignment, hasAssignment = assigned[poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: targets[i].DeviceID}]
 			// Match GetBoardAssignments: adopted container pools have no board intent.
 			hasAssignment = hasAssignment && assignment.OperationID.Valid
@@ -150,16 +162,7 @@ func (c *Checker) authorizeDevicePoolRead(ctx context.Context, q sqlc.Querier, p
 		}
 		bindings[i] = binding
 	}
-	boards, err := q.ListPoolSelectionBoards(ctx, sqlc.ListPoolSelectionBoardsParams{OrgID: p.Scope.OrganizationID, InstallationIds: installations})
-	if err != nil {
-		return runtime, nil, err
-	}
-	byID := make(map[int64]BoardBinding, len(boards))
-	for _, board := range boards {
-		if board.Ready && board.DeviceID == targets[0].DeviceID {
-			byID[board.InstallationID] = BoardBinding{InstallationID: board.InstallationID, HashboardID: board.HashboardID, ModuleID: board.ModuleID, Position: board.Position, MAC: board.MacAddress, WorkerName: board.WorkerName, WorkerNameSet: board.WorkerNameSet, WorkerNameMode: board.WorkerNameMode, InheritedWorkerName: board.InheritedWorkerName}
-		}
-	}
+
 	for i, binding := range bindings {
 		if targets[i].Kind == poolconfigurations.TargetInstallation {
 			board, ok := byID[targets[i].ID]

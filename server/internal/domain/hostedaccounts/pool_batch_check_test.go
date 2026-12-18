@@ -565,6 +565,34 @@ func TestReadDevicePoolsComparesAssignedBoardsWithOneObservation(t *testing.T) {
 	require.Equal(t, 2, device.observations, "one additional controller observation")
 	require.Equal(t, 1, poolReads, "one inherited pool read for the controller")
 	require.Zero(t, device.writes)
+	// A retained managed container assignment must not attach to group pools.
+	op, err := sqlc.New(f.db).CreatePoolConfigurationOperation(ctx, sqlc.CreatePoolConfigurationOperationParams{OperationID: "retained-container", OrganizationID: f.org, ConfigurationID: config.ID, RevisionID: config.RevisionID, ActorID: f.host})
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(ctx, `UPDATE pool_configuration_assignment SET operation_id=$2,version=version+1,updated_at=clock_timestamp() WHERE device_id=$1 AND target_kind='device'`, controller, op.OperationID)
+	require.NoError(t, err)
+	for _, enabled := range []bool{true, false} {
+		_, err = f.db.ExecContext(ctx, `UPDATE container_mining_group_state SET observed=jsonb_build_object('supported',true,'enabled',$2::boolean),observed_at=clock_timestamp() WHERE device_id=$1`, controller, enabled)
+		require.NoError(t, err)
+		device.result = sdk.MiningGroupResult{Supported: true, Enabled: enabled, Groups: []sdk.MiningGroup{{MACs: []string{boards[0].MacAddress}, Pools: []sdk.MiningGroupPool{{URL: "stratum+tcp://group.example", Username: "group.worker", Enabled: true}}}}}
+		readings, err := service.ReadDevicePools(ctx, f.account.AccountID, targets[:1])
+		require.NoError(t, err)
+		listed, err := service.GetBoardAssignments(ctx, f.account.AccountID, poolconfigurations.BoardSelection{HashboardIDs: []int64{boards[0].HashboardID}})
+		require.NoError(t, err)
+		require.Len(t, readings, 1)
+		require.Len(t, listed.Assignments, 1)
+		require.Equal(t, listed.Assignments[0].ConfigurationID, readings[0].ConfigurationID)
+		require.Equal(t, listed.Assignments[0].OperationID, readings[0].OperationID)
+		require.True(t, readings[0].ReadbackAvailable)
+		if enabled {
+			require.Empty(t, readings[0].ConfigurationID)
+			require.Equal(t, "device_configuration", readings[0].State)
+			require.Equal(t, "group.worker", readings[0].Reported[0].Username)
+		} else {
+			require.Equal(t, config.ID, readings[0].ConfigurationID)
+			require.Equal(t, op.OperationID, readings[0].OperationID)
+			require.Equal(t, "verified", readings[0].State)
+		}
+	}
 
 }
 
