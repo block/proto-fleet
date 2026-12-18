@@ -78,6 +78,10 @@ uncertain. A rejection cannot clear another invocation's unresolved work or
 historical unknown attempts. Older SDK consumers do not recognize this outcome
 and remain conservative until upgraded.
 
+Queued commands report that all targeted boards rejected the request and retain
+the rejection evidence. Raw board diagnostics remain in server logs; the command
+result uses server-authored text to avoid exposing untrusted controller messages.
+
 CT1 local unsupported operations and preparation reads for pool changes,
 tank/module controls, and container controls can prove no mutation began.
 A failure after the first firmware write remains uncertain, including a later

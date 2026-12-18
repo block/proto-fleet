@@ -3,6 +3,7 @@ package devicewrite_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"testing"
 
 	gatewaypb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
@@ -43,14 +44,18 @@ func TestRemoteMiningRejectionRetiresAttemptAndAdmitsPoolWrite(t *testing.T) {
 			})
 			require.ErrorContains(t, outcome, "a: policy rejection")
 			require.NoError(t, attempt.Finish(t.Context(), outcome))
-			var state, evidence string
-			require.NoError(t, database.DB.QueryRowContext(t.Context(), "SELECT status,write_outcome->>'outcome' FROM device_write_attempt WHERE queue_message_id=$1", message.ID).Scan(&state, &evidence))
+			attempts, err := sqlc.New(database.DB).ListDeviceWriteAttemptsForQueueMessage(t.Context(), sql.NullInt64{Int64: message.ID, Valid: true})
+			require.NoError(t, err)
+			require.Len(t, attempts, 1)
+			state := attempts[0].Status
+			var evidence map[string]string
+			require.NoError(t, json.Unmarshal(attempts[0].WriteOutcome, &evidence))
 			if tc.admitted {
 				require.Equal(t, "complete", state)
-				require.Equal(t, sdk.WriteRejected, evidence)
+				require.Equal(t, sdk.WriteRejected, evidence["outcome"])
 			} else {
 				require.Equal(t, "unknown", state)
-				require.Equal(t, sdk.WriteUnknown, evidence)
+				require.Equal(t, sdk.WriteUnknown, evidence["outcome"])
 			}
 			// The command stays failed independently of physical-attempt retirement.
 			_, err = sqlc.New(database.DB).UpdateMessageStatus(t.Context(), sqlc.UpdateMessageStatusParams{ID: message.ID, Status: sqlc.QueueStatusEnumFAILED})
@@ -83,9 +88,10 @@ func TestLaterRejectionDoesNotClearEarlierUnknownAttempt(t *testing.T) {
 	require.NoError(t, err)
 	require.ErrorContains(t, checkPoolWriteAdmission(t, database.DB, org, device), "unresolved configuration operation")
 
-	var state string
-	require.NoError(t, database.DB.QueryRowContext(t.Context(), "SELECT status FROM device_write_attempt WHERE queue_message_id=$1", message.ID).Scan(&state))
-	require.Equal(t, "unknown", state)
+	attempts, err := sqlc.New(database.DB).ListDeviceWriteAttemptsForQueueMessage(t.Context(), sql.NullInt64{Int64: message.ID, Valid: true})
+	require.NoError(t, err)
+	require.Len(t, attempts, 1)
+	require.Equal(t, "unknown", attempts[0].Status)
 }
 
 func checkPoolWriteAdmission(t *testing.T, conn *sql.DB, org, device int64) error {

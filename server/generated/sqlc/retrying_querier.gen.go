@@ -8300,6 +8300,18 @@ func (q *retryingQuerier) ListDeviceSetMembersPaginatedFilteredAfter(ctx context
 	return result, err
 }
 
+func (q *retryingQuerier) ListDeviceWriteAttemptsForQueueMessage(ctx context.Context, queueMessageID sql.NullInt64) ([]DeviceWriteAttempt, error) {
+	var result []DeviceWriteAttempt
+	err := q.retrier.RetryQuery(ctx, "ListDeviceWriteAttemptsForQueueMessage", func() error {
+		callResult, callErr := q.next.ListDeviceWriteAttemptsForQueueMessage(ctx, queueMessageID)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListDeviceWriteRecoveryCandidates(ctx context.Context, arg ListDeviceWriteRecoveryCandidatesParams) ([]DeviceWriteAttempt, error) {
 	var result []DeviceWriteAttempt
 	err := q.retrier.RetryQuery(ctx, "ListDeviceWriteRecoveryCandidates", func() error {
