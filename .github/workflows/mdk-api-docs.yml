@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 24.22.3
+          node-version: 24.24.0
       - name: Render branded API docs
         run: bash proto-rig-api/openapi/build-docs.sh _site
       - uses: actions/upload-pages-artifact@v5.0.0
