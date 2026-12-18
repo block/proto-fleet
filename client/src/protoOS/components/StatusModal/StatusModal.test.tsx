@@ -281,14 +281,14 @@ test("does not switch open power supply details to a replacement module after a 
   expect(screen.getByRole("button", { name: /Back to Container/ })).toBeInTheDocument();
 });
 
-test("drops the previous supply fault after a replacement in the same module", () => {
+test.each(["M1", "M2"])("drops the previous supply fault after a replacement in module %s", (moduleId) => {
   const { original, errors } = partialModuleFixture();
   seed(original);
   useMinerStore.getState().minerStatus.setErrors(errors);
   render(<StatusModal scope={{ kind: "container" }} onClose={() => {}} />);
   fireEvent.click(screen.getByRole("button", { name: /Power supply fault.*PSU 1/ }));
   expect(screen.getByRole("dialog")).toHaveTextContent("PSU2");
-  const replacement = partialModuleFixture("M1", "PSU3").original;
+  const replacement = partialModuleFixture(moduleId, "PSU3").original;
   act(() => useMinerStore.getState().telemetry.mergeTelemetry(replacement.telemetry));
   const detail = screen.getByRole("dialog", { name: /PSU status/ });
   expect(detail).not.toHaveTextContent("Power supply fault");
@@ -296,6 +296,7 @@ test("drops the previous supply fault after a replacement in the same module", (
   expect(within(detail).getByText("Tank 1 · Module 1 · PSU 1")).toBeInTheDocument();
   expect(within(detail).getByRole("status")).toHaveTextContent("The power supply has changed.");
   fireEvent.click(screen.getByRole("button", { name: /Back to Container/ }));
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("Power supply fault");
   expect(screen.getByRole("button", { name: /Stack 2.*Board 2/ })).toBeInTheDocument();
 });
 

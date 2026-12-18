@@ -10,7 +10,7 @@ import { getScopeHealth } from "@/protoOS/components/StatusModal/scopeHealth";
 import { buildModuleGrid } from "@/protoOS/features/containerHome/utils/buildContainerSummary";
 import { buildModuleRows } from "@/protoOS/features/modules/moduleListModel";
 import useMinerStore from "@/protoOS/store/useMinerStore";
-import { resolveReportedPsu, visibleMinerErrors } from "@/protoOS/store/utils/visibleMinerErrors";
+import { resolvePsuRef, resolveReportedPsu, visibleMinerErrors } from "@/protoOS/store/utils/visibleMinerErrors";
 
 const supply = Cause.HASHBOARD_ERROR_CAUSE_BOARD_POWER_SUPPLY;
 const thermal = Cause.HASHBOARD_ERROR_CAUSE_BOARD_POWER_SUPPLY_OVER_TEMPERATURE;
@@ -132,6 +132,24 @@ test("groups explicit PSU reports per module, retains reporters, and uses the hi
   expect(buildModuleRows(topology, fixture.telemetry, reports, at).map((row) => row.issueCount)).toEqual([1, 1]);
   expect(fixture.hardware.psus.size).toBe(2);
   expect([...fixture.telemetry.psus.values()].every((psu) => psu.health === "unknown")).toBe(true);
+});
+
+test("drops a previous supply fault when the module ID and supply serial both change", () => {
+  const reporter = { serial: "HB1", moduleId: "M1", psuIdentity: { serial: "PSU1" } };
+  const previous = wire([[{ ...reporter, health: { errors: [{ cause: supply }] } }]]);
+  const [fault] = toErrorObservations(previous, "ct1").reports;
+  const position = fault.source!.modulePosition!;
+  const replacement = { ...reporter, moduleId: "M2", psuIdentity: { serial: "PSU2" } };
+  const inventory = (modules: V2Hashboard[][]) => toCanonicalContainer(wire(modules), {}, {}, "ct1", at).hardware;
+  const current = inventory([[replacement]]);
+  expect(resolvePsuRef(position, current)).toBeUndefined();
+  expect(resolveReportedPsu(fault, current)).toBeUndefined();
+  // Older inventory cannot disprove a newer fault or transfer it to another module.
+  expect(resolveReportedPsu(fault, current, true)).toBe(fault);
+  expect(resolvePsuRef(position, inventory([[], [replacement]]))).toEqual(position.originalRef);
+  expect(resolvePsuRef(position, inventory([[{ ...replacement, psuIdentity: undefined }]]))).toEqual(
+    position.originalRef,
+  );
 });
 
 test("retains a PSU report across a missing module ID without following a board to another position", () => {

@@ -37,20 +37,26 @@ function matchPsuRef(position: NonNullable<ErrorSourceLocator["modulePosition"]>
     id = current;
   }
   if (!id) return ref;
-  // Two different controller-supplied IDs can mean a replacement at the same position.
-  const fallbackId = getModuleIdAt(position.tankId, position.slot);
-  if (ref.owner.id !== fallbackId && id !== fallbackId) return ref;
   const module = topology.modules.get(id);
   if (module?.tankId !== position.tankId || module.location?.moduleSlot !== position.slot) return ref;
   return { kind: "psu", id: getPsuId(1, id), owner: { kind: "module", id } };
 }
 
 /** A replacement supply can have the same module and slot as the previous supply. */
-export function resolvePsuRef(position: NonNullable<ErrorSourceLocator["modulePosition"]>, hardware: HardwareState) {
+export function resolvePsuRef(
+  position: NonNullable<ErrorSourceLocator["modulePosition"]>,
+  hardware: HardwareState,
+  newerReport = false,
+) {
   const ref = matchPsuRef(position, hardware);
   const serial = hardware.psus.get(ref.id)?.serialNumber;
-  if (serial && position.serial && serial !== position.serial) return undefined;
-  return ref;
+  // A new supply can report a fault before its inventory request completes.
+  if (!newerReport && serial && position.serial && serial !== position.serial) return undefined;
+  const original = position.originalRef;
+  if (ref.id === original.id) return ref;
+  // Compare serials across replacements, but only follow ID changes caused by a missing module ID.
+  const fallbackId = getModuleIdAt(position.tankId, position.slot);
+  return original.owner.id === fallbackId || ref.owner.id === fallbackId ? ref : original;
 }
 
 export function resolveReportedPsu(
@@ -59,10 +65,7 @@ export function resolveReportedPsu(
   newerReport = false,
 ): MinerError | undefined {
   if (!error.source?.modulePosition || error.component?.kind !== "psu") return error;
-  // A new supply can report a fault before its inventory request completes.
-  const component = newerReport
-    ? matchPsuRef(error.source.modulePosition, hardware)
-    : resolvePsuRef(error.source.modulePosition, hardware);
+  const component = resolvePsuRef(error.source.modulePosition, hardware, newerReport);
   if (!component) return undefined;
   return component.id === error.component.id ? error : { ...error, owner: component.owner, component };
 }
