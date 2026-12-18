@@ -11,6 +11,8 @@ import (
 	"github.com/sqlc-dev/pqtype"
 )
 
+const auditOutcomeCompleted = "completed"
+
 // Audit metadata contains references only, never pool endpoints or credentials.
 type activityMetadata struct {
 	OperationID    string  `json:"operation_id"`
@@ -25,6 +27,9 @@ func activityID(orgID int64, operation uuid.UUID, phase string) uuid.UUID {
 }
 
 func activitySubject(kind string) string {
+	if kind == operationMining {
+		return "Mining group start/stop"
+	}
 	if kind == operationReturnDefault {
 		return "Hashboard return to Default"
 	}

@@ -161,3 +161,14 @@ func TestPlannerPreservesInheritedDefaultWhileChangingAnotherBoard(t *testing.T)
 	require.NoError(t, err)
 	require.Equal(t, Done, step.Kind, "do not start or move the stopped default group")
 }
+
+func TestPoolWorkPreservesExplicitGroupStop(t *testing.T) {
+	snapshot := Snapshot{Enabled: true, MaxGroups: 4, Groups: []Group{{ID: "g", Revision: 1, Managed: true, Configured: true, ConfigRevision: "pools", Paused: true, Members: []string{"board"}}}}
+	step, err := Plan(map[string]string{"board": "pools"}, snapshot)
+	require.NoError(t, err)
+	require.Equal(t, Done, step.Kind)
+	snapshot.Groups = append(snapshot.Groups, Group{ID: "default", Members: []string{"new"}})
+	step, err = Plan(map[string]string{"board": "pools", "new": "pools"}, snapshot)
+	require.NoError(t, err)
+	require.Equal(t, Transfer, step.Kind, "new members keep the destination group's stopped state")
+}

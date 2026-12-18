@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import BoardIdentifyDialog from "./BoardIdentifyDialog";
 import EditHashboardPoolDialog from "./EditHashboardPoolDialog";
+import GroupMiningDialog from "./GroupMiningDialog";
 import MiningDialog from "./MiningDialog";
 import { hasMiningGroupPermissions } from "./miningGroupPermissions";
 import PoolActionReadiness from "./PoolActionReadiness";
@@ -60,8 +61,14 @@ export default function MiningActionsMenu({
     .join(",");
   const currentResult = result?.key === key ? result : undefined;
   const options = currentResult?.options;
-  const start = options?.canStart ?? false;
-  const stop = options?.canStop ?? false;
+  const groupMining = kind === "module" && items.some((item) => item.miningGroups?.enabled);
+  const allGroupsEnabled = items.every((item) => item.miningGroups?.enabled);
+  const start = groupMining
+    ? allGroupsEnabled && (permissions.includes("miner:start_mining") || (options?.canStart ?? false))
+    : (options?.canStart ?? false);
+  const stop = groupMining
+    ? allGroupsEnabled && (permissions.includes("miner:stop_mining") || (options?.canStop ?? false))
+    : (options?.canStop ?? false);
   const poolsApplicable = items.every((item) => item.miningGroups?.supported && item.miningGroups.enabled);
   const hasIndependentAction = canIdentify || ((canEditPools || canRename) && poolsApplicable);
   useMenuRefresh(`${kind}:${key}:${open}:${unavailable}:${hasIndependentAction}`, !!key, async (signal) => {
@@ -110,13 +117,13 @@ export default function MiningActionsMenu({
         onOpenChange={setOpen}
         actions={[
           {
-            label: "Stop mining",
+            label: groupMining ? "Stop mining group" : "Stop mining",
             icon: <Power />,
             hidden: !stop,
             onClick: () => beginMiningAction(false),
           },
           {
-            label: "Start mining",
+            label: groupMining ? "Start mining group" : "Start mining",
             icon: <Play />,
             hidden: !start,
             showGroupDivider: true,
@@ -195,7 +202,19 @@ export default function MiningActionsMenu({
           }}
         />
       ) : null}
-      {mining !== undefined ? (
+      {mining !== undefined && groupMining ? (
+        <GroupMiningDialog
+          key={`${key}:${mining}`}
+          moduleIds={items.map((item) => item.ref!.id)}
+          mining={mining}
+          onComplete={() => onRefresh?.()}
+          onClose={() => {
+            setMining(undefined);
+            completeAction();
+            containerRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+          }}
+        />
+      ) : mining !== undefined ? (
         <MiningDialog
           key={`${key}:${mining}`}
           items={items}

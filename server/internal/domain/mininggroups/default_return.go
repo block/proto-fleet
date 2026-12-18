@@ -806,7 +806,7 @@ func (s *Service) finishDefaultReturn(ctx context.Context, q sqlc.Querier, row s
 	}
 	outcome := "failed"
 	if success {
-		outcome = "completed"
+		outcome = auditOutcomeCompleted
 	}
 	if err := recordOutcomeActivity(ctx, q, row, outcome); err != nil {
 		return err

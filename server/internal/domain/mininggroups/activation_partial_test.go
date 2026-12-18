@@ -91,6 +91,35 @@ func TestPartialActivationEditRestartAndRepair(t *testing.T) {
 	}
 }
 
+func TestPartialActivationRecoveryPreservesStoppedDefault(t *testing.T) {
+	ctx, f, miner, service, original, boards, _ := newActivationPoolFixture(t)
+	completePendingActivation(t, ctx, f, boards[0])
+	// Restore the persisted state of an explicit Default stop while placement is pending.
+	_, err := f.conn.ExecContext(ctx, `UPDATE container_mining_group_state SET bindings=jsonb_set(bindings,'{default,paused}','true') WHERE device_id=$1`, f.target.DeviceID)
+	require.NoError(t, err)
+	miner.snapshot.Groups[0].Mining = false
+	_, err = f.conn.ExecContext(ctx, `INSERT INTO hashboard_slot(module_id,hashboard_id,position,occupancy,observed_at) SELECT module_id,hashboard_id,position,'occupied',now() FROM hashboard_installation WHERE hashboard_id=$1 AND removed_at IS NULL`, boards[0])
+	require.NoError(t, err)
+	calls := len(miner.calls)
+	require.NoError(t, f.service.finishPendingActivationPlacement(ctx, f.target.OrganizationID, f.target.DeviceID))
+	pending, err := sqlc.New(f.conn).ListActivationPoolBoardIntents(ctx, sqlc.ListActivationPoolBoardIntentsParams{OrganizationID: f.target.OrganizationID, DeviceID: f.target.DeviceID})
+	require.NoError(t, err)
+	require.Empty(t, pending)
+	shown, err := service.GetBoardAssignments(ctx, "", poolconfigurations.BoardSelection{HashboardIDs: boards})
+	require.NoError(t, err)
+	require.NotEmpty(t, shown.Assignments)
+	for _, assignment := range shown.Assignments {
+		require.Equal(t, original.ID, assignment.ConfigurationID)
+	}
+	bindings := map[string]binding{}
+	require.NoError(t, decode(f.state(t).Bindings, &bindings))
+	require.True(t, bindings["default"].Paused)
+	require.False(t, miner.snapshot.Groups[0].Mining)
+	for _, call := range miner.calls[calls:] {
+		require.True(t, call.ReadOnly(), "placement recovery must not restart mining or reapply pools")
+	}
+}
+
 func TestPartialActivationRecoveryRejectsChangedOwner(t *testing.T) {
 	ctx, f, _, _, _, boards, _ := newActivationPoolFixture(t)
 	completePendingActivation(t, ctx, f, boards[0])
