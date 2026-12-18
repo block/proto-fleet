@@ -368,10 +368,13 @@ func (s *Service) reconcileMining(ctx context.Context, q sqlc.Querier, row sqlc.
 	}
 	review, err := s.reviewMiningGroup(ctx, q, row.ActorID.Int64, row, capture.Group, capture.Mining)
 	if err != nil {
-		return s.interrupt(ctx, q, row, err.Error())
+		if fleeterror.IsForbiddenError(err) || fleeterror.IsFailedPreconditionError(err) || errors.Is(err, sql.ErrNoRows) {
+			return s.finishMining(ctx, q, row, false, err.Error())
+		}
+		return err
 	}
 	if !reflect.DeepEqual(review.Capture, *capture) {
-		return s.interrupt(ctx, q, row, "Affected hashboard ownership or installations changed. Review again.")
+		return s.finishMining(ctx, q, row, false, "Affected hashboard ownership or installations changed. Review again.")
 	}
 	observed, err := s.call(ctx, row.DeviceID, sdk.MiningGroupRequest{Action: "observe"})
 	if err != nil {

@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/authz"
+	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/miner/interfaces"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/google/uuid"
@@ -323,4 +325,98 @@ func TestMiningControlSentRecovery(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMiningControlUnsentScopeChangeDoesNotNeedController(t *testing.T) {
+	for _, revoke := range []bool{false, true} {
+		t.Run(map[bool]string{false: "installation", true: "permission"}[revoke], func(t *testing.T) {
+			ctx, f, firmware, ids := newMiningControlFixture(t)
+			reviews, err := f.service.ReviewMining(ctx, nil, ids, true)
+			require.NoError(t, err)
+			_, err = f.service.SetMining(ctx, reviews[0].Identifier, "g", reviews[0].Token, uuid.NewString(), ids, true)
+			require.NoError(t, err)
+			if revoke {
+				setMiningGroupPermissions(t, ctx, f, []string{authz.PermSiteRead})
+			} else {
+				_, err = f.conn.ExecContext(ctx, `UPDATE hashboard_installation SET removed_at=now() WHERE hashboard_id=$1 AND removed_at IS NULL`, ids[0])
+				require.NoError(t, err)
+			}
+			f.service.miners = &lostMiningReply{simulatedGroups: firmware, lost: true, observation: func(r sdk.MiningGroupResult) (sdk.MiningGroupResult, error) {
+				return r, errors.New("controller unavailable")
+			}}
+			firmware.calls = nil
+			f.reconcile(t, ctx)
+			require.Equal(t, "failed", f.state(t).Status)
+			require.False(t, f.state(t).Step.Valid)
+			require.Empty(t, firmware.calls)
+			var status string
+			require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT status FROM device_write_attempt WHERE attempt_id=$1`, f.state(t).AttemptID.UUID).Scan(&status))
+			require.Equal(t, "complete", status)
+			f.reconcile(t, ctx)
+		})
+	}
+}
+
+type miningReviewDatabaseFailure struct{ sqlc.Querier }
+
+func (q miningReviewDatabaseFailure) GetPoolEquipmentDevice(context.Context, sqlc.GetPoolEquipmentDeviceParams) (sqlc.GetPoolEquipmentDeviceRow, error) {
+	return sqlc.GetPoolEquipmentDeviceRow{}, errors.New("temporary database failure")
+}
+func TestMiningControlUnsentDatabaseErrorRetainsStep(t *testing.T) {
+	ctx, f, firmware, ids := newMiningControlFixture(t)
+	reviews, err := f.service.ReviewMining(ctx, nil, ids, true)
+	require.NoError(t, err)
+	_, err = f.service.SetMining(ctx, reviews[0].Identifier, "g", reviews[0].Token, uuid.NewString(), ids, true)
+	require.NoError(t, err)
+	before := f.state(t)
+	firmware.calls = nil
+	err = f.service.reconcileMining(ctx, miningReviewDatabaseFailure{sqlc.New(f.conn)}, before)
+	require.ErrorContains(t, err, "temporary database failure")
+	require.Equal(t, before.Step, f.state(t).Step)
+	require.Equal(t, before.StepKey, f.state(t).StepKey)
+	require.Equal(t, "pending", f.state(t).Status)
+	require.Empty(t, firmware.calls)
+	f.reconcile(t, ctx)
+	require.Equal(t, "complete", f.state(t).Status)
+}
+
+type refusedMiningSelection struct {
+	*simulatedGroups
+	refused bool
+}
+
+func (m *refusedMiningSelection) GetMinerForCommand(context.Context, int64) (interfaces.Miner, error) {
+	return m, nil
+}
+func (m *refusedMiningSelection) MiningGroups(ctx context.Context, request sdk.MiningGroupRequest) (sdk.MiningGroupResult, error) {
+	if !request.ReadOnly() && !m.refused {
+		m.refused = true
+		return sdk.MiningGroupResult{}, devicewrite.NotDispatched(errors.New("controller selection failed"))
+	}
+	return m.simulatedGroups.MiningGroups(ctx, request)
+}
+func TestMiningControlSelectionRefusalCanRetryUnsentRequest(t *testing.T) {
+	ctx, f, firmware, ids := newMiningControlFixture(t)
+	f.service.miners = &refusedMiningSelection{simulatedGroups: firmware}
+	reviews, err := f.service.ReviewMining(ctx, nil, ids, true)
+	require.NoError(t, err)
+	_, err = f.service.SetMining(ctx, reviews[0].Identifier, "g", reviews[0].Token, uuid.NewString(), ids, true)
+	require.NoError(t, err)
+	before := f.state(t)
+	require.Error(t, f.service.Reconcile(ctx, f.target.OrganizationID, f.target.DeviceID, f.target.DeviceIdentifier))
+	unsent, err := f.service.queries.MiningGroupStepIsUnsent(ctx, sqlc.MiningGroupStepIsUnsentParams{StepKey: before.StepKey.UUID, AttemptID: before.AttemptID.UUID})
+	require.NoError(t, err)
+	require.True(t, unsent)
+	require.Equal(t, before.StepKey, f.state(t).StepKey)
+	require.False(t, firmware.snapshot.Groups[1].Mining)
+	f.reconcile(t, ctx)
+	require.Equal(t, "complete", f.state(t).Status)
+	var mutations []sdk.MiningGroupRequest
+	for _, call := range firmware.calls {
+		if !call.ReadOnly() {
+			mutations = append(mutations, call)
+		}
+	}
+	require.Len(t, mutations, 1)
+	require.Equal(t, before.StepKey.UUID.String(), mutations[0].Key)
 }

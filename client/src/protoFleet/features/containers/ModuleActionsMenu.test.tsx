@@ -38,12 +38,21 @@ vi.mock("@/shared/components/Popover/usePopoverPosition", () => ({
   default: () => ({ popoverRef: { current: null }, popoverStyle: {}, popoverAnimation: "" }),
 }));
 const modules = [
-  create(InventoryItemSchema, { ref: { kind: EntityKind.MODULE, id: 11n }, name: "North T1 M2" }),
-  create(InventoryItemSchema, { ref: { kind: EntityKind.MODULE, id: 12n }, name: "South T2 M2" }),
+  create(InventoryItemSchema, {
+    ref: { kind: EntityKind.MODULE, id: 11n },
+    name: "North T1 M2",
+    deviceIdentifier: "north",
+  }),
+  create(InventoryItemSchema, {
+    ref: { kind: EntityKind.MODULE, id: 12n },
+    name: "South T2 M2",
+    deviceIdentifier: "south",
+  }),
 ];
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.permissions = [];
+  mocks.groups.mockResolvedValue({ enabled: false, supported: true, status: "idle" });
   vi.spyOn(Math, "random").mockReturnValue(0.5);
   mocks.toast.mockReturnValue(1);
   mocks.options.mockResolvedValue({ canStart: true, canStop: true, unavailableReason: "" });
@@ -186,6 +195,7 @@ it.each(["pending", "failure"])("recovers site-scoped module actions after %s wi
   vi.useFakeTimers();
   try {
     mocks.permissions = [];
+    mocks.groups.mockResolvedValue({ enabled: false, supported: true, status: "idle" });
     if (initial === "pending") mocks.options.mockResolvedValueOnce({ canStart: false, canStop: false });
     else mocks.options.mockRejectedValueOnce(new ConnectError("offline", Code.Unavailable));
     const { unmount } = render(<MiningActionsMenu kind="module" items={[modules[0]]} />);
@@ -201,6 +211,7 @@ it.each(["pending", "failure"])("recovers site-scoped module actions after %s wi
 
 it("uses group confirmation for group-enabled modules with site-scoped access", async () => {
   mocks.permissions = [];
+  mocks.groups.mockResolvedValue({ enabled: false, supported: true, status: "idle" });
   mocks.reviewGroups.mockResolvedValue({
     groups: [
       {
@@ -230,3 +241,30 @@ it("uses group confirmation for group-enabled modules with site-scoped access", 
   await waitFor(() => expect(mocks.submitGroups).toHaveBeenCalledOnce());
   expect(mocks.submit).not.toHaveBeenCalled();
 });
+
+it.each(["enabled", "unavailable", "missing identity"])(
+  "refuses direct mining when current mode is %s",
+  async (scenario) => {
+    const items =
+      scenario === "missing identity"
+        ? modules.map((item) => create(InventoryItemSchema, { ...item, deviceIdentifier: "" }))
+        : modules;
+    render(<MiningActionsMenu kind="module" items={items} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for 2 selected modules" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop mining" }));
+    // Mode changes after the confirmation was opened; the saved selection is unchanged.
+    if (scenario === "enabled") mocks.groups.mockResolvedValue({ enabled: true, status: "idle" });
+    if (scenario === "unavailable") mocks.groups.mockRejectedValue(new Error("Controller offline"));
+    fireEvent.click(within(screen.getByTestId("module-mining-dialog")).getByRole("button", { name: "Stop mining" }));
+    await waitFor(() =>
+      expect(mocks.updateToast).toHaveBeenCalledWith(1, expect.objectContaining({ status: "error" })),
+    );
+    expect(mocks.submit).not.toHaveBeenCalled();
+    if (scenario === "enabled") {
+      expect(mocks.updateToast).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ message: expect.stringContaining("review the affected group") }),
+      );
+    }
+  },
+);
