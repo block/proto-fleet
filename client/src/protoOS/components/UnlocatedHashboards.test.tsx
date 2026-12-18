@@ -116,6 +116,7 @@ it.each([
   );
   const board = [...snapshot.telemetry.hashboards.values()][0];
   board.health = "ok";
+  board.reportedIssueCount = 0;
   board.healthObservedAt = Date.now();
   board.miningStatus = miningStatus;
   seedHardware(snapshot.hardware);
