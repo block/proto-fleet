@@ -1506,6 +1506,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getMinerStateSnapshotsStmt, err = db.PrepareContext(ctx, getMinerStateSnapshots); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMinerStateSnapshots: %w", err)
 	}
+	if q.getMiningGroupActivationDeadlineStmt, err = db.PrepareContext(ctx, getMiningGroupActivationDeadline); err != nil {
+		return nil, fmt.Errorf("error preparing query GetMiningGroupActivationDeadline: %w", err)
+	}
 	if q.getMiningGroupBoardsStmt, err = db.PrepareContext(ctx, getMiningGroupBoards); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMiningGroupBoards: %w", err)
 	}
@@ -6612,6 +6615,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getMinerStateSnapshotsStmt: %w", cerr)
 		}
 	}
+	if q.getMiningGroupActivationDeadlineStmt != nil {
+		if cerr := q.getMiningGroupActivationDeadlineStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getMiningGroupActivationDeadlineStmt: %w", cerr)
+		}
+	}
 	if q.getMiningGroupBoardsStmt != nil {
 		if cerr := q.getMiningGroupBoardsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getMiningGroupBoardsStmt: %w", cerr)
@@ -11530,6 +11538,7 @@ type Queries struct {
 	getMinerStateSnapshotDeviceRollupsDailyStmt                 *sql.Stmt
 	getMinerStateSnapshotDeviceRollupsHourlyStmt                *sql.Stmt
 	getMinerStateSnapshotsStmt                                  *sql.Stmt
+	getMiningGroupActivationDeadlineStmt                        *sql.Stmt
 	getMiningGroupBoardsStmt                                    *sql.Stmt
 	getMiningGroupDeactivationBlockerStmt                       *sql.Stmt
 	getMiningGroupPoolHandoffStmt                               *sql.Stmt
@@ -12907,6 +12916,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getMinerStateSnapshotDeviceRollupsDailyStmt:                 q.getMinerStateSnapshotDeviceRollupsDailyStmt,
 		getMinerStateSnapshotDeviceRollupsHourlyStmt:                q.getMinerStateSnapshotDeviceRollupsHourlyStmt,
 		getMinerStateSnapshotsStmt:                                  q.getMinerStateSnapshotsStmt,
+		getMiningGroupActivationDeadlineStmt:                        q.getMiningGroupActivationDeadlineStmt,
 		getMiningGroupBoardsStmt:                                    q.getMiningGroupBoardsStmt,
 		getMiningGroupDeactivationBlockerStmt:                       q.getMiningGroupDeactivationBlockerStmt,
 		getMiningGroupPoolHandoffStmt:                               q.getMiningGroupPoolHandoffStmt,

@@ -5486,6 +5486,18 @@ func (q *retryingQuerier) GetMinerStateSnapshots(ctx context.Context, arg GetMin
 	return result, err
 }
 
+func (q *retryingQuerier) GetMiningGroupActivationDeadline(ctx context.Context, attemptID uuid.UUID) (GetMiningGroupActivationDeadlineRow, error) {
+	var result GetMiningGroupActivationDeadlineRow
+	err := q.retrier.RetryQuery(ctx, "GetMiningGroupActivationDeadline", func() error {
+		callResult, callErr := q.next.GetMiningGroupActivationDeadline(ctx, attemptID)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) GetMiningGroupBoards(ctx context.Context, arg GetMiningGroupBoardsParams) ([]GetMiningGroupBoardsRow, error) {
 	var result []GetMiningGroupBoardsRow
 	err := q.retrier.RetryQuery(ctx, "GetMiningGroupBoards", func() error {
