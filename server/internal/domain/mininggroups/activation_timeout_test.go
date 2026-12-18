@@ -9,6 +9,7 @@ import (
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
+	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
@@ -184,7 +185,7 @@ func TestActivationTimeoutPreservesDispatchedRequest(t *testing.T) {
 }
 
 func TestActivationPreparationDeadlineScheduling(t *testing.T) {
-	for _, phase := range []string{"preparation", "dispatched", "confirmed", "unknown dispatch", "expired", "enabled", "handoff complete", "other operation"} {
+	for _, phase := range []string{"preparation", "dispatched", "confirmed", "unknown dispatch", "expired", "cleanup failed", "enabled", "handoff complete", "other operation"} {
 		t.Run(phase, func(t *testing.T) {
 			ctx, f := newRetryFixture(t)
 			f.prepareActivation(t, ctx)
@@ -210,14 +211,14 @@ func TestActivationPreparationDeadlineScheduling(t *testing.T) {
 			row := f.state(t)
 			_, err := f.conn.ExecContext(ctx, `UPDATE device_write_attempt SET created_at=clock_timestamp()-INTERVAL '4 minutes 50 seconds' WHERE attempt_id=$1`, row.AttemptID.UUID)
 			require.NoError(t, err)
-			if phase == "expired" {
+			if phase == "expired" || phase == "cleanup failed" {
 				expireActivationDeadline(t, f)
 			}
-			require.NoError(t, f.service.queries.ScheduleMiningGroupReconciliation(ctx, sqlc.ScheduleMiningGroupReconciliationParams{OrganizationID: row.OrganizationID, DeviceID: row.DeviceID, AttemptID: row.AttemptID, Failed: true, FailureDelayMs: 300000}))
+			require.NoError(t, f.service.queries.ScheduleMiningGroupReconciliation(ctx, sqlc.ScheduleMiningGroupReconciliationParams{OrganizationID: row.OrganizationID, DeviceID: row.DeviceID, AttemptID: row.AttemptID, Failed: true, FailureDelayMs: 300000, PreparationCleanupFailed: phase == "cleanup failed"}))
 			var onTime, backedOff bool
 			require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT s.next_reconcile_at <= a.created_at+INTERVAL '5 minutes',s.next_reconcile_at > clock_timestamp()+INTERVAL '4 minutes' FROM container_mining_group_state s JOIN device_write_attempt a ON a.attempt_id=s.attempt_id WHERE s.device_id=$1`, row.DeviceID).Scan(&onTime, &backedOff))
-			require.Equal(t, phase == "preparation", onTime)
-			require.Equal(t, phase != "preparation", backedOff)
+			require.Equal(t, phase == "preparation" || phase == "expired", onTime)
+			require.Equal(t, phase != "preparation" && phase != "expired", backedOff)
 		})
 	}
 }
@@ -244,16 +245,22 @@ func TestActivationPreparationTimeoutExemptions(t *testing.T) {
 
 func TestActivationPreparationExpiresWhenReadCrossesDeadline(t *testing.T) {
 	ctx, f := newRetryFixture(t)
-	// Enter reconciliation before expiry, then let the controller call time out
-	// after expiry. The scheduler must release preparation before retry backoff.
-	_, err := f.conn.ExecContext(ctx, `UPDATE device_write_attempt SET created_at=clock_timestamp()-INTERVAL '4 minutes 59 seconds' WHERE attempt_id=$1`, f.state(t).AttemptID.UUID)
-	require.NoError(t, err)
+	// Expire only after the fake enters the read. Runner speed cannot consume
+	// the deadline before reconciliation begins.
+	started := false
+	f.miner.calls = nil
+	f.miner.onRequest = func(request sdk.MiningGroupRequest) {
+		if !started {
+			started = true
+			expireActivationDeadline(t, f)
+		}
+	}
 	f.miner.wait = true
 	row := f.makeDue(t)
 	row.RetryCount = 7
-	err = f.service.reconcileScheduledWithTimeout(ctx, row, 1500*time.Millisecond)
+	err := f.service.reconcileScheduledWithTimeout(ctx, row, time.Second)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
-	require.NotEmpty(t, f.miner.calls, "the controller read must start before expiry")
+	require.True(t, started, "the controller read must start before expiry")
 	ended := f.state(t)
 	require.Equal(t, "failed", ended.Status)
 	require.Contains(t, ended.Message, "Fleet did not send the activation request")
@@ -276,4 +283,27 @@ CREATE TRIGGER reject_test_expiry BEFORE UPDATE ON device_write_attempt FOR EACH
 	var backedOff bool
 	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT next_reconcile_at > clock_timestamp()+INTERVAL '3 minutes' FROM container_mining_group_state WHERE device_id=$1`, current.DeviceID).Scan(&backedOff))
 	require.True(t, backedOff, "failed cleanup must not cause a retry on every worker tick")
+}
+
+func TestActivationDeadlinePreventsDispatchAfterSuccessfulLateRead(t *testing.T) {
+	ctx, f := newRetryFixture(t)
+	f.prepareActivation(t, ctx)
+	f.miner.calls = nil
+	started := false
+	f.miner.onRequest = func(request sdk.MiningGroupRequest) {
+		if request.Action == "mining_status" {
+			started = true
+			expireActivationDeadline(t, f)
+		}
+	}
+	// The successful read says mining stopped, but activation must remain unsent.
+	_ = f.service.reconcileScheduled(ctx, f.makeDue(t))
+	require.True(t, started)
+	require.Equal(t, "failed", f.state(t).Status)
+	for _, call := range f.miner.calls {
+		require.NotEqual(t, operationActivate, call.Action)
+	}
+	deadline, err := f.service.queries.GetMiningGroupActivationDeadline(ctx, f.state(t).AttemptID.UUID)
+	require.NoError(t, err)
+	require.False(t, deadline.Dispatched)
 }

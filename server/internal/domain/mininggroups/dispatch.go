@@ -30,7 +30,7 @@ func (s *Service) dispatchStep(ctx context.Context, row sqlc.ContainerMiningGrou
 		// Persist outside the binding transaction, after its admission checks.
 		// Its rollback must not erase evidence of an attempted controller call.
 		var err error
-		wasUnsent, err = s.queries.MarkMiningGroupStepDispatch(ctx, sqlc.MarkMiningGroupStepDispatchParams{StepKey: row.StepKey.UUID, AttemptID: row.AttemptID.UUID, DispatchToken: token})
+		wasUnsent, err = s.queries.MarkMiningGroupStepDispatch(ctx, sqlc.MarkMiningGroupStepDispatchParams{StepKey: row.StepKey.UUID, AttemptID: row.AttemptID.UUID, DispatchToken: token, EnforceActivationDeadline: request.Action == operationActivate})
 		if err != nil {
 			return devicewrite.NotDispatched(&stepDispatchError{message: "Cannot send the request yet. Fleet will retry.", err: fmt.Errorf("mark mining group dispatch: %w", err)})
 		}

@@ -28,6 +28,7 @@ func (s *Service) reconcileScheduledWithTimeout(ctx context.Context, row sqlc.Li
 	if ctx.Err() != nil {
 		return err
 	}
+	var preparationCleanupFailed bool
 	if !row.Readiness {
 		// A controller read can cross the preparation deadline. Recheck after
 		// its transaction closes, before scheduling another retry. Use a fresh
@@ -38,6 +39,7 @@ func (s *Service) reconcileScheduledWithTimeout(ctx context.Context, row sqlc.Li
 			_, cleanupErr = s.expireActivation(cleanupCtx, current)
 		}
 		stopCleanup()
+		preparationCleanupFailed = cleanupErr != nil
 		if cleanupErr != nil {
 			err = errors.Join(err, fmt.Errorf("expire mining group preparation after reconciliation: %w", cleanupErr))
 		}
@@ -48,7 +50,7 @@ func (s *Service) reconcileScheduledWithTimeout(ctx context.Context, row sqlc.Li
 	defer stopRecord()
 	if recordErr := s.queries.ScheduleMiningGroupReconciliation(recordCtx, sqlc.ScheduleMiningGroupReconciliationParams{
 		DeviceID: row.DeviceID, OrganizationID: row.OrganizationID, AttemptID: row.AttemptID,
-		Failed: err != nil, FailureDelayMs: reconciliationFailureDelay(row.RetryCount).Milliseconds(),
+		PreparationCleanupFailed: preparationCleanupFailed, Failed: err != nil, FailureDelayMs: reconciliationFailureDelay(row.RetryCount).Milliseconds(),
 	}); recordErr != nil {
 		return errors.Join(err, fmt.Errorf("schedule mining group reconciliation: %w", recordErr))
 	}

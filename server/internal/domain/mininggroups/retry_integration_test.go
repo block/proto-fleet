@@ -21,6 +21,7 @@ import (
 )
 
 type retryMiner struct {
+	onRequest func(sdk.MiningGroupRequest)
 	interfaces.Miner
 	enabled        bool
 	fail           bool
@@ -44,6 +45,9 @@ func (m *retryMiner) GetMinerForCommand(context.Context, int64) (interfaces.Mine
 
 func (m *retryMiner) MiningGroups(ctx context.Context, request sdk.MiningGroupRequest) (sdk.MiningGroupResult, error) {
 	m.calls = append(m.calls, request)
+	if m.onRequest != nil {
+		m.onRequest(request)
+	}
 	if m.wait {
 		<-ctx.Done()
 		return sdk.MiningGroupResult{}, fmt.Errorf("controller call canceled: %w", ctx.Err())

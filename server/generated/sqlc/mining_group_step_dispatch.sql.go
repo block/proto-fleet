@@ -38,6 +38,9 @@ WITH previous AS MATERIALIZED (
 ), marked AS (
  UPDATE mining_group_step_dispatch tracking SET dispatch_started=TRUE,dispatch_token=$3
  FROM previous WHERE tracking.step_key=$1 AND tracking.attempt_id=$2
+ AND (NOT $4::boolean OR previous.dispatch_started
+      OR EXISTS(SELECT 1 FROM mining_group_step_dispatch d WHERE d.attempt_id=$2 AND d.dispatch_started)
+      OR EXISTS(SELECT 1 FROM device_write_attempt a WHERE a.attempt_id=$2 AND a.created_at > clock_timestamp()-INTERVAL '5 minutes'))
  RETURNING NOT previous.dispatch_started AS was_unsent
 ), missing AS (
  INSERT INTO mining_group_step_dispatch(step_key,attempt_id,dispatch_started,dispatch_token)
@@ -50,15 +53,21 @@ FROM (SELECT was_unsent FROM marked UNION ALL SELECT was_unsent FROM missing) re
 `
 
 type MarkMiningGroupStepDispatchParams struct {
-	StepKey       uuid.UUID
-	AttemptID     uuid.UUID
-	DispatchToken uuid.UUID
+	StepKey                   uuid.UUID
+	AttemptID                 uuid.UUID
+	DispatchToken             uuid.UUID
+	EnforceActivationDeadline bool
 }
 
 // Commit independently before I/O. A rollback of the binding transaction must
 // never make an attempted request look unsent. Missing history stays unknown.
 func (q *Queries) MarkMiningGroupStepDispatch(ctx context.Context, arg MarkMiningGroupStepDispatchParams) (bool, error) {
-	row := q.queryRow(ctx, q.markMiningGroupStepDispatchStmt, markMiningGroupStepDispatch, arg.StepKey, arg.AttemptID, arg.DispatchToken)
+	row := q.queryRow(ctx, q.markMiningGroupStepDispatchStmt, markMiningGroupStepDispatch,
+		arg.StepKey,
+		arg.AttemptID,
+		arg.DispatchToken,
+		arg.EnforceActivationDeadline,
+	)
 	var was_unsent bool
 	err := row.Scan(&was_unsent)
 	return was_unsent, err

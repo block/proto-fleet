@@ -241,7 +241,7 @@ function MiningGroupsForm({ deviceIdentifier, onClose, mode = "activate" }: Mini
       ]}
     >
       <div className="flex flex-col gap-4">
-        {!started && !complete && !failed && !disableBlocked ? <p>{introduction}</p> : null}
+        {!started && !complete && !disableBlocked && (!failed || ready) ? <p>{introduction}</p> : null}
         {prerequisite ? (
           <MiningGroupStatus kind={!state && allowed ? "pending" : "error"}>{prerequisite}</MiningGroupStatus>
         ) : null}

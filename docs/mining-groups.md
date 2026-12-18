@@ -20,6 +20,9 @@ controller must also meet Frigate's activation prerequisites.
 Activation preparation has a five-minute deadline from the saved operation's
 start time. Preparation retries and Fleet restarts do not reset the deadline.
 Before activation is sent, retry backoff cannot postpone the deadline check.
+The first dispatch also checks the deadline, so a late successful read cannot
+start activation after expiry. Only a failed cleanup permits retry backoff
+beyond the preparation deadline.
 At the next worker pass after expiry, Fleet ends preparation and releases its
 write reservation. Fleet does not send activation after ending preparation.
 Container pool assignments stay unchanged. A new operator request is required
@@ -265,6 +268,9 @@ activation. Return reviews use committed Default settings. Fleet reads them
 again before it accepts a return and while it verifies the transfer. If an
 eligible review has no saved settings, Fleet refreshes them on demand.
 Container-wide Return to Default selects only members of non-default groups.
+Membership is refreshed before container-wide selection and again at confirmation.
+The review token preserves the selection mode. If a selected board leaves its
+non-default group, the operator must review the required moves again.
 Unassigned inventory boards are excluded, even if offline. Explicit board
 selection can include unassigned boards for deliberate adoption. Boards already
 in Default need no transfer and do not need live inventory for that move. After a transfer
@@ -290,6 +296,7 @@ ready, choose **Wake default mining group** from the Fleet container menu.
 If activation preparation times out after stopping, mining stays paused and the dialog
 shows an error. Closing and reopening the dialog allows a new request. Each
 active status has a spinner; terminal success and failure have matching icons.
+When retry is available, the dialog shows the stop-mining warning beside the error.
 While waiting,
 known controller prerequisites produce specific guidance; unknown failures use a
 neutral retry message without exposing raw controller errors. The open dialog

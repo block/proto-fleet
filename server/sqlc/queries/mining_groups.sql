@@ -60,11 +60,11 @@ SET retry_count=CASE WHEN sqlc.arg(failed)::boolean OR s.status='blocked' THEN L
  next_reconcile_at=LEAST(clock_timestamp() +
    (CASE WHEN sqlc.arg(failed)::boolean OR s.status='blocked' THEN sqlc.arg(failure_delay_ms)::bigint
     WHEN s.status NOT IN ('pending','applying','blocked') THEN 60000 ELSE 0 END) * INTERVAL '1 millisecond',
-   -- Cap preparation backoff at the future deadline. Dispatched activation
-   -- and cleanup failures after expiry retain their normal retry schedule.
+   -- Keep unsent preparation due at its deadline, including a deadline crossed
+   -- after the cleanup check. Only an actual cleanup failure permits backoff.
    (SELECT a.created_at+INTERVAL '5 minutes' FROM device_write_attempt a
     WHERE a.attempt_id=s.attempt_id AND s.operation_kind='activate'
-      AND a.created_at+INTERVAL '5 minutes' > clock_timestamp()
+      AND NOT sqlc.arg(preparation_cleanup_failed)::boolean
       AND NOT EXISTS(SELECT 1 FROM mining_group_step_dispatch d
         WHERE d.attempt_id=a.attempt_id AND d.dispatch_started)
       AND (s.step IS NULL OR EXISTS(SELECT 1 FROM mining_group_step_dispatch d

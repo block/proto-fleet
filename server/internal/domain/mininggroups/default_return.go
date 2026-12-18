@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
@@ -112,8 +113,9 @@ type DefaultReturnReview struct {
 // Membership and revisions advance during a transfer. The confirmed settings
 // must remain unchanged across all steps, while each step uses fresh revisions.
 type defaultReturnCapture struct {
-	Boards   []sqlc.ListDefaultReturnBoardsRow `json:"boards"`
-	Settings string                            `json:"settings"`
+	ContainerSelection bool                              `json:"container_selection"`
+	Boards             []sqlc.ListDefaultReturnBoardsRow `json:"boards"`
+	Settings           string                            `json:"settings"`
 }
 
 func digest(value any) (string, error) {
@@ -224,7 +226,12 @@ func (s *Service) ReviewReturnToDefault(ctx context.Context, identifier string, 
 	}
 	var containerState *State
 	if identifier != "" {
-		state, err := s.defaultReturnReviewState(ctx, info.OrganizationID, info.UserID, identifier)
+		var state State
+		if containerSelection {
+			state, err = s.GetState(ctx, identifier)
+		} else {
+			state, err = s.defaultReturnReviewState(ctx, info.OrganizationID, info.UserID, identifier)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -269,7 +276,7 @@ func (s *Service) ReviewReturnToDefault(ctx context.Context, identifier string, 
 				return nil, fleeterror.NewFailedPreconditionError("Reconnect the controller and refresh its mining-group state.")
 			}
 		}
-		if slices.ContainsFunc(selection, func(board sqlc.ListDefaultReturnBoardsRow) bool {
+		if !containerSelection && slices.ContainsFunc(selection, func(board sqlc.ListDefaultReturnBoardsRow) bool {
 			return board.ClientID == 0 && !needsMove(state.Observed, board.MacAddress)
 		}) {
 			// Refresh before excluding cached Default or unassigned membership.
@@ -310,7 +317,7 @@ func (s *Service) ReviewReturnToDefault(ctx context.Context, identifier string, 
 	for i, selection := range selections {
 		reads.Go(func() error {
 			state := selection.state
-			review, err := s.reviewDefaultReturn(readCtx, s.queries, info.UserID, state.Record, state.Observed, selection.ids, nil)
+			review, err := s.reviewDefaultReturn(readCtx, s.queries, info.UserID, state.Record, state.Observed, selection.ids, containerSelection, nil)
 			if errors.Is(err, errDefaultReviewSettingsMissing) {
 				// A return can become eligible just after ownership cleanup, before
 				// the idle observation worker records Default settings. Refresh under
@@ -331,7 +338,7 @@ func (s *Service) ReviewReturnToDefault(ctx context.Context, identifier string, 
 				if len(remaining) == 0 {
 					return nil
 				}
-				review, err = s.reviewDefaultReturn(readCtx, s.queries, info.UserID, state.Record, state.Observed, remaining, nil)
+				review, err = s.reviewDefaultReturn(readCtx, s.queries, info.UserID, state.Record, state.Observed, remaining, containerSelection, nil)
 				if errors.Is(err, errDefaultReviewSettingsMissing) {
 					err = nil
 				}
@@ -366,7 +373,7 @@ func (s *Service) ReviewReturnToDefault(ctx context.Context, identifier string, 
 	return reviews, nil
 }
 
-func (s *Service) reviewDefaultReturn(ctx context.Context, q sqlc.Querier, userID int64, row sqlc.ContainerMiningGroupState, observed sdk.MiningGroupResult, ids []int64, readDefault func() (sdk.MiningGroup, error)) (DefaultReturnReview, error) {
+func (s *Service) reviewDefaultReturn(ctx context.Context, q sqlc.Querier, userID int64, row sqlc.ContainerMiningGroupState, observed sdk.MiningGroupResult, ids []int64, containerSelection bool, readDefault func() (sdk.MiningGroup, error)) (DefaultReturnReview, error) {
 	target, err := q.GetPoolEquipmentDevice(ctx, sqlc.GetPoolEquipmentDeviceParams{OrgID: row.OrganizationID, ID: row.DeviceID})
 	if err != nil {
 		return DefaultReturnReview{}, err
@@ -433,7 +440,19 @@ func (s *Service) reviewDefaultReturn(ctx context.Context, q sqlc.Querier, userI
 	if err != nil {
 		return review, err
 	}
-	review.Token, err = digest(defaultReturnCapture{Boards: review.Boards, Settings: settings})
+	if containerSelection {
+		for _, board := range review.Boards {
+			if !slices.ContainsFunc(observed.Groups, func(group sdk.MiningGroup) bool {
+				return group.ID != "default" && slices.Contains(group.MACs, board.MacAddress)
+			}) {
+				return review, fleeterror.NewFailedPreconditionError("Mining-group membership changed. Review the required moves again.")
+			}
+		}
+	}
+	review.Token, err = digest(defaultReturnCapture{Boards: review.Boards, Settings: settings, ContainerSelection: containerSelection})
+	if containerSelection && err == nil {
+		review.Token = "container:" + review.Token
+	}
 	return review, err
 }
 
@@ -524,6 +543,12 @@ func (s *Service) ReturnToDefault(ctx context.Context, identifier, token, reques
 	if err := authorize(ctx, s.queries, info.UserID, info.OrganizationID, target.SiteID, authz.PermMinerUpdatePools, authz.PermMinerStartMining, authz.PermMinerStopMining); err != nil {
 		return uuid.Nil, err
 	}
+	containerSelection := strings.HasPrefix(token, "container:")
+	if containerSelection {
+		if _, err := s.GetState(ctx, identifier); err != nil {
+			return uuid.Nil, err
+		}
+	}
 	current, currentErr := s.readReviewedDefault(ctx, target.ID)
 	err = s.writes.BeginPoolWorkflow(ctx, info.OrganizationID, target.ID, func(ctx context.Context, q sqlc.Querier, attempt uuid.UUID, epoch int64) error {
 		if done, err := replay(q); err != nil {
@@ -539,7 +564,7 @@ func (s *Service) ReturnToDefault(ctx context.Context, identifier, token, reques
 		if err := decode(row.Observed, &observed); err != nil {
 			return err
 		}
-		review, err := s.reviewDefaultReturn(ctx, q, info.UserID, row, observed, ids, func() (sdk.MiningGroup, error) {
+		review, err := s.reviewDefaultReturn(ctx, q, info.UserID, row, observed, ids, containerSelection, func() (sdk.MiningGroup, error) {
 			return current, currentErr
 		})
 		if err != nil {
@@ -555,7 +580,7 @@ func (s *Service) ReturnToDefault(ctx context.Context, identifier, token, reques
 		if err != nil {
 			return err
 		}
-		capture, err := encode(defaultReturnCapture{Boards: review.Boards, Settings: settings})
+		capture, err := encode(defaultReturnCapture{Boards: review.Boards, Settings: settings, ContainerSelection: containerSelection})
 		if err != nil {
 			return err
 		}
@@ -740,6 +765,9 @@ func (s *Service) reconcileDefaultReturn(ctx context.Context, q sqlc.Querier, ro
 	// One source group per transfer; unrelated siblings are never included.
 	for _, board := range capture.Boards {
 		source := membership[board.MacAddress]
+		if capture.ContainerSelection && source.ID == "" {
+			return s.finishDefaultReturn(ctx, q, row, false, "Mining-group membership changed. Review the required moves again.")
+		}
 		if source.ID == "default" {
 			continue
 		}

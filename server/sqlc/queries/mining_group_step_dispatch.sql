@@ -11,6 +11,9 @@ WITH previous AS MATERIALIZED (
 ), marked AS (
  UPDATE mining_group_step_dispatch tracking SET dispatch_started=TRUE,dispatch_token=$3
  FROM previous WHERE tracking.step_key=$1 AND tracking.attempt_id=$2
+ AND (NOT sqlc.arg(enforce_activation_deadline)::boolean OR previous.dispatch_started
+      OR EXISTS(SELECT 1 FROM mining_group_step_dispatch d WHERE d.attempt_id=$2 AND d.dispatch_started)
+      OR EXISTS(SELECT 1 FROM device_write_attempt a WHERE a.attempt_id=$2 AND a.created_at > clock_timestamp()-INTERVAL '5 minutes'))
  RETURNING NOT previous.dispatch_started AS was_unsent
 ), missing AS (
  INSERT INTO mining_group_step_dispatch(step_key,attempt_id,dispatch_started,dispatch_token)
