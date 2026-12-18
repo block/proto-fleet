@@ -3,10 +3,10 @@
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0543"
-ignoreUntil = 2026-12-18
+ignoreUntil = 2027-01-15
 reason = """
-RustSec marks chrono as unmaintained and lists no fixed version. ASIC-rs \
-pulls it in through the Antminer, Braiins, and WhatsMiner firmware crates. \
-ASIC-rs 0.8.10 still depends on it. Recheck for an ASIC-rs release that \
-replaces chrono before renewing this exception.
+RustSec marks chrono as unmaintained and lists no fixed version. The \
+Antminer, Braiins, and WhatsMiner firmware crates in ASIC-rs 0.5.4 still \
+require chrono. ASIC-rs 0.8.11 replaced it with jiff in a breaking change. \
+Recheck the 0.5.x releases and the driver migration before renewal.
 """
