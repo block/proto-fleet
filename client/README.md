@@ -99,7 +99,9 @@ a saved operator configuration sort last. Filtering and sorting apply before
 pagination and are saved with Fleet views. These controls require pool-read
 and inventory-read access. With this filter active, bulk selection stays on
 the displayed page. Bulk rename and worker-name updates require another sort.
-Pool URL parameters are ignored without the required access. Catalog choices
+If a saved view or URL has a Pool Config filter without the required access,
+Fleet blocks the list and its actions until the operator explicitly clears the
+filter. Unavailable pool sorting falls back to name order. Catalog choices
 refresh automatically after a failed load. CSV export is unavailable with this
 filter or sort; both desktop and mobile export controls are hidden.
 

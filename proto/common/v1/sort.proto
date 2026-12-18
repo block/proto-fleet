@@ -54,8 +54,8 @@ enum SortDirection {
 
 // Configuration for sorting list results
 message SortConfig {
-  // Field to sort by
-  SortField field = 1 [(buf.validate.field).enum.defined_only = true];
+  // Pool configuration sorting is supported only by ListInventory, which uses InventorySort.
+  SortField field = 1 [(buf.validate.field).enum = {defined_only: true, not_in: [16]}];
   // Direction to sort
   SortDirection direction = 2 [(buf.validate.field).enum.defined_only = true];
 }
