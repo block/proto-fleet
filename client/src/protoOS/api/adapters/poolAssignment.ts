@@ -5,7 +5,7 @@ export interface PoolAssignmentTarget {
   macs: string[];
   /** Require enabled mining groups and no existing membership for any selected board. */
   unassignedOnly?: boolean;
-  /** Exact board sets captured when the operator selects whole modules. */
+  /** Full board sets for each module, even when the operator selects only some boards in module details. */
   modules?: string[][];
 }
 export interface AssignmentPool {

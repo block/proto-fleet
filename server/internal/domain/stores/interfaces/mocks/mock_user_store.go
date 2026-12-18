@@ -273,18 +273,18 @@ func (mr *MockUserManagementStoreMockRecorder) CreateUserOrganizationRole(ctx, u
 }
 
 // GetActiveUserRoleNameForUpdate mocks base method.
-func (m *MockUserManagementStore) GetActiveUserRoleNameForUpdate(ctx context.Context, userID, organizationID int64) (string, error) {
+func (m *MockUserManagementStore) GetActiveUserRoleNameForUpdate(ctx context.Context, callerID, targetID, organizationID int64) (string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetActiveUserRoleNameForUpdate", ctx, userID, organizationID)
+	ret := m.ctrl.Call(m, "GetActiveUserRoleNameForUpdate", ctx, callerID, targetID, organizationID)
 	ret0, _ := ret[0].(string)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // GetActiveUserRoleNameForUpdate indicates an expected call of GetActiveUserRoleNameForUpdate.
-func (mr *MockUserManagementStoreMockRecorder) GetActiveUserRoleNameForUpdate(ctx, userID, organizationID any) *gomock.Call {
+func (mr *MockUserManagementStoreMockRecorder) GetActiveUserRoleNameForUpdate(ctx, callerID, targetID, organizationID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetActiveUserRoleNameForUpdate", reflect.TypeOf((*MockUserManagementStore)(nil).GetActiveUserRoleNameForUpdate), ctx, userID, organizationID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetActiveUserRoleNameForUpdate", reflect.TypeOf((*MockUserManagementStore)(nil).GetActiveUserRoleNameForUpdate), ctx, callerID, targetID, organizationID)
 }
 
 // GetBuiltinRoleForOrg mocks base method.

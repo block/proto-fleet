@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
@@ -76,7 +77,8 @@ func reviewDefaultReturn(t *testing.T, ctx context.Context, f retryFixture, ids 
 	require.NoError(t, err)
 	require.Len(t, reviews, 1)
 	require.Empty(t, reviews[0].BlockedReason)
-	require.Len(t, reviews[0].Token, 64)
+	require.Equal(t, len(ids) == 0, strings.HasPrefix(reviews[0].Token, "container:"))
+	require.Len(t, strings.TrimPrefix(reviews[0].Token, "container:"), 64)
 	return reviews[0]
 }
 

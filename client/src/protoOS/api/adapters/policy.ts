@@ -37,6 +37,7 @@ const HASHBOARD_ACTION_CAPABILITY: Record<HashboardAction, EmbeddedCapability> =
   isolate: "mining",
   clearIsolation: "mining",
   identify: "identify",
+  stopIdentify: "identify",
 };
 
 /** True when the policy allows the hashboard action. No policy allows every action. */

@@ -8,8 +8,11 @@ import (
 	"sync/atomic"
 	"testing"
 
+	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestTankMiningVerifiesContainerIdentityBeforeWriting(t *testing.T) {
@@ -333,6 +336,41 @@ func TestTankMiningSkipsUnoccupiedSlotsWithResidualBoards(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, dev.SetTankMining(t.Context(), sdk.TankMiningRequest{Positions: []int32{1}, Mining: &mining}))
 			require.Equal(t, 1, writes)
+		})
+	}
+}
+
+func TestModuleMiningRefusesGroupModeBeforeBoardWrite(t *testing.T) {
+	for _, scenario := range []string{"enabled", "unavailable", "missing capability"} {
+		t.Run(scenario, func(t *testing.T) {
+			var otherCalls atomic.Int32
+			srv := newTankGRPCFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/v2/system/info" {
+					_, _ = w.Write([]byte(`{"info":{"id":"ct1","model":"CT1"}}`))
+					return
+				}
+				otherCalls.Add(1)
+				w.WriteHeader(http.StatusInternalServerError)
+			}))
+			srv.groupCapability = func() (*mdk.GetMiningGroupCapabilityResponse, error) {
+				if scenario == "unavailable" {
+					return nil, status.Error(codes.Unavailable, "mode unavailable")
+				}
+				if scenario == "missing capability" {
+					return &mdk.GetMiningGroupCapabilityResponse{}, nil
+				}
+				return &mdk.GetMiningGroupCapabilityResponse{Capability: &mdk.MiningGroupCapability{Enabled: true}}, nil
+			}
+			u, err := url.Parse(srv.URL)
+			require.NoError(t, err)
+			port, err := sdk.ParsePort(u.Port())
+			require.NoError(t, err)
+			dev, err := newTankTestDevice(t, "ct1", sdk.DeviceInfo{SerialNumber: "ct1", Host: u.Hostname(), Port: 8080, RPCPort: port, URLScheme: u.Scheme})
+			require.NoError(t, err)
+			err = dev.SetModuleMining(t.Context(), sdk.ModuleMiningRequest{Mining: new(false), Modules: []sdk.ModuleMiningTarget{{Tank: 1, Module: 1, ReportedID: "module-a"}}})
+			require.Error(t, err)
+			require.Equal(t, sdk.WriteNotDispatched, sdk.WriteEvidence(err).GetReason())
+			require.Zero(t, otherCalls.Load(), "mode refusal must precede board mutations")
 		})
 	}
 }

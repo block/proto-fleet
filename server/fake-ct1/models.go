@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -419,7 +420,7 @@ func (s *ContainerState) BoardCount() int { return len(s.boardsByMAC) }
 // findBoard resolves a board by MAC address (CT1) or serial number (R2).
 // Caller must hold at least a read lock.
 func (s *ContainerState) findBoard(identifier string) *Hashboard {
-	if b, ok := s.boardsByMAC[identifier]; ok {
+	if b, ok := s.boardsByMAC[strings.ToUpper(identifier)]; ok {
 		return b
 	}
 	return s.boardsBySerial[identifier]

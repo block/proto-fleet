@@ -10,6 +10,7 @@ const activeSiteMock = vi.hoisted(() => ({ current: { kind: "all" } as { kind: s
 
 vi.mock("@/protoFleet/store", () => ({
   usePermissions: () => permissionsMock.current,
+  useRole: () => "ADMIN",
 }));
 
 vi.mock("@/protoFleet/routing/useActiveSite", () => ({

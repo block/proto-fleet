@@ -49,6 +49,7 @@ describe("applyAdapterPolicy", () => {
     const { view } = policed();
     expect(present(view)).toEqual([]);
     await expect(view.runHashboardAction!("identify", ["aa"])).rejects.toThrow("not allowed");
+    await expect(view.runHashboardAction!("stopIdentify", ["aa"])).rejects.toThrow("not allowed");
     expect(view.commands).toMatchObject({
       startStop: "unsupported",
       locate: "unsupported",
@@ -96,7 +97,9 @@ describe("applyAdapterPolicy", () => {
     const { adapter, view } = policed("identify");
     await expect(view.runHashboardAction!("start", ["aa"])).rejects.toThrow("not allowed");
     await view.runHashboardAction!("identify", ["aa"]);
-    expect(adapter.runHashboardAction).toHaveBeenCalledTimes(1);
+    await view.runHashboardAction!("stopIdentify", ["aa"]);
+    expect(adapter.runHashboardAction).toHaveBeenCalledTimes(2);
+    expect(adapter.runHashboardAction).toHaveBeenCalledWith("stopIdentify", ["aa"], undefined);
     expect(adapter.runHashboardAction).toHaveBeenCalledWith("identify", ["aa"], undefined);
   });
 

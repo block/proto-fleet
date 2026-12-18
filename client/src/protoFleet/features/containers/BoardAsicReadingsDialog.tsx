@@ -11,7 +11,7 @@ import Modal from "@/shared/components/Modal";
 import Stats from "@/shared/components/Stats";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { useNow } from "@/shared/hooks/useNow";
-import { containerAsicPlacement } from "@/shared/utils/containerAsicLayout";
+import { CONTAINER_HASHBOARD_SIZE, containerAsicPlacement } from "@/shared/utils/containerAsicLayout";
 import { convertCtoF, formatHashrateOrDash } from "@/shared/utils/telemetryFormat";
 
 // The controller samples about once per second.
@@ -117,7 +117,7 @@ export default function BoardAsicReadingsDialog({
               ]}
             />
             {cells.length ? (
-              <AsicTablePreview asics={cells} rowHeight={16} />
+              <AsicTablePreview asics={cells} minSize={CONTAINER_HASHBOARD_SIZE} rowHeight={16} />
             ) : (
               <p className="text-300 text-text-primary-70">The controller has not reported ASIC positions.</p>
             )}

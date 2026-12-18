@@ -1,6 +1,7 @@
 import type { HashboardLayout } from "./types";
 import { type AsicData, getAsicName, getContainerAsicLabel } from "@/protoOS/store";
 import type { ModuleModel } from "@/protoOS/store/contract";
+import { CONTAINER_HASHBOARD_SIZE } from "@/shared/utils/containerAsicLayout";
 import { getRowLabel } from "@/shared/utils/utility";
 
 /** Position-based serpentine label, or "" when the ASIC has no grid position. */
@@ -68,6 +69,7 @@ export const CONTAINER_MODULE_LAYOUT: HashboardLayout = {
     },
   },
   grid: {
+    minSize: CONTAINER_HASHBOARD_SIZE,
     frame: "asic-table-grid flex w-full flex-col",
     row: "asic-table-row shrink-0 gap-0.5",
     rowClass: (row) => (row > 0 && row % 2 === 0 ? "asic-table-bank-start" : ""),

@@ -385,6 +385,7 @@ const rpcTable: [
     { range: { start: "2026-09-16T00:00:00Z", end: "2026-09-16T01:00:00Z" }, limit: 100, result: "error" },
     (c) => c.systemServiceListAuditEvents!({ ...range, limit: 100, result: "error" }),
   ],
+  ["miningServiceListIsolation", "mdk.v2.MiningService/ListIsolation", {}, (c) => c.miningServiceListIsolation()],
   ["miningServiceGetMiningStatus", "mdk.v2.MiningService/GetMiningStatus", {}, (c) => c.miningServiceGetMiningStatus()],
   ["miningServiceGetTargetPower", "mdk.v2.MiningService/GetTargetPower", {}, (c) => c.miningServiceGetTargetPower()],
   [

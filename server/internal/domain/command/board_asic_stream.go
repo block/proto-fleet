@@ -9,6 +9,7 @@ import (
 	containerpb "github.com/block/proto-fleet/server/generated/grpc/containers/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
+	"github.com/block/proto-fleet/server/internal/domain/hostedaccounts"
 	"github.com/block/proto-fleet/server/internal/domain/session"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
@@ -67,6 +68,9 @@ func (s *Service) StreamBoardASICReadings(ctx context.Context, target BoardIdent
 			return sqlc.ListBoardIdentifyTargetsRow{}, err
 		}
 		row := rows[0]
+		if _, selected := hostedaccounts.RequestAccountID(ctx); selected {
+			return sqlc.ListBoardIdentifyTargetsRow{}, fleeterror.NewForbiddenError("account ASIC readings require the snapshot endpoint")
+		}
 		if err := authorize(ctx, boardIdentifySite(row)); err != nil {
 			return sqlc.ListBoardIdentifyTargetsRow{}, err
 		}

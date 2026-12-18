@@ -73,6 +73,11 @@ func (h *Handler) ListInventory(ctx context.Context, req *connect.Request[pb.Lis
 	if err != nil {
 		return nil, err
 	}
+	if len(req.Msg.PoolConfigurationIds) > 0 || req.Msg.Sort == pb.InventorySort_INVENTORY_SORT_POOL_CONFIGURATION {
+		if _, err := middleware.RequirePermission(ctx, authz.PermPoolRead, authz.ResourceContext{}); err != nil {
+			return nil, err
+		}
+	}
 	if req.Msg.View == pb.InventoryView_INVENTORY_VIEW_EQUIPMENT_GROUPS {
 		orgWide, sites, scopeErr := middleware.SiteScopeForPermission(ctx, authz.PermRackRead)
 		if scopeErr != nil {

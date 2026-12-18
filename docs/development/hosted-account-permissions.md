@@ -6,14 +6,14 @@ bits; changing a label does not change authorization.
 
 ## Capabilities and roles
 
-| Bit | Server capability | Client label               | Meaning                                                                                                                                                                               |
-| --- | ----------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | `View`            | View account data          | Read the selected account's permitted data. Authentication method also limits which endpoints can be called.                                                                          |
-| 2   | `ManagePools`     | Manage pool configurations | Create, revise and archive saved pool configurations.                                                                                                                                 |
-| 4   | `ChangePools`     | Change pools               | Apply shared configurations to currently owned miners or installed module boards using a Fleet session and current login password.                                                                       |
-| 8   | `ManageMembers`   | Manage memberships         | Manage the account's team, invitations and explicit ancestor grants; also rename the account and manage site policy within the permitted scope.                                       |
+| Bit | Server capability | Client label               | Meaning                                                                                                                                                                                                                |
+| --- | ----------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `View`            | View account data          | Read the selected account's permitted data. Authentication method also limits which endpoints can be called.                                                                                                           |
+| 2   | `ManagePools`     | Manage pool configurations | Create, revise and archive saved pool configurations.                                                                                                                                                                  |
+| 4   | `ChangePools`     | Change pools               | Apply shared configurations to currently owned miners or installed module boards using a Fleet session and current login password.                                                                                     |
+| 8   | `ManageMembers`   | Manage memberships         | Manage the account's team, invitations and explicit ancestor grants; also rename the account and manage site policy within the permitted scope.                                                                        |
 | 16  | `Delegate`        | Allocate and recall assets | Manage permitted child accounts and reporting allocations. Customer administrators allocate directly held miners or hashboards (including module selections) to subclients and recall those allocations to the parent. |
-| 32  | `GenerateReports` | Generate ad hoc reports    | Generate saved operational analyses. This also requires direct account-administrator membership; host preview cannot generate.                                                        |
+| 32  | `GenerateReports` | Generate ad hoc reports    | Generate saved operational analyses. This also requires direct account-administrator membership; host preview cannot generate.                                                                                         |
 
 Viewer supplies bit 1, Pool operator supplies bits 1, 2 and 4, and Account
 administrator supplies all six bits. Effective capabilities combine direct
@@ -224,18 +224,18 @@ The following names are methods on `HostedAccountService`. A capability is
 necessary but does not replace live account, site or resource authorization.
 Host recovery and direct-parent management paths have additional checks.
 
-| Endpoints                                                                                      | Required capability                                                    | Fleet session                    | Account API key                            |
-| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------- | ------------------------------------------ |
-| `GetAccount`, `GetSitePolicy`                                                                  | `View`                                                                 | Yes                              | Yes, for the key's selected target account |
-| `GetAccountDashboard`, `GetAccountMiningSummary`, `ListAccountAssets`, `GetAccountAssetDetail` | `View`                                                                 | Yes                              | No                                         |
-| `ListAccountActivities`, `ExportAccountActivities`                                             | `View`                                                                 | Yes                              | No                                         |
-| `AssignAccountAssets`, `ReplaceAccountHashboard`                                                                          | `Delegate`                                                             | Yes                              | No                                         |
-| `ListChildren`, `CreateAccount`, `ConfigureAccount`                                            | `Delegate` or checked host management authority                        | Yes                              | No                                         |
-| `RenameAccount`, `ListMembers`, `SetMemberRole`, `RevokeMember`                                | `ManageMembers`                                                        | Yes                              | No                                         |
-| `ListAncestorGrants`, `SetAncestorGrant`, `RevokeAncestorGrant`, `SetSitePolicy`               | `ManageMembers`, with checked host/parent alternatives where supported | Yes                              | No                                         |
-| `ListInvitations`, `CreateInvitation`, `RevokeInvitation`                                      | `ManageMembers`                                                        | Yes                              | No                                         |
-| `CreateAccountKey`, `ListAccountKeys`, `RevokeAccountKey`                                      | `View`, with issuer/administrator restrictions                         | Yes                              | No                                         |
-| `ListAccounts`                                                                                 | Live identity and account discovery authority                          | Yes                              | No                                         |
+| Endpoints                                                                                                              | Required capability                                                    | Fleet session | Account API key                            |
+| ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------- | ------------------------------------------ |
+| `GetAccount`, `GetSitePolicy`                                                                                          | `View`                                                                 | Yes           | Yes, for the key's selected target account |
+| `GetAccountDashboard`, `GetAccountMiningSummary`, `ListAccountAssets`, `GetAccountAssetDetail`, `GetAccountModuleView` | `View`                                                                 | Yes           | No                                         |
+| `ListAccountActivities`, `ExportAccountActivities`                                                                     | `View`                                                                 | Yes           | No                                         |
+| `AssignAccountAssets`, `ReplaceAccountHashboard`                                                                       | `Delegate`                                                             | Yes           | No                                         |
+| `ListChildren`, `CreateAccount`, `ConfigureAccount`                                                                    | `Delegate` or checked host management authority                        | Yes           | No                                         |
+| `RenameAccount`, `ListMembers`, `SetMemberRole`, `RevokeMember`                                                        | `ManageMembers`                                                        | Yes           | No                                         |
+| `ListAncestorGrants`, `SetAncestorGrant`, `RevokeAncestorGrant`, `SetSitePolicy`                                       | `ManageMembers`, with checked host/parent alternatives where supported | Yes           | No                                         |
+| `ListInvitations`, `CreateInvitation`, `RevokeInvitation`                                                              | `ManageMembers`                                                        | Yes           | No                                         |
+| `CreateAccountKey`, `ListAccountKeys`, `RevokeAccountKey`                                                              | `View`, with issuer/administrator restrictions                         | Yes           | No                                         |
+| `ListAccounts`                                                                                                         | Live identity and account discovery authority                          | Yes           | No                                         |
 
 Account keys therefore do **not** provide dashboard, inventory, historical or
 activity reporting, even when their `View` bit is set. Organization API keys
@@ -381,3 +381,26 @@ access is rechecked before each downloaded chunk. Host drafts, setup, actor IDs
 and delivery evidence are excluded from client responses. Existing general ticket
 submission is unchanged; representative records do not independently enable
 contractual ticket or S3 workflows.
+
+## ASIC snapshots
+
+The account module view polls `HostedAccountService.GetAccountBoardASICReadings`
+with the selected account header. Each request requires a Fleet session, live
+View access, current board allocation, the expected installation, and the
+account's site policy. Host read permissions also apply when a host operator
+reads through an account.
+
+The server resolves the board's controller and MAC address. It checks access
+again at dispatch, then reads only `GET /api/v2/hashboards/{mac}/asics` through
+the existing REST proxy transport. Remote controllers use the Fleet Node HTTP
+relay; local controllers use the direct HTTP transport. The general raw proxy
+remains unavailable in account workspaces. Responses contain normalized ASIC
+readings and layout; controller debug fields are excluded.
+
+ProtoOS module and board views use the shared polling hook. Recurring reads run
+ten seconds after the preceding request completes and pause while the page is
+hidden. The account source resolves installations once per poll and reads selected
+boards sequentially. These snapshots
+do not hold command-stream slots and are not stored in Fleet. The controller's
+snapshot response does not include a sample timestamp, so Fleet does not
+present a request time as a measurement time.

@@ -73,6 +73,7 @@ import type {
   V2ListContainerPlantAlarmEpisodesResponse,
   V2ListContainerPlantEventsResponse,
   V2ListFirmwareUpdatesResponse,
+  V2ListIsolationResponse,
   V2ListMiningGroupMembershipsResponse,
   V2ListMiningGroupPoolsResponse,
   V2ListMiningGroupsResponse,
@@ -277,6 +278,7 @@ export interface MdkV2Client {
     data: { scope: MiningScope },
     params?: AdapterRequestOptions,
   ): HttpResponse<V2StopMiningScopedResponse>;
+  miningServiceListIsolation(params?: AdapterRequestOptions): HttpResponse<V2ListIsolationResponse>;
   miningServiceSetIsolation(
     data: { scope: MiningScope; isolated: boolean },
     params?: AdapterRequestOptions,
@@ -765,6 +767,7 @@ export const createMdkV2Client = (transport: Transport, plantHistoryTransport = 
       unary(transport, mining.clearPowerTargetScoped, data, params),
     miningServiceStartMiningScoped: (data, params) => unary(transport, mining.startMiningScoped, data, params),
     miningServiceStopMiningScoped: (data, params) => unary(transport, mining.stopMiningScoped, data, params),
+    miningServiceListIsolation: (params) => unary(transport, mining.listIsolation, {}, params),
     miningServiceSetIsolation: (data, params) => unary(transport, mining.setIsolation, data, params),
     miningServiceListModuleVoltageSettings: (params) => unary(transport, mining.listModuleVoltageSettings, {}, params),
     miningServiceSetModuleFixedVoltage: ({ moduleId }, data, params) =>

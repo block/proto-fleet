@@ -143,10 +143,11 @@ FROM pool_configuration_operation_target t WHERE l.operation_id=t.operation_id A
 -- name: ListVisiblePoolLifecycleTransitions :many
 -- Retirement ends current intent even when it retains the automatic operation
 -- ID for history. Only retirements newer than the policy suppress its display.
-SELECT l.*,COALESCE(c.name,'')::text AS configuration_name,
+SELECT l.*,COALESCE(c.name,'')::text AS configuration_name,COALESCE(w.status,'')::text AS physical_attempt_status,
  COALESCE(NULLIF(l.target_kind,''),CASE WHEN l.asset_kind=7 THEN 'hashboard_installation' ELSE 'device' END)::text AS display_kind,
  COALESCE(NULLIF(l.target_id,0),CASE WHEN l.asset_kind=7 THEN i.id ELSE l.device_id END)::bigint AS display_id
 FROM pool_lifecycle_transition l
+LEFT JOIN device_write_attempt w ON w.attempt_id=l.physical_attempt_id
 LEFT JOIN pool_configuration c ON c.organization_id=l.organization_id AND c.configuration_id=l.configuration_id
 LEFT JOIN hashboard_installation i ON l.asset_kind=7 AND i.hashboard_id=l.asset_id AND i.device_id=l.device_id AND i.removed_at IS NULL
 LEFT JOIN hosted_account_asset owner ON owner.organization_id=l.organization_id AND owner.kind=l.asset_kind AND owner.asset_id=l.asset_id

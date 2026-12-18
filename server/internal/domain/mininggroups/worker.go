@@ -201,6 +201,9 @@ func (s *Service) Reconcile(ctx context.Context, orgID, deviceID int64, identifi
 	if !active(initial.Status) {
 		return nil
 	}
+	if ended, err := s.expireActivation(ctx, initial); ended || err != nil {
+		return err
+	}
 	attempt, err := s.writes.ResumeWorkflow(ctx, orgID, deviceID, initial.AttemptID.UUID)
 	if err != nil {
 		return err
@@ -240,6 +243,9 @@ func (s *Service) Reconcile(ctx context.Context, orgID, deviceID int64, identifi
 			target, err := q.LockContainerCommandTarget(ctx, sqlc.LockContainerCommandTargetParams{OrgID: orgID, DeviceIdentifier: identifier})
 			if err != nil {
 				return err
+			}
+			if row.OperationKind == operationMining {
+				return s.reconcileMining(ctx, q, row)
 			}
 			permission := authz.PermMinerUpdatePools
 			if row.OperationKind == operationActivate {
@@ -502,7 +508,7 @@ func (s *Service) plannerSnapshot(ctx context.Context, q sqlc.Querier, row sqlc.
 			}
 			configured = poolsMatch(g.Pools, pools)
 		}
-		snapshot.Groups = append(snapshot.Groups, Group{ID: g.ID, Revision: g.Revision, ConfigRevision: b.ConfigID, Managed: managed, Configured: configured, Inherited: b.Inherited, Mining: g.Mining, CustomPolicy: g.CustomPolicy, Members: g.MACs})
+		snapshot.Groups = append(snapshot.Groups, Group{ID: g.ID, Revision: g.Revision, ConfigRevision: b.ConfigID, Managed: managed, Configured: configured, Inherited: b.Inherited, Paused: b.Paused, Mining: g.Mining, CustomPolicy: g.CustomPolicy, Members: g.MACs})
 	}
 	return snapshot, nil
 }
@@ -641,7 +647,7 @@ func (s *Service) apply(ctx context.Context, q sqlc.Querier, row sqlc.ContainerM
 		if response.Group == nil || response.Group.ID != request.GroupID {
 			return s.block(ctx, q, row, "Waiting for a valid pool configuration receipt")
 		}
-		bindings[request.GroupID] = binding{ConfigID: step.ConfigID, Configured: true}
+		bindings[request.GroupID] = binding{ConfigID: step.ConfigID, Configured: true, Paused: bindings[request.GroupID].Paused}
 		if !poolconfigurations.IsClearedPoolIntent(step.ConfigID) && poolsMatch(response.Group.Pools, request.Pools) {
 			if err := q.RetainAppliedPoolGroupIntents(ctx, sqlc.RetainAppliedPoolGroupIntentsParams{OrganizationID: row.OrganizationID, PhysicalAttemptID: row.AttemptID, GroupSnapshotID: sql.NullString{String: step.ConfigID, Valid: true}, MacAddresses: response.Group.MACs}); err != nil {
 				return err
@@ -702,7 +708,7 @@ func (s *Service) completeWithMessage(ctx context.Context, q sqlc.Querier, row s
 	if err := q.FinishPoolGroupAttempt(ctx, sqlc.FinishPoolGroupAttemptParams{OrganizationID: row.OrganizationID, PhysicalAttemptID: row.AttemptID, State: "verified"}); err != nil {
 		return err
 	}
-	if err := recordOutcomeActivity(ctx, q, row, "completed"); err != nil {
+	if err := recordOutcomeActivity(ctx, q, row, auditOutcomeCompleted); err != nil {
 		return err
 	}
 	if err := devicewrite.CompleteWorkflow(ctx, q, row.AttemptID.UUID); err != nil {
@@ -780,7 +786,7 @@ func (s *Service) failOperation(ctx context.Context, q sqlc.Querier, row sqlc.Co
 
 func (s *Service) validateStepBoards(ctx context.Context, q sqlc.Querier, row sqlc.ContainerMiningGroupState, affected []string) error {
 	if row.OperationKind == operationReturnDefault {
-		_, err := s.validateDefaultReturn(ctx, q, row)
+		_, err := s.validateDefaultReturn(ctx, q, row, affected)
 		return err
 	}
 	_, err := s.liveIntent(ctx, q, row, affected)

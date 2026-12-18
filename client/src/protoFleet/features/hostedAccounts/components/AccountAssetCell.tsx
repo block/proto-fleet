@@ -4,9 +4,11 @@ import { type AssetColumn, assetKindLabel, assetName } from "./accountAssetColum
 import { EntityKind, InventoryItemSchema } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
 import { type AccountAsset, MiningAssetKind } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import { InventoryCell } from "@/protoFleet/features/containers/InventoryCell";
+import { ModuleStatus } from "@/protoFleet/features/containers/ModuleStatus";
 import { MinerMetricValue } from "@/protoFleet/features/fleetManagement/components/MinerList/MinerMeasurement";
 import { BoardPoolConfigurationCell } from "@/protoFleet/features/poolConfigurations/BoardPoolConfigurationCell";
 import { PoolConfigurationCell } from "@/protoFleet/features/poolConfigurations/PoolConfigurationCell";
+import { PoolRecoveryStatus } from "@/protoFleet/features/poolConfigurations/PoolRecoveryStatus";
 import { useTemperatureUnit } from "@/protoFleet/store";
 import StatusCircle from "@/shared/components/StatusCircle";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
@@ -39,6 +41,15 @@ export function AccountAssetCell({ asset, column }: { asset: AccountAsset; colum
     );
   if (asset.kind !== MiningAssetKind.MODULE) {
     switch (column) {
+      case "status":
+        return (
+          <PoolRecoveryStatus
+            deviceId={asset.kind === MiningAssetKind.MINER ? asset.id : undefined}
+            hashboardId={asset.kind === MiningAssetKind.HASHBOARD ? asset.id : undefined}
+          >
+            <ModuleStatus state={asset.state} />
+          </PoolRecoveryStatus>
+        );
       case "name":
         return (
           <span className="block truncate text-left" title={assetName(asset)}>

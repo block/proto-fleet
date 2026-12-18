@@ -30,6 +30,6 @@ export const useResetDeviceStateOnMinerChange = (minerKey: string) => {
   const lastKey = useRef<string | null>(null);
   if (minerKey && lastKey.current !== minerKey) {
     lastKey.current = minerKey;
-    useMinerStore.getState().resetDeviceData();
+    useMinerStore.getState().resetDeviceData(minerKey);
   }
 };

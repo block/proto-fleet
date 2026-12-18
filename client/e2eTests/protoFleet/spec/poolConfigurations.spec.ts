@@ -520,3 +520,52 @@ for (const count of [1, 2]) {
     });
   }
 }
+
+test("failed pool updates remain visible in the toast and operation details", async ({
+  context,
+  page,
+  isMobile,
+}, testInfo) => {
+  const mock = await mockPoolConfigurations(context);
+  await context.route(/\/GetOperation$/, (route) =>
+    route.fulfill({
+      json: {
+        operationId: "operation-1",
+        configurationId: "config-1",
+        configurationName: "Production",
+        targets: [
+          {
+            kind: "device",
+            targetId: "42",
+            deviceIdentifier: "miner-42",
+            label: "Reviewed miner",
+            state: "failed",
+            resultCode: "interrupted",
+          },
+        ],
+      },
+    }),
+  );
+  const picker = new EditPoolPage(page, isMobile);
+  await picker.openAccountSelection(clientA, 1);
+  await picker.selectConfiguration("Production");
+  await picker.assignSingle();
+  await expect(page.getByText("Pool configuration update failed.", { exact: true })).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("pool-failure-toast.png"),
+    fullPage: true,
+    animations: "disabled",
+  });
+  await page.getByRole("button", { name: "View details", exact: true }).click();
+  const results = page.getByRole("dialog", { name: "Pool configuration", exact: true });
+  await expect(results).toContainText("Update failed");
+  await expect(results).toContainText("The update was interrupted before completion.");
+  await expect(results).toHaveCSS("opacity", "1");
+  await expect(results.locator("..")).toHaveCSS("opacity", "1");
+  await page.screenshot({
+    path: testInfo.outputPath("pool-failure-details.png"),
+    fullPage: true,
+    animations: "disabled",
+  });
+  expect(mock.workspace.unexpected).toEqual([]);
+});

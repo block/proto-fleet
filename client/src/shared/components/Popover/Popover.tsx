@@ -84,6 +84,7 @@ const Popover = ({
   title,
   titleSize = "text-heading-200",
   closePopover,
+  focusOnOpen,
   closeIgnoreSelectors = [],
   closeShouldIgnore,
   freezePosition = false,
@@ -120,6 +121,7 @@ const Popover = ({
       title={title}
       titleSize={titleSize}
       closePopover={closePopover}
+      focusOnOpen={focusOnOpen}
       closeIgnoreSelectors={closeIgnoreSelectors}
       closeShouldIgnore={closeShouldIgnore}
       isPositioned={isPhone || popoverStyle.visibility === "visible"}

@@ -32,14 +32,16 @@ const useTelemetry = ({
       setPending(true);
       const levelScope = [...new Set(level)].sort().join(",") || "none";
       const accept = beginStoreWrite(`telemetry:current:${levelScope}`);
-      setError(undefined);
       try {
         await authRetry({
           // The `async` function changes a failure that the adapter throws
           // before it returns a promise into a rejection.
           request: async (params) => adapter.getCurrentTelemetry(level, params),
           onSuccess: (normalized) => {
-            if (accept()) useMinerStore.getState().telemetry.mergeTelemetry(normalized, accept.requestId);
+            if (accept()) {
+              useMinerStore.getState().telemetry.mergeTelemetry(normalized, accept.requestId);
+              setError(undefined);
+            }
           },
           onError: (response) =>
             setError(

@@ -230,3 +230,7 @@ SELECT
     END AS is_finished
 FROM queue_message
 WHERE command_batch_log_uuid = $1;
+
+-- name: LockFirmwareStatusCommand :one
+-- Serialize firmware bookkeeping with recovery and queue completion.
+SELECT status FROM queue_message WHERE id=$1 FOR UPDATE;

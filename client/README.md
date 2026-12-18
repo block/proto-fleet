@@ -83,6 +83,28 @@ FLEET_PROXY_URL=http://127.0.0.1:4000
 
 Routes `/api-proxy` requests to the fleet server. If you are implementing a new API endpoint, you may need to add the path to `vite.config.ts`.
 
+## Fleet Pool Config filter and sort
+
+In the Fleet mining-assets list, **Add Filter → Pool Config** selects one or more
+saved operator configurations. A module matches when any installed hashboard
+uses a selected configuration, including an inherited whole-container assignment
+when mining groups are disabled and the container has complete, operator-owned
+board membership. Retained pool intent from a partial mining-group activation
+also matches and takes precedence over an older assignment for the same board.
+Archived and account-owned configurations do not match. Other filters still apply.
+
+Select the **Pool configuration** column header to sort A–Z or Z–A, ignoring
+case. Mixed module assignments sort as **Mixed configurations**. Assets without
+a saved operator configuration sort last. Filtering and sorting apply before
+pagination and are saved with Fleet views. These controls require pool-read
+and inventory-read access. With this filter active, bulk selection stays on
+the displayed page. Bulk rename and worker-name updates require another sort.
+If a saved view or URL has a Pool Config filter without the required access,
+Fleet blocks the list and its actions until the operator explicitly clears the
+filter. Unavailable pool sorting falls back to name order. Catalog choices
+refresh automatically after a failed load. CSV export is unavailable with this
+filter or sort; both desktop and mobile export controls are hidden.
+
 ## Fleet equipment action menus
 
 Shared actions use this order for buildings, containers, racks, tanks, miners,
@@ -226,11 +248,21 @@ If the controller does not support the group protocol, saved container pools
 remain visible in a read-only list. Other capability-read failures keep the page
 unavailable. Pool reads time out after ten seconds so **Reload pools** stays usable.
 Use **Reload pools** to refresh the configuration.
-In **Modules**, choose **Edit
-pool** from a module's actions or the selected-module action bar. Module details
-also show the action bar when you select hashboards. Use **Select all** to select
-the installed boards in the module. Open **Actions** to edit pools or update
-worker names. Each board also has its own actions menu.
+In **Modules**, open the actions menu in a row or beside the module selector in
+the detail view. To apply an action to several modules, select them and open
+**Actions**. The menu shows only actions you have permission to use.
+Choose **Blink LEDs** to locate the selected modules. Choose **Stop blinking LEDs**
+to turn off their identification lights.
+When you confirm a command, the dialog closes. A notification shows the
+progress and the result, even if you leave the page or reopen the same container in Fleet.
+Opening a different device clears the notification. It does not undo a command
+that the controller already received.
+
+In standalone ProtoOS, choose **Edit pool configuration** or **Update worker names**
+for the selected modules. To change only some hashboards, select them in module
+details and open **Actions** in the selection bar. Each board also has its own
+actions menu. ProtoOS must identify and locate every board in the module
+before you can change pools. This lets it check that the board set did not change.
 
 ProtoOS reuses Fleet's configuration picker, primary/backup form, and
 modal presentation. It opens **Edit pool** directly without Fleet's password
@@ -459,14 +491,18 @@ remote updates.
   reports, and shows anything that blocks the update. The controllers verify
   the signature themselves when the update starts, and the controller's
   `update.allow_remote_trigger` setting applies.
-- **Copy.** The package is hashed and copied to each controller in 1 MiB
-  pieces, resuming an interrupted copy. A recovery record is saved in browser
-  storage first, and is shared between tabs of one browser.
-- **Start.** Start is sent once to the HA primary and never re-sent
-  automatically. A failed Start is settled by Status: an existing rollout is
-  followed; otherwise the copied package is offered again, at once after a
-  refusal (`InvalidArgument`, `FailedPrecondition`, `Unimplemented`) and after
-  Start's 60 s timeout plus a margin when the outcome is unknown.
+- **Upload.** ProtoOS checks the package hash against the release statement.
+  It saves a recovery record that all tabs in the same browser can read.
+  It uploads the package to each controller in 1 MiB parts.
+  Only the tab that started the upload can resume it with **Upload again**.
+  After a reload, wait if another tab is uploading the update. Otherwise,
+  select **Discard** and choose the files again.
+- **Start.** ProtoOS sends Start to the primary controller once. If the
+  request fails, ProtoOS checks the update status. It follows an existing
+  update. If the controller refused the request (`InvalidArgument`,
+  `FailedPrecondition`, `Unimplemented`), ProtoOS offers the uploaded package
+  again immediately. If the outcome is unknown, ProtoOS waits for the 60 s
+  timeout and a short delay before it offers the package again.
 - **Follow.** The dialog polls Status. While Frigate is stopped its
   maintenance service answers Status, Retry and Cancel, and ProtoOS shows its
   booting screen; an update being followed stays on that screen with its
@@ -475,7 +511,7 @@ remote updates.
 - **Retry and Cancel** appear when the rollout allows them. Each keeps its
   idempotency key until the action is no longer offered or the rollout's
   `updated_at` has changed, so a lost answer replays the same request.
-- **Discard** removes the copy from both controllers and keeps the record
+- **Discard** removes the upload from both controllers and keeps the record
   until each confirms. **Stop tracking** is offered when the update can't be
   followed; it changes nothing on the controllers.
 
