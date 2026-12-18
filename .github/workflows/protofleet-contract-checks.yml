@@ -48,7 +48,7 @@ jobs:
       # ACTIONS_CACHE_URL (aka ACTIONS_RESULTS_URL) from the environment. These
       # aren't exposed to plain `run:` steps by default, so export them here.
       - name: Expose GitHub Actions runtime to buildx
-        uses: crazy-max/ghaction-github-runtime@v4.0.0
+        uses: crazy-max/ghaction-github-runtime@v4.1.0
 
       - name: Build plugins and run contract tests
         run: just test-contract
