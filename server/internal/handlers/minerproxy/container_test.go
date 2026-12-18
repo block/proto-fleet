@@ -188,6 +188,28 @@ func TestContainerProxyUsesPairedControllerEndpoint(t *testing.T) {
 			require.Equal(t, fmt.Sprintf("https://%s:8443", address), target.baseURL)
 			require.Equal(t, "10.0.0.20", target.binding.IpAddress, "retain the database binding for dispatch checks")
 			require.NoError(t, h.dispatchTarget(t.Context(), target, false, func(context.Context) error { return nil }))
+			var forwarded []string
+			h.httpClient.Transport = proxyRoundTripFunc(func(*http.Request) (*http.Response, error) {
+				t.Fatal("request reached the discovery address")
+				return nil, nil
+			})
+			h.httpsClient.Transport = proxyRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				require.Equal(t, "https", r.URL.Scheme)
+				require.Equal(t, address, r.URL.Hostname())
+				require.Equal(t, "8443", r.URL.Port())
+				forwarded = append(forwarded, r.Method+" "+r.URL.Path)
+				return controllerInfoResponse(), nil
+			})
+			for _, action := range []struct{ method, path string }{{http.MethodGet, "system/info"}, {http.MethodPost, "mining/stop"}} {
+				request := authenticatedProxyRequest(t, database, h, original)
+				request.Method = action.method
+				request.SetPathValue("rest", action.path)
+				request.Header.Set("Origin", "http://fleet.test")
+				response := &nodeProxyRecorder{newDeadlineProxyRecorder()}
+				h.ServeHTTP(response, request)
+				require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+			}
+			require.Equal(t, []string{"GET /api/v2/system/info", "GET /api/v2/system/info", "POST /api/v2/mining/stop"}, forwarded)
 			previous = &target
 		})
 	}
@@ -223,4 +245,81 @@ func TestDirectContainerProxyRefusesChangedIdentity(t *testing.T) {
 
 func controllerInfoResponse() *http.Response {
 	return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"info":{"id":"controller-b","product":"CT1"}}`))}
+}
+
+func TestDirectContainerIdentityDiagnostics(t *testing.T) {
+	for _, failure := range []string{"dial failure", "unavailable", "mismatch", "missing endpoint"} {
+		t.Run(failure, func(t *testing.T) {
+			database, orgID, deviceID, h, original := proxyFenceFixture(t)
+			q := sqlc.New(database.DB)
+			require.NoError(t, q.UpdateDeviceInfo(t.Context(), sqlc.UpdateDeviceInfoParams{DeviceIdentifier: original.deviceIdentifier, OrgID: orgID, SerialNumber: "controller-b"}))
+			endpoints := []byte(`{}`)
+			if failure == "missing endpoint" {
+				endpoints = []byte(`{"controller-a":{"ID":"controller-a","DeviceKey":"pair","Host":"10.0.0.21","Port":80,"URLScheme":"http"}}`)
+			}
+			_, err := q.UpsertDiscoveredDevice(t.Context(), sqlc.UpsertDiscoveredDeviceParams{OrgID: orgID, DeviceIdentifier: original.deviceIdentifier, DriverName: "proto", DeviceClass: 2, IpAddress: original.binding.IpAddress, Port: original.binding.Port, UrlScheme: "http", IsActive: true, Endpoints: endpoints})
+			require.NoError(t, err)
+			var sends int
+			h.httpClient.Transport = proxyRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				sends++
+				require.Equal(t, http.MethodGet, r.Method)
+				require.Equal(t, "/api/v2/system/info", r.URL.Path)
+				if failure == "dial failure" {
+					return nil, fmt.Errorf("connection refused")
+				}
+				response := controllerInfoResponse()
+				if failure == "unavailable" {
+					response.StatusCode = http.StatusServiceUnavailable
+				}
+				if failure == "mismatch" {
+					response.Body = io.NopCloser(strings.NewReader(`{"info":{"id":"controller-a","product":"CT1"}}`))
+				}
+				return response, nil
+			})
+			request := authenticatedProxyRequest(t, database, h, original)
+			request.Method = http.MethodPost
+			request.SetPathValue("rest", "mining/stop")
+			request.Header.Set("Origin", "http://fleet.test")
+			response := &nodeProxyRecorder{newDeadlineProxyRecorder()}
+			h.ServeHTTP(response, request)
+			wantStatus, wantHeader := http.StatusBadGateway, ""
+			if failure == "mismatch" {
+				wantHeader = "identity-refused"
+			}
+			if failure == "missing endpoint" {
+				wantStatus = http.StatusPreconditionFailed
+				wantHeader = "pairing-required"
+				require.Zero(t, sends)
+			} else {
+				require.Equal(t, 1, sends)
+			}
+			require.Equal(t, wantStatus, response.Code, response.Body.String())
+			require.Equal(t, wantHeader, response.Header().Get("X-Fleet-Proxy-Error"))
+			assertNoProxyAttempt(t, database, deviceID)
+		})
+	}
+}
+
+func TestDirectContainerSystemInfoReusesVerifiedResponse(t *testing.T) {
+	database, orgID, _, h, original := proxyFenceFixture(t)
+	q := sqlc.New(database.DB)
+	require.NoError(t, q.UpdateDeviceInfo(t.Context(), sqlc.UpdateDeviceInfoParams{OrgID: orgID, DeviceIdentifier: original.deviceIdentifier, SerialNumber: "controller-b"}))
+	_, err := q.UpsertDiscoveredDevice(t.Context(), sqlc.UpsertDiscoveredDeviceParams{OrgID: orgID, DeviceIdentifier: original.deviceIdentifier, DriverName: "proto", DeviceClass: 2, IpAddress: original.binding.IpAddress, Port: original.binding.Port, UrlScheme: "http", IsActive: true})
+	require.NoError(t, err)
+	calls := 0
+	h.httpClient.Transport = proxyRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		require.Equal(t, "/api/v2/system/info", r.URL.Path)
+		response := controllerInfoResponse()
+		response.Header.Set("Content-Type", "application/json")
+		return response, nil
+	})
+	request := authenticatedProxyRequest(t, database, h, original)
+	request.SetPathValue("rest", "system/info")
+	response := &nodeProxyRecorder{newDeadlineProxyRecorder()}
+	h.ServeHTTP(response, request)
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	require.Equal(t, 1, calls)
+	require.JSONEq(t, `{"info":{"id":"controller-b","product":"CT1"}}`, response.Body.String())
+	require.Equal(t, "application/json", response.Header().Get("Content-Type"))
 }

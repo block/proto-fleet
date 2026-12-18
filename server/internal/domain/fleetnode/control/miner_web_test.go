@@ -483,3 +483,40 @@ func TestMinerWebIdentityRefusalDoesNotExposeNodeDetails(t *testing.T) {
 	require.ErrorContains(t, err, "identity verification failed")
 	require.NotContains(t, err.Error(), "sensitive node detail")
 }
+
+func TestMinerWebPreflightUnsentEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		outcome    *pb.DeviceWriteOutcome
+		head       bool
+		wantUnsent bool
+	}{
+		{name: "unsent", outcome: &pb.DeviceWriteOutcome{Outcome: "DEVICE_WRITE_NOT_DISPATCHED", Stage: "validation", Reason: "read_failed"}, wantUnsent: true},
+		{name: "unknown", outcome: &pb.DeviceWriteOutcome{Outcome: "DEVICE_WRITE_UNKNOWN", Stage: "dispatch", Reason: "unknown"}},
+		{name: "invalid", outcome: &pb.DeviceWriteOutcome{Outcome: "DEVICE_WRITE_NOT_DISPATCHED", Stage: "invalid", Reason: "read_failed"}},
+		{name: "after response", outcome: &pb.DeviceWriteOutcome{Outcome: "DEVICE_WRITE_NOT_DISPATCHED", Stage: "validation", Reason: "read_failed"}, head: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := NewRegistry()
+			s, err := r.RegisterAuthenticated(7, "session", pb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V21)
+			require.NoError(t, err)
+			defer s.Unregister()
+			go func() {
+				cmd := <-s.Outgoing
+				if tc.head {
+					s.PublishMinerWebResponse(&pb.MinerWebResponseChunk{CommandId: cmd.CommandId, Part: &pb.MinerWebResponseChunk_Head{Head: &pb.MinerWebResponseHead{StatusCode: 200}}})
+				}
+				s.PublishAck(&pb.ControlAck{CommandId: cmd.CommandId, Code: pb.AckCode_ACK_CODE_INTERNAL, WriteOutcome: tc.outcome})
+			}()
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			response, err := r.SendMinerWeb(ctx, 7, webCommand(t, "preflight", time.Second))
+			if response != nil {
+				require.NoError(t, response.Body.Close())
+			}
+			require.Error(t, err)
+			require.Equal(t, tc.wantUnsent, IsCommandRejectedBeforeDispatch(err))
+			require.NotErrorIs(t, err, ErrMinerWebIdentityRefused)
+		})
+	}
+}

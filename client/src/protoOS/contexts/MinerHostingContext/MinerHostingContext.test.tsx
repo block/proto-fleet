@@ -26,13 +26,16 @@ describe("MinerHostingProvider adapter resolution", () => {
     vi.useRealTimers();
   });
 
-  test("shows pairing guidance for a Fleet identity refusal and retries", async () => {
+  test.each([
+    [502, "identity-refused"],
+    [412, "pairing-required"],
+  ] as const)("shows pairing guidance for Fleet %s %s and retries", async (status, marker) => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
         new Response("private diagnostic", {
-          status: 502,
-          headers: { "X-Fleet-Proxy-Error": "identity-refused" },
+          status,
+          headers: { "X-Fleet-Proxy-Error": marker },
         }),
       )
       .mockResolvedValue(jsonResponse({ info: { id: "container-1", product: "CT1", version: "v2" } }));
@@ -71,10 +74,10 @@ describe("MinerHostingProvider adapter resolution", () => {
     await screen.findByRole("heading", { name: "Couldn't reach this miner" });
   });
 
-  test("keeps ordinary Fleet failures on the connection retry screen", async () => {
+  test.each([502, 412])("keeps unmarked Fleet %s failures on the connection retry screen", async (status) => {
     vi.stubGlobal(
       "fetch",
-      vi.fn<typeof fetch>().mockImplementation(async () => new Response("", { status: 502 })),
+      vi.fn<typeof fetch>().mockImplementation(async () => new Response("", { status })),
     );
     render(
       <MinerHostingProvider mode="fleet">

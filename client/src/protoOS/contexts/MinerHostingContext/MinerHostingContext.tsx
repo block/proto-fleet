@@ -220,8 +220,8 @@ export const MinerHostingProvider = ({
         // lands on the terminal "unsupported" page instead of looping on retry.
         if (
           mode === "fleet" &&
-          response.status === 502 &&
-          response.headers.get("X-Fleet-Proxy-Error") === "identity-refused"
+          ((response.status === 502 && response.headers.get("X-Fleet-Proxy-Error") === "identity-refused") ||
+            (response.status === 412 && response.headers.get("X-Fleet-Proxy-Error") === "pairing-required"))
         ) {
           throw new MinerIdentityRefusedError();
         }

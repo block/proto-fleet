@@ -303,6 +303,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	target, err := h.resolveTarget(ctx, deviceIdentifier, info.OrganizationID)
 	if err != nil {
 		slog.Warn("miner proxy request rejected", "error", err)
+		var pairing *pairingRequiredError
+		if errors.As(err, &pairing) {
+			w.Header().Set("X-Fleet-Proxy-Error", "pairing-required")
+		}
 		writeError(w, httpStatusForError(err), clientMessageForError(err))
 		return
 	}
@@ -494,15 +498,6 @@ func (h *Handler) resolveTarget(ctx context.Context, deviceIdentifier string, or
 		binding: row,
 		dispatch: func(ctx context.Context, mutation bool, call func(context.Context) error) error {
 			validate := func(q sqlc.Querier) error { return h.revalidateTarget(ctx, q, row) }
-			if commonpb.DeviceClass(row.DeviceClass) == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER && !row.FleetNodeID.Valid {
-				send := call
-				call = func(ctx context.Context) error {
-					if err := h.verifyContainerIdentity(ctx, base, row.SerialNumber.String); err != nil {
-						return devicewrite.NotDispatched(&identityRefusedError{err})
-					}
-					return send(ctx)
-				}
-			}
 			if mutation {
 				return h.writeService.WithBindingDispatch(ctx, row.ID, validate, call)
 			}
@@ -514,6 +509,11 @@ func (h *Handler) resolveTarget(ctx context.Context, deviceIdentifier string, or
 		passwordEnc:      row.PasswordEnc,
 	}, nil
 }
+
+// pairingRequiredError identifies a saved record that a connection retry cannot repair.
+type pairingRequiredError struct{ error }
+
+func (e *pairingRequiredError) Unwrap() error { return e.error }
 
 // proxyBaseURL keeps the selected address and paired controller identity together.
 func proxyBaseURL(row sqlc.GetProtoMinerProxyTargetRow) (string, error) {
@@ -533,7 +533,7 @@ func proxyBaseURL(row sqlc.GetProtoMinerProxyTargetRow) (string, error) {
 				}
 			}
 			if !matched {
-				return "", fleeterror.NewFailedPreconditionError("paired controller has no saved endpoint; discover and pair the container again")
+				return "", &pairingRequiredError{fleeterror.NewFailedPreconditionError("paired controller has no saved endpoint; discover and pair the container again")}
 			}
 		}
 	}
@@ -604,6 +604,22 @@ func (h *Handler) forward(
 	var resp *http.Response
 	var callErr error
 	err = h.dispatchTarget(ctx, target, proxyMutatesMiner(source.Method, proxyPath), func(ctx context.Context) error {
+		if commonpb.DeviceClass(target.binding.DeviceClass) == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER && !target.binding.FleetNodeID.Valid {
+			// Check identity after binding admission and before the physical send.
+			// The startup GET can use this same verified response.
+			//nolint:bodyclose // Returned to forwardAndCopy or closed below.
+			info, err := h.verifiedContainerInfo(ctx, target.baseURL, target.binding.SerialNumber.String)
+			if err != nil {
+				return devicewrite.NotDispatched(err)
+			}
+			if source.Method == http.MethodGet && proxyPath == "/api/v2/system/info" && source.URL.RawQuery == "" && source.Header.Get("Range") == "" && source.Header.Get("If-Range") == "" {
+				resp = info
+				return nil
+			}
+			if err := info.Body.Close(); err != nil {
+				return devicewrite.NotDispatched(fleeterror.NewUnavailableErrorf("container identity response did not complete"))
+			}
+		}
 		//nolint:bodyclose // forwardAndCopy closes the returned response within the admitted attempt.
 		resp, callErr = h.clientFor(target.baseURL).Do(req.WithContext(ctx))
 		if callErr != nil {

@@ -44,10 +44,11 @@ func TestAccountASICSnapshotAuthorizationAndTransport(t *testing.T) {
 			name = "node"
 		}
 		t.Run(name, func(t *testing.T) {
-			database, org, device, h, _ := proxyFenceFixture(t)
+			database, org, device, h, original := proxyFenceFixture(t)
 			ctx := t.Context()
 			conn := database.DB
 			q := sqlc.New(conn)
+			require.NoError(t, q.UpdateDeviceInfo(ctx, sqlc.UpdateDeviceInfoParams{OrgID: org, DeviceIdentifier: original.deviceIdentifier, SerialNumber: "controller-b"}))
 			var actor int64
 			require.NoError(t, conn.QueryRowContext(ctx, `SELECT user_id FROM user_organization WHERE organization_id=$1 LIMIT 1`, org).Scan(&actor))
 			_, err := conn.ExecContext(ctx, `UPDATE discovered_device SET device_class=2,model='CT1' WHERE id=(SELECT discovered_device_id FROM device WHERE id=$1)`, device)
@@ -81,7 +82,12 @@ func TestAccountASICSnapshotAuthorizationAndTransport(t *testing.T) {
 				Assets: []*pb.MiningAssetSelection{{Kind: pb.MiningAssetKind_MINING_ASSET_KIND_HASHBOARD, Id: board}},
 			}))
 			calls := 0
+			identityChecks := 0
 			h.httpClient = &http.Client{Transport: proxyRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path == "/api/v2/system/info" {
+					identityChecks++
+					return controllerInfoResponse(), nil
+				}
 				calls++
 				require.Equal(t, http.MethodGet, r.Method)
 				require.Equal(t, "/api/v2/hashboards/aa:bb:cc:00:00:01/asics", r.URL.Path)
@@ -123,6 +129,10 @@ func TestAccountASICSnapshotAuthorizationAndTransport(t *testing.T) {
 				// policy. The observation must not retain the organization read lock.
 				reader, writer := io.Pipe()
 				h.httpClient = &http.Client{Transport: proxyRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+					if r.URL.Path == "/api/v2/system/info" {
+						identityChecks++
+						return controllerInfoResponse(), nil
+					}
 					return &http.Response{StatusCode: http.StatusOK, Body: reader}, nil
 				})}
 				finished := make(chan error, 1)
@@ -161,6 +171,9 @@ func TestAccountASICSnapshotAuthorizationAndTransport(t *testing.T) {
 			_, err = call(account.AccountID, board, installation, session.AuthMethodSession)
 			require.Error(t, err)
 			require.Equal(t, 2, calls+node.calls, "denied requests never contact a controller")
+			if !remote {
+				require.Equal(t, 3, identityChecks, "each allowed direct read verifies identity; denied reads do not contact the controller")
+			}
 			assertNoProxyAttempt(t, database, device)
 		})
 	}
