@@ -12,8 +12,9 @@ import type { MinerStore } from "../useMinerStore";
 import { thermalFaultSeverity, visibleMinerErrors } from "../utils/visibleMinerErrors";
 
 export interface MinerStatusSlice extends MinerStatusState {
+  errorRequestId?: number;
   errorObservations?: { source: MinerErrorObservations; evaluatedAt: number };
-  setErrors: (errors: MinerError[] | MinerErrorObservations, now?: number) => void;
+  setErrors: (errors: MinerError[] | MinerErrorObservations, now?: number, requestId?: number) => void;
   refreshThermalFaults: (now: number) => void;
   setMiningStatus: (status: OperationalStatus | undefined) => void;
   setOnboarded: (onboarded: boolean | undefined) => void;
@@ -31,7 +32,7 @@ export const createMinerStatusSlice: StateCreator<
   errorsByOwner: new Map(),
   lifecycle: { resource: { status: "idle" } },
 
-  setErrors: (errors, now = Date.now()) =>
+  setErrors: (errors, now = Date.now(), requestId) =>
     set(
       (state) => {
         const source = Array.isArray(errors) ? { reports: errors, thermal: [] } : errors;
@@ -43,6 +44,7 @@ export const createMinerStatusSlice: StateCreator<
           byOwner.set(key, group);
         }
         state.minerStatus.errorsByOwner = byOwner;
+        state.minerStatus.errorRequestId = requestId;
         state.minerStatus.errorObservations = source.thermal.length ? { source, evaluatedAt: now } : undefined;
       },
       false,
@@ -59,7 +61,7 @@ export const createMinerStatusSlice: StateCreator<
         ({ samples }) => thermalFaultSeverity(samples, evaluatedAt) !== thermalFaultSeverity(samples, now),
       )
     ) {
-      status.setErrors(source, now);
+      status.setErrors(source, now, status.errorRequestId);
     }
   },
 

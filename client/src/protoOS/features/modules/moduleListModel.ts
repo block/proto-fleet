@@ -1,6 +1,8 @@
 import {
   boardHasHealthIssue,
+  issueHashboardId,
   moduleBoardCoverage,
+  moduleIssues,
   modulePsuHealth,
   moduleStatus,
   type ModuleStatus,
@@ -9,6 +11,7 @@ import {
 import {
   asEntityKey,
   type ContainerTopology,
+  type HashboardTelemetry,
   type MetricTelemetry,
   type MinerError,
   type ModuleNode,
@@ -55,6 +58,29 @@ const latestValue = (metric?: MetricTelemetry): number | null => {
   return value != null && Number.isFinite(value) ? value : null;
 };
 
+function knownIssueCount(readings: (HashboardTelemetry | undefined)[], issues: MinerError[]) {
+  // A shared power supply fault has one detail but can appear in several board totals.
+  let unmatched = 0;
+  for (const board of readings) {
+    if (!board?.reportedIssueCount) continue;
+    const detailed = issues.filter(
+      (issue) =>
+        issueHashboardId(issue) === board.hashboardId ||
+        issue.reportedBy?.some(({ component }) => component.id === board.hashboardId),
+    ).length;
+    unmatched += Math.max(0, board.reportedIssueCount - detailed);
+  }
+  // Only a hashboard report can already be part of a board total.
+  const unassigned = issues.filter(
+    (issue) =>
+      !issue.component &&
+      !issue.reportedBy?.length &&
+      issue.owner.kind === "module" &&
+      issue.source?.kind === "hashboard",
+  ).length;
+  return issues.length + Math.max(0, unmatched - unassigned);
+}
+
 export const buildModuleRows = (
   topology: ContainerTopology,
   telemetry: TelemetryState,
@@ -63,20 +89,12 @@ export const buildModuleRows = (
 ): ModuleListItem[] =>
   [...topology.modules.values()].map((module) => {
     const tank = module.tankId ? topology.tanks.get(module.tankId) : undefined;
-    const { boards, hasUnknownSlots } = moduleBoardCoverage(module, topology);
+    const { hasUnknownSlots } = moduleBoardCoverage(module, topology);
     const readings = module.hashboardIds.map((id) => telemetry.hashboards.get(id));
     const psu = modulePsuHealth(module, telemetry.psus, readings, now);
-    const counts = readings.map((reading) => reading?.reportedIssueCount);
-    const issuesComplete = !hasUnknownSlots && counts.every((count) => count !== undefined && count !== null);
-    const knownCount = counts.reduce<number>((sum, count) => sum + (count ?? 0), 0);
+    const issuesComplete = !hasUnknownSlots && readings.every((board) => board?.reportedIssueCount != null);
+    const knownCount = knownIssueCount(readings, moduleIssues(module, topology, errors));
     const rollup = telemetry.rollupsByEntity.get(asEntityKey(module.id));
-    const componentIds = new Set<string>([
-      ...module.hashboardIds,
-      ...module.psuIds,
-      ...module.controlBoardIds,
-      ...module.fanIds,
-      ...boards.flatMap((board) => board.asicIds),
-    ]);
     const hasErrors =
       knownCount > 0 ||
       readings.some(boardHasHealthIssue) ||
@@ -84,14 +102,7 @@ export const buildModuleRows = (
       module.fanIds.some((id) => {
         const health = telemetry.fans.get(id)?.health;
         return health === "fault" || health === "degraded";
-      }) ||
-      errors.some(
-        (error) =>
-          error.severity !== "info" &&
-          (error.owner.id === module.id ||
-            componentIds.has(error.owner.id) ||
-            (error.component && (componentIds.has(error.component.id) || error.component.owner.id === module.id))),
-      );
+      });
 
     return {
       id: module.id,

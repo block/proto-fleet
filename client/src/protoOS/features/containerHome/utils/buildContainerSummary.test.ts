@@ -2,14 +2,15 @@ import { describe, expect, it } from "vitest";
 import { buildIssueSummary, buildModuleGrid } from "./buildContainerSummary";
 import { moduleFixture } from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
 import { toCanonicalContainer } from "@/protoOS/api/adapters/mdkV2/normalize";
-import type {
-  ComponentId,
-  ContainerId,
-  HashboardId,
-  HashboardTelemetry,
-  MinerError,
-  ModuleId,
-  PsuTelemetry,
+import {
+  asAsicId,
+  type ComponentId,
+  type ContainerId,
+  type HashboardId,
+  type HashboardTelemetry,
+  type MinerError,
+  type ModuleId,
+  type PsuTelemetry,
 } from "@/protoOS/store/contract";
 
 const moduleOwner = { kind: "module" as const, id: "module:1" as ModuleId };
@@ -23,6 +24,32 @@ const boardError = (board: string, code: string, severity: MinerError["severity"
 });
 
 describe("container summary", () => {
+  it("shows board-owned and chip faults on their own board tiles", () => {
+    const { hardware, telemetry } = moduleFixture();
+    const [module] = hardware.topology!.modules.values();
+    const [first, second] = module.hashboardIds;
+    const issues: MinerError[] = [
+      {
+        id: "board",
+        code: "board",
+        message: "Board warning",
+        owner: { kind: "hashboard", id: first },
+        severity: "warning",
+      },
+      {
+        id: "chip",
+        code: "chip",
+        message: "Chip fault",
+        severity: "critical",
+        owner: { kind: "module", id: module.id },
+        component: { kind: "asic", id: asAsicId("chip"), owner: { kind: "hashboard", id: second } },
+      },
+    ];
+    const grid = buildModuleGrid(hardware, telemetry, issues, "")!;
+    expect(grid.tanks[0].modules[0]).toMatchObject({ state: "attention", boards: ["warning", "attention", "healthy"] });
+    expect(grid.tanks[0].modules[1].boards).toEqual(["healthy", "healthy", "healthy"]);
+  });
+
   it("groups repeated issues by name and counts the affected components once", () => {
     const summary = buildIssueSummary([
       boardError("hb-1", "HASHBOARD_ERROR_CAUSE_WIRING_STALE", "warning"),
@@ -41,6 +68,7 @@ describe("container summary", () => {
     expect(summary).toEqual({
       critical: 1,
       warning: 1,
+      unknown: 0,
       groups: [
         expect.objectContaining({ label: "Air conditioner #1 fault", severity: "critical", affected: "1 container" }),
         expect.objectContaining({ label: "Wiring stale", severity: "warning", affected: "2 boards" }),
@@ -254,6 +282,7 @@ it("uses board fault severity instead of overall health for board colors", () =>
                   occupied: true,
                   hashboard: {
                     serial: `HB${position}`,
+                    health: {},
                     location: { hashboardPosition: position },
                   },
                 })),
@@ -280,6 +309,26 @@ it("uses board fault severity instead of overall health for board colors", () =>
   });
 });
 
+it("keeps a board warning on the tank tile when another board has no readings", () => {
+  const { hardware, telemetry } = moduleFixture();
+  const [module] = [...hardware.topology!.modules.values()];
+  const [first, missing] = module.hashboardIds;
+  telemetry.hashboards.delete(missing);
+  const error: MinerError = {
+    ...boardError(first, "High temperature", "warning"),
+    component: hardware.hashboards.get(first)!.ref,
+    owner: { kind: "hashboard", id: first },
+  };
+  const grid = buildModuleGrid(hardware, telemetry, [error], "")!;
+  expect(grid.tanks[0].modules[0]).toMatchObject({
+    state: "attention",
+    boards: ["warning", "unknown", "healthy"],
+    attentionSeverity: "warning",
+  });
+  expect(grid.counts.attention).toBe(1);
+  expect(buildModuleGrid(hardware, telemetry, [], "")!.tanks[0].modules[0].state).toBe("unknown");
+});
+
 it("does not mark a fully accounted-for partial module unknown", () => {
   const { hardware, telemetry } = toCanonicalContainer(
     {
@@ -291,8 +340,8 @@ it("does not mark a fully accounted-for partial module unknown", () => {
               {
                 id: 1,
                 slots: [
-                  { hashboard: { serial: "HB1", location: { hashboardPosition: 1 } } },
-                  { hashboard: { serial: "HB2", location: { hashboardPosition: 2 } } },
+                  { hashboard: { serial: "HB1", health: {}, location: { hashboardPosition: 1 } } },
+                  { hashboard: { serial: "HB2", health: {}, location: { hashboardPosition: 2 } } },
                   { occupied: false, configuredLocation: { hashboardPosition: 3 } },
                 ],
               },

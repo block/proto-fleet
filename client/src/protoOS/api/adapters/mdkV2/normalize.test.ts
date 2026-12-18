@@ -357,7 +357,7 @@ describe("MDK v2 CT1 normalization", () => {
         serial: `HB-${index + 1}`,
         location: { hashboardPosition: index + 1 },
         miningState,
-        health: index === 0 && cause ? { warnings: [{ cause }] } : undefined,
+        health: index === 0 && cause ? { warnings: [{ cause }] } : {},
       },
     }));
     const wire = { containerMap: { tanks: [{ id: 1, modules: [{ id: 1, slots }] }] } };
