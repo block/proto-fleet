@@ -5318,6 +5318,30 @@ func (q *retryingQuerier) GetLatestFleetMetricRollupBucket(ctx context.Context) 
 	return result, err
 }
 
+func (q *retryingQuerier) GetLiveRecoveryAttemptDevice(ctx context.Context, arg GetLiveRecoveryAttemptDeviceParams) (int64, error) {
+	var result int64
+	err := q.retrier.RetryQuery(ctx, "GetLiveRecoveryAttemptDevice", func() error {
+		callResult, callErr := q.next.GetLiveRecoveryAttemptDevice(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) GetLiveRecoveryDevice(ctx context.Context, arg GetLiveRecoveryDeviceParams) (GetLiveRecoveryDeviceRow, error) {
+	var result GetLiveRecoveryDeviceRow
+	err := q.retrier.RetryQuery(ctx, "GetLiveRecoveryDevice", func() error {
+		callResult, callErr := q.next.GetLiveRecoveryDevice(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) GetMQTTSourceConfigByOrg(ctx context.Context, arg GetMQTTSourceConfigByOrgParams) (CurtailmentMqttSourceConfig, error) {
 	var result CurtailmentMqttSourceConfig
 	err := q.retrier.RetryQuery(ctx, "GetMQTTSourceConfigByOrg", func() error {
@@ -7304,6 +7328,18 @@ func (q *retryingQuerier) InsertRepairTicketPart(ctx context.Context, arg Insert
 	})
 }
 
+func (q *retryingQuerier) InterruptRecoveredPoolApply(ctx context.Context, attemptID uuid.UUID) error {
+	return q.retrier.RetryQuery(ctx, "InterruptRecoveredPoolApply", func() error {
+		return q.next.InterruptRecoveredPoolApply(ctx, attemptID)
+	})
+}
+
+func (q *retryingQuerier) InterruptRecoveredProcessingCommand(ctx context.Context, attemptID uuid.UUID) error {
+	return q.retrier.RetryQuery(ctx, "InterruptRecoveredProcessingCommand", func() error {
+		return q.next.InterruptRecoveredProcessingCommand(ctx, attemptID)
+	})
+}
+
 func (q *retryingQuerier) InventoryPartExistsBySiteAndName(ctx context.Context, arg InventoryPartExistsBySiteAndNameParams) (bool, error) {
 	var result bool
 	err := q.retrier.RetryQuery(ctx, "InventoryPartExistsBySiteAndName", func() error {
@@ -9104,6 +9140,18 @@ func (q *retryingQuerier) ListLegacyHashboardPoolAdoptions(ctx context.Context, 
 	return result, err
 }
 
+func (q *retryingQuerier) ListLiveRecoveryCandidates(ctx context.Context, arg ListLiveRecoveryCandidatesParams) ([]ListLiveRecoveryCandidatesRow, error) {
+	var result []ListLiveRecoveryCandidatesRow
+	err := q.retrier.RetryQuery(ctx, "ListLiveRecoveryCandidates", func() error {
+		callResult, callErr := q.next.ListLiveRecoveryCandidates(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListMQTTSourceConfigsByOrg(ctx context.Context, organizationID int64) ([]CurtailmentMqttSourceConfig, error) {
 	var result []CurtailmentMqttSourceConfig
 	err := q.retrier.RetryQuery(ctx, "ListMQTTSourceConfigsByOrg", func() error {
@@ -10886,6 +10934,18 @@ func (q *retryingQuerier) LockEndpointDiscoveryDevices(ctx context.Context, arg 
 	return result, err
 }
 
+func (q *retryingQuerier) LockFirmwareStatusCommand(ctx context.Context, id int64) (QueueStatusEnum, error) {
+	var result QueueStatusEnum
+	err := q.retrier.RetryQuery(ctx, "LockFirmwareStatusCommand", func() error {
+		callResult, callErr := q.next.LockFirmwareStatusCommand(ctx, id)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) LockFleetNodeByID(ctx context.Context, arg LockFleetNodeByIDParams) (LockFleetNodeByIDRow, error) {
 	var result LockFleetNodeByIDRow
 	err := q.retrier.RetryQuery(ctx, "LockFleetNodeByID", func() error {
@@ -11124,6 +11184,18 @@ func (q *retryingQuerier) LockLegacyPoolLibraryForImport(ctx context.Context) er
 	return q.retrier.RetryQuery(ctx, "LockLegacyPoolLibraryForImport", func() error {
 		return q.next.LockLegacyPoolLibraryForImport(ctx)
 	})
+}
+
+func (q *retryingQuerier) LockLiveRecoveryEffects(ctx context.Context, arg LockLiveRecoveryEffectsParams) ([]LockLiveRecoveryEffectsRow, error) {
+	var result []LockLiveRecoveryEffectsRow
+	err := q.retrier.RetryQuery(ctx, "LockLiveRecoveryEffects", func() error {
+		callResult, callErr := q.next.LockLiveRecoveryEffects(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
 }
 
 func (q *retryingQuerier) LockMaintenanceBuildingForTicket(ctx context.Context, arg LockMaintenanceBuildingForTicketParams) (int64, error) {
@@ -13152,6 +13224,12 @@ func (q *retryingQuerier) SetInfrastructureControlSubnets(ctx context.Context, a
 		return callErr
 	})
 	return result, err
+}
+
+func (q *retryingQuerier) SetLiveRecoveryLockTimeout(ctx context.Context) error {
+	return q.retrier.RetryQuery(ctx, "SetLiveRecoveryLockTimeout", func() error {
+		return q.next.SetLiveRecoveryLockTimeout(ctx)
+	})
 }
 
 func (q *retryingQuerier) SetLocalDeviceDeletionLockTimeout(ctx context.Context) error {

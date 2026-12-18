@@ -11,6 +11,7 @@ import (
 	"github.com/block/proto-fleet/server/generated/grpc/containers/v1/containersv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/curtailment/v1/curtailmentv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/device_set/v1/device_setv1connect"
+	"github.com/block/proto-fleet/server/generated/grpc/devicewrite/v1/devicewritev1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/errors/v1/errorsv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/fleetinventory/v1/fleetinventoryv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/fleetmanagement/v1/fleetmanagementv1connect"
@@ -549,6 +550,12 @@ var ProcedurePermissions = map[string]string{
 // "intentional pending entry" and "shipped without thinking about
 // authz." Reviewers should treat any growth here as a red flag.
 var ProceduresPendingMigration = map[string]string{
+	// Deliberate exception: live device recovery is reserved for SUPER_ADMIN
+	// browser sessions. A delegable catalog permission must not grant this override.
+	// requireOperator enforces the role, session method, user and session IDs.
+	devicewritev1connect.DeviceWriteRecoveryServiceListBlockingOperationsProcedure: "SUPER_ADMIN session-only; requireOperator",
+	devicewritev1connect.DeviceWriteRecoveryServicePreviewClearProcedure:           "SUPER_ADMIN session-only; requireOperator",
+	devicewritev1connect.DeviceWriteRecoveryServiceClearBlockingOperationProcedure: "SUPER_ADMIN session-only; requireOperator",
 	// Auth self-service and session procedures — caller acts on own
 	// session/identity, no separate role check needed.
 	authv1connect.AuthServiceGetUserAuditInfoProcedure:  "authenticated self-read, no role check",

@@ -7,6 +7,7 @@ import (
 	"github.com/block/proto-fleet/server/generated/grpc/authz/v1/authzv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/containers/v1/containersv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/curtailment/v1/curtailmentv1connect"
+	"github.com/block/proto-fleet/server/generated/grpc/devicewrite/v1/devicewritev1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/fleetmanagement/v1/fleetmanagementv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/fleetnodeadmin/v1/fleetnodeadminv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1/fleetnodegatewayv1connect"
@@ -99,6 +100,10 @@ var RedactedResponseProcedures = []string{
 // endpoints to prevent a leaked API key from escalating to interactive
 // credentials or modifying user accounts.
 var SessionOnlyProcedures = []string{
+	devicewritev1connect.DeviceWriteRecoveryServiceListBlockingOperationsProcedure,
+	devicewritev1connect.DeviceWriteRecoveryServicePreviewClearProcedure,
+	devicewritev1connect.DeviceWriteRecoveryServiceClearBlockingOperationProcedure,
+
 	hostedv1connect.HostedAccountServiceListAccountReportsProcedure,
 	hostedv1connect.HostedAccountServiceGetAccountReportProcedure,
 	hostedv1connect.HostedAccountServiceGenerateAccountAnalysisProcedure,
@@ -298,6 +303,10 @@ var FleetNodeAuthenticatedProcedures = []string{
 // For streaming RPCs, this also suppresses individual message bodies in
 // loggingStreamingHandlerConn.
 var SensitiveBodyProcedures = map[string]bool{
+	devicewritev1connect.DeviceWriteRecoveryServiceListBlockingOperationsProcedure: true,
+	devicewritev1connect.DeviceWriteRecoveryServicePreviewClearProcedure:           true,
+	devicewritev1connect.DeviceWriteRecoveryServiceClearBlockingOperationProcedure: true,
+
 	hostedv1connect.HostedAccountServiceListAccountReportsProcedure:                         true,
 	hostedv1connect.HostedAccountServiceGetAccountReportProcedure:                           true,
 	hostedv1connect.HostedAccountServiceGenerateAccountAnalysisProcedure:                    true,

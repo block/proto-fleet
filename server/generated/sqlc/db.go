@@ -1464,6 +1464,12 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.getLatestFleetMetricRollupBucketStmt, err = db.PrepareContext(ctx, getLatestFleetMetricRollupBucket); err != nil {
 		return nil, fmt.Errorf("error preparing query GetLatestFleetMetricRollupBucket: %w", err)
 	}
+	if q.getLiveRecoveryAttemptDeviceStmt, err = db.PrepareContext(ctx, getLiveRecoveryAttemptDevice); err != nil {
+		return nil, fmt.Errorf("error preparing query GetLiveRecoveryAttemptDevice: %w", err)
+	}
+	if q.getLiveRecoveryDeviceStmt, err = db.PrepareContext(ctx, getLiveRecoveryDevice); err != nil {
+		return nil, fmt.Errorf("error preparing query GetLiveRecoveryDevice: %w", err)
+	}
 	if q.getMQTTSourceConfigByOrgStmt, err = db.PrepareContext(ctx, getMQTTSourceConfigByOrg); err != nil {
 		return nil, fmt.Errorf("error preparing query GetMQTTSourceConfigByOrg: %w", err)
 	}
@@ -1998,6 +2004,12 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.insertRepairTicketPartStmt, err = db.PrepareContext(ctx, insertRepairTicketPart); err != nil {
 		return nil, fmt.Errorf("error preparing query InsertRepairTicketPart: %w", err)
 	}
+	if q.interruptRecoveredPoolApplyStmt, err = db.PrepareContext(ctx, interruptRecoveredPoolApply); err != nil {
+		return nil, fmt.Errorf("error preparing query InterruptRecoveredPoolApply: %w", err)
+	}
+	if q.interruptRecoveredProcessingCommandStmt, err = db.PrepareContext(ctx, interruptRecoveredProcessingCommand); err != nil {
+		return nil, fmt.Errorf("error preparing query InterruptRecoveredProcessingCommand: %w", err)
+	}
 	if q.inventoryPartExistsBySiteAndNameStmt, err = db.PrepareContext(ctx, inventoryPartExistsBySiteAndName); err != nil {
 		return nil, fmt.Errorf("error preparing query InventoryPartExistsBySiteAndName: %w", err)
 	}
@@ -2450,6 +2462,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.listLegacyHashboardPoolAdoptionsStmt, err = db.PrepareContext(ctx, listLegacyHashboardPoolAdoptions); err != nil {
 		return nil, fmt.Errorf("error preparing query ListLegacyHashboardPoolAdoptions: %w", err)
+	}
+	if q.listLiveRecoveryCandidatesStmt, err = db.PrepareContext(ctx, listLiveRecoveryCandidates); err != nil {
+		return nil, fmt.Errorf("error preparing query ListLiveRecoveryCandidates: %w", err)
 	}
 	if q.listMQTTSourceConfigsByOrgStmt, err = db.PrepareContext(ctx, listMQTTSourceConfigsByOrg); err != nil {
 		return nil, fmt.Errorf("error preparing query ListMQTTSourceConfigsByOrg: %w", err)
@@ -2922,6 +2937,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.lockEndpointDiscoveryDevicesStmt, err = db.PrepareContext(ctx, lockEndpointDiscoveryDevices); err != nil {
 		return nil, fmt.Errorf("error preparing query LockEndpointDiscoveryDevices: %w", err)
 	}
+	if q.lockFirmwareStatusCommandStmt, err = db.PrepareContext(ctx, lockFirmwareStatusCommand); err != nil {
+		return nil, fmt.Errorf("error preparing query LockFirmwareStatusCommand: %w", err)
+	}
 	if q.lockFleetNodeByIDStmt, err = db.PrepareContext(ctx, lockFleetNodeByID); err != nil {
 		return nil, fmt.Errorf("error preparing query LockFleetNodeByID: %w", err)
 	}
@@ -2987,6 +3005,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.lockLegacyPoolLibraryForImportStmt, err = db.PrepareContext(ctx, lockLegacyPoolLibraryForImport); err != nil {
 		return nil, fmt.Errorf("error preparing query LockLegacyPoolLibraryForImport: %w", err)
+	}
+	if q.lockLiveRecoveryEffectsStmt, err = db.PrepareContext(ctx, lockLiveRecoveryEffects); err != nil {
+		return nil, fmt.Errorf("error preparing query LockLiveRecoveryEffects: %w", err)
 	}
 	if q.lockMaintenanceBuildingForTicketStmt, err = db.PrepareContext(ctx, lockMaintenanceBuildingForTicket); err != nil {
 		return nil, fmt.Errorf("error preparing query LockMaintenanceBuildingForTicket: %w", err)
@@ -3617,6 +3638,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.setInfrastructureControlSubnetsStmt, err = db.PrepareContext(ctx, setInfrastructureControlSubnets); err != nil {
 		return nil, fmt.Errorf("error preparing query SetInfrastructureControlSubnets: %w", err)
+	}
+	if q.setLiveRecoveryLockTimeoutStmt, err = db.PrepareContext(ctx, setLiveRecoveryLockTimeout); err != nil {
+		return nil, fmt.Errorf("error preparing query SetLiveRecoveryLockTimeout: %w", err)
 	}
 	if q.setLocalDeviceDeletionLockTimeoutStmt, err = db.PrepareContext(ctx, setLocalDeviceDeletionLockTimeout); err != nil {
 		return nil, fmt.Errorf("error preparing query SetLocalDeviceDeletionLockTimeout: %w", err)
@@ -6515,6 +6539,16 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing getLatestFleetMetricRollupBucketStmt: %w", cerr)
 		}
 	}
+	if q.getLiveRecoveryAttemptDeviceStmt != nil {
+		if cerr := q.getLiveRecoveryAttemptDeviceStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getLiveRecoveryAttemptDeviceStmt: %w", cerr)
+		}
+	}
+	if q.getLiveRecoveryDeviceStmt != nil {
+		if cerr := q.getLiveRecoveryDeviceStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing getLiveRecoveryDeviceStmt: %w", cerr)
+		}
+	}
 	if q.getMQTTSourceConfigByOrgStmt != nil {
 		if cerr := q.getMQTTSourceConfigByOrgStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing getMQTTSourceConfigByOrgStmt: %w", cerr)
@@ -7405,6 +7439,16 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing insertRepairTicketPartStmt: %w", cerr)
 		}
 	}
+	if q.interruptRecoveredPoolApplyStmt != nil {
+		if cerr := q.interruptRecoveredPoolApplyStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing interruptRecoveredPoolApplyStmt: %w", cerr)
+		}
+	}
+	if q.interruptRecoveredProcessingCommandStmt != nil {
+		if cerr := q.interruptRecoveredProcessingCommandStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing interruptRecoveredProcessingCommandStmt: %w", cerr)
+		}
+	}
 	if q.inventoryPartExistsBySiteAndNameStmt != nil {
 		if cerr := q.inventoryPartExistsBySiteAndNameStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing inventoryPartExistsBySiteAndNameStmt: %w", cerr)
@@ -8158,6 +8202,11 @@ func (q *Queries) Close() error {
 	if q.listLegacyHashboardPoolAdoptionsStmt != nil {
 		if cerr := q.listLegacyHashboardPoolAdoptionsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listLegacyHashboardPoolAdoptionsStmt: %w", cerr)
+		}
+	}
+	if q.listLiveRecoveryCandidatesStmt != nil {
+		if cerr := q.listLiveRecoveryCandidatesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listLiveRecoveryCandidatesStmt: %w", cerr)
 		}
 	}
 	if q.listMQTTSourceConfigsByOrgStmt != nil {
@@ -8945,6 +8994,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing lockEndpointDiscoveryDevicesStmt: %w", cerr)
 		}
 	}
+	if q.lockFirmwareStatusCommandStmt != nil {
+		if cerr := q.lockFirmwareStatusCommandStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing lockFirmwareStatusCommandStmt: %w", cerr)
+		}
+	}
 	if q.lockFleetNodeByIDStmt != nil {
 		if cerr := q.lockFleetNodeByIDStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing lockFleetNodeByIDStmt: %w", cerr)
@@ -9053,6 +9107,11 @@ func (q *Queries) Close() error {
 	if q.lockLegacyPoolLibraryForImportStmt != nil {
 		if cerr := q.lockLegacyPoolLibraryForImportStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing lockLegacyPoolLibraryForImportStmt: %w", cerr)
+		}
+	}
+	if q.lockLiveRecoveryEffectsStmt != nil {
+		if cerr := q.lockLiveRecoveryEffectsStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing lockLiveRecoveryEffectsStmt: %w", cerr)
 		}
 	}
 	if q.lockMaintenanceBuildingForTicketStmt != nil {
@@ -10103,6 +10162,11 @@ func (q *Queries) Close() error {
 	if q.setInfrastructureControlSubnetsStmt != nil {
 		if cerr := q.setInfrastructureControlSubnetsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing setInfrastructureControlSubnetsStmt: %w", cerr)
+		}
+	}
+	if q.setLiveRecoveryLockTimeoutStmt != nil {
+		if cerr := q.setLiveRecoveryLockTimeoutStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing setLiveRecoveryLockTimeoutStmt: %w", cerr)
 		}
 	}
 	if q.setLocalDeviceDeletionLockTimeoutStmt != nil {
@@ -11444,6 +11508,8 @@ type Queries struct {
 	getLatestDeviceMetricsStmt                                  *sql.Stmt
 	getLatestFirmwareRolloutForPairStmt                         *sql.Stmt
 	getLatestFleetMetricRollupBucketStmt                        *sql.Stmt
+	getLiveRecoveryAttemptDeviceStmt                            *sql.Stmt
+	getLiveRecoveryDeviceStmt                                   *sql.Stmt
 	getMQTTSourceConfigByOrgStmt                                *sql.Stmt
 	getMQTTSourceStateByIDStmt                                  *sql.Stmt
 	getMaxPriorityStmt                                          *sql.Stmt
@@ -11622,6 +11688,8 @@ type Queries struct {
 	insertRepairTicketOpeningAudienceStmt                       *sql.Stmt
 	insertRepairTicketOpeningTargetStmt                         *sql.Stmt
 	insertRepairTicketPartStmt                                  *sql.Stmt
+	interruptRecoveredPoolApplyStmt                             *sql.Stmt
+	interruptRecoveredProcessingCommandStmt                     *sql.Stmt
 	inventoryPartExistsBySiteAndNameStmt                        *sql.Stmt
 	invitationTokenHashInUseStmt                                *sql.Stmt
 	isBatchFinishedStmt                                         *sql.Stmt
@@ -11773,6 +11841,7 @@ type Queries struct {
 	listInfrastructureDevicesByOrgStmt                          *sql.Stmt
 	listInventoryPartsStmt                                      *sql.Stmt
 	listLegacyHashboardPoolAdoptionsStmt                        *sql.Stmt
+	listLiveRecoveryCandidatesStmt                              *sql.Stmt
 	listMQTTSourceConfigsByOrgStmt                              *sql.Stmt
 	listMQTTSourceStatesByOrgStmt                               *sql.Stmt
 	listMQTTSourcesWithActiveCurtailmentStmt                    *sql.Stmt
@@ -11930,6 +11999,7 @@ type Queries struct {
 	lockDiscoveredDeviceForEndpointDiscoveryStmt                *sql.Stmt
 	lockEndpointDiscoveryStmt                                   *sql.Stmt
 	lockEndpointDiscoveryDevicesStmt                            *sql.Stmt
+	lockFirmwareStatusCommandStmt                               *sql.Stmt
 	lockFleetNodeByIDStmt                                       *sql.Stmt
 	lockFleetNodeDevicesForRevocationStmt                       *sql.Stmt
 	lockFleetNodeHAPairStmt                                     *sql.Stmt
@@ -11952,6 +12022,7 @@ type Queries struct {
 	lockInventorySitesStmt                                      *sql.Stmt
 	lockInvitationTokenHashStmt                                 *sql.Stmt
 	lockLegacyPoolLibraryForImportStmt                          *sql.Stmt
+	lockLiveRecoveryEffectsStmt                                 *sql.Stmt
 	lockMaintenanceBuildingForTicketStmt                        *sql.Stmt
 	lockMaintenanceMinerForTicketStmt                           *sql.Stmt
 	lockMaintenanceModelDeviceStmt                              *sql.Stmt
@@ -12162,6 +12233,7 @@ type Queries struct {
 	setHostedAccountTicketingStmt                               *sql.Stmt
 	setHostedReportContextStmt                                  *sql.Stmt
 	setInfrastructureControlSubnetsStmt                         *sql.Stmt
+	setLiveRecoveryLockTimeoutStmt                              *sql.Stmt
 	setLocalDeviceDeletionLockTimeoutStmt                       *sql.Stmt
 	setLocalFleetNodeHAFailoverLockTimeoutStmt                  *sql.Stmt
 	setLocalTelemetryLockTimeoutStmt                            *sql.Stmt
@@ -12812,6 +12884,8 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		getLatestDeviceMetricsStmt:                                  q.getLatestDeviceMetricsStmt,
 		getLatestFirmwareRolloutForPairStmt:                         q.getLatestFirmwareRolloutForPairStmt,
 		getLatestFleetMetricRollupBucketStmt:                        q.getLatestFleetMetricRollupBucketStmt,
+		getLiveRecoveryAttemptDeviceStmt:                            q.getLiveRecoveryAttemptDeviceStmt,
+		getLiveRecoveryDeviceStmt:                                   q.getLiveRecoveryDeviceStmt,
 		getMQTTSourceConfigByOrgStmt:                                q.getMQTTSourceConfigByOrgStmt,
 		getMQTTSourceStateByIDStmt:                                  q.getMQTTSourceStateByIDStmt,
 		getMaxPriorityStmt:                                          q.getMaxPriorityStmt,
@@ -12990,6 +13064,8 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		insertRepairTicketOpeningAudienceStmt:                       q.insertRepairTicketOpeningAudienceStmt,
 		insertRepairTicketOpeningTargetStmt:                         q.insertRepairTicketOpeningTargetStmt,
 		insertRepairTicketPartStmt:                                  q.insertRepairTicketPartStmt,
+		interruptRecoveredPoolApplyStmt:                             q.interruptRecoveredPoolApplyStmt,
+		interruptRecoveredProcessingCommandStmt:                     q.interruptRecoveredProcessingCommandStmt,
 		inventoryPartExistsBySiteAndNameStmt:                        q.inventoryPartExistsBySiteAndNameStmt,
 		invitationTokenHashInUseStmt:                                q.invitationTokenHashInUseStmt,
 		isBatchFinishedStmt:                                         q.isBatchFinishedStmt,
@@ -13141,6 +13217,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listInfrastructureDevicesByOrgStmt:                          q.listInfrastructureDevicesByOrgStmt,
 		listInventoryPartsStmt:                                      q.listInventoryPartsStmt,
 		listLegacyHashboardPoolAdoptionsStmt:                        q.listLegacyHashboardPoolAdoptionsStmt,
+		listLiveRecoveryCandidatesStmt:                              q.listLiveRecoveryCandidatesStmt,
 		listMQTTSourceConfigsByOrgStmt:                              q.listMQTTSourceConfigsByOrgStmt,
 		listMQTTSourceStatesByOrgStmt:                               q.listMQTTSourceStatesByOrgStmt,
 		listMQTTSourcesWithActiveCurtailmentStmt:                    q.listMQTTSourcesWithActiveCurtailmentStmt,
@@ -13298,6 +13375,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		lockDiscoveredDeviceForEndpointDiscoveryStmt:                q.lockDiscoveredDeviceForEndpointDiscoveryStmt,
 		lockEndpointDiscoveryStmt:                                   q.lockEndpointDiscoveryStmt,
 		lockEndpointDiscoveryDevicesStmt:                            q.lockEndpointDiscoveryDevicesStmt,
+		lockFirmwareStatusCommandStmt:                               q.lockFirmwareStatusCommandStmt,
 		lockFleetNodeByIDStmt:                                       q.lockFleetNodeByIDStmt,
 		lockFleetNodeDevicesForRevocationStmt:                       q.lockFleetNodeDevicesForRevocationStmt,
 		lockFleetNodeHAPairStmt:                                     q.lockFleetNodeHAPairStmt,
@@ -13320,6 +13398,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		lockInventorySitesStmt:                                      q.lockInventorySitesStmt,
 		lockInvitationTokenHashStmt:                                 q.lockInvitationTokenHashStmt,
 		lockLegacyPoolLibraryForImportStmt:                          q.lockLegacyPoolLibraryForImportStmt,
+		lockLiveRecoveryEffectsStmt:                                 q.lockLiveRecoveryEffectsStmt,
 		lockMaintenanceBuildingForTicketStmt:                        q.lockMaintenanceBuildingForTicketStmt,
 		lockMaintenanceMinerForTicketStmt:                           q.lockMaintenanceMinerForTicketStmt,
 		lockMaintenanceModelDeviceStmt:                              q.lockMaintenanceModelDeviceStmt,
@@ -13530,6 +13609,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		setHostedAccountTicketingStmt:                               q.setHostedAccountTicketingStmt,
 		setHostedReportContextStmt:                                  q.setHostedReportContextStmt,
 		setInfrastructureControlSubnetsStmt:                         q.setInfrastructureControlSubnetsStmt,
+		setLiveRecoveryLockTimeoutStmt:                              q.setLiveRecoveryLockTimeoutStmt,
 		setLocalDeviceDeletionLockTimeoutStmt:                       q.setLocalDeviceDeletionLockTimeoutStmt,
 		setLocalFleetNodeHAFailoverLockTimeoutStmt:                  q.setLocalFleetNodeHAFailoverLockTimeoutStmt,
 		setLocalTelemetryLockTimeoutStmt:                            q.setLocalTelemetryLockTimeoutStmt,

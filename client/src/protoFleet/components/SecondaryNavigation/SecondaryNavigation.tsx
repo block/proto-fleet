@@ -8,7 +8,7 @@ import {
 } from "@/protoFleet/config/navItems";
 import { useHostedAccounts } from "@/protoFleet/features/hostedAccounts/HostedAccountsContext";
 import { useNavFeatureEnabled } from "@/protoFleet/hooks/useNavFeatureEnabled";
-import { usePermissions } from "@/protoFleet/store";
+import { usePermissions, useRole } from "@/protoFleet/store";
 import { useWindowDimensions } from "@/shared/hooks/useWindowDimensions";
 import { stripLeadingSlash } from "@/shared/utils/stringUtils";
 
@@ -21,6 +21,7 @@ const SecondaryNavigation = ({ items, parentPath }: SecondaryNavigationProps) =>
   const { pathname } = useLocation();
   const { isPhone } = useWindowDimensions();
   const permissions = usePermissions();
+  const role = useRole();
   const featureEnabled = useNavFeatureEnabled();
   const directory = useHostedAccounts();
 
@@ -32,7 +33,7 @@ const SecondaryNavigation = ({ items, parentPath }: SecondaryNavigationProps) =>
     const _pathname = stripLeadingSlash(parentPath ?? pathname);
     const _parent = stripLeadingSlash(item.parent);
     const pathMatch = _pathname === _parent || _pathname.startsWith(`${_parent}/`);
-    const permissionMatch = isNavItemAllowedByPermissions(item, permissions);
+    const permissionMatch = isNavItemAllowedByPermissions(item, permissions, role);
     const featureMatch = !item.requiredFeature || featureEnabled[item.requiredFeature];
     const accountMatch = !item.requiresHostedAccounts || (directory?.hostAccess && directory.accounts.length > 0);
     const reportingMatch = !item.requiresReportingAccess || directory?.reportingAccess;

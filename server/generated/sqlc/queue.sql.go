@@ -357,6 +357,18 @@ func (q *Queries) ListRetryableReapedRigConfigMessages(ctx context.Context, mess
 	return items, nil
 }
 
+const lockFirmwareStatusCommand = `-- name: LockFirmwareStatusCommand :one
+SELECT status FROM queue_message WHERE id=$1 FOR UPDATE
+`
+
+// Serialize firmware bookkeeping with recovery and queue completion.
+func (q *Queries) LockFirmwareStatusCommand(ctx context.Context, id int64) (QueueStatusEnum, error) {
+	row := q.queryRow(ctx, q.lockFirmwareStatusCommandStmt, lockFirmwareStatusCommand, id)
+	var status QueueStatusEnum
+	err := row.Scan(&status)
+	return status, err
+}
+
 const reapMessages = `-- name: ReapMessages :many
 WITH candidates AS (
     SELECT message.id
