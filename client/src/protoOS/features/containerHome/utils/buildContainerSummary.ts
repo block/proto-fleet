@@ -1,9 +1,12 @@
-import { type IssueSummary, type ModuleGrid, overviewModuleStatuses } from "../types";
+import { type IssueGroup, type IssueSummary, type ModuleGrid, overviewModuleStatuses } from "../types";
 import {
+  boardActivity,
   boardDisconnected,
-  boardStatus,
+  boardHealthUnavailable,
   hasMixedBoardActivity,
+  issueHashboardId,
   moduleHashboards,
+  moduleIssues,
   modulePsuHealth,
   moduleStatusWithPsu,
   tankModules,
@@ -32,7 +35,7 @@ const boardDisplayState = (board: HashboardTelemetry | undefined, issues: MinerE
   if (severity === "warning" || issues.some((issue) => issue.severity === "warning")) return "warning";
   switch (board?.miningStatus) {
     case "mining":
-      return board.isolated ? "unknown" : "healthy";
+      return board.isolated || boardHealthUnavailable(board) ? "unknown" : "healthy";
     case "stopped":
     case "poweringOff":
     case "curtailed":
@@ -60,13 +63,13 @@ export function buildModuleGrid(
       const modules = members.map((module) => {
         const slot = module.location?.moduleSlot;
         const boardsBySlot = new Map(moduleHashboards(module, topology).map((board) => [board.location?.slot, board]));
-        const moduleErrors = errors.filter((error) => error.owner.kind === "module" && error.owner.id === module.id);
+        const moduleErrors = moduleIssues(module, topology, errors);
         const boards = [1, 2, 3].map((slot) => {
           const board = boardsBySlot.get(slot);
           if (!board) return module.unmappedHashboardSlots?.includes(slot) ? "empty" : "unknown";
           return boardDisplayState(
             telemetry.hashboards.get(board.id),
-            moduleErrors.filter((error) => error.component?.id === board.id),
+            moduleErrors.filter((error) => issueHashboardId(error) === board.id),
           );
         });
         const boardReadings = module.hashboardIds.map((id) => telemetry.hashboards.get(id));
@@ -84,10 +87,10 @@ export function buildModuleGrid(
           boardSeverities.includes("warning") || reportedSeverities.includes("warning") || psus.severity === "warning";
         const empty = moduleHasNoMappedBoards(boards);
         // All member boards contribute activity, including boards with no known slot.
-        const boardActivity = hasMixedBoardActivity(boardReadings.map(boardStatus))
+        const activity = hasMixedBoardActivity(boardReadings.map(boardActivity))
           ? "attention"
           : moduleBoardActivity(boards);
-        const reported = moduleStatusWithPsu(boardActivity, psus);
+        const reported = moduleStatusWithPsu(activity, psus);
         let severity: FaultSeverity | undefined;
         if (critical) severity = "critical";
         else if (warning) severity = "warning";
@@ -129,7 +132,7 @@ const componentNouns: Partial<Record<string, [string, string]>> = {
 
 /** Collapse repeated reports into one row per issue; informational entries are not issues. */
 export function buildIssueSummary(errors: MinerError[]): IssueSummary {
-  const groups = new Map<string, { label: string; severity: "critical" | "warning"; kind: string; ids: Set<string> }>();
+  const groups = new Map<string, { label: string; severity: IssueGroup["severity"]; kind: string; ids: Set<string> }>();
   for (const error of errors) {
     if (error.severity === "info") continue;
     const label = issueLabel(error);
@@ -152,12 +155,14 @@ export function buildIssueSummary(errors: MinerError[]): IssueSummary {
   rows.sort(
     (a, b) =>
       Number(b.severity === "critical") - Number(a.severity === "critical") ||
+      Number(b.severity === "warning") - Number(a.severity === "warning") ||
       b.count - a.count ||
       a.label.localeCompare(b.label),
   );
   return {
     critical: rows.filter((row) => row.severity === "critical").length,
     warning: rows.filter((row) => row.severity === "warning").length,
+    unknown: rows.filter((row) => row.severity === "unknown").length,
     groups: rows.map(({ id, label, severity, affected }) => ({ id, label, severity, affected })),
   };
 }

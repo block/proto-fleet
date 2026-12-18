@@ -20,10 +20,10 @@ describe("the error of a plant alarm", () => {
     [V2Severity.SEVERITY_ERROR, "critical", "Error"],
     [V2Severity.SEVERITY_WARNING, "warning", "Warning"],
     [V2Severity.SEVERITY_INFO, "info", "Info"],
-    [V2Severity.SEVERITY_UNSPECIFIED, "info", "Severity unknown"],
-    [undefined, "info", "Severity unknown"],
+    [V2Severity.SEVERITY_UNSPECIFIED, "unknown", "Severity unknown"],
+    [undefined, "unknown", "Severity unknown"],
     // The Connect client gives this name to an enum number that it does not know.
-    ["SEVERITY_9" as V2Severity, "info", "Severity unknown"],
+    ["SEVERITY_9" as V2Severity, "unknown", "Severity unknown"],
   ])("has the severity and the label for %s", (wireSeverity, severity, label) => {
     expect(alarmErrors([{ id: "pump_overload", name: "Coolant pump overload", severity: wireSeverity }])).toEqual([
       {
@@ -102,7 +102,7 @@ describe("the error of a plant alarm", () => {
         title: "Container alarm",
         message: "Severity unknown: Container alarm",
         owner,
-        severity: "info",
+        severity: "unknown",
       },
     ]);
   });

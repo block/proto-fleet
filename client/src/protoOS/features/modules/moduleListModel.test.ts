@@ -188,6 +188,85 @@ describe("module inventory", () => {
       status: "attention",
     });
   });
+  test("counts known errors on a partial report without double counting the board totals", () => {
+    const { hardware, topology, telemetry } = tanksFixture(1, 1);
+    const [module] = [...topology.modules.values()];
+    const [first, missing, third] = module.hashboardIds;
+    telemetry.hashboards.delete(missing);
+    const error: MinerError = {
+      id: "hot",
+      message: "High temperature",
+      code: "hot",
+      severity: "warning",
+      component: hardware.hashboards.get(first)!.ref,
+      owner: { kind: "hashboard", id: first },
+    };
+    const row = () => buildModuleRows(topology, telemetry, [error])[0];
+    expect(row()).toMatchObject({ status: "attention", issueCount: 1, issues: "present", issuesComplete: false });
+    telemetry.hashboards.get(first)!.reportedIssueCount = 1;
+    expect(row().issueCount).toBe(1);
+    telemetry.hashboards.get(third)!.reportedIssueCount = 1;
+    expect(row().issueCount).toBe(2);
+    telemetry.hashboards.delete(first);
+    expect(row().issueCount).toBe(2);
+  });
+
+  test("only matches a board total to a module report with a hashboard source", () => {
+    const { topology, telemetry } = tanksFixture(1, 1);
+    const [module] = topology.modules.values();
+    const error: MinerError = {
+      id: "hot",
+      code: "hot",
+      message: "High temperature",
+      severity: "warning",
+      owner: { kind: "module", id: module.id },
+    };
+    const count = () => buildModuleRows(topology, telemetry, [error])[0].issueCount;
+    telemetry.hashboards.get(module.hashboardIds[0])!.reportedIssueCount = 1;
+    expect(count()).toBe(2);
+    error.source = { kind: "hashboard" };
+    expect(count()).toBe(1);
+    telemetry.hashboards.get(module.hashboardIds[1])!.reportedIssueCount = 1;
+    expect(count()).toBe(2);
+  });
+
+  test("counts a shared power supply fault once across reporting boards", () => {
+    const { hardware, topology, telemetry } = tanksFixture(1, 1);
+    const [module] = [...topology.modules.values()];
+    const psu = hardware.psus.get(module.psuIds[0])!.ref;
+    const reportedBy = module.hashboardIds.map((id) => {
+      telemetry.hashboards.get(id)!.reportedIssueCount = 1;
+      return { component: hardware.hashboards.get(id)!.ref, label: id };
+    });
+    const fault: MinerError = {
+      id: "power",
+      code: "power",
+      message: "Power supply fault",
+      severity: "critical",
+      component: psu,
+      owner: psu.owner,
+      reportedBy,
+    };
+    expect(buildModuleRows(topology, telemetry, [fault])[0]).toMatchObject({ issueCount: 1, issuesComplete: true });
+  });
+
+  test("attributes a retained fault only to the module that currently contains the board", () => {
+    const { hardware, topology, telemetry } = tanksFixture(1, 2);
+    const [previous, current] = [...topology.modules.values()];
+    const board = hardware.hashboards.get(current.hashboardIds[0])!.ref;
+    const owner = { kind: "module" as const, id: previous.id };
+    const fault: MinerError = {
+      id: "hot",
+      code: "hot",
+      message: "High temperature",
+      severity: "warning",
+      owner,
+      component: { ...board, owner },
+    };
+    const rows = buildModuleRows(topology, telemetry, [fault]);
+    expect(rows.map((row) => row.status)).toEqual(["healthy", "attention"]);
+  });
+
   test("reads module metrics without treating missing or invalid readings as zero", () => {
     const { topology, telemetry } = tanksFixture(1, 4);
     const modules = [...topology.modules.values()];

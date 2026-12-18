@@ -244,10 +244,11 @@ function OverviewStory({ quiet = false }: { quiet?: boolean }) {
         grid={overviewGrid}
         issues={
           quiet
-            ? { critical: 0, warning: 0, groups: [] }
+            ? { critical: 0, warning: 0, unknown: 0, groups: [] }
             : {
                 critical: 2,
                 warning: 2,
+                unknown: 0,
                 groups: [
                   { id: "ac1", label: "Air conditioner #1 fault", severity: "critical", affected: "1 container" },
                   { id: "psu", label: "Power supply over-limit alarm", severity: "critical", affected: "1 container" },
