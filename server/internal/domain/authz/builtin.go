@@ -83,7 +83,7 @@ func BuiltinRoles() []BuiltinRoleSpec {
 }
 
 // adminSeedPermissions is the formula AllPermissions() − {role:manage,
-// instance:update, serverlog:read, controller:software_update}. ADMIN holds user:read for the team roster and
+// instance:update, serverlog:read, controller:software_update, devicewrite:recover}. ADMIN holds user:read for the team roster and
 // user:manage to mutate non-elevated users. role:manage is excluded
 // for two compounding reasons: it can grant arbitrary permissions (so
 // it's the catalog's ultimate authority key), and the privilege-parity
@@ -110,6 +110,8 @@ func adminSeedPermissions() []string {
 		// Updating controller software stops mining on the container, so it is
 		// granted deliberately through a custom role (SUPER_ADMIN holds it).
 		PermControllerSoftwareUpdate: true,
+		// Clearing waits accepts late device completion risk; grant it explicitly.
+		PermDeviceWriteRecover: true,
 	}
 	all := AllPermissions()
 	out := make([]string, 0, len(all))
