@@ -42,6 +42,9 @@ type Config struct {
 	EndpointInterface string        `help:"Network interface that owns the stable endpoint IPv4 address." env:"ENDPOINT_INTERFACE"`
 }
 
+// ExternalEndpoint reports whether an external load balancer routes client traffic.
+func (c Config) ExternalEndpoint() bool { return c.EndpointMode == endpointModeExternal }
+
 // NewConfiguredRuntime creates a standalone runtime unless HA is explicitly
 // enabled. In HA mode, cleanup closes the prepared queries and etcd client.
 func NewConfiguredRuntime(
