@@ -20,10 +20,11 @@ type PoolReading struct {
 	URL, Username string
 }
 type CheckResult struct {
-	ReadbackAvailable  bool
-	State, ResultCode  string
-	CheckedAt          time.Time
-	Expected, Reported []PoolReading
+	ConfigurationID, OperationID string
+	ReadbackAvailable            bool
+	State, ResultCode            string
+	CheckedAt                    time.Time
+	Expected, Reported           []PoolReading
 }
 type ConfigurationChecker interface {
 	ReadDevicePools(ctx context.Context, principal Principal, targets []AssignmentTarget) []CheckResult
@@ -77,7 +78,7 @@ func (s *Service) CheckConfiguration(ctx context.Context, accountID, configurati
 	return s.checker.CheckConfiguration(ctx, p, configurationID, target)
 }
 
-// ReadDevicePools observes a bounded selection without canonical assignments.
+// ReadDevicePools observes a bounded selection and compares active assignments.
 // Target failures are unavailable readings; invalid requests and account-level
 // authority failures reject the whole request before any device I/O.
 func (s *Service) ReadDevicePools(ctx context.Context, accountID string, targets []AssignmentTarget) ([]CheckResult, error) {

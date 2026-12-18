@@ -15,7 +15,7 @@ import type { Message } from "@bufbuild/protobuf";
 export const file_mininggroups_v1_mininggroups: GenFile =
   /*@__PURE__*/
   fileDesc(
-    "CiJtaW5pbmdncm91cHMvdjEvbWluaW5nZ3JvdXBzLnByb3RvEg9taW5pbmdncm91cHMudjEiOAoPR2V0U3RhdGVSZXF1ZXN0EiUKEWRldmljZV9pZGVudGlmaWVyGAEgASgJQgq6SAdyBRABGP8BIo4BCgRQb29sEgoKAmlkGAEgASgFEgwKBG5hbWUYAiABKAkSCwoDdXJsGAMgASgJEhAKCHVzZXJuYW1lGAQgASgJEhAKCHByaW9yaXR5GAUgASgFEg8KB2VuYWJsZWQYBiABKAgSGQoMc2hhcmVfd2VpZ2h0GAcgASgBSACIAQFCDwoNX3NoYXJlX3dlaWdodCKaAQoFR3JvdXASCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIQCghyZXZpc2lvbhgDIAEoAxIVCg1tYWNfYWRkcmVzc2VzGAQgAygJEiQKBXBvb2xzGAUgAygLMhUubWluaW5nZ3JvdXBzLnYxLlBvb2wSDgoGbWluaW5nGAYgASgIEhgKEHBvb2xfcmV2aXNpb25faWQYByABKAkiUgoLQm9hcmRJbnRlbnQSFAoMaGFzaGJvYXJkX2lkGAEgASgDEhMKC21hY19hZGRyZXNzGAIgASgJEhgKEHBvb2xfcmV2aXNpb25faWQYAyABKAki/wIKEEdldFN0YXRlUmVzcG9uc2USDwoHZW5hYmxlZBgBIAEoCBIRCglzdXNwZW5kZWQYAiABKAgSJgoGZ3JvdXBzGAMgAygLMhYubWluaW5nZ3JvdXBzLnYxLkdyb3VwEi0KB2Rlc2lyZWQYBCADKAsyHC5taW5pbmdncm91cHMudjEuQm9hcmRJbnRlbnQSLwoLb2JzZXJ2ZWRfYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhQKDG9wZXJhdGlvbl9pZBgGIAEoCRIOCgZzdGF0dXMYByABKAkSDwoHbWVzc2FnZRgIIAEoCRIQCghyZXZpc2lvbhgJIAEoAxIRCglzdXBwb3J0ZWQYCiABKAgSIwobZGVhY3RpdmF0aW9uX2Jsb2NrZWRfcmVhc29uGAsgASgJEh0KFWNhbl9yZXR1cm5fdG9fZGVmYXVsdBgMIAEoCBIfChdjYW5fcmVzdW1lX2RlYWN0aXZhdGlvbhgNIAEoCCKBAQoPQWN0aXZhdGVSZXF1ZXN0EiUKEWRldmljZV9pZGVudGlmaWVyGAEgASgJQgq6SAdyBRABGP8BEikKGGFja25vd2xlZGdlX2ludGVycnVwdGlvbhgCIAEoCEIHukgEagIIARIcCgpyZXF1ZXN0X2lkGAMgASgJQgi6SAVyA7ABASIoChBBY3RpdmF0ZVJlc3BvbnNlEhQKDG9wZXJhdGlvbl9pZBgBIAEoCSKDAQoRRGVhY3RpdmF0ZVJlcXVlc3QSJQoRZGV2aWNlX2lkZW50aWZpZXIYASABKAlCCrpIB3IFEAEY/wESKQoYYWNrbm93bGVkZ2VfaW50ZXJydXB0aW9uGAIgASgIQge6SARqAggBEhwKCnJlcXVlc3RfaWQYAyABKAlCCLpIBXIDsAEBIioKEkRlYWN0aXZhdGVSZXNwb25zZRIUCgxvcGVyYXRpb25faWQYASABKAki6gEKHFJldmlld1JldHVyblRvRGVmYXVsdFJlcXVlc3QSIwoRZGV2aWNlX2lkZW50aWZpZXIYASABKAlCCLpIBXIDGP8BEigKDWhhc2hib2FyZF9pZHMYAiADKANCEbpIDpIBCxDcCxgBIgQiAiAAOnu6SHgadgoUZGVmYXVsdF9yZXR1cm5fc2NvcGUSIHNlbGVjdCBhIGNvbnRhaW5lciBvciBoYXNoYm9hcmRzGjx0aGlzLmRldmljZV9pZGVudGlmaWVyICE9ICcnIHx8IHNpemUodGhpcy5oYXNoYm9hcmRfaWRzKSA+IDAiTQoSRGVmYXVsdFJldHVybkJvYXJkEhQKDGhhc2hib2FyZF9pZBgBIAEoAxITCgttYWNfYWRkcmVzcxgCIAEoCRIMCgRuYW1lGAMgASgJIsIBChNEZWZhdWx0UmV0dXJuUmV2aWV3EhkKEWRldmljZV9pZGVudGlmaWVyGAEgASgJEjMKBmJvYXJkcxgCIAMoCzIjLm1pbmluZ2dyb3Vwcy52MS5EZWZhdWx0UmV0dXJuQm9hcmQSLQoNZGVmYXVsdF9ncm91cBgDIAEoCzIWLm1pbmluZ2dyb3Vwcy52MS5Hcm91cBIUCgxyZXZpZXdfdG9rZW4YBCABKAkSFgoOYmxvY2tlZF9yZWFzb24YBSABKAkiWQodUmV2aWV3UmV0dXJuVG9EZWZhdWx0UmVzcG9uc2USOAoKY29udGFpbmVycxgBIAMoCzIkLm1pbmluZ2dyb3Vwcy52MS5EZWZhdWx0UmV0dXJuUmV2aWV3ItUBChZSZXR1cm5Ub0RlZmF1bHRSZXF1ZXN0EiUKEWRldmljZV9pZGVudGlmaWVyGAEgASgJQgq6SAdyBRABGP8BEioKDWhhc2hib2FyZF9pZHMYAiADKANCE7pIEJIBDQgBEKACGAEiBCICIAASHgoMcmV2aWV3X3Rva2VuGAMgASgJQgi6SAVyA5gBQBIcCgpyZXF1ZXN0X2lkGAQgASgJQgi6SAVyA7ABARIqChlhY2tub3dsZWRnZV9taW5pbmdfY2hhbmdlGAUgASgIQge6SARqAggBIi8KF1JldHVyblRvRGVmYXVsdFJlc3BvbnNlEhQKDG9wZXJhdGlvbl9pZBgBIAEoCTLrAwoSTWluaW5nR3JvdXBTZXJ2aWNlEk8KCEdldFN0YXRlEiAubWluaW5nZ3JvdXBzLnYxLkdldFN0YXRlUmVxdWVzdBohLm1pbmluZ2dyb3Vwcy52MS5HZXRTdGF0ZVJlc3BvbnNlEk8KCEFjdGl2YXRlEiAubWluaW5nZ3JvdXBzLnYxLkFjdGl2YXRlUmVxdWVzdBohLm1pbmluZ2dyb3Vwcy52MS5BY3RpdmF0ZVJlc3BvbnNlElUKCkRlYWN0aXZhdGUSIi5taW5pbmdncm91cHMudjEuRGVhY3RpdmF0ZVJlcXVlc3QaIy5taW5pbmdncm91cHMudjEuRGVhY3RpdmF0ZVJlc3BvbnNlEnYKFVJldmlld1JldHVyblRvRGVmYXVsdBItLm1pbmluZ2dyb3Vwcy52MS5SZXZpZXdSZXR1cm5Ub0RlZmF1bHRSZXF1ZXN0Gi4ubWluaW5nZ3JvdXBzLnYxLlJldmlld1JldHVyblRvRGVmYXVsdFJlc3BvbnNlEmQKD1JldHVyblRvRGVmYXVsdBInLm1pbmluZ2dyb3Vwcy52MS5SZXR1cm5Ub0RlZmF1bHRSZXF1ZXN0GigubWluaW5nZ3JvdXBzLnYxLlJldHVyblRvRGVmYXVsdFJlc3BvbnNlQtgBChNjb20ubWluaW5nZ3JvdXBzLnYxQhFNaW5pbmdncm91cHNQcm90b1ABWlFnaXRodWIuY29tL2Jsb2NrL3Byb3RvLWZsZWV0L3NlcnZlci9nZW5lcmF0ZWQvZ3JwYy9taW5pbmdncm91cHMvdjE7bWluaW5nZ3JvdXBzdjGiAgNNWFiqAg9NaW5pbmdncm91cHMuVjHKAg9NaW5pbmdncm91cHNcVjHiAhtNaW5pbmdncm91cHNcVjFcR1BCTWV0YWRhdGHqAhBNaW5pbmdncm91cHM6OlYxYgZwcm90bzM",
+    "CiJtaW5pbmdncm91cHMvdjEvbWluaW5nZ3JvdXBzLnByb3RvEg9taW5pbmdncm91cHMudjEiOAoPR2V0U3RhdGVSZXF1ZXN0EiUKEWRldmljZV9pZGVudGlmaWVyGAEgASgJQgq6SAdyBRABGP8BIo4BCgRQb29sEgoKAmlkGAEgASgFEgwKBG5hbWUYAiABKAkSCwoDdXJsGAMgASgJEhAKCHVzZXJuYW1lGAQgASgJEhAKCHByaW9yaXR5GAUgASgFEg8KB2VuYWJsZWQYBiABKAgSGQoMc2hhcmVfd2VpZ2h0GAcgASgBSACIAQFCDwoNX3NoYXJlX3dlaWdodCKaAQoFR3JvdXASCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIQCghyZXZpc2lvbhgDIAEoAxIVCg1tYWNfYWRkcmVzc2VzGAQgAygJEiQKBXBvb2xzGAUgAygLMhUubWluaW5nZ3JvdXBzLnYxLlBvb2wSDgoGbWluaW5nGAYgASgIEhgKEHBvb2xfcmV2aXNpb25faWQYByABKAkiUgoLQm9hcmRJbnRlbnQSFAoMaGFzaGJvYXJkX2lkGAEgASgDEhMKC21hY19hZGRyZXNzGAIgASgJEhgKEHBvb2xfcmV2aXNpb25faWQYAyABKAki/wIKEEdldFN0YXRlUmVzcG9uc2USDwoHZW5hYmxlZBgBIAEoCBIRCglzdXNwZW5kZWQYAiABKAgSJgoGZ3JvdXBzGAMgAygLMhYubWluaW5nZ3JvdXBzLnYxLkdyb3VwEi0KB2Rlc2lyZWQYBCADKAsyHC5taW5pbmdncm91cHMudjEuQm9hcmRJbnRlbnQSLwoLb2JzZXJ2ZWRfYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhQKDG9wZXJhdGlvbl9pZBgGIAEoCRIOCgZzdGF0dXMYByABKAkSDwoHbWVzc2FnZRgIIAEoCRIQCghyZXZpc2lvbhgJIAEoAxIRCglzdXBwb3J0ZWQYCiABKAgSIwobZGVhY3RpdmF0aW9uX2Jsb2NrZWRfcmVhc29uGAsgASgJEh0KFWNhbl9yZXR1cm5fdG9fZGVmYXVsdBgMIAEoCBIfChdjYW5fcmVzdW1lX2RlYWN0aXZhdGlvbhgNIAEoCCKBAQoPQWN0aXZhdGVSZXF1ZXN0EiUKEWRldmljZV9pZGVudGlmaWVyGAEgASgJQgq6SAdyBRABGP8BEikKGGFja25vd2xlZGdlX2ludGVycnVwdGlvbhgCIAEoCEIHukgEagIIARIcCgpyZXF1ZXN0X2lkGAMgASgJQgi6SAVyA7ABASIoChBBY3RpdmF0ZVJlc3BvbnNlEhQKDG9wZXJhdGlvbl9pZBgBIAEoCSKDAQoRRGVhY3RpdmF0ZVJlcXVlc3QSJQoRZGV2aWNlX2lkZW50aWZpZXIYASABKAlCCrpIB3IFEAEY/wESKQoYYWNrbm93bGVkZ2VfaW50ZXJydXB0aW9uGAIgASgIQge6SARqAggBEhwKCnJlcXVlc3RfaWQYAyABKAlCCLpIBXIDsAEBIioKEkRlYWN0aXZhdGVSZXNwb25zZRIUCgxvcGVyYXRpb25faWQYASABKAki6gEKHFJldmlld1JldHVyblRvRGVmYXVsdFJlcXVlc3QSIwoRZGV2aWNlX2lkZW50aWZpZXIYASABKAlCCLpIBXIDGP8BEigKDWhhc2hib2FyZF9pZHMYAiADKANCEbpIDpIBCxDcCxgBIgQiAiAAOnu6SHgadgoUZGVmYXVsdF9yZXR1cm5fc2NvcGUSIHNlbGVjdCBhIGNvbnRhaW5lciBvciBoYXNoYm9hcmRzGjx0aGlzLmRldmljZV9pZGVudGlmaWVyICE9ICcnIHx8IHNpemUodGhpcy5oYXNoYm9hcmRfaWRzKSA+IDAiTQoSRGVmYXVsdFJldHVybkJvYXJkEhQKDGhhc2hib2FyZF9pZBgBIAEoAxITCgttYWNfYWRkcmVzcxgCIAEoCRIMCgRuYW1lGAMgASgJIsIBChNEZWZhdWx0UmV0dXJuUmV2aWV3EhkKEWRldmljZV9pZGVudGlmaWVyGAEgASgJEjMKBmJvYXJkcxgCIAMoCzIjLm1pbmluZ2dyb3Vwcy52MS5EZWZhdWx0UmV0dXJuQm9hcmQSLQoNZGVmYXVsdF9ncm91cBgDIAEoCzIWLm1pbmluZ2dyb3Vwcy52MS5Hcm91cBIUCgxyZXZpZXdfdG9rZW4YBCABKAkSFgoOYmxvY2tlZF9yZWFzb24YBSABKAkiWQodUmV2aWV3UmV0dXJuVG9EZWZhdWx0UmVzcG9uc2USOAoKY29udGFpbmVycxgBIAMoCzIkLm1pbmluZ2dyb3Vwcy52MS5EZWZhdWx0UmV0dXJuUmV2aWV3ItUBChZSZXR1cm5Ub0RlZmF1bHRSZXF1ZXN0EiUKEWRldmljZV9pZGVudGlmaWVyGAEgASgJQgq6SAdyBRABGP8BEioKDWhhc2hib2FyZF9pZHMYAiADKANCE7pIEJIBDQgBEKACGAEiBCICIAASHgoMcmV2aWV3X3Rva2VuGAMgASgJQgi6SAVyA5gBQBIcCgpyZXF1ZXN0X2lkGAQgASgJQgi6SAVyA7ABARIqChlhY2tub3dsZWRnZV9taW5pbmdfY2hhbmdlGAUgASgIQge6SARqAggBIi8KF1JldHVyblRvRGVmYXVsdFJlc3BvbnNlEhQKDG9wZXJhdGlvbl9pZBgBIAEoCSKDAgoTUmV2aWV3TWluaW5nUmVxdWVzdBIkCgptb2R1bGVfaWRzGAEgAygDQhC6SA2SAQoQZBgBIgQiAiAAEigKDWhhc2hib2FyZF9pZHMYAiADKANCEbpIDpIBCxDcCxgBIgQiAiAAEhsKBm1pbmluZxgDIAEoCEIGukgDyAEBSACIAQE6dLpIcRpvChBtaW5pbmdfc2VsZWN0aW9uEhxzZWxlY3QgbW9kdWxlcyBvciBoYXNoYm9hcmRzGj0oc2l6ZSh0aGlzLm1vZHVsZV9pZHMpID4gMCkgIT0gKHNpemUodGhpcy5oYXNoYm9hcmRfaWRzKSA+IDApQgkKB19taW5pbmcilgEKDE1pbmluZ1JldmlldxIZChFkZXZpY2VfaWRlbnRpZmllchgBIAEoCRIQCghncm91cF9pZBgCIAEoCRIzCgZib2FyZHMYAyADKAsyIy5taW5pbmdncm91cHMudjEuRGVmYXVsdFJldHVybkJvYXJkEhQKDHJldmlld190b2tlbhgEIAEoCRIOCgZtaW5pbmcYBSABKAgiRQoUUmV2aWV3TWluaW5nUmVzcG9uc2USLQoGZ3JvdXBzGAEgAygLMh0ubWluaW5nZ3JvdXBzLnYxLk1pbmluZ1JldmlldyLpAQoQU2V0TWluaW5nUmVxdWVzdBIlChFkZXZpY2VfaWRlbnRpZmllchgBIAEoCUIKukgHcgUQARj/ARIcCghncm91cF9pZBgCIAEoCUIKukgHcgUQARj/ARIqCg1oYXNoYm9hcmRfaWRzGAMgAygDQhO6SBCSAQ0IARCgAhgBIgQiAiAAEh4KDHJldmlld190b2tlbhgEIAEoCUIIukgFcgOYAUASHAoKcmVxdWVzdF9pZBgFIAEoCUIIukgFcgOwAQESGwoGbWluaW5nGAYgASgIQga6SAPIAQFIAIgBAUIJCgdfbWluaW5nIikKEVNldE1pbmluZ1Jlc3BvbnNlEhQKDG9wZXJhdGlvbl9pZBgBIAEoCTKcBQoSTWluaW5nR3JvdXBTZXJ2aWNlElsKDFJldmlld01pbmluZxIkLm1pbmluZ2dyb3Vwcy52MS5SZXZpZXdNaW5pbmdSZXF1ZXN0GiUubWluaW5nZ3JvdXBzLnYxLlJldmlld01pbmluZ1Jlc3BvbnNlElIKCVNldE1pbmluZxIhLm1pbmluZ2dyb3Vwcy52MS5TZXRNaW5pbmdSZXF1ZXN0GiIubWluaW5nZ3JvdXBzLnYxLlNldE1pbmluZ1Jlc3BvbnNlEk8KCEdldFN0YXRlEiAubWluaW5nZ3JvdXBzLnYxLkdldFN0YXRlUmVxdWVzdBohLm1pbmluZ2dyb3Vwcy52MS5HZXRTdGF0ZVJlc3BvbnNlEk8KCEFjdGl2YXRlEiAubWluaW5nZ3JvdXBzLnYxLkFjdGl2YXRlUmVxdWVzdBohLm1pbmluZ2dyb3Vwcy52MS5BY3RpdmF0ZVJlc3BvbnNlElUKCkRlYWN0aXZhdGUSIi5taW5pbmdncm91cHMudjEuRGVhY3RpdmF0ZVJlcXVlc3QaIy5taW5pbmdncm91cHMudjEuRGVhY3RpdmF0ZVJlc3BvbnNlEnYKFVJldmlld1JldHVyblRvRGVmYXVsdBItLm1pbmluZ2dyb3Vwcy52MS5SZXZpZXdSZXR1cm5Ub0RlZmF1bHRSZXF1ZXN0Gi4ubWluaW5nZ3JvdXBzLnYxLlJldmlld1JldHVyblRvRGVmYXVsdFJlc3BvbnNlEmQKD1JldHVyblRvRGVmYXVsdBInLm1pbmluZ2dyb3Vwcy52MS5SZXR1cm5Ub0RlZmF1bHRSZXF1ZXN0GigubWluaW5nZ3JvdXBzLnYxLlJldHVyblRvRGVmYXVsdFJlc3BvbnNlQtgBChNjb20ubWluaW5nZ3JvdXBzLnYxQhFNaW5pbmdncm91cHNQcm90b1ABWlFnaXRodWIuY29tL2Jsb2NrL3Byb3RvLWZsZWV0L3NlcnZlci9nZW5lcmF0ZWQvZ3JwYy9taW5pbmdncm91cHMvdjE7bWluaW5nZ3JvdXBzdjGiAgNNWFiqAg9NaW5pbmdncm91cHMuVjHKAg9NaW5pbmdncm91cHNcVjHiAhtNaW5pbmdncm91cHNcVjFcR1BCTWV0YWRhdGHqAhBNaW5pbmdncm91cHM6OlYxYgZwcm90bzM",
     [file_buf_validate_validate, file_google_protobuf_timestamp],
   );
 
@@ -506,11 +506,172 @@ export const ReturnToDefaultResponseSchema: GenMessage<ReturnToDefaultResponse> 
   messageDesc(file_mininggroups_v1_mininggroups, 14);
 
 /**
+ * @generated from message mininggroups.v1.ReviewMiningRequest
+ */
+export type ReviewMiningRequest = Message<"mininggroups.v1.ReviewMiningRequest"> & {
+  /**
+   * @generated from field: repeated int64 module_ids = 1;
+   */
+  moduleIds: bigint[];
+
+  /**
+   * @generated from field: repeated int64 hashboard_ids = 2;
+   */
+  hashboardIds: bigint[];
+
+  /**
+   * @generated from field: optional bool mining = 3;
+   */
+  mining?: boolean | undefined;
+};
+
+/**
+ * Describes the message mininggroups.v1.ReviewMiningRequest.
+ * Use `create(ReviewMiningRequestSchema)` to create a new message.
+ */
+export const ReviewMiningRequestSchema: GenMessage<ReviewMiningRequest> =
+  /*@__PURE__*/
+  messageDesc(file_mininggroups_v1_mininggroups, 15);
+
+/**
+ * @generated from message mininggroups.v1.MiningReview
+ */
+export type MiningReview = Message<"mininggroups.v1.MiningReview"> & {
+  /**
+   * @generated from field: string device_identifier = 1;
+   */
+  deviceIdentifier: string;
+
+  /**
+   * @generated from field: string group_id = 2;
+   */
+  groupId: string;
+
+  /**
+   * @generated from field: repeated mininggroups.v1.DefaultReturnBoard boards = 3;
+   */
+  boards: DefaultReturnBoard[];
+
+  /**
+   * @generated from field: string review_token = 4;
+   */
+  reviewToken: string;
+
+  /**
+   * @generated from field: bool mining = 5;
+   */
+  mining: boolean;
+};
+
+/**
+ * Describes the message mininggroups.v1.MiningReview.
+ * Use `create(MiningReviewSchema)` to create a new message.
+ */
+export const MiningReviewSchema: GenMessage<MiningReview> =
+  /*@__PURE__*/
+  messageDesc(file_mininggroups_v1_mininggroups, 16);
+
+/**
+ * @generated from message mininggroups.v1.ReviewMiningResponse
+ */
+export type ReviewMiningResponse = Message<"mininggroups.v1.ReviewMiningResponse"> & {
+  /**
+   * @generated from field: repeated mininggroups.v1.MiningReview groups = 1;
+   */
+  groups: MiningReview[];
+};
+
+/**
+ * Describes the message mininggroups.v1.ReviewMiningResponse.
+ * Use `create(ReviewMiningResponseSchema)` to create a new message.
+ */
+export const ReviewMiningResponseSchema: GenMessage<ReviewMiningResponse> =
+  /*@__PURE__*/
+  messageDesc(file_mininggroups_v1_mininggroups, 17);
+
+/**
+ * @generated from message mininggroups.v1.SetMiningRequest
+ */
+export type SetMiningRequest = Message<"mininggroups.v1.SetMiningRequest"> & {
+  /**
+   * @generated from field: string device_identifier = 1;
+   */
+  deviceIdentifier: string;
+
+  /**
+   * @generated from field: string group_id = 2;
+   */
+  groupId: string;
+
+  /**
+   * @generated from field: repeated int64 hashboard_ids = 3;
+   */
+  hashboardIds: bigint[];
+
+  /**
+   * @generated from field: string review_token = 4;
+   */
+  reviewToken: string;
+
+  /**
+   * @generated from field: string request_id = 5;
+   */
+  requestId: string;
+
+  /**
+   * @generated from field: optional bool mining = 6;
+   */
+  mining?: boolean | undefined;
+};
+
+/**
+ * Describes the message mininggroups.v1.SetMiningRequest.
+ * Use `create(SetMiningRequestSchema)` to create a new message.
+ */
+export const SetMiningRequestSchema: GenMessage<SetMiningRequest> =
+  /*@__PURE__*/
+  messageDesc(file_mininggroups_v1_mininggroups, 18);
+
+/**
+ * @generated from message mininggroups.v1.SetMiningResponse
+ */
+export type SetMiningResponse = Message<"mininggroups.v1.SetMiningResponse"> & {
+  /**
+   * @generated from field: string operation_id = 1;
+   */
+  operationId: string;
+};
+
+/**
+ * Describes the message mininggroups.v1.SetMiningResponse.
+ * Use `create(SetMiningResponseSchema)` to create a new message.
+ */
+export const SetMiningResponseSchema: GenMessage<SetMiningResponse> =
+  /*@__PURE__*/
+  messageDesc(file_mininggroups_v1_mininggroups, 19);
+
+/**
  * Operator-only until authoritative customer hashboard allocations are available.
  *
  * @generated from service mininggroups.v1.MiningGroupService
  */
 export const MiningGroupService: GenService<{
+  /**
+   * @generated from rpc mininggroups.v1.MiningGroupService.ReviewMining
+   */
+  reviewMining: {
+    methodKind: "unary";
+    input: typeof ReviewMiningRequestSchema;
+    output: typeof ReviewMiningResponseSchema;
+  };
+  /**
+   * @generated from rpc mininggroups.v1.MiningGroupService.SetMining
+   */
+  setMining: {
+    methodKind: "unary";
+    input: typeof SetMiningRequestSchema;
+    output: typeof SetMiningResponseSchema;
+  };
   /**
    * @generated from rpc mininggroups.v1.MiningGroupService.GetState
    */

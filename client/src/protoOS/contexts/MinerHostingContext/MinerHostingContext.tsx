@@ -5,7 +5,7 @@ import { MdkV1Adapter } from "@/protoOS/api/adapters/mdkV1/MdkV1Adapter";
 import { createMdkV2Ct1Definition, mdkV2Definition } from "@/protoOS/api/adapters/mdkV2/definition";
 import { MdkV2Adapter } from "@/protoOS/api/adapters/mdkV2/MdkV2Adapter";
 import { applyAdapterPolicy } from "@/protoOS/api/adapters/policy";
-import { resolveMinerAdapter } from "@/protoOS/api/adapters/resolveMinerAdapter";
+import { MinerIdentityRefusedError, resolveMinerAdapter } from "@/protoOS/api/adapters/resolveMinerAdapter";
 import type { AdapterResolution, MinerAdapter } from "@/protoOS/api/adapters/types";
 import UnsupportedMiner from "@/protoOS/components/UnsupportedMiner";
 import type { MinerAdapterId } from "@/protoOS/store/contract";
@@ -218,6 +218,13 @@ export const MinerHostingProvider = ({
         // which resolveMinerAdapter reads as a well-formed non-match. Preserve
         // that so a non-miner server answering 200 with HTML on every probe path
         // lands on the terminal "unsupported" page instead of looping on retry.
+        if (
+          mode === "fleet" &&
+          ((response.status === 502 && response.headers.get("X-Fleet-Proxy-Error") === "identity-refused") ||
+            (response.status === 412 && response.headers.get("X-Fleet-Proxy-Error") === "pairing-required"))
+        ) {
+          throw new MinerIdentityRefusedError();
+        }
         if (!response.ok) throw new Error(`Probe ${path} failed with status ${response.status}`);
         return await response.json().catch(() => null);
       } finally {
@@ -261,7 +268,7 @@ export const MinerHostingProvider = ({
       {resolution.status === "unsupported" ? (
         <UnsupportedMiner adapterId={resolution.adapterId} closeButton={closeButton} />
       ) : resolution.status === "unreachable" ? (
-        <UnsupportedMiner closeButton={closeButton} onRetry={retry} />
+        <UnsupportedMiner closeButton={closeButton} onRetry={retry} reason={resolution.reason} />
       ) : isFleetHostedContainer && policyStatus === "failed" ? (
         // The device answered, but Fleet could not describe its container. Offer a
         // retry rather than the view, which would otherwise render floored to read-only.

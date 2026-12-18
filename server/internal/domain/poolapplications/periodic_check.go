@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
-	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/miner/dto"
 	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
@@ -187,9 +186,9 @@ func (c *Checker) CheckControllerPools(ctx context.Context, deviceID int64) erro
 			if !bytes.Equal(snapshot, current) {
 				return fleeterror.NewUnavailableErrorf("pool readback binding changed")
 			}
-			conflict := devicewrite.RequireNoConflictingPoolWrites(ctx, q, orgID, deviceID)
-			if conflict != nil && !fleeterror.IsFailedPreconditionError(conflict) {
-				return conflict
+			writeStatus, err := poolReadbackWriteStatus(ctx, q, orgID, deviceID)
+			if err != nil {
+				return err
 			}
 			boundaries, err := q.ListPoolReadbackBoundaries(ctx, deviceID)
 			if err != nil {
@@ -225,7 +224,7 @@ func (c *Checker) CheckControllerPools(ctx context.Context, deviceID int64) erro
 						continue
 					}
 				}
-				if err := c.saveBoardReadback(ctx, q, scope, board, observed, whole, conflict != nil, wholeChecks, savedWhole); err != nil {
+				if err := c.saveBoardReadback(ctx, q, scope, board, observed, whole, writeStatus, wholeChecks, savedWhole); err != nil {
 					return err
 				}
 			}
@@ -241,7 +240,7 @@ func (c *Checker) CheckControllerPools(ctx context.Context, deviceID int64) erro
 	return nil
 }
 
-func (c *Checker) saveBoardReadback(ctx context.Context, q sqlc.Querier, scope poolconfigurations.Scope, board sqlc.ListPoolSelectionBoardsRow, observed sdk.MiningGroupResult, whole boardPoolReadback, uncertain bool, wholeChecks map[string]poolconfigurations.CheckResult, savedWhole map[string]bool) error {
+func (c *Checker) saveBoardReadback(ctx context.Context, q sqlc.Querier, scope poolconfigurations.Scope, board sqlc.ListPoolSelectionBoardsRow, observed sdk.MiningGroupResult, whole boardPoolReadback, writeStatus string, wholeChecks map[string]poolconfigurations.CheckResult, savedWhole map[string]bool) error {
 	target := poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: board.InstallationID, DeviceID: board.DeviceID}
 	a, err := q.GetPoolConfigurationAssignment(ctx, sqlc.GetPoolConfigurationAssignmentParams{OrganizationID: scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -320,13 +319,10 @@ func (c *Checker) saveBoardReadback(ctx context.Context, q sqlc.Querier, scope p
 		// The controller result is independent of any individual board's readiness.
 		if !savedWhole[a.ConfigurationID] {
 			state, code := result.State, result.ResultCode
-			if uncertain {
-				if state == resultVerified {
-					state = resultUnverified
-				}
-				code = codeWriteUncertain
+			if writeStatus != "" {
+				code = writeStatus
 			}
-			if err := q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: version, State: state, ResultCode: code}); err != nil {
+			if _, err := q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: version, State: state, ResultCode: code}); err != nil {
 				return err
 			}
 			savedWhole[a.ConfigurationID] = true
@@ -337,11 +333,8 @@ func (c *Checker) saveBoardReadback(ctx context.Context, q sqlc.Querier, scope p
 		}
 	}
 
-	if uncertain && assigned {
-		if state == resultVerified {
-			state = resultUnverified
-		}
-		code = codeWriteUncertain
+	if writeStatus != "" {
+		code = writeStatus
 	}
 	expectedJSON, err := json.Marshal(expected)
 	if err != nil {
@@ -352,7 +345,7 @@ func (c *Checker) saveBoardReadback(ctx context.Context, q sqlc.Querier, scope p
 		return fleeterror.NewInternalError("encode pool evidence")
 	}
 	if assigned && target.Kind != poolconfigurations.TargetDevice {
-		if err := q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: version, State: state, ResultCode: code}); err != nil {
+		if _, err := q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: version, State: state, ResultCode: code}); err != nil {
 			return err
 		}
 	}

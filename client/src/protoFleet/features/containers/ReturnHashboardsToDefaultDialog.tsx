@@ -331,7 +331,13 @@ export default function ReturnHashboardsToDefaultDialog({
             </div>
           );
         })}
-        {complete ? <p role="status">All selected hashboards are in the default mining group.</p> : null}
+        {complete ? (
+          <p role="status">
+            {reviews?.length === 0
+              ? "No hashboards need to move to the default mining group."
+              : "All selected hashboards are in the default mining group."}
+          </p>
+        ) : null}
         {error || readError ? (
           <p role="alert" className="text-intent-critical-fill">
             {error || readError}

@@ -200,8 +200,9 @@ func TestQueuedFirmwareFollowOnCannotCrossOwnershipReservation(t *testing.T) {
 		require.False(t, drained, "reaping is not physical drain")
 		return &sdk.FirmwareUpdateStatus{State: "installed"}, nil
 	})
-	deviceStore.EXPECT().UpsertDeviceStatus(gomock.Any(), tmodels.DeviceIdentifier(identifier), models.MinerStatusUpdating, "").Return(nil)
-	deviceStore.EXPECT().UpsertDeviceStatus(gomock.Any(), tmodels.DeviceIdentifier(identifier), models.MinerStatusRebootRequired, "").Return(nil)
+	// The retired queue entry no longer owns firmware status writes.
+	deviceStore.EXPECT().UpsertDeviceStatus(gomock.Any(), tmodels.DeviceIdentifier(identifier), models.MinerStatusUpdating, "").Times(0)
+	deviceStore.EXPECT().UpsertDeviceStatus(gomock.Any(), tmodels.DeviceIdentifier(identifier), models.MinerStatusRebootRequired, "").Times(0)
 	service := NewExecutionService(&Config{MaxWorkers: 1}, conn, messages, nil, getter, deviceStore, nil, filesService)
 	_, _, err = service.executeQueuedCommand(t.Context(), message)
 	require.Error(t, err)

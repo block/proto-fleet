@@ -7,6 +7,7 @@ package sqlc
 
 import (
 	"context"
+	"time"
 )
 
 const getPoolConfigurationObservation = `-- name: GetPoolConfigurationObservation :one
@@ -41,13 +42,14 @@ func (q *Queries) GetPoolConfigurationObservation(ctx context.Context, arg GetPo
 	return i, err
 }
 
-const savePoolConfigurationObservation = `-- name: SavePoolConfigurationObservation :exec
+const savePoolConfigurationObservation = `-- name: SavePoolConfigurationObservation :one
 INSERT INTO pool_configuration_observation(organization_id,target_kind,target_id,assignment_version,state,result_code,last_verified_at)
 VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $5='verified' THEN clock_timestamp() END)
 ON CONFLICT(organization_id,target_kind,target_id) DO UPDATE SET
  assignment_version=EXCLUDED.assignment_version,state=EXCLUDED.state,result_code=EXCLUDED.result_code,observed_at=EXCLUDED.observed_at,
  last_verified_at=CASE WHEN EXCLUDED.state='verified' THEN EXCLUDED.observed_at
   WHEN pool_configuration_observation.assignment_version=EXCLUDED.assignment_version THEN pool_configuration_observation.last_verified_at END
+RETURNING observed_at
 `
 
 type SavePoolConfigurationObservationParams struct {
@@ -59,8 +61,8 @@ type SavePoolConfigurationObservationParams struct {
 	ResultCode        string
 }
 
-func (q *Queries) SavePoolConfigurationObservation(ctx context.Context, arg SavePoolConfigurationObservationParams) error {
-	_, err := q.exec(ctx, q.savePoolConfigurationObservationStmt, savePoolConfigurationObservation,
+func (q *Queries) SavePoolConfigurationObservation(ctx context.Context, arg SavePoolConfigurationObservationParams) (time.Time, error) {
+	row := q.queryRow(ctx, q.savePoolConfigurationObservationStmt, savePoolConfigurationObservation,
 		arg.OrganizationID,
 		arg.TargetKind,
 		arg.TargetID,
@@ -68,5 +70,7 @@ func (q *Queries) SavePoolConfigurationObservation(ctx context.Context, arg Save
 		arg.State,
 		arg.ResultCode,
 	)
-	return err
+	var observed_at time.Time
+	err := row.Scan(&observed_at)
+	return observed_at, err
 }

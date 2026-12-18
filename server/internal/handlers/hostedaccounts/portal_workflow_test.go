@@ -3,6 +3,8 @@ package hostedaccounts_test
 import (
 	"testing"
 
+	"github.com/block/proto-fleet/server/migrations"
+
 	"google.golang.org/protobuf/proto"
 
 	"connectrpc.com/connect"
@@ -62,6 +64,10 @@ func TestPortalExistingConfigurationWorkflow(t *testing.T) {
 	require.Equal(t, 2, count, "one default and one reused customer configuration")
 	_, err = f.configurations.GetOperation(t.Context(), keyRequest(&pb.GetOperationRequest{AccountId: account.AccountID, OperationId: first}, key.Msg.Secret, account.AccountID))
 	require.NoError(t, err)
+	down, err := migrations.Current.ReadFile("current/001127_shared_portal_hashboard_pools.down.sql")
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(t.Context(), string(down))
+	require.ErrorContains(t, err, "portal pool history")
 }
 
 func TestPortalExistingWorkerNameWorkflow(t *testing.T) {

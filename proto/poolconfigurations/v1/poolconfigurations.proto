@@ -353,21 +353,25 @@ message CheckConfigurationResponse {
   bool readback_available = 6;
 }
 
-// Read-only batch for equipment without active Fleet assignments. The server
-// authorizes each target and shares one fresh observation per controller.
-// No observations or settings are written to canonical assignments.
+// Read-only device batch. The server authorizes each target and shares one
+// fresh observation per controller. Active assignments receive a saved comparison
+// against their current revision. Checks never change settings or resolve writes.
 message ReadDevicePoolsRequest {
   string account_id = 1;
   // Select at most 4 controllers (resolved from current server bindings), and
   // continue larger selections in subsequent requests. This avoids queueing
   // controllers behind slow observations within a shared request deadline.
   // Duplicate targets are rejected. Per-target denial, changed bindings,
-  // assigned equipment and unreadable hardware return unavailable readings.
+  // running updates and unreadable hardware return unavailable readings.
   repeated RetryTarget targets = 2 [(buf.validate.field).repeated = {min_items: 1, max_items: 500}];
 }
 message DevicePoolReading {
   RetryTarget target = 1;
   CheckConfigurationResponse reading = 2;
+  // Identity of the assignment compared under the observation lock. Empty for
+  // unmanaged equipment. Clients must not attach this evidence to another intent.
+  string configuration_id = 3;
+  string operation_id = 4;
 }
 message ReadDevicePoolsResponse {
   // Exactly one entry per requested target, in request order. Only authorized

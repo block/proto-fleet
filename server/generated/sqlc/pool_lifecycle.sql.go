@@ -396,10 +396,11 @@ func (q *Queries) ListPendingPoolLifecycleTransitions(ctx context.Context) ([]Po
 }
 
 const listVisiblePoolLifecycleTransitions = `-- name: ListVisiblePoolLifecycleTransitions :many
-SELECT l.transition_id, l.organization_id, l.device_id, l.asset_kind, l.asset_id, l.owner_account_id, l.allocation_revision, l.pairing_defaults, l.reason, l.pairing_cycle_id, l.configuration_id, l.revision_id, l.target_kind, l.target_id, l.reviewed_binding, l.state, l.result_code, l.operation_id, l.physical_attempt_id, l.created_at, l.updated_at, l.next_attempt_at,COALESCE(c.name,'')::text AS configuration_name,
+SELECT l.transition_id, l.organization_id, l.device_id, l.asset_kind, l.asset_id, l.owner_account_id, l.allocation_revision, l.pairing_defaults, l.reason, l.pairing_cycle_id, l.configuration_id, l.revision_id, l.target_kind, l.target_id, l.reviewed_binding, l.state, l.result_code, l.operation_id, l.physical_attempt_id, l.created_at, l.updated_at, l.next_attempt_at,COALESCE(c.name,'')::text AS configuration_name,COALESCE(w.status,'')::text AS physical_attempt_status,
  COALESCE(NULLIF(l.target_kind,''),CASE WHEN l.asset_kind=7 THEN 'hashboard_installation' ELSE 'device' END)::text AS display_kind,
  COALESCE(NULLIF(l.target_id,0),CASE WHEN l.asset_kind=7 THEN i.id ELSE l.device_id END)::bigint AS display_id
 FROM pool_lifecycle_transition l
+LEFT JOIN device_write_attempt w ON w.attempt_id=l.physical_attempt_id
 LEFT JOIN pool_configuration c ON c.organization_id=l.organization_id AND c.configuration_id=l.configuration_id
 LEFT JOIN hashboard_installation i ON l.asset_kind=7 AND i.hashboard_id=l.asset_id AND i.device_id=l.device_id AND i.removed_at IS NULL
 LEFT JOIN hosted_account_asset owner ON owner.organization_id=l.organization_id AND owner.kind=l.asset_kind AND owner.asset_id=l.asset_id
@@ -424,31 +425,32 @@ type ListVisiblePoolLifecycleTransitionsParams struct {
 }
 
 type ListVisiblePoolLifecycleTransitionsRow struct {
-	TransitionID       uuid.UUID
-	OrganizationID     int64
-	DeviceID           int64
-	AssetKind          int32
-	AssetID            int64
-	OwnerAccountID     int64
-	AllocationRevision int64
-	PairingDefaults    json.RawMessage
-	Reason             string
-	PairingCycleID     uuid.NullUUID
-	ConfigurationID    sql.NullString
-	RevisionID         sql.NullString
-	TargetKind         string
-	TargetID           int64
-	ReviewedBinding    string
-	State              string
-	ResultCode         string
-	OperationID        sql.NullString
-	PhysicalAttemptID  uuid.NullUUID
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	NextAttemptAt      time.Time
-	ConfigurationName  string
-	DisplayKind        string
-	DisplayID          int64
+	TransitionID          uuid.UUID
+	OrganizationID        int64
+	DeviceID              int64
+	AssetKind             int32
+	AssetID               int64
+	OwnerAccountID        int64
+	AllocationRevision    int64
+	PairingDefaults       json.RawMessage
+	Reason                string
+	PairingCycleID        uuid.NullUUID
+	ConfigurationID       sql.NullString
+	RevisionID            sql.NullString
+	TargetKind            string
+	TargetID              int64
+	ReviewedBinding       string
+	State                 string
+	ResultCode            string
+	OperationID           sql.NullString
+	PhysicalAttemptID     uuid.NullUUID
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+	NextAttemptAt         time.Time
+	ConfigurationName     string
+	PhysicalAttemptStatus string
+	DisplayKind           string
+	DisplayID             int64
 }
 
 // Retirement ends current intent even when it retains the automatic operation
@@ -491,6 +493,7 @@ func (q *Queries) ListVisiblePoolLifecycleTransitions(ctx context.Context, arg L
 			&i.UpdatedAt,
 			&i.NextAttemptAt,
 			&i.ConfigurationName,
+			&i.PhysicalAttemptStatus,
 			&i.DisplayKind,
 			&i.DisplayID,
 		); err != nil {

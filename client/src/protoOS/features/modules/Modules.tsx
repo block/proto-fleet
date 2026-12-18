@@ -21,6 +21,7 @@ import { PAGE_GUTTERS, PAGE_LIST_PADDING, PAGE_TOP_PADDING } from "@/protoOS/com
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import ModuleModal from "@/protoOS/features/tanks/components/ModuleModal/ModuleModal";
 import { usePsuObservationTime } from "@/protoOS/hooks/usePsuObservationTime";
+import { useDetailedErrors } from "@/protoOS/store/hooks/useMinerStatus";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import {
   findModuleInTankByRouteParam,
@@ -52,7 +53,7 @@ const Modules = () => {
   );
   const observationTime = usePsuObservationTime(hasTimedPsuHealth);
   const psuTime = hasTimedPsuHealth ? observationTime : undefined;
-  const errorsByOwner = useMinerStore((state) => state.minerStatus.errorsByOwner);
+  const errors = useDetailedErrors();
   const generation = useMinerStore((state) => state.connectionGeneration);
   const { error } = useTelemetry({ level: TELEMETRY_LEVELS, enabled: !serial });
   const listPath = `${minerRoot}/modules`;
@@ -61,11 +62,8 @@ const Modules = () => {
   const heading = useRef<HTMLHeadingElement>(null);
   const { filters, sort } = useMemo(() => parseModuleListState(params), [params]);
   const rows = useMemo(
-    () =>
-      topology?.kind === "container"
-        ? buildModuleRows(topology, telemetry, [...errorsByOwner.values()].flat(), psuTime)
-        : [],
-    [topology, telemetry, errorsByOwner, psuTime],
+    () => (topology?.kind === "container" ? buildModuleRows(topology, telemetry, errors, psuTime) : []),
+    [topology, telemetry, errors, psuTime],
   );
   const { actions, poolActions, actionsFor, canSelect } = useModuleMenu(topology);
   const filterOptions = useMemo(() => moduleFilters(rows), [rows]);

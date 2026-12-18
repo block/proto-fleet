@@ -83,6 +83,28 @@ FLEET_PROXY_URL=http://127.0.0.1:4000
 
 Routes `/api-proxy` requests to the fleet server. If you are implementing a new API endpoint, you may need to add the path to `vite.config.ts`.
 
+## Fleet Pool Config filter and sort
+
+In the Fleet mining-assets list, **Add Filter → Pool Config** selects one or more
+saved operator configurations. A module matches when any installed hashboard
+uses a selected configuration, including an inherited whole-container assignment
+when mining groups are disabled and the container has complete, operator-owned
+board membership. Retained pool intent from a partial mining-group activation
+also matches and takes precedence over an older assignment for the same board.
+Archived and account-owned configurations do not match. Other filters still apply.
+
+Select the **Pool configuration** column header to sort A–Z or Z–A, ignoring
+case. Mixed module assignments sort as **Mixed configurations**. Assets without
+a saved operator configuration sort last. Filtering and sorting apply before
+pagination and are saved with Fleet views. These controls require pool-read
+and inventory-read access. With this filter active, bulk selection stays on
+the displayed page. Bulk rename and worker-name updates require another sort.
+If a saved view or URL has a Pool Config filter without the required access,
+Fleet blocks the list and its actions until the operator explicitly clears the
+filter. Unavailable pool sorting falls back to name order. Catalog choices
+refresh automatically after a failed load. CSV export is unavailable with this
+filter or sort; both desktop and mobile export controls are hidden.
+
 ## Fleet equipment action menus
 
 Shared actions use this order for buildings, containers, racks, tanks, miners,
@@ -674,13 +696,37 @@ ProtoOS view. Even module positions run across the top row from 2 to 16.
 Odd positions run across the bottom row from 1 to 15. Modules without a known
 position appear below the diagram.
 
-Each module tile shows three hashboard slots. A question mark means that the
-board reading is unavailable. A fault on another board remains visible and
-counts toward the number of modules that need attention. A power supply fault
-marks the module. Each board keeps its own state.
+#### CT1 module status
+
+A fault or warning makes the module show **Needs attention** even if another
+hashboard has no readings. The tank counts each affected module once.
+A power supply fault marks the module. Each hashboard keeps its own state.
+The alarm list includes informational messages. They do not count as issues.
+If the controller does not report the severity of a plant alarm, the alarm
+appears under **Severity unknown**.
+
+- **Tank diagram.** Each module tile shows three slots. A question mark means
+  the board or its state is unknown. A blank slot means the controller reports
+  no board at that position.
+- **Module status.** If no issue needs attention, a missing position or an
+  unknown board state can make the module **Unknown**. A hashing module needs
+  health reports from its boards and a valid power supply reading to show
+  as healthy. **Offline** means the controller accounted for all positions
+  and all mapped boards are offline.
+- **Modules list.** A plus sign marks an incomplete count. **2+ issues** means
+  the controller reported at least two issues.
+- **Status dialog.** If a hashing board has no health report and no component
+  needs attention, the dialog shows **Status unknown**. The dialog lists
+  faults before missing readings. It distinguishes an unknown hashboard
+  position from a missing health report.
+  Select a fault to see the component details. If the controller reports a
+  different power supply, the dialog tells you about the change. Select
+  **Back** to see the current issues.
 
 An isolated board that reports idle or ready appears as **Sleeping** when it
 has no fault. Open its status details to see **Mining status** and **Isolation**.
+
+#### Cooling and power
 
 The container Home overview includes a live cooling schematic using its existing
 telemetry poll. Plant controls live on the Systems page. The Cooling section shows

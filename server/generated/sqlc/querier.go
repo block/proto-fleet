@@ -1079,6 +1079,8 @@ type Querier interface {
 	// history independently of wall-clock corrections.
 	GetLatestFirmwareRolloutForPair(ctx context.Context, arg GetLatestFirmwareRolloutForPairParams) (FirmwareRollout, error)
 	GetLatestFleetMetricRollupBucket(ctx context.Context) (time.Time, error)
+	GetLiveRecoveryAttemptDevice(ctx context.Context, arg GetLiveRecoveryAttemptDeviceParams) (int64, error)
+	GetLiveRecoveryDevice(ctx context.Context, arg GetLiveRecoveryDeviceParams) (GetLiveRecoveryDeviceRow, error)
 	GetMQTTSourceConfigByOrg(ctx context.Context, arg GetMQTTSourceConfigByOrgParams) (CurtailmentMqttSourceConfig, error)
 	GetMQTTSourceStateByID(ctx context.Context, sourceConfigID int64) (CurtailmentMqttSourceState, error)
 	GetMaxPriority(ctx context.Context, orgID int64) (int32, error)
@@ -1108,6 +1110,8 @@ type Querier interface {
 	// DISTINCT ON keeps one state per device per bucket so summed counts always
 	// equal a real fleet size regardless of snapshot alignment within the bucket.
 	GetMinerStateSnapshots(ctx context.Context, arg GetMinerStateSnapshotsParams) ([]GetMinerStateSnapshotsRow, error)
+	// Check all saved steps because a revision conflict can clear the current step.
+	GetMiningGroupActivationDeadline(ctx context.Context, attemptID uuid.UUID) (GetMiningGroupActivationDeadlineRow, error)
 	GetMiningGroupBoards(ctx context.Context, arg GetMiningGroupBoardsParams) ([]GetMiningGroupBoardsRow, error)
 	// The caller holds organization admission and the device fence. Keep queued
 	// policy separate from physical attempts: recalling the final board does not
@@ -1433,6 +1437,11 @@ type Querier interface {
 	InsertRepairTicketOpeningAudience(ctx context.Context, arg InsertRepairTicketOpeningAudienceParams) error
 	InsertRepairTicketOpeningTarget(ctx context.Context, arg InsertRepairTicketOpeningTargetParams) error
 	InsertRepairTicketPart(ctx context.Context, arg InsertRepairTicketPartParams) error
+	// Retire only unfinished apply targets linked to the selected resolved attempt.
+	InterruptRecoveredPoolApply(ctx context.Context, attemptID uuid.UUID) error
+	// Only retire the selected attempt's queue entry. The worker's PROCESSING guard
+	// prevents late completion from replacing this interrupted result.
+	InterruptRecoveredProcessingCommand(ctx context.Context, attemptID uuid.UUID) error
 	InventoryPartExistsBySiteAndName(ctx context.Context, arg InventoryPartExistsBySiteAndNameParams) (bool, error)
 	// Team and customer account invitations share one code namespace, so public
 	// redemption resolves each code to exactly one invitation.
@@ -1906,6 +1915,7 @@ type Querier interface {
 	ListInfrastructureDevicesByOrg(ctx context.Context, arg ListInfrastructureDevicesByOrgParams) ([]ListInfrastructureDevicesByOrgRow, error)
 	ListInventoryParts(ctx context.Context, arg ListInventoryPartsParams) ([]ListInventoryPartsRow, error)
 	ListLegacyHashboardPoolAdoptions(ctx context.Context, organizationID int64) ([]ListLegacyHashboardPoolAdoptionsRow, error)
+	ListLiveRecoveryCandidates(ctx context.Context, arg ListLiveRecoveryCandidatesParams) ([]ListLiveRecoveryCandidatesRow, error)
 	ListMQTTSourceConfigsByOrg(ctx context.Context, organizationID int64) ([]CurtailmentMqttSourceConfig, error)
 	ListMQTTSourceStatesByOrg(ctx context.Context, organizationID int64) ([]CurtailmentMqttSourceState, error)
 	// Sources (enabled or not) whose automation started a curtailment event that
@@ -1995,6 +2005,8 @@ type Querier interface {
 	ListPoolReadbackInstallations(ctx context.Context, deviceID int64) ([]int64, error)
 	ListPoolReadbackRevisions(ctx context.Context, arg ListPoolReadbackRevisionsParams) ([]PoolConfigurationRevision, error)
 	ListPoolReadbackRuntimes(ctx context.Context, arg ListPoolReadbackRuntimesParams) ([]ListPoolReadbackRuntimesRow, error)
+	// Load expected settings once per authorized controller, including frozen adoption.
+	ListPoolReadbackSlots(ctx context.Context, arg ListPoolReadbackSlotsParams) ([]ListPoolReadbackSlotsRow, error)
 	ListPoolSelectionBoards(ctx context.Context, arg ListPoolSelectionBoardsParams) ([]ListPoolSelectionBoardsRow, error)
 	ListPoolSelectionModules(ctx context.Context, arg ListPoolSelectionModulesParams) ([]ListPoolSelectionModulesRow, error)
 	ListPools(ctx context.Context, orgID int64) ([]Pool, error)
@@ -2331,6 +2343,8 @@ type Querier interface {
 	LockEndpointDiscovery(ctx context.Context, lockKey string) error
 	// Pairing locks device rows before writing their discovered inventory.
 	LockEndpointDiscoveryDevices(ctx context.Context, arg LockEndpointDiscoveryDevicesParams) ([]int64, error)
+	// Serialize firmware bookkeeping with recovery and queue completion.
+	LockFirmwareStatusCommand(ctx context.Context, id int64) (QueueStatusEnum, error)
 	LockFleetNodeByID(ctx context.Context, arg LockFleetNodeByIDParams) (LockFleetNodeByIDRow, error)
 	// Teardown follows dispatch's device-before-child order and retains routing
 	// children until any admitted physical call has actually returned.
@@ -2382,6 +2396,9 @@ type Querier interface {
 	LockInvitationTokenHash(ctx context.Context, tokenHash string) error
 	// A maintenance import must also exclude new rows from the legacy library.
 	LockLegacyPoolLibraryForImport(ctx context.Context) error
+	// The caller holds the organization pool lock, device fence and exact attempt.
+	// Lock dependent records so preview comparison and apply see the same state.
+	LockLiveRecoveryEffects(ctx context.Context, arg LockLiveRecoveryEffectsParams) ([]LockLiveRecoveryEffectsRow, error)
 	LockMaintenanceBuildingForTicket(ctx context.Context, arg LockMaintenanceBuildingForTicketParams) (int64, error)
 	LockMaintenanceMinerForTicket(ctx context.Context, arg LockMaintenanceMinerForTicketParams) (int64, error)
 	LockMaintenanceModelDevice(ctx context.Context, arg LockMaintenanceModelDeviceParams) (int64, error)
@@ -2799,7 +2816,7 @@ type Querier interface {
 	ResolveMaintenanceLocationContext(ctx context.Context, arg ResolveMaintenanceLocationContextParams) (ResolveMaintenanceLocationContextRow, error)
 	ResolveMaintenanceMinerContext(ctx context.Context, arg ResolveMaintenanceMinerContextParams) (ResolveMaintenanceMinerContextRow, error)
 	ResolveMaintenanceMinerIdentifierByID(ctx context.Context, arg ResolveMaintenanceMinerIdentifierByIDParams) (string, error)
-	// Called only inside verified offline recovery, with the fence and attempt
+	// Called only inside audited operator recovery, with the fence and attempt
 	// locked. Retain the journal's step and bindings as evidence, but retire only
 	// the exact active workflow and its intent so later work cannot replay it.
 	ResolveRecoveredMiningGroupWorkflow(ctx context.Context, arg ResolveRecoveredMiningGroupWorkflowParams) error
@@ -2871,7 +2888,7 @@ type Querier interface {
 	SaveHashboardReadback(ctx context.Context, arg SaveHashboardReadbackParams) error
 	SaveMiningGroupDefaultReturn(ctx context.Context, arg SaveMiningGroupDefaultReturnParams) error
 	SaveMiningGroupState(ctx context.Context, arg SaveMiningGroupStateParams) error
-	SavePoolConfigurationObservation(ctx context.Context, arg SavePoolConfigurationObservationParams) error
+	SavePoolConfigurationObservation(ctx context.Context, arg SavePoolConfigurationObservationParams) (time.Time, error)
 	SavePoolConfigurationReviewResult(ctx context.Context, arg SavePoolConfigurationReviewResultParams) (int64, error)
 	// A successful RPC can still leave a blocked operation (including FAILED
 	// transfers). Only a successful reconciliation outcome resets the backoff.
@@ -2904,6 +2921,7 @@ type Querier interface {
 	// Explicitly replaces the commissioned OT allowlist. Empty text
 	// decommissions the site. Canonicalization happens in the sites domain.
 	SetInfrastructureControlSubnets(ctx context.Context, arg SetInfrastructureControlSubnetsParams) (string, error)
+	SetLiveRecoveryLockTimeout(ctx context.Context) error
 	// Contended advisory admission or fence creation must release the entire
 	// deletion batch promptly instead of holding shared identity stripes for I/O.
 	SetLocalDeviceDeletionLockTimeout(ctx context.Context) error

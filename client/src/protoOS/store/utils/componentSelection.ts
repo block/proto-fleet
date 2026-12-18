@@ -35,7 +35,8 @@ export function componentName(ref: ComponentRef, hardware: HardwareState): strin
   const node = ref.kind === "hashboard" ? hardware.topology?.hashboards.get(ref.id) : undefined;
   if (node && !node.moduleId && hardware.topology?.kind === "container")
     return `${node.identity.value} · Location unknown`;
-  const module = ref.owner.kind === "module" ? hardware.topology?.modules.get(ref.owner.id) : undefined;
+  const moduleId = node?.moduleId ?? (ref.owner.kind === "module" ? ref.owner.id : undefined);
+  const module = moduleId ? hardware.topology?.modules.get(moduleId) : undefined;
   const slot =
     node?.location?.slot ??
     (ref.kind === "psu"

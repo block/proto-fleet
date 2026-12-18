@@ -276,7 +276,7 @@ func (h *Handler) ReadDevicePools(ctx context.Context, req *connect.Request[pb.R
 	}
 	response := &pb.ReadDevicePoolsResponse{}
 	for i, result := range results {
-		response.Readings = append(response.Readings, &pb.DevicePoolReading{Target: req.Msg.Targets[i], Reading: checkResponse(result)})
+		response.Readings = append(response.Readings, &pb.DevicePoolReading{Target: req.Msg.Targets[i], Reading: checkResponse(result), ConfigurationId: result.ConfigurationID, OperationId: result.OperationID})
 	}
 	return connect.NewResponse(response), nil
 }

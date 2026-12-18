@@ -140,12 +140,12 @@ UPDATE device_write_attempt SET status='resolved',finished_at=statement_timestam
 WHERE attempt_id=$1 AND status IN ('running','unknown');
 
 -- name: ResolveRecoveredMiningGroupWorkflow :exec
--- Called only inside verified offline recovery, with the fence and attempt
+-- Called only inside audited operator recovery, with the fence and attempt
 -- locked. Retain the journal's step and bindings as evidence, but retire only
 -- the exact active workflow and its intent so later work cannot replay it.
 WITH retired AS (
  UPDATE container_mining_group_state s
- SET status='failed',message='Interrupted by verified offline recovery; submit a new request to retry',updated_at=clock_timestamp()
+ SET status='failed',message='Interrupted by operator recovery; submit a new request to retry',updated_at=clock_timestamp()
  WHERE s.organization_id=sqlc.arg(organization_id) AND s.device_id=sqlc.arg(device_id)
   AND s.attempt_id=sqlc.arg(attempt_id) AND s.write_epoch=sqlc.arg(attempt_epoch)
   AND s.status IN ('pending','applying','blocked')

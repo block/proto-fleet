@@ -11,6 +11,7 @@ import (
 	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
 
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
@@ -44,6 +45,21 @@ func (d *Device) setScopedMining(ctx context.Context, positions []int32, targets
 	c, err := d.verifiedWriteClient(ctx)
 	if err != nil {
 		return err
+	}
+	if len(targets) > 0 {
+		capability, err := mdk.NewMiningGroupServiceClient(c.conn).GetMiningGroupCapability(ctx, &mdk.GetMiningGroupCapabilityRequest{})
+		// An older controller can explicitly report that groups are unsupported.
+		if err != nil && status.Code(err) != codes.Unimplemented {
+			return sdk.WriteRefused(err, sdk.WriteStageConfigurationRead, sdk.WriteReasonReadFailed)
+		}
+		if err == nil {
+			if capability.GetCapability() == nil {
+				return sdk.WriteRefused(fmt.Errorf("mining group mode unavailable"), sdk.WriteStageConfigurationRead, sdk.WriteReasonReadFailed)
+			}
+			if capability.Capability.Enabled {
+				return sdk.WriteRefused(fmt.Errorf("mining groups are enabled; refresh and review the affected group"), sdk.WriteStageConfigurationRead, sdk.WriteReasonStaleBinding)
+			}
+		}
 	}
 	mapWire, err := c.boards.GetContainerMap(ctx, &mdk.GetContainerMapRequest{})
 	if err != nil {
