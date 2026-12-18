@@ -32,9 +32,9 @@
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0",
-    "@connectrpc/connect": "2.4.0",
-    "@connectrpc/connect-web": "2.4.0",
-    "@datadog/browser-rum": "7.20.0",
+    "@connectrpc/connect": "2.4.1",
+    "@connectrpc/connect-web": "2.4.1",
+    "@datadog/browser-rum": "7.21.0",
     "@dnd-kit/core": "6.3.1",
     "@dnd-kit/sortable": "10.0.0",
     "@noble/hashes": "2.5.0",
@@ -72,9 +72,9 @@
     "@typescript/native": "npm:typescript@7.0.2",
     "@vitejs/plugin-react": "6.3.1",
     "concurrently": "10.1.0",
-    "eslint": "10.16.0",
+    "eslint": "10.17.0",
     "eslint-config-prettier": "10.2.0",
-    "eslint-plugin-import-x": "4.19.1",
+    "eslint-plugin-import-x": "4.20.0",
     "eslint-plugin-jsx-a11y": "6.10.2",
     "eslint-plugin-playwright": "2.12.3",
     "eslint-plugin-prettier": "5.5.7",
@@ -88,13 +88,13 @@
     "postcss": "8.5.35",
     "prettier": "3.10.3",
     "prettier-plugin-tailwindcss": "0.8.1",
-    "rolldown": "1.4.0",
+    "rolldown": "1.5.0",
     "storybook": "10.6.10",
     "swagger-typescript-api": "13.12.6",
     "tailwindcss": "4.3.5",
     "tsx": "4.23.16",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "vite": "8.4.2",
+    "vite": "8.4.4",
     "vite-plugin-checker": "0.14.5",
     "vitest": "4.1.12"
   },
@@ -102,6 +102,6 @@
     "@joshwooding/vite-plugin-react-docgen-typescript": {
       "glob": "14.0.9"
     },
-    "eslint": "10.16.0"
+    "eslint": "10.17.0"
   }
 }
