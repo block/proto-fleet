@@ -21,13 +21,9 @@ const AccountAssetDetail = () => {
   const { account, client, readOnly } = useRequiredAccountScope();
   const [changingPools, setChangingPools] = useState(false);
   const { kind, assetId = "" } = useParams();
-  const valid = (kind === "miner" || kind === "module" || kind === "hashboard") && /^[1-9]\d*$/.test(assetId);
-  const assetKind =
-    kind === "module"
-      ? MiningAssetKind.MODULE
-      : kind === "hashboard"
-        ? MiningAssetKind.HASHBOARD
-        : MiningAssetKind.MINER;
+  // A module opens in AccountModuleView.
+  const valid = (kind === "miner" || kind === "hashboard") && /^[1-9]\d*$/.test(assetId);
+  const assetKind = kind === "hashboard" ? MiningAssetKind.HASHBOARD : MiningAssetKind.MINER;
   const load = useCallback(
     (signal: AbortSignal) =>
       client.getAccountAssetDetail(
@@ -70,7 +66,6 @@ const AccountAssetDetail = () => {
       {asset ? (
         <PoolAssignments
           deviceIds={asset.kind === MiningAssetKind.MINER ? [asset.id] : []}
-          moduleIds={asset.kind === MiningAssetKind.MODULE ? [asset.id] : []}
           hashboardIds={asset.kind === MiningAssetKind.HASHBOARD ? [asset.id] : []}
         >
           <SettingsPageHeader
@@ -97,11 +92,7 @@ const AccountAssetDetail = () => {
               ] as const
             ).map((column) => (
               <Row key={column} className="flex items-center justify-between gap-4">
-                <span>
-                  {column === "powerUsage" && asset.kind === MiningAssetKind.MODULE
-                    ? "Module/PSU power"
-                    : assetColumnTitles[column]}
-                </span>
+                <span>{assetColumnTitles[column]}</span>
                 <AccountAssetCell asset={asset} column={column} />
               </Row>
             ))}
@@ -116,13 +107,7 @@ const AccountAssetDetail = () => {
       {asset && changingPools && canChangePools ? (
         <ConfigurationSelector
           deviceIds={asset.kind === MiningAssetKind.MINER ? [asset.id] : []}
-          boards={
-            asset.kind === MiningAssetKind.MODULE
-              ? { moduleIds: [asset.id] }
-              : asset.kind === MiningAssetKind.HASHBOARD
-                ? { hashboardIds: [asset.id] }
-                : undefined
-          }
+          boards={asset.kind === MiningAssetKind.HASHBOARD ? { hashboardIds: [asset.id] } : undefined}
           onDismiss={() => setChangingPools(false)}
           onApplied={query.refresh}
         />

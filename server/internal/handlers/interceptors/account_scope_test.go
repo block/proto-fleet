@@ -185,7 +185,7 @@ func TestSelectedAccountCannotControlHostCurtailment(t *testing.T) {
 }
 
 func TestMiningMethodsAreExplicitlySessionOnlyAndAccountScoped(t *testing.T) {
-	for _, method := range []string{"ListAccountActivities", "ExportAccountActivities", "GetAccountDashboard", "GetAccountAssetDetail", "GetAccountMiningSummary", "ListAccountAssets", "AssignAccountAssets", "ReplaceAccountHashboard"} {
+	for _, method := range []string{"ListAccountActivities", "ExportAccountActivities", "GetAccountDashboard", "GetAccountAssetDetail", "GetAccountModuleView", "GetAccountMiningSummary", "ListAccountAssets", "AssignAccountAssets", "ReplaceAccountHashboard"} {
 		procedure := hostedAccountProcedurePrefix + method
 		require.True(t, requiresSelectedAccount(procedure))
 		require.True(t, allowsSelectedAccount(procedure))
@@ -232,4 +232,13 @@ func TestSelectedAccountRejectsAPIKeysOutsideAccountKeyAllowlist(t *testing.T) {
 			require.True(t, fleeterror.IsForbiddenError(err))
 		})
 	}
+}
+
+func TestAccountBoardASICSnapshotScope(t *testing.T) {
+	const procedure = "/hosted.v1.HostedAccountService/GetAccountBoardASICReadings"
+	require.True(t, allowsSelectedAccount(procedure))
+	require.True(t, requiresSelectedAccount(procedure))
+	require.False(t, allowsAccountKey(procedure))
+	require.Contains(t, SessionOnlyProcedures, procedure)
+	require.False(t, allowsSelectedAccount("/containers.v1.ContainerService/StreamBoardASICReadings"))
 }

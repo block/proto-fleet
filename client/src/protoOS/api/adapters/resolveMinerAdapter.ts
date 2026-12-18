@@ -1,5 +1,7 @@
 import type { AdapterResolution, MinerAdapterDefinition } from "./types";
 
+export class MinerIdentityRefusedError extends Error {}
+
 export type ProbeRequest = (path: string, signal: AbortSignal) => Promise<unknown>;
 
 export const resolveMinerAdapter = async (
@@ -40,6 +42,9 @@ export const resolveMinerAdapter = async (
       return { status: "ready", adapterId: definition.id, adapter: definition.create(match) };
     } catch (error) {
       if (signal.aborted) throw error;
+      if (error instanceof MinerIdentityRefusedError) {
+        return { status: "unreachable", adapterId: undefined, adapter: undefined, reason: "identity-refused" };
+      }
       probeErrored = true;
       if (definition.support === "supported") failedSupportedProbePaths.add(definition.probe.path);
       continue;

@@ -183,7 +183,7 @@ func (s *Service) GetBoardAssignments(ctx context.Context, accountID string, sel
 			}
 			if hasEvent && a.ConfigurationID == "" {
 				a.State = lifecycleDisplayState(event)
-				a.ResultCode = event.ResultCode
+				a.ResultCode = lifecycleDisplayResultCode(event)
 				a.OperationID = event.TransitionID.String()
 				a.UpdatedAt = event.UpdatedAt
 				a.ConfigurationID = event.ConfigurationID.String

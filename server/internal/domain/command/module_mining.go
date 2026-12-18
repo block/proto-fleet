@@ -3,6 +3,8 @@ package command
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -189,4 +191,27 @@ func (es *ExecutionService) executeModuleMining(ctx context.Context, deviceID, o
 	return es.executeScopedMining(ctx, deviceID, orgID, payload, moduleScope, func(ctx context.Context) error {
 		return controller.SetModuleMining(ctx, sdk.ModuleMiningRequest{Modules: payload.Modules, Mining: payload.Mining})
 	})
+}
+
+// Reject known group mode at admission and again when queued work executes.
+// The driver also reads live mode before a direct module mutation.
+func requireDirectModuleMining(ctx context.Context, q sqlc.Querier, orgID, deviceID int64) error {
+	state, err := q.GetMiningGroupState(ctx, sqlc.GetMiningGroupStateParams{OrganizationID: orgID, DeviceID: deviceID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil // Controllers without a saved group observation are checked by the driver.
+	}
+	if err != nil {
+		return err
+	}
+	var observed sdk.MiningGroupResult
+	if err := json.Unmarshal(state.Observed, &observed); err != nil {
+		return fleeterror.NewFailedPreconditionError("Mining group mode is unavailable. Refresh before trying again.")
+	}
+	if observed.Enabled {
+		return fleeterror.NewFailedPreconditionError("Mining groups are enabled. Refresh and review the affected group before trying again.")
+	}
+	if observed.Pending || observed.Suspended || state.Status == "pending" || state.Status == "applying" || state.Status == "blocked" {
+		return fleeterror.NewFailedPreconditionError("Mining group mode is changing. Refresh before trying again.")
+	}
+	return nil
 }

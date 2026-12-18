@@ -37,10 +37,10 @@ import { createMdkV2Client, type MdkV2Client } from "./connectClient";
 import { queryContainerHistory } from "./containerHistory";
 import { toCanonicalControllerDiagnostics } from "./controllerDiagnostics";
 import { listControllerAuditEvents, readControllerLogs, withControllerDeadline } from "./controllerRecords";
+import { createControllerUpdate, type ServerUpdateClient } from "./controllerUpdate";
 import { toFanReversalStatus } from "./fanReversal";
 import { createFeedMapping } from "./feedMapping";
 import { createHashboardFirmware } from "./firmware";
-import { createFrigateServerUpdate, type ServerUpdateClient } from "./frigateServerUpdate";
 import {
   Api,
   type TelemetryServiceQueryTimeSeriesParams,
@@ -217,7 +217,7 @@ export class MdkV2Adapter implements MinerAdapter {
   readonly hashboardFirmware;
   readonly performanceTests?: MinerAdapter["performanceTests"];
   readonly feedMapping?: MinerAdapter["feedMapping"];
-  readonly frigateServerUpdate?: MinerAdapter["frigateServerUpdate"];
+  readonly controllerUpdate?: MinerAdapter["controllerUpdate"];
   readonly getControllerLogs?: MinerAdapter["getControllerLogs"];
   readonly listAuditEvents?: MinerAdapter["listAuditEvents"];
   readonly streamHashboardStatus?: MinerAdapter["streamHashboardStatus"];
@@ -259,8 +259,7 @@ export class MdkV2Adapter implements MinerAdapter {
       this.poolStatistics = createPoolStatistics(client, (params) => this.decorate(params));
     }
     this.hashboardFirmware = createHashboardFirmware(client, (params) => this.decorate(params));
-    if (serverUpdate)
-      this.frigateServerUpdate = createFrigateServerUpdate(serverUpdate, (params) => this.decorate(params));
+    if (serverUpdate) this.controllerUpdate = createControllerUpdate(serverUpdate, (params) => this.decorate(params));
     // Only the Connect client can bound the following log stream. The REST
     // client is generated with ListAuditEvents too, but its one caller, Fleet's
     // miner proxy, forwards neither route, so both reads follow the log reader.
@@ -707,11 +706,14 @@ export class MdkV2Adapter implements MinerAdapter {
     if (!identifiers.length || identifiers.some((id) => !id.trim())) throw new Error("No hashboards selected.");
     const scope = { identifiers: [...new Set(identifiers)] };
     const options = this.decorate(params);
-    if (action === "identify") {
+    if (action === "identify" || action === "stopIdentify") {
       const { data } = await this.client.hashboardServiceSetIdentifyLed(
         {
           scope,
-          mode: V2HashboardIdentifyLEDMode.HASHBOARD_IDENTIFY_LED_MODE_BLINK,
+          mode:
+            action === "identify"
+              ? V2HashboardIdentifyLEDMode.HASHBOARD_IDENTIFY_LED_MODE_BLINK
+              : V2HashboardIdentifyLEDMode.HASHBOARD_IDENTIFY_LED_MODE_OFF,
         },
         options,
       );
@@ -931,7 +933,11 @@ export class MdkV2Adapter implements MinerAdapter {
       async (identifier) =>
         toCanonicalHashboardStatus(
           identifier,
-          (await this.client.hashboardServiceGetHashboardAsiCs({ identifier }, decorated)).data,
+          (
+            await withControllerDeadline(decorated, 10_000, (options) =>
+              this.client.hashboardServiceGetHashboardAsiCs({ identifier }, options),
+            )
+          ).data,
         ),
       params.signal ?? undefined,
     );

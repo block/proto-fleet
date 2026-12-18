@@ -14,13 +14,11 @@ import {
   sortableModuleColumns,
 } from "./moduleListModel";
 import ModuleName from "./ModuleName";
-import { useModuleActions } from "./useModuleActions";
+import { useModuleMenu } from "./useModuleActions";
 import type { TelemetryLevel } from "@/protoOS/api/adapters/types";
 import { useTelemetry } from "@/protoOS/api/hooks/useTelemetry";
 import { PAGE_GUTTERS, PAGE_LIST_PADDING, PAGE_TOP_PADDING } from "@/protoOS/components/ContentLayout/spacing";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
-import { modulePoolTarget } from "@/protoOS/features/poolAssignment/targets";
-import { usePoolAssignmentActions } from "@/protoOS/features/poolAssignment/usePoolAssignmentActions";
 import ModuleModal from "@/protoOS/features/tanks/components/ModuleModal/ModuleModal";
 import { usePsuObservationTime } from "@/protoOS/hooks/usePsuObservationTime";
 import useMinerStore from "@/protoOS/store/useMinerStore";
@@ -69,12 +67,7 @@ const Modules = () => {
         : [],
     [topology, telemetry, errorsByOwner, psuTime],
   );
-  const actions = useModuleActions(rows, topology);
-  const poolActions = usePoolAssignmentActions();
-  const actionsFor = (ids: string[]) => [
-    ...actions.actionsFor(ids),
-    ...poolActions.action(topology?.kind === "container" ? modulePoolTarget(topology, ids) : undefined, "module"),
-  ];
+  const { actions, poolActions, actionsFor, canSelect } = useModuleMenu(topology);
   const filterOptions = useMemo(() => moduleFilters(rows), [rows]);
   const visibleRows = useMemo(
     () =>
@@ -122,12 +115,13 @@ const Modules = () => {
         Unable to load modules.
       </p>
     );
+  const inventoryInert = !!moduleId || !!actions.request || poolActions.open;
   return (
     <>
       {poolActions.dialog}
       <section
         aria-label="Module inventory"
-        inert={!!moduleId || !!actions.request || poolActions.open}
+        inert={inventoryInert}
         className={`w-max min-w-full pb-28 ${PAGE_TOP_PADDING}`}
       >
         <div className={`sticky left-0 w-[100cqw] ${PAGE_GUTTERS}`}>
@@ -142,7 +136,7 @@ const Modules = () => {
         </div>
         <List
           key={generation}
-          itemSelectable
+          itemSelectable={canSelect}
           pageScopedSelection
           rowSelectionLabel={(row) => `Select ${row.name}`}
           paddingLeft={PAGE_LIST_PADDING}
@@ -186,7 +180,7 @@ const Modules = () => {
               selected={selected}
               clear={clear}
               actions={actionsFor(selected)}
-              hidden={!!moduleId || !!actions.request || poolActions.open}
+              hidden={!canSelect || inventoryInert}
             />
           )}
           onRowClick={openModule}

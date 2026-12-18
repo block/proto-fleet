@@ -21,6 +21,7 @@ import (
 )
 
 type retryMiner struct {
+	onRequest func(sdk.MiningGroupRequest)
 	interfaces.Miner
 	enabled        bool
 	fail           bool
@@ -44,6 +45,9 @@ func (m *retryMiner) GetMinerForCommand(context.Context, int64) (interfaces.Mine
 
 func (m *retryMiner) MiningGroups(ctx context.Context, request sdk.MiningGroupRequest) (sdk.MiningGroupResult, error) {
 	m.calls = append(m.calls, request)
+	if m.onRequest != nil {
+		m.onRequest(request)
+	}
 	if m.wait {
 		<-ctx.Done()
 		return sdk.MiningGroupResult{}, fmt.Errorf("controller call canceled: %w", ctx.Err())
@@ -135,10 +139,9 @@ func newRetryFixture(t *testing.T) (context.Context, retryFixture) {
 	ctx, f := newIdleRetryFixture(t)
 	_, err := f.service.submitLegacyRequest(ctx, f.target.DeviceIdentifier, uuid.NewString(), "", nil, 0)
 	require.NoError(t, err)
-	rows, err := f.service.queries.ListMiningGroupControllers(ctx)
-	require.NoError(t, err)
-	require.Len(t, rows, 1)
-	f.target = rows[0]
+	// Use the database clock for fixture eligibility. The app and database
+	// clocks can differ slightly when PostgreSQL runs in a local VM.
+	f.target = f.makeDue(t)
 	return ctx, f
 }
 
@@ -209,9 +212,12 @@ func TestScheduledReconciliationPreservesRequestsAndRecovers(t *testing.T) {
 	// Delayed scheduling for the old operation cannot postpone a new one.
 	require.NoError(t, f.service.queries.ScheduleMiningGroupReconciliation(ctx, sqlc.ScheduleMiningGroupReconciliationParams{DeviceID: f.target.DeviceID, OrganizationID: f.target.OrganizationID, AttemptID: prepared.AttemptID, Failed: true, FailureDelayMs: time.Minute.Milliseconds()}))
 	require.Equal(t, fresh.NextReconcileAt, f.state(t).NextReconcileAt)
-	rows, err := f.service.queries.ListMiningGroupControllers(ctx)
-	require.NoError(t, err)
-	require.Len(t, rows, 1, "a fresh operation must be eligible immediately")
+	// Allow small clock differences between the app and the database VM.
+	require.Eventually(t, func() bool {
+		rows, err := f.service.queries.ListMiningGroupControllers(ctx)
+		require.NoError(t, err)
+		return len(rows) == 1
+	}, time.Second, 10*time.Millisecond, "a fresh operation must be eligible without retry backoff")
 }
 
 func TestScheduledReconciliationBacksOffErrorsBeforeBlock(t *testing.T) {

@@ -690,6 +690,7 @@ func TestCopyResponseHeadersUsesAllowlist(t *testing.T) {
 	src.Add("ETag", `"abc"`)
 	src.Add("Last-Modified", "Tue, 01 Jan 2030 00:00:00 GMT")
 	src.Add("X-Surprise-Header", "anything")
+	src.Add("X-Fleet-Proxy-Error", "identity-refused")
 
 	dst := http.Header{}
 	copyResponseHeaders(dst, src)
@@ -701,7 +702,7 @@ func TestCopyResponseHeadersUsesAllowlist(t *testing.T) {
 	}
 	for _, h := range []string{
 		"Set-Cookie", "Clear-Site-Data", "Strict-Transport-Security",
-		"Content-Security-Policy", "X-Frame-Options", "X-Surprise-Header",
+		"Content-Security-Policy", "X-Frame-Options", "X-Surprise-Header", "X-Fleet-Proxy-Error",
 		"Cache-Control", "Expires", "ETag", "Last-Modified",
 	} {
 		if got := dst.Values(h); len(got) != 0 {

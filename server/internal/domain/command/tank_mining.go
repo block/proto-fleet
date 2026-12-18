@@ -241,6 +241,11 @@ func (s *Service) setMining(ctx context.Context, ids []int64, mining *bool, auth
 				continue
 			}
 			previous = row.DeviceID
+			if scope == moduleScope {
+				if err := requireDirectModuleMining(txCtx, q, info.OrganizationID, row.DeviceID); err != nil {
+					return nil, err
+				}
+			}
 			pending, err := q.HasPendingContainerCommand(txCtx, sqlc.HasPendingContainerCommandParams{DeviceID: row.DeviceID, CommandTypes: []string{"SetTankMining", "SetModuleMining"}})
 			if err != nil {
 				return nil, err
@@ -312,6 +317,11 @@ func (es *ExecutionService) executeScopedMining(ctx context.Context, deviceID, o
 		deviceID: deviceID, orgID: orgID, siteID: payload.SiteID,
 		noun: scope.noun(), upgradeMessage: scope.upgradeMessage(),
 	}, func(ctx context.Context, q sqlc.Querier) error {
+		if scope == moduleScope {
+			if err := requireDirectModuleMining(ctx, q, orgID, deviceID); err != nil {
+				return err
+			}
+		}
 		rows, err := scope.resolve(ctx, q, payload.ids(), orgID)
 		if fleeterror.IsNotFoundError(err) {
 			return fleeterror.NewFailedPreconditionError("selected " + scope.noun() + " no longer exists")

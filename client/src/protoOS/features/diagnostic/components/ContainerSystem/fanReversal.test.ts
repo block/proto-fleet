@@ -182,7 +182,7 @@ describe("fanReversalOutcome", () => {
   });
 });
 
-test("waits past Frigate's activation and completion windows", () => {
+test("waits past the controller's activation and completion windows", () => {
   expect(fanReversalDeadlineMs(3)).toBe(15_000 + 5 * 60_000 + 30_000);
   expect(fanReversalDeadlineMs(10)).toBe(15_000 + 12 * 60_000 + 30_000);
 });

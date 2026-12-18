@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { MinerHostingProvider } from "./MinerHostingContext";
 import { useMinerHosting } from "./useMinerHosting";
+import { FleetAdapter } from "@/protoOS/api/adapters/fleet";
 
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -23,6 +24,67 @@ describe("MinerHostingProvider adapter resolution", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  test.each([
+    [502, "identity-refused"],
+    [412, "pairing-required"],
+  ] as const)("shows pairing guidance for Fleet %s %s and retries", async (status, marker) => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response("private diagnostic", {
+          status,
+          headers: { "X-Fleet-Proxy-Error": marker },
+        }),
+      )
+      .mockResolvedValue(jsonResponse({ info: { id: "container-1", product: "CT1", version: "v2" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <MinerHostingProvider mode="fleet">
+        <ContextState />
+      </MinerHostingProvider>,
+    );
+    await screen.findByRole("heading", { name: "Miner identity could not be verified" });
+    expect(
+      screen.getByText("Check the miner's saved address and pairing in Fleet, then try again."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("private diagnostic")).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByTestId("resolution")).toHaveTextContent("ready:mdk-v2"));
+  });
+
+  test("ignores the Fleet refusal header outside Fleet mode", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockImplementation(
+        async () =>
+          new Response("", {
+            status: 502,
+            headers: { "X-Fleet-Proxy-Error": "identity-refused" },
+          }),
+      ),
+    );
+    render(
+      <MinerHostingProvider>
+        <ContextState />
+      </MinerHostingProvider>,
+    );
+    await screen.findByRole("heading", { name: "Couldn't reach this miner" });
+  });
+
+  test.each([502, 412])("keeps unmarked Fleet %s failures on the connection retry screen", async (status) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockImplementation(async () => new Response("", { status })),
+    );
+    render(
+      <MinerHostingProvider mode="fleet">
+        <ContextState />
+      </MinerHostingProvider>,
+    );
+    await screen.findByRole("heading", { name: "Couldn't reach this miner" });
   });
 
   test("probes MDK v2 before MDK v1 and exposes the resolved v1 adapter", async () => {
@@ -191,6 +253,31 @@ describe("MinerHostingProvider adapter resolution", () => {
 
     await screen.findByRole("heading", { name: "This miner isn't supported yet" });
     expect(screen.getByText("MDK v2 was detected, but ProtoOS support is still being built.")).toBeInTheDocument();
+  });
+
+  test("uses a host-built adapter without probing the device", () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchMock);
+    const adapter = FleetAdapter.fromSource({
+      product: "ct1",
+      scope: "module",
+      getModuleView: () => new Promise(() => {}),
+    });
+    const AdapterState = () => {
+      const { adapter: hosted } = useMinerHosting();
+      return <div data-testid="hosted">{String(hosted === adapter)}</div>;
+    };
+
+    render(
+      <MinerHostingProvider mode="fleet" adapter={adapter}>
+        <ContextState />
+        <AdapterState />
+      </MinerHostingProvider>,
+    );
+
+    expect(screen.getByTestId("resolution")).toHaveTextContent("ready:fleet");
+    expect(screen.getByTestId("hosted")).toHaveTextContent("true");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   test("shows a generic unsupported page when no registered probe matches", async () => {

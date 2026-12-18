@@ -17,7 +17,14 @@ const listPoolEquipmentAssignments = `-- name: ListPoolEquipmentAssignments :man
 SELECT d.id AS device_id, d.device_identifier, d.site_id,
  COALESCE(d.custom_name,'')::text AS custom_name, COALESCE(dd.manufacturer,'')::text AS manufacturer, COALESCE(dd.model,'')::text AS model,d.mac_address,
  COALESCE(c.configuration_id,'')::text AS configuration_id, COALESCE(c.name,'')::text AS name, COALESCE(a.operation_id,'')::text AS operation_id,
- COALESCE(ob.state,t.state,CASE WHEN c.configuration_id IS NULL THEN 'unavailable' ELSE 'adopted' END)::text AS state, COALESCE(ob.result_code,t.result_code,'')::text AS result_code,
+ CASE
+  WHEN t.state IN ('pending','applying') THEN t.state
+  WHEN ob.observed_at IS NOT NULL THEN
+   CASE WHEN ob.observed_at > now()-INTERVAL '2 minutes' THEN ob.state ELSE 'applied_unverified' END
+  WHEN t.state IN ('verified','different') AND t.updated_at <= now()-INTERVAL '2 minutes' THEN 'applied_unverified'
+  ELSE COALESCE(t.state,CASE WHEN c.configuration_id IS NULL THEN 'unavailable' ELSE 'adopted' END) END::text AS state, CASE WHEN ob.observed_at <= now()-INTERVAL '2 minutes' AND ob.result_code <> 'write_uncertain' THEN 'check_expired'
+  WHEN ob.observed_at IS NULL AND t.state IN ('verified','different') AND t.updated_at <= now()-INTERVAL '2 minutes' AND t.result_code <> 'write_uncertain' THEN 'check_expired'
+  ELSE COALESCE(ob.result_code,t.result_code,'') END::text AS result_code,
  COALESCE(ob.observed_at,t.updated_at,a.updated_at,d.created_at)::timestamptz AS updated_at
 FROM device d
 JOIN discovered_device dd ON dd.id=d.discovered_device_id AND dd.org_id=d.org_id AND dd.deleted_at IS NULL

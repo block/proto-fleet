@@ -22,6 +22,7 @@ import type {
   V2QueryTimeSeriesResponse,
 } from "./generated/generatedApi";
 import {
+  V2HashboardSource,
   V2MiningOperatingState,
   V2MiningState,
   V2ModuleNumberingOrder,
@@ -82,6 +83,7 @@ import { efficiencyValue } from "@/protoOS/store/utils/efficiency";
 import { psuRollupPower } from "@/protoOS/store/utils/psuFreshness";
 import { boardTemperatures, sourceObservationTime } from "@/protoOS/store/utils/readingFreshness";
 import { sensorReading } from "@/protoOS/store/utils/sensorReading";
+import { isMacAddress, macKey } from "@/protoOS/utils/macAddress";
 import { containerAsicPlacement } from "@/shared/utils/containerAsicLayout";
 
 export const CT1_COMMANDS: CommandCapabilities = {
@@ -338,6 +340,25 @@ const canonicalModuleId = (containerId: string, tank: number, module: V2Module) 
   return moduleId(containerId, tank, module.id!, reported);
 };
 
+// The controller retains conflicting slot claims in the map. A module command
+// must not include a board hidden behind another board in the same position.
+export const hasIncompleteHashboardMap = (module: V2Module) => {
+  const positions = new Set<number>();
+  for (const { occupied, hashboard } of module.slots ?? []) {
+    if (!occupied && !hashboard) continue;
+    if (!hashboard) return true;
+    // The controller treats a MAC-shaped identifier as an address before it tries a serial lookup.
+    if (!hashboard.macAddress && (!hashboard.serial?.trim() || isMacAddress(hashboard.serial.trim()))) return true;
+    const { hashboardPosition, wiringReasons } = hashboard.location ?? {};
+    if (wiringReasons?.includes("duplicate_slot_occupancy") || wiringReasons?.includes("psu_group_location_conflict"))
+      return true;
+    const position = typeof hashboardPosition === "string" ? Number(hashboardPosition) : hashboardPosition;
+    if (position === undefined || ![1, 2, 3].includes(position) || positions.has(position)) return true;
+    positions.add(position);
+  }
+  return false;
+};
+
 const flattenBoards = (wire: V2GetContainerMapResponse, containerId: string): BoardEntry[] => {
   const boards: BoardEntry[] = [];
   for (const tank of wire.containerMap?.tanks ?? []) {
@@ -441,12 +462,18 @@ const boardFaultSeverity = (board: V2Hashboard, moduleId?: ModuleId) => {
   return null;
 };
 
+// Older controllers only know their own isolation state. A positive report is still conclusive.
+export const hashboardIsolation = (board: V2Hashboard) => {
+  if (board.isolated) return true;
+  return board.source === V2HashboardSource.HASHBOARD_SOURCE_REMOTE ? undefined : false;
+};
+
 const toHashboardTelemetry = ({ board, moduleId, hashboardId }: BoardEntry): HashboardTelemetry => {
   const { health } = board;
   // The controller software uses the stored firmware observation time even after the board disconnects.
   const healthObservedAt = sourceObservationTime(health?.timestamp)?.observedAt;
   return {
-    isolated: board.isolated ?? false,
+    isolated: hashboardIsolation(board),
     disconnected: board.miningState === V2MiningState.MINING_STATE_DISCONNECTED,
     faultSeverity: boardFaultSeverity(board, moduleId),
     hashboardId,
@@ -726,6 +753,18 @@ export const toCanonicalContainer = (
   const modules = new Map<ModuleId, ModuleNode>();
   const tanks = new Map<TankId, TankNode>();
 
+  const moduleOwners = new Map<string, ModuleNode>();
+  const macOwners = new Map<string, ModuleNode | undefined>();
+  const serialOwners = new Map<string, ModuleNode | undefined>();
+  const recordClaim = (owners: Map<string, ModuleNode | undefined>, key: string, module: ModuleNode | undefined) => {
+    if (owners.has(key)) {
+      const previous = owners.get(key);
+      if (previous) previous.incompleteHashboardMap = true;
+      if (module) module.incompleteHashboardMap = true;
+    }
+    owners.set(key, module);
+  };
+
   for (const wireTank of mapWire?.containerMap?.tanks ?? []) {
     if (wireTank.id === undefined || wireTank.id <= 0) continue;
     const id = tankId(containerId, wireTank.id);
@@ -734,12 +773,13 @@ export const toCanonicalContainer = (
       if (wireModule.id === undefined || wireModule.id <= 0) continue;
       const normalizedModuleId = canonicalModuleId(containerId, wireTank.id, wireModule);
       tankModuleIds.push(normalizedModuleId);
-      modules.set(normalizedModuleId, {
+      const module: ModuleNode = {
         id: normalizedModuleId,
         profile: "ct1",
         capabilities: { commands: CT1_COMMANDS },
         tankId: id,
         hashboardIds: [],
+        incompleteHashboardMap: modules.has(normalizedModuleId) || hasIncompleteHashboardMap(wireModule),
         unmappedHashboardSlots: (wireModule.slots ?? []).flatMap((slot) => {
           const position = slot.configuredLocation?.hashboardPosition;
           return slot.occupied === false && !slot.hashboard && position !== undefined && position >= 1 && position <= 3
@@ -750,7 +790,15 @@ export const toCanonicalContainer = (
         psuIds: [],
         fanIds: [],
         location: { tankLabel: `Tank ${wireTank.id}`, moduleSlot: wireModule.id },
-      });
+      };
+      const reportedIds = new Set<string>();
+      for (const slot of wireModule.slots ?? []) {
+        const reported = slot.hashboard?.moduleId?.trim();
+        if (reported) reportedIds.add(reported);
+      }
+      if (reportedIds.size > 1) module.incompleteHashboardMap = true;
+      for (const reported of reportedIds) recordClaim(moduleOwners, reported, module);
+      modules.set(normalizedModuleId, module);
     }
     tanks.set(id, {
       id,
@@ -781,6 +829,13 @@ export const toCanonicalContainer = (
       temperatureSensorCount: entry.board.health?.temperatures?.length,
       firmware: { version: entry.board.firmwareVersion, gitHash: entry.board.firmwareGitHash },
     });
+    const module = entry.moduleId ? modules.get(entry.moduleId) : undefined;
+    // Commands use the MAC when present. A repeated serial only makes a
+    // serial-only target ambiguous, even when the other board has a MAC.
+    const mac = macKey(entry.board.macAddress ?? "");
+    const serial = entry.board.serial?.trim();
+    if (mac) recordClaim(macOwners, mac, module);
+    if (serial) recordClaim(serialOwners, serial, mac ? undefined : module);
     hashboardNodes.set(entry.hashboardId, {
       id: entry.hashboardId,
       identity,
@@ -789,7 +844,7 @@ export const toCanonicalContainer = (
       location: { slot: entry.slot },
       powerFeedId: entry.powerFeedId,
     });
-    if (entry.moduleId) modules.get(entry.moduleId)?.hashboardIds.push(entry.hashboardId);
+    module?.hashboardIds.push(entry.hashboardId);
   }
 
   const plant = plantComponents(containerId, telemetryWire);
@@ -1029,12 +1084,15 @@ export const toCanonicalHashboardStatus = (identifier: string, wire: V2GetHashbo
   for (const asic of wire.asics ?? []) {
     if (asic.index === undefined) continue;
     const normalizedId = asicId(id, asic.index);
+    // A replacement layout can withdraw a position. Clear it when the store merges this update.
+    const { row, column } = place(positions.get(asic.index));
     asicIds.push(normalizedId);
     asics.push({
       id: normalizedId,
       hashboardSerial: identifier,
       index: asic.index,
-      ...place(positions.get(asic.index)),
+      row,
+      column,
     });
     samples.push({
       asicId: normalizedId,
@@ -1050,6 +1108,7 @@ export const toCanonicalHashboardStatus = (identifier: string, wire: V2GetHashbo
     asicIds,
     asics,
     asicTelemetry: samples,
+    layoutCleared: !!wire.layout && !wire.layout.entries?.length && !wire.asics?.length,
   };
 };
 

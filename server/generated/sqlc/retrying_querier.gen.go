@@ -5318,6 +5318,30 @@ func (q *retryingQuerier) GetLatestFleetMetricRollupBucket(ctx context.Context) 
 	return result, err
 }
 
+func (q *retryingQuerier) GetLiveRecoveryAttemptDevice(ctx context.Context, arg GetLiveRecoveryAttemptDeviceParams) (int64, error) {
+	var result int64
+	err := q.retrier.RetryQuery(ctx, "GetLiveRecoveryAttemptDevice", func() error {
+		callResult, callErr := q.next.GetLiveRecoveryAttemptDevice(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) GetLiveRecoveryDevice(ctx context.Context, arg GetLiveRecoveryDeviceParams) (GetLiveRecoveryDeviceRow, error) {
+	var result GetLiveRecoveryDeviceRow
+	err := q.retrier.RetryQuery(ctx, "GetLiveRecoveryDevice", func() error {
+		callResult, callErr := q.next.GetLiveRecoveryDevice(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) GetMQTTSourceConfigByOrg(ctx context.Context, arg GetMQTTSourceConfigByOrgParams) (CurtailmentMqttSourceConfig, error) {
 	var result CurtailmentMqttSourceConfig
 	err := q.retrier.RetryQuery(ctx, "GetMQTTSourceConfigByOrg", func() error {
@@ -5454,6 +5478,18 @@ func (q *retryingQuerier) GetMinerStateSnapshots(ctx context.Context, arg GetMin
 	var result []GetMinerStateSnapshotsRow
 	err := q.retrier.RetryQuery(ctx, "GetMinerStateSnapshots", func() error {
 		callResult, callErr := q.next.GetMinerStateSnapshots(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) GetMiningGroupActivationDeadline(ctx context.Context, attemptID uuid.UUID) (GetMiningGroupActivationDeadlineRow, error) {
+	var result GetMiningGroupActivationDeadlineRow
+	err := q.retrier.RetryQuery(ctx, "GetMiningGroupActivationDeadline", func() error {
+		callResult, callErr := q.next.GetMiningGroupActivationDeadline(ctx, attemptID)
 		if callErr == nil {
 			result = callResult
 		}
@@ -7304,6 +7340,18 @@ func (q *retryingQuerier) InsertRepairTicketPart(ctx context.Context, arg Insert
 	})
 }
 
+func (q *retryingQuerier) InterruptRecoveredPoolApply(ctx context.Context, attemptID uuid.UUID) error {
+	return q.retrier.RetryQuery(ctx, "InterruptRecoveredPoolApply", func() error {
+		return q.next.InterruptRecoveredPoolApply(ctx, attemptID)
+	})
+}
+
+func (q *retryingQuerier) InterruptRecoveredProcessingCommand(ctx context.Context, attemptID uuid.UUID) error {
+	return q.retrier.RetryQuery(ctx, "InterruptRecoveredProcessingCommand", func() error {
+		return q.next.InterruptRecoveredProcessingCommand(ctx, attemptID)
+	})
+}
+
 func (q *retryingQuerier) InventoryPartExistsBySiteAndName(ctx context.Context, arg InventoryPartExistsBySiteAndNameParams) (bool, error) {
 	var result bool
 	err := q.retrier.RetryQuery(ctx, "InventoryPartExistsBySiteAndName", func() error {
@@ -7380,6 +7428,18 @@ func (q *retryingQuerier) IsFleetNodeHAStandby(ctx context.Context, arg IsFleetN
 	var result bool
 	err := q.retrier.RetryQuery(ctx, "IsFleetNodeHAStandby", func() error {
 		callResult, callErr := q.next.IsFleetNodeHAStandby(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) IsHostedAccountModuleSampleAuthorized(ctx context.Context, arg IsHostedAccountModuleSampleAuthorizedParams) (bool, error) {
+	var result bool
+	err := q.retrier.RetryQuery(ctx, "IsHostedAccountModuleSampleAuthorized", func() error {
+		callResult, callErr := q.next.IsHostedAccountModuleSampleAuthorized(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}
@@ -8300,30 +8360,6 @@ func (q *retryingQuerier) ListEffectivePermissionsForUser(ctx context.Context, a
 	return result, err
 }
 
-func (q *retryingQuerier) ListEffectivePermissionsForUserForShare(ctx context.Context, arg ListEffectivePermissionsForUserForShareParams) ([]ListEffectivePermissionsForUserForShareRow, error) {
-	var result []ListEffectivePermissionsForUserForShareRow
-	err := q.retrier.RetryQuery(ctx, "ListEffectivePermissionsForUserForShare", func() error {
-		callResult, callErr := q.next.ListEffectivePermissionsForUserForShare(ctx, arg)
-		if callErr == nil {
-			result = callResult
-		}
-		return callErr
-	})
-	return result, err
-}
-
-func (q *retryingQuerier) ListEffectivePermissionsForUserForUpdate(ctx context.Context, arg ListEffectivePermissionsForUserForUpdateParams) ([]ListEffectivePermissionsForUserForUpdateRow, error) {
-	var result []ListEffectivePermissionsForUserForUpdateRow
-	err := q.retrier.RetryQuery(ctx, "ListEffectivePermissionsForUserForUpdate", func() error {
-		callResult, callErr := q.next.ListEffectivePermissionsForUserForUpdate(ctx, arg)
-		if callErr == nil {
-			result = callResult
-		}
-		return callErr
-	})
-	return result, err
-}
-
 func (q *retryingQuerier) ListEligibleConfirmationTargets(ctx context.Context, arg ListEligibleConfirmationTargetsParams) ([]ListEligibleConfirmationTargetsRow, error) {
 	var result []ListEligibleConfirmationTargetsRow
 	err := q.retrier.RetryQuery(ctx, "ListEligibleConfirmationTargets", func() error {
@@ -8840,6 +8876,30 @@ func (q *retryingQuerier) ListHostedAccountMiningAssets(ctx context.Context, arg
 	return result, err
 }
 
+func (q *retryingQuerier) ListHostedAccountModuleBoards(ctx context.Context, arg ListHostedAccountModuleBoardsParams) ([]ListHostedAccountModuleBoardsRow, error) {
+	var result []ListHostedAccountModuleBoardsRow
+	err := q.retrier.RetryQuery(ctx, "ListHostedAccountModuleBoards", func() error {
+		callResult, callErr := q.next.ListHostedAccountModuleBoards(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) ListHostedAccountModuleIssues(ctx context.Context, arg ListHostedAccountModuleIssuesParams) ([]ListHostedAccountModuleIssuesRow, error) {
+	var result []ListHostedAccountModuleIssuesRow
+	err := q.retrier.RetryQuery(ctx, "ListHostedAccountModuleIssues", func() error {
+		callResult, callErr := q.next.ListHostedAccountModuleIssues(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListHostedAccountPools(ctx context.Context, arg ListHostedAccountPoolsParams) ([]ListHostedAccountPoolsRow, error) {
 	var result []ListHostedAccountPoolsRow
 	err := q.retrier.RetryQuery(ctx, "ListHostedAccountPools", func() error {
@@ -9084,6 +9144,18 @@ func (q *retryingQuerier) ListLegacyHashboardPoolAdoptions(ctx context.Context, 
 	var result []ListLegacyHashboardPoolAdoptionsRow
 	err := q.retrier.RetryQuery(ctx, "ListLegacyHashboardPoolAdoptions", func() error {
 		callResult, callErr := q.next.ListLegacyHashboardPoolAdoptions(ctx, organizationID)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) ListLiveRecoveryCandidates(ctx context.Context, arg ListLiveRecoveryCandidatesParams) ([]ListLiveRecoveryCandidatesRow, error) {
+	var result []ListLiveRecoveryCandidatesRow
+	err := q.retrier.RetryQuery(ctx, "ListLiveRecoveryCandidates", func() error {
+		callResult, callErr := q.next.ListLiveRecoveryCandidates(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}
@@ -9552,6 +9624,18 @@ func (q *retryingQuerier) ListPoolImportControllerBindings(ctx context.Context, 
 	var result []ListPoolImportControllerBindingsRow
 	err := q.retrier.RetryQuery(ctx, "ListPoolImportControllerBindings", func() error {
 		callResult, callErr := q.next.ListPoolImportControllerBindings(ctx, organizationID)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) ListPoolReadbackSlots(ctx context.Context, arg ListPoolReadbackSlotsParams) ([]ListPoolReadbackSlotsRow, error) {
+	var result []ListPoolReadbackSlotsRow
+	err := q.retrier.RetryQuery(ctx, "ListPoolReadbackSlots", func() error {
+		callResult, callErr := q.next.ListPoolReadbackSlots(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}
@@ -10874,6 +10958,18 @@ func (q *retryingQuerier) LockEndpointDiscoveryDevices(ctx context.Context, arg 
 	return result, err
 }
 
+func (q *retryingQuerier) LockFirmwareStatusCommand(ctx context.Context, id int64) (QueueStatusEnum, error) {
+	var result QueueStatusEnum
+	err := q.retrier.RetryQuery(ctx, "LockFirmwareStatusCommand", func() error {
+		callResult, callErr := q.next.LockFirmwareStatusCommand(ctx, id)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) LockFleetNodeByID(ctx context.Context, arg LockFleetNodeByIDParams) (LockFleetNodeByIDRow, error) {
 	var result LockFleetNodeByIDRow
 	err := q.retrier.RetryQuery(ctx, "LockFleetNodeByID", func() error {
@@ -11114,6 +11210,18 @@ func (q *retryingQuerier) LockLegacyPoolLibraryForImport(ctx context.Context) er
 	})
 }
 
+func (q *retryingQuerier) LockLiveRecoveryEffects(ctx context.Context, arg LockLiveRecoveryEffectsParams) ([]LockLiveRecoveryEffectsRow, error) {
+	var result []LockLiveRecoveryEffectsRow
+	err := q.retrier.RetryQuery(ctx, "LockLiveRecoveryEffects", func() error {
+		callResult, callErr := q.next.LockLiveRecoveryEffects(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) LockMaintenanceBuildingForTicket(ctx context.Context, arg LockMaintenanceBuildingForTicketParams) (int64, error) {
 	var result int64
 	err := q.retrier.RetryQuery(ctx, "LockMaintenanceBuildingForTicket", func() error {
@@ -11286,6 +11394,54 @@ func (q *retryingQuerier) LockMiningGroupState(ctx context.Context, arg LockMini
 	var result ContainerMiningGroupState
 	err := q.retrier.RetryQuery(ctx, "LockMiningGroupState", func() error {
 		callResult, callErr := q.next.LockMiningGroupState(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) LockPermissionAssignmentsForShare(ctx context.Context, arg LockPermissionAssignmentsForShareParams) ([]int64, error) {
+	var result []int64
+	err := q.retrier.RetryQuery(ctx, "LockPermissionAssignmentsForShare", func() error {
+		callResult, callErr := q.next.LockPermissionAssignmentsForShare(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) LockPermissionAssignmentsForUpdate(ctx context.Context, arg LockPermissionAssignmentsForUpdateParams) ([]int64, error) {
+	var result []int64
+	err := q.retrier.RetryQuery(ctx, "LockPermissionAssignmentsForUpdate", func() error {
+		callResult, callErr := q.next.LockPermissionAssignmentsForUpdate(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) LockPermissionUserForShare(ctx context.Context, arg LockPermissionUserForShareParams) (int64, error) {
+	var result int64
+	err := q.retrier.RetryQuery(ctx, "LockPermissionUserForShare", func() error {
+		callResult, callErr := q.next.LockPermissionUserForShare(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) LockPermissionUserForUpdate(ctx context.Context, arg LockPermissionUserForUpdateParams) (int64, error) {
+	var result int64
+	err := q.retrier.RetryQuery(ctx, "LockPermissionUserForUpdate", func() error {
+		callResult, callErr := q.next.LockPermissionUserForUpdate(ctx, arg)
 		if callErr == nil {
 			result = callResult
 		}
@@ -12890,10 +13046,16 @@ func (q *retryingQuerier) SaveMiningGroupState(ctx context.Context, arg SaveMini
 	})
 }
 
-func (q *retryingQuerier) SavePoolConfigurationObservation(ctx context.Context, arg SavePoolConfigurationObservationParams) error {
-	return q.retrier.RetryQuery(ctx, "SavePoolConfigurationObservation", func() error {
-		return q.next.SavePoolConfigurationObservation(ctx, arg)
+func (q *retryingQuerier) SavePoolConfigurationObservation(ctx context.Context, arg SavePoolConfigurationObservationParams) (time.Time, error) {
+	var result time.Time
+	err := q.retrier.RetryQuery(ctx, "SavePoolConfigurationObservation", func() error {
+		callResult, callErr := q.next.SavePoolConfigurationObservation(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
 	})
+	return result, err
 }
 
 func (q *retryingQuerier) SavePoolConfigurationReviewResult(ctx context.Context, arg SavePoolConfigurationReviewResultParams) (int64, error) {
@@ -13092,6 +13254,12 @@ func (q *retryingQuerier) SetInfrastructureControlSubnets(ctx context.Context, a
 		return callErr
 	})
 	return result, err
+}
+
+func (q *retryingQuerier) SetLiveRecoveryLockTimeout(ctx context.Context) error {
+	return q.retrier.RetryQuery(ctx, "SetLiveRecoveryLockTimeout", func() error {
+		return q.next.SetLiveRecoveryLockTimeout(ctx)
+	})
 }
 
 func (q *retryingQuerier) SetLocalDeviceDeletionLockTimeout(ctx context.Context) error {

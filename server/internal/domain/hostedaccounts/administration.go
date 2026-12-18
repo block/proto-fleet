@@ -146,7 +146,7 @@ func (s *Service) ListChildren(ctx context.Context, actorID, orgID int64, parent
 	if err != nil {
 		return nil, err
 	}
-	if _, err = authorize(ctx, s.queries, actorID, orgID, path, Delegate); err != nil {
+	if _, err = authorizeWithPermissions(ctx, s.queries, actorID, orgID, path, Delegate, authz.LoadEffectiveTx); err != nil {
 		return nil, err
 	}
 	parent := path[len(path)-1]
@@ -156,7 +156,7 @@ func (s *Service) ListChildren(ctx context.Context, actorID, orgID int64, parent
 	// parent's listing keeps its fixed round-trip count.
 	authority := json.RawMessage("[]")
 	if parent.Depth == 0 {
-		permissions, err := hostReadAuthority(ctx, s.queries, actorID, orgID, parent, miningRead)
+		permissions, err := authz.LoadEffectiveTx(ctx, s.queries, actorID, orgID)
 		if err != nil {
 			return nil, err
 		}
@@ -229,14 +229,14 @@ func (s *Service) Rename(ctx context.Context, actorID, orgID int64, accountID, n
 	})
 }
 
-func grantAuthority(ctx context.Context, q sqlc.Querier, actorID, orgID int64, path []Account) (Capabilities, error) {
+func grantAuthority(ctx context.Context, q sqlc.Querier, actorID, orgID int64, path []Account, loadEffective permissionLoader) (Capabilities, error) {
 	// Host policy administration may explicitly grant access. It confers no
 	// private access before that grant is written and audited.
 	live, err := q.HasHostedAccountHostAuthority(ctx, sqlc.HasHostedAccountHostAuthorityParams{UserID: actorID, OrganizationID: orgID})
 	if err != nil {
 		return 0, err
 	}
-	effective, err := authz.LoadEffectiveForUpdate(ctx, q, actorID, orgID)
+	effective, err := loadEffective(ctx, q, actorID, orgID)
 	if err != nil {
 		return 0, err
 	}
@@ -265,7 +265,7 @@ func (s *Service) ListAncestorGrants(ctx context.Context, actorID, orgID int64, 
 	if err != nil {
 		return nil, err
 	}
-	if _, err = grantAuthority(ctx, s.queries, actorID, orgID, path); err != nil {
+	if _, err = grantAuthority(ctx, s.queries, actorID, orgID, path, authz.LoadEffectiveTx); err != nil {
 		return nil, err
 	}
 	rows, err := s.queries.ListHostedAccountAncestorGrants(ctx, sqlc.ListHostedAccountAncestorGrantsParams{OrganizationID: orgID, AccountID: path[len(path)-1].ID})
@@ -304,7 +304,7 @@ func (s *Service) changeAncestorGrant(ctx context.Context, actorID, orgID int64,
 		if err != nil {
 			return err
 		}
-		ceiling, err := grantAuthority(ctx, q, actorID, orgID, path)
+		ceiling, err := grantAuthority(ctx, q, actorID, orgID, path, authz.LoadEffectiveForUpdate)
 		if err != nil {
 			return err
 		}
@@ -343,7 +343,7 @@ func (s *Service) SitePolicy(ctx context.Context, actorID, orgID int64, accountI
 	if err != nil {
 		return Sites{}, err
 	}
-	parentControlled, err := sitePolicyAuthority(ctx, s.queries, actorID, orgID, path, View)
+	parentControlled, err := sitePolicyAuthority(ctx, s.queries, actorID, orgID, path, View, authz.LoadEffectiveTx)
 	if err != nil {
 		return Sites{}, err
 	}
@@ -352,15 +352,15 @@ func (s *Service) SitePolicy(ctx context.Context, actorID, orgID int64, accountI
 
 // The selected workspace chooses the independently editable policy. A parent
 // always controls its child's ceiling, even when it also has private authority.
-func sitePolicyAuthority(ctx context.Context, q sqlc.Querier, actorID, orgID int64, path []Account, required Capabilities) (bool, error) {
+func sitePolicyAuthority(ctx context.Context, q sqlc.Querier, actorID, orgID int64, path []Account, required Capabilities, loadEffective permissionLoader) (bool, error) {
 	if len(path) == 1 {
-		_, err := authorize(ctx, q, actorID, orgID, path, Delegate)
+		_, err := authorizeWithPermissions(ctx, q, actorID, orgID, path, Delegate, loadEffective)
 		return false, err
 	}
 	selected, scoped := RequestAccountID(ctx)
 	parent := path[:len(path)-1]
 	if scoped && selected == parent[len(parent)-1].AccountID {
-		_, err := authorize(ctx, q, actorID, orgID, parent, Delegate)
+		_, err := authorizeWithPermissions(ctx, q, actorID, orgID, parent, Delegate, loadEffective)
 		return true, err
 	}
 	if scoped && selected != path[len(path)-1].AccountID {
@@ -368,7 +368,7 @@ func sitePolicyAuthority(ctx context.Context, q sqlc.Querier, actorID, orgID int
 	}
 	// An account-only request consistently selects its own policy. Parent
 	// ceilings require an explicitly selected parent workspace or child target.
-	_, err := authorize(ctx, q, actorID, orgID, path, required)
+	_, err := authorizeWithPermissions(ctx, q, actorID, orgID, path, required, loadEffective)
 	return false, err
 }
 
@@ -440,7 +440,7 @@ func (s *Service) ConfigureSites(ctx context.Context, actorID, orgID int64, acco
 			return err
 		}
 		a := path[len(path)-1]
-		parentControlled, err := sitePolicyAuthority(ctx, q, actorID, orgID, path, ManageMembers)
+		parentControlled, err := sitePolicyAuthority(ctx, q, actorID, orgID, path, ManageMembers, authz.LoadEffectiveForUpdate)
 		if err != nil {
 			return err
 		}

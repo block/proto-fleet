@@ -5,12 +5,13 @@ import { getSettingsLandingPath, isNavItemAllowedByPermissions, secondaryNavItem
 import OrgWideNotice from "@/protoFleet/features/settings/components/OrgWideNotice";
 import { settingsRoutePrefetch } from "@/protoFleet/routePrefetch";
 import { useActiveSite } from "@/protoFleet/routing/useActiveSite";
-import { usePermissions } from "@/protoFleet/store";
+import { usePermissions, useRole } from "@/protoFleet/store";
 import { prefetchRoutes } from "@/shared/utils/prefetchRoutes";
 
 const SettingsLayout = ({ children }: { children?: ReactNode }) => {
   const { pathname } = useLocation();
   const permissions = usePermissions();
+  const role = useRole();
   const { activeSite } = useActiveSite({});
   // Warm sibling /settings/* tab chunks at idle.
   useEffect(() => {
@@ -20,7 +21,7 @@ const SettingsLayout = ({ children }: { children?: ReactNode }) => {
   const currentNavItem = secondaryNavItems.find(
     (item) => pathname === item.path || pathname.startsWith(`${item.path}/`),
   );
-  if (currentNavItem && !isNavItemAllowedByPermissions(currentNavItem, permissions)) {
+  if (currentNavItem && !isNavItemAllowedByPermissions(currentNavItem, permissions, role)) {
     return <Navigate to={getSettingsLandingPath(permissions)} replace />;
   }
 

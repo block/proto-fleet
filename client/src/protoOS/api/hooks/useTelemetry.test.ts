@@ -73,6 +73,36 @@ describe("useTelemetry", () => {
     expect(result.current?.inputPower?.latest?.value).toBe(4282);
   });
 
+  test("retains the refresh warning until telemetry succeeds", async () => {
+    (useMinerHosting as Mock).mockReturnValue({
+      adapter: { getCurrentTelemetry: mockGetCurrentTelemetry },
+      isFleetHosted: true,
+    });
+    const { result } = renderHook(() => useTelemetry({ poll: false }));
+    mockGetCurrentTelemetry.mockRejectedValue(new Error("Connection lost"));
+    await act(async () => {
+      await pollFetch?.();
+    });
+    expect(result.current.error).toBe("Connection lost");
+    let resolve!: (value: ReturnType<typeof createEmptyTelemetryState>) => void;
+    mockGetCurrentTelemetry.mockImplementation(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+    let pending: Promise<void> | undefined;
+    await act(async () => {
+      pending = pollFetch?.();
+    });
+    expect(result.current.error).toBe("Connection lost");
+    await act(async () => {
+      resolve(createEmptyTelemetryState());
+      await pending;
+    });
+    expect(result.current.error).toBeUndefined();
+  });
+
   test("uses a stable write guard key scoped to the requested telemetry levels", async () => {
     renderHook(() => useTelemetry({ level: ["psu", "miner"], poll: false }));
     await act(async () => {
