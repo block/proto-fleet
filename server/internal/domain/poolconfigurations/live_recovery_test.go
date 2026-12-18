@@ -83,7 +83,8 @@ func TestLiveRecoveryCompletedPoolClear(t *testing.T) {
 }
 
 func TestLiveRecoveryDirectPoolApply(t *testing.T) {
-	for _, state := range []string{"applying", "failed", "superseded"} {
+	const terminalState = "superseded"
+	for _, state := range []string{"applying", "failed", terminalState} {
 		t.Run(state, func(t *testing.T) {
 			conn, scope, repo, target, config := defaultRetirementFixture(t)
 			ctx := t.Context()
@@ -110,10 +111,10 @@ func TestLiveRecoveryDirectPoolApply(t *testing.T) {
 			p, err := service.PreviewLiveRecovery(ctx, scope.OrganizationID, id)
 			require.NoError(t, err)
 			require.Len(t, p.Effects, 1)
-			require.Equal(t, state+" / write_uncertain", p.Effects[0].PriorState)
+			require.Equal(t, state+" / "+resultWriteUncertain, p.Effects[0].PriorState)
 			expectedState, expectedCode := "failed", "interrupted"
-			if state == "superseded" {
-				expectedState, expectedCode = state, "write_uncertain"
+			if state == terminalState {
+				expectedState, expectedCode = state, resultWriteUncertain
 			}
 			require.Equal(t, expectedState+" / "+expectedCode, p.Effects[0].ResultingState)
 			_, err = service.ClearLiveRecovery(ctx, scope.OrganizationID, id, p.Token, 1, 1)
@@ -123,7 +124,7 @@ func TestLiveRecoveryDirectPoolApply(t *testing.T) {
 			require.Equal(t, expectedState, actualState)
 			require.Equal(t, expectedCode, actualCode)
 			require.NoError(t, conn.QueryRowContext(ctx, `SELECT e->>'PriorState' FROM device_write_recovery r,jsonb_array_elements(r.evidence->'prior'->'effects') e WHERE r.attempt_id=$1 AND e->>'Kind'='pool target'`, id).Scan(&prior))
-			require.Equal(t, state+" / write_uncertain", prior)
+			require.Equal(t, state+" / "+resultWriteUncertain, prior)
 		})
 	}
 }
