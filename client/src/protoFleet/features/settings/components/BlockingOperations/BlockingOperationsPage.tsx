@@ -44,6 +44,10 @@ export function ClearWaitDialog({
         <p>
           {preview.operation?.deviceName} · {preview.operation?.description}
         </p>
+        <p className="text-300 text-text-primary-70">
+          {statusLabels[preview.operation?.status ?? ""] ?? preview.operation?.status}
+        </p>
+        <p>Last known outcome: {preview.operation?.outcome}</p>
         <Callout
           intent="danger"
           prefixIcon={<Alert />}
@@ -222,6 +226,8 @@ function BlockingOperationsSession() {
         acceptLateCompletionRisk: true,
       });
       if (!isCurrentSession()) return;
+      setOperations((previous) => previous.filter((operation) => operation.attemptId !== preview.operation?.attemptId));
+      setCursor("");
       setPreview(undefined);
       setNotice("Wait cleared. Check the device before submitting a new request.");
       await load();

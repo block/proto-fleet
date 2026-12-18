@@ -57,6 +57,7 @@ func TestLiveRecoveryCompletedPoolClear(t *testing.T) {
 				require.Equal(t, removal, preview.PoolRemovalID)
 				require.Len(t, preview.Effects, 1)
 				require.Equal(t, "failed / interrupted", preview.Effects[0].ResultingState)
+				require.Equal(t, state+" / clear_verification_unavailable", preview.Effects[0].PriorState)
 				result, err := service.ClearLiveRecovery(ctx, scope.OrganizationID, id, preview.Token, 1, 1)
 				require.NoError(t, err)
 				require.Equal(t, preview.Fence.Epoch+1, result.FenceEpoch)
@@ -78,5 +79,51 @@ func TestLiveRecoveryCompletedPoolClear(t *testing.T) {
 				require.Empty(t, candidates)
 			})
 		}
+	}
+}
+
+func TestLiveRecoveryDirectPoolApply(t *testing.T) {
+	for _, state := range []string{"applying", "failed", "superseded"} {
+		t.Run(state, func(t *testing.T) {
+			conn, scope, repo, target, config := defaultRetirementFixture(t)
+			ctx := t.Context()
+			op, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (Operation, error) {
+				return repo.Assign(ctx, q, scope, 1, config.ID, config.RevisionID, []AssignmentChange{{Target: target, ReviewedBinding: "{}"}})
+			})
+			require.NoError(t, err)
+			service := devicewrite.NewService(conn)
+			var id uuid.UUID
+			err = service.WithRecordedHostAttempt(ctx, scope.OrganizationID, target.DeviceID, 0, commandtype.UpdateMiningPools, func(q sqlc.Querier, physical uuid.UUID) error {
+				id = physical
+				attempt, err := q.ClaimPoolConfigurationTarget(ctx, sqlc.ClaimPoolConfigurationTargetParams{OrganizationID: scope.OrganizationID, OperationID: op.ID, TargetKind: target.Kind, TargetID: target.ID, DeviceID: target.DeviceID})
+				if err != nil {
+					return err
+				}
+				_, err = q.LinkPoolConfigurationAttempt(ctx, sqlc.LinkPoolConfigurationAttemptParams{OrganizationID: scope.OrganizationID, OperationID: op.ID, TargetKind: target.Kind, TargetID: target.ID, Attempt: attempt, AttemptID: uuid.NullUUID{UUID: physical, Valid: true}})
+				return err
+			}, func(context.Context) error { return nil })
+			require.NoError(t, err)
+			_, err = conn.ExecContext(ctx, `UPDATE device_write_attempt SET status='unknown',finished_at=clock_timestamp() WHERE attempt_id=$1`, id)
+			require.NoError(t, err)
+			_, err = conn.ExecContext(ctx, `UPDATE pool_configuration_operation_target SET state=$2,result_code='write_uncertain',physical_attempt_id=$3 WHERE operation_id=$1`, op.ID, state, id)
+			require.NoError(t, err)
+			p, err := service.PreviewLiveRecovery(ctx, scope.OrganizationID, id)
+			require.NoError(t, err)
+			require.Len(t, p.Effects, 1)
+			require.Equal(t, state+" / write_uncertain", p.Effects[0].PriorState)
+			expectedState, expectedCode := "failed", "interrupted"
+			if state == "superseded" {
+				expectedState, expectedCode = state, "write_uncertain"
+			}
+			require.Equal(t, expectedState+" / "+expectedCode, p.Effects[0].ResultingState)
+			_, err = service.ClearLiveRecovery(ctx, scope.OrganizationID, id, p.Token, 1, 1)
+			require.NoError(t, err)
+			var actualState, actualCode, prior string
+			require.NoError(t, conn.QueryRowContext(ctx, `SELECT state,result_code FROM pool_configuration_operation_target WHERE operation_id=$1`, op.ID).Scan(&actualState, &actualCode))
+			require.Equal(t, expectedState, actualState)
+			require.Equal(t, expectedCode, actualCode)
+			require.NoError(t, conn.QueryRowContext(ctx, `SELECT e->>'PriorState' FROM device_write_recovery r,jsonb_array_elements(r.evidence->'prior'->'effects') e WHERE r.attempt_id=$1 AND e->>'Kind'='pool target'`, id).Scan(&prior))
+			require.Equal(t, state+" / write_uncertain", prior)
+		})
 	}
 }

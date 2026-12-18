@@ -155,8 +155,14 @@ func TestLiveRecoveryInterruptsQueueBeforeLateSuccess(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, next, 1)
 	require.NotEqual(t, message.ID, next[0].ID)
+	// A newer install owns the device status before the old reboot returns.
+	_, err = conn.ExecContext(t.Context(), `INSERT INTO device_status(device_id,status) VALUES($1,'UPDATING') ON CONFLICT(device_id) DO UPDATE SET status='UPDATING'`, deviceID)
+	require.NoError(t, err)
 	// Release the old worker and verify its success cannot overwrite recovery.
 	release <- struct{}{}
 	<-done
 	checkInterrupted()
+	var deviceStatus string
+	require.NoError(t, conn.QueryRowContext(t.Context(), `SELECT status FROM device_status WHERE device_id=$1`, deviceID).Scan(&deviceStatus))
+	require.Equal(t, "UPDATING", deviceStatus)
 }

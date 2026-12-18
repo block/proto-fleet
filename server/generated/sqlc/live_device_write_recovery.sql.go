@@ -53,6 +53,20 @@ func (q *Queries) GetLiveRecoveryDevice(ctx context.Context, arg GetLiveRecovery
 	return i, err
 }
 
+const interruptRecoveredPoolApply = `-- name: InterruptRecoveredPoolApply :exec
+UPDATE pool_configuration_operation_target t
+SET state='failed',result_code='interrupted',updated_at=clock_timestamp()
+WHERE t.physical_attempt_id=$1::uuid
+ AND (t.state='applying' OR (t.state='failed' AND t.result_code='write_uncertain'))
+ AND EXISTS(SELECT 1 FROM pool_configuration_operation o WHERE o.operation_id=t.operation_id AND o.kind='apply')
+`
+
+// Retire only unfinished apply targets linked to the selected resolved attempt.
+func (q *Queries) InterruptRecoveredPoolApply(ctx context.Context, attemptID uuid.UUID) error {
+	_, err := q.exec(ctx, q.interruptRecoveredPoolApplyStmt, interruptRecoveredPoolApply, attemptID)
+	return err
+}
+
 const interruptRecoveredProcessingCommand = `-- name: InterruptRecoveredProcessingCommand :exec
 WITH interrupted AS (
  UPDATE queue_message m SET status='FAILED',
@@ -61,7 +75,11 @@ WITH interrupted AS (
  FROM device_write_attempt a
  WHERE a.attempt_id=$1::uuid AND a.queue_message_id=m.id
  AND m.status='PROCESSING'
- RETURNING m.command_batch_log_uuid,m.device_id,m.error_info,m.updated_at
+ RETURNING m.command_batch_log_uuid,m.device_id,m.command_type,m.error_info,m.updated_at
+), firmware AS (
+ UPDATE device_status ds SET status='ACTIVE',status_timestamp=statement_timestamp(),
+ telemetry_status_at=NULL,status_details=NULL,reboot_required_after=NULL
+ FROM interrupted i WHERE ds.device_id=i.device_id AND i.command_type='FirmwareUpdate' AND ds.status='UPDATING'
 )
 INSERT INTO command_on_device_log (
  command_batch_log_id,device_id,status,updated_at,error_info,org_id,site_id,
@@ -167,6 +185,9 @@ WITH workflow AS MATERIALIZED (
  WHERE w.organization_id=$1 AND w.device_id=$2
  AND w.attempt_id=$3::uuid AND w.write_epoch=$4
  ORDER BY w.device_id FOR UPDATE
+), dispatch AS MATERIALIZED (
+ SELECT d.step_key, d.attempt_id, d.dispatch_started, d.dispatch_token FROM mining_group_step_dispatch d JOIN workflow w ON w.step_key=d.step_key AND w.attempt_id=d.attempt_id
+ ORDER BY d.step_key FOR UPDATE OF d
 ), targets AS MATERIALIZED (
  SELECT t.organization_id, t.operation_id, t.target_kind, t.target_id, t.assignment_version, t.state, t.attempts, t.result_code, t.updated_at, t.reviewed_binding, t.physical_attempt_id, t.group_snapshot_id FROM pool_configuration_operation_target t
  WHERE t.organization_id=$1 AND t.physical_attempt_id=$3::uuid
@@ -191,6 +212,12 @@ WITH workflow AS MATERIALIZED (
 ), pending AS MATERIALIZED (
  SELECT id, command_batch_log_uuid, device_id, command_type, status, retry_count, error_info, payload, created_at, updated_at, write_epoch, processing_started_at FROM queued WHERE status='PENDING'
  AND command_type NOT IN ('Curtail','Uncurtail','ApplyCurtailmentConfig')
+), firmware AS MATERIALIZED (
+ SELECT ds.id, ds.device_id, ds.status, ds.status_timestamp, ds.status_details, ds.created_at, ds.reboot_required_after, ds.telemetry_status_at FROM device_status ds
+ WHERE ds.device_id=$2
+ AND EXISTS(SELECT 1 FROM processing m JOIN device_write_attempt a ON a.queue_message_id=m.id
+ WHERE a.attempt_id=$3::uuid AND m.command_type='FirmwareUpdate')
+ FOR UPDATE
 ), intents AS MATERIALIZED (
  SELECT i.organization_id, i.hashboard_id, i.device_id, i.installation_id, i.mac_address, i.account_id, i.pool_revision_id, i.operation_id, i.updated_at FROM hashboard_pool_intent i JOIN workflow w
  ON w.organization_id=i.organization_id AND w.device_id=i.device_id AND w.operation_id=i.operation_id
@@ -201,19 +228,27 @@ SELECT 'workflow'::text AS kind,operation_id::text AS record_id,status::text AS 
  CASE WHEN status IN ('pending','applying','blocked') THEN 'failed' ELSE status END::text AS resulting_state,
  md5(to_jsonb(workflow)::text)::text AS revision FROM workflow
 UNION ALL
-SELECT 'pool target',t.operation_id||'/'||t.target_kind||'/'||t.target_id::text,t.state,
+SELECT 'pool target',t.operation_id||'/'||t.target_kind||'/'||t.target_id::text,t.state||CASE WHEN t.result_code<>'' THEN ' / '||t.result_code ELSE '' END,
  CASE WHEN (t.target_kind='hashboard_installation' AND (t.state='applying' OR (t.state='failed' AND t.result_code='write_uncertain'))
  AND EXISTS(SELECT 1 FROM workflow WHERE status IN ('pending','applying','blocked')))
  OR (t.state IN ('pending','applying','uncertain') AND EXISTS(
  SELECT 1 FROM pool_configuration_operation o JOIN pool_configuration_assignment a
  ON a.organization_id=t.organization_id AND a.target_kind=t.target_kind AND a.target_id=t.target_id
  WHERE o.organization_id=t.organization_id AND o.operation_id=t.operation_id AND o.kind IN ('clear','unassign') AND a.device_id=$2))
+ OR ((t.state='applying' OR (t.state='failed' AND t.result_code='write_uncertain'))
+ AND EXISTS(SELECT 1 FROM pool_configuration_operation o WHERE o.operation_id=t.operation_id AND o.kind='apply'))
  THEN 'failed / interrupted' ELSE t.state||CASE WHEN t.result_code<>'' THEN ' / '||t.result_code ELSE '' END END,
  md5(to_jsonb(t)::text) FROM targets t
 UNION ALL
-SELECT 'pool removal',transition_id::text,state,
+SELECT 'pool removal',transition_id::text,state||CASE WHEN result_code<>'' THEN ' / '||result_code ELSE '' END,
  CASE WHEN state IN ('ready','applying','uncertain') THEN 'failed / interrupted' ELSE state END,
  md5(to_jsonb(lifecycle)::text) FROM lifecycle
+UNION ALL
+SELECT 'step dispatch',step_key::text,CASE WHEN dispatch_started THEN 'dispatch started' ELSE 'not dispatched' END,
+ 'retained as evidence',md5(to_jsonb(dispatch)::text) FROM dispatch
+UNION ALL
+SELECT 'firmware status',device_id::text,status::text,CASE WHEN status='UPDATING' THEN 'ACTIVE' ELSE status::text END,
+ md5(to_jsonb(firmware)::text) FROM firmware
 UNION ALL
 SELECT 'queued command',id::text,status::text,'FAILED',md5(to_jsonb(pending)::text) FROM pending
 UNION ALL

@@ -1441,6 +1441,8 @@ type Querier interface {
 	InsertRepairTicketOpeningAudience(ctx context.Context, arg InsertRepairTicketOpeningAudienceParams) error
 	InsertRepairTicketOpeningTarget(ctx context.Context, arg InsertRepairTicketOpeningTargetParams) error
 	InsertRepairTicketPart(ctx context.Context, arg InsertRepairTicketPartParams) error
+	// Retire only unfinished apply targets linked to the selected resolved attempt.
+	InterruptRecoveredPoolApply(ctx context.Context, attemptID uuid.UUID) error
 	// Only retire the selected attempt's queue entry. The worker's PROCESSING guard
 	// prevents late completion from replacing this interrupted result.
 	InterruptRecoveredProcessingCommand(ctx context.Context, attemptID uuid.UUID) error
@@ -2354,6 +2356,8 @@ type Querier interface {
 	LockEndpointDiscovery(ctx context.Context, lockKey string) error
 	// Pairing locks device rows before writing their discovered inventory.
 	LockEndpointDiscoveryDevices(ctx context.Context, arg LockEndpointDiscoveryDevicesParams) ([]int64, error)
+	// Serialize firmware bookkeeping with recovery and queue completion.
+	LockFirmwareStatusCommand(ctx context.Context, id int64) (QueueStatusEnum, error)
 	LockFleetNodeByID(ctx context.Context, arg LockFleetNodeByIDParams) (LockFleetNodeByIDRow, error)
 	// Teardown follows dispatch's device-before-child order and retains routing
 	// children until any admitted physical call has actually returned.

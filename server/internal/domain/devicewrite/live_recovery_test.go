@@ -265,9 +265,11 @@ func TestLiveRecoveryRejectsConcurrentDequeue(t *testing.T) {
 }
 
 func TestLiveRecoveryQueueResultFailureRollsBack(t *testing.T) {
-	database, org, _, message, _ := queuedFenceFixture(t)
+	database, org, device, message, _ := queuedFenceFixture(t, commandtype.FirmwareUpdate)
+	_, err := database.DB.Exec(`INSERT INTO device_status(device_id,status) VALUES($1,'UPDATING') ON CONFLICT(device_id) DO UPDATE SET status='UPDATING'`, device)
+	require.NoError(t, err)
 	service := devicewrite.NewService(database.DB)
-	_, err := service.BeginQueuedHost(t.Context(), message)
+	_, err = service.BeginQueuedHost(t.Context(), message)
 	require.NoError(t, err)
 	rows, err := service.ListLiveRecovery(t.Context(), org, uuid.Nil, 50)
 	require.NoError(t, err)
@@ -283,4 +285,55 @@ func TestLiveRecoveryQueueResultFailureRollsBack(t *testing.T) {
 	var count int
 	require.NoError(t, database.DB.QueryRow(`SELECT count(*) FROM device_write_recovery`).Scan(&count))
 	require.Zero(t, count)
+}
+
+func TestLiveRecoveryCompletedCommandReportsNoLongerBlocking(t *testing.T) {
+	database, org, _, message, _ := queuedFenceFixture(t, commandtype.UpdateMiningPools)
+	service := devicewrite.NewService(database.DB)
+	attempt, err := service.BeginQueuedHost(t.Context(), message)
+	require.NoError(t, err)
+	rows, err := service.ListLiveRecovery(t.Context(), org, uuid.Nil, 50)
+	require.NoError(t, err)
+	p, err := service.PreviewLiveRecovery(t.Context(), org, rows[0].AttemptID)
+	require.NoError(t, err)
+	require.NoError(t, attempt.Finish(t.Context(), nil))
+	_, err = service.PreviewLiveRecovery(t.Context(), org, rows[0].AttemptID)
+	require.ErrorContains(t, err, "operation is no longer blocking; refresh the list")
+	_, err = service.ClearLiveRecovery(t.Context(), org, rows[0].AttemptID, p.Token, 1, 1)
+	require.ErrorContains(t, err, "operation is no longer blocking; refresh the list")
+}
+
+func TestLiveRecoveryFirmwareStatus(t *testing.T) {
+	for _, status := range []string{"UPDATING", "REBOOT_REQUIRED"} {
+		t.Run(status, func(t *testing.T) {
+			database, org, device, message, _ := queuedFenceFixture(t, commandtype.FirmwareUpdate)
+			service := devicewrite.NewService(database.DB)
+			_, err := service.BeginQueuedHost(t.Context(), message)
+			require.NoError(t, err)
+			_, err = database.DB.Exec(`INSERT INTO device_status(device_id,status) VALUES($1,$2) ON CONFLICT(device_id) DO UPDATE SET status=EXCLUDED.status`, device, status)
+			require.NoError(t, err)
+			rows, err := service.ListLiveRecovery(t.Context(), org, uuid.Nil, 50)
+			require.NoError(t, err)
+			p, err := service.PreviewLiveRecovery(t.Context(), org, rows[0].AttemptID)
+			require.NoError(t, err)
+			expected := status
+			if status == "UPDATING" {
+				expected = "ACTIVE"
+			}
+			found := false
+			for _, effect := range p.Effects {
+				if effect.Kind == "firmware status" {
+					found = true
+					require.Equal(t, status, effect.PriorState)
+					require.Equal(t, expected, effect.ResultingState)
+				}
+			}
+			require.True(t, found)
+			_, err = service.ClearLiveRecovery(t.Context(), org, rows[0].AttemptID, p.Token, 1, 1)
+			require.NoError(t, err)
+			var actual string
+			require.NoError(t, database.DB.QueryRow(`SELECT status FROM device_status WHERE device_id=$1`, device).Scan(&actual))
+			require.Equal(t, expected, actual)
+		})
+	}
 }

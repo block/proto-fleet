@@ -194,12 +194,15 @@ pools, restart equipment, or conflict with newer work. Check the device before
 submitting another request.
 
 Apply locks and checks the exact attempt, fence, and linked records against the
-preview. The preview also includes other unresolved attempts and processing
-commands on the device. New or changed work requires a new preview. One transaction preserves the
+preview. The preview includes the independent mining-group dispatch marker and
+original pool result codes. It also includes other unresolved attempts and
+processing commands on the device. New or changed work requires a new preview. One transaction preserves the
 attempt, interrupts its applicable workflow and unfinished results, advances the
 fence version, and cancels stale pending ordinary commands. It also fails the
 selected attempt's processing queue message and records an interrupted result.
-A late worker cannot replace that result. Settled results and
+The transaction clears the selected firmware command's `UPDATING` status and
+preserves `REBOOT_REQUIRED`. A late worker cannot replace the interrupted result
+or overwrite firmware status after its queue entry is retired. Settled results and
 unrelated attempt records remain unchanged. The new fence version prevents
 ordinary work from dispatching with the old version, but sent commands can finish.
 Ownership remains unchanged; this action

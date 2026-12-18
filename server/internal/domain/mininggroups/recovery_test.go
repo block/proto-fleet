@@ -211,3 +211,32 @@ func TestOfflineRecoveryDiscardsOnlyLinkedLegacyIntent(t *testing.T) {
 		})
 	}
 }
+
+func TestLiveRecoveryIncludesIndependentDispatchMarker(t *testing.T) {
+	ctx, f, _, _, _ := newTransferFailureFixture(t)
+	f.reconcile(t, ctx)
+	row := f.state(t)
+	require.True(t, row.StepKey.Valid)
+	p, err := f.service.writes.PreviewLiveRecovery(ctx, f.target.OrganizationID, row.AttemptID.UUID)
+	require.NoError(t, err)
+	_, err = f.service.queries.MarkMiningGroupStepDispatch(ctx, sqlc.MarkMiningGroupStepDispatchParams{StepKey: row.StepKey.UUID, AttemptID: row.AttemptID.UUID, DispatchToken: uuid.New()})
+	require.NoError(t, err)
+	require.Equal(t, row, f.state(t), "independent delivery evidence can change without the journal")
+	_, err = f.service.writes.ClearLiveRecovery(ctx, f.target.OrganizationID, row.AttemptID.UUID, p.Token, 1, 1)
+	require.ErrorContains(t, err, "operation changed after preview")
+	fresh, err := f.service.writes.PreviewLiveRecovery(ctx, f.target.OrganizationID, row.AttemptID.UUID)
+	require.NoError(t, err)
+	found := false
+	for _, effect := range fresh.Effects {
+		if effect.Kind == "step dispatch" {
+			found = true
+			require.Equal(t, "dispatch started", effect.PriorState)
+		}
+	}
+	require.True(t, found)
+	_, err = f.service.writes.ClearLiveRecovery(ctx, f.target.OrganizationID, row.AttemptID.UUID, fresh.Token, 1, 1)
+	require.NoError(t, err)
+	var prior string
+	require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT e->>'PriorState' FROM device_write_recovery r,jsonb_array_elements(r.evidence->'prior'->'effects') e WHERE r.attempt_id=$1 AND e->>'Kind'='step dispatch'`, row.AttemptID.UUID).Scan(&prior))
+	require.Equal(t, "dispatch started", prior)
+}

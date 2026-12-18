@@ -2004,6 +2004,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.insertRepairTicketPartStmt, err = db.PrepareContext(ctx, insertRepairTicketPart); err != nil {
 		return nil, fmt.Errorf("error preparing query InsertRepairTicketPart: %w", err)
 	}
+	if q.interruptRecoveredPoolApplyStmt, err = db.PrepareContext(ctx, interruptRecoveredPoolApply); err != nil {
+		return nil, fmt.Errorf("error preparing query InterruptRecoveredPoolApply: %w", err)
+	}
 	if q.interruptRecoveredProcessingCommandStmt, err = db.PrepareContext(ctx, interruptRecoveredProcessingCommand); err != nil {
 		return nil, fmt.Errorf("error preparing query InterruptRecoveredProcessingCommand: %w", err)
 	}
@@ -2930,6 +2933,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.lockEndpointDiscoveryDevicesStmt, err = db.PrepareContext(ctx, lockEndpointDiscoveryDevices); err != nil {
 		return nil, fmt.Errorf("error preparing query LockEndpointDiscoveryDevices: %w", err)
+	}
+	if q.lockFirmwareStatusCommandStmt, err = db.PrepareContext(ctx, lockFirmwareStatusCommand); err != nil {
+		return nil, fmt.Errorf("error preparing query LockFirmwareStatusCommand: %w", err)
 	}
 	if q.lockFleetNodeByIDStmt, err = db.PrepareContext(ctx, lockFleetNodeByID); err != nil {
 		return nil, fmt.Errorf("error preparing query LockFleetNodeByID: %w", err)
@@ -7418,6 +7424,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing insertRepairTicketPartStmt: %w", cerr)
 		}
 	}
+	if q.interruptRecoveredPoolApplyStmt != nil {
+		if cerr := q.interruptRecoveredPoolApplyStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing interruptRecoveredPoolApplyStmt: %w", cerr)
+		}
+	}
 	if q.interruptRecoveredProcessingCommandStmt != nil {
 		if cerr := q.interruptRecoveredProcessingCommandStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing interruptRecoveredProcessingCommandStmt: %w", cerr)
@@ -8961,6 +8972,11 @@ func (q *Queries) Close() error {
 	if q.lockEndpointDiscoveryDevicesStmt != nil {
 		if cerr := q.lockEndpointDiscoveryDevicesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing lockEndpointDiscoveryDevicesStmt: %w", cerr)
+		}
+	}
+	if q.lockFirmwareStatusCommandStmt != nil {
+		if cerr := q.lockFirmwareStatusCommandStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing lockFirmwareStatusCommandStmt: %w", cerr)
 		}
 	}
 	if q.lockFleetNodeByIDStmt != nil {
@@ -11632,6 +11648,7 @@ type Queries struct {
 	insertRepairTicketOpeningAudienceStmt                       *sql.Stmt
 	insertRepairTicketOpeningTargetStmt                         *sql.Stmt
 	insertRepairTicketPartStmt                                  *sql.Stmt
+	interruptRecoveredPoolApplyStmt                             *sql.Stmt
 	interruptRecoveredProcessingCommandStmt                     *sql.Stmt
 	inventoryPartExistsBySiteAndNameStmt                        *sql.Stmt
 	invitationTokenHashInUseStmt                                *sql.Stmt
@@ -11941,6 +11958,7 @@ type Queries struct {
 	lockDiscoveredDeviceForEndpointDiscoveryStmt                *sql.Stmt
 	lockEndpointDiscoveryStmt                                   *sql.Stmt
 	lockEndpointDiscoveryDevicesStmt                            *sql.Stmt
+	lockFirmwareStatusCommandStmt                               *sql.Stmt
 	lockFleetNodeByIDStmt                                       *sql.Stmt
 	lockFleetNodeDevicesForRevocationStmt                       *sql.Stmt
 	lockFleetNodeHAPairStmt                                     *sql.Stmt
@@ -13001,6 +13019,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		insertRepairTicketOpeningAudienceStmt:                       q.insertRepairTicketOpeningAudienceStmt,
 		insertRepairTicketOpeningTargetStmt:                         q.insertRepairTicketOpeningTargetStmt,
 		insertRepairTicketPartStmt:                                  q.insertRepairTicketPartStmt,
+		interruptRecoveredPoolApplyStmt:                             q.interruptRecoveredPoolApplyStmt,
 		interruptRecoveredProcessingCommandStmt:                     q.interruptRecoveredProcessingCommandStmt,
 		inventoryPartExistsBySiteAndNameStmt:                        q.inventoryPartExistsBySiteAndNameStmt,
 		invitationTokenHashInUseStmt:                                q.invitationTokenHashInUseStmt,
@@ -13310,6 +13329,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		lockDiscoveredDeviceForEndpointDiscoveryStmt:                q.lockDiscoveredDeviceForEndpointDiscoveryStmt,
 		lockEndpointDiscoveryStmt:                                   q.lockEndpointDiscoveryStmt,
 		lockEndpointDiscoveryDevicesStmt:                            q.lockEndpointDiscoveryDevicesStmt,
+		lockFirmwareStatusCommandStmt:                               q.lockFirmwareStatusCommandStmt,
 		lockFleetNodeByIDStmt:                                       q.lockFleetNodeByIDStmt,
 		lockFleetNodeDevicesForRevocationStmt:                       q.lockFleetNodeDevicesForRevocationStmt,
 		lockFleetNodeHAPairStmt:                                     q.lockFleetNodeHAPairStmt,

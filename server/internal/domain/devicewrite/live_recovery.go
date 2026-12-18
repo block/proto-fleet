@@ -2,6 +2,7 @@ package devicewrite
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -63,6 +64,9 @@ func lockLiveRecovery(ctx context.Context, q sqlc.Querier, orgID int64, id uuid.
 	}
 	if p.Attempt.Status == statusComplete {
 		p.PoolRemovalID, err = q.GetUnfinishedCompletedPoolRemoval(ctx, sqlc.GetUnfinishedCompletedPoolRemovalParams{OrganizationID: orgID, DeviceID: deviceID, PhysicalAttemptID: uuid.NullUUID{UUID: id, Valid: true}})
+		if errors.Is(err, sql.ErrNoRows) {
+			return p, fleeterror.NewFailedPreconditionError("operation is no longer blocking; refresh the list")
+		}
 		if err != nil {
 			return p, lookupError(err)
 		}
@@ -134,6 +138,9 @@ func (s *Service) ClearLiveRecovery(ctx context.Context, orgID int64, id uuid.UU
 		result, err := applyRecovery(ctx, q, binding, p.Attempt, p.Fence, body)
 		if err != nil {
 			return empty, err
+		}
+		if err := q.InterruptRecoveredPoolApply(ctx, id); err != nil {
+			return empty, fmt.Errorf("interrupt recovered pool apply: %w", err)
 		}
 		if err := q.InterruptRecoveredProcessingCommand(ctx, id); err != nil {
 			return empty, fmt.Errorf("interrupt recovered command: %w", err)

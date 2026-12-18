@@ -77,3 +77,32 @@ it("does not fetch operations for other roles", async () => {
   expect(screen.getByText(/Only super admins/)).toBeInTheDocument();
   await waitFor(() => expect(mocks.list).not.toHaveBeenCalled());
 });
+it("removes a cleared operation and pagination when the refresh fails", async () => {
+  mocks.list.mockResolvedValue({ operations: [operation], nextAfterAttemptId: operation.attemptId });
+  render(<BlockingOperationsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Review and clear" }));
+  await screen.findByRole("dialog");
+  mocks.list.mockRejectedValue(new Error("Refresh unavailable"));
+  fireEvent.click(screen.getByRole("button", { name: "Clear wait" }));
+  await screen.findByText("Refresh unavailable");
+  expect(screen.getByRole("status")).toHaveTextContent("Wait cleared");
+  expect(screen.queryByRole("button", { name: "Review and clear" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
+});
+it("shows the current preview status and outcome in the confirmation", async () => {
+  mocks.preview.mockResolvedValue(
+    create(PreviewClearResponseSchema, {
+      ...preview,
+      operation: create(BlockingOperationSchema, {
+        ...operation,
+        status: "unknown",
+        outcome: "Device accepted the request",
+      }),
+    }),
+  );
+  render(<BlockingOperationsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Review and clear" }));
+  await screen.findByRole("dialog");
+  expect(screen.getByText("Delivery or completion unknown")).toBeInTheDocument();
+  expect(screen.getByText("Last known outcome: Device accepted the request")).toBeInTheDocument();
+});

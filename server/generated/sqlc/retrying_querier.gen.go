@@ -7328,6 +7328,12 @@ func (q *retryingQuerier) InsertRepairTicketPart(ctx context.Context, arg Insert
 	})
 }
 
+func (q *retryingQuerier) InterruptRecoveredPoolApply(ctx context.Context, attemptID uuid.UUID) error {
+	return q.retrier.RetryQuery(ctx, "InterruptRecoveredPoolApply", func() error {
+		return q.next.InterruptRecoveredPoolApply(ctx, attemptID)
+	})
+}
+
 func (q *retryingQuerier) InterruptRecoveredProcessingCommand(ctx context.Context, attemptID uuid.UUID) error {
 	return q.retrier.RetryQuery(ctx, "InterruptRecoveredProcessingCommand", func() error {
 		return q.next.InterruptRecoveredProcessingCommand(ctx, attemptID)
@@ -10908,6 +10914,18 @@ func (q *retryingQuerier) LockEndpointDiscoveryDevices(ctx context.Context, arg 
 	var result []int64
 	err := q.retrier.RetryQuery(ctx, "LockEndpointDiscoveryDevices", func() error {
 		callResult, callErr := q.next.LockEndpointDiscoveryDevices(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
+func (q *retryingQuerier) LockFirmwareStatusCommand(ctx context.Context, id int64) (QueueStatusEnum, error) {
+	var result QueueStatusEnum
+	err := q.retrier.RetryQuery(ctx, "LockFirmwareStatusCommand", func() error {
+		callResult, callErr := q.next.LockFirmwareStatusCommand(ctx, id)
 		if callErr == nil {
 			result = callResult
 		}
