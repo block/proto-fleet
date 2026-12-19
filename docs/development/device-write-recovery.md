@@ -70,7 +70,9 @@ completion policy; a nil error is not an asynchronous completion receipt.
 
 CT1 scoped tank and module mining accepts a response with `applied=false` for
 all expected boards as a definitive failure. Each expected board must appear
-exactly once, with no unexpected boards. The driver preserves each board's
+exactly once, with no unexpected boards. The corresponding `boards_started` or
+`boards_stopped` counter must be zero. A nonzero counter makes the response
+inconsistent and leaves the outcome uncertain. The driver preserves each board's
 failure message and emits `DEVICE_WRITE_REJECTED`; it does not match error text.
 This policy also accepts downstream failures reported in a complete response.
 RPC failures, incomplete or invalid responses, and partial application remain

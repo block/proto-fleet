@@ -70,14 +70,17 @@ func (d *Device) setScopedMining(ctx context.Context, positions []int32, targets
 		return sdk.WriteRefused(err, sdk.WriteStageConfigurationRead, sdk.WriteReasonStaleBinding)
 	}
 	var results []*mdk.BoardResult
+	var appliedCount int32
 	if *mining {
 		response, rpcErr := c.mining.StartMiningScoped(ctx, &mdk.StartMiningScopedRequest{Scope: scope})
 		err = rpcErr
 		results = response.GetResults()
+		appliedCount = response.GetBoardsStarted()
 	} else {
 		response, rpcErr := c.mining.StopMiningScoped(ctx, &mdk.StopMiningScopedRequest{Scope: scope})
 		err = rpcErr
 		results = response.GetResults()
+		appliedCount = response.GetBoardsStopped()
 	}
 	if err != nil {
 		return fmt.Errorf("%s mining outcome unconfirmed: %w", scopeName, err)
@@ -104,6 +107,9 @@ func (d *Device) setScopedMining(ctx context.Context, positions []int32, targets
 		}
 		err := fmt.Errorf("%s mining %s (%d/%d boards failed): %s", scopeName, outcome, len(failures), len(expected), strings.Join(failures, "; "))
 		if len(failures) == len(expected) {
+			if appliedCount != 0 {
+				return fmt.Errorf("controller returned inconsistent board count; outcome unconfirmed: %w", err)
+			}
 			// Accept a complete all-target rejection for admission. This is a
 			// policy decision, not proof that downstream work has ended.
 			return sdk.WithWriteOutcome(err, sdk.WriteRejected, sdk.WriteStageDispatch, sdk.WriteReasonRejected)
