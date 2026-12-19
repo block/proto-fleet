@@ -7,6 +7,9 @@
 - Prepared statements only: all database access goes through sqlc. After schema
   and query edits, run the appropriate command from the
   [generation skill](../.agents/skills/code-generation/SKILL.md) at the repo root.
+  Test fixtures may use direct SQL to create test data, inject invalid state,
+  and check persisted results. Use SQL parameters for values. Production code
+  must use sqlc.
 - Before editing existing migrations, use the
   [migration skill](../.agents/skills/migration-immutability/SKILL.md).
 - Name new unique constraints and indexes using the

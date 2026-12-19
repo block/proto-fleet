@@ -3,6 +3,7 @@ package poolapplications
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 	"time"
@@ -109,10 +110,11 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 					return err
 				}
 			}
-			writeStatus, err := poolReadbackWriteStatus(ctx, q, p.Scope.OrganizationID, target.DeviceID)
+			write, err := poolReadbackWriteStatus(ctx, q, p.Scope.OrganizationID, target.DeviceID)
 			if err != nil {
 				return err
 			}
+			writeStatus := write.forTarget(target)
 			err = c.writes.WithBindingObservation(ctx, target.DeviceID, func(sqlc.Querier) error { return nil }, func(ctx context.Context) error {
 				result.State, result.ResultCode = resultUnverified, codeReadbackUnavailable
 				miner, err := c.miners.GetMinerForCommand(ctx, target.DeviceID)
@@ -307,24 +309,125 @@ func (c *Checker) renderExpectedPools(slots []poolconfigurations.StoredSlot, wor
 	return desired, expected, nil
 }
 
-// A queued or running command is still progressing. Unknown delivery needs
-// recovery; neither case changes the settings comparison or releases a fence.
-func poolReadbackWriteStatus(ctx context.Context, q sqlc.Querier, organizationID, deviceID int64) (string, error) {
+// Readback status is separate from controller-wide write admission. A known
+// board application includes its targets and the active step's group members.
+// Unknown delivery and unresolved board scope remain controller-wide.
+type poolReadbackStatus struct {
+	code            string
+	installationIDs []int64
+}
+
+func (s poolReadbackStatus) forTarget(target poolconfigurations.AssignmentTarget) string {
+	if target.Kind == poolconfigurations.TargetInstallation && len(s.installationIDs) > 0 && !slices.Contains(s.installationIDs, target.ID) {
+		return ""
+	}
+	return s.code
+}
+
+func poolReadbackWriteStatus(ctx context.Context, q sqlc.Querier, organizationID, deviceID int64) (poolReadbackStatus, error) {
+	var result poolReadbackStatus
 	conflict := devicewrite.RequireNoConflictingPoolWrites(ctx, q, organizationID, deviceID)
 	if conflict == nil {
-		return "", nil
+		return result, nil
 	}
 	if !fleeterror.IsFailedPreconditionError(conflict) {
-		return "", conflict
+		return result, conflict
 	}
+	result.code = "update_in_progress"
 	attempts, err := q.ListUnresolvedDeviceWriteAttempts(ctx, sqlc.ListUnresolvedDeviceWriteAttemptsParams{OrganizationID: organizationID, DeviceID: deviceID})
 	if err != nil {
-		return "", err
+		return result, err
 	}
+	attempts = slices.DeleteFunc(attempts, func(attempt sqlc.DeviceWriteAttempt) bool {
+		return !devicewrite.MayAffectPools(attempt.OperationKind, attempt.CommandType)
+	})
 	for _, attempt := range attempts {
-		if attempt.Status == "unknown" && devicewrite.MayAffectPools(attempt.OperationKind, attempt.CommandType) {
-			return "write_uncertain", nil
+		if attempt.Status == "unknown" {
+			result.code = "write_uncertain"
+			return result, nil
 		}
 	}
-	return "update_in_progress", nil
+	if len(attempts) != 1 {
+		return result, nil
+	}
+	journal, err := q.GetMiningGroupState(ctx, sqlc.GetMiningGroupStateParams{OrganizationID: organizationID, DeviceID: deviceID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return result, nil
+	}
+	if err != nil {
+		return result, err
+	}
+	if journal.OperationKind != "pools" || !journal.AttemptID.Valid || journal.AttemptID.UUID != attempts[0].AttemptID {
+		return result, nil
+	}
+	// Other conflicts must not disappear when a scoped board application runs.
+	commands, err := q.ListUnfinishedDeviceWriteCommands(ctx, sqlc.ListUnfinishedDeviceWriteCommandsParams{OrganizationID: organizationID, DeviceID: deviceID})
+	if err != nil {
+		return result, err
+	}
+	for _, command := range commands {
+		if devicewrite.MayAffectPools("mutation", command) {
+			return result, nil
+		}
+	}
+	removals, err := q.ListActivePoolRemovals(ctx, sqlc.ListActivePoolRemovalsParams{OrganizationID: organizationID, DeviceID: deviceID})
+	if err != nil || len(removals) > 0 {
+		return result, err
+	}
+	retained, err := q.HasRetainedContainerPoolHandoff(ctx, sqlc.HasRetainedContainerPoolHandoffParams{OrganizationID: organizationID, DeviceID: deviceID})
+	if err != nil || retained {
+		return result, err
+	}
+	targets, err := q.ListPoolGroupAttemptTargets(ctx, sqlc.ListPoolGroupAttemptTargetsParams{OrganizationID: organizationID, PhysicalAttemptID: journal.AttemptID})
+	if err != nil {
+		return result, err
+	}
+	if len(targets) == 0 {
+		return result, nil
+	}
+	if journal.Step.Valid {
+		installations, err := poolStepInstallations(ctx, q, journal)
+		if err != nil || installations == nil {
+			return result, err
+		}
+		result.installationIDs = installations
+	}
+	for _, target := range targets {
+		result.installationIDs = append(result.installationIDs, target.TargetID)
+	}
+	return result, nil
+}
+
+// Use the saved membership: live observations can change during an unfinished
+// step. A nil result means the scope cannot be established completely.
+// An empty slice means the step affects no boards.
+func poolStepInstallations(ctx context.Context, q sqlc.Querier, journal sqlc.ContainerMiningGroupState) ([]int64, error) {
+	var step struct {
+		AffectedMACs []string `json:"affected_macs"`
+	}
+	if err := json.Unmarshal(journal.Step.RawMessage, &step); err != nil || step.AffectedMACs == nil {
+		return nil, nil //nolint:nilerr // Unreadable step scope retains controller-wide update status.
+	}
+	if len(step.AffectedMACs) == 0 {
+		return []int64{}, nil
+	}
+	boards, err := q.ListPoolAffectedBoards(ctx, sqlc.ListPoolAffectedBoardsParams{OrgID: journal.OrganizationID, ID: journal.DeviceID, MacAddresses: step.AffectedMACs})
+	if err != nil {
+		return nil, err
+	}
+	found := make(map[string]bool, len(boards))
+	installations := make([]int64, 0, len(boards))
+	for _, board := range boards {
+		if found[board.MacAddress] {
+			return nil, nil
+		}
+		found[board.MacAddress] = true
+		installations = append(installations, board.InstallationID)
+	}
+	for _, mac := range step.AffectedMACs {
+		if !found[mac] {
+			return nil, nil
+		}
+	}
+	return installations, nil
 }
