@@ -329,9 +329,9 @@ func dispatch(ctx context.Context, operation func(context.Context) error, mutati
 	if classification.evidence != nil {
 		attempt.recordWriteEvidence(classification.evidence)
 	}
-	// A finished invocation adds no outstanding work. It must never clear an
-	// earlier invocation that lacks completion evidence in the same attempt.
-	if classification.kind == sdk.WriteNotDispatched || classification.kind == sdk.WriteCompleted {
+	// Terminal evidence or an accepted all-target rejection retires this
+	// invocation only. Earlier unresolved invocations remain blocking.
+	if classification.kind == sdk.WriteNotDispatched || classification.kind == sdk.WriteCompleted || classification.kind == sdk.WriteRejected {
 		return outcome
 	}
 	attempt.dispatched.Store(true)
@@ -345,9 +345,11 @@ func dispatch(ctx context.Context, operation func(context.Context) error, mutati
 func (a *Attempt) recordWriteEvidence(evidence *errdetails.ErrorInfo) {
 	for {
 		previous := a.writeEvidence.Load()
-		// Unknown work stays unresolved. A refusal cannot erase a completed
-		// mutation when every invocation has authoritative terminal evidence.
-		if previous.GetReason() == sdk.WriteUnknown || (previous.GetReason() == sdk.WriteCompleted && evidence.Reason == sdk.WriteNotDispatched) {
+		// Preserve uncertainty, then policy-based rejection, then completion.
+		// Later terminal evidence cannot strengthen an earlier invocation's evidence.
+		if previous.GetReason() == sdk.WriteUnknown ||
+			(previous.GetReason() == sdk.WriteRejected && evidence.Reason != sdk.WriteUnknown) ||
+			(previous.GetReason() == sdk.WriteCompleted && evidence.Reason == sdk.WriteNotDispatched) {
 			return
 		}
 		if a.writeEvidence.CompareAndSwap(previous, evidence) {

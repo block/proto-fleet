@@ -49,6 +49,9 @@ evidence, independent of their public error code:
 - `DEVICE_WRITE_COMPLETED`: the invocation and all downstream work have ended.
   This retires the attempt without reporting command success. Drivers may use it
   only with authoritative completion evidence, including for asynchronous work.
+- `DEVICE_WRITE_REJECTED`: a complete, validated response reports failure for
+  every target. Admission policy retires this invocation without proving that
+  downstream work ended. The command remains failed.
 - `DEVICE_WRITE_UNKNOWN`: accepted background work or an unresolved outcome.
   Missing or invalid evidence on a failed plugin RPC or node acknowledgement
   also remains uncertain. Transport codes and error-message text are insufficient.
@@ -64,6 +67,22 @@ the acknowledgement's result or payload; failed writes with such evidence remain
 uncertain.
 Successful asynchronous acknowledgements still follow the command's existing
 completion policy; a nil error is not an asynchronous completion receipt.
+
+CT1 scoped tank and module mining accepts a response with `applied=false` for
+all expected boards as a definitive failure. Each expected board must appear
+exactly once, with no unexpected boards. The corresponding `boards_started` or
+`boards_stopped` counter must be zero. A nonzero counter makes the response
+inconsistent and leaves the outcome uncertain. The driver preserves each board's
+failure message and emits `DEVICE_WRITE_REJECTED`; it does not match error text.
+This policy also accepts downstream failures reported in a complete response.
+RPC failures, incomplete or invalid responses, and partial application remain
+uncertain. A rejection cannot clear another invocation's unresolved work or
+historical unknown attempts. Older SDK consumers do not recognize this outcome
+and remain conservative until upgraded.
+
+Queued commands report that all targeted boards rejected the request and retain
+the rejection evidence. Raw board diagnostics remain in server logs; the command
+result uses server-authored text to avoid exposing untrusted controller messages.
 
 CT1 local unsupported operations and preparation reads for pool changes,
 tank/module controls, and container controls can prove no mutation began.

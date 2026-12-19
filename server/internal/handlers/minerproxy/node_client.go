@@ -216,7 +216,7 @@ func (h *Handler) verifiedContainerInfo(ctx context.Context, base string, serial
 	if serial == "" {
 		return nil, &identityRefusedError{fleeterror.NewUnavailableErrorf("container identity unavailable")}
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/v2/system/info", nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+systemInfoPath, nil)
 	if err != nil {
 		return nil, fmt.Errorf("build identity request: %w", err)
 	}

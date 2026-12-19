@@ -2253,6 +2253,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listDeviceSetMembersPaginatedFilteredAfterStmt, err = db.PrepareContext(ctx, listDeviceSetMembersPaginatedFilteredAfter); err != nil {
 		return nil, fmt.Errorf("error preparing query ListDeviceSetMembersPaginatedFilteredAfter: %w", err)
 	}
+	if q.listDeviceWriteAttemptsForQueueMessageStmt, err = db.PrepareContext(ctx, listDeviceWriteAttemptsForQueueMessage); err != nil {
+		return nil, fmt.Errorf("error preparing query ListDeviceWriteAttemptsForQueueMessage: %w", err)
+	}
 	if q.listDeviceWriteRecoveryCandidatesStmt, err = db.PrepareContext(ctx, listDeviceWriteRecoveryCandidates); err != nil {
 		return nil, fmt.Errorf("error preparing query ListDeviceWriteRecoveryCandidates: %w", err)
 	}
@@ -7860,6 +7863,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listDeviceSetMembersPaginatedFilteredAfterStmt: %w", cerr)
 		}
 	}
+	if q.listDeviceWriteAttemptsForQueueMessageStmt != nil {
+		if cerr := q.listDeviceWriteAttemptsForQueueMessageStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listDeviceWriteAttemptsForQueueMessageStmt: %w", cerr)
+		}
+	}
 	if q.listDeviceWriteRecoveryCandidatesStmt != nil {
 		if cerr := q.listDeviceWriteRecoveryCandidatesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listDeviceWriteRecoveryCandidatesStmt: %w", cerr)
@@ -11787,6 +11795,7 @@ type Queries struct {
 	listDeviceSetMembersPaginatedAfterStmt                      *sql.Stmt
 	listDeviceSetMembersPaginatedFilteredStmt                   *sql.Stmt
 	listDeviceSetMembersPaginatedFilteredAfterStmt              *sql.Stmt
+	listDeviceWriteAttemptsForQueueMessageStmt                  *sql.Stmt
 	listDeviceWriteRecoveryCandidatesStmt                       *sql.Stmt
 	listDevicesBehindControllerSoftwareStmt                     *sql.Stmt
 	listEarlierCurtailmentReservationDevicesStmt                *sql.Stmt
@@ -13165,6 +13174,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listDeviceSetMembersPaginatedAfterStmt:                      q.listDeviceSetMembersPaginatedAfterStmt,
 		listDeviceSetMembersPaginatedFilteredStmt:                   q.listDeviceSetMembersPaginatedFilteredStmt,
 		listDeviceSetMembersPaginatedFilteredAfterStmt:              q.listDeviceSetMembersPaginatedFilteredAfterStmt,
+		listDeviceWriteAttemptsForQueueMessageStmt:                  q.listDeviceWriteAttemptsForQueueMessageStmt,
 		listDeviceWriteRecoveryCandidatesStmt:                       q.listDeviceWriteRecoveryCandidatesStmt,
 		listDevicesBehindControllerSoftwareStmt:                     q.listDevicesBehindControllerSoftwareStmt,
 		listEarlierCurtailmentReservationDevicesStmt:                q.listEarlierCurtailmentReservationDevicesStmt,
