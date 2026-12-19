@@ -850,7 +850,7 @@ func affectedBoardMACs(row sqlc.ContainerMiningGroupState, request sdk.MiningGro
 		return group.MACs, err
 	case "create", "remove":
 		// Creation and removal operate on empty groups.
-		return nil, nil
+		return []string{}, nil
 	default:
 		return nil, fmt.Errorf("unknown pool assignment action %q", request.Action)
 	}

@@ -56,7 +56,7 @@ func TestPoolReadbackIncludesGroupStepBoards(t *testing.T) {
 			require.NoError(t, decode(journal.Step.RawMessage, &step))
 			require.Contains(t, step.AffectedMACs, historicalBoardMAC)
 
-			assertStatuses := func(affected, unrelated string) {
+			assertStatuses := func(t *testing.T, affected, unrelated string) {
 				t.Helper()
 				readings, err := service.ReadDevicePools(ctx, "", targets)
 				require.NoError(t, err)
@@ -76,19 +76,40 @@ func TestPoolReadbackIncludesGroupStepBoards(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, affected, observation.ResultCode)
 			}
-			assertStatuses("update_in_progress", "")
+			assertStatuses(t, "update_in_progress", "")
 			_, err = f.conn.ExecContext(ctx, `UPDATE hashboard_installation SET metadata=jsonb_build_object('macAddress',$2::text) WHERE id=$1`, targets[1].ID, historicalBoardMAC)
 			require.NoError(t, err)
-			assertStatuses("update_in_progress", "update_in_progress")
+			assertStatuses(t, "update_in_progress", "update_in_progress")
 			_, err = f.conn.ExecContext(ctx, `UPDATE hashboard_installation SET metadata=jsonb_build_object('macAddress',$2::text) WHERE id=$1`, targets[1].ID, macs[1])
 			require.NoError(t, err)
 			partial, err := encode(savedStep{AffectedMACs: []string{historicalBoardMAC, "missing-board"}})
 			require.NoError(t, err)
 			// Unreadable, absent, or unmapped step scope must not hide a running write.
-			for _, raw := range []string{`{"affected_macs":42}`, `{}`, `{"affected_macs":["missing-board"]}`, string(partial)} {
+			for _, raw := range []string{`{"affected_macs":42}`, `{}`, `{"affected_macs":null}`, `{"affected_macs":["missing-board"]}`, string(partial)} {
 				_, err = f.conn.ExecContext(ctx, `UPDATE container_mining_group_state SET step=$2::jsonb WHERE device_id=$1`, f.target.DeviceID, raw)
 				require.NoError(t, err)
-				assertStatuses("update_in_progress", "update_in_progress")
+				assertStatuses(t, "update_in_progress", "update_in_progress")
+			}
+			for _, request := range []sdk.MiningGroupRequest{
+				{Action: "create", ConfigID: snapshot},
+				{Action: "remove", GroupID: "empty", Revision: 1},
+			} {
+				t.Run(request.Action, func(t *testing.T) {
+					require.NoError(t, f.service.prepareStep(ctx, f.service.queries, journal, request, snapshot, "Test empty group step"))
+					var emptyStep savedStep
+					require.NoError(t, decode(f.state(t).Step.RawMessage, &emptyStep))
+					require.NotNil(t, emptyStep.AffectedMACs, "empty group scope must be explicit")
+					require.Empty(t, emptyStep.AffectedMACs)
+					expected := ""
+					if action == actionReplacePools {
+						expected = "settings_differ"
+					}
+					assertStatuses(t, expected, "")
+					assignments, err := service.GetBoardAssignments(ctx, "", poolconfigurations.BoardSelection{HashboardIDs: []int64{selected}})
+					require.NoError(t, err)
+					require.Len(t, assignments.Assignments, 1)
+					require.Equal(t, "applying", assignments.Assignments[0].State)
+				})
 			}
 		})
 	}

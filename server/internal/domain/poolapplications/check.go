@@ -387,7 +387,7 @@ func poolReadbackWriteStatus(ctx context.Context, q sqlc.Querier, organizationID
 	}
 	if journal.Step.Valid {
 		installations, err := poolStepInstallations(ctx, q, journal)
-		if err != nil || len(installations) == 0 {
+		if err != nil || installations == nil {
 			return result, err
 		}
 		result.installationIDs = installations
@@ -399,13 +399,17 @@ func poolReadbackWriteStatus(ctx context.Context, q sqlc.Querier, organizationID
 }
 
 // Use the saved membership: live observations can change during an unfinished
-// step. An empty result means the scope cannot be established completely.
+// step. A nil result means the scope cannot be established completely.
+// An empty slice means the step affects no boards.
 func poolStepInstallations(ctx context.Context, q sqlc.Querier, journal sqlc.ContainerMiningGroupState) ([]int64, error) {
 	var step struct {
 		AffectedMACs []string `json:"affected_macs"`
 	}
-	if err := json.Unmarshal(journal.Step.RawMessage, &step); err != nil || len(step.AffectedMACs) == 0 {
+	if err := json.Unmarshal(journal.Step.RawMessage, &step); err != nil || step.AffectedMACs == nil {
 		return nil, nil //nolint:nilerr // Unreadable step scope retains controller-wide update status.
+	}
+	if len(step.AffectedMACs) == 0 {
+		return []int64{}, nil
 	}
 	boards, err := q.ListPoolAffectedBoards(ctx, sqlc.ListPoolAffectedBoardsParams{OrgID: journal.OrganizationID, ID: journal.DeviceID, MacAddresses: step.AffectedMACs})
 	if err != nil {
