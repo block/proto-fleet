@@ -243,7 +243,7 @@ func TestAccountBoardASICSnapshotScope(t *testing.T) {
 }
 
 func TestPortalMethodsAcceptBoundedAccountKeys(t *testing.T) {
-	for _, procedure := range []string{hostedAccountProcedurePrefix + "ListAccountAssets", poolconfigurationsv1connect.PoolConfigurationServiceReviewAssignmentProcedure, "/fleetmanagement.v1.FleetManagementService/ReviewWorkerNames", poolconfigurationsv1connect.PoolConfigurationServiceGetHashboardPoolStatusProcedure, poolconfigurationsv1connect.PoolConfigurationServiceGetOperationProcedure} {
+	for _, procedure := range []string{hostedAccountProcedurePrefix + "ListAccountAssets", poolconfigurationsv1connect.PoolConfigurationServiceReviewAssignmentProcedure, poolconfigurationsv1connect.PoolConfigurationServiceReviewRetryProcedure, "/fleetmanagement.v1.FleetManagementService/ReviewWorkerNames", poolconfigurationsv1connect.PoolConfigurationServiceGetHashboardPoolStatusProcedure, poolconfigurationsv1connect.PoolConfigurationServiceGetOperationProcedure} {
 		require.True(t, allowsAccountKey(procedure))
 		require.True(t, allowsSelectedAccount(procedure))
 	}
