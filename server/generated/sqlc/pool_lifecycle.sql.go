@@ -34,7 +34,7 @@ func (q *Queries) CompleteCoveredContainerPoolClears(ctx context.Context, transi
 
 const createAutomaticPoolConfigurationOperation = `-- name: CreateAutomaticPoolConfigurationOperation :one
 INSERT INTO pool_configuration_operation(operation_id,organization_id,configuration_id,revision_id,actor_id,lifecycle_id)
-VALUES($1,$2,$3,$4,0,$5) RETURNING operation_id, organization_id, configuration_id, revision_id, actor_id, created_at, kind, lifecycle_id
+VALUES($1,$2,$3,$4,0,$5) RETURNING operation_id, organization_id, configuration_id, revision_id, actor_id, created_at, kind, lifecycle_id, api_key_id
 `
 
 type CreateAutomaticPoolConfigurationOperationParams struct {
@@ -63,6 +63,7 @@ func (q *Queries) CreateAutomaticPoolConfigurationOperation(ctx context.Context,
 		&i.CreatedAt,
 		&i.Kind,
 		&i.LifecycleID,
+		&i.ApiKeyID,
 	)
 	return i, err
 }

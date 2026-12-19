@@ -65,6 +65,7 @@ import (
 var ProcedurePermissions = map[string]string{
 	// Shared pool operations resolve operator permission or selected-account
 	// capability inside a transaction through AuthorizePoolConfiguration.
+	poolconfigurationsv1connect.PoolConfigurationServiceGetHashboardPoolStatusProcedure:     authz.PermPoolRead,
 	poolconfigurationsv1connect.PoolConfigurationServiceCreateConfigurationProcedure:        authz.PermPoolManage,
 	poolconfigurationsv1connect.PoolConfigurationServiceGetConfigurationProcedure:           authz.PermPoolRead,
 	poolconfigurationsv1connect.PoolConfigurationServiceListConfigurationsProcedure:         authz.PermPoolRead,

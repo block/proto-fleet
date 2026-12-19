@@ -185,7 +185,7 @@ func TestSelectedAccountCannotControlHostCurtailment(t *testing.T) {
 }
 
 func TestMiningMethodsAreExplicitlySessionOnlyAndAccountScoped(t *testing.T) {
-	for _, method := range []string{"ListAccountActivities", "ExportAccountActivities", "GetAccountDashboard", "GetAccountAssetDetail", "GetAccountModuleView", "GetAccountMiningSummary", "ListAccountAssets", "AssignAccountAssets", "ReplaceAccountHashboard"} {
+	for _, method := range []string{"ListAccountActivities", "ExportAccountActivities", "GetAccountDashboard", "GetAccountAssetDetail", "GetAccountModuleView", "GetAccountMiningSummary", "AssignAccountAssets", "ReplaceAccountHashboard"} {
 		procedure := hostedAccountProcedurePrefix + method
 		require.True(t, requiresSelectedAccount(procedure))
 		require.True(t, allowsSelectedAccount(procedure))
@@ -217,7 +217,6 @@ func TestSelectedAccountRejectsAPIKeysOutsideAccountKeyAllowlist(t *testing.T) {
 	for _, procedure := range []string{
 		poolconfigurationsv1connect.PoolConfigurationServiceSetDefaultConfigurationProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceGetAssignmentsProcedure,
-		poolconfigurationsv1connect.PoolConfigurationServiceReviewAssignmentProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceListOperationsProcedure,
 	} {
 		t.Run(procedure, func(t *testing.T) {
@@ -241,4 +240,11 @@ func TestAccountBoardASICSnapshotScope(t *testing.T) {
 	require.False(t, allowsAccountKey(procedure))
 	require.Contains(t, SessionOnlyProcedures, procedure)
 	require.False(t, allowsSelectedAccount("/containers.v1.ContainerService/StreamBoardASICReadings"))
+}
+
+func TestPortalMethodsAcceptBoundedAccountKeys(t *testing.T) {
+	for _, procedure := range []string{hostedAccountProcedurePrefix + "ListAccountAssets", poolconfigurationsv1connect.PoolConfigurationServiceReviewAssignmentProcedure, poolconfigurationsv1connect.PoolConfigurationServiceReviewRetryProcedure, "/fleetmanagement.v1.FleetManagementService/ReviewWorkerNames", poolconfigurationsv1connect.PoolConfigurationServiceGetHashboardPoolStatusProcedure, poolconfigurationsv1connect.PoolConfigurationServiceGetOperationProcedure} {
+		require.True(t, allowsAccountKey(procedure))
+		require.True(t, allowsSelectedAccount(procedure))
+	}
 }

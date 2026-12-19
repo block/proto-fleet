@@ -39,6 +39,9 @@ func (s *Service) removalPrincipal(ctx context.Context, accountID string) (Princ
 }
 
 func (s *Service) ReviewRemoval(ctx context.Context, accountID string, target AssignmentTarget) (Removal, error) {
+	if isAccountKey(ctx) {
+		return Removal{}, fleeterror.NewForbiddenError("account keys cannot remove pool assignments")
+	}
 	if target.ID <= 0 || (target.Kind != TargetDevice && target.Kind != TargetInstallation) {
 		return Removal{}, fleeterror.NewInvalidArgumentError("select valid equipment")
 	}
