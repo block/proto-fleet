@@ -31,7 +31,7 @@ type Miner struct {
 	Firmware    Firmware       `json:"firmware"`
 	Network     Network        `json:"network"`
 	State       string         `json:"state"`
-	Tags        []Tag          `json:"tags"`
+	Tags        []string       `json:"tags"` // tag names; the API returns plain strings
 	Pools       []Pool         `json:"pools"`
 }
 
@@ -61,12 +61,6 @@ type Pool struct {
 	Accepted int    `json:"accepted"`
 	Rejected int    `json:"rejected"`
 	Stale    int    `json:"stale"`
-}
-
-// Tag is a label attached to a miner.
-type Tag struct {
-	ID   int    `json:"id"`
-	Name string `json:"name"`
 }
 
 // MinerLocation is the miner's physical position within a rack.

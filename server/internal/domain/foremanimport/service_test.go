@@ -55,6 +55,7 @@ type fakeCollectionManager struct {
 	collectionsCreated int
 	devicesAdded       int32
 	createdRequests    []*collectionpb.CreateCollectionRequest
+	addedToGroup       map[int64][]string
 }
 
 func (f *fakeCollectionManager) CreateCollection(_ context.Context, req *collectionpb.CreateCollectionRequest) (*collectionpb.CreateCollectionResponse, error) {
@@ -76,6 +77,10 @@ func (f *fakeCollectionManager) AddDevicesToGroup(_ context.Context, params coll
 	if sel := params.DeviceSelector; sel != nil {
 		if dl := sel.GetDeviceList(); dl != nil {
 			count = int32(len(dl.DeviceIdentifiers)) //nolint:gosec
+			if f.addedToGroup == nil {
+				f.addedToGroup = make(map[int64][]string)
+			}
+			f.addedToGroup[params.TargetGroupID] = append(f.addedToGroup[params.TargetGroupID], dl.DeviceIdentifiers...)
 		}
 	}
 	f.devicesAdded += count
