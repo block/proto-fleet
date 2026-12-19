@@ -1988,6 +1988,9 @@ type Querier interface {
 	ListPoolGroupIntents(ctx context.Context, arg ListPoolGroupIntentsParams) ([]ListPoolGroupIntentsRow, error)
 	ListPoolGroupWork(ctx context.Context, arg ListPoolGroupWorkParams) ([]ListPoolGroupWorkRow, error)
 	ListPoolImportControllerBindings(ctx context.Context, organizationID int64) ([]ListPoolImportControllerBindingsRow, error)
+	// Missing membership is not proof of emptiness. Require all three slots from
+	// the current inventory and reject empty slots that retain an installation.
+	ListPoolLifecycleModuleInventory(ctx context.Context, arg ListPoolLifecycleModuleInventoryParams) ([]ListPoolLifecycleModuleInventoryRow, error)
 	// Load expected settings once per authorized controller, including frozen adoption.
 	ListPoolReadbackSlots(ctx context.Context, arg ListPoolReadbackSlotsParams) ([]ListPoolReadbackSlotsRow, error)
 	ListPoolSelectionBoards(ctx context.Context, arg ListPoolSelectionBoardsParams) ([]ListPoolSelectionBoardsRow, error)

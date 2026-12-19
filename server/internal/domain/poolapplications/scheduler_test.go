@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
+	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
@@ -284,4 +285,40 @@ func TestPoolSchedulerGivesReleasedSlotToNewAcceptedWork(t *testing.T) {
 			t.Fatal("accepted work did not use the released slot")
 		}
 	}
+}
+
+func TestPoolSchedulerRecordsInventoryPreparationReason(t *testing.T) {
+	worker, transitions, _ := poolSchedulerFixture(t, 0, 1)
+	var id uuid.UUID
+	for transition := range transitions {
+		id = transition
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	ticks := make(chan time.Time)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		worker.run(ctx, ticks, func(context.Context, int64, string, poolconfigurations.AssignmentTarget) error {
+			return errors.New("unexpected accepted work")
+		}, func(context.Context, uuid.UUID) error {
+			return fleeterror.NewFailedPreconditionError("container inventory is incomplete or stale; waiting for confirmed slots and board ownership")
+		})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Error("pool scheduler did not stop")
+		}
+	})
+	select {
+	case ticks <- time.Now():
+	case <-time.After(3 * time.Second):
+		t.Fatal("pool scheduler stopped polling")
+	}
+	require.Eventually(t, func() bool {
+		row, err := worker.queries.GetPoolLifecycleTransition(t.Context(), id)
+		return err == nil && row.State == "pending" && row.ResultCode == "inventory_unavailable"
+	}, 3*time.Second, 10*time.Millisecond)
 }

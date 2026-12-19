@@ -231,6 +231,8 @@ func lifecycleTarget(ctx context.Context, q sqlc.Querier, row sqlc.GetPoolLifecy
 	return poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: boards[0].InstallationID, DeviceID: row.DeviceID}, nil
 }
 
+var errLifecycleInventory = fleeterror.NewFailedPreconditionError("container inventory is incomplete or stale; waiting for confirmed slots and board ownership")
+
 func (w *Worker) resolveLifecycle(ctx context.Context, id uuid.UUID) (sqlc.GetPoolLifecycleTransitionRow, error) {
 	return db.WithTransaction(ctx, w.conn, func(q sqlc.Querier) (sqlc.GetPoolLifecycleTransitionRow, error) {
 		row, err := q.GetPoolLifecycleTransition(ctx, id)
@@ -272,19 +274,41 @@ func (w *Worker) resolveLifecycle(ctx context.Context, id uuid.UUID) (sqlc.GetPo
 			return row, nil
 		}
 		if commonpb.DeviceClass(device.DeviceClass) == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
+			// Keep slot evidence and ownership in one inventory snapshot through
+			// expansion. Ingestion uses this same inventory lock.
+			if err := q.LockHostedAccountAssetInventory(ctx, []int64{row.DeviceID}); err != nil {
+				return row, err
+			}
+			modules, err := q.ListPoolLifecycleModuleInventory(ctx, sqlc.ListPoolLifecycleModuleInventoryParams{OrgID: row.OrganizationID, ID: row.DeviceID})
+			if err != nil {
+				return row, err
+			}
+			empty := make(map[int64]bool, len(modules))
+			for _, module := range modules {
+				if !module.InventoryCurrent {
+					return row, errLifecycleInventory
+				}
+				empty[module.ModuleID] = module.ConfirmedEmpty
+			}
 			owners, err := q.ListPoolEquipmentModuleOwners(ctx, sqlc.ListPoolEquipmentModuleOwnersParams{OrgID: row.OrganizationID, ID: row.DeviceID})
 			if err != nil {
 				return row, err
 			}
 			if len(owners) == 0 {
-				return row, fleeterror.NewFailedPreconditionError("container inventory is unavailable")
+				return row, errLifecycleInventory
 			}
 			for _, owner := range owners {
+				if empty[owner.AssetID] {
+					continue
+				}
 				if owner.AccountID < 0 || owner.HashboardID == 0 {
-					return row, fleeterror.NewFailedPreconditionError("container inventory is incomplete")
+					return row, errLifecycleInventory
 				}
 			}
 			for _, owner := range owners {
+				if empty[owner.AssetID] {
+					continue
+				}
 				if err := q.CreatePoolLifecycleBoardTransition(ctx, sqlc.CreatePoolLifecycleBoardTransitionParams{ParentID: id, AssetID: owner.HashboardID, OwnerAccountID: owner.AccountID, AllocationRevision: owner.Revision}); err != nil {
 					return row, err
 				}
