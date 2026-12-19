@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import contextlib
 import functools
 import http.server
 import io
@@ -16,6 +17,7 @@ import unittest
 import urllib.parse
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 import evaluate_review_policy as policy
 
@@ -2692,6 +2694,36 @@ class ReviewPolicyTest(unittest.TestCase):
                 "server/internal/domain/alerts/grafana_client.go has 95 changed lines, exceeds per-file limit 80"
             ],
         )
+
+    def test_preflight_logs_only_the_decision(self):
+        preflight = {
+            "eligible": False,
+            "reasons": ["author is trusted"],
+            "blockers": ["denied paths changed: private-path"],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "preflight.json"
+            argv = [
+                "evaluate_review_policy.py",
+                f"--config={CONFIG_PATH}",
+                f"--preflight-json={output}",
+                "--owner=block",
+                "--repo=proto-fleet",
+                "--pr-number=123",
+                "--author=author",
+                "--head-sha=abc123",
+            ]
+            with (
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.dict(os.environ, {"GITHUB_TOKEN": "test-token"}),
+                mock.patch.object(
+                    policy, "evaluate_low_risk_preflight", return_value=preflight
+                ),
+                contextlib.redirect_stdout(io.StringIO()) as stdout,
+            ):
+                self.assertEqual(policy.main(), 0)
+            self.assertEqual(stdout.getvalue(), "review-policy preflight: ineligible\n")
+            self.assertEqual(json.loads(output.read_text(encoding="utf-8")), preflight)
 
     def test_low_risk_preflight_blocks_before_classifier(self):
         original_paginate = policy.github_paginate
