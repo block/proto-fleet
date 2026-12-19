@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
-	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
@@ -289,10 +288,21 @@ func TestPoolSchedulerGivesReleasedSlotToNewAcceptedWork(t *testing.T) {
 
 func TestPoolSchedulerRecordsInventoryPreparationReason(t *testing.T) {
 	worker, transitions, _ := poolSchedulerFixture(t, 0, 1)
-	var id uuid.UUID
-	for transition := range transitions {
-		id = transition
+	var deviceID int64
+	for transition, device := range transitions {
+		deviceID = device
+		_, err := worker.queries.FinishPoolLifecycleTransition(t.Context(), sqlc.FinishPoolLifecycleTransitionParams{TransitionID: transition, State: "completed"})
+		require.NoError(t, err)
 	}
+	_, err := worker.conn.ExecContext(t.Context(), `UPDATE discovered_device dd SET device_class=2 FROM device d WHERE dd.id=d.discovered_device_id AND d.id=$1`, deviceID)
+	require.NoError(t, err)
+	_, err = worker.queries.UpsertDevicePairing(t.Context(), sqlc.UpsertDevicePairingParams{DeviceID: deviceID, PairingStatus: sqlc.PairingStatusEnumPAIRED})
+	require.NoError(t, err)
+	var id uuid.UUID
+	require.NoError(t, worker.conn.QueryRowContext(t.Context(), `SELECT transition_id FROM pool_lifecycle_transition WHERE device_id=$1 AND asset_kind=0 AND state='pending'`, deviceID).Scan(&id))
+	// A paired container without inventory produces the real preparation error.
+	before, err := worker.queries.GetPoolLifecycleTransition(t.Context(), id)
+	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
 	ticks := make(chan time.Time)
 	done := make(chan struct{})
@@ -300,9 +310,7 @@ func TestPoolSchedulerRecordsInventoryPreparationReason(t *testing.T) {
 		defer close(done)
 		worker.run(ctx, ticks, func(context.Context, int64, string, poolconfigurations.AssignmentTarget) error {
 			return errors.New("unexpected accepted work")
-		}, func(context.Context, uuid.UUID) error {
-			return fleeterror.NewFailedPreconditionError("container inventory is incomplete or stale; waiting for confirmed slots and board ownership")
-		})
+		}, worker.ProcessLifecycle)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -319,6 +327,6 @@ func TestPoolSchedulerRecordsInventoryPreparationReason(t *testing.T) {
 	}
 	require.Eventually(t, func() bool {
 		row, err := worker.queries.GetPoolLifecycleTransition(t.Context(), id)
-		return err == nil && row.State == "pending" && row.ResultCode == "inventory_unavailable"
+		return err == nil && row.State == "pending" && row.ResultCode == "inventory_unavailable" && row.NextAttemptAt.After(before.NextAttemptAt.Add(25*time.Second))
 	}, 3*time.Second, 10*time.Millisecond)
 }

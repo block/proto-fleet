@@ -21,6 +21,8 @@ func TestMiningStopReviewRecoversAfterEmptyModulePairingExpansion(t *testing.T) 
 	_, err := f.conn.ExecContext(ctx, `INSERT INTO container_module(tank_id,position,first_seen_at,last_seen_at) SELECT tank_id,2,first_seen_at,last_seen_at FROM container_module WHERE id=(SELECT module_id FROM hashboard_installation WHERE hashboard_id=$1 AND removed_at IS NULL)`, ids[0])
 	require.NoError(t, err)
 	publishSharedBoardInventory(t, ctx, f)
+	_, err = f.conn.ExecContext(ctx, `UPDATE container_inventory SET hashboard_inventory_complete=true WHERE device_id=$1`, f.target.DeviceID)
+	require.NoError(t, err)
 	var parent uuid.UUID
 	require.NoError(t, f.conn.QueryRowContext(ctx, `UPDATE pool_lifecycle_transition SET state='pending' WHERE device_id=$1 AND asset_kind=0 AND reason='pairing' RETURNING transition_id`, f.target.DeviceID).Scan(&parent))
 	_, err = f.service.ReviewMining(ctx, nil, ids, false)

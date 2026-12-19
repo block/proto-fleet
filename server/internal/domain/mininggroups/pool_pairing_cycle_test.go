@@ -36,6 +36,8 @@ func TestPairingCycleEndsBoardWorkflowWithoutDiscardingUnresolvedWrites(t *testi
 				}
 			}
 			pair()
+			_, err = f.conn.ExecContext(ctx, `UPDATE container_inventory SET hashboard_inventory_complete=true WHERE device_id=$1`, f.target.DeviceID)
+			require.NoError(t, err)
 			worker := poolapplications.NewWorker(f.conn, repo, reviewer, guarded, f.service.secrets).WithBoardApplications(f.service)
 			var parent, child uuid.UUID
 			require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT transition_id FROM pool_lifecycle_transition WHERE device_id=$1 AND asset_kind=0 AND state='pending'`, f.target.DeviceID).Scan(&parent))

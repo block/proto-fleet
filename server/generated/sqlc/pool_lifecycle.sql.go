@@ -396,7 +396,8 @@ func (q *Queries) ListPendingPoolLifecycleTransitions(ctx context.Context) ([]Po
 
 const listPoolLifecycleModuleInventory = `-- name: ListPoolLifecycleModuleInventory :many
 SELECT m.id AS module_id,
- COALESCE(inventory.observed_at>now()-INTERVAL '2 minutes'
+ COALESCE(inventory.hashboard_inventory_complete AND inventory.unlocated_hashboards IN ('[]'::jsonb,'null'::jsonb)
+  AND inventory.observed_at>now()-INTERVAL '2 minutes'
   AND inventory.observed_at<=now()+INTERVAL '5 seconds'
   AND m.last_seen_at=inventory.observed_at AND slots.current_observation,FALSE)::boolean AS inventory_current,
  slots.confirmed_empty::boolean AS confirmed_empty
@@ -428,7 +429,7 @@ type ListPoolLifecycleModuleInventoryRow struct {
 }
 
 // Missing membership is not proof of emptiness. Require all three slots from
-// the current inventory and reject empty slots that retain an installation.
+// complete current inventory and reject empty slots that retain an installation.
 func (q *Queries) ListPoolLifecycleModuleInventory(ctx context.Context, arg ListPoolLifecycleModuleInventoryParams) ([]ListPoolLifecycleModuleInventoryRow, error) {
 	rows, err := q.query(ctx, q.listPoolLifecycleModuleInventoryStmt, listPoolLifecycleModuleInventory, arg.OrgID, arg.ID)
 	if err != nil {
@@ -462,7 +463,11 @@ LEFT JOIN pool_configuration c ON c.organization_id=l.organization_id AND c.conf
 LEFT JOIN hashboard_installation i ON l.asset_kind=7 AND i.hashboard_id=l.asset_id AND i.device_id=l.device_id AND i.removed_at IS NULL
 LEFT JOIN hosted_account_asset owner ON owner.organization_id=l.organization_id AND owner.kind=l.asset_kind AND owner.asset_id=l.asset_id
 WHERE l.organization_id=$1 AND l.owner_account_id=$2::bigint
- AND (l.device_id=ANY($3::bigint[]) OR i.id=ANY($4::bigint[]))
+ AND (l.device_id=ANY($3::bigint[]) OR i.id=ANY($4::bigint[])
+  OR (l.asset_kind=0 AND l.reason='pairing' AND l.state='pending' AND l.result_code='inventory_unavailable'
+   AND EXISTS(SELECT 1 FROM pool_pairing_cycle cycle WHERE cycle.device_id=l.device_id AND cycle.cycle_id=l.pairing_cycle_id)
+   AND EXISTS(SELECT 1 FROM hashboard_installation selected WHERE selected.device_id=l.device_id
+    AND selected.removed_at IS NULL AND selected.id=ANY($4::bigint[]))))
  AND l.state<>'superseded' AND (l.asset_kind<>0 OR l.state IN ('pending','deferred'))
  AND (l.asset_kind<>7 OR l.target_id>0 OR i.id IS NOT NULL)
  AND COALESCE(owner.subclient_id,owner.client_id,0)=l.owner_account_id AND COALESCE(owner.revision,0)=l.allocation_revision

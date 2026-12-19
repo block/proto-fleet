@@ -36,9 +36,10 @@ UPDATE pool_lifecycle_transition SET operation_id=$2,state='applying',updated_at
 
 -- name: ListPoolLifecycleModuleInventory :many
 -- Missing membership is not proof of emptiness. Require all three slots from
--- the current inventory and reject empty slots that retain an installation.
+-- complete current inventory and reject empty slots that retain an installation.
 SELECT m.id AS module_id,
- COALESCE(inventory.observed_at>now()-INTERVAL '2 minutes'
+ COALESCE(inventory.hashboard_inventory_complete AND inventory.unlocated_hashboards IN ('[]'::jsonb,'null'::jsonb)
+  AND inventory.observed_at>now()-INTERVAL '2 minutes'
   AND inventory.observed_at<=now()+INTERVAL '5 seconds'
   AND m.last_seen_at=inventory.observed_at AND slots.current_observation,FALSE)::boolean AS inventory_current,
  slots.confirmed_empty::boolean AS confirmed_empty
@@ -175,7 +176,11 @@ LEFT JOIN pool_configuration c ON c.organization_id=l.organization_id AND c.conf
 LEFT JOIN hashboard_installation i ON l.asset_kind=7 AND i.hashboard_id=l.asset_id AND i.device_id=l.device_id AND i.removed_at IS NULL
 LEFT JOIN hosted_account_asset owner ON owner.organization_id=l.organization_id AND owner.kind=l.asset_kind AND owner.asset_id=l.asset_id
 WHERE l.organization_id=sqlc.arg(organization_id) AND l.owner_account_id=sqlc.arg(owner_account_id)::bigint
- AND (l.device_id=ANY(sqlc.arg(device_ids)::bigint[]) OR i.id=ANY(sqlc.arg(installation_ids)::bigint[]))
+ AND (l.device_id=ANY(sqlc.arg(device_ids)::bigint[]) OR i.id=ANY(sqlc.arg(installation_ids)::bigint[])
+  OR (l.asset_kind=0 AND l.reason='pairing' AND l.state='pending' AND l.result_code='inventory_unavailable'
+   AND EXISTS(SELECT 1 FROM pool_pairing_cycle cycle WHERE cycle.device_id=l.device_id AND cycle.cycle_id=l.pairing_cycle_id)
+   AND EXISTS(SELECT 1 FROM hashboard_installation selected WHERE selected.device_id=l.device_id
+    AND selected.removed_at IS NULL AND selected.id=ANY(sqlc.arg(installation_ids)::bigint[]))))
  AND l.state<>'superseded' AND (l.asset_kind<>0 OR l.state IN ('pending','deferred'))
  AND (l.asset_kind<>7 OR l.target_id>0 OR i.id IS NOT NULL)
  AND COALESCE(owner.subclient_id,owner.client_id,0)=l.owner_account_id AND COALESCE(owner.revision,0)=l.allocation_revision

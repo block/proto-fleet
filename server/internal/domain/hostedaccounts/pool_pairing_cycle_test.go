@@ -45,7 +45,9 @@ func TestRePairingDiscardsPreviousCyclePoolWork(t *testing.T) {
 				var controller int64
 				if container {
 					_, controller = f.miningModule(t)
-					_, err := f.db.ExecContext(ctx, `UPDATE hashboard_installation SET metadata=jsonb_build_object('macAddress','02:00:00:00:00:0'||position) WHERE device_id=$1`, controller)
+					_, err := f.db.ExecContext(ctx, `UPDATE container_inventory SET hashboard_inventory_complete=true WHERE device_id=$1`, controller)
+					require.NoError(t, err)
+					_, err = f.db.ExecContext(ctx, `UPDATE hashboard_installation SET metadata=jsonb_build_object('macAddress','02:00:00:00:00:0'||position) WHERE device_id=$1`, controller)
 					require.NoError(t, err)
 				} else {
 					controller = f.miningDevice(t, commonpb.DeviceClass_DEVICE_CLASS_RIG)
