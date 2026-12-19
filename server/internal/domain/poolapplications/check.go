@@ -3,6 +3,7 @@ package poolapplications
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 	"time"
@@ -309,8 +310,8 @@ func (c *Checker) renderExpectedPools(slots []poolconfigurations.StoredSlot, wor
 }
 
 // Readback status is separate from controller-wide write admission. A known
-// board application affects only its recorded installations; unknown delivery
-// and commands without an exact board scope remain controller-wide.
+// board application includes its targets and the active step's group members.
+// Unknown delivery and unresolved board scope remain controller-wide.
 type poolReadbackStatus struct {
 	code            string
 	installationIDs []int64
@@ -381,8 +382,48 @@ func poolReadbackWriteStatus(ctx context.Context, q sqlc.Querier, organizationID
 	if err != nil {
 		return result, err
 	}
+	if len(targets) == 0 {
+		return result, nil
+	}
+	if journal.Step.Valid {
+		installations, err := poolStepInstallations(ctx, q, journal)
+		if err != nil || len(installations) == 0 {
+			return result, err
+		}
+		result.installationIDs = installations
+	}
 	for _, target := range targets {
 		result.installationIDs = append(result.installationIDs, target.TargetID)
 	}
 	return result, nil
+}
+
+// Use the saved membership: live observations can change during an unfinished
+// step. An empty result means the scope cannot be established completely.
+func poolStepInstallations(ctx context.Context, q sqlc.Querier, journal sqlc.ContainerMiningGroupState) ([]int64, error) {
+	var step struct {
+		AffectedMACs []string `json:"affected_macs"`
+	}
+	if err := json.Unmarshal(journal.Step.RawMessage, &step); err != nil || len(step.AffectedMACs) == 0 {
+		return nil, nil //nolint:nilerr // Unreadable step scope retains controller-wide update status.
+	}
+	boards, err := q.ListPoolAffectedBoards(ctx, sqlc.ListPoolAffectedBoardsParams{OrgID: journal.OrganizationID, ID: journal.DeviceID, MacAddresses: step.AffectedMACs})
+	if err != nil {
+		return nil, err
+	}
+	found := make(map[string]bool, len(boards))
+	installations := make([]int64, 0, len(boards))
+	for _, board := range boards {
+		if found[board.MacAddress] {
+			return nil, nil
+		}
+		found[board.MacAddress] = true
+		installations = append(installations, board.InstallationID)
+	}
+	for _, mac := range step.AffectedMACs {
+		if !found[mac] {
+			return nil, nil
+		}
+	}
+	return installations, nil
 }
