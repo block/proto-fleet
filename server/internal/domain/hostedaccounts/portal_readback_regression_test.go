@@ -323,6 +323,23 @@ func TestPortalReadbackUnreadyBoardDoesNotOverwriteControllerVerification(t *tes
 	require.Equal(t, "verified", statuses[0].State)
 	require.False(t, statuses[0].Stale, "a later sibling cache write must not stale the ready board's evidence")
 	require.NotEqual(t, "verified", statuses[1].State, "the unready board retains its separate unavailable evidence")
+
+	// A manual controller check must not replace the unready board's evidence
+	// with the controller's successful result.
+	checked, err := f.service.CheckConfiguration(f.accountContext(t), f.account.AccountID, config.ID, target)
+	require.NoError(t, err)
+	require.Equal(t, "verified", checked.State)
+	require.True(t, checked.ReadbackAvailable)
+	require.NoError(t, f.db.QueryRowContext(f.accountContext(t), `SELECT state FROM pool_configuration_observation WHERE organization_id=$1 AND target_kind='device' AND target_id=$2`, f.org, f.controller).Scan(&canonicalState))
+	require.Equal(t, "verified", canonicalState)
+	statuses, err = f.service.GetHashboardPoolStatus(f.accountContext(t), f.account.AccountID, []int64{f.boards[0].HashboardID, last.HashboardID})
+	require.NoError(t, err)
+	require.Equal(t, "verified", statuses[0].State)
+	require.False(t, statuses[0].Stale)
+	require.True(t, statuses[0].CurrentAssignment)
+	require.Equal(t, "applied_unverified", statuses[1].State)
+	require.True(t, statuses[1].Stale)
+	require.Empty(t, statuses[1].Reported)
 }
 func TestPortalReadbackDiscardsReadWhenNewerEvidenceWasPublished(t *testing.T) {
 	f := newPortalReadbackRegressionFixture(t, false)

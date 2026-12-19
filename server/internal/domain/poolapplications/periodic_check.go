@@ -378,7 +378,17 @@ func saveExplicitBoardReadback(ctx context.Context, q sqlc.Querier, p poolconfig
 			if err == nil && !assignment.RetiredAt.Valid {
 				continue
 			}
-			if err := saveExplicitBoardReadback(ctx, q, p, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: board.InstallationID, DeviceID: target.DeviceID}, configID, version, result); err != nil {
+			boardResult := result
+			if !board.Ready {
+				// Controller verification does not establish this board's readiness.
+				boardResult.State, boardResult.ResultCode = codeUnavailable, removalReadbackUnavailable
+				if configID != "" {
+					boardResult.State = resultUnverified
+				}
+				boardResult.ReadbackAvailable = false
+				boardResult.Reported = nil
+			}
+			if err := saveExplicitBoardReadback(ctx, q, p, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: board.InstallationID, DeviceID: target.DeviceID}, configID, version, boardResult); err != nil {
 				return err
 			}
 		}
