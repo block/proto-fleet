@@ -159,6 +159,7 @@ changed-checks:
         - ".github/actions/**"
         - ".github/path-filters.yml"
         - ".github/review-policy.json"
+        - ".github/scripts/testmo/**"
         - ".github/workflows/**"
         - "**/AGENTS.md"
         - "CLAUDE.md"

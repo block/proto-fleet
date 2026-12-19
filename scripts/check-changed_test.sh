@@ -119,7 +119,7 @@ ci_filter_paths() {
 gated_workflows="$(awk '
   /^  [a-z0-9-]+:$/ { filter = ""; next }
   match($0, /needs\.changes\.outputs\.[a-z_]+ == /) { filter = substr($0, RSTART + 22, RLENGTH - 26) }
-  filter != "" && /^    uses: \.\/\.github\/workflows\// { sub(/^    uses: \.\//, ""); print filter, $0 }
+  filter != "" && /^    uses: [.$]\/\.github\/workflows\// { sub(/^    uses: [.$]\//, ""); print filter, $0 }
 ' .github/workflows/pr-gate.yml)"
 if [ -z "$gated_workflows" ]; then
   echo "PR Gate jobs with a path filter could not be parsed" >&2
