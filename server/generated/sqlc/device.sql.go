@@ -1915,6 +1915,7 @@ func (q *Queries) GetPairedDeviceBySerialNumber(ctx context.Context, arg GetPair
 
 const getPairedDevicesByMACAddresses = `-- name: GetPairedDevicesByMACAddresses :many
 SELECT DISTINCT ON (d.mac_address)
+    d.id AS device_id,
     d.device_identifier,
     d.mac_address,
     d.serial_number,
@@ -1937,6 +1938,7 @@ type GetPairedDevicesByMACAddressesParams struct {
 }
 
 type GetPairedDevicesByMACAddressesRow struct {
+	DeviceID                   int64
 	DeviceIdentifier           string
 	MacAddress                 string
 	SerialNumber               sql.NullString
@@ -1957,6 +1959,7 @@ func (q *Queries) GetPairedDevicesByMACAddresses(ctx context.Context, arg GetPai
 	for rows.Next() {
 		var i GetPairedDevicesByMACAddressesRow
 		if err := rows.Scan(
+			&i.DeviceID,
 			&i.DeviceIdentifier,
 			&i.MacAddress,
 			&i.SerialNumber,

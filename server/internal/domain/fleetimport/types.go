@@ -33,9 +33,14 @@ type ImportPool struct {
 }
 
 // ImportGroup is a group to create with its member miners.
+// Members come from two sources: miners in racks that have this group as
+// their parent (ImportRack.GroupID), and miners that MinerSourceIDs names.
 type ImportGroup struct {
-	SourceID string // opaque ID from the source
-	Name     string
+	SourceID       string // opaque ID from the source
+	Name           string
+	Description    string   // optional description for a new group
+	MinerSourceIDs []string // source IDs of miners that are direct members
+	SkipIfEmpty    bool     // do not create the group when no member is a paired device
 }
 
 // ImportRack is a rack to create.
@@ -75,4 +80,7 @@ type ImportResult struct {
 	DevicesAssigned int32
 	WorkerNamesSet  int32
 	MinerNamesSet   int32
+	// CreatedGroupSourceIDs has the source ID of each group that the import
+	// created. Groups that existed before the import are not included.
+	CreatedGroupSourceIDs []string
 }

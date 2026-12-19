@@ -69,3 +69,26 @@ func TestDefaultRejectsStaleArchivedAndForeignConfigurations(t *testing.T) {
 	err = db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error { return repo.SetDefault(ctx, q, scope, c.ID, c.Version+1) })
 	require.Error(t, err)
 }
+
+func TestHasDefaultFollowsTheDefaultOfTheAccount(t *testing.T) {
+	conn, scope, repo, _ := assignmentFixture(t)
+	ctx := t.Context()
+	customer := Scope{OrganizationID: scope.OrganizationID}
+	require.NoError(t, conn.QueryRowContext(ctx, `INSERT INTO hosted_account(account_id,organization_id,parent_id,depth,name,capabilities) SELECT $1,organization_id,id,1,'Customer',15 FROM hosted_account WHERE organization_id=$2 AND depth=0 RETURNING id`, uuid.NewString(), scope.OrganizationID).Scan(&customer.AccountID))
+	hasDefault := func(owner Scope) bool {
+		t.Helper()
+		has, err := NewService(conn, repo, selectionAuthority{Principal{Scope: owner, ActorID: 1}}, nil).HasDefault(ctx, "")
+		require.NoError(t, err)
+		return has
+	}
+	require.False(t, hasDefault(customer))
+	c, err := db.WithTransaction(ctx, conn, func(q sqlc.Querier) (Configuration, error) {
+		return repo.Create(ctx, q, customer, RevisionOptions{Name: "Customer pool", Slots: []SlotOptions{{URL: "stratum+tcp://pool.example", Username: "payout"}}})
+	})
+	require.NoError(t, err)
+	require.True(t, hasDefault(customer))
+	require.False(t, hasDefault(scope), "the default of a customer is not the default of the host")
+	err = db.WithTransactionNoResult(ctx, conn, func(q sqlc.Querier) error { return repo.Archive(ctx, q, customer, c.ID, c.Version) })
+	require.NoError(t, err)
+	require.False(t, hasDefault(customer))
+}
