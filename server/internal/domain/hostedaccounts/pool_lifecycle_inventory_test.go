@@ -33,6 +33,14 @@ func TestContainerPairingSkipsConfirmedEmptyModules(t *testing.T) {
 			require.Zero(t, device.writes, "container expansion must not write device settings")
 		})
 	}
+	t.Run("complete inventory with null unlocated list", func(t *testing.T) {
+		f, worker, device, _, captured, _, controller, _, parent := newContainerPairingInventoryFixture(t, true)
+		_, err := f.db.ExecContext(t.Context(), `UPDATE container_inventory SET unlocated_hashboards='null' WHERE device_id=$1`, controller)
+		require.NoError(t, err)
+		require.NoError(t, worker.ProcessLifecycle(t.Context(), parent))
+		assertContainerPairingExpansion(t, f, controller, parent, captured, 3)
+		require.Zero(t, device.writes)
+	})
 }
 
 func TestContainerPairingPreservesBoardOwnershipWithEmptyModules(t *testing.T) {
