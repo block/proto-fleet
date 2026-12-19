@@ -3789,6 +3789,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.stampHashboardTopologyStmt, err = db.PrepareContext(ctx, stampHashboardTopology); err != nil {
 		return nil, fmt.Errorf("error preparing query StampHashboardTopology: %w", err)
 	}
+	if q.summarizeBlockingDeviceWritesStmt, err = db.PrepareContext(ctx, summarizeBlockingDeviceWrites); err != nil {
+		return nil, fmt.Errorf("error preparing query SummarizeBlockingDeviceWrites: %w", err)
+	}
 	if q.supersedeContainerPoolLifecycleTransitionsStmt, err = db.PrepareContext(ctx, supersedeContainerPoolLifecycleTransitions); err != nil {
 		return nil, fmt.Errorf("error preparing query SupersedeContainerPoolLifecycleTransitions: %w", err)
 	}
@@ -10423,6 +10426,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing stampHashboardTopologyStmt: %w", cerr)
 		}
 	}
+	if q.summarizeBlockingDeviceWritesStmt != nil {
+		if cerr := q.summarizeBlockingDeviceWritesStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing summarizeBlockingDeviceWritesStmt: %w", cerr)
+		}
+	}
 	if q.supersedeContainerPoolLifecycleTransitionsStmt != nil {
 		if cerr := q.supersedeContainerPoolLifecycleTransitionsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing supersedeContainerPoolLifecycleTransitionsStmt: %w", cerr)
@@ -12307,6 +12315,7 @@ type Queries struct {
 	softDeleteUserFromOrganizationStmt                          *sql.Stmt
 	stampContainerSampleStmt                                    *sql.Stmt
 	stampHashboardTopologyStmt                                  *sql.Stmt
+	summarizeBlockingDeviceWritesStmt                           *sql.Stmt
 	supersedeContainerPoolLifecycleTransitionsStmt              *sql.Stmt
 	supersedeDefaultReturnClearsStmt                            *sql.Stmt
 	supersedePoolConfigurationTargetStmt                        *sql.Stmt
@@ -13686,6 +13695,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		softDeleteUserFromOrganizationStmt:                          q.softDeleteUserFromOrganizationStmt,
 		stampContainerSampleStmt:                                    q.stampContainerSampleStmt,
 		stampHashboardTopologyStmt:                                  q.stampHashboardTopologyStmt,
+		summarizeBlockingDeviceWritesStmt:                           q.summarizeBlockingDeviceWritesStmt,
 		supersedeContainerPoolLifecycleTransitionsStmt:              q.supersedeContainerPoolLifecycleTransitionsStmt,
 		supersedeDefaultReturnClearsStmt:                            q.supersedeDefaultReturnClearsStmt,
 		supersedePoolConfigurationTargetStmt:                        q.supersedePoolConfigurationTargetStmt,

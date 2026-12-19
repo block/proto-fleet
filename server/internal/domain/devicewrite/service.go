@@ -61,6 +61,7 @@ type Attempt struct {
 	deletionBinding    string
 	observation        bool
 	curtailmentCommand string
+	commandType        string
 	writeEvidence      atomic.Pointer[errdetails.ErrorInfo]
 }
 
@@ -82,7 +83,7 @@ func (s *Service) BeginQueuedHost(ctx context.Context, message queue.Message) (*
 			curtailmentCommand = message.CommandType.String()
 		}
 		if curtailmentCommand == "" && (fence.State != "host" || fence.Epoch != message.WriteEpoch) {
-			return nil, blocked()
+			return nil, deny(ctx, layerFence, fence.State, blocked())
 		}
 		if MayAffectPools(operationMutation, message.CommandType.String()) {
 			if err := requirePoolRemovalAdmission(ctx, q, message.OrgID, message.DeviceID, message.CommandType, message.Payload); err != nil {
@@ -96,7 +97,7 @@ func (s *Service) BeginQueuedHost(ctx context.Context, message queue.Message) (*
 		if persisted.DeviceID != message.DeviceID || persisted.OrgID != message.OrgID || persisted.WriteEpoch != message.WriteEpoch || persisted.CommandType != message.CommandType.String() || persisted.CommandBatchLogUuid != message.BatchLogUUID {
 			return nil, blocked()
 		}
-		attempt := &Attempt{service: s, id: uuid.New(), deviceID: message.DeviceID, organizationID: message.OrgID, epoch: fence.Epoch, curtailmentCommand: curtailmentCommand}
+		attempt := &Attempt{service: s, id: uuid.New(), deviceID: message.DeviceID, organizationID: message.OrgID, epoch: fence.Epoch, curtailmentCommand: curtailmentCommand, commandType: message.CommandType.String()}
 		attempt.ordered.Store(isOrderedWrite(message.CommandType))
 		if err := q.CreateDeviceWriteAttempt(ctx, sqlc.CreateDeviceWriteAttemptParams{AttemptID: attempt.id, DeviceID: message.DeviceID, OrganizationID: message.OrgID, Epoch: fence.Epoch, QueueMessageID: sql.NullInt64{Int64: message.ID, Valid: true}, IdentityKeys: keys, OwnerInstanceID: processInstanceID, OperationKind: operationMutation, CommandType: message.CommandType.String(), CurtailmentCommand: sql.NullString{String: curtailmentCommand, Valid: curtailmentCommand != ""}}); err != nil {
 			return nil, fmt.Errorf("record device write attempt: %w", err)
@@ -172,6 +173,12 @@ func (a *Attempt) Finish(ctx context.Context, outcome error) error {
 		if changed != 1 {
 			return blocked()
 		}
+		command := "observation"
+		if !a.observation {
+			command = metricCommand(a.commandType)
+		}
+		// Recorded before commit; a later rollback can overcount by one.
+		metrics().AttemptFinished(ctx, command, status, metricOutcome(a.dispatched.Load(), evidence))
 		// Unknown attempts block transfer. Accepted ones preserve ordinary host
 		// operation; a failed unknown call also quarantines custody.
 		if status == "unknown" && outcome != nil {
@@ -203,6 +210,10 @@ func (s *Service) Reserve(ctx context.Context, organizationID, deviceID int64) (
 			return 0, err
 		}
 		epoch, err := q.ReserveDeviceWriteFence(ctx, sqlc.ReserveDeviceWriteFenceParams{DeviceID: deviceID, OrganizationID: organizationID})
+		if errors.Is(err, sql.ErrNoRows) {
+			// One statement refuses non-host custody, unknown attempts, and active mining-group journals.
+			return 0, deny(ctx, layerReservation, "", blocked())
+		}
 		if err != nil {
 			return 0, lookupError(err)
 		}
@@ -378,7 +389,7 @@ func (s *Service) beginHost(ctx context.Context, organizationID, deviceID, epoch
 			return nil, err
 		}
 		if curtailmentCommand == "" && (fence.State != "host" || fence.Epoch != epoch) {
-			return nil, blocked()
+			return nil, deny(ctx, layerFence, fence.State, blocked())
 		}
 		if curtailmentCommand != "" {
 			epoch = fence.Epoch
@@ -394,7 +405,7 @@ func (s *Service) beginHost(ctx context.Context, organizationID, deviceID, epoch
 			}
 			for _, pending := range attempts {
 				if pending.CommandType == commandKind.String() {
-					return nil, ErrFanReversalPending
+					return nil, deny(ctx, layerFanReversal, pending.CommandType, ErrFanReversalPending)
 				}
 			}
 		}
@@ -407,7 +418,7 @@ func (s *Service) beginHost(ctx context.Context, organizationID, deviceID, epoch
 				return nil, err
 			}
 		}
-		attempt := &Attempt{service: s, id: uuid.New(), deviceID: deviceID, organizationID: organizationID, epoch: epoch, observation: observation, curtailmentCommand: curtailmentCommand}
+		attempt := &Attempt{service: s, id: uuid.New(), deviceID: deviceID, organizationID: organizationID, epoch: epoch, observation: observation, curtailmentCommand: curtailmentCommand, commandType: commandKind.String()}
 		if err := q.CreateDeviceWriteAttempt(ctx, sqlc.CreateDeviceWriteAttemptParams{AttemptID: attempt.id, DeviceID: deviceID, OrganizationID: organizationID, Epoch: epoch, IdentityKeys: keys, OwnerInstanceID: processInstanceID, OperationKind: kind, CommandType: commandKind.String(), CurtailmentCommand: sql.NullString{String: curtailmentCommand, Valid: curtailmentCommand != ""}}); err != nil {
 			return nil, fmt.Errorf("record direct device write: %w", err)
 		}

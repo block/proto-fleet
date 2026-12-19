@@ -49,7 +49,7 @@ func (s *Service) beginWorkflow(ctx context.Context, orgID, deviceID int64, pool
 			return err
 		}
 		if fence.State != "host" {
-			return blocked()
+			return deny(ctx, layerFence, fence.State, blocked())
 		}
 		if err := requireNoActivePoolRemoval(ctx, q, orgID, deviceID); err != nil {
 			return err
@@ -58,7 +58,7 @@ func (s *Service) beginWorkflow(ctx context.Context, orgID, deviceID int64, pool
 		if err := q.CreateDeviceWriteAttempt(ctx, sqlc.CreateDeviceWriteAttemptParams{AttemptID: id, DeviceID: deviceID, OrganizationID: orgID, Epoch: fence.Epoch, IdentityKeys: keys, OwnerInstanceID: processInstanceID, OperationKind: operationMutation, CommandType: "MiningGroups"}); err != nil {
 			return err
 		}
-		admission := &Attempt{service: s, id: id, deviceID: deviceID, organizationID: orgID, epoch: fence.Epoch}
+		admission := &Attempt{service: s, id: id, deviceID: deviceID, organizationID: orgID, epoch: fence.Epoch, commandType: "MiningGroups"}
 		return record(admission.Context(ctx), q, id, fence.Epoch)
 	})
 }
@@ -70,7 +70,7 @@ func (s *Service) ResumeWorkflow(ctx context.Context, orgID, deviceID int64, id 
 	if err != nil {
 		return nil, lookupError(err)
 	}
-	a := &Attempt{service: s, id: id, deviceID: deviceID, organizationID: orgID, epoch: row.Epoch}
+	a := &Attempt{service: s, id: id, deviceID: deviceID, organizationID: orgID, epoch: row.Epoch, commandType: "MiningGroups"}
 	if err := a.Recheck(ctx); err != nil {
 		return nil, err
 	}

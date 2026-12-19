@@ -3,13 +3,20 @@
 Ordinary configuration and mining-control writes use an ordered, synchronous
 firmware API contract. This includes pools, credentials, cooling/power settings,
 start/stop, curtailment configuration/control, and tank/container control. A
-successful API response completes the attempt. If the response is lost or the
-write fails, Fleet preserves the command's failure but retires its attempt once
-the adapter returns: an ordered incoming configuration write can supersede the
-old one. `complete` means the attempt no longer blocks handoff, not that the
-command succeeded. The allocation controller must fence conflicting writes,
-drain active calls, and apply and verify the incoming configuration before
-activating its owner. Host curtailment remains fleet-wide.
+successful API response completes the attempt. A failure has a different result
+for each transport:
+
+- An in-process driver returns an error after dispatch. Fleet keeps the command
+  failure and retires the attempt. An ordered incoming configuration write can
+  supersede the old one.
+- A plugin RPC or Fleet Node acknowledgement fails without valid SDK evidence.
+  The attempt stays `unknown`, because the intermediary can still dispatch the
+  request. See the evidence rules below.
+
+`complete` means the attempt no longer blocks handoff, not that the command
+succeeded. The allocation controller must fence conflicting writes, drain active
+calls, and apply and verify the incoming configuration before activating its
+owner. Host curtailment remains fleet-wide.
 
 The direct miner proxy uses this same completion contract for allowlisted MDKv2
 start/stop (including scoped mining), target power, and container switches and
@@ -194,6 +201,61 @@ It uses privileged database access, not customer API permissions. The named
 operator attests to external evidence; the command verifies its binding to the
 database record, not the truth of external runtime or hardware receipts. Do not
 use it unless the operator can establish all the required facts.
+
+## Admission policy
+
+Fleet keeps evidence of uncertainty. A record must block a later operation only
+when late execution of the earlier work can conflict with that operation.
+A released block does not show that the earlier command succeeded or ended.
+
+Fleet uses three admission checks. Each check is stricter than the previous one:
+
+1. **Host operation.** The fence is in `host` state at the captured epoch.
+   Pool-affecting commands also check the pool-removal, handoff, and
+   mining-group journal layers. Curtailment control has its own custody rules.
+2. **Pool configuration.** Host admission, and no pool-conflicting unresolved
+   attempt or unfinished queued command. `commandtype.MayAffectPools` gives the
+   conflict set. Unclassified commands conflict.
+3. **Ownership transfer.** No `unknown` attempt, active pool removal, or active
+   mining-group journal. Drain then waits for `running` attempts.
+
+Each blocking layer prevents a specific late effect and has its own release
+condition. The `layer` value is the label in the fencing metrics below.
+
+| `layer` | Blocks | Late effect it prevents | Release condition |
+| --- | --- | --- | --- |
+| `fence` | Host writes except curtailment control | A write from an earlier owner epoch | The allocation controller releases custody to `host` |
+| `reservation` | A new ownership reservation | A delayed write changes the incoming owner's configuration | Each `unknown` attempt and mining-group journal ends, and the fence is `host` |
+| `unresolved_attempt` | Pool configuration and the stop or reboot exception for pending handoffs | A delayed write replaces newer pool settings | The attempt completes, or an operator records recovery |
+| `unfinished_command` | Pool configuration | A queued write runs after the pool change | The queued command finishes |
+| `pool_removal` | Pool configuration, other host writes except Proto native curtailment, and workflows | Another write overlaps an unfinished clear or its verification | The removal finishes, or recovery marks it interrupted |
+| `container_handoff`, `activation_handoff` | Pool configuration and pool-affecting commands | A write conflicts with retained mining-group pool intent | Placement recovery, or removal of the pending assignment |
+| `activation_target` | Installation writes to the same target | A write overlaps pending board placement | Placement for that target completes |
+| `mining_group_deactivation` | Host writes except Proto native curtailment | A write changes mode during deactivation | The deactivation journal settles |
+| `mining_group_activation` | The stop or reboot exception for pending handoffs | A stop or reboot interrupts an unfinished activation | The activation journal settles in a state that is not `failed` |
+| `fan_reversal` | A second fan reversal on the same container | Two reversal runs overlap | The first reversal attempt completes or is recovered |
+
+An active pool removal stays `uncertain` when its clear call returned but later
+verification failed. Those cases are verification recovery, not unresolved
+physical work.
+
+## Fencing metrics
+
+When runtime metrics are enabled, Fleet exports these measurements. Labels
+contain only fixed identifiers. They never contain device, attempt, or
+organization identifiers.
+
+| Metric | Labels | Meaning |
+| --- | --- | --- |
+| `fleet_device_write_admission_denials_total` | `layer`, `blocking_command` | Count of refused admission checks. One user action can be checked at review and again at confirmation. For `fence`, `blocking_command` is the fence state. |
+| `fleet_device_write_attempts_finished_total` | `command`, `status`, `outcome` | Count of finished physical attempts. `outcome` is the persisted SDK evidence, `no_receipt` for a dispatched write that ordering retired, or `not_dispatched`. Durable mining-group workflows are not included. |
+| `fleet_device_write_recoveries_total` | `path`, `command`, `prior_status` | Count of live super-admin overrides. The offline command does not export metrics. |
+| `fleet_device_write_blocking_records` | `layer`, `state`, `command` | Number of active blocking records, sampled each minute. Layers are `attempt`, `pool_removal`, and `mining_group_workflow`. |
+| `fleet_device_write_blocking_oldest_age_seconds` | `layer`, `state`, `command` | Age of the oldest record in each group. Pool-removal targets use the time of their last state change. |
+
+Commands that are not known command types use the `command` value
+`unclassified`. Use these measurements to find which layers block routine work.
+Code inspection alone cannot show how often a block occurs.
 
 ## Live super-admin override
 

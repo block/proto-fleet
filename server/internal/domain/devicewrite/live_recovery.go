@@ -109,10 +109,15 @@ func (s *Service) ClearLiveRecovery(ctx context.Context, orgID int64, id uuid.UU
 	if userID <= 0 || sessionID <= 0 || len(token) != 64 {
 		return empty, fleeterror.NewInvalidArgumentError("a current preview and authenticated operator are required")
 	}
+	var priorCommand, priorStatus string
 	result, err := db.WithTransactionTimeout(ctx, s.conn, runtimepolicy.CommandTransactionBound, func(q sqlc.Querier) (RecoveryResult, error) {
 		p, err := lockLiveRecovery(ctx, q, orgID, id)
 		if err != nil {
 			return empty, err
+		}
+		priorCommand, priorStatus = metricCommand(p.Attempt.CommandType), p.Attempt.Status
+		if p.Attempt.OperationKind == operationObservation {
+			priorCommand = "observation"
 		}
 		if token != p.Token {
 			return empty, fleeterror.NewFailedPreconditionError("operation changed after preview; inspect it again before clearing")
@@ -147,6 +152,9 @@ func (s *Service) ClearLiveRecovery(ctx context.Context, orgID int64, id uuid.UU
 		}
 		return result, nil
 	})
+	if err == nil {
+		metrics().Recovered(ctx, "live_override", priorCommand, priorStatus)
+	}
 	return result, liveRecoveryError(err)
 }
 

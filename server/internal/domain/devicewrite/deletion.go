@@ -218,7 +218,7 @@ func (s *Service) RunDeletionUnpair(ctx context.Context, organizationID, deviceI
 		if !drained {
 			return nil, blocked()
 		}
-		attempt := &Attempt{service: s, id: uuid.New(), deviceID: permit.DeviceID, organizationID: organizationID, epoch: permit.Epoch, deletionBinding: permit.BindingHash}
+		attempt := &Attempt{service: s, id: uuid.New(), deviceID: permit.DeviceID, organizationID: organizationID, epoch: permit.Epoch, deletionBinding: permit.BindingHash, commandType: "Unpair"}
 		if err := q.CreateDeviceWriteAttempt(ctx, sqlc.CreateDeviceWriteAttemptParams{AttemptID: attempt.id, DeviceID: attempt.deviceID, OrganizationID: organizationID, Epoch: attempt.epoch, IdentityKeys: permit.IdentityKeys, OwnerInstanceID: processInstanceID, OperationKind: operationMutation, CommandType: "Unpair"}); err != nil {
 			return nil, err
 		}
