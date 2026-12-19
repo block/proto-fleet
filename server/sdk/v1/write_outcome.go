@@ -8,6 +8,11 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// Write outcomes describe one failed invocation. NOT_DISPATCHED and COMPLETED
+// are execution evidence. REJECTED is admission policy: Fleet retires the
+// invocation without proof that downstream work ended. UNKNOWN keeps it
+// unresolved. No outcome reports command success or clears other invocations.
+// See docs/development/device-write-recovery.md.
 const (
 	WriteNotDispatched = "DEVICE_WRITE_NOT_DISPATCHED"
 	WriteCompleted     = "DEVICE_WRITE_COMPLETED"

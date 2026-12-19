@@ -68,7 +68,7 @@ func RequireNoUnresolvedPoolWrites(ctx context.Context, q sqlc.Querier, organiza
 		if removal.RemovalID == removalID || current != nil && removal.PhysicalAttemptID.Valid && removal.PhysicalAttemptID.UUID == current.id {
 			continue
 		}
-		return fleeterror.NewFailedPreconditionErrorf("%w", mutationConflictError("pool removal is unfinished; check its result before another pool change"))
+		return deny(ctx, layerPoolRemoval, "", fleeterror.NewFailedPreconditionErrorf("%w", mutationConflictError("pool removal is unfinished; check its result before another pool change")))
 	}
 	for _, attempt := range attempts {
 		if !MayAffectPools(attempt.OperationKind, attempt.CommandType) {
@@ -77,7 +77,7 @@ func RequireNoUnresolvedPoolWrites(ctx context.Context, q sqlc.Querier, organiza
 		if current != nil && current.id == attempt.AttemptID && current.organizationID == organizationID && current.deviceID == deviceID {
 			continue
 		}
-		return fleeterror.NewFailedPreconditionErrorf("%w", mutationConflictError("device write is fenced by an unresolved configuration operation"))
+		return deny(ctx, layerUnresolvedAttempt, attempt.CommandType, fleeterror.NewFailedPreconditionErrorf("%w", mutationConflictError("device write is fenced by an unresolved configuration operation")))
 	}
 	// Queue messages have no physical attempt until BeginQueuedHost. Check
 	// both pending and claimed messages while retaining the fence that also
@@ -88,7 +88,7 @@ func RequireNoUnresolvedPoolWrites(ctx context.Context, q sqlc.Querier, organiza
 	}
 	for _, command := range commands {
 		if MayAffectPools(operationMutation, command) {
-			return fleeterror.NewFailedPreconditionErrorf("%w", mutationConflictError("equipment has an unfinished configuration command; wait for it to finish, then review the pool update again"))
+			return deny(ctx, layerUnfinishedCommand, command, fleeterror.NewFailedPreconditionErrorf("%w", mutationConflictError("equipment has an unfinished configuration command; wait for it to finish, then review the pool update again")))
 		}
 	}
 	return nil
@@ -151,7 +151,7 @@ func requirePoolRemovalAdmission(ctx context.Context, q sqlc.Querier, organizati
 		if nativeCurtailment {
 			return nil
 		}
-		return fleeterror.NewFailedPreconditionError("pool removal is unfinished; check its result before another device change")
+		return deny(ctx, layerPoolRemoval, "", fleeterror.NewFailedPreconditionError("pool removal is unfinished; check its result before another device change"))
 	}
 	return nil
 }
@@ -166,7 +166,7 @@ func RequireNoPendingActivationPoolHandoff(ctx context.Context, q sqlc.Querier, 
 		return err
 	}
 	if pending {
-		return fleeterror.NewFailedPreconditionError(ActivationPoolPlacementPending)
+		return deny(ctx, layerActivationHandoff, "", fleeterror.NewFailedPreconditionError(ActivationPoolPlacementPending))
 	}
 	return nil
 }
@@ -177,7 +177,7 @@ func requireNoRetainedContainerHandoff(ctx context.Context, q sqlc.Querier, orgI
 		return err
 	}
 	if pending {
-		return fleeterror.NewFailedPreconditionError(ActivationPoolPlacementPending)
+		return deny(ctx, layerContainerHandoff, "", fleeterror.NewFailedPreconditionError(ActivationPoolPlacementPending))
 	}
 	return nil
 }
@@ -189,7 +189,7 @@ func RequireNoPendingActivationPoolTarget(ctx context.Context, q sqlc.Querier, o
 		return err
 	}
 	if pending {
-		return fleeterror.NewFailedPreconditionError("This pool assignment is waiting for hashboard location or ownership recovery.")
+		return deny(ctx, layerActivationTarget, "", fleeterror.NewFailedPreconditionError("This pool assignment is waiting for hashboard location or ownership recovery."))
 	}
 	return nil
 }
@@ -211,7 +211,7 @@ func RequireNoMiningGroupDeactivation(ctx context.Context, q sqlc.Querier, organ
 	if current != nil && row.AttemptID.Valid && current.id == row.AttemptID.UUID {
 		return nil
 	}
-	return fleeterror.NewFailedPreconditionError("Mining groups are being disabled. Wait for this change or recovery to finish before submitting device changes.")
+	return deny(ctx, layerMiningGroupDeactivation, "", fleeterror.NewFailedPreconditionError("Mining groups are being disabled. Wait for this change or recovery to finish before submitting device changes."))
 }
 
 // Placement alone must not prevent an operator from stopping or rebooting.
@@ -235,14 +235,14 @@ func requireActivationPoolCommand(ctx context.Context, q sqlc.Querier, organizat
 		allowed = json.Unmarshal(payload, &command) == nil && command.Request.Validate() == nil && command.Request.Action == "set_mining" && !*command.Request.Mining
 	}
 	if !allowed {
-		return fleeterror.NewFailedPreconditionError(ActivationPoolPlacementPending)
+		return deny(ctx, layerActivationHandoff, "", fleeterror.NewFailedPreconditionError(ActivationPoolPlacementPending))
 	}
 	state, err := q.GetMiningGroupState(ctx, sqlc.GetMiningGroupStateParams{OrganizationID: organizationID, DeviceID: deviceID})
 	if err != nil {
 		return err
 	}
 	if active := state.Status == "pending" || state.Status == "applying" || state.Status == "blocked"; active || state.Status == "failed" {
-		return fleeterror.NewFailedPreconditionError("Mining group activation is unfinished. Wait for activation or recovery to finish before stopping or rebooting.")
+		return deny(ctx, layerMiningGroupActivation, "", fleeterror.NewFailedPreconditionError("Mining group activation is unfinished. Wait for activation or recovery to finish before stopping or rebooting."))
 	}
 	attempts, err := q.ListUnresolvedDeviceWriteAttempts(ctx, sqlc.ListUnresolvedDeviceWriteAttemptsParams{OrganizationID: organizationID, DeviceID: deviceID})
 	if err != nil {
@@ -250,7 +250,7 @@ func requireActivationPoolCommand(ctx context.Context, q sqlc.Querier, organizat
 	}
 	for _, attempt := range attempts {
 		if MayAffectPools(attempt.OperationKind, attempt.CommandType) {
-			return fleeterror.NewFailedPreconditionErrorf("%w", mutationConflictError("device write is fenced by an unresolved configuration operation"))
+			return deny(ctx, layerUnresolvedAttempt, attempt.CommandType, fleeterror.NewFailedPreconditionErrorf("%w", mutationConflictError("device write is fenced by an unresolved configuration operation")))
 		}
 	}
 	return nil

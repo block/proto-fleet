@@ -395,6 +395,7 @@ type runtimeJobLifecycles struct {
 	fleetNodeFailover         runtimejobs.Lifecycle
 	systemMonitoring          runtimejobs.Lifecycle
 	haReadiness               runtimejobs.Lifecycle
+	deviceWriteMetrics        runtimejobs.Lifecycle
 	releaseChecker            runtimejobs.Lifecycle
 	hostedReporting           runtimejobs.Lifecycle
 }
@@ -465,6 +466,11 @@ func newRuntimeJobs(lifecycles runtimeJobLifecycles) ([]runtimejobs.Job, error) 
 	}
 	if lifecycles.haReadiness != nil {
 		if err := add("ha-readiness", lifecycles.haReadiness); err != nil {
+			return nil, err
+		}
+	}
+	if lifecycles.deviceWriteMetrics != nil {
+		if err := add("device-write-metrics", lifecycles.deviceWriteMetrics); err != nil {
 			return nil, err
 		}
 	}

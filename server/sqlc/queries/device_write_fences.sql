@@ -287,3 +287,24 @@ WHERE s.organization_id=$1 AND s.device_id=$2 AND s.attempt_id=$3
 -- name: ListDeviceWriteAttemptsForQueueMessage :many
 SELECT * FROM device_write_attempt WHERE queue_message_id=$1
 ORDER BY created_at,attempt_id;
+
+-- name: SummarizeBlockingDeviceWrites :many
+-- Runtime metrics snapshot across organizations. Returns only fixed labels,
+-- counts and ages; never device, attempt or organization identifiers.
+SELECT 'attempt'::text AS layer,a.status::text AS state,a.command_type::text AS command,count(*)::bigint AS records,
+  EXTRACT(EPOCH FROM clock_timestamp()-min(a.created_at))::float8 AS oldest_age_seconds
+FROM device_write_attempt a WHERE a.status IN ('running','unknown') AND a.operation_kind='mutation'
+GROUP BY a.status,a.command_type
+UNION ALL
+SELECT 'pool_removal'::text,t.state::text,o.kind::text,count(*)::bigint,EXTRACT(EPOCH FROM clock_timestamp()-min(t.updated_at))::float8
+FROM pool_configuration_operation o JOIN pool_configuration_operation_target t USING(operation_id)
+WHERE o.kind IN ('clear','unassign') AND t.state IN ('pending','applying','uncertain')
+GROUP BY t.state,o.kind
+UNION ALL
+SELECT 'pool_removal'::text,l.state::text,'lifecycle'::text,count(*)::bigint,EXTRACT(EPOCH FROM clock_timestamp()-min(l.created_at))::float8
+FROM pool_lifecycle_transition l WHERE l.configuration_id IS NULL AND l.target_id>0 AND l.state IN ('ready','applying','uncertain')
+GROUP BY l.state
+UNION ALL
+SELECT 'mining_group_workflow'::text,g.status::text,g.operation_kind::text,count(*)::bigint,EXTRACT(EPOCH FROM clock_timestamp()-min(g.updated_at))::float8
+FROM container_mining_group_state g WHERE g.status IN ('pending','applying','blocked')
+GROUP BY g.status,g.operation_kind;

@@ -3020,6 +3020,9 @@ type Querier interface {
 	// collection. The function groups by exact source time and supplies explicit
 	// board/time filters before Timescale decompresses batches, including generic plans.
 	StampHashboardTopology(ctx context.Context, arg StampHashboardTopologyParams) error
+	// Runtime metrics snapshot across organizations. Returns only fixed labels,
+	// counts and ages; never device, attempt or organization identifiers.
+	SummarizeBlockingDeviceWrites(ctx context.Context) ([]SummarizeBlockingDeviceWritesRow, error)
 	// Newer policy replaces older unclaimed applies. A clear retains sibling clears
 	// until verified success covers them; it still cancels older pending applies.
 	SupersedeContainerPoolLifecycleTransitions(ctx context.Context, arg SupersedeContainerPoolLifecycleTransitionsParams) error

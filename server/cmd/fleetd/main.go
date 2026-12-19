@@ -608,6 +608,19 @@ func start(config *Config) (result error) {
 		return fmt.Errorf("create command metrics: %w", err)
 	}
 	executionService.WithOperationalMetrics(commandMetrics)
+	deviceWriteMetrics, err := runtimeMetrics.NewDeviceWriteMetrics()
+	if err != nil {
+		return fmt.Errorf("create device write metrics: %w", err)
+	}
+	devicewrite.SetMetrics(deviceWriteMetrics)
+	var deviceWriteBlocking runtimejobs.Lifecycle
+	if config.RuntimeMetrics.Enabled {
+		sampler := devicewrite.NewBlockingSampler(db.NewFailoverResettingQuerier(db.NewRetryDB(conn)))
+		if err := deviceWriteMetrics.ObserveBlocking(sampler.Snapshot); err != nil {
+			return fmt.Errorf("observe device write blocking: %w", err)
+		}
+		deviceWriteBlocking = newBackgroundLoop(func(ctx context.Context) { sampler.Run(ctx, time.Minute) })
+	}
 
 	statusService := commandDomain.NewStatusService(conn, dbMessageQueue)
 	commandSvc := commandDomain.NewService(&config.Command, conn, executionService, dbMessageQueue, statusService, encryptSvc, filesService, deviceStore, userStore, authSvc, telemetryService, pluginService, activitySvc)
@@ -904,6 +917,7 @@ func start(config *Config) (result error) {
 		fleetNodeFailover:         newBackgroundLoop(fleetNodeHASvc.Run),
 		systemMonitoring:          systemMonitoring,
 		haReadiness:               haReadiness,
+		deviceWriteMetrics:        deviceWriteBlocking,
 		releaseChecker:            releaseCheckerJob,
 		hostedReporting:           newBackgroundLoop(hostedaccountsDomain.NewReportingJobs(hostedaccountsSvc, alertsDeliverer).Run),
 	})

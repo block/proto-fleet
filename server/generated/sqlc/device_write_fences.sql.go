@@ -988,3 +988,62 @@ func (q *Queries) SetLocalDeviceDeletionLockTimeout(ctx context.Context) error {
 	_, err := q.exec(ctx, q.setLocalDeviceDeletionLockTimeoutStmt, setLocalDeviceDeletionLockTimeout)
 	return err
 }
+
+const summarizeBlockingDeviceWrites = `-- name: SummarizeBlockingDeviceWrites :many
+SELECT 'attempt'::text AS layer,a.status::text AS state,a.command_type::text AS command,count(*)::bigint AS records,
+  EXTRACT(EPOCH FROM clock_timestamp()-min(a.created_at))::float8 AS oldest_age_seconds
+FROM device_write_attempt a WHERE a.status IN ('running','unknown') AND a.operation_kind='mutation'
+GROUP BY a.status,a.command_type
+UNION ALL
+SELECT 'pool_removal'::text,t.state::text,o.kind::text,count(*)::bigint,EXTRACT(EPOCH FROM clock_timestamp()-min(t.updated_at))::float8
+FROM pool_configuration_operation o JOIN pool_configuration_operation_target t USING(operation_id)
+WHERE o.kind IN ('clear','unassign') AND t.state IN ('pending','applying','uncertain')
+GROUP BY t.state,o.kind
+UNION ALL
+SELECT 'pool_removal'::text,l.state::text,'lifecycle'::text,count(*)::bigint,EXTRACT(EPOCH FROM clock_timestamp()-min(l.created_at))::float8
+FROM pool_lifecycle_transition l WHERE l.configuration_id IS NULL AND l.target_id>0 AND l.state IN ('ready','applying','uncertain')
+GROUP BY l.state
+UNION ALL
+SELECT 'mining_group_workflow'::text,g.status::text,g.operation_kind::text,count(*)::bigint,EXTRACT(EPOCH FROM clock_timestamp()-min(g.updated_at))::float8
+FROM container_mining_group_state g WHERE g.status IN ('pending','applying','blocked')
+GROUP BY g.status,g.operation_kind
+`
+
+type SummarizeBlockingDeviceWritesRow struct {
+	Layer            string
+	State            string
+	Command          string
+	Records          int64
+	OldestAgeSeconds float64
+}
+
+// Runtime metrics snapshot across organizations. Returns only fixed labels,
+// counts and ages; never device, attempt or organization identifiers.
+func (q *Queries) SummarizeBlockingDeviceWrites(ctx context.Context) ([]SummarizeBlockingDeviceWritesRow, error) {
+	rows, err := q.query(ctx, q.summarizeBlockingDeviceWritesStmt, summarizeBlockingDeviceWrites)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SummarizeBlockingDeviceWritesRow
+	for rows.Next() {
+		var i SummarizeBlockingDeviceWritesRow
+		if err := rows.Scan(
+			&i.Layer,
+			&i.State,
+			&i.Command,
+			&i.Records,
+			&i.OldestAgeSeconds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

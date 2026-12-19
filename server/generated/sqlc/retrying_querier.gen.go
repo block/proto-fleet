@@ -13676,6 +13676,18 @@ func (q *retryingQuerier) StampHashboardTopology(ctx context.Context, arg StampH
 	})
 }
 
+func (q *retryingQuerier) SummarizeBlockingDeviceWrites(ctx context.Context) ([]SummarizeBlockingDeviceWritesRow, error) {
+	var result []SummarizeBlockingDeviceWritesRow
+	err := q.retrier.RetryQuery(ctx, "SummarizeBlockingDeviceWrites", func() error {
+		callResult, callErr := q.next.SummarizeBlockingDeviceWrites(ctx)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) SupersedeContainerPoolLifecycleTransitions(ctx context.Context, arg SupersedeContainerPoolLifecycleTransitionsParams) error {
 	return q.retrier.RetryQuery(ctx, "SupersedeContainerPoolLifecycleTransitions", func() error {
 		return q.next.SupersedeContainerPoolLifecycleTransitions(ctx, arg)
