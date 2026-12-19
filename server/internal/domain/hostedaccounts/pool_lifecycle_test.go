@@ -151,6 +151,8 @@ func TestAutomaticContainerPoolsRequireHomogeneousOwnershipWhenGroupsDisabled(t 
 			require.NoError(t, f.allocate(t, f.host, f.root, f.account.AccountID, hostedpb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, asset))
 			var pairingID uuid.UUID
 			require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT transition_id FROM pool_lifecycle_transition WHERE device_id=$1 AND reason='pairing' AND asset_kind=0`, controller).Scan(&pairingID))
+			_, err = f.db.ExecContext(t.Context(), `UPDATE container_inventory SET hashboard_inventory_complete=true WHERE device_id=$1`, controller)
+			require.NoError(t, err)
 			require.NoError(t, worker.ProcessLifecycle(t.Context(), pairingID))
 			var id uuid.UUID
 			require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT transition_id FROM pool_lifecycle_transition WHERE device_id=$1 AND reason='ownership' ORDER BY created_at DESC,transition_id DESC LIMIT 1`, controller).Scan(&id))
@@ -298,6 +300,8 @@ func TestContainerPairingKeepsCapturedPolicyAndYieldsToLaterManualAssignment(t *
 			worker := poolapplications.NewWorker(f.db, repo, reviewer, poolMinerGetter{device}, cipher)
 			var parent uuid.UUID
 			require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT transition_id FROM pool_lifecycle_transition WHERE device_id=$1 AND asset_kind=0`, controller).Scan(&parent))
+			_, err := f.db.ExecContext(t.Context(), `UPDATE container_inventory SET hashboard_inventory_complete=true WHERE device_id=$1`, controller)
+			require.NoError(t, err)
 			require.NoError(t, worker.ProcessLifecycle(t.Context(), parent))
 			var child uuid.UUID
 			require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT transition_id FROM pool_lifecycle_transition WHERE device_id=$1 AND asset_kind=7 ORDER BY asset_id LIMIT 1`, controller).Scan(&child))

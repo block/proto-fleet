@@ -174,6 +174,7 @@ func (s *Service) GetBoardAssignments(ctx context.Context, accountID string, sel
 		for i := range assignments {
 			a := &assignments[i]
 			event, hasEvent := events[AssignmentTarget{Kind: TargetInstallation, ID: a.InstallationID, DeviceID: a.DeviceID}]
+			parent, hasParent := events[AssignmentTarget{Kind: TargetDevice, ID: a.DeviceID, DeviceID: a.DeviceID}]
 			if device, visible := byDevice[a.DeviceID]; visible && device.OperationID != "" {
 				container, ok := events[AssignmentTarget{Kind: TargetDevice, ID: a.DeviceID, DeviceID: a.DeviceID}]
 				if ok && !event.CreatedAt.After(container.CreatedAt) {
@@ -188,6 +189,13 @@ func (s *Service) GetBoardAssignments(ctx context.Context, accountID string, sel
 				a.UpdatedAt = event.UpdatedAt
 				a.ConfigurationID = event.ConfigurationID.String
 				a.Name = event.ConfigurationName
+			} else if hasParent && parent.AssetKind == 0 && parent.State == "pending" && parent.ResultCode == "inventory_unavailable" && a.ConfigurationID == "" {
+				// The authorized pairing parent blocks these boards before child
+				// tasks exist. Expose preparation status, not captured defaults.
+				a.State = parent.State
+				a.ResultCode = parent.ResultCode
+				a.OperationID = parent.TransitionID.String()
+				a.UpdatedAt = parent.UpdatedAt
 			} else if device, ok := byDevice[a.DeviceID]; ok && a.ConfigurationID == "" && device.OperationID != "" {
 				// Keep the board identity for table selection; its operation
 				// retains the whole-container target for details and actions.

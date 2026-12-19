@@ -9644,6 +9644,18 @@ func (q *retryingQuerier) ListPoolImportControllerBindings(ctx context.Context, 
 	return result, err
 }
 
+func (q *retryingQuerier) ListPoolLifecycleModuleInventory(ctx context.Context, arg ListPoolLifecycleModuleInventoryParams) ([]ListPoolLifecycleModuleInventoryRow, error) {
+	var result []ListPoolLifecycleModuleInventoryRow
+	err := q.retrier.RetryQuery(ctx, "ListPoolLifecycleModuleInventory", func() error {
+		callResult, callErr := q.next.ListPoolLifecycleModuleInventory(ctx, arg)
+		if callErr == nil {
+			result = callResult
+		}
+		return callErr
+	})
+	return result, err
+}
+
 func (q *retryingQuerier) ListPoolReadbackSlots(ctx context.Context, arg ListPoolReadbackSlotsParams) ([]ListPoolReadbackSlotsRow, error) {
 	var result []ListPoolReadbackSlotsRow
 	err := q.retrier.RetryQuery(ctx, "ListPoolReadbackSlots", func() error {
