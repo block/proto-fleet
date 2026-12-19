@@ -150,10 +150,10 @@ describe("getSettingsLandingPath", () => {
   });
 });
 
-it("requires the super admin role for blocking operations", () => {
+it("requires the recovery permission for blocking operations", () => {
   const item = secondaryNavItems.find((item) => item.path === "/settings/blocking-operations")!;
   expect(item).toBeDefined();
-  expect(isNavItemAllowedByPermissions(item, [], "SUPER_ADMIN")).toBe(true);
-  expect(isNavItemAllowedByPermissions(item, ["role:manage"], "ADMIN")).toBe(false);
+  expect(isNavItemAllowedByPermissions(item, ["devicewrite:recover"])).toBe(true);
+  expect(isNavItemAllowedByPermissions(item, ["role:manage"])).toBe(false);
   expect(isNavItemAllowedByPermissions(item, [])).toBe(false);
 });

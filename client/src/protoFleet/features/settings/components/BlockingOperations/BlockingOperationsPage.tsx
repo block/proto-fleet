@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { deviceWriteRecoveryClient } from "@/protoFleet/api/clients";
 import type { BlockingOperation, PreviewClearResponse } from "@/protoFleet/api/generated/devicewrite/v1/recovery_pb";
 import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
-import { captureSession, useRole, useSessionGeneration } from "@/protoFleet/store";
+import { captureSession, useHasPermission, useSessionGeneration } from "@/protoFleet/store";
 import { Alert } from "@/shared/assets/icons";
 import Button from "@/shared/components/Button";
 import Callout from "@/shared/components/Callout";
@@ -269,8 +269,8 @@ function BlockingOperationsSession() {
 }
 
 export default function BlockingOperationsPage() {
-  const role = useRole();
+  const canRecover = useHasPermission("devicewrite:recover");
   const generation = useSessionGeneration();
-  if (role !== "SUPER_ADMIN") return <p>Only super admins can inspect or clear blocking operations.</p>;
+  if (!canRecover) return <p>You do not have permission to inspect or clear blocking operations.</p>;
   return <BlockingOperationsSession key={generation} />;
 }
