@@ -2253,6 +2253,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	if q.listDeviceSetMembersPaginatedFilteredAfterStmt, err = db.PrepareContext(ctx, listDeviceSetMembersPaginatedFilteredAfter); err != nil {
 		return nil, fmt.Errorf("error preparing query ListDeviceSetMembersPaginatedFilteredAfter: %w", err)
 	}
+	if q.listDeviceWriteAttemptsForQueueMessageStmt, err = db.PrepareContext(ctx, listDeviceWriteAttemptsForQueueMessage); err != nil {
+		return nil, fmt.Errorf("error preparing query ListDeviceWriteAttemptsForQueueMessage: %w", err)
+	}
 	if q.listDeviceWriteRecoveryCandidatesStmt, err = db.PrepareContext(ctx, listDeviceWriteRecoveryCandidates); err != nil {
 		return nil, fmt.Errorf("error preparing query ListDeviceWriteRecoveryCandidates: %w", err)
 	}
@@ -2585,6 +2588,9 @@ func Prepare(ctx context.Context, db DBTX) (*Queries, error) {
 	}
 	if q.listPoolImportControllerBindingsStmt, err = db.PrepareContext(ctx, listPoolImportControllerBindings); err != nil {
 		return nil, fmt.Errorf("error preparing query ListPoolImportControllerBindings: %w", err)
+	}
+	if q.listPoolLifecycleModuleInventoryStmt, err = db.PrepareContext(ctx, listPoolLifecycleModuleInventory); err != nil {
+		return nil, fmt.Errorf("error preparing query ListPoolLifecycleModuleInventory: %w", err)
 	}
 	if q.listPoolReadbackSlotsStmt, err = db.PrepareContext(ctx, listPoolReadbackSlots); err != nil {
 		return nil, fmt.Errorf("error preparing query ListPoolReadbackSlots: %w", err)
@@ -7860,6 +7866,11 @@ func (q *Queries) Close() error {
 			err = fmt.Errorf("error closing listDeviceSetMembersPaginatedFilteredAfterStmt: %w", cerr)
 		}
 	}
+	if q.listDeviceWriteAttemptsForQueueMessageStmt != nil {
+		if cerr := q.listDeviceWriteAttemptsForQueueMessageStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listDeviceWriteAttemptsForQueueMessageStmt: %w", cerr)
+		}
+	}
 	if q.listDeviceWriteRecoveryCandidatesStmt != nil {
 		if cerr := q.listDeviceWriteRecoveryCandidatesStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listDeviceWriteRecoveryCandidatesStmt: %w", cerr)
@@ -8413,6 +8424,11 @@ func (q *Queries) Close() error {
 	if q.listPoolImportControllerBindingsStmt != nil {
 		if cerr := q.listPoolImportControllerBindingsStmt.Close(); cerr != nil {
 			err = fmt.Errorf("error closing listPoolImportControllerBindingsStmt: %w", cerr)
+		}
+	}
+	if q.listPoolLifecycleModuleInventoryStmt != nil {
+		if cerr := q.listPoolLifecycleModuleInventoryStmt.Close(); cerr != nil {
+			err = fmt.Errorf("error closing listPoolLifecycleModuleInventoryStmt: %w", cerr)
 		}
 	}
 	if q.listPoolReadbackSlotsStmt != nil {
@@ -11787,6 +11803,7 @@ type Queries struct {
 	listDeviceSetMembersPaginatedAfterStmt                      *sql.Stmt
 	listDeviceSetMembersPaginatedFilteredStmt                   *sql.Stmt
 	listDeviceSetMembersPaginatedFilteredAfterStmt              *sql.Stmt
+	listDeviceWriteAttemptsForQueueMessageStmt                  *sql.Stmt
 	listDeviceWriteRecoveryCandidatesStmt                       *sql.Stmt
 	listDevicesBehindControllerSoftwareStmt                     *sql.Stmt
 	listEarlierCurtailmentReservationDevicesStmt                *sql.Stmt
@@ -11898,6 +11915,7 @@ type Queries struct {
 	listPoolGroupIntentsStmt                                    *sql.Stmt
 	listPoolGroupWorkStmt                                       *sql.Stmt
 	listPoolImportControllerBindingsStmt                        *sql.Stmt
+	listPoolLifecycleModuleInventoryStmt                        *sql.Stmt
 	listPoolReadbackSlotsStmt                                   *sql.Stmt
 	listPoolSelectionBoardsStmt                                 *sql.Stmt
 	listPoolSelectionModulesStmt                                *sql.Stmt
@@ -13165,6 +13183,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listDeviceSetMembersPaginatedAfterStmt:                      q.listDeviceSetMembersPaginatedAfterStmt,
 		listDeviceSetMembersPaginatedFilteredStmt:                   q.listDeviceSetMembersPaginatedFilteredStmt,
 		listDeviceSetMembersPaginatedFilteredAfterStmt:              q.listDeviceSetMembersPaginatedFilteredAfterStmt,
+		listDeviceWriteAttemptsForQueueMessageStmt:                  q.listDeviceWriteAttemptsForQueueMessageStmt,
 		listDeviceWriteRecoveryCandidatesStmt:                       q.listDeviceWriteRecoveryCandidatesStmt,
 		listDevicesBehindControllerSoftwareStmt:                     q.listDevicesBehindControllerSoftwareStmt,
 		listEarlierCurtailmentReservationDevicesStmt:                q.listEarlierCurtailmentReservationDevicesStmt,
@@ -13276,6 +13295,7 @@ func (q *Queries) WithTx(tx *sql.Tx) *Queries {
 		listPoolGroupIntentsStmt:                                    q.listPoolGroupIntentsStmt,
 		listPoolGroupWorkStmt:                                       q.listPoolGroupWorkStmt,
 		listPoolImportControllerBindingsStmt:                        q.listPoolImportControllerBindingsStmt,
+		listPoolLifecycleModuleInventoryStmt:                        q.listPoolLifecycleModuleInventoryStmt,
 		listPoolReadbackSlotsStmt:                                   q.listPoolReadbackSlotsStmt,
 		listPoolSelectionBoardsStmt:                                 q.listPoolSelectionBoardsStmt,
 		listPoolSelectionModulesStmt:                                q.listPoolSelectionModulesStmt,

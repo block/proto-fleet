@@ -7,7 +7,12 @@ import {
   PreviewClearResponseSchema,
 } from "@/protoFleet/api/generated/devicewrite/v1/recovery_pb";
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), preview: vi.fn(), clear: vi.fn(), role: "SUPER_ADMIN" }));
+const mocks = vi.hoisted(() => ({
+  list: vi.fn(),
+  preview: vi.fn(),
+  clear: vi.fn(),
+  permissions: ["devicewrite:recover"],
+}));
 vi.mock("@/protoFleet/api/clients", () => ({
   deviceWriteRecoveryClient: {
     listBlockingOperations: mocks.list,
@@ -16,7 +21,7 @@ vi.mock("@/protoFleet/api/clients", () => ({
   },
 }));
 vi.mock("@/protoFleet/store", () => ({
-  useRole: () => mocks.role,
+  useHasPermission: (key: string) => mocks.permissions.includes(key),
   useSessionGeneration: () => 0,
   captureSession: () => () => true,
 }));
@@ -38,7 +43,7 @@ const preview = create(PreviewClearResponseSchema, {
 });
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.role = "SUPER_ADMIN";
+  mocks.permissions = ["devicewrite:recover"];
   mocks.list.mockResolvedValue({ operations: [operation], nextAfterAttemptId: "" });
   mocks.preview.mockResolvedValue(preview);
   mocks.clear.mockResolvedValue({ recoveryId: "audit-1" });
@@ -71,10 +76,10 @@ it("invalidates a failed clear preview and requires another review", async () =>
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(mocks.clear).toHaveBeenCalledTimes(1);
 });
-it("does not fetch operations for other roles", async () => {
-  mocks.role = "ADMIN";
+it("does not fetch operations without the recovery permission", async () => {
+  mocks.permissions = [];
   render(<BlockingOperationsPage />);
-  expect(screen.getByText(/Only super admins/)).toBeInTheDocument();
+  expect(screen.getByText(/permission to inspect or clear/)).toBeInTheDocument();
   await waitFor(() => expect(mocks.list).not.toHaveBeenCalled());
 });
 it("removes a cleared operation and pagination when the refresh fails", async () => {

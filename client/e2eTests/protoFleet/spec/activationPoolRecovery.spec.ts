@@ -8,7 +8,21 @@ test("remove retained container intent before assigning module pools with mining
   context,
   page,
 }) => {
-  await mockClientWorkspace(context, true, { fleet: true });
+  await mockClientWorkspace(context, true, {
+    fleet: true,
+    permissions: [
+      "account:manage",
+      "fleet:read",
+      "site:read",
+      "miner:read",
+      "pool:read",
+      "miner:update_pools",
+      "miner:update_worker_names",
+      "miner:deactivate_mining_groups",
+      "miner:start_mining",
+      "miner:stop_mining",
+    ],
+  });
   const calls: { method: string; body: Record<string, unknown> }[] = [];
   let groupReads = 0;
   const miningGroups = { supported: true, enabled: true, status: "complete", observedAt: new Date().toISOString() };
@@ -159,23 +173,6 @@ test("remove retained container intent before assigning module pools with mining
       });
     }
     return route.fulfill({ json: {} });
-  });
-  await page.goto("/");
-  await page.evaluate(() => {
-    const auth = JSON.parse(localStorage.getItem("proto-fleet-auth")!);
-    auth.state.auth.permissions = [
-      "account:manage",
-      "fleet:read",
-      "site:read",
-      "miner:read",
-      "pool:read",
-      "miner:update_pools",
-      "miner:update_worker_names",
-      "miner:deactivate_mining_groups",
-      "miner:start_mining",
-      "miner:stop_mining",
-    ];
-    localStorage.setItem("proto-fleet-auth", JSON.stringify(auth));
   });
   const recovery = new ActivationPoolRecoveryPage(page);
   await recovery.verifyContainerPoolsHidden();

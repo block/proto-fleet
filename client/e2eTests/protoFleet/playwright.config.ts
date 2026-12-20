@@ -21,10 +21,12 @@ const MOCKED_SPEC_GLOBS = [
   "**/poolConfigurations.spec.ts",
   "**/poolStatus.spec.ts",
   "**/remoteNetworkSetup.spec.ts",
+  "**/sessionPermissions.spec.ts",
 ];
 const skipProjectDeps = process.env.PW_UI_NO_DEPS === "1";
 const visualOnly = process.env.PROTOFLEET_VISUAL_ONLY === "1";
 const visualBaseUrl = process.env.PROTOFLEET_VISUAL_BASE_URL?.trim();
+const mockedBaseUrl = process.env.PROTOFLEET_MOCKED_BASE_URL?.trim();
 
 /**
  * See https://playwright.dev/docs/test-configuration.
@@ -111,6 +113,7 @@ export default defineConfig({
           name: `mocked-${viewport}`,
           testMatch: MOCKED_SPEC_GLOBS,
           use: {
+            baseURL: mockedBaseUrl || testConfig.baseUrl,
             viewport: viewport === "desktop" ? { width: 1600, height: 900 } : { width: 393, height: 852 },
             isMobile: viewport === "mobile",
             storageState: { cookies: [], origins: [] },

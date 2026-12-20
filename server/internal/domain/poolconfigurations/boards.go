@@ -174,6 +174,7 @@ func (s *Service) GetBoardAssignments(ctx context.Context, accountID string, sel
 		for i := range assignments {
 			a := &assignments[i]
 			event, hasEvent := events[AssignmentTarget{Kind: TargetInstallation, ID: a.InstallationID, DeviceID: a.DeviceID}]
+			parent, hasParent := events[AssignmentTarget{Kind: TargetDevice, ID: a.DeviceID, DeviceID: a.DeviceID}]
 			if device, visible := byDevice[a.DeviceID]; visible && device.OperationID != "" {
 				container, ok := events[AssignmentTarget{Kind: TargetDevice, ID: a.DeviceID, DeviceID: a.DeviceID}]
 				if ok && !event.CreatedAt.After(container.CreatedAt) {
@@ -197,6 +198,13 @@ func (s *Service) GetBoardAssignments(ctx context.Context, accountID string, sel
 				a.UpdatedAt = device.UpdatedAt
 				a.ConfigurationID = device.ConfigurationID
 				a.Name = device.Name
+			} else if hasParent && parent.AssetKind == 0 && parent.State == "pending" && parent.ResultCode == "inventory_unavailable" && a.ConfigurationID == "" {
+				// The authorized pairing parent blocks these boards before child
+				// tasks exist. Expose preparation status, not captured defaults.
+				a.State = parent.State
+				a.ResultCode = parent.ResultCode
+				a.OperationID = parent.TransitionID.String()
+				a.UpdatedAt = parent.UpdatedAt
 			}
 		}
 		// Pending intent has no writable installation. It remains visible by

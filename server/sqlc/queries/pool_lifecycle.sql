@@ -34,6 +34,31 @@ WHERE transition_id=$1 AND state='pending';
 -- name: LinkPoolLifecycleOperation :exec
 UPDATE pool_lifecycle_transition SET operation_id=$2,state='applying',updated_at=clock_timestamp() WHERE transition_id=$1 AND state='ready';
 
+-- name: ListPoolLifecycleModuleInventory :many
+-- Missing membership is not proof of emptiness. Require all three slots from
+-- complete current inventory and reject empty slots that retain an installation.
+SELECT m.id AS module_id,
+ COALESCE(inventory.hashboard_inventory_complete AND inventory.unlocated_hashboards IN ('[]'::jsonb,'null'::jsonb)
+  AND inventory.observed_at>statement_timestamp()-INTERVAL '2 minutes'
+  AND inventory.observed_at<=statement_timestamp()+INTERVAL '5 seconds'
+  AND (sqlc.narg(inventory_since)::timestamptz IS NULL OR inventory.observed_at>=sqlc.narg(inventory_since)::timestamptz)
+  AND m.last_seen_at=inventory.observed_at AND slots.current_observation,FALSE)::boolean AS inventory_current,
+ slots.confirmed_empty::boolean AS confirmed_empty
+FROM container_module m JOIN container_tank t ON t.id=m.tank_id
+JOIN device d ON d.id=t.device_id
+LEFT JOIN container_inventory inventory ON inventory.device_id=d.id AND inventory.org_id=d.org_id
+CROSS JOIN LATERAL (
+ SELECT count(*)=3 AND COALESCE(bool_and(s.observed_at=inventory.observed_at
+  AND s.unavailable_reason='' AND s.occupancy IN ('empty','occupied')
+  AND (s.occupancy<>'empty' OR (s.hashboard_id IS NULL AND NOT EXISTS (
+   SELECT 1 FROM hashboard_installation i WHERE i.module_id=m.id AND i.position=s.position AND i.removed_at IS NULL
+  )))),FALSE) AS current_observation,
+ count(*)=3 AND COALESCE(bool_and(s.occupancy='empty' AND s.hashboard_id IS NULL),FALSE) AS confirmed_empty
+ FROM hashboard_slot s WHERE s.module_id=m.id
+) slots
+WHERE d.org_id=$1 AND d.id=$2 AND d.deleted_at IS NULL AND t.present AND m.retired_at IS NULL
+ORDER BY m.id;
+
 -- name: CreatePoolLifecycleBoardTransition :exec
 INSERT INTO pool_lifecycle_transition(organization_id,device_id,asset_kind,asset_id,owner_account_id,allocation_revision,reason,pairing_cycle_id,configuration_id,revision_id,created_at)
 SELECT p.organization_id,p.device_id,7,sqlc.arg(asset_id)::bigint,sqlc.arg(owner_account_id)::bigint,sqlc.arg(allocation_revision)::bigint,'pairing',
@@ -152,7 +177,11 @@ LEFT JOIN pool_configuration c ON c.organization_id=l.organization_id AND c.conf
 LEFT JOIN hashboard_installation i ON l.asset_kind=7 AND i.hashboard_id=l.asset_id AND i.device_id=l.device_id AND i.removed_at IS NULL
 LEFT JOIN hosted_account_asset owner ON owner.organization_id=l.organization_id AND owner.kind=l.asset_kind AND owner.asset_id=l.asset_id
 WHERE l.organization_id=sqlc.arg(organization_id) AND l.owner_account_id=sqlc.arg(owner_account_id)::bigint
- AND (l.device_id=ANY(sqlc.arg(device_ids)::bigint[]) OR i.id=ANY(sqlc.arg(installation_ids)::bigint[]))
+ AND (l.device_id=ANY(sqlc.arg(device_ids)::bigint[]) OR i.id=ANY(sqlc.arg(installation_ids)::bigint[])
+  OR (l.asset_kind=0 AND l.reason='pairing' AND l.state='pending' AND l.result_code='inventory_unavailable'
+   AND EXISTS(SELECT 1 FROM pool_pairing_cycle cycle WHERE cycle.device_id=l.device_id AND cycle.cycle_id=l.pairing_cycle_id)
+   AND EXISTS(SELECT 1 FROM hashboard_installation selected WHERE selected.device_id=l.device_id
+    AND selected.removed_at IS NULL AND selected.id=ANY(sqlc.arg(installation_ids)::bigint[]))))
  AND l.state<>'superseded' AND (l.asset_kind<>0 OR l.state IN ('pending','deferred'))
  AND (l.asset_kind<>7 OR l.target_id>0 OR i.id IS NOT NULL)
  AND COALESCE(owner.subclient_id,owner.client_id,0)=l.owner_account_id AND COALESCE(owner.revision,0)=l.allocation_revision

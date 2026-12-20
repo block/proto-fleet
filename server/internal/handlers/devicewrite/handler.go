@@ -8,10 +8,11 @@ import (
 	pb "github.com/block/proto-fleet/server/generated/grpc/devicewrite/v1"
 	"github.com/block/proto-fleet/server/generated/grpc/devicewrite/v1/devicewritev1connect"
 	"github.com/block/proto-fleet/server/generated/sqlc"
-	"github.com/block/proto-fleet/server/internal/domain/auth"
+	"github.com/block/proto-fleet/server/internal/domain/authz"
 	domain "github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/session"
+	"github.com/block/proto-fleet/server/internal/handlers/middleware"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -25,12 +26,12 @@ func NewHandler(service *domain.Service) *Handler { return &Handler{service: ser
 func requireOperator(ctx context.Context) (*session.Info, error) {
 	info, err := session.GetInfo(ctx)
 	if err != nil {
-		return nil, fleeterror.NewUnauthenticatedError("sign in as a super admin to inspect or clear blocking operations")
+		return nil, fleeterror.NewUnauthenticatedError("sign in to inspect or clear blocking operations")
 	}
-	if info.Role != auth.SuperAdminRoleName || info.AuthMethod != session.AuthMethodSession || info.Actor != "" || info.UserID <= 0 || info.SessionDatabaseID <= 0 {
-		return nil, fleeterror.NewForbiddenError("only a signed-in super admin can inspect or clear blocking operations")
+	if info.AuthMethod != session.AuthMethodSession || info.Actor != "" || info.UserID <= 0 || info.SessionDatabaseID <= 0 {
+		return nil, fleeterror.NewForbiddenError("only a signed-in user can inspect or clear blocking operations")
 	}
-	return info, nil
+	return middleware.RequireOrgWidePermission(ctx, authz.PermDeviceWriteRecover)
 }
 
 func (h *Handler) ListBlockingOperations(ctx context.Context, req *connect.Request[pb.ListBlockingOperationsRequest]) (*connect.Response[pb.ListBlockingOperationsResponse], error) {

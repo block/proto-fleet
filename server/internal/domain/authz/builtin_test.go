@@ -113,3 +113,12 @@ func permissionSet(keys []string) map[string]bool {
 	}
 	return out
 }
+
+func TestBuiltinRoles_RecoveryRequiresExplicitGrant(t *testing.T) {
+	for _, key := range []BuiltinKey{BuiltinKeyAdmin, BuiltinKeyFieldTech, BuiltinKeySuperAdmin} {
+		got := permissionSet(builtinRoleByKey(t, key).SeedPermissions)["devicewrite:recover"]
+		if got != (key == BuiltinKeySuperAdmin) {
+			t.Errorf("unexpected recovery permission for %s: %v", key, got)
+		}
+	}
+}

@@ -149,3 +149,15 @@ describe("dependencyGaps", () => {
     expect(gaps.chooseOneOf).toEqual([]);
   });
 });
+
+it("shows recovery permission in the role editor", () => {
+  const recovery = {
+    key: "devicewrite:recover",
+    description: "Inspect and clear blocking operations.",
+    resource: "devicewrite",
+  };
+  expect(buildPermissionGroups([recovery])).toEqual([
+    { resource: "admin", label: "Administration", entries: [recovery] },
+  ]);
+  expect(requiredReadsFor(recovery.key, [recovery])).toEqual([]);
+});

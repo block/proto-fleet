@@ -13,6 +13,7 @@ import type { ProtoFleetRouteHandle } from "@/protoFleet/routing/routeHandle";
 import { useCheckAuthentication, useIsActionBarVisible } from "@/protoFleet/store";
 import { useDeviceTheme, useSetDeviceTheme, useTheme } from "@/protoFleet/store";
 import { fleetDownReturnPath, redirectFromFleetDown } from "@/protoFleet/utils/fleetDownRedirect";
+import Button from "@/shared/components/Button";
 import ErrorBoundary from "@/shared/components/ErrorBoundary";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import { useApplyTheme } from "@/shared/features/preferences";
@@ -102,7 +103,7 @@ const App = ({ children, fullscreen }: AppProps) => {
     [matches],
   );
 
-  const { loading, hasAccess } = useCheckAuthentication(requireAuth);
+  const { loading, hasAccess, permissionsError, retryPermissions } = useCheckAuthentication(requireAuth);
 
   const isActionBarVisible = useIsActionBarVisible();
 
@@ -118,6 +119,17 @@ const App = ({ children, fullscreen }: AppProps) => {
   // ============================================================================
   // LOADING STATE
   // ============================================================================
+  if (requireAuth && permissionsError) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4">
+        <p role="alert">Could not refresh your permissions.</p>
+        <Button variant="primary" onClick={retryPermissions}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+
   if (showLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center">

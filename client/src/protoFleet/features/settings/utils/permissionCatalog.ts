@@ -45,6 +45,7 @@ const RESOURCE_TO_GROUP: Record<string, string> = {
   apikey: "admin",
   user: "admin",
   role: "admin",
+  devicewrite: "admin",
   account: "admin",
 };
 

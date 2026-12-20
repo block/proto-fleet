@@ -65,9 +65,13 @@ func (s *PoolService) poolEquipmentAccess(ctx context.Context, q sqlc.Querier, s
 	}
 	deviceID := targets[0].DeviceID
 	var installationIDs []int64
+	wholeDevice := false
 	for _, target := range targets {
 		if target.ID <= 0 || deviceID <= 0 || target.DeviceID != deviceID || (target.Kind != poolconfigurations.TargetDevice && target.Kind != poolconfigurations.TargetInstallation) || (target.Kind == poolconfigurations.TargetDevice && target.ID != deviceID) {
 			return nil, fleeterror.NewInvalidArgumentError("invalid pool assignment target")
+		}
+		if target.Kind == poolconfigurations.TargetDevice {
+			wholeDevice = true
 		}
 		if target.Kind == poolconfigurations.TargetInstallation {
 			installationIDs = append(installationIDs, target.ID)
@@ -144,6 +148,25 @@ func (s *PoolService) poolEquipmentAccess(ctx context.Context, q sqlc.Querier, s
 		access.owners, err = q.ListPoolEquipmentModuleOwners(ctx, sqlc.ListPoolEquipmentModuleOwnersParams{OrgID: scope.OrganizationID, ID: deviceID})
 		if err != nil {
 			return nil, accessError(err)
+		}
+		if wholeDevice {
+			modules, err := q.ListPoolLifecycleModuleInventory(ctx, sqlc.ListPoolLifecycleModuleInventoryParams{OrgID: scope.OrganizationID, ID: deviceID})
+			if err != nil {
+				return nil, accessError(err)
+			}
+			empty := make(map[int64]bool, len(modules))
+			for _, module := range modules {
+				empty[module.ModuleID] = module.InventoryCurrent && module.ConfirmedEmpty
+			}
+			// A missing membership is acceptable only for a confirmed empty
+			// module. Retain every populated or unconfirmed ownership row.
+			owners := access.owners[:0]
+			for _, owner := range access.owners {
+				if !empty[owner.AssetID] {
+					owners = append(owners, owner)
+				}
+			}
+			access.owners = owners
 		}
 		for _, owner := range access.owners {
 			key := [2]int64{owner.AssetID, owner.HashboardID}

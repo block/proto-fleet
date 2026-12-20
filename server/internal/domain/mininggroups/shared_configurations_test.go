@@ -85,8 +85,60 @@ func TestSharedBoardConfigurationAssignmentAndEdit(t *testing.T) {
 		require.NoError(t, err)
 		return saved
 	}
+	checkedControllerScope := false
 	apply := func(saved poolconfigurations.ReviewedSave) {
 		require.NoError(t, f.service.ExecutePoolConfiguration(ctx, info.OrganizationID, saved.Operation.ID, f.target.DeviceID))
+		assignments, err := service.GetBoardAssignments(ctx, "", poolconfigurations.BoardSelection{ModuleIDs: []int64{module}})
+		require.NoError(t, err)
+		var targets []poolconfigurations.AssignmentTarget
+		selected := make(map[int64]bool)
+		for _, target := range saved.Operation.Targets {
+			selected[target.ID] = true
+		}
+		for _, assignment := range assignments.Assignments {
+			targets = append(targets, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: assignment.InstallationID})
+		}
+		readings, err := service.ReadDevicePools(ctx, "", targets)
+		require.NoError(t, err)
+		require.Len(t, readings, 2)
+		for i, reading := range readings {
+			if selected[targets[i].ID] {
+				require.Equal(t, "applying", assignments.Assignments[i].State)
+			} else {
+				require.Empty(t, reading.ResultCode, "a sibling's pool update must not override this board's status")
+				require.Equal(t, "verified", reading.State)
+				checked, err := service.CheckConfiguration(ctx, "", reading.ConfigurationID, targets[i])
+				require.NoError(t, err)
+				require.Empty(t, checked.ResultCode)
+				require.Equal(t, "verified", checked.State)
+			}
+		}
+		require.Error(t, devicewrite.RequireNoConflictingPoolWrites(ctx, sqlc.New(f.conn), info.OrganizationID, f.target.DeviceID), "status reads must preserve controller write protection")
+		if len(selected) == 1 && !checkedControllerScope {
+			checkedControllerScope = true
+			journal := f.state(t)
+			for _, scenario := range []struct{ kind, attemptStatus, expected string }{
+				{"activate", "running", "update_in_progress"},
+				{"deactivate", "running", "update_in_progress"},
+				{"pools", "unknown", "write_uncertain"},
+			} {
+				_, err := f.conn.ExecContext(ctx, `UPDATE container_mining_group_state SET operation_kind=$2 WHERE device_id=$1`, f.target.DeviceID, scenario.kind)
+				require.NoError(t, err)
+				_, err = f.conn.ExecContext(ctx, `UPDATE device_write_attempt SET status=$2,finished_at=CASE WHEN $2='running' THEN NULL ELSE clock_timestamp() END WHERE attempt_id=$1`, journal.AttemptID.UUID, scenario.attemptStatus)
+				require.NoError(t, err)
+				readings, err := service.ReadDevicePools(ctx, "", targets)
+				require.NoError(t, err)
+				for i, reading := range readings {
+					if !selected[targets[i].ID] {
+						require.Equal(t, scenario.expected, reading.ResultCode, "controller-wide work must remain visible on sibling boards")
+					}
+				}
+			}
+			_, err := f.conn.ExecContext(ctx, `UPDATE container_mining_group_state SET operation_kind='pools' WHERE device_id=$1`, f.target.DeviceID)
+			require.NoError(t, err)
+			_, err = f.conn.ExecContext(ctx, `UPDATE device_write_attempt SET status='running',finished_at=NULL WHERE attempt_id=$1`, journal.AttemptID.UUID)
+			require.NoError(t, err)
+		}
 		for i := 0; i < 20 && active(f.state(t).Status); i++ {
 			require.NoError(t, f.service.Reconcile(ctx, info.OrganizationID, f.target.DeviceID, f.target.DeviceIdentifier))
 		}
