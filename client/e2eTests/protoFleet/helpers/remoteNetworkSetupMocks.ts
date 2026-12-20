@@ -1,8 +1,8 @@
 import type { BrowserContext, Route } from "@playwright/test";
-import { fulfillSessionPermissions } from "./sessionPermissionsMock";
 
 export async function mockRemoteNetworkSetup(context: BrowserContext) {
-  await context.addInitScript(() => {
+  const permissions = ["miner:pair", "fleetnode:read", "fleetnode:manage"];
+  await context.addInitScript((permissions) => {
     localStorage.setItem(
       "proto-fleet-auth",
       JSON.stringify({
@@ -13,14 +13,14 @@ export async function mockRemoteNetworkSetup(context: BrowserContext) {
             isAuthenticated: true,
             username: "setup-operator",
             role: "Admin",
-            permissions: ["miner:pair", "fleetnode:read", "fleetnode:manage"],
+            permissions,
             permissionsScope: "org",
           },
         },
         version: 0,
       }),
     );
-  });
+  }, permissions);
 
   const unexpected: string[] = [];
   const fulfill = (route: Route, data: unknown) =>
@@ -31,7 +31,7 @@ export async function mockRemoteNetworkSetup(context: BrowserContext) {
     const method = path.split("/").pop();
     switch (method) {
       case "GetSessionPermissions":
-        return fulfillSessionPermissions(route);
+        return fulfill(route, { permissions });
       case "GetFleetInitStatus":
         return fulfill(route, { status: { adminCreated: true } });
       case "GetFleetOnboardingStatus":
