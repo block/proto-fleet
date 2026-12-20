@@ -115,6 +115,9 @@ func TestRePairingDiscardsPreviousCyclePoolWork(t *testing.T) {
 					require.NoError(t, err)
 					require.Equal(t, "superseded", retired.State)
 				}
+				if container {
+					publishPairingEvidence(t, f, controller, "0 seconds")
+				}
 				require.NoError(t, worker.ProcessLifecycle(ctx, current))
 				if container {
 					current = latest(7)

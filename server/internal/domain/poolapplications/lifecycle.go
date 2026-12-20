@@ -279,7 +279,9 @@ func (w *Worker) resolveLifecycle(ctx context.Context, id uuid.UUID) (sqlc.GetPo
 			if err := q.LockHostedAccountAssetInventory(ctx, []int64{row.DeviceID}); err != nil {
 				return row, err
 			}
-			modules, err := q.ListPoolLifecycleModuleInventory(ctx, sqlc.ListPoolLifecycleModuleInventoryParams{OrgID: row.OrganizationID, ID: row.DeviceID})
+			// A fresh snapshot from before pairing cannot prove that a module
+			// is still empty in this cycle. Wait for an observation after pairing.
+			modules, err := q.ListPoolLifecycleModuleInventory(ctx, sqlc.ListPoolLifecycleModuleInventoryParams{OrgID: row.OrganizationID, ID: row.DeviceID, InventorySince: sql.NullTime{Time: row.CreatedAt, Valid: true}})
 			if err != nil {
 				return row, err
 			}

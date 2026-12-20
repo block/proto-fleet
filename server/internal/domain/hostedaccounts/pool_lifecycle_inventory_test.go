@@ -59,6 +59,7 @@ func TestContainerPairingPreservesBoardOwnershipWithEmptyModules(t *testing.T) {
 	}
 	var parent uuid.UUID
 	require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT transition_id FROM pool_lifecycle_transition WHERE device_id=$1 AND asset_kind=0 AND state='pending'`, controller).Scan(&parent))
+	publishPairingEvidence(t, f, controller, "0 seconds")
 	require.NoError(t, worker.ProcessLifecycle(t.Context(), parent))
 	row, err := q.GetPoolLifecycleTransition(t.Context(), parent)
 	require.NoError(t, err)

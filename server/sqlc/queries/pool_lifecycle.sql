@@ -39,8 +39,9 @@ UPDATE pool_lifecycle_transition SET operation_id=$2,state='applying',updated_at
 -- complete current inventory and reject empty slots that retain an installation.
 SELECT m.id AS module_id,
  COALESCE(inventory.hashboard_inventory_complete AND inventory.unlocated_hashboards IN ('[]'::jsonb,'null'::jsonb)
-  AND inventory.observed_at>now()-INTERVAL '2 minutes'
-  AND inventory.observed_at<=now()+INTERVAL '5 seconds'
+  AND inventory.observed_at>statement_timestamp()-INTERVAL '2 minutes'
+  AND inventory.observed_at<=statement_timestamp()+INTERVAL '5 seconds'
+  AND (sqlc.narg(inventory_since)::timestamptz IS NULL OR inventory.observed_at>=sqlc.narg(inventory_since)::timestamptz)
   AND m.last_seen_at=inventory.observed_at AND slots.current_observation,FALSE)::boolean AS inventory_current,
  slots.confirmed_empty::boolean AS confirmed_empty
 FROM container_module m JOIN container_tank t ON t.id=m.tank_id

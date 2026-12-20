@@ -10,6 +10,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/poolconfigurations"
 	"github.com/block/proto-fleet/server/internal/domain/session"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -68,4 +69,44 @@ func TestPairingInventoryStatusDoesNotExposeHostParentToCustomer(t *testing.T) {
 	require.Equal(t, board, got.Assignments[0].HashboardID)
 	require.NotEqual(t, parent.String(), got.Assignments[0].OperationID)
 	require.NotEqual(t, "inventory_unavailable", got.Assignments[0].ResultCode)
+	var installation int64
+	require.NoError(t, f.db.QueryRowContext(ctx, `SELECT id FROM hashboard_installation WHERE hashboard_id=$1 AND removed_at IS NULL`, board).Scan(&installation))
+	events, err := sqlc.New(f.db).ListVisiblePoolLifecycleTransitions(ctx, sqlc.ListVisiblePoolLifecycleTransitionsParams{OrganizationID: f.org, OwnerAccountID: f.account.ID, InstallationIds: []int64{installation}})
+	require.NoError(t, err)
+	require.NotEmpty(t, events, "the customer ownership event must be visible")
+	for _, event := range events {
+		require.NotEqual(t, parent, event.TransitionID, "customer query must exclude the host parent before display precedence applies")
+	}
+}
+
+func TestPairingInventoryStatusPreservesWholeContainerOperation(t *testing.T) {
+	f, _, _, repo, captured, module, controller, emptyModule, _ := newContainerPairingInventoryFixture(t, true)
+	ctx := authn.SetInfo(t.Context(), &session.Info{UserID: f.host, OrganizationID: f.org, AuthMethod: session.AuthMethodSession})
+	_, err := f.db.ExecContext(ctx, `UPDATE container_module SET retired_at=clock_timestamp() WHERE id=$1`, emptyModule)
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(ctx, `UPDATE container_mining_group_state SET observed='{"supported":true,"enabled":false}',observed_at=clock_timestamp() WHERE device_id=$1`, controller)
+	require.NoError(t, err)
+	op, err := db.WithTransaction(ctx, f.db, func(q sqlc.Querier) (poolconfigurations.Operation, error) {
+		return repo.Assign(ctx, q, poolconfigurations.Scope{OrganizationID: f.org}, f.host, captured.ID, captured.RevisionID, []poolconfigurations.AssignmentChange{{Target: poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetDevice, ID: controller, DeviceID: controller}}})
+	})
+	require.NoError(t, err)
+	_, err = f.db.ExecContext(ctx, `UPDATE pool_configuration_operation_target SET state='uncertain',result_code='write_uncertain' WHERE operation_id=$1`, op.ID)
+	require.NoError(t, err)
+	q := sqlc.New(f.db)
+	for _, status := range []sqlc.PairingStatusEnum{sqlc.PairingStatusEnumUNPAIRED, sqlc.PairingStatusEnumPAIRED} {
+		_, err := q.UpsertDevicePairing(ctx, sqlc.UpsertDevicePairingParams{DeviceID: controller, PairingStatus: status})
+		require.NoError(t, err)
+	}
+	var parent uuid.UUID
+	require.NoError(t, f.db.QueryRowContext(ctx, `SELECT transition_id FROM pool_lifecycle_transition WHERE device_id=$1 AND asset_kind=0 AND state='pending'`, controller).Scan(&parent))
+	require.NoError(t, q.DeferPoolLifecycleTransition(ctx, sqlc.DeferPoolLifecycleTransitionParams{TransitionID: parent, ResultCode: "inventory_unavailable"}))
+	service := poolconfigurations.NewService(f.db, repo, f.pools, nil)
+	got, err := service.GetBoardAssignments(ctx, "", poolconfigurations.BoardSelection{ModuleIDs: []int64{module}})
+	require.NoError(t, err)
+	require.Len(t, got.Assignments, 3)
+	for _, assignment := range got.Assignments {
+		require.Equal(t, op.ID, assignment.OperationID, "waiting parent must not hide the retained whole-container write")
+		require.Equal(t, "write_uncertain", assignment.ResultCode)
+		require.Equal(t, "uncertain", assignment.State)
+	}
 }

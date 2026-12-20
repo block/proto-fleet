@@ -2,6 +2,7 @@ package mininggroups
 
 import (
 	"testing"
+	"time"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/poolapplications"
@@ -36,6 +37,9 @@ func TestPairingCycleEndsBoardWorkflowWithoutDiscardingUnresolvedWrites(t *testi
 				}
 			}
 			pair()
+			_, err = q.AdvanceContainerInventory(ctx, sqlc.AdvanceContainerInventoryParams{DeviceIdentifier: f.target.DeviceIdentifier, ObservedAt: time.Now().UTC()})
+			require.NoError(t, err)
+			publishSharedBoardInventory(t, ctx, f)
 			_, err = f.conn.ExecContext(ctx, `UPDATE container_inventory SET hashboard_inventory_complete=true WHERE device_id=$1`, f.target.DeviceID)
 			require.NoError(t, err)
 			worker := poolapplications.NewWorker(f.conn, repo, reviewer, guarded, f.service.secrets).WithBoardApplications(f.service)

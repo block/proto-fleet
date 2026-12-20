@@ -397,8 +397,9 @@ func (q *Queries) ListPendingPoolLifecycleTransitions(ctx context.Context) ([]Po
 const listPoolLifecycleModuleInventory = `-- name: ListPoolLifecycleModuleInventory :many
 SELECT m.id AS module_id,
  COALESCE(inventory.hashboard_inventory_complete AND inventory.unlocated_hashboards IN ('[]'::jsonb,'null'::jsonb)
-  AND inventory.observed_at>now()-INTERVAL '2 minutes'
-  AND inventory.observed_at<=now()+INTERVAL '5 seconds'
+  AND inventory.observed_at>statement_timestamp()-INTERVAL '2 minutes'
+  AND inventory.observed_at<=statement_timestamp()+INTERVAL '5 seconds'
+  AND ($3::timestamptz IS NULL OR inventory.observed_at>=$3::timestamptz)
   AND m.last_seen_at=inventory.observed_at AND slots.current_observation,FALSE)::boolean AS inventory_current,
  slots.confirmed_empty::boolean AS confirmed_empty
 FROM container_module m JOIN container_tank t ON t.id=m.tank_id
@@ -418,8 +419,9 @@ ORDER BY m.id
 `
 
 type ListPoolLifecycleModuleInventoryParams struct {
-	OrgID int64
-	ID    int64
+	OrgID          int64
+	ID             int64
+	InventorySince sql.NullTime
 }
 
 type ListPoolLifecycleModuleInventoryRow struct {
@@ -431,7 +433,7 @@ type ListPoolLifecycleModuleInventoryRow struct {
 // Missing membership is not proof of emptiness. Require all three slots from
 // complete current inventory and reject empty slots that retain an installation.
 func (q *Queries) ListPoolLifecycleModuleInventory(ctx context.Context, arg ListPoolLifecycleModuleInventoryParams) ([]ListPoolLifecycleModuleInventoryRow, error) {
-	rows, err := q.query(ctx, q.listPoolLifecycleModuleInventoryStmt, listPoolLifecycleModuleInventory, arg.OrgID, arg.ID)
+	rows, err := q.query(ctx, q.listPoolLifecycleModuleInventoryStmt, listPoolLifecycleModuleInventory, arg.OrgID, arg.ID, arg.InventorySince)
 	if err != nil {
 		return nil, err
 	}
