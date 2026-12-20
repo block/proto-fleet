@@ -184,7 +184,7 @@ jobs:
         id: run_codex
         timeout-minutes: ${{ fromJSON(needs.select-cases.outputs.timeout_minutes) }}
         continue-on-error: true
-        uses: openai/codex-action@v1.14
+        uses: openai/codex-action@v1.15
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           model: ${{ env.CODEX_MODEL }}
