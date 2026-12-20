@@ -271,7 +271,7 @@ export const ClearBlockingOperationResponseSchema: GenMessage<ClearBlockingOpera
   messageDesc(file_devicewrite_v1_recovery, 7);
 
 /**
- * Only SUPER_ADMIN browser sessions can use this organization-scoped service.
+ * Requires organization-wide devicewrite:recover permission and a browser session.
  * Clear records risk acceptance. It does not certify termination or cancel device work.
  *
  * @generated from service devicewrite.v1.DeviceWriteRecoveryService

@@ -195,10 +195,24 @@ operator attests to external evidence; the command verifies its binding to the
 database record, not the truth of external runtime or hardware receipts. Do not
 use it unless the operator can establish all the required facts.
 
-## Live super-admin override
+## Live recovery override
 
-In ProtoFleet, open **Settings → Blocking operations**. Only signed-in
-`SUPER_ADMIN` users can inspect or clear operations. API keys cannot use this flow.
+In ProtoFleet, open **Settings → Blocking operations**. Signed-in users need
+organization-wide `devicewrite:recover` permission to inspect or clear operations.
+API keys and internal actors cannot use this flow.
+
+Startup reconciliation adds this permission to built-in owners. To grant access
+to a custom role, select the recovery permission under **Administration** in the
+role editor. Role names do not grant access. Existing custom roles need an explicit
+grant; startup does not change them.
+
+This upgrade invalidates pending team invitations sent by built-in owners.
+The new permission changes the owner's role revision, which invalidates each
+invitation's saved authority. Owners must reissue those invitations after the
+upgrade. Adding this permission to a custom role also invalidates pending team
+invitations that depend on that role. A browser session refreshes its permissions
+before it displays protected pages after a reload.
+
 The list includes unresolved physical attempts and completed pool clears that
 still need verification recovery. It includes retired devices with retained work.
 

@@ -226,7 +226,7 @@ func (s *Service) AuthenticateUser(ctx context.Context, req *authv1.Authenticate
 			LastLoginAt:            toTimestampProto(loginTime),
 			Role:                   roleName,
 			RequiresPasswordChange: user.RequiresPasswordChange,
-			Permissions:            eff.Keys(),
+			Permissions:            eff.ClientKeys(),
 		},
 	}, cookie, nil
 }

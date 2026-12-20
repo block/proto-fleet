@@ -22,6 +22,10 @@ service AuthService {
 
     rpc GetUserAuditInfo(GetUserAuditInfoRequest) returns (GetUserAuditInfoResponse);
 
+    // Return current UI permissions for the authenticated browser session.
+    // Does not create or replace the session.
+    rpc GetSessionPermissions(GetSessionPermissionsRequest) returns (GetSessionPermissionsResponse);
+
     // CreateUser creates a new user account with a system-generated temporary password (Super Admin only)
     // The temporary password is only returned once and must be shared with the new user
     rpc CreateUser(CreateUserRequest) returns (CreateUserResponse);
@@ -230,4 +234,11 @@ enum UserManagementErrorCode {
     USER_MANAGEMENT_ERROR_CODE_UNAUTHORIZED = 1;
     USER_MANAGEMENT_ERROR_CODE_USERNAME_EXISTS = 2;
     USER_MANAGEMENT_ERROR_CODE_CANNOT_DEACTIVATE_SELF = 3;
+}
+
+message GetSessionPermissionsRequest {}
+
+message GetSessionPermissionsResponse {
+    // Default organization permissions. Recovery requires organization-wide access.
+    repeated string permissions = 1;
 }

@@ -400,6 +400,17 @@ func TestAuthInterceptor_UpdateUserRoleRejectsApiKeyAuth(t *testing.T) {
 	assert.Equal(t, connect.CodePermissionDenied, fleetErr.GRPCCode)
 }
 
+func TestAuthInterceptor_GetSessionPermissionsRejectsAPIKey(t *testing.T) {
+	interceptor := NewAuthInterceptor(nil, nil, nil, nil, nil, nil, nil, SessionOnlyProcedures, FleetNodeAuthenticatedProcedures)
+	header := http.Header{}
+	header.Set("Authorization", "Bearer fleet_test_some_key")
+	_, err := interceptor.authenticate(context.Background(), authv1connect.AuthServiceGetSessionPermissionsProcedure, header)
+	require.Error(t, err)
+	var fleetErr fleeterror.FleetError
+	require.ErrorAs(t, err, &fleetErr)
+	assert.Equal(t, connect.CodePermissionDenied, fleetErr.GRPCCode)
+}
+
 func TestWorkerNameBatchAuthorizationRequiresSessionAndRedactsPasswords(t *testing.T) {
 	procedure := poolconfigurationsv1connect.PoolConfigurationServiceAuthorizeWorkerNameReviewsProcedure
 	assert.Contains(t, SessionOnlyProcedures, procedure)

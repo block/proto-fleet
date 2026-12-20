@@ -12,8 +12,9 @@ export const poolStatusMiners = [
 
 /** All RPCs are intercepted. No backend or miner state is changed. */
 export async function mockPoolStatuses(context: BrowserContext) {
+  const permissions = ["fleet:read", "site:read", "miner:read", "pool:read", "miner:update_pools"];
   await context.addInitScript(
-    (columns) => {
+    ({ columns, permissions }) => {
       localStorage.setItem(
         "proto-fleet-auth",
         JSON.stringify({
@@ -25,7 +26,7 @@ export async function mockPoolStatuses(context: BrowserContext) {
               username: "pool-status-test",
               role: "Admin",
               permissionsScope: "org",
-              permissions: ["fleet:read", "site:read", "miner:read", "pool:read", "miner:update_pools"],
+              permissions,
             },
           },
           version: 0,
@@ -38,9 +39,9 @@ export async function mockPoolStatuses(context: BrowserContext) {
         }),
       );
     },
-    [...configurableMinerColumns],
+    { columns: [...configurableMinerColumns], permissions },
   );
-  const workspace = await mockClientWorkspace(context, true, { fleet: true });
+  const workspace = await mockClientWorkspace(context, true, { fleet: true, permissions });
   const readings: { targets: { kind: string; targetId: string }[] }[] = [];
   let completed = false;
   const assignments = () =>

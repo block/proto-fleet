@@ -100,6 +100,7 @@ var RedactedResponseProcedures = []string{
 // endpoints to prevent a leaked API key from escalating to interactive
 // credentials or modifying user accounts.
 var SessionOnlyProcedures = []string{
+	authv1connect.AuthServiceGetSessionPermissionsProcedure,
 	devicewritev1connect.DeviceWriteRecoveryServiceListBlockingOperationsProcedure,
 	devicewritev1connect.DeviceWriteRecoveryServicePreviewClearProcedure,
 	devicewritev1connect.DeviceWriteRecoveryServiceClearBlockingOperationProcedure,

@@ -102,7 +102,7 @@ func lockLiveRecovery(ctx context.Context, q sqlc.Querier, orgID int64, id uuid.
 }
 
 // ClearLiveRecovery deliberately accepts unresolved physical work. The handler
-// must authorize a SUPER_ADMIN browser session and explicit risk acceptance.
+// must authorize organization-wide devicewrite:recover, a browser session, and explicit risk acceptance.
 // Audit fields never claim stopped dispatchers or verified device completion.
 func (s *Service) ClearLiveRecovery(ctx context.Context, orgID int64, id uuid.UUID, token string, userID, sessionID int64) (RecoveryResult, error) {
 	var empty RecoveryResult

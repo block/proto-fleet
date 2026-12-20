@@ -16,7 +16,6 @@ export interface NavItem {
   // filter via UserInfo.permissions. Entries without a requiredPermission
   // are visible to every authenticated user.
   requiredPermission?: string;
-  requiredRole?: "SUPER_ADMIN";
   // OR-union: the entry shows if ANY element is satisfied. A string is one
   // permission; a nested string[] is an AND-group (all its keys required).
   requiredAnyPermission?: (string | string[])[];
@@ -32,7 +31,6 @@ export interface SecondaryNavItem {
   parent: string;
   section?: "Fleet" | "Automation" | "Admin" | "Account";
   requiredPermission?: string;
-  requiredRole?: "SUPER_ADMIN";
   requiredAnyPermission?: (string | string[])[];
   // When set, the entry is shown only if the server reports this feature enabled.
   requiredFeature?: NavFeature;
@@ -49,9 +47,8 @@ export interface SecondaryNavItem {
 }
 
 export const isNavItemAllowedByPermissions = (
-  item: Pick<NavItem | SecondaryNavItem, "requiredPermission" | "requiredAnyPermission" | "requiredRole">,
+  item: Pick<NavItem | SecondaryNavItem, "requiredPermission" | "requiredAnyPermission">,
   permissions: readonly string[],
-  role?: string,
 ) => {
   const hasRequiredPermission = !item.requiredPermission || permissions.includes(item.requiredPermission);
   const hasAnyPermission =
@@ -62,7 +59,7 @@ export const isNavItemAllowedByPermissions = (
         : permissions.includes(requirement),
     );
 
-  return hasRequiredPermission && hasAnyPermission && (!item.requiredRole || item.requiredRole === role);
+  return hasRequiredPermission && hasAnyPermission;
 };
 
 export const getActiveSecondaryNavPath = (items: readonly SecondaryNavItem[], pathname: string) =>
@@ -242,7 +239,7 @@ export const secondaryNavItems: SecondaryNavItem[] = [
     label: "Blocking operations",
     parent: "/settings",
     section: "Admin",
-    requiredRole: "SUPER_ADMIN",
+    requiredPermission: "devicewrite:recover",
   },
   {
     path: "/settings/server-logs",
