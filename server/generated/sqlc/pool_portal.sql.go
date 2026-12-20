@@ -73,7 +73,7 @@ func (q *Queries) FinishPoolReadbackController(ctx context.Context, arg FinishPo
 }
 
 const getHashboardReadback = `-- name: GetHashboardReadback :one
-SELECT organization_id, installation_id, account_id, assignment_version, configuration_id, state, result_code, binding, expected, reported, checked_at, observed_at FROM pool_hashboard_readback WHERE organization_id=$1 AND installation_id=$2
+SELECT organization_id, installation_id, account_id, assignment_version, configuration_id, state, result_code, binding, expected, reported, checked_at, observed_at, readback_available FROM pool_hashboard_readback WHERE organization_id=$1 AND installation_id=$2
  AND account_id=$3 AND assignment_version=$4 AND configuration_id=$5
  AND binding=pool_hashboard_readback_binding(installation_id)
 `
@@ -108,6 +108,7 @@ func (q *Queries) GetHashboardReadback(ctx context.Context, arg GetHashboardRead
 		&i.Reported,
 		&i.CheckedAt,
 		&i.ObservedAt,
+		&i.ReadbackAvailable,
 	)
 	return i, err
 }
@@ -198,7 +199,7 @@ func (q *Queries) HasInvalidHashboardReadback(ctx context.Context, arg HasInvali
 }
 
 const listHashboardReadbacks = `-- name: ListHashboardReadbacks :many
-SELECT r.organization_id, r.installation_id, r.account_id, r.assignment_version, r.configuration_id, r.state, r.result_code, r.binding, r.expected, r.reported, r.checked_at, r.observed_at, COALESCE(r.binding=pool_hashboard_readback_binding(r.installation_id),false)::boolean AS binding_valid
+SELECT r.organization_id, r.installation_id, r.account_id, r.assignment_version, r.configuration_id, r.state, r.result_code, r.binding, r.expected, r.reported, r.checked_at, r.observed_at, r.readback_available, COALESCE(r.binding=pool_hashboard_readback_binding(r.installation_id),false)::boolean AS binding_valid
 FROM pool_hashboard_readback r JOIN hashboard_installation i ON i.id=r.installation_id
 WHERE r.organization_id=$1 AND r.account_id=$2 AND r.installation_id=ANY($3::bigint[])
  AND NOT EXISTS(SELECT 1 FROM pool_lifecycle_transition l WHERE l.device_id=i.device_id
@@ -239,6 +240,7 @@ func (q *Queries) ListHashboardReadbacks(ctx context.Context, arg ListHashboardR
 			&i.PoolHashboardReadback.Reported,
 			&i.PoolHashboardReadback.CheckedAt,
 			&i.PoolHashboardReadback.ObservedAt,
+			&i.PoolHashboardReadback.ReadbackAvailable,
 			&i.BindingValid,
 		); err != nil {
 			return nil, err
@@ -550,11 +552,11 @@ func (q *Queries) RegisterPoolReadbackControllers(ctx context.Context) error {
 }
 
 const saveHashboardReadback = `-- name: SaveHashboardReadback :exec
-INSERT INTO pool_hashboard_readback(organization_id,installation_id,account_id,assignment_version,configuration_id,state,result_code,expected,reported,observed_at,binding)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,pool_hashboard_readback_binding($2))
+INSERT INTO pool_hashboard_readback(organization_id,installation_id,account_id,assignment_version,configuration_id,state,result_code,expected,reported,observed_at,binding,readback_available)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,pool_hashboard_readback_binding($2),$10::timestamptz IS NOT NULL)
 ON CONFLICT(installation_id) DO UPDATE SET
  account_id=EXCLUDED.account_id,assignment_version=EXCLUDED.assignment_version,configuration_id=EXCLUDED.configuration_id,
- binding=EXCLUDED.binding,state=EXCLUDED.state,result_code=EXCLUDED.result_code,expected=EXCLUDED.expected,checked_at=EXCLUDED.checked_at,
+ readback_available=EXCLUDED.readback_available,binding=EXCLUDED.binding,state=EXCLUDED.state,result_code=EXCLUDED.result_code,expected=EXCLUDED.expected,checked_at=EXCLUDED.checked_at,
  reported=CASE WHEN EXCLUDED.observed_at IS NOT NULL THEN EXCLUDED.reported
   WHEN pool_hashboard_readback.binding=EXCLUDED.binding AND pool_hashboard_readback.account_id=EXCLUDED.account_id AND pool_hashboard_readback.assignment_version=EXCLUDED.assignment_version
    AND pool_hashboard_readback.configuration_id=EXCLUDED.configuration_id THEN pool_hashboard_readback.reported ELSE '[]'::jsonb END,

@@ -7,11 +7,11 @@ SELECT * FROM pool_hashboard_readback WHERE organization_id=$1 AND installation_
  AND binding=pool_hashboard_readback_binding(installation_id);
 
 -- name: SaveHashboardReadback :exec
-INSERT INTO pool_hashboard_readback(organization_id,installation_id,account_id,assignment_version,configuration_id,state,result_code,expected,reported,observed_at,binding)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,sqlc.narg(observed_at),pool_hashboard_readback_binding($2))
+INSERT INTO pool_hashboard_readback(organization_id,installation_id,account_id,assignment_version,configuration_id,state,result_code,expected,reported,observed_at,binding,readback_available)
+VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,sqlc.narg(observed_at),pool_hashboard_readback_binding($2),sqlc.narg(observed_at)::timestamptz IS NOT NULL)
 ON CONFLICT(installation_id) DO UPDATE SET
  account_id=EXCLUDED.account_id,assignment_version=EXCLUDED.assignment_version,configuration_id=EXCLUDED.configuration_id,
- binding=EXCLUDED.binding,state=EXCLUDED.state,result_code=EXCLUDED.result_code,expected=EXCLUDED.expected,checked_at=EXCLUDED.checked_at,
+ readback_available=EXCLUDED.readback_available,binding=EXCLUDED.binding,state=EXCLUDED.state,result_code=EXCLUDED.result_code,expected=EXCLUDED.expected,checked_at=EXCLUDED.checked_at,
  reported=CASE WHEN EXCLUDED.observed_at IS NOT NULL THEN EXCLUDED.reported
   WHEN pool_hashboard_readback.binding=EXCLUDED.binding AND pool_hashboard_readback.account_id=EXCLUDED.account_id AND pool_hashboard_readback.assignment_version=EXCLUDED.assignment_version
    AND pool_hashboard_readback.configuration_id=EXCLUDED.configuration_id THEN pool_hashboard_readback.reported ELSE '[]'::jsonb END,

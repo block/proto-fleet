@@ -3227,6 +3227,7 @@ type PoolHashboardReadback struct {
 	Reported          json.RawMessage
 	CheckedAt         time.Time
 	ObservedAt        sql.NullTime
+	ReadbackAvailable bool
 }
 
 type PoolLifecycleRemoval struct {

@@ -114,3 +114,28 @@ func TestPortalExpiredReadbackPreservesAssignedStateAndUncertainty(t *testing.T)
 		})
 	}
 }
+
+func TestPortalFailedReadbackRemainsStaleWithWriteWarning(t *testing.T) {
+	f := newPortalReadbackRegressionFixture(t, false)
+	ctx := f.accountContext(t)
+	_, err := f.db.ExecContext(ctx, `UPDATE pool_lifecycle_transition SET state='superseded' WHERE organization_id=$1`, f.org)
+	require.NoError(t, err)
+	q := sqlc.New(f.db)
+	for _, code := range []string{"write_uncertain", "update_in_progress"} {
+		t.Run(code, func(t *testing.T) {
+			require.NoError(t, f.checker.CheckControllerPools(ctx, f.controller))
+			before, err := f.service.GetHashboardPoolStatus(ctx, f.account.AccountID, []int64{f.boards[0].HashboardID})
+			require.NoError(t, err)
+			require.False(t, before[0].Stale)
+			// The shared cache writer receives no observation after a failed read,
+			// while the controller's write warning takes precedence in ResultCode.
+			require.NoError(t, q.SaveHashboardReadback(ctx, sqlc.SaveHashboardReadbackParams{OrganizationID: f.org, InstallationID: f.boards[0].InstallationID, AccountID: f.account.ID, State: "unavailable", ResultCode: code, Expected: []byte("[]"), Reported: []byte("[]")}))
+			after, err := f.service.GetHashboardPoolStatus(ctx, f.account.AccountID, []int64{f.boards[0].HashboardID})
+			require.NoError(t, err)
+			require.True(t, after[0].Stale)
+			require.Equal(t, code, after[0].ResultCode)
+			require.Equal(t, before[0].ObservedAt, after[0].ObservedAt)
+			require.Equal(t, before[0].Reported, after[0].Reported)
+		})
+	}
+}

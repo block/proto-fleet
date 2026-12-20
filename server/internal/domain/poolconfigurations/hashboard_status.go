@@ -79,7 +79,7 @@ func (s *Service) GetHashboardPoolStatus(ctx context.Context, accountID string, 
 			if err == nil {
 				status.CheckedAt = timestamppb.New(evidence.CheckedAt)
 				status.CurrentAssignment = true
-				status.Stale = evidence.CheckedAt.Before(a.UpdatedAt) || !evidence.ObservedAt.Valid || time.Since(evidence.ObservedAt.Time) > ReadbackFreshness || evidence.ResultCode == checkUnavailable
+				status.Stale = !evidence.ReadbackAvailable || evidence.CheckedAt.Before(a.UpdatedAt) || !evidence.ObservedAt.Valid || time.Since(evidence.ObservedAt.Time) > ReadbackFreshness || evidence.ResultCode == checkUnavailable
 				if evidence.ObservedAt.Valid {
 					status.ObservedAt = timestamppb.New(evidence.ObservedAt.Time)
 				}

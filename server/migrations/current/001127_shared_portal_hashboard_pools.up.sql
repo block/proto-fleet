@@ -14,7 +14,8 @@ CREATE TABLE pool_hashboard_readback (
  expected JSONB NOT NULL DEFAULT '[]',
  reported JSONB NOT NULL DEFAULT '[]',
  checked_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
- observed_at TIMESTAMPTZ
+ observed_at TIMESTAMPTZ,
+ readback_available BOOLEAN NOT NULL
 );
 CREATE TABLE pool_readback_schedule (
  device_id BIGINT PRIMARY KEY REFERENCES device(id),
