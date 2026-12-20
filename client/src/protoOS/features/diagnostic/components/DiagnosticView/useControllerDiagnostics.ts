@@ -15,14 +15,10 @@ interface Snapshot {
 // Role and reachability samples age out after 15 seconds, so refresh faster than that.
 const POLL_INTERVAL_MS = 5_000;
 
-/**
- * Controller diagnostics are read same-origin only. Fleet's miner proxy does
- * not forward the HA route, so an embedded ProtoOS hides them rather than
- * reporting a controller it never asked.
- */
+/** Controller diagnostics read the HA and status routes, which Fleet's miner proxy also forwards. */
 export const useControllerDiagnosticsSupported = () => {
-  const { adapter, isFleetHosted } = useMinerHosting();
-  return Boolean(adapter?.getControllerDiagnostics) && !isFleetHosted;
+  const { adapter } = useMinerHosting();
+  return Boolean(adapter?.getControllerDiagnostics);
 };
 
 export const useControllerDiagnostics = () => {
@@ -47,11 +43,16 @@ export const useControllerDiagnostics = () => {
         onError: () => {
           if (signal.aborted) return;
           // Keep the last result so its observation ages keep counting up.
-          setSnapshot((previous) => ({
-            adapter,
-            result: previous?.adapter === adapter ? previous.result : undefined,
-            error: "Could not reach this controller. Displayed controller details may be out of date.",
-          }));
+          setSnapshot((previous) => {
+            const result = previous?.adapter === adapter ? previous.result : undefined;
+            return {
+              adapter,
+              result,
+              error: result
+                ? "Could not refresh controller health. Showing the last health report."
+                : "Could not read controller health.",
+            };
+          });
         },
       });
     },

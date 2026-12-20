@@ -95,6 +95,13 @@ CI rebuilds this image every week, so such a release can break CI for all pull
 requests. Update the pins together in a dedicated change, and make sure that
 each version exists for both `amd64` and `arm64`.
 
+The PGDG repository removes a build when it publishes a newer one. Thus, the
+Dockerfile also adds the PGDG archive repository (`apt-archive.postgresql.org`),
+which keeps every build. A pinned PGDG version stays available after PGDG
+removes it from the main repository. The archive has a low apt priority, so
+apt selects an archive-only version only when a pin names it. To find a pinned
+version, look in both repositories.
+
 Do not decrease `TIMESCALEDB_VERSION` or `TOOLKIT_VERSION`. A database records
 the extension version that created it, and an image update does not change that
 record.

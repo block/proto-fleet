@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestManualAllocationAfterClockAheadAutomaticReplacement(t *testing.T) {
+func TestManualAllocationAfterOperatorConfirmedReplacement(t *testing.T) {
 	for _, action := range []string{"recall and reassign module", "delegate module", "replace board"} {
 		t.Run(action, func(t *testing.T) {
 			database := testutil.NewDatabaseService(t, nil)
@@ -54,41 +54,72 @@ func TestManualAllocationAfterClockAheadAutomaticReplacement(t *testing.T) {
 			require.NoError(t, r.store(t, replacementSnapshot(at, "new-a", "old-b", "unchanged")))
 			latest := at.Add(time.Millisecond)
 			require.NoError(t, r.store(t, replacementSnapshot(latest, "new-a", "new-b", "unchanged")))
+			// Ingestion no longer transfers allocations; the operator confirms each
+			// physical swap explicitly so the incoming boards inherit ownership.
+			revision := func(board int64) int64 {
+				var rev int64
+				require.NoError(t, r.db.QueryRowContext(t.Context(), `SELECT COALESCE((SELECT revision FROM hosted_account_asset WHERE organization_id=$1 AND kind=7 AND asset_id=$2),0)`, r.orgID, board).Scan(&rev))
+				return rev
+			}
+			for _, swap := range [][2]string{{"old-a", "new-a"}, {"old-b", "new-b"}} {
+				oldBoard, newBoard := r.boardID(t, swap[0]), r.boardID(t, swap[1])
+				require.NoError(t, svc.ReplaceHashboard(t.Context(), user.DatabaseID, r.orgID, &pb.ReplaceAccountHashboardRequest{
+					AccountId:        root,
+					OldBoard:         &pb.HashboardAllocationSelection{Id: oldBoard, ExpectedRevision: revision(oldBoard)},
+					ReplacementBoard: &pb.HashboardAllocationSelection{Id: newBoard, ExpectedRevision: revision(newBoard)},
+				}))
+			}
 			boards := []int64{r.boardID(t, "new-a"), r.boardID(t, "new-b"), r.boardID(t, "unchanged")}
 			for _, board := range boards {
 				require.Equal(t, [2]int64{client.ID, 0}, replacementOwner(t, r, board))
 			}
 			require.Equal(t, 2, replacementEventCount(t, r))
 			require.True(t, time.Now().Before(at), "manual actions must run before the accepted inventory timestamp")
+			// Operator actions bound allocation changes at the action's own time, not
+			// at a future accepted-inventory timestamp (ingestion no longer transfers
+			// ownership). Each operation must still apply one shared boundary across
+			// every board it touches.
 			wantAssignments := 2
 			switch action {
 			case "recall and reassign module":
 				wantAssignments = 3
 				assign(root, client.AccountID, pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_RECALL, selection(root, pb.MiningAssetKind_MINING_ASSET_KIND_MODULE, module))
-				for _, board := range boards {
+				var closeBoundary time.Time
+				for i, board := range boards {
 					require.Equal(t, [2]int64{}, replacementOwner(t, r, board))
 					var end time.Time
 					require.NoError(t, r.db.QueryRowContext(t.Context(), `SELECT ended_at FROM hosted_account_asset_interval WHERE organization_id=$1 AND kind=7 AND asset_id=$2 ORDER BY id DESC LIMIT 1`, r.orgID, board).Scan(&end))
-					require.Equal(t, latest, end.UTC(), "all boards close at the latest selected boundary")
+					if i == 0 {
+						closeBoundary = end.UTC()
+					}
+					require.Equal(t, closeBoundary, end.UTC(), "all boards close at one recall boundary")
 				}
 				assign(root, client.AccountID, pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selection(root, pb.MiningAssetKind_MINING_ASSET_KIND_MODULE, module))
-				for _, board := range boards {
+				var openBoundary time.Time
+				for i, board := range boards {
 					require.Equal(t, [2]int64{client.ID, 0}, replacementOwner(t, r, board))
 					var start time.Time
 					require.NoError(t, r.db.QueryRowContext(t.Context(), `SELECT started_at FROM hosted_account_asset_interval WHERE organization_id=$1 AND kind=7 AND asset_id=$2 AND ended_at IS NULL`, r.orgID, board).Scan(&start))
-					require.Equal(t, latest, start.UTC(), "reassignment must retain the closed history boundary")
+					if i == 0 {
+						openBoundary = start.UTC()
+					}
+					require.Equal(t, openBoundary, start.UTC(), "reassignment reopens all boards at one boundary")
+					require.False(t, start.UTC().Before(closeBoundary), "reassignment must not predate the closed history")
 				}
 			case "delegate module":
 				assign(client.AccountID, child.AccountID, pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_ASSIGN, selection(client.AccountID, pb.MiningAssetKind_MINING_ASSET_KIND_MODULE, module))
-				for _, board := range boards {
+				var boundary time.Time
+				for i, board := range boards {
 					require.Equal(t, [2]int64{client.ID, child.ID}, replacementOwner(t, r, board))
 					var end, start time.Time
 					require.NoError(t, r.db.QueryRowContext(t.Context(), `SELECT max(ended_at),max(started_at) FILTER (WHERE ended_at IS NULL) FROM hosted_account_asset_interval WHERE organization_id=$1 AND kind=7 AND asset_id=$2`, r.orgID, board).Scan(&end, &start))
-					require.Equal(t, latest, start.UTC())
-					require.Equal(t, start, end, "delegation must close and open all boards at one boundary")
+					require.Equal(t, start, end, "delegation must close and open each board at one boundary")
+					if i == 0 {
+						boundary = start.UTC()
+					}
+					require.Equal(t, boundary, start.UTC(), "delegation uses one boundary across all boards")
 				}
 			case "replace board":
-				// The incoming board has a later, closed period than the outgoing board.
 				assign(root, client.AccountID, pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_RECALL, selection(root, pb.MiningAssetKind_MINING_ASSET_KIND_HASHBOARD, boards[1]))
 				old := selection(root, pb.MiningAssetKind_MINING_ASSET_KIND_HASHBOARD, boards[0])
 				incoming := selection(root, pb.MiningAssetKind_MINING_ASSET_KIND_HASHBOARD, boards[1])
@@ -102,8 +133,7 @@ func TestManualAllocationAfterClockAheadAutomaticReplacement(t *testing.T) {
 				var end, start time.Time
 				require.NoError(t, r.db.QueryRowContext(t.Context(), `SELECT ended_at FROM hosted_account_asset_interval WHERE organization_id=$1 AND kind=7 AND asset_id=$2 ORDER BY id DESC LIMIT 1`, r.orgID, old.Id).Scan(&end))
 				require.NoError(t, r.db.QueryRowContext(t.Context(), `SELECT started_at FROM hosted_account_asset_interval WHERE organization_id=$1 AND kind=7 AND asset_id=$2 AND ended_at IS NULL`, r.orgID, incoming.Id).Scan(&start))
-				require.Equal(t, latest, start.UTC())
-				require.Equal(t, start, end, "replacement must share the later boundary across both boards")
+				require.Equal(t, start, end, "replacement must share one boundary across both boards")
 				require.Equal(t, 3, replacementEventCount(t, r))
 			}
 			var overlaps int

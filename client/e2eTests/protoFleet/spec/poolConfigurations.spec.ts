@@ -249,7 +249,7 @@ test("assign a single miner directly, then inspect verified results", async ({ c
   const mock = await mockPoolConfigurations(context);
   const picker = new EditPoolPage(page, isMobile);
   await page.goto(`/accounts/${clientA}/assets/miner/42`);
-  await page.getByRole("button", { name: "Edit pool", exact: true }).click();
+  await page.getByRole("button", { name: "Edit pool configuration", exact: true }).click();
   await page.getByLabel("Username", { exact: true }).fill("customer-admin");
   await page.getByLabel("Password", { exact: true }).fill("actor-password");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
@@ -278,17 +278,17 @@ test("maintenance rejection keeps the picker open and never confirms", async ({ 
   mock.maintenance();
   const picker = new EditPoolPage(page, isMobile);
   await page.goto(`/accounts/${clientA}/assets/miner/42`);
-  await page.getByRole("button", { name: "Edit pool", exact: true }).click();
+  await page.getByRole("button", { name: "Edit pool configuration", exact: true }).click();
   await page.getByLabel("Username", { exact: true }).fill("customer-admin");
   await page.getByLabel("Password", { exact: true }).fill("actor-password");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await picker.selectConfiguration("Production");
   await page
-    .getByRole("dialog", { name: "Edit pool", exact: true })
+    .getByRole("dialog", { name: "Edit pool configuration", exact: true })
     .getByRole("button", { name: "Assign", exact: true })
     .click();
   await expect(page.getByText("Pool configuration maintenance is in progress.", { exact: true })).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "Edit pool", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Edit pool configuration", exact: true })).toBeVisible();
   expect(mock.calls.filter(({ method }) => method === "ConfirmReview")).toEqual([]);
   expect(mock.workspace.unexpected).toEqual([]);
 });
@@ -299,7 +299,7 @@ test("bulk assignment uses a count confirmation and can be canceled", async ({ c
   await page.goto(`/accounts/${clientA}/assets`);
   await page.getByRole("checkbox", { name: "Select Miner 42", exact: true }).check();
   await page.getByRole("checkbox", { name: "Select Miner 43", exact: true }).check();
-  await page.getByRole("button", { name: "Edit pool", exact: true }).click();
+  await page.getByRole("button", { name: "Edit pool configuration", exact: true }).click();
   await page.getByLabel("Username", { exact: true }).fill("customer-admin");
   await page.getByLabel("Password", { exact: true }).fill("actor-password");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
@@ -313,7 +313,7 @@ test("bulk assignment uses a count confirmation and can be canceled", async ({ c
   await page.screenshot({ path: testInfo.outputPath("bulk-assignment.png") });
   expect(mock.calls.filter(({ method }) => method === "ConfirmReview")).toEqual([]);
   await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Edit pool", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Edit pool configuration", exact: true })).toBeVisible();
   expect(mock.calls.filter(({ method }) => method === "ConfirmReview")).toEqual([]);
   await picker.reviewAssignment(2);
   await picker.confirmAssignment();
@@ -512,7 +512,7 @@ for (const count of [1, 2]) {
       expect(mock.calls.filter(({ method }) => method === "ReviewAssignment")).toHaveLength(1);
       await page.goto(`/accounts/${clientA}/assets/miner/42`);
       await page.reload();
-      await expect(page.getByRole("button", { name: "Edit pool", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Edit pool configuration", exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Review update", exact: true })).toHaveCount(0);
       const persisted = await page.evaluate(() => sessionStorage.getItem("proto-pool-confirmation-recovery"));
       expect(JSON.parse(persisted!).state.attempts).toEqual([]);
@@ -520,3 +520,52 @@ for (const count of [1, 2]) {
     });
   }
 }
+
+test("failed pool updates remain visible in the toast and operation details", async ({
+  context,
+  page,
+  isMobile,
+}, testInfo) => {
+  const mock = await mockPoolConfigurations(context);
+  await context.route(/\/GetOperation$/, (route) =>
+    route.fulfill({
+      json: {
+        operationId: "operation-1",
+        configurationId: "config-1",
+        configurationName: "Production",
+        targets: [
+          {
+            kind: "device",
+            targetId: "42",
+            deviceIdentifier: "miner-42",
+            label: "Reviewed miner",
+            state: "failed",
+            resultCode: "interrupted",
+          },
+        ],
+      },
+    }),
+  );
+  const picker = new EditPoolPage(page, isMobile);
+  await picker.openAccountSelection(clientA, 1);
+  await picker.selectConfiguration("Production");
+  await picker.assignSingle();
+  await expect(page.getByText("Pool configuration update failed.", { exact: true })).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("pool-failure-toast.png"),
+    fullPage: true,
+    animations: "disabled",
+  });
+  await page.getByRole("button", { name: "View details", exact: true }).click();
+  const results = page.getByRole("dialog", { name: "Pool configuration", exact: true });
+  await expect(results).toContainText("Update failed");
+  await expect(results).toContainText("The update was interrupted before completion.");
+  await expect(results).toHaveCSS("opacity", "1");
+  await expect(results.locator("..")).toHaveCSS("opacity", "1");
+  await page.screenshot({
+    path: testInfo.outputPath("pool-failure-details.png"),
+    fullPage: true,
+    animations: "disabled",
+  });
+  expect(mock.workspace.unexpected).toEqual([]);
+});

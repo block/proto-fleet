@@ -44,7 +44,7 @@ func TestClientManagementSummaryAllocationAndLoginCounts(t *testing.T) {
 	}
 	_, err = hostedaccounts.NewInvitationService(f.svc, nil).Create(t.Context(), f.user, f.org, client.AccountID, hostedaccounts.RoleViewer, 0)
 	require.NoError(t, err)
-	expected := &hostedaccounts.ClientManagementSummary{MinerCount: 1, HashboardCount: 9, ContainerCount: 2, LoginCount: 2}
+	expected := &hostedaccounts.ClientManagementSummary{MinerCount: 1, HashboardCount: 9, ContainerCount: 2, LoginCount: 2, InventoryAvailable: true}
 	check := func() {
 		t.Helper()
 		rows, err := f.svc.ListChildren(t.Context(), f.host, f.org, f.root)
@@ -53,7 +53,7 @@ func TestClientManagementSummaryAllocationAndLoginCounts(t *testing.T) {
 		require.Equal(t, client.AccountID, rows[0].AccountID)
 		require.Equal(t, expected, rows[0].ManagementSummary)
 		require.Equal(t, empty.AccountID, rows[1].AccountID)
-		require.Equal(t, &hostedaccounts.ClientManagementSummary{LoginCount: 1}, rows[1].ManagementSummary)
+		require.Equal(t, &hostedaccounts.ClientManagementSummary{LoginCount: 1, InventoryAvailable: true}, rows[1].ManagementSummary)
 		require.Zero(t, rows[0].EffectiveCapabilities, "aggregate management does not grant private client access")
 	}
 	check()
@@ -80,7 +80,7 @@ func TestClientManagementSummaryAllocationAndLoginCounts(t *testing.T) {
 	require.NoError(t, f.allocate(t, f.host, f.root, client.AccountID, pb.AssetAssignmentIntent_ASSET_ASSIGNMENT_INTENT_RECALL, recall...))
 	rows, err = f.svc.ListChildren(t.Context(), f.host, f.org, f.root)
 	require.NoError(t, err)
-	require.Equal(t, &hostedaccounts.ClientManagementSummary{LoginCount: 2}, rows[0].ManagementSummary)
+	require.Equal(t, &hostedaccounts.ClientManagementSummary{LoginCount: 2, InventoryAvailable: true}, rows[0].ManagementSummary)
 	_, err = f.svc.ListChildren(t.Context(), f.user, f.org, f.root)
 	require.Error(t, err, "client administration cannot enumerate host clients or management counts")
 }

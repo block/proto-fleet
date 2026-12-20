@@ -173,14 +173,15 @@ func (e *EffectivePermissions) StrictlyDominates(other *EffectivePermissions) bo
 
 // IsSubsumedBy reports whether every (permission key, resource scope)
 // the receiver can act under is also actionable by other. Scope-aware:
-// a permission held only at site 7 is *not* subsumed by the same key
-// held only at org scope (and vice versa), and — crucially —
-// other-side narrowing is treated as reducing coverage for the
-// receiver's org-scope keys at every site where other narrows. Without
-// that, a caller with org-scope SUPER_ADMIN plus a restrictive
-// FIELD_TECH assignment at site 7 would falsely subsume an org ADMIN
-// target whose ADMIN authority still applies at site 7 (the target
-// has no narrowing there, so its org-scope grants are live).
+// a key held only at org scope is *not* subsumed by the same key held
+// only at site 7. The reverse is subsumed, because an org-scope grant
+// applies at each site where its holder has no site-scope assignment.
+// And — crucially — other-side narrowing is treated as reducing
+// coverage for the receiver's org-scope keys at every site where other
+// narrows. Without that, a caller with org-scope SUPER_ADMIN plus a
+// restrictive FIELD_TECH assignment at site 7 would falsely subsume an
+// org ADMIN target whose ADMIN authority still applies at site 7 (the
+// target has no narrowing there, so its org-scope grants are live).
 //
 // The check covers two domains:
 //
@@ -266,5 +267,21 @@ func (e *EffectivePermissions) Keys() []string {
 		out = append(out, k)
 	}
 	sort.Strings(out)
+	return out
+}
+
+// ClientKeys projects UI permissions without changing default-scope authority.
+// Recovery spans the organization, so a narrower site assignment can hide it.
+func (e *EffectivePermissions) ClientKeys() []string {
+	keys := e.Keys()
+	if e.HasOrgWide(PermDeviceWriteRecover) {
+		return keys
+	}
+	out := keys[:0]
+	for _, key := range keys {
+		if key != PermDeviceWriteRecover {
+			out = append(out, key)
+		}
+	}
 	return out
 }

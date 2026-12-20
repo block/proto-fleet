@@ -182,7 +182,7 @@ func TestFirmwareStepsPassWriteAdmission(t *testing.T) {
 						require.NoError(t, err)
 					}
 				}
-				executor := NewExecutionService(&Config{MaxWorkers: 1}, conn, messages, crypto, nil, minerService, sqlstores.NewSQLDeviceStore(conn), nil, filesService)
+				executor := NewExecutionService(&Config{MaxWorkers: 1}, conn, messages, crypto, minerService, sqlstores.NewSQLDeviceStore(conn), nil, filesService)
 
 				_, _, err = executor.executeQueuedCommand(t.Context(), message)
 

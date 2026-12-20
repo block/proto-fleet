@@ -136,7 +136,7 @@ describe("SiteList row actions menu", () => {
     for (const label of [
       "Manage power",
       "Update firmware",
-      "Edit pool",
+      "Edit pool configuration",
       "View site",
       "View buildings",
       "View racks",

@@ -7,6 +7,7 @@ import (
 	"github.com/block/proto-fleet/server/generated/grpc/authz/v1/authzv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/containers/v1/containersv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/curtailment/v1/curtailmentv1connect"
+	"github.com/block/proto-fleet/server/generated/grpc/devicewrite/v1/devicewritev1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/fleetmanagement/v1/fleetmanagementv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/fleetnodeadmin/v1/fleetnodeadminv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1/fleetnodegatewayv1connect"
@@ -99,6 +100,11 @@ var RedactedResponseProcedures = []string{
 // endpoints to prevent a leaked API key from escalating to interactive
 // credentials or modifying user accounts.
 var SessionOnlyProcedures = []string{
+	authv1connect.AuthServiceGetSessionPermissionsProcedure,
+	devicewritev1connect.DeviceWriteRecoveryServiceListBlockingOperationsProcedure,
+	devicewritev1connect.DeviceWriteRecoveryServicePreviewClearProcedure,
+	devicewritev1connect.DeviceWriteRecoveryServiceClearBlockingOperationProcedure,
+
 	hostedv1connect.HostedAccountServiceListAccountReportsProcedure,
 	hostedv1connect.HostedAccountServiceGetAccountReportProcedure,
 	hostedv1connect.HostedAccountServiceGenerateAccountAnalysisProcedure,
@@ -129,8 +135,10 @@ var SessionOnlyProcedures = []string{
 	hostedv1connect.HostedAccountServiceExportAccountActivitiesProcedure,
 	hostedv1connect.HostedAccountServiceGetAccountDashboardProcedure,
 	hostedv1connect.HostedAccountServiceGetAccountAssetDetailProcedure,
+	hostedv1connect.HostedAccountServiceGetAccountModuleViewProcedure,
+	hostedv1connect.HostedAccountServiceGetAccountBoardASICReadingsProcedure,
 	hostedv1connect.HostedAccountServiceGetAccountMiningSummaryProcedure,
-	hostedv1connect.HostedAccountServiceListAccountAssetsProcedure,
+	hostedv1connect.HostedAccountServiceListAccountAssetDiscrepanciesProcedure,
 	hostedv1connect.HostedAccountServiceAssignAccountAssetsProcedure,
 	hostedv1connect.HostedAccountServiceReplaceAccountHashboardProcedure,
 	hostedv1connect.HostedAccountServiceCreateAccountKeyProcedure,
@@ -295,6 +303,10 @@ var FleetNodeAuthenticatedProcedures = []string{
 // For streaming RPCs, this also suppresses individual message bodies in
 // loggingStreamingHandlerConn.
 var SensitiveBodyProcedures = map[string]bool{
+	devicewritev1connect.DeviceWriteRecoveryServiceListBlockingOperationsProcedure: true,
+	devicewritev1connect.DeviceWriteRecoveryServicePreviewClearProcedure:           true,
+	devicewritev1connect.DeviceWriteRecoveryServiceClearBlockingOperationProcedure: true,
+
 	hostedv1connect.HostedAccountServiceListAccountReportsProcedure:                         true,
 	hostedv1connect.HostedAccountServiceGetAccountReportProcedure:                           true,
 	hostedv1connect.HostedAccountServiceGenerateAccountAnalysisProcedure:                    true,
@@ -326,20 +338,23 @@ var SensitiveBodyProcedures = map[string]bool{
 	poolconfigurationsv1connect.PoolConfigurationServiceTestConnectionProcedure:             true,
 	poolconfigurationsv1connect.PoolConfigurationServiceAuthorizeWorkerNameReviewsProcedure: true,
 
-	hostedv1connect.HostedAccountServiceListAccountActivitiesProcedure:   true,
-	hostedv1connect.HostedAccountServiceExportAccountActivitiesProcedure: true,
-	hostedv1connect.HostedAccountServiceGetAccountDashboardProcedure:     true,
-	hostedv1connect.HostedAccountServiceGetAccountAssetDetailProcedure:   true,
-	hostedv1connect.HostedAccountServiceGetAccountMiningSummaryProcedure: true,
-	hostedv1connect.HostedAccountServiceListAccountAssetsProcedure:       true,
-	hostedv1connect.HostedAccountServiceAssignAccountAssetsProcedure:     true,
-	hostedv1connect.HostedAccountServiceReplaceAccountHashboardProcedure: true,
-	hostedv1connect.HostedAccountServiceCreateAccountKeyProcedure:        true,
-	hostedv1connect.HostedAccountServiceCreateInvitationProcedure:        true,
-	invitationv1connect.InvitationServicePreviewInvitationProcedure:      true,
-	invitationv1connect.InvitationServiceRegisterInvitedUserProcedure:    true,
-	invitationv1connect.InvitationServiceAcceptInvitationProcedure:       true,
-	invitationv1connect.InvitationServiceCreateTeamInvitationProcedure:   true,
+	hostedv1connect.HostedAccountServiceListAccountActivitiesProcedure:         true,
+	hostedv1connect.HostedAccountServiceExportAccountActivitiesProcedure:       true,
+	hostedv1connect.HostedAccountServiceGetAccountDashboardProcedure:           true,
+	hostedv1connect.HostedAccountServiceGetAccountAssetDetailProcedure:         true,
+	hostedv1connect.HostedAccountServiceGetAccountModuleViewProcedure:          true,
+	hostedv1connect.HostedAccountServiceGetAccountBoardASICReadingsProcedure:   true,
+	hostedv1connect.HostedAccountServiceGetAccountMiningSummaryProcedure:       true,
+	hostedv1connect.HostedAccountServiceListAccountAssetsProcedure:             true,
+	hostedv1connect.HostedAccountServiceListAccountAssetDiscrepanciesProcedure: true,
+	hostedv1connect.HostedAccountServiceAssignAccountAssetsProcedure:           true,
+	hostedv1connect.HostedAccountServiceReplaceAccountHashboardProcedure:       true,
+	hostedv1connect.HostedAccountServiceCreateAccountKeyProcedure:              true,
+	hostedv1connect.HostedAccountServiceCreateInvitationProcedure:              true,
+	invitationv1connect.InvitationServicePreviewInvitationProcedure:            true,
+	invitationv1connect.InvitationServiceRegisterInvitedUserProcedure:          true,
+	invitationv1connect.InvitationServiceAcceptInvitationProcedure:             true,
+	invitationv1connect.InvitationServiceCreateTeamInvitationProcedure:         true,
 	// Fleet topology (device IPs, site/rack placement) must not land in
 	// debug logs on every bridge poll.
 	fleetmanagementv1connect.FleetManagementServiceListMinerStateSnapshotsProcedure:   true,

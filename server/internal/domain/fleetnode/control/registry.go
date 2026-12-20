@@ -183,10 +183,12 @@ type artifactExpectation struct {
 type connection struct {
 	discoveryConfig           *gatewaypb.DiscoveryConfig
 	outgoing                  chan *gatewaypb.ControlCommand // commands to the ControlStream handler (buffered, never closed)
-	cancels                   chan string                    // command_ids to cancel on the node (buffered, never closed)
-	done                      chan struct{}                  // closed once on evict/Unregister; wakes the handler and blocked senders
-	cmds                      map[string]*inflightCommand    // in-flight commands by command_id
+	queuedFanReversals        map[*gatewaypb.ControlCommand]struct{}
+	cancels                   chan string                 // command_ids to cancel on the node (buffered, never closed)
+	done                      chan struct{}               // closed once on evict/Unregister; wakes the handler and blocked senders
+	cmds                      map[string]*inflightCommand // in-flight commands by command_id
 	maxCommandProtocolVersion gatewaypb.CommandProtocolVersion
+	supportsCT1FanReversal    bool
 	connectedAt               time.Time
 }
 
@@ -211,7 +213,8 @@ type inflightCommand struct {
 	pair *PairMeta
 
 	// ack-only (ack != nil): the terminal ack for a per-miner command.
-	ack chan *gatewaypb.ControlAck // cap 1, never closed
+	ack         chan *gatewaypb.ControlAck // cap 1, never closed
+	fanReversal *fanReversalDispatch
 
 	artifacts []artifactExpectation
 	web       *minerWebResult // only for a restricted miner-web command; guarded by Registry.mu
@@ -226,6 +229,11 @@ type inflightCommand struct {
 // and receive their terminal ack on `events`; false for ack-only per-miner commands.
 func (c *inflightCommand) reportBearing() bool { return c.events != nil }
 
+type fanReversalKey struct {
+	nodeID    int64
+	commandID string
+}
+
 type Registry struct {
 	dispatchObserver func(context.Context, string, string, string, time.Duration)
 	protocolObserver func(bool)
@@ -233,6 +241,7 @@ type Registry struct {
 	minerWebSlots            chan struct{}
 	mu                       sync.Mutex
 	conns                    map[int64]*connection
+	fanReversals             map[fanReversalKey]*inflightCommand
 	sessionFences            map[int64]sessionFence
 	commandArtifactUploads   map[int64]int
 	commandArtifactDownloads map[int64]int
@@ -249,6 +258,7 @@ func NewRegistry() *Registry {
 	return &Registry{
 		minerWebSlots:            make(chan struct{}, MaxConcurrentMinerWebRequests),
 		conns:                    make(map[int64]*connection),
+		fanReversals:             make(map[fanReversalKey]*inflightCommand),
 		sessionFences:            make(map[int64]sessionFence),
 		commandArtifactUploads:   make(map[int64]int),
 		commandArtifactDownloads: make(map[int64]int),
@@ -418,7 +428,8 @@ func (r *Registry) addCmd(fleetNodeID int64, minimumCommandProtocolVersion gatew
 			ErrCommandProtocolUpgradeRequired,
 		)
 	}
-	if _, dup := conn.cmds[c.id]; dup {
+	key := fanReversalKey{fleetNodeID, c.id}
+	if conn.cmds[c.id] != nil || r.fanReversals[key] != nil {
 		return nil, nil, errDuplicateCommandID
 	}
 	if c.requestBudget != nil && c.requestBudget.Exhausted() {
@@ -438,6 +449,16 @@ func (r *Registry) addCmd(fleetNodeID int64, minimumCommandProtocolVersion gatew
 	if c.frames != nil && commandStreamsLocked(conn) >= MaxConcurrentCommandStreamsPerNode {
 		return nil, nil, ErrCommandStreamCapacity
 	}
+	if fan := c.fanReversal; fan != nil {
+		if _, exists := conn.queuedFanReversals[fan.command]; exists {
+			return nil, nil, errDuplicateCommandID
+		}
+		if conn.queuedFanReversals == nil {
+			conn.queuedFanReversals = make(map[*gatewaypb.ControlCommand]struct{})
+		}
+		// Keep this entry until dequeue, even if the caller stops waiting first.
+		conn.queuedFanReversals[fan.command] = struct{}{}
+	}
 	c.dispatchedAt = time.Now()
 	conn.cmds[c.id] = c
 	return conn.outgoing, conn.done, nil
@@ -449,6 +470,12 @@ func (r *Registry) addCmd(fleetNodeID int64, minimumCommandProtocolVersion gatew
 func (r *Registry) removeCmd(fleetNodeID int64, c *inflightCommand) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if c.fanReversal != nil {
+		key := fanReversalKey{fleetNodeID, c.id}
+		if r.fanReversals[key] == c {
+			delete(r.fanReversals, key)
+		}
+	}
 	conn := r.conns[fleetNodeID]
 	if conn == nil {
 		return

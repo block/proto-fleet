@@ -49,9 +49,12 @@ describe("useAuthRetry", () => {
 
     expect(mockHandleAuthErrors).toHaveBeenCalledWith({
       error,
-      onError,
+      onError: expect.any(Function),
       onSuccess: expect.any(Function),
     });
+    // The failure that handleAuthErrors reports goes to the caller.
+    mockHandleAuthErrors.mock.calls[0][0].onError(error);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(error);
   });
 
   test("does not use direct miner bearer auth or refresh retry in fleet-hosted mode", async () => {
@@ -189,7 +192,7 @@ describe("useAuthRetry", () => {
     expect(shouldRetry).toHaveBeenCalledWith(error);
     expect(mockHandleAuthErrors).toHaveBeenCalledWith({
       error,
-      onError,
+      onError: expect.any(Function),
       onSuccess: expect.any(Function),
     });
   });
@@ -224,6 +227,44 @@ describe("useAuthRetry", () => {
 
     expect(onError).not.toHaveBeenCalled();
     expect(mockHandleAuthErrors).not.toHaveBeenCalled();
+  });
+
+  test("reports no failure when the signal aborts during a refresh that fails", async () => {
+    const error = { status: 401, error: { message: "Unauthorized" } };
+    const request = vi.fn().mockRejectedValue(error);
+    const onError = vi.fn();
+    const controller = new AbortController();
+    // The refresh is pending when the caller cancels. Then the refresh fails.
+    mockHandleAuthErrors.mockImplementation(({ onError: authOnError }) => {
+      controller.abort();
+      authOnError?.(error);
+    });
+
+    const { result } = renderHook(() => useAuthRetry());
+
+    await result.current({ request, onError, signal: controller.signal });
+
+    expect(mockHandleAuthErrors).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  test("sends no second request when the signal aborts during a successful refresh", async () => {
+    const error = { status: 401, error: { message: "Unauthorized" } };
+    const request = vi.fn().mockRejectedValue(error);
+    const onError = vi.fn();
+    const controller = new AbortController();
+    mockHandleAuthErrors.mockImplementation(({ onSuccess: authOnSuccess }) => {
+      controller.abort();
+      return authOnSuccess?.("fresh-token");
+    });
+
+    const { result } = renderHook(() => useAuthRetry());
+
+    await result.current({ request, onError, signal: controller.signal });
+
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
   });
 
   test("does not retry more than once after a successful refresh", async () => {

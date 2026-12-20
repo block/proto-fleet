@@ -13,6 +13,7 @@ import (
 	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	pb "github.com/block/proto-fleet/server/generated/grpc/containers/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
+	"github.com/block/proto-fleet/server/internal/domain/activity"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -20,10 +21,32 @@ import (
 type Store interface {
 	ListContainerPlacements(ctx context.Context, orgID int64) ([]sqlc.ListContainerPlacementsRow, error)
 	ListContainers(ctx context.Context, params sqlc.ListContainersParams) ([]sqlc.ListContainersRow, error)
+	RenameContainer(ctx context.Context, params sqlc.RenameContainerParams) (string, error)
 }
-type Service struct{ store Store }
+type Service struct {
+	store      Store
+	activity   *activity.Service
+	nodeRelays func(fleetNodeID int64) bool
+}
 
 func NewService(store Store) *Service { return &Service{store: store} }
+
+// WithActivity records container changes in the activity log.
+func (s *Service) WithActivity(activitySvc *activity.Service) *Service {
+	s.activity = activitySvc
+	return s
+}
+
+// WithContainerWebRelay enables embedded views of containers behind a Fleet
+// Node whose live connection relays them.
+func (s *Service) WithContainerWebRelay(provider interface {
+	SupportsWebView(fleetNodeID int64, class commonpb.DeviceClass) bool
+}) *Service {
+	s.nodeRelays = func(fleetNodeID int64) bool {
+		return provider.SupportsWebView(fleetNodeID, commonpb.DeviceClass_DEVICE_CLASS_CONTAINER)
+	}
+	return s
+}
 
 // ListPlacements exposes only membership metadata at sites the caller can manage.
 func (s *Service) ListPlacements(ctx context.Context, orgID int64, canManage func(*int64) (bool, error)) ([]*pb.ContainerPlacement, error) {
@@ -81,11 +104,13 @@ func (s *Service) list(ctx context.Context, orgID int64, siteIDs []int64, unassi
 	if err != nil {
 		return nil, err
 	}
-	return Project(rows, canRead)
+	return Project(rows, canRead, s.nodeRelays)
 }
 
 // Project builds container cards from an authorized, bounded set of observations.
-func Project(rows []sqlc.ListContainersRow, canRead func(*int64) (bool, error)) ([]*pb.Container, error) {
+// nodeRelays reports whether a Fleet Node relays the container web view; when
+// it is nil, a container behind a node has no embedded view.
+func Project(rows []sqlc.ListContainersRow, canRead func(*int64) (bool, error), nodeRelays func(fleetNodeID int64) bool) ([]*pb.Container, error) {
 	result := make([]*pb.Container, 0, len(rows))
 	now := time.Now()
 	for _, r := range rows {
@@ -100,7 +125,8 @@ func Project(rows []sqlc.ListContainersRow, canRead func(*int64) (bool, error)) 
 		if !allowed {
 			continue
 		}
-		c := &pb.Container{Id: r.ID, DeviceIdentifier: r.DeviceIdentifier, Name: r.Name, Stale: true}
+		webView := r.EmbeddedWebViewAvailable && (!r.WebViewFleetNodeID.Valid || (nodeRelays != nil && nodeRelays(r.WebViewFleetNodeID.Int64)))
+		c := &pb.Container{MiningGroups: ProjectMiningGroupObservation(r.MiningGroups), Id: r.ID, DeviceIdentifier: r.DeviceIdentifier, Name: r.Name, Stale: true, EmbeddedWebViewAvailable: webView}
 		if r.HaObservedAt.Valid && r.HaDegraded.Valid {
 			c.Ha = &pb.ContainerHA{ObservedAt: timestamppb.New(r.HaObservedAt.Time), Degraded: r.HaDegraded.Bool, Stale: observationStale(r.HaObservedAt.Time, now)}
 		}

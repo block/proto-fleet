@@ -34,6 +34,31 @@ WHERE transition_id=$1 AND state='pending';
 -- name: LinkPoolLifecycleOperation :exec
 UPDATE pool_lifecycle_transition SET operation_id=$2,state='applying',updated_at=clock_timestamp() WHERE transition_id=$1 AND state='ready';
 
+-- name: ListPoolLifecycleModuleInventory :many
+-- Missing membership is not proof of emptiness. Require all three slots from
+-- complete current inventory and reject empty slots that retain an installation.
+SELECT m.id AS module_id,
+ COALESCE(inventory.hashboard_inventory_complete AND inventory.unlocated_hashboards IN ('[]'::jsonb,'null'::jsonb)
+  AND inventory.observed_at>statement_timestamp()-INTERVAL '2 minutes'
+  AND inventory.observed_at<=statement_timestamp()+INTERVAL '5 seconds'
+  AND (sqlc.narg(inventory_since)::timestamptz IS NULL OR inventory.observed_at>=sqlc.narg(inventory_since)::timestamptz)
+  AND m.last_seen_at=inventory.observed_at AND slots.current_observation,FALSE)::boolean AS inventory_current,
+ slots.confirmed_empty::boolean AS confirmed_empty
+FROM container_module m JOIN container_tank t ON t.id=m.tank_id
+JOIN device d ON d.id=t.device_id
+LEFT JOIN container_inventory inventory ON inventory.device_id=d.id AND inventory.org_id=d.org_id
+CROSS JOIN LATERAL (
+ SELECT count(*)=3 AND COALESCE(bool_and(s.observed_at=inventory.observed_at
+  AND s.unavailable_reason='' AND s.occupancy IN ('empty','occupied')
+  AND (s.occupancy<>'empty' OR (s.hashboard_id IS NULL AND NOT EXISTS (
+   SELECT 1 FROM hashboard_installation i WHERE i.module_id=m.id AND i.position=s.position AND i.removed_at IS NULL
+  )))),FALSE) AS current_observation,
+ count(*)=3 AND COALESCE(bool_and(s.occupancy='empty' AND s.hashboard_id IS NULL),FALSE) AS confirmed_empty
+ FROM hashboard_slot s WHERE s.module_id=m.id
+) slots
+WHERE d.org_id=$1 AND d.id=$2 AND d.deleted_at IS NULL AND t.present AND m.retired_at IS NULL
+ORDER BY m.id;
+
 -- name: CreatePoolLifecycleBoardTransition :exec
 INSERT INTO pool_lifecycle_transition(organization_id,device_id,asset_kind,asset_id,owner_account_id,allocation_revision,reason,pairing_cycle_id,configuration_id,revision_id,created_at)
 SELECT p.organization_id,p.device_id,7,sqlc.arg(asset_id)::bigint,sqlc.arg(owner_account_id)::bigint,sqlc.arg(allocation_revision)::bigint,'pairing',
@@ -143,15 +168,20 @@ FROM pool_configuration_operation_target t WHERE l.operation_id=t.operation_id A
 -- name: ListVisiblePoolLifecycleTransitions :many
 -- Retirement ends current intent even when it retains the automatic operation
 -- ID for history. Only retirements newer than the policy suppress its display.
-SELECT l.*,COALESCE(c.name,'')::text AS configuration_name,
+SELECT l.*,COALESCE(c.name,'')::text AS configuration_name,COALESCE(w.status,'')::text AS physical_attempt_status,
  COALESCE(NULLIF(l.target_kind,''),CASE WHEN l.asset_kind=7 THEN 'hashboard_installation' ELSE 'device' END)::text AS display_kind,
  COALESCE(NULLIF(l.target_id,0),CASE WHEN l.asset_kind=7 THEN i.id ELSE l.device_id END)::bigint AS display_id
 FROM pool_lifecycle_transition l
+LEFT JOIN device_write_attempt w ON w.attempt_id=l.physical_attempt_id
 LEFT JOIN pool_configuration c ON c.organization_id=l.organization_id AND c.configuration_id=l.configuration_id
 LEFT JOIN hashboard_installation i ON l.asset_kind=7 AND i.hashboard_id=l.asset_id AND i.device_id=l.device_id AND i.removed_at IS NULL
 LEFT JOIN hosted_account_asset owner ON owner.organization_id=l.organization_id AND owner.kind=l.asset_kind AND owner.asset_id=l.asset_id
 WHERE l.organization_id=sqlc.arg(organization_id) AND l.owner_account_id=sqlc.arg(owner_account_id)::bigint
- AND (l.device_id=ANY(sqlc.arg(device_ids)::bigint[]) OR i.id=ANY(sqlc.arg(installation_ids)::bigint[]))
+ AND (l.device_id=ANY(sqlc.arg(device_ids)::bigint[]) OR i.id=ANY(sqlc.arg(installation_ids)::bigint[])
+  OR (l.asset_kind=0 AND l.reason='pairing' AND l.state='pending' AND l.result_code='inventory_unavailable'
+   AND EXISTS(SELECT 1 FROM pool_pairing_cycle cycle WHERE cycle.device_id=l.device_id AND cycle.cycle_id=l.pairing_cycle_id)
+   AND EXISTS(SELECT 1 FROM hashboard_installation selected WHERE selected.device_id=l.device_id
+    AND selected.removed_at IS NULL AND selected.id=ANY(sqlc.arg(installation_ids)::bigint[]))))
  AND l.state<>'superseded' AND (l.asset_kind<>0 OR l.state IN ('pending','deferred'))
  AND (l.asset_kind<>7 OR l.target_id>0 OR i.id IS NOT NULL)
  AND COALESCE(owner.subclient_id,owner.client_id,0)=l.owner_account_id AND COALESCE(owner.revision,0)=l.allocation_revision
@@ -192,3 +222,72 @@ FROM device_write_attempt w WHERE l.transition_id=$1 AND l.physical_attempt_id=w
 -- from the original asset, including the current CT1 mining-group mode.
 UPDATE pool_lifecycle_transition SET state='pending',updated_at=clock_timestamp()
 WHERE transition_id=$1 AND state='ready' AND reason='ownership' AND configuration_id IS NULL AND physical_attempt_id IS NULL;
+
+-- name: GetReplacedHashboardPoolConfiguration :one
+-- The configuration the outgoing board is currently running, read before the
+-- replacement clears its allocation. A suggested replacement exists only for a
+-- vanished board, and when inventory closes that board's installation it also
+-- retires its pool assignment (hashboards.go RetirePoolConfigurationEquipmentAssignments),
+-- so the current configuration is usually already retired by confirmation time.
+-- Match the live assignment, or a retired one that inventory retired no earlier
+-- than it closed the installation: the installation's removed_at is stamped with
+-- the earlier observation time and the retirement with a later clock_timestamp(),
+-- so retired_at >= removed_at identifies the ingestion that closed this board and
+-- excludes an assignment retired earlier by a reallocation to a different owner.
+-- Empty when the board carried no configuration, so the incoming board keeps the
+-- owner default the allocation trigger enqueues.
+-- Scope the configuration to the incoming board's owner (owner_account_id, the
+-- account the replacement enqueues the transition under). A retired assignment
+-- can outlive an ownership change the recall never stamped onto it -- e.g. a
+-- subclient board that vanished, then the parent recalled its allocation before
+-- the host confirmed -- leaving a configuration owned by a different account.
+-- Inheriting that one would enqueue a transition the pool worker cannot apply
+-- (GetPoolConfigurationRevision requires the configuration belong to the current
+-- owner), so match ownership the same way and fall back to the owner default.
+-- Resolve the board's single latest installation first, then read only its
+-- assignment. A board that vanished and returned has a newer installation; if the
+-- board was explicitly unassigned since, that latest installation has no eligible
+-- assignment and nothing is inherited. Scanning every historical installation
+-- would otherwise resurrect an obsolete configuration from a superseded one.
+WITH latest_installation AS (
+ SELECT i.id, i.removed_at
+ FROM hashboard_installation i
+ WHERE i.hashboard_id=sqlc.arg(old_asset_id)::bigint
+ ORDER BY (i.removed_at IS NULL) DESC,i.installed_at DESC,i.id DESC
+ LIMIT 1
+)
+SELECT c.configuration_id,c.current_revision_id::text AS revision_id
+FROM latest_installation i
+JOIN pool_configuration_assignment a ON a.target_kind='hashboard_installation' AND a.target_id=i.id
+JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
+WHERE a.organization_id=sqlc.arg(organization_id)::bigint AND a.device_id=sqlc.arg(device_id)::bigint
+ AND (a.retired_at IS NULL OR (i.removed_at IS NOT NULL AND a.retired_at>=i.removed_at))
+ AND c.account_id IS NOT DISTINCT FROM sqlc.narg(owner_account_id)::bigint
+ AND NOT c.archived AND c.current_revision_id IS NOT NULL
+LIMIT 1;
+
+-- name: OverrideReplacementHashboardPoolConfiguration :exec
+-- On replacement the ownership trigger has already enqueued the new owner's
+-- default configuration for the incoming board. Replace that with the outgoing
+-- board's configuration (captured before the allocation change) at its current
+-- revision: supersede the default transition and enqueue one citing the given
+-- configuration, copying owner/revision from the superseded row so it stays
+-- consistent. A no-op when the given configuration already matches the one the
+-- trigger enqueued.
+WITH pending AS (
+ SELECT p.* FROM pool_lifecycle_transition p
+ WHERE p.organization_id=sqlc.arg(organization_id)::bigint AND p.asset_kind=7 AND p.asset_id=sqlc.arg(new_asset_id)::bigint
+  AND p.reason='ownership' AND p.state='pending' AND p.operation_id IS NULL AND p.physical_attempt_id IS NULL
+ ORDER BY p.created_at DESC,p.transition_id DESC LIMIT 1
+), target AS (
+ SELECT p.transition_id,p.organization_id,p.device_id,p.asset_id,p.owner_account_id,p.allocation_revision
+ FROM pending p WHERE sqlc.arg(configuration_id)::text IS DISTINCT FROM p.configuration_id
+), superseded AS (
+ UPDATE pool_lifecycle_transition l SET state='superseded',updated_at=clock_timestamp()
+ FROM target t WHERE l.transition_id=t.transition_id
+ RETURNING t.organization_id,t.device_id,t.asset_id,t.owner_account_id,t.allocation_revision
+)
+INSERT INTO pool_lifecycle_transition
+ (organization_id,device_id,asset_kind,asset_id,owner_account_id,allocation_revision,reason,configuration_id,revision_id)
+SELECT organization_id,device_id,7,asset_id,owner_account_id,allocation_revision,'ownership',sqlc.arg(configuration_id)::text,sqlc.arg(revision_id)::text
+FROM superseded;

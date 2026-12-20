@@ -22,6 +22,7 @@ func TestModulePSUIdentityMigrationPreservesLegacyRecordsAndGuardsRollback(t *te
 	firstDevice := database.CreateDevice(firstUser.OrganizationID, "proto")
 	secondDevice := database.CreateDevice(secondUser.OrganizationID, "proto")
 	conn, ctx := database.DB, t.Context()
+	dropLaterDiscrepancyView(t, conn)
 	rollbackEmptyHashboardAllocations(t, conn)
 	rollbackEmptyPoolConfigurations(t, conn)
 

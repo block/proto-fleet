@@ -1,4 +1,6 @@
+import { fromBinary } from "@bufbuild/protobuf";
 import { expect, type Locator, type Page } from "@playwright/test";
+import { EnqueueRunInCampaignResponseSchema } from "../../../src/protoOS/api/adapters/mdkV2/generated/proto/mdk/v2/runin_pb";
 import { ContainerStandalonePage } from "./containerStandalone";
 
 type GridSide = "left" | "right";
@@ -6,7 +8,7 @@ type GridSide = "left" | "right";
 export class HashboardOverviewPage {
   constructor(private readonly page: Page) {}
 
-  async open(rootFont?: number) {
+  async open(rootFont?: number, board = 1) {
     const boards = await new ContainerStandalonePage(this.page).openModule();
     if (rootFont !== undefined) {
       await this.page.addStyleTag({ content: `html { font-size: ${rootFont}px !important; }` });
@@ -14,7 +16,7 @@ export class HashboardOverviewPage {
     }
     await this.page
       .getByRole("dialog", { name: "Modules", exact: true })
-      .getByRole("article", { name: "Board 1", exact: true })
+      .getByRole("article", { name: `Board ${board}`, exact: true })
       .getByRole("button", { name: "View", exact: true })
       .click();
     return boards;
@@ -22,6 +24,32 @@ export class HashboardOverviewPage {
 
   dialog() {
     return this.page.getByRole("dialog", { name: "Hashboards", exact: true });
+  }
+
+  async openPerformanceTests() {
+    await this.dialog().getByText("Performance tests", { exact: true }).click();
+    await expect(this.dialog().getByLabel("Minutes per point")).toBeVisible();
+  }
+
+  async startPerformanceTest(watts: string, temperatures: string) {
+    await this.dialog().getByLabel("Power targets (W)").fill(watts);
+    await this.dialog().getByLabel("Inlet targets (°C, optional)").fill(temperatures);
+    const enqueued = this.page.waitForResponse(
+      (r) => new URL(r.url()).pathname === "/mdk.v2.RunInService/EnqueueRunInCampaign",
+    );
+    await this.dialog().getByRole("button", { name: "Start test", exact: true }).click();
+    const response = await enqueued;
+    expect(response.ok()).toBe(true);
+    const { campaign } = fromBinary(EnqueueRunInCampaignResponseSchema, await response.body());
+    if (!campaign?.id) throw new Error("No campaign ID in the start response.");
+    const card = this.dialog().getByTestId(`performance-run-${campaign.id}`);
+    return {
+      card,
+      cancel: () => card.getByRole("button", { name: "Cancel test" }).click(),
+      compare: () => card.getByText("Measurements", { exact: true }).click(),
+      point: (name: string) =>
+        card.getByRole("table", { name: "Measured operating points" }).getByRole("row", { name, exact: true }),
+    };
   }
 
   grid() {

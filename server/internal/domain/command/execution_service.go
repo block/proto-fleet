@@ -26,7 +26,6 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/credentialblob"
-	tokenDomain "github.com/block/proto-fleet/server/internal/domain/token"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
@@ -64,7 +63,6 @@ type ExecutionService struct {
 	conn               *sql.DB
 	messageQueue       queue.MessageQueue
 	encryptService     *encrypt.Service
-	tokenService       *tokenDomain.Service
 	minerService       CachedMinerGetter
 	deviceStore        stores.DeviceStore
 	telemetryListener  TelemetryListener
@@ -105,7 +103,7 @@ func newExecutionRun(ctx context.Context) *executionRun {
 	}
 }
 
-func NewExecutionService(config *Config, conn *sql.DB, messageQueue queue.MessageQueue, encryptService *encrypt.Service, tokenService *tokenDomain.Service, minerService CachedMinerGetter, deviceStore stores.DeviceStore, telemetryListener TelemetryListener, filesService *files.Service) *ExecutionService {
+func NewExecutionService(config *Config, conn *sql.DB, messageQueue queue.MessageQueue, encryptService *encrypt.Service, minerService CachedMinerGetter, deviceStore stores.DeviceStore, telemetryListener TelemetryListener, filesService *files.Service) *ExecutionService {
 	if config.StuckMessageTimeout <= 0 {
 		config.StuckMessageTimeout = 5 * time.Minute
 	}
@@ -123,7 +121,6 @@ func NewExecutionService(config *Config, conn *sql.DB, messageQueue queue.Messag
 		conn:              conn,
 		messageQueue:      messageQueue,
 		encryptService:    encryptService,
-		tokenService:      tokenService,
 		minerService:      minerService,
 		deviceStore:       deviceStore,
 		telemetryListener: telemetryListener,
@@ -671,6 +668,7 @@ func upsertCommandOnDeviceStatus(workerError error) sqlc.DeviceCommandStatusEnum
 // including upload, install polling, and any follow-on reboot. Queue reaping
 // cannot release this attempt while firmware execution is still outstanding.
 func (es *ExecutionService) executeQueuedCommand(ctx context.Context, message queue.Message) (orgID, siteID int64, resultErr error) {
+	ctx = context.WithValue(ctx, firmwareStatusCommandKey{}, message.ID)
 	if message.CommandType == commandtype.DownloadLogs || message.CommandType == commandtype.BlinkLED || message.CommandType == commandtype.SetBoardIdentify {
 		return es.executeCommandOnDevice(ctx, message.CommandType, message)
 	}
@@ -850,9 +848,9 @@ func (es *ExecutionService) markQueueMessageStatus(ctx context.Context, q sqlc.Q
 func (es *ExecutionService) executeCommandOnDevice(ctx context.Context, commandType commandtype.Type, message queue.Message) (int64, int64, error) {
 	var passwordPayload *dto.UpdateMinerPasswordPayload
 	if commandType == commandtype.UpdateMinerPassword {
-		var p dto.UpdateMinerPasswordPayload
-		if err := json.Unmarshal(message.Payload, &p); err != nil {
-			return message.OrgID, 0, fleeterror.NewInternalErrorf("error unmarshalling command payload: %v", err)
+		p, ok := openPasswordUpdate(es.encryptService, message.DeviceID, message.Payload)
+		if !ok {
+			return message.OrgID, 0, fleeterror.NewFailedPreconditionError("invalid encrypted password update")
 		}
 		passwordPayload = &p
 	}
@@ -1113,7 +1111,11 @@ func (es *ExecutionService) executeCommandOnDevice(ctx context.Context, commandT
 		p := *passwordPayload
 
 		var encryptedCredentials *gatewaypb.EncryptedCredentials
-		if updater, ok := minerInfo.(interfaces.MinerPasswordCredentialUpdater); ok {
+		updater, nodeRoute := minerInfo.(interfaces.MinerPasswordCredentialUpdater)
+		if nodeRoute != (p.EncryptedPasswordUpdate != nil) {
+			return orgID, siteID, fleeterror.NewFailedPreconditionError("password update does not match the device route")
+		}
+		if nodeRoute {
 			encryptedCredentials, err = updater.UpdateMinerPasswordWithCredentials(ctx, p)
 		} else {
 			err = minerInfo.UpdateMinerPassword(ctx, p)
@@ -1127,7 +1129,7 @@ func (es *ExecutionService) executeCommandOnDevice(ctx context.Context, commandT
 
 		// Surface a persistence failure as a command error: the on-device password
 		// already changed, so a silent success would leave Fleet with stale credentials.
-		if dbErr := es.persistUpdatedMinerPassword(ctx, message.DeviceID, orgID, minerInfo, p.NewPassword, encryptedCredentials); dbErr != nil {
+		if dbErr := es.persistUpdatedMinerPassword(ctx, message.DeviceID, orgID, minerInfo, p, encryptedCredentials); dbErr != nil {
 			slog.Error("device password updated but database sync failed",
 				"device_id", message.DeviceID, "error", dbErr)
 			err = fleeterror.NewFailedPreconditionErrorf(
@@ -1146,8 +1148,8 @@ func (es *ExecutionService) executeCommandOnDevice(ctx context.Context, commandT
 
 		// Evict so the next lookup re-reads updated credentials from DB.
 		es.minerService.InvalidateMiner(minerInfo.GetID())
-	case commandtype.FrigateServerUpdate:
-		// Frigate server updates are admitted directly and never queued.
+	case commandtype.FrigateServerUpdate, commandtype.RunDryCoolerFanReversal:
+		// Fleet admits these procedures directly.
 		return orgID, siteID, fleeterror.NewInternalErrorf("command type %v is not a queued command", commandType)
 	default:
 		return orgID, siteID, fleeterror.NewInternalErrorf("unsupported command type: %v", commandType)
@@ -1695,33 +1697,20 @@ func (es *ExecutionService) clearFirmwareUpdateStatus(ctx context.Context, devic
 }
 
 func (es *ExecutionService) clearFirmwareUpdateStatusForDevice(ctx context.Context, deviceID int64, devID tmodels.DeviceIdentifier) {
-	currentStatuses, err := es.deviceStore.GetDeviceStatusForDeviceIdentifiers(ctx, []tmodels.DeviceIdentifier{devID})
+	err := es.withFirmwareStatusWrite(ctx, func(ctx context.Context) error {
+		statuses, err := es.deviceStore.GetDeviceStatusForDeviceIdentifiers(ctx, []tmodels.DeviceIdentifier{devID})
+		if err != nil {
+			return err
+		}
+		status := statuses[devID]
+		if status != models.MinerStatusRebootRequired && status != models.MinerStatusUpdating {
+			return nil
+		}
+		return es.deviceStore.UpsertDeviceStatus(ctx, devID, models.MinerStatusActive, "")
+	})
 	if err != nil {
-		slog.Warn("failed to read current device status for firmware status cleanup", "device_id", deviceID, "error", err)
-		return
+		slog.Warn("failed to clear firmware update status", "device_id", deviceID, "error", err)
 	}
-	currentStatus, ok := currentStatuses[devID]
-	if !ok || (currentStatus != models.MinerStatusRebootRequired && currentStatus != models.MinerStatusUpdating) {
-		return
-	}
-
-	var upsertErr error
-	for attempt := range 3 {
-		upsertErr = es.deviceStore.UpsertDeviceStatus(ctx, devID, models.MinerStatusActive, "")
-		if upsertErr == nil {
-			slog.Info("cleared firmware update status", "device_id", deviceID, "previous_status", currentStatus)
-			return
-		}
-		slog.Warn("failed to clear firmware update status, retrying",
-			"device_id", deviceID, "attempt", attempt+1, "error", upsertErr)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(1 * time.Second):
-		}
-	}
-	slog.Error("permanently failed to clear firmware update status",
-		"device_id", deviceID, "error", upsertErr)
 }
 
 // pollFirmwareInstallStatus polls the rig's install status after a successful firmware
@@ -1771,7 +1760,7 @@ func (es *ExecutionService) pollFirmwareInstallStatus(
 	if pollResult != nil {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
-		if upsertErr := es.deviceStore.UpsertDeviceStatus(cleanupCtx, devID, models.MinerStatusActive, ""); upsertErr != nil {
+		if upsertErr := es.upsertFirmwareStatus(cleanupCtx, devID, models.MinerStatusActive, ""); upsertErr != nil {
 			slog.Warn("failed to clear firmware update status after polling failure", "device_id", deviceID, "error", upsertErr)
 		}
 	}
@@ -1791,13 +1780,13 @@ func (es *ExecutionService) markFirmwareRebootRequired(ctx context.Context, devi
 	}
 
 	devID := tmodels.DeviceIdentifier(deviceIdentifier)
-	if upsertErr := es.deviceStore.UpsertDeviceStatus(ctx, devID, models.MinerStatusRebootRequired, ""); upsertErr != nil {
+	if upsertErr := es.upsertFirmwareStatus(ctx, devID, models.MinerStatusRebootRequired, ""); upsertErr != nil {
 		slog.Warn("failed to set firmware status to REBOOT_REQUIRED before automatic reboot", "device_id", deviceID, "error", upsertErr)
 	}
 }
 
 func (es *ExecutionService) doPollFirmwareInstall(ctx context.Context, minerInfo interfaces.Miner, provider interfaces.FirmwareUpdateStatusProvider, devID tmodels.DeviceIdentifier, deviceID int64, uploadCompletedAt time.Time, probeStatus *sdk.FirmwareUpdateStatus, probeErr error, resend func(context.Context) error) (bool, error) {
-	if upsertErr := es.deviceStore.UpsertDeviceStatus(ctx, devID, models.MinerStatusUpdating, ""); upsertErr != nil {
+	if upsertErr := es.upsertFirmwareStatus(ctx, devID, models.MinerStatusUpdating, ""); upsertErr != nil {
 		slog.Warn("failed to set device status to UPDATING", "device_id", deviceID, "error", upsertErr)
 	}
 
@@ -1824,7 +1813,9 @@ func (es *ExecutionService) doPollFirmwareInstall(ctx context.Context, minerInfo
 			// These states can arrive after an external reboot. Retain the upload
 			// boundary independently of when Fleet happened to observe the state,
 			// so later telemetry can recover even if this metrics probe fails.
-			if err := es.deviceStore.MarkFirmwareRebootRequiredStatus(cleanupCtx, devID, uploadCompletedAt); err != nil {
+			if err := es.withFirmwareStatusWrite(cleanupCtx, func(ctx context.Context) error {
+				return es.deviceStore.MarkFirmwareRebootRequiredStatus(ctx, devID, uploadCompletedAt)
+			}); err != nil {
 				slog.Error("failed to persist firmware reboot boundary, falling back to automatic reboot", "device_id", deviceID, "error", err)
 				return true, true, nil
 			}
@@ -1836,7 +1827,7 @@ func (es *ExecutionService) doPollFirmwareInstall(ctx context.Context, minerInfo
 		case "installed":
 			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbWriteTimeout)
 			defer cancel()
-			if upsertErr := es.deviceStore.UpsertDeviceStatus(cleanupCtx, devID, models.MinerStatusRebootRequired, ""); upsertErr != nil {
+			if upsertErr := es.upsertFirmwareStatus(cleanupCtx, devID, models.MinerStatusRebootRequired, ""); upsertErr != nil {
 				slog.Error("firmware install completed but failed to persist REBOOT_REQUIRED, treating as success to avoid re-upload", "device_id", deviceID, "error", upsertErr)
 			}
 			slog.Info("firmware install completed, rebooting device", "device_id", deviceID)
@@ -1922,7 +1913,10 @@ func (es *ExecutionService) reconcileRebootAfterFirmwareUpload(ctx context.Conte
 	defer cleanupCancel()
 	// Boot completion is independent of mining health or OTA activation. Normal
 	// telemetry will determine ACTIVE/INACTIVE/error once this requirement clears.
-	if _, err := es.deviceStore.ReconcileRebootRequiredStatus(cleanupCtx, devID, bootedAfter, models.MinerStatusUnknown); err != nil {
+	if err := es.withFirmwareStatusWrite(cleanupCtx, func(ctx context.Context) error {
+		_, err := es.deviceStore.ReconcileRebootRequiredStatus(ctx, devID, bootedAfter, models.MinerStatusUnknown)
+		return err
+	}); err != nil {
 		slog.Warn("confirmed reboot but failed to clear pending status; telemetry will retry", "device_id", devID, "error", err)
 	}
 	slog.Info("observed reboot after firmware upload, skipping redundant reboot", "device_id", devID)
@@ -1946,13 +1940,11 @@ func (es *ExecutionService) rebootAfterFirmwareInstall(ctx context.Context, mine
 
 var errMinerCredentialsMissing = errors.New("no miner credentials row for device")
 
-// persistMinerPassword updates the device's stored password, inserting a defensive
-// row for Proto if the command reached persistence before credentials existed.
-func (es *ExecutionService) persistUpdatedMinerPassword(ctx context.Context, deviceID, orgID int64, minerInfo interfaces.Miner, password string, encrypted *gatewaypb.EncryptedCredentials) error {
-	if encrypted != nil {
+func (es *ExecutionService) persistUpdatedMinerPassword(ctx context.Context, deviceID, orgID int64, minerInfo interfaces.Miner, payload dto.UpdateMinerPasswordPayload, encrypted *gatewaypb.EncryptedCredentials) error {
+	if payload.EncryptedPasswordUpdate != nil {
 		return es.persistFleetNodeMinerCredentials(ctx, deviceID, orgID, string(minerInfo.GetID()), encrypted)
 	}
-	return es.persistMinerPassword(ctx, deviceID, minerInfo.GetDriverName(), password)
+	return es.persistMinerPassword(ctx, deviceID, minerInfo.GetDriverName(), payload.NewPassword)
 }
 
 func (es *ExecutionService) persistFleetNodeMinerCredentials(ctx context.Context, deviceID, orgID int64, deviceIdentifier string, encrypted *gatewaypb.EncryptedCredentials) error {
@@ -1985,6 +1977,7 @@ func (es *ExecutionService) persistFleetNodeMinerCredentials(ctx context.Context
 	})
 }
 
+// A direct Proto device can complete its first password update before it has a credentials row.
 func (es *ExecutionService) persistMinerPassword(ctx context.Context, deviceID int64, driverName, password string) error {
 	err := es.updateMinerPasswordInDB(ctx, deviceID, password)
 	if errors.Is(err, errMinerCredentialsMissing) && driverName == models.DriverNameProto {
@@ -2036,4 +2029,34 @@ func (es *ExecutionService) updateMinerPasswordInDB(ctx context.Context, deviceI
 	}
 
 	return nil
+}
+
+// A queued worker may return after operator recovery. Its status writes must
+// hold the original queue row through the device status update.
+type firmwareStatusCommandKey struct{}
+
+func (es *ExecutionService) withFirmwareStatusWrite(ctx context.Context, write func(context.Context) error) error {
+	messageID, queued := ctx.Value(firmwareStatusCommandKey{}).(int64)
+	if !queued || messageID == 0 {
+		return write(ctx)
+	}
+	return db.WithTransactionNoResult(ctx, es.conn, func(q sqlc.Querier) error {
+		status, err := q.LockFirmwareStatusCommand(ctx, messageID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if status != sqlc.QueueStatusEnumPROCESSING {
+			return nil
+		}
+		return write(db.WithTxQueries(ctx, q))
+	})
+}
+
+func (es *ExecutionService) upsertFirmwareStatus(ctx context.Context, devID tmodels.DeviceIdentifier, status models.MinerStatus, details string) error {
+	return es.withFirmwareStatusWrite(ctx, func(ctx context.Context) error {
+		return es.deviceStore.UpsertDeviceStatus(ctx, devID, status, details)
+	})
 }

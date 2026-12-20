@@ -14,6 +14,7 @@ import {
   type LevelRollup,
 } from "@/protoOS/store/contract";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
+import { getPsuId } from "@/protoOS/store/utils/entityIds";
 
 const commands: CommandCapabilities = {
   startStop: "supported",
@@ -121,7 +122,7 @@ export const tanksFixture = (tankCount = 2, moduleCount = 16, cooling = false) =
         }
         telemetry.hashboards.set(boardId, board);
       }
-      const psuId = asComponentId(`${moduleId}:psu:1`);
+      const psuId = getPsuId(1, moduleId);
       module.psuIds.push(psuId);
       psus.set(psuId, {
         ref: { id: psuId, kind: "psu", owner: { kind: "module", id: moduleId } },

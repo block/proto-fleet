@@ -225,7 +225,7 @@ it("offers module board identification only with locator permission", async () =
 
   mocks.permissions = [];
   render(<MiningActionsMenu kind="module" items={modules} />);
-  fireEvent.click(screen.getByRole("button", { name: "Actions for North T1 M2" }));
+  expect(screen.queryByRole("button", { name: "Actions for North T1 M2" })).not.toBeInTheDocument();
   await waitFor(() => expect(mocks.options).toHaveBeenCalled());
   expect(screen.queryByRole("button", { name: "Blink LEDs" })).not.toBeInTheDocument();
 });

@@ -106,6 +106,21 @@ describe("PowerTarget", () => {
     expect(mockSetPending).toHaveBeenCalledWith(true);
   });
 
+  test("shows the target without the editor when the adapter cannot set it", () => {
+    (useMinerHosting as Mock).mockReturnValue({
+      mode: "fleet",
+      isFleetHosted: true,
+      adapter: { commands: { powerTarget: "unsupported" } },
+    });
+    const { getByTestId, queryByTestId } = render(
+      <PopoverProvider>
+        <PowerTarget />
+      </PopoverProvider>,
+    );
+    fireEvent.click(getByTestId("power-target-widget"));
+    expect(queryByTestId("apply-target")).not.toBeInTheDocument();
+  });
+
   test("fleet-hosted mode applies the target directly without the auth gate", () => {
     (useMinerHosting as Mock).mockReturnValue({ mode: "fleet", isFleetHosted: true });
 

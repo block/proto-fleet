@@ -57,14 +57,13 @@ func statusCacheTTL() time.Duration {
 }
 
 // Device implements the SDK Device interface for a single Proto miner.
-//
-// Each device instance maintains its own connection and state,
-// allowing for concurrent operations across multiple miners.
 type Device struct {
 	id         string
 	deviceInfo sdk.DeviceInfo
 
-	client *proto.Client
+	client        *proto.Client
+	releaseClient func() error
+	sharedClient  bool
 
 	lastStatus   *sdk.DeviceMetrics
 	lastStatusAt time.Time
@@ -123,32 +122,30 @@ func SetStatusTTL(ttl time.Duration) func(*Device) {
 //   - Authentication setup
 //   - Status caching configuration
 func New(ctx context.Context, deviceID string, deviceInfo sdk.DeviceInfo, credentials sdk.UsernamePassword, opts ...DeviceOption) (*Device, error) {
-	return newWithClientAuth(ctx, deviceID, deviceInfo, func(client *proto.Client) error {
-		return client.SetCredentials(credentials)
-	}, opts...)
-}
-
-func newWithClientAuth(ctx context.Context, deviceID string, deviceInfo sdk.DeviceInfo, configureClient func(*proto.Client) error, opts ...DeviceOption) (*Device, error) {
-	client, err := newBoundClient(deviceInfo, configureClient)
+	client, err := NewBoundClient(deviceInfo, credentials)
 	if err != nil {
 		return nil, err
 	}
 
-	device := &Device{
-		id:         deviceID,
-		deviceInfo: deviceInfo,
-		client:     client,
-		statusTTL:  statusCacheTTL(),
-		mutex:      sync.Mutex{},
-	}
+	return OpenWithClient(ctx, deviceID, deviceInfo, client, nil, true, opts...)
+}
 
-	// The supplied firmware version may be stale. Leave the refresh clock unset
-	// so constructor verification reads the current version even when Fleet Node
-	// telemetry creates a fresh device for every sample. Subsequent polls on the
-	// same handle still use the normal refresh interval.
+// OpenWithClient creates a device with independent operation and status state.
+func OpenWithClient(ctx context.Context, deviceID string, deviceInfo sdk.DeviceInfo, client *proto.Client, release func() error, observe bool, opts ...DeviceOption) (*Device, error) {
+	device := &Device{
+		id: deviceID, deviceInfo: deviceInfo, client: client, statusTTL: statusCacheTTL(),
+		releaseClient: client.Close, sharedClient: release != nil,
+	}
+	if release != nil {
+		device.releaseClient = release
+	}
 
 	for _, opt := range opts {
 		opt(device)
+	}
+
+	if !observe {
+		return device, nil
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, deviceVerificationTimeout)
@@ -164,7 +161,7 @@ func newWithClientAuth(ctx context.Context, deviceID string, deviceInfo sdk.Devi
 			return device, nil
 		}
 
-		client.Close()
+		_ = device.releaseClient()
 
 		if isAuthenticationError(err) {
 			return nil, sdk.NewErrorAuthenticationFailed(deviceID, err)
@@ -179,9 +176,7 @@ func newWithClientAuth(ctx context.Context, deviceID string, deviceInfo sdk.Devi
 
 // ReadMiningPools reads live pools without performing the constructor status poll.
 func ReadMiningPools(ctx context.Context, info sdk.DeviceInfo, credentials sdk.UsernamePassword) ([]sdk.ConfiguredPool, error) {
-	client, err := newBoundClient(info, func(client *proto.Client) error {
-		return client.SetCredentials(credentials)
-	})
+	client, err := NewBoundClient(info, credentials)
 	if err != nil {
 		return nil, err
 	}
@@ -189,14 +184,15 @@ func ReadMiningPools(ctx context.Context, info sdk.DeviceInfo, credentials sdk.U
 	return client.GetPools(ctx)
 }
 
-func newBoundClient(deviceInfo sdk.DeviceInfo, configureClient func(*proto.Client) error) (*proto.Client, error) {
-	client, err := proto.NewClient(deviceInfo.Host, deviceInfo.Port, deviceInfo.URLScheme)
+// NewBoundClient binds requests to the saved physical identity.
+func NewBoundClient(info sdk.DeviceInfo, credentials sdk.UsernamePassword) (*proto.Client, error) {
+	client, err := proto.NewClient(info.Host, info.Port, info.URLScheme)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create client: %w", err)
 	}
 
-	client.BindDeviceIdentity(deviceInfo.SerialNumber, deviceInfo.MacAddress)
-	if err := configureClient(client); err != nil {
+	client.BindDeviceIdentity(info.SerialNumber, info.MacAddress)
+	if err := client.SetCredentials(credentials); err != nil {
 		return nil, fmt.Errorf("failed to configure client authentication: %w", err)
 	}
 
@@ -620,12 +616,10 @@ func (d *Device) Close(ctx context.Context) error {
 
 	slog.Debug("Closing device", "deviceID", d.id)
 
-	if d.client != nil {
-		d.client.Close()
-	}
-
 	d.clearStatusCacheLocked()
-
+	if d.releaseClient != nil {
+		return d.releaseClient()
+	}
 	return nil
 }
 
@@ -697,14 +691,16 @@ func (d *Device) Curtail(ctx context.Context, req sdk.CurtailRequest) error {
 
 func (d *Device) curtailFull(ctx context.Context) error {
 	d.invalidateStatusCache()
-	metrics, err := d.Status(ctx)
+	readCtx, cancel := context.WithTimeout(ctx, deviceVerificationTimeout)
+	defer cancel()
+	metrics, err := d.Status(readCtx)
 	if err != nil {
-		return wrapCurtailDispatchError(d.id, err)
+		return sdk.WriteRefused(wrapCurtailError(d.id, err), sdk.WriteStageConfigurationRead, sdk.WriteReasonReadFailed)
 	}
 	wasMining := isMiningHealth(metrics.Health)
 
 	if err := d.curtailMining(ctx); err != nil {
-		return wrapCurtailDispatchError(d.id, err)
+		return wrapCurtailError(d.id, err)
 	}
 	d.recordFullCurtailment(wasMining)
 	d.invalidateStatusCache()
@@ -724,16 +720,18 @@ func (d *Device) curtailMining(ctx context.Context) error {
 }
 
 func (d *Device) curtailEfficiency(ctx context.Context) error {
-	target, err := d.client.GetPowerTarget(ctx)
+	readCtx, cancel := context.WithTimeout(ctx, deviceVerificationTimeout)
+	defer cancel()
+	target, err := d.client.GetPowerTarget(readCtx)
 	if err != nil {
-		return wrapCurtailDispatchError(d.id, err)
+		return sdk.WriteRefused(wrapCurtailError(d.id, err), sdk.WriteStageConfigurationRead, sdk.WriteReasonReadFailed)
 	}
 	if target == nil {
 		return sdk.NewErrCurtailTransient(d.id, fmt.Errorf("power target not available yet"))
 	}
 
 	if err := d.client.SetPowerTarget(ctx, target.DefaultW, sdk.PerformanceModeEfficiency); err != nil {
-		return wrapCurtailDispatchError(d.id, err)
+		return wrapCurtailError(d.id, err)
 	}
 
 	d.recordEfficiencyCurtailment(target)
@@ -747,7 +745,7 @@ func (d *Device) Uncurtail(ctx context.Context, _ sdk.UncurtailRequest) error {
 
 	if snapshot.preEfficiencyTarget != nil {
 		if err := d.client.SetPowerTarget(ctx, snapshot.preEfficiencyTarget.CurrentW, snapshot.preEfficiencyTarget.Mode); err != nil {
-			return wrapCurtailDispatchError(d.id, err)
+			return wrapCurtailError(d.id, err)
 		}
 		d.invalidateStatusCache()
 	}
@@ -770,7 +768,11 @@ func (d *Device) Uncurtail(ctx context.Context, _ sdk.UncurtailRequest) error {
 		miningRestoreErr = d.stopMining(ctx)
 	}
 	if miningRestoreErr != nil {
-		return wrapCurtailDispatchError(d.id, miningRestoreErr)
+		err := wrapCurtailError(d.id, miningRestoreErr)
+		if snapshot.preEfficiencyTarget != nil {
+			return sdk.WithWriteOutcome(err, sdk.WriteUnknown, sdk.WriteStageDispatch, sdk.WriteReasonUnknown)
+		}
+		return err
 	}
 	if miningStateToRestore != fullCurtailMiningStateUnknown {
 		d.invalidateStatusCache()
@@ -873,18 +875,16 @@ func (d *Device) clearStatusCacheLocked() {
 	d.lastStatusAt = time.Time{}
 }
 
-func wrapCurtailDispatchError(deviceID string, err error) error {
-	if err == nil {
-		return nil
-	}
+func wrapCurtailError(deviceID string, err error) error {
 	var sdkErr sdk.SDKError
 	if errors.As(err, &sdkErr) || isDefaultPasswordError(err) {
 		return err
 	}
+	evidence := sdk.WriteEvidence(err)
 	if isAuthenticationError(err) {
-		return sdk.NewErrorAuthenticationFailed(deviceID, err)
+		return sdk.WithWriteEvidence(sdk.NewErrorAuthenticationFailed(deviceID, err), evidence)
 	}
-	return sdk.NewErrCurtailTransient(deviceID, err)
+	return sdk.WithWriteEvidence(sdk.NewErrCurtailTransient(deviceID, err), evidence)
 }
 
 // SetCoolingMode implements the SDK Device interface.
@@ -915,9 +915,11 @@ func (d *Device) GetCoolingMode(ctx context.Context) (sdk.CoolingMode, error) {
 //   - EFFICIENCY -> uses the miner's default power target (DefaultW)
 func (d *Device) SetPowerTarget(ctx context.Context, performanceMode sdk.PerformanceMode) error {
 	// Retrieve dynamic power target bounds from the miner
-	powerTargetInfo, err := d.client.GetPowerTarget(ctx)
+	readCtx, cancel := context.WithTimeout(ctx, deviceVerificationTimeout)
+	defer cancel()
+	powerTargetInfo, err := d.client.GetPowerTarget(readCtx)
 	if err != nil {
-		return fmt.Errorf("failed to get power target info: %w", err)
+		return sdk.WriteRefused(fmt.Errorf("failed to get power target info: %w", err), sdk.WriteStageConfigurationRead, sdk.WriteReasonReadFailed)
 	}
 	if powerTargetInfo == nil {
 		return fmt.Errorf("power target not available yet (device returned 204)")
@@ -1013,6 +1015,7 @@ func (d *Device) Reboot(ctx context.Context) error {
 		"device_id", d.id,
 		"host", d.deviceInfo.Host)
 
+	defer d.client.ForgetToken()
 	if err := d.client.Reboot(ctx); err != nil {
 		return fmt.Errorf("failed to reboot device: %w", err)
 	}
@@ -1037,6 +1040,7 @@ func (d *Device) FirmwareUpdate(ctx context.Context, firmware sdk.FirmwareFile) 
 		return fmt.Errorf("firmware file is required for file-based firmware update")
 	}
 
+	defer d.client.ForgetToken()
 	if err := d.client.UploadFirmware(ctx, firmware); err != nil {
 		return fmt.Errorf("device firmware upload: %w", err)
 	}
@@ -1082,6 +1086,7 @@ func (d *Device) Unpair(ctx context.Context) error {
 		"device_id", d.id,
 		"host", d.deviceInfo.Host)
 
+	d.client.ForgetToken()
 	// Clear cached status to force fresh data on next query.
 	d.invalidateStatusCache()
 
@@ -1107,7 +1112,11 @@ func (d *Device) UpdateMinerPassword(ctx context.Context, currentPassword string
 	d.clearStatusCacheLocked()
 
 	// Update password via REST API
-	if err := d.client.ChangePassword(ctx, currentPassword, newPassword); err != nil {
+	changePassword := d.client.ChangePassword
+	if d.sharedClient {
+		changePassword = d.client.ChangePasswordForSession
+	}
+	if err := changePassword(ctx, currentPassword, newPassword); err != nil {
 		return fmt.Errorf("failed to update miner password: %w", err)
 	}
 	defaultPasswordActive := false

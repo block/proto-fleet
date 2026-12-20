@@ -221,10 +221,17 @@ describe("SiteResourcePanel", () => {
     expect(screen.queryByTestId("site-resource-containers-error")).not.toBeInTheDocument();
   });
 
-  it("opens a tank only when it has a controller identifier", () => {
+  it("opens a tank only when it has an embedded view", () => {
     data.canReadInventory = true;
     data.inventoryItems = [
-      { name: "Tank with controller", deviceIdentifier: "ct1", ref: { kind: EntityKind.TANK, id: 5n }, details: {} },
+      {
+        name: "Tank with controller",
+        deviceIdentifier: "ct1",
+        position: 1,
+        embeddedWebViewAvailable: true,
+        ref: { kind: EntityKind.TANK, id: 5n },
+        details: {},
+      },
       { name: "Tank without controller", deviceIdentifier: "", ref: { kind: EntityKind.TANK, id: 6n }, details: {} },
     ];
     renderPanel();
@@ -291,8 +298,11 @@ describe("SiteResourcePanel", () => {
     // Racks
     fireEvent.click(screen.getByText("Racks"));
     expect(screen.getByTestId("site-resource-view-all")).toHaveAttribute("href", "/austin/fleet/racks");
-    // Components → miners with a status filter applied
+    // Components → miners that need attention
     fireEvent.click(screen.getByText("Components"));
-    expect(screen.getByTestId("site-resource-view-all").getAttribute("href")).toMatch(/^\/austin\/fleet\/miners\?/);
+    expect(screen.getByTestId("site-resource-view-all")).toHaveAttribute(
+      "href",
+      "/austin/fleet/miners?status=needs-attention",
+    );
   });
 });

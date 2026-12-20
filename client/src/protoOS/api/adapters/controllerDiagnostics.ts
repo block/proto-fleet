@@ -41,6 +41,7 @@ export interface ControllerDiagnostics {
   reachable?: boolean;
   reachabilityObservation?: ControllerObservation;
   recovery?: ControllerRecovery;
+  diskErrorsSinceBoot?: string;
 }
 
 export type HaIdentityState = "confirmed" | "conflicted" | "unavailable" | "unknown";

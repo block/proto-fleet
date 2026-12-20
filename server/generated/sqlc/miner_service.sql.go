@@ -377,8 +377,9 @@ WHERE d.device_identifier = $1
     AND dd.deleted_at IS NULL
     AND dp.pairing_status IN ('PAIRED', 'DEFAULT_PASSWORD')
     AND dd.driver_name = 'proto'
+    -- The relay checks the node protocol for each device class before it sends.
     AND (fnd.device_id IS NULL OR (
-        dd.device_class = 1
+        dd.device_class IN (1, 2)
         AND fn.deleted_at IS NULL AND fn.enrollment_status = 'CONFIRMED'
         AND dd.discovered_by_fleet_node_id = fnd.fleet_node_id
     ))

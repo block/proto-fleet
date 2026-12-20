@@ -59,7 +59,7 @@ func TestRoleReplacementCompletesWhileDeactivationWaits(t *testing.T) {
 	var rolePID int
 	require.NoError(t, roleTx.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&rolePID))
 	observed := &observedDeactivationStore{SQLUserStore: store, locked: make(chan struct{})}
-	svc := domainauth.NewService(store, observed, sqlstores.NewSQLTransactor(f.db), nil, nil, nil, nil, authz.NewPermissionResolver(f.db))
+	svc := domainauth.NewService(store, observed, sqlstores.NewSQLTransactor(f.db), nil, nil, authz.NewPermissionResolver(f.db))
 	deactivateCtx := authn.SetInfo(ctx, &session.Info{UserID: f.host, OrganizationID: f.org, ExternalUserID: host.UserID, Username: host.Username})
 	finished := make(chan error, 1)
 	go func() {
@@ -71,14 +71,14 @@ func TestRoleReplacementCompletesWhileDeactivationWaits(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("deactivation did not acquire the organization lock")
 	}
-	// Observe permission parity waiting on the same assignment lock,
+	// Observe admission waiting on the target's user lock,
 	// rather than relying on goroutine timing.
 	require.Eventually(t, func() bool {
 		var blocked bool
 		err := f.db.QueryRowContext(ctx, `SELECT EXISTS (
 			SELECT 1 FROM pg_stat_activity
 			WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))
-			AND query LIKE '%ListEffectivePermissionsForUserForUpdate%'
+			AND query LIKE '%LockActiveHostedAccountUser :one%'
 		)`, rolePID).Scan(&blocked)
 		return err == nil && blocked
 	}, 3*time.Second, 10*time.Millisecond)
@@ -96,6 +96,78 @@ func TestRoleReplacementCompletesWhileDeactivationWaits(t *testing.T) {
 	var deleted bool
 	require.NoError(t, f.db.QueryRowContext(ctx, `SELECT deleted_at IS NOT NULL FROM "user" WHERE id = $1`, f.user).Scan(&deleted))
 	require.True(t, deleted)
+}
+
+func TestUserAdministrationWaitsForUsersBeforeLockingRoles(t *testing.T) {
+	for _, operation := range []struct {
+		name       string
+		role       string
+		lockCaller bool
+		run        func(context.Context, *domainauth.Service, string, int64) error
+	}{
+		{
+			name: "deactivation waits for caller",
+			role: "FIELD_TECH", lockCaller: true,
+			run: func(ctx context.Context, svc *domainauth.Service, target string, _ int64) error {
+				_, err := svc.DeactivateUser(ctx, &authv1.DeactivateUserRequest{UserId: target})
+				return err
+			},
+		},
+		{
+			name: "role replacement waits for target",
+			role: "ADMIN",
+			run: func(ctx context.Context, svc *domainauth.Service, target string, roleID int64) error {
+				_, err := svc.UpdateUserRole(ctx, &authv1.UpdateUserRoleRequest{UserId: target, RoleId: fmt.Sprint(roleID)})
+				return err
+			},
+		},
+	} {
+		t.Run(operation.name, func(t *testing.T) {
+			f := setup(t)
+			store := sqlstores.NewSQLUserStore(f.db)
+			q := sqlc.New(f.db)
+			fieldRole, err := store.GetBuiltinRoleForOrg(t.Context(), f.org, "FIELD_TECH")
+			require.NoError(t, err)
+			_, err = q.AssignRole(t.Context(), sqlc.AssignRoleParams{UserID: f.user, OrganizationID: f.org, RoleID: fieldRole.ID, ScopeType: "org"})
+			require.NoError(t, err)
+			role, err := store.GetBuiltinRoleForOrg(t.Context(), f.org, operation.role)
+			require.NoError(t, err)
+			target, err := store.GetUserByID(t.Context(), f.user)
+			require.NoError(t, err)
+
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			otherTx, err := f.db.BeginTx(ctx, nil)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = otherTx.Rollback() })
+			lockedUser := f.user
+			if operation.lockCaller {
+				lockedUser = f.host
+			}
+			_, err = sqlc.New(otherTx).GetUserByIdForUpdate(ctx, lockedUser)
+			require.NoError(t, err)
+			var pid int
+			require.NoError(t, otherTx.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&pid))
+			svc := domainauth.NewService(store, store, sqlstores.NewSQLTransactor(f.db), nil, nil, authz.NewPermissionResolver(f.db))
+			requestCtx := authn.SetInfo(ctx, &session.Info{UserID: f.host, OrganizationID: f.org})
+			finished := make(chan error, 1)
+			go func() {
+				finished <- operation.run(requestCtx, svc, target.UserID, role.ID)
+			}()
+			require.Eventually(t, func() bool {
+				var blocked bool
+				err := f.db.QueryRowContext(ctx, `SELECT EXISTS (
+					SELECT 1 FROM pg_stat_activity
+					WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))
+				)`, pid).Scan(&blocked)
+				return err == nil && blocked
+			}, 3*time.Second, 10*time.Millisecond)
+			var lockedRole int64
+			require.NoError(t, otherTx.QueryRowContext(ctx, "SELECT id FROM role WHERE id = $1 FOR UPDATE NOWAIT", role.ID).Scan(&lockedRole))
+			require.NoError(t, otherTx.Commit())
+			require.NoError(t, <-finished)
+		})
+	}
 }
 
 type retryingDeactivationStore struct {
@@ -119,7 +191,7 @@ func TestDeactivationPreservesRetryableOrganizationLockErrors(t *testing.T) {
 	target, err := store.GetUserByID(t.Context(), f.user)
 	require.NoError(t, err)
 	retrying := &retryingDeactivationStore{SQLUserStore: store}
-	svc := domainauth.NewService(store, retrying, sqlstores.NewSQLTransactor(f.db), nil, nil, nil, nil, authz.NewPermissionResolver(f.db))
+	svc := domainauth.NewService(store, retrying, sqlstores.NewSQLTransactor(f.db), nil, nil, authz.NewPermissionResolver(f.db))
 	ctx := authn.SetInfo(t.Context(), &session.Info{UserID: f.host, OrganizationID: f.org, ExternalUserID: host.UserID, Username: host.Username})
 	_, err = svc.DeactivateUser(ctx, &authv1.DeactivateUserRequest{UserId: target.UserID})
 	require.NoError(t, err)
@@ -131,12 +203,12 @@ type retryingOrganizationEligibilityStore struct {
 	attempts int
 }
 
-func (s *retryingOrganizationEligibilityStore) GetActiveUserRoleNameForUpdate(ctx context.Context, userID, orgID int64) (string, error) {
+func (s *retryingOrganizationEligibilityStore) GetActiveUserRoleNameForUpdate(ctx context.Context, callerID, targetID, orgID int64) (string, error) {
 	s.attempts++
 	if s.attempts == 1 {
 		return "", &pgconn.PgError{Code: "40P01", Message: "injected role eligibility deadlock"}
 	}
-	return s.SQLUserStore.GetActiveUserRoleNameForUpdate(ctx, userID, orgID)
+	return s.SQLUserStore.GetActiveUserRoleNameForUpdate(ctx, callerID, targetID, orgID)
 }
 
 func TestDeactivationPreservesRetryableEligibilityLockErrors(t *testing.T) {
@@ -147,7 +219,7 @@ func TestDeactivationPreservesRetryableEligibilityLockErrors(t *testing.T) {
 	target, err := store.GetUserByID(t.Context(), f.user)
 	require.NoError(t, err)
 	retrying := &retryingOrganizationEligibilityStore{SQLUserStore: store}
-	svc := domainauth.NewService(store, retrying, sqlstores.NewSQLTransactor(f.db), nil, nil, nil, nil, authz.NewPermissionResolver(f.db))
+	svc := domainauth.NewService(store, retrying, sqlstores.NewSQLTransactor(f.db), nil, nil, authz.NewPermissionResolver(f.db))
 	ctx := authn.SetInfo(t.Context(), &session.Info{UserID: f.host, OrganizationID: f.org, ExternalUserID: host.UserID, Username: host.Username})
 	_, err = svc.DeactivateUser(ctx, &authv1.DeactivateUserRequest{UserId: target.UserID})
 	require.NoError(t, err)

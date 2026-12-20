@@ -3,6 +3,8 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { miningGroupsClient } from "@/protoFleet/api/clients";
 
 import {
   BuildingSchema,
@@ -45,7 +47,7 @@ vi.mock("@/shared/hooks/useClickOutside", () => ({
 vi.mock("@/protoFleet/api/clients", () => ({
   containersClient: { getMiningStatus: vi.fn().mockResolvedValue({ mining: true }) },
   miningGroupsClient: {
-    getState: vi.fn().mockResolvedValue({ supported: false, enabled: false }),
+    getState: vi.fn(),
   },
   fleetManagementClient: {
     listMinerStateSnapshots: vi.fn(),
@@ -159,7 +161,7 @@ const renderList = ({
             </>
           }
         />
-        <Route path="/containers/:id" element={<PathProbe />} />
+        <Route path="/miners/:id" element={<PathProbe />} />
         <Route path="/buildings/:id" element={<PathProbe />} />
         <Route path="/fleet/racks" element={<PathProbe />} />
         <Route path="/fleet/miners" element={<PathProbe />} />
@@ -178,7 +180,7 @@ describe("BuildingList row actions menu", () => {
     for (const label of [
       "Manage power",
       "Update firmware",
-      "Edit pool",
+      "Edit pool configuration",
       "View building",
       "View racks",
       "View miners",
@@ -253,6 +255,7 @@ describe("BuildingList row actions menu", () => {
 const container = create(ContainerSchema, {
   deviceIdentifier: "42",
   name: "A container",
+  miningGroups: { supported: false, enabled: false, observedAt: timestampFromDate(new Date()) },
   site: { id: 7n, label: "North" },
   hashrateHs: 100e12,
   powerW: 1000000,
@@ -279,6 +282,7 @@ describe("combined building and container rows", () => {
     renderList({ containers: [container], onContainerUnpaired });
     fireEvent.click(screen.getByRole("button", { name: "Actions for A container" }));
     expect(await screen.findByRole("button", { name: "Sleep container" })).toBeInTheDocument();
+    expect(miningGroupsClient.getState).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Wake container" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reboot miners" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Unpair" }));
@@ -288,7 +292,7 @@ describe("combined building and container rows", () => {
     expect(screen.getByTestId("probe-path")).toHaveTextContent("/fleet/buildings");
   });
   it("sorts both types together and shares columns and a count", () => {
-    renderList({ containers: [container] });
+    renderList({ containers: [{ ...container, embeddedWebViewAvailable: true }] });
     const rows = screen.getAllByTestId("list-row");
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent("A container");
@@ -299,7 +303,7 @@ describe("combined building and container rows", () => {
     expect(within(rows[0]).getByText("1")).toBeInTheDocument();
     expect(within(rows[0]).getByRole("img", { name: /14 healthy, 2 need attention/ })).toBeInTheDocument();
     fireEvent.click(within(rows[0]).getByText("A container"));
-    expect(screen.getByTestId("probe-path")).toHaveTextContent("/containers/42");
+    expect(screen.getByTestId("probe-path")).toHaveTextContent("/miners/42");
   });
 
   it("keeps containers out of building bulk actions even when IDs overlap", () => {
@@ -321,12 +325,12 @@ describe("combined building and container rows", () => {
   });
 });
 
-it("opens native details without a controller web view", () => {
+it("disables a container row without a controller web view", () => {
   const open = vi.spyOn(window, "open").mockImplementation(() => null);
   renderList({ containers: [{ ...container }] });
   fireEvent.click(screen.getByText("A container"));
   expect(open).not.toHaveBeenCalled();
-  expect(screen.getByTestId("probe-path")).toHaveTextContent("/containers/42");
+  expect(screen.getByTestId("probe-path")).toHaveTextContent("/fleet/buildings");
   open.mockRestore();
 });
 

@@ -18,6 +18,10 @@ export const assetColumnTitles = {
   temperature: minerColTitles.temperature,
   site: minerColTitles.site,
   container: "Container",
+  // Host-only review column; added to the fixed layout when reviewing a client's
+  // allocations. Kept out of the configurable preference set (see
+  // useAssetColumnPreferences) so it never appears in other views.
+  discrepancy: "Discrepancy",
 };
 export type AssetColumn = keyof typeof assetColumnTitles;
 export const assetColumnWidths = {
@@ -25,6 +29,7 @@ export const assetColumnWidths = {
   assignedAccount: "w-[160px]",
   kind: "w-[96px]",
   container: "w-[192px]",
+  discrepancy: "w-[224px]",
 };
 export const assetKindLabel = (kind: MiningAssetKind) => {
   if (kind === MiningAssetKind.MODULE) return "Module";

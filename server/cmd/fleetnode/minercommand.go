@@ -31,6 +31,7 @@ import (
 	errorspb "github.com/block/proto-fleet/server/generated/grpc/errors/v1"
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	minercommandpb "github.com/block/proto-fleet/server/generated/grpc/minercommand/v1"
+	"github.com/block/proto-fleet/server/internal/admissionctx"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/commandresult"
 	fleetnodecontrol "github.com/block/proto-fleet/server/internal/domain/fleetnode/control"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/curtailmentconfig"
@@ -96,7 +97,31 @@ func (nodeSecretProvider) Seal(_ sdk.SecretBundle) (*pb.EncryptedCredentials, er
 	return nil, cmdErr(pb.AckCode_ACK_CODE_AGENT_INCAPABLE, "fleet node has no credential sealer configured")
 }
 
-func (r *RunCmd) handleMinerCommand(ctx context.Context, client gatewayClient, stream acker, commandID string, mc *pb.MinerCommand, logger *slog.Logger) {
+// The Proto driver identifies all CT1 containers with this model key.
+// The command descriptor carries the device class but no model name.
+func ct1Capabilities(ctx context.Context, driver sdk.Driver) sdk.Capabilities {
+	provider, ok := driver.(sdk.ModelCapabilitiesProvider)
+	if !ok {
+		return sdk.Capabilities{}
+	}
+	return provider.GetCapabilitiesForModel(ctx, "Proto", "CT1")
+}
+
+// A nil result means the plugin did not answer. An empty map means unsupported.
+func (r *RunCmd) probeCT1Capabilities(ctx context.Context, timeout time.Duration) sdk.Capabilities {
+	if r.driverGetter == nil {
+		return sdk.Capabilities{}
+	}
+	driver, err := r.driverGetter.GetDriverByDriverName(minermodels.DriverNameProto)
+	if err != nil {
+		return sdk.Capabilities{}
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return ct1Capabilities(probeCtx, driver)
+}
+
+func (r *RunCmd) handleMinerCommand(ctx context.Context, client gatewayClient, stream acker, commandID string, mc *pb.MinerCommand, sessionScope []byte, logger *slog.Logger) {
 	reject := func(code pb.AckCode, message string, stage sdk.WriteStage, reason sdk.WriteReason) {
 		r.sendAckWithWriteEvidence(stream, commandID, code, message, nil, sdk.NewWriteEvidence(sdk.WriteNotDispatched, stage, reason), logger)
 	}
@@ -159,6 +184,18 @@ func (r *RunCmd) handleMinerCommand(ctx context.Context, client gatewayClient, s
 	}
 	cmdCtx, cancel := context.WithTimeout(ctx, minerCommandActionTimeout(mc))
 	defer cancel()
+	if mc.GetRunDryCoolerFanReversal() != nil {
+		// A generic SDK client can expose the method even when its plugin is older.
+		caps := ct1Capabilities(cmdCtx, driver)
+		if caps == nil {
+			reject(pb.AckCode_ACK_CODE_FAILED_PRECONDITION, "Fleet Node could not check fan reversal support. Try again.", sdk.WriteStageCapability, sdk.WriteReasonReadFailed)
+			return
+		}
+		if !caps[sdk.CapabilityFanReversal] {
+			reject(pb.AckCode_ACK_CODE_AGENT_INCAPABLE, "update the Proto plugin on this Fleet Node to run a fan reversal", sdk.WriteStageCapability, sdk.WriteReasonUnsupported)
+			return
+		}
+	}
 	if mc.GetStreamBoardAsicReadings() != nil {
 		end, ok := r.boardASICStreams.start()
 		if !ok {
@@ -172,7 +209,7 @@ func (r *RunCmd) handleMinerCommand(ctx context.Context, client gatewayClient, s
 	class, _ := fleetnodecontrol.AdmissionForMinerCommand(mc)
 	isRead := class == fleetnodecontrol.CommandAdmissionDeferrableRead
 	acquire := pool.acquire
-	if isRead {
+	if class.UsesNonReservedSlots() {
 		acquire = pool.acquireRead
 	}
 	lease, err := acquire()
@@ -194,21 +231,35 @@ func (r *RunCmd) handleMinerCommand(ctx context.Context, client gatewayClient, s
 		MacAddress:   target.GetMacAddress(),
 	}
 	// This action addresses the controller, never a derived module or a rig.
-	if mc.GetContainerMining() != nil || mc.GetSetContainerControl() != nil || mc.GetSetTankMining() != nil || mc.GetSetModuleMining() != nil || mc.GetSetBoardIdentify() != nil || mc.GetRunContainerAlarmAction() != nil || mc.GetControllerRecords() != nil || mc.GetContainerPowerFeed() != nil || mc.GetMiningGroups() != nil || mc.GetStreamBoardAsicReadings() != nil || mc.GetFrigateUpdate() != nil {
+	if mc.GetRunDryCoolerFanReversal() != nil ||
+		mc.GetContainerMining() != nil ||
+		mc.GetSetContainerControl() != nil ||
+		mc.GetSetTankMining() != nil ||
+		mc.GetSetModuleMining() != nil ||
+		mc.GetSetBoardIdentify() != nil ||
+		mc.GetRunContainerAlarmAction() != nil ||
+		mc.GetControllerRecords() != nil ||
+		mc.GetContainerPowerFeed() != nil ||
+		mc.GetMiningGroups() != nil ||
+		mc.GetStreamBoardAsicReadings() != nil ||
+		mc.GetFrigateUpdate() != nil {
 		deviceInfo.DeviceClass = sdk.DeviceClassContainer
 	}
-	if mc.GetGetMiningPools() != nil {
-		if payload, handled, err := readProtoRigPools(cmdCtx, driver, target, deviceInfo, bundle); handled {
-			defer lease.release()
-			r.ackMinerAction(stream, commandID, mc, payload, err, logger)
-			return
-		}
-	}
-
-	// SDK IDs own a registration, not a physical miner. Concurrent commands and
-	// telemetry must not replace or close each other's device handles.
+	// Each operation owns its registration, even when the driver shares a session.
 	handleID := "command-" + uuid.NewString()
-	result, err := driver.NewDevice(cmdCtx, handleID, deviceInfo, bundle)
+	result, supported, err := openPluginDevice(cmdCtx, driver, handleID, deviceInfo, bundle, sdk.DeviceOpenOptions{
+		SessionScope: sessionScope,
+	})
+	if !supported {
+		if mc.GetGetMiningPools() != nil {
+			if payload, handled, err := readProtoRigPools(cmdCtx, driver, target, deviceInfo, bundle); handled {
+				defer lease.release()
+				r.ackMinerAction(stream, commandID, mc, payload, err, logger)
+				return
+			}
+		}
+		result, err = driver.NewDevice(cmdCtx, handleID, deviceInfo, bundle)
+	}
 	if err != nil {
 		lease.releaseAfterFailedCreation(cmdCtx, driver, handleID, err)
 		code, msg := classifyMinerCommandError("connect to miner", err)
@@ -260,6 +311,22 @@ func (r *RunCmd) ackMinerAction(stream acker, commandID string, mc *pb.MinerComm
 		return
 	}
 	r.sendAckWithPayload(stream, commandID, pb.AckCode_ACK_CODE_OK, "", payload, logger)
+}
+
+// An unsupported open has no registration and permits the legacy path. A
+// transport failure may have created the handle and requires normal cleanup.
+func openPluginDevice(ctx context.Context, driver sdk.Driver, id string, info sdk.DeviceInfo, bundle sdk.SecretBundle, options sdk.DeviceOpenOptions) (sdk.NewDeviceResult, bool, error) {
+	opener, ok := driver.(sdk.DeviceOpener)
+	if !ok {
+		return sdk.NewDeviceResult{}, false, nil
+	}
+	result, err := opener.OpenDevice(ctx, id, info, bundle, options)
+	var unsupported sdk.SDKError
+	if grpcstatus.Code(err) == codes.Unimplemented ||
+		(errors.As(err, &unsupported) && unsupported.Code == sdk.ErrCodeUnsupportedCapability) {
+		return sdk.NewDeviceResult{}, false, nil
+	}
+	return result, true, err
 }
 
 // readProtoRigPools skips the NewDevice status poll. handled is false when the
@@ -569,6 +636,23 @@ func runMinerAction(ctx context.Context, client gatewayClient, commandID, firmwa
 			return nil, sdk.InvalidWriteRequest(err)
 		}
 		return nil, controller.SetBoardIdentify(ctx, req)
+	case *pb.MinerCommand_RunDryCoolerFanReversal:
+		controller, ok := dev.(sdk.DeviceFanReverser)
+		if !ok {
+			return nil, sdk.UnsupportedWrite(sdk.CapabilityFanReversal)
+		}
+		minutes := a.RunDryCoolerFanReversal.GetDurationMinutes()
+		if err := sdk.ValidateFanReversalMinutes(minutes); err != nil {
+			return nil, sdk.InvalidWriteRequest(err)
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, sdk.WriteRefused(err, sdk.WriteStageDispatch, sdk.WriteReasonTransportFailed)
+		}
+		runCtx, cancel := sdk.FanReversalRunContext(ctx, sdk.FanReversalPluginTimeout(minutes))
+		defer cancel()
+		defer admissionctx.WatchShutdown(ctx, cancel)()
+		result, err := controller.RunDryCoolerFanReversal(runCtx, minutes)
+		return []byte(result), err
 	case *pb.MinerCommand_RunContainerAlarmAction:
 		controller, ok := dev.(sdk.DeviceContainerAlarmController)
 		if !ok {
@@ -638,7 +722,9 @@ func runMinerAction(ctx context.Context, client gatewayClient, commandID, firmwa
 	case *pb.MinerCommand_GetMiningPools:
 		pools, err := dev.GetMiningPools(ctx)
 		if err != nil {
-			return nil, err
+			// Firmware errors can contain private pool configuration.
+			code, _ := classifyMinerCommandError("read mining pools", err)
+			return nil, cmdErr(code, "get mining pools failed")
 		}
 		payload, err := getMiningPoolsResultPayload(pools)
 		if err != nil {
@@ -1358,17 +1444,30 @@ func classifyMinerCommandError(stage string, err error) (pb.AckCode, string) {
 
 func classifyMinerActionError(stage string, mc *pb.MinerCommand, err error) (pb.AckCode, string) {
 	code, msg := classifyMinerCommandError(stage, err)
-	// A controller's refusal of a feed write keeps its reason, worded as the
-	// server words a refusal from a directly connected controller.
-	if st, ok := grpcstatus.FromError(err); ok && code == pb.AckCode_ACK_CODE_INTERNAL && mc.GetContainerPowerFeed() != nil &&
-		st.Code() == codes.FailedPrecondition && sdk.WriteEvidence(err).GetReason() == sdk.WriteNotDispatched {
-		return pb.AckCode_ACK_CODE_FAILED_PRECONDITION, "container power feed: " + st.Message()
-	}
-	if code != pb.AckCode_ACK_CODE_INTERNAL || mc.GetUpdateMinerPassword() == nil {
+	st, ok := grpcstatus.FromError(err)
+	if !ok {
 		return code, msg
 	}
-	if st, ok := grpcstatus.FromError(err); ok && st.Code() == codes.FailedPrecondition {
-		return pb.AckCode_ACK_CODE_UNAUTHENTICATED, msg
+	// Keep the controller's reason when it confirms that a command did not start.
+	refused := sdk.WriteEvidence(err).GetReason() == sdk.WriteNotDispatched
+	if code == pb.AckCode_ACK_CODE_INTERNAL && mc.GetRunDryCoolerFanReversal() != nil && refused {
+		if st.Code() == codes.InvalidArgument {
+			return pb.AckCode_ACK_CODE_BAD_REQUEST, "Choose a duration from 3 to 10 minutes."
+		}
+		if st.Code() == codes.PermissionDenied {
+			return pb.AckCode_ACK_CODE_FORBIDDEN, "The controller denied the fan reversal request."
+		}
+		if st.Code() == codes.FailedPrecondition {
+			return pb.AckCode_ACK_CODE_FAILED_PRECONDITION, sdk.FanReversalRefusal(st.Message())
+		}
+	}
+	if code == pb.AckCode_ACK_CODE_INTERNAL && st.Code() == codes.FailedPrecondition {
+		if mc.GetContainerPowerFeed() != nil && refused {
+			return pb.AckCode_ACK_CODE_FAILED_PRECONDITION, "container power feed: " + st.Message()
+		}
+		if mc.GetUpdateMinerPassword() != nil {
+			return pb.AckCode_ACK_CODE_UNAUTHENTICATED, msg
+		}
 	}
 	return code, msg
 }

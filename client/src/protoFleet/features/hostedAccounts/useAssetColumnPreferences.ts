@@ -3,7 +3,8 @@ import { type AssetColumn, assetColumnTitles } from "./components/accountAssetCo
 import type { ColumnPreference } from "@/shared/components/ManageColumnsModal";
 
 export const defaultAssetColumns: ColumnPreference<AssetColumn>[] = (Object.keys(assetColumnTitles) as AssetColumn[])
-  .filter((id) => id !== "name")
+  // `discrepancy` is a fixed review-only column, never user-configurable.
+  .filter((id) => id !== "name" && id !== "discrepancy")
   .map((id) => ({ id, visible: true }));
 
 const normalize = (value: unknown): ColumnPreference<AssetColumn>[] => {

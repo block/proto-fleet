@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
@@ -337,6 +338,72 @@ func TestDoRequest_ReloginInvalidCredentialsReturnsUnauthenticated(t *testing.T)
 	assert.Equal(t, 1, protectedCount, "refresh failure should not retry the protected endpoint")
 }
 
+func TestRebootIdentityFailureAfterRefreshKeepsUncertainty(t *testing.T) {
+	var refreshed atomic.Bool
+	var writes atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case pairingInfoPath:
+			serial := "rig-1"
+			if refreshed.Load() {
+				serial = "replacement"
+			}
+			_, _ = fmt.Fprintf(w, `{"cb_sn":%q}`, serial)
+		case "/api/v1/auth/login":
+			refreshed.Store(true)
+			_, _ = fmt.Fprint(w, `{"access_token":"refreshed-token"}`)
+		case "/api/v1/system/reboot":
+			writes.Add(1)
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	client := newTestClient(t, server)
+	client.BindDeviceIdentity("rig-1", "")
+	require.NoError(t, client.SetCredentials(sdk.UsernamePassword{Username: "admin", Password: "fixture-password"}))
+	client.accessToken = "stale-token"
+	err := client.Reboot(t.Context())
+	require.ErrorIs(t, err, ErrDeviceIdentity)
+	require.Contains(t, []string{"", sdk.WriteUnknown}, sdk.WriteEvidence(err).GetReason())
+	require.EqualValues(t, 1, writes.Load())
+}
+
+func TestRebootRefreshAfter401HasPreparationDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, err := NewClient("rig.local", 80, "http")
+		require.NoError(t, err)
+		require.NoError(t, client.SetCredentials(sdk.UsernamePassword{Password: "fixture-password"}))
+		client.accessToken = "stale-token"
+		var writes, logins int
+		client.httpClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			switch req.URL.Path {
+			case "/api/v1/system/reboot":
+				writes++
+				return &http.Response{StatusCode: http.StatusUnauthorized, Body: http.NoBody}, nil
+			case "/api/v1/auth/login":
+				logins++
+				<-req.Context().Done()
+				return nil, req.Context().Err()
+			default:
+				return nil, fmt.Errorf("unexpected request to %s", req.URL.Path)
+			}
+		})}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+
+		start := time.Now()
+		err = client.Reboot(ctx)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Equal(t, writePreparationTimeout, time.Since(start))
+		require.Contains(t, []string{"", sdk.WriteUnknown}, sdk.WriteEvidence(err).GetReason())
+		require.Equal(t, 1, logins)
+		require.Equal(t, 1, writes)
+	})
+}
+
 func TestGetPoolsClassifiesUnauthorizedResponse(t *testing.T) {
 	for _, tc := range []struct {
 		name            string
@@ -388,6 +455,10 @@ func TestDoRequest_LoginDoesNotHoldAuthLock(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"access_token":"tok-1","refresh_token":"r"}`))
 		default:
+			if r.Header.Get("Authorization") == "Bearer expired-token" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
 			w.WriteHeader(http.StatusOK)
 		}
 	}))
@@ -395,6 +466,7 @@ func TestDoRequest_LoginDoesNotHoldAuthLock(t *testing.T) {
 
 	client := newTestClient(t, server)
 	require.NoError(t, client.SetCredentials(sdk.UsernamePassword{Username: "admin", Password: "proto"}))
+	client.accessToken = "expired-token"
 
 	requestDone := make(chan error, 1)
 	go func() {
@@ -420,6 +492,55 @@ func TestDoRequest_LoginDoesNotHoldAuthLock(t *testing.T) {
 
 	close(releaseLogin)
 	require.ErrorContains(t, <-requestDone, "credentials changed during login")
+	require.Empty(t, client.accessToken, "the old refresh must not populate the new credential generation")
+}
+
+func TestChangePasswordForSessionDiscardsInFlightLogin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, err := NewClient("rig.local", 80, "http")
+		require.NoError(t, err)
+		require.NoError(t, client.SetCredentials(sdk.UsernamePassword{Password: "old-password"}))
+		loginStarted := make(chan struct{})
+		releaseLogin := make(chan struct{})
+		loginRequests, passwordWrites := 0, 0
+		client.httpClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			switch req.URL.Path {
+			case "/api/v1/auth/login":
+				loginRequests++
+				if loginRequests == 1 {
+					close(loginStarted)
+					<-releaseLogin
+				}
+				body := fmt.Sprintf(`{"access_token":"token-%d"}`, loginRequests)
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+			case "/api/v1/auth/change-password":
+				passwordWrites++
+				assert.Equal(t, "Bearer token-2", req.Header.Get("Authorization"))
+				return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+			default:
+				return nil, fmt.Errorf("unexpected request to %s", req.URL.Path)
+			}
+		})}
+
+		loginDone := make(chan error, 1)
+		go func() {
+			_, err := client.ensureToken(t.Context())
+			loginDone <- err
+		}()
+		<-loginStarted
+		passwordDone := make(chan error, 1)
+		go func() {
+			passwordDone <- client.ChangePasswordForSession(t.Context(), "old-password", "new-password")
+		}()
+		synctest.Wait()
+		close(releaseLogin)
+
+		require.ErrorContains(t, <-loginDone, "session changed during login")
+		require.NoError(t, <-passwordDone)
+		require.Equal(t, 2, loginRequests)
+		require.Equal(t, 1, passwordWrites)
+		require.Empty(t, client.loginState().token)
+	})
 }
 
 // TestClientSingletonBehavior tests that HTTP clients are properly shared

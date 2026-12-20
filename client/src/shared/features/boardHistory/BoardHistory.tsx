@@ -9,7 +9,7 @@ import type { ColConfig, ColTitles } from "@/shared/components/List/types";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import Select from "@/shared/components/Select";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
-import { formatControllerTime } from "@/shared/features/controllerLogs/coverage";
+import { type CoverageNotice, formatControllerTime } from "@/shared/features/controllerLogs/coverage";
 import { RefreshControl } from "@/shared/features/controllerLogs/ReadControls";
 import ReadNotices from "@/shared/features/controllerLogs/ReadNotices";
 import { usePolledRead } from "@/shared/features/controllerLogs/usePolledRead";
@@ -19,6 +19,12 @@ const RANGES = [
   { value: String(DAY_MS), label: "24 hours" },
   { value: String(BOARD_EVENT_WINDOW_MAX_MS), label: "7 days" },
 ];
+
+const PARTIAL_HISTORY: CoverageNotice = {
+  intent: "warning",
+  title: "Board history may be incomplete",
+  subtitle: "Some recovery or firmware update events may be missing.",
+};
 
 type EventColumn = "time" | "event" | "lastSeen" | "samples";
 
@@ -80,8 +86,7 @@ const BoardHistory = ({ readEvents, listEvidence, readEvidence, boardLabel }: Bo
           Board history
         </h2>
         <p className="text-300 text-text-primary-70">
-          Past events the controller recorded for this board, not its current state. Times without recorded health
-          readings show no events.
+          Past events the controller recorded for this board, not its current state.
         </p>
       </div>
       {readEvents ? (
@@ -133,6 +138,7 @@ const BoardHistory = ({ readEvents, listEvidence, readEvidence, boardLabel }: Bo
             unavailableTitle="Board history unavailable"
             fetchedAt={page?.fetchedAt}
             error={error}
+            coverage={page?.partial ? PARTIAL_HISTORY : undefined}
             testIdPrefix="board-history"
             className=""
           />
@@ -153,7 +159,9 @@ const BoardHistory = ({ readEvents, listEvidence, readEvidence, boardLabel }: Bo
               paddingRight={listPadding}
               noDataElement={
                 <div className="flex h-[189px] w-full items-center justify-center rounded-2xl bg-core-primary-5">
-                  <div className="text-heading-100 text-text-primary-50">No events recorded in this window</div>
+                  <div className="text-heading-100 text-text-primary-50">
+                    {page.partial ? "No events returned for this window" : "No events recorded in this window"}
+                  </div>
                 </div>
               }
             />

@@ -9,6 +9,7 @@ import {
   type SupportedAction,
 } from "@/protoFleet/constants/minerActions";
 import { usePermissions } from "@/protoFleet/store";
+import { filterActionsKeepingDividers } from "@/shared/utils/filterActionsKeepingDividers";
 
 // ACTION_PERMISSIONS maps every SupportedAction to the catalog key(s)
 // the caller must hold to invoke its backing RPC. A `readonly string[]`
@@ -105,7 +106,7 @@ export const usePermittedActions = <ActionType extends string>(
   const permissions = usePermissions();
   return useMemo(() => {
     const lookup: Record<string, string | readonly string[] | undefined> = ACTION_PERMISSIONS;
-    return actions.filter((action) => {
+    return filterActionsKeepingDividers(actions, (action) => {
       const required = lookup[action.action];
       return required === undefined || hasAllRequired(required, permissions);
     });

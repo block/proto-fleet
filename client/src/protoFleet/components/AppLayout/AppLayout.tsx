@@ -13,6 +13,7 @@ import {
 import { useActiveAlertsPillData } from "@/protoFleet/components/PageHeader/useActiveAlertsPillData";
 import { useCurtailmentPillData } from "@/protoFleet/components/PageHeader/useCurtailmentPillData";
 import { useFleetNodeUpgradeIndicator } from "@/protoFleet/components/PageHeader/useFleetNodeUpgradeIndicator";
+import { useHeaderSitePicker } from "@/protoFleet/components/PageHeader/useHeaderSitePicker";
 import { useRolloutPillData } from "@/protoFleet/components/PageHeader/useRolloutPillData";
 import { useSchedulePillData } from "@/protoFleet/components/PageHeader/useSchedulePillData";
 import { useUpdateIndicator } from "@/protoFleet/features/updates/useUpdateIndicator";
@@ -27,6 +28,7 @@ type Props = {
 
 const AppLayoutContent = ({ children, hideShellHeader = false }: Props) => {
   const { isPhone } = useWindowDimensions();
+  const { visible: showSitePicker } = useHeaderSitePicker();
   const [dismissedSetup] = useReactiveLocalStorage<boolean>("completeSetupDismissed");
   const schedulePillData = useSchedulePillData();
   const { activeEvent: activeCurtailmentEvent } = useCurtailmentPillData();
@@ -58,6 +60,7 @@ const AppLayoutContent = ({ children, hideShellHeader = false }: Props) => {
   return (
     <AppLayoutFrame
       hideShellHeader={hideShellHeader}
+      hasHeaderContent={showSitePicker || headerWidgetCount > 0}
       phoneRowWidgetCount={phoneRowWidgetCount}
       stackPhoneWidgets={stackPhoneWidgets}
       renderHeader={(shell) => (

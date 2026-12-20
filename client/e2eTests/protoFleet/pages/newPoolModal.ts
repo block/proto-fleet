@@ -3,7 +3,9 @@ import { BasePage } from "./base";
 
 export class NewPoolModalPage extends BasePage {
   private editor() {
-    return this.page.getByRole("dialog", { name: /^(Create|Edit) pool configuration$/ });
+    return this.page.getByRole("dialog", { name: /^(Create|Edit) pool configuration$/ }).filter({
+      has: this.page.getByRole("group", { name: "Primary pool", exact: true }),
+    });
   }
 
   async validatePoolModalOpened() {

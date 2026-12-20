@@ -70,7 +70,14 @@ func TestPoolConfigurationCheckReadsWithoutWritingAndPreservesUncertainty(t *tes
 	device.readError = errors.New("temporary readback failure")
 	require.NoError(t, poolapplications.NewWorker(f.db, repo, reviewer, poolMinerGetter{device}, cipher).Execute(t.Context(), f.org, saved.Operation.ID, target))
 	device.readError = nil
+	// A terminal failure must give way to the fresh comparison, but remain in history.
+	_, err = f.db.ExecContext(ctx, `UPDATE pool_configuration_operation_target SET state='failed',result_code='interrupted',updated_at=clock_timestamp() WHERE operation_id=$1`, saved.Operation.ID)
+	require.NoError(t, err)
 	device.different = true
+	automatic, err := service.ReadDevicePools(ctx, f.account.AccountID, []poolconfigurations.AssignmentTarget{target})
+	require.NoError(t, err)
+	require.Equal(t, "different", automatic[0].State)
+	require.Equal(t, "externally-changed", automatic[0].Reported[0].Username)
 	checked, err := service.CheckConfiguration(ctx, f.account.AccountID, config.ID, target)
 	require.NoError(t, err)
 	require.Equal(t, "different", checked.State)
@@ -81,10 +88,11 @@ func TestPoolConfigurationCheckReadsWithoutWritingAndPreservesUncertainty(t *tes
 	require.True(t, checked.CheckedAt.Equal(assignments.Assignments[0].UpdatedAt), "polling must return the same evidence timestamp as the explicit check")
 	_, err = service.ReviewRetry(ctx, f.account.AccountID, saved.Operation.ID, []poolconfigurations.AssignmentTarget{target})
 	require.NoError(t, err, "an acknowledged application with a later mismatch can be reapplied")
-	// Later observations do not change the original unverified application.
+	// Later observations do not change the original failed application.
 	operation, err := service.GetOperation(ctx, f.account.AccountID, saved.Operation.ID)
 	require.NoError(t, err)
-	require.Equal(t, "applied_unverified", operation.Targets[0].State)
+	require.Equal(t, "failed", operation.Targets[0].State)
+	require.Equal(t, "interrupted", operation.Targets[0].ResultCode)
 	device.different = false
 	checked, err = service.CheckConfiguration(ctx, f.account.AccountID, config.ID, target)
 	require.NoError(t, err)
@@ -113,6 +121,7 @@ func TestPoolConfigurationCheckReadsWithoutWritingAndPreservesUncertainty(t *tes
 	checked, err = service.CheckConfiguration(ctx, f.account.AccountID, config.ID, target)
 	require.NoError(t, err)
 	require.Equal(t, "write_uncertain", checked.ResultCode, "matching readback must not clear a possibly unfinished write")
+	require.Equal(t, "verified", checked.State, "the comparison is independent of command recovery")
 	var unresolved int
 	require.NoError(t, f.db.QueryRowContext(ctx, `SELECT count(*) FROM device_write_attempt WHERE device_id=$1 AND status IN ('running','unknown')`, miner).Scan(&unresolved))
 	require.Equal(t, 1, unresolved)

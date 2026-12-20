@@ -14,6 +14,7 @@ interface AuthRetryOptions<T> {
    * Cancels the request (and its retry) when aborted. An aborted request
    * resolves silently — `onError` does not fire — since a cancel from
    * navigation/unmount is teardown, not a failure the UI should surface.
+   * This also applies to an abort during the token refresh.
    */
   signal?: AbortSignal;
 }
@@ -51,10 +52,14 @@ export const useAuthRetry = () => {
             }
             // Refresh updates the store token; the retry's request re-decorates
             // with it via the adapter, so we don't thread the token through here.
+            // The caller can cancel while the refresh is pending. Then the
+            // result of the refresh is teardown also: no retry, no onError.
             return handleAuthErrors({
               error,
-              onError,
-              onSuccess: () => execute(true),
+              onError: (authError) => {
+                if (!signal?.aborted) onError?.(authError);
+              },
+              onSuccess: () => (signal?.aborted ? undefined : execute(true)),
             });
           });
 

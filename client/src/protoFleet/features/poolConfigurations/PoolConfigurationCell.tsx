@@ -1,7 +1,7 @@
 import { useSavedPoolAssignments } from "./assignmentContext";
 import { findPoolAssignment, usePoolAssignmentProgress } from "./assignmentProgress";
 import { PoolStatus } from "./PoolStatus";
-import { poolUpdateStatus } from "./status";
+import { poolConfigurationStatus } from "./status";
 import { useAccountScope } from "@/protoFleet/features/hostedAccounts/AccountScope";
 
 export const PoolConfigurationCell = ({
@@ -31,12 +31,12 @@ export const PoolConfigurationCell = ({
     ? job.phase === "unknown"
       ? "Unavailable"
       : target
-        ? poolUpdateStatus(target)
+        ? poolConfigurationStatus(target)
         : "Updating…"
     : saved?.readable === false || saved?.error
       ? "Unavailable"
       : assignment
-        ? poolUpdateStatus(assignment)
+        ? poolConfigurationStatus(assignment)
         : saved?.loading
           ? "Loading…"
           : "Unavailable";

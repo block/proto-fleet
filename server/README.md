@@ -55,6 +55,27 @@ The SDK reserves an ID during creation and rejected-result cleanup, returning a
 retryable close error while either is running. IDs being closed cannot be reused
 until cleanup succeeds.
 
+## Pool configuration status
+
+The miners list compares assigned pool settings with device readback. It checks
+visible equipment after updates and during table polling. Boards on one
+controller share a fresh controller observation. Checks require the existing
+pool-change permission and do not run in a read-only account preview.
+
+The pool column shows Verified, Settings differ, or Not verified. Saved comparison
+evidence expires after two minutes. Expiry offers a fresh check, not a retry of
+a successful update. Saved evidence takes priority over cached checks at the
+same timestamp. Active updates show Updating. Terminal
+failures remain in the failure toast and operation history.
+
+An unknown command outcome appears under the equipment's Needs attention status.
+Its pool details explain the blocked write and direct the operator to administrator
+recovery. Failed controller reads retain this recovery status in saved evidence.
+Manual checks also retain it for equipment without an assignment. Matching
+settings do not release the write fence or resolve the command.
+This can also follow a completed firmware update: asynchronous firmware and reboot
+attempts retain their existing recovery fence until their outcome is resolved.
+
 ## Worker names
 
 `ReviewWorkerNames` accepts a miner selector or CT1 module/hashboard IDs. Select
@@ -143,6 +164,33 @@ new polls cannot silently choose or merge them. The migration establishes curren
 placement evidence only from its upgrade boundary.
 
 ## Mining-group reconciliation
+
+With mining groups enabled, Fleet module and hashboard menus offer group start
+and stop. The confirmation lists every affected board, including boards outside
+the selection. Fleet resolves actual controller membership; equal pool values do
+not merge separate groups. Mixed selections with group mode enabled and disabled
+must use separate actions.
+
+Review requires host operator access and the requested start or stop permission
+for every affected container. Confirmation binds the request to group revisions,
+board installations, ownership, and site. Execution checks this scope again.
+Changed scope requires a new review. Multiple groups run in sequence; a failure
+keeps completed results and stops submission of the remaining groups.
+
+Success confirms requested mining state, not observed hashing. An already-set
+state does not send another write. Lost responses retain the same request ID
+and physical write admission. Fleet polls the same controller and group instead
+of sending the mutation again. A fresh, settled observation with a newer group
+revision confirms the requested state or shows that a later change superseded it.
+Either result releases admission. Missing or uncertain evidence keeps the
+operation blocked. Changes to operator access or board installations do not stop
+this read-only recovery; controller identity checks still apply. Explicit stops
+on Fleet-managed groups remain in effect during subsequent pool reconciliation
+until an explicit start succeeds.
+Frigate requires legacy container controls for Default. A selection that includes
+Default is rejected before admission and directs the operator to **Wake default
+mining group** or **Sleep default mining group** in the Fleet container menu.
+Automatic activation and pool assignment still do not start Default.
 
 Mining-group changes run as an HA-managed background job: the passive Fleet
 server does not reconcile them, and loss of active ownership cancels the job.
@@ -287,6 +335,18 @@ nginx and ALB subnet CIDRs. Headers from untrusted peers are ignored; incorrect
 proxy settings can make unrelated clients share a quota. See the infrastructure
 repository's `fleet-ha/SECURITY.md` for WAF configuration and monitoring.
 
+## Command batch history
+
+Open a schedule dispatch in Activity to see which miners completed the command and which failed.
+The dispatch count is the number of miners Fleet sent the command to, not the number that completed it.
+If a power target window ends, its Activity entry links to the restore batch, not the original batch.
+A run that creates no batch has no results link.
+
+`GetCommandBatchDeviceResults` returns the origin recorded at dispatch: a session database ID, a public API key ID, or an internal caller.
+`GetEquipmentCommandResult` returns the same origin for an equipment command.
+Scheduled batches identify the caller as `scheduler:<schedule ID>`. Older batches have no recorded origin.
+Schedule entries store the results link in `metadata.results_batch_id`. Only command entries use `batch_id` for Activity grouping and site filtering.
+
 ## Worker-name pool updates
 
 Worker-name changes require complete stored pool readback so rewriting usernames
@@ -400,12 +460,14 @@ just lint             # Lint code
 just format           # Format code
 ```
 
-To run tests for a specific package:
+From `server/`, use the worktree database for a Go test that needs PostgreSQL or TimescaleDB.
 
 ```bash
-go test ./internal/domain/pairing -v
-go test ./internal/domain/pairing -v -run TestFunctionName
+just test-db ./internal/domain/command -run '^TestStreamCommandBatchUpdatesChecksOrganization$'
 ```
+
+For a test that does not need a database, use `go test <package> -run <pattern>`.
+See the [server test instructions](../CONTRIBUTING.md#server) for setup and cleanup.
 
 The Server Checks workflow divides `go list ./...` across five runners: hosted
 accounts, storage (SQL stores and TimescaleDB), device control (commands, write
@@ -653,6 +715,10 @@ an explicit selected account and a Fleet session. Allocation and site filters
 are resolved on the server; selecting a subclient is a reporting filter and does
 not resolve its private workspace authority. `GetAccountAssetDetail` independently
 requires a current, available allocation and live site access.
+`GetAccountModuleView` applies the same admission to one module. The account
+must hold every board of the module. It returns the board slots, the module PSU,
+and current module issues. Each reading, state, and issue must fall in the
+board's allocation window, so a sample from before the allocation is omitted.
 
 Migration 1031 records half-open assignment/delegation intervals, including device
 site and identity changes. Existing assignments establish ownership only from the
@@ -712,8 +778,12 @@ table and details. Rows, totals, options, search and CSV share one SQL projectio
 
 - Selected-account creation, rename, capability/site-policy changes, team
   membership and invitation changes, ancestor grants, and account API-key changes.
-- Selected-account pool configuration creation, revision and archival, and
-  incoming-profile changes.
+- Selected-account pool configuration changes: create, duplicate, update,
+  archive, default change, apply to miners, unassign, and clear miner pools.
+  Fleet clears pools and applies the default once for each miner when owners
+  change. The feed omits these system rows, because the assignment row
+  records the change. Rows with the earlier revision and incoming-profile event
+  names still show.
 - Assignment and recall, including host actions targeting the selected account.
   A parent sees its own delegation actions; child-private account events require
   opening that child's independently authorized workspace.
@@ -725,9 +795,9 @@ table and details. Rows, totals, options, search and CSV share one SQL projectio
   preserves permitted events from the account's allocation periods; unknown,
   pre-assignment and post-recall periods cannot be inferred from current owners.
 
-Only fixed descriptions/types, event IDs/times, results and authorized scope
-counts cross the boundary. Command metadata contains only recomputed
-`success_count` and `failure_count` for visible miners. Account metadata is empty;
+Only fixed descriptions/types, event IDs/times, results, actor types and
+authorized scope counts cross the boundary. Command metadata contains only
+recomputed `success_count` and `failure_count` for visible miners. Account metadata is empty;
 assignment counts are exposed as asset scope counts. Actor identities, audit
 free text, historical account names, network locations, credentials, pool slots,
 raw errors and organization batch IDs are omitted. There is no actor filter or
@@ -757,6 +827,26 @@ device execution and retries. A disabled configuration is still delivered when
 there are no enabled MQTT sources, clearing stale fallback settings on rigs.
 Pairing retains a best-effort post-commit request, so a request persistence
 failure is logged without undoing a successfully paired device.
+
+### Miner password commands
+
+Fleet encrypts each password change for the process that will apply it.
+Fleet uses its service key for a direct connection and the Node's public
+key for a Node-managed miner. A retry uses the same encrypted payload.
+Fleet clears the payload when the command succeeds, fails permanently, or
+is canceled. The queue retains the status and command history without a
+fixed expiry. Backup retention follows the backup operator's policy.
+Clearing a queue row does not change an existing backup.
+
+Let pending password changes finish before you upgrade. Then stop every
+Fleet process of an earlier release before you upgrade the database. This
+includes API replicas and standbys. Do not mix releases in a rolling
+deployment. Fleet does not run a plaintext command from an earlier release.
+It fails the command and clears its inputs. Interrupted commands follow the
+usual restart procedure. An earlier release cannot start on the upgraded
+database.
+See the [migration 1123 procedure](../docs/development/migrations.md#password-command-lifecycle-1123)
+before you upgrade or return to an earlier release.
 
 ### Plugin System
 
@@ -818,14 +908,14 @@ Scale replicas with: `docker compose up --scale fake-proto-rig=10`
 
 The service is configured using environment variables or command-line flags. See `cmd/fleetd/config.go`. For local development, create a `.env` file in this directory.
 
+Set `FLEET_NODE_ONLY_DISCOVERY=true` to require Fleet Nodes for miner discovery
+and pairing. This also disables automatic IP scanning on the server. Fleet Node
+endpoint recovery stays enabled. The external HA profile sets this option
+automatically.
+
 At startup, `fleetd` also loads `/etc/fleetd/config.yaml` if that file exists. The YAML file can use nested groups that mirror the config sections, for example:
 
 ```yaml
-auth:
-  client:
-    secret-key: "replace-me"
-    expiration-period: "1h"
-  miner-token-expiration-period: "30m"
 encrypt:
   service-master-key: "replace-me"
 http:

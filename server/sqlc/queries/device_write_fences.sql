@@ -140,12 +140,12 @@ UPDATE device_write_attempt SET status='resolved',finished_at=statement_timestam
 WHERE attempt_id=$1 AND status IN ('running','unknown');
 
 -- name: ResolveRecoveredMiningGroupWorkflow :exec
--- Called only inside verified offline recovery, with the fence and attempt
+-- Called only inside audited operator recovery, with the fence and attempt
 -- locked. Retain the journal's step and bindings as evidence, but retire only
 -- the exact active workflow and its intent so later work cannot replay it.
 WITH retired AS (
  UPDATE container_mining_group_state s
- SET status='failed',message='Interrupted by verified offline recovery; submit a new request to retry',updated_at=clock_timestamp()
+ SET status='failed',message='Interrupted by operator recovery; submit a new request to retry',updated_at=clock_timestamp()
  WHERE s.organization_id=sqlc.arg(organization_id) AND s.device_id=sqlc.arg(device_id)
   AND s.attempt_id=sqlc.arg(attempt_id) AND s.write_epoch=sqlc.arg(attempt_epoch)
   AND s.status IN ('pending','applying','blocked')
@@ -177,11 +177,17 @@ SELECT pg_advisory_xact_lock(1146571076, stripe) FROM (
  FROM unnest(sqlc.arg(identity_keys)::text[]) AS identity ORDER BY stripe
 ) AS ordered_stripes;
 
+-- Filter by identity and status before the retirement join so the existence
+-- check can use the partial identity index even when no attempt matches.
 -- name: IsRetiredDeviceWriteDrained :one
+WITH matching_attempts AS MATERIALIZED (
+ SELECT device_id FROM device_write_attempt
+ WHERE status NOT IN ('complete','resolved')
+ AND identity_keys && sqlc.arg(identity_keys)::text[]
+)
 SELECT EXISTS (SELECT 1 WHERE NOT EXISTS (
- SELECT 1 FROM device_write_attempt a JOIN device d ON d.id=a.device_id
- WHERE d.deleted_at IS NOT NULL AND a.status NOT IN ('complete','resolved')
- AND a.identity_keys && sqlc.arg(identity_keys)::text[]
+ SELECT 1 FROM matching_attempts a JOIN device d ON d.id=a.device_id
+ WHERE d.deleted_at IS NOT NULL
 ))::boolean AS drained;
 
 -- name: GetDeviceWriteDeletionTargets :many
@@ -277,3 +283,7 @@ WHERE d.id=$1 AND d.org_id=$2 AND d.deleted_at IS NOT NULL AND p.attempt_id IS N
 DELETE FROM hashboard_pool_intent i USING container_mining_group_state s
 WHERE s.organization_id=$1 AND s.device_id=$2 AND s.attempt_id=$3
  AND s.status='failed' AND i.organization_id=s.organization_id AND i.device_id=s.device_id AND i.operation_id=s.operation_id;
+
+-- name: ListDeviceWriteAttemptsForQueueMessage :many
+SELECT * FROM device_write_attempt WHERE queue_message_id=$1
+ORDER BY created_at,attempt_id;

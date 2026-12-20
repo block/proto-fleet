@@ -35,10 +35,12 @@ const (
 	pgCheckViolation = "23514" // matches db.PGUniqueViolation ("23505") sibling
 )
 
-// Service owns role CRUD for the AuthzService RPC surface. Validation
-// (catalog membership, read-pairing, privilege parity) runs inside the
-// same transaction as the write so a concurrent UnassignRole or role-
-// permission edit can't slip in between the check and the persist.
+// Service owns role CRUD for the AuthzService RPC surface. Name,
+// catalog-membership, and read-pairing validation run before the
+// transaction. The privilege-parity check runs inside the same
+// transaction as the write, with row locks (LoadEffectiveForUpdate), so
+// a concurrent demotion of the caller can't slip in between the check
+// and the persist.
 type Service struct {
 	conn        *sql.DB
 	queries     sqlc.Querier
@@ -48,7 +50,8 @@ type Service struct {
 // NewService wires a Service to the connection pool. The per-request
 // permission resolver lives in the middleware layer; this service
 // re-loads effective permissions inside its own transaction via
-// LoadEffectiveTx so the parity check is consistent with the write.
+// LoadEffectiveForUpdate so the parity check is consistent with the
+// write.
 //
 // activitySvc records role-management audit events; it may be nil (its
 // Log method is a no-op on a nil receiver), which tests rely on.
@@ -170,8 +173,8 @@ func roleDetailRowToView(r sqlc.ListRolesWithDetailsForOrgRow) RoleView {
 // CreateCustomRole inserts a custom role with the requested permission
 // set in a single transaction. Static validation (name shape, catalog
 // membership, read-pairing) runs before the tx; privilege-parity runs
-// inside it against a fresh LoadEffectiveTx so a caller demoted between
-// the gate and the write cannot persist elevated grants.
+// inside it against a fresh LoadEffectiveForUpdate so a caller demoted
+// between the gate and the write cannot persist elevated grants.
 func (s *Service) CreateCustomRole(ctx context.Context, callerID, orgID int64, name, description string, permissionKeys []string) (RoleView, error) {
 	trimmedName := strings.TrimSpace(name)
 	if err := validateRoleName(trimmedName); err != nil {
@@ -300,8 +303,8 @@ func (s *Service) UpdateCustomRole(ctx context.Context, callerID, orgID, roleID 
 // authorizeCallerCanGrant: the middleware gate verifies role:manage
 // at request entry, but a caller demoted between the gate and the
 // write would otherwise still be able to commit the delete. The
-// recheck takes FOR UPDATE on the caller's assignment rows so a
-// concurrent UnassignRole blocks until this tx commits.
+// recheck locks the caller's assignment, user, and role rows (FOR NO
+// KEY UPDATE), so a concurrent demotion blocks until this tx commits.
 //
 // The role row itself is locked via getRoleInOrgForUpdate before the
 // assignment-count check so a concurrent CreateUser (which locks the
@@ -352,15 +355,15 @@ func (s *Service) DeleteCustomRole(ctx context.Context, callerID, orgID, roleID 
 }
 
 // authorizeCallerCanGrant runs privilege-parity inside the active
-// transaction with a FOR UPDATE lock on the caller's
-// user_organization_role rows. The lock serializes the parity recheck
-// against a concurrent UnassignRole / DeactivateUser: those mutations
-// block on the same rows until our tx commits, so a demotion either
-// applies before the recheck (and we fail closed) or applies after
-// our commit (and the role we wrote reflects permissions the caller
-// actually held at the moment of write). Without the lock, the same
-// query under READ COMMITTED would let a demotion commit between
-// SELECT and INSERT/UPDATE.
+// transaction with FOR NO KEY UPDATE locks on the caller's assignment
+// rows, user row, and role rows (see LoadEffectiveForUpdate). The locks
+// serialize the parity recheck against a concurrent UnassignRole /
+// DeactivateUser: those mutations block on the same rows until our tx
+// commits, so a demotion either applies before the recheck (and we
+// fail closed) or applies after our commit (and the role we wrote
+// reflects permissions the caller actually held at the moment of
+// write). Without the locks, the same query under READ COMMITTED would
+// let a demotion commit between SELECT and INSERT/UPDATE.
 //
 // The check is org-scope-only: site-scope grants do not let an admin
 // smuggle wider permissions into a custom role.

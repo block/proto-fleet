@@ -59,6 +59,7 @@ pub struct AsicRsDevice {
     last_connect_attempt: Mutex<Option<Instant>>,
     factory: Arc<MinerFactory>,
     auth: Option<MinerAuth>,
+    command_only: bool,
 }
 
 /// Data and observation time travel together through the cache and SDK conversion.
@@ -118,7 +119,21 @@ impl AsicRsDevice {
             last_connect_attempt: Mutex::new(None),
             factory,
             auth,
+            command_only: false,
         }
+    }
+
+    pub fn use_command_setup(&mut self) {
+        self.command_only = self.has_stable_identity();
+    }
+
+    #[cfg(test)]
+    pub(super) fn uses_command_setup(&self) -> bool {
+        self.command_only
+    }
+
+    fn has_stable_identity(&self) -> bool {
+        !self.info.serial_number.is_empty() || !self.info.mac_address.is_empty()
     }
 
     /// Check that a capability is enabled before executing an operation.
@@ -164,8 +179,6 @@ impl AsicRsDevice {
     }
 
     /// Ensure we have a live miner connection. Returns Ok if connected.
-    /// Performs network I/O without holding the miner lock to avoid blocking
-    /// concurrent operations for the duration of reconnection.
     pub async fn ensure_connected(&self) -> anyhow::Result<()> {
         // Quick check: already connected?
         if self.miner.lock().await.is_some() {
@@ -177,6 +190,12 @@ impl AsicRsDevice {
             return Ok(());
         }
 
+        let miner = self.connect().await?;
+        *self.miner.lock().await = Some(miner);
+        Ok(())
+    }
+
+    async fn connect(&self) -> anyhow::Result<Box<dyn Miner>> {
         // Backoff: don't retry too frequently for offline miners
         {
             let mut last = self.last_connect_attempt.lock().await;
@@ -196,7 +215,6 @@ impl AsicRsDevice {
             .parse()
             .map_err(|_| anyhow::anyhow!("Invalid IP: {}", host))?;
 
-        // Network I/O happens without holding self.miner lock
         let factory = self.factory.clone();
         let miner = catch_panic(async move {
             tokio::time::timeout(CONNECT_TIMEOUT, factory.get_miner(ip)).await
@@ -216,74 +234,39 @@ impl AsicRsDevice {
             m.set_auth(auth.clone());
         }
 
-        // Validate identity and refresh capabilities from live firmware data.
-        // Fail closed: if identity cannot be verified, reject the connection.
-        let has_identity = !self.info.model.is_empty()
-            || !self.info.serial_number.is_empty()
-            || !self.info.mac_address.is_empty();
-        if has_identity {
-            let data_result =
-                catch_panic(tokio::time::timeout(IDENTITY_TIMEOUT, m.get_data())).await;
-            match data_result {
-                Ok(Ok(data)) => {
-                    let actual_serial = data.serial_number.as_deref().unwrap_or("");
-                    let actual_mac = data.mac.as_ref().map(|m| m.to_string()).unwrap_or_default();
-
-                    verify_identity(
-                        &self.info.model,
-                        &self.info.serial_number,
-                        &self.info.mac_address,
-                        &data.device_info.model,
-                        actual_serial,
-                        &actual_mac,
-                    )
-                    .map_err(|reason| {
-                        tracing::error!(device_id = %self.id, reason = %reason, "Identity mismatch on reconnect");
-                        anyhow::anyhow!("IP reassigned at {}: {}", host, reason)
-                    })?;
-
-                    // Refresh capabilities and model from the live miner instance
-                    *self.caps.lock().await = probe_capabilities(m.as_ref());
-                    *self.probed.lock().await = true;
-                    if !data.device_info.model.is_empty() {
-                        *self.model.lock().await = data.device_info.model.clone();
-                    }
+        let has_identity = !self.info.model.is_empty() || self.has_stable_identity();
+        match catch_panic(tokio::time::timeout(IDENTITY_TIMEOUT, m.get_data())).await {
+            Ok(Ok(data)) => {
+                if has_identity {
+                    verify_data_identity(&self.info, &data)?;
                 }
-                Ok(Err(_)) => {
-                    return Err(anyhow::anyhow!(
-                        "Identity check timed out for {}; rejecting reconnect",
-                        host
-                    ));
-                }
-                Err(e) => {
-                    return Err(anyhow::anyhow!(
-                        "Identity check failed for {}: {}; rejecting reconnect",
-                        host,
-                        e
-                    ));
-                }
-            }
-        } else {
-            // No identity to verify — still probe for model and capabilities.
-            // This handles the case where NewDevice didn't include model/serial/MAC.
-            if let Ok(Ok(data)) =
-                catch_panic(tokio::time::timeout(IDENTITY_TIMEOUT, m.get_data())).await
-            {
                 *self.caps.lock().await = probe_capabilities(m.as_ref());
                 *self.probed.lock().await = true;
                 if !data.device_info.model.is_empty() {
                     *self.model.lock().await = data.device_info.model.clone();
                 }
             }
+            Ok(Err(_)) if has_identity => {
+                return Err(anyhow::anyhow!(
+                    "Identity check timed out for {}; rejecting reconnect",
+                    host
+                ));
+            }
+            Err(e) if has_identity => {
+                return Err(anyhow::anyhow!(
+                    "Identity check failed for {}: {}; rejecting reconnect",
+                    host,
+                    e
+                ));
+            }
+            _ => {}
         }
 
         tracing::debug!(device_id = %self.id, host = %host, "Reconnected to miner");
-        *self.miner.lock().await = Some(m);
-
         // Reset backoff on successful connection
         *self.last_connect_attempt.lock().await = None;
 
-        Ok(())
+        Ok(m)
     }
 
     /// Get telemetry data, using cache if fresh enough.
@@ -616,7 +599,18 @@ impl AsicRsDevice {
     async fn connected_write_miner(
         &self,
     ) -> anyhow::Result<tokio::sync::MutexGuard<'_, Option<Box<dyn Miner>>>> {
-        let mut guard = self.connected_miner().await?;
+        let mut guard = if self.command_only {
+            let mut guard = self.miner.lock().await;
+            if guard.is_none() {
+                // Command setup requires a saved identity. connect verifies it
+                // while this write owns the connection lock.
+                *guard = Some(self.connect().await?);
+                return Ok(guard);
+            }
+            guard
+        } else {
+            self.connected_miner().await?
+        };
         let result = verify_live_identity(&self.info, guard.as_ref().unwrap().as_ref()).await;
         if let Err(error) = result {
             *guard = None;

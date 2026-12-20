@@ -74,6 +74,20 @@ func TestBoardEventsFollowFrigateWindowsAndAggregation(t *testing.T) {
 	if got := week.Msg.GetEffectiveWindow().GetStart().AsTime(); !got.Equal(state.StartTime.Add(-7 * 24 * time.Hour)) {
 		t.Fatalf("a window over seven days keeps its end and starts seven days before it, got %v", got)
 	}
+	if sources := week.Msg.GetEventSources(); !sources.GetRecoveryComplete() || !sources.GetFirmwareFlashesComplete() {
+		t.Fatalf("incomplete event sources: %v", sources)
+	}
+	outcomes := map[mdk.HashboardRecoveryOutcome]bool{}
+	for _, event := range week.Msg.GetEvents() {
+		if episode := event.GetRecoveryEpisode(); episode != nil {
+			outcomes[episode.GetOutcome()] = true
+		}
+	}
+	if !outcomes[mdk.HashboardRecoveryOutcome_HASHBOARD_RECOVERY_OUTCOME_ENDED] ||
+		!outcomes[mdk.HashboardRecoveryOutcome_HASHBOARD_RECOVERY_OUTCOME_RESTORED] ||
+		!outcomes[mdk.HashboardRecoveryOutcome_HASHBOARD_RECOVERY_OUTCOME_CAPTURE_ONLY] {
+		t.Fatalf("missing recovery outcomes: %v", outcomes)
+	}
 
 	_, err = client.GetHashboardEvents(ctx, connect.NewRequest(&mdk.GetHashboardEventsRequest{Identifier: board.MAC, Window: &mdk.TimeRange{
 		Start: timestamppb.New(state.StartTime), End: timestamppb.New(state.StartTime),
@@ -150,5 +164,12 @@ func TestRecoveryEvidenceIsRetainedAndReadable(t *testing.T) {
 	_, err = client.ListRecoveryEvidence(ctx, connect.NewRequest(&mdk.ListRecoveryEvidenceRequest{Identifier: board.MAC}))
 	if connect.CodeOf(err) != connect.CodeUnavailable {
 		t.Fatalf("scenario: got %v, want Unavailable", err)
+	}
+	history, err := client.GetHashboardEvents(ctx, connect.NewRequest(&mdk.GetHashboardEventsRequest{Identifier: board.MAC}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sources := history.Msg.GetEventSources(); sources.GetRecoveryComplete() || !sources.GetFirmwareFlashesComplete() {
+		t.Fatalf("expected only recovery history to be incomplete: %v", sources)
 	}
 }

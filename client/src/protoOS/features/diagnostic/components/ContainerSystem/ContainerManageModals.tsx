@@ -163,8 +163,16 @@ export function DryCoolerManageModal({
               { key: "manual", title: "Manual" },
             ]}
             initialSegmentKey={initialAuto ? "auto" : "manual"}
-            onSelect={(key) => setAuto(key === "auto")}
+            onSelect={(key) => {
+              setAuto(key === "auto");
+              onChange("dry_cooler_auto");
+            }}
           />
+          {errors.dry_cooler_auto ? (
+            <p role="alert" className="mt-3 text-200 text-text-critical">
+              {errors.dry_cooler_auto}
+            </p>
+          ) : null}
         </fieldset>
         {auto && field ? (
           <div>

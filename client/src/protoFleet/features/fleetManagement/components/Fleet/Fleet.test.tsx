@@ -1,5 +1,5 @@
 import { MemoryRouter } from "react-router-dom";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POLL_INTERVAL_MS } from "./constants";
 import Fleet from "./Fleet";
@@ -44,6 +44,11 @@ vi.mock("@/protoFleet/api/useExportMinerListCsv", () => ({
 vi.mock("@/protoFleet/api/useContainerFilterOptions", () => ({ useContainerFilterOptions: () => [] }));
 vi.mock("@/protoFleet/api/useTankFilterOptions", () => ({
   useTankFilterOptions: vi.fn(() => [{ id: "7", label: "CT1 T1 · North" }]),
+}));
+
+vi.mock("@/protoFleet/features/poolConfigurations/usePoolConfigurationFilterOptions", () => ({
+  usePoolConfigurationFilterOptions: (enabled: boolean) =>
+    enabled && mockUseHasPermission("pool:read") ? [] : undefined,
 }));
 
 // Mock all dependencies
@@ -314,6 +319,61 @@ describe("Fleet - Component Integration", () => {
     vi.clearAllMocks();
     mockMinerList.mockClear();
     mockUseHasPermission.mockReturnValue(true);
+  });
+
+  it.each(["pool:read", "site:read", "fleet:read"])(
+    "blocks an unavailable pool filter until it is explicitly cleared without %s",
+    async (missingPermission) => {
+      const { default: useFleet } = await import("@/protoFleet/api/useFleet");
+      mockUseHasPermission.mockImplementation((permission) => permission !== missingPermission);
+      renderFleet("/?pool-config=private&sort=pool-config&dir=desc");
+      expect(useFleet).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          inventory: missingPermission === "pool:read",
+          poolConfigurationIds: [],
+          sort: expect.objectContaining({ field: 1, direction: 1 }),
+          enabled: false,
+        }),
+      );
+      expect(screen.getByRole("alert")).toHaveTextContent("You do not have access to the Pool Config filter");
+      expect(screen.queryByTestId("miner-list")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Clear Pool Config filter and show results" }));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByTestId("miner-list")).toBeInTheDocument();
+      expect(useFleet).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true, poolConfigurationIds: [] }));
+    },
+  );
+
+  it("removes the list and its actions when pool access is lost while a filtered view is open", async () => {
+    const { default: useFleet } = await import("@/protoFleet/api/useFleet");
+    const view = (
+      <MemoryRouter initialEntries={["/?view=alpha-only&pool-config=alpha"]}>
+        <Fleet />
+      </MemoryRouter>
+    );
+    const { rerender } = render(view);
+    expect(screen.getByTestId("miner-list")).toBeInTheDocument();
+    mockUseHasPermission.mockImplementation((permission) => permission !== "pool:read");
+    rerender(
+      <MemoryRouter initialEntries={["/?view=alpha-only&pool-config=alpha"]}>
+        <Fleet />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByTestId("miner-list")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(useFleet).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+    expect(useExportMinerListCsv).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+  });
+
+  it("uses the default sort without blocking an unfiltered view when pool sorting is unavailable", async () => {
+    const { default: useFleet } = await import("@/protoFleet/api/useFleet");
+    mockUseHasPermission.mockImplementation((permission) => permission !== "pool:read");
+    renderFleet("/?sort=pool-config");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByTestId("miner-list")).toBeInTheDocument();
+    expect(useFleet).toHaveBeenLastCalledWith(
+      expect.objectContaining({ enabled: true, sort: expect.objectContaining({ field: 1 }) }),
+    );
   });
 
   it("publishes tank labels to the list and saved views when inventory access is available", () => {

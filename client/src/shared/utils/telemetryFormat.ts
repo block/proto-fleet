@@ -95,16 +95,36 @@ export const formatHashrateOrDash = (hashrateTh: number | null): string =>
 // Power display
 // ---------------------------------------------------------------------------
 
-// "12.3 / 20.0 MW" — used/capacity pair with em-dash fallback per side.
-// `usedKw` is in kilowatts; `capacityMw` in megawatts (matches the proto
-// shape on Site / Building).
+// Auto-scaled power: kW below 1 MW, MW from 1 MW, one decimal. The unit comes
+// from the rounded kW value, so 999.96 kW is "1.0 MW" and not "1000.0 kW".
+const scalePower = (powerKw: number): { text: string; unit: "kW" | "MW" } => {
+  const kwText = powerKw.toFixed(1);
+  if (Math.abs(Number(kwText)) < KW_PER_MW) return { text: kwText, unit: "kW" };
+  return { text: separateByCommas((powerKw / KW_PER_MW).toFixed(1)), unit: "MW" };
+};
+
+// Auto-scaled power string. A fixed MW scale shows a single container as a
+// fraction and everything under 50 kW as "0.0 MW". Returns `null` for `null`
+// input so callers can render a skeleton or an em dash.
+export const formatPower = (powerKw: number | null): string | null => {
+  if (powerKw === null) return null;
+  const { text, unit } = scalePower(powerKw);
+  return `${text} ${unit}`;
+};
+
+// Used power with the capacity appended only when a capacity is set:
+// "412.3 kW" (no capacity), "412.3 kW / 20.0 MW", or "12.3 / 20.0 MW" when
+// both sides have the same unit. Unknown usage with a capacity shows an em
+// dash for the used side. `usedKw` is in kilowatts; `capacityMw` in megawatts
+// (matches the proto shape on Site / Building).
 export const formatPowerUsedCapacity = (usedKw: number | null, capacityMw: number): string | null => {
-  const hasCapacity = capacityMw > 0;
-  if (usedKw === null && !hasCapacity) return null;
-  const usedMw = usedKw !== null ? usedKw / KW_PER_MW : null;
-  const usedText = usedMw !== null ? usedMw.toFixed(1) : INACTIVE_PLACEHOLDER;
-  const capacityText = hasCapacity ? capacityMw.toFixed(1) : INACTIVE_PLACEHOLDER;
-  return `${usedText} / ${capacityText} MW`;
+  if (!(capacityMw > 0)) return formatPower(usedKw);
+  const capacity = scalePower(capacityMw * KW_PER_MW);
+  const capacityText = `${capacity.text} ${capacity.unit}`;
+  if (usedKw === null) return `${INACTIVE_PLACEHOLDER} / ${capacityText}`;
+  const used = scalePower(usedKw);
+  const usedText = used.unit === capacity.unit ? used.text : `${used.text} ${used.unit}`;
+  return `${usedText} / ${capacityText}`;
 };
 
 // Total power as MW with em-dash fallback. Site/building rows use

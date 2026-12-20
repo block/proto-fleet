@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, test, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 import MinerActionsMenu from "./MinerActionsMenu";
+import { SortConfigSchema, SortDirection, SortField } from "@/protoFleet/api/generated/common/v1/sort_pb";
 import {
   MinerListFilterSchema,
   MinerStateSnapshotSchema,
@@ -280,6 +281,31 @@ describe("MinerActionsMenu", () => {
     });
   });
 
+  test.each([SortDirection.ASC, SortDirection.DESC])("blocks bulk naming under pool sort %s", (direction) => {
+    mockUseMinerActions.mockReturnValue({
+      ...createMockMinerActionsReturn(null),
+      popoverActions: [{ action: settingsActions.miningPool, title: "Pool" }],
+    });
+    render(
+      <MinerActionsMenu
+        selectedMiners={["miner-1"]}
+        totalCount={1}
+        selectionMode="subset"
+        currentSort={create(SortConfigSchema, { field: SortField.POOL_CONFIGURATION, direction })}
+      />,
+    );
+    const calls = mockBulkActionsWidget.mock.calls as unknown as Array<
+      [{ actions: Array<{ action: string; disabled?: boolean; disabledReason?: string }> }]
+    >;
+    const actions = calls[calls.length - 1][0].actions;
+    for (const key of [settingsActions.rename, settingsActions.updateWorkerNames]) {
+      expect(actions.find((action) => action.action === key)).toMatchObject({
+        disabled: true,
+        disabledReason: "Choose another sort before you rename miners or update worker names.",
+      });
+    }
+  });
+
   test("renders desktop quick actions and switches overflow trigger copy to More", () => {
     const blinkLEDsActionHandler = vi.fn();
     const rebootActionHandler = vi.fn();
@@ -465,7 +491,7 @@ describe("MinerActionsMenu", () => {
       popoverActions: [
         {
           action: settingsActions.miningPool,
-          title: "Edit pool",
+          title: "Edit pool configuration",
           icon: null,
           actionHandler: vi.fn(),
           requiresConfirmation: false,
@@ -587,7 +613,7 @@ describe("MinerActionsMenu", () => {
     const byAction = (a: string) => actions.find((x) => x.action === a);
 
     // Manage security can't carry the rich filter, so it's disabled...
-    expect(byAction(settingsActions.security)?.disabled).toBe(true);
+    expect(byAction(settingsActions.security)).toBeUndefined();
     // ...while add-to-group (resolves the filter to a device list) and
     // filter-aware command actions stay enabled.
     expect(byAction(groupActions.addToGroup)?.disabled).toBeFalsy();
@@ -764,7 +790,7 @@ describe("MinerActionsMenu", () => {
       popoverActions: [
         {
           action: settingsActions.miningPool,
-          title: "Edit pool",
+          title: "Edit pool configuration",
           icon: null,
           actionHandler: vi.fn(),
           requiresConfirmation: false,
@@ -858,7 +884,7 @@ describe("MinerActionsMenu", () => {
       popoverActions: [
         {
           action: settingsActions.miningPool,
-          title: "Edit pool",
+          title: "Edit pool configuration",
           icon: null,
           actionHandler: vi.fn(),
           requiresConfirmation: false,
@@ -952,7 +978,7 @@ describe("MinerActionsMenu", () => {
       },
       {
         action: settingsActions.miningPool,
-        title: "Edit pool",
+        title: "Edit pool configuration",
         icon: null,
         actionHandler: vi.fn(),
         requiresConfirmation: false,
@@ -994,10 +1020,8 @@ describe("MinerActionsMenu", () => {
       const editPool = actions.find((a) => a.action === settingsActions.miningPool);
 
       expect(unpair?.disabled).not.toBe(true);
-      expect(reboot?.disabled).toBe(true);
-      expect(reboot?.disabledReason).toContain("authentication");
-      expect(editPool?.disabled).toBe(true);
-      expect(editPool?.disabledReason).toContain("authentication");
+      expect(reboot).toBeUndefined();
+      expect(editPool).toBeUndefined();
     });
 
     test("uses the parent override even when the miners map is empty (all-mode)", () => {
@@ -1018,8 +1042,8 @@ describe("MinerActionsMenu", () => {
 
       const actions = readActions();
       expect(actions.find((a) => a.action === deviceActions.unpair)?.disabled).not.toBe(true);
-      expect(actions.find((a) => a.action === deviceActions.reboot)?.disabled).toBe(true);
-      expect(actions.find((a) => a.action === settingsActions.miningPool)?.disabled).toBe(true);
+      expect(actions.find((a) => a.action === deviceActions.reboot)).toBeUndefined();
+      expect(actions.find((a) => a.action === settingsActions.miningPool)).toBeUndefined();
     });
 
     test("leaves every action enabled when nothing in the selection needs authentication", () => {
@@ -1061,8 +1085,8 @@ describe("MinerActionsMenu", () => {
         />,
       );
 
-      const rebootButton = screen.getByTestId(`actions-menu-quick-action-${deviceActions.reboot}`);
-      expect(rebootButton).toBeDisabled();
+      const rebootButton = screen.queryByTestId(`actions-menu-quick-action-${deviceActions.reboot}`);
+      expect(rebootButton).not.toBeInTheDocument();
     });
   });
 });

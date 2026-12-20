@@ -1,3 +1,4 @@
+import { type ComponentProps, useLayoutEffect } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
@@ -7,6 +8,21 @@ import ManageBuildingsModal from "./ManageBuildingsModal";
 import { BuildingSchema, BuildingWithCountsSchema } from "@/protoFleet/api/generated/buildings/v1/buildings_pb";
 import { ContainerPlacementSchema } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { SiteSchema, SiteWithCountsSchema } from "@/protoFleet/api/generated/sites/v1/sites_pb";
+
+const submission = vi.hoisted(() => ({ onReady: undefined as ((submit: () => void) => void) | undefined }));
+vi.mock("@/shared/components/Modal", async (original) => {
+  const actual = await original<typeof import("@/shared/components/Modal")>();
+  return {
+    ...actual,
+    default: function ObservedModal(props: ComponentProps<typeof actual.default>) {
+      useLayoutEffect(() => {
+        const save = props.buttons?.find((button) => button.testId === "manage-buildings-modal-confirm");
+        if (save && !save.disabled) submission.onReady?.(() => save.onClick?.());
+      });
+      return <actual.default {...props} />;
+    },
+  };
+});
 
 const { listAllBuildingsMock, listSitesMock } = vi.hoisted(() => ({
   listAllBuildingsMock: vi.fn(),
@@ -32,6 +48,7 @@ vi.mock("@/protoFleet/store/useFleetStore", () => ({
     select({ ui: { sitesRevision: 0, bumpSitesRevision: containersMock.bump } }),
 }));
 beforeEach(() => {
+  submission.onReady = undefined;
   containersMock.list.mockReset().mockResolvedValue({ containers: [] });
   containersMock.assign.mockReset().mockResolvedValue({});
 });
@@ -160,6 +177,11 @@ describe("ManageBuildingsModal — Save", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Containers unavailable");
     expect(screen.queryByTestId("manage-buildings-modal-loading")).not.toBeInTheDocument();
     expect(screen.getByTestId("manage-buildings-modal-confirm")).toBeDisabled();
+    // Submit at the first enabled render, before passive effects can seed selection.
+    submission.onReady = (submit) => {
+      submission.onReady = undefined;
+      submit();
+    };
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
     await waitFor(() => expect(screen.getByTestId("manage-buildings-modal-confirm")).toBeEnabled());
@@ -167,7 +189,6 @@ describe("ManageBuildingsModal — Save", () => {
     expect(screen.getByText("Building A")).toBeInTheDocument();
     expect(screen.getByText("CT1")).toBeInTheDocument();
     expect(containersMock.list).toHaveBeenCalledTimes(2);
-    fireEvent.click(screen.getByTestId("manage-buildings-modal-confirm"));
     await waitFor(() => expect(onDismiss).toHaveBeenCalledOnce());
     expect(onConfirm).not.toHaveBeenCalled();
     expect(containersMock.assign).not.toHaveBeenCalled();

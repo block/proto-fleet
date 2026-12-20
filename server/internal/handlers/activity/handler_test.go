@@ -366,6 +366,13 @@ func TestFormatScope(t *testing.T) {
 		{"count one", nil, nil, intPtr(1), "1 miner"},
 		{"label only", strPtr("group"), strPtr("A01"), nil, "A01"},
 		{"label and count", strPtr("group"), strPtr("A01"), intPtr(12), "A01 (12 miners)"},
+		{"miner type", strPtr("miner"), strPtr("Site A"), intPtr(2), "Site A (2 miners)"},
+		{"one container", strPtr("container"), nil, intPtr(1), "1 container"},
+		{"containers with label", strPtr("container"), strPtr("Site A"), intPtr(2), "Site A (2 containers)"},
+		{"container label only", strPtr("container"), strPtr("Container 1"), nil, "Container 1"},
+		{"container with no label and no count", strPtr("container"), nil, nil, "\u2014"},
+		{"one asset", strPtr("asset"), nil, intPtr(1), "1 asset"},
+		{"assets", strPtr("asset"), nil, intPtr(2), "2 assets"},
 	}
 
 	for _, tt := range tests {

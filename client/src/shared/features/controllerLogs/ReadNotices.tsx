@@ -33,7 +33,12 @@ const ReadNotices = ({
         intent={fetchedAt ? "warning" : "danger"}
         prefixIcon={<Alert />}
         title={fetchedAt ? staleTitle : unavailableTitle}
-        subtitle={fetchedAt ? `Showing data read at ${formatControllerTime(fetchedAt)}. ${error}` : error}
+        subtitle={[
+          fetchedAt && `Showing data read at ${formatControllerTime(fetchedAt)}.`,
+          !/^HTTP \d{3}$/i.test(error) && error,
+        ]
+          .filter(Boolean)
+          .join(" ")}
         testId={`${testIdPrefix}-${fetchedAt ? "stale" : "unavailable"}`}
       />
     ) : null}

@@ -5,7 +5,9 @@ import userEvent from "@testing-library/user-event";
 import HashboardTemperature from "./HashboardTemperature";
 import { toCanonicalHardware } from "@/protoOS/api/adapters/mdkV1/normalize";
 import { moduleFixture } from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
-import { toCanonicalSystemInfo } from "@/protoOS/api/adapters/mdkV2/normalize";
+import { toCanonicalContainer, toCanonicalSystemInfo } from "@/protoOS/api/adapters/mdkV2/normalize";
+import type { MinerAdapter } from "@/protoOS/api/adapters/types";
+import MinerHostingContext from "@/protoOS/contexts/MinerHostingContext/MinerHostingContext";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { getHashboardId } from "@/protoOS/store/utils/entityIds";
 import { seedHardware } from "@/protoOS/tests/seedMinerStore";
@@ -74,6 +76,58 @@ test("CT1 shows five ordered stats with live calculated or reported efficiency",
   expect(stats[3]).toHaveTextContent("17.0");
   act(() => setReadings(2000, 0));
   expect(stats[3]).toHaveTextContent("—");
+});
+
+test("offers performance tests for one physical board and hides them if another MAC reports the same serial", () => {
+  const mac = "02:00:00:00:00:01";
+  const inventory = (neighborSerial: string) =>
+    toCanonicalContainer(
+      {
+        containerMap: {
+          tanks: [
+            {
+              id: 1,
+              modules: [
+                {
+                  id: 1,
+                  slots: [
+                    { occupied: true, hashboard: { macAddress: mac, serial: "HB-1" } },
+                    { occupied: true, hashboard: { macAddress: "02:00:00:00:00:02", serial: neighborSerial } },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {},
+      {},
+      "ct1",
+      Date.now(),
+    ).hardware;
+  seedHardware(inventory("HB-2"));
+  const adapter = { performanceTests: {} } as MinerAdapter;
+  render(
+    <MemoryRouter>
+      <MinerHostingContext.Provider
+        value={{
+          adapter,
+          resolution: { status: "ready", adapterId: "mdk-v2", adapter },
+          minerRoot: "",
+          closeButton: null,
+          mode: "direct",
+          metadata: {},
+        }}
+      >
+        <HashboardTemperature serial={mac} />
+      </MinerHostingContext.Provider>
+    </MemoryRouter>,
+  );
+  expect(screen.getByText("Performance tests")).toBeVisible();
+  act(() => useMinerStore.getState().hardware.batchAddHashboards([{ serial: mac }]));
+  expect(screen.getByText("Performance tests")).toBeVisible();
+  act(() => seedHardware(inventory(" hb-1 ")));
+  expect(screen.queryByText("Performance tests")).toBeNull();
 });
 
 test("switches boards within the module route using replace, and returns to the module", async () => {

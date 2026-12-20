@@ -3379,7 +3379,11 @@
             ]
           },
           "slot": {
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The 1-based component slot, or null for rig-level errors."
           },
           "error_code": {
             "type": "string",

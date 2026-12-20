@@ -21,7 +21,7 @@ import {
   PairingStatus,
 } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
 import { DeviceStatus } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
-import type { SingleMinerRouteState } from "@/protoFleet/components/SingleMinerWrapper/routeState";
+import type { EmbeddedViewRouteState } from "@/protoFleet/components/EmbeddedDeviceWrapper/routeState";
 import { useFleetStore } from "@/protoFleet/store";
 
 const { mockMinerListActionBar } = vi.hoisted(() => ({
@@ -201,7 +201,7 @@ const PathDisplay = () => {
 
 const RouteStateDisplay = () => {
   const location = useLocation();
-  const metadata = (location.state as SingleMinerRouteState | undefined)?.singleMinerMetadata;
+  const metadata = (location.state as EmbeddedViewRouteState | undefined)?.singleMinerMetadata;
 
   return (
     <div>
@@ -269,7 +269,10 @@ describe("MinerList", () => {
     expect(screen.queryByRole("button", { name: /reporting|coverage/i })).not.toBeInTheDocument();
   });
 
-  it("opens the native module route from the Miners list", () => {
+  it.each([
+    [true, "/miners/ct1/module/2/5"],
+    [false, "/fleet/miners"],
+  ])("opens the embedded module view only when it is available (%s)", (embeddedWebViewAvailable, path) => {
     renderMinerList(
       {
         onAddMiners: vi.fn(),
@@ -281,13 +284,16 @@ describe("MinerList", () => {
             name: "CT1 module",
             deviceIdentifier: "ct1",
             ancestors: [{ kind: EntityKind.TANK, id: 81n }],
+            tankPosition: 2,
+            position: 5,
+            embeddedWebViewAvailable,
           }),
         ],
       },
       ["/fleet/miners"],
     );
     fireEvent.click(screen.getByText("CT1 module"));
-    expect(screen.getByTestId("path-display")).toHaveTextContent("/containers/ct1/tanks/81/modules/91");
+    expect(screen.getByTestId("path-display")).toHaveTextContent(path);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -295,6 +301,7 @@ describe("MinerList", () => {
     const miner = createMinerSnapshot("A miner");
     renderMinerList({
       onAddMiners: vi.fn(),
+      onExportCsv: vi.fn(),
       minerIds: ["A miner"],
       miners: { "A miner": miner },
       totalMiners: 2,
@@ -729,7 +736,7 @@ describe("MinerList", () => {
     fetch.mockRestore();
   });
 
-  it.each(["tank=7", "container=9", "container=9&container=10&tank=7"])(
+  it.each(["tank=7", "container=9", "container=9&container=10&tank=7", "pool-config=alpha&pool-config=beta"])(
     "preserves ancestor scope when applying filters (%s)",
     async (ancestor) => {
       const user = userEvent.setup();
@@ -741,6 +748,31 @@ describe("MinerList", () => {
       ancestor.split("&").forEach((param) => expect(screen.getByTestId("path-display")).toHaveTextContent(param));
     },
   );
+
+  it("selects and clears Pool Config without losing the existing filters", async () => {
+    const user = userEvent.setup();
+    renderMinerList(
+      {
+        minerIds: ["miner"],
+        totalMiners: 1,
+        onAddMiners: vi.fn(),
+        availablePoolConfigurations: [
+          { id: "alpha", label: "Alpha pool" },
+          { id: "beta", label: "Beta pool" },
+        ],
+      },
+      ["/?status=offline&sort=pool-config&dir=asc"],
+    );
+    await user.click(screen.getByRole("button", { name: "Add Filter" }));
+    await user.click(screen.getByText("Pool Config", { exact: true, selector: "button *" }));
+    await user.click(screen.getByText("Alpha pool", { exact: true }));
+    await waitFor(() => expect(screen.getByTestId("path-display")).toHaveTextContent("pool-config=alpha"));
+    expect(screen.getByTestId("path-display")).toHaveTextContent("status=offline");
+    expect(screen.getByTestId("path-display")).toHaveTextContent("sort=pool-config");
+    await user.click(screen.getByRole("button", { name: "Clear Pool Config filter" }));
+    await waitFor(() => expect(screen.getByTestId("path-display")).not.toHaveTextContent("pool-config=alpha"));
+    expect(screen.getByTestId("path-display")).toHaveTextContent("status=offline");
+  });
 
   it("selects and clears containers while preserving tank, search, sort, and view state", async () => {
     const user = userEvent.setup();
@@ -968,6 +1000,17 @@ describe("MinerList", () => {
   });
 
   describe("export csv", () => {
+    it.each(["/?pool-config=alpha", "/?sort=pool-config", "/?container=1"])(
+      "hides desktop and mobile export controls without a callback (%s)",
+      async (url) => {
+        const user = userEvent.setup();
+        renderMinerList({ minerIds: ["m1"], totalMiners: 1, onAddMiners: vi.fn(), onExportCsv: undefined }, [url]);
+        expect(screen.queryByRole("button", { name: /Export.*CSV/ })).not.toBeInTheDocument();
+        await user.click(screen.getByTestId("overflow-menu-trigger"));
+        expect(screen.getByTestId("list-header-action-sheet-content")).not.toHaveTextContent(/Export.*CSV/);
+      },
+    );
+
     it("renders an export button and calls the export handler", async () => {
       const user = userEvent.setup();
       const onExportCsv = vi.fn();
@@ -992,6 +1035,7 @@ describe("MinerList", () => {
         minerIds: ["m1"],
         totalMiners: 1,
         onAddMiners: vi.fn(),
+        onExportCsv: vi.fn(),
         exportCsvLoading: true,
         loading: false,
       });
@@ -1006,6 +1050,7 @@ describe("MinerList", () => {
           minerIds: [],
           totalMiners: 0,
           onAddMiners: vi.fn(),
+          onExportCsv: vi.fn(),
           loading: false,
         },
         ["/?status=hashing"],
@@ -1790,7 +1835,7 @@ describe("MinerList", () => {
       await waitFor(() => expect(screen.getByTestId("path-display")).toHaveTextContent("building=null"));
     });
 
-    it.each(["container=9", "tank=9"])(
+    it.each(["container=9", "tank=9", "pool-config=alpha"])(
       "keeps bulk selection limited to displayed miner IDs for a mixed %s scope",
       async (ct1Scope) => {
         const user = userEvent.setup();

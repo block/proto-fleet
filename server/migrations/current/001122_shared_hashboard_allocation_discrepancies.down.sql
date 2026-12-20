@@ -1,0 +1,1 @@
+DROP VIEW hosted_hashboard_allocation_discrepancy;

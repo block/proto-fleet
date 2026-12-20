@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import clsx from "clsx";
 import { type ContainerControlsForm, useSharedContainerControls } from "./containerControlsContext";
 import ContainerFanReversal from "./ContainerFanReversal";
@@ -6,7 +6,8 @@ import { DryCoolerManageModal, type Setpoint, SetpointManageModal } from "./Cont
 import { MAIN_BREAKER, setpointLabel, useContainerControlWrites } from "./useContainerControlWrites";
 import type { ContainerSettings } from "@/protoOS/api/adapters/types";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
-import { useDryCoolerHold } from "@/protoOS/features/containerHome/hooks/useFanReversalReadback";
+import { recordFanReversalReadback } from "@/protoOS/features/containerHome/hooks/useFanReversalOutcome";
+import { toFanReversalReadback, useDryCoolerHold } from "@/protoOS/features/containerHome/hooks/useFanReversalReadback";
 import { useTemperatureUnit } from "@/protoOS/store/hooks/useUI";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import Button, { variants } from "@/shared/components/Button";
@@ -75,8 +76,20 @@ function ContainerSystemControlCards({
   } = form;
   // Which card's Manage modal is open: a setpoint name, or "dry_cooler" for mode and its setting.
   const [managing, setManaging] = useState<string>();
+  const tracksReversal = sections.includes("cooler") || sections.includes("fanReversal");
+  const showsReversal =
+    sections.includes("fanReversal") &&
+    settings.dryCoolerFanReversal &&
+    (!isFleetHosted || adapter?.runDryCoolerFanReversal);
+  useEffect(() => {
+    if (!tracksReversal || !settings.dryCoolerFanReversal) return;
+    recordFanReversalReadback(
+      useMinerStore.getState().connectionGeneration,
+      toFanReversalReadback(settings, settingsRequestedAtMs),
+    );
+  }, [settings, settingsRequestedAtMs, tracksReversal]);
   // The PLC runs the reversal on the dry cooler; its settings stay as they are until it ends.
-  const coolerHold = useDryCoolerHold();
+  const coolerHold = useDryCoolerHold({ enabled: tracksReversal, waitForState: Boolean(showsReversal) });
   const coolerLocked = coolerHold !== undefined;
   const [powerConfirmation, setPowerConfirmation] = useState<{
     name: string;
@@ -143,9 +156,7 @@ function ContainerSystemControlCards({
       <Switch
         ariaLabel="Main circuit breaker closed"
         checked={breakerClosed === true}
-        disabled={
-          controlPending || breakerClosed === undefined || isFleetHosted || !adapter?.setMainCircuitBreakerState
-        }
+        disabled={controlPending || breakerClosed === undefined || !adapter?.setMainCircuitBreakerState}
         setChecked={() =>
           setPowerConfirmation({
             name: MAIN_BREAKER,
@@ -161,16 +172,13 @@ function ContainerSystemControlCards({
     </div>
   );
   // A confirmed procedure like the alarm commands, so it gets its own card, not a cooler setting.
-  const fanReversalCard =
-    show("fanReversal") && settings.dryCoolerFanReversal ? (
-      <ContainerFanReversal
-        settings={settings}
-        settingsRequestedAtMs={settingsRequestedAtMs}
-        settingsPending={pending}
-        dryCoolerAuto={controls.dry_cooler_auto}
-        onSettled={fanReversalSettled}
-      />
-    ) : null;
+  const fanReversalCard = showsReversal ? (
+    <ContainerFanReversal
+      settingsPending={pending}
+      dryCoolerAuto={controls.dry_cooler_auto}
+      onSettled={fanReversalSettled}
+    />
+  ) : null;
   const setpoint = (name: string) => settings.setpoints.find((item) => item.name === name);
   const suffixFor = (item: Setpoint) => (isCelsiusUnit(item.unit) ? `°${unit}` : item.unit);
   const fieldLabel = (item: Setpoint) => {
@@ -278,7 +286,9 @@ function ContainerSystemControlCards({
   const coolerManageable = (hasControl("dry_cooler_auto") || coolerSetpoint) && automatic !== undefined;
   const saveCooler = async (auto: boolean, item: Setpoint | undefined, text: string | undefined) => {
     // The mode follows only a confirmed target; an accepted but unread save keeps the modal open.
-    if (item && text !== undefined && !(await saveSetpoint(item, text))) return false;
+    // A failed save here reports that the mode command was not sent.
+    const modeChange = hasControl("dry_cooler_auto") && auto !== automatic;
+    if (item && text !== undefined && !(await saveSetpoint(item, text, undefined, { modeChange }))) return false;
     // Always offered to `save`: it compares against the latest read, which the setpoint's confirming
     // read may just have changed, where this closure still holds the mode from before the save.
     return hasControl("dry_cooler_auto") ? save("dry_cooler_auto", auto, "Mode") : true;
@@ -335,7 +345,8 @@ function ContainerSystemControlCards({
           ? card("Main circuit breaker", [MAIN_BREAKER], {
               note: [
                 "Affects the whole container.",
-                isFleetHosted ? "Changing the breaker needs a direct connection to the controller." : undefined,
+                // A host policy removes the command when the caller cannot send it.
+                adapter?.setMainCircuitBreakerState ? undefined : "This connection cannot change the breaker.",
               ]
                 .filter(Boolean)
                 .join(" "),

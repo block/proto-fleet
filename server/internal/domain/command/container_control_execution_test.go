@@ -36,7 +36,7 @@ func TestEquipmentExecutionMakesUncertainOutcomesTerminal(t *testing.T) {
 		miner := &equipmentMiner{Miner: base, err: outcome}
 		getter := minerMocks.NewMockCachedMinerGetter(ctrl)
 		getter.EXPECT().GetMinerForCommand(gomock.Any(), int64(54)).Return(miner, nil)
-		svc := NewExecutionService(&Config{MaxWorkers: 1}, nil, nil, nil, nil, getter, nil, nil, nil)
+		svc := NewExecutionService(&Config{MaxWorkers: 1}, nil, nil, nil, getter, nil, nil, nil)
 		payload, err := json.Marshal(sdk.ContainerControlRequest{Name: "dry_cooler", Enabled: new(false)})
 		require.NoError(t, err)
 		_, _, err = svc.executeCommandOnDevice(t.Context(), commandtype.SetContainerControl, queue.Message{DeviceID: 54, Payload: payload})

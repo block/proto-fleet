@@ -9,7 +9,7 @@ type Data = { rows: string[] };
 const POLL_MS = 10_000;
 const first: Selection = { filter: "a" };
 const second: Selection = { filter: "b" };
-const empty = (data: Data) => (data.rows.length ? undefined : "nothing sent");
+const empty = (previous: Data, next: Data) => (previous.rows.length && !next.rows.length ? "nothing sent" : undefined);
 
 const poll = () => act(() => vi.advanceTimersByTimeAsync(POLL_MS));
 const settle = () => act(() => vi.advanceTimersByTimeAsync(0));
@@ -30,12 +30,12 @@ describe("usePolledRead", () => {
 
   const setup = (
     read: (selection: Selection) => Promise<Data>,
-    inconclusive?: (data: Data) => string | undefined,
+    refreshError?: (previous: Data, next: Data) => string | undefined,
     { polling = true } = {},
   ) =>
     renderHook(
       ({ selection }) =>
-        usePolledRead(selection, read, { inconclusive, pollIntervalMs: polling ? POLL_MS : undefined }),
+        usePolledRead(selection, read, { refreshError, pollIntervalMs: polling ? POLL_MS : undefined }),
       {
         initialProps: { selection: first },
       },
@@ -79,14 +79,17 @@ describe("usePolledRead", () => {
     expect(state(result.current)).toEqual({ data: undefined, error: "offline", loading: false });
   });
 
-  it("shows an inconclusive first read but keeps conclusive data when a refresh is inconclusive", async () => {
+  it("compares refreshes only within the same selection and keeps rows when the comparison reports an error", async () => {
     const read = vi
       .fn<(selection: Selection) => Promise<Data>>()
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: ["one"] })
-      .mockResolvedValueOnce({ rows: [] });
-    const { result } = setup(read, empty);
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: ["new selection"] });
+    const compare = vi.fn(empty);
+    const { result, rerender } = setup(read, compare);
     await settle();
+    expect(compare).not.toHaveBeenCalled();
     expect(state(result.current)).toEqual({ data: { rows: [] }, error: undefined, loading: false });
 
     await poll();
@@ -94,6 +97,13 @@ describe("usePolledRead", () => {
 
     await poll();
     expect(state(result.current)).toEqual({ data: { rows: ["one"] }, error: "nothing sent", loading: false });
+    expect(compare).toHaveBeenLastCalledWith({ rows: ["one"] }, { rows: [] });
+
+    compare.mockClear();
+    rerender({ selection: second });
+    await settle();
+    expect(result.current.data).toEqual({ rows: ["new selection"] });
+    expect(compare).not.toHaveBeenCalled();
   });
 
   it("reads once per selection without an interval and re-reads on refresh", async () => {

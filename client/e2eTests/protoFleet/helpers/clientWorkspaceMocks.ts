@@ -50,6 +50,7 @@ export async function mockClientWorkspace(
   preview: boolean,
   options: {
     fleet?: boolean;
+    permissions?: string[];
     missingModuleUptime?: boolean;
     accountRole?: "ACCOUNT_ROLE_ADMINISTRATOR" | "ACCOUNT_ROLE_VIEWER";
   } = {},
@@ -83,8 +84,11 @@ export async function mockClientWorkspace(
     | { method: string; accountId: string; entered: () => void; release: Promise<void>; completed: () => void }
     | undefined;
   const username = preview ? "host-operator" : "customer-admin";
+  const permissions =
+    options.permissions ??
+    (preview ? ["account:manage", ...(options.fleet ? ["fleet:read", "site:read", "miner:read"] : [])] : []);
   await context.addInitScript(
-    ({ username, preview, fleet }) => {
+    ({ username, permissions }) => {
       if (!localStorage.getItem("proto-fleet-auth")) {
         localStorage.setItem(
           "proto-fleet-auth",
@@ -96,9 +100,7 @@ export async function mockClientWorkspace(
                 isAuthenticated: true,
                 username,
                 role: "Admin",
-                permissions: preview
-                  ? ["account:manage", ...(fleet ? ["fleet:read", "site:read", "miner:read"] : [])]
-                  : [],
+                permissions,
                 permissionsScope: "org",
               },
             },
@@ -107,7 +109,7 @@ export async function mockClientWorkspace(
         );
       }
     },
-    { username, preview, fleet: options.fleet },
+    { username, permissions },
   );
   await context.route("**/api-proxy/**", async (route) => {
     const request = route.request();
@@ -122,6 +124,7 @@ export async function mockClientWorkspace(
     ) as Record<string, unknown>;
     const id = String(body.accountId ?? clientA);
     calls.push({ method, body, account: request.headers()["x-fleet-account-id"], page: request.frame().page() });
+    if (method === "GetSessionPermissions") return fulfill(route, { permissions });
     if (method === "GetFleetInitStatus") return fulfill(route, { status: { adminCreated: true } });
     if (method === "ListAccounts")
       return fulfill(route, {
@@ -199,7 +202,7 @@ export async function mockClientWorkspace(
           {
             eventId: `${id}-pool`,
             eventCategory: "pool",
-            eventType: "create_hosted_account_pool",
+            eventType: "create_pool_configuration",
             description: "Created pool configuration",
             scopeType: "account",
             scopeLabel: "Account",
@@ -325,6 +328,8 @@ export async function mockClientWorkspace(
             ? [accountFor(clientA), accountFor(clientB), ...(createdName ? [accountFor(newClient)] : [])]
             : [accountFor(subclient)],
       });
+    if (method === "ListAccountAssetDiscrepancies")
+      return fulfill(route, { discrepancies: [], inventoryAvailable: true, canManage: true });
     if (method === "ListAccountAssets") {
       if (options.fleet && id === hostAccount) {
         const selected = body.selectedAssets as { id: string }[] | undefined;

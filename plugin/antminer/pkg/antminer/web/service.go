@@ -92,6 +92,9 @@ func NewService() *Service {
 	return &Service{
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
 		},
 	}
 }
@@ -589,14 +592,13 @@ func (s *Service) UploadFirmware(ctx context.Context, connInfo *AntminerConnecti
 	if transport == nil {
 		transport = http.DefaultTransport
 	}
-	uploadClient := &http.Client{Transport: transport}
+	uploadClient := &http.Client{Transport: transport, CheckRedirect: s.httpClient.CheckRedirect}
 
 	resp, err := uploadClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("failed to upload firmware: %w", err)
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
 		if resp.StatusCode == http.StatusUnauthorized {
@@ -604,6 +606,8 @@ func (s *Service) UploadFirmware(ctx context.Context, connInfo *AntminerConnecti
 		}
 		return fmt.Errorf("firmware upload failed with status %d", resp.StatusCode)
 	}
+
+	_, _ = io.Copy(io.Discard, resp.Body)
 
 	if err := <-writerDone; err != nil {
 		return fmt.Errorf("firmware upload: multipart writer failed: %w", err)

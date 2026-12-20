@@ -81,7 +81,10 @@ function mount(
   render(
     <MemoryRouter>
       <AccountScopeContext.Provider value={scope}>
-        <ReplaceHashboardDialog oldBoard={oldBoard} {...callbacks} />
+        <ReplaceHashboardDialog
+          oldBoard={{ id: oldBoard.id, revision: oldBoard.revision, label: oldBoard.name }}
+          {...callbacks}
+        />
       </AccountScopeContext.Provider>
     </MemoryRouter>,
   );

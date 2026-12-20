@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { EditPoolPage } from "../pages/editPool";
+import { NewPoolModalPage } from "../pages/newPoolModal";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -24,7 +25,7 @@ test("pool setup waits until paired miner telemetry reports no missing pools", a
 
 test("configuration selection waits for the saved configurations to load", async ({ page, isMobile }) => {
   await page.setContent(`
-    <div role="dialog" aria-label="Edit pool">
+    <div role="dialog" aria-label="Edit pool configuration">
       <p id="loading">Loading configurations</p>
       <div id="configurations"></div>
     </div>
@@ -40,4 +41,18 @@ test("configuration selection waits for the saved configurations to load", async
   await picker.selectConfiguration("Production");
   await picker.validateSelectedConfiguration("Production");
   await expect(page.getByText("Loading configurations")).toBeHidden();
+});
+
+test("saving a configuration returns to the picker with the same dialog title", async ({ page, isMobile }) => {
+  await page.setContent(`
+    <div role="dialog" aria-label="Create pool configuration" id="editor">
+      <div role="group" aria-label="Primary pool"></div>
+      <button onclick="document.getElementById('editor').remove(); document.getElementById('picker').hidden = false">Save configuration</button>
+    </div>
+    <div role="dialog" aria-label="Edit pool configuration" id="picker" hidden>
+      <label><input type="radio" name="configuration">Production</label>
+    </div>
+  `);
+  await new NewPoolModalPage(page, isMobile).clickSaveNewPool();
+  await expect(page.getByRole("dialog", { name: "Edit pool configuration", exact: true })).toBeVisible();
 });

@@ -96,7 +96,7 @@ func TestIPScannerService_RediscoverOfflineDeviceAtNewIP(t *testing.T) {
 
 	// Configure service with short intervals for testing
 	config := ipscanner.Config{
-		Enabled:                       true,
+		EnableServerScanning:          true,
 		ScanInterval:                  100 * time.Millisecond,
 		MaxConcurrentSubnetScans:      5,
 		MaxConcurrentIPScansPerSubnet: 20,

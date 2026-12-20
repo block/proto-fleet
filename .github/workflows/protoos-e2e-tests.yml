@@ -16,17 +16,17 @@ jobs:
       contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Hermit
-        uses: ./.github/actions/hermit-setup
+        uses: $/.github/actions/hermit-setup
         with:
           preinstall: "false"
 
       - name: Configure Go cache
-        uses: ./.github/actions/go-cache-setup
+        uses: $/.github/actions/go-cache-setup
 
       - name: Cache npm and Playwright downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -51,7 +51,7 @@ jobs:
         run: npm run test:e2e:ct1
 
       - name: Upload CT1 Playwright report
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: playwright-report-protoos-ct1
@@ -76,7 +76,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
@@ -96,7 +96,7 @@ jobs:
             fake-proto-rig
 
       - name: Setup Hermit
-        uses: ./.github/actions/hermit-setup
+        uses: $/.github/actions/hermit-setup
         with:
           preinstall: "false"
 
@@ -149,7 +149,7 @@ jobs:
 
       - name: Upload Playwright report
         id: playwright-report-artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: playwright-report-protoos-${{ matrix.project }}
@@ -171,35 +171,21 @@ jobs:
 
       - name: Install Testmo CLI
         if: ${{ !cancelled() && github.event_name == 'schedule' && env.HAS_TESTMO_TOKEN == 'true' }}
-        run: |
-          npm install -g @testmo/testmo-cli@1.0.0
+        working-directory: .github/scripts/testmo
+        run: npm ci --ignore-scripts
 
       - name: Submit test results to Testmo
         if: ${{ !cancelled() && github.event_name == 'schedule' && env.HAS_TESTMO_TOKEN == 'true' }}
         working-directory: client/e2eTests/protoOS
         env:
           TESTMO_TOKEN: ${{ secrets.TESTMO_TOKEN }}
+          PROJECT: ${{ matrix.project }}
         run: |
-          # Add XML declaration if missing (Playwright sometimes omits it on CI)
-          if ! head -n 1 test-results/results.xml | grep -q '<?xml'; then
-            echo "XML declaration missing, adding it..."
-            echo '<?xml version="1.0" encoding="UTF-8"?>' | cat - test-results/results.xml > test-results/results-fixed.xml
-            mv test-results/results-fixed.xml test-results/results.xml
-            echo "First 2 lines after fix:"
-            head -n 2 test-results/results.xml
-          else
-            echo "XML declaration already present"
-          fi
-
-          testmo automation:run:submit \
-            --instance https://proto.testmo.net \
-            --project-id 2 \
-            --name "Proto OS E2E Tests - ${{ matrix.project }} - $(date +'%Y-%m-%d %H:%M')" \
-            --source "protoos-e2e-tests-${{ matrix.project }}" \
-            --results test-results/*.xml
+          bash "$GITHUB_WORKSPACE/.github/scripts/testmo/submit.sh" \
+            "Proto OS E2E Tests - $PROJECT" "protoos-e2e-tests-$PROJECT"
 
       - name: Upload test screenshots
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         if: failure()
         with:
           name: playwright-screenshots-protoos-${{ matrix.project }}

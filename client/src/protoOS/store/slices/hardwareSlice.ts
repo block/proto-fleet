@@ -52,8 +52,6 @@ export interface HardwareSlice extends HardwareState {
   getSlotByHbSn: (serial: string) => number | undefined;
   batchAddAsics: (asics: AsicHardwareData[]) => void;
   getAsic: (id: string) => AsicHardwareData | undefined;
-  getAsicsByHashboard: (serial: string) => AsicHardwareData[];
-  getAsicRowsByHashboard: (serial: string) => number[];
   getAllPsus: () => PsuHardwareData[];
   getFan: (slot: number) => FanHardwareData | undefined;
   getAllFans: () => FanHardwareData[];
@@ -133,6 +131,7 @@ const upsertHashboard = (state: HardwareSlice, input: HashboardHardwareData) => 
   const id = existingNode?.id ?? getHashboardId(input.serial);
   const existing = state.hashboards.get(id);
   state.hashboards.set(id, {
+    ...existing,
     ref: existing?.ref ?? { id, kind: "hashboard", owner },
     identity: existing?.identity ?? { kind: "serial", value: input.serial },
     boardModel: input.board ?? existing?.boardModel,
@@ -209,12 +208,17 @@ export function replaceHardwareSnapshot(state: MinerStore, hardware: HardwareSta
   }
   const asics = new Map(hardware.asics);
   const preservedAsicIds = new Map<HashboardId, AsicId[]>();
-  previous.asics.forEach((asic, id) => {
-    if (!hashboards.has(asic.hashboardId) || asics.has(id)) return;
-    asics.set(id, asic);
-    const ids = preservedAsicIds.get(asic.hashboardId) ?? [];
-    ids.push(id);
-    preservedAsicIds.set(asic.hashboardId, ids);
+  // Only restore chips that still belong to the board's latest layout.
+  previous.topology?.hashboards.forEach((board, id) => {
+    if (!hashboards.has(id)) return;
+    const ids: AsicId[] = [];
+    for (const asicId of board.asicIds) {
+      const asic = previous.asics.get(asicId);
+      if (!asic || asics.has(asicId)) continue;
+      asics.set(asicId, asic);
+      ids.push(asicId);
+    }
+    preservedAsicIds.set(id, ids);
   });
   const topology = sourceTopology
     ? ({
@@ -335,25 +339,6 @@ export const createHardwareSlice: StateCreator<MinerStore, [["zustand/immer", ne
     const state = get().hardware;
     const asic = state.asics.get(asAsicId(id));
     return asic ? asicView(state, asic) : undefined;
-  },
-  getAsicsByHashboard: (serial) => {
-    const state = get().hardware;
-    const hashboardId = hashboardIdForSerial(state, serial);
-    return [...state.asics.values()]
-      .filter((asic) => asic.hashboardId === hashboardId)
-      .map((asic) => asicView(state, asic));
-  },
-  getAsicRowsByHashboard: (serial) => {
-    const state = get().hardware;
-    const hashboardId = hashboardIdForSerial(state, serial);
-    return [
-      ...new Set(
-        [...state.asics.values()]
-          .filter((asic) => asic.hashboardId === hashboardId)
-          .map((asic) => asic.row)
-          .filter((row): row is number => row !== undefined),
-      ),
-    ].sort((a, b) => a - b);
   },
   getAllPsus: () =>
     [...get().hardware.psus.values()].map((item) => ({

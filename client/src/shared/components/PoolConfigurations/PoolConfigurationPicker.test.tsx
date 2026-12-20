@@ -9,7 +9,7 @@ test("shows multiple backup pools from the info icon without selecting the confi
   const onSelect = vi.fn();
   const onDismiss = vi.fn();
   render(
-    <ActionModal title="Edit pool" confirm="Assign" onSubmit={vi.fn()} onDismiss={onDismiss}>
+    <ActionModal title="Edit pool configuration" confirm="Assign" onSubmit={vi.fn()} onDismiss={onDismiss}>
       <PoolConfigurationPicker
         selectionDescription="1 hashboard selected."
         loading={false}

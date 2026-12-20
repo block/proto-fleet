@@ -172,9 +172,10 @@ func TestHashboardAllocationManualReplacementPreservesChainAndHistory(t *testing
 	child, err := f.svc.CreateChild(t.Context(), f.user, f.org, client.AccountID, "Subclient", f.host, hostedaccounts.AllCapabilities)
 	require.NoError(t, err)
 	module, _ := f.miningModule(t)
-	other, _ := f.miningModule(t)
-	old := f.moduleSelection(t, module).Boards[0].Id
-	replacement := f.moduleSelection(t, other).Boards[0].Id
+	boards := f.moduleSelection(t, module).Boards
+	// The replacement shares the allocated board's container, as the server now
+	// requires; cross-container replacement is rejected.
+	old, replacement := boards[0].Id, boards[1].Id
 	require.NoError(t, f.allocate(t, f.host, f.root, client.AccountID, 1, selected(7, old, 0)))
 	require.NoError(t, f.allocate(t, f.user, client.AccountID, child.AccountID, 1, selected(7, old, 1)))
 	request := &pb.ReplaceAccountHashboardRequest{AccountId: f.root, OldBoard: &pb.HashboardAllocationSelection{Id: old, ExpectedRevision: 2}, ReplacementBoard: &pb.HashboardAllocationSelection{Id: replacement}}
@@ -350,6 +351,10 @@ func TestHashboardAllocationMigrationPreservesLegacyBoundaries(t *testing.T) {
 			module, controller := f.miningModule(t)
 			// Reconstruct the pre-hashboard schema without later lifecycle triggers.
 			_, err = f.db.ExecContext(t.Context(), `DROP TRIGGER hosted_allocation_pool_transition ON hosted_account_asset; DROP TRIGGER device_pairing_pool_transition ON device_pairing`)
+			require.NoError(t, err)
+			// Remove the later discrepancy view before exercising the older schema;
+			// it depends on columns these down migrations drop.
+			_, err = f.db.ExecContext(t.Context(), `DROP VIEW IF EXISTS hosted_hashboard_allocation_discrepancy`)
 			require.NoError(t, err)
 			for _, name := range []string{
 				"001098_internal_activation_pool_inventory",

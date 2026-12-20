@@ -7,7 +7,7 @@ each hour. It does not certify contractual uptime, pool connectivity, metered
 energy, commercial coverage or complete polling coverage. Observations rejected
 before normalization and sources outside the hosted-history stream are not
 included. Reporting requirements and long-term retention are tracked in
-[issue 330](https://github.com/btc-mining/proto-fleet-internal/issues/330).
+[#1180](https://github.com/block/proto-fleet/issues/1180).
 
 Migration `001077_internal_hourly_reporting_evidence` created this hold. It
 replaced the raw per-poll hold from migration 1055, whose events it deleted.

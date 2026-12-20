@@ -13,11 +13,10 @@ const NO_RESPONSE_MESSAGE = "The controller did not respond.";
 
 interface PolledReadOptions<Data> {
   /**
-   * Names results that say nothing either way (it returns the reason). A first
-   * read shows them; a refresh treats them as a failure, so conclusive data
-   * already on screen is kept and marked stale.
+   * Return a reason to keep the previous result for this selection and mark it stale.
+   * The first read always shows the data received.
    */
-  inconclusive?: (data: Data) => string | undefined;
+  refreshError?: (previous: Data, next: Data) => string | undefined;
   /** Re-read on this interval. Omitted means read once per selection and on `refresh`. */
   pollIntervalMs?: number;
 }
@@ -30,7 +29,7 @@ interface PolledReadOptions<Data> {
 export function usePolledRead<Selection, Data>(
   selection: Selection,
   read: ControllerRecordsRead<Selection, Data> | undefined,
-  { inconclusive, pollIntervalMs }: PolledReadOptions<Data> = {},
+  { refreshError, pollIntervalMs }: PolledReadOptions<Data> = {},
 ) {
   const [state, setState] = useState<ReadState<Selection, Data>>();
   const [revision, setRevision] = useState(0);
@@ -48,11 +47,9 @@ export function usePolledRead<Selection, Data>(
         const data = await read(selection, signal);
         if (signal.aborted) return;
         setState((previous) => {
-          const reason = inconclusive?.(data);
           const kept = previous?.selection === selection ? previous.data : undefined;
-          return reason && kept !== undefined && !inconclusive?.(kept)
-            ? { selection, data: kept, error: reason }
-            : { selection, data };
+          const reason = kept !== undefined ? refreshError?.(kept, data) : undefined;
+          return reason ? { selection, data: kept, error: reason } : { selection, data };
         });
       } catch (error) {
         if (signal.aborted) return;

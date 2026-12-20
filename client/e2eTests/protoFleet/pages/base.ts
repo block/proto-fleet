@@ -510,33 +510,22 @@ export class BasePage {
   }
 
   async dismissToast() {
+    const basicDismiss = this.page
+      .getByTestId("toast")
+      .getByRole("button", { name: "Dismiss notification", exact: true })
+      .filter({ visible: true })
+      .last();
+    if (await basicDismiss.isVisible()) {
+      await basicDismiss.click({ timeout: OVERLAY_DISMISS_TIMEOUT });
+      return;
+    }
+
     const toastContainer = this.page.getByTestId("toaster-container");
-    const groupedDismissButton = toastContainer.getByRole("button", { name: "Dismiss", exact: true });
-    const inlineDismissButton = toastContainer.getByTestId("toast").locator("button").first();
-
-    if (await groupedDismissButton.isVisible().catch(() => false)) {
-      await groupedDismissButton.click();
-      return;
+    const groupedDismiss = toastContainer.getByRole("button", { name: "Dismiss", exact: true });
+    if (!(await groupedDismiss.isVisible())) {
+      await toastContainer.getByTestId("grouped-toaster-header").click({ timeout: OVERLAY_DISMISS_TIMEOUT });
     }
-
-    if (await inlineDismissButton.isVisible().catch(() => false)) {
-      await inlineDismissButton.click();
-      return;
-    }
-
-    await toastContainer.click({ position: { x: 8, y: 8 } });
-
-    if (await groupedDismissButton.isVisible().catch(() => false)) {
-      await groupedDismissButton.click();
-      return;
-    }
-
-    if (await inlineDismissButton.isVisible().catch(() => false)) {
-      await inlineDismissButton.click();
-      return;
-    }
-
-    throw new Error("Expected a visible toast dismiss control.");
+    await groupedDismiss.click({ timeout: OVERLAY_DISMISS_TIMEOUT });
   }
 
   async validateTextInModal(text: string) {
@@ -574,50 +563,20 @@ export class BasePage {
   }
 
   private async dismissVisibleToastIfPresent() {
-    const toastContainer = this.page.getByTestId("toaster-container");
-    if (await toastContainer.isVisible().catch(() => false)) {
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        await this.dismissToast().catch(() => undefined);
-        await toastContainer.waitFor({ state: "hidden", timeout: OVERLAY_DISMISS_TIMEOUT }).catch(() => undefined);
-
-        if (!(await toastContainer.isVisible().catch(() => false))) {
-          break;
-        }
+    const basicToasts = this.page
+      .getByTestId("toast")
+      .filter({ visible: true })
+      .filter({ has: this.page.getByRole("button", { name: "Dismiss notification", exact: true }) });
+    const groupedToaster = this.page.getByTestId("toaster-container").filter({ visible: true });
+    await expect(async () => {
+      if ((await basicToasts.count()) || (await groupedToaster.count())) {
+        await this.dismissToast();
       }
-    }
-
-    const basicToasts = this.page.getByTestId("toast");
-    const count = await basicToasts.count();
-    for (let index = count - 1; index >= 0; index -= 1) {
-      const toast = basicToasts.nth(index);
-      if (await toast.isVisible().catch(() => false)) {
-        await toast
-          .locator("button")
-          .last()
-          .evaluate((button: Element) => {
-            (button as HTMLElement).click();
-          })
-          .catch(() => undefined);
-      }
-    }
-
-    await this.page
-      .waitForFunction(
-        () =>
-          Array.from(document.querySelectorAll('[data-testid="toast"]')).every((toast) => {
-            const element = toast as HTMLElement;
-            const style = window.getComputedStyle(element);
-            return (
-              element.getClientRects().length === 0 ||
-              style.display === "none" ||
-              style.visibility === "hidden" ||
-              style.opacity === "0"
-            );
-          }),
-        undefined,
-        { timeout: OVERLAY_DISMISS_TIMEOUT },
-      )
-      .catch(() => undefined);
+      // Re-query after each dismissal: notifications can expire or finish their
+      // exit animation while the stack changes. Never invoke a toast action.
+      await expect(basicToasts).toHaveCount(0, { timeout: 100 });
+      await expect(groupedToaster).toHaveCount(0, { timeout: 100 });
+    }).toPass({ timeout: DEFAULT_TIMEOUT, intervals: [100] });
   }
 
   async validateButtonIsVisible(text: string) {

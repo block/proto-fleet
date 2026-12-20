@@ -1,4 +1,5 @@
 import { observationState, STALE_LABELS } from "./controllerObservation";
+import ControllerResourcesPanel from "./ControllerResourcesPanel";
 import { Panel, Stat } from "./diagnosticLayout";
 import { useControllerDiagnostics } from "./useControllerDiagnostics";
 import type {
@@ -9,6 +10,8 @@ import type {
   ControllerRole,
   HaIdentityState,
 } from "@/protoOS/api/adapters/controllerDiagnostics";
+import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
+import useMinerStore from "@/protoOS/store/useMinerStore";
 import StatusCircle from "@/shared/components/StatusCircle";
 import type { StatusCircleStatus } from "@/shared/components/StatusCircle/constants";
 import { useNow } from "@/shared/hooks/useNow";
@@ -197,6 +200,9 @@ const ControllerCard = ({
           }
         />
         <Stat label="Recovery" value={recoverySummary(controller.recovery)} />
+        {controller.local ? (
+          <Stat label="Disk errors since last boot" value={controller.diskErrorsSinceBoot ?? NOT_REPORTED} />
+        ) : null}
       </dl>
       {controller.recovery?.detail ? (
         <p className="mt-6 text-300 text-text-primary-70">{controller.recovery.detail}</p>
@@ -259,6 +265,9 @@ const ClusterSummary = ({ result }: { result: ControllerDiagnosticsResult }) => 
 
 const ControllerDiagnostics = () => {
   const { supported, result, error } = useControllerDiagnostics();
+  const { adapter } = useMinerHosting();
+  const { data, resource, retainedControllerResources } = useMinerStore((state) => state.systemInfo);
+  const resources = data?.controllerResources ?? retainedControllerResources;
   // Observations age into stale between polls, so the state needs a live clock even without a counter.
   const nowMs = useNow(1_000);
   if (!supported) return null;
@@ -273,23 +282,30 @@ const ControllerDiagnostics = () => {
           {error}
         </p>
       ) : null}
-      {result ? (
-        <div className="space-y-4">
-          <ClusterSummary result={result} />
-          <div className="grid gap-4 tablet:grid-cols-2">
-            {result.controllers.map((controller, index) => (
-              <ControllerCard
-                key={controller.id ?? `${controller.local ? "local" : "peer"}-${index}`}
-                controller={controller}
-                result={result}
-                nowMs={nowMs}
-              />
-            ))}
-          </div>
-        </div>
-      ) : error ? null : (
-        <p role="status">Loading controllers…</p>
-      )}
+      <div className="space-y-4">
+        {!result && !error ? <p role="status">Loading controllers…</p> : null}
+        {result ? (
+          <>
+            <ClusterSummary result={result} />
+            <div className="grid gap-4 tablet:grid-cols-2">
+              {result.controllers.map((controller, index) => (
+                <ControllerCard
+                  key={controller.id ?? `${controller.local ? "local" : "peer"}-${index}`}
+                  controller={controller}
+                  result={result}
+                  nowMs={nowMs}
+                />
+              ))}
+            </div>
+          </>
+        ) : null}
+        <ControllerResourcesPanel
+          sample={resources}
+          resource={resource}
+          retained={Boolean(retainedControllerResources)}
+          nowMs={adapter?.telemetryNow?.() ?? NaN}
+        />
+      </div>
     </section>
   );
 };

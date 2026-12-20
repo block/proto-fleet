@@ -15,6 +15,7 @@ func TestModuleIdentityConfirmationMigrationRequiresFreshObservation(t *testing.
 	user := database.CreateSuperAdminUser()
 	device := database.CreateDevice(user.OrganizationID, "proto")
 	conn, ctx := database.DB, t.Context()
+	dropLaterDiscrepancyView(t, conn)
 	_, err = conn.ExecContext(ctx, `INSERT INTO container_inventory(device_id,observed_at,org_id) SELECT id,now(),org_id FROM device WHERE id=$1`, device.DatabaseID)
 	require.NoError(t, err)
 	var tankID, moduleID int64

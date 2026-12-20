@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -40,6 +41,12 @@ type ClientManagementSummary struct {
 	HashboardCount int64
 	ContainerCount int64
 	LoginCount     int64
+	// AssetDiscrepancyCount is the number of the client's allocated boards that
+	// are currently a discrepancy. InventoryAvailable is false when current
+	// inventory for one or more of those boards cannot be read, so the count
+	// understates the true total and must not be shown as a verified clean result.
+	AssetDiscrepancyCount int64
+	InventoryAvailable    bool
 }
 
 type Member struct {
@@ -72,14 +79,18 @@ func summary(a Account, path []Account) AccountSummary {
 }
 
 func (s *Service) ListAccounts(ctx context.Context, actorID, orgID int64) ([]AccountSummary, error) {
-	return s.listAccountSummaries(ctx, actorID, orgID, sql.NullInt64{})
+	// No parent filter: per-client management counts are not surfaced, so an empty
+	// (no-op) physical-read clamp is correct.
+	return s.listAccountSummaries(ctx, actorID, orgID, sql.NullInt64{}, json.RawMessage("[]"))
 }
 
 // A single snapshot returns account metadata and live private authority for the
 // whole list. A parent filter includes policy children with no private access.
-func (s *Service) listAccountSummaries(ctx context.Context, actorID, orgID int64, parentID sql.NullInt64) ([]AccountSummary, error) {
+// hostAuthority clamps the per-client allocation-discrepancy counts to the
+// operator's physical-read sites, matching the detail list (ListAssetDiscrepancies).
+func (s *Service) listAccountSummaries(ctx context.Context, actorID, orgID int64, parentID sql.NullInt64, hostAuthority json.RawMessage) ([]AccountSummary, error) {
 	rows, err := s.queries.ListHostedAccountSummaries(ctx, sqlc.ListHostedAccountSummariesParams{
-		UserID: actorID, OrganizationID: orgID, ParentID: parentID,
+		UserID: actorID, OrganizationID: orgID, ParentID: parentID, HostAuthority: hostAuthority,
 	})
 	if err != nil {
 		return nil, err
@@ -96,6 +107,7 @@ func (s *Service) listAccountSummaries(ctx context.Context, actorID, orgID int64
 			item.ManagementSummary = &ClientManagementSummary{
 				MinerCount: row.MinerCount, ModuleCount: row.ModuleCount, HashboardCount: row.HashboardCount,
 				ContainerCount: row.ContainerCount, LoginCount: row.LoginCount,
+				AssetDiscrepancyCount: row.AssetDiscrepancyCount, InventoryAvailable: row.InventoryAvailable,
 			}
 		}
 		result = append(result, item)
@@ -134,11 +146,25 @@ func (s *Service) ListChildren(ctx context.Context, actorID, orgID int64, parent
 	if err != nil {
 		return nil, err
 	}
-	if _, err = authorize(ctx, s.queries, actorID, orgID, path, Delegate); err != nil {
+	if _, err = authorizeWithPermissions(ctx, s.queries, actorID, orgID, path, Delegate, authz.LoadEffectiveTx); err != nil {
 		return nil, err
 	}
 	parent := path[len(path)-1]
-	return s.listAccountSummaries(ctx, actorID, orgID, sql.NullInt64{Int64: parent.ID, Valid: true})
+	// Per-client discrepancy counts are only surfaced for the host root's direct
+	// clients (depth-1 children). Load the operator's physical-read authority just
+	// there, so those counts clamp to the sites the detail list shows and a deeper
+	// parent's listing keeps its fixed round-trip count.
+	authority := json.RawMessage("[]")
+	if parent.Depth == 0 {
+		permissions, err := authz.LoadEffectiveTx(ctx, s.queries, actorID, orgID)
+		if err != nil {
+			return nil, err
+		}
+		if authority, err = encodePhysicalReadAuthority(permissions); err != nil {
+			return nil, err
+		}
+	}
+	return s.listAccountSummaries(ctx, actorID, orgID, sql.NullInt64{Int64: parent.ID, Valid: true}, authority)
 }
 
 func (s *Service) ListMembers(ctx context.Context, actorID, orgID int64, accountID string) ([]Member, error) {
@@ -203,14 +229,14 @@ func (s *Service) Rename(ctx context.Context, actorID, orgID int64, accountID, n
 	})
 }
 
-func grantAuthority(ctx context.Context, q sqlc.Querier, actorID, orgID int64, path []Account) (Capabilities, error) {
+func grantAuthority(ctx context.Context, q sqlc.Querier, actorID, orgID int64, path []Account, loadEffective permissionLoader) (Capabilities, error) {
 	// Host policy administration may explicitly grant access. It confers no
 	// private access before that grant is written and audited.
 	live, err := q.HasHostedAccountHostAuthority(ctx, sqlc.HasHostedAccountHostAuthorityParams{UserID: actorID, OrganizationID: orgID})
 	if err != nil {
 		return 0, err
 	}
-	effective, err := authz.LoadEffectiveForUpdate(ctx, q, actorID, orgID)
+	effective, err := loadEffective(ctx, q, actorID, orgID)
 	if err != nil {
 		return 0, err
 	}
@@ -239,7 +265,7 @@ func (s *Service) ListAncestorGrants(ctx context.Context, actorID, orgID int64, 
 	if err != nil {
 		return nil, err
 	}
-	if _, err = grantAuthority(ctx, s.queries, actorID, orgID, path); err != nil {
+	if _, err = grantAuthority(ctx, s.queries, actorID, orgID, path, authz.LoadEffectiveTx); err != nil {
 		return nil, err
 	}
 	rows, err := s.queries.ListHostedAccountAncestorGrants(ctx, sqlc.ListHostedAccountAncestorGrantsParams{OrganizationID: orgID, AccountID: path[len(path)-1].ID})
@@ -278,7 +304,7 @@ func (s *Service) changeAncestorGrant(ctx context.Context, actorID, orgID int64,
 		if err != nil {
 			return err
 		}
-		ceiling, err := grantAuthority(ctx, q, actorID, orgID, path)
+		ceiling, err := grantAuthority(ctx, q, actorID, orgID, path, authz.LoadEffectiveForUpdate)
 		if err != nil {
 			return err
 		}
@@ -317,7 +343,7 @@ func (s *Service) SitePolicy(ctx context.Context, actorID, orgID int64, accountI
 	if err != nil {
 		return Sites{}, err
 	}
-	parentControlled, err := sitePolicyAuthority(ctx, s.queries, actorID, orgID, path, View)
+	parentControlled, err := sitePolicyAuthority(ctx, s.queries, actorID, orgID, path, View, authz.LoadEffectiveTx)
 	if err != nil {
 		return Sites{}, err
 	}
@@ -326,15 +352,15 @@ func (s *Service) SitePolicy(ctx context.Context, actorID, orgID int64, accountI
 
 // The selected workspace chooses the independently editable policy. A parent
 // always controls its child's ceiling, even when it also has private authority.
-func sitePolicyAuthority(ctx context.Context, q sqlc.Querier, actorID, orgID int64, path []Account, required Capabilities) (bool, error) {
+func sitePolicyAuthority(ctx context.Context, q sqlc.Querier, actorID, orgID int64, path []Account, required Capabilities, loadEffective permissionLoader) (bool, error) {
 	if len(path) == 1 {
-		_, err := authorize(ctx, q, actorID, orgID, path, Delegate)
+		_, err := authorizeWithPermissions(ctx, q, actorID, orgID, path, Delegate, loadEffective)
 		return false, err
 	}
 	selected, scoped := RequestAccountID(ctx)
 	parent := path[:len(path)-1]
 	if scoped && selected == parent[len(parent)-1].AccountID {
-		_, err := authorize(ctx, q, actorID, orgID, parent, Delegate)
+		_, err := authorizeWithPermissions(ctx, q, actorID, orgID, parent, Delegate, loadEffective)
 		return true, err
 	}
 	if scoped && selected != path[len(path)-1].AccountID {
@@ -342,7 +368,7 @@ func sitePolicyAuthority(ctx context.Context, q sqlc.Querier, actorID, orgID int
 	}
 	// An account-only request consistently selects its own policy. Parent
 	// ceilings require an explicitly selected parent workspace or child target.
-	_, err := authorize(ctx, q, actorID, orgID, path, required)
+	_, err := authorizeWithPermissions(ctx, q, actorID, orgID, path, required, loadEffective)
 	return false, err
 }
 
@@ -414,7 +440,7 @@ func (s *Service) ConfigureSites(ctx context.Context, actorID, orgID int64, acco
 			return err
 		}
 		a := path[len(path)-1]
-		parentControlled, err := sitePolicyAuthority(ctx, q, actorID, orgID, path, ManageMembers)
+		parentControlled, err := sitePolicyAuthority(ctx, q, actorID, orgID, path, ManageMembers, authz.LoadEffectiveForUpdate)
 		if err != nil {
 			return err
 		}

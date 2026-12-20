@@ -324,6 +324,30 @@ func (s *DriverGRPCServer) GetDiscoveryPorts(ctx context.Context, _ *emptypb.Emp
 }
 
 func (s *DriverGRPCServer) NewDevice(ctx context.Context, req *pb.NewDeviceRequest) (*pb.NewDeviceResponse, error) {
+	return s.registerDevice(ctx, req, s.Impl.NewDevice, false)
+}
+
+func (s *DriverGRPCServer) OpenDevice(ctx context.Context, req *pb.OpenDeviceRequest) (*pb.NewDeviceResponse, error) {
+	opener, ok := s.Impl.(DeviceOpener)
+	if !ok {
+		return nil, grpcStatusError("open device", codes.Unimplemented, "driver does not support device opening")
+	}
+	if req.GetDeviceId() == "" || req.GetInfo() == nil || req.GetSecret() == nil ||
+		(len(req.GetSessionScope()) != 0 && len(req.GetSessionScope()) != sha256.Size) {
+		return nil, grpcStatusError("open device", codes.InvalidArgument, "invalid device open request")
+	}
+	return s.registerDevice(ctx, &pb.NewDeviceRequest{
+		DeviceId: req.DeviceId, Info: req.Info, Secret: req.Secret,
+	}, func(ctx context.Context, id string, info DeviceInfo, secret SecretBundle) (NewDeviceResult, error) {
+		return opener.OpenDevice(ctx, id, info, secret, DeviceOpenOptions{
+			Observe: req.Observe, SessionScope: req.SessionScope,
+		})
+	}, true)
+}
+
+func (s *DriverGRPCServer) registerDevice(ctx context.Context, req *pb.NewDeviceRequest,
+	create func(context.Context, string, DeviceInfo, SecretBundle) (NewDeviceResult, error), independent bool,
+) (*pb.NewDeviceResponse, error) {
 	var reuseDigest [32]byte
 	if req.ReuseScopeKey != "" {
 		unlock, err := s.reuseLocks.lock(ctx, req.DeviceId)
@@ -342,17 +366,16 @@ func (s *DriverGRPCServer) NewDevice(ctx context.Context, req *pb.NewDeviceReque
 	s.mu.Lock()
 	_, creating := s.creatingDevices[req.DeviceId]
 	_, closing := s.closingDevices[req.DeviceId]
-	if creating || closing {
+	_, active := s.devices[req.DeviceId]
+	if creating || closing || (independent && active) {
 		s.mu.Unlock()
 		return nil, grpcStatusError("device ID is in use", codes.AlreadyExists, req.DeviceId)
 	}
-	if req.ReuseScopeKey != "" {
+	if req.ReuseScopeKey != "" && active {
 		if key, ok := s.reuseKeys[req.DeviceId]; ok && key == reuseDigest {
-			if _, active := s.devices[req.DeviceId]; active {
-				generation := bytes.Clone(s.generations[req.DeviceId])
-				s.mu.Unlock()
-				return &pb.NewDeviceResponse{DeviceId: req.DeviceId, ReuseScopeKey: req.ReuseScopeKey, BackendGeneration: generation}, nil
-			}
+			generation := bytes.Clone(s.generations[req.DeviceId])
+			s.mu.Unlock()
+			return &pb.NewDeviceResponse{DeviceId: req.DeviceId, ReuseScopeKey: req.ReuseScopeKey, BackendGeneration: generation}, nil
 		}
 	}
 	if s.creatingDevices == nil {
@@ -373,7 +396,7 @@ func (s *DriverGRPCServer) NewDevice(ctx context.Context, req *pb.NewDeviceReque
 	deviceInfo := deviceInfoFromProto(req.Info)
 
 	// Use the provided device ID from the request
-	result, err := s.Impl.NewDevice(ctx, req.DeviceId, deviceInfo, secret)
+	result, err := create(ctx, req.DeviceId, deviceInfo, secret)
 	if err != nil {
 		return nil, sdkErrorToGRPCStatus(err)
 	}
@@ -1137,26 +1160,27 @@ func (c *DriverGRPCClient) GetDefaultCredentials(ctx context.Context, manufactur
 }
 
 // GetCapabilitiesForModel implements ModelCapabilitiesProvider over gRPC.
-// Returns nil when the plugin doesn't implement it.
+// An empty map means no overrides. A nil map means the probe failed.
 func (c *DriverGRPCClient) GetCapabilitiesForModel(ctx context.Context, manufacturer, model string) Capabilities {
 	resp, err := c.client.GetCapabilitiesForModel(ctx, &pb.GetCapabilitiesForModelRequest{
 		Model:        model,
 		Manufacturer: manufacturer,
 	})
 	if err != nil {
-		// If the plugin doesn't implement this method, return nil (not an error)
-		if s, ok := status.FromError(err); ok && s.Code() == codes.Unimplemented {
-			return nil
+		if status.Code(err) == codes.Unimplemented {
+			return Capabilities{}
 		}
 		// For other errors, log a warning but return nil to maintain backwards compatibility.
 		slog.Warn("Failed to get capabilities for model from plugin", "error", err, "manufacturer", manufacturer, "model", model)
 		return nil
 	}
 
-	if resp == nil || resp.Caps == nil {
+	if resp == nil {
 		return nil
 	}
-
+	if resp.GetCaps().GetFlags() == nil {
+		return Capabilities{}
+	}
 	return resp.Caps.Flags
 }
 
@@ -1197,6 +1221,20 @@ func (c *DriverGRPCClient) NewDevice(ctx context.Context, deviceID string, devic
 	return NewDeviceResult{
 		Device: device,
 	}, nil
+}
+
+func (c *DriverGRPCClient) OpenDevice(ctx context.Context, id string, info DeviceInfo, secret SecretBundle, options DeviceOpenOptions) (NewDeviceResult, error) {
+	resp, err := c.client.OpenDevice(ctx, &pb.OpenDeviceRequest{
+		DeviceId: id, Info: deviceInfoToProto(info), Secret: secretBundleToProto(secret),
+		Observe: options.Observe, SessionScope: options.SessionScope,
+	})
+	if err != nil {
+		return NewDeviceResult{}, err
+	}
+	if resp.GetDeviceId() != id {
+		return NewDeviceResult{}, fmt.Errorf("plugin returned a mismatched device ID")
+	}
+	return NewDeviceResult{Device: &DeviceGRPCClient{client: c.client, deviceID: id}}, nil
 }
 
 func (c *DriverGRPCClient) ReadMiningPools(ctx context.Context, info DeviceInfo, secret SecretBundle) ([]ConfiguredPool, error) {

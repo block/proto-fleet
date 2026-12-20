@@ -1,10 +1,11 @@
 import { type DescMessage, fromBinary, type MessageShape } from "@bufbuild/protobuf";
-import { expect, type Page, type Response } from "@playwright/test";
+import { expect, type Locator, type Page, type Response } from "@playwright/test";
 import type { V2GetContainerMapResponse } from "../../../src/protoOS/api/adapters/mdkV2/generated/generatedApi";
 import { TimeSeriesMetric } from "../../../src/protoOS/api/adapters/mdkV2/generated/proto/mdk/v2/common_pb";
 import {
   GetHashboardASICsRequestSchema,
   GetHashboardASICsResponseSchema,
+  SetIdentifyLEDRequestSchema,
 } from "../../../src/protoOS/api/adapters/mdkV2/generated/proto/mdk/v2/hashboard_pb";
 import {
   SetContainerControlRequestSchema,
@@ -51,6 +52,14 @@ const SETPOINTS: Record<Exclude<Equipment, "Dry cooler">, { name: string; label:
 export class ContainerStandalonePage {
   constructor(private page: Page) {}
 
+  tankCard(tank: number) {
+    return this.page.getByRole("region", { name: `Tank ${tank}`, exact: true });
+  }
+
+  moduleTile(tank: number, module: number, state: string) {
+    return this.tankCard(tank).getByRole("button", { name: `Tank ${tank} module ${module}, ${state}`, exact: true });
+  }
+
   async openSystem() {
     await this.page.goto("/systems");
     await expect(this.page.getByRole("heading", { name: "Systems", level: 1, exact: true })).toBeVisible();
@@ -60,6 +69,23 @@ export class ContainerStandalonePage {
 
   schematic() {
     return this.page.getByRole("region", { name: "Container cooling system schematic", exact: true });
+  }
+
+  async openControllers() {
+    await this.openSystem();
+    await this.page
+      .getByRole("group", { name: "Systems sections" })
+      .getByRole("button", { name: "Controllers" })
+      .click();
+    await expect(this.controllers().getByRole("heading", { name: "Controller resources" })).toBeVisible();
+  }
+
+  private controllers() {
+    return this.page.getByRole("region", { name: "Controllers", exact: true });
+  }
+
+  controllerReading(label: string) {
+    return this.controllers().getByText(label, { exact: true }).locator("..").getByRole("definition");
   }
 
   diagramCanvas() {
@@ -334,22 +360,31 @@ export class ContainerStandalonePage {
     return response;
   }
 
-  async openModule(reload = false) {
+  private async firstTankBoards(moduleIds: number[]) {
     const mapResponse = await this.page.request.get("/api/v2/container/map");
     expect(mapResponse.ok()).toBe(true);
     const map = (await mapResponse.json()) as V2GetContainerMapResponse;
-    const module = map.containerMap?.tanks?.find((tank) => tank.id === 1)?.modules?.find((module) => module.id === 1);
-    expect(module).toBeDefined();
-    const boards = (module!.slots ?? []).flatMap(({ hashboard }) => (hashboard ? [hashboard] : []));
-    expect(boards).toHaveLength(3);
-    const targets = boards.map((board) => {
-      expect(board.macAddress).toBeTruthy();
-      const slot = Number(board.location?.hashboardPosition);
-      expect([1, 2, 3]).toContain(slot);
-      return { identifier: board.macAddress!, slot };
+    const modules = map.containerMap?.tanks?.find((tank) => tank.id === 1)?.modules;
+    const targets = moduleIds.flatMap((id) => {
+      const module = modules?.find((entry) => entry.id === id);
+      expect(module).toBeDefined();
+      const boards = (module?.slots ?? []).flatMap(({ hashboard }) => (hashboard ? [hashboard] : []));
+      expect(boards).toHaveLength(3);
+      const positions = boards.map((board) => {
+        expect(board.macAddress).toBeTruthy();
+        const slot = Number(board.location?.hashboardPosition);
+        expect([1, 2, 3]).toContain(slot);
+        return { identifier: board.macAddress!, slot };
+      });
+      expect(new Set(positions.map((target) => target.slot)).size).toBe(3);
+      return positions;
     });
-    expect(new Set(targets.map((target) => target.identifier)).size).toBe(3);
-    expect(new Set(targets.map((target) => target.slot)).size).toBe(3);
+    expect(new Set(targets.map((target) => target.identifier)).size).toBe(moduleIds.length * 3);
+    return targets;
+  }
+
+  async openModule(reload = false) {
+    const targets = await this.firstTankBoards([1]);
     const reads = targets.map(({ identifier }) =>
       this.page.waitForResponse(
         (response) =>
@@ -385,6 +420,126 @@ export class ContainerStandalonePage {
     }
     await expect(dialog.getByRole("alert")).toHaveCount(0);
     return targets;
+  }
+
+  async checkModuleRowMenuTabOrder(isMobile: boolean) {
+    await this.page.goto("/modules");
+    const trigger = this.page.getByRole("button", { name: "Actions for T1-P1" });
+    const items = this.page.getByTestId("row-actions-menu-popover").getByRole("button", { disabled: false });
+    await trigger.press("Enter");
+    await expect(items.first()).toBeFocused();
+    await this.page.keyboard.press("Shift+Tab");
+    if (isMobile) {
+      // The phone sheet is a dialog. Tab stays inside it until dismissal.
+      await expect(items.last()).toBeFocused();
+      await this.page.keyboard.press("Tab");
+      await expect(items.first()).toBeFocused();
+      await this.page.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
+      return;
+    }
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    await trigger.press("Enter");
+    await expect(items.first()).toBeFocused();
+    await items.last().press("Tab");
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  }
+
+  async checkModuleMenuFocus() {
+    const dialog = this.page.getByRole("dialog", { name: "Modules", exact: true });
+    const actions = dialog.getByRole("button", { name: "Actions for T1-P1" });
+    await actions.press("Enter");
+    await expect(this.page.getByRole("button", { name: "Stop mining", exact: true })).toBeFocused();
+    await this.page.keyboard.press("Tab");
+    await expect(this.page.getByRole("button", { name: "Start mining", exact: true })).toBeFocused();
+    await this.page.keyboard.press("Escape");
+    await expect(actions).toBeFocused();
+    await expect(actions).toHaveAttribute("aria-expanded", "false");
+
+    await actions.press("Enter");
+    await expect(this.page.getByRole("button", { name: "Stop mining", exact: true })).toBeFocused();
+    await this.page.keyboard.press("Enter");
+    const confirmation = this.page.getByRole("dialog", { name: "Stop mining", exact: true });
+    await expect(confirmation).toBeVisible();
+    await this.page.keyboard.press("Escape");
+    await expect(confirmation).toBeHidden();
+    await expect(actions).toBeFocused();
+
+    await actions.click();
+    await this.page.getByRole("button", { name: "Stop mining", exact: true }).click();
+    await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(actions).toBeFocused();
+  }
+
+  async selectTwoModules() {
+    const boards = await this.firstTankBoards([1, 2]);
+    await this.page.goto("/modules");
+    for (const name of ["T1-P1", "T1-P2"]) {
+      await this.page.getByRole("checkbox", { name: `Select ${name}`, exact: true }).check();
+    }
+    await this.page.getByRole("button", { name: "Actions for selected modules" }).click();
+    await this.page.getByText("Stop blinking LEDs", { exact: true }).click();
+    return boards;
+  }
+
+  private async confirmStopBlinking(dialog: Locator) {
+    const procedure = "/mdk.v2.HashboardService/SetIdentifyLED";
+    const [response] = await Promise.all([
+      this.page.waitForResponse((response) => new URL(response.url()).pathname === procedure),
+      dialog.getByRole("button", { name: "Stop blinking LEDs", exact: true }).click(),
+    ]);
+    expect(response.ok()).toBe(true);
+    await expect(dialog).toBeHidden();
+    return connectRequest(response, procedure, SetIdentifyLEDRequestSchema);
+  }
+
+  private async expectToastAboveSelection(selection: string) {
+    const toast = this.page.getByTestId("toast");
+    const bar = this.page.getByTestId("action-bar").filter({ hasText: selection });
+    await expect(bar).toBeVisible();
+    await expect
+      .poll(async () => {
+        const [notice, actions] = await Promise.all([toast.boundingBox(), bar.boundingBox()]);
+        return notice && actions && notice.y + notice.height <= actions.y;
+      })
+      .toBe(true);
+  }
+
+  async confirmStopBlinkingOnTwoModules() {
+    const dialog = this.page.getByRole("dialog", { name: "Stop blinking LEDs on 2 modules?" });
+    await expect(dialog).toContainText("T1-P1, T1-P2");
+    const request = await this.confirmStopBlinking(dialog);
+    await expect(this.page.getByTestId("toast").getByRole("status")).toHaveText(
+      "Turned off the identification LEDs on 2 modules.",
+    );
+    await this.expectToastAboveSelection("2 modules selected");
+    return request;
+  }
+
+  async stopModuleBlinking() {
+    const module = this.page.getByRole("dialog", { name: "Modules", exact: true });
+    const actions = module.getByRole("button", { name: "Actions for T1-P1" });
+    await actions.click();
+    const label = "Stop blinking LEDs";
+    await this.page.getByText(label, { exact: true }).click();
+    const dialog = this.page.getByRole("dialog", { name: label, exact: true });
+    await expect(dialog).not.toContainText("T1-P1");
+    const request = await this.confirmStopBlinking(dialog);
+    await expect(this.page.getByTestId("toast").getByRole("status")).toHaveText("Turned off the identification LEDs.");
+    await expect(actions).toBeFocused();
+    return request;
+  }
+
+  async selectFirstHashboard() {
+    await this.page.getByRole("checkbox", { name: "Select Board 1", exact: true }).check();
+  }
+
+  async expectHashboardSelectionBelowToast() {
+    await expect(this.page.getByRole("checkbox", { name: "Select Board 1", exact: true })).toBeChecked();
+    await this.expectToastAboveSelection("1 hashboard selected");
   }
 
   async expectNoLogin() {

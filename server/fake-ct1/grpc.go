@@ -161,11 +161,27 @@ func (a *grpcAPI) SetContainerSetpoint(ctx context.Context, in *mdk.SetContainer
 	}
 	a.state.mu.Lock()
 	defer a.state.mu.Unlock()
-	if err := a.state.setContainerSetpoint(in.GetName(), in.GetValue()); err != nil {
+	name := in.GetName()
+	previous := a.state.ContainerSetpoints[name]
+	if err := a.state.setContainerSetpoint(name, in.GetValue()); err != nil {
 		return nil, err
 	}
-	point := a.state.containerSetpoint(in.GetName())
-	return &mdk.SetContainerSetpointResponse{Setpoint: &mdk.ContainerSetpoint{Name: point.Name, Value: point.Value, Unit: point.Unit}}, nil
+	point := a.state.containerSetpoint(name)
+	confirmation := &mdk.ContainerSetpointConfirmation{
+		RequestedValue: in.GetValue(), WireValue: float64(float32(in.GetValue())),
+		State:  plantWriteReadback(name),
+		Source: mdk.PlantWriteConfirmationSource_PLANT_WRITE_CONFIRMATION_SOURCE_CONTROLLER_REGISTER,
+	}
+	if confirmation.State == mdk.PlantWriteConfirmationState_PLANT_WRITE_CONFIRMATION_STATE_MISMATCH {
+		// The PLC kept its value: the response echoes the command, the readback does not.
+		a.state.ContainerSetpoints[name] = previous
+	}
+	// An unavailable readback is a write that went through with nothing observed after it.
+	if confirmation.State != mdk.PlantWriteConfirmationState_PLANT_WRITE_CONFIRMATION_STATE_UNAVAILABLE {
+		confirmation.ObservedValue = new(a.state.ContainerSetpoints[name])
+		confirmation.ObservedAt = timestamppb.New(a.state.now())
+	}
+	return &mdk.SetContainerSetpointResponse{Setpoint: &mdk.ContainerSetpoint{Name: point.Name, Value: point.Value, Unit: point.Unit}, Confirmation: confirmation}, nil
 }
 
 func (a *grpcAPI) SetContainerControl(ctx context.Context, in *mdk.SetContainerControlRequest) (*mdk.SetContainerControlResponse, error) {
@@ -177,9 +193,22 @@ func (a *grpcAPI) SetContainerControl(ctx context.Context, in *mdk.SetContainerC
 	if _, ok := a.state.ContainerControls[in.Name]; !ok {
 		return nil, status.Error(codes.NotFound, "unknown container control")
 	}
-	now := a.state.now()
-	a.state.ContainerControls[in.Name] = in.Enabled
-	return &mdk.SetContainerControlResponse{Control: &mdk.ContainerControl{Name: in.Name, Enabled: in.Enabled, StateKnown: true}, Confirmation: &mdk.ContainerControlConfirmation{RequestedEnabled: in.Enabled, ObservedEnabled: new(a.state.ContainerControls[in.Name]), ObservedAt: timestamppb.New(now), State: mdk.PlantWriteConfirmationState_PLANT_WRITE_CONFIRMATION_STATE_CONFIRMED, Source: mdk.PlantWriteConfirmationSource_PLANT_WRITE_CONFIRMATION_SOURCE_CONTROLLER_REGISTER}}, nil
+	control := &mdk.ContainerControl{Name: in.Name, Enabled: in.Enabled, StateKnown: true}
+	confirmation := &mdk.ContainerControlConfirmation{
+		RequestedEnabled: in.Enabled,
+		State:            plantWriteReadback(in.Name),
+		Source:           mdk.PlantWriteConfirmationSource_PLANT_WRITE_CONFIRMATION_SOURCE_CONTROLLER_REGISTER,
+	}
+	// On a mismatch the PLC keeps its state: the response echoes the command, the readback does not.
+	if confirmation.State != mdk.PlantWriteConfirmationState_PLANT_WRITE_CONFIRMATION_STATE_MISMATCH {
+		a.state.ContainerControls[in.Name] = in.Enabled
+	}
+	// An unavailable readback is a write that went through with nothing observed after it.
+	if confirmation.State != mdk.PlantWriteConfirmationState_PLANT_WRITE_CONFIRMATION_STATE_UNAVAILABLE {
+		confirmation.ObservedEnabled = new(a.state.ContainerControls[in.Name])
+		confirmation.ObservedAt = timestamppb.New(a.state.now())
+	}
+	return &mdk.SetContainerControlResponse{Control: control, Confirmation: confirmation}, nil
 }
 func (a *grpcAPI) MuteContainerAlarm(ctx context.Context, _ *mdk.MuteContainerAlarmRequest) (*mdk.MuteContainerAlarmResponse, error) {
 	if err := a.containerAlarm(ctx, (*ContainerState).muteContainerAlarm); err != nil {

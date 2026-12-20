@@ -121,9 +121,8 @@ RETURNING *;
 
 -- name: UpdateCustomRoleName :exec
 -- Renames a custom role. Locked to is_builtin = FALSE so no built-in
--- row can be modified through this path; ADMIN and FIELD_TECH have
--- their own per-org editor that goes through a different code path
--- because their seed identity (builtin_key) must be preserved.
+-- row can be modified through this path. No RPC modifies a built-in
+-- role.
 UPDATE role
 SET name = $1,
     description = $2

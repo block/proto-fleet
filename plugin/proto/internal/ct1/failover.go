@@ -8,6 +8,8 @@ import (
 
 	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/connectivity"
 )
 
 const controllerProbeTimeout = 5 * time.Second
@@ -51,13 +53,20 @@ func (d *Device) probeControllers(ctx context.Context, write bool) (*controllerP
 	defer cancel()
 	for _, c := range clients {
 		go func(c *Client) {
+			// A recovered peer must get a chance to report write authority
+			// before a cached connection error can exclude it.
+			reconnecting := write && c.conn.GetState() == connectivity.TransientFailure
+			if reconnecting {
+				c.conn.ResetConnectBackoff()
+			}
+			ready := grpc.WaitForReady(reconnecting)
 			id := c.memberID
-			report, _, err := c.readHA(probe, id, d.info.Endpoints[0].DeviceKey)
+			report, _, err := c.readHA(probe, id, d.info.Endpoints[0].DeviceKey, ready)
 			if err != nil {
 				results <- &controllerProbe{err: err}
 				return
 			}
-			response, err := c.system.GetSystemStatus(probe, &mdk.GetSystemStatusRequest{})
+			response, err := c.system.GetSystemStatus(probe, &mdk.GetSystemStatusRequest{}, ready)
 			state := response.GetStatus()
 			if err == nil && state.GetServerId() != id {
 				err = fmt.Errorf("CT1 status identity mismatch")

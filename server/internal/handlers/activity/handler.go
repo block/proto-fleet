@@ -351,9 +351,9 @@ func formatScope(scopeType, scopeLabel *string, scopeCount *int) string {
 		return "\u2014"
 	}
 
-	unit := "miners"
-	if hasCount && *scopeCount == 1 {
-		unit = "miner"
+	unit := scopeUnit(scopeType)
+	if !hasCount || *scopeCount != 1 {
+		unit += "s"
 	}
 
 	if hasLabel && hasCount {
@@ -363,6 +363,19 @@ func formatScope(scopeType, scopeLabel *string, scopeCount *int) string {
 		return *scopeLabel
 	}
 	return fmt.Sprintf("%d %s", *scopeCount, unit)
+}
+
+// scopeUnit returns the singular noun for the items that a scope counts. The
+// ProtoFleet client applies the same rule in its formatScope function, so the
+// CSV export and the activity table give the items the same name.
+func scopeUnit(scopeType *string) string {
+	if scopeType != nil {
+		switch *scopeType {
+		case "container", "asset":
+			return *scopeType
+		}
+	}
+	return "miner"
 }
 
 func sanitizeCSVField(value string) string {

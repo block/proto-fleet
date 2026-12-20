@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -12,7 +13,10 @@ import (
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/connectivity"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -60,18 +64,33 @@ func startHAGroupServer(t *testing.T, id, peer string, groups mdk.MiningGroupSer
 	port, err := sdk.ParsePort(portText)
 	require.NoError(t, err)
 	key := "ct1:" + testClusterID
-	s := &haServer{id: id, peer: peer, server: grpc.NewServer(), endpoint: sdk.DeviceEndpoint{ID: id, DeviceKey: key, Host: host, Port: 8080, URLScheme: "http", RPCPort: port}}
-	mdk.RegisterSystemServiceServer(s.server, s)
-	mdk.RegisterPowerServiceServer(s.server, s)
-	mdk.RegisterHashboardServiceServer(s.server, s)
-	mdk.RegisterMiningServiceServer(s.server, s)
+	s := &haServer{id: id, peer: peer, endpoint: sdk.DeviceEndpoint{ID: id, DeviceKey: key, Host: host, Port: 8080, URLScheme: "http", RPCPort: port}}
+	serveHAController(t, listener, s, groups)
+	return s
+}
+
+func serveHAController(t *testing.T, listener net.Listener, s *haServer, groups mdk.MiningGroupServiceServer) {
+	t.Helper()
+	server := grpc.NewServer()
+	s.server = server
+	mdk.RegisterSystemServiceServer(server, s)
+	mdk.RegisterPowerServiceServer(server, s)
+	mdk.RegisterHashboardServiceServer(server, s)
+	mdk.RegisterMiningServiceServer(server, s)
 	if groups == nil {
 		groups = s
 	}
-	mdk.RegisterMiningGroupServiceServer(s.server, groups)
-	go func() { _ = s.server.Serve(listener) }()
-	t.Cleanup(s.server.Stop)
-	return s
+	mdk.RegisterMiningGroupServiceServer(server, groups)
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+}
+
+func restartHAController(t *testing.T, s *haServer) {
+	t.Helper()
+	address := net.JoinHostPort(s.endpoint.Host, strconv.Itoa(int(s.endpoint.RPCPort)))
+	listener, err := net.Listen("tcp", address)
+	require.NoError(t, err)
+	serveHAController(t, listener, s, nil)
 }
 func (s *haServer) GetSystemInfo(context.Context, *mdk.GetSystemInfoRequest) (*mdk.GetSystemInfoResponse, error) {
 	s.infoReads.Add(1)
@@ -182,6 +201,52 @@ func (s *haServer) SetMainCircuitBreakerState(_ context.Context, req *mdk.SetMai
 }
 func haInfo(a, b *haServer) sdk.DeviceInfo {
 	return sdk.DeviceInfo{Host: a.endpoint.Host, Port: 8080, URLScheme: "http", RPCPort: a.endpoint.RPCPort, SerialNumber: a.id, Endpoints: []sdk.DeviceEndpoint{a.endpoint, b.endpoint}}
+}
+
+func TestHAWriteChecksRecoveredControllerDuringReconnectBackoff(t *testing.T) {
+	ctx := t.Context()
+	a, b := startHAServer(t, "a", "b"), startHAServer(t, "b", "a")
+	a.primary.Store(true)
+	b.primary.Store(true)
+	info := haInfo(a, b)
+	connections, closeConnections, err := OpenControllerConnections(info, sdk.UsernamePassword{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, closeConnections()) })
+
+	// A long backoff makes it possible to verify that the write probe starts
+	// a new connection attempt, without waiting for the regular retry.
+	address := net.JoinHostPort(a.endpoint.Host, strconv.Itoa(int(a.endpoint.RPCPort)))
+	delay := 30 * time.Second
+	aConn, err := grpc.NewClient("passthrough:///"+address,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithConnectParams(grpc.ConnectParams{
+			Backoff:           backoff.Config{BaseDelay: delay, Multiplier: 1, MaxDelay: delay},
+			MinConnectTimeout: time.Second,
+		}),
+	)
+	require.NoError(t, err)
+	require.NoError(t, connections[0].conn.Close())
+	connections[0].conn = aConn
+	command := OpenWithConnections("command", info, connections, closeConnections)
+
+	a.server.Stop()
+	aConn.Connect()
+	require.Eventually(t, func() bool { return aConn.GetState() == connectivity.TransientFailure }, time.Second, 5*time.Millisecond)
+	restartHAController(t, a)
+
+	request := sdk.ContainerControlRequest{Name: mainCircuitBreakerControl, Enabled: new(true)}
+	writeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	err = command.SetContainerControl(writeCtx, request)
+	require.ErrorContains(t, err, "both CT1 controllers report write authority")
+	require.Equal(t, sdk.WriteNotDispatched, sdk.WriteEvidence(err).GetReason())
+	require.Zero(t, a.writes.Load())
+	require.Zero(t, b.writes.Load())
+
+	b.primary.Store(false)
+	require.NoError(t, command.SetContainerControl(ctx, request))
+	require.EqualValues(t, 1, a.writes.Load())
+	require.Zero(t, b.writes.Load())
 }
 
 func TestHAPairingAndFailoverWithoutHashboards(t *testing.T) {

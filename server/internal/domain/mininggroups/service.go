@@ -59,14 +59,17 @@ type State struct {
 	CanReturnToDefault        bool
 }
 type binding struct {
+	// An explicit group stop must survive later pool reconciliation.
+	Paused     bool   `json:"paused,omitempty"`
 	ConfigID   string `json:"config_id"`
 	Configured bool   `json:"configured"`
 	Inherited  bool   `json:"inherited,omitempty"`
 }
 type savedStep struct {
-	Ciphertext   string   `json:"ciphertext"`
-	ConfigID     string   `json:"config_id"`
-	AffectedMACs []string `json:"affected_macs,omitempty"`
+	MiningReview *miningCapture `json:"mining_review,omitempty"`
+	Ciphertext   string         `json:"ciphertext"`
+	ConfigID     string         `json:"config_id"`
+	AffectedMACs []string       `json:"affected_macs"`
 }
 
 func active(status string) bool {
@@ -79,6 +82,15 @@ func changesMode(kind string) bool {
 
 func authorize(ctx context.Context, q sqlc.Querier, userID, orgID int64, site sql.NullInt64, permissions ...string) error {
 	perms, err := authz.LoadEffectiveForShare(ctx, q, userID, orgID)
+	return requirePermissions(perms, err, site, permissions...)
+}
+
+func (s *Service) authorizePreflight(ctx context.Context, userID, orgID int64, site sql.NullInt64, permissions ...string) error {
+	perms, err := authz.LoadEffectiveTx(ctx, s.queries, userID, orgID)
+	return requirePermissions(perms, err, site, permissions...)
+}
+
+func requirePermissions(perms *authz.EffectivePermissions, err error, site sql.NullInt64, permissions ...string) error {
 	if err != nil {
 		return err
 	}
@@ -330,7 +342,7 @@ func (s *Service) changeMode(ctx context.Context, identifier, requestID, kind st
 		permission = authz.PermMinerDeactivateMiningGroups
 	}
 	if kind == operationActivate {
-		if err := authorize(ctx, s.queries, info.UserID, info.OrganizationID, target.SiteID, permission, authz.PermMinerStartMining, authz.PermMinerStopMining); err != nil {
+		if err := s.authorizePreflight(ctx, info.UserID, info.OrganizationID, target.SiteID, permission, authz.PermMinerStartMining, authz.PermMinerStopMining); err != nil {
 			return uuid.Nil, err
 		}
 		if _, err := s.readDefault(ctx, target.ID); err != nil {

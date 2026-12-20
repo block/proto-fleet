@@ -42,7 +42,7 @@ const maxTelemetryDeviceMetricsJSONBytes = maxAckPayloadBytes - 64*1024
 const maxTelemetryFirmwareVersionBytes = 255
 
 type telemetryFetcher interface {
-	Fetch(ctx context.Context, req *telemetrypb.FleetNodeTelemetryRequest) (*telemetrypb.FleetNodeTelemetryResult, error)
+	Fetch(ctx context.Context, req *telemetrypb.FleetNodeTelemetryRequest, sessionScope []byte) (*telemetrypb.FleetNodeTelemetryResult, error)
 }
 
 type abandonedTelemetryFetcher interface {
@@ -91,7 +91,7 @@ func newPluginTelemetryFetcher(manager *plugins.Manager, minerSecrets secretProv
 	return fetcher, nil
 }
 
-func (r *RunCmd) handleTelemetryCommand(ctx context.Context, stream acker, commandID string, req *telemetrypb.FleetNodeTelemetryRequest, logger *slog.Logger) {
+func (r *RunCmd) handleTelemetryCommand(ctx context.Context, stream acker, commandID string, req *telemetrypb.FleetNodeTelemetryRequest, sessionScope []byte, logger *slog.Logger) {
 	if r.telemetry == nil {
 		r.sendAck(stream, commandID, pb.AckCode_ACK_CODE_AGENT_INCAPABLE, "telemetry unavailable: no plugins loaded", logger)
 		return
@@ -101,7 +101,7 @@ func (r *RunCmd) handleTelemetryCommand(ctx context.Context, stream acker, comma
 		return
 	}
 
-	result, err := supervisedTelemetryFetch(ctx, r.telemetry, req, telemetryTimeout(req), logger)
+	result, err := supervisedTelemetryFetch(ctx, r.telemetry, req, sessionScope, telemetryTimeout(req), logger)
 	if err != nil {
 		ack := &pb.ControlAck{CommandId: commandID, Code: pb.AckCode_ACK_CODE_INTERNAL, ErrorMessage: redactTelemetrySecrets(err.Error())}
 		var ce *commandError
@@ -120,7 +120,7 @@ func (r *RunCmd) handleTelemetryCommand(ctx context.Context, stream acker, comma
 	r.sendAckWithPayload(stream, commandID, pb.AckCode_ACK_CODE_OK, "", payload, logger)
 }
 
-func supervisedTelemetryFetch(ctx context.Context, fetcher telemetryFetcher, req *telemetrypb.FleetNodeTelemetryRequest, timeout time.Duration, logger *slog.Logger) (*telemetrypb.FleetNodeTelemetryResult, error) {
+func supervisedTelemetryFetch(ctx context.Context, fetcher telemetryFetcher, req *telemetrypb.FleetNodeTelemetryRequest, sessionScope []byte, timeout time.Duration, logger *slog.Logger) (*telemetrypb.FleetNodeTelemetryResult, error) {
 	if timeout <= 0 {
 		timeout = telemetryCommandTimeout
 	}
@@ -128,7 +128,7 @@ func supervisedTelemetryFetch(ctx context.Context, fetcher telemetryFetcher, req
 	defer cancel()
 	outcomeCh := make(chan telemetryFetchOutcome, 1)
 	go func() {
-		result, err := fetcher.Fetch(fetchCtx, req)
+		result, err := fetcher.Fetch(fetchCtx, req, sessionScope)
 		outcomeCh <- telemetryFetchOutcome{result: result, err: err}
 	}()
 
@@ -159,7 +159,7 @@ func abandonTelemetryFetch(fetcher telemetryFetcher, req *telemetrypb.FleetNodeT
 	return ok && abandoner.AbandonTelemetryFetch(req.GetDeviceIdentifier())
 }
 
-func (f *pluginTelemetryFetcher) Fetch(ctx context.Context, req *telemetrypb.FleetNodeTelemetryRequest) (_ *telemetrypb.FleetNodeTelemetryResult, fetchErr error) {
+func (f *pluginTelemetryFetcher) Fetch(ctx context.Context, req *telemetrypb.FleetNodeTelemetryRequest, sessionScope []byte) (_ *telemetrypb.FleetNodeTelemetryResult, fetchErr error) {
 	plugin, err := f.manager.GetPluginByDriverNameWithCapability(req.GetDriverName(), sdk.CapabilityRealtimeTelemetry)
 	if err != nil {
 		return nil, cmdErr(pb.AckCode_ACK_CODE_AGENT_INCAPABLE, "no telemetry-capable driver %q: %v", req.GetDriverName(), err)
@@ -198,7 +198,7 @@ func (f *pluginTelemetryFetcher) Fetch(ctx context.Context, req *telemetrypb.Fle
 	}
 	defer slot.releaseWorker()
 
-	key, err := telemetryClientFingerprint(deviceInfo, secret)
+	key, err := telemetryClientFingerprint(deviceInfo, secret, sessionScope)
 	if err != nil {
 		return nil, cmdErr(pb.AckCode_ACK_CODE_INTERNAL, "cannot identify telemetry credentials")
 	}
@@ -211,7 +211,17 @@ func (f *pluginTelemetryFetcher) Fetch(ctx context.Context, req *telemetrypb.Fle
 		}
 		// Commands and replacement clients always get distinct registrations.
 		handleID := "telemetry-" + uuid.NewString()
-		created, createErr := plugin.Driver.NewDevice(ctx, handleID, deviceInfo, secret)
+		var created sdk.NewDeviceResult
+		var createErr error
+		var supported bool
+		if len(sessionScope) != 0 {
+			created, supported, createErr = openPluginDevice(ctx, plugin.Driver, handleID, deviceInfo, secret, sdk.DeviceOpenOptions{
+				Observe: true, SessionScope: sessionScope,
+			})
+		}
+		if !supported {
+			created, createErr = plugin.Driver.NewDevice(ctx, handleID, deviceInfo, secret)
+		}
 		if createErr != nil {
 			lease.releaseAfterFailedCreation(ctx, plugin.Driver, handleID, createErr)
 			return nil, telemetryCommandError("create telemetry device", createErr, redactions...)

@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import { useRequiredAccountScope } from "../AccountScope";
 import { ACCOUNT_READ_TIMEOUT_MS } from "../api";
+import { hasActionableAssetDiscrepancy, needsAssetReview } from "../assetReview";
 import { accountManagementPath, accountPath, can, capabilities, ticketingDescription } from "../capabilities";
 import { useHostedAccounts } from "../HostedAccountsContext";
 import { useAccountQuery } from "../useAccountQuery";
@@ -14,12 +15,15 @@ import { CapabilityFields } from "./CapabilityFields";
 import type { Account } from "@/protoFleet/api/generated/hosted/v1/hosted_pb";
 import SettingsPageHeader from "@/protoFleet/components/SettingsPageHeader";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
+import { Alert } from "@/shared/assets/icons";
+import { iconSizes } from "@/shared/assets/icons/constants";
 import Breadcrumb from "@/shared/components/Breadcrumb";
 import Button, { sizes } from "@/shared/components/Button";
 import Checkbox from "@/shared/components/Checkbox";
 import Input from "@/shared/components/Input";
 import List from "@/shared/components/List";
 import SettingsEmptyState from "@/shared/components/SettingsEmptyState";
+import TabStrip, { TabStripItem } from "@/shared/components/Tab/TabStrip";
 
 const AccountChildren = () => {
   const { account, client, readOnly = false } = useRequiredAccountScope();
@@ -41,6 +45,7 @@ const AccountChildren = () => {
   const selectedChild = query.data?.accounts.find((child) => child.accountId === params.get("assets"));
   const assigning = params.get("action") === "assign";
   const [editing, setEditing] = useState<Account | "new" | null>(null);
+  const [reviewOnly, setReviewOnly] = useState(false);
   const [name, setName] = useState("");
   const [ticketingEnabled, setTicketingEnabled] = useState(true);
   const [ceiling, setCeiling] = useState(1n);
@@ -113,6 +118,9 @@ const AccountChildren = () => {
       </div>
     );
   }
+  const accounts = query.data?.accounts ?? [];
+  const reviewCount = account.depth === 0 ? accounts.filter(needsAssetReview).length : 0;
+  const shownAccounts = account.depth === 0 && reviewOnly ? accounts.filter(needsAssetReview) : accounts;
   return (
     <div className="flex flex-col gap-6">
       <div className="flex min-h-10 flex-wrap items-start justify-between gap-3">
@@ -141,155 +149,228 @@ const AccountChildren = () => {
         retry={query.refresh}
       />
       {query.data ? (
-        <List<Account, string, "name" | "status" | "assets" | "logins" | "permissions">
-          items={query.data.accounts}
-          itemKey="accountId"
-          itemSelectable={false}
-          onRowClick={account.depth === 0 ? (child) => navigate(accountManagementPath(child.accountId)) : undefined}
-          stickyFirstColumn={false}
-          activeCols={account.depth === 0 ? ["name", "status", "assets", "logins"] : ["name", "status", "permissions"]}
-          colTitles={{
-            name: account.depth === 0 ? "Client" : "Subclient",
-            status: "Status",
-            assets: "Allocated assets",
-            logins: "Logins",
-            permissions: "Permissions",
-          }}
-          colConfig={{
-            name: {
-              width: account.depth === 0 ? "min-w-40" : "min-w-48",
-              component: (child) => (
-                <Button
-                  variant="textOnly"
-                  textColor="text-text-primary"
-                  className="justify-start text-left font-normal"
-                  textOnlyUnderlineOnHover={false}
-                  text={child.name}
-                  to={
-                    account.depth === 0
-                      ? accountManagementPath(child.accountId)
-                      : can(child, 1n)
-                        ? accountPath(child.accountId)
-                        : `?assets=${encodeURIComponent(child.accountId)}`
-                  }
-                />
-              ),
-            },
-            status: {
-              width: account.depth === 0 ? "min-w-24" : "min-w-28",
-              component: (child) => (child.suspended ? "Suspended" : "Active"),
-            },
-            assets: {
-              width: "min-w-48",
-              component: (child) => {
-                const counts = child.managementSummary;
-                if (!counts) return "—";
-                const types: string[] = [];
-                for (const [count, label] of [
-                  [counts.minerCount, "miner"],
-                  [counts.hashboardCount, "hashboard"],
-                  [counts.moduleCount, "module"],
-                ] as const) {
-                  if (count > 0n) types.push(`${count.toLocaleString()} ${label}${count === 1n ? "" : "s"}`);
-                }
-                return (
-                  <div className="flex flex-col gap-1">
-                    <span>{types.length ? types.join(" · ") : "No mining assets"}</span>
-                    {counts.containerCount > 0n ? (
-                      <span className="text-200 text-text-primary-50">
-                        Equipment in {counts.containerCount.toLocaleString()}{" "}
-                        {counts.containerCount === 1n ? "container" : "containers"}
+        <div className="flex flex-col gap-4">
+          {account.depth === 0 && accounts.length > 0 ? (
+            <TabStrip
+              activeId={reviewOnly ? "review" : "all"}
+              onSelect={(id) => setReviewOnly(id === "review")}
+              ariaLabel="Filter clients by review state"
+            >
+              <TabStripItem id="all" label="All clients" />
+              <TabStripItem
+                id="review"
+                tone="warning"
+                label={reviewCount > 0 ? `Needs review (${reviewCount.toLocaleString()})` : "Needs review"}
+              />
+            </TabStrip>
+          ) : null}
+          <List<Account, string, "name" | "status" | "assets" | "discrepancies" | "logins" | "permissions">
+            items={shownAccounts}
+            itemKey="accountId"
+            itemSelectable={false}
+            onRowClick={account.depth === 0 ? (child) => navigate(accountManagementPath(child.accountId)) : undefined}
+            stickyFirstColumn={false}
+            activeCols={
+              account.depth === 0
+                ? ["name", "status", "assets", "discrepancies", "logins"]
+                : ["name", "status", "permissions"]
+            }
+            colTitles={{
+              name: account.depth === 0 ? "Client" : "Subclient",
+              status: "Status",
+              assets: "Allocated assets",
+              discrepancies: "Asset discrepancies",
+              logins: "Logins",
+              permissions: "Permissions",
+            }}
+            colConfig={{
+              name: {
+                width: account.depth === 0 ? "min-w-40" : "min-w-48",
+                component: (child) => (
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    {account.depth === 0 && needsAssetReview(child) ? (
+                      <span role="img" aria-label="Needs asset review" className="flex shrink-0">
+                        <Alert
+                          width={iconSizes.small}
+                          className={
+                            hasActionableAssetDiscrepancy(child)
+                              ? "text-intent-critical-fill"
+                              : "text-intent-warning-fill"
+                          }
+                        />
                       </span>
                     ) : null}
+                    <Button
+                      variant="textOnly"
+                      textColor="text-text-primary"
+                      className="justify-start text-left font-normal"
+                      textOnlyUnderlineOnHover={false}
+                      text={child.name}
+                      to={
+                        account.depth === 0
+                          ? accountManagementPath(child.accountId)
+                          : can(child, 1n)
+                            ? accountPath(child.accountId)
+                            : `?assets=${encodeURIComponent(child.accountId)}`
+                      }
+                    />
                   </div>
-                );
+                ),
               },
-            },
-            logins: {
-              width: "min-w-20",
-              component: (child) => child.managementSummary?.loginCount.toLocaleString() ?? "—",
-            },
-            permissions: {
-              width: account.depth === 0 ? "min-w-48" : "min-w-64",
-              allowWrap: true,
-              component: (child) =>
-                capabilities
-                  .filter((c) => (child.capabilityCeiling & c.value) !== 0n)
-                  .map((c) => c.label)
-                  .join(", "),
-            },
-          }}
-          actions={[
-            ...(account.depth === 1 && can(account, 16n)
-              ? [
-                  {
-                    title: "Allocate assets",
-                    actionHandler: (child: Account) => {
-                      if (!child.suspended) setParams({ assets: child.accountId, action: "assign" });
+              status: {
+                width: account.depth === 0 ? "min-w-24" : "min-w-28",
+                component: (child) => (child.suspended ? "Suspended" : "Active"),
+              },
+              assets: {
+                width: "min-w-48",
+                component: (child) => {
+                  const counts = child.managementSummary;
+                  if (!counts) return "—";
+                  const types: string[] = [];
+                  for (const [count, label] of [
+                    [counts.minerCount, "miner"],
+                    [counts.hashboardCount, "hashboard"],
+                    [counts.moduleCount, "module"],
+                  ] as const) {
+                    if (count > 0n) types.push(`${count.toLocaleString()} ${label}${count === 1n ? "" : "s"}`);
+                  }
+                  return (
+                    <div className="flex flex-col gap-1">
+                      <span>{types.length ? types.join(" · ") : "No mining assets"}</span>
+                      {counts.containerCount > 0n ? (
+                        <span className="text-200 text-text-primary-50">
+                          Equipment in {counts.containerCount.toLocaleString()}{" "}
+                          {counts.containerCount === 1n ? "container" : "containers"}
+                        </span>
+                      ) : null}
+                    </div>
+                  );
+                },
+              },
+              discrepancies: {
+                width: "min-w-44",
+                component: (child) => {
+                  const summary = child.managementSummary;
+                  if (!summary) return "—";
+                  if (summary.assetDiscrepancyCount > 0n || !summary.inventoryAvailable) {
+                    // An actionable discrepancy dominates and shows red; otherwise the
+                    // only flag is the inventory-unavailable caution, shown amber.
+                    const actionable = summary.assetDiscrepancyCount > 0n;
+                    const label = actionable
+                      ? `${summary.assetDiscrepancyCount.toLocaleString()} need${summary.assetDiscrepancyCount === 1n ? "s" : ""} review`
+                      : "Inventory unavailable";
+                    return (
+                      <Button
+                        variant="textOnly"
+                        textColor={actionable ? "text-intent-critical-fill" : "text-intent-warning-fill"}
+                        className="justify-start text-left font-normal"
+                        textOnlyUnderlineOnHover={false}
+                        to={accountManagementPath(child.accountId, "assets")}
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <Alert width={iconSizes.small} className="shrink-0" />
+                          {label}
+                        </span>
+                      </Button>
+                    );
+                  }
+                  return <span className="text-text-primary-50">—</span>;
+                },
+              },
+              logins: {
+                width: "min-w-20",
+                component: (child) => child.managementSummary?.loginCount.toLocaleString() ?? "—",
+              },
+              permissions: {
+                width: account.depth === 0 ? "min-w-48" : "min-w-64",
+                allowWrap: true,
+                component: (child) =>
+                  capabilities
+                    .filter((c) => (child.capabilityCeiling & c.value) !== 0n)
+                    .map((c) => c.label)
+                    .join(", "),
+              },
+            }}
+            actions={[
+              ...(account.depth === 1 && can(account, 16n)
+                ? [
+                    {
+                      title: "Allocate assets",
+                      actionHandler: (child: Account) => {
+                        if (!child.suspended) setParams({ assets: child.accountId, action: "assign" });
+                      },
+                      disabled: (child: Account) => readOnly || child.suspended,
                     },
-                    disabled: (child: Account) => readOnly || child.suspended,
-                  },
-                ]
-              : []),
-            {
-              title: "View mining assets",
-              actionHandler: (child: Account) =>
-                account.depth === 0
-                  ? navigate(accountManagementPath(child.accountId))
-                  : setParams({ assets: child.accountId }),
-            },
-            {
-              title: account.depth === 0 ? "View as client" : "Open workspace",
-              actionHandler: (child: Account) => {
-                navigate(accountPath(child.accountId));
+                  ]
+                : []),
+              {
+                title: "View mining assets",
+                actionHandler: (child: Account) =>
+                  account.depth === 0
+                    ? navigate(accountManagementPath(child.accountId))
+                    : setParams({ assets: child.accountId }),
               },
-              hidden: (child: Account) => !can(child, 1n),
-            },
-            {
-              title: "Invite team member",
-              disabled: readOnly,
-              actionHandler: (child: Account) => navigate(`${childTeamPath(child.accountId)}?invite=1`),
-              hidden: (child: Account) => !can(child, 8n),
-            },
-            ...(account.depth === 0
-              ? [
-                  {
-                    title: "Client settings",
-                    actionHandler: (child: Account) => navigate(accountManagementPath(child.accountId, "settings")),
-                    hidden: (child: Account) => !can(child, 1n),
-                  },
-                ]
-              : []),
-            ...(canConfigure
-              ? [
-                  {
-                    title: "Manage permissions",
-                    disabled: readOnly,
-                    actionHandler: (child: Account) =>
-                      account.depth === 0
-                        ? navigate(accountManagementPath(child.accountId, "permissions"))
-                        : open(child),
-                  },
-                ]
-              : []),
-          ]}
-          noDataElement={
-            <SettingsEmptyState
-              title={account.depth === 0 ? "No clients yet" : "No subclients yet"}
-              description={
-                account.depth === 0
-                  ? "Create a client, allocate mining assets, then invite its team."
-                  : "Create a subclient, then invite its team."
-              }
-            />
-          }
-          total={query.data.accounts.length}
-          itemName={
-            account.depth === 0
-              ? { singular: "client", plural: "clients" }
-              : { singular: "subclient", plural: "subclients" }
-          }
-        />
+              {
+                title: account.depth === 0 ? "View as client" : "Open workspace",
+                actionHandler: (child: Account) => {
+                  navigate(accountPath(child.accountId));
+                },
+                hidden: (child: Account) => !can(child, 1n),
+              },
+              {
+                title: "Invite team member",
+                disabled: readOnly,
+                actionHandler: (child: Account) => navigate(`${childTeamPath(child.accountId)}?invite=1`),
+                hidden: (child: Account) => !can(child, 8n),
+              },
+              ...(account.depth === 0
+                ? [
+                    {
+                      title: "Client settings",
+                      actionHandler: (child: Account) => navigate(accountManagementPath(child.accountId, "settings")),
+                      hidden: (child: Account) => !can(child, 1n),
+                    },
+                  ]
+                : []),
+              ...(canConfigure
+                ? [
+                    {
+                      title: "Manage permissions",
+                      disabled: readOnly,
+                      actionHandler: (child: Account) =>
+                        account.depth === 0
+                          ? navigate(accountManagementPath(child.accountId, "permissions"))
+                          : open(child),
+                    },
+                  ]
+                : []),
+            ]}
+            noDataElement={
+              reviewOnly ? (
+                <SettingsEmptyState
+                  title="No clients need review"
+                  description="Every client's allocations match current inventory."
+                />
+              ) : (
+                <SettingsEmptyState
+                  title={account.depth === 0 ? "No clients yet" : "No subclients yet"}
+                  description={
+                    account.depth === 0
+                      ? "Create a client, allocate mining assets, then invite its team."
+                      : "Create a subclient, then invite its team."
+                  }
+                />
+              )
+            }
+            total={shownAccounts.length}
+            itemName={
+              account.depth === 0
+                ? { singular: "client", plural: "clients" }
+                : { singular: "subclient", plural: "subclients" }
+            }
+          />
+        </div>
       ) : null}
       {editing === "new" ? (
         <ActionModal

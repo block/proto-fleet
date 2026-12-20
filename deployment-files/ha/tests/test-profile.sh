@@ -39,7 +39,6 @@ render_fleet_profile() {
     local profile="$2"
 
     local -a environment=(
-        AUTH_CLIENT_SECRET_KEY=test-auth-secret
         DB_USERNAME=fleet
         DB_PASSWORD=test-db-password
         DB_DSN=postgresql://fleet@10.40.0.11:5432/fleet

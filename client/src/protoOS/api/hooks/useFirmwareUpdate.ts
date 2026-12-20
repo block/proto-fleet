@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import type { AdapterRequestOptions } from "@/protoOS/api/adapters/types";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { AUTH_ACTIONS, useAccessToken, usePausedAuthAction, useSetPausedAuthAction } from "@/protoOS/store";
+import { captureAuthSession } from "@/protoOS/store/hooks/useAuth";
+import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 
 const useFirmwareUpdate = () => {
   const { adapter, isFleetHosted } = useMinerHosting();
@@ -9,15 +12,36 @@ const useFirmwareUpdate = () => {
   const pausedAuthAction = usePausedAuthAction();
   const setPausedAuthAction = useSetPausedAuthAction();
   const [pendingUpdate, setPendingUpdate] = useState(false);
+  const authRetry = useAuthRetry();
+
+  // Sends a command with the authentication retry. It rejects with the
+  // failure, as a direct call of the adapter does.
+  const send = useCallback(
+    async (command: (params: AdapterRequestOptions) => Promise<void>) => {
+      // A command belongs to the session that started it. After a login or a
+      // logout during the request, a 401 gets no refresh and no second request.
+      const isInitiatingSession = captureAuthSession();
+      let failure: { error: unknown } | undefined;
+      await authRetry({
+        request: command,
+        shouldRetry: (error) => error?.status !== 401 || isInitiatingSession(),
+        onError: (error) => {
+          failure = { error };
+        },
+      });
+      if (failure) throw failure.error;
+    },
+    [authRetry],
+  );
 
   const performUpdate = useCallback(async () => {
     setPendingUpdate(true);
     try {
-      await adapter?.startFirmwareUpdate();
+      if (adapter) await send((params) => adapter.startFirmwareUpdate(params));
     } finally {
       setPendingUpdate(false);
     }
-  }, [adapter]);
+  }, [adapter, send]);
 
   // called when you click install.
   // Fleet-hosted: the server proxy authenticates to the miner, so run the
@@ -42,8 +66,8 @@ const useFirmwareUpdate = () => {
   }, [hasAccess, pausedAuthAction, setPausedAuthAction, performUpdate]);
 
   const checkFirmwareUpdate = useCallback(async () => {
-    await adapter?.checkForFirmwareUpdate();
-  }, [adapter]);
+    if (adapter) await send((params) => adapter.checkForFirmwareUpdate(params));
+  }, [adapter, send]);
 
   return useMemo(
     () => ({

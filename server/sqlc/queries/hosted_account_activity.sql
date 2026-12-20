@@ -17,6 +17,14 @@ WITH account_types AS (
  UNION ALL SELECT 'revise_hosted_account_pool','pool','account','Revised pool configuration'
  UNION ALL SELECT 'archive_hosted_account_pool','pool','account','Archived pool configuration'
  UNION ALL SELECT 'set_hosted_account_pool_profile','pool','account','Updated incoming pool profile'
+ UNION ALL SELECT 'create_pool_configuration','pool','account','Created pool configuration'
+ UNION ALL SELECT 'duplicate_pool_configuration','pool','account','Duplicated pool configuration'
+ UNION ALL SELECT 'update_pool_configuration','pool','account','Updated pool configuration'
+ UNION ALL SELECT 'archive_pool_configuration','pool','account','Archived pool configuration'
+ UNION ALL SELECT 'set_default_pool_configuration','pool','account','Changed default pool configuration'
+ UNION ALL SELECT 'apply_pool_configuration','pool','account','Applied pool configuration to miners'
+ UNION ALL SELECT 'unassign_pool_configuration','pool','account','Unassigned pool configuration'
+ UNION ALL SELECT 'clear_device_pools_and_unassign','pool','account','Cleared miner pools and unassigned configuration'
  UNION ALL SELECT 'account_assets_assigned','fleet_management','asset','Assigned mining assets'
  UNION ALL SELECT 'account_assets_recalled','fleet_management','asset','Recalled mining assets'
  UNION ALL SELECT 'account_hashboard_replaced','fleet_management','asset','Replaced allocated hashboard'
@@ -38,7 +46,7 @@ WITH account_types AS (
  SELECT a.id,a.event_id,a.created_at,
   at.event_category,at.event_type,at.description,at.scope_type,
   CASE WHEN a.event_type IN ('account_assets_assigned','account_hashboard_replaced') THEN (a.metadata->>'asset_count')::integer ELSE 0 END AS scope_count,
-  a.result, '{}'::jsonb AS metadata
+  a.result, '{}'::jsonb AS metadata, a.actor_type
  FROM activity_log a JOIN account_types at ON at.event_type=
   CASE WHEN a.event_type='account_assets_assigned' AND a.metadata->>'intent'='ASSET_ASSIGNMENT_INTENT_RECALL'
        THEN 'account_assets_recalled' ELSE a.event_type END
@@ -48,6 +56,8 @@ WITH account_types AS (
   AND (a.metadata->>'account_id'=sqlc.arg(account_uuid)::text
        OR (a.event_type IN ('account_assets_assigned','account_hashboard_replaced') AND a.metadata->>'child_account_id'=sqlc.arg(account_uuid)::text)
        OR (a.event_type='account_hashboard_replaced' AND a.metadata->>'allocated_account_id'=sqlc.arg(account_uuid)::text))
+  -- Ownership changes clear pools once per miner; the assignment row already records them.
+  AND (a.event_type<>'clear_device_pools_and_unassign' OR a.actor_type='user')
   AND cardinality(sqlc.arg(site_ids)::bigint[])=0 AND NOT sqlc.arg(include_unassigned)::boolean
 ), visible_commands AS NOT MATERIALIZED (
  -- Reuse this exact allocation/authority predicate for visibility and counts.
@@ -74,7 +84,7 @@ WITH account_types AS (
 ), miner_events AS NOT MATERIALIZED (
  SELECT a.id,a.event_id,a.created_at,'device_command'::text AS event_category,a.event_type,
   t.description,'device'::text AS scope_type,0::integer AS scope_count,
-  NULL::text AS result,'{}'::jsonb AS metadata
+  NULL::text AS result,'{}'::jsonb AS metadata,a.actor_type
  FROM activity_log a JOIN command_types t ON t.event_type=a.event_type
  WHERE a.organization_id=sqlc.arg(organization_id) AND a.event_category='device_command'
   AND (sqlc.arg(include_summary)::boolean OR sqlc.narg(cursor_time)::timestamptz IS NULL
@@ -128,7 +138,8 @@ WITH account_types AS (
  SELECT p.id,p.event_id,p.created_at,p.event_category,p.event_type,p.description,p.scope_type,
   CASE WHEN p.scope_type='device' THEN c.scope_count ELSE p.scope_count END AS scope_count,
   CASE WHEN p.scope_type='device' THEN c.result ELSE p.result END AS result,
-  CASE WHEN p.scope_type='device' THEN c.metadata ELSE p.metadata END AS metadata
+  CASE WHEN p.scope_type='device' THEN c.metadata ELSE p.metadata END AS metadata,
+  p.actor_type
  FROM page p LEFT JOIN LATERAL (
   SELECT count(*)::integer AS scope_count,
    CASE WHEN bool_or(v.status='FAILED') THEN 'failure' ELSE 'success' END AS result,
@@ -143,7 +154,7 @@ SELECT jsonb_build_object(
     'eventId',event_id,'eventCategory',event_category,'eventType',event_type,'description',description,
     'createdAt',created_at,'scopeType',scope_type,'scopeCount',scope_count,
     'scopeLabel',CASE WHEN scope_type='account' THEN 'Account' ELSE '' END,
-    'result',result,'metadata',metadata
+    'result',result,'metadata',metadata,'actorType',actor_type
    ) ORDER BY created_at DESC,id DESC) FROM projected_page),'[]'::jsonb),
   'totalCount',CASE WHEN sqlc.arg(include_summary)::boolean THEN (SELECT count(*) FROM filtered) ELSE 0 END,
   'filterOptions',CASE WHEN sqlc.arg(include_summary)::boolean THEN jsonb_build_object(

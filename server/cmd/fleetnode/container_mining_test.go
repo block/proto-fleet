@@ -46,7 +46,7 @@ func TestContainerMiningNodeDispatchPreservesTypedRequestsAndResults(t *testing.
 			data, err := json.Marshal(req)
 			require.NoError(t, err)
 			capture := &captureAcker{}
-			run.handleMinerCommand(t.Context(), nil, capture, "container", withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_ContainerMining{ContainerMining: &pb.ContainerMiningAction{Request: data}}}), slog.Default())
+			run.handleMinerCommand(t.Context(), nil, capture, "container", withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_ContainerMining{ContainerMining: &pb.ContainerMiningAction{Request: data}}}), nil, slog.Default())
 			ack := capture.only(t)
 			require.True(t, ack.Succeeded, ack.ErrorMessage)
 			require.Equal(t, req, device.received)

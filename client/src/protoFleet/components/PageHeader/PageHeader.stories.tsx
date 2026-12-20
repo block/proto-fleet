@@ -23,6 +23,8 @@ import type { Schedule as ProtoSchedule } from "@/protoFleet/api/generated/sched
 import { SiteSchema, SiteWithCountsSchema } from "@/protoFleet/api/generated/sites/v1/sites_pb";
 import { SitesContext, type SitesContextValue } from "@/protoFleet/api/SitesContext";
 import type { ScheduleAction, ScheduleListItem, ScheduleStatus } from "@/protoFleet/api/useScheduleApi";
+import AppLayoutFrame from "@/protoFleet/components/AppLayout/AppLayoutFrame";
+import Button, { variants } from "@/shared/components/Button";
 
 const HOUR_IN_MS = 60 * 60 * 1000;
 const DAY_IN_MS = 24 * HOUR_IN_MS;
@@ -234,6 +236,41 @@ export const PageHeader = () => {
       <PageHeaderComponent schedulePillData={emptySchedulePillData} />
     </SitesContext.Provider>
   );
+};
+
+// Toggle a status to compare the empty shell and its restored header offset.
+export const EmptyShell = () => {
+  const [showUpdate, setShowUpdate] = useState(false);
+  return (
+    <SitesContext.Provider value={{ ...storySitesContext, sites: [] }}>
+      <AppLayoutFrame
+        hasHeaderContent={showUpdate}
+        renderHeader={(shell) => (
+          <PageHeaderComponent
+            {...shell}
+            schedulePillData={emptySchedulePillData}
+            updatePill={showUpdate ? { version: "v1.3.0", onClick: action("open update settings") } : null}
+          />
+        )}
+      >
+        <div className="p-4 text-text-primary">
+          <Button
+            variant={variants.secondary}
+            onClick={() => setShowUpdate((visible) => !visible)}
+            text="Toggle update status"
+          />
+          <div className="h-[150vh] pt-4">Page content</div>
+        </div>
+      </AppLayoutFrame>
+    </SitesContext.Provider>
+  );
+};
+EmptyShell.beforeEach = () => {
+  const previousValue = localStorage.getItem("completeSetupDismissed");
+  localStorage.removeItem("completeSetupDismissed");
+  return () => {
+    if (previousValue !== null) localStorage.setItem("completeSetupDismissed", previousValue);
+  };
 };
 
 export const UpdatePillWithSetup = () => {

@@ -2,7 +2,9 @@ import { useState } from "react";
 import FansDetectedDialog from "./FansDetectedDialog";
 import { useCoolingStatus } from "@/protoOS/api/hooks/useCoolingStatus";
 
+import { offersCommand } from "@/protoOS/components/PageHeader/offersCommand";
 import { WakingDialog } from "@/protoOS/components/Power";
+import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { useWakeMiner } from "@/protoOS/hooks/useWakeMiner";
 import { useCoolingMode, useFansTelemetry, useIsSleeping } from "@/protoOS/store";
 import { areFansDetectedInImmersionMode } from "@/protoOS/store/utils/coolingUtils";
@@ -24,6 +26,9 @@ const WakeCallout = ({ afterWake, onWake }: WakeCalloutProps) => {
   const coolingMode = useCoolingMode();
   const fans = useFansTelemetry();
   const isSleeping = useIsSleeping();
+  // A host policy without mining marks start and stop unsupported.
+  const { adapter } = useMinerHosting();
+  const canWake = offersCommand(adapter, "startStop");
   const [showFansDetectedDialog, setShowFansDetectedDialog] = useState(false);
 
   // Show dialog on wake completion (isSleeping true→false) when fans are detected in immersion mode
@@ -55,7 +60,7 @@ const WakeCallout = ({ afterWake, onWake }: WakeCalloutProps) => {
 
   return (
     <>
-      {isSleeping ? (
+      {isSleeping && canWake ? (
         <div className="mb-10">
           <Callout
             buttonOnClick={wakeMiner}

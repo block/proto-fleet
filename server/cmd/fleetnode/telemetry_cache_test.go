@@ -23,12 +23,25 @@ import (
 func TestTelemetryReusesDeviceAcrossPolls(t *testing.T) {
 	impl := &cleanupTestDriver{}
 	pool := newCleanupTestPool(t, 4)
-	fetcher := newHandleTestTelemetryFetcher(t, newHandleTestGRPCDriver(t, impl), pool)
+	opened := make(chan sdk.DeviceOpenOptions, 2)
+	driver := commandOpeningDriver{
+		Driver: impl,
+		open: func(ctx context.Context, id string, info sdk.DeviceInfo, secret sdk.SecretBundle, options sdk.DeviceOpenOptions) (sdk.NewDeviceResult, error) {
+			opened <- options
+			return impl.NewDevice(ctx, id, info, secret)
+		},
+	}
+	fetcher := newHandleTestTelemetryFetcher(t, newHandleTestGRPCDriver(t, driver), pool)
+	request := handleTestTelemetryRequest()
+	sessionScope := make([]byte, 32)
+	sessionScope[0] = 1
 	for range 2 {
-		result, err := fetcher.Fetch(t.Context(), handleTestTelemetryRequest())
+		result, err := fetcher.Fetch(t.Context(), request, sessionScope)
 		require.NoError(t, err)
 		requirePhysicalTelemetryIdentity(t, result)
 	}
+	require.Len(t, opened, 1)
+	require.Equal(t, sdk.DeviceOpenOptions{Observe: true, SessionScope: sessionScope}, <-opened)
 	require.EqualValues(t, 1, impl.created.Load(), "polls must reuse the authenticated SDK device")
 	require.Zero(t, impl.closed.Load(), "a successful poll must keep the device alive")
 	fetcher.clearCachedDevices()
@@ -42,24 +55,31 @@ func (telemetryTestSecrets) SecretBundle(target *pb.MinerConnectionDescriptor) (
 }
 
 func TestTelemetryReplacesChangedDevice(t *testing.T) {
-	for name, change := range map[string]func(*telemetrypb.FleetNodeTelemetryRequest){
-		"address":            func(r *telemetrypb.FleetNodeTelemetryRequest) { r.IpAddress = "10.0.0.6" },
-		"credentials":        func(r *telemetrypb.FleetNodeTelemetryRequest) { r.CredentialPassword = []byte("changed") },
-		"alternate endpoint": func(r *telemetrypb.FleetNodeTelemetryRequest) { r.Endpoints[1].Host = "10.0.0.22" },
+	for name, change := range map[string]func(*telemetrypb.FleetNodeTelemetryRequest, []byte){
+		"address":            func(r *telemetrypb.FleetNodeTelemetryRequest, _ []byte) { r.IpAddress = "10.0.0.6" },
+		"credentials":        func(r *telemetrypb.FleetNodeTelemetryRequest, _ []byte) { r.CredentialPassword = []byte("changed") },
+		"new custody epoch":  func(_ *telemetrypb.FleetNodeTelemetryRequest, scope []byte) { scope[0] = 1 },
+		"RPC port":           func(r *telemetrypb.FleetNodeTelemetryRequest, _ []byte) { r.RpcPort = 9443 },
+		"RPC TLS":            func(r *telemetrypb.FleetNodeTelemetryRequest, _ []byte) { r.RpcTls = true },
+		"alternate endpoint": func(r *telemetrypb.FleetNodeTelemetryRequest, _ []byte) { r.Endpoints[1].Host = "10.0.0.22" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			impl := &cleanupTestDriver{}
 			fetcher := newHandleTestTelemetryFetcher(t, newHandleTestGRPCDriver(t, impl), newCleanupTestPool(t, 4))
 			fetcher.minerSecrets = telemetryTestSecrets{}
 			req := handleTestTelemetryRequest()
-			req.Endpoints = []*commonpb.DeviceEndpoint{
-				{Id: "a", DeviceKey: "opaque", Host: req.IpAddress, Port: 8080, UrlScheme: "http", RpcPort: 9095},
-				{Id: "b", DeviceKey: "opaque", Host: "10.0.0.12", Port: 8080, UrlScheme: "http", RpcPort: 9095},
+			req.RpcPort = 9095
+			if name == "alternate endpoint" {
+				req.Endpoints = []*commonpb.DeviceEndpoint{
+					{Id: "a", DeviceKey: "opaque", Host: req.IpAddress, Port: 8080, UrlScheme: "http", RpcPort: 9095},
+					{Id: "b", DeviceKey: "opaque", Host: "10.0.0.12", Port: 8080, UrlScheme: "http", RpcPort: 9095},
+				}
 			}
-			_, err := fetcher.Fetch(t.Context(), req)
+			scope := make([]byte, 32)
+			_, err := fetcher.Fetch(t.Context(), req, scope)
 			require.NoError(t, err)
-			change(req)
-			result, err := fetcher.Fetch(t.Context(), req)
+			change(req, scope)
+			result, err := fetcher.Fetch(t.Context(), req, scope)
 			require.NoError(t, err)
 			requirePhysicalTelemetryIdentity(t, result)
 			require.EqualValues(t, 2, impl.created.Load())
@@ -78,11 +98,11 @@ func TestTelemetryReplacesChangedPlugin(t *testing.T) {
 		Driver: newHandleTestGRPCDriver(t, second), Caps: sdk.Capabilities{sdk.CapabilityRealtimeTelemetry: true},
 	}))
 	req := handleTestTelemetryRequest()
-	_, err := fetcher.Fetch(t.Context(), req)
+	_, err := fetcher.Fetch(t.Context(), req, nil)
 	require.NoError(t, err)
 	// DriverName is not part of DeviceInfo: the credential/address key is unchanged.
 	req.DriverName = "other"
-	result, err := fetcher.Fetch(t.Context(), req)
+	result, err := fetcher.Fetch(t.Context(), req, nil)
 	require.NoError(t, err)
 	requirePhysicalTelemetryIdentity(t, result)
 	require.EqualValues(t, 1, first.created.Load())
@@ -100,7 +120,7 @@ func TestTelemetryCacheExpiresWithoutPollingAndBoundsRetainedHandles(t *testing.
 		for i := range maxCachedTelemetryDevices + 1 {
 			req := handleTestTelemetryRequest()
 			req.DeviceIdentifier = fmt.Sprintf("dev-%d", i)
-			_, err := fetcher.Fetch(t.Context(), req)
+			_, err := fetcher.Fetch(t.Context(), req, nil)
 			require.NoError(t, err)
 		}
 		synctest.Wait()
@@ -122,7 +142,7 @@ func TestTelemetryCacheExpiresWithoutPollingAndBoundsRetainedHandles(t *testing.
 		// Reuse must not extend the absolute lifetime.
 		time.Sleep(telemetryDeviceTTL - 15*time.Second)
 		created := impl.created.Load()
-		_, err := fetcher.Fetch(t.Context(), handleTestTelemetryRequest())
+		_, err := fetcher.Fetch(t.Context(), handleTestTelemetryRequest(), nil)
 		require.NoError(t, err)
 		require.Equal(t, created, impl.created.Load())
 		time.Sleep(16 * time.Second)
@@ -165,7 +185,7 @@ func TestTelemetryAckPreservesDialEvidenceAcrossHandleRecreation(t *testing.T) {
 			fetcher := newHandleTestTelemetryFetcher(t, newHandleTestGRPCDriver(t, impl), newCleanupTestPool(t, 4))
 			req := handleTestTelemetryRequest()
 			if !startOffline {
-				_, err := fetcher.Fetch(t.Context(), req)
+				_, err := fetcher.Fetch(t.Context(), req, nil)
 				require.NoError(t, err)
 				offline = true
 			}
@@ -204,7 +224,7 @@ func TestTelemetryEvictsFailedAndAbandonedDevices(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			impl := &failingTelemetryDriver{status: func(context.Context) error { return nil }}
 			fetcher := newHandleTestTelemetryFetcher(t, impl, newCleanupTestPool(t, 4))
-			_, err := fetcher.Fetch(t.Context(), handleTestTelemetryRequest())
+			_, err := fetcher.Fetch(t.Context(), handleTestTelemetryRequest(), nil)
 			require.NoError(t, err)
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -216,33 +236,19 @@ func TestTelemetryEvictsFailedAndAbandonedDevices(t *testing.T) {
 					cancel()
 				case "abandoned":
 					require.True(t, fetcher.AbandonTelemetryFetch("dev-1"))
-					_, duplicateErr := fetcher.Fetch(t.Context(), handleTestTelemetryRequest())
+					_, duplicateErr := fetcher.Fetch(t.Context(), handleTestTelemetryRequest(), nil)
 					require.ErrorContains(t, duplicateErr, "telemetry already in progress")
 				}
 				return nil
 			}
-			_, _ = fetcher.Fetch(ctx, handleTestTelemetryRequest())
+			_, _ = fetcher.Fetch(ctx, handleTestTelemetryRequest(), nil)
 			require.Eventually(t, func() bool { return impl.closed.Load() == 1 }, time.Second, time.Millisecond)
 			impl.status = func(context.Context) error { return nil }
-			_, err = fetcher.Fetch(t.Context(), handleTestTelemetryRequest())
+			_, err = fetcher.Fetch(t.Context(), handleTestTelemetryRequest(), nil)
 			require.NoError(t, err)
 			require.EqualValues(t, 2, impl.created.Load())
 			fetcher.clearCachedDevices()
 			require.Eventually(t, func() bool { return impl.closed.Load() == 2 }, time.Second, time.Millisecond)
 		})
 	}
-}
-
-func TestTelemetryFingerprintIncludesRPCEndpoint(t *testing.T) {
-	info := sdk.DeviceInfo{Host: "10.0.0.2", Port: 8080, URLScheme: "http", RPCPort: 9095}
-	first, err := telemetryClientFingerprint(info, sdk.SecretBundle{})
-	require.NoError(t, err)
-	info.RPCPort = 9443
-	second, err := telemetryClientFingerprint(info, sdk.SecretBundle{})
-	require.NoError(t, err)
-	require.NotEqual(t, first, second)
-	info.RPCTLS = true
-	third, err := telemetryClientFingerprint(info, sdk.SecretBundle{})
-	require.NoError(t, err)
-	require.NotEqual(t, second, third)
 }

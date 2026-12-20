@@ -55,5 +55,5 @@ func AuthorizeLifecycleTransition(ctx context.Context, q sqlc.Querier, scope Sco
 
 // RecordLifecycleAssignmentAudit records the policy operation as system work.
 func RecordLifecycleAssignmentAudit(ctx context.Context, q sqlc.Querier, p Principal, configurationID, operationID string) error {
-	return recordConfigurationAudit(ctx, q, p, "apply_default_pool_configuration", map[string]string{"configuration_id": configurationID, "operation_id": operationID, "transition_id": LifecycleTransitionID(ctx).String()})
+	return recordConfigurationAudit(ctx, q, p, EventApplyDefault, map[string]string{"configuration_id": configurationID, "operation_id": operationID, "transition_id": LifecycleTransitionID(ctx).String()})
 }

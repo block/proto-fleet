@@ -80,11 +80,11 @@ beforeEach(() => {
 });
 
 const authenticateForPools = async (user: ReturnType<typeof userEvent.setup>) => {
-  expect(screen.queryByRole("dialog", { name: "Edit pool" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("dialog", { name: "Edit pool configuration" })).not.toBeInTheDocument();
   await user.type(screen.getByLabelText("Username"), "pool-operator");
   await user.type(screen.getByLabelText("Password"), "actor-password");
   await user.click(screen.getByRole("button", { name: "Continue" }));
-  await screen.findByRole("dialog", { name: "Edit pool" });
+  await screen.findByRole("dialog", { name: "Edit pool configuration" });
   expect(screen.queryByLabelText("Your password")).not.toBeInTheDocument();
 };
 
@@ -121,7 +121,7 @@ it("keeps removal results visible while refreshing the equipment assignments", a
   expect(mocks.client.reviewAssignment).toHaveBeenCalledOnce();
   await user.click(screen.getByRole("button", { name: "Close" }));
   expect(onDismiss).toHaveBeenCalledOnce();
-  expect(screen.queryByRole("dialog", { name: "Edit pool" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("dialog", { name: "Edit pool configuration" })).not.toBeInTheDocument();
 });
 
 describe("shared pool configuration flows", () => {
@@ -327,7 +327,7 @@ describe("shared pool configuration flows", () => {
     await user.type(within(editor).getByLabelText("Username"), "payout");
     mocks.client.listConfigurations.mockResolvedValue({ configurations: [configuration, created], nextPageToken: "" });
     await user.click(within(editor).getByRole("button", { name: "Save configuration" }));
-    await screen.findByRole("dialog", { name: "Edit pool" });
+    await screen.findByRole("dialog", { name: "Edit pool configuration" });
     expect(mocks.client.reviewAssignment).not.toHaveBeenCalled();
     expect(mocks.client.createConfiguration.mock.calls[0][0].configuration.pools[0].workerTemplate).toBe(
       "{miner_name}",
@@ -428,13 +428,13 @@ describe("shared pool configuration flows", () => {
     await user.type(screen.getByLabelText("Password"), "wrong-password");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText("Invalid credentials entered.")).toBeVisible();
-    expect(screen.queryByRole("dialog", { name: "Edit pool" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Edit pool configuration" })).not.toBeInTheDocument();
     expect(mocks.client.listConfigurations).not.toHaveBeenCalled();
     expect(mocks.client.confirmReview).not.toHaveBeenCalled();
     await user.clear(screen.getByLabelText("Password"));
     await user.type(screen.getByLabelText("Password"), "actor-password");
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    await screen.findByRole("dialog", { name: "Edit pool" });
+    await screen.findByRole("dialog", { name: "Edit pool configuration" });
     expect(mocks.verifyCredentials).toHaveBeenLastCalledWith({ username: "pool-operator", password: "actor-password" });
   });
 
@@ -594,7 +594,7 @@ it.each([
   await user.click(await screen.findByRole("radio", { name: "Production" }));
   await user.click(screen.getByRole("button", { name: "Assign" }));
   expect(await screen.findByText(error.rawMessage)).toBeVisible();
-  expect(screen.getByRole("dialog", { name: "Edit pool" })).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "Edit pool configuration" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Assign" })).toBeEnabled();
   expect(screen.queryByRole("dialog", { name: /Assign pool configuration to/ })).not.toBeInTheDocument();
   expect(mocks.client.confirmReview).not.toHaveBeenCalled();
@@ -642,7 +642,7 @@ it("requires confirmation for filtered selections even with one reported miner a
   const dialog = await screen.findByRole("dialog", { name: "Assign pool configuration to 1 miner?" });
   expect(mocks.client.confirmReview).not.toHaveBeenCalled();
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
-  await screen.findByRole("dialog", { name: "Edit pool" });
+  await screen.findByRole("dialog", { name: "Edit pool configuration" });
   expect(mocks.client.confirmReview).not.toHaveBeenCalled();
 });
 

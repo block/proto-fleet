@@ -307,9 +307,20 @@ func (q *Queries) ListContainerPlacements(ctx context.Context, orgID int64) ([]L
 
 const listContainers = `-- name: ListContainers :many
 SELECT d.id, d.device_identifier, d.site_id, d.serial_number,
+ jsonb_build_object('supported',mg.observed->'supported','enabled',mg.observed->'enabled',
+ 'observed_at',mg.observed->'observed_at','status',mg.status,
+ 'can_resume_deactivation',mg.operation_kind='deactivate' AND mg.status='blocked' AND mg.step IS NOT NULL) AS mining_groups,
  ha.observed_at AS ha_observed_at, ha.degraded AS ha_degraded,
        COALESCE(d.custom_name, '')::text AS name,
        COALESCE(s.name, '')::text AS site_name,
+       -- Same eligibility as GetProtoMinerProxyTarget. A node-assigned
+       -- container also needs a live node that relays containers; the
+       -- projection checks that with fleet_node_id.
+       (dp.pairing_status IN ('PAIRED', 'DEFAULT_PASSWORD') AND dd.is_active AND dd.driver_name = 'proto'
+        AND (web_node.device_id IS NULL OR (
+            web_node.fleet_node_id IS NOT NULL
+            AND COALESCE(dd.discovered_by_fleet_node_id = web_node.fleet_node_id, FALSE))))::boolean AS embedded_web_view_available,
+       web_node.fleet_node_id AS web_view_fleet_node_id,
        COALESCE(fans.readings, '[]'::jsonb)::jsonb AS fans,
        COALESCE(plant.metrics, 'null'::jsonb)::jsonb AS plant,
        COALESCE(to_jsonb(controls) || jsonb_build_object('controls', COALESCE(control_states.readings, '[]'::jsonb), 'setpoints', COALESCE(setpoints.readings, '[]'::jsonb)), 'null'::jsonb)::jsonb AS controls,
@@ -320,8 +331,17 @@ FROM device d
 JOIN discovered_device dd ON dd.id = d.discovered_device_id AND dd.org_id = d.org_id
 JOIN device_pairing dp ON dp.device_id = d.id
 LEFT JOIN site s ON s.id = d.site_id AND s.org_id = d.org_id AND s.deleted_at IS NULL
+LEFT JOIN container_mining_group_state mg ON mg.device_id=d.id AND mg.organization_id=d.org_id
 LEFT JOIN container_inventory ci ON ci.device_id = d.id
 LEFT JOIN container_ha_observation ha ON ha.device_id = d.id
+LEFT JOIN LATERAL (
+ -- fleet_node_id is NULL when the assignment has no confirmed node.
+ SELECT fnd.device_id, fn.id AS fleet_node_id
+ FROM fleet_node_device fnd
+ LEFT JOIN fleet_node fn ON fn.id = fnd.fleet_node_id AND fn.org_id = fnd.org_id
+  AND fn.deleted_at IS NULL AND fn.enrollment_status = 'CONFIRMED'
+ WHERE fnd.device_id = d.id AND fnd.org_id = d.org_id
+) web_node ON TRUE
 LEFT JOIN LATERAL (
  SELECT metrics FROM container_plant_metrics WHERE device_id = d.id
  ORDER BY time DESC LIMIT 1
@@ -376,28 +396,31 @@ type ListContainersParams struct {
 }
 
 type ListContainersRow struct {
-	ID               int64
-	DeviceIdentifier string
-	SiteID           sql.NullInt64
-	SerialNumber     sql.NullString
-	HaObservedAt     sql.NullTime
-	HaDegraded       sql.NullBool
-	Name             string
-	SiteName         string
-	Fans             json.RawMessage
-	Plant            json.RawMessage
-	Controls         json.RawMessage
-	UnlocatedBoards  json.RawMessage
-	ObservedAt       sql.NullTime
-	TankHealth       json.RawMessage
-	MetricsAt        time.Time
-	HashRateHs       sql.NullFloat64
-	PowerW           sql.NullFloat64
-	TempC            sql.NullFloat64
-	EfficiencyJh     sql.NullFloat64
-	MinTemperatureC  sql.NullFloat64
-	MaxTemperatureC  sql.NullFloat64
-	Coverage         pqtype.NullRawMessage
+	ID                       int64
+	DeviceIdentifier         string
+	SiteID                   sql.NullInt64
+	SerialNumber             sql.NullString
+	MiningGroups             json.RawMessage
+	HaObservedAt             sql.NullTime
+	HaDegraded               sql.NullBool
+	Name                     string
+	SiteName                 string
+	EmbeddedWebViewAvailable bool
+	WebViewFleetNodeID       sql.NullInt64
+	Fans                     json.RawMessage
+	Plant                    json.RawMessage
+	Controls                 json.RawMessage
+	UnlocatedBoards          json.RawMessage
+	ObservedAt               sql.NullTime
+	TankHealth               json.RawMessage
+	MetricsAt                time.Time
+	HashRateHs               sql.NullFloat64
+	PowerW                   sql.NullFloat64
+	TempC                    sql.NullFloat64
+	EfficiencyJh             sql.NullFloat64
+	MinTemperatureC          sql.NullFloat64
+	MaxTemperatureC          sql.NullFloat64
+	Coverage                 pqtype.NullRawMessage
 }
 
 // Reuse the inventory state projection so cards agree with module lists about
@@ -421,10 +444,13 @@ func (q *Queries) ListContainers(ctx context.Context, arg ListContainersParams) 
 			&i.DeviceIdentifier,
 			&i.SiteID,
 			&i.SerialNumber,
+			&i.MiningGroups,
 			&i.HaObservedAt,
 			&i.HaDegraded,
 			&i.Name,
 			&i.SiteName,
+			&i.EmbeddedWebViewAvailable,
+			&i.WebViewFleetNodeID,
 			&i.Fans,
 			&i.Plant,
 			&i.Controls,
@@ -635,4 +661,35 @@ func (q *Queries) LockContainerCommandTarget(ctx context.Context, arg LockContai
 		&i.DriverName,
 	)
 	return i, err
+}
+
+const renameContainer = `-- name: RenameContainer :one
+UPDATE device d SET custom_name = NULLIF($1::text, '')
+FROM discovered_device dd
+WHERE dd.id = d.discovered_device_id AND dd.org_id = d.org_id
+  AND d.org_id = $2 AND d.device_identifier = $3
+  AND d.site_id IS NOT DISTINCT FROM $4::bigint
+  AND d.deleted_at IS NULL AND dd.deleted_at IS NULL AND dd.device_class = 2
+RETURNING COALESCE(NULLIF(d.custom_name, ''), 'Container ' || COALESCE(d.serial_number, ''))::text AS name
+`
+
+type RenameContainerParams struct {
+	Name             string
+	OrgID            int64
+	DeviceIdentifier string
+	SiteID           sql.NullInt64
+}
+
+// Fleet owns the container display name. An empty name restores the generated
+// name. The site condition binds the write to the site that was authorized.
+func (q *Queries) RenameContainer(ctx context.Context, arg RenameContainerParams) (string, error) {
+	row := q.queryRow(ctx, q.renameContainerStmt, renameContainer,
+		arg.Name,
+		arg.OrgID,
+		arg.DeviceIdentifier,
+		arg.SiteID,
+	)
+	var name string
+	err := row.Scan(&name)
+	return name, err
 }

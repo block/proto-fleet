@@ -102,7 +102,7 @@ function HashboardsModal({
                 <Button
                   variant="secondary"
                   size="compact"
-                  text="Edit pool"
+                  text="Edit pool configuration"
                   disabled={!selected.length}
                   className="ml-auto"
                   onClick={() => onEditPool(selected)}

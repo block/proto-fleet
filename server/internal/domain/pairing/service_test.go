@@ -57,7 +57,6 @@ func (m *MockDiscoverer) Discover(ctx context.Context, ipAddress string, port st
 var _ minerdiscovery.Discoverer = (*MockDiscoverer)(nil)
 
 func setupTestService(t *testing.T, testContext *testutil.TestContext, adminUser *testutil.TestUser, pairer pairing.Pairer, mockDiscoverer *MockDiscoverer) (*pairing.Service, context.Context) {
-	tokenService := testContext.ServiceProvider.TokenService
 	ctx := testutil.MockAuthContextForTesting(t.Context(), adminUser.DatabaseID, adminUser.OrganizationID)
 
 	discoveredDeviceStore := sqlstores.NewSQLDiscoveredDeviceStore(testContext.ServiceProvider.DB)
@@ -79,7 +78,6 @@ func setupTestService(t *testing.T, testContext *testutil.TestContext, adminUser
 		discoveredDeviceStore,
 		deviceStore,
 		transactor,
-		tokenService,
 		testContext.ServiceProvider.EncryptService,
 		mockDiscoverer,
 		pluginService,
@@ -885,7 +883,6 @@ func TestPairDevices(t *testing.T) {
 		ctx := testutil.MockAuthContextForTesting(t.Context(), adminUser.DatabaseID, adminUser.OrganizationID)
 
 		// Create a service with no pairers registered
-		tokenService := testContext.ServiceProvider.TokenService
 		mockDiscoverer := &MockDiscoverer{}
 		discoveredDeviceStore := sqlstores.NewSQLDiscoveredDeviceStore(testContext.ServiceProvider.DB)
 		transactor := sqlstores.NewSQLTransactor(testContext.ServiceProvider.DB)
@@ -896,7 +893,6 @@ func TestPairDevices(t *testing.T) {
 			discoveredDeviceStore,
 			deviceStore,
 			transactor,
-			tokenService,
 			testContext.ServiceProvider.EncryptService,
 			mockDiscoverer,
 			pluginService,
@@ -982,7 +978,6 @@ func TestPairDevices(t *testing.T) {
 			PairDevice(gomock.Any(), gomock.Any(), nil).
 			Return(fmt.Errorf("rpc error: code = Unknown desc = pairing failed: unauthenticated: device is already paired and requires valid credentials for key rotation"))
 
-		tokenService := testContext.ServiceProvider.TokenService
 		transactor := sqlstores.NewSQLTransactor(testContext.ServiceProvider.DB)
 		deviceStore := sqlstores.NewSQLDeviceStore(testContext.ServiceProvider.DB)
 		pluginService := testContext.ServiceProvider.PluginService
@@ -993,7 +988,6 @@ func TestPairDevices(t *testing.T) {
 			discoveredDeviceStore,
 			deviceStore,
 			transactor,
-			tokenService,
 			testContext.ServiceProvider.EncryptService,
 			&MockDiscoverer{},
 			pluginService,
@@ -1061,7 +1055,6 @@ func TestPairDevices(t *testing.T) {
 			PairDevice(gomock.Any(), gomock.Any(), nil).
 			Return(fmt.Errorf("rpc error: code = Unknown desc = pairing failed: unauthenticated: device is already paired and requires valid credentials for key rotation"))
 
-		tokenService := testContext.ServiceProvider.TokenService
 		transactor := sqlstores.NewSQLTransactor(testContext.ServiceProvider.DB)
 		deviceStore := sqlstores.NewSQLDeviceStore(testContext.ServiceProvider.DB)
 		pluginService := testContext.ServiceProvider.PluginService
@@ -1071,7 +1064,6 @@ func TestPairDevices(t *testing.T) {
 			discoveredDeviceStore,
 			deviceStore,
 			transactor,
-			tokenService,
 			testContext.ServiceProvider.EncryptService,
 			&MockDiscoverer{},
 			pluginService,
@@ -1143,7 +1135,6 @@ func TestPairDevices(t *testing.T) {
 			PairDevice(gomock.Any(), gomock.Any(), nil).
 			Return(fmt.Errorf("rpc error: code = Unknown desc = pairing failed: unauthenticated: device is already paired and requires valid credentials for key rotation"))
 
-		tokenService := testContext.ServiceProvider.TokenService
 		transactor := sqlstores.NewSQLTransactor(testContext.ServiceProvider.DB)
 		deviceStore := sqlstores.NewSQLDeviceStore(testContext.ServiceProvider.DB)
 		pluginService := testContext.ServiceProvider.PluginService
@@ -1153,7 +1144,6 @@ func TestPairDevices(t *testing.T) {
 			discoveredDeviceStore,
 			deviceStore,
 			transactor,
-			tokenService,
 			testContext.ServiceProvider.EncryptService,
 			&MockDiscoverer{},
 			pluginService,
@@ -1975,7 +1965,6 @@ func TestPairDevices_UsesReconciledIdentifierAfterPairing(t *testing.T) {
 	discoveredDeviceStore := sqlstores.NewSQLDiscoveredDeviceStore(testContext.ServiceProvider.DB)
 	transactor := sqlstores.NewSQLTransactor(testContext.ServiceProvider.DB)
 	deviceStore := sqlstores.NewSQLDeviceStore(testContext.ServiceProvider.DB)
-	tokenService := testContext.ServiceProvider.TokenService
 	pluginService := testContext.ServiceProvider.PluginService
 
 	originalIdentifier := "paired-device-001"
@@ -2041,7 +2030,6 @@ func TestPairDevices_UsesReconciledIdentifierAfterPairing(t *testing.T) {
 		discoveredDeviceStore,
 		deviceStore,
 		transactor,
-		tokenService,
 		testContext.ServiceProvider.EncryptService,
 		&MockDiscoverer{},
 		pluginService,
@@ -2083,7 +2071,6 @@ func TestPairDevices_DeduplicatesAliasIdentifiersByIPPort(t *testing.T) {
 	discoveredDeviceStore := sqlstores.NewSQLDiscoveredDeviceStore(testContext.ServiceProvider.DB)
 	transactor := sqlstores.NewSQLTransactor(testContext.ServiceProvider.DB)
 	deviceStore := sqlstores.NewSQLDeviceStore(testContext.ServiceProvider.DB)
-	tokenService := testContext.ServiceProvider.TokenService
 	pluginService := testContext.ServiceProvider.PluginService
 
 	// Two different identifiers pointing to the same IP:port — the alias scenario
@@ -2146,7 +2133,6 @@ func TestPairDevices_DeduplicatesAliasIdentifiersByIPPort(t *testing.T) {
 		discoveredDeviceStore,
 		deviceStore,
 		transactor,
-		tokenService,
 		testContext.ServiceProvider.EncryptService,
 		&MockDiscoverer{},
 		pluginService,
@@ -2177,7 +2163,6 @@ func TestPairDevices_RefusesFleetNodeDiscoveredDevices(t *testing.T) {
 	discoveredDeviceStore := sqlstores.NewSQLDiscoveredDeviceStore(testContext.ServiceProvider.DB)
 	transactor := sqlstores.NewSQLTransactor(testContext.ServiceProvider.DB)
 	deviceStore := sqlstores.NewSQLDeviceStore(testContext.ServiceProvider.DB)
-	tokenService := testContext.ServiceProvider.TokenService
 	pluginService := testContext.ServiceProvider.PluginService
 
 	// A normal cloud-discovered device that should pair, plus one attributed to
@@ -2253,7 +2238,6 @@ func TestPairDevices_RefusesFleetNodeDiscoveredDevices(t *testing.T) {
 		discoveredDeviceStore,
 		deviceStore,
 		transactor,
-		tokenService,
 		testContext.ServiceProvider.EncryptService,
 		&MockDiscoverer{},
 		pluginService,

@@ -11,6 +11,7 @@ import (
 	"github.com/block/proto-fleet/server/generated/grpc/containers/v1/containersv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/curtailment/v1/curtailmentv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/device_set/v1/device_setv1connect"
+	"github.com/block/proto-fleet/server/generated/grpc/devicewrite/v1/devicewritev1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/errors/v1/errorsv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/fleetinventory/v1/fleetinventoryv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/fleetmanagement/v1/fleetmanagementv1connect"
@@ -64,6 +65,7 @@ import (
 var ProcedurePermissions = map[string]string{
 	// Shared pool operations resolve operator permission or selected-account
 	// capability inside a transaction through AuthorizePoolConfiguration.
+	poolconfigurationsv1connect.PoolConfigurationServiceGetHashboardPoolStatusProcedure:     authz.PermPoolRead,
 	poolconfigurationsv1connect.PoolConfigurationServiceCreateConfigurationProcedure:        authz.PermPoolManage,
 	poolconfigurationsv1connect.PoolConfigurationServiceGetConfigurationProcedure:           authz.PermPoolRead,
 	poolconfigurationsv1connect.PoolConfigurationServiceListConfigurationsProcedure:         authz.PermPoolRead,
@@ -197,12 +199,17 @@ var ProcedurePermissions = map[string]string{
 	containersv1connect.ContainerServiceGetBoardIdentifyOptionsProcedure: authz.PermSiteRead,
 	containersv1connect.ContainerServiceSetBoardIdentifyProcedure:        authz.PermSiteRead,
 	// Handler resolves the board and enforces fleet:read and miner:read at its current site.
+	// Selected accounts use GetAccountBoardASICReadings instead of this host-only stream.
 	containersv1connect.ContainerServiceStreamBoardASICReadingsProcedure: authz.PermSiteRead,
 	// Handler enforces miner:download_logs and the container read permissions at its current site.
 	containersv1connect.ContainerServiceGetControllerLogsProcedure:         authz.PermSiteRead,
 	containersv1connect.ContainerServiceListControllerAuditEventsProcedure: authz.PermSiteRead,
+	// Handler enforces miner:rename and the container read permissions at its current site.
+	containersv1connect.ContainerServiceRenameContainerProcedure: authz.PermMinerRename,
 	// Handler resolves every tank/module and enforces the requested mining permission at its current site.
 	containersv1connect.ContainerServiceSetTankMiningProcedure:             authz.PermSiteRead,
+	mininggroupsv1connect.MiningGroupServiceReviewMiningProcedure:          authz.PermSiteRead,
+	mininggroupsv1connect.MiningGroupServiceSetMiningProcedure:             authz.PermSiteRead,
 	mininggroupsv1connect.MiningGroupServiceGetStateProcedure:              authz.PermSiteRead,
 	mininggroupsv1connect.MiningGroupServiceActivateProcedure:              authz.PermSiteRead,
 	mininggroupsv1connect.MiningGroupServiceDeactivateProcedure:            authz.PermSiteRead,
@@ -221,9 +228,10 @@ var ProcedurePermissions = map[string]string{
 	frigateupdatev1connect.FrigateUpdateServiceRetryUpdateProcedure:   authz.PermControllerSoftwareUpdate,
 	frigateupdatev1connect.FrigateUpdateServiceCancelUpdateProcedure:  authz.PermControllerSoftwareUpdate,
 
-	containersv1connect.ContainerServiceSetModuleMiningProcedure:     authz.PermSiteRead,
-	containersv1connect.ContainerServiceSetEquipmentControlProcedure: authz.PermMinerSetCoolingMode,
-	containersv1connect.ContainerServiceRunPlantAlarmActionProcedure: authz.PermMinerSetCoolingMode,
+	containersv1connect.ContainerServiceSetModuleMiningProcedure:         authz.PermSiteRead,
+	containersv1connect.ContainerServiceSetEquipmentControlProcedure:     authz.PermMinerSetCoolingMode,
+	containersv1connect.ContainerServiceRunDryCoolerFanReversalProcedure: authz.PermMinerSetCoolingMode,
+	containersv1connect.ContainerServiceRunPlantAlarmActionProcedure:     authz.PermMinerSetCoolingMode,
 	// CreateBuilding optionally seeds racks + devices atomically (#559). This
 	// site:manage entry is the primary gate; when the caller opts into
 	// force_clear_conflicting_rack_membership the handler adds an inline
@@ -523,6 +531,11 @@ var ProcedurePermissions = map[string]string{
 	telemetryv1connect.TelemetryServiceGetCombinedMetricsProcedure:          authz.PermFleetRead,
 	telemetryv1connect.TelemetryServiceStreamCombinedMetricUpdatesProcedure: authz.PermFleetRead,
 
+	// Device recovery also requires an interactive session in the handler.
+	devicewritev1connect.DeviceWriteRecoveryServiceListBlockingOperationsProcedure: authz.PermDeviceWriteRecover,
+	devicewritev1connect.DeviceWriteRecoveryServicePreviewClearProcedure:           authz.PermDeviceWriteRecover,
+	devicewritev1connect.DeviceWriteRecoveryServiceClearBlockingOperationProcedure: authz.PermDeviceWriteRecover,
+
 	// InstanceUpdateService — release visibility, channel selection, and host upgrade
 	// control share one instance-administration key.
 	instancev1connect.InstanceUpdateServiceGetUpdateStatusProcedure:    authz.PermInstanceUpdate,
@@ -545,6 +558,7 @@ var ProcedurePermissions = map[string]string{
 // "intentional pending entry" and "shipped without thinking about
 // authz." Reviewers should treat any growth here as a red flag.
 var ProceduresPendingMigration = map[string]string{
+	authv1connect.AuthServiceGetSessionPermissionsProcedure: "session-only self-read; SessionClientPermissions",
 	// Auth self-service and session procedures — caller acts on own
 	// session/identity, no separate role check needed.
 	authv1connect.AuthServiceGetUserAuditInfoProcedure:  "authenticated self-read, no role check",
@@ -610,8 +624,11 @@ var AccountProcedureCapabilities = map[string]hostedaccounts.Capabilities{
 	hostedv1connect.HostedAccountServiceExportAccountActivitiesProcedure:            hostedaccounts.View,
 	hostedv1connect.HostedAccountServiceGetAccountDashboardProcedure:                hostedaccounts.View,
 	hostedv1connect.HostedAccountServiceGetAccountAssetDetailProcedure:              hostedaccounts.View,
+	hostedv1connect.HostedAccountServiceGetAccountModuleViewProcedure:               hostedaccounts.View,
+	hostedv1connect.HostedAccountServiceGetAccountBoardASICReadingsProcedure:        hostedaccounts.View,
 	hostedv1connect.HostedAccountServiceGetAccountMiningSummaryProcedure:            hostedaccounts.View,
 	hostedv1connect.HostedAccountServiceListAccountAssetsProcedure:                  hostedaccounts.View,
+	hostedv1connect.HostedAccountServiceListAccountAssetDiscrepanciesProcedure:      hostedaccounts.Delegate,
 	hostedv1connect.HostedAccountServiceAssignAccountAssetsProcedure:                hostedaccounts.Delegate,
 	hostedv1connect.HostedAccountServiceCreateAccountKeyProcedure:                   hostedaccounts.View,
 	hostedv1connect.HostedAccountServiceListAccountKeysProcedure:                    hostedaccounts.View,

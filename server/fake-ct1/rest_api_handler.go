@@ -11,6 +11,8 @@ import (
 	"time"
 
 	mdk "github.com/block/proto-fleet/sdk/mdk/generated/mdk/v2"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const containerMapHealthMaxAge = 2 * time.Minute
@@ -34,6 +36,9 @@ func NewRESTApiHandler(state *ContainerState) *RESTApiHandler {
 	return &RESTApiHandler{state: state}
 }
 
+// native serves REST routes that share the gRPC implementation.
+func (h *RESTApiHandler) native() *grpcAPI { return &grpcAPI{state: h.state} }
+
 // RegisterRoutes wires the implemented v2 endpoints onto mux.
 //
 // Routes are method-qualified and use Go 1.22+ path wildcards ({moduleId},
@@ -55,6 +60,15 @@ func (h *RESTApiHandler) RegisterRoutes(mux *http.ServeMux) {
 	// System.
 	register("GET /api/v2/system/info", h.handleSystemInfo)
 	register("GET /api/v2/system/status", h.handleSystemStatus)
+	register("GET /api/v2/system/ha", func(w http.ResponseWriter, r *http.Request) {
+		response, err := h.native().GetHAStatus(r.Context(), &mdk.GetHAStatusRequest{})
+		if status.Code(err) == codes.Unimplemented {
+			// A simulator without an HA pair has no HA status, as a single controller.
+			writeError(w, http.StatusNotImplemented, status.Convert(err).Message())
+			return
+		}
+		writeProtoJSON(w, response, err)
+	})
 
 	// Container topology and telemetry.
 	register("GET /api/v2/container/map", h.handleContainerMap)
@@ -68,6 +82,14 @@ func (h *RESTApiHandler) RegisterRoutes(mux *http.ServeMux) {
 	register("POST /api/v2/power/container/alarm/mute", h.handleContainerAlarm((*ContainerState).muteContainerAlarm))
 	register("POST /api/v2/power/container/alarm/reset", h.handleContainerAlarm((*ContainerState).resetContainerAlarm))
 	register("POST /api/v2/power/feeds/{powerFeedId}/state", h.handlePowerFeedState)
+	register("GET /api/v2/power/feeds", func(w http.ResponseWriter, r *http.Request) {
+		response, err := h.native().ListPowerFeeds(r.Context(), &mdk.ListPowerFeedsRequest{})
+		writeProtoJSON(w, response, err)
+	})
+	register("GET /api/v2/power/recovery/active", func(w http.ResponseWriter, r *http.Request) {
+		response, err := h.native().GetActivePowerRecoveryCycle(r.Context(), &mdk.GetActivePowerRecoveryCycleRequest{})
+		writeProtoJSON(w, response, err)
+	})
 
 	// Mining status and global lifecycle.
 	register("GET /api/v2/mining/status", h.handleMiningStatus)
@@ -94,6 +116,10 @@ func (h *RESTApiHandler) RegisterRoutes(mux *http.ServeMux) {
 	register("GET /api/v2/hashboards/{identifier}", h.handleHashboard)
 	register("GET /api/v2/hashboards/{identifier}/asics", h.handleHashboardAsics)
 	register("POST /api/v2/modules/{moduleId}/run-in", h.handleModuleRunIn)
+
+	// Dev-only scenario hook (gated by CT1_DEBUG_SCENARIOS); drives one board
+	// into a reconciliation state that survives polling. See debug_scenarios.go.
+	register("POST /api/v2/debug/boards/{tank}/{module}/{position}", h.handleDebugBoardScenario)
 
 	// Unmatched paths (404) and wrong-method requests to matched paths (405)
 	// fall through to ServeMux's defaults; jsonErrorMiddleware rewrites those
@@ -157,16 +183,30 @@ type systemInfoResponse struct {
 }
 
 type systemInfo struct {
-	ID            string    `json:"id"`
-	Version       string    `json:"version"`
-	Product       string    `json:"product"`
-	Hostname      string    `json:"hostname"`
-	UptimeSeconds int64str  `json:"uptimeSeconds"`
-	IPAddresses   []string  `json:"ipAddresses"`
-	Manufacturer  string    `json:"manufacturer"`
-	Model         string    `json:"model"`
-	OSBuild       osBuild   `json:"osBuild"`
-	ControlBoard  ctrlBoard `json:"controlBoard"`
+	Resources     systemResources `json:"resources"`
+	ID            string          `json:"id"`
+	Version       string          `json:"version"`
+	Product       string          `json:"product"`
+	Hostname      string          `json:"hostname"`
+	UptimeSeconds int64str        `json:"uptimeSeconds"`
+	IPAddresses   []string        `json:"ipAddresses"`
+	Manufacturer  string          `json:"manufacturer"`
+	Model         string          `json:"model"`
+	OSBuild       osBuild         `json:"osBuild"`
+	ControlBoard  ctrlBoard       `json:"controlBoard"`
+}
+
+type systemResources struct {
+	HostCPUUsagePercent    float64   `json:"hostCpuUsagePercent"`
+	HostMemoryUsedBytes    uint64str `json:"hostMemoryUsedBytes"`
+	HostMemoryTotalBytes   uint64str `json:"hostMemoryTotalBytes"`
+	HostDiskUsedBytes      uint64str `json:"hostDiskUsedBytes"`
+	HostDiskTotalBytes     uint64str `json:"hostDiskTotalBytes"`
+	ProcessCPUUsagePercent float64   `json:"processCpuUsagePercent"`
+	ProcessCPUUsageCores   float64   `json:"processCpuUsageCores"`
+	HostLogicalCPUCount    int       `json:"hostLogicalCpuCount"`
+	ProcessMemoryBytes     uint64str `json:"processMemoryBytes"`
+	ObservedAt             time.Time `json:"observedAt"`
 }
 
 type osBuild struct {
@@ -651,7 +691,19 @@ func (h *RESTApiHandler) handleSystemInfo(w http.ResponseWriter, r *http.Request
 }
 
 func (s *ContainerState) systemInfoDTO() systemInfoResponse {
-	resp := systemInfoResponse{Info: systemInfo{
+	return systemInfoResponse{Info: systemInfo{
+		Resources: systemResources{
+			HostCPUUsagePercent:    25,
+			HostLogicalCPUCount:    4,
+			HostMemoryUsedBytes:    3 << 30,
+			HostMemoryTotalBytes:   8 << 30,
+			HostDiskUsedBytes:      12 << 30,
+			HostDiskTotalBytes:     32 << 30,
+			ProcessCPUUsagePercent: 10,
+			ProcessCPUUsageCores:   0.4,
+			ProcessMemoryBytes:     256 << 20,
+			ObservedAt:             s.sampleTime,
+		},
 		ID:            s.ServerID,
 		Version:       s.Version,
 		Product:       product,
@@ -673,8 +725,6 @@ func (s *ContainerState) systemInfoDTO() systemInfoResponse {
 			MachineName:  s.Hostname,
 		},
 	}}
-
-	return resp
 }
 
 func (h *RESTApiHandler) handleSystemStatus(w http.ResponseWriter, r *http.Request) {
@@ -1241,7 +1291,7 @@ func (s *ContainerState) hashboardDTO(b *Hashboard) *hashboardDTO {
 		ExpectedAsicCount:   int64str(s.Config.AsicsPerBoard),
 		ObservedAsicCount:   int64str(s.Config.AsicsPerBoard),
 	}
-	if (s.Config.UnlocatedBoards < 0 || b.inventoryNumber <= s.Config.UnlocatedBoards) && !s.feedMapping.mappedFeeds[b.PowerFeedID] {
+	if b.ForcedUnlocated || (s.Config.UnlocatedBoards < 0 || b.inventoryNumber <= s.Config.UnlocatedBoards) && !s.feedMapping.mappedFeeds[b.PowerFeedID] {
 		board.Location = hashboardLoc{}
 		board.ModuleID = ""
 		board.Source = "HASHBOARD_SOURCE_INVENTORY"

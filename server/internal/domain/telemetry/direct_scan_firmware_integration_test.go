@@ -57,7 +57,7 @@ func TestLateDirectScanResultKeepsFirmwareVersionFromTelemetry(t *testing.T) {
 						IpAddress: ip, Port: port, UrlScheme: "http", DriverName: "proto", MacAddress: mac, FirmwareVersion: version,
 					}}, nil
 				})
-				service := pairing.NewService(discoveryStore, deviceStore, sqlstores.NewSQLTransactor(db), nil, nil, probe, noCapabilities{}, nil, nil)
+				service := pairing.NewService(discoveryStore, deviceStore, sqlstores.NewSQLTransactor(db), nil, probe, noCapabilities{}, nil, nil)
 				results, err := service.DiscoverWithIPList(ctx, &pb.IPListModeRequest{IpAddresses: []string{ip}, Ports: []string{port}})
 				require.NoError(t, err)
 				var devices []*pb.Device

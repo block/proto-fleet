@@ -46,23 +46,32 @@ export function usePoolAssignmentActions({
     if (service && target?.macs.length && controllerId && !hasWorkerNameUpdate(controllerId))
       setRequest({ target, generation, workerNames });
   };
-  const action = (target?: PoolAssignmentTarget, scope: "board" | "module" = "board"): RowAction[] =>
-    available
-      ? [
-          {
-            label: "Edit pool",
-            testId: "set-board-pools",
-            disabled: !target?.macs.length || workerNameUpdateOwner !== undefined,
-            onClick: () => openAssignment(target, false),
-          },
-          {
-            label: scope === "module" || (target?.macs.length ?? 0) > 1 ? "Update worker names" : "Update worker name",
-            testId: "update-board-worker-name",
-            disabled: !target?.macs.length || workerNameUpdateOwner !== undefined,
-            onClick: () => openAssignment(target, true),
-          },
-        ]
-      : [];
+  const action = (
+    target?: PoolAssignmentTarget,
+    scope: "board" | "module" = "board",
+    missingTargetReason?: string,
+  ): RowAction[] => {
+    if (!available) return [];
+    let disabledReason: string | undefined;
+    if (workerNameUpdateOwner !== undefined) disabledReason = "Wait for the worker name update to finish.";
+    else if (!target?.macs.length)
+      disabledReason = missingTargetReason ?? "Check the location and MAC address of each selected hashboard.";
+    const availability = { disabled: Boolean(disabledReason), disabledReason };
+    return [
+      {
+        label: "Edit pool configuration",
+        testId: "set-board-pools",
+        ...availability,
+        onClick: () => openAssignment(target, false),
+      },
+      {
+        label: scope === "module" || (target?.macs.length ?? 0) > 1 ? "Update worker names" : "Update worker name",
+        testId: "update-board-worker-name",
+        ...availability,
+        onClick: () => openAssignment(target, true),
+      },
+    ];
+  };
   const activeRequest = request?.generation === generation ? request : undefined;
   return {
     available,

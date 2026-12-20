@@ -29,6 +29,7 @@ import (
 	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	pairingpb "github.com/block/proto-fleet/server/generated/grpc/pairing/v1"
+	"github.com/block/proto-fleet/server/internal/admissionctx"
 	"github.com/block/proto-fleet/server/internal/domain/discoverylimits"
 	fleetnodecontrol "github.com/block/proto-fleet/server/internal/domain/fleetnode/control"
 	discoverymodels "github.com/block/proto-fleet/server/internal/domain/minerdiscovery/models"
@@ -36,6 +37,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/plugins"
 	"github.com/block/proto-fleet/server/internal/domain/stableidentity"
 	"github.com/block/proto-fleet/server/internal/fleetnode/bootstrap"
+	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
 
 const (
@@ -265,9 +267,11 @@ func (r *RunCmd) runControlSession(ctx context.Context, logger *slog.Logger, cli
 	if err != nil {
 		return fmt.Errorf("discovery configuration: %w", err)
 	}
+	caps := r.probeCT1Capabilities(streamCtx, time.Second)
 	if err := stream.Send(&pb.ControlStreamRequest{Kind: &pb.ControlStreamRequest_Hello{Hello: &pb.ControlHello{
 		MaxCommandProtocolVersion: latestCommandProtocolVersion,
 		DiscoveryConfig:           config,
+		SupportsCt1FanReversal:    caps[sdk.CapabilityFanReversal],
 	}}}); err != nil {
 		if ctx.Err() != nil {
 			return nil
@@ -300,14 +304,19 @@ func (r *RunCmd) runControlSession(ctx context.Context, logger *slog.Logger, cli
 	// sessionCtx so a dropped stream cancels the in-flight scan immediately;
 	// without it the agent would burn up to commandTimeout finishing an old
 	// scan before opening a new session.
-	sessionCtx, cancelSession := context.WithCancel(streamCtx)
+	sessionCtx, cancelSession := context.WithCancel(admissionctx.WithProcessLifetime(streamCtx, ctx))
 
 	// Serialize all sends on the bidi: the worker's completion ack and the
 	// receive loop's busy ack would otherwise race on stream.Send.
 	sender := &lockedAcker{inner: stream}
+	r.fanReplies.connect(sender, first.GetAccepted().GetPendingFanReversalIds())
+	if caps == nil {
+		go r.retryCT1Capabilities(sessionCtx, sender, logger)
+	}
 	defer func() {
 		cancelSession()
 		sender.Close()
+		r.fanReplies.disconnect(sender)
 	}()
 
 	// Servers that predate keepalive leave the interval unset.
@@ -359,6 +368,10 @@ func (r *RunCmd) runControlSession(ctx context.Context, logger *slog.Logger, cli
 		// it takes the pool lane and handleCommand acks it BAD_REQUEST.
 		env, parseErr := decodeAgentCommand(cmd.GetPayload())
 		admissionClass, commandKind := fleetnodecontrol.AdmissionForCommand(env)
+		var replyTo acker = sender
+		if env.GetMinerCommand().GetRunDryCoolerFanReversal() != nil {
+			replyTo = &r.fanReplies
+		}
 		releaseSlot, rejectReason, acquired := r.tryAcquireControlCommandSlotDetailed(admissionClass)
 		if acquired {
 			// Registered before the worker starts, so a cancel that follows the
@@ -372,7 +385,7 @@ func (r *RunCmd) runControlSession(ctx context.Context, logger *slog.Logger, cli
 				defer forget()
 				started := time.Now()
 				r.operationMetrics.Started(sessionCtx, kind, string(class))
-				workerAcker := &observedAcker{inner: sender}
+				workerAcker := &observedAcker{inner: replyTo}
 				commandCtx, commandSpan := startFleetNodeCommandSpan(workerCtx, st.FleetNodeID, c, kind, class)
 				defer commandSpan.End()
 				defer func() {
@@ -412,12 +425,34 @@ func (r *RunCmd) runControlSession(ctx context.Context, logger *slog.Logger, cli
 				"exclusive_active", exclusiveActive,
 			)
 			_, commandSpan := startFleetNodeCommandSpan(sessionCtx, st.FleetNodeID, cmd, commandKind, admissionClass)
-			workerAcker := &observedAcker{inner: sender}
+			workerAcker := &observedAcker{inner: replyTo}
 			r.operationMetrics.Started(sessionCtx, commandKind, string(admissionClass))
 			r.sendAck(workerAcker, cmd.GetCommandId(), pb.AckCode_ACK_CODE_BUSY, "agent at concurrency limit; retry shortly", logger)
 			r.operationMetrics.Finished(sessionCtx, commandKind, string(admissionClass), nodeOperationResult(workerAcker.ack, workerAcker.sendErr), 0)
 			recordFleetNodeCommandResult(commandSpan, workerAcker.ack, workerAcker.sendErr)
 			commandSpan.End()
+		}
+	}
+}
+
+// Keep the control stream responsive while a slow plugin starts. A failed
+// probe must not disable fan reversal for the lifetime of the connection.
+func (r *RunCmd) retryCT1Capabilities(ctx context.Context, sender acker, logger *slog.Logger) {
+	for delay := time.Second; ; delay = min(2*delay, time.Minute) {
+		caps := r.probeCT1Capabilities(ctx, minerCommandTimeout)
+		if caps != nil {
+			if caps[sdk.CapabilityFanReversal] {
+				ping := &pb.ControlPing{SupportsCt1FanReversal: true}
+				if err := sender.Send(&pb.ControlStreamRequest{Kind: &pb.ControlStreamRequest_Ping{Ping: ping}}); err != nil && ctx.Err() == nil {
+					logger.Warn("could not report CT1 fan reversal support", "error", err)
+				}
+			}
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
 		}
 	}
 }
@@ -493,6 +528,11 @@ func decodeAgentCommand(payload []byte) (*pb.AgentCommand, error) {
 	if err := proto.Unmarshal(payload, env); err != nil {
 		return nil, fmt.Errorf("decode server-to-node command envelope: %w", err)
 	}
+	if env.SessionScope != nil {
+		if err := protovalidate.Validate(env); err != nil {
+			return nil, fmt.Errorf("validate scoped server-to-node command envelope: %w", err)
+		}
+	}
 	return env, nil
 }
 
@@ -508,7 +548,7 @@ func (r *RunCmd) tryAcquireControlCommandSlotDetailed(admissionClass controlComm
 		}
 		return func() { <-r.controlDiscoverySlot }, "", true
 	}
-	if admissionClass == controlCommandAdmissionDeferrableRead {
+	if admissionClass.UsesNonReservedSlots() {
 		if !tryAcquireControlSlot(r.controlDeferrableReadSlots) {
 			return nil, controlAdmissionRejectDeferrable, false
 		}
@@ -555,7 +595,8 @@ func (r *RunCmd) handleCommand(ctx context.Context, client gatewayClient, stream
 	logger.Debug("control command received", "command_id", commandID, "payload_bytes", len(cmd.GetPayload()))
 
 	if parseErr != nil {
-		r.sendAck(stream, commandID, pb.AckCode_ACK_CODE_BAD_REQUEST, parseErr.Error(), logger)
+		outcome := sdk.NewWriteEvidence(sdk.WriteNotDispatched, sdk.WriteStageValidation, sdk.WriteReasonInvalidRequest)
+		r.sendAckWithWriteEvidence(stream, commandID, pb.AckCode_ACK_CODE_BAD_REQUEST, parseErr.Error(), nil, outcome, logger)
 		return
 	}
 	switch k := env.GetCommand().(type) {
@@ -564,11 +605,11 @@ func (r *RunCmd) handleCommand(ctx context.Context, client gatewayClient, stream
 	case *pb.AgentCommand_MinerWeb:
 		r.handleMinerWeb(ctx, stream, commandID, k.MinerWeb, logger)
 	case *pb.AgentCommand_MinerCommand:
-		r.handleMinerCommand(ctx, client, stream, commandID, k.MinerCommand, logger)
+		r.handleMinerCommand(ctx, client, stream, commandID, k.MinerCommand, env.GetSessionScope(), logger)
 	case *pb.AgentCommand_Pair:
 		r.handlePairCommand(ctx, client, stream, commandID, k.Pair, logger)
 	case *pb.AgentCommand_Telemetry:
-		r.handleTelemetryCommand(ctx, stream, commandID, k.Telemetry, logger)
+		r.handleTelemetryCommand(ctx, stream, commandID, k.Telemetry, env.GetSessionScope(), logger)
 	case *pb.AgentCommand_RecoverMinerEndpoints:
 		r.handleRecoverMinerEndpoints(ctx, stream, commandID, k.RecoverMinerEndpoints, logger)
 	case *pb.AgentCommand_ExportCredentialKey:

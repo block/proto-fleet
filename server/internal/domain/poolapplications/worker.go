@@ -148,9 +148,13 @@ poll:
 					attemptCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
 					defer cancel()
 					if err := prepare(attemptCtx, event.TransitionID); err != nil {
+						code := "preparation_unavailable"
+						if errors.Is(err, errLifecycleInventory) {
+							code = "inventory_unavailable"
+						}
 						cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 						defer cleanupCancel()
-						if err := w.queries.DeferPoolLifecycleTransition(cleanupCtx, sqlc.DeferPoolLifecycleTransitionParams{TransitionID: event.TransitionID, ResultCode: "preparation_unavailable"}); err != nil {
+						if err := w.queries.DeferPoolLifecycleTransition(cleanupCtx, sqlc.DeferPoolLifecycleTransitionParams{TransitionID: event.TransitionID, ResultCode: code}); err != nil {
 							slog.WarnContext(ctx, "unable to record automatic pool update delay", "transition_id", event.TransitionID)
 						}
 					}

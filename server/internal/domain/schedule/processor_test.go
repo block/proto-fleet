@@ -105,6 +105,24 @@ func countActivityType(store *recordingActivityStore, eventType string) int {
 	return n
 }
 
+// An empty expected ID means the key must be absent, not an empty string.
+func assertActivityLinks(t *testing.T, store *recordingActivityStore, want map[string]string) {
+	t.Helper()
+	got := make(map[string]string)
+	for _, event := range store.inserts {
+		assert.True(t, event.BatchID == nil, "%s must not join a command group", event.Type)
+		_, duplicate := got[event.Type]
+		assert.False(t, duplicate, "duplicate %s", event.Type)
+		got[event.Type] = ""
+		if value, ok := event.Metadata["results_batch_id"]; ok {
+			id, ok := value.(string)
+			assert.True(t, ok && id != "", "invalid results_batch_id for %s", event.Type)
+			got[event.Type] = id
+		}
+	}
+	assert.Equal(t, want, got)
+}
+
 func waitForSignal(t *testing.T, ch <-chan struct{}, msg string) {
 	t.Helper()
 	select {
@@ -668,9 +686,10 @@ func TestResolveTargets_GroupErrorPropagates(t *testing.T) {
 
 // --- executeSchedule ---
 
-func TestExecuteSchedule_Success(t *testing.T) {
+func TestExecuteSchedule_LinksOnlyDispatchedBatch(t *testing.T) {
 	now := time.Date(2026, 4, 1, 10, 0, 0, 0, time.UTC)
 	p, procStore, targetStore, _, cmdSvc := newTestProcessor(t, now)
+	activityStore := withRecordingActivity(p)
 
 	sched := &pb.Schedule{
 		Id:           1,
@@ -687,12 +706,20 @@ func TestExecuteSchedule_Success(t *testing.T) {
 	procStore.EXPECT().GetScheduleByID(gomock.Any(), int64(1)).Return(&interfaces.ScheduleWithOrg{Schedule: sched, OrgID: 1}, nil)
 	targetStore.EXPECT().GetScheduleTargets(gomock.Any(), int64(1), int64(1)).Return([]*pb.ScheduleTarget{
 		{TargetType: pb.ScheduleTargetType_SCHEDULE_TARGET_TYPE_MINER, TargetId: "miner-1"},
+		{TargetType: pb.ScheduleTargetType_SCHEDULE_TARGET_TYPE_MINER, TargetId: "miner-2"},
 	}, nil)
-	cmdSvc.EXPECT().Reboot(gomock.Any(), gomock.Any()).Return(nil, nil)
+	cmdSvc.EXPECT().Reboot(gomock.Any(), gomock.Any()).Return(&commanddomain.CommandResult{
+		BatchIdentifier: "reboot-batch", DispatchedCount: 1,
+		Skipped: []commanddomain.SkippedDevice{{DeviceIdentifier: "miner-2", FilterName: commanddomain.ScheduleConflictFilterName}},
+	}, nil)
 	// One-time past → completed.
 	procStore.EXPECT().UpdateScheduleAfterRun(gomock.Any(), int64(1), gomock.Any(), gomock.Nil(), statusCompleted).Return(nil)
 
 	p.executeSchedule(context.Background(), 1)
+
+	assertActivityLinks(t, activityStore, map[string]string{
+		"schedule_executed": "reboot-batch", "schedule_conflict_skip": "", "schedule_completed": "",
+	})
 }
 
 func TestExecuteSchedule_SkipsWhenNotActive(t *testing.T) {
@@ -791,8 +818,7 @@ func TestExecuteSchedule_FullyContainerFilteredSkipsExecutionActivity(t *testing
 
 	p.executeSchedule(context.Background(), 1)
 
-	assert.Equal(t, 1, countActivityType(activityStore, "schedule_container_skip"))
-	assert.Equal(t, 0, countActivityType(activityStore, "schedule_executed"))
+	assertActivityLinks(t, activityStore, map[string]string{"schedule_container_skip": "", "schedule_completed": ""})
 }
 
 func TestExecuteSchedule_FullyConflictFilteredSkipsExecutionActivity(t *testing.T) {
@@ -887,8 +913,7 @@ func TestExecuteSchedule_NonConflictZeroDispatchLogsExecution(t *testing.T) {
 
 	p.executeSchedule(context.Background(), 1)
 
-	assert.Equal(t, 0, countActivityType(activityStore, "schedule_conflict_skip"))
-	assert.Equal(t, 1, countActivityType(activityStore, "schedule_executed"))
+	assertActivityLinks(t, activityStore, map[string]string{"schedule_executed": "", "schedule_completed": ""})
 }
 
 func TestExecuteSchedule_UnresolvedTargetsSkipDispatch(t *testing.T) {
@@ -924,7 +949,7 @@ func TestExecuteSchedule_UnresolvedTargetsSkipDispatch(t *testing.T) {
 
 			p.executeSchedule(context.Background(), 1)
 
-			assert.Equal(t, 0, countActivityType(activityStore, "schedule_executed"))
+			assertActivityLinks(t, activityStore, map[string]string{"schedule_completed": ""})
 		})
 	}
 }
@@ -1196,7 +1221,8 @@ func TestCheckEndOfWindow_UnresolvedTargetsRevertWithoutDispatch(t *testing.T) {
 
 	p.checkEndOfWindow(context.Background())
 
-	assert.Equal(t, 1, countActivityType(activityStore, "schedule_window_ended"))
+	assertActivityLinks(t, activityStore, map[string]string{"schedule_window_ended": ""})
+	assert.Contains(t, activityStore.inserts[0].Description, "no command was dispatched")
 }
 
 func TestCheckEndOfWindow_OvernightWindowNotExpired(t *testing.T) {
@@ -1292,7 +1318,7 @@ func TestCheckEndOfWindow_FailedRevertRetries(t *testing.T) {
 	p.checkEndOfWindow(context.Background())
 }
 
-func TestCheckEndOfWindow_RevertStateFailSkipsLog(t *testing.T) {
+func TestCheckEndOfWindow_StateWriteFailureLogsOnlyDispatchedBatches(t *testing.T) {
 	now := time.Date(2026, 4, 1, 17, 30, 0, 0, time.UTC)
 	p, procStore, targetStore, _, cmdSvc := newTestProcessor(t, now)
 	activityStore := withRecordingActivity(p)
@@ -1315,15 +1341,20 @@ func TestCheckEndOfWindow_RevertStateFailSkipsLog(t *testing.T) {
 
 	procStore.EXPECT().GetActiveSchedules(gomock.Any()).Return([]interfaces.ScheduleWithOrg{
 		{Schedule: sched, OrgID: 1},
-	}, nil)
+	}, nil).Times(2)
 	targetStore.EXPECT().GetScheduleTargets(gomock.Any(), int64(1), int64(1)).Return([]*pb.ScheduleTarget{
 		{TargetType: pb.ScheduleTargetType_SCHEDULE_TARGET_TYPE_MINER, TargetId: "miner-1"},
-	}, nil)
+	}, nil).Times(2)
 	cmdSvc.EXPECT().SetPowerTarget(gomock.Any(), gomock.Any(), revertPerformanceMode).Return(nil, nil)
-	procStore.EXPECT().UpdateScheduleAfterRun(gomock.Any(), int64(1), gomock.Nil(), gomock.Any(), statusActive).Return(errors.New("db down"))
-	// No LogActivity call expected — revert state failed so log is skipped.
+	cmdSvc.EXPECT().SetPowerTarget(gomock.Any(), gomock.Any(), revertPerformanceMode).Return(&commanddomain.CommandResult{
+		BatchIdentifier: "restore-batch", DispatchedCount: 1,
+	}, nil)
+	procStore.EXPECT().UpdateScheduleAfterRun(gomock.Any(), int64(1), gomock.Nil(), gomock.Any(), statusActive).
+		Return(errors.New("db down")).Times(2)
 
 	p.checkEndOfWindow(context.Background())
-
 	assert.Equal(t, 0, len(activityStore.inserts))
+
+	p.checkEndOfWindow(context.Background())
+	assertActivityLinks(t, activityStore, map[string]string{"schedule_window_ended": "restore-batch"})
 }

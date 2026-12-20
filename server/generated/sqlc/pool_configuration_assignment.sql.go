@@ -8,6 +8,7 @@ package sqlc
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 
 	"github.com/lib/pq"
@@ -112,8 +113,8 @@ func (q *Queries) ClearInheritedPoolWorkerName(ctx context.Context, arg ClearInh
 }
 
 const createPoolConfigurationOperation = `-- name: CreatePoolConfigurationOperation :one
-INSERT INTO pool_configuration_operation(operation_id, organization_id, configuration_id, revision_id, actor_id)
-VALUES($1, $2, $3, $4, $5) RETURNING operation_id, organization_id, configuration_id, revision_id, actor_id, created_at, kind, lifecycle_id
+INSERT INTO pool_configuration_operation(operation_id, organization_id, configuration_id, revision_id, actor_id, api_key_id)
+VALUES($1, $2, $3, $4, $5, $6) RETURNING operation_id, organization_id, configuration_id, revision_id, actor_id, created_at, kind, lifecycle_id, api_key_id
 `
 
 type CreatePoolConfigurationOperationParams struct {
@@ -122,6 +123,7 @@ type CreatePoolConfigurationOperationParams struct {
 	ConfigurationID string
 	RevisionID      string
 	ActorID         int64
+	ApiKeyID        sql.NullInt64
 }
 
 func (q *Queries) CreatePoolConfigurationOperation(ctx context.Context, arg CreatePoolConfigurationOperationParams) (PoolConfigurationOperation, error) {
@@ -131,6 +133,7 @@ func (q *Queries) CreatePoolConfigurationOperation(ctx context.Context, arg Crea
 		arg.ConfigurationID,
 		arg.RevisionID,
 		arg.ActorID,
+		arg.ApiKeyID,
 	)
 	var i PoolConfigurationOperation
 	err := row.Scan(
@@ -142,6 +145,7 @@ func (q *Queries) CreatePoolConfigurationOperation(ctx context.Context, arg Crea
 		&i.CreatedAt,
 		&i.Kind,
 		&i.LifecycleID,
+		&i.ApiKeyID,
 	)
 	return i, err
 }
@@ -319,7 +323,7 @@ func (q *Queries) GetPoolConfigurationAssignment(ctx context.Context, arg GetPoo
 }
 
 const getPoolConfigurationOperation = `-- name: GetPoolConfigurationOperation :one
-SELECT o.operation_id, o.organization_id, o.configuration_id, o.revision_id, o.actor_id, o.created_at, o.kind, o.lifecycle_id FROM pool_configuration_operation o
+SELECT o.operation_id, o.organization_id, o.configuration_id, o.revision_id, o.actor_id, o.created_at, o.kind, o.lifecycle_id, o.api_key_id FROM pool_configuration_operation o
 JOIN pool_configuration c ON c.organization_id = o.organization_id AND c.configuration_id = o.configuration_id
 WHERE o.organization_id = $1 AND o.operation_id = $2
  AND c.account_id IS NOT DISTINCT FROM $3::bigint
@@ -343,6 +347,7 @@ func (q *Queries) GetPoolConfigurationOperation(ctx context.Context, arg GetPool
 		&i.CreatedAt,
 		&i.Kind,
 		&i.LifecycleID,
+		&i.ApiKeyID,
 	)
 	return i, err
 }
@@ -368,7 +373,11 @@ func (q *Queries) HasPoolAssignmentKindConflict(ctx context.Context, arg HasPool
 }
 
 const listActivePoolAssignmentsForTargets = `-- name: ListActivePoolAssignmentsForTargets :many
-SELECT a.target_kind, a.target_id FROM pool_configuration_assignment a
+SELECT a.organization_id, a.target_kind, a.target_id, a.device_id, a.configuration_id, a.revision_id, a.version, a.operation_id, a.retired_at, a.updated_at, a.adopted_at, a.inherited_worker_name, c.account_id, COALESCE(t.state,'')::text AS work_state
+FROM pool_configuration_assignment a
+JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
+LEFT JOIN pool_configuration_operation_target t ON t.organization_id=a.organization_id AND t.operation_id=a.operation_id
+ AND t.target_kind=a.target_kind AND t.target_id=a.target_id AND t.assignment_version=a.version
 WHERE a.organization_id = $1 AND a.retired_at IS NULL
  AND ((a.target_kind = 'device' AND a.target_id = ANY($2::bigint[]))
   OR (a.target_kind = 'hashboard_installation' AND a.target_id = ANY($3::bigint[])))
@@ -381,8 +390,20 @@ type ListActivePoolAssignmentsForTargetsParams struct {
 }
 
 type ListActivePoolAssignmentsForTargetsRow struct {
-	TargetKind string
-	TargetID   int64
+	OrganizationID      int64
+	TargetKind          string
+	TargetID            int64
+	DeviceID            int64
+	ConfigurationID     string
+	RevisionID          string
+	Version             int64
+	OperationID         sql.NullString
+	RetiredAt           sql.NullTime
+	UpdatedAt           time.Time
+	AdoptedAt           sql.NullTime
+	InheritedWorkerName sql.NullString
+	AccountID           sql.NullInt64
+	WorkState           string
 }
 
 func (q *Queries) ListActivePoolAssignmentsForTargets(ctx context.Context, arg ListActivePoolAssignmentsForTargetsParams) ([]ListActivePoolAssignmentsForTargetsRow, error) {
@@ -394,7 +415,22 @@ func (q *Queries) ListActivePoolAssignmentsForTargets(ctx context.Context, arg L
 	var items []ListActivePoolAssignmentsForTargetsRow
 	for rows.Next() {
 		var i ListActivePoolAssignmentsForTargetsRow
-		if err := rows.Scan(&i.TargetKind, &i.TargetID); err != nil {
+		if err := rows.Scan(
+			&i.OrganizationID,
+			&i.TargetKind,
+			&i.TargetID,
+			&i.DeviceID,
+			&i.ConfigurationID,
+			&i.RevisionID,
+			&i.Version,
+			&i.OperationID,
+			&i.RetiredAt,
+			&i.UpdatedAt,
+			&i.AdoptedAt,
+			&i.InheritedWorkerName,
+			&i.AccountID,
+			&i.WorkState,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -597,6 +633,64 @@ func (q *Queries) ListPoolConfigurationOperationTargets(ctx context.Context, arg
 			&i.PoolConfigurationOperationTarget.GroupSnapshotID,
 			&i.PhysicalAttemptStatus,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPoolReadbackSlots = `-- name: ListPoolReadbackSlots :many
+SELECT a.target_kind,a.target_id,COALESCE(s.slots,r.slots)::jsonb AS slots
+FROM pool_configuration_assignment a
+JOIN pool_configuration c ON c.organization_id=a.organization_id AND c.configuration_id=a.configuration_id
+JOIN pool_configuration_revision r ON r.organization_id=a.organization_id AND r.configuration_id=a.configuration_id AND r.revision_id=a.revision_id
+LEFT JOIN pool_configuration_board_intent b ON a.target_kind='hashboard_installation' AND a.operation_id IS NULL
+ AND b.organization_id=a.organization_id AND b.installation_id=a.target_id AND b.device_id=a.device_id
+LEFT JOIN pool_configuration_group_snapshot s ON s.organization_id=b.organization_id AND s.device_id=b.device_id AND s.snapshot_id=b.group_snapshot_id
+WHERE a.organization_id=$1 AND c.account_id IS NOT DISTINCT FROM $2::bigint
+ AND a.device_id=$3 AND a.retired_at IS NULL
+ AND ((a.target_kind='device' AND a.target_id=ANY($4::bigint[]))
+ OR (a.target_kind='hashboard_installation' AND a.target_id=ANY($5::bigint[])))
+`
+
+type ListPoolReadbackSlotsParams struct {
+	OrganizationID  int64
+	AccountID       sql.NullInt64
+	DeviceID        int64
+	DeviceIds       []int64
+	InstallationIds []int64
+}
+
+type ListPoolReadbackSlotsRow struct {
+	TargetKind string
+	TargetID   int64
+	Slots      json.RawMessage
+}
+
+// Load expected settings once per authorized controller, including frozen adoption.
+func (q *Queries) ListPoolReadbackSlots(ctx context.Context, arg ListPoolReadbackSlotsParams) ([]ListPoolReadbackSlotsRow, error) {
+	rows, err := q.query(ctx, q.listPoolReadbackSlotsStmt, listPoolReadbackSlots,
+		arg.OrganizationID,
+		arg.AccountID,
+		arg.DeviceID,
+		pq.Array(arg.DeviceIds),
+		pq.Array(arg.InstallationIds),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPoolReadbackSlotsRow
+	for rows.Next() {
+		var i ListPoolReadbackSlotsRow
+		if err := rows.Scan(&i.TargetKind, &i.TargetID, &i.Slots); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

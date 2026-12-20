@@ -36,6 +36,7 @@ const SORT_FIELD_LABELS: Record<string, string> = {
   power: "Power",
   efficiency: "Efficiency",
   firmware: "Firmware",
+  "pool-config": "Pool Config",
 };
 
 export type FilterSummaryEntry = {
@@ -76,6 +77,7 @@ export type FilterSummaryContext = {
   availableSites: FilterLabelSource[];
   availableContainers?: FilterLabelSource[];
   availableTanks?: FilterLabelSource[];
+  availablePoolConfigurations?: FilterLabelSource[];
 };
 
 const lookupDeviceSetLabels = (ids: string[], deviceSets: DeviceSet[]): string[] => {
@@ -156,6 +158,14 @@ const summarizeMinerFilters = (params: URLSearchParams, context: FilterSummaryCo
 
   const modelValues = dedupedSorted(params, "model");
   if (modelValues.length) entries.push({ key: "model", label: "Model", values: modelValues });
+
+  const poolValues = dedupedSorted(params, "pool-config");
+  if (poolValues.length)
+    entries.push({
+      key: "pool-config",
+      label: "Pool Config",
+      values: lookupNamedLabels(poolValues, context.availablePoolConfigurations ?? []),
+    });
 
   const firmwareValues = dedupedSorted(params, "firmware");
   if (firmwareValues.length) entries.push({ key: "firmware", label: "Firmware", values: firmwareValues });

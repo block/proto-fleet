@@ -83,6 +83,76 @@ FLEET_PROXY_URL=http://127.0.0.1:4000
 
 Routes `/api-proxy` requests to the fleet server. If you are implementing a new API endpoint, you may need to add the path to `vite.config.ts`.
 
+## Fleet Pool Config filter and sort
+
+In the Fleet mining-assets list, **Add Filter → Pool Config** selects one or more
+saved operator configurations. A module matches when any installed hashboard
+uses a selected configuration, including an inherited whole-container assignment
+when mining groups are disabled and the container has complete, operator-owned
+board membership. Retained pool intent from a partial mining-group activation
+also matches and takes precedence over an older assignment for the same board.
+Archived and account-owned configurations do not match. Other filters still apply.
+
+Select the **Pool configuration** column header to sort A–Z or Z–A, ignoring
+case. Mixed module assignments sort as **Mixed configurations**. Assets without
+a saved operator configuration sort last. Filtering and sorting apply before
+pagination and are saved with Fleet views. These controls require pool-read
+and inventory-read access. With this filter active, bulk selection stays on
+the displayed page. Bulk rename and worker-name updates require another sort.
+If a saved view or URL has a Pool Config filter without the required access,
+Fleet blocks the list and its actions until the operator explicitly clears the
+filter. Unavailable pool sorting falls back to name order. Catalog choices
+refresh automatically after a failed load. CSV export is unavailable with this
+filter or sort; both desktop and mobile export controls are hidden.
+
+## Fleet equipment action menus
+
+Shared actions use this order for buildings, containers, racks, tanks, miners,
+modules, and hashboards. Each menu includes only the actions that apply.
+
+1. Open details or refresh status.
+2. Stop or sleep, start or wake, then reboot.
+3. Identify equipment with LEDs, then read or download logs.
+4. Set power and cooling.
+5. Edit pool configuration, update worker names, then configure mining groups.
+6. Update firmware, then controller software.
+7. Rename, then add to site, building, rack, or group.
+8. Manage security, then unpair.
+
+Dividers separate these groups. Pool editing and worker-name updates stay together.
+Building and rack menus do not offer worker-name updates. Container pool and
+worker-name actions are available only when mining groups are disabled. Worker-name
+updates use the pool review flow and append the name to pool usernames. When
+mining groups are enabled, containers with a retained whole-container assignment
+offer **Remove container pool assignment**. This uses authenticated removal review
+and keeps device settings. It does not offer whole-container pool editing.
+Equipment menus hide actions that do not apply. A menu with no visible actions
+has no ellipsis button.
+
+CT1 menus use the last successful mining-group observation from container and
+module list data. The existing background worker collects this state. Menus do
+not request live mining-group observations. The display mode remains available
+when a refresh clears write readiness or fails. Unknown mode and unsupported
+firmware hide pool actions. Module and hashboard pool editing requires enabled
+groups on every selected container.
+
+Pool and worker-name actions check live state when selected and before a new
+review. Bulk checks run once per distinct controller, with at most four concurrent
+reads. The dialog reports a changed mode or unavailable controller before opening
+the form. Mining-group enable/disable dialogs retain their live readiness checks.
+
+Connection failures, stale observations, suspended groups, and pending changes
+do not hide applicable pool actions. Hashboard actions require a known occupied
+board identity, but do not require fresh telemetry. Existing review, confirmation,
+and server execution checks still enforce readiness and permissions. Mining
+start/stop actions retain the server's capability checks. Transient failures retain
+known options for the same selection. Hidden mining controls retry with increasing delays,
+from about four seconds to at most one minute, with jitter to spread requests.
+Checks pause while the page is hidden and resume when it becomes visible.
+Permanent RPC errors stop retries. The server checks mining permission, including
+site-scoped grants. Mining-option retries stop when any action is available,
+including LED or pool actions.
+
 ## Building
 
 ```bash
@@ -178,11 +248,21 @@ If the controller does not support the group protocol, saved container pools
 remain visible in a read-only list. Other capability-read failures keep the page
 unavailable. Pool reads time out after ten seconds so **Reload pools** stays usable.
 Use **Reload pools** to refresh the configuration.
-In **Modules**, choose **Edit
-pool** from a module's actions or the selected-module action bar. Module details
-also show the action bar when you select hashboards. Use **Select all** to select
-the installed boards in the module. Open **Actions** to edit pools or update
-worker names. Each board also has its own actions menu.
+In **Modules**, open the actions menu in a row or beside the module selector in
+the detail view. To apply an action to several modules, select them and open
+**Actions**. The menu shows only actions you have permission to use.
+Choose **Blink LEDs** to locate the selected modules. Choose **Stop blinking LEDs**
+to turn off their identification lights.
+When you confirm a command, the dialog closes. A notification shows the
+progress and the result, even if you leave the page or reopen the same container in Fleet.
+Opening a different device clears the notification. It does not undo a command
+that the controller already received.
+
+In standalone ProtoOS, choose **Edit pool configuration** or **Update worker names**
+for the selected modules. To change only some hashboards, select them in module
+details and open **Actions** in the selection bar. Each board also has its own
+actions menu. ProtoOS must identify and locate every board in the module
+before you can change pools. This lets it check that the board set did not change.
 
 ProtoOS reuses Fleet's configuration picker, primary/backup form, and
 modal presentation. It opens **Edit pool** directly without Fleet's password
@@ -411,14 +491,18 @@ remote updates.
   reports, and shows anything that blocks the update. The controllers verify
   the signature themselves when the update starts, and the controller's
   `update.allow_remote_trigger` setting applies.
-- **Copy.** The package is hashed and copied to each controller in 1 MiB
-  pieces, resuming an interrupted copy. A recovery record is saved in browser
-  storage first, and is shared between tabs of one browser.
-- **Start.** Start is sent once to the HA primary and never re-sent
-  automatically. A failed Start is settled by Status: an existing rollout is
-  followed; otherwise the copied package is offered again, at once after a
-  refusal (`InvalidArgument`, `FailedPrecondition`, `Unimplemented`) and after
-  Start's 60 s timeout plus a margin when the outcome is unknown.
+- **Upload.** ProtoOS checks the package hash against the release statement.
+  It saves a recovery record that all tabs in the same browser can read.
+  It uploads the package to each controller in 1 MiB parts.
+  Only the tab that started the upload can resume it with **Upload again**.
+  After a reload, wait if another tab is uploading the update. Otherwise,
+  select **Discard** and choose the files again.
+- **Start.** ProtoOS sends Start to the primary controller once. If the
+  request fails, ProtoOS checks the update status. It follows an existing
+  update. If the controller refused the request (`InvalidArgument`,
+  `FailedPrecondition`, `Unimplemented`), ProtoOS offers the uploaded package
+  again immediately. If the outcome is unknown, ProtoOS waits for the 60 s
+  timeout and a short delay before it offers the package again.
 - **Follow.** The dialog polls Status. While Frigate is stopped its
   maintenance service answers Status, Retry and Cancel, and ProtoOS shows its
   booting screen; an update being followed stays on that screen with its
@@ -427,7 +511,7 @@ remote updates.
 - **Retry and Cancel** appear when the rollout allows them. Each keeps its
   idempotency key until the action is no longer offered or the rollout's
   `updated_at` has changed, so a lost answer replays the same request.
-- **Discard** removes the copy from both controllers and keeps the record
+- **Discard** removes the upload from both controllers and keeps the record
   until each confirms. **Stop tracking** is offered when the update can't be
   followed; it changes nothing on the controllers.
 
@@ -587,7 +671,62 @@ npm run storybook
 - Auth, Batch, UI, Onboarding slices
 - Batch slice tracks in-progress bulk miner operations by batch and by device
 
+### CT1 hashboard performance tests
+
+In standalone ProtoOS, open a hashboard and expand **Performance tests**. Enter the power targets in watts. Separate multiple targets with commas. Set the number of minutes for each power and temperature combination.
+
+The test pauses normal mining on the selected board. If you enter inlet temperature targets, the controller changes cooling for the whole container. ProtoOS checks the board’s serial number before it starts the test. The controller must support saved test results.
+
+Reopen the board to check progress or cancel a queued or running test. When the test ends, expand **Measurements** to compare average hashrate, average power, and efficiency. ProtoOS calculates efficiency in joules per terahash when both averages are greater than zero.
+
+### ProtoOS controller diagnostics
+
+In standalone ProtoOS, open **Systems → Controllers** to inspect controller performance.
+`GetSystemInfo` supplies CPU and memory use for the host and the firmware process, plus root disk use.
+The readings show the reporting controller and its sample time. Open ProtoOS on the peer to see its readings.
+If a reply contains no usable readings, ProtoOS checks the controller ID and board serial number before it keeps the last sample.
+When the serial number is blank, ProtoOS uses the controller ID. A hostname alone can be shared by two controllers.
+`GetSystemStatus` supplies the disk error count since the last boot when the controller supports it.
+These two endpoints do not report disk transfer rates, database query rates, database bandwidth, or query latency.
+
 ### ProtoOS container Home
+
+The CT1 tank diagram appears in standalone ProtoOS and in Fleet's embedded
+ProtoOS view. Even module positions run across the top row from 2 to 16.
+Odd positions run across the bottom row from 1 to 15. Modules without a known
+position appear below the diagram.
+
+#### CT1 module status
+
+A fault or warning makes the module show **Needs attention** even if another
+hashboard has no readings. The tank counts each affected module once.
+A power supply fault marks the module. Each hashboard keeps its own state.
+The alarm list includes informational messages. They do not count as issues.
+If the controller does not report the severity of a plant alarm, the alarm
+appears under **Severity unknown**.
+
+- **Tank diagram.** Each module tile shows three slots. A question mark means
+  the board or its state is unknown. A blank slot means the controller reports
+  no board at that position.
+- **Module status.** If no issue needs attention, a missing position or an
+  unknown board state can make the module **Unknown**. A hashing module needs
+  health reports from its boards and a valid power supply reading to show
+  as healthy. **Offline** means the controller accounted for all positions
+  and all mapped boards are offline.
+- **Modules list.** A plus sign marks an incomplete count. **2+ issues** means
+  the controller reported at least two issues.
+- **Status dialog.** If a hashing board has no health report and no component
+  needs attention, the dialog shows **Status unknown**. The dialog lists
+  faults before missing readings. It distinguishes an unknown hashboard
+  position from a missing health report.
+  Select a fault to see the component details. If the controller reports a
+  different power supply, the dialog tells you about the change. Select
+  **Back** to see the current issues.
+
+An isolated board that reports idle or ready appears as **Sleeping** when it
+has no fault. Open its status details to see **Mining status** and **Isolation**.
+
+#### Cooling and power
 
 The container Home overview includes a live cooling schematic using its existing
 telemetry poll. Plant controls live on the Systems page. The Cooling section shows
@@ -603,6 +742,13 @@ deadlines, and connection changes cancel pending work. Temperature inputs follow
 the display preference and write Celsius to MDKv2. Flow and pressures remain
 readings. Fluid levels are reported per bank in mm; the schematic does not infer
 individual tank fill percentages.
+
+The embedded view shows the **Run** button for dry-cooler fan reversal when the
+operator has cooling permission at the site and the Proto plugin supports the
+procedure. Remote containers also need a connected Fleet Node with command
+protocol V22 or later. Fleet sends the command once. The controller runs the
+procedure for 3 to 10 minutes. The Cooling section shows its state. Closing
+the view does not stop the fans.
 
 The Power page shows facility total, mining power, each reported PDU, and combined
 fan history as separate lines over the selected period. These measurements overlap
@@ -1218,8 +1364,11 @@ Ancestor grants can be created for the direct parent and updated for existing
 ancestors. Creating a subclient’s first grant to the hosting root needs ancestor
 metadata that the current API does not expose.
 
-Hashboard-level allocation, automatic allocation of new hardware, customer firmware
-commands, pool application and downloadable reconciliation exports remain unsupported.
+Hashboard-level allocation is supported: operators allocate, replace, and revoke
+individual boards by stable identity, and reconcile allocations against current
+inventory from the host Clients tab. Automatic allocation of new hardware, customer
+firmware commands, pool application and downloadable reconciliation exports remain
+unsupported.
 
 Account permissions distinguish **Manage pool configurations** from **Select stored pool
 profile**; profile selection does not apply pools to equipment. New account API keys

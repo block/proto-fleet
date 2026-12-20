@@ -211,14 +211,14 @@ function getComponentMetadata(type: ComponentType, hardware: ComponentHardware):
 export function transformErrorsForModal(
   errors: MinerError[],
   name: (component: ComponentRef) => string,
-  onErrorClick?: (component: ComponentRef) => void,
+  onErrorClick?: (component: ComponentRef, error: MinerError) => void,
   now = Date.now(),
 ): ErrorData[] {
   return errors.map((error) => ({
     componentName: error.component ? name(error.component) : isPlantAlarmError(error) ? "Container alarm" : "Miner",
     message: psuFaultMessage(error, now),
     timestamp: error.timestampMs === undefined ? undefined : error.timestampMs / 1000,
-    onClick: error.component && onErrorClick ? () => onErrorClick(error.component!) : undefined,
+    onClick: error.component && onErrorClick ? () => onErrorClick(error.component!, error) : undefined,
   }));
 }
 

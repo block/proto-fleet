@@ -16,6 +16,8 @@
 global: &global
   - .github/path-filters.yml
   - .github/workflows/pr-gate.yml
+  # Each job runs the action versions that this lockfile pins.
+  - .github/workflows/actions.lock
   - .github/actions/hermit-setup/**
   - bin/**
   - hermit-packages/**
@@ -206,6 +208,7 @@ developer_workflows:
   - .github/actions/**
   - .github/path-filters.yml
   - .github/review-policy.json
+  - .github/scripts/testmo/**
   - .github/workflows/**
   - "**/AGENTS.md"
   - CLAUDE.md
@@ -215,8 +218,15 @@ developer_workflows:
   - lefthook.yml
   - scripts/check-changed.sh
   - scripts/check-changed_test.sh
+  - scripts/test-db.sh
   # scripts/check-changed_test.sh renders the fleetnode UI-test Compose overlay.
   - server/docker-compose*.yaml
+
+# Only scheduled E2E runs submit reports. Check the CLI in Developer Workflow Tests.
+testmo:
+  - .github/scripts/testmo/**
+  - .github/workflows/protofleet-e2e-tests.yml
+  - .github/workflows/protoos-e2e-tests.yml
 
 # Files that the E2E images and client bundles do not contain. The Go compiler
 # and .dockerignore leave out tests and Markdown. The client bundle leaves out

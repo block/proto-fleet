@@ -60,6 +60,8 @@ interface ModalProps {
   /** Preserve scroll separately for each step of an in-modal navigation flow. */
   navigationKey?: string;
   fixedFooter?: ReactNode;
+  /** Play the slide-up entrance. Off when the modal is the page surface that a host already animated. */
+  animateIn?: boolean;
 }
 
 const Modal = ({
@@ -92,6 +94,7 @@ const Modal = ({
   initialFocus = "firstControl",
   navigationKey,
   fixedFooter,
+  animateIn = true,
 }: ModalProps) => {
   const [isTitleCollapsed, setIsTitleCollapsed] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -184,6 +187,7 @@ const Modal = ({
       >
         <motion.div
           {...slideUpAnimation}
+          initial={animateIn ? slideUpAnimation.initial : false}
           className={clsx(
             "relative p-6",
             {

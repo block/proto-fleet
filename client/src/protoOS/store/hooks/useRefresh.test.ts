@@ -1,0 +1,92 @@
+import { renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, type Mock, test, vi } from "vitest";
+import useMinerStore from "../useMinerStore";
+import { useRefresh } from "./useRefresh";
+import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
+
+const mockRefreshToken = vi.fn();
+const mockSetAuthTokens = vi.fn();
+
+vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
+  useMinerHosting: vi.fn(),
+}));
+
+vi.mock("../useMinerStore", () => ({
+  default: Object.assign(
+    vi.fn((selector: (state: unknown) => unknown) => selector({ auth: { setAuthTokens: mockSetAuthTokens } })),
+    { getState: vi.fn() },
+  ),
+}));
+
+describe("useRefresh", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+
+    (useMinerHosting as Mock).mockReturnValue({
+      adapter: {
+        refreshAccessToken: mockRefreshToken,
+      },
+    });
+    (useMinerStore.getState as Mock).mockReturnValue({
+      auth: {
+        session: {
+          mode: "bearer",
+          status: "authenticated",
+          accessToken: { value: "stale-access", expiresAtMs: new Date("2026-01-01T00:00:00Z").getTime() },
+          refreshToken: { value: "latest-refresh", expiresAtMs: new Date("2026-01-02T00:00:00Z").getTime() },
+        },
+      },
+    });
+  });
+
+  test("merges the refreshed access token with the latest store auth tokens", async () => {
+    mockRefreshToken.mockResolvedValue({
+      accessToken: "new-access-token",
+    });
+
+    const { result } = renderHook(() => useRefresh());
+
+    await result.current({
+      refreshToken: "latest-refresh",
+    });
+
+    expect(mockRefreshToken).toHaveBeenCalledWith("latest-refresh");
+    expect(mockSetAuthTokens).toHaveBeenCalledWith({
+      accessToken: {
+        value: "new-access-token",
+        expiry: expect.any(Date),
+      },
+      refreshToken: {
+        value: "latest-refresh",
+        expiry: new Date("2026-01-02T00:00:00Z"),
+      },
+    });
+  });
+
+  test("drops a stale response when the store's refresh token changed mid-flight", async () => {
+    // Session A fires /auth/refresh with refresh token "stale-refresh". While
+    // that request is in flight, the user logs out + back in as B, and the
+    // store now holds "latest-refresh". A's response must not overwrite B's
+    // access token — otherwise the session ends up with B's refresh token
+    // and A's access token.
+    mockRefreshToken.mockResolvedValue({
+      accessToken: "session-a-access-token",
+    });
+    const onSuccess = vi.fn();
+    const onError = vi.fn();
+
+    const { result } = renderHook(() => useRefresh());
+
+    await result.current({
+      refreshToken: "stale-refresh",
+      onSuccess,
+      onError,
+    });
+
+    expect(mockSetAuthTokens).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+    // onError must still fire. Then each caller of the shared refresh request
+    // gets a failure. The status is not a 401, so useAuthErrors does not log out.
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ status: 0 }));
+  });
+});

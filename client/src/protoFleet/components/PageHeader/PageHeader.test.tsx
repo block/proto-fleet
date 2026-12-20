@@ -10,6 +10,7 @@ import { SiteSchema, type SiteWithCounts, SiteWithCountsSchema } from "@/protoFl
 import type { ScheduleListItem } from "@/protoFleet/api/useScheduleApi";
 import type { ActiveAlertGroup } from "@/protoFleet/features/alerts/types";
 import { activeRigRollout } from "@/protoFleet/features/settings/components/ReleaseChannels/ReleaseChannels.fixtures";
+import { siteFilterFromActive } from "@/protoFleet/routing/siteFilter";
 import { SiteScopeProvider } from "@/protoFleet/routing/siteScope";
 import { useHasPermission } from "@/protoFleet/store";
 import { DEFAULT_ACTIVE_SITE } from "@/protoFleet/store/types/activeSite";
@@ -167,6 +168,50 @@ describe("PageHeader", () => {
     useFleetStore.setState((state) => {
       state.ui.activeSite = DEFAULT_ACTIVE_SITE;
     });
+  });
+
+  it.each(["/settings/network", "/settings/schedules"])(
+    "clears a deleted site selection with an empty header on %s",
+    (path) => {
+      mockUseWindowDimensions.mockReturnValue({ isPhone: false, isDesktop: true });
+      useFleetStore.getState().ui.setActiveSite({ kind: "site", id: "99", slug: "deleted" });
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <PageHeader schedulePillData={createSchedulePillData()} />
+        </MemoryRouter>,
+      );
+      expect(screen.queryByTestId("page-header-content")).not.toBeInTheDocument();
+      expect(useFleetStore.getState().ui.activeSite).toEqual(DEFAULT_ACTIVE_SITE);
+      expect(siteFilterFromActive(useFleetStore.getState().ui.activeSite)).toEqual({
+        siteIds: [],
+        includeUnassigned: false,
+      });
+    },
+  );
+
+  it.each(["loading", "error", "permission denied"])("preserves the saved site when the catalog is %s", (state) => {
+    mockUseWindowDimensions.mockReturnValue({ isPhone: false, isDesktop: true });
+    if (state === "loading") sitesCtx.current.sites = undefined;
+    if (state === "error") sitesCtx.current.sitesError = "Sites unavailable";
+    if (state === "permission denied") vi.mocked(useHasPermission).mockReturnValue(false);
+    const selectedSite = { kind: "site", id: "99", slug: "saved" } as const;
+    useFleetStore.getState().ui.setActiveSite(selectedSite);
+    render(
+      <MemoryRouter initialEntries={["/settings/network"]}>
+        <PageHeader schedulePillData={createSchedulePillData()} />
+      </MemoryRouter>,
+    );
+    expect(useFleetStore.getState().ui.activeSite).toEqual(selectedSite);
+  });
+
+  it("omits the empty desktop header row", () => {
+    mockUseWindowDimensions.mockReturnValue({ isPhone: false, isDesktop: true });
+    render(
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <PageHeader schedulePillData={createSchedulePillData()} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByTestId("page-header-content")).not.toBeInTheDocument();
   });
 
   it.each([{ isPhone: true }, { isPhone: false, isTablet: true }, { isPhone: false, isLaptop: true }])(
@@ -441,6 +486,7 @@ describe("PageHeader", () => {
     );
 
     expect(screen.queryByText(/Active alerts pill/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("page-header-content")).not.toBeInTheDocument();
     expect(screen.getByText("Instances of Miner Offline")).toBeInTheDocument();
   });
 

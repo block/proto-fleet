@@ -314,6 +314,7 @@ type Querier interface {
 	ClaimHostedReportQueueNotification(ctx context.Context, arg ClaimHostedReportQueueNotificationParams) (HostedReportQueue, error)
 	ClaimMessageForProcessing(ctx context.Context, id int64) (sql.Result, error)
 	ClaimPoolConfigurationTarget(ctx context.Context, arg ClaimPoolConfigurationTargetParams) (int32, error)
+	ClaimPoolReadbackControllers(ctx context.Context) ([]int64, error)
 	// The reaper and a late worker share the dequeued retry count. Count the
 	// reaped failure once so only one transaction requests reconciliation.
 	ClaimReapedRigConfigRetry(ctx context.Context, arg ClaimReapedRigConfigRetryParams) (int64, error)
@@ -617,6 +618,7 @@ type Querier interface {
 	// A ready active pair must hand off before cleanup, even if the standby is
 	// disconnected or readiness changed after the revocation decision.
 	DeleteFleetNodeHAPairForNode(ctx context.Context, arg DeleteFleetNodeHAPairForNodeParams) (int64, error)
+	DeleteHashboardReadback(ctx context.Context, installationID int64) error
 	DeleteHostedAccountSites(ctx context.Context, arg DeleteHostedAccountSitesParams) error
 	DeleteMinerCredentialsByDeviceIDAndOrgID(ctx context.Context, arg DeleteMinerCredentialsByDeviceIDAndOrgIDParams) (int64, error)
 	// Deletes miner credentials for devices that are being removed from the fleet.
@@ -757,6 +759,7 @@ type Querier interface {
 	FinishPoolConfigurationTarget(ctx context.Context, arg FinishPoolConfigurationTargetParams) (int64, error)
 	FinishPoolGroupAttempt(ctx context.Context, arg FinishPoolGroupAttemptParams) error
 	FinishPoolLifecycleTransition(ctx context.Context, arg FinishPoolLifecycleTransitionParams) (int64, error)
+	FinishPoolReadbackController(ctx context.Context, arg FinishPoolReadbackControllerParams) error
 	FinishPoolRemoval(ctx context.Context, arg FinishPoolRemovalParams) (int64, error)
 	FinishTerminalCommandBatches(ctx context.Context, finishLimit int32) (int64, error)
 	FleetNodeInHAPair(ctx context.Context, arg FleetNodeInHAPairParams) (bool, error)
@@ -778,9 +781,8 @@ type Querier interface {
 	GetAccountTicketAccess(ctx context.Context, arg GetAccountTicketAccessParams) (GetAccountTicketAccessRow, error)
 	GetActiveFirmwareRolloutForPair(ctx context.Context, arg GetActiveFirmwareRolloutForPairParams) (FirmwareRollout, error)
 	GetActiveSchedules(ctx context.Context) ([]Schedule, error)
-	// Organization user management must not target customer-only affiliations.
-	// Lock organization first to serialize account/role mutations, but allow the
-	// key-share locks needed by concurrent affiliation/session foreign keys.
+	// The caller holds locks on the active organization, user, and affiliation.
+	// Lock the role to confirm the affiliation is eligible for user management.
 	GetActiveUserRoleNameForUpdate(ctx context.Context, arg GetActiveUserRoleNameForUpdateParams) (string, error)
 	// Returns prior + target site_id for devices being added to a rack
 	// where they differ. Empty for racks without a stamped site.
@@ -1029,6 +1031,7 @@ type Querier interface {
 	GetHashboardInstallations(ctx context.Context, arg GetHashboardInstallationsParams) ([]GetHashboardInstallationsRow, error)
 	GetHashboardMetricWatermarks(ctx context.Context, boardIds []int64) ([]GetHashboardMetricWatermarksRow, error)
 	GetHashboardObservations(ctx context.Context, arg GetHashboardObservationsParams) ([]HashboardObservation, error)
+	GetHashboardReadback(ctx context.Context, arg GetHashboardReadbackParams) (PoolHashboardReadback, error)
 	// Resolve once per page; services bind the result to the cursor and pass that
 	// same value into the data query so crossing a cutoff mid-request cannot switch tiers.
 	GetHistoryResolution(ctx context.Context, arg GetHistoryResolutionParams) (int32, error)
@@ -1076,6 +1079,8 @@ type Querier interface {
 	// history independently of wall-clock corrections.
 	GetLatestFirmwareRolloutForPair(ctx context.Context, arg GetLatestFirmwareRolloutForPairParams) (FirmwareRollout, error)
 	GetLatestFleetMetricRollupBucket(ctx context.Context) (time.Time, error)
+	GetLiveRecoveryAttemptDevice(ctx context.Context, arg GetLiveRecoveryAttemptDeviceParams) (int64, error)
+	GetLiveRecoveryDevice(ctx context.Context, arg GetLiveRecoveryDeviceParams) (GetLiveRecoveryDeviceRow, error)
 	GetMQTTSourceConfigByOrg(ctx context.Context, arg GetMQTTSourceConfigByOrgParams) (CurtailmentMqttSourceConfig, error)
 	GetMQTTSourceStateByID(ctx context.Context, sourceConfigID int64) (CurtailmentMqttSourceState, error)
 	GetMaxPriority(ctx context.Context, orgID int64) (int32, error)
@@ -1105,6 +1110,8 @@ type Querier interface {
 	// DISTINCT ON keeps one state per device per bucket so summed counts always
 	// equal a real fleet size regardless of snapshot alignment within the bucket.
 	GetMinerStateSnapshots(ctx context.Context, arg GetMinerStateSnapshotsParams) ([]GetMinerStateSnapshotsRow, error)
+	// Check all saved steps because a revision conflict can clear the current step.
+	GetMiningGroupActivationDeadline(ctx context.Context, attemptID uuid.UUID) (GetMiningGroupActivationDeadlineRow, error)
 	GetMiningGroupBoards(ctx context.Context, arg GetMiningGroupBoardsParams) ([]GetMiningGroupBoardsRow, error)
 	// The caller holds organization admission and the device fence. Keep queued
 	// policy separate from physical attempts: recalling the final board does not
@@ -1139,23 +1146,8 @@ type Querier interface {
 	// Returns hourly status aggregates for the current devices in an org.
 	GetOrgDeviceStatusHourlyAggregates(ctx context.Context, arg GetOrgDeviceStatusHourlyAggregatesParams) ([]DeviceStatusHourly, error)
 	GetOrgFleetMetricRollups(ctx context.Context, arg GetOrgFleetMetricRollupsParams) ([]GetOrgFleetMetricRollupsRow, error)
-	// Returns the user's live org-scope assignment_id, role_id, and the role's
-	// builtin_key in one round-trip. Takes FOR UPDATE on both the assignment
-	// row and the user row so concurrent UpdateUserRole / DeactivateUser
-	// calls on the same target serialize correctly:
-	//
-	//   - Two UpdateUserRole calls on the same user contend on uor; the
-	//     second sees the first's swap and either sees a different current
-	//     role or, if the prior swap soft-deleted the assignment, gets
-	//     ErrNoRows.
-	//   - UpdateUserRole vs DeactivateUser contend on the user row. Without
-	//     the user lock, a DeactivateUser that commits between the caller's
-	//     pre-tx GetUserByExternalID and this read would leave the assignment
-	//     row live (DeactivateUser only touches "user", not uor), so the
-	//     swap would proceed against a soft-deleted user and leave stale
-	//     authz state. Joining "user" with deleted_at IS NULL and locking
-	//     it forces the swap to surface ErrNoRows once the deactivation
-	//     commits.
+	// Lock the active user before the assignment. A role replacement that waits
+	// for deactivation then returns no rows.
 	GetOrgScopeAssignmentForUser(ctx context.Context, arg GetOrgScopeAssignmentForUserParams) (GetOrgScopeAssignmentForUserRow, error)
 	GetOrganizationByID(ctx context.Context, id int64) (Organization, error)
 	GetOrganizationByName(ctx context.Context, name string) (Organization, error)
@@ -1203,6 +1195,11 @@ type Querier interface {
 	GetPoolGroupSnapshot(ctx context.Context, arg GetPoolGroupSnapshotParams) (PoolConfigurationGroupSnapshot, error)
 	GetPoolLifecycleAllocation(ctx context.Context, arg GetPoolLifecycleAllocationParams) (GetPoolLifecycleAllocationRow, error)
 	GetPoolLifecycleTransition(ctx context.Context, transitionID uuid.UUID) (GetPoolLifecycleTransitionRow, error)
+	GetPoolOperationKey(ctx context.Context, arg GetPoolOperationKeyParams) (sql.NullInt64, error)
+	GetPoolReadbackController(ctx context.Context, id int64) (int64, error)
+	// Include assignment/work changes and newer evidence publications even when
+	// the physical binding is unchanged. A delayed read cannot replace a newer check.
+	GetPoolReadbackSnapshot(ctx context.Context, deviceID int64) (json.RawMessage, error)
 	// Removal-specific preflight is stored in the shared immutable review target.
 	// The operation and target records own execution, progress and recovery.
 	GetPoolRemoval(ctx context.Context, arg GetPoolRemovalParams) (GetPoolRemovalRow, error)
@@ -1241,6 +1238,32 @@ type Querier interface {
 	GetRepairTicketForUpdate(ctx context.Context, arg GetRepairTicketForUpdateParams) (GetRepairTicketForUpdateRow, error)
 	GetRepairTicketIDByIdempotencyKey(ctx context.Context, arg GetRepairTicketIDByIdempotencyKeyParams) (GetRepairTicketIDByIdempotencyKeyRow, error)
 	GetRepairTicketMetadata(ctx context.Context, arg GetRepairTicketMetadataParams) ([]GetRepairTicketMetadataRow, error)
+	// The configuration the outgoing board is currently running, read before the
+	// replacement clears its allocation. A suggested replacement exists only for a
+	// vanished board, and when inventory closes that board's installation it also
+	// retires its pool assignment (hashboards.go RetirePoolConfigurationEquipmentAssignments),
+	// so the current configuration is usually already retired by confirmation time.
+	// Match the live assignment, or a retired one that inventory retired no earlier
+	// than it closed the installation: the installation's removed_at is stamped with
+	// the earlier observation time and the retirement with a later clock_timestamp(),
+	// so retired_at >= removed_at identifies the ingestion that closed this board and
+	// excludes an assignment retired earlier by a reallocation to a different owner.
+	// Empty when the board carried no configuration, so the incoming board keeps the
+	// owner default the allocation trigger enqueues.
+	// Scope the configuration to the incoming board's owner (owner_account_id, the
+	// account the replacement enqueues the transition under). A retired assignment
+	// can outlive an ownership change the recall never stamped onto it -- e.g. a
+	// subclient board that vanished, then the parent recalled its allocation before
+	// the host confirmed -- leaving a configuration owned by a different account.
+	// Inheriting that one would enqueue a transition the pool worker cannot apply
+	// (GetPoolConfigurationRevision requires the configuration belong to the current
+	// owner), so match ownership the same way and fall back to the owner default.
+	// Resolve the board's single latest installation first, then read only its
+	// assignment. A board that vanished and returned has a newer installation; if the
+	// board was explicitly unassigned since, that latest installation has no eligible
+	// assignment and nothing is inherited. Scanning every historical installation
+	// would otherwise resurrect an obsolete configuration from a superseded one.
+	GetReplacedHashboardPoolConfiguration(ctx context.Context, arg GetReplacedHashboardPoolConfigurationParams) (GetReplacedHashboardPoolConfigurationRow, error)
 	GetReportingAuthority(ctx context.Context, arg GetReportingAuthorityParams) (HostedReportingAuthority, error)
 	GetReportingFact(ctx context.Context, arg GetReportingFactParams) (HostedReportingFact, error)
 	GetReportingFactPayloads(ctx context.Context, arg GetReportingFactPayloadsParams) ([]GetReportingFactPayloadsRow, error)
@@ -1314,6 +1337,7 @@ type Querier interface {
 	HasDetachedPoolGroupIntents(ctx context.Context, arg HasDetachedPoolGroupIntentsParams) (bool, error)
 	HasDueTelemetrySeedRecovery(ctx context.Context) (bool, error)
 	HasHostedAccountHostAuthority(ctx context.Context, arg HasHostedAccountHostAuthorityParams) (bool, error)
+	HasInvalidHashboardReadback(ctx context.Context, arg HasInvalidHashboardReadbackParams) (bool, error)
 	HasIssuedHostedOriginalReport(ctx context.Context, arg HasIssuedHostedOriginalReportParams) (bool, error)
 	HasPendingActivationPoolTarget(ctx context.Context, arg HasPendingActivationPoolTargetParams) (bool, error)
 	HasPendingContainerCommand(ctx context.Context, arg HasPendingContainerCommandParams) (bool, error)
@@ -1413,6 +1437,11 @@ type Querier interface {
 	InsertRepairTicketOpeningAudience(ctx context.Context, arg InsertRepairTicketOpeningAudienceParams) error
 	InsertRepairTicketOpeningTarget(ctx context.Context, arg InsertRepairTicketOpeningTargetParams) error
 	InsertRepairTicketPart(ctx context.Context, arg InsertRepairTicketPartParams) error
+	// Retire only unfinished apply targets linked to the selected resolved attempt.
+	InterruptRecoveredPoolApply(ctx context.Context, attemptID uuid.UUID) error
+	// Only retire the selected attempt's queue entry. The worker's PROCESSING guard
+	// prevents late completion from replacing this interrupted result.
+	InterruptRecoveredProcessingCommand(ctx context.Context, attemptID uuid.UUID) error
 	InventoryPartExistsBySiteAndName(ctx context.Context, arg InventoryPartExistsBySiteAndNameParams) (bool, error)
 	// Team and customer account invitations share one code namespace, so public
 	// redemption resolves each code to exactly one invitation.
@@ -1422,6 +1451,10 @@ type Querier interface {
 	IsDeletionUnpairIdentityCurrent(ctx context.Context, arg IsDeletionUnpairIdentityCurrentParams) (bool, error)
 	IsDeviceWriteFenceDrained(ctx context.Context, arg IsDeviceWriteFenceDrainedParams) (bool, error)
 	IsFleetNodeHAStandby(ctx context.Context, arg IsFleetNodeHAStandbyParams) (bool, error)
+	// PSU samples belong to the module, at their own time rather than the board frame time.
+	IsHostedAccountModuleSampleAuthorized(ctx context.Context, arg IsHostedAccountModuleSampleAuthorizedParams) (bool, error)
+	// Filter by identity and status before the retirement join so the existence
+	// check can use the partial identity index even when no attempt matches.
 	IsRetiredDeviceWriteDrained(ctx context.Context, identityKeys []string) (bool, error)
 	IssueHostedReport(ctx context.Context, arg IssueHostedReportParams) (HostedReport, error)
 	LatestIssuedHostedReport(ctx context.Context, arg LatestIssuedHostedReportParams) (HostedReport, error)
@@ -1475,6 +1508,11 @@ type Querier interface {
 	// Across all orgs; drives the enforcement loop. Carries the channel's live
 	// offline budget, which governs every active rollout of the channel.
 	ListActiveFirmwareRollouts(ctx context.Context) ([]ListActiveFirmwareRolloutsRow, error)
+	// The subset of the given allocated boards still classified as an open allocation
+	// discrepancy. Confirming a reviewed discrepancy re-checks membership under the
+	// inventory locks: a board absent here has been resolved by newer inventory (it
+	// reappeared in its slot), so its suggested replacement must no longer transfer.
+	ListActiveHashboardDiscrepancyBoards(ctx context.Context, arg ListActiveHashboardDiscrepancyBoardsParams) ([]int64, error)
 	ListActiveMiningGroupDeactivations(ctx context.Context, dollar_1 []int64) ([]int64, error)
 	// Firing alerts rolled up per rule, worst blast radius first. (alert_name, rule_group) is rule identity: Grafana
 	// keeps titles unique per folder and a rule_group label maps to one folder, so a title repeats only across labels.
@@ -1629,6 +1667,7 @@ type Querier interface {
 	ListDeviceSetMembersPaginatedAfter(ctx context.Context, arg ListDeviceSetMembersPaginatedAfterParams) ([]ListDeviceSetMembersPaginatedAfterRow, error)
 	ListDeviceSetMembersPaginatedFiltered(ctx context.Context, arg ListDeviceSetMembersPaginatedFilteredParams) ([]ListDeviceSetMembersPaginatedFilteredRow, error)
 	ListDeviceSetMembersPaginatedFilteredAfter(ctx context.Context, arg ListDeviceSetMembersPaginatedFilteredAfterParams) ([]ListDeviceSetMembersPaginatedFilteredAfterRow, error)
+	ListDeviceWriteAttemptsForQueueMessage(ctx context.Context, queueMessageID sql.NullInt64) ([]DeviceWriteAttempt, error)
 	ListDeviceWriteRecoveryCandidates(ctx context.Context, arg ListDeviceWriteRecoveryCandidatesParams) ([]DeviceWriteAttempt, error)
 	// Of the given devices, the containers whose channel sets a controller software
 	// target for their pair that they do not report. The rollout engine holds
@@ -1666,33 +1705,6 @@ type Querier interface {
 	// with this narrowing rule: site-scope assignment overrides the
 	// org grant at that site; site-scope absence falls back to org-scope.
 	ListEffectivePermissionsForUser(ctx context.Context, arg ListEffectivePermissionsForUserParams) ([]ListEffectivePermissionsForUserRow, error)
-	// Reporting rechecks may overlap while still excluding assignment revocation,
-	// user deactivation and role-permission edits until the report commits.
-	ListEffectivePermissionsForUserForShare(ctx context.Context, arg ListEffectivePermissionsForUserForShareParams) ([]ListEffectivePermissionsForUserForShareRow, error)
-	// Race-safety variant of ListEffectivePermissionsForUser. Same join
-	// shape, same row order, same narrowing semantics — but takes
-	// FOR NO KEY UPDATE on every row whose mutation can revoke the caller's
-	// effective permissions: the assignment row (uor), the caller's user
-	// row (u), and the caller's role row (r). Concurrent:
-	//
-	//   - UnassignRole / DeleteCustomRole (target = caller's role)
-	//       blocks on uor / r
-	//   - DeactivateUser (caller)
-	//       blocks on u
-	//   - UpdateCustomRole (target = caller's role, edits role_permission)
-	//       blocks on r — getRoleInOrg's read inside the mutation tx then
-	//       sees our lock and waits, so the role_permission delete/insert
-	//       can't interleave between our recheck and our commit
-	//
-	// The LEFT JOIN sides (role_permission, permission) cannot participate
-	// in row locking because they may have no matching row for a
-	// zero-permission assignment. We accept that role_permission edits
-	// via paths other than UpdateCustomRole (none exist today) would race
-	// this check; the practical lock graph through the existing surfaces
-	// is closed.
-	//
-	// The non-locking sibling's LEFT JOIN narrowing rule still applies.
-	ListEffectivePermissionsForUserForUpdate(ctx context.Context, arg ListEffectivePermissionsForUserForUpdateParams) ([]ListEffectivePermissionsForUserForUpdateRow, error)
 	// System-scope (no org filter); reconciler-only fast-path confirmation read.
 	// MUST NOT be exposed through any RPC handler.
 	//
@@ -1806,8 +1818,12 @@ type Querier interface {
 	ListHashboardHistory(ctx context.Context, arg ListHashboardHistoryParams) ([]ListHashboardHistoryRow, error)
 	ListHashboardModules(ctx context.Context, deviceID int64) ([]ListHashboardModulesRow, error)
 	ListHashboardPoolIntents(ctx context.Context, arg ListHashboardPoolIntentsParams) ([]HashboardPoolIntent, error)
+	ListHashboardReadbacks(ctx context.Context, arg ListHashboardReadbacksParams) ([]ListHashboardReadbacksRow, error)
 	ListHostMiningGroupPoolRevisions(ctx context.Context, organizationID int64) ([]HostedAccountPoolRevision, error)
 	ListHostReportingAccounts(ctx context.Context, arg ListHostReportingAccountsParams) ([]ListHostReportingAccountsRow, error)
+	// Host-only review rows, classified identically to the per-client counts. Labels
+	// and candidate container information are operator-facing and resolved here.
+	ListHostedAccountAllocationDiscrepancies(ctx context.Context, arg ListHostedAccountAllocationDiscrepanciesParams) ([]ListHostedAccountAllocationDiscrepanciesRow, error)
 	ListHostedAccountAncestorGrants(ctx context.Context, arg ListHostedAccountAncestorGrantsParams) ([]HostedAccountAncestorGrant, error)
 	ListHostedAccountAssetChildren(ctx context.Context, arg ListHostedAccountAssetChildrenParams) ([]ListHostedAccountAssetChildrenRow, error)
 	// Only physical metadata is projected, so telemetry values are not fetched.
@@ -1834,6 +1850,13 @@ type Querier interface {
 	ListHostedAccountMiningAssetPage(ctx context.Context, arg ListHostedAccountMiningAssetPageParams) ([]ListHostedAccountMiningAssetPageRow, error)
 	// Include retained assignments even after retirement or policy changes.
 	ListHostedAccountMiningAssets(ctx context.Context, arg ListHostedAccountMiningAssetsParams) ([]ListHostedAccountMiningAssetsRow, error)
+	// One row per board position. Board columns are set only for a current board
+	// that the account holds (any board for the host root). Each reading, state and
+	// issue must fit wholly within that board's allocation window and site.
+	ListHostedAccountModuleBoards(ctx context.Context, arg ListHostedAccountModuleBoardsParams) ([]ListHostedAccountModuleBoardsRow, error)
+	// Current PSU and module issues. The module branch of the source check needs
+	// every current board of the module in this owner's allocation window.
+	ListHostedAccountModuleIssues(ctx context.Context, arg ListHostedAccountModuleIssuesParams) ([]ListHostedAccountModuleIssuesRow, error)
 	ListHostedAccountPools(ctx context.Context, arg ListHostedAccountPoolsParams) ([]ListHostedAccountPoolsRow, error)
 	// Share interval-level physical-site authority with raw reads, then preserve
 	// independent sums/counts and source windows before combining assets.
@@ -1893,6 +1916,7 @@ type Querier interface {
 	ListInfrastructureDevicesByOrg(ctx context.Context, arg ListInfrastructureDevicesByOrgParams) ([]ListInfrastructureDevicesByOrgRow, error)
 	ListInventoryParts(ctx context.Context, arg ListInventoryPartsParams) ([]ListInventoryPartsRow, error)
 	ListLegacyHashboardPoolAdoptions(ctx context.Context, organizationID int64) ([]ListLegacyHashboardPoolAdoptionsRow, error)
+	ListLiveRecoveryCandidates(ctx context.Context, arg ListLiveRecoveryCandidatesParams) ([]ListLiveRecoveryCandidatesRow, error)
 	ListMQTTSourceConfigsByOrg(ctx context.Context, organizationID int64) ([]CurtailmentMqttSourceConfig, error)
 	ListMQTTSourceStatesByOrg(ctx context.Context, organizationID int64) ([]CurtailmentMqttSourceState, error)
 	// Sources (enabled or not) whose automation started a curtailment event that
@@ -1976,6 +2000,17 @@ type Querier interface {
 	ListPoolGroupIntents(ctx context.Context, arg ListPoolGroupIntentsParams) ([]ListPoolGroupIntentsRow, error)
 	ListPoolGroupWork(ctx context.Context, arg ListPoolGroupWorkParams) ([]ListPoolGroupWorkRow, error)
 	ListPoolImportControllerBindings(ctx context.Context, organizationID int64) ([]ListPoolImportControllerBindingsRow, error)
+	// Missing membership is not proof of emptiness. Require all three slots from
+	// complete current inventory and reject empty slots that retain an installation.
+	ListPoolLifecycleModuleInventory(ctx context.Context, arg ListPoolLifecycleModuleInventoryParams) ([]ListPoolLifecycleModuleInventoryRow, error)
+	ListPoolReadbackAdoptedSlots(ctx context.Context, arg ListPoolReadbackAdoptedSlotsParams) ([]ListPoolReadbackAdoptedSlotsRow, error)
+	ListPoolReadbackAssignments(ctx context.Context, arg ListPoolReadbackAssignmentsParams) ([]ListPoolReadbackAssignmentsRow, error)
+	ListPoolReadbackBoundaries(ctx context.Context, deviceID int64) ([]ListPoolReadbackBoundariesRow, error)
+	ListPoolReadbackInstallations(ctx context.Context, deviceID int64) ([]int64, error)
+	ListPoolReadbackRevisions(ctx context.Context, arg ListPoolReadbackRevisionsParams) ([]PoolConfigurationRevision, error)
+	ListPoolReadbackRuntimes(ctx context.Context, arg ListPoolReadbackRuntimesParams) ([]ListPoolReadbackRuntimesRow, error)
+	// Load expected settings once per authorized controller, including frozen adoption.
+	ListPoolReadbackSlots(ctx context.Context, arg ListPoolReadbackSlotsParams) ([]ListPoolReadbackSlotsRow, error)
 	ListPoolSelectionBoards(ctx context.Context, arg ListPoolSelectionBoardsParams) ([]ListPoolSelectionBoardsRow, error)
 	ListPoolSelectionModules(ctx context.Context, arg ListPoolSelectionModulesParams) ([]ListPoolSelectionModulesRow, error)
 	ListPools(ctx context.Context, orgID int64) ([]Pool, error)
@@ -2312,6 +2347,8 @@ type Querier interface {
 	LockEndpointDiscovery(ctx context.Context, lockKey string) error
 	// Pairing locks device rows before writing their discovered inventory.
 	LockEndpointDiscoveryDevices(ctx context.Context, arg LockEndpointDiscoveryDevicesParams) ([]int64, error)
+	// Serialize firmware bookkeeping with recovery and queue completion.
+	LockFirmwareStatusCommand(ctx context.Context, id int64) (QueueStatusEnum, error)
 	LockFleetNodeByID(ctx context.Context, arg LockFleetNodeByIDParams) (LockFleetNodeByIDRow, error)
 	// Teardown follows dispatch's device-before-child order and retains routing
 	// children until any admitted physical call has actually returned.
@@ -2363,6 +2400,9 @@ type Querier interface {
 	LockInvitationTokenHash(ctx context.Context, tokenHash string) error
 	// A maintenance import must also exclude new rows from the legacy library.
 	LockLegacyPoolLibraryForImport(ctx context.Context) error
+	// The caller holds the organization pool lock, device fence and exact attempt.
+	// Lock dependent records so preview comparison and apply see the same state.
+	LockLiveRecoveryEffects(ctx context.Context, arg LockLiveRecoveryEffectsParams) ([]LockLiveRecoveryEffectsRow, error)
 	LockMaintenanceBuildingForTicket(ctx context.Context, arg LockMaintenanceBuildingForTicketParams) (int64, error)
 	LockMaintenanceMinerForTicket(ctx context.Context, arg LockMaintenanceMinerForTicketParams) (int64, error)
 	LockMaintenanceModelDevice(ctx context.Context, arg LockMaintenanceModelDeviceParams) (int64, error)
@@ -2387,6 +2427,18 @@ type Querier interface {
 	LockMinerBindingPairing(ctx context.Context, deviceID int64) ([]int64, error)
 	LockMinerBindingRoutes(ctx context.Context, deviceID int64) ([]int64, error)
 	LockMiningGroupState(ctx context.Context, arg LockMiningGroupStateParams) (ContainerMiningGroupState, error)
+	// Same lock order as the update check, with compatible reader locks.
+	LockPermissionAssignmentsForShare(ctx context.Context, arg LockPermissionAssignmentsForShareParams) ([]int64, error)
+	// After locking the user, lock assignments by ID, then roles by ID.
+	// The ARRAY subquery consumes all assignment locks before the role scan
+	// can take locks. Role order must not depend on who was assigned first.
+	// These locks protect the assignment from revocation and the role's
+	// permission rows from edits until the surrounding transaction ends.
+	LockPermissionAssignmentsForUpdate(ctx context.Context, arg LockPermissionAssignmentsForUpdateParams) ([]int64, error)
+	LockPermissionUserForShare(ctx context.Context, arg LockPermissionUserForShareParams) (int64, error)
+	// Both permission checks start at the user row, matching callers that
+	// already hold a user lock. KEY SHARE from foreign keys can still proceed.
+	LockPermissionUserForUpdate(ctx context.Context, arg LockPermissionUserForUpdateParams) (int64, error)
 	LockPoolAssignmentAdoptionSources(ctx context.Context) error
 	LockPoolConfiguration(ctx context.Context, arg LockPoolConfigurationParams) (PoolConfiguration, error)
 	// Preserve serialization without blocking foreign-key KEY SHARE admission.
@@ -2488,6 +2540,14 @@ type Querier interface {
 	// waits on the partial unique index and then inserts nothing.
 	OpenHashboardRepairObligationsForTicket(ctx context.Context, arg OpenHashboardRepairObligationsForTicketParams) error
 	OrganizationInvitationExists(ctx context.Context, tokenHash string) (bool, error)
+	// On replacement the ownership trigger has already enqueued the new owner's
+	// default configuration for the incoming board. Replace that with the outgoing
+	// board's configuration (captured before the allocation change) at its current
+	// revision: supersede the default transition and enqueue one citing the given
+	// configuration, copying owner/revision from the superseded row so it stays
+	// consistent. A no-op when the given configuration already matches the one the
+	// trigger enqueued.
+	OverrideReplacementHashboardPoolConfiguration(ctx context.Context, arg OverrideReplacementHashboardPoolConfigurationParams) error
 	// The parent lock also protects absence of a route during dispatch. A scalar
 	// lookup keeps a missing parent an insert error rather than a successful no-op.
 	PairDeviceToFleetNode(ctx context.Context, arg PairDeviceToFleetNodeParams) (int64, error)
@@ -2594,10 +2654,6 @@ type Querier interface {
 	// Late samples must not resurrect devices moved to UNPAIRED,
 	// AUTHENTICATION_NEEDED, PENDING, or FAILED by another flow.
 	ReconcileDefaultPasswordPairingStatusByIdentifier(ctx context.Context, arg ReconcileDefaultPasswordPairingStatusByIdentifierParams) (ReconcileDefaultPasswordPairingStatusByIdentifierRow, error)
-	// Keep accepted inventory even when physical admission or mode publication is
-	// busy. Match admission order: organization, fence, then mode state. Retain
-	// those locks through transfer, or defer replacement when any lock is busy.
-	ReconcileHostedHashboardReplacements(ctx context.Context, arg ReconcileHostedHashboardReplacementsParams) error
 	// Also retire intent left by earlier deletions or confirmed board removals.
 	// Board retirement is limited to unclaimed work. Retain physical attempts and
 	// completed history: supersession never establishes that a write has settled.
@@ -2648,6 +2704,7 @@ type Querier interface {
 	RegenerateHostedReport(ctx context.Context, arg RegenerateHostedReportParams) (HostedReport, error)
 	// Commit with the encrypted journal before any controller dispatch.
 	RegisterMiningGroupStep(ctx context.Context, arg RegisterMiningGroupStepParams) error
+	RegisterPoolReadbackControllers(ctx context.Context) error
 	// Re-includes miners that left the channel scope and came back. They keep
 	// their batch, order and baseline but must verify again: their firmware may
 	// have changed while they were out of scope.
@@ -2699,6 +2756,9 @@ type Querier interface {
 	// the changed set for activity site scope (#538). Equivalent affected-row
 	// count to the prior :execrows shape.
 	RemoveDevicesFromDeviceSet(ctx context.Context, arg RemoveDevicesFromDeviceSetParams) ([]string, error)
+	// Fleet owns the container display name. An empty name restores the generated
+	// name. The site condition binds the write to the site that was authorized.
+	RenameContainer(ctx context.Context, arg RenameContainerParams) (string, error)
 	RenameHostedAccount(ctx context.Context, arg RenameHostedAccountParams) error
 	RenewCurtailmentAutomationScheduleRevision(ctx context.Context, ruleID int64) error
 	RenewFleetRuntimeLease(ctx context.Context, arg RenewFleetRuntimeLeaseParams) (RenewFleetRuntimeLeaseRow, error)
@@ -2754,13 +2814,13 @@ type Querier interface {
 	// Resolve identity, membership, suspension, and ancestor ceilings in one snapshot.
 	ResolveHostedAccountMembership(ctx context.Context, arg ResolveHostedAccountMembershipParams) (ResolveHostedAccountMembershipRow, error)
 	ResolveInventorySiteByName(ctx context.Context, arg ResolveInventorySiteByNameParams) (int64, error)
-	// Assignment writes call this inside their transaction. Shared locks on the
-	// membership and user serialize with membership removal and user deactivation.
+	// Lock the active user before the organization affiliation, as user administration
+	// does. Keep both locks until the assignment transaction ends.
 	ResolveMaintenanceAssignee(ctx context.Context, arg ResolveMaintenanceAssigneeParams) (ResolveMaintenanceAssigneeRow, error)
 	ResolveMaintenanceLocationContext(ctx context.Context, arg ResolveMaintenanceLocationContextParams) (ResolveMaintenanceLocationContextRow, error)
 	ResolveMaintenanceMinerContext(ctx context.Context, arg ResolveMaintenanceMinerContextParams) (ResolveMaintenanceMinerContextRow, error)
 	ResolveMaintenanceMinerIdentifierByID(ctx context.Context, arg ResolveMaintenanceMinerIdentifierByIDParams) (string, error)
-	// Called only inside verified offline recovery, with the fence and attempt
+	// Called only inside audited operator recovery, with the fence and attempt
 	// locked. Retain the journal's step and bindings as evidence, but retire only
 	// the exact active workflow and its intent so later work cannot replay it.
 	ResolveRecoveredMiningGroupWorkflow(ctx context.Context, arg ResolveRecoveredMiningGroupWorkflowParams) error
@@ -2829,9 +2889,10 @@ type Querier interface {
 	RevokeSession(ctx context.Context, arg RevokeSessionParams) error
 	RewritePoolImportControllerBindings(ctx context.Context, arg RewritePoolImportControllerBindingsParams) error
 	RollbackTelemetryFreshnessSavepoint(ctx context.Context) error
+	SaveHashboardReadback(ctx context.Context, arg SaveHashboardReadbackParams) error
 	SaveMiningGroupDefaultReturn(ctx context.Context, arg SaveMiningGroupDefaultReturnParams) error
 	SaveMiningGroupState(ctx context.Context, arg SaveMiningGroupStateParams) error
-	SavePoolConfigurationObservation(ctx context.Context, arg SavePoolConfigurationObservationParams) error
+	SavePoolConfigurationObservation(ctx context.Context, arg SavePoolConfigurationObservationParams) (time.Time, error)
 	SavePoolConfigurationReviewResult(ctx context.Context, arg SavePoolConfigurationReviewResultParams) (int64, error)
 	// A successful RPC can still leave a blocked operation (including FAILED
 	// transfers). Only a successful reconciliation outcome resets the backoff.
@@ -2864,6 +2925,7 @@ type Querier interface {
 	// Explicitly replaces the commissioned OT allowlist. Empty text
 	// decommissions the site. Canonicalization happens in the sites domain.
 	SetInfrastructureControlSubnets(ctx context.Context, arg SetInfrastructureControlSubnetsParams) (string, error)
+	SetLiveRecoveryLockTimeout(ctx context.Context) error
 	// Contended advisory admission or fence creation must release the entire
 	// deletion batch promptly instead of holding shared identity stripes for I/O.
 	SetLocalDeviceDeletionLockTimeout(ctx context.Context) error
@@ -3106,9 +3168,8 @@ type Querier interface {
 	// them are unaffected.
 	UpdateCurtailmentTargetState(ctx context.Context, arg UpdateCurtailmentTargetStateParams) (int64, error)
 	// Renames a custom role. Locked to is_builtin = FALSE so no built-in
-	// row can be modified through this path; ADMIN and FIELD_TECH have
-	// their own per-org editor that goes through a different code path
-	// because their seed identity (builtin_key) must be preserved.
+	// row can be modified through this path. No RPC modifies a built-in
+	// role.
 	UpdateCustomRoleName(ctx context.Context, arg UpdateCustomRoleNameParams) error
 	UpdateDeviceCustomNames(ctx context.Context, arg UpdateDeviceCustomNamesParams) (int64, error)
 	// PostgreSQL equivalent of UPDATE with INNER JOIN

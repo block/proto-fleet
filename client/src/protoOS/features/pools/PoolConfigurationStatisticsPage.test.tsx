@@ -3,15 +3,20 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import PoolConfigurationStatisticsPage from "./PoolConfigurationStatisticsPage";
 import type { PoolConfigurationStatisticsService } from "@/protoOS/api/adapters/poolStatistics";
+import type { MinerAdapter } from "@/protoOS/api/adapters/types";
 import { asPoolId } from "@/protoOS/store/contract";
 
 const mode = vi.hoisted(() => ({
+  adapter: undefined as Pick<MinerAdapter, "getControllerLogs"> | undefined,
   enabled: true,
+  recordedSharesUnavailable: false,
   error: undefined as string | undefined,
   staleId: undefined as string | undefined,
 }));
 beforeEach(() => {
+  mode.adapter = undefined;
   mode.enabled = true;
+  mode.recordedSharesUnavailable = false;
   mode.error = undefined;
   mode.staleId = undefined;
 });
@@ -39,7 +44,9 @@ vi.mock("./usePoolConfigurationStatistics", async (original) => ({
     configurations: items,
     selected: items.find((item) => item.id === id),
     readings: (id ? items.filter((item) => item.id === id) : items).map((item) =>
-      item.id === mode.staleId ? { ...item, pools: [], stale: true } : item,
+      item.id === mode.staleId
+        ? { ...item, pools: [], stale: true }
+        : { ...item, recordedSharesUnavailable: mode.recordedSharesUnavailable },
     ),
     history: {
       byPool: {
@@ -51,7 +58,9 @@ vi.mock("./usePoolConfigurationStatistics", async (original) => ({
     page: 0,
   }),
 }));
-vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({ useMinerHosting: () => ({ minerRoot: "/miners/ct1" }) }));
+vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
+  useMinerHosting: () => ({ minerRoot: "/miners/ct1", adapter: mode.adapter }),
+}));
 vi.mock("@/shared/hooks/useWindowDimensions", () => ({ useWindowDimensions: () => ({ isPhone: false }) }));
 const service = {} as PoolConfigurationStatisticsService;
 test("summarizes configurations separately, then opens only the selected configuration", () => {
@@ -97,7 +106,7 @@ test("a changed configuration shows its own status while other rows show current
   expect(screen.queryByText(/No pools configured/)).not.toBeInTheDocument();
 });
 
-test("an uncertain mode read does not present legacy-only statistics as complete", () => {
+test("an uncertain mode read does not present legacy-only statistics as complete", async () => {
   mode.enabled = false;
   mode.error = "Could not refresh configurations.";
   render(
@@ -106,5 +115,70 @@ test("an uncertain mode read does not present legacy-only statistics as complete
     </MemoryRouter>,
   );
   expect(screen.queryByText("Legacy statistics")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText("Pool switch history"));
+  expect(await screen.findByText("Connecting to the controller…")).toBeVisible();
   expect(screen.getByRole("alert")).toHaveTextContent(mode.error);
+});
+
+test("keeps the open history and its records when a configuration read fails and recovers", async () => {
+  const getControllerLogs = vi.fn<NonNullable<MinerAdapter["getControllerLogs"]>>().mockResolvedValue({
+    entries: [
+      {
+        component: "frigate",
+        severity: "warn",
+        message: "active pool notify timeout, failing over pool=Part",
+        truncated: true,
+      },
+    ],
+    coverage: { state: "retained" },
+    limit: 1000,
+    fetchedAt: "2026-12-02T10:00:00Z",
+    controllerId: "ct1",
+  });
+  mode.adapter = { getControllerLogs };
+  mode.enabled = false;
+  const page = () => (
+    <MemoryRouter>
+      <PoolConfigurationStatisticsPage service={service} legacy={<p>Legacy statistics</p>} />
+    </MemoryRouter>
+  );
+  const { rerender } = render(page());
+  expect(screen.getByText("Legacy statistics")).toBeVisible();
+  fireEvent.click(screen.getByText("Pool switch history"));
+  expect(await screen.findByText("Stopped using a pool")).toBeVisible();
+
+  mode.error = "Could not refresh configurations.";
+  rerender(page());
+  expect(screen.getByRole("alert")).toHaveTextContent(mode.error);
+  expect(screen.getByText("Stopped using a pool")).toBeVisible();
+
+  mode.error = undefined;
+  rerender(page());
+  expect(screen.getByText("Legacy statistics")).toBeVisible();
+  expect(screen.getByText("Stopped using a pool")).toBeVisible();
+  expect(getControllerLogs).toHaveBeenCalledTimes(1);
+
+  getControllerLogs.mockResolvedValueOnce({
+    entries: [{ component: "frigate", severity: "warn", message: "active pool", truncated: true }],
+    coverage: { state: "retained" },
+    limit: 1000,
+    fetchedAt: "2026-12-02T10:01:00Z",
+    controllerId: "ct1",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  expect(
+    await screen.findByText("No pool switches could be identified. Some log entries were cut short."),
+  ).toBeVisible();
+});
+
+test("shows available pool status alongside a failed share lookup", () => {
+  mode.recordedSharesUnavailable = true;
+  render(
+    <MemoryRouter initialEntries={["/pools?configuration=0"]}>
+      <PoolConfigurationStatisticsPage service={service} legacy={<p>Legacy</p>} />
+    </MemoryRouter>,
+  );
+  expect(screen.getByRole("status")).toHaveTextContent("This update did not include the latest share results.");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(within(screen.getByRole("region", { name: "Primary" })).getByText("Active")).toBeInTheDocument();
 });

@@ -22,16 +22,17 @@ import (
 	"github.com/block/proto-fleet/tests/plugin-contract/mockapi"
 )
 
-
 type Server struct {
 	t        testing.TB
 	listener net.Listener
 	dataDir  string
 
-	mu        sync.Mutex
-	wg        sync.WaitGroup
-	closed    chan struct{}
-	responses map[string][]byte
+	mu         sync.Mutex
+	roundTrips int
+	commands   map[string]int
+	wg         sync.WaitGroup
+	closed     chan struct{}
+	responses  map[string][]byte
 
 	overrides       map[string][]byte
 	defaultBehavior mockapi.ConnBehavior
@@ -66,6 +67,7 @@ func NewServer(t testing.TB, dataDir string) *Server {
 		t:         t,
 		listener:  listener,
 		dataDir:   dataDir,
+		commands:  make(map[string]int),
 		closed:    make(chan struct{}),
 		responses: loadAllResponses(t, dataDir),
 		overrides: make(map[string][]byte),
@@ -89,6 +91,19 @@ func (s *Server) Addr() string { return s.listener.Addr().String() }
 func (s *Server) Host() string {
 	host, _, _ := net.SplitHostPort(s.Addr())
 	return host
+}
+
+// RoundTrips counts firmware requests received by the fixture.
+func (s *Server) RoundTrips() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.roundTrips
+}
+
+func (s *Server) CommandCount(command string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.commands[command]
 }
 
 // SetResponse overrides the response for a specific command.
@@ -163,6 +178,10 @@ func (s *Server) handleConn(conn net.Conn) {
 		return
 	}
 
+	s.mu.Lock()
+	s.roundTrips++
+	s.mu.Unlock()
+
 	// Decrypt encrypted privileged commands (AES-256-ECB).
 	if enc, ok := req["enc"].(float64); ok && enc == 1 {
 		encData, _ := req["data"].(string)
@@ -221,6 +240,7 @@ func loadAllResponses(t testing.TB, dataDir string) map[string][]byte {
 
 func (s *Server) loadResponse(cmd string) []byte {
 	s.mu.Lock()
+	s.commands[cmd]++
 	override, hasOverride := s.overrides[cmd]
 	s.mu.Unlock()
 

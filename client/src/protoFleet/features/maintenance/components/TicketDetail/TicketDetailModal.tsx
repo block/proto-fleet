@@ -13,7 +13,7 @@ import {
 import { TicketStatus } from "@/protoFleet/api/generated/maintenance/v1/maintenance_pb";
 import { lookupMinerByIdentifier } from "@/protoFleet/api/lookupMinerByIdentifier";
 import type { UpdateTicketProps } from "@/protoFleet/api/maintenance";
-import { useOpenMinerView } from "@/protoFleet/components/SingleMinerWrapper/useOpenMinerView";
+import { useOpenMinerView } from "@/protoFleet/components/EmbeddedDeviceWrapper/useOpenMinerView";
 import { useMaintenanceOptions } from "@/protoFleet/features/maintenance/hooks/useMaintenanceOptions";
 import { useTicketDetail } from "@/protoFleet/features/maintenance/hooks/useTicketDetail";
 import type { PartUsageItem, TicketDetail } from "@/protoFleet/features/maintenance/types";

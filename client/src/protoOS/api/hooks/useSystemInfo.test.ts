@@ -80,7 +80,7 @@ describe("useSystemInfo", () => {
 
     await act(async () => older.resolve(toCanonicalSystemInfo({})));
     expect(result.current.online).toBe(false);
-    expect(result.current.polling.error).toBeDefined();
+    expect(result.current.polling.error).toBe("Connection refused");
   });
 
   test("ignores a failure from the previous device after a reset", async () => {

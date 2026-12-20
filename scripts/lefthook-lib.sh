@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-collect_existing_files() {
+# Sets the global array existing_files to the paths in "$@" that a hook can
+# process. Returns 1 when no such path exists, so that the caller can stop:
+#
+#   load_existing_files "$@" || exit 0
+load_existing_files() {
+  existing_files=()
   local file=""
 
   # Lefthook includes deleted and renamed-away paths in {staged_files}.
@@ -10,9 +15,11 @@ collect_existing_files() {
   # that point outside the repository (arbitrary file-write via malicious branch).
   for file in "$@"; do
     if [[ -f "$file" && ! -L "$file" ]]; then
-      printf "%s\0" "$file"
+      existing_files+=("$file")
     fi
   done
+
+  ((${#existing_files[@]} > 0))
 }
 
 require_fully_staged() {

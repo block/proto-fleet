@@ -36,6 +36,7 @@ const (
 	TelemetryService_ListContainerPlantAlarmEpisodes_FullMethodName = "/mdk.v2.TelemetryService/ListContainerPlantAlarmEpisodes"
 	TelemetryService_GetShareQuality_FullMethodName                 = "/mdk.v2.TelemetryService/GetShareQuality"
 	TelemetryService_GetHashboardLifetime_FullMethodName            = "/mdk.v2.TelemetryService/GetHashboardLifetime"
+	TelemetryService_GetHashboardStatesAsOf_FullMethodName          = "/mdk.v2.TelemetryService/GetHashboardStatesAsOf"
 )
 
 // TelemetryServiceClient is the client API for TelemetryService service.
@@ -43,7 +44,7 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type TelemetryServiceClient interface {
 	// QueryTankSensorHistory reads source-identified C1 acquisitions from the
-	// owning Proto container firmware's durable PostgreSQL/TimescaleDB store.
+	// owning controller software instance's durable PostgreSQL/TimescaleDB store.
 	QueryTankSensorHistory(ctx context.Context, in *QueryTankSensorHistoryRequest, opts ...grpc.CallOption) (*QueryTankSensorHistoryResponse, error)
 	QueryTankProductionHistory(ctx context.Context, in *QueryTankProductionHistoryRequest, opts ...grpc.CallOption) (*QueryTankProductionHistoryResponse, error)
 	// StreamHashboardHealth streams hashboard health snapshots at ~1Hz.
@@ -89,6 +90,14 @@ type TelemetryServiceClient interface {
 	// observed for one hashboard. It is preserved independently of retained raw
 	// health samples and excludes unobserved telemetry gaps.
 	GetHashboardLifetime(ctx context.Context, in *GetHashboardLifetimeRequest, opts ...grpc.CallOption) (*GetHashboardLifetimeResponse, error)
+	// GetHashboardStatesAsOf reads, for a bounded set of CT1 hashboards, the
+	// firmware mining state each board recorded in its latest health sample at
+	// or before a time and the ASIC count of its latest durable ASIC snapshot at
+	// or before it, each with the time it was recorded and only within an age
+	// limit. It reads retained shared history only, so either controller software instance in an HA
+	// pair answers for every board, and it never reaches hardware. A controller software instance
+	// advertises it in TunnelHello.mdk_methods; an older one does not have it.
+	GetHashboardStatesAsOf(ctx context.Context, in *GetHashboardStatesAsOfRequest, opts ...grpc.CallOption) (*GetHashboardStatesAsOfResponse, error)
 }
 
 type telemetryServiceClient struct {
@@ -381,12 +390,21 @@ func (c *telemetryServiceClient) GetHashboardLifetime(ctx context.Context, in *G
 	return out, nil
 }
 
+func (c *telemetryServiceClient) GetHashboardStatesAsOf(ctx context.Context, in *GetHashboardStatesAsOfRequest, opts ...grpc.CallOption) (*GetHashboardStatesAsOfResponse, error) {
+	out := new(GetHashboardStatesAsOfResponse)
+	err := c.cc.Invoke(ctx, TelemetryService_GetHashboardStatesAsOf_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // TelemetryServiceServer is the server API for TelemetryService service.
 // All implementations must embed UnimplementedTelemetryServiceServer
 // for forward compatibility
 type TelemetryServiceServer interface {
 	// QueryTankSensorHistory reads source-identified C1 acquisitions from the
-	// owning Proto container firmware's durable PostgreSQL/TimescaleDB store.
+	// owning controller software instance's durable PostgreSQL/TimescaleDB store.
 	QueryTankSensorHistory(context.Context, *QueryTankSensorHistoryRequest) (*QueryTankSensorHistoryResponse, error)
 	QueryTankProductionHistory(context.Context, *QueryTankProductionHistoryRequest) (*QueryTankProductionHistoryResponse, error)
 	// StreamHashboardHealth streams hashboard health snapshots at ~1Hz.
@@ -432,6 +450,14 @@ type TelemetryServiceServer interface {
 	// observed for one hashboard. It is preserved independently of retained raw
 	// health samples and excludes unobserved telemetry gaps.
 	GetHashboardLifetime(context.Context, *GetHashboardLifetimeRequest) (*GetHashboardLifetimeResponse, error)
+	// GetHashboardStatesAsOf reads, for a bounded set of CT1 hashboards, the
+	// firmware mining state each board recorded in its latest health sample at
+	// or before a time and the ASIC count of its latest durable ASIC snapshot at
+	// or before it, each with the time it was recorded and only within an age
+	// limit. It reads retained shared history only, so either controller software instance in an HA
+	// pair answers for every board, and it never reaches hardware. A controller software instance
+	// advertises it in TunnelHello.mdk_methods; an older one does not have it.
+	GetHashboardStatesAsOf(context.Context, *GetHashboardStatesAsOfRequest) (*GetHashboardStatesAsOfResponse, error)
 	mustEmbedUnimplementedTelemetryServiceServer()
 }
 
@@ -486,6 +512,9 @@ func (UnimplementedTelemetryServiceServer) GetShareQuality(context.Context, *Get
 }
 func (UnimplementedTelemetryServiceServer) GetHashboardLifetime(context.Context, *GetHashboardLifetimeRequest) (*GetHashboardLifetimeResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetHashboardLifetime not implemented")
+}
+func (UnimplementedTelemetryServiceServer) GetHashboardStatesAsOf(context.Context, *GetHashboardStatesAsOfRequest) (*GetHashboardStatesAsOfResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetHashboardStatesAsOf not implemented")
 }
 func (UnimplementedTelemetryServiceServer) mustEmbedUnimplementedTelemetryServiceServer() {}
 
@@ -806,6 +835,24 @@ func _TelemetryService_GetHashboardLifetime_Handler(srv interface{}, ctx context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _TelemetryService_GetHashboardStatesAsOf_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetHashboardStatesAsOfRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TelemetryServiceServer).GetHashboardStatesAsOf(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TelemetryService_GetHashboardStatesAsOf_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TelemetryServiceServer).GetHashboardStatesAsOf(ctx, req.(*GetHashboardStatesAsOfRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // TelemetryService_ServiceDesc is the grpc.ServiceDesc for TelemetryService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -852,6 +899,10 @@ var TelemetryService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetHashboardLifetime",
 			Handler:    _TelemetryService_GetHashboardLifetime_Handler,
+		},
+		{
+			MethodName: "GetHashboardStatesAsOf",
+			Handler:    _TelemetryService_GetHashboardStatesAsOf_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

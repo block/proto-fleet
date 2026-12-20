@@ -360,10 +360,9 @@ func storeHashboards(ctx context.Context, q *sqlc.Queries, orgID, deviceID int64
 			completeInventory = false
 		}
 	}
+	// Record accepted inventory completeness for read-only discrepancy detection.
+	// Ingestion never transfers allocations; an operator confirms every change.
 	if err := q.RecordHostedHashboardInventory(ctx, sqlc.RecordHostedHashboardInventoryParams{DeviceID: deviceID, ObservedAt: snapshot.ObservedAt, Complete: completeInventory}); err != nil {
-		return err
-	}
-	if err := q.ReconcileHostedHashboardReplacements(ctx, sqlc.ReconcileHostedHashboardReplacementsParams{OrganizationID: orgID, DeviceID: deviceID, ObservedAt: snapshot.ObservedAt}); err != nil {
 		return err
 	}
 	if err := q.InsertHashboardMetrics(ctx, sqlc.InsertHashboardMetricsParams{CollectedAt: snapshot.ObservedAt, Boards: data}); err != nil {

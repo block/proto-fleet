@@ -82,7 +82,7 @@ func customerManagementSetup(t *testing.T) customerManagementFixture {
 	require.NoError(t, err)
 	require.Empty(t, role)
 	transactor := sqlstores.NewSQLTransactor(conn)
-	svc := domainauth.NewService(users, users, transactor, nil, sessions, nil, activity.NewService(sqlstores.NewSQLActivityStore(conn)), resolver)
+	svc := domainauth.NewService(users, users, transactor, sessions, activity.NewService(sqlstores.NewSQLActivityStore(conn)), resolver)
 	return customerManagementFixture{conn: conn, svc: svc, sessions: sessions, transactor: transactor,
 		operatorInfo: session.Info{UserID: operatorID, OrganizationID: host.OrganizationID, ExternalUserID: operatorExternal, Username: "operator", AuthMethod: session.AuthMethodSession},
 		customerInfo: session.Info{UserID: customer.ID, OrganizationID: host.OrganizationID, ExternalUserID: customer.UserID, Username: customer.Username, SessionID: registered.Cookie.Value, AuthMethod: session.AuthMethodSession},
@@ -154,7 +154,7 @@ func TestOrganizationManagementRechecksLostRoleBeforeMutation(t *testing.T) {
 				}
 				return nil
 			}}
-			svc := domainauth.NewService(users, users, transactor, nil, f.sessions, nil, activity.NewService(sqlstores.NewSQLActivityStore(f.conn)), authz.NewPermissionResolver(f.conn))
+			svc := domainauth.NewService(users, users, transactor, f.sessions, activity.NewService(sqlstores.NewSQLActivityStore(f.conn)), authz.NewPermissionResolver(f.conn))
 			before := f.state(t)
 			if operation == "reset" {
 				_, err = svc.ResetUserPassword(authn.SetInfo(t.Context(), &f.operatorInfo), &authv1.ResetUserPasswordRequest{UserId: f.customerExternalID})
@@ -266,7 +266,7 @@ func TestOrganizationPasswordResetHoldsRoleAdmissionThroughWrite(t *testing.T) {
 	f.addOrganizationRole(t)
 	users := sqlstores.NewSQLUserStore(f.conn)
 	paused := pausedAdminPasswordWrite{UserManagementStore: users, entered: make(chan struct{}), proceed: make(chan struct{})}
-	svc := domainauth.NewService(users, paused, f.transactor, nil, f.sessions, nil, activity.NewService(sqlstores.NewSQLActivityStore(f.conn)), authz.NewPermissionResolver(f.conn))
+	svc := domainauth.NewService(users, paused, f.transactor, f.sessions, activity.NewService(sqlstores.NewSQLActivityStore(f.conn)), authz.NewPermissionResolver(f.conn))
 	result := make(chan error, 1)
 	go func() {
 		_, err := svc.ResetUserPassword(authn.SetInfo(t.Context(), &f.operatorInfo), &authv1.ResetUserPasswordRequest{UserId: f.customerExternalID})

@@ -6,34 +6,24 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 jobs:
   migration-hygiene:
     name: Migration Hygiene
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout PR merge result
-        if: ${{ github.event.pull_request != null }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: refs/pull/${{ github.event.pull_request.number }}/merge
-          fetch-depth: 0
-
-      - name: Checkout current ref
-        if: ${{ github.event.pull_request == null }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The event commit is the PR merge result, merge group, or selected ref.
+      # Full history includes the base branch for the comparison below.
+      - name: Check out the event commit
+        uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Test migration policy checker
         run: python3 scripts/check-migration-history_test.py
 
       - name: Check immutable history and shared promotion
         env:
-          BASE_REF: ${{ github.event.pull_request.base.ref || github.event.repository.default_branch }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
-          python3 scripts/check-migration-history.py --base-ref "origin/${BASE_REF}"
+          BASE_REF: ${{ github.base_ref || github.event.repository.default_branch }}
+        run: python3 scripts/check-migration-history.py --base-ref "origin/${BASE_REF}"

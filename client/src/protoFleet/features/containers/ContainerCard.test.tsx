@@ -38,6 +38,8 @@ describe("ContainerCard", () => {
     const container = create(ContainerSchema, {
       deviceIdentifier: "ct1",
       name: "Container 1",
+      embeddedWebViewAvailable: true,
+      miningGroups: { supported: false, enabled: false },
       tanks: [tank],
     });
     render(
@@ -49,7 +51,7 @@ describe("ContainerCard", () => {
       "data-heat-band",
       "2",
     );
-    expect(screen.getByRole("link")).toHaveAttribute("href", "/containers/ct1");
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/miners/ct1");
     const trigger = screen.getByRole("button", { name: "Actions for Container 1" });
     expect(trigger.closest("a")).toBeNull();
     fireEvent.click(trigger);
@@ -70,28 +72,15 @@ describe("ContainerCard", () => {
   });
 });
 
-it("opens FleetNode-owned containers in Fleet without a proxy", () => {
-  const container = create(ContainerSchema, {
-    deviceIdentifier: "remote",
-    name: "Remote CT1",
-  });
-  render(
-    <MemoryRouter>
-      <ContainerCard container={container} />
-    </MemoryRouter>,
-  );
-  expect(screen.getByRole("link")).toHaveAttribute("href", "/containers/remote");
-  expect(screen.getByRole("link")).not.toHaveAttribute("target");
-});
-
-it("opens stored details even without a controller web connection", () => {
+it("disables the card when Fleet cannot reach the controller", () => {
   const container = create(ContainerSchema, { deviceIdentifier: "unavailable", name: "CT1" });
   render(
     <MemoryRouter>
       <ContainerCard container={container} />
     </MemoryRouter>,
   );
-  expect(screen.getByRole("link")).toHaveAttribute("href", "/containers/unavailable");
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  expect(screen.getByTestId("container-card-unavailable")).toHaveAttribute("aria-disabled", "true");
   expect(screen.queryByText("Web view unavailable")).not.toBeInTheDocument();
 });
 

@@ -18,9 +18,11 @@ import {
   formatActivityErrorMessage,
   formatActivityErrorSummary,
 } from "@/protoFleet/features/activity/utils/formatActivityDescription";
+import { formatActivityActor } from "@/protoFleet/features/activity/utils/formatActor";
 import { formatScope } from "@/protoFleet/features/activity/utils/formatScope";
 import { timestampToSeconds } from "@/protoFleet/utils/timestamp";
 import { Alert, Info } from "@/shared/assets/icons";
+import AffectedEquipment from "@/shared/components/AffectedEquipment";
 import Modal from "@/shared/components/Modal";
 import ProgressCircular from "@/shared/components/ProgressCircular";
 import { StatusLabel } from "@/shared/components/StatusCircle";
@@ -34,17 +36,64 @@ interface ActivityDetailModalProps {
   onDismiss: () => void;
 }
 
-const formatBatchResult = (data: GetCommandBatchDeviceResultsResponse): string => {
-  const completedCount = data.successCount;
-  const totalCount = data.totalCount || data.successCount + data.failureCount;
+const batchSourceLabels: Record<string, string> = { session: "User session", api_key: "API key", internal: "Internal" };
 
-  if (totalCount === 0) return "Completed";
+function formatBatchSource(origin: GetCommandBatchDeviceResultsResponse["origin"]): string | undefined {
+  if (!origin) return;
+  const label = batchSourceLabels[origin.kind];
+  if (!label) return;
+  return origin.identifier ? `${label}: ${origin.identifier}` : label;
+}
 
-  return `${completedCount}/${countLabel(totalCount, "miner")} completed`;
-};
+function ActivityResult({
+  entry,
+  batchId,
+  data,
+  scheduleDispatch,
+}: {
+  entry: ActivityEntry;
+  batchId?: string;
+  data?: GetCommandBatchDeviceResultsResponse | null;
+  scheduleDispatch: boolean;
+}) {
+  if (data && !data.detailsPruned) {
+    if (data.status !== "finished") return <StatusLabel status="pending">In progress</StatusLabel>;
+    const total = data.totalCount || data.successCount + data.failureCount;
+    return (
+      <StatusLabel status={data.failureCount > 0 ? "error" : "normal"}>
+        {total
+          ? `${data.successCount}/${countLabel(total, "miner")} completed`
+          : scheduleDispatch
+            ? "No miners"
+            : "Completed"}
+      </StatusLabel>
+    );
+  }
+  if (scheduleDispatch) {
+    if (entry.result === "failure") return <StatusLabel status="error">Couldn't dispatch</StatusLabel>;
+    // A linked batch proves dispatch, not completion. Old runs may have no link at all.
+    return batchId ? (
+      <StatusLabel status="pending">Dispatched</StatusLabel>
+    ) : (
+      <StatusLabel status="inactive">Miner results unavailable</StatusLabel>
+    );
+  }
+  if (batchId != null && !data && !isCompletedEvent(entry.eventType)) {
+    return <StatusLabel status="pending">In progress</StatusLabel>;
+  }
+  return entry.result === "failure" ? (
+    <StatusLabel status="error">Couldn't complete</StatusLabel>
+  ) : (
+    <StatusLabel status="normal">Completed</StatusLabel>
+  );
+}
 
 const ActivityDetailModal = ({ entry, onDismiss }: ActivityDetailModalProps) => {
-  const batchId = entry?.batchId;
+  const scheduleDispatch = entry?.eventType === "schedule_executed" || entry?.eventType === "schedule_window_ended";
+  const resultsLink = entry?.metadata?.results_batch_id;
+  const batchId = scheduleDispatch
+    ? (typeof resultsLink === "string" && resultsLink.trim()) || undefined
+    : entry?.batchId;
   const { fetch, getResult } = useCommandBatchDeviceResults({
     activeBatchId: batchId,
     pollIntervalMs: POLL_INTERVAL_MS,
@@ -64,23 +113,8 @@ const ActivityDetailModal = ({ entry, onDismiss }: ActivityDetailModalProps) => 
 
   const batchState = batchId ? getResult(batchId) : null;
   const batchData = batchState?.data;
-  const batchInProgress =
-    (batchId != null && batchData == null && !isCompletedEvent(entry.eventType)) ||
-    (batchData != null && batchData.status !== "finished" && !batchData.detailsPruned);
-  const isFailed =
-    batchData != null && !batchInProgress && !batchData.detailsPruned
-      ? batchData.failureCount > 0
-      : entry.result === "failure";
-
-  const showBatchCounts = batchData != null && !batchData.detailsPruned;
+  const source = formatBatchSource(batchData?.origin);
   const hasErrorMessage = Boolean(entry.errorMessage);
-  const resultLabel = batchInProgress
-    ? "In progress"
-    : showBatchCounts && batchData
-      ? formatBatchResult(batchData)
-      : isFailed
-        ? "Couldn't complete"
-        : "Completed";
 
   return (
     <Modal
@@ -95,11 +129,14 @@ const ActivityDetailModal = ({ entry, onDismiss }: ActivityDetailModalProps) => 
           <SummaryRow label="Scope">
             {formatScope(entry.scopeType, entry.scopeLabel, entry.scopeCount || undefined)}
           </SummaryRow>
-          <SummaryRow label="User">{entry.username ?? INACTIVE_PLACEHOLDER}</SummaryRow>
+          <SummaryRow label="User">{formatActivityActor(entry)}</SummaryRow>
+          {source ? (
+            <SummaryRow label="Batch source" className="break-all">
+              {source}
+            </SummaryRow>
+          ) : null}
           <SummaryRow label="Result" divider={hasErrorMessage}>
-            <StatusLabel status={batchInProgress ? "pending" : isFailed ? "error" : "normal"}>
-              {resultLabel}
-            </StatusLabel>
+            <ActivityResult entry={entry} batchId={batchId} data={batchData} scheduleDispatch={scheduleDispatch} />
           </SummaryRow>
           {entry.errorMessage ? (
             <SummaryRow label="Issue" className="break-words" critical divider={false}>
@@ -110,6 +147,7 @@ const ActivityDetailModal = ({ entry, onDismiss }: ActivityDetailModalProps) => 
 
         {batchId ? (
           <BatchDeviceResults
+            key={batchId}
             isLoading={batchState?.isLoading ?? false}
             error={batchState?.error ?? null}
             data={batchData ?? null}
@@ -187,11 +225,22 @@ function BatchDeviceResults({
   const issueResults = data.deviceResults.filter((result) => result.status !== "success" || result.errorMessage);
   const hasHiddenIssues = data.truncated && data.failureCount > 0 && issueResults.length === 0;
   const showIssues = issueResults.length > 0 || hasHiddenIssues;
-
-  if (!showIssues && !data.truncated) return null;
+  const completedMiners = data.deviceResults
+    .filter((result) => result.status === "success")
+    .map((result) => {
+      const address = [result.macAddress, result.ipAddress].filter(Boolean).join(", ") || result.deviceIdentifier;
+      return { id: result.deviceIdentifier, label: [result.deviceName, address].filter(Boolean).join(" · ") };
+    });
 
   return (
     <>
+      {completedMiners.length > 0 ? (
+        <AffectedEquipment
+          title={data.truncated ? "Completed miners shown" : "Completed miners"}
+          itemName="miners"
+          items={completedMiners}
+        />
+      ) : null}
       {showIssues ? (
         <div className="flex flex-col gap-2">
           <div className="text-heading-200 text-text-primary">Issues</div>

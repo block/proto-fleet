@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useCallback, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 
 import { Ellipsis } from "@/shared/assets/icons";
@@ -11,6 +11,7 @@ import Row from "@/shared/components/Row";
 import { positions } from "@/shared/constants";
 import { useClickOutside } from "@/shared/hooks/useClickOutside";
 import { useWindowDimensions } from "@/shared/hooks/useWindowDimensions";
+import { filterActionsKeepingDividers } from "@/shared/utils/filterActionsKeepingDividers";
 
 export interface RowAction {
   label: string;
@@ -27,6 +28,7 @@ export interface RowAction {
 
 interface RowActionsMenuProps {
   actions: RowAction[];
+  hideDisabledActions?: boolean;
   ariaLabel?: string;
   testIdPrefix?: string;
   // Falls back to `${testIdPrefix}-trigger` / `row-actions-menu-trigger`.
@@ -42,6 +44,7 @@ interface RowActionsMenuProps {
 
 const RowActionsMenu = ({
   actions,
+  hideDisabledActions,
   ariaLabel = "Row actions",
   testIdPrefix,
   triggerTestId,
@@ -56,6 +59,7 @@ const RowActionsMenu = ({
   <PopoverProvider>
     <RowActionsMenuInner
       actions={actions}
+      hideDisabledActions={hideDisabledActions}
       ariaLabel={ariaLabel}
       testIdPrefix={testIdPrefix}
       triggerTestId={triggerTestId}
@@ -72,6 +76,7 @@ const RowActionsMenu = ({
 
 const RowActionsMenuInner = ({
   actions,
+  hideDisabledActions,
   ariaLabel,
   testIdPrefix,
   triggerTestId,
@@ -85,6 +90,7 @@ const RowActionsMenuInner = ({
 }: Required<Pick<RowActionsMenuProps, "actions" | "ariaLabel">> &
   Pick<
     RowActionsMenuProps,
+    | "hideDisabledActions"
     | "testIdPrefix"
     | "triggerTestId"
     | "disabled"
@@ -97,7 +103,9 @@ const RowActionsMenuInner = ({
   >) => {
   const { triggerRef, setPopoverRenderMode } = usePopover();
   const { isPhone } = useWindowDimensions();
-  const [isOpen, setIsOpen] = useState(false);
+  const [openedBy, setMenuOpen] = useState<false | "keyboard" | "pointer">(false);
+  const isOpen = openedBy !== false;
+  const previousOpen = useRef(false);
   const resolvedTriggerTestId =
     triggerTestId ?? (testIdPrefix ? `${testIdPrefix}-trigger` : "row-actions-menu-trigger");
   const popoverTestId = popoverTestIdProp ?? (testIdPrefix ? `${testIdPrefix}-popover` : "row-actions-menu-popover");
@@ -110,13 +118,12 @@ const RowActionsMenuInner = ({
   // Disabled hard-closes; re-enable doesn't resurrect, operator must reopen.
   const open = isOpen && !disabled;
 
-  const setMenuOpen = useCallback(
-    (nextOpen: boolean) => {
-      setIsOpen(nextOpen);
-      onOpenChange?.(nextOpen);
-    },
-    [onOpenChange],
-  );
+  useEffect(() => {
+    if (previousOpen.current !== isOpen) {
+      previousOpen.current = isOpen;
+      onOpenChange?.(isOpen);
+    }
+  }, [isOpen, onOpenChange]);
 
   const onClickOutside = useCallback(() => setMenuOpen(false), [setMenuOpen]);
   useClickOutside({
@@ -126,8 +133,31 @@ const RowActionsMenuInner = ({
     ignoreSelectors: [".popover-content", `[data-testid="${popoverTestId}"]`],
   });
 
-  const visibleActions = actions.filter((action) => !action.hidden);
-  if (visibleActions.length === 0) return null;
+  // Assign duplicate occurrences before filtering, so hiding another row does
+  // not change the identity of a surviving action. Prefer explicit test IDs.
+  const occurrences = new Map<string, number>();
+  const keyedActions = actions.map((action) => {
+    const identity = action.testId ?? action.label;
+    const occurrence = occurrences.get(identity) ?? 0;
+    occurrences.set(identity, occurrence + 1);
+    return { ...action, rowKey: JSON.stringify([identity, occurrence]) };
+  });
+  const visibleActions = filterActionsKeepingDividers(
+    keyedActions,
+    (action) => !action.hidden && !(hideDisabledActions && action.disabled),
+  );
+
+  // Reset this component before committing an empty menu. Notify the parent
+  // through the open-state effect, so restored actions require a new click.
+  if (isOpen && visibleActions.length === 0) setMenuOpen(false);
+
+  if (!visibleActions.length) return null;
+
+  const selectAction = (action: RowAction) => {
+    // A confirmation dialog needs a stable element to return focus to after the menu unmounts.
+    triggerRef.current?.querySelector("button")?.focus({ preventScroll: true });
+    action.onClick();
+  };
 
   return (
     <div className="relative" ref={triggerRef}>
@@ -142,19 +172,23 @@ const RowActionsMenuInner = ({
         ariaExpanded={open}
         testId={resolvedTriggerTestId}
         disabled={disabled}
-        onClick={() => setMenuOpen(!open)}
+        onClick={(event) => {
+          if (open) setMenuOpen(false);
+          else setMenuOpen(event.detail === 0 ? "keyboard" : "pointer");
+        }}
       >
         {triggerLabel}
       </Button>
       {open && isPhone ? (
         <ActionSheet
+          focusOnOpen={openedBy === "keyboard"}
           items={visibleActions.map((action) => ({
             disabled: action.disabled,
             disabledReason: action.disabledReason,
             danger: action.danger,
             icon: action.icon,
             label: action.label,
-            onClick: action.onClick,
+            onClick: () => selectAction(action),
             showGroupDivider: action.showGroupDivider,
             testId: action.testId,
           }))}
@@ -173,6 +207,7 @@ const RowActionsMenuInner = ({
           // portal-fixed flip/clamp, which pins a capped menu 8px off both edges (#727).
           className="!space-y-0 !rounded-2xl px-0 pt-2 pb-1"
           constrainHeightToViewport
+          focusOnOpen={openedBy === "keyboard"}
           closeIgnoreSelectors={[`[data-testid="${resolvedTriggerTestId}"]`]}
           closePopover={() => setMenuOpen(false)}
           position={positions["bottom right"]}
@@ -181,7 +216,7 @@ const RowActionsMenuInner = ({
           testId={popoverTestId}
         >
           {visibleActions.map((action, index) => (
-            <Fragment key={action.testId ?? `${action.label}-${index}`}>
+            <Fragment key={action.rowKey}>
               <div
                 className={action.disabled ? "px-4 opacity-50" : "px-4"}
                 title={action.disabled ? action.disabledReason : undefined}
@@ -192,7 +227,7 @@ const RowActionsMenuInner = ({
                   testId={action.testId}
                   onClick={() => {
                     setMenuOpen(false);
-                    action.onClick();
+                    selectAction(action);
                   }}
                   disabled={action.disabled}
                   compact

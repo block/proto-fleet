@@ -390,7 +390,7 @@ test("reviews the boards, credentials, and group capacity for a selected module"
   const dismiss = vi.fn();
   const selection = { ...target, modules: [[A, B]] };
   render(<PoolAssignmentDialog service={service} controllerId="ct1" target={selection} onDismiss={dismiss} />);
-  const picker = within(await screen.findByRole("dialog", { name: "Edit pool" }));
+  const picker = within(await screen.findByRole("dialog", { name: "Edit pool configuration" }));
   expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Your password")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Review assignment" })).toBeDisabled();
@@ -497,7 +497,7 @@ test("offers a new configuration when no saved configuration can take the unassi
       onDismiss={vi.fn()}
     />,
   );
-  const picker = within(await screen.findByRole("dialog", { name: "Edit pool" }));
+  const picker = within(await screen.findByRole("dialog", { name: "Edit pool configuration" }));
   const emptyMessage = await picker.findByText("No saved pool configurations are available for these hashboards.");
   await waitFor(() => expect(emptyMessage).toBeVisible());
   expect(picker.getByRole("button", { name: "Assign" })).toBeDisabled();
@@ -608,7 +608,7 @@ test("Edit pool checks and clears a saved attempt before loading the new selecti
   const selection = { macs: [A] };
   render(<PoolAssignmentDialog service={service} controllerId="ct1" target={selection} onDismiss={vi.fn()} />);
 
-  expect(screen.getByRole("dialog", { name: "Edit pool" })).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "Edit pool configuration" })).toBeInTheDocument();
   await waitFor(() => expect(screen.getByRole("radio", { name: "Saved pools" })).toBeVisible());
   expect(screen.queryByRole("dialog", { name: "Pool assignment status" })).not.toBeInTheDocument();
   expect(service.status).toHaveBeenCalledWith(attempt, expect.objectContaining({ signal: expect.any(AbortSignal) }));
@@ -852,7 +852,7 @@ test("serializes controller writes across separate dialogs", async () => {
       <PoolAssignmentDialog {...props} />
     </>,
   );
-  const [first, second] = await screen.findAllByRole("dialog", { name: "Edit pool" });
+  const [first, second] = await screen.findAllByRole("dialog", { name: "Edit pool configuration" });
   for (const dialog of [first, second]) {
     fireEvent.click(await within(dialog).findByRole("radio", { name: "Saved pools" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Review assignment" }));

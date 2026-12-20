@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -42,6 +42,7 @@ const tanks = [
 ];
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
   let toastId = 0;
   mocks.pushToast.mockReset().mockImplementation(() => ++toastId);
   mocks.permissions = ["site:read", "fleet:read", "miner:read", "miner:start_mining", "miner:stop_mining"];
@@ -63,7 +64,7 @@ beforeEach(() => {
   }));
 });
 async function openStop() {
-  fireEvent.click(screen.getByRole("button", { name: "Actions for 2 selected tanks" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Actions for 2 selected tanks" }));
   const stop = await screen.findByRole("button", { name: "Stop mining" });
   await waitFor(() => expect(stop).toBeEnabled());
   fireEvent.click(stop);
@@ -113,7 +114,7 @@ describe("tank actions", () => {
   });
   it.each(["trigger", "action"])("dismisses the menu with Escape from the focused %s", async (target) => {
     render(<MiningActionsMenu kind="tank" items={tanks} onRefresh={vi.fn()} />);
-    const trigger = screen.getByRole("button", { name: "Actions for 2 selected tanks" });
+    const trigger = await screen.findByRole("button", { name: "Actions for 2 selected tanks" });
     fireEvent.click(trigger);
     await waitFor(() => expect(screen.getByRole("button", { name: "Stop mining" })).toBeEnabled());
     const control = target === "trigger" ? trigger : screen.getByRole("button", { name: "Stop mining" });
@@ -132,22 +133,22 @@ describe("tank actions", () => {
     expect(screen.queryByTestId("tank-mining-dialog")).not.toBeInTheDocument();
     expect(mocks.submit).not.toHaveBeenCalled();
   });
-  it.each(["Enter", " "])("keeps %j from activating the containing row", (key) => {
+  it.each(["Enter", " "])("keeps %j from activating the containing row", async (key) => {
     const rowKeyDown = vi.fn();
     render(
       <div onKeyDown={rowKeyDown}>
         <MiningActionsMenu kind="tank" items={tanks} onRefresh={vi.fn()} />
       </div>,
     );
-    fireEvent.keyDown(screen.getByRole("button", { name: "Actions for 2 selected tanks" }), { key });
+    fireEvent.keyDown(await screen.findByRole("button", { name: "Actions for 2 selected tanks" }), { key });
     expect(rowKeyDown).not.toHaveBeenCalled();
   });
   it("disables unavailable scope and excludes unsupported container operations", async () => {
     mocks.options.mockResolvedValue({ canStart: false, canStop: false, unavailableReason: "Topology stale" });
     render(<MiningActionsMenu kind="tank" items={tanks} onRefresh={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Actions for 2 selected tanks" }));
-    expect(await screen.findByRole("button", { name: "Topology stale" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Stop mining" })).toBeDisabled();
+    await waitFor(() => expect(mocks.options).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Topology stale" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop mining" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reboot" })).not.toBeInTheDocument();
   });
   it.each([
@@ -163,7 +164,7 @@ describe("tank actions", () => {
     mocks.options.mockResolvedValue({ canStart: mining, canStop: !mining, unavailableReason: "" });
     mocks.results.mockResolvedValue({ result: { status: "finished", successCount: 1, failureCount: 0 } });
     render(<MiningActionsMenu kind="tank" items={tanks} onRefresh={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Actions for 2 selected tanks" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for 2 selected tanks" }));
     await waitFor(() => expect(screen.getByRole("button", { name: action })).toBeEnabled());
     expect(mocks.options).toHaveBeenCalledWith({ tankIds: [11n, 13n] }, expect.anything());
     expect(screen.queryByRole("button", { name: other })).not.toBeInTheDocument();
@@ -184,12 +185,10 @@ describe("tank actions", () => {
     mocks.permissions = ["site:read", "fleet:read", "miner:read"];
     mocks.options.mockRejectedValue(new Error("Tank actions denied"));
     render(<MiningActionsMenu kind="tank" items={tanks} onRefresh={vi.fn()} />);
-    fireEvent.click(screen.getByRole("button", { name: "Actions for 2 selected tanks" }));
-    expect(await screen.findByRole("button", { name: "Tank actions denied" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Start mining" })).toBeDisabled();
-    const stop = screen.getByRole("button", { name: "Stop mining" });
-    expect(stop).toBeDisabled();
-    fireEvent.click(stop);
+    await waitFor(() => expect(mocks.options).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Tank actions denied" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start mining" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop mining" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("tank-mining-dialog")).not.toBeInTheDocument();
     expect(mocks.submit).not.toHaveBeenCalled();
   });
@@ -471,4 +470,90 @@ describe("tank bulk command results", () => {
     );
     expect(mocks.updateToast.mock.calls.some(([, toast]) => toast.actions)).toBe(false);
   });
+});
+
+it.each(["failure", "pending"])(
+  "restores site-scoped tank controls after an initial %s without org grants",
+  async (initial) => {
+    vi.useFakeTimers();
+    try {
+      mocks.permissions = [];
+      if (initial === "failure") mocks.options.mockRejectedValueOnce(new Error("Connection lost"));
+      else
+        mocks.options.mockResolvedValueOnce({ canStart: false, canStop: false, unavailableReason: "Command pending" });
+      const { unmount } = render(<MiningActionsMenu kind="tank" items={tanks} />);
+      await act(async () => {});
+      expect(screen.queryByRole("button", { name: /Actions for/ })).not.toBeInTheDocument();
+      expect(mocks.options).toHaveBeenCalledTimes(1);
+      await act(async () => vi.advanceTimersByTime(4000));
+      expect(screen.getByRole("button", { name: /Actions for/ })).toBeInTheDocument();
+      expect(mocks.options).toHaveBeenCalledTimes(2);
+      await act(async () => vi.advanceTimersByTime(8000));
+      expect(mocks.options).toHaveBeenCalledTimes(2);
+      expect(mocks.submit).not.toHaveBeenCalled();
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("cancels hidden-menu capability retries on unmount", async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.options.mockRejectedValue(new Error("Connection lost"));
+    const { unmount } = render(<MiningActionsMenu kind="tank" items={tanks} />);
+    await act(async () => {});
+    unmount();
+    await act(async () => vi.advanceTimersByTime(8000));
+    expect(mocks.options).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("does not overlap slow capability reads while the menu is hidden", async () => {
+  vi.useFakeTimers();
+  try {
+    let finish!: (value: { canStart: boolean; canStop: boolean }) => void;
+    mocks.options.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const { unmount } = render(<MiningActionsMenu kind="tank" items={tanks} />);
+    await act(async () => vi.advanceTimersByTime(8000));
+    expect(mocks.options).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ canStart: false, canStop: false }));
+    await act(async () => vi.advanceTimersByTime(4000));
+    expect(mocks.options).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: /Actions for/ })).toBeInTheDocument();
+    unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("retains known tank controls when opening refresh fails", async () => {
+  render(<MiningActionsMenu kind="tank" items={tanks} />);
+  const trigger = await screen.findByRole("button", { name: /Actions for/ });
+  mocks.options.mockRejectedValue(new Error("Connection lost"));
+  fireEvent.click(trigger);
+  await waitFor(() => expect(mocks.options).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole("button", { name: "Stop mining" })).toBeInTheDocument();
+  expect(trigger).toBeInTheDocument();
+});
+
+it.each([Code.PermissionDenied, Code.Unimplemented])("stops retries after permanent options error %s", async (code) => {
+  vi.useFakeTimers();
+  try {
+    mocks.options.mockRejectedValue(new ConnectError("not available", code));
+    const { unmount } = render(<MiningActionsMenu kind="tank" items={tanks} />);
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(mocks.options).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: /Actions for/ })).not.toBeInTheDocument();
+    unmount();
+  } finally {
+    vi.useRealTimers();
+  }
 });

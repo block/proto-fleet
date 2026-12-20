@@ -1,5 +1,4 @@
 import {
-  asComponentId,
   type FanTelemetry,
   type HardwareState,
   type Measurement,
@@ -16,7 +15,7 @@ import type {
 } from "@/protoOS/store/types";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { createEmptyTelemetryState } from "@/protoOS/store/utils/createEmptyTelemetryState";
-import { getFanId, getHashboardId, getPsuId } from "@/protoOS/store/utils/entityIds";
+import { getControlBoardId, getFanId, getHashboardId, getPsuId } from "@/protoOS/store/utils/entityIds";
 
 // The functions in this file put device data in the miner store for a story or
 // a test. Production code does not use them. Where a production action can
@@ -48,7 +47,7 @@ export const seedHashboards = (hashboards: HashboardHardwareData[]) => {
 /** Sets the control board of the root module. */
 export const seedControlBoard = (controlBoard: ControlBoardHardwareData) =>
   useMinerStore.setState((state) => {
-    const id = asComponentId(`${ROOT_MODULE_ID}:controlBoard:1`);
+    const id = getControlBoardId();
     state.hardware.controlBoards.set(id, {
       ref: { id, kind: "controlBoard", owner },
       role: "primary",

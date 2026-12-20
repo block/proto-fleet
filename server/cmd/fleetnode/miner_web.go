@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
+	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/control"
 	"github.com/block/proto-fleet/server/internal/handlers/minerproxy"
@@ -59,6 +60,16 @@ func (r *RunCmd) handleMinerWeb(ctx context.Context, stream acker, commandID str
 	if err != nil {
 		if fleeterror.IsInvalidArgumentError(err) {
 			r.sendAck(stream, commandID, pb.AckCode_ACK_CODE_BAD_REQUEST, "invalid embedded miner request", logger)
+			return
+		}
+		if minerproxy.IsIdentityRefused(err) {
+			// Nothing reached the device, so the server can record the write as not sent.
+			r.sendAck(stream, commandID, pb.AckCode_ACK_CODE_FAILED_PRECONDITION, "device identity does not match the paired device", logger)
+			return
+		}
+		if devicewrite.IsNotDispatched(err) {
+			evidence := sdk.NewWriteEvidence(sdk.WriteNotDispatched, sdk.WriteStageValidation, sdk.WriteReasonReadFailed)
+			r.sendAckWithWriteEvidence(stream, commandID, pb.AckCode_ACK_CODE_INTERNAL, "miner identity check did not complete", nil, evidence, logger)
 			return
 		}
 		r.sendAck(stream, commandID, pb.AckCode_ACK_CODE_INTERNAL, "embedded miner request failed", logger)

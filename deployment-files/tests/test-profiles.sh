@@ -302,8 +302,8 @@ cp "$BASE_COMPOSE" "$STAGE/server/"
 cp -r "$PROFILES_DIR" "$STAGE/profiles"
 printf 'FROM scratch\n' > "$STAGE/server/Dockerfile"
 printf 'FROM scratch\n' > "$STAGE/client/Dockerfile"
-printf 'DB_USERNAME=fleet\nDB_PASSWORD=test\nAUTH_CLIENT_SECRET_KEY=test\nENCRYPT_SERVICE_MASTER_KEY=test\n' > "$STAGE/base-secrets.env"
-printf 'DB_USERNAME=fleet\nDB_PASSWORD=test\nAUTH_CLIENT_SECRET_KEY=test\nENCRYPT_SERVICE_MASTER_KEY=test\nPG_SHARED_BUFFERS=999MB\n' > "$STAGE/override.env"
+printf 'DB_USERNAME=fleet\nDB_PASSWORD=test\nENCRYPT_SERVICE_MASTER_KEY=test\n' > "$STAGE/base-secrets.env"
+printf 'DB_USERNAME=fleet\nDB_PASSWORD=test\nENCRYPT_SERVICE_MASTER_KEY=test\nPG_SHARED_BUFFERS=999MB\n' > "$STAGE/override.env"
 
 if "$PIN_RELEASE_IMAGES" "$STAGE" latest >/dev/null 2>&1; then
     fail "release packaging accepted the shared latest image tag"

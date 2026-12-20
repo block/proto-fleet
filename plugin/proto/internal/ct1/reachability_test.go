@@ -7,6 +7,7 @@ import (
 	"time"
 
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -82,4 +83,41 @@ func TestCT1ReachabilityAcrossPluginRPC(t *testing.T) {
 			require.Equal(t, tt.wantConfirmed, sdk.DeviceProbeFailed(err), "%v", err)
 		})
 	}
+}
+
+func TestCT1TelemetryReportsSocketFailureAndRecoversOnSharedConnection(t *testing.T) {
+	ctx := t.Context()
+	controller := startHAServer(t, "a", "b")
+	controller.primary.Store(true)
+	info := sdk.DeviceInfo{Endpoints: []sdk.DeviceEndpoint{controller.endpoint}}
+	connections, closeConnections, err := OpenControllerConnections(info, sdk.UsernamePassword{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, closeConnections()) })
+
+	// The cache owns the connection after the first telemetry handle closes.
+	release := func() error { return nil }
+	first := OpenWithConnections("telemetry-1", info, connections, release)
+	_, err = first.Status(ctx)
+	require.NoError(t, err)
+	waitForSocketFailure := func(device *Device) {
+		t.Helper()
+		require.EventuallyWithT(t, func(t *assert.CollectT) {
+			_, err := device.Status(ctx)
+			require.True(t, sdk.DeviceProbeFailed(err), "%v", err)
+		}, time.Second, 10*time.Millisecond)
+	}
+	controller.server.Stop()
+	waitForSocketFailure(first)
+	require.NoError(t, first.Close(ctx))
+
+	second := OpenWithConnections("telemetry-2", info, connections, release)
+	waitForSocketFailure(second)
+	restartHAController(t, controller)
+
+	require.EventuallyWithT(t, func(t *assert.CollectT) {
+		metrics, err := second.Status(ctx)
+		require.NoError(t, err)
+		require.Equal(t, "v1-a", metrics.FirmwareVersion)
+	}, controllerProbeTimeout, 100*time.Millisecond)
+	require.NoError(t, second.Close(ctx))
 }

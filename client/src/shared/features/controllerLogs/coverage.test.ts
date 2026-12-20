@@ -60,7 +60,7 @@ describe("logCoverageNotice", () => {
     expect(logCoverageNotice(snapshot({ entries: [], coverage: { state: "no-response" } }), undefined)).toEqual({
       intent: "information",
       title: "No log entries received",
-      subtitle: "Either no entries match these filters, or the controller is slow to respond.",
+      subtitle: "The controller may have no matching log entries, or it may need more time to respond.",
     });
   });
 

@@ -20,6 +20,11 @@ vi.mock("@/protoOS/hooks/useWakeMiner", () => ({
   useWakeMiner: (params: any) => mockUseWakeMiner(params),
 }));
 
+const { mockHosting } = vi.hoisted(() => ({ mockHosting: { adapter: null as unknown } }));
+vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
+  useMinerHosting: () => mockHosting,
+}));
+
 // Mock the store hooks
 const mockUseIsSleeping = vi.fn();
 const mockUseCoolingMode = vi.fn();
@@ -47,6 +52,7 @@ describe("WakeCallout", () => {
       };
     });
 
+    mockHosting.adapter = null;
     mockUseIsSleeping.mockReturnValue(false);
     mockUseCoolingMode.mockReturnValue("automatic");
     mockUseFansTelemetry.mockReturnValue([]);
@@ -60,6 +66,15 @@ describe("WakeCallout", () => {
 
       expect(screen.getByText("This miner is asleep and is not hashing.")).toBeInTheDocument();
       expect(screen.getByText("Wake up miner")).toBeInTheDocument();
+    });
+
+    it("does not offer wake when the host policy denies start and stop", () => {
+      mockUseIsSleeping.mockReturnValue(true);
+      mockHosting.adapter = { commands: { startStop: "unsupported" } };
+
+      render(<WakeCallout />);
+
+      expect(screen.queryByText("Wake up miner")).not.toBeInTheDocument();
     });
 
     it("does not render wake callout when miner is not sleeping", () => {

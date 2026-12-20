@@ -1,25 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { create } from "@bufbuild/protobuf";
 import { useCardCarousel } from "./useCardCarousel";
 import { useBuildings } from "@/protoFleet/api/buildings";
 import { type BuildingWithCounts } from "@/protoFleet/api/generated/buildings/v1/buildings_pb";
 import { type Container } from "@/protoFleet/api/generated/containers/v1/containers_pb";
 import { type DeviceSet } from "@/protoFleet/api/generated/device_set/v1/device_set_pb";
 import { EntityKind, type InventoryItem } from "@/protoFleet/api/generated/fleetinventory/v1/fleetinventory_pb";
-import { MinerListFilterSchema } from "@/protoFleet/api/generated/fleetmanagement/v1/fleetmanagement_pb";
-import { DeviceStatus } from "@/protoFleet/api/generated/telemetry/v1/telemetry_pb";
 import { useComponentErrors } from "@/protoFleet/api/useComponentErrors";
 import { useContainers } from "@/protoFleet/api/useContainers";
 import { useDeviceSets } from "@/protoFleet/api/useDeviceSets";
 import { useInventoryRacks } from "@/protoFleet/api/useInventoryRacks";
 import { POLL_INTERVAL_MS } from "@/protoFleet/constants/polling";
 import BuildingCard from "@/protoFleet/features/buildings/components/BuildingCard";
-import { tankPath } from "@/protoFleet/features/containers/buildTankOverview";
 import ContainerCard from "@/protoFleet/features/containers/ContainerCard";
 import TankInventoryCard from "@/protoFleet/features/containers/TankInventoryCard";
+import { canOpenTankView, useOpenEmbeddedView } from "@/protoFleet/features/containers/useOpenEmbeddedView";
 import { RackCard } from "@/protoFleet/features/fleetManagement/components/RackCard";
-import { encodeFilterToURL } from "@/protoFleet/features/fleetManagement/utils/filterUrlParams";
+import { minerHealthListPath } from "@/protoFleet/features/fleetManagement/utils/minerStatusLinks";
 import { mapRackToCardProps } from "@/protoFleet/features/fleetManagement/utils/rackCardMapper";
 import FleetErrors from "@/protoFleet/features/kpis/components/FleetErrors";
 import { type DeviceSetSiteFilter, useDeviceSetListState } from "@/protoFleet/hooks/useDeviceSetListState";
@@ -36,15 +33,6 @@ import SkeletonBar from "@/shared/components/SkeletonBar";
 // value as the button text).
 type TabKey = "Buildings" | "Racks" | "Components";
 const TABS: readonly TabKey[] = ["Buildings", "Racks", "Components"];
-
-// Statuses that count as "needs attention" — the Components "View all" links
-// to the miner list filtered to these, mirroring the SiteCard badge.
-const NEEDS_ATTENTION_STATUSES = [
-  DeviceStatus.ERROR,
-  DeviceStatus.NEEDS_MINING_POOL,
-  DeviceStatus.UPDATING,
-  DeviceStatus.REBOOT_REQUIRED,
-];
 
 // One page of racks is plenty for the gallery; the operator drills into
 // /fleet/racks for the full, paginated view.
@@ -66,6 +54,7 @@ interface SiteResourcePanelProps {
 const SiteResourcePanel = ({ siteId, activeSite }: SiteResourcePanelProps) => {
   const [tab, setTab] = useState<TabKey>("Buildings");
   const navigate = useNavigate();
+  const { openTank } = useOpenEmbeddedView();
   const temperatureUnit = useTemperatureUnit();
 
   // Buildings — fetched only while the Buildings tab is active.
@@ -212,8 +201,7 @@ const SiteResourcePanel = ({ siteId, activeSite }: SiteResourcePanelProps) => {
   const viewAllHref = useMemo(() => {
     if (tab === "Buildings") return scopedPath("/fleet/buildings", activeSite);
     if (tab === "Racks") return scopedPath("/fleet/racks", activeSite);
-    const params = encodeFilterToURL(create(MinerListFilterSchema, { deviceStatus: NEEDS_ATTENTION_STATUSES }));
-    return scopedPath(`/fleet/miners?${params.toString()}`, activeSite);
+    return minerHealthListPath("needsAttention", activeSite);
   }, [tab, activeSite]);
 
   const renderGallery = () => {
@@ -241,16 +229,10 @@ const SiteResourcePanel = ({ siteId, activeSite }: SiteResourcePanelProps) => {
     return rackEntries.map((entry) => {
       if ("ref" in entry && entry.ref?.kind === EntityKind.TANK) {
         const tankId = entry.ref.id;
-        const { deviceIdentifier } = entry;
         return (
           <div key={`tank:${tankId}`} className="w-[300px] shrink-0">
-            <TankInventoryCard
-              item={entry}
-              onClick={() => {
-                // A tank whose controller identifier is missing has no route.
-                if (deviceIdentifier) navigate(tankPath(deviceIdentifier, tankId.toString()));
-              }}
-            />
+            {/* A tank without an embedded view is disabled. */}
+            <TankInventoryCard item={entry} onClick={canOpenTankView(entry) ? () => openTank(entry) : undefined} />
           </div>
         );
       }

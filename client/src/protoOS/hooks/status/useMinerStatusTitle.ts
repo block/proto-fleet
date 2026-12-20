@@ -11,7 +11,7 @@ import {
  * @returns Object with title and optional subtitle strings
  */
 export const useMinerStatusTitle = (): { title: string; subtitle?: string } => {
-  const groupedErrors = useGroupedErrors();
+  const groupedErrors = useGroupedErrors("issues");
 
   // Transform ProtoOS errors to shared format
   const sharedErrors = useMemo<GroupedStatusErrors>(

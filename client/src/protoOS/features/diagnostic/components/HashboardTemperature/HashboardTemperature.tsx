@@ -7,8 +7,11 @@ import { AsicMetricProvider, type SelectedMetric } from "./AsicMetricContext";
 import BoardHistorySection from "./BoardHistorySection";
 import FitBoardView from "./FitBoardView";
 import HashboardSelector from "./HashboardSelector";
+import PerformanceTestsPanel from "./PerformanceTestsPanel";
 import { useTelemetry } from "@/protoOS/api";
+import { uniquePerformanceSerial } from "@/protoOS/api/adapters/performanceTests";
 import LocationBreadcrumb from "@/protoOS/components/LocationBreadcrumb/LocationBreadcrumb";
+import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import {
   type Rail,
   type RailEnd,
@@ -111,6 +114,7 @@ const HashboardTemperature = ({ serial, readingsStale = false, onClose, onSelect
 
   // Get hashboard data from store
   const hashboard = useMinerHashboard(serial);
+  const { adapter, isFleetHosted } = useMinerHosting();
 
   // Subscribe only to hardware slice to avoid telemetry updates triggering hashboardList recomputation
   const hardwareHashboards = useHashboardsHardware();
@@ -119,6 +123,19 @@ const HashboardTemperature = ({ serial, readingsStale = false, onClose, onSelect
     () => [...(topology?.hashboards.values() ?? [])].find((board) => board.identity.value === serial),
     [topology, serial],
   );
+
+  const connectionGeneration = useMinerStore((state) => state.connectionGeneration);
+  const boards = useMinerStore((state) => state.hardware.hashboards);
+  const boardSerial = useMemo(() => {
+    if (!adapter?.performanceTests || isFleetHosted || currentBoard?.identity.kind !== "mac") return;
+    return uniquePerformanceSerial(
+      currentBoard.identity.value,
+      Array.from(boards.values(), (board) => ({
+        macAddress: board.identity.kind === "mac" ? board.identity.value : undefined,
+        serial: board.serialNumber,
+      })),
+    );
+  }, [adapter, isFleetHosted, currentBoard, boards]);
 
   // Memoize hashboard list - only recreate when hardware changes, not on telemetry updates
   const hashboardList = useMemo(() => {
@@ -293,6 +310,14 @@ const HashboardTemperature = ({ serial, readingsStale = false, onClose, onSelect
     currentBoard?.identity.kind === "mac" ? (
       <div className={clsx(pagePadX, "pb-10")}>
         <BoardHistorySection mac={currentBoard.identity.value} />
+        {boardSerial && adapter?.performanceTests ? (
+          <PerformanceTestsPanel
+            key={`${connectionGeneration}/${currentBoard.id}/${boardSerial}`}
+            mac={currentBoard.identity.value}
+            serial={boardSerial}
+            service={adapter.performanceTests}
+          />
+        ) : null}
       </div>
     ) : null;
 

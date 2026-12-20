@@ -93,7 +93,7 @@ test("selects hashboards across pages and keeps the selection when returning fro
   expect(dialog.getByText("25 hashboards selected")).toBeInTheDocument();
   fireEvent.click(dialog.getByRole("button", { name: "Select all" }));
   expect(dialog.getByText("60 hashboards selected")).toBeInTheDocument();
-  fireEvent.click(dialog.getByRole("button", { name: "Edit pool" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Edit pool configuration" }));
   expect(new Set(onEditPool.mock.calls[0][0])).toEqual(new Set(boards.map(({ mac }) => mac)));
 
   rerender(<PoolHashboards boards={boards} title="Client A hashboards" onEditPool={onEditPool} poolPickerOpen />);

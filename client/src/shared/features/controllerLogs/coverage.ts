@@ -42,7 +42,7 @@ export function logCoverageNotice(
     return {
       intent: "information",
       title: "No log entries received",
-      subtitle: "Either no entries match these filters, or the controller is slow to respond.",
+      subtitle: "The controller may have no matching log entries, or it may need more time to respond.",
     };
   }
   const oldest = entries.find((entry) => entry.timestamp)?.timestamp;

@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useRef } from "react";
+import { Fragment, type ReactNode, useCallback, useRef } from "react";
 import clsx from "clsx";
 import { createPortal } from "react-dom";
 
@@ -6,6 +6,7 @@ import Divider from "@/shared/components/Divider";
 import Row from "@/shared/components/Row";
 import { useClickOutside } from "@/shared/hooks/useClickOutside";
 import { useEscapeDismiss } from "@/shared/hooks/useEscapeDismiss";
+import { useFocusTrap } from "@/shared/hooks/useFocusTrap";
 
 export interface ActionSheetItem {
   danger?: boolean;
@@ -21,6 +22,7 @@ export interface ActionSheetItem {
 
 interface ActionSheetProps {
   contentTestId?: string;
+  focusOnOpen?: boolean;
   items: ActionSheetItem[];
   onClose: () => void;
   testId?: string;
@@ -28,12 +30,15 @@ interface ActionSheetProps {
 
 const ActionSheet = ({
   contentTestId = "action-sheet-content",
+  focusOnOpen = false,
   items,
   onClose,
   testId = "action-sheet",
 }: ActionSheetProps) => {
   const contentRef = useRef<HTMLDivElement>(null);
+  const getContainer = useCallback(() => contentRef.current, []);
 
+  useFocusTrap({ enabled: focusOnOpen, getContainer, holdFocusWhenEmpty: true });
   useEscapeDismiss(onClose);
   useClickOutside({ ref: contentRef, onClickOutside: onClose, mode: "layered" });
 
@@ -91,6 +96,7 @@ const ActionSheet = ({
         className="max-h-[calc(100dvh-theme(spacing.10))] w-full overflow-y-auto overscroll-contain rounded-t-2xl bg-surface-elevated-base px-6 pt-2 pb-[max(env(safe-area-inset-bottom),16px)]"
         role="dialog"
         aria-modal="true"
+        tabIndex={focusOnOpen ? -1 : undefined}
         onClick={(event) => event.stopPropagation()}
       >
         {nonDangerItems.map((item, index) => renderItem(item, index, nonDangerItems))}

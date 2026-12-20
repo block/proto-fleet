@@ -44,7 +44,7 @@ func (h *RESTApiHandler) handlePlantEvents(w http.ResponseWriter, r *http.Reques
 	response, err := h.state.listPlantEvents(&mdk.ListContainerPlantEventsRequest{
 		Range: window, Category: query.Get("category"), ComponentId: query.Get("componentId"), Limit: limit,
 	})
-	writePlantHistoryResponse(w, response, err)
+	writeProtoJSON(w, response, err)
 }
 
 func (h *RESTApiHandler) handlePlantAlarmEpisodes(w http.ResponseWriter, r *http.Request) {
@@ -81,10 +81,11 @@ func (h *RESTApiHandler) handlePlantAlarmEpisodes(w http.ResponseWriter, r *http
 		req.Severities = append(req.Severities, mdk.Severity(number))
 	}
 	response, err := h.state.listPlantAlarmEpisodes(req)
-	writePlantHistoryResponse(w, response, err)
+	writeProtoJSON(w, response, err)
 }
 
-func writePlantHistoryResponse(w http.ResponseWriter, response proto.Message, err error) {
+// writeProtoJSON writes a native response with the grpc-gateway JSON encoding.
+func writeProtoJSON(w http.ResponseWriter, response proto.Message, err error) {
 	if err != nil {
 		writeAPIError(w, err)
 		return

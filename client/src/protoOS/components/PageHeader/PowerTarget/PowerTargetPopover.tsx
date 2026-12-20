@@ -2,8 +2,9 @@ import { RefObject, useCallback, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { useMiningTarget } from "@/protoOS/api/hooks/useMiningTarget";
 import { PowerTargetMode, powerTargetModes } from "@/protoOS/components/PageHeader/PowerTarget/constants";
-import { useDeviceType } from "@/protoOS/store";
+import { useDeviceType, useReportedDeviceType } from "@/protoOS/store";
 import type { MiningTargetUpdate, PerformanceMode } from "@/protoOS/store/contract";
+import { deviceLabel } from "@/protoOS/utils/deviceDisplay";
 import Button, { sizes, variants } from "@/shared/components/Button";
 import Input from "@/shared/components/Input";
 import Popover from "@/shared/components/Popover";
@@ -34,6 +35,8 @@ const getInitialPowerTargetMode = (
 const PowerTargetPopover = ({ onDismiss, onUpdateStart }: PowerTargetPopoverProps) => {
   const isContainer = useDeviceType() === "container";
   const minimumWatts = isContainer ? 1 : 0;
+  // "device" until system info reports the type, so a container never reads "miner".
+  const device = deviceLabel(useReportedDeviceType()).toLowerCase();
   const { miningTarget, defaultTarget, performanceMode, bounds, pending, error: loadError, retry } = useMiningTarget();
   const [selectedPerformanceMode, setSelectedPerformanceMode] = useState<PerformanceMode | undefined>(performanceMode);
   const [selectedPowerTargetMode, setSelectedPowerTargetMode] = useState<PowerTargetMode | undefined>(
@@ -66,9 +69,9 @@ const PowerTargetPopover = ({ onDismiss, onUpdateStart }: PowerTargetPopoverProp
       const maxKW = convertWtoKW(bounds.max);
 
       if (parsedValue < minKW) {
-        setError(`This miner has a ${minKW} kW minimum power target.`);
+        setError(`This ${device} has a ${minKW} kW minimum power target.`);
       } else if (parsedValue > maxKW) {
-        setError(`This miner has a ${maxKW} kW maximum power target.`);
+        setError(`This ${device} has a ${maxKW} kW maximum power target.`);
       } else {
         setError(undefined);
       }
@@ -139,7 +142,7 @@ const PowerTargetPopover = ({ onDismiss, onUpdateStart }: PowerTargetPopoverProp
     >
       <div className="flex flex-col gap-1">
         <h2 className="text-heading-100 text-text-primary">Power target</h2>
-        <p className="text-300 text-text-primary-70">Set a power target for the miner.</p>
+        <p className="text-300 text-text-primary-70">Set a power target for the {device}.</p>
       </div>
       {loadError && !pending ? (
         <div className="flex flex-col gap-3" data-testid="power-target-error">
@@ -210,7 +213,7 @@ const PowerTargetPopover = ({ onDismiss, onUpdateStart }: PowerTargetPopoverProp
               <p className={clsx("text-200", error ? "text-intent-critical-fill" : "text-text-primary-70")}>
                 {error ||
                   (bounds
-                    ? `Set this miner's power target between
+                    ? `Set this ${device}'s power target between
               ${convertWtoKW(bounds.min)} kW and ${convertWtoKW(bounds.max)} kW.`
                     : "Enter the total power target in kW.")}
               </p>

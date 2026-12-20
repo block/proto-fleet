@@ -17,6 +17,8 @@ const mockUseSchedulePillData = vi.fn();
 const mockUseUpdateIndicator = vi.fn();
 const mockUseFleetNodeUpgradeIndicator = vi.fn();
 const mockUseRolloutPillData = vi.fn();
+const mockUseSitesContext = vi.fn();
+vi.mock("@/protoFleet/api/SitesContext", () => ({ useSitesContext: () => mockUseSitesContext() }));
 
 vi.mock("@/protoFleet/api/ScheduleApiProvider", () => ({
   ScheduleApiProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -114,6 +116,7 @@ describe("AppLayout", () => {
   beforeEach(() => {
     // Without this, a `toHaveBeenCalledWith` assertion matches any earlier test's render instead of its own.
     vi.clearAllMocks();
+    mockUseSitesContext.mockReturnValue({ sites: [], sitesError: null });
     mockUseWindowDimensions.mockReturnValue({
       width: 375,
       isPhone: true,
@@ -127,6 +130,62 @@ describe("AppLayout", () => {
     mockUseRolloutPillData.mockReturnValue({ activeRollouts: [], hasVisiblePill: false });
     vi.mocked(useHasPermission).mockReturnValue(true);
   });
+
+  it("collapses an empty desktop dashboard and restores its offset when a status appears", () => {
+    mockUseWindowDimensions.mockReturnValue({ isPhone: false, isDesktop: true });
+    mockUseSitesContext.mockReturnValue({ sites: [{ site: { name: "Site" } }], sitesError: null });
+    const view = () => (
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <AppLayout>Body</AppLayout>
+      </MemoryRouter>
+    );
+    const { rerender } = render(view());
+    expect(screen.queryByTestId("app-header")).not.toBeInTheDocument();
+    expect(screen.getByTestId("app-content")).toHaveClass("top-0");
+    mockUseUpdateIndicator.mockReturnValue({ version: "v1.3.0", onClick: vi.fn() });
+    rerender(view());
+    expect(screen.getByTestId("app-header")).toBeInTheDocument();
+    expect(screen.getByTestId("app-content")).not.toHaveClass("top-0");
+    mockUseUpdateIndicator.mockReturnValue(null);
+    rerender(view());
+    expect(screen.queryByTestId("app-header")).not.toBeInTheDocument();
+    expect(screen.getByTestId("app-content")).toHaveClass("top-0");
+    expect(mockUseActiveAlertsPillData).toHaveBeenLastCalledWith({ enabled: true });
+  });
+
+  it.each([
+    { sites: undefined, sitesError: null, allowed: true, visible: true },
+    { sites: [], sitesError: "Unavailable", allowed: true, visible: true },
+    { sites: [{ site: { name: "Site" } }], sitesError: null, allowed: true, visible: true },
+    { sites: [], sitesError: null, allowed: true, visible: false },
+    { sites: undefined, sitesError: null, allowed: false, visible: false },
+  ])("keeps the site picker loading and retry states: %o", ({ sites, sitesError, allowed, visible }) => {
+    mockUseWindowDimensions.mockReturnValue({ isPhone: false, isDesktop: true });
+    mockUseSitesContext.mockReturnValue({ sites, sitesError });
+    vi.mocked(useHasPermission).mockReturnValue(allowed);
+    render(
+      <MemoryRouter initialEntries={["/miners"]}>
+        <AppLayout>Body</AppLayout>
+      </MemoryRouter>,
+    );
+    expect(screen.queryByTestId("app-header") !== null).toBe(visible);
+    expect(screen.getByTestId("app-content").classList.contains("top-0")).toBe(!visible);
+  });
+
+  it.each([{ isPhone: true }, { isTablet: true }, { isLaptop: true }])(
+    "keeps navigation space when the dashboard has no widgets: %o",
+    (dimensions) => {
+      mockUseWindowDimensions.mockReturnValue(dimensions);
+      render(
+        <MemoryRouter initialEntries={["/dashboard"]}>
+          <AppLayout>Body</AppLayout>
+        </MemoryRouter>,
+      );
+      expect(screen.getByTestId("app-header")).toBeInTheDocument();
+      expect(screen.getByTestId("app-content")).not.toHaveClass("top-0");
+      if (!("isPhone" in dimensions)) expect(screen.getByRole("button", { name: "Expand navigation" })).toBeVisible();
+    },
+  );
 
   it("keeps the base phone content offset when the only schedule widget fits inline", () => {
     mockUseSchedulePillData.mockReturnValue(

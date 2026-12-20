@@ -1,10 +1,11 @@
 import type { ContainerHistoryRequest, ContainerHistoryResult } from "./containerHistory";
 import type { ControllerDiagnosticsResult } from "./controllerDiagnostics";
+import type { ControllerUpdate } from "./controllerUpdate";
 import type { FeedMapping } from "./feedMapping";
-import type { FrigateServerUpdate } from "./frigateServerUpdate";
 import type { HashboardFirmware } from "./hashboardFirmware";
 import type { ChangePasswordRequest } from "./mdkV1";
 import type { ModuleVoltageSetting, ModuleVoltageWriteResult } from "./moduleVoltage";
+import type { PerformanceTests } from "./performanceTests";
 import type { PlantHistoryPage, PlantHistoryRequest } from "./plantHistory";
 import type { PoolAssignmentService } from "./poolAssignment";
 import type { ContainerPoolConfiguration, MiningGroupPoolSettings } from "./poolConfiguration";
@@ -28,7 +29,7 @@ import type {
   TelemetrySnapshot,
   TelemetryState,
 } from "@/protoOS/store/contract";
-import type { AsicHardwareData, HashboardHardwareData } from "@/protoOS/store/types";
+import type { AsicHardwareData } from "@/protoOS/store/types";
 import type { PowerFeedView, PowerRecoveryCycleView } from "@/shared/components/PowerFeedCard";
 import type {
   BoardEventPage,
@@ -61,7 +62,7 @@ export interface MiningScope {
 }
 
 /** Hashboard commands that do not require prior isolation. */
-export type HashboardAction = "start" | "stop" | "identify" | "isolate" | "clearIsolation";
+export type HashboardAction = "start" | "stop" | "identify" | "stopIdentify" | "isolate" | "clearIsolation";
 export interface HashboardActionResult {
   accepted: number;
   failures: Array<{ identifier: string; message: string }>;
@@ -113,6 +114,11 @@ export interface DryCoolerFanReversalStatus {
   durationMinutes?: number;
 }
 
+export interface DryCoolerFanReversalResult extends DryCoolerFanReversalStatus {
+  /** Fleet cannot confirm delivery. A new controller reading cannot resolve the request. */
+  recoveryRequired?: boolean;
+}
+
 /** A module's controller position and its canonical ID, which records the module ID the operator saw there. */
 export interface ModulePowerFeedTarget {
   tank: number;
@@ -160,7 +166,7 @@ export type AdapterResolution =
   // A probe errored or the miner was unreachable, so identification is
   // inconclusive rather than a confirmed "unsupported miner". Recoverable: the
   // caller can re-probe. Distinct from "unsupported", which is terminal.
-  | { status: "unreachable"; adapterId: undefined; adapter: undefined };
+  | { status: "unreachable"; adapterId: undefined; adapter: undefined; reason?: "identity-refused" };
 
 /** Access/refresh token pair returned by the miner auth endpoints. */
 export interface AuthTokens {
@@ -193,10 +199,14 @@ export interface AsicTelemetrySample {
  * latest telemetry, with all v1 field-name and unit knowledge already applied.
  */
 export interface HashboardStatus {
+  /** This board failed to refresh; other boards may still have fresh readings. */
+  error?: string;
   serial: string;
   asicIds: string[];
   asics: AsicHardwareData[];
   asicTelemetry: AsicTelemetrySample[];
+  /** The controller explicitly removed all chip positions. */
+  layoutCleared?: boolean;
   /** When the controller took this sample, where it reports one. */
   observedAt?: string;
 }
@@ -241,9 +251,10 @@ export interface MinerAdapter {
   readonly commands: CommandCapabilities;
   /** CT1 commissioning through a direct controller connection. */
   feedMapping?: FeedMapping;
+  performanceTests?: PerformanceTests;
   hashboardFirmware?: HashboardFirmware;
-  /** Frigate controller software update. Only on a direct CT1 connection. */
-  frigateServerUpdate?: FrigateServerUpdate;
+  /** Controller software update. Only on a direct CT1 connection. */
+  controllerUpdate?: ControllerUpdate;
   /**
    * Merge this adapter's own request decoration (auth headers, actor
    * attribution, …) into `params`. Each generation owns what its firmware
@@ -341,7 +352,7 @@ export interface MinerAdapter {
   runDryCoolerFanReversal?(
     durationMinutes: number,
     params?: AdapterRequestOptions,
-  ): Promise<DryCoolerFanReversalStatus>;
+  ): Promise<DryCoolerFanReversalResult>;
   /** Reads the module's feed on request; it never polls. Rejects only when the controller map cannot be read. */
   getModulePowerFeed?(
     target: ModulePowerFeedTarget,
@@ -356,7 +367,6 @@ export interface MinerAdapter {
     context: { deviceId: string; profile: "r2" | "ct1" | "unknown" },
     params?: AdapterRequestOptions,
   ): Promise<{ hardware: HardwareState; telemetry: TelemetryState }>;
-  getHashboards(params?: AdapterRequestOptions): Promise<HashboardHardwareData[]>;
   getHashboardStatus(serials: string[], params?: AdapterRequestOptions): Promise<HashboardStatus[]>;
   /** Latest retained health observation time in milliseconds for one CT1 board by MAC. */
   getBoardLastOnline?(mac: string, params?: AdapterRequestOptions): Promise<number | undefined>;

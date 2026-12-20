@@ -3,6 +3,7 @@ package poolapplications
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 	"time"
@@ -20,6 +21,8 @@ import (
 
 const stateApplying = "applying"
 const codeUnavailable = "unavailable"
+const stateDeviceConfiguration = "device_configuration"
+const codeWriteUncertain = "write_uncertain"
 
 type Checker struct {
 	boardRemovals BoardRemovalCoordinator
@@ -101,47 +104,22 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 				if work.State == "pending" || work.State == stateApplying {
 					return fleeterror.NewFailedPreconditionError("the pool configuration update is still running")
 				}
+				if work.State == "failed" && target.Kind == poolconfigurations.TargetInstallation {
+					return fleeterror.NewFailedPreconditionError("retry the failed update before verifying its credentials")
+				}
 			}
 			var desired []dto.MiningPool
 			if configID != "" {
-				revision, err := q.GetPoolConfigurationRevision(ctx, sqlc.GetPoolConfigurationRevisionParams{OrganizationID: p.Scope.OrganizationID, AccountID: a.AccountID, ConfigurationID: a.ConfigurationID, RevisionID: a.RevisionID})
+				desired, result.Expected, err = c.expectedPools(ctx, q, p, target, runtime, a)
 				if err != nil {
 					return err
-				}
-				slots, err := poolconfigurations.DecodeSlots(revision.Slots)
-				if err != nil {
-					return err
-				}
-				if target.Kind == poolconfigurations.TargetInstallation && !a.OperationID.Valid {
-					frozen, err := q.GetAdoptedPoolBoardSnapshot(ctx, sqlc.GetAdoptedPoolBoardSnapshotParams{OrganizationID: p.Scope.OrganizationID, TargetID: target.ID})
-					if err != nil && !errors.Is(err, sql.ErrNoRows) {
-						return err
-					}
-					if err == nil {
-						slots, err = poolconfigurations.DecodeSlots(frozen)
-						if err != nil {
-							return err
-						}
-					}
-				}
-				workerID, workerName, err := c.reviewer.WorkerInputs(ctx, q, p.Scope, target, runtime)
-				if err != nil {
-					return err
-				}
-				desired = make([]dto.MiningPool, len(slots))
-				for i, slot := range slots {
-					username, err := poolconfigurations.RenderWorker(slot.Username, slot.WorkerTemplate, workerID, workerName)
-					if err != nil {
-						return err
-					}
-					password, err := c.secrets.Decrypt(slot.PasswordCiphertext)
-					if err != nil {
-						return fleeterror.NewInternalError("configuration credential unavailable")
-					}
-					desired[i] = dto.MiningPool{Priority: uint32(i), URL: slot.URL, Username: username, Password: string(password)}                  // #nosec G115 -- configuration has at most three pools.
-					result.Expected = append(result.Expected, poolconfigurations.PoolReading{Priority: int32(i), URL: slot.URL, Username: username}) // #nosec G115 -- at most three pools.
 				}
 			}
+			write, err := poolReadbackWriteStatus(ctx, q, p.Scope.OrganizationID, target.DeviceID)
+			if err != nil {
+				return err
+			}
+			writeStatus := write.forTarget(target)
 			err = c.writes.WithBindingObservation(ctx, target.DeviceID, func(sqlc.Querier) error { return nil }, func(ctx context.Context) error {
 				result.State, result.ResultCode = resultUnverified, codeReadbackUnavailable
 				miner, err := c.miners.GetMinerForCommand(ctx, target.DeviceID)
@@ -195,6 +173,13 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 				if configID == "" {
 					readback := reportedBoardPools(observed, boards[0].MacAddress)
 					if wholeContainerPoolMode(observed) {
+						visible, err := q.ListPoolEquipmentAssignments(ctx, sqlc.ListPoolEquipmentAssignmentsParams{OrganizationID: p.Scope.OrganizationID, AccountID: sql.NullInt64{Int64: p.Scope.AccountID, Valid: p.Scope.AccountID != 0}, DeviceIds: []int64{target.DeviceID}})
+						if err != nil {
+							return err
+						}
+						if len(visible) != 1 {
+							return nil
+						}
 						readback = readCurrentPoolStack(ctx, miner)
 						inheritedContainerPools = readback.Available
 					}
@@ -218,35 +203,27 @@ func (c *Checker) CheckConfiguration(ctx context.Context, p poolconfigurations.P
 						result.State = "device_configuration"
 					}
 				}
+				if writeStatus != "" {
+					result.ResultCode = writeStatus
+				}
 				result.CheckedAt = time.Now()
-				return nil
+				return saveExplicitBoardReadback(ctx, q, p, target, "", 0, result)
 			}
-			conflict := devicewrite.RequireNoConflictingPoolWrites(ctx, q, p.Scope.OrganizationID, target.DeviceID)
-			if conflict != nil {
-				if !fleeterror.IsFailedPreconditionError(conflict) {
-					return conflict
-				}
-				if result.State != resultDifferent {
-					result.State = resultUnverified
-				}
-				result.ResultCode = "write_uncertain"
+			if writeStatus != "" {
+				result.ResultCode = writeStatus
 			}
 			if result.ResultCode == codeReadbackUnavailable {
 				result.ResultCode = "check_unavailable"
 			}
-			if err := q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: p.Scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: a.Version, State: result.State, ResultCode: result.ResultCode}); err != nil {
-				return err
-			}
-			// Return the persisted evidence timestamp so assignment polling does
-			// not make this same check look like a newer, separate observation.
-			observation, err := q.GetPoolConfigurationObservation(ctx, sqlc.GetPoolConfigurationObservationParams{OrganizationID: p.Scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: a.Version})
+			observedAt, err := q.SavePoolConfigurationObservation(ctx, sqlc.SavePoolConfigurationObservationParams{OrganizationID: p.Scope.OrganizationID, TargetKind: target.Kind, TargetID: target.ID, AssignmentVersion: a.Version, State: result.State, ResultCode: result.ResultCode})
 			if err != nil {
 				return err
 			}
-			result.CheckedAt = observation.ObservedAt
-			return nil
+			result.CheckedAt = observedAt
+			return saveExplicitBoardReadback(ctx, q, p, target, configID, a.Version, result)
 		})
 	})
+	result.Reported = poolconfigurations.PublicPoolReadings(result.Reported)
 	return result, err
 }
 
@@ -296,4 +273,174 @@ func reportedBoardPools(observed sdk.MiningGroupResult, mac string) boardPoolRea
 	slices.SortFunc(result.Pools, func(a, b poolconfigurations.PoolReading) int { return int(a.Priority) - int(b.Priority) })
 	result.Available = found == 1
 	return result
+}
+
+// expectedPools uses the same revision and worker-name inputs for manual and automatic checks.
+func (c *Checker) expectedPools(ctx context.Context, q sqlc.Querier, p poolconfigurations.Principal, target poolconfigurations.AssignmentTarget, runtime sqlc.GetPoolConfigurationRuntimeRow, a sqlc.GetPoolConfigurationAssignmentRow) ([]dto.MiningPool, []poolconfigurations.PoolReading, error) {
+	revision, err := q.GetPoolConfigurationRevision(ctx, sqlc.GetPoolConfigurationRevisionParams{OrganizationID: p.Scope.OrganizationID, AccountID: a.AccountID, ConfigurationID: a.ConfigurationID, RevisionID: a.RevisionID})
+	if err != nil {
+		return nil, nil, err
+	}
+	slots, err := poolconfigurations.DecodeSlots(revision.Slots)
+	if err != nil {
+		return nil, nil, err
+	}
+	if target.Kind == poolconfigurations.TargetInstallation && !a.OperationID.Valid {
+		frozen, err := q.GetAdoptedPoolBoardSnapshot(ctx, sqlc.GetAdoptedPoolBoardSnapshotParams{OrganizationID: p.Scope.OrganizationID, TargetID: target.ID})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, nil, err
+		}
+		if err == nil {
+			slots, err = poolconfigurations.DecodeSlots(frozen)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+	workerID, workerName, err := c.reviewer.WorkerInputs(ctx, q, p.Scope, target, runtime)
+	if err != nil {
+		return nil, nil, err
+	}
+	return c.renderExpectedPools(slots, workerID, workerName)
+}
+
+func (c *Checker) renderExpectedPools(slots []poolconfigurations.StoredSlot, workerID, workerName string) ([]dto.MiningPool, []poolconfigurations.PoolReading, error) {
+	var expected []poolconfigurations.PoolReading
+	desired := make([]dto.MiningPool, len(slots))
+	for i, slot := range slots {
+		username, err := poolconfigurations.RenderWorker(slot.Username, slot.WorkerTemplate, workerID, workerName)
+		if err != nil {
+			return nil, nil, err
+		}
+		password, err := c.secrets.Decrypt(slot.PasswordCiphertext)
+		if err != nil {
+			return nil, nil, fleeterror.NewInternalError("configuration credential unavailable")
+		}
+		desired[i] = dto.MiningPool{Priority: uint32(i), URL: slot.URL, Username: username, Password: string(password)}    // #nosec G115 -- configuration has at most three pools.
+		expected = append(expected, poolconfigurations.PoolReading{Priority: int32(i), URL: slot.URL, Username: username}) // #nosec G115 -- at most three pools.
+	}
+	return desired, expected, nil
+}
+
+// Readback status is separate from controller-wide write admission. A known
+// board application includes its targets and the active step's group members.
+// Unknown delivery and unresolved board scope remain controller-wide.
+type poolReadbackStatus struct {
+	code            string
+	installationIDs []int64
+}
+
+func (s poolReadbackStatus) forTarget(target poolconfigurations.AssignmentTarget) string {
+	if target.Kind == poolconfigurations.TargetInstallation && len(s.installationIDs) > 0 && !slices.Contains(s.installationIDs, target.ID) {
+		return ""
+	}
+	return s.code
+}
+
+func poolReadbackWriteStatus(ctx context.Context, q sqlc.Querier, organizationID, deviceID int64) (poolReadbackStatus, error) {
+	var result poolReadbackStatus
+	conflict := devicewrite.RequireNoConflictingPoolWrites(ctx, q, organizationID, deviceID)
+	if conflict == nil {
+		return result, nil
+	}
+	if !fleeterror.IsFailedPreconditionError(conflict) {
+		return result, conflict
+	}
+	result.code = "update_in_progress"
+	attempts, err := q.ListUnresolvedDeviceWriteAttempts(ctx, sqlc.ListUnresolvedDeviceWriteAttemptsParams{OrganizationID: organizationID, DeviceID: deviceID})
+	if err != nil {
+		return result, err
+	}
+	attempts = slices.DeleteFunc(attempts, func(attempt sqlc.DeviceWriteAttempt) bool {
+		return !devicewrite.MayAffectPools(attempt.OperationKind, attempt.CommandType)
+	})
+	for _, attempt := range attempts {
+		if attempt.Status == "unknown" {
+			result.code = "write_uncertain"
+			return result, nil
+		}
+	}
+	if len(attempts) != 1 {
+		return result, nil
+	}
+	journal, err := q.GetMiningGroupState(ctx, sqlc.GetMiningGroupStateParams{OrganizationID: organizationID, DeviceID: deviceID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return result, nil
+	}
+	if err != nil {
+		return result, err
+	}
+	if journal.OperationKind != "pools" || !journal.AttemptID.Valid || journal.AttemptID.UUID != attempts[0].AttemptID {
+		return result, nil
+	}
+	// Other conflicts must not disappear when a scoped board application runs.
+	commands, err := q.ListUnfinishedDeviceWriteCommands(ctx, sqlc.ListUnfinishedDeviceWriteCommandsParams{OrganizationID: organizationID, DeviceID: deviceID})
+	if err != nil {
+		return result, err
+	}
+	for _, command := range commands {
+		if devicewrite.MayAffectPools("mutation", command) {
+			return result, nil
+		}
+	}
+	removals, err := q.ListActivePoolRemovals(ctx, sqlc.ListActivePoolRemovalsParams{OrganizationID: organizationID, DeviceID: deviceID})
+	if err != nil || len(removals) > 0 {
+		return result, err
+	}
+	retained, err := q.HasRetainedContainerPoolHandoff(ctx, sqlc.HasRetainedContainerPoolHandoffParams{OrganizationID: organizationID, DeviceID: deviceID})
+	if err != nil || retained {
+		return result, err
+	}
+	targets, err := q.ListPoolGroupAttemptTargets(ctx, sqlc.ListPoolGroupAttemptTargetsParams{OrganizationID: organizationID, PhysicalAttemptID: journal.AttemptID})
+	if err != nil {
+		return result, err
+	}
+	if len(targets) == 0 {
+		return result, nil
+	}
+	if journal.Step.Valid {
+		installations, err := poolStepInstallations(ctx, q, journal)
+		if err != nil || installations == nil {
+			return result, err
+		}
+		result.installationIDs = installations
+	}
+	for _, target := range targets {
+		result.installationIDs = append(result.installationIDs, target.TargetID)
+	}
+	return result, nil
+}
+
+// Use the saved membership: live observations can change during an unfinished
+// step. A nil result means the scope cannot be established completely.
+// An empty slice means the step affects no boards.
+func poolStepInstallations(ctx context.Context, q sqlc.Querier, journal sqlc.ContainerMiningGroupState) ([]int64, error) {
+	var step struct {
+		AffectedMACs []string `json:"affected_macs"`
+	}
+	if err := json.Unmarshal(journal.Step.RawMessage, &step); err != nil || step.AffectedMACs == nil {
+		return nil, nil //nolint:nilerr // Unreadable step scope retains controller-wide update status.
+	}
+	if len(step.AffectedMACs) == 0 {
+		return []int64{}, nil
+	}
+	boards, err := q.ListPoolAffectedBoards(ctx, sqlc.ListPoolAffectedBoardsParams{OrgID: journal.OrganizationID, ID: journal.DeviceID, MacAddresses: step.AffectedMACs})
+	if err != nil {
+		return nil, err
+	}
+	found := make(map[string]bool, len(boards))
+	installations := make([]int64, 0, len(boards))
+	for _, board := range boards {
+		if found[board.MacAddress] {
+			return nil, nil
+		}
+		found[board.MacAddress] = true
+		installations = append(installations, board.InstallationID)
+	}
+	for _, mac := range step.AffectedMACs {
+		if !found[mac] {
+			return nil, nil
+		}
+	}
+	return installations, nil
 }

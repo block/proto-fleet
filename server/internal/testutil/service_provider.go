@@ -25,30 +25,27 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/auth"
 	"github.com/block/proto-fleet/server/internal/domain/onboarding"
 	"github.com/block/proto-fleet/server/internal/domain/pairing"
-	"github.com/block/proto-fleet/server/internal/domain/token"
 	"github.com/block/proto-fleet/server/internal/infrastructure/encrypt"
 
 	pairingMocks "github.com/block/proto-fleet/server/internal/domain/pairing/mocks"
 )
 
 const (
-	testClientTokenExpirationPeriod = 5 * time.Minute
-	testMaxWorkers                  = 50
-	testWorkerExecutionTimeout      = 30 * time.Second
-	testMasterPollingInterval       = time.Second
-	testBatchStatusUpdateInterval   = time.Second
-	testExecutionShutdownTimeout    = 10 * time.Second
-	testDequeueLimit                = 500
-	testMaxFailureRetries           = 5
-	testSessionDuration             = 5 * time.Minute
-	testSessionIDBytes              = 32
-	testSessionCookieName           = "fleet_session"
-	testSessionCleanupInterval      = time.Hour
+	testMaxWorkers                = 50
+	testWorkerExecutionTimeout    = 30 * time.Second
+	testMasterPollingInterval     = time.Second
+	testBatchStatusUpdateInterval = time.Second
+	testExecutionShutdownTimeout  = 10 * time.Second
+	testDequeueLimit              = 500
+	testMaxFailureRetries         = 5
+	testSessionDuration           = 5 * time.Minute
+	testSessionIDBytes            = 32
+	testSessionCookieName         = "fleet_session"
+	testSessionCleanupInterval    = time.Hour
 )
 
 type ServiceProvider struct {
 	DB                     *sql.DB
-	TokenService           *token.Service
 	SessionService         *session.Service
 	AuthService            *auth.Service
 	ApiKeyService          *apikey.Service
@@ -66,15 +63,6 @@ type ServiceProvider struct {
 }
 
 func NewServiceProvider(t *testing.T, db *sql.DB, config *Config) *ServiceProvider {
-	tokenConfig := token.Config{
-		ClientToken: token.AuthTokenConfig{
-			SecretKey:        config.AuthTokenSecretKey,
-			ExpirationPeriod: testClientTokenExpirationPeriod,
-		},
-	}
-	tokenService, err := token.NewService(tokenConfig)
-	assert.NoError(t, err)
-
 	encryptConfig := encrypt.Config{ServiceMasterKey: config.ServiceMasterKey}
 	encryptService, err := encrypt.NewService(&encryptConfig)
 	assert.NoError(t, err)
@@ -102,7 +90,7 @@ func NewServiceProvider(t *testing.T, db *sql.DB, config *Config) *ServiceProvid
 	apiKeySvc := apikey.NewService(apiKeyStore, activitySvc)
 
 	permissionResolver := authz.NewPermissionResolver(db)
-	authService := auth.NewService(userStore, userStore, transactor, tokenService, sessionService, encryptService, activitySvc, permissionResolver)
+	authService := auth.NewService(userStore, userStore, transactor, sessionService, activitySvc, permissionResolver)
 
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
@@ -132,7 +120,7 @@ func NewServiceProvider(t *testing.T, db *sql.DB, config *Config) *ServiceProvid
 
 	minerService := miner.NewMinerService(db, userStore, encryptService, filesService, pluginManager)
 
-	pairingService := pairing.NewService(discoveredDeviceStore, deviceStore, transactor, tokenService, encryptService, discoverer, pluginService, listenerMock, protoPairer)
+	pairingService := pairing.NewService(discoveredDeviceStore, deviceStore, transactor, encryptService, discoverer, pluginService, listenerMock, protoPairer)
 
 	commandConfig := &command.Config{
 		MaxWorkers:                       testMaxWorkers,
@@ -149,7 +137,7 @@ func NewServiceProvider(t *testing.T, db *sql.DB, config *Config) *ServiceProvid
 
 	executionServiceCtx, executionServiceCancel := context.WithCancel(t.Context())
 
-	executionService := command.NewExecutionService(commandConfig, db, dbMessageQueue, encryptService, tokenService, minerService, deviceStore, nil, filesService)
+	executionService := command.NewExecutionService(commandConfig, db, dbMessageQueue, encryptService, minerService, deviceStore, nil, filesService)
 	err = executionService.Start(executionServiceCtx)
 	assert.NoError(t, err)
 	t.Cleanup(func() {
@@ -174,7 +162,6 @@ func NewServiceProvider(t *testing.T, db *sql.DB, config *Config) *ServiceProvid
 
 	return &ServiceProvider{
 		DB:                     db,
-		TokenService:           tokenService,
 		SessionService:         sessionService,
 		AuthService:            authService,
 		ApiKeyService:          apiKeySvc,

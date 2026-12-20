@@ -22,7 +22,9 @@ INSERT INTO command_batch_log (
     status,
     devices_count,
     payload,
-    organization_id
+    organization_id,
+    origin_kind,
+    origin_identifier
 ) VALUES (
   $1,
   $2,
@@ -31,19 +33,23 @@ INSERT INTO command_batch_log (
   $5,
   $6,
   $7,
-  $8
+  $8,
+  $9,
+  $10
 )
 `
 
 type CreateCommandBatchLogParams struct {
-	Uuid           string
-	Type           string
-	CreatedBy      int64
-	CreatedAt      time.Time
-	Status         BatchStatusEnum
-	DevicesCount   int32
-	Payload        pqtype.NullRawMessage
-	OrganizationID sql.NullInt64
+	Uuid             string
+	Type             string
+	CreatedBy        int64
+	CreatedAt        time.Time
+	Status           BatchStatusEnum
+	DevicesCount     int32
+	Payload          pqtype.NullRawMessage
+	OrganizationID   sql.NullInt64
+	OriginKind       sql.NullString
+	OriginIdentifier sql.NullString
 }
 
 // organization_id is captured from the caller's session so downstream
@@ -59,6 +65,8 @@ func (q *Queries) CreateCommandBatchLog(ctx context.Context, arg CreateCommandBa
 		arg.DevicesCount,
 		arg.Payload,
 		arg.OrganizationID,
+		arg.OriginKind,
+		arg.OriginIdentifier,
 	)
 }
 
@@ -67,7 +75,9 @@ SELECT
     cbl.uuid,
     cbl.type,
     cbl.status,
-    cbl.devices_count
+    cbl.devices_count,
+    cbl.origin_kind,
+    cbl.origin_identifier
 FROM command_batch_log cbl
 WHERE cbl.uuid = $1
   AND cbl.organization_id = $2
@@ -79,10 +89,12 @@ type GetBatchHeaderForOrgParams struct {
 }
 
 type GetBatchHeaderForOrgRow struct {
-	Uuid         string
-	Type         string
-	Status       BatchStatusEnum
-	DevicesCount int32
+	Uuid             string
+	Type             string
+	Status           BatchStatusEnum
+	DevicesCount     int32
+	OriginKind       sql.NullString
+	OriginIdentifier sql.NullString
 }
 
 // Returns the batch header only if its recorded organization_id matches the
@@ -96,6 +108,8 @@ func (q *Queries) GetBatchHeaderForOrg(ctx context.Context, arg GetBatchHeaderFo
 		&i.Type,
 		&i.Status,
 		&i.DevicesCount,
+		&i.OriginKind,
+		&i.OriginIdentifier,
 	)
 	return i, err
 }

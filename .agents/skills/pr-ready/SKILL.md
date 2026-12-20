@@ -35,7 +35,7 @@ rather than application suites.
 
 | Changed area | Verification |
 | --- | --- |
-| Server behavior | `cd server && just test`, or affected Go packages |
+| Server behavior | From `server/`, use `just test-db <package> -run <pattern>` for tests that need PostgreSQL or TimescaleDB. Use `go test` for database-free tests. Use `just test` for the full suite. |
 | Client behavior | Affected Vitest tests via `cd client && npm test -- --run`; typecheck when types/imports change |
 | Miner protocol | `just test-contract`; relevant E2E when changed behavior is consumed there |
 | Shared fake rigs (`server/fake-*`) | Affected plugin tests (`cd plugin/antminer && just test`, `cd plugin/proto && just test`); relevant E2E |

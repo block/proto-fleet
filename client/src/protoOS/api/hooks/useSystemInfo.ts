@@ -15,6 +15,8 @@ import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import { usePoll } from "@/shared/hooks/usePoll";
 import { isAbortError } from "@/shared/utils/abort";
 
+export const SYSTEM_INFO_POLL_INTERVAL_MS = 35_000;
+
 interface UseSystemInfoProps {
   poll?: boolean;
   pollIntervalMs?: number;
@@ -60,7 +62,7 @@ const useSystemInfo = ({ poll, pollIntervalMs }: UseSystemInfoProps) => {
         .catch((err) => {
           // A cancel from navigation/unmount is teardown, not a fetch failure.
           if (isAbortError(err) || !accept()) return;
-          setSystemInfoError(err?.error?.message ?? "An error occurred");
+          setSystemInfoError(err?.error?.message || err?.message || "An error occurred");
         })
         .finally(() => {
           isFetchingRef.current = false;

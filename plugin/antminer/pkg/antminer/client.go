@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -29,8 +30,9 @@ const (
 	// GHSToHS converts GH/s to H/s
 	GHSToHS = 1e9
 	// THSToGHS converts TH/s to GH/s
-	THSToGHS       = 1000
-	defaultTimeOut = 30 * time.Second
+	THSToGHS                = 1000
+	defaultTimeOut          = 30 * time.Second
+	writePreparationTimeout = 10 * time.Second
 
 	// Set to absolute zero in Celsius as any reading below this is invalid
 	minValidTemperature = -273.15
@@ -61,6 +63,7 @@ type Client struct {
 	webPort     int32
 	urlScheme   string
 	credentials *sdk.UsernamePassword
+	identity    *deviceIdentity
 
 	// HTTP client for web API
 	httpClient *http.Client
@@ -209,6 +212,61 @@ func (c *Client) Close() {
 	if c.httpClient != nil {
 		c.httpClient.CloseIdleConnections()
 	}
+}
+
+type deviceIdentity struct {
+	serial string
+	mac    string
+}
+
+// BindDeviceIdentity sets the saved identity before the SDK handle starts using the client.
+func (c *Client) BindDeviceIdentity(serial, mac string) {
+	c.identity = &deviceIdentity{serial: strings.TrimSpace(serial), mac: normalizedMAC(mac)}
+}
+
+func (c *Client) checkSavedIdentity() error {
+	if c.identity != nil && c.identity.serial == "" && c.identity.mac == "" {
+		return sdk.SDKError{
+			Code:    sdk.ErrCodeDeviceUnavailable,
+			Message: "Saved miner identity is missing. Re-pair the miner.",
+		}
+	}
+	return nil
+}
+
+func (c *Client) verifyIdentity(ctx context.Context, connInfo *web.AntminerConnectionInfo) error {
+	if err := c.checkSavedIdentity(); err != nil || c.identity == nil {
+		return err
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, writePreparationTimeout)
+	defer cancel()
+
+	info, err := c.webClient.GetSystemInfo(probeCtx, connInfo)
+	if err != nil {
+		return sdk.WithDeviceDialFailure(probeCtx, err)
+	}
+
+	observedSerial := strings.TrimSpace(info.SerialNumber)
+	observedMAC := normalizedMAC(info.MacAddr)
+	compareSerial := c.identity.serial != "" && observedSerial != ""
+	compareMAC := c.identity.mac != "" && observedMAC != ""
+	if (!compareSerial && !compareMAC) || (compareSerial && c.identity.serial != observedSerial) ||
+		(compareMAC && c.identity.mac != observedMAC) {
+		return sdk.NewErrorDeviceUnavailable(c.host, sdk.ErrDeviceIdentityMismatch)
+	}
+	return nil
+}
+
+func normalizedMAC(value string) string {
+	mac, err := net.ParseMAC(strings.TrimSpace(value))
+	if err != nil {
+		return ""
+	}
+	return mac.String()
+}
+
+func (c *Client) prepareWrite(ctx context.Context, connInfo *web.AntminerConnectionInfo) error {
+	return sdk.WriteRefused(c.verifyIdentity(ctx, connInfo), sdk.WriteStageBackendSelection, sdk.WriteReasonReadFailed)
 }
 
 // GetDeviceInfo retrieves basic device information
@@ -610,19 +668,33 @@ func (c *Client) StopMining(ctx context.Context) error {
 // We detect which field the device uses at runtime by checking which one is
 // non-empty in the GET response, matching the ASIC-RS approach.
 func (c *Client) setWorkMode(ctx context.Context, mode web.BitmainWorkMode) error {
+	return c.updateMinerConfig(ctx, func(config *web.MinerConfig) {
+		if config.MinerMode != "" {
+			config.MinerMode = string(mode)
+		} else {
+			config.BitmainWorkMode = mode
+		}
+	})
+}
+
+// SetPowerMode updates the Bitmain work mode used by the power target command.
+func (c *Client) SetPowerMode(ctx context.Context, mode web.BitmainWorkMode) error {
+	if c.credentials == nil {
+		return sdk.WriteRefused(fmt.Errorf("credentials required for miner configuration"), sdk.WriteStageCredentials, sdk.WriteReasonMissingCredentials)
+	}
+	return c.updateMinerConfig(ctx, func(config *web.MinerConfig) {
+		config.BitmainWorkMode = mode
+	})
+}
+
+func (c *Client) updateMinerConfig(ctx context.Context, update func(*web.MinerConfig)) error {
 	connInfo := c.getWebConnectionInfo()
-	config, err := c.webClient.GetMinerConfig(ctx, connInfo)
+	config, err := c.readConfigForWrite(ctx, connInfo)
 	if err != nil {
 		return fmt.Errorf("failed to get current miner config: %w", err)
 	}
-	// Legacy devices return "miner-mode"; modern devices return "bitmain-work-mode".
-	// Update whichever field the device reported so we don't clobber the wrong one.
-	if config.MinerMode != "" {
-		config.MinerMode = string(mode)
-	} else {
-		config.BitmainWorkMode = mode
-	}
-	return c.webClient.SetMinerConfig(ctx, connInfo, config)
+	update(config)
+	return c.setMinerConfig(ctx, connInfo, config)
 }
 
 // SetCoolingMode sets the cooling mode
@@ -639,14 +711,9 @@ func (c *Client) UpdatePools(ctx context.Context, pools []Pool) error {
 	connInfo := c.getWebConnectionInfo()
 
 	// Get current config
-	config, err := c.webClient.GetMinerConfig(ctx, connInfo)
+	config, err := c.readConfigForWrite(ctx, connInfo)
 	if err != nil {
-		reason := sdk.WriteReasonReadFailed
-		var sdkErr sdk.SDKError
-		if errors.As(err, &sdkErr) && sdkErr.Code == sdk.ErrCodeAuthenticationFailed {
-			reason = sdk.WriteReasonAuthenticationFailed
-		}
-		return sdk.WriteRefused(fmt.Errorf("failed to get current config: %w", err), sdk.WriteStageConfigurationRead, reason)
+		return fmt.Errorf("failed to get current config: %w", err)
 	}
 
 	// Convert pools to web API format
@@ -663,7 +730,26 @@ func (c *Client) UpdatePools(ctx context.Context, pools []Pool) error {
 	config.Pools = webPools
 
 	// Set the updated config
-	return c.webClient.SetMinerConfig(ctx, connInfo, config)
+	return c.setMinerConfig(ctx, connInfo, config)
+}
+
+func (c *Client) readConfigForWrite(ctx context.Context, connInfo *web.AntminerConnectionInfo) (*web.MinerConfig, error) {
+	if err := c.checkSavedIdentity(); err != nil {
+		return nil, sdk.WriteRefused(err, sdk.WriteStageBackendSelection, sdk.WriteReasonReadFailed)
+	}
+	readCtx, cancel := context.WithTimeout(ctx, writePreparationTimeout)
+	defer cancel()
+
+	config, err := c.webClient.GetMinerConfig(readCtx, connInfo)
+	if err != nil {
+		reason := sdk.WriteReasonReadFailed
+		var sdkErr sdk.SDKError
+		if errors.As(err, &sdkErr) && sdkErr.Code == sdk.ErrCodeAuthenticationFailed {
+			reason = sdk.WriteReasonAuthenticationFailed
+		}
+		return nil, sdk.WriteRefused(err, sdk.WriteStageConfigurationRead, reason)
+	}
+	return config, nil
 }
 
 // GetMinerConfig retrieves the current miner configuration
@@ -673,6 +759,9 @@ func (c *Client) GetMinerConfig(ctx context.Context) (*web.MinerConfig, error) {
 	}
 
 	connInfo := c.getWebConnectionInfo()
+	if err := c.verifyIdentity(ctx, connInfo); err != nil {
+		return nil, err
+	}
 	return c.webClient.GetMinerConfig(ctx, connInfo)
 }
 
@@ -682,7 +771,13 @@ func (c *Client) SetMinerConfig(ctx context.Context, config *web.MinerConfig) er
 		return fmt.Errorf("credentials required for miner configuration")
 	}
 
-	connInfo := c.getWebConnectionInfo()
+	return c.setMinerConfig(ctx, c.getWebConnectionInfo(), config)
+}
+
+func (c *Client) setMinerConfig(ctx context.Context, connInfo *web.AntminerConnectionInfo, config *web.MinerConfig) error {
+	if err := c.prepareWrite(ctx, connInfo); err != nil {
+		return err
+	}
 	return c.webClient.SetMinerConfig(ctx, connInfo, config)
 }
 
@@ -693,6 +788,9 @@ func (c *Client) BlinkLED(ctx context.Context, duration time.Duration) error {
 	}
 
 	connInfo := c.getWebConnectionInfo()
+	if err := c.prepareWrite(ctx, connInfo); err != nil {
+		return err
+	}
 
 	// Start blinking
 	if err := c.webClient.StartBlink(ctx, connInfo); err != nil {
@@ -703,9 +801,20 @@ func (c *Client) BlinkLED(ctx context.Context, duration time.Duration) error {
 		return fmt.Errorf("LED is already blinking")
 	}
 	time.AfterFunc(duration, func() {
-		// Stop blinking after duration
-		_ = c.webClient.StopBlink(context.Background(), connInfo)
-		c.stopBlinkMux.Unlock()
+		defer c.stopBlinkMux.Unlock()
+		ctx := context.Background()
+		if err := c.prepareWrite(ctx, connInfo); err != nil {
+			reason := "identity check failed"
+			switch {
+			case errors.Is(err, sdk.ErrDeviceIdentityMismatch):
+				reason = "identity mismatch"
+			case errors.Is(err, context.DeadlineExceeded):
+				reason = "identity check timed out"
+			}
+			slog.Warn("Antminer LED stop skipped", "host", c.host, "reason", reason)
+			return
+		}
+		_ = c.webClient.StopBlink(ctx, connInfo)
 	})
 
 	return nil
@@ -722,6 +831,9 @@ func (c *Client) GetLogs(ctx context.Context, _ *time.Time, _ int) (string, bool
 	}
 
 	connInfo := c.getWebConnectionInfo()
+	if err := c.verifyIdentity(ctx, connInfo); err != nil {
+		return "", false, err
+	}
 	logs, err := c.webClient.GetKernelLog(ctx, connInfo)
 	if err != nil {
 		return "", false, fmt.Errorf("failed to get kernel log: %w", err)
@@ -737,6 +849,9 @@ func (c *Client) Reboot(ctx context.Context) error {
 	}
 
 	connInfo := c.getWebConnectionInfo()
+	if err := c.prepareWrite(ctx, connInfo); err != nil {
+		return err
+	}
 	return c.webClient.Reboot(ctx, connInfo)
 }
 
@@ -747,6 +862,9 @@ func (c *Client) ChangePassword(ctx context.Context, currentPassword, newPasswor
 	}
 
 	connInfo := c.getWebConnectionInfo()
+	if err := c.prepareWrite(ctx, connInfo); err != nil {
+		return err
+	}
 	if err := c.webClient.ChangePassword(ctx, connInfo, currentPassword, newPassword); err != nil {
 		return fmt.Errorf("failed to change password: %w", err)
 	}
@@ -770,6 +888,9 @@ func (c *Client) UploadFirmware(ctx context.Context, firmware sdk.FirmwareFile) 
 	}
 
 	connInfo := c.getWebConnectionInfo()
+	if err := c.prepareWrite(ctx, connInfo); err != nil {
+		return err
+	}
 	return c.webClient.UploadFirmware(ctx, connInfo, firmware)
 }
 

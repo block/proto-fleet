@@ -36,8 +36,6 @@ services:
         - action: rebuild
           path: ../sdk/mdk
     environment:
-      AUTH_CLIENT_SECRET_KEY: "${AUTH_CLIENT_SECRET_KEY:-00000000000000000000000000000000000000000000}"
-      AUTH_CLIENT_EXPIRATION_PERIOD: "168h" # Override to 168h for development
       DB_USERNAME: "fleet"
       DB_PASSWORD: "fleet"
       ENCRYPT_SERVICE_MASTER_KEY: "EV0g7BoFQnqshvzep9knZsUUmvsqSBsjDAJus7ri0B8="
@@ -348,6 +346,7 @@ services:
       GRPC_PORT: "9095"
       SERVER_ID: "ct1-sim-001"
       CT1_UNLOCATED_BOARDS: "${CT1_UNLOCATED_BOARDS:-0}"
+      CT1_DEBUG_SCENARIOS: "${CT1_DEBUG_SCENARIOS:-false}"
     healthcheck:
       test: [ "CMD", "wget", "-qO-", "http://localhost:8080/health" ]
       interval: 10s

@@ -28,11 +28,12 @@ type cachedTelemetryDevice struct {
 
 // Hash decrypted credentials, not their randomized ciphertext. Never retain or
 // log an extra plaintext credential copy in the cache key.
-func telemetryClientFingerprint(info sdk.DeviceInfo, secret sdk.SecretBundle) ([sha256.Size]byte, error) {
+func telemetryClientFingerprint(info sdk.DeviceInfo, secret sdk.SecretBundle, sessionScope []byte) ([sha256.Size]byte, error) {
 	material, err := json.Marshal(struct {
-		Info   sdk.DeviceInfo
-		Secret sdk.SecretBundle
-	}{info, secret})
+		Info         sdk.DeviceInfo
+		Secret       sdk.SecretBundle
+		SessionScope []byte
+	}{info, secret, sessionScope})
 	if err != nil {
 		return [sha256.Size]byte{}, fmt.Errorf("encode telemetry client identity: %w", err)
 	}

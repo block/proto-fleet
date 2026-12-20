@@ -15,6 +15,7 @@ import (
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/hashicorp/go-hclog"
 	"github.com/hashicorp/go-plugin"
+	"google.golang.org/grpc"
 )
 
 const (
@@ -172,6 +173,7 @@ func (m *Manager) loadPlugin(ctx context.Context, name, path string) error {
 		Plugins:          sdk.PluginMap,
 		Cmd:              cmd,
 		AllowedProtocols: []plugin.Protocol{plugin.ProtocolGRPC},
+		GRPCDialOptions:  []grpc.DialOption{sdk.FanReversalHandoffDialOption()},
 		StartTimeout:     time.Duration(m.config.MaxStartupTimeSeconds) * time.Second,
 		Logger:           hclog.New(&hclog.LoggerOptions{Name: "plugin." + name, Level: hclogLevel}),
 		Stderr:           os.Stderr,

@@ -164,11 +164,11 @@ describe("General system-tag flow", () => {
         identity: { deviceType: "container", deviceId: "ct1-local" },
         operatingSystem: { version: "2.0.0" },
       } as never);
-      const frigateServerUpdate = { status: vi.fn().mockResolvedValue({ servedByMaintenance: false }) };
-      vi.mocked(useMinerHosting).mockReturnValue({ isFleetHosted, adapter: { frigateServerUpdate } } as never);
+      const controllerUpdate = { status: vi.fn().mockResolvedValue({ servedByMaintenance: false }) };
+      vi.mocked(useMinerHosting).mockReturnValue({ isFleetHosted, adapter: { controllerUpdate } } as never);
       const { queryByRole } = render(<General />);
       expect(!!queryByRole("button", { name: "Update controller software" })).toBe(!isFleetHosted);
-      expect(frigateServerUpdate.status).toHaveBeenCalledTimes(isFleetHosted ? 0 : 1);
+      expect(controllerUpdate.status).toHaveBeenCalledTimes(isFleetHosted ? 0 : 1);
     },
   );
 });

@@ -126,6 +126,27 @@ WITH actor AS (
  JOIN user_organization uo ON uo.user_id=m.user_id AND uo.organization_id=m.organization_id AND uo.deleted_at IS NULL
  WHERE m.organization_id=sqlc.arg(organization_id) AND m.revoked_at IS NULL
  GROUP BY m.account_id
+), discrepancy_counts AS (
+ -- Reconcile allocations against current evidence in one grouped read, without
+ -- fetching each client's full inventory. The count is actionable discrepancies
+ -- only: inventory-unavailable is a caution the operator cannot act on until the
+ -- hardware is back, surfaced separately by inventory_available.
+ SELECT d.client_id,
+        count(*) FILTER (WHERE d.condition<>'inventory_unavailable')::bigint AS discrepancy_count,
+        bool_and(d.condition<>'inventory_unavailable') AS inventory_available
+ FROM hosted_hashboard_allocation_discrepancy d JOIN management_clients c ON c.id=d.client_id
+ LEFT JOIN device ld ON ld.id=NULLIF(d.last_device_id,0) AND ld.org_id=d.organization_id
+ WHERE d.organization_id=sqlc.arg(organization_id)
+  -- Clamp to the host operator's physical-read sites, exactly as
+  -- ListHostedAccountAllocationDiscrepancies does, so the per-client count and
+  -- inventory_available never include rows the operator cannot open in the detail
+  -- list. Without this, a site-restricted host sees "N need review" and then an
+  -- empty list. Authorize against the last container's CURRENT site (ld.site_id).
+  AND NOT EXISTS (
+   SELECT 1 FROM jsonb_to_recordset(sqlc.arg(host_authority)::jsonb) AS a(org_wide boolean,sites bigint[])
+   WHERE NOT (CASE WHEN a.org_wide THEN COALESCE(ld.site_id,d.last_site_id)=0 OR NOT(COALESCE(ld.site_id,d.last_site_id)=ANY(a.sites)) ELSE COALESCE(ld.site_id,d.last_site_id)=ANY(a.sites) END)
+  )
+ GROUP BY d.client_id
 )
 SELECT s.*, a.ticketing_enabled,
        (tm.user_id IS NOT NULL AND a.effective_ticketing_enabled AND (s.effective_capabilities & 1)<>0)::boolean AS ticket_access,
@@ -133,11 +154,14 @@ SELECT s.*, a.ticketing_enabled,
        COALESCE(ac.module_count,0)::bigint AS module_count,
        COALESCE(ac.hashboard_count,0)::bigint AS hashboard_count,
        COALESCE(ac.container_count,0)::bigint AS container_count,
-       COALESCE(lc.login_count,0)::bigint AS login_count
+       COALESCE(lc.login_count,0)::bigint AS login_count,
+       COALESCE(dc.discrepancy_count,0)::bigint AS asset_discrepancy_count,
+       COALESCE(dc.inventory_available,TRUE)::boolean AS inventory_available
 FROM summaries s JOIN accounts a ON a.account_id=s.account_id
 LEFT JOIN hosted_account_membership tm ON tm.organization_id=a.organization_id AND tm.account_id=a.id AND tm.user_id=sqlc.arg(user_id) AND tm.revoked_at IS NULL
 LEFT JOIN assignment_counts ac ON ac.client_id=a.id
 LEFT JOIN login_counts lc ON lc.account_id=a.id
+LEFT JOIN discrepancy_counts dc ON dc.client_id=a.id
 WHERE sqlc.narg(parent_id)::bigint IS NOT NULL OR s.effective_capabilities<>0
 ORDER BY s.depth,s.name,s.account_id;
 

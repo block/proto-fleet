@@ -15,7 +15,7 @@ export type ResourceKey = Brand<string, "ResourceKey">;
 
 export type DeviceType = "rig" | "container";
 /** Stable application-owned identifier for the API adapter selected for a miner. */
-export type MinerAdapterId = "mdk-v1" | "mdk-v2";
+export type MinerAdapterId = "mdk-v1" | "mdk-v2" | "fleet";
 export type ModuleModel = "r2" | "ct1" | "unknown";
 export type CapabilitySupport = "supported" | "unsupported" | "unknown";
 
@@ -181,6 +181,10 @@ export interface ModuleNode {
   capabilities: ModuleCapabilities;
   tankId?: TankId;
   hashboardIds: HashboardId[];
+  /** An occupied slot has no usable identity, or its mapping is ambiguous. */
+  incompleteHashboardMap?: boolean;
+  /** Slots whose occupancy or board identity is unavailable. */
+  unavailableHashboardSlots?: number[];
   /** Configured positions explicitly reported without a mapped board; not physical presence detection. */
   unmappedHashboardSlots?: number[];
   controlBoardIds: ComponentId[];
@@ -564,7 +568,19 @@ export interface FirmwareUpdateInfo {
   releaseNotes?: string;
 }
 
+/** One GetSystemInfo sample, identified by the controller that supplied it. */
+export interface ControllerResources {
+  controller?: string;
+  observedAtMs?: number;
+  hostCpuPercent?: number;
+  processCpuPercent?: number;
+  hostMemory?: { used: number; total: number };
+  processMemory?: number;
+  rootDisk?: { used: number; total: number };
+}
+
 export interface SystemInfoData {
+  controllerResources?: ControllerResources;
   identity: DeviceIdentity;
   moduleModel: ModuleModel;
   controlBoard?: { model?: string; serialNumber?: string; machineName?: string };
@@ -585,7 +601,7 @@ export interface SystemInfoData {
 }
 
 export interface SystemInfoState {
-  resource: ResourceState;
+  resource: ResourceState & { retryingAfterFailure?: boolean };
   data?: SystemInfoData;
   systemTag?: string;
 }
@@ -618,6 +634,7 @@ export interface PoolInfo {
   rejectedShares?: number;
   invalidShares?: number;
   difficulty?: number;
+  lastSwitchAway?: { time?: string; reason?: string };
   lastShareAtMs?: number;
   lastAssignedDifficulty?: string;
   lastShareOutcome?: "accepted" | "rejected" | "submitError" | "unknown";
@@ -643,6 +660,14 @@ export interface OperationalStatus {
 export interface ErrorSourceLocator {
   kind: "rig" | "fan" | "psu" | "hashboard";
   slot?: number;
+  /** A shared power supply stays at its module position when a reporting board moves. */
+  modulePosition?: {
+    originalRef: PsuRef;
+    serial?: string;
+    tankId: TankId;
+    slot: number;
+    boardIds: HashboardId[];
+  };
 }
 
 export interface MinerError {
@@ -654,7 +679,7 @@ export interface MinerError {
   owner: EntityRef;
   source?: ErrorSourceLocator;
   component?: ComponentRef;
-  severity: "info" | "warning" | "critical";
+  severity: "info" | "warning" | "critical" | "unknown";
   timestampMs?: number;
   /** Boards reporting a shared PSU issue; health sample times qualify report freshness. */
   reportedBy?: { component: ComponentRef; label: string; observedAt?: number }[];
@@ -662,7 +687,7 @@ export interface MinerError {
 
 export interface MinerErrorObservations {
   reports: MinerError[];
-  thermal: { id: string; component: ComponentRef; samples: PsuThermalObservation[] }[];
+  thermal: { id: string; component: ComponentRef; source?: ErrorSourceLocator; samples: PsuThermalObservation[] }[];
 }
 
 export interface DeviceLifecycle {
@@ -707,7 +732,7 @@ export interface AuthToken {
 
 export type AuthState =
   | { mode: "bearer"; status: "loading" | "unauthenticated"; accessToken?: undefined; refreshToken?: undefined }
-  | { mode: "bearer"; status: "authenticated" | "refreshing"; accessToken: AuthToken; refreshToken: AuthToken }
+  | { mode: "bearer"; status: "authenticated"; accessToken: AuthToken; refreshToken: AuthToken }
   | { mode: "bearer"; status: "error"; accessToken?: AuthToken; refreshToken?: AuthToken; error: StoreError }
   | { mode: "actorHeader"; status: "ready"; actor?: string }
   | { mode: "fleetProxy"; status: "delegated" };

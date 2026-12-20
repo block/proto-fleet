@@ -22,6 +22,7 @@ import (
 	curtailmentpb "github.com/block/proto-fleet/server/generated/grpc/curtailment/v1"
 	errorspb "github.com/block/proto-fleet/server/generated/grpc/errors/v1"
 	gatewaypb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
+	"github.com/block/proto-fleet/server/internal/admissionctx"
 	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/diagnostics/models"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
@@ -71,14 +72,14 @@ type Config struct {
 	// Gate, if set, bounds concurrent commands the server has in flight to this
 	// fleet node so a large batch paces rather than oversubscribing the node.
 	Gate Gate
-	// DeferrableReadGate, if set, replaces Gate for GetErrors and
-	// GetCoolingMode. It is expected to include both the deferrable and shared
-	// permits, matching Fleet Node admission.
+	// DeferrableReadGate includes the non-reserved and shared permits for
+	// routine reads and long procedures, matching Fleet Node admission.
 	DeferrableReadGate Gate
 	// LogDownloadGate, if set, further bounds concurrent log downloads to this
 	// fleet node so artifact uploads stay within gateway admission capacity.
 	LogDownloadGate Gate
 
+	SessionScope     []byte
 	DeviceIdentifier string
 	DriverName       string
 	IPAddress        string
@@ -107,6 +108,7 @@ type Miner struct {
 	fleetNodeID         int64
 	orgID               int64
 	siteID              int64
+	sessionScope        []byte
 	desc                *gatewaypb.MinerConnectionDescriptor
 	connInfo            networking.ConnectionInfo
 }
@@ -153,6 +155,7 @@ func New(cfg Config) (*Miner, error) {
 		fleetNodeID:         cfg.FleetNodeID,
 		orgID:               cfg.OrgID,
 		siteID:              cfg.SiteID,
+		sessionScope:        cfg.SessionScope,
 		desc: &gatewaypb.MinerConnectionDescriptor{
 			DeviceIdentifier:   cfg.DeviceIdentifier,
 			DeviceClass:        cfg.DeviceClass,
@@ -294,7 +297,13 @@ func (m *Miner) sendWithCommandTimeout(ctx context.Context, timeout time.Duratio
 func (m *Miner) acquireGate(ctx context.Context, command *gatewaypb.MinerCommand) (func(), error) {
 	gate := m.gate
 	class, _ := control.AdmissionForMinerCommand(command)
-	if class == control.CommandAdmissionDeferrableRead && m.deferrableReadGate != nil {
+	if class == control.CommandAdmissionProcedure {
+		// A manual start must not wait in line for another procedure to finish.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+	}
+	if class.UsesNonReservedSlots() && m.deferrableReadGate != nil {
 		gate = m.deferrableReadGate
 	}
 	return acquireFleetNodeGate(ctx, gate, m.fleetNodeID, "fleet node command")
@@ -332,6 +341,15 @@ func (m *Miner) sendInSlot(ctx context.Context, mc *gatewaypb.MinerCommand) (*ga
 	}
 	var ack *gatewaypb.ControlAck
 	err = m.withPhysicalWriteAdmission(ctx, mc, func(ctx context.Context) (*gatewaypb.ControlAck, error) {
+		if run := mc.GetRunDryCoolerFanReversal(); run != nil {
+			if err := ctx.Err(); err != nil {
+				return nil, devicewrite.NotDispatched(err)
+			}
+			runCtx, cancel := sdk.FanReversalRunContext(ctx, sdk.FanReversalFleetTimeout(run.GetDurationMinutes()))
+			defer cancel()
+			defer admissionctx.WatchShutdown(ctx, cancel)()
+			ctx = runCtx
+		}
 		var err error
 		ack, err = m.sender.SendCommand(ctx, m.fleetNodeID, version, cmd)
 		return ack, err
@@ -343,7 +361,9 @@ func (m *Miner) sendInSlot(ctx context.Context, mc *gatewaypb.MinerCommand) (*ga
 // mc. An older node never receives the command.
 func minimumCommandProtocolVersion(mc *gatewaypb.MinerCommand) (gatewaypb.CommandProtocolVersion, error) {
 	version := gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V1
-	if mc.GetRunContainerAlarmAction() != nil {
+	if mc.GetRunDryCoolerFanReversal() != nil {
+		version = gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V22
+	} else if mc.GetRunContainerAlarmAction() != nil {
 		version = ContainerAlarmCommandProtocolVersion
 	} else if feed := mc.GetContainerPowerFeed(); feed != nil {
 		// Inspection and writes have separate minimums; an undecodable request
@@ -405,12 +425,14 @@ func (m *Miner) sendInSlotWithArtifactResults(ctx context.Context, mc *gatewaypb
 
 func (m *Miner) controlCommandForMiner(commandID string, mc *gatewaypb.MinerCommand) (*gatewaypb.ControlCommand, error) {
 	mc.Target = m.desc
-	if err := protovalidate.Validate(mc); err != nil {
+	env := &gatewaypb.AgentCommand{
+		SessionScope: m.sessionScope,
+		Command:      &gatewaypb.AgentCommand_MinerCommand{MinerCommand: mc},
+	}
+	if err := protovalidate.Validate(env); err != nil {
 		return nil, fleeterror.NewInvalidArgumentErrorf("invalid fleet node miner command: %v", err)
 	}
-	payload, err := proto.Marshal(&gatewaypb.AgentCommand{
-		Command: &gatewaypb.AgentCommand_MinerCommand{MinerCommand: mc},
-	})
+	payload, err := proto.Marshal(env)
 	if err != nil {
 		return nil, fleeterror.NewInternalErrorf("marshal miner command: %v", err)
 	}
@@ -421,13 +443,13 @@ func (m *Miner) controlCommandForMiner(commandID string, mc *gatewaypb.MinerComm
 }
 
 func mapSendCommandError(err error) error {
-	notEnqueued := control.IsCommandNotEnqueued(err)
+	notDispatched := control.IsCommandNotEnqueued(err) || control.IsCommandRejectedBeforeDispatch(err)
 	if errors.Is(err, control.ErrNoActiveStream) {
 		// Retryable, not permanent (Unavailable is not in the queue's permanent-fail
 		// set), so a node mid-reconnect re-attempts rather than dropping the command.
 		err = fleeterror.NewUnavailableErrorf("fleet node has no active control stream; retry shortly")
 	}
-	if notEnqueued {
+	if notDispatched {
 		return devicewrite.NotDispatched(err)
 	}
 	return err
@@ -470,6 +492,9 @@ func ackToError(ack *gatewaypb.ControlAck) error {
 	}
 	if code == gatewaypb.AckCode_ACK_CODE_UNAUTHENTICATED {
 		return fleeterror.NewUnauthenticatedErrorf("miner authentication failed: %s", reason)
+	}
+	if code == gatewaypb.AckCode_ACK_CODE_FORBIDDEN {
+		return fleeterror.NewForbiddenError(reason)
 	}
 	if code == gatewaypb.AckCode_ACK_CODE_UNIMPLEMENTED || code == gatewaypb.AckCode_ACK_CODE_AGENT_INCAPABLE {
 		return fleeterror.NewUnimplementedErrorf("command not supported: %s", reason)

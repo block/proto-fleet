@@ -38,6 +38,10 @@ func TestStoredContainerRollupsMigrationRollback(t *testing.T) {
 	// Exercise the destructive rollback only in this disposable test database.
 	_, err := r.db.ExecContext(t.Context(), "TRUNCATE hashboard_metrics")
 	require.NoError(t, err)
+	// Remove the later discrepancy view before exercising the older schema; it
+	// depends on columns these down migrations drop.
+	_, err = r.db.ExecContext(t.Context(), "DROP VIEW IF EXISTS hosted_hashboard_allocation_discrepancy")
+	require.NoError(t, err)
 	for _, migrationName := range []string{
 		"001098_internal_activation_pool_inventory.down",
 		"001051_internal_hashboard_allocation_order.down",

@@ -252,3 +252,14 @@ it("requires pool and mining permissions before reviewing or moving boards", asy
   expect(mocks.reviewReturnToDefault).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "Move hashboards" })).not.toBeInTheDocument();
 });
+
+it("reports no required moves without claiming unassigned boards are in Default", async () => {
+  mocks.reviewReturnToDefault.mockResolvedValue(create(ReviewReturnToDefaultResponseSchema, { containers: [] }));
+  const onComplete = vi.fn();
+  render(<ReturnHashboardsToDefaultDialog deviceIdentifier="ct1" onClose={vi.fn()} onComplete={onComplete} />);
+  expect(await screen.findByText("No hashboards need to move to the default mining group.")).toBeVisible();
+  expect(screen.queryByText("All selected hashboards are in the default mining group.")).not.toBeInTheDocument();
+  expect(mocks.returnToDefault).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(onComplete).toHaveBeenCalledOnce();
+});

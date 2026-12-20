@@ -1,16 +1,15 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import ModulePowerFeed, { HOSTED_POWER_FEED_REASON } from "./ModulePowerFeed";
+import ModulePowerFeed from "./ModulePowerFeed";
 import { modulePowerFeedTarget } from "./useModulePowerFeed";
 import type { ModulePowerFeedInspection } from "@/protoOS/api/adapters/types";
 import type { ModuleNode, TankNode } from "@/protoOS/store/contract";
 
 const mocks = vi.hoisted(() => ({
   adapter: {} as { getModulePowerFeed?: ReturnType<typeof vi.fn>; refreshAccessToken?: ReturnType<typeof vi.fn> },
-  isFleetHosted: false,
 }));
 vi.mock("@/protoOS/contexts/MinerHostingContext", () => ({
-  useMinerHosting: () => ({ adapter: mocks.adapter, isFleetHosted: mocks.isFleetHosted }),
+  useMinerHosting: () => ({ adapter: mocks.adapter }),
 }));
 
 const tank = { id: "ct1:tank:1", slot: 1, moduleIds: [] } as unknown as TankNode;
@@ -32,7 +31,6 @@ const inspection: ModulePowerFeedInspection = {
 const value = (label: string) => screen.getByText(label).previousElementSibling?.textContent;
 
 beforeEach(() => {
-  mocks.isFleetHosted = false;
   mocks.adapter = { getModulePowerFeed: vi.fn().mockResolvedValue(inspection) };
 });
 
@@ -111,13 +109,6 @@ it("reports a failed read and retries on request", async () => {
   expect((await screen.findByRole("alert")).textContent).toBe("Could not load power feed: Controller map unavailable");
   fireEvent.click(screen.getByRole("button", { name: "Retry power feed" }));
   await screen.findByText("Outlet");
-});
-
-it("does not read through Fleet's miner proxy", () => {
-  mocks.isFleetHosted = true;
-  render(<ModulePowerFeed module={module} tank={tank} />);
-  expect(screen.getByText(HOSTED_POWER_FEED_REASON)).toBeTruthy();
-  expect(mocks.adapter.getModulePowerFeed).not.toHaveBeenCalled();
 });
 
 it("is absent for adapters without feed reads", () => {

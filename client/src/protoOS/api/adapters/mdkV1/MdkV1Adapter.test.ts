@@ -97,17 +97,6 @@ describe("MdkV1Adapter.getCurrentTelemetry", () => {
   });
 });
 
-describe("MdkV1Adapter.getHashboards", () => {
-  test("unwraps the hashboards-info envelope into normalized descriptors", async () => {
-    const getAllHashboards = vi.fn().mockResolvedValue({
-      data: { "hashboards-info": [{ hb_sn: "HB-1", slot: 4, board: "B3a" }] },
-    });
-    const adapter = new MdkV1Adapter({ getAllHashboards } as never);
-
-    expect(await adapter.getHashboards()).toEqual([{ serial: "HB-1", slot: 4, board: "B3a", bay: 2, asicIds: [] }]);
-  });
-});
-
 describe("MdkV1Adapter.getHashboardStatus", () => {
   test("fetches each serial and unwraps the hashboard-stats envelope", async () => {
     const getHashboardStatus = vi.fn().mockResolvedValue({
@@ -412,7 +401,6 @@ describe("MdkV1Adapter decorates every authenticated method", () => {
     ["getMiningTarget", (a) => a.getMiningTarget()],
     ["editMiningTarget", (a) => a.updateMiningTarget({ valueWatts: 1 } as never)],
     ["getHardware", (a) => a.getHardware({ deviceId: "d", profile: "unknown" })],
-    ["getAllHashboards", (a) => a.getHashboards()],
     ["getHashboardStatus", (a) => a.getHashboardStatus(["s1"])],
     ["getSystemLogs", (a) => a.getSystemLogs({ lines: 1 })],
     ["getCurrentTelemetry", (a) => a.getCurrentTelemetry()],

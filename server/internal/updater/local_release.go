@@ -15,33 +15,39 @@ func (m *Manager) obtainReleaseFile(ctx context.Context, version, name, remoteUR
 	}
 	// A configured directory is exclusive: missing or invalid local material
 	// must never fall back to another source, including the public repository.
-	return copyLocalRelease(ctx, filepath.Join(m.cfg.ReleaseDir, version, name), destination, maxBytes)
-}
-
-// copyLocalRelease snapshots operator-controlled material into the protected
-// updater state directory before checksum, extraction, and identity validation.
-// As with updater state, sticky shared ancestors are safe, but the release
-// directory and files must not be writable by any group or other user.
-func copyLocalRelease(ctx context.Context, source, destination string, maxBytes int64) error {
-	directory := filepath.Dir(source)
-	if err := validateTrustedDirectoryChain(directory, "local release", "release directory", true, validateDaemonPathOwner); err != nil {
-		return err
+	if !filepath.IsLocal(version) || !isCanonicalRelease(version) {
+		return fmt.Errorf("invalid local release version %q", version)
 	}
-	for _, component := range pathComponents(directory) {
-		info, err := os.Lstat(component)
-		if err != nil {
-			return fmt.Errorf("inspect local release directory: %w", err)
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("local release directory must not contain symlinks: %q", component)
-		}
+	if !filepath.IsLocal(name) || name == "." || filepath.Base(name) != name {
+		return fmt.Errorf("invalid local release filename %q", name)
+	}
+
+	// Open only the selected version. The parent may permit traversal but
+	// not listing. Keep the artifact name out of the host directory walk.
+	directory := filepath.Join(m.cfg.ReleaseDir, filepath.Base(version))
+	if err := validateTrustedDirectoryChain(directory, "local release", "release directory", true, validateLocalReleaseAncestor); err != nil {
+		return err
 	}
 	root, err := os.OpenRoot(directory)
 	if err != nil {
 		return fmt.Errorf("open local release directory: %w", err)
 	}
 	defer root.Close()
-	name := filepath.Base(source)
+	return copyLocalRelease(ctx, root, name, destination, maxBytes)
+}
+
+// Unlike state and install paths, local release paths must not contain links.
+func validateLocalReleaseAncestor(path string, info os.FileInfo) error {
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("local release directory must not contain symlinks: %q", path)
+	}
+	return validateDaemonPathOwner(path, info)
+}
+
+// copyLocalRelease snapshots operator-controlled material into the protected
+// updater state directory before checksum, extraction, and identity validation.
+func copyLocalRelease(ctx context.Context, root *os.Root, name, destination string, maxBytes int64) error {
+	source := filepath.Join(root.Name(), name)
 	before, err := root.Lstat(name)
 	if err != nil {
 		return fmt.Errorf("inspect local release: %w", err)

@@ -16,6 +16,7 @@ type modulePSUIdentityRig struct {
 	db       *sql.DB
 	deviceID int64
 	orgID    int64
+	user     int64
 	device   string
 	base     time.Time
 }
@@ -31,6 +32,7 @@ func newModulePSUIdentityRig(t *testing.T) *modulePSUIdentityRig {
 		db:       database.DB,
 		deviceID: device.DatabaseID,
 		orgID:    user.OrganizationID,
+		user:     user.DatabaseID,
 		device:   device.ID,
 		base:     time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond),
 	}

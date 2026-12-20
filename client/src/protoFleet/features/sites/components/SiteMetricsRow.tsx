@@ -30,8 +30,11 @@ interface SiteMetricsRowProps {
   testId?: string;
 }
 
-// Five metrics in the per-site header: Location, Buildings, Hashrate, Power
-// (used / capacity MW), Efficiency. The shared Metric primitive
+// Five metrics in the per-site header: Location, Buildings, Hashrate, Miner
+// power (used, plus capacity when one is set), Efficiency. "Miner power" is
+// the input power of the miners and CT1 modules. The Performance chart below
+// it is "Total power": for a CT1 container that is the facility meter, which
+// also includes cooling and overhead, so the two labels must stay different. The shared Metric primitive
 // handles the skeleton vs em-dash vs value rendering so all five tiles
 // stay aligned during loading.
 const SiteMetricsRow = ({
@@ -63,7 +66,7 @@ const SiteMetricsRow = ({
       <Metric label="Location" value={location} variant={variant} testId="site-metric-location" />
       <Metric label="Buildings" value={String(buildingCount)} variant={variant} testId="site-metric-buildings" />
       <Metric label="Hashrate" value={hashrate} variant={variant} testId="site-metric-hashrate" />
-      <Metric label="Power" value={power} variant={variant} testId="site-metric-power" />
+      <Metric label="Miner power" value={power} variant={variant} testId="site-metric-power" />
       <Metric label="Efficiency" value={efficiency} variant={variant} testId="site-metric-efficiency" />
     </div>
   );

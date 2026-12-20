@@ -86,7 +86,7 @@ interface ContainerPlantAlarmsProps {
  * command's progress and result are the app-level toast's; this section only shows the state.
  */
 export default function ContainerPlantAlarms({ settings }: ContainerPlantAlarmsProps) {
-  const { adapter, isFleetHosted } = useMinerHosting();
+  const { adapter } = useMinerHosting();
   const authRetry = useAuthRetry();
   // Keeps the alarm ages and the readback window current between polls.
   const nowMs = useNow(1_000);
@@ -153,7 +153,7 @@ export default function ContainerPlantAlarms({ settings }: ContainerPlantAlarmsP
   const offered = settings.alarmReset === true ? (["mute", "reset"] as const) : (["mute"] as const);
   const actions = offered.map((action) => ({
     action,
-    availability: alarmActionAvailability(action, { settings, plant, adapter, isFleetHosted }),
+    availability: alarmActionAvailability(action, { settings, plant, adapter }),
   }));
   // Reasons sit under the whole button row, so a reason shared by both actions shows once.
   const unavailableReasons = [

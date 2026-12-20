@@ -6,6 +6,7 @@ import {
   fromJson,
   type JsonObject,
   type JsonValue,
+  type MessageShape,
   toJson,
 } from "@bufbuild/protobuf";
 import { Code, ConnectError, type Transport } from "@connectrpc/connect";
@@ -72,6 +73,7 @@ import type {
   V2ListContainerPlantAlarmEpisodesResponse,
   V2ListContainerPlantEventsResponse,
   V2ListFirmwareUpdatesResponse,
+  V2ListIsolationResponse,
   V2ListMiningGroupMembershipsResponse,
   V2ListMiningGroupPoolsResponse,
   V2ListMiningGroupsResponse,
@@ -276,6 +278,7 @@ export interface MdkV2Client {
     data: { scope: MiningScope },
     params?: AdapterRequestOptions,
   ): HttpResponse<V2StopMiningScopedResponse>;
+  miningServiceListIsolation(params?: AdapterRequestOptions): HttpResponse<V2ListIsolationResponse>;
   miningServiceSetIsolation(
     data: { scope: MiningScope; isolated: boolean },
     params?: AdapterRequestOptions,
@@ -481,6 +484,20 @@ const nameUnknownEnums = (desc: DescMessage, json: JsonValue): void => {
   }
 };
 
+/**
+ * Makes the request message from a request in the JSON shape of the REST path.
+ * Unknown fields throw so a request shaped for the REST path cannot silently lose data.
+ */
+const toRequestMessage = <I extends DescMessage>(schema: I, request: unknown) =>
+  fromJson(schema, withoutUndefined(request) as JsonValue);
+
+/** Gives a response message the JSON shape that the REST gateway sends. */
+const toResponseJson = <O extends DescMessage>(schema: O, message: MessageShape<O>): JsonValue => {
+  const data = toJson(schema, message, { alwaysEmitImplicit: true });
+  nameUnknownEnums(schema, data);
+  return data;
+};
+
 const unary = async <I extends DescMessage, O extends DescMessage, T>(
   transport: Transport,
   method: DescMethodUnary<I, O>,
@@ -488,14 +505,11 @@ const unary = async <I extends DescMessage, O extends DescMessage, T>(
   params: AdapterRequestOptions = {},
   mapError: (error: unknown) => unknown = toGatewayError,
 ): HttpResponse<T> => {
-  // Unknown fields throw so a request shaped for the REST path cannot silently lose data.
-  const input = fromJson(method.input, withoutUndefined(request) as JsonValue);
+  const input = toRequestMessage(method.input, request);
   const signal = params.signal ?? undefined;
   try {
     const response = await transport.unary(method, signal, undefined, params.headers, input);
-    const data = toJson(method.output, response.message, { alwaysEmitImplicit: true });
-    nameUnknownEnums(method.output, data);
-    return { data: data as T };
+    return { data: toResponseJson(method.output, response.message) as T };
   } catch (error) {
     // fetch rejects with the abort reason; callers use that to ignore cancellations.
     if (signal?.aborted) throw signal.reason;
@@ -510,7 +524,7 @@ async function* serverStream<I extends DescMessage, O extends DescMessage, T>(
   request: unknown,
   params: AdapterRequestOptions = {},
 ): AsyncGenerator<T> {
-  const input = fromJson(method.input, withoutUndefined(request) as JsonValue);
+  const input = toRequestMessage(method.input, request);
   const signal = params.signal ?? undefined;
   // Closes the stream if the caller stops reading before it ends.
   const done = new AbortController();
@@ -522,11 +536,7 @@ async function* serverStream<I extends DescMessage, O extends DescMessage, T>(
       params.headers,
       createAsyncIterable([input]),
     );
-    for await (const message of response.message) {
-      const data = toJson(method.output, message, { alwaysEmitImplicit: true });
-      nameUnknownEnums(method.output, data);
-      yield data as T;
-    }
+    for await (const message of response.message) yield toResponseJson(method.output, message) as T;
   } catch (error) {
     if (signal?.aborted) throw signal.reason;
     throw toGatewayError(error);
@@ -584,7 +594,7 @@ const readLogStream = async (
   const done = new AbortController();
   const limit = query.tail ?? 0;
   try {
-    const input = fromJson(method.input, withoutUndefined(query) as JsonValue);
+    const input = toRequestMessage(method.input, query);
     const response = await raceTimeout(
       transport.stream(
         method,
@@ -602,9 +612,7 @@ const readLogStream = async (
       const result = wait > 0 ? await raceTimeout(messages.next(), wait) : IDLE;
       if (result === IDLE) return wait < LOG_TAIL_IDLE_MS ? "deadline" : "paused";
       if (result.done) return "closed";
-      const data = toJson(method.output, result.value, { alwaysEmitImplicit: true });
-      nameUnknownEnums(method.output, data);
-      entries.push(data as V2GetLogsResponse);
+      entries.push(toResponseJson(method.output, result.value) as V2GetLogsResponse);
     }
     return "limit";
   } finally {
@@ -759,6 +767,7 @@ export const createMdkV2Client = (transport: Transport, plantHistoryTransport = 
       unary(transport, mining.clearPowerTargetScoped, data, params),
     miningServiceStartMiningScoped: (data, params) => unary(transport, mining.startMiningScoped, data, params),
     miningServiceStopMiningScoped: (data, params) => unary(transport, mining.stopMiningScoped, data, params),
+    miningServiceListIsolation: (params) => unary(transport, mining.listIsolation, {}, params),
     miningServiceSetIsolation: (data, params) => unary(transport, mining.setIsolation, data, params),
     miningServiceListModuleVoltageSettings: (params) => unary(transport, mining.listModuleVoltageSettings, {}, params),
     miningServiceSetModuleFixedVoltage: ({ moduleId }, data, params) =>

@@ -1,0 +1,58 @@
+package containers
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/block/proto-fleet/server/generated/sqlc"
+	"github.com/block/proto-fleet/server/internal/domain/activity"
+	activitymodels "github.com/block/proto-fleet/server/internal/domain/activity/models"
+	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
+)
+
+// MaxNameLength matches the limit for miner custom names.
+const MaxNameLength = 100
+
+// Rename sets the Fleet display name of one container and returns the name
+// that Fleet now shows. An empty name clears the custom name, which restores
+// the generated name. The name stays in Fleet; the controller does not receive
+// it, and hardware identity and pool worker names do not change.
+//
+// site is the container's site that the caller authorized. The write applies
+// only while the container is still at that site, so a concurrent move cannot
+// carry the rename to a site the caller did not authorize.
+func (s *Service) Rename(ctx context.Context, orgID int64, identifier, name string, site *int64) (string, error) {
+	name = strings.TrimSpace(name)
+	if utf8.RuneCountInString(name) > MaxNameLength {
+		return "", fleeterror.NewInvalidArgumentErrorf("container name exceeds %d characters", MaxNameLength)
+	}
+	if strings.ContainsFunc(name, unicode.IsControl) {
+		return "", fleeterror.NewInvalidArgumentError("container name contains control characters")
+	}
+	params := sqlc.RenameContainerParams{OrgID: orgID, DeviceIdentifier: identifier, Name: name}
+	if site != nil {
+		params.SiteID = sql.NullInt64{Int64: *site, Valid: true}
+	}
+	shown, err := s.store.RenameContainer(ctx, params)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fleeterror.NewNotFoundError("container not found")
+	}
+	if err != nil {
+		return "", err
+	}
+	event := activitymodels.Event{
+		Category:       activitymodels.CategoryFleetManagement,
+		Type:           "container.renamed",
+		OrganizationID: &orgID,
+		SiteID:         site,
+		Description:    "Rename container",
+		Metadata:       map[string]any{"container_identifier": identifier, "name": shown, "custom_name_cleared": name == ""},
+	}
+	activity.StampActor(ctx, &event)
+	s.activity.Log(ctx, event)
+	return shown, nil
+}

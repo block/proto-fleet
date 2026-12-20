@@ -21,6 +21,7 @@ type Props = {
   moduleIds?: bigint[];
   hashboardIds?: bigint[];
   hashboards?: Pick<HashboardReading, "hashboardId" | "workerName" | "workerNameMode">[];
+  beforeReview?: () => Promise<void>;
   onDismiss: () => void;
 };
 
@@ -95,6 +96,8 @@ function WorkerNameForm(props: Props) {
           mode === "custom"
             ? { mode: WorkerNameMode.CUSTOM, name: custom }
             : { mode: mode === "mac_address" ? WorkerNameMode.MAC_ADDRESS : WorkerNameMode.NONE };
+        await props.beforeReview?.();
+        if (!current()) return;
         const next = await fleetManagementClient.reviewWorkerNames({
           deviceSelector,
           moduleIds,

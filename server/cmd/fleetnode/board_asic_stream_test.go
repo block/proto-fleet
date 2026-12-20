@@ -117,7 +117,7 @@ func TestBoardASICStreamNodeRelaysFramesBoundToTheCommand(t *testing.T) {
 	run := boardStreamRun(t, device)
 	capture := &boardStreamAcker{}
 
-	run.handleMinerCommand(t.Context(), nil, capture, "stream-1", streamCommand(), slog.Default())
+	run.handleMinerCommand(t.Context(), nil, capture, "stream-1", streamCommand(), nil, slog.Default())
 
 	require.Equal(t, sdk.BoardIdentifyTarget{Tank: 1, Module: 2, Slot: 3, ModuleReportedID: "mod-2", MACAddress: "aa:bb:cc:dd:ee:ff"}, device.board)
 	require.Len(t, capture.frames, 2)
@@ -149,7 +149,7 @@ func TestBoardASICStreamNodeReportsHowTheStreamEnded(t *testing.T) {
 			run := boardStreamRun(t, tc.device)
 			capture := &boardStreamAcker{sendErr: tc.sendErr}
 
-			run.handleMinerCommand(t.Context(), nil, capture, "stream-1", streamCommand(), slog.Default())
+			run.handleMinerCommand(t.Context(), nil, capture, "stream-1", streamCommand(), nil, slog.Default())
 
 			ack, end := capture.only(t)
 			require.Equal(t, tc.code, ack.GetCode())
@@ -169,7 +169,7 @@ func TestBoardASICStreamNodeStopsOnCancelAndBoundsConcurrentStreams(t *testing.T
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		run.handleMinerCommand(ctx, nil, capture, "stream-1", streamCommand(), slog.Default())
+		run.handleMinerCommand(ctx, nil, capture, "stream-1", streamCommand(), nil, slog.Default())
 	}()
 	<-device.started
 
@@ -189,7 +189,7 @@ func TestBoardASICStreamNodeStopsOnCancelAndBoundsConcurrentStreams(t *testing.T
 		require.True(t, ok)
 	}
 	refused := &boardStreamAcker{}
-	run.handleMinerCommand(t.Context(), nil, refused, "extra", streamCommand(), slog.Default())
+	run.handleMinerCommand(t.Context(), nil, refused, "extra", streamCommand(), nil, slog.Default())
 	ack, end = refused.only(t)
 	require.Equal(t, pb.AckCode_ACK_CODE_BUSY, ack.GetCode(), "the node relays at most the server's per-node cap")
 	require.Equal(t, pb.BoardASICStreamEnd_BOARD_ASIC_STREAM_END_AT_CAPACITY, end)
@@ -204,7 +204,7 @@ func TestBoardASICStreamNodeLifetimeEndsAnUncancelledStream(t *testing.T) {
 	run := boardStreamRun(t, &boardStreamDevice{block: true})
 	capture := &boardStreamAcker{}
 
-	run.handleMinerCommand(t.Context(), nil, capture, "stream-1", streamCommand(), slog.Default())
+	run.handleMinerCommand(t.Context(), nil, capture, "stream-1", streamCommand(), nil, slog.Default())
 
 	ack, end := capture.only(t)
 	require.True(t, ack.GetSucceeded(), ack.GetErrorMessage())

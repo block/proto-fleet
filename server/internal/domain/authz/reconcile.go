@@ -23,20 +23,22 @@ import (
 // Per-org policy:
 //
 //   - Every active organization gets its own SUPER_ADMIN, ADMIN, and
-//     FIELD_TECH role row. Editing one org's ADMIN cannot leak into
-//     another org's ADMIN.
+//     FIELD_TECH role row. A change to one org's ADMIN cannot leak
+//     into another org's ADMIN.
 //   - SUPER_ADMIN is fully reconciled to AllPermissions() per org.
 //     Tampering on the org's SUPER_ADMIN row is repaired on every
 //     boot.
 //   - ADMIN and FIELD_TECH are seeded ONCE, when the role row is
-//     first created. After that the role belongs to the operator —
-//     reconciliation does not touch its role_permission rows. This is
-//     intentional: re-asserting the seed set on every boot would
-//     silently restore permissions the operator had revoked (e.g.,
-//     miner:update_pools or miner:firmware_update). New catalog keys
-//     introduced in future releases do NOT auto-propagate to existing
-//     orgs' ADMIN/FIELD_TECH; operators add them via the role editor
-//     if they want them.
+//     first created. After that, reconciliation does not touch the
+//     role_permission rows of the role. No RPC can edit a built-in
+//     role, so these rows change only through a migration or a direct
+//     database change. This is intentional: re-asserting the seed set
+//     on every boot would silently restore a permission that such a
+//     change removed (e.g., miner:update_pools or
+//     miner:firmware_update). New catalog keys introduced in future
+//     releases do NOT auto-propagate to existing orgs'
+//     ADMIN/FIELD_TECH; a migration must add them (see
+//     migrations/000060_backfill_admin_user_manage.up.sql).
 //
 // Catalog row policy: permissions are always upserted (description
 // text refreshed). A permission key removed from catalog.go is NOT
@@ -123,10 +125,10 @@ func seedOrgBuiltins(ctx context.Context, q sqlc.Querier, orgID int64) (map[Buil
 				}
 			}
 			// Additive-only built-ins: leave role_permission untouched.
-			// The operator owns this role once it exists; re-asserting
-			// seed permissions would silently restore anything they
-			// deliberately revoked. Seed-formula changes that need to
-			// reach existing rows ship as explicit one-off migrations
+			// Re-asserting seed permissions would silently restore a
+			// permission that a migration or a direct database change
+			// removed. Seed-formula changes that need to reach existing
+			// rows ship as explicit one-off migrations
 			// (see migrations/000060_backfill_admin_user_manage.up.sql).
 
 		case errors.Is(err, sql.ErrNoRows):

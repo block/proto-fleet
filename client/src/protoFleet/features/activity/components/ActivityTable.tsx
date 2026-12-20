@@ -6,10 +6,10 @@ import ActivityDetailModal from "@/protoFleet/features/activity/components/Activ
 import { getActivityIcon, getActivityIconTone } from "@/protoFleet/features/activity/utils/activityIcons";
 import { isCompletedEvent } from "@/protoFleet/features/activity/utils/eventType";
 import { formatActivityDescription } from "@/protoFleet/features/activity/utils/formatActivityDescription";
+import { formatActivityActor } from "@/protoFleet/features/activity/utils/formatActor";
 import { formatScope } from "@/protoFleet/features/activity/utils/formatScope";
 import List from "@/shared/components/List";
 import type { ColConfig, ColTitles } from "@/shared/components/List/types";
-import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { formatActivityTimestamp } from "@/shared/utils/formatTimestamp";
 
 const defaultNoDataElement = <div className="py-10 text-center text-text-primary-50">No activity to display.</div>;
@@ -98,7 +98,7 @@ const ActivityTable = ({ activities, noDataElement }: ActivityTableProps) => {
         width: "w-48",
       },
       user: {
-        component: (entry) => entry.username ?? INACTIVE_PLACEHOLDER,
+        component: formatActivityActor,
         width: "w-36",
       },
       time: {

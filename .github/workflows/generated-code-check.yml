@@ -15,13 +15,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
 
       - name: Setup Hermit
-        uses: ./.github/actions/hermit-setup
+        uses: $/.github/actions/hermit-setup
 
       - name: Configure Go cache
-        uses: ./.github/actions/go-cache-setup
+        uses: $/.github/actions/go-cache-setup
 
       - name: Install dependencies
         run: just setup

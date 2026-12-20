@@ -10,7 +10,7 @@ import { type SiteWithCounts } from "@/protoFleet/api/generated/sites/v1/sites_p
 import { PAGE_SCROLL_CHROME_WIDTH } from "@/protoFleet/constants/layout";
 import ContainerActionsMenu from "@/protoFleet/features/containers/ContainerActionsMenu";
 import { containerHealth } from "@/protoFleet/features/containers/containerHealth";
-import { useOpenContainerView } from "@/protoFleet/features/containers/useOpenContainerView";
+import { useOpenEmbeddedView } from "@/protoFleet/features/containers/useOpenEmbeddedView";
 import { createBuildingColConfig } from "@/protoFleet/features/fleetManagement/components/BuildingList/buildingColConfig";
 import { buildingTabHref } from "@/protoFleet/features/fleetManagement/utils/fleetTabLinks";
 import { useTemperatureUnit } from "@/protoFleet/store";
@@ -122,7 +122,7 @@ const BuildingList = ({
   hasActiveFilters,
 }: BuildingListProps) => {
   const navigate = useNavigate();
-  const openContainerView = useOpenContainerView();
+  const { openContainer: openContainerView } = useOpenEmbeddedView();
   const temperatureUnit = useTemperatureUnit();
   const topRef = useRef<HTMLDivElement>(null);
 
@@ -182,33 +182,37 @@ const BuildingList = ({
   }, [buildings, containers, inventoryItems, siteNameById]);
 
   const buildExtraActions = useCallback(
-    (item: BuildingRow): RowAction[] => {
-      return [
-        { label: "View building", icon: <ArrowRight />, onClick: () => navigate(`/buildings/${item.id}`) },
-        {
-          label: "View racks",
-          icon: <ArrowRight />,
-          onClick: () => navigate(buildingTabHref("racks", item.id, activeSite)),
-        },
-        {
-          label: "View miners",
-          icon: <ArrowRight />,
-          onClick: () => navigate(buildingTabHref("miners", item.id, activeSite)),
-          showGroupDivider: true,
-        },
-        {
-          label: "Edit building",
-          icon: <Edit />,
-          onClick: () => onEditBuilding?.(item.building),
-          hidden: onEditBuilding === undefined,
-        },
-        {
-          label: "Add to site",
-          icon: <Plus />,
-          onClick: () => onAddBuildingToSite?.(item.building),
-          hidden: onAddBuildingToSite === undefined,
-        },
-      ];
+    (item: BuildingRow): { navigation: RowAction[]; placement: RowAction[] } => {
+      return {
+        navigation: [
+          { label: "View building", icon: <ArrowRight />, onClick: () => navigate(`/buildings/${item.id}`) },
+          {
+            label: "View racks",
+            icon: <ArrowRight />,
+            onClick: () => navigate(buildingTabHref("racks", item.id, activeSite)),
+          },
+          {
+            label: "View miners",
+            icon: <ArrowRight />,
+            onClick: () => navigate(buildingTabHref("miners", item.id, activeSite)),
+            showGroupDivider: true,
+          },
+        ],
+        placement: [
+          {
+            label: "Edit building",
+            icon: <Edit />,
+            onClick: () => onEditBuilding?.(item.building),
+            hidden: onEditBuilding === undefined,
+          },
+          {
+            label: "Add to site",
+            icon: <Plus />,
+            onClick: () => onAddBuildingToSite?.(item.building),
+            hidden: onAddBuildingToSite === undefined,
+          },
+        ],
+      };
     },
     [activeSite, navigate, onEditBuilding, onAddBuildingToSite],
   );
@@ -216,6 +220,7 @@ const BuildingList = ({
   const renderName = useCallback(
     (item: BuildingListItem) => {
       const buildingId = item.kind === "building" ? item.building.building?.id : undefined;
+      const actions = item.kind === "building" ? buildExtraActions(item) : undefined;
       const buildingName = item.name;
       return (
         <div className="grid w-full grid-cols-[1fr_auto] items-center gap-2">
@@ -229,7 +234,8 @@ const BuildingList = ({
               scopes={[{ kind: "building", id: buildingId, name: buildingName }]}
               ariaLabel={`Actions for ${buildingName}`}
               testIdPrefix={`building-list-row-${item.id}-actions`}
-              extraActions={buildExtraActions(item)}
+              navigationActions={actions?.navigation}
+              extraActions={actions?.placement}
             />
           ) : null}
         </div>
@@ -306,6 +312,8 @@ const BuildingList = ({
       ? { singular: "facility", plural: "facilities" }
       : { singular: "building", plural: "buildings" },
     onRowClick: handleRowClick,
+    // A container that Fleet cannot reach has no embedded view to open.
+    isRowDisabled: (item: BuildingListItem) => item.kind === "container" && !item.container.embeddedWebViewAvailable,
     emptyStateRow,
     paddingLeft: { phone: "24px", tablet: "24px", laptop: "40px", desktop: "40px" },
     // See SiteList: page-scroll mode so the sticky header isn't trapped in a

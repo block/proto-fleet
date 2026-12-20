@@ -53,7 +53,6 @@ func newDispatchIntegrationTestService(t *testing.T, conn *sql.DB, messageQueue 
 		nil,
 		nil,
 		nil,
-		nil,
 	)
 	require.NoError(t, executionService.Start(executionCtx))
 

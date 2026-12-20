@@ -77,7 +77,7 @@ func (s *Service) WithFleetNodeRecovery(recovery fleetNodeRecovery) {
 
 // Start begins the IP scanner service
 func (s *Service) Start(ctx context.Context) error {
-	if !s.config.Enabled && s.fleetNodeRecovery == nil {
+	if !s.config.EnableServerScanning && s.fleetNodeRecovery == nil {
 		s.logger.Info("IP scanner service is disabled")
 		return nil
 	}
@@ -116,7 +116,7 @@ func (s *Service) Start(ctx context.Context) error {
 	}
 	s.run = run
 
-	if s.config.Enabled {
+	if s.config.EnableServerScanning {
 		s.logger.Debug("configured IP scanner service",
 			"scan_interval", s.config.ScanInterval,
 			"max_concurrent_subnet_scans", s.config.MaxConcurrentSubnetScans,

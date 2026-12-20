@@ -34,16 +34,17 @@ jobs:
       powershell: ${{ github.event_name != 'pull_request' || steps.filter.outputs.powershell == 'true' }}
       dependencies: ${{ github.event_name != 'pull_request' || steps.filter.outputs.dependencies == 'true' }}
       developer_workflows: ${{ github.event_name != 'pull_request' || steps.filter.outputs.developer_workflows == 'true' }}
+      testmo: ${{ github.event_name != 'pull_request' || steps.filter.outputs.testmo == 'true' }}
       protofleet_e2e: ${{ github.event_name != 'pull_request' || steps.filter.outputs.protofleet_e2e == 'true' }}
       protoos_e2e: ${{ github.event_name != 'pull_request' || steps.filter.outputs.protoos_e2e == 'true' }}
     steps:
       - name: Checkout
         if: github.event_name == 'pull_request'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
       - name: Detect changed areas
         id: filter
         if: github.event_name == 'pull_request'
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        uses: dorny/paths-filter@v4.0.3
         with:
           filters: .github/path-filters.yml
           # A pattern with a leading `!` removes files from its filter.
@@ -52,124 +53,124 @@ jobs:
   generated-code:
     name: Generated Code Check
     needs: changes
-    uses: ./.github/workflows/generated-code-check.yml
+    uses: $/.github/workflows/generated-code-check.yml
     secrets: inherit
 
   dependency-review:
     name: Dependency Review
     needs: changes
     if: github.event_name == 'pull_request'
-    uses: ./.github/workflows/dependency-review.yml
+    uses: $/.github/workflows/dependency-review.yml
     secrets: inherit
 
   vulnerability-scan:
     name: Vulnerability Scan
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.dependencies == 'true'
-    uses: ./.github/workflows/vulnerability-scan.yml
+    uses: $/.github/workflows/vulnerability-scan.yml
 
   deployment-config-checks:
     name: Deployment Config Checks
     needs: changes
     if: needs.changes.outputs.deployment_config == 'true'
-    uses: ./.github/workflows/deployment-config-checks.yml
+    uses: $/.github/workflows/deployment-config-checks.yml
     secrets: inherit
 
   proto-checks:
     name: Proto Checks
     needs: changes
     if: needs.changes.outputs.proto == 'true'
-    uses: ./.github/workflows/protofleet-proto-checks.yml
+    uses: $/.github/workflows/protofleet-proto-checks.yml
     secrets: inherit
 
   client-checks:
     name: Client Checks
     needs: changes
     if: needs.changes.outputs.client == 'true'
-    uses: ./.github/workflows/protofleet-client-checks.yml
+    uses: $/.github/workflows/protofleet-client-checks.yml
     secrets: inherit
 
   server-checks:
     name: Server Checks
     needs: changes
     if: needs.changes.outputs.server == 'true'
-    uses: ./.github/workflows/protofleet-server-checks.yml
+    uses: $/.github/workflows/protofleet-server-checks.yml
     secrets: inherit
 
   migration-hygiene:
     name: Migration Hygiene
     needs: changes
-    uses: ./.github/workflows/migration-hygiene.yml
+    uses: $/.github/workflows/migration-hygiene.yml
     secrets: inherit
 
   antminer-plugin-checks:
     name: Antminer Plugin Checks
     needs: changes
     if: needs.changes.outputs.antminer_plugin == 'true'
-    uses: ./.github/workflows/protofleet-antminer-plugin-checks.yml
+    uses: $/.github/workflows/protofleet-antminer-plugin-checks.yml
     secrets: inherit
 
   proto-plugin-checks:
     name: Proto Plugin Checks
     needs: changes
     if: needs.changes.outputs.proto_plugin == 'true'
-    uses: ./.github/workflows/protofleet-proto-plugin-checks.yml
+    uses: $/.github/workflows/protofleet-proto-plugin-checks.yml
     secrets: inherit
 
   virtual-plugin-checks:
     name: Virtual Plugin Checks
     needs: changes
     if: needs.changes.outputs.virtual_plugin == 'true'
-    uses: ./.github/workflows/protofleet-virtual-plugin-checks.yml
+    uses: $/.github/workflows/protofleet-virtual-plugin-checks.yml
     secrets: inherit
 
   asicrs-plugin-checks:
     name: asicrs Plugin Checks
     needs: changes
     if: needs.changes.outputs.asicrs_plugin == 'true'
-    uses: ./.github/workflows/asicrs-plugin-checks.yml
+    uses: $/.github/workflows/asicrs-plugin-checks.yml
     secrets: inherit
 
   python-checks:
     name: Python SDK and Generator Checks
     needs: changes
     if: needs.changes.outputs.python == 'true'
-    uses: ./.github/workflows/python-tests.yml
+    uses: $/.github/workflows/python-tests.yml
     secrets: inherit
 
   example-python-plugin-checks:
     name: Example Python Plugin Checks
     needs: changes
     if: needs.changes.outputs.example_python_plugin == 'true'
-    uses: ./.github/workflows/protofleet-example-python-plugin-checks.yml
+    uses: $/.github/workflows/protofleet-example-python-plugin-checks.yml
     secrets: inherit
 
   contract-checks:
     name: Plugin Contract Checks
     needs: changes
     if: needs.changes.outputs.contract_tests == 'true'
-    uses: ./.github/workflows/protofleet-contract-checks.yml
+    uses: $/.github/workflows/protofleet-contract-checks.yml
     secrets: inherit
 
   rust-sdk-checks:
     name: Rust SDK Checks
     needs: changes
     if: needs.changes.outputs.rust_sdk == 'true'
-    uses: ./.github/workflows/rust-sdk-checks.yml
+    uses: $/.github/workflows/rust-sdk-checks.yml
     secrets: inherit
 
   windows-checks:
     name: Windows C# Checks
     needs: changes
     if: needs.changes.outputs.windows == 'true'
-    uses: ./.github/workflows/windows-csharp-checks.yml
+    uses: $/.github/workflows/windows-csharp-checks.yml
     secrets: inherit
 
   powershell-lint:
     name: PowerShell Lint
     needs: changes
     if: needs.changes.outputs.powershell == 'true'
-    uses: ./.github/workflows/powershell-lint.yml
+    uses: $/.github/workflows/powershell-lint.yml
     secrets: inherit
 
   developer-workflow-tests:
@@ -179,19 +180,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      - name: Verify actions.lock
+        uses: github/gh-actions-lock@verify/v0.5.1
       - name: Set up Hermit
-        uses: ./.github/actions/hermit-setup
+        uses: $/.github/actions/hermit-setup
       - name: Test developer workflows
         run: just test-developer-workflows
+      - name: Verify the locked Testmo CLI
+        if: needs.changes.outputs.testmo == 'true'
+        working-directory: .github/scripts/testmo
+        run: |
+          npm ci --ignore-scripts
+          ./node_modules/.bin/testmo automation:run:submit --help
 
   protofleet-e2e-tests:
     name: ProtoFleet E2E Tests
     needs: changes
     if: needs.changes.outputs.protofleet_e2e == 'true'
-    uses: ./.github/workflows/protofleet-e2e-tests.yml
+    uses: $/.github/workflows/protofleet-e2e-tests.yml
     with:
       run_scope: smoke
     secrets: inherit
@@ -200,7 +209,7 @@ jobs:
     name: ProtoOS E2E Tests
     needs: changes
     if: needs.changes.outputs.protoos_e2e == 'true'
-    uses: ./.github/workflows/protoos-e2e-tests.yml
+    uses: $/.github/workflows/protoos-e2e-tests.yml
     secrets: inherit
 
   review-policy-tests:
@@ -208,7 +217,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Run review policy and benchmark tests

@@ -11,18 +11,20 @@ test.describe("Container tank health", () => {
     expect(response.ok()).toBe(true);
     const map = (await response.json()) as V2GetContainerMapResponse;
     const tank = map.containerMap?.tanks?.find((tank) => tank.id === 4);
-    for (const [moduleNumber, state] of [
-      [4, "MINING_STATE_IDLE"],
-      [9, "MINING_STATE_DISCONNECTED"],
-    ] as const) {
-      const boards = tank?.modules?.find((module) => module.id === moduleNumber)?.slots?.map((slot) => slot.hashboard);
-      expect(boards).toHaveLength(3);
-      for (const board of boards ?? []) {
-        expect(board?.miningState).toBe(state);
-        expect(board?.health?.hashrailOk).toBe(false);
-        expect(board?.health?.refclksOk).toBe(false);
-        expect(board?.health?.errors ?? []).toEqual([]);
-      }
+    const sleepingSlots = tank?.modules?.find((module) => module.id === 4)?.slots ?? [];
+    expect(sleepingSlots).toHaveLength(3);
+    for (const { hashboard } of sleepingSlots) {
+      expect(hashboard?.miningState).toBe("MINING_STATE_IDLE");
+      expect(hashboard?.health?.hashrailOk).toBe(false);
+      expect(hashboard?.health?.refclksOk).toBe(false);
+      expect(hashboard?.health?.errors ?? []).toEqual([]);
+    }
+
+    // The map drops the last health sample after a board has been offline for two minutes.
+    const offlineSlots = tank?.modules?.find((module) => module.id === 9)?.slots ?? [];
+    expect(offlineSlots).toHaveLength(3);
+    for (const { hashboard } of offlineSlots) {
+      expect(hashboard?.miningState).toBe("MINING_STATE_DISCONNECTED");
     }
 
     await page.goto("/");

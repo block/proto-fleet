@@ -64,7 +64,7 @@ func TestControllerRecordsNodeDispatchPreservesTypedRequestsAndBoundsResults(t *
 			require.NoError(t, err)
 			capture := &captureAcker{}
 
-			run.handleMinerCommand(t.Context(), nil, capture, "container", withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_ControllerRecords{ControllerRecords: &pb.ControllerRecordsAction{Request: data}}}), slog.Default())
+			run.handleMinerCommand(t.Context(), nil, capture, "container", withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_ControllerRecords{ControllerRecords: &pb.ControllerRecordsAction{Request: data}}}), nil, slog.Default())
 
 			ack := capture.only(t)
 			require.True(t, ack.Succeeded, ack.ErrorMessage)

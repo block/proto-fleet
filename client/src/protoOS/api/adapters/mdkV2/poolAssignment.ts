@@ -31,10 +31,10 @@ import { validateContainerPoolURL, validateMiningGroupPoolURL } from "../poolURL
 import type { AdapterRequestOptions } from "../types";
 import { mapWithConcurrency } from "../utils/async";
 import type { MdkV2Client } from "./connectClient";
-import { AUDIT_READ_TIMEOUT_MS, withDeadline } from "./controllerRecords";
+import { AUDIT_READ_TIMEOUT_MS, withControllerDeadline } from "./controllerRecords";
 import type { V2MiningGroupRecord } from "./generated/generatedApi";
 import { groupStamp, toPoolSettings } from "./miningGroupRecords";
-import { ct1DeviceId } from "./normalize";
+import { ct1DeviceId, hashboardIsolation, hasIncompleteHashboardMap } from "./normalize";
 import { OPTIONAL_INVENTORY_TIMEOUT_MS, POOL_BOARD_IDENTITY_ERROR, readPoolBoardMac } from "./poolConfiguration";
 import { readPoolConfigurationUpdates } from "./poolConfigurationUpdates";
 import { defaultPoolSetError, publicPools, readDefaultPools, saveDefaultPools } from "./poolEdits";
@@ -154,13 +154,15 @@ export function createPoolAssignment(
   const read = <T>(
     params: AdapterRequestOptions | undefined,
     request: (options: AdapterRequestOptions) => Promise<T>,
-  ) => withDeadline(decorate(params), TIMEOUT, request);
+  ) => withControllerDeadline(decorate(params), TIMEOUT, request);
   const snapshot = (
     params?: AdapterRequestOptions,
     {
       allowBlocked = false,
       inventory: inventoryMode = "required",
+      target,
     }: {
+      target?: PoolAssignmentTarget;
       allowBlocked?: boolean;
       inventory?: "required" | "optional" | "none" | "activation";
     } = {},
@@ -183,7 +185,7 @@ export function createPoolAssignment(
       else if (before.enabled) inventory = "none";
       const first = (await client.miningGroupServiceListMiningGroups(options)).data;
       const getInventory = () =>
-        withDeadline(options, OPTIONAL_INVENTORY_TIMEOUT_MS, (request) =>
+        withControllerDeadline(options, OPTIONAL_INVENTORY_TIMEOUT_MS, (request) =>
           client.hashboardServiceGetContainerMap(request),
         ).catch((error: unknown) => {
           if (options.signal?.aborted || isAuthenticationError(error)) throw error;
@@ -203,12 +205,15 @@ export function createPoolAssignment(
       const boards = new Map<string, WorkerNameBoard>();
       const modules: string[][] = [];
       const isolated = new Set<string>();
+      // Enabling assignments affects every board. Later moves only need the selected boards.
+      const selection = before.enabled ? new Set(target?.macs.map(macKey)) : undefined;
+      let checkPeerIsolation = false;
       const seenMacs = new Set<string>();
       for (const tank of map?.data.containerMap?.tanks ?? [])
         for (const module of tank.modules ?? []) {
           const moduleBoards: string[] = [];
           for (const slot of module.slots ?? []) {
-            if (!slot.occupied) continue;
+            if (!slot.occupied && !slot.hashboard) continue;
             const reportedMac = readPoolBoardMac(slot);
             const mac = reportedMac && macKey(reportedMac);
             if (!mac || seenMacs.has(mac)) {
@@ -223,7 +228,9 @@ export function createPoolAssignment(
               ? `${tank.displayLabel || `Tank ${tank.displayNumber || tank.id}`} · Module ${module.id} · Board ${position}`
               : undefined;
             const physicalLocation = hasLocation ? JSON.stringify([tank.id, module.id, position]) : undefined;
-            if (slot.hashboard?.isolated) isolated.add(mac);
+            const isolation = slot.hashboard && hashboardIsolation(slot.hashboard);
+            if (isolation) isolated.add(mac);
+            if (isolation === undefined && (!selection || selection.has(mac))) checkPeerIsolation = true;
             boards.set(mac, {
               mac,
               location,
@@ -235,10 +242,22 @@ export function createPoolAssignment(
             });
             moduleBoards.push(mac);
           }
-          modules.push(macs(moduleBoards));
+          if (!hasIncompleteHashboardMap(module)) modules.push(macs(moduleBoards));
         }
       if (inventory === "required" && !map?.data.containerMap)
         throw new Error("The controller did not report the board inventory.");
+      if (checkPeerIsolation && inventory === "required") {
+        const { data } = await client.miningServiceListIsolation(options).catch((error: unknown) => {
+          if (options.signal?.aborted || isAuthenticationError(error)) throw error;
+          throw new Error("Could not check hashboard isolation on the other controller. Try again.");
+        });
+        for (const board of data.boards ?? []) {
+          const mac = macKey(board.macAddress ?? "");
+          if (!mac)
+            throw new Error("The controller did not identify an isolated hashboard. Refresh the board inventory.");
+          if (boards.has(mac)) isolated.add(mac);
+        }
+      }
       const membership = new Map<string, string>();
       for (const member of members.data.memberships ?? []) {
         const mac = macKey(member.macAddress ?? "");
@@ -593,7 +612,7 @@ export function createPoolAssignment(
   const service = {
     listConfigurationUpdates: listAuditEvents
       ? (id, params) =>
-          withDeadline(decorate(params), AUDIT_READ_TIMEOUT_MS, (options) =>
+          withControllerDeadline(decorate(params), AUDIT_READ_TIMEOUT_MS, (options) =>
             readPoolConfigurationUpdates(listAuditEvents, id, options),
           )
       : undefined,
@@ -660,7 +679,7 @@ export function createPoolAssignment(
           };
     },
     async inspect(target, params) {
-      const state = await snapshot(params, { inventory: target.macs.length ? "required" : "none" });
+      const state = await snapshot(params, { target, inventory: target.macs.length ? "required" : "none" });
       const selection = target.macs.length ? selectForAssignment(state, target) : { macs: [], mining: false };
       const savedPools =
         state.capability.enabled && target.macs.length
@@ -692,7 +711,7 @@ export function createPoolAssignment(
       let inventory: "required" | "optional" | "activation" = "required";
       if (choice.editPoolSetId) inventory = "optional";
       else if (creatingUnusedConfiguration) inventory = "activation";
-      const state = workerNameContext?.state ?? (await snapshot(params, { inventory }));
+      const state = workerNameContext?.state ?? (await snapshot(params, { inventory, target }));
       const editing = choice.editPoolSetId
         ? state.groups.find((group) => group.id === choice.editPoolSetId)
         : undefined;
@@ -841,7 +860,7 @@ export function createPoolAssignment(
       const creatingUnusedConfiguration =
         plan.configurationOnly && !plan.target.macs.length && !plan.requiresActivation;
       const inventory = checkBoards && !creatingUnusedConfiguration ? "required" : "none";
-      const snapshotForPlan = () => snapshot(params, { inventory });
+      const snapshotForPlan = () => snapshot(params, { inventory, target: plan.target });
       const checkDefaultSource = async () => {
         // Changes through the legacy pool API do not advance Default's group revision.
         if (usernameSource?.id !== "default") return;
@@ -859,6 +878,9 @@ export function createPoolAssignment(
         requireDefaultWorkerNameSupport(state, source);
       }
       if (checkBoards) checkPlacement(state, plan.boards);
+      if (plan.requiresActivation && state.isolated.size)
+        throw new Error("Remove hashboard isolation before enabling pool assignments.");
+      if (plan.workerNameOnly && plan.editingRevision) selectedMacs(state, plan.target);
       if (!plan.editingRevision && plan.target.macs.length) {
         const { mining } = selectForAssignment(state, plan.target);
         if (mining !== undefined && mining !== plan.mining)
@@ -905,7 +927,7 @@ export function createPoolAssignment(
           const remaining = stopDeadline - Date.now();
           if (remaining <= 0)
             throw new Error("Container mining is still stopping. Check its status before continuing.");
-          const { data } = await withDeadline(decorate(params), Math.min(remaining, TIMEOUT), (options) =>
+          const { data } = await withControllerDeadline(decorate(params), Math.min(remaining, TIMEOUT), (options) =>
             client.miningServiceGetMiningStatus(options),
           );
           if (data.mining !== true && (data.activeBoards ?? 0) === 0) break;
@@ -1230,7 +1252,7 @@ export function createPoolAssignment(
       return status(attempt, params);
     },
     async inspectWorkerNames(target, params) {
-      return workerNameSources(await snapshot(params), target, params);
+      return workerNameSources(await snapshot(params, { target }), target, params);
     },
     async reviewWorkerNames(target, choice, params): Promise<WorkerNameReview> {
       const names = new Map(Object.entries(choice.namesByMac));
@@ -1238,7 +1260,7 @@ export function createPoolAssignment(
       if (names.size !== targets.length || targets.some((mac) => !names.has(mac)))
         throw new Error("Worker names must match the selected hashboards.");
       if ([...names.values()].some((name) => !isValidWorkerName(name))) throw new Error(INVALID_WORKER_NAME_MESSAGE);
-      const state = await snapshot(params);
+      const state = await snapshot(params, { target });
       const sources = await workerNameSources(state, target, params);
       const inputs = new Map(choice.sources.map((source) => [source.configuration.id, source]));
       if (inputs.size !== sources.length || choice.sources.length !== sources.length)
@@ -1317,7 +1339,7 @@ export function createPoolAssignment(
       let unsubmitted = boardCount;
       const sourceRevisions = new Map<string, string>();
       for (const [index, { assignment }] of groups.entries()) {
-        const state = await snapshot(params);
+        const state = await snapshot(params, { target: assignment.target });
         if (index === 0 && state.stamp !== assignment.stamp)
           throw new Error("Pool assignments changed. Review the selection again before saving.");
         checkPlacement(state, assignment.boards);

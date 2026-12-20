@@ -35,7 +35,7 @@ const (
 var errProcessorStopping = errors.New("schedule processor is still stopping")
 
 // CommandDispatcher is the subset of command.Service the processor needs.
-// CommandResult carries preflight skips for schedule-level audit.
+// CommandResult identifies the dispatched batch and any preflight skips.
 type CommandDispatcher interface {
 	SetPowerTarget(ctx context.Context, selector *commandpb.DeviceSelector, mode commandpb.PerformanceMode) (*command.CommandResult, error)
 	Reboot(ctx context.Context, selector *commandpb.DeviceSelector) (*command.CommandResult, error)
@@ -504,8 +504,7 @@ func (p *Processor) executeSchedule(ctx context.Context, scheduleID int64) {
 		},
 	}
 
-	// commandSvc owns preflight filtering; the processor only records
-	// schedule-level skip activity from the returned metadata.
+	// commandSvc owns preflight filtering. Record its skips separately from dispatch.
 	result, err := p.dispatch(cmdCtx, sched, selector)
 	if err != nil {
 		slog.Error("failed to dispatch command", "schedule_id", scheduleID, "action", sched.Action, "error", err)
@@ -543,7 +542,13 @@ func (p *Processor) executeSchedule(ctx context.Context, scheduleID int64) {
 	p.updateAfterRunWithGeneration(ctx, sched, orgID, now, gen, hasGen)
 	// Fully-filtered dispatches are already logged via per-filter skip events.
 	if dispatched > 0 || (conflictSkips == 0 && curtailmentSkips == 0 && containerSkips == 0) {
-		p.logExecution(ctx, sched, orgID, dispatched)
+		action := strings.TrimPrefix(sched.Action.String(), "SCHEDULE_ACTION_")
+		action = strings.ToLower(strings.ReplaceAll(action, "_", " "))
+		description := fmt.Sprintf("Schedule %q (%s): no command was dispatched", sched.Name, action)
+		if dispatched > 0 {
+			description = fmt.Sprintf("Schedule %q dispatched the %q command. Device count: %d", sched.Name, action, dispatched)
+		}
+		p.logDispatch(ctx, orgID, "schedule_executed", description, result)
 	}
 }
 
@@ -792,7 +797,7 @@ func (p *Processor) checkEndOfWindow(ctx context.Context) {
 			continue
 		}
 
-		// commandSvc applies conflict filtering; mirror normal dispatch audit.
+		var result *command.CommandResult
 		if len(deviceIdentifiers) > 0 {
 			cmdCtx := schedulerContext(ctx, sched, sw.OrgID)
 			selector := &commandpb.DeviceSelector{
@@ -802,7 +807,7 @@ func (p *Processor) checkEndOfWindow(ctx context.Context) {
 					},
 				},
 			}
-			result, err := p.commandSvc.SetPowerTarget(cmdCtx, selector, revertPerformanceMode)
+			result, err = p.commandSvc.SetPowerTarget(cmdCtx, selector, revertPerformanceMode)
 			if err != nil {
 				slog.Error("failed to dispatch revert command, will retry next cycle", "schedule_id", sched.Id, "error", err)
 				continue
@@ -818,10 +823,16 @@ func (p *Processor) checkEndOfWindow(ctx context.Context) {
 			}
 		}
 
-		if err := p.revertToActive(ctx, sched, now); err != nil {
+		// A status write failure leaves the window eligible for retry, but it
+		// does not undo a batch that was already dispatched.
+		if err := p.revertToActive(ctx, sched, now); err != nil && (result == nil || result.BatchIdentifier == "") {
 			continue
 		}
-		p.logRevert(ctx, sched, sw.OrgID)
+		description := fmt.Sprintf("Schedule %q power target window ended; no command was dispatched", sched.Name)
+		if result != nil && result.DispatchedCount > 0 {
+			description = fmt.Sprintf("Schedule %q power target window ended; dispatched the default power target. Device count: %d", sched.Name, result.DispatchedCount)
+		}
+		p.logDispatch(ctx, sw.OrgID, "schedule_window_ended", description, result)
 	}
 }
 
@@ -862,35 +873,26 @@ func schedulerContext(parent context.Context, sched *pb.Schedule, orgID int64) c
 	})
 }
 
-func (p *Processor) logExecution(ctx context.Context, sched *pb.Schedule, orgID int64, deviceCount int) {
+func (p *Processor) logDispatch(ctx context.Context, orgID int64, eventType, description string, result *command.CommandResult) {
 	if p.activitySvc == nil {
 		return
+	}
+	var metadata map[string]any
+	if result != nil && result.BatchIdentifier != "" {
+		// Event.BatchID groups command events and changes their site visibility.
+		// Schedule events stay organization-wide and only link to the results.
+		metadata = map[string]any{"results_batch_id": result.BatchIdentifier}
 	}
 	actor := schedulerActorName
 	p.activitySvc.Log(ctx, activitymodels.Event{
 		Category:       activitymodels.CategorySchedule,
-		Type:           "schedule_executed",
-		Description:    fmt.Sprintf("Schedule %q executed (%v) on %d devices", sched.Name, sched.Action, deviceCount),
+		Type:           eventType,
+		Description:    description,
 		ActorType:      activitymodels.ActorScheduler,
 		UserID:         &actor,
 		Username:       &actor,
 		OrganizationID: &orgID,
-	})
-}
-
-func (p *Processor) logRevert(ctx context.Context, sched *pb.Schedule, orgID int64) {
-	if p.activitySvc == nil {
-		return
-	}
-	actor := schedulerActorName
-	p.activitySvc.Log(ctx, activitymodels.Event{
-		Category:       activitymodels.CategorySchedule,
-		Type:           "schedule_window_ended",
-		Description:    fmt.Sprintf("Schedule %q power target window ended, reverted to default", sched.Name),
-		ActorType:      activitymodels.ActorScheduler,
-		UserID:         &actor,
-		Username:       &actor,
-		OrganizationID: &orgID,
+		Metadata:       metadata,
 	})
 }
 

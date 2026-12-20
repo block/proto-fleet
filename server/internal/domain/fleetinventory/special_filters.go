@@ -15,27 +15,28 @@ import (
 )
 
 type specialFilter struct {
-	NoFacility  bool                `json:"no_facility"`
-	NoGroup     bool                `json:"no_group"`
-	MinerOnly   bool                `json:"miner_only"`
-	Issues      []int32             `json:"issues"`
-	BuildingIDs []int64             `json:"building_ids"`
-	NoBuilding  bool                `json:"no_building"`
-	NoRack      bool                `json:"no_rack"`
-	Zones       []*commonpb.ZoneKey `json:"zones"`
-	States      []string            `json:"states"`
-	Models      []string            `json:"models"`
-	Firmware    []string            `json:"firmware"`
-	Pairing     []string            `json:"pairing"`
-	Status      []string            `json:"status"`
-	Groups      []int64             `json:"groups"`
-	Racks       []int64             `json:"racks"`
-	Sites       []int64             `json:"sites"`
-	Unassigned  bool                `json:"unassigned"`
-	Search      string              `json:"search"`
-	CIDRs       []string            `json:"cidrs"`
-	IPRanges    []ipRange           `json:"ip_ranges"`
-	Ranges      []telemetryRange    `json:"ranges"`
+	PoolConfigurationIDs []string            `json:"pool_configuration_ids"`
+	NoFacility           bool                `json:"no_facility"`
+	NoGroup              bool                `json:"no_group"`
+	MinerOnly            bool                `json:"miner_only"`
+	Issues               []int32             `json:"issues"`
+	BuildingIDs          []int64             `json:"building_ids"`
+	NoBuilding           bool                `json:"no_building"`
+	NoRack               bool                `json:"no_rack"`
+	Zones                []*commonpb.ZoneKey `json:"zones"`
+	States               []string            `json:"states"`
+	Models               []string            `json:"models"`
+	Firmware             []string            `json:"firmware"`
+	Pairing              []string            `json:"pairing"`
+	Status               []string            `json:"status"`
+	Groups               []int64             `json:"groups"`
+	Racks                []int64             `json:"racks"`
+	Sites                []int64             `json:"sites"`
+	Unassigned           bool                `json:"unassigned"`
+	Search               string              `json:"search"`
+	CIDRs                []string            `json:"cidrs"`
+	IPRanges             []ipRange           `json:"ip_ranges"`
+	Ranges               []telemetryRange    `json:"ranges"`
 }
 type ipRange struct {
 	Start string `json:"start"`
@@ -45,8 +46,16 @@ type ipRange struct {
 var supportedStates = []string{"active", "inactive", "offline", "error", "maintenance", "updating", "needs_mining_pool", "reboot_required", "unknown"}
 
 func (s *Service) specialFilters(ctx context.Context, orgID int64, req *pb.ListInventoryRequest) ([]byte, error) {
-	f := specialFilter{NoFacility: req.IncludeNoFacility, NoGroup: req.IncludeNoGroup, BuildingIDs: req.BuildingIds, NoBuilding: req.IncludeNoBuilding, NoRack: req.IncludeNoRack, Zones: req.ZoneKeys, States: req.States}
+	f := specialFilter{PoolConfigurationIDs: req.PoolConfigurationIds, NoFacility: req.IncludeNoFacility, NoGroup: req.IncludeNoGroup, BuildingIDs: req.BuildingIds, NoBuilding: req.IncludeNoBuilding, NoRack: req.IncludeNoRack, Zones: req.ZoneKeys, States: req.States}
 	invalid := fleeterror.NewInvalidArgumentError("filters are invalid for this inventory view")
+	if len(f.PoolConfigurationIDs) > 1024 || ((len(f.PoolConfigurationIDs) > 0 || req.Sort == pb.InventorySort_INVENTORY_SORT_POOL_CONFIGURATION) && req.View != pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS) {
+		return nil, invalid
+	}
+	for _, id := range f.PoolConfigurationIDs {
+		if len(id) == 0 || len(id) > 128 {
+			return nil, invalid
+		}
+	}
 	if (f.NoFacility && req.View == pb.InventoryView_INVENTORY_VIEW_FACILITIES) || (f.NoGroup && req.View != pb.InventoryView_INVENTORY_VIEW_MINING_ASSETS) {
 		return nil, invalid
 	}

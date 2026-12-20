@@ -3,10 +3,9 @@ import { useCallback, useMemo, useState } from "react";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { useSetMiningStatus, useMiningStatus as useStoredMiningStatus } from "@/protoOS/store";
 import type { OperationalStatus } from "@/protoOS/store/contract";
-import { useAuthErrors } from "@/protoOS/store/hooks/useAuth";
+import { useAuthRetry } from "@/protoOS/store/hooks/useAuthRetry";
 import { beginStoreWrite } from "@/protoOS/store/storeWriteGuard";
 import { usePoll } from "@/shared/hooks/usePoll";
-import { isAbortError } from "@/shared/utils/abort";
 
 interface GetMiningStatusProps {
   onSuccess?: (status?: OperationalStatus) => void;
@@ -21,7 +20,7 @@ type UseMiningStatusProps = {
 
 const useMiningStatus = ({ enabled = true, poll = false, pollIntervalMs }: UseMiningStatusProps = {}) => {
   const { adapter } = useMinerHosting();
-  const { handleAuthErrors } = useAuthErrors();
+  const authRetry = useAuthRetry();
   const data = useStoredMiningStatus();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState(false);
@@ -34,24 +33,18 @@ const useMiningStatus = ({ enabled = true, poll = false, pollIntervalMs }: UseMi
       setPending(true);
       const accept = beginStoreWrite("operationalStatus:module:root");
       setError(undefined);
-      return adapter
-        .getMiningStatus({ signal })
-        .then((status) => {
+      return authRetry({
+        request: (params) => adapter.getMiningStatus(params),
+        onSuccess: (status) => {
           if (!accept()) return;
           setMiningStatus(status);
           onSuccess?.(status);
-        })
-        .catch((err) => {
-          // A cancel from navigation/unmount is teardown, not an auth failure.
-          if (isAbortError(err)) return;
-          handleAuthErrors({
-            error: err,
-            onError: (response) => setError(response?.error?.message ?? "An error occurred"),
-          });
-        })
-        .finally(() => setPending(false));
+        },
+        onError: (response) => setError(response?.error?.message ?? "An error occurred"),
+        signal,
+      }).finally(() => setPending(false));
     },
-    [adapter, enabled, handleAuthErrors, setMiningStatus],
+    [adapter, authRetry, enabled, setMiningStatus],
   );
 
   usePoll({ fetchData: (signal) => fetchData({ signal }), enabled, poll, pollIntervalMs });

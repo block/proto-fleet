@@ -85,8 +85,60 @@ func TestSharedBoardConfigurationAssignmentAndEdit(t *testing.T) {
 		require.NoError(t, err)
 		return saved
 	}
+	checkedControllerScope := false
 	apply := func(saved poolconfigurations.ReviewedSave) {
 		require.NoError(t, f.service.ExecutePoolConfiguration(ctx, info.OrganizationID, saved.Operation.ID, f.target.DeviceID))
+		assignments, err := service.GetBoardAssignments(ctx, "", poolconfigurations.BoardSelection{ModuleIDs: []int64{module}})
+		require.NoError(t, err)
+		var targets []poolconfigurations.AssignmentTarget
+		selected := make(map[int64]bool)
+		for _, target := range saved.Operation.Targets {
+			selected[target.ID] = true
+		}
+		for _, assignment := range assignments.Assignments {
+			targets = append(targets, poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: assignment.InstallationID})
+		}
+		readings, err := service.ReadDevicePools(ctx, "", targets)
+		require.NoError(t, err)
+		require.Len(t, readings, 2)
+		for i, reading := range readings {
+			if selected[targets[i].ID] {
+				require.Equal(t, "applying", assignments.Assignments[i].State)
+			} else {
+				require.Empty(t, reading.ResultCode, "a sibling's pool update must not override this board's status")
+				require.Equal(t, "verified", reading.State)
+				checked, err := service.CheckConfiguration(ctx, "", reading.ConfigurationID, targets[i])
+				require.NoError(t, err)
+				require.Empty(t, checked.ResultCode)
+				require.Equal(t, "verified", checked.State)
+			}
+		}
+		require.Error(t, devicewrite.RequireNoConflictingPoolWrites(ctx, sqlc.New(f.conn), info.OrganizationID, f.target.DeviceID), "status reads must preserve controller write protection")
+		if len(selected) == 1 && !checkedControllerScope {
+			checkedControllerScope = true
+			journal := f.state(t)
+			for _, scenario := range []struct{ kind, attemptStatus, expected string }{
+				{"activate", "running", "update_in_progress"},
+				{"deactivate", "running", "update_in_progress"},
+				{"pools", "unknown", "write_uncertain"},
+			} {
+				_, err := f.conn.ExecContext(ctx, `UPDATE container_mining_group_state SET operation_kind=$2 WHERE device_id=$1`, f.target.DeviceID, scenario.kind)
+				require.NoError(t, err)
+				_, err = f.conn.ExecContext(ctx, `UPDATE device_write_attempt SET status=$2,finished_at=CASE WHEN $2='running' THEN NULL ELSE clock_timestamp() END WHERE attempt_id=$1`, journal.AttemptID.UUID, scenario.attemptStatus)
+				require.NoError(t, err)
+				readings, err := service.ReadDevicePools(ctx, "", targets)
+				require.NoError(t, err)
+				for i, reading := range readings {
+					if !selected[targets[i].ID] {
+						require.Equal(t, scenario.expected, reading.ResultCode, "controller-wide work must remain visible on sibling boards")
+					}
+				}
+			}
+			_, err := f.conn.ExecContext(ctx, `UPDATE container_mining_group_state SET operation_kind='pools' WHERE device_id=$1`, f.target.DeviceID)
+			require.NoError(t, err)
+			_, err = f.conn.ExecContext(ctx, `UPDATE device_write_attempt SET status='running',finished_at=NULL WHERE attempt_id=$1`, journal.AttemptID.UUID)
+			require.NoError(t, err)
+		}
 		for i := 0; i < 20 && active(f.state(t).Status); i++ {
 			require.NoError(t, f.service.Reconcile(ctx, info.OrganizationID, f.target.DeviceID, f.target.DeviceIdentifier))
 		}
@@ -109,7 +161,7 @@ func TestSharedBoardConfigurationAssignmentAndEdit(t *testing.T) {
 	assertInventoryNames("", "", "", "none", "none")
 	// One batch may render a different username for each board. Admission must
 	// freeze each board's stack, rather than reuse the final board's username.
-	names, selectedCount, err := service.ReviewBoardWorkerNames(ctx, poolconfigurations.BoardSelection{ModuleIDs: []int64{module}}, poolconfigurations.WorkerNameOptions{MACAddress: true})
+	names, selectedCount, err := service.ReviewBoardWorkerNames(ctx, "", poolconfigurations.BoardSelection{ModuleIDs: []int64{module}}, poolconfigurations.WorkerNameOptions{MACAddress: true})
 	require.NoError(t, err)
 	require.Equal(t, 2, selectedCount)
 	require.Len(t, names, 1)
@@ -130,12 +182,12 @@ func TestSharedBoardConfigurationAssignmentAndEdit(t *testing.T) {
 	require.Equal(t, "account.02:00:00:00:00:02", usernames["02:00:00:00:00:02"])
 
 	// A custom name equal to the MAC suffix still changes the saved strategy.
-	sameName, _, err := service.ReviewBoardWorkerNames(ctx, poolconfigurations.BoardSelection{HashboardIDs: boards}, poolconfigurations.WorkerNameOptions{Custom: "02:00:00:00:00:01"})
+	sameName, _, err := service.ReviewBoardWorkerNames(ctx, "", poolconfigurations.BoardSelection{HashboardIDs: boards}, poolconfigurations.WorkerNameOptions{Custom: "02:00:00:00:00:01"})
 	require.NoError(t, err)
 	require.Len(t, sameName, 1)
 	apply(confirm(sameName[0]))
 	assertInventoryNames("02:00:00:00:00:01", "02:00:00:00:00:02", "Mixed", "custom", "mac_address")
-	sameName, _, err = service.ReviewBoardWorkerNames(ctx, poolconfigurations.BoardSelection{HashboardIDs: boards}, poolconfigurations.WorkerNameOptions{MACAddress: true})
+	sameName, _, err = service.ReviewBoardWorkerNames(ctx, "", poolconfigurations.BoardSelection{HashboardIDs: boards}, poolconfigurations.WorkerNameOptions{MACAddress: true})
 	require.NoError(t, err)
 	require.Len(t, sameName, 1)
 	apply(confirm(sameName[0]))
@@ -143,7 +195,7 @@ func TestSharedBoardConfigurationAssignmentAndEdit(t *testing.T) {
 
 	// A custom suffix applies only to the selected board. Confirmation rejects
 	// metadata that changed after review, without submitting stale work.
-	custom, _, err := service.ReviewBoardWorkerNames(ctx, poolconfigurations.BoardSelection{HashboardIDs: boards}, poolconfigurations.WorkerNameOptions{Custom: "rack-one"})
+	custom, _, err := service.ReviewBoardWorkerNames(ctx, "", poolconfigurations.BoardSelection{HashboardIDs: boards}, poolconfigurations.WorkerNameOptions{Custom: "rack-one"})
 	require.NoError(t, err)
 	require.Len(t, custom, 1)
 	_, err = f.conn.ExecContext(ctx, `UPDATE hashboard SET worker_name='intervening' WHERE id=$1`, boards[0])
@@ -167,7 +219,7 @@ func TestSharedBoardConfigurationAssignmentAndEdit(t *testing.T) {
 	require.Equal(t, "account.rack-one", usernames["02:00:00:00:00:01"])
 	require.Equal(t, "account.02:00:00:00:00:02", usernames["02:00:00:00:00:02"])
 	for _, tc := range []struct{ name, summary string }{{"rack-two", "Mixed"}, {"rack-one", "rack-one"}, {"", "Mixed"}} {
-		names, _, err := service.ReviewBoardWorkerNames(ctx, poolconfigurations.BoardSelection{HashboardIDs: []int64{secondBoard}}, poolconfigurations.WorkerNameOptions{Custom: tc.name})
+		names, _, err := service.ReviewBoardWorkerNames(ctx, "", poolconfigurations.BoardSelection{HashboardIDs: []int64{secondBoard}}, poolconfigurations.WorkerNameOptions{Custom: tc.name})
 		require.NoError(t, err)
 		require.Len(t, names, 1)
 		apply(confirm(names[0]))
@@ -178,7 +230,7 @@ func TestSharedBoardConfigurationAssignmentAndEdit(t *testing.T) {
 		assertInventoryNames("rack-one", tc.name, tc.summary, "custom", mode)
 	}
 	// Clearing both names should converge back to a shared stack.
-	names, _, err = service.ReviewBoardWorkerNames(ctx, poolconfigurations.BoardSelection{ModuleIDs: []int64{module}}, poolconfigurations.WorkerNameOptions{})
+	names, _, err = service.ReviewBoardWorkerNames(ctx, "", poolconfigurations.BoardSelection{ModuleIDs: []int64{module}}, poolconfigurations.WorkerNameOptions{})
 	require.NoError(t, err)
 	require.Len(t, names, 1)
 	apply(confirm(names[0]))

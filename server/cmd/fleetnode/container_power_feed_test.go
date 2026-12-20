@@ -55,7 +55,7 @@ func runContainerPowerFeedOnNodeWithError(t *testing.T, req sdk.ContainerPowerFe
 	data, err := json.Marshal(req)
 	require.NoError(t, err)
 	capture := &captureAcker{}
-	run.handleMinerCommand(t.Context(), nil, capture, "container", withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_ContainerPowerFeed{ContainerPowerFeed: &pb.ContainerPowerFeedAction{Request: data}}}), slog.Default())
+	run.handleMinerCommand(t.Context(), nil, capture, "container", withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_ContainerPowerFeed{ContainerPowerFeed: &pb.ContainerPowerFeedAction{Request: data}}}), nil, slog.Default())
 	ack := capture.only(t)
 	select {
 	case <-closed:

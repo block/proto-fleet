@@ -464,17 +464,19 @@ type CommandBacklogSummary struct {
 }
 
 type CommandBatchLog struct {
-	ID             int64
-	Uuid           string
-	Type           string
-	CreatedBy      int64
-	CreatedAt      time.Time
-	StartedAt      sql.NullTime
-	FinishedAt     sql.NullTime
-	Status         BatchStatusEnum
-	DevicesCount   int32
-	Payload        pqtype.NullRawMessage
-	OrganizationID sql.NullInt64
+	ID               int64
+	Uuid             string
+	Type             string
+	CreatedBy        int64
+	CreatedAt        time.Time
+	StartedAt        sql.NullTime
+	FinishedAt       sql.NullTime
+	Status           BatchStatusEnum
+	DevicesCount     int32
+	Payload          pqtype.NullRawMessage
+	OrganizationID   sql.NullInt64
+	OriginKind       sql.NullString
+	OriginIdentifier sql.NullString
 }
 
 type CommandOnDeviceLog struct {
@@ -2642,6 +2644,25 @@ type HostedCurtailmentConfirmation struct {
 	CapturedAt     time.Time
 }
 
+type HostedHashboardAllocationDiscrepancy struct {
+	OrganizationID       int64
+	BoardID              int64
+	ClientID             sql.NullInt64
+	SubclientID          sql.NullInt64
+	AllocationRevision   int64
+	LastModuleID         int64
+	LastPosition         int32
+	LastDeviceID         int64
+	LastSiteID           int64
+	LastInstallationID   int64
+	LastSeenAt           sql.NullTime
+	ControllerID         int64
+	ControllerObservedAt sql.NullTime
+	CandidateBoardID     int64
+	CandidateDeviceID    int64
+	Condition            string
+}
+
 type HostedInvitationRateLimit struct {
 	ClientHash      string
 	WindowStartedAt time.Time
@@ -3140,6 +3161,7 @@ type PoolConfigurationOperation struct {
 	CreatedAt       time.Time
 	Kind            string
 	LifecycleID     uuid.NullUUID
+	ApiKeyID        sql.NullInt64
 }
 
 type PoolConfigurationOperationTarget struct {
@@ -3190,6 +3212,22 @@ type PoolConfigurationRevision struct {
 	Number          int64
 	Slots           json.RawMessage
 	CreatedAt       time.Time
+}
+
+type PoolHashboardReadback struct {
+	OrganizationID    int64
+	InstallationID    int64
+	AccountID         int64
+	AssignmentVersion int64
+	ConfigurationID   string
+	State             string
+	ResultCode        string
+	Binding           json.RawMessage
+	Expected          json.RawMessage
+	Reported          json.RawMessage
+	CheckedAt         time.Time
+	ObservedAt        sql.NullTime
+	ReadbackAvailable bool
 }
 
 type PoolLifecycleRemoval struct {
@@ -3243,6 +3281,12 @@ type PoolLifecycleTransition struct {
 type PoolPairingCycle struct {
 	DeviceID int64
 	CycleID  uuid.UUID
+}
+
+type PoolReadbackSchedule struct {
+	DeviceID    int64
+	Failures    int32
+	NextCheckAt time.Time
 }
 
 type QueueMessage struct {

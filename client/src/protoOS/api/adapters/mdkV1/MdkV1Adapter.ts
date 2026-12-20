@@ -21,7 +21,6 @@ import {
   toCanonicalErrors,
   toCanonicalHardware,
   toCanonicalHardwareTelemetry,
-  toCanonicalHashboards,
   toCanonicalHashboardStatus,
   toCanonicalMiningStatus,
   toCanonicalMiningTarget,
@@ -187,11 +186,6 @@ export class MdkV1Adapter implements MinerAdapter {
     const response = await this.client.getHardware(this.decorate(params));
     const wire = response.data["hardware-info"] ?? {};
     return { hardware: toCanonicalHardware(wire, context), telemetry: toCanonicalHardwareTelemetry(wire) };
-  }
-
-  async getHashboards(params: AdapterRequestOptions = {}) {
-    const response = await this.client.getAllHashboards(this.decorate(params));
-    return toCanonicalHashboards(response.data["hashboards-info"] ?? []);
   }
 
   async getHashboardStatus(serials: string[], params: AdapterRequestOptions = {}): Promise<HashboardStatus[]> {

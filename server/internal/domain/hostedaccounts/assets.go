@@ -19,6 +19,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/containerreadings"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
+	"github.com/block/proto-fleet/server/internal/domain/session"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -445,7 +446,7 @@ func (s *Service) ListAssets(ctx context.Context, actorID, orgID int64, request 
 		case commonpb.SortField_SORT_FIELD_UNSPECIFIED, commonpb.SortField_SORT_FIELD_NAME:
 		case commonpb.SortField_SORT_FIELD_MODEL, commonpb.SortField_SORT_FIELD_HASHRATE, commonpb.SortField_SORT_FIELD_TEMPERATURE, commonpb.SortField_SORT_FIELD_POWER, commonpb.SortField_SORT_FIELD_EFFICIENCY:
 			field = request.Sort.Field
-		case commonpb.SortField_SORT_FIELD_IP_ADDRESS, commonpb.SortField_SORT_FIELD_MAC_ADDRESS, commonpb.SortField_SORT_FIELD_ISSUE_COUNT, commonpb.SortField_SORT_FIELD_FIRMWARE, commonpb.SortField_SORT_FIELD_DEVICE_COUNT, commonpb.SortField_SORT_FIELD_LOCATION, commonpb.SortField_SORT_FIELD_WORKER_NAME:
+		case commonpb.SortField_SORT_FIELD_IP_ADDRESS, commonpb.SortField_SORT_FIELD_MAC_ADDRESS, commonpb.SortField_SORT_FIELD_ISSUE_COUNT, commonpb.SortField_SORT_FIELD_FIRMWARE, commonpb.SortField_SORT_FIELD_DEVICE_COUNT, commonpb.SortField_SORT_FIELD_LOCATION, commonpb.SortField_SORT_FIELD_WORKER_NAME, commonpb.SortField_SORT_FIELD_POOL_CONFIGURATION:
 			return nil, fleeterror.NewInvalidArgumentError("unsupported asset sort field")
 		default:
 			return nil, fleeterror.NewInvalidArgumentError("unsupported asset sort field")
@@ -472,6 +473,11 @@ func (s *Service) ListAssets(ctx context.Context, actorID, orgID int64, request 
 	defer cancel()
 
 	return db.WithTransactionTimeout(ctx, s.conn, miningTransactionTimeout, func(q sqlc.Querier) (*pb.ListAccountAssetsResponse, error) {
+		if info, err := session.GetInfo(ctx); err == nil && info.AccountKey {
+			if _, err := authorizeKeyTarget(ctx, q, info.APIKeyDatabaseID, actorID, orgID, request.AccountId); err != nil {
+				return nil, err
+			}
+		}
 		e, err := loadMiningEstate(ctx, q, actorID, orgID, request.AccountId, false, miningRead)
 		if err != nil {
 			return nil, err
@@ -489,11 +495,17 @@ func (s *Service) ListAssets(ctx context.Context, actorID, orgID int64, request 
 			}
 		}
 		expected := miningCursor{Account: request.AccountId, Actor: actorID, Org: orgID, Search: request.Search, Owner: request.GetOwnerAccountId(), Container: request.GetContainerId(), Model: request.GetModel(), Site: request.GetSiteId(), Sort: int32(field), Descending: descending, HashboardsOnly: request.HashboardsOnly}
+		containerFilter := request.GetContainerId()
 		if old := request.ReplacementFor; old != nil {
-			e.policy, err = e.replacementCandidatePolicy(ctx, q, orgID, old)
+			var sourceContainer int64
+			e.policy, sourceContainer, err = e.replacementCandidatePolicy(ctx, q, orgID, old)
 			if err != nil {
 				return nil, err
 			}
+			// Candidates are restricted to the source board's container, matching the
+			// same-container guard applyReplacement enforces; ignore any client filter.
+			containerFilter = sourceContainer
+			expected.Container = sourceContainer
 			expected.ReplacementID = old.Id
 			expected.ReplacementRevision = old.ExpectedRevision
 		}
@@ -570,7 +582,7 @@ func (s *Service) ListAssets(ctx context.Context, actorID, orgID int64, request 
 			SortField:             int32(field), Descending: descending, HasCursor: request.PageToken != "",
 			CursorNull: cursor.Null, CursorNumber: cursor.Number, CursorText: cursor.Text,
 			HasOwnerFilter: request.OwnerAccountId != nil, OwnerInternalID: ownerID,
-			ContainerFilter: request.GetContainerId(), ModelFilter: request.GetModel(), SiteFilter: request.GetSiteId(), PolicyRestricted: e.policy.EffectiveRestricted, PolicySites: e.policy.EffectiveSiteIDs,
+			ContainerFilter: containerFilter, ModelFilter: request.GetModel(), SiteFilter: request.GetSiteId(), PolicyRestricted: e.policy.EffectiveRestricted, PolicySites: e.policy.EffectiveSiteIDs,
 			Search: strings.TrimSpace(request.Search), PageLimit: limit + 1,
 		})
 		if err != nil {
@@ -782,6 +794,28 @@ func (s *Service) AssignAssets(ctx context.Context, actorID, orgID int64, reques
 		}
 		for _, selection := range leaves {
 			if !slices.Contains(deviceIDs, current[[2]int64{int64(selection.Kind), selection.Id}].DeviceID) {
+				return assetConflict()
+			}
+		}
+		// Confirming a reviewed discrepancy (the review dialog's revoke) must act on
+		// evidence that still holds. With the containers locked, re-check that every
+		// recalled board is still an open discrepancy; newer inventory may have
+		// resolved it (the board reappeared in its slot) without changing the
+		// allocation revision the leaf checks cover. Unprompted manual recalls skip
+		// this: they intentionally return a present board to host inventory. Mirrors
+		// ReplaceHashboard's FromDiscrepancy recheck.
+		if request.FromDiscrepancy && !assigning {
+			boardIDs := []int64{}
+			for _, selection := range leaves {
+				if selection.Kind == pb.MiningAssetKind_MINING_ASSET_KIND_HASHBOARD {
+					boardIDs = append(boardIDs, selection.Id)
+				}
+			}
+			active, err := q.ListActiveHashboardDiscrepancyBoards(ctx, sqlc.ListActiveHashboardDiscrepancyBoardsParams{OrganizationID: orgID, BoardIds: boardIDs})
+			if err != nil {
+				return err
+			}
+			if len(active) != len(boardIDs) {
 				return assetConflict()
 			}
 		}

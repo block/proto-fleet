@@ -257,6 +257,8 @@ func TestHashboardObservationMigrationPreservesExistingAttribution(t *testing.T)
 				require.NoError(t, err)
 			}
 			// Remove the later allocation views before exercising the older schema.
+			_, dropErr := r.db.ExecContext(t.Context(), "DROP VIEW IF EXISTS hosted_hashboard_allocation_discrepancy")
+			require.NoError(t, dropErr)
 			allocationDown, err := migrations.Current.ReadFile("current/001049_internal_hashboard_allocations.down.sql")
 			require.NoError(t, err)
 			_, err = r.db.ExecContext(t.Context(), string(allocationDown))

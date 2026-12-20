@@ -206,6 +206,15 @@ message GetCommandBatchDeviceResultsRequest {
   string batch_identifier = 1;
 }
 
+// The caller that created the batch, recorded before command execution.
+message CommandBatchOrigin {
+  // "session", "api_key", or "internal".
+  string kind = 1;
+  // Session database ID, public API key ID, or internal actor name.
+  // Scheduled commands use "scheduler:<schedule ID>". Empty if unavailable.
+  string identifier = 2;
+}
+
 message GetCommandBatchDeviceResultsResponse {
   string batch_identifier = 1;
   // Command type (e.g. "REBOOT") mirrored from command_batch_log.type.
@@ -232,6 +241,8 @@ message GetCommandBatchDeviceResultsResponse {
   // The UI should surface an affordance (e.g. "showing first N of total")
   // so operators know device_results is partial.
   bool truncated = 9;
+  // Absent for batches created before Fleet recorded the caller.
+  CommandBatchOrigin origin = 10;
 }
 
 // Command type enum for capability checking
