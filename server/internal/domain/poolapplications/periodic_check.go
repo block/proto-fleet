@@ -19,47 +19,69 @@ import (
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
 
+const readbackWorkers = 16
+
 // RunReadbacks is an internal, read-only hardware observer. It never restores a
 // human session or authorizes a write. Account visibility is checked on reads.
-// Durable leases bound work across replicas; each controller is read once per pass.
+// Durable leases bound work across replicas; each controller has at most one active readback lease.
+
 func (c *Checker) RunReadbacks(ctx context.Context) {
+	c.runReadbacks(ctx, c.checkControllerPoolsSafely)
+}
+
+func (c *Checker) runReadbacks(ctx context.Context, check func(context.Context, int64) error) {
 	q := db.NewFailoverResettingQuerier(db.NewRetryDB(c.conn))
-	ticker := time.NewTicker(time.Second)
+	register := func() {
+		if err := q.RegisterPoolReadbackControllers(ctx); err != nil {
+			slog.WarnContext(ctx, "unable to register pool readback controllers")
+		}
+	}
+	register()
+	var pending sync.WaitGroup
+	for range readbackWorkers {
+		pending.Go(func() { runReadbackWorker(ctx, q, check) })
+	}
+	defer pending.Wait()
+	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
-	var nextRegistration time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			register()
 		}
-		if time.Now().After(nextRegistration) {
-			if err := q.RegisterPoolReadbackControllers(ctx); err != nil {
-				slog.WarnContext(ctx, "unable to register pool readback controllers")
-				continue
-			}
-			nextRegistration = time.Now().Add(time.Minute)
-		}
+	}
+}
+
+func runReadbackWorker(ctx context.Context, q sqlc.Querier, check func(context.Context, int64) error) {
+	for ctx.Err() == nil {
 		ids, err := q.ClaimPoolReadbackControllers(ctx)
 		if err != nil {
 			slog.WarnContext(ctx, "unable to claim pool readback controllers")
+		}
+		if err != nil || len(ids) == 0 {
+			// Poll only while idle. Ready controllers do not wait for a timer
+			// or for another worker's hardware read to finish.
+			timer := time.NewTimer(time.Second)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
 			continue
 		}
-		var pending sync.WaitGroup
-		for _, id := range ids {
-			pending.Go(func() {
-				checkCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
-				defer cancel()
-				checkErr := c.checkControllerPoolsSafely(checkCtx, id)
-				if checkErr != nil {
-					slog.WarnContext(ctx, "pool readback did not complete", "device_id", id)
-				}
-				if err := q.FinishPoolReadbackController(ctx, sqlc.FinishPoolReadbackControllerParams{DeviceID: id, Failed: checkErr != nil}); err != nil {
-					slog.WarnContext(ctx, "unable to schedule pool readback", "device_id", id)
-				}
-			})
+		id := ids[0] // Each worker leases only the controller it can run now.
+		checkCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		checkErr := check(checkCtx, id)
+		cancel()
+		if checkErr != nil {
+			slog.WarnContext(ctx, "pool readback did not complete", "device_id", id)
 		}
-		pending.Wait()
+		if err := q.FinishPoolReadbackController(ctx, sqlc.FinishPoolReadbackControllerParams{DeviceID: id, Failed: checkErr != nil}); err != nil {
+			slog.WarnContext(ctx, "unable to schedule pool readback", "device_id", id)
+		}
 	}
 }
 

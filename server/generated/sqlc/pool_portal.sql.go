@@ -18,7 +18,7 @@ const claimPoolReadbackControllers = `-- name: ClaimPoolReadbackControllers :man
 UPDATE pool_readback_schedule s SET next_check_at=clock_timestamp()+INTERVAL '2 minutes'
 WHERE s.device_id IN (SELECT p.device_id FROM pool_readback_schedule p JOIN device d ON d.id=p.device_id
  WHERE p.next_check_at<=clock_timestamp() AND d.deleted_at IS NULL
- ORDER BY p.next_check_at,p.device_id LIMIT 4 FOR UPDATE OF p SKIP LOCKED)
+ ORDER BY p.next_check_at,p.device_id LIMIT 1 FOR UPDATE OF p SKIP LOCKED)
 RETURNING s.device_id
 `
 
