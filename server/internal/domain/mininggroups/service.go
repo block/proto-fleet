@@ -69,7 +69,7 @@ type savedStep struct {
 	MiningReview *miningCapture `json:"mining_review,omitempty"`
 	Ciphertext   string         `json:"ciphertext"`
 	ConfigID     string         `json:"config_id"`
-	AffectedMACs []string       `json:"affected_macs,omitempty"`
+	AffectedMACs []string       `json:"affected_macs"`
 }
 
 func active(status string) bool {

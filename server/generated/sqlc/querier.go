@@ -1667,6 +1667,7 @@ type Querier interface {
 	ListDeviceSetMembersPaginatedAfter(ctx context.Context, arg ListDeviceSetMembersPaginatedAfterParams) ([]ListDeviceSetMembersPaginatedAfterRow, error)
 	ListDeviceSetMembersPaginatedFiltered(ctx context.Context, arg ListDeviceSetMembersPaginatedFilteredParams) ([]ListDeviceSetMembersPaginatedFilteredRow, error)
 	ListDeviceSetMembersPaginatedFilteredAfter(ctx context.Context, arg ListDeviceSetMembersPaginatedFilteredAfterParams) ([]ListDeviceSetMembersPaginatedFilteredAfterRow, error)
+	ListDeviceWriteAttemptsForQueueMessage(ctx context.Context, queueMessageID sql.NullInt64) ([]DeviceWriteAttempt, error)
 	ListDeviceWriteRecoveryCandidates(ctx context.Context, arg ListDeviceWriteRecoveryCandidatesParams) ([]DeviceWriteAttempt, error)
 	// Of the given devices, the containers whose channel sets a controller software
 	// target for their pair that they do not report. The rollout engine holds
@@ -1999,6 +2000,9 @@ type Querier interface {
 	ListPoolGroupIntents(ctx context.Context, arg ListPoolGroupIntentsParams) ([]ListPoolGroupIntentsRow, error)
 	ListPoolGroupWork(ctx context.Context, arg ListPoolGroupWorkParams) ([]ListPoolGroupWorkRow, error)
 	ListPoolImportControllerBindings(ctx context.Context, organizationID int64) ([]ListPoolImportControllerBindingsRow, error)
+	// Missing membership is not proof of emptiness. Require all three slots from
+	// complete current inventory and reject empty slots that retain an installation.
+	ListPoolLifecycleModuleInventory(ctx context.Context, arg ListPoolLifecycleModuleInventoryParams) ([]ListPoolLifecycleModuleInventoryRow, error)
 	ListPoolReadbackAdoptedSlots(ctx context.Context, arg ListPoolReadbackAdoptedSlotsParams) ([]ListPoolReadbackAdoptedSlotsRow, error)
 	ListPoolReadbackAssignments(ctx context.Context, arg ListPoolReadbackAssignmentsParams) ([]ListPoolReadbackAssignmentsRow, error)
 	ListPoolReadbackBoundaries(ctx context.Context, deviceID int64) ([]ListPoolReadbackBoundariesRow, error)

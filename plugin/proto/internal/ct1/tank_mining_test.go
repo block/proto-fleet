@@ -206,8 +206,8 @@ func TestTankMiningMatchesNormalizedBoardResults(t *testing.T) {
 
 func TestTankMiningUsesOneScopedWriteAndReportsPartialBoardFailures(t *testing.T) {
 	for _, mining := range []bool{false, true} {
-		for _, partial := range []bool{false, true} {
-			t.Run(strconv.FormatBool(mining)+"/"+strconv.FormatBool(partial), func(t *testing.T) {
+		for _, failures := range []int{0, 1, 2} {
+			t.Run(strconv.FormatBool(mining)+"/"+strconv.Itoa(failures), func(t *testing.T) {
 				writes := 0
 				srv := newTankGRPCFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.URL.Path == "/api/v2/system/info" {
@@ -229,7 +229,7 @@ func TestTankMiningUsesOneScopedWriteAndReportsPartialBoardFailures(t *testing.T
 						var body map[string]any
 						require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 						require.Equal(t, map[string]any{"scope": map[string]any{"modules": []any{map[string]any{"tank": float64(1), "module": float64(1)}, map[string]any{"tank": float64(3), "module": float64(4)}}}}, body)
-						require.NoError(t, json.NewEncoder(w).Encode(map[string]any{"results": []any{map[string]any{"macAddress": "a", "applied": true}, map[string]any{"macAddress": "b", "applied": !partial, "message": "disconnected"}}}))
+						require.NoError(t, json.NewEncoder(w).Encode(map[string]any{"results": []any{map[string]any{"macAddress": "a", "applied": failures < 2, "message": "policy rejection"}, map[string]any{"macAddress": "b", "applied": failures == 0, "message": "disconnected"}}}))
 					}
 				}))
 				defer srv.Close()
@@ -239,8 +239,12 @@ func TestTankMiningUsesOneScopedWriteAndReportsPartialBoardFailures(t *testing.T
 				dev, err := newTankTestDevice(t, "ct1", sdk.DeviceInfo{SerialNumber: "ct1", Host: u.Hostname(), Port: 8080, RPCPort: int32(port), URLScheme: u.Scheme})
 				require.NoError(t, err)
 				err = dev.SetTankMining(t.Context(), sdk.TankMiningRequest{Positions: []int32{3, 1}, Mining: &mining})
-				if partial {
+				if failures == 2 {
+					require.EqualError(t, err, "tank mining failed (2/2 boards failed): a: policy rejection; b: disconnected")
+					require.Equal(t, sdk.WriteRejected, sdk.WriteEvidence(err).GetReason())
+				} else if failures == 1 {
 					require.EqualError(t, err, "tank mining partially applied (1/2 boards failed): b: disconnected")
+					require.Nil(t, sdk.WriteEvidence(err), "partial results do not prove downstream completion")
 				} else {
 					require.NoError(t, err)
 				}
@@ -295,7 +299,9 @@ func TestTankMiningDoesNotRetryAmbiguousOrRejectedWrites(t *testing.T) {
 		require.NoError(t, err)
 		dev, err := newTankTestDevice(t, "ct1", sdk.DeviceInfo{SerialNumber: "ct1", Host: u.Hostname(), Port: 8080, RPCPort: int32(port), URLScheme: u.Scheme})
 		require.NoError(t, err)
-		require.Error(t, dev.SetTankMining(t.Context(), sdk.TankMiningRequest{Positions: []int32{1}, Mining: new(false)}))
+		err = dev.SetTankMining(t.Context(), sdk.TankMiningRequest{Positions: []int32{1}, Mining: new(false)})
+		require.Error(t, err)
+		require.Nil(t, sdk.WriteEvidence(err), "invalid results must not certify completion")
 		require.Equal(t, 1, writes)
 		srv.Close()
 	}

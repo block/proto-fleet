@@ -531,6 +531,11 @@ var ProcedurePermissions = map[string]string{
 	telemetryv1connect.TelemetryServiceGetCombinedMetricsProcedure:          authz.PermFleetRead,
 	telemetryv1connect.TelemetryServiceStreamCombinedMetricUpdatesProcedure: authz.PermFleetRead,
 
+	// Device recovery also requires an interactive session in the handler.
+	devicewritev1connect.DeviceWriteRecoveryServiceListBlockingOperationsProcedure: authz.PermDeviceWriteRecover,
+	devicewritev1connect.DeviceWriteRecoveryServicePreviewClearProcedure:           authz.PermDeviceWriteRecover,
+	devicewritev1connect.DeviceWriteRecoveryServiceClearBlockingOperationProcedure: authz.PermDeviceWriteRecover,
+
 	// InstanceUpdateService — release visibility, channel selection, and host upgrade
 	// control share one instance-administration key.
 	instancev1connect.InstanceUpdateServiceGetUpdateStatusProcedure:    authz.PermInstanceUpdate,
@@ -553,12 +558,7 @@ var ProcedurePermissions = map[string]string{
 // "intentional pending entry" and "shipped without thinking about
 // authz." Reviewers should treat any growth here as a red flag.
 var ProceduresPendingMigration = map[string]string{
-	// Deliberate exception: live device recovery is reserved for SUPER_ADMIN
-	// browser sessions. A delegable catalog permission must not grant this override.
-	// requireOperator enforces the role, session method, user and session IDs.
-	devicewritev1connect.DeviceWriteRecoveryServiceListBlockingOperationsProcedure: "SUPER_ADMIN session-only; requireOperator",
-	devicewritev1connect.DeviceWriteRecoveryServicePreviewClearProcedure:           "SUPER_ADMIN session-only; requireOperator",
-	devicewritev1connect.DeviceWriteRecoveryServiceClearBlockingOperationProcedure: "SUPER_ADMIN session-only; requireOperator",
+	authv1connect.AuthServiceGetSessionPermissionsProcedure: "session-only self-read; SessionClientPermissions",
 	// Auth self-service and session procedures — caller acts on own
 	// session/identity, no separate role check needed.
 	authv1connect.AuthServiceGetUserAuditInfoProcedure:  "authenticated self-read, no role check",

@@ -284,7 +284,7 @@ func TestPluginAdmissionObservesClassifiedSDKFailure(t *testing.T) {
 }
 
 func TestPluginWriteEvidenceSurvivesFleetErrorMapping(t *testing.T) {
-	for _, outcome := range []string{sdk.WriteNotDispatched, sdk.WriteCompleted, sdk.WriteUnknown} {
+	for _, outcome := range []string{sdk.WriteNotDispatched, sdk.WriteCompleted, sdk.WriteRejected, sdk.WriteUnknown} {
 		t.Run(outcome, func(t *testing.T) {
 			miner, device := createGatedTestPluginMiner()
 			device.onWrite = func(context.Context, commandtype.Type) error {

@@ -223,7 +223,7 @@ func (c *Checker) CheckControllerPools(ctx context.Context, deviceID int64) erro
 						continue
 					}
 				}
-				if err := c.saveBoardReadback(ctx, q, scope, board, observed, whole, writeStatus, wholeChecks, savedWhole); err != nil {
+				if err := c.saveBoardReadback(ctx, q, scope, board, observed, whole, writeStatus.forTarget(poolconfigurations.AssignmentTarget{Kind: poolconfigurations.TargetInstallation, ID: board.InstallationID, DeviceID: board.DeviceID}), wholeChecks, savedWhole); err != nil {
 					return err
 				}
 			}

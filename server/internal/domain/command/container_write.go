@@ -10,6 +10,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/control"
+	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
 
 type containerWriteScope struct {
@@ -63,6 +64,12 @@ func (es *ExecutionService) executeContainerWrite(ctx context.Context, scope con
 			}
 			if devicewrite.IsNotDispatched(err) {
 				return err
+			}
+			if evidence := sdk.WriteEvidence(err); evidence.GetReason() == sdk.WriteRejected && !devicewrite.IsUncertainDelivery(err) {
+				// Keep raw board diagnostics in logs. Only server-authored text
+				// and validated evidence belong in the queued command result.
+				slog.ErrorContext(ctx, scope.label()+" rejected", "device_id", scope.deviceID, "error", err)
+				return sdk.WithWriteEvidence(fleeterror.NewFailedPreconditionError(scope.label()+" failed: all targeted boards rejected the request"), evidence)
 			}
 			slog.ErrorContext(ctx, scope.label()+" outcome unconfirmed", "device_id", scope.deviceID, "error", err)
 			return fleeterror.NewFailedPreconditionError(scope.label() + " outcome unconfirmed")

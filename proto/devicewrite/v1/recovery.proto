@@ -52,7 +52,7 @@ message ClearBlockingOperationResponse {
   string recovery_id = 1;
   int64 fence_epoch = 2;
 }
-// Only SUPER_ADMIN browser sessions can use this organization-scoped service.
+// Requires organization-wide devicewrite:recover permission and a browser session.
 // Clear records risk acceptance. It does not certify termination or cancel device work.
 service DeviceWriteRecoveryService {
   rpc ListBlockingOperations(ListBlockingOperationsRequest) returns (ListBlockingOperationsResponse) {

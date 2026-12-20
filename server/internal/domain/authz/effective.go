@@ -269,3 +269,19 @@ func (e *EffectivePermissions) Keys() []string {
 	sort.Strings(out)
 	return out
 }
+
+// ClientKeys projects UI permissions without changing default-scope authority.
+// Recovery spans the organization, so a narrower site assignment can hide it.
+func (e *EffectivePermissions) ClientKeys() []string {
+	keys := e.Keys()
+	if e.HasOrgWide(PermDeviceWriteRecover) {
+		return keys
+	}
+	out := keys[:0]
+	for _, key := range keys {
+		if key != PermDeviceWriteRecover {
+			out = append(out, key)
+		}
+	}
+	return out
+}

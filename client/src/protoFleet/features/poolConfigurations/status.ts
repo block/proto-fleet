@@ -5,6 +5,7 @@ type Result = Pick<OperationTarget, "state" | "resultCode">;
 
 export const poolUpdateStatus = ({ state, resultCode }: Result): string => {
   if (state === "superseded") return "Replaced by a newer update";
+  if (state === "pending" && resultCode === "inventory_unavailable") return "Waiting for inventory";
   if (resultCode === "update_in_progress") return "Updating…";
   if (state === "different") return "Settings differ";
   if (resultCode === "write_uncertain") return "Not verified";
@@ -37,6 +38,7 @@ export const poolConfigurationStatus = ({
 }: Result & { configurationId?: string }): string => {
   if (resultCode === "update_in_progress") return "Updating…";
   if (state === "unavailable" && configurationId) return "Not verified";
+  if (state === "pending" && resultCode === "inventory_unavailable") return poolUpdateStatus({ state, resultCode });
   if (["failed", "uncertain", "superseded"].includes(state)) return "Not verified";
   return poolUpdateStatus({ state, resultCode: "" });
 };
@@ -44,6 +46,7 @@ export const poolConfigurationStatus = ({
 export const poolStatusIsProblem = (status: string) =>
   [
     "Assignment pending",
+    "Waiting for inventory",
     "Update failed",
     "Not verified",
     "Settings differ",
@@ -63,6 +66,8 @@ export const poolStatusExplanation = ({ state, resultCode }: Result): string => 
   if (state === "cleared") return "Stored and runtime pool settings were verified as cleared.";
   if (resultCode === "preparation_unavailable")
     return "Waiting for equipment readiness before applying its owner’s pool configuration.";
+  if (state === "pending" && resultCode === "inventory_unavailable")
+    return "Waiting for current, complete container inventory and confirmed board ownership. This pool update has not started.";
   if (state === "superseded") return "A newer pool configuration update replaced this update.";
   if (state === "different") return "The device’s reported pool settings don’t match this configuration.";
   if (state === "container_configuration")

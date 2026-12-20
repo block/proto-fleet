@@ -283,3 +283,7 @@ WHERE d.id=$1 AND d.org_id=$2 AND d.deleted_at IS NOT NULL AND p.attempt_id IS N
 DELETE FROM hashboard_pool_intent i USING container_mining_group_state s
 WHERE s.organization_id=$1 AND s.device_id=$2 AND s.attempt_id=$3
  AND s.status='failed' AND i.organization_id=s.organization_id AND i.device_id=s.device_id AND i.operation_id=s.operation_id;
+
+-- name: ListDeviceWriteAttemptsForQueueMessage :many
+SELECT * FROM device_write_attempt WHERE queue_message_id=$1
+ORDER BY created_at,attempt_id;

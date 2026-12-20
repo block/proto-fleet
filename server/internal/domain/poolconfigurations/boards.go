@@ -181,6 +181,7 @@ func (s *Service) boardAssignments(ctx context.Context, q sqlc.Querier, p Princi
 	for i := range assignments {
 		a := &assignments[i]
 		event, hasEvent := events[AssignmentTarget{Kind: TargetInstallation, ID: a.InstallationID, DeviceID: a.DeviceID}]
+		parent, hasParent := events[AssignmentTarget{Kind: TargetDevice, ID: a.DeviceID, DeviceID: a.DeviceID}]
 		if device, visible := byDevice[a.DeviceID]; visible && device.OperationID != "" {
 			container, ok := events[AssignmentTarget{Kind: TargetDevice, ID: a.DeviceID, DeviceID: a.DeviceID}]
 			if ok && !event.CreatedAt.After(container.CreatedAt) {
@@ -208,6 +209,14 @@ func (s *Service) boardAssignments(ctx context.Context, q sqlc.Querier, p Princi
 			if _, exists := events[AssignmentTarget{Kind: TargetDevice, ID: a.DeviceID, DeviceID: a.DeviceID}]; exists {
 				protected[a.InstallationID] = a.State != stateVerified && a.State != "cleared"
 			}
+		} else if hasParent && parent.AssetKind == 0 && parent.State == "pending" && parent.ResultCode == "inventory_unavailable" && a.ConfigurationID == "" {
+			// The authorized pairing parent blocks these boards before child
+			// tasks exist. Expose preparation status, not captured defaults.
+			a.State = parent.State
+			a.ResultCode = parent.ResultCode
+			a.OperationID = parent.TransitionID.String()
+			a.UpdatedAt = parent.UpdatedAt
+			protected[a.InstallationID] = true
 		}
 	}
 	// Pending intent has no writable installation. It remains visible by

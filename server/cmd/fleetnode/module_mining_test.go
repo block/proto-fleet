@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
@@ -14,11 +15,12 @@ import (
 type moduleMiningDevice struct {
 	sdk.Device
 	received sdk.ModuleMiningRequest
+	failure  error
 }
 
 func (d *moduleMiningDevice) SetModuleMining(_ context.Context, r sdk.ModuleMiningRequest) error {
 	d.received = r
-	return nil
+	return d.failure
 }
 func TestRunModuleMiningActionPreservesIdentityAndExactScope(t *testing.T) {
 	d := &moduleMiningDevice{}
@@ -82,4 +84,24 @@ func TestBoardIdentifyActionRejectsInvalidModeWithoutDispatch(t *testing.T) {
 	_, err := runMinerAction(t.Context(), nil, "identify", "", nil, d, &pb.MinerCommand{Action: &pb.MinerCommand_SetBoardIdentify{SetBoardIdentify: action}})
 	require.Error(t, err)
 	require.Equal(t, sdk.BoardIdentifyRequest{}, d.received)
+}
+
+func TestModuleMiningCommandForwardsAllTargetRejection(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	driver := mocks.NewMockDriver(ctrl)
+	base := mocks.NewMockDevice(ctrl)
+	base.EXPECT().Close(gomock.Any()).Return(nil)
+	device := &moduleMiningDevice{Device: base, failure: sdk.WithWriteOutcome(errors.New("module mining failed (1/1 boards failed): a: policy rejection"), sdk.WriteRejected, sdk.WriteStageDispatch, sdk.WriteReasonRejected)}
+	driver.EXPECT().NewDevice(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(sdk.NewDeviceResult{Device: device}, nil)
+	run := &RunCmd{driverGetter: fakeDriverGetter{d: driver}, minerSecrets: nodeSecretProvider{}}
+	acker := &captureAcker{}
+	action := &pb.SetModuleMiningAction{Mining: new(true), Modules: []*pb.ModuleMiningTarget{{Tank: 1, Module: 1, ReportedId: "a"}}}
+	run.handleMinerCommand(t.Context(), nil, acker, "rejected-modules", withTarget(&pb.MinerCommand{Action: &pb.MinerCommand_SetModuleMining{SetModuleMining: action}}), nil, discardLogger(t))
+	ack := acker.only(t)
+	require.False(t, ack.Succeeded)
+	require.Equal(t, pb.AckCode_ACK_CODE_INTERNAL, ack.Code)
+	require.Contains(t, ack.ErrorMessage, "a: policy rejection")
+	require.Equal(t, sdk.WriteRejected, ack.GetWriteOutcome().GetOutcome())
+	require.Equal(t, "dispatch", ack.GetWriteOutcome().GetStage())
+	require.Equal(t, "rejected", ack.GetWriteOutcome().GetReason())
 }

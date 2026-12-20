@@ -100,6 +100,9 @@ const (
 	// prompts, changing the release channel, and triggering upgrades.
 	PermInstanceUpdate = "instance:update"
 
+	// devicewrite — organization-wide recovery through an interactive session.
+	PermDeviceWriteRecover = "devicewrite:recover"
+
 	// maintenance — organization-wide repair ticket lifecycle.
 	PermMaintenanceRead   = "maintenance:read"
 	PermMaintenanceManage = "maintenance:manage"
@@ -140,6 +143,7 @@ const (
 	ResourceRole        = "role"
 	ResourceAccount     = "account"
 	ResourceInstance    = "instance"
+	ResourceDeviceWrite = "devicewrite"
 	ResourceMaintenance = "maintenance"
 	ResourceController  = "controller"
 	ResourceContainer   = "container"
@@ -214,6 +218,8 @@ var catalog = []CatalogEntry{
 
 	{PermRoleManage, "Create, edit, and delete custom roles, and view all roles and permissions. Built-in roles cannot be modified.", ResourceRole},
 	{PermAccountManage, "Manage client accounts and delegation. Does not grant access to client data or pool overrides.", ResourceAccount},
+
+	{PermDeviceWriteRecover, "Inspect and clear blocking operations across the organization. Device commands can still finish after clearing. Requires a browser session.", ResourceDeviceWrite},
 
 	{PermInstanceUpdate, "See available server updates, change the release channel, and apply server upgrades.", ResourceInstance},
 

@@ -160,3 +160,11 @@ func (s *Handler) VerifyCredentials(ctx context.Context, req *connect.Request[pb
 
 	return connect.NewResponse(&pb.VerifyCredentialsResponse{}), nil
 }
+
+func (s *Handler) GetSessionPermissions(ctx context.Context, _ *connect.Request[pb.GetSessionPermissionsRequest]) (*connect.Response[pb.GetSessionPermissionsResponse], error) {
+	permissions, err := middleware.SessionClientPermissions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&pb.GetSessionPermissionsResponse{Permissions: permissions}), nil
+}

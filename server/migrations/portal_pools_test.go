@@ -10,9 +10,9 @@ import (
 
 func TestPortalPoolSchemaRoundTrip(t *testing.T) {
 	database := testutil.GetTestDB(t)
-	down, err := migrations.Current.ReadFile("current/001127_shared_portal_hashboard_pools.down.sql")
+	down, err := migrations.Current.ReadFile("current/001128_shared_portal_hashboard_pools.down.sql")
 	require.NoError(t, err)
-	up, err := migrations.Current.ReadFile("current/001127_shared_portal_hashboard_pools.up.sql")
+	up, err := migrations.Current.ReadFile("current/001128_shared_portal_hashboard_pools.up.sql")
 	require.NoError(t, err)
 	_, err = database.ExecContext(t.Context(), string(down))
 	require.NoError(t, err)
