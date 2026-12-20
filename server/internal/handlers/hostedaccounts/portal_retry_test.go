@@ -125,12 +125,12 @@ func TestPortalRetryCannotConfirmRemoval(t *testing.T) {
 			request.OperationId = review.Msg.ReviewId
 			_, err = f.db.ExecContext(t.Context(), `UPDATE pool_configuration_operation_target SET state='failed',result_code='unavailable' WHERE operation_id=$1`, request.OperationId)
 			require.NoError(t, err)
-			retry, err := f.configurations.ReviewRetry(t.Context(), keyRequest(request, key.Msg.Secret, account.AccountID))
-			// A review may be returned, but account keys must never confirm removal.
-			if err == nil {
-				_, err = f.configurations.ConfirmReview(t.Context(), keyRequest(&pb.ConfirmReviewRequest{AccountId: account.AccountID, ReviewId: retry.Msg.ReviewId, KeepDeviceSettings: keep}, key.Msg.Secret, account.AccountID))
-			}
+			var before, after int
+			require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT count(*) FROM pool_configuration_review WHERE organization_id=$1`, f.org).Scan(&before))
+			_, err = f.configurations.ReviewRetry(t.Context(), keyRequest(request, key.Msg.Secret, account.AccountID))
 			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+			require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT count(*) FROM pool_configuration_review WHERE organization_id=$1`, f.org).Scan(&after))
+			require.Equal(t, before, after, "key retries must not create removal reviews")
 			var retired bool
 			var state string
 			require.NoError(t, f.db.QueryRowContext(t.Context(), `SELECT retired_at IS NOT NULL FROM pool_configuration_assignment WHERE organization_id=$1`, f.org).Scan(&retired))

@@ -16,11 +16,12 @@ import (
 // ReadbackFreshness is shared by the Fleet projection and the portal endpoint.
 const ReadbackFreshness = 3 * time.Minute
 const (
-	checkUnavailable = "check_unavailable"
-	stateApplying    = "applying"
-	stateVerified    = "verified"
-	stateUnverified  = "applied_unverified"
-	stateUnavailable = "unavailable"
+	checkUnavailable   = "check_unavailable"
+	stateApplying      = "applying"
+	stateVerified      = "verified"
+	stateUnverified    = "applied_unverified"
+	stateUnavailable   = "unavailable"
+	codeWriteUncertain = "write_uncertain"
 )
 
 func (s *Service) GetHashboardPoolStatus(ctx context.Context, accountID string, ids []int64) ([]*pb.HashboardPoolStatus, error) {
@@ -42,14 +43,14 @@ func (s *Service) GetHashboardPoolStatus(ctx context.Context, accountID string, 
 		byID := map[int64]*pb.HashboardPoolStatus{}
 		for _, a := range assignments.Assignments {
 			status := &pb.HashboardPoolStatus{HashboardId: a.HashboardID, State: a.State, ResultCode: a.ResultCode, ConfigurationId: a.ConfigurationID, OperationId: a.OperationID, Stale: true}
-			board := assignments.readbacks.boards[a.InstallationID]
+			board, hasBoard := assignments.readbacks.boards[a.InstallationID]
 			if board.WorkerNameSet {
 				status.WorkerName = &pb.HashboardWorkerName{Mode: board.WorkerNameMode}
 				if board.WorkerNameMode == "custom" {
 					status.WorkerName.Name = board.WorkerName
 				}
 			}
-			if runtime, ok := assignments.readbacks.runtimes[a.DeviceID]; ok {
+			if runtime, ok := assignments.readbacks.runtimes[a.DeviceID]; hasBoard && ok {
 				resolver, ok := s.equipment.(WorkerInputResolver)
 				if !ok {
 					return nil, fleeterror.NewInternalError("worker naming is unavailable")
@@ -155,7 +156,14 @@ func projectBoardReadbacks(ctx context.Context, q sqlc.Querier, scope Scope, row
 			continue
 		}
 		if time.Since(evidence.CheckedAt) > ReadbackFreshness {
+			uncertain := a.ResultCode == codeWriteUncertain || evidence.ResultCode == codeWriteUncertain
 			a.State, a.ResultCode = stateUnavailable, checkUnavailable
+			if a.ConfigurationID != "" {
+				a.State = stateUnverified
+			}
+			if uncertain {
+				a.ResultCode = codeWriteUncertain
+			}
 			continue
 		}
 		a.State, a.ResultCode, a.UpdatedAt = evidence.State, evidence.ResultCode, evidence.CheckedAt

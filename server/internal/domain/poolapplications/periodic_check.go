@@ -148,7 +148,11 @@ func (c *Checker) CheckControllerPools(ctx context.Context, deviceID int64) erro
 			for _, b := range boards {
 				macs = append(macs, b.MacAddress)
 			}
-			observed = sdk.WithDefaultMiningPools(observed, func() (sdk.MiningGroup, error) { return sdk.ReadDefaultMiningGroup(ctx, groups) }, macs...)
+			observed = sdk.WithDefaultMiningPools(observed, func() (sdk.MiningGroup, error) {
+				group, err := sdk.ReadDefaultMiningGroup(ctx, groups)
+				unavailable = err != nil
+				return group, err
+			}, macs...)
 			if wholeContainerPoolMode(observed) {
 				whole = readCurrentPoolStack(ctx, miner)
 				if wholeConfiguration != "" {
@@ -162,13 +166,8 @@ func (c *Checker) CheckControllerPools(ctx context.Context, deviceID int64) erro
 					unavailable = !result.ReadbackAvailable
 				}
 				unavailable = unavailable || !whole.Available
-			} else {
-				for _, b := range boards {
-					if b.Ready && !reportedBoardPools(observed, b.MacAddress).Available {
-						unavailable = true
-					}
-				}
 			}
+			// Missing board evidence is saved per board; it must not back off siblings.
 			return nil
 		})
 		if err != nil {

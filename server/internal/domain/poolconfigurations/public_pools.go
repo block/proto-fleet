@@ -3,6 +3,8 @@ package poolconfigurations
 import (
 	"net/url"
 	"strings"
+
+	"github.com/block/proto-fleet/server/internal/domain/sv2"
 )
 
 // PublicPoolURL removes credentials and opaque URL components from device data.
@@ -19,6 +21,12 @@ func PublicPoolURL(raw string) string {
 	}
 	if u.User == nil && (u.Path == "" || u.Path == "/") && u.RawQuery == "" && !u.ForceQuery && !strings.Contains(raw, "#") {
 		return raw
+	}
+	if sv2.IsSV2URL(endpoint) {
+		public := u.Scheme + "://" + u.Host + u.EscapedPath()
+		if sv2.ValidatePoolURL(public) == nil {
+			return public
+		}
 	}
 	if shorthand {
 		return u.Host

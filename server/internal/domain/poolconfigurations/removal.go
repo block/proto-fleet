@@ -30,6 +30,9 @@ type RemovalManager interface {
 }
 
 func (s *Service) removalPrincipal(ctx context.Context, accountID string) (Principal, RemovalManager, error) {
+	if isAccountKey(ctx) {
+		return Principal{}, nil, fleeterror.NewForbiddenError("account keys cannot remove pool assignments")
+	}
 	p, err := withAuthority(ctx, s, accountID, Read, func(_ sqlc.Querier, p Principal) (Principal, error) { return p, nil })
 	manager, ok := s.checker.(RemovalManager)
 	if err == nil && !ok {
@@ -39,9 +42,6 @@ func (s *Service) removalPrincipal(ctx context.Context, accountID string) (Princ
 }
 
 func (s *Service) ReviewRemoval(ctx context.Context, accountID string, target AssignmentTarget) (Removal, error) {
-	if isAccountKey(ctx) {
-		return Removal{}, fleeterror.NewForbiddenError("account keys cannot remove pool assignments")
-	}
 	if target.ID <= 0 || (target.Kind != TargetDevice && target.Kind != TargetInstallation) {
 		return Removal{}, fleeterror.NewInvalidArgumentError("select valid equipment")
 	}

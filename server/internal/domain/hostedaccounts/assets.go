@@ -474,7 +474,7 @@ func (s *Service) ListAssets(ctx context.Context, actorID, orgID int64, request 
 
 	return db.WithTransactionTimeout(ctx, s.conn, miningTransactionTimeout, func(q sqlc.Querier) (*pb.ListAccountAssetsResponse, error) {
 		if info, err := session.GetInfo(ctx); err == nil && info.AccountKey {
-			if _, err := (&KeyService{accounts: s}).authorize(ctx, q, info.APIKeyDatabaseID, actorID, orgID, request.AccountId); err != nil {
+			if _, err := authorizeKeyTarget(ctx, q, info.APIKeyDatabaseID, actorID, orgID, request.AccountId); err != nil {
 				return nil, err
 			}
 		}
