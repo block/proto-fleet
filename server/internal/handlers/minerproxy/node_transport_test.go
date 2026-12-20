@@ -15,12 +15,13 @@ import (
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/fleetnode/control"
 	"github.com/block/proto-fleet/server/internal/runtimepolicy"
+	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 )
 
 func TestFleetNodeEmbeddedControlUsesAssignedNodeAndPreservesResponse(t *testing.T) {
-	for _, outcome := range []string{"success", "disconnect", "busy", "busy-succeeded", "busy-after-head", "identity-refused"} {
+	for _, outcome := range []string{"success", "disconnect", "busy", "busy-succeeded", "busy-after-head", "identity-refused", "preflight-unavailable"} {
 		t.Run(outcome, func(t *testing.T) {
 			database, orgID, deviceID, h, original := proxyFenceFixture(t)
 			q := sqlc.New(database.DB)
@@ -80,7 +81,11 @@ func TestFleetNodeEmbeddedControlUsesAssignedNodeAndPreservesResponse(t *testing
 					}
 					if outcome == "identity-refused" {
 						// The node refuses before any send when the device identity does not match.
-						stream.PublishAck(&pb.ControlAck{CommandId: command.CommandId, Code: pb.AckCode_ACK_CODE_FAILED_PRECONDITION})
+						stream.PublishAck(&pb.ControlAck{CommandId: command.CommandId, Code: pb.AckCode_ACK_CODE_FAILED_PRECONDITION, ErrorMessage: "sensitive node detail"})
+						return
+					}
+					if outcome == "preflight-unavailable" {
+						stream.PublishAck(&pb.ControlAck{CommandId: command.CommandId, Code: pb.AckCode_ACK_CODE_INTERNAL, WriteOutcome: &pb.DeviceWriteOutcome{Outcome: sdk.WriteNotDispatched, Stage: string(sdk.WriteStageValidation), Reason: string(sdk.WriteReasonReadFailed)}})
 						return
 					}
 					if strings.HasPrefix(outcome, "busy") {
@@ -131,7 +136,15 @@ func TestFleetNodeEmbeddedControlUsesAssignedNodeAndPreservesResponse(t *testing
 			h.ServeHTTP(recorder, source)
 			<-workerDone
 			require.Zero(t, direct.calls.Load(), "cloud must never dial a node-owned miner")
-			if outcome == "busy" || outcome == "identity-refused" {
+			if outcome == "identity-refused" {
+				require.Contains(t, recorder.Body.String(), "identity verification failed")
+				require.Equal(t, "identity-refused", recorder.Header().Get("X-Fleet-Proxy-Error"))
+				require.NotContains(t, recorder.Body.String(), "sensitive node detail")
+			}
+			if outcome == "busy" || outcome == "identity-refused" || outcome == "preflight-unavailable" {
+				if outcome == "preflight-unavailable" {
+					require.Empty(t, recorder.Header().Get("X-Fleet-Proxy-Error"))
+				}
 				require.Equal(t, 502, recorder.Code)
 				assertNoProxyAttempt(t, database, deviceID)
 			} else if outcome != "success" {

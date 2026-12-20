@@ -208,12 +208,17 @@ export function replaceHardwareSnapshot(state: MinerStore, hardware: HardwareSta
   }
   const asics = new Map(hardware.asics);
   const preservedAsicIds = new Map<HashboardId, AsicId[]>();
-  previous.asics.forEach((asic, id) => {
-    if (!hashboards.has(asic.hashboardId) || asics.has(id)) return;
-    asics.set(id, asic);
-    const ids = preservedAsicIds.get(asic.hashboardId) ?? [];
-    ids.push(id);
-    preservedAsicIds.set(asic.hashboardId, ids);
+  // Only restore chips that still belong to the board's latest layout.
+  previous.topology?.hashboards.forEach((board, id) => {
+    if (!hashboards.has(id)) return;
+    const ids: AsicId[] = [];
+    for (const asicId of board.asicIds) {
+      const asic = previous.asics.get(asicId);
+      if (!asic || asics.has(asicId)) continue;
+      asics.set(asicId, asic);
+      ids.push(asicId);
+    }
+    preservedAsicIds.set(id, ids);
   });
   const topology = sourceTopology
     ? ({

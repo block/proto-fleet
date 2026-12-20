@@ -108,3 +108,32 @@ func (h *Handler) Deactivate(ctx context.Context, r *connect.Request[pb.Deactiva
 	}
 	return connect.NewResponse(&pb.DeactivateResponse{OperationId: id.String()}), nil
 }
+
+func (h *Handler) ReviewMining(ctx context.Context, r *connect.Request[pb.ReviewMiningRequest]) (*connect.Response[pb.ReviewMiningResponse], error) {
+	if r.Msg.Mining == nil {
+		return nil, fleeterror.NewInvalidArgumentError("Select start or stop mining.")
+	}
+	reviews, err := h.service.ReviewMining(ctx, r.Msg.ModuleIds, r.Msg.HashboardIds, *r.Msg.Mining)
+	if err != nil {
+		return nil, err
+	}
+	out := &pb.ReviewMiningResponse{}
+	for _, review := range reviews {
+		item := &pb.MiningReview{DeviceIdentifier: review.Identifier, GroupId: review.Capture.Group.ID, Mining: review.Capture.Group.Mining, ReviewToken: review.Token}
+		for _, board := range review.Capture.Boards {
+			item.Boards = append(item.Boards, &pb.DefaultReturnBoard{HashboardId: board.HashboardID, MacAddress: board.MacAddress, Name: review.BoardNames[board.HashboardID]})
+		}
+		out.Groups = append(out.Groups, item)
+	}
+	return connect.NewResponse(out), nil
+}
+func (h *Handler) SetMining(ctx context.Context, r *connect.Request[pb.SetMiningRequest]) (*connect.Response[pb.SetMiningResponse], error) {
+	if r.Msg.Mining == nil {
+		return nil, fleeterror.NewInvalidArgumentError("Select start or stop mining.")
+	}
+	id, err := h.service.SetMining(ctx, r.Msg.DeviceIdentifier, r.Msg.GroupId, r.Msg.ReviewToken, r.Msg.RequestId, r.Msg.HashboardIds, *r.Msg.Mining)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&pb.SetMiningResponse{OperationId: id.String()}), nil
+}

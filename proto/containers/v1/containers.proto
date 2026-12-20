@@ -43,6 +43,9 @@ service ContainerService {
   // only; the controller does not receive it. Requires miner:rename at the
   // container's current site.
   rpc RenameContainer(RenameContainerRequest) returns (RenameContainerResponse);
+
+  // Start the controller's fan reversal procedure and wait for the result.
+  rpc RunDryCoolerFanReversal(RunDryCoolerFanReversalRequest) returns (RunDryCoolerFanReversalResponse);
 }
 message ListContainerPlacementsRequest {}
 message ListContainerPlacementsResponse {
@@ -59,6 +62,8 @@ message GetContainerRequest {
 }
 message GetContainerResponse {
   Container container = 1;
+  // The caller has cooling permission, but Fleet could not confirm support.
+  bool recheck_fan_reversal = 2;
 }
 message ListContainersRequest {
   repeated int64 site_ids = 1 [(buf.validate.field).repeated = {
@@ -682,4 +687,23 @@ message RenameContainerResponse {
   // Display name after the change. This is the generated name when the custom
   // name was cleared.
   string name = 1;
+}
+
+message RunDryCoolerFanReversalRequest {
+  string device_identifier = 1 [(buf.validate.field).string = {min_len: 1, max_len: 255}];
+  uint32 duration_minutes = 2 [(buf.validate.field).uint32 = {gte: 3, lte: 10}];
+}
+
+enum FanReversalResult {
+  FAN_REVERSAL_RESULT_UNSPECIFIED = 0;
+  FAN_REVERSAL_RESULT_FINISHED = 1;
+  FAN_REVERSAL_RESULT_STOPPED = 2;
+  // The controller did not confirm a terminal state. Read the current state before another start.
+  FAN_REVERSAL_RESULT_UNKNOWN = 3;
+  // Fleet cannot confirm delivery. An administrator must resolve the request before another start.
+  FAN_REVERSAL_RESULT_RECOVERY_REQUIRED = 4;
+}
+
+message RunDryCoolerFanReversalResponse {
+  FanReversalResult result = 1;
 }

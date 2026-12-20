@@ -3,7 +3,9 @@ package authz
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
@@ -84,80 +86,57 @@ func LoadEffectiveTx(ctx context.Context, q sqlc.Querier, userID, organizationID
 	return assignmentsFromRows(rows), nil
 }
 
-// LoadEffectiveForUpdate is the lock-taking variant of LoadEffectiveTx.
-// It takes FOR NO KEY UPDATE on the user's assignment rows, on the user
-// row, and on the role rows of those assignments. A concurrent change
-// to one of those rows (an unassignment or a role swap, a user
-// deactivation, a role update or deletion) blocks until this
-// transaction commits — the parity check and the role write share a
-// consistent snapshot under READ COMMITTED, and a demotion racing the
-// mutation either applies before the recheck (and the recheck fails)
-// or applies after the commit (and our grant stands against the
-// permissions the caller actually held at write time).
-//
-// Use this from role-management mutations; the request-path resolver
-// (LoadEffective) stays lock-free so authenticated traffic does not
-// fight for row locks on every RPC.
+// LoadEffectiveForUpdate takes FOR NO KEY UPDATE locks on the user, their
+// assignments, and their roles before rechecking authority in the transaction.
+// A conflicting revocation either commits before the recheck or waits for the
+// protected operation to finish.
 func LoadEffectiveForUpdate(ctx context.Context, q sqlc.Querier, userID, organizationID int64) (*EffectivePermissions, error) {
-	rows, err := q.ListEffectivePermissionsForUserForUpdate(ctx, sqlc.ListEffectivePermissionsForUserForUpdateParams{
-		UserID:         userID,
-		OrganizationID: organizationID,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("authz resolver: list effective permissions (for update): %w", err)
-	}
-	return assignmentsForUpdateFromRows(rows), nil
+	return loadEffectiveWithLocks(ctx, q, userID, organizationID, false)
 }
 
-// LoadEffectiveForShare retains live authority for the duration of a reporting
-// transaction without serializing reports by the same user or shared role.
+// LoadEffectiveForShare retains authority through the transaction while allowing
+// concurrent readers of the same user and roles.
 func LoadEffectiveForShare(ctx context.Context, q sqlc.Querier, userID, organizationID int64) (*EffectivePermissions, error) {
-	rows, err := q.ListEffectivePermissionsForUserForShare(ctx, sqlc.ListEffectivePermissionsForUserForShareParams{
-		UserID: userID, OrganizationID: organizationID,
-	})
+	return loadEffectiveWithLocks(ctx, q, userID, organizationID, true)
+}
+
+func loadEffectiveWithLocks(ctx context.Context, q sqlc.Querier, userID, organizationID int64, shared bool) (*EffectivePermissions, error) {
+	var err error
+	if shared {
+		_, err = q.LockPermissionUserForShare(ctx, sqlc.LockPermissionUserForShareParams{UserID: userID, OrganizationID: organizationID})
+	} else {
+		_, err = q.LockPermissionUserForUpdate(ctx, sqlc.LockPermissionUserForUpdateParams{UserID: userID, OrganizationID: organizationID})
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return NewEffectivePermissions(nil), nil
+	}
 	if err != nil {
-		return nil, fmt.Errorf("authz resolver: list effective permissions (for share): %w", err)
+		return nil, fmt.Errorf("authz resolver: lock permission user: %w", err)
 	}
-	assignments := make([]sqlc.ListEffectivePermissionsForUserRow, len(rows))
-	for i, row := range rows {
-		assignments[i] = sqlc.ListEffectivePermissionsForUserRow(row)
-	}
-	return assignmentsFromRows(assignments), nil
-}
 
-// assignmentsForUpdateFromRows mirrors assignmentsFromRows for the
-// locking query's row shape. The two row types are structurally
-// identical (sqlc generates a distinct struct per query), so the
-// grouping logic is the same — duplicated rather than reflectively
-// shared because the sqlc structs aren't interface-typed.
-func assignmentsForUpdateFromRows(rows []sqlc.ListEffectivePermissionsForUserForUpdateRow) *EffectivePermissions {
-	if len(rows) == 0 {
-		return NewEffectivePermissions(nil)
+	var assignmentIDs []int64
+	if shared {
+		assignmentIDs, err = q.LockPermissionAssignmentsForShare(ctx, sqlc.LockPermissionAssignmentsForShareParams{UserID: userID, OrganizationID: organizationID})
+	} else {
+		assignmentIDs, err = q.LockPermissionAssignmentsForUpdate(ctx, sqlc.LockPermissionAssignmentsForUpdateParams{UserID: userID, OrganizationID: organizationID})
 	}
-	assignments := []Assignment{newAssignmentForUpdateRow(rows[0])}
+	if err != nil {
+		return nil, fmt.Errorf("authz resolver: lock assignments and roles: %w", err)
+	}
+
+	// Read in a new statement so READ COMMITTED sees role-permission edits
+	// committed while the lock query was waiting.
+	rows, err := q.ListEffectivePermissionsForUser(ctx, sqlc.ListEffectivePermissionsForUserParams{UserID: userID, OrganizationID: organizationID})
+	if err != nil {
+		return nil, fmt.Errorf("authz resolver: list effective permissions: %w", err)
+	}
 	for _, row := range rows {
-		current := &assignments[len(assignments)-1]
-		if row.AssignmentID != current.AssignmentID {
-			assignments = append(assignments, newAssignmentForUpdateRow(row))
-			current = &assignments[len(assignments)-1]
-		}
-		if row.PermissionKey.Valid {
-			current.Permissions = append(current.Permissions, row.PermissionKey.String)
+		if _, locked := slices.BinarySearch(assignmentIDs, row.AssignmentID); !locked {
+			// A newly added assignment could narrow an existing grant.
+			return nil, errors.New("authz resolver: permission assignments changed while acquiring locks")
 		}
 	}
-	return NewEffectivePermissions(assignments)
-}
-
-func newAssignmentForUpdateRow(row sqlc.ListEffectivePermissionsForUserForUpdateRow) Assignment {
-	a := Assignment{
-		AssignmentID: row.AssignmentID,
-		ScopeType:    ScopeType(row.ScopeType),
-	}
-	if row.ScopeID.Valid {
-		site := row.ScopeID.Int64
-		a.SiteID = &site
-	}
-	return a
+	return assignmentsFromRows(rows), nil
 }
 
 // assignmentsFromRows groups the flat (assignment_id, scope,

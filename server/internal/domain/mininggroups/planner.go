@@ -24,6 +24,7 @@ const (
 // ConfigRevision identifies a Fleet configuration, never a hash of credentials.
 // Managed and Configured come from durable Fleet application receipts, not names.
 type Group struct {
+	Paused         bool     `json:"paused,omitempty"`
 	ID             string   `json:"id"`
 	Revision       int64    `json:"revision"`
 	ConfigRevision string   `json:"config_revision"`
@@ -159,7 +160,7 @@ func Plan(desired map[string]string, observed Snapshot) (Step, error) {
 		if poolconfigurations.IsClearedPoolIntent(key) && destination.Mining {
 			return Step{Kind: Stop, GroupID: destination.ID, ExpectedRevision: destination.Revision, ConfigRevision: key}, nil
 		}
-		if !poolconfigurations.IsClearedPoolIntent(key) && !destination.Mining {
+		if !poolconfigurations.IsClearedPoolIntent(key) && !destination.Mining && !destination.Paused {
 			return Step{Kind: Start, GroupID: destination.ID, ExpectedRevision: destination.Revision, ConfigRevision: key}, nil
 		}
 		macs := []string{}

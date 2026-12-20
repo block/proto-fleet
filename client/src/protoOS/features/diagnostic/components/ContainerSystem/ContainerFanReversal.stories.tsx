@@ -1,10 +1,12 @@
 import { type ComponentType, useEffect, useMemo, useState } from "react";
 import { userEvent, within } from "storybook/test";
 import ContainerFanReversal from "./ContainerFanReversal";
+import ContainerSystemControls from "./ContainerSystemControls";
 import { FAN_REVERSAL_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/fanReversalMessages";
 import type { ContainerSettings, DryCoolerFanReversalStatus, MinerAdapter } from "@/protoOS/api/adapters/types";
 import { resetFanReversalOutcome } from "@/protoOS/features/containerHome/hooks/useFanReversalOutcome";
 import { MinerHostingStub } from "@/protoOS/tests/MinerHostingStub";
+import { Toaster } from "@/shared/features/toaster";
 
 /** How the controller answers a run. `open` never answers, as during a real run. */
 type Answer = "finished" | "stopped" | "refused" | "unknown" | "open";
@@ -47,14 +49,18 @@ function Preview({ state = "stopped", answer = "finished", hosted = false }: Pre
       },
     } as unknown as MinerAdapter;
   }, [state, answer]);
-  useEffect(() => {
-    resetFanReversalOutcome();
-    return resetFanReversalOutcome;
-  }, [adapter]);
+  useEffect(() => resetFanReversalOutcome, [adapter]);
   return (
     <MinerHostingStub adapter={adapter} fleetHosted={hosted}>
+      <div className="fixed right-4 bottom-4 z-60 phone:right-2 phone:bottom-2">
+        <Toaster />
+      </div>
       <div className="max-w-xl space-y-6 bg-surface-base p-6 text-text-primary">
-        <ContainerFanReversal settings={settingsFor(state)} settingsRequestedAtMs={requestedAtMs} dryCoolerAuto />
+        <ContainerSystemControls
+          sections={["fanReversal"]}
+          settings={settingsFor(state)}
+          settingsRequestedAtMs={requestedAtMs}
+        />
       </div>
     </MinerHostingStub>
   );
@@ -66,7 +72,7 @@ const open = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
 const run = async (context: { canvasElement: HTMLElement }) => {
   await open(context);
   const dialog = await within(document.body).findByRole("dialog");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Run fan reversal" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Reverse fans" }));
 };
 
 export const Standby = () => <Preview />;

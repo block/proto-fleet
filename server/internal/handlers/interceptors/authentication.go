@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/block/proto-fleet/server/generated/grpc/fleetmanagement/v1/fleetmanagementv1connect"
 	"github.com/block/proto-fleet/server/generated/grpc/poolconfigurations/v1/poolconfigurationsv1connect"
 
 	"github.com/block/proto-fleet/server/generated/grpc/auth/v1/authv1connect"
@@ -229,6 +230,8 @@ func requiresSelectedAccount(procedure string) bool {
 		hostedv1connect.HostedAccountServiceExportAccountActivitiesProcedure,
 		hostedv1connect.HostedAccountServiceGetAccountDashboardProcedure,
 		hostedv1connect.HostedAccountServiceGetAccountAssetDetailProcedure,
+		hostedv1connect.HostedAccountServiceGetAccountModuleViewProcedure,
+		hostedv1connect.HostedAccountServiceGetAccountBoardASICReadingsProcedure,
 		hostedv1connect.HostedAccountServiceGetAccountMiningSummaryProcedure,
 		hostedv1connect.HostedAccountServiceListAccountAssetsProcedure,
 		hostedv1connect.HostedAccountServiceListAccountAssetDiscrepanciesProcedure,
@@ -245,7 +248,13 @@ func requiresSelectedAccount(procedure string) bool {
 // pool that receives work from newly admitted equipment.
 func allowsAccountKey(procedure string) bool {
 	switch procedure {
-	case poolconfigurationsv1connect.PoolConfigurationServiceCreateConfigurationProcedure,
+	case fleetmanagementv1connect.FleetManagementServiceReviewWorkerNamesProcedure,
+		poolconfigurationsv1connect.PoolConfigurationServiceReviewAssignmentProcedure,
+		poolconfigurationsv1connect.PoolConfigurationServiceReviewRetryProcedure,
+		poolconfigurationsv1connect.PoolConfigurationServiceGetHashboardPoolStatusProcedure,
+		poolconfigurationsv1connect.PoolConfigurationServiceGetOperationProcedure,
+		hostedv1connect.HostedAccountServiceListAccountAssetsProcedure,
+		poolconfigurationsv1connect.PoolConfigurationServiceCreateConfigurationProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceGetConfigurationProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceListConfigurationsProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceDuplicateConfigurationProcedure,
@@ -266,7 +275,9 @@ func allowsSelectedAccount(procedure string) bool {
 	// explicit decision before they can be called from a customer workspace.
 	// Invitation redemption precedes selection and is excluded.
 	switch procedure {
-	case poolconfigurationsv1connect.PoolConfigurationServiceGetAssignmentsProcedure,
+	case fleetmanagementv1connect.FleetManagementServiceReviewWorkerNamesProcedure,
+		poolconfigurationsv1connect.PoolConfigurationServiceGetHashboardPoolStatusProcedure,
+		poolconfigurationsv1connect.PoolConfigurationServiceGetAssignmentsProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceCheckConfigurationProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceReadDevicePoolsProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceReviewAssignmentProcedure,
@@ -301,6 +312,8 @@ func allowsSelectedAccount(procedure string) bool {
 		hostedv1connect.HostedAccountServiceExportAccountActivitiesProcedure,
 		hostedv1connect.HostedAccountServiceGetAccountDashboardProcedure,
 		hostedv1connect.HostedAccountServiceGetAccountAssetDetailProcedure,
+		hostedv1connect.HostedAccountServiceGetAccountModuleViewProcedure,
+		hostedv1connect.HostedAccountServiceGetAccountBoardASICReadingsProcedure,
 		hostedv1connect.HostedAccountServiceGetAccountMiningSummaryProcedure,
 		hostedv1connect.HostedAccountServiceListAccountAssetsProcedure,
 		hostedv1connect.HostedAccountServiceListAccountAssetDiscrepanciesProcedure,

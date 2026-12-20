@@ -49,6 +49,7 @@ describe("applyAdapterPolicy", () => {
     const { view } = policed();
     expect(present(view)).toEqual([]);
     await expect(view.runHashboardAction!("identify", ["aa"])).rejects.toThrow("not allowed");
+    await expect(view.runHashboardAction!("stopIdentify", ["aa"])).rejects.toThrow("not allowed");
     expect(view.commands).toMatchObject({
       startStop: "unsupported",
       locate: "unsupported",
@@ -63,13 +64,23 @@ describe("applyAdapterPolicy", () => {
     ["powerTarget", ["setScopedPowerTarget", "clearScopedPowerTarget"]],
     ["plantControls", ["setContainerControl", "setContainerSetpoint"]],
     ["plantAlarms", ["muteContainerAlarm", "resetContainerAlarm"]],
-    ["fanReversal", ["runDryCoolerFanReversal"]],
+    ["fanReversal", []],
     ["mainBreaker", ["setMainCircuitBreakerState"]],
     ["powerFeeds", ["setPowerFeedState"]],
     ["moduleVoltage", ["setModuleFixedVoltage", "clearModuleFixedVoltage"]],
     ["runIn", ["startModuleRunIn"]],
   ])("keeps only the %s write functions", (capability, members) => {
     expect(present(policed(capability).view)).toEqual(members);
+  });
+
+  it("dispatches a permitted reversal only through the Fleet source", async () => {
+    const adapter = new FakeAdapter() as unknown as MinerAdapter;
+    const runFanReversal = vi.fn().mockResolvedValue({ state: "finished" });
+    const view = applyAdapterPolicy(adapter, { allowed: new Set(["fanReversal"]), runFanReversal });
+    await expect(view.runDryCoolerFanReversal!(5)).resolves.toEqual({ state: "finished" });
+    expect(runFanReversal).toHaveBeenCalledOnce();
+    expect(adapter.runDryCoolerFanReversal).not.toHaveBeenCalled();
+    expect(applyAdapterPolicy(adapter, { allowed: new Set(), runFanReversal }).runDryCoolerFanReversal).toBeUndefined();
   });
 
   it("keeps the matching commands for allowed capabilities", () => {
@@ -86,7 +97,9 @@ describe("applyAdapterPolicy", () => {
     const { adapter, view } = policed("identify");
     await expect(view.runHashboardAction!("start", ["aa"])).rejects.toThrow("not allowed");
     await view.runHashboardAction!("identify", ["aa"]);
-    expect(adapter.runHashboardAction).toHaveBeenCalledTimes(1);
+    await view.runHashboardAction!("stopIdentify", ["aa"]);
+    expect(adapter.runHashboardAction).toHaveBeenCalledTimes(2);
+    expect(adapter.runHashboardAction).toHaveBeenCalledWith("stopIdentify", ["aa"], undefined);
     expect(adapter.runHashboardAction).toHaveBeenCalledWith("identify", ["aa"], undefined);
   });
 

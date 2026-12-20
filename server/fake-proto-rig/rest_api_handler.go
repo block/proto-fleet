@@ -554,12 +554,13 @@ type NetworkInfoInner struct {
 // ErrorsResponse contains system errors
 type ErrorsResponse []NotificationError
 
-// NotificationError is a system error notification
+// NotificationError preserves the reported slot. A nil slot encodes as JSON null.
 type NotificationError struct {
-	Code      string `json:"code"`
-	Message   string `json:"message"`
-	Severity  string `json:"severity"`
-	Timestamp string `json:"timestamp"`
+	Source    string  `json:"source"`
+	Slot      *uint32 `json:"slot"`
+	ErrorCode string  `json:"error_code"`
+	Timestamp uint64  `json:"timestamp"`
+	Message   string  `json:"message"`
 }
 
 // TelemetryResponse contains telemetry data (matches OpenAPI TelemetryData)

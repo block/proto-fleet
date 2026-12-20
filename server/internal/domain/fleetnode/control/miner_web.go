@@ -19,6 +19,7 @@ import (
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/runtimepolicy"
+	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
 
 const (
@@ -156,9 +157,16 @@ func (r *Registry) SendMinerWeb(ctx context.Context, fleetNodeID int64, cmd *pb.
 	if ack.GetCode() != pb.AckCode_ACK_CODE_OK || !ack.GetSucceeded() {
 		err := AckFailure(ack, "miner web request")
 		// BUSY refuses admission. FAILED_PRECONDITION reports a failed device
-		// identity check, which the node runs before each send.
-		refused := ack.GetCode() == pb.AckCode_ACK_CODE_BUSY || ack.GetCode() == pb.AckCode_ACK_CODE_FAILED_PRECONDITION
+		// identity mismatch. Explicit write evidence also covers connection failures
+		// during the identity check, before the requested operation starts.
+		outcome := ack.GetWriteOutcome()
+		evidence := sdk.NewWriteEvidence(outcome.GetOutcome(), sdk.WriteStage(outcome.GetStage()), sdk.WriteReason(outcome.GetReason()))
+		unsent := evidence != nil && evidence.Reason == sdk.WriteNotDispatched
+		refused := ack.GetCode() == pb.AckCode_ACK_CODE_BUSY || ack.GetCode() == pb.AckCode_ACK_CODE_FAILED_PRECONDITION || unsent
 		if refused && !ack.GetSucceeded() && !c.web.receivedFrame {
+			if ack.GetCode() == pb.AckCode_ACK_CODE_FAILED_PRECONDITION {
+				err = ErrMinerWebIdentityRefused
+			}
 			return nil, &commandRejectedBeforeDispatchError{err}
 		}
 		return nil, err
@@ -258,13 +266,16 @@ func (b *minerWebBody) Close() error {
 	return nil
 }
 
-// commandRejectedBeforeDispatchError preserves definitive node rejection evidence
-// separately from local enqueue failures. Neither outcome started miner I/O.
+// ErrMinerWebIdentityRefused is a safe diagnostic for a failed node identity check.
+var ErrMinerWebIdentityRefused = errors.New("Fleet Node device identity verification failed; check the saved device endpoint and pairing")
+
 type commandRejectedBeforeDispatchError struct{ error }
 
 func (e *commandRejectedBeforeDispatchError) Unwrap() error { return e.error }
 
-// IsCommandRejectedBeforeDispatch reports a terminal rejection before miner I/O.
+// IsCommandRejectedBeforeDispatch reports that a queued command could not start
+// miner I/O. The gateway can discard an unsent fan reversal, and a node can
+// reject a miner web request before contacting the miner.
 func IsCommandRejectedBeforeDispatch(err error) bool {
 	var rejected *commandRejectedBeforeDispatchError
 	return errors.As(err, &rejected)

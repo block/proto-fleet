@@ -20,8 +20,15 @@ type CommandAdmissionClass string
 const (
 	CommandAdmissionGeneral        CommandAdmissionClass = "general"
 	CommandAdmissionDeferrableRead CommandAdmissionClass = "deferrable_read"
+	CommandAdmissionProcedure      CommandAdmissionClass = "procedure"
 	CommandAdmissionExclusive      CommandAdmissionClass = "exclusive"
 )
+
+// UsesNonReservedSlots keeps long procedures and routine reads out of the
+// slots reserved for commands such as stop and curtail. Only reads can retry.
+func (class CommandAdmissionClass) UsesNonReservedSlots() bool {
+	return class == CommandAdmissionDeferrableRead || class == CommandAdmissionProcedure
+}
 
 // AdmissionForCommand is the discoverable source of truth for ControlStream
 // admission. It returns both the admission class and a bounded command kind for
@@ -79,6 +86,8 @@ func AdmissionForMinerCommand(command *gatewaypb.MinerCommand) (CommandAdmission
 		return CommandAdmissionDeferrableRead, "get_errors"
 	case *gatewaypb.MinerCommand_ContainerMining:
 		return CommandAdmissionGeneral, "container_mining"
+	case *gatewaypb.MinerCommand_RunDryCoolerFanReversal:
+		return CommandAdmissionProcedure, "run_dry_cooler_fan_reversal"
 	case *gatewaypb.MinerCommand_ContainerPowerFeed:
 		if r, err := sdk.DecodeContainerPowerFeedRequest(command.GetContainerPowerFeed().GetRequest()); err == nil && r.ReadOnly() {
 			return CommandAdmissionDeferrableRead, "container_power_feed_inspect"

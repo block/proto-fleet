@@ -9,7 +9,7 @@
 // route tree. The tier addition isn't lint-enforced — a missed entry
 // leaves the chunk un-warmed without breaking the build.
 
-import { singleMinerRoutePrefetch } from "@/protoOS/routePrefetch"; // eslint-disable-line no-restricted-imports -- Fleet shell embeds the protoOS single-miner experience
+import { singleMinerRoutePrefetch } from "@/protoOS/routePrefetch"; // eslint-disable-line no-restricted-imports -- ProtoOS embedding exception; see client/AGENTS.md
 import type { RouteImporter } from "@/shared/utils/prefetchRoutes";
 
 export { singleMinerRoutePrefetch };
@@ -21,6 +21,8 @@ export const importDashboard = () => import("@/protoFleet/features/dashboard/pag
 export const importMiners = () => import("./features/fleetManagement/components/Fleet");
 export const importActivityPage = () => import("@/protoFleet/features/activity/pages/ActivityPage");
 export const importEnergyPage = () => import("@/protoFleet/features/energy/pages/EnergyPage");
+export const importBlockingOperationsPage = () =>
+  import("@/protoFleet/features/settings/components/BlockingOperations/BlockingOperationsPage");
 export const importServerLogsPage = () => import("@/protoFleet/features/serverLogs/pages/ServerLogsPage");
 export const importGroupsPage = () => import("@/protoFleet/features/groupManagement/pages/GroupsPage");
 export const importGroupOverviewPage = () => import("@/protoFleet/features/groupManagement/pages/GroupOverviewPage");
@@ -89,5 +91,6 @@ export const settingsRoutePrefetch: readonly RouteImporter[] = [
   importSettingsIntegrations,
   importSettingsPreferences,
   importServerLogsPage,
+  importBlockingOperationsPage,
   importSettingsUpdates,
 ];

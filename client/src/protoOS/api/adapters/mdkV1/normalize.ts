@@ -342,7 +342,7 @@ export const toCanonicalMiningTarget = (wire: MiningTargetResponse): MiningTarge
 export const toCanonicalErrors = (wire: ErrorListResponse): MinerError[] =>
   wire.map((error, index) => {
     const source = error.source ?? "rig";
-    const slot = error.slot;
+    const slot = error.slot ?? undefined;
     const component =
       source === "rig" || source === "hashboard" || slot === undefined
         ? undefined

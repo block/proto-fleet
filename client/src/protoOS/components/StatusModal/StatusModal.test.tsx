@@ -5,11 +5,15 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import StatusModal from "./StatusModal";
 import { toCanonicalErrors as rigErrors } from "@/protoOS/api/adapters/mdkV1/normalize";
-import { moduleFixture } from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
-import { toCanonicalSystemInfo } from "@/protoOS/api/adapters/mdkV2/normalize";
+import {
+  boardFaultWithoutHealthFixture,
+  moduleFixture,
+  partialModuleFixture,
+} from "@/protoOS/api/adapters/mdkV2/moduleFixtures";
+import { toCanonicalSystemInfo, toErrorObservations } from "@/protoOS/api/adapters/mdkV2/normalize";
 import ModuleModal from "@/protoOS/features/tanks/components/ModuleModal/ModuleModal";
 import { type ContainerTopology, type MinerError, ROOT_MODULE_KEY } from "@/protoOS/store/contract";
-import { useDetailedErrors } from "@/protoOS/store/hooks/useMinerStatus";
+import { useDetailedErrors, useHasIssues } from "@/protoOS/store/hooks/useMinerStatus";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 import { getHashboardId } from "@/protoOS/store/utils/entityIds";
 import { seedHardware, seedHashboards } from "@/protoOS/tests/seedMinerStore";
@@ -82,8 +86,7 @@ test("PSU details show named temperatures and identity, and qualify stale data e
   expect(dialog.getByText("Previously reported PSU warning")).toBeInTheDocument();
 });
 
-const seed = () => {
-  const fixture = moduleFixture();
+const seed = (fixture = moduleFixture()) => {
   const store = useMinerStore.getState();
   store.systemInfo.setSystemInfo(toCanonicalSystemInfo({ info: { id: "ct1-story", product: "CT1" } }));
   seedHardware(fixture.hardware);
@@ -209,6 +212,255 @@ test("identifies identical faults by component before navigating to the selected
   expect(screen.getByRole("button", { name: /Hashrail fault.*Tank 1.*Module 1.*Board 1/ })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /Hashrail fault.*Tank 1.*Module 2.*Board 1/ }));
   expect(screen.getByRole("dialog", { name: /Hashboard status.*Module 2.*Board 1/ })).toHaveTextContent("T1-M2-HB1");
+});
+
+test("module status shows a known warning until it clears even when another board is unavailable", () => {
+  const { hardware } = seed();
+  const [module, other] = [...hardware.topology!.modules.values()];
+  const [missing, second] = module.hashboardIds;
+  const otherBoard = hardware.hashboards.get(other.hashboardIds[0])!;
+  const { setErrors } = useMinerStore.getState().minerStatus;
+  useMinerStore.setState((state) => {
+    state.telemetry.hashboards.delete(missing);
+  });
+  setErrors([
+    {
+      id: "hot",
+      code: "hot",
+      message: "High temperature",
+      severity: "warning",
+      owner: { kind: "hashboard", id: second },
+    },
+    fault(otherBoard.ref, "Other module fault"),
+  ]);
+
+  render(<StatusModal scope={{ kind: "module", id: module.id }} onClose={() => {}} />);
+  const summary = screen.getByRole("dialog", { name: "Tank 1 · Module 1 status" });
+  expect(summary).toHaveTextContent("Needs attention");
+  expect(within(summary).getByText("1 component affected · 1 reported issue")).toBeInTheDocument();
+  expect(summary).not.toHaveTextContent("Other module fault");
+  const [warning, unavailable] = within(summary).getAllByRole("button", { name: /Board [12]/ });
+  expect(warning).toHaveAccessibleName(/High temperature.*Board 2/);
+  expect(unavailable).toHaveAccessibleName(/Readings unavailable.*Board 1/);
+  fireEvent.click(warning);
+  expect(screen.getByRole("dialog", { name: /Hashboard status.*Board 2/ })).toHaveTextContent("High temperature");
+
+  act(() => setErrors([]));
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.getByRole("dialog")).toHaveTextContent("Status unknown");
+  expect(screen.queryByText("High temperature")).not.toBeInTheDocument();
+});
+
+test("keeps board and power supply faults when only the missing board supplied the module ID", () => {
+  const { partial, errors } = partialModuleFixture();
+  const [module] = [...partial.hardware.topology!.modules.values()];
+  expect(errors.reports[0].owner.id).not.toBe(module.id);
+  seed(partial);
+  useMinerStore.getState().minerStatus.setErrors(errors);
+  render(<StatusModal scope={{ kind: "module", id: module.id }} onClose={() => {}} />);
+  expect(screen.getByRole("dialog", { name: "Tank 1 · Module 1 status" })).toHaveTextContent("Needs attention");
+  fireEvent.click(screen.getByRole("button", { name: /Stack 2.*Tank 1.*Module 1.*Board 2/ }));
+  expect(screen.getByRole("dialog", { name: /Hashboard status.*Module 1.*Board 2/ })).toHaveTextContent("HB2");
+  fireEvent.keyDown(document, { key: "Escape" });
+  fireEvent.click(screen.getByRole("button", { name: /Power supply fault.*Tank 1.*Module 1.*PSU 1/ }));
+  expect(screen.getByRole("dialog", { name: /PSU status.*Module 1/ })).toHaveTextContent("Power supply fault");
+});
+
+test("does not switch open power supply details to a replacement module after a partial map", () => {
+  const { partial, errors } = partialModuleFixture();
+  seed(partial);
+  useMinerStore.getState().minerStatus.setErrors(errors);
+  render(<StatusModal scope={{ kind: "container" }} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /Power supply fault.*PSU 1/ }));
+  expect(screen.getByRole("dialog")).toHaveTextContent("PSU2");
+  const replacement = partialModuleFixture("replacement").original;
+  act(() => useMinerStore.getState().telemetry.mergeTelemetry(replacement.telemetry));
+  const detail = screen.getByRole("dialog", { name: /PSU status/ });
+  expect(detail).not.toHaveTextContent("PSU2");
+  expect(within(detail).getByRole("status")).toHaveTextContent("The controller cannot locate this power supply.");
+  expect(screen.getByRole("button", { name: /Back to Container/ })).toBeInTheDocument();
+});
+
+test.each(["M1", "M2"])("drops the previous supply fault after a replacement in module %s", (moduleId) => {
+  const { original, errors } = partialModuleFixture();
+  seed(original);
+  useMinerStore.getState().minerStatus.setErrors(errors);
+  render(<StatusModal scope={{ kind: "container" }} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /Power supply fault.*PSU 1/ }));
+  expect(screen.getByRole("dialog")).toHaveTextContent("PSU2");
+  const replacement = partialModuleFixture(moduleId, "PSU3").original;
+  act(() => useMinerStore.getState().telemetry.mergeTelemetry(replacement.telemetry));
+  const detail = screen.getByRole("dialog", { name: /PSU status/ });
+  expect(detail).not.toHaveTextContent("Power supply fault");
+  expect(detail).not.toHaveTextContent("PSU3");
+  expect(within(detail).getByText("Tank 1 · Module 1 · PSU 1")).toBeInTheDocument();
+  expect(within(detail).getByRole("status")).toHaveTextContent("The power supply has changed.");
+  fireEvent.click(screen.getByRole("button", { name: /Back to Container/ }));
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("Power supply fault");
+  expect(screen.getByRole("button", { name: /Stack 2.*Board 2/ })).toBeInTheDocument();
+});
+
+test.each(["address", "observation"])(
+  "keeps the selected supply through a partial map without error details (%s)",
+  (source) => {
+    const { original, partial } = partialModuleFixture();
+    seed(original);
+    const [psu] = original.hardware.psus.values();
+    render(
+      <StatusModal
+        scope={{ kind: "container" }}
+        componentAddress={source === "address" ? psu.ref : undefined}
+        onClose={() => {}}
+      />,
+    );
+    if (source === "observation") fireEvent.click(screen.getByRole("button", { name: /Readings unavailable.*PSU 1/ }));
+    expect(screen.getByRole("dialog", { name: /PSU status/ })).toHaveTextContent("PSU2");
+    act(() => useMinerStore.getState().telemetry.mergeTelemetry(partial.telemetry));
+    expect(screen.getByRole("dialog", { name: /PSU status/ })).toHaveTextContent("PSU2");
+  },
+);
+
+test("shows a controller alarm without a severity in the status dialog and the issue alert", () => {
+  seed();
+  const alarms = toErrorObservations({}, "ct1-story", { alarms: [{ name: "Pump alarm" }] });
+  useMinerStore.getState().minerStatus.setErrors(alarms);
+  expect(renderHook(() => useHasIssues()).result.current).toBe(true);
+  render(<StatusModal scope={{ kind: "container" }} onClose={() => {}} />);
+  expect(screen.getByRole("dialog")).toHaveTextContent("Severity unknown: Pump alarm");
+});
+
+test("keeps an open power supply warning when a partial map changes the module ID", () => {
+  const { original, partial, errors } = partialModuleFixture();
+  seed(original);
+  useMinerStore.getState().minerStatus.setErrors(errors);
+  render(<StatusModal scope={{ kind: "container" }} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /Power supply fault.*PSU 1/ }));
+  const detail = () => screen.getByRole("dialog", { name: /PSU status.*Module 1/ });
+  expect(detail()).toHaveTextContent("Power supply fault");
+  act(() => useMinerStore.getState().telemetry.mergeTelemetry(partial.telemetry));
+  expect([...useMinerStore.getState().hardware.topology!.modules.keys()]).toEqual([
+    ...partial.hardware.topology!.modules.keys(),
+  ]);
+  expect(detail()).toHaveTextContent("Power supply fault");
+  act(() => useMinerStore.getState().minerStatus.setErrors([]));
+  expect(detail()).not.toHaveTextContent("Power supply fault");
+});
+
+test("keeps a replacement fault out of the previous supply's open details before inventory updates", () => {
+  const old = partialModuleFixture("M1", "OLD");
+  const current = partialModuleFixture("M1", "NEW");
+  seed(old.original);
+  const store = useMinerStore.getState();
+  const sequence = () => store.beginStoreWrite().requestId;
+  store.telemetry.mergeTelemetry(old.original.telemetry, sequence());
+  store.minerStatus.setErrors(old.errors, NaN, sequence());
+  render(<StatusModal scope={{ kind: "container" }} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /Power supply fault.*PSU 1/ }));
+  const details = () => screen.getByRole("dialog", { name: /PSU status/ });
+  expect(details()).toHaveTextContent("OLD");
+  act(() => store.minerStatus.setErrors(current.errors, NaN, sequence()));
+  expect(details()).toHaveTextContent("The power supply has changed.");
+  expect(details()).not.toHaveTextContent("OLD");
+  expect(details()).not.toHaveTextContent("Power supply fault");
+  fireEvent.click(within(details()).getByRole("button", { name: /Back to/ }));
+  expect(screen.getByRole("button", { name: /Power supply fault.*PSU 1/ })).toBeInTheDocument();
+});
+
+test("opens the selected fault when two supply serials share a module position", () => {
+  const old = partialModuleFixture("M1", "OLD");
+  const current = partialModuleFixture("M1", "NEW");
+  seed(old.original);
+  const store = useMinerStore.getState();
+  const report = (fixture: typeof old) => fixture.errors.reports.find((error) => error.component?.kind === "psu")!;
+  store.minerStatus.setErrors(
+    [
+      { ...report(old), message: "Previous fault" },
+      { ...report(current), message: "Replacement fault" },
+    ],
+    NaN,
+    store.beginStoreWrite().requestId,
+  );
+  render(<StatusModal scope={{ kind: "container" }} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /Replacement fault.*PSU 1/ }));
+  const detail = screen.getByRole("dialog", { name: /PSU status/ });
+  expect(detail).toHaveTextContent("Replacement fault");
+  expect(detail).not.toHaveTextContent("Previous fault");
+  expect(detail).not.toHaveTextContent("OLD");
+});
+
+test("shows a replacement supply fault without showing the old serial while the hardware map catches up", () => {
+  const old = partialModuleFixture("M1", "OLD");
+  const current = partialModuleFixture("M1", "NEW");
+  seed(old.original);
+  const store = useMinerStore.getState();
+  const sequence = () => store.beginStoreWrite().requestId;
+  store.telemetry.mergeTelemetry(old.original.telemetry, sequence());
+  store.minerStatus.setErrors(current.errors, NaN, sequence());
+  render(<StatusModal scope={{ kind: "container" }} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /Power supply fault.*PSU 1/ }));
+  const details = () => screen.getByRole("dialog", { name: /PSU status/ });
+  expect(details()).toHaveTextContent("Power supply fault");
+  expect(within(details()).getByRole("status")).toHaveTextContent("The power supply has changed.");
+  expect(details()).not.toHaveTextContent("OLD");
+  act(() => store.telemetry.mergeTelemetry(current.original.telemetry, sequence()));
+  expect(details()).toHaveTextContent("NEW");
+  expect(details()).toHaveTextContent("Power supply fault");
+  expect(details()).not.toHaveTextContent("The power supply has changed.");
+});
+
+test("the alert clears when only a previous power supply reported an issue", () => {
+  const { original, errors } = partialModuleFixture();
+  seed(original);
+  const { setErrors } = useMinerStore.getState().minerStatus;
+  setErrors(errors.reports.filter((error) => error.component?.kind === "psu"));
+  const { result } = renderHook(() => useHasIssues());
+  expect(result.current).toBe(true);
+  const replacement = partialModuleFixture("M1", "PSU3");
+  act(() => useMinerStore.getState().telemetry.mergeTelemetry(replacement.partial.telemetry));
+  expect(result.current).toBe(false);
+  act(() => setErrors(replacement.errors));
+  expect(result.current).toBe(true);
+});
+
+test("does not repeat missing health notices for offline boards", () => {
+  const { hardware } = seed();
+  const [module] = hardware.topology!.modules.values();
+  useMinerStore.setState((state) => {
+    Object.assign(state.telemetry.hashboards.get(module.hashboardIds[0])!, {
+      health: "offline",
+      disconnected: true,
+      miningStatus: "unknown",
+      reportedIssueCount: null,
+    });
+  });
+  render(<StatusModal scope={{ kind: "module", id: module.id }} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /Offline.*Board 1/ }));
+  expect(screen.getByRole("dialog")).toHaveTextContent("Offline");
+  expect(screen.queryByText("Health readings are unavailable.")).not.toBeInTheDocument();
+});
+
+test("keeps the operating fault in board details when the controller omits health", () => {
+  seed(boardFaultWithoutHealthFixture());
+  render(<StatusModal scope={{ kind: "container" }} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /Fault reported.*Board 1/ }));
+  const detail = screen.getByRole("dialog", { name: /Hashboard status.*Board 1/ });
+  expect(detail).toHaveTextContent("Board 1 · Fault");
+  expect(detail).toHaveTextContent("Health readings are unavailable.");
+  expect(detail).not.toHaveTextContent("Status unknown");
+});
+
+test("explains missing health in board details while keeping the reported mining state", () => {
+  const { hardware } = seed();
+  const [module] = [...hardware.topology!.modules.values()];
+  useMinerStore.setState((state) => {
+    state.telemetry.hashboards.get(module.hashboardIds[0])!.reportedIssueCount = null;
+  });
+  render(<StatusModal scope={{ kind: "module", id: module.id }} onClose={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /Readings unavailable.*Board 1/ }));
+  const detail = screen.getByRole("dialog", { name: /Hashboard status.*Board 1/ });
+  expect(detail).toHaveTextContent("Status unknown");
+  expect(detail).toHaveTextContent("Health readings are unavailable.");
+  expect(detail).toHaveTextContent("Mining statusMining");
 });
 
 test("module summary keeps a single PSU fault clickable and dismiss returns to its refreshed scope", () => {
@@ -362,7 +614,7 @@ test("uses the container modal while container topology is still loading", () =>
 test.each([
   { observation: "Sleeping", miningStatus: "stopped", isolated: false, statusLabel: "Stopped" },
   { observation: "Sleeping", miningStatus: "curtailed", isolated: false, statusLabel: "Curtailed" },
-  { observation: "Isolated", miningStatus: "stopped", isolated: true, statusLabel: "Stopped" },
+  { observation: "Sleeping", miningStatus: "stopped", isolated: true, statusLabel: "Stopped" },
 ] as const)(
   "retains $statusLabel / $observation details and updates them on recovery",
   ({ observation, miningStatus, isolated, statusLabel }) => {

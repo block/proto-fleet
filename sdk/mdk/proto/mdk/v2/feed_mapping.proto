@@ -504,6 +504,9 @@ message WiringBoard {
   string deferred_reason = 23;
   bool location_assigned = 24;
   string superseded_by = 25;
+  // Immediate previous occupant of this confirmed switch port. Omitted when
+  // current physical observations do not establish the association.
+  string previous_mac_address = 26;
 }
 message WiringEvent {
   google.protobuf.Timestamp at = 1;

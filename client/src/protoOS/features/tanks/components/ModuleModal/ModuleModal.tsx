@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 
@@ -14,8 +14,10 @@ import EmptySlotCard from "@/protoOS/features/diagnostic/components/EmptySlotCar
 import HashboardStatusCard from "@/protoOS/features/diagnostic/components/HashboardStatusCard";
 import HashboardTemperatureWrapper from "@/protoOS/features/diagnostic/components/HashboardTemperature/HashboardTemperatureWrapper";
 import PsuStatusCard from "@/protoOS/features/diagnostic/components/PsuStatusCard";
-import { modulePoolTarget } from "@/protoOS/features/poolAssignment/targets";
-import { usePoolAssignmentActions } from "@/protoOS/features/poolAssignment/usePoolAssignmentActions";
+import ModuleActionDialog from "@/protoOS/features/modules/ModuleActionDialog";
+import { moduleName } from "@/protoOS/features/modules/moduleListModel";
+import { useModuleMenu } from "@/protoOS/features/modules/useModuleActions";
+import { MODULE_POOL_TARGET_ERROR, modulePoolTarget } from "@/protoOS/features/poolAssignment/targets";
 import { moduleHashboards, tankModules } from "@/protoOS/features/tanks/tankView";
 import type { ContainerTopology, ModuleNode, TankNode } from "@/protoOS/store/contract";
 import useMinerStore from "@/protoOS/store/useMinerStore";
@@ -39,6 +41,7 @@ const ModuleModal = ({
   moduleLabel,
   keepHashboardsInModal = false,
   animateIn,
+  headerActions,
 }: {
   module: ModuleNode;
   tank: TankNode;
@@ -49,10 +52,14 @@ const ModuleModal = ({
   moduleLabel?: (module: ModuleNode) => string;
   keepHashboardsInModal?: boolean;
   animateIn?: boolean;
+  /** Host controls shown next to the module health status. */
+  headerActions?: ReactNode;
 }) => {
-  const poolActions = usePoolAssignmentActions();
+  const { actions, poolActions, actionsFor } = useModuleMenu(topology, module.id);
   const boards = moduleHashboards(module, topology);
   const poolTarget = modulePoolTarget(topology, [module.id]);
+  const boardPoolActions = (macs: string[]) =>
+    poolActions.action(poolTarget && { ...poolTarget, macs }, "board", MODULE_POOL_TARGET_ERROR);
   const [boardSelection, setBoardSelection] = useState<{ moduleId: string; macs: string[] }>({
     moduleId: module.id,
     macs: [],
@@ -103,8 +110,12 @@ const ModuleModal = ({
     };
   }, []);
   const navigate = useNavigate();
-  // Leaving the module mid-write would drop the write's outcome, so the ways out wait for it.
-  const [voltageWriting, setVoltageWriting] = useState(false);
+  const [voltageWrite, setVoltageWrite] = useState<{ module: ModuleNode; pending: boolean }>();
+  const voltageWriting = voltageWrite?.pending ?? false;
+  // Keep the write and its result if a topology refresh replaces the module in this slot.
+  const previousVoltageModule = voltageWrite && voltageWrite.module.id !== module.id ? voltageWrite.module : undefined;
+  if (voltageWrite && !voltageWriting && !previousVoltageModule) setVoltageWrite(undefined);
+  const voltageModule = previousVoltageModule ?? module;
   const { search } = useLocation();
   const { minerRoot } = useMinerHosting();
   const modules = tankModules(tank, topology);
@@ -116,19 +127,22 @@ const ModuleModal = ({
       }),
     ),
   );
-  const { error, pending } = useHashboardStatus({ hashboardSerialNumbers: serials, poll: true });
+  const { error, pending } = useHashboardStatus({
+    hashboardSerialNumbers: selectedBoard ? [] : serials,
+    poll: true,
+  });
   const listPath = `${minerRoot}/modules`;
   const pathForModule = (item: ModuleNode) =>
     getModulePath?.(item) ??
     `${listPath}/${tankRouteValue(tank)}/${moduleRouteValue(item, modules.findIndex((candidate) => candidate.id === item.id) + 1)}`;
   const modulePath = pathForModule(module);
-  const showActionBar = poolActions.available && selectedBoards.length > 0;
-  const footerInert = poolActions.open || voltageWriting;
+  const showActionBar = poolActions.available && poolTarget && selectedBoards.length > 0;
+  const footerInert = poolActions.open || !!actions.request || !!selectedBoard || voltageWriting;
 
   return (
     <>
       <Modal
-        inert={!!selectedBoard}
+        inert={!!selectedBoard || !!actions.request}
         size="fullscreen"
         animateIn={animateIn}
         title="Modules"
@@ -139,7 +153,7 @@ const ModuleModal = ({
         className="overflow-y-auto"
         fixedFooter={
           showActionBar ? (
-            <div inert={footerInert} className={footerInert ? "invisible" : undefined}>
+            <div inert={footerInert} className={footerInert ? "invisible" : "hashboard-action-bar"}>
               <ActionBar
                 selectedItems={selectedBoards}
                 itemNoun={{ singular: "hashboard", plural: "hashboards" }}
@@ -152,7 +166,7 @@ const ModuleModal = ({
                 }
                 renderActions={() => (
                   <RowActionsMenu
-                    actions={poolActions.action({ macs: selectedBoards, modules: poolTarget?.modules })}
+                    actions={boardPoolActions(selectedBoards)}
                     ariaLabel="Actions for selected hashboards"
                     triggerLabel="Actions"
                     triggerVariant="secondary"
@@ -187,7 +201,8 @@ const ModuleModal = ({
                   }))}
                   onSelect={(id) => {
                     const index = modules.findIndex((item) => item.id === id);
-                    if (index >= 0) {
+                    if (index >= 0 && id !== module.id) {
+                      setVoltageWrite(undefined);
                       if (onSelectModule) onSelectModule(modules[index]);
                       else navigate({ pathname: pathForModule(modules[index]), search }, { replace: true });
                     }
@@ -195,9 +210,18 @@ const ModuleModal = ({
                 />
               </PopoverProvider>
             </div>
+            <div className="ml-auto shrink-0">
+              <RowActionsMenu
+                actions={actionsFor([module.id])}
+                ariaLabel={`Actions for ${moduleName(module, tank)}`}
+                disabled={voltageWriting}
+                testIdPrefix="module-detail-actions"
+              />
+            </div>
           </div>
-          <div className="flex">
+          <div className="flex flex-wrap items-center gap-2">
             <HealthStatusButton key={module.id} scope={{ kind: "module", id: module.id }} />
+            {headerActions}
           </div>
           {voltageWriting ? (
             <p role="status" className="text-200 text-text-primary-70">
@@ -216,7 +240,7 @@ const ModuleModal = ({
                       poolActions.available && mac
                         ? {
                             checked: selectedBoards.includes(mac),
-                            disabled: voltageWriting,
+                            disabled: voltageWriting || !poolTarget,
                             onChange: (checked) =>
                               selectBoards(
                                 checked
@@ -226,18 +250,31 @@ const ModuleModal = ({
                           }
                         : undefined
                     }
-                    actions={voltageWriting || !mac ? undefined : poolActions.action({ macs: [mac] })}
+                    actions={voltageWriting || !mac ? undefined : boardPoolActions([mac])}
                     viewTo={`${modulePath}/${encodeURIComponent(board.identity.value)}${search}`}
                     onView={keepHashboardsInModal ? () => setSelectedBoard(board.identity.value) : undefined}
                     viewDisabled={voltageWriting}
                   />
                 ) : (
-                  <EmptySlotCard key={slot} type="hashboard" position={slot} title={`Board ${slot}`} />
+                  <EmptySlotCard
+                    key={slot}
+                    type="hashboard"
+                    position={slot}
+                    title={`Board ${slot}`}
+                    unavailable={module.unavailableHashboardSlots?.includes(slot)}
+                  />
                 );
               })}
             </div>
           </ComponentSection>
-          <ModuleVoltageSection key={module.id} module={module} onWritingChange={setVoltageWriting} />
+          <ModuleVoltageSection
+            key={voltageModule.id}
+            module={voltageModule}
+            moduleReplaced={Boolean(previousVoltageModule)}
+            onWritingChange={(pending) =>
+              setVoltageWrite((write) => (pending ? { module, pending } : write && { ...write, pending }))
+            }
+          />
           <ComponentSection title="Other hardware">
             {module.psuIds.length ? (
               module.psuIds.map((id) => <PsuStatusCard key={id} componentId={id} />)
@@ -248,6 +285,7 @@ const ModuleModal = ({
           </ComponentSection>
         </div>
       </Modal>
+      <ModuleActionDialog controls={actions} />
       {selectedBoard ? (
         <Modal
           size="fullscreen"

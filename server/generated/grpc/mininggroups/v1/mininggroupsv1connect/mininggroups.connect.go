@@ -34,6 +34,12 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// MiningGroupServiceReviewMiningProcedure is the fully-qualified name of the MiningGroupService's
+	// ReviewMining RPC.
+	MiningGroupServiceReviewMiningProcedure = "/mininggroups.v1.MiningGroupService/ReviewMining"
+	// MiningGroupServiceSetMiningProcedure is the fully-qualified name of the MiningGroupService's
+	// SetMining RPC.
+	MiningGroupServiceSetMiningProcedure = "/mininggroups.v1.MiningGroupService/SetMining"
 	// MiningGroupServiceGetStateProcedure is the fully-qualified name of the MiningGroupService's
 	// GetState RPC.
 	MiningGroupServiceGetStateProcedure = "/mininggroups.v1.MiningGroupService/GetState"
@@ -53,6 +59,8 @@ const (
 
 // MiningGroupServiceClient is a client for the mininggroups.v1.MiningGroupService service.
 type MiningGroupServiceClient interface {
+	ReviewMining(context.Context, *connect.Request[v1.ReviewMiningRequest]) (*connect.Response[v1.ReviewMiningResponse], error)
+	SetMining(context.Context, *connect.Request[v1.SetMiningRequest]) (*connect.Response[v1.SetMiningResponse], error)
 	GetState(context.Context, *connect.Request[v1.GetStateRequest]) (*connect.Response[v1.GetStateResponse], error)
 	Activate(context.Context, *connect.Request[v1.ActivateRequest]) (*connect.Response[v1.ActivateResponse], error)
 	Deactivate(context.Context, *connect.Request[v1.DeactivateRequest]) (*connect.Response[v1.DeactivateResponse], error)
@@ -70,6 +78,16 @@ type MiningGroupServiceClient interface {
 func NewMiningGroupServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) MiningGroupServiceClient {
 	baseURL = strings.TrimRight(baseURL, "/")
 	return &miningGroupServiceClient{
+		reviewMining: connect.NewClient[v1.ReviewMiningRequest, v1.ReviewMiningResponse](
+			httpClient,
+			baseURL+MiningGroupServiceReviewMiningProcedure,
+			opts...,
+		),
+		setMining: connect.NewClient[v1.SetMiningRequest, v1.SetMiningResponse](
+			httpClient,
+			baseURL+MiningGroupServiceSetMiningProcedure,
+			opts...,
+		),
 		getState: connect.NewClient[v1.GetStateRequest, v1.GetStateResponse](
 			httpClient,
 			baseURL+MiningGroupServiceGetStateProcedure,
@@ -100,11 +118,23 @@ func NewMiningGroupServiceClient(httpClient connect.HTTPClient, baseURL string, 
 
 // miningGroupServiceClient implements MiningGroupServiceClient.
 type miningGroupServiceClient struct {
+	reviewMining          *connect.Client[v1.ReviewMiningRequest, v1.ReviewMiningResponse]
+	setMining             *connect.Client[v1.SetMiningRequest, v1.SetMiningResponse]
 	getState              *connect.Client[v1.GetStateRequest, v1.GetStateResponse]
 	activate              *connect.Client[v1.ActivateRequest, v1.ActivateResponse]
 	deactivate            *connect.Client[v1.DeactivateRequest, v1.DeactivateResponse]
 	reviewReturnToDefault *connect.Client[v1.ReviewReturnToDefaultRequest, v1.ReviewReturnToDefaultResponse]
 	returnToDefault       *connect.Client[v1.ReturnToDefaultRequest, v1.ReturnToDefaultResponse]
+}
+
+// ReviewMining calls mininggroups.v1.MiningGroupService.ReviewMining.
+func (c *miningGroupServiceClient) ReviewMining(ctx context.Context, req *connect.Request[v1.ReviewMiningRequest]) (*connect.Response[v1.ReviewMiningResponse], error) {
+	return c.reviewMining.CallUnary(ctx, req)
+}
+
+// SetMining calls mininggroups.v1.MiningGroupService.SetMining.
+func (c *miningGroupServiceClient) SetMining(ctx context.Context, req *connect.Request[v1.SetMiningRequest]) (*connect.Response[v1.SetMiningResponse], error) {
+	return c.setMining.CallUnary(ctx, req)
 }
 
 // GetState calls mininggroups.v1.MiningGroupService.GetState.
@@ -134,6 +164,8 @@ func (c *miningGroupServiceClient) ReturnToDefault(ctx context.Context, req *con
 
 // MiningGroupServiceHandler is an implementation of the mininggroups.v1.MiningGroupService service.
 type MiningGroupServiceHandler interface {
+	ReviewMining(context.Context, *connect.Request[v1.ReviewMiningRequest]) (*connect.Response[v1.ReviewMiningResponse], error)
+	SetMining(context.Context, *connect.Request[v1.SetMiningRequest]) (*connect.Response[v1.SetMiningResponse], error)
 	GetState(context.Context, *connect.Request[v1.GetStateRequest]) (*connect.Response[v1.GetStateResponse], error)
 	Activate(context.Context, *connect.Request[v1.ActivateRequest]) (*connect.Response[v1.ActivateResponse], error)
 	Deactivate(context.Context, *connect.Request[v1.DeactivateRequest]) (*connect.Response[v1.DeactivateResponse], error)
@@ -147,6 +179,16 @@ type MiningGroupServiceHandler interface {
 // By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
 // and JSON codecs. They also support gzip compression.
 func NewMiningGroupServiceHandler(svc MiningGroupServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	miningGroupServiceReviewMiningHandler := connect.NewUnaryHandler(
+		MiningGroupServiceReviewMiningProcedure,
+		svc.ReviewMining,
+		opts...,
+	)
+	miningGroupServiceSetMiningHandler := connect.NewUnaryHandler(
+		MiningGroupServiceSetMiningProcedure,
+		svc.SetMining,
+		opts...,
+	)
 	miningGroupServiceGetStateHandler := connect.NewUnaryHandler(
 		MiningGroupServiceGetStateProcedure,
 		svc.GetState,
@@ -174,6 +216,10 @@ func NewMiningGroupServiceHandler(svc MiningGroupServiceHandler, opts ...connect
 	)
 	return "/mininggroups.v1.MiningGroupService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case MiningGroupServiceReviewMiningProcedure:
+			miningGroupServiceReviewMiningHandler.ServeHTTP(w, r)
+		case MiningGroupServiceSetMiningProcedure:
+			miningGroupServiceSetMiningHandler.ServeHTTP(w, r)
 		case MiningGroupServiceGetStateProcedure:
 			miningGroupServiceGetStateHandler.ServeHTTP(w, r)
 		case MiningGroupServiceActivateProcedure:
@@ -192,6 +238,14 @@ func NewMiningGroupServiceHandler(svc MiningGroupServiceHandler, opts ...connect
 
 // UnimplementedMiningGroupServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedMiningGroupServiceHandler struct{}
+
+func (UnimplementedMiningGroupServiceHandler) ReviewMining(context.Context, *connect.Request[v1.ReviewMiningRequest]) (*connect.Response[v1.ReviewMiningResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mininggroups.v1.MiningGroupService.ReviewMining is not implemented"))
+}
+
+func (UnimplementedMiningGroupServiceHandler) SetMining(context.Context, *connect.Request[v1.SetMiningRequest]) (*connect.Response[v1.SetMiningResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mininggroups.v1.MiningGroupService.SetMining is not implemented"))
+}
 
 func (UnimplementedMiningGroupServiceHandler) GetState(context.Context, *connect.Request[v1.GetStateRequest]) (*connect.Response[v1.GetStateResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("mininggroups.v1.MiningGroupService.GetState is not implemented"))

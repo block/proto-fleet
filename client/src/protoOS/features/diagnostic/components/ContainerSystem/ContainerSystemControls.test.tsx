@@ -1,8 +1,10 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useContainerSettings } from "./containerSettings";
 import ContainerSystemControls, { type ControlSection } from "./ContainerSystemControls";
+import { useContainerControlWrites } from "./useContainerControlWrites";
 import { BREAKER_OUTCOME_UNKNOWN } from "@/protoOS/api/adapters/breakerMessages";
+import { recordFanReversalReadback } from "@/protoOS/features/containerHome/hooks/useFanReversalOutcome";
 import useMinerStore from "@/protoOS/store/useMinerStore";
 
 const mocks = vi.hoisted(() => ({
@@ -89,6 +91,48 @@ const savePumpSpeed = (modal: ReturnType<typeof within>, input: HTMLElement, val
   fireEvent.change(input, { target: { value } });
   fireEvent.click(modal.getAllByRole("button", { name: "Save" })[0]);
 };
+
+test("holds a queued dry cooler write when the controller reports a reversal before it is sent", async () => {
+  const settings = {
+    supported: true,
+    controls: [
+      { name: "coolant_pump", enabled: true },
+      { name: "dry_cooler", enabled: true },
+    ],
+    setpoints: [],
+  };
+  mocks.adapter.getContainerSettings.mockResolvedValue({
+    ...settings,
+    controls: [{ name: "coolant_pump", enabled: false }, settings.controls[1]],
+  });
+  let finishPumpWrite!: () => void;
+  mocks.adapter.setContainerControl
+    .mockImplementationOnce(() => new Promise<void>((resolve) => (finishPumpWrite = resolve)))
+    .mockResolvedValue(undefined);
+  const { result } = renderHook(() => useContainerControlWrites({ settings, settingsRequestedAtMs: 0 }));
+
+  let pumpWrite!: Promise<boolean>;
+  let coolerWrite!: Promise<boolean>;
+  act(() => {
+    pumpWrite = result.current.save("coolant_pump", false, "Coolant pump");
+    coolerWrite = result.current.save("dry_cooler", false, "Dry cooler");
+  });
+  await waitFor(() => expect(mocks.adapter.setContainerControl).toHaveBeenCalledTimes(1));
+  act(() =>
+    recordFanReversalReadback(useMinerStore.getState().connectionGeneration, {
+      status: { state: "inProgress" },
+      readAtMs: Date.now(),
+    }),
+  );
+
+  await act(async () => {
+    finishPumpWrite();
+    expect(await pumpWrite).toBe(true);
+    expect(await coolerWrite).toBe(false);
+  });
+  expect(mocks.adapter.setContainerControl).toHaveBeenCalledExactlyOnceWith("coolant_pump", false, expect.anything());
+  expect(result.current.errors.dry_cooler).toBe("Dry cooler settings are locked while the fan reversal runs.");
+});
 
 test("does not refresh the old adapter when the connection changes after write success", async () => {
   render(<Controls />);

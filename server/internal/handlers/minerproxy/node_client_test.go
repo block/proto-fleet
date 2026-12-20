@@ -3,6 +3,7 @@ package minerproxy
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	pb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
+	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -223,5 +225,36 @@ func TestNodeClientRejectsUnsupportedContainerRequests(t *testing.T) {
 		request := nodeContainerRequest(http.MethodGet, "/api/v2/telemetry/container")
 		mutate(request)
 		require.Error(t, ValidateNodeWebRequest(request), name)
+	}
+}
+
+func TestNodeContainerConnectionFailureIsUnsentWithoutIdentityRefusal(t *testing.T) {
+	for _, attempt := range []int{1, 2} {
+		for _, failure := range []string{"dial failure", "unavailable"} {
+			t.Run(fmt.Sprintf("%s/check-%d", failure, attempt), func(t *testing.T) {
+				client := NewNodeClient(nil)
+				calls := 0
+				client.transport.httpClient.Transport = proxyRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+					calls++
+					require.Equal(t, http.MethodGet, r.Method)
+					require.Equal(t, "/api/v2/system/info", r.URL.Path)
+					if calls == attempt {
+						if failure == "dial failure" {
+							return nil, fmt.Errorf("connection refused")
+						}
+						return &http.Response{StatusCode: http.StatusServiceUnavailable, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("restarting"))}, nil
+					}
+					return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"info":{"id":"ct1-controller","product":"CT1"}}`))}, nil
+				})
+				response, err := client.Forward(t.Context(), nodeContainerRequest(http.MethodPost, "/api/v2/mining/stop"), nil)
+				if response != nil {
+					require.NoError(t, response.Body.Close())
+				}
+				require.Error(t, err)
+				require.False(t, IsIdentityRefused(err))
+				require.True(t, devicewrite.IsNotDispatched(err))
+				require.Equal(t, attempt, calls)
+			})
+		}
 	}
 }

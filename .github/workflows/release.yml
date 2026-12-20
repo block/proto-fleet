@@ -64,7 +64,7 @@ jobs:
   build-artifacts:
     name: Build release artifacts
     needs: [validate-tag]
-    uses: ./.github/workflows/proto-fleet-artifact-build.yml
+    uses: $/.github/workflows/proto-fleet-artifact-build.yml
     with:
       release_repository: ${{ github.repository }}
       version: ${{ github.ref_name }}

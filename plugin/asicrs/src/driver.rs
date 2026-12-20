@@ -1008,6 +1008,15 @@ impl Driver for DriverService {
         ))
     }
 
+    async fn run_dry_cooler_fan_reversal(
+        &self,
+        _request: Request<pb::RunDryCoolerFanReversalRequest>,
+    ) -> Result<Response<pb::RunDryCoolerFanReversalResponse>, Status> {
+        Err(Status::unimplemented(
+            "dry-cooler fan reversal is unsupported",
+        ))
+    }
+
     async fn run_container_alarm_action(
         &self,
         _request: Request<pb::RunContainerAlarmActionRequest>,

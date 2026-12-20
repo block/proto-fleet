@@ -3,10 +3,15 @@ import {
   FAN_REVERSAL_MIN_MINUTES,
   FAN_REVERSAL_OUTCOME_UNKNOWN,
 } from "@/protoOS/api/adapters/fanReversalMessages";
-import type { DryCoolerFanReversalStatus, MinerAdapter } from "@/protoOS/api/adapters/types";
+import type {
+  DryCoolerFanReversalResult,
+  DryCoolerFanReversalStatus,
+  MinerAdapter,
+} from "@/protoOS/api/adapters/types";
 import type {
   FanReversalOutcome,
   FanReversalReadback,
+  FanReversalResult,
 } from "@/protoOS/features/containerHome/hooks/useFanReversalOutcome";
 import {
   fanReversalAwaitsReading,
@@ -19,13 +24,9 @@ export const FAN_REVERSAL_DURATIONS = Array.from(
 );
 export const DEFAULT_FAN_REVERSAL_MINUTES = 5;
 
-// Frigate waits up to 15 seconds for the PLC to start the procedure, then up to the duration plus
-// two minutes (at most 12) for it to end. ProtoOS waits a little longer so the controller, which
-// reads the PLC, decides the outcome; only a silent connection reaches this deadline.
-export const fanReversalDeadlineMs = (durationMinutes: number) =>
-  15_000 + Math.min(durationMinutes + 2, 12) * 60_000 + 30_000;
-
-export const HOSTED_FAN_REVERSAL_REASON = "Running a fan reversal needs a direct connection to the controller.";
+// Fleet adds one minute for plugin and node delivery. Allow another 45 seconds for admission and the reply.
+export const fanReversalDeadlineMs = (durationMinutes: number, isFleetHosted = false) =>
+  15_000 + Math.min(durationMinutes + 2, 12) * 60_000 + 30_000 + (isFleetHosted ? 105_000 : 0);
 
 const minutes = (count: number) => `${count} minute${count === 1 ? "" : "s"}`;
 
@@ -41,19 +42,16 @@ export type FanReversalAvailability = { available: true } | { available: false; 
 
 export const fanReversalAvailability = ({
   adapter,
-  isFleetHosted,
   outcome,
   readback,
   settingsPending,
 }: {
   adapter?: Pick<MinerAdapter, "runDryCoolerFanReversal"> | null;
-  isFleetHosted: boolean;
   /** True while a plant controls change is still being saved. */
   settingsPending?: boolean;
   outcome?: FanReversalOutcome;
   readback?: FanReversalReadback;
 }): FanReversalAvailability => {
-  if (isFleetHosted) return { available: false, reason: HOSTED_FAN_REVERSAL_REASON };
   if (!adapter?.runDryCoolerFanReversal)
     return { available: false, reason: "This connection cannot run a fan reversal." };
   // The live state is shown beside the button while this run is open.
@@ -90,14 +88,14 @@ export const fanReversalOutcome = ({
   nowMs,
 }: {
   durationMinutes: number;
-  result?: DryCoolerFanReversalStatus;
+  result?: DryCoolerFanReversalResult;
   error?: unknown;
   /** `dry_cooler_auto` before the run, unset when unknown. */
   modeBefore?: boolean;
   /** `dry_cooler_auto` read after the run; `null` when that read failed. */
   modeAfter?: boolean | null;
   nowMs: number;
-}): FanReversalOutcome => {
+}): FanReversalResult => {
   if (error !== undefined || !result) {
     const failed = error as FailedWrite;
     if (failed?.writeOutcome === "refused" && failed.message)
@@ -107,7 +105,7 @@ export const fanReversalOutcome = ({
       return {
         phase: "failed",
         kind: "refused",
-        message: "Sign in again before trying again. The fan reversal did not start.",
+        message: "The fan reversal did not start. Sign in and try again.",
       };
     return { phase: "unknown", message: FAN_REVERSAL_OUTCOME_UNKNOWN, settledAtMs: nowMs };
   }
@@ -115,26 +113,28 @@ export const fanReversalOutcome = ({
     return {
       phase: "failed",
       kind: "stopped",
-      message:
-        "The fan reversal stopped before the controller reported it finished. Check the dry cooler and its alarms before running it again.",
+      message: "Fan reversal stopped early. Check the dry cooler and its alarms before you try again.",
     };
   }
   if (result.state !== "finished") {
-    return { phase: "unknown", message: FAN_REVERSAL_OUTCOME_UNKNOWN, settledAtMs: nowMs };
+    const message = result.recoveryRequired
+      ? "Fleet could not confirm the fan reversal. Ask a Fleet administrator to resolve the request before another run."
+      : FAN_REVERSAL_OUTCOME_UNKNOWN;
+    return { phase: "unknown", message, settledAtMs: nowMs };
   }
   const ran = result.durationMinutes ?? durationMinutes;
-  const finished = `The controller reports the fan reversal finished after ${minutes(ran)}.`;
+  const finished = `Fan reversal finished after ${minutes(ran)}.`;
   if (modeBefore === undefined) return { phase: "completed", message: finished, tone: "neutral" };
   if (modeAfter === null)
     return {
       phase: "completed",
-      message: `${finished} The dry cooler mode could not be re-read; check it is still ${modeLabel(modeBefore)}.`,
+      message: `${finished} Check that the dry cooler is still in ${modeLabel(modeBefore)} mode.`,
       tone: "warning",
     };
   if (modeAfter !== undefined && modeAfter !== modeBefore)
     return {
       phase: "completed",
-      message: `${finished} The dry cooler mode now reads ${modeLabel(modeAfter)}; it was ${modeLabel(modeBefore)} before the run.`,
+      message: `${finished} Dry cooler mode changed from ${modeLabel(modeBefore)} to ${modeLabel(modeAfter)}.`,
       tone: "warning",
     };
   return { phase: "completed", message: finished, tone: "neutral" };

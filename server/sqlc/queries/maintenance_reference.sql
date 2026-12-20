@@ -84,15 +84,21 @@ WHERE (sqlc.narg('site_id')::bigint IS NULL OR s.id IS NOT NULL)
   AND (sqlc.narg('site_id')::bigint IS NULL OR sqlc.narg('building_id')::bigint IS NULL OR b.site_id = s.id);
 
 -- name: ResolveMaintenanceAssignee :one
--- Assignment writes call this inside their transaction. Shared locks on the
--- membership and user serialize with membership removal and user deactivation.
+-- Lock the active user before the organization affiliation, as user administration
+-- does. Keep both locks until the assignment transaction ends.
+WITH locked_user AS MATERIALIZED (
+    SELECT u.id, u.username, uo.id AS affiliation_id
+    FROM "user" u
+    JOIN user_organization uo ON uo.user_id = u.id
+    WHERE u.id = sqlc.arg('user_id') AND u.deleted_at IS NULL
+      AND uo.organization_id = sqlc.arg('org_id') AND uo.deleted_at IS NULL
+    FOR SHARE OF u
+)
 SELECT u.id AS user_id, u.username, COALESCE(r.name, '') AS role_name
-FROM user_organization uo
-JOIN "user" u ON u.id = uo.user_id AND u.deleted_at IS NULL
+FROM locked_user u
+JOIN user_organization uo ON uo.id = u.affiliation_id AND uo.deleted_at IS NULL
 JOIN role r ON r.id = uo.role_id AND r.organization_id = uo.organization_id AND r.deleted_at IS NULL
-WHERE uo.organization_id = sqlc.arg('org_id') AND uo.user_id = sqlc.arg('user_id')
-  AND uo.deleted_at IS NULL
-FOR SHARE OF uo, u;
+FOR SHARE OF uo;
 
 -- name: ListMaintenanceAssignees :many
 SELECT u.id AS user_id, u.username, COALESCE(r.name, '') AS role_name

@@ -23,9 +23,11 @@ import (
 	"connectrpc.com/authn"
 	"golang.org/x/sync/semaphore"
 
+	commonpb "github.com/block/proto-fleet/server/generated/grpc/common/v1"
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/commandtype"
+	"github.com/block/proto-fleet/server/internal/domain/deviceendpoints"
 	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
 	"github.com/block/proto-fleet/server/internal/domain/hostedaccounts"
@@ -39,6 +41,7 @@ import (
 
 const (
 	minerLoginPath        = "/api/v1/auth/login"
+	systemInfoPath        = "/api/v2/system/info"
 	proxyClientTimeout    = runtimepolicy.MinerWebRequestTimeout
 	maxProxyBodyBytes     = 64 << 20
 	maxLoginResponseBytes = 64 << 10
@@ -136,7 +139,7 @@ func NewHandler(
 	encryptService *encrypt.Service,
 	config Config,
 	nodeSender MinerWebSender,
-) http.Handler {
+) *Handler {
 	return &Handler{
 		nodeSender:         nodeSender,
 		conn:               conn,
@@ -233,6 +236,9 @@ func (h *Handler) responseTimeout(target proxyTarget) time.Duration {
 // browser request's own cancellation still interrupts delivery immediately.
 func writeProxyError(w http.ResponseWriter, r *http.Request, err error, timeout time.Duration) {
 	slog.Warn("miner proxy request failed", "error", err)
+	if IsIdentityRefused(err) {
+		w.Header().Set("X-Fleet-Proxy-Error", "identity-refused")
+	}
 	finish, boundErr := boundProxyResponse(r.Context(), w, timeout)
 	if boundErr == nil {
 		defer finish()
@@ -298,6 +304,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	target, err := h.resolveTarget(ctx, deviceIdentifier, info.OrganizationID)
 	if err != nil {
 		slog.Warn("miner proxy request rejected", "error", err)
+		var pairing *pairingRequiredError
+		if errors.As(err, &pairing) {
+			w.Header().Set("X-Fleet-Proxy-Error", "pairing-required")
+		}
 		writeError(w, httpStatusForError(err), clientMessageForError(err))
 		return
 	}
@@ -474,29 +484,11 @@ func (h *Handler) resolveTarget(ctx context.Context, deviceIdentifier string, or
 		return proxyTarget{}, fleeterror.NewInternalErrorf("failed to resolve miner proxy target: %v", err)
 	}
 
-	scheme := strings.ToLower(row.UrlScheme)
-	if scheme == "" {
-		scheme = defaultProtoURLScheme
-	}
-	if scheme != "http" && scheme != "https" {
-		return proxyTarget{}, fleeterror.NewFailedPreconditionErrorf("miner URL scheme %q cannot be proxied", row.UrlScheme)
-	}
-
-	// The proxy dials this address and POSTs decrypted miner credentials to it,
-	// so the discovery-sourced address must be a routable miner IP — never a
-	// loopback/link-local/metadata/multicast target that would turn fleet-api
-	// into an SSRF primitive or leak credentials to an unexpected host.
-	addr, err := parseRoutableMinerAddr(row.IpAddress)
+	base, err := proxyBaseURL(row)
 	if err != nil {
 		return proxyTarget{}, err
 	}
 
-	host, err := minerHost(addr, row.Port)
-	if err != nil {
-		return proxyTarget{}, err
-	}
-
-	base := url.URL{Scheme: scheme, Host: host}
 	var siteID *int64
 	if row.SiteID.Valid {
 		site := row.SiteID.Int64
@@ -513,10 +505,64 @@ func (h *Handler) resolveTarget(ctx context.Context, deviceIdentifier string, or
 			return h.writeService.WithBindingObservation(ctx, row.ID, validate, call)
 		},
 		deviceIdentifier: row.DeviceIdentifier,
-		baseURL:          base.String(),
+		baseURL:          base,
 		siteID:           siteID,
 		passwordEnc:      row.PasswordEnc,
 	}, nil
+}
+
+// pairingRequiredError identifies a saved record that a connection retry cannot repair.
+type pairingRequiredError struct{ error }
+
+func (e *pairingRequiredError) Unwrap() error { return e.error }
+
+// proxyBaseURL keeps the selected address and paired controller identity together.
+func proxyBaseURL(row sqlc.GetProtoMinerProxyTargetRow) (string, error) {
+	address, port, urlScheme := row.IpAddress, row.Port, row.UrlScheme
+	if commonpb.DeviceClass(row.DeviceClass) == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER {
+		endpoints, err := deviceendpoints.Decode([]byte(row.Endpoints))
+		if err != nil {
+			return "", fleeterror.NewFailedPreconditionError("saved controller endpoints are invalid; discover and pair the container again")
+		}
+		if len(endpoints) > 0 {
+			var matched bool
+			for _, endpoint := range endpoints {
+				if endpoint.GetId() == strings.TrimSpace(row.SerialNumber.String) {
+					address, port, urlScheme = endpoint.GetHost(), strconv.Itoa(int(endpoint.GetPort())), endpoint.GetUrlScheme()
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				return "", &pairingRequiredError{fleeterror.NewFailedPreconditionError("paired controller has no saved endpoint; discover and pair the container again")}
+			}
+		}
+	}
+
+	scheme := strings.ToLower(urlScheme)
+	if scheme == "" {
+		scheme = defaultProtoURLScheme
+	}
+	if scheme != "http" && scheme != "https" {
+		return "", fleeterror.NewFailedPreconditionErrorf("miner URL scheme %q cannot be proxied", urlScheme)
+	}
+
+	// The proxy dials this address and POSTs decrypted miner credentials to it,
+	// so the discovery-sourced address must be a routable miner IP — never a
+	// loopback/link-local/metadata/multicast target that would turn fleet-api
+	// into an SSRF primitive or leak credentials to an unexpected host.
+	addr, err := parseRoutableMinerAddr(address)
+	if err != nil {
+		return "", err
+	}
+
+	host, err := minerHost(addr, port)
+	if err != nil {
+		return "", err
+	}
+
+	base := url.URL{Scheme: scheme, Host: host}
+	return base.String(), nil
 }
 
 func (h *Handler) forward(
@@ -559,6 +605,22 @@ func (h *Handler) forward(
 	var resp *http.Response
 	var callErr error
 	err = h.dispatchTarget(ctx, target, proxyMutatesMiner(source.Method, proxyPath), func(ctx context.Context) error {
+		if commonpb.DeviceClass(target.binding.DeviceClass) == commonpb.DeviceClass_DEVICE_CLASS_CONTAINER && !target.binding.FleetNodeID.Valid {
+			// Check identity after binding admission and before the physical send.
+			// The startup GET can use this same verified response.
+			//nolint:bodyclose // Returned to forwardAndCopy or closed below.
+			info, err := h.verifiedContainerInfo(ctx, target.baseURL, target.binding.SerialNumber.String)
+			if err != nil {
+				return devicewrite.NotDispatched(err)
+			}
+			if source.Method == http.MethodGet && proxyPath == systemInfoPath && source.URL.RawQuery == "" && source.Header.Get("Range") == "" && source.Header.Get("If-Range") == "" {
+				resp = info
+				return nil
+			}
+			if err := info.Body.Close(); err != nil {
+				return devicewrite.NotDispatched(fleeterror.NewUnavailableErrorf("container identity response did not complete"))
+			}
+		}
 		//nolint:bodyclose // forwardAndCopy closes the returned response within the admitted attempt.
 		resp, callErr = h.clientFor(target.baseURL).Do(req.WithContext(ctx))
 		if callErr != nil {
@@ -938,7 +1000,7 @@ func requiresMinerAuthentication(proxyPath string) bool {
 // Pool reads stay proxyable; only mutating methods are blocked there.
 func isUnproxyableEndpoint(method string, proxyPath string) bool {
 	switch proxyPath {
-	case "/api/v1/auth/password", "/api/v1/auth/change-password":
+	case "/api/v1/auth/password", "/api/v1/auth/change-password", "/api/v2/power/container/dry-cooler/fan-reverse":
 		return true
 	}
 	if isWriteMethod(method) && (strings.HasPrefix(proxyPath, "/api/v1/pools") || strings.HasPrefix(proxyPath, "/api/v2/pools")) {

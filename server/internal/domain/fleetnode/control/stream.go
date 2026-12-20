@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"log/slog"
 	"sync"
 	"time"
@@ -9,6 +10,7 @@ import (
 
 	gatewaypb "github.com/block/proto-fleet/server/generated/grpc/fleetnodegateway/v1"
 	pairingpb "github.com/block/proto-fleet/server/generated/grpc/pairing/v1"
+	sdk "github.com/block/proto-fleet/server/sdk/v1"
 )
 
 // Agent/ControlStream side of a Registry entry (fleetnode/gateway handler):
@@ -61,6 +63,67 @@ type RegisterOption func(*connection)
 // config marks a node that did not report any.
 func WithDiscoveryConfig(config *gatewaypb.DiscoveryConfig) RegisterOption {
 	return func(c *connection) { c.discoveryConfig = proto.CloneOf(config) }
+}
+
+func WithCT1FanReversal(supported bool) RegisterOption {
+	return func(c *connection) { c.supportsCT1FanReversal = supported }
+}
+
+// ConfirmCT1FanReversal updates only the connection that sent the report.
+func (s *Stream) ConfirmCT1FanReversal() {
+	s.r.mu.Lock()
+	defer s.r.mu.Unlock()
+	s.conn.supportsCT1FanReversal = true
+}
+
+// ClaimOutgoingCommand checks a dequeued command before the gateway sends it.
+// The gateway can discard a fan reversal start up to this point. A replacement
+// stream can return the reply only after this claim.
+func (s *Stream) ClaimOutgoingCommand(ctx context.Context, cmd *gatewaypb.ControlCommand) bool {
+	s.r.mu.Lock()
+	if _, queued := s.conn.queuedFanReversals[cmd]; !queued {
+		s.r.mu.Unlock()
+		return true
+	}
+	delete(s.conn.queuedFanReversals, cmd)
+	c := s.conn.cmds[cmd.GetCommandId()]
+	if c == nil || c.fanReversal == nil || c.fanReversal.command != cmd || c.fanReversal.ctx.Err() != nil || ctx.Err() != nil {
+		s.r.mu.Unlock()
+		return false
+	}
+	fan := c.fanReversal
+	fan.claimed = true
+	if _, bounded := fan.ctx.Deadline(); bounded {
+		s.r.fanReversals[fanReversalKey{s.fleetNodeID, c.id}] = c
+	}
+	s.r.mu.Unlock()
+	// The callback can release Fleet's device binding while the node runs the procedure.
+	sdk.ConfirmFanReversalHandoff(fan.ctx)
+	return true
+}
+
+// PendingFanReversalIDs requests replies from the same authenticated node.
+// The start request never crosses to the replacement stream.
+func (s *Stream) PendingFanReversalIDs() []string {
+	s.r.mu.Lock()
+	defer s.r.mu.Unlock()
+	if s.r.conns[s.fleetNodeID] != s.conn || s.conn.maxCommandProtocolVersion < gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V22 {
+		return nil
+	}
+	var ids []string
+	for key := range s.r.fanReversals {
+		if key.nodeID == s.fleetNodeID {
+			ids = append(ids, key.commandID)
+		}
+	}
+	return ids
+}
+
+func (r *Registry) SupportsCT1FanReversal(fleetNodeID int64) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	conn := r.conns[fleetNodeID]
+	return conn != nil && conn.supportsCT1FanReversal && conn.maxCommandProtocolVersion >= gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V22
 }
 
 func (r *Registry) registerLocked(
@@ -548,8 +611,13 @@ func (r *Registry) deliverEvent(fleetNodeID int64, commandID string, ev CommandE
 // deliverAck routes a terminal ack to its in-flight command under the mutex, by kind.
 func (r *Registry) deliverAckLocked(fleetNodeID int64, ack *gatewaypb.ControlAck) {
 	cmd := r.inflightFor(fleetNodeID, ack.GetCommandId())
-	if cmd == nil {
-		return // unknown/stale/duplicate command_id
+	if conn := r.conns[fleetNodeID]; cmd == nil && conn != nil && conn.maxCommandProtocolVersion >= gatewaypb.CommandProtocolVersion_COMMAND_PROTOCOL_VERSION_V22 {
+		// PublishAck accepts only the current authenticated stream. A new
+		// connection can finish a reversal for this node and command ID only.
+		cmd = r.fanReversals[fanReversalKey{fleetNodeID, ack.GetCommandId()}]
+	}
+	if cmd == nil || (cmd.fanReversal != nil && !cmd.fanReversal.claimed) {
+		return // unknown, stale, or unsent command_id
 	}
 	if cmd.reportBearing() {
 		// The terminal ack must reach the operator even when the batch buffer is

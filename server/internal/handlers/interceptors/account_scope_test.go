@@ -185,7 +185,7 @@ func TestSelectedAccountCannotControlHostCurtailment(t *testing.T) {
 }
 
 func TestMiningMethodsAreExplicitlySessionOnlyAndAccountScoped(t *testing.T) {
-	for _, method := range []string{"ListAccountActivities", "ExportAccountActivities", "GetAccountDashboard", "GetAccountAssetDetail", "GetAccountMiningSummary", "ListAccountAssets", "AssignAccountAssets", "ReplaceAccountHashboard"} {
+	for _, method := range []string{"ListAccountActivities", "ExportAccountActivities", "GetAccountDashboard", "GetAccountAssetDetail", "GetAccountModuleView", "GetAccountMiningSummary", "AssignAccountAssets", "ReplaceAccountHashboard"} {
 		procedure := hostedAccountProcedurePrefix + method
 		require.True(t, requiresSelectedAccount(procedure))
 		require.True(t, allowsSelectedAccount(procedure))
@@ -217,7 +217,6 @@ func TestSelectedAccountRejectsAPIKeysOutsideAccountKeyAllowlist(t *testing.T) {
 	for _, procedure := range []string{
 		poolconfigurationsv1connect.PoolConfigurationServiceSetDefaultConfigurationProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceGetAssignmentsProcedure,
-		poolconfigurationsv1connect.PoolConfigurationServiceReviewAssignmentProcedure,
 		poolconfigurationsv1connect.PoolConfigurationServiceListOperationsProcedure,
 	} {
 		t.Run(procedure, func(t *testing.T) {
@@ -231,5 +230,21 @@ func TestSelectedAccountRejectsAPIKeysOutsideAccountKeyAllowlist(t *testing.T) {
 			})
 			require.True(t, fleeterror.IsForbiddenError(err))
 		})
+	}
+}
+
+func TestAccountBoardASICSnapshotScope(t *testing.T) {
+	const procedure = "/hosted.v1.HostedAccountService/GetAccountBoardASICReadings"
+	require.True(t, allowsSelectedAccount(procedure))
+	require.True(t, requiresSelectedAccount(procedure))
+	require.False(t, allowsAccountKey(procedure))
+	require.Contains(t, SessionOnlyProcedures, procedure)
+	require.False(t, allowsSelectedAccount("/containers.v1.ContainerService/StreamBoardASICReadings"))
+}
+
+func TestPortalMethodsAcceptBoundedAccountKeys(t *testing.T) {
+	for _, procedure := range []string{hostedAccountProcedurePrefix + "ListAccountAssets", poolconfigurationsv1connect.PoolConfigurationServiceReviewAssignmentProcedure, poolconfigurationsv1connect.PoolConfigurationServiceReviewRetryProcedure, "/fleetmanagement.v1.FleetManagementService/ReviewWorkerNames", poolconfigurationsv1connect.PoolConfigurationServiceGetHashboardPoolStatusProcedure, poolconfigurationsv1connect.PoolConfigurationServiceGetOperationProcedure} {
+		require.True(t, allowsAccountKey(procedure))
+		require.True(t, allowsSelectedAccount(procedure))
 	}
 }

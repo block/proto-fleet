@@ -145,10 +145,10 @@ func (s *KeyService) Authorize(ctx context.Context, keyID, issuerID, orgID int64
 	if tx := db.GetTxQueries(ctx); tx != nil {
 		q = tx
 	}
-	return s.authorize(ctx, q, keyID, issuerID, orgID, targetID)
+	return authorizeKeyTarget(ctx, q, keyID, issuerID, orgID, targetID)
 }
 
-func (s *KeyService) authorize(ctx context.Context, q sqlc.Querier, keyID, issuerID, orgID int64, targetID string) (Capabilities, error) {
+func authorizeKeyTarget(ctx context.Context, q sqlc.Querier, keyID, issuerID, orgID int64, targetID string) (Capabilities, error) {
 	ctx = context.WithValue(ctx, machineScopeKey{}, nil)
 	key, err := q.GetHostedAccountKeyAuthority(ctx, sqlc.GetHostedAccountKeyAuthorityParams{ApiKeyID: keyID, OrganizationID: orgID, UserID: sql.NullInt64{Int64: issuerID, Valid: true}})
 	if err != nil {

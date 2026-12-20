@@ -1,19 +1,44 @@
-import { boardStatus, moduleStatus, type ModuleStatus } from "@/protoOS/features/tanks/tankView";
+import {
+  boardActivity,
+  boardHasHealthIssue,
+  boardHealthUnavailable,
+  boardStatus,
+  hasMixedBoardActivity,
+  moduleBoardCoverage,
+  moduleIssues,
+  modulePsuHealth,
+  moduleStatus,
+  type ModuleStatus,
+  moduleStatusWithPsu,
+} from "@/protoOS/features/tanks/tankView";
 import {
   asEntityKey,
   type ComponentRef,
   type HardwareState,
   type HashboardId,
+  type HashboardTelemetry,
   type MinerError,
   type MiningStatus,
   type ModuleId,
   type TankId,
   type TelemetryState,
 } from "@/protoOS/store/contract";
-import { psuHealth } from "@/protoOS/store/utils/psuFreshness";
 import { readingStatus } from "@/protoOS/store/utils/readingFreshness";
 
 export type HealthScope = { kind: "container" } | { kind: "tank"; id: TankId } | { kind: "module"; id: ModuleId };
+
+function shouldExplainStoppedBoards(boards: (HashboardTelemetry | undefined)[]) {
+  const statuses = boards.map(boardActivity);
+  if (statuses.includes("attention")) return true;
+  if (statuses.includes("offline") || statuses.includes("unknown")) return false;
+  return hasMixedBoardActivity(statuses);
+}
+
+function observedBoardStatus(reading: HashboardTelemetry | undefined): ModuleStatus {
+  const status = boardStatus(reading);
+  // Isolation must not hide reported faults.
+  return status === "isolated" && boardHasHealthIssue(reading) ? "attention" : status;
+}
 
 /** Topology determines membership; slots and display labels are never identities. */
 export function getScopeHealth(
@@ -28,20 +53,25 @@ export function getScopeHealth(
   const tank = scope.kind === "tank" ? topology.tanks.get(scope.id) : undefined;
   const selectedModule = scope.kind === "module" ? topology.modules.get(scope.id) : undefined;
   if ((scope.kind === "tank" && !tank) || (scope.kind === "module" && !selectedModule)) return undefined;
-  const modules = [...topology.modules.values()].filter((module) =>
-    scope.kind === "container" ? true : tank ? tank.moduleIds.includes(module.id) : module.id === selectedModule?.id,
-  );
-  const moduleIds = new Set(modules.map((module) => module.id));
-  const scopedErrors = errors.filter(
-    (error) => scope.kind === "container" || (error.owner.kind === "module" && moduleIds.has(error.owner.id)),
-  );
-  const errorComponents = new Set(scopedErrors.flatMap((error) => (error.component ? [error.component.id] : [])));
+  const modules = [...topology.modules.values()]
+    .filter(
+      (module) => scope.kind === "container" || tank?.moduleIds.includes(module.id) || module.id === selectedModule?.id,
+    )
+    .map((module) => ({
+      module,
+      boards: module.hashboardIds.map((id) => telemetry.hashboards.get(id)),
+      issues: moduleIssues(module, topology, errors),
+    }));
+  const scopedErrors =
+    scope.kind === "container"
+      ? errors.filter((error) => error.severity !== "info")
+      : modules.flatMap(({ issues }) => issues);
+  const affected = new Set(scopedErrors.flatMap((error) => (error.component ? [error.component.id] : [])));
   const reportedComponents = new Set([
-    ...errorComponents,
+    ...affected,
     ...scopedErrors.flatMap((error) => error.reportedBy?.map((reporter) => reporter.component.id) ?? []),
   ]);
-  const affected = new Set(errorComponents);
-  const observations: { component: ComponentRef; message: string }[] = [];
+  const observations: { component: ComponentRef; message: string; status: ModuleStatus }[] = [];
   const moduleStatuses = new Map<ModuleId, ModuleStatus>();
   const unlocated =
     scope.kind === "container" ? [...topology.hashboards.values()].filter((board) => !board.moduleId) : [];
@@ -50,28 +80,27 @@ export function getScopeHealth(
     return readingStatus(reading?.healthObservedAt, now) === "current" ? reading : undefined;
   };
   // Mixed mining states include container-owned boards without physical locations.
-  const scopePartiallyStopped =
-    moduleStatus([
-      ...modules.flatMap((module) => module.hashboardIds.map((id) => telemetry.hashboards.get(id))),
-      ...unlocated.map((board) => unlocatedReading(board.id)),
-    ]) === "attention";
+  const scopePartiallyStopped = shouldExplainStoppedBoards([
+    ...modules.flatMap(({ boards }) => boards),
+    ...unlocated.map((board) => unlocatedReading(board.id)),
+  ]);
   const observe = (component: ComponentRef, status: ModuleStatus, message: string) => {
     if (status === "attention" || status === "offline") affected.add(component.id);
     if (!reportedComponents.has(component.id) && ["attention", "offline", "unknown"].includes(status)) {
-      observations.push({ component, message });
+      observations.push({ component, message, status });
     }
   };
-  for (const module of modules) {
-    const boards = module.hashboardIds.map((id) => telemetry.hashboards.get(id));
-    let status = moduleStatus(boards);
-    const partiallyStopped = scopePartiallyStopped || status === "attention";
-    module.hashboardIds.forEach((id) => {
-      const reading = telemetry.hashboards.get(id);
-      // Isolation is an operational choice; it must not hide reported faults.
-      const state =
-        reading?.health === "fault" || reading?.health === "degraded" || reading?.miningStatus === "error"
-          ? "attention"
-          : boardStatus(reading);
+  let missingPositions = false;
+  let missingBoardReadings = false;
+  for (const { module, boards, issues } of modules) {
+    const { hasUnknownSlots } = moduleBoardCoverage(module, topology);
+    missingPositions ||= hasUnknownSlots;
+    const psus = modulePsuHealth(module, telemetry.psus, boards, now);
+    let status = moduleStatus(boards, hasUnknownSlots);
+    const partiallyStopped = scopePartiallyStopped || shouldExplainStoppedBoards(boards);
+    module.hashboardIds.forEach((id, index) => {
+      const state = observedBoardStatus(boards[index]);
+      missingBoardReadings ||= state === "unknown" || boardHealthUnavailable(boards[index]);
       const explainStopped = partiallyStopped && (state === "sleeping" || state === "isolated");
       if (state === "attention" || explainStopped) status = "attention";
       observe(
@@ -88,14 +117,8 @@ export function getScopeHealth(
               : "Readings unavailable",
       );
     });
-    if (
-      (module.hashboardIds.length < 3 || module.psuIds.length === 0) &&
-      status !== "attention" &&
-      status !== "offline"
-    )
-      status = "unknown";
-    for (const id of module.psuIds) {
-      const health = psuHealth(telemetry.psus.get(id), now);
+    for (const { id, health } of psus.readings) {
+      if (health === undefined) continue;
       const psuStatus =
         health === "fault" || health === "degraded"
           ? "attention"
@@ -113,23 +136,17 @@ export function getScopeHealth(
             ? "Offline"
             : "Readings unavailable",
       );
-      if (status !== "attention" && psuStatus !== "healthy") {
-        status = psuStatus === "attention" || status !== "offline" ? psuStatus : status;
-      }
     }
-    if (scopedErrors.some((error) => error.owner.kind === "module" && error.owner.id === module.id))
-      status = "attention";
-    moduleStatuses.set(module.id, status);
+    if (issues.length) status = "attention";
+    moduleStatuses.set(module.id, moduleStatusWithPsu(status, psus));
   }
   // Unlocated boards have container ownership; their faults must not disappear
   // when they are removed from physical module summaries.
   const unlocatedStatuses: ModuleStatus[] = [];
   for (const board of unlocated) {
     const reading = unlocatedReading(board.id);
-    const status =
-      reading?.health === "fault" || reading?.health === "degraded" || reading?.miningStatus === "error"
-        ? "attention"
-        : boardStatus(reading);
+    const status = observedBoardStatus(reading);
+    missingBoardReadings ||= status === "unknown" || boardHealthUnavailable(reading);
     const explainStopped = scopePartiallyStopped && (status === "sleeping" || status === "isolated");
     unlocatedStatuses.push(explainStopped ? "attention" : status);
     observe(
@@ -151,24 +168,32 @@ export function getScopeHealth(
   const states = [...moduleStatuses.values(), ...unlocatedStatuses];
   const needsAttention = affected.size > 0 || scopedErrors.length > 0 || states.includes("attention");
   const unknown = !states.length || states.includes("unknown") || (tank && modules.length !== tank.moduleIds.length);
-  const title = needsAttention
-    ? "Needs attention"
-    : unknown
-      ? "Status unknown"
-      : states.every((state) => state === "sleeping")
-        ? "Sleeping"
-        : states.every((state) => state === "isolated")
-          ? "Isolated"
-          : "All components operational";
   const affectedModules = [...moduleStatuses.values()].filter(
     (state) => state === "attention" || state === "offline",
   ).length;
-  const count = (value: number, word: string) => `${value} ${word}${value === 1 ? "" : "s"}`;
-  const subtitle = needsAttention
-    ? `${count(affected.size, "component")} affected${scope.kind === "module" || affectedModules === 0 ? "" : ` across ${count(affectedModules, "module")}`} · ${count(scopedErrors.length, "reported issue")}`
-    : unknown
-      ? "Some component readings are unavailable"
-      : "No active component errors reported";
+  let title = "All components operational";
+  let subtitle = "No active component errors reported";
+  if (needsAttention) {
+    title = "Needs attention";
+    const count = (value: number, word: string) => `${value} ${word}${value === 1 ? "" : "s"}`;
+    const across = scope.kind !== "module" && affectedModules > 0 ? ` across ${count(affectedModules, "module")}` : "";
+    const details = [];
+    if (affected.size) details.push(`${count(affected.size, "component")} affected${across}`);
+    if (scopedErrors.length) details.push(count(scopedErrors.length, "reported issue"));
+    if (!details.length && affectedModules) details.push(`${count(affectedModules, "module")} affected`);
+    subtitle = details.join(" · ");
+    if (missingPositions && !missingBoardReadings) subtitle += ". Some hashboard positions are unknown.";
+  } else if (unknown) {
+    title = "Status unknown";
+    subtitle =
+      missingPositions && !missingBoardReadings
+        ? "Some hashboard positions are unknown."
+        : "Some component readings are unavailable";
+  } else if (states.every((state) => state === "sleeping")) {
+    title = "Sleeping";
+  } else if (states.every((state) => state === "isolated")) {
+    title = "Isolated";
+  }
   const entityId = tank?.id ?? selectedModule?.id ?? topology.containerId;
   return {
     label,
