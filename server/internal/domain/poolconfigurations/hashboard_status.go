@@ -50,18 +50,22 @@ func (s *Service) GetHashboardPoolStatus(ctx context.Context, accountID string, 
 					status.WorkerName.Name = board.WorkerName
 				}
 			}
+			evidence, assignment, err := boardReadback(ctx, q, p.Scope, a)
 			if runtime, ok := assignments.readbacks.runtimes[a.DeviceID]; hasBoard && ok {
 				resolver, ok := s.equipment.(WorkerInputResolver)
 				if !ok {
 					return nil, fleeterror.NewInternalError("worker naming is unavailable")
 				}
-				_, name, err := resolver.WorkerInputs(ctx, q, p.Scope, AssignmentTarget{Kind: TargetInstallation, ID: a.InstallationID, DeviceID: a.DeviceID}, runtime)
+				target := AssignmentTarget{Kind: TargetInstallation, ID: a.InstallationID, DeviceID: a.DeviceID}
+				if assignment.ConfigurationID != "" {
+					target = AssignmentTarget{Kind: assignment.TargetKind, ID: assignment.TargetID, DeviceID: assignment.DeviceID}
+				}
+				_, name, err := resolver.WorkerInputs(ctx, q, p.Scope, target, runtime)
 				if err != nil {
 					return nil, err
 				}
 				status.EffectiveWorkerName = &name
 			}
-			evidence, assignment, err := boardReadback(ctx, q, p.Scope, a)
 			status.AssignmentVersion = assignment.Version
 			if assignment.ConfigurationID != "" {
 				resolver, ok := s.equipment.(WorkerInputResolver)
