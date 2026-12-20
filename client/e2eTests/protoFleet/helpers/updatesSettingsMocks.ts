@@ -2,6 +2,7 @@ import { create, fromJsonString, toJsonString } from "@bufbuild/protobuf";
 import type { Message } from "@bufbuild/protobuf";
 import type { GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Page, Route } from "@playwright/test";
+import { fulfillSessionPermissions } from "./sessionPermissionsMock";
 import type {
   GetUpdateStatusResponse,
   GetUpgradeStatusResponse,
@@ -139,6 +140,8 @@ export async function mockUpdatesSettings(
     },
     { authStorageKey: AUTH_STORAGE_KEY, authSessionTtlMs: AUTH_SESSION_TTL_MS },
   );
+
+  await page.route(/AuthService\/GetSessionPermissions$/, fulfillSessionPermissions);
 
   await page.route(GET_FLEET_INIT_STATUS_RPC_PATTERN, async (route) => {
     return await fulfill(

@@ -186,6 +186,14 @@ Startup reconciliation adds this permission to built-in owners. To grant access
 to a custom role, select the recovery permission under **Administration** in the
 role editor. Role names do not grant access. Existing custom roles need an explicit
 grant; startup does not change them.
+
+This upgrade invalidates pending team invitations sent by built-in owners.
+The new permission changes the owner's role revision, which invalidates each
+invitation's saved authority. Owners must reissue those invitations after the
+upgrade. Adding this permission to a custom role also invalidates pending team
+invitations that depend on that role. A browser session refreshes its permissions
+before it displays protected pages after a reload.
+
 The list includes unresolved physical attempts and completed pool clears that
 still need verification recovery. It includes retired devices with retained work.
 

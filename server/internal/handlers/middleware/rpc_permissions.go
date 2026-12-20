@@ -557,6 +557,7 @@ var ProcedurePermissions = map[string]string{
 // "intentional pending entry" and "shipped without thinking about
 // authz." Reviewers should treat any growth here as a red flag.
 var ProceduresPendingMigration = map[string]string{
+	authv1connect.AuthServiceGetSessionPermissionsProcedure: "session-only self-read; SessionClientPermissions",
 	// Auth self-service and session procedures — caller acts on own
 	// session/identity, no separate role check needed.
 	authv1connect.AuthServiceGetUserAuditInfoProcedure:  "authenticated self-read, no role check",

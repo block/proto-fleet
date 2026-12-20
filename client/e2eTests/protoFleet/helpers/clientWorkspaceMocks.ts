@@ -1,4 +1,5 @@
 import type { BrowserContext, Page, Route } from "@playwright/test";
+import { fulfillSessionPermissions } from "./sessionPermissionsMock";
 
 export const clientA = "11111111-1111-4111-8111-111111111111";
 export const clientB = "22222222-2222-4222-8222-222222222222";
@@ -122,6 +123,7 @@ export async function mockClientWorkspace(
     ) as Record<string, unknown>;
     const id = String(body.accountId ?? clientA);
     calls.push({ method, body, account: request.headers()["x-fleet-account-id"], page: request.frame().page() });
+    if (method === "GetSessionPermissions") return fulfillSessionPermissions(route);
     if (method === "GetFleetInitStatus") return fulfill(route, { status: { adminCreated: true } });
     if (method === "ListAccounts")
       return fulfill(route, {

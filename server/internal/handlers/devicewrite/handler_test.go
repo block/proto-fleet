@@ -66,9 +66,14 @@ func TestRecoveryAllowsCustomRoleWithPermission(t *testing.T) {
 	require.True(t, fleeterror.IsInvalidArgumentError(err))
 	_, err = h.PreviewClear(ctx, connect.NewRequest(&pb.PreviewClearRequest{}))
 	require.True(t, fleeterror.IsInvalidArgumentError(err))
-	// Permission does not replace explicit risk acceptance.
-	_, err = h.ClearBlockingOperation(ctx, connect.NewRequest(&pb.ClearBlockingOperationRequest{}))
+	// Valid input isolates the explicit risk-acceptance check.
+	_, err = h.ClearBlockingOperation(ctx, connect.NewRequest(&pb.ClearBlockingOperationRequest{
+		AttemptId:                "11111111-1111-4111-8111-111111111111",
+		PreviewToken:             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		AcceptLateCompletionRisk: false,
+	}))
 	require.True(t, fleeterror.IsInvalidArgumentError(err))
+	require.ErrorContains(t, err, "confirm the risk of late completion")
 }
 
 func TestRecoveryRequiresAuthentication(t *testing.T) {

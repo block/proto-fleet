@@ -1,4 +1,5 @@
 import type { BrowserContext, Route } from "@playwright/test";
+import { fulfillSessionPermissions } from "./sessionPermissionsMock";
 
 export async function mockRemoteNetworkSetup(context: BrowserContext) {
   await context.addInitScript(() => {
@@ -29,6 +30,8 @@ export async function mockRemoteNetworkSetup(context: BrowserContext) {
     if (path === "/api-proxy/api/v1/alerts/enabled") return fulfill(route, { enabled: false });
     const method = path.split("/").pop();
     switch (method) {
+      case "GetSessionPermissions":
+        return fulfillSessionPermissions(route);
       case "GetFleetInitStatus":
         return fulfill(route, { status: { adminCreated: true } });
       case "GetFleetOnboardingStatus":
