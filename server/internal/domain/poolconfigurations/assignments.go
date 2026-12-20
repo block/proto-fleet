@@ -12,6 +12,7 @@ import (
 	"github.com/block/proto-fleet/server/generated/sqlc"
 	"github.com/block/proto-fleet/server/internal/domain/devicewrite"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
+	"github.com/block/proto-fleet/server/internal/domain/session"
 	"github.com/google/uuid"
 )
 
@@ -134,11 +135,19 @@ func (r *Repository) Assign(ctx context.Context, q sqlc.Querier, scope Scope, ac
 			}
 		}
 	}
+	var keyID sql.NullInt64
+	if isAccountKey(ctx) {
+		info, err := session.GetInfo(ctx)
+		if err != nil || !info.AccountKey || info.APIKeyDatabaseID <= 0 {
+			return Operation{}, fleeterror.NewForbiddenError("account key required")
+		}
+		keyID = sql.NullInt64{Int64: info.APIKeyDatabaseID, Valid: true}
+	}
 	var operation sqlc.PoolConfigurationOperation
 	if automatic {
 		operation, err = q.CreateAutomaticPoolConfigurationOperation(ctx, sqlc.CreateAutomaticPoolConfigurationOperationParams{OperationID: uuid.NewString(), OrganizationID: scope.OrganizationID, ConfigurationID: configID, RevisionID: revisionID, LifecycleID: uuid.NullUUID{UUID: LifecycleTransitionID(ctx), Valid: true}})
 	} else {
-		operation, err = q.CreatePoolConfigurationOperation(ctx, sqlc.CreatePoolConfigurationOperationParams{OperationID: uuid.NewString(), OrganizationID: scope.OrganizationID, ConfigurationID: configID, RevisionID: revisionID, ActorID: actorID})
+		operation, err = q.CreatePoolConfigurationOperation(ctx, sqlc.CreatePoolConfigurationOperationParams{OperationID: uuid.NewString(), OrganizationID: scope.OrganizationID, ConfigurationID: configID, RevisionID: revisionID, ActorID: actorID, ApiKeyID: keyID})
 	}
 	if err != nil {
 		return Operation{}, storageError(err)

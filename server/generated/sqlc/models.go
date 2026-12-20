@@ -3161,6 +3161,7 @@ type PoolConfigurationOperation struct {
 	CreatedAt       time.Time
 	Kind            string
 	LifecycleID     uuid.NullUUID
+	ApiKeyID        sql.NullInt64
 }
 
 type PoolConfigurationOperationTarget struct {
@@ -3211,6 +3212,22 @@ type PoolConfigurationRevision struct {
 	Number          int64
 	Slots           json.RawMessage
 	CreatedAt       time.Time
+}
+
+type PoolHashboardReadback struct {
+	OrganizationID    int64
+	InstallationID    int64
+	AccountID         int64
+	AssignmentVersion int64
+	ConfigurationID   string
+	State             string
+	ResultCode        string
+	Binding           json.RawMessage
+	Expected          json.RawMessage
+	Reported          json.RawMessage
+	CheckedAt         time.Time
+	ObservedAt        sql.NullTime
+	ReadbackAvailable bool
 }
 
 type PoolLifecycleRemoval struct {
@@ -3264,6 +3281,12 @@ type PoolLifecycleTransition struct {
 type PoolPairingCycle struct {
 	DeviceID int64
 	CycleID  uuid.UUID
+}
+
+type PoolReadbackSchedule struct {
+	DeviceID    int64
+	Failures    int32
+	NextCheckAt time.Time
 }
 
 type QueueMessage struct {

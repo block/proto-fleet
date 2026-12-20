@@ -16,7 +16,8 @@ func TestPoolReadbackIncludesGroupStepBoards(t *testing.T) {
 			ctx, f := newIdleRetryFixture(t)
 			service, saved, firmware := newConfirmedSharedBoardApplication(t, ctx, f)
 			reviewer := poolapplications.NewReviewer(f.service.pools, sharedCapabilities{})
-			service.WithChecker(poolapplications.NewChecker(f.conn, reviewer, firmware, f.service.secrets, f.service.pools))
+			checker := poolapplications.NewChecker(f.conn, reviewer, firmware, f.service.secrets, f.service.pools)
+			service.WithChecker(checker)
 			require.NoError(t, f.service.ExecutePoolConfiguration(ctx, f.target.OrganizationID, saved.Operation.ID, f.target.DeviceID))
 			var selected int64
 			var snapshot string
@@ -40,6 +41,10 @@ func TestPoolReadbackIncludesGroupStepBoards(t *testing.T) {
 				}
 			}
 			publishSharedBoardInventory(t, ctx, f)
+			// This fixture creates inventory directly; settle its placement transition
+			// so scheduled observations can publish evidence for the current owner.
+			_, err := f.conn.ExecContext(ctx, `UPDATE pool_lifecycle_transition SET state='superseded' WHERE device_id=$1`, f.target.DeviceID)
+			require.NoError(t, err)
 			group := sdk.MiningGroup{ID: "configured", Revision: 1, MACs: []string{"02:00:00:00:00:01", historicalBoardMAC}, Pools: []sdk.MiningGroupPool{{ID: 1, URL: "stratum+tcp://pool.example:3333", Username: "worker", Enabled: true}}}
 			if action == actionReplacePools {
 				group.Pools = nil
@@ -71,6 +76,12 @@ func TestPoolReadbackIncludesGroupStepBoards(t *testing.T) {
 					checked, err := service.CheckConfiguration(ctx, "", configID, target)
 					require.NoError(t, err)
 					require.Equal(t, []string{affected, unrelated}[i], checked.ResultCode)
+				}
+				require.NoError(t, checker.CheckControllerPools(ctx, f.target.DeviceID))
+				for i, target := range targets {
+					var code string
+					require.NoError(t, f.conn.QueryRowContext(ctx, `SELECT result_code FROM pool_hashboard_readback WHERE installation_id=$1`, target.ID).Scan(&code))
+					require.Equal(t, []string{affected, unrelated}[i], code, "scheduled readback must use the same board write scope")
 				}
 				observation, err := f.service.queries.GetPoolConfigurationObservation(ctx, sqlc.GetPoolConfigurationObservationParams{OrganizationID: f.target.OrganizationID, TargetKind: targets[0].Kind, TargetID: targets[0].ID, AssignmentVersion: 1})
 				require.NoError(t, err)

@@ -19,6 +19,7 @@ import (
 	"github.com/block/proto-fleet/server/internal/domain/authz"
 	"github.com/block/proto-fleet/server/internal/domain/containerreadings"
 	"github.com/block/proto-fleet/server/internal/domain/fleeterror"
+	"github.com/block/proto-fleet/server/internal/domain/session"
 	"github.com/block/proto-fleet/server/internal/infrastructure/db"
 	sdk "github.com/block/proto-fleet/server/sdk/v1"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -472,6 +473,11 @@ func (s *Service) ListAssets(ctx context.Context, actorID, orgID int64, request 
 	defer cancel()
 
 	return db.WithTransactionTimeout(ctx, s.conn, miningTransactionTimeout, func(q sqlc.Querier) (*pb.ListAccountAssetsResponse, error) {
+		if info, err := session.GetInfo(ctx); err == nil && info.AccountKey {
+			if _, err := authorizeKeyTarget(ctx, q, info.APIKeyDatabaseID, actorID, orgID, request.AccountId); err != nil {
+				return nil, err
+			}
+		}
 		e, err := loadMiningEstate(ctx, q, actorID, orgID, request.AccountId, false, miningRead)
 		if err != nil {
 			return nil, err

@@ -86,8 +86,15 @@ func (s *PoolService) poolEquipmentAccess(ctx context.Context, q sqlc.Querier, s
 		}
 	} else {
 		info, err := session.GetInfo(ctx)
-		if err != nil || info.Actor != "" || info.UserID != actorID || actorID <= 0 || info.OrganizationID != scope.OrganizationID || info.AuthMethod != session.AuthMethodSession || info.AccountKey {
+		if err != nil || info.Actor != "" || info.UserID != actorID || actorID <= 0 || info.OrganizationID != scope.OrganizationID || (info.AuthMethod != session.AuthMethodSession || info.AccountKey) && !(info.AccountKey && info.AuthMethod == session.AuthMethodAPIKey && scope.AccountID > 0) {
 			return nil, denied()
+		}
+		if info.AccountKey {
+			for _, target := range targets {
+				if target.Kind != poolconfigurations.TargetInstallation {
+					return nil, denied()
+				}
+			}
 		}
 		selected, hasSelection := RequestAccountID(ctx)
 		if scope.AccountID < 0 || (scope.AccountID == 0 && hasSelection) || (scope.AccountID != 0 && !hasSelection) {
@@ -100,7 +107,8 @@ func (s *PoolService) poolEquipmentAccess(ctx context.Context, q sqlc.Querier, s
 			host, err = authz.LoadEffectiveForShare(ctx, q, actorID, scope.OrganizationID)
 		} else {
 			var account Account
-			account, err = s.authorizePoolAccess(ctx, q, actorID, scope.OrganizationID, selected, View|ChangePools)
+			required := View | ChangePools
+			account, err = s.authorizePoolAccess(ctx, q, actorID, scope.OrganizationID, selected, required)
 			if err == nil && account.ID != scope.AccountID {
 				return nil, denied()
 			}

@@ -161,7 +161,7 @@ func TestSharedBoardConfigurationAssignmentAndEdit(t *testing.T) {
 	assertInventoryNames("", "", "", "none", "none")
 	// One batch may render a different username for each board. Admission must
 	// freeze each board's stack, rather than reuse the final board's username.
-	names, selectedCount, err := service.ReviewBoardWorkerNames(ctx, poolconfigurations.BoardSelection{ModuleIDs: []int64{module}}, poolconfigurations.WorkerNameOptions{MACAddress: true})
+	names, selectedCount, err := service.ReviewBoardWorkerNames(ctx, "", poolconfigurations.BoardSelection{ModuleIDs: []int64{module}}, poolconfigurations.WorkerNameOptions{MACAddress: true})
 	require.NoError(t, err)
 	require.Equal(t, 2, selectedCount)
 	require.Len(t, names, 1)
@@ -182,12 +182,12 @@ func TestSharedBoardConfigurationAssignmentAndEdit(t *testing.T) {
 	require.Equal(t, "account.02:00:00:00:00:02", usernames["02:00:00:00:00:02"])
 
 	// A custom name equal to the MAC suffix still changes the saved strategy.
-	sameName, _, err := service.ReviewBoardWorkerNames(ctx, poolconfigurations.BoardSelection{HashboardIDs: boards}, poolconfigurations.WorkerNameOptions{Custom: "02:00:00:00:00:01"})
+	sameName, _, err := service.ReviewBoardWorkerNames(ctx, "", poolconfigurations.BoardSelection{HashboardIDs: boards}, poolconfigurations.WorkerNameOptions{Custom: "02:00:00:00:00:01"})
 	require.NoError(t, err)
 	require.Len(t, sameName, 1)
 	apply(confirm(sameName[0]))
 	assertInventoryNames("02:00:00:00:00:01", "02:00:00:00:00:02", "Mixed", "custom", "mac_address")
-	sameName, _, err = service.ReviewBoardWorkerNames(ctx, poolconfigurations.BoardSelection{HashboardIDs: boards}, poolconfigurations.WorkerNameOptions{MACAddress: true})
+	sameName, _, err = service.ReviewBoardWorkerNames(ctx, "", poolconfigurations.BoardSelection{HashboardIDs: boards}, poolconfigurations.WorkerNameOptions{MACAddress: true})
 	require.NoError(t, err)
 	require.Len(t, sameName, 1)
 	apply(confirm(sameName[0]))
@@ -195,7 +195,7 @@ func TestSharedBoardConfigurationAssignmentAndEdit(t *testing.T) {
 
 	// A custom suffix applies only to the selected board. Confirmation rejects
 	// metadata that changed after review, without submitting stale work.
-	custom, _, err := service.ReviewBoardWorkerNames(ctx, poolconfigurations.BoardSelection{HashboardIDs: boards}, poolconfigurations.WorkerNameOptions{Custom: "rack-one"})
+	custom, _, err := service.ReviewBoardWorkerNames(ctx, "", poolconfigurations.BoardSelection{HashboardIDs: boards}, poolconfigurations.WorkerNameOptions{Custom: "rack-one"})
 	require.NoError(t, err)
 	require.Len(t, custom, 1)
 	_, err = f.conn.ExecContext(ctx, `UPDATE hashboard SET worker_name='intervening' WHERE id=$1`, boards[0])
@@ -219,7 +219,7 @@ func TestSharedBoardConfigurationAssignmentAndEdit(t *testing.T) {
 	require.Equal(t, "account.rack-one", usernames["02:00:00:00:00:01"])
 	require.Equal(t, "account.02:00:00:00:00:02", usernames["02:00:00:00:00:02"])
 	for _, tc := range []struct{ name, summary string }{{"rack-two", "Mixed"}, {"rack-one", "rack-one"}, {"", "Mixed"}} {
-		names, _, err := service.ReviewBoardWorkerNames(ctx, poolconfigurations.BoardSelection{HashboardIDs: []int64{secondBoard}}, poolconfigurations.WorkerNameOptions{Custom: tc.name})
+		names, _, err := service.ReviewBoardWorkerNames(ctx, "", poolconfigurations.BoardSelection{HashboardIDs: []int64{secondBoard}}, poolconfigurations.WorkerNameOptions{Custom: tc.name})
 		require.NoError(t, err)
 		require.Len(t, names, 1)
 		apply(confirm(names[0]))
@@ -230,7 +230,7 @@ func TestSharedBoardConfigurationAssignmentAndEdit(t *testing.T) {
 		assertInventoryNames("rack-one", tc.name, tc.summary, "custom", mode)
 	}
 	// Clearing both names should converge back to a shared stack.
-	names, _, err = service.ReviewBoardWorkerNames(ctx, poolconfigurations.BoardSelection{ModuleIDs: []int64{module}}, poolconfigurations.WorkerNameOptions{})
+	names, _, err = service.ReviewBoardWorkerNames(ctx, "", poolconfigurations.BoardSelection{ModuleIDs: []int64{module}}, poolconfigurations.WorkerNameOptions{})
 	require.NoError(t, err)
 	require.Len(t, names, 1)
 	apply(confirm(names[0]))

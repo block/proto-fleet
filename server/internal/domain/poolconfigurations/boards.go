@@ -92,6 +92,7 @@ func (s *Service) ReviewBoards(ctx context.Context, accountID, id string, versio
 type BoardAssignments struct {
 	Assignments   []sqlc.ListPoolBoardAssignmentsRow
 	SelectedCount int64
+	readbacks     *readbackQueries
 }
 
 func (s *Service) GetBoardAssignments(ctx context.Context, accountID string, selection BoardSelection) (BoardAssignments, error) {
@@ -99,139 +100,156 @@ func (s *Service) GetBoardAssignments(ctx context.Context, accountID string, sel
 		return BoardAssignments{}, err
 	}
 	return withAuthority(ctx, s, accountID, Read, func(q sqlc.Querier, p Principal) (BoardAssignments, error) {
-		pending, err := q.ListPendingActivationBoardAssignments(ctx, sqlc.ListPendingActivationBoardAssignmentsParams{OrganizationID: p.Scope.OrganizationID, AccountID: p.Scope.account(), HashboardIds: selection.HashboardIDs, ModuleIds: selection.ModuleIDs})
-		if err != nil {
-			return BoardAssignments{}, storageError(err)
-		}
-		pendingIDs := map[int64]bool{}
-		for _, row := range pending {
-			pendingIDs[row.HashboardID] = true
-		}
-		mapped := selection
-		mapped.HashboardIDs = nil
-		for _, id := range selection.HashboardIDs {
-			if !pendingIDs[id] {
-				mapped.HashboardIDs = append(mapped.HashboardIDs, id)
-			}
-		}
-		var rows []sqlc.ListPoolSelectionBoardsRow
-		if len(mapped.HashboardIDs)+len(mapped.ModuleIDs) > 0 {
-			rows, err = resolveBoards(ctx, q, p, mapped, false)
-		} else {
-			err = selection.validate()
-		}
-		if err != nil {
-			return BoardAssignments{}, err
-		}
-		visible, err := s.authority.PoolEquipmentVisibility(ctx, q, p)
-		if err != nil {
-			return BoardAssignments{}, err
-		}
-		ids := make([]int64, 0, len(rows))
-		deviceIDs := make([]int64, 0)
-		seenDevices := map[int64]bool{}
-		for _, row := range rows {
-			if row.AccountID == p.Scope.AccountID && visible(row.SiteID) {
-				ids = append(ids, row.InstallationID)
-				if row.UsesContainerPools && !seenDevices[row.DeviceID] {
-					deviceIDs = append(deviceIDs, row.DeviceID)
-					seenDevices[row.DeviceID] = true
-				}
-			}
-		}
-		assignments, err := q.ListPoolBoardAssignments(ctx, sqlc.ListPoolBoardAssignmentsParams{OrganizationID: p.Scope.OrganizationID, AccountID: p.Scope.account(), InstallationIds: ids})
-		if err != nil {
-			return BoardAssignments{}, storageError(err)
-		}
-		byID := map[int64]bool{}
-		for _, a := range assignments {
-			byID[a.InstallationID] = true
-		}
-		for _, row := range rows {
-			if row.AccountID == p.Scope.AccountID && visible(row.SiteID) && !byID[row.InstallationID] {
-				assignments = append(assignments, sqlc.ListPoolBoardAssignmentsRow{State: "unavailable", InstallationID: row.InstallationID, HashboardID: row.HashboardID, ModuleID: row.ModuleID, DeviceID: row.DeviceID, DeviceIdentifier: row.DeviceIdentifier, SiteID: row.SiteID})
-			}
-		}
-		// Reuse whole-device visibility: a container's status is private to its
-		// owner and can cover boards only while all installed boards share it.
-		devices, err := q.ListPoolEquipmentAssignments(ctx, sqlc.ListPoolEquipmentAssignmentsParams{OrganizationID: p.Scope.OrganizationID, AccountID: p.Scope.account(), DeviceIds: deviceIDs})
-		if err != nil {
-			return BoardAssignments{}, storageError(err)
-		}
-		deviceIDs = deviceIDs[:0]
-		for _, device := range devices {
-			deviceIDs = append(deviceIDs, device.DeviceID)
-		}
-		events, err := lifecycleStates(ctx, q, p.Scope, deviceIDs, ids)
-		if err != nil {
-			return BoardAssignments{}, err
-		}
-		byDevice := map[int64]sqlc.ListPoolEquipmentAssignmentsRow{}
-		for _, device := range devices {
-			applyDeviceLifecycleStatus(&device, events)
-			byDevice[device.DeviceID] = device
-		}
-		for i := range assignments {
-			a := &assignments[i]
-			event, hasEvent := events[AssignmentTarget{Kind: TargetInstallation, ID: a.InstallationID, DeviceID: a.DeviceID}]
-			parent, hasParent := events[AssignmentTarget{Kind: TargetDevice, ID: a.DeviceID, DeviceID: a.DeviceID}]
-			if device, visible := byDevice[a.DeviceID]; visible && device.OperationID != "" {
-				container, ok := events[AssignmentTarget{Kind: TargetDevice, ID: a.DeviceID, DeviceID: a.DeviceID}]
-				if ok && !event.CreatedAt.After(container.CreatedAt) {
-					// Retained sibling clears must show the newer container recovery.
-					hasEvent = false
-				}
-			}
-			if hasEvent && a.ConfigurationID == "" {
-				a.State = lifecycleDisplayState(event)
-				a.ResultCode = lifecycleDisplayResultCode(event)
-				a.OperationID = event.TransitionID.String()
-				a.UpdatedAt = event.UpdatedAt
-				a.ConfigurationID = event.ConfigurationID.String
-				a.Name = event.ConfigurationName
-			} else if device, ok := byDevice[a.DeviceID]; ok && a.ConfigurationID == "" && device.OperationID != "" {
-				// Keep the board identity for table selection; its operation
-				// retains the whole-container target for details and actions.
-				a.State = device.State
-				a.ResultCode = device.ResultCode
-				a.OperationID = device.OperationID
-				a.UpdatedAt = device.UpdatedAt
-				a.ConfigurationID = device.ConfigurationID
-				a.Name = device.Name
-			} else if hasParent && parent.AssetKind == 0 && parent.State == "pending" && parent.ResultCode == "inventory_unavailable" && a.ConfigurationID == "" {
-				// The authorized pairing parent blocks these boards before child
-				// tasks exist. Expose preparation status, not captured defaults.
-				a.State = parent.State
-				a.ResultCode = parent.ResultCode
-				a.OperationID = parent.TransitionID.String()
-				a.UpdatedAt = parent.UpdatedAt
-			}
-		}
-		// Pending intent has no writable installation. It remains visible by
-		// physical identity even when its former slot disappeared.
-		filtered := assignments[:0]
-		for _, a := range assignments {
-			if !pendingIDs[a.HashboardID] {
-				filtered = append(filtered, a)
-			}
-		}
-		assignments = filtered
-		for _, a := range pending {
-			if visible(a.SiteID) {
-				assignments = append(assignments, sqlc.ListPoolBoardAssignmentsRow{InstallationID: a.InstallationID, HashboardID: a.HashboardID, ModuleID: a.ModuleID, DeviceID: a.DeviceID, DeviceIdentifier: a.DeviceIdentifier, SiteID: a.SiteID, ConfigurationID: a.ConfigurationID, Name: a.Name, State: a.State, UpdatedAt: a.UpdatedAt.Time})
-			}
-		}
-		selected := map[int64]bool{}
-		for _, row := range rows {
-			if row.AccountID == p.Scope.AccountID && visible(row.SiteID) {
-				selected[row.HashboardID] = true
-			}
-		}
-		for _, row := range pending {
-			if visible(row.SiteID) {
-				selected[row.HashboardID] = true
-			}
-		}
-		return BoardAssignments{Assignments: assignments, SelectedCount: int64(len(selected))}, nil
+		return s.boardAssignments(ctx, q, p, selection)
 	})
+}
+
+func (s *Service) boardAssignments(ctx context.Context, q sqlc.Querier, p Principal, selection BoardSelection) (BoardAssignments, error) {
+	pending, err := q.ListPendingActivationBoardAssignments(ctx, sqlc.ListPendingActivationBoardAssignmentsParams{OrganizationID: p.Scope.OrganizationID, AccountID: p.Scope.account(), HashboardIds: selection.HashboardIDs, ModuleIds: selection.ModuleIDs})
+	if err != nil {
+		return BoardAssignments{}, storageError(err)
+	}
+	pendingIDs := map[int64]bool{}
+	for _, row := range pending {
+		pendingIDs[row.HashboardID] = true
+	}
+	mapped := selection
+	mapped.HashboardIDs = nil
+	for _, id := range selection.HashboardIDs {
+		if !pendingIDs[id] {
+			mapped.HashboardIDs = append(mapped.HashboardIDs, id)
+		}
+	}
+	var rows []sqlc.ListPoolSelectionBoardsRow
+	if len(mapped.HashboardIDs)+len(mapped.ModuleIDs) > 0 {
+		rows, err = resolveBoards(ctx, q, p, mapped, false)
+	} else {
+		err = selection.validate()
+	}
+	if err != nil {
+		return BoardAssignments{}, err
+	}
+	visible, err := s.authority.PoolEquipmentVisibility(ctx, q, p)
+	if err != nil {
+		return BoardAssignments{}, err
+	}
+	ids := make([]int64, 0, len(rows))
+	deviceIDs := make([]int64, 0)
+	seenDevices := map[int64]bool{}
+	for _, row := range rows {
+		if row.AccountID == p.Scope.AccountID && visible(row.SiteID) {
+			ids = append(ids, row.InstallationID)
+			if row.UsesContainerPools && !seenDevices[row.DeviceID] {
+				deviceIDs = append(deviceIDs, row.DeviceID)
+				seenDevices[row.DeviceID] = true
+			}
+		}
+	}
+	assignments, err := q.ListPoolBoardAssignments(ctx, sqlc.ListPoolBoardAssignmentsParams{OrganizationID: p.Scope.OrganizationID, AccountID: p.Scope.account(), InstallationIds: ids})
+	if err != nil {
+		return BoardAssignments{}, storageError(err)
+	}
+	byID := map[int64]bool{}
+	for _, a := range assignments {
+		byID[a.InstallationID] = true
+	}
+	for _, row := range rows {
+		if row.AccountID == p.Scope.AccountID && visible(row.SiteID) && !byID[row.InstallationID] {
+			assignments = append(assignments, sqlc.ListPoolBoardAssignmentsRow{State: "unavailable", InstallationID: row.InstallationID, HashboardID: row.HashboardID, ModuleID: row.ModuleID, DeviceID: row.DeviceID, DeviceIdentifier: row.DeviceIdentifier, SiteID: row.SiteID})
+		}
+	}
+	// Reuse whole-device visibility: a container's status is private to its
+	// owner and can cover boards only while all installed boards share it.
+	devices, err := q.ListPoolEquipmentAssignments(ctx, sqlc.ListPoolEquipmentAssignmentsParams{OrganizationID: p.Scope.OrganizationID, AccountID: p.Scope.account(), DeviceIds: deviceIDs})
+	if err != nil {
+		return BoardAssignments{}, storageError(err)
+	}
+	deviceIDs = deviceIDs[:0]
+	for _, device := range devices {
+		deviceIDs = append(deviceIDs, device.DeviceID)
+	}
+	events, err := lifecycleStates(ctx, q, p.Scope, deviceIDs, ids)
+	if err != nil {
+		return BoardAssignments{}, err
+	}
+	protected := map[int64]bool{}
+	byDevice := map[int64]sqlc.ListPoolEquipmentAssignmentsRow{}
+	for _, device := range devices {
+		applyDeviceLifecycleStatus(&device, events)
+		byDevice[device.DeviceID] = device
+	}
+	for i := range assignments {
+		a := &assignments[i]
+		event, hasEvent := events[AssignmentTarget{Kind: TargetInstallation, ID: a.InstallationID, DeviceID: a.DeviceID}]
+		parent, hasParent := events[AssignmentTarget{Kind: TargetDevice, ID: a.DeviceID, DeviceID: a.DeviceID}]
+		if device, visible := byDevice[a.DeviceID]; visible && device.OperationID != "" {
+			container, ok := events[AssignmentTarget{Kind: TargetDevice, ID: a.DeviceID, DeviceID: a.DeviceID}]
+			if ok && !event.CreatedAt.After(container.CreatedAt) {
+				// Retained sibling clears must show the newer container recovery.
+				hasEvent = false
+			}
+		}
+		if hasEvent && a.ConfigurationID == "" {
+			a.State = lifecycleDisplayState(event)
+			a.ResultCode = lifecycleDisplayResultCode(event)
+			a.OperationID = event.TransitionID.String()
+			a.UpdatedAt = event.UpdatedAt
+			a.ConfigurationID = event.ConfigurationID.String
+			a.Name = event.ConfigurationName
+			protected[a.InstallationID] = a.State != stateVerified && a.State != "cleared"
+		} else if device, ok := byDevice[a.DeviceID]; ok && a.ConfigurationID == "" && device.OperationID != "" {
+			// Keep the board identity for table selection; its operation
+			// retains the whole-container target for details and actions.
+			a.State = device.State
+			a.ResultCode = device.ResultCode
+			a.OperationID = device.OperationID
+			a.UpdatedAt = device.UpdatedAt
+			a.ConfigurationID = device.ConfigurationID
+			a.Name = device.Name
+			if _, exists := events[AssignmentTarget{Kind: TargetDevice, ID: a.DeviceID, DeviceID: a.DeviceID}]; exists {
+				protected[a.InstallationID] = a.State != stateVerified && a.State != "cleared"
+			}
+		} else if hasParent && parent.AssetKind == 0 && parent.State == "pending" && parent.ResultCode == "inventory_unavailable" && a.ConfigurationID == "" {
+			// The authorized pairing parent blocks these boards before child
+			// tasks exist. Expose preparation status, not captured defaults.
+			a.State = parent.State
+			a.ResultCode = parent.ResultCode
+			a.OperationID = parent.TransitionID.String()
+			a.UpdatedAt = parent.UpdatedAt
+			protected[a.InstallationID] = true
+		}
+	}
+	// Pending intent has no writable installation. It remains visible by
+	// physical identity even when its former slot disappeared.
+	filtered := assignments[:0]
+	for _, a := range assignments {
+		if !pendingIDs[a.HashboardID] {
+			filtered = append(filtered, a)
+		}
+	}
+	assignments = filtered
+	for _, a := range pending {
+		if visible(a.SiteID) {
+			assignments = append(assignments, sqlc.ListPoolBoardAssignmentsRow{InstallationID: a.InstallationID, HashboardID: a.HashboardID, ModuleID: a.ModuleID, DeviceID: a.DeviceID, DeviceIdentifier: a.DeviceIdentifier, SiteID: a.SiteID, ConfigurationID: a.ConfigurationID, Name: a.Name, State: a.State, UpdatedAt: a.UpdatedAt.Time})
+		}
+	}
+	selected := map[int64]bool{}
+	for _, row := range rows {
+		if row.AccountID == p.Scope.AccountID && visible(row.SiteID) {
+			selected[row.HashboardID] = true
+		}
+	}
+	for _, row := range pending {
+		if visible(row.SiteID) {
+			selected[row.HashboardID] = true
+		}
+	}
+	readbacks, err := loadReadbackQueries(ctx, q, p.Scope, rows, byDevice)
+	if err != nil {
+		return BoardAssignments{}, err
+	}
+	if err := projectBoardReadbacks(ctx, readbacks, p.Scope, assignments, protected); err != nil {
+		return BoardAssignments{}, err
+	}
+	return BoardAssignments{Assignments: assignments, SelectedCount: int64(len(selected)), readbacks: readbacks}, nil
 }

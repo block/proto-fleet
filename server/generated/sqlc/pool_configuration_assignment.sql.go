@@ -113,8 +113,8 @@ func (q *Queries) ClearInheritedPoolWorkerName(ctx context.Context, arg ClearInh
 }
 
 const createPoolConfigurationOperation = `-- name: CreatePoolConfigurationOperation :one
-INSERT INTO pool_configuration_operation(operation_id, organization_id, configuration_id, revision_id, actor_id)
-VALUES($1, $2, $3, $4, $5) RETURNING operation_id, organization_id, configuration_id, revision_id, actor_id, created_at, kind, lifecycle_id
+INSERT INTO pool_configuration_operation(operation_id, organization_id, configuration_id, revision_id, actor_id, api_key_id)
+VALUES($1, $2, $3, $4, $5, $6) RETURNING operation_id, organization_id, configuration_id, revision_id, actor_id, created_at, kind, lifecycle_id, api_key_id
 `
 
 type CreatePoolConfigurationOperationParams struct {
@@ -123,6 +123,7 @@ type CreatePoolConfigurationOperationParams struct {
 	ConfigurationID string
 	RevisionID      string
 	ActorID         int64
+	ApiKeyID        sql.NullInt64
 }
 
 func (q *Queries) CreatePoolConfigurationOperation(ctx context.Context, arg CreatePoolConfigurationOperationParams) (PoolConfigurationOperation, error) {
@@ -132,6 +133,7 @@ func (q *Queries) CreatePoolConfigurationOperation(ctx context.Context, arg Crea
 		arg.ConfigurationID,
 		arg.RevisionID,
 		arg.ActorID,
+		arg.ApiKeyID,
 	)
 	var i PoolConfigurationOperation
 	err := row.Scan(
@@ -143,6 +145,7 @@ func (q *Queries) CreatePoolConfigurationOperation(ctx context.Context, arg Crea
 		&i.CreatedAt,
 		&i.Kind,
 		&i.LifecycleID,
+		&i.ApiKeyID,
 	)
 	return i, err
 }
@@ -320,7 +323,7 @@ func (q *Queries) GetPoolConfigurationAssignment(ctx context.Context, arg GetPoo
 }
 
 const getPoolConfigurationOperation = `-- name: GetPoolConfigurationOperation :one
-SELECT o.operation_id, o.organization_id, o.configuration_id, o.revision_id, o.actor_id, o.created_at, o.kind, o.lifecycle_id FROM pool_configuration_operation o
+SELECT o.operation_id, o.organization_id, o.configuration_id, o.revision_id, o.actor_id, o.created_at, o.kind, o.lifecycle_id, o.api_key_id FROM pool_configuration_operation o
 JOIN pool_configuration c ON c.organization_id = o.organization_id AND c.configuration_id = o.configuration_id
 WHERE o.organization_id = $1 AND o.operation_id = $2
  AND c.account_id IS NOT DISTINCT FROM $3::bigint
@@ -344,6 +347,7 @@ func (q *Queries) GetPoolConfigurationOperation(ctx context.Context, arg GetPool
 		&i.CreatedAt,
 		&i.Kind,
 		&i.LifecycleID,
+		&i.ApiKeyID,
 	)
 	return i, err
 }
