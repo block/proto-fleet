@@ -37,6 +37,7 @@ import StatusCircle from "@/shared/components/StatusCircle";
 import type { StatusCircleStatus } from "@/shared/components/StatusCircle/constants";
 import Switch from "@/shared/components/Switch";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { countLabel } from "@/shared/utils/countLabel";
 import { convertWtoKW, formatPowerKwOrDash } from "@/shared/utils/telemetryFormat";
 
 type DiagnosticTab = "all" | "cooling" | "power" | "alarms" | "controllers";
@@ -466,7 +467,7 @@ const PowerDiagnostics = ({ data, settings }: { data: ContainerDiagnostics; sett
       ? `module ${confirmation.outlet.module}`
       : "the module on this outlet"
     : undefined;
-  const outlets = (count: number) => `${count} ${count === 1 ? "outlet" : "outlets"}`;
+  const outlets = (count: number) => countLabel(count, "outlet");
   const plant = data.plant;
   const containerStatus: PowerStatus = plant?.powered === undefined ? "Unknown" : plant.powered ? "Online" : "Offline";
   const locked = !power.supported || power.pending || mappingActive;

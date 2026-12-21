@@ -24,6 +24,7 @@ import {
   type TelemetryState,
 } from "@/protoOS/store/contract";
 import { readingStatus } from "@/protoOS/store/utils/readingFreshness";
+import { countLabel } from "@/shared/utils/countLabel";
 
 export type HealthScope = { kind: "container" } | { kind: "tank"; id: TankId } | { kind: "module"; id: ModuleId };
 
@@ -175,12 +176,12 @@ export function getScopeHealth(
   let subtitle = "No active component errors reported";
   if (needsAttention) {
     title = "Needs attention";
-    const count = (value: number, word: string) => `${value} ${word}${value === 1 ? "" : "s"}`;
-    const across = scope.kind !== "module" && affectedModules > 0 ? ` across ${count(affectedModules, "module")}` : "";
+    const across =
+      scope.kind !== "module" && affectedModules > 0 ? ` across ${countLabel(affectedModules, "module")}` : "";
     const details = [];
-    if (affected.size) details.push(`${count(affected.size, "component")} affected${across}`);
-    if (scopedErrors.length) details.push(count(scopedErrors.length, "reported issue"));
-    if (!details.length && affectedModules) details.push(`${count(affectedModules, "module")} affected`);
+    if (affected.size) details.push(`${countLabel(affected.size, "component")} affected${across}`);
+    if (scopedErrors.length) details.push(countLabel(scopedErrors.length, "reported issue"));
+    if (!details.length && affectedModules) details.push(`${countLabel(affectedModules, "module")} affected`);
     subtitle = details.join(" · ");
     if (missingPositions && !missingBoardReadings) subtitle += ". Some hashboard positions are unknown.";
   } else if (unknown) {

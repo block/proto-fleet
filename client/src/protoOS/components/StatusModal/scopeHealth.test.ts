@@ -32,6 +32,7 @@ test("scopes faults by module ownership, counts components once, and includes PS
   const result = getScopeHealth({ kind: "module", id: modules[0].id }, hardware, telemetry, errors)!;
   expect(result.errors.map((error) => error.message)).toEqual(["Fault 0", "Fault 1"]);
   expect(result.affectedComponents).toBe(1);
+  expect(result.subtitle).toBe("1 component affected · 2 reported issues");
   expect(result.moduleStatuses.get(modules[0].id)).toBe("attention");
   expect(result.title).toBe("Needs attention");
 });

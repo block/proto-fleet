@@ -20,6 +20,7 @@ import {
 } from "@/shared/assets/icons";
 import Modal from "@/shared/components/Modal";
 import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
+import { countLabel } from "@/shared/utils/countLabel";
 
 const icons: Record<string, typeof Immersion> = {
   Tanks: Immersion,
@@ -54,9 +55,7 @@ export const ContainerHardwareView = ({
       <div className="grid grid-cols-2 gap-1 laptop:grid-cols-4">
         {groups.map((group) => {
           const Icon = icons[group.name];
-          const count = group.items
-            ? `${group.items.length} ${group.items.length === 1 ? "unit" : "units"}`
-            : INACTIVE_PLACEHOLDER;
+          const count = group.items ? countLabel(group.items.length, "unit") : INACTIVE_PLACEHOLDER;
           return (
             <button
               key={group.name}
