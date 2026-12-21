@@ -36,8 +36,8 @@ const KpiLayout = ({ callout: containerCallout }: ContentLayoutProps) => {
   // Get latest telemetry for the tabnav summary.
   useTelemetry({ level: telemetryLevels });
 
-  // CT1 loads only the visible chart's aggregate and per-board histories.
-  // Tab summaries use live telemetry; rigs can fetch all fields in one batch.
+  // The router uses ContainerHome if the adapter supports container history.
+  // Other containers request only the active metric here. Rigs request all four.
   const aggregateLevels = useMemo<TimeSeriesLevel[]>(() => {
     if (!isContainer) {
       return [
@@ -48,11 +48,7 @@ const KpiLayout = ({ callout: containerCallout }: ContentLayoutProps) => {
     return [{ type: "miner", fields: perBoardFieldsForMetric(activeMetric) }];
   }, [isContainer, activeMetric]);
 
-  // Per-board (hashboard-level) series for every board of a container. Feeds
-  // per-tank chart lines and the Lowest Performer readout. Scoped to the active
-  // tab's metric (not all four) since only one chart is on screen.
-  // TODO(frigate): replace this per-board fan-out (one request per board) with a
-  // container-wide / tank-level aggregated timeseries endpoint.
+  // The container fallback requests board history separately for the chart and performer.
   const perBoardLevels = useMemo<TimeSeriesLevel[]>(() => {
     if (!isContainer) return [];
     const fields = perBoardFieldsForMetric(activeMetric);
