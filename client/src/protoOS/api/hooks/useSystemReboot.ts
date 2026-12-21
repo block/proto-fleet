@@ -1,22 +1,16 @@
 import { useCallback, useMemo, useState } from "react";
-
-import { ErrorProps } from "@/protoOS/api/apiResponseTypes";
-
+import type { CommandCallbacks } from "./useMinerCommand";
 import { useMinerHosting } from "@/protoOS/contexts/MinerHostingContext";
 import { useAuthRetry } from "@/protoOS/store";
 
-interface RebootSystemProps {
-  onError?: (err: ErrorProps) => void;
-  onSuccess?: () => void;
-}
-
+// Unlike other commands, reboot stays pending after the device accepts the request.
 const useSystemReboot = () => {
   const { adapter } = useMinerHosting();
   const [pending, setPending] = useState<boolean>(false);
   const authRetry = useAuthRetry();
 
   const rebootSystem = useCallback(
-    ({ onError, onSuccess }: RebootSystemProps = {}) => {
+    ({ onError, onSuccess }: CommandCallbacks = {}) => {
       if (!adapter) return;
 
       setPending(true);
