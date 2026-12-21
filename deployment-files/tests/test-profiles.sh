@@ -266,6 +266,21 @@ check_pairing_routes() { # config upstream_host
     fi
 }
 
+check_foreman_import_route() { # config upstream_host
+    local config="$1" upstream_host="$2" service block expected
+    service=foremanimport.v1.ForemanImportService
+    block=$(sed -n "\|location /api-proxy/${service}/ {|,/^[[:space:]]*}/p" "$config")
+    # A Foreman import sends no response bytes until it is complete. An import
+    # of 40,000 miners takes more than the default 60 seconds.
+    for expected in "proxy_pass http://${upstream_host}:4000/${service}/;" \
+        'proxy_http_version 1.1;' 'proxy_set_header Host $host;' \
+        'proxy_read_timeout 15m;' 'client_max_body_size 64m;'; do
+        if ! printf '%s\n' "$block" | grep -Fq -- "$expected"; then
+            fail "$(basename "$config"): Foreman import route does not contain: $expected"
+        fi
+    done
+}
+
 check_discovery_routes "$REPO_ROOT/deployment-files/client/nginx.http.conf" localhost
 check_discovery_routes "$REPO_ROOT/deployment-files/client/nginx.https.conf" localhost
 check_discovery_routes "$REPO_ROOT/client/nginx.runner-protofleet.conf" 127.0.0.1
@@ -279,6 +294,11 @@ check_pairing_routes "$REPO_ROOT/deployment-files/client/nginx.http.conf" localh
 check_pairing_routes "$REPO_ROOT/deployment-files/client/nginx.https.conf" localhost
 check_pairing_routes "$REPO_ROOT/client/nginx.runner-protofleet.conf" 127.0.0.1
 pass "NGINX gives Fleet Node pairing scoped streaming timeouts"
+
+check_foreman_import_route "$REPO_ROOT/deployment-files/client/nginx.http.conf" localhost
+check_foreman_import_route "$REPO_ROOT/deployment-files/client/nginx.https.conf" localhost
+check_foreman_import_route "$REPO_ROOT/client/nginx.runner-protofleet.conf" 127.0.0.1
+pass "NGINX gives Foreman imports a scoped extended timeout"
 
 bash "$REPO_ROOT/deployment-files/tests/test-health-probe-logging.sh" || fail "NGINX health-probe logging"
 

@@ -13,12 +13,27 @@ import (
 const (
 	defaultBaseURL     = "https://api.foreman.mn/api/v2"
 	defaultTimeout     = 60 * time.Second
-	maxMinersPerPage   = 100
+	maxMinersPerPage   = 500      // maximum page size that the Foreman API accepts
 	maxPaginationPages = 200      // safety cap to prevent infinite loops
 	maxResponseBytes   = 10 << 20 // 10 MB max response body
 	maxRetries         = 3
 	defaultRetryDelay  = 2 * time.Second
 	maxRetryDelay      = 30 * time.Second
+	// Foreman accepts one miner list request for each client in one second.
+	// After a request that comes too soon, Foreman rejects all miner list
+	// requests for that client for approximately one minute, and it sends no
+	// Retry-After header. Measured on the Foreman API in December 2026.
+	//
+	// defaultMinerPageInterval is the time between two pages of a miner list.
+	defaultMinerPageInterval = 1100 * time.Millisecond
+	// defaultRateLimitRetryDelay is the time before the next attempt after
+	// HTTP 429 without a Retry-After header. In the measurement, Foreman
+	// rejected a request 42 seconds after the first rejection and accepted a
+	// request after 62 seconds, and a rejected attempt did not make that time
+	// longer. Three attempts at intervals of 22 seconds continue for 66
+	// seconds, which is longer than the time for which Foreman rejects the
+	// client.
+	defaultRateLimitRetryDelay = 22 * time.Second
 )
 
 // Client is an HTTP client for the Foreman REST API.
@@ -27,6 +42,9 @@ type Client struct {
 	apiKey     string
 	clientID   string
 	httpClient *http.Client
+	// Tests set shorter times.
+	minerPageInterval   time.Duration
+	rateLimitRetryDelay time.Duration
 }
 
 // NewClient creates a Foreman API client.
@@ -44,6 +62,8 @@ func NewClient(apiKey, clientID string) *Client {
 		httpClient: &http.Client{
 			Timeout: defaultTimeout,
 		},
+		minerPageInterval:   defaultMinerPageInterval,
+		rateLimitRetryDelay: defaultRateLimitRetryDelay,
 	}
 }
 
@@ -53,7 +73,15 @@ func (c *Client) ListMiners(ctx context.Context) ([]Miner, error) {
 	offset := 0
 
 	var total int
-	for range maxPaginationPages {
+	for page := range maxPaginationPages {
+		// Foreman rejects a page request that comes too soon after the last one.
+		if page > 0 {
+			select {
+			case <-time.After(c.minerPageInterval):
+			case <-ctx.Done():
+				return nil, fmt.Errorf("fetching miners (offset %d) cancelled: %w", offset, ctx.Err())
+			}
+		}
 		path := fmt.Sprintf("/clients/%s/miners?limit=%d&offset=%d", c.clientID, maxMinersPerPage, offset)
 		body, err := c.get(ctx, path)
 		if err != nil {
@@ -154,6 +182,9 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 		// Retry on 429 (rate limited) and 5xx (server errors)
 		if (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500) && attempt < maxRetries {
 			delay := defaultRetryDelay
+			if resp.StatusCode == http.StatusTooManyRequests {
+				delay = c.rateLimitRetryDelay
+			}
 			if ra := resp.Header.Get("Retry-After"); ra != "" {
 				if secs, parseErr := strconv.Atoi(ra); parseErr == nil && secs > 0 {
 					delay = time.Duration(secs) * time.Second
