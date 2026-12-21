@@ -78,69 +78,39 @@ const LegacyMiningPools = () => {
     return changesCount === 1 ? changedIndex : -1;
   }, []);
 
+  const showSaveToast = useCallback((status: ToastStatusType, message = STATUS_MESSAGES[status]) => {
+    setToastStatus(status);
+    removeToast(toastId.current);
+    toastId.current = pushToast({ message, status });
+  }, []);
+
   const submitPoolsRef = useRef<(newPools: PoolInfo[]) => void>(() => {});
   const submitPools = (newPools: PoolInfo[]) => {
-    setToastStatus(TOAST_STATUSES.loading);
-    removeToast(toastId.current);
-    toastId.current = pushToast({
-      message: STATUS_MESSAGES.loading,
-      status: TOAST_STATUSES.loading,
-    });
+    showSaveToast(TOAST_STATUSES.loading);
 
     const changedPoolIndex = findChangedPool(newPools, previousPools);
     const validPools = newPools.filter(isValidPool);
+    const onSuccess = () => {
+      setCreatePoolsError(undefined);
+      setIsStalePools(true);
+      setPreviousPools(newPools);
+    };
+    const onError = (error: ErrorProps) => {
+      setCreatePoolsError(error);
+      showSaveToast(TOAST_STATUSES.error);
+    };
 
     // If only one pool changed and it exists in the server data, use edit
     if (changedPoolIndex >= 0 && poolsInfo?.[changedPoolIndex]) {
       const changedPool = newPools[changedPoolIndex];
       if (isValidPool(changedPool)) {
-        editPool({
-          poolId: changedPoolIndex,
-          poolInfo: changedPool,
-          onSuccess: () => {
-            setCreatePoolsError(undefined);
-            setIsStalePools(true);
-            setPreviousPools(newPools);
-          },
-          onError: (error) => {
-            setCreatePoolsError(error);
-            setToastStatus(TOAST_STATUSES.error);
-            removeToast(toastId.current);
-            toastId.current = pushToast({
-              message: STATUS_MESSAGES.error,
-              status: TOAST_STATUSES.error,
-            });
-          },
-          retryOnMinerDown: true,
-        });
+        editPool({ poolId: changedPoolIndex, poolInfo: changedPool, onSuccess, onError, retryOnMinerDown: true });
       } else {
-        setToastStatus(TOAST_STATUSES.error);
-        removeToast(toastId.current);
-        toastId.current = pushToast({
-          message: "Invalid pool configuration",
-          status: TOAST_STATUSES.error,
-        });
+        showSaveToast(TOAST_STATUSES.error, "Invalid pool configuration");
       }
     } else {
       // Multiple changes or new pools, use create (replace all)
-      createPools({
-        poolInfo: validPools,
-        onSuccess: () => {
-          setCreatePoolsError(undefined);
-          setIsStalePools(true);
-          setPreviousPools(newPools);
-        },
-        onError: (error) => {
-          setCreatePoolsError(error);
-          setToastStatus(TOAST_STATUSES.error);
-          removeToast(toastId.current);
-          toastId.current = pushToast({
-            message: STATUS_MESSAGES.error,
-            status: TOAST_STATUSES.error,
-          });
-        },
-        retryOnMinerDown: true,
-      });
+      createPools({ poolInfo: validPools, onSuccess, onError, retryOnMinerDown: true });
     }
   };
 
@@ -163,24 +133,14 @@ const LegacyMiningPools = () => {
     if (toastStatus === TOAST_STATUSES.loading && isStalePools && !poolsInfoPending) {
       /* eslint-disable react-hooks/set-state-in-effect -- finalize toast status based on the outcome of a refetch after edit/create */
       if (poolsInfoError && !/failed to connect to cgminer/i.test(poolsInfoError)) {
-        setToastStatus(TOAST_STATUSES.error);
-        removeToast(toastId.current);
-        toastId.current = pushToast({
-          message: STATUS_MESSAGES.error,
-          status: TOAST_STATUSES.error,
-        });
+        showSaveToast(TOAST_STATUSES.error);
 
         setIsStalePools(false);
         skipSuccessToastRef.current = false;
       } else if (poolsInfo?.length !== undefined) {
         // Skip success toast if this was a delete operation (already showed "Pool removed")
         if (!skipSuccessToastRef.current) {
-          setToastStatus(TOAST_STATUSES.success);
-          removeToast(toastId.current);
-          toastId.current = pushToast({
-            message: STATUS_MESSAGES.success,
-            status: TOAST_STATUSES.success,
-          });
+          showSaveToast(TOAST_STATUSES.success);
         } else {
           removeToast(toastId.current);
           setToastStatus(null);
@@ -190,7 +150,7 @@ const LegacyMiningPools = () => {
       }
       /* eslint-enable react-hooks/set-state-in-effect */
     }
-  }, [isStalePools, poolsInfo, poolsInfoPending, poolsInfoError, toastStatus]);
+  }, [isStalePools, poolsInfo, poolsInfoPending, poolsInfoError, toastStatus, showSaveToast]);
 
   const onChangePools = useCallback(
     (newPools: PoolInfo[], options?: PoolChangeOptions) => {

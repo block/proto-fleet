@@ -346,6 +346,16 @@ const Pools = ({ onChangePools, pools, renderModal, showDeleteToast = true }: Po
   );
 
   const isEditMode = currentPoolIndex !== null && isValidPool(localPools[currentPoolIndex]);
+  const canDelete = configuredPools.length > 1;
+  const modal = poolModal({
+    open: currentPoolIndex !== null,
+    onChangePools: handleModalSave,
+    onDismiss: handleModalDismiss,
+    onDelete: isEditMode && canDelete ? () => handleDeletePool(currentPoolIndex!) : undefined,
+    poolIndex: currentPoolIndex ?? 0,
+    pools: localPools,
+    mode: isEditMode ? "edit" : "add",
+  });
 
   // Empty state
   if (configuredPools.length === 0) {
@@ -369,19 +379,10 @@ const Pools = ({ onChangePools, pools, renderModal, showDeleteToast = true }: Po
             />
           </div>
         </div>
-        {poolModal({
-          open: currentPoolIndex !== null,
-          onChangePools: handleModalSave,
-          onDismiss: handleModalDismiss,
-          poolIndex: currentPoolIndex ?? 0,
-          pools: localPools,
-          mode: "add",
-        })}
+        {modal}
       </>
     );
   }
-
-  const canDelete = configuredPools.length > 1;
 
   return (
     <div>
@@ -415,15 +416,7 @@ const Pools = ({ onChangePools, pools, renderModal, showDeleteToast = true }: Po
         </div>
       ) : null}
 
-      {poolModal({
-        open: currentPoolIndex !== null,
-        onChangePools: handleModalSave,
-        onDismiss: handleModalDismiss,
-        onDelete: isEditMode && canDelete ? () => handleDeletePool(currentPoolIndex!) : undefined,
-        poolIndex: currentPoolIndex ?? 0,
-        pools: localPools,
-        mode: isEditMode ? "edit" : "add",
-      })}
+      {modal}
     </div>
   );
 };
