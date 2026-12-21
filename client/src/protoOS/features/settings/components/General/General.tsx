@@ -31,6 +31,7 @@ import ProtoRigImage from "@/shared/assets/images/ProtoRig.png";
 import Button, { variants } from "@/shared/components/Button";
 import Picture from "@/shared/components/Picture";
 import SkeletonBar from "@/shared/components/SkeletonBar";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { FlowUnitsSwitcher, TemperatureUnitsSwitcher, ThemeSwitcher } from "@/shared/features/preferences";
 import { convertToSentenceCase } from "@/shared/utils/stringUtils";
 
@@ -155,12 +156,13 @@ const General = () => {
       <div className="mb-10">
         <h3 className="mb-2 text-heading-100">Firmware</h3>
         <SettingsRow label={isContainer ? "Control server 1" : "Version"} testId="firmware-version-value">
-          {systemInfo?.operatingSystem?.version || (isContainer ? "—" : <SkeletonBar className="w-20" />)}
+          {systemInfo?.operatingSystem?.version ||
+            (isContainer ? INACTIVE_PLACEHOLDER : <SkeletonBar className="w-20" />)}
         </SettingsRow>
         {isContainer ? (
           <>
-            <SettingsRow label="Control server 2">—</SettingsRow>
-            <SettingsRow label="Last updated">—</SettingsRow>
+            <SettingsRow label="Control server 2">{INACTIVE_PLACEHOLDER}</SettingsRow>
+            <SettingsRow label="Last updated">{INACTIVE_PLACEHOLDER}</SettingsRow>
           </>
         ) : null}
         {localControllerUpdate && deviceId ? (

@@ -29,7 +29,7 @@ import { isValidPool } from "@/shared/components/MiningPools/utility";
 import Popover, { popoverSizes } from "@/shared/components/Popover";
 import { PopoverProvider, usePopover } from "@/shared/components/Popover";
 import Row from "@/shared/components/Row";
-import { positions } from "@/shared/constants";
+import { INACTIVE_PLACEHOLDER, positions } from "@/shared/constants";
 import { pushToast, STATUSES as TOAST_STATUSES } from "@/shared/features/toaster";
 import { useClickOutside } from "@/shared/hooks/useClickOutside";
 import { PoolIndex, PoolInfo } from "@/shared/types/pool";
@@ -181,7 +181,7 @@ const SortablePoolRow = ({
       <PoolRow
         poolIndex={poolIndex}
         pools={pools}
-        title={pools[poolIndex]?.name || pools[poolIndex]?.url || "—"}
+        title={pools[poolIndex]?.name || pools[poolIndex]?.url || INACTIVE_PLACEHOLDER}
         subtitleExtra={pools[poolIndex]?.username || undefined}
         priorityNumber={priorityNumber}
         prefixElement={gripHandle}

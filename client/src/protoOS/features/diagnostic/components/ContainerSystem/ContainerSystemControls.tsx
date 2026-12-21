@@ -14,6 +14,7 @@ import Button, { variants } from "@/shared/components/Button";
 import Dialog from "@/shared/components/Dialog";
 import Stat from "@/shared/components/Stat";
 import Switch from "@/shared/components/Switch";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { isCelsiusUnit } from "@/shared/utils/telemetryFormat";
 
 export type ControlSection = "breaker" | "pump" | "cooler" | "fanReversal" | "airConditioners" | "lights";
@@ -216,7 +217,7 @@ function ContainerSystemControlCards({
     if (!item) return undefined;
     const text = values[item.name];
     const suffix = suffixFor(item);
-    if (!text) return "—";
+    if (!text) return INACTIVE_PLACEHOLDER;
     return !suffix ? text : /^[°%]/.test(suffix) ? `${text}${suffix}` : `${text} ${suffix}`;
   };
   const clearError = (name: string) => setErrors((previous) => ({ ...previous, [name]: undefined }));
@@ -245,7 +246,7 @@ function ContainerSystemControlCards({
               size="small"
               headingLevel={4}
               label={body.setting.label}
-              value={body.setting.value ?? "—"}
+              value={body.setting.value ?? INACTIVE_PLACEHOLDER}
               preformatted
               valueClassName="tabular-nums"
             />
@@ -280,7 +281,7 @@ function ContainerSystemControlCards({
   const modeText =
     automatic === undefined
       ? hasControl("dry_cooler_auto")
-        ? "—"
+        ? INACTIVE_PLACEHOLDER
         : undefined
       : [automatic ? "Auto" : "Manual", settingText(coolerTarget)].filter(Boolean).join(" · ");
   const coolerManageable = (hasControl("dry_cooler_auto") || coolerSetpoint) && automatic !== undefined;

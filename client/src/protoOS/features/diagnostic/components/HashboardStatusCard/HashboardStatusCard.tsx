@@ -23,6 +23,7 @@ import HashboardCard from "@/shared/components/HashboardCard";
 import HashRateValue from "@/shared/components/HashRateValue";
 import PowerValue from "@/shared/components/PowerValue";
 import RowActionsMenu, { type RowAction } from "@/shared/components/RowActionsMenu";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 interface HashboardStatusCardProps {
   /** Board identity value: CT1 MAC address or R2 serial number. */
@@ -76,18 +77,24 @@ function HashboardStatusCard({
     (hashboardData?.reportedIssueCount ?? 0) > 0;
 
   const temperatures = [
-    { label: "ASIC avg", value: avgAsicTemp === undefined ? "—" : <TemperatureValue value={avgAsicTemp} /> },
-    { label: "ASIC high", value: maxAsicTemp === undefined ? "—" : <TemperatureValue value={maxAsicTemp} /> },
+    {
+      label: "ASIC avg",
+      value: avgAsicTemp === undefined ? INACTIVE_PLACEHOLDER : <TemperatureValue value={avgAsicTemp} />,
+    },
+    {
+      label: "ASIC high",
+      value: maxAsicTemp === undefined ? INACTIVE_PLACEHOLDER : <TemperatureValue value={maxAsicTemp} />,
+    },
   ];
   const rateStat = {
     label: layout.card.showEfficiency ? "Total hashrate" : "Hashrate",
-    value: hashrate === undefined ? "—" : <HashRateValue value={hashrate} />,
+    value: hashrate === undefined ? INACTIVE_PLACEHOLDER : <HashRateValue value={hashrate} />,
   };
   const powerStat = {
     label: layout.card.showEfficiency ? "Total power" : "Power",
     value:
       power === undefined ? (
-        "—"
+        INACTIVE_PLACEHOLDER
       ) : layout.card.showEfficiency ? (
         `${(power / 1000).toFixed(1)} kW`
       ) : (
@@ -97,7 +104,10 @@ function HashboardStatusCard({
   const efficiency = efficiencyValue(power, hashrate, hashboardData?.efficiency?.latest?.value);
   const stats = layout.card.showEfficiency
     ? [
-        { label: "Efficiency", value: efficiency === null ? "—" : <EfficiencyValue value={efficiency} /> },
+        {
+          label: "Efficiency",
+          value: efficiency === null ? INACTIVE_PLACEHOLDER : <EfficiencyValue value={efficiency} />,
+        },
         rateStat,
         powerStat,
         ...temperatures,

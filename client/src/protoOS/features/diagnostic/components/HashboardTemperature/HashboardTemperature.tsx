@@ -39,6 +39,7 @@ import Header from "@/shared/components/Header";
 import { PopoverProvider } from "@/shared/components/Popover";
 import SegmentedControl from "@/shared/components/SegmentedControl";
 import Stats from "@/shared/components/Stats";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 const pagePadX = "px-6 tablet:px-10 laptop:px-14";
 const pageMarginX = "mx-6 tablet:mx-10 laptop:mx-14";
@@ -175,7 +176,7 @@ const HashboardTemperature = ({ serial, readingsStale = false, onClose, onSelect
     };
     return layout.detailStats.map(({ metric, label }) => ({
       label,
-      value: metric === "efficiency" && efficiency === null ? "—" : formatValue(measurements[metric]),
+      value: metric === "efficiency" && efficiency === null ? INACTIVE_PLACEHOLDER : formatValue(measurements[metric]),
       units: measurements[metric]?.units,
     }));
   }, [hashboard, layout, temperatureUnit]);

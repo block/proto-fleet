@@ -1,6 +1,7 @@
 import CopyableValue from "../CopyableValue";
 import Row from "@/shared/components/Row";
 import SkeletonBar from "@/shared/components/SkeletonBar";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 
 export interface LocationInfoProps {
   loading?: boolean;
@@ -21,7 +22,7 @@ const LocationInfo = ({ loading, values = [] }: LocationInfoProps) => {
             // Each level is a separate value, so each line has its own copy button.
             values.map((line, index) => <CopyableValue key={`${index}-${line}`} label="Location" value={line} />)
           ) : (
-            "—"
+            INACTIVE_PLACEHOLDER
           )}
         </div>
       </div>

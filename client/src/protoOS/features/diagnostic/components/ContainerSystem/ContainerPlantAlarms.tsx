@@ -23,6 +23,7 @@ import useMinerStore from "@/protoOS/store/useMinerStore";
 import { plantComponentLabel, plantName } from "@/protoOS/utils/plantLabels";
 import Button, { variants } from "@/shared/components/Button";
 import Dialog from "@/shared/components/Dialog";
+import { INACTIVE_PLACEHOLDER } from "@/shared/constants";
 import { useNow } from "@/shared/hooks/useNow";
 import { getRelativeTimeFromEpoch } from "@/shared/utils/datetime";
 import { withDeadline } from "@/shared/utils/withDeadline";
@@ -291,7 +292,7 @@ export default function ContainerPlantAlarms({ settings }: ContainerPlantAlarmsP
                         <span className="block text-text-primary-70">{formatSeenAt(firstSeen[alarmKey(alarm)])}</span>
                       </>
                     ) : (
-                      "—"
+                      INACTIVE_PLACEHOLDER
                     )}
                   </td>
                 </tr>
